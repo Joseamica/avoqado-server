@@ -421,6 +421,30 @@ export async function resolveReservationNoShowCorrection(req: Request, res: Resp
 }
 
 /**
+ * POST /venues/:venueId/reservations/:id/reschedule-class — mueve una reserva de clase a otra clase del mismo servicio
+ * (hz:ea4f509b:D2). Mismo permiso que «Reagendar».
+ */
+export async function rescheduleClassReservation(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    const { classSessionId, spotIds, fromClassSessionId } = req.body
+    const reservation = await reservationService.rescheduleClassReservation({
+      venueId,
+      reservationId: req.params.id,
+      newClassSessionId: classSessionId,
+      newSpotIds: spotIds,
+      rescheduledBy: userId,
+      audiencia: 'PERSONAL',
+      fromClassSessionId,
+    })
+    res.json(reservation)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
  * POST /venues/:venueId/reservations/:id/reschedule
  */
 export async function rescheduleReservation(req: Request, res: Response, next: NextFunction) {

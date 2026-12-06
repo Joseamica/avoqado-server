@@ -52,6 +52,7 @@ const SESSION_INCLUDE = {
       confirmationCode: true,
       status: true,
       partySize: true,
+      spotIds: true, // lugares ocupados: el panel los apaga al mover una reserva a esta clase (hz:ea4f509b:D2)
       checkInMethod: true, // cómo llegó (MCP class_session_detail)
       guestName: true,
       guestPhone: true,

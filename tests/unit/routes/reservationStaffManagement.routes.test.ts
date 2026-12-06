@@ -64,6 +64,26 @@ describe('reservation staff-management routes', () => {
     expect(checkedPermissions).toEqual([permission])
   })
 
+  // hz:ea4f509b:D2: mover una reserva de clase a otra clase desde el panel pide el MISMO permiso que «Reagendar».
+  it('POST /:id/reschedule-class usa reservations:update y exige la clase nueva', async () => {
+    const ok = await request(app())
+      .post('/venues/venue-1/reservations/res-1/reschedule-class')
+      .set('x-test-permission', 'reservations:update')
+      .send({ classSessionId: 'cs-2', spotIds: ['0-0'] })
+    expect(ok.status).toBe(200)
+    expect(ok.body).toMatchObject({ handler: 'rescheduleClassReservation', body: { classSessionId: 'cs-2', spotIds: ['0-0'] } })
+    expect(checkedPermissions).toEqual(['reservations:update'])
+
+    const sinClase = await request(app())
+      .post('/venues/venue-1/reservations/res-1/reschedule-class')
+      .set('x-test-permission', 'reservations:update')
+      .send({ spotIds: [] })
+    expect(sinClase.status).toBe(400)
+
+    const sinPermiso = await request(app()).post('/venues/venue-1/reservations/res-1/reschedule-class').send({ classSessionId: 'cs-2' })
+    expect(sinPermiso.status).toBe(403)
+  })
+
   it('validates PUT params and bodies before the handler', async () => {
     const missingBody = await request(app())
       .put('/venues/venue-1/reservations/staff/sv-1/schedule')

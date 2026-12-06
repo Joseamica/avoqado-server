@@ -1606,6 +1606,8 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
       // la clienta), nunca re-buscados en el mapa vigente. Una cita no trae estos campos.
       ...(classSessionId
         ? {
+            // hz:ea4f509b:D2 (Codex r2 #1): la página manda la clase en la que vio la reserva al cambiarla.
+            classSessionId,
             className: reservation.product?.name ?? 'Clase',
             instructorName: instructorName(claseConCoach?.assignedStaff),
             spotIds: ((reservation as any).spotIds as string[] | undefined) ?? [],
@@ -1797,7 +1799,11 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
 
     // ── Class reschedule (existing behavior) ──────────────────────────────
     if ((reservation as any).classSessionId) {
-      const { classSessionId, spotIds } = req.body as { classSessionId?: string; spotIds?: string[] }
+      const { classSessionId, spotIds, fromClassSessionId } = req.body as {
+        classSessionId?: string
+        spotIds?: string[]
+        fromClassSessionId?: string
+      }
       if (!classSessionId) {
         throw new BadRequestError('classSessionId es requerido')
       }
@@ -1808,6 +1814,8 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
         newSpotIds: Array.isArray(spotIds) ? spotIds : undefined,
         rescheduledBy: 'CUSTOMER',
         reason: req.body?.reason,
+        // hz:ea4f509b:D2: la clase en la que la página la vio (si recepción la movió mientras tanto, no se pisa).
+        fromClassSessionId,
       })
       return res.json({
         confirmationCode: updated.confirmationCode,

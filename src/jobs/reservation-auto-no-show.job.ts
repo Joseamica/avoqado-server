@@ -112,7 +112,9 @@ export class ReservationAutoNoShowJob {
           //   - activity log (`RESERVATION_NO_SHOW`)
           //   - credit pack refund when `creditNoShowRefund` is true
           // Con el negocio de la reserva en el contexto (candado demo, capa 3): el aviso de no-show de un demo no sale.
-          await conNegocio(reservation.venueId, () => markNoShow(reservation.venueId, reservation.id, 'SYSTEM'))
+          await conNegocio(reservation.venueId, () =>
+            markNoShow(reservation.venueId, reservation.id, 'SYSTEM', { startsAtVisto: reservation.startsAt }),
+          )
 
           // Record the fee intent if the venue charges a no-show fee AND a deposit
           // was actually paid. Capture is deferred — Stripe webhook owns funds.
@@ -143,6 +145,11 @@ export class ReservationAutoNoShowJob {
         } catch (err) {
           if ((err as { code?: string })?.code === PASS_ARRIVAL_PENDING) {
             logger.info(`🚫 [AUTO NO-SHOW] ${reservation.confirmationCode}: llegada de pase por confirmar, se revisa en el siguiente tick`)
+            continue
+          }
+          if ((err as { code?: string })?.code === 'NO_SHOW_NOT_DUE') {
+            // hz:ea4f509b:D2: la movieron de clase después de esta lista; el siguiente tick la evalúa con la hora nueva.
+            logger.info(`🚫 [AUTO NO-SHOW] ${reservation.confirmationCode}: cambió de clase, se revisa en el siguiente tick`)
             continue
           }
           // One bad reservation must not kill the tick.

@@ -994,6 +994,8 @@ async function transitionReservation(
   extraData?: Partial<Prisma.ReservationUpdateInput>,
   /** Corre en la MISMA transacción que el cambio de estado: si falla, la reserva no cambia y se puede reintentar. */
   enLaMismaTransaccion?: (tx: Prisma.TransactionClient, updated: { id: string; startsAt: Date }) => Promise<void>,
+  /** Cierre automático de faltas: la hora con la que el job calculó la tolerancia. */
+  startsAtVisto?: Date,
 ) {
   const reservation = await prisma.reservation.findFirst({
     where: { id: reservationId, venueId },
@@ -1028,7 +1030,15 @@ async function transitionReservation(
     // puede confirmarse (si no, el check-in posterior da 409 y la visita no se cobra). Bajo el MISMO candado de fila que toma
     // la ingesta de visitas (`visit.service.ts` ingestCheckin): o la visita ya existe y se ve aquí, o la ingesta espera.
     if (targetStatus === 'NO_SHOW' && by === 'SYSTEM') {
-      await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} FOR UPDATE`
+      const filas = await tx.$queryRaw<{ id: string; startsAt: Date }[]>`
+        SELECT id, "startsAt" FROM "Reservation" WHERE id = ${reservationId} FOR UPDATE`
+      // hz:ea4f509b:D2 (Codex r1 #8, r2 #3): si la movieron de clase entre la lista del cierre automático y este candado, la
+      // tolerancia se calculó con la hora vieja: no se marca y el siguiente tick la evalúa con la nueva.
+      const inicio = filas?.[0]?.startsAt
+      const cambio = startsAtVisto ? inicio?.getTime() !== startsAtVisto.getTime() : !!inicio && inicio.getTime() > Date.now()
+      if (inicio && cambio) {
+        throw new ConflictError('La reserva cambió de horario: todavía no le toca «No asistió».', 'NO_SHOW_NOT_DUE')
+      }
       const llegadaPorConfirmar = await tx.aggregatorVisit.count({
         where: { reservationId, status: 'PENDING', deadlineAt: { gt: new Date() } },
       })
@@ -1179,8 +1189,17 @@ export async function completeReservation(venueId: string, reservationId: string
 /** La devolución de la clase de un «No asistió» empieza con esto; «Sí llegó» (`undoNoShow.service.ts`) la busca por aquí. */
 export const NO_SHOW_REFUND_REASON_PREFIX = 'No-show refund'
 
-export async function markNoShow(venueId: string, reservationId: string, markedBy: string) {
-  const updated = await transitionReservation(venueId, reservationId, 'NO_SHOW', markedBy)
+export async function markNoShow(venueId: string, reservationId: string, markedBy: string, opts: { startsAtVisto?: Date } = {}) {
+  const updated = await transitionReservation(
+    venueId,
+    reservationId,
+    'NO_SHOW',
+    markedBy,
+    undefined,
+    undefined,
+    undefined,
+    opts.startsAtVisto,
+  )
 
   // Deposit forfeit (Escenario A) — when the venue keeps deposits on no-show
   // (`forfeitDeposit`), keep the already-captured deposit instead of leaving it
@@ -1595,6 +1614,26 @@ export async function updateReservation(
       throw new BadRequestError(`No se puede modificar una reservacion con estado ${reservation.status}`)
     }
 
+    // hz:ea4f509b:D2: una reserva de CLASE no cambia de hora sola: se mueve a otra clase (rescheduleClassReservation). Aquí la hora
+    // cambiaba y la reserva seguía en la clase vieja (en su lista y con sus lugares). Vale para el panel, el POS y el MCP.
+    const cambiaLaHora =
+      (data.startsAt !== undefined && data.startsAt.getTime() !== reservation.startsAt.getTime()) ||
+      (data.endsAt !== undefined && data.endsAt.getTime() !== reservation.endsAt.getTime()) ||
+      (data.duration !== undefined && data.duration !== reservation.duration)
+    if (reservation.classSessionId && cambiaLaHora) {
+      throw new BadRequestError(
+        'Esta reserva es de una clase: para cambiarle el horario, muévela a otra clase.',
+        'CLASS_RESERVATION_RESCHEDULE_BY_SESSION',
+      )
+    }
+    // Ni de servicio (Codex r1 #2): la clase seguiría siendo la de otro servicio y su cambio de clase buscaría en el equivocado.
+    if (reservation.classSessionId && data.productId !== undefined && data.productId !== reservation.productId) {
+      throw new BadRequestError(
+        'Esta reserva es de una clase: su servicio es el de la clase. Para otra clase, cancélala y reserva de nuevo.',
+        'CLASS_RESERVATION_PRODUCT_FIXED',
+      )
+    }
+
     const newStartsAt = data.startsAt ?? reservation.startsAt
     const newTableId = data.tableId !== undefined ? data.tableId : reservation.tableId
     const newStaffId = data.assignedStaffId !== undefined ? data.assignedStaffId : reservation.assignedStaffId
@@ -1602,6 +1641,21 @@ export async function updateReservation(
     const newProductId = productIdentity.productId
     const newProductIds = productIdentity.productIds
     const newPartySize = data.partySize ?? reservation.partySize
+    // Codex r1 #2: con lugares elegidos en su clase y el mapa prendido, otras personas dejarían lugares ≠ personas (la edición no
+    // elige lugares). Con el mapa apagado los lugares viejos no cuentan y la edición sigue (Codex r2 #6).
+    if (reservation.classSessionId && newPartySize !== reservation.partySize) {
+      const conLugares = await tx.reservation.findUnique({
+        where: { id: reservationId },
+        select: { spotIds: true, product: { select: { layoutConfig: true } } },
+      })
+      const mapa = conLugares?.product?.layoutConfig as { spots?: { enabled: boolean }[] } | null
+      if ((conLugares?.spotIds ?? []).length > 0 && (mapa?.spots ?? []).some(x => x.enabled)) {
+        throw new BadRequestError(
+          'Esta reserva tiene lugares elegidos en su clase: para cambiar las personas, cancélala y reserva de nuevo con sus lugares.',
+          'CLASS_RESERVATION_SPOTS_FIXED',
+        )
+      }
+    }
 
     // D679 (C5, C6): una reserva pagada con un Ilimitado es de su titular, de 1 persona y dentro de la vigencia de cada pase.
     const pases = await pasesDeLaReserva(tx, venueId, reservationId)
@@ -2536,8 +2590,12 @@ export async function rescheduleClassReservation(args: {
   newSpotIds?: string[]
   rescheduledBy: string // 'CUSTOMER' or staff id
   reason?: string
+  /** D687: a quién le habla el aviso del Ilimitado. El panel manda 'PERSONAL'. */
+  audiencia?: Audiencia
+  /** hz:ea4f509b:D2: la clase en la que el panel VIO la reserva. Si ya es otra (otro la movió), no se escribe encima. */
+  fromClassSessionId?: string
 }) {
-  const { venueId, reservationId, newClassSessionId, rescheduledBy, reason } = args
+  const { venueId, reservationId, newClassSessionId, rescheduledBy, reason, audiencia, fromClassSessionId } = args
   const requestedSpotIds = args.newSpotIds ?? []
 
   return withSerializableRetry(async tx => {
@@ -2563,12 +2621,25 @@ export async function rescheduleClassReservation(args: {
       )
     }
 
-    // 2. No-op: same session — return as-is
+    // 2. No-op: same session — return as-is. Con OTROS lugares pedidos no es lo mismo: contestar «listo» con los lugares de antes
+    // mentía (hz:ea4f509b:D2, Codex r1 #1).
     if (reservation.classSessionId === newClassSessionId) {
+      const mismos =
+        requestedSpotIds.length === 0 ||
+        (new Set(requestedSpotIds).size === reservation.spotIds.length && requestedSpotIds.every(id => reservation.spotIds.includes(id)))
+      if (!mismos) {
+        throw new ConflictError('La reserva ya está en esa clase con otros lugares: vuelve a abrirla para verlos.', 'RESERVATION_CHANGED')
+      }
       return tx.reservation.findUniqueOrThrow({
         where: { id: reservationId },
         include: RESERVATION_INCLUDE,
       })
+    }
+    // hz:ea4f509b:D2 (Codex r1 #1): el reintento serializable vuelve a leer la reserva; si otro la movió mientras tanto, los dos
+    // recibían «listo» y ganaba el último. Con la clase que vio quien la mueve, el segundo se entera. Va después del no-op: repetir
+    // el MISMO cambio tras perder la respuesta sigue siendo «listo» (Codex r2 #2).
+    if (fromClassSessionId && reservation.classSessionId !== fromClassSessionId) {
+      throw new ConflictError('Esta reserva ya cambió de clase: vuelve a abrirla para ver dónde quedó.', 'RESERVATION_CHANGED')
     }
 
     // 3. Lock the NEW session row so capacity math is consistent under contention
@@ -2608,21 +2679,20 @@ export async function rescheduleClassReservation(args: {
       )
     }
 
-    // 6. Spot validation if the product has a layout and the user picked specific spots. Los lugares CONSERVADOS (sin lugares
-    // nuevos) no se revisan aquí: con el mapa apagado o recién prendido chocaban con casos viejos (Codex r3 #3/#4); esa familia va
-    // en su propia tarjeta (hz:ea4f509b:D2).
-    if (requestedSpotIds.length > 0) {
-      const product = await tx.product.findFirst({
-        where: { id: reservation.productId!, venueId },
-        select: { layoutConfig: true },
-      })
-      const layout = product?.layoutConfig as { spots?: { id: string; enabled: boolean }[] } | null
-      if (layout?.spots) {
-        const validSpotIds = new Set(layout.spots.filter(s => s.enabled).map(s => s.id))
-        for (const spotId of requestedSpotIds) {
-          if (!validSpotIds.has(spotId)) {
-            throw new BadRequestError(`Lugar "${spotId}" no es valido`)
-          }
+    // 6. Lugares. Mapa prendido = el servicio tiene al menos un lugar prendido. Los elegidos se validan aquí; los CONSERVADOS (sin
+    // lugares nuevos) más abajo, después del Ilimitado. Con el mapa apagado no hay lugares: lo elegido en una pantalla vieja no se
+    // guarda (hz:ea4f509b:D2, Codex r1 #4).
+    const product = await tx.product.findFirst({
+      where: { id: reservation.productId!, venueId },
+      select: { layoutConfig: true },
+    })
+    const layout = product?.layoutConfig as { spots?: { id: string; enabled: boolean }[] } | null
+    const enabledSpotIds = new Set((layout?.spots ?? []).filter(s => s.enabled).map(s => s.id))
+    const conMapa = enabledSpotIds.size > 0
+    if (requestedSpotIds.length > 0 && conMapa) {
+      for (const spotId of requestedSpotIds) {
+        if (!enabledSpotIds.has(spotId)) {
+          throw new BadRequestError(`Lugar "${spotId}" no es valido`)
         }
       }
       const taken = await tx.reservation.findMany({
@@ -2643,7 +2713,7 @@ export async function rescheduleClassReservation(args: {
     // D679 (C4): con un Ilimitado, la clase nueva cumple las reglas del pase: 1 lugar, vigente y sin otro lugar suyo ahí.
     const pases = await pasesDeLaReserva(tx, venueId, reservationId)
     if (pases.length > 0) {
-      if (requestedSpotIds.length > 1) throw errorIlimitado('CREDIT_UNLIMITED_ONE_SEAT')
+      if (requestedSpotIds.length > 1) throw errorIlimitado('CREDIT_UNLIMITED_ONE_SEAT', audiencia)
       const timezone = await zonaDelNegocio(tx, venueId)
       for (const pase of pases) {
         await revisarPase(tx, {
@@ -2655,6 +2725,7 @@ export async function rescheduleClassReservation(args: {
           classSessionId: newClassSessionId,
           personas: reservation.partySize,
           excludeReservationId: reservationId,
+          audiencia,
         })
       }
     }
@@ -2673,6 +2744,34 @@ export async function rescheduleClassReservation(args: {
       )
     }
 
+    // hz:ea4f509b:D2: sin lugares nuevos, los de antes sólo pasan a la clase nueva si el mapa sigue prendido, los sigue ofreciendo,
+    // alcanzan para las personas y nadie los tiene ahí; si no, se pide elegirlos (como Arketa: en una clase con mapa, quien la mueve
+    // elige el lugar). Con el mapa apagado no hay lugares: no se arrastran (duplicaban). Va después del Ilimitado: su aviso gana.
+    let spotIds: string[] = conMapa ? requestedSpotIds : []
+    if (requestedSpotIds.length === 0) {
+      if (conMapa) {
+        const kept = reservation.spotIds
+        const usable =
+          kept.length === reservation.partySize && new Set(kept).size === kept.length && kept.every(id => enabledSpotIds.has(id))
+        const takenThere =
+          usable &&
+          (await tx.reservation.findFirst({
+            where: {
+              classSessionId: newClassSessionId,
+              status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+              id: { not: reservationId },
+              spotIds: { hasSome: kept },
+            },
+            select: { id: true },
+          }))
+        if (!usable || takenThere) {
+          const n = reservation.partySize
+          throw new BadRequestError(`Elige ${n} ${n === 1 ? 'lugar' : 'lugares'} en la nueva clase.`, 'SPOT_SELECTION_REQUIRED')
+        }
+        spotIds = kept
+      }
+    }
+
     const newDuration = Math.round((newSession.endsAt.getTime() - newSession.startsAt.getTime()) / 60000)
     const statusLog = appendStatusLog(reservation.statusLog, reservation.status, rescheduledBy, reason ?? 'Reservation rescheduled')
 
@@ -2684,7 +2783,7 @@ export async function rescheduleClassReservation(args: {
         startsAt: newSession.startsAt,
         endsAt: newSession.endsAt,
         duration: newDuration,
-        spotIds: requestedSpotIds.length > 0 ? requestedSpotIds : reservation.spotIds,
+        spotIds,
         statusLog,
       },
     })

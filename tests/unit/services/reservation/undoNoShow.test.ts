@@ -486,6 +486,64 @@ describe('D4 · undoNoShow', () => {
     expect(data.statusLog).toHaveLength(3) // el «No asistió» se conserva
   })
 
+  // hz:ea4f509b:D2 (Codex r1 #3): mientras estuvo «No asistió» su lugar quedó libre; si otra reserva lo tomó, «Sí llegó» no se lo quita.
+  describe('«Sí llegó» en una clase con mapa', () => {
+    const conLugares = () => {
+      reservation = { ...noShow, classSessionId: 'cs-1', spotIds: ['0-1', '0-2'] }
+    }
+
+    it('🔴 conserva sólo los lugares que nadie más tiene en esa clase', async () => {
+      conLugares()
+      tx.reservation.findMany = jest.fn().mockResolvedValue([{ spotIds: ['0-1'] }])
+      const { undoNoShow } = await svc()
+
+      const res = await undoNoShow(tx, cmd())
+
+      expect(res.lugaresQuitados).toEqual(['0-1']) // el panel avisa que ese lugar ya no es suyo (Codex r2 #5)
+      expect(tx.reservation.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            venueId: 'venue-1',
+            classSessionId: 'cs-1',
+            id: { not: 'res-1' },
+            status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+            spotIds: { hasSome: ['0-1', '0-2'] },
+          }),
+          take: 2,
+        }),
+      )
+      expect(tx.reservation.updateMany.mock.calls[0][0].data.spotIds).toEqual(['0-2'])
+    })
+
+    it('si nadie los tomó, no toca los lugares', async () => {
+      conLugares()
+      tx.reservation.findMany = jest.fn().mockResolvedValue([])
+      const { undoNoShow } = await svc()
+
+      const res = await undoNoShow(tx, cmd())
+
+      expect(res).not.toHaveProperty('lugaresQuitados')
+      expect(tx.reservation.updateMany.mock.calls[0][0].data).not.toHaveProperty('spotIds')
+    })
+
+    // Codex r2 #4: dos «Sí llegó» de la misma clase a la vez no pueden leer los dos el lugar libre.
+    it('🔴 toma el candado de «Sí llegó» de ESA clase antes de leer los lugares ocupados', async () => {
+      conLugares()
+      const orden: string[] = []
+      const antes = tx.$queryRaw
+      tx.$queryRaw = jest.fn((...a: any[]) => {
+        if (String(a[0]?.join?.('?') ?? '').includes('pg_advisory_xact_lock')) orden.push(`candado:${a[1]}`)
+        return antes(...a)
+      })
+      tx.reservation.findMany = jest.fn(async () => (orden.push('lectura'), []))
+      const { undoNoShow } = await svc()
+
+      await undoNoShow(tx, cmd())
+
+      expect(orden).toEqual(['candado:sí-llegó:cs-1', 'lectura'])
+    })
+  })
+
   it('la hora de llegada del kiosco (arrivedAt) es el checkedInAt', async () => {
     const arrivedAt = new Date('2026-10-28T13:58:00Z')
     const { undoNoShow } = await svc()

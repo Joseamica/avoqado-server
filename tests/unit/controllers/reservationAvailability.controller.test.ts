@@ -1664,7 +1664,12 @@ describe('reservation availability controller boundaries', () => {
 
       expect(next).not.toHaveBeenCalled()
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ className: 'Lagree', instructorName: 'Fer Gómez', spotIds: ['A1', 'Z7'] }),
+        expect.objectContaining({
+          classSessionId: 'class-session-1',
+          className: 'Lagree',
+          instructorName: 'Fer Gómez',
+          spotIds: ['A1', 'Z7'],
+        }),
       )
     })
 
