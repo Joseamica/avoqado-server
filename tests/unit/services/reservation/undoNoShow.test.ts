@@ -495,6 +495,23 @@ describe('D4 · undoNoShow', () => {
     expect(tx.reservation.updateMany.mock.calls[0][0].data.checkedInAt).toEqual(arrivedAt)
   })
 
+  // Tarjeta de sellos, fase 3 (hz:ca384958:D4, S4): «Sí llegó» también deja la marca del sello, con la MISMA hora que la llegada.
+  it('S4: deja la marca del sello con la hora de llegada (arrivedAt del kiosco, o ahora) y stampProcessedAt en null', async () => {
+    const arrivedAt = new Date('2026-10-28T13:58:00Z')
+    const { undoNoShow } = await svc()
+
+    await undoNoShow(tx, cmd({ actor: kioskActor, source: 'KIOSK', arrivedAt }))
+    expect(tx.reservation.updateMany.mock.calls[0][0].data).toEqual(
+      expect.objectContaining({ checkedInAt: arrivedAt, stampEligibleAt: arrivedAt, stampProcessedAt: null }),
+    )
+
+    tx.reservation.updateMany.mockClear()
+    await undoNoShow(tx, cmd())
+    expect(tx.reservation.updateMany.mock.calls[0][0].data).toEqual(
+      expect.objectContaining({ checkedInAt: NOW, stampEligibleAt: NOW, stampProcessedAt: null }),
+    )
+  })
+
   it('🔴 el REDEEM «No-show undo» lleva createdById = StaffVenue.id del actor y deja la compra EXHAUSTED si se acaba', async () => {
     const { undoNoShow } = await svc()
 

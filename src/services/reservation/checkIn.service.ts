@@ -229,9 +229,23 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   // 🔴 Codex r5 #1: el candado de la fila PRIMERO. Leer, decidir y reescribir el statusLog es un leer-modificar-escribir: sin
   // candado, un QR y un «deshacer» que pasaran entre la lectura y el CAS dejaban volver a marcar la llegada deshecha y
   // borraban esos movimientos de la historia. El mismo orden que `undoNoShow` (candado de la reserva primero).
-  // hz:d46b99a0:D1 — el kiosco toma antes la clase, como la cancelación (clase → reserva), y no registra en una cancelada.
-  if (cmd.source === 'KIOSK') await bloquearClaseYReserva(tx, cmd.venueId, cmd.reservationId)
-  else await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${cmd.reservationId} AND "venueId" = ${cmd.venueId} FOR UPDATE`
+  // hz:d46b99a0:D1 — se toma antes la clase, como la cancelación (clase → reserva), y no se registra una llegada nueva en una
+  // cancelada. Desde la fase 3 de la tarjeta de sellos (hz:ca384958:D4, r4 #2) vale para toda fuente, no sólo el kiosco: así
+  // toda llegada marcada es de una clase vigente. Salvo el PASE: ya tomó la reserva `FOR UPDATE` (visit.service.ts) y pedir la
+  // clase después quedaría reserva → clase, al revés que «Cancelar clase»; bajo ese candado sólo liga reservas vivas.
+  if (cmd.source === 'PASS') {
+    await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${cmd.reservationId} AND "venueId" = ${cmd.venueId} FOR UPDATE`
+  } else {
+    try {
+      await bloquearClaseYReserva(tx, cmd.venueId, cmd.reservationId)
+    } catch (e) {
+      // Sólo el kiosco vuelve a empezar la transacción (`enTxDelKiosco`); los demás contestan 409, como D17 en «Sí llegó».
+      if (e instanceof ReservaMovidaError && cmd.source !== 'KIOSK') {
+        throw new ConflictError('La reservacion cambio mientras se registraba la llegada', RESERVATION_NOT_CHECKINABLE)
+      }
+      throw e
+    }
+  }
   const current = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId } })
   if (!current) throw new NotFoundError('Reservacion no encontrada')
 
@@ -285,6 +299,9 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
     data: {
       status: 'CHECKED_IN',
       checkedInAt: cmd.now,
+      // Tarjeta de sellos (hz:ca384958:D4): la marca que procesa el barrido; sin cliente no hay a quién sellar.
+      stampEligibleAt: current.customerId ? cmd.now : null,
+      stampProcessedAt: null,
       statusLog: statusLog as unknown as Prisma.InputJsonValue,
       checkInMethod: metodo.checkInMethod,
       checkedInByStaffId: metodo.checkedInByStaffId,

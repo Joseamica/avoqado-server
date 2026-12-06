@@ -800,6 +800,8 @@ export async function addAttendee(venueId: string, sessionId: string, data: AddA
     // semantics so existing dashboards and online bookings are untouched.
     const targetStatus: ReservationStatus = data.checkInImmediately ? 'CHECKED_IN' : 'CONFIRMED'
 
+    // Una sola hora para la llegada y la marca del sello (hz:ca384958:D4); sin cliente no hay a quién sellar.
+    const llegada = data.checkInImmediately ? new Date() : null
     const reservation = await tx.reservation.create({
       data: {
         venueId,
@@ -821,7 +823,8 @@ export async function addAttendee(venueId: string, sessionId: string, data: AddA
         customerId: data.customerId ?? null,
         createdById: staffId,
         confirmedAt: new Date(),
-        checkedInAt: data.checkInImmediately ? new Date() : null,
+        checkedInAt: llegada,
+        stampEligibleAt: llegada && data.customerId ? llegada : null,
         // Asistencia verificada (16-nov): quien la agrega ya llegada la marca «a mano» (cuenta para «sólo quien llegó»).
         ...(data.checkInImmediately ? { checkInMethod: 'STAFF' as const, checkedInByStaffId: staffId ?? null } : {}),
       },
