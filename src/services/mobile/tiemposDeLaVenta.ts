@@ -9,7 +9,8 @@ import { resolveServiceCourses, serviceCourseSnapshotSchema } from '../service-c
  *
  * Cada producto va bajo el NOMBRE con que salió a cocina (founder, 5-dic, «A»): si el dueño renombró un tiempo a media cuenta, salen
  * dos encabezados, como dijeron las comandas. Juntarlos «por id» costó tres rondas de casos raros (Codex r1-r3) y no se hace.
- * - Inmediato es su propio grupo aunque un tiempo normal se llame igual.
+ * - El grupo es el nombre EXACTO (sin juntar mayúsculas: «Postres» y «POSTRES» son dos, Codex r4 #2). Inmediato va aparte de los
+ *   tiempos normales aunque se llamen igual, y si lo renombraron a media cuenta también salen sus dos nombres (Codex r4 #1).
  * - `courseOrder`: el lugar del grupo DENTRO de esta venta (0, 1, 2…), único por grupo. Inmediato primero; luego el lugar en el
  *   catálogo actual (por el id de la foto o, sin foto, por el nombre); si ya no existe, la menor posición guardada en sus fotos; si
  *   nada, al final. Empates, por el primero que se mandó.
@@ -19,7 +20,8 @@ type Catalogo = ReadonlyArray<{ id: string; label: string; kind: string }>
 export type TiempoDelRenglon = { courseLabel: string; courseOrder: number }
 
 const INMEDIATO = 'Inmediato'
-const plegar = (texto: string) => texto.normalize('NFKC').trim().toLocaleLowerCase('es')
+const exacto = (texto: string) => texto.normalize('NFKC').trim()
+const plegar = (texto: string) => exacto(texto).toLocaleLowerCase('es')
 const hora = (r: Renglon) => (r.createdAt == null ? Number.MAX_SAFE_INTEGER : new Date(r.createdAt).getTime() || Number.MAX_SAFE_INTEGER)
 
 function fotoDelTiempo(renglon: Renglon) {
@@ -52,7 +54,7 @@ export function tiempoDeCadaRenglon(renglones: Renglon[], catalogo: Catalogo): M
   for (const { r, foto } of enviados) {
     const inmediato = foto ? foto.kind === 'IMMEDIATE' : r.course == null
     const nombre = inmediato ? (foto?.label ?? inmediatoDelCatalogo) : (foto?.label ?? r.course!)
-    const llave = inmediato ? 'inmediato' : `nombre:${plegar(nombre)}`
+    const llave = `${inmediato ? 'inmediato' : 'nombre'}:${exacto(nombre)}`
     const delCatalogo = (foto ? lugarPorId.get(foto.id) : undefined) ?? lugarPorNombre.get(plegar(nombre))
     const crudo = inmediato ? -1 : (delCatalogo ?? foto?.sortOrder ?? Number.MAX_SAFE_INTEGER)
     const grupo = grupos.get(llave)

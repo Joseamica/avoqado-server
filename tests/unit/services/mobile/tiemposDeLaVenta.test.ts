@@ -125,6 +125,34 @@ describe('tiempoDeCadaRenglon', () => {
     )
   })
 
+  it('Codex r4 #1: «Inmediato» renombrado a media cuenta sale con sus dos nombres, los dos antes de los tiempos normales', () => {
+    const tiempos = tiempoDeCadaRenglon(
+      [
+        { id: 'agua', course: null, serviceCourse: foto('immediate', 'Inmediato', 'IMMEDIATE') },
+        { id: 'refresco', course: null, serviceCourse: foto('immediate', 'Al momento', 'IMMEDIATE') },
+        { id: 'sopa', course: 'Aperitivos', serviceCourse: foto('appetizers', 'Aperitivos') },
+      ],
+      [{ id: 'immediate', label: 'Al momento', kind: 'IMMEDIATE' }, DEFAULTS[1], DEFAULTS[2], DEFAULTS[3]],
+    )
+    expect(tiempos.get('agua')).toEqual({ courseLabel: 'Inmediato', courseOrder: 0 })
+    expect(tiempos.get('refresco')).toEqual({ courseLabel: 'Al momento', courseOrder: 1 })
+    expect(tiempos.get('sopa')).toEqual({ courseLabel: 'Aperitivos', courseOrder: 2 })
+  })
+
+  it('Codex r4 #2: dos nombres que sólo cambian en mayúsculas no se juntan ni mueven al otro de lugar', () => {
+    const tiempos = tiempoDeCadaRenglon(
+      [
+        { id: 'flan', course: 'Postres', serviceCourse: foto('desserts', 'Postres') },
+        { id: 'pastel', course: 'POSTRES', serviceCourse: foto('t7', 'POSTRES') },
+        { id: 'papas', course: 'Principales', serviceCourse: foto('mains', 'Principales') },
+      ],
+      [DEFAULTS[0], { id: 't7', label: 'POSTRES', kind: 'STANDARD' }, DEFAULTS[2], { id: 'desserts', label: 'Dulces', kind: 'STANDARD' }],
+    )
+    expect(tiempos.get('pastel')).toEqual({ courseLabel: 'POSTRES', courseOrder: 0 })
+    expect(tiempos.get('papas')).toEqual({ courseLabel: 'Principales', courseOrder: 1 })
+    expect(tiempos.get('flan')).toEqual({ courseLabel: 'Postres', courseOrder: 2 })
+  })
+
   it('Codex r1 #3: un tiempo normal que se llama «Inmediato» no se junta con lo que salió inmediato', () => {
     const tiempos = tiempoDeCadaRenglon(
       [
