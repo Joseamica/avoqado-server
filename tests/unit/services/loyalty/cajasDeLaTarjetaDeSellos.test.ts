@@ -45,6 +45,18 @@ describe('cajasQueNoAplicanLaTarjeta', () => {
     ])
   })
 
+  it('🔴 la caja de WINDOWS registrada como Android («-escritorio») se lista como Windows', async () => {
+    // Medido en producción el 5-dic: las 18 cajas de WINDOWS llegan como POS_ANDROID con la versión «…-escritorio».
+    prismaMock.terminal.findMany.mockResolvedValue([
+      { name: 'PC Caja', type: 'POS_ANDROID', version: '2.25.41-escritorio' },
+      { name: 'PC nueva', type: 'POS_ANDROID', version: '2.25.70-escritorio' },
+    ])
+
+    await expect(cajasQueNoAplicanLaTarjeta('v1')).resolves.toEqual([
+      { name: 'PC Caja', platform: 'POS_DESKTOP', appVersion: '2.25.41-escritorio' },
+    ])
+  })
+
   it('pregunta sólo por las cajas de ESTE negocio, no retiradas, vistas en 30 días y con tope', async () => {
     prismaMock.terminal.findMany.mockResolvedValue([])
     const ahora = new Date('2026-12-05T12:00:00.000Z')

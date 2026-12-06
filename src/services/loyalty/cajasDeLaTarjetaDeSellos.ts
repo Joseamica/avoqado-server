@@ -48,5 +48,13 @@ export async function cajasQueNoAplicanLaTarjeta(venueId: string, ahora = new Da
   })
   return cajas
     .filter(c => !cajaAplicaLaTarjetaDeSellos(c.type, c.version))
-    .map(c => ({ name: c.name, platform: c.type, appVersion: c.version }))
+    .map(c => ({ name: c.name, platform: plataformaDeLaCaja(c.type, c.version), appVersion: c.version }))
+}
+
+/**
+ * WINDOWS se registra como POS_ANDROID con la versión «…-escritorio» (medido en producción el 5-dic: 18 de 18). Mismo criterio que
+ * `support/deviceContext.service.ts` y `scripts/versiones-vivas.py`, para que el DUEÑO no lea «POS Android» en una PC.
+ */
+function plataformaDeLaCaja(type: string, version: string | null): string {
+  return type === 'POS_ANDROID' && version?.includes('escritorio') ? 'POS_DESKTOP' : type
 }
