@@ -1,0 +1,45 @@
+import { CreateRawMaterialSchema, CreateSupplierPricingSchema, UpdateRawMaterialSchema } from '@/schemas/dashboard/inventory.schema'
+
+// hz:ca369b5a:D1 (Codex D1 código r2 #4 y #5): el costo por unidad y el precio del proveedor se guardan con 8 decimales. Un costo
+// positivo más chico que $0.000000005 se guardaba en $0 con un «creado» de confirmación; ahora se rechaza diciendo qué hacer.
+const venueId = 'cm0venue000000000000000001'
+const rawMaterialId = 'cm0rawmat00000000000000001'
+const NO_CABE = 'El costo es tan chico que se guardaría en $0 (admite hasta 8 decimales): usa una unidad más grande'
+
+const alta = (costPerUnit: number) =>
+  CreateRawMaterialSchema.safeParse({
+    params: { venueId },
+    body: {
+      name: 'Azafrán',
+      sku: 'AZA-1',
+      category: 'SPICES',
+      currentStock: 0,
+      unit: 'MILLIGRAM',
+      minimumStock: 0,
+      reorderPoint: 0,
+      costPerUnit,
+    },
+  })
+const edicion = (costPerUnit: number) => UpdateRawMaterialSchema.safeParse({ params: { venueId, rawMaterialId }, body: { costPerUnit } })
+const precioDelProveedor = (pricePerUnit: number) =>
+  CreateSupplierPricingSchema.safeParse({
+    params: { venueId, supplierId: 'cm0suppli00000000000000001' },
+    body: { rawMaterialId, pricePerUnit, unit: 'GRAM', effectiveFrom: '2026-12-05T12:00:00.000Z' },
+  })
+
+describe.each([
+  ['alta de insumo', alta],
+  ['edición de insumo', edicion],
+  ['precio del proveedor', precioDelProveedor],
+])('%s: costo que se guarda', (_nombre, parse) => {
+  it.each([0.00004, 0.00549, 0.12345678, 0.000000005, 20.1234])('acepta %s', v => {
+    const r = parse(v)
+    expect(r.error?.issues ?? []).toEqual([])
+  })
+
+  it('rechaza un costo positivo que se guardaría en $0, con un texto que dice qué hacer', () => {
+    const r = parse(0.000000004)
+    expect(r.success).toBe(false)
+    expect(JSON.stringify(r.error?.issues)).toContain(NO_CABE)
+  })
+})

@@ -3070,7 +3070,7 @@ model SupplierPricing {
   rawMaterial   RawMaterial @relation(fields: [rawMaterialId], references: [id], onDelete: Cascade)
 
   // Pricing
-  pricePerUnit    Decimal  @db.Decimal(10, 4)
+  pricePerUnit    Decimal  @db.Decimal(14, 8) // 8 decimales, como el costo por unidad y la orden de compra (hz:ca369b5a:D1)
   unit            Unit // Must match rawMaterial unit or be convertible
   minimumQuantity Decimal  @default(1) @db.Decimal(12, 3)
   bulkDiscount    Decimal? @db.Decimal(5, 4) // Percentage discount for bulk

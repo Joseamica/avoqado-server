@@ -13,6 +13,7 @@ import {
 } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { WASTE_REASON_CODES } from '../../services/shared/wasteReasons'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../../services/inventory/decimalesDelCosto'
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
 import { ClassLayoutConfigSchema, ProductBodyBase } from './menu.schema'
 
@@ -58,6 +59,11 @@ const recipeLineQuantity = () =>
 // RAW MATERIAL SCHEMAS
 // ==========================================
 
+// El costo por unidad (y el precio del proveedor) se guarda con 8 decimales (hz:ca369b5a:D1): un costo positivo más chico se guardaba
+// en $0 con un «creado» de confirmación (Codex D1 código r2 #5). El negativo o el cero los rechaza `.positive()` con su texto.
+const seGuardaMayorACero = (v: number) => v <= 0 || new Decimal(v).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).gt(0)
+const COSTO_NO_CABE = 'El costo es tan chico que se guardaría en $0 (admite hasta 8 decimales): usa una unidad más grande'
+
 export const CreateRawMaterialSchema = z.object({
   body: z
     .object({
@@ -71,7 +77,7 @@ export const CreateRawMaterialSchema = z.object({
       minimumStock: z.number().min(0, 'El stock mínimo no puede ser negativo'),
       reorderPoint: z.number().min(0, 'El punto de reorden no puede ser negativo'),
       maximumStock: z.number().min(0).nullish(), // Accept null, undefined, or number
-      costPerUnit: z.number().positive('El costo por unidad debe ser mayor a cero'),
+      costPerUnit: z.number().positive('El costo por unidad debe ser mayor a cero').refine(seGuardaMayorACero, COSTO_NO_CABE),
       avgCostPerUnit: z.number().positive().nullish(), // Accept null, undefined, or number
       perishable: z.boolean().default(false),
       shelfLifeDays: z.number().int().positive().nullish(), // Accept null, undefined, or number
@@ -141,7 +147,7 @@ export const UpdateRawMaterialSchema = z.object({
       minimumStock: z.number().min(0).optional(),
       reorderPoint: z.number().min(0).optional(),
       maximumStock: z.number().min(0).nullish(), // Accept null, undefined, or number
-      costPerUnit: z.number().positive('El costo por unidad debe ser mayor a cero').optional(),
+      costPerUnit: z.number().positive('El costo por unidad debe ser mayor a cero').refine(seGuardaMayorACero, COSTO_NO_CABE).optional(),
       perishable: z.boolean().optional(),
       shelfLifeDays: z.number().int().positive().nullish(), // Accept null, undefined, or number
       active: z.boolean().optional(),
@@ -373,7 +379,7 @@ export const CreateSupplierPricingSchema = z.object({
   body: z
     .object({
       rawMaterialId: cuidLikeId(),
-      pricePerUnit: z.number().positive(),
+      pricePerUnit: z.number().positive().refine(seGuardaMayorACero, COSTO_NO_CABE),
       unit: z.nativeEnum(Unit),
       minimumQuantity: z.number().positive().default(1),
       bulkDiscount: z.number().min(0).max(1).optional(),

@@ -137,6 +137,19 @@ describe('updateRawMaterial — locked recipe-cost graph', () => {
     expect(acquireRecipeCostGraphVenueLockV1).not.toHaveBeenCalled()
   })
 
+  // Codex D1 código r2 #7: editar el costo a mano también mueve su espejo (el promedio); si no, el panel enseña
+  // «Costo promedio» viejo y el costo automático del producto (cantidad × promedio) sale del número viejo.
+  it('editar el costo pone el promedio en el mismo número', async () => {
+    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM, '0.005'))
+    ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM, '0.00549'))
+    ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([])
+
+    await updateRawMaterial(VENUE_ID, 'rm-protein', { costPerUnit: 0.00549 } as any, 'staff-1')
+
+    const { data } = (prisma.rawMaterial.update as jest.Mock).mock.calls[0][0]
+    expect(data).toEqual(expect.objectContaining({ costPerUnit: 0.00549, avgCostPerUnit: 0.00549 }))
+  })
+
   it('does not take the graph lock for a name-only edit', async () => {
     ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM))
     ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM))

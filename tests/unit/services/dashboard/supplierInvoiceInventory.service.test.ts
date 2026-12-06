@@ -257,6 +257,55 @@ describe('regresiones: orden y recepción existentes', () => {
     await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/modific/i)
   })
 
+  // Codex D41 plan r5 #8: el lote nace del precio del renglón. Si se recibiera con el de 4 decimales, 200 kg de un CFDI a $0.0x/g
+  // diferirían hasta $10 del importe del XML. Al recibirla, el renglón toma el precio de 8 decimales ANTES de sumar inventario.
+  it('al recibir una orden preparada con 4 decimales, el renglón pasa al precio de 8 antes de sumar inventario', async () => {
+    const inv = prepared('APPROVED')
+    Object.assign(inv, { subtotalCents: 110000, ivaCents: 16000, totalCents: 116000 })
+    inv.lines[0].importeCents = 110000
+    Object.assign(inv.purchaseOrder, { subtotal: dec(1000), total: dec(1160), taxAmount: dec(160) })
+    Object.assign(inv.purchaseOrder.items[0], { unitPrice: new Decimal('333.3333'), total: dec(1000) })
+    prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
+    const orden: string[] = []
+    prismaMock.purchaseOrderItem.updateMany.mockImplementation((async () => {
+      orden.push('precio')
+      return { count: 1 }
+    }) as any)
+    applyReceive.mockImplementation(async () => {
+      orden.push('recibir')
+    })
+
+    const p = await previewSupplierInvoiceInventory('venue', 'inv')
+    await confirmSupplierInvoiceInventory('venue', 'inv', p.confirmationToken, 'staff')
+
+    expect(prismaMock.purchaseOrderItem.updateMany).toHaveBeenCalledWith({
+      where: { id: 'item', purchaseOrderId: 'po', quantityReceived: 0, unitPrice: new Decimal('333.3333') },
+      data: { unitPrice: new Decimal('333.33333333') },
+    })
+    expect(orden).toEqual(['precio', 'recibir'])
+  })
+
+  it('una orden que ya trae el precio de 8 decimales se recibe sin reescribir su renglón', async () => {
+    prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(prepared('APPROVED'))
+    const p = await previewSupplierInvoiceInventory('venue', 'inv')
+    await confirmSupplierInvoiceInventory('venue', 'inv', p.confirmationToken, 'staff')
+    expect(prismaMock.purchaseOrderItem.updateMany).not.toHaveBeenCalled()
+    expect(applyReceive).toHaveBeenCalledTimes(1)
+  })
+
+  // Codex D1 código r2 #1: el precio viejo se redondeaba a 4 desde el cociente EXACTO. $150.98 ÷ 10,099 = 0.014949995… daba
+  // 0.0149; redondeado desde el de 8 (0.01495000) daría 0.0150 y la orden intacta saldría «modificada».
+  it('una orden de 4 decimales cuyo precio está en el borde del redondeo también se recibe', async () => {
+    const inv = prepared('APPROVED')
+    Object.assign(inv, { subtotalCents: 15098, descuentoCents: 0, ivaCents: 0, totalCents: 15098 })
+    Object.assign(inv.lines[0], { importeCents: 15098, descuentoCents: 0, cantidad: dec(10099) })
+    Object.assign(inv.purchaseOrder, { subtotal: dec(150.98), total: dec(150.98), taxAmount: dec(0) })
+    Object.assign(inv.purchaseOrder.items[0], { unitPrice: new Decimal('0.0149'), total: dec(150.98), quantityOrdered: dec(10099) })
+    prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
+    const p = await previewSupplierInvoiceInventory('venue', 'inv')
+    expect(p.action).toBe('RECEIVE')
+  })
+
   it('no recibe una orden modificada después de preparar el XML', async () => {
     const inv = prepared('APPROVED')
     inv.purchaseOrder.items[0].unitPrice = dec(301)

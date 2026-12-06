@@ -343,6 +343,8 @@ export async function updateRawMaterial(
 
   const updateData: any = {
     ...safeData,
+    // El promedio es el espejo del costo vigente (D10): una edición a mano también lo mueve (Codex D1 código r2 #7).
+    ...(data.costPerUnit !== undefined ? { avgCostPerUnit: data.costPerUnit } : {}),
   }
 
   const mutation = await prisma.$transaction(async tx => {

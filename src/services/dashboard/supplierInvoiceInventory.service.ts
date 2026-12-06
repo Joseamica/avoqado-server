@@ -158,8 +158,9 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
         orderItem.rawMaterialId !== line.rawMaterialId ||
         orderItem.productId !== line.productId ||
         orderItem.unit !== unit ||
-        // Una orden preparada antes de hz:ca369b5a:D1 guardó el precio con 4 decimales: sigue siendo la misma orden.
-        !(orderItem.unitPrice.eq(unitPrice) || orderItem.unitPrice.eq(unitPrice.toDecimalPlaces(4))) ||
+        // Una orden preparada antes de hz:ca369b5a:D1 guardó el precio con 4 decimales, redondeado desde el cociente exacto (no
+        // desde el de 8: $150.98 ÷ 10,099 da 0.0149 y 0.01495000 → 0.0150, Codex D1 código r2 #1): sigue siendo la misma orden.
+        !(orderItem.unitPrice.eq(unitPrice) || orderItem.unitPrice.eq(costAmount.div(quantity).toDecimalPlaces(4))) ||
         !orderItem.total.eq(costAmount) ||
         orderItem.presentationName !== line.presentationName)
     ) {
@@ -372,6 +373,14 @@ export async function confirmSupplierInvoiceInventory(
       })
       if (orderClaim.count !== 1) throw new ConflictError('La orden cambió de estado. Revisa su autorización y recepción.')
       for (const line of review.lines) {
+        // Una orden preparada antes de hz:ca369b5a:D1 guardó el precio con 4 decimales y el lote nace de él: con 200 kg a $0.0x/g
+        // diferiría hasta $10 del XML (Codex D41 plan r5 #8). Toma el de 8 antes de sumar; si ya lo trae, no hay nada que cambiar.
+        const precioDe4 = new Decimal(line.costAmount).div(line.quantity).toDecimalPlaces(4)
+        if (!precioDe4.eq(line.unitPrice))
+          await tx.purchaseOrderItem.updateMany({
+            where: { id: line.purchaseOrderItemId!, purchaseOrderId: review.purchaseOrderId!, quantityReceived: 0, unitPrice: precioDe4 },
+            data: { unitPrice: new Decimal(line.unitPrice) },
+          })
         await applyItemReceiveStatusInTx(
           tx,
           venueId,

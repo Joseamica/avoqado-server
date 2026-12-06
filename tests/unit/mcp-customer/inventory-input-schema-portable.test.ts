@@ -55,7 +55,9 @@ it.each([
         r => JSON.stringify(r.content),
         (e: Error) => e.message,
       )
-    expect(texto.includes('El costo admite hasta 8 decimales')).toBe(!pasa)
+    // Codex D1 código r2 #9: lo que pasa no puede rebotar en la validación por OTRO motivo (antes sólo se buscaba un mensaje).
+    if (pasa) expect(texto).not.toMatch(/Input validation error|Invalid arguments|decimales|costo/i)
+    else expect(texto).toContain('El costo admite hasta 8 decimales')
   } finally {
     await client.close()
     await server.close()

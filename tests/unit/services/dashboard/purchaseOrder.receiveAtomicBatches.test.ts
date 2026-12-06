@@ -265,4 +265,27 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
     const { data: entrada } = prismaMock.rawMaterialMovement.create.mock.calls[0][0] as any
     expect(new Decimal(entrada.costImpact).toString()).toBe('5.49')
   })
+
+  // Codex D1 código r2 #2: 1 onza son 28.3495 g y el lote guarda 28.350 g (3 decimales). La entrada vale lo pagado ($600), no precio
+  // por gramo × 28.350 ($600.0106); la corrección del renglón resta también lo pagado (purchaseOrderItemStatus.service.test.ts).
+  it('POST /receive valora la entrada de 1 oz a $600 en gramos por lo pagado, $600', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([{ currentStock: new Decimal(0), costPerUnit: new Decimal(0) }] as any)
+    const orden = mockOrder()
+    orden.items[0].unit = 'OUNCE' as any
+    orden.items[0].unitPrice = new Decimal('600') as any
+    orden.items[0].rawMaterial = { ...mockRawMaterial(), unit: 'GRAM' } as any
+    prismaMock.purchaseOrder.findFirst.mockResolvedValue(orden)
+    ;(crearLoteEnTx as jest.Mock).mockResolvedValue({ id: 'batch-1', batchNumber: 'B-1', costPerUnit: new Decimal('21.16439443') })
+    prismaMock.rawMaterial.update.mockResolvedValue({ ...mockRawMaterial(), currentStock: new Decimal('28.350') })
+
+    await receivePurchaseOrder(
+      VENUE_ID,
+      PO_ID,
+      { receivedDate: '2026-10-30T18:00:00.000Z', items: [{ purchaseOrderItemId: 'poi-1', quantityReceived: 1 }] } as any,
+      STAFF_ID,
+    )
+
+    const { data: entrada } = prismaMock.rawMaterialMovement.create.mock.calls[0][0] as any
+    expect(new Decimal(entrada.costImpact).toDecimalPlaces(4).toString()).toBe('600')
+  })
 })

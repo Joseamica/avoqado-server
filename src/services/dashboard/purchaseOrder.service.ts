@@ -2177,6 +2177,10 @@ export async function applyItemReceiveStatusInTx(
         // El precio de la orden por unidad del insumo, como la entrada: con presentación el precio es POR CAJA y sin dividir entre el
         // factor el Historial mostraba $360 el kilo (Codex r3 #8). Sin factor positivo, la aproximación de antes.
         costImpact: (() => {
+          // Lo pagado por lo que baja EN LA ORDEN, como la entrada (lo pagado), si lo recibido en la orden cuadra con los lotes:
+          // 1 oz de $600 son 28.3495 g y el lote guardó 28.350; precio por gramo × 28.350 restaba $600.0106 (Codex D1 código r2 #2).
+          if (toRmUnit(item.quantityReceived).toDecimalPlaces(3).equals(receivedTotal))
+            return item.unitPrice.mul(newQtyReceivedInPoUnit.minus(item.quantityReceived))
           const porUnidad = costoDeCompraPorUnidadDelInsumo(item, rawMaterial.unit)
           if (porUnidad) return porUnidad.mul(deltaInRmUnit)
           return item.unitPrice.mul(

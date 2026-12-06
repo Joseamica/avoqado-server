@@ -3,8 +3,8 @@
 -- Mismo tope que antes (6 enteros: < $1,000,000), más escala. Los totales en pesos (costImpact, recetas) se quedan en 4.
 --
 -- Ensanche sin pérdida: todo valor de numeric(10,4) cabe exacto en numeric(14,8). Cambiar la escala reescribe la tabla con candado
--- exclusivo; en producción son tablas chicas (5-dic: StockBatch 495 filas, RawMaterial 265, las otras dos con 1). Ninguna vista,
--- regla ni CHECK depende de estas columnas.
+-- exclusivo; en producción son tablas chicas (5-dic: StockBatch 495 filas, RawMaterial 265, SupplierPricing 32, las otras
+-- dos con 1). Ninguna vista, regla ni CHECK depende de estas columnas.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -17,5 +17,9 @@ ALTER TABLE "StockBatch" ALTER COLUMN "costPerUnit" SET DATA TYPE DECIMAL(14,8);
 ALTER TABLE "InterVenueTransferAllocation" ALTER COLUMN "costPerUnit" SET DATA TYPE DECIMAL(14,8);
 
 ALTER TABLE "PurchaseOrderItem" ALTER COLUMN "unitPrice" SET DATA TYPE DECIMAL(14,8);
+
+-- El precio del proveedor es por unidad del insumo y la reposición lo copia a la orden (Codex D1 código r2 #4: con 4, un costo de
+-- $0.00004/g quedaba en $0 y la orden de reposición salía en $0). 5-dic: 32 filas, ninguna en 0.
+ALTER TABLE "SupplierPricing" ALTER COLUMN "pricePerUnit" SET DATA TYPE DECIMAL(14,8);
 
 COMMIT;

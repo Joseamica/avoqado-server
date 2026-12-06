@@ -204,7 +204,7 @@ describe('getGlobalMovements — el historial no puede mentir', () => {
     const result = await getGlobalMovements(venueId, { page: 1, limit: 50 })
     expect(result.data.find(m => m.id === 'mov-raw-1')!.cost).toBe(10) // −160 ÷ −16, no $12.50 de hoy
     expect(result.data.find(m => m.id === 'mov-raw-3')!.cost).toBe(12.5) // sin costImpact: el de hoy, como antes
-    expect(result.data.find(m => m.id === 'mov-raw-4')!.cost).toBe(0.3333) // 4 decimales, como el costo guardado
+    expect(result.data.find(m => m.id === 'mov-raw-4')!.cost).toBe(0.33333333) // 8 decimales, como el costo guardado (hz:ca369b5a:D1)
   })
 
   it('pide el folio en las DOS consultas de movimientos', async () => {
