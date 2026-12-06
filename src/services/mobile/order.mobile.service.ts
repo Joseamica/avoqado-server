@@ -3646,8 +3646,14 @@ export async function applyOrderDiscountInTransaction(
   // discountEngine.service.ts.
   const remainingDiscountable = Math.max(0, subtotal - Number(order.discountAmount || 0))
   // D2 (12-nov): el % en centavos enteros, mitad hacia arriba (en pesos flotantes 10 % de $21.35 daba $2.13).
+  // D13 (hz:a3cf9914:D13): una cortesía del catálogo (COMP) regala TODO lo que queda por descontar, como en el servicio común
+  // (`calcularDescuentoExactoCents`: «COMP monto = base»); su `value` guardado (100, o 0 si el panel lo esconde) no cuenta.
   const rawAmount =
-    discount.type === 'PERCENTAGE' ? porcentajeEnCentavos(aCentavos(subtotal), discount.value) / 100 : Math.min(value, subtotal)
+    discount.type === 'PERCENTAGE'
+      ? porcentajeEnCentavos(aCentavos(subtotal), discount.value) / 100
+      : discount.type === 'COMP'
+        ? remainingDiscountable
+        : Math.min(value, subtotal)
   // R6 (founder, 2-oct): el tope del catálogo vale al aplicar y, viajando en el reparto, al recalcular. Hoy el móvil lo
   // ignoraba. Un tope que no es nulo cuenta, incluido 0 (Codex r1), igual que el cupón y el motor.
   // Deuda 30-oct: el tope topa el importe de CUALQUIER tipo, como `calculateDiscountPesos` y el motor (un fijo de $30 con tope
@@ -3679,6 +3685,9 @@ export async function applyOrderDiscountInTransaction(
       name: discount.name,
       value: discount.value,
       amount,
+      // D13: igual que el servicio común (`filaDeDescuentoDeCatalogoEnCuenta`): la cortesía queda marcada para reportes y avisos.
+      isComp: discount.type === 'COMP',
+      compReason: discount.type === 'COMP' ? discount.compReason || discount.name : null,
       // Su recálculo, en esta misma tx, la sincroniza (y la vuelve regla de recálculo) respetando el tope.
       reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: true, tope })),
       appliedById: aplico,
