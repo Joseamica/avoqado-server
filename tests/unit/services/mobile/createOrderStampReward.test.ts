@@ -91,8 +91,8 @@ describe('el total que viaja al aparato', () => {
 
   it('sin premio, la respuesta NO gana campos nuevos', () => {
     // La inmensa mayoría de las ventas no trae premio, y el contrato con iOS, Android
-    // y el TPV tiene que quedar byte a byte como estaba.
-    expect(fuente).toMatch(/input\.stampRewardId \? \{ stampReward \} : \{\}/)
+    // y el TPV tiene que quedar byte a byte como estaba. (D7: con premio, `stampReward` suma `amountDue`.)
+    expect(fuente).toMatch(/input\.stampRewardId \? \{ stampReward: \{ \.\.\.stampReward, amountDue: [^}]+\} \} : \{\}/)
   })
 })
 
@@ -484,5 +484,76 @@ describe('R3 · el esperado en cero se compara como valor', () => {
         data: expect.objectContaining({ expectedCents: 0, confirmedCents: 3000 }),
       }),
     )
+  })
+})
+
+describe('D7 · lo que falta cobrar de una venta con premio (hz:ca384958:D7)', () => {
+  // La caja cobra lo que el SERVIDOR dice que falta, y le suma SU propina. No se lee `Order.total`: tras el canje sale sin propina
+  // y sin el canje sale con ella. Café $45 gratis + pan $60 con «Pan del día» de $20 en la base: la venta vale $40.
+  const { prismaMock } = require('../../../__helpers__/setup')
+  const fila = (extra: Record<string, unknown> = {}) => ({
+    subtotal: 105,
+    discountAmount: 65,
+    serviceChargeAmount: 0,
+    contratoDePrecio: 'IVA_INCLUIDO',
+    taxAmount: 0,
+    status: 'PENDING',
+    paymentStatus: 'PENDING',
+    thirdPartyCashDue: null,
+    cashTipDue: null,
+    // la propina de la orden NO cuenta: la de este cobro la pone la caja
+    tipAmount: 10,
+    payments: [],
+    ...extra,
+  })
+
+  beforeEach(() => jest.clearAllMocks())
+
+  it('🔴 premio aplicado: falta $40, sin la propina de la orden', async () => {
+    prismaMock.order.findFirst.mockResolvedValue(fila())
+    const { faltaDeLaVenta } = await import('@/services/mobile/order.mobile.service')
+    expect(await faltaDeLaVenta('v1', 'o1')).toBe(40)
+    expect(prismaMock.order.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'o1', venueId: 'v1' } }))
+  })
+
+  it('premio no aplicado (sólo el pan con su descuento): falta $85', async () => {
+    prismaMock.order.findFirst.mockResolvedValue(fila({ discountAmount: 20 }))
+    const { faltaDeLaVenta } = await import('@/services/mobile/order.mobile.service')
+    expect(await faltaDeLaVenta('v1', 'o1')).toBe(85)
+  })
+
+  it('🔴 con un abono intermedio de $0.50 + $0.25 de propina: falta $39.50 (Codex r2 #1)', async () => {
+    prismaMock.order.findFirst.mockResolvedValue(
+      fila({
+        payments: [
+          { amount: 0.5, tipAmount: 0.25, type: 'REGULAR', reopenedAmount: null, reopenedTipAmount: null, thirdPartyCashAmount: null },
+        ],
+      }),
+    )
+    const { faltaDeLaVenta } = await import('@/services/mobile/order.mobile.service')
+    expect(await faltaDeLaVenta('v1', 'o1')).toBe(39.5)
+  })
+
+  it('un descuento mayor que la venta: falta $0, nunca negativo', async () => {
+    prismaMock.order.findFirst.mockResolvedValue(fila({ discountAmount: 200 }))
+    const { faltaDeLaVenta } = await import('@/services/mobile/order.mobile.service')
+    expect(await faltaDeLaVenta('v1', 'o1')).toBe(0)
+  })
+
+  it('sin la orden, no hay número (la caja sigue como hoy)', async () => {
+    prismaMock.order.findFirst.mockResolvedValue(null)
+    const { faltaDeLaVenta } = await import('@/services/mobile/order.mobile.service')
+    expect(await faltaDeLaVenta('v1', 'o1')).toBeUndefined()
+  })
+
+  it('🔴 LAS DOS salidas (crear y reintento con la misma llave) mandan `amountDue` dentro de `stampReward`', () => {
+    const fuente: string = require('fs').readFileSync(
+      require('path').join(__dirname, '../../../../src/services/mobile/order.mobile.service.ts'),
+      'utf8',
+    )
+    const crear = fuente.slice(fuente.indexOf('// Flatten and return response'), fuente.indexOf('// Flatten and return response') + 500)
+    expect(crear).toMatch(/stampReward: \{ \.\.\.stampReward, amountDue: await faltaDeLaVenta\(venueId, order\.id\) \}/)
+    const reintento = fuente.slice(fuente.indexOf('async function responderConOrdenExistente'))
+    expect(reintento.slice(0, 2600)).toMatch(/stampReward: \{ \.\.\.stampReward, amountDue: await faltaDeLaVenta\(venueId, orden\.id\) \}/)
   })
 })

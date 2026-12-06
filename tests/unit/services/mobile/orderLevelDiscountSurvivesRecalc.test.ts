@@ -76,6 +76,8 @@ function baseEnMemoria() {
     ...o,
     items: renglones.filter(r => r.orderId === o.id).map(r => ({ ...r, product: null, modifiers: [] })),
     promotions: [],
+    // D7: lo que falta cobrar resta los cobros; esta base no guarda ninguno.
+    payments: [],
   })
 
   const buscarOrden = async ({ where }: any) => {
@@ -272,6 +274,8 @@ describe('el descuento de CUENTA sobrevive a los recálculos de la orden', () =>
     const orden = db.orden(creada.id)
     expect(orden.discountAmount).toBe(30)
     expect(cierraCon(orden, 70, 5).isFullyPaid).toBe(true)
+    // D7: la caja cobra lo que falta (sin la propina, que pone ella), el mismo número con el que la cuenta cierra.
+    expect((creada as any).stampReward.amountDue).toBe(70)
   })
 
   it('sin nada más que el descuento de cuenta, la venta nace como hoy', async () => {

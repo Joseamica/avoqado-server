@@ -154,7 +154,7 @@ describe('premio en una venta de la cola sin red (PostgreSQL real)', () => {
     const primera = await createOrderWithItems(venueId, venta)
 
     // Importe asentado: el del SERVIDOR (la pieza es el café, $30), no los $45 que estimó la caja.
-    expect(primera.stampReward).toEqual({ applied: true, discountAmount: 30, rewardLabel: 'Café gratis' })
+    expect(primera.stampReward).toMatchObject({ applied: true, discountAmount: 30, rewardLabel: 'Café gratis' })
     expect(primera).toMatchObject({ subtotal: 75, discountAmount: 30, total: 45 })
     const orden = await prisma.order.findUniqueOrThrow({
       where: { id: primera.id },
@@ -191,7 +191,7 @@ describe('premio en una venta de la cola sin red (PostgreSQL real)', () => {
     const segunda = await createOrderWithItems(venueId, venta)
 
     expect(segunda.id).toBe(primera.id)
-    expect(segunda.stampReward).toEqual({ applied: true, discountAmount: 30, rewardLabel: 'Café gratis' })
+    expect(segunda.stampReward).toMatchObject({ applied: true, discountAmount: 30, rewardLabel: 'Café gratis' })
     expect(await prisma.order.count({ where: { venueId, externalId: llave } })).toBe(1)
     expect(await prisma.orderDiscount.count({ where: { orderId: primera.id } })).toBe(1)
     expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: primera.id } })).total)).toBe(45)
@@ -284,7 +284,7 @@ describe('premio en una venta de la cola sin red (PostgreSQL real)', () => {
       ventaDeLaCola(`offline-order:${randomUUID()}`, premio, { createdAtLocal: Date.now() + 2 * 60_000 }),
     )
 
-    expect(r.stampReward).toEqual({ applied: true, discountAmount: 30, rewardLabel: 'Café gratis' })
+    expect(r.stampReward).toMatchObject({ applied: true, discountAmount: 30, rewardLabel: 'Café gratis' })
     expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: premio } })).toMatchObject({ status: 'REDEEMED' })
   })
 })

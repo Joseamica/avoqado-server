@@ -158,6 +158,7 @@ import {
   computeOrderBalance,
   saldoDeCobroDeReparto,
   saldoPorCobrar,
+  PAGO_PARA_SALDO_SELECT,
   esVentaCerrada,
   estadoDeCobroAlRecibirDinero,
   estadoParaCalcular,
@@ -753,6 +754,33 @@ function cobrosConSaldoVivos(
 }
 
 // MARK: - Service Functions
+
+/**
+ * D7 (hz:ca384958:D7): lo que falta cobrar de una venta con premio, en PESOS y SIN propina (la de este cobro la suma la caja).
+ * La caja cobra este número y, si es mayor que el suyo, lo pregunta antes de cobrar. No se lee `Order.total`: tras el canje sale
+ * sin propina y sin el canje sale con ella. `saldoPorCobrar` es la regla única (la de la mesa y la del cobro) y resta los abonos
+ * que ya tenga: un reintento con la misma llave después de un abono del panel no lo vuelve a pedir. Se relee de la base porque la
+ * orden en memoria es de antes de lo que la creación escribe después.
+ */
+export async function faltaDeLaVenta(venueId: string, orderId: string): Promise<number | undefined> {
+  const orden = await prisma.order.findFirst({
+    where: { id: orderId, venueId },
+    select: {
+      subtotal: true,
+      discountAmount: true,
+      serviceChargeAmount: true,
+      contratoDePrecio: true,
+      taxAmount: true,
+      status: true,
+      paymentStatus: true,
+      thirdPartyCashDue: true,
+      cashTipDue: true,
+      // Una venta recién creada tiene un puñado de cobros (normalmente ninguno): la misma lectura que hace cada cobro.
+      payments: { where: { venueId, status: 'COMPLETED' }, select: { ...PAGO_PARA_SALDO_SELECT, thirdPartyCashAmount: true } },
+    },
+  })
+  return orden ? saldoPorCobrar(orden, orden.payments).toDecimalPlaces(2).toNumber() : undefined
+}
 
 /** D12: la ÚNICA cuenta del saldo por cobrar (centavos, ≥ 0); la usan `getOrder` y `listOrders`. */
 function saldoPorCobrarCents(orden: any, completados: any[]): number {
@@ -3080,7 +3108,7 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
   // Flatten and return response
   return {
     ...toCreatedOrderResponse(orderFinal as typeof order),
-    ...(input.stampRewardId ? { stampReward } : {}),
+    ...(input.stampRewardId ? { stampReward: { ...stampReward, amountDue: await faltaDeLaVenta(venueId, order.id) } } : {}),
     ...(cambiosDePrecio.length ? { priceChanges: cambiosDePrecio } : {}),
   }
 }
@@ -3203,7 +3231,10 @@ async function responderConOrdenExistente(
     const ordenReleida = stampReward.applied
       ? ((await prisma.order.findUnique({ where: { id: orden.id }, include: createdOrderInclude })) ?? orden)
       : orden
-    respuesta = { ...toCreatedOrderResponse(ordenReleida), stampReward }
+    respuesta = {
+      ...toCreatedOrderResponse(ordenReleida),
+      stampReward: { ...stampReward, amountDue: await faltaDeLaVenta(venueId, orden.id) },
+    }
   } else respuesta = toCreatedOrderResponse(orden)
   // Y con qué precio quedó cada línea: comparado con lo GUARDADO, por `externalId` de línea (nunca por producto). Las
   // líneas se ven como las vio la creación (llaves repetidas quitadas), para no responder dos veces la misma.
@@ -8849,6 +8880,11 @@ export interface StampRewardOnOrderResult {
    */
   code?: 'STAMP_REWARD_AMOUNT_CHANGED'
   discount?: number
+  /**
+   * D7 (aditivo; hz:ca384958:D7): lo que falta cobrar de la venta, en pesos y SIN propina, con el premio aplicado o no. Sólo en la
+   * respuesta de crear la venta (y de su reintento con la misma llave). La caja nueva lo cobra más su propina; la vieja lo ignora.
+   */
+  amountDue?: number
 }
 
 /** Tarjeta de sellos fase 1: la caja que declara `stampRewardPartsAware` estima con la parte; la vieja, «lo más caro» (spec §5.4). */

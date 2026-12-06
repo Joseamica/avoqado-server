@@ -1047,7 +1047,7 @@ describe('createOrderWithItems writes promotions and reaffirmed money in its cre
         { productId: productB, quantity: 1 },
       ],
     } as any)
-    expect(result.stampReward).toEqual({ applied: true, discountAmount: 30, rewardLabel: 'Premio' })
+    expect(result.stampReward).toMatchObject({ applied: true, discountAmount: 30, rewardLabel: 'Premio' })
     expect(result).toMatchObject({ subtotal: 150, discountAmount: 30, total: 120 })
     expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: reward.id } })).toMatchObject({ status: 'REDEEMED' })
   })
