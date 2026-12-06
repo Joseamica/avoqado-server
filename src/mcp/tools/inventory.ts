@@ -395,7 +395,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'update_raw_material',
-    'Edit the name, description, cost per BASE UNIT or reorder thresholds of ONE existing ingredient. Obtain its exact id with list_raw_materials. Cost changes recalculate related recipe costs through the shared inventory service. Does NOT change the unit or stock; use adjust_raw_material_stock for stock, and the dashboard for unit changes. Never create a duplicate to rename or change a cost. Show current → new values, then confirm with the returned arguments and token. Requires inventory:update, mcp:write and PREMIUM (INVENTORY_TRACKING). Costs are pesos per base unit, with at most 4 decimals; stock thresholds at most 3 decimals.',
+    'Edit the name, description, cost per BASE UNIT or reorder thresholds of ONE existing ingredient. Obtain its exact id with list_raw_materials. Cost changes recalculate related recipe costs through the shared inventory service. Does NOT change stock (use adjust_raw_material_stock) nor the unit: the unit is fixed when the ingredient is created; if it is wrong, create a new ingredient with the right unit and swap it in its recipes. Never create a duplicate to rename or change a cost. Show current → new values, then confirm with the returned arguments and token. Requires inventory:update, mcp:write and PREMIUM (INVENTORY_TRACKING). Costs are pesos per base unit, with at most 4 decimals; stock thresholds at most 3 decimals.',
     {
       venueId: z.string().min(1),
       rawMaterialId: z.string().min(1),

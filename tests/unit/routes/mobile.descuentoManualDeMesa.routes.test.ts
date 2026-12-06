@@ -54,6 +54,12 @@ describe('7133e3 · POST /mobile/.../orders/:orderId/discounts/manual', () => {
     )
   })
 
+  it('apps viejas (D6): recuerda al gerente del PIN de «Editar órdenes» JUSTO después de ese check, antes de cortesía y aprobación', () => {
+    const handlers = capas(mobileRouter, 'post', '/venues/:venueId/orders/:orderId/discounts')!
+    const editar = handlers.findIndex(h => h?.requiredPermission === 'orders:update')
+    expect(handlers[editar + 1]?.name).toBe('recordarPinDeEditarOrden')
+  })
+
   it('la forma: % o fijo, mayor a cero, % hasta 100 y llave uuid obligatoria; mensajes en español', () => {
     expect(manualOrderDiscountSchema.safeParse(cuerpo({ type: 'PERCENTAGE', value: 10, llave: LLAVE })).success).toBe(true)
     expect(manualOrderDiscountSchema.safeParse(cuerpo({ type: 'FIXED_AMOUNT', value: 25.5, name: 'Amigo', llave: LLAVE })).success).toBe(

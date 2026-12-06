@@ -29,6 +29,7 @@ import {
   aprobacionDelDescuento,
   conCortesiaSiRegala,
   descuentoDeCuentaDelRequest,
+  pinDeLaCortesia,
   tieneCortesiaAutorizada,
   tieneDescuentoConPermisoPropio,
   traeAjusteDePrecio,
@@ -1100,9 +1101,12 @@ async function puedeCambiarClienteEnVentaCobrada(req: Request): Promise<boolean>
  * TABLE_SERVICE — applies an ORDER-scope catalog discount to the open check.
  * Body: { discountId: string, reason?: string, reasonComment?: string } (motivo opcional, encargo f998c8: nunca rechaza)
  */
-/** D6: el gerente cuyo PIN dio `discounts:apply` en una mesa (`checkDescuentoDeMesa`), para la fila. */
+/**
+ * D6: el gerente cuyo PIN dio `discounts:apply` en una mesa (`checkDescuentoDeMesa`), para la fila. Si el descuento es la cortesía
+ * que ya autorizó un PIN (`orders:comp`), ese gerente (Codex un-pin r2 #2: si no, la cortesía quedaba sin autorizador).
+ */
 const delGerenteDeMesa = (req: Request): { autorizadoPor?: string } => {
-  const autorizadoPor = descuentoDeCuentaDelRequest(req)?.autorizadoPor
+  const autorizadoPor = descuentoDeCuentaDelRequest(req)?.autorizadoPor ?? pinDeLaCortesia(req)
   return autorizadoPor ? { autorizadoPor } : {}
 }
 

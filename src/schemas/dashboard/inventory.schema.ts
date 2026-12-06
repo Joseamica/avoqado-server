@@ -134,7 +134,9 @@ export const UpdateRawMaterialSchema = z.object({
       sku: z.string().min(1).optional(),
       gtin: z.string().nullish(),
       category: z.nativeEnum(RawMaterialCategory).optional(),
-      currentStock: z.number().min(0).optional(),
+      // Se ignora: la existencia sólo cambia con un ajuste (updateRawMaterial la quita). Sin tope en 0 porque el editor la
+      // reenvía tal cual y una existencia negativa (vendido sin existencia) tumbaba el guardado con 400 (D40, Codex r1 #8).
+      currentStock: z.number().optional(),
       unit: z.nativeEnum(Unit, { errorMap: () => ({ message: 'La unidad de medida no es válida' }) }).optional(),
       minimumStock: z.number().min(0).optional(),
       reorderPoint: z.number().min(0).optional(),
