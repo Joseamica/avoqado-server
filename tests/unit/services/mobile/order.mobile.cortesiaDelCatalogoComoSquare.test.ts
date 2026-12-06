@@ -338,10 +338,17 @@ describe('D15 (Codex r1 #4) · la cortesía CON tope que llega de la cola no des
 
   it('🔴 el dueño le puso tope $150 mientras la caja no tenía red; la caja veía $120 y otra caja agregó más ⇒ descuenta $120', async () => {
     const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }))
-    tx.orderItem = { aggregate: jest.fn().mockResolvedValue({ _sum: { total: new Prisma.Decimal(120) } }) }
+    tx.orderItem = {
+      findMany: jest.fn().mockResolvedValue([
+        { id: 'r-cafe', total: new Prisma.Decimal(70) },
+        { id: 'r-pan', total: new Prisma.Decimal(50) },
+      ]),
+    }
     await desdeLaCola(tx, ['r-cafe', 'sync:i-7:0'])
     expect(Number(create.mock.calls[0][0].data.amount)).toBe(120)
-    expect(tx.orderItem.aggregate.mock.calls[0][0].where).toEqual({
+    // Codex r2 #1: se reparte SÓLO sobre lo que veía la caja (si anulan lo visto, no pasa a la ronda nueva).
+    expect(create.mock.calls[0][0].data.reparto).toMatchObject({ base: ['r-cafe', 'r-pan'] })
+    expect(tx.orderItem.findMany.mock.calls[0][0].where).toEqual({
       orderId: 'o1',
       isCortesia: false,
       OR: [{ id: { in: ['r-cafe', 'sync:i-7:0'] } }, { externalId: { in: ['r-cafe', 'sync:i-7:0'] } }],
@@ -350,7 +357,7 @@ describe('D15 (Codex r1 #4) · la cortesía CON tope que llega de la cola no des
 
   it('🔴 lo que veía la caja ya no está ⇒ 400 «nada por descontar» y no gasta uso', async () => {
     const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }))
-    tx.orderItem = { aggregate: jest.fn().mockResolvedValue({ _sum: { total: null } }) }
+    tx.orderItem = { findMany: jest.fn().mockResolvedValue([]) }
     await expect(desdeLaCola(tx, ['r-borrado'])).rejects.toMatchObject({
       statusCode: 400,
       message: 'La cuenta ya no tiene nada por descontar',
@@ -361,9 +368,10 @@ describe('D15 (Codex r1 #4) · la cortesía CON tope que llega de la cola no des
 
   it('regresión: sin la lista (en línea o app vieja) el tope se calcula como D13-B y no lee renglones', async () => {
     const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }))
-    tx.orderItem = { aggregate: jest.fn() }
+    tx.orderItem = { findMany: jest.fn() }
     await aplicar(tx, { opciones: { enLaCola: true } })
     expect(Number(create.mock.calls[0][0].data.amount)).toBe(150)
-    expect(tx.orderItem.aggregate).not.toHaveBeenCalled()
+    expect(tx.orderItem.findMany).not.toHaveBeenCalled()
+    expect(create.mock.calls[0][0].data.reparto.base).toBeUndefined()
   })
 })
