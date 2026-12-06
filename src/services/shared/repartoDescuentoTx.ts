@@ -17,7 +17,6 @@ import {
   recorteDeFila,
   reduccionDeImpuestoCobrado,
   reduccionesQueNoVuelven,
-  regalosPorRenglon,
   repartosDeLaOrden,
   type FilaParaReparto,
   type RenglonParaReparto,
@@ -321,8 +320,7 @@ export async function recortarDescuentosDeRenglones(
   // si le queda un renglón que valga algo.
   const vivos = await renglonesParaReparto(tx, orderId)
   const filas = await filasDeLaOrden(tx, orderId)
-  // D1 (hz:6d7988af): con lo que regalan los premios de sellos, para medir la base del % igual que el recálculo.
-  const contexto = { vivos, cuentaLlena: cuentaLlena(vivos, filas), regalos: regalosPorRenglon(filas) }
+  const contexto = { vivos, cuentaLlena: cuentaLlena(vivos, filas) }
   const decisiones = filas
     .map(fila => ({ fila, recorte: recorteDeFila(fila, cambian, contexto) }))
     .filter(d => d.recorte.accion !== 'NADA')

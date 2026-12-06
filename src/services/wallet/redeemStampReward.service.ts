@@ -1,5 +1,6 @@
 import { MENSAJE_CUENTA_CANCELADA, bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
 import cuid from 'cuid'
+import prisma from '../../utils/prismaClient'
 import { Prisma, StampRewardStatus, StampRewardType, type StampReward } from '@prisma/client'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
@@ -15,7 +16,6 @@ import {
   aCentavos,
   capacidadRestante,
   comoJson,
-  conUnaFilaMas,
   leerReparto,
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
@@ -72,7 +72,7 @@ async function calcularDescuento(
 ): Promise<{ descuento: Descuento; base: number }> {
   const cuenta = reward.rewardType === StampRewardType.FREE_PRODUCT ? await leerCuentaDelPremio(db, order.id) : null
   const base = baseDelCanje(order, reward, cuenta)
-  return { descuento: sinBajaRealEnCero(cuenta, descuentoDelPremio(base, reward, calculo, cuenta)), base }
+  return { descuento: descuentoDelPremio(base, reward, calculo, cuenta), base }
 }
 
 type CuentaParaLaBase = { id: string; subtotal: Prisma.Decimal | number; discountAmount: Prisma.Decimal | number | null }
@@ -86,24 +86,6 @@ type CuentaParaLaBase = { id: string; subtotal: Prisma.Decimal | number; discoun
 function baseDelCanje(order: CuentaParaLaBase, reward: { rewardType: StampRewardType }, cuenta: CuentaDelPremio | null): number {
   const libres = reward.rewardType === StampRewardType.FREE_PRODUCT && cuenta ? cuenta.rederivables : 0
   return Math.max(0, aCentavos(order.subtotal) - aCentavos(order.discountAmount ?? 0) + libres) / 100
-}
-
-/**
- * D1 (Codex r1 #7): el premio va antes que los % que se re-derivan, así que puede quitarles justo lo que regala (un 100 % de cuenta que
- * ya cubría esa pieza). Con la MISMA regla del recálculo (`importesDeLasFilas`) se mide si la cuenta baja con él; si no baja, el premio
- * no aplica (0): el canje lo rechaza sin quemarlo y la vista previa y la tienda no lo ofrecen.
- */
-function sinBajaRealEnCero(cuenta: CuentaDelPremio | null, d: Descuento): Descuento {
-  if (!cuenta || cuenta.rederivables === 0 || !('monto' in d) || d.monto <= 0 || !d.renglonPremiadoId) return d
-  const premio = {
-    id: '',
-    type: 'FIXED_AMOUNT',
-    value: d.monto,
-    amount: d.monto,
-    createdAt: new Date(),
-    reparto: nuevoRepartoDirigido(d.monto, { [d.renglonPremiadoId]: d.monto }, { espejo: false, regalo: true }),
-  }
-  return conUnaFilaMas(cuenta.renglones, cuenta.filas, premio).bajaLaCuenta ? d : { monto: 0, renglonPremiadoId: null }
 }
 
 type PremioParaCalcular = {
@@ -134,9 +116,18 @@ async function leerCuentaDelPremio(db: Prisma.TransactionClient, orderId: string
   // D1 (Codex r1 #1): tampoco un % dirigido que se re-deriva dentro de su ámbito (10 % al café): sin la pieza regalada vuelve a lo suyo.
   const filas = await filasDeLaOrden(db, orderId)
   const seRederiva = (f: (typeof filas)[number]) => seRecalculaComoPorcentajeDeCuenta(f) || seRecalculaDentroDeSuAmbito(f)
-  const dirigidas = filas.filter(f => leerReparto(f.reparto)?.alcance === 'DIRIGIDO' && !seRederiva(f))
+  const dirigidas = filas.filter(f => leerReparto(f.reparto)?.alcance === 'DIRIGIDO')
   const rederivables = filas.filter(seRederiva).reduce((s, f) => s + aCentavos(f.amount), 0)
-  return { renglones, filas, capacidad: capacidadRestante(renglones, dirigidas), rederivables }
+  return {
+    renglones,
+    capacidad: capacidadRestante(
+      renglones,
+      dirigidas.filter(f => !seRederiva(f)),
+    ),
+    // D1 (dirección A, Codex r2 #3): lo que cada renglón cobra HOY con todo lo dirigido; sólo decide QUÉ pieza (la que sí baja la cuenta).
+    cobra: capacidadRestante(renglones, dirigidas),
+    rederivables,
+  }
 }
 type CuentaDelPremio = Awaited<ReturnType<typeof leerCuentaDelPremio>>
 
@@ -167,7 +158,11 @@ function descuentoDelPremio(
     // (su aportación —que ya descuenta lo que vive en el renglón, el mismo importe que duplica una fila espejo: el espejo no
     // vuelve a consumir lugar— menos lo que ya le dieron las filas DIRIGIDAS). Antes tomaba el `unitPrice` más alto aunque fuera una cortesía
     // ($0) o un artículo por peso que vale menos que su precio por kilo. Empate ⇒ el de mayor precio, luego el de id menor.
-    const { renglones, capacidad } = cuenta ?? { renglones: [], capacidad: new Map<string, number>() }
+    const { renglones, capacidad, cobra } = cuenta ?? {
+      renglones: [],
+      capacidad: new Map<string, number>(),
+      cobra: new Map<string, number>(),
+    }
 
     if (partes) {
       // La misma regla para todo canje (`elegirPiezas`): entre los renglones de la parte, el que más regala; sin pieza, no se canjea.
@@ -180,6 +175,7 @@ function descuentoDelPremio(
           unitPriceCents: aCentavos(r.unitPrice),
           cantidad: r.quantity,
           capacidadCents: capacidad.get(r.id) ?? 0,
+          cobraCents: cobra.get(r.id) ?? 0,
           porPeso: r.weightQuantity != null,
         })),
       )
@@ -209,6 +205,11 @@ export interface RedeemStampRewardOptions {
   calculo?: CalculoDelPremio
   /** Pesos: lo que quien canjea ya calculó (la caja nueva, la vista previa del MCP). Si el canje da otro monto, 409 sin escribir nada. */
   descuentoEsperado?: number
+  /**
+   * Pesos: cuánto dijo la vista previa del MCP que BAJARÍA la cuenta (D1, Codex r2 #8: con un % re-derivado la baja es menor que el premio).
+   * Se compara con la baja del recálculo real; otra ⇒ 409 y la transacción se deshace.
+   */
+  bajaEsperada?: number
   /** El renglón donde la vista previa del MCP dijo que caía el premio (Codex r2 · R6). Si hoy cae en otro, 409 sin escribir nada. */
   renglonEsperado?: string
   /**
@@ -233,8 +234,21 @@ export async function canjearPremioEnTx(
   venueId: string,
   orderId: string,
   rewardId: string,
-  opciones: { calculo?: CalculoDelPremio; descuentoEsperado?: number; renglonEsperado?: string; versionEsperada?: Date } = {},
-): Promise<{ reward: StampRewardCanjeado; discountAmount: number; totals: TotalesDeOrden; renglonPremiadoId: string | null }> {
+  opciones: {
+    calculo?: CalculoDelPremio
+    descuentoEsperado?: number
+    bajaEsperada?: number
+    renglonEsperado?: string
+    versionEsperada?: Date
+  } = {},
+): Promise<{
+  reward: StampRewardCanjeado
+  discountAmount: number
+  /** D1: cuánto bajó de verdad lo que la cuenta cobra por su mercancía (el premio menos lo que dejaron de descontar los % re-derivados). */
+  baja: number
+  totals: TotalesDeOrden
+  renglonPremiadoId: string | null
+}> {
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Orden no encontrada')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
@@ -341,8 +355,23 @@ export async function canjearPremioEnTx(
   // cliente paga completo — que es la peor combinación posible. Va DENTRO de la
   // transacción: quemar sin recalcular (o al revés) nunca puede quedar escrito.
   const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount ?? 0), tx)
+  // 🔴 D1 (dirección A, Codex r2 #2 y #6): el premio va antes que los % que se re-derivan, así que el recálculo los baja. La baja se mide
+  // con ESE recálculo, aquí dentro, sin predicción aparte: si la cuenta no baja (un % o fijo ya la cubría), se lanza y la transacción
+  // de quien llama deshace todo: el premio no se quema. Y la vista previa del MCP (un simulacro de este mismo canje) ata ESTA baja.
+  const queda = (subtotal: unknown, descuento: unknown) => Math.max(0, aCentavos(subtotal) - aCentavos(descuento ?? 0))
+  const bajaCents = queda(order.subtotal, order.discountAmount) - queda(totals.subtotal, totals.discountAmount)
+  if (bajaCents <= 0) throw new BadRequestError('Esta cuenta no tiene nada sobre lo que aplicar el premio.')
+  if (opciones.bajaEsperada !== undefined && Math.abs(bajaCents / 100 - opciones.bajaEsperada) > 0.005) {
+    throw new ConflictError(
+      `El premio ahora baja la cuenta $${(bajaCents / 100).toFixed(2)}: revisa el cobro`,
+      'STAMP_REWARD_AMOUNT_CHANGED',
+      {
+        discount: bajaCents / 100,
+      },
+    )
+  }
   // D8: el renglón que P11 premió (sólo FREE_PRODUCT), para que la tienda diga «Café gratis en tu Latte».
-  return { reward, discountAmount, totals, renglonPremiadoId }
+  return { reward, discountAmount, baja: bajaCents / 100, totals, renglonPremiadoId }
 }
 
 /** 🔴 LEALTAD (hz:a8104ac8:D1, Codex r1 #2): anular una venta le devuelve al cliente su premio; repetir la creación de esa venta (misma
@@ -461,6 +490,44 @@ export async function vistaPreviaDelCanjeEnTx(
   }
 }
 
+/** Señal interna del simulacro de `vistaPreviaDelCanje`: lleva lo que hizo el canje y deshace su transacción. */
+class SimulacroDelCanje extends Error {
+  constructor(readonly hecho: { discountAmount: number; baja: number; renglonPremiadoId: string | null }) {
+    super('simulacro del canje')
+  }
+}
+
+/**
+ * D1 (dirección A, Codex r2 #8): la vista previa del MCP. Primero las guardas de siempre (`vistaPreviaDelCanjeEnTx`, sólo leyendo, con sus
+ * textos); luego el MISMO canje dentro de una transacción que se deshace siempre, para enseñar lo que de verdad hará: la pieza, el premio
+ * y cuánto BAJA la cuenta tras el recálculo (con un 10 % de cuenta, «Pay $70» baja $63). Sin predicción aparte: es el canje. El canje no
+ * escribe nada fuera de la base (su bitácora y su aviso van después del commit), así que deshacerlo no deja rastro.
+ */
+export async function vistaPreviaDelCanje(
+  venueId: string,
+  orderId: string,
+  rewardId: string,
+): Promise<(Extract<Awaited<ReturnType<typeof vistaPreviaDelCanjeEnTx>>, { ok: true }> & { baja: number }) | { ok: false; error: string }> {
+  const vista = await vistaPreviaDelCanjeEnTx(prisma, venueId, orderId, rewardId)
+  if (!vista.ok) return vista
+  try {
+    await withDeadlockRetry(
+      async tx => {
+        throw new SimulacroDelCanje(await canjearPremioEnTx(tx, venueId, orderId, rewardId, { calculo: 'PARTES' }))
+      },
+      { etiqueta: 'vistaPreviaDelCanje', ...ORDER_LOCK_WAIT_BUDGET },
+    )
+  } catch (error) {
+    if (error instanceof SimulacroDelCanje) {
+      const { discountAmount, baja, renglonPremiadoId } = error.hecho
+      return { ...vista, discountAmount, renglonPremiadoId, baja }
+    }
+    if (error instanceof AppError && error.statusCode < 500) return { ok: false, error: error.message }
+    throw error
+  }
+  throw new Error('El simulacro del canje no se deshizo')
+}
+
 /** Lo que un premio haría en una cuenta si se canjeara AHORA (`premiosEnLaCuentaEnTx`). */
 export interface PremioEnLaCuenta {
   /** Pesos: lo que el canje descontaría, con su mismo tope a lo que le queda a la cuenta. 0 = el canje lo rechazaría. */
@@ -497,7 +564,7 @@ export async function premiosEnLaCuentaEnTx(
   const cuenta = premios.some(p => p.rewardType === StampRewardType.FREE_PRODUCT) ? await leerCuentaDelPremio(tx, order.id) : null
   for (const premio of premios) {
     const base = baseDelCanje(order, premio, cuenta)
-    const calculo = sinBajaRealEnCero(cuenta, descuentoDelPremio(base, premio, 'PARTES', cuenta))
+    const calculo = descuentoDelPremio(base, premio, 'PARTES', cuenta)
     if ('ilegible' in calculo) {
       // Sólo leer: la cotización de la tienda pasa por aquí en cada carrito. El canje, que es el que de verdad se rechaza, grita con `error`.
       logger.warn('Premio de sellos con partes ilegibles: la lectura lo deja sin pieza (el canje lo rechaza)', {
@@ -564,6 +631,7 @@ export async function redeemStampReward(
       canjearPremioEnTx(tx, venueId, orderId, rewardId, {
         calculo: options.calculo,
         descuentoEsperado: options.descuentoEsperado,
+        bajaEsperada: options.bajaEsperada,
         renglonEsperado: options.renglonEsperado,
         versionEsperada: options.versionEsperada,
       }),

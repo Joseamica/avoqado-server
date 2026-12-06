@@ -615,18 +615,27 @@ describe('cartilla y cupón juntos', () => {
 })
 
 describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló un premio de sellos', () => {
-  /** Café $100 (el que regala el premio) + otro café $100 en una cuenta con clienta y su premio de producto gratis. */
-  async function dosCafesConPremio() {
+  /** Café (el que regala el premio) + otro café en una cuenta con clienta y su premio de producto gratis ($100 c/u si no se dice). */
+  async function dosCafesConPremio(precio = 100) {
+    // La terminal cobra el precio del catálogo: otro precio es otro producto de la misma categoría.
+    const producto =
+      precio === 100
+        ? cafeId
+        : (
+            await prisma.product.create({
+              data: { venueId, categoryId: categoriaCafeId, name: `Café ${precio}`, sku: `D1-${randomUUID()}`, price: precio },
+            })
+          ).id
     const cliente = await prisma.customer.create({ data: { venueId, firstName: `D1 ${randomUUID()}` } })
     const o = await crearEnTerminal(venueId, {
       items: [
-        { productId: cafeId, quantity: 1, unitPrice: 100 },
-        { productId: cafeId, quantity: 1, unitPrice: 100 },
+        { productId: producto, quantity: 1, unitPrice: precio },
+        { productId: producto, quantity: 1, unitPrice: precio },
       ],
       staffId,
       taxAmount: 0,
-      subtotal: 200,
-      total: 200,
+      subtotal: 2 * precio,
+      total: 2 * precio,
       tip: 0,
       customerId: cliente.id,
     } as any)
@@ -640,7 +649,18 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
       data: { venueId, name: `10 % D1 ${randomUUID()}`, type: 'PERCENTAGE', value: 10, scope: 'ORDER' },
     })
     const { redeemStampReward } = await import('@/services/wallet/redeemStampReward.service')
-    return { orderId: o.id, canjear: () => redeemStampReward(venueId, o.id, premio.id, { staffId }), diez }
+    return { orderId: o.id, premioId: premio.id, canjear: () => redeemStampReward(venueId, o.id, premio.id, { staffId }), diez }
+  }
+  /** Una clienta con su premio «Café gratis» por canjear (para la venta que la caja crea con el premio adentro). */
+  async function clientaConPremio() {
+    const cliente = await prisma.customer.create({ data: { venueId, firstName: `D1 caja ${randomUUID()}` } })
+    const cartilla = await prisma.stampCard.create({
+      data: { customerId: cliente.id, venueId, cycle: 1, stampsRequired: 5, stampsEarned: 5, completedAt: new Date() },
+    })
+    const premio = await prisma.stampReward.create({
+      data: { stampCardId: cartilla.id, customerId: cliente.id, venueId, rewardType: 'FREE_PRODUCT', rewardLabel: 'Café gratis' },
+    })
+    return { clienteId: cliente.id, premioId: premio.id }
   }
   const porNombre = async (orderId: string) => (await filas(orderId)).map(f => [f.name, Number(f.amount)])
 
@@ -675,6 +695,103 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     ])
     expect(await cabecera(orderId)).toMatchObject({ descuento: 110, total: 90 })
   })
+  it('🔴 el caso del founder (Mesas): Churros $70 + Pay $70, el premio regala el Pay y luego 10 % ⇒ el 10 % es $7 y la cuenta cobra $63 (hoy $14 y $56)', async () => {
+    const { orderId, canjear, diez } = await dosCafesConPremio(70)
+    await canjear()
+    await applyOrderDiscount(venueId, orderId, diez.id, staffId)
+    expect(await porNombre(orderId)).toEqual([
+      ['Café gratis', 70],
+      [diez.name, 7],
+    ])
+    expect(await cabecera(orderId)).toEqual({ subtotal: 140, descuento: 77, total: 63, saldo: 63 })
+  })
+
+  it('🔴 Codex r2 #2 (dirección A): con un 100 % de cuenta la cuenta no baja al canjear: se rechaza y el premio sigue por cobrar (nada escrito)', async () => {
+    const { orderId, canjear, premioId } = await dosCafesConPremio()
+    const cien = await prisma.discount.create({
+      data: { venueId, name: `100 % D1 ${randomUUID()}`, type: 'PERCENTAGE', value: 100, scope: 'ORDER' },
+    })
+    expect(await applyDiscountToOrder(orderId, cien.id, staffVenueId, undefined, venueId)).toMatchObject({ success: true, amount: 200 })
+    expect(await cabecera(orderId)).toMatchObject({ descuento: 200, total: 0 })
+    await expect(canjear()).rejects.toThrow(/nada sobre lo que aplicar/)
+    expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: premioId } })).toMatchObject({
+      status: 'PENDING',
+      orderDiscountId: null,
+    })
+    expect(await porNombre(orderId)).toEqual([[cien.name, 200]])
+  })
+
+  it('🔴 Codex r2 #8 (dirección A): la vista previa del MCP es el canje mismo, deshecho: dice que la cuenta baja $90 y no deja nada escrito', async () => {
+    const { orderId, canjear, diez, premioId } = await dosCafesConPremio()
+    await applyOrderDiscount(venueId, orderId, diez.id, staffId)
+    const { vistaPreviaDelCanje } = await import('@/services/wallet/redeemStampReward.service')
+    const vista = await vistaPreviaDelCanje(venueId, orderId, premioId)
+    expect(vista).toMatchObject({ ok: true, discountAmount: 100, baja: 90 })
+    expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: premioId } })).toMatchObject({
+      status: 'PENDING',
+      orderDiscountId: null,
+    })
+    expect(await porNombre(orderId)).toEqual([[diez.name, 20]])
+    expect(await cabecera(orderId)).toMatchObject({ descuento: 20, total: 180 })
+    // Y el canje que confirma esa baja entra igual: $90 de baja, cuenta en $90.
+    const { redeemStampReward } = await import('@/services/wallet/redeemStampReward.service')
+    await expect(redeemStampReward(venueId, orderId, premioId, { staffId, bajaEsperada: 90 })).resolves.toMatchObject({
+      discountAmount: 100,
+    })
+    expect(await cabecera(orderId)).toMatchObject({ descuento: 110, total: 90 })
+    void canjear
+  })
+
+  it.each([
+    ['caja de hoy (con la marca de partes)', { stampRewardPartsAware: true, stampRewardExpectedDiscount: 10000 }],
+    ['caja vieja (sin la marca)', { stampRewardExpectedDiscount: 10000 }],
+  ])(
+    '🔴 cuadre POS SOLO · %s: el 10 % de «Cobrar» llega congelado ($20) y el premio por la pieza entera ⇒ el servidor cobra $80, lo mismo que la caja',
+    async (_caja, marca) => {
+      const { clienteId, premioId } = await clientaConPremio()
+      const creada: any = await crearEnMovil(venueId, {
+        staffId,
+        items: [
+          { productId: cafeId, quantity: 1 },
+          { productId: cafeId, quantity: 1 },
+        ],
+        discount: 2000, // centavos, como lo manda la caja
+        customerId: clienteId,
+        stampRewardId: premioId,
+        ...marca,
+        source: 'AVOQADO_ANDROID',
+      } as any)
+      expect(creada.stampReward).toMatchObject({ applied: true })
+      expect(Number(creada.total)).toBe(80)
+      expect(await porNombre(creada.id)).toEqual([
+        ['Descuento de la cuenta', 20],
+        ['Café gratis', 100],
+      ])
+      expect(await cabecera(creada.id)).toEqual({ subtotal: 200, descuento: 120, total: 80, saldo: 80 })
+    },
+  )
+
+  it('cuadre TPV SOLA («Cobrar» de la TPV, sin premio: la TPV no canjea sellos): el 10 % de catálogo se guarda y cobra igual que en develop', async () => {
+    const diez = await prisma.discount.create({
+      data: { venueId, name: `10 % TPV D1 ${randomUUID()}`, type: 'PERCENTAGE', value: 10, scope: 'ORDER' },
+    })
+    const o = await crearEnTerminal(venueId, {
+      items: [
+        { productId: cafeId, quantity: 1, unitPrice: 100 },
+        { productId: cafeId, quantity: 1, unitPrice: 100 },
+      ],
+      orderDiscountId: diez.id,
+      discount: 20,
+      staffId,
+      taxAmount: 0,
+      subtotal: 200,
+      total: 180,
+      tip: 0,
+    } as any)
+    expect(await porNombre(o.id)).toEqual([[diez.name, 20]])
+    expect(await cabecera(o.id)).toEqual({ subtotal: 200, descuento: 20, total: 180, saldo: 180 })
+  })
+
   it('control — quitar el premio devuelve el 10 % a $20 (la pieza vuelve a cobrarse)', async () => {
     const { orderId, canjear, diez } = await dosCafesConPremio()
     await canjear()

@@ -480,12 +480,46 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
       expect(r.discountAmount).toBe(45)
     })
 
-    it('Codex r1 #7: con un 100 % de cuenta que ya cubre el café, la cuenta no bajaría: no se quema ni se ofrece', async () => {
+    it('🔴 Codex r2 #2 (dirección A): la baja se mide con el recálculo REAL; si la cuenta no baja (un 100 % ya la cubría), el canje lanza y su transacción lo deshace', async () => {
       conFilas([pctDeCuenta(100, 195)], 195)
-      await expect(enLaCuenta()).resolves.toMatchObject({ monto: 0, renglonId: null })
+      // El recálculo real: el 100 % se re-deriva sin el café ($150) y el premio pone $45: la cuenta sigue en $0.
+      ;(recalculateOrderTotals as jest.Mock).mockResolvedValueOnce({ subtotal: 195, discountAmount: 195, total: 0 })
       await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toThrow(/nada sobre lo que aplicar/)
-      expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
-      expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
+      expect(recalculateOrderTotals).toHaveBeenCalled()
+    })
+
+    it('control — un fijo de $150 + 25 % que ya dejan la cuenta en $0: tampoco se quema (antes lo atajaba la predicción; ahora, el recálculo real)', async () => {
+      prismaMock.orderDiscount.findMany.mockResolvedValue([
+        { ...pctDeCuenta(25, 50), id: 'od-25' },
+        {
+          id: 'od-fijo',
+          orderId: 'o1',
+          type: 'FIXED_AMOUNT',
+          value: 150,
+          amount: 150,
+          appliedToItemIds: [],
+          createdAt: new Date('2026-12-06T09:00:00.000Z'),
+          reparto: nuevoRepartoDeCuenta({ conPromociones: true }),
+        },
+      ] as any)
+      prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 195, total: 0, discountAmount: 195 } as any)
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
+      ;(recalculateOrderTotals as jest.Mock).mockResolvedValueOnce({ subtotal: 195, discountAmount: 195, total: 0 })
+      await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toThrow(/nada sobre lo que aplicar/)
+    })
+
+    it('Codex r2 #8 (dirección A): la baja que ató la vista previa se compara con la del recálculo real; otra ⇒ 409', async () => {
+      conFilas([pctDeCuenta(10, 19.5)], 19.5)
+      // Premio $45; el 10 % baja de $19.50 a $15: la cuenta baja $40.50, no $45.
+      ;(recalculateOrderTotals as jest.Mock).mockResolvedValue({ subtotal: 195, discountAmount: 60, total: 135 })
+      await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { bajaEsperada: 45 })).rejects.toMatchObject({
+        code: 'STAMP_REWARD_AMOUNT_CHANGED',
+      })
+      await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { bajaEsperada: 40.5 })).resolves.toMatchObject({
+        discountAmount: 45,
+        baja: 40.5,
+      })
+      ;(recalculateOrderTotals as jest.Mock).mockResolvedValue({ id: 'o1', total: 200, discountAmount: 50 })
     })
 
     it('control — con un 90 % de cuenta sí baja ($4.50): el premio entra por la pieza entera y el % se re-deriva', async () => {

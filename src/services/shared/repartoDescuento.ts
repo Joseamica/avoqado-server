@@ -324,31 +324,36 @@ export function estaRegalado(r: RenglonParaReparto): boolean {
 }
 
 /**
- * D1 (hz:6d7988af): lo que las filas que REGALAN (`regalo`: el premio de sellos «producto gratis») ponen en cada renglón, en centavos,
- * según su reparto guardado. La fila del premio no marca su renglón (como sí lo hace una cortesía), así que R8 no lo veía.
+ * D1 (hz:6d7988af, dirección A «las piezas primero», founder 6-dic): los centavos de cada renglón que la base de un % deja fuera. R8:
+ * todo el renglón ya regalado (`estaRegalado`). El premio de sellos «producto gratis» (`regalo`) se sirve ANTES que cualquier % que se
+ * re-deriva (mismo `calcular`, con las dirigidas fijas), así que su pieza sale de la base: lo que regala, o el renglón entero si con él
+ * ya no le queda nada que cobrar (su descuento propio y las otras dirigidas fijas cubren el resto: si no, quedaba un % sin lugar).
+ * Sin premio en la cuenta, sólo R8 (lo de siempre, sin cálculo de más).
  */
-export function regalosPorRenglon(filas: Array<{ reparto?: unknown }>): Map<string, number> {
+export function regaladoPorRenglon(renglones: RenglonParaReparto[], filas: FilaParaReparto[]): Map<string, number> {
+  const fuera = new Map<string, number>()
+  for (const x of renglones) if (estaRegalado(x)) fuera.set(x.id, Math.max(0, aCentavos(x.total)))
+  const fijas = filas.filter(f => {
+    const r = leerReparto(f.reparto)
+    return r?.alcance === 'DIRIGIDO' && !r.espejo && !seRecalculaDentroDeSuAmbito(f)
+  })
+  if (!fijas.some(esRegalo)) return fuera
+  const { finales, capacidad } = calcular(renglones, fijas, {})
   const regalos = new Map<string, number>()
-  for (const fila of filas) {
-    const r = leerReparto(fila.reparto)
-    if (r?.alcance !== 'DIRIGIDO' || r.regalo !== true) continue
-    for (const [id, c] of Object.entries(r.renglones)) regalos.set(id, (regalos.get(id) ?? 0) + c)
+  for (const f of fijas.filter(esRegalo)) {
+    for (const [id, c] of Object.entries(finales.get(f.id)?.renglones ?? {})) regalos.set(id, (regalos.get(id) ?? 0) + c)
   }
-  return regalos
+  for (const x of renglones) {
+    const regalo = regalos.get(x.id) ?? 0
+    if (regalo <= 0 || fuera.has(x.id)) continue
+    const total = Math.max(0, aCentavos(x.total))
+    fuera.set(x.id, (capacidad.get(x.id) ?? 0) <= 0 ? total : Math.min(total, regalo))
+  }
+  return fuera
 }
 
-/**
- * R8 + D1: los centavos de un renglón que ya están regalados y no entran a la base de un %: todo, si `estaRegalado` o si el premio cubre
- * lo que el renglón todavía cobraba (su descuento propio cubre el resto, Codex r1 #2: si no, quedaba un % que no cabía en ningún lado);
- * si no, lo que le regala el premio, topado a su total (una pieza de dos deja la otra en la base).
- */
-export function centavosRegalados(r: RenglonParaReparto, regalos: ReadonlyMap<string, number>): number {
-  const total = aCentavos(r.total)
-  if (estaRegalado(r)) return total
-  const regalo = regalos.get(r.id) ?? 0
-  if (regalo > 0 && regalo >= aportacionCents(r)) return Math.max(0, total)
-  return Math.min(Math.max(0, total), regalo)
-}
+/** D1: la fila REGALA su pieza (el premio de sellos «producto gratis»). */
+const esRegalo = (f: FilaParaReparto): boolean => leerReparto(f.reparto)?.regalo === true
 
 const aPesosRedondeados = (x: number) => Math.round(x * 100) / 100
 
@@ -357,10 +362,10 @@ const aPesosRedondeados = (x: number) => Math.round(x * 100) / 100
  * un % dirigido con ámbito, sobre los de su ámbito (P1); en los dos sin lo ya regalado (R8) y con el tope del catálogo (R6). `null` =
  * la fila no se re-deriva (conserva su importe).
  */
-function importeSinTope(renglones: RenglonParaReparto[], fila: FilaParaReparto, regalos: ReadonlyMap<string, number>): number | null {
+function importeSinTope(renglones: RenglonParaReparto[], fila: FilaParaReparto, fuera: ReadonlyMap<string, number>): number | null {
   // R8 (founder, 2-oct): la base de un % —de cuenta o dentro de su ámbito— deja fuera lo ya regalado; D1: también la pieza de un premio.
   // D2: en centavos enteros, como el escritor de la fila (antes en pesos flotantes: $21.35 al 10 % se re-derivaba a $2.13).
-  const suma = (lista: RenglonParaReparto[]) => lista.reduce((s, x) => s + aCentavos(x.total) - centavosRegalados(x, regalos), 0)
+  const suma = (lista: RenglonParaReparto[]) => lista.reduce((s, x) => s + aCentavos(x.total) - (fuera.get(x.id) ?? 0), 0)
   let base: number | null = null
   if (seRecalculaComoPorcentajeDeCuenta(fila)) base = suma(renglones.filter(x => !x.orderPromotionId))
   else if (seRecalculaDentroDeSuAmbito(fila)) {
@@ -390,10 +395,10 @@ export function importesDeLasFilas(
   filas: FilaParaReparto[],
 ): { montosRederivados: Map<string, number>; descuento: number } {
   const montosRederivados = new Map<string, number>()
-  const regalos = regalosPorRenglon(filas)
+  const fuera = regaladoPorRenglon(renglones, filas)
   let descuento = 0
   for (const fila of filas) {
-    const monto = importeSinTope(renglones, fila, regalos)
+    const monto = importeSinTope(renglones, fila, fuera)
     if (monto === null) {
       descuento += Number(fila.amount)
       continue
@@ -413,23 +418,6 @@ export function importesDeLasFilas(
     exceso -= quita
   }
   return { montosRederivados, descuento: aPesosRedondeados(descuento) }
-}
-
-/**
- * D1 (hz:6d7988af, Codex r1 #3 y #7): lo que la regla de arriba daría con UNA fila más, sin escribir nada. Para quien decide ANTES de
- * escribir con el número que va a quedar: el importe de esa fila tras re-derivarla (si no se re-deriva, el suyo) y si la cabecera baja.
- */
-export function conUnaFilaMas(
-  renglones: RenglonParaReparto[],
-  filas: FilaParaReparto[],
-  nueva: FilaParaReparto,
-): { importe: number; bajaLaCuenta: boolean } {
-  const antes = importesDeLasFilas(renglones, filas).descuento
-  const despues = importesDeLasFilas(renglones, [...filas, nueva])
-  return {
-    importe: despues.montosRederivados.get(nueva.id) ?? aCentavos(nueva.amount) / 100,
-    bajaLaCuenta: aCentavos(despues.descuento) > aCentavos(antes),
-  }
 }
 
 const cronologico = (a: FilaParaReparto, b: FilaParaReparto) => {
@@ -507,7 +495,8 @@ function calcular(
     const renglones = r.alcance === 'DIRIGIDO' ? Object.fromEntries(ids.map((id, i) => [id, partes[i]] as const)) : aObjeto(ids, partes)
     finales.set(fila.id, { ...r, renglones })
   }
-  for (const [fila, r] of dirigidas.sort(([a], [b]) => cronologico(a, b))) {
+  // D1 (dirección A): el premio de sellos va primero; las demás dirigidas, por fecha como siempre (sin premio, nada cambia).
+  for (const [fila, r] of dirigidas.sort(([a], [b]) => Number(esRegalo(b)) - Number(esRegalo(a)) || cronologico(a, b))) {
     const ids = Object.keys(r.renglones)
       .filter(id => capacidad.has(id))
       .sort(porId)
@@ -633,7 +622,7 @@ export function cuentaLlena(renglones: Array<{ total: unknown }>, filas: Array<{
 export function recorteDeFila(
   fila: FilaParaRecorte,
   renglones: RenglonQueCambia[],
-  contexto?: { vivos: RenglonParaReparto[]; cuentaLlena: boolean; regalos?: ReadonlyMap<string, number> },
+  contexto?: { vivos: RenglonParaReparto[]; cuentaLlena: boolean },
 ): Recorte {
   const salen = new Map(renglones.map(r => [r.id, r] as const))
   const monto = aCentavos(fila.amount)
@@ -662,12 +651,11 @@ export function recorteDeFila(
     // mientras le quede un renglón que valga algo: se recorta a $0 y el recálculo que siempre sigue lo vuelve a derivar. Antes,
     // `quita ≥ monto` lo borraba y al liberar lugar ya no volvía. Fuera de una cuenta llena, el recorte es exactamente el de siempre.
     if (quita >= monto && contexto?.cuentaLlena && seRecalculaDentroDeSuAmbito(fila)) {
-      const regalos = contexto.regalos ?? new Map<string, number>()
-      const sinTope = importeSinTope(contexto.vivos, fila, regalos)
+      const sinTope = importeSinTope(contexto.vivos, fila, regaladoPorRenglon(contexto.vivos, []))
       const porId = new Map(contexto.vivos.map(r => [r.id, r] as const))
       const quedaConValor = quedan.some(id => {
         const r = porId.get(id)
-        return !!r && aCentavos(r.total) - centavosRegalados(r, regalos) > 0
+        return !!r && !estaRegalado(r) && aCentavos(r.total) > 0
       })
       if (sinTope !== null && aCentavos(sinTope) > monto && quedaConValor) {
         return { accion: 'RECORTAR', quitaCents: monto, amountCents: 0, appliedToItemIds: ids.filter(id => !salen.has(id)), reparto: nuevo }

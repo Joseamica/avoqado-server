@@ -22,7 +22,7 @@ jest.mock('@/services/mobile/avisoDeVentaSinRed', () => ({
 import { Prisma } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { applyOrderDiscount, createOrderWithItems } from '@/services/mobile/order.mobile.service'
-import { nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
+import { nuevoRepartoDeCuenta, nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
 import { prismaMock } from '../../../__helpers__/setup'
 
 type Fila = Record<string, any>
@@ -168,6 +168,26 @@ function baseEnMemoria() {
   prismaMock.idempotencyRequest.delete.mockImplementation(async ({ where }: any) => {
     const i = constancias.findIndex(c => c.id === where.id)
     return constancias.splice(i, 1)[0]
+  })
+  // D1 (dirección A, Codex r2 #4): la cortesía se decide DESPUÉS del recálculo real y el 403 deshace la transacción entera. El doble
+  // global no deshace nada: aquí la transacción se deshace como en Postgres (lo escrito antes del error se pierde).
+  prismaMock.$transaction.mockImplementation(async (callback: any) => {
+    const foto = {
+      ordenes: [...ordenes.entries()].map(([k, v]) => [k, { ...v }] as const),
+      renglones: renglones.map(r => ({ ...r })),
+      descuentos: descuentos.map(d => ({ ...d })),
+      constancias: constancias.map(c => ({ ...c })),
+    }
+    try {
+      return await callback(prismaMock)
+    } catch (error) {
+      ordenes.clear()
+      for (const [k, v] of foto.ordenes) ordenes.set(k, v)
+      renglones.splice(0, renglones.length, ...foto.renglones)
+      descuentos.splice(0, descuentos.length, ...foto.descuentos)
+      constancias.splice(0, constancias.length, ...foto.constancias)
+      throw error
+    }
   })
   return { descuentos, constancias, ordenes: () => [...ordenes.values()] }
 }
@@ -414,6 +434,51 @@ describe('D1 · % de MESAS con un premio de sellos en la cuenta', () => {
       code: 'PERMISSION_DENIED',
     })
     expect(cuenta.filas().map(f => f.id)).toEqual(['od-premio'])
+  })
+
+  it('🔴 Codex r2 #4 (dirección A): si el recálculo SUBE otro % y la cuenta queda en $0, es cortesía: sin permiso, 403 y nada se escribe', async () => {
+    const db = baseEnMemoria()
+    const items = [
+      { name: 'Platillo', quantity: 1, unitPrice: 10000 },
+      { name: 'Otro', quantity: 1, unitPrice: 10000 },
+    ]
+    const creada = await createOrderWithItems(VENUE, venta({ items }))
+    const orden = db.ordenes().find(o => o.id === creada.id)!
+    // Un fijo de $100 y un 10 % guardado en $10 (se dio sobre lo que quedaba, como el cupón de la TPV): el recálculo lo sube a $20.
+    db.descuentos.push(
+      {
+        id: 'od-fijo',
+        orderId: creada.id,
+        discountId: null,
+        type: 'FIXED_AMOUNT',
+        value: 100,
+        amount: 100,
+        appliedToItemIds: [],
+        createdAt: new Date('2026-12-06T10:00:00.000Z'),
+        reparto: nuevoRepartoDeCuenta({ conPromociones: true }),
+      },
+      {
+        id: 'od-cupon',
+        orderId: creada.id,
+        discountId: null,
+        type: 'PERCENTAGE',
+        value: 10,
+        amount: 10,
+        appliedToItemIds: [],
+        createdAt: new Date('2026-12-06T10:01:00.000Z'),
+        reparto: nuevoRepartoDeCuenta({ conPromociones: true }),
+      },
+    )
+    Object.assign(orden, { discountAmount: 110, total: 90 })
+    // 40 % = $80 de los $90 que quedan: antes de escribir «no regala»; tras el recálculo real, $100 + $20 + $80 = $200: la cuenta en $0.
+    await expect(applyOrderDiscount(VENUE, creada.id, manual({ value: 40 }), 'sesion-1')).rejects.toMatchObject({
+      code: 'PERMISSION_DENIED',
+    })
+    expect(db.descuentos.filter(d => d.orderId === creada.id).map(d => [d.id, Number(d.amount)])).toEqual([
+      ['od-fijo', 100],
+      ['od-cupon', 10],
+    ])
+    expect(Number(db.ordenes().find(o => o.id === creada.id)!.total)).toBe(90)
   })
 
   it('Codex r1 #5: el 10 % del catálogo contesta $10 (el importe que quedó escrito), no los $20 provisionales', async () => {
