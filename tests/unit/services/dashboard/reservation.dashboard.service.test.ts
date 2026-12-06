@@ -3604,6 +3604,74 @@ describe('Reservation Dashboard Service', () => {
         expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
       })
 
+      // hz:cf6cbc51:D2 (Codex r2 #1): sin lugares nuevos se quedan los de antes; también se revisa que estén libres en la clase
+      // nueva (antes se guardaban sin mirar y dos reservas podían quedar con el mismo lugar). Y un lugar no se elige dos veces.
+      it('sin lugares nuevos, si los de antes ya están ocupados en la clase nueva → no se mueve', async () => {
+        const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
+        prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ partySize: 2, spotIds: ['0-0', '0-2'] }))
+        prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
+        prismaMock.product.findFirst.mockResolvedValueOnce({ layoutConfig: dado } as any)
+        prismaMock.reservation.findMany.mockResolvedValue([{ spotIds: ['0-0'] }] as any)
+
+        const err = await reservationService
+          .rescheduleClassReservation({
+            venueId: VENUE_ID,
+            reservationId: 'res-class-1',
+            newClassSessionId: 'new-session',
+            rescheduledBy: 'CUSTOMER',
+          })
+          .catch(e => e)
+
+        expect(err).toBeInstanceOf(ConflictError)
+        expect(err.message).toBe('Los lugares 0-0 ya estan reservados')
+        expect(prismaMock.reservation.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({ where: expect.objectContaining({ spotIds: { hasSome: ['0-0', '0-2'] } }) }),
+        )
+        expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+      })
+
+      it('el mismo lugar dos veces → no se mueve', async () => {
+        const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
+        prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ partySize: 2, spotIds: ['2-0', '2-2'] }))
+        prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
+        prismaMock.product.findFirst.mockResolvedValueOnce({ layoutConfig: dado } as any)
+        prismaMock.reservation.findMany.mockResolvedValue([])
+
+        const err = await reservationService
+          .rescheduleClassReservation({
+            venueId: VENUE_ID,
+            reservationId: 'res-class-1',
+            newClassSessionId: 'new-session',
+            newSpotIds: ['0-0', '0-0'],
+            rescheduledBy: 'CUSTOMER',
+          })
+          .catch(e => e)
+
+        expect(err).toBeInstanceOf(BadRequestError)
+        expect(err.message).toBe('Elegiste el mismo lugar dos veces: elige un lugar distinto por persona.')
+        expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+      })
+
+      it('sin lugares nuevos y con los de antes libres → se mueve con los mismos lugares', async () => {
+        const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
+        prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ partySize: 2, spotIds: ['0-0', '0-2'] }))
+        prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
+        prismaMock.product.findFirst.mockResolvedValueOnce({ layoutConfig: dado } as any)
+        prismaMock.reservation.findMany.mockResolvedValue([])
+        prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(makeClassReservation({ classSessionId: 'new-session' }))
+
+        await reservationService.rescheduleClassReservation({
+          venueId: VENUE_ID,
+          reservationId: 'res-class-1',
+          newClassSessionId: 'new-session',
+          rescheduledBy: 'CUSTOMER',
+        })
+
+        expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({ data: expect.objectContaining({ spotIds: ['0-0', '0-2'] }) }),
+        )
+      })
+
       // hz:cf6cbc51:D2 (Codex r1 #2): al reservar, las personas SON los lugares elegidos. Cambiar de horario no puede dejar a un
       // grupo con un lugar de menos (o de más): la clase seguiría contando 2 personas y 2 créditos con un solo lugar apartado.
       it.each([
