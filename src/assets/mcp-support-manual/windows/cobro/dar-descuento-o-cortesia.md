@@ -8,7 +8,7 @@ requiredPermissions:
   - discounts:apply
 money: true
 sourceRepo: avoqado-android
-sourceRef: b2f83b30462e1f826d77416a7d3621c09ac23eba
+sourceRef: 74db8a4004fa2f71e5de0059243d88fcc3786f56
 deviceTested: 2026-11-18
 keywords:
   - descuento
@@ -25,6 +25,10 @@ keywords:
   - quitar en gris
   - el descuento dice agotado
   - has reached its usage limit
+  - descuento en gris
+  - no llega al mínimo
+  - se aplicó sin llegar al mínimo
+  - el descuento no se aplica
   - no rebaja nada
   - los combos no llevan descuento
   - descuento vencido sin internet
@@ -58,6 +62,8 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Si al aplicar un descuento en una cuenta de *Mesas* aparece «El descuento "…" no rebaja nada en esta cuenta, así que no se aplicó», no se aplicó y no gastó un uso. Puede ser porque lo que queda por cobrar son combos, paquetes, promociones o cortesías (un descuento de porcentaje de toda la cuenta no los rebaja), porque otro descuento ya cubre lo que quedaba, o porque en el catálogo ese descuento vale 0 o tiene un tope de $0 (el dueño lo revisa en el panel).
 - Si aparece «La cuenta ya no tiene nada por descontar», no queda nada por cobrar que se pueda descontar (por ejemplo, la cuenta todavía no tiene productos, sólo trae productos de $0 o sus descuentos ya cubren todo): no se aplicó ni gastó un uso.
 - En *Cobrar*, una venta con un descuento que ya no tiene usos se cobra igual: lo cobrado nunca se rechaza por el tope. Su uso cuenta aunque el descuento pase de su tope, y queda registrado para el dueño.
+- En *Cobrar*, si un descuento de toda la venta sale en gris con «Compra mínima $… · faltan $…», la venta todavía no llega al mínimo que el dueño le puso a ese descuento en el panel (*Compra mínima*): no se puede tocar. Si ya estaba puesto y la venta baja (quitas un producto, das una cortesía o un descuento de producto), el descuento se queda en el carrito con ese aviso pero no rebaja nada, y en *Atajos* dice «… · todavía no aplica»: se cobra el total sin él. Vuelve solo en cuanto la venta llega otra vez. El mínimo se mide con lo que queda tras las cortesías y los descuentos de producto. Si cobras la venta en partes (*Dividir*), desde la primera parte el descuento se queda como estaba: si ya rebajaba, lo que falta conserva su parte aunque ya no llegue al mínimo; si no, sale del carrito y lo que falta se cobra sin él.
+- Si un descuento se aplicó aunque la venta no llegaba a su *Compra mínima*: si la venta se cobró en partes, lo que falta conserva su parte del descuento, igual que en Square; si el dueño puso o cambió ese mínimo, o bajó los precios, en el panel cuando la venta ya estaba en la caja, esa venta se cobra con el descuento como lo mostraba la caja y el mínimo cuenta desde la venta siguiente. Si pasa con todas las ventas, el POS puede ser de una versión anterior: actualiza la app. Lo ya cobrado no cambia.
 - Si aparece «Este artículo no tiene descuentos propios», no hay descuentos para ese producto: los de toda la venta se ponen con *Agregar descuento*.
 - Si aparece al cobrar «No tienes permiso» y pide que te activen «dar una cortesía» o «aplicar un descuento», la venta no se registró: quita la cortesía o el descuento, o que la cobre con su propia sesión alguien que tenga ese permiso.
 
