@@ -1,5 +1,7 @@
 import { prismaMock } from '@tests/__helpers__/setup'
-import { cotizacionDelAlta } from '@/services/billing/cotizacionDeLaOferta'
+import { cotizacionDelAlta, exigirLaMismaOpcion, revisarLaOpcion } from '@/services/billing/cotizacionDeLaOferta'
+import type { OfertaVigente } from '@/services/billing/planOffer'
+import { aV2, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { verificarCotizacion } from '@/services/billing/comprobanteDeCotizacion'
 import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
@@ -79,5 +81,38 @@ describe('cotizacionDelAlta', () => {
       precioCents: 197084,
       firstChargeCents: 0,
     })
+  })
+})
+
+describe('Planes libres (A1): la opción del checkout con una v2', () => {
+  const oferta = (d: PlanOfferDefinitionV2): OfertaVigente => ({ number: 4, versionId: 'cv4', definition: d, v2: aV2(d), respaldo: false })
+  /** Pro se llama «Pro Max» en la v2: el nombre del rechazo sólo puede salir de ella. */
+  const v2ConPro = (estado: 'EN_VENTA' | 'OCULTO') => {
+    const d = definicionV2DePrueba()
+    Object.assign(d.planes[2], { displayName: 'Pro Max', estado })
+    return oferta(d)
+  }
+  const fueraDeVenta = {
+    statusCode: 409,
+    code: 'PLAN_NOT_ON_SALE',
+    message: 'El plan Pro Max ya no está a la venta. Elige otro plan. No se te cobró nada.',
+    details: { tier: 'PRO' },
+  }
+  const hoy = { precioCents: 115884, firstChargeCents: 115884, trialEndsAt: null }
+
+  it('revisarLaOpcion: Pro en venta → la opción de la v2 (price_v2_pro_m, 115884, se paga hoy); Pro OCULTO → PLAN_NOT_ON_SALE con el nombre de la v2', () => {
+    const args = { comprobante: hoy, fila: null, tier: 'PRO' as const, interval: 'monthly' as const, ahora }
+    expect(revisarLaOpcion({ version: v2ConPro('EN_VENTA'), ...args })).toEqual({
+      opcion: expect.objectContaining({ priceId: 'price_v2_pro_m', precioCents: 115884, precioDe: 4 }),
+      trialEnd: undefined,
+    })
+    expect(() => revisarLaOpcion({ version: v2ConPro('OCULTO'), ...args })).toThrow(expect.objectContaining(fueraDeVenta))
+  })
+
+  it('exigirLaMismaOpcion: Pro en venta pasa; Pro OCULTO → PLAN_NOT_ON_SALE con el nombre de la v2', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([])
+    const args = { venueId: 'v1', tier: 'PRO' as const, interval: 'monthly' as const, trialEnd: undefined }
+    await expect(exigirLaMismaOpcion(prismaMock as never, { version: v2ConPro('EN_VENTA'), ...args })).resolves.toBeUndefined()
+    await expect(exigirLaMismaOpcion(prismaMock as never, { version: v2ConPro('OCULTO'), ...args })).rejects.toMatchObject(fueraDeVenta)
   })
 })

@@ -75,9 +75,21 @@ jest.mock('@/services/onboarding/terminarAltaCobrada', () => ({
   terminarAltaCobradaSinRomper: jest.fn().mockResolvedValue(undefined),
 }))
 
-import { activatePlan, cerrarAltaSinNavegador, type ActivatePlanInput } from '@/services/onboarding/planActivation.service'
+import {
+  activatePlan,
+  cerrarAltaSinNavegador,
+  revisarComprobanteDelAlta,
+  type ActivatePlanInput,
+} from '@/services/onboarding/planActivation.service'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { comprobanteDePrueba, definicionDePrueba, idsDeLaVersion, punteroA } from '@tests/__helpers__/planOfferFixtures'
+import {
+  comprobanteDePrueba,
+  definicionDePrueba,
+  definicionV2DePrueba,
+  idsDeLaVersion,
+  punteroA,
+} from '@tests/__helpers__/planOfferFixtures'
+import { aV2 } from '@/services/billing/planOfferV2'
 import type { CotizacionFirmable } from '@/services/billing/comprobanteDeCotizacion'
 import emailService from '@/services/email.service'
 import * as resendService from '@/services/resend.service'
@@ -631,5 +643,47 @@ describe('B2 Task 4: activate-plan cobra un intento nuevo con su comprobante', (
     expect(mockEntregar).toHaveBeenCalledWith(expect.objectContaining({ subscriptionId: 'sub_3ds' }))
     // Desde IN_PROGRESS el CAS no escribe la versión (es de la recuperación, Task 5).
     expect(progresos().some((p: any) => 'planOfferVersionNumber' in (p.data ?? {}))).toBe(false)
+  })
+})
+
+describe('Planes libres (A1): el alta con una oferta v2', () => {
+  /** Pro de la v2 cuesta 99900 + IVA = 115884 al mes, con tarjeta y 30 días. */
+  const PRO_V2_M = 115884
+
+  it('🔴 revisarComprobanteDelAlta: Pro OCULTO en la v2 → rechazo PLAN_NOT_ON_SALE «Pro»; Pro en venta → acepta el comprobante', () => {
+    const d = definicionV2DePrueba()
+    const version = () => ({ number: 4, versionId: 'cv4', definition: d, v2: aV2(d), respaldo: false })
+    const ahora = new Date()
+    const quoteToken = comprobante({ versionNumber: 4, precioCents: PRO_V2_M }, ahora)
+    const input = { ...BASE, basicPlan: undefined, offer: { expectedFirstChargeCents: 0 }, quoteToken }
+
+    d.planes[2].estado = 'OCULTO'
+    const { rechazo } = revisarComprobanteDelAlta({ input, organizationId: ORG, version: version(), ahora })
+    expect(rechazo).toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_NOT_ON_SALE',
+      message: 'El plan Pro ya no está a la venta. Elige otro plan. No se te cobró nada.',
+      details: { tier: 'PRO' },
+    })
+
+    d.planes[2].estado = 'EN_VENTA'
+    const aceptado = revisarComprobanteDelAlta({ input, organizationId: ORG, version: version(), ahora })
+    expect(aceptado.rechazo).toBeNull()
+    expect(aceptado.comprobante).toMatchObject({ versionNumber: 4, tier: 'PRO', precioCents: PRO_V2_M, firstChargeCents: 0 })
+  })
+
+  it('activatePlan con la v2 vigente: cobra con price_v2_pro_m y la descripción lleva el nombre de la v2 («Plan Avoqado Pro Max - Negocio»)', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[2].displayName = 'Pro Max'
+    conVigente(d, 4)
+    const precioV2 = precio('price_v2_pro_m', PRO_V2_M)
+    mockPriceRetrieve.mockResolvedValue(precioV2)
+    mockSubRetrieve.mockResolvedValue(suscripcion({ items: { data: [{ price: precioV2 }] } }))
+
+    await pedir({ quoteToken: comprobante({ versionNumber: 4, precioCents: PRO_V2_M }) })
+    expect(mockSubCreate.mock.calls[0][0]).toMatchObject({
+      items: [{ price: 'price_v2_pro_m' }],
+      description: 'Plan Avoqado Pro Max - Negocio',
+    })
   })
 })

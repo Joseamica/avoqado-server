@@ -8,6 +8,7 @@
 import { Request, Response, NextFunction } from 'express'
 import { createSetupIntent, getOnboardingProgress } from '../../../../src/controllers/onboarding.controller'
 import * as stripeService from '../../../../src/services/stripe.service'
+import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
 // Mock Stripe service
 jest.mock('../../../../src/services/stripe.service', () => ({
@@ -29,7 +30,12 @@ jest.mock('../../../../src/services/onboarding/ensureVenue.service', () => ({
 }))
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
-  default: { launchCampaign: { findUnique: jest.fn() }, organization: { findUnique: jest.fn() } },
+  default: {
+    launchCampaign: { findUnique: jest.fn() },
+    organization: { findUnique: jest.fn() },
+    // Planes libres (A1): sin puntero (undefined) la cotización sale como hoy; con una versión, de ella.
+    planOfferPointer: { findUnique: jest.fn() },
+  },
 }))
 
 // Mock logger
@@ -172,6 +178,50 @@ describe('GET progress — planQuote', () => {
       annualNetCents: 1699000,
       intro: null,
     })
+  })
+})
+
+describe('GET progress — planQuote con una oferta v2 (Planes libres, A1)', () => {
+  it('los precios y los días de Pro y Premium salen de la v2, no de lo de hoy', async () => {
+    const onboardingProgressService = jest.requireMock('../../../../src/services/onboarding/onboardingProgress.service')
+    const ensureVenue = jest.requireMock('../../../../src/services/onboarding/ensureVenue.service')
+    const prisma = jest.requireMock('../../../../src/utils/prismaClient').default
+    onboardingProgressService.getOnboardingProgress.mockResolvedValue({
+      id: 'p1',
+      currentStep: 1,
+      launchCampaignId: null,
+      termsVersion: null,
+    })
+    onboardingProgressService.getOnboardingCompletionPercentage.mockResolvedValue(0)
+    onboardingProgressService.parseV2Step8.mockReturnValue(null)
+    ensureVenue.ensureVenueForOnboarding.mockResolvedValue(null)
+    // Pro mensual a 129900 + IVA y 21 días: ni uno ni otro existen en lo de hoy.
+    const d = definicionV2DePrueba()
+    Object.assign(d.planes[2], { trialDays: 21, monthly: { netCents: 129900, grossCents: 150684, stripePriceId: 'price_v2_pro_m' } })
+    prisma.planOfferPointer.findUnique.mockResolvedValueOnce(punteroA('cv4', 4, d))
+
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }
+    const next = jest.fn()
+    await getOnboardingProgress({ params: { organizationId: 'org_1' } } as unknown as Request, res as unknown as Response, next)
+
+    expect(next).not.toHaveBeenCalled()
+    const planQuote = res.json.mock.calls[0][0].progress.planQuote
+    expect(planQuote.trialDays).toBe(21)
+    expect(planQuote.tiers.PRO).toEqual({
+      monthlyCents: 150684,
+      annualCents: 1158840,
+      monthlyNetCents: 129900,
+      annualNetCents: 999000,
+      intro: null,
+    })
+    expect(planQuote.tiers.PREMIUM).toEqual({
+      monthlyCents: 197084,
+      annualCents: 1970840,
+      monthlyNetCents: 169900,
+      annualNetCents: 1699000,
+      intro: null,
+    })
+    expect(planQuote.oferta).toMatchObject({ versionNumber: 4 })
   })
 })
 

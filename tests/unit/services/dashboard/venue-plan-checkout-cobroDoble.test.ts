@@ -15,6 +15,13 @@ jest.mock('@/services/stripe.service', () => ({
 const mockResolverPrecio = jest.fn()
 jest.mock('@/services/billing/precioDelPlan', () => ({
   resolverPrecioDelPlan: (...a: unknown[]) => mockResolverPrecio(...a),
+  // Planes libres (A1): con una versión del editor el precio se exige por su id; aquí no se lee Stripe.
+  exigirPrecioDeStripe: jest.fn(),
+}))
+// Sin versión la puerta del nombre no hace nada; con una v2 que renombra Pro leería Stripe: aquí se salta.
+jest.mock('@/services/billing/nombreDelPlanEnStripe', () => ({
+  ...jest.requireActual('@/services/billing/nombreDelPlanEnStripe'),
+  exigirNombreDelPlanAlDia: jest.fn(),
 }))
 jest.mock('@/services/access/autorizarObligacionNueva', () => ({
   autorizarObligacionNueva: (...a: unknown[]) => mockAutorizar(...a),
@@ -30,12 +37,16 @@ jest.mock('@/utils/prismaClient', () => ({
     venueFeature: { findMany: (...a: unknown[]) => mockFilasDelPlan(...a) },
     // Planes editables (B1, Task 8): sin versiones de la oferta, la puerta del nombre no lee Stripe ni frena.
     planOfferPointer: { findUnique: jest.fn().mockResolvedValue(null) },
+    // Planes libres (A1): la aceptación de la demo y la versión aceptada (sólo con una versión del editor).
+    planAcceptance: { findFirst: jest.fn().mockResolvedValue(null) },
+    planOfferVersion: { findFirst: jest.fn() },
   },
 }))
 const mockFilasDelPlan = jest.fn()
 
 import { STANDARD_PLAN_GROSS_CENTS } from '@/services/access/planPricing.constants'
 import { createVenuePlanCheckoutSession } from '@/services/dashboard/venue.dashboard.service'
+import { comprobanteDePrueba, definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
 beforeEach(() => {
   // Por defecto Stripe coincide con las constantes que muestra el dashboard, para el plan y ciclo pedidos.
@@ -185,5 +196,70 @@ describe('createVenuePlanCheckoutSession — quedarse con el plan de una prueba 
     mockAutorizar.mockImplementation(async () => 'https://sin-crear.test')
     await createVenuePlanCheckoutSession('org-1', 'venue-1', 'monthly', 'PRO')
     expect(mockFilasDelPlan).not.toHaveBeenCalled()
+  })
+})
+
+describe('Planes libres (A1): el checkout con una oferta v2 vigente', () => {
+  const prisma = jest.requireMock('@/utils/prismaClient').default
+  /** Pro se llama «Pro Max» en la v2: el nombre de la sesión sólo puede salir de ella. */
+  const v2ConPro = (estado: 'EN_VENTA' | 'OCULTO' = 'EN_VENTA') => {
+    const d = definicionV2DePrueba()
+    Object.assign(d.planes[2], { displayName: 'Pro Max', estado })
+    return d
+  }
+  /** Pro mensual de la v4, sin prueba: se paga hoy 99900 + IVA. */
+  const comprobante = (emitido = new Date()) =>
+    comprobanteDePrueba(
+      { alcance: 'venue:venue-1', versionNumber: 4, precioCents: 115884, firstChargeCents: 115884, trialEndsAt: null },
+      emitido,
+    )
+
+  beforeEach(() => {
+    prisma.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv4', 4, v2ConPro()))
+    prisma.planAcceptance.findFirst.mockResolvedValue(null)
+    // La regla común corre lo de adentro con su `tx` (aquí, la misma base de mentira).
+    mockAutorizar.mockImplementation(async (_v: string, _c: string, _i: unknown, crear: (tx: unknown) => Promise<unknown>) => crear(prisma))
+  })
+  afterEach(() => {
+    prisma.planOfferPointer.findUnique.mockResolvedValue(null)
+    prisma.planAcceptance.findFirst.mockResolvedValue(null)
+  })
+
+  it('«Tu plan» (checkoutConLaOferta): la sesión cobra price_v2_pro_m y lleva planDisplayName «Pro Max» de la v2', async () => {
+    await createVenuePlanCheckoutSession('org-1', 'venue-1', 'monthly', 'PRO', { quoteToken: comprobante() })
+    expect(mockCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({ priceId: 'price_v2_pro_m', planDisplayName: 'Pro Max', planFeaturesVersion: 4, trialEnd: undefined }),
+    )
+  })
+
+  it('la aceptación de la demo (checkoutDeLaAceptacion): planDisplayName «Pro Max» de la versión aceptada; con Pro OCULTO, PLAN_NOT_ON_SALE «Pro Max»', async () => {
+    const emitido = new Date()
+    const aceptacion = {
+      id: 'acc-1',
+      tier: 'PRO',
+      interval: 'monthly',
+      quoteToken: comprobante(emitido),
+      validadoAt: emitido,
+      offerVersion: { number: 4 },
+    }
+    prisma.planAcceptance.findFirst.mockResolvedValue(aceptacion)
+    prisma.planOfferVersion.findFirst.mockResolvedValue({ id: 'cv4', number: 4, status: 'PUBLISHED', definition: v2ConPro() })
+    await createVenuePlanCheckoutSession('org-1', 'venue-1', 'monthly', 'PRO', { acceptanceId: 'acc-1' })
+    expect(mockCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        priceId: 'price_v2_pro_m',
+        planDisplayName: 'Pro Max',
+        extraMetadata: expect.objectContaining({ planAcceptanceId: 'acc-1' }),
+      }),
+    )
+
+    mockCheckout.mockClear()
+    prisma.planOfferVersion.findFirst.mockResolvedValue({ id: 'cv4', number: 4, status: 'PUBLISHED', definition: v2ConPro('OCULTO') })
+    await expect(createVenuePlanCheckoutSession('org-1', 'venue-1', 'monthly', 'PRO', { acceptanceId: 'acc-1' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_NOT_ON_SALE',
+      message: 'El plan Pro Max ya no está a la venta. Elige otro plan. No se te cobró nada.',
+    })
+    expect(mockCheckout).not.toHaveBeenCalled()
   })
 })
