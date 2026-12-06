@@ -932,7 +932,10 @@ export interface PagoParaElCajon {
   /** `Payment.horaDelCobro`: la hora segura del aparato (Task 3). `null` = desconocida (TPV vieja, panel, MCP, hora descartada). */
   horaDelCobro: Date | null
   marcas?: { ventaDeTurnoCerrado?: boolean; cajaDeLaVentaCerrada?: boolean; cajaDeLaVenta?: string | null }
-  /** Sólo un abono de «Cambio»: `undefined` = no es Cambio; `null` = eligió «sin caja»; id = la sesión que eligió. */
+  /**
+   * Sólo un abono de «Cambio»: `undefined` = no es Cambio; id = la sesión que eligió. `null` (hecho sin caja abierta) o una sesión que el
+   * servidor no conoce: como cualquier cobro (ronda 6, regla 2).
+   */
   exchangeEleccion?: string | null
   /**
    * Los reembolsos en efectivo de esta venta (sin los de un Cambio). Uno sin hora (panel, MCP) o de un aparato «Ninguna» aparta la venta
@@ -999,8 +1002,7 @@ export async function cajonQueAdoptaElCobro(db: Db, pago: PagoParaElCajon): Prom
   if (pago.caja.tipo === 'NINGUNA') return null
   if (pago.marcas?.ventaDeTurnoCerrado || pago.marcas?.cajaDeLaVentaCerrada) return null
   if (pago.marcas?.cajaDeLaVenta) return { sesionId: pago.marcas.cajaDeLaVenta, antesDeAbrir: false }
-  if (pago.exchangeEleccion === null) return null
-  if (pago.exchangeEleccion !== undefined) {
+  if (pago.exchangeEleccion) {
     const elegida = await db.cashDrawerSession.findFirst({
       where: { id: pago.exchangeEleccion, venueId: pago.venueId },
       select: { id: true },
@@ -1136,12 +1138,12 @@ function sqlVentasAntesDeAbrir(v: Ventana): Prisma.Sql {
       AND NOT EXISTS (
         SELECT 1 FROM "CashDrawerEvent" e WHERE e."venueId" = p."venueId" AND e."localId" = ${SERVER_CASH_SALE_LOCAL_ID_PREFIX} || p.id
       )
-      -- Un abono de Cambio va a la caja que eligió el Cambio (o a ninguna); sólo si eligió una que el servidor no conoce, como sin elección.
+      -- Un abono de Cambio va a la caja que eligió el Cambio. Ronda 6 (regla 2): hecho sin caja abierta (o con una que el servidor no
+      -- conoce), como cualquier cobro: lo adopta la que abre después el mismo día.
       AND NOT EXISTS (
         SELECT 1 FROM "Exchange" x
         WHERE x."venueId" = p."venueId" AND x."newOrderId" = p."orderId" AND ((x.result->'paymentIds') ? p.id)
-          AND (x."cashDrawerSessionId" IS NULL
-            OR EXISTS (SELECT 1 FROM "CashDrawerSession" s WHERE s.id = x."cashDrawerSessionId" AND s."venueId" = p."venueId"))
+          AND EXISTS (SELECT 1 FROM "CashDrawerSession" s WHERE s.id = x."cashDrawerSessionId" AND s."venueId" = p."venueId")
       )
       -- Venta y devoluciones juntas: un reembolso en efectivo sin hora o de un aparato «Ninguna» deja la venta entera en «Sin caja».
       AND NOT ${SQL_REEMBOLSO_QUE_APARTA}`

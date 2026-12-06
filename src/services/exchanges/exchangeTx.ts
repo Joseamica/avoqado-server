@@ -564,12 +564,21 @@ export async function prepareExchangeInTx(
     : cajaQuePaga
       ? await sesionAbiertaDeLaCaja(tx, venueId, cajaQuePaga)
       : null
-  if (payoutCash && settlement.cashDrawerSessionId && drawer?.id !== settlement.cashDrawerSessionId)
-    throw new ExchangeError(
-      'EXCHANGE_SETTLEMENT_UNAVAILABLE',
-      'La caja del cambio ya no está abierta. Revisa la caja antes de continuar.',
-      422,
-    )
+  // Ronda 6 (founder, regla 2 «Cambio: nunca a un corte firmado»): sale de la caja que mandó el aparato si sigue abierta. Si ya cerró,
+  // sale de la abierta de esa caja (también una abierta después, hoy). Sin ninguna abierta, o si la que mandó sigue abierta, es de otro
+  // negocio o el SERVIDOR no la conoce, nada se escribe: el aparato abre la caja (o espera a que llegue su apertura) y repite.
+  if (payoutCash && settlement.cashDrawerSessionId && drawer?.id !== settlement.cashDrawerSessionId) {
+    const enviada = await tx.cashDrawerSession.findFirst({
+      where: { id: settlement.cashDrawerSessionId, venueId },
+      select: { status: true },
+    })
+    if (!drawer || enviada?.status !== 'CLOSED')
+      throw new ExchangeError(
+        'EXCHANGE_SETTLEMENT_UNAVAILABLE',
+        'La caja del cambio ya no está abierta. Revisa la caja antes de continuar.',
+        422,
+      )
+  }
   const newOrder = await createExchangeSaleInTx(tx, input, sale, takenLines, accountingAt)
   const lines = { returned, taken: takenLines }
   const returnLines = [...used].flatMap(([orderItemId]) => {

@@ -95,9 +95,12 @@ describe('cajonQueAdoptaElCobro · regla 2: lo cobrado antes de abrir', () => {
     ).toBeNull()
   })
 
-  it('«Cambio» con elección «sin caja» → null; con una sesión que el SERVIDOR no conoce → como sin elección', async () => {
+  it('«Cambio» hecho sin caja abierta o con una sesión que el SERVIDOR no conoce → como sin elección (ronda 6, regla 2)', async () => {
     const d = db([sesion('s10', '2026-12-05T10:06')])
-    expect(await cajonQueAdoptaElCobro(d, pago('2026-12-05T09:11', '2026-12-05T09:11', { exchangeEleccion: null }))).toBeNull()
+    expect(await cajonQueAdoptaElCobro(d, pago('2026-12-05T09:11', '2026-12-05T09:11', { exchangeEleccion: null }))).toEqual({
+      sesionId: 's10',
+      antesDeAbrir: true,
+    })
     expect(await cajonQueAdoptaElCobro(d, pago('2026-12-05T09:11', '2026-12-05T09:11', { exchangeEleccion: 'no-existe' }))).toEqual({
       sesionId: 's10',
       antesDeAbrir: true,

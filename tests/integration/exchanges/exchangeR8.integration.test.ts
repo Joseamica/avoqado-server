@@ -15,6 +15,10 @@ import { executeExchangeInTransaction, payCashOrder } from '@/services/mobile/or
 import { operationHash } from '@/utils/operationHash'
 import { writeRefundInTx } from '@/services/shared/writeRefundInTx'
 import { seedClothingSale } from './seedExchange'
+import { runWithContext } from '@/observability/executionContext'
+import { abrirTurnoDeCaja } from '@/services/shared/turnoDeCaja'
+import { calculateExpectedAmount } from '@/services/mobile/cash-drawer.mobile.service'
+import { randomUUID } from 'crypto'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn(async () => undefined) }))
@@ -352,5 +356,150 @@ describe('R8: el dato confirmado sobrevive a recuperación y reportes', () => {
     const refund = await prisma.payment.findUniqueOrThrow({ where: { id: r.refundId } })
     await reconciler(new Date(refund.createdAt.getTime() + 10 * 60000)).runNow()
     expect((await events(ordinary)).map(r => [r.type, r.sessionId, Number(r.amount)])).toEqual([['PAY_OUT', ordinary.drawer.id, 100]])
+  })
+})
+
+/**
+ * Ronda 6 (founder, dirección B), regla 2 «Cambio: nunca a un corte firmado» (Codex vc-codigo r5 #3): el efectivo de un Cambio va a la
+ * caja que mandó el aparato si sigue abierta; si ya cerró, o el SERVIDOR todavía no la conoce, cae en la caja abierta de hoy de esa caja,
+ * también en una que se abre después el mismo día. Nunca en una sesión firmada.
+ */
+describe('Ronda 6 · regla 2: el efectivo de un Cambio nunca entra a un corte firmado', () => {
+  const aparatos: string[] = []
+  afterAll(async () => {
+    await prisma.terminal.deleteMany({ where: { deviceUid: { in: aparatos } } })
+  })
+  /** El POS de la caja principal: su cobro en vivo lleva la hora de llegada (`horaDelCobro`), como en producción. */
+  async function enElPos<T>(s: Seed, fn: () => Promise<T>): Promise<T> {
+    const uid = `pos-${s.venueId}`
+    if (!aparatos.includes(uid)) {
+      aparatos.push(uid)
+      await prisma.terminal.create({
+        data: { venueId: s.venueId, name: 'POS de la caja', type: 'POS_ANDROID', deviceUid: uid, serialNumber: uid },
+      })
+    }
+    return runWithContext(
+      { correlationId: `r6-${randomUUID()}`, source: 'http', entrypoint: 'POST /api/v1/mobile/prueba/exchanges', aparatoDelPos: uid },
+      fn,
+    )
+  }
+  /** El GERENTE cuenta y firma la caja (lo que deja `closeSession`): conteo, diferencia y quién. */
+  const firmar = (s: Seed, contado: number, diferencia: number, closedAt = new Date()) =>
+    prisma.cashDrawerSession.update({
+      where: { id: s.drawer.id },
+      data: { status: 'CLOSED', closedAt, actualAmount: contado, overShort: diferencia, closedByStaffId: s.staffId },
+    })
+  const abrir = (s: Seed, fondo: number, openedAt?: Date) =>
+    abrirTurnoDeCaja({
+      venueId: s.venueId,
+      staffId: s.staffId,
+      staffName: 'Cajera',
+      startingCash: fondo,
+      source: 'CAJA_MOVIL',
+      localId: randomUUID(),
+      caja: { tipo: 'PRINCIPAL' },
+      openedAt,
+    })
+  const corte = async (id: string) => {
+    const c = await prisma.cashDrawerSession.findUniqueOrThrow({
+      where: { id },
+      select: {
+        status: true,
+        actualAmount: true,
+        overShort: true,
+        startingAmount: true,
+        events: { select: { type: true, amount: true, note: true } },
+      },
+    })
+    return {
+      contado: c.actualAmount == null ? null : Number(c.actualAmount),
+      diferencia: c.overShort == null ? null : Number(c.overShort),
+      esperado: Number(calculateExpectedAmount(c)),
+      movimientos: c.events.filter(e => e.type !== 'OPEN').map(e => [e.type, Number(e.amount)]),
+    }
+  }
+  const unaCaja = (body: CreateExchangeBody, cashDrawerSessionId: string) => ({
+    ...body,
+    settlement: { ...body.settlement, cashDrawerSessionId },
+  })
+
+  it('r5 #3: $500 → $580 con la caja abierta en $500; el envío se corta, el GERENTE cierra con $580 y el reintento llega después → los $80 no entran al corte firmado y caen en la caja que se abre después, hoy', async () => {
+    const s = await seed(580)
+    await prisma.cashDrawerSession.update({ where: { id: s.drawer.id }, data: { startingAmount: 500 } })
+    const input = s.input(body(s, 580))
+    // La CAJERA recibe los $80 y el envío se corta antes de llegar. El GERENTE cuenta $580 (fondo + los $80) y firma: sobran $80.
+    await firmar(s, 580, 80)
+
+    // «Confirmar estado» vuelve a mandar la solicitud guardada, y es la primera que llega.
+    const { exchange: e } = await enElPos(s, () => createExchange(input))
+    const pago = e.paymentIds.at(-1)!
+    expect(await corte(s.drawer.id)).toEqual({ contado: 580, diferencia: 80, esperado: 500, movimientos: [] })
+    expect((await prisma.exchange.findUniqueOrThrow({ where: { id: e.id } })).cashDrawerSessionId).toBeNull()
+
+    // Ese mismo día, la CAJERA abre otra vez la caja con $500: los $80 del Cambio caen ahí, con su nota.
+    const { cashDrawerSessionId: s2 } = await abrir(s, 500)
+    expect(await corte(s2)).toMatchObject({ contado: null, esperado: 580, movimientos: [['CASH_SALE', 80]] })
+    const movimiento = await prisma.cashDrawerEvent.findFirstOrThrow({ where: { venueId: s.venueId, localId: `srv-cash-sale:${pago}` } })
+    expect(movimiento).toMatchObject({ sessionId: s2 })
+    expect(movimiento.note).toMatch(/^Antes de abrir la caja · /)
+
+    // El conciliador no lo repite ni lo mueve al corte firmado.
+    const job = reconciler(new Date(Date.now() + 10 * 60000))
+    await job.runNow()
+    await job.runNow()
+    expect(await prisma.cashDrawerEvent.count({ where: { venueId: s.venueId, localId: `srv-cash-sale:${pago}` } })).toBe(1)
+    expect(await corte(s.drawer.id)).toEqual({ contado: 580, diferencia: 80, esperado: 500, movimientos: [] })
+  })
+
+  it.each([
+    ['al llegar la apertura, los $80 caen en ESA caja; nunca en la firmada de antes', false],
+    ['si esa caja ya se firmó cuando pasa el conciliador, los $80 se quedan fuera («Sin caja»): nunca entran a un corte firmado', true],
+  ])(
+    'apertura en camino: la CAJERA abre con $500 y la apertura todavía no llega cuando llega el Cambio de $80 → %s',
+    async (_caso, firmadaAntes) => {
+      const s = await seed(580)
+      // La caja de antes: abrió hace 30 min con $100 y la firmaron hace 10 (la venta original es de antes de abrirla).
+      await prisma.cashDrawerSession.update({ where: { id: s.drawer.id }, data: { openedAt: new Date(Date.now() - 30 * 60000) } })
+      await prisma.payment.updateMany({ where: { venueId: s.venueId }, data: { createdAt: new Date(Date.now() - 40 * 60000) } })
+      await firmar(s, 100, 0, new Date(Date.now() - 10 * 60000))
+      const abrioEnElAparato = new Date(Date.now() - 60000)
+      // El aparato manda la caja que acaba de abrir; el SERVIDOR todavía no la conoce.
+      const enCamino = `c${randomUUID().replace(/-/g, '').slice(0, 24)}`
+      const { exchange: e } = await enElPos(s, () => createExchange(s.input(unaCaja(body(s, 580), enCamino))))
+      const pago = e.paymentIds.at(-1)!
+      expect(await prisma.cashDrawerEvent.count({ where: { venueId: s.venueId, localId: `srv-cash-sale:${pago}` } })).toBe(0)
+
+      // Llega la apertura, con la hora del aparato (antes del Cambio), y el conciliador la encuentra.
+      const { cashDrawerSessionId: s2 } = await abrir(s, 500, abrioEnElAparato)
+      if (firmadaAntes)
+        await prisma.cashDrawerSession.update({
+          where: { id: s2 },
+          data: { status: 'CLOSED', closedAt: new Date(), actualAmount: 580, overShort: 80, closedByStaffId: s.staffId },
+        })
+      const job = reconciler(new Date(Date.now() + 10 * 60000))
+      await job.runNow()
+      await job.runNow()
+      expect(await corte(s2)).toMatchObject(
+        firmadaAntes
+          ? { contado: 580, diferencia: 80, esperado: 500, movimientos: [] }
+          : { contado: null, esperado: 580, movimientos: [['CASH_SALE', 80]] },
+      )
+      expect(await corte(s.drawer.id)).toEqual({ contado: 100, diferencia: 0, esperado: 100, movimientos: [] })
+    },
+  )
+
+  it('PAYOUT $500 → $400: la caja que mandó el aparato ya está firmada → sin otra abierta, «Revisa la caja» sin escribir nada; ya abierta otra hoy, los $100 salen de ESA', async () => {
+    const s = await seed(400)
+    await firmar(s, 0, -100)
+    const input = s.input(body(s, 400))
+
+    await expect(createExchange(input)).rejects.toMatchObject({ code: 'EXCHANGE_SETTLEMENT_UNAVAILABLE', statusCode: 422 })
+    expect(await prisma.exchange.count({ where: { venueId: s.venueId } })).toBe(0)
+
+    const { cashDrawerSessionId: s2 } = await abrir(s, 500)
+    const { exchange: e } = await createExchange(input)
+    expect((await prisma.exchange.findUniqueOrThrow({ where: { id: e.id } })).cashDrawerSessionId).toBe(s2)
+    expect(await corte(s2)).toMatchObject({ esperado: 400, movimientos: [['PAY_OUT', 100]] })
+    expect(await corte(s.drawer.id)).toEqual({ contado: 0, diferencia: -100, esperado: 100, movimientos: [] })
   })
 })

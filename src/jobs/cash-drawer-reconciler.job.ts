@@ -266,8 +266,10 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
         EXISTS (
           SELECT 1 FROM "CashDrawerSession" s
           WHERE s."venueId" = p."venueId"
-            -- Cambio: la caja que eligió el cambio manda; si eligió «sin caja», ninguna.
-            AND ((x.id IS NOT NULL AND s.id = x."cashDrawerSessionId") OR (x.id IS NULL
+            -- Cambio: la caja que eligió el cambio manda. Ronda 6 (regla 2): sin caja abierta al hacerlo, como cualquier cobro de su caja
+            -- (la que cubre su llegada o, abajo, la que abre después el mismo día); nunca una firmada antes de que llegara.
+            AND ((x."cashDrawerSessionId" IS NOT NULL AND s.id = x."cashDrawerSessionId") OR (x."cashDrawerSessionId" IS NULL
+            AND (x.id IS NULL OR s."closedAt" IS NULL)
             -- Varias cajas (Task 5): sólo una gaveta de la caja del pago.
             AND s."cashRegisterId" IS NOT DISTINCT FROM p."cashRegisterId"
             AND p."createdAt" >= s."openedAt"
@@ -289,7 +291,7 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
         -- Task 7 (regla 2): cobrado en un aparato antes de que abriera una sesión de su caja. 🔴 C-1: deja fuera EXACTAMENTE lo que
         -- decidir (cajonQueAdoptaElCobro) rechaza; si no, esas ventas, que nunca se reponen, encabezan la fila global de 200 para
         -- siempre (la misma falla del 28-ago de la cabecera) y una venta real sin su movimiento no se alcanza nunca.
-        OR (x.id IS NULL AND p."horaDelCobro" IS NOT NULL AND p."posRawData" ->> 'cajaDeLaVenta' IS NULL
+        OR (x."cashDrawerSessionId" IS NULL AND p."horaDelCobro" IS NOT NULL AND p."posRawData" ->> 'cajaDeLaVenta' IS NULL
           -- Rappi fuera de la regla 2 (I-1), como la apertura.
           AND COALESCE(p."thirdPartyCashAmount", 0) = 0
           -- Venta y devoluciones juntas.
@@ -303,6 +305,8 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
             AND s."openedAt" > p."horaDelCobro"
             AND s."openedAt" < p."horaDelCobro" + INTERVAL '26 hours'
             AND (s."closedAt" IS NULL OR p."createdAt" <= s."closedAt")
+            -- Ronda 6 (regla 2): el abono de un Cambio sin caja, sólo a una abierta.
+            AND (x.id IS NULL OR s."closedAt" IS NULL)
             -- El mismo día de negocio que la apertura (4:00 en la zona de la sucursal).
             AND p."horaDelCobro" >= ${INICIO_DEL_DIA_DE_LA_APERTURA}
             -- Después del último cierre de la caja (también deja fuera una sesión que no es la primera después del cobro).
@@ -491,6 +495,8 @@ export const defaults: Dependencies = {
       targetSessionId: sessionId,
       // S3: la caja capturada fuera de su ventana sólo si sigue sin conteo; nunca recalcula un corte firmado.
       ...(fueraDeSuVentana ? { exigirAbierta: true, admiteCerradaSinConteo: true } : {}),
+      // Ronda 6 (regla 2): el abono de un Cambio hecho sin caja abierta, sólo a una caja abierta (bajo su candado); nunca a un corte firmado.
+      ...(p.exchangeId && !p.cashDrawerSessionId ? { exigirAbierta: true } : {}),
       // Task 7: lo cobrado antes de abrir lleva su nota (contrato con el POS); si la sesión ya cerró, se recalcula con registro.
       ...(antesDeAbrir && p.horaDelCobro ? { nota: await notaAntesDeAbrirDelNegocio(p.venueId, p.horaDelCobro) } : {}),
     }),
@@ -578,7 +584,10 @@ export class CashDrawerReconcilerJob {
       const sessionCache = new Map<string, SessionWindow[]>()
 
       const resolveSession = async (p: UnpostedCashPayment): Promise<DrawerChoice> => {
-        if (p.exchangeId) return p.cashDrawerSessionId ? { kind: 'SESSION', id: p.cashDrawerSessionId } : { kind: 'OUTSIDE' }
+        if (p.exchangeId && p.cashDrawerSessionId) return { kind: 'SESSION', id: p.cashDrawerSessionId }
+        // Ronda 6 (regla 2): el abono de un Cambio hecho sin caja abierta sigue las reglas de cualquier cobro. Su devolución en efectivo
+        // sin caja se queda fuera, con su venta (`SQL_REEMBOLSO_QUE_APARTA`).
+        if (p.exchangeId && p.type === 'REFUND') return { kind: 'OUTSIDE' }
         // Codex vc-codigo-r2 #2: el reembolso que se cruzó con la apertura que sumó su venta va con su venta.
         if (p.type === 'REFUND' && p.sesionDeSuVenta) return { kind: 'SESSION', id: p.sesionDeSuVenta }
         // Rappi 2b: si la venta de este cobro ya quedó en una caja, su entrada de Rappi va a ESA (aunque ya se haya cerrado).
