@@ -6,6 +6,7 @@ import { FREE_TIER_CODES } from '@/services/access/basePlan.service'
 import prisma from '@/utils/prismaClient'
 import { utcTs } from '@/utils/sqlDates'
 import { exigirSinVersionDeLaOferta } from '@/services/billing/planOffer'
+import { nombresDeLosPlanes, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
 import { audit, changed } from './hybridCampaign.service'
 import { compileHybridPublication, type FuncionesDeLaOferta } from './hybridOffer.service'
 import { hybridOfferDefinition, type HybridOfferDefinition } from './hybridOffer.schema'
@@ -156,7 +157,12 @@ async function rowOf(productKey: string): Promise<ListPriceRow> {
 }
 
 export async function listPriceBoard(): Promise<ListPriceRow[]> {
-  return rowsFor(PRODUCTS)
+  const filas = await rowsFor(PRODUCTS)
+  // A8: con una vigente v2, el nombre visible de Pro y Premium es el de esa versión; con la v1 (o sin versión), «Pro» / «Premium» de la
+  // constante. Sólo el tablero lo lee: las demás lecturas de una fila no abren la oferta (la negativa rápida de B1 no la lee).
+  if (!(await vigenteV2ParaMostrar())) return filas
+  const nombres = await nombresDeLosPlanes()
+  return filas.map(f => (f.planTier ? { ...f, name: nombres[f.planTier] } : f))
 }
 
 type ListForFinalize = { id: string; currentPublicationId: string | null; status: string }

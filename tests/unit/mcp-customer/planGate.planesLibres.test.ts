@@ -1,0 +1,122 @@
+/**
+ * Planes libres A8: «qué plan trae esta función» es UNA regla (`planQueLaTrae`) que recorre la escalera de la vigente v2 (el plan de
+ * menor `rango` EN_VENTA que la trae; un OCULTO o RETIRADO nunca se nombra) y que, con la v1, queda como hoy. Los textos fijos
+ * «Premium» (`nombreDelPlanParaTexto`) sólo cambian con una v2 vigente.
+ */
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion } from '@tests/__helpers__/planOfferFixtures'
+
+const mockVersion = jest.fn()
+const mockReparto = jest.fn()
+jest.mock('@/services/billing/planOffer', () => ({
+  ...jest.requireActual('@/services/billing/planOffer'),
+  versionQueCobra: () => mockVersion(),
+}))
+jest.mock('@/services/access/repartosDeLaOferta', () => ({ repartoDeLaVigente: () => mockReparto() }))
+
+import { CODIGOS_EDITABLES } from '@/services/access/repartoDePlanes'
+import { nombreDelPlanParaTexto, planQueLaTrae, textoDePlanRequerido } from '@/mcp/planGate'
+
+const CODIGO = 'INVENTORY_TRACKING'
+
+/** Una v2 donde BASICO_2 (rango 1) también trae `CODIGO`, además de Pro y Premium. */
+function v2ConBasico(estadoDelBasico: 'EN_VENTA' | 'OCULTO' | 'RETIRADO' = 'EN_VENTA') {
+  const d = definicionV2DePrueba()
+  const basico = d.planes.find(p => p.id === 'BASICO_2')!
+  basico.features = [...basico.features, CODIGO]
+  basico.estado = estadoDelBasico
+  return d
+}
+/** Una v2 donde ningún plan trae `CODIGO`. */
+function v2SinLaFuncion() {
+  const d = definicionV2DePrueba()
+  for (const p of d.planes) p.features = p.features.filter(c => c !== CODIGO)
+  return d
+}
+const vigente = (definition: unknown, number = 4) => mockVersion.mockResolvedValue({ versionId: 'v', number, definition, respaldo: false })
+
+beforeEach(() => {
+  mockVersion.mockReset().mockResolvedValue(null)
+  mockReparto.mockReset().mockResolvedValue({ FREE: [], PRO: [], PREMIUM: [CODIGO] })
+})
+
+it('el código de la prueba es uno que el editor mueve', () => {
+  expect(CODIGOS_EDITABLES).toContain(CODIGO)
+})
+
+describe('planQueLaTrae', () => {
+  it('con una v2, es el plan EN_VENTA de menor rango que la trae (BASICO_2), no el reparto Gratis/Pro/Premium', async () => {
+    vigente(v2ConBasico())
+    expect(await planQueLaTrae(CODIGO)).toEqual({ id: 'BASICO_2', nombre: 'Básico', gratis: false })
+  })
+
+  it('con BASICO_2 OCULTO (o RETIRADO) nombra el siguiente EN_VENTA que la trae', async () => {
+    for (const estado of ['OCULTO', 'RETIRADO'] as const) {
+      vigente(v2ConBasico(estado))
+      expect(await planQueLaTrae(CODIGO)).toEqual({ id: 'PREMIUM', nombre: 'Premium', gratis: false })
+    }
+  })
+
+  it('con una v2 donde ningún plan EN_VENTA la trae: null', async () => {
+    vigente(v2SinLaFuncion())
+    expect(await planQueLaTrae(CODIGO)).toBeNull()
+  })
+
+  it('si el plan que la trae es el gratis (rango 0), lo marca gratis', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[0].features.push(CODIGO)
+    vigente(d)
+    expect(await planQueLaTrae(CODIGO)).toMatchObject({ id: 'FREE', gratis: true })
+  })
+
+  it('igual que antes con la v1 editada: el reparto de la vigente y los nombres de la versión', async () => {
+    vigente(definicionDePrueba({ ids: idsDeLaVersion('v4') }))
+    mockReparto.mockResolvedValue({ FREE: [], PRO: [CODIGO], PREMIUM: [CODIGO] })
+    expect(await planQueLaTrae(CODIGO)).toEqual({ id: 'PRO', nombre: 'Pro', gratis: false })
+  })
+
+  it('un código que el editor no mueve: undefined; si leer la oferta falla: undefined, sin lanzar', async () => {
+    expect(await planQueLaTrae('NO_EXISTE_ESTE_CODIGO')).toBeUndefined()
+    mockVersion.mockRejectedValue(new Error('base caída'))
+    mockReparto.mockRejectedValue(new Error('base caída'))
+    expect(await planQueLaTrae(CODIGO)).toBeUndefined()
+  })
+})
+
+describe('textoDePlanRequerido (MCP) con la v2', () => {
+  it('nombra BASICO_2 y no «Pro» cuando BASICO_2 también trae la función', async () => {
+    vigente(v2ConBasico())
+    const texto = await textoDePlanRequerido(CODIGO, 'El inventario')
+    expect(texto).toContain('que trae el plan Básico')
+    expect(texto).not.toContain('plan Pro')
+  })
+})
+
+describe('nombreDelPlanParaTexto (textos fijos de menú y delivery)', () => {
+  it('sin versión del editor: el texto de hoy, byte a byte', async () => {
+    expect(await nombreDelPlanParaTexto(CODIGO, 'Premium')).toBe('Premium')
+    expect(await nombreDelPlanParaTexto(CODIGO, 'PREMIUM')).toBe('PREMIUM')
+  })
+
+  it('con una v1 editada que ya pone la función en Pro, sigue diciendo «Premium»', async () => {
+    vigente(definicionDePrueba({ ids: idsDeLaVersion('v4') }))
+    mockReparto.mockResolvedValue({ FREE: [], PRO: [CODIGO], PREMIUM: [CODIGO] })
+    expect(await nombreDelPlanParaTexto(CODIGO, 'Premium')).toBe('Premium')
+  })
+
+  it('con una v2 donde BASICO_2 es el primer EN_VENTA que la trae, dice su nombre', async () => {
+    vigente(v2ConBasico())
+    expect(await nombreDelPlanParaTexto(CODIGO, 'Premium')).toBe('Básico')
+  })
+
+  it('con BASICO_2 OCULTO nombra el siguiente EN_VENTA; sin ninguno, el texto de hoy', async () => {
+    vigente(v2ConBasico('OCULTO'))
+    expect(await nombreDelPlanParaTexto(CODIGO, 'Premium')).toBe('Premium')
+    vigente(v2SinLaFuncion())
+    expect(await nombreDelPlanParaTexto(CODIGO, 'PREMIUM')).toBe('PREMIUM')
+  })
+
+  it('nunca lanza: si leer la oferta falla, el texto de hoy', async () => {
+    mockVersion.mockRejectedValue(new Error('base caída'))
+    expect(await nombreDelPlanParaTexto(CODIGO, 'Premium')).toBe('Premium')
+  })
+})

@@ -180,6 +180,15 @@ describe('B2 Task 10 · la lista de precios lee una sola foto de la versión', (
     ])
   })
 
+  it('Planes libres A8: con una v2 que renombra Pro, el nombre visible (y los de la selección) son los de la versión', async () => {
+    const d = definicionV2DePrueba()
+    d.planes.find(p => p.id === 'PRO')!.displayName = 'Pro Plus'
+    vigente(4, d, { PRO, PREMIUM })
+    const list = await getPublicPriceList()
+    expect(list.plans.map(p => p.name)).toEqual(['Pro Plus', 'Premium'])
+    expect(priceSelection(list, PRO, 4).planNames).toEqual({ PRO: 'Pro Plus', PREMIUM: 'Premium' })
+  })
+
   it('B4 T1: sin versión del editor los planes son EXACTAMENTE los de hoy, sin campos nuevos', async () => {
     const list = await getPublicPriceList()
     expect(list.plans).toStrictEqual([

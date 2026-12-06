@@ -41,6 +41,7 @@ import { NextFunction, Request, Response, Router } from 'express'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware'
 import { checkPermission } from '../middlewares/checkPermission.middleware'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
+import { nombreDelPlanParaTexto } from '../mcp/planGate'
 import { validateRequest } from '../middlewares/validation'
 import * as ctrl from '../controllers/delivery-channels/deliveryChannels.controller'
 import {
@@ -108,22 +109,27 @@ function withDeliveryPremiumMessage(_req: Request, res: Response, next: NextFunc
           requiredPlan: 'PREMIUM',
         })
       }
-      if (b.suspended) {
-        return originalJson({
-          error: 'SUBSCRIPTION_SUSPENDED',
-          code: 'SUBSCRIPTION_SUSPENDED',
-          message: `El envío a domicilio está suspendido por un pago fallido del plan PREMIUM. Actualiza el método de pago en el dashboard (Configuración → Plan) para reactivarlo.`,
-          featureCode: 'DELIVERY_CHANNELS',
-          requiredPlan: 'PREMIUM',
-        })
-      }
-      return originalJson({
-        error: 'PLAN_REQUIRED',
-        code: 'PLAN_REQUIRED',
-        message: `El envío a domicilio con Uber Eats, Rappi o DiDi Food requiere el plan PREMIUM. ${ACTIVAR_EN_DASHBOARD}`,
-        featureCode: 'DELIVERY_CHANNELS',
-        requiredPlan: 'PREMIUM',
-      })
+      // A8: el plan se nombra como lo llama la vigente v2 (con la v1, «PREMIUM» como hoy). `requiredPlan` y `code` no cambian.
+      void nombreDelPlanParaTexto('DELIVERY_CHANNELS', 'PREMIUM').then(plan =>
+        originalJson(
+          b.suspended
+            ? {
+                error: 'SUBSCRIPTION_SUSPENDED',
+                code: 'SUBSCRIPTION_SUSPENDED',
+                message: `El envío a domicilio está suspendido por un pago fallido del plan ${plan}. Actualiza el método de pago en el dashboard (Configuración → Plan) para reactivarlo.`,
+                featureCode: 'DELIVERY_CHANNELS',
+                requiredPlan: 'PREMIUM',
+              }
+            : {
+                error: 'PLAN_REQUIRED',
+                code: 'PLAN_REQUIRED',
+                message: `El envío a domicilio con Uber Eats, Rappi o DiDi Food requiere el plan ${plan}. ${ACTIVAR_EN_DASHBOARD}`,
+                featureCode: 'DELIVERY_CHANNELS',
+                requiredPlan: 'PREMIUM',
+              },
+        ),
+      )
+      return res
     }
     return originalJson(body)
   }

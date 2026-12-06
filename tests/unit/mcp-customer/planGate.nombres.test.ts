@@ -7,7 +7,10 @@ import { CODIGOS_EDITABLES } from '@/services/access/repartoDePlanes'
 const mockReparto = jest.fn()
 const mockNombres = jest.fn()
 jest.mock('@/services/access/repartosDeLaOferta', () => ({ repartoDeLaVigente: () => mockReparto() }))
-jest.mock('@/services/billing/nombresDeLosPlanes', () => ({ nombresDeLosPlanes: () => mockNombres() }))
+jest.mock('@/services/billing/nombresDeLosPlanes', () => ({
+  nombresDeLosPlanes: () => mockNombres(),
+  vigenteV2ParaMostrar: async () => null, // A8: con la v1 el reparto de la vigente decide, como hoy
+}))
 
 import { textoDePlanRequerido } from '@/mcp/planGate'
 
