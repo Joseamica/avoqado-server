@@ -80,7 +80,7 @@ export class LoyaltyReconciliationJob {
 
   async runNow(): Promise<{ scanned: number; applied: number; failed: number; skipped: number }> {
     // Sellos al llegar (S7, r6 #4): sin esperarlo y fuera de `running`, para que una tanda lenta no retrase a las ventas;
-    // tiene su propia bandera (una vuelta a la vez) y su tope de 60 s.
+    // tiene su propia bandera (una vuelta a la vez).
     void this.dependencies.barrerLlegadas().catch(error => logger.error('Arrival stamp sweep failed', { error }))
     if (this.running) return { scanned: 0, applied: 0, failed: 0, skipped: 1 }
     this.running = true

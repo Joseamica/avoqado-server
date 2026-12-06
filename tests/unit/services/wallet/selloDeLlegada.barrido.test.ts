@@ -2,20 +2,13 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import logger from '@/config/logger'
 import { getContext } from '@/observability/executionContext'
 import { __olvidarNegociosDemoParaPruebas, omitirPorDemo } from '@/services/demo/candadoDemo'
-import {
-  barrerLlegadasConSello,
-  ESPERA_TRAS_FALLA_MS,
-  TOPE_DE_TIEMPO_MS,
-  TOPE_POR_LLEGADA_MS,
-  VUELTA_VENCIDA_MS,
-  type MotivoDeLlegada,
-} from '@/services/wallet/selloDeLlegada.service'
+import { barrerLlegadasConSello, ESPERA_TRAS_FALLA_MS, type MotivoDeLlegada } from '@/services/wallet/selloDeLlegada.service'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
 
 /**
  * Tarjeta de sellos, fase 3 (hz:ca384958:D4), S7: el barrido de llegadas como cola. La fila vive en una tabla falsa que
- * responde la lectura por tandas (filtro, orden y el cursor por los valores leídos) y la escritura que manda una llegada al
- * final; `sellar` es inyectado. Lo que sólo Postgres puede decir (candados, generación, SKIP LOCKED) está en la integración.
+ * responde la lectura por tandas (filtro, orden y el punto por los valores leídos) y la escritura que aparta una llegada que
+ * falló; `sellar` es inyectado. Lo que sólo Postgres puede decir (candados, generación, SKIP LOCKED) está en la integración.
  * La generación de una llegada es su columna `stampGeneration` (código r3 #2): la suben los escritores de la llegada y no depende
  * del reloj. Aquí vale 2 (no el 0 del default) para que la prueba la distinga; la marca (`stampEligibleAt`) sólo ordena la fila.
  */
@@ -33,6 +26,8 @@ const T0 = new Date('1969-12-31T00:00:00Z').getTime()
 
 function tabla(filas: Fila[], o: { moverFalla?: boolean } = {}) {
   const lecturas: unknown[] = []
+  // La lectura va en una tx corta de arreglo (con su `statement_timeout`); la que aparta una falla, en una de función.
+  prismaMock.$transaction.mockImplementation((async (arg: any) => (Array.isArray(arg) ? Promise.all(arg) : arg(prismaMock))) as never)
   prismaMock.reservation.findMany.mockImplementation((async (args: any) => {
     lecturas.push(args)
     const hasta = (args.where?.stampEligibleAt as { lte?: Date } | undefined)?.lte // las apartadas aún no tocan
@@ -90,13 +85,6 @@ function sellarQue(filas: Fila[], decide: (id: string) => MotivoDeLlegada | Erro
 }
 
 describe('barrerLlegadasConSello (S7)', () => {
-  beforeEach(async () => {
-    // Una vuelta con la fila vacía: ninguna prueba hereda dónde se cortó la anterior (`reanudarEn` es del módulo).
-    tabla([])
-    await barrerLlegadasConSello({ sellar: jest.fn() })
-    ;(logger.error as jest.Mock).mockClear()
-  })
-
   it('120 pendientes → una vuelta recorre las dos tandas (100 y 20) con el cursor de lo leído', async () => {
     const filas = Array.from({ length: 120 }, (_, i) => pendiente(i))
     const { lecturas } = tabla(filas)
@@ -114,20 +102,6 @@ describe('barrerLlegadasConSello (S7)', () => {
       },
     })
     expect(sellar).toHaveBeenCalledWith('venue-1', 'r0000', 2, expect.any(Date)) // la generación es `stampGeneration`
-  })
-
-  it('120 pendientes y el tope de 60 s vence tras la tanda de 100 → 100 en esta llamada y las 20 en la siguiente', async () => {
-    const filas = Array.from({ length: 120 }, (_, i) => pendiente(i))
-    tabla(filas)
-    let ahora = 0
-    const sellar = sellarQue(filas, id => {
-      if (id === 'r0099') ahora = TOPE_DE_TIEMPO_MS
-      return 'GRANTED'
-    })
-    expect(await barrerLlegadasConSello({ sellar, reloj: () => ahora })).toMatchObject({ revisadas: 100, procesadas: 100 })
-    ahora = 0
-    expect(await barrerLlegadasConSello({ sellar, reloj: () => ahora })).toMatchObject({ revisadas: 20, procesadas: 20 })
-    expect(filas.every(f => f.stampProcessedAt)).toBe(true)
   })
 
   it.each<MotivoDeLlegada>([
@@ -186,21 +160,63 @@ describe('barrerLlegadasConSello (S7)', () => {
     expect(logger.error).toHaveBeenCalledWith('Sello de llegada: no se pudo apartar', expect.objectContaining({ reservationId: 'r0000' }))
   })
 
-  it('r1 #1: las primeras fallan lento, se comen los 60 s y tampoco se pueden apartar → la vuelta siguiente sigue donde se cortó y sella la sana de atrás', async () => {
+  it('r1 #1: las primeras fallan lento (20 s cada una) y tampoco se pueden apartar → la sana de atrás se sella en la MISMA vuelta', async () => {
     const filas = Array.from({ length: 4 }, (_, i) => pendiente(i))
     tabla(filas, { moverFalla: true })
     let ahora = 0
     const sellar = sellarQue(filas, id => {
       if (id === 'r0003') return 'GRANTED'
-      ahora += 20_000 // cada falla tarda 20 s
+      ahora += 20_000
       return new Error('statement timeout')
     })
-    expect(await barrerLlegadasConSello({ sellar, reloj: () => ahora })).toMatchObject({ revisadas: 3, fallidas: 3, procesadas: 0 })
-    expect(filas[3].stampProcessedAt).toBeNull()
-    ahora = 0
-    await barrerLlegadasConSello({ sellar, reloj: () => ahora })
+    expect(await barrerLlegadasConSello({ sellar, reloj: () => ahora })).toEqual({ revisadas: 4, procesadas: 1, fallidas: 3, saltadas: 0 })
     expect(filas[3].stampProcessedAt).toBeInstanceOf(Date)
-    expect(sellar.mock.calls.map(c => c[1]).slice(3, 4)).toEqual(['r0003']) // la segunda vuelta empezó después de r0002
+  })
+
+  it('código r5 #1: la llegada que se saltó una vez (su cliente ocupado) con 3 grupos de 5 fallas lentas de 14 s detrás → una vuelta intenta las 16 y la siguiente, 5 min después, la sella', async () => {
+    const filas = Array.from({ length: 16 }, (_, i) => pendiente(i)) // r0000 es la sana; r0001–r0015 fallan lento
+    tabla(filas)
+    let ahora = 0
+    let ocupada = true
+    const sellar = sellarQue(filas, id => {
+      if (id === 'r0000') {
+        if (!ocupada) return 'GRANTED'
+        ocupada = false
+        return 'SKIPPED'
+      }
+      ahora += 14_000
+      return new Error('statement timeout')
+    })
+    expect(await barrerLlegadasConSello({ sellar, reloj: () => ahora })).toEqual({
+      revisadas: 16,
+      procesadas: 0,
+      fallidas: 15,
+      saltadas: 1,
+    })
+    expect(sellar).toHaveBeenCalledTimes(16)
+    expect(filas[0].stampProcessedAt).toBeNull()
+    ahora = 5 * 60_000 // la vuelta siguiente, sin llegadas nuevas
+    await barrerLlegadasConSello({ sellar, reloj: () => ahora })
+    expect(filas[0].stampProcessedAt).toBeInstanceOf(Date)
+    expect(sellar).toHaveBeenCalledTimes(17) // las 15 siguen apartadas: no vuelven antes de sus 10 min
+  })
+
+  it('la hora de la vuelta se fija al arrancar: la que se aparta y, por lo que tarda la vuelta, ya le tocaría otra vez, no se repite en la tanda 2', async () => {
+    const filas = Array.from({ length: 101 }, (_, i) => pendiente(i))
+    tabla(filas)
+    let ahora = 0
+    const sellar = sellarQue(filas, id => {
+      if (id === 'r0000') return new Error('falla') // se aparta hasta los 10 min
+      if (id === 'r0001') ahora += ESPERA_TRAS_FALLA_MS + 60_000 // una vuelta larguísima
+      return 'GRANTED'
+    })
+    expect(await barrerLlegadasConSello({ sellar, reloj: () => ahora })).toEqual({
+      revisadas: 101,
+      procesadas: 100,
+      fallidas: 1,
+      saltadas: 0,
+    })
+    expect(sellar.mock.calls.filter(c => c[1] === 'r0000')).toHaveLength(1)
   })
 
   it('código r4 #1: una que falla siempre se aparta 10 min: no se reintenta antes y sí después, nunca se cierra; la escritura lleva su generación leída y exige la marca', async () => {
@@ -226,12 +242,13 @@ describe('barrerLlegadasConSello (S7)', () => {
     expect(filas[0].stampEligibleAt).toEqual(new Date(2 * ESPERA_TRAS_FALLA_MS))
   })
 
-  it('código r3 #1: la tx que la aparta lleva los tres topes de 1 s, también el de inactividad', async () => {
+  it('código r3 #1: la lectura de la tanda lleva su tope de 5 s y la tx que aparta la falla los tres de 1 s, también el de inactividad', async () => {
     const filas = [pendiente(1)]
     tabla(filas)
     await barrerLlegadasConSello({ sellar: sellarQue(filas, () => new Error('falla')) })
     const sentencias = prismaMock.$executeRaw.mock.calls.map((c: unknown[]) => (c[0] as string[]).join('?'))
     expect(sentencias).toEqual([
+      "SET LOCAL statement_timeout = '5s'",
       "SET LOCAL lock_timeout = '1s'",
       "SET LOCAL statement_timeout = '1s'",
       "SET LOCAL idle_in_transaction_session_timeout = '1s'",
@@ -287,18 +304,6 @@ describe('barrerLlegadasConSello (S7)', () => {
     expect(negocios).toEqual(['venue-7', 'venue-7', 'venue-7'])
   })
 
-  it('el tope de 60 s corta el recorrido (reloj simulado): lo que falta queda para la vuelta siguiente', async () => {
-    const filas = Array.from({ length: 10 }, (_, i) => pendiente(i))
-    tabla(filas)
-    let ahora = 0
-    const sellar = sellarQue(filas, () => {
-      ahora += 20_000
-      return 'GRANTED'
-    })
-    expect(await barrerLlegadasConSello({ sellar, reloj: () => ahora })).toMatchObject({ revisadas: 3, procesadas: 3 })
-    expect(filas.filter(f => f.stampProcessedAt)).toHaveLength(3)
-  })
-
   it('una segunda llamada con la primera en curso no arranca otra', async () => {
     const filas = [pendiente(1)]
     tabla(filas)
@@ -315,65 +320,6 @@ describe('barrerLlegadasConSello (S7)', () => {
     soltar()
     expect(await primera).toMatchObject({ procesadas: 1 })
     expect(lenta).toHaveBeenCalledTimes(1)
-  })
-
-  it('código r2 #3: una vuelta colgada para siempre → antes de 5 min no arranca otra; a los 5 min avisa, arranca otra y sella', async () => {
-    const filas = [pendiente(1), pendiente(2)]
-    tabla(filas)
-    let ahora = 0
-    const colgada = jest.fn(() => new Promise<never>(() => undefined)) // la lectura que nunca regresa
-    void barrerLlegadasConSello({ sellar: colgada, reloj: () => ahora })
-    await new Promise(r => setImmediate(r))
-    expect(colgada).toHaveBeenCalledTimes(1)
-    const sana = sellarQue(filas, () => 'GRANTED')
-
-    ahora = VUELTA_VENCIDA_MS - 1
-    expect(await barrerLlegadasConSello({ sellar: sana, reloj: () => ahora })).toEqual({
-      revisadas: 0,
-      procesadas: 0,
-      fallidas: 0,
-      saltadas: 0,
-    })
-    expect(logger.error).not.toHaveBeenCalled()
-
-    ahora = VUELTA_VENCIDA_MS
-    expect(await barrerLlegadasConSello({ sellar: sana, reloj: () => ahora })).toMatchObject({ procesadas: 2 })
-    expect(filas.every(f => f.stampProcessedAt)).toBe(true)
-    expect(logger.error).toHaveBeenCalledWith(
-      'Barrido de llegadas: la vuelta anterior no terminó',
-      expect.objectContaining({ minutos: VUELTA_VENCIDA_MS / 60_000 }),
-    )
-  })
-
-  it('código r2 #3: la vuelta vieja, al terminar por fin, no borra la bandera de la nueva', async () => {
-    const filas = [pendiente(1)]
-    tabla(filas)
-    let ahora = 0
-    let soltarVieja: () => void = () => undefined
-    const vieja = jest.fn(() => new Promise<{ motivo: MotivoDeLlegada }>(r => (soltarVieja = () => r({ motivo: 'SKIPPED' }))))
-    const primera = barrerLlegadasConSello({ sellar: vieja, reloj: () => ahora })
-    await new Promise(r => setImmediate(r))
-
-    ahora = VUELTA_VENCIDA_MS
-    let soltarNueva: () => void = () => undefined
-    const nueva = jest.fn(() => new Promise<{ motivo: MotivoDeLlegada }>(r => (soltarNueva = () => r({ motivo: 'SKIPPED' }))))
-    const segunda = barrerLlegadasConSello({ sellar: nueva, reloj: () => ahora })
-    await new Promise(r => setImmediate(r))
-    expect(nueva).toHaveBeenCalledTimes(1)
-
-    soltarVieja()
-    await primera
-    // La nueva sigue en curso y no ha vencido: una tercera no arranca.
-    const tercera = jest.fn()
-    expect(await barrerLlegadasConSello({ sellar: tercera, reloj: () => ahora })).toEqual({
-      revisadas: 0,
-      procesadas: 0,
-      fallidas: 0,
-      saltadas: 0,
-    })
-    expect(tercera).not.toHaveBeenCalled()
-    soltarNueva()
-    await segunda
   })
 
   it('candado demo: cada llegada corre con SU negocio en el contexto (el correo de punta a punta: selloDeLlegada.demo.integration)', async () => {
@@ -422,136 +368,34 @@ describe('barrerLlegadasConSello (S7)', () => {
     })
     return { sellar, soltar }
   }
-  const nuncaVence = () => new Promise<never>(() => undefined)
-  /** El tope «vence» en la siguiente vuelta del event loop: después de todo lo que contesta en microtareas. */
-  const venceEnseguida = () => new Promise<void>(r => setImmediate(r))
 
-  it('código r3 #3 (a): la primera llegada se cuelga en CADA vuelta (sin tope por llegada) → la segunda se sella a más tardar en la segunda vuelta', async () => {
+  it('código r5 #2: un intento que nunca contesta → mientras siga colgado, otras dos llamadas regresan al instante sin leer la fila ni intentar nada', async () => {
     const filas = [pendiente(1), pendiente(2)]
     tabla(filas)
     const { sellar, soltar } = sellarConColgada(filas, 'r0001')
     let ahora = 0
-    const vueltas: Array<Promise<unknown>> = []
-    const otraVuelta = async (n: number) => {
-      ahora = n * VUELTA_VENCIDA_MS // cada una arranca cuando la anterior ya se dio por colgada
-      vueltas.push(barrerLlegadasConSello({ sellar, reloj: () => ahora, esperar: nuncaVence }))
+    const primera = barrerLlegadasConSello({ sellar, reloj: () => ahora })
+    try {
       await new Promise(r => setImmediate(r))
-    }
-    try {
-      await otraVuelta(0)
-      expect(sellar.mock.calls.map(c => c[1])).toEqual(['r0001'])
-      await otraVuelta(1)
-      expect(filas[1].stampProcessedAt).toBeInstanceOf(Date)
-      await otraVuelta(2)
-      await otraVuelta(3)
-      expect(sellar.mock.calls.filter(c => c[1] === 'r0002')).toHaveLength(1)
-    } finally {
-      // Suelta las colgadas: ninguna vuelta queda «en curso» para las pruebas siguientes.
-      while (soltar.length) soltar.shift()!()
-      await Promise.all(vueltas)
-    }
-  })
-
-  it('código r4 #2: un intento que nunca contesta → la vuelta termina ahí sin escribir (sellar UNA vez); la siguiente sella las de atrás y vuelve a la colgada sólo al dar la vuelta a la fila', async () => {
-    const filas = [pendiente(1), pendiente(2), pendiente(3)]
-    tabla(filas)
-    const { sellar, soltar } = sellarConColgada(filas, 'r0001')
-    const esperar = jest.fn(venceEnseguida)
-    try {
-      const primera = await aTiempo(barrerLlegadasConSello({ sellar, reloj: () => 0, esperar }), 2_000, 'la vuelta se quedó en la colgada')
-      expect(primera).toEqual({ revisadas: 1, procesadas: 0, fallidas: 1, saltadas: 0 })
-      expect(sellar.mock.calls.map(c => c[1])).toEqual(['r0001'])
-      expect(esperar).toHaveBeenCalledWith(TOPE_POR_LLEGADA_MS)
-      expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled() // la promesa abandonada puede seguir con su conexión
-      expect(logger.error).toHaveBeenCalledWith(
-        'Sello de llegada sin respuesta: la vuelta termina aquí',
-        expect.objectContaining({ reservationId: 'r0001', venueId: 'venue-1' }),
-      )
-      await aTiempo(barrerLlegadasConSello({ sellar, reloj: () => 0, esperar }), 2_000, 'la segunda vuelta se quedó en la colgada')
-      expect(sellar.mock.calls.map(c => c[1])).toEqual(['r0001', 'r0002', 'r0003', 'r0001'])
-      expect(filas[1].stampProcessedAt).toBeInstanceOf(Date)
-      expect(filas[2].stampProcessedAt).toBeInstanceOf(Date)
-      expect(filas[0]).toMatchObject({ stampEligibleAt: new Date(T0 + 1000), stampProcessedAt: null }) // nunca se movió
+      expect(sellar).toHaveBeenCalledTimes(1)
+      const lecturas = prismaMock.reservation.findMany.mock.calls.length
+      // Pasado el viejo tope por llegada (15 s) y el viejo vigía de la vuelta (5 min): sigue siendo una vuelta a la vez.
+      for (const t of [16_000, 6 * 60_000]) {
+        ahora = t
+        expect(await aTiempo(barrerLlegadasConSello({ sellar, reloj: () => ahora }), 500, 'la llamada esperó a la colgada')).toEqual({
+          revisadas: 0,
+          procesadas: 0,
+          fallidas: 0,
+          saltadas: 0,
+        })
+      }
+      expect(prismaMock.reservation.findMany).toHaveBeenCalledTimes(lecturas)
+      expect(sellar).toHaveBeenCalledTimes(1)
+      expect(logger.error).not.toHaveBeenCalled()
     } finally {
       while (soltar.length) soltar.shift()!()
-      // Cierra la fila para que la vuelta siguiente (otra prueba) no herede dónde iba.
-      await barrerLlegadasConSello({ sellar: sellarQue(filas, () => 'GRANTED'), reloj: () => 0 })
+      await primera
     }
-  })
-
-  it('código r4 #2: la escritura que aparta la falla nunca contesta → la vuelta termina ahí, con una sola promesa abandonada', async () => {
-    const filas = [pendiente(1), pendiente(2)]
-    tabla(filas)
-    prismaMock.$transaction.mockImplementationOnce((() => new Promise(() => undefined)) as never)
-    const sellar = sellarQue(filas, id => (id === 'r0001' ? new Error('falla') : 'GRANTED'))
-    const vuelta = await aTiempo(
-      barrerLlegadasConSello({ sellar, reloj: () => 0, esperar: venceEnseguida }),
-      2_000,
-      'la vuelta se quedó en la escritura colgada',
-    )
-    expect(vuelta).toEqual({ revisadas: 1, procesadas: 0, fallidas: 1, saltadas: 0 })
-    // Lo único que quedó vivo es esa escritura: `sellar` ya contestó y la 2 no se intentó.
-    expect(sellar).toHaveBeenCalledTimes(1)
-    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
-    expect(logger.error).toHaveBeenCalledWith(
-      'Sello de llegada: no se pudo apartar',
-      expect.objectContaining({ reservationId: 'r0001', error: expect.any(Error) }),
-    )
-    // La vuelta siguiente sigue después de la 1: sella la 2.
-    await barrerLlegadasConSello({ sellar, reloj: () => 0, esperar: venceEnseguida })
-    expect(filas[1].stampProcessedAt).toBeInstanceOf(Date)
-  })
-
-  it('código r3 #3: la lectura de la tanda se cuelga → la vuelta termina con su aviso y la siguiente sigue donde iba', async () => {
-    const filas = [pendiente(1), pendiente(2)]
-    tabla(filas)
-    let ahora = 0
-    // La primera vuelta se corta por el tope de 60 s justo después de intentar r0001 (sin cerrarla).
-    const sellar = sellarQue(filas, id => {
-      if (id === 'r0001') ahora = TOPE_DE_TIEMPO_MS
-      return 'SKIPPED'
-    })
-    await barrerLlegadasConSello({ sellar, reloj: () => ahora, esperar: venceEnseguida })
-    expect(sellar.mock.calls.map(c => c[1])).toEqual(['r0001'])
-
-    prismaMock.reservation.findMany.mockImplementationOnce((() => new Promise(() => undefined)) as never) // la lectura que nunca regresa
-    ahora = 0
-    const colgada = await aTiempo(
-      barrerLlegadasConSello({ sellar, reloj: () => ahora, esperar: venceEnseguida }),
-      2_000,
-      'la vuelta se quedó en la lectura colgada',
-    )
-    expect(colgada).toEqual({ revisadas: 0, procesadas: 0, fallidas: 0, saltadas: 0 })
-    expect(logger.error).toHaveBeenCalledWith('Barrido de llegadas: la lectura de la fila no contestó', { ms: TOPE_POR_LLEGADA_MS })
-
-    await barrerLlegadasConSello({ sellar, reloj: () => ahora, esperar: venceEnseguida })
-    expect(sellar.mock.calls[1][1]).toBe('r0002') // empezó después de r0001, donde iba la vuelta cortada
-  })
-
-  it('código r4 #1: la llegada que se saltó una vez (su cliente ocupado) con 5 fallas lentas de 14 s detrás → se sella a más tardar en la 3.ª vuelta', async () => {
-    // r0000: la vuelta 1 se corta ahí por los 60 s, como cuando la anterior se cortó; r0001 es la sana; r0002–r0006 fallan lento.
-    const filas = Array.from({ length: 7 }, (_, i) => pendiente(i))
-    tabla(filas)
-    let ahora = 0
-    let ocupada = true
-    const sellar = sellarQue(filas, id => {
-      if (id === 'r0000') {
-        ahora += TOPE_DE_TIEMPO_MS
-        return 'GRANTED'
-      }
-      if (id === 'r0001') {
-        if (!ocupada) return 'GRANTED'
-        ocupada = false
-        return 'SKIPPED'
-      }
-      ahora += 14_000
-      return new Error('statement timeout')
-    })
-    for (let vuelta = 1; vuelta <= 3 && !filas[1].stampProcessedAt; vuelta++) {
-      ahora = (vuelta - 1) * 75_000 // una vuelta por tick, sin llegadas nuevas
-      await barrerLlegadasConSello({ sellar, reloj: () => ahora, esperar: nuncaVence })
-    }
-    expect(filas[1].stampProcessedAt).toBeInstanceOf(Date)
-    expect(sellar.mock.calls.filter(c => c[1] === 'r0002')).toHaveLength(1) // apartada: no volvió antes de sus 10 min
+    expect(filas[1].stampProcessedAt).toBeInstanceOf(Date) // al contestar, la misma vuelta sigue con la de atrás
   })
 })

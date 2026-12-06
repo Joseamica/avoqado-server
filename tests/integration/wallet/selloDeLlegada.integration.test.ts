@@ -584,7 +584,7 @@ describe('sellarLlegada (Postgres real)', () => {
     expect(errores.join(' ')).toMatch(/idle-in-transaction|terminating connection/i)
   })
 
-  it('r1 #3: el DUEÑO apaga la tarjeta entre la lectura de la config y la tx (misma llegada, misma marca) → SKIPPED sin sello; la siguiente vuelta cierra STAMPS_DISABLED', async () => {
+  it('r1 #3 (dirección A): el DUEÑO apaga la tarjeta justo antes de la tx → la config se lee DENTRO de la tx y el mismo intento cierra STAMPS_DISABLED, sin sello', async () => {
     await programa()
     const r = await llegada()
     // Justo cuando la tx del sello va a empezar: la generación casa, sólo cambió la config.
@@ -599,13 +599,10 @@ describe('sellarLlegada (Postgres real)', () => {
       })()
     }) as never)
     try {
-      expect((await sellar(r)).motivo).toBe('SKIPPED')
+      expect((await sellar(r)).motivo).toBe('STAMPS_DISABLED')
     } finally {
       espia.mockRestore()
     }
-    expect(await earnsDeLaLlegada(r.id)).toHaveLength(0)
-    expect((await marca(r.id)).stampProcessedAt).toBeNull()
-    expect((await sellar(r)).motivo).toBe('STAMPS_DISABLED')
     expect((await marca(r.id)).stampProcessedAt).toBeInstanceOf(Date)
     expect(await earnsDeLaLlegada(r.id)).toHaveLength(0)
   })
@@ -1463,6 +1460,44 @@ describe('el barrido de llegadas (S7, Postgres real)', () => {
     expect(despues.stampEligibleAt!.getTime()).toBeGreaterThan(antes.getTime()) // apartada (código r4 #1)
     // Suelta la ficha: la vuelta de cuando le toca la sella (una llegada «Completada» sigue siendo llegada).
     await barrerLlegadasConSello({ reloj: () => Date.now() + ESPERA_TRAS_FALLA_MS })
+    expect(await earnsDeLaLlegada(r.id)).toHaveLength(1)
+  })
+
+  it('dirección A: la config del programa bajo un candado (LOCK TABLE en otra tx) → sellarLlegada falla en ≤ 2.5 s sin sellar, y el barrido la aparta 10 min', async () => {
+    await programa()
+    const r = await llegada()
+    // Sólo esta llegada pasa por `sellarLlegada`: las pendientes de otras pruebas no esperan la tabla.
+    const soloEsta: typeof sellarLlegada = async (v, id, generacion, ahora) =>
+      id === r.id ? sellarLlegada(v, id, generacion, ahora) : { motivo: 'SKIPPED' }
+    const otra = tomada(tx => tx.$executeRaw`LOCK TABLE "LoyaltyConfig" IN ACCESS EXCLUSIVE MODE`)
+    let vuelta: Awaited<ReturnType<typeof barrerLlegadasConSello>>
+    let t1 = 0
+    try {
+      await aTiempo(otra.tomada, 5_000, 'no tomó la tabla de la config')
+      const t0 = Date.now()
+      const error = await aTiempo(
+        sellar(r).then(
+          () => null,
+          (e: unknown) => e,
+        ),
+        2_500,
+        'sellarLlegada se quedó esperando la config',
+      )
+      expect(error).toBeInstanceOf(Error)
+      expect(Date.now() - t0).toBeLessThanOrEqual(2_500)
+      t1 = Date.now()
+      vuelta = await aTiempo(barrerLlegadasConSello({ sellar: soloEsta }), 5_000, 'el barrido se quedó esperando la config')
+    } finally {
+      otra.soltar()
+      await otra.fin
+    }
+    expect(vuelta.fallidas).toBe(1)
+    expect(await earnsDeLaLlegada(r.id)).toHaveLength(0)
+    const despues = await marca(r.id)
+    expect(despues.stampProcessedAt).toBeNull()
+    expect(despues.stampEligibleAt!.getTime()).toBeGreaterThanOrEqual(t1 + ESPERA_TRAS_FALLA_MS) // apartada 10 min
+    // Ya sin el candado, la vuelta de cuando le toca la sella.
+    await barrerLlegadasConSello({ sellar: soloEsta, reloj: () => Date.now() + ESPERA_TRAS_FALLA_MS })
     expect(await earnsDeLaLlegada(r.id)).toHaveLength(1)
   })
 
