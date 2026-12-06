@@ -87,7 +87,7 @@ describe('D4 · Registrar producción (corrida con clave en la misma transacció
     const rm = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterialId } })
     const lotes = await prisma.stockBatch.findMany({ where: { rawMaterialId, status: BatchStatus.ACTIVE }, take: 100 })
     const suma = lotes.reduce((a, l) => a.add(l.remainingQuantity.toString()), N(0))
-    const saldo = N(rm.currentStock)
+    const saldo = N(rm.currentStock.toString())
     return { saldo: num(saldo), sumaLotes: num(suma), cuadra: Prisma.Decimal.max(saldo, 0).equals(suma) }
   }
 
