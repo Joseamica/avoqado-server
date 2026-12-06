@@ -101,7 +101,7 @@ export async function setupSimpleStockStep3(req: Request, res: Response, next: N
     const { venueId, productId } = req.params
     const data = req.body
 
-    const result = await productWizardService.setupSimpleStockStep3(venueId, productId, data)
+    const result = await productWizardService.setupSimpleStockStep3(venueId, productId, data, (req as any).authContext?.userId)
 
     res.json({
       success: true,

@@ -27,6 +27,8 @@ jest.mock('@/services/dashboard/recipe-cost-graph-lock', () => ({
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    // hz:ddfcd1d0:D4: la guarda de la casilla lee el producto al final; sin casilla, no cambia nada.
+    product: { findFirst: jest.fn() },
     recipe: { findFirst: jest.fn(), update: jest.fn() },
     rawMaterial: { findFirst: jest.fn() },
     recipeLine: { create: jest.fn(), update: jest.fn(), delete: jest.fn() },

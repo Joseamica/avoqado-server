@@ -20,6 +20,7 @@ import { registrarCambioDeIva } from '../fiscal/encendidoIva.service'
 import { pedirCuadreAlVolverACantidad, suspenderParejaPorReceta } from '../commerce-channels/shopify/shopify.store.service'
 import { productoCambioError } from './product.dashboard.service'
 import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
+import { asegurarCasilla } from '@/services/inventory/casillaDeLaReceta'
 
 /**
  * Product Creation Wizard Service
@@ -63,9 +64,12 @@ export interface WizardStep3SimpleStockData {
   // Sin `initialStock`, el saldo queda como esté y sólo se guardan mínimo y costo.
   initialStock?: number
   reorderPoint: number
-  costPerUnit: number
+  // hz:ddfcd1d0:D4: con la casilla el costo sale de la receta y puede no venir; sin `costPerUnit`, `Product.cost` no se toca.
+  costPerUnit?: number
   // Versión del producto que vio el panel en su paso anterior: si cambió en medio, 409 PRODUCT_CHANGED.
   expectedUpdatedAt?: string
+  // hz:ddfcd1d0:D4 «la concha con receta»: «Al vender, restar también los ingredientes de su receta». Sin el campo, no cambia.
+  deductRecipeOnSale?: boolean
 }
 
 export interface WizardStep3RecipeData {
@@ -289,13 +293,13 @@ async function guardarPiezasEnTx(
   venueId: string,
   productId: string,
   data: WizardStep3SimpleStockData,
-): Promise<Decimal> {
+): Promise<{ saldo: Decimal; casilla: { cambio: boolean; ahora: boolean } }> {
   const esperado = data.expectedUpdatedAt ? new Date(data.expectedUpdatedAt) : undefined
   const mismaVersion = (v: Date) => !esperado || v.getTime() === esperado.getTime()
   // 🔴 Por negocio: sin esto se creaba un Inventory de ESTE negocio para el producto de otro.
   const product = await tx.product.findUnique({
     where: { id: productId, venueId },
-    select: { externalData: true, updatedAt: true, inventoryMethod: true, recipe: { select: { id: true } } },
+    select: { externalData: true, updatedAt: true, inventoryMethod: true, deductRecipeOnSale: true, recipe: { select: { id: true } } },
   })
   if (!product) throw new AppError('Producto no encontrado', 404)
   if (!mismaVersion(product.updatedAt)) throw productoCambioError()
@@ -362,7 +366,8 @@ async function guardarPiezasEnTx(
       data: {
         trackInventory: true,
         inventoryMethod: 'QUANTITY',
-        cost: new Decimal(data.costPerUnit), // ✅ Save cost per unit
+        ...(data.costPerUnit === undefined ? {} : { cost: new Decimal(data.costPerUnit) }),
+        ...(data.deductRecipeOnSale === undefined ? {} : { deductRecipeOnSale: data.deductRecipeOnSale }),
         externalData: {
           ...(product.externalData as any),
           wizardCompleted: true,
@@ -376,12 +381,28 @@ async function guardarPiezasEnTx(
   }
   // Una clase o una cita no llevan existencias: se revierte todo el paso (misma regla que Artículos).
   if (isNonInventoriable(updated.type, updated.trackInventory)) throw new AppError(NON_INVENTORIABLE_MESSAGE, 400)
-  return nuevoSaldo
+  // Con el producto ya escrito (su candado), la casilla se valida en la misma tx (hz:ddfcd1d0:D4, regla 3).
+  const casilla = await asegurarCasilla(tx, { venueId, productId, antes: product.deductRecipeOnSale, pedida: data.deductRecipeOnSale })
+  return { saldo: nuevoSaldo, casilla }
 }
 
-function respuestaDePiezas(saldoFinal: Decimal, data: WizardStep3SimpleStockData) {
+/** El `ActivityLog` de la casilla, después del commit (hz:ddfcd1d0:D4). */
+function anotarCasilla(venueId: string, productId: string, casilla: { cambio: boolean; ahora: boolean }, staffId?: string) {
+  if (!casilla.cambio) return
+  logAction({
+    venueId,
+    staffId,
+    action: casilla.ahora ? 'PRODUCT_RECIPE_DEDUCTION_ENABLED' : 'PRODUCT_RECIPE_DEDUCTION_DISABLED',
+    entity: 'Product',
+    entityId: productId,
+    data: { deductRecipeOnSale: casilla.ahora },
+  })
+}
+
+function respuestaDePiezas(saldoFinal: Decimal, data: WizardStep3SimpleStockData, deductRecipeOnSale = false) {
   return {
     success: true,
+    deductRecipeOnSale,
     inventoryMethod: 'QUANTITY',
     initialStock: saldoFinal.toNumber(),
     minimumStock: data.reorderPoint,
@@ -394,7 +415,7 @@ function respuestaDePiezas(saldoFinal: Decimal, data: WizardStep3SimpleStockData
  * Step 3A: Setup simple stock (for retail/jewelry)
  * Creates/updates the product's raw material record
  */
-export async function setupSimpleStockStep3(venueId: string, productId: string, data: WizardStep3SimpleStockData) {
+export async function setupSimpleStockStep3(venueId: string, productId: string, data: WizardStep3SimpleStockData, staffId?: string) {
   // 🔴 Todo cambio de saldo deja movimiento (audit Codex xhigh 2026-08-14). Antes
   // este paso escribía `currentStock` a secas —incluso PISANDO un inventario que
   // ya tenía saldo— sin `InventoryMovement`: el kardex nacía roto y la
@@ -405,8 +426,9 @@ export async function setupSimpleStockStep3(venueId: string, productId: string, 
   // el producto, el saldo leído BAJO CANDADO de la fila, el kardex y el costo. Leído afuera, una venta en
   // medio dejaba saldo ≠ Σ movimientos; y un fallo al anotar el movimiento dejaba el saldo cambiado sin
   // kardex, o la receta ya borrada. La venta (`deductSimpleStock`) toma el mismo candado de la fila.
-  const saldoFinal = await prisma.$transaction(tx => guardarPiezasEnTx(tx, venueId, productId, data))
-  return respuestaDePiezas(saldoFinal, data)
+  const { saldo, casilla } = await prisma.$transaction(tx => guardarPiezasEnTx(tx, venueId, productId, data))
+  anotarCasilla(venueId, productId, casilla, staffId)
+  return respuestaDePiezas(saldo, data, casilla.ahora)
 }
 
 /**
@@ -519,7 +541,7 @@ async function altaPorPiezasEnUnSoloPaso(
       })
       await pedirCuadreAlVolverACantidad(tx, created.id)
       await ensureQuantityInventoryRow(tx, porPiezas)
-      const saldo = data.simpleStock ? await guardarPiezasEnTx(tx, venueId, created.id, data.simpleStock) : undefined
+      const saldo = data.simpleStock ? (await guardarPiezasEnTx(tx, venueId, created.id, data.simpleStock)).saldo : undefined
       return { productId: created.id, saldo }
     })
   } catch (error) {

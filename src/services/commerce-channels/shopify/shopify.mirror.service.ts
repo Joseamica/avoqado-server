@@ -440,6 +440,8 @@ type ProductoSincronizable = {
   unit: string | null
   /** P1-2: la venta de un producto por peso descuenta kilos (`weightQuantity`) aunque su unidad diga pieza. */
   soldByWeight: boolean
+  /** hz:ddfcd1d0:D4: la pieza que resta su receta. Una venta en Shopify no pasaría por el vale de venta y no restaría sus gramos. */
+  deductRecipeOnSale: boolean
 }
 
 /**
@@ -451,7 +453,7 @@ type ProductoSincronizable = {
  */
 export function motivoNoSincronizable(p: ProductoSincronizable): MotivoNoSincronizable | null {
   if (isNonInventoriable(p.type, true)) return 'TIPO_SIN_INVENTARIO'
-  if (p.inventoryMethod === 'RECIPE') return 'METODO_RECETA'
+  if (p.inventoryMethod === 'RECIPE' || p.deductRecipeOnSale) return 'METODO_RECETA'
   if (!p.trackInventory || p.inventoryMethod !== 'QUANTITY') return 'SIN_INVENTARIO_EN_AVOQADO'
   if (p.soldByWeight || (p.unit && !UNIDADES_PIEZA.includes(p.unit))) return 'UNIDAD_NO_PIEZA'
   return null
@@ -472,7 +474,16 @@ export async function sincronizableBajoCandado(
 ): Promise<{ motivo: MotivoNoSincronizable | null; dejarComoEsta: boolean }> {
   const prod = await tx.product.findUnique({
     where: { id: p.productId },
-    select: { type: true, trackInventory: true, inventoryMethod: true, unit: true, soldByWeight: true, deletedAt: true, deletedBy: true },
+    select: {
+      type: true,
+      trackInventory: true,
+      inventoryMethod: true,
+      unit: true,
+      soldByWeight: true,
+      deductRecipeOnSale: true,
+      deletedAt: true,
+      deletedBy: true,
+    },
   })
   if (!prod) return { motivo: 'SIN_INVENTARIO_EN_AVOQADO', dejarComoEsta: true }
   const motivo = motivoNoSincronizable(prod)

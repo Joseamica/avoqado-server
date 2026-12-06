@@ -498,6 +498,7 @@ const SELECCION_PAREJA = {
       inventoryMethod: true,
       unit: true,
       soldByWeight: true,
+      deductRecipeOnSale: true,
     },
   },
 } satisfies Prisma.ShopifyVariantLinkSelect

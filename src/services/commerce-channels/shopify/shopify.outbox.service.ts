@@ -285,8 +285,22 @@ type Decision =
   | { k: 'PAUSAR' }
   | { k: 'MUERTA'; motivo: string }
 /** Lo que decide si el producto todavía se sincroniza (`motivoNoSincronizable`), leído sin candado (P1-2). */
-type ProductoDeFila = { type: string; trackInventory: boolean; inventoryMethod: string | null; unit: string | null; soldByWeight: boolean }
-const SELECCION_PRODUCTO = { type: true, trackInventory: true, inventoryMethod: true, unit: true, soldByWeight: true } as const
+type ProductoDeFila = {
+  type: string
+  trackInventory: boolean
+  inventoryMethod: string | null
+  unit: string | null
+  soldByWeight: boolean
+  deductRecipeOnSale: boolean
+}
+const SELECCION_PRODUCTO = {
+  type: true,
+  trackInventory: true,
+  inventoryMethod: true,
+  unit: true,
+  soldByWeight: true,
+  deductRecipeOnSale: true,
+} as const
 
 /**
  * - sin sucursal ⇒ DISCARDED; tienda no ACTIVE o sucursal con un error terminal (§11.3, §12.2) ⇒ PAUSADO (sin gastar

@@ -418,6 +418,7 @@ const SELECCION_CANDIDATO = {
   inventoryMethod: true,
   unit: true,
   soldByWeight: true,
+  deductRecipeOnSale: true,
   deletedAt: true,
   deletedBy: true,
   originSystem: true,

@@ -87,6 +87,27 @@ async function findAndLockRecipeGraphByProductV1(
   })
 }
 
+/**
+ * hz:ddfcd1d0:D4 «la concha con receta»: con la casilla «restar también su receta», la receta conserva al menos un ingrediente
+ * obligatorio y no se borra. Va al FINAL de la tx de cada escritor que puede vaciarla, ya con sus escrituras hechas. El candado del
+ * grafo (`FOR UPDATE OF recipe, product`) ya tiene el producto, así que prender la casilla (que lo toma `FOR UPDATE`) y vaciar la
+ * receta no se cruzan: el segundo ve lo que confirmó el primero.
+ */
+async function asegurarRecetaDeLaCasilla(tx: Prisma.TransactionClient, productId: string): Promise<void> {
+  const producto = await tx.product.findFirst({
+    where: { id: productId },
+    select: { deductRecipeOnSale: true, recipe: { select: { lines: { where: { isOptional: false }, select: { id: true }, take: 1 } } } },
+  })
+  if (producto?.deductRecipeOnSale && !producto.recipe?.lines.length) {
+    throw new AppError(
+      'Este producto resta su receta al venderse: deja al menos un ingrediente obligatorio o apaga la casilla «Al vender, restar también los ingredientes de su receta».',
+      409,
+      true,
+      'RECIPE_REQUIRED_BY_SALE_DEDUCTION',
+    )
+  }
+}
+
 function assertRecipeGraphVenueV1(recipe: { lines: Array<{ rawMaterial: { venueId: string } }> }, venueId: string): void {
   // WHY: A corrupt legacy cross-Venue FK must fail before any foreign cost can
   // be used to persist Recipe or RecipeLine values.
@@ -335,7 +356,7 @@ export async function updateRecipe(venueId: string, productId: string, data: Upd
           const costsByIndex = new Map(calculated.lines.map(line => [Number(line.id.slice(4)), line.costPerServing]))
 
           await tx.recipeLine.deleteMany({ where: { recipeId: existingRecipe.id } })
-          return tx.recipe.update({
+          const reemplazada = await tx.recipe.update({
             where: { id: existingRecipe.id },
             data: {
               portionYield: data.portionYield,
@@ -357,6 +378,8 @@ export async function updateRecipe(venueId: string, productId: string, data: Upd
             },
             include: { lines: { include: { rawMaterial: true } }, product: true },
           })
+          await asegurarRecetaDeLaCasilla(tx, productId)
+          return reemplazada
         }
 
         // WHY: Yield is the denominator for aggregate and line costs; the
@@ -412,6 +435,7 @@ export async function deleteRecipe(venueId: string, productId: string): Promise<
     // WHY: Deletion participates in the same graph lock so a concurrent line or
     // RM recomputation cannot write a cost into a graph being removed.
     await tx.recipe.delete({ where: { id: locked.id } })
+    await asegurarRecetaDeLaCasilla(tx, productId)
     return locked
   })
 
@@ -573,6 +597,7 @@ export async function updateRecipeLine(
       }
     }
     await tx.recipe.update({ where: { id: recipe.id }, data: { totalCost: calculated.costPerPortion } })
+    await asegurarRecetaDeLaCasilla(tx, productId)
     return {
       updatedLine,
       ingredientName: line.rawMaterial.name,
@@ -633,6 +658,7 @@ export async function removeRecipeLine(venueId: string, productId: string, recip
       await tx.recipeLine.update({ where: { id: lineCost.id }, data: { costPerServing: lineCost.costPerServing } })
     }
     await tx.recipe.update({ where: { id: recipe.id }, data: { totalCost: calculated.costPerPortion } })
+    await asegurarRecetaDeLaCasilla(tx, productId)
     return {
       ingredient: line.rawMaterial.name,
       quantity: line.quantity.toNumber(),

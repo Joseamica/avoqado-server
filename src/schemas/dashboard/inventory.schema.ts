@@ -887,17 +887,27 @@ export const ProductWizardStep3SimpleStockSchema = z.object({
     venueId: z.string().cuid(),
     productId: cuidLikeId(),
   }),
-  body: z.object({
-    // Opcional: sin existencias se guardan mínimo y costo y el saldo queda como esté (el panel ya no relee y reenvía el saldo).
-    initialStock: z
-      .number({ invalid_type_error: 'Escribe las existencias (puede ser 0)' })
-      .min(0, 'Las existencias no pueden ser negativas')
-      .optional(),
-    reorderPoint: z.number({ invalid_type_error: 'Escribe el mínimo (puede ser 0)' }).min(0, 'El mínimo no puede ser negativo'),
-    costPerUnit: z.number({ invalid_type_error: 'Escribe el costo por unidad' }).positive('El costo por unidad debe ser mayor que 0'),
-    // Versión del producto que el panel vio en su paso anterior: si cambió en medio, 409 PRODUCT_CHANGED.
-    expectedUpdatedAt: z.string().datetime({ message: 'La versión del producto no es válida' }).optional(),
-  }),
+  body: z
+    .object({
+      // Opcional: sin existencias se guardan mínimo y costo y el saldo queda como esté (el panel ya no relee y reenvía el saldo).
+      initialStock: z
+        .number({ invalid_type_error: 'Escribe las existencias (puede ser 0)' })
+        .min(0, 'Las existencias no pueden ser negativas')
+        .optional(),
+      reorderPoint: z.number({ invalid_type_error: 'Escribe el mínimo (puede ser 0)' }).min(0, 'El mínimo no puede ser negativo'),
+      // hz:ddfcd1d0:D4: con la casilla prendida el costo sale de la receta y puede no venir.
+      costPerUnit: z
+        .number({ invalid_type_error: 'Escribe el costo por unidad' })
+        .positive('El costo por unidad debe ser mayor que 0')
+        .optional(),
+      // Versión del producto que el panel vio en su paso anterior: si cambió en medio, 409 PRODUCT_CHANGED.
+      expectedUpdatedAt: z.string().datetime({ message: 'La versión del producto no es válida' }).optional(),
+      deductRecipeOnSale: z.boolean({ invalid_type_error: 'La casilla de la receta debe ser sí o no' }).optional(),
+    })
+    .refine(b => b.deductRecipeOnSale === true || b.costPerUnit !== undefined, {
+      message: 'Escribe el costo por unidad',
+      path: ['costPerUnit'],
+    }),
 })
 
 export const ProductWizardStep3RecipeSchema = z.object({

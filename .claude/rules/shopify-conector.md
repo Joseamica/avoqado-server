@@ -96,7 +96,7 @@ fila `−1` sale después). La limpieza horaria (M4, §10) la cuenta como viva; 
 descarta como a cualquier otra.
 
 No encola: un cambio con la marca de origen `shopify`, un delta 0, ni un `DELETE` de la fila (ver §5). El buzón lo llenan SÓLO el guardia,
-la resolución «usar Avoqado» (`reconcile.service.ts:1290`) y «Usar el de Avoqado» al conectar (D1, `initializePair(…)`, §4 bis).
+la resolución «usar Avoqado» (`reconcile.service.ts:1291`) y «Usar el de Avoqado» al conectar (D1, `initializePair(…)`, §4 bis).
 
 ## 3. La marca de origen: si aplicas en Avoqado algo que VINO de Shopify
 
@@ -112,7 +112,7 @@ trigger: no la uses para nada más.
   pareja iniciada y no suspendida, y TODAS sus sumas son de la generación vigente de la sucursal (T3): Σ vivas y Σ DEAD_LETTER por igual.
   Las filas de una generación vieja y las `RELIGADA_A_OTRA_TIENDA` (que quedan en la generación anterior) NO entran en la cuenta; el filtro
   por `generation` vive en `productBlocked(…)`, `liveOutboxSum(…)`, `bloquearFilasDelProducto` y `abrirRevision` (`mirror.service.ts:5`,
-  `reconcile.service.ts:735`).
+  `reconcile.service.ts:736`).
 - Una DEAD_LETTER (de la generación vigente) conserva su delta en la cuenta hasta que la resolución la descarte. Una venta que dejó
   `Inventory = 9`, espejo 10 y su `−1` en DEAD_LETTER es un estado CORRECTO, no algo que «arreglar».
 - COMPARAR con diferencia abre `REACTIVADA` con `offset = Inventory − S`; si los saldos ya coinciden, cierra en la misma tx la revisión OPEN
@@ -120,7 +120,7 @@ trigger: no la uses para nada más.
   conector, o sea, ya existía en Avoqado y acaba de aparecer en Shopify con el mismo SKU (una creada por el conector, suspendida en su
   primer inicio y reactivada después, no lo es). Sigue siendo `REACTIVADA` (mismo motivo, misma sugerencia, mismos filtros); sólo cambia el
   texto: la página (`primeraVez` en la lista, sólo en una `REACTIVADA`) y el correo no dicen «se volvió a emparejar».
-- El cuadre calcula `total = Inventory − espejo − Σ vivas − Σ DEAD_LETTER` (`abrirRevision`, `reconcile.service.ts:735`) y decide en este
+- El cuadre calcula `total = Inventory − espejo − Σ vivas − Σ DEAD_LETTER` (`abrirRevision`, `reconcile.service.ts:736`) y decide en este
   orden:
   - con DEAD_LETTER (aunque `total = 0`, que es el caso normal de un ATORADO): abre o actualiza `ATORADO` (`INCIERTO` si alguna es ambigua)
     con `offset = total`; nunca cierra;
@@ -148,7 +148,7 @@ o se restaura, el negocio y su familia van ANTES del Product (§4 quater).
 
 - **Product se bloquea `FOR NO KEY UPDATE`** (K11): serializa con otros escritores del catálogo sin frenar el `FOR KEY SHARE` de una venta
   que inserta un renglón con llave foránea al producto. Catálogo y archivo lo piden explícito (`bloquearProductos`,
-  `catalog.service.ts:434`; `archivarPareja(…)`, `:1330`); `switchInventoryMethod(…)` y `setProductInventoryMethod(…)` lo toman con el
+  `catalog.service.ts:435`; `archivarPareja(…)`, `:1331`); `switchInventoryMethod(…)` y `setProductInventoryMethod(…)` lo toman con el
   `product.update` que ya hacen (no toca llaves) y llaman a `suspenderParejaPorReceta(…)` DESPUÉS, nunca antes.
 - **El mensajero**, con o sin cerco, toma el orden general sin Product: sucursal y tienda `FOR SHARE`, pareja `FOR UPDATE`, la fila del
   buzón `FOR UPDATE` (releída: sigue `IN_PROGRESS` con su `claimToken`) y, con cerco de evento, el evento `FOR SHARE` al final
@@ -357,6 +357,9 @@ borre o cree filas de `Inventory` de productos ligados, o que cambie esos campos
   pasar a receta, y con ella el cuadre revivía la pareja y Shopify sobrevendía. Por eso `initializePair(…)`, `applyShopifyLevel(…)` y la resolución (U2) leen el producto
   bajo el candado de la pareja (`sincronizableBajoCandado(…)`) y, si ya no se sincroniza, suspenden con `SIN_INVENTARIO` en vez de iniciar,
   aplicar o reactivar (la resolución contesta 409 `SHOPIFY_SIN_INVENTARIO` y la revisión sigue abierta).
+- **La pieza que resta su receta (hz:ddfcd1d0:D4):** un producto por pieza con `deductRecipeOnSale` tampoco se sincroniza
+  (`motivoNoSincronizable(…)` lo trata como `METODO_RECETA`): una venta en Shopify no pasa por el vale de venta y no restaría sus
+  gramos. Prender la casilla con una pareja viva se rechaza; las demás puertas de abajo la suspenden si llegara a pasar.
 - **El motivo real (R-M2):** la pareja queda `SIN_INVENTARIO` (es lo que lee el resto del conector), pero la incidencia de «Productos sin
   pareja» lleva el motivo REAL con su propio texto: `METODO_RECETA`, `UNIDAD_NO_PIEZA`, `TIPO_SIN_INVENTARIO` o `SIN_INVENTARIO_EN_AVOQADO`,
   el que devuelve `motivoNoSincronizable(…)` y que `suspendPair(…)` recibe (`suspenderParejaPorReceta(…)` pasa `METODO_RECETA`). El 409

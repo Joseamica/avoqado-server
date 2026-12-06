@@ -344,6 +344,7 @@ export async function ajustarParejaAlProducto(
     inventoryMethod: string | null
     unit: string | null
     soldByWeight: boolean
+    deductRecipeOnSale: boolean
     deletedAt: Date | null
     deletedBy: string | null
   },
