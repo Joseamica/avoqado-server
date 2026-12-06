@@ -1223,7 +1223,7 @@ export async function receivePurchaseOrder(
         // PostgreSQL (READ COMMITTED) un leer-modificar-escribir sigue perdiendo
         // actualizaciones.
         // El costo del insumo se mueve con la compra (hz:a66e7173:D10), con el saldo de ANTES de subirlo y el precio de la orden
-        // por unidad del insumo (no `batch.costPerUnit`, que ya va redondeado a 4 decimales).
+        // por unidad del insumo (no `batch.costPerUnit`, que ya va redondeado a los 8 decimales de la columna).
         const costoDeCompra = costoDeCompraPorUnidadDelInsumo(orderItem, orderItemRawMaterial.unit)
         const costo = costoDeCompra
           ? await costoAlRecibirCompraEnTx(tx, venueId, orderItemRawMaterial.id, receivedInRmUnit, costoDeCompra)
@@ -1255,8 +1255,10 @@ export async function receivePurchaseOrder(
             unit: orderItemRawMaterial.unit,
             previousStock: previousStockAtomic,
             newStock: newStockAtomic,
-            // batch.costPerUnit is already per-RM-unit (crearLoteEnTx normalized it).
-            costImpact: batch.costPerUnit.mul(receivedInRmUnit),
+            // El precio de la orden por unidad del insumo SIN redondear, como la corrección del renglón (`applyItemReceiveStatusInTx`):
+            // con el del lote (ya a 8 decimales) 3,600,000 mg a $100 la bolsa de 360 g entraban por $1,000.008 y se corregían por
+            // $1,000 (Codex D1 r1 #3). Sin precio convertible, el del lote (ya por unidad del insumo).
+            costImpact: (costoDeCompra ?? batch.costPerUnit).mul(receivedInRmUnit),
             reason: `Orden de compra ${order.orderNumber} recibida (lote ${batch.batchNumber})`,
             reference: order.id,
             createdBy: staffId,
@@ -2175,6 +2177,10 @@ export async function applyItemReceiveStatusInTx(
         // El precio de la orden por unidad del insumo, como la entrada: con presentación el precio es POR CAJA y sin dividir entre el
         // factor el Historial mostraba $360 el kilo (Codex r3 #8). Sin factor positivo, la aproximación de antes.
         costImpact: (() => {
+          // Lo pagado por lo que baja EN LA ORDEN, como la entrada (lo pagado), si lo recibido en la orden cuadra con los lotes:
+          // 1 oz de $600 son 28.3495 g y el lote guardó 28.350; precio por gramo × 28.350 restaba $600.0106 (Codex D1 código r2 #2).
+          if (toRmUnit(item.quantityReceived).toDecimalPlaces(3).equals(receivedTotal))
+            return item.unitPrice.mul(newQtyReceivedInPoUnit.minus(item.quantityReceived))
           const porUnidad = costoDeCompraPorUnidadDelInsumo(item, rawMaterial.unit)
           if (porUnidad) return porUnidad.mul(deltaInRmUnit)
           return item.unitPrice.mul(
@@ -2660,7 +2666,8 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   let yPosition = tableTop + 25
 
   purchaseOrder.items.forEach(item => {
-    const itemTotal = item.quantityOrdered.toNumber() * item.unitPrice.toNumber()
+    // El importe guardado del renglón, no otra multiplicación en punto flotante: 4 × $12.50625 salía $50.02 y el renglón es $50.03 (Codex D1 código r13 #4).
+    const itemTotal = item.total.toNumber()
 
     // Check if we need a new page
     if (yPosition > 700) {

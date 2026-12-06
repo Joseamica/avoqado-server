@@ -111,6 +111,7 @@ describe('order.mobile.service', () => {
     })
 
     const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [
         { productId: 'prod-1', quantity: 1 },
@@ -165,6 +166,7 @@ describe('order.mobile.service', () => {
     prismaMock.reservation.findFirst.mockResolvedValue({ id: 'res-1' })
 
     await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-class', quantity: 1 }],
       source: 'AVOQADO_ANDROID',
@@ -182,6 +184,7 @@ describe('order.mobile.service', () => {
     prismaMock.reservation.findFirst.mockResolvedValue(null) // foreign / unknown
 
     await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-class', quantity: 1 }],
       source: 'AVOQADO_ANDROID',
@@ -197,6 +200,7 @@ describe('order.mobile.service', () => {
     mockBaseOrderCreate()
 
     await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-class', quantity: 1 }],
       source: 'AVOQADO_ANDROID',
@@ -216,6 +220,7 @@ describe('order.mobile.service', () => {
     const notaLarga = 'a'.repeat(499) + '🌮' + 'b'.repeat(9_537)
 
     await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [
         { productId: 'prod-class', quantity: 1, notes: notaLarga },
@@ -256,6 +261,7 @@ describe('order.mobile.service', () => {
 
     contestarFilasDeDescuentos() // D19: el candado y las filas del contador de usos
     const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-pct' }],
       source: 'AVOQADO_IOS',
@@ -310,6 +316,7 @@ describe('order.mobile.service', () => {
     })
 
     const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-fixed' }],
       source: 'AVOQADO_IOS',
@@ -340,6 +347,7 @@ describe('order.mobile.service', () => {
 
     await expect(
       createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-does-not-exist' }],
         source: 'AVOQADO_IOS',
@@ -389,6 +397,7 @@ describe('order.mobile.service', () => {
     prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od-1' })
 
     await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-pct' }],
       source: 'AVOQADO_IOS',
@@ -417,6 +426,7 @@ describe('order.mobile.service', () => {
     mockBaseOrderCreate()
 
     await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-class', quantity: 1 }],
       source: 'AVOQADO_ANDROID',
@@ -449,6 +459,7 @@ describe('order.mobile.service', () => {
 
     await expect(
       createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         items: [{ productId: 'prod-2', quantity: 1, discountId: 'disc-item' }],
         source: 'AVOQADO_IOS',
@@ -491,6 +502,7 @@ describe('order.mobile.service', () => {
     })
 
     const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-cat' }],
       source: 'AVOQADO_IOS',
@@ -522,6 +534,7 @@ describe('order.mobile.service', () => {
 
     await expect(
       createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         items: [{ productId: 'prod-2', quantity: 1, discountId: 'disc-cat' }],
         source: 'AVOQADO_IOS',
@@ -564,6 +577,7 @@ describe('order.mobile.service', () => {
     })
 
     const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-2', quantity: 1, discountId: 'disc-item-wildcard' }],
       source: 'AVOQADO_IOS',
@@ -606,6 +620,7 @@ describe('order.mobile.service', () => {
     })
 
     const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-cat-wildcard' }],
       source: 'AVOQADO_IOS',
@@ -636,6 +651,7 @@ describe('order.mobile.service', () => {
 
     await expect(
       createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-order' }],
         source: 'AVOQADO_IOS',
@@ -940,7 +956,12 @@ describe('createOrderWithItems — enums del body validados ANTES de tocar la DB
   // + ruta absoluta del servicio en el body. Es un dato inválido del cliente: 400 en español.
   it('source fuera del enum → BadRequestError, sin llamar a order.create', async () => {
     await expect(
-      createOrderWithItems('venue-1', { staffId: 'staff-1', items: [{ productId: 'prod-1', quantity: 1 }], source: 'WHATEVER' } as any),
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
+        staffId: 'staff-1',
+        items: [{ productId: 'prod-1', quantity: 1 }],
+        source: 'WHATEVER',
+      } as any),
     ).rejects.toThrow(/origen de la orden/i)
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
@@ -948,6 +969,7 @@ describe('createOrderWithItems — enums del body validados ANTES de tocar la DB
   it('orderType fuera del enum → BadRequestError, sin llamar a order.create', async () => {
     await expect(
       createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         items: [{ productId: 'prod-1', quantity: 1 }],
         source: 'AVOQADO_ANDROID',
@@ -1003,6 +1025,7 @@ describe('createOrderWithItems idempotency (externalId)', () => {
     prismaMock.order.findUnique.mockResolvedValue(existingOrderRow)
 
     const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1 }],
       externalId: 'retry-key-1',
@@ -1024,6 +1047,7 @@ describe('createOrderWithItems idempotency (externalId)', () => {
     prismaMock.order.create.mockResolvedValue(existingOrderRow)
 
     await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1 }],
       externalId: '  retry-key-2  ',
@@ -1047,6 +1071,7 @@ describe('createOrderWithItems idempotency (externalId)', () => {
     prismaMock.order.create.mockRejectedValue(p2002)
 
     const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1 }],
       externalId: 'retry-key-3',
@@ -1060,6 +1085,7 @@ describe('createOrderWithItems idempotency (externalId)', () => {
     prismaMock.order.create.mockResolvedValue(existingOrderRow)
 
     await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1 }],
       externalId: '   ',
@@ -1080,6 +1106,7 @@ describe('createOrderWithItems idempotency (externalId)', () => {
     prismaMock.order.create.mockResolvedValue(existingOrderRow)
 
     const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1 }],
     })
@@ -1096,6 +1123,7 @@ describe('createOrderWithItems idempotency (externalId)', () => {
 
     await expect(
       createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         items: [{ productId: 'prod-1', quantity: 1 }],
         externalId: 'retry-key-4',
@@ -1159,19 +1187,12 @@ describe('cancelOrder — guard against live terminal charges', () => {
     expect(prismaMock.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'CANCELLED', kitchenPendingAt: null } }))
   })
 
-  // D6 (hz:1d10e3f9:D6, Codex r4 #6): POS → TPV cancelado ⇒ la venta se anula sin cobrar y el carrito vuelve con el PIN del gerente.
-  it('🔴 D6: anular una venta sin cobrar devuelve el PIN de su descuento de cuenta (sólo el de ESA venta)', async () => {
+  // 🔴 D6 · B v2 (hz:1d10e3f9:D6, Codex B r2 #4, founder 5-dic «a»): anular NUNCA devuelve el PIN del descuento de cuenta. Si la venta
+  // anulada revive al sincronizar, ya trae su PIN; la que se rehace pide el PIN otra vez (como Square).
+  it('🔴 D6 B v2: anular una venta sin cobrar NO devuelve el PIN de su descuento de cuenta', async () => {
     prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue(null)
     await cancelOrder('venue-1', 'order-1', 'cliente se fue', 'staff-1')
-    expect(prismaMock.permissionOverride.updateMany).toHaveBeenCalledWith({
-      where: { venueId: 'venue-1', consumedRoute: 'venta:order-1', operationKey: { startsWith: 'descuento-cuenta:' } },
-      data: { consumedAt: null, consumedRoute: null },
-    })
-  })
-
-  it('D6: si la anulación no procede (cobro vivo en la terminal), el PIN no se devuelve', async () => {
-    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue({ requestId: 'REQ-LIVE' })
-    await expect(cancelOrder('venue-1', 'order-1', 'cliente se fue', 'staff-1')).rejects.toMatchObject({ statusCode: 409 })
+    expect(prismaMock.order.update).toHaveBeenCalled()
     expect(prismaMock.permissionOverride.updateMany).not.toHaveBeenCalled()
   })
 

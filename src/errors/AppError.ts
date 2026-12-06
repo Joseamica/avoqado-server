@@ -149,6 +149,28 @@ export class RegaloSinPermisoError extends ForbiddenError {
   }
 }
 
+/**
+ * D6 · B (hz:1d10e3f9:D6, «el escritor es el único juez»): quien escribe la venta (o la mesa) aplica un descuento de cuenta que pide
+ * `discounts:apply` y no trae con qué: ni el permiso de la sesión, ni el PIN de ESE descuento, ni el de encabezado. El controlador
+ * lo convierte en el 403 canónico de `checkPermission` (teclado de gerente incluido) con `conPermisoDelDescuentoDeCuenta`; si sale
+ * suelto, es un 403 normal.
+ */
+export class DescuentoDeCuentaSinPermisoError extends ForbiddenError {
+  constructor() {
+    super("Permission 'discounts:apply' required", 'PERMISSION_DENIED')
+  }
+}
+
+/**
+ * D6 · B v2: el gerente que autorizó (PIN de D4, del encabezado, de #847 o de la cortesía) ya no está activo en el negocio. Se resuelve
+ * con el PIN de OTRO gerente y la MISMA llave del cobro con saldo, así que nunca se sella (`giftCardPayKey`, Codex código r2 #5).
+ */
+export class GerenteQueAutorizoNoActivoError extends ForbiddenError {
+  constructor() {
+    super('El gerente que autorizó ya no está activo en el negocio. Pide el código de otro gerente.', 'PERMISSION_DENIED')
+  }
+}
+
 export class ValidationError extends AppError {
   constructor(message: string = 'Error de validación', code?: string, details?: unknown) {
     super(message, 422, true, code, details)

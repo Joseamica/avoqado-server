@@ -28,7 +28,9 @@ import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import {
   aprobacionDelDescuento,
   conCortesiaSiRegala,
+  conPermisoDelDescuentoDeCuenta,
   descuentoDeCuentaDelRequest,
+  type DescuentoDeCuentaDelRequest,
   pinDeLaCortesia,
   tieneCortesiaAutorizada,
   tieneDescuentoConPermisoPropio,
@@ -409,9 +411,6 @@ export async function autoridadDeLaVenta(
     | 'terminalSerialNumber'
     | 'descuentoConPermisoPropio'
     | 'aprobacionDelDescuento'
-    | 'descuentoDeCuentaPin'
-    | 'descuentoDeCuentaAutorizadoPor'
-    | 'descuentoDeCuentaSinPermisoEnLaCola'
     | 'cajaConCompraMinima'
   >
 > {
@@ -426,22 +425,14 @@ export async function autoridadDeLaVenta(
     venta.items.some(item => !!item.discountId) ||
     traeDescuentoDeCuentaLibre(venta)
   const canCompItems = needsCompAuthority && (tieneCortesiaAutorizada(req) || (await tienePermisoEnVenue(req, 'orders:comp')))
-  const deCuenta = descuentoDeCuentaDelRequest(req)
   if (hasCortesias && !canCompItems) throw new ForbiddenError('No tienes permiso para dar cortesías')
   return {
     ...(needsCompAuthority ? { canCompItems, performedBy: req.authContext?.userId } : {}),
     // Encargo 1afe04 (Codex r1 #1): el «Ajuste de precio» guarda la SESIÓN que lo aplicó y, con su permiso, como quien lo aprobó;
     // sin otro descuento nadie más pasaba `performedBy` (la fila se quedaba con el vendedor elegido y sin aprobador).
     ...(!needsCompAuthority && traeAjusteDePrecio(venta.items) ? { performedBy: req.authContext?.userId } : {}),
-    // Descuento del cliente (fase 2): `discounts:apply` propio, sólo si lo comprobó el guard de ESTE request (`/orders` y pay-new-order).
-    ...(venta.descuentoDelCliente ? { descuentoConPermisoPropio: tieneDescuentoConPermisoPropio(req) } : {}),
     // D4: la aprobación de un % o fijo con «Requiere aprobación», sólo si la comprobó el guard de ESTE request (PIN o permiso propio).
     ...(aprobacionDelDescuento(req) ? { aprobacionDelDescuento: aprobacionDelDescuento(req) } : {}),
-    // D6: el descuento de cuenta, sólo lo que acreditó el guardia de ESTE request: el PIN del cuerpo (la venta lo reclama), el gerente
-    // del PIN por encabezado, o la venta de la cola sin permiso.
-    ...(deCuenta?.pin ? { descuentoDeCuentaPin: deCuenta.pin } : {}),
-    ...(deCuenta?.autorizadoPor ? { descuentoDeCuentaAutorizadoPor: deCuenta.autorizadoPor } : {}),
-    ...(deCuenta?.sinPermisoEnLaCola ? { descuentoDeCuentaSinPermisoEnLaCola: true } : {}),
     // S6: la terminal que vende, del TOKEN (nunca del body): orden con su `terminalId` y fuente `TPV`.
     terminalSerialNumber: req.authContext?.terminalSerialNumber ?? null,
     // D13: la sesión del TOKEN; una venta de la cola con un vendedor dado de baja queda a su nombre.
@@ -450,6 +441,22 @@ export async function autoridadDeLaVenta(
     ...(esPosConCompraMinima(req.headers) ? { cajaConCompraMinima: true } : {}),
   }
 }
+
+/** D6 · B: la venta puede aplicar algo que pide `discounts:apply` (descuento de cuenta o promoción): vale la pena mirar el permiso. */
+export const puedePedirDescuentoDeCuenta = (venta: orderMobileService.CreateOrderInput): boolean =>
+  !!venta.orderDiscountId || (venta.discount ?? 0) > 0 || venta.items.some(item => !!item.promotionRef)
+
+/**
+ * D6 · B: lo que el escritor recibe para juzgar el descuento de cuenta: el permiso propio de la SESIÓN (también lo lee el descuento
+ * del cliente) y el gerente de un PIN por encabezado. El PIN del cuerpo lo valida y lo gasta el escritor.
+ */
+export const credencialDelDescuentoDeCuenta = (
+  req: Request,
+  cuenta: DescuentoDeCuentaDelRequest,
+): Pick<orderMobileService.CreateOrderInput, 'descuentoConPermisoPropio' | 'descuentoDeCuentaAutorizadoPor'> => ({
+  descuentoConPermisoPropio: cuenta.conPermisoPropio === true || tieneDescuentoConPermisoPropio(req),
+  ...(cuenta.autorizadoPor ? { descuentoDeCuentaAutorizadoPor: cuenta.autorizadoPor } : {}),
+})
 
 /** hz:e0b12f00:D2: `discount` libre (sin catálogo ni cupón validado en línea), como `traeDescuentoManual` del middleware. */
 function traeDescuentoDeCuentaLibre(venta: orderMobileService.CreateOrderInput): boolean {
@@ -490,30 +497,34 @@ export const createOrder = async (req: Request, res: Response, next: NextFunctio
     const autoridad = await autoridadDeLaVenta(req, venta.input)
     // hz:e0b12f00:D2: si el descuento de cuenta deja los productos en $0 sin permiso, el servicio lo dice y aquí se pide `orders:comp`
     // (consume el `X-Permission-Override` o contesta el 403 canónico con `overridable`) y la venta se vuelve a crear entera.
+    // D6 · B: lo mismo con `discounts:apply` del descuento de cuenta, que juzga el escritor (`conPermisoDelDescuentoDeCuenta`).
     const order = await conCortesiaSiRegala(req, res, async cortesia =>
-      orderMobileService.createOrderWithItems(venueId, {
-        ...venta.input,
-        ...autoridad,
-        // D2 · B: la TPV ≤ 2.16.1 truncó el % de catálogo; su venta sin red se registra como lo cobró. Sólo con el token de una
-        // TERMINAL (Codex r2 #1: una sesión del POS no puede pedir la excepción con encabezados o cuerpo armados).
-        ...(req.authContext?.terminalSerialNumber
-          ? {
-              ventaDeTerminal: {
-                truncaPorVersion: esTpvQueTruncaElDescuento(req.headers),
-                totalCents: Number.isInteger(req.body?.total) ? (req.body.total as number) : null,
-              },
-            }
-          : {}),
-        // D652: lo que cobró la terminal (centavos), para decir cuánto quedó debiendo.
-        ...(cuponSinIdentificar ? { cuponSinIdentificar: { totalCents: req.body.total as number } } : {}),
-        ...(cortesia ? { canCompItems: true, performedBy: req.authContext?.userId } : {}),
-        // El gerente del PIN o la membresía de QUIEN COBRA (nunca el vendedor elegido), sólo si hay descuento de cuenta libre.
-        regaloAutorizadoPor:
-          cortesia?.porPin ??
-          ((autoridad.canCompItems || cortesia) && traeDescuentoDeCuentaLibre(venta.input)
-            ? await membresiaDeQuienLlama(venueId, req.authContext?.userId)
-            : undefined),
-      }),
+      conPermisoDelDescuentoDeCuenta(req, res, puedePedirDescuentoDeCuenta(venta.input), async cuenta =>
+        orderMobileService.createOrderWithItems(venueId, {
+          ...venta.input,
+          ...autoridad,
+          ...credencialDelDescuentoDeCuenta(req, cuenta),
+          // D2 · B: la TPV ≤ 2.16.1 truncó el % de catálogo; su venta sin red se registra como lo cobró. Sólo con el token de una
+          // TERMINAL (Codex r2 #1: una sesión del POS no puede pedir la excepción con encabezados o cuerpo armados).
+          ...(req.authContext?.terminalSerialNumber
+            ? {
+                ventaDeTerminal: {
+                  truncaPorVersion: esTpvQueTruncaElDescuento(req.headers),
+                  totalCents: Number.isInteger(req.body?.total) ? (req.body.total as number) : null,
+                },
+              }
+            : {}),
+          // D652: lo que cobró la terminal (centavos), para decir cuánto quedó debiendo.
+          ...(cuponSinIdentificar ? { cuponSinIdentificar: { totalCents: req.body.total as number } } : {}),
+          ...(cortesia ? { canCompItems: true, performedBy: req.authContext?.userId } : {}),
+          // El gerente del PIN o la membresía de QUIEN COBRA (nunca el vendedor elegido), sólo si hay descuento de cuenta libre.
+          regaloAutorizadoPor:
+            cortesia?.porPin ??
+            ((autoridad.canCompItems || cortesia) && traeDescuentoDeCuentaLibre(venta.input)
+              ? await membresiaDeQuienLlama(venueId, req.authContext?.userId)
+              : undefined),
+        }),
+      ),
     )
     if (!order) return
 
