@@ -753,6 +753,39 @@ describe('A7: el plan OCULTO del alta, con su liga firmada', () => {
     expect(revisar(conPro('RETIRADO'), LIGA).rechazo).toMatchObject(fuera)
   })
 
+  // Ronda de arreglo 1: el comprobante se lee ANTES de decidir la disponibilidad; uno que no se puede leer dice por qué, no «fuera de venta».
+  const alta = (quoteToken: string) =>
+    revisarComprobanteDelAlta({
+      input: { ...BASE, basicPlan: undefined, offer: { expectedFirstChargeCents: 0 }, quoteToken },
+      organizationId: ORG,
+      version: conPro('OCULTO'),
+      ahora,
+    })
+
+  it('🔴 Pro OCULTO + su liga + comprobante vencido (más de 24 h) → 409 QUOTE_EXPIRED, no PLAN_FUERA_DE_VENTA', () => {
+    const hace24h = new Date(ahora.getTime() - DIA - 1_000)
+    const vencido = comprobante({ versionNumber: 4, precioCents: PRO_V2_M, ligaToken: LIGA }, hace24h)
+    expect(alta(vencido).rechazo).toMatchObject({ statusCode: 409, code: 'QUOTE_EXPIRED' })
+  })
+
+  it('🔴 Pro OCULTO + comprobante alterado (cuerpo cambiado, firma vieja) → 400 QUOTE_INVALID, no PLAN_FUERA_DE_VENTA', () => {
+    const [cuerpo, firma] = comprobante({ versionNumber: 4, precioCents: PRO_V2_M, ligaToken: LIGA }, ahora).split('.')
+    const alterado = { ...JSON.parse(Buffer.from(cuerpo, 'base64url').toString('utf-8')), m: 1 }
+    const token = `${Buffer.from(JSON.stringify(alterado)).toString('base64url')}.${firma}`
+    expect(alta(token).rechazo).toMatchObject({ statusCode: 400, code: 'QUOTE_INVALID' })
+  })
+
+  it('con la v1 el orden no cambia: Pro fuera de venta + comprobante vencido → PLAN_NOT_ON_SALE antes que QUOTE_EXPIRED', () => {
+    const vencido = comprobante({ versionNumber: 2 }, new Date(ahora.getTime() - DIA - 1_000))
+    const { rechazo } = revisarComprobanteDelAlta({
+      input: { ...BASE, basicPlan: undefined, offer: { expectedFirstChargeCents: 0 }, quoteToken: vencido },
+      organizationId: ORG,
+      version: { number: 2, versionId: 'cv2', definition: v2({ PRO: { onSale: false } }), respaldo: false },
+      ahora,
+    })
+    expect(rechazo).toMatchObject({ statusCode: 409, code: 'PLAN_NOT_ON_SALE', details: { tier: 'PRO' } })
+  })
+
   it('🔴 el interruptor sigue en false (no se prende en esta prueba) y con la v2 vigente el alta cobra el Pro OCULTO con su liga', async () => {
     const { definition } = conPro('OCULTO')
     conVigente(definition, 4)
