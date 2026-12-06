@@ -273,7 +273,7 @@ export async function barrerLlegadasConSello(
                 venueId: fila.venueId,
                 stampProcessedAt: null,
                 stampEligibleAt: { not: null },
-                checkedInAt: generacion,
+                checkedInAt: { equals: generacion }, // un filtro (objeto), no una llegada: el detector de S4 lo distingue así
               },
               data: { stampEligibleAt: new Date() },
             })

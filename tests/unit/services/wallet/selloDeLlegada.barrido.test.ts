@@ -40,7 +40,7 @@ function tabla(filas: Fila[], o: { moverFalla?: boolean } = {}) {
         x.venueId === w.venueId &&
         !x.stampProcessedAt &&
         x.stampEligibleAt &&
-        x.checkedInAt?.getTime() === (w.checkedInAt as Date).getTime(),
+        x.checkedInAt?.getTime() === (w.checkedInAt as { equals: Date }).equals.getTime(),
     )
     if (f) f.stampEligibleAt = args.data.stampEligibleAt
     return { count: f ? 1 : 0 }
@@ -172,7 +172,13 @@ describe('barrerLlegadasConSello (S7)', () => {
     expect(sellar.mock.calls.filter(c => c[1] === 'r0001')).toHaveLength(3)
     expect(filas[0].stampProcessedAt).toBeNull()
     expect(prismaMock.reservation.updateMany.mock.calls[0][0]).toEqual({
-      where: { id: 'r0001', venueId: 'venue-1', stampProcessedAt: null, stampEligibleAt: { not: null }, checkedInAt: filas[0].checkedInAt },
+      where: {
+        id: 'r0001',
+        venueId: 'venue-1',
+        stampProcessedAt: null,
+        stampEligibleAt: { not: null },
+        checkedInAt: { equals: filas[0].checkedInAt },
+      },
       data: { stampEligibleAt: expect.any(Date) },
     })
   })
