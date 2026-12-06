@@ -1065,6 +1065,8 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     items: [{ productId: 'p1', quantity: 1 }, { promotionRef: { promotionId: 'promo', promotionInstanceId: 'uuid-1', selections: [] } }],
     discount: 2000,
     tip: 500,
+    // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
+    descuentoConPermisoPropio: true,
   } as any
   let apply: jest.SpyInstance
   let committedAtApply: boolean[]
@@ -1147,7 +1149,12 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     tx.order.create.mockResolvedValue({ ...CREATED, subtotal: new Prisma.Decimal(0), items: [] })
     tx.order.findFirst.mockResolvedValue({ subtotal: new Prisma.Decimal(90), serviceChargeAmount: new Prisma.Decimal(0), paidAmount: 0 })
     tx.orderItem.findMany.mockResolvedValue([{ id: 'combo', total: 90, discountAmount: 10, orderPromotionId: 'op' }])
-    await createOrderWithItems('venue', { staffId: 'staff', items: [input.items[1]], discount: 2000 } as any)
+    await createOrderWithItems('venue', {
+      descuentoConPermisoPropio: true,
+      staffId: 'staff',
+      items: [input.items[1]],
+      discount: 2000,
+    } as any)
     expect(tx.orderDiscount.create).toHaveBeenCalledTimes(1)
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ amount: new Prisma.Decimal(20) })
     expect(tx.orderDiscount.update).toHaveBeenCalledWith({
@@ -1163,7 +1170,9 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     apply.mockRejectedValue(new Error('Esa promoción no está publicada.'))
     prismaMock.order.findUnique.mockResolvedValueOnce(null) // idempotency pre-check for the externalId
 
-    await expect(createOrderWithItems('venue', { ...input, externalId: 'ticket-1' })).rejects.toThrow('Esa promoción no está publicada.')
+    await expect(createOrderWithItems('venue', { descuentoConPermisoPropio: true, ...input, externalId: 'ticket-1' })).rejects.toThrow(
+      'Esa promoción no está publicada.',
+    )
 
     expect(committed).toBe(false)
     expect(prismaMock.order.update).not.toHaveBeenCalled()
@@ -1179,7 +1188,7 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     })
     prismaMock.order.findUnique.mockResolvedValueOnce({ ...CREATED, total: new Prisma.Decimal(165) })
 
-    const result = await createOrderWithItems('venue', { ...input, stampRewardId: 'rw' })
+    const result = await createOrderWithItems('venue', { descuentoConPermisoPropio: true, ...input, stampRewardId: 'rw' })
 
     // Tarjeta de sellos fase 1: sin la marca `stampRewardPartsAware`, el canje calcula como hoy (`COMO_HOY`).
     expect(redeem).toHaveBeenCalledWith('venue', 'order-new', 'rw', { staffId: 'staff', calculo: 'COMO_HOY' })

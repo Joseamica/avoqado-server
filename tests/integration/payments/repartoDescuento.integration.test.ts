@@ -272,6 +272,8 @@ describe('móvil', () => {
       staffId,
       items: [{ quantity: 1, promotionRef: { promotionId: combo.id, promotionInstanceId: randomUUID(), selections } }],
       discount: 1000,
+      // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
+      descuentoConPermisoPropio: true,
       source: 'AVOQADO_ANDROID',
     } as any)
     const [cafe, pan] = [await renglonDe(creada.id, cafeId), await renglonDe(creada.id, panId)]
@@ -294,6 +296,7 @@ describe('móvil', () => {
     const diez = await prisma.discount.create({ data: { venueId, name: '10 % café mixto', type: 'PERCENTAGE', value: 10, scope: 'ITEM' } })
     const creada = await crearEnMovil(venueId, {
       staffId,
+      descuentoConPermisoPropio: true,
       items: [
         { productId: cafeId, quantity: 1, discountId: diez.id },
         { productId: panId, quantity: 1 },
