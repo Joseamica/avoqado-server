@@ -331,6 +331,49 @@ describe('createOrderWithItems — líneas de promoción', () => {
     )
   })
 
+  it('🔴 D6 B v2 (Codex código r1 #3): de la cola, combo sin permiso + cuenta aprobada por D4: la cuenta lleva su DISCOUNT_APPLIED y el combo su marca aparte', async () => {
+    prismaMock.order.create.mockResolvedValue(orderRow([], 0))
+    prismaMock.order.findFirst.mockResolvedValue({
+      subtotal: new Decimal(65),
+      serviceChargeAmount: new Decimal(0),
+      paidAmount: new Decimal(0),
+    })
+    // La etiqueta del importe libre: un descuento de CUENTA que pide aprobación, aprobado por el PIN de D4 (gerente activo).
+    prismaMock.discount.findFirst.mockResolvedValue({
+      id: 'desc-gerencial',
+      name: '10% gerencial',
+      type: 'PERCENTAGE',
+      scope: 'ORDER',
+      requiresApproval: true,
+    } as any)
+    prismaMock.staffVenue.findMany.mockResolvedValue([{ id: 'sv-gerente' }] as any)
+
+    await createOrderWithItems('venue-1', {
+      staffId: 'staff-1',
+      performedBy: 'staff-1',
+      isOfflineReplay: true,
+      externalId: 'cola-combo-d4',
+      items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
+      discount: 2000,
+      descuentoDeCatalogoId: 'desc-gerencial',
+      aprobacionDelDescuento: { porPin: 'sv-gerente' },
+    } as any)
+
+    const acciones = (prismaMock.activityLog.create as jest.Mock).mock.calls.map(c => c[0].data)
+    const marcas = acciones.filter((a: any) => a.action === 'DESCUENTO_SIN_PERMISO_SIN_RED')
+    expect(marcas).toEqual([
+      expect.objectContaining({ data: expect.objectContaining({ discountId: null, amount: 0, externalId: 'cola-combo-d4' }) }),
+    ])
+    expect(acciones).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'DISCOUNT_APPLIED',
+          data: expect.objectContaining({ amount: 20, autorizadoPor: 'sv-gerente' }),
+        }),
+      ]),
+    )
+  })
+
   // ── 🔴 Extras por pieza del combo (modificadores en combo) ──
   // `applyPromotionToOrder` va simulado: su aritmética (extras encima del combo, marca de revisión, sin 400) se prueba en
   // promotion.service. Aquí se prueba la mitad de ESTE endpoint: que `modifierIds` llegue intacto al motor y que, sobre el

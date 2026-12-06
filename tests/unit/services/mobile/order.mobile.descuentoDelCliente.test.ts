@@ -98,6 +98,8 @@ beforeEach(() => {
     venueId: 'venue-1',
     active: true,
   }))
+  // D6 · B v2 (Codex código r1 #1): el gerente del PIN de D4 se lee activo (todos lo están aquí).
+  prismaMock.staffVenue.findMany.mockImplementation(async ({ where }: any) => (where.id.in as string[]).map(id => ({ id })))
   prismaMock.product.findMany.mockResolvedValue([playera])
   prismaMock.modifier.findMany.mockResolvedValue([])
   prismaMock.discount.findMany.mockResolvedValue([])

@@ -361,14 +361,15 @@ export const llaveDelDescuentoDeCuenta = (etiqueta: string) => `descuento-cuenta
 /** D6 · B: lo que pasó al querer gastar el PIN del cuerpo para ESTA venta. `yaUsado`: es de ESE descuento y vigente, pero ya no sirve. */
 export type ReclamoDelPinDeCuenta =
   | { reclamado: true; autorizadoPor: string; pidio: string | null }
-  | { reclamado: false; yaUsado: boolean }
+  /** `gerenteNoActivo` (B v2 código r1): el gerente que lo autorizó ya no está activo en el negocio; el PIN no se gasta. */
+  | { reclamado: false; yaUsado: boolean; gerenteNoActivo?: true }
 
 /**
  * 🔴 DINERO (D6 · B, hz:1d10e3f9:D6, «el escritor es el único juez»). La venta gasta el PIN en SU transacción sólo si es de
  * `discounts:apply`, de este negocio, de ESE descuento (`etiqueta` = el que la venta APLICA, no el que dice el cuerpo), vigente y
  * libre: sirve a UNA venta (si la venta no nace, la reversión lo devuelve). No mira el interruptor del PIN (como toda llave atada:
  * se autorizó con él prendido). Devuelve quién lo autorizó y quién lo pidió, cada uno sólo si su membresía sigue existiendo (un
- * borrado definitivo no tumba la venta por la llave foránea, Codex r3 #8); si el gerente ya no existe, cuenta como gastado. El
+ * borrado definitivo no tumba la venta por la llave foránea, Codex r3 #8); si el gerente ya no está activo, `gerenteNoActivo`. El
  * reintento de la misma venta (misma llave) devuelve la que ya existe antes de llegar aquí. Límite aceptado (Codex r4 #3): el PIN
  * lo gana la primera venta que lo reclama.
  */
@@ -401,10 +402,11 @@ export async function reclamarPinDeCuentaEnTx(
     select: { authorizedById: true, requestedById: true, expiresAt: true },
   })
   if (!fila) return { reclamado: false, yaUsado: true }
-  // Codex B r1 #6: `ahora` se tomó ANTES de que el UPDATE esperara el candado de otro intento; si venció mientras tanto, no sirve.
-  if (!(fila.expiresAt > new Date())) return { reclamado: false, yaUsado: false }
   const vivas = await membresiasVivasEnTx(tx, venueId, [fila.authorizedById, ...(fila.requestedById ? [fila.requestedById] : [])])
-  if (!vivas.has(fila.authorizedById)) return { reclamado: false, yaUsado: true }
+  // Codex B r1 #6 y B v2 código r1 #4: `ahora` se tomó ANTES de esperar los candados (el del UPDATE y el `FOR SHARE` del gerente);
+  // si venció mientras tanto, no sirve. Se mira DESPUÉS del último candado.
+  if (!(fila.expiresAt > new Date())) return { reclamado: false, yaUsado: false }
+  if (!vivas.has(fila.authorizedById)) return { reclamado: false, yaUsado: false, gerenteNoActivo: true }
   return {
     reclamado: true,
     autorizadoPor: fila.authorizedById,

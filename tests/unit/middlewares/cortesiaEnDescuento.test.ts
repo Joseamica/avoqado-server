@@ -404,6 +404,28 @@ describe('D6 · B (hz:1d10e3f9:D6): conPermisoDelDescuentoDeCuenta — el escrit
     expect(checkPermission).not.toHaveBeenCalled()
   })
 
+  it('🔴 B v2 (Codex código r1 #5): el 403 del PIN de la cuenta («ya se usó», gerente no activo) no gasta el tope del cobro con saldo', async () => {
+    const yaSeUso = Object.assign(new Error('El código del gerente para este descuento ya se usó'), {
+      statusCode: 403,
+      code: 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION',
+    })
+    const res = respuesta()
+    await expect(conPermisoDelDescuentoDeCuenta(request({}), res, true, jest.fn().mockRejectedValueOnce(yaSeUso))).rejects.toBe(yaSeUso)
+    expect(res.locals).toEqual({ noCuentaComoIntentoFallido: true })
+    // En la segunda vuelta (con el PIN del encabezado) también.
+    mockPinConsumido = 'sv-gerente'
+    const res2 = respuesta()
+    const operacion = jest.fn().mockRejectedValueOnce(new DescuentoDeCuentaSinPermisoError()).mockRejectedValueOnce(yaSeUso)
+    await expect(conPermisoDelDescuentoDeCuenta(request({}), res2, true, operacion)).rejects.toBe(yaSeUso)
+    expect(res2.locals).toEqual({ noCuentaComoIntentoFallido: true })
+    // Cualquier otro error sí cuenta.
+    const res3 = respuesta()
+    await expect(
+      conPermisoDelDescuentoDeCuenta(request({}), res3, true, jest.fn().mockRejectedValueOnce(new Error('otra cosa'))),
+    ).rejects.toThrow('otra cosa')
+    expect(res3.locals?.noCuentaComoIntentoFallido).toBeUndefined()
+  })
+
   it('otro error (el PIN del cuerpo ya usado, la base): se propaga sin pedir permiso', async () => {
     const operacion = jest.fn().mockRejectedValueOnce(new Error('otra cosa'))
     await expect(conPermisoDelDescuentoDeCuenta(request({}), respuesta(), true, operacion)).rejects.toThrow('otra cosa')

@@ -117,10 +117,17 @@ export async function conPermisoDelDescuentoDeCuenta<T>(
 ): Promise<T | undefined> {
   let ya = descuentoDeCuentaDelRequest(req)
   if (!ya && posible && (await tienePermisoEnVenue(req, 'discounts:apply'))) ya = acreditarDescuentoDeCuenta(req, undefined)
+  // B v2 (Codex código r1 #5): el 403 del PIN de la cuenta («ya se usó», «el gerente ya no está activo» o el que pide el PIN) no es un
+  // intento fallido del cobro con saldo.
+  const sinContarSiEsDelPin = (error: unknown) => {
+    if (error instanceof DescuentoDeCuentaSinPermisoError || (error as { code?: string })?.code === 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION')
+      noCuentaComoIntentoFallido(res)
+    return error
+  }
   try {
     return await operacion(ya ?? {})
   } catch (error) {
-    if (!(error instanceof DescuentoDeCuentaSinPermisoError) || ya) throw error
+    if (!(error instanceof DescuentoDeCuentaSinPermisoError) || ya) throw sinContarSiEsDelPin(error)
   }
   let paso = false
   let fallo: unknown
@@ -135,7 +142,11 @@ export async function conPermisoDelDescuentoDeCuenta<T>(
   if (fallo) throw fallo
   const cuenta = descuentoDeCuentaDelRequest(req)
   if (!paso || !cuenta) return undefined
-  return operacion(cuenta)
+  try {
+    return await operacion(cuenta)
+  } catch (error) {
+    throw sinContarSiEsDelPin(error)
+  }
 }
 
 /**

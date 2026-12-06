@@ -1140,6 +1140,8 @@ type AutoridadDeLaCuenta = { aplico?: string | null; autorizadoPor?: string; sin
 
 /** D6: el PIN del cuerpo ya lo usó otra venta, o su gerente ya no existe. En línea es un 403: la venta no nace. */
 export const DESCUENTO_DE_CUENTA_SIN_AUTORIZACION = 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION'
+/** D6 · B v2: el gerente que autorizó (PIN de D4, del encabezado, de #847 o de la cortesía) ya no está activo en el negocio. */
+const GERENTE_QUE_AUTORIZO_NO_ACTIVO = 'El gerente que autorizó ya no está activo en el negocio. Pide el código de otro gerente.'
 
 /**
  * D6 · B: lo que la venta ESCRIBE y pide `discounts:apply`: `etiqueta` = la llave del PIN del descuento de cuenta que aplica de
@@ -1163,7 +1165,8 @@ async function juzgarDescuentoDeCuentaEnTx(
   enLaCola: boolean,
   juzga: LoQueSeJuzga,
 ): Promise<AutoridadDeLaCuenta> {
-  if ((juzga.etiqueta === null && !(enLaCola && juzga.combos)) || input.descuentoConPermisoPropio === true) return {}
+  const comboDeLaCola = enLaCola && juzga.combos
+  if ((juzga.etiqueta === null && !comboDeLaCola) || input.descuentoConPermisoPropio === true) return {}
   const sesion = () => membresiaDeLaSesion(tx, venueId, input.performedBy)
   // Codex B r1 #2: el PIN por encabezado de este request (ya gastado por la ruta o el controlador) va PRIMERO: con él no se gasta
   // además el del cuerpo. Su gerente, con la fila tomada (#5): si lo borraron, no autoriza.
@@ -1171,9 +1174,13 @@ async function juzgarDescuentoDeCuentaEnTx(
   if (porEncabezado && (await membresiasVivasEnTx(tx, venueId, [porEncabezado])).has(porEncabezado)) {
     return { aplico: await sesion(), autorizadoPor: porEncabezado }
   }
-  const token = juzga.etiqueta !== null ? input.autorizacionDelDescuento?.trim() : undefined
+  // B v2 (Codex código r1 #3): sin descuento de cuenta que juzgar (no hay, o lo cubrió otro candado: D4, cortesía, cupón, el del
+  // cliente), lo único que entra sin permiso es el combo de la cola: su marca va aparte y la cuenta conserva su DISCOUNT_APPLIED.
+  if (juzga.etiqueta === null) return { aplico: await sesion(), comboSinPermiso: true }
+  const token = input.autorizacionDelDescuento?.trim()
   let yaUsado = false
-  if (juzga.etiqueta !== null && token) {
+  let gerenteNoActivo = false
+  if (token) {
     const pin = await reclamarPinDeCuentaEnTx(tx, venueId, token, juzga.etiqueta, orderId)
     if (pin.reclamado) {
       // B v2 (Codex B r2 #6): el PIN de la cuenta no autoriza el combo: de la cola, sin permiso, el combo queda marcado.
@@ -1181,8 +1188,16 @@ async function juzgarDescuentoDeCuentaEnTx(
       return { aplico: pin.pidio ?? (await sesion()), autorizadoPor: pin.autorizadoPor, ...combo }
     }
     yaUsado = pin.yaUsado
+    gerenteNoActivo = pin.gerenteNoActivo === true
   }
   if (enLaCola) return { aplico: await sesion(), sinPermiso: true }
+  // B v2 (QA en API, 5-dic): el gerente dado de baja no es «ya se usó»; ANDROID #444 muestra este texto tal cual.
+  if (gerenteNoActivo) {
+    throw new ForbiddenError(
+      'El gerente que autorizó este descuento ya no está activo en el negocio. Quita el descuento y vuelve a ponerlo para que otro gerente lo autorice.',
+      DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
+    )
+  }
   if (yaUsado) {
     throw new ForbiddenError(
       'El código del gerente para este descuento ya se usó en otra venta (también si se anuló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
@@ -1204,6 +1219,8 @@ async function anotarDescuentoDeCuentaEnTx(
   orderId: string,
   fila: Prisma.OrderDiscountUncheckedCreateInput | null,
   autoridad: AutoridadDeLaCuenta,
+  /** La etiqueta del catálogo que la fila del importe libre lleva (su id se escribe después de confirmar el uso, D17 v2). */
+  etiquetaDeLaFila?: string,
 ): Promise<void> {
   if (!fila && !autoridad.sinPermiso && !autoridad.comboSinPermiso) return
   // Codex r4 #8: en la bitácora, quien lo puso es quien lo hizo (la sesión o quien pidió el PIN), no el vendedor elegido de la fila.
@@ -1237,11 +1254,12 @@ async function anotarDescuentoDeCuentaEnTx(
     entityId: orderId,
     data: {
       orderId,
-      discountId: fila?.discountId ?? input.descuentoDeCatalogoId ?? input.orderDiscountId ?? null,
+      // B v2 (Codex código r1 #3): el descuento que la fila de verdad lleva; una fila manual no hereda el id que pidió el cuerpo.
+      discountId: fila ? (fila.discountId ?? etiquetaDeLaFila ?? null) : (input.descuentoDeCatalogoId ?? input.orderDiscountId ?? null),
       nombre: fila?.name ?? null,
       amount: fila ? Number(fila.amount) : 0,
       aplicadoPor: aplico,
-      autorizadoPor: autoridad.autorizadoPor ?? null,
+      autorizadoPor: autoridad.autorizadoPor ?? fila?.authorizedById ?? null,
       ...(autoridad.sinPermiso ? { externalId: input.externalId ?? null } : {}),
     },
   })
@@ -2157,6 +2175,13 @@ export async function crearVentaDeMostradorEnTx(
     // D9: si el POS ya devolvió esta venta a «Carritos guardados» (cerró su llave), la cuenta no nace.
     await rechazarSiLaLlaveSeCerroEnTx(tx, venueId, externalId)
   }
+  // 🔴 D6 · B v2 (Codex código r1 #1): el gerente del PIN de D4 aprueba sólo si sigue ACTIVO, y queda tomado hasta confirmar (como en
+  // Mesas). En línea, 403; de la cola nunca se rechaza: entra como «sin aprobación» (D4 r5), sin su firma.
+  const porPinDeD4 = input.aprobacionDelDescuento?.porPin
+  if (porPinDeD4 && !(await membresiasVivasEnTx(tx, venueId, [porPinDeD4])).has(porPinDeD4)) {
+    if (!enLaCola) throw new ForbiddenError(GERENTE_QUE_AUTORIZO_NO_ACTIVO, 'PERMISSION_DENIED')
+    input = { ...input, aprobacionDelDescuento: undefined }
+  }
   // Una ficha de barra sólo se abre abriendo la mesa. Lo que llega por la cola sin red ya se vendió: no se rechaza por esto.
   if (!enLaCola) await rechazarSiEsFicha(tx, venueId, input.tableId, FICHA_SOLO_SE_ABRE)
 
@@ -2252,8 +2277,12 @@ export async function crearVentaDeMostradorEnTx(
   // del negocio); si se borró o es de renglón, lo que se escribe es un importe libre «Descuento de la cuenta» y lo cubre el del manual.
   const cubiertoPorD4 = (d: Parameters<typeof pideAprobacionDeGerente>[0] & { scope?: string | null }) =>
     d?.scope === 'ORDER' && pideAprobacionDeGerente(d) && !!input.aprobacionDelDescuento
+  // Codex código r1 #2: la misma regla que `etiquetaPedida` (abajo): si un renglón ya trae ese descuento, la fila de la cuenta es manual.
   const etiquetaRegistrada =
-    etiquetaDeCuenta != null && input.descuentoDeCatalogoId && (enLaCola || etiquetaDeCuenta.scope === 'ORDER')
+    etiquetaDeCuenta != null &&
+    input.descuentoDeCatalogoId &&
+    (enLaCola || etiquetaDeCuenta.scope === 'ORDER') &&
+    !discounts.some(d => d.id === input.descuentoDeCatalogoId)
       ? input.descuentoDeCatalogoId
       : null
   const etiquetaDelJuicio = cupon
@@ -2630,7 +2659,15 @@ export async function crearVentaDeMostradorEnTx(
       await anotarSiEntroSinAprobacion(fila, cuentaPideAprobacion)
       if (!cupon && !prep.descuentoDelCliente) filaDeCuentaAnotada = fila
     }
-    await anotarDescuentoDeCuentaEnTx(tx, venueId, input, createdOrder.id, filaDeCuentaAnotada, autoridadDeLaCuenta)
+    await anotarDescuentoDeCuentaEnTx(
+      tx,
+      venueId,
+      input,
+      createdOrder.id,
+      filaDeCuentaAnotada,
+      autoridadDeLaCuenta,
+      etiquetaPedida?.discountId,
+    )
     if (orderLevelDiscountDecimal > 0) await sincronizarRepartos(tx, createdOrder.id)
     const registradoDelCliente =
       prep.descuentoDelCliente && orderLevelDiscountDecimal > 0
@@ -2763,7 +2800,15 @@ export async function crearVentaDeMostradorEnTx(
     if (!cupon && !prep.descuentoDelCliente) filaConCombosAnotada = fila
     await sincronizarRepartos(tx, createdOrder.id)
   }
-  await anotarDescuentoDeCuentaEnTx(tx, venueId, input, createdOrder.id, filaConCombosAnotada, autoridadDeLaCuenta)
+  await anotarDescuentoDeCuentaEnTx(
+    tx,
+    venueId,
+    input,
+    createdOrder.id,
+    filaConCombosAnotada,
+    autoridadDeLaCuenta,
+    etiquetaPedida?.discountId,
+  )
   if (regaloConPromociones === 'SIN_PERMISO') {
     await anotarRegaloSinPermisoEnTx(tx, venueId, input, createdOrder.id, validatedStaffId || null, descuentoDeOrdenFinal)
   }
@@ -3744,10 +3789,7 @@ export async function applyOrderDiscountInTransaction(
   // nunca se rechaza: entra sin esa firma.
   if (aprobo && aprobo !== aplico && !(await membresiasVivasEnTx(tx, venueId, [aprobo])).has(aprobo)) {
     if (!opciones.enLaCola) {
-      throw new ForbiddenError(
-        'El gerente que autorizó ya no está activo en el negocio. Pide el código de otro gerente.',
-        'PERMISSION_DENIED',
-      )
+      throw new ForbiddenError(GERENTE_QUE_AUTORIZO_NO_ACTIVO, 'PERMISSION_DENIED')
     }
     aprobo = null
   }
