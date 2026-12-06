@@ -214,6 +214,12 @@ export async function redeemCreditsForReservation(
   const [reserva] = await tx.$queryRaw<
     { status: string; startsAt: Date; partySize: number; classSessionId: string | null }[]
   >`SELECT status, "startsAt", "partySize", "classSessionId" FROM "Reservation" WHERE id = ${args.reservationId} AND "venueId" = ${args.venueId} FOR UPDATE`
+  // hz:cf6cbc51:D2: la cita se da de alta y se canjea en DOS transacciones; si le cambiaron las personas en medio, cobraríamos las
+  // de la petición con la reserva en otras. Todo llamador es un alta que cobra sus personas: si no coinciden, no se canjea (la
+  // compensación cancela la reserva y la clienta reintenta).
+  if (reserva && reserva.partySize !== args.creditsPerBalance) {
+    throw new BadRequestError('La reserva cambió mientras se pagaba. Vuelve a intentarlo.', 'RESERVATION_PARTY_SIZE_CHANGED')
+  }
   let pagoConIlimitado = false
 
   let totalCreditsUsed = 0

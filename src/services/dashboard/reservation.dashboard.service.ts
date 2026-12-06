@@ -1642,9 +1642,12 @@ export async function updateReservation(
 
     // hz:cf6cbc51:D2: los créditos de un paquete se cobran por persona al reservar. Cambiar las personas aquí no ajusta el
     // canje (de 2 a 3 quedaba una persona gratis; de 2 a 1 no se devolvía nada): como con el Ilimitado, se frena con su porqué.
-    // La suma de canjes y devoluciones de ESTA reserva dice si todavía tiene créditos puestos.
+    // La suma de canjes y devoluciones de ESTA reserva dice si todavía tiene créditos puestos. Se lee FUERA de la transacción
+    // (Codex r3 #1): ésta es Serializable y su foto es de su primera lectura; si el canje de la página terminó mientras
+    // esperábamos el candado de la reserva, sólo una lectura nueva lo ve. Si la edición gana el candado ANTES del canje, éste
+    // cobra las personas de su petición: límite anotado en deuda-encontrada.md (extremadamente raro).
     if (newPartySize !== reservation.partySize) {
-      const canje = await tx.creditTransaction.aggregate({
+      const canje = await prisma.creditTransaction.aggregate({
         where: { venueId, reservationId, type: { in: ['REDEEM', 'REFUND'] } },
         _sum: { quantity: true },
       })
@@ -2605,13 +2608,13 @@ export async function rescheduleClassReservation(args: {
       )
     }
 
-    // 6. Spot validation if the product has a layout. Sin lugares nuevos se quedan los de antes, y también se revisan en la
-    // clase nueva (hz:cf6cbc51:D2, Codex r2 #1: antes se guardaban sin mirar y dos reservas podían quedar con el mismo lugar).
-    const lugares = requestedSpotIds.length > 0 ? requestedSpotIds : reservation.spotIds
-    if (new Set(lugares).size !== lugares.length) {
+    // 6. Spot validation if the product has a layout and the user picked specific spots. Un lugar elegido no se repite
+    // (hz:cf6cbc51:D2). Los lugares CONSERVADOS (sin lugares nuevos) no se revisan aquí: con el mapa apagado o recién prendido
+    // chocaban con casos viejos (Codex r3 #3/#4); esa familia va en su propia tarjeta (hz:ea4f509b:D2).
+    if (new Set(requestedSpotIds).size !== requestedSpotIds.length) {
       throw new BadRequestError('Elegiste el mismo lugar dos veces: elige un lugar distinto por persona.', 'SPOT_REPEATED')
     }
-    if (lugares.length > 0) {
+    if (requestedSpotIds.length > 0) {
       const product = await tx.product.findFirst({
         where: { id: reservation.productId!, venueId },
         select: { layoutConfig: true },
@@ -2619,7 +2622,7 @@ export async function rescheduleClassReservation(args: {
       const layout = product?.layoutConfig as { spots?: { id: string; enabled: boolean }[] } | null
       if (layout?.spots) {
         const validSpotIds = new Set(layout.spots.filter(s => s.enabled).map(s => s.id))
-        for (const spotId of lugares) {
+        for (const spotId of requestedSpotIds) {
           if (!validSpotIds.has(spotId)) {
             throw new BadRequestError(`Lugar "${spotId}" no es valido`)
           }
@@ -2630,12 +2633,12 @@ export async function rescheduleClassReservation(args: {
           classSessionId: newClassSessionId,
           status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
           id: { not: reservationId },
-          spotIds: { hasSome: lugares },
+          spotIds: { hasSome: requestedSpotIds },
         },
         select: { spotIds: true },
       })
       if (taken.length > 0) {
-        const conflicts = taken.flatMap(r => r.spotIds).filter(id => lugares.includes(id))
+        const conflicts = taken.flatMap(r => r.spotIds).filter(id => requestedSpotIds.includes(id))
         throw new ConflictError(`Los lugares ${conflicts.join(', ')} ya estan reservados`)
       }
     }
@@ -2662,7 +2665,7 @@ export async function rescheduleClassReservation(args: {
     // hz:cf6cbc51:D2 (Codex r1 #2): al reservar, las personas SON los lugares elegidos; al cambiar de horario tampoco puede
     // quedar un lugar de menos o de más (la clase contaría N personas y N créditos con otro número de lugares apartados).
     // Va después del Ilimitado para que su aviso propio siga ganando.
-    if (lugares.length > 0 && lugares.length !== reservation.partySize) {
+    if (requestedSpotIds.length > 0 && requestedSpotIds.length !== reservation.partySize) {
       const n = reservation.partySize
       throw new BadRequestError(
         `Elige ${n} ${n === 1 ? 'lugar' : 'lugares'}: la reserva es para ${n} ${n === 1 ? 'persona' : 'personas'}.`,
@@ -2681,7 +2684,7 @@ export async function rescheduleClassReservation(args: {
         startsAt: newSession.startsAt,
         endsAt: newSession.endsAt,
         duration: newDuration,
-        spotIds: lugares,
+        spotIds: requestedSpotIds.length > 0 ? requestedSpotIds : reservation.spotIds,
         statusLog,
       },
     })

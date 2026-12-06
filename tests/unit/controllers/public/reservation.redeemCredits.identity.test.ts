@@ -8,7 +8,7 @@ import { redeemCreditsForReservation } from '@/controllers/public/reservation.pu
  * créditos de otra cuenta (si además se conocía un balanceId suyo). Ahora, con
  * `customerId` de sesión, el email/teléfono se ignoran para resolver al dueño.
  */
-function mkTx(opts: { customerByContact?: any; customerById?: any; purchaseCustomerId: string }) {
+function mkTx(opts: { customerByContact?: any; customerById?: any; purchaseCustomerId: string; partySize?: number }) {
   const tx: any = {
     customer: {
       findFirst: jest.fn(async ({ where }: any) => {
@@ -19,7 +19,7 @@ function mkTx(opts: { customerByContact?: any; customerById?: any; purchaseCusto
     // D679: el canje toma primero la reserva (viva) y luego el saldo.
     $queryRaw: jest.fn(async (sql: TemplateStringsArray) =>
       sql.join('').includes('"Reservation"')
-        ? [{ status: 'CONFIRMED', startsAt: new Date(), partySize: 1, classSessionId: null }]
+        ? [{ status: 'CONFIRMED', startsAt: new Date(), partySize: opts.partySize ?? 1, classSessionId: null }]
         : [{ id: 'bal-1', remainingQuantity: 5, creditPackPurchaseId: 'pur-1', productId: 'prod-1', unlimited: false }],
     ),
     creditPackPurchase: {
@@ -103,5 +103,30 @@ describe('redeemCreditsForReservation — identidad', () => {
 
     await expect(redeemCreditsForReservation(tx, { ...base, customerId: 'c_borrado' })).rejects.toMatchObject({ statusCode: 400 })
     expect(tx.creditItemBalance.update).not.toHaveBeenCalled()
+  })
+})
+
+// hz:cf6cbc51:D2 (Codex r3, cruce alta ↔ canje): la cita se da de alta y se canjea en DOS transacciones. Si alguien le cambió
+// las personas en medio, el canje cobraría las personas de la petición y la reserva quedaría con otras. Con la reserva bajo
+// candado, el canje exige que sus personas sean las que va a cobrar; si no, no toca saldos (la compensación cancela la reserva).
+describe('redeemCreditsForReservation — personas de la reserva', () => {
+  it('la reserva ya dice 3 personas y el canje cobraría 2 → 400 RESERVATION_PARTY_SIZE_CHANGED, sin tocar saldos', async () => {
+    const tx = mkTx({ customerById: { id: 'c1', venueId: 'v1' }, purchaseCustomerId: 'c1', partySize: 3 })
+
+    const err = await redeemCreditsForReservation(tx, { ...base, creditsPerBalance: 2, customerId: 'c1' }).catch(e => e)
+
+    expect(err).toMatchObject({ statusCode: 400, code: 'RESERVATION_PARTY_SIZE_CHANGED' })
+    expect(err.message).toBe('La reserva cambió mientras se pagaba. Vuelve a intentarlo.')
+    expect(tx.creditItemBalance.update).not.toHaveBeenCalled()
+    expect(tx.creditTransaction.create).not.toHaveBeenCalled()
+  })
+
+  it('las mismas personas que cobra (2 y 2) → canjea como siempre', async () => {
+    const tx = mkTx({ customerById: { id: 'c1', venueId: 'v1' }, purchaseCustomerId: 'c1', partySize: 2 })
+
+    const r = await redeemCreditsForReservation(tx, { ...base, creditsPerBalance: 2, customerId: 'c1' })
+
+    expect(r.redeemed).toBe(true)
+    expect(tx.creditTransaction.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ quantity: -2 }) }))
   })
 })
