@@ -445,6 +445,8 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
       }
     } finally {
       await new Promise<void>(listo => server.close(() => listo()))
+      // Fuera del negocio al terminar: las pruebas que siguen cuentan los avisos a los gerentes (el resumen por clase).
+      await prisma.staffVenue.deleteMany({ where: { venueId: venueId!, staffId: gerente.id } })
     }
 
     expect(await saldo(balanceId)).toBe(5)
