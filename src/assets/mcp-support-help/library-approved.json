@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-06T01:44:22.567Z",
-  "approvedHash": "8c30caa937585d2aaa294186219ff2b90b5095744aeddab3ed5f02a296f3743e",
+  "approvedAt": "2026-12-06T02:46:00.305Z",
+  "approvedHash": "ad844644d11f9662642da9f59d618418e1bb135d5cbfc800ebd19179ec3fe2b9",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -426,7 +426,7 @@
       ]
     },
     "dashboard/clientes/ajustar-sellos-de-un-cliente": {
-      "sha256": "b549a6be926245216b9fc38b29c0fc954fa9dc25f2e99bd6148800fdc67187ca",
+      "sha256": "e925aae3b43b3fc6f4186e29431cfa1dd609eae4af5988b2e665e2a95ce1358c",
       "requiredPermissions": [
         "customers:read",
         "loyalty:read",
