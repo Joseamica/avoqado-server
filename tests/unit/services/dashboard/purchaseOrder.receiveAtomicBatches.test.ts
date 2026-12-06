@@ -76,9 +76,8 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
       quantityReceived: new Decimal(0),
       quantityOrdered: new Decimal(1_000_000),
     } as any)
-    prismaMock.purchaseOrderItem.findMany.mockResolvedValue([
-      { id: 'poi-1', receiveStatus: 'RECEIVED', quantityOrdered: new Decimal(500), quantityReceived: new Decimal(50) },
-    ])
+    // Los renglones se releen con la orden bloqueada antes de escribir (hz:b269897f:D1): siguen como la lectura de antes.
+    prismaMock.purchaseOrderItem.findMany.mockResolvedValue([{ id: 'poi-1', quantityReceived: new Decimal(0) }] as any)
     prismaMock.rawMaterialMovement.create.mockResolvedValue({})
     ;(crearLoteEnTx as jest.Mock).mockResolvedValue({
       id: 'batch-1',
@@ -101,13 +100,14 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
       quantityReceived: new Decimal(480),
       quantityOrdered: new Decimal(500),
     } as any)
+    prismaMock.purchaseOrderItem.findMany.mockResolvedValue([{ id: 'poi-1', quantityReceived: new Decimal(480) }] as any)
 
-    await expect(receive()).rejects.toMatchObject({ statusCode: 409 })
+    await expect(receive()).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
     expect(crearLoteEnTx).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterial.update).not.toHaveBeenCalled()
     // El candado de la orden va antes de la relectura.
     const candado = prismaMock.$queryRaw.mock.invocationCallOrder[0]
-    const relectura = prismaMock.purchaseOrderItem.findFirst.mock.invocationCallOrder[0]
+    const relectura = prismaMock.purchaseOrderItem.findMany.mock.invocationCallOrder[0]
     expect(candado).toBeLessThan(relectura)
   })
 
