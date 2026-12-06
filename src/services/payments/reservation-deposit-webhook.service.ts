@@ -1,4 +1,5 @@
 import { OnlineOrderChargeStatus, OnlineOrderRejectReason, Prisma, ReservationStatus } from '@prisma/client'
+import { saldoEnLaCitaConAnticipo } from '../reservation/saldoEnLaCita'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { ServiceUnavailableError } from '@/errors/AppError'
@@ -356,7 +357,10 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
           startsAt: true,
           productId: true,
           productIds: true,
+          partySize: true,
           depositAmount: true,
+          depositStatus: true,
+          classSessionId: true,
           venue: { select: { name: true, slug: true, timezone: true } },
         },
       })
@@ -371,10 +375,12 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
           productIds.length > 0
             ? await prisma.product.findMany({
                 where: { id: { in: productIds } },
-                select: { id: true, name: true },
+                select: { id: true, name: true, price: true },
+                take: productIds.length,
               })
             : []
         const nameById = new Map(products.map(p => [p.id, p.name]))
+        const priceById = new Map(products.map(p => [p.id, p.price]))
         // Fetch picked modifiers so the email shows the full breakdown.
         const modifierRows = await prisma.reservationModifier.findMany({
           where: { reservationId: reservation.id },
@@ -407,7 +413,16 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
           services,
           // Deposit path: payment cleared this very webhook tick.
           depositPaidMxn: reservation.depositAmount ? Number(reservation.depositAmount) : null,
-          owedAtVenueMxn: null,
+          // hz:cf6cbc51:D1 r3 #6: lo que queda para la cita (antes `null`: el correo sólo decía «Pagado hoy»).
+          owedAtVenueMxn: reservation.classSessionId
+            ? null
+            : saldoEnLaCitaConAnticipo({
+                precios: productIds.map(id => priceById.get(id)),
+                extras: modifierRows,
+                personas: reservation.partySize,
+                depositAmount: reservation.depositAmount,
+                depositStatus: 'PAID',
+              }),
         })
       }
       // WhatsApp confirmation (parallel to email, fire-and-forget). Routes to

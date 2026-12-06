@@ -1168,6 +1168,7 @@ describe('reservation availability controller boundaries', () => {
           { id: 'a', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal('250'), upfrontPolicy: 'required' },
           { id: 'b', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal('400'), upfrontPolicy: 'required' },
         ] as any)
+        prismaMock.product.count.mockResolvedValue(2)
         const res = responseMock()
         const next = jest.fn()
 
@@ -1178,7 +1179,7 @@ describe('reservation availability controller boundaries', () => {
       })
 
       it('un servicio de otro negocio → 400 y no contesta un importe', async () => {
-        prismaMock.product.findMany.mockResolvedValue([] as any)
+        prismaMock.product.count.mockResolvedValue(0)
         const res = responseMock()
         const next = jest.fn()
 
@@ -1187,6 +1188,86 @@ describe('reservation availability controller boundaries', () => {
         expect(res.json).not.toHaveBeenCalled()
         expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }))
       })
+
+      it('r3 #7 · un servicio archivado (o una clase) → 400 antes de leer precios o extras; sólo cuenta los activos de citas', async () => {
+        prismaMock.product.count.mockResolvedValue(1)
+        const res = responseMock()
+        const next = jest.fn()
+
+        await publicController.quoteAppointment(
+          {
+            params: { venueSlug: 'venue' },
+            body: { productIds: ['vivo', 'archivado'], modifierSelections: [{ productId: 'vivo', modifierId: 'm1' }] },
+          } as any,
+          res,
+          next,
+        )
+
+        expect(prismaMock.product.count).toHaveBeenCalledWith({
+          where: { id: { in: ['vivo', 'archivado'] }, venueId: 'venue-1', active: true, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT'] } },
+        })
+        expect(prismaMock.product.findMany).not.toHaveBeenCalled()
+        expect(res.json).not.toHaveBeenCalled()
+        expect(next).toHaveBeenCalledWith(
+          expect.objectContaining({ statusCode: 400, message: 'Uno o más servicios no están disponibles para reservar' }),
+        )
+      })
+    })
+
+    it('r3 #2 · «A pagar hoy» igual pero cambió lo de la cita ($250 → $300) → 409 y no se guarda nada', async () => {
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(300), upfrontPolicy: 'at_venue' },
+        { id: 'trat', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(400), upfrontPolicy: 'required' },
+      ] as any)
+      const createSpy = jest.spyOn(reservationService, 'createReservation')
+      const next = jest.fn()
+
+      await publicController.createReservation(
+        pedido({ partySize: 1, productId: 'corte', productIds: ['corte', 'trat'], aPagarHoyEsperado: 400, aPagarEnLaCitaEsperado: 250 }),
+        responseMock(),
+        next,
+      )
+
+      expect(createSpy).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409, code: 'APPOINTMENT_AMOUNT_CHANGED' }))
+    })
+
+    it('r3 #6 · GET de una cita con anticipo en línea → «A pagar en la cita» (servicios + extras − anticipo)', async () => {
+      jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+        id: 'res-1',
+        venueId: 'venue-1',
+        confirmationCode: 'RES-1',
+        status: 'PENDING',
+        startsAt: new Date(Date.now() + 48 * 60 * 60_000),
+        endsAt: new Date(Date.now() + 49 * 60 * 60_000),
+        duration: 90,
+        partySize: 1,
+        guestName: 'Ana',
+        venue: { name: 'Venue', slug: 'venue', timezone: 'UTC' },
+        product: { id: 'corte', name: 'Corte', price: new Prisma.Decimal(250) },
+        assignedStaff: null,
+        table: null,
+        productIds: ['corte', 'trat'],
+        productId: 'corte',
+        depositAmount: new Prisma.Decimal(400),
+        depositStatus: 'PENDING',
+      } as any)
+      prismaMock.creditTransaction.findMany.mockResolvedValue([])
+      prismaMock.reservationModifier.findMany.mockResolvedValue([
+        { id: 'm1', productId: 'corte', name: 'Lavado', quantity: 1, price: new Prisma.Decimal(50) },
+      ] as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', name: 'Corte', price: new Prisma.Decimal(250), duration: 30 },
+        { id: 'trat', name: 'Tratamiento', price: new Prisma.Decimal(400), duration: 60 },
+      ] as any)
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.getReservation({ params: { venueSlug: 'venue', cancelSecret: fijo('secret') } } as any, res, next)
+
+      expect(next).not.toHaveBeenCalled()
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ depositStatus: 'PENDING', aPagarEnLaCita: 300 }))
     })
   })
 

@@ -156,8 +156,10 @@ export function calculateDepositAmount(
   }
 
   if (config.percentageOfTotal && servicePrice) {
-    const amount = (servicePrice * config.percentageOfTotal) / 100
-    return { required: true, amount: new Prisma.Decimal(amount) }
+    // hz:cf6cbc51:D1 r3 #3: en Decimal y a centavos (mitad hacia arriba, como la columna Decimal(10,2)). Con `Number`, 50 % de
+    // $100.05 daba 50.02499… y lo de hoy + lo de la cita sumaban un centavo distinto del total.
+    const amount = new Prisma.Decimal(servicePrice).mul(config.percentageOfTotal).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+    return { required: true, amount }
   }
 
   return { required: false, amount: null }
@@ -572,7 +574,9 @@ export async function createReservation(
           depositAmount = deposit.amount
           depositStatus = 'PENDING'
           const requestedWindowMin = settings.deposits.paymentWindowHrs ?? 30
-          const effectiveWindowMin = Math.min(Math.max(requestedWindowMin, 30), 1440)
+          // Piso de 35 min (hz:cf6cbc51:D1 r3 #4): la liga de Stripe vence a esta misma hora y Stripe la rechaza si vence a menos de
+          // 30 min de crearla; los 5 de más cubren el guardado y la petición. La ventana de 30 a 34 min del negocio queda en 35.
+          const effectiveWindowMin = Math.min(Math.max(requestedWindowMin, 35), 1440)
           depositExpiresAt = new Date(Date.now() + effectiveWindowMin * 60_000)
         }
       }

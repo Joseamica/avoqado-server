@@ -1,5 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { cobroDeLaCita, prepagoDeLaCitaPorPersona } from '../../../src/controllers/public/reservation.public.controller'
+import { calculateDepositAmount } from '../../../src/services/dashboard/reservation.dashboard.service'
+import { saldoEnLaCitaConAnticipo } from '../../../src/services/reservation/saldoEnLaCita'
 
 // hz:cf6cbc51:D1 (Codex r1 #1): una cita de varios servicios cobra al reservar la SUMA de lo que pide cada servicio, como los
 // depósitos de Square («the total deposit charged is the sum of each service's deposit amount»). Antes decidía sólo el primero
@@ -149,5 +151,69 @@ describe('cobroDeLaCita', () => {
     })
     expect(num(c)).toEqual({ hoy: 0, enLaCita: 250, total: 250, forma: 'EN_EL_LOCAL' })
     expect(c.depositos).toEqual(expect.objectContaining({ enabled: false }))
+  })
+
+  it('r3 #1 · depósito general en %: el alta recibe el monto FIJO ya calculado (no vuelve a sacar el % de un precio que cambió)', () => {
+    const c = cotizar({
+      servicios: [servicio('a', 100)],
+      ajustes: {
+        payments,
+        deposits: { ...sinDeposito, enabled: true, mode: 'deposit', percentageOfTotal: 50, requiredForPartySizeGte: 1 },
+      },
+    })
+    expect(c.depositos).toEqual(
+      expect.objectContaining({ enabled: true, fixedAmount: 50, percentageOfTotal: null, requiredForPartySizeGte: null }),
+    )
+    // Lo que guarda el alta con esos depósitos, aunque el precio del servicio ya sea otro ($120): sigue siendo $50.
+    expect(calculateDepositAmount(c.depositos, 1, 120).amount!.toString()).toBe('50')
+  })
+
+  it('r3 #3 · 50 % de $100.05 → hoy $50.03 y en la cita $50.02: las dos partes suman el total al centavo', () => {
+    const c = cotizar({
+      servicios: [servicio('a', 100.05)],
+      ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', percentageOfTotal: 50 } },
+    })
+    expect(num(c)).toEqual({ hoy: 50.03, enLaCita: 50.02, total: 100.05, forma: 'EN_LINEA' })
+    expect(c.hoy.plus(c.enLaCita).equals(c.total)).toBe(true)
+  })
+})
+
+// hz:cf6cbc51:D1 r3 #3: el % en Decimal y a centavos (con `Number` daba 50.02499… y sumaba un centavo distinto).
+describe('calculateDepositAmount · % a centavos', () => {
+  const base = { enabled: true, mode: 'deposit', fixedAmount: null, percentageOfTotal: 50, requiredForPartySizeGte: null } as any
+  it('50 % de $100.05 → $50.03 (mitad hacia arriba, como la columna)', () => {
+    expect(calculateDepositAmount(base, 1, 100.05).amount!.toString()).toBe('50.03')
+  })
+  it('regresión: 50 % de $400 → $200 y el fijo no cambia', () => {
+    expect(calculateDepositAmount(base, 1, 400).amount!.toString()).toBe('200')
+    expect(calculateDepositAmount({ ...base, fixedAmount: 75 }, 1, 400).amount!.toString()).toBe('75')
+  })
+})
+
+// hz:cf6cbc51:D1 r3 #6: el correo tras pagar y «Tu Reservación» dicen lo que falta en la cita.
+describe('saldoEnLaCitaConAnticipo', () => {
+  const D = (n: number) => new Prisma.Decimal(n)
+  it('corte $250 + tratamiento $400 con anticipo de $400 pagado → $250 en la cita', () => {
+    expect(
+      saldoEnLaCitaConAnticipo({ precios: [D(250), D(400)], extras: [], personas: 1, depositAmount: D(400), depositStatus: 'PAID' }),
+    ).toBe(250)
+  })
+  it('con extras (precio × cantidad) y 2 personas', () => {
+    expect(
+      saldoEnLaCitaConAnticipo({
+        precios: [D(250)],
+        extras: [{ price: D(50), quantity: 2 }],
+        personas: 2,
+        depositAmount: D(100),
+        depositStatus: 'PENDING',
+      }),
+    ).toBe(600)
+  })
+  it('todo pagado → $0; sin anticipo en línea (o vencido) → null, la página no enseña nada nuevo', () => {
+    expect(saldoEnLaCitaConAnticipo({ precios: [D(400)], extras: [], personas: 1, depositAmount: D(400), depositStatus: 'PAID' })).toBe(0)
+    expect(saldoEnLaCitaConAnticipo({ precios: [D(400)], extras: [], personas: 1, depositAmount: null, depositStatus: null })).toBeNull()
+    expect(
+      saldoEnLaCitaConAnticipo({ precios: [D(400)], extras: [], personas: 1, depositAmount: D(400), depositStatus: 'EXPIRED' }),
+    ).toBeNull()
   })
 })
