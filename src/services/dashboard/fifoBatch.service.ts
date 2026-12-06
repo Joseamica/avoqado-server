@@ -43,6 +43,95 @@ export function pagarDeudaAlEntrar(
 }
 
 /**
+ * El costo del insumo después de una ENTRADA con costo (compra o traslado): una sola regla para las dos (hz:a66e7173:D10). Es el
+ * promedio ponderado de lo que hay (el AVCO de Odoo): lo que había, a su costo, más `valorQueQueda` (lo que entró y no se fue a
+ * pagar una deuda, a su costo), entre el saldo nuevo. Un saldo negativo antes de entrar no tiene valor: lo que lo cubrió ya salió
+ * en una venta (sin esto, −2 a $10 + 3 a $4 daba −$8). Sin saldo positivo después: con deuda, se queda el de antes; sin deuda
+ * (todo entró a un lote retenido, D2), `costoDeLoQueLlega`, para no valuar en $0 lo retenido al liberarlo (Codex r1 y r2 de D2).
+ */
+export function costoPromedioAlEntrar(
+  saldoAntes: Prisma.Decimal | number,
+  costoAntes: Prisma.Decimal | number,
+  valorQueQueda: Prisma.Decimal | number,
+  saldoDespues: Prisma.Decimal | number,
+  costoDeLoQueLlega: Prisma.Decimal | number,
+): Decimal {
+  const antes = new Decimal(saldoAntes)
+  const despues = new Decimal(saldoDespues)
+  const habia = Decimal.max(antes, 0)
+  // Lo que había sin costo ($0: regalo o costo nunca capturado) no entra al promedio, igual que una compra a $0: el costo sale
+  // sólo de lo que llegó (decisión del founder, 5-dic).
+  const sinCosto = costoAntes == null || !new Decimal(costoAntes).greaterThan(0)
+  if (despues.greaterThan(0)) {
+    if (!sinCosto) return habia.mul(costoAntes).add(valorQueQueda).div(despues)
+    const llego = despues.sub(habia)
+    return llego.greaterThan(0) ? new Decimal(valorQueQueda).div(llego) : new Decimal(costoDeLoQueLlega)
+  }
+  return antes.lessThan(0) && !sinCosto ? new Decimal(costoAntes) : new Decimal(costoDeLoQueLlega)
+}
+
+/**
+ * El precio de un renglón de compra por unidad del insumo (hz:a66e7173:D10): con presentación, precio ÷ factor (el factor ya está
+ * en la unidad del insumo); en otra unidad, precio ÷ cuánto insumo trae una unidad de compra. Es una conversión del PRECIO, sin
+ * pasar por cantidades redondeadas, así que los dos caminos de recepción dan el mismo número (Codex r1 #2 y r2 #2).
+ * `null` si la conversión no da un factor positivo (°F → °C): un costo así no se escribe (Codex r2 #6).
+ */
+export function costoDeCompraPorUnidadDelInsumo(
+  renglon: { unit: Unit; unitPrice: Prisma.Decimal; presentationFactor: Prisma.Decimal | null },
+  unidadDelInsumo: Unit,
+): Decimal | null {
+  const precio = new Decimal(renglon.unitPrice)
+  const factor = renglon.presentationFactor
+    ? new Decimal(renglon.presentationFactor)
+    : renglon.unit === unidadDelInsumo
+      ? new Decimal(1)
+      : new Decimal(convertUnit(1, renglon.unit, unidadDelInsumo))
+  return factor.isFinite() && factor.greaterThan(0) ? precio.div(factor) : null
+}
+
+/**
+ * Lo que una compra recibida le hace al costo del insumo (hz:a66e7173:D10), para que quien la recibe lo escriba en el MISMO
+ * `update` que sube el saldo. Se llama ANTES de subir el saldo y con el insumo bloqueado (lo relee aquí `FOR UPDATE`).
+ *  - El costo nuevo es `costoPromedioAlEntrar` sobre el costo VIGENTE (`costPerUnit`, el que leen recetas, valuación y
+ *    DASHBOARD), la misma regla del traslado, y se escribe en `costPerUnit` y en `avgCostPerUnit`. Nunca parte del
+ *    `avgCostPerUnit` guardado: en producción hay insumos con ese campo descompuesto (medido el 5-dic), y así se corrige solo.
+ *  - El último precio de compra no se pierde: queda en el renglón de la orden y en el lote.
+ *  - Una compra a $0 (regalo del proveedor o precio sin capturar) sube la existencia pero no cambia el costo.
+ * Bajar lo recibido (Dañado, No recibido, recibir menos) NO lo llama: como en Odoo, una devolución al proveedor no recalcula el
+ * costo.
+ */
+export async function costoAlRecibirCompraEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  rawMaterialId: string,
+  entranteEnUnidadDelInsumo: Prisma.Decimal,
+  costoPorUnidadDelInsumo: Prisma.Decimal,
+): Promise<{ costPerUnit?: Decimal; avgCostPerUnit?: Decimal }> {
+  const costoReal = new Decimal(costoPorUnidadDelInsumo)
+  if (!costoReal.greaterThan(0)) return {}
+  const filas = await tx.$queryRaw<Array<{ currentStock: Prisma.Decimal; costPerUnit: Prisma.Decimal }>>`
+    SELECT "currentStock", "costPerUnit"
+    FROM "RawMaterial"
+    WHERE id = ${rawMaterialId} AND "venueId" = ${venueId}
+    FOR UPDATE
+  `
+  const fila = filas?.[0]
+  if (!fila) return {}
+  // Lo que entra, con los 3 decimales del saldo: así queda en la base (Codex r1 #3). Si ahí es 0, no entró nada (r2 #5).
+  const entrante = new Decimal(entranteEnUnidadDelInsumo).toDecimalPlaces(3)
+  if (!entrante.greaterThan(0)) return {}
+  const saldo = new Decimal(fila.currentStock)
+  const { quedaEnLote } = pagarDeudaAlEntrar(saldo, entrante)
+  // Se redondea UNA vez, al final, a los 4 decimales de la columna.
+  const costo = costoPromedioAlEntrar(saldo, fila.costPerUnit, quedaEnLote.mul(costoReal), saldo.add(entrante), costoReal).toDecimalPlaces(
+    4,
+  )
+  // Un costo que en 4 decimales es 0 no se puede guardar, y una compra PAGADA no es un regalo: no se toca (Codex r1 #4).
+  if (!costo.greaterThan(0)) return {}
+  return { costPerUnit: costo, avgCostPerUnit: costo }
+}
+
+/**
  * El saldo del insumo bajo candado de fila (`SELECT … FOR UPDATE`) dentro de la transacción de quien llama, para decidir
  * cuánto paga una entrada (`pagarDeudaAlEntrar`) con el saldo de verdad y ANTES de que quien llama lo suba. Sólo toma el
  * candado del insumo: quien entra no bloquea lotes existentes, así que no arma un ciclo con la venta (que bloquea lotes

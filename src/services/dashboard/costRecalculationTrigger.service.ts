@@ -5,6 +5,8 @@ import { Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { calculateRecipeCostV1, RecipeCostCalculationError } from './recipe-cost-calculator'
 import logger from '@/config/logger'
+import { retry } from '@/utils/retry'
+import { esErrorTransitorio } from '@/services/shared/erroresTransitorios'
 
 /**
  * Cost Recalculation Trigger Service
@@ -417,4 +419,54 @@ export async function previewCostChange(rawMaterialId: string, proposedNewCost: 
       ok: preview.filter(p => p.recommendation === 'OK').length,
     },
   }
+}
+
+const RECETAS_POR_PAGINA = 200
+
+/**
+ * Recalcula el costo guardado (`Recipe.totalCost`) de las recetas del negocio que usan alguno de esos insumos (hz:a66e7173:D10).
+ * Lo llaman la compra recibida y el traslado DESPUÉS de su commit, como la bitácora: dentro, los candados de las recetas
+ * irían después del insumo, al revés que editar un insumo en el panel. Cada receta usa `recalculateRecipeCost`, con sus propios
+ * candados. Lo ya vendido no se toca. Una receta que falla se registra y no frena a las demás.
+ */
+/**
+ * Un fallo pasajero (bloqueo mutuo, serialización, conexión) no deja la receta con el costo viejo: 2 reintentos con espera
+ * (Codex r3 #10). Un error permanente (renglón inválido, 422) no se reintenta: retrasaría a las recetas sanas (Codex r4 #3).
+ */
+const conReintentos = <T>(hacer: () => Promise<T>, context: string) =>
+  retry(hacer, { retries: 2, initialDelay: 300, context, shouldRetry: esErrorTransitorio })
+
+export async function recalcularRecetasDeInsumos(venueId: string, rawMaterialIds: readonly string[]): Promise<void> {
+  const ids = [...new Set(rawMaterialIds)]
+  if (ids.length === 0) return
+  let cursor: string | undefined
+  do {
+    const desde = cursor
+    const pagina = await conReintentos(
+      () =>
+        prisma.recipe.findMany({
+          where: { product: { venueId }, lines: { some: { rawMaterialId: { in: ids } } } },
+          select: { id: true },
+          orderBy: { id: 'asc' },
+          take: RECETAS_POR_PAGINA,
+          ...(desde ? { cursor: { id: desde }, skip: 1 } : {}),
+        }),
+      'recetas.paginaTrasEntrada',
+    )
+    for (const { id } of pagina) {
+      try {
+        await conReintentos(() => recalculateRecipeCost(id), 'recetas.recalcularTrasEntrada')
+      } catch (error) {
+        logger.error(`No se pudo recalcular el costo de la receta ${id} tras una entrada de insumos`, { venueId, error })
+      }
+    }
+    cursor = pagina.length === RECETAS_POR_PAGINA ? pagina[pagina.length - 1].id : undefined
+  } while (cursor)
+}
+
+/** Igual, sin esperar y sin lanzar nunca: quien llama ya confirmó su entrada y no debe fallar por esto. */
+export function recalcularRecetasDeInsumosSinEsperar(venueId: string, rawMaterialIds: readonly string[]): void {
+  recalcularRecetasDeInsumos(venueId, rawMaterialIds).catch(error =>
+    logger.error('No se pudieron recalcular las recetas tras una entrada de insumos', { venueId, error }),
+  )
 }

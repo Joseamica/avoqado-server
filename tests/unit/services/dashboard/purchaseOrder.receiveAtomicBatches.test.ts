@@ -220,4 +220,45 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
       }),
     )
   })
+
+  it('💰 POST /receive mueve el costo del insumo en el MISMO update del saldo (hz:a66e7173:D10)', async () => {
+    // 100 g a $0.02 antes; la orden trae $0.03 por gramo.
+    prismaMock.$queryRaw.mockResolvedValue([{ currentStock: new Decimal(100), costPerUnit: new Decimal('0.02') }] as any)
+    const orden = mockOrder()
+    orden.items[0].unitPrice = new Decimal('0.03')
+    prismaMock.purchaseOrder.findFirst.mockResolvedValue(orden)
+    prismaMock.rawMaterial.update.mockResolvedValue({ ...mockRawMaterial(), currentStock: new Decimal(150) })
+
+    await receive()
+
+    const { data } = prismaMock.rawMaterial.update.mock.calls[0][0] as any
+    expect(data.currentStock.increment.toString()).toBe('50')
+    // El costo es el promedio, en los dos campos: (100 × 0.02 + 50 × 0.03) / 150 = 0.02333…
+    expect(data.costPerUnit.toString()).toBe('0.0233')
+    expect(data.avgCostPerUnit.toString()).toBe('0.0233')
+  })
+
+  // Codex r2 #2: el lote guarda su costo con 4 decimales; el insumo se calcula con el precio de la orden, sin ese redondeo.
+  it('POST /receive usa el precio de la orden por unidad del insumo, no el costo ya redondeado del lote', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([{ currentStock: new Decimal(1000), costPerUnit: new Decimal('0.0054') }] as any)
+    const orden = mockOrder()
+    orden.items[0].unit = 'KILOGRAM' as any
+    orden.items[0].unitPrice = new Decimal('5.49') as any
+    orden.items[0].rawMaterial = { ...mockRawMaterial(), unit: 'GRAM' } as any
+    prismaMock.purchaseOrder.findFirst.mockResolvedValue(orden)
+    ;(crearLoteEnTx as jest.Mock).mockResolvedValue({ id: 'batch-1', batchNumber: 'B-1', costPerUnit: new Decimal('0.0055') })
+    prismaMock.rawMaterial.update.mockResolvedValue({ ...mockRawMaterial(), currentStock: new Decimal(2000) })
+
+    await receivePurchaseOrder(
+      VENUE_ID,
+      PO_ID,
+      { receivedDate: '2026-10-30T18:00:00.000Z', items: [{ purchaseOrderItemId: 'poi-1', quantityReceived: 1 }] } as any,
+      STAFF_ID,
+    )
+
+    const { data } = prismaMock.rawMaterial.update.mock.calls[0][0] as any
+    // (1000 × 0.0054 + 1000 × 0.00549) / 2000 = 0.005445 → 0.0054, no (5.4 + 5.5) / 2000 = 0.00545 → 0.0055
+    expect(data.costPerUnit.toString()).toBe('0.0054')
+    expect(data.avgCostPerUnit.toString()).toBe('0.0054')
+  })
 })
