@@ -24,6 +24,7 @@ import { applyPromotionToOrder, removePromotionFromOrder } from '@/services/prom
 import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
 import { addAreaTicketItems, openAreaTicket } from '@/services/mobile/areaTicket.mobile.service'
 import { buildAreaTicketCode } from '@/lib/areaTicketCode'
 import * as featureAccess from '@/middlewares/checkFeatureAccess.middleware'
@@ -1259,6 +1260,48 @@ describe('the sync reducer classifies the locked writers as before', () => {
     })
     expect(await filas()).toBe(1)
     expect(await usos()).toBe(usosAntes + 1)
+  })
+
+  // hz:6d7988af:D3 (Codex r1 #1): la TPV aplica en línea, por su propia ruta, un descuento POR PRODUCTO; se pierde la respuesta y lo
+  // reenvía por la cola. Antes: rechazo del alcance («Solo descuentos de orden…») → franja. Ahora ACKED, sin fila ni bitácora nuevas.
+  it('el reenvío por la cola de un descuento por producto que la TPV YA aplicó es ACKED, sin fila nueva', async () => {
+    const o = await newOrder()
+    const itemId = (
+      await prisma.discount.create({
+        data: { venueId, name: 'Diez en plato', type: 'PERCENTAGE', value: 10, scope: 'ITEM', targetItemIds: [productA] },
+      })
+    ).id
+    const sv = await prisma.staffVenue.findFirstOrThrow({ where: { venueId, staffId }, select: { id: true } })
+    const filas = () => prisma.orderDiscount.count({ where: { orderId: o.id, discountId: itemId } })
+    const aplicado = await applyPredefinedDiscount(venueId, o.id, itemId, sv.id) // la respuesta "se pierde"
+    expect(aplicado).toMatchObject({ success: true })
+    expect(await filas()).toBe(1)
+    const despuesDelPost = await state(o)
+    const audit = jest.spyOn(activityLog, 'logAction')
+    const auditAntes = audit.mock.calls.length
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId: itemId } })
+
+    expect(acks).toEqual([{ id, status: 'ACKED', result: { orderId: o.id, version: expect.any(Number) } }])
+    expect(await filas()).toBe(1)
+    expect(await state(o)).toEqual(despuesDelPost)
+    expect(audit.mock.calls).toHaveLength(auditAntes)
+  })
+
+  // hz:6d7988af:D3 (Codex r1 #2): la fila del descuento quedó en $0 (el recálculo la dejó sin nada que descontar). Un toque más no
+  // rebaja nada: el reenvío sigue en revisión, como antes del arreglo, y no escribe nada.
+  it('el reenvío de un descuento cuya fila quedó en $0 sigue REJECTED («ya aplicado»), sin escribir nada', async () => {
+    const o = await newOrder()
+    await prisma.orderDiscount.create({ data: { orderId: o.id, discountId, type: 'PERCENTAGE', name: 'Diez', value: 10, amount: 0 } })
+    const before = await state(o)
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId } })
+
+    expect(acks).toEqual([expect.objectContaining({ id, status: 'REJECTED', message: 'Ese descuento ya está aplicado a la cuenta' })])
+    expect(await persisted(id)).toMatchObject({ status: 'REJECTED' })
+    expect(await state(o)).toEqual(before)
   })
 
   it('a lock wait that outlives the writer transaction is RETRY: not persisted and nothing written', async () => {
