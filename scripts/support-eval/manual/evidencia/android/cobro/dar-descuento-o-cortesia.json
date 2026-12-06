@@ -451,7 +451,7 @@
     {
       "ruta": "Problema compra mínima en Cobrar (D19): con una versión anterior del POS, al cobrar «El descuento \"…\" requiere una compra mínima de $…; la venta va en $…» antes de crear la venta; lo cobrado sin conexión (cola) no se rechaza",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2103
+      "linea": 2109
     }
   ],
   "aparato": {
