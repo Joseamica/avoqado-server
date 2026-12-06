@@ -1,9 +1,10 @@
 /**
  * Varias cajas (hz:de3ca3e4:D1, Task 11, D-M12): la migración de datos que da «Administrar cajas» (`cash-registers:manage`) a las
- * filas GUARDADAS de GERENTE, ADMINISTRADOR y DUEÑO, heredadas y exactas, contra Postgres real.
+ * filas GUARDADAS de GERENTE, ADMINISTRADOR y DUEÑO, contra Postgres real.
  *  - un GERENTE con lista exacta lo recibe (y el lector único se lo concede); una segunda corrida no lo duplica;
- *  - un puesto que el dueño dejó SIN permisos no lo recibe, ni otro puesto (CAJERO);
- *  - una fila heredada lo tiene explícito.
+ *  - un puesto que el dueño dejó SIN permisos no lo recibe, ni otro puesto (CAJERO); un comodín que ya lo cubre no se toca.
+ * Desde «Permisos como Square» f3c (CHECK `VenueRolePermission_exactSince_not_null`) ya no existen filas heredadas: todas las filas
+ * de estas pruebas son listas exactas. La rama heredada del UPDATE queda para las bases que corrieron esta migración antes del CHECK.
  * Todo corre en una transacción que se deshace: no deja filas cambiadas en la base.
  * Correr (base desechable, nunca av-db-25): por avq-verify, en la nube, con el comando de integración del CI.
  */
@@ -70,11 +71,11 @@ async function deshacer<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Pr
   throw new Error('inalcanzable')
 }
 
-it('da el permiso a GERENTE/ADMIN/DUEÑO guardados (heredados y exactos), respeta «sin permisos» y es idempotente', async () => {
+it('da el permiso a GERENTE/ADMIN/DUEÑO guardados, respeta «sin permisos» y un comodín, y es idempotente', async () => {
   const ahora = new Date()
   const filas = [
     { role: StaffRole.MANAGER, exactPermissions: ['shifts:read', 'tpv:read'], exactSince: ahora, permissions: [] as string[] },
-    { role: StaffRole.ADMIN, exactPermissions: [], exactSince: null, permissions: ['reports:read'] },
+    { role: StaffRole.ADMIN, exactPermissions: ['reports:read', '*:*'], exactSince: ahora, permissions: [] as string[] },
     { role: StaffRole.OWNER, exactPermissions: [SIN_PERMISOS], exactSince: ahora, permissions: [] as string[] },
     { role: StaffRole.CASHIER, exactPermissions: ['shifts:read', 'shifts:update'], exactSince: ahora, permissions: [] as string[] },
   ]
@@ -94,8 +95,8 @@ it('da el permiso a GERENTE/ADMIN/DUEÑO guardados (heredados y exactos), respet
   // GERENTE con lista exacta: lo recibe y el lector único se lo concede.
   expect(de(primera, StaffRole.MANAGER).exactPermissions).toEqual(['shifts:read', 'tpv:read', PERMISO])
   expect(filaConcede(StaffRole.MANAGER, de(primera, StaffRole.MANAGER), PERMISO)).toBe(true)
-  // ADMIN heredado: explícito en `permissions` (y de fábrica ya lo tenía).
-  expect(de(primera, StaffRole.ADMIN).permissions).toEqual(['reports:read', PERMISO])
+  // ADMIN con el comodín de todo: ya lo cubre; su lista no se toca.
+  expect(de(primera, StaffRole.ADMIN).exactPermissions).toEqual(['reports:read', '*:*'])
   expect(filaConcede(StaffRole.ADMIN, de(primera, StaffRole.ADMIN), PERMISO)).toBe(true)
   // DUEÑO que se dejó sin permisos: esa decisión no se pisa.
   expect(de(primera, StaffRole.OWNER).exactPermissions).toEqual([SIN_PERMISOS])
@@ -161,12 +162,12 @@ it('no se cruza con «Guardar» del editor de roles: espera a que termine y el p
 
 // Codex vc-codigo-r2 #3: «Administrar cajas» sólo se usa en la ficha del aparato, que pide «Ver aparatos» (`tpv:read`). La migración no
 // crea un puesto con «Administrar cajas» que no puede abrir esa ficha: en una lista EXACTA sólo lo da donde el puesto ya ve los aparatos
-// (lo que el editor prende junto, `DEPENDENCIAS_DEL_EDITOR`). Una fila HEREDADA de GERENTE/ADMIN/DUEÑO siempre ve los aparatos (quitar
-// «Ver aparatos» ahí no muerde: lo revive la fábrica por dependencias, y la sesión del panel ni lo lee), así que ahí no cambia nada.
+// (lo que el editor prende junto, `DEPENDENCIAS_DEL_EDITOR`), también por un comodín de lectura, y no lo repite si un comodín de cajas
+// ya lo cubre.
 it('sólo da «Administrar cajas» a puestos que ya pueden abrir la ficha del aparato («Ver aparatos»)', async () => {
   const ahora = new Date()
   const venues: Record<string, string> = {}
-  for (const k of ['sinVer', 'comodin', 'heredadaSinVer', 'heredadaConVer']) {
+  for (const k of ['sinVer', 'comodin', 'lecturaComodin', 'cajasComodin']) {
     venues[k] = (
       await prisma.venue.create({ data: { name: `itest-cajas-${k}-${sello}`, slug: `itest-cajas-${k}-${sello}`, organizationId: orgId } })
     ).id
@@ -176,21 +177,20 @@ it('sólo da «Administrar cajas» a puestos que ya pueden abrir la ficha del ap
     { venueId: venues.sinVer, role: StaffRole.MANAGER, exactPermissions: ['shifts:read'], exactSince: ahora, permissions: [] as string[] },
     // GERENTE exacto con el comodín de aparatos: sí ve la ficha.
     { venueId: venues.comodin, role: StaffRole.MANAGER, exactPermissions: ['tpv:*'], exactSince: ahora, permissions: [] as string[] },
-    // GERENTE heredado al que el dueño le «quitó» «Ver aparatos» (no muerde en una fila heredada).
+    // GERENTE exacto que ve todo lo de lectura (`*:read` cubre «Ver aparatos»).
     {
-      venueId: venues.heredadaSinVer,
+      venueId: venues.lecturaComodin,
       role: StaffRole.MANAGER,
-      exactPermissions: [] as string[],
-      exactSince: null,
+      exactPermissions: ['*:read'],
+      exactSince: ahora,
       permissions: [] as string[],
-      deniedPermissions: ['tpv:read'],
     },
-    // GERENTE heredado que sí ve los aparatos (de fábrica).
+    // GERENTE exacto con el comodín de cajas: ya lo tiene; no se repite.
     {
-      venueId: venues.heredadaConVer,
+      venueId: venues.cajasComodin,
       role: StaffRole.MANAGER,
-      exactPermissions: [] as string[],
-      exactSince: null,
+      exactPermissions: ['tpv:read', 'cash-registers:*'],
+      exactSince: ahora,
       permissions: [] as string[],
     },
   ]
@@ -213,9 +213,9 @@ it('sólo da «Administrar cajas» a puestos que ya pueden abrir la ficha del ap
   expect(filaConcede(StaffRole.MANAGER, de('sinVer'), PERMISO)).toBe(false)
   expect(de('comodin').exactPermissions).toEqual(['tpv:*', PERMISO])
   expect(filaConcede(StaffRole.MANAGER, de('comodin'), PERMISO)).toBe(true)
-  expect(filaConcede(StaffRole.MANAGER, de('heredadaSinVer'), 'tpv:read')).toBe(true)
-  expect(de('heredadaSinVer').permissions).toEqual([PERMISO])
-  expect(de('heredadaConVer').permissions).toEqual([PERMISO])
-  expect(filaConcede(StaffRole.MANAGER, de('heredadaConVer'), PERMISO)).toBe(true)
+  expect(de('lecturaComodin').exactPermissions).toEqual(['*:read', PERMISO])
+  expect(filaConcede(StaffRole.MANAGER, de('lecturaComodin'), PERMISO)).toBe(true)
+  expect(de('cajasComodin').exactPermissions).toEqual(['tpv:read', 'cash-registers:*'])
+  expect(filaConcede(StaffRole.MANAGER, de('cajasComodin'), PERMISO)).toBe(true)
   expect(tocadasEnLaSegunda).toBe(0)
 })
