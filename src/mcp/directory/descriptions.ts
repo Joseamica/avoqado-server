@@ -295,7 +295,7 @@ export const DIRECTORY_DESCRIPTIONS: Record<string, string> = {
   create_modifier_group:
     'Creates a modifier group in a branch (for example extras or cooking point) with its options, each with a name and optional extra price, and whether a selection is required, multiple selections are allowed and the minimum and maximum selections. Applies immediately; the group is attached to products separately. Requires menu:create.',
   undo_check_in:
-    'Reverts a check-in recorded by mistake on a reservation, identified by confirmation code, returning it to its previous status from its status log; an order opened by the check-in stays open. Refused when any order of the reservation already has a completed payment. Applies immediately. Requires reservations:update and the reservations feature.',
+    'Reverts a check-in recorded by mistake on a reservation, identified by confirmation code, returning it to its previous status from its status log; an order opened by the check-in stays open. Refused when any order of the reservation already has a completed payment. If the check-in earned a stamp-card stamp, that stamp is removed with the same rule as a refund. Refused while a reward that would lose that stamp is applied to an unpaid order. Applies immediately. Requires reservations:update and the reservations feature.',
   set_staff_schedule:
     'Replaces the weekly schedule and date exceptions of one professional (staff membership id) in a branch. Two steps: without confirm it returns the current and proposed schedule and a confirmation token; the schedule is saved only on a second call with confirm:true and that token. Requires teams:update and the reservations feature.',
   set_service_staff:
