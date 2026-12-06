@@ -4491,6 +4491,56 @@ describe('rescheduleAppointmentReservation', () => {
       )
     })
   })
+
+  // hz:cf6cbc51:D2 (deuda 2026-12-06, Codex r1 #6): la cita pagada con créditos de un paquete normal cobró sus lugares al
+  // reservar. Cambiarle las personas desde el panel o el MCP no ajustaba el canje: de 2 a 3 quedaba el cobro de 2 (una persona
+  // gratis); de 2 a 1 no devolvía nada. Como el Ilimitado: se frena con su porqué y no se escribe nada.
+  describe('D2 · personas de una reserva pagada con paquete', () => {
+    const TEXTO =
+      'Esta reserva se pagó con créditos de un paquete por 2 personas: no se le puede cambiar el número de personas. Para sumar a alguien, agenda otra reserva; para quitar a alguien, cancélala y vuelve a agendarla.'
+
+    beforeEach(() => {
+      jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity({ partySize: 2 }))
+      prismaMock.reservation.findFirst.mockResolvedValue(makeAppt({ partySize: 2 }) as any)
+      prismaMock.$queryRaw.mockResolvedValue([] as any)
+      prismaMock.product.findFirst.mockResolvedValue({ id: 'product-1', type: 'APPOINTMENTS_SERVICE', eventCapacity: null } as any)
+    })
+
+    it.each([3, 1])('con 2 créditos canjeados, de 2 a %s personas → no se puede, con su porqué, y no escribe nada', async personas => {
+      prismaMock.creditTransaction.aggregate.mockResolvedValue({ _sum: { quantity: -2 } } as any)
+      await expect(
+        updateReservation(VENUE, 'res-appt-1', { partySize: personas }, { writeOrigin: 'DASHBOARD' }, 'staff-1'),
+      ).rejects.toMatchObject({ code: 'CREDIT_PACK_PARTY_SIZE_LOCKED', message: TEXTO })
+      expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+      expect(prismaMock.creditTransaction.aggregate).toHaveBeenCalledWith({
+        where: { venueId: VENUE, reservationId: 'res-appt-1', type: { in: ['REDEEM', 'REFUND'] } },
+        _sum: { quantity: true },
+      })
+    })
+
+    it('el MCP recibe el mismo freno', async () => {
+      prismaMock.creditTransaction.aggregate.mockResolvedValue({ _sum: { quantity: -2 } } as any)
+      await expect(updateReservation(VENUE, 'res-appt-1', { partySize: 3 }, { writeOrigin: 'MCP' }, 'staff-1')).rejects.toMatchObject({
+        code: 'CREDIT_PACK_PARTY_SIZE_LOCKED',
+      })
+    })
+
+    // Regresiones: lo que hoy funciona sigue igual.
+    it('reenviar las mismas personas (un formulario que manda todo) no es cambiarlas: ni consulta el canje', async () => {
+      await updateReservation(VENUE, 'res-appt-1', { partySize: 2, specialRequests: 'Ventana' }, { writeOrigin: 'DASHBOARD' }, 'staff-1')
+      expect(prismaMock.creditTransaction.aggregate).not.toHaveBeenCalled()
+      expect(prismaMock.reservation.update).toHaveBeenCalled()
+    })
+
+    it.each([
+      ['sin canjes', null],
+      ['con el canje ya devuelto (canje + devolución = 0)', 0],
+    ])('%s, cambiar las personas sigue funcionando', async (_caso, suma) => {
+      prismaMock.creditTransaction.aggregate.mockResolvedValue({ _sum: { quantity: suma } } as any)
+      await updateReservation(VENUE, 'res-appt-1', { partySize: 3 }, { writeOrigin: 'DASHBOARD' }, 'staff-1')
+      expect(prismaMock.reservation.update).toHaveBeenCalled()
+    })
+  })
 })
 
 describe('countAppointmentOccupancy — reschedule self-exclusion', () => {

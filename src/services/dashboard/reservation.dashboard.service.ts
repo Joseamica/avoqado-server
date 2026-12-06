@@ -1640,6 +1640,22 @@ export async function updateReservation(
       }
     }
 
+    // hz:cf6cbc51:D2: los créditos de un paquete se cobran por persona al reservar. Cambiar las personas aquí no ajusta el
+    // canje (de 2 a 3 quedaba una persona gratis; de 2 a 1 no se devolvía nada): como con el Ilimitado, se frena con su porqué.
+    // La suma de canjes y devoluciones de ESTA reserva dice si todavía tiene créditos puestos.
+    if (newPartySize !== reservation.partySize) {
+      const canje = await tx.creditTransaction.aggregate({
+        where: { venueId, reservationId, type: { in: ['REDEEM', 'REFUND'] } },
+        _sum: { quantity: true },
+      })
+      if ((canje?._sum.quantity ?? 0) < 0) {
+        throw new BadRequestError(
+          `Esta reserva se pagó con créditos de un paquete por ${reservation.partySize} ${reservation.partySize === 1 ? 'persona' : 'personas'}: no se le puede cambiar el número de personas. Para sumar a alguien, agenda otra reserva; para quitar a alguien, cancélala y vuelve a agendarla.`,
+          'CREDIT_PACK_PARTY_SIZE_LOCKED',
+        )
+      }
+    }
+
     const { product } = await validateResourceOwnership(tx, venueId, {
       tableId: newTableId,
       productId: newProductId,
