@@ -59,7 +59,7 @@ const MEDIODIA = fromZonedTime(`${formatInTimeZone(new Date(), TZ, 'yyyy-MM-dd')
 
 describe('pedir sin caja prendida · «Ya llegó» con la tienda y los candados reales (integration, real DB)', () => {
   const m = mundoYaLlego({ clave: 'tienda', planSimulado: false, exento: true })
-  const { guardado, convertir, sinEscribir, clienta, cupon, automatico } = m
+  const { guardado, convertir, cerradoSinConvertir, clienta, cupon, automatico } = m
   let seq = 0
   const llave = () => `yallego-tienda-${m.RUN}-${++seq}-`.padEnd(40, 'x')
 
@@ -184,19 +184,29 @@ describe('pedir sin caja prendida · «Ya llegó» con la tienda y los candados 
     expect(await sinPagar()).toBe(60)
   })
 
-  it('los lanzadores reales: sin plan ⇒ NO_SE_PUEDE_CONVERTIR (PLAN); negocio suspendido ⇒ NO_SE_PUEDE_CONVERTIR (NEGOCIO_INACTIVO); sin escribir', async () => {
-    const g = await guardado()
+  it('los lanzadores reales: sin plan ⇒ NO_SE_PUEDE_CONVERTIR (PLAN); negocio suspendido ⇒ NO_SE_PUEDE_CONVERTIR (NEGOCIO_INACTIVO); cada uno cierra su guardado', async () => {
+    const sinPlan = await guardado()
+    const suspendido = await guardado()
+    const dePlan = { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN' }
     try {
       await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: false } })
-      expect(await convertir(g.id)).toMatchObject({ outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN' })
-      await sinEscribir(g)
+      expect(await convertir(sinPlan.id)).toEqual({ ...dePlan, folio: sinPlan.folio })
+      await cerradoSinConvertir(sinPlan, dePlan)
       await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: true, status: 'SUSPENDED' } })
-      expect(await convertir(g.id)).toMatchObject({ outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'NEGOCIO_INACTIVO' })
-      await sinEscribir(g)
+      expect(await convertir(suspendido.id)).toEqual({
+        outcome: 'NO_SE_PUEDE_CONVERTIR',
+        motivo: 'NEGOCIO_INACTIVO',
+        folio: suspendido.folio,
+      })
+      await cerradoSinConvertir(suspendido, { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'NEGOCIO_INACTIVO' })
+      // Lo escrito manda: el de plan, repetido con el negocio suspendido, sigue diciendo PLAN.
+      expect(await convertir(sinPlan.id)).toEqual({ ...dePlan, folio: sinPlan.folio })
     } finally {
       await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: true, status: 'ONBOARDING' } })
     }
-    // De vuelta con plan y operativo, el mismo guardado convierte.
-    expect(await convertir(g.id)).toMatchObject({ outcome: 'OK' })
+    // De vuelta con plan y operativo: el cerrado sigue cerrado con lo que contestó (nadie lo convierte) y uno nuevo sí convierte.
+    expect(await convertir(sinPlan.id)).toEqual({ ...dePlan, folio: sinPlan.folio })
+    await cerradoSinConvertir(sinPlan, dePlan)
+    expect(await convertir((await guardado()).id)).toMatchObject({ outcome: 'OK' })
   })
 })

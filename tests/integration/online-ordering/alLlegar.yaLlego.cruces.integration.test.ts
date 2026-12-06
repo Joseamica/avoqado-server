@@ -3,11 +3,14 @@
  * Integration (REAL DB) — pedir sin caja prendida, piezas 4b y 4c1: «Ya llegó» y sus cruces. Los candados reales (llave `guardado:<id>`
  * → admisión → `FOR UPDATE`) cruzados de verdad (dos cajas a la vez, contra cancelar, un desenlace de error contra una conversión), la
  * transacción que se revierte, y el `CAMBIO_DE_TOTAL` cuando otra caja gasta un beneficio o convierte entre el intento real y la prueba,
- * vuelta por vuelta. Los espías de `$transaction` esperan antes a que no quede trabajo en segundo plano (`postingsQuietos`), así que no
+ * vuelta por vuelta. Rumbo A: «cóbralo como venta nueva» cierra el guardado bajo su candado y quien llegue después (otra caja que cotizó
+ * antes, o la misma que repite) oye lo escrito, nunca crea la cuenta. Los espías de `$transaction` esperan antes a que no quede trabajo en segundo plano (`postingsQuietos`), así que no
  * dependen del orden de las pruebas ni del reloj. El negocio de prueba y los ayudantes: `alLlegar.mundo.ts`.
  */
 import { assertOrderingPlan } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
+import { cancelarGuardado } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import * as orderService from '@/services/online-ordering/order.service'
 import prisma from '@/utils/prismaClient'
 import { mundoYaLlego, planPerdido } from './alLlegar.mundo'
 
@@ -60,6 +63,7 @@ describe('pedir sin caja prendida · «Ya llegó»: cruces y transacciones (inte
     llegadas,
     totalDe,
     sinEscribir,
+    cerradoSinConvertir,
     cancelar,
     cruce,
     postingsQuietos,
@@ -89,9 +93,9 @@ describe('pedir sin caja prendida · «Ya llegó»: cruces y transacciones (inte
     expect(bitacora).toEqual([{ staffId: m.cajeraA }])
   })
 
-  it('un desenlace de error se relee bajo el candado: si otra caja ya lo convirtió, gana YA_LLEGO', async () => {
+  it('un desenlace de error contra una conversión: si otra caja ya lo convirtió, gana YA_LLEGO y no se cierra nada', async () => {
     const g = await guardado()
-    // B leyó el guardado vivo (A aún no confirma) y su plan ya no está: sin releer contestaría NO_SE_PUEDE_CONVERTIR.
+    // B leyó el guardado vivo (A aún no confirma) y su plan ya no está: bajo el candado ve que ya llegó y no lo cierra.
     const [ra, rb] = await cruce(
       () => convertir(g.id),
       () => convertir(g.id, { staffId: m.cajeraB }),
@@ -100,6 +104,13 @@ describe('pedir sin caja prendida · «Ya llegó»: cruces y transacciones (inte
     )
     expect(ra).toMatchObject({ outcome: 'OK' })
     expect(rb).toEqual({ outcome: 'YA_LLEGO', orderId: ra.orderId, folio: g.folio, estadoFolio: 'POR_PAGAR' })
+    expect(await prisma.onlineOrderGuardado.findUniqueOrThrow({ where: { id: g.id } })).toMatchObject({
+      status: 'LLEGO',
+      desenlaceDeCierre: null,
+    })
+    expect(
+      await prisma.activityLog.count({ where: { venueId: m.venueId, entityId: g.id, action: 'ONLINE_ORDER_CLOSED_NOT_CONVERTIBLE' } }),
+    ).toBe(0)
   })
 
   it('ya llegó contra cancelar, cancelar primero: «Ya llegó» espera la fila y contesta CANCELADO sin escribir nada', async () => {
@@ -239,5 +250,76 @@ describe('pedir sin caja prendida · «Ya llegó»: cruces y transacciones (inte
       await prisma.product.update({ where: { id: m.productoP }, data: { price: 100 } })
     }
     await sinEscribir(g)
+  })
+
+  // Rumbo A: el primero que toma el candado decide y lo que decide queda escrito.
+  const retirar = (availableOnline: boolean) => prisma.product.update({ where: { id: m.productoP }, data: { availableOnline } })
+  const retirado = { outcome: 'PRODUCTO_NO_DISPONIBLE', productos: ['Flautas'] }
+
+  it('producto retirado: PRODUCTO_NO_DISPONIBLE y el guardado queda cerrado con lo que contestó; repetir contesta lo mismo y cancelar lo ve cancelado', async () => {
+    const g = await guardado()
+    await retirar(false)
+    try {
+      expect(await convertir(g.id)).toEqual({ ...retirado, folio: g.folio })
+      await cerradoSinConvertir(g, retirado)
+      // Otra caja (o la misma, tras perder la respuesta) oye lo mismo, sin otra bitácora.
+      expect(await convertir(g.id, { staffId: m.cajeraB })).toEqual({ ...retirado, folio: g.folio })
+    } finally {
+      await retirar(true)
+    }
+    // Con el producto de vuelta tampoco nace la cuenta: manda lo escrito.
+    expect(await convertir(g.id)).toEqual({ ...retirado, folio: g.folio })
+    await cerradoSinConvertir(g, retirado)
+    expect(await cancelarGuardado({ venueId: m.venueId, guardadoId: g.id, por: 'CAJA', staffId: m.cajeraA })).toEqual({
+      outcome: 'CANCELADO',
+    })
+    expect(
+      await prisma.activityLog.count({ where: { venueId: m.venueId, entityId: g.id, action: 'ONLINE_ORDER_CANCELLED_BY_STAFF' } }),
+    ).toBe(0)
+  })
+
+  it('cruce real (Codex #2): B cierra primero sin plan y se queda con el candado; A, que pasó el plan, espera la llave y contesta lo de B sin crear la cuenta', async () => {
+    const g = await guardado()
+    const sinPlan = { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN' }
+    const revisiones = jest.mocked(assertOrderingPlan).mock.calls.length
+    // La primera revisión del plan es la de B; la de A pasa.
+    jest.mocked(assertOrderingPlan).mockRejectedValueOnce(planPerdido())
+    const [rb, ra] = await cruce(
+      () => convertir(g.id, { staffId: m.cajeraB }),
+      () => convertir(g.id),
+      /pg_advisory_xact_lock/,
+    )
+    expect(rb).toEqual({ ...sinPlan, folio: g.folio })
+    expect(ra).toEqual({ ...sinPlan, folio: g.folio })
+    // Cada una revisó el plan UNA vez, afuera: A no lo vuelve a revisar bajo el candado.
+    expect(jest.mocked(assertOrderingPlan).mock.calls.length - revisiones).toBe(2)
+    await cerradoSinConvertir(g, sinPlan, m.cajeraB)
+  })
+
+  it('cotización vieja (Codex #1): A cotizó con el producto; el dueño lo retira y B lo cierra antes de que A tome el candado → A contesta lo de B, sin cuenta', async () => {
+    const g = await guardado()
+    let deB = undefined as Awaited<ReturnType<typeof yaLlego>> | undefined
+    await postingsQuietos() // la transacción interceptada tiene que ser la de A
+    const cotizar = jest.spyOn(orderService, 'prepararPedido')
+    const original = prisma.$transaction.bind(prisma) as (...a: unknown[]) => Promise<unknown>
+    // La transacción de A arranca cuando A ya cotizó: justo antes, el dueño retira el producto y B toca «Ya llegó».
+    const espia = jest.spyOn(prisma, '$transaction').mockImplementationOnce((async (cuerpo: unknown, opciones?: unknown) => {
+      await retirar(false)
+      deB = await convertir(g.id, { staffId: m.cajeraB })
+      return original(cuerpo, opciones)
+    }) as never)
+    try {
+      const ra = await convertir(g.id)
+      expect(deB).toEqual({ ...retirado, folio: g.folio })
+      expect(ra).toEqual({ ...retirado, folio: g.folio })
+      // A cotizó bien (antes del retiro) y B ya no: A llegó al candado con la cotización vieja.
+      const cotizaciones = await Promise.allSettled(cotizar.mock.results.map(r => r.value))
+      expect(cotizaciones.map(c => c.status)).toEqual(['fulfilled', 'rejected'])
+    } finally {
+      espia.mockRestore()
+      cotizar.mockRestore()
+      await retirar(true)
+    }
+    await cerradoSinConvertir(g, retirado, m.cajeraB)
   })
 })

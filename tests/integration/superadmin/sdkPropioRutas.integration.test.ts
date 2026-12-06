@@ -12,6 +12,7 @@ import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import type { Express } from 'express'
 import { TerminalType } from '@prisma/client'
+import { listaExacta } from '../../__helpers__/listaExacta'
 
 jest.mock('connect-pg-simple', () => (session: typeof import('express-session')) => session.MemoryStore)
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
@@ -65,7 +66,9 @@ beforeAll(async () => {
   duenoId = (await prisma.staff.create({ data: { email: `sdk-rutas-ow-${sufijo}@example.test`, firstName: 'Prueba', lastName: 'Dueña' } }))
     .id
   // La dueña tiene `system:manage` DE VERDAD: el guardia de permiso del montaje legado la deja pasar, y el de rol la frena.
-  await prisma.venueRolePermission.create({ data: { venueId, role: 'OWNER', permissions: ['system:manage'], modifiedBy: superadminId } })
+  await prisma.venueRolePermission.create({
+    data: { venueId, role: 'OWNER', ...listaExacta('OWNER', ['system:manage']), modifiedBy: superadminId },
+  })
   const firmar = async (staffId: string, role: 'SUPERADMIN' | 'OWNER') => {
     await prisma.staffVenue.create({ data: { venueId: venueId!, staffId, role } })
     const sesion = await prisma.session.create({ data: { venueId: venueId!, staffId, authMethod: 'PASSWORD' } })

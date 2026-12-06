@@ -2935,7 +2935,7 @@
       "nombre": "Pedidos en línea",
       "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:608",
       "quienLaVe": "Más, por `orders:read` y no por plan (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:600); sin plan ni pedidos abiertos sale con «Incluido en el Plan …» (:617); la bandeja pide `orders:read` (src/routes/mobile/onlineOrders.mobile.routes.ts:19).",
-      "paginas": ["windows/pedidos-en-linea/atender-pedidos-en-linea"]
+      "paginas": ["windows/pedidos-en-linea/atender-pedidos-en-linea", "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/reanudar-pedidos-en-linea",

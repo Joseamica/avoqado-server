@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-06T01:20:41.298Z",
-  "approvedHash": "de7e25306224dc64de22151296398ac05345c33ea01f10f4b6b90bf61788e557",
+  "approvedAt": "2026-12-06T04:07:55.617Z",
+  "approvedHash": "50c24e47324c1f63d0a771b43e37443b10db8277a43dced7941008cf72c338ba",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -276,6 +276,13 @@
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
       "sha256": "5dba6a0b538a3b85460ed69712f0f1bc439e688dbcd5edf0130ae28c8cf83f46",
       "requiredPermissions": []
+    },
+    "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
+      "sha256": "b35da934968620d6f567830fe0ae153908b869a9eca89db152b9032a54ced37a",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
     },
     "android/personal/bloqueo-de-pantalla": {
       "sha256": "fdc408e2650b4cca3533e33b002e740217a1131ef58fcc17802b7614674d9004",
@@ -1349,6 +1356,13 @@
     "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea": {
       "sha256": "92f96096647f337153ae346677f97627ce94d5dff048ef4311e5d1a2ceb375ff",
       "requiredPermissions": [
+        "orders:update"
+      ]
+    },
+    "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
+      "sha256": "d5de8d8b83041c25b792ecacf444b3e8382321f65378a7deaabd5b3a6a506892",
+      "requiredPermissions": [
+        "payments:create",
         "orders:update"
       ]
     },

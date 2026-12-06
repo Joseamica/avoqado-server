@@ -634,7 +634,7 @@
     "fuera windows accion:nav:MainTab.CHECKOUT.route/cancelar-la-venta-con-cobro-sin-confirmar: windows/cobro/cobro-sin-confirmar-en-la-terminal (NO PROBADO EN APARATO)",
     "fuera windows accion:nav:MainTab.CHECKOUT.route/declarar-cobro-no-cobrado: windows/cobro/cobro-sin-confirmar-en-la-terminal (NO PROBADO EN APARATO)",
     "fuera windows accion:nav:MainTab.CHECKOUT.route/revisar-cobro-que-ocupa-la-terminal: windows/cobro/cobro-sin-confirmar-en-la-terminal (NO PROBADO EN APARATO)",
-    "fuera windows accion:nav:MainTab.MORE.route/abrir-pedidos-en-linea: windows/pedidos-en-linea/atender-pedidos-en-linea (NO PROBADO EN APARATO)",
+    "fuera windows accion:nav:MainTab.MORE.route/abrir-pedidos-en-linea: windows/pedidos-en-linea/atender-pedidos-en-linea (NO PROBADO EN APARATO), windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar (NO PROBADO EN APARATO)",
     "fuera windows accion:nav:MainTab.MORE.route/aceptar-pedido-en-linea: windows/pedidos-en-linea/atender-pedidos-en-linea (NO PROBADO EN APARATO)",
     "fuera windows accion:nav:MainTab.MORE.route/cancelar-pedido-en-linea: windows/pedidos-en-linea/atender-pedidos-en-linea (NO PROBADO EN APARATO)",
     "fuera windows accion:nav:MainTab.MORE.route/marcar-pedido-entregado: windows/pedidos-en-linea/atender-pedidos-en-linea (NO PROBADO EN APARATO)",
