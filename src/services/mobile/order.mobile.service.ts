@@ -1980,6 +1980,12 @@ export async function prepararVentaDeMostrador(
   venueId: string,
   input: CreateOrderInput,
   llegada: Date = new Date(),
+  /**
+   * D7 (r16 #3): la venta con premio que se revisa por su total no se rechaza aquí por un precio que no se reconoce. Se cobra al
+   * precio de hoy y la revisión del total (en la transacción) contesta el 409 `ORDER_TOTAL_CHANGED` con ese precio: un solo rechazo,
+   * que regresa al CARRITO, en vez del de precio, que se quedaba en el cobro.
+   */
+  revisaElTotal = false,
 ): Promise<PreparacionDeVenta> {
   // En línea, la hora de la venta es la llegada; de la cola, la captura del aparato (acotada a la llegada), y la llegada
   // también acota la ventana de cada línea (`ventanaDeLaLinea`: el reloj del aparato puede ir atrasado o adelantado).
@@ -1987,7 +1993,7 @@ export async function prepararVentaDeMostrador(
   const precioMostrado = {
     horaDeLaVenta: horaDeLaVenta(input, llegada),
     llegada: enLaCola ? llegada : undefined,
-    rechazarSiNoSeReconoce: !enLaCola,
+    rechazarSiNoSeReconoce: !enLaCola && !revisaElTotal,
   }
 
   // Una venta tiene que traer ALGO. Lo exigía buildOrderItemsData, que a partir
@@ -3024,7 +3030,9 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
     if (existingOrder) return responderConOrdenExistente(venueId, existingOrder, input)
   }
 
-  const prep = await prepararVentaDeMostrador(venueId, input, llegada)
+  // D7 B: con premio y el total que vio el cliente, el canje va en la transacción y, si el total no cuadra, se deshace todo (409).
+  const revision = revisionDelTotal(input, capturadaAntesDeLlegar(input, llegadaDeLaPeticion()))
+  const prep = await prepararVentaDeMostrador(venueId, input, llegada, revision !== null)
 
   // Create order with items, and any item-discount `OrderDiscount` audit rows,
   // in a single transaction (matches TPV's transactional boundary —
@@ -3035,8 +3043,6 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
   // T4-R1). La orden es privada hasta el commit: nadie —ni la captura fiscal, ni un cobro, ni un reintento con el mismo
   // externalId— puede verla sin su combo, y si una promoción truena se revierte la venta ENTERA: no queda cuenta a
   // medias que anular ni llave de idempotencia envenenada, así que el reintento del POS la crea normal.
-  // D7 B: con premio y el total que vio el cliente, el canje va AQUÍ dentro y, si el total no cuadra, se deshace todo (409).
-  const revision = revisionDelTotal(input, capturadaAntesDeLlegar(input, llegadaDeLaPeticion()))
   let created: VentaDeMostradorEnTx
   try {
     created = await withDeadlockRetry(

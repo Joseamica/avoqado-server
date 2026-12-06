@@ -612,4 +612,44 @@ describe('D7 v13 · caja = SERVIDOR y el precio que sube', () => {
     expect(otra.body.order.stampReward).toMatchObject({ applied: true, discountAmount: 5, amountDue: 81 })
   })
 
+  it('B14. (r16 #3) la miel cuesta $1 y la caja enseñó $0.50, que nunca fue su precio ⇒ 409 ORDER_TOTAL_CHANGED de 41 que nombra la miel (no el de precio)', async () => {
+    const grupo = (await prisma.modifierGroup.create({ data: { venueId, name: `Miel ${suffix}` } })).id
+    const miel = (await prisma.modifier.create({ data: { groupId: grupo, name: 'Miel', price: D(1) } })).id
+    const premio = await premioDe({ rewardType: 'FIXED_AMOUNT', rewardValue: 5, rewardLabel: '$5' })
+    const llave = cuid()
+    const res = await crear({
+      staffId: cajeraId,
+      customerId: clienteId,
+      source: 'AVOQADO_ANDROID',
+      orderType: 'TAKEOUT',
+      externalId: llave,
+      items: [
+        {
+          productId: cafeId,
+          quantity: 1,
+          externalId: 'linea-cafe',
+          modifierIds: [miel],
+          displayedUnitPrice: 4500,
+          catalogAt: new Date().toISOString(),
+          displayedModifierPrices: { [miel]: 50 },
+        },
+      ],
+      stampRewardId: premio,
+      stampRewardAware: true,
+      stampRewardPartsAware: true,
+      stampRewardExpectedDiscount: 500,
+      // La caja vio café $45 + miel $0.50 − premio $5; el SERVIDOR no reconoce los $0.50 y cobra la miel en $1.
+      stampRewardExpectedTotal: 4050,
+    })
+
+    // La venta revisada por su total no se rechaza por precio: el mismo 409 de total regresa al carrito con el precio nuevo del extra.
+    expect(res.status).toBe(409)
+    expect(res.body.code).toBe('ORDER_TOTAL_CHANGED')
+    expect(res.body.details).toMatchObject({ amountDue: 41, stampReward: { applied: true, discount: 5 } })
+    expect(res.body.details.priceChanges).toEqual([
+      expect.objectContaining({ externalId: 'linea-cafe', modifierId: miel, displayedUnitPriceCents: 50, unitPriceCents: 100 }),
+    ])
+    await nadaSeCreo(llave, premio)
+  })
+
 })
