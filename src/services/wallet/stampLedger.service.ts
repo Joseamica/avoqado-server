@@ -72,7 +72,7 @@ export type GrantStampReason =
 const efectosEnVuelo = new Set<Promise<void>>()
 const efectosTerminados = { avisosAlPase: 0, tarjetasAvisadas: 0, avisosFallidos: 0, correosDePrimerSello: 0 }
 
-function enSegundoPlano(tipo: 'aviso' | 'correo', trabajo: unknown): void {
+function enSegundoPlano(tipo: 'aviso' | 'correo', trabajo: unknown): Promise<void> {
   const p: Promise<void> = Promise.resolve(trabajo).then(
     resultado => {
       if (tipo === 'correo') {
@@ -91,6 +91,7 @@ function enSegundoPlano(tipo: 'aviso' | 'correo', trabajo: unknown): void {
   )
   efectosEnVuelo.add(p)
   void p.finally(() => efectosEnVuelo.delete(p))
+  return p
 }
 
 export interface ResumenDeEfectosDeSellos {
@@ -662,12 +663,14 @@ export async function quitarSellosEnTx(
 
 /**
  * Lo que sale después de que un sello sube, ya fuera de la transacción: el aviso al teléfono del cliente y, si es su PRIMER sello,
- * la liga para que guarde la tarjeta (`sendFirstStampEmailIfDue` decide). Los dos en segundo plano y ninguno lanza. Lo comparten la
- * venta (`grantStamp`) y la llegada con paquete (fase 3, hz:ca384958:D4), que pide el correo sólo la primera vez que se marca.
+ * la liga para que guarde la tarjeta (`sendFirstStampEmailIfDue` decide). Ninguno lanza. Lo comparten la venta (`grantStamp`), que
+ * no los espera, y la llegada con paquete (fase 3, hz:ca384958:D4), que pide el correo sólo la primera vez que se marca y SÍ los
+ * espera (código r6): así el barrido deja a lo más un aviso en curso y no ocupa las conexiones de la caja.
  */
-export function efectosTrasSellar(venueId: string, customerId: string, cardId: string, o: { correo: boolean }): void {
-  enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
-  if (o.correo) enSegundoPlano('correo', sendFirstStampEmailIfDue(venueId, customerId, cardId))
+export function efectosTrasSellar(venueId: string, customerId: string, cardId: string, o: { correo: boolean }): Promise<void> {
+  const aviso = enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
+  const correo = o.correo ? enSegundoPlano('correo', sendFirstStampEmailIfDue(venueId, customerId, cardId)) : undefined
+  return Promise.all([aviso, correo]).then(() => undefined)
 }
 
 export async function grantStamp(
@@ -796,7 +799,7 @@ export async function grantStamp(
     }
 
     // La liga del correo muestra el avance de la ÚLTIMA cartilla que tocó la venta (con una sola parte, la de siempre).
-    efectosTrasSellar(venueId, customerId, resultado.ultimaCardId, { correo: true })
+    void efectosTrasSellar(venueId, customerId, resultado.ultimaCardId, { correo: true })
 
     return {
       granted: true,
@@ -1036,7 +1039,7 @@ export async function reverseStampForOrder(
   })
 
   // El sello se fue: la tarjeta tiene que reflejarlo igual que cuando sube.
-  enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
+  void enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
 
   logger.info('Sello revertido por reembolso', { venueId, orderId, stampCardId: otorgado.stampCardId })
 
@@ -1170,7 +1173,7 @@ export async function adjustStamps(venueId: string, customerId: string, input: A
   )
 
   // La tarjeta del teléfono refleja el ajuste, como con un sello (en segundo plano; nunca lanza).
-  enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
+  void enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
   // 🔴 Un ajuste a mano es justo lo que un dueño audita: quién, cuánto y por qué. Fire-and-forget: no deshace el ajuste.
   const { stampCardId, from, to, delta, completed, rewardId } = resultado
   void logAction({

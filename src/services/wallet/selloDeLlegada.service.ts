@@ -156,8 +156,9 @@ export async function sellarLlegada(
     )
 
     if (r.motivo !== 'GRANTED') return { motivo: r.motivo }
-    // Volver a marcar la llegada no repite el correo del primer sello (r2 #12).
-    efectosTrasSellar(venueId, r.customerId, r.ultimaCardId, { correo: r.primeraVez })
+    // Volver a marcar la llegada no repite el correo del primer sello (r2 #12). Se ESPERAN (código r6): el barrido va de una en una,
+    // así que deja a lo más un aviso en curso; ninguno lanza.
+    await efectosTrasSellar(venueId, r.customerId, r.ultimaCardId, { correo: r.primeraVez })
     return { motivo: 'GRANTED', stampCardId: r.stampCardId, rewardIds: r.rewardIds }
   } catch (error: unknown) {
     // Otra tx selló esta parte (sólo cabe si la reserva cambió de cliente a media carrera): no se cierra aquí, la próxima vuelta

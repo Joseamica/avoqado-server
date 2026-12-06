@@ -19,6 +19,7 @@ import { partesVivasDeLaLlegada } from '@/services/wallet/llegadaDaElSello'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import { grantStamp, PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
 import { sendFirstStampEmailIfDue } from '@/services/wallet/firstStampEmail.service'
+import { notifyCustomerPassUpdated } from '@/services/wallet/notifyPassUpdated.service'
 import { redeemStampReward, refundStampRewardForOrderDiscount } from '@/services/wallet/redeemStampReward.service'
 import { topeDelDiaAlcanzado } from '@/services/shared/loyaltyOnLateCustomer'
 import { undoNoShow } from '@/services/reservation/undoNoShow.service'
@@ -298,6 +299,26 @@ describe('sellarLlegada (Postgres real)', () => {
     expect((await marca(r.id)).stampProcessedAt).not.toBeNull()
     expect(sendFirstStampEmailIfDue).toHaveBeenCalledTimes(1)
     expect(await prisma.walletPassOutbox.count({ where: { venueId, customerId: r.customerId } })).toBeGreaterThan(0)
+  })
+
+  it('código r6: sellarLlegada espera el aviso al pase y el correo antes de regresar (el barrido deja a lo más uno en curso)', async () => {
+    await programa()
+    const r = await llegada({ por: staffId })
+    let soltarAviso!: () => void
+    jest
+      .mocked(notifyCustomerPassUpdated)
+      .mockImplementationOnce(() => new Promise(resolve => (soltarAviso = () => resolve({ notified: 1 }))))
+    let termino = false
+    const intento = sellar(r).then(res => {
+      termino = true
+      return res
+    })
+    await new Promise(resolve => setTimeout(resolve, 300))
+    // Ya sellado y cerrado en la base, pero el intento no regresa mientras su aviso siga en curso.
+    expect(await sellosDe(r.customerId)).toBe(1)
+    expect(termino).toBe(false)
+    soltarAviso()
+    expect((await intento).motivo).toBe('GRANTED')
   })
 
   it('la 10ª llegada completa la cartilla: nace el premio con sus partes congeladas', async () => {
