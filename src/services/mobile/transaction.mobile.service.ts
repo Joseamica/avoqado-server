@@ -22,6 +22,7 @@ import { seDevuelveEnTerminal, sePuedeEscogerComoDevolver } from '../tpv/termina
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import { exchangeDetailFields } from '../exchanges/exchangeDetail'
 import { tiemposDeLaVenta } from './tiemposDeLaVenta'
+import { numeroAntesDeArchivar } from '../dashboard/floorPlan/floorPlanDiff'
 import { opcionDeSaldoAFavor, saldosAFavorDeReembolsos } from '../storeCredit/storeCreditRefund.service'
 import { esDevolucionASaldoAFavor, esMedioDeSaldoAFavor } from '../fiscal/fiscalScope'
 
@@ -35,6 +36,16 @@ export interface MobileTransactionFilters {
 /**
  * Get paginated transactions for a venue (mobile-optimized).
  */
+/**
+ * «Ventas» (5-dic, Codex r2 #3): una mesa que el dueño quitó del plano queda renombrada «5 (archivada)» para liberar su número; la
+ * venta se enseña con el número con que se usó. Lo decide el SERVIDOR, que sabe si la mesa está archivada: una mesa ACTIVA que se
+ * llama así de verdad conserva su nombre. Mismo campo de siempre (la reimpresión de las apps viejas también dice «Mesa 5»).
+ */
+function numeroDeMesaVisible(table: { number: string; active?: boolean | null } | null | undefined): string | null {
+  if (!table) return null
+  return table.active === false ? numeroAntesDeArchivar(table.number) : table.number
+}
+
 export async function getTransactions(venueId: string, page: number, pageSize: number, filters?: MobileTransactionFilters) {
   if (!venueId) {
     throw new NotFoundError('Venue ID es requerido')
@@ -108,7 +119,7 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
             type: true,
             // La ficha de barra enseña el nombre de la cuenta (`etiqueta`).
             customerName: true,
-            table: { select: { number: true, isTabSlot: true } },
+            table: { select: { number: true, isTabSlot: true, active: true } },
           },
         },
         processedBy: {
@@ -150,7 +161,7 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
       staffName: p.processedBy ? `${p.processedBy.firstName ?? ''} ${p.processedBy.lastName ?? ''}`.trim() : null,
       // Aditivos (D4, mesas40): opcionales; sin orden o sin mesa, null.
       orderType: p.order?.type ?? null,
-      tableNumber: p.order?.table?.number ?? null,
+      tableNumber: numeroDeMesaVisible(p.order?.table),
       // Aditivo (fichas de barra): el mismo texto que cocina y el detalle de la orden («Juan», «Mesa 5»); sin orden o sin mesa, null.
       etiqueta: p.order ? etiquetaDeFicha(p.order) : null,
       // Aditivo (1b Q28): las apps lo nombran «Tarjeta de regalo».
@@ -228,7 +239,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
           orderNumber: true,
           // D4 (mesas40): la reimpresión dice «Mesa N» / «Para llevar» como el ticket del cobro.
           type: true,
-          table: { select: { number: true, isTabSlot: true } },
+          table: { select: { number: true, isTabSlot: true, active: true } },
           items: {
             select: {
               id: true,
@@ -243,6 +254,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
               // «Ventas» del POS (5-dic): en qué tiempo iba cada producto, para agruparlos en el detalle (`tiemposDeLaVenta`).
               course: true,
               serviceCourse: true,
+              createdAt: true,
               product: {
                 select: {
                   name: true,
@@ -366,7 +378,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     staffName: payment.processedBy ? `${payment.processedBy.firstName ?? ''} ${payment.processedBy.lastName ?? ''}`.trim() : null,
     // Aditivos (D4, mesas40): opcionales; sin orden o sin mesa, null.
     orderType: payment.order?.type ?? null,
-    tableNumber: payment.order?.table?.number ?? null,
+    tableNumber: numeroDeMesaVisible(payment.order?.table),
     // Aditivo (fichas de barra): la reimpresión dice «Juan» como el recibo del cobro (mismo texto que cocina y el detalle de la orden).
     etiqueta: payment.order ? etiquetaDeFicha(payment.order) : null,
     remainingRefundable,

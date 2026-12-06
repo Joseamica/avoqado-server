@@ -152,6 +152,54 @@ describe('tiempoDeCadaRenglon', () => {
     expect(tiempos.get('a2')!.courseOrder).toBe(1)
   })
 
+  it('Codex r2 #2: el nombre es el del primer producto que se MANDÓ, aunque la base lo devuelva después', () => {
+    const tiempos = tiempoDeCadaRenglon(
+      [
+        { id: 'pan', course: 'Entradas', serviceCourse: foto('appetizers', 'Entradas'), createdAt: new Date('2026-12-05T20:10:00Z') },
+        { id: 'sopa', course: 'Aperitivos', serviceCourse: foto('appetizers', 'Aperitivos'), createdAt: new Date('2026-12-05T20:00:00Z') },
+      ],
+      DEFAULTS,
+    )
+    expect(tiempos.get('pan')!.courseLabel).toBe('Aperitivos')
+    expect(tiempos.get('sopa')!.courseLabel).toBe('Aperitivos')
+  })
+
+  it('Codex r2 #2: un tiempo borrado toma la MENOR posición guardada de sus productos, no la del primero', () => {
+    const tiempos = tiempoDeCadaRenglon(
+      [
+        { id: 'sopa', course: 'Aperitivos', serviceCourse: foto('viejo', 'Aperitivos'), createdAt: new Date('2026-12-05T20:00:00Z') },
+        {
+          id: 'pan',
+          course: 'Aperitivos',
+          serviceCourse: foto('viejo', 'Aperitivos', 'STANDARD', { preparationVersion: 1, sortOrder: 1 }),
+          createdAt: new Date('2026-12-05T20:05:00Z'),
+        },
+        {
+          id: 'tacos',
+          course: 'Principales',
+          serviceCourse: foto('otro', 'Principales', 'STANDARD', { preparationVersion: 1, sortOrder: 2 }),
+          createdAt: new Date('2026-12-05T20:06:00Z'),
+        },
+      ],
+      [DEFAULTS[0]],
+    )
+    expect(tiempos.get('sopa')!.courseOrder).toBe(0)
+    expect(tiempos.get('pan')!.courseOrder).toBe(0)
+    expect(tiempos.get('tacos')!.courseOrder).toBe(1)
+  })
+
+  it('Codex r2 #1: un producto de una app vieja (sin id) se une a su tiempo por las fotos de la misma venta, aunque ya lo renombraron', () => {
+    const tiempos = tiempoDeCadaRenglon(
+      [
+        { id: 'sopa', course: 'Aperitivos' },
+        { id: 'pan', course: 'Aperitivos', serviceCourse: foto('appetizers', 'Aperitivos') },
+      ],
+      [DEFAULTS[0], { id: 'appetizers', label: 'Entradas', kind: 'STANDARD' }, DEFAULTS[2]],
+    )
+    expect(tiempos.get('sopa')).toEqual(tiempos.get('pan'))
+    expect(tiempos.get('sopa')).toEqual({ courseLabel: 'Aperitivos', courseOrder: 0 })
+  })
+
   it('regresión: una venta sin tiempos (mostrador, sólo Inmediato) no trae nada y el detalle queda como antes', () => {
     const renglones = [
       { id: 'a', course: null },

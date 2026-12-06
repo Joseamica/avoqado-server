@@ -128,6 +128,8 @@ const RECT_TYPES: readonly FloorElementTypeCode[] = ['BAR_COUNTER', 'SERVICE_ARE
 export const archivedNumberLabel = (number: string, attempt: number): string =>
   attempt === 1 ? `${number} (archivada)` : `${number} (archivada ${attempt})`
 const ARCHIVED_LABEL = /\(archivada(?: \d+)?\)$/
+/** El número con que se usó una mesa que se quitó del plano: «5 (archivada 2)» → «5». Sólo para mesas YA archivadas (`active = false`). */
+export const numeroAntesDeArchivar = (number: string): string => number.replace(ARCHIVED_LABEL, '').trimEnd() || number
 
 /** Cómo se nombra un elemento en un mensaje: «Una pared…», «El letrero «VIP»…». */
 const ELEMENT_NAMES: Record<FloorElementTypeCode, readonly [string, string]> = {
