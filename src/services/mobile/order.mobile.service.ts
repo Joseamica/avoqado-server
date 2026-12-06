@@ -3709,9 +3709,11 @@ export async function applyOrderDiscountInTransaction(
     throw new BadRequestError(
       aCentavos(totals.discountAmount) >= aCentavos(totals.subtotal)
         ? 'La cuenta ya no tiene nada por descontar'
-        : aCentavos(Math.min(rawAmount, topeDelCatalogo ?? Infinity)) <= 0
-          ? `El descuento "${discount.name}" vale $0 en esta cuenta (revisa su tope en el catálogo)`
-          : `El descuento "${discount.name}" no rebaja nada en esta cuenta: los combos, promociones y cortesías no llevan descuento de cuenta`,
+        : aCentavos(rawAmount) <= 0 // Codex r5 #2: un 0 % (o $0) sin tope no es culpa del tope
+          ? `El descuento "${discount.name}" vale $0 en esta cuenta (revisa su valor en el catálogo)`
+          : aCentavos(Math.min(rawAmount, topeDelCatalogo ?? Infinity)) <= 0
+            ? `El descuento "${discount.name}" vale $0 en esta cuenta (revisa su tope en el catálogo)`
+            : `El descuento "${discount.name}" no rebaja nada en esta cuenta: los combos, promociones y cortesías no llevan descuento de cuenta`,
       'DESCUENTO_SIN_IMPORTE',
     )
   }

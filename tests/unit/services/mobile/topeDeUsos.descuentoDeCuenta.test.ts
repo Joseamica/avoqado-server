@@ -29,6 +29,7 @@ import { BadRequestError } from '@/errors/AppError'
 import { validateDiscountActive } from '@/services/shared/discount.service'
 import { devolverUsosDeCuentaQueSeBorraEnTx } from '@/services/shared/usoDelDescuento'
 import { devolverCanjesDeVentaAnuladaEnTx } from '@/services/shared/orderCancelGuard'
+import { nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
 import {
   applyOrderDiscount,
   createOrderWithItems,
@@ -70,7 +71,7 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
   const plano = (o: Fila) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, aNumero(v)]))
   const conRenglones = (o: Fila) => ({
     ...o,
-    items: renglones.filter(r => r.orderId === o.id).map(r => ({ ...r, product: null, modifiers: [] })),
+    items: renglones.filter(r => r.orderId === o.id).map(r => ({ ...r, product: r.product ?? null, modifiers: [] })),
     promotions: [],
   })
   const buscarOrden = async ({ where }: any) => {
@@ -1047,28 +1048,57 @@ describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de pur
     expect(cabecera(db, cuenta.id)).toEqual(antes)
   })
 
-  it('🔴 Codex r4 #2: si otro descuento cubre lo que quedaba (el dueño cambió un producto a la mitad), el aviso dice eso y no culpa a los combos', async () => {
-    const TODO = 'desc-todo'
-    const db = baseEnMemoria({
-      [TODO]: descuento(TODO, { value: 100 }),
-      [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }),
-    })
+  it('🔴 Codex r4 #2 / r5 #3: el dueño mueve la bebida a la categoría que ya tenía descuento: el aviso dice que no queda nada, no culpa a los combos', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
     deshacerSiTruena(db)
-    // $100 de platillo + $90 de combo: el 100 % cubre sólo el platillo y quedan $90 (el combo) fuera del descuento de cuenta.
-    const cuenta = await cuentaConCombo(db, true)
-    await applyOrderDiscount(VENUE, cuenta.id, TODO, 'sesion-1')
-    const antes = cabecera(db, cuenta.id)
-    // Al crear la fila del 10 %, el combo deja de serlo: el recálculo extiende el 100 % a toda la cuenta y el 10 % queda en $0.
+    // Platillo de $90 (categoría A) y bebida de $10 (categoría B), con un 100 % del motor sólo para la categoría A ($90).
+    const items = [
+      { name: 'Platillo', quantity: 1, unitPrice: 9000 },
+      { name: 'Bebida', quantity: 1, unitPrice: 1000 },
+    ]
+    const creada = await createOrderWithItems(VENUE, venta({ items }))
+    const [platillo, bebida] = db.renglones.filter(r => r.orderId === creada.id)
+    Object.assign(platillo, { productId: 'p-platillo', product: { categoryId: 'cat-A' } })
+    Object.assign(bebida, { productId: 'p-bebida', product: { categoryId: 'cat-B' } })
+    db.descuentos.push({
+      id: 'od-categoria',
+      orderId: creada.id,
+      discountId: null,
+      type: 'PERCENTAGE',
+      value: 100,
+      amount: 90,
+      appliedToItemIds: [],
+      usoContado: false,
+      createdAt: new Date(Date.now() - 60_000),
+      reparto: nuevoRepartoDirigido(90, { [platillo.id]: 90 }, { espejo: false, ambito: { productos: [], categorias: ['cat-A'] } }),
+    })
+    Object.assign(db.ordenes.get(creada.id)!, { discountAmount: 90, total: 10, remainingBalance: 10 })
+    const antes = cabecera(db, creada.id)
+    // Mientras el 10 % se aplica, el DUEÑO pasa la bebida a la categoría A desde el panel: el recálculo extiende el 100 % a toda la
+    // cuenta y el 10 % queda en $0. Sin el cambio de categoría el 10 % rebajaría $1.
     const crear = prismaMock.orderDiscount.create.getMockImplementation()!
     prismaMock.orderDiscount.create.mockImplementation(async (args: any) => {
       const fila = await crear(args)
-      for (const r of db.renglones) if (r.orderId === cuenta.id) r.orderPromotionId = null
+      fila.createdAt = new Date() // como Postgres: la hora del alta (el doble no la pone)
+      bebida.product = { categoryId: 'cat-A' }
       return fila
     })
 
-    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow('La cuenta ya no tiene nada por descontar')
+    await expect(applyOrderDiscount(VENUE, creada.id, PROMO, 'sesion-1')).rejects.toThrow('La cuenta ya no tiene nada por descontar')
     expect(db.catalogo[PROMO].currentUses).toBe(5)
-    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: TODO })])
+    expect(db.descuentos.filter(d => d.orderId === creada.id).map(d => d.id)).toEqual(['od-categoria'])
+    expect(cabecera(db, creada.id)).toEqual(antes)
+  })
+
+  it('🔴 Codex r5 #2: un 0 % sin tope se rechaza diciendo que revise su VALOR (no su tope) y no gasta el uso', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { value: 0, maxTotalUses: 100, currentUses: 5 }) })
+    deshacerSiTruena(db)
+    const cuenta = await cuentaAbierta(db)
+    const antes = cabecera(db, cuenta.id)
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow('revisa su valor en el catálogo')
+    expect(db.catalogo[PROMO].currentUses).toBe(5)
+    expect(cuenta.filas()).toEqual([])
     expect(cabecera(db, cuenta.id)).toEqual(antes)
   })
 })
