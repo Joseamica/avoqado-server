@@ -14,7 +14,7 @@ import { Client } from 'pg'
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
 jest.mock('@/services/wallet/firstStampEmail.service', () => ({ sendFirstStampEmailIfDue: jest.fn() }))
 
-import { barrerLlegadasConSello, sellarLlegada, type MotivoDeLlegada } from '@/services/wallet/selloDeLlegada.service'
+import { barrerLlegadasConSello, ESPERA_TRAS_FALLA_MS, sellarLlegada, type MotivoDeLlegada } from '@/services/wallet/selloDeLlegada.service'
 import { partesVivasDeLaLlegada } from '@/services/wallet/llegadaDaElSello'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import { grantStamp, PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
@@ -1374,7 +1374,7 @@ describe('el barrido de llegadas (S7, Postgres real)', () => {
     return { ...otra, pid: () => pid }
   }
 
-  it('inanición: las 100 del frente fallan (la 100.ª va al final de la fila) → la 101.ª se intenta en la misma vuelta', async () => {
+  it('inanición: las 100 del frente fallan (se apartan) → la 101.ª se intenta en la misma vuelta', async () => {
     // Al frente de toda la fila (marcas de 2020) y sin cliente: sólo las decide el `sellar` de la prueba.
     const base = new Date('2020-01-01T00:00:00Z').getTime()
     const prefijo = `FRENTE-${sello}-`
@@ -1433,7 +1433,7 @@ describe('el barrido de llegadas (S7, Postgres real)', () => {
     expect((await marca(sinPaquete.id)).stampProcessedAt).toBeInstanceOf(Date)
   })
 
-  it('lock_timeout: la ficha del cliente tomada → a ~1 s falla (55P03, 57014 o la tx vencida), suelta la reserva y va al final; «Completar» entra en ≤ 1.5 s', async () => {
+  it('lock_timeout: la ficha del cliente tomada → a ~1 s falla (55P03, 57014 o la tx vencida), suelta la reserva y se aparta 10 min; «Completar» entra en ≤ 1.5 s', async () => {
     await programa()
     const r = await llegada() // sin cartilla: abrirla pide KEY SHARE de la ficha del cliente
     const antes = (await marca(r.id)).stampEligibleAt!
@@ -1460,13 +1460,38 @@ describe('el barrido de llegadas (S7, Postgres real)', () => {
     expect(await earnsDeLaLlegada(r.id)).toHaveLength(0)
     const despues = await marca(r.id)
     expect(despues.stampProcessedAt).toBeNull()
-    expect(despues.stampEligibleAt!.getTime()).toBeGreaterThan(antes.getTime()) // al final de la fila
-    // Suelta la ficha: la vuelta siguiente la sella (una llegada «Completada» sigue siendo llegada).
-    await barrerLlegadasConSello()
+    expect(despues.stampEligibleAt!.getTime()).toBeGreaterThan(antes.getTime()) // apartada (código r4 #1)
+    // Suelta la ficha: la vuelta de cuando le toca la sella (una llegada «Completada» sigue siendo llegada).
+    await barrerLlegadasConSello({ reloj: () => Date.now() + ESPERA_TRAS_FALLA_MS })
     expect(await earnsDeLaLlegada(r.id)).toHaveLength(1)
   })
 
-  it('r1 #1: la escritura que la manda al final, con la reserva tomada por otra tx, falla en ~1 s y el barrido no se cuelga', async () => {
+  it('código r4 #1: tras una falla la marca queda ~10 min en el futuro; la vuelta siguiente no la lee hasta que toca, y entonces la sella', async () => {
+    await programa()
+    const r = await llegada()
+    const intentos: boolean[] = []
+    // Sólo esta llegada pasa por `sellarLlegada`: las pendientes de otras pruebas no cuentan.
+    const conFalla =
+      (falla: boolean): typeof sellarLlegada =>
+      async (v, id, generacion, ahora) => {
+        if (id !== r.id) return { motivo: 'SKIPPED' }
+        intentos.push(falla)
+        if (falla) throw new Error('falla rápido')
+        return sellarLlegada(v, id, generacion, ahora)
+      }
+    const t0 = Date.now()
+    expect((await barrerLlegadasConSello({ sellar: conFalla(true) })).fallidas).toBeGreaterThanOrEqual(1)
+    const apartada = (await marca(r.id)).stampEligibleAt!.getTime()
+    expect(apartada).toBeGreaterThanOrEqual(t0 + ESPERA_TRAS_FALLA_MS)
+    expect(apartada).toBeLessThanOrEqual(Date.now() + ESPERA_TRAS_FALLA_MS)
+    await barrerLlegadasConSello({ sellar: conFalla(false) })
+    expect(intentos).toEqual([true]) // todavía no le toca: la vuelta ni la leyó
+    await barrerLlegadasConSello({ sellar: conFalla(false), reloj: () => Date.now() + ESPERA_TRAS_FALLA_MS })
+    expect(intentos).toEqual([true, false])
+    expect(await earnsDeLaLlegada(r.id)).toHaveLength(1)
+  })
+
+  it('r1 #1: la escritura que la aparta, con la reserva tomada por otra tx, falla en ~1 s y el barrido no se cuelga', async () => {
     await programa()
     const r = await llegada()
     const antes = await marca(r.id)
@@ -1482,7 +1507,7 @@ describe('el barrido de llegadas (S7, Postgres real)', () => {
           },
         }),
         8_000,
-        'el barrido se colgó en la escritura que la manda al final',
+        'el barrido se colgó en la escritura que la aparta',
       )
       expect(Date.now() - t0).toBeLessThan(4_000)
       expect(vuelta.fallidas).toBeGreaterThanOrEqual(1)
@@ -1517,7 +1542,7 @@ describe('el barrido de llegadas (S7, Postgres real)', () => {
     expect((await marca(r.id)).stampProcessedAt).toBeInstanceOf(Date) // cerrada STAMPS_DISABLED
   })
 
-  it('generación (código r3 #2): deshacer y volver a marcar en el MISMO milisegundo de la marca (escritor real); si el intento viejo falla, la escritura que lo manda al final no mueve la llegada nueva', async () => {
+  it('generación (código r3 #2): deshacer y volver a marcar en el MISMO milisegundo de la marca (escritor real); si el intento viejo falla, la escritura que lo aparta no mueve la llegada nueva', async () => {
     await programa()
     const r = await llegada()
     let nueva: Awaited<ReturnType<typeof volverAMarcarConElReloj>> | null = null
@@ -1529,7 +1554,7 @@ describe('el barrido de llegadas (S7, Postgres real)', () => {
         throw new Error('se cayó a media vuelta')
       },
     })
-    expect(await marca(r.id)).toMatchObject({ stampEligibleAt: r.stampEligibleAt, stampProcessedAt: null }) // no se movió al final
+    expect(await marca(r.id)).toMatchObject({ stampEligibleAt: r.stampEligibleAt, stampProcessedAt: null }) // no se apartó
     expect(nueva).toMatchObject({ stampEligibleAt: r.stampEligibleAt, stampGeneration: 1 })
   })
 

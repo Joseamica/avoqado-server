@@ -223,10 +223,12 @@ export const TOPE_DE_TIEMPO_MS = 60_000
 /** Una vuelta «en curso» que arrancó hace más de esto se da por colgada (código r2 #3): una lectura sin tope no para la fila. */
 export const VUELTA_VENCIDA_MS = 5 * 60_000
 /**
- * El tope de cada llegada (con sus lecturas previas a la tx) y de cada lectura de la tanda (código r3 #3): si vence, la llegada
- * cuenta como falla y va al final, y la vuelta sigue con la siguiente; la promesa abandonada sigue sola (su tx ya tiene sus topes).
+ * El tope de cada intento, de la escritura que aparta una falla y de cada lectura de la tanda. Si vence, la vuelta termina ahí sin
+ * escribir nada (código r4 #2): la promesa abandonada puede seguir ocupando su conexión, y una vuelta deja a lo más una.
  */
 export const TOPE_POR_LLEGADA_MS = 15_000
+/** Una llegada que falla se aparta este rato (código r4 #1): así varias fallas lentas no se turnan delante de una sana. */
+export const ESPERA_TRAS_FALLA_MS = 10 * 60_000
 class TopeVencido extends Error {}
 const conTope = <T>(p: Promise<T>, esperar: (ms: number) => Promise<unknown>): Promise<T> =>
   Promise.race([
@@ -251,23 +253,22 @@ let reanudarEn: Punto | null = null
 /**
  * El barrido de llegadas como cola (S7, r6/r7): recorre la fila por tandas de 100, la más vieja primero, hasta que no quede
  * o pasen 60 s. Cada llegada se decide, se sella y se cierra en su propia tx (`sellarLlegada`, que nunca espera un candado).
- * Una que falla avisa y se va al final de la fila con su generación en el `where`, así que no tapa a las de atrás; se
- * reintenta en la vuelta siguiente, sin rendirse. Lo lanza el trabajo de lealtad sin esperarlo.
+ * Lo lanza el trabajo de lealtad sin esperarlo.
+ *
+ * Una que falla avisa y se aparta 10 min (`ESPERA_TRAS_FALLA_MS`, código r4 #1): su marca pasa al futuro, con su generación en el
+ * `where`, y la lectura sólo toma las que ya tocan. Se reintenta cuando le toca, sin rendirse.
  *
  * El cursor son los VALORES leídos de la última llegada de la tanda (`stampEligibleAt`, `id`), no el `cursor` de Prisma: ése
- * vuelve a leer la fila, y si su falla la acaba de mandar al final (o se deshizo), la tanda siguiente saltaría a las de atrás.
+ * vuelve a leer la fila, y si su falla la acaba de apartar (o se deshizo), la tanda siguiente saltaría a las de atrás.
  *
- * Código r1 #1: si el tope de 60 s corta la vuelta, el punto de la última llegada intentada queda en `reanudarEn` y la vuelta
- * siguiente empieza DESPUÉS de él; al acabarse la fila da la vuelta desde el principio (el `Set` evita repetir). Así unas que
- * fallan lento al frente, aunque tampoco se puedan mandar al final, no tapan para siempre a las de atrás. Mandarla al final va
- * en su propia tx corta, con `lock_timeout` y `statement_timeout` de 1 s: nunca espera sin tope.
+ * Si la vuelta se corta, la llegada que se intentaba queda en `reanudarEn` (se guarda ANTES de cada intento) y la vuelta siguiente
+ * empieza DESPUÉS de ella; al acabarse la fila da la vuelta desde el principio (el `Set` evita repetir). Se corta por los 60 s o
+ * cuando un intento, la escritura que aparta una falla o la lectura de la tanda pasan de `TOPE_POR_LLEGADA_MS` (código r4 #2):
+ * entonces no escribe nada más, así que una vuelta deja atrás a lo más una consulta abandonada. Apartar va en su propia tx corta,
+ * con sus topes de 1 s.
  *
- * Código r2 #3: si la vuelta anterior lleva más de 5 min «en curso» (una lectura que se quedó esperando la base sin tope), avisa y
- * arranca otra. Es seguro: `SKIP LOCKED`, el candado del cliente sin espera y el índice único impiden sellar dos veces.
- *
- * Código r3 #3: cada intento y cada lectura de la tanda van con `TOPE_POR_LLEGADA_MS`. Un intento que no contesta cuenta como
- * falla (aviso y al final de la fila) y la vuelta sigue; una lectura que no contesta termina la vuelta con su aviso, y la siguiente
- * sigue desde `reanudarEn`, que se guarda antes de cada intento.
+ * Código r2 #3: si la vuelta anterior lleva más de 5 min «en curso», avisa y arranca otra. Es seguro: `SKIP LOCKED`, el candado
+ * del cliente sin espera y el índice único impiden sellar dos veces.
  */
 export async function barrerLlegadasConSello(
   opciones: { sellar?: typeof sellarLlegada; reloj?: () => number; esperar?: (ms: number) => Promise<unknown> } = {},
@@ -304,7 +305,7 @@ export async function barrerLlegadasConSello(
           () =>
             prisma.reservation.findMany({
               where: {
-                stampEligibleAt: { not: null },
+                stampEligibleAt: { not: null, lte: new Date(reloj()) }, // las apartadas esperan su turno (código r4 #1)
                 stampProcessedAt: null,
                 ...(desde && {
                   OR: [
@@ -345,14 +346,25 @@ export async function barrerLlegadasConSello(
         if (enCurso === propia) reanudarEn = { stampEligibleAt: fila.stampEligibleAt, id: fila.id }
         // La generación leída (código r3 #2): la tx y la escritura de la falla exigen la misma.
         const generacion = fila.stampGeneration
-        // Todo dentro de su negocio, también el aviso de la falla y la escritura que la manda al final (código r2 #6).
+        let colgada = false
+        // Todo dentro de su negocio, también los avisos y la escritura que aparta la falla (código r2 #6).
         const motivo = await conNegocio(fila.venueId, async (): Promise<MotivoDeLlegada | null> => {
           try {
             return (await conTope(sellar(fila.venueId, fila.id, generacion, new Date()), esperar)).motivo
           } catch (error) {
+            if (error instanceof TopeVencido) {
+              // Código r4 #2: el intento sigue vivo con su conexión; no se escribe nada y la vuelta termina aquí.
+              logger.error('Sello de llegada sin respuesta: la vuelta termina aquí', {
+                reservationId: fila.id,
+                venueId: fila.venueId,
+                ms: TOPE_POR_LLEGADA_MS,
+              })
+              colgada = true
+              return null
+            }
             logger.error('Sello de llegada falló', { reservationId: fila.id, venueId: fila.venueId, error })
-            await prisma
-              .$transaction(
+            await conTope(
+              prisma.$transaction(
                 async tx => {
                   await tx.$executeRaw`SET LOCAL lock_timeout = '1s'`
                   await tx.$executeRaw`SET LOCAL statement_timeout = '1s'`
@@ -366,24 +378,26 @@ export async function barrerLlegadasConSello(
                       stampEligibleAt: { not: null },
                       stampGeneration: generacion,
                     },
-                    data: { stampEligibleAt: new Date() },
+                    data: { stampEligibleAt: new Date(reloj() + ESPERA_TRAS_FALLA_MS) },
                   })
                 },
                 { maxWait: 2_000, timeout: 3_000 },
-              )
-              .catch(e =>
-                logger.error('Sello de llegada: no se pudo mandar al final de la fila', {
-                  reservationId: fila.id,
-                  venueId: fila.venueId,
-                  error: e,
-                }),
-              )
+              ),
+              esperar,
+            ).catch(e => {
+              colgada = e instanceof TopeVencido
+              logger.error('Sello de llegada: no se pudo apartar', { reservationId: fila.id, venueId: fila.venueId, error: e })
+            })
             return null
           }
         })
         if (motivo === null) cuenta.fallidas += 1
         else if (motivo === 'SKIPPED') cuenta.saltadas += 1
         else cuenta.procesadas += 1
+        if (colgada) {
+          cortada = true // la siguiente sigue después de ésta (`reanudarEn`)
+          break
+        }
       }
       if (cortada) break
       const fin = tanda[tanda.length - 1]

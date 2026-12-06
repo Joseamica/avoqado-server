@@ -15747,12 +15747,12 @@ model Reservation {
 
   // Tarjeta de sellos, fase 3 (hz:ca384958:D4): la llegada espera su sello. La marca se pone en el MISMO CAS que marca la
   // llegada; el barrido de lealtad la decide y la cierra. Sin plazo ni intentos: el barrido es una cola de Postgres.
-  /// Desde cuándo espera su sello. El barrido la mueve al final de la fila si falla. null = no espera nada.
+  /// Desde cuándo espera su sello. Si el sello falla, el barrido la aparta 10 min (la pone en el futuro). null = no espera nada.
   stampEligibleAt  DateTime?
   /// Cuándo el barrido la decidió (selló o no). null con `stampEligibleAt` puesto = pendiente.
   stampProcessedAt DateTime?
   /// La generación de la marca (código r3 #2): cada escritor de la llegada la sube en la MISMA escritura que la marca. Es la
-  /// identidad del intento del barrido y no depende del reloj. El canje, mandar al final y deshacer no la tocan.
+  /// identidad del intento del barrido y no depende del reloj. El canje, apartar y deshacer no la tocan.
   stampGeneration  Int       @default(0)
 
   @@unique([venueId, confirmationCode])

@@ -4,6 +4,7 @@ import { getContext } from '@/observability/executionContext'
 import { __olvidarNegociosDemoParaPruebas, omitirPorDemo } from '@/services/demo/candadoDemo'
 import {
   barrerLlegadasConSello,
+  ESPERA_TRAS_FALLA_MS,
   TOPE_DE_TIEMPO_MS,
   TOPE_POR_LLEGADA_MS,
   VUELTA_VENCIDA_MS,
@@ -27,16 +28,18 @@ type Fila = {
   stampGeneration: number
 }
 
-const T0 = new Date('2026-12-03T16:00:00Z').getTime()
+/** Antes del reloj simulado de las pruebas, que arranca en 0: la lectura sólo toma las que ya tocan (código r4 #1). */
+const T0 = new Date('1969-12-31T00:00:00Z').getTime()
 
 function tabla(filas: Fila[], o: { moverFalla?: boolean } = {}) {
   const lecturas: unknown[] = []
   prismaMock.reservation.findMany.mockImplementation((async (args: any) => {
     lecturas.push(args)
+    const hasta = (args.where?.stampEligibleAt as { lte?: Date } | undefined)?.lte // las apartadas aún no tocan
     const despues = args.where?.OR
     const ultima = despues ? { at: despues[0].stampEligibleAt.gt as Date, id: despues[1].id.gt as string } : null
     return filas
-      .filter(f => f.stampEligibleAt && !f.stampProcessedAt)
+      .filter(f => f.stampEligibleAt && !f.stampProcessedAt && (!hasta || f.stampEligibleAt.getTime() <= hasta.getTime()))
       .filter(
         f =>
           !ultima ||
@@ -87,7 +90,10 @@ function sellarQue(filas: Fila[], decide: (id: string) => MotivoDeLlegada | Erro
 }
 
 describe('barrerLlegadasConSello (S7)', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    // Una vuelta con la fila vacía: ninguna prueba hereda dónde se cortó la anterior (`reanudarEn` es del módulo).
+    tabla([])
+    await barrerLlegadasConSello({ sellar: jest.fn() })
     ;(logger.error as jest.Mock).mockClear()
   })
 
@@ -159,7 +165,7 @@ describe('barrerLlegadasConSello (S7)', () => {
     const sellar = sellarQue(filas, id => (Number(id.slice(1)) < 100 ? new Error('statement timeout') : 'GRANTED'))
     expect(await barrerLlegadasConSello({ sellar, reloj: () => 0 })).toEqual({ revisadas: 105, procesadas: 5, fallidas: 100, saltadas: 0 })
     expect(filas.slice(100).every(f => f.stampProcessedAt)).toBe(true)
-    // Cada fallida, una vez en la vuelta, con su aviso, y al final de la fila (su marca se movió a «ahora»).
+    // Cada fallida, una vez en la vuelta, con su aviso, y apartada 10 min (código r4 #1).
     expect(sellar.mock.calls.filter(c => c[1] === 'r0000')).toHaveLength(1)
     expect(logger.error).toHaveBeenCalledTimes(100)
     expect(logger.error).toHaveBeenCalledWith('Sello de llegada falló', {
@@ -171,19 +177,16 @@ describe('barrerLlegadasConSello (S7)', () => {
     expect(filas[0].stampEligibleAt!.getTime()).toBeGreaterThan(filas[104].stampEligibleAt!.getTime())
   })
 
-  it('la escritura que la manda al final también falla → sólo se registra, y la 101 se sella igual', async () => {
+  it('la escritura que la aparta también falla → sólo se registra, y la 101 se sella igual', async () => {
     const filas = Array.from({ length: 101 }, (_, i) => pendiente(i))
     tabla(filas, { moverFalla: true })
     const sellar = sellarQue(filas, id => (id === 'r0100' ? 'GRANTED' : new Error('lock timeout')))
     expect(await barrerLlegadasConSello({ sellar })).toEqual({ revisadas: 101, procesadas: 1, fallidas: 100, saltadas: 0 })
     expect(filas[100].stampProcessedAt).toBeInstanceOf(Date)
-    expect(logger.error).toHaveBeenCalledWith(
-      'Sello de llegada: no se pudo mandar al final de la fila',
-      expect.objectContaining({ reservationId: 'r0000' }),
-    )
+    expect(logger.error).toHaveBeenCalledWith('Sello de llegada: no se pudo apartar', expect.objectContaining({ reservationId: 'r0000' }))
   })
 
-  it('r1 #1: las primeras fallan lento, se comen los 60 s y tampoco se pueden mandar al final → la vuelta siguiente sigue donde se cortó y sella la sana de atrás', async () => {
+  it('r1 #1: las primeras fallan lento, se comen los 60 s y tampoco se pueden apartar → la vuelta siguiente sigue donde se cortó y sella la sana de atrás', async () => {
     const filas = Array.from({ length: 4 }, (_, i) => pendiente(i))
     tabla(filas, { moverFalla: true })
     let ahora = 0
@@ -200,20 +203,30 @@ describe('barrerLlegadasConSello (S7)', () => {
     expect(sellar.mock.calls.map(c => c[1]).slice(3, 4)).toEqual(['r0003']) // la segunda vuelta empezó después de r0002
   })
 
-  it('una que falla siempre: una vez por vuelta, nunca se cierra; la escritura lleva su generación leída y exige la marca', async () => {
+  it('código r4 #1: una que falla siempre se aparta 10 min: no se reintenta antes y sí después, nunca se cierra; la escritura lleva su generación leída y exige la marca', async () => {
     const filas = [pendiente(1), pendiente(2)]
     tabla(filas)
     const sellar = sellarQue(filas, id => (id === 'r0001' ? new Error('siempre') : 'GRANTED'))
-    for (let vuelta = 1; vuelta <= 3; vuelta++) await barrerLlegadasConSello({ sellar })
-    expect(sellar.mock.calls.filter(c => c[1] === 'r0001')).toHaveLength(3)
-    expect(filas[0].stampProcessedAt).toBeNull()
+    const intentos = () => sellar.mock.calls.filter(c => c[1] === 'r0001').length
+    let ahora = 0
+    const vuelta = (t: number) => {
+      ahora = t
+      return barrerLlegadasConSello({ sellar, reloj: () => ahora })
+    }
+    await vuelta(0)
     expect(prismaMock.reservation.updateMany.mock.calls[0][0]).toEqual({
       where: { id: 'r0001', venueId: 'venue-1', stampProcessedAt: null, stampEligibleAt: { not: null }, stampGeneration: 2 },
-      data: { stampEligibleAt: expect.any(Date) },
+      data: { stampEligibleAt: new Date(ESPERA_TRAS_FALLA_MS) },
     })
+    await vuelta(ESPERA_TRAS_FALLA_MS - 1)
+    expect(intentos()).toBe(1)
+    await vuelta(ESPERA_TRAS_FALLA_MS)
+    expect(intentos()).toBe(2)
+    expect(filas[0].stampProcessedAt).toBeNull()
+    expect(filas[0].stampEligibleAt).toEqual(new Date(2 * ESPERA_TRAS_FALLA_MS))
   })
 
-  it('código r3 #1: la tx que la manda al final lleva los tres topes de 1 s, también el de inactividad', async () => {
+  it('código r3 #1: la tx que la aparta lleva los tres topes de 1 s, también el de inactividad', async () => {
     const filas = [pendiente(1)]
     tabla(filas)
     await barrerLlegadasConSello({ sellar: sellarQue(filas, () => new Error('falla')) })
@@ -239,7 +252,7 @@ describe('barrerLlegadasConSello (S7)', () => {
     expect(await barrerLlegadasConSello({ sellar })).toMatchObject({ fallidas: 1 })
     expect(pasada).toBe(2) // el barrido pasa la generación que leyó
     expect(prismaMock.reservation.updateMany).toHaveBeenCalledTimes(1)
-    expect(filas[0].stampEligibleAt!.getTime()).toBe(marca) // no se movió al final
+    expect(filas[0].stampEligibleAt!.getTime()).toBe(marca) // no se apartó
     expect(filas[0]).toMatchObject({ stampGeneration: 3, stampProcessedAt: null })
   })
 
@@ -255,7 +268,7 @@ describe('barrerLlegadasConSello (S7)', () => {
     expect(filas[0]).toMatchObject({ stampEligibleAt: null, stampGeneration: 2 })
   })
 
-  it('código r2 #6: el aviso de la falla y la escritura que la manda al final corren con SU negocio en el contexto', async () => {
+  it('código r2 #6: el aviso de la falla y la escritura que la aparta corren con SU negocio en el contexto', async () => {
     const filas = [pendiente(1, { venueId: 'venue-7' })]
     tabla(filas, { moverFalla: true })
     const negocios: Array<string | undefined> = []
@@ -270,7 +283,7 @@ describe('barrerLlegadasConSello (S7)', () => {
     } finally {
       ;(logger.error as jest.Mock).mockImplementation(() => undefined)
     }
-    // el aviso de la falla, la escritura que la manda al final y el aviso de que esa escritura también falló
+    // el aviso de la falla, la escritura que la aparta y el aviso de que esa escritura también falló
     expect(negocios).toEqual(['venue-7', 'venue-7', 'venue-7'])
   })
 
@@ -439,18 +452,54 @@ describe('barrerLlegadasConSello (S7)', () => {
     }
   })
 
-  it('código r3 #3 (b): con el tope por llegada, la primera colgada no impide sellar la segunda en la MISMA vuelta; la colgada cuenta como falla y va al final', async () => {
+  it('código r4 #2: un intento que nunca contesta → la vuelta termina ahí sin escribir (sellar UNA vez); la siguiente sella las de atrás y vuelve a la colgada sólo al dar la vuelta a la fila', async () => {
+    const filas = [pendiente(1), pendiente(2), pendiente(3)]
+    tabla(filas)
+    const { sellar, soltar } = sellarConColgada(filas, 'r0001')
+    const esperar = jest.fn(venceEnseguida)
+    try {
+      const primera = await aTiempo(barrerLlegadasConSello({ sellar, reloj: () => 0, esperar }), 2_000, 'la vuelta se quedó en la colgada')
+      expect(primera).toEqual({ revisadas: 1, procesadas: 0, fallidas: 1, saltadas: 0 })
+      expect(sellar.mock.calls.map(c => c[1])).toEqual(['r0001'])
+      expect(esperar).toHaveBeenCalledWith(TOPE_POR_LLEGADA_MS)
+      expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled() // la promesa abandonada puede seguir con su conexión
+      expect(logger.error).toHaveBeenCalledWith(
+        'Sello de llegada sin respuesta: la vuelta termina aquí',
+        expect.objectContaining({ reservationId: 'r0001', venueId: 'venue-1' }),
+      )
+      await aTiempo(barrerLlegadasConSello({ sellar, reloj: () => 0, esperar }), 2_000, 'la segunda vuelta se quedó en la colgada')
+      expect(sellar.mock.calls.map(c => c[1])).toEqual(['r0001', 'r0002', 'r0003', 'r0001'])
+      expect(filas[1].stampProcessedAt).toBeInstanceOf(Date)
+      expect(filas[2].stampProcessedAt).toBeInstanceOf(Date)
+      expect(filas[0]).toMatchObject({ stampEligibleAt: new Date(T0 + 1000), stampProcessedAt: null }) // nunca se movió
+    } finally {
+      while (soltar.length) soltar.shift()!()
+      // Cierra la fila para que la vuelta siguiente (otra prueba) no herede dónde iba.
+      await barrerLlegadasConSello({ sellar: sellarQue(filas, () => 'GRANTED'), reloj: () => 0 })
+    }
+  })
+
+  it('código r4 #2: la escritura que aparta la falla nunca contesta → la vuelta termina ahí, con una sola promesa abandonada', async () => {
     const filas = [pendiente(1), pendiente(2)]
     tabla(filas)
-    const { sellar } = sellarConColgada(filas, 'r0001')
-    const esperar = jest.fn(venceEnseguida)
-    const vuelta = await aTiempo(barrerLlegadasConSello({ sellar, reloj: () => 0, esperar }), 2_000, 'la vuelta se quedó en la colgada')
-    expect(vuelta).toEqual({ revisadas: 2, procesadas: 1, fallidas: 1, saltadas: 0 })
-    expect(esperar).toHaveBeenCalledWith(TOPE_POR_LLEGADA_MS)
+    prismaMock.$transaction.mockImplementationOnce((() => new Promise(() => undefined)) as never)
+    const sellar = sellarQue(filas, id => (id === 'r0001' ? new Error('falla') : 'GRANTED'))
+    const vuelta = await aTiempo(
+      barrerLlegadasConSello({ sellar, reloj: () => 0, esperar: venceEnseguida }),
+      2_000,
+      'la vuelta se quedó en la escritura colgada',
+    )
+    expect(vuelta).toEqual({ revisadas: 1, procesadas: 0, fallidas: 1, saltadas: 0 })
+    // Lo único que quedó vivo es esa escritura: `sellar` ya contestó y la 2 no se intentó.
+    expect(sellar).toHaveBeenCalledTimes(1)
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+    expect(logger.error).toHaveBeenCalledWith(
+      'Sello de llegada: no se pudo apartar',
+      expect.objectContaining({ reservationId: 'r0001', error: expect.any(Error) }),
+    )
+    // La vuelta siguiente sigue después de la 1: sella la 2.
+    await barrerLlegadasConSello({ sellar, reloj: () => 0, esperar: venceEnseguida })
     expect(filas[1].stampProcessedAt).toBeInstanceOf(Date)
-    expect(logger.error).toHaveBeenCalledWith('Sello de llegada falló', expect.objectContaining({ reservationId: 'r0001' }))
-    expect(filas[0].stampProcessedAt).toBeNull()
-    expect(filas[0].stampEligibleAt!.getTime()).toBeGreaterThan(filas[1].stampEligibleAt!.getTime()) // al final de la fila
   })
 
   it('código r3 #3: la lectura de la tanda se cuelga → la vuelta termina con su aviso y la siguiente sigue donde iba', async () => {
@@ -477,5 +526,32 @@ describe('barrerLlegadasConSello (S7)', () => {
 
     await barrerLlegadasConSello({ sellar, reloj: () => ahora, esperar: venceEnseguida })
     expect(sellar.mock.calls[1][1]).toBe('r0002') // empezó después de r0001, donde iba la vuelta cortada
+  })
+
+  it('código r4 #1: la llegada que se saltó una vez (su cliente ocupado) con 5 fallas lentas de 14 s detrás → se sella a más tardar en la 3.ª vuelta', async () => {
+    // r0000: la vuelta 1 se corta ahí por los 60 s, como cuando la anterior se cortó; r0001 es la sana; r0002–r0006 fallan lento.
+    const filas = Array.from({ length: 7 }, (_, i) => pendiente(i))
+    tabla(filas)
+    let ahora = 0
+    let ocupada = true
+    const sellar = sellarQue(filas, id => {
+      if (id === 'r0000') {
+        ahora += TOPE_DE_TIEMPO_MS
+        return 'GRANTED'
+      }
+      if (id === 'r0001') {
+        if (!ocupada) return 'GRANTED'
+        ocupada = false
+        return 'SKIPPED'
+      }
+      ahora += 14_000
+      return new Error('statement timeout')
+    })
+    for (let vuelta = 1; vuelta <= 3 && !filas[1].stampProcessedAt; vuelta++) {
+      ahora = (vuelta - 1) * 75_000 // una vuelta por tick, sin llegadas nuevas
+      await barrerLlegadasConSello({ sellar, reloj: () => ahora, esperar: nuncaVence })
+    }
+    expect(filas[1].stampProcessedAt).toBeInstanceOf(Date)
+    expect(sellar.mock.calls.filter(c => c[1] === 'r0002')).toHaveLength(1) // apartada: no volvió antes de sus 10 min
   })
 })

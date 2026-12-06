@@ -2,6 +2,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { tablaDeUnaVenta, type FilaDeLealtad } from '@tests/__helpers__/ordenConMarcasDeLealtad'
 import { LoyaltyReconciliationJob } from '@/jobs/loyalty-reconciliation.job'
+import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
 
 /** La marca de fila que deja la liga tardía al reabrir (`reabrirLealtadSiAplica`). Texto EXACTO del ruling. */
 const MARCA = 'REABIERTA: cliente ligado después del cobro'
@@ -338,5 +339,26 @@ describe('S7 (hz:ca384958:D4): el barrido de llegadas va aparte de la vuelta de 
     await expect(job.runNow()).resolves.toMatchObject({ scanned: 0, skipped: 0 })
     expect(barrerLlegadas).toHaveBeenCalledTimes(2)
     soltar()
+  })
+
+  it('código r4 #2: con el barrido de llegadas colgado para siempre y ventas pendientes, la vuelta sella las ventas y la siguiente también', async () => {
+    const { order, award, cron: c } = setup()
+    const barrerLlegadas = jest.fn(() => new Promise<never>(() => undefined))
+    const job = new LoyaltyReconciliationJob({
+      prisma: { order } as any,
+      cron: c,
+      award,
+      now: () => new Date('2026-09-01T21:00:00.000Z'),
+      barrerCupones: jest.fn().mockResolvedValue(0),
+      barrerWallet: jest.fn().mockResolvedValue({ avisados: 0, fallidos: 0, ocupados: 0 }),
+      barrerLlegadas,
+    })
+    await expect(aTiempo(job.runNow(), 2_000, 'la vuelta de ventas esperó a las llegadas')).resolves.toMatchObject({
+      scanned: 1,
+      applied: 1,
+    })
+    await expect(aTiempo(job.runNow(), 2_000, 'la segunda vuelta esperó a las llegadas')).resolves.toMatchObject({ scanned: 1, applied: 1 })
+    expect(award).toHaveBeenCalledTimes(2)
+    expect(barrerLlegadas).toHaveBeenCalledTimes(2)
   })
 })
