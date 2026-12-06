@@ -1204,6 +1204,11 @@
       "etiqueta": "redeemStampReward",
       "cantidad": 1
     },
+    "src/services/wallet/redeemStampReward.service.ts#vistaPreviaDelCanje": {
+      "etiqueta": "vistaPreviaDelCanje",
+      "cantidad": 1,
+      "nota": "D1 (dirección A): el MISMO canje en una transacción que siempre se deshace (SimulacroDelCanje); no escribe nada fuera de la base."
+    },
     "src/services/wallet/stampLedger.service.ts#adjustStamps": {
       "etiqueta": "adjustStamps",
       "cantidad": 1
