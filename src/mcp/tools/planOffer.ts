@@ -246,6 +246,8 @@ const RECHAZOS = new Set([
   'PLAN_OFFER_UNCHANGED',
   // A7: un cuerpo clásico con una v2 vigente (hay que mandar la entradaV2).
   'EDITOR_DESACTUALIZADO',
+  // A6: el interruptor de planes libres apagado con un cuerpo v2 (la descripción de la tool promete el motivo como dato).
+  'PLANES_LIBRES_APAGADO',
 ])
 
 /** Los rechazos con motivos (campañas que lo bloquean, promociones que rompe, problemas de la entrada) regresan como datos. */

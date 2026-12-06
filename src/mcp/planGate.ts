@@ -47,7 +47,10 @@ export async function planQueLaTrae(code: string): Promise<PlanQueLaTrae | null 
 export async function nombreDelPlanParaTexto(code: string, deHoy: string): Promise<string> {
   try {
     if (!(await vigenteV2ParaMostrar())) return deHoy
-    return (await planQueLaTrae(code))?.nombre ?? deHoy
+    const plan = await planQueLaTrae(code)
+    // Si la trae el plan gratis, «requiere el plan Gratis» no tiene sentido: queda el texto de hoy.
+    if (plan?.gratis) return deHoy
+    return plan?.nombre ?? deHoy
   } catch {
     return deHoy
   }

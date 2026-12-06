@@ -268,6 +268,15 @@ describe('publish_plan_offer', () => {
     expect(r).toMatchObject({ ok: false, codigo: 'PLAN_PRICE_BLOCKED_BY_CAMPAIGNS', detalles })
   })
 
+  it('con el interruptor de planes libres apagado, una v2 con confirm regresa PLANES_LIBRES_APAGADO como dato, sin lanzar', async () => {
+    ;(publicarVersion as jest.Mock).mockRejectedValue(
+      new ConflictError('Los planes nuevos todavía no están listos para publicarse.', 'PLANES_LIBRES_APAGADO'),
+    )
+    const r = read(await call('publish_plan_offer', { entrada: entradaNueva, expectedRevision: 4, confirm: true }))
+    expect(r).toMatchObject({ ok: false, codigo: 'PLANES_LIBRES_APAGADO' })
+    expect(auditMcpWrite).not.toHaveBeenCalled()
+  })
+
   it('un error desconocido se lanza', async () => {
     ;(publicarVersion as jest.Mock).mockRejectedValue(new Error('boom'))
     await expect(call('publish_plan_offer', { entrada: entradaNueva, expectedRevision: 4, confirm: true })).rejects.toThrow('boom')

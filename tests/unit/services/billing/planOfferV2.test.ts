@@ -7,6 +7,7 @@
 import {
   aPlanTierDeVenue,
   aV2,
+  ID_DE_PLAN,
   baseTierDelPlan,
   planDe,
   planDePagoDe,
@@ -120,6 +121,11 @@ describe('el esquema v2', () => {
     const v2 = definicionV2DePrueba()
     v2.planes[1].monthly!.grossCents += 1
     expect(planOfferDefinitionV2.safeParse(v2).success).toBe(false)
+  })
+
+  it('M5: el id de plan no acepta guion bajo suelto, doble o al borde, ni largos fuera de 2 a 24 (BASICO lo rechaza el esquema, abajo)', () => {
+    for (const id of ['PRO_', 'PRO__X', '_PRO', 'P', 'A'.repeat(25)]) expect(ID_DE_PLAN.test(id)).toBe(false)
+    for (const id of ['BASICO_2', 'PRO', 'GOLD_PLUS', 'A1']) expect(ID_DE_PLAN.test(id)).toBe(true)
   })
 
   it('rechaza un campo desconocido, un id inválido o BASICO', () => {

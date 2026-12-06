@@ -564,12 +564,12 @@ async function versionDelEditorParaComprar(db: Db, venueId: string): Promise<Ofe
 /**
  * Lo que una compra NUEVA del Básico o de un plan necesita de la versión del editor (§11 F, §11.2), para los caminos que no cotizan
  * con comprobante (las funciones sueltas a Pro por la compra híbrida, «Terminar mi Pro» del Básico):
- * - sin versión del editor no hace nada (ni lee más que el puntero; sin `tier` ni `basico`, ni eso);
+ * - sin versión del editor no hace nada (ni lee más que el puntero; sin `tier`, `planId` ni `basico`, ni eso);
  * - con ella, el Básico → 409 `PLAN_NOT_ON_SALE` (tier `BASICO`): se cierra en el código, no pausando su lista (`codex-r5.md` #10);
  * - un `tier` fuera de venta → 409 `PLAN_NOT_ON_SALE`, salvo con una prueba vigente de ese plan (regalada o en Stripe).
  * - A7, con una v2 (`schemaVersion: 2`) vigente: el plan de la línea (su `planId`, o su `tier`) pasa por `planDisponibleParaVender`
  *   con la misma excepción de la prueba vigente (sólo PRO y PREMIUM la tienen hoy) y sin liga (vender un oculto con tarjeta es de
- *   E2): si no, 409 `PLAN_FUERA_DE_VENTA`. Con la v1, igual que antes (el `planId` no se mira).
+ *   E2): si no, 409 `PLAN_FUERA_DE_VENTA`. Con la v1, igual que antes con un `tier` (el `planId` no se mira); una línea con sólo `planId` y sin `tier` se rechaza con el mismo 409.
  *
  * Con `db` = la `tx` del candado, todo se lee ahí. Lo ya aceptado, reservado o cobrado no pasa por aquí.
  */
@@ -595,7 +595,11 @@ export async function exigirCompraNuevaPermitida(
     }
     throw planNoDisponible(id)
   }
-  if (!tier) return
+  // Con la v1, una línea con sólo `planId` (sin `tier`) no se sabe revisar: se cierra, como un plan fuera de venta.
+  if (!tier) {
+    if (planId) throw planNoDisponible(planId)
+    return
+  }
   const plan = planDeLaOferta(vigente.definition, tier)
   if (plan.estado === 'EN_VENTA') return
   const fila = await leerFilaDelPlan(venueId, db)

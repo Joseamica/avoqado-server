@@ -70,7 +70,9 @@ export const PLANES_CLASICOS = ['FREE', 'PRO', 'PREMIUM'] as const
 // ---------------------------------------------------------------------------------------------------------------------
 
 const CAMPO_DESCONOCIDO = 'Trae un campo que no se conoce.'
-export const ID_DE_PLAN = /^[A-Z][A-Z0-9_]{1,23}$/
+// Segmentos de letras y dígitos separados por UN guion bajo (sin guion al borde ni doble: darían slugs de lista que el esquema de
+// campañas rechaza), de 2 a 24 caracteres.
+export const ID_DE_PLAN = /^(?=.{2,24}$)[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/
 const CODIGO_DE_FUNCION = /^[A-Z][A-Z0-9_]{0,63}$/
 const PERIODICIDADES = ['monthly', 'annual'] as const
 

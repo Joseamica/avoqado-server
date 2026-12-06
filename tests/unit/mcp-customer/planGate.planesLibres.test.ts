@@ -119,4 +119,11 @@ describe('nombreDelPlanParaTexto (textos fijos de menú y delivery)', () => {
     mockVersion.mockRejectedValue(new Error('base caída'))
     expect(await nombreDelPlanParaTexto(CODIGO, 'Premium')).toBe('Premium')
   })
+
+  it('con una v2 donde el plan gratis ya trae la función no dice «plan Gratis»: el texto de hoy', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[0].features.push(CODIGO)
+    vigente(d)
+    expect(await nombreDelPlanParaTexto(CODIGO, 'Premium')).toBe('Premium')
+  })
 })

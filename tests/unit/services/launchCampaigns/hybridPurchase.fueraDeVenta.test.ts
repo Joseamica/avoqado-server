@@ -549,11 +549,16 @@ describe('A7 · con una v2 vigente, la compra híbrida decide con planDisponible
     expect(prismaMock.hybridCampaign.findUniqueOrThrow).not.toHaveBeenCalled()
   })
 
-  it('con la v1 o una versión del editor en forma v1, el planId no cambia nada: sin tier no se revisa, y Pro fuera de venta da PLAN_NOT_ON_SALE', async () => {
-    pointer.mockResolvedValue(v2({ onSale: false }))
+  it('M3: con una versión del editor en forma v1, una línea con sólo planId (sin tier) se rechaza con PLAN_FUERA_DE_VENTA; sin tier ni planId, pasa como hoy', async () => {
+    pointer.mockResolvedValue(v2())
     await expect(
       exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: null, planId: 'PRO', basico: false }),
-    ).resolves.toBeUndefined()
+    ).rejects.toMatchObject(noDisponible)
+    await expect(exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: null, basico: false })).resolves.toBeUndefined()
+  })
+
+  it('con la v1 o una versión del editor en forma v1, el planId no cambia nada para un tier: Pro fuera de venta da PLAN_NOT_ON_SALE', async () => {
+    pointer.mockResolvedValue(v2({ onSale: false }))
     await expect(exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: 'PRO', basico: false })).rejects.toMatchObject(
       fueraDeVenta('PRO', 'Pro'),
     )

@@ -37,6 +37,7 @@
  * documenta permissions-policy.md (el permiso depende del contenido del body, no un único
  * checkPermission genérico para toda la ruta).
  */
+import logger from '../config/logger'
 import { NextFunction, Request, Response, Router } from 'express'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware'
 import { checkPermission } from '../middlewares/checkPermission.middleware'
@@ -110,25 +111,32 @@ function withDeliveryPremiumMessage(_req: Request, res: Response, next: NextFunc
         })
       }
       // A8: el plan se nombra como lo llama la vigente v2 (con la v1, «PREMIUM» como hoy). `requiredPlan` y `code` no cambian.
-      void nombreDelPlanParaTexto('DELIVERY_CHANNELS', 'PREMIUM').then(plan =>
-        originalJson(
-          b.suspended
-            ? {
-                error: 'SUBSCRIPTION_SUSPENDED',
-                code: 'SUBSCRIPTION_SUSPENDED',
-                message: `El envío a domicilio está suspendido por un pago fallido del plan ${plan}. Actualiza el método de pago en el dashboard (Configuración → Plan) para reactivarlo.`,
-                featureCode: 'DELIVERY_CHANNELS',
-                requiredPlan: 'PREMIUM',
-              }
-            : {
-                error: 'PLAN_REQUIRED',
-                code: 'PLAN_REQUIRED',
-                message: `El envío a domicilio con Uber Eats, Rappi o DiDi Food requiere el plan ${plan}. ${ACTIVAR_EN_DASHBOARD}`,
-                featureCode: 'DELIVERY_CHANNELS',
-                requiredPlan: 'PREMIUM',
-              },
-        ),
-      )
+      void nombreDelPlanParaTexto('DELIVERY_CHANNELS', 'PREMIUM')
+        .then(plan =>
+          originalJson(
+            b.suspended
+              ? {
+                  error: 'SUBSCRIPTION_SUSPENDED',
+                  code: 'SUBSCRIPTION_SUSPENDED',
+                  message: `El envío a domicilio está suspendido por un pago fallido del plan ${plan}. Actualiza el método de pago en el dashboard (Configuración → Plan) para reactivarlo.`,
+                  featureCode: 'DELIVERY_CHANNELS',
+                  requiredPlan: 'PREMIUM',
+                }
+              : {
+                  error: 'PLAN_REQUIRED',
+                  code: 'PLAN_REQUIRED',
+                  message: `El envío a domicilio con Uber Eats, Rappi o DiDi Food requiere el plan ${plan}. ${ACTIVAR_EN_DASHBOARD}`,
+                  featureCode: 'DELIVERY_CHANNELS',
+                  requiredPlan: 'PREMIUM',
+                },
+          ),
+        )
+        .catch(error => {
+          // `originalJson` puede lanzar (cabeceras ya enviadas): sin esto es un rechazo sin manejar que apaga el proceso.
+          logger.error('delivery-channels: no se pudo responder el 403 del candado de plan', {
+            error: error instanceof Error ? error.message : String(error),
+          })
+        })
       return res
     }
     return originalJson(body)

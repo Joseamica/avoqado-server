@@ -108,3 +108,24 @@ it('la prueba terminada no nombra ningún plan y queda igual', async () => {
   vigente(v2ConBasico())
   expect((await pedir()).body).toMatchObject({ code: 'TRIAL_EXPIRED', requiredPlan: 'PREMIUM' })
 })
+
+it('M1: si originalJson lanza (cabeceras ya enviadas) el error se registra con logger.error y no queda un rechazo sin manejar', async () => {
+  const logger = jest.requireMock('@/config/logger').default
+  logger.error.mockClear()
+  const app2 = express()
+  app2.use(express.json())
+  // Antes del candado, un `res.json` que lanza como si ya se hubieran enviado las cabeceras.
+  app2.use((_req, res, next) => {
+    res.json = () => {
+      throw new Error('ERR_HTTP_HEADERS_SENT')
+    }
+    next()
+  })
+  app2.use('/delivery-channels', deliveryChannelsRouter)
+  await request(app2)
+    .get('/delivery-channels/venues/v/channels')
+    .timeout(500)
+    .catch(() => undefined)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  expect(logger.error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ error: 'ERR_HTTP_HEADERS_SENT' }))
+})
