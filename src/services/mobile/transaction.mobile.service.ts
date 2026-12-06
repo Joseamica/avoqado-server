@@ -21,6 +21,7 @@ import { fotocopiaDelRecibo } from '../shared/fotocopiaDelRecibo'
 import { seDevuelveEnTerminal, sePuedeEscogerComoDevolver } from '../tpv/terminalRefundTarget'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import { exchangeDetailFields } from '../exchanges/exchangeDetail'
+import { tiemposDeLaVenta } from './tiemposDeLaVenta'
 import { opcionDeSaldoAFavor, saldosAFavorDeReembolsos } from '../storeCredit/storeCreditRefund.service'
 import { esDevolucionASaldoAFavor, esMedioDeSaldoAFavor } from '../fiscal/fiscalScope'
 
@@ -239,6 +240,9 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
               isCortesia: true,
               discountAmount: true,
               orderPromotionId: true,
+              // «Ventas» del POS (5-dic): en qué tiempo iba cada producto, para agruparlos en el detalle (`tiemposDeLaVenta`).
+              course: true,
+              serviceCourse: true,
               product: {
                 select: {
                   name: true,
@@ -264,6 +268,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
   }
 
   const { fields, itemExtras } = await exchangeDetailFields(prisma, venueId, paymentId)
+  const tiempos = await tiemposDeLaVenta(venueId, payment.order?.items ?? [])
   const cobroParaDevolver = { ...payment, tenderSystemKind: payment.tenderType?.systemKind ?? null }
   const saldo = esDevolucionASaldoAFavor(payment) ? (await saldosAFavorDeReembolsos(venueId, [payment.id])).get(payment.id) : undefined
 
@@ -427,6 +432,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
           price: Number(m.price),
         })),
         ...itemExtras.get(item.id),
+        // Aditivo: sólo si la venta trae tiempos (`courseLabel` «Aperitivos», `courseOrder` su lugar). Sin tiempos, como antes.
+        ...tiempos.get(item.id),
       }
     }),
     ...fields,
