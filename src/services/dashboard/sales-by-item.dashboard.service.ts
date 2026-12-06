@@ -134,6 +134,12 @@ export interface ItemSalesMetrics {
    * ventas de antes, y ese renglón queda sin área); no cambia renglones ni totales.
    */
   reportArea?: string | null
+  /**
+   * «Mostrar por: Marca» (Codex D18 #9): `true` sólo en el renglón de lo que NO tiene marca (productos sin marca, renglones sin
+   * producto o con un producto de otra sucursal). Su `productName` es «Sin marca», pero el panel lo traduce por esta bandera, y una
+   * marca real que se llame así es otro renglón, sin la bandera.
+   */
+  noBrand?: true
 }
 
 export interface TimePeriodItemMetrics {
@@ -207,24 +213,26 @@ interface FilaDelReporte {
   units_sold: number
   gross_sales: number | Prisma.Decimal
   discounts: number | Prisma.Decimal
+  /** Sólo de `juntarPorMarca`: el renglón de lo que no tiene marca. */
+  sin_marca?: boolean
 }
 
 /**
  * «Mostrar por: Marca» (hz:5fad4f26:D18). El SQL agrupa por la marca EXACTA de cada producto (la de HOY: cambiarla mueve también sus
  * ventas de antes, como el área de una categoría); aquí se juntan en un renglón las formas de la MISMA marca, comparadas sin
  * mayúsculas, sin acentos y sin espacios de sobra (`claveDeMarca`). El renglón se enseña con la forma que más artículos vendió (al
- * empate, la primera en orden alfabético). Van juntos en «Sin marca» los productos sin marca, los renglones sin producto (un POS
- * externo) y una marca escrita «Sin marca». El dinero se suma con precisión decimal; el orden es el del SQL (mayor venta bruta).
+ * empate, la primera en orden alfabético). Van juntos en el renglón «Sin marca» (con `sin_marca`) los productos sin marca, los
+ * renglones sin producto (un POS externo) y los de un producto de otra sucursal; una marca REAL escrita «Sin marca» es otro renglón
+ * (Codex D18 #9). El dinero se suma con precisión decimal; el orden es por mayor venta bruta.
  */
 export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte[] {
-  const claveSinMarca = claveDeMarca(SIN_MARCA)
   const grupos = new Map<
     string,
     { formas: Map<string, number>; items: number; units: number; brutas: Prisma.Decimal; descuentos: Prisma.Decimal }
   >()
   for (const fila of filas) {
     const marca = limpiarMarca(fila.product_name)
-    const clave = marca === null || claveDeMarca(marca) === claveSinMarca ? '' : claveDeMarca(marca)
+    const clave = marca === null ? '' : claveDeMarca(marca)
     const grupo = grupos.get(clave) ?? {
       formas: new Map<string, number>(),
       items: 0,
@@ -240,9 +248,9 @@ export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte
     grupos.set(clave, grupo)
   }
   return [...grupos]
-    .map(([clave, g]) => ({ nombre: clave === '' ? SIN_MARCA : formaMasUsada(g.formas), g }))
+    .map(([clave, g]) => ({ nombre: clave === '' ? SIN_MARCA : formaMasUsada(g.formas), sinMarca: clave === '', g }))
     .sort((a, b) => b.g.brutas.comparedTo(a.g.brutas) || a.nombre.localeCompare(b.nombre))
-    .map(({ nombre, g }) => ({
+    .map(({ nombre, sinMarca, g }) => ({
       productId: null,
       product_name: nombre,
       product_sku: null,
@@ -257,6 +265,7 @@ export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte
       units_sold: g.units,
       gross_sales: g.brutas.toNumber(),
       discounts: g.descuentos.toNumber(),
+      ...(sinMarca ? { sin_marca: true } : {}),
     }))
 }
 
@@ -332,6 +341,11 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   // Add Terminal JOIN only when grouping by device
   const terminalJoin = groupBy === 'device' ? 'LEFT JOIN "Terminal" t ON t.id = o."terminalId"' : ''
 
+  // Marca (Codex D18 #1): sólo la de un producto DE ESTA sucursal. La base permite que un renglón apunte al producto de otra (una
+  // cotización copia el id), y su marca no le pertenece a este reporte: ese renglón queda en «Sin marca». Join propio, sólo por marca,
+  // para que las demás vistas lean exactamente lo de siempre.
+  const brandJoin = groupBy === 'brand' ? 'LEFT JOIN "Product" pb ON pb.id = oi."productId" AND pb."venueId" = o."venueId"' : ''
+
   // Build hour filter clause if custom hours are provided
   // Filter by hour of day in the venue's timezone
   let hourFilterClause = ''
@@ -366,6 +380,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     LEFT JOIN "ProductGroup" pg ON pg.id = p."productGroupId" AND pg."venueId" = o."venueId"
     ${paymentJoin}
     ${terminalJoin}
+    ${brandJoin}
     WHERE ${ordenesDelReporte(hourFilterClause)}
     GROUP BY ${groupByFields}
     ORDER BY ${orderByField} DESC
@@ -435,6 +450,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
       grossSales,
       discounts,
       netSales: grossSales - discounts,
+      ...(groupBy === 'brand' && row.sin_marca ? { noBrand: true as const } : {}),
       ...(fromPromotions && fromPromotions.length > 0
         ? {
             promotions: fromPromotions,
@@ -504,19 +520,17 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     }),
     { itemsSold: 0, unitsSold: 0, grossSales: 0, discounts: 0, netSales: 0 },
   )
-  // Con áreas el SQL agrupa por el dato de la categoría y puede partir en dos lo que antes sumaba él mismo en un renglón (la
-  // categoría real «Sin categorizar» y las ventas sin categoría). Sumar esos renglones como flotantes mueve el total: 1.005 +
-  // 63.05 da 64.05499999999999 ($64.05) donde el SQL daba 64.055 ($64.06). Así que el dinero de los totales se suma con precisión
-  // decimal sobre lo que devolvió el SQL y se convierte a número una sola vez. Sin áreas no se toca: es la suma de siempre.
-  // Por marca, igual: varias formas de una marca se juntan en un renglón, y el total se suma con precisión sobre lo que dio el SQL.
-  if (areas?.size || groupBy === 'brand') {
-    const suma = (campo: 'gross_sales' | 'discounts') => filasDelSql.reduce((acc, row) => acc.plus(row[campo] ?? 0), new Prisma.Decimal(0))
-    const brutas = suma('gross_sales')
-    const descuentos = suma('discounts')
-    totals.grossSales = brutas.toNumber()
-    totals.discounts = descuentos.toNumber()
-    totals.netSales = brutas.minus(descuentos).toNumber()
-  }
+  // El dinero de los totales se suma con precisión decimal sobre lo que devolvió el SQL y se convierte a número una sola vez, en
+  // TODAS las vistas (Codex D18 #2). Como flotantes, $63.05 + 100 g a $10.05/kg (1.005) dan 64.05499999999999 ($64.05), mientras
+  // que juntando (por marca, o con áreas) daba 64.055 ($64.06): el mismo periodo cambiaba de total al cambiar «Mostrar por». Los
+  // renglones agregados por «Dentro de paquete» no llevan dinero, así que no cambian la suma.
+  const sumaExacta = (campo: 'gross_sales' | 'discounts') =>
+    filasDelSql.reduce((acc, row) => acc.plus(row[campo] ?? 0), new Prisma.Decimal(0))
+  const brutasExactas = sumaExacta('gross_sales')
+  const descuentosExactos = sumaExacta('discounts')
+  totals.grossSales = brutasExactas.toNumber()
+  totals.discounts = descuentosExactos.toNumber()
+  totals.netSales = brutasExactas.minus(descuentosExactos).toNumber()
   if (insidePackages) {
     totals.unitsInsidePackages = items.reduce((acc, item) => acc + (item.unitsInsidePackages ?? 0), 0)
     totals.totalUnits = totals.unitsSold + totals.unitsInsidePackages
@@ -1103,7 +1117,7 @@ function buildGroupByClause(groupBy: GroupByOption, categoriaPorDato = false): G
       return {
         selectFields: `
           NULL as "productId",
-          p.brand as product_name,
+          pb.brand as product_name,
           NULL as product_sku,
           NULL as category_name,
           NULL as channel,
@@ -1113,7 +1127,7 @@ function buildGroupByClause(groupBy: GroupByOption, categoriaPorDato = false): G
           NULL as product_group_id,
           NULL as product_group_name,
         `,
-        groupByFields: 'p.brand',
+        groupByFields: 'pb.brand',
         orderByField: 'gross_sales',
       }
 

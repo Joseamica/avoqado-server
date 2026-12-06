@@ -1,7 +1,8 @@
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { claveDeNombre } from './areaDeReportes'
+import { TABLA_DE_PLEGADO_SQL } from '../shared/customerSearch'
 
 /**
  * «Marca» de un producto (hz:5fad4f26:D18): Sabritas, Peñafiel, Coca-Cola. Opcional y sólo para reportes («Ventas por artículo →
@@ -20,7 +21,7 @@ import { claveDeNombre } from './areaDeReportes'
 /** Tope del nombre de una marca. El esquema de la API rechaza más; aquí se usa para acotar lo que llega por otros caminos. */
 export const MARCA_MAX = 60
 
-/** A lo más cuántas marcas distintas se leen de un negocio (ninguno se acerca; si alguno llega, queda en el log). */
+/** A lo más cuántas marcas (ya juntadas por clave) enseña el selector de un negocio (ninguno se acerca; si alguno llega, queda en el log). */
 export const TOPE_MARCAS = 5_000
 
 /** Cómo se enseñan, en el reporte, las ventas de productos sin marca (y las de renglones sin producto, de un POS externo). */
@@ -50,20 +51,45 @@ export function marcaCanonica(pedida: string | null | undefined, existentes: rea
 }
 
 /**
- * Las marcas que ya tiene guardadas el negocio, como están escritas y sin repetir. Cuentan también las de productos archivados: sus
- * ventas siguen saliendo en el reporte. `exceptoProductoId` = un producto cuya marca no cuenta (el que se está guardando: así el único
- * producto de una marca puede corregirle la ortografía).
+ * La clave de una marca EN LA BASE (Codex D18 #5): la misma regla que `claveDeMarca` (sin mayúsculas, sin acentos, un solo espacio),
+ * para juntar y buscar en SQL sin traer todas las marcas del negocio. Sin la extensión `unaccent` (no está en local ni en pruebas):
+ * `translate` con la tabla generada de `customerSearch.ts`, que pliega todo el latino (U+00C0–U+017F) igual que el lado JS.
  */
-export async function marcasGuardadas(db: Prisma.TransactionClient, venueId: string, exceptoProductoId?: string): Promise<string[]> {
-  const filas = await db.product.findMany({
-    where: { venueId, brand: { not: null }, ...(exceptoProductoId ? { id: { not: exceptoProductoId } } : {}) },
-    select: { brand: true },
-    distinct: ['brand'],
-    orderBy: { brand: 'asc' },
-    take: TOPE_MARCAS,
-  })
-  if (filas.length >= TOPE_MARCAS) logger.warn('Marca del producto: el negocio llegó al tope de marcas leídas', { venueId })
-  return filas.map(f => f.brand).filter((m): m is string => typeof m === 'string')
+function sqlClave(expr: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`btrim(regexp_replace(translate(lower(${expr}), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a}), '[[:space:]]+', ' ', 'g'))`
+}
+
+/**
+ * Por cada marca pedida (ya limpia), la forma que el negocio YA guarda con su misma clave, buscada EXACTO por clave en la base (Codex
+ * D18 #5: antes se traían hasta 5,000 marcas y se comparaban aquí). Si conviven varias formas, gana la de más productos vivos, luego
+ * la de más productos y al empate la primera por orden de código. Cuentan también los archivados (sus ventas siguen en el reporte).
+ * Una pedida sin equivalente no viene en el mapa. `exceptoProductoId` = un producto cuya marca no cuenta (el que se está guardando:
+ * así el único producto de una marca puede corregirle la ortografía).
+ */
+export async function formasGuardadas(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  pedidas: readonly string[],
+  exceptoProductoId?: string,
+): Promise<Map<string, string>> {
+  const unicas = [...new Set(pedidas)]
+  if (unicas.length === 0) return new Map()
+  const excepto = exceptoProductoId ? Prisma.sql`AND p."id" <> ${exceptoProductoId}` : Prisma.empty
+  const filas = await db.$queryRaw<Array<{ pedida: string; marca: string }>>(Prisma.sql`
+    WITH pedidas AS (
+      SELECT DISTINCT x AS pedida, ${sqlClave(Prisma.sql`x`)} AS k FROM unnest(${unicas}::text[]) AS x
+    ), guardadas AS (
+      SELECT ${sqlClave(Prisma.sql`p."brand"`)} AS k, p."brand" AS marca,
+             COUNT(*) FILTER (WHERE p."deletedAt" IS NULL) AS vivos, COUNT(*) AS todos
+      FROM "Product" p
+      WHERE p."venueId" = ${venueId} AND p."brand" IS NOT NULL ${excepto}
+        AND ${sqlClave(Prisma.sql`p."brand"`)} IN (SELECT k FROM pedidas)
+      GROUP BY p."brand"
+    )
+    SELECT DISTINCT ON (pd.pedida) pd.pedida, g.marca
+    FROM pedidas pd JOIN guardadas g ON g.k = pd.k
+    ORDER BY pd.pedida, g.vivos DESC, g.todos DESC, g.marca COLLATE "C"`)
+  return new Map(filas.map(f => [f.pedida, f.marca]))
 }
 
 /**
@@ -78,11 +104,11 @@ export async function resolverMarca(
 ): Promise<string | null> {
   const limpia = limpiarMarca(pedida)
   if (limpia === null) return null
-  return marcaCanonica(limpia, await marcasGuardadas(db, venueId, exceptoProductoId))
+  return (await formasGuardadas(db, venueId, [limpia], exceptoProductoId)).get(limpia) ?? limpia
 }
 
 export interface MarcaDelNegocio {
-  /** La forma que más productos usan (al empate, la primera en orden alfabético). */
+  /** La forma que más productos vivos usan (luego la de más productos; al empate, la primera por orden de código). */
   name: string
   /** Productos vivos (no archivados) con esa marca, en cualquiera de sus formas. */
   products: number
@@ -90,29 +116,28 @@ export interface MarcaDelNegocio {
 
 /**
  * Las marcas del negocio para el selector de la ficha del producto: una por clave, con la forma que más productos usan y cuántos
- * productos vivos la llevan. Las de productos archivados también salen (con 0): el guardado las reusa. En orden alfabético.
+ * productos vivos la llevan. Se juntan EN LA BASE (Codex D18 #5), así que el tope cuenta marcas, no formas ni archivados. Las de
+ * productos archivados también salen (con 0): el guardado las reusa. En orden alfabético. `tope` se inyecta sólo en pruebas.
  */
-export async function marcasDelNegocio(venueId: string): Promise<MarcaDelNegocio[]> {
-  const filas = await prisma.product.groupBy({
-    by: ['brand', 'deletedAt'],
-    where: { venueId, brand: { not: null } },
-    _count: { _all: true },
-    orderBy: { brand: 'asc' },
-    take: TOPE_MARCAS,
-  })
-  const porClave = new Map<string, { formas: Map<string, number>; products: number }>()
-  for (const f of filas) {
-    const marca = limpiarMarca(f.brand)
-    if (marca === null) continue
-    const vivos = f.deletedAt == null ? f._count._all : 0
-    const clave = claveDeMarca(marca)
-    const grupo = porClave.get(clave) ?? { formas: new Map<string, number>(), products: 0 }
-    grupo.formas.set(marca, (grupo.formas.get(marca) ?? 0) + f._count._all)
-    grupo.products += vivos
-    porClave.set(clave, grupo)
-  }
-  return [...porClave.values()]
-    .map(g => ({ name: formaMasUsada(g.formas), products: g.products }))
+export async function marcasDelNegocio(venueId: string, opciones: { tope?: number } = {}): Promise<MarcaDelNegocio[]> {
+  const tope = opciones.tope ?? TOPE_MARCAS
+  const filas = await prisma.$queryRaw<Array<{ name: string; products: number }>>(Prisma.sql`
+    WITH formas AS (
+      SELECT ${sqlClave(Prisma.sql`p."brand"`)} AS k, p."brand" AS marca,
+             COUNT(*) FILTER (WHERE p."deletedAt" IS NULL)::int AS vivos, COUNT(*)::int AS todos
+      FROM "Product" p
+      WHERE p."venueId" = ${venueId} AND p."brand" IS NOT NULL
+      GROUP BY p."brand"
+    )
+    SELECT (array_agg(marca ORDER BY vivos DESC, todos DESC, marca COLLATE "C"))[1] AS name, SUM(vivos)::int AS products
+    FROM formas
+    GROUP BY k
+    ORDER BY 1
+    LIMIT ${tope + 1}`)
+  if (filas.length > tope) logger.warn('Marca del producto: el negocio pasó el tope de marcas del selector', { venueId, tope })
+  return filas
+    .slice(0, tope)
+    .map(f => ({ name: limpiarMarca(f.name) ?? f.name, products: Number(f.products) }))
     .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }))
 }
 
@@ -130,20 +155,22 @@ export function formaMasUsada(formas: ReadonlyMap<string, number>): string {
 }
 
 /**
- * Importación del menú (hz:5fad4f26:D18): deja la marca de cada fila como se guardará. Limpia; si el negocio (o una fila anterior
- * del mismo archivo) ya tiene una equivalente, ésa; vacía = sin `brand` (la columna no se toca: re-importar no borra marcas). Edita
- * las filas en su lugar, como el recorte de SKU de la importación.
+ * Importación del menú (hz:5fad4f26:D18): deja la marca de cada fila como se guardará. Limpia; si el negocio ya guarda una equivalente
+ * (`guardadas`, de `formasGuardadas`, leída DENTRO de la transacción y después del candado del negocio: Codex D18 #4), ésa; si no, la
+ * de una fila anterior del mismo archivo; vacía = sin `brand` (la columna no se toca: re-importar no borra marcas). Edita las filas
+ * en su lugar, como el recorte de SKU de la importación.
  */
-export function marcasDeLaImportacion(filas: Array<{ brand?: string | null }>, existentes: readonly string[]): void {
-  const conocidas = [...existentes]
+export function marcasDeLaImportacion(filas: Array<{ brand?: string | null }>, guardadas: ReadonlyMap<string, string>): void {
+  const vistas: string[] = []
   for (const fila of filas) {
     if (fila.brand === undefined) continue
-    const marca = marcaCanonica(fila.brand, conocidas)
-    if (marca === null) {
+    const limpia = limpiarMarca(fila.brand)
+    if (limpia === null) {
       delete fila.brand
       continue
     }
+    const marca = guardadas.get(limpia) ?? marcaCanonica(limpia, vistas) ?? limpia
     fila.brand = marca
-    if (!conocidas.includes(marca)) conocidas.push(marca)
+    if (!vistas.includes(marca)) vistas.push(marca)
   }
 }

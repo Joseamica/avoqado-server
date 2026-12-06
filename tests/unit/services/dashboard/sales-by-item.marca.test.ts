@@ -45,9 +45,16 @@ describe('groupBy = brand', () => {
     ;(prismaMock.$queryRawUnsafe as jest.Mock).mockResolvedValue([])
     await getSalesByItem(VENUE, POR_MARCA)
 
-    expect(sqlDelReporte()).toMatch(/p\.brand as product_name/)
-    expect(sqlDelReporte()).toMatch(/GROUP BY p\.brand\n/)
+    expect(sqlDelReporte()).toMatch(/pb\.brand as product_name/)
+    expect(sqlDelReporte()).toMatch(/GROUP BY pb\.brand\n/)
     expect(prismaMock.$queryRawUnsafe).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 la marca sólo se lee de un producto DEL MISMO negocio: el JOIN va por id y por sucursal (Codex D18 #1)', async () => {
+    ;(prismaMock.$queryRawUnsafe as jest.Mock).mockResolvedValue([])
+    await getSalesByItem(VENUE, POR_MARCA)
+
+    expect(sqlDelReporte()).toMatch(/LEFT JOIN "Product" pb ON pb\.id = oi\."productId" AND pb\."venueId" = o\."venueId"/)
   })
 
   it('un renglón por marca, «Sin marca» para lo que no tiene, y los totales de siempre', async () => {
@@ -103,7 +110,7 @@ describe('groupBy = brand', () => {
     ])
   })
 
-  it('una marca escrita «Sin marca» va junto con los productos sin marca (no salen dos renglones iguales)', async () => {
+  it('🔴 los productos sin marca salen en UN renglón marcado `noBrand`; una marca real llamada «Sin marca» va aparte (Codex D18 #9)', async () => {
     ;(prismaMock.$queryRawUnsafe as jest.Mock).mockResolvedValue([
       marcaRow('sin marca', { gross_sales: 30 }),
       marcaRow(null, { gross_sales: 70 }),
@@ -111,7 +118,10 @@ describe('groupBy = brand', () => {
     ])
     const report = await getSalesByItem(VENUE, POR_MARCA)
 
-    expect(report.items.map(i => [i.productName, i.grossSales, i.itemsSold])).toEqual([['Sin marca', 105, 12]])
+    expect(report.items.map(i => [i.productName, i.grossSales, i.itemsSold, i.noBrand ?? false])).toEqual([
+      ['Sin marca', 75, 8, true],
+      ['sin marca', 30, 4, false],
+    ])
   })
 
   it('🔴 el dinero se suma con precisión decimal: juntar dos formas no mueve el total ni el renglón', async () => {
@@ -144,6 +154,32 @@ describe('groupBy = brand', () => {
       marcaRow('Beta', { gross_sales: 90 }),
     ])
     expect(filas.map(f => f.product_name)).toEqual(['Beta', 'Alfa', 'Zeta'])
+  })
+})
+
+describe('🔴 los totales de dinero salen de la MISMA suma decimal en todas las vistas (Codex D18 #2)', () => {
+  // $63.05 y 100 g a $10.05/kg (= 1.005): como flotantes 64.05499999999999 ($64.05); en decimal 64.055 ($64.06).
+  const filas = (agrupado: 'none' | 'brand' | 'channel') => [
+    {
+      ...marcaRow(agrupado === 'brand' ? 'Lala' : 'Leche'),
+      items_sold: 1,
+      gross_sales: new Prisma.Decimal('63.05'),
+      discounts: new Prisma.Decimal('0'),
+    },
+    {
+      ...marcaRow(agrupado === 'brand' ? null : 'Queso'),
+      items_sold: 1,
+      gross_sales: new Prisma.Decimal('1.005'),
+      discounts: new Prisma.Decimal('0'),
+    },
+  ]
+  it.each(['none', 'brand', 'channel'] as const)('«%s» da 64.055', async agrupado => {
+    ;(prismaMock.$queryRawUnsafe as jest.Mock).mockResolvedValue(filas(agrupado))
+    const report = await getSalesByItem(VENUE, { ...RANGE, groupBy: agrupado, incluirDentroDePaquete: false })
+
+    expect(report.totals.grossSales).toBe(64.055)
+    expect(report.totals.netSales).toBe(64.055)
+    expect(report.totals.discounts).toBe(0)
   })
 })
 

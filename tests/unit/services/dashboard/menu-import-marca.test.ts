@@ -19,6 +19,9 @@ jest.mock('../../../../src/services/master-catalog/catalogGovernance.service', (
   assertLegacyCatalogGovernanceComputedForVenue: jest.fn(),
 }))
 
+import { assertLegacyCatalogGovernanceComputedForVenue } from '../../../../src/services/master-catalog/catalogGovernance.service'
+import { logAction } from '../../../../src/services/dashboard/activity-log.service'
+
 jest.mock('../../../../src/services/dashboard/activity-log.service', () => ({
   logAction: jest.fn(),
 }))
@@ -45,14 +48,22 @@ function wirePrisma(existing: Record<string, any> | null) {
   prismaMock.product.create.mockResolvedValue({ id: 'prod-1' } as any)
   prismaMock.product.update.mockResolvedValue({ id: 'prod-1' } as any)
   prismaMock.inventory.findFirst.mockResolvedValue(null as any)
+  // Las formas que ya guarda el negocio, por clave (`formasGuardadas`): ninguna, salvo que la prueba diga otra cosa.
+  prismaMock.$queryRaw.mockResolvedValue([] as any)
 }
+
+/** Las marcas que el negocio ya guarda, como las devuelve la base: por cada marca pedida (limpia), su forma guardada. */
+const guardadas = (pares: Record<string, string>) =>
+  prismaMock.$queryRaw.mockResolvedValue(Object.entries(pares).map(([pedida, marca]) => ({ pedida, marca })) as any)
+
+const bitacoraDeProducto = () => (logAction as jest.Mock).mock.calls.map(([a]) => a).filter(a => a.action === 'PRODUCT_UPDATED')
 
 describe('importMenu — marca del producto', () => {
   beforeEach(() => jest.clearAllMocks())
 
   it('CREA con la marca, reusando la forma que ya usa el negocio', async () => {
     wirePrisma(null)
-    prismaMock.product.findMany.mockResolvedValue([{ brand: 'Sabritas' }] as any)
+    guardadas({ sabritas: 'Sabritas' })
 
     await menuService.importMenu(VENUE, importPayload({ brand: ' sabritas ' }) as any, ACTOR as any)
 
@@ -78,5 +89,51 @@ describe('importMenu — marca del producto', () => {
     for (const [args] of (prismaMock.product.update as jest.Mock).mock.calls) expect(args.data).not.toHaveProperty('brand')
     const leyoMarcas = (prismaMock.product.findMany as jest.Mock).mock.calls.some(([a]) => a?.where?.brand)
     expect(leyoMarcas).toBe(false)
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    expect(bitacoraDeProducto()).toEqual([])
+  })
+
+  it('🔴 lee las marcas del negocio DENTRO de la transacción y DESPUÉS de la guardia que bloquea el negocio (Codex D18 #4)', async () => {
+    wirePrisma(null)
+    const orden: string[] = []
+    prismaMock.$transaction.mockImplementation(async (cb: any) => {
+      orden.push('transacción')
+      return cb(prismaMock)
+    })
+    ;(assertLegacyCatalogGovernanceComputedForVenue as jest.Mock).mockImplementation(async () => {
+      orden.push('guardia')
+    })
+    prismaMock.$queryRaw.mockImplementation((async () => {
+      orden.push('marcas')
+      return [{ pedida: 'sabritas', marca: 'Sabritas' }]
+    }) as any)
+
+    await menuService.importMenu(VENUE, importPayload({ brand: 'sabritas' }) as any, ACTOR as any)
+
+    expect(orden).toEqual(['transacción', 'guardia', 'marcas'])
+    expect(prismaMock.product.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ brand: 'Sabritas' }) }),
+    )
+  })
+
+  it('🔴 re-importar con OTRA marca deja PRODUCT_UPDATED con la de antes y la nueva; con la misma, nada (Codex D18 #4)', async () => {
+    wirePrisma({ id: 'prod-1', venueId: VENUE, sku: 'SKU-1', brand: 'Sabritas' })
+    await menuService.importMenu(VENUE, importPayload({ brand: 'Barcel' }) as any, ACTOR as any)
+
+    expect(bitacoraDeProducto()).toEqual([
+      expect.objectContaining({
+        venueId: VENUE,
+        staffId: 'staff-1',
+        entity: 'Product',
+        entityId: 'prod-1',
+        data: expect.objectContaining({ brand: { from: 'Sabritas', to: 'Barcel' }, reason: 'MENU_IMPORT' }),
+      }),
+    ])
+
+    jest.clearAllMocks()
+    wirePrisma({ id: 'prod-1', venueId: VENUE, sku: 'SKU-1', brand: 'Sabritas' })
+    guardadas({ sabritas: 'Sabritas' })
+    await menuService.importMenu(VENUE, importPayload({ brand: 'sabritas' }) as any, ACTOR as any)
+    expect(bitacoraDeProducto()).toEqual([])
   })
 })

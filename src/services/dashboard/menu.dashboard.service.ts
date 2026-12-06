@@ -71,7 +71,7 @@ import {
   NON_INVENTORIABLE_MESSAGE,
 } from './quantityInventoryRow'
 import type { CatalogActor } from '../../types/master-catalog'
-import { limpiarMarca, marcasDeLaImportacion, marcasGuardadas } from '../menus/marcaDelProducto'
+import { formasGuardadas, limpiarMarca, marcasDeLaImportacion } from '../menus/marcaDelProducto'
 import {
   assertLegacyCatalogGovernanceComputedForVenue,
   assertLegacyCatalogGovernanceForVenue,
@@ -2500,13 +2500,11 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
   // El SKU de una fila de familia se guarda recortado (allocateSkus); si se buscara crudo, re-importar el mismo archivo no encontraría
   // la talla y diría «ya lo usa otro producto». Se recorta aquí, antes de cualquier búsqueda (Task 5, revisión). Edita la fila en su lugar.
   if (conFamilias) for (const p of filasConFamilia) p.sku = p.sku.trim()
-  // Marca (hz:5fad4f26:D18): sólo si alguna fila la trae (un archivo sin la columna no lee nada más). Limpia y con la forma que ya usa
-  // el negocio; el reporte junta además sin mayúsculas ni acentos, así que una carrera con otro guardado no parte la marca.
+  // Marca (hz:5fad4f26:D18): sólo las filas que la traen (un archivo sin la columna no lee nada más). Se resuelve DENTRO de la
+  // transacción, después de la guardia del catálogo que bloquea el negocio (Codex D18 #4): ver `marcasDeLaImportacion` abajo.
   const filasConMarca = data.categories.flatMap(c => c.products).filter(p => p.brand !== undefined)
-  if (filasConMarca.length > 0) {
-    const algunaMarca = filasConMarca.some(p => limpiarMarca(p.brand) !== null)
-    marcasDeLaImportacion(filasConMarca, algunaMarca ? await marcasGuardadas(prisma, venueId) : [])
-  }
+  // Productos que ya existían y a los que el archivo les cambia la marca: su PRODUCT_UPDATED va DESPUÉS del commit (Codex D18 #4).
+  const marcasCambiadas: Array<{ productId: string; from: string | null; to: string }> = []
 
   // Una clase, una cita, algo digital o un donativo no llevan existencias: se rechaza el archivo entero ANTES de escribir nada
   // (misma regla y mensaje que el alta y la edición de producto en el dashboard y en Artículos de Android/iOS).
@@ -2554,6 +2552,13 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
           })
         }
         throw error
+      }
+
+      // Marca (Codex D18 #4): con el negocio ya bloqueado por la guardia, dos guardados no leen a la vez y no nacen dos formas de la
+      // misma marca. Limpia y con la forma que ya guarda el negocio (buscada exacto por clave), o la de una fila anterior del archivo.
+      if (filasConMarca.length > 0) {
+        const pedidas = filasConMarca.map(p => limpiarMarca(p.brand)).filter((m): m is string => m !== null)
+        marcasDeLaImportacion(filasConMarca, pedidas.length > 0 ? await formasGuardadas(tx, venueId, pedidas) : new Map())
       }
 
       // Variantes (V8): las filas con familia se clasifican ANTES de escribir nada y antes de la limpieza de «reemplazar». La forma
@@ -2846,6 +2851,9 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
               },
             })
             await inventarioDeLaFila(tx, product, productData, porCantidad, venueId)
+            if (productData.brand && productData.brand !== (existingProduct.brand ?? null)) {
+              marcasCambiadas.push({ productId: existingProduct.id, from: existingProduct.brand ?? null, to: productData.brand })
+            }
             productsUpdated++
             if (restaurar) productsRestored++
             if (restaurar) productosRestaurados.push(product.id)
@@ -3091,6 +3099,18 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
         data: { reason: 'MENU_IMPORT', mode: data.mode },
       })
     }
+  }
+
+  // Marca (Codex D18 #4): cada producto existente al que el archivo le cambió la marca, con la de antes y la nueva, como la ficha.
+  for (const cambio of marcasCambiadas) {
+    void logAction({
+      venueId,
+      staffId: staffIdDelActor,
+      action: 'PRODUCT_UPDATED',
+      entity: 'Product',
+      entityId: cambio.productId,
+      data: { changes: ['brand'], brand: { from: cambio.from, to: cambio.to }, reason: 'MENU_IMPORT', mode: data.mode },
+    })
   }
 
   logAction({

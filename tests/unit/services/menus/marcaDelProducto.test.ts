@@ -66,7 +66,7 @@ describe('formaMasUsada', () => {
 })
 
 describe('marcasDeLaImportacion', () => {
-  it('cada fila queda con la forma del negocio o la de una fila anterior; vacía = sin marca (no se toca)', () => {
+  it('cada fila queda con la forma GUARDADA del negocio (resuelta por clave en la base) o la de una fila anterior; vacía = no se toca', () => {
     const filas: Array<{ sku: string; brand?: string }> = [
       { sku: 'A', brand: 'sabritas' },
       { sku: 'B', brand: '  Bimbo ' },
@@ -74,7 +74,8 @@ describe('marcasDeLaImportacion', () => {
       { sku: 'D', brand: '' },
       { sku: 'E' },
     ]
-    marcasDeLaImportacion(filas, ['Sabritas'])
+    // La base devolvió, por cada marca pedida (ya limpia), la forma que guarda el negocio con esa clave.
+    marcasDeLaImportacion(filas, new Map([['sabritas', 'Sabritas']]))
     expect(filas).toEqual([
       { sku: 'A', brand: 'Sabritas' },
       { sku: 'B', brand: 'Bimbo' },
@@ -86,13 +87,11 @@ describe('marcasDeLaImportacion', () => {
 })
 
 describe('marcasDelNegocio (selector de la ficha)', () => {
-  it('una por marca, con la forma que más productos usan y cuántos productos vivos la llevan, en orden alfabético', async () => {
-    prismaMock.product.groupBy.mockResolvedValue([
-      { brand: 'Sabritas', deletedAt: null, _count: { _all: 4 } },
-      { brand: 'sabritas', deletedAt: null, _count: { _all: 1 } },
-      { brand: 'Sabritas', deletedAt: new Date('2026-11-01'), _count: { _all: 2 } },
-      { brand: 'Bimbo', deletedAt: new Date('2026-11-01'), _count: { _all: 1 } },
-      { brand: 'Peñafiel', deletedAt: null, _count: { _all: 2 } },
+  it('🔴 junta las formas EN LA BASE (una fila por clave) y el tope cuenta marcas, no formas ni archivados (Codex D18 #5)', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([
+      { name: 'Sabritas', products: 5 },
+      { name: 'Bimbo', products: 0 },
+      { name: 'Peñafiel', products: 2 },
     ] as never)
 
     expect(await marcasDelNegocio('venue-1')).toEqual([
@@ -100,11 +99,14 @@ describe('marcasDelNegocio (selector de la ficha)', () => {
       { name: 'Peñafiel', products: 2 },
       { name: 'Sabritas', products: 5 },
     ])
-    expect((prismaMock.product.groupBy as jest.Mock).mock.calls[0][0].where).toEqual({ venueId: 'venue-1', brand: { not: null } })
+    expect(prismaMock.product.groupBy).not.toHaveBeenCalled()
+    const sql = (prismaMock.$queryRaw as jest.Mock).mock.calls[0][0] as { sql: string; values: unknown[] }
+    expect(sql.sql).toMatch(/GROUP BY k/)
+    expect(sql.values).toContain('venue-1')
   })
 
   it('un negocio sin marcas recibe la lista vacía', async () => {
-    prismaMock.product.groupBy.mockResolvedValue([] as never)
+    prismaMock.$queryRaw.mockResolvedValue([] as never)
     expect(await marcasDelNegocio('venue-1')).toEqual([])
   })
 })

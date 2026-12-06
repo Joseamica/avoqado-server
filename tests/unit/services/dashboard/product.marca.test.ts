@@ -95,6 +95,15 @@ jest.mock('../../../../src/communication/sockets', () => ({
 jest.mock('../../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 import { logAction } from '../../../../src/services/dashboard/activity-log.service'
 
+/** Las formas que el negocio ya guarda, como las devuelve la base por clave (`formasGuardadas`): por cada marca pedida, la guardada. */
+const guardadas = (pares: Record<string, string>) =>
+  prismaMock.$queryRaw.mockResolvedValue(Object.entries(pares).map(([pedida, marca]) => ({ pedida, marca })) as any)
+/** La consulta de marcas que se mandó (o `undefined`). */
+const consultaDeMarcas = () =>
+  (prismaMock.$queryRaw as jest.Mock).mock.calls
+    .map(([q]) => q as { sql: string; values: unknown[] })
+    .find(q => /"brand"/.test(q?.sql ?? ''))
+
 const datosBase = { name: 'Papas Sabritas 45 g', sku: 'SAB045', price: 20, type: 'REGULAR' as any, categoryId: 'cat-001' }
 
 describe('Marca del producto', () => {
@@ -102,6 +111,7 @@ describe('Marca del producto', () => {
     jest.clearAllMocks()
     prismaMock.$transaction.mockImplementation(async (cb: any) => cb(prismaMock))
     prismaMock.product.findMany.mockResolvedValue([])
+    prismaMock.$queryRaw.mockResolvedValue([] as any)
   })
 
   describe('createProduct', () => {
@@ -116,14 +126,14 @@ describe('Marca del producto', () => {
 
     it('🔴 reusa la forma que ya usa el negocio: «sabritas» se guarda «Sabritas»', async () => {
       prismaMock.product.findFirst.mockResolvedValue({ displayOrder: 0 })
-      prismaMock.product.findMany.mockResolvedValue([{ brand: 'Peñafiel' }, { brand: 'Sabritas' }])
+      guardadas({ sabritas: 'Sabritas' })
       prismaMock.product.create.mockResolvedValue(makeMockProduct({ brand: 'Sabritas' }))
 
       await productService.createProduct('venue-xyz', { ...datosBase, brand: 'sabritas' }, humanActor)
 
       expect(prismaMock.product.create.mock.calls[0][0].data.brand).toBe('Sabritas')
-      // Sólo las marcas de ESTE negocio.
-      expect(prismaMock.product.findMany.mock.calls[0][0].where).toMatchObject({ venueId: 'venue-xyz', brand: { not: null } })
+      // Sólo las marcas de ESTE negocio, buscando la clave de la pedida (no una lista con tope).
+      expect(consultaDeMarcas()?.values).toEqual(expect.arrayContaining(['venue-xyz', ['sabritas']]))
     })
 
     it('REGRESIÓN — sin marca (o vacía) el alta no lleva `brand` ni lee marcas', async () => {
@@ -135,7 +145,7 @@ describe('Marca del producto', () => {
       await productService.createProduct('venue-xyz', { ...datosBase, brand: null }, humanActor)
 
       for (const [args] of prismaMock.product.create.mock.calls) expect(args.data).not.toHaveProperty('brand')
-      expect(prismaMock.product.findMany).not.toHaveBeenCalled()
+      expect(consultaDeMarcas()).toBeUndefined()
     })
   })
 
@@ -147,7 +157,7 @@ describe('Marca del producto', () => {
     })
 
     it('guarda la marca con la forma que ya usa el negocio', async () => {
-      prismaMock.product.findMany.mockResolvedValue([{ brand: 'Peñafiel' }])
+      guardadas({ PENAFIEL: 'Peñafiel' })
       await createProductStep1('venue-xyz', { name: 'Agua mineral', price: 18, categoryId: 'cat-001', brand: ' PENAFIEL ' }, humanActor)
 
       expect(prismaMock.product.create.mock.calls[0][0].data.brand).toBe('Peñafiel')
@@ -157,7 +167,7 @@ describe('Marca del producto', () => {
       await createProductStep1('venue-xyz', { name: 'Agua mineral', price: 18, categoryId: 'cat-001' }, humanActor)
 
       expect(prismaMock.product.create.mock.calls[0][0].data).not.toHaveProperty('brand')
-      expect(prismaMock.product.findMany).not.toHaveBeenCalled()
+      expect(consultaDeMarcas()).toBeUndefined()
     })
   })
 
@@ -183,11 +193,11 @@ describe('Marca del producto', () => {
     }
 
     it('cambia la marca, reusando la forma de OTRO producto del negocio (su propia marca no cuenta)', async () => {
-      prismaMock.product.findMany.mockResolvedValue([{ brand: 'Coca-Cola' }])
+      guardadas({ 'coca-cola': 'Coca-Cola' })
       await editar('coca-cola', null, 'Coca-Cola')
 
       expect(prismaMock.product.update.mock.calls[0][0].data.brand).toBe('Coca-Cola')
-      expect(prismaMock.product.findMany.mock.calls[0][0].where).toMatchObject({ venueId: 'venue-xyz', id: { not: 'product-abc' } })
+      expect(consultaDeMarcas()?.values).toEqual(expect.arrayContaining(['venue-xyz', 'product-abc']))
     })
 
     it('🔴 la bitácora (ActivityLog) dice de cuál a cuál cambió la marca', async () => {
@@ -210,13 +220,12 @@ describe('Marca del producto', () => {
       await editar(undefined, 'Sabritas', 'Sabritas')
 
       expect(prismaMock.product.update.mock.calls[0][0].data).not.toHaveProperty('brand')
-      expect(prismaMock.product.findMany).not.toHaveBeenCalled()
+      expect(consultaDeMarcas()).toBeUndefined()
       const data = (logAction as jest.Mock).mock.calls.find(([a]) => a.action === 'PRODUCT_UPDATED')[0].data
       expect(data).not.toHaveProperty('brand')
     })
 
     it('mandar la MISMA marca no la anota como cambio', async () => {
-      prismaMock.product.findMany.mockResolvedValue([])
       await editar('Sabritas', 'Sabritas', 'Sabritas')
 
       const data = (logAction as jest.Mock).mock.calls.find(([a]) => a.action === 'PRODUCT_UPDATED')[0].data
