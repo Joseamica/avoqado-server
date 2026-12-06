@@ -951,7 +951,17 @@ export const CreateProductWithInventorySchema = z.object({
       sku: z.string().max(64).optional(),
       gtin: z.string().max(32).optional(),
       // Lo demás que el asistente manda al crear, con las reglas del alta normal: antes también se tiraba.
-      ...ProductBodyBase.pick({ modifierGroupIds: true, soldByWeight: true, satProductKey: true, satUnitKey: true, objetoImp: true }).shape,
+      ...ProductBodyBase.pick({
+        modifierGroupIds: true,
+        soldByWeight: true,
+        satProductKey: true,
+        satUnitKey: true,
+        objetoImp: true,
+        // «Acepta paquetes», «Requiere crédito» y pago anticipado del servicio: sin declararlos se guardaban los de siempre (hz:cf6cbc51:D6).
+        allowCreditRedemption: true,
+        requireCreditForBooking: true,
+        upfrontPolicy: true,
+      }).shape,
       type: z
         .enum([
           'FOOD',
