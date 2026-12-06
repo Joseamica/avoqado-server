@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-06T16:18:42.891Z",
-  "approvedHash": "d68efefb91f65f6496b575efae9b8feadd26bee16033d291d4e412b145f5e212",
+  "approvedAt": "2026-12-06T21:22:18.823Z",
+  "approvedHash": "27072391f0d0ac83880fca98d0cb8f33e74c90091b2c067ba4b3e35dadbd5087",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "4f6a82597173c91902a506483f1b5fb74513c6d46ce15d589be49a606659d709",
+      "sha256": "6e837b33dc9e342c65e2bb5062ac6cc8f3f98d05ffc46284429b8a23b81f4b90",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -496,7 +496,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "44322747e4ba9cfb3a0ac430520501aae02bad4935e159a7430f8bf7b2685e3a",
+      "sha256": "3158428caa55ee8a43bf3f24ef3d56714f0b8d2fb3056ccb78c5502098d1c8eb",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -1514,7 +1514,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "ead9c9b021008cd8992bb78ecec151e256c5854c4a4e50d3a7bd7e841783f0c5",
+      "sha256": "e7f73d222cf3b941253d1361c672d574c651d270d3f8136e827427ec8734db23",
       "requiredPermissions": [
         "discounts:apply"
       ]

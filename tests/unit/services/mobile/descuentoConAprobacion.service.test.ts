@@ -19,7 +19,7 @@ jest.mock('@/services/mobile/avisoDeVentaSinRed', () => ({
 }))
 
 import { Prisma } from '@prisma/client'
-import { ForbiddenError } from '@/errors/AppError'
+import { DescuentoDeCuentaSinPermisoError, ForbiddenError } from '@/errors/AppError'
 import { avisarVentaSinRed } from '@/services/mobile/avisoDeVentaSinRed'
 import { applyOrderDiscount, buildOrderItemsData, createOrderWithItems } from '@/services/mobile/order.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
@@ -30,6 +30,7 @@ const VENUE = 'venue-1'
 const APROBACION = 'desc-gerente' // 10 %, «Requiere aprobación»
 const LIBRE = 'desc-libre' // 10 %, sin aprobación
 const RENGLON_APROBACION = 'desc-renglon-gerente'
+const POR_PRODUCTO = 'desc-por-producto'
 
 const aNumero = (v: any) => (v && typeof v === 'object' && typeof v.toNumber === 'function' ? v.toNumber() : v)
 
@@ -59,6 +60,17 @@ const catalogo: Record<string, Fila> = {
     type: 'PERCENTAGE',
     value: 10,
     scope: 'ORDER',
+    active: true,
+    requiresApproval: false,
+  },
+  // hz:6d7988af:D3: uno por producto, de los que la TPV aplica en línea por su ruta y, si pierde la respuesta, reenvía por la cola.
+  [POR_PRODUCTO]: {
+    id: POR_PRODUCTO,
+    venueId: VENUE,
+    name: '10% en café',
+    type: 'PERCENTAGE',
+    value: 10,
+    scope: 'ITEM',
     active: true,
     requiresApproval: false,
   },
@@ -134,6 +146,8 @@ function baseEnMemoria() {
   prismaMock.staffVenue.findFirst.mockImplementation(async ({ where }: any) =>
     where.venueId === VENUE ? { id: `sv-${where.staffId}`, staffId: where.staffId, venueId: VENUE, active: true, staff: {} } : null,
   )
+  // D6 · B v2: las membresías de los gerentes que firman (todas activas, salvo que la prueba diga otra cosa).
+  prismaMock.staffVenue.findMany.mockImplementation(async ({ where }: any) => (where.id.in as string[]).map(id => ({ id })))
   prismaMock.shift.findFirst.mockResolvedValue(null)
   // D19 (encargo 01765a): el descuento de cuenta de la mesa suma su uso (el tope lo prueba topeDeUsos.descuentoDeCuenta.test.ts).
   prismaMock.discount.findFirst.mockImplementation(async ({ where }: any) => {
@@ -204,9 +218,12 @@ describe('na24531d · la fila marcada de un cobro de vales no cuenta como «ya a
   const MARCADA = { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, renglones: {}, deValeV7: true }
   const contar = (db: ReturnType<typeof baseEnMemoria>) =>
     prismaMock.orderDiscount.count.mockImplementation(async ({ where }: any) => {
-      const { reparto, ...resto } = where
+      const { reparto, amount, ...resto } = where
       return db.descuentos.filter(
-        d => coincide(d, resto) && (!reparto || (reparto.path?.[0] === 'deValeV7' && d.reparto?.deValeV7 === reparto.equals)),
+        d =>
+          coincide(d, resto) &&
+          (!reparto || (reparto.path?.[0] === 'deValeV7' && d.reparto?.deValeV7 === reparto.equals)) &&
+          (amount === undefined || Number(d.amount) > amount.gt),
       ).length
     })
 
@@ -237,10 +254,73 @@ describe('na24531d · la fila marcada de un cobro de vales no cuenta como «ya a
       return args?.take ? filas.slice(0, args.take) : filas
     })
 
+    // hz:6d7988af:D3: con su código, para que la cola lo conteste ACKED (el reenvío de lo que ya entró); en línea sigue el 400.
     await expect(applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1')).rejects.toMatchObject({
       message: 'Ese descuento ya está aplicado a la cuenta',
+      code: 'DESCUENTO_YA_APLICADO',
+      statusCode: 400,
     })
   })
+
+  it('🔴 hz:6d7988af:D3 (Codex r1 #2): la fila del descuento quedó en $0 (nada que descontar): «ya aplicado» SIN código, como antes', async () => {
+    const db = baseEnMemoria()
+    contar(db)
+    const cuenta = await cuentaAbierta(db)
+    db.descuentos.push({ id: 'od-cero', orderId: cuenta.id, discountId: LIBRE, amount: 0, reparto: null, appliedToItemIds: [] })
+
+    const error = await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1').catch(e => e)
+
+    expect(error).toMatchObject({ message: 'Ese descuento ya está aplicado a la cuenta', statusCode: 400 })
+    // Sin código la cola lo deja en revisión, como antes del arreglo: el toque no rebajó nada.
+    expect(error.code).toBeUndefined()
+    expect(cuenta.filas()).toHaveLength(1)
+  })
+
+  it('🔴 hz:6d7988af:D3 (Codex r1 #1): el reenvío por la COLA de un descuento por producto que la TPV ya aplicó: «ya aplicado» con código', async () => {
+    const db = baseEnMemoria()
+    contar(db)
+    const cuenta = await cuentaAbierta(db)
+    db.descuentos.push({ id: 'od-item', orderId: cuenta.id, discountId: POR_PRODUCTO, amount: 5, reparto: null, appliedToItemIds: [] })
+
+    const cola = { enLaCola: true, horaDelToque: new Date() }
+    await expect(applyOrderDiscount(VENUE, cuenta.id, POR_PRODUCTO, 'sesion-1', false, undefined, {}, cola)).rejects.toMatchObject({
+      message: 'Ese descuento ya está aplicado a la cuenta',
+      code: 'DESCUENTO_YA_APLICADO',
+      statusCode: 400,
+    })
+    expect(cuenta.filas()).toHaveLength(1)
+  })
+
+  it('regresión hz:6d7988af:D3 (Codex r2 #1): EN LÍNEA, un descuento por producto que ya está en la cuenta sigue con el rechazo del alcance', async () => {
+    const db = baseEnMemoria()
+    contar(db)
+    const cuenta = await cuentaAbierta(db)
+    db.descuentos.push({ id: 'od-item', orderId: cuenta.id, discountId: POR_PRODUCTO, amount: 5, reparto: null, appliedToItemIds: [] })
+
+    const error = await applyOrderDiscount(VENUE, cuenta.id, POR_PRODUCTO, 'sesion-1').catch(e => e)
+
+    expect(error).toMatchObject({ message: 'Solo descuentos de orden aplican a la cuenta completa', statusCode: 400 })
+    expect(error.code).toBeUndefined()
+    expect(cuenta.filas()).toHaveLength(1)
+  })
+
+  it.each([
+    ['en línea', {}],
+    ['por la cola', { enLaCola: true, horaDelToque: new Date() }],
+  ])(
+    'regresión hz:6d7988af:D3: un descuento por producto que NO está en la cuenta sigue con el rechazo del alcance (%s)',
+    async (_c, op) => {
+      const db = baseEnMemoria()
+      contar(db)
+      const cuenta = await cuentaAbierta(db)
+
+      const error = await applyOrderDiscount(VENUE, cuenta.id, POR_PRODUCTO, 'sesion-1', false, undefined, {}, op).catch(e => e)
+
+      expect(error).toMatchObject({ message: 'Solo descuentos de orden aplican a la cuenta completa', statusCode: 400 })
+      expect(error.code).toBeUndefined()
+      expect(cuenta.filas()).toHaveLength(0)
+    },
+  )
 })
 
 describe('D4 · Mostrador: la venta nueva con un descuento que pide aprobación', () => {
@@ -279,7 +359,10 @@ describe('D4 · Mostrador: la venta nueva con un descuento que pide aprobación'
 
   it('regresión: la etiqueta de un % sin aprobación no pide nada ni pone aprobador', async () => {
     const db = baseEnMemoria()
-    const creada = await createOrderWithItems(VENUE, venta({ discount: 1000, descuentoDeCatalogoId: LIBRE, performedBy: 'sesion-1' }))
+    const creada = await createOrderWithItems(
+      VENUE,
+      venta({ discount: 1000, descuentoDeCatalogoId: LIBRE, performedBy: 'sesion-1', descuentoConPermisoPropio: true }),
+    )
     const [fila] = db.descuentos.filter(d => d.orderId === creada.id)
     expect(fila.amount).toBe(10)
     expect(fila.authorizedById ?? null).toBeNull()
@@ -527,37 +610,54 @@ describe('D4 · el descuento de un RENGLÓN (también vales): `buildOrderItemsDa
   })
 })
 
-// D6 (hz:1d10e3f9:D6): el descuento de cuenta de quien no tiene «Aplicar descuentos». La ruta acredita el PIN del cuerpo (lo reclama
-// ESTA venta en su transacción), el gerente del PIN por encabezado o la venta de la cola sin permiso; el servicio guarda quién lo puso,
-// quién lo autorizó y el rastro.
-describe('D6 · descuento de cuenta con el PIN pedido al tocarlo, por encabezado o de la cola sin permiso', () => {
+// D6 · B (hz:1d10e3f9:D6, founder 5-dic: «el escritor es el único juez»): el descuento de cuenta lo juzga QUIEN ESCRIBE, en su
+// transacción y con el descuento que DE VERDAD aplica. La ruta ya no lee el cuerpo: el controlador sólo le pasa lo que sabe de la
+// SESIÓN (el permiso propio) y el gerente de un PIN por encabezado; el token del cuerpo lo valida y lo gasta el escritor.
+describe('D6 · B: el escritor juzga el descuento de cuenta que aplica (permiso, PIN de ESE descuento, encabezado o cola)', () => {
   const conDescuento = (extra: Fila = {}) => venta({ discount: 1000, performedBy: 'sesion-1', ...extra })
   const bitacora = (accion: string) =>
     (prismaMock.activityLog.create as jest.Mock).mock.calls.map(c => c[0].data).filter((d: Fila) => d.action === accion)
-  const PIN = { token: 'pin-1', autorizadoPor: 'sv-gerente', pidio: 'sv-mesero' }
-  /** La tabla de PINs: `reclamado` = ya lo usó otra venta. Las membresías vivas: todas salvo `borradas`. */
-  const pines = (reclamado = false, borradas: string[] = []) => {
-    const reclamos: Fila[] = []
-    prismaMock.permissionOverride.updateMany.mockImplementation(async (args: any) => {
-      reclamos.push(args)
-      return { count: reclamado ? 0 : 1 }
+  const SIETE_DIAS = 7 * 24 * 3600_000
+  /** Un PIN de `discounts:apply` como lo emite el POS al tocar: atado a `descuento-cuenta:<id | manual>`, vigente 7 días. */
+  const pin = (token: string, etiqueta: string, extra: Fila = {}): Fila => ({
+    token,
+    venueId: VENUE,
+    permission: 'discounts:apply',
+    operationKey: `descuento-cuenta:${etiqueta}`,
+    expiresAt: new Date(Date.now() + SIETE_DIAS),
+    consumedAt: null,
+    consumedRoute: null,
+    authorizedById: 'sv-gerente',
+    requestedById: 'sv-mesero',
+    ...extra,
+  })
+  /**
+   * La tabla de PINs en memoria (`updateMany`/`findFirst` con sus `where`) y las membresías vivas: todas salvo `borradas`; las
+   * `inactivas` (quitadas del negocio o persona dada de baja) sólo salen si la consulta no pide `active: true`.
+   */
+  const tablaDePines = (filas: Fila[], borradas: string[] = [], inactivas: string[] = []) => {
+    const cumple = (f: Fila, where: Fila) =>
+      Object.entries(where).every(([k, v]) => (k === 'expiresAt' ? f.expiresAt > (v as { gt: Date }).gt : f[k] === v))
+    prismaMock.permissionOverride.updateMany.mockImplementation(async ({ where, data }: any) => {
+      const hits = filas.filter(f => cumple(f, where))
+      hits.forEach(f => Object.assign(f, data))
+      return { count: hits.length }
     })
+    prismaMock.permissionOverride.findFirst.mockImplementation(async ({ where }: any) => filas.find(f => cumple(f, where)) ?? null)
     prismaMock.staffVenue.findMany.mockImplementation(async ({ where }: any) =>
-      (where.id.in as string[]).filter(id => !borradas.includes(id)).map(id => ({ id })),
+      (where.id.in as string[])
+        .filter(id => !borradas.includes(id))
+        .filter(id => !(where.active === true && where.staff?.active === true && inactivas.includes(id)))
+        .map(id => ({ id })),
     )
-    return reclamos
+    return filas
   }
 
-  it('🔴 con el PIN del cuerpo: la venta lo reclama para SU orden; la fila lleva a quien lo pidió y al gerente; DISCOUNT_APPLIED', async () => {
+  it('🔴 con el PIN de ESE descuento: la venta lo gasta para SU orden; la fila lleva a quien lo pidió y al gerente; DISCOUNT_APPLIED', async () => {
     const db = baseEnMemoria()
-    const reclamos = pines()
-    const creada = await createOrderWithItems(VENUE, conDescuento({ descuentoDeCuentaPin: PIN }))
-    expect(reclamos).toEqual([
-      {
-        where: { token: 'pin-1', venueId: VENUE, consumedAt: null },
-        data: { consumedAt: expect.any(Date), consumedRoute: `venta:${creada.id}` },
-      },
-    ])
+    const [ficha] = tablaDePines([pin('pin-1', 'manual')])
+    const creada = await createOrderWithItems(VENUE, conDescuento({ autorizacionDelDescuento: 'pin-1' }))
+    expect(ficha).toMatchObject({ consumedAt: expect.any(Date), consumedRoute: `venta:${creada.id}` })
     expect(db.descuentos.filter(d => d.orderId === creada.id)).toEqual([
       expect.objectContaining({ name: 'Descuento de la cuenta', amount: 10, appliedById: 'sv-mesero', authorizedById: 'sv-gerente' }),
     ])
@@ -571,23 +671,64 @@ describe('D6 · descuento de cuenta con el PIN pedido al tocarlo, por encabezado
     expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toEqual([])
   })
 
-  it('🔴 en línea, el PIN que ya usó OTRA venta: 403 y la venta no nace (la transacción se revierte)', async () => {
+  it('🔴 «como Square»: un PIN sin monto; la cuenta que creció pasa con el mismo PIN (el % se recalcula)', async () => {
     const db = baseEnMemoria()
-    pines(true)
-    await expect(createOrderWithItems(VENUE, conDescuento({ descuentoDeCuentaPin: PIN }))).rejects.toMatchObject({
+    tablaDePines([pin('pin-1', LIBRE)])
+    const creada = await createOrderWithItems(
+      VENUE,
+      venta({
+        items: [{ name: 'Otro importe', quantity: 3, unitPrice: 10000 }],
+        orderDiscountId: LIBRE,
+        performedBy: 'sesion-1',
+        autorizacionDelDescuento: 'pin-1',
+      }),
+    )
+    expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({ discountId: LIBRE, amount: 30, authorizedById: 'sv-gerente' })
+  })
+
+  it('🔴 Codex r4 #2: etiqueta A con el importe y el id B: el escritor aplica B, así que el PIN de A no lo cubre (403 y no nace nada)', async () => {
+    baseEnMemoria()
+    const [ficha] = tablaDePines([pin('pin-a', APROBACION)])
+    await expect(
+      createOrderWithItems(
+        VENUE,
+        conDescuento({ descuentoDeCatalogoId: APROBACION, orderDiscountId: LIBRE, autorizacionDelDescuento: 'pin-a' }),
+      ),
+    ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+    expect(ficha.consumedAt).toBeNull()
+  })
+
+  it('🔴 el PIN de OTRO descuento, del manual para uno del catálogo, vencido o de otro negocio: no autoriza (403 con teclado)', async () => {
+    for (const [ficha, extra] of [
+      [pin('p', APROBACION), conDescuento({ autorizacionDelDescuento: 'p' })],
+      [pin('p', 'manual'), venta({ orderDiscountId: LIBRE, performedBy: 'sesion-1', autorizacionDelDescuento: 'p' })],
+      [pin('p', 'manual', { expiresAt: new Date(Date.now() - 1000) }), conDescuento({ autorizacionDelDescuento: 'p' })],
+      [pin('p', 'manual', { venueId: 'otro-negocio' }), conDescuento({ autorizacionDelDescuento: 'p' })],
+      [pin('p', 'manual', { permission: 'orders:comp' }), conDescuento({ autorizacionDelDescuento: 'p' })],
+    ] as Array<[Fila, any]>) {
+      baseEnMemoria()
+      tablaDePines([ficha])
+      await expect(createOrderWithItems(VENUE, extra)).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+      expect(ficha.consumedAt).toBeNull()
+    }
+  })
+
+  it('🔴 Codex r3 #2 / r4 #3 (límite aceptado: la primera venta gana): el PIN que ya gastó OTRA venta da 403 en línea', async () => {
+    baseEnMemoria()
+    tablaDePines([pin('pin-1', 'manual', { consumedAt: new Date(), consumedRoute: 'venta:otra' })])
+    await expect(createOrderWithItems(VENUE, conDescuento({ autorizacionDelDescuento: 'pin-1' }))).rejects.toMatchObject({
       statusCode: 403,
       code: 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION',
     })
     expect(bitacora('DISCOUNT_APPLIED')).toEqual([])
-    void db
   })
 
-  it('🔴 de la cola, el PIN ya usado: entra (ya se cobró), sin autorizador y marcada', async () => {
+  it('🔴 de la cola, el PIN ya gastado: entra (ya se cobró), sin autorizador y marcada', async () => {
     const db = baseEnMemoria()
-    pines(true)
+    tablaDePines([pin('pin-1', 'manual', { consumedAt: new Date(), consumedRoute: 'venta:otra' })])
     const creada = await createOrderWithItems(
       VENUE,
-      conDescuento({ descuentoDeCuentaPin: PIN, isOfflineReplay: true, externalId: 'cola-pin' }),
+      conDescuento({ autorizacionDelDescuento: 'pin-1', isOfflineReplay: true, externalId: 'cola-pin' }),
     )
     const [fila] = db.descuentos.filter(d => d.orderId === creada.id)
     expect(fila).toMatchObject({ amount: 10, appliedById: 'sv-sesion-1' })
@@ -599,10 +740,10 @@ describe('D6 · descuento de cuenta con el PIN pedido al tocarlo, por encabezado
 
   it('🔴 el gerente del PIN ya no existe (borrado definitivo): de la cola entra sin él en vez de tumbarse (Codex r3 #8)', async () => {
     const db = baseEnMemoria()
-    pines(false, ['sv-gerente'])
+    tablaDePines([pin('pin-1', 'manual')], ['sv-gerente'])
     const creada = await createOrderWithItems(
       VENUE,
-      conDescuento({ descuentoDeCuentaPin: PIN, isOfflineReplay: true, externalId: 'cola-2' }),
+      conDescuento({ autorizacionDelDescuento: 'pin-1', isOfflineReplay: true, externalId: 'cola-2' }),
     )
     const [fila] = db.descuentos.filter(d => d.orderId === creada.id)
     expect(fila.authorizedById ?? null).toBeNull()
@@ -611,15 +752,18 @@ describe('D6 · descuento de cuenta con el PIN pedido al tocarlo, por encabezado
 
   it('quien pidió el PIN ya no existe: lo puso la sesión, autorizado por el gerente', async () => {
     const db = baseEnMemoria()
-    pines(false, ['sv-mesero'])
-    const creada = await createOrderWithItems(VENUE, conDescuento({ descuentoDeCuentaPin: PIN }))
+    tablaDePines([pin('pin-1', 'manual')], ['sv-mesero'])
+    const creada = await createOrderWithItems(VENUE, conDescuento({ autorizacionDelDescuento: 'pin-1' }))
     expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({ appliedById: 'sv-sesion-1', authorizedById: 'sv-gerente' })
   })
 
   it('el descuento del CATÁLOGO por id también lleva al gerente y su DISCOUNT_APPLIED (Codex r2 #10)', async () => {
     const db = baseEnMemoria()
-    pines()
-    const creada = await createOrderWithItems(VENUE, venta({ orderDiscountId: LIBRE, performedBy: 'sesion-1', descuentoDeCuentaPin: PIN }))
+    tablaDePines([pin('pin-1', LIBRE)])
+    const creada = await createOrderWithItems(
+      VENUE,
+      venta({ orderDiscountId: LIBRE, performedBy: 'sesion-1', autorizacionDelDescuento: 'pin-1' }),
+    )
     expect(db.descuentos.filter(d => d.orderId === creada.id)).toEqual([
       expect.objectContaining({ discountId: LIBRE, appliedById: 'sv-mesero', authorizedById: 'sv-gerente' }),
     ])
@@ -628,20 +772,62 @@ describe('D6 · descuento de cuenta con el PIN pedido al tocarlo, por encabezado
     ])
   })
 
-  it('con el PIN por encabezado: la sesión lo puso y el gerente lo autorizó (no hay token que reclamar)', async () => {
+  it('🔴 Codex B r1 #2: con el PIN por encabezado (ya gastado por la ruta o el controlador) el del cuerpo NO se gasta, aunque sea de ESE descuento', async () => {
     const db = baseEnMemoria()
-    const reclamos = pines()
-    const creada = await createOrderWithItems(VENUE, conDescuento({ descuentoDeCuentaAutorizadoPor: 'sv-gerente' }))
-    expect(reclamos).toEqual([])
-    expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({ appliedById: 'sv-sesion-1', authorizedById: 'sv-gerente' })
+    const [ficha] = tablaDePines([pin('pin-1', 'manual')])
+    const creada = await createOrderWithItems(
+      VENUE,
+      conDescuento({ descuentoDeCuentaAutorizadoPor: 'sv-gerente-2', autorizacionDelDescuento: 'pin-1' }),
+    )
+    expect(ficha.consumedAt).toBeNull()
+    expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({ appliedById: 'sv-sesion-1', authorizedById: 'sv-gerente-2' })
+  })
+
+  it('🔴 Codex B r1 #5: el gerente del encabezado que ya no existe no autoriza (en línea 403; de la cola entra marcada)', async () => {
+    baseEnMemoria()
+    tablaDePines([], ['sv-gerente-2'])
+    await expect(createOrderWithItems(VENUE, conDescuento({ descuentoDeCuentaAutorizadoPor: 'sv-gerente-2' }))).rejects.toBeInstanceOf(
+      DescuentoDeCuentaSinPermisoError,
+    )
+    const db = baseEnMemoria()
+    tablaDePines([], ['sv-gerente-2'])
+    const creada = await createOrderWithItems(
+      VENUE,
+      conDescuento({ descuentoDeCuentaAutorizadoPor: 'sv-gerente-2', isOfflineReplay: true, externalId: 'cola-enc' }),
+    )
+    expect(db.descuentos.find(d => d.orderId === creada.id)?.authorizedById ?? null).toBeNull()
+    expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toHaveLength(1)
+  })
+
+  it('🔴 Codex B r1 #5 / plan r1 #4: la membresía del gerente se lee con su fila tomada (FOR SHARE): un borrado o una baja a la vez esperan', async () => {
+    baseEnMemoria()
+    tablaDePines([pin('pin-1', 'manual')])
+    await createOrderWithItems(VENUE, conDescuento({ autorizacionDelDescuento: 'pin-1' }))
+    const candado = (prismaMock.$executeRaw as jest.Mock).mock.calls.findIndex(c =>
+      (Array.isArray(c[0]) ? c[0].join('?') : String(c[0])).includes('FOR SHARE OF sv, s'),
+    )
+    expect(candado).toBeGreaterThanOrEqual(0)
+    const orden = (prismaMock.$executeRaw as jest.Mock).mock.invocationCallOrder[candado]
+    expect(orden).toBeLessThan((prismaMock.staffVenue.findMany as jest.Mock).mock.invocationCallOrder[0])
+  })
+
+  it('🔴 Codex B r1 #6: el PIN que venció mientras el reclamo esperaba otro intento no sirve (403 con teclado)', async () => {
+    baseEnMemoria()
+    const [ficha] = tablaDePines([pin('pin-1', 'manual', { expiresAt: new Date(Date.now() - 1) })])
+    // El UPDATE esperó el candado de otro intento: la fila ya venció, pero su condición se evaluó con la hora de antes.
+    prismaMock.permissionOverride.updateMany.mockImplementationOnce(async ({ data }: any) => {
+      Object.assign(ficha, data)
+      return { count: 1 }
+    })
+    await expect(createOrderWithItems(VENUE, conDescuento({ autorizacionDelDescuento: 'pin-1' }))).rejects.toBeInstanceOf(
+      DescuentoDeCuentaSinPermisoError,
+    )
   })
 
   it('🔴 de la cola sin permiso ni PIN: entra, a nombre de la sesión, sin autorizador y con su rastro', async () => {
     const db = baseEnMemoria()
-    const creada = await createOrderWithItems(
-      VENUE,
-      conDescuento({ isOfflineReplay: true, externalId: 'cola-1', descuentoDeCuentaSinPermisoEnLaCola: true }),
-    )
+    tablaDePines([])
+    const creada = await createOrderWithItems(VENUE, conDescuento({ isOfflineReplay: true, externalId: 'cola-1' }))
     const filas = db.descuentos.filter(d => d.orderId === creada.id)
     expect(filas).toEqual([expect.objectContaining({ amount: 10, appliedById: 'sv-sesion-1' })])
     expect(filas[0].authorizedById ?? null).toBeNull()
@@ -655,9 +841,41 @@ describe('D6 · descuento de cuenta con el PIN pedido al tocarlo, por encabezado
     expect(avisarVentaSinRed).not.toHaveBeenCalledWith(VENUE, 'DESCUENTO_DE_CUENTA_SIN_PERMISO', expect.anything())
   })
 
-  it('con el permiso propio: la fila es la de siempre (el vendedor), sin autorizador; su DISCOUNT_APPLIED dice quién lo hizo (la sesión, Codex r4 #8)', async () => {
+  it('🔴 Codex r3 #1: una cuenta en línea (p. ej. «Pagar después») sin permiso ni PIN no se marca: 403 y no nace', async () => {
+    baseEnMemoria()
+    tablaDePines([])
+    await expect(createOrderWithItems(VENUE, conDescuento({ externalId: 'pagar-despues-1' }))).rejects.toBeInstanceOf(
+      DescuentoDeCuentaSinPermisoError,
+    )
+    expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toEqual([])
+  })
+
+  it('🔴 Codex r4 #1: una venta NUEVA siempre se juzga, traiga la llave que traiga (no hay «prueba de reintento» en la petición)', async () => {
+    baseEnMemoria()
+    tablaDePines([])
+    await expect(createOrderWithItems(VENUE, conDescuento({ externalId: 'giftpay:cobro-1' }))).rejects.toBeInstanceOf(
+      DescuentoDeCuentaSinPermisoError,
+    )
+  })
+
+  it('🔴 Codex r3 #3: el reintento de una venta que YA existe la devuelve sin volver a juzgar (PIN vencido o gastado da igual)', async () => {
     const db = baseEnMemoria()
-    const creada = await createOrderWithItems(VENUE, conDescuento())
+    tablaDePines([pin('pin-1', 'manual')])
+    const creada = await createOrderWithItems(VENUE, conDescuento({ autorizacionDelDescuento: 'pin-1', externalId: 'v-1' }))
+    const existente = db.ordenes().find(o => o.id === creada.id)!
+    prismaMock.order.findUnique.mockImplementation(async ({ where }: any) =>
+      where.venueId_externalId?.externalId === 'v-1' ? { ...existente, items: [], promotions: [] } : null,
+    )
+    const reintento = await createOrderWithItems(VENUE, conDescuento({ autorizacionDelDescuento: 'pin-1', externalId: 'v-1' }))
+    expect(reintento.id).toBe(creada.id)
+    expect(db.ordenes()).toHaveLength(1)
+  })
+
+  it('con el permiso propio: no se gasta ningún token; la fila es la de siempre (el vendedor); DISCOUNT_APPLIED dice quién lo hizo (Codex r4 #8)', async () => {
+    const db = baseEnMemoria()
+    const [ficha] = tablaDePines([pin('pin-1', 'manual')])
+    const creada = await createOrderWithItems(VENUE, conDescuento({ descuentoConPermisoPropio: true, autorizacionDelDescuento: 'pin-1' }))
+    expect(ficha.consumedAt).toBeNull()
     const [fila] = db.descuentos.filter(d => d.orderId === creada.id)
     expect(fila).toMatchObject({ amount: 10, appliedById: 'sv-staff-1' })
     expect(fila.authorizedById ?? null).toBeNull()
@@ -667,10 +885,271 @@ describe('D6 · descuento de cuenta con el PIN pedido al tocarlo, por encabezado
     expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toEqual([])
   })
 
-  it('Mesas: el gerente del PIN de discounts:apply queda como autorizador de la fila (Codex r1 #12)', async () => {
+  it('🔴 Codex r2 #7 y r3 #6: D4 sólo cubre el descuento de cuenta que de verdad pide aprobación (leído aquí, no en la ruta)', async () => {
+    baseEnMemoria()
+    tablaDePines([])
+    // Pide aprobación y D4 pasó: no hace falta otro PIN.
+    await expect(
+      createOrderWithItems(
+        VENUE,
+        venta({ orderDiscountId: APROBACION, performedBy: 'sesion-1', aprobacionDelDescuento: { porPin: 'sv-g' } }),
+      ),
+    ).resolves.toBeDefined()
+    // La aprobación ganada (por otro descuento o con la ficha que ya no la pide) NO cubre uno que no la pide.
+    await expect(
+      createOrderWithItems(VENUE, venta({ orderDiscountId: LIBRE, performedBy: 'sesion-1', aprobacionDelDescuento: { porPin: 'sv-g' } })),
+    ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+  })
+
+  it('🔴 Codex B r1 #3: la aprobación de D4 de un descuento de RENGLÓN no cubre una rebaja libre de toda la cuenta', async () => {
+    baseEnMemoria()
+    tablaDePines([])
+    catalogo['desc-renglon-d4'] = { ...catalogo[APROBACION], id: 'desc-renglon-d4', scope: 'ITEM' }
+    try {
+      await expect(
+        createOrderWithItems(VENUE, conDescuento({ descuentoDeCatalogoId: 'desc-renglon-d4', aprobacionDelDescuento: { porPin: 'sv-g' } })),
+      ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+      // La de CUENTA que pide aprobación, con D4, sí basta (control).
+      await expect(
+        createOrderWithItems(VENUE, conDescuento({ descuentoDeCatalogoId: APROBACION, aprobacionDelDescuento: { porPin: 'sv-g' } })),
+      ).resolves.toBeDefined()
+    } finally {
+      delete catalogo['desc-renglon-d4']
+    }
+  })
+
+  it('sin descuento de cuenta no se juzga nada (ni se consulta un PIN)', async () => {
+    baseEnMemoria()
+    tablaDePines([])
+    await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', autorizacionDelDescuento: 'lo-que-sea' }))
+    expect(prismaMock.permissionOverride.updateMany).not.toHaveBeenCalled()
+  })
+  // ── B v2 (founder 5-dic «a», tras Codex B r2): el PIN autoriza ESE descuento (cuál, alcance, tipo y valor) en ESA venta ──
+  describe('B v2: la llave del PIN es la del descuento que la venta escribe (cuál y de CUENTA)', () => {
+    const conEtiqueta = (id: string, extra: Fila = {}) =>
+      conDescuento({ descuentoDeCatalogoId: id, autorizacionDelDescuento: 'p', ...extra })
+
+    it('🔴 T1: ANDROID #444 tal cual (importe libre + etiqueta de un descuento de CUENTA): su PIN se gasta para ESA venta', async () => {
+      const db = baseEnMemoria()
+      const [f] = tablaDePines([pin('p', LIBRE)])
+      const creada = await createOrderWithItems(VENUE, conEtiqueta(LIBRE))
+      expect(f).toMatchObject({ consumedRoute: `venta:${creada.id}` })
+      expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({ amount: 10, authorizedById: 'sv-gerente' })
+      expect(bitacora('DISCOUNT_APPLIED')).toEqual([expect.objectContaining({ data: expect.objectContaining({ discountId: LIBRE }) })])
+    })
+
+    it('🔴 T3 (otro alcance): un descuento que ahora es de RENGLÓN; su PIN de cuenta no cubre la rebaja libre (se registra como manual)', async () => {
+      catalogo['desc-ahora-renglon'] = { ...catalogo[LIBRE], id: 'desc-ahora-renglon', scope: 'ITEM' }
+      try {
+        baseEnMemoria()
+        const [f] = tablaDePines([pin('p', 'desc-ahora-renglon')])
+        await expect(createOrderWithItems(VENUE, conEtiqueta('desc-ahora-renglon'))).rejects.toBeInstanceOf(
+          DescuentoDeCuentaSinPermisoError,
+        )
+        expect(f.consumedAt).toBeNull()
+        // Lo que se escribe es un importe libre «Descuento de la cuenta»: lo cubre el PIN del manual.
+        const db = baseEnMemoria()
+        tablaDePines([pin('p', 'manual')])
+        const creada = await createOrderWithItems(VENUE, conEtiqueta('desc-ahora-renglon'))
+        expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({
+          name: 'Descuento de la cuenta',
+          authorizedById: 'sv-gerente',
+        })
+      } finally {
+        delete catalogo['desc-ahora-renglon']
+      }
+    })
+
+    it('🔴 T3 (plan r1 #2): por id, un descuento de RENGLÓN aplicado a toda la cuenta no lo cubre ningún PIN de cuenta', async () => {
+      catalogo['desc-renglon-id'] = { ...catalogo[LIBRE], id: 'desc-renglon-id', scope: 'ITEM' }
+      try {
+        baseEnMemoria()
+        const [f] = tablaDePines([pin('p', 'desc-renglon-id'), pin('p2', 'manual')])
+        for (const token of ['p', 'p2'])
+          await expect(
+            createOrderWithItems(
+              VENUE,
+              venta({ orderDiscountId: 'desc-renglon-id', performedBy: 'sesion-1', autorizacionDelDescuento: token }),
+            ),
+          ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+        expect(f.consumedAt).toBeNull()
+      } finally {
+        delete catalogo['desc-renglon-id']
+      }
+    })
+
+    it('🔴 T3 (Codex B r2 #1): por id, la aprobación D4 de un descuento de RENGLÓN no cubre toda la cuenta', async () => {
+      catalogo['desc-renglon-d4-id'] = { ...catalogo[APROBACION], id: 'desc-renglon-d4-id', scope: 'ITEM' }
+      try {
+        baseEnMemoria()
+        tablaDePines([])
+        await expect(
+          createOrderWithItems(
+            VENUE,
+            venta({ orderDiscountId: 'desc-renglon-d4-id', performedBy: 'sesion-1', aprobacionDelDescuento: { porPin: 'sv-g' } }),
+          ),
+        ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+      } finally {
+        delete catalogo['desc-renglon-d4-id']
+      }
+    })
+
+    it('🔴 T7 (Codex B r2 #2): el descuento BORRADO antes de cobrar: su PIN no firma el importe libre; el del manual sí', async () => {
+      baseEnMemoria()
+      const [f] = tablaDePines([pin('p', 'desc-borrado')])
+      await expect(createOrderWithItems(VENUE, conEtiqueta('desc-borrado'))).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+      expect(f.consumedAt).toBeNull()
+      const db = baseEnMemoria()
+      tablaDePines([pin('p', 'manual')])
+      const creada = await createOrderWithItems(VENUE, conEtiqueta('desc-borrado'))
+      expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({ amount: 10, authorizedById: 'sv-gerente' })
+      // Codex código r1 #3: la bitácora dice lo que se escribió (manual), no el id borrado que pidió el cuerpo.
+      expect(bitacora('DISCOUNT_APPLIED')).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ discountId: null, autorizadoPor: 'sv-gerente' }) }),
+      ])
+    })
+
+    it('🔴 T5: el PIN que gastó una venta (anulada o no) no sirve para la que se rehace: 403 «ya se usó» que lo dice', async () => {
+      baseEnMemoria()
+      tablaDePines([pin('p', LIBRE, { consumedAt: new Date(), consumedRoute: 'venta:anulada-1' })])
+      await expect(createOrderWithItems(VENUE, conEtiqueta(LIBRE))).rejects.toMatchObject({
+        statusCode: 403,
+        code: 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION',
+        message: expect.stringContaining('también si se anuló'),
+      })
+    })
+
+    it('🔴 T6 (Codex B r2 #3): el gerente QUITADO del negocio (o dado de baja) no autoriza: en línea 403, de la cola marcada', async () => {
+      baseEnMemoria()
+      const [f] = tablaDePines([pin('p', 'manual')], [], ['sv-gerente'])
+      // QA en API (5-dic): no dice «ya se usó» (no es cierto); dice que el gerente ya no está activo.
+      await expect(createOrderWithItems(VENUE, conDescuento({ autorizacionDelDescuento: 'p' }))).rejects.toMatchObject({
+        statusCode: 403,
+        code: 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION',
+        message: expect.stringContaining('ya no está activo'),
+      })
+      const db = baseEnMemoria()
+      f.consumedAt = null
+      f.consumedRoute = null
+      tablaDePines([f], [], ['sv-gerente'])
+      const creada = await createOrderWithItems(
+        VENUE,
+        conDescuento({ autorizacionDelDescuento: 'p', isOfflineReplay: true, externalId: 'cola-quitado' }),
+      )
+      expect(db.descuentos.find(d => d.orderId === creada.id)?.authorizedById ?? null).toBeNull()
+      expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toHaveLength(1)
+      // Codex código r2 #3: lo que no autorizó no queda gastado por esa venta.
+      expect(f).toMatchObject({ consumedAt: null, consumedRoute: null })
+    })
+
+    it('🔴 T11 (Codex código r1 #1): el gerente QUITADO que aprobó por D4 no aprueba: en línea 403; de la cola entra sin su firma', async () => {
+      baseEnMemoria()
+      tablaDePines([], [], ['sv-g'])
+      const d4 = { orderDiscountId: APROBACION, performedBy: 'sesion-1', aprobacionDelDescuento: { porPin: 'sv-g' } }
+      await expect(createOrderWithItems(VENUE, venta(d4))).rejects.toMatchObject({
+        statusCode: 403,
+        message: expect.stringContaining('ya no está activo'),
+      })
+      const db = baseEnMemoria()
+      tablaDePines([], [], ['sv-g'])
+      const creada = await createOrderWithItems(VENUE, venta({ ...d4, isOfflineReplay: true, externalId: 'cola-d4-quitado' }))
+      const fila = db.descuentos.find(d => d.orderId === creada.id)
+      expect(fila).toMatchObject({ discountId: APROBACION })
+      expect(fila?.authorizedById ?? null).toBeNull()
+      // El gerente activo sí aprueba (control).
+      baseEnMemoria()
+      tablaDePines([])
+      await expect(createOrderWithItems(VENUE, venta(d4))).resolves.toBeDefined()
+    })
+
+    it('🔴 T12 (Codex código r1 #2): de la cola, si un renglón ya trae el descuento de la etiqueta, la cuenta es manual y su PIN no se gasta', async () => {
+      catalogo['desc-x'] = { ...catalogo[LIBRE], id: 'desc-x', scope: 'ITEM' }
+      prismaMock.discount.findMany.mockImplementation(async ({ where }: any) =>
+        (where.id.in as string[])
+          .map(id => catalogo[id])
+          .filter(Boolean)
+          .map(d => ({ ...d, value: new Prisma.Decimal(d.value) })),
+      )
+      try {
+        const db = baseEnMemoria()
+        const [f] = tablaDePines([pin('p', 'desc-x')])
+        const creada = await createOrderWithItems(
+          VENUE,
+          conEtiqueta('desc-x', {
+            items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000, discountId: 'desc-x' }],
+            isOfflineReplay: true,
+            externalId: 'cola-renglon-y-cuenta',
+          }),
+        )
+        expect(f.consumedAt).toBeNull()
+        const cuenta = db.descuentos.find(d => d.orderId === creada.id && d.name === 'Descuento de la cuenta')
+        expect(cuenta?.authorizedById ?? null).toBeNull()
+        expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toHaveLength(1)
+      } finally {
+        delete catalogo['desc-x']
+      }
+    })
+
+    it('🔴 T13 (Codex código r1 #4): el PIN que vence mientras espera el candado del gerente ya no sirve (se mira después)', async () => {
+      baseEnMemoria()
+      tablaDePines([pin('p', 'manual', { expiresAt: new Date(Date.now() + 40) })])
+      prismaMock.$executeRaw.mockImplementation((async () => {
+        await new Promise(r => setTimeout(r, 80))
+        return 0
+      }) as any)
+      try {
+        await expect(createOrderWithItems(VENUE, conDescuento({ autorizacionDelDescuento: 'p' }))).rejects.toBeInstanceOf(
+          DescuentoDeCuentaSinPermisoError,
+        )
+        // Codex código r2 #3: de la cola entra marcada y el PIN vencido no queda gastado por ella.
+        baseEnMemoria()
+        const [f] = tablaDePines([pin('p', 'manual', { expiresAt: new Date(Date.now() + 40) })])
+        await createOrderWithItems(VENUE, conDescuento({ autorizacionDelDescuento: 'p', isOfflineReplay: true, externalId: 'cola-vencio' }))
+        expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toHaveLength(1)
+        expect(f).toMatchObject({ consumedAt: null, consumedRoute: null })
+      } finally {
+        prismaMock.$executeRaw.mockReset()
+      }
+    })
+
+    it('🔴 T14 (Codex código r2 #4): con regalo autorizado por la cortesía y PIN de descuento de otro gerente, fila y bitácora dicen lo mismo', async () => {
+      const db = baseEnMemoria()
+      tablaDePines([pin('p', 'manual')])
+      const creada = await createOrderWithItems(
+        VENUE,
+        conDescuento({ discount: 10000, autorizacionDelDescuento: 'p', canCompItems: true, regaloAutorizadoPor: 'sv-cortesia' }),
+      )
+      const fila = db.descuentos.find(d => d.orderId === creada.id)
+      expect(fila).toMatchObject({ authorizedById: 'sv-cortesia' })
+      expect(bitacora('DISCOUNT_APPLIED')).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ autorizadoPor: 'sv-cortesia' }) }),
+      ])
+    })
+
+    it('🔴 T6: el gerente QUITADO del PIN por encabezado tampoco autoriza (403)', async () => {
+      baseEnMemoria()
+      tablaDePines([], [], ['sv-gerente-2'])
+      await expect(createOrderWithItems(VENUE, conDescuento({ descuentoDeCuentaAutorizadoPor: 'sv-gerente-2' }))).rejects.toBeInstanceOf(
+        DescuentoDeCuentaSinPermisoError,
+      )
+    })
+  })
+})
+
+describe('D6 · B v2 (Codex B r2 #3): Mesas — el gerente que autorizó tiene que seguir activo al escribir', () => {
+  it('🔴 T6m: el gerente QUITADO (PIN por encabezado, de #847 o de la cortesía) → 403 y no escribe; uno activo queda en la fila', async () => {
     const db = baseEnMemoria()
     const cuenta = await cuentaAbierta(db)
+    prismaMock.staffVenue.findMany.mockImplementation(async ({ where }: any) =>
+      (where.id.in as string[])
+        .filter(id => !(where.active === true && where.staff?.active === true && id === 'sv-quitado'))
+        .map(id => ({ id })),
+    )
+    await expect(
+      applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, { autorizadoPor: 'sv-quitado' }),
+    ).rejects.toMatchObject({ statusCode: 403 })
+    expect(cuenta.filas()).toEqual([])
     await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, { autorizadoPor: 'sv-gerente' })
-    expect(cuenta.filas()).toEqual([expect.objectContaining({ appliedById: 'sv-sesion-1', authorizedById: 'sv-gerente' })])
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ authorizedById: 'sv-gerente' })])
   })
 })

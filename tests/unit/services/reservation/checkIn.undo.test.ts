@@ -111,6 +111,14 @@ describe('Fase 5 · deshacer el check-in', () => {
     })
   })
 
+  it('🔴 sellos (hz:ca384958:D4): el MISMO CAS borra la marca del sello de la llegada, así el barrido ya no la sella', async () => {
+    const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
+
+    await undoCheckIn(tx, cmd())
+
+    expect(tx.reservation.updateMany.mock.calls[0][0].data).toMatchObject({ checkedInAt: null, stampEligibleAt: null })
+  })
+
   it('🔴 D4 · una llegada que corrigió un «No asistió» no se deshace (la clase se devolvería dos veces)', async () => {
     tx.reservationNoShowCorrection.findUnique.mockResolvedValue({ id: 'corr-1', resolvedAt: new Date() })
     const { undoCheckIn, CHECK_IN_UNDO_NOT_APPLICABLE } = await import('@/services/reservation/checkIn.service')

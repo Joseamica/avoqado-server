@@ -24,6 +24,7 @@ import { applyPromotionToOrder, removePromotionFromOrder } from '@/services/prom
 import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
 import { addAreaTicketItems, openAreaTicket } from '@/services/mobile/areaTicket.mobile.service'
 import { buildAreaTicketCode } from '@/lib/areaTicketCode'
 import * as featureAccess from '@/middlewares/checkFeatureAccess.middleware'
@@ -959,6 +960,8 @@ describe('createOrderWithItems writes promotions and reaffirmed money in its cre
     ],
     discount: 2000,
     tip: 500,
+    // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
+    descuentoConPermisoPropio: true,
   })
 
   it('a promotion failure leaves no order, line or promotion behind and the externalId free for the retry', async () => {
@@ -1036,6 +1039,7 @@ describe('createOrderWithItems writes promotions and reaffirmed money in its cre
   it('a stamp reward is still redeemed on the committed sale through the locked service', async () => {
     const reward = await newReward()
     const result = await createOrderWithItems(venueId, {
+      descuentoConPermisoPropio: true,
       staffId,
       customerId,
       stampRewardId: reward.id,
@@ -1225,6 +1229,82 @@ describe('the sync reducer classifies the locked writers as before', () => {
       expect(await persisted(id)).toMatchObject({ status: 'REJECTED' })
     }
     expect(await snapshot(o.id)).toMatchObject({ discounts: [], promotions: [], items: [{}, {}] })
+  })
+
+  // 🔴 hz:6d7988af:D3: el POST del descuento entró y la respuesta se perdió; la tablet lo reenvía por la cola. Antes: 400 «ya aplicado»
+  // → REJECTED → franja «1 operación necesita revisión» que no se iba. Ahora ACKED, sin fila nueva ni uso nuevo; en línea sigue el 400.
+  it('el reenvío por la cola de un descuento que YA entró es ACKED: una fila, un uso, sin bitácora nueva; un segundo toque en línea sigue en 400', async () => {
+    const o = await newOrder()
+    const usos = async () =>
+      (await prisma.discount.findUniqueOrThrow({ where: { id: discountId }, select: { currentUses: true } })).currentUses
+    const filas = () => prisma.orderDiscount.count({ where: { orderId: o.id, discountId } })
+    const usosAntes = await usos()
+    await applyOrderDiscount(venueId, o.id, discountId, staffId) // la respuesta "se pierde"
+    expect(await filas()).toBe(1)
+    expect(await usos()).toBe(usosAntes + 1)
+    const despuesDelPost = await state(o)
+    const audit = jest.spyOn(activityLog, 'logAction')
+    const auditAntes = audit.mock.calls.length
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId } })
+
+    expect(acks).toEqual([{ id, status: 'ACKED', result: { orderId: o.id, version: expect.any(Number) } }])
+    expect(await persisted(id)).toMatchObject({ status: 'ACKED' })
+    expect(await filas()).toBe(1)
+    expect(await usos()).toBe(usosAntes + 1)
+    expect(await state(o)).toEqual(despuesDelPost)
+    expect(audit.mock.calls).toHaveLength(auditAntes)
+
+    await expect(applyOrderDiscount(venueId, o.id, discountId, staffId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Ese descuento ya está aplicado a la cuenta',
+      code: 'DESCUENTO_YA_APLICADO',
+    })
+    expect(await filas()).toBe(1)
+    expect(await usos()).toBe(usosAntes + 1)
+  })
+
+  // hz:6d7988af:D3 (Codex r1 #1): la TPV aplica en línea, por su propia ruta, un descuento POR PRODUCTO; se pierde la respuesta y lo
+  // reenvía por la cola. Antes: rechazo del alcance («Solo descuentos de orden…») → franja. Ahora ACKED, sin fila ni bitácora nuevas.
+  it('el reenvío por la cola de un descuento por producto que la TPV YA aplicó es ACKED, sin fila nueva', async () => {
+    const o = await newOrder()
+    const itemId = (
+      await prisma.discount.create({
+        data: { venueId, name: 'Diez en plato', type: 'PERCENTAGE', value: 10, scope: 'ITEM', targetItemIds: [productA] },
+      })
+    ).id
+    const sv = await prisma.staffVenue.findFirstOrThrow({ where: { venueId, staffId }, select: { id: true } })
+    const filas = () => prisma.orderDiscount.count({ where: { orderId: o.id, discountId: itemId } })
+    const aplicado = await applyPredefinedDiscount(venueId, o.id, itemId, sv.id) // la respuesta "se pierde"
+    expect(aplicado).toMatchObject({ success: true })
+    expect(await filas()).toBe(1)
+    const despuesDelPost = await state(o)
+    const audit = jest.spyOn(activityLog, 'logAction')
+    const auditAntes = audit.mock.calls.length
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId: itemId } })
+
+    expect(acks).toEqual([{ id, status: 'ACKED', result: { orderId: o.id, version: expect.any(Number) } }])
+    expect(await filas()).toBe(1)
+    expect(await state(o)).toEqual(despuesDelPost)
+    expect(audit.mock.calls).toHaveLength(auditAntes)
+  })
+
+  // hz:6d7988af:D3 (Codex r1 #2): la fila del descuento quedó en $0 (el recálculo la dejó sin nada que descontar). Un toque más no
+  // rebaja nada: el reenvío sigue en revisión, como antes del arreglo, y no escribe nada.
+  it('el reenvío de un descuento cuya fila quedó en $0 sigue REJECTED («ya aplicado»), sin escribir nada', async () => {
+    const o = await newOrder()
+    await prisma.orderDiscount.create({ data: { orderId: o.id, discountId, type: 'PERCENTAGE', name: 'Diez', value: 10, amount: 0 } })
+    const before = await state(o)
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId } })
+
+    expect(acks).toEqual([expect.objectContaining({ id, status: 'REJECTED', message: 'Ese descuento ya está aplicado a la cuenta' })])
+    expect(await persisted(id)).toMatchObject({ status: 'REJECTED' })
+    expect(await state(o)).toEqual(before)
   })
 
   it('a lock wait that outlives the writer transaction is RETRY: not persisted and nothing written', async () => {

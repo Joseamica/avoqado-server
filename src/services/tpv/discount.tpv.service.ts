@@ -118,7 +118,7 @@ export async function getAvailableDiscounts(venueId: string, orderId: string, cu
   // Get customer-specific discounts if customer is identified
   let customerDiscounts: typeof eligibleDiscounts = []
   if (customerId || order.customerId) {
-    customerDiscounts = await discountEngine.getCustomerDiscounts(venueId, customerId || order.customerId!)
+    customerDiscounts = await discountEngine.getCustomerDiscounts(venueId, customerId || order.customerId!, orderTotal)
   }
 
   // Combine and deduplicate

@@ -199,12 +199,20 @@ describe('getGlobalMovements — el historial no puede mentir', () => {
         costImpact: { toNumber: () => 1 },
         rawMaterial: { name: 'Sal', sku: 'ING-03', costPerUnit: { toNumber: () => 9 } },
       }),
+      rawMovement({
+        id: 'mov-raw-5',
+        quantity: { toNumber: () => 128000 },
+        costImpact: { toNumber: () => 600.4 },
+        rawMaterial: { name: 'Harina', sku: 'ING-04', costPerUnit: { toNumber: () => 0.005 } },
+      }),
     ] as any)
 
     const result = await getGlobalMovements(venueId, { page: 1, limit: 50 })
     expect(result.data.find(m => m.id === 'mov-raw-1')!.cost).toBe(10) // −160 ÷ −16, no $12.50 de hoy
     expect(result.data.find(m => m.id === 'mov-raw-3')!.cost).toBe(12.5) // sin costImpact: el de hoy, como antes
-    expect(result.data.find(m => m.id === 'mov-raw-4')!.cost).toBe(0.3333) // 4 decimales, como el costo guardado
+    expect(result.data.find(m => m.id === 'mov-raw-4')!.cost).toBe(0.33333333) // 8 decimales, como el costo guardado (hz:ca369b5a:D1)
+    // $600.40 ÷ 128,000 g = 0.004690625 justo; en punto flotante salía 0.0046906249… y redondeaba a 0.00469062 (Codex D1 código r12 #4).
+    expect(result.data.find(m => m.id === 'mov-raw-5')!.cost).toBe(0.00469063)
   })
 
   it('pide el folio en las DOS consultas de movimientos', async () => {

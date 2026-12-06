@@ -5715,6 +5715,16 @@
         "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
       }
     ],
+    "avoqado-android:avoqado-server/src/errors/AppError.ts": [
+      {
+        "pagina": "android/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "b2f83b30462e1f826d77416a7d3621c09ac23eba"
+      },
+      {
+        "pagina": "windows/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "b2f83b30462e1f826d77416a7d3621c09ac23eba"
+      }
+    ],
     "avoqado-android:avoqado-server/src/lib/permissions.ts": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
@@ -8687,6 +8697,18 @@
         "sourceRef": "322ac7ffe32e321992ab5b38e3add90c8b1b6408"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/jobs/jobSchedules.ts": [
+      {
+        "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
+        "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/jobs/loyalty-reconciliation.job.ts": [
+      {
+        "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
+        "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/nightly-sales-summary.job.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -8760,7 +8782,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "ff7c1b7f22c272dbf8b8ae9120edf35ececd5ca2"
+        "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -9072,7 +9094,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "ff7c1b7f22c272dbf8b8ae9120edf35ececd5ca2"
+        "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/manualPayment.service.ts": [
@@ -9369,10 +9391,16 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/wallet/selloDeLlegada.service.ts": [
+      {
+        "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
+        "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/wallet/stampLedger.service.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "ff7c1b7f22c272dbf8b8ae9120edf35ececd5ca2"
+        "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/utils/diaDeNegocio.ts": [
@@ -9524,7 +9552,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "ff7c1b7f22c272dbf8b8ae9120edf35ececd5ca2"
+        "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -10038,7 +10066,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "ff7c1b7f22c272dbf8b8ae9120edf35ececd5ca2"
+        "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/menu.json": [
@@ -10252,7 +10280,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "ff7c1b7f22c272dbf8b8ae9120edf35ececd5ca2"
+        "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -10752,19 +10780,19 @@
     "avoqado-web-dashboard:src/pages/Loyalty/WalletCardDesigner.tsx": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "ff7c1b7f22c272dbf8b8ae9120edf35ececd5ca2"
+        "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/components/ReglasDeSellos.tsx": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "ff7c1b7f22c272dbf8b8ae9120edf35ececd5ca2"
+        "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/components/useCatalogoDeSellos.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "ff7c1b7f22c272dbf8b8ae9120edf35ececd5ca2"
+        "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Categories/Categories.tsx": [
@@ -11396,7 +11424,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "ff7c1b7f22c272dbf8b8ae9120edf35ececd5ca2"
+        "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
