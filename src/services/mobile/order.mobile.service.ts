@@ -3475,6 +3475,8 @@ export async function updateOrderDetails(
 
 // MARK: - Table order discounts (check panel "Descuentos")
 
+const SOLO_DESCUENTOS_DE_ORDEN = 'Solo descuentos de orden aplican a la cuenta completa'
+
 /**
  * TABLE_SERVICE — applies a catalog ORDER-scope discount to the open check
  * and recomputes totals (same recalc the comp path uses, so % discounts
@@ -3625,8 +3627,11 @@ export async function applyOrderDiscountInTransaction(
   // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
   const pideAprobacion = pideAprobacionDeGerente(discount)
   if (pideAprobacion && !aprobacion) throw sinAprobacionDelDescuento()
-  // hz:6d7988af:D3 (Codex r1 #1): «ya está» se pregunta ANTES del alcance: la TPV aplica en línea descuentos por producto o categoría y,
-  // si se pierde la respuesta, su reenvío por la cola llega aquí; lo que ya entró se contesta como hecho, no con el rechazo del alcance.
+  // hz:6d7988af:D3 (Codex r1 #1, r2 #1): en la COLA, «ya está» se pregunta ANTES del alcance: la TPV aplica en línea descuentos por
+  // producto o categoría y, si se pierde la respuesta, su reenvío llega aquí; lo que ya entró se contesta como hecho. En línea, el orden
+  // de siempre: primero el alcance.
+  const fueraDeAlcance = discount.scope !== 'ORDER'
+  if (fueraDeAlcance && !opciones.enLaCola) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
   const dup = await tx.orderDiscount.findFirst({ where: { orderId, discountId } })
   // Tarjeta na24531d (Codex r6 #1, r7 #2): la fila marcada de un cobro de vales V7 es sólo reporte y no cuenta como «ya aplicado» (p. ej.
   // el dueño cambió el alcance del descuento después de cobrar el vale). Si la primera que aparece es marcada, se cuenta exacto, bajo el
@@ -3646,9 +3651,7 @@ export async function applyOrderDiscountInTransaction(
       (await tx.orderDiscount.count({ where: { ...conImporte, reparto: { path: ['deValeV7'], equals: true } } }))
     throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', rebaja ? DESCUENTO_YA_APLICADO : undefined)
   }
-  if (discount.scope !== 'ORDER') {
-    throw new BadRequestError('Solo descuentos de orden aplican a la cuenta completa')
-  }
+  if (fueraDeAlcance) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
 
   const subtotal = Number(order.subtotal)
   const value = Number(discount.value)

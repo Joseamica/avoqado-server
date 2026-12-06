@@ -274,13 +274,14 @@ describe('na24531d · la fila marcada de un cobro de vales no cuenta como «ya a
     expect(cuenta.filas()).toHaveLength(1)
   })
 
-  it('🔴 hz:6d7988af:D3 (Codex r1 #1): un descuento por producto que la TPV ya aplicó: «ya aplicado» con código, antes del alcance', async () => {
+  it('🔴 hz:6d7988af:D3 (Codex r1 #1): el reenvío por la COLA de un descuento por producto que la TPV ya aplicó: «ya aplicado» con código', async () => {
     const db = baseEnMemoria()
     contar(db)
     const cuenta = await cuentaAbierta(db)
     db.descuentos.push({ id: 'od-item', orderId: cuenta.id, discountId: POR_PRODUCTO, amount: 5, reparto: null, appliedToItemIds: [] })
 
-    await expect(applyOrderDiscount(VENUE, cuenta.id, POR_PRODUCTO, 'sesion-1')).rejects.toMatchObject({
+    const cola = { enLaCola: true, horaDelToque: new Date() }
+    await expect(applyOrderDiscount(VENUE, cuenta.id, POR_PRODUCTO, 'sesion-1', false, undefined, {}, cola)).rejects.toMatchObject({
       message: 'Ese descuento ya está aplicado a la cuenta',
       code: 'DESCUENTO_YA_APLICADO',
       statusCode: 400,
@@ -288,17 +289,36 @@ describe('na24531d · la fila marcada de un cobro de vales no cuenta como «ya a
     expect(cuenta.filas()).toHaveLength(1)
   })
 
-  it('regresión hz:6d7988af:D3: un descuento por producto que NO está en la cuenta sigue con el rechazo del alcance', async () => {
+  it('regresión hz:6d7988af:D3 (Codex r2 #1): EN LÍNEA, un descuento por producto que ya está en la cuenta sigue con el rechazo del alcance', async () => {
     const db = baseEnMemoria()
     contar(db)
     const cuenta = await cuentaAbierta(db)
+    db.descuentos.push({ id: 'od-item', orderId: cuenta.id, discountId: POR_PRODUCTO, amount: 5, reparto: null, appliedToItemIds: [] })
 
     const error = await applyOrderDiscount(VENUE, cuenta.id, POR_PRODUCTO, 'sesion-1').catch(e => e)
 
     expect(error).toMatchObject({ message: 'Solo descuentos de orden aplican a la cuenta completa', statusCode: 400 })
     expect(error.code).toBeUndefined()
-    expect(cuenta.filas()).toHaveLength(0)
+    expect(cuenta.filas()).toHaveLength(1)
   })
+
+  it.each([
+    ['en línea', {}],
+    ['por la cola', { enLaCola: true, horaDelToque: new Date() }],
+  ])(
+    'regresión hz:6d7988af:D3: un descuento por producto que NO está en la cuenta sigue con el rechazo del alcance (%s)',
+    async (_c, op) => {
+      const db = baseEnMemoria()
+      contar(db)
+      const cuenta = await cuentaAbierta(db)
+
+      const error = await applyOrderDiscount(VENUE, cuenta.id, POR_PRODUCTO, 'sesion-1', false, undefined, {}, op).catch(e => e)
+
+      expect(error).toMatchObject({ message: 'Solo descuentos de orden aplican a la cuenta completa', statusCode: 400 })
+      expect(error.code).toBeUndefined()
+      expect(cuenta.filas()).toHaveLength(0)
+    },
+  )
 })
 
 describe('D4 · Mostrador: la venta nueva con un descuento que pide aprobación', () => {
