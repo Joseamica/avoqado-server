@@ -6,6 +6,8 @@
  */
 
 import { firmarCotizacion, type CotizacionFirmable } from '@/services/billing/comprobanteDeCotizacion'
+import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
+import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 
 type Ranura = 'PRO:monthly' | 'PRO:annual' | 'PREMIUM:monthly' | 'PREMIUM:annual'
 
@@ -99,6 +101,49 @@ export function punteroA(versionId: string, number: number, definition: unknown)
 /** La v1 sembrada: lo de hoy con los cuatro precios de las llaves (`price_v1_*`). */
 export function versionUno() {
   return definicionDePrueba({ ids: idsDeLaVersion('v1') })
+}
+
+/**
+ * Una definición v2 guardada válida (Planes libres): Gratis, un plan nuevo `BASICO_2` entre Gratis y Pro (3 usuarios, sin tarjeta,
+ * $499 + IVA al mes), Pro y Premium con lo de hoy y los precios `price_v2_*`. Escrita a mano, como `definicionDePrueba`.
+ */
+export function definicionV2DePrueba(): PlanOfferDefinitionV2 {
+  const precio = (netCents: number, stripePriceId: string) => ({ netCents, grossCents: bruto(netCents), stripePriceId })
+  const ids = idsDeLaVersion('v2')
+  const pagado = (tier: 'PRO' | 'PREMIUM', displayName: string, rango: number) => ({
+    id: tier,
+    displayName,
+    rango,
+    estado: 'EN_VENTA' as const,
+    features: [...REPARTO_V1[tier]],
+    usuarios: null,
+    monthly: precio(NETO_DE_HOY[`${tier}:monthly`], ids[`${tier}:monthly`]),
+    annual: precio(NETO_DE_HOY[`${tier}:annual`], ids[`${tier}:annual`]),
+    requiresCard: true,
+    trialDays: 30,
+    stripeProductName: null,
+  })
+  return {
+    schemaVersion: 2 as const,
+    planes: [
+      { id: 'FREE', displayName: 'Gratis', rango: 0, estado: 'EN_VENTA' as const, features: [] as string[], usuarios: 2 },
+      {
+        id: 'BASICO_2',
+        displayName: 'Básico',
+        rango: 1,
+        estado: 'EN_VENTA' as const,
+        features: ['LOYALTY_PROGRAM', 'RESERVATIONS'],
+        usuarios: 3,
+        monthly: precio(49900, 'price_v2_basico_2_m'),
+        annual: precio(499000, 'price_v2_basico_2_a'),
+        requiresCard: false,
+        trialDays: 30,
+        stripeProductName: 'Plan Avoqado Básico',
+      },
+      pagado('PRO', 'Pro', 2),
+      pagado('PREMIUM', 'Premium', 3),
+    ],
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

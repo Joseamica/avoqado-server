@@ -28,6 +28,7 @@ import {
   type OpcionDeCompra,
 } from './opcionesDeCompra'
 import { codigoDelPlan, numeroDeLaVigente, versionQueCobra, type OfertaVigente, type Periodicidad, type PlanPagado } from './planOffer'
+import { planDeLaOferta, planDePagoDe } from './planOfferV2'
 import type { CotizacionFirmada } from './comprobanteDeCotizacion'
 import { montoDelSiguienteCobro } from './siguienteCobro'
 import { LECTURA_ACOTADA, type TarjetaVisible } from './tarjetaQueCobraria'
@@ -55,10 +56,10 @@ export function cotizarOferta(vigente: OfertaVigente, organizationId: string, ah
   const alcance = `org:${organizationId}`
   const planes = {} as Record<PlanPagado, PlanCotizado>
   for (const tier of TIERS) {
-    const plan = vigente.definition[tier]
+    const plan = planDePagoDe(vigente.definition, tier)
     const cotizado: PlanCotizado = {
       displayName: plan.displayName,
-      onSale: plan.onSale,
+      onSale: plan.estado === 'EN_VENTA',
       requiresCard: plan.requiresCard,
       trialDays: plan.trialDays,
       monthly: null,
@@ -70,7 +71,7 @@ export function cotizarOferta(vigente: OfertaVigente, organizationId: string, ah
     }
     planes[tier] = cotizado
   }
-  return { versionNumber: vigente.number, free: { displayName: vigente.definition.FREE.displayName }, planes }
+  return { versionNumber: vigente.number, free: { displayName: planDeLaOferta(vigente.definition, 'FREE').displayName }, planes }
 }
 
 export async function cotizacionDelAlta(organizationId: string, ahora: Date = new Date()): Promise<OfertaDelAlta | null> {
@@ -300,7 +301,12 @@ export async function cotizarTuPlan(
   const alcance = `venue:${venueId}`
   const planes = {} as Record<PlanPagado, PlanDeTuPlan>
   for (const tier of TIERS) {
-    const plan: PlanDeTuPlan = { displayName: vigente.definition[tier].displayName, vendible: false, monthly: null, annual: null }
+    const plan: PlanDeTuPlan = {
+      displayName: planDeLaOferta(vigente.definition, tier).displayName,
+      vendible: false,
+      monthly: null,
+      annual: null,
+    }
     if (!sinOpciones) {
       for (const interval of PERIODOS) {
         const opcion = opcionDeTuPlan({
@@ -423,7 +429,7 @@ export function revisarLaOpcion(args: {
     ahoraMs: ahora.getTime(),
     margenMs: MARGEN_CHECKOUT_MS,
   })
-  if (!opcion) throw planFueraDeVenta(tier, version.definition[tier].displayName)
+  if (!opcion) throw planFueraDeVenta(tier, planDeLaOferta(version.definition, tier).displayName)
   if (comprobante.precioCents !== opcion.precioCents) throw ofertaCambio('QUOTE_MISMATCH', n)
   if (comprobante.trialEndsAt) {
     if (comprobante.firstChargeCents !== 0) throw ofertaCambio('QUOTE_MISMATCH', n)
@@ -470,7 +476,7 @@ export async function exigirLaMismaOpcion(
     ahoraMs: Date.now(),
     margenMs: MARGEN_CHECKOUT_MS,
   })
-  if (!opcion) throw planFueraDeVenta(tier, version.definition[tier].displayName)
+  if (!opcion) throw planFueraDeVenta(tier, planDeLaOferta(version.definition, tier).displayName)
   if (trialEnd && opcion.trialEndsAt?.getTime() !== trialEnd.getTime()) {
     throw ofertaCambio(opcion.trialEndsAt ? 'QUOTE_MISMATCH' : 'PRUEBA_CERCA', version.number)
   }
@@ -569,8 +575,8 @@ export async function exigirCompraNuevaPermitida(
   if (!vigente) return
   if (basico) throw planFueraDeVenta('BASICO', 'Básico')
   if (!tier) return
-  const plan = vigente.definition[tier]
-  if (plan.onSale) return
+  const plan = planDeLaOferta(vigente.definition, tier)
+  if (plan.estado === 'EN_VENTA') return
   const fila = await leerFilaDelPlan(venueId, db)
   const ahoraMs = Date.now()
   if (esPruebaRegaladaVigente(fila, tier, ahoraMs) || esPruebaDeStripeVigente(fila, tier, ahoraMs)) return

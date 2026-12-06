@@ -3,7 +3,7 @@
  * nombre de producto de Stripe) y `offerVersion` sólo si la vigente la publicó el editor (número 2 o más).
  */
 import { prismaMock } from '@tests/__helpers__/setup'
-import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { planesPublicos } from '@/services/billing/planesPublicos'
 
@@ -64,6 +64,27 @@ describe('planesPublicos', () => {
     expect(json).not.toContain('stripeProductName')
     expect(json).not.toContain('price_v2')
     expect(json).not.toContain('Avoqado Plus')
+  })
+
+  it('Planes libres: con una v2 publicada, FREE/PRO/PREMIUM salen con la misma forma y el plan nuevo no aparece', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[3].estado = 'OCULTO'
+    pointer.mockResolvedValue(punteroA('ver_v4', 4, d))
+    const r = await planesPublicos()
+    expect(r.offerVersion).toBe(4)
+    expect(r.FREE).toEqual({ displayName: 'Gratis', features: [] })
+    expect(r.PRO).toEqual({
+      features: [...REPARTO_V1.PRO],
+      displayName: 'Pro',
+      onSale: true,
+      requiresCard: true,
+      trialDays: 30,
+      monthly: { netCents: 99900, grossCents: 115884 },
+      annual: { netCents: 999000, grossCents: 1158840 },
+    })
+    expect(r.PREMIUM.onSale).toBe(false)
+    expect(Object.keys(r)).not.toContain('BASICO_2')
+    expect(JSON.stringify(r)).not.toContain('price_v2')
   })
 
   it('con la vigente dañada: rechaza con PLAN_NOT_CONFIGURED', async () => {

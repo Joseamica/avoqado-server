@@ -33,9 +33,10 @@ import {
   definicionDesdeEntrada,
   ofertaDeRespaldo,
   ofertaPorId,
-  ofertaVigente,
+  ofertaVigenteDelEditor,
   problemaDeRetiradas,
   ranurasQueCambian,
+  soloV1,
   tomarCandadoDeLaOferta,
   type Periodicidad,
   type PlanOfferDefinition,
@@ -186,7 +187,7 @@ async function leerPendiente(db: Db, versionId: string): Promise<FilaPendiente> 
     select: { status: true, basedOnVersionId: true, preparacion: true, hybridPublicationIds: true },
   })
   if (!fila || fila.status !== 'PREPARING') throw desfasada({ versionId })
-  const { definition } = await ofertaPorId(versionId, db)
+  const definition = soloV1((await ofertaPorId(versionId, db)).definition)
   return {
     definition,
     basedOnVersionId: fila.basedOnVersionId,
@@ -285,7 +286,7 @@ export async function publicarVersion(
   if (!(await planesEditablesPrendidos())) throw apagado()
 
   // 1. La entrada, que haya cambios, la revisión y que no haya otra pendiente.
-  const vigente = await ofertaVigente()
+  const vigente = await ofertaVigenteDelEditor()
   const datos = validarEntrada(entrada, vigente.definition)
   const nueva = definicionDesdeEntrada(datos, vigente.definition)
   if (!cambiosEntre(vigente.definition, nueva).length)
@@ -314,7 +315,7 @@ export async function publicarVersion(
     const enTx = await tx.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { revision: true, pendingVersionId: true } })
     if ((enTx?.revision ?? 0) !== expectedRevision) throw desfasada()
     if (enTx?.pendingVersionId) throw hayPendiente(enTx.pendingVersionId)
-    const base = await ofertaVigente(tx)
+    const base = await ofertaVigenteDelEditor(tx)
     exigirLugarParaOtraVersion(base.number + 1)
     const definition = definicionDesdeEntrada(datos, base.definition)
     await exigirSinCampanas(tx, base.definition, definition)
@@ -365,7 +366,7 @@ export async function reintentarPublicacion(versionId: string, staffId: string):
       const { definition } = await leerPendiente(tx, versionId)
       // Se creó antes de que se retirara de la venta una función que trae ella o la vigente: publicarla cambiaría lo que se vende
       // (founder, «A»: mientras la vigente traiga una retirada no sale nada).
-      const vigente = await ofertaVigente(tx)
+      const vigente = await ofertaVigenteDelEditor(tx)
       const retirada = problemaDeRetiradas(vigente.definition, 'vigente') ?? problemaDeRetiradas(definition, 'pendiente')
       if (retirada) throw new BadRequestError(retirada.message, 'PLAN_OFFER_INVALID', { issues: [retirada] })
     })
@@ -394,7 +395,7 @@ async function prepararVersion(versionId: string, staffId: string): Promise<{ nu
 
 async function prepararVersionPasoAPaso(versionId: string, staffId: string): Promise<{ number: number; versionId: string }> {
   const inicial = await leerPendiente(prisma, versionId)
-  const base = inicial.basedOnVersionId ? (await ofertaPorId(inicial.basedOnVersionId)).definition : ofertaDeRespaldo()
+  const base = inicial.basedOnVersionId ? soloV1((await ofertaPorId(inicial.basedOnVersionId)).definition) : ofertaDeRespaldo()
   const ranuras = ranurasQueCambian(inicial.definition, base)
   // Un paso que sale bien después de una falla anterior limpia `ultimoError` (una vez; cero filas aquí no importa: el siguiente
   // paso relee la fila y dice si ya no es la pendiente).
@@ -586,7 +587,7 @@ async function moverPunterosEnUnaTransaccion(versionId: string, staffId: string)
     })
     if (puntero?.pendingVersionId !== versionId || (puntero?.currentVersionId ?? null) !== fila.basedOnVersionId)
       throw desfasada({ versionId })
-    const vigente = await ofertaVigente(tx)
+    const vigente = await ofertaVigenteDelEditor(tx)
     await exigirSinCampanas(tx, vigente.definition, fila.definition)
     const sinPrecio = RANURAS.find(r => !precioDe(fila.definition, r).stripePriceId)
     if (sinPrecio) throw errorDePreparacion(versionId, 'PRECIO', 'INCIERTO', sinPrecio)

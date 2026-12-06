@@ -58,6 +58,7 @@ import {
   type Periodicidad,
   type PlanPagado,
 } from '../billing/planOffer'
+import { planDeLaOferta, planDePagoDe } from '../billing/planOfferV2'
 import { basicoDeLaBienvenida } from '../billing/avisosDelBasico'
 import { diasDeLaPrueba, nombresDeLosPlanes } from '../billing/nombresDeLosPlanes'
 import { DIA_MS, ofertaCambio, planFueraDeVenta, revisarComprobante } from '../billing/opcionesDeCompra'
@@ -266,11 +267,11 @@ export function revisarComprobanteDelAlta(args: {
 }): { comprobante: CotizacionFirmada; rechazo: null } | { comprobante: null; rechazo: AppError } {
   const { input, organizationId, version, ahora } = args
   const n = version.number
-  const plan = version.definition[input.tier]
+  const plan = planDePagoDe(version.definition, input.tier)
   const rechazo = (error: AppError) => ({ comprobante: null, rechazo: error })
 
   if (input.basicPlan === true) return rechazo(planFueraDeVenta('BASICO', 'Básico'))
-  if (!plan.onSale) return rechazo(planFueraDeVenta(input.tier, plan.displayName))
+  if (plan.estado !== 'EN_VENTA') return rechazo(planFueraDeVenta(input.tier, plan.displayName))
 
   const revisado = revisarComprobante({
     token: input.quoteToken,
@@ -620,7 +621,10 @@ async function precioDeLaCampana(
   const esperado = campaign.listPriceCentsSnapshot as number
   const version = await versionQueCobra()
   if (!version) return { ...(await verificarPrecioPorLlave(tier, 'monthly', esperado)), origen: 'LLAVE' }
-  const conNombre = (p: PrecioVerificado): PrecioVerificado => ({ ...p, nombreDelPlan: version.definition[tier].displayName })
+  const conNombre = (p: PrecioVerificado): PrecioVerificado => ({
+    ...p,
+    nombreDelPlan: planDeLaOferta(version.definition, tier).displayName,
+  })
 
   const lugar = await prisma.launchCampaignRedemption.findFirst({
     where: { organizationId, campaignId: campaign.id, offerVersion: campaign.offerVersion, status: REDEMPTION_STATUS.RESERVED },
@@ -1791,7 +1795,7 @@ export async function activatePlan(
               })
               throw ofertaCambio('VERSION', releida?.number ?? 1)
             }
-            nombreCitado = releida.definition[input.tier].displayName
+            nombreCitado = planDeLaOferta(releida.definition, input.tier).displayName
           } else if (verificado.nombreDelPlan) {
             nombreCitado = verificado.nombreDelPlan
           }

@@ -29,6 +29,17 @@ import { CODIGOS_EDITABLES, REPARTO_V1, type PlanTier, type RepartoDePlanes } fr
 import { HYBRID_DEPENDENCIES } from '../launchCampaigns/hybridDependencies'
 import { FEATURE_CATALOG } from '../../config/featureCatalog'
 import { FUNCIONES_EDITABLES_LISTAS } from './funcionesListas'
+import {
+  aV2,
+  brutoDeNeto,
+  planDeLaOferta,
+  planDePagoDe,
+  planOfferDefinitionV2,
+  type CualquierDefinicion,
+  type PlanOfferDefinitionV2,
+} from './planOfferV2'
+
+export { brutoDeNeto }
 
 export type PlanPagado = 'PRO' | 'PREMIUM'
 export type Periodicidad = 'monthly' | 'annual'
@@ -63,13 +74,8 @@ export const BRUTO_MINIMO_CENTS = 1000
 /** Máximo del híbrido para un precio: $100,000.00 con IVA. */
 export const BRUTO_MAXIMO_CENTS = 10_000_000
 
-/**
- * El precio con IVA (16 %) de un neto, en centavos. 🔴 Numerador entero: `netCents * 116` es exacto en un `number`;
- * `netCents * 1.16` no lo es (99999 × 1.16 = 115998.83999…).
- */
-export function brutoDeNeto(netCents: number): number {
-  return Math.round((netCents * 116) / 100)
-}
+// `brutoDeNeto` (el precio con IVA de un neto) vive en `planOfferV2.ts` y se reexporta arriba: ese módulo lo usa en su esquema y no
+// puede cargar éste (ciclo).
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Las formas
@@ -381,8 +387,12 @@ function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefi
   return problemas
 }
 
-/** La lista guardada de cada plan, o la de la v1 si la versión no la trae. */
-export function repartoDeDefinicion(def: PlanOfferDefinition): RepartoDePlanes {
+/** La lista guardada de cada plan, o la de la v1 si la versión no la trae. Con una v2, la de sus planes FREE, PRO y PREMIUM. */
+export function repartoDeDefinicion(def: CualquierDefinicion): RepartoDePlanes {
+  if (def.schemaVersion === 2) {
+    const de = (id: PlanTier) => planDeLaOferta(def, id).features
+    return { FREE: de('FREE'), PRO: de('PRO'), PREMIUM: de('PREMIUM') }
+  }
   return {
     FREE: def.FREE.features ?? REPARTO_V1.FREE,
     PRO: def.PRO.features ?? REPARTO_V1.PRO,
@@ -422,7 +432,10 @@ export interface OfertaVigente {
   number: number
   /** `null` = el respaldo (no hay versión). */
   versionId: string | null
-  definition: PlanOfferDefinition
+  /** La guardada, v1 o v2. Para leer un plan, `planDeLaOferta`/`planDePagoDe` (o `aV2`): nunca `definition.PRO`. */
+  definition: CualquierDefinicion
+  /** `aV2(definition)`: la misma oferta como lista de planes. */
+  v2: PlanOfferDefinitionV2
   respaldo: boolean
 }
 
@@ -435,10 +448,23 @@ export function ofertaRota(versionId: string, motivo: string): AppError {
   return new AppError(MENSAJE_OFERTA_ROTA, 503, true, 'PLAN_NOT_CONFIGURED', { versionId })
 }
 
-function leerDefinicion(versionId: string, definition: unknown): PlanOfferDefinition {
-  const r = planOfferDefinition.safeParse(definition)
-  if (!r.success) throw ofertaRota(versionId, r.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; '))
-  return r.data
+/** La definición guardada: la v1 o, si no, la v2. Si ninguna pasa, 503 (con los problemas del formato que dice traer). */
+function leerDefinicion(versionId: string, definition: unknown): CualquierDefinicion {
+  const v1 = planOfferDefinition.safeParse(definition)
+  if (v1.success) return v1.data
+  const v2 = planOfferDefinitionV2.safeParse(definition)
+  if (v2.success) return v2.data
+  const { issues } = (definition as { schemaVersion?: unknown } | null)?.schemaVersion === 2 ? v2.error : v1.error
+  throw ofertaRota(versionId, issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; '))
+}
+
+/**
+ * La definición para el editor clásico (Gratis, Pro y Premium). Con una v2 → 409 `EDITOR_DESACTUALIZADO`: el editor clásico sólo
+ * arma los tres planes de siempre, y publicar con él borraría los demás.
+ */
+export function soloV1(def: CualquierDefinicion): PlanOfferDefinition {
+  if (def.schemaVersion === 1) return def
+  throw new ConflictError('La oferta ya tiene planes nuevos. Recarga la página para editarla', 'EDITOR_DESACTUALIZADO')
 }
 
 /** El número de una versión publicada: entero, 1 o más (una en preparación no tiene). */
@@ -454,16 +480,21 @@ export async function ofertaVigente(db: Db = prisma): Promise<OfertaVigente> {
     select: { currentVersion: { select: { id: true, number: true, status: true, definition: true } } },
   })
   const version = puntero?.currentVersion
-  if (!version) return { number: 1, versionId: null, definition: ofertaDeRespaldo(), respaldo: true }
+  if (!version) {
+    const definition = ofertaDeRespaldo()
+    return { number: 1, versionId: null, definition, v2: aV2(definition), respaldo: true }
+  }
   if (version.status !== 'PUBLISHED' || !esNumeroDeVersion(version.number)) {
     throw ofertaRota(version.id, `la vigente está ${version.status} con número ${version.number ?? 'null'}`)
   }
-  return {
-    number: version.number,
-    versionId: version.id,
-    definition: leerDefinicion(version.id, version.definition),
-    respaldo: false,
-  }
+  const definition = leerDefinicion(version.id, version.definition)
+  return { number: version.number, versionId: version.id, definition, v2: aV2(definition), respaldo: false }
+}
+
+/** `ofertaVigente` para el editor clásico: su definición es la v1; con una v2 vigente → 409 `EDITOR_DESACTUALIZADO` (`soloV1`). */
+export async function ofertaVigenteDelEditor(db: Db = prisma): Promise<OfertaVigente & { definition: PlanOfferDefinition }> {
+  const vigente = await ofertaVigente(db)
+  return { ...vigente, definition: soloV1(vigente.definition) }
 }
 
 /**
@@ -487,7 +518,7 @@ export async function numeroDeLaVigente(db: Db = prisma): Promise<number | null>
 export async function ofertaPorId(
   versionId: string,
   db: Db = prisma,
-): Promise<{ number: number | null; status: PlanOfferVersionStatus; definition: PlanOfferDefinition }> {
+): Promise<{ number: number | null; status: PlanOfferVersionStatus; definition: CualquierDefinicion }> {
   const version = await db.planOfferVersion.findUnique({
     where: { id: versionId },
     select: { id: true, number: true, status: true, definition: true },
@@ -506,12 +537,13 @@ export async function ofertaPorNumero(number: number, db: Db = prisma): Promise<
     select: { id: true, number: true, status: true, definition: true },
   })
   if (!version) throw new NotFoundError('No encontramos esa versión de los planes.', 'PLAN_OFFER_NOT_FOUND', { number })
-  return { number, versionId: version.id, definition: leerDefinicion(version.id, version.definition), respaldo: false }
+  const definition = leerDefinicion(version.id, version.definition)
+  return { number, versionId: version.id, definition, v2: aV2(definition), respaldo: false }
 }
 
-/** La ranura de precio de un plan y una periodicidad. */
-export function precioDeLaOferta(definition: PlanOfferDefinition, tier: PlanPagado, interval: Periodicidad): PrecioDeLaVersion {
-  return definition[tier][interval]
+/** La ranura de precio de un plan y una periodicidad (la v1, como siempre; la v2, por `planDe`). */
+export function precioDeLaOferta(definition: CualquierDefinicion, tier: PlanPagado, interval: Periodicidad): PrecioDeLaVersion {
+  return definition.schemaVersion === 1 ? definition[tier][interval] : planDePagoDe(definition, tier)[interval]
 }
 
 /**

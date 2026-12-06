@@ -16,6 +16,7 @@ import {
   type Periodicidad,
   type PlanPagado,
 } from './planOffer'
+import { planDePagoDe } from './planOfferV2'
 
 export const DIA_MS = 86_400_000
 
@@ -63,8 +64,8 @@ function sinPrecio(vigente: OfertaVigente, tier: PlanPagado, interval: Periodici
 
 /** La compra del alta: `null` si el plan no está en venta; con `trialDays > 0` el primer cobro es $0 y la prueba termina al cumplirse. */
 export function opcionDelAlta(vigente: OfertaVigente, tier: PlanPagado, interval: Periodicidad, ahora: Date): OpcionDeCompra | null {
-  const plan = vigente.definition[tier]
-  if (!plan.onSale) return null
+  const plan = planDePagoDe(vigente.definition, tier)
+  if (plan.estado !== 'EN_VENTA') return null
   const precio = precioDeLaOferta(vigente.definition, tier, interval)
   if (!precio.stripePriceId) throw sinPrecio(vigente, tier, interval)
   const conPrueba = plan.trialDays > 0
@@ -107,7 +108,7 @@ export function opcionDeTuPlan(args: {
 }): OpcionDeCompra | null {
   const { vigente, fila, enPruebaDeStripe, tier, interval, ahoraMs, margenMs } = args
   const regalada = esPruebaRegaladaVigente(fila, tier, ahoraMs)
-  if (!vigente.definition[tier].onSale && !regalada && enPruebaDeStripe !== tier) return null
+  if (planDePagoDe(vigente.definition, tier).estado !== 'EN_VENTA' && !regalada && enPruebaDeStripe !== tier) return null
   const precio = precioDeLaOferta(vigente.definition, tier, interval)
   if (!precio.stripePriceId) throw sinPrecio(vigente, tier, interval)
   const fin = finDePruebaDiferible(fila, codigoDelPlan(tier), ahoraMs, margenMs)

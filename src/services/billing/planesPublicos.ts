@@ -13,7 +13,8 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 import { FEATURE_CATALOG, type FeatureCatalogEntry } from '@/config/featureCatalog'
 import { DESTACADAS_POR_GIRO, type GiroDestacado } from '@/config/destacadasPorGiro'
 import { CODIGOS_EDITABLES } from '@/services/access/repartoDePlanes'
-import { ofertaRota, ofertaVigente, repartoDeDefinicion, type PlanPagadoDeLaVersion, type PrecioDeLaVersion } from './planOffer'
+import { ofertaRota, ofertaVigente, repartoDeDefinicion, type PrecioDeLaVersion } from './planOffer'
+import { planDeLaOferta, planDePagoDe, type PlanDePagoDeLaVersion } from './planOfferV2'
 
 type Db = Prisma.TransactionClient | PrismaClient
 
@@ -51,10 +52,10 @@ const NOMBRES_EDITABLES: Record<string, FeatureCatalogEntry['names']> = Object.f
 
 const precio = (p: PrecioDeLaVersion): PrecioPublico => ({ netCents: p.netCents, grossCents: p.grossCents })
 
-export function planPagadoPublico(plan: PlanPagadoDeLaVersion): PlanPagadoPublico {
+export function planPagadoPublico(plan: PlanDePagoDeLaVersion): PlanPagadoPublico {
   return {
     displayName: plan.displayName,
-    onSale: plan.onSale,
+    onSale: plan.estado === 'EN_VENTA',
     requiresCard: plan.requiresCard,
     trialDays: plan.trialDays,
     monthly: precio(plan.monthly),
@@ -67,8 +68,8 @@ export async function planesPublicos(db?: Db): Promise<PlanesPublicos> {
   const { definition } = vigente
   if (!vigente.respaldo && vigente.number >= 2) {
     for (const tier of ['PRO', 'PREMIUM'] as const) {
-      const plan = definition[tier]
-      if (plan.onSale && (!plan.monthly.stripePriceId || !plan.annual.stripePriceId))
+      const plan = planDePagoDe(definition, tier)
+      if (plan.estado === 'EN_VENTA' && (!plan.monthly.stripePriceId || !plan.annual.stripePriceId))
         throw ofertaRota(vigente.versionId as string, `la vigente en venta no trae el precio de Stripe de ${tier}`)
     }
   }
@@ -76,9 +77,9 @@ export async function planesPublicos(db?: Db): Promise<PlanesPublicos> {
   const reparto = repartoDeDefinicion(definition)
   return {
     offerVersion: !vigente.respaldo && vigente.number >= 2 ? vigente.number : null,
-    FREE: { displayName: definition.FREE.displayName, features: [...reparto.FREE] },
-    PRO: { ...planPagadoPublico(definition.PRO), features: [...reparto.PRO] },
-    PREMIUM: { ...planPagadoPublico(definition.PREMIUM), features: [...reparto.PREMIUM] },
+    FREE: { displayName: planDeLaOferta(definition, 'FREE').displayName, features: [...reparto.FREE] },
+    PRO: { ...planPagadoPublico(planDePagoDe(definition, 'PRO')), features: [...reparto.PRO] },
+    PREMIUM: { ...planPagadoPublico(planDePagoDe(definition, 'PREMIUM')), features: [...reparto.PREMIUM] },
     featureNames: NOMBRES_EDITABLES,
     destacadasPorGiro: Object.fromEntries(Object.entries(DESTACADAS_POR_GIRO).map(([g, c]) => [g, [...c]])) as Record<
       GiroDestacado,

@@ -1,0 +1,210 @@
+/**
+ * Planes libres (B1, Task A1): la oferta v2 (`schemaVersion: 2; planes: [...]`) y el lector tolerante.
+ *
+ * 🔴 Lo que no se negocia aquí: con la v1 publicada (hoy) nada cambia de resultado, y una v2 publicada nunca truena a un lector
+ * que antes leía `definition.PRO`: todo lector pasa por `aV2` y `planDe`. Una v2 guardada rota es el mismo 503 de hoy.
+ */
+import {
+  aV2,
+  planDe,
+  planDePagoDe,
+  planDeLaOferta,
+  planOfferDefinitionV2,
+  type PlanOfferDefinitionV2,
+} from '@/services/billing/planOfferV2'
+import {
+  ofertaDeRespaldo,
+  ofertaVigente,
+  ofertaVigenteDelEditor,
+  precioDeLaOferta,
+  repartoDeDefinicion,
+  soloV1,
+} from '@/services/billing/planOffer'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { FREE_TIER_SEAT_CAP } from '@/services/access/seatCap.service'
+import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
+import { prismaMock } from '@tests/__helpers__/setup'
+import { definicionDePrueba, definicionV2DePrueba, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+
+beforeEach(() => {
+  prismaMock.planOfferPointer.findUnique.mockReset()
+})
+
+const conPlanes = (planes: unknown[]) => ({ schemaVersion: 2, planes })
+
+describe('el interruptor', () => {
+  it('nace apagado', () => {
+    expect(PLANES_LIBRES_LISTOS).toBe(false)
+  })
+})
+
+describe('aV2', () => {
+  it('convierte la v1 en tres planes con rango, usuarios y estado', () => {
+    const v2 = aV2(definicionDePrueba())
+    expect(v2.schemaVersion).toBe(2)
+    expect(v2.planes.map(p => [p.id, p.rango, p.usuarios])).toEqual([
+      ['FREE', 0, 2],
+      ['PRO', 1, null],
+      ['PREMIUM', 2, null],
+    ])
+    expect(v2.planes[0].estado).toBe('EN_VENTA')
+    expect(v2.planes[1].features).toEqual(REPARTO_V1.PRO) // sin `features` guardadas → REPARTO_V1
+  })
+
+  it('un plan pagado con onSale:false sale RETIRADO', () => {
+    const def = definicionDePrueba()
+    def.PRO.onSale = false
+    expect(planDe(aV2(def), 'PRO')!.estado).toBe('RETIRADO')
+    expect(planDe(aV2(def), 'PREMIUM')!.estado).toBe('EN_VENTA')
+  })
+
+  it('una v2 pasa por aV2 sin cambiar', () => {
+    const v2 = definicionV2DePrueba()
+    expect(aV2(v2)).toBe(v2)
+  })
+
+  it('de la v1 conserva nombre, precios, tarjeta, días, producto y las funciones guardadas', () => {
+    const def = definicionDePrueba({
+      ids: { 'PRO:monthly': 'price_x' },
+      nombres: { PRO: 'Pro Plus' },
+      productos: { PRO: 'Plan Avoqado Pro Plus' },
+    })
+    Object.assign(def.PREMIUM, { features: ['RESERVATIONS'] })
+    const pro = planDe(aV2(def), 'PRO')!
+    expect(pro).toMatchObject({ displayName: 'Pro Plus', requiresCard: true, trialDays: 30, stripeProductName: 'Plan Avoqado Pro Plus' })
+    expect(pro.monthly).toEqual(def.PRO.monthly)
+    expect(pro.annual).toEqual(def.PRO.annual)
+    expect(planDe(aV2(def), 'PREMIUM')!.features).toEqual(['RESERVATIONS'])
+    expect(planDe(aV2(def), 'FREE')!.features).toEqual(REPARTO_V1.FREE)
+  })
+
+  it('FREE de una v1 tiene el tope de usuarios del plan Gratis de hoy', () => {
+    expect(planDe(aV2(definicionDePrueba()), 'FREE')!.usuarios).toBe(FREE_TIER_SEAT_CAP)
+  })
+
+  it('planDe de un id que no está → undefined', () => {
+    expect(planDe(definicionV2DePrueba(), 'NO_EXISTE')).toBeUndefined()
+    expect(planDe(definicionV2DePrueba(), 'BASICO_2')!.usuarios).toBe(3)
+  })
+})
+
+describe('planDeLaOferta y planDePagoDe', () => {
+  it('leen igual una v1 y una v2', () => {
+    expect(planDeLaOferta(definicionDePrueba(), 'FREE').displayName).toBe('Gratis')
+    expect(planDeLaOferta(definicionV2DePrueba(), 'BASICO_2').displayName).toBe('Básico')
+    expect(planDePagoDe(definicionV2DePrueba(), 'BASICO_2').monthly).toEqual({
+      netCents: 49900,
+      grossCents: 57884,
+      stripePriceId: 'price_v2_basico_2_m',
+    })
+    expect(planDePagoDe(versionUno(), 'PRO').monthly.stripePriceId).toBe('price_v1_pro_m')
+  })
+
+  it('un plan que no está, o uno sin precio, es un error nuestro (nunca un plan vacío)', () => {
+    expect(() => planDeLaOferta(definicionV2DePrueba(), 'NO_EXISTE')).toThrow()
+    expect(() => planDePagoDe(definicionV2DePrueba(), 'FREE')).toThrow()
+  })
+})
+
+describe('el esquema v2', () => {
+  it('acepta la definición de prueba', () => {
+    expect(planOfferDefinitionV2.safeParse(definicionV2DePrueba()).success).toBe(true)
+  })
+
+  it('el esquema v2 rechaza un bruto que no es neto × 1.16', () => {
+    const v2 = definicionV2DePrueba()
+    v2.planes[1].monthly!.grossCents += 1
+    expect(planOfferDefinitionV2.safeParse(v2).success).toBe(false)
+  })
+
+  it('rechaza un campo desconocido, un id inválido o BASICO', () => {
+    const conCampo = definicionV2DePrueba() as PlanOfferDefinitionV2 & { otro?: number }
+    conCampo.otro = 1
+    expect(planOfferDefinitionV2.safeParse(conCampo).success).toBe(false)
+    for (const id of ['basico_2', 'X', 'BASICO', '2X', 'A'.repeat(25)]) {
+      const v2 = definicionV2DePrueba()
+      v2.planes[1].id = id
+      expect(planOfferDefinitionV2.safeParse(v2).success).toBe(false)
+    }
+  })
+
+  it('rechaza un id repetido, rangos que no suben o un plan clásico que falta', () => {
+    const repetido = definicionV2DePrueba()
+    repetido.planes[1].id = 'PRO'
+    expect(planOfferDefinitionV2.safeParse(repetido).success).toBe(false)
+
+    const desordenado = definicionV2DePrueba()
+    desordenado.planes[1].rango = 5
+    expect(planOfferDefinitionV2.safeParse(desordenado).success).toBe(false)
+
+    const sinPremium = definicionV2DePrueba()
+    expect(planOfferDefinitionV2.safeParse(conPlanes(sinPremium.planes.slice(0, 3))).success).toBe(false)
+  })
+
+  it('un plan de pago sin su precio o sin sus términos no pasa; FREE no los necesita', () => {
+    for (const campo of ['monthly', 'annual', 'requiresCard', 'trialDays'] as const) {
+      const v2 = definicionV2DePrueba()
+      delete (v2.planes[1] as unknown as Record<string, unknown>)[campo]
+      expect(planOfferDefinitionV2.safeParse(v2).success).toBe(false)
+    }
+  })
+})
+
+describe('el lector con una v2', () => {
+  it('precioDeLaOferta lee la v2 por planDe y deja la v1 como hoy', () => {
+    const v2 = definicionV2DePrueba()
+    expect(precioDeLaOferta(v2, 'PRO', 'annual')).toBe(planDe(v2, 'PRO')!.annual)
+    const v1 = versionUno()
+    expect(precioDeLaOferta(v1, 'PREMIUM', 'monthly')).toBe(v1.PREMIUM.monthly)
+  })
+
+  it('repartoDeDefinicion de una v2 da las funciones de FREE, PRO y PREMIUM; la v1, las de hoy', () => {
+    const v2 = definicionV2DePrueba()
+    v2.planes[2].features = ['RESERVATIONS']
+    expect(repartoDeDefinicion(v2)).toEqual({ FREE: [], PRO: ['RESERVATIONS'], PREMIUM: REPARTO_V1.PREMIUM })
+    expect(repartoDeDefinicion(versionUno())).toEqual(REPARTO_V1)
+  })
+})
+
+describe('ofertaVigente con una v2 publicada', () => {
+  it('lee la definición v2 y expone v2', async () => {
+    const d = definicionV2DePrueba()
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv2aaaaaaaaaaaaaaaaaaaaaa', 2, d) as never)
+    const o = await ofertaVigente()
+    expect(o.v2.planes.map(p => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
+    expect(o).toMatchObject({ number: 2, versionId: 'cv2aaaaaaaaaaaaaaaaaaaaaa', respaldo: false, definition: d })
+  })
+
+  it('con la v1 o sin versiones, `v2` es aV2 de la misma definición', async () => {
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv1aaaaaaaaaaaaaaaaaaaaaa', 1, versionUno()) as never)
+    const v1 = await ofertaVigente()
+    expect(v1.definition).toEqual(versionUno())
+    expect(v1.v2).toEqual(aV2(versionUno()))
+
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(null as never)
+    const respaldo = await ofertaVigente()
+    expect(respaldo.v2).toEqual(aV2(ofertaDeRespaldo()))
+  })
+
+  it('una v2 guardada rota es el 503 de hoy, nunca el respaldo', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[2].annual!.grossCents += 1
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv2aaaaaaaaaaaaaaaaaaaaaa', 2, d) as never)
+    await expect(ofertaVigente()).rejects.toMatchObject({ statusCode: 503, code: 'PLAN_NOT_CONFIGURED' })
+  })
+})
+
+describe('el editor clásico sólo edita una v1', () => {
+  it('soloV1 deja pasar la v1 tal cual y una v2 es 409 EDITOR_DESACTUALIZADO', () => {
+    const v1 = versionUno()
+    expect(soloV1(v1)).toBe(v1)
+    expect(() => soloV1(definicionV2DePrueba())).toThrow(expect.objectContaining({ statusCode: 409, code: 'EDITOR_DESACTUALIZADO' }))
+  })
+
+  it('ofertaVigenteDelEditor: con la v1 la de siempre; con una v2, 409', async () => {
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv1aaaaaaaaaaaaaaaaaaaaaa', 1, versionUno()) as never)
+    expect((await ofertaVigenteDelEditor()).definition).toEqual(versionUno())
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv2aaaaaaaaaaaaaaaaaaaaaa', 2, definicionV2DePrueba()) as never)
+    await expect(ofertaVigenteDelEditor()).rejects.toMatchObject({ statusCode: 409, code: 'EDITOR_DESACTUALIZADO' })
+  })
+})

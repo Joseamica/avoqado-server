@@ -73,7 +73,7 @@ jest.mock('@/services/billing/planOfferImpacto', () => ({
 }))
 
 import logger from '@/config/logger'
-import { ofertaVigente, repartoDeDefinicion, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
+import { ofertaVigente, repartoDeDefinicion, soloV1, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
 import {
   descartarPublicacion,
   estadoDeLaOferta,
@@ -88,7 +88,7 @@ import { TOPE_DE_VERSIONES } from '@/services/access/repartosDeLaOferta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { crearBaseDePrueba, pausa, vueltas, type BaseDePrueba } from '@tests/__helpers__/planOfferFakeDb'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
-import { definicionDeLaListaDelPlan, idsDeLaVersion, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDeLaListaDelPlan, definicionV2DePrueba, idsDeLaVersion, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
 let base: BaseDePrueba
 const STAFF = 'staff_super'
@@ -298,6 +298,30 @@ describe('el interruptor', () => {
 })
 
 describe('validar', () => {
+  it('Planes libres: con una v2 vigente el editor clásico no la edita: 409 EDITOR_DESACTUALIZADO y no escribe', async () => {
+    base.sembrar('planOfferVersion', {
+      id: 'cv2',
+      number: 2,
+      status: 'PUBLISHED',
+      definition: definicionV2DePrueba(),
+      hybridPublicationIds: { PRO: 'pub_pro', PREMIUM: 'pub_premium' },
+      publishedAt: new Date('2026-12-01T12:00:00Z'),
+      publishedById: STAFF,
+    })
+    base.sembrar('planOfferPointer', { id: 'vigente', currentVersionId: 'cv2', pendingVersionId: null, revision: 2, nombresEnStripe: null })
+    const desactualizado = {
+      statusCode: 409,
+      code: 'EDITOR_DESACTUALIZADO',
+      message: 'La oferta ya tiene planes nuevos. Recarga la página para editarla',
+    }
+    await expect(vistaPreviaDeLaOferta(entrada({ PRO: PRO_MENSUAL_NUEVO }))).rejects.toMatchObject(desactualizado)
+    await expect(publicarVersion(entrada({ PRO: PRO_MENSUAL_NUEVO }), 2, STAFF)).rejects.toMatchObject(desactualizado)
+    await expect(estadoDeLaOferta()).rejects.toMatchObject(desactualizado)
+    expect(base.fila('planOfferPointer', 'vigente')).toMatchObject({ currentVersionId: 'cv2', pendingVersionId: null, revision: 2 })
+    // Los lectores de venta sí la leen.
+    expect((await ofertaVigente()).v2.planes.map(p => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
+  })
+
   it('publicarVersion y vistaPreviaDeLaOferta validan esquema y reglas (400 PLAN_OFFER_INVALID con details.issues); la vista previa no escribe', async () => {
     const enTexto = { ...entrada(), PRO: { ...entrada().PRO, monthlyNetCents: '79900' } }
     const pruebaCorta = entrada({ PRO: { trialDays: 5 } })
@@ -623,7 +647,7 @@ describe('preparar los precios', () => {
     expect(new Date(version(atorada).preparacion.ultimoError.at).toISOString()).toBe(version(atorada).preparacion.ultimoError.at)
     const vigente = await ofertaVigente()
     expect(vigente).toMatchObject({ number: 1, versionId: 'cv1' })
-    expect(vigente.definition.PRO.monthly.stripePriceId).toBe(idsDeLaVersion('v1')['PRO:monthly'])
+    expect(soloV1(vigente.definition).PRO.monthly.stripePriceId).toBe(idsDeLaVersion('v1')['PRO:monthly'])
     expect(lista('PRO')).toMatchObject({ currentPublicationId: 'pub_pro', pendingPublicationId: null })
   })
 

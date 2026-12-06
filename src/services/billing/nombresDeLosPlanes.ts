@@ -8,6 +8,7 @@
  */
 import logger from '../../config/logger'
 import { versionQueCobra } from './planOffer'
+import { planDeLaOferta } from './planOfferV2'
 
 export interface NombresDeLosPlanes {
   FREE: string
@@ -22,8 +23,8 @@ export async function nombresDeLosPlanes(): Promise<NombresDeLosPlanes> {
   try {
     const version = await versionQueCobra()
     if (!version) return { ...DE_HOY }
-    const { definition } = version
-    return { FREE: definition.FREE.displayName, PRO: definition.PRO.displayName, PREMIUM: definition.PREMIUM.displayName }
+    const nombre = (id: keyof NombresDeLosPlanes) => planDeLaOferta(version.definition, id).displayName
+    return { FREE: nombre('FREE'), PRO: nombre('PRO'), PREMIUM: nombre('PREMIUM') }
   } catch (error) {
     logger.warn('nombresDeLosPlanes: no se pudo leer la oferta; los avisos llevan el nombre de hoy', {
       error: error instanceof Error ? error.message : String(error),
@@ -41,7 +42,7 @@ export async function nombreDelPlanParaAvisos(code: 'PLAN_PRO' | 'PLAN_PREMIUM',
     return null
   })
   if (!version) return nombreDeHoy
-  return `Plan Avoqado ${version.definition[code === 'PLAN_PRO' ? 'PRO' : 'PREMIUM'].displayName}`
+  return `Plan Avoqado ${planDeLaOferta(version.definition, code === 'PLAN_PRO' ? 'PRO' : 'PREMIUM').displayName}`
 }
 
 /**

@@ -23,7 +23,7 @@ import { FUNCIONES_EDITABLES_LISTAS } from './funcionesListas'
 import {
   definicionDesdeEntrada,
   entradaDesdeDefinicion,
-  ofertaVigente,
+  ofertaVigenteDelEditor,
   planOfferDefinition,
   planOfferInput,
   problemasDeLaOferta,
@@ -481,7 +481,7 @@ function definicionGuardada(versionId: string, definition: unknown): PlanOfferDe
 export async function estadoDeLaOferta(): Promise<EstadoDeLaOferta> {
   // La vigente (validada, o 503 si está rota) y el puntero en lecturas separadas: se repite si el puntero se movió entre las dos.
   for (let intento = 0; intento < 3; intento++) {
-    const vigente = await ofertaVigente()
+    const vigente = await ofertaVigenteDelEditor()
     const puntero = await prisma.planOfferPointer.findUnique({
       where: { id: PUNTERO_ID },
       select: {
@@ -532,7 +532,7 @@ export async function estadoDeLaOferta(): Promise<EstadoDeLaOferta> {
 
 /** Lo que publicar haría con esta `entrada`. Valida igual que publicar y NO escribe (tampoco pide el interruptor). */
 export async function vistaPreviaDeLaOferta(entrada: unknown): Promise<VistaPrevia> {
-  const vigente = await ofertaVigente()
+  const vigente = await ofertaVigenteDelEditor()
   const datos = validarEntrada(entrada, vigente.definition)
   const nueva = definicionDesdeEntrada(datos, vigente.definition)
   const campanas = await campanasQueBloquean(prisma, vigente.definition, nueva)

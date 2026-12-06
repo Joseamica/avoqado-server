@@ -50,7 +50,7 @@ import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { exigirCompraNuevaPermitida } from '@/services/billing/cotizacionDeLaOferta'
-import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
 const DIA = 86_400_000
 const now = Date.now()
@@ -293,6 +293,17 @@ describe('B2 Task 10 · la compra híbrida respeta la versión del editor', () =
     await expect(exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: 'PRO', basico: false })).rejects.toMatchObject(
       fueraDeVenta('PRO', 'Pro'),
     )
+  })
+
+  it('Planes libres: con una v2 publicada, comprar Pro OCULTO → 409 PLAN_NOT_ON_SALE; Pro en venta pasa', async () => {
+    const oculto = definicionV2DePrueba()
+    oculto.planes[2].estado = 'OCULTO'
+    pointer.mockResolvedValue(punteroA('ver_v4', 4, oculto))
+    await expect(exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: 'PRO', basico: false })).rejects.toMatchObject(
+      fueraDeVenta('PRO', 'Pro'),
+    )
+    pointer.mockResolvedValue(punteroA('ver_v4', 4, definicionV2DePrueba()))
+    await expect(exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: 'PRO', basico: false })).resolves.toBeUndefined()
   })
 
   it('🔴 Pro sale de venta entre la cotización y la aceptación → aceptar responde 409 PLAN_NOT_ON_SALE, revisado con la tx después de lockProducts', async () => {

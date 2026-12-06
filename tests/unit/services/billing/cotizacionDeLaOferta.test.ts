@@ -1,7 +1,7 @@
 import { prismaMock } from '@tests/__helpers__/setup'
 import { cotizacionDelAlta } from '@/services/billing/cotizacionDeLaOferta'
 import { verificarCotizacion } from '@/services/billing/comprobanteDeCotizacion'
-import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
 const ahora = new Date('2026-12-01T12:00:00Z')
 const DIA = 86_400_000
@@ -62,5 +62,22 @@ describe('cotizacionDelAlta', () => {
     const oferta = await cotizacionDelAlta('o1', ahora)
     expect(oferta!.planes.PREMIUM).toMatchObject({ onSale: false, monthly: null, annual: null })
     expect(oferta!.planes.PRO.monthly).not.toBeNull()
+  })
+
+  it('Planes libres: con una v2 publicada cotiza Gratis, Pro y Premium por aV2; un Pro OCULTO no se ofrece', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[2].estado = 'OCULTO'
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv4', 4, d) as never)
+    const oferta = await cotizacionDelAlta('o1', ahora)
+    expect(oferta!.versionNumber).toBe(4)
+    expect(oferta!.free).toEqual({ displayName: 'Gratis' })
+    expect(oferta!.planes.PRO).toMatchObject({ displayName: 'Pro', onSale: false, monthly: null, annual: null })
+    expect(oferta!.planes.PREMIUM).toMatchObject({ displayName: 'Premium', onSale: true, requiresCard: true, trialDays: 30 })
+    expect(verificarCotizacion(oferta!.planes.PREMIUM.monthly!.quoteToken, 'org:o1', ahora)).toMatchObject({
+      versionNumber: 4,
+      tier: 'PREMIUM',
+      precioCents: 197084,
+      firstChargeCents: 0,
+    })
   })
 })

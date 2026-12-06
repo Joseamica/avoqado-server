@@ -18,7 +18,7 @@ import {
   PriceListVersionChangedError,
   type PublicPriceList,
 } from '@/services/launchCampaigns/publicPriceList.service'
-import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
 const board = listPriceBoard as jest.Mock
 const pointer = prismaMock.planOfferPointer.findUnique as jest.Mock
@@ -157,6 +157,27 @@ describe('B2 Task 10 · la lista de precios lee una sola foto de la versión', (
       onSale: true,
     })
     expect(JSON.stringify(list)).not.toContain('stripePriceId')
+  })
+
+  it('Planes libres: con una v2 publicada lee Pro y Premium por aV2; Pro OCULTO no se ofrece', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[2].estado = 'OCULTO'
+    vigente(4, d, { PRO, PREMIUM })
+    const list = await getPublicPriceList()
+    expect(list.offerVersion).toBe(4)
+    expect(list.plans).toEqual([
+      {
+        tier: 'PREMIUM',
+        name: 'Premium',
+        price: 1970.84,
+        displayName: 'Premium',
+        monthly: { netCents: 169900, grossCents: 197084 },
+        annual: { netCents: 1699000, grossCents: 1970840 },
+        trialDays: 30,
+        requiresCard: true,
+        onSale: true,
+      },
+    ])
   })
 
   it('B4 T1: sin versión del editor los planes son EXACTAMENTE los de hoy, sin campos nuevos', async () => {

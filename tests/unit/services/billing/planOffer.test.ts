@@ -26,11 +26,13 @@ import {
   priceIdVigente,
   problemasDeLaOferta,
   ranurasQueCambian,
+  soloV1,
   tomarCandadoDeLaOferta,
   versionQueCobra,
   type PlanOfferInput,
 } from '@/services/billing/planOffer'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
+import { aV2 } from '@/services/billing/planOfferV2'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
@@ -96,7 +98,7 @@ describe('ofertaVigente', () => {
     prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv1aaaaaaaaaaaaaaaaaaaaaa', 1, versionUno()) as never)
     const r = await ofertaVigente()
     expect(r).toMatchObject({ number: 1, versionId: 'cv1aaaaaaaaaaaaaaaaaaaaaa', respaldo: false })
-    expect(r.definition.PRO.monthly.stripePriceId).toBe('price_v1_pro_m')
+    expect(soloV1(r.definition).PRO.monthly.stripePriceId).toBe('price_v1_pro_m')
     // Una sola lectura (sin caché): el puntero y su versión vigente juntos.
     expect(prismaMock.planOfferPointer.findUnique).toHaveBeenCalledTimes(1)
     expect(prismaMock.planOfferPointer.findUnique.mock.calls[0][0].where).toEqual({ id: 'vigente' })
@@ -253,7 +255,7 @@ describe('ofertaPorNumero', () => {
     const d = definicionDePrueba({ ids: idsDeLaVersion('v2') })
     prismaMock.planOfferVersion.findFirst.mockReset()
     prismaMock.planOfferVersion.findFirst.mockResolvedValueOnce({ id: 'cv2', number: 2, status: 'SUPERSEDED', definition: d } as never)
-    expect(await ofertaPorNumero(2)).toEqual({ number: 2, versionId: 'cv2', definition: d, respaldo: false })
+    expect(await ofertaPorNumero(2)).toEqual({ number: 2, versionId: 'cv2', definition: d, v2: aV2(d), respaldo: false })
     const donde = prismaMock.planOfferVersion.findFirst.mock.calls[0][0].where
     expect(donde).toMatchObject({ number: 2, status: { in: ['PUBLISHED', 'SUPERSEDED'] } })
 
