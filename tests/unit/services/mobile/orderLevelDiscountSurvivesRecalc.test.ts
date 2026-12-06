@@ -345,7 +345,9 @@ describe('el tope del catálogo vale para cualquier tipo de descuento de cuenta 
       }
     })
     const cuentaAntes = { ...db.orden(creada.id) }
-    await expect(applyOrderDiscount(VENUE, creada.id, 'fijo-tope-0', 'staff-1')).rejects.toThrow(/su tope en el catálogo es \$0/)
+    await expect(applyOrderDiscount(VENUE, creada.id, 'fijo-tope-0', 'staff-1')).rejects.toThrow(
+      'El descuento "$30 tope 0" no rebaja nada en esta cuenta, así que no se aplicó',
+    )
     expect(db.descuentosDe(creada.id)).toEqual([])
     expect(db.orden(creada.id)).toEqual(cuentaAntes)
   })

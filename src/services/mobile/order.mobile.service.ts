@@ -3704,18 +3704,14 @@ export async function applyOrderDiscountInTransaction(
   // recibe el motivo. Antes la caja decía «Descuento aplicado», la cuenta seguía igual y un «primeros N» perdía un uso. Codex r3 #1:
   // sin cálculo previo (una fila «virtual» no siempre cae en el lugar de la real y rechazaba descuentos que sí rebajaban).
   // Codex r4 #2: el motivo también sale del recálculo real, no de lo leído antes (si el dueño movió un platillo a la mitad, otro
-  // descuento pudo cubrir lo que quedaba). Codex r5 #2 y r6 #1: lo del catálogo se dice como HECHO (vale 0, tope $0), sin deducirlo de
-  // un importe calculado; si no es eso y la cuenta no está cubierta, a este descuento de cuenta (sólo `scope ORDER`) no le toca nada:
-  // lo que queda son combos, promociones o cortesías.
+  // descuento pudo cubrir lo que quedaba). Codex r4-r7: el aviso NO adivina la causa (cuatro rondas la adivinaron mal en algún caso:
+  // un % de 0.004, un tope de $0, un fijo que nace en $0). Dice sólo lo que siempre es cierto; las causas posibles
+  // (combos o promociones con un %, valor o tope en 0, otro descuento que ya cubre) las explica la guía del soporte.
   if (aCentavos(final) <= 0) {
     throw new BadRequestError(
       aCentavos(totals.discountAmount) >= aCentavos(totals.subtotal)
         ? 'La cuenta ya no tiene nada por descontar'
-        : aCentavos(value) <= 0
-          ? `El descuento "${discount.name}" no rebaja nada: vale ${discount.type === 'PERCENTAGE' ? '0 %' : '$0'} en el catálogo`
-          : topeDelCatalogo != null && aCentavos(topeDelCatalogo) <= 0
-            ? `El descuento "${discount.name}" no rebaja nada: su tope en el catálogo es $0`
-            : `El descuento "${discount.name}" no rebaja nada en esta cuenta: los combos, promociones y cortesías no llevan descuento de cuenta`,
+        : `El descuento "${discount.name}" no rebaja nada en esta cuenta, así que no se aplicó`,
       'DESCUENTO_SIN_IMPORTE',
     )
   }

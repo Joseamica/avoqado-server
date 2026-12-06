@@ -942,6 +942,8 @@ describe('🔴 hz:a3cf9914:D17: el descuento que la mesa dio sin red se mide a l
 })
 
 describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de puros combos) no gasta el uso', () => {
+  /** Codex r7: el aviso no adivina la causa (cuatro rondas la adivinaron mal); la guía del soporte explica las posibles. */
+  const noRebaja = (nombre: string) => `El descuento "${nombre}" no rebaja nada en esta cuenta, así que no se aplicó`
   /** Una cuenta abierta con un «Otro importe» de $100 y otro de $90 que se marca como renglón de combo. */
   async function cuentaConCombo(db: ReturnType<typeof baseEnMemoria>, conPlatillo: boolean) {
     const items = [
@@ -983,7 +985,7 @@ describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de pur
     const cuenta = await cuentaConCombo(db, false)
     const antes = cabecera(db, cuenta.id)
 
-    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(/no rebaja nada.*combos/)
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(noRebaja('Primeros 100'))
     expect(cuenta.filas()).toEqual([])
     expect(db.catalogo[PROMO].currentUses).toBe(5)
     expect(cabecera(db, cuenta.id)).toEqual(antes)
@@ -1092,16 +1094,26 @@ describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de pur
     expect(cabecera(db, creada.id)).toEqual(antes)
   })
 
-  it('🔴 Codex r5 #2: un 0 % sin tope se rechaza diciendo que VALE 0 (no habla del tope) y no gasta el uso', async () => {
+  it('🔴 Codex r5 #2 / r7: un 0 % sin tope se rechaza sin afirmar una causa (ni el tope ni los combos) y no gasta el uso', async () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { value: 0, maxTotalUses: 100, currentUses: 5 }) })
     deshacerSiTruena(db)
     const cuenta = await cuentaAbierta(db)
     const antes = cabecera(db, cuenta.id)
 
-    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow('no rebaja nada: vale 0 % en el catálogo')
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(noRebaja('Primeros 100'))
     expect(db.catalogo[PROMO].currentUses).toBe(5)
     expect(cuenta.filas()).toEqual([])
     expect(cabecera(db, cuenta.id)).toEqual(antes)
+  })
+
+  it('🔴 Codex r7 #1: un 0.004 % sobre puro combo no dice «vale 0 %» (no lo vale): el aviso no adivina la causa', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { value: 0.004, maxTotalUses: 100, currentUses: 5 }) })
+    deshacerSiTruena(db)
+    const cuenta = await cuentaConCombo(db, false)
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(noRebaja('Primeros 100'))
+    expect(db.catalogo[PROMO].currentUses).toBe(5)
+    expect(cuenta.filas()).toEqual([])
   })
 })
 
