@@ -2552,10 +2552,16 @@ export async function crearVentaDeMostradorEnTx(
     combos: promocionesUnicas.length > 0,
     // 🔴 D21: por id, el importe lo calcula el SERVIDOR con el valor del catálogo de HOY, así que el de la llave debe ser ése; el
     // importe libre es el de la caja y el PIN lo acota (`cubreElImporte`).
+    // El valor de la llave, como lo arma la caja (`valorDelPinDeCuenta`): % en diezmilésimas hacia arriba, monto en centavos half-up.
     cuadra: orderDiscount
-      ? v =>
-          (orderDiscount.type === 'PERCENTAGE' && v.tipo === 'p' && v.n === Math.round(Number(orderDiscount.value) * 10000)) ||
-          (orderDiscount.type === 'FIXED_AMOUNT' && v.tipo === 'm' && v.n === Math.round(Number(orderDiscount.value) * 100))
+      ? v => {
+          const valor = new Prisma.Decimal(orderDiscount.value.toString())
+          if (orderDiscount.type === 'PERCENTAGE')
+            return v.tipo === 'p' && valor.mul(10000).toDecimalPlaces(0, Prisma.Decimal.ROUND_CEIL).eq(v.n)
+          if (orderDiscount.type === 'FIXED_AMOUNT')
+            return v.tipo === 'm' && valor.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).eq(v.n)
+          return false
+        }
       : v => cubreElImporte(v, input.discount ?? 0, input.subtotalDeLaCaja),
   })
   const aplicoLaCuenta = autoridadDeLaCuenta.aplico ?? appliedByStaffVenue?.id ?? null
