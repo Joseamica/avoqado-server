@@ -8,7 +8,7 @@ requiredPermissions:
   - discounts:apply
 money: true
 sourceRepo: avoqado-android
-sourceRef: b2f83b30462e1f826d77416a7d3621c09ac23eba
+sourceRef: d09c576053d7ad8601ff7c0535717fc99feaa403
 deviceTested: 2026-11-20
 keywords:
   - descuento
@@ -63,7 +63,7 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Si aparece «La cuenta ya no tiene nada por descontar», no queda nada por cobrar que se pueda descontar (por ejemplo, la cuenta todavía no tiene productos, sólo trae productos de $0 o sus descuentos ya cubren todo): no se aplicó ni gastó un uso.
 - En *Cobrar*, una venta con un descuento que ya no tiene usos se cobra igual: lo cobrado nunca se rechaza por el tope. Su uso cuenta aunque el descuento pase de su tope, y queda registrado para el dueño.
 - En *Cobrar*, si un descuento de toda la venta sale en gris con «Compra mínima $… · faltan $…», la venta todavía no llega al mínimo que el dueño le puso a ese descuento en el panel (*Compra mínima*): no se puede tocar. Si ya estaba puesto y la venta baja (quitas un producto, das una cortesía o un descuento de producto), el descuento se queda en el carrito con ese aviso pero no rebaja nada, y en *Atajos* dice «… · todavía no aplica»: se cobra el total sin él. Vuelve solo en cuanto la venta llega otra vez. El mínimo se mide con lo que queda tras las cortesías y los descuentos de producto.
-- Si un descuento se aplica aunque la venta no llega a su *Compra mínima*, el POS es de una versión anterior: actualiza la app. Con la versión de ahora sale en gris, como arriba. Lo ya cobrado no cambia.
+- Si un descuento se aplicó aunque la venta no llegaba a su *Compra mínima*, casi siempre el dueño puso o cambió ese mínimo en el panel cuando la venta ya estaba en la caja o a medio cobrar: esa venta se cobra como la mostraba la caja, igual que en Square, y las ventas nuevas toman el mínimo en cuanto la caja se pone al día. Si pasa con todas las ventas, el POS puede ser de una versión anterior: actualiza la app. Lo ya cobrado no cambia.
 - Si aparece «Este artículo no tiene descuentos propios», no hay descuentos para ese producto: los de toda la venta se ponen con *Agregar descuento*.
 - Si aparece al cobrar «Este descuento deja la cuenta en $0: es una cortesía. Vuelve a cobrar para pedir el PIN de un gerente, o quita el descuento.», no se registró la venta: vuelve a cobrar para que un gerente escriba su PIN, o quita la cortesía o el descuento.
 - Si aparece el teclado del PIN al cobrar una venta con cortesía, o con un descuento que la deja en $0, un gerente tiene que escribir su PIN para autorizarla.
