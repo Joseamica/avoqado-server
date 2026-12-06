@@ -212,7 +212,8 @@ export interface VentaDeLaCola {
 
 /**
  * S3: un solo lugar para la regla que comparten crear la orden, `registrarAbonoEnTx`, la venta rápida y abrir mesa (OPEN_TABLE).
- * Sólo se llama con un replay de la cola (el llamador ya filtró `isOfflineReplay`). Manda `shiftIdDeLaVenta` cuando viene (la cola de
+ * La caja la pasan el replay de la cola y, desde vc-r7 #2, el cobro en línea de `/pay` y `/fast`; el turno, sólo el replay (el llamador
+ * filtra `isOfflineReplay`). Manda `shiftIdDeLaVenta` cuando viene (la cola de
  * la TPV, que no manda caja); si además vino una caja ligada a OTRO turno, queda rastro en el log, nunca en silencio.
  */
 export async function ventaDeLaColaEnTx(

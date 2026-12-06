@@ -6022,7 +6022,8 @@ export async function recordFastPayment(
         // S3: el turno de la venta de la cola (TPV: `shiftIdDeLaVenta`; POS por `/mobile/…/fast`: el ligado a la caja capturada).
         const ventaDeLaCola = await ventaDeLaColaEnTx(tx, venueId, {
           shiftIdDeLaVenta: paymentData.isOfflineReplay === true ? paymentData.shiftIdDeLaVenta : null,
-          cashDrawerSessionId: paymentData.isOfflineReplay === true ? paymentData.cashDrawerSessionId : null,
+          // vc-r7 #2: la caja del POS también en línea (la TPV no la manda): a ESA caja o aparte, nunca a la abierta al llegar.
+          cashDrawerSessionId: paymentData.cashDrawerSessionId,
         })
         const shiftClaim = await claimShiftForCompletedPayment(tx, {
           paymentStatus: paymentStatusSnapshot,

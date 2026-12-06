@@ -5967,7 +5967,9 @@ export async function registrarAbonoEnTx(
   const shiftTip = new Prisma.Decimal(tipDecimal)
   const ventaDeLaCola = await ventaDeLaColaEnTx(tx, venueId, {
     shiftIdDeLaVenta: entrada.shiftIdDeLaVenta,
-    cashDrawerSessionId: entrada.isOfflineReplay === true ? entrada.cashDrawerSessionId : null,
+    // vc-r7 #2: también en línea. El cobro hecho con la caja A abierta va a A (o aparte con aviso si ya la firmaron), nunca a la que se
+    // abrió después de su toque. Sólo `/pay` la pasa (y la cola); sin ella, como siempre.
+    cashDrawerSessionId: entrada.cashDrawerSessionId,
     porConciliar: entrada.turnoPorConciliar === true,
     turnoDelServidor: entrada.turnoDelServidor === true,
   })

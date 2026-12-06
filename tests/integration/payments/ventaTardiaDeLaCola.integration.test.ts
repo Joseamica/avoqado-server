@@ -108,6 +108,7 @@ import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { claimPaymentEffects, runClaimedPaymentEffect } from '@/services/tpv/paymentEffects.service'
 import { readShiftPaymentsForClose } from '@/services/tpv/shift.tpv.service'
 import { deleteShift } from '@/services/dashboard/shift.dashboard.service'
+import { calculateExpectedAmount } from '@/services/mobile/cash-drawer.mobile.service'
 import { claimShiftForCapturedPayment, ventaDeLaColaEnTx } from '@/services/shared/paymentShiftClaim'
 
 const express = require('express') as typeof import('express')
@@ -337,16 +338,19 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(await avisos(n.venueId)).toHaveLength(0)
   })
 
-  it('sin isOfflineReplay ⇒ la caja se ignora: como hoy, en el turno vivo B', async () => {
+  // vc-r7 #2: el cobro EN LÍNEA con su caja va a ESA caja (abajo, «el cobro en línea con su caja»). Sin el campo (las apps de hoy no lo
+  // mandan en línea), como siempre; crear la orden en línea sigue ignorando la caja.
+  it('en línea sin la caja (apps de hoy) ⇒ como hoy, en el turno vivo B; crear la orden en línea ignora la caja', async () => {
     const { n, a, b } = await aCerradaYBAbierta()
     const creada = await request(app)
       .post(`/api/v1/mobile/venues/${n.venueId}/orders`)
       .set(n.como)
       .send({ staffId: n.staffId, orderType: 'TAKEOUT', items: [{ productId: n.productId, quantity: 2 }], cashDrawerSessionId: a.cajaId })
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: creada.body.order.id } })).shiftId).toBe(b.turnoId)
     const pagada = await request(app)
       .post(`/api/v1/mobile/venues/${n.venueId}/orders/${creada.body.order.id}/pay`)
       .set(n.como)
-      .send({ amount: 10000, tip: 0, staffId: n.staffId, idempotencyKey: `cobro-${randomUUID()}`, cashDrawerSessionId: a.cajaId })
+      .send({ amount: 10000, tip: 0, staffId: n.staffId, idempotencyKey: `cobro-${randomUUID()}` })
     expect((await prisma.payment.findUniqueOrThrow({ where: { id: pagada.body.payment.paymentId } })).shiftId).toBe(b.turnoId)
     expect(await avisos(n.venueId)).toHaveLength(0)
   })
@@ -929,5 +933,108 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
 
     expect(await prisma.payment.count({ where: { venueId: n.venueId, orderId } })).toBe(1)
     expect(await avisos(n.venueId)).toEqual([expect.objectContaining({ paymentId, status: 'PENDING' })])
+  })
+})
+
+// vc-r7 #2 (Codex vc-codigo-r7 #2): la CAJERA confirma $80 en «Efectivo» con la caja A abierta; el GERENTE cuenta y firma A y abre B con
+// $500; llega el PRIMER envío del cobro, en línea, con la caja que el POS apartó (A). Hoy el SERVIDOR sólo respetaba esa caja en el
+// replay de la cola y en línea elegía la abierta al recibirlo (B). Ahora, como el replay: va a ESA caja si sigue abierta (o la cerró el
+// sistema sin conteo); firmada, el cobro queda aparte con aviso sobre A. B sigue esperando $500.
+describe('vc-r7 #2 · el cobro en línea con su caja (/pay y /fast)', () => {
+  const esperadoDe = async (cajaId: string) =>
+    calculateExpectedAmount(await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: cajaId }, include: { events: true } }))
+  /** Un negocio con un producto de $40 y la caja A abierta con $500. */
+  async function conAAbierta() {
+    const n = await negocio()
+    await prisma.product.update({ where: { id: n.productId }, data: { price: new Prisma.Decimal(40) } })
+    return { n, a: await abrirCaja(n, 500) }
+  }
+  /** La cuenta de $80 (dos de $40), creada en línea. */
+  const cuentaDe80 = async (n: Negocio) => {
+    const creada = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/orders`)
+      .set(n.como)
+      .send({
+        staffId: n.staffId,
+        orderType: 'TAKEOUT',
+        externalId: `venta-${randomUUID()}`,
+        items: [{ productId: n.productId, quantity: 2 }],
+      })
+    expect(creada.status).toBe(201)
+    return creada.body.order.id as string
+  }
+  /** El primer envío del cobro de $80 en efectivo, EN LÍNEA (sin `isOfflineReplay`), con la caja que el POS apartó. */
+  const pagarEnLinea = async (n: Negocio, orderId: string, cajaId: string) => {
+    const r = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/orders/${orderId}/pay`)
+      .set(n.como)
+      .send({ amount: 8000, tip: 0, staffId: n.staffId, idempotencyKey: `cobro-${randomUUID()}`, cashDrawerSessionId: cajaId })
+    expect(r.status).toBe(200)
+    return prisma.payment.findUniqueOrThrow({ where: { id: r.body.payment.paymentId } })
+  }
+  /** La venta rápida de $80 en efectivo, EN LÍNEA, con la caja que el POS apartó. */
+  const rapidaEnLinea = async (n: Negocio, cajaId: string) => {
+    const r = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/fast`)
+      .set(n.como)
+      .send({
+        venueId: n.venueId,
+        amount: 8000,
+        tip: 0,
+        status: 'COMPLETED',
+        method: 'CASH',
+        source: 'APP',
+        splitType: 'FULLPAYMENT',
+        staffId: n.staffId,
+        paidProductsId: [],
+        currency: 'MXN',
+        idempotencyKey: `rapida-${randomUUID()}`,
+        cashDrawerSessionId: cajaId,
+      })
+    expect(r.status).toBeLessThan(300)
+    return prisma.payment.findFirstOrThrow({ where: { venueId: n.venueId }, orderBy: { createdAt: 'desc' } })
+  }
+
+  it.each([
+    ['/pay', async (n: Negocio, orderId: string, cajaId: string) => pagarEnLinea(n, orderId, cajaId)],
+    ['/fast', async (n: Negocio, _orderId: string, cajaId: string) => rapidaEnLinea(n, cajaId)],
+  ] as const)(
+    '%s: el GERENTE firma A ($500, $0) y abre B con $500 antes del primer envío → B sigue esperando $500; los $80 quedan aparte con aviso sobre A',
+    async (_ruta, cobrar) => {
+      const { n, a } = await conAAbierta()
+      const orderId = await cuentaDe80(n)
+      await cerrarCaja(n, a.cajaId, 500)
+      expect(await overShortDe(a.cajaId)).toBe(0)
+      const b = await abrirCaja(n, 500)
+
+      const pago = await cobrar(n, orderId, a.cajaId)
+
+      expect(pago.shiftId).toBeNull()
+      expect(await ventasDeCaja(b.cajaId)).toBe(0)
+      expect(await esperadoDe(b.cajaId)).toBe(500)
+      expect(await ventasDelTurno(b.turnoId)).toBe(0)
+      expect(await overShortDe(a.cajaId)).toBe(0)
+      expect(await avisos(n.venueId)).toEqual([expect.objectContaining({ paymentId: pago.id })])
+      // El barrido tampoco lo mete en B ni en el corte firmado de A.
+      await correrElBarrido()
+      expect(await ventasDeCaja(b.cajaId)).toBe(0)
+      expect(await ventasDeCaja(a.cajaId)).toBe(0)
+      expect(await esperadoDe(b.cajaId)).toBe(500)
+    },
+  )
+
+  it.each([
+    ['/pay', async (n: Negocio, orderId: string, cajaId: string) => pagarEnLinea(n, orderId, cajaId)],
+    ['/fast', async (n: Negocio, _orderId: string, cajaId: string) => rapidaEnLinea(n, cajaId)],
+  ] as const)('%s con A abierta: el cobro en línea con su caja entra a A, como siempre', async (_ruta, cobrar) => {
+    const { n, a } = await conAAbierta()
+    const orderId = await cuentaDe80(n)
+
+    const pago = await cobrar(n, orderId, a.cajaId)
+
+    expect(pago.shiftId).toBe(a.turnoId)
+    expect(await ventasDeCaja(a.cajaId)).toBe(1)
+    expect(await esperadoDe(a.cajaId)).toBe(580)
+    expect(await avisos(n.venueId)).toHaveLength(0)
   })
 })

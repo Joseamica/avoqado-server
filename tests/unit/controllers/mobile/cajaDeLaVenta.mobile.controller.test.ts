@@ -2,8 +2,8 @@
  * 🔴 S3 «Efectivo sin red en el turno correcto» — la frontera de `cashDrawerSessionId` en las dos puertas de mobile (crear orden y
  * pagar). Es la caja que el POS (ANDROID/iOS) tenía abierta al cobrar; el servicio la convierte en el turno de la venta.
  *
- * Igual que `shiftIdDeLaVenta`: sólo cuenta en un REPLAY de la cola (`isOfflineReplay: true` literal) y su forma es texto de hasta 64;
- * otra cosa es un 400 visible.
+ * Al crear la orden, igual que `shiftIdDeLaVenta`: sólo cuenta en un REPLAY de la cola (`isOfflineReplay: true` literal). Al pagar,
+ * también en línea (vc-r7 #2). Su forma es texto de hasta 64; otra cosa es un 400 visible.
  */
 import type { NextFunction, Request, Response } from 'express'
 
@@ -66,12 +66,20 @@ describe.each([
     expect(enviado.cashDrawerSessionId).toBe(CAJA)
   })
 
-  it('sin isOfflineReplay (o no literal) se ignora: como hoy', async () => {
+  // vc-r7 #2: el cobro EN LÍNEA también lleva su caja (va a ESA gaveta, o aparte si ya la firmaron); crear la orden en línea, como hoy.
+  it('sin isOfflineReplay (o no literal): crear la orden la ignora; pagar la manda al servicio', async () => {
     for (const isOfflineReplay of [undefined, false, 'true']) {
       jest.clearAllMocks()
       const { status, enviado } = await enviar({ isOfflineReplay, cashDrawerSessionId: CAJA })
       expect(status).toBeLessThan(300)
-      expect(enviado.cashDrawerSessionId).toBe(ausente)
+      expect(enviado.cashDrawerSessionId).toBe(enviar === pagar ? CAJA : ausente)
+    }
+  })
+
+  it('en línea, más de 64 caracteres o no texto también es 400', async () => {
+    for (const cashDrawerSessionId of ['x'.repeat(65), 42]) {
+      jest.clearAllMocks()
+      expect((await enviar({ cashDrawerSessionId })).status).toBe(400)
     }
   })
 
