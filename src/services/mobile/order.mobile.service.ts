@@ -89,9 +89,15 @@ import {
 } from '../shared/usoDelDescuento'
 import { anotarEnvioEnTx, envioYaHechoEnTx, firmaDelManual, type DescuentoManualDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
-import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
+import { aCentavos, comoJson, conUnaFilaMas, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
-import { conservarDescuentoHistorico, revertirDescuentoDelRenglon, sincronizarRepartos } from '../shared/repartoDescuentoTx'
+import {
+  conservarDescuentoHistorico,
+  filasDeLaOrden,
+  renglonesParaReparto,
+  revertirDescuentoDelRenglon,
+  sincronizarRepartos,
+} from '../shared/repartoDescuentoTx'
 import { applyPromotionToOrder, type PromotionSelection } from '../promotions/promotion.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
@@ -3565,10 +3571,18 @@ export async function applyOrderDiscountInTransaction(
     if (quedaCents <= 0) throw new BadRequestError('La cuenta ya no tiene nada por descontar')
     const brutoCents = manual.type === 'PERCENTAGE' ? porcentajeEnCentavos(subtotalCents, value) : Math.min(aCentavos(value), subtotalCents)
     const amountCents = Math.min(brutoCents, quedaCents)
+    const reparto = nuevoRepartoDeCuenta({ conPromociones: true, tope: null })
     // hz:e0b12f00:D1 (founder, 6-nov), igual que el manual de la TPV: un % o fijo que deja en $0 lo que queda de los productos es una
     // cortesía (con ESTE importe, en centavos; la propina y el cargo por servicio no cuentan). Sin el permiso de cortesía, 403: la ruta
     // pide el PIN y repite; la cola lo deja en cuarentena (sin red no hay PIN). `aprobacion.porPin` = el gerente de ESE regalo.
-    const regala = amountCents >= quedaCents
+    // D1 (hz:6d7988af, Codex r1 #3): un % se decide con el importe que de verdad queda escrito: el recálculo de abajo lo re-deriva con
+    // la regla de los recalculadores (sin lo regalado ni las promociones), así que se calcula igual ANTES de escribir. Con un premio de
+    // $100 en $200, un 50 % queda en $50 y no pide el PIN de cortesía. El resto histórico de la cabecera se congela antes, para que la
+    // predicción lea las mismas filas que el recálculo (si se rechaza, la transacción lo deshace).
+    await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
+    const nueva = { id: 'nueva', type: manual.type, value, amount: amountCents / 100, reparto, createdAt: new Date() }
+    const finalCents = aCentavos(conUnaFilaMas(await renglonesParaReparto(tx, orderId), await filasDeLaOrden(tx, orderId), nueva).importe)
+    const regala = finalCents >= quedaCents
     if (regala && !puedeRegalar) throw new RegaloSinPermisoError()
 
     const aplicoManual = staffId
@@ -3576,7 +3590,6 @@ export async function applyOrderDiscountInTransaction(
       : null
     const autorizo = regala ? (aprobacion?.porPin ?? aplicoManual) : null
 
-    await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
     const fila = await tx.orderDiscount.create({
       data: {
         orderId,
@@ -3585,7 +3598,7 @@ export async function applyOrderDiscountInTransaction(
         value,
         amount: amountCents / 100,
         isManual: true,
-        reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: true, tope: null })),
+        reparto: comoJson(reparto),
         appliedById: aplicoManual,
         ...(autorizo ? { authorizedById: autorizo } : {}),
         ...motivo,
@@ -3689,7 +3702,10 @@ export async function applyOrderDiscountInTransaction(
   })
 
   const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
-  return { row, totals }
+  // D1 (hz:6d7988af, Codex r1 #5): el importe que quedó tras el recálculo (un % se re-deriva sin lo regalado); es el que contestan la
+  // ruta y la bitácora, no el provisional.
+  const final = await tx.orderDiscount.findFirst({ where: { id: row.id, orderId }, select: { amount: true } })
+  return { row: { ...row, amount: final?.amount ?? row.amount }, totals }
 }
 
 export async function applyOrderDiscount(

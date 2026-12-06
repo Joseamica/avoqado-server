@@ -338,10 +338,15 @@ describe('🔴 D1 (hz:6d7988af) — la base de un % tampoco cuenta la pieza que 
     const res = importesDeLasFilas([platillo, otro], [premio('premio', 100, 'a', 1), cat])
     expect(res.montosRederivados.get('cat')).toBe(10)
   })
-  it('R8 + premio no restan dos veces: descuento propio parcial de $10 + premio por lo que queda ($90) ⇒ 10 % de $110 = $11', () => {
+  it('Codex r1 #2: descuento propio parcial de $10 + premio por lo que queda ($90) ⇒ el renglón ya no cobra: sale entero, 10 % de $100 = $10', () => {
     const conPropio = rp('a', 100, 'pa', 'c1', { discountAmount: 10 })
     const res = importesDeLasFilas([conPropio, otro], [premio('premio', 90, 'a', 1), pct('cta', 10, 20, 2)])
-    expect(res.montosRederivados.get('cta')).toBe(11)
+    expect(res.montosRederivados.get('cta')).toBe(10)
+  })
+  it('control — descuento propio de $10 + premio de $50 (el renglón todavía cobra $40): sólo salen los $50, 10 % de $150 = $15', () => {
+    const conPropio = rp('a', 100, 'pa', 'c1', { discountAmount: 10 })
+    const res = importesDeLasFilas([conPropio, otro], [premio('premio', 50, 'a', 1), pct('cta', 10, 20, 2)])
+    expect(res.montosRederivados.get('cta')).toBe(15)
   })
   it('lo que el reparto guardado dice de más que el renglón se topa a su total (base nunca negativa)', () => {
     const res = importesDeLasFilas([rp('a', 50, 'pa', 'c1'), otro], [premio('premio', 100, 'a', 1), pct('cta', 10, 15, 2)])

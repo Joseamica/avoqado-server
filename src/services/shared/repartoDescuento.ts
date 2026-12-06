@@ -338,12 +338,16 @@ export function regalosPorRenglon(filas: Array<{ reparto?: unknown }>): Map<stri
 }
 
 /**
- * R8 + D1: los centavos de un renglón que ya están regalados y no entran a la base de un %: todo, si `estaRegalado`; si no, lo que le
- * regala un premio, topado a su total (una pieza de dos deja la otra en la base).
+ * R8 + D1: los centavos de un renglón que ya están regalados y no entran a la base de un %: todo, si `estaRegalado` o si el premio cubre
+ * lo que el renglón todavía cobraba (su descuento propio cubre el resto, Codex r1 #2: si no, quedaba un % que no cabía en ningún lado);
+ * si no, lo que le regala el premio, topado a su total (una pieza de dos deja la otra en la base).
  */
 export function centavosRegalados(r: RenglonParaReparto, regalos: ReadonlyMap<string, number>): number {
   const total = aCentavos(r.total)
-  return estaRegalado(r) ? total : Math.min(Math.max(0, total), regalos.get(r.id) ?? 0)
+  if (estaRegalado(r)) return total
+  const regalo = regalos.get(r.id) ?? 0
+  if (regalo > 0 && regalo >= aportacionCents(r)) return Math.max(0, total)
+  return Math.min(Math.max(0, total), regalo)
 }
 
 const aPesosRedondeados = (x: number) => Math.round(x * 100) / 100
@@ -409,6 +413,23 @@ export function importesDeLasFilas(
     exceso -= quita
   }
   return { montosRederivados, descuento: aPesosRedondeados(descuento) }
+}
+
+/**
+ * D1 (hz:6d7988af, Codex r1 #3 y #7): lo que la regla de arriba daría con UNA fila más, sin escribir nada. Para quien decide ANTES de
+ * escribir con el número que va a quedar: el importe de esa fila tras re-derivarla (si no se re-deriva, el suyo) y si la cabecera baja.
+ */
+export function conUnaFilaMas(
+  renglones: RenglonParaReparto[],
+  filas: FilaParaReparto[],
+  nueva: FilaParaReparto,
+): { importe: number; bajaLaCuenta: boolean } {
+  const antes = importesDeLasFilas(renglones, filas).descuento
+  const despues = importesDeLasFilas(renglones, [...filas, nueva])
+  return {
+    importe: despues.montosRederivados.get(nueva.id) ?? aCentavos(nueva.amount) / 100,
+    bajaLaCuenta: aCentavos(despues.descuento) > aCentavos(antes),
+  }
 }
 
 const cronologico = (a: FilaParaReparto, b: FilaParaReparto) => {

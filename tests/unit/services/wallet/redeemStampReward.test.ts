@@ -10,6 +10,7 @@ import {
   vistaPreviaDelCanjeEnTx,
 } from '../../../../src/services/wallet/redeemStampReward.service'
 import { prismaMock } from '../../../__helpers__/setup'
+import { nuevoRepartoDeCuenta, nuevoRepartoDirigido } from '../../../../src/services/shared/repartoDescuento'
 
 // 🔴 Crear la fila del descuento NO baja la cuenta: los totales de la orden son
 // campos calculados. Se mockea el recálculo para poder exigir que se invoque.
@@ -434,6 +435,64 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
     await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
     expect(repartoCreado()).toMatchObject({ alcance: 'CUENTA' })
     expect(repartoCreado()).not.toHaveProperty('regalo')
+  })
+
+  /**
+   * D1 (hz:6d7988af, Codex r1 #1 y #7): el premio va ANTES que los % que se re-derivan (el recálculo del canje los vuelve a calcular
+   * sin la pieza regalada). Pan $90, café $45 y latte $60 = $195.
+   */
+  describe('D1 · el premio va antes que los % que se re-derivan', () => {
+    const pctDeCuenta = (valor: number, monto: number) => ({
+      id: 'od-pct',
+      orderId: 'o1',
+      type: 'PERCENTAGE',
+      value: valor,
+      amount: monto,
+      appliedToItemIds: [],
+      createdAt: new Date('2026-12-06T10:00:00.000Z'),
+      reparto: nuevoRepartoDeCuenta({ conPromociones: true, tope: null }),
+    })
+    const conFilas = (filas: unknown[], descuento: number) => {
+      prismaMock.orderDiscount.findMany.mockResolvedValue(filas as any)
+      prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 195, total: 195 - descuento, discountAmount: descuento } as any)
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
+    }
+
+    it('Codex r1 #1: un 80 % de cuenta dado antes no le recorta el café: $45 (antes $39, lo que quedaba de la cuenta)', async () => {
+      conFilas([pctDeCuenta(80, 156)], 156)
+      await expect(enLaCuenta()).resolves.toMatchObject({ monto: 45, renglonId: 'oi-cafe' })
+      const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+      expect(r.discountAmount).toBe(45)
+    })
+
+    it('Codex r1 #1: un 10 % dirigido a los cafés no le quita capacidad al café: $45 (antes $40.50)', async () => {
+      const diezACafes = {
+        ...pctDeCuenta(10, 10.5),
+        id: 'od-cafes',
+        reparto: nuevoRepartoDirigido(
+          10.5,
+          { 'oi-cafe': 4.5, 'oi-latte': 6 },
+          { espejo: false, ambito: { productos: [], categorias: ['c-cafes'] } },
+        ),
+      }
+      conFilas([diezACafes], 10.5)
+      const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+      expect(r.discountAmount).toBe(45)
+    })
+
+    it('Codex r1 #7: con un 100 % de cuenta que ya cubre el café, la cuenta no bajaría: no se quema ni se ofrece', async () => {
+      conFilas([pctDeCuenta(100, 195)], 195)
+      await expect(enLaCuenta()).resolves.toMatchObject({ monto: 0, renglonId: null })
+      await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toThrow(/nada sobre lo que aplicar/)
+      expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+      expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
+    })
+
+    it('control — con un 90 % de cuenta sí baja ($4.50): el premio entra por la pieza entera y el % se re-deriva', async () => {
+      conFilas([pctDeCuenta(90, 175.5)], 175.5)
+      const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+      expect(r.discountAmount).toBe(45)
+    })
   })
 
   it('un premio de categoría regala la pieza más cara de la categoría', async () => {

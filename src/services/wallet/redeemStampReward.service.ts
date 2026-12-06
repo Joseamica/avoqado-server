@@ -11,7 +11,17 @@ import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
-import { aCentavos, capacidadRestante, comoJson, leerReparto, nuevoRepartoDeCuenta, nuevoRepartoDirigido } from '../shared/repartoDescuento'
+import {
+  aCentavos,
+  capacidadRestante,
+  comoJson,
+  conUnaFilaMas,
+  leerReparto,
+  nuevoRepartoDeCuenta,
+  nuevoRepartoDirigido,
+  seRecalculaComoPorcentajeDeCuenta,
+  seRecalculaDentroDeSuAmbito,
+} from '../shared/repartoDescuento'
 import { RENGLON_PARA_REPARTO_SELECT, conservarDescuentoHistorico, filasDeLaOrden } from '../shared/repartoDescuentoTx'
 import { calculateDiscountCents } from '../shared/discount.service'
 import logger from '../../config/logger'
@@ -56,13 +66,44 @@ type Descuento = { monto: number; renglonPremiadoId: string | null } | { faltant
 async function calcularDescuento(
   db: Prisma.TransactionClient,
   venueId: string,
-  order: { id: string; subtotal: Prisma.Decimal | number; discountAmount: Prisma.Decimal | number | null },
+  order: CuentaParaLaBase,
   reward: PremioParaCalcular,
   calculo: CalculoDelPremio,
-): Promise<Descuento> {
-  const base = Math.max(0, Number(order.subtotal) - Number(order.discountAmount ?? 0))
+): Promise<{ descuento: Descuento; base: number }> {
   const cuenta = reward.rewardType === StampRewardType.FREE_PRODUCT ? await leerCuentaDelPremio(db, order.id) : null
-  return descuentoDelPremio(base, reward, calculo, cuenta)
+  const base = baseDelCanje(order, reward, cuenta)
+  return { descuento: sinBajaRealEnCero(cuenta, descuentoDelPremio(base, reward, calculo, cuenta)), base }
+}
+
+type CuentaParaLaBase = { id: string; subtotal: Prisma.Decimal | number; discountAmount: Prisma.Decimal | number | null }
+
+/**
+ * El tope del canje: `subtotal − descuentos ya aplicados`. D1 (hz:6d7988af, Codex r1 #1): para el producto gratis, sin lo que ocupan
+ * los % que se re-derivan. El recálculo del canje los vuelve a calcular sin la pieza regalada, así que el premio va antes que ellos:
+ * si lo que hoy ocupan le quitara lugar, un % dado antes recortaría el regalo y la cuenta cobraría distinto según el orden (60 % antes
+ * de un café gratis de $100 en $200 ⇒ $48; después ⇒ $40).
+ */
+function baseDelCanje(order: CuentaParaLaBase, reward: { rewardType: StampRewardType }, cuenta: CuentaDelPremio | null): number {
+  const libres = reward.rewardType === StampRewardType.FREE_PRODUCT && cuenta ? cuenta.rederivables : 0
+  return Math.max(0, aCentavos(order.subtotal) - aCentavos(order.discountAmount ?? 0) + libres) / 100
+}
+
+/**
+ * D1 (Codex r1 #7): el premio va antes que los % que se re-derivan, así que puede quitarles justo lo que regala (un 100 % de cuenta que
+ * ya cubría esa pieza). Con la MISMA regla del recálculo (`importesDeLasFilas`) se mide si la cuenta baja con él; si no baja, el premio
+ * no aplica (0): el canje lo rechaza sin quemarlo y la vista previa y la tienda no lo ofrecen.
+ */
+function sinBajaRealEnCero(cuenta: CuentaDelPremio | null, d: Descuento): Descuento {
+  if (!cuenta || cuenta.rederivables === 0 || !('monto' in d) || d.monto <= 0 || !d.renglonPremiadoId) return d
+  const premio = {
+    id: '',
+    type: 'FIXED_AMOUNT',
+    value: d.monto,
+    amount: d.monto,
+    createdAt: new Date(),
+    reparto: nuevoRepartoDirigido(d.monto, { [d.renglonPremiadoId]: d.monto }, { espejo: false, regalo: true }),
+  }
+  return conUnaFilaMas(cuenta.renglones, cuenta.filas, premio).bajaLaCuenta ? d : { monto: 0, renglonPremiadoId: null }
 }
 
 type PremioParaCalcular = {
@@ -90,8 +131,12 @@ async function leerCuentaDelPremio(db: Prisma.TransactionClient, orderId: string
   // Las filas de CUENTA no restan: el cálculo canónico las re-reparte DESPUÉS de las dirigidas (pasos 3-4), así que no le
   // quitan lugar al premio. Restarlas hacía depender el premio del orden (cuenta de $10 antes ⇒ $95 en vez de $100). El tope
   // `min(monto, base)` del canje sigue protegiendo el total.
-  const dirigidas = (await filasDeLaOrden(db, orderId)).filter(f => leerReparto(f.reparto)?.alcance === 'DIRIGIDO')
-  return { renglones, capacidad: capacidadRestante(renglones, dirigidas) }
+  // D1 (Codex r1 #1): tampoco un % dirigido que se re-deriva dentro de su ámbito (10 % al café): sin la pieza regalada vuelve a lo suyo.
+  const filas = await filasDeLaOrden(db, orderId)
+  const seRederiva = (f: (typeof filas)[number]) => seRecalculaComoPorcentajeDeCuenta(f) || seRecalculaDentroDeSuAmbito(f)
+  const dirigidas = filas.filter(f => leerReparto(f.reparto)?.alcance === 'DIRIGIDO' && !seRederiva(f))
+  const rederivables = filas.filter(seRederiva).reduce((s, f) => s + aCentavos(f.amount), 0)
+  return { renglones, filas, capacidad: capacidadRestante(renglones, dirigidas), rederivables }
 }
 type CuentaDelPremio = Awaited<ReturnType<typeof leerCuentaDelPremio>>
 
@@ -225,8 +270,7 @@ export async function canjearPremioEnTx(
     throw new ConflictError('El premio cambió desde la vista previa: pide la vista previa otra vez.', 'STAMP_REWARD_AMOUNT_CHANGED')
   }
 
-  const base = Math.max(0, Number(order.subtotal) - Number(order.discountAmount ?? 0))
-  const calculo = await calcularDescuento(tx, venueId, order, reward, opciones.calculo ?? 'PARTES')
+  const { descuento: calculo, base } = await calcularDescuento(tx, venueId, order, reward, opciones.calculo ?? 'PARTES')
   if ('ilegible' in calculo) logger.error('Premio de sellos con partes ilegibles: no se canjea', { venueId, rewardId })
   const { discountAmount, renglonPremiadoId } = montoDelCanje(calculo, base)
   // 🔴 Codex código r1 · H2: quien canjea ya cobró (o enseñó) un monto. Si la cuenta cambió entre su cálculo y este canje, el premio
@@ -402,8 +446,8 @@ export async function vistaPreviaDelCanjeEnTx(
     const customerId = clienteDeLaCuentaParaPremio(order)
     const reward = await db.stampReward.findFirst({ where: { id: rewardId, venueId, customerId } })
     revisarPremio(reward)
-    const base = Math.max(0, Number(order.subtotal) - Number(order.discountAmount ?? 0))
-    const { discountAmount, renglonPremiadoId } = montoDelCanje(await calcularDescuento(db, venueId, order, reward, 'PARTES'), base)
+    const { descuento, base } = await calcularDescuento(db, venueId, order, reward, 'PARTES')
+    const { discountAmount, renglonPremiadoId } = montoDelCanje(descuento, base)
     return {
       ok: true,
       discountAmount,
@@ -450,10 +494,10 @@ export async function premiosEnLaCuentaEnTx(
   })
   const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { id: true, subtotal: true, discountAmount: true } })
   if (!order) return vistos
-  const base = Math.max(0, Number(order.subtotal) - Number(order.discountAmount ?? 0))
   const cuenta = premios.some(p => p.rewardType === StampRewardType.FREE_PRODUCT) ? await leerCuentaDelPremio(tx, order.id) : null
   for (const premio of premios) {
-    const calculo = descuentoDelPremio(base, premio, 'PARTES', cuenta)
+    const base = baseDelCanje(order, premio, cuenta)
+    const calculo = sinBajaRealEnCero(cuenta, descuentoDelPremio(base, premio, 'PARTES', cuenta))
     if ('ilegible' in calculo) {
       // Sólo leer: la cotización de la tienda pasa por aquí en cada carrito. El canje, que es el que de verdad se rechaza, grita con `error`.
       logger.warn('Premio de sellos con partes ilegibles: la lectura lo deja sin pieza (el canje lo rechaza)', {
