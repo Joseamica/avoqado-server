@@ -698,6 +698,65 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     ])
     expect(await cabecera(orderId)).toMatchObject({ descuento: 110, total: 90 })
   })
+  /** Un café de $100 cubierto por un 100 % de su categoría (Café), más lo que se pida en otra categoría, con la clienta y su premio. */
+  async function cafeCubiertoAlCien(otros: Array<{ precio: number }>) {
+    const tazas = await prisma.menuCategory.create({ data: { venueId, name: 'Tazas', slug: `tazas-${randomUUID()}` } })
+    const productos = await Promise.all(
+      otros.map(({ precio }) =>
+        prisma.product.create({
+          data: { venueId, categoryId: tazas.id, name: `Taza ${precio}`, sku: `D1-${randomUUID()}`, price: precio },
+        }),
+      ),
+    )
+    const { clienteId, premioId } = await clientaConPremio()
+    const suma = 100 + otros.reduce((s, o) => s + o.precio, 0)
+    const o = await crearEnTerminal(venueId, {
+      items: [
+        { productId: cafeId, quantity: 1, unitPrice: 100 },
+        ...productos.map(p => ({ productId: p.id, quantity: 1, unitPrice: Number(p.price) })),
+      ],
+      staffId,
+      taxAmount: 0,
+      subtotal: suma,
+      total: suma,
+      tip: 0,
+      customerId: clienteId,
+    } as any)
+    const cien = await prisma.discount.create({
+      data: {
+        venueId,
+        name: `100 % café ${randomUUID()}`,
+        type: 'PERCENTAGE',
+        value: 100,
+        scope: 'CATEGORY',
+        targetCategoryIds: [categoriaCafeId],
+      },
+    })
+    expect(await applyDiscountToOrder(o.id, cien.id, staffVenueId, undefined, venueId)).toMatchObject({ success: true, amount: 100 })
+    return { orderId: o.id, premioId, productos }
+  }
+  it('🔴 Codex r3 #2: el café (el más caro) ya va al 100 % por su categoría ⇒ el premio sin partes regala la taza de $80, que sí cobra', async () => {
+    const { orderId, premioId, productos } = await cafeCubiertoAlCien([{ precio: 80 }])
+    const { redeemStampReward } = await import('@/services/wallet/redeemStampReward.service')
+    // En fd5294730 elegía el café (más caro): el 100 % se re-derivaba a $0, la cuenta seguía en $80 y el canje se rechazaba.
+    await expect(redeemStampReward(venueId, orderId, premioId, { staffId })).resolves.toMatchObject({ discountAmount: 80 })
+    const taza = await renglonDe(orderId, productos[0].id)
+    expect((await filas(orderId)).find(f => f.name === 'Café gratis')?.reparto).toMatchObject({ renglones: { [taza.id]: 8000 } })
+    expect(await cabecera(orderId)).toMatchObject({ subtotal: 180, descuento: 180, total: 0 })
+  })
+  it('🔴 Codex r3 #5: con todo ya en $0 (sólo el café, al 100 %), el premio no se ofrece (la tienda) ni se quema (el canje)', async () => {
+    const { orderId, premioId } = await cafeCubiertoAlCien([])
+    const { premiosEnLaCuentaEnTx, redeemStampReward } = await import('@/services/wallet/redeemStampReward.service')
+    // En fd5294730 la lectura sumaba de vuelta el 100 % y ofrecía «$100»; al tocarlo, el canje lo rechazaba.
+    expect((await premiosEnLaCuentaEnTx(prisma, venueId, orderId, [premioId])).get(premioId)).toMatchObject({ monto: 0, renglonId: null })
+    await expect(redeemStampReward(venueId, orderId, premioId, { staffId })).rejects.toThrow(
+      'Esta cuenta no tiene nada sobre lo que aplicar el premio.',
+    )
+    expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: premioId } })).toMatchObject({
+      status: 'PENDING',
+      orderDiscountId: null,
+    })
+  })
   it('🔴 el caso del founder (Mesas): Churros $70 + Pay $70, el premio regala el Pay y luego 10 % ⇒ el 10 % es $7 y la cuenta cobra $63 (hoy $14 y $56)', async () => {
     const { orderId, canjear, diez } = await dosCafesConPremio(70)
     await canjear()

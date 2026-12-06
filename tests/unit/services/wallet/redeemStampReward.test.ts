@@ -7,6 +7,7 @@ import {
   canjearPremioEnTx,
   premiosEnLaCuentaEnTx,
   redeemStampReward,
+  vistaPreviaDelCanje,
   vistaPreviaDelCanjeEnTx,
 } from '../../../../src/services/wallet/redeemStampReward.service'
 import { prismaMock } from '../../../__helpers__/setup'
@@ -93,6 +94,23 @@ describe('redeemStampReward', () => {
       expect.objectContaining({ where: expect.objectContaining({ id: 'rw1', status: 'PENDING', updatedAt: PREMIO_MONTO.updatedAt }) }),
     )
     expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
+  })
+
+  // D1 (Codex r3 #7): entre la lectura de las guardas y el simulacro, una devolución cancela el premio y una compra lo reactiva con el
+  // mismo id. La vista previa enseñaba la pieza y la baja nuevas con el nombre y la versión viejos, y confirmar daba «el premio cambió».
+  it('Codex r3 #7: la vista previa devuelve la versión del premio que leyó su simulacro, la misma de su pieza y su baja', async () => {
+    const nueva = { ...PREMIO_MONTO, rewardValue: 60, rewardLabel: '$60 de descuento', updatedAt: new Date('2026-10-21T18:05:00.000Z') }
+    prismaMock.stampReward.findFirst.mockResolvedValueOnce(PREMIO_MONTO as any).mockResolvedValue(nueva as any)
+    ;(recalculateOrderTotals as jest.Mock).mockResolvedValueOnce({ subtotal: 250, discountAmount: 60, total: 190 })
+
+    const vista = await vistaPreviaDelCanje('v1', 'o1', 'rw1')
+
+    expect(vista).toMatchObject({
+      ok: true,
+      discountAmount: 60,
+      baja: 60,
+      reward: { rewardLabel: '$60 de descuento', updatedAt: nueva.updatedAt },
+    })
   })
 
   // D4 (21-oct, Codex D3-r5 #2): el canje escribía el premio DOS veces (quemar y luego ligar el descuento). Postgres vuelve a
@@ -480,15 +498,21 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
       expect(r.discountAmount).toBe(45)
     })
 
-    it('🔴 Codex r2 #2 (dirección A): la baja se mide con el recálculo REAL; si la cuenta no baja (un 100 % ya la cubría), el canje lanza y su transacción lo deshace', async () => {
+    it('🔴 Codex r2 #2 (dirección A): un 100 % de cuenta ya deja todo en $0: ninguna pieza baja la cuenta y el premio no se quema (Codex r3 #5)', async () => {
       conFilas([pctDeCuenta(100, 195)], 195)
-      // El recálculo real: el 100 % se re-deriva sin el café ($150) y el premio pone $45: la cuenta sigue en $0.
-      ;(recalculateOrderTotals as jest.Mock).mockResolvedValueOnce({ subtotal: 195, discountAmount: 195, total: 0 })
+      await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toThrow(/nada sobre lo que aplicar/)
+      expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('🔴 Codex r2 #2 (dirección A): la baja se mide con el recálculo REAL; si la cuenta no baja, el canje lanza y su transacción lo deshace', async () => {
+      // El 100 % nació en $150 (la pieza todavía cobra según lo guardado), pero el recálculo real dice que la cuenta no bajó.
+      conFilas([pctDeCuenta(100, 150)], 150)
+      ;(recalculateOrderTotals as jest.Mock).mockResolvedValueOnce({ subtotal: 195, discountAmount: 150, total: 45 })
       await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toThrow(/nada sobre lo que aplicar/)
       expect(recalculateOrderTotals).toHaveBeenCalled()
     })
 
-    it('control — un fijo de $150 + 25 % que ya dejan la cuenta en $0: tampoco se quema (antes lo atajaba la predicción; ahora, el recálculo real)', async () => {
+    it('control — un fijo de $150 + 25 % que ya dejan la cuenta en $0: tampoco se quema (ninguna pieza cobra tras todas las filas)', async () => {
       prismaMock.orderDiscount.findMany.mockResolvedValue([
         { ...pctDeCuenta(25, 50), id: 'od-25' },
         {
@@ -504,8 +528,8 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
       ] as any)
       prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 195, total: 0, discountAmount: 195 } as any)
       prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
-      ;(recalculateOrderTotals as jest.Mock).mockResolvedValueOnce({ subtotal: 195, discountAmount: 195, total: 0 })
       await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toThrow(/nada sobre lo que aplicar/)
+      expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
     })
 
     it('Codex r2 #8 (dirección A): la baja que ató la vista previa se compara con la del recálculo real; otra ⇒ 409', async () => {

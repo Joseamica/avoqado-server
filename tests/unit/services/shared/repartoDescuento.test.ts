@@ -429,6 +429,36 @@ describe('🔴 D1 (hz:6d7988af) — la base de un % tampoco cuenta la pieza que 
     expect(Object.values(renglonesDe(m, 'cta') ?? {}).reduce((x, y) => x + y, 0)).toBe(1000)
   })
 
+  it('🔴 Codex r3 #1: fijo $95 + 10 % de categoría + premio en dos cafés de $100 ⇒ el 10 % guarda los $5 que caben (no $10) y el reparto queda completo', () => {
+    const ambito = { productos: [], categorias: ['c1'] }
+    const cafes = rp('c', 200, 'pc', 'c1')
+    const pan = rp('p', 100, 'pp', 'c2')
+    const jugo = rp('j', 100, 'pj', 'c3')
+    const fijo = fila('fijo', 95, nuevoRepartoDirigido(95, { c: 95 }, { espejo: false }), { discountId: 'cat-95', createdAt: t(1) })
+    const cat = pct('cat', 10, 20, 2, nuevoRepartoDirigido(20, { c: 200 }, { espejo: false, ambito }))
+    const filas = [fijo, cat, premio('premio', 100, 'c', 3)]
+    const res = importesDeLasFilas([cafes, pan, jugo], filas)
+    // En fd5294730 el 10 % re-derivaba $10 sobre los $100 que el premio deja, pero en los cafés sólo quedaban $5: la cuenta cobraba $195.
+    expect(res.montosRederivados.get('cat')).toBe(5)
+    expect(res.descuento).toBe(200)
+    const m = repartosDeLaOrden(
+      [cafes, pan, jugo],
+      filas.map(f => (res.montosRederivados.has(f.id) ? { ...f, amount: res.montosRederivados.get(f.id)! } : f)),
+      { rederivadas: new Set(res.montosRederivados.keys()) },
+    )
+    expect(renglonesDe(m, 'premio')).toEqual({ c: 10000 })
+    expect(renglonesDe(m, 'fijo')).toEqual({ c: 9500 })
+    expect(renglonesDe(m, 'cat')).toEqual({ c: 500 })
+  })
+  it('control — sin el fijo, el 10 % de categoría cabe entero: $10', () => {
+    const ambito = { productos: [], categorias: ['c1'] }
+    const cafes = rp('c', 200, 'pc', 'c1')
+    const cat = pct('cat', 10, 20, 2, nuevoRepartoDirigido(20, { c: 200 }, { espejo: false, ambito }))
+    expect(importesDeLasFilas([cafes, rp('p', 100, 'pp', 'c2')], [cat, premio('premio', 100, 'c', 3)]).montosRederivados.get('cat')).toBe(
+      10,
+    )
+  })
+
   it('regaladoPorRenglon sin premio en la cuenta = sólo R8 (lo de siempre)', () => {
     const cortesia = rp('k', 50, 'pk', 'c1', { isCortesia: true })
     expect(regaladoPorRenglon([platillo, cortesia], [pct('cta', 10, 5, 1)])).toEqual(new Map([['k', 5000]]))

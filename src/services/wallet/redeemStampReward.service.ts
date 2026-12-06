@@ -124,8 +124,9 @@ async function leerCuentaDelPremio(db: Prisma.TransactionClient, orderId: string
       renglones,
       dirigidas.filter(f => !seRederiva(f)),
     ),
-    // D1 (dirección A, Codex r2 #3): lo que cada renglón cobra HOY con todo lo dirigido; sólo decide QUÉ pieza (la que sí baja la cuenta).
-    cobra: capacidadRestante(renglones, dirigidas),
+    // D1 (dirección A, Codex r2 #3 y r3 #2): lo que cada renglón cobra HOY tras TODAS las filas (también las de cuenta: un 100 % de cuenta
+    // deja en $0 lo que no es combo); sólo decide QUÉ pieza (la que sí baja la cuenta). Una pieza que ya no cobra nada no se regala.
+    cobra: capacidadRestante(renglones, filas),
     rederivables,
   }
 }
@@ -180,17 +181,22 @@ function descuentoDelPremio(
         })),
       )
       if (faltantes.length > 0) return { faltante: textoDeFaltantes(partes, faltantes) }
+      // D1 (Codex r3 #5): la pieza está, pero otra rebaja ya la deja en $0: no baja la cuenta, así que no se ofrece ni se quema.
+      if (piezas.every(p => (cobra.get(p.renglonId) ?? 0) <= 0)) return { monto: 0, renglonPremiadoId: null }
       // ponytail: UNA parte (fase 1), así que todo el monto cae en su renglón; el combo (fase 2) tiene que dirigir por pieza.
       return { monto: totalCents / 100, renglonPremiadoId: piezas[0]?.renglonId ?? null }
     }
 
+    // D1 (Codex r3 #2): como `elegirPiezas`, gana la pieza que más BAJA la cuenta (lo que todavía cobra tras todas las filas), no la
+    // que más vale: un café cubierto por un 100 % de su categoría no baja nada; la taza de $80 sí.
     const [elegido] = renglones
       .map(r => {
         const precio = aCentavos(r.unitPrice)
-        return { id: r.id, precio, premio: Math.min(precio, capacidad.get(r.id) ?? 0) }
+        const premio = Math.min(precio, capacidad.get(r.id) ?? 0)
+        return { id: r.id, precio, premio, baja: Math.min(premio, cobra.get(r.id) ?? 0) }
       })
-      .filter(c => c.premio > 0)
-      .sort((a, b) => b.premio - a.premio || b.precio - a.precio || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .filter(c => c.baja > 0)
+      .sort((a, b) => b.baja - a.baja || b.premio - a.premio || b.precio - a.precio || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     // Sin renglón que todavía cobre, 0: la guarda del canje rechaza y el premio NO se quema.
     return { monto: elegido ? elegido.premio / 100 : 0, renglonPremiadoId: elegido?.id ?? null }
   }
@@ -492,7 +498,9 @@ export async function vistaPreviaDelCanjeEnTx(
 
 /** Señal interna del simulacro de `vistaPreviaDelCanje`: lleva lo que hizo el canje y deshace su transacción. */
 class SimulacroDelCanje extends Error {
-  constructor(readonly hecho: { discountAmount: number; baja: number; renglonPremiadoId: string | null }) {
+  constructor(
+    readonly hecho: Pick<Awaited<ReturnType<typeof canjearPremioEnTx>>, 'reward' | 'discountAmount' | 'baja' | 'renglonPremiadoId'>,
+  ) {
     super('simulacro del canje')
   }
 }
@@ -519,8 +527,9 @@ export async function vistaPreviaDelCanje(
     )
   } catch (error) {
     if (error instanceof SimulacroDelCanje) {
-      const { discountAmount, baja, renglonPremiadoId } = error.hecho
-      return { ...vista, discountAmount, renglonPremiadoId, baja }
+      // Codex r3 #7: la versión del premio (nombre, `updatedAt`) es la que leyó ESTE simulacro, la misma de su pieza y su baja.
+      const { reward, discountAmount, baja, renglonPremiadoId } = error.hecho
+      return { ...vista, reward, discountAmount, renglonPremiadoId, baja }
     }
     if (error instanceof AppError && error.statusCode < 500) return { ok: false, error: error.message }
     throw error

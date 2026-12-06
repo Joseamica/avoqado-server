@@ -406,6 +406,24 @@ export function importesDeLasFilas(
     montosRederivados.set(fila.id, monto)
     descuento += monto
   }
+  // D1 (Codex r3 #1): un % dirigido re-derivado nunca guarda más de lo que cabe en SU ámbito después de lo que se sirve antes (el
+  // premio, un fijo dirigido): fijo $95 + premio $100 en dos cafés de $100 dejan $5, y el 10 % no puede guardar $10 (el CFDI rechaza
+  // un reparto incompleto). Las dirigidas se sirven antes que las de cuenta, así que esto no depende de las filas de cuenta.
+  const dirigidas = filas.filter(f => montosRederivados.has(f.id) && seRecalculaDentroDeSuAmbito(f))
+  if (dirigidas.length > 0) {
+    const { finales } = calcular(
+      renglones,
+      filas.map(f => (montosRederivados.has(f.id) ? { ...f, amount: montosRederivados.get(f.id)! } : f)),
+      { rederivadas: new Set(montosRederivados.keys()) },
+    )
+    for (const fila of dirigidas) {
+      const cabe = Object.values(finales.get(fila.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
+      const cents = aCentavos(montosRederivados.get(fila.id))
+      if (cabe >= cents) continue
+      montosRederivados.set(fila.id, cabe / 100)
+      descuento -= (cents - cabe) / 100
+    }
+  }
   let exceso =
     filas.reduce((s, f) => s + aCentavos(montosRederivados.get(f.id) ?? f.amount), 0) -
     renglones.reduce((s, x) => s + aCentavos(x.total), 0)
