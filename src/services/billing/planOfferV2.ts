@@ -326,15 +326,24 @@ export function vistaDelPlanV2(definition: CualquierDefinicion, planId: string, 
  * El tier de lo que el negocio paga (`origin.tier`, p. ej. el contrato híbrido que cobra) gana sobre `planTier`, que puede venir de
  * una fila clásica ya apagada que la entrega conserva (Codex código r2 #4); sin fila de plan, también es ese (Codex código r1 #9).
  * Con `origin.kind: 'NONE'` nada cobra ni da acceso (una cortesía, demo o prueba vigente es `COMP` y conserva su tier): el plan es
- * Gratis, aunque `planTier` siga contando la fila de un Pro ya cancelado (Codex código r3 #3). Sin `origin` ni plan, `planId: null`.
+ * Gratis, aunque `planTier` siga contando la fila de un Pro ya cancelado (Codex código r3 #3); salvo un negocio grandfathered o con el
+ * Básico contratado (la misma regla que la oferta del Básico en `planState.service.ts`): ninguno está en Gratis y el lector de
+ * `origin` no ve el Básico, así que `planId: null` (Codex código r4, E10). Sin `origin` ni plan, `planId: null`.
  */
 export function conElPlanDeLaV2<
-  T extends { planTier: string | null; planName: string | null; origin?: { kind?: string; tier: string | null } | null },
+  T extends {
+    planTier: string | null
+    planName: string | null
+    origin?: { kind?: string; tier: string | null } | null
+    grandfathered?: boolean
+    basicPlan?: unknown
+  },
 >(estado: T, vigente: { definition: CualquierDefinicion } | null): T & { planId?: string | null } {
   const definition = vigente?.definition
   if (definition?.schemaVersion !== 2) return estado
-  const id =
-    estado.origin?.kind === 'NONE' ? 'FREE' : (estado.origin?.tier ?? (estado.planTier === 'GRATIS' ? 'FREE' : estado.planTier) ?? null)
+  const nadaCobra = estado.origin?.kind === 'NONE'
+  if (nadaCobra && (estado.grandfathered || estado.basicPlan)) return { ...estado, planId: null }
+  const id = nadaCobra ? 'FREE' : (estado.origin?.tier ?? (estado.planTier === 'GRATIS' ? 'FREE' : estado.planTier) ?? null)
   if (!id) return { ...estado, planId: null }
   return { ...estado, planId: id, planName: definition.planes.find(p => p.id === id)?.displayName ?? estado.planName }
 }

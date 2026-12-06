@@ -7,7 +7,7 @@ import { grantedCapabilityCodes, hasCapabilityGrant, venuesWithCapabilityGrant }
 import { esperarTodas } from '@/services/customer-display/pollWork' // PURO y sin imports: no arrastra nada
 import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from './ventanaDeAcceso'
 import { repartosPublicados } from './repartosDeLaOferta'
-import { nombresDeLosPlanes, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
+import { nombresYVigenteV2 } from '@/services/billing/nombresDeLosPlanes'
 import { vistaDelPlanV2 } from '@/services/billing/planOfferV2'
 import {
   PAID_PLAN_TIER_CODES,
@@ -390,12 +390,11 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
       select: { planTier: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     }),
-    nombresDeLosPlanes(),
-    vigenteV2ParaMostrar(),
+    // Una sola lectura de la oferta para los nombres y la v2 (Codex r4 #1): con la v1, las mismas lecturas que antes.
+    nombresYVigenteV2(),
   ] as const
-  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, planNames, v2] = await (o.esperarTodasLasRamas
-    ? esperarTodas(ramas)
-    : Promise.all(ramas))
+  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, { nombres: planNames, v2 }] =
+    await (o.esperarTodasLasRamas ? esperarTodas(ramas) : Promise.all(ramas))
   const legacyTier = tierMasAlto(plan.legacy)
   const grandfathered = resolveGrandfathered(venue)
   const exempt = grandfathered || (venue != null && (DEMO_VENUE_STATUSES as readonly string[]).includes(venue.status as string))

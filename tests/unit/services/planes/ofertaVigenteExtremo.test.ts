@@ -100,6 +100,24 @@ describe('A7 · data.plan con una v2 vigente (campos opcionales, nunca se quita 
     expect(info.planFeaturePlans!.RESERVATIONS).toBe('BASICO_2')
   })
 
+  it('r4 #1: con la v1 del editor lee el puntero de la oferta UNA vez, como en la base (el poll del POS no espera otra lectura)', async () => {
+    for (const o of [{}, { esperarTodasLasRamas: true }]) {
+      pointer.mockClear()
+      await getVenuePlanInfo('venue-x', o)
+      expect(pointer).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('r4 #1: con una v2 también UNA lectura, y los nombres y la escalera salen de esa misma lectura', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[0].displayName = 'Inicial'
+    pointer.mockClear().mockResolvedValueOnce(punteroA('ver_v4', 4, d))
+    const info = await getVenuePlanInfo('venue-x')
+    expect(pointer).toHaveBeenCalledTimes(1)
+    expect(info.planNames!.FREE).toBe('Inicial')
+    expect(info.planName).toBe('Inicial')
+  })
+
   it('si la oferta no se puede leer, data.plan sale como hoy (sin los campos nuevos) y no truena', async () => {
     pointer.mockRejectedValue(new Error('base caída'))
     const info = await getVenuePlanInfo('venue-x')

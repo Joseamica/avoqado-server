@@ -479,6 +479,39 @@ describe('A7 · PlanState con una v2 vigente (lo pone quien ya leyó la oferta: 
       expect(conElPlanDeLaV2(estado, null)).toEqual(estado)
     })
 
+    // Codex código r4 (E10): grandfathered o con el Básico contratado no están en Gratis (la misma regla que la oferta del Básico).
+    it('🔴 r4: grandfathered sin fila de plan + v2 → planId null y planName sin tocar', async () => {
+      prismaMock.venue.findUnique.mockResolvedValue({ id: 'venue_1', stripeCustomerId: 'cus_1', seatCapExempt: true })
+      prismaMock.venueFeature.findMany.mockResolvedValue([])
+      const estado = await getPlanState('venue_1')
+      expect(estado).toMatchObject({ grandfathered: true, origin: { kind: 'NONE' }, planName: null })
+      expect(conElPlanDeLaV2(estado, v2())).toMatchObject({ planId: null, planName: null })
+      expect(conElPlanDeLaV2(estado, { definition: definicionDePrueba() })).toEqual(estado)
+      expect(conElPlanDeLaV2(estado, null)).toEqual(estado)
+    })
+
+    it('🔴 r4: el Básico vigente sin fila de plan + v2 → planId null y planName sin tocar', async () => {
+      prismaMock.venueFeature.findMany.mockResolvedValue([])
+      prismaMock.hybridContract.findFirst.mockImplementation(async ({ where }: any) =>
+        where.publication
+          ? {
+              publication: { name: 'Plan Básico', definition: { kind: 'FEATURES', basicPlan: true, terms: { price: 499 } } },
+              grants: [{ id: 'g' }],
+            }
+          : null,
+      )
+      const estado = await getPlanState('venue_1')
+      expect(estado).toMatchObject({ origin: { kind: 'NONE' }, basicPlan: { active: true }, planName: null })
+      expect(conElPlanDeLaV2(estado, v2())).toMatchObject({ planId: null, planName: null })
+      expect(conElPlanDeLaV2(estado, { definition: definicionDePrueba() })).toEqual(estado)
+      expect(conElPlanDeLaV2(estado, null)).toEqual(estado)
+    })
+
+    it('r4: lo que cobra sigue ganando aunque el negocio sea grandfathered (el arreglo sólo toca «nada cobra»)', () => {
+      const estado = { planTier: 'PRO', planName: 'Plan Avoqado Pro', grandfathered: true, origin: { kind: 'CLASSIC', tier: 'PRO' } }
+      expect(conElPlanDeLaV2(estado, v2())).toMatchObject({ planId: 'PRO', planName: 'Pro Max' })
+    })
+
     it('una cortesía vigente (COMP) conserva su tier: da acceso de verdad', async () => {
       prismaMock.venueFeature.findMany.mockResolvedValue([
         planProFeature({ stripeSubscriptionId: null, endDate: new Date(Date.now() + 10 * DAY_MS) }),
