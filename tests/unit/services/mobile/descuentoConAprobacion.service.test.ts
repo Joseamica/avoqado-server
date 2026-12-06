@@ -1080,6 +1080,36 @@ describe('D6 · B v2 (Codex B r2 #3): Mesas — el gerente que autorizó tiene q
   })
 })
 
+describe('D21 · Mesas (Codex D13 r6 #1): el PIN de «Aplicar descuentos en TPV» sólo firma el descuento que lo pidió', () => {
+  // La ruta acredita D4 si CUALQUIER descuento del cuerpo pide aprobación; el escritor sólo lo usa como firma si ESE descuento la pide.
+  it('🔴 una cortesía del catálogo (con permiso propio) no queda firmada por el gerente del PIN de otro descuento, ni se rechaza si ya no está', async () => {
+    const db = baseEnMemoria()
+    catalogo['desc-cortesia'] = { ...catalogo[LIBRE], id: 'desc-cortesia', name: 'Cortesía', type: 'COMP', value: 100 }
+    try {
+      const cuenta = await cuentaAbierta(db)
+      prismaMock.staffVenue.findMany.mockImplementation(async ({ where }: any) =>
+        (where.id.in as string[]).filter(id => id !== 'sv-otro-gerente').map(id => ({ id })),
+      )
+      await applyOrderDiscount(VENUE, cuenta.id, 'desc-cortesia', 'sesion-1', true, { porPin: 'sv-otro-gerente' })
+      const [fila] = cuenta.filas()
+      expect(fila).toMatchObject({ discountId: 'desc-cortesia', appliedById: 'sv-sesion-1' })
+      expect(fila.authorizedById ?? null).toBeNull()
+    } finally {
+      delete catalogo['desc-cortesia']
+    }
+  })
+
+  it('🔴 un descuento sin «Requiere aprobación» tampoco: la firma es la de SU PIN (autorizadoPor), nunca la de D4', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, { porPin: 'sv-otro-gerente' }, {}, { autorizadoPor: 'sv-gerente' })
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: LIBRE, authorizedById: 'sv-gerente' })])
+    const otra = await cuentaAbierta(db)
+    await applyOrderDiscount(VENUE, otra.id, LIBRE, 'sesion-1', false, { porPin: 'sv-otro-gerente' })
+    expect(otra.filas()[0].authorizedById ?? null).toBeNull()
+  })
+})
+
 describe('D21 · el PIN del descuento de cuenta vale para ESE carrito y ESE valor (hz:a3cf9914:D21)', () => {
   const CARRITO = '6f1c2a8e-1234-4abc-9def-0123456789ab'
   const OTRO_CARRITO = '0a0a0a0a-1234-4abc-9def-0123456789ab'

@@ -4,6 +4,7 @@
  */
 import type { NextFunction, Request, Response } from 'express'
 import {
+  checkAprobacionDelDescuento,
   checkCortesiaEnDescuento,
   checkDescuentoDeMesa,
   conCortesiaSiRegala,
@@ -237,6 +238,38 @@ describe('D6 (hz:1d10e3f9:D6): el descuento del catálogo de una MESA pide disco
     ;(checkPermission as jest.Mock).mockClear()
     await correr(req)
     expect(checkPermission).toHaveBeenCalledWith('discounts:apply')
+  })
+
+  describe('D21 (Codex D13 r6 #1): la aprobación de D4 sólo cubre ESE descuento', () => {
+    // `disc-aprob` pide aprobación; `disc-10` no. Las consultas de D4 (OR de ids) y de esta guardia (id) se contestan igual.
+    const conAprobacion = async (body: Record<string, unknown>) => {
+      findFirst.mockImplementation(async ({ where }: any) => {
+        if (where.requiresApproval !== true) return null
+        const ids: string[] = where.id ? [where.id] : (where.OR ?? []).flatMap((o: any) => o.id?.in ?? [])
+        return ids.includes('disc-aprob') ? { id: 'disc-aprob' } : null
+      })
+      mockPinConsumido = 'sv-gerente-d4'
+      const req = request(body)
+      const res: any = { status: jest.fn(() => res), json: jest.fn(() => res) }
+      await checkAprobacionDelDescuento(req, res, jest.fn())
+      mockPinConsumido = undefined
+      ;(checkPermission as jest.Mock).mockClear()
+      return req
+    }
+
+    it('🔴 la aprobación de OTRO descuento del cuerpo no cubre éste: pide discounts:apply', async () => {
+      const req = await conAprobacion({ discountId: 'disc-10', descuentoDelCliente: { discountId: 'disc-aprob' } })
+      const { next } = await correr(req)
+      expect(checkPermission).toHaveBeenCalledWith('discounts:apply')
+      expect(next).toHaveBeenCalledWith()
+    })
+
+    it('la de ESE mismo descuento sí: no pide un segundo PIN', async () => {
+      const req = await conAprobacion({ discountId: 'disc-aprob' })
+      const { next } = await correr(req)
+      expect(checkPermission).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledWith()
+    })
   })
 
   describe('apps viejas en Mesas: el PIN que ya pagó «Editar órdenes» en esta petición', () => {

@@ -165,17 +165,26 @@ export async function conPermisoDelDescuentoDeCuenta<T>(
 export const checkDescuentoDeMesa = Object.assign(
   async (req: Request, res: Response, next: NextFunction) => {
     descuentosDeCuenta.delete(req)
-    if (aprobacionDelDescuento(req)) return next()
     const venueId = req.params.venueId
     const userId = req.authContext?.userId
     // Codex r4 #4: la cortesía sólo cubre lo que de verdad regala: el del catálogo por id si ESE es COMP (el escritor aplica el del
     // id aunque el cuerpo diga `type: COMP`); sin id, el manual `type: COMP`.
     try {
       const discountId = req.body?.discountId
-      const regala =
-        typeof discountId === 'string' && discountId.length > 0
-          ? await traeDescuentoDeCortesia(venueId, { orderDiscountId: discountId }, [])
-          : req.body?.type === DiscountType.COMP
+      const conId = typeof discountId === 'string' && discountId.length > 0
+      // D21 (Codex D13 r6 #1): D4 acredita si CUALQUIER descuento del cuerpo pide aprobación; sólo cubre éste si ESE la pide.
+      if (
+        aprobacionDelDescuento(req) &&
+        conId &&
+        (await prisma.discount.findFirst({
+          where: { id: discountId, venueId, requiresApproval: true, type: { not: DiscountType.COMP } },
+          select: { id: true },
+        }))
+      )
+        return next()
+      const regala = conId
+        ? await traeDescuentoDeCortesia(venueId, { orderDiscountId: discountId }, [])
+        : req.body?.type === DiscountType.COMP
       if (regala && tieneCortesiaAutorizada(req)) return next()
     } catch (error) {
       return next(error)
