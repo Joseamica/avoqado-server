@@ -442,7 +442,7 @@ export async function resolveTenderForCharge(
   // el aislamiento en la FRONTERA del efecto, no sólo en el esquema.
   const tender = await tx.venueTenderType.findFirst({
     where: { id: tenderTypeId, venueId },
-    select: { id: true, baseMethod: true, active: true, revision: true, name: true, systemKind: true },
+    select: { id: true, baseMethod: true, active: true, showOnPos: true, revision: true, name: true, systemKind: true },
   })
   if (!tender) throw new NotFoundError('Tipo de pago no encontrado en este negocio.')
   // Cambio de producto (spec 2026-10-20 §6.2): el crédito de cambio nunca es un medio de cobro; la operación de Cambio lo resuelve
@@ -472,6 +472,14 @@ export async function resolveTenderForCharge(
   // efecto en el siguiente cobro, no cuando al POS se le ocurra refrescar.
   if (mode === 'online' && !tender.active) {
     throw new BadRequestError(`El tipo de pago "${tender.name}" está desactivado. Refresca los tipos de pago en el punto de venta.`)
+  }
+  // hz:8ad87344:D2 (founder: «a»): esconderlo del punto de venta no sube la revisión, así que un POS con la lista vieja lo seguía
+  // registrando. Todo cobro en vivo que llega aquí lo manda el POS (Cobrar, el Cambio; la terminal no acepta tipos y el panel no
+  // pasa por aquí); la venta sin red ya ocurrió y se honra, como con `active`.
+  if (mode === 'online' && tender.showOnPos === false) {
+    throw new BadRequestError(
+      `El tipo de pago "${tender.name}" ya no está disponible en el punto de venta. Refresca los tipos de pago y elige otro.`,
+    )
   }
 
   // 🔴 Y aceptaba CUALQUIER revisión existente: un POS rancio (o alterado) podía cobrar

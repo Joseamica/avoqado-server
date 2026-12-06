@@ -1097,10 +1097,10 @@
       "cantidad": 1,
       "nota": "F12 4b: «Ya llegó» convierte el pedido guardado en el folio normal (llave guardado:<id> → admisión → FOR UPDATE del guardado) y canjea por crearCuentaEnTx, con los candados de la creación de la tienda. Lo de afuera (cierre en $0, Wallet) sale de su retorno, después del commit. 4c2: después del canje revisa la ficha (fichaSirve, FOR SHARE de Customer: Discount → Customer, como el escritor de hoy); si no sirve y no quedan beneficios elegidos, la misma apertura se repite una vez sin ficha."
     },
-    "src/services/online-ordering/alLlegar/yaLlego.service.ts#releerBajoCandado": {
-      "etiqueta": "releerBajoCandado",
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#cerrarSinConvertir": {
+      "etiqueta": "cerrarSinConvertir",
       "cantidad": 1,
-      "nota": "F12 4b: antes de devolver un desenlace de error relee el guardado bajo los mismos candados y en el mismo orden (si ya llegó, gana YA_LLEGO). Sólo lee."
+      "nota": "Rumbo A (reemplaza a releerBajoCandado): «cóbralo como venta nueva» con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado). Si ya no espera, contesta lo que le pasó sin escribir; si sigue vivo, lo cierra (status CANCELADO, cerradoAt, desenlaceDeCierre) y escribe su ActivityLog con el mismo tx. Nada con el prisma global dentro. Ninguna tabla protegida."
     },
     "src/services/online-ordering/alLlegar/yaLlego.service.ts#cambioDeTotal": {
       "etiqueta": "cambioDeTotal",

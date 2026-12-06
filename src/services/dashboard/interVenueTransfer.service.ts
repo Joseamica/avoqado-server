@@ -15,7 +15,8 @@ import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
+import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
+import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costRecalculationTrigger.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import {
   allocateDispatchFIFO,
@@ -445,9 +446,11 @@ export async function dispatchInterVenueTransfer(
       for (const item of transfer.items) {
         const dispatchItem = dispatchItems.get(item.id)
         if (!dispatchItem) throw new AppError('La salida contiene un insumo ajeno al traslado', 400)
-        const quantity = new Decimal(dispatchItem.quantity)
+        // Las columnas guardan 3 decimales: la salida se redondea igual que la recepción, para que el kardex del origen y lo que
+        // recibe el destino usen la MISMA cantidad (D41 r3 #6: 0.0015 kg sacaba $90 y el destino recibía 0.002 kg por $120).
+        const quantity = new Decimal(dispatchItem.quantity).toDecimalPlaces(3)
+        if (!quantity.greaterThan(0)) throw new AppError('La cantidad enviada debe ser de al menos 0.001', 400)
         assertTransferQuantities({ requested: item.quantityRequested, dispatched: quantity, received: 0, varianceResolved: 0 })
-        if (!quantity.greaterThan(0)) throw new AppError('Cada cantidad enviada debe ser mayor que cero', 400)
         if (quantity.lessThan(item.quantityRequested) && !dispatchItem.shortfallReason?.trim()) {
           throw new AppError('Indica el motivo de la cantidad no despachada', 400)
         }
@@ -562,15 +565,16 @@ export async function receiveInterVenueTransfer(
   await assertTransferContextFeatureAccess(destinationVenueId, transferId, 'destination')
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
   // El cuerpo se puede repetir (40001, 55P03, 40P01): lo que se usa afuera sale de su RETORNO, nunca de una variable de afuera.
-  const replayed = await withSerializableRetry(
-    async tx => {
+  // `null` = una repetición de la misma recepción; si no, los insumos del destino cuyo costo se movió.
+  const insumosRecibidos = await withSerializableRetry(
+    async (tx): Promise<string[] | null> => {
       await lockTransfer(tx, transferId)
       const prior = await tx.interVenueTransferReceipt.findUnique({
         where: { transferId_idempotencyKey: { transferId, idempotencyKey: input.idempotencyKey } },
       })
       if (prior) {
         if (prior.requestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra recepción', 409)
-        return true
+        return null
       }
 
       const transfer = await tx.interVenueTransfer.findFirst({
@@ -624,13 +628,16 @@ export async function receiveInterVenueTransfer(
         },
       })
       const inputIds = new Set<string>()
+      const insumosConCostoNuevo = new Set<string>()
 
       for (const receivedItem of input.items) {
         if (inputIds.has(receivedItem.itemId)) throw new AppError('No se puede repetir un insumo en la recepción', 400)
         inputIds.add(receivedItem.itemId)
         const item = transfer.items.find(candidate => candidate.id === receivedItem.itemId)
         if (!item) throw new AppError('La recepción contiene un insumo ajeno al traslado', 400)
-        const quantity = new Decimal(receivedItem.quantity)
+        // La existencia se guarda con 3 decimales: lo recibido se mide igual, o el costo promediaría algo que no entró (Codex r3 #6).
+        const quantity = new Decimal(receivedItem.quantity).toDecimalPlaces(3)
+        if (!quantity.greaterThan(0)) throw new AppError('La cantidad recibida debe ser de al menos 0.001', 400)
         const resolvedInTransit = item.varianceLines
           .filter(line => line.reason !== InterVenueTransferVarianceReason.NOT_DISPATCHED)
           .reduce((sum, line) => sum.add(line.quantity), new Decimal(0))
@@ -640,12 +647,15 @@ export async function receiveInterVenueTransfer(
         let stock = previousMaterialStock
         // D14: el valor de lo recibido que QUEDÓ disponible (lo que pagó la deuda de un saldo negativo ya salió en una venta).
         let valorQueQueda = new Decimal(0)
+        // Lo que queda disponible de lotes a $0 (regalo del proveedor): suma existencia pero no entra al promedio, como la compra a $0.
+        let sinCostoQueQueda = new Decimal(0)
         let latestCostPerUnit = new Decimal(destinationRawMaterial.costPerUnit)
 
         for (const receiptLine of receiptLines) {
           const allocation = item.allocations.find(candidate => candidate.id === receiptLine.allocationId)!
           const previousStock = stock
-          latestCostPerUnit = allocation.costPerUnit
+          const loteConCosto = new Decimal(allocation.costPerUnit).greaterThan(0)
+          if (loteConCosto) latestCostPerUnit = allocation.costPerUnit
           let destinationBatchId = allocation.destinationBatchId
           // Lote destino RETENIDO o CADUCADO (hz:a66e7173:D2): lo recibido se queda con él, fuera de la venta.
           let fueraDeLaVenta: { batchNumber: string; estado: 'retenido' | 'caducado' } | null = null
@@ -676,6 +686,7 @@ export async function receiveInterVenueTransfer(
             // es el saldo bajo el candado de `lockRawMaterial`, antes de esta línea; el saldo se sube al final como siempre.
             const { quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, receiptLine.quantity)
             valorQueQueda = valorQueQueda.add(quedaEnLote.mul(allocation.costPerUnit))
+            if (!loteConCosto) sinCostoQueQueda = sinCostoQueQueda.add(quedaEnLote)
             if (destinationBatchId) {
               await tx.stockBatch.update({
                 where: { id: destinationBatchId },
@@ -753,20 +764,24 @@ export async function receiveInterVenueTransfer(
           }
         }
 
-        // D14: el promedio es el de lo que hay en los lotes. Un saldo negativo antes de recibir no tiene valor (lo recibido que lo
-        // cubrió ya salió en una venta): sin esto, −2 a $10 + 3 a $4 daba un promedio de −$8. Sin saldo positivo y con deuda, el de
-        // antes. Sin nada disponible y sin deuda (todo entró a un lote retenido, D2), el costo de lo que acaba de llegar: antes
-        // quedaba en $0 y valuaba en $0 lo retenido al liberarlo (Codex r1 y r2 de D2).
-        const previousInventoryValue = Decimal.max(previousMaterialStock, 0).mul(destinationRawMaterial.avgCostPerUnit)
-        const avgCostPerUnit = stock.greaterThan(0)
-          ? previousInventoryValue.add(valorQueQueda).div(stock)
-          : previousMaterialStock.lessThan(0)
-            ? new Decimal(destinationRawMaterial.avgCostPerUnit)
-            : latestCostPerUnit
+        // El costo del insumo es el promedio de lo que hay, con la MISMA regla que la compra recibida (hz:a66e7173:D10): parte del
+        // costo vigente (`costPerUnit`, el que leen las recetas), nunca del `avgCostPerUnit` guardado, y va a los dos campos. Sin
+        // nada disponible y sin deuda (todo entró a un lote retenido, D2), el costo de lo que acaba de llegar (Codex r1 y r2 de D2).
+        // Lo de lotes a $0 se queda fuera del saldo del promedio (toma el costo que resulte, como la compra a $0; Codex r3 #2).
+        const costo = costoPromedioAlEntrar(
+          previousMaterialStock,
+          destinationRawMaterial.costPerUnit,
+          valorQueQueda,
+          stock.sub(sinCostoQueQueda),
+          latestCostPerUnit,
+        ).toDecimalPlaces(4)
+        // Un costo que en 4 decimales es 0 no se guarda: sólo sube la existencia.
+        const conCosto = costo.greaterThan(0)
         await tx.rawMaterial.update({
           where: { id: item.destinationRawMaterialId },
-          data: { currentStock: stock, costPerUnit: latestCostPerUnit, avgCostPerUnit },
+          data: conCosto ? { currentStock: stock, costPerUnit: costo, avgCostPerUnit: costo } : { currentStock: stock },
         })
+        if (conCosto) insumosConCostoNuevo.add(item.destinationRawMaterialId)
         item.quantityReceived = new Decimal(item.quantityReceived).add(quantity)
         assertTransferQuantities({
           requested: item.quantityRequested,
@@ -796,12 +811,15 @@ export async function receiveInterVenueTransfer(
           version: { increment: 1 },
         },
       })
-      return false
+      return [...insumosConCostoNuevo]
     },
     { reintentarInterbloqueo: true, etiqueta: 'receiveInterVenueTransfer' },
   )
 
-  if (!replayed) {
+  if (insumosRecibidos) {
+    // Las recetas con esos insumos se recalculan DESPUÉS del commit, como la bitácora (hz:a66e7173:D10): dentro tomarían sus
+    // candados después del insumo, al revés que editar un insumo en el panel.
+    recalcularRecetasDeInsumosSinEsperar(destinationVenueId, insumosRecibidos)
     void logAction({
       staffId,
       venueId: destinationVenueId,

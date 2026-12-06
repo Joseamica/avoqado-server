@@ -2016,6 +2016,20 @@
         "NEXGO"
       ],
       "paginas": ["tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea"]
+    },
+    {
+      "id": "extra:al-llegar-ya-llego",
+      "tipo": "accion",
+      "nombre": "Ya llegó (Se prepara al llegar)",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt:435",
+      "quienLaVe": "En «Pedidos por pagar» (recuadro del inicio «1 se prepara al llegar», core/presentation/screens/RecuadroPorPagar.kt:65), sección «Se prepara al llegar · N» al final (PorPagarScreen.kt:299), con `payments:create` y `orders:update` (features/onlineorders/presentation/PorPagarViewModel.kt:1234; avoqado-server src/routes/tpv/onlineOrders.tpv.routes.ts:26-27); *Cancelar pedido* con `orders:cancel-unpaid` (:34). Sólo si el negocio prendió «Recibir pedidos aunque no haya nadie en caja». Las líneas son del commit 75bde08909dd0a16247e23dec3f2d3ba6ab399c9 (PR #178 de la TPV, 5-dic-2026), posterior a la ref de este inventario: su página lleva versionMin. El extractor no la ve: es una acción dentro de una pantalla.",
+      "equipos": [
+        "PAX",
+        "NEXGO"
+      ],
+      "paginas": [
+        "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"
+      ]
     }
   ]
 }

@@ -72,6 +72,7 @@ describe('pedir sin caja prendida · «Ya llegó» convierte el guardado en el f
     llegadas,
     totalDe,
     sinEscribir,
+    cerradoSinConvertir,
     postingsQuietos,
     comandas,
     clienta,
@@ -337,11 +338,11 @@ describe('pedir sin caja prendida · «Ya llegó» convierte el guardado en el f
     expect(await convertir(g.id)).toMatchObject({ outcome: 'OK', folio: g.folio })
   })
 
-  it('plan perdido: NO_SE_PUEDE_CONVERTIR con su motivo, sin escribir nada', async () => {
+  it('plan perdido: NO_SE_PUEDE_CONVERTIR con su motivo; el guardado queda cerrado con lo que contestó, sin cuenta', async () => {
     const g = await guardado()
     jest.mocked(assertOrderingPlan).mockRejectedValueOnce(planPerdido())
     expect(await convertir(g.id)).toEqual({ outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN', folio: g.folio })
-    await sinEscribir(g)
+    await cerradoSinConvertir(g, { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN' })
   })
 
   it('respuesta perdida y luego producto retirado y plan perdido: el reintento contesta YA_LLEGO sin volver a preparar', async () => {
@@ -398,7 +399,7 @@ describe('pedir sin caja prendida · «Ya llegó» convierte el guardado en el f
     }
   })
 
-  it('menú vencido por fecha: PRODUCTO_NO_DISPONIBLE con el nombre del platillo, sin escribir nada', async () => {
+  it('menú vencido por fecha: PRODUCTO_NO_DISPONIBLE con el nombre del platillo; cierra el guardado, sin cuenta', async () => {
     const menu = await prisma.menu.create({
       data: {
         venueId: m.venueId,
@@ -413,7 +414,7 @@ describe('pedir sin caja prendida · «Ya llegó» convierte el guardado en el f
     try {
       const g = await guardado({ items: [{ productId: m.productoB, quantity: 1 }], total: '100.00' })
       expect(await convertir(g.id)).toEqual({ outcome: 'PRODUCTO_NO_DISPONIBLE', productos: ['Gorditas'], folio: g.folio })
-      await sinEscribir(g)
+      await cerradoSinConvertir(g, { outcome: 'PRODUCTO_NO_DISPONIBLE', productos: ['Gorditas'] })
     } finally {
       await prisma.menuCategoryAssignment.deleteMany({ where: { menuId: menu.id } })
       await prisma.menu.delete({ where: { id: menu.id } })
@@ -429,7 +430,7 @@ describe('pedir sin caja prendida · «Ya llegó» convierte el guardado en el f
     try {
       const g = await guardado(conExtra)
       expect(await convertir(g.id)).toEqual({ outcome: 'PRODUCTO_NO_DISPONIBLE', productos: ['Tacos'], folio: g.folio })
-      await sinEscribir(g)
+      await cerradoSinConvertir(g, { outcome: 'PRODUCTO_NO_DISPONIBLE', productos: ['Tacos'] })
     } finally {
       await prisma.modifier.update({ where: { id: m.extraM1 }, data: { active: true } })
     }

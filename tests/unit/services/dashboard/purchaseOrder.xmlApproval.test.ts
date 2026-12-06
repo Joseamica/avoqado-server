@@ -56,7 +56,8 @@ describe('XML approval at the shared inventory writer', () => {
     await updatePurchaseOrderItemStatus('venue', 'po', 'item', { receiveStatus: 'RECEIVED', quantityReceived: 3 }, 'staff')
     expect(prismaMock.rawMaterial.update).toHaveBeenCalledWith({
       where: { id: 'raw' },
-      data: { currentStock: { increment: new Decimal(3000) } },
+      // Con el saldo se mueve el costo del insumo, por unidad del insumo (hz:a66e7173:D10).
+      data: { currentStock: { increment: new Decimal(3000) }, costPerUnit: new Decimal('0.3'), avgCostPerUnit: new Decimal('0.3') },
     })
   })
 

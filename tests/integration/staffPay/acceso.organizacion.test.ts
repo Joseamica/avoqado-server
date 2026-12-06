@@ -10,6 +10,7 @@ import { activarPagoAlPersonal, cambiarPropinas } from '@/services/dashboard/sta
 import { cambiarPeriodicidad } from '@/services/dashboard/staffPay/periodosGuardados'
 import { crearNivel } from '@/services/dashboard/staffPay/niveles.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { listaExacta } from '../../__helpers__/listaExacta'
 
 const key = `pf3org-${process.pid}-${Date.now()}`
 let orgId: string
@@ -54,7 +55,7 @@ beforeAll(async () => {
     ],
   })
   await prisma.venueRolePermission.create({
-    data: { venueId: wellness, role: 'ADMIN', permissions: ['staffpay:close'], modifiedBy: dueno },
+    data: { venueId: wellness, role: 'ADMIN', ...listaExacta('ADMIN', ['staffpay:close']), modifiedBy: dueno },
   })
 })
 
