@@ -297,10 +297,15 @@ export async function getEligibleDiscounts(
 
 /**
  * Get customer-assigned discounts
+ *
+ * @param orderTotal - Subtotal de la cuenta. Con él, la «Compra mínima» del catálogo se mide igual que en `getEligibleDiscounts`
+ *   (hz:a3cf9914:D22: antes el asignado se ofrecía y aplicaba en una cuenta que no llegaba). Sin cuenta (la ficha de la clienta),
+ *   no se filtra.
  */
 export async function getCustomerDiscounts(
   venueId: string,
   customerId: string,
+  orderTotal?: number,
   db: Prisma.TransactionClient = prisma,
 ): Promise<DiscountCandidate['discount'][]> {
   const now = new Date()
@@ -363,6 +368,10 @@ export async function getCustomerDiscounts(
       // automática sí respetaba su horario. Dos respuestas distintas para el
       // mismo descuento, según cómo llegara.
       if (!isWithinVenueSchedule(cd.discount, now, timezone)) {
+        return false
+      }
+      // D22: la misma regla de compra mínima que `getEligibleDiscounts`.
+      if (cd.discount.minPurchaseAmount !== null && orderTotal !== undefined && orderTotal < Number(cd.discount.minPurchaseAmount)) {
         return false
       }
       return true
@@ -882,7 +891,7 @@ async function evaluateOrderDiscounts(
   // Also get customer-specific discounts if customer is identified
   let customerDiscounts: DiscountCandidate['discount'][] = []
   if (order.customerId && !conservaSuPrecio) {
-    customerDiscounts = await getCustomerDiscounts(order.venueId, order.customerId, db)
+    customerDiscounts = await getCustomerDiscounts(order.venueId, order.customerId, context.subtotal, db)
   }
 
   // Combine and deduplicate
