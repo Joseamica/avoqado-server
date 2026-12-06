@@ -960,6 +960,8 @@ describe('D6 · B: el escritor juzga el descuento de cuenta que aplica (permiso,
       )
       expect(db.descuentos.find(d => d.orderId === creada.id)?.authorizedById ?? null).toBeNull()
       expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toHaveLength(1)
+      // Codex código r2 #3: lo que no autorizó no queda gastado por esa venta.
+      expect(f).toMatchObject({ consumedAt: null, consumedRoute: null })
     })
 
     it('🔴 T11 (Codex código r1 #1): el gerente QUITADO que aprobó por D4 no aprueba: en línea 403; de la cola entra sin su firma', async () => {
@@ -1021,9 +1023,29 @@ describe('D6 · B: el escritor juzga el descuento de cuenta que aplica (permiso,
         await expect(createOrderWithItems(VENUE, conDescuento({ autorizacionDelDescuento: 'p' }))).rejects.toBeInstanceOf(
           DescuentoDeCuentaSinPermisoError,
         )
+        // Codex código r2 #3: de la cola entra marcada y el PIN vencido no queda gastado por ella.
+        baseEnMemoria()
+        const [f] = tablaDePines([pin('p', 'manual', { expiresAt: new Date(Date.now() + 40) })])
+        await createOrderWithItems(VENUE, conDescuento({ autorizacionDelDescuento: 'p', isOfflineReplay: true, externalId: 'cola-vencio' }))
+        expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toHaveLength(1)
+        expect(f).toMatchObject({ consumedAt: null, consumedRoute: null })
       } finally {
         prismaMock.$executeRaw.mockReset()
       }
+    })
+
+    it('🔴 T14 (Codex código r2 #4): con regalo autorizado por la cortesía y PIN de descuento de otro gerente, fila y bitácora dicen lo mismo', async () => {
+      const db = baseEnMemoria()
+      tablaDePines([pin('p', 'manual')])
+      const creada = await createOrderWithItems(
+        VENUE,
+        conDescuento({ discount: 10000, autorizacionDelDescuento: 'p', canCompItems: true, regaloAutorizadoPor: 'sv-cortesia' }),
+      )
+      const fila = db.descuentos.find(d => d.orderId === creada.id)
+      expect(fila).toMatchObject({ authorizedById: 'sv-cortesia' })
+      expect(bitacora('DISCOUNT_APPLIED')).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ autorizadoPor: 'sv-cortesia' }) }),
+      ])
     })
 
     it('🔴 T6: el gerente QUITADO del PIN por encabezado tampoco autoriza (403)', async () => {

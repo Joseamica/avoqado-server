@@ -131,14 +131,21 @@ export async function conPermisoDelDescuentoDeCuenta<T>(
   }
   let paso = false
   let fallo: unknown
-  // B v2 (Codex B r2 #5): el 403 que sólo pide el PIN no cuenta como intento fallido del cobro con saldo; si pasa (o falla la base),
-  // lo que siga sí cuenta como siempre.
-  noCuentaComoIntentoFallido(res)
-  await exigirDescuentoDeCuenta(req, res, (error?: unknown) => {
-    if (error) fallo = error
-    else paso = true
-  })
-  if (paso || fallo) noCuentaComoIntentoFallido(res, false)
+  // B v2 (Codex B r2 #5 y código r2 #6): sólo el 403 canónico que pide ESTE permiso (el del teclado del gerente) no cuenta como intento
+  // fallido del cobro con saldo; «No access to this venue», el 500 de `checkPermission` y lo que siga cuentan como siempre.
+  const json = res.json.bind(res)
+  res.json = (cuerpo?: { required?: unknown }) => {
+    if (res.statusCode === 403 && cuerpo?.required === 'discounts:apply') noCuentaComoIntentoFallido(res)
+    return json(cuerpo)
+  }
+  try {
+    await exigirDescuentoDeCuenta(req, res, (error?: unknown) => {
+      if (error) fallo = error
+      else paso = true
+    })
+  } finally {
+    res.json = json
+  }
   if (fallo) throw fallo
   const cuenta = descuentoDeCuentaDelRequest(req)
   if (!paso || !cuenta) return undefined

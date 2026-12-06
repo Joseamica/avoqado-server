@@ -35,6 +35,7 @@ import AppError, {
   ConflictError,
   DescuentoDeCuentaSinPermisoError,
   ForbiddenError,
+  GerenteQueAutorizoNoActivoError,
   NotFoundError,
   RegaloSinPermisoError,
 } from '../../errors/AppError'
@@ -1140,8 +1141,6 @@ type AutoridadDeLaCuenta = { aplico?: string | null; autorizadoPor?: string; sin
 
 /** D6: el PIN del cuerpo ya lo usó otra venta, o su gerente ya no existe. En línea es un 403: la venta no nace. */
 export const DESCUENTO_DE_CUENTA_SIN_AUTORIZACION = 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION'
-/** D6 · B v2: el gerente que autorizó (PIN de D4, del encabezado, de #847 o de la cortesía) ya no está activo en el negocio. */
-const GERENTE_QUE_AUTORIZO_NO_ACTIVO = 'El gerente que autorizó ya no está activo en el negocio. Pide el código de otro gerente.'
 
 /**
  * D6 · B: lo que la venta ESCRIBE y pide `discounts:apply`: `etiqueta` = la llave del PIN del descuento de cuenta que aplica de
@@ -1259,7 +1258,8 @@ async function anotarDescuentoDeCuentaEnTx(
       nombre: fila?.name ?? null,
       amount: fila ? Number(fila.amount) : 0,
       aplicadoPor: aplico,
-      autorizadoPor: autoridad.autorizadoPor ?? fila?.authorizedById ?? null,
+      // Codex código r2 #4: quien firma la fila (el del regalo manda sobre el PIN de cuenta, `firmasDelDescuentoLibre`), el mismo aquí.
+      autorizadoPor: fila?.authorizedById ?? autoridad.autorizadoPor ?? null,
       ...(autoridad.sinPermiso ? { externalId: input.externalId ?? null } : {}),
     },
   })
@@ -2179,7 +2179,7 @@ export async function crearVentaDeMostradorEnTx(
   // Mesas). En línea, 403; de la cola nunca se rechaza: entra como «sin aprobación» (D4 r5), sin su firma.
   const porPinDeD4 = input.aprobacionDelDescuento?.porPin
   if (porPinDeD4 && !(await membresiasVivasEnTx(tx, venueId, [porPinDeD4])).has(porPinDeD4)) {
-    if (!enLaCola) throw new ForbiddenError(GERENTE_QUE_AUTORIZO_NO_ACTIVO, 'PERMISSION_DENIED')
+    if (!enLaCola) throw new GerenteQueAutorizoNoActivoError()
     input = { ...input, aprobacionDelDescuento: undefined }
   }
   // Una ficha de barra sólo se abre abriendo la mesa. Lo que llega por la cola sin red ya se vendió: no se rechaza por esto.
@@ -3789,7 +3789,7 @@ export async function applyOrderDiscountInTransaction(
   // nunca se rechaza: entra sin esa firma.
   if (aprobo && aprobo !== aplico && !(await membresiasVivasEnTx(tx, venueId, [aprobo])).has(aprobo)) {
     if (!opciones.enLaCola) {
-      throw new ForbiddenError(GERENTE_QUE_AUTORIZO_NO_ACTIVO, 'PERMISSION_DENIED')
+      throw new GerenteQueAutorizoNoActivoError()
     }
     aprobo = null
   }

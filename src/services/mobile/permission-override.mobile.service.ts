@@ -405,8 +405,17 @@ export async function reclamarPinDeCuentaEnTx(
   const vivas = await membresiasVivasEnTx(tx, venueId, [fila.authorizedById, ...(fila.requestedById ? [fila.requestedById] : [])])
   // Codex B r1 #6 y B v2 código r1 #4: `ahora` se tomó ANTES de esperar los candados (el del UPDATE y el `FOR SHARE` del gerente);
   // si venció mientras tanto, no sirve. Se mira DESPUÉS del último candado.
-  if (!(fila.expiresAt > new Date())) return { reclamado: false, yaUsado: false }
-  if (!vivas.has(fila.authorizedById)) return { reclamado: false, yaUsado: false, gerenteNoActivo: true }
+  // Codex código r2 #3: lo que no autoriza no se gasta. En línea la reversión ya lo devolvía; de la cola la venta sí se guarda y el PIN
+  // quedaba «usado» por una venta que entró sin autorización.
+  const devolver = async (r: ReclamoDelPinDeCuenta) => {
+    await tx.permissionOverride.updateMany({
+      where: { token: t, venueId, consumedRoute: `venta:${orderId}` },
+      data: { consumedAt: null, consumedRoute: null },
+    })
+    return r
+  }
+  if (!(fila.expiresAt > new Date())) return devolver({ reclamado: false, yaUsado: false })
+  if (!vivas.has(fila.authorizedById)) return devolver({ reclamado: false, yaUsado: false, gerenteNoActivo: true })
   return {
     reclamado: true,
     autorizadoPor: fila.authorizedById,

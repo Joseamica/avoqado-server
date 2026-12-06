@@ -13,7 +13,7 @@
  * instancias, una tabla (venueId, llave, respuesta, venceEn) leída y escrita bajo el mismo candado.
  */
 import type { Prisma } from '@prisma/client'
-import AppError, { DescuentoDeCuentaSinPermisoError } from '@/errors/AppError'
+import AppError, { DescuentoDeCuentaSinPermisoError, GerenteQueAutorizoNoActivoError } from '@/errors/AppError'
 
 export const SELLO_DE_RECHAZO_MS = 10 * 60_000
 
@@ -66,6 +66,8 @@ export function sellarSiEsDefinitivo(venueId: string, llave: string, err: unknow
   // gerente y la MISMA llave (el controlador repite el cobro con él), así que nunca se sella. Tampoco el PIN que ya gastó otra venta:
   // se pide otro y se repite. Las apps no cambian: es el 403 de siempre.
   if (err instanceof DescuentoDeCuentaSinPermisoError || err.code === 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION') return
+  // B v2 (Codex código r2 #5): el gerente del PIN de D4 ya no está activo; se repite con el de otro gerente y la MISMA llave.
+  if (err instanceof GerenteQueAutorizoNoActivoError) return
   if (rechazoSellado(venueId, llave, ahoraMs)) return
   for (const [clave, sello] of sellos) if (sello.venceEn <= ahoraMs) sellos.delete(clave)
   sellos.set(claveDe(venueId, llave), { error: err, venceEn: ahoraMs + SELLO_DE_RECHAZO_MS })

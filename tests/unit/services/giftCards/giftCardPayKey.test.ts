@@ -8,6 +8,7 @@ import AppError, {
   ConflictError,
   DescuentoDeCuentaSinPermisoError,
   ForbiddenError,
+  GerenteQueAutorizoNoActivoError,
   ServiceUnavailableError,
 } from '@/errors/AppError'
 import { GiftCardError } from '@/services/giftCards/giftCardErrors'
@@ -129,6 +130,8 @@ describe('D6 · B (hz:1d10e3f9:D6): el «falta permiso» del descuento de cuenta
   it('🔴 Codex B r1 #1: el 403 sin permiso y el del PIN ya gastado se reintentan con la MISMA llave (el PIN del gerente los resuelve)', () => {
     sellarSiEsDefinitivo(V, K, new DescuentoDeCuentaSinPermisoError(), T0)
     sellarSiEsDefinitivo(V, K, new ForbiddenError('ya se usó', 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION'), T0)
+    // Codex código r2 #5: el gerente del PIN de D4 ya no está activo: se repite con el de otro gerente y la MISMA llave.
+    sellarSiEsDefinitivo(V, K, new GerenteQueAutorizoNoActivoError(), T0)
     expect(rechazoSellado(V, K, T0 + 1)).toBeNull()
     // Control: otro 403 definitivo sí se sella.
     sellarSiEsDefinitivo(V, K, new ForbiddenError('otro', 'OTRO_403'), T0)

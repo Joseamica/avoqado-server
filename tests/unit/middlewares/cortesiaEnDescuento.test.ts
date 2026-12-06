@@ -19,13 +19,17 @@ import prisma from '@/utils/prismaClient'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { gerenteDelPinPuede } from '@/services/mobile/permission-override.mobile.service'
 
-let mockPermissionResult: 'granted' | 'denied' = 'granted'
+let mockPermissionResult: 'granted' | 'denied' | 'sinAcceso' | 'falla' = 'granted'
 /** Simula el PIN de gerente que consume ESTE check (checkPermission deja `authContext.overrideAuthorizedBy`). */
 let mockPinConsumido: string | undefined
 
 jest.mock('@/middlewares/checkPermission.middleware', () => ({
-  checkPermission: jest.fn(() => (req: Request, res: Response, next: NextFunction) => {
-    if (mockPermissionResult === 'denied') return res.status(403).json({ error: 'Forbidden' })
+  checkPermission: jest.fn((permiso: string) => (req: Request, res: Response, next: NextFunction) => {
+    // Las tres respuestas directas de `checkPermission`: el 403 canónico (con `required`), sin acceso al negocio y el 500.
+    if (mockPermissionResult === 'denied') return res.status(403).json({ error: 'Forbidden', required: permiso })
+    if (mockPermissionResult === 'sinAcceso') return res.status(403).json({ error: 'Forbidden', message: 'No access to this venue' })
+    if (mockPermissionResult === 'falla')
+      return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to verify permissions' })
     if (mockPinConsumido) (req as any).authContext.overrideAuthorizedBy = mockPinConsumido
     return next()
   }),
@@ -424,6 +428,22 @@ describe('D6 · B (hz:1d10e3f9:D6): conPermisoDelDescuentoDeCuenta — el escrit
       conPermisoDelDescuentoDeCuenta(request({}), res3, true, jest.fn().mockRejectedValueOnce(new Error('otra cosa'))),
     ).rejects.toThrow('otra cosa')
     expect(res3.locals?.noCuentaComoIntentoFallido).toBeUndefined()
+  })
+
+  it('🔴 Codex código r2 #6: sólo el 403 que pide el PIN no cuenta en el tope del cobro con saldo; «sin acceso» y el 500 sí', async () => {
+    const vuelta = async (modo: typeof mockPermissionResult) => {
+      mockPermissionResult = modo
+      const res = respuesta()
+      await conPermisoDelDescuentoDeCuenta(request({}), res, true, jest.fn().mockRejectedValueOnce(new DescuentoDeCuentaSinPermisoError()))
+      return res
+    }
+    expect((await vuelta('denied')).locals?.noCuentaComoIntentoFallido).toBe(true)
+    const sinAcceso = await vuelta('sinAcceso')
+    expect(sinAcceso.statusCode).toBe(403)
+    expect(sinAcceso.locals?.noCuentaComoIntentoFallido).toBeUndefined()
+    const falla = await vuelta('falla')
+    expect(falla.statusCode).toBe(500)
+    expect(falla.locals?.noCuentaComoIntentoFallido).toBeUndefined()
   })
 
   it('otro error (el PIN del cuerpo ya usado, la base): se propaga sin pedir permiso', async () => {
