@@ -300,8 +300,9 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
     data: {
       status: 'CHECKED_IN',
       checkedInAt: cmd.now,
-      // Tarjeta de sellos (hz:ca384958:D4): la marca que procesa el barrido; sin cliente no hay a quién sellar.
-      stampEligibleAt: current.customerId ? cmd.now : null,
+      // Tarjeta de sellos (hz:ca384958:D4): la marca que procesa el barrido; sin cliente no hay a quién sellar. Con la hora del
+      // SERVIDOR al escribir, no la del toque: es la identidad de esta marca (código r2 #2; el kiosco reenvía el mismo toque).
+      stampEligibleAt: current.customerId ? new Date() : null,
       stampProcessedAt: null,
       statusLog: statusLog as unknown as Prisma.InputJsonValue,
       checkInMethod: metodo.checkInMethod,

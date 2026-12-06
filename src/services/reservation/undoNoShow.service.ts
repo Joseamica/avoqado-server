@@ -317,8 +317,8 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
       status: 'CHECKED_IN',
       noShowAt: null,
       checkedInAt: cmd.arrivedAt ?? now,
-      // Tarjeta de sellos (hz:ca384958:D4): la marca del sello, con la misma hora que la llegada.
-      stampEligibleAt: current.customerId ? (cmd.arrivedAt ?? now) : null,
+      // Tarjeta de sellos (hz:ca384958:D4): la marca del sello, con la hora del SERVIDOR al escribir: es su identidad (código r2 #2).
+      stampEligibleAt: current.customerId ? new Date() : null,
       stampProcessedAt: null,
       checkInMethod: metodo.checkInMethod,
       checkedInByStaffId: metodo.checkedInByStaffId,

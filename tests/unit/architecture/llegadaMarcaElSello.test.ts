@@ -117,8 +117,8 @@ describe('S4 · toda llegada deja la marca de su sello', () => {
   })
 
   it('ningún archivo escribe la llegada por una llave calculada ni por SQL crudo', () => {
-    // El SQL crudo la nombra entre comillas dobles para LEERLA (el barrido de sellos: `SELECT … "checkedInAt"` y
-    // `AND "checkedInAt" = …`); lo que no sea eso es una llave de texto o una asignación `"checkedInAt" = …` de un UPDATE.
+    // El SQL crudo la nombra entre comillas dobles para LEERLA (el sello de llegada: `SELECT … "checkedInAt"`; una condición
+    // `AND "checkedInAt" = …` también es lectura); lo que no sea eso es una llave de texto o una asignación de un UPDATE.
     const sospechosos = fuentes.flatMap(f =>
       f.texto
         .split('\n')
