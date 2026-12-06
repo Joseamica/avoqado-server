@@ -59,3 +59,34 @@ describe('rangoBloqueadoPorPlan · zona del negocio', () => {
     await expect(rangoBloqueadoPorPlan('v1', 'no-es-fecha', HOY.end)).resolves.toBe(false)
   })
 })
+
+/**
+ * Día de negocio (hz:117e7d39:D6, foco 3): a la 1:30 a. m. del 6, «Hoy» del panel nuevo es el día de negocio del 5 (4:00 del 5 →
+ * 3:59:59.999 del 6). El plan Gratis no lo bloquea, ni el «hoy» de calendario de un panel viejo; ayer completo sigue bloqueado.
+ */
+describe('rangoBloqueadoPorPlan · día de negocio a la 1:30 a. m.', () => {
+  // 6-dic-2026, 1:30 a. m. en la Ciudad de México (UTC−6).
+  const MADRUGADA = new Date('2026-12-06T07:30:00.000Z')
+
+  beforeEach(() => {
+    jest.setSystemTime(MADRUGADA)
+    venueFindUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
+  })
+
+  it('🔴 el día de negocio de hoy (4:00 del 5 → 3:59:59.999 del 6) no se bloquea', async () => {
+    await expect(rangoBloqueadoPorPlan('v1', '2026-12-05T10:00:00.000Z', '2026-12-06T09:59:59.999Z')).resolves.toBe(false)
+  })
+
+  it('el «hoy» de calendario de un panel viejo (el 6 de 0:00 a 23:59:59.999) tampoco', async () => {
+    await expect(rangoBloqueadoPorPlan('v1', '2026-12-06T06:00:00.000Z', '2026-12-07T05:59:59.999Z')).resolves.toBe(false)
+  })
+
+  it('ayer completo sigue bloqueado: el 5 de calendario y el día de negocio del 4', async () => {
+    await expect(rangoBloqueadoPorPlan('v1', '2026-12-05T06:00:00.000Z', '2026-12-06T05:59:59.999Z')).resolves.toBe(true)
+    await expect(rangoBloqueadoPorPlan('v1', '2026-12-04T10:00:00.000Z', '2026-12-05T09:59:59.999Z')).resolves.toBe(true)
+  })
+
+  it('un rango que se sale del día de negocio de hoy (4:00 del 5 → 23:59 del 6) se bloquea', async () => {
+    await expect(rangoBloqueadoPorPlan('v1', '2026-12-05T10:00:00.000Z', '2026-12-07T05:59:59.999Z')).resolves.toBe(true)
+  })
+})

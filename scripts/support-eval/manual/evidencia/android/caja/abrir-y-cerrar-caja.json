@@ -1,8 +1,8 @@
 {
   "pagina": "android/caja/abrir-y-cerrar-caja",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7",
-  "version": "2.25.42",
+  "sourceRef": "c7169469e9aac681501990daecf167c4e7578e2b",
+  "version": "2.25.69",
   "pasos": [
     {
       "paso": 1,
@@ -13,19 +13,19 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 699,
+      "linea": 733,
       "cita": "label = \"Caja\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 54,
+      "linea": 70,
       "cita": "CURRENT(\"Turno en curso\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 858,
+      "linea": 873,
       "cita": "text = \"Abrir caja\","
     },
     {
@@ -43,73 +43,79 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1062,
+      "linea": 1090,
       "cita": "text = if (isPrintingCorte) \"Imprimiendo…\" else \"Corte parcial\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 810,
+      "linea": 823,
       "cita": "onPrintPartial = { showPartialReport = true },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1083,
+      "linea": 1111,
       "cita": "text = \"Cerrar caja\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 134,
+      "linea": 195,
       "cita": "label = { Text(\"Conteo real ($)\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 54,
+      "linea": 57,
       "cita": "\"Cuenta los billetes y monedas que hay dentro del cajón en este momento, incluido el \""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CierreConFondo.kt",
+      "linea": 58,
+      "cita": "const val ETIQUETA_INTERRUPTOR = \"Dejar fondo para mañana\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 173,
+      "linea": 117,
       "cita": "text = \"Cerrar caja\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 48,
+      "linea": 51,
       "cita": "const val TITULO = \"¿Contaste lo que quedó dentro del cajón?\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 49,
+      "linea": 52,
       "cita": "const val VOLVER_A_CONTAR = \"Volver a contar\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 50,
+      "linea": 53,
       "cita": "const val CERRAR_ASI = \"Cerrar con este conteo\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 164,
+      "linea": 163,
       "cita": "text = if (isPartial) \"Corte parcial\" else \"Corte de caja\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 465,
+      "linea": 507,
       "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir corte\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 303,
+      "linea": 271,
       "cita": "showDailyReport = true"
     }
   ],
@@ -117,12 +123,12 @@
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3276
+      "linea": 3508
     },
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3322
+      "linea": 3568
     }
   ],
   "plan": [],
@@ -130,78 +136,74 @@
     {
       "afirmacion": "La apertura se guarda en Room y en la cola del cajón ANTES de tocar la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 1763
+      "linea": 2042
     },
     {
       "afirmacion": "Texto «Caja abierta sin conexión: se sincronizará al recuperar la red»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1577
+      "linea": 1640
     },
     {
       "afirmacion": "El cierre se guarda y se encola antes de la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 2296
+      "linea": 2648
     },
     {
       "afirmacion": "El corte de un cierre sin confirmar lo dice (sinConfirmar)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 302
+      "linea": 319
     },
     {
-      "afirmacion": "Texto «Sin conexión: este corte sólo incluye lo registrado en este aparato…»",
+      "afirmacion": "Texto «Sin conexión: este corte sólo cuenta lo cobrado en este aparato…»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
-      "linea": 36
+      "linea": 40
     },
     {
       "afirmacion": "Al volver la red, el sincronizador manda primero la cola del cajón",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 431
+      "linea": 471
     },
     {
       "afirmacion": "El sincronizador empieza por el cajón (sincronizarCajonPrimero)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 650
+      "linea": 701
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: «Caja» sale en Más con canManageCashDrawer",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 695
+      "linea": 729
     },
     {
       "ruta": "Antes: canManageCashDrawer = cajero, gerente, administrador, dueño (y superadmin)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 329
+      "linea": 381
     }
   ],
   "aparato": {
     "estado": "PROBADO",
     "aparato": "Sunmi D3 del laboratorio del Alien (serial D40625BRJ0469)",
-    "version": "2.25.42-dev (70), copia de QA com.avoqado.pos.soportewa compilada en v2.25.42 (843c15ae), contra el SERVIDOR local del 3000 (develop 94cc3d0e8)",
-    "apkSha256": "c109312a1a4e02448e2c7ab10a8a2c7a5b57920868f2190b3b969a6ed19e5d34",
-    "fecha": "2026-11-18",
+    "version": "2.25.69-dev, copia de QA com.avoqado.pos.fondo compilada de c7169469e (rama feat/cierre-con-fondo), contra un SERVIDOR local propio en el 3009 (develop 3796687c0) con Toxiproxy delante",
+    "apkSha256": "11c949fda62103998995b67e80b8ed44a6acbace3cf6a006737ce23cbcae64a9",
+    "fecha": "2026-12-05",
     "fotos": [
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/caja/abrir-y-cerrar-caja/1-mas.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/caja/abrir-y-cerrar-caja/10-imprimir-corte.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/caja/abrir-y-cerrar-caja/11-no-hay-turno-abrir-caja.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/caja/abrir-y-cerrar-caja/12-monto-inicial.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/caja/abrir-y-cerrar-caja/13-caja-abierta.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/caja/abrir-y-cerrar-caja/2-caja.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/caja/abrir-y-cerrar-caja/3-turno-en-curso.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/caja/abrir-y-cerrar-caja/4-corte-parcial.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/caja/abrir-y-cerrar-caja/5-cerrar-caja-conteo-real.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/caja/abrir-y-cerrar-caja/6-contaste-lo-que-quedo.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/caja/abrir-y-cerrar-caja/7-conteo-real-650.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/caja/abrir-y-cerrar-caja/8-corte-de-caja.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/caja/abrir-y-cerrar-caja/9-corte-conteo-imprimir.png"
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/vuelta-2/v01-abrir-caja-sin-texto-gris.png",
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/vuelta-2/v02-hoja-trae-lo-del-apk-anterior.png",
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/vuelta-2/v03-hoja-800-vas-a-retirar.png",
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/vuelta-2/v04-corte-retira-2700.png",
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/vuelta-2/v05-abrir-tras-cierre-con-fondo-sin-texto.png",
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/vuelta-2/v06-hoja-recuerda-800.png",
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/vuelta-2/v07-sin-red-retira-2300.png",
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/vuelta-2/v08-409-aviso.png",
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/vuelta-2/v09-tras-409-hoja-recuerda-1200.png"
     ],
     "filasCreadas": [
-      "Shift cmwmmn93m014wwaydjx3zxkbk — cerrado desde el POS con conteo real $650 (esperado $657, faltante $7); lo había abierto la copia 2.13.2 de la TPV",
-      "Shift cmwmo64t501b8waydpqm0h504 — abierto desde el POS con $500; se deja abierto",
-      "Un corte impreso en papel en la D3"
+      "CashDrawerSession cmxaqd38e00cpwajzf1susdr4: abierta con $1,000, venta en efectivo $2,500.50, cerrada desde el POS con conteo $3,500.50 y fondo $800 (nota «Contó $3,500.50 · Fondo para mañana: $800.00 · Para retirar: $2,700.50»)",
+      "CashDrawerSession cmxaqjbdk00diwajzcvryiik8: cerrada SIN red desde el POS con fondo $1,200 y cerrada antes «desde el panel» por SQL; al volver la red, 409 «Esta caja ya la había cerrado otro aparato»",
+      "CashDrawerSession cmxaqqovy00e7wajzn34oxn70: cerrada desde el POS con fondo $1,200 (nota con «Para retirar: $2,300.50»)"
     ],
-    "nota": "Tableta (la D3 en horizontal), Avoqado Full, Admin Venue 1 (admin@admin.com del seed). *Más* → *Caja* (en la tableta abre directo *Turno en curso*) → *Corte parcial* → *Cerrar caja*: la hoja pide *Conteo real ($)* y lista lo ya retirado; con $20 (igual a lo retirado) salió «¿Contaste lo que quedó dentro del cajón?» con *Volver a contar* / *Cerrar con este conteo* → *Volver a contar* → $650 → *Cerrar caja* → *Corte de caja* (esperado $657, conteo $650, Faltante $7.00) → *Imprimir corte* («Corte impreso», salió en la impresora de la D3) → «No hay turno de caja abierto» → *Abrir caja* → *Monto inicial ($)* $500 → *Abrir caja*. Sin red: no se probó el abrir o cerrar sin conexión."
+    "nota": "Tableta (la D3 en horizontal), Avoqado Full, Manager Venue 1 (seed). *Más* → *Caja* → *Abrir caja*: «Monto inicial ($)» vacío y sin texto debajo → $1,000 → *Cobrar* $2,500.50 en efectivo → *Cerrar caja*: *Dejar fondo para mañana* prendido con el fondo de la vez anterior; fondo 800 y conteo 3500.50 → «Vas a retirar $2,700.50 y dejar $800.00 en el cajón.» → *Cerrar caja* → corte «Retira $2,700.50 del cajón y guárdalo. Quedan $800.00 de fondo para mañana.» → *Abrir caja* sin texto debajo. Sin red (Toxiproxy cortado): cierre con fondo 1200 → misma orden y «Sin conexión — 1 por sincronizar»; al volver, 409 y el recuadro cambia a «No retires nada: esta caja ya la había cerrado otro aparato.»; la hoja siguiente trae 1200.00."
   },
   "codex": {
     "lote": 2,

@@ -11,6 +11,8 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     payment: { findMany: jest.fn() },
     fiscalEmisor: { findFirst: jest.fn() },
     journalEntry: { findMany: jest.fn() },
+    // D15: pólizas de pedidos cancelados por anular (ninguna en estas pruebas).
+    $queryRaw: jest.fn(async () => []),
     organization: { findUnique: jest.fn() },
   },
 }))

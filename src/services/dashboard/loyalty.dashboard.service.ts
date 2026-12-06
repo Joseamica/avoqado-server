@@ -30,6 +30,7 @@ import { ventaTieneReembolso } from '../shared/ligaDeClienteEnVenta'
 import { decidirPromoDeLaVentaEnTx, registrarUsoEnTx } from '../loyalty/promotions/promoDeLaVenta'
 import { puntosConPromo } from '../loyalty/promotions/evaluarPromo'
 import { vencerPuntosDelNegocio } from '../loyalty/vencimientoDePuntos'
+import { delNegocio, productosDeCategorias } from '../loyalty/promotions/loyaltyPromotion.service'
 
 /**
  * Get or create loyalty configuration for a venue
@@ -69,49 +70,119 @@ export async function getOrCreateLoyaltyConfig(venueId: string, db: Pick<Prisma.
  * Get loyalty configuration for a venue
  */
 export async function getLoyaltyConfig(venueId: string) {
-  return getOrCreateLoyaltyConfig(venueId)
+  const config = await getOrCreateLoyaltyConfig(venueId)
+  // H11 (Codex código r1): los nombres de lo elegido en la MISMA respuesta (campos nuevos y opcionales). Antes la pantalla pedía
+  // `GET /products/:id` uno por uno, hasta 201 al abrir. Un id que ya no existe no se pierde de la lista: sale «Ya no existe».
+  const earnProductIds = config.stampEarnProductIds ?? []
+  const earnCategoryIds = config.stampEarnCategoryIds ?? []
+  const { productos, categorias } = await nombresDelPrograma(
+    venueId,
+    [...earnProductIds, ...(config.stampRewardProductId ? [config.stampRewardProductId] : [])],
+    [...earnCategoryIds, ...(config.stampRewardCategoryId ? [config.stampRewardCategoryId] : [])],
+  )
+  const ficha = (nombres: Map<string, NombreDelPrograma>, id: string) => ({
+    id,
+    ...(nombres.get(id) ?? { name: 'Ya no existe', archived: true }),
+  })
+  return {
+    ...config,
+    stampEarnProducts: earnProductIds.map(id => ficha(productos, id)),
+    stampEarnCategories: earnCategoryIds.map(id => ficha(categorias, id)),
+    stampRewardProduct: config.stampRewardProductId ? ficha(productos, config.stampRewardProductId) : null,
+    stampRewardCategory: config.stampRewardCategoryId ? ficha(categorias, config.stampRewardCategoryId) : null,
+  }
+}
+
+/** El nombre de un producto o una categoría del programa, y si está archivado (`deletedAt`, la misma marca que H1). */
+export interface NombreDelPrograma {
+  name: string
+  archived: boolean
 }
 
 /**
- * Update loyalty configuration for a venue
+ * Los nombres de unos productos y categorías DE ESTE NEGOCIO (un id de otro no se resuelve), en DOS lecturas por lote (una por tabla) con
+ * tope igual al número de ids: nunca una por id. Sin ids, no consulta. La usan el GET de la configuración y el MCP (`loyalty_status`,
+ * `configure_loyalty`). Un id que no está en el mapa ya no existe; cada quien lo dice a su manera.
  */
-export async function updateLoyaltyConfig(
+export async function nombresDelPrograma(
   venueId: string,
-  data: {
-    pointsPerDollar?: number
-    pointsPerVisit?: number
-    redemptionRate?: number
-    minPointsRedeem?: number
-    pointsExpireDays?: number | null
-    active?: boolean
-    // --- Programa de sellos (la tarjeta de la cartera) ---
-    stampsEnabled?: boolean
-    stampsRequired?: number
-    maxStampsPerDay?: number
-    stampRewardType?: StampRewardType
-    stampRewardValue?: number | null
-    stampRewardProductId?: string | null
-    stampRewardLabel?: string
-  },
-) {
-  // Validate inputs
-  if (data.pointsPerDollar !== undefined && data.pointsPerDollar < 0) {
-    throw new BadRequestError('Los puntos por peso no pueden ser negativos')
-  }
-  if (data.pointsPerVisit !== undefined && data.pointsPerVisit < 0) {
-    throw new BadRequestError('Los puntos por visita no pueden ser negativos')
-  }
-  if (data.redemptionRate !== undefined && data.redemptionRate < 0) {
-    throw new BadRequestError('El valor de canje no puede ser negativo')
-  }
-  if (data.minPointsRedeem !== undefined && data.minPointsRedeem < 0) {
-    throw new BadRequestError('El mínimo de puntos para canjear no puede ser negativo')
-  }
-  if (data.pointsExpireDays !== undefined && data.pointsExpireDays !== null && data.pointsExpireDays < 0) {
-    throw new BadRequestError('Los días para que venzan los puntos no pueden ser negativos')
-  }
+  productIds: string[],
+  categoryIds: string[],
+): Promise<{ productos: Map<string, NombreDelPrograma>; categorias: Map<string, NombreDelPrograma> }> {
+  const idsDeProductos = [...new Set(productIds)]
+  const idsDeCategorias = [...new Set(categoryIds)]
+  const [productos, categorias] = await Promise.all([
+    idsDeProductos.length
+      ? prisma.product.findMany({
+          where: { venueId, id: { in: idsDeProductos } },
+          select: { id: true, name: true, deletedAt: true },
+          take: idsDeProductos.length,
+        })
+      : [],
+    idsDeCategorias.length
+      ? prisma.menuCategory.findMany({
+          where: { venueId, id: { in: idsDeCategorias } },
+          select: { id: true, name: true, deletedAt: true },
+          take: idsDeCategorias.length,
+        })
+      : [],
+  ])
+  const aMapa = (filas: Array<{ id: string; name: string; deletedAt: Date | null }>) =>
+    new Map(filas.map(f => [f.id, { name: f.name, archived: f.deletedAt != null }]))
+  return { productos: aMapa(productos), categorias: aMapa(categorias) }
+}
 
-  // ── Programa de sellos ───────────────────────────────────────────────────
+/** Lo que se puede cambiar de la configuración de lealtad. Todo es opcional: sólo se guarda lo que llega. */
+export interface LoyaltyConfigUpdate {
+  pointsPerDollar?: number
+  pointsPerVisit?: number
+  redemptionRate?: number
+  minPointsRedeem?: number
+  pointsExpireDays?: number | null
+  active?: boolean
+  // --- Programa de sellos (la tarjeta de la cartera) ---
+  stampsEnabled?: boolean
+  stampsRequired?: number
+  maxStampsPerDay?: number
+  stampRewardType?: StampRewardType
+  stampRewardValue?: number | null
+  stampRewardProductId?: string | null
+  /** Fase 1: el premio puede ser UNA categoría (se regala una pieza de ella) en vez de un producto; nunca los dos. */
+  stampRewardCategoryId?: string | null
+  stampRewardLabel?: string
+  /** Fase 1: qué da sello. Las dos listas vacías = toda venta con cliente suma, como siempre. */
+  stampEarnProductIds?: string[]
+  stampEarnCategoryIds?: string[]
+}
+
+/** Lo que de la configuración de HOY hace falta para juzgar cómo queda el programa de sellos. */
+export interface ConfigDeSellosActual {
+  stampsEnabled: boolean
+  stampRewardType: StampRewardType
+  stampRewardValue: Prisma.Decimal | number | null
+  stampRewardProductId: string | null
+  stampRewardCategoryId: string | null
+  /** Lo que HOY da sello: sólo lo agregado respecto a esto se valida (R1). Sin ellas, todo lo que llega cuenta como agregado. */
+  stampEarnProductIds?: string[] | null
+  stampEarnCategoryIds?: string[] | null
+}
+
+/** Tarjeta de sellos, fase 1: cuántos productos y cuántas categorías puede nombrar «qué da sello» (la foto de categorías tiene su tope aparte). */
+export const MAX_IDS_QUE_DAN_SELLO = 200
+
+/**
+ * Las reglas del programa de sellos, en un solo lugar: por aquí entran el panel (`updateLoyaltyConfig`) y la vista previa del MCP, y
+ * deben contestar igual. Sólo valida (lee, nunca escribe). `leerConfigActual` se llama DESPUÉS de las revisiones que no la necesitan:
+ * así un valor imposible no deja crear una configuración por defecto, y la vista previa del MCP pasa su lectura sin crear nada.
+ * Devuelve la configuración leída y las listas sin repetidos (`delNegocio` compara la cuenta de ids contra la de filas).
+ * `db`: el guardado pasa su transacción y lee la configuración BAJO el candado (R2), así que lo que valida es lo que va a escribir.
+ */
+export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
+  venueId: string,
+  data: LoyaltyConfigUpdate,
+  leerConfigActual: () => Promise<C>,
+  db: Prisma.TransactionClient = prisma,
+): Promise<{ configActual: C; productosQueDanSello?: string[]; categoriasQueDanSello?: string[] }> {
   // Estos campos deciden CUÁNTO SE REGALA, así que se validan aquí y no sólo en la
   // pantalla: el MCP y cualquier cliente futuro entran por este mismo camino.
   const MIN_SELLOS = 2
@@ -130,19 +201,29 @@ export async function updateLoyaltyConfig(
     throw new BadRequestError('El tope de sellos por día no puede ser negativo (0 = sin límite)')
   }
 
+  // Sin repetidos y con tope: el panel ya lo acota en su esquema, pero el MCP y los scripts no pasan por él.
+  const productosQueDanSello = data.stampEarnProductIds !== undefined ? [...new Set(data.stampEarnProductIds)] : undefined
+  const categoriasQueDanSello = data.stampEarnCategoryIds !== undefined ? [...new Set(data.stampEarnCategoryIds)] : undefined
+  if (productosQueDanSello && productosQueDanSello.length > MAX_IDS_QUE_DAN_SELLO) {
+    throw new BadRequestError(`Pueden dar sello hasta ${MAX_IDS_QUE_DAN_SELLO} productos`)
+  }
+  if (categoriasQueDanSello && categoriasQueDanSello.length > MAX_IDS_QUE_DAN_SELLO) {
+    throw new BadRequestError(`Pueden dar sello hasta ${MAX_IDS_QUE_DAN_SELLO} categorías`)
+  }
+
   // Ensure config exists
-  const configActual = await getOrCreateLoyaltyConfig(venueId)
+  const configActual = await leerConfigActual()
 
   // El premio sólo se exige completo cuando el programa QUEDA ENCENDIDO. Apagar nunca
   // se bloquea: si no, una configuración a medias dejaría al negocio atrapado sin poder
   // desactivar lo que ya está prendido.
   const quedaEncendido = data.stampsEnabled ?? configActual.stampsEnabled
+  const tipoFinal = data.stampRewardType ?? configActual.stampRewardType
   if (quedaEncendido) {
-    const tipo = data.stampRewardType ?? configActual.stampRewardType
     const crudo = data.stampRewardValue !== undefined ? data.stampRewardValue : configActual.stampRewardValue
     const valor = crudo === null || crudo === undefined ? null : Number(crudo)
 
-    if (tipo === StampRewardType.PERCENTAGE) {
+    if (tipoFinal === StampRewardType.PERCENTAGE) {
       if (valor === null || !(valor > 0)) {
         throw new BadRequestError('Un premio de porcentaje necesita un porcentaje mayor a 0')
       }
@@ -150,36 +231,169 @@ export async function updateLoyaltyConfig(
         throw new BadRequestError('El porcentaje del premio no puede pasar de 100')
       }
     }
-    if (tipo === StampRewardType.FIXED_AMOUNT && (valor === null || !(valor > 0))) {
+    if (tipoFinal === StampRewardType.FIXED_AMOUNT && (valor === null || !(valor > 0))) {
       throw new BadRequestError('Un premio de monto fijo necesita un monto mayor a 0')
     }
   }
 
+  // Ronda 2 de Codex r1: las guardas del premio (de este negocio, archivado, por peso, categoría borrada) son para lo que se ELIGE ahora.
+  // El panel reenvía el id guardado en cada guardado: si se archivó después, reenviarlo SIN CAMBIOS no puede impedir guardar ni apagar
+  // (lo ya guardado lo congela el premio al nacer). Elegir uno distinto sí pasa por todas.
+  const productoDelPremioNuevo =
+    data.stampRewardProductId && data.stampRewardProductId !== configActual.stampRewardProductId ? data.stampRewardProductId : null
+  const categoriaDelPremioNueva =
+    data.stampRewardCategoryId && data.stampRewardCategoryId !== configActual.stampRewardCategoryId ? data.stampRewardCategoryId : null
+
   // Aislamiento: el producto del premio tiene que ser de ESTE negocio. Sin esto, un id
   // de otro venue se guardaría sin ruido y el premio apuntaría fuera del catálogo.
-  if (data.stampRewardProductId) {
-    const producto = await prisma.product.findFirst({
-      where: { id: data.stampRewardProductId, venueId },
-      select: { id: true },
+  if (productoDelPremioNuevo) {
+    const producto = await db.product.findFirst({
+      where: { id: productoDelPremioNuevo, venueId },
+      select: { id: true, active: true, deletedAt: true, soldByWeight: true },
     })
     if (!producto) {
       throw new BadRequestError('El producto del premio no pertenece a este negocio')
     }
+    // Ronda 3 · R4: pausado (`active=false`) tampoco sale en el catálogo de la caja. Sólo al elegirlo NUEVO, como lo archivado.
+    if (producto.active === false) throw new BadRequestError('Ese producto ya no se vende: elige otro')
+    // Codex código r1 · H1: lo que nunca podría ser la pieza del canje no se acepta como premio (archivado = `deletedAt`; por peso,
+    // el canje no regala líneas por peso). Sólo lo que se elige ahora: lo ya guardado lo congela el premio al nacer, aunque se archive.
+    if (producto.deletedAt) throw new BadRequestError('Ese producto ya no se vende: elige otro')
+    if (producto.soldByWeight) throw new BadRequestError('Ese producto se vende por peso y no se puede regalar: elige otro')
   }
 
+  // ── Qué da sello y qué se regala (tarjeta de sellos, fase 1) ──────────────
+  // El premio de «Un producto gratis» es UN producto o UNA categoría. Se mira cómo QUEDA el premio, no sólo lo que llega: si el negocio
+  // ya tenía producto y ahora sólo se manda la categoría, también serían los dos (que lo limpie quien lo cambia, no el servidor a ciegas).
+  const productoFinal = data.stampRewardProductId !== undefined ? data.stampRewardProductId : configActual.stampRewardProductId
+  const categoriaFinal = data.stampRewardCategoryId !== undefined ? data.stampRewardCategoryId : configActual.stampRewardCategoryId
+  if ((data.stampRewardProductId !== undefined || data.stampRewardCategoryId !== undefined) && productoFinal && categoriaFinal) {
+    throw new BadRequestError('Elige un producto o una categoría, no los dos: cámbialo en Clientes › Tarjeta digital')
+  }
+  // «Un producto gratis» con los sellos prendidos exige elegir qué se regala, pero SÓLO cuando quien guarda conoce el premio nuevo: es decir,
+  // cuando el cuerpo trae la llave del producto o la de la categoría (con cualquier valor, null incluido). El panel y el MCP de antes no
+  // conocen ninguna de las dos: mandan `stampsEnabled` + `stampRewardType: FREE_PRODUCT` + etiqueta, y exigirles lo nuevo les quitaría la
+  // única forma de guardar el programa. Sin ninguna de las dos llaves todo sigue como siempre («lo más caro»).
+  const mandaElPremioNuevo = data.stampRewardProductId !== undefined || data.stampRewardCategoryId !== undefined
+  if (quedaEncendido && mandaElPremioNuevo && tipoFinal === StampRewardType.FREE_PRODUCT && !productoFinal && !categoriaFinal) {
+    throw new BadRequestError('Elige qué se regala', 'STAMP_REWARD_CHOICE_REQUIRED')
+  }
+
+  // Aislamiento: cada id debe ser de ESTE negocio y ninguna categoría puede estar borrada. Sin repetidos, porque `delNegocio` compara
+  // la cuenta de ids contra la de filas y un id repetido lo haría fallar sin razón.
+  // Ronda 3 · R1 (Codex código r2): sólo lo AGREGADO respecto a lo guardado. El panel reenvía las listas en cada guardado: una categoría
+  // borrada (o un producto sin fila) DESPUÉS de guardarla no puede impedir guardar ni apagar. Agregar una borrada nueva sigue en 400.
+  const productosGuardados = new Set(configActual.stampEarnProductIds ?? [])
+  const categoriasGuardadas = new Set(configActual.stampEarnCategoryIds ?? [])
+  const productosAgregados = (productosQueDanSello ?? []).filter(id => !productosGuardados.has(id))
+  const categoriasAComprobar = [
+    ...new Set([
+      ...(categoriasQueDanSello ?? []).filter(id => !categoriasGuardadas.has(id)),
+      ...(categoriaDelPremioNueva ? [categoriaDelPremioNueva] : []),
+    ]),
+  ]
+  if (productosAgregados.length || categoriasAComprobar.length) {
+    await delNegocio(db, venueId, productosAgregados, categoriasAComprobar)
+    if (
+      categoriaDelPremioNueva &&
+      (await db.menuCategory.count({ where: { venueId, id: categoriaDelPremioNueva, deletedAt: { not: null } } })) > 0
+    ) {
+      throw new BadRequestError('Esa categoría ya no existe: elige otra')
+    }
+    if (
+      categoriasAComprobar.length &&
+      (await db.menuCategory.count({ where: { venueId, id: { in: categoriasAComprobar }, deletedAt: { not: null } } })) > 0
+    ) {
+      throw new BadRequestError('Una de las categorías elegidas ya fue borrada')
+    }
+  }
+
+  return { configActual, productosQueDanSello, categoriasQueDanSello }
+}
+
+type FilaBloqueada = ConfigDeSellosActual & { active: boolean; pointsExpireDays: number | null }
+
+/**
+ * Ronda 3 · R2: la configuración bajo el candado. La crea si falta (con la transacción, después de las revisiones que no la necesitan) y
+ * la vuelve a leer con `FOR UPDATE`: es lo que el guardado valida y sobre lo que escribe.
+ */
+async function leerConfigBloqueada(tx: Prisma.TransactionClient, venueId: string): Promise<FilaBloqueada> {
+  const creada = await getOrCreateLoyaltyConfig(venueId, tx)
+  const filas = await tx.$queryRaw<FilaBloqueada[]>`
+    SELECT active, "pointsExpireDays", "stampsEnabled", "stampRewardType", "stampRewardValue", "stampRewardProductId",
+      "stampRewardCategoryId", "stampEarnProductIds", "stampEarnCategoryIds"
+    FROM "LoyaltyConfig" WHERE "venueId" = ${venueId} FOR UPDATE`
+  return filas?.[0] ?? creada
+}
+
+/**
+ * Update loyalty configuration for a venue
+ */
+export async function updateLoyaltyConfig(
+  venueId: string,
+  datos: LoyaltyConfigUpdate,
+  /** Quién guarda: va al registro de actividad. Opcional porque los scripts todavía no lo pasan. */
+  staffId?: string,
+) {
+  // «» no es un id: sin producto o sin categoría se guarda `null`, nunca una llave vacía que ningún producto tiene.
+  const data: LoyaltyConfigUpdate = {
+    ...datos,
+    ...(datos.stampRewardProductId === '' ? { stampRewardProductId: null } : {}),
+    ...(datos.stampRewardCategoryId === '' ? { stampRewardCategoryId: null } : {}),
+  }
+
+  // Validate inputs
+  if (data.pointsPerDollar !== undefined && data.pointsPerDollar < 0) {
+    throw new BadRequestError('Los puntos por peso no pueden ser negativos')
+  }
+  if (data.pointsPerVisit !== undefined && data.pointsPerVisit < 0) {
+    throw new BadRequestError('Los puntos por visita no pueden ser negativos')
+  }
+  if (data.redemptionRate !== undefined && data.redemptionRate < 0) {
+    throw new BadRequestError('El valor de canje no puede ser negativo')
+  }
+  if (data.minPointsRedeem !== undefined && data.minPointsRedeem < 0) {
+    throw new BadRequestError('El mínimo de puntos para canjear no puede ser negativo')
+  }
+  if (data.pointsExpireDays !== undefined && data.pointsExpireDays !== null && data.pointsExpireDays < 0) {
+    throw new BadRequestError('Los días para que venzan los puntos no pueden ser negativos')
+  }
+
+  // ── Programa de sellos ───────────────────────────────────────────────────
+  // Ronda 3 · R2 (Codex código r2): TODO se valida con la fila leída BAJO el candado (`FOR UPDATE`) y con el mismo validador que la vista
+  // previa del MCP: «¿cambió el id?», la exclusión, el premio completo y los ids nuevos. Validado con la fila de antes del candado, un
+  // guardado que reenviaba el premio viejo archivado lo restauraba sobre el que otro acababa de poner, o prendía los sellos sin pieza.
   // D27: el reloj del vencimiento (`pointsExpireSince`) arranca HOY cuando el vencimiento queda prendido y antes no lo estaba (prender la
   // expiración o reactivar el programa) o cuando se acortan los días: nadie pierde puntos de golpe por un cambio de configuración. Se decide
   // con la fila tomada (Codex r1 #3): dos guardados cruzados no se saltan el arranque leyendo un estado viejo.
   const config = await withDeadlockRetry(
     async tx => {
-      const filas = await tx.$queryRaw<Array<{ active: boolean; pointsExpireDays: number | null }>>`
-        SELECT active, "pointsExpireDays" FROM "LoyaltyConfig" WHERE "venueId" = ${venueId} FOR UPDATE`
-      const antes = filas?.[0] ?? configActual
+      const {
+        configActual: antes,
+        productosQueDanSello,
+        categoriasQueDanSello,
+      } = await validarProgramaDeSellos(venueId, data, () => leerConfigBloqueada(tx, venueId), tx)
+
+      // La foto de los productos que HOY están en esas categorías: una venta sin red de un producto que cambió de categoría antes de
+      // sincronizar sigue calificando (la misma idea y el mismo tope de 5,000 que las promociones de lealtad).
+      const fotoDeCategorias =
+        categoriasQueDanSello !== undefined ? await productosDeCategorias(tx, venueId, categoriasQueDanSello) : undefined
+      const aGuardar = {
+        ...data,
+        ...(productosQueDanSello !== undefined ? { stampEarnProductIds: productosQueDanSello } : {}),
+        ...(categoriasQueDanSello !== undefined
+          ? { stampEarnCategoryIds: categoriasQueDanSello, stampEarnCategoryProductIds: fotoDeCategorias ?? [] }
+          : {}),
+      }
+
       const venciaAntes = antes.active && (antes.pointsExpireDays ?? 0) > 0
       const dias = data.pointsExpireDays !== undefined ? data.pointsExpireDays : antes.pointsExpireDays
       const venceDespues = (data.active ?? antes.active) && (dias ?? 0) > 0
       const arrancaElReloj = venceDespues && (!venciaAntes || (dias ?? 0) < (antes.pointsExpireDays ?? 0))
-      return tx.loyaltyConfig.update({ where: { venueId }, data: arrancaElReloj ? { ...data, pointsExpireSince: new Date() } : data })
+      return tx.loyaltyConfig.update({
+        where: { venueId },
+        data: arrancaElReloj ? { ...aGuardar, pointsExpireSince: new Date() } : aGuardar,
+      })
     },
     { etiqueta: 'updateLoyaltyConfig', timeout: 15_000, maxWait: 5_000 },
   )
@@ -189,6 +403,7 @@ export async function updateLoyaltyConfig(
     action: 'LOYALTY_CONFIG_UPDATED',
     entity: 'LoyaltyConfig',
     entityId: venueId,
+    staffId,
     data: {
       active: config.active,
       // Prender los sellos o cambiar el premio es lo que un dueño audita después
@@ -199,6 +414,11 @@ export async function updateLoyaltyConfig(
       ...(data.stampRewardValue !== undefined ? { stampRewardValue: Number(config.stampRewardValue ?? 0) } : {}),
       ...(data.stampRewardLabel !== undefined ? { stampRewardLabel: config.stampRewardLabel } : {}),
       ...(data.maxStampsPerDay !== undefined ? { maxStampsPerDay: config.maxStampsPerDay } : {}),
+      // Qué da sello y qué se regala (fase 1): lo que un dueño audita después («¿quién quitó el pan de los sellos?»).
+      ...(data.stampRewardProductId !== undefined ? { stampRewardProductId: config.stampRewardProductId } : {}),
+      ...(data.stampRewardCategoryId !== undefined ? { stampRewardCategoryId: config.stampRewardCategoryId } : {}),
+      ...(data.stampEarnProductIds !== undefined ? { stampEarnProductIds: config.stampEarnProductIds } : {}),
+      ...(data.stampEarnCategoryIds !== undefined ? { stampEarnCategoryIds: config.stampEarnCategoryIds } : {}),
       ...(data.pointsExpireDays !== undefined ? { pointsExpireDays: config.pointsExpireDays } : {}),
       ...(config.pointsExpireSince ? { pointsExpireSince: config.pointsExpireSince.toISOString() } : {}),
     },

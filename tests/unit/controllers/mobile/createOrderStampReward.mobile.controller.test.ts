@@ -95,4 +95,16 @@ describe('createOrder — el premio de cartilla sólo se canjea para una caja qu
     expect(res.statusCode).toBe(201)
     expect(createOrderWithItemsMock).toHaveBeenCalledWith('venue-1', expect.objectContaining({ stampRewardId: null }))
   })
+
+  // Tarjeta de sellos fase 1: la caja nueva declara que estima con la parte del premio. Sólo el booleano true cuenta.
+  it('la marca stampRewardPartsAware viaja al servicio; sin ella (o como texto), no', async () => {
+    await createOrder(buildReq({ stampRewardId: 'rw1', stampRewardAware: true, stampRewardPartsAware: true }), buildRes(), next)
+    expect(createOrderWithItemsMock).toHaveBeenLastCalledWith('venue-1', expect.objectContaining({ stampRewardPartsAware: true }))
+
+    await createOrder(buildReq({ stampRewardId: 'rw1', stampRewardAware: true, stampRewardPartsAware: 'true' }), buildRes(), next)
+    expect(createOrderWithItemsMock).toHaveBeenLastCalledWith('venue-1', expect.objectContaining({ stampRewardPartsAware: false }))
+
+    await createOrder(buildReq({ stampRewardId: 'rw1', stampRewardAware: true }), buildRes(), next)
+    expect(createOrderWithItemsMock).toHaveBeenLastCalledWith('venue-1', expect.objectContaining({ stampRewardPartsAware: false }))
+  })
 })

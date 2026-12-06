@@ -1,12 +1,12 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { fromZonedTime } from 'date-fns-tz'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import AppError from '@/errors/AppError'
 import { existingId } from '@/schemas/common/existingId.schema'
 import { sesionesPorConciliar, updateArea } from '@/services/dashboard/areaTicket.dashboard.service'
 import { valesSinCobrar } from '@/services/shared/valesSinCobrar'
-import { DEFAULT_TIMEZONE, venueEndOfDay, venueStartOfDay } from '@/utils/datetime'
+import { DEFAULT_TIMEZONE } from '@/utils/datetime'
+import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import { operationHash } from '@/utils/operationHash'
 import { DIA } from '../dia'
 import { ScopeError, createGuard } from '../guard'
@@ -265,9 +265,11 @@ export function registerAreaTicketTools(server: McpServer, scope: McpScope): voi
       guard.requirePermission('orders:read', venueId)
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const timezone = venue?.timezone || DEFAULT_TIMEZONE
-      // El día es del NEGOCIO: un `AAAA-MM-DD` se lee como texto en su zona, nunca con `new Date()` (el servidor corre en UTC).
-      const from = date ? fromZonedTime(`${date}T00:00:00.000`, timezone) : venueStartOfDay(timezone)
-      const to = date ? fromZonedTime(`${date}T23:59:59.999`, timezone) : venueEndOfDay(timezone)
+      // El día es el día de NEGOCIO (hz:117e7d39:D6), de las 4:00 a. m. a 3:59:59.999 a. m. del día siguiente: un `AAAA-MM-DD` se lee como
+      // texto en su zona, nunca con `new Date()` (el servidor corre en UTC). Sin día, el de hoy (a la 1:30 a. m. todavía es ayer).
+      const dia = date ?? hoyDeNegocio(timezone)
+      const from = inicioDelDiaDeNegocio(dia, timezone)
+      const to = finDelDiaDeNegocio(dia, timezone)
       const vales = await valesSinCobrar(venueId, from, to, limit)
       if (!vales) return text({ enabled: false, message: 'This venue does not use area tickets.' })
       // Pesos 1:1 como texto, igual que las demás tools de vales — NUNCA centavos.
@@ -510,7 +512,13 @@ export function registerAreaTicketTools(server: McpServer, scope: McpScope): voi
         })
         if (!area) return text({ ok: false, error: 'Esa área de vales no existe en este local.' })
         const estado = (prendida: boolean) => (prendida ? 'manda comanda' : 'sólo el vale, sin comanda')
-        const fingerprint = operationHash({ tool: 'set_area_ticket_comanda', areaId, name: area.name, from: area.sendsComanda, sendsComanda })
+        const fingerprint = operationHash({
+          tool: 'set_area_ticket_comanda',
+          areaId,
+          name: area.name,
+          from: area.sendsComanda,
+          sendsComanda,
+        })
         if (!confirm)
           return text({
             ok: false,
@@ -535,7 +543,11 @@ export function registerAreaTicketTools(server: McpServer, scope: McpScope): voi
       } catch (err) {
         if (err instanceof ScopeError) return text({ ok: false, error: err.message })
         if (err instanceof AppError && err.code === 'AREA_CHANGED')
-          return text({ ok: false, needsInput: true, question: 'El área cambió desde la vista previa. Pide la vista previa otra vez y confirma.' })
+          return text({
+            ok: false,
+            needsInput: true,
+            question: 'El área cambió desde la vista previa. Pide la vista previa otra vez y confirma.',
+          })
         if (!(err instanceof AppError) || !err.isOperational) throw err
         return text({ ok: false, error: err.message, ...(err.code ? { code: err.code } : {}) })
       }

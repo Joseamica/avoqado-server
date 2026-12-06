@@ -14,11 +14,16 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     journalEntry: { findMany: jest.fn() },
     // Plan 4: aviso temprano de la pausa por IVA mixto (lectura sin candado de la marca).
     organization: { findUnique: jest.fn() },
+    // D15: pólizas de pedidos cancelados por anular (de fábrica, ninguna).
+    $queryRaw: jest.fn(async () => []),
   },
 }))
 jest.mock('../../../src/services/fiscal/chartOfAccounts.service', () => ({ resolveScopeOrNull: jest.fn() }))
 jest.mock('../../../src/services/fiscal/accountMapping.service', () => ({ getMappings: jest.fn() }))
 jest.mock('../../../src/services/fiscal/journalEntry.service', () => ({ postJournalEntry: jest.fn() }))
+jest.mock('../../../src/services/fiscal/cogs.service', () => ({ generateCogsPolicyForVenue: jest.fn() }))
+// D14: el candado del mes (sin respuesta = mes abierto, como hoy en todos los casos de abajo).
+jest.mock('../../../src/services/fiscal/accountingPeriodLock.service', () => ({ isPeriodLocked: jest.fn() }))
 jest.mock('date-fns-tz', () => ({ ...jest.requireActual('date-fns-tz'), formatInTimeZone: () => '2026-06-15' }))
 
 import prisma from '../../../src/utils/prismaClient'
@@ -26,6 +31,8 @@ import logger from '../../../src/config/logger'
 import { resolveScopeOrNull } from '../../../src/services/fiscal/chartOfAccounts.service'
 import { getMappings } from '../../../src/services/fiscal/accountMapping.service'
 import { postJournalEntry } from '../../../src/services/fiscal/journalEntry.service'
+import { generateCogsPolicyForVenue } from '../../../src/services/fiscal/cogs.service'
+import { isPeriodLocked } from '../../../src/services/fiscal/accountingPeriodLock.service'
 import { BadRequestError } from '../../../src/errors/AppError'
 import {
   buildRefundLines,
@@ -40,10 +47,12 @@ const p = prisma as unknown as {
   fiscalEmisor: { findFirst: jest.Mock }
   journalEntry: { findMany: jest.Mock }
   organization: { findUnique: jest.Mock }
+  $queryRaw: jest.Mock
 }
 const mockScope = resolveScopeOrNull as jest.Mock
 const mockMappings = getMappings as jest.Mock
 const mockPost = postJournalEntry as jest.Mock
+const mockCogs = generateCogsPolicyForVenue as jest.Mock
 
 const REQUIRED = ['SALES_REVENUE', 'SALES_RETURN', 'IVA_OUTPUT', 'CASH_RECEIPT', 'BANK_RECEIPT', 'TIPS_PAYABLE', 'PROCESSOR_FEE']
 // account.id = `acc:${movementType}` para poder afirmar qué cuenta tocó cada línea.
@@ -77,7 +86,9 @@ beforeEach(() => {
   p.fiscalEmisor.findFirst.mockResolvedValue({ includeCashInAccounting: true })
   p.journalEntry.findMany.mockResolvedValue([]) // nada posteado aún
   p.organization.findUnique.mockResolvedValue({ ivaMixtoAlgunaVez: false })
-  mockPost.mockResolvedValue({ id: 'je1' })
+  p.$queryRaw.mockReset().mockResolvedValue([]) // D15: ninguna póliza de pedido cancelado por anular
+  mockPost.mockReset().mockResolvedValue({ id: 'je1' }) // reset: un `…Once` sin consumir no se cuela a la prueba siguiente
+  mockCogs.mockReset().mockResolvedValue({ cogsCents: 0, posted: false }) // costo de ventas: nada que traspasar
 })
 
 /** Última póliza enviada a postJournalEntry. */
@@ -99,6 +110,59 @@ describe('generatePoliciesForVenue: validación del periodo', () => {
     p.payment.findMany.mockResolvedValue([])
     await expect(generatePoliciesForVenue('v1', { period })).resolves.toMatchObject({ period, candidates: 0, posted: 0 })
     expect(p.payment.findMany).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('generatePoliciesForVenue: mes cerrado (hz:7dc9092c:D14)', () => {
+  const mockLocked = isPeriodLocked as jest.Mock
+
+  it('🔴 un mes cerrado lo dice claro, sin leer cobros ni postear (antes: «Sin pólizas nuevas — ya estaban generadas»)', async () => {
+    mockLocked.mockResolvedValue(true)
+    const attempt = generatePoliciesForVenue('v1', { period: '2026-11' })
+    await expect(attempt).rejects.toBeInstanceOf(BadRequestError)
+    await expect(attempt).rejects.toThrow('El periodo 2026-11 está cerrado. Reábrelo desde «Cierre de periodo» para generar sus pólizas.')
+    await expect(attempt).rejects.toMatchObject({ code: 'CONTABILIDAD_PERIODO_CERRADO' })
+    expect(mockLocked).toHaveBeenCalledWith('o1', 'RFC', '2026-11')
+    expect(p.payment.findMany).not.toHaveBeenCalled()
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('🔴 cerrado Y con cuentas sin asignar: dice primero que está cerrado (Codex r1 #2)', async () => {
+    mockLocked.mockResolvedValue(true)
+    mockMappings.mockResolvedValue(fullMappings(['IVA_OUTPUT']))
+    await expect(generatePoliciesForVenue('v1', { period: '2026-11' })).rejects.toMatchObject({ code: 'CONTABILIDAD_PERIODO_CERRADO' })
+  })
+
+  it('🔴 zona guardada inválida («GMT-6»): genera el mes con el rango de Ciudad de México, sin fechas inválidas (Codex r1 #1)', async () => {
+    mockLocked.mockResolvedValue(false)
+    p.venue.findUnique.mockResolvedValue({ timezone: 'GMT-6' })
+    p.payment.findMany.mockResolvedValue([])
+    await generatePoliciesForVenue('v1', { period: '2026-11' })
+    const { gte, lte } = p.payment.findMany.mock.calls[0][0].where.createdAt
+    expect(gte.toISOString()).toBe('2026-11-01T06:00:00.000Z')
+    expect(lte.toISOString()).toBe('2026-12-01T05:59:59.999Z')
+  })
+
+  it('control · un mes abierto genera como siempre', async () => {
+    mockLocked.mockResolvedValue(false)
+    p.payment.findMany.mockResolvedValue([pay({ amount: 116 })])
+    await expect(generatePoliciesForVenue('v1', { period: '2026-11' })).resolves.toMatchObject({ period: '2026-11', posted: 1 })
+    expect(mockPost).toHaveBeenCalledTimes(1)
+  })
+
+  // hz:fadcb147:D30 — un mes en que sólo regresó mercancía de meses anteriores registra un ajuste a la baja; la respuesta (y
+  // la del MCP generate_journal_entries) lo dice con su signo, no «$0».
+  it('🔴 un mes con sólo regresos: el costo de ventas sale negativo en la respuesta, como el ajuste que se registró', async () => {
+    mockLocked.mockResolvedValue(false)
+    p.payment.findMany.mockResolvedValue([])
+    mockCogs.mockResolvedValue({ posted: true, cogsCents: -4000 })
+    await expect(generatePoliciesForVenue('v1', { period: '2026-11' })).resolves.toMatchObject({ posted: 1, cogsCents: -4000 })
+  })
+
+  it('control · sin periodo (todos los meses, alta de demos) no consulta el candado', async () => {
+    p.payment.findMany.mockResolvedValue([])
+    await generatePoliciesForVenue('v1')
+    expect(mockLocked).not.toHaveBeenCalled()
   })
 })
 
@@ -521,5 +585,230 @@ describe('R9 · reparto por tasa (aritmética movida de las pruebas de integraci
     expect([ventaA, retiroA, ventaB, manualB].every(p => cuadra(p.lines))).toBe(true)
     expect([ventaA, retiroA, ventaB, manualB].map(p => ivaNeto(p.lines))).toEqual([2122, 0, 2759, -690])
     expect([ventaA, retiroA, ventaB, manualB].reduce((s, p) => s + ivaNeto(p.lines), 0)).toBe(4191)
+  })
+})
+
+describe('D15 · pedido cancelado después de contabilizarlo: su póliza espejo (hz:7dc9092c:D15)', () => {
+  /** La cuenta de cada línea, como la relee el generador (D16: si sigue activa). */
+  const cta = (code: string, name: string, isActive = true) => ({ code, name, isActive })
+  const venta = {
+    id: 'je-venta',
+    idempotencyKey: 'pay:x:v1',
+    sourceId: 'x',
+    date: new Date('2026-06-15T12:00:00.000Z'),
+    folio: 7,
+    lines: [
+      {
+        ledgerAccountId: 'acc:BANK_RECEIPT',
+        debitCents: 12600,
+        creditCents: 0,
+        description: 'Banco',
+        ledgerAccount: cta('102.01', 'Bancos'),
+      },
+      {
+        ledgerAccountId: 'acc:SALES_REVENUE',
+        debitCents: 0,
+        creditCents: 10000,
+        description: null,
+        ledgerAccount: cta('401.01', 'Ventas'),
+      },
+      { ledgerAccountId: 'acc:IVA_OUTPUT', debitCents: 0, creditCents: 1600, description: null, ledgerAccount: cta('208.01', 'IVA') },
+      {
+        ledgerAccountId: 'acc:TIPS_PAYABLE',
+        debitCents: 0,
+        creditCents: 1000,
+        description: null,
+        ledgerAccount: cta('205.06', 'Propinas'),
+      },
+    ],
+  }
+  const devolucion = {
+    id: 'je-devolucion',
+    idempotencyKey: 'refund:r:v1',
+    sourceId: 'r',
+    date: new Date('2026-06-16T12:00:00.000Z'),
+    folio: 8,
+    lines: [
+      {
+        ledgerAccountId: 'acc:SALES_RETURN',
+        debitCents: 2000,
+        creditCents: 0,
+        description: null,
+        ledgerAccount: cta('402.01', 'Devoluciones'),
+      },
+      { ledgerAccountId: 'acc:IVA_OUTPUT', debitCents: 320, creditCents: 0, description: null, ledgerAccount: cta('208.01', 'IVA') },
+      { ledgerAccountId: 'acc:BANK_RECEIPT', debitCents: 0, creditCents: 2320, description: null, ledgerAccount: cta('102.01', 'Bancos') },
+    ],
+  }
+  /** Las pólizas originales que el generador relee por id (la otra lectura de `journalEntry.findMany` es la de idempotencia). */
+  const originales = (filas: Array<typeof venta>) =>
+    p.journalEntry.findMany.mockImplementation(async (args: { where?: { id?: unknown } }) => (args.where?.id ? filas : []))
+  /** Todos los valores enlazados de una llamada a `$queryRaw`, también los de sus fragmentos `Prisma.sql`. */
+  const valores = (call: unknown[]): unknown[] =>
+    call.slice(1).flatMap(v => (v && typeof v === 'object' && 'values' in v ? (v as { values: unknown[] }).values : [v]))
+
+  beforeEach(() => p.payment.findMany.mockResolvedValue([]))
+
+  it('escribe el espejo: mismas cuentas al revés, misma fecha, Diario, llave anula:<original> y concepto con el pedido y el folio', async () => {
+    p.$queryRaw.mockResolvedValueOnce([{ id: 'je-venta', orderNumber: '123' }])
+    originales([venta])
+
+    const r = await generatePoliciesForVenue('v1', { period: '2026-06' })
+
+    expect(mockPost).toHaveBeenCalledTimes(1)
+    const [venueId, entrada, actor] = mockPost.mock.calls[0]
+    expect(venueId).toBe('v1')
+    expect(actor).toEqual({ staffId: null })
+    expect(entrada).toEqual({
+      date: '2026-06-15',
+      type: 'DIARIO',
+      source: 'ADJUSTMENT',
+      sourceId: 'x',
+      idempotencyKey: 'anula:pay:x:v1',
+      concept: 'Pedido cancelado #123 · anula la póliza 7',
+      venueId: 'v1',
+      lines: [
+        { ledgerAccountId: 'acc:BANK_RECEIPT', debitCents: 0, creditCents: 12600, description: 'Banco' },
+        { ledgerAccountId: 'acc:SALES_REVENUE', debitCents: 10000, creditCents: 0, description: null },
+        { ledgerAccountId: 'acc:IVA_OUTPUT', debitCents: 1600, creditCents: 0, description: null },
+        { ledgerAccountId: 'acc:TIPS_PAYABLE', debitCents: 1000, creditCents: 0, description: null },
+      ],
+    })
+    expect(sum(entrada.lines, 'debitCents')).toBe(sum(entrada.lines, 'creditCents'))
+    expect(r.posted).toBe(1)
+  })
+
+  it('la devolución ya contabilizada de ese pedido también se anula (y cada espejo neutraliza su original)', async () => {
+    p.$queryRaw.mockResolvedValueOnce([
+      { id: 'je-venta', orderNumber: '123' },
+      { id: 'je-devolucion', orderNumber: '123' },
+    ])
+    originales([venta, devolucion])
+
+    const r = await generatePoliciesForVenue('v1', { period: '2026-06' })
+
+    expect(mockPost.mock.calls.map(c => c[1].idempotencyKey)).toEqual(['anula:pay:x:v1', 'anula:refund:r:v1'])
+    const espejo = mockPost.mock.calls[1][1]
+    expect(espejo.date).toBe('2026-06-16')
+    for (const [original, reflejo] of [
+      [venta, mockPost.mock.calls[0][1]],
+      [devolucion, espejo],
+    ] as const) {
+      for (const l of original.lines) {
+        const neto = acctOf(reflejo.lines, l.ledgerAccountId)!
+        expect(l.debitCents - l.creditCents + (neto.debitCents - neto.creditCents)).toBe(0)
+      }
+    }
+    expect(r.posted).toBe(2)
+  })
+
+  it('pide sólo lo de este contribuyente, esta sucursal y el mes que se genera', async () => {
+    await generatePoliciesForVenue('v1', { period: '2026-06' })
+    expect(p.$queryRaw).toHaveBeenCalledTimes(1)
+    expect(valores(p.$queryRaw.mock.calls[0])).toEqual(expect.arrayContaining(['o1', 'RFC', 'v1', '2026-06']))
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('mes cerrado: el espejo no se escribe y la corrida lo dice («El periodo … está cerrado»), como cualquier póliza nueva', async () => {
+    p.$queryRaw.mockResolvedValueOnce([{ id: 'je-venta', orderNumber: '123' }])
+    originales([venta])
+    mockPost.mockRejectedValueOnce(
+      new BadRequestError('El periodo 2026-06 está cerrado. Reábrelo para poder postear o corregir pólizas en él.'),
+    )
+
+    await expect(generatePoliciesForVenue('v1', { period: '2026-06' })).rejects.toThrow('está cerrado')
+  })
+
+  it('sólo anula pólizas de cobros de la plataforma de reparto (Codex r1 #2: lo de la caja o la terminal sí se movió)', async () => {
+    await generatePoliciesForVenue('v1', { period: '2026-06' })
+    const sql = (p.$queryRaw.mock.calls[0][0] as readonly string[]).join('?')
+    expect(sql).toContain(`p.source = 'DELIVERY_PLATFORM'`)
+  })
+
+  it('un espejo que no se puede escribir no le quita al mes su costo de ventas (Codex r1 #7)', async () => {
+    p.$queryRaw.mockResolvedValueOnce([{ id: 'je-venta', orderNumber: '123' }])
+    originales([venta])
+    mockPost.mockRejectedValueOnce(new BadRequestError('Solo puedes postear a cuentas afectables (hojas), no a cuentas acumulativas.'))
+
+    await expect(generatePoliciesForVenue('v1', { period: '2026-06' })).rejects.toThrow('cuentas afectables')
+    expect(mockCogs).toHaveBeenCalledWith('v1', '2026-06', null)
+  })
+
+  describe('D16 · una cuenta de la póliza original ya está inactiva (hz:117e7d39:D16)', () => {
+    /** La misma venta, pero su cuenta de propinas se desactivó después de contabilizarla. */
+    const conPropinasInactiva = (id: string, pedido: string) => ({
+      ...venta,
+      id,
+      idempotencyKey: `pay:${pedido}:v1`,
+      sourceId: pedido,
+      lines: venta.lines.map(l =>
+        l.ledgerAccountId === 'acc:TIPS_PAYABLE' ? { ...l, ledgerAccount: cta('205.06', 'Propinas', false) } : l,
+      ),
+    })
+
+    it('ese espejo se salta y se cuenta con la cuenta que hay que reactivar; los demás se escriben y la corrida no truena', async () => {
+      p.$queryRaw.mockResolvedValueOnce([
+        { id: 'je-a', orderNumber: '1' },
+        { id: 'je-venta', orderNumber: '123' },
+        { id: 'je-b', orderNumber: '2' },
+      ])
+      originales([conPropinasInactiva('je-a', 'a'), venta, conPropinasInactiva('je-b', 'b')])
+
+      const r = await generatePoliciesForVenue('v1', { period: '2026-06' })
+
+      expect(mockPost.mock.calls.map(c => c[1].idempotencyKey)).toEqual(['anula:pay:x:v1'])
+      expect(r.posted).toBe(1)
+      expect(r.espejosPendientesPorCuentaInactiva).toEqual({ pendientes: 2, cuentas: ['205.06 Propinas'] })
+      expect(mockCogs).toHaveBeenCalledWith('v1', '2026-06', null)
+    })
+
+    it('nunca cambia la cuenta por otra: el espejo que sí se escribe lleva las mismas cuentas de la original, sin datos de más', async () => {
+      p.$queryRaw.mockResolvedValueOnce([{ id: 'je-venta', orderNumber: '123' }])
+      originales([venta])
+
+      const r = await generatePoliciesForVenue('v1', { period: '2026-06' })
+
+      expect(mockPost.mock.calls[0][1].lines.map((l: object) => Object.keys(l).sort())).toEqual(
+        venta.lines.map(() => ['creditCents', 'debitCents', 'description', 'ledgerAccountId']),
+      )
+      expect(r.espejosPendientesPorCuentaInactiva).toBeUndefined()
+    })
+
+    it('reactivada la cuenta, la siguiente generación escribe ese espejo', async () => {
+      p.$queryRaw.mockResolvedValueOnce([{ id: 'je-a', orderNumber: '1' }])
+      originales([conPropinasInactiva('je-a', 'a')])
+      expect((await generatePoliciesForVenue('v1', { period: '2026-06' })).espejosPendientesPorCuentaInactiva?.pendientes).toBe(1)
+      expect(mockPost).not.toHaveBeenCalled()
+
+      p.$queryRaw.mockResolvedValueOnce([{ id: 'je-a', orderNumber: '1' }])
+      originales([{ ...conPropinasInactiva('je-a', 'a'), lines: venta.lines }])
+      const r = await generatePoliciesForVenue('v1', { period: '2026-06' })
+
+      expect(mockPost.mock.calls.map(c => c[1].idempotencyKey)).toEqual(['anula:pay:a:v1'])
+      expect(r.espejosPendientesPorCuentaInactiva).toBeUndefined()
+    })
+  })
+
+  it('pagina de 200 en 200 con cursor por id (nunca lee el libro entero)', async () => {
+    const pagina = Array.from({ length: 200 }, (_, i) => ({ id: `je-${String(i).padStart(3, '0')}`, orderNumber: '9' }))
+    p.$queryRaw.mockResolvedValueOnce(pagina).mockResolvedValueOnce([{ id: 'je-200', orderNumber: '9' }])
+    p.journalEntry.findMany.mockImplementation(async (args: { where?: { id?: { in: string[] } } }) =>
+      (args.where?.id?.in ?? []).map(id => ({ ...venta, id, idempotencyKey: `pay:${id}:v1`, sourceId: id })),
+    )
+
+    const r = await generatePoliciesForVenue('v1', { period: '2026-06' })
+
+    expect(p.$queryRaw).toHaveBeenCalledTimes(2)
+    expect(valores(p.$queryRaw.mock.calls[0])).toContain(200)
+    expect(valores(p.$queryRaw.mock.calls[1])).toContain('je-199') // el cursor es el último id de la página anterior
+    expect(r.posted).toBe(201)
+  })
+
+  it('sin nada que anular no escribe nada (regresión: la generación de siempre no cambia)', async () => {
+    p.payment.findMany.mockResolvedValue([pay({ id: 'y', amount: 116 })])
+    const r = await generatePoliciesForVenue('v1', { period: '2026-06' })
+    expect(mockPost).toHaveBeenCalledTimes(1)
+    expect(lastEntry().idempotencyKey).toBe('pay:y:v1')
+    expect(r.posted).toBe(1)
   })
 })

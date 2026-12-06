@@ -5,6 +5,7 @@ import {
   type SalesSummaryResponse,
 } from '@/services/dashboard/sales-summary.dashboard.service'
 import type { ExportColumnDef } from '@/services/dashboard/export.helpers'
+import { diaDeNegocioDe } from '@/utils/diaDeNegocio'
 
 /**
  * Los textos del ARCHIVO del Resumen de ventas (CSV, Excel, PDF). Las filas de `flattenSalesSummaryForExport` traen la sección y el
@@ -160,9 +161,12 @@ const FILTRO_DE_METODO: Record<string, string> = { CASH: 'Efectivo', CARD: 'Tarj
 export function encabezadoDelArchivo(
   startDate: string,
   endDate: string,
-  filtros: Pick<SalesSummaryFilters, 'paymentMethod' | 'cardType' | 'merchantAccountId' | 'timezone'>,
+  filtros: Pick<SalesSummaryFilters, 'paymentMethod' | 'cardType' | 'merchantAccountId' | 'timezone' | 'diaDeNegocio'>,
 ): string[] {
   const zona = filtros.timezone || 'America/Mexico_City'
+  // Con la marca (hz:117e7d39:D6), cada extremo dice SU día de negocio: el 4 de 4:00 a 3:59:59.999 del 5 es «4 dic – 4 dic».
+  const fecha = (iso: string) =>
+    filtros.diaDeNegocio ? dia(`${diaDeNegocioDe(new Date(iso), zona)}T12:00:00.000Z`, 'UTC') : dia(iso, zona)
   const partes: string[] = []
   if (filtros.paymentMethod) partes.push(FILTRO_DE_METODO[filtros.paymentMethod] ?? filtros.paymentMethod)
   // El tipo de tarjeta sólo cuenta con «Tarjeta» (el cálculo lo ignora con otro método; Codex r8 #4).
@@ -171,5 +175,5 @@ export function encabezadoDelArchivo(
   if (filtros.merchantAccountId) {
     partes.push(/^c[a-z0-9]{24}$/.test(filtros.merchantAccountId) ? `Comercio con clave ${filtros.merchantAccountId}` : 'Comercio elegido')
   }
-  return [`Periodo: ${dia(startDate, zona)} – ${dia(endDate, zona)}`, `Filtros: ${partes.length > 0 ? partes.join(' · ') : 'Ninguno'}`]
+  return [`Periodo: ${fecha(startDate)} – ${fecha(endDate)}`, `Filtros: ${partes.length > 0 ? partes.join(' · ') : 'Ninguno'}`]
 }

@@ -1,5 +1,13 @@
 // H5 (r2): el Zod de ajustes usa la MISMA validación que la precarga (`isValidOrderingHours`, tarea 3).
-import { inboxSchema, menuAvailabilityBody, menuProductsSchema, pauseSchema, settingsPatchBody } from '@/schemas/online-ordering.schema'
+import {
+  inboxSchema,
+  menuAvailabilityBody,
+  menuProductsSchema,
+  pauseSchema,
+  settingsPatchBody,
+  toPaySchema,
+  yaLlegoSchema,
+} from '@/schemas/online-ordering.schema'
 
 const dia = (enabled: boolean, ranges: Array<{ open: string; close: string }> = []) => ({ enabled, ranges })
 const semana = (o: Record<string, unknown> = {}) => ({
@@ -146,5 +154,72 @@ describe('settingsPatchBody.requiresAcceptance (tienda híbrida T5)', () => {
     expect(settingsPatchBody.safeParse({ requiresAcceptance: false }).success).toBe(true)
     expect(settingsPatchBody.safeParse({ requiresAcceptance: 'no' }).success).toBe(false)
     expect(settingsPatchBody.safeParse({ requiresAcceptanse: false }).success).toBe(false)
+  })
+})
+
+describe('yaLlegoSchema (F12 4b: «Ya llegó» desde la caja)', () => {
+  const llego = (body: unknown, guardadoId = 'cmgq0x0p30001abcd1234efgh') =>
+    yaLlegoSchema.safeParse({ params: { venueId: 'v1', guardadoId }, body })
+
+  it('el cuerpo es opcional: la primera vez la caja no manda nada', () => {
+    expect(llego({}).success).toBe(true)
+  })
+
+  it('totalAceptado va en pesos con hasta dos decimales, llega como número o texto y sale como texto; $0 también', () => {
+    for (const [entrada, salida] of [
+      [90, '90'],
+      ['84.50', '84.50'],
+      [99.5, '99.5'],
+      [0, '0'],
+      ['0.00', '0.00'],
+    ] as const) {
+      const r = llego({ totalAceptado: entrada })
+      expect({ entrada, salida: r.success && r.data.body.totalAceptado }).toEqual({ entrada, salida })
+    }
+  })
+
+  it('un total negativo, con tres decimales, de flotante o que no es un número se rechaza, en español', () => {
+    for (const mal of [-1, '-1', 10.555, 0.1 + 0.2, 'noventa', '', null, true]) {
+      expect({ mal, ok: llego({ totalAceptado: mal }).success }).toEqual({ mal, ok: false })
+    }
+    const r = llego({ totalAceptado: 10.555 })
+    expect(r.success === false && r.error.issues[0].message).toBe('El total debe estar en pesos, con hasta dos decimales')
+  })
+
+  it('quitarBeneficios: sólo CUPON, PREMIO o PUNTOS, a lo más tres; otro valor se rechaza en español', () => {
+    expect(llego({ quitarBeneficios: ['PUNTOS', 'PREMIO', 'CUPON'] }).success).toBe(true)
+    expect(llego({ quitarBeneficios: [] }).success).toBe(true)
+    const r = llego({ quitarBeneficios: ['DESCUENTO'] })
+    expect(r.success === false && r.error.issues[0].message).toBe('Beneficio inválido: usa CUPON, PREMIO o PUNTOS')
+    expect(llego({ quitarBeneficios: ['PUNTOS', 'PUNTOS', 'PREMIO', 'CUPON'] }).success).toBe(false)
+    expect(llego({ quitarBeneficios: 'PUNTOS' }).success).toBe(false)
+  })
+
+  it('el id del pedido guardado es un id seguro: bytes de control, espacios, vacío o más de 40 caracteres se rechazan', () => {
+    for (const mal of ['g1\u0000', 'g 1', '', 'g'.repeat(41)]) {
+      const r = llego({}, mal)
+      expect(r.success).toBe(false)
+      expect(JSON.stringify(r)).toContain('Pedido guardado inválido')
+    }
+  })
+})
+
+describe('toPaySchema: la sección «al llegar» y su búsqueda (6b)', () => {
+  const lista = (query: Record<string, unknown>) => toPaySchema.safeParse({ params: { venueId: 'v1' }, query })
+  const CURSOR = '2026-10-14T18:30:00.000Z_cmgq0x0p30001abcd1234efgh'
+  const motivo = (r: ReturnType<typeof lista>) => (r.success ? '' : r.error.issues.map(i => i.message).join(' | '))
+
+  it('acepta section=alLlegar con cursor y q (recortada); un q vacío es como no buscar', () => {
+    const r = lista({ section: 'alLlegar', cursor: CURSOR, q: '  Ana  ' })
+    expect(r.success && r.data.query).toEqual({ section: 'alLlegar', cursor: CURSOR, q: 'Ana' })
+    const vacio = lista({ q: '   ' })
+    expect(vacio.success && vacio.data.query.q).toBeUndefined()
+  })
+
+  it('la búsqueda sólo con la sección alLlegar (o sin sección), con tope de largo; un limit enorme no viaja', () => {
+    expect(motivo(lista({ section: 'toPay', q: 'Ana' }))).toBe('La búsqueda (q) sólo aplica a la sección alLlegar')
+    expect(motivo(lista({ q: 'x'.repeat(61) }))).toBe('La búsqueda admite hasta 60 caracteres')
+    const r = lista({ limit: '100000' })
+    expect(r.success && r.data.query).toEqual({})
   })
 })

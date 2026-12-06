@@ -431,6 +431,7 @@ import { validateStaffVenue as validateStaffVenueShared } from '../../utils/staf
 import { anotarVendedorDeBajaEnTx, validarVendedor } from '../shared/vendedorDadoDeBaja'
 import { withDeadlockRetry, isRetryableDbError, type TxConReintento } from '../../utils/serializableRetry'
 import { loadOrderForCfdiFromDb, ventaConDevolucion } from '../fiscal/cfdi.service'
+import { motivosQueCierranElQrSinComercio } from '../fiscal/autofacturaDelTicket'
 import {
   terminalPaymentService,
   avisarAprobacionTardiaTrasVentana,
@@ -1053,6 +1054,9 @@ export async function resolveAutofacturaAvailable(orderId: string | null | undef
     // Fuera del sobre seguro (promoción, cargo por servicio…) el motor rechazaría el documento: el
     // ticket no ofrece una autofactura que después va a fallar.
     if (!bundle || !bundle.facturacionEnabled || !bundle.autofacturaEnabled || bundle.unsupportedReasons?.length) return false
+    // hz:b0c28cec:D3 (Codex r2 #2): la misma regla del mes y del CSD que el GET y el POST del QR; si no, el ticket promete lo que el portal esconde.
+    // Sólo para un RFC sin comercio (founder: «sin romper lo que ya tenemos»): con comercio, como antes.
+    if (motivosQueCierranElQrSinComercio(bundle).length) return false
     // T-I2 (A7-R10): con una devolución completada tampoco (el GET público dice lo mismo); p. ej. el recibo de la devolución de la TPV.
     return !(await ventaConDevolucion(orderId))
   } catch (error) {
@@ -1355,6 +1359,26 @@ function paymentStepTimer(venueId: string, requestId?: string) {
       }
     },
   }
+}
+
+/**
+ * D8 (hz:1d10e3f9:D8): el aviso «se cobró con tarjeta sin el permiso «Cobrar»» nace con el dinero, sólo cuando ESTA petición crea
+ * el Payment (un reintento que devuelve el que ya existía no llega aquí). Lo cumple el barrido (`escribirAvisoDeCobroSinPermiso`).
+ */
+async function encolarAvisoDeCobroSinPermiso(
+  tx: Prisma.TransactionClient,
+  payment: { id: string; venueId: string; orderId: string; status: string },
+  marca: PaymentCreationData['cobroSinPermiso'],
+): Promise<void> {
+  if (!marca || payment.status !== 'COMPLETED') return
+  await enqueuePaymentEffect(tx, {
+    venueId: payment.venueId,
+    paymentId: payment.id,
+    orderId: payment.orderId,
+    kind: 'AVISO_COBRO_SIN_PERMISO',
+    dedupeKey: 'aviso-cobro-sin-permiso:' + payment.id,
+    payload: marca,
+  })
 }
 
 async function enqueueCommittedPaymentEffects(
@@ -3138,6 +3162,8 @@ interface PaymentCreationData {
    * puede decidirlo. Es el que arbitra a qué solicitud POS→terminal pertenece este registro.
    */
   authenticatedTerminalSerial?: string | null
+  /** D8: la marca de `checkPermission` (tarjeta ya aprobada registrada desde una sesión sin «Cobrar»). La pone el controlador. */
+  cobroSinPermiso?: { staffId: string | null; rol: string | null; permiso: string; terminalSerial: string | null } | null
   /**
    * S2: quién registra. 'webhook' = el Payment nace del webhook de AngelPay por el vínculo S1: método PROVISIONAL
    * (el REST lo cierra, S3) y costo PENDIENTE durable (efecto TRANSACTION_COST). Sólo lo pone el servidor.
@@ -4611,6 +4637,7 @@ export async function recordOrderPayment(
             avisoDeVentaApartada(newPayment, paymentData),
             !suppressExchangeSaleEffects,
           )
+          await encolarAvisoDeCobroSinPermiso(tx, newPayment, paymentData.cobroSinPermiso)
           await encolarObligacionDeCosto(tx, newPayment, paymentData.registradoVia === 'webhook' ? 'webhook' : 'terminal')
           if (isExchangeSale) {
             await tx.$executeRawUnsafe('SAVEPOINT exchange_charge_mark')
@@ -6335,6 +6362,7 @@ export async function recordFastPayment(
             true,
             avisoDeVentaApartada(newPayment, paymentData),
           )
+          await encolarAvisoDeCobroSinPermiso(tx, newPayment, paymentData.cobroSinPermiso)
           await encolarObligacionDeCosto(tx, newPayment, paymentData.registradoVia === 'webhook' ? 'webhook' : 'terminal')
         }
         return {

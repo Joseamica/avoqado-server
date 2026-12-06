@@ -203,3 +203,34 @@ describe('GET /info: ¿el negocio puede dar saldo a favor? (D661)', () => {
     expect((await call()).storeCredit).toBe(false)
   })
 })
+
+describe('GET /info alLlegar (pedir sin caja prendida, aditivo)', () => {
+  const dia = { enabled: true, ranges: [{ open: '09:00', close: '21:00' }] }
+  const HORARIO = { monday: dia, tuesday: dia, wednesday: dia, thursday: dia, friday: dia, saturday: dia, sunday: dia }
+  const NADIE = { requiresAcceptance: false, enabled: true, prepareOnArrival: true, hours: HORARIO }
+  // Codex C6: «¿hay caja capaz?» es un EXISTS en SQL; aquí sólo su respuesta.
+  beforeEach(() => {
+    prismaMock.$queryRaw.mockResolvedValue([{ hay: true }] as any)
+  })
+
+  it('apagada: null y ni siquiera mira las cajas', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state({ ...NADIE, prepareOnArrival: false }, 'OFFLINE', 'NO_DEVICE'))
+    expect((await call()).alLlegar).toBeNull()
+    const sqls = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => (Array.isArray(c[0]) ? c[0].join('?') : ''))
+    expect(sqls.some((q: string) => q.includes('OnlineOrderingCajaSignal'))).toBe(false)
+  })
+
+  it('«Nadie» sin caja viva y con caja capaz: permitido con su ventana en ISO', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state(NADIE, 'OFFLINE', 'NO_DEVICE'))
+    const a = (await call()).alLlegar
+    expect(a).toMatchObject({ permitido: true })
+    expect(new Date(a.valeHasta).toISOString()).toBe(a.valeHasta)
+  })
+
+  it('sólo tarjeta: null (no aplica); con una pausa a mano: permitido false', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state({ ...NADIE, acceptsPayAtPickup: false }, 'OFFLINE', 'NO_DEVICE'))
+    expect((await call()).alLlegar).toBeNull()
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state({ ...NADIE, manualPause: true }, 'PAUSED', 'MANUAL_PAUSE'))
+    expect((await call()).alLlegar).toEqual({ permitido: false, abrimos: null, valeHasta: null })
+  })
+})

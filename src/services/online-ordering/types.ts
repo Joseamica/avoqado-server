@@ -17,6 +17,8 @@ export interface OnlineOrderingConfig {
   requiresAcceptance: boolean
   /** D661: pagar con tarjeta al pedir en «Nadie». Su propio interruptor, apagado de fábrica; `acceptsCardOnline` es sólo de «Mi equipo». */
   cardOnlineNadie: boolean
+  /** Pedir sin caja prendida: en «Nadie» el pedido se guarda sin cuenta ni dinero y se vuelve folio cuando la caja toca «Ya llegó». */
+  prepareOnArrival: boolean
 }
 
 export type OnlineOrderingSettingsPatch = Partial<OnlineOrderingConfig>

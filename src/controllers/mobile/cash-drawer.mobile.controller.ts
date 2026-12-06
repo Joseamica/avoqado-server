@@ -7,7 +7,9 @@
 import { NextFunction, Request, Response } from 'express'
 import * as cashDrawerService from '../../services/mobile/cash-drawer.mobile.service'
 import { centavosDelRetiro } from '../../lib/llaveDelRetiro'
-import { BadRequestError } from '../../errors/AppError'
+import { BadRequestError, ConflictError } from '../../errors/AppError'
+import { pideDiaDeNegocio } from '../../utils/diaDeNegocio'
+import logger from '../../config/logger'
 
 /**
  * Get current open cash drawer session
@@ -206,14 +208,56 @@ export const payOut = async (req: Request, res: Response, next: NextFunction) =>
 }
 
 /**
+ * hz:211a4ce9:D4 — el gancho `reintentoYaAplicado` de `checkPermission('payments:create')` en la ruta del cierre. Sólo corre cuando
+ * el permiso ya dijo «no» (la persona sí tiene acceso a la sucursal): ¿este cuerpo es el reintento de un cierre que el SERVIDOR ya
+ * guardó? Lo es si trae la llave (`localId`) y la caja (`sessionId`), un importe que `closeSession` aceptaría, y esa llave cerró ESA
+ * caja de ESTA sucursal. Si sí, deja la caja en `req` y el controlador contesta el 200 de reintento de siempre; si no, el 403 de
+ * siempre. Sin esto, quitarle el permiso a la cajera entre el envío y el reintento convertía en «rechazado» (ANDROID) un cierre que
+ * existe. Sólo lee; si la lectura falla, `checkPermission` contesta su 500 de siempre y el POS reintenta.
+ */
+export const esCierreYaGuardado = async (req: Request, venueId: string): Promise<boolean> => {
+  const body = req.body ?? {}
+  let importe = NaN
+  try {
+    importe = body.actualAmount === undefined || body.actualAmount === null ? NaN : Number(body.actualAmount)
+  } catch {
+    return false
+  }
+  if (!(importe >= 0)) return false
+  const sessionId = typeof body.sessionId === 'string' && body.sessionId.length > 0 ? body.sessionId : null
+  let localId: string | null = null
+  try {
+    localId = cashDrawerService.normalizeLocalId(body.localId)
+  } catch {
+    return false
+  }
+  if (!sessionId || !localId) return false
+  const caja = await cashDrawerService.cierrePropioYaGuardado(venueId, sessionId, localId)
+  if (!caja) return false
+  ;(req as any).cierreYaGuardado = caja
+  return true
+}
+
+/**
  * Close cash drawer session
  * @route POST /api/v1/mobile/venues/:venueId/cash-drawer/close
  */
 export const closeSession = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId } = req.params
+    // hz:211a4ce9:D4 — sin el permiso sólo llega aquí el reintento de un cierre ya guardado (`esCierreYaGuardado`): se confirma y
+    // nada más. Nunca cierra una caja con esta petición.
+    if ((req as any).reintentoSinPermiso) {
+      const caja = (req as any).cierreYaGuardado
+      if (!caja) return res.status(403).json({ error: 'Forbidden', message: "Permission 'payments:create' required" })
+      const reintento = await cashDrawerService.confirmarReintentoDelCierre(venueId, caja)
+      logger.info('💵 [CASH-DRAWER] Cierre ya registrado (reintento sin el permiso) — se confirma sin volver a cerrar', {
+        sessionId: caja.id,
+      })
+      return res.json({ success: true, data: reintento })
+    }
     const staffId = req.authContext?.userId || ''
-    const { actualAmount, note, staffName, sessionId } = req.body
+    const { actualAmount, note, staffName, sessionId, localId } = req.body
 
     if (actualAmount === undefined || actualAmount === null) {
       return res.status(400).json({ success: false, message: 'actualAmount es requerido' })
@@ -226,10 +270,16 @@ export const closeSession = async (req: Request, res: Response, next: NextFuncti
       actualAmount: Number(actualAmount),
       note,
       sessionId: typeof sessionId === 'string' ? sessionId : null,
+      localId,
     })
 
     return res.json({ success: true, data: session })
   } catch (error) {
+    // hz:de3ca3e4:D1 — la caja la cerró OTRO: el POS lee `code` y `corte` al mismo nivel (sólo llega con `localId`; las apps viejas no lo ven).
+    if (error instanceof ConflictError && error.code === 'CAJA_YA_CERRADA') {
+      const { corte } = error.details as { corte: unknown }
+      return res.status(409).json({ success: false, message: error.message, code: error.code, corte })
+    }
     next(error)
   }
 }
@@ -310,7 +360,8 @@ export const getEndOfDay = async (req: Request, res: Response, next: NextFunctio
     const { venueId } = req.params
     const { getEndOfDaySummary } = await import('../../services/mobile/end-of-day.mobile.service')
     // Redondeo de efectivo: sólo a quien puede ver el esperado de la caja (`marcarPermiso` de la ruta).
-    const summary = await getEndOfDaySummary(venueId, undefined, (req as any).puedeVerEsperado === true)
+    // Día de negocio (4:00 a 4:00) sólo si la app lo pide con `diaDeNegocio=1` (hz:117e7d39:D12); las viejas, el de siempre.
+    const summary = await getEndOfDaySummary(venueId, undefined, (req as any).puedeVerEsperado === true, pideDiaDeNegocio(req.query))
     return res.json({ success: true, data: summary })
   } catch (error) {
     next(error)

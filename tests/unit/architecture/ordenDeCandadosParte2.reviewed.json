@@ -522,6 +522,10 @@
     "src/services/reservation/kioskCheckInCode.service.ts#bloquearParaElCodigo": {
       "clase": "EN_TX",
       "etiqueta": "bloquearParaElCodigo"
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#fichaSirve": {
+      "clase": "EN_TX",
+      "etiqueta": "fichaSirve"
     }
   },
   "aperturas": {
@@ -1039,8 +1043,8 @@
     },
     "src/services/mobile/order.mobile.service.ts#terminarVentaDeMostrador": {
       "etiqueta": "terminarVentaDeMostrador",
-      "cantidad": 1,
-      "nota": "D19 (encargo 5b78aa): la suma del uso de los descuentos de la venta, después del commit; su transacción sólo toma filas Discount ascendentes."
+      "cantidad": 2,
+      "nota": "D19 (encargo 5b78aa): la suma del uso de los descuentos de la venta, después del commit; su transacción sólo toma filas Discount ascendentes. hz:b0c28cec:D17: la segunda, después de todas las sumas, sólo pone el id del descuento en la fila del importe libre (OrderDiscount con SKIP LOCKED; la referencia toma KEY SHARE de Discount), sin efectos fuera de la base."
     },
     "src/services/onboarding/demoCleanup.service.ts#cleanDemoData": {
       "etiqueta": "cleanDemoData",
@@ -1082,6 +1086,26 @@
     "src/services/online-ordering/order.service.ts#createOnlineOrder": {
       "etiqueta": "createOnlineOrder",
       "cantidad": 1
+    },
+    "src/services/online-ordering/alLlegar/cancelar.service.ts#cancelarGuardado": {
+      "etiqueta": "cancelarGuardado",
+      "cantidad": 1,
+      "nota": "Pedir sin caja prendida (Task 5): cancelar un pedido guardado (caja, panel, MCP o la clienta) con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado), así un cancelar que cruza con «Ya llegó» espera la misma fila. El reloj se lee bajo el candado. Sólo el que gana escribe: status + cerradoAt y su ActivityLog con el mismo tx. Ninguna tabla protegida."
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#yaLlego": {
+      "etiqueta": "yaLlego",
+      "cantidad": 1,
+      "nota": "F12 4b: «Ya llegó» convierte el pedido guardado en el folio normal (llave guardado:<id> → admisión → FOR UPDATE del guardado) y canjea por crearCuentaEnTx, con los candados de la creación de la tienda. Lo de afuera (cierre en $0, Wallet) sale de su retorno, después del commit. 4c2: después del canje revisa la ficha (fichaSirve, FOR SHARE de Customer: Discount → Customer, como el escritor de hoy); si no sirve y no quedan beneficios elegidos, la misma apertura se repite una vez sin ficha."
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#releerBajoCandado": {
+      "etiqueta": "releerBajoCandado",
+      "cantidad": 1,
+      "nota": "F12 4b: antes de devolver un desenlace de error relee el guardado bajo los mismos candados y en el mismo orden (si ya llegó, gana YA_LLEGO). Sólo lee."
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#cambioDeTotal": {
+      "etiqueta": "cambioDeTotal",
+      "cantidad": 1,
+      "nota": "F12 4c1: la prueba revertida de CAMBIO_DE_TOTAL. Cada vuelta (a lo más 4; con FICHA_INACTIVA, 5) es su propia transacción con los candados de «Ya llegó» (llave guardado:<id> → admisión → FOR UPDATE del guardado), corre crearCuentaEnTx sin R2 ni cierre en $0, revisa la ficha (FOR SHARE de Customer, después del canje) y se deshace siempre lanzando PruebaRevertida o FichaInactiva: nada queda escrito."
     },
     "src/services/online-ordering/transitions.service.ts#casTransition": {
       "etiqueta": "casTransition",
@@ -1251,6 +1275,12 @@
       "etiqueta": "deductSimpleStock",
       "cantidad": 1,
       "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La venta de un producto por pieza; la bitácora del negativo va después del commit."
+    },
+    "src/services/mobile/inventory.mobile.service.ts#confirmStockCount": {
+      "etiqueta": "confirmStockCount",
+      "cantidad": 2,
+      "serializable": true,
+      "nota": "hz:7dc9092c:D16 (familia 1 «A» de hz:a66e7173:D1): confirmar un conteo repite sola cada línea víctima de un 40P01. Insumo: withSerializableRetry con reintentarInterbloqueo (insumo FOR UPDATE → lotes NOWAIT; el lote con crearLoteEnTx, sin bitácora). Producto: withDeadlockRetry (sucursal → tienda → pareja → Inventory, §10.3). Los cuerpos sólo escriben en la base; `base` sale en el retorno; bitácora, alerta de stock y aviso a Shopify van después del commit."
     },
     "src/services/dashboard/purchaseOrder.service.ts#receivePurchaseOrder": {
       "etiqueta": "receivePurchaseOrder",

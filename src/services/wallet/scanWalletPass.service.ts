@@ -3,6 +3,7 @@ import prisma from '../../utils/prismaClient'
 import { conPlazo } from '../../utils/conPlazo'
 import { leerPrograma, topeDelDiaAlcanzado } from '../shared/loyaltyOnLateCustomer'
 import { getStampCardStatus } from './stampLedger.service'
+import { leerPartes } from './partesDelPremio'
 
 /**
  * Resuelve el QR de la tarjeta de un cliente, escaneado desde la terminal.
@@ -36,7 +37,33 @@ export interface ScanWalletPassResult {
    * cuenta ANTES de cobrar, como Square y Toast. Es un estimado: el monto que manda es el
    * que confirma el servidor al crear la venta (`stampReward.discountAmount`).
    */
-  rewardsToClaim?: { id: string; rewardLabel: string; rewardType: StampRewardType; rewardValue: number | null }[]
+  rewardsToClaim?: {
+    id: string
+    rewardLabel: string
+    rewardType: StampRewardType
+    rewardValue: number | null
+    /**
+     * Tarjeta de sellos fase 1 (aditivo, opcional): la PARTE que el premio congeló al nacer. La caja nueva estima con ella y, si la
+     * cuenta no trae la pieza, dice «Agrega {nombre} para usar el premio». Un premio sin partes (o con unas ilegibles) no trae el campo.
+     */
+    parts?: ParteParaLaCaja[]
+    /**
+     * Codex código r1 · H5 (aditivo, opcional): el premio congeló una parte que no se puede leer. La caja nueva NO lo estima como «lo
+     * más caro» (el canje lo rechaza con `STAMP_REWARD_PARTS_UNREADABLE`). Un premio genérico (sin partes) no trae el campo.
+     */
+    partsUnreadable?: true
+  }[]
+  /**
+   * Codex código r1 · H8 (aditivo, opcional): cuántos premios por cobrar tiene en TOTAL. `rewardsToClaim` trae hasta 20 (del más viejo
+   * al más nuevo); si este número es mayor, la caja sabe que hay más.
+   */
+  pendingRewardsTotal?: number
+  /**
+   * Tarjeta de sellos fase 1 (aditivo): qué da sello. `null` = sin regla (toda venta con cliente suma). Con regla, la venta suma si
+   * trae al menos un renglón de `productIds`, de una categoría de `categoryIds` o de `categoryProductIds` (la foto de los productos de
+   * esas categorías al guardar; `null` = pasó de 500 y no se manda: la caja no decide por su cuenta, lo decide el SERVIDOR).
+   */
+  earnRule?: { productIds: string[]; categoryIds: string[]; categoryProductIds: string[] | null } | null
   /**
    * D50 (hz:b37dd7ea:D50, aditivo): si una venta de AHORA le suma sello, con la MISMA regla que `grantStamp` (plan con lealtad,
    * interruptor de sellos y tope del día del negocio). Es un pronóstico, no una reserva: dos ventas a la vez las ordena `grantStamp`.
@@ -44,6 +71,28 @@ export interface ScanWalletPassResult {
    * promete ni niega el sello (sólo enseña el avance).
    */
   stampThisSale?: { willStamp: boolean; reason?: 'DAILY_LIMIT_REACHED' | 'STAMPS_DISABLED' | 'UNCHECKED' }
+}
+
+/** Una parte del premio tal como la lee la caja. `productIds: null` = la foto de la categoría pasó de 500 productos y se omite (no es lo mismo que `[]`). */
+export interface ParteParaLaCaja {
+  tipo: 'PRODUCTO' | 'CATEGORIA'
+  productId?: string
+  categoryId?: string
+  nombre: string
+  productIds?: string[] | null
+}
+
+/** Una foto más grande que esto no viaja en el escaneo (hasta 20 premios × 5,000 ids serían MB por cada QR): la caja deja decidir al SERVIDOR. */
+const MAX_FOTO_EN_EL_ESCANEO = 500
+const foto = (ids: string[]): string[] | null => (ids.length > MAX_FOTO_EN_EL_ESCANEO ? null : ids)
+
+/** `undefined` (el campo no viaja) si el premio no tiene partes o no se pueden leer: la caja estima como siempre. */
+function partesParaLaCaja(valor: unknown): ParteParaLaCaja[] | undefined {
+  return leerPartes(valor)?.map(p =>
+    p.tipo === 'PRODUCTO'
+      ? { tipo: p.tipo, productId: p.productId, nombre: p.nombre }
+      : { tipo: p.tipo, categoryId: p.categoryId, nombre: p.nombre, productIds: foto(p.productIds) },
+  )
 }
 
 /** El pronóstico no puede atrasar al cajero: si no contesta en este plazo, el escaneo sale con `UNCHECKED` (Codex D50 r1 #1). */
@@ -57,6 +106,16 @@ async function pronosticoDelSello(venueId: string, customerId: string): Promise<
   return { willStamp: true }
 }
 
+/** Sin las dos listas (producto y categoría), no hay regla: toda venta con cliente suma, como siempre (igual que `ventaCalificaParaSello`). */
+function reglaParaLaCaja(
+  config: { stampEarnProductIds?: string[]; stampEarnCategoryIds?: string[]; stampEarnCategoryProductIds?: string[] } | null,
+): ScanWalletPassResult['earnRule'] {
+  const productIds = config?.stampEarnProductIds ?? []
+  const categoryIds = config?.stampEarnCategoryIds ?? []
+  if (productIds.length === 0 && categoryIds.length === 0) return null
+  return { productIds, categoryIds, categoryProductIds: foto(config?.stampEarnCategoryProductIds ?? []) }
+}
+
 export async function scanWalletPass(venueId: string, qrToken: string): Promise<ScanWalletPassResult> {
   const pass = await prisma.walletPass.findFirst({
     where: { qrToken, venueId, active: true },
@@ -66,7 +125,7 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
   // distingue entre ellos ni en la respuesta ni en el mensaje.
   if (!pass) return { found: false }
 
-  const [customer, estado, premios, stampThisSale] = await Promise.all([
+  const [customer, estado, premios, regla, stampThisSale] = await Promise.all([
     prisma.customer.findFirst({
       where: { id: pass.customerId, venueId },
       // 🔴 Sólo el nombre. Ver la nota de privacidad arriba.
@@ -75,9 +134,22 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
     getStampCardStatus(venueId, pass.customerId),
     prisma.stampReward.findMany({
       where: { venueId, customerId: pass.customerId, status: StampRewardStatus.PENDING },
-      select: { id: true, rewardLabel: true, rewardType: true, rewardValue: true },
-      orderBy: { createdAt: 'asc' },
+      select: { id: true, rewardLabel: true, rewardType: true, rewardValue: true, parts: true },
+      // Del más viejo al más nuevo: la caja ofrece el primero que aplica a la cuenta. El total viaja en `pendingRewardsTotal` (H8).
+      // Ronda 3 · R7: el mismo tope que la tienda (`leerOferta`, beneficios.service.ts). ponytail: tope de 100 por escaneo; pasado 100,
+      // los más nuevos no viajan hasta cobrar los viejos. Para subirlo, paginar con un cursor (createdAt, id) en vez de crecer el take.
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 100,
     }),
+    // La regla de «qué da sello» no depende del pronóstico (que tiene plazo): la caja la necesita aunque salga `UNCHECKED`.
+    // Codex código r1 · H5: es una lectura secundaria: si falla o tarda, el escaneo identifica al cliente igual y `earnRule` no viaja.
+    conPlazo(
+      prisma.loyaltyConfig.findUnique({
+        where: { venueId },
+        select: { stampEarnProductIds: true, stampEarnCategoryIds: true, stampEarnCategoryProductIds: true },
+      }),
+      PLAZO_DEL_PRONOSTICO_MS,
+    ).catch(() => undefined), // `undefined` = no se pudo comprobar (distinto de `null`: «sin regla, toda venta suma»)
     // Si el pronóstico falla o tarda, el escaneo sale igual, con `UNCHECKED` (la app ni promete ni niega): nunca lo tumba ni lo atrasa.
     conPlazo(pronosticoDelSello(venueId, pass.customerId), PLAZO_DEL_PRONOSTICO_MS).catch(() => SIN_COMPROBAR),
   ])
@@ -96,12 +168,20 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
     stampsRequired: estado.stampsRequired,
     rewardLabel: estado.rewardLabel,
     // 🔴 Número, no Decimal: en JSON un Decimal sale como texto y la caja lo leería como cero.
-    rewardsToClaim: premios.map(p => ({
-      id: p.id,
-      rewardLabel: p.rewardLabel,
-      rewardType: p.rewardType,
-      rewardValue: p.rewardValue == null ? null : Number(p.rewardValue),
-    })),
+    rewardsToClaim: premios.map(p => {
+      const parts = partesParaLaCaja(p.parts)
+      return {
+        id: p.id,
+        rewardLabel: p.rewardLabel,
+        rewardType: p.rewardType,
+        rewardValue: p.rewardValue == null ? null : Number(p.rewardValue),
+        ...(parts ? { parts } : {}),
+        ...(!parts && p.parts != null ? { partsUnreadable: true as const } : {}),
+      }
+    }),
+    // El conteo que ya lee el avance de la cartilla (`getStampCardStatus`): ninguna consulta de más.
+    pendingRewardsTotal: estado.pendingRewards,
+    ...(regla === undefined ? {} : { earnRule: reglaParaLaCaja(regla) }),
     stampThisSale,
   }
 }

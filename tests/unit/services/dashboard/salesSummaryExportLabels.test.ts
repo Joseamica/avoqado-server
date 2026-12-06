@@ -232,6 +232,25 @@ describe('el archivo del Resumen de ventas dice lo mismo que la pantalla (full-t
     )
   })
 
+  // S3 (hz:117e7d39:D6, Codex código r1 #5): con la marca, un día de negocio (4:00 a 3:59:59.999 del siguiente) es UN día en el encabezado.
+  it('🔴 S3 · con el día de negocio, el 4 de diciembre en Tijuana dice «4 dic 2026 – 4 dic 2026», no «4 – 5 dic»', () => {
+    const tijuana = { timezone: 'America/Tijuana', diaDeNegocio: true }
+    // 4-dic 4:00 PST (12:00Z) a 5-dic 3:59:59.999 PST (11:59:59.999Z)
+    expect(encabezadoDelArchivo('2026-12-04T12:00:00.000Z', '2026-12-05T11:59:59.999Z', tijuana)[0]).toBe(
+      'Periodo: 4 dic 2026 – 4 dic 2026',
+    )
+    // Una semana de negocio: del lunes 30-nov al domingo 6-dic
+    expect(encabezadoDelArchivo('2026-11-30T12:00:00.000Z', '2026-12-07T11:59:59.999Z', tijuana)[0]).toBe(
+      'Periodo: 30 nov 2026 – 6 dic 2026',
+    )
+  })
+
+  it('regresión S3 · sin la marca, el encabezado dice el día de calendario de cada extremo, como siempre', () => {
+    expect(encabezadoDelArchivo('2026-12-04T12:00:00.000Z', '2026-12-05T11:59:59.999Z', { timezone: 'America/Tijuana' })[0]).toBe(
+      'Periodo: 4 dic 2026 – 5 dic 2026',
+    )
+  })
+
   it('🔴 W4 · en el PDF, «Concepto» se parte en líneas en vez de cortarse con «…»', () => {
     const concepto = COLUMNAS_DEL_ARCHIVO.find(c => c.id === 'label')
     expect(concepto?.pdfAjustar).toBe(true)

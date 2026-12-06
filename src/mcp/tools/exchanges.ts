@@ -9,6 +9,7 @@ import { updateVenueSettings } from '@/services/dashboard/venueSettings.dashboar
 import { exchangeReviewNoteSchema } from '@/schemas/dashboard/exchange.dashboard.schema'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { parseDbDateRange } from '@/utils/datetime'
+import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import prisma from '@/utils/prismaClient'
 import { createGuard } from '../guard'
 import { text } from '../respond'
@@ -56,7 +57,8 @@ export function registerExchangeTools(server: McpServer, scope: McpScope): void 
       guard.requirePermission('payments:read', venueId)
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { name: true, timezone: true } })
       if (!venue) throw new NotFoundError('No se encontró la sucursal')
-      const range = porRevisar && !fromDate && !toDate ? null : parseDbDateRange(fromDate, toDate, venue.timezone, 7)
+      // El MCP siempre usa el día de negocio (4:00 a. m. a 3:59:59.999, hz:117e7d39:D6).
+      const range = porRevisar && !fromDate && !toDate ? null : parseDbDateRange(fromDate, toDate, venue.timezone, 7, HORA_DE_CORTE)
       if (range && range.from > range.to) throw new BadRequestError('La fecha inicial debe ser anterior o igual a la final')
       const skip = offset ?? 0
       const where = {

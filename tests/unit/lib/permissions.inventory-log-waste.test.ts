@@ -73,9 +73,9 @@ describe('permiso inventory:log-waste', () => {
   })
 
   it('🔴 white-label: se filtra con AVOQADO_INVENTORY (la configuración), NO con INVENTORY_TRACKING (el plan)', () => {
-    // PERMISSION_TO_FEATURE_MAP no se exporta; se lee la fuente, como deliveryWhiteLabel.test.ts.
+    // Se lee la fuente del mapa (`marcaBlanca.ts`), como deliveryWhiteLabel.test.ts.
     // El efecto real (la lista filtrada de getUserAccess) lo prueba la integración de merma.
-    const fuente = fs.readFileSync(path.join(__dirname, '../../../src/services/access/access.service.ts'), 'utf8')
+    const fuente = fs.readFileSync(path.join(__dirname, '../../../src/services/access/marcaBlanca.ts'), 'utf8')
     expect(fuente).toMatch(/'inventory:log-waste':\s*'AVOQADO_INVENTORY'/)
   })
 })

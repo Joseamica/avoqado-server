@@ -26,6 +26,7 @@ jest.mock('@/services/wallet/googleWalletClient', () => ({
 }))
 
 import { notifyCustomerPassUpdated } from '@/services/wallet/notifyPassUpdated.service'
+import { getStampCardStatusParaElPase } from '@/services/wallet/stampLedger.service'
 import { sendSilentPush } from '@/services/wallet/apnsClient'
 import { googleWalletAvailable, walletBaseUrl } from '@/services/wallet/googleWalletClient'
 import { prismaMock } from '../../../__helpers__/setup'
@@ -122,5 +123,76 @@ describe('notifyCustomerPassUpdated con las dos plataformas', () => {
     expect(prismaMock.walletPass.update).not.toHaveBeenCalled()
     expect(r).toEqual(expect.objectContaining({ notified: 0 }))
     expect(googleWalletAvailable).toHaveBeenCalled()
+  })
+})
+
+/**
+ * Codex código r1 · H10 (hz:ca384958:D2): «Tu premio» del pase dice el premio YA GANADO (el pendiente más viejo, con su etiqueta congelada),
+ * no el de la configuración: si el dueño cambió el premio a «Postre gratis», la clienta que ganó un café sigue viendo «Café gratis».
+ */
+describe('H10 · el pase muestra el premio ya ganado', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.$executeRaw.mockResolvedValue(0)
+    prismaMock.$queryRaw
+      .mockReset()
+      .mockResolvedValue([])
+      .mockResolvedValueOnce([{ ocupado: false }])
+      .mockResolvedValueOnce([{ id: 'aviso', intentos: 0 }])
+    prismaMock.walletPass.update.mockResolvedValue({ revision: 4 } as any)
+    prismaMock.walletPass.findMany.mockResolvedValue([GOOGLE] as any)
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue({ stampsRequired: 7, stampRewardLabel: 'Postre gratis' })
+    prismaMock.stampCard.findFirst.mockResolvedValue({ stampsEarned: 0, stampsRequired: 7 })
+  })
+
+  it('🔴 la config dice «Postre gratis» y hay un premio pendiente «Café gratis» ⇒ el pase dice «Café gratis»', async () => {
+    prismaMock.stampReward.count.mockResolvedValue(1)
+    prismaMock.stampReward.findFirst.mockResolvedValue({ rewardLabel: 'Café gratis' } as any)
+
+    await notifyCustomerPassUpdated('v1', 'c1')
+
+    const body = patchObject.mock.calls[0][0].requestBody
+    expect(body.textModulesData).toEqual([{ header: 'Tu premio', body: 'Café gratis', id: 'reward' }])
+    // El pendiente MÁS VIEJO de ESTA clienta en ESTE negocio.
+    expect(prismaMock.stampReward.findFirst.mock.calls[0][0]).toMatchObject({
+      where: { venueId: 'v1', customerId: 'c1', status: 'PENDING' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    })
+  })
+
+  it('sin premios pendientes, el de la configuración, como hoy', async () => {
+    prismaMock.stampReward.count.mockResolvedValue(0)
+
+    await notifyCustomerPassUpdated('v1', 'c1')
+
+    const body = patchObject.mock.calls[0][0].requestBody
+    expect(body.textModulesData).toEqual([{ header: 'Tu premio', body: 'Postre gratis', id: 'reward' }])
+    expect(prismaMock.stampReward.findFirst).not.toHaveBeenCalled()
+  })
+
+  // Ronda 3 · R9: el pase lleva las DOS etiquetas: el ganado para el frente y el de la configuración para el reverso de Apple.
+  it('🔴 el avance del pase trae también el premio SIGUIENTE (el de la configuración), con o sin pendientes', async () => {
+    prismaMock.stampReward.count.mockResolvedValue(1)
+    prismaMock.stampReward.findFirst.mockResolvedValue({ rewardLabel: 'Café gratis' } as any)
+    await expect(getStampCardStatusParaElPase('v1', 'c1')).resolves.toMatchObject({
+      rewardLabel: 'Café gratis',
+      nextRewardLabel: 'Postre gratis',
+    })
+
+    prismaMock.stampReward.count.mockResolvedValue(0)
+    await expect(getStampCardStatusParaElPase('v1', 'c1')).resolves.toMatchObject({
+      rewardLabel: 'Postre gratis',
+      nextRewardLabel: 'Postre gratis',
+    })
+  })
+
+  it('la huella de Google no cambia por el premio siguiente: el objeto sólo lleva el premio ganado', async () => {
+    prismaMock.stampReward.count.mockResolvedValue(1)
+    prismaMock.stampReward.findFirst.mockResolvedValue({ rewardLabel: 'Café gratis' } as any)
+
+    await notifyCustomerPassUpdated('v1', 'c1')
+
+    const body = patchObject.mock.calls[0][0].requestBody
+    expect(JSON.stringify(body)).not.toContain('Postre gratis')
   })
 })

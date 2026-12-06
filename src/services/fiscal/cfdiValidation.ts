@@ -4,6 +4,8 @@ import { CfdiItemInput, ReceptorValidationResult } from './providers/fiscal-prov
 
 export interface PreStampInput {
   csdStatus: CsdStatus
+  /** hz:b0c28cec:D3 (Codex r3 #1): nadie pasa el CSD a `EXPIRED` al vencer; con la fecha pasada no se manda al PAC. */
+  csdExpiresAt?: Date | null
   formaPago: string
   receptor: { rfc: string; razonSocial: string; regimenFiscal: string; codigoPostal: string; usoCfdi: string }
   items: CfdiItemInput[]
@@ -29,6 +31,8 @@ export function validateBeforeStamp(input: PreStampInput): ReceptorValidationRes
 
   // Emisor CSD must be live
   if (input.csdStatus !== 'ACTIVE') reasons.push('El sello digital (CSD) del emisor no está activo. No se puede facturar.')
+  else if (input.csdExpiresAt && input.csdExpiresAt.getTime() <= Date.now())
+    reasons.push('El sello digital (CSD) del emisor ya venció. Sube el CSD vigente para facturar.')
 
   // Receptor
   if (!RFC_RE.test(input.receptor.rfc)) reasons.push('El RFC del receptor no tiene un formato válido.')

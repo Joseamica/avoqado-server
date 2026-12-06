@@ -972,6 +972,7 @@ export async function getProductGroup(venueId: string, groupId: string): Promise
         active: true,
         variantImageUrl: true,
         trackInventory: true,
+        inventoryMethod: true,
         inventory: { select: { currentStock: true } },
         variantValues: { select: { option: { select: { position: true } }, optionValue: { select: { value: true } } } },
       },
@@ -1008,8 +1009,8 @@ export async function getProductGroup(venueId: string, groupId: string): Promise
       active: p.active,
       variantImageUrl: p.variantImageUrl,
       values: [...p.variantValues].sort((a, b) => a.option.position - b.option.position).map(x => x.optionValue.value),
-      // Una fila de Inventory sobrevive a apagar el inventario: sin seguimiento no hay existencia que mostrar.
-      stock: p.trackInventory && p.inventory ? Number(p.inventory.currentStock) : null,
+      // Una fila de Inventory sobrevive a apagar el inventario y a pasar a receta (hz:7dc9092c:D13): ahí no es su existencia.
+      stock: p.trackInventory && p.inventoryMethod !== 'RECIPE' && p.inventory ? Number(p.inventory.currentStock) : null,
     })),
     archivedCount,
     archived: g.deletedAt !== null,

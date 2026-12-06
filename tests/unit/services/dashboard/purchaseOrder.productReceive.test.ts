@@ -204,7 +204,14 @@ describe('recepción de mercancía de reventa', () => {
       } as any)
 
       expect(mockedPrisma.inventory.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { productId: PRODUCT_ID, venueId: VENUE_ID } }),
+        // hz:7dc9092c:D13: la fila que conserva un producto que pasó a receta no recibe mercancía.
+        expect.objectContaining({
+          where: {
+            productId: PRODUCT_ID,
+            venueId: VENUE_ID,
+            product: { OR: [{ inventoryMethod: null }, { inventoryMethod: { not: 'RECIPE' } }] },
+          },
+        }),
       )
     })
 

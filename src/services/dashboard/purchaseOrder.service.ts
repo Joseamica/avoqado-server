@@ -1256,7 +1256,7 @@ export async function receivePurchaseOrder(
             newStock: newStockAtomic,
             // batch.costPerUnit is already per-RM-unit (crearLoteEnTx normalized it).
             costImpact: batch.costPerUnit.mul(receivedInRmUnit),
-            reason: `Purchase order ${order.orderNumber} received (Batch: ${batch.batchNumber})`,
+            reason: `Orden de compra ${order.orderNumber} recibida (lote ${batch.batchNumber})`,
             reference: order.id,
             createdBy: staffId,
           },
@@ -1692,8 +1692,10 @@ async function applyProductItemReceiveStatusInTx(
   // por productId funcionaría hoy (Inventory.productId es único y Product pertenece
   // a un solo venue), pero deja la garantía apoyada en un invariante de otro modelo
   // en vez de en la consulta que hace la escritura.
+  // hz:7dc9092c:D13: un producto que pasó a receta conserva su fila (su historial), pero no es su existencia: recibir
+  // mercancía de él se rechaza como cuando la fila se borraba.
   const inventario = await tx.inventory.findFirst({
-    where: { productId: producto.id, venueId },
+    where: { productId: producto.id, venueId, product: { OR: [{ inventoryMethod: null }, { inventoryMethod: { not: 'RECIPE' } }] } },
     select: { id: true, currentStock: true },
   })
   if (!inventario) {

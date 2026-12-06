@@ -152,6 +152,8 @@ const MODELS = [
   'stampCard',
   'walletPassOutbox',
   'shift',
+  // D6 (hz:1d10e3f9:D6): el rastro del descuento de cuenta de la venta nueva va en la transacción de la creación.
+  'activityLog',
 ]
 const WRITES = ['create', 'createMany', 'update', 'updateMany', 'delete', 'deleteMany']
 
@@ -799,7 +801,8 @@ describe('writer-specific fresh decisions', () => {
 
     // Locked lines are 100 and 50; the base is 150 − 20 = 130, so the whole 100 is given.
     expect(result.discountAmount).toBe(100)
-    // B2 (P11): lee los renglones con lo que hace falta para elegir y topar el premio, no sólo su precio.
+    // B2 (P11): lee los renglones con lo que hace falta para elegir y topar el premio, no sólo su precio. Tarjeta de sellos fase 1:
+    // también cantidad y peso (la pieza de la parte), con tope y en orden estable.
     expect(tx.orderItem.findMany).toHaveBeenCalledWith({
       where: { orderId: 'order' },
       select: {
@@ -812,7 +815,11 @@ describe('writer-specific fresh decisions', () => {
         productId: true,
         product: { select: { categoryId: true } },
         unitPrice: true,
+        quantity: true,
+        weightQuantity: true,
       },
+      orderBy: { id: 'asc' },
+      take: 2000,
     })
     expect(tx.stampReward.updateMany.mock.invocationCallOrder[0]).toBeGreaterThan(tx.$queryRaw.mock.invocationCallOrder[0])
     expect(tx.walletPassOutbox.create).toHaveBeenCalledWith({
@@ -1106,6 +1113,10 @@ describe('createOrderWithItems writes the sale money inside its creation transac
       data: { reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: { line: 1053, combo: 947 } } },
     })
     expect(tx.orderDiscount.update.mock.invocationCallOrder[0]).toBeLessThan(tx.order.update.mock.invocationCallOrder[0])
+    // D6: el descuento de cuenta deja su rastro en la MISMA transacción, antes del commit.
+    expect(tx.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'DISCOUNT_APPLIED', entity: 'Order', entityId: 'order-new', venueId: 'venue' }),
+    })
   })
 
   it('venta de puras promociones: la fila de cuenta nace con el importe reafirmado y su reparto cae en el combo', async () => {
@@ -1146,7 +1157,8 @@ describe('createOrderWithItems writes the sale money inside its creation transac
 
     const result = await createOrderWithItems('venue', { ...input, stampRewardId: 'rw' })
 
-    expect(redeem).toHaveBeenCalledWith('venue', 'order-new', 'rw', { staffId: 'staff' })
+    // Tarjeta de sellos fase 1: sin la marca `stampRewardPartsAware`, el canje calcula como hoy (`COMO_HOY`).
+    expect(redeem).toHaveBeenCalledWith('venue', 'order-new', 'rw', { staffId: 'staff', calculo: 'COMO_HOY' })
     expect(committedAtRedeem).toEqual([true])
     expect(result.stampReward).toEqual({ applied: true, discountAmount: 10, rewardLabel: 'Café' })
     redeem.mockRestore()

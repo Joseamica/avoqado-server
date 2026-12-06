@@ -4,6 +4,7 @@ import * as permisos from '@/lib/permissions'
 import {
   createPermissionOverride,
   consumePermissionOverride,
+  gerenteDelPinPuede,
   isManagerPinOverrideEnabled,
   OverrideInvalidPinError,
   OverrideInsufficientError,
@@ -435,5 +436,36 @@ describe('isManagerPinOverrideEnabled', () => {
   it('false — y NUNCA lanza — si la consulta revienta', async () => {
     ;(prisma.venueSettings.findUnique as jest.Mock).mockRejectedValue(new Error('db down'))
     await expect(isManagerPinOverrideEnabled(VENUE)).resolves.toBe(false)
+  })
+})
+
+/**
+ * Apps viejas en Mesas (publicar SERVIDOR 5-dic, Codex «apps viejas» D6): el PIN que el gerente ya puso en ESTA petición para
+ * `orders:update` también cubre `discounts:apply`, pero sólo si ESE gerente tiene el permiso, con la misma evaluación que al
+ * crear el PIN (activo en este negocio, permissionSet o rol).
+ */
+describe('gerenteDelPinPuede', () => {
+  it('el gerente activo de este negocio con el permiso: sí', async () => {
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(managerStaffVenue)
+    await expect(gerenteDelPinPuede(VENUE, 'sv_manager', 'discounts:apply')).resolves.toBe(true)
+    expect(prisma.staffVenue.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: 'sv_manager', venueId: VENUE, active: true, staff: { active: true } }),
+      }),
+    )
+  })
+
+  it('su permissionSet sin el permiso: no', async () => {
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue({
+      ...managerStaffVenue,
+      permissionSetId: 'ps_1',
+      permissionSet: { permissions: ['orders:read', 'orders:update'] },
+    })
+    await expect(gerenteDelPinPuede(VENUE, 'sv_manager', 'discounts:apply')).resolves.toBe(false)
+  })
+
+  it('dado de baja, de otro negocio o inexistente: no', async () => {
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(null)
+    await expect(gerenteDelPinPuede(VENUE, 'sv_otro', 'discounts:apply')).resolves.toBe(false)
   })
 })
