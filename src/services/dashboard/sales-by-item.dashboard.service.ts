@@ -20,6 +20,7 @@ import logger from '@/config/logger'
 import { BadRequestError } from '@/errors/AppError'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
 import { areaDeLaCategoria, areasParaReporte, etiquetaDeSinCategoria } from '@/services/menus/areaDeReportes'
+import { claveDeMarca, formaMasUsada, limpiarMarca, SIN_MARCA } from '@/services/menus/marcaDelProducto'
 import prisma from '@/utils/prismaClient'
 import { sanitizeTimezone } from '@/utils/sanitizeTimezone'
 import { localInstantRaw, localWallClockRaw, utcTsParam } from '@/utils/sqlDates'
@@ -34,7 +35,17 @@ import { lineGrossSql, lineOrderDiscountSql, lineRevenueSql } from './lineRevenu
 
 export type ReportType = 'summary' | 'hours' | 'days' | 'weeks' | 'months' | 'hourlySum' | 'dailySum'
 
-export type GroupByOption = 'none' | 'category' | 'channel' | 'paymentMethod' | 'device' | 'source' | 'serviceOption' | 'itemType'
+export type GroupByOption =
+  | 'none'
+  | 'category'
+  | 'channel'
+  | 'paymentMethod'
+  | 'device'
+  | 'source'
+  | 'serviceOption'
+  | 'itemType'
+  /** Marca del producto (hz:5fad4f26:D18): un renglón por marca y uno «Sin marca». Ver `juntarPorMarca`. */
+  | 'brand'
 
 export interface SalesByItemFilters {
   startDate: string
@@ -179,6 +190,76 @@ export interface SalesByItemResponse {
  */
 export const SIN_CATEGORIZAR = 'Sin categorizar'
 
+/** Un renglón del query principal (`buildGroupByClause`). */
+interface FilaDelReporte {
+  productId: string | null
+  /** Agrupando por categoría es el DATO de la categoría: `null` en las ventas sin categoría. Por marca, la marca EXACTA o `null`. */
+  product_name: string | null
+  product_sku: string | null
+  category_name: string | null
+  channel: string | null
+  payment_method: string | null
+  source: string | null
+  terminal_id: string | null
+  product_group_id: string | null
+  product_group_name: string | null
+  items_sold: number
+  units_sold: number
+  gross_sales: number | Prisma.Decimal
+  discounts: number | Prisma.Decimal
+}
+
+/**
+ * «Mostrar por: Marca» (hz:5fad4f26:D18). El SQL agrupa por la marca EXACTA de cada producto (la de HOY: cambiarla mueve también sus
+ * ventas de antes, como el área de una categoría); aquí se juntan en un renglón las formas de la MISMA marca, comparadas sin
+ * mayúsculas, sin acentos y sin espacios de sobra (`claveDeMarca`). El renglón se enseña con la forma que más artículos vendió (al
+ * empate, la primera en orden alfabético). Van juntos en «Sin marca» los productos sin marca, los renglones sin producto (un POS
+ * externo) y una marca escrita «Sin marca». El dinero se suma con precisión decimal; el orden es el del SQL (mayor venta bruta).
+ */
+export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte[] {
+  const claveSinMarca = claveDeMarca(SIN_MARCA)
+  const grupos = new Map<
+    string,
+    { formas: Map<string, number>; items: number; units: number; brutas: Prisma.Decimal; descuentos: Prisma.Decimal }
+  >()
+  for (const fila of filas) {
+    const marca = limpiarMarca(fila.product_name)
+    const clave = marca === null || claveDeMarca(marca) === claveSinMarca ? '' : claveDeMarca(marca)
+    const grupo = grupos.get(clave) ?? {
+      formas: new Map<string, number>(),
+      items: 0,
+      units: 0,
+      brutas: new Prisma.Decimal(0),
+      descuentos: new Prisma.Decimal(0),
+    }
+    if (clave !== '' && marca !== null) grupo.formas.set(marca, (grupo.formas.get(marca) ?? 0) + Number(fila.items_sold ?? 0))
+    grupo.items += Number(fila.items_sold ?? 0)
+    grupo.units += Number(fila.units_sold ?? 0)
+    grupo.brutas = grupo.brutas.plus(fila.gross_sales ?? 0)
+    grupo.descuentos = grupo.descuentos.plus(fila.discounts ?? 0)
+    grupos.set(clave, grupo)
+  }
+  return [...grupos]
+    .map(([clave, g]) => ({ nombre: clave === '' ? SIN_MARCA : formaMasUsada(g.formas), g }))
+    .sort((a, b) => b.g.brutas.comparedTo(a.g.brutas) || a.nombre.localeCompare(b.nombre))
+    .map(({ nombre, g }) => ({
+      productId: null,
+      product_name: nombre,
+      product_sku: null,
+      category_name: null,
+      channel: null,
+      payment_method: null,
+      source: null,
+      terminal_id: null,
+      product_group_id: null,
+      product_group_name: null,
+      items_sold: g.items,
+      units_sold: g.units,
+      gross_sales: g.brutas.toNumber(),
+      discounts: g.descuentos.toNumber(),
+    }))
+}
+
 /**
  * Las órdenes y renglones que cuentan en este reporte: UNA definición para artículos, promociones, «Dentro de paquete» y barras,
  * para que ninguna consulta cuente órdenes distintas. Usa `o` (Order) y `oi` (OrderItem), y los parámetros $1 venue, $2/$3 rango.
@@ -290,25 +371,10 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     ORDER BY ${orderByField} DESC
   `
 
-  const itemSalesResults = await prisma.$queryRawUnsafe<
-    Array<{
-      productId: string | null
-      /** Agrupando por categoría es el DATO de la categoría: `null` en las ventas sin categoría. */
-      product_name: string | null
-      product_sku: string | null
-      category_name: string | null
-      channel: string | null
-      payment_method: string | null
-      source: string | null
-      terminal_id: string | null
-      product_group_id: string | null
-      product_group_name: string | null
-      items_sold: number
-      units_sold: number
-      gross_sales: number
-      discounts: number
-    }>
-  >(itemSalesQuery, venueId, parsedStartDate, parsedEndDate)
+  const filasDelSql = await prisma.$queryRawUnsafe<FilaDelReporte[]>(itemSalesQuery, venueId, parsedStartDate, parsedEndDate)
+  // Por marca (hz:5fad4f26:D18) el SQL agrupa por la marca EXACTA y aquí se juntan las formas de la misma marca («Coca-Cola» y
+  // «coca-cola») y los productos sin marca en «Sin marca». Los demás agrupados reciben las filas del SQL tal cual.
+  const itemSalesResults = groupBy === 'brand' ? juntarPorMarca(filasDelSql) : filasDelSql
 
   // ============================================================
   // Promotion attribution (Square parity: components, marked)
@@ -442,9 +508,9 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   // categoría real «Sin categorizar» y las ventas sin categoría). Sumar esos renglones como flotantes mueve el total: 1.005 +
   // 63.05 da 64.05499999999999 ($64.05) donde el SQL daba 64.055 ($64.06). Así que el dinero de los totales se suma con precisión
   // decimal sobre lo que devolvió el SQL y se convierte a número una sola vez. Sin áreas no se toca: es la suma de siempre.
-  if (areas?.size) {
-    const suma = (campo: 'gross_sales' | 'discounts') =>
-      itemSalesResults.reduce((acc, row) => acc.plus(row[campo] ?? 0), new Prisma.Decimal(0))
+  // Por marca, igual: varias formas de una marca se juntan en un renglón, y el total se suma con precisión sobre lo que dio el SQL.
+  if (areas?.size || groupBy === 'brand') {
+    const suma = (campo: 'gross_sales' | 'discounts') => filasDelSql.reduce((acc, row) => acc.plus(row[campo] ?? 0), new Prisma.Decimal(0))
     const brutas = suma('gross_sales')
     const descuentos = suma('discounts')
     totals.grossSales = brutas.toNumber()
@@ -1028,6 +1094,26 @@ function buildGroupByClause(groupBy: GroupByOption, categoriaPorDato = false): G
           NULL as product_group_name,
         `,
         groupByFields: 'o."terminalId", t.name',
+        orderByField: 'gross_sales',
+      }
+
+    case 'brand':
+      // Marca del producto (hz:5fad4f26:D18): la de HOY, del producto (no se copia a la venta). `juntarPorMarca` junta después las
+      // formas de una misma marca y los renglones sin marca o sin producto.
+      return {
+        selectFields: `
+          NULL as "productId",
+          p.brand as product_name,
+          NULL as product_sku,
+          NULL as category_name,
+          NULL as channel,
+          NULL as payment_method,
+          NULL as source,
+          NULL as terminal_id,
+          NULL as product_group_id,
+          NULL as product_group_name,
+        `,
+        groupByFields: 'p.brand',
         orderByField: 'gross_sales',
       }
 

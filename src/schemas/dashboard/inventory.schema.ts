@@ -850,6 +850,8 @@ export const ProductWizardStep1Schema = z.object({
     // GTIN optional — Global Trade Item Number (UPC/EAN barcode).
     sku: z.string().max(64).optional(),
     gtin: z.string().max(32).optional(),
+    // Marca (hz:5fad4f26:D18): con la regla del alta normal.
+    ...ProductBodyBase.pick({ brand: true }).shape,
     // Estación de impresión (ruteo de comandas)
     printStationId: z.string().min(1, 'La estación es requerida').nullable().optional(),
   }),
@@ -940,6 +942,8 @@ export const CreateProductWithInventorySchema = z.object({
       gtin: z.string().max(32).optional(),
       // Lo demás que el asistente manda al crear, con las reglas del alta normal: antes también se tiraba.
       ...ProductBodyBase.pick({ modifierGroupIds: true, soldByWeight: true, satProductKey: true, satUnitKey: true, objetoImp: true }).shape,
+      // Marca (hz:5fad4f26:D18): con la regla del alta normal. Sin declararla zod la tiraría.
+      ...ProductBodyBase.pick({ brand: true }).shape,
       type: z
         .enum([
           'FOOD',

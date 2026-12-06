@@ -24,6 +24,7 @@ import AppError from '@/errors/AppError'
 import logger from '@/config/logger'
 import { estadoIvaPorProducto } from '@/services/fiscal/encendidoIva.service'
 import { DONDE_SE_CAMBIA_EL_IVA } from '@/services/fiscal/normalizarIvaDeProducto'
+import { MARCA_MAX } from '@/services/menus/marcaDelProducto'
 
 const round2 = (n: number): number => Math.round(n * 100) / 100
 
@@ -561,7 +562,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'create_product',
-    'Create a NEW product / service / class in a venue you can access: name, price, type (product / food_or_beverage / service / class / event / digital / donation) and the category it belongs to (BY NAME — must already exist; see menu_categories). Optionally description, SKU (auto-generated from the name if omitted), durationMinutes (for services/classes), isAlcoholic (for food_or_beverage). This WRITES — requires products:create. If a required type-specific field is missing the service says so.',
+    'Create a NEW product / service / class in a venue you can access: name, price, type (product / food_or_beverage / service / class / event / digital / donation) and the category it belongs to (BY NAME — must already exist; see menu_categories). Optionally description, SKU (auto-generated from the name if omitted), durationMinutes (for services/classes), isAlcoholic (for food_or_beverage), brand (the brand of the product, e.g. "Sabritas" — not the supplier; only for reports, and an existing brand of the venue with the same name ignoring case, accents and extra spaces is reused as it is written). This WRITES — requires products:create. If a required type-specific field is missing the service says so.',
     {
       venueId: z.string().describe('Venue to create the item in (must be in your scope)'),
       name: z.string().min(1).describe('Item name, e.g. "Corte de cabello"'),
@@ -582,8 +583,14 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         .boolean()
         .optional()
         .describe('Venta por peso (charcutería/granel): price becomes the price PER KILOGRAM and the POS captures the weight at sale time'),
+      brand: z
+        .string()
+        .trim()
+        .max(MARCA_MAX)
+        .optional()
+        .describe('Brand of the product (e.g. "Sabritas", "Peñafiel"), not the supplier. Only for the sales-by-item report by brand'),
     },
-    async ({ venueId, name, price, type, category, description, sku, durationMinutes, isAlcoholic, soldByWeight }) => {
+    async ({ venueId, name, price, type, category, description, sku, durationMinutes, isAlcoholic, soldByWeight, brand }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('products:create', venueId) // write gate (per-venue role)
 
@@ -635,6 +642,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
             ...(durationMinutes ? { duration: durationMinutes } : {}),
             ...(isAlcoholic !== undefined ? { isAlcoholic } : {}),
             ...(soldByWeight !== undefined ? { soldByWeight } : {}),
+            ...(brand ? { brand } : {}),
           },
           { type: 'HUMAN', staffId: scope.staffId, impersonating: false },
         )
@@ -650,6 +658,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
             category,
             ...(durationMinutes !== undefined ? { durationMinutes } : {}),
             ...(soldByWeight ? { soldByWeight } : {}),
+            ...((product as { brand?: string | null }).brand ? { brand: (product as { brand?: string | null }).brand } : {}),
           },
         })
         return text({

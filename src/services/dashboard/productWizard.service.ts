@@ -1,4 +1,5 @@
 import prisma from '../../utils/prismaClient'
+import { resolverMarca } from '../menus/marcaDelProducto'
 import { Decimal } from '@prisma/client/runtime/library'
 import { Prisma, Unit } from '@prisma/client'
 import AppError from '../../errors/AppError'
@@ -36,6 +37,8 @@ export interface WizardStep1Data {
   // Inventory codes (optional; SKU auto-generated if empty)
   sku?: string
   gtin?: string
+  /** Marca (hz:5fad4f26:D18), sólo para reportes. Vacía o null = sin marca. */
+  brand?: string | null
   // Product type (defaults to FOOD if omitted)
   type?: string
   // Service-specific (SERVICE, APPOINTMENTS_SERVICE)
@@ -114,6 +117,8 @@ async function crearProductoEnTx(tx: Prisma.TransactionClient, venueId: string, 
     for (const id of [...modifierGroupIds].sort()) await exigirGrupoVendible(tx, id)
   }
   const encendido = traeIva && (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
+  // Marca (hz:5fad4f26:D18): como el alta normal, bajo la guardia del catálogo y con la forma que ya usa el negocio. Sin marca, nada.
+  const marca = data.brand != null ? await resolverMarca(tx, venueId, data.brand) : null
   const created = await tx.product.create({
     data: {
       venueId,
@@ -123,6 +128,7 @@ async function crearProductoEnTx(tx: Prisma.TransactionClient, venueId: string, 
       name: data.name,
       sku: providedSku && providedSku.length > 0 ? providedSku : `SKU-${Date.now()}`,
       gtin: providedGtin && providedGtin.length > 0 ? providedGtin : undefined,
+      ...(marca !== null ? { brand: marca } : {}),
       description: data.description,
       price: new Decimal(data.price),
       imageUrl: data.imageUrl && data.imageUrl.trim() !== '' ? data.imageUrl : undefined,

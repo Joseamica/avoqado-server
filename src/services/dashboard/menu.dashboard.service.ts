@@ -71,6 +71,7 @@ import {
   NON_INVENTORIABLE_MESSAGE,
 } from './quantityInventoryRow'
 import type { CatalogActor } from '../../types/master-catalog'
+import { limpiarMarca, marcasDeLaImportacion, marcasGuardadas } from '../menus/marcaDelProducto'
 import {
   assertLegacyCatalogGovernanceComputedForVenue,
   assertLegacyCatalogGovernanceForVenue,
@@ -2006,6 +2007,8 @@ export interface ImportMenuData {
       // brought them. `gtin` is unique per venue — the caller must not send one another product of the venue already has.
       gtin?: string
       imageUrl?: string
+      // Marca (hz:5fad4f26:D18). Ausente o vacía ⇒ la columna no se toca, al crear ni al actualizar.
+      brand?: string
       // Additive (Shopify importer): asks for «por cantidad» exactly like `trackInventory: true` below, under the SAME rules
       // (a type without stock rejects the file; a product on a recipe, or one turned off keeping its Inventory row, is kept
       // as it is and counted). The difference: it also sets this unit, and only creates the Inventory row in 0 when there is
@@ -2088,6 +2091,8 @@ function camposDeTalla(productData: FilaImport, ctx: { porCantidad: boolean; dis
     trackInventory: ctx.porCantidad ? true : undefined,
     inventoryMethod: ctx.porCantidad ? 'QUANTITY' : undefined,
     ...(gtin ? { gtin } : {}),
+    // Marca (hz:5fad4f26:D18): ya resuelta por `marcasDeLaImportacion`; sin ella, la columna no se toca.
+    ...(productData.brand ? { brand: productData.brand } : {}),
     // The unit only goes with «por cantidad» (same guards as the row's `porCantidad`).
     ...(ctx.porCantidad && productData.inventoryByQuantity ? { unit: productData.inventoryByQuantity.unit } : {}),
     // Codex C5-2: the file adopts it (same id) ⇒ the owner's, no longer demo: converting the venue must not delete it.
@@ -2495,6 +2500,13 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
   // El SKU de una fila de familia se guarda recortado (allocateSkus); si se buscara crudo, re-importar el mismo archivo no encontraría
   // la talla y diría «ya lo usa otro producto». Se recorta aquí, antes de cualquier búsqueda (Task 5, revisión). Edita la fila en su lugar.
   if (conFamilias) for (const p of filasConFamilia) p.sku = p.sku.trim()
+  // Marca (hz:5fad4f26:D18): sólo si alguna fila la trae (un archivo sin la columna no lee nada más). Limpia y con la forma que ya usa
+  // el negocio; el reporte junta además sin mayúsculas ni acentos, así que una carrera con otro guardado no parte la marca.
+  const filasConMarca = data.categories.flatMap(c => c.products).filter(p => p.brand !== undefined)
+  if (filasConMarca.length > 0) {
+    const algunaMarca = filasConMarca.some(p => limpiarMarca(p.brand) !== null)
+    marcasDeLaImportacion(filasConMarca, algunaMarca ? await marcasGuardadas(prisma, venueId) : [])
+  }
 
   // Una clase, una cita, algo digital o un donativo no llevan existencias: se rechaza el archivo entero ANTES de escribir nada
   // (misma regla y mensaje que el alta y la edición de producto en el dashboard y en Artículos de Android/iOS).
@@ -2859,6 +2871,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                 trackInventory: porCantidad,
                 inventoryMethod: inventoryMethodForNewProduct(porCantidad, undefined),
                 ...shopifyImportFields,
+                ...(productData.brand ? { brand: productData.brand } : {}),
               },
             })
             if (actor.type === 'SERVICE') {

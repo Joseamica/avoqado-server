@@ -7943,6 +7943,30 @@ router.get(
 
 /**
  * @openapi
+ * /api/v1/dashboard/venues/{venueId}/product-brands:
+ *   get:
+ *     tags: [Products]
+ *     summary: Marcas de los productos del negocio (hz:5fad4f26:D18)
+ *     description: "Para el selector «Marca» de la ficha del producto. Una por marca: las formas que sólo cambian en mayúsculas, acentos o espacios salen juntas, con la que más productos usan."
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string, format: cuid } }
+ *     responses:
+ *       200:
+ *         description: "{ data: [{ name, products }] }"
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ */
+router.get(
+  '/venues/:venueId/product-brands',
+  authenticateTokenMiddleware,
+  checkPermission('menu:read'),
+  validateRequest(VenueIdParamsSchema),
+  productController.getProductBrandsHandler,
+)
+
+/**
+ * @openapi
  * /api/v1/dashboard/venues/{venueId}/products/{productId}:
  *   get:
  *     tags: [Products]
