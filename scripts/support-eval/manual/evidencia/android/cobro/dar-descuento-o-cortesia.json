@@ -1,7 +1,7 @@
 {
   "pagina": "android/cobro/dar-descuento-o-cortesia",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b4e640c94397268adba8f1338b30a631a7cc853e",
+  "sourceRef": "74db8a4004fa2f71e5de0059243d88fcc3786f56",
   "version": "2.25.69 + D6 + D19 (ramas fix/d6-descuento-catalogo-con-permiso y fix/d19-compra-minima-cobrar; salen en la versión siguiente)",
   "pasos": [
     {
@@ -472,6 +472,11 @@
       "ruta": "Problema compra mínima en Cobrar (D19): un mínimo que el dueño puso o cambió con la venta ya en la caja no la toca y cuenta desde la venta siguiente (D13); sólo una venta recuperada de la app de antes toma el mínimo del catálogo (ronda 8)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
       "linea": 404
+    },
+    {
+      "ruta": "Problema compra mínima en Cobrar (D19): si el dueño bajó los precios con la venta ya creada en el SERVIDOR, el descuento que viajó queda fijo y se cobra como lo mostraba la caja (D13, Codex r9 #2)",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 373
     },
     {
       "ruta": "Problema compra mínima en Cobrar (D19): si pasa con todas las ventas, el POS es de una versión anterior: desde esta versión el carrito lo duerme (rebaja $0) y el SERVIDOR no lo revisa (rumbo C, como Square)",
