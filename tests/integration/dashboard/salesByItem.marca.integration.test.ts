@@ -9,6 +9,7 @@ import prisma from '@/utils/prismaClient'
 import { getSalesByItem } from '@/services/dashboard/sales-by-item.dashboard.service'
 import { createProduct, updateProduct } from '@/services/dashboard/product.dashboard.service'
 import { marcasDelNegocio } from '@/services/menus/marcaDelProducto'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { crearNegocio, NegocioDePrueba } from '../product-variants/fixtures'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
@@ -129,16 +130,9 @@ describe('ventas por marca (Postgres real)', () => {
       ['Chetos', 3600],
       ['Coca-Cola', 2200],
     ])
-    // La bitácora se escribe sin esperar (logAction): se busca su renglón cuando llegue.
-    let log: { data: unknown } | null = null
-    for (let i = 0; i < 50 && !log; i++) {
-      log = await prisma.activityLog.findFirst({
-        where: { venueId: n.venueId, action: 'PRODUCT_UPDATED', entityId: chetos },
-        select: { data: true },
-      })
-      if (!log) await new Promise(res => setTimeout(res, 50))
-    }
-    expect(log?.data).toMatchObject({ brand: { from: 'Sabritas', to: 'Chetos' } })
+    // En la integración la bitácora es un simulacro (tests/__helpers__/integration-setup.ts): se revisa lo que le llegó.
+    const llamada = (logAction as jest.Mock).mock.calls.map(([a]) => a).find(a => a.action === 'PRODUCT_UPDATED' && a.entityId === chetos)
+    expect(llamada?.data).toMatchObject({ brand: { from: 'Sabritas', to: 'Chetos' } })
     await updateProduct(n.venueId, chetos, { brand: 'sabritas' }, n.actor)
     expect((await prisma.product.findUnique({ where: { id: chetos }, select: { brand: true } }))?.brand).toBe('Sabritas')
   })
