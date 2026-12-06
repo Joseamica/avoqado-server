@@ -384,6 +384,11 @@ export interface CreateOrderInput {
    * sólo hace que se revise su aprobación y que la fila guarde quién la dio.
    */
   descuentoDeCatalogoId?: string | null
+  /**
+   * D19 · rumbo A (server-owned, de las cabeceras: `esPosConCompraMinima`): la caja ya revisa la «Compra mínima» de esa etiqueta en su
+   * carrito, así que el SERVIDOR no la vuelve a revisar (una sola autoridad: lo que la CAJERA ve es lo que se cobra). Sólo el `true`.
+   */
+  cajaConCompraMinima?: boolean
   /** El token del PIN de gerente que autoriza un descuento, del CUERPO (no del `X-Permission-Override`). Se lee sin gastar. */
   autorizacionDelDescuento?: string | null
   tip?: number // cents
@@ -2076,7 +2081,8 @@ const TOLERANCIA_DEL_COMBO_CENTAVOS = 11
  * D19 (hz:a3cf9914:D19): la «Compra mínima» del descuento del catálogo que ANDROID/WINDOWS manda como importe libre con su etiqueta
  * (`descuentoDeCatalogoId`). Antes sólo se revisaba con `orderDiscountId` (la TPV, `calculateDiscountPesos`). Misma base que la TPV y que
  * Mesas (D16): lo que queda de los productos tras sus rebajas de renglón y cortesías (con combos, la base con promociones). Quien llama
- * lo pide sólo EN LÍNEA: lo que reproduce la cola sin red ya se cobró frente al cliente, como el tope de usos.
+ * lo pide sólo EN LÍNEA y sólo para una caja que no sabe del mínimo (rumbo A, `cajaConCompraMinima`): lo que reproduce la cola sin red ya
+ * se cobró frente al cliente, como el tope de usos.
  */
 function revisarCompraMinimaDeLaEtiqueta(
   etiqueta: { name: string; minPurchaseAmount: Prisma.Decimal | null } | null,
@@ -2227,9 +2233,12 @@ export async function crearVentaDeMostradorEnTx(
         })
       : null
   // D19: sólo la etiqueta que de verdad registra el importe libre (sin catálogo, cupón ni descuento del cliente que manden sobre él), y
-  // antes del PIN: no se pide aprobación para un descuento que no aplica. Con combos la base se conoce abajo.
+  // antes del PIN: no se pide aprobación para un descuento que no aplica. Con combos la base se conoce abajo. Rumbo A: la caja que ya lo
+  // revisa en su carrito no se frena aquí.
   const etiquetaConMinimo =
-    !enLaCola && !orderDiscount && !cupon && !prep.descuentoDelCliente && input.descuentoDeCatalogoId ? etiquetaDeCuenta : null
+    !enLaCola && input.cajaConCompraMinima !== true && !orderDiscount && !cupon && !prep.descuentoDelCliente && input.descuentoDeCatalogoId
+      ? etiquetaDeCuenta
+      : null
   if (promocionesUnicas.length === 0) {
     revisarCompraMinimaDeLaEtiqueta(etiquetaConMinimo, remainingAfterItemDiscounts, itemDiscountTotal > 0, { cambiosDePrecio })
   }
@@ -3063,15 +3072,9 @@ export async function cotizarVentaDeMostrador(venueId: string, input: CreateOrde
     !orderDiscount && idDeLaEtiqueta && (input.discount ?? 0) > 0
       ? await prisma.discount.findFirst({
           where: { id: idDeLaEtiqueta, venueId },
-          select: { requiresApproval: true, type: true, scope: true, name: true, minPurchaseAmount: true },
+          select: { requiresApproval: true, type: true, scope: true },
         })
       : null
-  // D19: espejo del alta (la cotización es siempre en línea y no admite cupón ni combos).
-  revisarCompraMinimaDeLaEtiqueta(
-    !orderDiscount && !prep.descuentoDelCliente && input.descuentoDeCatalogoId ? etiquetaDeCuenta : null,
-    remainingAfterItemDiscounts,
-    itemDiscountTotal > 0,
-  )
   if ((pideAprobacionDeGerente(orderDiscount) || pideAprobacionDeGerente(etiquetaDeCuenta)) && !input.aprobacionDelDescuento) {
     throw sinAprobacionDelDescuento()
   }

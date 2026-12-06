@@ -42,6 +42,7 @@ import { revisarCortesiaPendiente } from '@/services/mobile/cortesia-pendiente.m
 import { parseCourtesyReviewPublicInput, toCourtesyReviewPublicReply } from '@/services/mobile/cortesia-pendiente.public'
 import { avisarBeneficiosCortesiaPendiente } from '@/services/mobile/cortesia-pendiente-notice.mobile.service'
 import { esTpvQueTruncaElDescuento } from '../../services/shared/descuentoDeTpvVieja'
+import { esPosConCompraMinima } from '../../services/mobile/posConCompraMinima'
 import { motivoDelDescuento } from '../../services/shared/motivoDelDescuento'
 import { llaveDeRondaEnLinea, llavesDeLaRonda } from '../../services/mobile/llaveDeRonda'
 
@@ -411,6 +412,7 @@ export async function autoridadDeLaVenta(
     | 'descuentoDeCuentaPin'
     | 'descuentoDeCuentaAutorizadoPor'
     | 'descuentoDeCuentaSinPermisoEnLaCola'
+    | 'cajaConCompraMinima'
   >
 > {
   const hasCortesias = venta.items.some(item => item.isCortesia === true)
@@ -444,6 +446,8 @@ export async function autoridadDeLaVenta(
     terminalSerialNumber: req.authContext?.terminalSerialNumber ?? null,
     // D13: la sesión del TOKEN; una venta de la cola con un vendedor dado de baja queda a su nombre.
     sesionStaffId: req.authContext?.userId,
+    // D19 · rumbo A: la caja que ya revisa la «Compra mínima» en su carrito, por sus cabeceras (nunca del cuerpo).
+    ...(esPosConCompraMinima(req.headers) ? { cajaConCompraMinima: true } : {}),
   }
 }
 

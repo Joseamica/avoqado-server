@@ -4,12 +4,15 @@
  * por `calculateDiscountPesos`). Ahora, en línea, la venta que no llega al mínimo se rechaza ANTES de escribir nada, con la misma base
  * que la TPV y Mesas (D16): lo que queda de los productos tras sus rebajas de renglón y cortesías (con combos, la base con promociones).
  * Lo que reproduce la cola sin red ya se cobró frente al cliente: no se rechaza, como el tope de usos.
+ * Rumbo A (founder, 6-dic): sólo a las cajas que no saben del mínimo (`cajaConCompraMinima` no viene); la app nueva lo decide en su carrito.
  */
 jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 
 import { Decimal } from '@prisma/client/runtime/library'
-import { cotizarVentaDeMostrador, createOrderWithItems } from '@/services/mobile/order.mobile.service'
+import type { Request } from 'express'
+import { autoridadDeLaVenta } from '@/controllers/mobile/order.mobile.controller'
+import { createOrderWithItems } from '@/services/mobile/order.mobile.service'
 import * as promotionService from '@/services/promotions/promotion.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
@@ -150,11 +153,19 @@ describe('D19 · en línea, la etiqueta del catálogo respeta su compra mínima'
       descuentoDeCatalogoId: ETIQUETA,
     } as any
     jest.spyOn(promotionService, 'applyPromotionToOrder').mockResolvedValue({ orderPromotionId: 'op-1', netCents: 49989, created: true })
-    prismaMock.order.findFirst.mockResolvedValue({ subtotal: new Decimal('499.89'), serviceChargeAmount: new Decimal(0), paidAmount: new Decimal(0) })
+    prismaMock.order.findFirst.mockResolvedValue({
+      subtotal: new Decimal('499.89'),
+      serviceChargeAmount: new Decimal(0),
+      paidAmount: new Decimal(0),
+    })
     await createOrderWithItems('venue-1', combo)
     expect(prismaMock.order.update).toHaveBeenCalled()
 
-    prismaMock.order.findFirst.mockResolvedValue({ subtotal: new Decimal('499.80'), serviceChargeAmount: new Decimal(0), paidAmount: new Decimal(0) })
+    prismaMock.order.findFirst.mockResolvedValue({
+      subtotal: new Decimal('499.80'),
+      serviceChargeAmount: new Decimal(0),
+      paidAmount: new Decimal(0),
+    })
     await expect(createOrderWithItems('venue-1', combo)).rejects.toMatchObject({
       ...NO_LLEGA,
       message: 'El descuento "10 % arriba de $500" requiere una compra mínima de $500.00; la venta va en $499.80',
@@ -176,9 +187,53 @@ describe('D19 · en línea, la etiqueta del catálogo respeta su compra mínima'
     })
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
+})
 
-  it('la cotización de la máquina de efectivo (espejo del alta) también lo rechaza', async () => {
-    await expect(cotizarVentaDeMostrador('venue-1', venta(200, 2000))).rejects.toMatchObject(NO_LLEGA)
+describe('D19 · rumbo A: la app nueva decide en su carrito', () => {
+  const comboDe = (pesos: number, extra: Record<string, unknown> = {}) =>
+    ({
+      staffId: 'staff-1',
+      performedBy: 'staff-1',
+      items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
+      discount: pesos * 10,
+      descuentoDeCatalogoId: ETIQUETA,
+      ...extra,
+    }) as any
+
+  it('🔴 la caja que ya revisa el mínimo no se frena: lo que mandó es lo que vio la CAJERA', async () => {
+    await createOrderWithItems('venue-1', venta(200, 2000, { cajaConCompraMinima: true }))
+    expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 tampoco con combos ni con un precio que el dueño bajó (Codex r2 #3 y #4): no hay segunda autoridad', async () => {
+    jest.spyOn(promotionService, 'applyPromotionToOrder').mockResolvedValue({ orderPromotionId: 'op-1', netCents: 48000, created: true })
+    prismaMock.order.findFirst.mockResolvedValue({
+      subtotal: new Decimal(480),
+      serviceChargeAmount: new Decimal(0),
+      paidAmount: new Decimal(0),
+    })
+    await createOrderWithItems('venue-1', comboDe(500, { cajaConCompraMinima: true }))
+    expect(prismaMock.order.update).toHaveBeenCalled()
+  })
+
+  it('regresión: la caja vieja (sin la marca) se sigue frenando, con combos también', async () => {
+    jest.spyOn(promotionService, 'applyPromotionToOrder').mockResolvedValue({ orderPromotionId: 'op-1', netCents: 40000, created: true })
+    prismaMock.order.findFirst.mockResolvedValue({
+      subtotal: new Decimal(400),
+      serviceChargeAmount: new Decimal(0),
+      paidAmount: new Decimal(0),
+    })
+    await expect(createOrderWithItems('venue-1', comboDe(400, { cajaConCompraMinima: false }))).rejects.toMatchObject(NO_LLEGA)
+  })
+
+  it('🔴 la marca sale de las cabeceras de la SESIÓN (POST /orders y pay-new-order), nunca del cuerpo', async () => {
+    const req = (headers: Record<string, string>) =>
+      ({ params: { venueId: 'venue-1' }, authContext: { userId: 'staff-1' }, body: {}, headers }) as unknown as Request
+    const nueva = await autoridadDeLaVenta(req({ 'x-device-platform': 'ANDROID', 'x-app-version-code': '144' }), venta(200, 2000))
+    expect(nueva).toMatchObject({ cajaConCompraMinima: true })
+    const vieja = await autoridadDeLaVenta(req({ 'x-device-platform': 'ANDROID', 'x-app-version-code': '143' }), venta(200, 2000))
+    expect(vieja).not.toHaveProperty('cajaConCompraMinima')
+    expect(await autoridadDeLaVenta(req({}), venta(200, 2000))).not.toHaveProperty('cajaConCompraMinima')
   })
 })
 
