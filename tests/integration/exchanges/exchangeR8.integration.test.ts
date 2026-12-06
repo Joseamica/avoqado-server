@@ -16,6 +16,7 @@ import { operationHash } from '@/utils/operationHash'
 import { writeRefundInTx } from '@/services/shared/writeRefundInTx'
 import { seedClothingSale } from './seedExchange'
 import { runWithContext } from '@/observability/executionContext'
+import { marcarCobroDeLaPeticion } from '@/services/shared/cajaDelCobro'
 import { abrirTurnoDeCaja } from '@/services/shared/turnoDeCaja'
 import { calculateExpectedAmount, closeSession } from '@/services/mobile/cash-drawer.mobile.service'
 import { randomUUID } from 'crypto'
@@ -580,6 +581,62 @@ describe('Ronda 6 · regla 2: el efectivo de un Cambio nunca entra a un corte fi
       expect(await salidas(s2)).toEqual([['PAY_OUT', 100]])
       expect(await prisma.activityLog.count({ where: { venueId: s.venueId, action: 'CASH_DRAWER_ADJUSTED_AFTER_CLOSE' } })).toBe(0)
       expect(await corte(s.drawer.id)).toEqual({ contado: 100, diferencia: 0, esperado: 100, movimientos: [] })
+    })
+  })
+
+  // Ronda 8 (Codex vc-codigo-r7 #1): el POS recién iniciado manda el Cambio SIN el id de la gaveta (sí con su caja, `cajaDelCobro`). Si el
+  // Cambio entrega efectivo de la gaveta y la caja no es «Ninguna», sin una gaveta abierta de esa caja bajo el candado sale el mismo 422 y
+  // no se escribe nada, mande o no el id: nunca «¡Cambio hecho!» con los $100 fuera del corte. Las apps que no mandan su caja, como develop.
+  describe('ronda 8 · Cambio sin id de gaveta (Codex vc-codigo-r7 #1)', () => {
+    /** Lo que hace el controlador real con el `cajaDelCobro` del cuerpo (`marcarCobroDeLaPeticion`). */
+    const conSuCaja = <T>(s: Seed, caja: string, fn: () => Promise<T>) =>
+      enElPos(s, () => {
+        marcarCobroDeLaPeticion({ cajaDelCobro: caja, deLaCola: false })
+        return fn()
+      })
+    const sinId = (b: CreateExchangeBody): CreateExchangeBody => ({ ...b, settlement: { ...b.settlement, cashDrawerSessionId: null } })
+    /** La caja de la venta con $500 de fondo, firmada por el GERENTE con $500 ($0) antes de que llegue el Cambio. */
+    async function firmadaCon500(s: Seed) {
+      await prisma.cashDrawerSession.update({ where: { id: s.drawer.id }, data: { startingAmount: 500 } })
+      await firmar(s, 500, 0)
+    }
+
+    it('$500 → $400 sin id y el GERENTE firmó antes → 422, 0 Cambios y el corte intacto; «Confirmar estado» (el cuerpo guardado) tampoco devuelve un Cambio sin retiro; con otra caja abierta, los $100 salen de ESA', async () => {
+      const s = await seed(400)
+      await firmadaCon500(s)
+      const input = s.input(sinId(body(s, 400)))
+
+      for (let envio = 0; envio < 2; envio++) {
+        await expect(conSuCaja(s, 'PRINCIPAL', () => createExchange(input))).rejects.toMatchObject({
+          code: 'EXCHANGE_SETTLEMENT_UNAVAILABLE',
+          statusCode: 422,
+        })
+        expect(await prisma.exchange.count({ where: { venueId: s.venueId } })).toBe(0)
+        expect(await prisma.payment.count({ where: { venueId: s.venueId, type: 'REFUND' } })).toBe(0)
+        expect(await corte(s.drawer.id)).toEqual({ contado: 500, diferencia: 0, esperado: 500, movimientos: [] })
+      }
+
+      const { cashDrawerSessionId: s2 } = await abrir(s, 500)
+      const { exchange: e } = await conSuCaja(s, 'PRINCIPAL', () => createExchange(input))
+      expect((await prisma.exchange.findUniqueOrThrow({ where: { id: e.id } })).cashDrawerSessionId).toBe(s2)
+      expect(await corte(s2)).toMatchObject({ esperado: 400, movimientos: [['PAY_OUT', 100]] })
+      expect(await corte(s.drawer.id)).toEqual({ contado: 500, diferencia: 0, esperado: 500, movimientos: [] })
+    })
+
+    it('la caja del aparato es «Ninguna»: el Cambio pasa sin gaveta y sin retiro (no lleva caja), como siempre', async () => {
+      const s = await seed(400)
+      await firmadaCon500(s)
+      const { exchange: e } = await conSuCaja(s, 'NINGUNA', () => createExchange(s.input(sinId(body(s, 400)))))
+      expect((await prisma.exchange.findUniqueOrThrow({ where: { id: e.id } })).cashDrawerSessionId).toBeNull()
+      expect(await prisma.cashDrawerEvent.count({ where: { venueId: s.venueId, type: 'PAY_OUT' } })).toBe(0)
+    })
+
+    it('app vieja (no manda su caja) sin id y la caja firmada: como develop, el Cambio se guarda sin gaveta y sin retiro', async () => {
+      const s = await seed(400)
+      await firmadaCon500(s)
+      const { exchange: e } = await enElPos(s, () => createExchange(s.input(sinId(body(s, 400)))))
+      expect((await prisma.exchange.findUniqueOrThrow({ where: { id: e.id } })).cashDrawerSessionId).toBeNull()
+      expect(await corte(s.drawer.id)).toEqual({ contado: 500, diferencia: 0, esperado: 500, movimientos: [] })
     })
   })
 })

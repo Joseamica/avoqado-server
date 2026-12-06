@@ -169,6 +169,9 @@ export async function prepararCajaDelCobro(
   return caja
 }
 
+/** ¿La petición dijo su caja (`cajaDelCobro`)? Las apps que no la mandan (anteriores a «varias cajas») siguen las reglas de antes. */
+export const laPeticionDijoSuCaja = (): boolean => getContext()?.cajaDelCobroPedida !== undefined
+
 /** Lo que dijo ESTE cobro. Cada intento del lote lo vuelve a marcar: nada del anterior (ni lo pedido ni lo preparado) se hereda. */
 export function marcarCobroDeLaPeticion(cobro: { cajaDelCobro: string | null | undefined; deLaCola: boolean }): void {
   enrichContext({ cajaDelCobroPedida: cobro.cajaDelCobro ?? undefined, deLaCola: cobro.deLaCola, cobroPreparado: undefined })

@@ -8,7 +8,7 @@ import { TOPES_POR_ORDEN } from '../fiscal/librosDeOrdenes'
 import { computeOrderBalance } from '../shared/orderBalance'
 import { lockExistingOrderForPayment, MAX_ORDER_LOCK_SCOPE } from '../shared/paymentShiftClaim'
 import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
-import { cajaDelCobroDeLaPeticion } from '../shared/cajaDelCobro'
+import { cajaDelCobroDeLaPeticion, laPeticionDijoSuCaja } from '../shared/cajaDelCobro'
 import { decidirDestinoDelReembolso } from '../shared/destinoDelReembolso'
 import { cajaAbiertaBloqueadaEnTx, cajaParaDevolverEnTx, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
 import { cajaDelPago } from '../shared/cajaDelAparato'
@@ -759,16 +759,27 @@ export async function prepareExchangeCreditsInTx(
     const row = await tx.payment.findUniqueOrThrow({ where: { id: refund.refundPaymentId, venueId } })
     // Ronda 7 (Codex vc-codigo-r6 #2): el efectivo que sale va en la gaveta apartada arriba y en esta transacción, nunca después del
     // commit (cuando un cierre ya pudo firmarla). Mismas condiciones que el antiguo enganche post-commit (`postCashRefundToDrawer`).
-    if (slice.role === 'PAYOUT' && drawerId && paymentCountsAsDrawerCash(row) && cajaDelPago(row).tipo !== 'NINGUNA')
-      await salidaDelReembolsoEnTx(tx, {
-        venueId,
-        sessionId: drawerId,
-        refundPaymentId: refund.refundPaymentId,
-        amount: pesos(slice.cents),
-        staffId: actorStaffId,
-        orderId: originalOrderId,
-        reason: 'Cambio de producto',
-      })
+    // Ronda 8 (Codex vc-codigo-r7 #1): sin gaveta abierta de esa caja, una app que dijo su caja recibe el 422 de siempre y el Cambio entero
+    // se deshace, mande o no el id de la gaveta: nunca «¡Cambio hecho!» con el retiro fuera del corte. Una app que no dice su caja, como
+    // antes (el Cambio pasa sin gaveta y su retiro queda «Sin caja»).
+    if (slice.role === 'PAYOUT' && paymentCountsAsDrawerCash(row) && cajaDelPago(row).tipo !== 'NINGUNA') {
+      if (drawerId)
+        await salidaDelReembolsoEnTx(tx, {
+          venueId,
+          sessionId: drawerId,
+          refundPaymentId: refund.refundPaymentId,
+          amount: pesos(slice.cents),
+          staffId: actorStaffId,
+          orderId: originalOrderId,
+          reason: 'Cambio de producto',
+        })
+      else if (laPeticionDijoSuCaja())
+        throw new ExchangeError(
+          'EXCHANGE_SETTLEMENT_UNAVAILABLE',
+          'La caja del cambio ya no está abierta. Revisa la caja antes de continuar.',
+          422,
+        )
+    }
     refundRows.push({
       id: refund.refundPaymentId,
       paymentId: slice.paymentId,
