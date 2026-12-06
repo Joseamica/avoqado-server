@@ -24,7 +24,7 @@ import { es as esLocale } from 'date-fns/locale'
 import emailService from '../../services/email.service'
 import { sendReservationConfirmationWhatsApp, formatModifiersForWhatsApp } from '../../services/whatsapp.service'
 import { enqueuePush, resolveClassSessionPushTargets } from '../../services/google-calendar/outbox.service'
-import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
+import { esConflictoPersistente, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { assertCustomerCanCreateReservation } from '@/services/public/customerBookingAccess.service'
 import { normalizeBookedProductIds, reservationBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
 import {
@@ -1238,32 +1238,46 @@ export async function createReservation(req: Request, res: Response, next: NextF
           }
         : undefined
 
-    let reservation = await reservationService.createReservation(
-      venue.id,
-      {
-        startsAt: req.body.startsAt,
-        endsAt: req.body.endsAt,
-        duration: req.body.duration,
-        channel: 'WEB' as const,
-        customerId: req.body.customerId,
-        guestName: req.body.guestName,
-        guestPhone: req.body.guestPhone,
-        guestEmail: req.body.guestEmail,
-        partySize: req.body.partySize,
-        productId: normalizedProducts.leadProductId,
-        productIds: normalizedProducts.productIdsWasProvided ? incomingProductIds : undefined,
-        assignedStaffId: req.body.staffId,
-        specialRequests: req.body.specialRequests,
-        modifierSelections: req.body.modifierSelections,
-      },
-      {
-        writeOrigin: 'PUBLIC',
-        paymentPolicyOverride,
-        ...(req.body.windowSemantics === 'base' ? { windowSemantics: req.body.windowSemantics } : {}),
-        ...(normalAppointmentHold ? { appointmentHoldId: normalAppointmentHold.id } : {}),
-        ...(canjeDeLaCita ? { enLaMismaTransaccion: canjeDeLaCita } : {}),
-      },
-    )
+    // hz:cf6cbc51:D2 r5: con el canje dentro del alta, un saldo que recepción está ajustando puede agotar los reintentos. Ese 409
+    // genérico la página lo leía como «Este horario ya no está disponible» y soltaba el horario, que sigue libre: se dice lo que
+    // pasó, con código propio, y la cita no se guardó (su apartado sigue vivo).
+    let reservation: Awaited<ReturnType<typeof reservationService.createReservation>>
+    try {
+      reservation = await reservationService.createReservation(
+        venue.id,
+        {
+          startsAt: req.body.startsAt,
+          endsAt: req.body.endsAt,
+          duration: req.body.duration,
+          channel: 'WEB' as const,
+          customerId: req.body.customerId,
+          guestName: req.body.guestName,
+          guestPhone: req.body.guestPhone,
+          guestEmail: req.body.guestEmail,
+          partySize: req.body.partySize,
+          productId: normalizedProducts.leadProductId,
+          productIds: normalizedProducts.productIdsWasProvided ? incomingProductIds : undefined,
+          assignedStaffId: req.body.staffId,
+          specialRequests: req.body.specialRequests,
+          modifierSelections: req.body.modifierSelections,
+        },
+        {
+          writeOrigin: 'PUBLIC',
+          paymentPolicyOverride,
+          ...(req.body.windowSemantics === 'base' ? { windowSemantics: req.body.windowSemantics } : {}),
+          ...(normalAppointmentHold ? { appointmentHoldId: normalAppointmentHold.id } : {}),
+          ...(canjeDeLaCita ? { enLaMismaTransaccion: canjeDeLaCita } : {}),
+        },
+      )
+    } catch (error) {
+      if (esConflictoPersistente(error)) {
+        throw new ConflictError(
+          'Había mucho movimiento al guardar tu cita y no se guardó. Vuelve a tocar «Reservar cita».',
+          'APPOINTMENT_BUSY_RETRY',
+        )
+      }
+      throw error
+    }
 
     // Owes-at-venue fallback (policy=required + no Stripe merchant): the
     // reservation was just created CONFIRMED with no deposit. Stamp the
