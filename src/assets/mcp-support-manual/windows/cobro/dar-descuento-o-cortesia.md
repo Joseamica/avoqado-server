@@ -25,6 +25,9 @@ keywords:
   - quitar en gris
   - el descuento dice agotado
   - has reached its usage limit
+  - no rebaja nada
+  - los combos no llevan descuento
+  - descuento vencido sin internet
   - me pide PIN al poner un descuento
   - el mesero no puede poner descuentos
   - tu puesto no puede aplicar descuentos
@@ -52,6 +55,8 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Si al cobrar una venta con vales aparece «El descuento «…» tiene tope de usos y no se puede usar en una venta con vales: quítalo de ese producto para cobrar.», la venta no se cobró: quita el producto suelto que lleva ese descuento, agrégalo sin él y vuelve a cobrar.
 - Si en una cuenta de *Mesas* un descuento dice «Fija: viene del cobro de vales» y su *Quitar* sale en gris, al tocarlo aparece «Esta rebaja quedó fija al cobrar los vales y no se quita desde la caja. Si hay que cambiarla, avisa a un encargado.»: esa rebaja no se quita desde la caja. En versiones anteriores a la 2.25.52, *Quitar* se ve activo y al tocarlo sale «Este descuento quedó fijo al cobrar los vales y no se quita desde la caja…».
 - Si al aplicar un descuento en una cuenta de *Mesas* aparece «Discount "…" has reached its usage limit», ese descuento ya usó todos sus usos (su tope): no se aplicó. Elige otro o deja la cuenta sin él. Cada cuenta de *Mesas* que lleva el descuento gasta un uso al aplicarlo; quitarlo de la cuenta, o anular la cuenta sin cobrar, regresa el uso.
+- Si al aplicar un descuento en una cuenta de *Mesas* aparece «El descuento "…" no rebaja nada en esta cuenta, así que no se aplicó», no se aplicó y no gastó un uso. Puede ser porque lo que queda por cobrar son combos, paquetes, promociones o cortesías (un descuento de porcentaje de toda la cuenta no los rebaja), porque otro descuento ya cubre lo que quedaba, o porque en el catálogo ese descuento vale 0 o tiene un tope de $0 (el dueño lo revisa en el panel).
+- Si aparece «La cuenta ya no tiene nada por descontar», no queda nada por cobrar que se pueda descontar (por ejemplo, la cuenta todavía no tiene productos, sólo trae productos de $0 o sus descuentos ya cubren todo): no se aplicó ni gastó un uso.
 - En *Cobrar*, una venta con un descuento que ya no tiene usos se cobra igual: lo cobrado nunca se rechaza por el tope. Su uso cuenta aunque el descuento pase de su tope, y queda registrado para el dueño.
 - Si aparece «Este artículo no tiene descuentos propios», no hay descuentos para ese producto: los de toda la venta se ponen con *Agregar descuento*.
 - Si aparece al cobrar «No tienes permiso» y pide que te activen «dar una cortesía» o «aplicar un descuento», la venta no se registró: quita la cortesía o el descuento, o que la cobre con su propia sesión alguien que tenga ese permiso.
@@ -67,3 +72,5 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Si el gerente ya escribió su PIN y el internet se cae al cobrar en efectivo, la venta se guarda en el aparato con su descuento y sube sola al volver la red.
 - Si en una cuenta de *Mesas* aparece «Sin conexión: no supimos si el descuento se aplicó. Revisa «Aplicados» al volver la red antes de darlo otra vez.», no lo apliques otra vez hasta ver la lista de «Aplicados» con internet.
 - Lo hecho sin conexión con un descuento que tiene tope de usos (cobrar en *Cobrar* o aplicarlo en una cuenta de *Mesas*) no se rechaza al volver el internet: se guarda y su uso cuenta, aunque pase del tope.
+- Si en una cuenta de *Mesas* la tablet guarda un descuento sin conexión mientras sigue vigente, al volver el internet se aplica aunque ya haya vencido (si fue en las últimas 24 horas). Cuenta la hora en que la tablet lo guardó sin conexión, que casi siempre es al tocarlo. Si a esa hora ya había vencido, sólo se aplica si al volver el internet vuelve a estar vigente; si no, o si el dueño lo apagó mientras tanto, no se aplica y la tablet avisa que hay operaciones que necesitan revisión.
+- Si un descuento dado sin conexión en una cuenta de *Mesas* no rebaja nada (por ejemplo, un porcentaje en una cuenta que sólo trae combos), al volver el internet no se aplica ni gasta un uso, y la tablet avisa que hay operaciones que necesitan revisión.
