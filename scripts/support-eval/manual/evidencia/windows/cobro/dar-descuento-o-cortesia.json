@@ -456,7 +456,7 @@
     {
       "ruta": "Problema compra mínima en Cobrar (D19): un descuento de toda la venta con «Compra mínima» que la venta no alcanza sale en gris con «Compra mínima $… · faltan $…» y no se puede tocar",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 895
+      "linea": 897
     },
     {
       "ruta": "Problema compra mínima en Cobrar (D19): el texto «Compra mínima $… · faltan $…»",
@@ -466,7 +466,7 @@
     {
       "ruta": "Problema compra mínima en Cobrar (D19): puesto y bajo el mínimo no rebaja nada (orderDiscountCents = 0) y vuelve solo al llegar",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 376
+      "linea": 384
     },
     {
       "ruta": "Problema compra mínima en Cobrar (D19): en Atajos dice «… · todavía no aplica»",
@@ -474,9 +474,9 @@
       "linea": 644
     },
     {
-      "ruta": "Problema compra mínima en Cobrar (D19): con una versión anterior del POS, al cobrar «El descuento \"…\" requiere una compra mínima de $…; la venta va en $…» antes de crear la venta; lo cobrado sin conexión (cola) no se rechaza",
+      "ruta": "Problema compra mínima en Cobrar (D19): al cobrar «El descuento \"…\" requiere una compra mínima de $…; la venta va en $…» antes de crear la venta, cuando el POS no lo tenía en gris (una versión anterior, o un carrito guardado cobrado antes de que cargaran los descuentos: la venta no trae la marca compraMinimaRevisada); lo cobrado sin conexión (cola) no se rechaza",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2109
+      "linea": 2177
     }
   ],
   "aparato": {
