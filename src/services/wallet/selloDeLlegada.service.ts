@@ -3,14 +3,17 @@
  *
  * Toda llegada deja su marca en la reserva (`stampEligibleAt`, S4) y el barrido de lealtad la procesa aquí: decide, sella y cierra
  * (`stampProcessedAt`) en UNA transacción. Es una cola: no espera a nadie, y a quien coincide con ella (el «Completar» de esa
- * reserva, el cobro de esa misma clienta) lo hace esperar a lo más ~2 s; normalmente, milisegundos.
+ * reserva, el cobro de esa misma clienta) lo hace esperar a lo más ~2 s (~3 s si además se pierde la conexión); normalmente, ms.
  *   - `lock_timeout` 1 s y `statement_timeout` 1 s: si algo dentro espera más (la cartilla nueva pide `KEY SHARE` del cliente),
  *     falla (55P03, o 57014 si vence primero el de la sentencia) y suelta la reserva; la llegada sigue marcada y la toma otra vuelta.
  *   - La tx entera con `timeout` de 1 s (código r2 #1): cuando vence, Prisma espera a que acabe la sentencia en curso antes del
  *     `ROLLBACK`, y esa sentencia dura a lo más 1 s más. Peor caso ≈ 1 s + 1 s = ~2 s con la reserva y el candado del cliente.
- *   - La reserva con `FOR NO KEY UPDATE SKIP LOCKED` y por su GENERACIÓN, que es su marca (`stampEligibleAt`, con la hora del
- *     servidor al escribirla; código r2 #2): si otra tx la tiene, ya se cerró, se deshizo o se volvió a marcar (aunque el kiosco
- *     reenvíe el mismo toque), se salta sin escribir. `NO KEY UPDATE` deja pasar la cuenta del check-in (su `Order` con llave
+ *   - `idle_in_transaction_session_timeout` 1 s (código r3 #1): si se pierde la conexión y el `ROLLBACK` nunca llega, Postgres
+ *     mismo corta la sesión al segundo de silencio y suelta los candados (~3 s en el peor caso).
+ *   - La reserva con `FOR NO KEY UPDATE SKIP LOCKED` y por su GENERACIÓN (`stampGeneration`, código r3 #2): la suben los tres
+ *     escritores de la llegada en la misma escritura que la marca, así que no depende del reloj. Si otra tx la tiene, ya se cerró,
+ *     se deshizo (marca null) o se volvió a marcar (aunque el reloj repita el milisegundo), se salta sin escribir. La marca
+ *     (`stampEligibleAt`) sólo ordena la fila. `NO KEY UPDATE` deja pasar la cuenta del check-in (su `Order` con llave
  *     foránea a la reserva pide `KEY SHARE`).
  *   - El candado del cliente con `pg_try_advisory_xact_lock`, la MISMA llave que `grantStamp`: si lo tiene otro (deshacer la
  *     llegada, una venta), se salta sin escribir. Como nunca espera, no se cruza con deshacer (cliente → reserva).
@@ -21,9 +24,9 @@
 import { StampEventType } from '@prisma/client'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
+import { setTimeout as dormir } from 'timers/promises'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { type TxConReintento, withDeadlockRetry } from '../../utils/serializableRetry'
-import { utcTs } from '../../utils/sqlDates'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { conNegocio } from '../demo/candadoDemo'
 import type { CheckInActor } from '../reservation/checkIn.service'
@@ -61,7 +64,7 @@ type Resultado =
 export async function sellarLlegada(
   venueId: string,
   reservationId: string,
-  generacion: Date,
+  generacion: number,
   now: Date,
 ): Promise<{ motivo: MotivoDeLlegada; stampCardId?: string; rewardIds?: string[] }> {
   const config = await prisma.loyaltyConfig.findUnique({ where: { venueId } })
@@ -84,12 +87,13 @@ export async function sellarLlegada(
       async (tx): Promise<Resultado> => {
         await tx.$executeRaw`SET LOCAL lock_timeout = '1s'`
         await tx.$executeRaw`SET LOCAL statement_timeout = '1s'`
+        await tx.$executeRaw`SET LOCAL idle_in_transaction_session_timeout = '1s'`
 
         const [fila] = await tx.$queryRaw<Fila[]>`
           SELECT "customerId", "checkedInAt", "checkInMethod"::text AS "checkInMethod", "checkedInByStaffId"
             FROM "Reservation"
            WHERE id = ${reservationId} AND "venueId" = ${venueId}
-             AND "stampEligibleAt" = ${utcTs(generacion)} AND "stampProcessedAt" IS NULL
+             AND "stampGeneration" = ${generacion} AND "stampEligibleAt" IS NOT NULL AND "stampProcessedAt" IS NULL
            FOR NO KEY UPDATE SKIP LOCKED`
         if (!fila) return { motivo: 'SKIPPED' }
         // r1 #3: la config leída antes de la tx tiene que seguir siendo la de ahora; si cambió (o apareció o se borró), la vuelta
@@ -156,7 +160,7 @@ export async function sellarLlegada(
         return { motivo: 'GRANTED', customerId, stampCardId: primera.cardId, ultimaCardId, rewardIds, primeraVez: parteInicial === 0 }
       },
       // 1 s y no los 15 del presupuesto (código r2 #1): con la sentencia en curso al vencer (1 s más), «Completar» y el cobro de
-      // esa clienta esperan a lo más ~2 s.
+      // esa clienta esperan a lo más ~2 s; si se pierde la conexión, el tope de inactividad suelta 1 s después (código r3 #1).
       { etiqueta: 'sellarLlegada', ...PRESUPUESTO_DEL_SELLO, timeout: 1_000 },
     )
 
@@ -219,12 +223,29 @@ export const TOPE_DE_TIEMPO_MS = 60_000
 /** Una vuelta «en curso» que arrancó hace más de esto se da por colgada (código r2 #3): una lectura sin tope no para la fila. */
 export const VUELTA_VENCIDA_MS = 5 * 60_000
 /**
+ * El tope de cada llegada (con sus lecturas previas a la tx) y de cada lectura de la tanda (código r3 #3): si vence, la llegada
+ * cuenta como falla y va al final, y la vuelta sigue con la siguiente; la promesa abandonada sigue sola (su tx ya tiene sus topes).
+ */
+export const TOPE_POR_LLEGADA_MS = 15_000
+class TopeVencido extends Error {}
+const conTope = <T>(p: Promise<T>, esperar: (ms: number) => Promise<unknown>): Promise<T> =>
+  Promise.race([
+    p,
+    esperar(TOPE_POR_LLEGADA_MS).then(() => {
+      throw new TopeVencido(`sin respuesta en ${TOPE_POR_LLEGADA_MS} ms`)
+    }),
+  ])
+/**
  * Una vuelta a la vez por proceso; aparte de la bandera `running` de las ventas (r6 #4). Guarda cuándo arrancó, y el objeto es el
  * token de su vuelta: la que termina sólo borra SU bandera, no la de una que arrancó después.
  */
 let enCurso: { desde: number } | null = null
 type Punto = { stampEligibleAt: Date; id: string }
-/** Dónde cortó el tope de tiempo a la última vuelta (r1 #1); `null` si la vuelta anterior acabó la fila. */
+/**
+ * Dónde sigue la próxima vuelta (r1 #1): la llegada que la vuelta dueña está intentando, guardada ANTES de cada intento (código r3
+ * #3), así que una vuelta nueva, abierta tras dar por colgada la anterior, empieza después de la colgada. `null` si la vuelta
+ * anterior acabó la fila.
+ */
 let reanudarEn: Punto | null = null
 
 /**
@@ -243,9 +264,13 @@ let reanudarEn: Punto | null = null
  *
  * Código r2 #3: si la vuelta anterior lleva más de 5 min «en curso» (una lectura que se quedó esperando la base sin tope), avisa y
  * arranca otra. Es seguro: `SKIP LOCKED`, el candado del cliente sin espera y el índice único impiden sellar dos veces.
+ *
+ * Código r3 #3: cada intento y cada lectura de la tanda van con `TOPE_POR_LLEGADA_MS`. Un intento que no contesta cuenta como
+ * falla (aviso y al final de la fila) y la vuelta sigue; una lectura que no contesta termina la vuelta con su aviso, y la siguiente
+ * sigue desde `reanudarEn`, que se guarda antes de cada intento.
  */
 export async function barrerLlegadasConSello(
-  opciones: { sellar?: typeof sellarLlegada; reloj?: () => number } = {},
+  opciones: { sellar?: typeof sellarLlegada; reloj?: () => number; esperar?: (ms: number) => Promise<unknown> } = {},
 ): Promise<{ revisadas: number; procesadas: number; fallidas: number; saltadas: number }> {
   const cuenta = { revisadas: 0, procesadas: 0, fallidas: 0, saltadas: 0 }
   const reloj = opciones.reloj ?? Date.now
@@ -261,11 +286,12 @@ export async function barrerLlegadasConSello(
   enCurso = propia
   try {
     const sellar = opciones.sellar ?? sellarLlegada
+    // Sin `ref`: un tope pendiente no detiene la salida del proceso.
+    const esperar = opciones.esperar ?? ((ms: number) => dormir(ms, undefined, { ref: false }))
     const vencio = () => reloj() - inicio >= TOPE_DE_TIEMPO_MS
     const intentadas = new Set<string>()
     let ultima: Punto | null = reanudarEn
     let dioLaVuelta = !reanudarEn
-    let ultimaIntentada: Punto | null = null
     let cortada = false
     for (;;) {
       if (vencio()) {
@@ -273,22 +299,36 @@ export async function barrerLlegadasConSello(
         break
       }
       const desde: Punto | null = ultima
-      const tanda: Array<{ id: string; venueId: string; stampEligibleAt: Date | null }> = await retry(
-        () =>
-          prisma.reservation.findMany({
-            where: {
-              stampEligibleAt: { not: null },
-              stampProcessedAt: null,
-              ...(desde && {
-                OR: [{ stampEligibleAt: { gt: desde.stampEligibleAt } }, { stampEligibleAt: desde.stampEligibleAt, id: { gt: desde.id } }],
-              }),
-            },
-            select: { id: true, venueId: true, stampEligibleAt: true },
-            orderBy: [{ stampEligibleAt: 'asc' }, { id: 'asc' }],
-            take: TANDA_DE_LLEGADAS,
-          }),
-        { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'sellos-de-llegada.find' },
-      )
+      const tanda = await conTope(
+        retry(
+          () =>
+            prisma.reservation.findMany({
+              where: {
+                stampEligibleAt: { not: null },
+                stampProcessedAt: null,
+                ...(desde && {
+                  OR: [
+                    { stampEligibleAt: { gt: desde.stampEligibleAt } },
+                    { stampEligibleAt: desde.stampEligibleAt, id: { gt: desde.id } },
+                  ],
+                }),
+              },
+              select: { id: true, venueId: true, stampEligibleAt: true, stampGeneration: true },
+              orderBy: [{ stampEligibleAt: 'asc' }, { id: 'asc' }],
+              take: TANDA_DE_LLEGADAS,
+            }),
+          { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'sellos-de-llegada.find' },
+        ),
+        esperar,
+      ).catch((e: unknown) => {
+        if (!(e instanceof TopeVencido)) throw e
+        logger.error('Barrido de llegadas: la lectura de la fila no contestó', { ms: TOPE_POR_LLEGADA_MS })
+        return null
+      })
+      if (!tanda) {
+        cortada = true // la siguiente sigue desde `reanudarEn`
+        break
+      }
       for (const fila of tanda) {
         if (vencio()) {
           cortada = true
@@ -297,17 +337,18 @@ export async function barrerLlegadasConSello(
         if (intentadas.has(fila.id)) continue
         intentadas.add(fila.id)
         cuenta.revisadas += 1
-        // La generación es la marca leída (código r2 #2): la tx y la escritura de la falla exigen la misma.
-        const generacion = fila.stampEligibleAt
-        if (!generacion) {
+        if (!fila.stampEligibleAt) {
           cuenta.saltadas += 1
           continue
         }
-        ultimaIntentada = { stampEligibleAt: generacion, id: fila.id }
+        // Código r3 #3: el punto se guarda ANTES de intentar; si este intento se cuelga, una vuelta nueva empieza después de él.
+        if (enCurso === propia) reanudarEn = { stampEligibleAt: fila.stampEligibleAt, id: fila.id }
+        // La generación leída (código r3 #2): la tx y la escritura de la falla exigen la misma.
+        const generacion = fila.stampGeneration
         // Todo dentro de su negocio, también el aviso de la falla y la escritura que la manda al final (código r2 #6).
         const motivo = await conNegocio(fila.venueId, async (): Promise<MotivoDeLlegada | null> => {
           try {
-            return (await sellar(fila.venueId, fila.id, generacion, new Date())).motivo
+            return (await conTope(sellar(fila.venueId, fila.id, generacion, new Date()), esperar)).motivo
           } catch (error) {
             logger.error('Sello de llegada falló', { reservationId: fila.id, venueId: fila.venueId, error })
             await prisma
@@ -315,8 +356,16 @@ export async function barrerLlegadasConSello(
                 async tx => {
                   await tx.$executeRaw`SET LOCAL lock_timeout = '1s'`
                   await tx.$executeRaw`SET LOCAL statement_timeout = '1s'`
+                  await tx.$executeRaw`SET LOCAL idle_in_transaction_session_timeout = '1s'`
+                  // Con la marca puesta: deshecha (marca null, misma generación) no se resucita.
                   return tx.reservation.updateMany({
-                    where: { id: fila.id, venueId: fila.venueId, stampProcessedAt: null, stampEligibleAt: { equals: generacion } },
+                    where: {
+                      id: fila.id,
+                      venueId: fila.venueId,
+                      stampProcessedAt: null,
+                      stampEligibleAt: { not: null },
+                      stampGeneration: generacion,
+                    },
                     data: { stampEligibleAt: new Date() },
                   })
                 },
@@ -346,7 +395,7 @@ export async function barrerLlegadasConSello(
       }
       ultima = { stampEligibleAt: fin.stampEligibleAt, id: fin.id }
     }
-    if (enCurso === propia) reanudarEn = cortada ? (ultimaIntentada ?? reanudarEn) : null
+    if (enCurso === propia && !cortada) reanudarEn = null
     return cuenta
   } finally {
     if (enCurso === propia) enCurso = null

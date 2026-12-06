@@ -7,6 +7,9 @@
  *   · `undoNoShow.service.ts` — «Sí llegó», que corrige un «No asistió»;
  *   · `classSession.dashboard.service.ts` — agregar a alguien a la clase ya llegado.
  * Una llegada nueva que no deje la marca no sellaría nunca, sin que nadie lo note. Un escritor nuevo se agrega aquí A PROPÓSITO.
+ * Código r3 #2: en ese mismo objeto sube también la generación (`stampGeneration: { increment: 1 }`; al crear la reserva, `1`),
+ * que es la identidad del intento del barrido. Sin ella, un intento viejo decidiría sobre la llegada vuelta a marcar si el reloj
+ * repite el milisegundo de la marca.
  *
  * Además, ningún archivo de `src/` nombra la columna como texto (`'checkedInAt'`): una llave calculada
  * (`{ [campo]: new Date() }`) escribiría la llegada sin que este detector la vea.
@@ -48,15 +51,39 @@ function escribeLlegada(obj: ts.ObjectLiteralExpression): boolean {
   })
 }
 
-/** Los objetos de un texto que escriben una llegada, y si cada uno deja también la marca del sello. */
-function llegadasDe(texto: string): Array<{ linea: number; conMarca: boolean }> {
+/** ¿El objeto es el `data` de un `.create(…)`? Ahí la fila es nueva y la generación se escribe con su valor (`1`). */
+const enCreate = (obj: ts.ObjectLiteralExpression): boolean => {
+  const llamada = obj.parent?.parent?.parent
+  return (
+    !!llamada &&
+    ts.isPropertyAssignment(obj.parent) &&
+    nombreDe(obj.parent) === 'data' &&
+    ts.isCallExpression(llamada) &&
+    ts.isPropertyAccessExpression(llamada.expression) &&
+    llamada.expression.name.text === 'create'
+  )
+}
+
+/** ¿Sube la generación en el mismo objeto? `{ increment: 1 }`, o `1` si crea la reserva. */
+function subeGeneracion(obj: ts.ObjectLiteralExpression): boolean {
+  return obj.properties.some(p => {
+    if (nombreDe(p) !== 'stampGeneration' || !ts.isPropertyAssignment(p)) return false
+    const v = p.initializer
+    if (ts.isNumericLiteral(v)) return v.text === '1' && enCreate(obj)
+    return v.getText().replace(/\s+/g, ' ') === '{ increment: 1 }'
+  })
+}
+
+/** Los objetos de un texto que escriben una llegada, y si cada uno deja también la marca del sello y sube su generación. */
+function llegadasDe(texto: string): Array<{ linea: number; conMarca: boolean; conGeneracion: boolean }> {
   const sf = ts.createSourceFile('x.ts', texto, ts.ScriptTarget.Latest, true)
-  const hallados: Array<{ linea: number; conMarca: boolean }> = []
+  const hallados: Array<{ linea: number; conMarca: boolean; conGeneracion: boolean }> = []
   const visitar = (n: ts.Node) => {
     if (ts.isObjectLiteralExpression(n) && escribeLlegada(n)) {
       hallados.push({
         linea: sf.getLineAndCharacterOfPosition(n.getStart()).line + 1,
         conMarca: n.properties.some(p => nombreDe(p) === 'stampEligibleAt'),
+        conGeneracion: subeGeneracion(n),
       })
     }
     ts.forEachChild(n, visitar)
@@ -75,12 +102,26 @@ describe('S4 · toda llegada deja la marca de su sello', () => {
   it('el detector ve las llegadas escritas de las formas que hay en el código', () => {
     // agregar a la clase ya llegada (`status: targetStatus` y la llegada condicional)
     expect(llegadasDe('x({ data: { status: targetStatus, checkedInAt: data.checkInImmediately ? new Date() : null } })')).toEqual([
-      { linea: 1, conMarca: false },
+      { linea: 1, conMarca: false, conGeneracion: false },
     ])
     // «Sí llegó» con la hora del kiosco
-    expect(llegadasDe('x({ data: { status: "CHECKED_IN", checkedInAt: cmd.arrivedAt ?? now } })')).toEqual([{ linea: 1, conMarca: false }])
-    expect(llegadasDe('x({ data: { checkedInAt: cmd.now, stampEligibleAt: cmd.now } })')).toEqual([{ linea: 1, conMarca: true }])
-    expect(llegadasDe('const checkedInAt = new Date(); x({ data: { checkedInAt } })')).toEqual([{ linea: 1, conMarca: false }])
+    expect(llegadasDe('x({ data: { status: "CHECKED_IN", checkedInAt: cmd.arrivedAt ?? now } })')).toEqual([
+      { linea: 1, conMarca: false, conGeneracion: false },
+    ])
+    expect(llegadasDe('x({ data: { checkedInAt: cmd.now, stampEligibleAt: cmd.now } })')).toEqual([
+      { linea: 1, conMarca: true, conGeneracion: false },
+    ])
+    expect(llegadasDe('const checkedInAt = new Date(); x({ data: { checkedInAt } })')).toEqual([
+      { linea: 1, conMarca: false, conGeneracion: false },
+    ])
+    // la generación (código r3 #2): sube con la marca; en una reserva nueva se escribe 1; nunca un valor fijo al actualizar
+    const conMarcaY = (gen: string, llamada = 'tx.reservation.updateMany') =>
+      llegadasDe(`${llamada}({ data: { checkedInAt: cmd.now, stampEligibleAt: new Date(), stampGeneration: ${gen} } })`)
+    expect(conMarcaY('{ increment: 1 }')).toEqual([{ linea: 1, conMarca: true, conGeneracion: true }])
+    expect(conMarcaY('1', 'tx.reservation.create')).toEqual([{ linea: 1, conMarca: true, conGeneracion: true }])
+    expect(conMarcaY('1')).toEqual([{ linea: 1, conMarca: true, conGeneracion: false }])
+    expect(conMarcaY('{ increment: 0 }')).toEqual([{ linea: 1, conMarca: true, conGeneracion: false }])
+    expect(conMarcaY('gen + 1')).toEqual([{ linea: 1, conMarca: true, conGeneracion: false }])
     // lo que NO es escribir una llegada
     expect(llegadasDe('x({ data: { checkedInAt: null } })')).toEqual([])
     expect(llegadasDe('x({ select: { checkedInAt: true } })')).toEqual([])
@@ -105,13 +146,13 @@ describe('S4 · toda llegada deja la marca de su sello', () => {
     expect(fuera).toEqual([])
   })
 
-  it('cada llegada de los tres deja la marca del sello en el MISMO objeto', () => {
+  it('cada llegada de los tres deja la marca del sello y sube su generación en el MISMO objeto', () => {
     const sinMarca = fuentes
       .filter(f => PERMITIDOS.has(f.rel))
       .flatMap(f =>
         llegadasDe(f.texto)
-          .filter(h => !h.conMarca)
-          .map(h => `${f.rel}:${h.linea}`),
+          .filter(h => !h.conMarca || !h.conGeneracion)
+          .map(h => `${f.rel}:${h.linea}${h.conMarca ? '' : ' sin marca'}${h.conGeneracion ? '' : ' sin generación'}`),
       )
     expect(sinMarca).toEqual([])
   })

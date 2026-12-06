@@ -5,18 +5,27 @@ import { __olvidarNegociosDemoParaPruebas, omitirPorDemo } from '@/services/demo
 import {
   barrerLlegadasConSello,
   TOPE_DE_TIEMPO_MS,
+  TOPE_POR_LLEGADA_MS,
   VUELTA_VENCIDA_MS,
   type MotivoDeLlegada,
 } from '@/services/wallet/selloDeLlegada.service'
+import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
 
 /**
  * Tarjeta de sellos, fase 3 (hz:ca384958:D4), S7: el barrido de llegadas como cola. La fila vive en una tabla falsa que
  * responde la lectura por tandas (filtro, orden y el cursor por los valores leídos) y la escritura que manda una llegada al
  * final; `sellar` es inyectado. Lo que sólo Postgres puede decir (candados, generación, SKIP LOCKED) está en la integración.
- * La generación de una llegada es su marca (`stampEligibleAt`, código r2 #2): aquí el toque (`checkedInAt`) va una hora antes,
- * para que la prueba distinga las dos.
+ * La generación de una llegada es su columna `stampGeneration` (código r3 #2): la suben los escritores de la llegada y no depende
+ * del reloj. Aquí vale 2 (no el 0 del default) para que la prueba la distinga; la marca (`stampEligibleAt`) sólo ordena la fila.
  */
-type Fila = { id: string; venueId: string; checkedInAt: Date | null; stampEligibleAt: Date | null; stampProcessedAt: Date | null }
+type Fila = {
+  id: string
+  venueId: string
+  checkedInAt: Date | null
+  stampEligibleAt: Date | null
+  stampProcessedAt: Date | null
+  stampGeneration: number
+}
 
 const T0 = new Date('2026-12-03T16:00:00Z').getTime()
 
@@ -41,17 +50,15 @@ function tabla(filas: Fila[], o: { moverFalla?: boolean } = {}) {
   prismaMock.reservation.updateMany.mockImplementation((async (args: any) => {
     if (o.moverFalla) throw new Error('la base no contestó')
     const w = args.where
-    const generacion = (w.stampEligibleAt as { equals?: Date } | undefined)?.equals
+    // Como Prisma: un filtro que falta no filtra. Sin la generación movería otra llegada; sin exigir la marca, resucitaría una
+    // deshecha (marca null, misma generación). Las pruebas de abajo lo verían.
     const f = filas.find(
       x =>
         x.id === w.id &&
         x.venueId === w.venueId &&
         !x.stampProcessedAt &&
-        x.stampEligibleAt &&
-        // sin generación en el `where` (o con otra forma), no casa: la escritura nunca debe mover otra llegada
-        generacion !== undefined &&
-        x.stampEligibleAt.getTime() === generacion.getTime() &&
-        (w.checkedInAt === undefined || x.checkedInAt?.getTime() === (w.checkedInAt as { equals: Date }).equals.getTime()),
+        (w.stampGeneration === undefined || x.stampGeneration === w.stampGeneration) &&
+        ((w.stampEligibleAt as { not?: null } | undefined)?.not !== null || x.stampEligibleAt !== null),
     )
     if (f) f.stampEligibleAt = args.data.stampEligibleAt
     return { count: f ? 1 : 0 }
@@ -65,6 +72,7 @@ const pendiente = (i: number, o: Partial<Fila> = {}): Fila => ({
   checkedInAt: new Date(T0 + i * 1000 - 3_600_000),
   stampEligibleAt: new Date(T0 + i * 1000),
   stampProcessedAt: null,
+  stampGeneration: 2,
   ...o,
 })
 
@@ -90,7 +98,7 @@ describe('barrerLlegadasConSello (S7)', () => {
     expect(await barrerLlegadasConSello({ sellar })).toEqual({ revisadas: 120, procesadas: 120, fallidas: 0, saltadas: 0 })
     expect(lecturas[0]).toMatchObject({
       where: { stampEligibleAt: { not: null }, stampProcessedAt: null },
-      select: { id: true, venueId: true, stampEligibleAt: true },
+      select: { id: true, venueId: true, stampEligibleAt: true, stampGeneration: true },
       orderBy: [{ stampEligibleAt: 'asc' }, { id: 'asc' }],
       take: 100,
     })
@@ -99,7 +107,7 @@ describe('barrerLlegadasConSello (S7)', () => {
         OR: [{ stampEligibleAt: { gt: filas[99].stampEligibleAt } }, { stampEligibleAt: filas[99].stampEligibleAt, id: { gt: 'r0099' } }],
       },
     })
-    expect(sellar).toHaveBeenCalledWith('venue-1', 'r0000', filas[0].stampEligibleAt, expect.any(Date)) // la generación es la marca
+    expect(sellar).toHaveBeenCalledWith('venue-1', 'r0000', 2, expect.any(Date)) // la generación es `stampGeneration`
   })
 
   it('120 pendientes y el tope de 60 s vence tras la tanda de 100 → 100 en esta llamada y las 20 en la siguiente', async () => {
@@ -192,34 +200,59 @@ describe('barrerLlegadasConSello (S7)', () => {
     expect(sellar.mock.calls.map(c => c[1]).slice(3, 4)).toEqual(['r0003']) // la segunda vuelta empezó después de r0002
   })
 
-  it('una que falla siempre: una vez por vuelta, nunca se cierra; la escritura lleva su generación (la marca leída)', async () => {
+  it('una que falla siempre: una vez por vuelta, nunca se cierra; la escritura lleva su generación leída y exige la marca', async () => {
     const filas = [pendiente(1), pendiente(2)]
-    const leida = filas[0].stampEligibleAt
     tabla(filas)
     const sellar = sellarQue(filas, id => (id === 'r0001' ? new Error('siempre') : 'GRANTED'))
     for (let vuelta = 1; vuelta <= 3; vuelta++) await barrerLlegadasConSello({ sellar })
     expect(sellar.mock.calls.filter(c => c[1] === 'r0001')).toHaveLength(3)
     expect(filas[0].stampProcessedAt).toBeNull()
     expect(prismaMock.reservation.updateMany.mock.calls[0][0]).toEqual({
-      where: { id: 'r0001', venueId: 'venue-1', stampProcessedAt: null, stampEligibleAt: { equals: leida } },
+      where: { id: 'r0001', venueId: 'venue-1', stampProcessedAt: null, stampEligibleAt: { not: null }, stampGeneration: 2 },
       data: { stampEligibleAt: expect.any(Date) },
     })
   })
 
-  it('código r2 #2: deshacer y volver a marcar con la MISMA hora del toque → la falla del intento viejo no mueve la llegada nueva', async () => {
+  it('código r3 #1: la tx que la manda al final lleva los tres topes de 1 s, también el de inactividad', async () => {
     const filas = [pendiente(1)]
     tabla(filas)
-    const nueva = new Date(T0 + 600_000)
-    const sellar = jest.fn(async (_v: string, _id: string, generacion: Date) => {
-      expect(generacion).toEqual(new Date(T0 + 1000)) // el barrido pasa la marca que leyó
-      // RECEPCIÓN deshace y el kiosco reenvía el MISMO toque: misma `checkedInAt`, marca nueva (hora del servidor al escribir).
-      filas[0].stampEligibleAt = nueva
+    await barrerLlegadasConSello({ sellar: sellarQue(filas, () => new Error('falla')) })
+    const sentencias = prismaMock.$executeRaw.mock.calls.map((c: unknown[]) => (c[0] as string[]).join('?'))
+    expect(sentencias).toEqual([
+      "SET LOCAL lock_timeout = '1s'",
+      "SET LOCAL statement_timeout = '1s'",
+      "SET LOCAL idle_in_transaction_session_timeout = '1s'",
+    ])
+  })
+
+  it('código r3 #2: deshacer y volver a marcar con la marca IDÉNTICA (el reloj repite el milisegundo) → la falla del intento viejo no mueve la llegada nueva', async () => {
+    const filas = [pendiente(1)]
+    tabla(filas)
+    const marca = filas[0].stampEligibleAt!.getTime()
+    let pasada: unknown
+    const sellar = jest.fn(async (_v: string, _id: string, generacion: unknown) => {
+      pasada = generacion
+      // RECEPCIÓN deshace y la vuelve a marcar en el MISMO milisegundo: la marca queda igual y el escritor sube la generación.
+      filas[0].stampGeneration += 1
       throw new Error('el intento viejo se cayó')
     })
     expect(await barrerLlegadasConSello({ sellar })).toMatchObject({ fallidas: 1 })
+    expect(pasada).toBe(2) // el barrido pasa la generación que leyó
     expect(prismaMock.reservation.updateMany).toHaveBeenCalledTimes(1)
-    expect(filas[0].stampEligibleAt).toBe(nueva) // no se movió al final
-    expect(filas[0].stampProcessedAt).toBeNull()
+    expect(filas[0].stampEligibleAt!.getTime()).toBe(marca) // no se movió al final
+    expect(filas[0]).toMatchObject({ stampGeneration: 3, stampProcessedAt: null })
+  })
+
+  it('código r3 #2: deshecha a media vuelta (marca null, MISMA generación) y el intento falla → la escritura de la falla no la resucita', async () => {
+    const filas = [pendiente(1)]
+    tabla(filas)
+    const sellar = jest.fn(async () => {
+      filas[0].stampEligibleAt = null // deshacer borra la marca y no toca la generación
+      throw new Error('el intento se cayó')
+    })
+    expect(await barrerLlegadasConSello({ sellar })).toMatchObject({ fallidas: 1 })
+    expect(prismaMock.reservation.updateMany).toHaveBeenCalledTimes(1)
+    expect(filas[0]).toMatchObject({ stampEligibleAt: null, stampGeneration: 2 })
   })
 
   it('código r2 #6: el aviso de la falla y la escritura que la manda al final corren con SU negocio en el contexto', async () => {
@@ -364,5 +397,85 @@ describe('barrerLlegadasConSello (S7)', () => {
     } finally {
       jest.useRealTimers()
     }
+  })
+
+  /** Un `sellar` que se cuelga para siempre en `colgada` (cada intento deja con qué soltarlo) y cierra las demás con GRANTED. */
+  function sellarConColgada(filas: Fila[], colgada: string) {
+    const soltar: Array<() => void> = []
+    const sellar = jest.fn((_v: string, id: string) => {
+      if (id === colgada) return new Promise<{ motivo: MotivoDeLlegada }>(r => soltar.push(() => r({ motivo: 'SKIPPED' })))
+      filas.find(f => f.id === id)!.stampProcessedAt = new Date()
+      return Promise.resolve({ motivo: 'GRANTED' as MotivoDeLlegada })
+    })
+    return { sellar, soltar }
+  }
+  const nuncaVence = () => new Promise<never>(() => undefined)
+  /** El tope «vence» en la siguiente vuelta del event loop: después de todo lo que contesta en microtareas. */
+  const venceEnseguida = () => new Promise<void>(r => setImmediate(r))
+
+  it('código r3 #3 (a): la primera llegada se cuelga en CADA vuelta (sin tope por llegada) → la segunda se sella a más tardar en la segunda vuelta', async () => {
+    const filas = [pendiente(1), pendiente(2)]
+    tabla(filas)
+    const { sellar, soltar } = sellarConColgada(filas, 'r0001')
+    let ahora = 0
+    const vueltas: Array<Promise<unknown>> = []
+    const otraVuelta = async (n: number) => {
+      ahora = n * VUELTA_VENCIDA_MS // cada una arranca cuando la anterior ya se dio por colgada
+      vueltas.push(barrerLlegadasConSello({ sellar, reloj: () => ahora, esperar: nuncaVence }))
+      await new Promise(r => setImmediate(r))
+    }
+    try {
+      await otraVuelta(0)
+      expect(sellar.mock.calls.map(c => c[1])).toEqual(['r0001'])
+      await otraVuelta(1)
+      expect(filas[1].stampProcessedAt).toBeInstanceOf(Date)
+      await otraVuelta(2)
+      await otraVuelta(3)
+      expect(sellar.mock.calls.filter(c => c[1] === 'r0002')).toHaveLength(1)
+    } finally {
+      // Suelta las colgadas: ninguna vuelta queda «en curso» para las pruebas siguientes.
+      while (soltar.length) soltar.shift()!()
+      await Promise.all(vueltas)
+    }
+  })
+
+  it('código r3 #3 (b): con el tope por llegada, la primera colgada no impide sellar la segunda en la MISMA vuelta; la colgada cuenta como falla y va al final', async () => {
+    const filas = [pendiente(1), pendiente(2)]
+    tabla(filas)
+    const { sellar } = sellarConColgada(filas, 'r0001')
+    const esperar = jest.fn(venceEnseguida)
+    const vuelta = await aTiempo(barrerLlegadasConSello({ sellar, reloj: () => 0, esperar }), 2_000, 'la vuelta se quedó en la colgada')
+    expect(vuelta).toEqual({ revisadas: 2, procesadas: 1, fallidas: 1, saltadas: 0 })
+    expect(esperar).toHaveBeenCalledWith(TOPE_POR_LLEGADA_MS)
+    expect(filas[1].stampProcessedAt).toBeInstanceOf(Date)
+    expect(logger.error).toHaveBeenCalledWith('Sello de llegada falló', expect.objectContaining({ reservationId: 'r0001' }))
+    expect(filas[0].stampProcessedAt).toBeNull()
+    expect(filas[0].stampEligibleAt!.getTime()).toBeGreaterThan(filas[1].stampEligibleAt!.getTime()) // al final de la fila
+  })
+
+  it('código r3 #3: la lectura de la tanda se cuelga → la vuelta termina con su aviso y la siguiente sigue donde iba', async () => {
+    const filas = [pendiente(1), pendiente(2)]
+    tabla(filas)
+    let ahora = 0
+    // La primera vuelta se corta por el tope de 60 s justo después de intentar r0001 (sin cerrarla).
+    const sellar = sellarQue(filas, id => {
+      if (id === 'r0001') ahora = TOPE_DE_TIEMPO_MS
+      return 'SKIPPED'
+    })
+    await barrerLlegadasConSello({ sellar, reloj: () => ahora, esperar: venceEnseguida })
+    expect(sellar.mock.calls.map(c => c[1])).toEqual(['r0001'])
+
+    prismaMock.reservation.findMany.mockImplementationOnce((() => new Promise(() => undefined)) as never) // la lectura que nunca regresa
+    ahora = 0
+    const colgada = await aTiempo(
+      barrerLlegadasConSello({ sellar, reloj: () => ahora, esperar: venceEnseguida }),
+      2_000,
+      'la vuelta se quedó en la lectura colgada',
+    )
+    expect(colgada).toEqual({ revisadas: 0, procesadas: 0, fallidas: 0, saltadas: 0 })
+    expect(logger.error).toHaveBeenCalledWith('Barrido de llegadas: la lectura de la fila no contestó', { ms: TOPE_POR_LLEGADA_MS })
+
+    await barrerLlegadasConSello({ sellar, reloj: () => ahora, esperar: venceEnseguida })
+    expect(sellar.mock.calls[1][1]).toBe('r0002') // empezó después de r0001, donde iba la vuelta cortada
   })
 })

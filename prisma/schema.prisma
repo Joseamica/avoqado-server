@@ -15751,6 +15751,9 @@ model Reservation {
   stampEligibleAt  DateTime?
   /// Cuándo el barrido la decidió (selló o no). null con `stampEligibleAt` puesto = pendiente.
   stampProcessedAt DateTime?
+  /// La generación de la marca (código r3 #2): cada escritor de la llegada la sube en la MISMA escritura que la marca. Es la
+  /// identidad del intento del barrido y no depende del reloj. El canje, mandar al final y deshacer no la tocan.
+  stampGeneration  Int       @default(0)
 
   @@unique([venueId, confirmationCode])
   @@index([venueId, status, startsAt])

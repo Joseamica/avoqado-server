@@ -3,17 +3,18 @@
  *
  * La llegada a una clase pagada con paquete, marcada (`stampEligibleAt`), la procesa el barrido: decide, sella y cierra
  * (`stampProcessedAt`) en UNA transacción. Es una cola que nunca hace esperar a nadie: la reserva con `SKIP LOCKED` y por su
- * generación (su marca, `stampEligibleAt`: código r2 #2), el cliente con `pg_try_advisory_xact_lock`, y `lock_timeout` de 1 s para
- * todo lo demás.
+ * generación (`stampGeneration`, que suben los escritores de la llegada: código r3 #2), el cliente con `pg_try_advisory_xact_lock`,
+ * y topes de 1 s para todo lo demás (candado, sentencia, la tx y la inactividad: código r3 #1).
  */
 import '../../__helpers__/integration-setup'
 import prisma from '@/utils/prismaClient'
 import { Prisma, StampEventType } from '@prisma/client'
+import { Client } from 'pg'
 
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
 jest.mock('@/services/wallet/firstStampEmail.service', () => ({ sendFirstStampEmailIfDue: jest.fn() }))
 
-import { barrerLlegadasConSello, sellarLlegada } from '@/services/wallet/selloDeLlegada.service'
+import { barrerLlegadasConSello, sellarLlegada, type MotivoDeLlegada } from '@/services/wallet/selloDeLlegada.service'
 import { partesVivasDeLaLlegada } from '@/services/wallet/llegadaDaElSello'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import { grantStamp, PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
@@ -21,7 +22,7 @@ import { sendFirstStampEmailIfDue } from '@/services/wallet/firstStampEmail.serv
 import { redeemStampReward, refundStampRewardForOrderDiscount } from '@/services/wallet/redeemStampReward.service'
 import { topeDelDiaAlcanzado } from '@/services/shared/loyaltyOnLateCustomer'
 import { undoNoShow } from '@/services/reservation/undoNoShow.service'
-import { undoCheckIn, undoCheckInConSello } from '@/services/reservation/checkIn.service'
+import { checkInReservation, undoCheckIn, undoCheckInConSello } from '@/services/reservation/checkIn.service'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { ConflictError } from '@/errors/AppError'
 import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
@@ -149,8 +150,8 @@ async function llegada(
     select: { id: true },
   })
   if (customerId && o.pagada !== false) await canje(customerId, r.id, o.productId ?? yoga)
-  // `stampEligibleAt` es la generación que el barrido pasa a `sellarLlegada` (sin cliente, la que le ponga la prueba).
-  return { id: r.id, customerId: customerId as string, checkedInAt, stampEligibleAt: checkedInAt }
+  // La generación que el barrido pasa a `sellarLlegada` es `stampGeneration`: 0 en una reserva recién creada (código r3 #2).
+  return { id: r.id, customerId: customerId as string, checkedInAt, stampEligibleAt: checkedInAt, generacion: 0 }
 }
 
 async function venta(o: { customerId?: string; soldAt?: Date; reservationId?: string; ceroConExtra?: boolean } = {}) {
@@ -189,12 +190,15 @@ async function venta(o: { customerId?: string; soldAt?: Date; reservationId?: st
   ).id
 }
 
-const sellar = (r: { id: string; stampEligibleAt: Date }) => sellarLlegada(venueId!, r.id, r.stampEligibleAt, new Date())
+const sellar = (r: { id: string; generacion: number }) => sellarLlegada(venueId!, r.id, r.generacion, new Date())
 const earnsDeLaLlegada = (reservationId: string) => prisma.stampEvent.findMany({ where: { reservationId, type: StampEventType.EARN } })
 const sellosDe = async (customerId: string) =>
   (await prisma.stampCard.aggregate({ where: { venueId, customerId }, _sum: { stampsEarned: true } }))._sum.stampsEarned ?? 0
 const marca = (id: string) =>
-  prisma.reservation.findUniqueOrThrow({ where: { id }, select: { stampEligibleAt: true, stampProcessedAt: true, updatedAt: true } })
+  prisma.reservation.findUniqueOrThrow({
+    where: { id },
+    select: { stampEligibleAt: true, stampProcessedAt: true, stampGeneration: true, updatedAt: true },
+  })
 
 /** Una transacción que deja abierta hasta `soltar()`, con lo que `antes` tomó. */
 function txAbierta(antes: (tx: Prisma.TransactionClient) => Promise<unknown>) {
@@ -349,7 +353,7 @@ describe('sellarLlegada (Postgres real)', () => {
     await programa()
     const r = await llegada()
     const antes = await marca(r.id)
-    expect((await sellarLlegada(venueId!, r.id, new Date(r.stampEligibleAt.getTime() + 1), new Date())).motivo).toBe('SKIPPED')
+    expect((await sellarLlegada(venueId!, r.id, r.generacion + 1, new Date())).motivo).toBe('SKIPPED')
     expect(await marca(r.id)).toEqual(antes)
     expect(await earnsDeLaLlegada(r.id)).toHaveLength(0)
   })
@@ -512,6 +516,74 @@ describe('sellarLlegada (Postgres real)', () => {
     expect(await earnsDeLaLlegada(r.id)).toHaveLength(1)
   })
 
+  it('código r3 #1: la tx del sello lleva sus tres topes de 1 s, también el de inactividad', async () => {
+    await programa()
+    const r = await llegada()
+    const original = prisma.$transaction.bind(prisma) as (...a: unknown[]) => Promise<unknown>
+    let topes: unknown
+    let usada = false
+    const espia = jest.spyOn(prisma, '$transaction').mockImplementation(((fn: unknown, opciones?: unknown) => {
+      if (usada || typeof fn !== 'function') return original(fn, opciones)
+      usada = true
+      const cuerpo = fn as (tx: Prisma.TransactionClient) => Promise<unknown>
+      return original(async (tx: Prisma.TransactionClient) => {
+        const hecho = await cuerpo(tx)
+        topes = await tx.$queryRaw`
+          SELECT current_setting('lock_timeout') AS candado, current_setting('statement_timeout') AS sentencia,
+                 current_setting('idle_in_transaction_session_timeout') AS inactividad`
+        return hecho
+      }, opciones)
+    }) as never)
+    const motivos: MotivoDeLlegada[] = []
+    try {
+      // Sólo esta llegada pasa por `sellarLlegada`: las pendientes de otras pruebas no llegan a la espía.
+      await barrerLlegadasConSello({
+        sellar: async (v, id, generacion, ahora) => {
+          if (id !== r.id) return { motivo: 'SKIPPED' }
+          const m = await sellarLlegada(v, id, generacion, ahora)
+          motivos.push(m.motivo)
+          return m
+        },
+      })
+    } finally {
+      espia.mockRestore()
+    }
+    expect(topes).toEqual([{ candado: '1s', sentencia: '1s', inactividad: '1s' }])
+    expect(motivos).toEqual(['GRANTED'])
+  })
+
+  it('código r3 #1: el cliente se calla con la reserva tomada (se perdió la conexión, sin COMMIT ni ROLLBACK) → Postgres corta su sesión a ~1 s y «Completar» entra en ≤ 1.5 s', async () => {
+    await programa()
+    const r = await llegada()
+    const crudo = new Client({ connectionString: process.env.TEST_DATABASE_URL, application_name: 'sello-de-llegada-callado' })
+    const errores: string[] = []
+    crudo.on('error', e => errores.push(String(e)))
+    const terminada = new Promise<void>(ok => crudo.once('end', () => ok()))
+    await crudo.connect()
+    try {
+      // Los mismos topes que la tx del sello; el de inactividad es el que suelta los candados cuando el cliente ya no habla.
+      await crudo.query('BEGIN')
+      await crudo.query("SET LOCAL lock_timeout = '1s'")
+      await crudo.query("SET LOCAL statement_timeout = '1s'")
+      await crudo.query("SET LOCAL idle_in_transaction_session_timeout = '1s'")
+      await crudo.query('SELECT id FROM "Reservation" WHERE id = $1 FOR NO KEY UPDATE', [r.id])
+      // …y ya no vuelve a hablar. RECEPCIÓN toca «Completar».
+      const t0 = Date.now()
+      await aTiempo(
+        prisma.reservation.update({ where: { id: r.id }, data: { status: 'COMPLETED' } }),
+        3_000,
+        '«Completar» se quedó esperando',
+      )
+      const ms = Date.now() - t0
+      expect(ms).toBeGreaterThanOrEqual(700) // de verdad esperó a la reserva tomada
+      expect(ms).toBeLessThanOrEqual(1_500)
+      await aTiempo(terminada, 2_000, 'Postgres no cortó la sesión callada')
+    } finally {
+      await aTiempo(crudo.end(), 2_000, 'no se cerró el cliente crudo').catch(() => undefined)
+    }
+    expect(errores.join(' ')).toMatch(/idle-in-transaction|terminating connection/i)
+  })
+
   it('r1 #3: el DUEÑO apaga la tarjeta entre la lectura de la config y la tx (misma llegada, misma marca) → SKIPPED sin sello; la siguiente vuelta cierra STAMPS_DISABLED', async () => {
     await programa()
     const r = await llegada()
@@ -538,36 +610,46 @@ describe('sellarLlegada (Postgres real)', () => {
     expect(await earnsDeLaLlegada(r.id)).toHaveLength(0)
   })
 
-  it('código r2 #2: deshacer → el kiosco reenvía el toque con la MISMA hora → el acceso al plan cambia en medio: el intento viejo da SKIPPED sin escribir y la vuelta siguiente decide con el acceso nuevo (NO_FEATURE)', async () => {
+  it('código r3 #2: el DUEÑO recupera el acceso a lealtad → RECEPCIÓN deshace la llegada y la vuelve a marcar en el MISMO milisegundo de la marca (escritor real): el intento viejo da SKIPPED sin escribir (no cierra NO_FEATURE) y la vuelta siguiente sella', async () => {
     await programa()
+    await prisma.venue.update({ where: { id: venueId! }, data: { seatCapExempt: false } }) // sin acceso al plan
     const r = await llegada()
-    let otra: { id: string; stampEligibleAt: Date } | null = null
     let trasMarcar: Awaited<ReturnType<typeof marca>> | null = null
-    // Entre la lectura del plan (antes de la tx) y la tx del intento viejo.
+    // Entre la lectura del plan (antes de la tx: NO_FEATURE) y la tx del intento viejo.
     const original = prisma.$transaction.bind(prisma) as (...a: unknown[]) => Promise<unknown>
     let usada = false
     const espia = jest.spyOn(prisma, '$transaction').mockImplementation(((fn: unknown, opciones?: unknown) => {
       if (usada || typeof fn !== 'function') return original(fn, opciones)
       usada = true
       return (async () => {
+        await prisma.venue.update({ where: { id: venueId! }, data: { seatCapExempt: true } })
         await deshacer(r)
-        otra = await volverAMarcar(r, r.checkedInAt) // el reenvío: la MISMA hora del toque
-        await prisma.venue.update({ where: { id: venueId! }, data: { seatCapExempt: false } })
+        await volverAMarcarConElReloj(r, r.stampEligibleAt) // la marca nueva sale idéntica a la vieja
         trasMarcar = await marca(r.id)
         return original(fn, opciones)
       })()
     }) as never)
+    const motivos: MotivoDeLlegada[] = []
     try {
-      expect((await sellar(r)).motivo).toBe('SKIPPED')
-      expect(await marca(r.id)).toEqual(trasMarcar) // no escribió nada
-      expect(await earnsDeLaLlegada(r.id)).toHaveLength(0)
-      expect((await sellar(otra!)).motivo).toBe('NO_FEATURE')
-      expect((await marca(r.id)).stampProcessedAt).toBeInstanceOf(Date)
-      expect(await earnsDeLaLlegada(r.id)).toHaveLength(0)
+      // Sólo esta llegada pasa por `sellarLlegada`: las pendientes de otras pruebas no llegan a la espía.
+      await barrerLlegadasConSello({
+        sellar: async (v, id, generacion, ahora) => {
+          if (id !== r.id) return { motivo: 'SKIPPED' }
+          const m = await sellarLlegada(v, id, generacion, ahora)
+          motivos.push(m.motivo)
+          return m
+        },
+      })
     } finally {
       espia.mockRestore()
       await prisma.venue.update({ where: { id: venueId! }, data: { seatCapExempt: true } })
     }
+    expect(trasMarcar).toMatchObject({ stampEligibleAt: r.stampEligibleAt, stampProcessedAt: null }) // la misma marca
+    expect(motivos).toEqual(['SKIPPED'])
+    expect(await marca(r.id)).toEqual(trasMarcar) // no escribió nada
+    expect(await earnsDeLaLlegada(r.id)).toHaveLength(0)
+    await barrerLlegadasConSello()
+    expect(await earnsDeLaLlegada(r.id)).toHaveLength(1)
   })
 
   it.each([
@@ -819,16 +901,66 @@ const cmd = (r: { id: string }) => ({
 const deshacer = (r: { id: string }) =>
   withDeadlockRetry(tx => undoCheckInConSello(tx, cmd(r)), { etiqueta: 'undoCheckIn', ...PRESUPUESTO_DEL_SELLO })
 /**
- * Lo que deja el check-in de S4 al volver a marcar: la llegada con la hora del toque y una marca NUEVA con la hora del servidor al
- * escribir (código r2 #2), aunque el toque se repita. Es otra generación.
+ * Lo que deja el check-in de S4 al volver a marcar: la llegada con la hora del toque, una marca nueva con la hora del servidor al
+ * escribir y la generación + 1 (código r3 #2). Es otra generación.
  */
 const volverAMarcar = async (r: { id: string; customerId: string }, at: Date) => {
   const stampEligibleAt = new Date()
-  await prisma.reservation.update({
+  const { stampGeneration } = await prisma.reservation.update({
     where: { id: r.id },
-    data: { status: 'CHECKED_IN', checkedInAt: at, checkInMethod: 'STAFF', stampEligibleAt, stampProcessedAt: null },
+    data: {
+      status: 'CHECKED_IN',
+      checkedInAt: at,
+      checkInMethod: 'STAFF',
+      stampEligibleAt,
+      stampProcessedAt: null,
+      stampGeneration: { increment: 1 },
+    },
+    select: { stampGeneration: true },
   })
-  return { id: r.id, customerId: r.customerId, checkedInAt: at, stampEligibleAt }
+  return { id: r.id, customerId: r.customerId, checkedInAt: at, stampEligibleAt, generacion: stampGeneration }
+}
+/**
+ * Volver a marcar con el escritor REAL (`checkInReservation`, el CAS de panel, POS y kiosco) y el reloj del SERVIDOR detenido en
+ * `reloj` (sólo `Date`; los temporizadores siguen): si `reloj` es la marca anterior, la marca nueva sale idéntica (código r3 #2).
+ */
+const volverAMarcarConElReloj = async (r: { id: string }, reloj: Date) => {
+  jest.useFakeTimers({
+    now: reloj,
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'requestIdleCallback',
+      'cancelIdleCallback',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  })
+  try {
+    await prisma.$transaction(tx =>
+      checkInReservation(tx, {
+        venueId: venueId!,
+        reservationId: r.id,
+        actor: { type: 'HUMAN', staffId: staffId! },
+        source: 'DASHBOARD',
+        now: reloj,
+      }),
+    )
+  } finally {
+    jest.useRealTimers()
+  }
+  return prisma.reservation.findUniqueOrThrow({
+    where: { id: r.id },
+    select: { stampEligibleAt: true, stampProcessedAt: true, stampGeneration: true },
+  })
 }
 const asientos = (reservationId: string) =>
   prisma.stampEvent.findMany({ where: { reservationId }, orderBy: [{ part: 'asc' }, { type: 'asc' }] })
@@ -1385,19 +1517,20 @@ describe('el barrido de llegadas (S7, Postgres real)', () => {
     expect((await marca(r.id)).stampProcessedAt).toBeInstanceOf(Date) // cerrada STAMPS_DISABLED
   })
 
-  it('generación (código r2 #2): deshacer y el kiosco reenvía el toque con la MISMA hora; si el intento viejo falla, la escritura que lo manda al final no mueve la llegada nueva', async () => {
+  it('generación (código r3 #2): deshacer y volver a marcar en el MISMO milisegundo de la marca (escritor real); si el intento viejo falla, la escritura que lo manda al final no mueve la llegada nueva', async () => {
     await programa()
     const r = await llegada()
-    let nueva: Date | null = null
+    let nueva: Awaited<ReturnType<typeof volverAMarcarConElReloj>> | null = null
     await barrerLlegadasConSello({
       sellar: async (v, id, generacion, ahora) => {
         if (id !== r.id) return sellarLlegada(v, id, generacion, ahora)
         await deshacer(r)
-        nueva = (await volverAMarcar(r, r.checkedInAt)).stampEligibleAt // misma `checkedInAt`, marca nueva
+        nueva = await volverAMarcarConElReloj(r, r.stampEligibleAt) // la marca nueva sale idéntica a la vieja
         throw new Error('se cayó a media vuelta')
       },
     })
-    expect(await marca(r.id)).toMatchObject({ stampEligibleAt: nueva, stampProcessedAt: null })
+    expect(await marca(r.id)).toMatchObject({ stampEligibleAt: r.stampEligibleAt, stampProcessedAt: null }) // no se movió al final
+    expect(nueva).toMatchObject({ stampEligibleAt: r.stampEligibleAt, stampGeneration: 1 })
   })
 
   it('cruce con deshacer: con el deshacer aparcado (cliente y reserva tomados), el barrido la salta sin esperar y sin escribir', async () => {
@@ -1466,9 +1599,11 @@ describe('el barrido de llegadas (S7, Postgres real)', () => {
     await barrerLlegadasConSello()
     expect((await marca(r.id)).stampProcessedAt).toBeInstanceOf(Date)
     expect(await earnsDeLaLlegada(r.id)).toHaveLength(0)
+    const { stampGeneration } = await marca(r.id)
     const canjear = await prepararCanje(r.customerId, r.id)
     expect((await canjear()).redeemed).toBe(true)
-    expect((await marca(r.id)).stampProcessedAt).toBeNull() // la reabrió el canje, no la prueba
+    // La reabrió el canje, no la prueba, y sin tocar la generación (código r3 #2): es la misma llegada.
+    expect(await marca(r.id)).toMatchObject({ stampProcessedAt: null, stampGeneration })
     await barrerLlegadasConSello()
     expect(await earnsDeLaLlegada(r.id)).toHaveLength(1)
   })

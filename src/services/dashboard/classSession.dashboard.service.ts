@@ -826,6 +826,8 @@ export async function addAttendee(venueId: string, sessionId: string, data: AddA
         confirmedAt: new Date(),
         checkedInAt: llegada,
         stampEligibleAt: llegada && data.customerId ? llegada : null,
+        // La generación de la marca (código r3 #2): reserva nueva, primera marca.
+        stampGeneration: 1,
         // Asistencia verificada (16-nov): quien la agrega ya llegada la marca «a mano» (cuenta para «sólo quien llegó»).
         ...(data.checkInImmediately ? { checkInMethod: 'STAFF' as const, checkedInByStaffId: staffId ?? null } : {}),
       },
