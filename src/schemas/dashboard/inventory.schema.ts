@@ -957,7 +957,10 @@ export const CreateProductWithInventorySchema = z.object({
         satProductKey: true,
         satUnitKey: true,
         objetoImp: true,
-        upfrontPolicy: true, // hz:cf6cbc51:D1: «Pago por adelantado» del alta de servicios también se tiraba
+        // «Acepta paquetes», «Requiere crédito» y pago anticipado del servicio: sin declararlos se guardaban los de siempre (hz:cf6cbc51:D6).
+        allowCreditRedemption: true,
+        requireCreditForBooking: true,
+        upfrontPolicy: true,
       }).shape,
       type: z
         .enum([

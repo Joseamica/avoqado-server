@@ -57,7 +57,7 @@ describe('Pago por adelantado del servicio (upfrontPolicy)', () => {
         CreateProductWithInventorySchema.safeParse(altaAsistente({ upfrontPolicy: 'siempre' })),
       ]) {
         expect(r.success).toBe(false)
-        if (!r.success) expect(r.error.issues[0].message).toMatch(/pago por adelantado/i)
+        if (!r.success) expect(r.error.issues[0].message).toMatch(/pago (por adelantado|anticipado)/i)
       }
     })
 
@@ -91,7 +91,7 @@ describe('Pago por adelantado del servicio (upfrontPolicy)', () => {
 
       await createProductStep1('venue-1', servicio as never, HUMAN)
 
-      expect(prismaMock.product.create.mock.calls[0][0].data).not.toHaveProperty('upfrontPolicy')
+      expect(prismaMock.product.create.mock.calls[0][0].data.upfrontPolicy).toBeUndefined() // Prisma no escribe undefined
     })
 
     it('el alta normal también guarda la política', async () => {
