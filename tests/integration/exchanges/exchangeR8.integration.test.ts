@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client'
 import { fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import { createExchange, type CreateExchangeBody } from '@/services/exchanges/exchange.service'
-import { postCashRefundToDrawer, postCashSaleToDrawer } from '@/services/shared/cashDrawerPosting'
+import { adoptarAntesDeFirmar, postCashSaleToDrawer } from '@/services/shared/cashDrawerPosting'
 import { CashDrawerReconcilerJob, defaults } from '@/jobs/cash-drawer-reconciler.job'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import { getBasicMetricsData } from '@/services/dashboard/generalStats.dashboard.service'
@@ -17,14 +17,19 @@ import { writeRefundInTx } from '@/services/shared/writeRefundInTx'
 import { seedClothingSale } from './seedExchange'
 import { runWithContext } from '@/observability/executionContext'
 import { abrirTurnoDeCaja } from '@/services/shared/turnoDeCaja'
-import { calculateExpectedAmount } from '@/services/mobile/cash-drawer.mobile.service'
+import { calculateExpectedAmount, closeSession } from '@/services/mobile/cash-drawer.mobile.service'
 import { randomUUID } from 'crypto'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn(async () => undefined) }))
 jest.mock('@/services/shared/cashDrawerPosting', () => {
   const real = jest.requireActual('@/services/shared/cashDrawerPosting')
-  return { ...real, postCashRefundToDrawer: jest.fn(real.postCashRefundToDrawer), postCashSaleToDrawer: jest.fn(real.postCashSaleToDrawer) }
+  return {
+    ...real,
+    postCashRefundToDrawer: jest.fn(real.postCashRefundToDrawer),
+    postCashSaleToDrawer: jest.fn(real.postCashSaleToDrawer),
+    adoptarAntesDeFirmar: jest.fn(real.adoptarAntesDeFirmar),
+  }
 })
 jest.mock('@/services/shared/writeRefundInTx', () => {
   const real = jest.requireActual('@/services/shared/writeRefundInTx')
@@ -215,13 +220,13 @@ describe('R8: el dato confirmado sobrevive a recuperación y reportes', () => {
     expect((await prisma.exchange.findUniqueOrThrow({ where: { id: outcome.exchangeId } })).cashDrawerSessionId).toBe(s.drawer.id)
   })
 
-  it('guarda S1 y repone el PAYOUT allí tras la caída, aunque sólo S2 cubra la fecha; repetir no duplica', async () => {
+  // Ronda 7 (Codex vc-codigo-r6 #2): el PAYOUT ya no es un efecto después del commit; va en la transacción del Cambio. No hay caída entre
+  // los dos: el Cambio y su salida de caja quedan juntos o no queda ninguno.
+  it('guarda S1 con el PAYOUT ya adentro (misma transacción); el conciliador no lo repite ni lo mueve aunque sólo S2 cubra la fecha; repetir no duplica', async () => {
     const s = await seed()
     const input = s.input(body(s))
-    // Simula la muerte antes del efecto, sin borrar un movimiento que sí ocurrió.
-    jest.mocked(postCashRefundToDrawer).mockResolvedValueOnce('FAILED')
     const { exchange: e } = await createExchange(input)
-    expect(await events(s)).toEqual([])
+    expect((await events(s)).map(r => [r.type, r.sessionId, Number(r.amount)])).toEqual([['PAY_OUT', s.drawer.id, 100]])
     const refund = await prisma.payment.findUniqueOrThrow({ where: { id: e.refundPaymentIds[0] } })
     await prisma.cashDrawerSession.update({
       where: { id: s.drawer.id },
@@ -248,7 +253,8 @@ describe('R8: el dato confirmado sobrevive a recuperación y reportes', () => {
     expect((await events(s))[0]).toMatchObject({ staffId: s.staffId, orderId: s.order.id, note: 'Reembolso: Cambio de producto' })
     expect(await prisma.cashDrawerEvent.count({ where: { sessionId: s2.id } })).toBe(0)
     expect((await prisma.exchange.findUniqueOrThrow({ where: { id: e.id } })).cashDrawerSessionId).toBe(s.drawer.id)
-    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.drawer.id } })).overShort)).toBe(100)
+    // El corte firmado después de la salida no se toca: ya la contaba.
+    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.drawer.id } })).overShort)).toBe(0)
     expect((await createExchange(input)).replay).toBe(true)
     expect(await events(s)).toHaveLength(1)
   })
@@ -501,5 +507,79 @@ describe('Ronda 6 · regla 2: el efectivo de un Cambio nunca entra a un corte fi
     expect((await prisma.exchange.findUniqueOrThrow({ where: { id: e.id } })).cashDrawerSessionId).toBe(s2)
     expect(await corte(s2)).toMatchObject({ esperado: 400, movimientos: [['PAY_OUT', 100]] })
     expect(await corte(s.drawer.id)).toEqual({ contado: 0, diferencia: -100, esperado: 100, movimientos: [] })
+  })
+
+  // Ronda 7 (Codex vc-codigo-r6 #2): la CAJERA cambia un artículo de $500 por uno de $400 y pierde la respuesta; «Confirmar estado» manda
+  // la solicitud guardada (con la caja de antes, ya firmada) y el SERVIDOR elige la caja nueva, abierta con $500, mientras el GERENTE la
+  // firma. La salida de $100 se decide bajo el candado de la gaveta: o entra antes de la firma (y el conteo la ve), o el Cambio recibe
+  // 422 y no se escribe nada. El corte nuevo nunca queda en «sobrante $100».
+  describe('ronda 7 · el retiro del Cambio se decide bajo el candado de la gaveta (Codex vc-codigo-r6 #2)', () => {
+    const espera = (ms: number) => new Promise(r => setTimeout(r, ms))
+    const cerrarComoGerente = (s: Seed, sessionId: string, contado: number) =>
+      closeSession({
+        venueId: s.venueId,
+        staffId: s.staffId,
+        staffName: 'Gerente',
+        actualAmount: contado,
+        sessionId,
+        localId: randomUUID(),
+      })
+    /** La caja de antes ya firmada y la nueva abierta con $500 (sin movimientos). */
+    async function cajaNueva(s: Seed) {
+      await firmar(s, 100, 0)
+      return (await abrir(s, 500)).cashDrawerSessionId
+    }
+    const salidas = async (id: string) => (await corte(id)).movimientos.filter(([tipo]) => tipo === 'PAY_OUT')
+
+    it('la firma gana: el GERENTE ya apartó la caja nueva para firmarla con $500 cuando llega el Cambio → 422 sin escribir nada; el corte queda en $0 y la caja de antes intacta', async () => {
+      const s = await seed(400)
+      const s2 = await cajaNueva(s)
+      const real = jest.requireActual('@/services/shared/cashDrawerPosting').adoptarAntesDeFirmar as typeof adoptarAntesDeFirmar
+      let apartada!: () => void
+      const yaApartada = new Promise<void>(r => (apartada = r))
+      // Sólo el cierre del GERENTE pasa por aquí (el Cambio no firma cajas).
+      jest.mocked(adoptarAntesDeFirmar).mockImplementationOnce(async (tx, venueId, sessionId) => {
+        const n = await real(tx, venueId, sessionId)
+        apartada()
+        // El GERENTE sigue firmando mientras el Cambio se procesa.
+        await espera(1500)
+        return n
+      })
+
+      const firma = cerrarComoGerente(s, s2, 500)
+      await yaApartada
+      const cambio = await enElPos(s, () => createExchange(s.input(body(s, 400)))).catch(e => e)
+      const cerrada = await firma
+
+      expect(cambio).toMatchObject({ code: 'EXCHANGE_SETTLEMENT_UNAVAILABLE', statusCode: 422 })
+      expect(await prisma.exchange.count({ where: { venueId: s.venueId } })).toBe(0)
+      expect(cerrada).toMatchObject({ status: 'CLOSED', overShort: 0 })
+      expect(await corte(s2)).toMatchObject({ contado: 500, diferencia: 0, esperado: 500 })
+      expect(await salidas(s2)).toEqual([])
+      expect(await corte(s.drawer.id)).toEqual({ contado: 100, diferencia: 0, esperado: 100, movimientos: [] })
+    })
+
+    it('el Cambio gana: ya apartó la caja nueva cuando el GERENTE empieza a firmar → la firma espera, ve la salida de $100 y su conteo de $400 queda en $0; nada se ajusta después de la firma', async () => {
+      const s = await seed(400)
+      const s2 = await cajaNueva(s)
+      const real = jest.requireActual('@/services/shared/writeRefundInTx').writeRefundInTx
+      let firma: ReturnType<typeof cerrarComoGerente> | undefined
+      jest.mocked(writeRefundInTx).mockImplementationOnce(async (...args: Parameters<typeof writeRefundInTx>) => {
+        // El Cambio ya eligió su caja. El GERENTE cuenta $400: los $500 menos los $100 que la CAJERA le entrega a la clienta.
+        firma = cerrarComoGerente(s, s2, 400)
+        await espera(500)
+        return real(...args)
+      })
+
+      const { exchange: e } = await enElPos(s, () => createExchange(s.input(body(s, 400))))
+      const cerrada = await firma!
+
+      expect((await prisma.exchange.findUniqueOrThrow({ where: { id: e.id } })).cashDrawerSessionId).toBe(s2)
+      expect(cerrada).toMatchObject({ status: 'CLOSED', overShort: 0 })
+      expect(await corte(s2)).toMatchObject({ contado: 400, diferencia: 0, esperado: 400 })
+      expect(await salidas(s2)).toEqual([['PAY_OUT', 100]])
+      expect(await prisma.activityLog.count({ where: { venueId: s.venueId, action: 'CASH_DRAWER_ADJUSTED_AFTER_CLOSE' } })).toBe(0)
+      expect(await corte(s.drawer.id)).toEqual({ contado: 100, diferencia: 0, esperado: 100, movimientos: [] })
+    })
   })
 })

@@ -426,26 +426,14 @@ describe('exchange difference without a terminal (RF2)', () => {
     expect(await eventsOf(s)).toEqual([])
   })
 
-  it('cash PAYOUT posts to S1 after S1 closes and S2 opens between commit and the effect', async () => {
+  // Ronda 7 (Codex vc-codigo-r6 #2): la salida del PAYOUT va en la transacción del Cambio, bajo el candado de S1. Ya no hay un hueco entre
+  // el commit y el movimiento en el que S1 se cierre (y su corte cambie después de firmado): al hacerse el commit, S1 ya lo tiene.
+  it('cash PAYOUT is in S1 when the exchange commits: no post-commit effect, so a close right after already counts it', async () => {
     const s = await seed()
-    let nextId = ''
-    const real = jest.requireActual('@/services/shared/cashDrawerPosting').postCashRefundToDrawer
-    jest.mocked(postCashRefundToDrawer).mockImplementationOnce(async posting => {
-      await prisma.cashDrawerSession.update({
-        where: { id: s.drawer.id },
-        data: { status: 'CLOSED', closedAt: new Date(), actualAmount: 100, overShort: 0 },
-      })
-      nextId = (
-        await prisma.cashDrawerSession.create({
-          data: { venueId: s.venueId, openedByStaffId: s.staffId, openedByName: 'Otra caja', startingAmount: 200 },
-        })
-      ).id
-      return real(posting)
-    })
+    jest.mocked(postCashRefundToDrawer).mockClear()
     await createExchange(s.input(await difference(s, 400)))
     expect((await eventsOf(s)).map(p => [p.type, p.sessionId, Number(p.amount)])).toEqual([['PAY_OUT', s.drawer.id, 100]])
-    expect(await prisma.cashDrawerEvent.count({ where: { sessionId: nextId } })).toBe(0)
-    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.drawer.id } })).overShort)).toBe(100)
+    expect(postCashRefundToDrawer).not.toHaveBeenCalled()
   })
 
   it('does not route COLLECT cash to a drawer opened after commit', async () => {

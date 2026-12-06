@@ -10,8 +10,8 @@ import { lockExistingOrderForPayment, MAX_ORDER_LOCK_SCOPE } from '../shared/pay
 import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
 import { cajaDelCobroDeLaPeticion } from '../shared/cajaDelCobro'
 import { decidirDestinoDelReembolso } from '../shared/destinoDelReembolso'
-import { cajaParaDevolverEnTx } from '../shared/cashDrawerPosting'
-import { sesionAbiertaDeLaCaja } from '../shared/cajaDelAparato'
+import { cajaAbiertaBloqueadaEnTx, cajaParaDevolverEnTx, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
+import { cajaDelPago } from '../shared/cajaDelAparato'
 import { keptMarkdownDiscountRow } from '../shared/discount.service'
 import { sincronizarRepartos } from '../shared/repartoDescuentoTx'
 import { assertRefundableLines, assertPromotionLineFullQuantity, bloquearCobroParaReembolso } from '../dashboard/refund.dashboard.service'
@@ -108,7 +108,6 @@ export interface ExchangeTxOutcome {
     salePostingId: string | null
     returnPostingId: string | null
     cashSale: { paymentId: string; sessionId: string | null; amountPesos: number; money: DineroConCaja } | null
-    cashPayouts: Array<{ refundPaymentId: string; sessionId: string | null; amountPesos: number; money: DineroConCaja }>
     receiptPaymentId: string
     newOrderId: string
     originalOrderId: string
@@ -558,12 +557,16 @@ export async function prepareExchangeInTx(
       },
     )
   // Varias cajas (D-M15): el efectivo sale de la caja del aparato que hace el cambio; sin aparato (el panel), de la del cobro original.
+  // Ronda 7 (Codex vc-codigo-r6 #2, un solo dueño): la gaveta se aparta `FOR UPDATE`, el mismo candado que toma el cierre antes de firmar,
+  // y su salida (PAY_OUT) se escribe en ESTA transacción (`prepareExchangeCreditsInTx`). Un cierre en vuelo la saca del WHERE al
+  // re-evaluarlo después de esperar: o el Cambio entra antes de la firma (y el conteo lo ve) o no hay gaveta abierta y no se escribe nada.
   const cajaQuePaga = payoutCash ? await cajaDelCobroDeLaPeticion(tx, venueId, { pagoOriginalId: body.originalPaymentId }) : null
-  const drawer = sacaDeLaGaveta
-    ? { id: await cajaParaDevolverEnTx(tx, venueId, cajaQuePaga!) }
-    : cajaQuePaga
-      ? await sesionAbiertaDeLaCaja(tx, venueId, cajaQuePaga)
-      : null
+  const drawerId = !cajaQuePaga
+    ? null
+    : sacaDeLaGaveta
+      ? await cajaParaDevolverEnTx(tx, venueId, cajaQuePaga)
+      : await cajaAbiertaBloqueadaEnTx(tx, venueId, cajaQuePaga)
+  const drawer = drawerId ? { id: drawerId } : null
   // Ronda 6 (founder, regla 2 «Cambio: nunca a un corte firmado»): sale de la caja que mandó el aparato si sigue abierta. Si ya cerró,
   // sale de la abierta de esa caja (también una abierta después, hoy). Sin ninguna abierta, o si la que mandó sigue abierta, es de otro
   // negocio o el SERVIDOR no la conoce, nada se escribe: el aparato abre la caja (o espera a que llegue su apertura) y repite.
@@ -754,6 +757,18 @@ export async function prepareExchangeCreditsInTx(
     }
     // La fecha contable es única; el cuid desempata en el orden de las porciones, sin desplazarla.
     const row = await tx.payment.findUniqueOrThrow({ where: { id: refund.refundPaymentId, venueId } })
+    // Ronda 7 (Codex vc-codigo-r6 #2): el efectivo que sale va en la gaveta apartada arriba y en esta transacción, nunca después del
+    // commit (cuando un cierre ya pudo firmarla). Mismas condiciones que el antiguo enganche post-commit (`postCashRefundToDrawer`).
+    if (slice.role === 'PAYOUT' && drawerId && paymentCountsAsDrawerCash(row) && cajaDelPago(row).tipo !== 'NINGUNA')
+      await salidaDelReembolsoEnTx(tx, {
+        venueId,
+        sessionId: drawerId,
+        refundPaymentId: refund.refundPaymentId,
+        amount: pesos(slice.cents),
+        staffId: actorStaffId,
+        orderId: originalOrderId,
+        reason: 'Cambio de producto',
+      })
     refundRows.push({
       id: refund.refundPaymentId,
       paymentId: slice.paymentId,
@@ -1105,9 +1120,6 @@ export async function finishExchangeInTx(tx: TxConReintento, prepared: PreparedE
             money: settled.at(-1)!.newPayment,
           }
         : null,
-      cashPayouts: p.refundRows
-        .filter(r => r.role === 'PAYOUT')
-        .map(r => ({ refundPaymentId: r.id, sessionId: r.sessionId, amountPesos: r.cents / 100, money: r.money })),
       receiptPaymentId: p.existingCharge?.id ?? lastPayment.id,
       newOrderId: p.newOrder.id,
       originalOrderId: p.sale.order.id,

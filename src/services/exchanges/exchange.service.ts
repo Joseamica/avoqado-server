@@ -25,7 +25,7 @@ import { generateAndStoreReceipt } from '../dashboard/receipt.dashboard.service'
 import { applySalePosting, applyCustomerReturnPosting } from '../inventory/inventoryPosting.service'
 import { buildInventoryWarning, mapDigitalReceiptResponse } from '../tpv/payment.tpv.service'
 import { awardLoyaltyForPaidOrder } from '../shared/loyaltyOnPaidOrder'
-import { postCashSaleToDrawer, postCashRefundToDrawer } from '../shared/cashDrawerPosting'
+import { postCashSaleToDrawer } from '../shared/cashDrawerPosting'
 import { cajaDelPago } from '../shared/cajaDelAparato'
 import { ExchangeError } from './exchangeErrors'
 import { GiftCardError } from '../giftCards/giftCardErrors'
@@ -301,21 +301,8 @@ async function runExchangePostCommit(outcome: ExchangeTxOutcome, input: { venueI
         orderId: p.newOrderId,
       }),
     )
-  for (const payout of p.cashPayouts)
-    if (payout.sessionId)
-      await bestEffort(exchangeId, 'cashPayout', () =>
-        postCashRefundToDrawer({
-          ...payout.money,
-          venueId,
-          refundPaymentId: payout.refundPaymentId,
-          caja: cajaDelPago(payout.money),
-          targetSessionId: payout.sessionId,
-          amount: payout.amountPesos,
-          staffId: actorStaffId,
-          orderId: p.originalOrderId,
-          reason: 'Cambio de producto',
-        }),
-      )
+  // El efectivo que sale (PAY_OUT) ya no va aquí: se escribe en la transacción del Cambio, bajo el candado de la gaveta (ronda 7,
+  // Codex vc-codigo-r6 #2). Después del commit un cierre ya pudo firmarla.
   await exchangeReceipt(venueId, response, p.receiptPaymentId)
   await bestEffort(exchangeId, 'loyalty', async () => {
     const order = await prisma.order.findFirst({

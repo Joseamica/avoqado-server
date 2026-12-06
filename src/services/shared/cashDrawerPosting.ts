@@ -593,7 +593,7 @@ export async function postPayOutInTx(
  * La gaveta OPEN de la caja `caja`, bloqueada `FOR UPDATE` en `tx` (un cierre en vuelo la saca del `WHERE` al re-evaluarlo). `null` = no
  * hay (y «Ninguna» nunca tiene).
  */
-async function cajaAbiertaBloqueadaEnTx(tx: Prisma.TransactionClient, venueId: string, caja: Caja): Promise<string | null> {
+export async function cajaAbiertaBloqueadaEnTx(tx: Prisma.TransactionClient, venueId: string, caja: Caja): Promise<string | null> {
   if (caja.tipo === 'NINGUNA') return null
   const id = cajaKey(caja)
   const deLaCaja = id ? Prisma.sql`"cashRegisterId" = ${id}` : Prisma.sql`"cashRegisterId" IS NULL`
