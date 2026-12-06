@@ -3775,7 +3775,16 @@ export async function applyOrderDiscountInTransaction(
   const aplico = staffId
     ? ((await tx.staffVenue.findFirst({ where: { venueId, staffId, active: true }, select: { id: true } }))?.id ?? null)
     : null
-  const aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? null
+  let aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? null
+  // 🔴 D6 · B v2 (Codex B r2 #3, plan r1 #4): un gerente quitado ya no autoriza. Quien firma la fila (el del PIN por encabezado, el de
+  // #847, el de la cortesía o el de D4) se lee ACTIVO y queda tomado hasta confirmar; la sesión ya se leyó activa arriba. De la cola
+  // nunca se rechaza: entra sin esa firma.
+  if (aprobo && aprobo !== aplico && !(await membresiasVivasEnTx(tx, venueId, [aprobo])).has(aprobo)) {
+    if (!opciones.enLaCola) {
+      throw new GerenteQueAutorizoNoActivoError()
+    }
+    aprobo = null
+  }
 
   // D13 (hz:a3cf9914:D13, founder 5-dic «b», como Square): una cortesía del catálogo SIN tope es «Cortesía en la cuenta»: regala los
   // platillos que hay ahora con el nombre del descuento como motivo (el mismo camino que el botón, `COMP_ORDER` y el MCP); lo que llegue
@@ -3843,21 +3852,6 @@ export async function applyOrderDiscountInTransaction(
   const amount = Math.min(rawAmount, topeDelCatalogo ?? Infinity, remainingDiscountable)
   // D13 (Codex plan-b r1 #7): una cortesía sobre una cuenta que ya no tiene nada por descontar no gasta un uso por $0.
   if (discount.type === 'COMP' && amount <= 0) throw new BadRequestError('La cuenta ya no tiene nada por descontar')
-
-  // D4: quién lo aplicó (la membresía de la sesión) y, si pedía aprobación, quién la dio (el gerente del PIN o la propia sesión).
-  const aplico = staffId
-    ? ((await tx.staffVenue.findFirst({ where: { venueId, staffId, active: true }, select: { id: true } }))?.id ?? null)
-    : null
-  let aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? null
-  // 🔴 D6 · B v2 (Codex B r2 #3, plan r1 #4): un gerente quitado ya no autoriza. Quien firma la fila (el del PIN por encabezado, el de
-  // #847, el de la cortesía o el de D4) se lee ACTIVO y queda tomado hasta confirmar; la sesión ya se leyó activa arriba. De la cola
-  // nunca se rechaza: entra sin esa firma.
-  if (aprobo && aprobo !== aplico && !(await membresiasVivasEnTx(tx, venueId, [aprobo])).has(aprobo)) {
-    if (!opciones.enLaCola) {
-      throw new GerenteQueAutorizoNoActivoError()
-    }
-    aprobo = null
-  }
 
   // 🔴 D19 (hz:e82938e1:D19, encargos 01765a y 5b78aa): el uso se GASTA aquí, en la misma transacción y antes de crear la fila. Antes el
   // POS revisaba el tope y nunca sumaba: un «primeros 100» aplicado en Mesas no se acababa. La cuenta ya está tomada; la fila `Discount`
