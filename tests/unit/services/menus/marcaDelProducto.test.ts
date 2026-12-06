@@ -13,6 +13,12 @@ import {
 } from '@/services/menus/marcaDelProducto'
 
 describe('limpiarMarca', () => {
+  it('🔴 la «ñ» escrita como «n» + tilde aparte se guarda compuesta: las dos formas son la misma marca (Codex D18 r2)', () => {
+    const separada = 'Pen\u0303afiel'
+    expect(separada).not.toBe('Peñafiel')
+    expect(limpiarMarca(separada)).toBe('Peñafiel')
+  })
+
   it('recorta y junta espacios; vacía, null o sin mandar = sin marca', () => {
     expect(limpiarMarca('  Coca   Cola ')).toBe('Coca Cola')
     expect(limpiarMarca('')).toBeNull()

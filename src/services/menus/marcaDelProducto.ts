@@ -27,10 +27,14 @@ export const TOPE_MARCAS = 5_000
 /** Cómo se enseñan, en el reporte, las ventas de productos sin marca (y las de renglones sin producto, de un POS externo). */
 export const SIN_MARCA = 'Sin marca'
 
-/** La marca tal como se guarda: sin espacios de sobra. Vacía, `null` o sin mandar = sin marca. */
+/**
+ * La marca tal como se guarda: en forma NFC y sin espacios de sobra. Vacía, `null` o sin mandar = sin marca. NFC (Codex D18 r2): la
+ * «ñ» puede llegar como una letra o como «n» + tilde aparte (según quién escribió el archivo); la clave SQL pliega sólo la letra
+ * compuesta, así que se guarda siempre compuesta y las dos formas son la misma marca.
+ */
 export function limpiarMarca(valor: string | null | undefined): string | null {
   if (typeof valor !== 'string') return null
-  const limpia = valor.replace(/\s+/g, ' ').trim()
+  const limpia = valor.normalize('NFC').replace(/\s+/g, ' ').trim()
   return limpia === '' ? null : limpia.slice(0, MARCA_MAX)
 }
 
