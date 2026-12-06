@@ -1,8 +1,9 @@
 /**
  * El canje de créditos de una RESERVA, en un solo lugar (D679, Task 1).
  *
- * Lo usan los tres caminos que reservan con créditos: la clase del widget (`createClassReservation`), la cita del widget
- * (`redeemCreditsWithCompensation`) y la clase de la app de clientes (`createClassReservationForConsumer`). Antes eran tres
+ * Lo usan los tres caminos que reservan con créditos, siempre en la MISMA transacción del alta: la clase del widget
+ * (`createClassReservation`), la cita del widget (`enLaMismaTransaccion` de `createReservation`, hz:cf6cbc51:D2) y la clase de
+ * la app de clientes (`createClassReservationForConsumer`). Antes eran tres
  * copias. El canje a mano del DASHBOARD y «Sí llegó» son correcciones de una persona y van aparte (guardia:
  * `tests/unit/architecture/canjeUnicoDeReservas.test.ts`).
  */
@@ -199,11 +200,6 @@ export async function redeemCreditsForReservation(
     expectedProductIds?: string[]
     /** Sólo elige los textos. Default `CITA`. */
     contexto?: ContextoDeCanje
-    /**
-     * Personas que guardó el alta, cuando el alta y el canje van en DOS transacciones (la cita de la página). Si la reserva ya
-     * dice otro número, alguien la cambió en medio: no se canjea (hz:cf6cbc51:D2). Sin él (alta y canje en la misma), no aplica.
-     */
-    personasAlCrear?: number
   },
 ): Promise<{ creditsUsed: number; redeemed: boolean; balances: SaldoDespuesDelCanje[] }> {
   if (args.balanceIds.length === 0) {
@@ -219,12 +215,6 @@ export async function redeemCreditsForReservation(
   const [reserva] = await tx.$queryRaw<
     { status: string; startsAt: Date; partySize: number; classSessionId: string | null }[]
   >`SELECT status, "startsAt", "partySize", "classSessionId" FROM "Reservation" WHERE id = ${args.reservationId} AND "venueId" = ${args.venueId} FOR UPDATE`
-  // hz:cf6cbc51:D2: la cita se da de alta y se canjea en DOS transacciones; si le cambiaron las personas en medio, cobraríamos las
-  // de la petición con la reserva en otras. Se compara con lo que guardó el alta, no con los créditos (una cita con lugares cobra
-  // por lugares; Codex r4): si cambió, no se canjea y la compensación cancela la reserva para que la clienta reintente.
-  if (reserva && args.personasAlCrear !== undefined && reserva.partySize !== args.personasAlCrear) {
-    throw new BadRequestError('La reserva cambió mientras se pagaba. Vuelve a intentarlo.', 'RESERVATION_PARTY_SIZE_CHANGED')
-  }
   let pagoConIlimitado = false
 
   let totalCreditsUsed = 0
@@ -341,12 +331,13 @@ export async function redeemCreditsForReservation(
     }
   }
 
-  // Se TOCA la reserva en todo canje: un cambio de horario o de personas en SERIALIZABLE que la tomó con una foto de antes de
-  // este canje choca aquí (40001) y se reintenta viendo el REDEEM; sin esto, su foto no lo ve (D679 para el Ilimitado;
-  // hz:cf6cbc51:D2, Codex r3 #1 y r4 #2, para todo paquete). Con el Ilimitado, además, queda a nombre y contacto de la titular
-  // (Codex código r1 #2: recepción pudo cambiarlo entre el alta de la cita y este canje).
-  const titular = pagoConIlimitado ? await fichaDeLaTitular(tx, args.venueId, customer.id) : null
-  await tx.reservation.update({ where: { id: args.reservationId }, data: { updatedAt: new Date(), ...(titular ?? {}) } })
+  if (pagoConIlimitado) {
+    // D679: con la reserva bajo candado, queda a nombre y contacto de la titular (Codex código r1 #2: recepción pudo cambiarlo
+    // entre el alta de la cita y este canje). Y se TOCA: un cambio de horario en SERIALIZABLE que la tomó con una foto de antes
+    // de este canje choca aquí (40001) y se reintenta viendo el pase; sin esto, su foto no ve el REDEEM.
+    const titular = await fichaDeLaTitular(tx, args.venueId, customer.id)
+    await tx.reservation.update({ where: { id: args.reservationId }, data: { updatedAt: new Date(), ...(titular ?? {}) } })
+  }
 
   logger.info(
     `[CREDIT REDEEM] ${totalCreditsUsed} credit(s) redeemed across ${args.balanceIds.length} balance(s) for reservation ${args.confirmationCode}`,

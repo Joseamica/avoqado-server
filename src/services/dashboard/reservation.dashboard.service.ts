@@ -300,6 +300,12 @@ export interface ReservationWriteContext {
    * hardcodear clientes.
    */
   skipCustomerApprovalGate?: boolean
+  /**
+   * Corre DENTRO de la transacción del alta, con la reserva recién creada (hz:cf6cbc51:D2): la cita de la página canjea aquí
+   * sus créditos, como ya lo hace la clase. Si falla, la cita no se crea, y no existe un instante con la cita guardada y sin
+   * cobrar que recepción pudiera editar. Puede correr más de una vez si la transacción se reintenta.
+   */
+  enLaMismaTransaccion?: (tx: Prisma.TransactionClient, reserva: { id: string; confirmationCode: string }) => Promise<void>
 }
 
 /**
@@ -722,6 +728,8 @@ export async function createReservation(
       if (consumedAppointmentHoldId) {
         await tx.slotHold.deleteMany({ where: { id: consumedAppointmentHoldId, venueId } })
       }
+
+      if (context.enLaMismaTransaccion) await context.enLaMismaTransaccion(tx, reservation)
 
       return { reservation, pushRowIds, overCapacity }
     },
@@ -1642,10 +1650,8 @@ export async function updateReservation(
 
     // hz:cf6cbc51:D2: los créditos de un paquete se cobran por persona al reservar. Cambiar las personas aquí no ajusta el
     // canje (de 2 a 3 quedaba una persona gratis; de 2 a 1 no se devolvía nada): como con el Ilimitado, se frena con su porqué.
-    // La suma de canjes y devoluciones de ESTA reserva dice si todavía tiene créditos puestos. Si el canje de la página terminó
-    // mientras esperábamos el candado (Codex r3 #1), esta foto Serializable no lo vería: por eso el canje TOCA la reserva y aquí
-    // el candado choca (40001) y `withSerializableRetry` repite con una foto que sí lo ve (mismo patrón que el Ilimitado). Si la
-    // edición gana el candado ANTES del canje, el canje exige sus personas (RESERVATION_PARTY_SIZE_CHANGED).
+    // La suma de canjes y devoluciones de ESTA reserva dice si todavía tiene créditos puestos. Toda reserva con créditos los
+    // canjeó en la MISMA transacción de su alta (cita y clase, hz:cf6cbc51:D2): cuando esta edición la ve, ya trae su canje.
     if (newPartySize !== reservation.partySize) {
       const canje = await tx.creditTransaction.aggregate({
         where: { venueId, reservationId, type: { in: ['REDEEM', 'REFUND'] } },
