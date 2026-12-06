@@ -1,14 +1,15 @@
 /**
  * hz:a3cf9914:D16 · DINERO: en Mesas, un descuento del catálogo con «Compra mínima» no se aplica a una cuenta que no llega
- * (como en Mostrador, `calculateDiscountPesos`). La base es lo que queda por pagar de los productos, con la cuenta que ya hizo el
- * recálculo de la orden: subtotal (el combo a su precio) menos los descuentos ya puestos, nunca abajo de $0 (Codex r1 #4, r2 #1 y #2).
- * Se revisa después de «ya está aplicado» (Codex r1 #3, r2 #3) y antes de gastar el uso. Lo que reproduce la cola sin red (o una
- * respuesta perdida) ya lo dio la mesa y no se rechaza, como el tope de usos.
+ * (como en Mostrador, `calculateDiscountPesos`). Parada de Codex r4, rumbo A: se compara con la cuenta que el SERVIDOR acaba de guardar
+ * (el recálculo): lo que queda de los productos sin ESTE descuento, nunca abajo de $0 (Codex r1 #4, r2 #1 y #2, r3 #1, r4 #1 y #2).
+ * Si no llega, la excepción deshace la fila y el uso en la misma transacción (lo prueba la integración contra una base real). Se revisa
+ * después de «ya está aplicado» (Codex r1 #3, r2 #3). Lo que reproduce la cola sin red (o una respuesta perdida) ya lo dio la mesa y no
+ * se rechaza, como el tope de usos.
  */
 import { Prisma } from '@prisma/client'
 import { applyOrderDiscountInTransaction } from '@/services/mobile/order.mobile.service'
 import { apartarUsoDeMesaEnTx, tomarDescuentoEnTx } from '@/services/shared/usoDelDescuento'
-import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
+import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 
 jest.mock('@/services/shared/cuentaCancelada', () => ({
   ...jest.requireActual('@/services/shared/cuentaCancelada'),
@@ -64,7 +65,14 @@ const renglon = (total: number, discountAmount = 0) => ({
 
 function aplicar(
   descuento: Record<string, unknown>,
-  cuenta: { renglones: ReturnType<typeof renglon>[]; descuentosPuestos?: number; yaAplicado?: boolean; filas?: unknown[] },
+  cuenta: {
+    renglones: ReturnType<typeof renglon>[]
+    /** La cabecera que lee el servicio (puede estar vieja). */
+    descuentosPuestos?: number
+    /** Lo que dan los descuentos YA puestos al recalcular (sin la fila nueva); por defecto, la cabecera. */
+    puestosAlRecalcular?: number
+    yaAplicado?: boolean
+  },
   { enLaCola = false }: { enLaCola?: boolean } = {},
 ) {
   const subtotal = cuenta.renglones.reduce((s, r) => s + r.total, 0)
@@ -90,12 +98,19 @@ function aplicar(
     discount: { findFirst: jest.fn().mockResolvedValue(descuento) },
     orderDiscount: {
       findFirst: jest.fn().mockResolvedValue(cuenta.yaAplicado ? { id: 'od-0', reparto: null } : null),
-      findMany: jest.fn().mockResolvedValue(cuenta.filas ?? []),
+      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn(async () => ({ amount: create.mock.calls[0]?.[0].data.amount ?? 0 })),
       count: jest.fn().mockResolvedValue(0),
       create,
     },
     staffVenue: { findFirst: jest.fn().mockResolvedValue({ id: 'sv-1' }) },
   }
+  // El recálculo «guarda» la cuenta: los productos y lo ya puesto (re-derivado) más la fila nueva.
+  jest.mocked(recalculateOrderTotals).mockImplementation(async () => {
+    const nueva = create.mock.calls.length > 0 ? Number(create.mock.calls[0][0].data.amount) : 0
+    const descuento = (cuenta.puestosAlRecalcular ?? cuenta.descuentosPuestos ?? 0) + nueva
+    return { subtotal, discountAmount: descuento, serviceChargeAmount: 0, total: Math.max(0, subtotal - descuento), version: 2 }
+  })
   const promesa = applyOrderDiscountInTransaction(tx, 'v1', 'o1', 'desc-1', 'staff-1', true, undefined, {}, { enLaCola })
   return { promesa, create, tx }
 }
@@ -111,17 +126,16 @@ describe('D16 · compra mínima del catálogo en Mesas', () => {
     ['fijo ($50)', { type: 'FIXED_AMOUNT', value: new Prisma.Decimal(50) }],
     ['cortesía con tope', { type: 'COMP', value: new Prisma.Decimal(100), maxDiscountAmount: new Prisma.Decimal(150) }],
     ['cortesía sin tope', { type: 'COMP', value: new Prisma.Decimal(100) }],
-  ])('🔴 %s con mínimo $500 en una cuenta de $200 ⇒ 400 y no gasta el uso ni escribe la fila', async (_n, extra) => {
-    const { promesa, create } = aplicar(catalogo(extra), { renglones: [renglon(200)] })
+  ])('🔴 %s con mínimo $500 en una cuenta de $200 ⇒ 400 (la transacción deshace la fila y el uso)', async (_n, extra) => {
+    const { promesa } = aplicar(catalogo(extra), { renglones: [renglon(200)] })
     await expect(promesa).rejects.toMatchObject(NO_LLEGA)
-    expect(apartarUsoDeMesaEnTx).not.toHaveBeenCalled()
-    expect(create).not.toHaveBeenCalled()
+    // Se compara DESPUÉS del recálculo: con la cuenta que de verdad queda.
+    expect(recalculateOrderTotals).toHaveBeenCalled()
   })
 
   it('🔴 los descuentos ya puestos bajan la base: $500 con $300 de otro descuento ($200 por pagar) no llega a $500', async () => {
-    const { promesa, create } = aplicar(catalogo(), { renglones: [renglon(500)], descuentosPuestos: 300 })
+    const { promesa } = aplicar(catalogo(), { renglones: [renglon(500)], descuentosPuestos: 300 })
     await expect(promesa).rejects.toMatchObject(NO_LLEGA)
-    expect(create).not.toHaveBeenCalled()
   })
 
   it('el aviso dice en cuánto va la cuenta (QA D3: con otro descuento el «Subtotal» ya llega y el mesero no sabría por qué)', async () => {
@@ -160,27 +174,59 @@ describe('D16 · compra mínima del catálogo en Mesas', () => {
     expect(create).not.toHaveBeenCalled()
   })
 
-  it('🔴 Codex r3 #1: la base usa la regla del recálculo, no una cabecera vieja (un 10 % que se quedó en $40 sobre $600 vale $60)', async () => {
+  it('🔴 Codex r3 #1: una cabecera vieja no cuenta; manda la cuenta guardada (un 10 % que se quedó en $40 sobre $600 vale $60)', async () => {
     // El alta por API de un artículo con número de serie suma $200 a una mesa de $400 sin re-derivar su 10 %: la cabecera dice $40.
-    const diezPorCiento = {
-      id: 'od-10',
-      type: 'PERCENTAGE',
-      value: new Prisma.Decimal(10),
-      amount: 40,
-      appliedToItemIds: [],
-      reparto: nuevoRepartoDeCuenta({ conPromociones: true, tope: null }),
-      createdAt: new Date('2026-12-06T12:00:00Z'),
-    }
-    const { promesa, create } = aplicar(catalogo({ minPurchaseAmount: new Prisma.Decimal(550) }), {
+    const { promesa } = aplicar(catalogo({ minPurchaseAmount: new Prisma.Decimal(550) }), {
       renglones: [renglon(400), renglon(200)],
       descuentosPuestos: 40,
-      filas: [diezPorCiento],
+      puestosAlRecalcular: 60,
     })
     await expect(promesa).rejects.toMatchObject({
       code: 'DESCUENTO_COMPRA_MINIMA',
       message: expect.stringContaining('la cuenta va en $540.00'),
     })
-    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r4 #1: cortesía vieja sólo en la cabecera + % viejo: cuenta lo que queda guardado ($100 + $50), no el mayor de los dos', async () => {
+    // Cabecera $140 ($100 de cortesía sin fila + un 10 % viejo de $40); al guardar quedan $100 conservados + el 10 % re-derivado en $50.
+    const { promesa } = aplicar(
+      catalogo({ type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), minPurchaseAmount: new Prisma.Decimal(455) }),
+      {
+        renglones: [renglon(400), renglon(200)],
+        descuentosPuestos: 140,
+        puestosAlRecalcular: 150,
+      },
+    )
+    await expect(promesa).rejects.toMatchObject({
+      code: 'DESCUENTO_COMPRA_MINIMA',
+      message: expect.stringContaining('la cuenta va en $450.00'),
+    })
+  })
+
+  it('🔴 Codex r4 #2: si un % por categoría crece entre lecturas, el mínimo se mide con el que quedó guardado', async () => {
+    // La cabecera dice $50 (50 % de un producto de $100); el dueño movió a la categoría el de $200 y al guardar el % vale $150.
+    const { promesa } = aplicar(
+      catalogo({ type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), minPurchaseAmount: new Prisma.Decimal(200) }),
+      {
+        renglones: [renglon(100), renglon(200)],
+        descuentosPuestos: 50,
+        puestosAlRecalcular: 150,
+      },
+    )
+    await expect(promesa).rejects.toMatchObject({
+      code: 'DESCUENTO_COMPRA_MINIMA',
+      message: expect.stringContaining('la cuenta va en $150.00'),
+    })
+  })
+
+  it('el importe propio que cuenta es el ya re-derivado por el recálculo, no el que se escribió', async () => {
+    // Fila nueva escrita en $50 que el recálculo re-deriva a $60 (y la cabecera a $60): lo ya puesto sigue siendo $0, la base $600.
+    const { promesa, tx } = aplicar(catalogo({ minPurchaseAmount: new Prisma.Decimal(600) }), {
+      renglones: [renglon(600)],
+      puestosAlRecalcular: 10,
+    })
+    tx.orderDiscount.findUnique.mockResolvedValue({ amount: 70 })
+    await promesa
   })
 
   it('🔴 Codex r3 #2: la fila del descuento se toma ANTES de leer su mínimo (el dueño no lo cambia en medio)', async () => {

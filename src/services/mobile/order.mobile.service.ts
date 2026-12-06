@@ -90,22 +90,9 @@ import {
 } from '../shared/usoDelDescuento'
 import { anotarEnvioEnTx, envioYaHechoEnTx, firmaDelManual, type DescuentoManualDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
-import {
-  aCentavos,
-  comoJson,
-  descuentoAlRecalcular,
-  esFilaDeValeV7,
-  nuevoRepartoDeCuenta,
-  porcentajeEnCentavos,
-} from '../shared/repartoDescuento'
+import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
-import {
-  conservarDescuentoHistorico,
-  filasDeLaOrden,
-  renglonesParaReparto,
-  revertirDescuentoDelRenglon,
-  sincronizarRepartos,
-} from '../shared/repartoDescuentoTx'
+import { conservarDescuentoHistorico, revertirDescuentoDelRenglon, sincronizarRepartos } from '../shared/repartoDescuentoTx'
 import { applyPromotionToOrder, type PromotionSelection } from '../promotions/promotion.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
@@ -3646,29 +3633,6 @@ export async function applyOrderDiscountInTransaction(
     throw new BadRequestError('Solo descuentos de orden aplican a la cuenta completa')
   }
 
-  // D16 (hz:a3cf9914:D16): la «Compra mínima» del catálogo vale en Mesas para todo tipo (cortesía incluida). La base es lo que queda por
-  // pagar de los productos, con la misma cuenta que ya hizo el recálculo de la orden (una sola autoridad): el combo a su precio, la
-  // cortesía por renglón en $0, y menos los descuentos ya puestos (de cuenta, dirigidos, el premio de un producto y el vale V7), nunca
-  // abajo de $0 (Codex r1 #4). Re-derivarla de los renglones contaba dos veces el combo y nada el premio (Codex r2 #1 y #2). Leída bajo
-  // el candado, después de «ya está aplicado» y antes de gastar el uso. Los candados de la ruta piden el PIN antes que esto. Lo que
-  // reproduce la cola sin red (o una respuesta perdida) ya lo dio la mesa: no se rechaza, como el tope de usos. El aviso dice en cuánto va
-  // la cuenta: con otro descuento puesto, el «Subtotal» de la pantalla ya llega al mínimo y el mesero no sabría por qué (QA en la D3).
-  // Codex r3 #1: con la regla del recálculo, leída aquí y sin escribir: un escritor que dejó la cabecera vieja (el alta por API de un
-  // artículo con número de serie no re-deriva el %) no mueve la base. La cabecera cuenta si trae más (un resto anterior a B2 sin fila).
-  if (!opciones.enLaCola && discount.minPurchaseAmount != null) {
-    const renglones = await renglonesParaReparto(tx, orderId)
-    const filas = await filasDeLaOrden(tx, orderId)
-    const yaDescontado = Math.max(aCentavos(order.discountAmount ?? 0), aCentavos(descuentoAlRecalcular(renglones, filas)))
-    const baseDelMinimo = Math.max(0, renglones.reduce((s, r) => s + aCentavos(r.total), 0) - yaDescontado)
-    if (baseDelMinimo < aCentavos(discount.minPurchaseAmount)) {
-      const vaEn = `${yaDescontado > 0 ? 'con los descuentos ya puestos, ' : ''}la cuenta va en $${(baseDelMinimo / 100).toFixed(2)}`
-      throw new BadRequestError(
-        `El descuento "${discount.name}" requiere una compra mínima de $${Number(discount.minPurchaseAmount).toFixed(2)}; ${vaEn}`,
-        'DESCUENTO_COMPRA_MINIMA',
-      )
-    }
-  }
-
   const subtotal = Number(order.subtotal)
   const value = Number(discount.value)
 
@@ -3731,6 +3695,27 @@ export async function applyOrderDiscountInTransaction(
   })
 
   const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
+  // D16 (hz:a3cf9914:D16): la «Compra mínima» del catálogo vale en Mesas para todo tipo (cortesía incluida). Parada de Codex r4, rumbo A:
+  // se compara con la cuenta que el SERVIDOR acaba de guardar, no con una calculada aparte. La base es lo que queda de los productos
+  // sin ESTE descuento (su importe ya re-derivado): el combo a su precio, menos los descuentos ya puestos (de cuenta, dirigidos, el
+  // premio, el vale V7 y el resto histórico de la cabecera), nunca abajo de $0. Si no llega, la excepción deshace en esta misma
+  // transacción la fila, el uso y el recálculo. Así no la mueve una cabecera vieja (r3 #1), una cortesía que sólo está en la cabecera
+  // junto a un % viejo (r4 #1) ni un producto que cambia de categoría entre dos lecturas (r4 #2). Va después de «ya está aplicado» y
+  // del tope; los candados de la ruta piden el PIN antes. Lo que reproduce la cola sin red (o una respuesta perdida) ya lo dio la mesa:
+  // no se rechaza, como el tope de usos. El aviso dice en cuánto va la cuenta (QA en la D3: con otro descuento puesto, el «Subtotal» de
+  // la pantalla ya llega al mínimo y el mesero no sabría por qué).
+  if (!opciones.enLaCola && discount.minPurchaseAmount != null) {
+    const propia = await tx.orderDiscount.findUnique({ where: { id: row.id }, select: { amount: true } })
+    const yaDescontado = Math.max(0, aCentavos(totals.discountAmount) - aCentavos(propia?.amount ?? row.amount))
+    const baseDelMinimo = Math.max(0, aCentavos(totals.subtotal) - yaDescontado)
+    if (baseDelMinimo < aCentavos(discount.minPurchaseAmount)) {
+      const vaEn = `${yaDescontado > 0 ? 'con los descuentos ya puestos, ' : ''}la cuenta va en $${(baseDelMinimo / 100).toFixed(2)}`
+      throw new BadRequestError(
+        `El descuento "${discount.name}" requiere una compra mínima de $${Number(discount.minPurchaseAmount).toFixed(2)}; ${vaEn}`,
+        'DESCUENTO_COMPRA_MINIMA',
+      )
+    }
+  }
   return { row, totals }
 }
 
