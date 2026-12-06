@@ -13,6 +13,7 @@ import { getVenueSeatCap } from '@/services/access/seatCap.service'
 import { generateSlug } from '@/utils/slugify'
 import { duplicateVenue, getVenueDuplicationOptions } from '@/services/organization-dashboard/venueDuplication.service'
 import { aTiempo, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 
 const tag = `dup${randomUUID().slice(0, 8)}`
 const ORG_A = cuid()
@@ -259,7 +260,7 @@ beforeAll(async () => {
   ] as const)
     await prisma.venueRoleConfig.create({ data: { venueId: modeloId, role, displayName } })
   await prisma.venueRolePermission.create({
-    data: { venueId: modeloId, role: 'WAITER', permissions: ['orders:read'], modifiedBy: s.owner },
+    data: { venueId: modeloId, role: 'WAITER', ...listaExacta('WAITER', ['orders:read']), modifiedBy: s.owner },
   })
   // Un puesto en LISTA EXACTA (hz:e255fb63:D3, Codex f1-r4 #7): la lista y su fecha son distintas de las columnas viejas, así se
   // nota si la copia las pierde (perder la fecha devolvería el puesto al cálculo viejo).
@@ -694,6 +695,9 @@ describe('duplicateVenue — con el script de la lista exacta corriendo a la vez
   it('🔴 espera al script y copia la fila de la modelo ya convertida a lista exacta', async () => {
     jest.spyOn(notificationService, 'sendNotification').mockResolvedValue(null)
     const waiter = { venueId_role: { venueId: modeloId, role: 'WAITER' as const } }
+    // Desde la fase 3c la modelo ya es lista exacta (la base no acepta heredadas): el «script» la reescribe con otra lista y otra
+    // fecha, y la copia debe traer las de DESPUÉS del candado.
+    const sembrada = await prisma.venueRolePermission.findUniqueOrThrow({ where: waiter })
     let soltar: () => void = () => undefined
     const puedeSoltar = new Promise<void>(r => (soltar = r))
     let avisar: (pid: number) => void = () => undefined
@@ -733,8 +737,11 @@ describe('duplicateVenue — con el script de la lista exacta corriendo a la vez
         exactSince: new Date('2026-12-04T00:00:00Z'),
       })
     } finally {
-      // La modelo vuelve a su fila heredada (por si alguna prueba la lee después).
-      await prisma.venueRolePermission.update({ where: waiter, data: { exactPermissions: [], exactSince: null } })
+      // La modelo vuelve a la lista que se sembró (por si alguna prueba la lee después).
+      await prisma.venueRolePermission.update({
+        where: waiter,
+        data: { exactPermissions: sembrada.exactPermissions, exactSince: sembrada.exactSince },
+      })
       jest.restoreAllMocks()
     }
   })
