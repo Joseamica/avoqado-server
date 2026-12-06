@@ -195,7 +195,7 @@ import { tieneRenglonDeTarjeta } from '../giftCards/giftCardPredicados'
 import { RECIBO_CANONICO } from '../shared/reciboCanonico'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import type { SaleStampOutcome } from '../shared/loyaltyOnLateCustomer'
-import type { CalculoDelPremio } from '../wallet/redeemStampReward.service'
+import type { CalculoDelPremio, StampRewardCanjeado } from '../wallet/redeemStampReward.service'
 import {
   CobroYaRegistrado,
   MesaAjenaSoloRecuperacion,
@@ -420,6 +420,12 @@ export interface CreateOrderInput {
    * recibe `STAMP_REWARD_AMOUNT_CHANGED` con el monto nuevo.
    */
   stampRewardExpectedDiscount?: number | null
+  /**
+   * D7 B (hz:ca384958:D7): el total que vio el cliente (centavos, la venta ENTERA, sin propina). Con premio y en línea, el canje va en
+   * la MISMA transacción que crea la venta y, si lo que falta cobrar no es igual al centavo, se deshace todo y sale 409
+   * `ORDER_TOTAL_CHANGED` con los números nuevos (`canjearYRevisarTotalEnTx`). Sin el campo (cajas de hoy), como siempre.
+   */
+  stampRewardExpectedTotal?: number | null
   /**
    * Tarjeta de sellos fase 1: «esta caja estima el premio con su PARTE» (ANDROID nueva). Sin la marca, el canje calcula como hoy
    * («lo más caro de la cuenta»), que es lo que estimó la caja vieja: los dos dan el mismo número. Sólo el `true` literal.
@@ -1950,6 +1956,8 @@ export type VentaDeMostradorEnTx =
       descuentoDelCliente?: { montoPesos: number; fueraDeTarifa: boolean }
       /** D652: el cupón sin identificar ya quedó en la bitácora de la transacción; esto es su aviso, después del commit. */
       cuponSinIdentificar?: Omit<DatosDelAviso, 'terminalSerial'>
+      /** D7 B: el premio ya se canjeó en la transacción y el total cuadró con el que vio el cliente (`canjearYRevisarTotalEnTx`). */
+      revisado?: TotalRevisado
       /**
        * D19 (encargo 5b78aa): los descuentos de catálogo cuyo uso gasta esta venta y quién la subió. Se suman DESPUÉS del commit, en su
        * propia transacción corta (`terminarVentaDeMostrador`): la venta nunca toma la fila `Discount` (Codex r3 #3–#5, r4 #4–#6).
@@ -3027,18 +3035,25 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
   // T4-R1). La orden es privada hasta el commit: nadie —ni la captura fiscal, ni un cobro, ni un reintento con el mismo
   // externalId— puede verla sin su combo, y si una promoción truena se revierte la venta ENTERA: no queda cuenta a
   // medias que anular ni llave de idempotencia envenenada, así que el reintento del POS la crea normal.
+  // D7 B: con premio y el total que vio el cliente, el canje va AQUÍ dentro y, si el total no cuadra, se deshace todo (409).
+  const revision = revisionDelTotal(input, capturadaAntesDeLlegar(input, llegadaDeLaPeticion()))
   let created: VentaDeMostradorEnTx
   try {
     created = await withDeadlockRetry(
       async tx => {
-        const venta = await crearVentaDeMostradorEnTx(tx, venueId, input, prep)
+        let venta = await crearVentaDeMostradorEnTx(tx, venueId, input, prep)
+        if ('existente' in venta) return venta
         // D652: sólo la venta NUEVA de la cola de una terminal; la de una llave que ya existía no vuelve a anotar nada.
-        if ('existente' in venta || !input.cuponSinIdentificar || input.isOfflineReplay !== true || !input.terminalSerialNumber) {
-          return venta
+        if (input.cuponSinIdentificar && input.isOfflineReplay === true && input.terminalSerialNumber) {
+          venta = {
+            ...venta,
+            cuponSinIdentificar: await anotarCuponSinIdentificarEnTx(tx, venueId, input, venta.order.id, prep.validatedStaffId || null),
+          }
         }
+        if (!revision) return venta
         return {
           ...venta,
-          cuponSinIdentificar: await anotarCuponSinIdentificarEnTx(tx, venueId, input, venta.order.id, prep.validatedStaffId || null),
+          revisado: await canjearYRevisarTotalEnTx(tx, venueId, venta.order.id, revision, input, venta.venta.cambiosDePrecio),
         }
       },
       {
@@ -3077,16 +3092,20 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
 
   // 🔴 El premio se aplica AQUÍ, con la orden ya creada y antes de devolverla: el
   // punto de venta cobra el total que sale de esta respuesta.
-  const stampReward = await applyStampRewardToNewOrder(
-    venueId,
-    order.id,
-    input.stampRewardId,
-    // D13: con el vendedor de baja, el canje va a nombre de quien quedó la venta (la sesión).
-    prep.vendedorDeBaja ? prep.validatedStaffId : input.staffId,
-    input.stampRewardExpectedDiscount,
-    calculoDelPremio(input),
-    capturadaAntesDeLlegar(input, llegadaDeLaPeticion()),
-  )
+  // D13: con el vendedor de baja, el canje va a nombre de quien quedó la venta (la sesión).
+  const staffDelCanje = prep.vendedorDeBaja ? prep.validatedStaffId : input.staffId
+  // D7 B: si ya se canjeó dentro de la transacción (la caja nueva), aquí sólo va lo de después del commit.
+  const stampReward = created.revisado
+    ? await terminarCanjeRevisado(venueId, order.id, input, created.revisado, staffDelCanje)
+    : await applyStampRewardToNewOrder(
+        venueId,
+        order.id,
+        input.stampRewardId,
+        staffDelCanje,
+        input.stampRewardExpectedDiscount,
+        calculoDelPremio(input),
+        capturadaAntesDeLlegar(input, llegadaDeLaPeticion()),
+      )
 
   // 🔴 Y si se aplicó, hay que RELEER. `order` es el objeto en memoria de antes del
   // descuento; devolverlo tal cual haría que el aparato cobre el total sin descontar
@@ -3123,7 +3142,10 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
   // Flatten and return response
   return {
     ...toCreatedOrderResponse(orderFinal as typeof order),
-    ...(input.stampRewardId ? { stampReward: { ...stampReward, amountDue: await faltaDeLaVenta(venueId, order.id) } } : {}),
+    // D7 B · Codex r5 #3: el saldo se relee DESPUÉS del commit (un abono en medio cuenta); si esa lectura falla, el de la revisión.
+    ...(input.stampRewardId
+      ? { stampReward: { ...stampReward, amountDue: (await faltaDeLaVenta(venueId, order.id)) ?? created.revisado?.falta } }
+      : {}),
     ...(cambiosDePrecio.length ? { priceChanges: cambiosDePrecio } : {}),
   }
 }
@@ -7798,6 +7820,114 @@ async function saldoDeLaCuentaNuevaEnTx(tx: Prisma.TransactionClient, venueId: s
   })
   if (!cuenta) throw new NotFoundError('Order not found')
   return computeOrderBalance(cuenta, []).remainingBalance
+}
+
+/** D7 B: qué revisar al crear una venta con premio. `null` = como hoy (sin premio, sin el campo, o réplica de la cola sin red). */
+export function revisionDelTotal(
+  input: Pick<CreateOrderInput, 'stampRewardId' | 'stampRewardExpectedTotal' | 'stampRewardPartsAware'>,
+  esReplaySinRed: boolean,
+): { rewardId: string; esperadoCents: number; calculo: CalculoDelPremio } | null {
+  if (!input.stampRewardId || typeof input.stampRewardExpectedTotal !== 'number' || esReplaySinRed) return null
+  return { rewardId: input.stampRewardId, esperadoCents: input.stampRewardExpectedTotal, calculo: calculoDelPremio(input) }
+}
+
+/** D7 B: lo que queda del canje revisado para después del commit y la respuesta. `falta` en pesos, sin propina. */
+export interface TotalRevisado {
+  reward: Pick<StampRewardCanjeado, 'customerId' | 'rewardType' | 'rewardLabel'>
+  discountAmount: number
+  falta: number
+}
+
+export const CODIGO_TOTAL_CAMBIADO = 'ORDER_TOTAL_CHANGED'
+
+/** D7 B: los `details` del 409 `ORDER_TOTAL_CHANGED`, en pesos como todo el dinero de esta API. PURA. */
+export function detallesDelTotalCambiado(d: {
+  falta: Prisma.Decimal
+  esperadoCents: number
+  stampReward: { applied: true; discount: number } | { applied: false; reason: string; code?: string }
+  descuentos: Array<{ id: string; name: string | null; type: string; value: Prisma.Decimal; maxDiscountAmount: Prisma.Decimal | null }>
+  cambiosDePrecio: CambioDePrecio[]
+}) {
+  return {
+    amountDue: Math.round(Number(d.falta) * 100) / 100,
+    expectedTotal: d.esperadoCents / 100,
+    stampReward: d.stampReward,
+    discounts: d.descuentos.map(x => ({
+      id: x.id,
+      name: x.name,
+      type: x.type,
+      value: Number(x.value),
+      maxDiscountAmount: x.maxDiscountAmount === null ? null : Number(x.maxDiscountAmount),
+    })),
+    ...(d.cambiosDePrecio.length ? { priceChanges: d.cambiosDePrecio } : {}),
+  }
+}
+
+/**
+ * 🔴 DINERO. D7 B (hz:ca384958:D7, decisión del founder del 5-dic, «revisar antes de crear»): con la transacción que CREA la venta,
+ * canjea el premio (él decide su monto: sin `descuentoEsperado`) y compara lo que falta cobrar (sin propina) con lo que vio el cliente.
+ * Si el premio no aplica (un «no» 4xx) o el total no es igual al centavo, lanza 409 `ORDER_TOTAL_CHANGED` con los números nuevos: la
+ * transacción se deshace entera (venta, renglones, premio) y la caja enseña el total nuevo ANTES de cobrar. El reintento con la misma
+ * llave vuelve a calcular y da lo mismo, sin nada creado. Un error que no es del premio (la base) sube tal cual.
+ */
+async function canjearYRevisarTotalEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  orderId: string,
+  revision: { rewardId: string; esperadoCents: number; calculo: CalculoDelPremio },
+  input: Pick<CreateOrderInput, 'items'>,
+  cambiosDePrecio: CambioDePrecio[],
+): Promise<TotalRevisado> {
+  const { canjearPremioEnTx } = await import('../wallet/redeemStampReward.service')
+  // ANTES del canje: si dice que no, este número no depende de nada que haya alcanzado a escribir.
+  const sinPremio = await saldoDeLaCuentaNuevaEnTx(tx, venueId, orderId)
+  const totalCambiado = async (falta: Prisma.Decimal, stampReward: Parameters<typeof detallesDelTotalCambiado>[0]['stampReward']) => {
+    const ids = [...new Set(input.items.map(i => i.discountId).filter((id): id is string => !!id))]
+    const descuentos = ids.length
+      ? await tx.discount.findMany({
+          where: { id: { in: ids }, venueId },
+          select: { id: true, name: true, type: true, value: true, maxDiscountAmount: true },
+          take: ids.length,
+        })
+      : []
+    return new ConflictError(
+      'El total de la venta cambió. Revisa el total antes de cobrar.',
+      CODIGO_TOTAL_CAMBIADO,
+      detallesDelTotalCambiado({ falta, esperadoCents: revision.esperadoCents, stampReward, descuentos, cambiosDePrecio }),
+    )
+  }
+  let canje: Awaited<ReturnType<typeof canjearPremioEnTx>>
+  try {
+    canje = await canjearPremioEnTx(tx, venueId, orderId, revision.rewardId, { calculo: revision.calculo })
+  } catch (error) {
+    if (!(error instanceof AppError) || error.statusCode >= 500) throw error
+    throw await totalCambiado(sinPremio, { applied: false, reason: error.message, ...(error.code ? { code: error.code } : {}) })
+  }
+  const falta = await saldoDeLaCuentaNuevaEnTx(tx, venueId, orderId)
+  if (Math.round(Number(falta) * 100) !== revision.esperadoCents) {
+    throw await totalCambiado(falta, { applied: true, discount: canje.discountAmount })
+  }
+  return { reward: canje.reward, discountAmount: canje.discountAmount, falta: Math.round(Number(falta) * 100) / 100 }
+}
+
+/** D7 B: lo de después del commit de un canje que ya se hizo en la transacción de crear: bitácora, tarjeta del cliente y la traza. */
+async function terminarCanjeRevisado(
+  venueId: string,
+  orderId: string,
+  input: Pick<CreateOrderInput, 'stampRewardId' | 'stampRewardExpectedDiscount'>,
+  revisado: TotalRevisado,
+  staffId: string | undefined,
+): Promise<StampRewardOnOrderResult> {
+  const { avisarPremioCanjeado } = await import('../wallet/redeemStampReward.service')
+  avisarPremioCanjeado(venueId, orderId, input.stampRewardId!, revisado.reward, revisado.discountAmount, staffId)
+  // La misma forma que el canje de hoy (`canjearEnVentaNueva`).
+  const result: StampRewardOnOrderResult = {
+    applied: true,
+    discountAmount: revisado.discountAmount,
+    rewardLabel: revisado.reward.rewardLabel,
+  }
+  await traceStampRewardMismatch(venueId, orderId, input.stampRewardId!, staffId, input.stampRewardExpectedDiscount, result)
+  return result
 }
 
 /**

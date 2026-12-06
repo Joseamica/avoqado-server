@@ -92,7 +92,7 @@ describe('el total que viaja al aparato', () => {
   it('sin premio, la respuesta NO gana campos nuevos', () => {
     // La inmensa mayoría de las ventas no trae premio, y el contrato con iOS, Android
     // y el TPV tiene que quedar byte a byte como estaba. (D7: con premio, `stampReward` suma `amountDue`.)
-    expect(fuente).toMatch(/input\.stampRewardId \? \{ stampReward: \{ \.\.\.stampReward, amountDue: [^}]+\} \} : \{\}/)
+    expect(fuente).toMatch(/input\.stampRewardId\s*\?\s*\{ stampReward: \{ \.\.\.stampReward, amountDue: [^}]+\} \}\s*:\s*\{\}/)
   })
 })
 
@@ -558,8 +558,84 @@ describe('D7 · lo que falta cobrar de una venta con premio (hz:ca384958:D7)', (
       'utf8',
     )
     const crear = fuente.slice(fuente.indexOf('// Flatten and return response'), fuente.indexOf('// Flatten and return response') + 500)
-    expect(crear).toMatch(/stampReward: \{ \.\.\.stampReward, amountDue: await faltaDeLaVenta\(venueId, order\.id\) \}/)
+    // D7 B: la venta revisada ya trae lo que falta de su transacción; la de una caja de hoy lo lee.
+    expect(crear).toMatch(
+      /stampReward: \{ \.\.\.stampReward, amountDue: \(await faltaDeLaVenta\(venueId, order\.id\)\) \?\? created\.revisado\?\.falta \}/,
+    )
     const reintento = fuente.slice(fuente.indexOf('async function responderConOrdenExistente'))
     expect(reintento.slice(0, 2600)).toMatch(/stampReward: \{ \.\.\.stampReward, amountDue: await faltaDeLaVenta\(venueId, orden\.id\) \}/)
+  })
+})
+
+/**
+ * D7 B (hz:ca384958:D7): la caja nueva manda el total que vio el cliente (`stampRewardExpectedTotal`, centavos, sin propina) y el
+ * SERVIDOR revisa ANTES de crear. Aquí las piezas puras; el recorrido completo está en
+ * `tests/integration/mobile/totalConPremio.http.integration.test.ts`.
+ */
+describe('D7 B · revisar el total de una venta con premio antes de crearla', () => {
+  const cuerpo = (extra: Record<string, unknown>) => ({
+    staffId: 'staff-1',
+    items: [{ productId: 'cafe', quantity: 1 }],
+    stampRewardId: 'rw-1',
+    stampRewardAware: true,
+    ...extra,
+  })
+  const leer = (extra: Record<string, unknown>) => {
+    const { leerVentaDeMostrador } = require('@/controllers/mobile/order.mobile.controller')
+    const r = leerVentaDeMostrador(cuerpo(extra), { conPropinaDeOrden: true, venueId: 'v1', usuario: 'staff-1' })
+    if ('error' in r) throw new Error(r.error)
+    return r.input.stampRewardExpectedTotal
+  }
+
+  it('el controlador lee el campo sólo como entero ≥ 0; lo demás es null', () => {
+    expect(leer({ stampRewardExpectedTotal: 5000 })).toBe(5000)
+    expect(leer({ stampRewardExpectedTotal: 0 })).toBe(0)
+    for (const malo of ['5000', -1, 50.5, Number.NaN, null, true]) expect(leer({ stampRewardExpectedTotal: malo })).toBeNull()
+    expect(leer({})).toBeNull()
+  })
+
+  it('sólo se revisa con premio, con el campo y fuera de la réplica sin red', async () => {
+    const { revisionDelTotal } = await import('@/services/mobile/order.mobile.service')
+    expect(revisionDelTotal({ stampRewardId: 'rw-1', stampRewardExpectedTotal: 5000 }, false)).toEqual({
+      rewardId: 'rw-1',
+      esperadoCents: 5000,
+      calculo: 'COMO_HOY',
+    })
+    expect(revisionDelTotal({ stampRewardId: 'rw-1', stampRewardExpectedTotal: 5000, stampRewardPartsAware: true }, false)).toMatchObject({
+      calculo: 'PARTES',
+    })
+    expect(revisionDelTotal({ stampRewardId: null, stampRewardExpectedTotal: 5000 }, false)).toBeNull()
+    expect(revisionDelTotal({ stampRewardId: 'rw-1', stampRewardExpectedTotal: null }, false)).toBeNull()
+    expect(revisionDelTotal({ stampRewardId: 'rw-1' }, false)).toBeNull()
+    expect(revisionDelTotal({ stampRewardId: 'rw-1', stampRewardExpectedTotal: 5000 }, true)).toBeNull()
+  })
+
+  it('los números del 409 van en pesos, los descuentos con su definición vigente y los precios sólo si hay', async () => {
+    const { Prisma } = require('@prisma/client')
+    const { detallesDelTotalCambiado } = await import('@/services/mobile/order.mobile.service')
+    const d = detallesDelTotalCambiado({
+      falta: new Prisma.Decimal('40.005'),
+      esperadoCents: 5000,
+      stampReward: { applied: true, discount: 45 },
+      descuentos: [{ id: 'd1', name: 'Pan del día', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), maxDiscountAmount: null }],
+      cambiosDePrecio: [],
+    })
+    expect(d).toEqual({
+      amountDue: 40.01,
+      expectedTotal: 50,
+      stampReward: { applied: true, discount: 45 },
+      discounts: [{ id: 'd1', name: 'Pan del día', type: 'FIXED_AMOUNT', value: 20, maxDiscountAmount: null }],
+    })
+    const conPrecio = detallesDelTotalCambiado({
+      falta: new Prisma.Decimal(85),
+      esperadoCents: 5500,
+      stampReward: { applied: false, reason: 'Este premio ya venció.', code: 'X' },
+      descuentos: [
+        { id: 'd1', name: null, type: 'PERCENTAGE', value: new Prisma.Decimal('12.5'), maxDiscountAmount: new Prisma.Decimal(30) },
+      ],
+      cambiosDePrecio: [{ productId: 'p', productName: 'Pan', displayedUnitPriceCents: 6000, unitPriceCents: 5500 } as never],
+    })
+    expect(conPrecio.priceChanges).toHaveLength(1)
+    expect(conPrecio.discounts).toEqual([{ id: 'd1', name: null, type: 'PERCENTAGE', value: 12.5, maxDiscountAmount: 30 }])
   })
 })

@@ -1,10 +1,12 @@
 /**
- * D7 (hz:ca384958:D7) — la venta con premio de sellos dice LO QUE FALTA COBRAR (`stampReward.amountDue`, pesos, sin propina), por la
- * ruta REAL de `/mobile` (`POST /orders`: validadores, `checkPermission`, controlador y servicio) contra PostgreSQL REAL.
+ * D7 (hz:ca384958:D7), opción B «revisar antes de crear» — por la ruta REAL de `/mobile` (`POST /orders`: validadores,
+ * `checkPermission`, controlador y servicio) contra PostgreSQL REAL.
  *
  * El disparador: el SERVIDOR relee de la base el descuento de catálogo de cada renglón. Si el dueño lo cambió con la venta abierta, la
- * caja estimó otro total; con el campo, la caja cobra lo del SERVIDOR (y avisa si sube). `Order.total` no sirve para eso: tras el canje
- * sale SIN propina y sin canje sale CON ella. Sólo la identidad viene de cabeceras de prueba (`x-test-actor`).
+ * caja estimó otro total. Con `stampRewardExpectedTotal` (el total que vio el cliente, centavos, sin propina), el SERVIDOR canjea el
+ * premio DENTRO de la transacción de crear y, si lo que falta cobrar no es igual al centavo, deshace todo y contesta 409
+ * `ORDER_TOTAL_CHANGED` con los números nuevos. Sin el campo (las cajas de hoy) responde como siempre, con `stampReward.amountDue`.
+ * Sólo la identidad viene de cabeceras de prueba (`x-test-actor`).
  *
  * Correr (base desechable de la nube; nunca av-db-25):
  *   cd /Users/amieva/Documents/Programming/Avoqado && AVQ_TREE=avoqado-server/.worktrees/d7-total-con-premio \
@@ -56,9 +58,16 @@ const mobileRouter = (require('@/routes/mobile.routes') as typeof import('@/rout
 const app = express()
 app.use(express.json())
 app.use('/api/v1/mobile', mobileRouter)
-app.use((error: { statusCode?: number; message?: string; code?: string }, _req: Request, res: Response, _next: NextFunction) => {
-  res.status(error.statusCode ?? 500).json({ success: false, message: error.message, code: error.code })
-})
+app.use(
+  (
+    error: { statusCode?: number; message?: string; code?: string; details?: unknown },
+    _req: Request,
+    res: Response,
+    _next: NextFunction,
+  ) => {
+    res.status(error.statusCode ?? 500).json({ success: false, message: error.message, code: error.code, details: error.details })
+  },
+)
 
 jest.setTimeout(120_000)
 
@@ -70,6 +79,7 @@ let cajeraId: string
 let clienteId: string
 let cafeId: string
 let panId: string
+let galletaId: string
 let panDelDia20: string
 let panDelDia5: string
 let ciclo = 0
@@ -91,6 +101,8 @@ beforeAll(async () => {
   const categoryId = (await prisma.menuCategory.create({ data: { venueId, name: 'Barra', slug: `barra-${suffix}` } })).id
   cafeId = (await prisma.product.create({ data: { venueId, categoryId, sku: cuid(), name: 'Café', type: 'REGULAR', price: D(45) } })).id
   panId = (await prisma.product.create({ data: { venueId, categoryId, sku: cuid(), name: 'Pan', type: 'REGULAR', price: D(60) } })).id
+  galletaId = (await prisma.product.create({ data: { venueId, categoryId, sku: cuid(), name: 'Galleta', type: 'REGULAR', price: D(30) } }))
+    .id
   // La caja estimó «Pan del día» en $10; en la base el dueño ya lo dejó en $20 (o en $5).
   const descuento = async (pesos: number) =>
     (
@@ -100,7 +112,7 @@ beforeAll(async () => {
     ).id
   panDelDia20 = await descuento(20)
   panDelDia5 = await descuento(5)
-  for (const id of [organizationId, venueId, cajeraId, clienteId, cafeId, panId, panDelDia20, panDelDia5])
+  for (const id of [organizationId, venueId, cajeraId, clienteId, cafeId, panId, galletaId, panDelDia20, panDelDia5])
     expect(id).toMatch(/^c[a-z0-9]{24}$/)
 })
 
@@ -112,8 +124,8 @@ afterAll(async () => {
   await limpiarNegocioDePrueba(venueId)
 })
 
-/** «Café gratis»: un premio ganado que regala EL CAFÉ ($45), pendiente en su propia cartilla. */
-async function cafeGratis(): Promise<string> {
+/** «Café gratis»: un premio ganado que regala EL CAFÉ ($45), pendiente en su propia cartilla. Con `productoDelPremio` regala otro. */
+async function cafeGratis(productoDelPremio = cafeId): Promise<string> {
   const cartilla = await prisma.stampCard.create({
     data: { customerId: clienteId, venueId, cycle: ++ciclo, stampsRequired: 5, stampsEarned: 5, completedAt: new Date() },
   })
@@ -126,14 +138,17 @@ async function cafeGratis(): Promise<string> {
         rewardType: 'FREE_PRODUCT',
         rewardValue: null,
         rewardLabel: 'Café gratis',
-        parts: [{ tipo: 'PRODUCTO', productId: cafeId, nombre: 'Café' }],
+        parts: [{ tipo: 'PRODUCTO', productId: productoDelPremio, nombre: productoDelPremio === cafeId ? 'Café' : 'Galleta' }],
       },
     })
   ).id
 }
 
-/** Café $45 + pan $60 con «Pan del día», el premio, lo que la caja descontó por él (centavos) y $10 de propina. */
-const venta = (premio: string, descuentoDelPan: string, externalId: string, esperado = 4500) => ({
+/**
+ * Café $45 + pan $60 con «Pan del día», el premio, lo que la caja descontó por él (centavos), $10 de propina y, con `totalVisto`, el
+ * total que vio el cliente (centavos, sin propina; la caja nueva).
+ */
+const venta = (premio: string, descuentoDelPan: string, externalId: string, esperado = 4500, totalVisto?: number) => ({
   staffId: cajeraId,
   customerId: clienteId,
   source: 'AVOQADO_ANDROID',
@@ -148,12 +163,114 @@ const venta = (premio: string, descuentoDelPan: string, externalId: string, espe
   stampRewardAware: true,
   stampRewardPartsAware: true,
   stampRewardExpectedDiscount: esperado,
+  ...(totalVisto !== undefined ? { stampRewardExpectedTotal: totalVisto } : {}),
 })
+
+/** Ninguna venta nació con esa llave y el premio sigue por canjear. */
+async function nadaSeCreo(llave: string, premio: string) {
+  expect(await prisma.order.count({ where: { venueId, externalId: llave } })).toBe(0)
+  const p = await prisma.stampReward.findUniqueOrThrow({ where: { id: premio }, select: { orderDiscountId: true, status: true } })
+  expect(p).toEqual({ orderDiscountId: null, status: 'PENDING' })
+}
 
 const crear = (cuerpo: Record<string, unknown>) =>
   request(app).post(`/api/v1/mobile/venues/${venueId}/orders`).set({ 'x-test-actor': cajeraId }).send(cuerpo)
 
-describe('D7 · lo que falta cobrar de una venta con premio (HTTP + PostgreSQL real)', () => {
+describe('D7 B · con el total que vio el cliente: se revisa ANTES de crear (HTTP + PostgreSQL real)', () => {
+  it('B1. el descuento del pan SUBIÓ a $20 (la caja vio $50) ⇒ 409 con los números nuevos; nada nace y el premio sigue por canjear', async () => {
+    const premio = await cafeGratis()
+    const llave = cuid()
+    const res = await crear(venta(premio, panDelDia20, llave, 4500, 5000))
+
+    expect(res.status).toBe(409)
+    expect(res.body.code).toBe('ORDER_TOTAL_CHANGED')
+    expect(res.body.details).toMatchObject({ amountDue: 40, expectedTotal: 50, stampReward: { applied: true, discount: 45 } })
+    expect(res.body.details.discounts).toEqual([
+      { id: panDelDia20, name: 'Pan del día 20', type: 'FIXED_AMOUNT', value: 20, maxDiscountAmount: null },
+    ])
+    expect(res.body.details.priceChanges).toBeUndefined()
+    await nadaSeCreo(llave, premio)
+  })
+
+  it('B2. el descuento BAJÓ a $5 (la caja vio $50) ⇒ 409 con amountDue 55', async () => {
+    const premio = await cafeGratis()
+    const llave = cuid()
+    const res = await crear(venta(premio, panDelDia5, llave, 4500, 5000))
+
+    expect(res.status).toBe(409)
+    expect(res.body.details).toMatchObject({ amountDue: 55, stampReward: { applied: true, discount: 45 } })
+    await nadaSeCreo(llave, premio)
+  })
+
+  it('B3. la caja vio lo mismo que calcula el SERVIDOR ($40) ⇒ 201, un canje, amountDue 40 y la propina en la fila', async () => {
+    const premio = await cafeGratis()
+    const res = await crear(venta(premio, panDelDia20, cuid(), 4500, 4000))
+
+    expect(res.status).toBe(201)
+    expect(res.body.order.stampReward).toMatchObject({ applied: true, discountAmount: 45, amountDue: 40 })
+    expect(Number(res.body.order.total)).toBe(40)
+    const fila = await prisma.order.findUniqueOrThrow({ where: { id: res.body.order.id }, select: { tipAmount: true } })
+    expect(Number(fila.tipAmount)).toBe(10)
+    const canje = await prisma.stampReward.findUniqueOrThrow({ where: { id: premio }, select: { orderDiscountId: true, status: true } })
+    expect(canje.status).toBe('REDEEMED')
+    expect(await prisma.orderDiscount.count({ where: { orderId: res.body.order.id, id: canje.orderDiscountId! } })).toBe(1)
+  })
+
+  it('B4. el premio ya no aplica (regala una galleta que no está en la cuenta) ⇒ 409 sin premio: amountDue 85 y el motivo', async () => {
+    const premio = await cafeGratis(galletaId)
+    const llave = cuid()
+    const res = await crear(venta(premio, panDelDia20, llave, 3000, 5500))
+
+    expect(res.status).toBe(409)
+    expect(res.body.code).toBe('ORDER_TOTAL_CHANGED')
+    expect(res.body.details).toMatchObject({ amountDue: 85, stampReward: { applied: false, code: 'STAMP_REWARD_MISSING_PARTS' } })
+    expect(typeof res.body.details.stampReward.reason).toBe('string')
+    await nadaSeCreo(llave, premio)
+  })
+
+  it('B5. el 409 con la MISMA llave (respuesta perdida) da el mismo 409 y nada nace; con otra llave y el total nuevo, 201', async () => {
+    const premio = await cafeGratis()
+    const llave = cuid()
+    const primera = await crear(venta(premio, panDelDia20, llave, 4500, 5000))
+    const segunda = await crear(venta(premio, panDelDia20, llave, 4500, 5000))
+
+    expect(primera.status).toBe(409)
+    expect(segunda.status).toBe(409)
+    expect(segunda.body.details).toEqual(primera.body.details)
+    await nadaSeCreo(llave, premio)
+
+    const otra = await crear(venta(premio, panDelDia20, cuid(), 4500, 4000))
+    expect(otra.status).toBe(201)
+    expect(otra.body.order.stampReward).toMatchObject({ applied: true, amountDue: 40 })
+  })
+
+  it('B6. 201 y se repite la llave (se perdió la respuesta) ⇒ la misma venta, amountDue 40 y un solo canje', async () => {
+    const premio = await cafeGratis()
+    const llave = cuid()
+    const primera = await crear(venta(premio, panDelDia20, llave, 4500, 4000))
+    const segunda = await crear(venta(premio, panDelDia20, llave, 4500, 4000))
+
+    expect(primera.status).toBe(201)
+    expect(segunda.status).toBe(201)
+    expect(segunda.body.order.id).toBe(primera.body.order.id)
+    expect(segunda.body.order.stampReward).toMatchObject({ applied: true, amountDue: 40 })
+    // Un solo canje: la venta no se descontó dos veces.
+    const orden = await prisma.order.findUniqueOrThrow({ where: { id: primera.body.order.id }, select: { total: true } })
+    expect(Number(orden.total)).toBe(40)
+  })
+
+  it('B7. sin premio, el campo se ignora ⇒ 201 sin stampReward', async () => {
+    const sinPremio: Record<string, unknown> = venta('x', panDelDia20, cuid(), 4500, 1)
+    for (const llave of ['stampRewardId', 'stampRewardAware', 'stampRewardPartsAware', 'stampRewardExpectedDiscount'])
+      delete sinPremio[llave]
+    const res = await crear(sinPremio)
+
+    expect(res.status).toBe(201)
+    expect(res.body.order.stampReward).toBeUndefined()
+  })
+})
+
+describe('D7 · sin el campo (las cajas de hoy): responde como siempre, con lo que falta cobrar', () => {
   it('1. premio aplicado y el descuento del pan SUBIÓ a $20 en la base ⇒ amountDue 40 (la caja estimaba 50); total 40 y la propina en la fila', async () => {
     const premio = await cafeGratis()
     const res = await crear(venta(premio, panDelDia20, cuid()))
