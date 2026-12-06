@@ -16,6 +16,7 @@ import { withSerializableRetry } from '@/utils/serializableRetry'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
+import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costRecalculationTrigger.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import {
   allocateDispatchFIFO,
@@ -562,15 +563,16 @@ export async function receiveInterVenueTransfer(
   await assertTransferContextFeatureAccess(destinationVenueId, transferId, 'destination')
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
   // El cuerpo se puede repetir (40001, 55P03, 40P01): lo que se usa afuera sale de su RETORNO, nunca de una variable de afuera.
-  const replayed = await withSerializableRetry(
-    async tx => {
+  // `null` = una repetición de la misma recepción; si no, los insumos del destino cuyo costo se movió.
+  const insumosRecibidos = await withSerializableRetry(
+    async (tx): Promise<string[] | null> => {
       await lockTransfer(tx, transferId)
       const prior = await tx.interVenueTransferReceipt.findUnique({
         where: { transferId_idempotencyKey: { transferId, idempotencyKey: input.idempotencyKey } },
       })
       if (prior) {
         if (prior.requestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra recepción', 409)
-        return true
+        return null
       }
 
       const transfer = await tx.interVenueTransfer.findFirst({
@@ -624,6 +626,7 @@ export async function receiveInterVenueTransfer(
         },
       })
       const inputIds = new Set<string>()
+      const insumosConCostoNuevo = new Set<string>()
 
       for (const receivedItem of input.items) {
         if (inputIds.has(receivedItem.itemId)) throw new AppError('No se puede repetir un insumo en la recepción', 400)
@@ -753,19 +756,21 @@ export async function receiveInterVenueTransfer(
           }
         }
 
-        // D14: el promedio es el de lo que hay en los lotes; la misma regla que la compra recibida (hz:a66e7173:D10). Sin nada
-        // disponible y sin deuda (todo entró a un lote retenido, D2), el costo de lo que acaba de llegar (Codex r1 y r2 de D2).
-        const avgCostPerUnit = costoPromedioAlEntrar(
+        // El costo del insumo es el promedio de lo que hay, con la MISMA regla que la compra recibida (hz:a66e7173:D10): parte del
+        // costo vigente (`costPerUnit`, el que leen las recetas), nunca del `avgCostPerUnit` guardado, y va a los dos campos. Sin
+        // nada disponible y sin deuda (todo entró a un lote retenido, D2), el costo de lo que acaba de llegar (Codex r1 y r2 de D2).
+        const costo = costoPromedioAlEntrar(
           previousMaterialStock,
-          destinationRawMaterial.avgCostPerUnit,
+          destinationRawMaterial.costPerUnit,
           valorQueQueda,
           stock,
           latestCostPerUnit,
-        )
+        ).toDecimalPlaces(4)
         await tx.rawMaterial.update({
           where: { id: item.destinationRawMaterialId },
-          data: { currentStock: stock, costPerUnit: latestCostPerUnit, avgCostPerUnit },
+          data: { currentStock: stock, costPerUnit: costo, avgCostPerUnit: costo },
         })
+        insumosConCostoNuevo.add(item.destinationRawMaterialId)
         item.quantityReceived = new Decimal(item.quantityReceived).add(quantity)
         assertTransferQuantities({
           requested: item.quantityRequested,
@@ -795,12 +800,15 @@ export async function receiveInterVenueTransfer(
           version: { increment: 1 },
         },
       })
-      return false
+      return [...insumosConCostoNuevo]
     },
     { reintentarInterbloqueo: true, etiqueta: 'receiveInterVenueTransfer' },
   )
 
-  if (!replayed) {
+  if (insumosRecibidos) {
+    // Las recetas con esos insumos se recalculan DESPUÉS del commit, como la bitácora (hz:a66e7173:D10): dentro tomarían sus
+    // candados después del insumo, al revés que editar un insumo en el panel.
+    recalcularRecetasDeInsumosSinEsperar(destinationVenueId, insumosRecibidos)
     void logAction({
       staffId,
       venueId: destinationVenueId,

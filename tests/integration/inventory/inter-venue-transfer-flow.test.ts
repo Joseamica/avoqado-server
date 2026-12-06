@@ -176,7 +176,8 @@ describe('inter-venue raw-material transfer flow', () => {
 
     const destinationAfterReceipt = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: destinationRawMaterialId } })
     expect(destinationAfterReceipt.currentStock.toString()).toBe('5')
-    expect(destinationAfterReceipt.costPerUnit.toString()).toBe('5')
+    // El costo del insumo es el promedio de lo que hay, en los dos campos (hz:a66e7173:D10).
+    expect(destinationAfterReceipt.costPerUnit.toString()).toBe('3.2')
     expect(destinationAfterReceipt.avgCostPerUnit.toString()).toBe('3.2')
     expect(await prisma.rawMaterialMovement.count({ where: { reference: created.id, type: RawMaterialMovementType.TRANSFER_IN } })).toBe(2)
 

@@ -418,3 +418,41 @@ export async function previewCostChange(rawMaterialId: string, proposedNewCost: 
     },
   }
 }
+
+const RECETAS_POR_PAGINA = 200
+
+/**
+ * Recalcula el costo guardado (`Recipe.totalCost`) de las recetas del negocio que usan alguno de esos insumos (hz:a66e7173:D10).
+ * Lo llaman la compra recibida y el traslado DESPUÉS de su commit, como la bitácora: dentro, los candados de las recetas
+ * irían después del insumo, al revés que editar un insumo en el panel. Cada receta usa `recalculateRecipeCost`, con sus propios
+ * candados. Lo ya vendido no se toca. Una receta que falla se registra y no frena a las demás.
+ */
+export async function recalcularRecetasDeInsumos(venueId: string, rawMaterialIds: readonly string[]): Promise<void> {
+  const ids = [...new Set(rawMaterialIds)]
+  if (ids.length === 0) return
+  let cursor: string | undefined
+  do {
+    const pagina = await prisma.recipe.findMany({
+      where: { product: { venueId }, lines: { some: { rawMaterialId: { in: ids } } } },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+      take: RECETAS_POR_PAGINA,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    })
+    for (const { id } of pagina) {
+      try {
+        await recalculateRecipeCost(id)
+      } catch (error) {
+        logger.error(`No se pudo recalcular el costo de la receta ${id} tras una entrada de insumos`, { venueId, error })
+      }
+    }
+    cursor = pagina.length === RECETAS_POR_PAGINA ? pagina[pagina.length - 1].id : undefined
+  } while (cursor)
+}
+
+/** Igual, sin esperar y sin lanzar nunca: quien llama ya confirmó su entrada y no debe fallar por esto. */
+export function recalcularRecetasDeInsumosSinEsperar(venueId: string, rawMaterialIds: readonly string[]): void {
+  recalcularRecetasDeInsumos(venueId, rawMaterialIds).catch(error =>
+    logger.error('No se pudieron recalcular las recetas tras una entrada de insumos', { venueId, error }),
+  )
+}

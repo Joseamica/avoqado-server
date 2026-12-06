@@ -1,79 +1,78 @@
 /**
  * Recibir una compra mueve el costo del insumo (hz:a66e7173:D10). Antes la recepción sólo subía `currentStock`: un insumo a
- * $0.50/g que llegaba a $0.60/g seguía valiendo $0.50 en la valuación y en las recetas. La regla es la MISMA del traslado:
- *   - `costPerUnit` = el último costo de compra (como el «costo por unidad» de Square al recibir);
- *   - `avgCostPerUnit` = promedio ponderado de lo que hay en los lotes (como el AVCO de Odoo), donde un saldo negativo no tiene
- *     valor: lo que paga esa deuda ya salió en una venta.
+ * $0.50/g que llegaba a $0.60/g seguía valiendo $0.50 en la valuación y en las recetas. La regla es la MISMA del traslado y es
+ * la de Odoo (AVCO): el costo del insumo ES el promedio ponderado de lo que hay. Se escribe en `costPerUnit`, que es lo que leen
+ * las recetas, la valuación y el DASHBOARD, y `avgCostPerUnit` queda igual. Parte del costo vigente, nunca del `avgCostPerUnit`
+ * viejo (en producción hay insumos con ese campo descompuesto hasta 1000×, medido el 5-dic). El último precio de compra se
+ * queda en el renglón de la orden y en el lote. Un saldo negativo no tiene valor: lo que paga esa deuda ya salió en una venta.
  */
 import { Decimal } from '@prisma/client/runtime/library'
 import { costoAlRecibirCompraEnTx, costoDeCompraPorUnidadDelInsumo, costoPromedioAlEntrar } from '@/services/dashboard/fifoBatch.service'
 
 const txCon = (fila: Record<string, unknown> | null) => ({ $queryRaw: jest.fn().mockResolvedValue(fila ? [fila] : []) }) as any
 
-const costo = (saldo: number, promedio: number, entra: number, precio: number | string) =>
+const costo = (saldo: number, costoVigente: number, entra: number, precio: number | string) =>
   costoAlRecibirCompraEnTx(
-    txCon({ currentStock: new Decimal(saldo), avgCostPerUnit: new Decimal(promedio) }),
+    txCon({ currentStock: new Decimal(saldo), costPerUnit: new Decimal(costoVigente) }),
     'venue-1',
     'rm-1',
     new Decimal(entra),
     new Decimal(precio),
   )
 
+const ambos = (r: { costPerUnit?: Decimal; avgCostPerUnit?: Decimal }) => [r.costPerUnit?.toString(), r.avgCostPerUnit?.toString()]
+
 describe('costo del insumo al recibir una compra (hz:a66e7173:D10)', () => {
-  it('💰 100 g a $0.50 + 100 g a $0.60: último costo $0.60 y promedio $0.55', async () => {
-    const r = await costo(100, 0.5, 100, '0.60')
-    expect(r.costPerUnit?.toString()).toBe('0.6')
-    expect(r.avgCostPerUnit?.toString()).toBe('0.55')
+  it('💰 10 L a $20 + 10 L a $25: el costo queda en $22.50 (promedio), en los dos campos', async () => {
+    expect(ambos(await costo(10, 20, 10, 25))).toEqual(['22.5', '22.5'])
   })
 
-  it('sin existencia antes: el promedio es el costo de la compra', async () => {
-    const r = await costo(0, 0.5, 100, '0.60')
-    expect(r.avgCostPerUnit?.toString()).toBe('0.6')
+  it('parte del costo vigente: un avgCostPerUnit viejo y descompuesto (379 contra 2.70) no cuenta', async () => {
+    const tx = txCon({ currentStock: new Decimal(100), costPerUnit: new Decimal('2.7'), avgCostPerUnit: new Decimal(379) })
+    expect(ambos(await costoAlRecibirCompraEnTx(tx, 'v', 'rm', new Decimal(100), new Decimal('3.1')))).toEqual(['2.9', '2.9'])
+  })
+
+  it('sin existencia antes: el costo es el de la compra', async () => {
+    expect(ambos(await costo(0, 0.5, 100, '0.60'))).toEqual(['0.6', '0.6'])
   })
 
   it('con saldo negativo (−20), lo que paga la deuda no se promedia: quedan 80 a $0.60', async () => {
-    const r = await costo(-20, 0.5, 100, '0.60')
-    expect(r.avgCostPerUnit?.toString()).toBe('0.6')
-    expect(r.costPerUnit?.toString()).toBe('0.6')
+    expect(ambos(await costo(-20, 0.5, 100, '0.60'))).toEqual(['0.6', '0.6'])
   })
 
-  it('si la compra no alcanza a pagar la deuda (−200 + 100), el promedio se queda; el último costo sí cambia', async () => {
-    const r = await costo(-200, 0.5, 100, '0.60')
-    expect(r.avgCostPerUnit?.toString()).toBe('0.5')
-    expect(r.costPerUnit?.toString()).toBe('0.6')
+  it('si la compra no alcanza a pagar la deuda (−200 + 100), el costo se queda', async () => {
+    expect(ambos(await costo(-200, 0.5, 100, '0.60'))).toEqual(['0.5', '0.5'])
   })
 
-  it('una compra a $0 (regalo del proveedor) baja el promedio pero no borra el último costo conocido', async () => {
-    const r = await costo(100, 0.5, 100, 0)
-    expect(r.avgCostPerUnit?.toString()).toBe('0.25')
-    expect(r.costPerUnit).toBeUndefined()
+  it('lo que había a $0 (costo nunca capturado) no entra al promedio: 10 a $0 + 10 a $25 ⇒ $25, no $12.50', async () => {
+    expect(ambos(await costo(10, 0, 10, 25))).toEqual(['25', '25'])
   })
 
-  it('redondea a los 4 decimales de la columna', async () => {
-    const r = await costo(3, 1, 3, '0.33333')
-    expect(r.costPerUnit?.toString()).toBe('0.3333')
-    expect(r.avgCostPerUnit?.toString()).toBe('0.6667')
+  it('una compra a $0 (regalo, o precio sin capturar) no entra al costo: no cambia nada', async () => {
+    expect(await costo(100, 0.5, 100, 0)).toEqual({})
+  })
+
+  it('redondea UNA vez, al final, a los 4 decimales de la columna', async () => {
+    expect(ambos(await costo(3, 1, 3, '0.33333'))).toEqual(['0.6667', '0.6667'])
   })
 
   // Codex r1 #3: el saldo se guarda con 3 decimales. −0.028 kg + 1 oz (0.0283495) quedan en 0 en la base: sin redondear, el
-  // promedio salía de un «sobrante» de 0.0003 kg que no existe.
-  it('mide lo que entra con los decimales del saldo: −0.028 + 0.0283495 = 0 ⇒ se queda el promedio de antes', async () => {
-    const tx = txCon({ currentStock: new Decimal('-0.028'), avgCostPerUnit: new Decimal(100) })
+  // costo salía de un «sobrante» de 0.0003 kg que no existe.
+  it('mide lo que entra con los decimales del saldo: −0.028 + 0.0283495 = 0 ⇒ se queda el costo de antes', async () => {
+    const tx = txCon({ currentStock: new Decimal('-0.028'), costPerUnit: new Decimal(100) })
     const r = await costoAlRecibirCompraEnTx(tx, 'v', 'rm', new Decimal('0.0283495'), new Decimal('352.7399'))
-    expect(r.avgCostPerUnit?.toString()).toBe('100')
-    expect(r.costPerUnit?.toString()).toBe('352.7399')
+    expect(ambos(r)).toEqual(['100', '100'])
   })
 
-  // Codex r1 #4: una compra PAGADA cuyo costo por unidad no cabe en 4 decimales no es un regalo: no toca ni el último costo ni
-  // el promedio (no se pueden guardar; el XML ya rechaza ese caso).
+  // Codex r1 #4: un costo que en 4 decimales es 0 no se puede guardar; una compra PAGADA no es un regalo: no toca nada.
   it('un costo > 0 que no cabe en 4 decimales no mueve nada', async () => {
-    const tx = txCon({ currentStock: new Decimal(1000), avgCostPerUnit: new Decimal('0.0001') })
+    const tx = txCon({ currentStock: new Decimal(1000), costPerUnit: new Decimal('0.0001') })
     expect(await costoAlRecibirCompraEnTx(tx, 'v', 'rm', new Decimal(1000000), new Decimal('0.00004'))).toEqual({})
   })
 
   // Codex r2 #5: 0.4 g de un insumo en kilos son 0.000 kg en la base: no entró nada al saldo, no se mueve nada.
-  it('lo que entra y en la base es 0 (0.0004 kg) no mueve ni el costo ni el promedio', async () => {
-    const tx = txCon({ currentStock: new Decimal(0), avgCostPerUnit: new Decimal(100) })
+  it('lo que entra y en la base es 0 (0.0004 kg) no mueve el costo', async () => {
+    const tx = txCon({ currentStock: new Decimal(0), costPerUnit: new Decimal(100) })
     expect(await costoAlRecibirCompraEnTx(tx, 'v', 'rm', new Decimal('0.0004'), new Decimal(1000))).toEqual({})
   })
 
@@ -95,12 +94,13 @@ describe('costo del insumo al recibir una compra (hz:a66e7173:D10)', () => {
     expect(p('FAHRENHEIT', 10, null, 'CELSIUS')).toBeNull()
   })
 
-  it('lee saldo y promedio con el candado del insumo', async () => {
-    const tx = txCon({ currentStock: new Decimal(1), avgCostPerUnit: new Decimal(1) })
+  it('lee saldo y costo vigente con el candado del insumo', async () => {
+    const tx = txCon({ currentStock: new Decimal(1), costPerUnit: new Decimal(1) })
     await costoAlRecibirCompraEnTx(tx, 'venue-1', 'rm-1', new Decimal(1), new Decimal(1))
     const sql = tx.$queryRaw.mock.calls[0][0].join('?')
     expect(sql).toMatch(/FOR UPDATE/)
-    expect(sql).toMatch(/"avgCostPerUnit"/)
+    expect(sql).toMatch(/"costPerUnit"/)
+    expect(sql).not.toMatch(/"avgCostPerUnit"/)
   })
 
   it('sin insumo no cambia nada (el que llama ya falla al subir el saldo)', async () => {
@@ -108,8 +108,13 @@ describe('costo del insumo al recibir una compra (hz:a66e7173:D10)', () => {
   })
 
   it('la regla pura es la del traslado: saldo positivo × promedio + valor que queda, entre el saldo nuevo', () => {
-    expect(costoPromedioAlEntrar(new Decimal(10), new Decimal(5), new Decimal(12), new Decimal(13)).toFixed(4)).toBe('4.7692')
-    expect(costoPromedioAlEntrar(new Decimal(-2), new Decimal(10), new Decimal(4), new Decimal(1)).toString()).toBe('4')
-    expect(costoPromedioAlEntrar(new Decimal(-5), new Decimal(10), new Decimal(0), new Decimal(-2)).toString()).toBe('10')
+    expect(costoPromedioAlEntrar(new Decimal(10), new Decimal(5), new Decimal(12), new Decimal(13), new Decimal(0)).toFixed(4)).toBe(
+      '4.7692',
+    )
+    expect(costoPromedioAlEntrar(new Decimal(-2), new Decimal(10), new Decimal(4), new Decimal(1), new Decimal(0)).toString()).toBe('4')
+    expect(costoPromedioAlEntrar(new Decimal(-5), new Decimal(10), new Decimal(0), new Decimal(-2), new Decimal(0)).toString()).toBe('10')
+    // Sin costo antes: sólo lo que llegó (traslado de 3 a $4 sobre 5 sin costo ⇒ $4); con todo retenido, el costo de lo que llega.
+    expect(costoPromedioAlEntrar(new Decimal(5), new Decimal(0), new Decimal(12), new Decimal(8), new Decimal(9)).toString()).toBe('4')
+    expect(costoPromedioAlEntrar(new Decimal(5), new Decimal(0), new Decimal(0), new Decimal(5), new Decimal(9)).toString()).toBe('9')
   })
 })

@@ -28,6 +28,7 @@ import {
   leerSaldoConCandado,
   pagarDeudaAlEntrar,
 } from './fifoBatch.service'
+import { recalcularRecetasDeInsumosSinEsperar } from './costRecalculationTrigger.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
@@ -1262,7 +1263,12 @@ export async function receivePurchaseOrder(
           },
         })
 
-        batches.push({ batch, rawMaterialId: orderItemRawMaterial.id, quantity: purchased.batch.quantity.toNumber() })
+        batches.push({
+          batch,
+          rawMaterialId: orderItemRawMaterial.id,
+          quantity: purchased.batch.quantity.toNumber(),
+          costoNuevo: Boolean(costo.costPerUnit),
+        })
       }
 
       // Update purchase order metadata
@@ -1281,6 +1287,12 @@ export async function receivePurchaseOrder(
       return batches
     },
     { etiqueta: 'receivePurchaseOrder' },
+  )
+
+  // Las recetas de los insumos cuyo costo se movió, después del commit (hz:a66e7173:D10).
+  recalcularRecetasDeInsumosSinEsperar(
+    venueId,
+    createdBatches.filter(b => b.costoNuevo).map(b => b.rawMaterialId),
   )
 
   // Audit AFTER commit (fire-and-forget): crearLoteEnTx has no internal
@@ -1536,19 +1548,21 @@ export async function updatePurchaseOrderItemStatus(
 ): Promise<void> {
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1); la bitácora, sólo la del
   // intento que se confirmó.
-  const asientos = await withDeadlockRetry(
+  const { asientos, insumos } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
-      await applyItemReceiveStatusInTx(tx, venueId, purchaseOrderId, itemId, data, staffId, asientos)
+      const insumos = new Set<string>()
+      await applyItemReceiveStatusInTx(tx, venueId, purchaseOrderId, itemId, data, staffId, asientos, insumos)
       // El estado de la orden se recalcula DENTRO, con la orden todavía bloqueada (Codex r3 #3): calculado después del commit,
       // una «No recibido» que entraba en medio dejaba la orden «Recibida» con cero mercancía. El actor viaja para que la orden
       // quede sellada con quién recibió, no sólo con el estado nuevo.
       await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
-      return asientos
+      return { asientos, insumos }
     },
     { etiqueta: 'updatePurchaseOrderItemStatus' },
   )
   asientos.forEach(asiento => void logAction(asiento))
+  recalcularRecetasDeInsumosSinEsperar(venueId, [...insumos])
 }
 
 /**
@@ -1780,6 +1794,8 @@ export async function applyItemReceiveStatusInTx(
   data: UpdatePurchaseOrderItemStatusDto,
   staffId: string | undefined,
   alConfirmar: LogActionParams[],
+  // Los insumos cuyo costo movió esta recepción: quien llama recalcula sus recetas DESPUÉS del commit (hz:a66e7173:D10).
+  insumosConCostoNuevo?: Set<string>,
 ): Promise<void> {
   // Load item scoped to PO + venue, with raw material and batches
   const loadItem = () =>
@@ -2024,6 +2040,7 @@ export async function applyItemReceiveStatusInTx(
     // dos caminos de recepción dan el mismo número (hz:a66e7173:D10).
     const costoDeCompra = costoDeCompraPorUnidadDelInsumo(item, rawMaterial.unit)
     if (costoDeCompra) costoDelInsumo = await costoAlRecibirCompraEnTx(tx, venueId, rawMaterial.id, deltaInRmUnit, costoDeCompra)
+    if (costoDelInsumo.costPerUnit) insumosConCostoNuevo?.add(rawMaterial.id)
 
     const batchNumber = await generateBatchNumberInTx(tx, venueId, rawMaterial.id)
 
@@ -2228,9 +2245,10 @@ export async function receiveAllItems(
 
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en cada
   // intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
-  const asientos = await withDeadlockRetry(
+  const { asientos, insumos } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
+      const insumos = new Set<string>()
       // Conditional status claim — guards against two concurrent "receive all"
       // calls both passing the pre-check above and double-creating batches. Only
       // the transaction that flips the status proceeds; the loser sees count 0.
@@ -2263,13 +2281,15 @@ export async function receiveAllItems(
           } as UpdatePurchaseOrderItemStatusDto,
           staffId,
           asientos,
+          insumos,
         )
       }
-      return asientos
+      return { asientos, insumos }
     },
     { etiqueta: 'receiveAllItems' },
   )
   asientos.forEach(asiento => void logAction(asiento))
+  recalcularRecetasDeInsumosSinEsperar(venueId, [...insumos])
 
   // Return updated purchase order
   return await prisma.purchaseOrder.findUniqueOrThrow({

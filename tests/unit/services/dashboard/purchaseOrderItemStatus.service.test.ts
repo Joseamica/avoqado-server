@@ -850,11 +850,11 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
   // COSTO DEL INSUMO AL RECIBIR (hz:a66e7173:D10)
   // ────────────────────────────────────────────────────────────────────────
   describe('costo del insumo al recibir (hz:a66e7173:D10)', () => {
-    /** El candado del insumo devuelve saldo Y promedio: 100 g a $0.50. */
-    const conSaldo = (saldo: number, promedio: number) =>
-      mockedPrisma.$queryRaw.mockResolvedValue([{ currentStock: new Decimal(saldo), avgCostPerUnit: new Decimal(promedio) }])
+    /** El candado del insumo devuelve saldo Y costo vigente: 100 g a $0.50. */
+    const conSaldo = (saldo: number, costoVigente: number) =>
+      mockedPrisma.$queryRaw.mockResolvedValue([{ currentStock: new Decimal(saldo), costPerUnit: new Decimal(costoVigente) }])
 
-    it('💰 recibir 100 g a $0.60 sobre 100 g a $0.50 deja último costo $0.60 y promedio $0.55 en el MISMO update del saldo', async () => {
+    it('💰 recibir 100 g a $0.60 sobre 100 g a $0.50 deja el costo en $0.55 (promedio) en el MISMO update del saldo', async () => {
       conSaldo(100, 0.5)
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
         makeItem({
@@ -873,7 +873,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(mockedPrisma.rawMaterial.update).toHaveBeenCalledTimes(1)
       const { data } = mockedPrisma.rawMaterial.update.mock.calls[0][0]
       expect(data.currentStock.increment.toString()).toBe('100')
-      expect(data.costPerUnit.toString()).toBe('0.6')
+      expect(data.costPerUnit.toString()).toBe('0.55')
       expect(data.avgCostPerUnit.toString()).toBe('0.55')
     })
 
