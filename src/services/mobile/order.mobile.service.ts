@@ -89,22 +89,9 @@ import {
 } from '../shared/usoDelDescuento'
 import { anotarEnvioEnTx, envioYaHechoEnTx, firmaDelManual, type DescuentoManualDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
-import {
-  aCentavos,
-  comoJson,
-  esFilaDeValeV7,
-  importesDeLasFilas,
-  nuevoRepartoDeCuenta,
-  porcentajeEnCentavos,
-} from '../shared/repartoDescuento'
+import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
-import {
-  conservarDescuentoHistorico,
-  filasDeLaOrden,
-  renglonesParaReparto,
-  revertirDescuentoDelRenglon,
-  sincronizarRepartos,
-} from '../shared/repartoDescuentoTx'
+import { conservarDescuentoHistorico, revertirDescuentoDelRenglon, sincronizarRepartos } from '../shared/repartoDescuentoTx'
 import { applyPromotionToOrder, type PromotionSelection } from '../promotions/promotion.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
@@ -3682,40 +3669,13 @@ export async function applyOrderDiscountInTransaction(
     : null
   const aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? null
 
-  // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta. D18: va
-  // ANTES de medir, para que la medida la cuente; no toma la fila `Discount` (que sigue siendo lo último, en el uso).
-  await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
-
-  // 🔴 D18 (hz:a3cf9914:D18): el importe que la fila tendrá DESPUÉS del recálculo, con su MISMA regla (`importesDeLasFilas`: un % de
-  // cuenta deja fuera los combos y lo ya regalado; lo que pase de la cuenta sale de la fila más reciente), medido ANTES de gastar el uso.
-  // Antes se gastaba con el subtotal entero y el recálculo dejaba la fila en $0: la caja decía «Descuento aplicado», la cuenta seguía
-  // igual y un «primeros N» perdía un uso. También de la cola: con $0 no hay nada que honrar.
-  const nueva = {
-    id: '',
-    type: discount.type,
-    value: discount.value,
-    amount,
-    reparto: nuevoRepartoDeCuenta({ conPromociones: true, tope }),
-    createdAt: new Date(8.64e15), // la más reciente de la cuenta
-  }
-  const filasDeHoy = await filasDeLaOrden(tx, orderId)
-  const importe = importesDeLasFilas(await renglonesParaReparto(tx, orderId), [...filasDeHoy, nueva]).montosRederivados.get('') ?? amount
-  if (aCentavos(importe) <= 0) {
-    throw new BadRequestError(
-      remainingDiscountable <= 0
-        ? 'La cuenta ya no tiene nada por descontar'
-        : aCentavos(amount) <= 0
-          ? `El descuento "${discount.name}" vale $0 en esta cuenta (revisa su tope en el catálogo)`
-          : `El descuento "${discount.name}" no rebaja nada en esta cuenta: los combos, promociones y cortesías no llevan descuento de cuenta`,
-      'DESCUENTO_SIN_IMPORTE',
-    )
-  }
-
   // 🔴 D19 (hz:e82938e1:D19, encargos 01765a y 5b78aa): el uso se GASTA aquí, en la misma transacción y antes de crear la fila. Antes el
   // POS revisaba el tope y nunca sumaba: un «primeros 100» aplicado en Mesas no se acababa. La cuenta ya está tomada; la fila `Discount`
   // es lo último (sin el candado consultivo del cupón, Codex r3 #4). En línea sin usos se rechaza (todavía no se cobra); de la cola no.
   await apartarUsoDeMesaEnTx(tx, { venueId, orderId, discountId, enLaCola: opciones.enLaCola, quien: staffId ?? null })
 
+  // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta.
+  await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
   const row = await tx.orderDiscount.create({
     data: {
       orderId,
@@ -3725,8 +3685,7 @@ export async function applyOrderDiscountInTransaction(
       type: discount.type,
       name: discount.name,
       value: discount.value,
-      // D18: el importe con la regla del recálculo (la respuesta ya no dice el % del subtotal entero si la cuenta trae combos).
-      amount: importe,
+      amount,
       // Su recálculo, en esta misma tx, la sincroniza (y la vuelve regla de recálculo) respetando el tope.
       reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: true, tope })),
       appliedById: aplico,
@@ -3739,13 +3698,22 @@ export async function applyOrderDiscountInTransaction(
   const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
   // Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo tras el recálculo, como el manual (si otra caja dio un % cuya
   // transacción empezó después, el recálculo ordena por `createdAt` y el recorte puede caer en la otra fila, no en ésta).
-  const final = await tx.orderDiscount.findFirst({ where: { id: row.id, orderId }, select: { amount: true } })
-  // Codex r2 #1: la garantía de D18 es ésta, después del recálculo: si la fila quedó en $0 (otra caja o un cambio del catálogo entre
-  // la cuenta de arriba y el recálculo), se deshace TODO, también el uso. La revisión de arriba sólo da el aviso con su motivo.
-  if (aCentavos(final?.amount ?? row.amount) <= 0) {
-    throw new BadRequestError(`El descuento "${discount.name}" no rebaja nada en esta cuenta`, 'DESCUENTO_SIN_IMPORTE')
+  const final = (await tx.orderDiscount.findFirst({ where: { id: row.id, orderId }, select: { amount: true } }))?.amount ?? row.amount
+  // 🔴 D18 (hz:a3cf9914:D18): un descuento que no rebaja nada no gasta el uso. Lo decide el recálculo REAL, en esta misma tx (un % de
+  // cuenta deja fuera los combos, las promociones y lo ya regalado): si la fila quedó en $0 se deshace TODO, también el uso, y la caja
+  // recibe el motivo. Antes la caja decía «Descuento aplicado», la cuenta seguía igual y un «primeros N» perdía un uso. Codex r3 #1:
+  // sin cálculo previo (una fila «virtual» no siempre cae en el lugar de la real y rechazaba descuentos que sí rebajaban).
+  if (aCentavos(final) <= 0) {
+    throw new BadRequestError(
+      remainingDiscountable <= 0
+        ? 'La cuenta ya no tiene nada por descontar'
+        : aCentavos(amount) <= 0
+          ? `El descuento "${discount.name}" vale $0 en esta cuenta (revisa su tope en el catálogo)`
+          : `El descuento "${discount.name}" no rebaja nada en esta cuenta: los combos, promociones y cortesías no llevan descuento de cuenta`,
+      'DESCUENTO_SIN_IMPORTE',
+    )
   }
-  return { row: { ...row, amount: final?.amount ?? row.amount }, totals }
+  return { row: { ...row, amount: final }, totals }
 }
 
 export async function applyOrderDiscount(

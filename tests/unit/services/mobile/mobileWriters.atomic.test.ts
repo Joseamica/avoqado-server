@@ -452,14 +452,6 @@ describe('writer-specific fresh decisions', () => {
   const cuentaSana = () => tx.order.findFirst.mockResolvedValue({ ...ORDER, discountAmount: 0 })
   it('applyDiscount caps against the locked subtotal/discount and reads the catalog rule on the tx', async () => {
     tx.order.findFirst.mockResolvedValue({ ...ORDER, subtotal: 150, discountAmount: 145 })
-    // D18: el importe se calcula sobre las filas que la orden ya tiene, incluida la «Descuento anterior» de los $145 (como Postgres).
-    const creadas: any[] = []
-    tx.orderDiscount.create.mockImplementation(async ({ data }: any) => {
-      const fila = { id: `od-${creadas.length}`, createdAt: new Date(creadas.length), appliedToItemIds: [], ...data }
-      creadas.push(fila)
-      return fila
-    })
-    tx.orderDiscount.findMany.mockImplementation(async () => creadas)
 
     await applyOrderDiscount('venue', 'order', 'disc', 'staff')
 
@@ -526,9 +518,10 @@ describe('writer-specific fresh decisions', () => {
       async ({ data }: any) => (creada = { id: 'od-new', createdAt: new Date(0), appliedToItemIds: [], ...data }),
     )
     tx.orderDiscount.findMany.mockImplementation(async () => (creada ? [creada] : []))
-    // hz:a3cf9914:D18: un descuento que vale $0 ya no se guarda ni gasta su uso: se avisa por qué.
+    // hz:a3cf9914:D18: un descuento que vale $0 ya no se «aplica»: tras el recálculo se rechaza con el motivo y Postgres deshace la
+    // fila y el uso (la vuelta atrás se prueba en topeDeUsos.descuentoDeCuenta).
     await expect(applyOrderDiscount('venue', 'order', 'disc', 'staff')).rejects.toThrow(/vale \$0 en esta cuenta/)
-    expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+    expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ amount: 0, reparto: { alcance: 'CUENTA', tope: 0 } })
   })
 
   /** B2: un P2028 al sincronizar repartos sale tal cual — nadie lo convierte en error de negocio (el reducer lo deja en RETRY). */

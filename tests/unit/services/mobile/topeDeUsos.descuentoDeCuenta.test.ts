@@ -951,8 +951,24 @@ describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de pur
     return { id: creada.id, filas: () => db.descuentos.filter(d => d.orderId === creada.id) }
   }
 
+  /** Como Postgres: si la transacción truena, sus filas y el contador vuelven a como estaban (el rechazo de D18 ocurre DENTRO de ella). */
+  function deshacerSiTruena(db: ReturnType<typeof baseEnMemoria>) {
+    prismaMock.$transaction.mockImplementation(async (cb: any) => {
+      const filas = db.descuentos.map(f => ({ ...f }))
+      const catalogo = Object.fromEntries(Object.entries(db.catalogo).map(([k, v]) => [k, { ...v }]))
+      try {
+        return await cb(prismaMock)
+      } catch (e) {
+        db.descuentos.splice(0, db.descuentos.length, ...filas)
+        Object.assign(db.catalogo, catalogo)
+        throw e
+      }
+    })
+  }
+
   it('🔴 un 10 % sobre una cuenta de puro combo: rechazo con aviso claro, sin fila y el «primeros N» conserva su uso', async () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
+    deshacerSiTruena(db)
     const cuenta = await cuentaConCombo(db, false)
 
     await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(/no rebaja nada.*combos/)
@@ -962,6 +978,7 @@ describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de pur
 
   it('🔴 de la cola sin red tampoco gasta el uso (el importe es $0: no hay nada que honrar)', async () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
+    deshacerSiTruena(db)
     const cuenta = await cuentaConCombo(db, false)
 
     await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true })).rejects.toThrow(
@@ -984,20 +1001,9 @@ describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de pur
 
   it('🔴 Codex r2 #1: si el recálculo deja la fila en $0 (el dueño cambió el platillo a la mitad), se deshace todo y no gasta uso', async () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
+    deshacerSiTruena(db)
     const cuenta = await cuentaConCombo(db, true)
-    // Como Postgres: si la transacción truena, sus filas y el contador vuelven a como estaban.
-    prismaMock.$transaction.mockImplementation(async (cb: any) => {
-      const filas = db.descuentos.map(f => ({ ...f }))
-      const catalogo = Object.fromEntries(Object.entries(db.catalogo).map(([k, v]) => [k, { ...v }]))
-      try {
-        return await cb(prismaMock)
-      } catch (e) {
-        db.descuentos.splice(0, db.descuentos.length, ...filas)
-        Object.assign(db.catalogo, catalogo)
-        throw e
-      }
-    })
-    // Entre la cuenta previa y el recálculo, el platillo deja de llevar descuento de cuenta (lo que leerá el recálculo).
+    // Al crear la fila, el platillo deja de llevar descuento de cuenta (lo que leerá el recálculo).
     const crear = prismaMock.orderDiscount.create.getMockImplementation()!
     prismaMock.orderDiscount.create.mockImplementation(async (args: any) => {
       const fila = await crear(args)
@@ -1015,6 +1021,7 @@ describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de pur
       [SIN_TOPE]: descuento(SIN_TOPE, { type: 'FIXED_AMOUNT', value: 100 }),
       [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }),
     })
+    deshacerSiTruena(db)
     const cuenta = await cuentaAbierta(db)
     await applyOrderDiscount(VENUE, cuenta.id, SIN_TOPE, 'sesion-1')
 

@@ -181,7 +181,11 @@ function baseEnMemoria() {
     orderDiscountId: null,
   })
 
-  return { orden: (id: string) => ordenes.get(id)!, descuentosDe: (orderId: string) => descuentos.filter(d => d.orderId === orderId) }
+  return {
+    orden: (id: string) => ordenes.get(id)!,
+    descuentos,
+    descuentosDe: (orderId: string) => descuentos.filter(d => d.orderId === orderId),
+  }
 }
 
 /** Una venta de $100 en una sola línea «Otro importe», con propina de $5. */
@@ -325,6 +329,16 @@ describe('el tope del catálogo vale para cualquier tipo de descuento de cuenta 
   it('🔴 tope de 0 → no descuenta nada (hz:a3cf9914:D18: y ya no se «aplica» por $0: aviso claro, sin fila)', async () => {
     const db = conDescuento({ id: 'fijo-tope-0', name: '$30 tope 0', type: 'FIXED_AMOUNT', value: 30, maxDiscountAmount: 0 })
     const creada = await createOrderWithItems(VENUE, venta())
+    // Como Postgres: el rechazo de D18 ocurre dentro de la transacción y se lleva la fila.
+    prismaMock.$transaction.mockImplementation(async (cb: any) => {
+      const antes = db.descuentos.map(f => ({ ...f }))
+      try {
+        return await cb(prismaMock)
+      } catch (e) {
+        db.descuentos.splice(0, db.descuentos.length, ...antes)
+        throw e
+      }
+    })
     await expect(applyOrderDiscount(VENUE, creada.id, 'fijo-tope-0', 'staff-1')).rejects.toThrow(/vale \$0 en esta cuenta/)
     expect(db.descuentosDe(creada.id)).toEqual([])
     expect(db.orden(creada.id).discountAmount).toBe(0)
