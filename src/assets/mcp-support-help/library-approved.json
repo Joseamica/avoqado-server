@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-05T23:46:45.748Z",
-  "approvedHash": "28a5dca24e0e2f423785ca14d1e1e81d4b86e904590f8aff1be76f59fe57659e",
+  "approvedAt": "2026-12-06T01:20:41.298Z",
+  "approvedHash": "de7e25306224dc64de22151296398ac05345c33ea01f10f4b6b90bf61788e557",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -727,7 +727,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/crear-orden-de-compra": {
-      "sha256": "9c24e75fad267f54f2dfa053b72dfc4d2638f46dff3ab8ffbd1a92248d05fb51",
+      "sha256": "d3fa9c90a7c66cb7d985892c0eb6f36af9e534956d2ac41909d244b13493128d",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
