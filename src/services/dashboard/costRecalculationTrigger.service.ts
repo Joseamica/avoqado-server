@@ -6,6 +6,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { calculateRecipeCostV1, RecipeCostCalculationError } from './recipe-cost-calculator'
 import logger from '@/config/logger'
 import { retry } from '@/utils/retry'
+import { esErrorTransitorio } from '@/services/shared/erroresTransitorios'
 
 /**
  * Cost Recalculation Trigger Service
@@ -428,8 +429,12 @@ const RECETAS_POR_PAGINA = 200
  * irían después del insumo, al revés que editar un insumo en el panel. Cada receta usa `recalculateRecipeCost`, con sus propios
  * candados. Lo ya vendido no se toca. Una receta que falla se registra y no frena a las demás.
  */
-/** Un fallo pasajero (bloqueo mutuo, conexión) no deja la receta con el costo viejo: 2 reintentos con espera (Codex r3 #10). */
-const conReintentos = <T>(hacer: () => Promise<T>, context: string) => retry(hacer, { retries: 2, initialDelay: 300, context })
+/**
+ * Un fallo pasajero (bloqueo mutuo, serialización, conexión) no deja la receta con el costo viejo: 2 reintentos con espera
+ * (Codex r3 #10). Un error permanente (renglón inválido, 422) no se reintenta: retrasaría a las recetas sanas (Codex r4 #3).
+ */
+const conReintentos = <T>(hacer: () => Promise<T>, context: string) =>
+  retry(hacer, { retries: 2, initialDelay: 300, context, shouldRetry: esErrorTransitorio })
 
 export async function recalcularRecetasDeInsumos(venueId: string, rawMaterialIds: readonly string[]): Promise<void> {
   const ids = [...new Set(rawMaterialIds)]

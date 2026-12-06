@@ -46,13 +46,14 @@ describe('recalcular las recetas de los insumos cuyo costo cambió (hz:a66e7173:
     expect(recalcular).toHaveBeenCalledTimes(203)
   })
 
-  describe('fallos (Codex r3 #10)', () => {
+  describe('fallos (Codex r3 #10 y r4 #3)', () => {
     beforeEach(() => jest.useFakeTimers())
     afterEach(() => jest.useRealTimers())
+    const pasajero = (code: string) => Object.assign(new Error(`fallo pasajero ${code}`), { code })
 
     it('un fallo pasajero de una receta se reintenta y la receta sí queda al día', async () => {
       findMany.mockResolvedValueOnce([{ id: 'r1' }, { id: 'r2' }])
-      recalcular.mockRejectedValueOnce(new Error('deadlock detected'))
+      recalcular.mockRejectedValueOnce(pasajero('P2034'))
       const hecho = recalcularRecetasDeInsumos('venue-1', ['rm-1'])
       await jest.advanceTimersByTimeAsync(1500)
       await expect(hecho).resolves.toBeUndefined()
@@ -60,17 +61,27 @@ describe('recalcular las recetas de los insumos cuyo costo cambió (hz:a66e7173:
     })
 
     it('un fallo pasajero al leer la página se reintenta y no abandona las recetas', async () => {
-      findMany.mockRejectedValueOnce(new Error('Connection terminated')).mockResolvedValueOnce([{ id: 'r1' }])
+      findMany.mockRejectedValueOnce(pasajero('P1017')).mockResolvedValueOnce([{ id: 'r1' }])
       const hecho = recalcularRecetasDeInsumos('venue-1', ['rm-1'])
       await jest.advanceTimersByTimeAsync(1500)
       await hecho
       expect(recalcular.mock.calls.map(c => c[0])).toEqual(['r1'])
     })
 
-    it('una receta que falla siempre se intenta 3 veces y no frena a las demás', async () => {
+    it('una receta con un error permanente (renglón inválido, 422) no se reintenta ni retrasa a las demás', async () => {
       findMany.mockResolvedValueOnce([{ id: 'r1' }, { id: 'r2' }])
       recalcular.mockImplementation(async (id: string) => {
-        if (id === 'r1') throw new Error('ingrediente de otra sucursal')
+        if (id === 'r1') throw new Error('INVALID_LINE_QUANTITY')
+        return {}
+      })
+      await expect(recalcularRecetasDeInsumos('venue-1', ['rm-1'])).resolves.toBeUndefined()
+      expect(recalcular.mock.calls.map(c => c[0])).toEqual(['r1', 'r2'])
+    })
+
+    it('un fallo pasajero que no se quita se intenta 3 veces y no frena a las demás', async () => {
+      findMany.mockResolvedValueOnce([{ id: 'r1' }, { id: 'r2' }])
+      recalcular.mockImplementation(async (id: string) => {
+        if (id === 'r1') throw pasajero('P2034')
         return {}
       })
       const hecho = recalcularRecetasDeInsumos('venue-1', ['rm-1'])
@@ -80,7 +91,7 @@ describe('recalcular las recetas de los insumos cuyo costo cambió (hz:a66e7173:
     })
 
     it('la versión sin esperar nunca lanza, aunque la base falle siempre', async () => {
-      findMany.mockRejectedValue(new Error('se cayó la base'))
+      findMany.mockRejectedValue(pasajero('P1001'))
       expect(() => recalcularRecetasDeInsumosSinEsperar('venue-1', ['rm-1'])).not.toThrow()
       await jest.advanceTimersByTimeAsync(1500)
       expect(findMany).toHaveBeenCalledTimes(3)
