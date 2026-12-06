@@ -1159,16 +1159,7 @@ describe('sync.mobile.service processIntents', () => {
     const acks = await processIntents(
       baseParams([{ id: 'i12', type: 'APPLY_DISCOUNT', payload: { localOrderId: 'local-D', discountId: 'disc-1' } }]),
     )
-    expect(orderMobileService.applyOrderDiscount).toHaveBeenCalledWith(
-      VENUE,
-      'order-10',
-      'disc-1',
-      STAFF,
-      true,
-      {},
-      {},
-      { enLaCola: true, conPermisoPropio: true },
-    )
+    expect(orderMobileService.applyOrderDiscount).toHaveBeenCalledWith(VENUE, 'order-10', 'disc-1', STAFF, true, {}, {}, { enLaCola: true })
     expect(acks[0]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-10', version: 4 } })
   })
 
@@ -1221,7 +1212,7 @@ describe('sync.mobile.service processIntents', () => {
       false,
       {},
       {},
-      { enLaCola: true, conPermisoPropio: true },
+      { enLaCola: true },
     )
   })
 
@@ -1239,7 +1230,7 @@ describe('sync.mobile.service processIntents', () => {
       true,
       undefined,
       {},
-      { enLaCola: true, conPermisoPropio: true },
+      { enLaCola: true },
     )
   })
 
@@ -1266,7 +1257,7 @@ describe('sync.mobile.service processIntents', () => {
         reasonComment: 'tardó',
       },
       // D19 (encargo 01765a): lo que reproduce la cola no se rechaza por el tope de usos.
-      { enLaCola: true, conPermisoPropio: true },
+      { enLaCola: true },
     )
   })
 

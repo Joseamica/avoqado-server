@@ -10,7 +10,7 @@
  */
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { closeSession, openSession, payIn } from '@/services/mobile/cash-drawer.mobile.service'
+import { closeSession, openSession, payIn, reintentoDelMismoCierre } from '@/services/mobile/cash-drawer.mobile.service'
 import { AUTO_CLOSED_BY_NAME } from '@/services/shared/cashDrawerAutoClose'
 import * as turnoDeCaja from '@/services/shared/turnoDeCaja'
 
@@ -259,5 +259,61 @@ describe('cierre de caja con llave', () => {
     const turno = await prisma.shift.findUnique({ where: { id: shiftId as string } })
     expect(turno?.status).toBe('CLOSED')
     expect(turno?.closedById).toBe(staffId)
+  })
+})
+
+// hz:211a4ce9:D4 — lo que usa el atajo que corre ANTES del permiso de la ruta (`devolverCierreYaRegistrado`): sólo contesta si la llave
+// cerró ESA caja de ESA sucursal; en cualquier otro caso `null` y la ruta sigue al permiso. Probado con la base real porque decide por
+// el único `(venueId, localId)` y por el estado del turno.
+describe('reintento del mismo cierre, antes del permiso (D4)', () => {
+  it('🔴 su propio cierre ya guardado → el MISMO 200 de reintento que da closeSession, un solo CLOSE, sin bitácora', async () => {
+    const id = await abrir()
+    const k = llave()
+    const primero = await cerrar({ sessionId: id, localId: k })
+    mockLogAction.mockClear()
+    const r = await reintentoDelMismoCierre(venueId, id, k)
+    expect(r).toEqual({ sessionId: id, status: 'CLOSED', closedAt: primero.closedAt, reintento: true })
+    expect(r).toEqual(await cerrar({ sessionId: id, localId: k }))
+    expect(await closes(id)).toHaveLength(1)
+    expect(cierresEnBitacora()).toBe(0)
+  })
+
+  it('el primer envío dejó el turno OPEN → el atajo también lo cierra antes de confirmar (como el reintento de siempre)', async () => {
+    const { id, shiftId } = await abrirConTurno()
+    const k = llave()
+    jest.spyOn(turnoDeCaja, 'cerrarTurnoDeCaja').mockResolvedValueOnce({ conConteo: false, motivo: 'CIERRE_EN_CURSO' })
+    await cerrar({ sessionId: id, localId: k })
+    jest.restoreAllMocks()
+    expect((await prisma.shift.findUnique({ where: { id: shiftId as string } }))?.status).toBe('OPEN')
+    expect(await reintentoDelMismoCierre(venueId, id, k)).toMatchObject({ sessionId: id, reintento: true })
+    const turno = await prisma.shift.findUnique({ where: { id: shiftId as string } })
+    expect(turno?.status).toBe('CLOSED')
+    expect(turno?.closedById).toBe(staffId)
+  })
+
+  it('caja cerrada por OTRA llave → null (sigue al permiso; con permiso daría el 409 de siempre)', async () => {
+    const id = await abrir()
+    await cerrar({ sessionId: id, localId: llave() })
+    expect(await reintentoDelMismoCierre(venueId, id, llave())).toBeNull()
+  })
+
+  it('caja abierta → null, y la llave de un INGRESO de esa caja tampoco cuenta como cierre', async () => {
+    const id = await abrir()
+    const k = llave()
+    await payIn({ venueId, staffId, staffName: 'Caja Prueba', amount: 10, sessionId: id, localId: k })
+    expect(await reintentoDelMismoCierre(venueId, id, llave())).toBeNull()
+    expect(await reintentoDelMismoCierre(venueId, id, k)).toBeNull()
+    expect((await prisma.cashDrawerSession.findUnique({ where: { id } }))?.status).toBe('OPEN')
+    await cerrar({ sessionId: id, localId: llave() })
+  })
+
+  it('su llave pero con el id de OTRA caja, o desde OTRA sucursal → null', async () => {
+    const a = await abrir()
+    const k = llave()
+    await cerrar({ sessionId: a, localId: k })
+    const b = await abrir()
+    expect(await reintentoDelMismoCierre(venueId, b, k)).toBeNull()
+    expect(await reintentoDelMismoCierre(otraId, a, k)).toBeNull()
+    await cerrar({ sessionId: b, localId: llave() })
   })
 })

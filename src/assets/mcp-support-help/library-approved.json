@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-05T08:28:06.949Z",
-  "approvedHash": "9ed3fc6ece8c400ff70a3f12423dba50a50890cba284daa73fc74aa706048c76",
+  "approvedAt": "2026-12-06T04:07:55.617Z",
+  "approvedHash": "50c24e47324c1f63d0a771b43e37443b10db8277a43dced7941008cf72c338ba",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -10,13 +10,13 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "7ee001e7af0e35757d4841dda89d6392b06babef23a3bbb92181dbffd786f81a",
+      "sha256": "3279091abc44620ffd05c51858491144da071773e67e885dee254f8d90d0d750",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "android/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "364c86f739930cdf8229704e80eec9cce5865269a56b9c1071cf804891882a23",
+      "sha256": "970f8d14c82f68c1b7950a418430b5f2d54660e926f61b88bd3cd4eb04fd04fd",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -276,6 +276,13 @@
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
       "sha256": "5dba6a0b538a3b85460ed69712f0f1bc439e688dbcd5edf0130ae28c8cf83f46",
       "requiredPermissions": []
+    },
+    "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
+      "sha256": "b35da934968620d6f567830fe0ae153908b869a9eca89db152b9032a54ced37a",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
     },
     "android/personal/bloqueo-de-pantalla": {
       "sha256": "fdc408e2650b4cca3533e33b002e740217a1131ef58fcc17802b7614674d9004",
@@ -718,7 +725,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
-      "sha256": "31ef5337be21f421b6d63665dfe0fe37c3df8ec2bf2794c2801f53c4fb7aa47e",
+      "sha256": "0043cbac5882de19ad1e7ff159a0e708c19f61b0687f710d5b07ce9cb62503fe",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -727,7 +734,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/crear-orden-de-compra": {
-      "sha256": "9c24e75fad267f54f2dfa053b72dfc4d2638f46dff3ab8ffbd1a92248d05fb51",
+      "sha256": "d3fa9c90a7c66cb7d985892c0eb6f36af9e534956d2ac41909d244b13493128d",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -1352,6 +1359,13 @@
         "orders:update"
       ]
     },
+    "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
+      "sha256": "d5de8d8b83041c25b792ecacf444b3e8382321f65378a7deaabd5b3a6a506892",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
+    },
     "tpv/recibos/imprimir-y-reimprimir-recibo": {
       "sha256": "570746088c124ca146349d21ef0ee57692c90714e1dc94703d98f4fb8f746d0a",
       "requiredPermissions": [
@@ -1359,7 +1373,11 @@
       ]
     },
     "tpv/recibos/no-imprime-pax": {
-      "sha256": "4b59595c2a19dab3187cc615b28ef9423acbf16a18643de875257938373ba364",
+      "sha256": "9f6872f860b733fda44e379668d3afb3a8a70f83e9a68d12caa18d5ab53bdb6a",
+      "requiredPermissions": []
+    },
+    "tpv/recibos/no-imprime-pax-anterior": {
+      "sha256": "8052b17f00adf425c3b479142fb1e771fdc906a246a4b790fc28ec3825a8780c",
       "requiredPermissions": []
     },
     "tpv/reembolsos/reembolsar-cobro-nexgo": {
@@ -1403,13 +1421,13 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "58426ac40620c3d1a2426a6b3016ee39998fb159b16e3bba8cf95fd3c0877356",
+      "sha256": "a3f84dd9470b6cfe44d15cb93377052fff48973bc0f995fd3a27410b80743034",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "windows/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "5c1240f76fddd967e601ec2212067b599956712ce60aea0b65ce0dd36f9cbbf6",
+      "sha256": "ce1fcbff5540d3868fbbec533c662cc087c0dd22927f4aa276c694904a41d657",
       "requiredPermissions": [
         "payments:read"
       ]

@@ -32,6 +32,7 @@ if (
 
 const { Prisma, PrismaClient } = require('@prisma/client') as typeof import('@prisma/client')
 const prisma = (require('@/utils/prismaClient') as typeof import('@/utils/prismaClient')).default
+const { listaExacta } = require('../../__helpers__/listaExacta') as typeof import('../../__helpers__/listaExacta')
 const { executeHttpOperation, resolveHttpOperation, serializeEnvelope, fingerprint, isReceiptKeyCollision } =
   require('@/services/mobile/http-operation.mobile.service') as typeof import('@/services/mobile/http-operation.mobile.service')
 const { removeServiceChargeInTransaction } =
@@ -64,7 +65,9 @@ beforeAll(async () => {
   }
   // Las pruebas de cortesía (Task3 comp*) actúan como el MESERO. Desde el 25-oct la cortesía pide `orders:comp`, que el mesero no trae
   // de fábrica: aquí el dueño se la da a su rol desde el panel (`tpv-orders:comp`), el mismo camino que usa un negocio real.
-  await prisma.venueRolePermission.create({ data: { venueId, role: 'WAITER', permissions: ['tpv-orders:comp'], modifiedBy: managerId } })
+  await prisma.venueRolePermission.create({
+    data: { venueId, role: 'WAITER', ...listaExacta('WAITER', ['tpv-orders:comp']), modifiedBy: managerId },
+  })
 })
 
 afterEach(() => jest.restoreAllMocks())
@@ -378,8 +381,8 @@ test('VenueRolePermission deniedPermissions removes default delegation', async (
   try {
     await prisma.venueRolePermission.upsert({
       where,
-      create: { venueId, role: 'MANAGER', permissions: [], deniedPermissions: ['tables:manage-all'], modifiedBy: managerId },
-      update: { permissions: [], deniedPermissions: ['tables:manage-all'], modifiedBy: managerId },
+      create: { venueId, role: 'MANAGER', ...listaExacta('MANAGER', [], ['tables:manage-all']), modifiedBy: managerId },
+      update: { ...listaExacta('MANAGER', [], ['tables:manage-all']), modifiedBy: managerId },
     })
     await expect(resolveHttpOperation({ ...input, actorId: managerId })).rejects.toMatchObject({ statusCode: 403 })
     expect(await stored(input)).toBeNull()
@@ -387,7 +390,13 @@ test('VenueRolePermission deniedPermissions removes default delegation', async (
     if (prior) {
       await prisma.venueRolePermission.update({
         where,
-        data: { permissions: prior.permissions, deniedPermissions: prior.deniedPermissions, modifiedBy: prior.modifiedBy },
+        data: {
+          permissions: prior.permissions,
+          deniedPermissions: prior.deniedPermissions,
+          exactPermissions: prior.exactPermissions,
+          exactSince: prior.exactSince,
+          modifiedBy: prior.modifiedBy,
+        },
       })
     } else {
       await prisma.venueRolePermission.delete({ where })
@@ -1361,8 +1370,8 @@ test('HTTP resolve current VenueRolePermission denial blocks otherwise delegated
   try {
     await prisma.venueRolePermission.upsert({
       where,
-      create: { venueId, role: 'MANAGER', permissions: [], deniedPermissions: ['tables:manage-all'], modifiedBy: managerId },
-      update: { permissions: [], deniedPermissions: ['tables:manage-all'], modifiedBy: managerId },
+      create: { venueId, role: 'MANAGER', ...listaExacta('MANAGER', [], ['tables:manage-all']), modifiedBy: managerId },
+      update: { ...listaExacta('MANAGER', [], ['tables:manage-all']), modifiedBy: managerId },
     })
     const response = await request(httpApp).post(resolvePath(input)).set('x-test-actor', managerId).send(resolveBody(input))
     expect(response.status).toBe(403)
@@ -1372,7 +1381,13 @@ test('HTTP resolve current VenueRolePermission denial blocks otherwise delegated
     if (prior) {
       await prisma.venueRolePermission.update({
         where,
-        data: { permissions: prior.permissions, deniedPermissions: prior.deniedPermissions, modifiedBy: prior.modifiedBy },
+        data: {
+          permissions: prior.permissions,
+          deniedPermissions: prior.deniedPermissions,
+          exactPermissions: prior.exactPermissions,
+          exactSince: prior.exactSince,
+          modifiedBy: prior.modifiedBy,
+        },
       })
     } else {
       await prisma.venueRolePermission.delete({ where })
@@ -3310,17 +3325,12 @@ describe('Task4 receipt coverage', () => {
     if (m.action === 'applyOrderDiscount') {
       const { applyOrderDiscountInTransaction } = await import('@/services/mobile/order.mobile.service')
       // D19: escribe el contador de `Discount` ⇒ pide un TxConReintento (en producción lo da `executeHttpOperation`).
-      // D6 · B: quien la manda tiene `discounts:apply` (en producción lo resuelve el controlador).
       const r = await applyOrderDiscountInTransaction(
         tx as unknown as TxConReintento,
         venueId,
         m.refs.orderId,
         m.refs.discountId,
         i.actorId,
-        false,
-        undefined,
-        {},
-        { conPermisoPropio: true },
       )
       return {
         response: {

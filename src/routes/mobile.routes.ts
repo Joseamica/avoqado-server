@@ -148,9 +148,11 @@ import {
   checkCortesiaEnDescuento,
   checkCortesiaPermissionIfPresent,
   checkCuponPermissionIfPresent,
+  checkDescuentoDeMesa,
   checkDescuentoDelCliente,
   esVentaNuevaDeLaCola,
   exigirDescuentoDeCuenta,
+  recordarPinDeEditarOrden,
   traeDescuentoDelCliente,
 } from '../middlewares/cortesiaPidePermiso.middleware'
 import { parseCourtesyReviewPublicInput } from '../services/mobile/cortesia-pendiente.public'
@@ -3550,11 +3552,14 @@ router.post(
  * Body: { actualAmount: number (pesos), note?: string, staffName: string, sessionId?: string, localId?: string }
  * Con sessionId + localId (contrato v3, sin importes): reintento del mismo cierre → 200 { sessionId, status: 'CLOSED', closedAt,
  * reintento: true }; caja ya cerrada por otro → 409 CAJA_YA_CERRADA { corte: { sessionId, closedAt, cierreAutomatico } }.
+ * El 200 de reintento sale aunque ya no tenga `payments:create` (hz:211a4ce9:D4); el 409 y todo lo demás siguen pidiéndolo.
  */
 router.post(
   '/venues/:venueId/cash-drawer/close',
   authenticateTokenMiddleware,
-  checkPermission('payments:create'),
+  // hz:211a4ce9:D4 — si el permiso dice «no», el reintento de un cierre ya guardado (misma llave y caja) pasa a confirmarse: quitárselo
+  // a la cajera entre el envío y el reintento no convierte en «rechazado» un cierre que existe. Con el permiso, todo igual.
+  checkPermission('payments:create', { reintentoYaAplicado: cashDrawerMobileController.esCierreYaGuardado }),
   cashDrawerMobileController.closeSession,
 )
 
@@ -3621,13 +3626,15 @@ router.post(
   httpOperationGuard(true),
   checkFeatureAccess('TABLE_SERVICE'),
   checkPermission('orders:update'),
+  // D6 (apps viejas): guarda al gerente del PIN de «Editar órdenes»; si tiene los demás permisos, cubre cortesía, aprobación y descuento.
+  recordarPinDeEditarOrden,
   checkTableOwnership('order'),
   // D1 (hz:f34960c5:D1): un descuento de cuenta tipo cortesía (COMP) pide `orders:comp`, con PIN de gerente.
   checkCortesiaEnDescuento,
   // D4 (hz:f34960c5:D4): un % o fijo con «Requiere aprobación» pide `tpv-orders:discount`, con PIN de gerente.
   checkAprobacionDelDescuento,
-  // D6 · B (hz:1d10e3f9:D6): `discounts:apply` lo juzga el escritor con la ficha leída bajo el candado de la cuenta (el controlador
-  // pide el PIN y repite si falta), como su cola sin red y la TPV.
+  // D6 (hz:1d10e3f9:D6): `discounts:apply`, como su cola sin red y la TPV (salvo que la cortesía o la aprobación ya lo cubrieran).
+  checkDescuentoDeMesa,
   orderMobileController.applyOrderDiscount,
 )
 

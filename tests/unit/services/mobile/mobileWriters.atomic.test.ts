@@ -158,7 +158,7 @@ const MODELS = [
 const WRITES = ['create', 'createMany', 'update', 'updateMany', 'delete', 'deleteMany']
 
 const writers = {
-  applyDiscount: () => applyOrderDiscount('venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true }),
+  applyDiscount: () => applyOrderDiscount('venue', 'order', 'disc', 'staff'),
   removeDiscount: () => removeOrderDiscount('venue', 'order', 'od', 'staff'),
   split: () => splitOrderItems('venue', 'order', ['i1'], 'staff'),
   splitBySeat: () => splitOrderBySeat('venue', 'order', 'staff'),
@@ -453,7 +453,7 @@ describe('writer-specific fresh decisions', () => {
   it('applyDiscount caps against the locked subtotal/discount and reads the catalog rule on the tx', async () => {
     tx.order.findFirst.mockResolvedValue({ ...ORDER, subtotal: 150, discountAmount: 145 })
 
-    await applyOrderDiscount('venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true })
+    await applyOrderDiscount('venue', 'order', 'disc', 'staff')
 
     expect(tx.discount.findFirst).toHaveBeenCalledWith({ where: { id: 'disc', venueId: 'venue' } })
     // 10 % of 150 = 15, but only 150 − 145 = 5 is still discountable on the locked photo.
@@ -481,7 +481,7 @@ describe('writer-specific fresh decisions', () => {
       async ({ data }: any) => (creada = { id: 'od-new', createdAt: new Date(0), appliedToItemIds: [], ...data }),
     )
     tx.orderDiscount.findMany.mockImplementation(async () => (creada ? [creada] : []))
-    await applyOrderDiscount('venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true })
+    await applyOrderDiscount('venue', 'order', 'disc', 'staff')
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ amount: 5, reparto: { alcance: 'CUENTA', tope: 5 } })
     expect(tx.orderDiscount.update).toHaveBeenCalledWith({ where: { id: 'od-new' }, data: expect.objectContaining({ amount: 5 }) })
   })
@@ -492,7 +492,7 @@ describe('writer-specific fresh decisions', () => {
       async ({ data }: any) => (creada = { id: 'od-new', createdAt: new Date(0), appliedToItemIds: [], ...data }),
     )
     tx.orderDiscount.findMany.mockImplementation(async () => (creada ? [creada] : []))
-    await applyOrderDiscount('venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true })
+    await applyOrderDiscount('venue', 'order', 'disc', 'staff')
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ amount: 15 })
   })
   // Codex r1 (corrige el ruling anterior «tope 0 = sin tope»): un tope que no es nulo cuenta, incluido 0 — al aplicar y, viajando
@@ -518,7 +518,7 @@ describe('writer-specific fresh decisions', () => {
       async ({ data }: any) => (creada = { id: 'od-new', createdAt: new Date(0), appliedToItemIds: [], ...data }),
     )
     tx.orderDiscount.findMany.mockImplementation(async () => (creada ? [creada] : []))
-    await applyOrderDiscount('venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true })
+    await applyOrderDiscount('venue', 'order', 'disc', 'staff')
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ amount: 0, reparto: { alcance: 'CUENTA', tope: 0 } })
   })
 
@@ -529,9 +529,7 @@ describe('writer-specific fresh decisions', () => {
       { id: 'od-new', type: 'PERCENTAGE', value: 10, amount: 15, appliedToItemIds: [], reparto: null, createdAt: new Date(0) },
     ])
     tx.orderDiscount.update.mockRejectedValue(Object.assign(new Error('Transaction API error'), { code: 'P2028' }))
-    await expect(
-      applyOrderDiscount('venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true }),
-    ).rejects.toMatchObject({ code: 'P2028' })
+    await expect(applyOrderDiscount('venue', 'order', 'disc', 'staff')).rejects.toMatchObject({ code: 'P2028' })
     expect(tx.orderDiscount.update).toHaveBeenCalled()
     expect(tx.order.update).not.toHaveBeenCalled()
     expect(committed).toBe(false)

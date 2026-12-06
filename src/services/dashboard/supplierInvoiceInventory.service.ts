@@ -6,6 +6,7 @@ import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { applyItemReceiveStatusInTx } from './purchaseOrder.service'
+import { recalcularRecetasDeInsumosSinEsperar } from './costRecalculationTrigger.service'
 import { invoicePurchaseUnit } from './invoicePurchaseUnit'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { createSupplierInTx } from './supplier.service'
@@ -246,9 +247,10 @@ export async function confirmSupplierInvoiceInventory(
 ) {
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora de cada renglón
   // nace en cada intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
-  const { createdSupplier, asientos, ...result } = await withDeadlockRetry(
+  const { createdSupplier, asientos, insumos, ...result } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
+      const insumos = new Set<string>()
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrderInvoice" WHERE id = ${invoiceId} AND "venueId" = ${venueId} FOR UPDATE`)
       const review = await buildReview(tx, venueId, invoiceId, includeIeps)
       if (review.confirmationToken !== confirmationToken)
@@ -351,7 +353,7 @@ export async function confirmSupplierInvoiceInventory(
               },
             })
         }
-        return { purchaseOrderId: order.id, status: order.status, action: review.action, createdSupplier, asientos }
+        return { purchaseOrderId: order.id, status: order.status, action: review.action, createdSupplier, asientos, insumos }
       }
       const orderClaim = await tx.purchaseOrder.updateMany({
         where: {
@@ -379,6 +381,7 @@ export async function confirmSupplierInvoiceInventory(
           },
           staffId,
           asientos,
+          insumos,
         )
       }
       return {
@@ -387,11 +390,14 @@ export async function confirmSupplierInvoiceInventory(
         action: review.action,
         createdSupplier: null,
         asientos,
+        insumos,
       }
     },
     { etiqueta: 'confirmSupplierInvoiceInventory', timeout: 30000 },
   )
   asientos.forEach(asiento => void logAction(asiento))
+  // Las recetas de los insumos cuyo costo movió la factura, después del commit (hz:a66e7173:D10).
+  recalcularRecetasDeInsumosSinEsperar(venueId, [...insumos])
   if (createdSupplier) {
     void logAction({
       staffId,

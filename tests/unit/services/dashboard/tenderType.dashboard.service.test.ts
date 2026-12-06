@@ -344,6 +344,24 @@ describe('tenderType.dashboard.service', () => {
       await expect(resolveTenderForCharge(VENUE, 'tt-1', 2)).rejects.toThrow(/cambió/)
       expect(prismaMock.venueTenderTypeRevision.findFirst).not.toHaveBeenCalled()
     })
+
+    // hz:8ad87344:D2 (founder: «a»): esconderlo del punto de venta no sube la revisión, así que un POS con la lista vieja
+    // lo seguía registrando. Online se rechaza igual que uno apagado; el panel no pasa por aquí.
+    it('tender ESCONDIDO del punto de venta se rechaza online, aunque su revisión sea la vigente', async () => {
+      prismaMock.venueTenderType.findFirst.mockResolvedValue({
+        id: 'tt-1',
+        baseMethod: 'OTHER',
+        active: true,
+        showOnPos: false,
+        revision: 2,
+        name: 'Transferencia',
+      } as any)
+
+      await expect(resolveTenderForCharge(VENUE, 'tt-1', 2)).rejects.toThrow(
+        'El tipo de pago "Transferencia" ya no está disponible en el punto de venta. Refresca los tipos de pago y elige otro.',
+      )
+      expect(prismaMock.venueTenderTypeRevision.findFirst).not.toHaveBeenCalled()
+    })
   })
 
   describe('resolveTenderForCharge — modo REPLAY (la venta sin red YA ocurrió)', () => {
@@ -379,6 +397,20 @@ describe('tenderType.dashboard.service', () => {
         id: 'tt-1',
         baseMethod: 'OTHER',
         active: false,
+        revision: 1,
+        name: 'TEST',
+      } as any)
+      prismaMock.venueTenderTypeRevision.findFirst.mockResolvedValue(revVieja as any)
+
+      await expect(resolveTenderForCharge(VENUE, 'tt-1', 1, undefined, 'replay')).resolves.toMatchObject({ tenderLabel: 'TEST' })
+    })
+
+    it('honra la venta aunque el tipo se haya ESCONDIDO del punto de venta después de cobrar', async () => {
+      prismaMock.venueTenderType.findFirst.mockResolvedValue({
+        id: 'tt-1',
+        baseMethod: 'OTHER',
+        active: true,
+        showOnPos: false,
         revision: 1,
         name: 'TEST',
       } as any)
@@ -490,7 +522,7 @@ describe('tenderType.dashboard.service — tender de sistema «Tarjeta de regalo
     await expect(resolveTenderForCharge(VENUE, 'tt-1', 2)).resolves.toMatchObject({ tenderTypeId: 'tt-1', method: 'OTHER' })
     expect(prismaMock.venueTenderType.findFirst).toHaveBeenCalledWith({
       where: { id: 'tt-1', venueId: VENUE },
-      select: { id: true, baseMethod: true, active: true, revision: true, name: true, systemKind: true },
+      select: { id: true, baseMethod: true, active: true, showOnPos: true, revision: true, name: true, systemKind: true },
     })
   })
 })

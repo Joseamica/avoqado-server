@@ -218,6 +218,7 @@ describe('regresiones: orden y recepción existentes', () => {
       expect.objectContaining({ receiveStatus: 'RECEIVED', quantityReceived: 3 }),
       'staff',
       expect.any(Array), // los asientos de la bitácora, que se escriben al confirmar (Codex D14 r6)
+      expect.any(Set), // los insumos cuyo costo se movió: sus recetas se recalculan al confirmar (hz:a66e7173:D10)
     )
     expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
   })

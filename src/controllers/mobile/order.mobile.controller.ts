@@ -29,7 +29,9 @@ import {
   aprobacionDelDescuento,
   conCortesiaSiRegala,
   conPermisoDelDescuentoDeCuenta,
+  descuentoDeCuentaDelRequest,
   type DescuentoDeCuentaDelRequest,
+  pinDeLaCortesia,
   tieneCortesiaAutorizada,
   tieneDescuentoConPermisoPropio,
   traeAjusteDePrecio,
@@ -1105,9 +1107,14 @@ async function puedeCambiarClienteEnVentaCobrada(req: Request): Promise<boolean>
  * TABLE_SERVICE — applies an ORDER-scope catalog discount to the open check.
  * Body: { discountId: string, reason?: string, reasonComment?: string } (motivo opcional, encargo f998c8: nunca rechaza)
  */
-/** D6 · B: lo que la mesa sabe de `discounts:apply` para que el escritor juzgue (`conPermisoDelDescuentoDeCuenta`). */
-const delDescuentoDeMesa = (cuenta: DescuentoDeCuentaDelRequest): { autorizadoPor?: string; conPermisoPropio?: boolean } =>
-  cuenta.autorizadoPor ? { autorizadoPor: cuenta.autorizadoPor } : cuenta.conPermisoPropio ? { conPermisoPropio: true } : {}
+/**
+ * D6: el gerente cuyo PIN dio `discounts:apply` en una mesa (`checkDescuentoDeMesa`), para la fila. Si el descuento es la cortesía
+ * que ya autorizó un PIN (`orders:comp`), ese gerente (Codex un-pin r2 #2: si no, la cortesía quedaba sin autorizador).
+ */
+const delGerenteDeMesa = (req: Request): { autorizadoPor?: string } => {
+  const autorizadoPor = descuentoDeCuentaDelRequest(req)?.autorizadoPor ?? pinDeLaCortesia(req)
+  return autorizadoPor ? { autorizadoPor } : {}
+}
 
 export const applyOrderDiscount = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -1119,19 +1126,16 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
     }
     const operation = parseHttpOperation(req.body)
     if (!operation) {
-      const result = await conPermisoDelDescuentoDeCuenta(req, res, true, cuenta =>
-        orderMobileService.applyOrderDiscount(
-          venueId,
-          orderId,
-          discountId,
-          staffId,
-          tieneCortesiaAutorizada(req),
-          aprobacionDelDescuento(req),
-          motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
-          delDescuentoDeMesa(cuenta),
-        ),
+      const result = await orderMobileService.applyOrderDiscount(
+        venueId,
+        orderId,
+        discountId,
+        staffId,
+        tieneCortesiaAutorizada(req),
+        aprobacionDelDescuento(req),
+        motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
+        delGerenteDeMesa(req),
       )
-      if (result === undefined) return
       return res.json({ success: true, data: result })
     }
     if (!staffId) throw new UnauthorizedError('Autenticación requerida')
@@ -1139,36 +1143,31 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
     if (!parsed.success || parsed.data.action !== 'applyOrderDiscount')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
     const manifest = parsed.data
-    // D6 · B: el escritor juzga `discounts:apply` dentro de la operación; su 403 no se guarda en el recibo (sólo los rechazos de
-    // dominio), así que repetirla con el PIN del gerente es seguro.
-    const reply = await conPermisoDelDescuentoDeCuenta(req, res, true, cuenta =>
-      executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-        const r = await orderMobileService.applyOrderDiscountInTransaction(
-          tx,
-          venueId,
-          orderId,
-          manifest.refs.discountId,
-          staffId,
-          tieneCortesiaAutorizada(req),
-          aprobacionDelDescuento(req),
-          motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
-          delDescuentoDeMesa(cuenta),
-        )
-        const auditData = { discountId: manifest.refs.discountId, name: r.row.name, amount: Number(r.row.amount) }
-        return {
-          audit: auditData,
-          response: {
-            status: 200,
-            body: { success: true, data: { orderDiscountId: r.row.id, name: r.row.name, amount: Number(r.row.amount), ...r.totals } },
-          },
-          affectedRefs: [
-            { kind: 'Order', id: orderId },
-            { kind: 'OrderDiscount', id: r.row.id },
-          ],
-        }
-      }),
-    )
-    if (reply === undefined) return
+    const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
+      const r = await orderMobileService.applyOrderDiscountInTransaction(
+        tx,
+        venueId,
+        orderId,
+        manifest.refs.discountId,
+        staffId,
+        tieneCortesiaAutorizada(req),
+        aprobacionDelDescuento(req),
+        motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
+        delGerenteDeMesa(req),
+      )
+      const auditData = { discountId: manifest.refs.discountId, name: r.row.name, amount: Number(r.row.amount) }
+      return {
+        audit: auditData,
+        response: {
+          status: 200,
+          body: { success: true, data: { orderDiscountId: r.row.id, name: r.row.name, amount: Number(r.row.amount), ...r.totals } },
+        },
+        affectedRefs: [
+          { kind: 'Order', id: orderId },
+          { kind: 'OrderDiscount', id: r.row.id },
+        ],
+      }
+    })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
     if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
       void logAction({ action: 'ORDER_DISCOUNT_APPLIED', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })

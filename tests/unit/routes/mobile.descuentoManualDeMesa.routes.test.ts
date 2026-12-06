@@ -44,14 +44,20 @@ describe('7133e3 · POST /mobile/.../orders/:orderId/discounts/manual', () => {
     expect(permisoDe(capas(mobileRouter, 'post', '/venues/:venueId/orders/:orderId/discounts'))).toBe('orders:update')
   })
 
-  it('D6 · B: el descuento del catálogo de la mesa NO lleva discounts:apply fijo en la ruta: lo juzga el escritor con la ficha', () => {
-    // El escritor (`applyOrderDiscountInTransaction`) lo exige bajo el candado de la cuenta y el controlador pide el PIN y repite
-    // (`conPermisoDelDescuentoDeCuenta`); así la cortesía y la aprobación sólo cubren lo que de verdad son (Codex r3 #6, r4 #4).
+  it('D6: el descuento del catálogo de la mesa pide también discounts:apply, después de cortesía y aprobación', () => {
     const handlers = capas(mobileRouter, 'post', '/venues/:venueId/orders/:orderId/discounts')!
-    expect(handlers.map(h => h?.requiredPermission).filter(Boolean)).toEqual(['orders:update'])
+    const permisos = handlers.map(h => h?.requiredPermission).filter(Boolean)
+    expect(permisos).toEqual(['orders:update', 'discounts:apply'])
     const nombres = handlers.map(h => h?.name)
-    expect(nombres).toContain('checkAprobacionDelDescuento')
-    expect(nombres[nombres.length - 1]).toBe('applyOrderDiscount')
+    expect(nombres.indexOf('checkAprobacionDelDescuento')).toBeLessThan(
+      handlers.findIndex(h => h?.requiredPermission === 'discounts:apply'),
+    )
+  })
+
+  it('apps viejas (D6): recuerda al gerente del PIN de «Editar órdenes» JUSTO después de ese check, antes de cortesía y aprobación', () => {
+    const handlers = capas(mobileRouter, 'post', '/venues/:venueId/orders/:orderId/discounts')!
+    const editar = handlers.findIndex(h => h?.requiredPermission === 'orders:update')
+    expect(handlers[editar + 1]?.name).toBe('recordarPinDeEditarOrden')
   })
 
   it('la forma: % o fijo, mayor a cero, % hasta 100 y llave uuid obligatoria; mensajes en español', () => {

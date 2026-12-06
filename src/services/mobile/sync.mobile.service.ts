@@ -2248,8 +2248,7 @@ async function applyOrderMutation(
         // Encargo f998c8: el motivo viaja en el payload (opcional; uno viejo no lo trae y entra «Sin motivo», nunca REJECTED).
         motivoDelDescuento(p.reason, p.reasonComment),
         // D19 (encargo 01765a): la mesa ya dio el descuento sin red; si el tope se llenó mientras tanto, no se rechaza (el uso cuenta).
-        // D6 · B: `conPermisoPropio`: la puerta de la cola ya exigió `discounts:apply` a quien lo encoló (`requiredPermissionForIntent`).
-        { enLaCola: true, conPermisoPropio: true },
+        { enLaCola: true },
       )
       break
     }

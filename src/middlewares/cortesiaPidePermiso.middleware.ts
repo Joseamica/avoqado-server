@@ -3,6 +3,7 @@ import { NextFunction, Request, Response } from 'express'
 import { DescuentoDeCuentaSinPermisoError, ForbiddenError, RegaloSinPermisoError } from '../errors/AppError'
 import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../services/shared/descuentoDelCliente.service'
 import prisma from '../utils/prismaClient'
+import { gerenteDelPinPuede } from '../services/mobile/permission-override.mobile.service'
 import { checkPermission } from './checkPermission.middleware'
 import { tienePermisoEnVenue } from './permissionFlag.middleware'
 
@@ -132,6 +133,38 @@ export async function conPermisoDelDescuentoDeCuenta<T>(
   return operacion(cuenta)
 }
 
+/**
+ * D6: el descuento del catálogo de una MESA (`POST /mobile/.../orders/:orderId/discounts`) pide `discounts:apply`, como su cola sin
+ * red (`APPLY_DISCOUNT`), la TPV y el manual de Mesas. Si ESE mismo descuento ya pasó por la cortesía (`orders:comp`) o por la
+ * aprobación (`tpv-orders:discount`, que incluye `discounts:apply`), no se pide un segundo PIN. Se resuelve al llegar la petición
+ * (la prueba de cableado prohíbe un `checkPermission('discounts:apply')` fijo en este router).
+ */
+export const checkDescuentoDeMesa = Object.assign(
+  async (req: Request, res: Response, next: NextFunction) => {
+    descuentosDeCuenta.delete(req)
+    if (aprobacionDelDescuento(req)) return next()
+    const venueId = req.params.venueId
+    const userId = req.authContext?.userId
+    // Codex r4 #4: la cortesía sólo cubre lo que de verdad regala: el del catálogo por id si ESE es COMP (el escritor aplica el del
+    // id aunque el cuerpo diga `type: COMP`); sin id, el manual `type: COMP`.
+    try {
+      const discountId = req.body?.discountId
+      const regala =
+        typeof discountId === 'string' && discountId.length > 0
+          ? await traeDescuentoDeCortesia(venueId, { orderDiscountId: discountId }, [])
+          : req.body?.type === DiscountType.COMP
+      if (regala && tieneCortesiaAutorizada(req)) return next()
+    } catch (error) {
+      return next(error)
+    }
+    // Codex r1 #12: el gerente del PIN queda como autorizador de la fila (`descuentoDeCuentaDelRequest`).
+    return exigirConPin(req, res, next, 'discounts:apply', porPin => {
+      if (porPin && venueId && userId) descuentosDeCuenta.set(req, { venueId, userId, autorizadoPor: porPin })
+    })
+  },
+  { requiredPermission: 'discounts:apply' },
+)
+
 /** El nombre del 403, con la misma prioridad que la venta: el que manda la caja o el del cliente del negocio. */
 async function nombreDelCliente(venueId: string | undefined, body: any): Promise<string | null> {
   if (typeof body?.customerName === 'string' && body.customerName.trim()) return body.customerName
@@ -223,12 +256,53 @@ function exigirCortesia(req: Request, res: Response, next: NextFunction) {
   })
 }
 
+const pinesDeEditarOrden = new WeakMap<Request, { venueId: string; userId: string; porPin: string }>()
+
+/**
+ * Apps viejas en Mesas (D6, 5-dic): va JUSTO después de `checkPermission('orders:update')` y guarda al gerente cuyo PIN gastó ESE
+ * check (nada antes gasta PIN). Así `exigirConPin` sabe que el PIN es el de «Editar órdenes» de esta petición, y no el de la cortesía
+ * o la aprobación que se gasten después (Codex un-pin r1 #1).
+ */
+export const recordarPinDeEditarOrden = (req: Request, _res: Response, next: NextFunction) => {
+  pinesDeEditarOrden.delete(req)
+  const porPin = (req as any).authContext?.overrideAuthorizedBy as string | undefined
+  const venueId = req.params.venueId
+  const userId = req.authContext?.userId
+  if (porPin && venueId && userId) pinesDeEditarOrden.set(req, { venueId, userId, porPin })
+  next()
+}
+
+function pinDeEditarOrden(req: Request): string | undefined {
+  const guardado = pinesDeEditarOrden.get(req)
+  return guardado && guardado.venueId === req.params.venueId && guardado.userId === req.authContext?.userId ? guardado.porPin : undefined
+}
+
 /**
  * `checkPermission(permiso)` y, si pasa, `alPasar` con el gerente cuyo PIN gastó ESTE check (`undefined` = el permiso es propio).
  * D4 (Codex r2 #3): antes se comparaba `overrideAuthorizedBy` con el de antes; si el MISMO gerente autorizaba cortesía y descuento,
  * el segundo check no veía su PIN. Ahora se vacía antes del check y, si éste no gastó ninguno, se deja el de antes.
  */
-function exigirConPin(req: Request, res: Response, next: NextFunction, permiso: string, alPasar: (porPin: string | undefined) => void) {
+async function exigirConPin(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+  permiso: string,
+  alPasar: (porPin: string | undefined) => void,
+) {
+  // Apps viejas en Mesas (D6, 5-dic): ANDROID ≤ 2.25.70, WINDOWS e iOS 1.15.12 piden UN PIN, el de «Editar órdenes», y reintentan
+  // una sola vez. Si el gerente de ESE PIN (guardado por `recordarPinDeEditarOrden`) también tiene `permiso`, lo cubre. Sólo sin el
+  // permiso propio: con él no hay autorizador que anotar. Nunca el PIN de otra guardia (Codex un-pin r1 #1).
+  const pinDeEditar = pinDeEditarOrden(req)
+  if (pinDeEditar) {
+    try {
+      if (!(await tienePermisoEnVenue(req, permiso)) && (await gerenteDelPinPuede(req.params.venueId, pinDeEditar, permiso))) {
+        alPasar(pinDeEditar)
+        return next()
+      }
+    } catch (error) {
+      return next(error)
+    }
+  }
   const auth = (req as any).authContext as { overrideAuthorizedBy?: string } | undefined
   const pinAntes = auth?.overrideAuthorizedBy
   if (auth) auth.overrideAuthorizedBy = undefined

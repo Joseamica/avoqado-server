@@ -3538,10 +3538,9 @@ export async function applyOrderDiscountInTransaction(
   motivo: MotivoDeDescuento = {},
   /**
    * D19 (encargo 01765a): `enLaCola` = lo reproduce la cola sin red (APPLY_DISCOUNT): la mesa ya lo dio, el tope no lo rechaza.
-   * D6 · B (hz:1d10e3f9:D6): `conPermisoPropio` = la sesión tiene `discounts:apply` (el controlador; la cola, por su puerta);
-   * `autorizadoPor` = el gerente cuyo PIN por encabezado lo dio a quien no lo tiene (queda como autorizador). Falla cerrado.
+   * D6 (hz:1d10e3f9:D6): `autorizadoPor` = el gerente cuyo PIN dio `discounts:apply` a quien no lo tiene (queda como autorizador).
    */
-  opciones: { enLaCola?: boolean; autorizadoPor?: string; conPermisoPropio?: boolean } = {},
+  opciones: { enLaCola?: boolean; autorizadoPor?: string } = {},
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
 
@@ -3671,13 +3670,6 @@ export async function applyOrderDiscountInTransaction(
       (await tx.orderDiscount.count({ where: { orderId, discountId } })) >
         (await tx.orderDiscount.count({ where: { orderId, discountId, reparto: { path: ['deValeV7'], equals: true } } })))
   if (yaAplicado) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta')
-  // 🔴 D6 · B (hz:1d10e3f9:D6, «el escritor es el único juez»): un descuento ordinario pide `discounts:apply` AQUÍ, con la ficha leída
-  // bajo el candado de la cuenta: la cortesía sólo cubre uno que de verdad es COMP (Codex r4 #4) y la aprobación de D4 sólo uno que de
-  // verdad la pide (Codex r3 #6). Sin el permiso de la sesión ni el PIN por encabezado, el controlador contesta el 403 con teclado y
-  // repite (`conPermisoDelDescuentoDeCuenta`); la cola llega con la puerta de `discounts:apply` ya pasada.
-  if (discount.type !== 'COMP' && !(pideAprobacion && aprobacion) && !opciones.conPermisoPropio && !opciones.autorizadoPor) {
-    throw new DescuentoDeCuentaSinPermisoError()
-  }
 
   const subtotal = Number(order.subtotal)
   const value = Number(discount.value)
@@ -3752,7 +3744,7 @@ export async function applyOrderDiscount(
   puedeRegalar = false,
   aprobacion?: { porPin?: string },
   motivo: MotivoDeDescuento = {},
-  opciones: { enLaCola?: boolean; autorizadoPor?: string; conPermisoPropio?: boolean } = {},
+  opciones: { enLaCola?: boolean; autorizadoPor?: string } = {},
 ) {
   const resultado = await withDeadlockRetry(
     tx => applyOrderDiscountInTransaction(tx, venueId, orderId, discountId, staffId, puedeRegalar, aprobacion, motivo, opciones),
