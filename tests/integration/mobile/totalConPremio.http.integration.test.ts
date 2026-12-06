@@ -588,7 +588,8 @@ describe('D7 v13 · caja = SERVIDOR y el precio que sube', () => {
           catalogAt,
           displayedModifierPrices: { [vainilla]: 100 },
         },
-        { productId: panId, quantity: 1, externalId: 'linea-pan', discountId: panDelDia20 },
+        // r13: el pan también con su hora del catálogo, como lo manda ANDROID (sin ella, la caja no manda el total).
+        { productId: panId, quantity: 1, externalId: 'linea-pan', discountId: panDelDia20, displayedUnitPrice: 6000, catalogAt },
       ],
       stampRewardId: premio,
       stampRewardAware: true,
