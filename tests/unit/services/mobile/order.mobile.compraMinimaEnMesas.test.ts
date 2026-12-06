@@ -97,9 +97,11 @@ function aplicar(
     orderItem: { findMany: jest.fn().mockResolvedValue(cuenta.renglones) },
     discount: { findFirst: jest.fn().mockResolvedValue(descuento) },
     orderDiscount: {
-      findFirst: jest.fn().mockResolvedValue(cuenta.yaAplicado ? { id: 'od-0', reparto: null } : null),
+      // Sin `id`: «ya está aplicado». Con el `id` de la fila nueva: su importe releído tras el recálculo (D18).
+      findFirst: jest.fn(async ({ where }: any) =>
+        where.id ? { amount: create.mock.calls[0]?.[0].data.amount ?? 0 } : cuenta.yaAplicado ? { id: 'od-0', reparto: null } : null,
+      ),
       findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn(async () => ({ amount: create.mock.calls[0]?.[0].data.amount ?? 0 })),
       count: jest.fn().mockResolvedValue(0),
       create,
     },
@@ -225,7 +227,7 @@ describe('D16 · compra mínima del catálogo en Mesas', () => {
       renglones: [renglon(600)],
       puestosAlRecalcular: 10,
     })
-    tx.orderDiscount.findUnique.mockResolvedValue({ amount: 70 })
+    tx.orderDiscount.findFirst.mockImplementation(async ({ where }: any) => (where.id ? { amount: 70 } : null))
     await promesa
   })
 
@@ -243,13 +245,13 @@ describe('D16 · compra mínima del catálogo en Mesas', () => {
     await expect(promesa).rejects.not.toMatchObject({ code: 'DESCUENTO_COMPRA_MINIMA' })
   })
 
-  it('🔴 Codex r1 #4: descuentos mayores que los productos no hacen negativa la base (mínimo $0 se aplica)', async () => {
-    const { promesa, create } = aplicar(catalogo({ minPurchaseAmount: new Prisma.Decimal(0) }), {
+  it('🔴 Codex r1 #4: descuentos mayores que los productos no hacen negativa la base (con mínimo $0 no dice «compra mínima»)', async () => {
+    const { promesa } = aplicar(catalogo({ minPurchaseAmount: new Prisma.Decimal(0) }), {
       renglones: [renglon(200)],
       descuentosPuestos: 300,
     })
-    await promesa
-    expect(create).toHaveBeenCalledTimes(1)
+    // D18: la fila no rebaja nada (ya está todo cubierto) y lo dice D18; el mínimo de $0 nunca falla por una base negativa.
+    await expect(promesa).rejects.toMatchObject({ code: 'DESCUENTO_SIN_IMPORTE' })
   })
 
   it('justo en el mínimo ($500) se aplica y gasta un uso', async () => {

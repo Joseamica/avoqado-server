@@ -3496,8 +3496,9 @@ export async function applyOrderDiscountInTransaction(
   /**
    * D19 (encargo 01765a): `enLaCola` = lo reproduce la cola sin red (APPLY_DISCOUNT): la mesa ya lo dio, el tope no lo rechaza.
    * D6 (hz:1d10e3f9:D6): `autorizadoPor` = el gerente cuyo PIN dio `discounts:apply` a quien no lo tiene (queda como autorizador).
+   * D17 (hz:a3cf9914:D17): `horaDelToque` = cuándo lo dio la mesa sin red (sólo con `enLaCola`): el vencimiento se mide ahí, como Mostrador.
    */
-  opciones: { enLaCola?: boolean; autorizadoPor?: string } = {},
+  opciones: { enLaCola?: boolean; autorizadoPor?: string; horaDelToque?: Date } = {},
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
 
@@ -3623,7 +3624,13 @@ export async function applyOrderDiscountInTransaction(
         (await tx.orderDiscount.count({ where: { orderId, discountId, reparto: { path: ['deValeV7'], equals: true } } })))
   if (yaAplicado) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta')
 
-  validateDiscountActive(discount, { enLaCola: opciones.enLaCola })
+  // D17 (hz:a3cf9914:D17): lo que la mesa dio sin red se mide a la hora del toque; vencer mientras subía ya no lo rechaza.
+  // D17 + Codex r2 #2: de la cola entra si estaba vigente al TOCARLO o si lo está ahora (lo que hoy entra sigue entrando). Si no estaba
+  // vigente al tocarlo (empezó después o ya había vencido), se mide todo a la hora de proceso, como siempre.
+  const toque = opciones.enLaCola ? opciones.horaDelToque : undefined
+  const vigenteAlTocar =
+    !!toque && (!discount.validFrom || discount.validFrom <= toque) && (!discount.validUntil || discount.validUntil >= toque)
+  validateDiscountActive(discount, { horaDeLaVenta: vigenteAlTocar ? toque : undefined, enLaCola: opciones.enLaCola })
   // D1 (hz:f34960c5:D1): el tipo se lee bajo el candado; regalar la cuenta pide el permiso de cortesía, como `/comp` y D14.
   if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
   // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
@@ -3695,6 +3702,25 @@ export async function applyOrderDiscountInTransaction(
   })
 
   const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
+  // Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo tras el recálculo, como el manual (el recálculo ordena por
+  // `createdAt`, la hora del ALTA de cada fila —medido: no la del inicio de su transacción—, y recorta primero la más nueva).
+  const final = (await tx.orderDiscount.findFirst({ where: { id: row.id, orderId }, select: { amount: true } }))?.amount ?? row.amount
+  // 🔴 D18 (hz:a3cf9914:D18): un descuento que no rebaja nada no gasta el uso. Lo decide el recálculo REAL, en esta misma tx (un % de
+  // cuenta deja fuera los combos, las promociones y lo ya regalado): si la fila quedó en $0 se deshace TODO, también el uso, y la caja
+  // recibe el motivo. Antes la caja decía «Descuento aplicado», la cuenta seguía igual y un «primeros N» perdía un uso. Codex r3 #1:
+  // sin cálculo previo (una fila «virtual» no siempre cae en el lugar de la real y rechazaba descuentos que sí rebajaban).
+  // Codex r4 #2: el motivo también sale del recálculo real, no de lo leído antes (si el dueño movió un platillo a la mitad, otro
+  // descuento pudo cubrir lo que quedaba). Codex r4-r7: el aviso NO adivina la causa (cuatro rondas la adivinaron mal en algún caso:
+  // un % de 0.004, un tope de $0, un fijo que nace en $0). Dice sólo lo que siempre es cierto; las causas posibles
+  // (combos o promociones con un %, valor o tope en 0, otro descuento que ya cubre) las explica la guía del soporte.
+  if (aCentavos(final) <= 0) {
+    throw new BadRequestError(
+      aCentavos(totals.discountAmount) >= aCentavos(totals.subtotal)
+        ? 'La cuenta ya no tiene nada por descontar'
+        : `El descuento "${discount.name}" no rebaja nada en esta cuenta, así que no se aplicó`,
+      'DESCUENTO_SIN_IMPORTE',
+    )
+  }
   // D16 (hz:a3cf9914:D16): la «Compra mínima» del catálogo vale en Mesas para todo tipo (cortesía incluida). Parada de Codex r4, rumbo A:
   // se compara con la cuenta que el SERVIDOR acaba de guardar, no con una calculada aparte. La base es lo que queda de los productos
   // sin ESTE descuento (su importe ya re-derivado): el combo a su precio, menos los descuentos ya puestos (de cuenta, dirigidos, el
@@ -3705,8 +3731,7 @@ export async function applyOrderDiscountInTransaction(
   // no se rechaza, como el tope de usos. El aviso dice en cuánto va la cuenta (QA en la D3: con otro descuento puesto, el «Subtotal» de
   // la pantalla ya llega al mínimo y el mesero no sabría por qué).
   if (!opciones.enLaCola && discount.minPurchaseAmount != null) {
-    const propia = await tx.orderDiscount.findUnique({ where: { id: row.id }, select: { amount: true } })
-    const yaDescontado = Math.max(0, aCentavos(totals.discountAmount) - aCentavos(propia?.amount ?? row.amount))
+    const yaDescontado = Math.max(0, aCentavos(totals.discountAmount) - aCentavos(final))
     const baseDelMinimo = Math.max(0, aCentavos(totals.subtotal) - yaDescontado)
     if (baseDelMinimo < aCentavos(discount.minPurchaseAmount)) {
       const vaEn = `${yaDescontado > 0 ? 'con los descuentos ya puestos, ' : ''}la cuenta va en $${(baseDelMinimo / 100).toFixed(2)}`
@@ -3716,7 +3741,7 @@ export async function applyOrderDiscountInTransaction(
       )
     }
   }
-  return { row, totals }
+  return { row: { ...row, amount: final }, totals }
 }
 
 export async function applyOrderDiscount(
@@ -3727,7 +3752,7 @@ export async function applyOrderDiscount(
   puedeRegalar = false,
   aprobacion?: { porPin?: string },
   motivo: MotivoDeDescuento = {},
-  opciones: { enLaCola?: boolean; autorizadoPor?: string } = {},
+  opciones: { enLaCola?: boolean; autorizadoPor?: string; horaDelToque?: Date } = {},
 ) {
   const resultado = await withDeadlockRetry(
     tx => applyOrderDiscountInTransaction(tx, venueId, orderId, discountId, staffId, puedeRegalar, aprobacion, motivo, opciones),
