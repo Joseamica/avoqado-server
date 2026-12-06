@@ -1215,7 +1215,7 @@ describe('reservation availability controller boundaries', () => {
       body: { startsAt, endsAt, duration: 60, partySize: 1, productId: 'product-1' },
     })
 
-    it('409 genérico de reintentos agotados → 409 APPOINTMENT_BUSY_RETRY con un texto que no dice «horario ocupado»', async () => {
+    it('409 genérico de reintentos agotados → 503 APPOINTMENT_BUSY_RETRY (la página vieja no lo lee como «horario ocupado»)', async () => {
       preparar()
       jest
         .spyOn(reservationService, 'createReservation')
@@ -1226,7 +1226,7 @@ describe('reservation availability controller boundaries', () => {
 
       expect(next).toHaveBeenCalledWith(
         expect.objectContaining({
-          statusCode: 409,
+          statusCode: 503,
           code: 'APPOINTMENT_BUSY_RETRY',
           message: 'Había mucho movimiento al guardar tu cita y no se guardó. Vuelve a tocar «Reservar cita».',
         }),

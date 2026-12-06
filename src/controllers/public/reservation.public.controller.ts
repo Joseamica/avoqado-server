@@ -7,7 +7,7 @@ import { countAppointmentOccupancy, effectiveAppointmentPacing } from '../../ser
 import { getReservationSettings, isStaffAware, type OperatingHours } from '../../services/dashboard/reservationSettings.service'
 import { mergeReservationBranding } from '../../services/dashboard/reservationBranding.service'
 import { checkExternalBusyBlock } from '../../services/reservation/external-busy-block.service'
-import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError, UnauthorizedError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ReservationStatus } from '@prisma/client'
@@ -1418,7 +1418,9 @@ export async function createReservation(req: Request, res: Response, next: NextF
       )
     } catch (error) {
       if (esConflictoPersistente(error)) {
-        throw new ConflictError(
+        // 503 y no 409 (Codex D2 r6 #1): la página vieja lee todo 409 de cita como «horario ocupado» y suelta el apartado; un 503
+        // lo enseña como error y deja el formulario. La página nueva lo reconoce por el código.
+        throw new ServiceUnavailableError(
           'Había mucho movimiento al guardar tu cita y no se guardó. Vuelve a tocar «Reservar cita».',
           'APPOINTMENT_BUSY_RETRY',
         )
