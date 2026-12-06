@@ -31,6 +31,7 @@ import {
   descuentoDeCuentaDelRequest,
   pinDeLaCortesia,
   tieneCortesiaAutorizada,
+  pasoSoloPorCortesia,
   tieneDescuentoConPermisoPropio,
   traeAjusteDePrecio,
 } from '@/middlewares/cortesiaPidePermiso.middleware'
@@ -1114,9 +1115,9 @@ async function puedeCambiarClienteEnVentaCobrada(req: Request): Promise<boolean>
  * D6: el gerente cuyo PIN dio `discounts:apply` en una mesa (`checkDescuentoDeMesa`), para la fila. Si el descuento es la cortesía
  * que ya autorizó un PIN (`orders:comp`), ese gerente (Codex un-pin r2 #2: si no, la cortesía quedaba sin autorizador).
  */
-const delGerenteDeMesa = (req: Request): { autorizadoPor?: string } => {
+const delGerenteDeMesa = (req: Request): { autorizadoPor?: string; soloCortesia?: true } => {
   const autorizadoPor = descuentoDeCuentaDelRequest(req)?.autorizadoPor ?? pinDeLaCortesia(req)
-  return autorizadoPor ? { autorizadoPor } : {}
+  return { ...(autorizadoPor ? { autorizadoPor } : {}), ...(pasoSoloPorCortesia(req) ? { soloCortesia: true as const } : {}) }
 }
 
 export const applyOrderDiscount = async (req: Request, res: Response, next: NextFunction) => {

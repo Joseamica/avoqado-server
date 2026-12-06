@@ -3501,8 +3501,9 @@ export async function applyOrderDiscountInTransaction(
   /**
    * D19 (encargo 01765a): `enLaCola` = lo reproduce la cola sin red (APPLY_DISCOUNT): la mesa ya lo dio, el tope no lo rechaza.
    * D6 (hz:1d10e3f9:D6): `autorizadoPor` = el gerente cuyo PIN dio `discounts:apply` a quien no lo tiene (queda como autorizador).
+   * D13 (Codex código-b r4 #1): `soloCortesia` = la ruta lo dejó pasar sólo por el permiso de cortesía, sin `discounts:apply`.
    */
-  opciones: { enLaCola?: boolean; autorizadoPor?: string } = {},
+  opciones: { enLaCola?: boolean; autorizadoPor?: string; soloCortesia?: boolean } = {},
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
 
@@ -3618,6 +3619,10 @@ export async function applyOrderDiscountInTransaction(
   validateDiscountActive(discount, { enLaCola: opciones.enLaCola })
   // D1 (hz:f34960c5:D1): el tipo se lee bajo el candado; regalar la cuenta pide el permiso de cortesía, como `/comp` y D14.
   if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
+  // D13 (Codex código-b r4 #1): la ruta lo dejó pasar porque era cortesía; si el DUEÑO lo cambió a un % o fijo en ese instante, el permiso
+  // que se revisó no cubre esta rebaja. Se rechaza; al volver a tocar, la ruta pide el permiso que toca.
+  if (opciones.soloCortesia && discount.type !== 'COMP')
+    throw new ForbiddenError('El descuento cambió mientras lo aplicabas: vuelve a intentarlo', 'PERMISSION_DENIED')
   // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
   const pideAprobacion = pideAprobacionDeGerente(discount)
   if (pideAprobacion && !aprobacion) throw sinAprobacionDelDescuento()

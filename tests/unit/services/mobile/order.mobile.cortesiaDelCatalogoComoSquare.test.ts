@@ -92,7 +92,11 @@ function cuenta(descuento: Record<string, unknown>, orden: { subtotal?: number; 
 
 const aplicar = (
   tx: any,
-  o: { puedeRegalar?: boolean; aprobacion?: { porPin?: string }; opciones?: { enLaCola?: boolean; autorizadoPor?: string } } = {},
+  o: {
+    puedeRegalar?: boolean
+    aprobacion?: { porPin?: string }
+    opciones?: { enLaCola?: boolean; autorizadoPor?: string; soloCortesia?: boolean }
+  } = {},
 ) => applyOrderDiscountInTransaction(tx, 'v1', 'o1', 'desc-1', 'staff-1', o.puedeRegalar ?? true, o.aprobacion, {}, o.opciones ?? {})
 
 beforeEach(() => {
@@ -148,6 +152,19 @@ describe('D13-B · cortesía del catálogo SIN tope = «Cortesía en la cuenta»
     await aplicar(tx)
     expect(tomarDescuento).toHaveBeenCalledWith(tx, 'v1', 'desc-1')
     expect(tomarDescuento.mock.invocationCallOrder[0]).toBeLessThan((tx.discount.findFirst as jest.Mock).mock.invocationCallOrder[0])
+  })
+
+  it('🔴 Codex código-b r4 #1: la ruta lo dejó pasar SÓLO por el permiso de cortesía y bajo el candado ya es un 30 % ⇒ 403, nada cambia', async () => {
+    const { tx, create } = cuenta(catalogo({ type: 'PERCENTAGE', value: new Prisma.Decimal(30) }))
+    await expect(aplicar(tx, { opciones: { soloCortesia: true } })).rejects.toMatchObject({ statusCode: 403, code: 'PERMISSION_DENIED' })
+    expect(create).not.toHaveBeenCalled()
+    expect(apartar).not.toHaveBeenCalled()
+  })
+
+  it('Codex código-b r4 #1: pasó sólo por la cortesía y sigue siendo cortesía ⇒ se regala', async () => {
+    const { tx } = cuenta(catalogo())
+    await aplicar(tx, { opciones: { soloCortesia: true } })
+    expect(regalarCuenta).toHaveBeenCalledTimes(1)
   })
 
   it('🔴 el descuento ya no existe al tomar el contador (lo borraron en ese instante) ⇒ 404 y no se regala nada', async () => {
