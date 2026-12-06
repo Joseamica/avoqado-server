@@ -1204,6 +1204,10 @@
       "etiqueta": "redeemStampReward",
       "cantidad": 1
     },
+    "src/services/wallet/selloDeLlegada.service.ts#sellarLlegada": {
+      "etiqueta": "sellarLlegada",
+      "cantidad": 1
+    },
     "src/services/wallet/stampLedger.service.ts#adjustStamps": {
       "etiqueta": "adjustStamps",
       "cantidad": 1

@@ -660,6 +660,16 @@ export async function quitarSellosEnTx(
   return a.cantidad - restante
 }
 
+/**
+ * Lo que sale después de que un sello sube, ya fuera de la transacción: el aviso al teléfono del cliente y, si es su PRIMER sello,
+ * la liga para que guarde la tarjeta (`sendFirstStampEmailIfDue` decide). Los dos en segundo plano y ninguno lanza. Lo comparten la
+ * venta (`grantStamp`) y la llegada con paquete (fase 3, hz:ca384958:D4), que pide el correo sólo la primera vez que se marca.
+ */
+export function efectosTrasSellar(venueId: string, customerId: string, cardId: string, o: { correo: boolean }): void {
+  enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
+  if (o.correo) enSegundoPlano('correo', sendFirstStampEmailIfDue(venueId, customerId, cardId))
+}
+
 export async function grantStamp(
   venueId: string,
   customerId: string,
@@ -785,11 +795,8 @@ export async function grantStamp(
         : { granted: false, reason: resultado.reason }
     }
 
-    // 🔴 El sello subió: avisarle al teléfono del cliente (en segundo plano; `notifyCustomerPassUpdated` nunca lanza).
-    enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
-    // 🔴 Y si es su PRIMER sello, mandarle la liga para que guarde la tarjeta (`sendFirstStampEmailIfDue` decide y nunca lanza).
-    // La liga muestra el avance de la ÚLTIMA cartilla que tocó la venta (con una sola parte, la de siempre).
-    enSegundoPlano('correo', sendFirstStampEmailIfDue(venueId, customerId, resultado.ultimaCardId))
+    // La liga del correo muestra el avance de la ÚLTIMA cartilla que tocó la venta (con una sola parte, la de siempre).
+    efectosTrasSellar(venueId, customerId, resultado.ultimaCardId, { correo: true })
 
     return {
       granted: true,
