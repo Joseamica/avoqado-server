@@ -3696,18 +3696,20 @@ export async function applyOrderDiscountInTransaction(
   })
 
   const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
-  // Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo tras el recálculo, como el manual (si otra caja dio un % cuya
-  // transacción empezó después, el recálculo ordena por `createdAt` y el recorte puede caer en la otra fila, no en ésta).
+  // Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo tras el recálculo, como el manual (el recálculo ordena por
+  // `createdAt`, la hora del ALTA de cada fila —medido: no la del inicio de su transacción—, y recorta primero la más nueva).
   const final = (await tx.orderDiscount.findFirst({ where: { id: row.id, orderId }, select: { amount: true } }))?.amount ?? row.amount
   // 🔴 D18 (hz:a3cf9914:D18): un descuento que no rebaja nada no gasta el uso. Lo decide el recálculo REAL, en esta misma tx (un % de
   // cuenta deja fuera los combos, las promociones y lo ya regalado): si la fila quedó en $0 se deshace TODO, también el uso, y la caja
   // recibe el motivo. Antes la caja decía «Descuento aplicado», la cuenta seguía igual y un «primeros N» perdía un uso. Codex r3 #1:
   // sin cálculo previo (una fila «virtual» no siempre cae en el lugar de la real y rechazaba descuentos que sí rebajaban).
+  // Codex r4 #2: el motivo también sale del recálculo real, no de lo leído antes (si el dueño movió un platillo a la mitad, otro
+  // descuento pudo cubrir lo que quedaba).
   if (aCentavos(final) <= 0) {
     throw new BadRequestError(
-      remainingDiscountable <= 0
+      aCentavos(totals.discountAmount) >= aCentavos(totals.subtotal)
         ? 'La cuenta ya no tiene nada por descontar'
-        : aCentavos(amount) <= 0
+        : aCentavos(Math.min(rawAmount, topeDelCatalogo ?? Infinity)) <= 0
           ? `El descuento "${discount.name}" vale $0 en esta cuenta (revisa su tope en el catálogo)`
           : `El descuento "${discount.name}" no rebaja nada en esta cuenta: los combos, promociones y cortesías no llevan descuento de cuenta`,
       'DESCUENTO_SIN_IMPORTE',

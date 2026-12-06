@@ -175,7 +175,7 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
   const estado: { apartados: number; filaOcupada?: boolean; etiquetarTruena?: boolean } = { apartados: 0 }
   // Los usos que un cupón del mismo descuento apartó en una venta sin pagar.
   prismaMock.orderDiscount.count.mockImplementation(async () => estado.apartados)
-  return { descuentos, catalogo, estado, renglones }
+  return { descuentos, catalogo, estado, renglones, ordenes }
 }
 
 const descuento = (id: string, extra: Fila = {}): Fila => ({
@@ -951,41 +951,54 @@ describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de pur
     return { id: creada.id, filas: () => db.descuentos.filter(d => d.orderId === creada.id) }
   }
 
-  /** Como Postgres: si la transacción truena, sus filas y el contador vuelven a como estaban (el rechazo de D18 ocurre DENTRO de ella). */
+  /**
+   * Como Postgres: si la transacción truena, TODO vuelve a como estaba (el rechazo de D18 ocurre DENTRO de ella, después del
+   * recálculo): las filas, el contador, la cabecera de la cuenta (totales y `version`) y sus renglones (Codex r4 #3).
+   */
   function deshacerSiTruena(db: ReturnType<typeof baseEnMemoria>) {
     prismaMock.$transaction.mockImplementation(async (cb: any) => {
       const filas = db.descuentos.map(f => ({ ...f }))
       const catalogo = Object.fromEntries(Object.entries(db.catalogo).map(([k, v]) => [k, { ...v }]))
+      const ordenes = [...db.ordenes].map(([k, v]) => [k, { ...v }] as const)
+      const renglones = db.renglones.map(r => ({ ...r }))
       try {
         return await cb(prismaMock)
       } catch (e) {
         db.descuentos.splice(0, db.descuentos.length, ...filas)
         Object.assign(db.catalogo, catalogo)
+        for (const [k, v] of ordenes) db.ordenes.set(k, v)
+        db.renglones.splice(0, db.renglones.length, ...renglones)
         throw e
       }
     })
   }
+  /** La cabecera de la cuenta tal como está (para comprobar que el rechazo la deja idéntica, `version` incluida). */
+  const cabecera = (db: ReturnType<typeof baseEnMemoria>, id: string) => ({ ...db.ordenes.get(id)! })
 
   it('🔴 un 10 % sobre una cuenta de puro combo: rechazo con aviso claro, sin fila y el «primeros N» conserva su uso', async () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
     deshacerSiTruena(db)
     const cuenta = await cuentaConCombo(db, false)
+    const antes = cabecera(db, cuenta.id)
 
     await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(/no rebaja nada.*combos/)
     expect(cuenta.filas()).toEqual([])
     expect(db.catalogo[PROMO].currentUses).toBe(5)
+    expect(cabecera(db, cuenta.id)).toEqual(antes)
   })
 
   it('🔴 de la cola sin red tampoco gasta el uso (el importe es $0: no hay nada que honrar)', async () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
     deshacerSiTruena(db)
     const cuenta = await cuentaConCombo(db, false)
+    const antes = cabecera(db, cuenta.id)
 
     await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true })).rejects.toThrow(
       BadRequestError,
     )
     expect(cuenta.filas()).toEqual([])
     expect(db.catalogo[PROMO].currentUses).toBe(5)
+    expect(cabecera(db, cuenta.id)).toEqual(antes)
   })
 
   it('regresión: con un platillo además del combo, el % rebaja sólo el platillo y cuenta un uso', async () => {
@@ -1011,9 +1024,11 @@ describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de pur
       return fila
     })
 
+    const antes = cabecera(db, cuenta.id)
     await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(/no rebaja nada/)
     expect(cuenta.filas()).toEqual([])
     expect(db.catalogo[PROMO].currentUses).toBe(5)
+    expect(cabecera(db, cuenta.id)).toEqual(antes)
   })
 
   it('🔴 la cuenta ya no tiene nada por descontar (otro descuento la dejó en $0): rechazo y sin gastar uso', async () => {
@@ -1024,15 +1039,42 @@ describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de pur
     deshacerSiTruena(db)
     const cuenta = await cuentaAbierta(db)
     await applyOrderDiscount(VENUE, cuenta.id, SIN_TOPE, 'sesion-1')
+    const antes = cabecera(db, cuenta.id)
 
     await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(/nada por descontar/)
     expect(db.catalogo[PROMO].currentUses).toBe(5)
     expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: SIN_TOPE })])
+    expect(cabecera(db, cuenta.id)).toEqual(antes)
+  })
+
+  it('🔴 Codex r4 #2: si otro descuento cubre lo que quedaba (el dueño cambió un producto a la mitad), el aviso dice eso y no culpa a los combos', async () => {
+    const TODO = 'desc-todo'
+    const db = baseEnMemoria({
+      [TODO]: descuento(TODO, { value: 100 }),
+      [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }),
+    })
+    deshacerSiTruena(db)
+    // $100 de platillo + $90 de combo: el 100 % cubre sólo el platillo y quedan $90 (el combo) fuera del descuento de cuenta.
+    const cuenta = await cuentaConCombo(db, true)
+    await applyOrderDiscount(VENUE, cuenta.id, TODO, 'sesion-1')
+    const antes = cabecera(db, cuenta.id)
+    // Al crear la fila del 10 %, el combo deja de serlo: el recálculo extiende el 100 % a toda la cuenta y el 10 % queda en $0.
+    const crear = prismaMock.orderDiscount.create.getMockImplementation()!
+    prismaMock.orderDiscount.create.mockImplementation(async (args: any) => {
+      const fila = await crear(args)
+      for (const r of db.renglones) if (r.orderId === cuenta.id) r.orderPromotionId = null
+      return fila
+    })
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow('La cuenta ya no tiene nada por descontar')
+    expect(db.catalogo[PROMO].currentUses).toBe(5)
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: TODO })])
+    expect(cabecera(db, cuenta.id)).toEqual(antes)
   })
 })
 
 describe('Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo después del recálculo', () => {
-  it('🔴 otra caja ya dio un % que el recálculo ordena DESPUÉS (su transacción empezó después): la respuesta trae el importe guardado', async () => {
+  it('🔴 otra caja ya dio un % que el recálculo ordena DESPUÉS (su fila quedó más nueva): la respuesta trae el importe guardado', async () => {
     const B80 = 'desc-b80'
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { value: 50 }), [B80]: descuento(B80, { value: 80 }) })
     // Como Postgres con `select`: `create` devuelve una COPIA, no la fila viva que luego cambia el recálculo.
@@ -1040,7 +1082,7 @@ describe('Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo 
     prismaMock.orderDiscount.create.mockImplementation(async (args: any) => ({ ...(await crear(args)) }))
     const cuenta = await cuentaAbierta(db)
     await applyOrderDiscount(VENUE, cuenta.id, B80, 'sesion-2')
-    // La transacción de la otra caja empezó después: su `createdAt` (now() de su transacción) es más nuevo que el de la nuestra.
+    // La fila de la otra caja quedó con un `createdAt` más nuevo que el de la nuestra (la hora de su alta; p. ej. por el reloj).
     db.descuentos.find(d => d.discountId === B80)!.createdAt = new Date(Date.now() + 60_000)
 
     const r = await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
