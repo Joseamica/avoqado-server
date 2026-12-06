@@ -415,7 +415,7 @@ describe('Planes libres A5 · listas de un plan por su id', () => {
   const sinLigar = () => ({ ligada: jest.fn(async () => null), ligar: jest.fn(async () => undefined) })
   const enTransaccion = (fn: (tx: Prisma.TransactionClient) => Promise<void>) => prismaMock.$transaction(fn)
   const listaDe = (key: string) => [...base.tablas.hybridCampaign.values()].find(c => c.listProductKey === key)!
-  const basico = (usuarios: number) => ({ precio: 4990, nombre: 'Plan Básico 2', reparto: funciones, usuarios })
+  const basico = (usuarios: number) => ({ precio: 4990, nombre: 'Plan Básico 2', reparto: funciones, porId: true as const, usuarios })
 
   it('la anual de BASICO_2 nace con su llave, su código y su dirección, y se cobra por año', async () => {
     const r = await prepararListaDelPlan('BASICO_2', basico(3), 'staff1', sinLigar(), 'YEARLY')
@@ -472,7 +472,7 @@ describe('Planes libres A5 · listas de un plan por su id', () => {
   it('Pro por su id (formato v2) no reusa la publicación clásica de Pro aunque precio, nombre y funciones coincidan', async () => {
     const r = await prepararListaDelPlan(
       'PRO',
-      { precio: 1158.84, nombre: 'Plan Pro', reparto: funciones, usuarios: null },
+      { precio: 1158.84, nombre: 'Plan Pro', reparto: funciones, porId: true, usuarios: null },
       'staff1',
       versionPendiente(),
     )
@@ -482,6 +482,14 @@ describe('Planes libres A5 · listas de un plan por su id', () => {
     // Es la MISMA lista de hoy (PLAN:PRO, L_PLAN_PRO): sólo entra otra publicación pendiente.
     expect(listaPro()).toMatchObject({ currentPublicationId: 'pub_pro', pendingPublicationId: r.publicationId })
     expect(publicaciones().filter(p => p.campaignId === 'list_pro')).toHaveLength(2)
+  })
+
+  it('Planes libres A6: por su id sin `usuarios` truena (nunca cae al formato clásico en silencio)', async () => {
+    const sinUsuarios = { precio: 1158.84, nombre: 'Plan Pro', reparto: funciones, porId: true } as unknown as Parameters<
+      typeof prepararListaDelPlan
+    >[1]
+    await expect(prepararListaDelPlan('PRO', sinUsuarios, 'staff1', versionPendiente())).rejects.toThrow(/usuarios/)
+    expect(publicaciones().filter(p => p.campaignId === 'list_pro')).toHaveLength(1)
   })
 
   it('soltar la pendiente anual no toca la mensual', async () => {

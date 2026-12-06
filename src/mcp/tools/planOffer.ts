@@ -26,13 +26,8 @@ import {
   vistaPreviaDeLaOferta,
   type EstadoDeLaOferta,
 } from '@/services/billing/planOfferPublisher'
-import {
-  brutoDeNeto,
-  repartoDeDefinicion,
-  type PlanOfferDefinition,
-  type PlanOfferInput,
-  type PlanPagado,
-} from '@/services/billing/planOffer'
+import { brutoDeNeto, precioDeLaOferta, repartoDeDefinicion, type PlanOfferInput, type PlanPagado } from '@/services/billing/planOffer'
+import { aV2, type CualquierDefinicion } from '@/services/billing/planOfferV2'
 import { versionesConResultados, type PlanVisto, type VersionConResultados } from '@/services/billing/planOfferVersionsReport'
 import { pagadasAparteDeLaVersion, pagadasAparteTrasPublicar } from '@/services/billing/planOfferImpacto'
 import { conNombre } from '../funcionesDelPlan'
@@ -127,20 +122,27 @@ async function funcionesCambian(oferta: PlanOfferInput): Promise<boolean> {
   }
 }
 
-function planesEnPesos(definition: PlanOfferDefinition) {
-  const reparto = repartoDeDefinicion(definition)
-  const planes: Record<string, unknown> = { FREE: { nombre: definition.FREE.displayName, funciones: conNombre(reparto.FREE) } }
-  for (const tier of PLANES) {
-    const p = definition[tier]
-    planes[tier] = {
-      nombre: p.displayName,
-      enVenta: p.onSale,
-      pideTarjeta: p.requiresCard,
-      diasDePrueba: p.trialDays,
-      mensual: dinero(p.monthly.netCents, p.monthly.grossCents),
-      anual: dinero(p.annual.netCents, p.annual.grossCents),
-      funciones: conNombre(reparto[tier]),
-    }
+/**
+ * Cada plan en pesos. La v1, como siempre (Gratis, Pro y Premium). Una v2 (Planes libres, A6) trae todos sus planes, cada uno con su
+ * estado y su tope de usuarios; publicarla sigue siendo desde la pantalla (este MCP publica la oferta clásica).
+ */
+function planesEnPesos(definition: CualquierDefinicion) {
+  const planes: Record<string, unknown> = {}
+  for (const p of aV2(definition).planes) {
+    const extra = definition.schemaVersion === 2 ? { estado: p.estado, usuarios: p.usuarios } : {}
+    planes[p.id] =
+      p.id === 'FREE' || !p.monthly || !p.annual
+        ? { nombre: p.displayName, funciones: conNombre(p.features), ...extra }
+        : {
+            nombre: p.displayName,
+            enVenta: p.estado === 'EN_VENTA',
+            pideTarjeta: p.requiresCard,
+            diasDePrueba: p.trialDays,
+            mensual: dinero(p.monthly.netCents, p.monthly.grossCents),
+            anual: dinero(p.annual.netCents, p.annual.grossCents),
+            funciones: conNombre(p.features),
+            ...extra,
+          }
   }
   return planes
 }
@@ -303,7 +305,7 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
           const definicion = estado.vigente.definition
           const precios = PLANES.flatMap(tier =>
             (['monthly', 'annual'] as const).map(periodo => {
-              const actual = definicion[tier][periodo]
+              const actual = precioDeLaOferta(definicion, tier, periodo)
               const neto = oferta[tier][periodo === 'monthly' ? 'monthlyNetCents' : 'annualNetCents']
               return {
                 plan: tier,

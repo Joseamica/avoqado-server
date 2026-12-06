@@ -480,23 +480,24 @@ const sameCents = (a: number, b: number) => Math.round(a * 100) === Math.round(b
 
 /**
  * What a version puts on a plan list: its price for the list's interval (pesos WITH IVA), its name and its lists (`reparto`, Task
- * 12c; a v2 version passes its `porPlan` too). `usuarios` (Planes libres, A5): present, even `null`, means the plan BY ITS ID (a v2
- * version, with its seat cap); absent, the classic plan by its tier, as today (only Pro and Premium, monthly).
+ * 12c; a v2 version passes its `porPlan` too). `porId: true` (Planes libres, A6: an explicit discriminant) is the plan BY ITS ID (a
+ * v2 version) and then `usuarios` is required (its seat cap, `null` = no cap); without it, the classic plan by its tier, as today
+ * (only Pro and Premium, monthly).
  */
-export interface DatosDeLaListaDelPlan {
-  precio: number
-  nombre: string
-  reparto: FuncionesDeLaOferta
-  usuarios?: number | null
-}
+export type DatosDeLaListaDelPlan = { precio: number; nombre: string; reparto: FuncionesDeLaOferta } & (
+  | { porId?: false; usuarios?: undefined }
+  | { porId: true; usuarios: number | null }
+)
 
 /** The plan list's publication for these data: kind PLAN, same price forever, composition from the version's lists. */
 function compilarListaDelPlan(planId: string, datos: DatosDeLaListaDelPlan, interval: IntervaloDelPlan) {
+  // Nunca cae al formato clásico en silencio: un plan por su id sin `usuarios` es un error de quien llama.
+  if (datos.porId && datos.usuarios === undefined) throw new Error(`La lista del plan ${planId} por su id necesita sus usuarios`)
   return compileHybridPublication(
     {
       schemaVersion: 1,
       kind: 'PLAN',
-      ...(datos.usuarios !== undefined ? { planId, usuarios: datos.usuarios } : { planTier: planId }),
+      ...(datos.porId ? { planId, usuarios: datos.usuarios } : { planTier: planId }),
       terms: {
         currency: 'MXN',
         interval,

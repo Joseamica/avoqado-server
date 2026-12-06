@@ -239,4 +239,13 @@ describe('bestOffersByProduct', () => {
     )
     expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2)
   })
+
+  it('Planes libres A6: la lista de Pro publicada por su id (una v2) sigue diciendo planTier PRO; un plan nuevo, null', async () => {
+    const porId = (publicationId: string, planId: string) =>
+      row(publicationId, `PLAN:${planId}`, { kind: 'PLAN', planId, usuarios: null, terms: terms(1158.84) })
+    prismaMock.$queryRaw.mockResolvedValueOnce([porId('pub_pro_v2', 'PRO'), porId('pub_basico', 'BASICO_2')]).mockResolvedValueOnce([])
+    const { best } = await bestOffersByProduct({ id: 'org', createdAt: orgCreatedAt }, new Date(now))
+    expect(best.get('PLAN:PRO')).toMatchObject({ kind: 'PLAN', planTier: 'PRO', price: 1158.84 })
+    expect(best.get('PLAN:BASICO_2')).toMatchObject({ kind: 'PLAN', planTier: null })
+  })
 })

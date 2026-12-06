@@ -1,8 +1,9 @@
 /**
  * Planes editables (B1, Task 6): vista previa, publicar, reintentar y descartar una versión de la oferta de los planes.
  *
- * Publicar mueve DOS punteros juntos, en una sola transacción: el de la oferta (`PlanOfferPointer`) y las listas híbridas
- * `PLAN:PRO` / `PLAN:PREMIUM`. Antes, fuera de toda transacción, prepara lo que pide Stripe: los precios que cambiaron
+ * Publicar mueve los punteros juntos, en una sola transacción: el de la oferta (`PlanOfferPointer`) y las listas híbridas de sus
+ * planes: en la v1, `PLAN:PRO` / `PLAN:PREMIUM`; en una v2 (Planes libres, A6), las dos de cada plan de pago (`PLAN:<id>` y
+ * `PLAN:<id>:YEARLY`), todo o nada. Antes, fuera de toda transacción, prepara lo que pide Stripe: los precios que faltan
  * (`asegurarPrecioDeLaRanura`) y las publicaciones de las listas (`prepararListaDelPlan`). Si algo falla, la versión se queda
  * `PREPARING` como la pendiente, la vigente se sigue vendiendo, y se reintenta o se descarta.
  *
@@ -13,7 +14,10 @@
  * 3. **Cada escritura de la preparación toca sólo su ranura** (`jsonb_set` sobre el estado ACTUAL de la fila y `status =
  *    'PREPARING'`), nunca el JSON entero leído antes: dos reintentos encimados no se borran lo que guardó el otro, y una
  *    preparación que pierde contra un descarte no escribe nada (409 `PLAN_OFFER_STALE`). Las rutas JSON salen de tablas fijas
- *    y se mandan como parámetro; nada del usuario entra al SQL.
+ *    (v1) o del lugar y el id de un plan ya validado (v2: `ID_DE_PLAN`, sólo mayúsculas, dígitos y `_`), y se mandan como
+ *    parámetro; nada sin validar entra al SQL.
+ * 5. **Planes libres (A6): la PRIMERA v2 sólo sale con `PLANES_LIBRES_LISTOS`** (409 `PLANES_LIBRES_APAGADO`), revisado al publicar,
+ *    al reintentar y en el movimiento, bajo el candado. Con una v2 ya vigente, otra v2 sale aunque esté apagado.
  * 4. **Sólo un rechazo definitivo sube el intento**, y sólo si sigue en el que se usó (CAS): un rechazo viejo no lo sube dos veces.
  *
  * No hay borrador en el SERVIDOR: se publica exactamente la `entrada` que se confirmó.
@@ -28,37 +32,46 @@ import { finalizarListaDelPlanEn, prepararListaDelPlan, soltarListaPendienteDelP
 import { planesEditablesPrendidos } from './interruptorPlanesEditables'
 import { planOfferRenameJob } from '../../jobs/plan-offer-rename.job'
 import { olvidarRepartos, TOPE_DE_VERSIONES } from '../access/repartosDeLaOferta'
-import { asegurarPrecioDeLaRanura, ErrorDePreparacion, type MotivoDePreparacion } from './preciosDeLaVersion'
 import {
-  definicionDesdeEntrada,
+  asegurarPrecioDeLaRanura,
+  ErrorDePreparacion,
+  productoDelPrecio,
+  type MotivoDePreparacion,
+  type RanuraDePlan,
+} from './preciosDeLaVersion'
+import {
+  nombreDelProductoEnStripe,
   ofertaDeRespaldo,
   ofertaPorId,
-  ofertaVigenteDelEditor,
+  ofertaVigente,
   problemaDeRetiradas,
   ranurasQueCambian,
-  soloV1,
   tomarCandadoDeLaOferta,
   type Periodicidad,
-  type PlanOfferDefinition,
   type PlanPagado,
-  type Ranura,
 } from './planOffer'
+import { aV2, planDe, planDeLaOferta, planDePagoDe, type CualquierDefinicion } from './planOfferV2'
+import { PLANES_LIBRES_LISTOS } from './planesLibresListos'
 import {
   cambiosEntre,
-  datosDeLaListaDelPlan,
+  datosDeLaLista,
   desfasada,
+  esEntradaV2,
   estadoDeLaOferta,
   exigirSinCampanas,
-  partes,
+  leerEntrada,
+  listasDe,
+  listasDeLasClaves,
   PLANES,
-  precioDe,
+  precioDeLaRanura,
   promocionesQueRompe,
   PUNTERO_ID,
-  RANURAS,
-  validarEntrada,
+  ranurasDe,
   vistaPreviaDeLaOferta,
   type Db,
   type EstadoDeLaOferta,
+  type ListaDeLaVersion,
+  type RanuraDeLaVersion,
   type VistaPrevia,
 } from './planOfferPreview'
 import { pagadasAparteTrasPublicar, type PagadaAparte } from './planOfferImpacto'
@@ -72,7 +85,7 @@ type Etapa = 'PRECIO' | 'LISTA'
  * Lo que la pantalla enseña de la última falla. En la preparación, la etapa y el motivo de Stripe; si el movimiento (paso 6) se negó,
  * `MOVIMIENTO` (o `LISTA`, si faltaban los ids de Stripe de una lista) con el CÓDIGO con que se negó.
  */
-type UltimoError = { etapa: Etapa | 'MOVIMIENTO'; ranura: Ranura | null; motivo: MotivoDePreparacion | string; at: string }
+type UltimoError = { etapa: Etapa | 'MOVIMIENTO'; ranura: RanuraDePlan | null; motivo: MotivoDePreparacion | string; at: string }
 
 /**
  * Lo que se responde cuando una escritura ya se confirmó pero el estado completo no se pudo leer después: la revisión del puntero, o
@@ -101,36 +114,18 @@ export interface RespuestaDePublicacion {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Constantes (las rutas JSON son FIJAS: nunca salen de lo que manda el usuario)
+// Constantes y rutas (fijas en la v1; en la v2, con el id de un plan ya validado: nunca texto libre del usuario)
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** PREMIUM primero, como los candados de producto (`lockProducts` ordena `precio:PLAN:PREMIUM` antes que `precio:PLAN:PRO`). */
-const PLANES_EN_ORDEN_DE_CANDADO: readonly PlanPagado[] = ['PREMIUM', 'PRO']
-const LISTAS_DE_LOS_PLANES = ['PLAN:PRO', 'PLAN:PREMIUM']
 const CODIGO_DEL_PLAN: Record<PlanPagado, 'PLAN_PRO' | 'PLAN_PREMIUM'> = { PRO: 'PLAN_PRO', PREMIUM: 'PLAN_PREMIUM' }
 
-/** La llave de cada ranura en `preparacion.intentos` (con `_`, no `:`). */
-const CLAVE_DEL_INTENTO: Record<Ranura, string> = {
-  'PRO:monthly': 'PRO_monthly',
-  'PRO:annual': 'PRO_annual',
-  'PREMIUM:monthly': 'PREMIUM_monthly',
-  'PREMIUM:annual': 'PREMIUM_annual',
-}
-const RUTA_DEL_PRECIO: Record<Ranura, string> = {
-  'PRO:monthly': '{PRO,monthly,stripePriceId}',
-  'PRO:annual': '{PRO,annual,stripePriceId}',
-  'PREMIUM:monthly': '{PREMIUM,monthly,stripePriceId}',
-  'PREMIUM:annual': '{PREMIUM,annual,stripePriceId}',
-}
-const RUTA_DEL_INTENTO: Record<Ranura, string> = {
-  'PRO:monthly': '{intentos,PRO_monthly}',
-  'PRO:annual': '{intentos,PRO_annual}',
-  'PREMIUM:monthly': '{intentos,PREMIUM_monthly}',
-  'PREMIUM:annual': '{intentos,PREMIUM_annual}',
-}
-const RUTA_DE_LA_LISTA: Record<PlanPagado, string> = { PRO: '{PRO}', PREMIUM: '{PREMIUM}' }
+/** La llave de cada ranura en `preparacion.intentos` (con `_`, no `:`): `PRO_monthly`, `BASICO_2_annual`. */
+const claveDelIntento = (r: Pick<RanuraDeLaVersion, 'planId' | 'periodo'>) => `${r.planId}_${r.periodo}`
+const rutaDelIntento = (r: RanuraDeLaVersion) => `{intentos,${claveDelIntento(r)}}`
+/** La ruta de una lista en `hybridPublicationIds`: `{PRO}`, `{PRO:YEARLY}`. */
+const rutaDeLaLista = (lista: ListaDeLaVersion) => `{${lista.clave}}`
 
-const NOMBRE_DEL_PLAN: Record<PlanPagado, string> = { PRO: 'Pro', PREMIUM: 'Premium' }
+const NOMBRE_DEL_PLAN: Record<string, string> = { PRO: 'Pro', PREMIUM: 'Premium' }
 const NOMBRE_DEL_PERIODO: Record<Periodicidad, string> = { monthly: 'mensual', annual: 'anual' }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -140,6 +135,12 @@ const NOMBRE_DEL_PERIODO: Record<Periodicidad, string> = { monthly: 'mensual', a
 const apagado = () =>
   new ConflictError('La edición de los planes está apagada. Préndela en «Planes» del SUPERADMIN para publicar.', 'PLAN_EDIT_DISABLED')
 
+/** A6: la PRIMERA v2 (no hay una vigente) sólo sale con el interruptor de código prendido. */
+function exigirPlanesLibres(esV2: boolean, vigente: CualquierDefinicion): void {
+  if (esV2 && !PLANES_LIBRES_LISTOS && vigente.schemaVersion !== 2)
+    throw new ConflictError('Los planes nuevos todavía no están listos para publicarse.', 'PLANES_LIBRES_APAGADO')
+}
+
 const hayPendiente = (pendingVersionId: string) =>
   new ConflictError(
     'Ya hay una versión de los planes publicándose. Reintenta o descarta esa antes de publicar otra.',
@@ -147,10 +148,16 @@ const hayPendiente = (pendingVersionId: string) =>
     { pendingVersionId },
   )
 
-function errorDePreparacion(versionId: string, etapa: Etapa, motivo: MotivoDePreparacion, ranura?: Ranura): ConflictError {
-  const que = ranura
-    ? `el precio ${NOMBRE_DEL_PERIODO[partes(ranura)[1]]} de ${NOMBRE_DEL_PLAN[partes(ranura)[0]]}`
-    : 'la lista de precios de los planes'
+/** Cómo se nombra el plan de una ranura en un error: «Pro» y «Premium» como siempre; otro plan, por su nombre visible. */
+const nombreDelPlan = (def: CualquierDefinicion, planId: string) => NOMBRE_DEL_PLAN[planId] ?? planDeLaOferta(def, planId).displayName
+
+function errorDePreparacion(
+  versionId: string,
+  etapa: Etapa,
+  motivo: MotivoDePreparacion,
+  ranura?: { ranura: RanuraDePlan; periodo: Periodicidad; nombre: string },
+): ConflictError {
+  const que = ranura ? `el precio ${NOMBRE_DEL_PERIODO[ranura.periodo]} de ${ranura.nombre}` : 'la lista de precios de los planes'
   const salida =
     motivo === 'INCIERTO'
       ? 'Reintenta. Si se repite, descarta esta versión y vuelve a publicarla.'
@@ -163,7 +170,7 @@ function errorDePreparacion(versionId: string, etapa: Etapa, motivo: MotivoDePre
     {
       versionId,
       etapa,
-      ...(ranura ? { ranura } : {}),
+      ...(ranura ? { ranura: ranura.ranura } : {}),
       motivo,
     },
   )
@@ -174,7 +181,7 @@ function errorDePreparacion(versionId: string, etapa: Etapa, motivo: MotivoDePre
 // ---------------------------------------------------------------------------------------------------------------------
 
 type FilaPendiente = {
-  definition: PlanOfferDefinition
+  definition: CualquierDefinicion
   basedOnVersionId: string | null
   preparacion: Prisma.JsonValue
   hybridPublicationIds: Prisma.JsonValue
@@ -187,7 +194,7 @@ async function leerPendiente(db: Db, versionId: string): Promise<FilaPendiente> 
     select: { status: true, basedOnVersionId: true, preparacion: true, hybridPublicationIds: true },
   })
   if (!fila || fila.status !== 'PREPARING') throw desfasada({ versionId })
-  const definition = soloV1((await ofertaPorId(versionId, db)).definition)
+  const { definition } = await ofertaPorId(versionId, db)
   return {
     definition,
     basedOnVersionId: fila.basedOnVersionId,
@@ -196,31 +203,52 @@ async function leerPendiente(db: Db, versionId: string): Promise<FilaPendiente> 
   }
 }
 
-const intentoDe = (preparacion: Prisma.JsonValue, ranura: Ranura): number => {
-  const valor = (preparacion as { intentos?: Record<string, unknown> } | null)?.intentos?.[CLAVE_DEL_INTENTO[ranura]]
+const intentoDe = (preparacion: Prisma.JsonValue, ranura: RanuraDeLaVersion): number => {
+  const valor = (preparacion as { intentos?: Record<string, unknown> } | null)?.intentos?.[claveDelIntento(ranura)]
   return typeof valor === 'number' && Number.isInteger(valor) ? valor : 0
 }
 
-const listaLigada = (hybridPublicationIds: Prisma.JsonValue, tier: PlanPagado): string | null => {
-  const valor = (hybridPublicationIds as Record<string, unknown> | null)?.[tier]
+const listaLigada = (hybridPublicationIds: Prisma.JsonValue, clave: string): string | null => {
+  const valor = (hybridPublicationIds as Record<string, unknown> | null)?.[clave]
   return typeof valor === 'string' && valor ? valor : null
 }
 
-async function guardarPrecio(versionId: string, ranura: Ranura, priceId: string): Promise<void> {
+/** Con qué nace una versión: el intento 0 de cada ranura y cada lista sin ligar (cada `jsonb_set` posterior encuentra a su padre). */
+function preparacionInicial(def: CualquierDefinicion) {
+  return {
+    preparacion: { intentos: Object.fromEntries(ranurasDe(def).map(r => [claveDelIntento(r), 0])), ultimoError: null },
+    // La v1 con sus dos claves de siempre, en su orden.
+    hybridPublicationIds: Object.fromEntries((def.schemaVersion === 1 ? [...PLANES] : listasDe(def).map(l => l.clave)).map(c => [c, null])),
+  }
+}
+
+/**
+ * Las listas de una versión, por las claves con que nació su `hybridPublicationIds` (fijas desde que se creó: sólo cambian sus
+ * valores). Se leen ANTES de los candados de producto para saber cuáles tomar, sin leer la definición: descartar sirve aunque esté
+ * dañada. Sin claves (una fila que no existe), las de la v1.
+ */
+async function listasDeLaVersion(tx: Prisma.TransactionClient, versionId: string): Promise<ListaDeLaVersion[]> {
+  const fila = await tx.planOfferVersion.findUnique({ where: { id: versionId }, select: { hybridPublicationIds: true } })
+  const ids = fila?.hybridPublicationIds
+  const claves = ids && typeof ids === 'object' && !Array.isArray(ids) ? Object.keys(ids) : []
+  return listasDeLasClaves(claves.length ? claves : PLANES)
+}
+
+async function guardarPrecio(versionId: string, ranura: RanuraDeLaVersion, priceId: string): Promise<void> {
   const filas = await prisma.$executeRaw`
     UPDATE "PlanOfferVersion"
-    SET "definition" = jsonb_set("definition", ${RUTA_DEL_PRECIO[ranura]}::text[], to_jsonb(${priceId}::text))
+    SET "definition" = jsonb_set("definition", ${ranura.rutaDelPrecio}::text[], to_jsonb(${priceId}::text))
     WHERE "id" = ${versionId} AND "status" = 'PREPARING'`
   if (filas !== 1) throw desfasada({ versionId })
 }
 
 /** Sube el intento de la ranura SÓLO si sigue en `intento`: un rechazo viejo no lo sube otra vez. Cero filas no es error aquí. */
-async function subirIntento(versionId: string, ranura: Ranura, intento: number): Promise<void> {
+async function subirIntento(versionId: string, ranura: RanuraDeLaVersion, intento: number): Promise<void> {
   await prisma.$executeRaw`
     UPDATE "PlanOfferVersion"
-    SET "preparacion" = jsonb_set("preparacion", ${RUTA_DEL_INTENTO[ranura]}::text[], to_jsonb(${intento + 1}::int))
+    SET "preparacion" = jsonb_set("preparacion", ${rutaDelIntento(ranura)}::text[], to_jsonb(${intento + 1}::int))
     WHERE "id" = ${versionId} AND "status" = 'PREPARING'
-      AND ("preparacion"->'intentos'->>${CLAVE_DEL_INTENTO[ranura]})::int = ${intento}`
+      AND ("preparacion"->'intentos'->>${claveDelIntento(ranura)})::int = ${intento}`
 }
 
 /** Escribe `preparacion.ultimoError` (o lo limpia con `null`) mientras la versión siga `PREPARING`; devuelve las filas tocadas. */
@@ -274,8 +302,9 @@ function renombrarSinEsperar(versionId: string): void {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * Publica exactamente esta `entrada` (precios SIN IVA) sobre la revisión que vio quien la confirmó. Ver `prepararVersion` para
- * lo que sigue después de crear la versión.
+ * Publica exactamente esta `entrada` (precios SIN IVA) sobre la revisión que vio quien la confirmó: la clásica (Gratis, Pro y
+ * Premium) o, A6, la de planes libres (`schemaVersion: 2`, todos los planes). Una clásica con una v2 vigente → 409
+ * `EDITOR_DESACTUALIZADO`, también bajo el candado. Ver `prepararVersion` para lo que sigue después de crear la versión.
  */
 export async function publicarVersion(
   entrada: unknown,
@@ -286,9 +315,11 @@ export async function publicarVersion(
   if (!(await planesEditablesPrendidos())) throw apagado()
 
   // 1. La entrada, que haya cambios, la revisión y que no haya otra pendiente.
-  const vigente = await ofertaVigenteDelEditor()
-  const datos = validarEntrada(entrada, vigente.definition)
-  const nueva = definicionDesdeEntrada(datos, vigente.definition)
+  const esV2 = esEntradaV2(entrada)
+  const vigente = await ofertaVigente()
+  exigirPlanesLibres(esV2, vigente.definition)
+  const armar = await leerEntrada(entrada, vigente.definition)
+  const nueva = armar(vigente.definition)
   if (!cambiosEntre(vigente.definition, nueva).length)
     throw new BadRequestError('La oferta que mandaste es igual a la vigente: no hay nada que publicar.', 'PLAN_OFFER_UNCHANGED')
   const puntero = await prisma.planOfferPointer.findUnique({
@@ -315,9 +346,11 @@ export async function publicarVersion(
     const enTx = await tx.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { revision: true, pendingVersionId: true } })
     if ((enTx?.revision ?? 0) !== expectedRevision) throw desfasada()
     if (enTx?.pendingVersionId) throw hayPendiente(enTx.pendingVersionId)
-    const base = await ofertaVigenteDelEditor(tx)
+    const base = await ofertaVigente(tx)
+    exigirPlanesLibres(esV2, base.definition)
     exigirLugarParaOtraVersion(base.number + 1)
-    const definition = definicionDesdeEntrada(datos, base.definition)
+    // Una clásica sobre una v2 que se volvió vigente mientras esperaba el candado → 409 `EDITOR_DESACTUALIZADO` aquí.
+    const definition = armar(base.definition)
     await exigirSinCampanas(tx, base.definition, definition)
     // 🔴 Los JSON nacen con todos sus objetos: cada `jsonb_set` posterior encuentra a su padre.
     const version = await tx.planOfferVersion.create({
@@ -325,8 +358,7 @@ export async function publicarVersion(
         status: 'PREPARING',
         definition: definition as unknown as Prisma.InputJsonValue,
         basedOnVersionId: base.versionId,
-        preparacion: { intentos: { PRO_monthly: 0, PRO_annual: 0, PREMIUM_monthly: 0, PREMIUM_annual: 0 }, ultimoError: null },
-        hybridPublicationIds: { PRO: null, PREMIUM: null },
+        ...preparacionInicial(definition),
         createdById: staffId,
       },
       select: { id: true },
@@ -364,9 +396,10 @@ export async function reintentarPublicacion(versionId: string, staffId: string):
       const puntero = await tx.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { pendingVersionId: true } })
       if (puntero?.pendingVersionId !== versionId) throw desfasada({ versionId })
       const { definition } = await leerPendiente(tx, versionId)
+      const vigente = await ofertaVigente(tx)
+      exigirPlanesLibres(definition.schemaVersion === 2, vigente.definition)
       // Se creó antes de que se retirara de la venta una función que trae ella o la vigente: publicarla cambiaría lo que se vende
       // (founder, «A»: mientras la vigente traiga una retirada no sale nada).
-      const vigente = await ofertaVigenteDelEditor(tx)
       const retirada = problemaDeRetiradas(vigente.definition, 'vigente') ?? problemaDeRetiradas(definition, 'pendiente')
       if (retirada) throw new BadRequestError(retirada.message, 'PLAN_OFFER_INVALID', { issues: [retirada] })
     })
@@ -395,8 +428,12 @@ async function prepararVersion(versionId: string, staffId: string): Promise<{ nu
 
 async function prepararVersionPasoAPaso(versionId: string, staffId: string): Promise<{ number: number; versionId: string }> {
   const inicial = await leerPendiente(prisma, versionId)
-  const base = inicial.basedOnVersionId ? soloV1((await ofertaPorId(inicial.basedOnVersionId)).definition) : ofertaDeRespaldo()
-  const ranuras = ranurasQueCambian(inicial.definition, base)
+  const base = inicial.basedOnVersionId ? (await ofertaPorId(inicial.basedOnVersionId)).definition : ofertaDeRespaldo()
+  // La v1: las que cambian de precio contra su base, en su orden de siempre. La v2: las que todavía no tienen precio, en el orden
+  // de los candados de sus listas.
+  const def = inicial.definition
+  const cambian = def.schemaVersion === 1 && base.schemaVersion === 1 ? new Set<string>(ranurasQueCambian(def, base)) : null
+  const ranuras = ranurasDe(def).filter(r => (cambian ? cambian.has(r.ranura) : !precioDeLaRanura(def, r).stripePriceId))
   // Un paso que sale bien después de una falla anterior limpia `ultimoError` (una vez; cero filas aquí no importa: el siguiente
   // paso relee la fila y dice si ya no es la pendiente).
   let conErrorPrevio = hayUltimoError(inicial.preparacion)
@@ -406,18 +443,16 @@ async function prepararVersionPasoAPaso(versionId: string, staffId: string): Pro
     conErrorPrevio = false
   }
 
-  // 4. Los precios de Stripe que cambiaron, uno por ranura, fuera de toda transacción.
-  if (ranuras.length) {
-    const productos = await productosDeLosPlanes()
-    for (const ranura of ranuras) {
-      await prepararRanura(versionId, ranura, productos)
-      await salioBien()
-    }
+  // 4. Los precios de Stripe que faltan, uno por ranura, fuera de toda transacción.
+  const producto = await productoDeLaRanura(base, ranuras)
+  for (const ranura of ranuras) {
+    await prepararRanura(versionId, ranura, producto)
+    await salioBien()
   }
 
-  // 5. Las listas híbridas de los dos planes (PREMIUM primero).
-  for (const tier of PLANES_EN_ORDEN_DE_CANDADO) {
-    await prepararLista(versionId, tier, inicial.definition, staffId)
+  // 5. Las listas híbridas de sus planes, en el orden de sus candados (en la v1, PREMIUM y luego PRO).
+  for (const lista of listasDe(inicial.definition)) {
+    await prepararLista(versionId, lista, inicial.definition, staffId)
     await salioBien()
   }
 
@@ -449,19 +484,49 @@ async function productosDeLosPlanes(): Promise<Record<PlanPagado, string>> {
   return { PRO: de('PRO'), PREMIUM: de('PREMIUM') }
 }
 
-async function prepararRanura(versionId: string, ranura: Ranura, productos: Record<PlanPagado, string>): Promise<void> {
+type ProductoDeLaRanura = { productId: string | null; productoNuevo?: { name: string; planId: string } }
+const esPlanPagado = (planId: string): planId is PlanPagado => planId === 'PRO' || planId === 'PREMIUM'
+
+/**
+ * El producto de Stripe de una ranura. Pro y Premium: el de su `Feature`, leído una vez ANTES de la primera ranura, como siempre (sin
+ * él, 503 antes de tocar Stripe). Otro plan (A6): el de una ranura del mismo plan que ya tiene precio, en la fila releída o en la
+ * versión base (se pregunta a Stripe por ese precio, fuera de toda transacción); si el plan todavía no tiene ninguno, Stripe lo crea
+ * junto con este precio (`productoNuevo`).
+ */
+async function productoDeLaRanura(base: CualquierDefinicion, ranuras: RanuraDeLaVersion[]) {
+  const productos = ranuras.some(r => esPlanPagado(r.planId)) ? await productosDeLosPlanes() : null
+  return async (ranura: RanuraDeLaVersion, fila: FilaPendiente): Promise<ProductoDeLaRanura> => {
+    if (productos && esPlanPagado(ranura.planId)) return { productId: productos[ranura.planId] }
+    const conPrecio = [fila.definition, base]
+      .map(d => planDe(aV2(d), ranura.planId))
+      .flatMap(p => [p?.monthly?.stripePriceId, p?.annual?.stripePriceId])
+      .find((id): id is string => !!id)
+    if (conPrecio) return { productId: await productoDelPrecio(conPrecio, ranura.ranura) }
+    const plan = planDePagoDe(fila.definition, ranura.planId)
+    return {
+      productId: null,
+      productoNuevo: { name: plan.stripeProductName ?? nombreDelProductoEnStripe(plan.displayName), planId: ranura.planId },
+    }
+  }
+}
+
+async function prepararRanura(
+  versionId: string,
+  ranura: RanuraDeLaVersion,
+  producto: (ranura: RanuraDeLaVersion, fila: FilaPendiente) => Promise<ProductoDeLaRanura>,
+): Promise<void> {
   // Se relee la fila: otro reintento pudo guardar esta ranura o abrir otro intento mientras tanto.
   const fila = await leerPendiente(prisma, versionId)
-  const precio = precioDe(fila.definition, ranura)
+  const precio = precioDeLaRanura(fila.definition, ranura)
   if (precio.stripePriceId) return
   const intento = intentoDe(fila.preparacion, ranura)
   let priceId: string
   try {
     ;({ priceId } = await asegurarPrecioDeLaRanura({
       versionId,
-      ranura,
+      ranura: ranura.ranura,
       grossCents: precio.grossCents,
-      productId: productos[partes(ranura)[0]],
+      ...(await producto(ranura, fila)),
       intento,
     }))
   } catch (error) {
@@ -470,7 +535,7 @@ async function prepararRanura(versionId: string, ranura: Ranura, productos: Reco
     const causa = (error as { cause?: { message?: unknown; type?: unknown; requestId?: unknown } }).cause
     logger.warn('[PlanOffer] Stripe no preparó un precio de la versión', {
       versionId,
-      ranura,
+      ranura: ranura.ranura,
       intento,
       motivo: error.motivo,
       stripeCode: error.stripeCode,
@@ -478,34 +543,40 @@ async function prepararRanura(versionId: string, ranura: Ranura, productos: Reco
     })
     // 🔴 Antes de responder: el siguiente reintento usa una llave de idempotencia nueva (sólo tras un rechazo definitivo).
     if (error.motivo === 'RECHAZADO') await subirIntento(versionId, ranura, intento)
-    await guardarUltimoError(versionId, { etapa: 'PRECIO', ranura, motivo: error.motivo, at: new Date().toISOString() })
-    throw errorDePreparacion(versionId, 'PRECIO', error.motivo, ranura)
+    await guardarUltimoError(versionId, { etapa: 'PRECIO', ranura: ranura.ranura, motivo: error.motivo, at: new Date().toISOString() })
+    throw errorDePreparacion(versionId, 'PRECIO', error.motivo, { ...ranura, nombre: nombreDelPlan(fila.definition, ranura.planId) })
   }
   await guardarPrecio(versionId, ranura, priceId)
 }
 
-async function prepararLista(versionId: string, tier: PlanPagado, definition: PlanOfferDefinition, staffId: string): Promise<void> {
+async function prepararLista(versionId: string, lista: ListaDeLaVersion, definition: CualquierDefinicion, staffId: string): Promise<void> {
   try {
     // Task 12c: con las funciones de ESTA versión; si cambian, la lista se recompila (otra publicación, nunca se edita la publicada).
-    await prepararListaDelPlan(tier, datosDeLaListaDelPlan(definition, tier), staffId, {
-      ligada: async tx => {
-        const puntero = await tx.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { pendingVersionId: true } })
-        if (puntero?.pendingVersionId !== versionId) throw desfasada({ versionId })
-        const fila = await tx.planOfferVersion.findUnique({
-          where: { id: versionId },
-          select: { status: true, hybridPublicationIds: true },
-        })
-        if (fila?.status !== 'PREPARING') throw desfasada({ versionId })
-        return listaLigada(fila?.hybridPublicationIds ?? null, tier)
+    await prepararListaDelPlan(
+      lista.planId,
+      datosDeLaLista(definition, lista),
+      staffId,
+      {
+        ligada: async tx => {
+          const puntero = await tx.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { pendingVersionId: true } })
+          if (puntero?.pendingVersionId !== versionId) throw desfasada({ versionId })
+          const fila = await tx.planOfferVersion.findUnique({
+            where: { id: versionId },
+            select: { status: true, hybridPublicationIds: true },
+          })
+          if (fila?.status !== 'PREPARING') throw desfasada({ versionId })
+          return listaLigada(fila?.hybridPublicationIds ?? null, lista.clave)
+        },
+        ligar: async (tx, r) => {
+          const filas = await tx.$executeRaw`
+            UPDATE "PlanOfferVersion"
+            SET "hybridPublicationIds" = jsonb_set("hybridPublicationIds", ${rutaDeLaLista(lista)}::text[], to_jsonb(${r.publicationId}::text))
+            WHERE "id" = ${versionId} AND "status" = 'PREPARING'`
+          if (filas !== 1) throw desfasada({ versionId })
+        },
       },
-      ligar: async (tx, r) => {
-        const filas = await tx.$executeRaw`
-          UPDATE "PlanOfferVersion"
-          SET "hybridPublicationIds" = jsonb_set("hybridPublicationIds", ${RUTA_DE_LA_LISTA[tier]}::text[], to_jsonb(${r.publicationId}::text))
-          WHERE "id" = ${versionId} AND "status" = 'PREPARING'`
-        if (filas !== 1) throw desfasada({ versionId })
-      },
-    })
+      lista.interval,
+    )
   } catch (error) {
     if (!(error instanceof AppError && error.code === 'HYBRID_LIST_PREPARING')) throw error
     // La pendiente quedó ligada: el reintento vuelve a preparar esa misma publicación.
@@ -514,18 +585,27 @@ async function prepararLista(versionId: string, tier: PlanPagado, definition: Pl
   }
 }
 
-/** Cada lista ligada que no es la vigente de su lista ya trae sus ids de Stripe (si no, no se mueve nada). */
-async function exigirListasPreparadas(tx: Prisma.TransactionClient, versionId: string, ligadas: Record<PlanPagado, string | null>) {
-  if (!ligadas.PRO || !ligadas.PREMIUM) throw errorDePreparacion(versionId, 'LISTA', 'INCIERTO')
-  const listas = await tx.hybridCampaign.findMany({
-    where: { purpose: 'LIST', listProductKey: { in: LISTAS_DE_LOS_PLANES } },
+type Ligada = { lista: ListaDeLaVersion; publicationId: string }
+
+/** Cada lista de la versión está ligada, y la que no es la vigente de su lista ya trae sus ids de Stripe (si no, no se mueve nada). */
+async function exigirListasPreparadas(
+  tx: Prisma.TransactionClient,
+  versionId: string,
+  listas: ListaDeLaVersion[],
+  hybridPublicationIds: Prisma.JsonValue,
+): Promise<Ligada[]> {
+  const ligadas = listas.map(lista => ({ lista, publicationId: listaLigada(hybridPublicationIds, lista.clave) }))
+  if (ligadas.some(l => !l.publicationId)) throw errorDePreparacion(versionId, 'LISTA', 'INCIERTO')
+  const llaves = listas.map(l => l.llave)
+  const enVenta = await tx.hybridCampaign.findMany({
+    where: { purpose: 'LIST', listProductKey: { in: llaves } },
     select: { listProductKey: true, currentPublicationId: true },
-    take: LISTAS_DE_LOS_PLANES.length,
+    take: llaves.length,
   })
-  const porVender = PLANES.filter(t => listas.find(l => l.listProductKey === `PLAN:${t}`)?.currentPublicationId !== ligadas[t]).map(
-    t => ligadas[t] as string,
-  )
-  if (!porVender.length) return
+  const porVender = ligadas
+    .filter(l => enVenta.find(x => x.listProductKey === l.lista.llave)?.currentPublicationId !== l.publicationId)
+    .map(l => l.publicationId as string)
+  if (!porVender.length) return ligadas as Ligada[]
   const publicaciones = await tx.hybridOfferPublication.findMany({
     where: { id: { in: porVender } },
     select: { id: true, stripePriceId: true, stripeProductId: true },
@@ -534,6 +614,23 @@ async function exigirListasPreparadas(tx: Prisma.TransactionClient, versionId: s
   const lista = (id: string) => publicaciones.find(p => p.id === id)
   if (porVender.some(id => !lista(id)?.stripePriceId || !lista(id)?.stripeProductId))
     throw errorDePreparacion(versionId, 'LISTA', 'INCIERTO')
+  return ligadas as Ligada[]
+}
+
+/**
+ * A6, sólo una v2: si cada lista sale en el catálogo (`listed`): las de un plan EN_VENTA sí; las de un plan OCULTO (se vende por su
+ * liga) o RETIRADO, no. Sólo se tocan las que cambian. La v1 nunca lo toca (como hoy).
+ */
+async function marcarListadas(tx: Prisma.TransactionClient, def: CualquierDefinicion, listas: ListaDeLaVersion[]): Promise<void> {
+  if (def.schemaVersion !== 2) return
+  for (const listed of [true, false]) {
+    const llaves = listas.filter(l => (planDeLaOferta(def, l.planId).estado === 'EN_VENTA') === listed).map(l => l.llave)
+    if (llaves.length)
+      await tx.hybridCampaign.updateMany({
+        where: { purpose: 'LIST', listProductKey: { in: llaves }, listed: !listed },
+        data: { listed, revision: { increment: 1 } },
+      })
+  }
 }
 
 /**
@@ -573,12 +670,16 @@ function exigirLugarParaOtraVersion(number: number): void {
   )
 }
 
-/** La oferta y las dos listas, juntas, en una transacción. Nada de Stripe aquí. */
+/** La oferta y TODAS las listas de la versión, juntas, en una transacción (todo o nada). Nada de Stripe aquí. */
 async function moverPunterosEnUnaTransaccion(versionId: string, staffId: string): Promise<{ number: number; versionId: string }> {
   const hecho = await priceTransaction(async tx => {
-    // 🔴 Orden fijo: el candado de la oferta y luego los de producto (PREMIUM, PRO).
+    // 🔴 Orden fijo: el candado de la oferta y luego los de producto, ordenados (en la v1, PREMIUM y PRO).
     await tomarCandadoDeLaOferta(tx)
-    await lockProducts(tx, LISTAS_DE_LOS_PLANES)
+    const listas = await listasDeLaVersion(tx, versionId)
+    await lockProducts(
+      tx,
+      listas.map(l => l.llave),
+    )
     if (!(await planesEditablesPrendidos({ sinCache: true, db: tx }))) throw apagado()
     const fila = await leerPendiente(tx, versionId)
     const puntero = await tx.planOfferPointer.findUnique({
@@ -587,13 +688,15 @@ async function moverPunterosEnUnaTransaccion(versionId: string, staffId: string)
     })
     if (puntero?.pendingVersionId !== versionId || (puntero?.currentVersionId ?? null) !== fila.basedOnVersionId)
       throw desfasada({ versionId })
-    const vigente = await ofertaVigenteDelEditor(tx)
+    const vigente = await ofertaVigente(tx)
+    exigirPlanesLibres(fila.definition.schemaVersion === 2, vigente.definition)
     await exigirSinCampanas(tx, vigente.definition, fila.definition)
-    const sinPrecio = RANURAS.find(r => !precioDe(fila.definition, r).stripePriceId)
-    if (sinPrecio) throw errorDePreparacion(versionId, 'PRECIO', 'INCIERTO', sinPrecio)
-    const ligadas = { PRO: listaLigada(fila.hybridPublicationIds, 'PRO'), PREMIUM: listaLigada(fila.hybridPublicationIds, 'PREMIUM') }
-    await exigirListasPreparadas(tx, versionId, ligadas)
-    for (const tier of PLANES_EN_ORDEN_DE_CANDADO) await finalizarListaDelPlanEn(tx, tier, ligadas[tier] as string, staffId)
+    const sinPrecio = ranurasDe(fila.definition).find(r => !precioDeLaRanura(fila.definition, r).stripePriceId)
+    if (sinPrecio)
+      throw errorDePreparacion(versionId, 'PRECIO', 'INCIERTO', { ...sinPrecio, nombre: nombreDelPlan(fila.definition, sinPrecio.planId) })
+    const ligadas = await exigirListasPreparadas(tx, versionId, listas, fila.hybridPublicationIds)
+    for (const { lista, publicationId } of ligadas) await finalizarListaDelPlanEn(tx, lista.planId, publicationId, staffId, lista.interval)
+    await marcarListadas(tx, fila.definition, listas)
 
     const number = vigente.number + 1
     exigirLugarParaOtraVersion(number)
@@ -638,7 +741,11 @@ async function moverPunterosEnUnaTransaccion(versionId: string, staffId: string)
 export async function descartarPublicacion(versionId: string, staffId: string): Promise<EstadoDeLaOferta | EstadoParcialDeLaOferta> {
   await priceTransaction(async tx => {
     await tomarCandadoDeLaOferta(tx)
-    await lockProducts(tx, LISTAS_DE_LOS_PLANES)
+    const listas = await listasDeLaVersion(tx, versionId)
+    await lockProducts(
+      tx,
+      listas.map(l => l.llave),
+    )
     // Después de los candados: lo que una preparación alcanzó a ligar ya está aquí.
     const puntero = await tx.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { pendingVersionId: true } })
     if (puntero?.pendingVersionId !== versionId) throw desfasada({ versionId })
@@ -653,9 +760,10 @@ export async function descartarPublicacion(versionId: string, staffId: string): 
       data: { pendingVersionId: null, revision: { increment: 1 } },
     })
     if (soltado.count !== 1) throw desfasada({ versionId })
-    for (const tier of PLANES_EN_ORDEN_DE_CANDADO) {
-      const ligada = listaLigada(fila?.hybridPublicationIds ?? null, tier)
-      if (ligada) await soltarListaPendienteDelPlanEn(tx, tier, ligada)
+    // Todas las listas que la versión alcanzó a ligar (en una v2, las de cada plan y periodo).
+    for (const lista of listas) {
+      const ligada = listaLigada(fila?.hybridPublicationIds ?? null, lista.clave)
+      if (ligada) await soltarListaPendienteDelPlanEn(tx, lista.planId, ligada, lista.interval)
     }
     await tx.activityLog.create({
       data: {

@@ -125,6 +125,13 @@ export const hybridOfferDefinition = offerUnion.superRefine((offer, ctx) => {
   // también arma el editor de campañas) se cobra por mes: sus promociones, créditos y renovaciones sólo conocen el mes.
   if (offer.terms.interval !== 'MONTHLY' && !(offer.kind === 'PLAN' && offer.planId !== undefined))
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['terms', 'interval'], message: 'Sólo un plan por su id se vende por año' })
+  // Planes libres (A6): las fases de un horario (`hybridSchedule.ts`) son por mes; un plan por año se vende siempre al mismo precio.
+  if (offer.terms.interval === 'YEARLY' && (offer.terms.promotionCycles !== null || offer.terms.renewal.kind !== 'SAME_PRICE'))
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['terms'],
+      message: 'Un plan por año se vende al mismo precio, sin ciclos de promoción',
+    })
 })
 
 /** Superadmin simulation only. A customer's entitlements must never be accepted from this body at purchase time. */

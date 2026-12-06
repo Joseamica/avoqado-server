@@ -328,4 +328,22 @@ describe('Planes libres A5 · publicación de un plan por su id', () => {
       hybridOfferDefinition.safeParse({ schemaVersion: 1, kind: 'PLAN', planId: 'PRO', terms: terminosDePrueba(9990, 'YEARLY') }).success,
     ).toBe(true)
   })
+
+  it('Planes libres A6: un plan por año se vende al mismo precio, sin ciclos de promoción (las fases de un horario son por mes)', () => {
+    const anual = (terms: object) =>
+      hybridOfferDefinition.safeParse({ schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: 3, terms }).success
+    expect(anual(terminosDePrueba(4990, 'YEARLY'))).toBe(true)
+    expect(anual({ ...terminosDePrueba(4990, 'YEARLY'), promotionCycles: 2, renewal: { kind: 'REPRICE', price: 5990 } })).toBe(false)
+    expect(anual({ ...terminosDePrueba(4990, 'YEARLY'), renewal: { kind: 'REPRICE', price: 5990 } })).toBe(false)
+    // Por mes sigue como hoy.
+    expect(
+      hybridOfferDefinition.safeParse({
+        schemaVersion: 1,
+        kind: 'PLAN',
+        planId: 'BASICO_2',
+        usuarios: 3,
+        terms: { ...terminosDePrueba(499, 'MONTHLY'), promotionCycles: 2, renewal: { kind: 'REPRICE', price: 599 } },
+      }).success,
+    ).toBe(true)
+  })
 })

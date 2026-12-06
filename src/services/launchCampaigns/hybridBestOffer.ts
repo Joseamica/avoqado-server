@@ -63,7 +63,12 @@ function offerView(row: OfferRow, definition: HybridOfferDefinition, listPrice: 
     campaignId: row.campaignId,
     name: row.name,
     kind: definition.kind === 'PLAN' ? 'PLAN' : 'FEATURES',
-    planTier: definition.kind === 'PLAN' ? (definition.planTier ?? null) : null,
+    // Planes libres (A6): la lista de Pro o Premium que una v2 publica por su id sigue diciendo su tier (lo que pinta hoy el DASHBOARD);
+    // un plan nuevo no tiene tier.
+    planTier:
+      definition.kind === 'PLAN'
+        ? (definition.planTier ?? (definition.planId === 'PRO' || definition.planId === 'PREMIUM' ? definition.planId : null))
+        : null,
     price: definition.terms.price,
     listPrice,
     renewal: definition.terms.renewal.kind,

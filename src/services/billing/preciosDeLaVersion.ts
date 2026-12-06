@@ -80,9 +80,12 @@ function deErrorDeCreacion(error: unknown, ranura: RanuraDePlan): ErrorDePrepara
   )
 }
 
-function validar(price: Stripe.Price, a: { versionId: string; ranura: RanuraDePlan; grossCents: number; productId: string }): void {
+const productoDe = (price: Stripe.Price) => (typeof price.product === 'string' ? price.product : price.product?.id)
+
+/** `productId: null` (un plan nuevo, A6): el producto lo creó Stripe con el precio; cualquiera sirve mientras exista. */
+function validar(price: Stripe.Price, a: { versionId: string; ranura: RanuraDePlan; grossCents: number; productId: string | null }): void {
   const { tier, interval } = partes(a.ranura)
-  const producto = typeof price.product === 'string' ? price.product : price.product?.id
+  const producto = productoDe(price)
   const md = price.metadata ?? {}
   const ok =
     price.active === true &&
@@ -91,7 +94,7 @@ function validar(price: Stripe.Price, a: { versionId: string; ranura: RanuraDePl
     price.tax_behavior === 'inclusive' &&
     price.recurring?.interval === intervaloDeStripe(interval) &&
     price.recurring?.interval_count === 1 &&
-    producto === a.productId &&
+    (a.productId === null ? typeof producto === 'string' && producto.length > 0 : producto === a.productId) &&
     price.lookup_key === llaveDeBusqueda(a.versionId, a.ranura) &&
     md.kind === 'PLAN_OFFER_PRICE' &&
     md.planOfferVersionId === a.versionId &&
@@ -100,14 +103,21 @@ function validar(price: Stripe.Price, a: { versionId: string; ranura: RanuraDePl
   if (!ok) throw new ErrorDePreparacion('NO_COINCIDE', a.ranura, `El precio de Stripe de ${a.ranura} no coincide con la versión.`)
 }
 
+/**
+ * El precio de UNA ranura. `productId`: el producto del plan (Pro y Premium, o el de otra ranura del mismo plan). Planes libres (A6):
+ * un plan nuevo sin producto todavía pasa `productId: null` y `productoNuevo`, y Stripe crea el producto junto con su primer precio
+ * (`product_data`, en la MISMA llamada idempotente: un reintento no deja un producto huérfano); la otra ranura del plan lo lee con
+ * `productoDelPrecio`.
+ */
 export async function asegurarPrecioDeLaRanura(args: {
   versionId: string
   ranura: RanuraDePlan
   grossCents: number
-  productId: string
+  productId: string | null
+  productoNuevo?: { name: string; planId: string }
   intento: number
 }): Promise<{ priceId: string }> {
-  const { versionId, ranura, grossCents, productId, intento } = args
+  const { versionId, ranura, grossCents, productId, productoNuevo, intento } = args
   const { tier, interval } = partes(ranura)
   const lookupKey = llaveDeBusqueda(versionId, ranura)
 
@@ -134,11 +144,13 @@ export async function asegurarPrecioDeLaRanura(args: {
     if (!Number.isInteger(grossCents) || grossCents < BRUTO_MINIMO_CENTS || grossCents > BRUTO_MAXIMO_CENTS) {
       throw new Error(`grossCents fuera de rango para ${ranura}: ${grossCents}`)
     }
-    if (!productId) throw new Error(`productId vacío para ${ranura}`)
+    if (!productId && !productoNuevo) throw new Error(`productId vacío para ${ranura}`)
     try {
       price = await stripe.prices.create(
         {
-          product: productId,
+          ...(productId
+            ? { product: productId }
+            : { product_data: { name: productoNuevo!.name, metadata: { kind: 'PLAN_OFFER_PRODUCT', planId: productoNuevo!.planId } } }),
           lookup_key: lookupKey,
           currency: 'mxn',
           unit_amount: grossCents,
@@ -154,4 +166,22 @@ export async function asegurarPrecioDeLaRanura(args: {
   }
   validar(price, { versionId, ranura, grossCents, productId })
   return { priceId: price.id }
+}
+
+/** El producto de un precio ya creado (para que otra ranura del mismo plan use el mismo). Un fallo de Stripe es incierto. */
+export async function productoDelPrecio(priceId: string, ranura: RanuraDePlan): Promise<string> {
+  try {
+    const price = await stripe.prices.retrieve(priceId, {}, OPCIONES_DE_STRIPE)
+    const producto = productoDe(price)
+    if (producto) return producto
+  } catch (error) {
+    throw new ErrorDePreparacion(
+      'INCIERTO',
+      ranura,
+      `Stripe no respondió el producto del precio de ${ranura}; reintenta.`,
+      undefined,
+      error,
+    )
+  }
+  throw new ErrorDePreparacion('NO_COINCIDE', ranura, `El precio de Stripe de ${ranura} no trae producto.`)
 }

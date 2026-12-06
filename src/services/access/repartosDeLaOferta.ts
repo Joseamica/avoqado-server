@@ -50,7 +50,7 @@ export function olvidarRepartos(): void {
 type FuncionesDeLaVersion = Pick<VersionPublicada, 'reparto' | 'porPlan'>
 
 /** Las funciones de cada plan de `def`, congeladas: `porPlan` por id y `reparto` con esas mismas listas de Gratis, Pro y Premium. */
-function congelar(def: CualquierDefinicion): FuncionesDeLaVersion {
+export function funcionesDeLaDefinicion(def: CualquierDefinicion): FuncionesDeLaVersion {
   const porPlan = Object.freeze(Object.fromEntries(aV2(def).planes.map(p => [p.id, Object.freeze([...p.features])])))
   return { porPlan, reparto: Object.freeze({ FREE: porPlan.FREE, PRO: porPlan.PRO, PREMIUM: porPlan.PREMIUM }) }
 }
@@ -122,7 +122,7 @@ async function leer(db: Prisma.TransactionClient = prisma): Promise<Lectura> {
   const versiones: VersionPublicada[] = []
   for (const f of filas) {
     const leida = leerDefinicionGuardada(f.definition)
-    if (leida.ok) anterior = congelar(leida.definicion)
+    if (leida.ok) anterior = funcionesDeLaDefinicion(leida.definicion)
     else {
       const { motivo } = leida
       logger.error('🚨 repartosPublicados: una versión publicada no pasa el esquema; el acceso usa el reparto de la anterior', {
