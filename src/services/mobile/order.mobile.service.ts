@@ -387,10 +387,12 @@ export interface CreateOrderInput {
    */
   descuentoDeCatalogoId?: string | null
   /**
-   * D19 · rumbo A (server-owned, de las cabeceras: `esPosConCompraMinima`): la caja ya revisa la «Compra mínima» de esa etiqueta en su
-   * carrito, así que el SERVIDOR no la vuelve a revisar (una sola autoridad: lo que la CAJERA ve es lo que se cobra). Sólo el `true`.
+   * D19 · rumbo A' (founder, 6-dic): «el carrito de esta venta ya revisó la «Compra mínima» de esa etiqueta». ANDROID y WINDOWS con
+   * D19 lo mandan en el cuerpo sólo si su carrito conocía el mínimo de ESE descuento; con la marca el SERVIDOR no lo vuelve a revisar
+   * (una sola autoridad: lo que la CAJERA ve es lo que se cobra). Sin ella (apps viejas, iOS, la TPV) lo revisa como en la v2. Una
+   * marca de capacidad del cuerpo, como `cortesiaDeCuentaConPin`. Sólo el `true` literal.
    */
-  cajaConCompraMinima?: boolean
+  compraMinimaRevisada?: boolean
   /**
    * El token del PIN de gerente que autoriza un descuento, del CUERPO (no del `X-Permission-Override`). El del cliente se lee sin
    * gastar (atado a su tope); el de un descuento de cuenta (D6) lo gasta la venta que lo aplica (`reclamarPinDeCuentaEnTx`).
@@ -2148,7 +2150,7 @@ const TOLERANCIA_DEL_COMBO_CENTAVOS = 11
  * D19 (hz:a3cf9914:D19): la «Compra mínima» del descuento del catálogo que ANDROID/WINDOWS manda como importe libre con su etiqueta
  * (`descuentoDeCatalogoId`). Antes sólo se revisaba con `orderDiscountId` (la TPV, `calculateDiscountPesos`). Misma base que la TPV y que
  * Mesas (D16): lo que queda de los productos tras sus rebajas de renglón y cortesías (con combos, la base con promociones). Quien llama
- * lo pide sólo EN LÍNEA y sólo para una caja que no sabe del mínimo (rumbo A, `cajaConCompraMinima`): lo que reproduce la cola sin red ya
+ * lo pide sólo EN LÍNEA y sólo para una venta sin la marca `compraMinimaRevisada` (rumbo A'): lo que reproduce la cola sin red ya
  * se cobró frente al cliente, como el tope de usos.
  */
 function revisarCompraMinimaDeLaEtiqueta(
@@ -2307,10 +2309,10 @@ export async function crearVentaDeMostradorEnTx(
         })
       : null
   // D19: sólo la etiqueta que de verdad registra el importe libre (sin catálogo, cupón ni descuento del cliente que manden sobre él), y
-  // antes del PIN: no se pide aprobación para un descuento que no aplica. Con combos la base se conoce abajo. Rumbo A: la caja que ya lo
-  // revisa en su carrito no se frena aquí.
+  // antes del PIN: no se pide aprobación para un descuento que no aplica. Con combos la base se conoce abajo. Rumbo A': la venta con
+  // la marca `compraMinimaRevisada` (su carrito ya lo revisó) no se frena aquí.
   const etiquetaConMinimo =
-    !enLaCola && input.cajaConCompraMinima !== true && !orderDiscount && !cupon && !prep.descuentoDelCliente && input.descuentoDeCatalogoId
+    !enLaCola && input.compraMinimaRevisada !== true && !orderDiscount && !cupon && !prep.descuentoDelCliente && input.descuentoDeCatalogoId
       ? etiquetaDeCuenta
       : null
   if (promocionesUnicas.length === 0) {

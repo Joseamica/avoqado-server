@@ -4,14 +4,15 @@
  * por `calculateDiscountPesos`). Ahora, en línea, la venta que no llega al mínimo se rechaza ANTES de escribir nada, con la misma base
  * que la TPV y Mesas (D16): lo que queda de los productos tras sus rebajas de renglón y cortesías (con combos, la base con promociones).
  * Lo que reproduce la cola sin red ya se cobró frente al cliente: no se rechaza, como el tope de usos.
- * Rumbo A (founder, 6-dic): sólo a las cajas que no saben del mínimo (`cajaConCompraMinima` no viene); la app nueva lo decide en su carrito.
+ * Rumbo A' (founder, 6-dic): la app nueva decide en su carrito y lo avisa en el cuerpo (`compraMinimaRevisada: true`); sin esa marca
+ * (apps viejas, iOS, la TPV, cualquier otra) el SERVIDOR frena como en la v2. Ya no hay corte por versión.
  */
 jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 
 import { Decimal } from '@prisma/client/runtime/library'
 import type { Request } from 'express'
-import { autoridadDeLaVenta } from '@/controllers/mobile/order.mobile.controller'
+import { autoridadDeLaVenta, leerVentaDeMostrador } from '@/controllers/mobile/order.mobile.controller'
 import { createOrderWithItems } from '@/services/mobile/order.mobile.service'
 import * as promotionService from '@/services/promotions/promotion.service'
 import { prismaMock } from '../../../__helpers__/setup'
@@ -53,6 +54,8 @@ const venta = (pesos: number, descuentoCents: number, extra: Record<string, unkn
     items: [{ name: 'Otro importe', quantity: 1, unitPrice: pesos * 100 }],
     discount: descuentoCents,
     descuentoDeCatalogoId: ETIQUETA,
+    // D6 B v2: quien cobra tiene «Aplicar descuentos» (lo pone la SESIÓN); aquí sólo se prueba el mínimo.
+    descuentoConPermisoPropio: true,
     ...extra,
   }) as any
 
@@ -121,6 +124,7 @@ describe('D19 · en línea, la etiqueta del catálogo respeta su compra mínima'
         items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
         discount: pesos * 10,
         descuentoDeCatalogoId: ETIQUETA,
+        descuentoConPermisoPropio: true,
       }) as any
     jest.spyOn(promotionService, 'applyPromotionToOrder').mockResolvedValue({ orderPromotionId: 'op-1', netCents: 40000, created: true })
     prismaMock.order.findFirst.mockResolvedValue({
@@ -151,6 +155,7 @@ describe('D19 · en línea, la etiqueta del catálogo respeta su compra mínima'
       items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
       discount: 5000,
       descuentoDeCatalogoId: ETIQUETA,
+      descuentoConPermisoPropio: true,
     } as any
     jest.spyOn(promotionService, 'applyPromotionToOrder').mockResolvedValue({ orderPromotionId: 'op-1', netCents: 49989, created: true })
     prismaMock.order.findFirst.mockResolvedValue({
@@ -189,7 +194,7 @@ describe('D19 · en línea, la etiqueta del catálogo respeta su compra mínima'
   })
 })
 
-describe('D19 · rumbo A: la app nueva decide en su carrito', () => {
+describe("D19 · rumbo A': la app nueva avisa en el cuerpo que su carrito ya revisó el mínimo", () => {
   const comboDe = (pesos: number, extra: Record<string, unknown> = {}) =>
     ({
       staffId: 'staff-1',
@@ -197,52 +202,93 @@ describe('D19 · rumbo A: la app nueva decide en su carrito', () => {
       items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
       discount: pesos * 10,
       descuentoDeCatalogoId: ETIQUETA,
+      descuentoConPermisoPropio: true,
       ...extra,
     }) as any
 
-  it('🔴 la caja que ya revisa el mínimo no se frena: lo que mandó es lo que vio la CAJERA', async () => {
-    await createOrderWithItems('venue-1', venta(200, 2000, { cajaConCompraMinima: true }))
+  // marca sí/no × bajo/justo/sobre, en línea.
+  it.each([
+    ['bajo ($200)', 200],
+    ['justo ($500)', 500],
+    ['sobre ($800)', 800],
+  ])('🔴 con la marca, %s se crea con lo que vio la CAJERA: no hay segunda autoridad', async (_caso, pesos) => {
+    await createOrderWithItems('venue-1', venta(pesos, pesos * 10, { compraMinimaRevisada: true }))
     expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
   })
 
-  it('🔴 tampoco con combos ni con un precio que el dueño bajó (Codex r2 #3 y #4): no hay segunda autoridad', async () => {
+  it('🔴 sin la marca (app vieja, iOS, la TPV o cualquiera que no la mande), bajo el mínimo se frena como en la v2', async () => {
+    await expect(createOrderWithItems('venue-1', venta(200, 2000))).rejects.toMatchObject(NO_LLEGA)
+    await expect(createOrderWithItems('venue-1', venta(200, 2000, { compraMinimaRevisada: false }))).rejects.toMatchObject(NO_LLEGA)
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['justo ($500)', 500],
+    ['sobre ($800)', 800],
+  ])('regresión: sin la marca, %s se crea con su rebaja', async (_caso, pesos) => {
+    await createOrderWithItems('venue-1', venta(pesos, pesos * 10))
+    expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 con la marca, tampoco con combos ni con un precio que el dueño bajó (Codex r2 #3 y #4)', async () => {
     jest.spyOn(promotionService, 'applyPromotionToOrder').mockResolvedValue({ orderPromotionId: 'op-1', netCents: 48000, created: true })
     prismaMock.order.findFirst.mockResolvedValue({
       subtotal: new Decimal(480),
       serviceChargeAmount: new Decimal(0),
       paidAmount: new Decimal(0),
     })
-    await createOrderWithItems('venue-1', comboDe(500, { cajaConCompraMinima: true }))
+    await createOrderWithItems('venue-1', comboDe(500, { compraMinimaRevisada: true }))
     expect(prismaMock.order.update).toHaveBeenCalled()
   })
 
-  it('regresión: la caja vieja (sin la marca) se sigue frenando, con combos también', async () => {
+  it('regresión: sin la marca, el combo que no llega se sigue frenando', async () => {
     jest.spyOn(promotionService, 'applyPromotionToOrder').mockResolvedValue({ orderPromotionId: 'op-1', netCents: 40000, created: true })
     prismaMock.order.findFirst.mockResolvedValue({
       subtotal: new Decimal(400),
       serviceChargeAmount: new Decimal(0),
       paidAmount: new Decimal(0),
     })
-    await expect(createOrderWithItems('venue-1', comboDe(400, { cajaConCompraMinima: false }))).rejects.toMatchObject(NO_LLEGA)
+    await expect(createOrderWithItems('venue-1', comboDe(400))).rejects.toMatchObject(NO_LLEGA)
   })
 
-  it('🔴 la marca sale de las cabeceras de la SESIÓN (POST /orders y pay-new-order), nunca del cuerpo', async () => {
+  it.each([
+    ['con la marca', { compraMinimaRevisada: true }],
+    ['sin la marca', {}],
+  ])('🔴 la cola sin red, %s, nunca se rechaza de forma nueva: ya se cobró', async (_caso, marca) => {
+    await createOrderWithItems('venue-1', venta(200, 2000, { ...marca, isOfflineReplay: true, createdAtLocal: Date.now() }))
+    expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 la marca se lee del cuerpo, sólo el `true` literal, en POST /orders y en «Pagar con saldo» (pay-new-order)', () => {
+    const cuerpo = (extra: Record<string, unknown>) => ({
+      items: [{ name: 'Otro importe', quantity: 1, unitPrice: 20000 }],
+      staffId: 'staff-1',
+      discount: 2000,
+      descuentoDeCatalogoId: ETIQUETA,
+      ...extra,
+    })
+    const leer = (extra: Record<string, unknown>, conPropinaDeOrden = true) => {
+      const r = leerVentaDeMostrador(cuerpo(extra), { conPropinaDeOrden, venueId: 'venue-1', usuario: 'staff-1' })
+      if ('error' in r) throw new Error(r.error)
+      return r.input.compraMinimaRevisada
+    }
+    expect(leer({ compraMinimaRevisada: true })).toBe(true)
+    expect(leer({ compraMinimaRevisada: true }, false)).toBe(true)
+    expect(leer({})).toBe(false)
+    expect(leer({ compraMinimaRevisada: 'true' })).toBe(false)
+    expect(leer({ compraMinimaRevisada: 1 })).toBe(false)
+  })
+
+  it('🔴 ya no hay corte por versión: las cabeceras de la sesión no deciden nada', async () => {
     const req = (headers: Record<string, string>) =>
       ({ params: { venueId: 'venue-1' }, authContext: { userId: 'staff-1' }, body: {}, headers }) as unknown as Request
-    const nueva = await autoridadDeLaVenta(req({ 'x-device-platform': 'ANDROID', 'x-app-version-code': '144' }), venta(200, 2000))
-    expect(nueva).toMatchObject({ cajaConCompraMinima: true })
-    const vieja = await autoridadDeLaVenta(req({ 'x-device-platform': 'ANDROID', 'x-app-version-code': '143' }), venta(200, 2000))
-    expect(vieja).not.toHaveProperty('cajaConCompraMinima')
-    expect(await autoridadDeLaVenta(req({}), venta(200, 2000))).not.toHaveProperty('cajaConCompraMinima')
+    const nueva = await autoridadDeLaVenta(req({ 'x-device-platform': 'ANDROID', 'x-app-version-code': '999' }), venta(200, 2000))
+    expect(nueva).not.toHaveProperty('compraMinimaRevisada')
+    expect(nueva).not.toHaveProperty('cajaConCompraMinima')
   })
 })
 
 describe('D19 · lo que no cambia', () => {
-  it('🔴 la venta que reproduce la cola sin red ya se cobró: entra con su rebaja aunque no llegue', async () => {
-    await createOrderWithItems('venue-1', venta(200, 2000, { isOfflineReplay: true, createdAtLocal: Date.now() }))
-    expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
-  })
-
   it('regresión: sin mínimo, o con mínimo $0, se crea como siempre', async () => {
     prismaMock.discount.findFirst.mockResolvedValue(catalogo({ minPurchaseAmount: null }) as any)
     await createOrderWithItems('venue-1', venta(200, 2000))

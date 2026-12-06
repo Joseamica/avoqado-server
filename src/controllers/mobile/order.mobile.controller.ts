@@ -44,7 +44,6 @@ import { revisarCortesiaPendiente } from '@/services/mobile/cortesia-pendiente.m
 import { parseCourtesyReviewPublicInput, toCourtesyReviewPublicReply } from '@/services/mobile/cortesia-pendiente.public'
 import { avisarBeneficiosCortesiaPendiente } from '@/services/mobile/cortesia-pendiente-notice.mobile.service'
 import { esTpvQueTruncaElDescuento } from '../../services/shared/descuentoDeTpvVieja'
-import { esPosConCompraMinima } from '../../services/mobile/posConCompraMinima'
 import { motivoDelDescuento } from '../../services/shared/motivoDelDescuento'
 import { llaveDeRondaEnLinea, llavesDeLaRonda } from '../../services/mobile/llaveDeRonda'
 
@@ -194,6 +193,7 @@ export function leerVentaDeMostrador(
     createdAtLocal,
     paymentMethod,
     cortesiaDeCuentaConPin,
+    compraMinimaRevisada,
   } = body
   const turnoDeLaVenta = turnoDeLaVentaDelCuerpo(body)
   if (!turnoDeLaVenta.valido) return { error: TURNO_DE_LA_VENTA_INVALIDO }
@@ -385,6 +385,8 @@ export function leerVentaDeMostrador(
       isOfflineReplay: isOfflineReplay === true,
       // hz:e0b12f00:D2: «esta app pide el PIN de gerente antes de mandar un descuento de cuenta que regala». Sólo el `true` literal.
       cortesiaDeCuentaConPin: cortesiaDeCuentaConPin === true,
+      // D19 · rumbo A': «el carrito de esta venta ya revisó la «Compra mínima» del descuento del catálogo». Sólo el `true` literal.
+      compraMinimaRevisada: compraMinimaRevisada === true,
       createdAtLocal: typeof createdAtLocal === 'number' || typeof createdAtLocal === 'string' ? createdAtLocal : null,
       // «Cobrar sin red» (D4): el turno en que se vendió, sólo en un replay de la cola. Sólo puede dejar la orden sin turno.
       shiftIdDeLaVenta: turnoDeLaVenta.turno,
@@ -405,13 +407,7 @@ export async function autoridadDeLaVenta(
 ): Promise<
   Pick<
     orderMobileService.CreateOrderInput,
-    | 'canCompItems'
-    | 'performedBy'
-    | 'sesionStaffId'
-    | 'terminalSerialNumber'
-    | 'descuentoConPermisoPropio'
-    | 'aprobacionDelDescuento'
-    | 'cajaConCompraMinima'
+    'canCompItems' | 'performedBy' | 'sesionStaffId' | 'terminalSerialNumber' | 'descuentoConPermisoPropio' | 'aprobacionDelDescuento'
   >
 > {
   const hasCortesias = venta.items.some(item => item.isCortesia === true)
@@ -437,8 +433,6 @@ export async function autoridadDeLaVenta(
     terminalSerialNumber: req.authContext?.terminalSerialNumber ?? null,
     // D13: la sesión del TOKEN; una venta de la cola con un vendedor dado de baja queda a su nombre.
     sesionStaffId: req.authContext?.userId,
-    // D19 · rumbo A: la caja que ya revisa la «Compra mínima» en su carrito, por sus cabeceras (nunca del cuerpo).
-    ...(esPosConCompraMinima(req.headers) ? { cajaConCompraMinima: true } : {}),
   }
 }
 
