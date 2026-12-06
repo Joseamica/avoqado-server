@@ -10,7 +10,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { AUTO_CLOSED_BY_NAME, businessDayStart } from './cashDrawerAutoClose'
 import { lockShiftLifecycleForVenue } from './shiftLifecycleLock'
 import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from './cajaDelAparato'
-import { adoptarAntesDeFirmar, adoptarLoDeAntesDeAbrir, DRAWER_REFUND_NOTE_PREFIX, NOTA_ANTES_DE_ABRIR } from './cashDrawerPosting'
+import { adoptarAntesDeFirmar, adoptarLoDeAntesDeAbrir } from './cashDrawerPosting'
 import { olvidarCajasAbiertas } from './cajasAbiertasEnMemoria'
 import { aparatoDeLaPeticion } from '../../utils/aparatoDelPos'
 
@@ -32,9 +32,13 @@ export async function cajaDeLaFila(
 }
 
 /** La caja del turno `shiftId` de esta sucursal (la principal si no se encuentra). */
-async function cajaDelTurno(venueId: string, shiftId: string): Promise<Caja> {
-  const turno = await prisma.shift.findFirst({ where: { id: shiftId, venueId }, select: { cashRegisterId: true } })
-  return cajaDeLaFila(prisma, venueId, turno?.cashRegisterId)
+async function cajaDelTurno(
+  venueId: string,
+  shiftId: string,
+  db: Pick<Prisma.TransactionClient, 'shift' | 'cashRegister'> = prisma,
+): Promise<Caja> {
+  const turno = await db.shift.findFirst({ where: { id: shiftId, venueId }, select: { cashRegisterId: true } })
+  return cajaDeLaFila(db, venueId, turno?.cashRegisterId)
 }
 
 /** Acepta el cliente de Prisma o un `tx`: los sitios que atan dinero llaman desde ambos. */
@@ -559,12 +563,16 @@ export function nombreDelCajero(dado: string | null | undefined, staff: { firstN
  * La regla de qué nombre gana es la de `nombreDelCajero` —una sola, no una copia—; lo que añade es
  * la consulta, y sólo cuando hace falta: con un nombre real ya dado no toca la base.
  */
-async function nombreDeQuienCierra(staffId: string | null, dado?: string | null): Promise<string> {
+async function nombreDeQuienCierra(
+  staffId: string | null,
+  dado?: string | null,
+  db: Pick<Prisma.TransactionClient, 'staff'> = prisma,
+): Promise<string> {
   const limpio = (dado || '').trim()
   if (limpio && limpio !== 'Staff') return limpio
   // Sin persona no se inventa una: es un script, y decirlo es más honesto que un 'Staff' anónimo.
   if (!staffId) return NOMBRE_DEL_SISTEMA
-  const staff = await prisma.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true } }).catch(() => null)
+  const staff = await db.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true } }).catch(() => null)
   return nombreDelCajero(dado, staff ?? {})
 }
 
@@ -1555,22 +1563,19 @@ export interface CerrarTurnoDeCajaParams {
    *   · desde `CAJA_MOVIL` lo calculó la gaveta al cerrarse; sin él, el turno recalcularía su
    *     esperado contra un `Shift.startingCash` congelado en la apertura, ciego a los retiros y al
    *     refondeo;
-   *   · desde `TURNO_TPV` lo calculó el turno al reclamar. 🔴 Entre ese instante y esta escritura
-   *     pasan SEGUNDOS (consulta de pagos, armado del reporte, transacción, publicación al POS,
-   *     broadcast), y una venta en efectivo en esa ventana postea su `CASH_SALE` a la gaveta
-   *     abierta: releer los eventos aquí haría que la gaveta firmara `overShort = −venta` mientras
-   *     el turno firma `0`. La foto es una sola; las firmas, dos.
+   *   · desde `TURNO_TPV` lo leyó `esperadoDelCajonAbierto` con el candado de la gaveta, en la MISMA transacción (`tx`) que firma
+   *     el turno y la cierra aquí (Codex vc-r3-final #9): nada puede entrar entre la lectura y las dos firmas;
+   *   · desde el barrido de parejas, el esperado que ya firmó la mitad cerrada.
    *
    * Ausente ⇒ se calcula de los eventos de la gaveta (el camino de siempre).
    */
   esperadoDelCajon?: Prisma.Decimal | null
   /**
-   * Codex vc-codigo-r2 #1: los movimientos que leyó la foto de `esperadoDelCajon` (`esperadoDelCajonAbierto().eventosLeidos`). Sólo
-   * la TPV la manda. Con ella, al cerrar la gaveta se barre lo cobrado antes de abrir y lo que entró DESPUÉS de la foto por esa regla
-   * (venta «Antes de abrir la caja · …» y sus reembolsos) se suma al esperado: ese dinero ya estaba en la caja cuando se contó. El turno
-   * se re-firma con la misma diferencia en la misma transacción. Sin ella (el barrido de parejas), la foto manda sola, como antes.
+   * Codex vc-r3-final #9 y #10: la transacción del cierre del turno de la TPV. Con ella la gaveta se cierra DENTRO de esa transacción
+   * (un solo commit para el turno, la gaveta, la respuesta guardada con la llave y la bitácora) y quien llama olvida la caché de cajas
+   * abiertas tras su commit. Sin ella, la gaveta se cierra en su propia transacción, como siempre.
    */
-  eventosDelEsperado?: string[] | null
+  tx?: Prisma.TransactionClient
   /**
    * A qué turno pertenece la gaveta que se acaba de cerrar (sólo desde `CAJA_MOVIL`).
    *
@@ -1592,8 +1597,6 @@ export interface CerrarTurnoDeCajaResult {
   conConteo: boolean
   /** Por qué no se cerró nada. Va al log; nunca es un error para el mostrador. */
   motivo?: 'SIN_PAREJA' | 'YA_CERRADO' | 'CIERRE_EN_CURSO'
-  /** Codex vc-codigo-r2 #1: la diferencia con que se RE-FIRMÓ el turno (sólo si cambió), para que la respuesta a la TPV la diga. */
-  diferenciaDelTurno?: Prisma.Decimal
 }
 
 /**
@@ -1622,7 +1625,8 @@ export async function cerrarTurnoDeCaja(parametros: CerrarTurnoDeCajaParams): Pr
       : await cerrarElTurnoDeLaGaveta(parametros, parametros.yaCerrado.cashDrawerSessionId)
   } finally {
     // Tras su transacción (o su fallo, que no cambia nada): el siguiente sondeo de la sucursal vuelve a leer qué caja está abierta.
-    olvidarCajasAbiertas(parametros.venueId)
+    // Dentro de la transacción de otro, todavía no hay commit: olvidar aquí dejaría que un sondeo volviera a guardar la caja abierta.
+    if (!parametros.tx) olvidarCajasAbiertas(parametros.venueId)
   }
 }
 
@@ -1656,47 +1660,45 @@ function gavetaCerrable(venueId: string, caja: Caja, shiftId: string, momento: D
  *
  * Devolver `null` no es un fallo: es el venue que no usa el módulo de caja, y ahí el cierre se
  * queda con la fórmula de siempre, byte a byte.
+ *
+ * 🔴 Codex vc-r3-final #9: con `tx` (el cierre del turno de la TPV) la lectura es LA firma. `adoptarAntesDeFirmar` toma el candado de
+ * la gaveta abierta (`FOR UPDATE`) y anota lo cobrado antes de abrir; los movimientos se leen DESPUÉS, bajo ese candado, y el mismo
+ * `tx` firma el turno y cierra la gaveta. Ningún movimiento (venta, reembolso, lo que repone el conciliador) puede entrar entre esta
+ * lectura y las dos firmas: espera al commit y llega a una gaveta ya cerrada. Sin `tx` abre su propia transacción, con el mismo orden.
  */
 export async function esperadoDelCajonAbierto(
   venueId: string,
   shiftId: string,
   momento: Date,
-  // `eventosLeidos` siempre viaja; opcional en el tipo para quien no lo necesita (Codex vc-codigo-r2 #1).
-): Promise<{ sessionId: string; esperado: Prisma.Decimal; eventosLeidos?: string[] } | null> {
-  const gaveta = await prisma.cashDrawerSession.findFirst({
-    where: gavetaCerrable(venueId, await cajaDelTurno(venueId, shiftId), shiftId, momento),
-    select: { id: true, startingAmount: true, events: { select: { id: true, type: true, amount: true } } },
+  tx?: Prisma.TransactionClient,
+): Promise<{ sessionId: string; esperado: Prisma.Decimal } | null> {
+  if (!tx) return prisma.$transaction(t => esperadoDelCajonAbierto(venueId, shiftId, momento, t))
+  const gaveta = await tx.cashDrawerSession.findFirst({
+    where: gavetaCerrable(venueId, await cajaDelTurno(venueId, shiftId, tx), shiftId, momento),
+    select: { id: true },
     orderBy: { openedAt: 'desc' },
   })
   if (!gaveta) return null
 
-  // Task 7 (barrido antes de cada firma): lo cobrado antes de abrir que llegó a media sesión entra ANTES de leer el esperado que firma
-  // el turno. Lo que entre entre esta lectura y el cierre de la gaveta queda en la gaveta (deuda D1, como una venta en esa ventana).
-  const events =
-    (await prisma.$transaction(tx => adoptarAntesDeFirmar(tx, venueId, gaveta.id))) > 0
-      ? ((
-          await prisma.cashDrawerSession.findFirst({
-            where: { id: gaveta.id, venueId },
-            select: { events: { select: { id: true, type: true, amount: true } } },
-          })
-        )?.events ?? gaveta.events)
-      : gaveta.events
+  await adoptarAntesDeFirmar(tx, venueId, gaveta.id)
+  const bajoCandado = await tx.cashDrawerSession.findFirst({
+    where: { id: gaveta.id, venueId },
+    select: { startingAmount: true, events: { select: { type: true, amount: true } } },
+  })
+  if (!bajoCandado) return null
   const { calculateExpectedAmount } = await import('../mobile/cash-drawer.mobile.service')
-  const esperado = calculateExpectedAmount({ startingAmount: gaveta.startingAmount, events })
-  return {
-    sessionId: gaveta.id,
-    esperado: new Prisma.Decimal(esperado.toFixed(2)),
-    eventosLeidos: (events as Array<{ id?: string }>).map(e => e.id).filter((id): id is string => !!id),
-  }
+  const esperado = calculateExpectedAmount(bajoCandado)
+  return { sessionId: gaveta.id, esperado: new Prisma.Decimal(esperado.toFixed(2)) }
 }
 
 async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: string): Promise<CerrarTurnoDeCajaResult> {
   const { venueId, staffId, source, conteo } = p
   const ahora = (p.now ?? (() => new Date()))()
-  const staffName = await nombreDeQuienCierra(staffId, p.staffName)
+  const db = p.tx ?? prisma
+  const staffName = await nombreDeQuienCierra(staffId, p.staffName, db)
 
-  const gaveta = await prisma.cashDrawerSession.findFirst({
-    where: gavetaCerrable(venueId, await cajaDelTurno(venueId, shiftId), shiftId, ahora),
+  const gaveta = await db.cashDrawerSession.findFirst({
+    where: gavetaCerrable(venueId, await cajaDelTurno(venueId, shiftId, db), shiftId, ahora),
     select: { id: true, startingAmount: true },
     orderBy: { openedAt: 'desc' },
   })
@@ -1710,20 +1712,15 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
   // `mobile → shared → mobile`, igual que hace `shared/cashDrawerPosting.ts`.
   const { calculateExpectedAmount } = await import('../mobile/cash-drawer.mobile.service')
 
-  const resultado = await prisma.$transaction(async tx => {
+  const cerrar = async (tx: Prisma.TransactionClient) => {
     // Task 7: `FOR UPDATE` de la gaveta abierta → lo cobrado antes de abrir → CAS. Si el CAS pierde, la transacción entera (barrido
-    // incluido) se descarta.
-    // Codex vc-codigo-r1 #2: si el turno ya firmó con su foto del esperado (la TPV), el segundo barrido NO entra aquí: la gaveta firmaría
-    // esa foto con el movimiento adentro y el conciliador ya no lo vería. Lo cobrado en ese hueco lo repone el conciliador en la gaveta
-    // cerrada y recalcula las dos firmas (gaveta y turno), con su registro.
-    // Codex vc-codigo-r2 #1: con la lista de lo que leyó la foto (la TPV) sí se barre: lo que entre aquí se SUMA abajo al esperado y
-    // se re-firma el turno, en vez de quedarse adentro sin contar.
-    const conFoto = p.esperadoDelCajon != null && p.eventosDelEsperado != null
-    if (p.esperadoDelCajon == null || conFoto) await adoptarAntesDeFirmar(tx, venueId, gaveta.id)
-    // Codex vc-codigo-r2 #1: la hora de cierre es la de ESTE momento (ya bajo el candado del barrido), no la del inicio del trámite de
-    // la TPV: un cobro de antes de abrir que llegó en esos segundos y aún no tiene su movimiento cae dentro de la ventana de la gaveta y
-    // el conciliador lo repone en ella (recalculando las dos firmas), como en el cierre del POS. Lo que llegue después, «Sin caja».
-    const cerradaEn = conFoto ? new Date(Math.max(ahora.getTime(), Date.now())) : ahora
+    // incluido) se descarta. Con el esperado ya dado no se barre: la TPV lo leyó con este mismo candado y en esta misma transacción
+    // (Codex vc-r3-final #9), y el barrido de parejas firma lo que ya firmó la otra mitad; lo que falte lo repone el conciliador en la
+    // gaveta cerrada, con su registro.
+    if (p.esperadoDelCajon == null) await adoptarAntesDeFirmar(tx, venueId, gaveta.id)
+    // Desde la TPV la hora de cierre es la de la lectura (este momento, ya bajo el candado), no la del inicio del trámite: lo que se
+    // cobró en esos segundos ya está en el esperado firmado, y lo que llegue después cae fuera de la ventana de la gaveta.
+    const cerradaEn = p.tx ? new Date(Math.max(ahora.getTime(), Date.now())) : ahora
     // 🔴 El CAS toma (o ya tiene) el candado de la fila: un cobro que quiera sumar al cajón espera
     // y al re-evaluar ya no encuentra la caja abierta. Lo que se lee bajo el candado es lo que se
     // firma. Es exactamente el orden de `closeSession`.
@@ -1742,24 +1739,18 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
     })
     if (gano.count !== 1) return null
 
-    if (conteo == null) return { esperado: null as number | null, overShort: null as number | null, turno: null }
+    if (conteo == null) return { esperado: null as number | null, overShort: null as number | null }
 
-    // Codex vc-codigo-r2 #1: lo de antes de abrir que entró DESPUÉS de la foto (bajo el candado de la gaveta, ya cerrada).
-    const fueraDeLaFoto = conFoto ? await antesDeAbrirFueraDeLaFoto(tx, gaveta.id, p.eventosDelEsperado!) : 0
-
-    // 🔴 El esperado que firmó el turno MANDA cuando viene dado. Recalcularlo aquí sería una
-    // SEGUNDA foto, tomada segundos después: una venta en efectivo en esa ventana la cambia y las
-    // dos mitades firmarían números distintos del mismo billete. Cuando no viene, se calcula de los
-    // eventos con la MISMA fórmula que ve el cajero en la tablet (`calculateExpectedAmount`).
+    // 🔴 El esperado que firmó el turno MANDA cuando viene dado: es la MISMA lectura (desde la TPV, bajo este candado). Cuando no
+    // viene, se calcula de los eventos con la MISMA fórmula que ve el cajero en la tablet (`calculateExpectedAmount`).
     //
-    // La garantía también se conserva DESPUÉS del cierre: una reposición tardía recalcula el
-    // `overShort` y, si esta gaveta trae su `shiftId` explícito hacia el mismo conteo cerrado,
-    // `cashDrawerPosting` actualiza el `cashDifference` con la misma Decimal dentro de la misma
-    // transacción. Una liga ausente, ambigua o que cambió concurrentemente queda visible como
-    // reconciliación pendiente en la bitácora; nunca se adivina un turno por reloj.
+    // Una reposición tardía (después de este commit) recalcula el `overShort` y, si esta gaveta trae su `shiftId` explícito hacia el
+    // mismo conteo cerrado, `cashDrawerPosting` actualiza el `cashDifference` con la misma Decimal dentro de la misma transacción.
+    // Una liga ausente, ambigua o que cambió concurrentemente queda visible como reconciliación pendiente en la bitácora; nunca se
+    // adivina un turno por reloj.
     const esperado =
       p.esperadoDelCajon != null
-        ? Number((Number(p.esperadoDelCajon) + fueraDeLaFoto).toFixed(2))
+        ? Number(Number(p.esperadoDelCajon).toFixed(2))
         : calculateExpectedAmount({
             startingAmount: gaveta.startingAmount,
             events: await tx.cashDrawerEvent.findMany({ where: { sessionId: gaveta.id }, orderBy: { createdAt: 'asc' } }),
@@ -1783,11 +1774,10 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
         note: p.note || null,
       },
     })
-    // El turno firmó con la foto: si lo de antes de abrir la movió, se re-firma con la MISMA diferencia (CAS sobre su conteo y su
-    // diferencia, como la reposición tardía de `cashDrawerPosting`). Si alguien lo cambió mientras tanto, no se pisa: queda el aviso.
-    const turno = fueraDeLaFoto !== 0 ? await refirmarElTurno(tx, venueId, shiftId, conteo, new Prisma.Decimal(overShort.toFixed(2))) : null
-    return { esperado, overShort, turno, fueraDeLaFoto }
-  })
+    return { esperado, overShort }
+  }
+
+  const resultado = p.tx ? await cerrar(p.tx) : await prisma.$transaction(cerrar)
 
   if (!resultado) {
     // Benigno: alguien la cerró primero, que es el estado que queríamos.
@@ -1795,7 +1785,7 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
     return { conConteo: false, motivo: 'YA_CERRADO' }
   }
 
-  void logAction({
+  const asiento = {
     staffId,
     venueId,
     action: 'CASH_DRAWER_CLOSED',
@@ -1808,34 +1798,11 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
       sinConteo: conteo == null,
       shiftId,
       source,
-      ...('fueraDeLaFoto' in resultado && resultado.fueraDeLaFoto ? { antesDeAbrirDespuesDeLaFoto: resultado.fueraDeLaFoto } : {}),
     },
-  })
-
-  if (resultado.turno?.aplicado) {
-    void logAction({
-      staffId,
-      venueId,
-      action: 'SHIFT_UPDATED',
-      entity: 'Shift',
-      entityId: shiftId,
-      data: {
-        cause: 'ANTES_DE_ABRIR_EN_EL_CIERRE',
-        source,
-        cashDrawerSessionId: gaveta.id,
-        cashDifferenceBeforePesos: resultado.turno.antes,
-        cashDifferenceAfterPesos: resultado.turno.despues.toFixed(2),
-      },
-    })
-  } else if (resultado.turno) {
-    // Mismo token que la reposición tardía (`cashDrawerPosting`): una diferencia del turno que no se pudo alinear se ve y se busca.
-    logger.error('❌ [CASH-DRAWER] LATE_SHIFT_RECONCILIATION_PENDING', {
-      venueId,
-      sessionId: gaveta.id,
-      linkedShiftId: shiftId,
-      reason: resultado.turno.motivo,
-    })
   }
+  // Dentro de la transacción del turno el asiento va en ella: si el cierre se deshace, el asiento también (nunca uno sin el otro).
+  if (p.tx) await p.tx.activityLog.create({ data: asiento })
+  else void logAction(asiento)
 
   logger.info('[TURNO DE CAJA] Cierre resuelto: la gaveta se cerró con el turno', {
     venueId,
@@ -1845,57 +1812,7 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
     source,
   })
 
-  return {
-    cajaCerradaId: gaveta.id,
-    conConteo: conteo != null,
-    ...(resultado.turno?.aplicado ? { diferenciaDelTurno: resultado.turno.despues } : {}),
-  }
-}
-
-/**
- * Codex vc-codigo-r2 #1: lo que entró a la gaveta por la regla 2 («Antes de abrir la caja · …») DESPUÉS de la foto del esperado que firmó
- * el turno, con sus reembolsos (misma cuenta): la venta suma, el reembolso resta. Una venta normal en esa ventana NO cuenta (deuda D1: su
- * efectivo pudo entrar después del conteo); lo de antes de abrir sí estaba en la caja cuando se contó. Sólo movimientos de esos segundos:
- * `notIn` deja fuera lo que la foto ya leyó (el tope es de guardia, no recorta nada real).
- */
-async function antesDeAbrirFueraDeLaFoto(tx: Prisma.TransactionClient, sessionId: string, leidos: string[]): Promise<number> {
-  const nuevos = await tx.cashDrawerEvent.findMany({
-    where: { sessionId, ...(leidos.length > 0 ? { id: { notIn: leidos } } : {}) },
-    select: { id: true, type: true, amount: true, note: true, orderId: true },
-    take: 1000,
-  })
-  const ventas = nuevos.filter(e => e.type === 'CASH_SALE' && (e.note ?? '').startsWith(NOTA_ANTES_DE_ABRIR))
-  const cuentas = new Set(ventas.map(e => e.orderId).filter((o): o is string => !!o))
-  const reembolsos = nuevos.filter(
-    e => e.type === 'PAY_OUT' && !!e.orderId && cuentas.has(e.orderId) && (e.note ?? '').startsWith(DRAWER_REFUND_NOTE_PREFIX),
-  )
-  const suma = ventas.reduce((t, e) => t + Number(e.amount), 0) - reembolsos.reduce((t, e) => t + Number(e.amount), 0)
-  return Number(suma.toFixed(2))
-}
-
-/** El CAS del turno ya cerrado: sólo si sigue con ESE conteo (nadie lo corrigió). `null` antes no se pisa con un número inventado. */
-async function refirmarElTurno(
-  tx: Prisma.TransactionClient,
-  venueId: string,
-  shiftId: string,
-  conteo: Prisma.Decimal,
-  diferencia: Prisma.Decimal,
-): Promise<{ aplicado: true; antes: string | null; despues: Prisma.Decimal } | { aplicado: false; motivo: string }> {
-  const turno = await tx.shift.findFirst({
-    where: { id: shiftId, venueId },
-    select: { id: true, status: true, cashDeclared: true, cashDifference: true },
-  })
-  if (!turno) return { aplicado: false, motivo: 'SHIFT_NOT_FOUND_OR_CROSS_VENUE' }
-  if (turno.status !== ShiftStatus.CLOSED) return { aplicado: false, motivo: 'SHIFT_NOT_CLOSED' }
-  if (turno.cashDeclared == null || !new Prisma.Decimal(turno.cashDeclared.toString()).equals(new Prisma.Decimal(conteo.toString()))) {
-    return { aplicado: false, motivo: 'SHIFT_COUNT_MISMATCH' }
-  }
-  const r = await tx.shift.updateMany({
-    where: { id: shiftId, venueId, status: ShiftStatus.CLOSED, cashDeclared: turno.cashDeclared, cashDifference: turno.cashDifference },
-    data: { cashDifference: diferencia },
-  })
-  if (r.count !== 1) return { aplicado: false, motivo: 'SHIFT_CONCURRENT_WRITE_LOST' }
-  return { aplicado: true, antes: turno.cashDifference?.toFixed(2) ?? null, despues: diferencia }
+  return { cajaCerradaId: gaveta.id, conConteo: conteo != null }
 }
 
 async function cerrarElTurnoDeLaGaveta(p: CerrarTurnoDeCajaParams, cashDrawerSessionId: string): Promise<CerrarTurnoDeCajaResult> {

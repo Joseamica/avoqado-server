@@ -30,7 +30,8 @@ import { runWithContext } from '@/observability/executionContext'
 import { type Caja, cajaKey, VERSION_MINIMA_VARIAS_CAJAS } from '@/services/shared/cajaDelAparato'
 import { businessDayStart } from '@/services/shared/cashDrawerAutoClose'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
-import * as turnoDeCaja from '@/services/shared/turnoDeCaja'
+import cuid from 'cuid'
+import * as shiftLifecycleLock from '@/services/shared/shiftLifecycleLock'
 import { abrirTurnoDeCaja, cerrarTurnoDeCaja, esperadoDelCajonAbierto } from '@/services/shared/turnoDeCaja'
 import { closeShiftForVenueWithResult } from '@/services/tpv/shift.tpv.service'
 import { adoptarLoDeAntesDeAbrir, efectivoAntesDeAbrir, notaAntesDeAbrir } from '@/services/shared/cashDrawerPosting'
@@ -474,11 +475,26 @@ describe('varias cajas · barrido antes de cada firma', () => {
   })
 })
 
+/**
+ * Corre `inyectar` una vez, cuando el turno ya está reclamado (CLOSING) y su cierre va a firmar: al empezar la transacción de la firma,
+ * cuyo primer paso es el candado del ciclo de vida del turno. Es justo después de donde la TPV leía antes su «foto» del esperado.
+ */
+const candadoReal = shiftLifecycleLock.lockShiftLifecycleForVenue
+function alFirmar(shiftId: string, inyectar: () => Promise<unknown>) {
+  let hecho = false
+  jest.spyOn(shiftLifecycleLock, 'lockShiftLifecycleForVenue').mockImplementation(async (tx, venueId) => {
+    if (!hecho && (await prisma.shift.findUnique({ where: { id: shiftId }, select: { status: true } }))?.status === 'CLOSING') {
+      hecho = true
+      await inyectar()
+    }
+    return candadoReal(tx, venueId)
+  })
+}
+
 // Codex vc-codigo-r2 #1: lo mismo, pero por la RUTA REAL de la TPV (`closeShiftForVenue` → `closeShiftUsingRequest` →
-// `cerrarLaGavetaDelTurno`) y con SUS horas: el turno se reclama (`claimedAt`), lee su esperado y sólo después cierra la gaveta. El cobro
-// de $80 hecho antes de abrir se guarda justo DESPUÉS de esa lectura (un espía envuelve `esperadoDelCajonAbierto`).
+// `cerrarLaGavetaDelTurno`) y con SUS horas: el turno se reclama (`claimedAt`) y sólo después firma. El cobro de $80 hecho antes de abrir
+// se guarda después del reclamo, justo cuando empieza la firma (`alFirmar`).
 describe('varias cajas · la TPV cierra el turno por su ruta real (Codex vc-codigo-r2 #1)', () => {
-  const real = turnoDeCaja.esperadoDelCajonAbierto
   afterEach(() => jest.restoreAllMocks())
   const conciliador = () => new CashDrawerReconcilerJob({ cron: { start: () => undefined, stop: () => undefined }, now: () => hace(-10) })
   const contexto = <T>(fn: () => Promise<T>) =>
@@ -489,13 +505,11 @@ describe('varias cajas · la TPV cierra el turno por su ruta real (Codex vc-codi
     await n.abrir(n.barra, 500)
     const s = await sesionAbierta(n.venueId, n.barraId)
     const hora = minutos(s.openedAt, -15)
-    jest.spyOn(turnoDeCaja, 'esperadoDelCajonAbierto').mockImplementationOnce(async (...args) => {
-      const foto = await real(...args)
-      // Llega (createdAt) DESPUÉS del inicio del trámite de la TPV y de su foto del esperado.
+    alFirmar(s.shiftId!, async () => {
+      // Llega (createdAt) DESPUÉS del inicio del trámite de la TPV.
       await n.cobro(80, hora, new Date())
       // (a) su movimiento entra a la gaveta abierta antes de que la cierre el turno (lo anota la regla 2).
       if (conMovimientoAntesDelCierre) await conciliador().runNow()
-      return foto
     })
     // El conteo de la TPV (protocolo nuevo, como el controlador de `POST /tpv/…/shifts/:id/close`): requiere la conciliación prendida.
     await prisma.venueSettings.update({ where: { venueId: n.venueId }, data: { cashReconciliationEnabled: true } })
@@ -516,7 +530,7 @@ describe('varias cajas · la TPV cierra el turno por su ruta real (Codex vc-codi
     ['(a) su movimiento entra a la gaveta abierta antes del cierre', true],
     ['(b) todavía sin movimiento cuando el turno cierra la gaveta', false],
   ])(
-    '«Cerrar turno» con $580 contados y un cobro de $80 de antes de abrir que llega tras la foto: %s → sin sobrante en las dos firmas',
+    '«Cerrar turno» con $580 contados y un cobro de $80 de antes de abrir que llega tras el reclamo: %s → sin sobrante en las dos firmas',
     async (_caso, conMovimiento) => {
       const { n, s, hora, r } = await cerrarConCobroTrasLaFoto(conMovimiento)
       expect(r.reconciliation.outcome).toBe('APPLIED')
@@ -534,6 +548,77 @@ describe('varias cajas · la TPV cierra el turno por su ruta real (Codex vc-codi
       expect((await eventos(s.id)).find(e => e.type === 'CASH_SALE')?.note).toBe(notaAntesDeAbrir(hora, n.timezone))
     },
   )
+})
+
+// Codex vc-r3-final #9 y #10: la TPV firma el turno y la gaveta con UNA sola lectura, bajo el candado de la gaveta y en la MISMA
+// transacción que cierra los dos y guarda la respuesta de la llave. Lo que entra después de que la TPV reclama el turno se inyecta al
+// empezar esa transacción (su primer paso es el candado del ciclo de vida del turno): es justo después de la lectura que antes firmaba.
+describe('varias cajas · la TPV firma con una sola lectura (Codex vc-r3-final #9 y #10)', () => {
+  afterEach(() => jest.restoreAllMocks())
+  const conciliador = () => new CashDrawerReconcilerJob({ cron: { start: () => undefined, stop: () => undefined }, now: () => hace(-10) })
+  const contexto = <T>(fn: () => Promise<T>) =>
+    runWithContext({ correlationId: randomUUID(), source: 'http', entrypoint: 'POST /api/v1/prueba' }, fn)
+
+  it('#9 · GERENTE devuelve $100 de una venta de antes de abrir y el conciliador lo anota al cerrar: $726 contados → 0 en las dos firmas', async () => {
+    const n = await negocio()
+    const venta = await n.cobro(326, hace(50), hace(50))
+    await n.abrir(n.barra, 500)
+    const s = await sesionAbierta(n.venueId, n.barraId)
+    expect(await esperado(s.id)).toBe(826)
+    // La devolución se cruzó con la apertura: guardada antes de abrir y sin su movimiento.
+    await n.reembolso(venta, 100, null, minutos(s.openedAt, -1))
+    await prisma.venueSettings.update({ where: { venueId: n.venueId }, data: { cashReconciliationEnabled: true } })
+    // El conciliador anota la salida de $100 en la gaveta abierta mientras la TPV cierra.
+    alFirmar(s.shiftId!, () => conciliador().runNow())
+
+    const r = await contexto(() =>
+      closeShiftForVenueWithResult(
+        n.venueId,
+        s.shiftId!,
+        { cashReconciliationAction: 'COUNTED', countedCash: '726.00' },
+        { actorStaffId: n.staffId },
+      ),
+    )
+    await conciliador().runNow()
+
+    expect(r.reconciliation.cashDifference).toBe('0.00')
+    const gaveta = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })
+    expect(gaveta.status).toBe('CLOSED')
+    expect(await esperado(s.id)).toBe(726)
+    expect(Number(gaveta.overShort)).toBe(0)
+    expect(Number((await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId! } })).cashDifference)).toBe(0)
+  })
+
+  it('#10 · se pierde la respuesta del cierre: el reintento con la misma llave dice la MISMA diferencia que la primera ($0)', async () => {
+    const n = await negocio()
+    await n.abrir(n.barra, 500)
+    const s = await sesionAbierta(n.venueId, n.barraId)
+    const serial = `AVQD-${randomUUID().slice(0, 8)}`
+    await prisma.terminal.create({ data: { venueId: n.venueId, serialNumber: serial, name: 'TPV', type: 'TPV_ANDROID', status: 'ACTIVE' } })
+    await prisma.venueSettings.update({ where: { venueId: n.venueId }, data: { cashReconciliationEnabled: true } })
+    // Un cobro de $80 hecho antes de abrir llega mientras la TPV cierra; la CAJERA contó $580.
+    alFirmar(s.shiftId!, () => n.cobro(80, minutos(s.openedAt, -15), new Date()))
+    const cuerpo = { cashReconciliationAction: 'COUNTED', countedCash: '580.00' }
+    const llave = {
+      actorStaffId: n.staffId,
+      operation: {
+        operationId: cuid(),
+        terminalSerial: serial,
+        closedAtLocal: new Date().toISOString(),
+        isOfflineReplay: false,
+        cashDrawerSessionId: s.id,
+      },
+    }
+
+    const primera = await contexto(() => closeShiftForVenueWithResult(n.venueId, s.shiftId!, cuerpo, llave))
+    const reintento = await contexto(() => closeShiftForVenueWithResult(n.venueId, s.shiftId!, cuerpo, llave))
+
+    expect(primera.reconciliation.cashDifference).toBe('0.00')
+    expect(reintento.reconciliation.cashDifference).toBe('0.00')
+    expect(reintento.shift.cashDifference?.toFixed(2)).toBe('0.00')
+    expect(Number((await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId! } })).cashDifference)).toBe(0)
+    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).overShort)).toBe(0)
+  })
 })
 
 // Codex vc-codigo-r2 #2: el GERENTE devuelve $100 en efectivo desde el panel (sin hora) justo cuando la CAJERA abre. La apertura leyó la
