@@ -139,6 +139,20 @@ describe('tiempoDeCadaRenglon', () => {
     expect(tiempos.get('sopa')).toEqual({ courseLabel: 'Aperitivos', courseOrder: 2 })
   })
 
+  it('Codex r5: lo inmediato de una app vieja va con lo inmediato de la nueva de esa venta, aunque luego renombraran «Inmediato»', () => {
+    const tiempos = tiempoDeCadaRenglon(
+      [
+        { id: 'agua', course: null, serviceCourse: foto('immediate', 'Inmediato', 'IMMEDIATE') },
+        { id: 'refresco', course: null },
+        { id: 'sopa', course: 'Aperitivos' },
+      ],
+      [{ id: 'immediate', label: 'Al momento', kind: 'IMMEDIATE' }, DEFAULTS[1], DEFAULTS[2], DEFAULTS[3]],
+    )
+    expect(tiempos.get('agua')).toEqual({ courseLabel: 'Inmediato', courseOrder: 0 })
+    expect(tiempos.get('refresco')).toEqual({ courseLabel: 'Inmediato', courseOrder: 0 })
+    expect(tiempos.get('sopa')).toEqual({ courseLabel: 'Aperitivos', courseOrder: 1 })
+  })
+
   it('Codex r4 #2: dos nombres que sólo cambian en mayúsculas no se juntan ni mueven al otro de lugar', () => {
     const tiempos = tiempoDeCadaRenglon(
       [

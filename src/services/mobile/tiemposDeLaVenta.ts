@@ -42,7 +42,10 @@ export function tiempoDeCadaRenglon(renglones: Renglon[], catalogo: Catalogo): M
   if (!tieneTiempos(renglones)) return resultado
   // En el orden en que se mandaron (hora y, si empatan, como vienen).
   const enviados = renglones.map((r, i) => ({ r, i, foto: fotoDelTiempo(r) })).sort((a, b) => hora(a.r) - hora(b.r) || a.i - b.i)
-  const inmediatoDelCatalogo = catalogo.find(c => c.kind === 'IMMEDIATE')?.label ?? INMEDIATO
+  // Lo inmediato de una app vieja no guarda su nombre: toma el del primer inmediato con foto de ESTA venta y, si no hay, el de hoy
+  // (Codex r5: así no se separa de lo que salió junto a cocina cuando renombraron «Inmediato» después).
+  const inmediatoSinFoto =
+    enviados.find(e => e.foto?.kind === 'IMMEDIATE')?.foto?.label ?? catalogo.find(c => c.kind === 'IMMEDIATE')?.label ?? INMEDIATO
   const lugarPorId = new Map(catalogo.map((c, i) => [c.id, i]))
   const lugarPorNombre = new Map<string, number>()
   catalogo.forEach((c, i) => {
@@ -53,7 +56,7 @@ export function tiempoDeCadaRenglon(renglones: Renglon[], catalogo: Catalogo): M
   const grupoDe = new Map<string, string>()
   for (const { r, foto } of enviados) {
     const inmediato = foto ? foto.kind === 'IMMEDIATE' : r.course == null
-    const nombre = inmediato ? (foto?.label ?? inmediatoDelCatalogo) : (foto?.label ?? r.course!)
+    const nombre = inmediato ? (foto?.label ?? inmediatoSinFoto) : (foto?.label ?? r.course!)
     const llave = `${inmediato ? 'inmediato' : 'nombre'}:${exacto(nombre)}`
     const delCatalogo = (foto ? lugarPorId.get(foto.id) : undefined) ?? lugarPorNombre.get(plegar(nombre))
     const crudo = inmediato ? -1 : (delCatalogo ?? foto?.sortOrder ?? Number.MAX_SAFE_INTEGER)
