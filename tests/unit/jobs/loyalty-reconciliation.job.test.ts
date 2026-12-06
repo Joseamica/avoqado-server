@@ -306,3 +306,37 @@ it('S5: el barrido Wallet inyectado corre al final aunque el de cupones falle', 
   expect(await job.runNow()).toEqual({ scanned: 0, applied: 0, failed: 0, skipped: 0 })
   expect(wallet).toHaveBeenCalledTimes(1)
 })
+
+describe('S7 (hz:ca384958:D4): el barrido de llegadas va aparte de la vuelta de ventas', () => {
+  const sinVentas = () => {
+    prismaMock.order.findMany.mockResolvedValue([])
+    return {
+      prisma: prismaMock as any,
+      cron: { start: jest.fn(), stop: jest.fn() },
+      barrerCupones: jest.fn().mockResolvedValue(0),
+      barrerWallet: jest.fn().mockResolvedValue({ avisados: 0, fallidos: 0, ocupados: 0 }),
+    }
+  }
+
+  it('cada vuelta lanza barrerLlegadas, y su error sólo queda en el log', async () => {
+    const logger = jest.requireMock('@/config/logger').default
+    const barrerLlegadas = jest.fn().mockRejectedValue(new Error('llegadas caídas'))
+    const job = new LoyaltyReconciliationJob({ ...sinVentas(), barrerLlegadas } as any)
+    expect(await job.runNow()).toEqual({ scanned: 0, applied: 0, failed: 0, skipped: 0 })
+    expect(barrerLlegadas).toHaveBeenCalledTimes(1)
+    await new Promise(r => setImmediate(r))
+    expect(logger.error).toHaveBeenCalledWith('Arrival stamp sweep failed', { error: expect.any(Error) })
+  })
+
+  it('r6 #4: una tanda de llegadas lenta no hace esperar a la vuelta de ventas ni a la siguiente', async () => {
+    let soltar: () => void = () => undefined
+    const barrerLlegadas = jest.fn(() => new Promise<void>(r => (soltar = r)))
+    const award = jest.fn().mockResolvedValue({ complete: true, errors: [] })
+    const job = new LoyaltyReconciliationJob({ ...sinVentas(), barrerLlegadas, award } as any)
+    await expect(job.runNow()).resolves.toMatchObject({ scanned: 0 })
+    // La siguiente vuelta tampoco espera: la bandera de las llegadas es suya (`enCurso`), no `running` de ventas.
+    await expect(job.runNow()).resolves.toMatchObject({ scanned: 0, skipped: 0 })
+    expect(barrerLlegadas).toHaveBeenCalledTimes(2)
+    soltar()
+  })
+})

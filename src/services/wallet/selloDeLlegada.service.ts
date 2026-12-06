@@ -14,10 +14,13 @@
  * garantiza que se apliquen a la llegada que las leyó.
  */
 import { StampEventType } from '@prisma/client'
+import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
+import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { type TxConReintento, withDeadlockRetry } from '../../utils/serializableRetry'
 import { utcTs } from '../../utils/sqlDates'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
+import { conNegocio } from '../demo/candadoDemo'
 import type { CheckInActor } from '../reservation/checkIn.service'
 import {
   asentarSellosEnTx,
@@ -198,4 +201,97 @@ export async function revertirSelloDeLlegadaEnTx(
     await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId: card.customerId, motivo: 'SELLO_REVERTIDO' })
   }
   return { quitados, stampCardId: vivas[0].stampCardId }
+}
+
+const TANDA_DE_LLEGADAS = 100
+/** La vuelta deja de tomar llegadas a los 60 s; lo que falte queda para la siguiente. */
+export const TOPE_DE_TIEMPO_MS = 60_000
+/** Una vuelta a la vez por proceso; aparte de la bandera `running` de las ventas (r6 #4). */
+let enCurso = false
+
+/**
+ * El barrido de llegadas como cola (S7, r6/r7): recorre la fila por tandas de 100, la más vieja primero, hasta que no quede
+ * o pasen 60 s. Cada llegada se decide, se sella y se cierra en su propia tx (`sellarLlegada`, que nunca espera un candado).
+ * Una que falla avisa y se va al final de la fila con su generación en el `where`, así que no tapa a las de atrás; se
+ * reintenta en la vuelta siguiente, sin rendirse. Lo lanza el trabajo de lealtad sin esperarlo.
+ *
+ * El cursor son los VALORES leídos de la última llegada de la tanda (`stampEligibleAt`, `id`), no el `cursor` de Prisma: ése
+ * vuelve a leer la fila, y si su falla la acaba de mandar al final (o se deshizo), la tanda siguiente saltaría a las de atrás.
+ */
+export async function barrerLlegadasConSello(
+  opciones: { sellar?: typeof sellarLlegada; reloj?: () => number } = {},
+): Promise<{ revisadas: number; procesadas: number; fallidas: number; saltadas: number }> {
+  const cuenta = { revisadas: 0, procesadas: 0, fallidas: 0, saltadas: 0 }
+  if (enCurso) return cuenta
+  enCurso = true
+  try {
+    const sellar = opciones.sellar ?? sellarLlegada
+    const reloj = opciones.reloj ?? Date.now
+    const inicio = reloj()
+    const vencio = () => reloj() - inicio >= TOPE_DE_TIEMPO_MS
+    const intentadas = new Set<string>()
+    let ultima: { stampEligibleAt: Date; id: string } | null = null
+    while (!vencio()) {
+      const desde: { stampEligibleAt: Date; id: string } | null = ultima
+      const tanda: Array<{ id: string; venueId: string; checkedInAt: Date | null; stampEligibleAt: Date | null }> = await retry(
+        () =>
+          prisma.reservation.findMany({
+            where: {
+              stampEligibleAt: { not: null },
+              stampProcessedAt: null,
+              ...(desde && {
+                OR: [{ stampEligibleAt: { gt: desde.stampEligibleAt } }, { stampEligibleAt: desde.stampEligibleAt, id: { gt: desde.id } }],
+              }),
+            },
+            select: { id: true, venueId: true, checkedInAt: true, stampEligibleAt: true },
+            orderBy: [{ stampEligibleAt: 'asc' }, { id: 'asc' }],
+            take: TANDA_DE_LLEGADAS,
+          }),
+        { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'sellos-de-llegada.find' },
+      )
+      for (const fila of tanda) {
+        if (vencio()) break
+        if (intentadas.has(fila.id)) continue
+        intentadas.add(fila.id)
+        cuenta.revisadas += 1
+        const generacion = fila.checkedInAt
+        if (!generacion) {
+          cuenta.saltadas += 1
+          continue
+        }
+        try {
+          const { motivo } = await conNegocio(fila.venueId, () => sellar(fila.venueId, fila.id, generacion, new Date()))
+          if (motivo === 'SKIPPED') cuenta.saltadas += 1
+          else cuenta.procesadas += 1
+        } catch (error) {
+          cuenta.fallidas += 1
+          logger.error('Sello de llegada falló', { reservationId: fila.id, venueId: fila.venueId, error })
+          await prisma.reservation
+            .updateMany({
+              where: {
+                id: fila.id,
+                venueId: fila.venueId,
+                stampProcessedAt: null,
+                stampEligibleAt: { not: null },
+                checkedInAt: generacion,
+              },
+              data: { stampEligibleAt: new Date() },
+            })
+            .catch(e =>
+              logger.error('Sello de llegada: no se pudo mandar al final de la fila', {
+                reservationId: fila.id,
+                venueId: fila.venueId,
+                error: e,
+              }),
+            )
+        }
+      }
+      const fin = tanda[tanda.length - 1]
+      if (tanda.length < TANDA_DE_LLEGADAS || !fin?.stampEligibleAt) break
+      ultima = { stampEligibleAt: fin.stampEligibleAt, id: fin.id }
+    }
+    return cuenta
+  } finally {
+    enCurso = false
+  }
 }
