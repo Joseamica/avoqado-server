@@ -9,11 +9,14 @@ import {
   conCortesiaSiRegala,
   descuentoDeCuentaDelRequest,
   pinDeLaCortesia,
+  recordarPinDeEditarOrden,
   tieneCortesiaAutorizada,
 } from '@/middlewares/cortesiaPidePermiso.middleware'
 import { RegaloSinPermisoError } from '@/errors/AppError'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import prisma from '@/utils/prismaClient'
+import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
+import { gerenteDelPinPuede } from '@/services/mobile/permission-override.mobile.service'
 
 let mockPermissionResult: 'granted' | 'denied' = 'granted'
 /** Simula el PIN de gerente que consume ESTE check (checkPermission deja `authContext.overrideAuthorizedBy`). */
@@ -27,6 +30,11 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
   }),
 }))
 jest.mock('@/utils/prismaClient', () => ({ __esModule: true, default: { discount: { findFirst: jest.fn() } } }))
+jest.mock('@/middlewares/permissionFlag.middleware', () => ({ tienePermisoEnVenue: jest.fn() }))
+jest.mock('@/services/mobile/permission-override.mobile.service', () => ({
+  ...jest.requireActual('@/services/mobile/permission-override.mobile.service'),
+  gerenteDelPinPuede: jest.fn(),
+}))
 
 const findFirst = prisma.discount.findFirst as jest.Mock
 
@@ -224,6 +232,96 @@ describe('D6 (hz:1d10e3f9:D6): el descuento del catálogo de una MESA pide disco
     ;(checkPermission as jest.Mock).mockClear()
     await correr(req)
     expect(checkPermission).toHaveBeenCalledWith('discounts:apply')
+  })
+
+  describe('apps viejas en Mesas: el PIN que ya pagó «Editar órdenes» en esta petición', () => {
+    // El MESERO sin «Editar órdenes» ni «Aplicar descuentos» toca un descuento: la app vieja pide UN PIN (el de orders:update) y
+    // reintenta UNA vez. checkPermission('orders:update') gasta ese PIN y deja a su gerente en `overrideAuthorizedBy`.
+    const conPinPrevio = (body: Record<string, unknown>) => {
+      const req = request(body)
+      ;(req as any).authContext.overrideAuthorizedBy = 'sv-gerente'
+      recordarPinDeEditarOrden(req, {} as Response, jest.fn())
+      return req
+    }
+
+    it('🔴 si ESE gerente tiene discounts:apply, lo cubre: pasa sin segundo PIN y queda como autorizador', async () => {
+      mockPermissionResult = 'denied' // el mesero no lo tiene y no trae otro PIN
+      ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(false)
+      ;(gerenteDelPinPuede as jest.Mock).mockResolvedValue(true)
+      const req = conPinPrevio({ discountId: 'disc-10' })
+      const { res, next } = await correr(req)
+      expect(gerenteDelPinPuede).toHaveBeenCalledWith('venue-1', 'sv-gerente', 'discounts:apply')
+      expect(res.status).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledWith()
+      expect(descuentoDeCuentaDelRequest(req)).toEqual({ autorizadoPor: 'sv-gerente' })
+    })
+
+    it('si ese gerente NO tiene discounts:apply: se pide como siempre (403)', async () => {
+      mockPermissionResult = 'denied'
+      ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(false)
+      ;(gerenteDelPinPuede as jest.Mock).mockResolvedValue(false)
+      const { res, next } = await correr(conPinPrevio({ discountId: 'disc-10' }))
+      expect(res.status).toHaveBeenCalledWith(403)
+      expect(next).not.toHaveBeenCalled()
+    })
+
+    it('con el permiso propio no se usa el PIN de otro permiso: pasa sin autorizador', async () => {
+      ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(true)
+      const req = conPinPrevio({ discountId: 'disc-10' })
+      const { next } = await correr(req)
+      expect(gerenteDelPinPuede).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledWith()
+      expect(descuentoDeCuentaDelRequest(req)).toBeUndefined()
+    })
+
+    it('sin PIN previo no consulta nada de más', async () => {
+      await correr(request({ discountId: 'disc-10' }))
+      expect(tienePermisoEnVenue).not.toHaveBeenCalled()
+      expect(gerenteDelPinPuede).not.toHaveBeenCalled()
+    })
+
+    it('Codex un-pin r1 #3: una cortesía del catálogo con ese PIN: si el gerente tiene orders:comp, la cortesía pasa con él', async () => {
+      findFirst.mockResolvedValue({ id: 'disc-comp' })
+      mockPermissionResult = 'denied'
+      ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(false)
+      ;(gerenteDelPinPuede as jest.Mock).mockResolvedValue(true)
+      const req = conPinPrevio({ discountId: 'disc-comp' })
+      const { res, next } = await run(req)
+      expect(gerenteDelPinPuede).toHaveBeenCalledWith('venue-1', 'sv-gerente', 'orders:comp')
+      expect(res.status).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledWith()
+      expect(pinDeLaCortesia(req)).toBe('sv-gerente')
+      // y la guardia del descuento ya no pide nada más
+      ;(gerenteDelPinPuede as jest.Mock).mockClear()
+      const fin = await correr(req)
+      expect(fin.next).toHaveBeenCalledWith()
+      expect(gerenteDelPinPuede).not.toHaveBeenCalled()
+    })
+
+    it('🔴 Codex un-pin r1 #1: el PIN que gastó la CORTESÍA no firma un descuento ordinario', async () => {
+      // «type: COMP» con un descuento ORDINARIO del catálogo: la cortesía gasta el PIN del gerente (orders:comp) y la guardia final
+      // ve ese PIN en `overrideAuthorizedBy`. No viene de «Editar órdenes»: no cubre `discounts:apply`.
+      const req = request({ discountId: 'disc-10', type: 'COMP' })
+      recordarPinDeEditarOrden(req, {} as Response, jest.fn()) // sin PIN en «Editar órdenes»
+      mockPinConsumido = 'sv-cortesia'
+      await run(req)
+      mockPinConsumido = undefined
+      mockPermissionResult = 'denied'
+      ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(false)
+      ;(gerenteDelPinPuede as jest.Mock).mockResolvedValue(true)
+      const { res, next } = await correr(req)
+      expect(gerenteDelPinPuede).not.toHaveBeenCalled()
+      expect(res.status).toHaveBeenCalledWith(403)
+      expect(next).not.toHaveBeenCalled()
+    })
+
+    it('si la base falla: error, nunca «pasa»', async () => {
+      ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(false)
+      ;(gerenteDelPinPuede as jest.Mock).mockRejectedValue(new Error('db down'))
+      const { res, next } = await correr(conPinPrevio({ discountId: 'disc-10' }))
+      expect(next).toHaveBeenCalledWith(expect.any(Error))
+      expect(res.status).not.toHaveBeenCalled()
+    })
   })
 
   it('el manual «type: COMP» sin id del catálogo: la cortesía lo cubre', async () => {

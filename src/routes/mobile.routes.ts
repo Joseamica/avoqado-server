@@ -152,6 +152,7 @@ import {
   checkDescuentoDeMesa,
   checkDescuentoDelCliente,
   esVentaNuevaDeLaCola,
+  recordarPinDeEditarOrden,
   traeDescuentoDeCatalogoDeCuenta,
   traeDescuentoDelCliente,
   traeDescuentoManual,
@@ -3632,6 +3633,8 @@ router.post(
   httpOperationGuard(true),
   checkFeatureAccess('TABLE_SERVICE'),
   checkPermission('orders:update'),
+  // D6 (apps viejas): guarda al gerente del PIN de «Editar órdenes»; si tiene los demás permisos, cubre cortesía, aprobación y descuento.
+  recordarPinDeEditarOrden,
   checkTableOwnership('order'),
   // D1 (hz:f34960c5:D1): un descuento de cuenta tipo cortesía (COMP) pide `orders:comp`, con PIN de gerente.
   checkCortesiaEnDescuento,

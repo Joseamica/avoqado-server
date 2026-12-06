@@ -105,6 +105,25 @@ async function staffVenueCan(params: {
   return filaConcedeSinQueQuitarConceda(role, fila, requiredPermission)
 }
 
+/**
+ * ¿El gerente cuyo PIN ya se gastó en esta petición (`authContext.overrideAuthorizedBy`) tiene también `permission`? Misma
+ * evaluación que al crear un PIN: membresía activa de este negocio, de una persona activa, por su permissionSet o su rol.
+ * Lanza si la base falla (quien llama decide; nunca «sí»).
+ */
+export async function gerenteDelPinPuede(venueId: string, staffVenueId: string, permission: string): Promise<boolean> {
+  const gerente = await prisma.staffVenue.findFirst({
+    where: { id: staffVenueId, venueId, active: true, staff: { active: true } },
+    select: { role: true, permissionSetId: true, permissionSet: true },
+  })
+  if (!gerente) return false
+  return staffVenueCan({
+    venueId,
+    role: gerente.role,
+    permissionSet: gerente.permissionSetId ? (gerente.permissionSet as any) : null,
+    requiredPermission: permission,
+  })
+}
+
 export async function createPermissionOverride(params: {
   venueId: string
   pin: string
