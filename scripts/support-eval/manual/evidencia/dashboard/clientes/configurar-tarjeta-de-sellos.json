@@ -466,7 +466,7 @@
     {
       "ruta": "Problema: la llegada con paquete sella si su clase o servicio está en la lista",
       "archivo": "avoqado-server/src/services/wallet/selloDeLlegada.service.ts",
-      "linea": 108
+      "linea": 109
     },
     {
       "ruta": "Problema: el sello de la llegada lo pone el barrido de lealtad",
@@ -481,7 +481,7 @@
     {
       "ruta": "Problema: con tope, la llegada cuenta las visitas del día con sello",
       "archivo": "avoqado-server/src/services/wallet/selloDeLlegada.service.ts",
-      "linea": 119
+      "linea": 114
     },
     {
       "ruta": "Problema: la venta y la llegada comparten el mismo conteo del día",
