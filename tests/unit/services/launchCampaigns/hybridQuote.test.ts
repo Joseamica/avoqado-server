@@ -1,6 +1,6 @@
 import { buildHybridQuote, unusedPaidCredit } from '@/services/launchCampaigns/hybridQuote'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
-import { REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
+import { funcionesClasicas, REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 
 const terms = {
   currency: 'MXN',
@@ -104,11 +104,11 @@ describe('Task 12a · lo que se compra con la vigente', () => {
   const V3: Repartos = {
     vigente: 3,
     versiones: [
-      { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+      { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
       {
         numero: 3,
         publicadaEn: new Date(),
-        reparto: { FREE: ['RESERVATIONS'], PRO: [...REPARTO_V1.PRO, 'CFDI'], PREMIUM: REPARTO_V1.PREMIUM },
+        ...funcionesClasicas({ FREE: ['RESERVATIONS'], PRO: [...REPARTO_V1.PRO, 'CFDI'], PREMIUM: REPARTO_V1.PREMIUM }),
       },
     ],
   }

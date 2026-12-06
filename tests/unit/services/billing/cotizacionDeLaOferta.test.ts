@@ -1,7 +1,7 @@
 import { prismaMock } from '@tests/__helpers__/setup'
 import { cotizacionDelAlta, exigirLaMismaOpcion, revisarLaOpcion } from '@/services/billing/cotizacionDeLaOferta'
 import type { OfertaVigente } from '@/services/billing/planOffer'
-import { aV2, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
+import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { verificarCotizacion } from '@/services/billing/comprobanteDeCotizacion'
 import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
@@ -85,7 +85,7 @@ describe('cotizacionDelAlta', () => {
 })
 
 describe('Planes libres (A1): la opción del checkout con una v2', () => {
-  const oferta = (d: PlanOfferDefinitionV2): OfertaVigente => ({ number: 4, versionId: 'cv4', definition: d, v2: aV2(d), respaldo: false })
+  const oferta = (d: PlanOfferDefinitionV2): OfertaVigente => ({ number: 4, versionId: 'cv4', definition: d, respaldo: false })
   /** Pro se llama «Pro Max» en la v2: el nombre del rechazo sólo puede salir de ella. */
   const v2ConPro = (estado: 'EN_VENTA' | 'OCULTO') => {
     const d = definicionV2DePrueba()

@@ -11,7 +11,7 @@ import {
 import { MARGEN_CHECKOUT_MS, MARGEN_OFERTA_MS, type FilaDePrueba } from '@/services/billing/cobroDiferido'
 import { VIGENCIA_DE_LA_COTIZACION_MS, verificarCotizacion } from '@/services/billing/comprobanteDeCotizacion'
 import type { OfertaVigente } from '@/services/billing/planOffer'
-import { aV2, type CualquierDefinicion } from '@/services/billing/planOfferV2'
+import type { CualquierDefinicion } from '@/services/billing/planOfferV2'
 import { comprobanteDePrueba, definicionDePrueba, definicionV2DePrueba, idsDeLaVersion } from '@tests/__helpers__/planOfferFixtures'
 
 const ahora = new Date('2026-12-01T12:00:00Z')
@@ -22,7 +22,6 @@ const oferta = (number: number, definition: CualquierDefinicion): OfertaVigente 
   number,
   versionId: `cv${number}`,
   definition,
-  v2: aV2(definition),
   respaldo: false,
 })
 const v2 = oferta(

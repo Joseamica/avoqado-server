@@ -88,6 +88,7 @@ import { TOPE_DE_VERSIONES } from '@/services/access/repartosDeLaOferta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { crearBaseDePrueba, pausa, vueltas, type BaseDePrueba } from '@tests/__helpers__/planOfferFakeDb'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
+import { aV2 } from '@/services/billing/planOfferV2'
 import { definicionDeLaListaDelPlan, definicionV2DePrueba, idsDeLaVersion, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
 let base: BaseDePrueba
@@ -319,7 +320,7 @@ describe('validar', () => {
     await expect(estadoDeLaOferta()).rejects.toMatchObject(desactualizado)
     expect(base.fila('planOfferPointer', 'vigente')).toMatchObject({ currentVersionId: 'cv2', pendingVersionId: null, revision: 2 })
     // Los lectores de venta sí la leen.
-    expect((await ofertaVigente()).v2.planes.map(p => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
+    expect(aV2((await ofertaVigente()).definition).planes.map(p => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
   })
 
   it('publicarVersion y vistaPreviaDeLaOferta validan esquema y reglas (400 PLAN_OFFER_INVALID con details.issues); la vista previa no escribe', async () => {

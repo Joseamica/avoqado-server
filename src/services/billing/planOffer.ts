@@ -37,7 +37,6 @@ import {
   planOfferDefinitionV2,
   type CualquierDefinicion,
   type PlanDeLaVersion,
-  type PlanOfferDefinitionV2,
 } from './planOfferV2'
 
 export { brutoDeNeto }
@@ -442,8 +441,6 @@ export interface OfertaVigente {
   versionId: string | null
   /** La guardada, v1 o v2. Para leer un plan, `planDeLaOferta`/`planDePagoDe` (o `aV2`): nunca `definition.PRO`. */
   definition: CualquierDefinicion
-  /** `aV2(definition)`: la misma oferta como lista de planes. */
-  v2: PlanOfferDefinitionV2
   respaldo: boolean
 }
 
@@ -456,14 +453,24 @@ export function ofertaRota(versionId: string, motivo: string): AppError {
   return new AppError(MENSAJE_OFERTA_ROTA, 503, true, 'PLAN_NOT_CONFIGURED', { versionId })
 }
 
-/** La definición guardada: la v1 o, si no, la v2. Si ninguna pasa, 503 (con los problemas del formato que dice traer). */
-function leerDefinicion(versionId: string, definition: unknown): CualquierDefinicion {
+/**
+ * La definición guardada: la v1 o, si no, la v2; si ninguna pasa, el motivo (los problemas del formato que dice traer). No lanza: es
+ * el ÚNICO parseo de una definición guardada (`leerDefinicion`, los repartos y «Versiones» deciden qué hacer con una dañada).
+ */
+export function leerDefinicionGuardada(definition: unknown): { ok: true; definicion: CualquierDefinicion } | { ok: false; motivo: string } {
   const v1 = planOfferDefinition.safeParse(definition)
-  if (v1.success) return v1.data
+  if (v1.success) return { ok: true, definicion: v1.data }
   const v2 = planOfferDefinitionV2.safeParse(definition)
-  if (v2.success) return v2.data
+  if (v2.success) return { ok: true, definicion: v2.data }
   const { issues } = (definition as { schemaVersion?: unknown } | null)?.schemaVersion === 2 ? v2.error : v1.error
-  throw ofertaRota(versionId, issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; '))
+  return { ok: false, motivo: issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ') }
+}
+
+/** La definición guardada, o 503 (`ofertaRota`) si no pasa. */
+function leerDefinicion(versionId: string, definition: unknown): CualquierDefinicion {
+  const leida = leerDefinicionGuardada(definition)
+  if (!leida.ok) throw ofertaRota(versionId, leida.motivo)
+  return leida.definicion
 }
 
 /**
@@ -490,13 +497,13 @@ export async function ofertaVigente(db: Db = prisma): Promise<OfertaVigente> {
   const version = puntero?.currentVersion
   if (!version) {
     const definition = ofertaDeRespaldo()
-    return { number: 1, versionId: null, definition, v2: aV2(definition), respaldo: true }
+    return { number: 1, versionId: null, definition, respaldo: true }
   }
   if (version.status !== 'PUBLISHED' || !esNumeroDeVersion(version.number)) {
     throw ofertaRota(version.id, `la vigente está ${version.status} con número ${version.number ?? 'null'}`)
   }
   const definition = leerDefinicion(version.id, version.definition)
-  return { number: version.number, versionId: version.id, definition, v2: aV2(definition), respaldo: false }
+  return { number: version.number, versionId: version.id, definition, respaldo: false }
 }
 
 /** `ofertaVigente` para el editor clásico: su definición es la v1; con una v2 vigente → 409 `EDITOR_DESACTUALIZADO` (`soloV1`). */
@@ -546,7 +553,7 @@ export async function ofertaPorNumero(number: number, db: Db = prisma): Promise<
   })
   if (!version) throw new NotFoundError('No encontramos esa versión de los planes.', 'PLAN_OFFER_NOT_FOUND', { number })
   const definition = leerDefinicion(version.id, version.definition)
-  return { number, versionId: version.id, definition, v2: aV2(definition), respaldo: false }
+  return { number, versionId: version.id, definition, respaldo: false }
 }
 
 /** La ranura de precio de un plan y una periodicidad (la v1, como siempre; la v2, por `planDe`). */
@@ -674,8 +681,9 @@ export async function existeVersionDeLaOferta(db: Db = prisma): Promise<boolean>
 }
 
 /**
- * ¿Hay alguna versión publicada (vigente o anterior) CON listas de funciones? Las v1 y v2 de hoy no traen `features`. Una sola
- * sentencia; con `db`, la de esa transacción (después de sus candados).
+ * ¿Hay alguna versión publicada (vigente o anterior) CON listas de funciones? La v1 sembrada no trae `features`; una v1 del editor
+ * puede traerlas, y una v2 (`planes`) siempre las trae: cada plan publica su lista. Una sola sentencia (un `EXISTS` sobre todas las
+ * versiones: se queda en SQL, no se trae cada definición a leer con `aV2`); con `db`, la de esa transacción (después de sus candados).
  */
 export async function hayVersionConFunciones(db: Db = prisma): Promise<boolean> {
   const [fila] = await db.$queryRaw<{ hay: boolean }[]>`
@@ -684,7 +692,8 @@ export async function hayVersionConFunciones(db: Db = prisma): Promise<boolean> 
       WHERE v."number" IS NOT NULL AND v."status" IN ('PUBLISHED', 'SUPERSEDED')
         AND (v."definition"->'FREE'->'features' IS NOT NULL
           OR v."definition"->'PRO'->'features' IS NOT NULL
-          OR v."definition"->'PREMIUM'->'features' IS NOT NULL)
+          OR v."definition"->'PREMIUM'->'features' IS NOT NULL
+          OR jsonb_path_exists(v."definition", '$.planes[*].features'))
     ) AS "hay"`
   return fila?.hay === true
 }

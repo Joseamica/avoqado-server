@@ -170,23 +170,25 @@ describe('el lector con una v2', () => {
 })
 
 describe('ofertaVigente con una v2 publicada', () => {
-  it('lee la definición v2 y expone v2', async () => {
+  it('lee la definición v2 tal cual; sus planes se leen por aV2', async () => {
     const d = definicionV2DePrueba()
     prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv2aaaaaaaaaaaaaaaaaaaaaa', 2, d) as never)
     const o = await ofertaVigente()
-    expect(o.v2.planes.map(p => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
+    expect(aV2(o.definition).planes.map(p => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
     expect(o).toMatchObject({ number: 2, versionId: 'cv2aaaaaaaaaaaaaaaaaaaaaa', respaldo: false, definition: d })
   })
 
-  it('con la v1 o sin versiones, `v2` es aV2 de la misma definición', async () => {
+  // A4: una sola forma de leer la vigente (`planDeLaOferta`/`aV2` sobre `definition`); no hay un segundo campo `v2` que pueda discrepar.
+  it('con la v1 o sin versiones, la definición es la v1 y no hay campo `v2` aparte', async () => {
     prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv1aaaaaaaaaaaaaaaaaaaaaa', 1, versionUno()) as never)
     const v1 = await ofertaVigente()
     expect(v1.definition).toEqual(versionUno())
-    expect(v1.v2).toEqual(aV2(versionUno()))
+    expect(v1).not.toHaveProperty('v2')
 
     prismaMock.planOfferPointer.findUnique.mockResolvedValue(null as never)
     const respaldo = await ofertaVigente()
-    expect(respaldo.v2).toEqual(aV2(ofertaDeRespaldo()))
+    expect(respaldo.definition).toEqual(ofertaDeRespaldo())
+    expect(respaldo).not.toHaveProperty('v2')
   })
 
   it('una v2 guardada rota es el 503 de hoy, nunca el respaldo', async () => {

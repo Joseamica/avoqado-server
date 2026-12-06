@@ -89,7 +89,6 @@ import {
   idsDeLaVersion,
   punteroA,
 } from '@tests/__helpers__/planOfferFixtures'
-import { aV2 } from '@/services/billing/planOfferV2'
 import type { CotizacionFirmable } from '@/services/billing/comprobanteDeCotizacion'
 import emailService from '@/services/email.service'
 import * as resendService from '@/services/resend.service'
@@ -652,7 +651,7 @@ describe('Planes libres (A1): el alta con una oferta v2', () => {
 
   it('🔴 revisarComprobanteDelAlta: Pro OCULTO en la v2 → rechazo PLAN_NOT_ON_SALE «Pro»; Pro en venta → acepta el comprobante', () => {
     const d = definicionV2DePrueba()
-    const version = () => ({ number: 4, versionId: 'cv4', definition: d, v2: aV2(d), respaldo: false })
+    const version = () => ({ number: 4, versionId: 'cv4', definition: d, respaldo: false })
     const ahora = new Date()
     const quoteToken = comprobante({ versionNumber: 4, precioCents: PRO_V2_M }, ahora)
     const input = { ...BASE, basicPlan: undefined, offer: { expectedFirstChargeCents: 0 }, quoteToken }

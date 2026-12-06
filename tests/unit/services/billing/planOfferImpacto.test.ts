@@ -16,7 +16,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
 }))
 
 import logger from '@/config/logger'
-import { REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
+import { funcionesClasicas, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 import {
   impactoEnLosNegocios,
   pagadasAparteTrasPublicar,
@@ -30,8 +30,8 @@ import { prismaMock } from '@tests/__helpers__/setup'
 const REPARTOS: Repartos = {
   vigente: 2,
   versiones: [
-    { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
-    { numero: 2, publicadaEn: new Date('2026-12-01T00:00:00Z'), reparto: { ...REPARTO_V1, FREE: ['RESERVATIONS'] } },
+    { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+    { numero: 2, publicadaEn: new Date('2026-12-01T00:00:00Z'), ...funcionesClasicas({ ...REPARTO_V1, FREE: ['RESERVATIONS'] }) },
   ],
 }
 const GANA_GRATIS = [{ plan: 'FREE' as const, gana: ['RESERVATIONS'], pierde: [] }]
