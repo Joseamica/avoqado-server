@@ -103,6 +103,14 @@ describe('compWholeOrderInTransaction · soloRenglones (D15)', () => {
     expect(tx.order.update).not.toHaveBeenCalled()
   })
 
+  it('Codex r1 #1: con la lista VACÍA (la caja no veía productos) no regala nada y rechaza', async () => {
+    const { tx } = cuenta([{ id: 'r-tacos', externalId: null, total: 300, isCortesia: false }])
+    await expect(compWholeOrderInTransaction(tx as any, { ...BASE, soloRenglones: [] })).rejects.toThrow(
+      'Los productos de la cortesía ya no están en la cuenta',
+    )
+    expect(tx.orderItem.update).not.toHaveBeenCalled()
+  })
+
   it('regresión: sin la lista regala todo lo que no es cortesía, como siempre', async () => {
     const { tx } = cuenta([
       { id: 'r-tacos', externalId: null, total: 300, isCortesia: false },

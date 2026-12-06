@@ -1203,9 +1203,28 @@ describe('sync.mobile.service processIntents', () => {
     expect(acks[0]).toMatchObject({ status: 'ACKED' })
   })
 
+  it('D15 (Codex r1 #1): una lista VACÍA es válida = la caja no veía productos (el servicio no regala nada), no «sin lista»', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 6 })
+    await processIntents(
+      baseParams([{ id: 'i-d15-v', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'cortesia-1', baseItemIds: [] } }]),
+    )
+    expect(orderMobileService.applyOrderDiscount).toHaveBeenCalledWith(
+      VENUE,
+      'order-10',
+      'cortesia-1',
+      STAFF,
+      true,
+      {},
+      {},
+      {
+        enLaCola: true,
+        baseDeLaCola: [],
+      },
+    )
+  })
+
   it.each([
     ['no es lista', 'item-a'],
-    ['lista vacía', []],
     ['un renglón vacío', ['item-a', '  ']],
     ['un renglón que no es texto', ['item-a', 7]],
     ['más del tope', Array.from({ length: 501 }, (_, k) => `item-${k}`)],

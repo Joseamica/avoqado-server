@@ -331,3 +331,39 @@ describe('D15 · la cortesía encolada regala sólo los renglones que la caja ve
     expect(create.mock.calls[0][0].data.appliedToItemIds).toBeUndefined()
   })
 })
+
+describe('D15 (Codex r1 #4) · la cortesía CON tope que llega de la cola no descuenta más que lo que veía la caja', () => {
+  const desdeLaCola = (tx: any, base: string[]) =>
+    applyOrderDiscountInTransaction(tx, 'v1', 'o1', 'desc-1', 'staff-1', true, undefined, {}, { enLaCola: true, baseDeLaCola: base })
+
+  it('🔴 el dueño le puso tope $150 mientras la caja no tenía red; la caja veía $120 y otra caja agregó más ⇒ descuenta $120', async () => {
+    const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }))
+    tx.orderItem = { aggregate: jest.fn().mockResolvedValue({ _sum: { total: new Prisma.Decimal(120) } }) }
+    await desdeLaCola(tx, ['r-cafe', 'sync:i-7:0'])
+    expect(Number(create.mock.calls[0][0].data.amount)).toBe(120)
+    expect(tx.orderItem.aggregate.mock.calls[0][0].where).toEqual({
+      orderId: 'o1',
+      isCortesia: false,
+      OR: [{ id: { in: ['r-cafe', 'sync:i-7:0'] } }, { externalId: { in: ['r-cafe', 'sync:i-7:0'] } }],
+    })
+  })
+
+  it('🔴 lo que veía la caja ya no está ⇒ 400 «nada por descontar» y no gasta uso', async () => {
+    const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }))
+    tx.orderItem = { aggregate: jest.fn().mockResolvedValue({ _sum: { total: null } }) }
+    await expect(desdeLaCola(tx, ['r-borrado'])).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'La cuenta ya no tiene nada por descontar',
+    })
+    expect(apartar).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('regresión: sin la lista (en línea o app vieja) el tope se calcula como D13-B y no lee renglones', async () => {
+    const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }))
+    tx.orderItem = { aggregate: jest.fn() }
+    await aplicar(tx, { opciones: { enLaCola: true } })
+    expect(Number(create.mock.calls[0][0].data.amount)).toBe(150)
+    expect(tx.orderItem.aggregate).not.toHaveBeenCalled()
+  })
+})

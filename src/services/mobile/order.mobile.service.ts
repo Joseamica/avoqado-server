@@ -3719,7 +3719,24 @@ export async function applyOrderDiscountInTransaction(
   // de $10 descontaba $30). En el reparto sólo viaja el de un %: el recálculo re-deriva los % y conserva el importe de un fijo.
   const topeDelCatalogo = discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null
   const tope = discount.type === 'PERCENTAGE' ? topeDelCatalogo : null
-  const amount = Math.min(rawAmount, topeDelCatalogo ?? Infinity, remainingDiscountable)
+  // D15 (Codex r1 #4): la cortesía CON tope que llega de la cola con lo que veía la caja no descuenta más que esos platillos (si el dueño
+  // le puso tope mientras la caja no tenía red, lo que otra caja agregó se cobra). Sin la lista, como D13-B.
+  const loQueVeiaLaCaja =
+    discount.type === 'COMP' && opciones.baseDeLaCola
+      ? Number(
+          (
+            await tx.orderItem.aggregate({
+              where: {
+                orderId,
+                isCortesia: false,
+                OR: [{ id: { in: opciones.baseDeLaCola } }, { externalId: { in: opciones.baseDeLaCola } }],
+              },
+              _sum: { total: true },
+            })
+          )._sum.total ?? 0,
+        )
+      : Infinity
+  const amount = Math.min(rawAmount, topeDelCatalogo ?? Infinity, remainingDiscountable, loQueVeiaLaCaja)
   // D13 (Codex plan-b r1 #7): una cortesía sobre una cuenta que ya no tiene nada por descontar no gasta un uso por $0.
   if (discount.type === 'COMP' && amount <= 0) throw new BadRequestError('La cuenta ya no tiene nada por descontar')
 

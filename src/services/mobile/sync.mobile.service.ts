@@ -2518,7 +2518,8 @@ export const TOPE_BASE_DE_LA_COLA = 500
  */
 export function baseDeLaCola(raw: unknown): string[] | null | 'INVALIDO' {
   if (raw === undefined || raw === null) return null
-  if (!Array.isArray(raw) || raw.length === 0 || raw.length > TOPE_BASE_DE_LA_COLA) return 'INVALIDO'
+  // Codex r1 #1: una lista VACÍA vale (la caja no veía productos ⇒ la cortesía no regala nada), distinta de «sin lista».
+  if (!Array.isArray(raw) || raw.length > TOPE_BASE_DE_LA_COLA) return 'INVALIDO'
   if (!raw.every(x => typeof x === 'string' && x.trim().length > 0 && x.length <= 256)) return 'INVALIDO'
   return [...new Set(raw as string[])]
 }
