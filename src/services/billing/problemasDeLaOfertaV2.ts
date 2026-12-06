@@ -8,6 +8,7 @@
  */
 import { randomBytes } from 'crypto'
 import { z } from 'zod'
+import { FREE_TIER_SEAT_CAP } from '../access/seatCap.service'
 import {
   CAMPO_DESCONOCIDO,
   centavos,
@@ -182,6 +183,10 @@ export function problemasDeLaOfertaV2(
     if (free.rango !== 0 || planes.some(p => p.id !== 'FREE' && p.rango <= 0))
       anota('FREE', 'rango', 'Gratis va siempre abajo de todos, en el rango 0.')
     if (free.estado !== 'EN_VENTA') anota('FREE', 'estado', 'Gratis no se retira ni se oculta.')
+    // Codex código r3 #1: el tope de Gratis es fijo (`getVenueSeatCap` y `assertCanAddSeatsBulk` no leen el plan); anunciar otro
+    // número promete un lugar que las invitaciones niegan. Se quita cuando B4 haga que ese tope lea el plan (`planesLibresListos.ts`).
+    if (free.usuarios !== FREE_TIER_SEAT_CAP)
+      anota('FREE', 'usuarios', `Por ahora los usuarios de Gratis se quedan en ${FREE_TIER_SEAT_CAP}.`)
   }
   const pro = planes.find(p => p.id === 'PRO')
   const premium = planes.find(p => p.id === 'PREMIUM')

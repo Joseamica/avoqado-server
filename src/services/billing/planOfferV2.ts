@@ -322,17 +322,19 @@ export function vistaDelPlanV2(definition: CualquierDefinicion, planId: string, 
 
 /**
  * A7: «Tu plan» y el MCP con una v2 vigente (la que YA leyó quien llama; `getPlanState` no lee la oferta, ver su tope B4): el plan
- * por su id y con el nombre de la vigente; sin plan, `planId: null`. Con la v1 o sin vigente, el estado tal cual (sin `planId`).
+ * por su id y con el nombre de la vigente. Con la v1 o sin vigente, el estado tal cual (sin `planId`).
  * El tier de lo que el negocio paga (`origin.tier`, p. ej. el contrato híbrido que cobra) gana sobre `planTier`, que puede venir de
  * una fila clásica ya apagada que la entrega conserva (Codex código r2 #4); sin fila de plan, también es ese (Codex código r1 #9).
+ * Con `origin.kind: 'NONE'` nada cobra ni da acceso (una cortesía, demo o prueba vigente es `COMP` y conserva su tier): el plan es
+ * Gratis, aunque `planTier` siga contando la fila de un Pro ya cancelado (Codex código r3 #3). Sin `origin` ni plan, `planId: null`.
  */
-export function conElPlanDeLaV2<T extends { planTier: string | null; planName: string | null; origin?: { tier: string | null } | null }>(
-  estado: T,
-  vigente: { definition: CualquierDefinicion } | null,
-): T & { planId?: string | null } {
+export function conElPlanDeLaV2<
+  T extends { planTier: string | null; planName: string | null; origin?: { kind?: string; tier: string | null } | null },
+>(estado: T, vigente: { definition: CualquierDefinicion } | null): T & { planId?: string | null } {
   const definition = vigente?.definition
   if (definition?.schemaVersion !== 2) return estado
-  const id = estado.origin?.tier ?? (estado.planTier === 'GRATIS' ? 'FREE' : estado.planTier) ?? null
+  const id =
+    estado.origin?.kind === 'NONE' ? 'FREE' : (estado.origin?.tier ?? (estado.planTier === 'GRATIS' ? 'FREE' : estado.planTier) ?? null)
   if (!id) return { ...estado, planId: null }
   return { ...estado, planId: id, planName: definition.planes.find(p => p.id === id)?.displayName ?? estado.planName }
 }

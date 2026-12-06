@@ -809,6 +809,57 @@ describe('A7: el plan OCULTO del alta, con su liga firmada', () => {
     })
   })
 
+  // Codex código r3 #4: la v5 se publica DESPUÉS de la primera revisión y ANTES de la última relectura (la que corre dentro de la
+  // regla común, justo antes de cobrar). Esa relectura decide con la misma revisión de venta: si la v5 ya no vende el plan con la liga
+  // del comprobante, «no disponible»; si lo sigue vendiendo, «la oferta cambió», como hoy. En los dos, nada se cobra y el lease se suelta.
+  describe('🔴 r3 #4: la última relectura del alta con otra versión en medio', () => {
+    const cobrarConLaV5 = async (v5: ReturnType<typeof conPro>) => {
+      conVigente(conPro('OCULTO').definition, 4)
+      mockPriceRetrieve.mockResolvedValue(precio('price_v2_pro_m', PRO_V2_M))
+      mockAutorizar.mockImplementation(async (_v: string, _c: string, _i: unknown, crear: () => Promise<unknown>) => {
+        conVigente(v5.definition, 5)
+        return crear()
+      })
+      return pedir({ quoteToken: comprobante({ versionNumber: 4, precioCents: PRO_V2_M, ligaToken: LIGA }) })
+    }
+    const sinCobrarYConElLeaseSuelto = () => {
+      expect(mockAutorizar).toHaveBeenCalledTimes(1)
+      expect(mockSubCreate).not.toHaveBeenCalled()
+      expect(prismaMock.onboardingProgress.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { planActivationStatus: 'NONE', planActivationLeaseUntil: null } }),
+      )
+    }
+
+    it('la v5 rota la liga de Pro → PLAN_FUERA_DE_VENTA, no OFFER_CHANGED', async () => {
+      const rotada = conPro('OCULTO')
+      rotada.definition.planes[2].ligaToken = 'liga_rotada_00000000000'
+      await expect(cobrarConLaV5(rotada)).rejects.toMatchObject({ ...fuera, details: { planId: 'PRO' } })
+      sinCobrarYConElLeaseSuelto()
+    })
+
+    it('la v5 retira Pro → PLAN_FUERA_DE_VENTA', async () => {
+      await expect(cobrarConLaV5(conPro('RETIRADO'))).rejects.toMatchObject(fuera)
+      sinCobrarYConElLeaseSuelto()
+    })
+
+    it('la v5 conserva la liga de Pro (lo sigue vendiendo) → OFFER_CHANGED VERSION, como hoy', async () => {
+      await expect(cobrarConLaV5(conPro('OCULTO'))).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'OFFER_CHANGED',
+        details: { reason: 'VERSION', offerVersion: 5 },
+      })
+      sinCobrarYConElLeaseSuelto()
+    })
+
+    it('la v5 pone Pro en venta → OFFER_CHANGED VERSION, como hoy', async () => {
+      await expect(cobrarConLaV5(conPro('EN_VENTA'))).rejects.toMatchObject({
+        code: 'OFFER_CHANGED',
+        details: { reason: 'VERSION', offerVersion: 5 },
+      })
+      sinCobrarYConElLeaseSuelto()
+    })
+  })
+
   it('con la v1 el orden no cambia: Pro fuera de venta + comprobante vencido → PLAN_NOT_ON_SALE antes que QUOTE_EXPIRED', () => {
     const vencido = comprobante({ versionNumber: 2 }, new Date(ahora.getTime() - DIA - 1_000))
     const { rechazo } = revisarComprobanteDelAlta({

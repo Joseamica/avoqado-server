@@ -369,6 +369,25 @@ describe('🔴 r2 #2: «Ver ofertas» no anuncia la promoción de un plan que no
     },
   )
 
+  // Codex código r3 #2: cada página leía TODOS los ids a excluir; la consulta lleva tope (las más nuevas primero, como el listado)
+  // y avisa si lo alcanza.
+  it('la consulta de las que no se anuncian lleva tope y avisa si lo alcanza', async () => {
+    const logger = jest.requireMock<{ default: { warn: jest.Mock } }>('@/config/logger').default
+    conPro('OCULTO')
+    fuera = Array.from({ length: 500 }, (_, i) => `campaign_${i}`)
+    logger.warn.mockClear()
+    await listPublicHybridOffers({})
+    const [consulta] = llamadasFueraDeVenta()
+    const sql = (consulta[0] as string[]).join('?')
+    expect(sql).toMatch(/ORDER BY c\."createdAt" DESC, c\.id DESC\s+LIMIT \?$/)
+    expect(consulta.at(-1)).toBe(500)
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('tope'), expect.objectContaining({ tope: 500 }))
+    logger.warn.mockClear()
+    fuera = ['campaign1']
+    await listPublicHybridOffers({})
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+
   it('Pro EN_VENTA con la v2: la promoción se anuncia y se puede comprar, como hoy', async () => {
     conPro('EN_VENTA')
     fuera = []

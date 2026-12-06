@@ -452,13 +452,49 @@ describe('A7 · PlanState con una v2 vigente (lo pone quien ya leyó la oferta: 
     expect(conElPlanDeLaV2(r, null)).toEqual(r)
   })
 
-  it('con una v2: planId = su plan y planName = el nombre de la vigente; sin plan, planId null', async () => {
+  it('con una v2: planId = su plan y planName = el nombre de la vigente; sin plan de pago, Gratis', async () => {
     prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature()])
     mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary())
     expect(conElPlanDeLaV2(await getPlanState('venue_1'), v2())).toMatchObject({ planTier: 'PRO', planId: 'PRO', planName: 'Pro Max' })
 
+    // Sin fila de plan ni contrato (`origin.kind: 'NONE'`): el negocio está en Gratis (Codex código r3 #3).
     prismaMock.venueFeature.findMany.mockResolvedValue([])
-    expect(conElPlanDeLaV2(await getPlanState('venue_1'), v2())).toMatchObject({ planId: null, planName: null })
+    prismaMock.hybridContract.findFirst.mockResolvedValue(null)
+    expect(conElPlanDeLaV2(await getPlanState('venue_1'), v2())).toMatchObject({ planTier: null, planId: 'FREE', planName: 'Gratis' })
+  })
+
+  // Codex código r3 #3: la fila de Pro que se canceló se conserva (el historial de «Tu plan»), pero ya no cobra ni da acceso
+  // (`origin.kind: 'NONE'`): el plan del negocio es Gratis, no Pro.
+  describe('🔴 r3 #3: con origin NONE el plan es Gratis', () => {
+    beforeEach(() => prismaMock.hybridContract.findFirst.mockResolvedValue(null))
+
+    it('Pro cancelado con la fila retenida + v2 → planId FREE; planTier y state siguen contando el historial', async () => {
+      prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature({ active: false, endDate: new Date(Date.now() - DAY_MS) })])
+      mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary({ status: 'canceled' }))
+      const estado = await getPlanState('venue_1')
+      expect(estado).toMatchObject({ planTier: 'PRO', origin: { kind: 'NONE', tier: null } })
+      expect(conElPlanDeLaV2(estado, v2())).toMatchObject({ planTier: 'PRO', planId: 'FREE', planName: 'Gratis' })
+      // Con la v1 (o sin vigente), igual que hoy.
+      expect(conElPlanDeLaV2(estado, { definition: definicionDePrueba() })).toEqual(estado)
+      expect(conElPlanDeLaV2(estado, null)).toEqual(estado)
+    })
+
+    it('una cortesía vigente (COMP) conserva su tier: da acceso de verdad', async () => {
+      prismaMock.venueFeature.findMany.mockResolvedValue([
+        planProFeature({ stripeSubscriptionId: null, endDate: new Date(Date.now() + 10 * DAY_MS) }),
+      ])
+      const estado = await getPlanState('venue_1')
+      expect(estado).toMatchObject({ origin: { kind: 'COMP', tier: 'PRO' } })
+      expect(conElPlanDeLaV2(estado, v2())).toMatchObject({ planId: 'PRO', planName: 'Pro Max' })
+    })
+
+    it('un Pro clásico que cobra conserva su tier', async () => {
+      prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature()])
+      mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary())
+      const estado = await getPlanState('venue_1')
+      expect(estado).toMatchObject({ origin: { kind: 'CLASSIC', tier: 'PRO' } })
+      expect(conElPlanDeLaV2(estado, v2())).toMatchObject({ planId: 'PRO' })
+    })
   })
 
   // Codex código r1 #9: sin fila de plan pero con un contrato híbrido clásico de Premium, el lector ya sabe el tier (`origin.tier`).

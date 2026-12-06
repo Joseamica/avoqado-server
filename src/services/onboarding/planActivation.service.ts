@@ -1807,6 +1807,16 @@ export async function activatePlan(
                 verificado: verificado.priceId,
                 vigente: priceIdReleido,
               })
+              // Codex código r3 #4: otra versión v2 quedó vigente entre la primera revisión y ésta; decide primero la misma
+              // revisión de venta de la primera (con la liga del comprobante): si ya no lo vende (liga rotada, plan oculto o
+              // retirado), «no disponible»; si lo sigue vendiendo, la oferta cambió, como hoy. Con la v1, sin cambio.
+              if (
+                releida &&
+                releida.number !== conComprobante.versionNumber &&
+                releida.definition.schemaVersion === 2 &&
+                !planDisponibleParaVender(releida, input.tier, conComprobante.ligaToken).ok
+              )
+                throw planNoDisponible(input.tier)
               throw ofertaCambio('VERSION', releida?.number ?? 1)
             }
             nombreCitado = planDeLaOferta(releida.definition, input.tier).displayName

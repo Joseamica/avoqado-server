@@ -438,10 +438,18 @@ async function esPlanQueNoSeVende(definition: unknown): Promise<boolean> {
   return typeof plan.planId === 'string' || (typeof plan.planTier === 'string' && noSeVenden.has(plan.planTier))
 }
 
+/** Codex código r3 #2: cuántos ids a excluir lee cada página de «Ver ofertas», como máximo. */
+const TOPE_DE_PROMOCIONES_FUERA = 500
+
 /**
  * Codex código r2 #2: con una v2 vigente, las promociones de «Ver ofertas» que no se anuncian (la misma regla que la ficha), para
  * quitarlas en la base antes de paginar (el total sigue exacto). Con la v1, o si la oferta no se puede leer, ninguna y sin consulta.
- * Acotada por las promociones de plan vigentes y listadas (una por producto de plan a la vez).
+ * Las promociones de plan vigentes y listadas son pocas (una por producto de plan a la vez); aun así la consulta lleva tope (r3 #2),
+ * las más nuevas primero, como el listado, y avisa si lo alcanza.
+ *
+ * ponytail: el cruce con una reactivación (el founder reactiva una promoción de un plan que ya no se vende entre esta lectura y el
+ * listado) se acepta: es extremadamente raro, esa promoción sale anunciada en esa página y la cotización la rechaza con
+ * `PLAN_FUERA_DE_VENTA`, así que no se cobra. Cerrarlo exigiría leer las dos cosas en una misma transacción.
  */
 async function promocionesDePlanQueNoSeAnuncian(now: Date): Promise<string[]> {
   const noSeVenden = await planesQueNoSeVenden()
@@ -451,7 +459,13 @@ async function promocionesDePlanQueNoSeAnuncian(now: Date): Promise<string[]> {
     JOIN "HybridOfferPublication" p ON p.id = c."currentPublicationId"
     WHERE c.purpose = 'PROMOTION' AND c.status = 'ACTIVE' AND c.listed AND c."endsAt" > ${utcTs(now)}
       AND p.definition->>'kind' = 'PLAN'
-      AND (p.definition->>'planId' IS NOT NULL OR p.definition->>'planTier' = ANY(${[...noSeVenden]}::text[]))`
+      AND (p.definition->>'planId' IS NOT NULL OR p.definition->>'planTier' = ANY(${[...noSeVenden]}::text[]))
+    ORDER BY c."createdAt" DESC, c.id DESC
+    LIMIT ${TOPE_DE_PROMOCIONES_FUERA}`
+  if (filas.length >= TOPE_DE_PROMOCIONES_FUERA)
+    logger.warn('Ver ofertas: las promociones de plan que no se anuncian llegaron al tope; las más viejas pueden salir anunciadas', {
+      tope: TOPE_DE_PROMOCIONES_FUERA,
+    })
   return filas.map(fila => fila.id)
 }
 

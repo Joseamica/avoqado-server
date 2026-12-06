@@ -840,10 +840,14 @@ describe('A7: la liga de un plan OCULTO en el alta, por HTTP (Postgres real, int
     await publicar(1, ofertaDeRespaldo())
     await publicarV2(2, 'OCULTO', LIGA)
 
-    expect(proDe(await progresoCon())).toMatchObject({ onSale: false, monthly: null, annual: null })
+    const sinLiga = await progresoCon()
+    expect(proDe(sinLiga)).toMatchObject({ onSale: false, monthly: null, annual: null })
     expect(proDe(await progresoCon(LIGA_ROTADA))).toMatchObject({ onSale: false, monthly: null, annual: null })
     const conLiga = await progresoCon(LIGA)
     expect(conLiga.status).toBe(200)
+    // Codex código r3 #5 (spec §3.6): la respuesta con la cotización firmada nunca va a una caché; sin liga, tampoco.
+    expect(conLiga.headers['cache-control']).toBe('no-store')
+    expect(sinLiga.headers['cache-control']).toBe('no-store')
     expect(proDe(conLiga).onSale).toBe(true)
     const opcion = proDe(conLiga).monthly
     expect(opcion).toMatchObject({ precioCents: PRO_M_V2, firstChargeCents: 0, quoteToken: expect.any(String) })

@@ -362,6 +362,9 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
       })
     }
 
+    // Codex código r3 #5 (spec §3.6): con `?liga=` la respuesta trae la cotización firmada de un plan oculto; es además el progreso
+    // de una organización: nunca en una caché, con o sin liga (como la oferta pública con liga).
+    res.set('Cache-Control', 'no-store')
     res.status(200).json({
       featureFlags: onboardingFeatureFlags(),
       progress: {

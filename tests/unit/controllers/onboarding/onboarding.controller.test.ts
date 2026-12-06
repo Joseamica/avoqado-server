@@ -158,7 +158,7 @@ describe('GET progress — planQuote', () => {
     onboardingProgressService.parseV2Step8.mockReturnValue(null)
     ensureVenue.ensureVenueForOnboarding.mockResolvedValue(null)
 
-    const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis(), set: jest.fn().mockReturnThis() }
     const next = jest.fn()
     await getOnboardingProgress({ params: { organizationId: 'org_1' } } as unknown as Request, res as unknown as Response, next)
 
@@ -200,7 +200,7 @@ describe('GET progress — planQuote con una oferta v2 (Planes libres, A1)', () 
     Object.assign(d.planes[2], { trialDays: 21, monthly: { netCents: 129900, grossCents: 150684, stripePriceId: 'price_v2_pro_m' } })
     prisma.planOfferPointer.findUnique.mockResolvedValueOnce(punteroA('cv4', 4, d))
 
-    const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis(), set: jest.fn().mockReturnThis() }
     const next = jest.fn()
     await getOnboardingProgress({ params: { organizationId: 'org_1' } } as unknown as Request, res as unknown as Response, next)
 
@@ -241,7 +241,7 @@ describe('GET progress — negocio sugerido (27-oct)', () => {
     onboardingProgressService.parseV2Step8.mockReturnValue(null)
     ensureVenue.ensureVenueForOnboarding.mockResolvedValue(null)
     prismaMock.organization.findUnique.mockResolvedValue(org)
-    const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis(), set: jest.fn().mockReturnThis() }
     await getOnboardingProgress({ params: { organizationId: 'org_1' } } as unknown as Request, res as unknown as Response, jest.fn())
     return res.json.mock.calls[0][0].progress
   }

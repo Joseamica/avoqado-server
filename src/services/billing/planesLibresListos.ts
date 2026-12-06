@@ -15,7 +15,10 @@
  *  - E2 abre también la venta híbrida de Pro y Premium de la v2: hoy, con una v2, toda línea de plan por su id se rechaza a propósito
  *    con `PLAN_FUERA_DE_VENTA` (`exigirCompraNuevaPermitida`) y el catálogo y «Ver ofertas» no la ofrecen (Codex código r2 #1);
  *  - en esa reserva de identidades de lista (E2), que una promoción ya existente no choque con el `code`/`slug` de un plan nuevo, y
- *    que los ids con `_` al final o doble den un slug aceptable (#5 y #11; `ID_DE_PLAN` los acepta a propósito).
+ *    que los ids con `_` al final o doble den un slug aceptable (#5 y #11; `ID_DE_PLAN` los acepta a propósito);
+ *  - B4 hace que el tope de Gratis (`getVenueSeatCap` y `assertCanAddSeatsBulk` en `seatCap.service.ts`) lea su plan, y sólo
+ *    entonces se quita la regla de `problemasDeLaOfertaV2` que deja los usuarios de Gratis en `FREE_TIER_SEAT_CAP` (Codex código
+ *    r3 #1: hoy B4 sólo cambia el tope de los contratos locales e híbridos).
  *
  * 🔴 Sólo se prende (decisión 8): con una v2 ya vigente, la vigente manda en cada venta aunque esto vuelva a `false` por un
  * despliegue. Entregar, renovar, confirmar avisos, el barrido, los correos y los cobros al vencer corren siempre.

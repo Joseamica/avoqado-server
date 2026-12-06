@@ -140,6 +140,31 @@ describe('problemasDeLaOfertaV2', () => {
     })
   })
 
+  // Codex código r3 #1: el tope de Gratis es fijo (`FREE_TIER_SEAT_CAP`) y las invitaciones no leen el plan; anunciar otro número
+  // dejaría a la dueña con un lugar prometido que el SERVIDOR le niega. Hasta que B4 haga que ese tope lea su plan, no se publica.
+  describe('los usuarios de Gratis se quedan en el tope fijo', () => {
+    it('Gratis con 3 usuarios no se publica', () => {
+      expect(problemas(conCampo('FREE', 'usuarios', 3))).toEqual([
+        { path: 'planes.FREE.usuarios', message: 'Por ahora los usuarios de Gratis se quedan en 2.' },
+      ])
+    })
+
+    it('Gratis sin límite tampoco', () => {
+      expect(problemas(conCampo('FREE', 'usuarios', null))).toContainEqual({
+        path: 'planes.FREE.usuarios',
+        message: 'Por ahora los usuarios de Gratis se quedan en 2.',
+      })
+    })
+
+    it('Gratis con 2 sí se publica', () => {
+      expect(problemas(conCampo('FREE', 'usuarios', 2))).toEqual([])
+    })
+
+    it('los demás planes no cambian: un plan nuevo suelta sus usuarios como antes', () => {
+      expect(problemas(conCampo('BASICO_2', 'usuarios', 7))).toEqual([])
+    })
+  })
+
   it('una vigente con una función retirada de la venta no deja publicar nada: un solo aviso, en el plan más bajo que la trae', () => {
     const vigente = definicionV2DePrueba()
     for (const p of vigente.planes) if (p.id !== 'FREE') p.features = [...p.features, 'BANKING_HUB'].sort()
