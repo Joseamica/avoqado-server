@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-05T20:13:39.037Z",
-  "approvedHash": "2c1f9685c1825d4d3d058fa9b9bde906f7e949ecfb502d599504c964bb7b983c",
+  "approvedAt": "2026-12-06T00:44:57.807Z",
+  "approvedHash": "5ac8928d4e9dcde32576778721db7c7d1090679c546c72e4745c8eaba7df4c3d",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -586,7 +586,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/configuracion/asignar-permisos-roles": {
-      "sha256": "dacc0a04235ae89a958430d3949abda0a47e070983b65874191506c350b90bca",
+      "sha256": "55652853f675ed45956efe4b2ac171268801cd603c64bdaaa6262d3c50e8fc0f",
       "requiredPermissions": [
         "settings:manage"
       ]
@@ -1071,6 +1071,12 @@
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
+      ]
+    },
+    "dashboard/terminales/elegir-caja-de-un-aparato": {
+      "sha256": "2a6e9038cd74024b893fcfd8c00bd80d8b07e6e3a86c823ed7c4fc8e01677838",
+      "requiredPermissions": [
+        "tpv:read"
       ]
     },
     "dashboard/terminales/gestionar-terminales": {
