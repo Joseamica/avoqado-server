@@ -22,6 +22,8 @@ import {
   actorLabel,
   bloquearClaseYReserva,
   checkInMethodFor,
+  ClaseCanceladaError,
+  ReservaMovidaError,
   venueOrganizationId,
   type CheckInActor,
   type CheckInSource,
@@ -204,6 +206,11 @@ export async function previewUndoNoShow(client: Client, venueId: string, reserva
   })
   if (!r) throw new NotFoundError('Reservacion no encontrada')
   if (r.status !== 'NO_SHOW') throw notApplicable(r.status)
+  // hz:a029cb6b:D17 — la ventana no promete un re-descuento que el POST va a rechazar.
+  if (r.classSessionId) {
+    const clase = await client.classSession.findFirst({ where: { id: r.classSessionId, venueId }, select: { status: true } })
+    if (clase?.status === 'CANCELLED') throw new ClaseCanceladaError()
+  }
   await assertNotPassBooking(client, reservationId)
   const { creditTxs, balances } = await readCredits(client, venueId, reservationId, false)
   const paidOrder = await hasPaidOrder(client, venueId, reservationId, r.classSessionId)
@@ -244,6 +251,7 @@ export interface UndoNoShowResult {
  *   CHECKED_IN con corrección     → la misma, sin escribir (ALREADY_UNDONE)
  *   CHECKED_IN sin corrección y el resto → 409 NO_SHOW_UNDO_NOT_APPLICABLE
  *   reserva de un pase            → 409 NO_SHOW_UNDO_PASS_BOOKING
+ *   NO_SHOW de una clase cancelada → 409 RESERVATION_NOT_CHECKINABLE (`ClaseCanceladaError`), desde cualquier camino
  */
 export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCommand): Promise<UndoNoShowResult> {
   const { reservationId, venueId, actor, source, now } = cmd
@@ -251,12 +259,16 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
   // 🔴 El candado de la reserva va PRIMERO: la retención del depósito, la multa y la devolución de la clase de
   // `markNoShow` sólo escriben si la fila sigue en NO_SHOW bajo este mismo candado; o ya escribieron y aquí se ven, o
   // esperan y ya no escriben. Después, los saldos (en orden de id): el mismo orden que la devolución.
-  // hz:d46b99a0:D1 — desde el kiosco, antes la clase (como la cancelación) y nunca en una clase cancelada.
-  if (source === 'KIOSK') await bloquearClaseYReserva(tx, venueId, reservationId)
-  else {
-    const locked = await tx.$queryRaw<{ id: string; status: string }[]>`
-      SELECT id, status FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
-    if (locked.length === 0) throw new NotFoundError('Reservacion no encontrada')
+  // Antes la clase (como la cancelación) y nunca en una clase cancelada, venga de donde venga: hz:d46b99a0:D1 lo hizo en el
+  // kiosco, y hz:a029cb6b:D17 en el panel, el POS y el MCP, que re-descontaban la clase del paquete de una clase cancelada.
+  try {
+    await bloquearClaseYReserva(tx, venueId, reservationId)
+  } catch (e) {
+    // El kiosco vuelve a empezar la transacción (`enTxDelKiosco`); los demás contestan 409, como el CAS de abajo.
+    if (e instanceof ReservaMovidaError && source !== 'KIOSK') {
+      throw new ConflictError('La reservacion cambio mientras se corregia', NO_SHOW_UNDO_NOT_APPLICABLE)
+    }
+    throw e
   }
 
   const current = await tx.reservation.findFirst({

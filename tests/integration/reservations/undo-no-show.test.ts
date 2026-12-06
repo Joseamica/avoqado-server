@@ -19,11 +19,21 @@ jest.mock('@/services/reservation/noShowNotices.service', () => ({
 }))
 
 import { Prisma } from '@prisma/client'
+import type { Server } from 'http'
+import jwt from 'jsonwebtoken'
+import request from 'supertest'
+import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { markNoShow } from '@/services/dashboard/reservation.dashboard.service'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
-import { undoNoShow, type UndoNoShowCommand } from '@/services/reservation/undoNoShow.service'
-import { undoCheckIn, CHECK_IN_UNDO_NOT_APPLICABLE } from '@/services/reservation/checkIn.service'
+import { previewUndoNoShow, undoNoShow, type UndoNoShowCommand } from '@/services/reservation/undoNoShow.service'
+import {
+  undoCheckIn,
+  CHECK_IN_UNDO_NOT_APPLICABLE,
+  CLASE_CANCELADA_MSG,
+  RESERVATION_NOT_CHECKINABLE,
+} from '@/services/reservation/checkIn.service'
+import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { kioskCheckInReservation } from '@/services/reservation/kioskCheckIn.service'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import { afterNoShowCorrection, sendClassNoShowSummaries } from '@/services/reservation/noShowNotices.service'
@@ -42,14 +52,15 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
   let venueId: string | undefined
   let staffId: string | undefined
   let duenaId: string | undefined
+  let gerenteId: string | undefined
   let staffVenueId: string
   let clienta: { id: string }
   let yoga: { id: string }
   let pack: { id: string }
   let n = 0
 
-  /** Reserva CONFIRMED de hace una hora, pagada con 1 de 5 clases (saldo 4) y con depósito PAID. */
-  const reservaPagada = async () => {
+  /** Reserva CONFIRMED de hace una hora, pagada con 1 de 5 clases (saldo 4) y con depósito PAID; opcionalmente de una clase. */
+  const reservaPagada = async (classSessionId?: string) => {
     n += 1
     const purchase = await prisma.creditPackPurchase.create({
       data: {
@@ -77,6 +88,7 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
         productId: yoga.id,
         depositAmount: new Prisma.Decimal(100),
         depositStatus: 'PAID',
+        ...(classSessionId ? { classSessionId } : {}),
         statusLog: [{ status: 'CONFIRMED', at: new Date().toISOString(), by: null }],
       },
       select: { id: true },
@@ -218,6 +230,7 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
     await step(() => prisma.staffVenue.deleteMany({ where: { venueId } }))
     if (staffId) await step(() => prisma.staff.deleteMany({ where: { id: staffId } }))
     if (duenaId) await step(() => prisma.staff.deleteMany({ where: { id: duenaId } }))
+    if (gerenteId) await step(() => prisma.staff.deleteMany({ where: { id: gerenteId } }))
     await step(() => prisma.venue.deleteMany({ where: { id: venueId } }))
     if (orgId) await step(() => prisma.organization.deleteMany({ where: { id: orgId } }))
     await prisma.$disconnect()
@@ -373,6 +386,71 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
     expect(await devoluciones(reservationId)).toBe(await reDescuentos(reservationId))
     expect(await saldo(balanceId)).toBe(4)
     expect(await prisma.reservationNoShowCorrection.count({ where: { reservationId } })).toBe(1)
+  })
+
+  // hz:a029cb6b:D17 — la cancelación de la clase deja las faltas como están; antes «Sí llegó» desde el panel re-descontaba la
+  // clase que el «No asistió» había devuelto, en una clase que ya no existió.
+  it('🔴 D17 · el negocio cancela la clase después del «No asistió» ⇒ «Sí llegó» del panel y su ventana dan 409 y el saldo no se mueve', async () => {
+    const startsAt = new Date(Date.now() - 3_600_000)
+    const sesion = await prisma.classSession.create({
+      data: {
+        venueId: venueId!,
+        productId: yoga.id,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 3_600_000),
+        duration: 60,
+        capacity: 10,
+      },
+      select: { id: true },
+    })
+    const { reservationId, balanceId } = await reservaPagada(sesion.id)
+    await markNoShow(venueId!, reservationId, staffId!)
+    expect(await saldo(balanceId)).toBe(5) // la falta devolvió la clase («devolver la clase» encendido)
+
+    await cancelClassSession(venueId!, sesion.id, staffId!)
+    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'FORFEITED' })
+    expect(await saldo(balanceId)).toBe(5)
+
+    await expect(previewUndoNoShow(prisma, venueId!, reservationId, new Date())).rejects.toMatchObject({
+      statusCode: 409,
+      message: CLASE_CANCELADA_MSG,
+    })
+    await expect(deshacer(reservationId)).rejects.toMatchObject({
+      statusCode: 409,
+      code: RESERVATION_NOT_CHECKINABLE,
+      message: CLASE_CANCELADA_MSG,
+    })
+
+    // Lo que reciben el panel y el POS: la RUTA real (token, permiso, plan, manejador global de errores), Codex r1 #1.
+    const gerente = await prisma.staff.create({
+      data: { email: `itest-sillego-gerente-${RUN}@example.test`, firstName: 'Gerente', lastName: 'Prueba' },
+      select: { id: true },
+    })
+    gerenteId = gerente.id
+    await prisma.staffVenue.create({ data: { venueId: venueId!, staffId: gerente.id, role: 'MANAGER' } })
+    const token = jwt.sign({ sub: gerente.id, orgId, venueId, role: 'MANAGER' }, process.env.ACCESS_TOKEN_SECRET as string, {
+      expiresIn: '15m',
+    })
+    const server: Server = app.listen(0, '127.0.0.1')
+    await new Promise<void>(listo => server.once('listening', () => listo()))
+    try {
+      const ruta = `/api/v1/dashboard/venues/${venueId}/reservations/${reservationId}/no-show/undo`
+      const ventana = await request(server).get(ruta).set('Authorization', `Bearer ${token}`)
+      const siLlego = await request(server).post(ruta).set('Authorization', `Bearer ${token}`).set('x-device-platform', 'ANDROID').send({})
+      for (const res of [ventana, siLlego]) {
+        expect({ status: res.status, body: res.body }).toMatchObject({
+          status: 409,
+          body: { code: RESERVATION_NOT_CHECKINABLE, message: CLASE_CANCELADA_MSG },
+        })
+      }
+    } finally {
+      await new Promise<void>(listo => server.close(() => listo()))
+    }
+
+    expect(await saldo(balanceId)).toBe(5)
+    expect(await reDescuentos(reservationId)).toBe(0)
+    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'FORFEITED' })
+    expect(await prisma.reservationNoShowCorrection.count({ where: { reservationId } })).toBe(0)
   })
 
   it('🔴 clase cobrada en caja («Inscribir y cobrar»: venta PAID ligada a la reserva) ⇒ sin «clase no pagada»; una venta cancelada no cuenta', async () => {
