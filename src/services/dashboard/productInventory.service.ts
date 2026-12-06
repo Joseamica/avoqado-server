@@ -4,6 +4,7 @@ import AppError from '../../errors/AppError'
 import { Prisma, MovementType, RawMaterialMovementType } from '@prisma/client'
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 
 /**
  * Product Inventory Service
@@ -429,14 +430,15 @@ function renglonDeProducto(m: ProductMovementRow) {
 }
 
 /**
- * El costo unitario de un movimiento de insumo: el suyo (costImpact ÷ cantidad, 4 decimales como el costo guardado), porque el
+ * El costo unitario de un movimiento de insumo: el suyo (costImpact ÷ cantidad, a los decimales del costo guardado), porque el
  * costo del insumo se mueve con cada compra (promedio, hz:a66e7173:D10). Sin costImpact, el costo de hoy, como siempre.
  */
 function costoUnitarioDelMovimiento(m: RawMovementRow): number {
   const impacto = m.costImpact?.toNumber()
   const cantidad = m.quantity.toNumber()
   if (impacto == null || cantidad === 0) return m.rawMaterial.costPerUnit.toNumber()
-  return Math.round((impacto / cantidad) * 10000) / 10000
+  // En decimal, no en punto flotante: $600.40 ÷ 128,000 = 0.004690625 justo y en flotante bajaba a 0.00469062 (Codex D1 código r12 #4).
+  return new Prisma.Decimal(impacto).div(cantidad).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD, Prisma.Decimal.ROUND_HALF_UP).toNumber()
 }
 
 /** Un renglón del Historial a partir de un movimiento de INSUMO. */
