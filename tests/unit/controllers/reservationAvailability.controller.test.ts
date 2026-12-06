@@ -864,7 +864,7 @@ describe('reservation availability controller boundaries', () => {
       guestPhone: null,
       productId: null,
     } as any
-    const stamped = { ...created, depositAmount: new Prisma.Decimal(80), specialRequests: '[PAY-AT-VENUE]' }
+    const stamped = { ...created, depositAmount: new Prisma.Decimal(80), internalNotes: '[PAY-AT-VENUE]' }
     const createSpy = jest.spyOn(reservationService, 'createReservation').mockResolvedValue(created)
     prismaMock.reservation.update.mockResolvedValue(stamped as any)
     const req: any = {
@@ -896,10 +896,12 @@ describe('reservation availability controller boundaries', () => {
         where: { id: 'reservation-1' },
         data: expect.objectContaining({
           depositAmount: new Prisma.Decimal(80),
-          specialRequests: expect.stringContaining('[PAY-AT-VENUE]'),
+          // hz:cf6cbc51:D7 — la nota es del negocio: va a las notas internas, nunca a las peticiones de la clienta.
+          internalNotes: expect.stringContaining('[PAY-AT-VENUE]'),
         }),
       }),
     )
+    expect(prismaMock.reservation.update.mock.calls[0][0].data).not.toHaveProperty('specialRequests')
     expect(res.status).toHaveBeenCalledWith(201)
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'CONFIRMED', depositAmount: new Prisma.Decimal(80), owesAtVenue: true }),
@@ -1600,6 +1602,30 @@ describe('reservation availability controller boundaries', () => {
         message: 'No hay suficientes lugares disponibles. Disponibles: 0, solicitados: 1',
       })
       expect(prismaMock.reservation.create).not.toHaveBeenCalled()
+    })
+
+    it('clase con pago obligatorio y sin Stripe: la nota de cobro va a notas internas, no a las peticiones de la clienta (hz:cf6cbc51:D7)', async () => {
+      preparaPost({ enrolled: 1n })
+      prismaMock.product.findFirst.mockResolvedValue({
+        type: 'CLASS',
+        active: true,
+        layoutConfig: null,
+        requireCreditForBooking: false,
+        price: new Prisma.Decimal(250),
+        upfrontPolicy: 'required',
+        name: 'Lagree',
+      } as any)
+      prismaMock.reservation.findUnique.mockResolvedValue(null)
+      prismaMock.reservation.create.mockResolvedValue({ id: 'res-class', confirmationCode: 'RES-C', status: 'CONFIRMED' } as any)
+
+      await publicController.createReservation(reqPost({ specialRequests: 'Tengo una lesión de rodilla' }), responseMock(), jest.fn())
+
+      expect(prismaMock.reservation.create).toHaveBeenCalledTimes(1)
+      const data = prismaMock.reservation.create.mock.calls[0][0].data as any
+      expect(data.specialRequests).toBe('Tengo una lesión de rodilla')
+      expect(data.internalNotes).toContain('[PAY-AT-VENUE]')
+      expect(Number(data.depositAmount)).toBe(250)
+      expect(data.depositStatus).toBeNull()
     })
 
     it('lugar tomado ⇒ 409 SPOTS_TAKEN con details.takenSpotIds', async () => {

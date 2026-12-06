@@ -1114,8 +1114,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
     //     the existing downstream flow creates the reservation as PENDING +
     //     mints a Checkout session for the full service price.
     //   • venue lacks Stripe → mirror the class-booking fallback: confirm the
-    //     booking but stamp depositAmount + a "[PAY-AT-VENUE]" note so the
-    //     widget shows "Debes $X al llegar" and ops can reconcile.
+    //     booking but stamp depositAmount + a "[PAY-AT-VENUE]" note in
+    //     internalNotes (staff-only) so ops can reconcile on arrival.
     let appointmentOwesAtVenue = false
     let appointmentOwesAmount = 0
     let effectiveDeposits = settings.deposits
@@ -1269,16 +1269,18 @@ export async function createReservation(req: Request, res: Response, next: NextF
 
     // Owes-at-venue fallback (policy=required + no Stripe merchant): the
     // reservation was just created CONFIRMED with no deposit. Stamp the
-    // expected amount + a "[PAY-AT-VENUE]" note so the widget and email
-    // surface "Debes $X al llegar" and ops can reconcile on arrival.
+    // expected amount + a "[PAY-AT-VENUE]" note so ops can reconcile on arrival.
+    // The note is for the business: it goes to internalNotes (dashboard/POS only),
+    // never to specialRequests, which is the customer's own text and is shown back
+    // to her in "Gestionar reserva" (hz:cf6cbc51:D7).
     if (appointmentOwesAtVenue && appointmentOwesAmount > 0) {
       const ownerNote = `[PAY-AT-VENUE] Cliente debe $${appointmentOwesAmount} al llegar (venue sin Stripe configurado)`
-      const mergedSpecialRequests = [reservation.specialRequests ?? null, ownerNote].filter(Boolean).join(' • ') || null
+      const mergedInternalNotes = [reservation.internalNotes ?? null, ownerNote].filter(Boolean).join(' • ') || null
       reservation = await prisma.reservation.update({
         where: { id: reservation.id },
         data: {
           depositAmount: new Prisma.Decimal(appointmentOwesAmount),
-          specialRequests: mergedSpecialRequests,
+          internalNotes: mergedInternalNotes,
         },
         include: {
           customer: { select: { id: true, firstName: true, lastName: true, phone: true, email: true } },
@@ -2123,7 +2125,6 @@ async function createClassReservation(
       const ownerAtVenueNote = owesAtVenue
         ? `[PAY-AT-VENUE] Cliente debe $${cashPrice * requestedPartySize} al llegar (venue sin Stripe configurado)`
         : null
-      const mergedSpecialRequests = [body.specialRequests ?? null, ownerAtVenueNote].filter(Boolean).join(' • ') || null
 
       const reservation = await tx.reservation.create({
         data: {
@@ -2145,7 +2146,9 @@ async function createClassReservation(
           guestEmail: body.guestEmail ?? null,
           partySize: requestedPartySize,
           spotIds: requestedSpotIds,
-          specialRequests: mergedSpecialRequests,
+          // La nota es del negocio (notas internas); la clienta sólo ve su propio texto (hz:cf6cbc51:D7).
+          specialRequests: body.specialRequests ?? null,
+          internalNotes: ownerAtVenueNote,
           depositAmount: upfrontAmount,
           depositStatus: requiresUpfrontCash ? 'PENDING' : null,
           confirmedAt: requiresUpfrontCash ? null : autoConfirm ? new Date() : null,
