@@ -89,9 +89,22 @@ import {
 } from '../shared/usoDelDescuento'
 import { anotarEnvioEnTx, envioYaHechoEnTx, firmaDelManual, type DescuentoManualDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
-import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
+import {
+  aCentavos,
+  comoJson,
+  esFilaDeValeV7,
+  importesDeLasFilas,
+  nuevoRepartoDeCuenta,
+  porcentajeEnCentavos,
+} from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
-import { conservarDescuentoHistorico, revertirDescuentoDelRenglon, sincronizarRepartos } from '../shared/repartoDescuentoTx'
+import {
+  conservarDescuentoHistorico,
+  filasDeLaOrden,
+  renglonesParaReparto,
+  revertirDescuentoDelRenglon,
+  sincronizarRepartos,
+} from '../shared/repartoDescuentoTx'
 import { applyPromotionToOrder, type PromotionSelection } from '../promotions/promotion.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
@@ -3495,8 +3508,9 @@ export async function applyOrderDiscountInTransaction(
   /**
    * D19 (encargo 01765a): `enLaCola` = lo reproduce la cola sin red (APPLY_DISCOUNT): la mesa ya lo dio, el tope no lo rechaza.
    * D6 (hz:1d10e3f9:D6): `autorizadoPor` = el gerente cuyo PIN dio `discounts:apply` a quien no lo tiene (queda como autorizador).
+   * D17 (hz:a3cf9914:D17): `horaDelToque` = cuándo lo dio la mesa sin red (sólo con `enLaCola`): el vencimiento se mide ahí, como Mostrador.
    */
-  opciones: { enLaCola?: boolean; autorizadoPor?: string } = {},
+  opciones: { enLaCola?: boolean; autorizadoPor?: string; horaDelToque?: Date } = {},
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
 
@@ -3606,7 +3620,8 @@ export async function applyOrderDiscountInTransaction(
 
   const discount = await tx.discount.findFirst({ where: { id: discountId, venueId } })
   if (!discount) throw new NotFoundError('Descuento no encontrado')
-  validateDiscountActive(discount, { enLaCola: opciones.enLaCola })
+  // D17 (hz:a3cf9914:D17): lo que la mesa dio sin red se mide a la hora del toque; vencer mientras subía ya no lo rechaza.
+  validateDiscountActive(discount, { horaDeLaVenta: opciones.enLaCola ? opciones.horaDelToque : undefined, enLaCola: opciones.enLaCola })
   // D1 (hz:f34960c5:D1): el tipo se lee bajo el candado; regalar la cuenta pide el permiso de cortesía, como `/comp` y D14.
   if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
   // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
@@ -3662,13 +3677,40 @@ export async function applyOrderDiscountInTransaction(
     : null
   const aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? null
 
+  // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta. D18: va
+  // ANTES de medir, para que la medida la cuente; no toma la fila `Discount` (que sigue siendo lo último, en el uso).
+  await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
+
+  // 🔴 D18 (hz:a3cf9914:D18): el importe que la fila tendrá DESPUÉS del recálculo, con su MISMA regla (`importesDeLasFilas`: un % de
+  // cuenta deja fuera los combos y lo ya regalado; lo que pase de la cuenta sale de la fila más reciente), medido ANTES de gastar el uso.
+  // Antes se gastaba con el subtotal entero y el recálculo dejaba la fila en $0: la caja decía «Descuento aplicado», la cuenta seguía
+  // igual y un «primeros N» perdía un uso. También de la cola: con $0 no hay nada que honrar.
+  const nueva = {
+    id: '',
+    type: discount.type,
+    value: discount.value,
+    amount,
+    reparto: nuevoRepartoDeCuenta({ conPromociones: true, tope }),
+    createdAt: new Date(8.64e15), // la más reciente de la cuenta
+  }
+  const filasDeHoy = await filasDeLaOrden(tx, orderId)
+  const importe = importesDeLasFilas(await renglonesParaReparto(tx, orderId), [...filasDeHoy, nueva]).montosRederivados.get('') ?? amount
+  if (aCentavos(importe) <= 0) {
+    throw new BadRequestError(
+      remainingDiscountable <= 0
+        ? 'La cuenta ya no tiene nada por descontar'
+        : aCentavos(amount) <= 0
+          ? `El descuento "${discount.name}" vale $0 en esta cuenta (revisa su tope en el catálogo)`
+          : `El descuento "${discount.name}" no rebaja nada en esta cuenta: los combos, promociones y cortesías no llevan descuento de cuenta`,
+      'DESCUENTO_SIN_IMPORTE',
+    )
+  }
+
   // 🔴 D19 (hz:e82938e1:D19, encargos 01765a y 5b78aa): el uso se GASTA aquí, en la misma transacción y antes de crear la fila. Antes el
   // POS revisaba el tope y nunca sumaba: un «primeros 100» aplicado en Mesas no se acababa. La cuenta ya está tomada; la fila `Discount`
   // es lo último (sin el candado consultivo del cupón, Codex r3 #4). En línea sin usos se rechaza (todavía no se cobra); de la cola no.
   await apartarUsoDeMesaEnTx(tx, { venueId, orderId, discountId, enLaCola: opciones.enLaCola, quien: staffId ?? null })
 
-  // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta.
-  await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
   const row = await tx.orderDiscount.create({
     data: {
       orderId,
@@ -3678,7 +3720,8 @@ export async function applyOrderDiscountInTransaction(
       type: discount.type,
       name: discount.name,
       value: discount.value,
-      amount,
+      // D18: el importe con la regla del recálculo (la respuesta ya no dice el % del subtotal entero si la cuenta trae combos).
+      amount: importe,
       // Su recálculo, en esta misma tx, la sincroniza (y la vuelve regla de recálculo) respetando el tope.
       reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: true, tope })),
       appliedById: aplico,

@@ -1261,6 +1261,41 @@ describe('sync.mobile.service processIntents', () => {
     )
   })
 
+  it('🔴 hz:a3cf9914:D17: APPLY_DISCOUNT le pasa al servicio la hora en que la mesa lo dio (la de la cola), para medir el vencimiento ahí', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 4 })
+    const hace10Min = Date.now() - 10 * 60_000
+    await processIntents(
+      baseParams([
+        { id: 'i12-d17', type: 'APPLY_DISCOUNT', createdAtLocal: hace10Min, payload: { orderId: 'order-10', discountId: 'disc-1' } },
+      ]),
+    )
+    expect(orderMobileService.applyOrderDiscount).toHaveBeenCalledWith(
+      VENUE,
+      'order-10',
+      'disc-1',
+      STAFF,
+      true,
+      {},
+      {},
+      {
+        enLaCola: true,
+        horaDelToque: new Date(hace10Min),
+      },
+    )
+  })
+
+  it.each([
+    ['sin hora (app vieja)', undefined],
+    ['hora del futuro (reloj adelantado)', Date.now() + 60 * 60_000],
+    ['hora de hace más de 24 h', Date.now() - 25 * 60 * 60_000],
+  ])('regresión D17: APPLY_DISCOUNT %s se mide a la llegada, como siempre', async (_caso, createdAtLocal) => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 4 })
+    await processIntents(
+      baseParams([{ id: 'i12-d17b', type: 'APPLY_DISCOUNT', createdAtLocal, payload: { orderId: 'order-10', discountId: 'disc-1' } }]),
+    )
+    expect(orderMobileService.applyOrderDiscount).toHaveBeenCalledWith(VENUE, 'order-10', 'disc-1', STAFF, true, {}, {}, { enLaCola: true })
+  })
+
   it('D4: el 403 de aprobación en APPLY_DISCOUNT queda REJECTED (cuarentena visible), nunca RETRY', async () => {
     ;(orderMobileService.applyOrderDiscount as jest.Mock).mockRejectedValueOnce(
       new ForbiddenError('Este descuento necesita la aprobación de un gerente (permiso «Aplicar descuentos en TPV»).', 'PERMISSION_DENIED'),

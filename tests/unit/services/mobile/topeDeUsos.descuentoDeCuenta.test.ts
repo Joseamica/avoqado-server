@@ -175,7 +175,7 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
   const estado: { apartados: number; filaOcupada?: boolean; etiquetarTruena?: boolean } = { apartados: 0 }
   // Los usos que un cupón del mismo descuento apartó en una venta sin pagar.
   prismaMock.orderDiscount.count.mockImplementation(async () => estado.apartados)
-  return { descuentos, catalogo, estado }
+  return { descuentos, catalogo, estado, renglones }
 }
 
 const descuento = (id: string, extra: Fila = {}): Fila => ({
@@ -873,5 +873,103 @@ describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del 
     expect(conId).toHaveLength(1)
     expect(filasDe(db, orden.id)).toContainEqual(expect.objectContaining({ discountId: null, name: 'Descuento de la cuenta' }))
     expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+})
+
+describe('🔴 hz:a3cf9914:D17: el descuento que la mesa dio sin red se mide a la hora del toque, no a la de llegada', () => {
+  const haceMin = (min: number) => new Date(Date.now() - min * 60_000)
+
+  it('🔴 venció entre el toque y la reconexión: entra con su descuento y cuenta el uso', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { validUntil: haceMin(1), maxTotalUses: 100, currentUses: 2 }) })
+    const cuenta = await cuentaAbierta(db)
+
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true, horaDelToque: haceMin(10) })
+
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: PROMO, usoContado: true })])
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+
+  it('regresión: ya estaba vencido cuando la mesa lo tocó: se rechaza y no gasta uso', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { validUntil: haceMin(30), maxTotalUses: 100, currentUses: 2 }) })
+    const cuenta = await cuentaAbierta(db)
+
+    await expect(
+      applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true, horaDelToque: haceMin(10) }),
+    ).rejects.toThrow(/expired/)
+    expect(cuenta.filas()).toEqual([])
+    expect(db.catalogo[PROMO].currentUses).toBe(2)
+  })
+
+  it('regresión: EN LÍNEA la hora del toque no cuenta (sólo la cola la trae)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { validUntil: haceMin(1) }) })
+    const cuenta = await cuentaAbierta(db)
+    await expect(
+      applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { horaDelToque: haceMin(10) }),
+    ).rejects.toThrow(/expired/)
+  })
+
+  it('regresión: de la cola SIN hora (app vieja) se mide a la llegada, como siempre', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { validUntil: haceMin(1) }) })
+    const cuenta = await cuentaAbierta(db)
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true })).rejects.toThrow(
+      /expired/,
+    )
+  })
+})
+
+describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de puros combos) no gasta el uso', () => {
+  /** Una cuenta abierta con un «Otro importe» de $100 y otro de $90 que se marca como renglón de combo. */
+  async function cuentaConCombo(db: ReturnType<typeof baseEnMemoria>, conPlatillo: boolean) {
+    const items = [
+      ...(conPlatillo ? [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }] : []),
+      { name: 'Combo', quantity: 1, unitPrice: 9000 },
+    ]
+    const creada = await createOrderWithItems(VENUE, venta({ items }))
+    for (const r of db.renglones) if (r.orderId === creada.id && Number(r.total) === 90) r.orderPromotionId = 'combo-1'
+    return { id: creada.id, filas: () => db.descuentos.filter(d => d.orderId === creada.id) }
+  }
+
+  it('🔴 un 10 % sobre una cuenta de puro combo: rechazo con aviso claro, sin fila y el «primeros N» conserva su uso', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
+    const cuenta = await cuentaConCombo(db, false)
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(/no rebaja nada.*combos/)
+    expect(cuenta.filas()).toEqual([])
+    expect(db.catalogo[PROMO].currentUses).toBe(5)
+  })
+
+  it('🔴 de la cola sin red tampoco gasta el uso (el importe es $0: no hay nada que honrar)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
+    const cuenta = await cuentaConCombo(db, false)
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true })).rejects.toThrow(
+      BadRequestError,
+    )
+    expect(cuenta.filas()).toEqual([])
+    expect(db.catalogo[PROMO].currentUses).toBe(5)
+  })
+
+  it('regresión: con un platillo además del combo, el % rebaja sólo el platillo y cuenta un uso', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
+    const cuenta = await cuentaConCombo(db, true)
+
+    const r = await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+
+    expect(r.amount).toBe(10)
+    expect(db.catalogo[PROMO].currentUses).toBe(6)
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: PROMO, usoContado: true })])
+  })
+
+  it('🔴 la cuenta ya no tiene nada por descontar (otro descuento la dejó en $0): rechazo y sin gastar uso', async () => {
+    const db = baseEnMemoria({
+      [SIN_TOPE]: descuento(SIN_TOPE, { type: 'FIXED_AMOUNT', value: 100 }),
+      [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }),
+    })
+    const cuenta = await cuentaAbierta(db)
+    await applyOrderDiscount(VENUE, cuenta.id, SIN_TOPE, 'sesion-1')
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(/nada por descontar/)
+    expect(db.catalogo[PROMO].currentUses).toBe(5)
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: SIN_TOPE })])
   })
 })

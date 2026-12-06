@@ -2233,6 +2233,8 @@ async function applyOrderMutation(
       }
       const discountId = typeof p.discountId === 'string' ? p.discountId : null
       if (!discountId) return invalid(intent, 'APPLY_DISCOUNT requiere discountId')
+      // D17 (hz:a3cf9914:D17): el vencimiento se mide a la hora en que la mesa lo dio, si es creíble (últimas 24 h); si no, a la llegada.
+      const horaDelToque = horaRealDelAparato({ isOfflineReplay: true, createdAtLocal: intent.createdAtLocal }, llegadaDeLaPeticion())
       // D1 (hz:f34960c5:D1): sin red tampoco se regala sin permiso: el servicio rechaza un COMP si quien encoló no trae
       // `orders:comp` (sin `authorizeIntent`, falla cerrado). El tipo sólo se sabe bajo el candado, por eso no va en
       // `requiredPermissionsForIntent`.
@@ -2248,7 +2250,7 @@ async function applyOrderMutation(
         // Encargo f998c8: el motivo viaja en el payload (opcional; uno viejo no lo trae y entra «Sin motivo», nunca REJECTED).
         motivoDelDescuento(p.reason, p.reasonComment),
         // D19 (encargo 01765a): la mesa ya dio el descuento sin red; si el tope se llenó mientras tanto, no se rechaza (el uso cuenta).
-        { enLaCola: true },
+        { enLaCola: true, ...(horaDelToque ? { horaDelToque } : {}) },
       )
       break
     }

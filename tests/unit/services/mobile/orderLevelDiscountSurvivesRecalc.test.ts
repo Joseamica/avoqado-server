@@ -322,11 +322,11 @@ describe('el tope del catálogo vale para cualquier tipo de descuento de cuenta 
     expect(db.orden(creada.id).discountAmount).toBe(10)
   })
 
-  it('🔴 tope de 0 → no descuenta nada', async () => {
+  it('🔴 tope de 0 → no descuenta nada (hz:a3cf9914:D18: y ya no se «aplica» por $0: aviso claro, sin fila)', async () => {
     const db = conDescuento({ id: 'fijo-tope-0', name: '$30 tope 0', type: 'FIXED_AMOUNT', value: 30, maxDiscountAmount: 0 })
     const creada = await createOrderWithItems(VENUE, venta())
-    const aplicado = await applyOrderDiscount(VENUE, creada.id, 'fijo-tope-0', 'staff-1')
-    expect(aplicado.amount).toBe(0)
+    await expect(applyOrderDiscount(VENUE, creada.id, 'fijo-tope-0', 'staff-1')).rejects.toThrow(/vale \$0 en esta cuenta/)
+    expect(db.descuentosDe(creada.id)).toEqual([])
     expect(db.orden(creada.id).discountAmount).toBe(0)
   })
 
