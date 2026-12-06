@@ -1006,15 +1006,21 @@ export async function closeSession(params: CloseSessionParams) {
       // pierde, la transacción entera (barrido incluido) se descarta; si gana, «Debe haber» ya lo incluye.
       await adoptarAntesDeFirmar(tx, venueId, session.id)
       // 🔴 Ronda 6 (founder, dirección B: «sólo firma el primero que empezó a cerrar»). Si la TPV (u otro cierre del turno) ya reclamó el
-      // turno de esta gaveta, ese cierre es el dueño: firma él, con su conteo y su nombre, y cierra esta gaveta. Este conteo no se guarda:
-      // el mismo 409 `CAJA_YA_CERRADA` que cuando otro aparato ya la cerró (la tablet: «Tu conteo no se guardó»). Si ese cierre falla y
-      // suelta el turno, este cierre vuelve a pasar con la misma llave. Sin llave (apps viejas), el 404 que ya entienden.
+      // turno de esta gaveta, ese cierre es el dueño y este conteo no se firma. Ronda 7 (Codex vc-codigo-r6 #1): mientras la gaveta siga
+      // SIN firmar, eso todavía no es final (ese cierre puede fallar y soltar el turno): 409 `SHIFT_CLOSE_IN_PROGRESS`, con llave y sin
+      // ella, que el POS desde 2.22 reintenta sin sacar el conteo de su cola. Su reintento cierra con su conteo si el otro soltó el turno
+      // (o el vigilante lo reabre a los 5 min, `shift-close-watchdog`), o recibe `CAJA_YA_CERRADA` si el otro ya firmó. Si la gaveta ya
+      // no está abierta (la firmó otro mientras esperaba su candado), el CAS de abajo pierde y lo dice `cierreYaHecho`.
       const turnoDeLaGaveta = session.shiftId ?? turnoParaLigar
-      if (turnoDeLaGaveta && (await tx.shift.count({ where: { id: turnoDeLaGaveta, venueId, status: 'CLOSING', endTime: null } }))) {
-        if (!conLlave) throw new NotFoundError('No hay una caja abierta')
-        throw new ConflictError('Esta caja ya la está cerrando otro aparato', 'CAJA_YA_CERRADA', {
-          corte: { sessionId: session.id, closedAt: null, cierreAutomatico: false },
-        })
+      if (
+        turnoDeLaGaveta &&
+        (await tx.shift.count({ where: { id: turnoDeLaGaveta, venueId, status: 'CLOSING', endTime: null } })) &&
+        (await tx.cashDrawerSession.count({ where: { id: session.id, venueId, status: 'OPEN' } }))
+      ) {
+        throw new ConflictError(
+          'Otro aparato está cerrando esta caja. Tu conteo sigue guardado y se manda solo.',
+          'SHIFT_CLOSE_IN_PROGRESS',
+        )
       }
       const closedAt = new Date()
       const won = await tx.cashDrawerSession.updateMany({

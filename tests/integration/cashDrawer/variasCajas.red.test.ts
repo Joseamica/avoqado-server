@@ -702,19 +702,41 @@ describe('varias cajas · la TPV y el POS cierran la misma caja: sólo firma el 
     return () => llamada
   }
 
-  it('TPV primero: el GERENTE confirma $440 y la CAJERA manda $450 con el turno ya reclamado → el POS recibe 409 y no firma; la TPV firma $440 (−$10) con su nombre en las dos; cada reintento dice lo mismo', async () => {
-    const { s, gerente, cerrarEnLaTpv, cerrarEnElPos } = await conRetiro()
+  /** Lo que hay firmado en la gaveta en este momento: su estado y sus movimientos de cierre. */
+  async function firmaDeLaGaveta(sessionId: string) {
+    const gaveta = await prisma.cashDrawerSession.findUniqueOrThrow({
+      where: { id: sessionId },
+      select: { status: true, actualAmount: true },
+    })
+    return {
+      status: gaveta.status,
+      contado: gaveta.actualAmount?.toFixed(2) ?? null,
+      cierres: await prisma.cashDrawerEvent.count({ where: { sessionId, type: 'CLOSE' } }),
+    }
+  }
+
+  // Ronda 7 (Codex vc-codigo-r6 #1): mientras la TPV cierra y la gaveta sigue SIN firmar, la respuesta al POS no es final: 409
+  // `SHIFT_CLOSE_IN_PROGRESS` (el POS la reintenta y no saca el conteo de su cola), con llave y sin llave. `CAJA_YA_CERRADA` sólo ya firmada.
+  it('TPV primero: el GERENTE confirma $440 y la CAJERA manda $450 con el turno ya reclamado → el POS, con y sin llave, recibe 409 SHIFT_CLOSE_IN_PROGRESS y nada se firma; la TPV firma $440 (−$10) con su nombre en las dos; el reintento del POS con su llave recibe CAJA_YA_CERRADA', async () => {
+    const { n, s, gerente, cerrarEnLaTpv, cerrarEnElPos } = await conRetiro()
     const llaveDelPos = randomUUID()
     let delPos: unknown
+    let sinLlave: unknown
+    let mientras: Awaited<ReturnType<typeof firmaDeLaGaveta>> | undefined
     alFirmar(s.shiftId!, async () => {
       delPos = await cerrarEnElPos(450, llaveDelPos).catch(e => e)
+      // Una app que no manda llave ni gaveta: la abierta de la caja del aparato (la principal).
+      sinLlave = await closeSession({ venueId: n.venueId, staffId: n.staffId, staffName: 'Caja', actualAmount: 450 }).catch(e => e)
+      mientras = await firmaDeLaGaveta(s.id)
     })
 
     const llaveDeLaTpv = cuid()
     const primera = await cerrarEnLaTpv('440.00', llaveDeLaTpv)
     const reintento = await cerrarEnLaTpv('440.00', llaveDeLaTpv)
 
-    expect(delPos).toMatchObject({ statusCode: 409, code: 'CAJA_YA_CERRADA' })
+    expect(delPos).toMatchObject({ statusCode: 409, code: 'SHIFT_CLOSE_IN_PROGRESS' })
+    expect(sinLlave).toMatchObject({ statusCode: 409, code: 'SHIFT_CLOSE_IN_PROGRESS' })
+    expect(mientras).toEqual({ status: 'OPEN', contado: null, cierres: 0 })
     expect(await lasDosFirmas(s.id, s.shiftId!)).toEqual({
       gaveta: { status: 'CLOSED', contado: '440.00', diferencia: '-10.00', quien: gerente },
       turno: { status: 'CLOSED', contado: '440.00', diferencia: '-10.00', quien: gerente },
@@ -723,12 +745,14 @@ describe('varias cajas · la TPV y el POS cierran la misma caja: sólo firma el 
     expect(primera.reconciliation.cashDifference).toBe('-10.00')
     expect(reintento.operation).toEqual(primera.operation)
     expect(reintento.reconciliation).toEqual(primera.reconciliation)
-    // El reintento del POS con su llave: el mismo «ya la cerró otro aparato», nunca su $450.
+    // El reintento del POS con su llave, ya firmada por la TPV: «ya la cerró otro aparato», y su $450 no se aplica.
     await expect(cerrarEnElPos(450, llaveDelPos)).rejects.toMatchObject({ statusCode: 409, code: 'CAJA_YA_CERRADA' })
+    expect(await firmaDeLaGaveta(s.id)).toEqual({ status: 'CLOSED', contado: '440.00', cierres: 1 })
+    expect(await prisma.cashDrawerEvent.count({ where: { venueId: n.venueId, localId: llaveDelPos } })).toBe(0)
     expect(await esperado(s.id)).toBe(450)
   })
 
-  it('TPV primero, con la TPV ya buscando la gaveta y antes de apartarla: el POS con $450 recibe 409; la TPV firma sus $440', async () => {
+  it('TPV primero, con la TPV ya buscando la gaveta y antes de apartarla: el POS con $450 recibe 409 SHIFT_CLOSE_IN_PROGRESS; la TPV firma sus $440', async () => {
     const { s, gerente, cerrarEnLaTpv, cerrarEnElPos } = await conRetiro()
     const real = cashDrawerPosting.adoptarAntesDeFirmar
     let delPos: unknown
@@ -744,7 +768,7 @@ describe('varias cajas · la TPV y el POS cierran la misma caja: sólo firma el 
 
     const primera = await cerrarEnLaTpv('440.00', cuid())
 
-    expect(delPos).toMatchObject({ statusCode: 409, code: 'CAJA_YA_CERRADA' })
+    expect(delPos).toMatchObject({ statusCode: 409, code: 'SHIFT_CLOSE_IN_PROGRESS' })
     expect(primera.operation?.state).toBe('APPLIED')
     expect(await lasDosFirmas(s.id, s.shiftId!)).toEqual({
       gaveta: { status: 'CLOSED', contado: '440.00', diferencia: '-10.00', quien: gerente },
@@ -752,7 +776,7 @@ describe('varias cajas · la TPV y el POS cierran la misma caja: sólo firma el 
     })
   })
 
-  it('TPV primero, pero la TPV falla y suelta el turno: el reintento del POS con su llave cierra $450 ($0) a nombre de la CAJERA; el de la TPV recibe CONFLICT', async () => {
+  it('TPV primero, pero la TPV falla y suelta el turno: el POS recibió SHIFT_CLOSE_IN_PROGRESS (lo reintenta) y su reintento con la MISMA llave cierra $450 ($0) a nombre de la CAJERA; el de la TPV recibe CONFLICT', async () => {
     const { n, s, cerrarEnLaTpv, cerrarEnElPos } = await conRetiro()
     const llaveDelPos = randomUUID()
     let delPos: unknown
@@ -762,8 +786,10 @@ describe('varias cajas · la TPV y el POS cierran la misma caja: sólo firma el 
     })
     const llaveDeLaTpv = cuid()
     await expect(cerrarEnLaTpv('440.00', llaveDeLaTpv)).rejects.toThrow('la TPV se cae a media firma')
-    expect(delPos).toMatchObject({ statusCode: 409, code: 'CAJA_YA_CERRADA' })
+    // No es final: el POS (desde 2.22) deja el conteo en su cola y lo reintenta con la misma llave y el mismo cuerpo.
+    expect(delPos).toMatchObject({ statusCode: 409, code: 'SHIFT_CLOSE_IN_PROGRESS' })
     expect((await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId! } })).status).toBe('OPEN')
+    expect(await firmaDeLaGaveta(s.id)).toEqual({ status: 'OPEN', contado: null, cierres: 0 })
 
     expect(await cerrarEnElPos(450, llaveDelPos)).toMatchObject({ status: 'CLOSED' })
     const tpv = await cerrarEnLaTpv('440.00', llaveDeLaTpv)
