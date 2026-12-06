@@ -103,6 +103,28 @@ it('suspendido por un pago fallido: «PREMIUM» con la v1, el plan de la v2 con 
   })
 })
 
+it('🔴 Codex código r1 #10: con una v2 donde ningún plan en venta la trae (Premium RETIRADO), no recomienda un plan; los códigos no cambian', async () => {
+  const d = definicionV2DePrueba()
+  d.planes.find(p => p.id === 'PREMIUM')!.estado = 'RETIRADO'
+  vigente(d)
+  expect((await pedir()).body).toEqual({
+    error: 'PLAN_REQUIRED',
+    code: 'PLAN_REQUIRED',
+    message: 'El envío a domicilio con Uber Eats, Rappi o DiDi Food ya no se incluye en los planes.',
+    featureCode: 'DELIVERY_CHANNELS',
+    requiredPlan: 'PREMIUM',
+  })
+  cuerpoDelCandado = { suspended: true }
+  expect((await pedir()).body).toEqual({
+    error: 'SUBSCRIPTION_SUSPENDED',
+    code: 'SUBSCRIPTION_SUSPENDED',
+    message:
+      'El envío a domicilio está suspendido por un pago fallido de tu plan. Actualiza el método de pago en el dashboard (Configuración → Plan) para reactivarlo.',
+    featureCode: 'DELIVERY_CHANNELS',
+    requiredPlan: 'PREMIUM',
+  })
+})
+
 it('la prueba terminada no nombra ningún plan y queda igual', async () => {
   cuerpoDelCandado = { trialExpired: true }
   vigente(v2ConBasico())

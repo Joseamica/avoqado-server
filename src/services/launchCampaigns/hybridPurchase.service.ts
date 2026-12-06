@@ -15,7 +15,7 @@ import {
 } from '@/services/access/repartoDePlanes'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { inventarioDeObligaciones, type InventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
-import { evaluarCompatibilidad, type Proyeccion } from '@/services/access/obligacionesDeCobro'
+import { evaluarCompatibilidad, type ProyeccionDeCompra } from '@/services/access/obligacionesDeCobro'
 import { getOrCreateStripeCustomer, stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { autorizarObligacionNueva } from '@/services/access/autorizarObligacionNueva'
 import { fromStripeAmount } from '@/services/payments/providers/money'
@@ -79,13 +79,15 @@ export function assertHybridSalesOpen() {
 /**
  * The purchase as obligations. A plan line sells its frozen composition AND what the vigente of its plan brings (rule 6, Task 12):
  * a loose function that keeps charging and that the incoming plan brings by the vigente is a double charge (`evaluarCompatibilidad`).
+ * 🔴 Codex código r1 #1: la línea de un plan por su id (v2, `planTier: null`) también es PLAN; como PAQUETE, un negocio que ya paga
+ * Pro abría un segundo cobro de plan. Con la v1 nunca hay `planId`: igual que antes.
  */
-export function hybridProjections(lines: ReturnType<typeof buildHybridQuote>['lines'], r: Repartos): Proyeccion[] {
-  return lines.map(line =>
-    line.planTier
-      ? { tipo: 'PLAN', tier: line.planTier, featureCodes: loQueTraeLaLinea(line, r) }
-      : { tipo: 'PAQUETE', featureCodes: line.featureCodes },
-  )
+export function hybridProjections(lines: ReturnType<typeof buildHybridQuote>['lines'], r: Repartos): ProyeccionDeCompra[] {
+  return lines.map((line): ProyeccionDeCompra => {
+    if (line.planTier) return { tipo: 'PLAN', tier: line.planTier, featureCodes: loQueTraeLaLinea(line, r) }
+    if (line.planId) return { tipo: 'PLAN', tier: null, planId: line.planId, featureCodes: loQueTraeLaLinea(line, r) }
+    return { tipo: 'PAQUETE', featureCodes: line.featureCodes }
+  })
 }
 
 const accessUnverified = () => new ConflictError('No pudimos revisar todos los accesos del negocio.', 'HYBRID_ACCESS_UNVERIFIED')

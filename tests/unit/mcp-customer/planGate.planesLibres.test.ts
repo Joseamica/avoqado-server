@@ -68,7 +68,7 @@ describe('planQueLaTrae', () => {
     expect(await planQueLaTrae(CODIGO)).toMatchObject({ id: 'FREE', gratis: true })
   })
 
-  it('igual que antes con la v1 editada: el reparto de la vigente y los nombres de la versión', async () => {
+  it('igual que antes con la v1 editada: el reparto de la vigente y los nombres fijos de siempre', async () => {
     vigente(definicionDePrueba({ ids: idsDeLaVersion('v4') }))
     mockReparto.mockResolvedValue({ FREE: [], PRO: [CODIGO], PREMIUM: [CODIGO] })
     expect(await planQueLaTrae(CODIGO)).toEqual({ id: 'PRO', nombre: 'Pro', gratis: false })
@@ -108,11 +108,18 @@ describe('nombreDelPlanParaTexto (textos fijos de menú y delivery)', () => {
     expect(await nombreDelPlanParaTexto(CODIGO, 'Premium')).toBe('Básico')
   })
 
-  it('con BASICO_2 OCULTO nombra el siguiente EN_VENTA; sin ninguno, el texto de hoy', async () => {
+  it('con BASICO_2 OCULTO nombra el siguiente EN_VENTA', async () => {
     vigente(v2ConBasico('OCULTO'))
     expect(await nombreDelPlanParaTexto(CODIGO, 'Premium')).toBe('Premium')
+  })
+
+  it('🔴 r1 #10: con una v2 donde ningún plan EN_VENTA la trae (sin la función, o Premium RETIRADO): null, nunca un plan retirado', async () => {
     vigente(v2SinLaFuncion())
-    expect(await nombreDelPlanParaTexto(CODIGO, 'PREMIUM')).toBe('PREMIUM')
+    expect(await nombreDelPlanParaTexto(CODIGO, 'PREMIUM')).toBeNull()
+    const retirado = definicionV2DePrueba()
+    retirado.planes.find(p => p.id === 'PREMIUM')!.estado = 'RETIRADO'
+    vigente(retirado)
+    expect(await nombreDelPlanParaTexto(CODIGO, 'Premium')).toBeNull()
   })
 
   it('nunca lanza: si leer la oferta falla, el texto de hoy', async () => {

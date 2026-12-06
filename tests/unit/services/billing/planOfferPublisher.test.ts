@@ -1235,38 +1235,6 @@ describe('estadoDeLaOferta', () => {
         versionId: 'cv1',
         definition: versionUno(),
         entrada: entrada(),
-        // A6: la v1 vista como v2, para el editor nuevo.
-        entradaV2: {
-          schemaVersion: 2,
-          planes: [
-            { id: 'FREE', displayName: 'Gratis', rango: 0, estado: 'EN_VENTA', features: [], usuarios: 2 },
-            {
-              id: 'PRO',
-              displayName: 'Pro',
-              rango: 1,
-              estado: 'EN_VENTA',
-              features: [...REPARTO_V1.PRO],
-              usuarios: null,
-              monthlyNetCents: 99900,
-              annualNetCents: 999000,
-              requiresCard: true,
-              trialDays: 30,
-            },
-            {
-              id: 'PREMIUM',
-              displayName: 'Premium',
-              rango: 2,
-              estado: 'EN_VENTA',
-              features: [...REPARTO_V1.PREMIUM],
-              usuarios: null,
-              monthlyNetCents: 169900,
-              annualNetCents: 1699000,
-              requiresCard: true,
-              trialDays: 30,
-            },
-          ],
-        },
-        ligasDeOcultos: {},
         reparto: repartoDeDefinicion(versionUno()),
         publishedAt: new Date('2026-11-25T12:00:00Z'),
         publishedById: 'staff_semilla',
@@ -1287,6 +1255,10 @@ describe('estadoDeLaOferta', () => {
       funcionesEditablesListas: true,
       planesLibresListos: true,
     })
+    // Codex código r1 #7: con la v1 (o sin versión del editor) la respuesta es la de siempre: sin los campos de planes libres
+    // (ni `undefined`, ni `{}`). Con una v2 vigente sí van (la prueba de A6, arriba).
+    expect(estado.vigente).not.toHaveProperty('entradaV2')
+    expect(estado.vigente).not.toHaveProperty('ligasDeOcultos')
   })
 
   it('funcionesEditablesListas copia la constante: false mientras no se prende, true cuando se prende', async () => {
@@ -1850,7 +1822,8 @@ describe('Planes libres A6: publicar una v2 (todo o nada) y la liga de un plan o
     const estado = await estadoDeLaOferta()
     expect(estado.vigente.ligasDeOcultos).toEqual({ BASICO_2: liga })
     expect(JSON.stringify(estado.vigente.entradaV2)).not.toContain('ligaToken')
-    expect(estado.vigente.entradaV2.planes.find(p => p.id === 'BASICO_2')).toMatchObject({ estado: 'OCULTO', usuarios: 5 })
+    // Con una v2 vigente, `entradaV2` siempre viaja (con la v1 no: Codex código r1 #7).
+    expect(estado.vigente.entradaV2!.planes.find(p => p.id === 'BASICO_2')).toMatchObject({ estado: 'OCULTO', usuarios: 5 })
   })
 
   it('una v2 cuyo único cambio es agregar BASICO_2 publica (sin PLAN_OFFER_UNCHANGED); también una que sólo sube el tope de usuarios', async () => {

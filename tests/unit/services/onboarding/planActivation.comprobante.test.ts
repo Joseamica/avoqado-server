@@ -775,6 +775,40 @@ describe('A7: el plan OCULTO del alta, con su liga firmada', () => {
     expect(alta(token).rechazo).toMatchObject({ statusCode: 400, code: 'QUOTE_INVALID' })
   })
 
+  // Codex código r1 #6: con una v2, la venta se revisa DESPUÉS de leer el comprobante y ANTES de comparar su versión. Una liga rotada o
+  // un plan retirado en una versión posterior dicen «no disponible», no «la oferta cambió».
+  const enLaV5 = (version: ReturnType<typeof conPro>, ligaToken?: string) =>
+    revisarComprobanteDelAlta({
+      input: {
+        ...BASE,
+        basicPlan: undefined,
+        offer: { expectedFirstChargeCents: 0 },
+        quoteToken: comprobante({ versionNumber: 4, precioCents: PRO_V2_M, ...(ligaToken ? { ligaToken } : {}) }, ahora),
+      },
+      organizationId: ORG,
+      version: { ...version, number: 5, versionId: 'cv5' },
+      ahora,
+    })
+
+  it('🔴 r1 #6: comprobante de la v4 con su liga; la v5 rota la liga → PLAN_FUERA_DE_VENTA, no OFFER_CHANGED', () => {
+    const rotada = conPro('OCULTO')
+    rotada.definition.planes[2].ligaToken = 'liga_rotada_00000000000'
+    expect(enLaV5(rotada, LIGA).rechazo).toMatchObject(fuera)
+  })
+
+  it('🔴 r1 #6: comprobante de la v4 sin liga; la v5 retira u oculta Pro → PLAN_FUERA_DE_VENTA, no OFFER_CHANGED', () => {
+    expect(enLaV5(conPro('RETIRADO')).rechazo).toMatchObject(fuera)
+    expect(enLaV5(conPro('OCULTO')).rechazo).toMatchObject(fuera)
+  })
+
+  it('r1 #6: comprobante de la v4 con Pro todavía en venta en la v5 → OFFER_CHANGED VERSION, como hoy', () => {
+    expect(enLaV5(conPro('EN_VENTA')).rechazo).toMatchObject({
+      statusCode: 409,
+      code: 'OFFER_CHANGED',
+      details: { reason: 'VERSION', offerVersion: 5 },
+    })
+  })
+
   it('con la v1 el orden no cambia: Pro fuera de venta + comprobante vencido → PLAN_NOT_ON_SALE antes que QUOTE_EXPIRED', () => {
     const vencido = comprobante({ versionNumber: 2 }, new Date(ahora.getTime() - DIA - 1_000))
     const { rechazo } = revisarComprobanteDelAlta({

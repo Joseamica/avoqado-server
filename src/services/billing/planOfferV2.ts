@@ -70,9 +70,10 @@ export const PLANES_CLASICOS = ['FREE', 'PRO', 'PREMIUM'] as const
 // ---------------------------------------------------------------------------------------------------------------------
 
 const CAMPO_DESCONOCIDO = 'Trae un campo que no se conoce.'
-// Segmentos de letras y dígitos separados por UN guion bajo (sin guion al borde ni doble: darían slugs de lista que el esquema de
-// campañas rechaza), de 2 a 24 caracteres.
-export const ID_DE_PLAN = /^(?=.{2,24}$)[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/
+// La regla acordada (plan de planes libres): una mayúscula al inicio y luego mayúsculas, dígitos o guion bajo, de 2 a 24 caracteres
+// (Codex código r1 #11: la versión más estricta rechazaba ids válidos). Que un `_` al final o doble dé un slug de lista aceptable lo
+// resuelve la reserva de identidades de lista (E2), no este patrón. `BASICO` lo rechaza el esquema aparte.
+export const ID_DE_PLAN = /^[A-Z][A-Z0-9_]{1,23}$/
 const CODIGO_DE_FUNCION = /^[A-Z][A-Z0-9_]{0,63}$/
 const PERIODICIDADES = ['monthly', 'annual'] as const
 
@@ -321,14 +322,15 @@ export function vistaDelPlanV2(definition: CualquierDefinicion, planId: string, 
 /**
  * A7: «Tu plan» y el MCP con una v2 vigente (la que YA leyó quien llama; `getPlanState` no lee la oferta, ver su tope B4): el plan
  * por su id y con el nombre de la vigente; sin plan, `planId: null`. Con la v1 o sin vigente, el estado tal cual (sin `planId`).
+ * Sin fila de plan pero con el tier clásico de un contrato híbrido (`origin.tier`), el plan es ese tier (Codex código r1 #9).
  */
-export function conElPlanDeLaV2<T extends { planTier: string | null; planName: string | null }>(
+export function conElPlanDeLaV2<T extends { planTier: string | null; planName: string | null; origin?: { tier: string | null } | null }>(
   estado: T,
   vigente: { definition: CualquierDefinicion } | null,
 ): T & { planId?: string | null } {
   const definition = vigente?.definition
   if (definition?.schemaVersion !== 2) return estado
-  const id = estado.planTier === 'GRATIS' ? 'FREE' : estado.planTier
+  const id = estado.planTier === 'GRATIS' ? 'FREE' : (estado.planTier ?? estado.origin?.tier ?? null)
   if (!id) return { ...estado, planId: null }
   return { ...estado, planId: id, planName: definition.planes.find(p => p.id === id)?.displayName ?? estado.planName }
 }

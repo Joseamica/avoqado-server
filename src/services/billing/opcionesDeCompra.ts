@@ -170,7 +170,8 @@ const MARGEN_DEL_FIN_DE_PRUEBA_MS = 10 * 60_000
 /**
  * Revisa el comprobante de una petición. 🔴 Nunca lanza: devuelve el rechazo para que quien llama lo lance donde le toque.
  * Sin token → `QUOTE_REQUIRED`; un valor que no es texto → `QUOTE_INVALID`; firma, forma, alcance o vencimiento → el error de
- * B1; otro número de versión → `VERSION`; otro plan o periodicidad → `QUOTE_MISMATCH`.
+ * B1; `revisarVenta`, si quien llama la pasa, su rechazo; otro número de versión → `VERSION`; otro plan o periodicidad →
+ * `QUOTE_MISMATCH`.
  */
 export function revisarComprobante(args: {
   token: unknown
@@ -179,8 +180,14 @@ export function revisarComprobante(args: {
   interval: Periodicidad
   versionNumber: number
   ahora: Date
+  /**
+   * Planes libres (Codex código r1 #6): ¿se vende el plan con este comprobante YA verificado (firma, alcance, vencimiento)? Corre antes
+   * de comparar la versión: una liga rotada o un plan retirado en otra versión dicen «no disponible», no «la oferta cambió». Sólo el
+   * alta con una v2 vigente la pasa; sin ella, todo como antes.
+   */
+  revisarVenta?: (comprobante: CotizacionFirmada) => AppError | null
 }): { comprobante: CotizacionFirmada; rechazo: null } | { comprobante: null; rechazo: AppError } {
-  const { token, alcance, tier, interval, versionNumber, ahora } = args
+  const { token, alcance, tier, interval, versionNumber, ahora, revisarVenta } = args
   if (token === undefined || token === null) return { comprobante: null, rechazo: ofertaCambio('QUOTE_REQUIRED', versionNumber) }
   let comprobante: CotizacionFirmada
   try {
@@ -189,6 +196,8 @@ export function revisarComprobante(args: {
     if (error instanceof AppError) return { comprobante: null, rechazo: error }
     throw error
   }
+  const fueraDeVenta = revisarVenta?.(comprobante) ?? null
+  if (fueraDeVenta) return { comprobante: null, rechazo: fueraDeVenta }
   if (comprobante.versionNumber !== versionNumber) return { comprobante: null, rechazo: ofertaCambio('VERSION', versionNumber) }
   if (comprobante.tier !== tier || comprobante.interval !== interval) {
     return { comprobante: null, rechazo: ofertaCambio('QUOTE_MISMATCH', versionNumber) }

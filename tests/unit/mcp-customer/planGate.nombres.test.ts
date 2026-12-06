@@ -1,6 +1,7 @@
 /**
- * Planes libres A7: el texto de «esto no está en tu plan» del MCP nombra el plan como lo llama la oferta vigente, nunca con un nombre
- * escrito a mano (antes `NOMBRE_DEL_PLAN` decía siempre «Pro» y «Premium»).
+ * El texto de «esto no está en tu plan» del MCP. Con la v1 (o sin versión del editor) nombra el plan con los nombres fijos de siempre
+ * (Gratis, Pro, Premium), aunque la v1 editada lo haya renombrado: la respuesta clásica no cambia (Codex código r1 #8). Con una v2
+ * vigente nombra el plan como lo llama la vigente (`planGate.planesLibres.test.ts`).
  */
 import { CODIGOS_EDITABLES } from '@/services/access/repartoDePlanes'
 
@@ -21,10 +22,12 @@ beforeEach(() => {
   mockNombres.mockResolvedValue({ FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' })
 })
 
-describe('textoDePlanRequerido · el nombre del plan sale de la vigente', () => {
-  it('con un Pro renombrado en la vigente, el texto dice ese nombre', async () => {
+describe('textoDePlanRequerido · con la v1, los nombres fijos de siempre', () => {
+  it('🔴 r1 #8: con un Pro renombrado «Pro Plus» en una v1 editada, el texto sigue diciendo «Pro», byte a byte', async () => {
     mockNombres.mockResolvedValue({ FREE: 'Gratis', PRO: 'Pro Plus', PREMIUM: 'Premium' })
-    expect(await textoDePlanRequerido(CODIGO, 'Las promociones')).toContain('que trae el plan Pro Plus')
+    expect(await textoDePlanRequerido(CODIGO, 'Las promociones')).toBe(
+      `Las promociones: el plan actual de este local no incluye esta función (requiere ${CODIGO}, que trae el plan Pro). El dueño puede subir de plan en el dashboard (Configuración → Plan).`,
+    )
   })
 
   it('con los nombres de hoy, el texto queda igual que antes', async () => {

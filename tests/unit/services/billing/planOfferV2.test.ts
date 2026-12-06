@@ -123,9 +123,9 @@ describe('el esquema v2', () => {
     expect(planOfferDefinitionV2.safeParse(v2).success).toBe(false)
   })
 
-  it('M5: el id de plan no acepta guion bajo suelto, doble o al borde, ni largos fuera de 2 a 24 (BASICO lo rechaza el esquema, abajo)', () => {
-    for (const id of ['PRO_', 'PRO__X', '_PRO', 'P', 'A'.repeat(25)]) expect(ID_DE_PLAN.test(id)).toBe(false)
-    for (const id of ['BASICO_2', 'PRO', 'GOLD_PLUS', 'A1']) expect(ID_DE_PLAN.test(id)).toBe(true)
+  it('r1 #11: el id de plan es la regla acordada (mayúscula al inicio, luego mayúsculas, dígitos o _, de 2 a 24; BASICO lo rechaza el esquema, abajo)', () => {
+    for (const id of ['_PRO', 'P', 'A'.repeat(25), 'pro', 'Pro', '2X']) expect(ID_DE_PLAN.test(id)).toBe(false)
+    for (const id of ['BASICO_2', 'PRO', 'GOLD_PLUS', 'A1', 'PRO__PLUS', 'PRO_', 'A'.repeat(24)]) expect(ID_DE_PLAN.test(id)).toBe(true)
   })
 
   it('rechaza un campo desconocido, un id inválido o BASICO', () => {

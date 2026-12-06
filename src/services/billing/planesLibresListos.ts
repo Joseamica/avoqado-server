@@ -9,7 +9,11 @@
  * ni tope de usuarios. Lo cierran: B1 (`planId` y `seatCap` en el contrato), B2 (SERVIDOR y DASHBOARD: el DASHBOARD maneja
  * `PLAN_FUERA_DE_VENTA` y el `PLAN_NOT_ON_SALE` de «Tu plan»), E2 (`loQueDaElContrato`), E3, la vista previa de funciones de B/E
  * (`funcionesDeLaVistaPrevia`) y la reserva de identidades de lista (`L_PLAN_`, `LA_PLAN_`, `lista-plan-`, `lista-anual-plan-`)
- * contra campañas hechas a mano.
+ * contra campañas hechas a mano. Además (Codex código r1):
+ *  - B5, E2 y E9 venden los planes nuevos en el alta, la compra híbrida y «Tu plan», y la compra híbrida recibe y comprueba la liga
+ *    de un plan OCULTO (#2 y #3; hoy no la recibe y el plan OCULTO no se vende por ahí);
+ *  - en esa reserva de identidades de lista (E2), que una promoción ya existente no choque con el `code`/`slug` de un plan nuevo, y
+ *    que los ids con `_` al final o doble den un slug aceptable (#5 y #11; `ID_DE_PLAN` los acepta a propósito).
  *
  * 🔴 Sólo se prende (decisión 8): con una v2 ya vigente, la vigente manda en cada venta aunque esto vuelva a `false` por un
  * despliegue. Entregar, renovar, confirmar avisos, el barrido, los correos y los cobros al vencer corren siempre.

@@ -45,8 +45,11 @@ jest.mock('@/services/access/repartosDeLaOferta', () => ({
   olvidarRepartos: () => undefined,
 }))
 import { Prisma } from '@prisma/client'
-import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
-import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
+import { REPARTO_V1, REPARTOS_V1 } from '@/services/access/repartoDePlanes'
+import { elPlanConcede } from '@/services/access/basePlan.service'
+import { evaluarCompatibilidad, type ObligacionViva } from '@/services/access/obligacionesDeCobro'
+import { acceptHybridQuote, createHybridQuote, hybridProjections } from '@/services/launchCampaigns/hybridPurchase.service'
+import { loQueTraeLaLinea } from '@/services/launchCampaigns/hybridQuote'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { exigirCompraNuevaPermitida } from '@/services/billing/cotizacionDeLaOferta'
@@ -534,6 +537,67 @@ describe('A7 · con una v2 vigente, la compra híbrida decide con planDisponible
     await expect(
       exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: null, planId: 'NO_EXISTE', basico: false }),
     ).rejects.toMatchObject(noDisponible)
+  })
+
+  // Codex código r1 #1: la línea de un plan por su id (v2) trae `planTier: null`; contaba como PAQUETE y el control de «a lo sumo un
+  // plan» no la veía: un negocio que ya paga Pro podía abrir un segundo cobro de plan.
+  it('🔴 r1 #1: el negocio ya paga Pro y compra un plan por su id → el mismo rechazo que dos planes, al cotizar y al aceptar', async () => {
+    // Un BASICO_2 que no trae nada que Pro dé: así no lo frena el solape de funciones, sólo la regla de «a lo sumo un plan».
+    const compilado = compileHybridPublication(
+      { schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: 3, terms: terms(578.84) },
+      { reparto: REPARTO_V1, porPlan: { ...REPARTO_V1, BASICO_2: ['INVENTORY_TRACKING'] } },
+    )
+    const sinSolape = {
+      ...b2Publication,
+      definitionHash: compilado.definitionHash,
+      includedFeatureCodes: compilado.includedFeatureCodes,
+      definition: compilado.definition,
+    }
+    expect(sinSolape.includedFeatureCodes).toEqual(['INVENTORY_TRACKING'])
+    prismaMock.hybridOfferPublication.findMany.mockImplementation(async ({ where }: any) =>
+      [sinSolape].filter(p => where.id.in.includes(p.id)),
+    )
+    pointer.mockResolvedValue(conPlan(BASICO_2, 'EN_VENTA'))
+    const pagaPro = {
+      vivas: [{ subscriptionId: 'sub_pro', proyecciones: [{ tipo: 'PLAN', tier: 'PRO' }] }],
+      detalle: { sub_pro: { ...conSuelta().detalle.sub_loose } },
+      conCambiosProgramados: [],
+    }
+    const aBasico2 = { lines: [{ publicationId: b2PubId }] }
+
+    // Al cotizar.
+    inventory.mockResolvedValue(pagaPro)
+    await expect(createHybridQuote('venue', 'staff', aBasico2)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'OBLIGACIONES_INCOMPATIBLES',
+    })
+    expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
+
+    // Al aceptar: la regla común (que relee lo vivo bajo su candado) recibe la línea como PLAN y la niega igual que dos planes.
+    inventory.mockResolvedValue({ vivas: [], detalle: {}, conCambiosProgramados: [] })
+    const purchase = await cotizado(aBasico2)
+    autorizar.mockRejectedValue(new Error('la regla común se simula aquí'))
+    await aceptar(purchase).catch(() => undefined)
+    const intencion = autorizar.mock.calls[0][2]
+    expect(intencion.proyecciones).toEqual([
+      expect.objectContaining({ tipo: 'PLAN', planId: 'BASICO_2', featureCodes: ['INVENTORY_TRACKING'] }),
+    ])
+    expect(evaluarCompatibilidad(pagaPro.vivas as ObligacionViva[], intencion, elPlanConcede)).toEqual({
+      ok: false,
+      codigo: 'OBLIGACIONES_INCOMPATIBLES',
+      suscripciones: ['sub_pro', 'new-hybrid-purchase'],
+    })
+  })
+
+  it('r1 #1 (regresión): con la v1 nunca hay planId; una línea de Pro sigue como PLAN de su tier y un suelto como PAQUETE', () => {
+    const lineas = [
+      { planTier: 'PRO' as const, featureCodes: ['LOYALTY_PROGRAM'] },
+      { planTier: null, featureCodes: ['CFDI'] },
+    ] as Parameters<typeof hybridProjections>[0]
+    expect(hybridProjections(lineas, REPARTOS_V1)).toEqual([
+      { tipo: 'PLAN', tier: 'PRO', featureCodes: loQueTraeLaLinea(lineas[0], REPARTOS_V1) },
+      { tipo: 'PAQUETE', featureCodes: ['CFDI'] },
+    ])
   })
 
   it('🔴 Pro pasa a OCULTO entre cotizar y aceptar → aceptar responde PLAN_FUERA_DE_VENTA, con la tx después de lockProducts y sin claim', async () => {

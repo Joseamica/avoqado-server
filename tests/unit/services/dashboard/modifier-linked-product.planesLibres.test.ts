@@ -112,6 +112,36 @@ describe('ligar un extra a un platillo (ADVANCED_REPORTS): «Pro» fijo', () => 
   })
 })
 
+/** Una v2 donde ningún plan EN_VENTA trae `codigo`: Premium RETIRADO y los demás sin la función. */
+function v2SinPlanQueLaTraiga(codigo: string) {
+  const d = definicionV2DePrueba()
+  for (const p of d.planes) if (p.id !== 'PREMIUM') p.features = p.features.filter(c => c !== codigo)
+  d.planes.find(p => p.id === 'PREMIUM')!.estado = 'RETIRADO'
+  return d
+}
+
+describe('Codex código r1 #10: con una v2 donde ningún plan en venta trae la función, el aviso no recomienda un plan', () => {
+  it('🔴 ligar un extra (ADVANCED_REPORTS): «ya no se incluye en los planes»; el código no cambia', async () => {
+    sinAcceso(['ADVANCED_REPORTS'])
+    vigente(v2SinPlanQueLaTraiga('ADVANCED_REPORTS'))
+    const err = await ponerLiga()
+    expect(err.statusCode).toBe(403)
+    expect(err.code).toBe('MODIFIER_LINK_REQUIRES_PREMIUM')
+    expect(err.message).toBe('Ligar un extra a un platillo del menú ya no se incluye en los planes.')
+  })
+
+  it('🔴 que la liga descuente (INVENTORY_TRACKING): «ya no se incluye en los planes», sin «sube a»; el código no cambia', async () => {
+    sinAcceso(['INVENTORY_TRACKING'])
+    vigente(v2SinPlanQueLaTraiga('INVENTORY_TRACKING'))
+    const err = await altaConInventario()
+    expect(err.statusCode).toBe(403)
+    expect(err.code).toBe('MODIFIER_LINK_DEDUCT_REQUIRES_PREMIUM')
+    expect(err.message).toBe(
+      '«Papas a la francesa» lleva inventario: que un extra lo descuente ya no se incluye en los planes. Liga un platillo sin inventario (sólo cuenta en el reporte).',
+    )
+  })
+})
+
 describe('que la liga DESCUENTE inventario (INVENTORY_TRACKING): «Premium» fijo', () => {
   it('con la v1 editada que ya lo pone en Pro, sigue diciendo «Premium», byte a byte', async () => {
     sinAcceso(['INVENTORY_TRACKING'])

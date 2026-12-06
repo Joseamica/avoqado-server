@@ -46,6 +46,7 @@ import {
   planDePagoDe,
   type CualquierDefinicion,
   type PlanDeLaVersion,
+  type PlanOfferDefinitionV2,
 } from './planOfferV2'
 import {
   definicionDesdeEntradaV2,
@@ -147,10 +148,13 @@ export interface EstadoDeLaOferta {
     definition: CualquierDefinicion
     /** Lo que llena el editor clásico (`entradaDesdeDefinicion`); con una v2, sus planes Gratis, Pro y Premium. */
     entrada: PlanOfferInput
-    /** A6: lo que llena el editor de planes libres (todos los planes, netos sin IVA). Sin ligas: van en `ligasDeOcultos`. */
-    entradaV2: PlanOfferInputV2
-    /** A6: la liga de cada plan OCULTO, por su id (`{}` si no hay). */
-    ligasDeOcultos: Record<string, string>
+    /**
+     * A6: lo que llena el editor de planes libres (todos los planes, netos sin IVA). Sin ligas: van en `ligasDeOcultos`. Sólo con una
+     * v2 vigente: con la v1 (o sin versión del editor) no viaja (Codex código r1 #7: la respuesta clásica, byte a byte).
+     */
+    entradaV2?: PlanOfferInputV2
+    /** A6: la liga de cada plan OCULTO, por su id (`{}` si no hay). Sólo con una v2 vigente, como `entradaV2`. */
+    ligasDeOcultos?: Record<string, string>
     /** Las funciones que trae cada plan, ya resueltas; el editor siembra de aquí su borrador. */
     reparto: RepartoDePlanes
     publishedAt: Date | null
@@ -771,10 +775,7 @@ export async function estadoDeLaOferta(): Promise<EstadoDeLaOferta> {
         versionId: vigente.versionId,
         definition: vigente.definition,
         entrada: entradaClasica(vigente.definition),
-        entradaV2: { schemaVersion: 2, planes: aV2(vigente.definition).planes.map(entradaDelPlan) },
-        ligasDeOcultos: Object.fromEntries(
-          aV2(vigente.definition).planes.flatMap(p => (p.ligaToken ? [[p.id, p.ligaToken] as const] : [])),
-        ),
+        ...(vigente.definition.schemaVersion === 2 ? camposDeLaV2(vigente.definition) : {}),
         reparto: repartoDeDefinicion(vigente.definition),
         publishedAt: puntero?.currentVersion?.publishedAt ?? null,
         publishedById: puntero?.currentVersion?.publishedById ?? null,
@@ -789,6 +790,14 @@ export async function estadoDeLaOferta(): Promise<EstadoDeLaOferta> {
     }
   }
   throw desfasada()
+}
+
+/** A6: lo que sólo viaja con una v2 vigente: la entrada del editor de planes libres y la liga de cada plan OCULTO. */
+function camposDeLaV2(def: PlanOfferDefinitionV2): Pick<EstadoDeLaOferta['vigente'], 'entradaV2' | 'ligasDeOcultos'> {
+  return {
+    entradaV2: { schemaVersion: 2, planes: def.planes.map(entradaDelPlan) },
+    ligasDeOcultos: Object.fromEntries(def.planes.flatMap(p => (p.ligaToken ? [[p.id, p.ligaToken] as const] : []))),
+  }
 }
 
 /** La entrada del editor clásico: la de la v1; con una v2, sus planes Gratis, Pro y Premium (publicarla da 409: `soloV1`). */

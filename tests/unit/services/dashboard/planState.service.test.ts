@@ -460,4 +460,17 @@ describe('A7 · PlanState con una v2 vigente (lo pone quien ya leyó la oferta: 
     prismaMock.venueFeature.findMany.mockResolvedValue([])
     expect(conElPlanDeLaV2(await getPlanState('venue_1'), v2())).toMatchObject({ planId: null, planName: null })
   })
+
+  // Codex código r1 #9: sin fila de plan pero con un contrato híbrido clásico de Premium, el lector ya sabe el tier (`origin.tier`).
+  it('🔴 r1 #9: con una v2 y un contrato híbrido de Premium sin fila de plan → planId PREMIUM, no null', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([])
+    prismaMock.hybridContract.findFirst.mockResolvedValue(planContract({ planTier: 'PREMIUM' }))
+    prismaMock.hybridPaymentPeriod.findFirst.mockResolvedValue(null)
+    const estado = await getPlanState('venue_1')
+    expect(estado).toMatchObject({ planTier: null, origin: { kind: 'CONTRACT', tier: 'PREMIUM' } })
+    expect(conElPlanDeLaV2(estado, v2())).toMatchObject({ planTier: null, planId: 'PREMIUM', planName: 'Premium' })
+    // Con la v1 (o sin vigente), igual que hoy.
+    expect(conElPlanDeLaV2(estado, { definition: definicionDePrueba() })).toEqual(estado)
+    expect(conElPlanDeLaV2(estado, null)).toEqual(estado)
+  })
 })

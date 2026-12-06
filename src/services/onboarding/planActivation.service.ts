@@ -249,10 +249,10 @@ interface Cotizacion {
  * lanza: devuelve el rechazo para que quien llama lo lance donde le toque. En este orden:
  *  1. el Básico, con una versión del editor, ya no se vende (`PLAN_NOT_ON_SALE`);
  *  2. un plan con `onSale` falso tampoco (con una v2 vigente esta revisión pasa al 3 bis);
- *  3. el comprobante mismo (`revisarComprobante`, alcance `org:<id>`): falta, no es válido, venció, es de otra versión, o de
- *     otro plan o periodicidad;
+ *  3. el comprobante mismo (`revisarComprobante`, alcance `org:<id>`): falta, o no es válido o venció (firma, alcance, vencimiento);
  *  3 bis. con una v2 vigente (A7), un plan que `planDisponibleParaVender` no vende con la liga del comprobante ya verificado →
- *     `PLAN_FUERA_DE_VENTA`;
+ *     `PLAN_FUERA_DE_VENTA` (dentro de `revisarComprobante`, antes de comparar la versión: Codex código r1 #6);
+ *  3 ter. el comprobante es de otra versión, o de otro plan o periodicidad;
  *  4. con tarjeta y el plan de la vigente sin tarjeta → `SIN_TARJETA`; sin tarjeta y el plan con tarjeta → `CON_TARJETA`;
  *  5. otro bruto que el de la vigente, otro primer cobro que el que la persona vio, u otro fin de prueba que el de sus días
  *     (o un fin con 0 días) → `QUOTE_MISMATCH`;
@@ -276,6 +276,11 @@ export function revisarComprobanteDelAlta(args: {
   const esV2 = version.definition.schemaVersion === 2
   if (!esV2 && plan.estado !== 'EN_VENTA') return rechazo(planFueraDeVenta(input.tier, plan.displayName))
 
+  // A7: con una v2 vigente decide `planDisponibleParaVender` con la liga del comprobante YA verificado (un OCULTO sólo con la suya de
+  // hoy; una rotada ya no pasa). Corre después de verificar firma, alcance y vencimiento, para que un comprobante vencido o alterado
+  // diga por qué (`QUOTE_EXPIRED`, `QUOTE_INVALID`), y antes de comparar la versión (Codex código r1 #6): una liga rotada o un plan
+  // retirado en otra versión dicen `PLAN_FUERA_DE_VENTA`, no `OFFER_CHANGED`. En el alta no hay un negocio con prueba que
+  // exceptuar: la organización es nueva.
   const revisado = revisarComprobante({
     token: input.quoteToken,
     alcance: `org:${organizationId}`,
@@ -283,15 +288,15 @@ export function revisarComprobanteDelAlta(args: {
     interval: input.interval,
     versionNumber: n,
     ahora,
+    ...(esV2
+      ? {
+          revisarVenta: (c: CotizacionFirmada) =>
+            planDisponibleParaVender(version, input.tier, c.ligaToken).ok ? null : planNoDisponible(input.tier),
+        }
+      : {}),
   })
   if (revisado.comprobante === null) return revisado
   const { comprobante } = revisado
-
-  // A7: con una v2 vigente decide `planDisponibleParaVender` con la liga del comprobante YA verificado arriba (un OCULTO sólo con la
-  // suya de hoy; una rotada ya no pasa). Va después del paso 3 para que un comprobante vencido o alterado diga por qué
-  // (`QUOTE_EXPIRED`, `QUOTE_INVALID`) y no «fuera de venta». En el alta no hay un negocio con prueba que exceptuar: la
-  // organización es nueva.
-  if (esV2 && !planDisponibleParaVender(version, input.tier, comprobante.ligaToken).ok) return rechazo(planNoDisponible(input.tier))
 
   // B2 Task 6: sin tarjeta (`STANDARD_SIN_TARJETA`) el plan de la vigente no puede pedirla. Sus días de prueba también se exigen:
   // una versión sin tarjeta siempre tiene prueba (el esquema de la versión), y un comprobante sin prueba no pasa el `PAGO_HOY` de
