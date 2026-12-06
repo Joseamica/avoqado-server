@@ -141,6 +141,42 @@ describe('D19 · en línea, la etiqueta del catálogo respeta su compra mínima'
     )
   })
 
+  it('🔴 Codex r1 #2: con combos se toleran 11 centavos (la caja reparte el combo en piezas redondeadas); 20 ya no', async () => {
+    const combo = {
+      staffId: 'staff-1',
+      performedBy: 'staff-1',
+      items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
+      discount: 5000,
+      descuentoDeCatalogoId: ETIQUETA,
+    } as any
+    jest.spyOn(promotionService, 'applyPromotionToOrder').mockResolvedValue({ orderPromotionId: 'op-1', netCents: 49989, created: true })
+    prismaMock.order.findFirst.mockResolvedValue({ subtotal: new Decimal('499.89'), serviceChargeAmount: new Decimal(0), paidAmount: new Decimal(0) })
+    await createOrderWithItems('venue-1', combo)
+    expect(prismaMock.order.update).toHaveBeenCalled()
+
+    prismaMock.order.findFirst.mockResolvedValue({ subtotal: new Decimal('499.80'), serviceChargeAmount: new Decimal(0), paidAmount: new Decimal(0) })
+    await expect(createOrderWithItems('venue-1', combo)).rejects.toMatchObject({
+      ...NO_LLEGA,
+      message: 'El descuento "10 % arriba de $500" requiere una compra mínima de $500.00; la venta va en $499.80',
+    })
+  })
+
+  it('🔴 Codex r1 #3: si el dueño bajó el precio y por eso no llega, va el 409 de precio cambiado con los precios nuevos', async () => {
+    prismaMock.product.findMany.mockResolvedValue([
+      { id: 'prod-1', name: 'Bolsa', price: new Decimal('499.99'), sku: 'B-1', categoryId: 'cat-1', category: { name: 'Bolsas' } },
+    ] as any)
+    const catalogAt = new Date(Date.now() - 3_600_000).toISOString()
+    const conPrecioViejo = venta(0, 5000, {
+      items: [{ productId: 'prod-1', quantity: 1, externalId: 'e1', displayedUnitPrice: 50000, catalogAt }],
+    })
+    await expect(createOrderWithItems('venue-1', conPrecioViejo)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'ORDER_PRICE_CHANGED',
+      details: { priceChanges: [expect.objectContaining({ productId: 'prod-1', displayedUnitPriceCents: 50000, unitPriceCents: 49999 })] },
+    })
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+
   it('la cotización de la máquina de efectivo (espejo del alta) también lo rechaza', async () => {
     await expect(cotizarVentaDeMostrador('venue-1', venta(200, 2000))).rejects.toMatchObject(NO_LLEGA)
   })

@@ -442,6 +442,31 @@
       "ruta": "Problema (D6): «El código del gerente para este descuento ya se usó en otra venta…»: el PIN vale para una sola venta",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
       "linea": 1156
+    },
+    {
+      "ruta": "Problema compra mínima en Cobrar (D19): un descuento de toda la venta con «Compra mínima» que la venta no alcanza sale en gris con «Compra mínima $… · faltan $…» y no se puede tocar",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 895
+    },
+    {
+      "ruta": "Problema compra mínima en Cobrar (D19): el texto «Compra mínima $… · faltan $…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/data/model/Discount.kt",
+      "linea": 136
+    },
+    {
+      "ruta": "Problema compra mínima en Cobrar (D19): puesto y bajo el mínimo no rebaja nada (orderDiscountCents = 0) y vuelve solo al llegar",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 376
+    },
+    {
+      "ruta": "Problema compra mínima en Cobrar (D19): en Atajos dice «… · todavía no aplica»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 644
+    },
+    {
+      "ruta": "Problema compra mínima en Cobrar (D19): con una versión anterior del POS, al cobrar «El descuento \"…\" requiere una compra mínima de $…; la venta va en $…» antes de crear la venta; lo cobrado sin conexión (cola) no se rechaza",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 2103
     }
   ],
   "aparato": {

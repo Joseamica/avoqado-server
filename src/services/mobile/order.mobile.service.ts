@@ -2070,6 +2070,8 @@ function firmasDelDescuentoLibre(
   }
 }
 
+const TOLERANCIA_DEL_COMBO_CENTAVOS = 11
+
 /**
  * D19 (hz:a3cf9914:D19): la «Compra mínima» del descuento del catálogo que ANDROID/WINDOWS manda como importe libre con su etiqueta
  * (`descuentoDeCatalogoId`). Antes sólo se revisaba con `orderDiscountId` (la TPV, `calculateDiscountPesos`). Misma base que la TPV y que
@@ -2080,10 +2082,22 @@ function revisarCompraMinimaDeLaEtiqueta(
   etiqueta: { name: string; minPurchaseAmount: Prisma.Decimal | null } | null,
   basePesos: number,
   conDescuentosPuestos: boolean,
+  opciones: { cambiosDePrecio?: CambioDePrecio[]; conCombos?: boolean } = {},
 ): void {
   if (etiqueta?.minPurchaseAmount == null) return
   const base = aCentavos(basePesos)
-  if (base >= aCentavos(etiqueta.minPurchaseAmount)) return
+  // Codex r1 #2: con combos la caja reparte su precio en piezas redondeadas y su total difiere del nuestro por centavos.
+  // ponytail: tolerancia fija de 11 centavos (el peor caso medido en `preciosUnitariosDePromocion` de ANDROID); se quita cuando la caja
+  // cobre el total exacto del combo.
+  const tolerancia = opciones.conCombos ? TOLERANCIA_DEL_COMBO_CENTAVOS : 0
+  if (base + tolerancia >= aCentavos(etiqueta.minPurchaseAmount)) return
+  // Codex r1 #3: si corregimos precios, la caja vio otra venta. Se le manda el 409 de siempre con los precios nuevos: los corrige,
+  // su carrito deja dormido el descuento y la cajera ve el total nuevo antes de cobrar (con este 400 se quedaba en el mismo error).
+  if (opciones.cambiosDePrecio?.length) {
+    throw new ConflictError('El precio de algunos productos cambió. Revisa el total antes de cobrar.', CODIGO_PRECIO_CAMBIADO, {
+      priceChanges: opciones.cambiosDePrecio,
+    })
+  }
   const vaEn = `${conDescuentosPuestos ? 'con los descuentos ya puestos, ' : ''}la venta va en $${(base / 100).toFixed(2)}`
   throw new BadRequestError(
     `El descuento "${etiqueta.name}" requiere una compra mínima de $${Number(etiqueta.minPurchaseAmount).toFixed(2)}; ${vaEn}`,
@@ -2216,7 +2230,9 @@ export async function crearVentaDeMostradorEnTx(
   // antes del PIN: no se pide aprobación para un descuento que no aplica. Con combos la base se conoce abajo.
   const etiquetaConMinimo =
     !enLaCola && !orderDiscount && !cupon && !prep.descuentoDelCliente && input.descuentoDeCatalogoId ? etiquetaDeCuenta : null
-  if (promocionesUnicas.length === 0) revisarCompraMinimaDeLaEtiqueta(etiquetaConMinimo, remainingAfterItemDiscounts, itemDiscountTotal > 0)
+  if (promocionesUnicas.length === 0) {
+    revisarCompraMinimaDeLaEtiqueta(etiquetaConMinimo, remainingAfterItemDiscounts, itemDiscountTotal > 0, { cambiosDePrecio })
+  }
   const cuentaPideAprobacion = pideAprobacionDeGerente(orderDiscount) || pideAprobacionDeGerente(etiquetaDeCuenta)
   // D4 r5 (Codex, apps viejas): la venta de la cola ya se cobró; sin la acreditación entra igual (como antes de #423), sin aprobador.
   const sinAprobacionEnLaCola = enLaCola && !input.aprobacionDelDescuento
@@ -2674,7 +2690,7 @@ export async function crearVentaDeMostradorEnTx(
   if (cupon?.minimo != null && topeDescuentoDeOrden < cupon.minimo) {
     throw new BadRequestError(textoDeRechazoDeCupon({ errorCode: 'MIN_PURCHASE', limite: cupon.minimo }))
   }
-  revisarCompraMinimaDeLaEtiqueta(etiquetaConMinimo, topeDescuentoDeOrden, itemDiscountTotal > 0)
+  revisarCompraMinimaDeLaEtiqueta(etiquetaConMinimo, topeDescuentoDeOrden, itemDiscountTotal > 0, { cambiosDePrecio, conCombos: true })
   const descuentoDeOrdenFinal = cupon
     ? montoDelCupon(cupon.discount, topeDescuentoDeOrden)
     : Math.min(topeDescuentoDeOrden, Math.max(0, (input.discount || 0) / 100))

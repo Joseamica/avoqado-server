@@ -25,6 +25,10 @@ keywords:
   - quitar en gris
   - el descuento dice agotado
   - has reached its usage limit
+  - descuento en gris
+  - no llega al mínimo
+  - la venta va en
+  - el descuento no se aplica
   - me pide PIN al poner un descuento
   - el mesero no puede poner descuentos
   - tu puesto no puede aplicar descuentos
@@ -53,6 +57,8 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Si en una cuenta de *Mesas* un descuento dice «Fija: viene del cobro de vales» y su *Quitar* sale en gris, al tocarlo aparece «Esta rebaja quedó fija al cobrar los vales y no se quita desde la caja. Si hay que cambiarla, avisa a un encargado.»: esa rebaja no se quita desde la caja. En versiones anteriores a la 2.25.52, *Quitar* se ve activo y al tocarlo sale «Este descuento quedó fijo al cobrar los vales y no se quita desde la caja…».
 - Si al aplicar un descuento en una cuenta de *Mesas* aparece «Discount "…" has reached its usage limit», ese descuento ya usó todos sus usos (su tope): no se aplicó. Elige otro o deja la cuenta sin él. Cada cuenta de *Mesas* que lleva el descuento gasta un uso al aplicarlo; quitarlo de la cuenta, o anular la cuenta sin cobrar, regresa el uso.
 - En *Cobrar*, una venta con un descuento que ya no tiene usos se cobra igual: lo cobrado nunca se rechaza por el tope. Su uso cuenta aunque el descuento pase de su tope, y queda registrado para el dueño.
+- En *Cobrar*, si un descuento de toda la venta sale en gris con «Compra mínima $… · faltan $…», la venta todavía no llega al mínimo que el dueño le puso a ese descuento en el panel (*Compra mínima*): no se puede tocar. Si ya estaba puesto y la venta baja (quitas un producto, das una cortesía o un descuento de producto), el descuento se queda en el carrito con ese aviso pero no rebaja nada, y en *Atajos* dice «… · todavía no aplica»: se cobra el total sin él. Vuelve solo en cuanto la venta llega otra vez. El mínimo se mide con lo que queda tras las cortesías y los descuentos de producto.
+- Si al cobrar aparece «El descuento "…" requiere una compra mínima de $…; la venta va en $…», no se registró la venta: la venta no llega al mínimo de ese descuento (pasa con una versión anterior del POS, que no lo pone en gris). Quita el descuento y vuelve a cobrar, o agrega lo que falte. Lo cobrado sin conexión no se rechaza por esto.
 - Si aparece «Este artículo no tiene descuentos propios», no hay descuentos para ese producto: los de toda la venta se ponen con *Agregar descuento*.
 - Si aparece al cobrar «Este descuento deja la cuenta en $0: es una cortesía. Vuelve a cobrar para pedir el PIN de un gerente, o quita el descuento.», no se registró la venta: vuelve a cobrar para que un gerente escriba su PIN, o quita la cortesía o el descuento.
 - Si aparece el teclado del PIN al cobrar una venta con cortesía, o con un descuento que la deja en $0, un gerente tiene que escribir su PIN para autorizarla.

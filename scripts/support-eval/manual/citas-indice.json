@@ -3457,6 +3457,16 @@
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/pos/data/model/Discount.kt": [
+      {
+        "pagina": "android/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "b2f83b30462e1f826d77416a7d3621c09ac23eba"
+      },
+      {
+        "pagina": "windows/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "b2f83b30462e1f826d77416a7d3621c09ac23eba"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/data/model/PrecioQueVioElCliente.kt": [
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
