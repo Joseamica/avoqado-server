@@ -300,6 +300,12 @@ export interface ReservationWriteContext {
    * hardcodear clientes.
    */
   skipCustomerApprovalGate?: boolean
+  /**
+   * Corre DENTRO de la transacción del alta, con la reserva recién creada (hz:cf6cbc51:D2): la cita de la página canjea aquí
+   * sus créditos, como ya lo hace la clase. Si falla, la cita no se crea, y no existe un instante con la cita guardada y sin
+   * cobrar que recepción pudiera editar. Puede correr más de una vez si la transacción se reintenta.
+   */
+  enLaMismaTransaccion?: (tx: Prisma.TransactionClient, reserva: { id: string; confirmationCode: string }) => Promise<void>
 }
 
 /**
@@ -723,6 +729,8 @@ export async function createReservation(
         await tx.slotHold.deleteMany({ where: { id: consumedAppointmentHoldId, venueId } })
       }
 
+      if (context.enLaMismaTransaccion) await context.enLaMismaTransaccion(tx, reservation)
+
       return { reservation, pushRowIds, overCapacity }
     },
     { reintentarInterbloqueo: true, etiqueta: 'createReservation' },
@@ -988,7 +996,9 @@ export const PASS_ARRIVAL_PENDING = 'PASS_ARRIVAL_PENDING'
 async function transitionReservation(
   venueId: string,
   reservationId: string,
-  targetStatus: ReservationStatus,
+  // La llegada (CHECKED_IN) nunca pasa por aquí: la escriben el check-in y «Sí llegó», que dejan la marca del sello
+  // (hz:ca384958:D4; `tests/unit/architecture/llegadaMarcaElSello.test.ts`).
+  targetStatus: Exclude<ReservationStatus, 'CHECKED_IN'>,
   by: string | null,
   reason?: string,
   extraData?: Partial<Prisma.ReservationUpdateInput>,
@@ -1006,7 +1016,6 @@ async function transitionReservation(
 
   const timestampField: Record<string, string> = {
     CONFIRMED: 'confirmedAt',
-    CHECKED_IN: 'checkedInAt',
     COMPLETED: 'completedAt',
     CANCELLED: 'cancelledAt',
     NO_SHOW: 'noShowAt',
@@ -1637,6 +1646,25 @@ export async function updateReservation(
             audiencia,
           })
         }
+      }
+    }
+
+    // hz:cf6cbc51:D2: los créditos de un paquete se cobran por persona al reservar. Cambiar las personas aquí no ajusta el
+    // canje (de 2 a 3 quedaba una persona gratis; de 2 a 1 no se devolvía nada): como con el Ilimitado, se frena con su porqué.
+    // La suma de canjes y devoluciones de ESTA reserva dice si todavía tiene créditos puestos. Toda reserva con créditos los
+    // canjeó en la MISMA transacción de su alta (cita y clase, hz:cf6cbc51:D2): cuando esta edición la ve, ya trae su canje.
+    if (newPartySize !== reservation.partySize) {
+      const canje = await tx.creditTransaction.aggregate({
+        where: { venueId, reservationId, type: { in: ['REDEEM', 'REFUND'] } },
+        _sum: { quantity: true },
+      })
+      // El aviso dice lo canjeado (la suma), no las personas de hoy, y advierte que cancelar devuelve según la política (Codex r1 #4).
+      const creditos = -(canje?._sum.quantity ?? 0)
+      if (creditos > 0) {
+        throw new BadRequestError(
+          `Esta reserva se pagó con ${creditos} ${creditos === 1 ? 'crédito' : 'créditos'} de un paquete: no se le puede cambiar el número de personas. Para sumar a alguien, agenda otra reserva. Para quitar a alguien, cancélala (los créditos regresan según la política de cancelación del negocio) y vuelve a agendarla.`,
+          'CREDIT_PACK_PARTY_SIZE_LOCKED',
+        )
       }
     }
 
@@ -2587,7 +2615,9 @@ export async function rescheduleClassReservation(args: {
       )
     }
 
-    // 6. Spot validation if the product has a layout and the user picked specific spots
+    // 6. Spot validation if the product has a layout and the user picked specific spots. Los lugares CONSERVADOS (sin lugares
+    // nuevos) no se revisan aquí: con el mapa apagado o recién prendido chocaban con casos viejos (Codex r3 #3/#4); esa familia va
+    // en su propia tarjeta (hz:ea4f509b:D2).
     if (requestedSpotIds.length > 0) {
       const product = await tx.product.findFirst({
         where: { id: reservation.productId!, venueId },
@@ -2634,6 +2664,20 @@ export async function rescheduleClassReservation(args: {
           excludeReservationId: reservationId,
         })
       }
+    }
+
+    // hz:cf6cbc51:D2 (Codex r1 #2): al reservar, las personas SON los lugares elegidos; al cambiar de horario tampoco puede
+    // quedar un lugar de menos o de más (la clase contaría N personas y N créditos con otro número de lugares apartados).
+    // Va después del Ilimitado para que su aviso propio siga ganando (también el de «lugar repetido», Codex r4 #3).
+    if (new Set(requestedSpotIds).size !== requestedSpotIds.length) {
+      throw new BadRequestError('Elegiste el mismo lugar dos veces: elige un lugar distinto por persona.', 'SPOT_REPEATED')
+    }
+    if (requestedSpotIds.length > 0 && requestedSpotIds.length !== reservation.partySize) {
+      const n = reservation.partySize
+      throw new BadRequestError(
+        `Elige ${n} ${n === 1 ? 'lugar' : 'lugares'}: la reserva es para ${n} ${n === 1 ? 'persona' : 'personas'}.`,
+        'SPOT_COUNT_MISMATCH',
+      )
     }
 
     const newDuration = Math.round((newSession.endsAt.getTime() - newSession.startsAt.getTime()) / 60000)

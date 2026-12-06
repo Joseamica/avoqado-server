@@ -30,6 +30,7 @@ const VENUE = 'venue-1'
 const APROBACION = 'desc-gerente' // 10 %, «Requiere aprobación»
 const LIBRE = 'desc-libre' // 10 %, sin aprobación
 const RENGLON_APROBACION = 'desc-renglon-gerente'
+const POR_PRODUCTO = 'desc-por-producto'
 
 const aNumero = (v: any) => (v && typeof v === 'object' && typeof v.toNumber === 'function' ? v.toNumber() : v)
 
@@ -59,6 +60,17 @@ const catalogo: Record<string, Fila> = {
     type: 'PERCENTAGE',
     value: 10,
     scope: 'ORDER',
+    active: true,
+    requiresApproval: false,
+  },
+  // hz:6d7988af:D3: uno por producto, de los que la TPV aplica en línea por su ruta y, si pierde la respuesta, reenvía por la cola.
+  [POR_PRODUCTO]: {
+    id: POR_PRODUCTO,
+    venueId: VENUE,
+    name: '10% en café',
+    type: 'PERCENTAGE',
+    value: 10,
+    scope: 'ITEM',
     active: true,
     requiresApproval: false,
   },
@@ -206,9 +218,12 @@ describe('na24531d · la fila marcada de un cobro de vales no cuenta como «ya a
   const MARCADA = { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, renglones: {}, deValeV7: true }
   const contar = (db: ReturnType<typeof baseEnMemoria>) =>
     prismaMock.orderDiscount.count.mockImplementation(async ({ where }: any) => {
-      const { reparto, ...resto } = where
+      const { reparto, amount, ...resto } = where
       return db.descuentos.filter(
-        d => coincide(d, resto) && (!reparto || (reparto.path?.[0] === 'deValeV7' && d.reparto?.deValeV7 === reparto.equals)),
+        d =>
+          coincide(d, resto) &&
+          (!reparto || (reparto.path?.[0] === 'deValeV7' && d.reparto?.deValeV7 === reparto.equals)) &&
+          (amount === undefined || Number(d.amount) > amount.gt),
       ).length
     })
 
@@ -239,10 +254,73 @@ describe('na24531d · la fila marcada de un cobro de vales no cuenta como «ya a
       return args?.take ? filas.slice(0, args.take) : filas
     })
 
+    // hz:6d7988af:D3: con su código, para que la cola lo conteste ACKED (el reenvío de lo que ya entró); en línea sigue el 400.
     await expect(applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1')).rejects.toMatchObject({
       message: 'Ese descuento ya está aplicado a la cuenta',
+      code: 'DESCUENTO_YA_APLICADO',
+      statusCode: 400,
     })
   })
+
+  it('🔴 hz:6d7988af:D3 (Codex r1 #2): la fila del descuento quedó en $0 (nada que descontar): «ya aplicado» SIN código, como antes', async () => {
+    const db = baseEnMemoria()
+    contar(db)
+    const cuenta = await cuentaAbierta(db)
+    db.descuentos.push({ id: 'od-cero', orderId: cuenta.id, discountId: LIBRE, amount: 0, reparto: null, appliedToItemIds: [] })
+
+    const error = await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1').catch(e => e)
+
+    expect(error).toMatchObject({ message: 'Ese descuento ya está aplicado a la cuenta', statusCode: 400 })
+    // Sin código la cola lo deja en revisión, como antes del arreglo: el toque no rebajó nada.
+    expect(error.code).toBeUndefined()
+    expect(cuenta.filas()).toHaveLength(1)
+  })
+
+  it('🔴 hz:6d7988af:D3 (Codex r1 #1): el reenvío por la COLA de un descuento por producto que la TPV ya aplicó: «ya aplicado» con código', async () => {
+    const db = baseEnMemoria()
+    contar(db)
+    const cuenta = await cuentaAbierta(db)
+    db.descuentos.push({ id: 'od-item', orderId: cuenta.id, discountId: POR_PRODUCTO, amount: 5, reparto: null, appliedToItemIds: [] })
+
+    const cola = { enLaCola: true, horaDelToque: new Date() }
+    await expect(applyOrderDiscount(VENUE, cuenta.id, POR_PRODUCTO, 'sesion-1', false, undefined, {}, cola)).rejects.toMatchObject({
+      message: 'Ese descuento ya está aplicado a la cuenta',
+      code: 'DESCUENTO_YA_APLICADO',
+      statusCode: 400,
+    })
+    expect(cuenta.filas()).toHaveLength(1)
+  })
+
+  it('regresión hz:6d7988af:D3 (Codex r2 #1): EN LÍNEA, un descuento por producto que ya está en la cuenta sigue con el rechazo del alcance', async () => {
+    const db = baseEnMemoria()
+    contar(db)
+    const cuenta = await cuentaAbierta(db)
+    db.descuentos.push({ id: 'od-item', orderId: cuenta.id, discountId: POR_PRODUCTO, amount: 5, reparto: null, appliedToItemIds: [] })
+
+    const error = await applyOrderDiscount(VENUE, cuenta.id, POR_PRODUCTO, 'sesion-1').catch(e => e)
+
+    expect(error).toMatchObject({ message: 'Solo descuentos de orden aplican a la cuenta completa', statusCode: 400 })
+    expect(error.code).toBeUndefined()
+    expect(cuenta.filas()).toHaveLength(1)
+  })
+
+  it.each([
+    ['en línea', {}],
+    ['por la cola', { enLaCola: true, horaDelToque: new Date() }],
+  ])(
+    'regresión hz:6d7988af:D3: un descuento por producto que NO está en la cuenta sigue con el rechazo del alcance (%s)',
+    async (_c, op) => {
+      const db = baseEnMemoria()
+      contar(db)
+      const cuenta = await cuentaAbierta(db)
+
+      const error = await applyOrderDiscount(VENUE, cuenta.id, POR_PRODUCTO, 'sesion-1', false, undefined, {}, op).catch(e => e)
+
+      expect(error).toMatchObject({ message: 'Solo descuentos de orden aplican a la cuenta completa', statusCode: 400 })
+      expect(error.code).toBeUndefined()
+      expect(cuenta.filas()).toHaveLength(0)
+    },
+  )
 })
 
 describe('D4 · Mostrador: la venta nueva con un descuento que pide aprobación', () => {

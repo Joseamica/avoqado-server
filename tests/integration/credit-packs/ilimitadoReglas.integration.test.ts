@@ -34,7 +34,6 @@ import { Prisma, CreditPurchaseStatus } from '@prisma/client'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
-import { redeemCreditsWithCompensation } from '@/controllers/public/reservation.public.controller'
 import { createReservationForConsumer } from '@/services/consumer/reservation.consumer.service'
 import {
   cancelReservation,
@@ -410,7 +409,9 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
   // ---------- un lugar ----------
 
   describe('un lugar por clase', () => {
-    it('cita de 2 personas con 1 lugar elegido → ONE_SEAT y la cita queda cancelada por la compensación', async () => {
+    // hz:cf6cbc51:D2: el alta de la cita y el canje van en UNA transacción; si el canje falla, la cita no se crea (antes se
+    // creaba y una compensación la cancelaba).
+    it('cita de 2 personas con 1 lugar elegido → ONE_SEAT y la cita no se crea', async () => {
       const { balanceId } = await comprar({ productId: masaje })
       const res = await reservarCita(100, { creditItemBalanceId: balanceId, partySize: 2, spotIds: ['A1'] })
       expect(res.status).toBe(400)
@@ -418,12 +419,7 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
         code: 'CREDIT_UNLIMITED_ONE_SEAT',
         message: 'Tu Ilimitado es personal: cubre 1 lugar por clase a tu nombre. Los demás lugares se pagan aparte.',
       })
-      const canceladas = await prisma.reservation.findMany({
-        where: { venueId: venue!.id, cancellationReason: 'CREDIT_REDEEM_FAILED', partySize: 2 },
-        select: { status: true },
-        take: 5,
-      })
-      expect(canceladas.map(r => r.status)).toEqual(['CANCELLED'])
+      expect(await prisma.reservation.count({ where: { venueId: venue!.id, startsAt: enPunto(100) } })).toBe(0)
       expect(await saldo(balanceId)).toBe(99999)
     })
 
@@ -583,18 +579,52 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
     })
   })
 
+  // ---------- hz:cf6cbc51:D2 · la cita se guarda y se cobra en un solo paso ----------
+
+  describe('D2 · alta y canje de la cita en una sola transacción', () => {
+    it('paquete normal que no alcanza → 400 con el texto de la cita, la cita no se crea y el saldo no baja', async () => {
+      const { balanceId } = await comprar({ productId: masaje, unlimited: false, cantidad: 1 })
+      const res = await reservarCita(160, { creditItemBalanceIds: [balanceId], partySize: 2 })
+      expect(res.status).toBe(400)
+      expect(res.body.message).toBe('No tienes suficientes creditos. Disponibles: 1, necesarios: 2.')
+      expect(await prisma.reservation.count({ where: { venueId: venue!.id, startsAt: enPunto(160) } })).toBe(0)
+      expect(await saldo(balanceId)).toBe(1)
+    })
+
+    it('paquete normal que alcanza → la cita y su canje quedan juntos; cambiarle las personas desde el panel se frena', async () => {
+      const { balanceId } = await comprar({ productId: masaje, unlimited: false, cantidad: 5 })
+      const res = await reservarCita(161, { creditItemBalanceIds: [balanceId], partySize: 2 })
+      expect(res.status).toBe(201)
+      const { id } = await reserva(res.body.confirmationCode)
+      const canjes = await prisma.creditTransaction.findMany({
+        where: { reservationId: id },
+        select: { type: true, quantity: true },
+        take: 5,
+      })
+      expect(canjes).toEqual([{ type: 'REDEEM', quantity: -2 }])
+      expect(await saldo(balanceId)).toBe(3)
+
+      await expect(updateReservation(venue!.id, id, { partySize: 3 }, { writeOrigin: 'DASHBOARD' }, staffId!)).rejects.toMatchObject({
+        code: 'CREDIT_PACK_PARTY_SIZE_LOCKED',
+      })
+    })
+  })
+
   // ---------- la reserva tiene que estar viva ----------
 
   describe('canjear sobre una reserva que ya no está viva', () => {
+    // El canje directo, en su propia transacción (la compensación de la cita se quitó con hz:cf6cbc51:D2).
     const canjearConCompensacion = (reservationId: string, confirmationCode: string, balanceId: string) =>
-      redeemCreditsWithCompensation({
-        venueId: venue!.id,
-        reservationId,
-        confirmationCode,
-        balanceIds: [balanceId],
-        creditsPerBalance: 1,
-        customerId: ana.id,
-      })
+      prisma.$transaction(tx =>
+        redeemCreditsForReservation(tx, {
+          venueId: venue!.id,
+          reservationId,
+          confirmationCode,
+          balanceIds: [balanceId],
+          creditsPerBalance: 1,
+          customerId: ana.id,
+        }),
+      )
 
     it('Ilimitado sobre una cita cancelada: CREDIT_RESERVATION_NOT_ALIVE, el saldo no baja y no hay MoneyAnomaly', async () => {
       const { balanceId } = await comprar({ productId: masaje })

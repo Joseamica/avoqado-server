@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ff7c1b7f22c272dbf8b8ae9120edf35ececd5ca2",
-  "version": "develop (rama feat/tarjeta-de-sellos-producto, sin publicar; hz:ca384958:D2)",
+  "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c",
+  "version": "develop (rama feat/sellos-al-llegar, sin publicar; hz:ca384958:D4)",
   "pasos": [
     {
       "paso": 1,
@@ -85,7 +85,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 134,
+      "linea": 137,
       "cita": "<Label className=\"text-sm\">{t('card.program.earnTitle')}</Label>"
     },
     {
@@ -97,25 +97,25 @@
     {
       "paso": 3,
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 139,
+      "linea": 147,
       "cita": "<Label className=\"text-sm font-normal\">{t('card.program.earnProducts')}</Label>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 239,
+      "linea": 241,
       "cita": "\"earnProducts\": \"Productos, servicios o clases\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 151,
+      "linea": 159,
       "cita": "<Label className=\"text-sm font-normal\">{t('card.program.earnCategories')}</Label>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 241,
+      "linea": 243,
       "cita": "\"earnCategories\": \"Categorías\","
     },
     {
@@ -127,7 +127,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 469,
+      "linea": 471,
       "cita": "<Label className=\"text-sm\">{t('card.program.rewardType')}</Label>"
     },
     {
@@ -157,85 +157,85 @@
     {
       "paso": 4,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 487,
+      "linea": 489,
       "cita": "{programa.stampRewardType === 'FREE_PRODUCT' ? ("
     },
     {
       "paso": 4,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 511,
+      "linea": 513,
       "cita": "max={programa.stampRewardType === 'PERCENTAGE' ? 100 : undefined}"
     },
     {
       "paso": 5,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 490,
+      "linea": 492,
       "cita": "<QueSeRegala"
     },
     {
       "paso": 5,
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 220,
+      "linea": 228,
       "cita": "<Label className=\"text-sm\">{t('card.program.rewardWhat')}</Label>"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 246,
+      "linea": 248,
       "cita": "\"rewardWhat\": \"¿Qué se regala?\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 233,
+      "linea": 241,
       "cita": "{t(`card.program.rewardTargets.${d}`)}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 248,
+      "linea": 250,
       "cita": "\"PRODUCT\": \"Un producto\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 249,
+      "linea": 251,
       "cita": "\"CATEGORY\": \"1 de una categoría\""
     },
     {
       "paso": 5,
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 246,
+      "linea": 254,
       "cita": "placeholder={t('card.program.rewardProductPlaceholder')}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 251,
+      "linea": 253,
       "cita": "\"rewardProductPlaceholder\": \"Busca el producto que se regala\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 253,
+      "linea": 261,
       "cita": "<SelectValue placeholder={t('card.program.rewardCategoryPlaceholder')} />"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 252,
+      "linea": 254,
       "cita": "\"rewardCategoryPlaceholder\": \"Elige la categoría\","
     },
     {
       "paso": 6,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 543,
+      "linea": 545,
       "cita": "void conCandado(() => guardarPrograma.mutateAsync().catch(() => undefined))"
     },
     {
       "paso": 6,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 548,
+      "linea": 550,
       "cita": "{t('card.program.save')}"
     },
     {
@@ -266,7 +266,7 @@
     {
       "permiso": "loyalty:update",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 533
+      "linea": 535
     },
     {
       "permiso": "loyalty:update",
@@ -306,17 +306,17 @@
     {
       "ruta": "Problema: los sellos no dependen del interruptor de puntos (D42)",
       "archivo": "avoqado-server/src/services/dashboard/loyalty.dashboard.service.ts",
-      "linea": 567
+      "linea": 583
     },
     {
       "ruta": "Problema: sin lista de «qué da sello», toda venta da sello",
       "archivo": "avoqado-server/src/services/wallet/stampLedger.service.ts",
-      "linea": 366
+      "linea": 377
     },
     {
       "ruta": "Problema: el texto con las listas vacías o con algo elegido",
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 135
+      "linea": 138
     },
     {
       "ruta": "Problema: «Todas las compras dan sello»",
@@ -331,27 +331,27 @@
     {
       "ruta": "Problema: premio sin elegir, el aviso",
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 292
+      "linea": 300
     },
     {
       "ruta": "Problema: su texto",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 255
+      "linea": 257
     },
     {
       "ruta": "Problema: con la tarjeta prendida no guarda sin elegirlo",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 538
+      "linea": 540
     },
     {
       "ruta": "Problema: el SERVIDOR tampoco lo acepta",
       "archivo": "avoqado-server/src/services/dashboard/loyalty.dashboard.service.ts",
-      "linea": 279
+      "linea": 298
     },
     {
       "ruta": "Problema: 1 de una categoría regala la pieza más cara",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 253
+      "linea": 255
     },
     {
       "ruta": "Problema: lo que se vende por peso no se elige como premio",
@@ -371,22 +371,22 @@
     {
       "ruta": "Problema: el aviso del premio archivado o borrado",
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 289
+      "linea": 297
     },
     {
       "ruta": "Problema: su texto (producto)",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 271
+      "linea": 273
     },
     {
       "ruta": "Problema: su texto (categoría)",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 272
+      "linea": 274
     },
     {
       "ruta": "Problema: el aviso de cajas sale con la tarjeta prendida y una regla nueva",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 526
+      "linea": 528
     },
     {
       "ruta": "Problema: qué cuenta como regla nueva",
@@ -396,47 +396,97 @@
     {
       "ruta": "Problema: la lista de cajas (nombre, app y versión)",
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 341
+      "linea": 349
     },
     {
       "ruta": "Problema: «N cajas todavía no aplican esta regla»",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 279
+      "linea": 281
     },
     {
       "ruta": "Problema: qué hacen esas cajas",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 280
+      "linea": 282
     },
     {
       "ruta": "Problema: la versión que lo aplica",
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 308
+      "linea": 316
     },
     {
       "ruta": "Problema: qué hacer en Android y Windows",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 285
+      "linea": 287
     },
     {
       "ruta": "Problema: iPad o iPhone",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 286
+      "linea": 288
     },
     {
       "ruta": "Problema: sin lista del SERVIDOR, el aviso general",
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 318
+      "linea": 326
     },
     {
       "ruta": "Problema: su texto",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 287
+      "linea": 289
     },
     {
       "ruta": "Problema: con todas al día no sale nada",
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 325
+      "linea": 333
+    },
+    {
+      "ruta": "Problema: la línea de llegadas sólo sale si el negocio vende paquetes y la tarjeta está prendida",
+      "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
+      "linea": 467
+    },
+    {
+      "ruta": "Problema: el SERVIDOR dice si el negocio vende paquetes (un paquete activo)",
+      "archivo": "avoqado-server/src/services/dashboard/loyalty.dashboard.service.ts",
+      "linea": 101
+    },
+    {
+      "ruta": "Problema: con la lista vacía o con algo elegido, su texto",
+      "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
+      "linea": 141
+    },
+    {
+      "ruta": "Problema: «Las clases con paquete no suman al llegar…»",
+      "archivo": "src/locales/es/loyalty.json",
+      "linea": 239
+    },
+    {
+      "ruta": "Problema: «Si una clase o servicio de esta lista lo pagó uno de sus paquetes…»",
+      "archivo": "src/locales/es/loyalty.json",
+      "linea": 240
+    },
+    {
+      "ruta": "Problema: la llegada con paquete sella si su clase o servicio está en la lista",
+      "archivo": "avoqado-server/src/services/wallet/selloDeLlegada.service.ts",
+      "linea": 109
+    },
+    {
+      "ruta": "Problema: el sello de la llegada lo pone el barrido de lealtad",
+      "archivo": "avoqado-server/src/jobs/loyalty-reconciliation.job.ts",
+      "linea": 84
+    },
+    {
+      "ruta": "Problema: el barrido corre cada 5 minutos (unos minutos después)",
+      "archivo": "avoqado-server/src/jobs/jobSchedules.ts",
+      "linea": 32
+    },
+    {
+      "ruta": "Problema: con tope, la llegada cuenta las visitas del día con sello",
+      "archivo": "avoqado-server/src/services/wallet/selloDeLlegada.service.ts",
+      "linea": 114
+    },
+    {
+      "ruta": "Problema: la venta y la llegada comparten el mismo conteo del día",
+      "archivo": "avoqado-server/src/services/wallet/stampLedger.service.ts",
+      "linea": 415
     },
     {
       "ruta": "Problema: error con la razón del SERVIDOR",

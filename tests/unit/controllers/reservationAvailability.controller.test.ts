@@ -10,6 +10,7 @@ import * as ecommerceCapability from '@/services/payments/ecommerceCapability'
 import * as basePlanService from '@/services/access/basePlan.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { Prisma } from '@prisma/client'
+import { ConflictError } from '@/errors/AppError'
 
 // Valores de prueba armados por una función, para que ningún escáner los tome por secretos.
 const fijo = (n: string) => `Fijo-${n}-1!`
@@ -1186,6 +1187,61 @@ describe('reservation availability controller boundaries', () => {
         expect(res.json).not.toHaveBeenCalled()
         expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }))
       })
+    })
+  })
+
+  // hz:cf6cbc51:D2 r5: el canje va dentro del alta; si un saldo ocupado agota los reintentos, la página no debe leer «horario
+  // ocupado» (soltaba un horario libre). Un 409 de horario de verdad sigue igual.
+  describe('D2 r5 · se agotan los reintentos del alta de la cita', () => {
+    const preparar = () => {
+      jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({
+        ...settings,
+        deposits: { enabled: false, mode: 'none', fixedAmount: null, percentageOfTotal: null, requiredForPartySizeGte: null },
+        payments: { appointmentUpfrontDefault: 'at_venue', classUpfrontDefault: 'required' },
+      } as any)
+      prismaMock.product.findFirst.mockResolvedValue({
+        type: 'APPOINTMENTS_SERVICE',
+        price: new Prisma.Decimal(0),
+        upfrontPolicy: 'at_venue',
+      } as any)
+      // Con D1 el cobro de la cita sale de todos sus servicios (findMany).
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'product-1', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(0), upfrontPolicy: 'at_venue' },
+      ] as any)
+    }
+    const pedido = (): any => ({
+      params: { venueSlug: 'venue' },
+      headers: {},
+      body: { startsAt, endsAt, duration: 60, partySize: 1, productId: 'product-1' },
+    })
+
+    it('409 genérico de reintentos agotados → 409 APPOINTMENT_BUSY_RETRY con un texto que no dice «horario ocupado»', async () => {
+      preparar()
+      jest
+        .spyOn(reservationService, 'createReservation')
+        .mockRejectedValue(new ConflictError('Conflicto de concurrencia persistente, por favor intente de nuevo'))
+      const next = jest.fn()
+
+      await publicController.createReservation(pedido(), responseMock(), next)
+
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({
+          statusCode: 409,
+          code: 'APPOINTMENT_BUSY_RETRY',
+          message: 'Había mucho movimiento al guardar tu cita y no se guardó. Vuelve a tocar «Reservar cita».',
+        }),
+      )
+    })
+
+    it('un 409 de horario ocupado de verdad pasa igual que antes', async () => {
+      preparar()
+      const ocupado = new ConflictError('Este horario ya esta reservado para esta mesa')
+      jest.spyOn(reservationService, 'createReservation').mockRejectedValue(ocupado)
+      const next = jest.fn()
+
+      await publicController.createReservation(pedido(), responseMock(), next)
+
+      expect(next).toHaveBeenCalledWith(ocupado)
     })
   })
 

@@ -8,7 +8,9 @@ import { ConflictError } from '../../errors/AppError'
  * El POS crea la llave al tocar «Aplicar» y la repite en todo lo que nace de ese toque: el reintento del transporte, el reenvío
  * con el PIN del gerente y, si la red falló, el intent `APPLY_DISCOUNT` de la cola. Si la respuesta se perdió pero la fila SÍ se
  * creó, el siguiente envío con la misma llave contesta la fila que ya existe y no crea otra (la trampa D21 de la TPV, que aquí no se
- * repite). Un descuento del catálogo no la necesita: el servicio ya rechaza el mismo `discountId` dos veces en la cuenta.
+ * repite). Un descuento del catálogo no la necesita: el servicio ya rechaza el mismo `discountId` dos veces en la cuenta, con el
+ * código [DESCUENTO_YA_APLICADO], y la cola contesta ese rechazo como ACKED (hz:6d7988af:D3: el POST entró, la respuesta se perdió y el
+ * reenvío daba una falsa «operación por revisar»). En línea sigue el 400.
  *
  * La constancia vive en `IdempotencyRequest` (tabla genérica que ya existe: sin migración), escrita en la MISMA transacción que la
  * fila y buscada CON el candado de la cuenta tomado: dos envíos simultáneos se ordenan y el segundo ve la del primero (el índice
@@ -16,6 +18,9 @@ import { ConflictError } from '../../errors/AppError'
  * propio `endpoint` y `actorStaffId` para que las dos llaves nunca se crucen; quien suba el replay puede ser otra sesión del mismo
  * aparato, por eso la persona no entra en la llave.
  */
+
+/** El rechazo «Ese descuento ya está aplicado a la cuenta» (catálogo): la cola lo toma como hecho (hz:6d7988af:D3). */
+export const DESCUENTO_YA_APLICADO = 'DESCUENTO_YA_APLICADO'
 
 /**
  * Un año (Codex r1 #3 y r2 #3): la cola sin red de una mesa puede subir días o semanas después, y una constancia vencida volvería a

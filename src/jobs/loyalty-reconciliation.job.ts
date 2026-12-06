@@ -10,6 +10,7 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
 import { conNegocio } from '../services/demo/candadoDemo'
 import { reintentarAvisosDeTarjeta } from '../services/wallet/notifyPassUpdated.service'
 import { barrerCuponesSinCanje } from '../services/shared/cuponDeLaVenta'
+import { barrerLlegadasConSello } from '../services/wallet/selloDeLlegada.service'
 
 const BATCH_LIMIT = 25
 const MAX_ATTEMPTS = 15
@@ -26,6 +27,8 @@ interface LoyaltyReconciliationDependencies {
   /** D5: los cupones de ventas pagadas que se quedaron sin canje. */
   barrerCupones: () => Promise<number>
   barrerWallet: typeof reintentarAvisosDeTarjeta
+  /** Tarjeta de sellos, fase 3 (hz:ca384958:D4): las llegadas con paquete pendientes de sello. */
+  barrerLlegadas: () => Promise<unknown>
 }
 
 const defaults: LoyaltyReconciliationDependencies = {
@@ -37,6 +40,7 @@ const defaults: LoyaltyReconciliationDependencies = {
   award: otorgarLealtadRespetandoReembolsos,
   barrerCupones: () => barrerCuponesSinCanje(),
   barrerWallet: () => reintentarAvisosDeTarjeta(),
+  barrerLlegadas: () => barrerLlegadasConSello(),
 }
 
 /**
@@ -75,6 +79,9 @@ export class LoyaltyReconciliationJob {
   }
 
   async runNow(): Promise<{ scanned: number; applied: number; failed: number; skipped: number }> {
+    // Sellos al llegar (S7, r6 #4): sin esperarlo y fuera de `running`, para que una tanda lenta no retrase a las ventas;
+    // tiene su propia bandera (una vuelta a la vez).
+    void this.dependencies.barrerLlegadas().catch(error => logger.error('Arrival stamp sweep failed', { error }))
     if (this.running) return { scanned: 0, applied: 0, failed: 0, skipped: 1 }
     this.running = true
     try {
