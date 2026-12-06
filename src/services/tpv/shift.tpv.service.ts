@@ -21,8 +21,14 @@ import {
   type NormalizedCashReconciliationRequest,
 } from '../shared/cashReconciliation.service'
 import { SHIFT_CLOSE_STALE_MS } from './shiftCloseClaim.constants'
-import { abrirTurnoDeCaja, cajaDeLaFila, cerrarTurnoDeCaja, esperadoDelCajonAbierto } from '../shared/turnoDeCaja'
-import type { TpvOpeningOperation } from '../shared/turnoDeCaja'
+import {
+  abrirTurnoDeCaja,
+  cajaDeLaFila,
+  cerrarTurnoDeCaja,
+  esperadoDeLaGavetaFirmada,
+  esperadoDelCajonAbierto,
+} from '../shared/turnoDeCaja'
+import type { GavetaYaFirmada, TpvOpeningOperation } from '../shared/turnoDeCaja'
 import { olvidarCajasAbiertas } from '../shared/cajasAbiertasEnMemoria'
 import { asegurarLaLiga } from '../shared/parejaDeCierre'
 import { lockShiftLifecycleForVenue } from '../shared/shiftLifecycleLock'
@@ -1291,6 +1297,8 @@ export interface ShiftCloseRequestContext {
    *     gaveta que se cerró sola.
    */
   cerrandoDesdeElCajon?: { sessionId: string; esperado: Decimal | null }
+  /** Interno (ronda 6): este intento ya le entregó el turno a la gaveta firmada por otro; no se entrega dos veces. */
+  yaSeEntregoALaGaveta?: true
 }
 
 export interface ShiftCloseExecutionResult {
@@ -2416,19 +2424,17 @@ async function closeShiftUsingRequest(
       })
       if (operation ? owner?.id !== operation.id : owner) throw shiftCloseInProgress()
 
-      const cajon: { sessionId: string; esperado: Decimal | null; conteo?: Decimal } | null = context.cerrandoDesdeElCajon
-        ? { sessionId: context.cerrandoDesdeElCajon.sessionId, esperado: context.cerrandoDesdeElCajon.esperado }
+      const cierraLaGaveta = !context.cerrandoDesdeElCajon
+      // Desde la gaveta: su firma releída bajo su candado (Codex vc-codigo-r5 #1, `esperadoDeLaGavetaFirmada`). Desde la TPV: si la
+      // gaveta de este turno ya la firmó otro, `esperadoDelCajonAbierto` lanza `GavetaYaFirmada` y esta TPV no firma (ver el `catch`).
+      const cajon = context.cerrandoDesdeElCajon
+        ? {
+            sessionId: context.cerrandoDesdeElCajon.sessionId,
+            esperado:
+              (await esperadoDeLaGavetaFirmada(tx, venueId, context.cerrandoDesdeElCajon.sessionId)) ??
+              context.cerrandoDesdeElCajon.esperado,
+          }
         : await esperadoDelCajonAbierto(venueId, shiftId, claimedAt, tx)
-      // 🔴 Codex vc-codigo-r4 #1: QUIEN GANA EL CANDADO DE LA GAVETA FIRMA; EL OTRO NO INVENTA OTRA CIFRA. Si la gaveta de este turno ya
-      // la cerró con conteo otro aparato (el POS, entre nuestro reclamo y esta firma), `esperadoDelCajonAbierto` devuelve SU firma
-      // (`conteo`). Recalcular desde el fondo firmaría otra diferencia para el mismo dinero ($500 − retiro de $50 contados $450: la gaveta
-      // $0 y el turno −$50). El turno copia la firma de la gaveta (su esperado y su conteo), como el cierre que llega desde la gaveta, y
-      // la TPV recibe CONFLICT: su conteo no se aplicó.
-      const firmadaPorLaGaveta = cajon?.conteo ? { sessionId: cajon.sessionId, conteo: cajon.conteo } : null
-      const efectiva: EffectiveCloseRequest = firmadaPorLaGaveta
-        ? { source: 'NEW', action: 'COUNTED', outcome: 'APPLIED', countedCash: firmadaPorLaGaveta.conteo }
-        : request
-      const cierraLaGaveta = !context.cerrandoDesdeElCajon && !firmadaPorLaGaveta
 
       // La gaveta queda ligada a su turno: la reposición tardía sólo re-firma el turno de una gaveta que diga su `shiftId`, y el
       // barrido de parejas sólo repara lo que está ligado. Va en esta transacción; si otra gaveta se liga a este turno en el mismo
@@ -2437,17 +2443,17 @@ async function closeShiftUsingRequest(
       if (cajon && cierraLaGaveta) await asegurarLaLiga(tx, venueId, shiftId, cajon.sessionId)
 
       const expectedCash = cajon?.esperado ?? new Decimal(shift.startingCash || 0).add(cashInDrawer)
-      let outcome: CashReconciliationOutcome = efectiva.outcome
-      let ignoreReason = efectiva.ignoreReason ?? efectiva.reason
+      let outcome: CashReconciliationOutcome = request.outcome
+      let ignoreReason = request.ignoreReason ?? request.reason
       let endingCash = cashInDrawer
       let cashDeclared: Decimal | null = null
       let cashDifference: Decimal | null = null
       let calculatedDifference: Decimal | null = null
 
-      if (efectiva.source === 'NEW' && efectiva.action === 'COUNTED' && efectiva.countedCash && outcome === 'APPLIED') {
-        const calculation = calculateCashReconciliationFromExpected(efectiva.countedCash, expectedCash)
-        endingCash = new Decimal(efectiva.countedCash)
-        cashDeclared = new Decimal(efectiva.countedCash)
+      if (request.source === 'NEW' && request.action === 'COUNTED' && request.countedCash && outcome === 'APPLIED') {
+        const calculation = calculateCashReconciliationFromExpected(request.countedCash, expectedCash)
+        endingCash = new Decimal(request.countedCash)
+        cashDeclared = new Decimal(request.countedCash)
         calculatedDifference = new Decimal(calculation.difference)
 
         if (calculation.fitsDifferenceColumn) {
@@ -2456,7 +2462,7 @@ async function closeShiftUsingRequest(
           outcome = 'IGNORED_OVERFLOW'
           ignoreReason = 'cash difference exceeds Decimal(10,2)'
         }
-      } else if (efectiva.source === 'LEGACY' && request.legacyCloseData) {
+      } else if (request.source === 'LEGACY' && request.legacyCloseData) {
         const legacyCash = new Decimal(request.legacyCloseData.cashDeclared ?? 0)
         endingCash = request.legacyCloseData.cashDeclared ? new Decimal(shift.startingCash || 0).add(legacyCash) : alCajonSinPropina
         cashDeclared = request.legacyCloseData.cashDeclared ? legacyCash : null
@@ -2520,12 +2526,7 @@ async function closeShiftUsingRequest(
         ...(declaradoComprobado === null ? {} : { declaredStaffIdVerified: declaradoComprobado }),
         ...(quienCerro !== (context.actorStaffId ?? null) ? { deliveredByStaffId: context.actorStaffId } : {}),
       }
-      if (efectiva.countedCash) auditData.countedCash = moneyString(new Decimal(efectiva.countedCash))
-      if (firmadaPorLaGaveta) {
-        // La firma es la de la gaveta; lo que contó la TPV queda en la bitácora, sin aplicar.
-        auditData.firmadoPorLaGaveta = firmadaPorLaGaveta.sessionId
-        if (request.countedCash) auditData.submittedCountedCash = moneyString(new Decimal(request.countedCash))
-      }
+      if (request.countedCash) auditData.countedCash = moneyString(new Decimal(request.countedCash))
       if (cashDifference) auditData.cashDifference = moneyString(cashDifference)
       if (outcome === 'IGNORED_OVERFLOW' && calculatedDifference) {
         auditData.calculatedDifference = moneyString(calculatedDifference)
@@ -2536,19 +2537,12 @@ async function closeShiftUsingRequest(
           legacy.cashDeclared != null ? new Decimal(legacy.cashDeclared).sub(alCajonSinPropina).toNumber() : undefined
       }
 
-      // Con llave y la firma de la gaveta, la respuesta es la de siempre cuando otro cerró primero (`recordCloseConflict`): CONFLICT y
-      // el conteo de la TPV sin aplicar. Sin llave (TPV vieja), lo firmado: no conoce CONFLICT.
-      const conflicto = !!firmadaPorLaGaveta && !!operationRow
-      const reconciliation: CashReconciliationResult = { outcome: conflicto ? 'CONFLICT' : outcome }
-      if (!conflicto && efectiva.source === 'NEW' && efectiva.action === 'COUNTED' && efectiva.countedCash)
-        reconciliation.countedCash = moneyString(new Decimal(efectiva.countedCash))
-      if (!conflicto && outcome === 'APPLIED' && cashDifference) reconciliation.cashDifference = moneyString(cashDifference)
+      const reconciliation: CashReconciliationResult = { outcome }
+      if (request.source === 'NEW' && request.action === 'COUNTED' && request.countedCash)
+        reconciliation.countedCash = moneyString(new Decimal(request.countedCash))
+      if (outcome === 'APPLIED' && cashDifference) reconciliation.cashDifference = moneyString(cashDifference)
       const operationResult = operationRow
-        ? closeOperationResult(
-            operationRow,
-            conflicto ? 'CONFLICT' : 'APPLIED',
-            !conflicto && outcome === 'APPLIED' && cashDeclared !== null,
-          )
+        ? closeOperationResult(operationRow, 'APPLIED', outcome === 'APPLIED' && cashDeclared !== null)
         : undefined
       const finalized = await tx.shift.updateMany({
         where: {
@@ -2599,7 +2593,7 @@ async function closeShiftUsingRequest(
             resultJson: { path: ['claimedAt'], equals: claimedAt.toISOString() },
           },
           data: {
-            state: conflicto ? 'CONFLICT' : 'APPLIED',
+            state: 'APPLIED',
             actorStaffId: context.actorStaffId!,
             resultJson: JSON.parse(JSON.stringify({ shift: closedShift, reconciliation, operation: operationResult })),
           },
@@ -2697,8 +2691,54 @@ async function closeShiftUsingRequest(
     return { shift: updatedShift, reconciliation }
   } catch (error) {
     await releaseShiftCloseClaim(venueId, shiftId, claimedAt, operation)
+    // Por nombre y no por `instanceof`: varias pruebas simulan `turnoDeCaja` entero.
+    if (error instanceof Error && error.name === 'GavetaYaFirmada') {
+      if (context.yaSeEntregoALaGaveta) throw shiftCloseInProgress()
+      return entregarElTurnoALaGaveta(venueId, shiftId, (error as GavetaYaFirmada).sessionId, request, context, operation)
+    }
     throw error
   }
+}
+
+/**
+ * 🔴 Ronda 6 (founder, dirección B: «sólo firma el primero que empezó a cerrar»). La CAJERA cerró la gaveta en el POS ($450 contados)
+ * antes de que esta TPV reclamara el turno, y el turno quedó abierto porque la TPV lo reclamó entre los dos commits del POS. Esta TPV
+ * no firma ni copia esa firma con su nombre (Codex vc-codigo-r5 #2):
+ *
+ *   1. el turno lo cierra la otra mitad del gesto de quien SÍ firmó (`cerrarTurnoDeCaja` desde la gaveta, el mismo camino que el POS y
+ *      el barrido de parejas): su conteo, su esperado releído bajo el candado de la gaveta y su nombre;
+ *   2. y este cierre se vuelve a pedir: encuentra el turno cerrado y responde lo de siempre cuando otro cerró primero
+ *      (`recordCloseConflict`: CONFLICT, su conteo sin aplicar, guardado con su llave; sin llave, el «ya se cerró» de siempre).
+ *
+ * Si el turno no quedó cerrado (otro lo reclamó en medio), el segundo intento no vuelve a entregar: 409 «en curso» y la TPV reintenta
+ * con su llave; el barrido de parejas cierra el turno en el siguiente minuto.
+ */
+async function entregarElTurnoALaGaveta(
+  venueId: string,
+  shiftId: string,
+  sessionId: string,
+  request: EffectiveCloseRequest,
+  context: ShiftCloseRequestContext,
+  operation?: PreparedCloseOperation,
+): Promise<ShiftCloseExecutionResult> {
+  const g = await prisma.cashDrawerSession.findFirst({
+    where: { id: sessionId, venueId },
+    select: { actualAmount: true, overShort: true, closedByStaffId: true, closedByName: true },
+  })
+  if (g?.actualAmount != null) {
+    await cerrarTurnoDeCaja({
+      venueId,
+      staffId: g.closedByStaffId,
+      staffName: g.closedByName,
+      source: 'CAJA_MOVIL',
+      yaCerrado: { cashDrawerSessionId: sessionId },
+      // Sólo ESTE turno: si la caja ya tiene otro abierto, no se le firma este conteo.
+      shiftIdDeLaGaveta: shiftId,
+      conteo: g.actualAmount,
+      esperadoDelCajon: g.overShort != null ? g.actualAmount.sub(g.overShort) : null,
+    })
+  }
+  return closeShiftUsingRequest(venueId, shiftId, request, { ...context, yaSeEntregoALaGaveta: true }, operation)
 }
 
 /**

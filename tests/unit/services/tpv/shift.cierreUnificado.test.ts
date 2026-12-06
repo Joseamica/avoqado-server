@@ -57,6 +57,8 @@ jest.mock('@/services/shared/turnoDeCaja', () => ({
   abrirTurnoDeCaja: jest.fn(),
   cerrarTurnoDeCaja: jest.fn(),
   esperadoDelCajonAbierto: jest.fn(),
+  // Ronda 6: el cierre desde la gaveta relee su corte firmado; sin respuesta (undefined) usa el esperado que le pasó la gaveta.
+  esperadoDeLaGavetaFirmada: jest.fn(),
 }))
 jest.mock('@/services/shared/parejaDeCierre', () => ({ __esModule: true, asegurarLaLiga: jest.fn() }))
 

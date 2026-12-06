@@ -1005,6 +1005,17 @@ export async function closeSession(params: CloseSessionParams) {
       // Task 7 (barrido antes de cada firma, vc-r3 #2): `FOR UPDATE` de la caja abierta → lo cobrado antes de abrir → CAS. Si el CAS
       // pierde, la transacción entera (barrido incluido) se descarta; si gana, «Debe haber» ya lo incluye.
       await adoptarAntesDeFirmar(tx, venueId, session.id)
+      // 🔴 Ronda 6 (founder, dirección B: «sólo firma el primero que empezó a cerrar»). Si la TPV (u otro cierre del turno) ya reclamó el
+      // turno de esta gaveta, ese cierre es el dueño: firma él, con su conteo y su nombre, y cierra esta gaveta. Este conteo no se guarda:
+      // el mismo 409 `CAJA_YA_CERRADA` que cuando otro aparato ya la cerró (la tablet: «Tu conteo no se guardó»). Si ese cierre falla y
+      // suelta el turno, este cierre vuelve a pasar con la misma llave. Sin llave (apps viejas), el 404 que ya entienden.
+      const turnoDeLaGaveta = session.shiftId ?? turnoParaLigar
+      if (turnoDeLaGaveta && (await tx.shift.count({ where: { id: turnoDeLaGaveta, venueId, status: 'CLOSING', endTime: null } }))) {
+        if (!conLlave) throw new NotFoundError('No hay una caja abierta')
+        throw new ConflictError('Esta caja ya la está cerrando otro aparato', 'CAJA_YA_CERRADA', {
+          corte: { sessionId: session.id, closedAt: null, cierreAutomatico: false },
+        })
+      }
       const closedAt = new Date()
       const won = await tx.cashDrawerSession.updateMany({
         where: { id: session.id, venueId, status: 'OPEN' },

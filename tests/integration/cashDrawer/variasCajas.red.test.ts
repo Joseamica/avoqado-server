@@ -33,6 +33,7 @@ import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import cuid from 'cuid'
 import * as shiftLifecycleLock from '@/services/shared/shiftLifecycleLock'
 import { abrirTurnoDeCaja, cerrarTurnoDeCaja, esperadoDelCajonAbierto } from '@/services/shared/turnoDeCaja'
+import * as turnoDeCaja from '@/services/shared/turnoDeCaja'
 import { closeShiftForVenueWithResult } from '@/services/tpv/shift.tpv.service'
 import * as cashDrawerPosting from '@/services/shared/cashDrawerPosting'
 import { adoptarLoDeAntesDeAbrir, efectivoAntesDeAbrir, notaAntesDeAbrir } from '@/services/shared/cashDrawerPosting'
@@ -622,22 +623,30 @@ describe('varias cajas · la TPV firma con una sola lectura (Codex vc-r3-final #
   })
 })
 
-// Codex vc-codigo-r4 #1: la TPV reclama el cierre del turno y, antes de que firme, la CAJERA cierra la MISMA gaveta en el POS. Quien gana
-// el candado de la gaveta firma; el otro no inventa otra cifra: el turno copia la firma de la gaveta (su esperado y su conteo) y la TPV
-// recibe CONFLICT («otra operación cerró esta caja; tu conteo se conserva sin aplicar»), lo mismo en el reintento con la misma llave.
-describe('varias cajas · la TPV y el POS cierran la misma caja a la vez (Codex vc-codigo-r4 #1)', () => {
+// Ronda 6 (founder, dirección B: «sólo firma el primero que empezó a cerrar»; Codex vc-codigo-r4 #1, vc-codigo-r5 #1 y #2). La TPV del
+// GERENTE y el POS de la CAJERA cierran la misma caja a la vez. Quien empezó primero firma, con su conteo, su esperado y su nombre, en la
+// gaveta y en el turno; el otro recibe «ya la cerró otro aparato; tu conteo no se guardó» (409 `CAJA_YA_CERRADA` en el POS, CONFLICT con
+// `countApplied=false` en la TPV), lo mismo en el reintento con su llave.
+describe('varias cajas · la TPV y el POS cierran la misma caja: sólo firma el primero (ronda 6)', () => {
   afterEach(() => jest.restoreAllMocks())
   const contexto = <T>(fn: () => Promise<T>) =>
     runWithContext({ correlationId: randomUUID(), source: 'http', entrypoint: 'POST /api/v1/prueba' }, fn)
   const PRINCIPAL: Caja = { tipo: 'PRINCIPAL' }
+  const conciliador = () => new CashDrawerReconcilerJob({ cron: { start: () => undefined, stop: () => undefined }, now: () => hace(-10) })
 
-  /** Caja principal con $500 y un retiro de $50 (esperado $450); una TPV con su llave de cierre. */
+  /** Caja principal con $500 y un retiro de $50 (esperado $450); la CAJERA cierra en el POS y el GERENTE en una TPV con su llave. */
   async function conRetiro() {
     const n = await negocio()
     await n.abrir(PRINCIPAL, 500)
     const s = await sesionAbierta(n.venueId, null)
     await payOut({ venueId: n.venueId, staffId: n.staffId, staffName: 'Caja', amount: 50, sessionId: s.id })
     expect(await esperado(s.id)).toBe(450)
+    const gerente = (
+      await prisma.staff.create({
+        data: { email: `gerente-${randomUUID()}@staff.test`, firstName: 'Gerente', lastName: 'Red', active: true },
+      })
+    ).id
+    await prisma.staffVenue.create({ data: { venueId: n.venueId, staffId: gerente, role: StaffRole.MANAGER } })
     const serial = `AVQD-${randomUUID().slice(0, 8)}`
     await prisma.terminal.create({ data: { venueId: n.venueId, serialNumber: serial, name: 'TPV', type: 'TPV_ANDROID', status: 'ACTIVE' } })
     await prisma.venueSettings.update({ where: { venueId: n.venueId }, data: { cashReconciliationEnabled: true } })
@@ -650,82 +659,181 @@ describe('varias cajas · la TPV y el POS cierran la misma caja a la vez (Codex 
           s.shiftId!,
           { cashReconciliationAction: 'COUNTED', countedCash: contado },
           {
-            actorStaffId: n.staffId,
-            operation: {
-              operationId,
-              terminalSerial: serial,
-              closedAtLocal,
-              isOfflineReplay: false,
-              cashDrawerSessionId: s.id,
-            },
+            actorStaffId: gerente,
+            operation: { operationId, terminalSerial: serial, closedAtLocal, isOfflineReplay: false, cashDrawerSessionId: s.id },
           },
         ),
       )
     const cerrarEnElPos = (contado: number, localId: string) =>
       closeSession({ venueId: n.venueId, staffId: n.staffId, staffName: 'Caja', actualAmount: contado, sessionId: s.id, localId })
-    return { n, s, cerrarEnLaTpv, cerrarEnElPos }
+    return { n, s, gerente, cerrarEnLaTpv, cerrarEnElPos }
   }
 
   async function lasDosFirmas(sessionId: string, shiftId: string) {
     const gaveta = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: sessionId } })
     const turno = await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })
     return {
-      gaveta: { status: gaveta.status, contado: gaveta.actualAmount?.toFixed(2), diferencia: gaveta.overShort?.toFixed(2) },
-      turno: { status: turno.status, contado: turno.cashDeclared?.toFixed(2), diferencia: turno.cashDifference?.toFixed(2) },
+      gaveta: {
+        status: gaveta.status,
+        contado: gaveta.actualAmount?.toFixed(2),
+        diferencia: gaveta.overShort?.toFixed(2),
+        quien: gaveta.closedByStaffId,
+      },
+      turno: {
+        status: turno.status,
+        contado: turno.cashDeclared?.toFixed(2),
+        diferencia: turno.cashDifference?.toFixed(2),
+        quien: turno.closedById,
+      },
     }
   }
 
-  it('$500 − retiro de $50: GERENTE confirma $450 en la TPV, la CAJERA cierra $450 en el POS antes de que la TPV firme → $0 en las dos firmas; el reintento de cada uno dice lo mismo', async () => {
-    const { s, cerrarEnLaTpv, cerrarEnElPos } = await conRetiro()
+  /** El POS cierra la gaveta y, ENTRE sus dos commits (gaveta → turno), corre `enMedio` (la TPV reclama el turno). */
+  function entreLosDosCommitsDelPos(enMedio: () => Promise<unknown>, alEntregar?: () => Promise<unknown>) {
+    const real = turnoDeCaja.cerrarTurnoDeCaja
+    let llamada = 0
+    jest.spyOn(turnoDeCaja, 'cerrarTurnoDeCaja').mockImplementation(async p => {
+      // 1ª: la mitad del turno del POS. 2ª: la entrega de la TPV a la gaveta firmada (ocurre DENTRO de la 1ª: cada una con su número).
+      const esta = ++llamada
+      if (esta === 1) await enMedio()
+      if (esta === 2 && alEntregar) await alEntregar()
+      return real(p)
+    })
+    return () => llamada
+  }
+
+  it('TPV primero: el GERENTE confirma $440 y la CAJERA manda $450 con el turno ya reclamado → el POS recibe 409 y no firma; la TPV firma $440 (−$10) con su nombre en las dos; cada reintento dice lo mismo', async () => {
+    const { s, gerente, cerrarEnLaTpv, cerrarEnElPos } = await conRetiro()
     const llaveDelPos = randomUUID()
-    let delPos: Awaited<ReturnType<typeof closeSession>> | undefined
-    // El POS cierra la gaveta con el turno ya reclamado por la TPV (CLOSING), justo antes de que la TPV firme.
+    let delPos: unknown
     alFirmar(s.shiftId!, async () => {
-      delPos = await cerrarEnElPos(450, llaveDelPos)
+      delPos = await cerrarEnElPos(450, llaveDelPos).catch(e => e)
     })
 
     const llaveDeLaTpv = cuid()
-    const primera = await cerrarEnLaTpv('450.00', llaveDeLaTpv)
-    const reintento = await cerrarEnLaTpv('450.00', llaveDeLaTpv)
+    const primera = await cerrarEnLaTpv('440.00', llaveDeLaTpv)
+    const reintento = await cerrarEnLaTpv('440.00', llaveDeLaTpv)
 
-    expect(delPos?.status).toBe('CLOSED')
+    expect(delPos).toMatchObject({ statusCode: 409, code: 'CAJA_YA_CERRADA' })
     expect(await lasDosFirmas(s.id, s.shiftId!)).toEqual({
-      gaveta: { status: 'CLOSED', contado: '450.00', diferencia: '0.00' },
-      turno: { status: 'CLOSED', contado: '450.00', diferencia: '0.00' },
+      gaveta: { status: 'CLOSED', contado: '440.00', diferencia: '-10.00', quien: gerente },
+      turno: { status: 'CLOSED', contado: '440.00', diferencia: '-10.00', quien: gerente },
     })
-    // La TPV no firmó: otra operación cerró la caja.
-    expect(primera.operation?.state).toBe('CONFLICT')
-    expect(primera.operation?.countApplied).toBe(false)
-    expect(primera.operation?.submittedCountedCash).toBe('450.00')
-    expect(primera.reconciliation.outcome).toBe('CONFLICT')
+    expect(primera.operation?.state).toBe('APPLIED')
+    expect(primera.reconciliation.cashDifference).toBe('-10.00')
     expect(reintento.operation).toEqual(primera.operation)
     expect(reintento.reconciliation).toEqual(primera.reconciliation)
-    // El reintento del POS con su llave: el turno ya está cerrado, no se queda esperando.
-    expect(await cerrarEnElPos(450, llaveDelPos)).toMatchObject({ sessionId: s.id, status: 'CLOSED', reintento: true })
+    // El reintento del POS con su llave: el mismo «ya la cerró otro aparato», nunca su $450.
+    await expect(cerrarEnElPos(450, llaveDelPos)).rejects.toMatchObject({ statusCode: 409, code: 'CAJA_YA_CERRADA' })
+    expect(await esperado(s.id)).toBe(450)
   })
 
-  it('el POS cierra la gaveta mientras la TPV ya la buscó y aún no la aparta: la TPV contó $440 y la CAJERA $450 → las dos firmas dicen $450 y $0', async () => {
-    const { s, cerrarEnLaTpv, cerrarEnElPos } = await conRetiro()
-    // Entre la búsqueda de la gaveta abierta y su candado (`FOR UPDATE`) dentro de la transacción de la firma de la TPV.
+  it('TPV primero, con la TPV ya buscando la gaveta y antes de apartarla: el POS con $450 recibe 409; la TPV firma sus $440', async () => {
+    const { s, gerente, cerrarEnLaTpv, cerrarEnElPos } = await conRetiro()
     const real = cashDrawerPosting.adoptarAntesDeFirmar
-    let hecho = false
+    let delPos: unknown
+    let entro = false
     jest.spyOn(cashDrawerPosting, 'adoptarAntesDeFirmar').mockImplementation(async (tx, venueId, sessionId) => {
-      if (!hecho && (await prisma.shift.findUnique({ where: { id: s.shiftId! }, select: { status: true } }))?.status === 'CLOSING') {
-        hecho = true
-        await cerrarEnElPos(450, randomUUID())
+      // Una sola vez: el cierre del POS también pasa por aquí (con la marca puesta antes, va directo al real).
+      if (!entro && (await prisma.shift.findUnique({ where: { id: s.shiftId! }, select: { status: true } }))?.status === 'CLOSING') {
+        entro = true
+        delPos = await cerrarEnElPos(450, randomUUID()).catch(e => e)
       }
       return real(tx, venueId, sessionId)
     })
 
     const primera = await cerrarEnLaTpv('440.00', cuid())
 
-    expect(hecho).toBe(true)
+    expect(delPos).toMatchObject({ statusCode: 409, code: 'CAJA_YA_CERRADA' })
+    expect(primera.operation?.state).toBe('APPLIED')
     expect(await lasDosFirmas(s.id, s.shiftId!)).toEqual({
-      gaveta: { status: 'CLOSED', contado: '450.00', diferencia: '0.00' },
-      turno: { status: 'CLOSED', contado: '450.00', diferencia: '0.00' },
+      gaveta: { status: 'CLOSED', contado: '440.00', diferencia: '-10.00', quien: gerente },
+      turno: { status: 'CLOSED', contado: '440.00', diferencia: '-10.00', quien: gerente },
     })
-    expect(primera.operation?.state).toBe('CONFLICT')
-    expect(primera.operation?.submittedCountedCash).toBe('440.00')
+  })
+
+  it('TPV primero, pero la TPV falla y suelta el turno: el reintento del POS con su llave cierra $450 ($0) a nombre de la CAJERA; el de la TPV recibe CONFLICT', async () => {
+    const { n, s, cerrarEnLaTpv, cerrarEnElPos } = await conRetiro()
+    const llaveDelPos = randomUUID()
+    let delPos: unknown
+    alFirmar(s.shiftId!, async () => {
+      delPos = await cerrarEnElPos(450, llaveDelPos).catch(e => e)
+      throw new Error('la TPV se cae a media firma')
+    })
+    const llaveDeLaTpv = cuid()
+    await expect(cerrarEnLaTpv('440.00', llaveDeLaTpv)).rejects.toThrow('la TPV se cae a media firma')
+    expect(delPos).toMatchObject({ statusCode: 409, code: 'CAJA_YA_CERRADA' })
+    expect((await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId! } })).status).toBe('OPEN')
+
+    expect(await cerrarEnElPos(450, llaveDelPos)).toMatchObject({ status: 'CLOSED' })
+    const tpv = await cerrarEnLaTpv('440.00', llaveDeLaTpv)
+
+    expect(await lasDosFirmas(s.id, s.shiftId!)).toEqual({
+      gaveta: { status: 'CLOSED', contado: '450.00', diferencia: '0.00', quien: n.staffId },
+      turno: { status: 'CLOSED', contado: '450.00', diferencia: '0.00', quien: n.staffId },
+    })
+    expect(tpv.operation).toMatchObject({ state: 'CONFLICT', countApplied: false, submittedCountedCash: '440.00' })
+  })
+
+  it('POS primero (Codex r5 #2): la CAJERA firma $450 y la TPV del GERENTE reclama entre los dos commits del POS con $440 → CONFLICT; el turno dice $450, $0 y el nombre y la hora de la CAJERA; cada reintento dice lo mismo', async () => {
+    const { n, s, cerrarEnLaTpv, cerrarEnElPos } = await conRetiro()
+    const llaveDeLaTpv = cuid()
+    let primera: Awaited<ReturnType<typeof cerrarEnLaTpv>> | undefined
+    const llamadas = entreLosDosCommitsDelPos(async () => {
+      primera = await cerrarEnLaTpv('440.00', llaveDeLaTpv)
+    })
+    const llaveDelPos = randomUUID()
+
+    expect(await cerrarEnElPos(450, llaveDelPos)).toMatchObject({ status: 'CLOSED' })
+
+    expect(llamadas()).toBe(2)
+    expect(await lasDosFirmas(s.id, s.shiftId!)).toEqual({
+      gaveta: { status: 'CLOSED', contado: '450.00', diferencia: '0.00', quien: n.staffId },
+      turno: { status: 'CLOSED', contado: '450.00', diferencia: '0.00', quien: n.staffId },
+    })
+    const gaveta = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })
+    const turno = await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId! } })
+    // La hora es la del cierre del POS (como cuando el POS cierra solo), nunca la del reclamo de la TPV, que fue antes.
+    expect(turno.endTime!.getTime()).toBeGreaterThanOrEqual(gaveta.closedAt!.getTime())
+    expect(primera?.operation).toMatchObject({ state: 'CONFLICT', countApplied: false, submittedCountedCash: '440.00' })
+    expect(primera?.reconciliation.outcome).toBe('CONFLICT')
+    const reintento = await cerrarEnLaTpv('440.00', llaveDeLaTpv)
+    expect(reintento.operation).toEqual(primera?.operation)
+    expect(reintento.reconciliation).toEqual(primera?.reconciliation)
+    expect(await cerrarEnElPos(450, llaveDelPos)).toMatchObject({ sessionId: s.id, status: 'CLOSED', reintento: true })
+  })
+
+  it('POS primero (Codex r5 #1): $500 − $50; la CAJERA cierra $530 y un cobro de $80 sin su movimiento (llegó antes del cierre, se guardó después del barrido) deja la gaveta en +$80; el conciliador lo repone mientras el turno se cierra desde la gaveta → $0 en las dos, nunca «sobrante $80»', async () => {
+    const { n, s, cerrarEnLaTpv, cerrarEnElPos } = await conRetiro()
+    let primera: Awaited<ReturnType<typeof cerrarEnLaTpv>> | undefined
+    let repuesto: Awaited<ReturnType<ReturnType<typeof conciliador>['runNow']>> | undefined
+    let alEntregar: string | undefined
+    entreLosDosCommitsDelPos(
+      async () => {
+        // La gaveta ya firmó $530 contra $450 esperados; el cobro de $80 llega a la base con su hora de llegada antes del cierre.
+        const { closedAt } = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id }, select: { closedAt: true } })
+        await n.cobro(80, null, new Date(closedAt!.getTime() - 1), null)
+        primera = await cerrarEnLaTpv('530.00', cuid())
+      },
+      // Después de leer la firma de la gaveta (+$80) y antes de que el turno la firme.
+      async () => {
+        alEntregar = (
+          await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id }, select: { overShort: true } })
+        ).overShort?.toFixed(2)
+        repuesto = await conciliador().runNow()
+      },
+    )
+
+    await cerrarEnElPos(530, randomUUID())
+
+    expect(alEntregar).toBe('80.00')
+    expect(repuesto).toMatchObject({ reposted: 1, errors: 0 })
+    expect(await esperado(s.id)).toBe(530)
+    expect(await lasDosFirmas(s.id, s.shiftId!)).toEqual({
+      gaveta: { status: 'CLOSED', contado: '530.00', diferencia: '0.00', quien: n.staffId },
+      turno: { status: 'CLOSED', contado: '530.00', diferencia: '0.00', quien: n.staffId },
+    })
+    expect(primera?.operation).toMatchObject({ state: 'CONFLICT', countApplied: false })
   })
 })
 

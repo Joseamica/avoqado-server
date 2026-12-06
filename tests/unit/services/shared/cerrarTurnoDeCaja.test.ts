@@ -34,7 +34,7 @@ jest.mock('@/services/shared/cashDrawerPosting', () => ({
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { cerrarTurnoPorCierreDeCaja } from '@/services/tpv/shift.tpv.service'
-import { cerrarTurnoDeCaja, esperadoDelCajonAbierto } from '@/services/shared/turnoDeCaja'
+import { cerrarTurnoDeCaja, esperadoDelCajonAbierto, GavetaYaFirmada } from '@/services/shared/turnoDeCaja'
 import { Prisma } from '@prisma/client'
 
 const m = prisma as any
@@ -482,6 +482,41 @@ describe('esperadoDelCajonAbierto — la gaveta es la que conoce los movimientos
     expect(adoptarAntesDeFirmar.mock.invocationCallOrder[0]).toBeLessThan(m.cashDrawerSession.findFirst.mock.invocationCallOrder[1])
   })
 
+  // Ronda 6 (dirección B): sólo firma el primero que empezó a cerrar. Si el POS ya firmó la gaveta con su conteo, la TPV no saca cifra.
+  it('🔴 la gaveta la firmó el POS entre la búsqueda y el candado: lanza GavetaYaFirmada, sin cifra', async () => {
+    m.cashDrawerSession.findFirst.mockResolvedValueOnce({ id: CAJA }).mockResolvedValueOnce({
+      status: 'CLOSED',
+      actualAmount: new Prisma.Decimal(450),
+      startingAmount: new Prisma.Decimal(500),
+      events: [],
+    })
+
+    const r = esperadoDelCajonAbierto(VENUE, TURNO, AHORA, m)
+
+    await expect(r).rejects.toBeInstanceOf(GavetaYaFirmada)
+    await expect(r).rejects.toMatchObject({ sessionId: CAJA })
+  })
+
+  it('🔴 ya no hay gaveta abierta pero la de ESTE turno está firmada: lanza GavetaYaFirmada', async () => {
+    m.cashDrawerSession.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: CAJA })
+
+    await expect(esperadoDelCajonAbierto(VENUE, TURNO, AHORA, m)).rejects.toMatchObject({ name: 'GavetaYaFirmada', sessionId: CAJA })
+    expect(m.cashDrawerSession.findFirst.mock.calls[1][0].where).toEqual({
+      venueId: VENUE,
+      shiftId: TURNO,
+      status: 'CLOSED',
+      actualAmount: { not: null },
+    })
+  })
+
+  it('la cerró el sistema SIN conteo entre la búsqueda y el candado: no es una firma, devuelve null', async () => {
+    m.cashDrawerSession.findFirst
+      .mockResolvedValueOnce({ id: CAJA })
+      .mockResolvedValueOnce({ status: 'CLOSED', actualAmount: null, startingAmount: new Prisma.Decimal(500), events: [] })
+
+    expect(await esperadoDelCajonAbierto(VENUE, TURNO, AHORA, m)).toBeNull()
+  })
+
   it('🔴 y busca con el MISMO filtro que el cierre: de este turno o de ninguno, abierta antes', async () => {
     conEventos([{ type: 'OPEN', amount: 100 }], 100)
 
@@ -491,40 +526,5 @@ describe('esperadoDelCajonAbierto — la gaveta es la que conoce los movimientos
     expect(where).toMatchObject({ venueId: VENUE, status: 'OPEN' })
     expect(where.openedAt).toEqual({ lte: AHORA })
     expect(where.OR).toEqual([{ shiftId: TURNO }, { shiftId: null }])
-  })
-
-  // Codex vc-codigo-r4 #1: quien gana el candado de la gaveta firma; el turno copia esa firma y no inventa otra cifra.
-  it('🔴 sin gaveta abierta y la de este turno ya cerrada por el POS ($450 contados, $0): devuelve SU firma, no null', async () => {
-    m.cashDrawerSession.findFirst
-      .mockResolvedValueOnce(null) // ninguna abierta
-      .mockResolvedValueOnce({ id: CAJA, actualAmount: new Prisma.Decimal(450), overShort: new Prisma.Decimal(0) })
-
-    const r = await esperadoDelCajonAbierto(VENUE, TURNO, AHORA)
-
-    expect(m.cashDrawerSession.findFirst.mock.calls[1][0].where).toEqual({ venueId: VENUE, shiftId: TURNO, status: 'CLOSED' })
-    expect(r?.sessionId).toBe(CAJA)
-    expect(r?.esperado.toFixed(2)).toBe('450.00')
-    expect(r?.conteo?.toFixed(2)).toBe('450.00')
-  })
-
-  it('🔴 la cerró el POS entre la búsqueda y el candado ($440 contados, −$10): la firma de esa gaveta, con su esperado de $450', async () => {
-    m.cashDrawerSession.findFirst.mockResolvedValueOnce({ id: CAJA }).mockResolvedValueOnce({
-      status: 'CLOSED',
-      startingAmount: new Prisma.Decimal(500),
-      actualAmount: new Prisma.Decimal(440),
-      overShort: new Prisma.Decimal(-10),
-      events: [],
-    })
-
-    const r = await esperadoDelCajonAbierto(VENUE, TURNO, AHORA)
-
-    expect(r?.esperado.toFixed(2)).toBe('450.00')
-    expect(r?.conteo?.toFixed(2)).toBe('440.00')
-  })
-
-  it('cerrada sin conteo: null, y el cierre se queda con la fórmula de siempre', async () => {
-    m.cashDrawerSession.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: CAJA, actualAmount: null, overShort: null })
-
-    expect(await esperadoDelCajonAbierto(VENUE, TURNO, AHORA)).toBeNull()
   })
 })
