@@ -1,0 +1,233 @@
+/**
+ * D7 (hz:ca384958:D7) — la venta con premio de sellos dice LO QUE FALTA COBRAR (`stampReward.amountDue`, pesos, sin propina), por la
+ * ruta REAL de `/mobile` (`POST /orders`: validadores, `checkPermission`, controlador y servicio) contra PostgreSQL REAL.
+ *
+ * El disparador: el SERVIDOR relee de la base el descuento de catálogo de cada renglón. Si el dueño lo cambió con la venta abierta, la
+ * caja estimó otro total; con el campo, la caja cobra lo del SERVIDOR (y avisa si sube). `Order.total` no sirve para eso: tras el canje
+ * sale SIN propina y sin canje sale CON ella. Sólo la identidad viene de cabeceras de prueba (`x-test-actor`).
+ *
+ * Correr (base desechable de la nube; nunca av-db-25):
+ *   cd /Users/amieva/Documents/Programming/Avoqado && AVQ_TREE=avoqado-server/.worktrees/d7-total-con-premio \
+ *     ./scripts/avq-verify.sh avoqado-server npx jest --selectProjects=integration --runInBand \
+ *     --runTestsByPath tests/integration/mobile/totalConPremio.http.integration.test.ts --ci
+ */
+import cuid = require('cuid')
+import type { NextFunction, Request, Response } from 'express'
+import { Prisma } from '@prisma/client'
+
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() },
+  broadcastTpvStatusUpdate: jest.fn(),
+}))
+jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
+  notifyCustomerPassUpdated: jest.fn().mockResolvedValue({ notified: 0 }),
+}))
+jest.mock('@/services/wallet/firstStampEmail.service', () => ({ sendFirstStampEmailIfDue: jest.fn() }))
+jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn().mockResolvedValue(undefined) }))
+jest.mock('@/services/access/basePlan.service', () => ({
+  ...jest.requireActual('@/services/access/basePlan.service'),
+  venueHasFeatureAccess: jest.fn().mockResolvedValue(true),
+}))
+jest.mock('@/services/mobile/avisoDeVentaSinRed', () => ({
+  ...jest.requireActual('@/services/mobile/avisoDeVentaSinRed'),
+  avisarVentaSinRed: jest.fn().mockResolvedValue(undefined),
+}))
+jest.mock('@/middlewares/authenticateToken.middleware', () => ({
+  authenticateTokenMiddleware: (req: Request, res: Response, next: NextFunction) => {
+    const actorId = req.get('x-test-actor')
+    if (!actorId) return res.status(401).json({ success: false, message: 'Autenticación requerida' })
+    Object.assign(req, { authContext: { userId: actorId, venueId: req.params.venueId, orgId: req.params.venueId, role: 'CASHIER' } })
+    next()
+  },
+}))
+jest.mock('@/middlewares/registerDevice.middleware', () => ({
+  registerDeviceMiddleware: (_req: Request, _res: Response, next: NextFunction) => next(),
+  capturarVenueDeLaRuta: (_req: Request, _res: Response, next: NextFunction) => next(),
+}))
+
+import prisma from '@/utils/prismaClient'
+import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
+
+require('express-async-errors')
+const express = require('express') as typeof import('express')
+const request = require('supertest') as typeof import('supertest')
+const mobileRouter = (require('@/routes/mobile.routes') as typeof import('@/routes/mobile.routes')).default
+const app = express()
+app.use(express.json())
+app.use('/api/v1/mobile', mobileRouter)
+app.use((error: { statusCode?: number; message?: string; code?: string }, _req: Request, res: Response, _next: NextFunction) => {
+  res.status(error.statusCode ?? 500).json({ success: false, message: error.message, code: error.code })
+})
+
+jest.setTimeout(120_000)
+
+const D = (v: number) => new Prisma.Decimal(v)
+const suffix = cuid()
+let organizationId: string
+let venueId: string
+let cajeraId: string
+let clienteId: string
+let cafeId: string
+let panId: string
+let panDelDia20: string
+let panDelDia5: string
+let ciclo = 0
+
+beforeAll(async () => {
+  organizationId = (await prisma.organization.create({ data: { name: `D7 ${suffix}`, email: `${suffix}@org.test`, phone: '5555555555' } }))
+    .id
+  venueId = (
+    await prisma.venue.create({ data: { organizationId, name: `D7 ${suffix}`, slug: `d7-${suffix}`, type: 'CAFE', seatCapExempt: true } })
+  ).id
+  cajeraId = (
+    await prisma.staff.create({ data: { email: `cajera-${suffix}@staff.test`, firstName: 'Cajera', lastName: 'D7', active: true } })
+  ).id
+  const set = await prisma.permissionSet.create({
+    data: { venueId, name: `D7 ${suffix}`, permissions: ['orders:create', 'discounts:apply'] },
+  })
+  await prisma.staffVenue.create({ data: { venueId, staffId: cajeraId, role: 'CASHIER', active: true, permissionSetId: set.id } })
+  clienteId = (await prisma.customer.create({ data: { venueId, firstName: 'Clienta', lastName: 'D7' } })).id
+  const categoryId = (await prisma.menuCategory.create({ data: { venueId, name: 'Barra', slug: `barra-${suffix}` } })).id
+  cafeId = (await prisma.product.create({ data: { venueId, categoryId, sku: cuid(), name: 'Café', type: 'REGULAR', price: D(45) } })).id
+  panId = (await prisma.product.create({ data: { venueId, categoryId, sku: cuid(), name: 'Pan', type: 'REGULAR', price: D(60) } })).id
+  // La caja estimó «Pan del día» en $10; en la base el dueño ya lo dejó en $20 (o en $5).
+  const descuento = async (pesos: number) =>
+    (
+      await prisma.discount.create({
+        data: { venueId, name: `Pan del día ${pesos}`, type: 'FIXED_AMOUNT', value: D(pesos), scope: 'ITEM', targetItemIds: [panId] },
+      })
+    ).id
+  panDelDia20 = await descuento(20)
+  panDelDia5 = await descuento(5)
+  for (const id of [organizationId, venueId, cajeraId, clienteId, cafeId, panId, panDelDia20, panDelDia5])
+    expect(id).toMatch(/^c[a-z0-9]{24}$/)
+})
+
+afterAll(async () => {
+  if (!venueId) return
+  await prisma.stampReward.updateMany({ where: { venueId }, data: { orderDiscountId: null } })
+  await prisma.stampReward.deleteMany({ where: { venueId } })
+  await prisma.stampCard.deleteMany({ where: { venueId } })
+  await limpiarNegocioDePrueba(venueId)
+})
+
+/** «Café gratis»: un premio ganado que regala EL CAFÉ ($45), pendiente en su propia cartilla. */
+async function cafeGratis(): Promise<string> {
+  const cartilla = await prisma.stampCard.create({
+    data: { customerId: clienteId, venueId, cycle: ++ciclo, stampsRequired: 5, stampsEarned: 5, completedAt: new Date() },
+  })
+  return (
+    await prisma.stampReward.create({
+      data: {
+        stampCardId: cartilla.id,
+        customerId: clienteId,
+        venueId,
+        rewardType: 'FREE_PRODUCT',
+        rewardValue: null,
+        rewardLabel: 'Café gratis',
+        parts: [{ tipo: 'PRODUCTO', productId: cafeId, nombre: 'Café' }],
+      },
+    })
+  ).id
+}
+
+/** Café $45 + pan $60 con «Pan del día», el premio, lo que la caja descontó por él (centavos) y $10 de propina. */
+const venta = (premio: string, descuentoDelPan: string, externalId: string, esperado = 4500) => ({
+  staffId: cajeraId,
+  customerId: clienteId,
+  source: 'AVOQADO_ANDROID',
+  orderType: 'TAKEOUT',
+  externalId,
+  tip: 1000,
+  items: [
+    { productId: cafeId, quantity: 1, externalId: cuid() },
+    { productId: panId, quantity: 1, externalId: cuid(), discountId: descuentoDelPan },
+  ],
+  stampRewardId: premio,
+  stampRewardAware: true,
+  stampRewardPartsAware: true,
+  stampRewardExpectedDiscount: esperado,
+})
+
+const crear = (cuerpo: Record<string, unknown>) =>
+  request(app).post(`/api/v1/mobile/venues/${venueId}/orders`).set({ 'x-test-actor': cajeraId }).send(cuerpo)
+
+describe('D7 · lo que falta cobrar de una venta con premio (HTTP + PostgreSQL real)', () => {
+  it('1. premio aplicado y el descuento del pan SUBIÓ a $20 en la base ⇒ amountDue 40 (la caja estimaba 50); total 40 y la propina en la fila', async () => {
+    const premio = await cafeGratis()
+    const res = await crear(venta(premio, panDelDia20, cuid()))
+
+    expect(res.status).toBe(201)
+    expect(res.body.order.stampReward).toMatchObject({ applied: true, discountAmount: 45, amountDue: 40 })
+    // `total` tras el canje sale SIN propina: coincide aquí con lo que falta sólo porque no hay abonos. La propina vive en la fila.
+    expect(Number(res.body.order.total)).toBe(40)
+    const fila = await prisma.order.findUniqueOrThrow({ where: { id: res.body.order.id }, select: { tipAmount: true } })
+    expect(Number(fila.tipAmount)).toBe(10)
+  })
+
+  it('2. premio NO aplicado (la caja esperaba $30, el SERVIDOR calcula $45) ⇒ amountDue 85 mientras total 95: por eso no se lee total', async () => {
+    const premio = await cafeGratis()
+    const res = await crear(venta(premio, panDelDia20, cuid(), 3000))
+
+    expect(res.status).toBe(201)
+    expect(res.body.order.stampReward).toMatchObject({ applied: false, code: 'STAMP_REWARD_AMOUNT_CHANGED', discount: 45, amountDue: 85 })
+    expect(res.body.order.stampReward.reason).toContain('$45.00')
+    expect(Number(res.body.order.total)).toBe(95)
+  })
+
+  it('3. caso MÁS: el descuento del pan BAJÓ a $5 en la base ⇒ amountDue 55', async () => {
+    const premio = await cafeGratis()
+    const res = await crear(venta(premio, panDelDia5, cuid()))
+
+    expect(res.status).toBe(201)
+    expect(res.body.order.stampReward).toMatchObject({ applied: true, discountAmount: 45, amountDue: 55 })
+  })
+
+  it('4 y 5. la misma llave otra vez ⇒ el mismo amountDue y un solo canje; con un abono de $0.50 (+$0.25 de propina) en medio ⇒ 39.5', async () => {
+    const premio = await cafeGratis()
+    const llave = cuid()
+    const primera = await crear(venta(premio, panDelDia20, llave))
+    expect(primera.status).toBe(201)
+
+    const segunda = await crear(venta(premio, panDelDia20, llave))
+    expect(segunda.status).toBe(201)
+    expect(segunda.body.order.id).toBe(primera.body.order.id)
+    expect(segunda.body.order.stampReward).toMatchObject({ applied: true, amountDue: 40 })
+    // Un solo canje: el premio quedó ligado a UNA fila de descuento y la venta no se descontó dos veces.
+    const canje = await prisma.stampReward.findUniqueOrThrow({ where: { id: premio }, select: { orderDiscountId: true } })
+    expect(canje.orderDiscountId).not.toBeNull()
+    const orden = await prisma.order.findUniqueOrThrow({ where: { id: primera.body.order.id }, select: { total: true } })
+    expect(Number(orden.total)).toBe(40)
+
+    // Un abono del panel entre el primer intento y el reintento: lo que falta lo resta (la propina del abono no).
+    await prisma.payment.create({
+      data: {
+        venueId,
+        orderId: primera.body.order.id,
+        idempotencyKey: cuid(),
+        type: 'REGULAR',
+        status: 'COMPLETED',
+        method: 'CASH',
+        amount: 0.5,
+        tipAmount: 0.25,
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: 0.5,
+      },
+    })
+    const tercera = await crear(venta(premio, panDelDia20, llave))
+    expect(tercera.status).toBe(201)
+    expect(tercera.body.order.stampReward).toMatchObject({ applied: true, amountDue: 39.5 })
+  })
+
+  it('6. sin premio ⇒ la respuesta no trae stampReward', async () => {
+    const sinPremio: Record<string, unknown> = venta('x', panDelDia20, cuid())
+    for (const llave of ['stampRewardId', 'stampRewardAware', 'stampRewardPartsAware', 'stampRewardExpectedDiscount'])
+      delete sinPremio[llave]
+    const res = await crear(sinPremio)
+
+    expect(res.status).toBe(201)
+    expect(res.body.order.stampReward).toBeUndefined()
+  })
+})

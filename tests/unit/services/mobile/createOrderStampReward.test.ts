@@ -546,6 +546,12 @@ describe('D7 · lo que falta cobrar de una venta con premio (hz:ca384958:D7)', (
     expect(await faltaDeLaVenta('v1', 'o1')).toBeUndefined()
   })
 
+  it('🔴 Codex r4 #8: si la lectura falla, no hay número y NO lanza (la venta ya se creó: la respuesta con su folio sale igual)', async () => {
+    prismaMock.order.findFirst.mockRejectedValue(new Error('conexión perdida'))
+    const { faltaDeLaVenta } = await import('@/services/mobile/order.mobile.service')
+    await expect(faltaDeLaVenta('v1', 'o1')).resolves.toBeUndefined()
+  })
+
   it('🔴 LAS DOS salidas (crear y reintento con la misma llave) mandan `amountDue` dentro de `stampReward`', () => {
     const fuente: string = require('fs').readFileSync(
       require('path').join(__dirname, '../../../../src/services/mobile/order.mobile.service.ts'),
