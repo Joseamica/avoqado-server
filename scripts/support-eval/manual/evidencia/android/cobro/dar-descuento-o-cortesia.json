@@ -1,7 +1,7 @@
 {
   "pagina": "android/cobro/dar-descuento-o-cortesia",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "4da763dcd67e8ea7f7ed3184d447b6a063f49258",
+  "sourceRef": "b4e640c94397268adba8f1338b30a631a7cc853e",
   "version": "2.25.69 + D6 + D19 (ramas fix/d6-descuento-catalogo-con-permiso y fix/d19-compra-minima-cobrar; salen en la versión siguiente)",
   "pasos": [
     {
@@ -224,7 +224,7 @@
     {
       "afirmacion": "Si aparece al tocar un descuento en Cobrar «Sin conexión: este descuento necesita internet para que lo autorice un gerente…», el descuento no se puso",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 635
+      "linea": 640
     },
     {
       "afirmacion": "Lo mismo al tocarlo en una cuenta de Mesas sin el permiso: sin red no hay PIN y no se encola",
@@ -246,12 +246,12 @@
     {
       "ruta": "Problema: un solo descuento de la venta; elegir otro lo reemplaza",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 3686
+      "linea": 3694
     },
     {
       "ruta": "Problema: con renglones de vales (locked) no se aplica el descuento de la venta",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2410
+      "linea": 2415
     },
     {
       "ruta": "Problema: un renglón de promoción no abre su detalle (sin cortesía suelta)",
@@ -386,7 +386,7 @@
     {
       "ruta": "Antes de empezar (D6): sin «Aplicar descuentos», al tocar un descuento de toda la venta sale el teclado del PIN con el descuento y su monto",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2472
+      "linea": 2477
     },
     {
       "ruta": "Antes de empezar (D6): un solo PIN; vale aunque después agregues productos (el PIN es de ese descuento, sin monto)",
@@ -396,12 +396,12 @@
     {
       "ruta": "Antes de empezar (D6): si cierras el teclado sin el PIN, el descuento no se pone",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2482
+      "linea": 2487
     },
     {
       "ruta": "Antes de empezar (D6): el cupón, el del cliente y el que pide aprobación no piden este PIN al tocarlos (el de aprobación lo sigue pidiendo al cobrar)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2448
+      "linea": 2453
     },
     {
       "ruta": "Antes de empezar (D6): en una cuenta de Mesas, sin el permiso, al tocar el descuento el SERVIDOR contesta 403 y sale el teclado de gerente",
@@ -416,12 +416,12 @@
     {
       "ruta": "Problema (D6): «Tu puesto no puede aplicar descuentos…» (PIN apagado en el negocio o puesto sin Crear órdenes)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 639
+      "linea": 644
     },
     {
       "ruta": "Problema (D6): «Este descuento lo autoriza un gerente. Quítalo y vuelve a ponerlo para pedir su código.»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 643
+      "linea": 648
     },
     {
       "ruta": "Problema (D6): «El código del gerente para este descuento ya se usó en otra venta (también si se anuló)…»: el PIN vale para una sola venta, aunque se anule",
@@ -459,12 +459,17 @@
       "linea": 644
     },
     {
-      "ruta": "Problema compra mínima en Cobrar (D19): cobrada en partes, desde la primera el descuento queda como estaba: si rebajaba, lo que falta conserva su parte aunque ya no llegue al mínimo (como Square); si no, lo que falta se cobra sin él (ajuste r7)",
+      "ruta": "Problema compra mínima en Cobrar (D19): cobrada en partes, desde la primera el descuento queda como estaba, medido con el precio que se cobró: si rebajaba, lo que falta conserva su parte aunque ya no llegue al mínimo (como Square) (ajuste r7)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2847
+      "linea": 2862
     },
     {
-      "ruta": "Problema compra mínima en Cobrar (D19): un mínimo que el dueño puso o cambió con la venta ya en la caja no la toca y cuenta desde la venta siguiente (D13); sólo al restaurar una venta se llena con el catálogo (ajuste r7)",
+      "ruta": "Problema compra mínima en Cobrar (D19): cobrada en partes, si el descuento no rebajaba en la primera, sale del carrito y lo que falta se cobra sin él (ronda 8)",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 424
+    },
+    {
+      "ruta": "Problema compra mínima en Cobrar (D19): un mínimo que el dueño puso o cambió con la venta ya en la caja no la toca y cuenta desde la venta siguiente (D13); sólo una venta recuperada de la app de antes toma el mínimo del catálogo (ronda 8)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
       "linea": 404
     },
