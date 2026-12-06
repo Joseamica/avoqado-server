@@ -9698,10 +9698,16 @@ model StampEvent {
 
   reason String? @db.Text
 
+  /// Tarjeta de sellos, fase 3: la llegada (check-in) a una clase o cita pagada con paquete que dio este sello. Con venueId y
+  /// `part` es su llave de idempotencia (índices únicos parciales por EARN y por REVERSAL, crudos en la migración).
+  /// 🔴 Sin llave foránea a propósito: un INSERT con FK toma KEY SHARE sobre la reserva, y el barrido la tiene tomada.
+  reservationId String?
+
   createdAt DateTime @default(now())
 
   @@index([stampCardId, createdAt])
   @@index([venueId, createdAt])
+  @@index([reservationId])
 }
 
 /// Un premio ganado al completar una cartilla. Vive hasta que se canjea.
@@ -15739,6 +15745,13 @@ model Reservation {
   // D4: la corrección de un «No asistió» («Sí llegó»). A lo más una por reserva.
   noShowCorrection ReservationNoShowCorrection?
 
+  // Tarjeta de sellos, fase 3 (hz:ca384958:D4): la llegada espera su sello. La marca se pone en el MISMO CAS que marca la
+  // llegada; el barrido de lealtad la decide y la cierra. Sin plazo ni intentos: el barrido es una cola de Postgres.
+  /// Desde cuándo espera su sello. El barrido la mueve al final de la fila si falla. null = no espera nada.
+  stampEligibleAt  DateTime?
+  /// Cuándo el barrido la decidió (selló o no). null con `stampEligibleAt` puesto = pendiente.
+  stampProcessedAt DateTime?
+
   @@unique([venueId, confirmationCode])
   @@index([venueId, status, startsAt])
   @@index([venueId, startsAt, endsAt])
@@ -15756,6 +15769,8 @@ model Reservation {
   @@index([depositStatus, depositExpiresAt])
   @@index([refundStatus, refundRequestedAt])
   @@index([ecommerceMerchantId])
+  // La fila del barrido de sellos de llegada: pendientes (`stampProcessedAt` null) por antigüedad de su marca.
+  @@index([stampProcessedAt, stampEligibleAt])
 }
 
 // Idempotent reminder ledger. The reservation-reminder worker writes one row
