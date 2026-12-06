@@ -876,6 +876,17 @@ describe('disponibilidad — agotar y revivir productos', () => {
     })
   })
 
+  it('hz:ddfcd1d0:D4: una pieza (por cantidad) con su receta guardada se publica por sus piezas, no se agota por ingredientes', async () => {
+    ;(adapterFor as jest.Mock).mockReturnValue(adaptadorDisp())
+    mockedProducts.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    await syncChannelAvailability(link({ config: {} }))
+    // (b) sólo mira lo que se vende POR RECETA (o el viejo «sin método con receta»); la casilla «restar también su receta» no cuenta.
+    expect(mockedProducts.mock.calls[1][0].where).toMatchObject({
+      recipe: { isNot: null },
+      OR: [{ inventoryMethod: 'RECIPE' }, { inventoryMethod: null }],
+    })
+  })
+
   it('🔴 agota los platillos que NO SE PUEDEN HACER por falta de ingrediente', async () => {
     // Es el caso que de verdad pasa en una cocina: no se acaba "la hamburguesa", se acaba la
     // CARNE — y entonces todos los platillos que la llevan dejan de existir. Sin esto Uber

@@ -50,6 +50,13 @@ describe('switchInventoryMethod · conector Shopify (B7)', () => {
     expect(db.inventory.deleteMany).not.toHaveBeenCalled()
   })
 
+  it('a cantidad CONSERVA la receta (dormida): una pieza puede restarla al venderse con la casilla (hz:ddfcd1d0:D4)', async () => {
+    const { db, tx } = fakeDb('QUANTITY')
+    await switchInventoryMethod('v1', 'p1', 'QUANTITY', tx)
+    expect(db.recipeLine.deleteMany).not.toHaveBeenCalled()
+    expect(db.recipe.deleteMany).not.toHaveBeenCalled()
+  })
+
   it('a cantidad con la pareja suspendida por la receta: UNA escritura, el cuadre de su sucursal', async () => {
     const { db, tx } = fakeDb('QUANTITY')
     db.shopifyVariantLink.findUnique.mockResolvedValue({ locationLinkId: 'l1', suspendedReason: 'SIN_INVENTARIO' })

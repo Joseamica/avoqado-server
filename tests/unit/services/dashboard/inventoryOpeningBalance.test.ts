@@ -136,6 +136,19 @@ describe('productWizard paso 3 — mínimo y costo sin existencias', () => {
     ).rejects.toMatchObject({ statusCode: 409, code: 'PRODUCT_CHANGED' })
     expect(prismaMock.product.update).not.toHaveBeenCalled()
   })
+
+  it('una pieza que ya es por cantidad con su receta guardada: no vuelve a cambiar el método ni borra la receta (hz:ddfcd1d0:D4)', async () => {
+    prismaMock.product.findUnique.mockResolvedValue({
+      id: PRODUCT,
+      venueId: VENUE,
+      inventoryMethod: 'QUANTITY',
+      recipe: { id: 'r1' },
+      updatedAt: new Date(version),
+    } as any)
+    await setupSimpleStockStep3(VENUE, PRODUCT, { reorderPoint: 4, costPerUnit: 12 } as any).catch(() => undefined)
+    expect(prismaMock.recipe.deleteMany).not.toHaveBeenCalled()
+    expect(prismaMock.recipeLine.deleteMany).not.toHaveBeenCalled()
+  })
 })
 
 describe('ProductWizardStep3SimpleStockSchema — existencias opcionales y mensajes en español', () => {

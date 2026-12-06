@@ -647,7 +647,14 @@ export async function syncChannelAvailability(link: DeliveryChannelLink): Promis
     // TODOS los platillos que la llevan dejan de existir. Sin esto, Uber los sigue vendiendo y
     // cada uno termina en un rechazo, que es lo que cuenta contra la tasa de inyección.
     const conReceta = await prisma.product.findMany({
-      where: { venueId: link.venueId, active: true, recipe: { isNot: null } },
+      // hz:ddfcd1d0:D4: sólo lo que se vende POR RECETA (o el viejo «sin método con receta»). Una pieza por cantidad se publica por sus
+      // piezas en (a), aunque guarde su receta (dormida, o para restarla al venderse con `deductRecipeOnSale`).
+      where: {
+        venueId: link.venueId,
+        active: true,
+        recipe: { isNot: null },
+        OR: [{ inventoryMethod: 'RECIPE' }, { inventoryMethod: null }],
+      },
       select: {
         id: true,
         sku: true,

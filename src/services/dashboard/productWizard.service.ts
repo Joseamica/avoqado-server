@@ -295,21 +295,22 @@ async function guardarPiezasEnTx(
   // 🔴 Por negocio: sin esto se creaba un Inventory de ESTE negocio para el producto de otro.
   const product = await tx.product.findUnique({
     where: { id: productId, venueId },
-    select: { externalData: true, updatedAt: true, recipe: { select: { id: true } } },
+    select: { externalData: true, updatedAt: true, inventoryMethod: true, recipe: { select: { id: true } } },
   })
   if (!product) throw new AppError('Producto no encontrado', 404)
   if (!mismaVersion(product.updatedAt)) throw productoCambioError()
   // La versión se vuelve a exigir al escribir el producto (abajo), salvo si este paso ya lo escribió y tiene su candado.
   let versionAlEscribir = esperado
 
-  // ✅ Auto-switch de RECETA a CANTIDAD en vez de un 409.
-  if (product.recipe) {
+  // ✅ Auto-switch de RECETA a CANTIDAD en vez de un 409. Sólo si de verdad era por receta (o el viejo «sin método con receta»): una pieza
+  // con su receta guardada (hz:ddfcd1d0:D4) ya es por cantidad y no se vuelve a cambiar en cada guardado.
+  if (product.inventoryMethod === 'RECIPE' || (!product.inventoryMethod && product.recipe)) {
     // Este camino escribe el producto PRIMERO (switchInventoryMethod toma su candado): la versión se compara bajo ese mismo candado.
     if (esperado) {
       const [fila] = await tx.$queryRaw<Array<{ updatedAt: Date }>>`SELECT "updatedAt" FROM "Product" WHERE id = ${productId} FOR UPDATE`
       if (!fila || !mismaVersion(fila.updatedAt)) throw productoCambioError()
     }
-    logger.info('🔄 Auto-switching from RECIPE to QUANTITY - cleaning up existing recipe')
+    logger.info('🔄 Auto-switching from RECIPE to QUANTITY (la receta se conserva)')
     await switchInventoryMethod(venueId, productId, 'QUANTITY', tx)
     versionAlEscribir = undefined
   }
@@ -693,7 +694,7 @@ export async function getWizardProgress(venueId: string, productId: string) {
 /**
  * Switch inventory method (auto-conversion)
  * Handles conversion between QUANTITY ↔ RECIPE
- * Automatically removes old configuration and updates inventoryMethod
+ * Conserva la configuración vieja (fila de Inventory y receta) y sólo cambia inventoryMethod
  */
 export async function switchInventoryMethod(
   venueId: string,
@@ -733,9 +734,8 @@ export async function switchInventoryMethod(
   } else if (newMethod === 'QUANTITY') {
     // Conector Shopify: la pareja suspendida por la receta pide su cuadre (antes de Inventory, §10.3).
     await pedirCuadreAlVolverACantidad(db, productId)
-    // Switching TO QUANTITY: Remove existing recipe (lines first: foreign key)
-    await db.recipeLine.deleteMany({ where: { recipe: { productId } } })
-    await db.recipe.deleteMany({ where: { productId } })
+    // hz:ddfcd1d0:D4: la receta se CONSERVA, como ya hacían `setProductInventoryMethod` y el PATCH del producto. Por pieza queda dormida
+    // (nadie la lee para descontar ni para costear) salvo que el dueño prenda «restar también su receta» (`deductRecipeOnSale`).
   }
   await ensureQuantityInventoryRow(db, updated)
 
