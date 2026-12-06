@@ -272,6 +272,7 @@ describe('1b S4 · las órdenes del POS dicen lo de tarjetas', () => {
     const mesa = await prisma.table.create({ data: { venueId, number: folio('t'), capacity: 4, qrCode: folio('qr') } })
     const deMesa = await mercancia({ total: 500, tableId: mesa.id })
     const mostrador = await createOrderWithItems(venueId, {
+      descuentoConPermisoPropio: true,
       staffId,
       orderType: 'DINE_IN',
       items: [{ name: 'Blusa', quantity: 1, unitPrice: 50000 }],

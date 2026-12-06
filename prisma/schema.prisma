@@ -2879,8 +2879,8 @@ model RawMaterial {
   reservedStock Decimal  @default(0) @db.Decimal(12, 3)
 
   // Costing
-  costPerUnit    Decimal @db.Decimal(10, 4) // Current purchase price
-  avgCostPerUnit Decimal @db.Decimal(10, 4) // Weighted average cost
+  costPerUnit    Decimal @db.Decimal(14, 8) // Current purchase price
+  avgCostPerUnit Decimal @db.Decimal(14, 8) // Weighted average cost
 
   // Perishability
   perishable    Boolean @default(false)
@@ -3075,7 +3075,7 @@ model SupplierPricing {
   rawMaterial   RawMaterial @relation(fields: [rawMaterialId], references: [id], onDelete: Cascade)
 
   // Pricing
-  pricePerUnit    Decimal  @db.Decimal(10, 4)
+  pricePerUnit    Decimal  @db.Decimal(14, 8) // 8 decimales, como el costo por unidad y la orden de compra (hz:ca369b5a:D1)
   unit            Unit // Must match rawMaterial unit or be convertible
   minimumQuantity Decimal  @default(1) @db.Decimal(12, 3)
   bulkDiscount    Decimal? @db.Decimal(5, 4) // Percentage discount for bulk
@@ -3210,7 +3210,7 @@ model PurchaseOrderItem {
   receiveStatus PurchaseOrderItemStatus @default(PENDING)
 
   // Pricing
-  unitPrice Decimal @db.Decimal(10, 4)
+  unitPrice Decimal @db.Decimal(14, 8)
   total     Decimal @db.Decimal(12, 2)
 
   notes String?
@@ -3643,7 +3643,7 @@ model StockBatch {
   unit              Unit // Must match rawMaterial.unit
 
   // Costing (locked at time of receipt)
-  costPerUnit Decimal @db.Decimal(10, 4) // Historical cost for FIFO accuracy
+  costPerUnit Decimal @db.Decimal(14, 8) // Historical cost for FIFO accuracy
 
   // Dates
   receivedDate   DateTime // When this batch was received
@@ -3771,7 +3771,7 @@ model InterVenueTransferAllocation {
 
   quantityDispatched Decimal   @db.Decimal(12, 3)
   quantityReceived   Decimal   @default(0) @db.Decimal(12, 3)
-  costPerUnit        Decimal   @db.Decimal(10, 4)
+  costPerUnit        Decimal   @db.Decimal(14, 8)
   sourceReceivedDate DateTime
   expirationDate     DateTime?
   allocationOrder    Int
