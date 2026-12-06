@@ -354,7 +354,7 @@ describe('writeRefundInTx — semántica de dinero explícita y marca del cambio
         exchangeMark: { exchangeId: EXCHANGE, role: 'CREDIT', rootPaymentId: ORIGINAL },
       }),
     )
-    expect(r).toEqual({ refundPaymentId: REFUND, replay: false })
+    expect(r).toEqual({ refundPaymentId: REFUND, replay: false, caja: { tipo: 'PRINCIPAL' } })
     const fila = filaCreada()
     expect(fila.amount.isZero()).toBe(true)
     expect(fila.processorData).toMatchObject({ amountCents: 0, refundedItems: [{ orderItemId: ORDER_ITEM, quantity: 1, amountCents: 0 }] })

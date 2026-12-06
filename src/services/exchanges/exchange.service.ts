@@ -25,7 +25,8 @@ import { generateAndStoreReceipt } from '../dashboard/receipt.dashboard.service'
 import { applySalePosting, applyCustomerReturnPosting } from '../inventory/inventoryPosting.service'
 import { buildInventoryWarning, mapDigitalReceiptResponse } from '../tpv/payment.tpv.service'
 import { awardLoyaltyForPaidOrder } from '../shared/loyaltyOnPaidOrder'
-import { postCashSaleToDrawer, postCashRefundToDrawer } from '../shared/cashDrawerPosting'
+import { postCashSaleToDrawer } from '../shared/cashDrawerPosting'
+import { cajaDelPago } from '../shared/cajaDelAparato'
 import { ExchangeError } from './exchangeErrors'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import { prepararMediosDeSaldoAFavor, storeCreditAvailable } from '../storeCredit/storeCreditTender'
@@ -289,6 +290,7 @@ async function runExchangePostCommit(outcome: ExchangeTxOutcome, input: { venueI
         ...p.cashSale!.money,
         venueId,
         paymentId: p.cashSale!.paymentId,
+        caja: cajaDelPago(p.cashSale!.money),
         targetSessionId: p.cashSale!.sessionId,
         exigirAbierta: true,
         status: 'COMPLETED',
@@ -299,20 +301,8 @@ async function runExchangePostCommit(outcome: ExchangeTxOutcome, input: { venueI
         orderId: p.newOrderId,
       }),
     )
-  for (const payout of p.cashPayouts)
-    if (payout.sessionId)
-      await bestEffort(exchangeId, 'cashPayout', () =>
-        postCashRefundToDrawer({
-          ...payout.money,
-          venueId,
-          refundPaymentId: payout.refundPaymentId,
-          targetSessionId: payout.sessionId,
-          amount: payout.amountPesos,
-          staffId: actorStaffId,
-          orderId: p.originalOrderId,
-          reason: 'Cambio de producto',
-        }),
-      )
+  // El efectivo que sale (PAY_OUT) ya no va aquí: se escribe en la transacción del Cambio, bajo el candado de la gaveta (ronda 7,
+  // Codex vc-codigo-r6 #2). Después del commit un cierre ya pudo firmarla.
   await exchangeReceipt(venueId, response, p.receiptPaymentId)
   await bestEffort(exchangeId, 'loyalty', async () => {
     const order = await prisma.order.findFirst({
@@ -513,9 +503,7 @@ export async function cancelExchange(input: {
       }
       // Only the two money refusals of assertOrderCancellableUnderLock are translated; other business errors keep their type.
       const moneyGuard =
-        error instanceof BadRequestError &&
-        !error.code &&
-        [MENSAJE_CUENTA_PAGADA, MENSAJE_CUENTA_CON_PAGOS].includes(error.message)
+        error instanceof BadRequestError && !error.code && [MENSAJE_CUENTA_PAGADA, MENSAJE_CUENTA_CON_PAGOS].includes(error.message)
       const code = (error as { code?: string }).code
       if (code === 'EXCHANGE_CHARGE_EXISTS' || code === 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE' || moneyGuard) {
         // The cancellation transaction has rolled back before this opener takes original/root Orders.

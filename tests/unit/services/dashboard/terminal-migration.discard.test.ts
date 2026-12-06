@@ -159,7 +159,7 @@ describe('migrateDiscard', () => {
 
       expect(m.terminal.update).toHaveBeenCalledWith({
         where: { id: 'term-1' },
-        data: { venueId: 'venue-origen', assignedMerchantIds: ['ma-1'] },
+        data: { venueId: 'venue-origen', assignedMerchantIds: ['ma-1'], cashRegisterId: null, sinCaja: false },
       })
       expect(r.restoredVenueId).toBe('venue-origen')
     })

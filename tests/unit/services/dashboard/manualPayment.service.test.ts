@@ -2376,7 +2376,7 @@ describe('manualPayment.service', () => {
       // `staffId` seguiría pasando y la prueba dejaría de guardar lo que dice guardar.
       expect(shiftFindFirst).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { venueId: VENUE_ID, endTime: null, status: { in: ['OPEN', 'CLOSING'] } },
+          where: { venueId: VENUE_ID, cashRegisterId: null, endTime: null, status: { in: ['OPEN', 'CLOSING'] } },
         }),
       )
     })

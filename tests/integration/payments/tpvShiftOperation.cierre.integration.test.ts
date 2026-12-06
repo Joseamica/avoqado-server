@@ -11,7 +11,6 @@ import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import { abrirTurnoDeCaja } from '@/services/shared/turnoDeCaja'
 import { closeShiftForVenueWithResult } from '@/services/tpv/shift.tpv.service'
 import { ShiftCloseWatchdogJob } from '@/jobs/shift-close-watchdog.job'
-import { CashClosePairReconcilerJob } from '@/jobs/cash-close-pair-reconciler.job'
 import { registerShiftOperationTools } from '@/mcp/tools/shiftOperations'
 import { resolveScope } from '@/mcp/scope'
 
@@ -449,7 +448,8 @@ describe('durable CLOSE — real isolated Postgres', () => {
     }
   })
 
-  it('failure closing the drawer leaves a truthful durable half; real reconciler repairs it and GET reports COMPLETE', async () => {
+  // Codex vc-r3-final #9 y #10: la gaveta se cierra en la MISMA transacción que firma el turno y guarda la respuesta de la llave.
+  it('failure closing the drawer undoes the whole close (no half signed); the retry with the same key signs both halves', async () => {
     const n = await fixture(),
       input = body(n)
     await prisma.$executeRawUnsafe(`CREATE FUNCTION s2_drawer_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
@@ -458,17 +458,19 @@ describe('durable CLOSE — real isolated Postgres', () => {
       'CREATE TRIGGER s2_drawer_failure BEFORE UPDATE ON "CashDrawerSession" FOR EACH ROW EXECUTE FUNCTION s2_drawer_failure()',
     )
     try {
-      const r = await close(n, input)
-      expect(r.status).toBe(200)
-      expect(r.body.operation).toMatchObject({ state: 'APPLIED', pairStatus: 'PENDING' })
-      expect(r.body.reconciliation).not.toHaveProperty('cashDrawer')
-      expect((await operation(n)).resultJson).toMatchObject({ operation: { pairStatus: 'PENDING' } })
+      expect((await close(n, input)).status).toBe(500)
+      const turno = await prisma.shift.findFirstOrThrow({ where: { id: n.shiftId, venueId: n.venueId } })
+      expect(turno.status).toBe('OPEN')
+      expect(turno.cashDifference).toBeNull()
+      expect((await prisma.cashDrawerSession.findFirstOrThrow({ where: { id: n.drawerId, venueId: n.venueId } })).status).toBe('OPEN')
+      expect((await operation(n)).state).toBe('PENDING')
+      expect(await auditCount(n)).toBe(0)
     } finally {
       await dropTrigger('CashDrawerSession', 's2_drawer_failure')
     }
-    const job = new CashClosePairReconcilerJob({ cron: { start() {}, async stop() {} } })
-    expect((await job.runNow()).repaired).toBeGreaterThanOrEqual(1)
-    expect((await status(n)).body.operation.pairStatus).toBe('COMPLETE')
+    const retry = await close(n, input)
+    expect(retry.status).toBe(200)
+    expect(retry.body.operation).toMatchObject({ state: 'APPLIED', pairStatus: 'COMPLETE' })
     expect(
       (await prisma.cashDrawerSession.findFirstOrThrow({ where: { id: n.drawerId, venueId: n.venueId } })).actualAmount?.toString(),
     ).toBe('510')

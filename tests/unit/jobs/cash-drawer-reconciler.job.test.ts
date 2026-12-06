@@ -97,7 +97,8 @@ describe('CashDrawerReconcilerJob — la forma del SQL', () => {
 
   it('la ventana de VENTAS y la de REEMBOLSOS acotan la caja abierta con la misma forma', () => {
     const formas = fuente.match(/\(s\."closedAt" IS NULL OR p\."createdAt" <= s\."closedAt"\)/g) ?? []
-    expect(formas).toHaveLength(2)
+    // Ventas, reembolsos y (Task 7) los candidatos de la regla 2: la sesión que seguía abierta cuando LLEGÓ el pago.
+    expect(formas).toHaveLength(3)
   })
 })
 
@@ -224,7 +225,7 @@ describe('CashDrawerReconcilerJob.runNow', () => {
       findSessionsCovering: jest.fn().mockResolvedValue([sesion({ venueId: 'v2', id: 's-v2' })]),
     })
     await job.runNow()
-    expect(deps.findSessionsCovering).toHaveBeenCalledWith('v2', expect.anything())
+    expect(deps.findSessionsCovering).toHaveBeenCalledWith('v2', expect.anything(), null)
     expect(deps.postSale).toHaveBeenCalledWith(expect.anything(), 's-v2')
   })
 

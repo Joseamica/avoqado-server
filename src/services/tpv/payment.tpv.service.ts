@@ -457,6 +457,8 @@ import { debeMarcarCocina } from '../kds/kitchenDisplayStations'
 import { armarComandasTrasCommit } from '../kds/kitchenTicketAuthoring.service'
 import { horaDeLaVenta } from '../mobile/precioQueVioElCliente'
 import { conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
+import { cajaDelPago } from '../shared/cajaDelAparato'
 
 /**
  * Se lanza DENTRO de la transacción para abortarla sin escribir DINERO; el `catch` la convierte
@@ -4374,6 +4376,14 @@ export async function recordOrderPayment(
           expectedShiftId: paymentData.isOfflineReplay === true ? paymentData.shiftIdDeLaVenta : null,
         })
 
+        const horaDelAparatoDelCobro = horaRealDelAparato(paymentData, llegadaDeLaPeticion(llegada))
+        // Varias cajas (D-M4): la caja en que se hizo el cobro (el turno que capturó la venta de la cola, si no lo que dijo el cobro o
+        // el aparato); la extensión la pone en este create.
+        await prepararCajaDelCobro(tx, venueId, {
+          turnoCapturadoId: paymentData.isOfflineReplay === true ? (paymentData.shiftIdDeLaVenta ?? null) : null,
+          clientCreatedAt: horaDelAparatoDelCobro,
+        })
+
         // Create the payment record
         const newPayment = await tx.payment.create({
           data: {
@@ -4381,7 +4391,7 @@ export async function recordOrderPayment(
             orderId: activeOrder.id,
             // D93 («B», como Square): la hora del aparato del cobro de la cola de la terminal, SÓLO para reportes. En línea: nada.
             // (propiedad escrita, no `...`: la gramática cerrada del cobro, paymentShiftClaim.callers.guard)
-            clientCreatedAt: horaRealDelAparato(paymentData, llegadaDeLaPeticion(llegada)),
+            clientCreatedAt: horaDelAparatoDelCobro,
             amount: totalAmount,
             tipAmount,
             method: classicMethod as PaymentMethod, // Cast to PaymentMethod enum
@@ -4882,6 +4892,7 @@ export async function recordOrderPayment(
     postCashSaleToDrawer({
       venueId,
       paymentId: payment.id,
+      caja: cajaDelPago(payment),
       method: payment.method,
       fundsFlow: payment.fundsFlow,
       tenderTypeId: payment.tenderTypeId,
@@ -4893,6 +4904,9 @@ export async function recordOrderPayment(
       staffId: payment.processedById,
       orderId: activeOrder.id,
       ventaDeTurnoCerrado: esVentaDeTurnoCerrado(payment.posRawData),
+      // Codex vc-codigo-r1 #1: cobrado antes de que abriera la caja abierta de ahora ⇒ lo decide la regla 2, no la llegada.
+      horaDelCobro: payment.horaDelCobro,
+      llegada: payment.createdAt,
     }),
   )
 
@@ -6105,12 +6119,21 @@ export async function recordFastPayment(
           }),
         })
 
+        const horaDelAparatoDelCobro = horaRealDelAparato(paymentData, llegadaDeLaPeticion(llegada))
+        // Varias cajas (D-M4): la caja en que se hizo el cobro (la sesión o el turno que capturó la venta de la cola, si no lo que dijo
+        // el cobro o el aparato); la extensión la pone en este create.
+        await prepararCajaDelCobro(tx, venueId, {
+          sesionCapturadaId: ventaDeLaCola.cajaId ?? null,
+          turnoCapturadoId: paymentData.isOfflineReplay === true ? (paymentData.shiftIdDeLaVenta ?? null) : null,
+          clientCreatedAt: horaDelAparatoDelCobro,
+        })
+
         // Create the fast payment record
         const newPayment = await tx.payment.create({
           data: {
             venueId,
             orderId: order.id, // Fast payment - no order association
-            clientCreatedAt: horaRealDelAparato(paymentData, llegadaDeLaPeticion(llegada)), // D93: la misma hora del aparato que su orden, sólo para reportes
+            clientCreatedAt: horaDelAparatoDelCobro, // D93: la misma hora del aparato que su orden, sólo para reportes
             amount: totalAmount,
             tipAmount,
             // Redondeo de efectivo: el ajuste del cajón, aparte de la venta (la venta y la orden quedan exactas).
@@ -6484,6 +6507,7 @@ export async function recordFastPayment(
     postCashSaleToDrawer({
       venueId,
       paymentId: payment.id,
+      caja: cajaDelPago(payment),
       method: payment.method,
       fundsFlow: payment.fundsFlow,
       tenderTypeId: payment.tenderTypeId,
@@ -6495,6 +6519,9 @@ export async function recordFastPayment(
       cashRoundingAmount: payment.cashRoundingAmount,
       staffId: payment.processedById,
       orderId: fastOrder.id,
+      // Codex vc-codigo-r1 #1: cobrado sin red antes de que abriera la caja abierta de ahora ⇒ lo decide la regla 2, no la llegada.
+      horaDelCobro: payment.horaDelCobro,
+      llegada: payment.createdAt,
       // S3: el replay con su caja capturada va a ESA caja, y sólo si sigue abierta o la cerró el sistema sin conteo (Codex r6 código #1).
       ...(cajaDeLaCola ? { targetSessionId: cajaDeLaCola, exigirAbierta: true, admiteCerradaSinConteo: true } : {}),
       // D4 y S3: la venta apartada (turno o caja ya cerrados) no entra a ninguna caja.

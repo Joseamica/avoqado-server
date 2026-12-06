@@ -1290,6 +1290,8 @@ export async function settleOrder(
       await postCashSaleToDrawer({
         venueId,
         paymentId: settlementPaymentId,
+        // Varias cajas: la liquidación del panel es un pago nuevo sin aparato, de la principal (D-M15).
+        caja: { tipo: 'PRINCIPAL' },
         orderId,
         status: 'COMPLETED',
         type: 'REGULAR',

@@ -36,7 +36,8 @@ describe('getTenderBreakdown — agrega en SQL y acota el rango', () => {
     expect((prismaMock as any).payment.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
         by: ['method'],
-        where: { venueId: VENUE, status: 'COMPLETED', createdAt: { gte: DESDE, lte: HASTA } },
+        // Varias cajas (D-M17d): sin aparato = la principal (con una sola caja y nadie en «Ninguna», los mismos pagos de antes).
+        where: { venueId: VENUE, status: 'COMPLETED', cashRegisterId: null, sinCaja: false, createdAt: { gte: DESDE, lte: HASTA } },
         _sum: { amount: true, tipAmount: true },
       }),
     )

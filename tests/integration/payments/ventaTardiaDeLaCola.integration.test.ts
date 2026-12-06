@@ -477,7 +477,7 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(await ventasDelTurno(b.turnoId)).toBe(0)
     expect((await conciliaciones(n.venueId))[0].data).toMatchObject({ reason: 'SALE_DRAWER_CLOSED', saleDrawerId: vieja.id })
     const turnoB = await prisma.shift.findUniqueOrThrow({ where: { id: b.turnoId } })
-    const delCierre = await readShiftPaymentsForClose(n.venueId, b.turnoId, turnoB.startTime, new Date())
+    const delCierre = await readShiftPaymentsForClose(n.venueId, b.turnoId, turnoB.startTime, new Date(), null)
     expect(delCierre.map(p => p.id)).not.toContain(pago.id)
   })
 

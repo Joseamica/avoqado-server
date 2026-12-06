@@ -23,6 +23,7 @@ const SHIFT = 'shift-closed-1'
 const sale = (over: Record<string, unknown> = {}) => ({
   venueId: VENUE,
   paymentId: 'payment-late-1',
+  caja: { tipo: 'PRINCIPAL' as const },
   method: 'CASH',
   status: 'COMPLETED',
   type: 'REGULAR',

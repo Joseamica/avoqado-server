@@ -13,7 +13,7 @@ import { z } from 'zod'
  *     parcial `Shift(venueId) WHERE status='OPEN'` sí: abrir turno o caja devuelve **409
  *     `CASH_SHIFT_ALREADY_OPEN` para siempre**. El negocio se queda sin poder abrir caja.
  *   · `{"endTime": null}` sobre un turno cerrado de hoy lo hace pasar por abierto ante la PAX
- *     mientras `turnoAbiertoDelNegocio` sigue devolviendo `null` ⇒ el día entero cobra sin turno.
+ *     mientras `turnoAbiertoDeLaCaja` sigue devolviendo `null` ⇒ el día entero cobra sin turno.
  *
  * 🔴 SE RECHAZA CON 400, NO SE DESCARTA EN SILENCIO. Un `strip` devolvería 200 sobre una
  * reapertura que nunca ocurrió, y quien la pidió se iría creyendo que funcionó. Se puede hacer

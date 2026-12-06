@@ -31,6 +31,11 @@ export interface CobroConEfectivo extends TenderSemanticsPayment {
    * Está en el cajón, pero NO es venta ni propina. Sin el campo, 0 (cobros de antes).
    */
   cashRoundingAmount?: Dinero
+  /**
+   * Varias cajas (vc-r2 #9): cobrado en un aparato SIN caja («Ninguna»). Es venta en efectivo del turno, pero el billete no entró a
+   * ningún cajón: no suma a `alCajon`. Sin el campo, como siempre.
+   */
+  sinCaja?: boolean | null
 }
 
 export interface EfectivoFisico {
@@ -66,7 +71,7 @@ export function efectivoFisicoDeCobros(pagos: ReadonlyArray<CobroConEfectivo>): 
     const propina = new Decimal(pago.tipAmount || 0)
     ventasEnEfectivo = ventasEnEfectivo.add(venta)
     propinasEnEfectivo = propinasEnEfectivo.add(propina)
-    if (paymentCountsAsDrawerCash(pago)) {
+    if (!pago.sinCaja && paymentCountsAsDrawerCash(pago)) {
       alCajon = alCajon
         .add(venta)
         .add(propina)

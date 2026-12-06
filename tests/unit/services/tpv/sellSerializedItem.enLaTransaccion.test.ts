@@ -23,7 +23,7 @@ jest.mock('@/services/serialized-inventory/serializedInventory.service', () => (
     buildOrderItemData: jest.fn().mockReturnValue({ productName: 'SIM', quantity: 1 }),
   },
 }))
-jest.mock('@/services/shared/turnoDeCaja', () => ({ turnoAbiertoDelNegocio: jest.fn().mockResolvedValue(null) }))
+jest.mock('@/services/shared/turnoDeCaja', () => ({ turnoAbiertoDeLaCaja: jest.fn().mockResolvedValue(null) }))
 jest.mock('@/communication/sockets', () => ({
   __esModule: true,
   default: { getBroadcastingService: jest.fn() },
