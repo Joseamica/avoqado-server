@@ -53,6 +53,8 @@ import {
   CreateRawMaterialSchema,
   UpdateRawMaterialSchema,
   AdjustStockSchema,
+  RegisterProductionSchema,
+  ListProducedInHouseSchema,
   GetRawMaterialsQuerySchema,
   RawMaterialIdParamsSchema,
   SetRawMaterialPresentationsSchema,
@@ -455,6 +457,39 @@ router.post(
   checkPermission('inventory:adjust'),
   validateRequest(AdjustStockSchema),
   rawMaterialController.adjustStock,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/inventory/production:
+ *   post:
+ *     tags: [Inventory - Raw Materials]
+ *     summary: Register in-house production («Registrar producción», hz:ddfcd1d0:D4)
+ *     description: Adds stock to raw materials marked «Lo hacemos aquí» (`producedInHouse`), one batch per item at the raw
+ *       material's cost, in ONE transaction that also stores the run with its `idempotencyKey`. Same key + same items returns the
+ *       stored result (200, `replayed: true`) without adding again; same key + other items → 409 `PRODUCTION_KEY_REUSED`.
+ *       Same permission (`inventory:adjust`) and plan (INVENTORY_TRACKING) as a manual stock entry.
+ */
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/inventory/production/raw-materials:
+ *   get:
+ *     tags: [Inventory - Raw Materials]
+ *     summary: Raw materials marked «Lo hacemos aquí» for the production dialog (hz:ddfcd1d0:D4)
+ *     description: Active, in-house raw materials only. Server-side `search`, pages of 50 (max 100) by name, with `total`,
+ *       `hasMore` and `nextOffset`.
+ */
+router.get(
+  '/production/raw-materials',
+  checkPermission('inventory:adjust'),
+  validateRequest(ListProducedInHouseSchema),
+  rawMaterialController.listProducedInHouse,
+)
+router.post(
+  '/production',
+  checkPermission('inventory:adjust'),
+  validateRequest(RegisterProductionSchema),
+  rawMaterialController.registerProduction,
 )
 
 /**

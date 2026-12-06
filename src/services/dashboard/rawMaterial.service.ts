@@ -2,7 +2,7 @@ import { RawMaterial, RawMaterialMovementType, Prisma, Unit, UnitType, ModifierI
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '../../utils/prismaClient'
 import AppError, { BadRequestError, NotFoundError } from '../../errors/AppError'
-import { CreateRawMaterialDto, UpdateRawMaterialDto, AdjustStockDto } from '../../schemas/dashboard/inventory.schema'
+import { COSTO_MAYOR_A_CERO, CreateRawMaterialDto, UpdateRawMaterialDto, AdjustStockDto } from '../../schemas/dashboard/inventory.schema'
 import {
   crearLoteEnTx,
   createStockBatch,
@@ -393,6 +393,14 @@ export async function updateRawMaterial(
       throw new AppError('El insumo cambió. Solicita una nueva vista previa antes de editarlo.', 409)
     if (data.unit !== undefined && data.unit !== existing.unit) {
       throw new AppError(MENSAJE_UNIDAD_FIJA, 409, true, 'UNIDAD_FIJA', { unidad: existing.unit })
+    }
+    // Costo $0 sólo con «Lo hacemos aquí» (hz:ddfcd1d0:D4), decidido con lo guardado. Sólo si la petición toca el costo o la
+    // casilla: un insumo viejo que ya estaba en $0 se sigue pudiendo renombrar.
+    if (data.costPerUnit !== undefined || data.producedInHouse !== undefined) {
+      const costoFinal = data.costPerUnit !== undefined ? new Decimal(data.costPerUnit) : new Decimal(existing.costPerUnit)
+      if (costoFinal.lessThanOrEqualTo(0) && !(data.producedInHouse ?? existing.producedInHouse)) {
+        throw new AppError(COSTO_MAYOR_A_CERO, 400, true, 'COST_REQUIRED')
+      }
     }
     const costChanging = data.costPerUnit !== undefined && !new Decimal(data.costPerUnit).equals(existing.costPerUnit)
     const updated = await tx.rawMaterial.update({

@@ -361,6 +361,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   refund_card_on_terminal: 'write',
   register_expense: 'write',
   register_fixed_asset: 'write',
+  register_production: 'write',
   reject_inter_venue_transfer: 'write',
   release_terminal_payment: 'write',
   reopen_accounting_period: 'write',
@@ -680,6 +681,9 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // Canjear un premio de sellos (`redeem_stamp_reward`, Codex código r1 · H6): con el descuento que se VIO, en pesos; si la
             // cuenta cambió, el canje no se aplica. `redeem_loyalty_on_check` no lo devuelve arriba en su vista previa: no la cambia.
             'expectedDiscount',
+            // «Registrar producción» (`register_production`, hz:ddfcd1d0:D4): se confirma con la clave que se VIO; repetir la
+            // confirmación devuelve lo guardado en vez de sumar otra vez (Codex r3 #12 y r4 #6).
+            'idempotencyKey',
           ]) {
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.

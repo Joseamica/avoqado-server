@@ -58,6 +58,9 @@ const recipeLineQuantity = () =>
 // RAW MATERIAL SCHEMAS
 // ==========================================
 
+export const COSTO_MAYOR_A_CERO =
+  'El costo por unidad debe ser mayor a cero. Si lo hacen ustedes y su costo ya va en la receta, marca «Lo hacemos aquí».'
+
 export const CreateRawMaterialSchema = z.object({
   body: z
     .object({
@@ -71,11 +74,19 @@ export const CreateRawMaterialSchema = z.object({
       minimumStock: z.number().min(0, 'El stock mínimo no puede ser negativo'),
       reorderPoint: z.number().min(0, 'El punto de reorden no puede ser negativo'),
       maximumStock: z.number().min(0).nullish(), // Accept null, undefined, or number
-      costPerUnit: z.number().positive('El costo por unidad debe ser mayor a cero'),
+      costPerUnit: z.number().min(0, 'El costo por unidad no puede ser negativo'),
       avgCostPerUnit: z.number().positive().nullish(), // Accept null, undefined, or number
       perishable: z.boolean().default(false),
       shelfLifeDays: z.number().int().positive().nullish(), // Accept null, undefined, or number
       notifyOnLowStock: z.boolean().optional(),
+      // «Lo hacemos aquí» (hz:ddfcd1d0:D4): aparece en «Registrar producción».
+      producedInHouse: z.boolean().optional(),
+    })
+    // Costo $0 sólo para lo que se hace aquí: su costo ya va en la receta del producto que lo vende (la pieza horneada dentro de
+    // la receta de la concha). Un insumo comprado sigue pidiendo su costo.
+    .refine(data => data.costPerUnit > 0 || data.producedInHouse === true, {
+      message: COSTO_MAYOR_A_CERO,
+      path: ['costPerUnit'],
     })
     .refine(data => data.minimumStock <= data.reorderPoint, {
       message: 'El stock mínimo debe ser menor o igual al punto de reorden',
@@ -141,11 +152,13 @@ export const UpdateRawMaterialSchema = z.object({
       minimumStock: z.number().min(0).optional(),
       reorderPoint: z.number().min(0).optional(),
       maximumStock: z.number().min(0).nullish(), // Accept null, undefined, or number
-      costPerUnit: z.number().positive('El costo por unidad debe ser mayor a cero').optional(),
+      // Un $0 sólo vale con «Lo hacemos aquí»; como depende de lo guardado, lo decide `updateRawMaterial` (hz:ddfcd1d0:D4).
+      costPerUnit: z.number().min(0, 'El costo por unidad no puede ser negativo').optional(),
       perishable: z.boolean().optional(),
       shelfLifeDays: z.number().int().positive().nullish(), // Accept null, undefined, or number
       active: z.boolean().optional(),
       notifyOnLowStock: z.boolean().optional(),
+      producedInHouse: z.boolean().optional(),
     })
     .refine(
       data => {
@@ -1229,3 +1242,46 @@ export type ProductWizardStep2Dto = z.infer<typeof ProductWizardStep2Schema>['bo
 export type ProductWizardStep3SimpleStockDto = z.infer<typeof ProductWizardStep3SimpleStockSchema>['body']
 export type ProductWizardStep3RecipeDto = z.infer<typeof ProductWizardStep3RecipeSchema>['body']
 export type CreateProductWithInventoryDto = z.infer<typeof CreateProductWithInventorySchema>['body']
+
+// ==========================================
+// «REGISTRAR PRODUCCIÓN» (hz:ddfcd1d0:D4)
+// ==========================================
+
+const conTresDecimales = (n: number) => Math.abs(n * 1000 - Math.round(n * 1000)) < 1e-6
+
+export const RegisterProductionSchema = z.object({
+  params: z.object({
+    venueId: z.string().cuid(),
+  }),
+  body: z.object({
+    idempotencyKey: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{8,100}$/, 'La clave del registro no es válida. Cierra la ventana y vuelve a intentar.'),
+    items: z
+      .array(
+        z.object({
+          rawMaterialId: cuidLikeId(),
+          quantity: z
+            .number({ invalid_type_error: 'La cantidad debe ser un número' })
+            .finite('La cantidad debe ser un número finito')
+            .positive('La cantidad debe ser mayor a cero')
+            .max(999_999, 'La cantidad es demasiado grande')
+            .refine(conTresDecimales, 'La cantidad admite a lo más 3 decimales'),
+        }),
+      )
+      .min(1, 'Agrega al menos un insumo')
+      .max(100, 'Registra a lo más 100 insumos a la vez')
+      .refine(items => new Set(items.map(i => i.rawMaterialId)).size === items.length, 'Cada insumo va una sola vez en el registro'),
+  }),
+})
+
+export type RegisterProductionDto = z.infer<typeof RegisterProductionSchema>['body']
+
+export const ListProducedInHouseSchema = z.object({
+  params: z.object({ venueId: z.string().cuid() }),
+  query: z.object({
+    search: z.string().max(100, 'La búsqueda es demasiado larga').optional(),
+    offset: z.coerce.number().int('La página no es válida').min(0, 'La página no es válida').optional(),
+    limit: z.coerce.number().int('El tamaño de página no es válido').min(1, 'El tamaño de página no es válido').optional(),
+  }),
+})

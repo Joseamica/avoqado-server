@@ -97,6 +97,7 @@ export function costoDeCompraPorUnidadDelInsumo(
  *    `avgCostPerUnit` guardado: en producción hay insumos con ese campo descompuesto (medido el 5-dic), y así se corrige solo.
  *  - El último precio de compra no se pierde: queda en el renglón de la orden y en el lote.
  *  - Una compra a $0 (regalo del proveedor o precio sin capturar) sube la existencia pero no cambia el costo.
+ *  - Un insumo «Lo hacemos aquí» (hz:ddfcd1d0:D4) tampoco cambia: su costo va en la receta del producto que lo vende.
  * Bajar lo recibido (Dañado, No recibido, recibir menos) NO lo llama: como en Odoo, una devolución al proveedor no recalcula el
  * costo.
  */
@@ -109,14 +110,15 @@ export async function costoAlRecibirCompraEnTx(
 ): Promise<{ costPerUnit?: Decimal; avgCostPerUnit?: Decimal }> {
   const costoReal = new Decimal(costoPorUnidadDelInsumo)
   if (!costoReal.greaterThan(0)) return {}
-  const filas = await tx.$queryRaw<Array<{ currentStock: Prisma.Decimal; costPerUnit: Prisma.Decimal }>>`
-    SELECT "currentStock", "costPerUnit"
+  const filas = await tx.$queryRaw<Array<{ currentStock: Prisma.Decimal; costPerUnit: Prisma.Decimal; producedInHouse?: boolean }>>`
+    SELECT "currentStock", "costPerUnit", "producedInHouse"
     FROM "RawMaterial"
     WHERE id = ${rawMaterialId} AND "venueId" = ${venueId}
     FOR UPDATE
   `
   const fila = filas?.[0]
-  if (!fila) return {}
+  // «Lo hacemos aquí» (hz:ddfcd1d0:D4, Codex r4 #2): su costo lo pone el dueño; la compra se queda con el suyo en su lote.
+  if (!fila || fila.producedInHouse) return {}
   // Lo que entra, con los 3 decimales del saldo: así queda en la base (Codex r1 #3). Si ahí es 0, no entró nada (r2 #5).
   const entrante = new Decimal(entranteEnUnidadDelInsumo).toDecimalPlaces(3)
   if (!entrante.greaterThan(0)) return {}

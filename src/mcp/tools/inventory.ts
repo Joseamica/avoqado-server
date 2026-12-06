@@ -8,9 +8,10 @@ import { text } from '../respond'
 import { operationHash } from '@/utils/operationHash'
 import { auditMcpWrite } from '../audit'
 import { registerInventoryWasteTools } from './inventoryWaste'
+import { registerProductionTools } from './produccion'
 import { adjustInventoryStock } from '@/services/dashboard/productInventory.service'
 import { createRawMaterial, updateRawMaterial, adjustStock as adjustRawMaterialStock } from '@/services/dashboard/rawMaterial.service'
-import { AdjustStockSchema } from '@/schemas/dashboard/inventory.schema'
+import { AdjustStockSchema, COSTO_MAYOR_A_CERO } from '@/schemas/dashboard/inventory.schema'
 import { listPresentations, setPresentations } from '@/services/dashboard/rawMaterialPresentation.service'
 import { getReorderSuggestions, getAutoReorderConfig, setAutoReorderConfig } from '@/services/dashboard/autoReorder.service'
 import { getBatchesForRawMaterial, quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
@@ -55,12 +56,14 @@ const rawMaterialQuantityInput = () =>
     .min(0, 'La cantidad no puede ser negativa')
     .max(999999999.999, 'La cantidad supera el rango permitido')
     .refine(v => new Decimal(v).decimalPlaces() <= 3, 'La cantidad admite hasta 3 decimales')
-const rawMaterialCostInput = () =>
+// `conCero`: un insumo «Lo hacemos aquí» puede ir a $0 (hz:ddfcd1d0:D4); quien llama exige la casilla.
+const rawMaterialCostInput = (conCero = false) =>
   z
     .number()
     .finite('El costo debe ser finito')
-    .positive('El costo debe ser positivo')
+    .min(0, 'El costo no puede ser negativo')
     .max(999999.9999, 'El costo supera el rango permitido')
+    .refine(v => conCero || v > 0, 'El costo debe ser positivo')
     .refine(v => new Decimal(v).decimalPlaces() <= 4, 'El costo admite hasta 4 decimales')
 
 export function registerInventoryTools(server: McpServer, scope: McpScope) {
@@ -68,6 +71,8 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
   // Merma (log_waste en dos pasos, list_waste_reports): mismo servicio que el POS y el dashboard.
   // `adjust_stock` sigue igual: corrige existencias; la merma declara pérdidas con motivo y folio.
   registerInventoryWasteTools(server, scope)
+  // «Registrar producción» (hz:ddfcd1d0:D4): entrada de los insumos «Lo hacemos aquí», mismo servicio que el panel.
+  registerProductionTools(server, scope)
 
   server.tool(
     'low_stock',
@@ -395,15 +400,17 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'update_raw_material',
-    'Edit the name, description, cost per BASE UNIT or reorder thresholds of ONE existing ingredient. Obtain its exact id with list_raw_materials. Cost changes recalculate related recipe costs through the shared inventory service. Does NOT change stock (use adjust_raw_material_stock) nor the unit: the unit is fixed when the ingredient is created; if it is wrong, create a new ingredient with the right unit and swap it in its recipes. Never create a duplicate to rename or change a cost. Show current → new values, then confirm with the returned arguments and token. Requires inventory:update, mcp:write and PREMIUM (INVENTORY_TRACKING). Costs are pesos per base unit, with at most 4 decimals; stock thresholds at most 3 decimals.',
+    'Edit the name, description, cost per BASE UNIT, reorder thresholds or «Lo hacemos aquí» (producedInHouse) of ONE existing ingredient. Obtain its exact id with list_raw_materials. Cost changes recalculate related recipe costs through the shared inventory service. Does NOT change stock (use adjust_raw_material_stock) nor the unit: the unit is fixed when the ingredient is created; if it is wrong, create a new ingredient with the right unit and swap it in its recipes. Never create a duplicate to rename or change a cost. Show current → new values, then confirm with the returned arguments and token. Requires inventory:update, mcp:write and PREMIUM (INVENTORY_TRACKING). Costs are pesos per base unit, with at most 4 decimals; stock thresholds at most 3 decimals.',
     {
       venueId: z.string().min(1),
       rawMaterialId: z.string().min(1),
       name: z.string().trim().min(1, 'El nombre es requerido').max(200).optional(),
       description: z.string().max(2000).optional(),
-      costPerUnit: rawMaterialCostInput().optional(),
+      // $0 sólo con «Lo hacemos aquí»: lo decide `updateRawMaterial` con lo guardado (hz:ddfcd1d0:D4).
+      costPerUnit: rawMaterialCostInput(true).optional(),
       minimumStock: rawMaterialQuantityInput().optional(),
       reorderPoint: rawMaterialQuantityInput().optional(),
+      producedInHouse: z.boolean().optional().describe('«Lo hacemos aquí»: made in the venue; it appears in register_production'),
       expectedUpdatedAt: z.string().datetime().optional(),
       confirm: z.boolean().optional(),
     },
@@ -418,7 +425,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           ok: false,
           needsInput: true,
           error:
-            'Indica qué nombre, descripción, costo o umbral deseas cambiar. Las existencias se ajustan con adjust_raw_material_stock y la unidad en el dashboard.',
+            'Indica qué nombre, descripción, costo, umbral o «Lo hacemos aquí» deseas cambiar. Las existencias se ajustan con adjust_raw_material_stock y la unidad en el dashboard.',
         })
       const existing = await prisma.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId, active: true, deletedAt: null } })
       if (!existing) return text({ ok: false, needsInput: true, error: 'No encontré ese insumo en esta sucursal. Usa list_raw_materials.' })
@@ -444,7 +451,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
                 k,
                 k === 'costPerUnit' || k === 'minimumStock' || k === 'reorderPoint'
                   ? Number(existing[k as 'costPerUnit'])
-                  : existing[k as 'name'],
+                  : existing[k as 'name' | 'producedInHouse'],
               ]),
             ),
             to: changes,
@@ -462,6 +469,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         costPerUnit: Number(updated.costPerUnit),
         minimumStock: Number(updated.minimumStock),
         reorderPoint: Number(updated.reorderPoint),
+        producedInHouse: updated.producedInHouse,
       })
     },
   )
@@ -477,12 +485,31 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       currentStock: rawMaterialQuantityInput().describe('Current stock on hand (in the chosen unit)'),
       minimumStock: rawMaterialQuantityInput().describe('Minimum stock before it is "low" (must be ≤ reorderPoint)'),
       reorderPoint: rawMaterialQuantityInput().describe('Stock level at which to reorder'),
-      costPerUnit: rawMaterialCostInput().describe('Cost per unit (money)'),
+      costPerUnit: rawMaterialCostInput(true).describe('Cost per unit (money). 0 only for something made here (producedInHouse)'),
       sku: z.string().optional().describe('Stock code (auto-generated from the name if omitted)'),
       description: z.string().optional().describe('Description'),
       perishable: z.boolean().optional().describe('Whether it is perishable'),
+      producedInHouse: z
+        .boolean()
+        .optional()
+        .describe(
+          '«Lo hacemos aquí»: made in the venue (e.g. the baked piece inside a recipe). It appears in register_production; its cost is usually 0 because the recipe of the product that sells it already carries it',
+        ),
     },
-    async ({ venueId, name, category, unit, currentStock, minimumStock, reorderPoint, costPerUnit, sku, description, perishable }) => {
+    async ({
+      venueId,
+      name,
+      category,
+      unit,
+      currentStock,
+      minimumStock,
+      reorderPoint,
+      costPerUnit,
+      sku,
+      description,
+      perishable,
+      producedInHouse,
+    }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('inventory:create', venueId) // write gate (per-venue role)
       const gate = await planGateMessage(venueId, 'INVENTORY_TRACKING', 'El control de inventario') // PREMIUM tier
@@ -497,6 +524,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         return text({ ok: false, error: `Unidad "${unit}" inválida. Opciones: ${Object.values(Unit).join(', ')}` })
       }
       if (minimumStock > reorderPoint) return text({ ok: false, error: 'minimumStock debe ser menor o igual a reorderPoint.' })
+      if (costPerUnit <= 0 && producedInHouse !== true) return text({ ok: false, error: COSTO_MAYOR_A_CERO })
 
       const finalSku =
         sku?.trim() ||
@@ -532,6 +560,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
             costPerUnit,
             perishable: perishable ?? false,
             ...(description ? { description } : {}),
+            ...(producedInHouse !== undefined ? { producedInHouse } : {}),
           },
           { staffId: scope.staffId, source: 'customer-mcp' },
         )

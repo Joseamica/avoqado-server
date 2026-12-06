@@ -100,6 +100,7 @@ type LockedRawMaterial = {
   costPerUnit: Prisma.Decimal
   avgCostPerUnit: Prisma.Decimal
   unit: Unit
+  producedInHouse?: boolean
 }
 
 function requestHash(value: unknown): string {
@@ -144,7 +145,7 @@ async function lockTransfer(tx: Prisma.TransactionClient, transferId: string): P
 
 async function lockRawMaterial(tx: Prisma.TransactionClient, rawMaterialId: string, venueId: string): Promise<LockedRawMaterial> {
   const rows = await tx.$queryRaw<LockedRawMaterial[]>`
-    SELECT id, "currentStock", "costPerUnit", "avgCostPerUnit", unit
+    SELECT id, "currentStock", "costPerUnit", "avgCostPerUnit", unit, "producedInHouse"
     FROM "RawMaterial"
     WHERE id = ${rawMaterialId} AND "venueId" = ${venueId} AND "deletedAt" IS NULL
     FOR UPDATE
@@ -775,8 +776,9 @@ export async function receiveInterVenueTransfer(
           stock.sub(sinCostoQueQueda),
           latestCostPerUnit,
         ).toDecimalPlaces(4)
-        // Un costo que en 4 decimales es 0 no se guarda: sólo sube la existencia.
-        const conCosto = costo.greaterThan(0)
+        // Un costo que en 4 decimales es 0 no se guarda: sólo sube la existencia. Tampoco en un insumo «Lo hacemos aquí»
+        // (hz:ddfcd1d0:D4): el traslado conserva su costo en su lote y no cambia el de las siguientes horneadas.
+        const conCosto = costo.greaterThan(0) && !destinationRawMaterial.producedInHouse
         await tx.rawMaterial.update({
           where: { id: item.destinationRawMaterialId },
           data: conCosto ? { currentStock: stock, costPerUnit: costo, avgCostPerUnit: costo } : { currentStock: stock },
