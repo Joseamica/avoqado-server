@@ -3643,9 +3643,14 @@ export async function applyOrderDiscountInTransaction(
   // después se cobra. No deja fila de descuento. El uso del catálogo se gasta ANTES de regalar (el catálogo antes que la cuenta) y la
   // misma transacción lo revierte si la cortesía se rechaza (cuenta sin platillos por regalar); si el dueño borró el descuento en ese
   // instante, 404 y nada cambia. No regresa si después anulan los platillos (decisión del founder).
-  if (discount.type === 'COMP' && discount.maxDiscountAmount == null) {
-    if (!(await apartarUsoDeMesaEnTx(tx, { venueId, orderId, discountId, enLaCola: opciones.enLaCola, quien: staffId ?? null })))
-      throw new NotFoundError('Descuento no encontrado')
+  // Codex código-b r2 #2: con tope o sin él se decide con la fila TOMADA por el contador, no con la lectura de arriba (el dueño pudo
+  // guardar otro tope en medio). Con tope, el uso se gasta aquí también y un rechazo de abajo lo deshace con la transacción.
+  const filaTomada =
+    discount.type === 'COMP'
+      ? await apartarUsoDeMesaEnTx(tx, { venueId, orderId, discountId, enLaCola: opciones.enLaCola, quien: staffId ?? null })
+      : undefined
+  if (filaTomada === null) throw new NotFoundError('Descuento no encontrado')
+  if (filaTomada && filaTomada.maxDiscountAmount == null) {
     const { compWholeOrderInTransaction } = await import('./comp-item.mobile.service')
     const reason = discount.name.trim() || 'Cortesía'
     const r = await compWholeOrderInTransaction(tx, { venueId, orderId, reason, staffId, captureBenefits: true })
@@ -3699,16 +3704,18 @@ export async function applyOrderDiscountInTransaction(
   // ignoraba. Un tope que no es nulo cuenta, incluido 0 (Codex r1), igual que el cupón y el motor.
   // Deuda 30-oct: el tope topa el importe de CUALQUIER tipo, como `calculateDiscountPesos` y el motor (un fijo de $30 con tope
   // de $10 descontaba $30). En el reparto sólo viaja el de un %: el recálculo re-deriva los % y conserva el importe de un fijo.
-  const topeDelCatalogo = discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null
+  const topeLeido = filaTomada ? filaTomada.maxDiscountAmount : discount.maxDiscountAmount
+  const topeDelCatalogo = topeLeido != null ? Number(topeLeido) : null
   const tope = discount.type === 'PERCENTAGE' ? topeDelCatalogo : null
   const amount = Math.min(rawAmount, topeDelCatalogo ?? Infinity, remainingDiscountable)
-  // D13 (Codex plan-b r1 #7): una cortesía sobre una cuenta que ya no tiene nada por descontar no gasta un uso por $0.
+  // D13 (Codex plan-b r1 #7): una cortesía sobre una cuenta que ya no tiene nada por descontar no gasta un uso por $0 (el rechazo
+  // revierte la transacción, y con ella el uso de arriba).
   if (discount.type === 'COMP' && amount <= 0) throw new BadRequestError('La cuenta ya no tiene nada por descontar')
 
   // 🔴 D19 (hz:e82938e1:D19, encargos 01765a y 5b78aa): el uso se GASTA aquí, en la misma transacción y antes de crear la fila. Antes el
   // POS revisaba el tope y nunca sumaba: un «primeros 100» aplicado en Mesas no se acababa. La cuenta ya está tomada; la fila `Discount`
   // es lo último (sin el candado consultivo del cupón, Codex r3 #4). En línea sin usos se rechaza (todavía no se cobra); de la cola no.
-  await apartarUsoDeMesaEnTx(tx, { venueId, orderId, discountId, enLaCola: opciones.enLaCola, quien: staffId ?? null })
+  if (!filaTomada) await apartarUsoDeMesaEnTx(tx, { venueId, orderId, discountId, enLaCola: opciones.enLaCola, quien: staffId ?? null })
 
   // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)

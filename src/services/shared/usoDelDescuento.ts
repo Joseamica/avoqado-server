@@ -30,14 +30,20 @@ import { descuentoSinUsos } from './discount.service'
 /** Lo que un cupón ya apartó del mismo descuento: una venta con cupón sin pagar (el canje sube el contador al cobrar). */
 const APARTADO_DEL_CUPON = { status: { notIn: ['CANCELLED', 'DELETED'] }, couponRedemption: { is: null } } satisfies Prisma.OrderWhereInput
 
-type FilaDelContador = { id: string; name: string; currentUses: number; maxTotalUses: number | null }
+type FilaDelContador = {
+  id: string
+  name: string
+  currentUses: number
+  maxTotalUses: number | null
+  maxDiscountAmount: Prisma.Decimal | null
+}
 type Camino = 'mesa' | 'mostrador'
 
 /** Las filas `Discount`, tomadas en UNA pasada por id ascendente (`FOR NO KEY UPDATE`, el modo del UPDATE del contador). */
 async function tomarFilas(tx: TxConReintento, venueId: string, ids: string[]): Promise<FilaDelContador[]> {
   if (ids.length === 0) return []
   const filas = await tx.$queryRaw<FilaDelContador[]>`
-    SELECT id, name, "currentUses", "maxTotalUses" FROM "Discount"
+    SELECT id, name, "currentUses", "maxTotalUses", "maxDiscountAmount" FROM "Discount"
     WHERE "venueId" = ${venueId} AND id = ANY(${ids}::text[])
     ORDER BY id
     FOR NO KEY UPDATE`
@@ -98,11 +104,12 @@ async function avisarSiPasoDelTopeEnTx(
 export async function apartarUsoDeMesaEnTx(
   tx: TxConReintento,
   v: { venueId: string; orderId: string; discountId: string; enLaCola?: boolean; quien?: string | null },
-): Promise<boolean> {
+): Promise<FilaDelContador | null> {
   const enLaCola = v.enLaCola === true
   const [d] = await tomarFilas(tx, v.venueId, [v.discountId])
-  // El dueño lo borró del catálogo mientras tanto: no hay uso que contar (quien llama ya lo leyó y decide; D13: `false`).
-  if (!d) return false
+  // El dueño lo borró del catálogo mientras tanto: no hay uso que contar (quien llama ya lo leyó y decide; D13: `null`).
+  // Devuelve la fila TOMADA: D13 decide con su tope (Codex código-b r2 #2: el dueño pudo guardar otro desde la primera lectura).
+  if (!d) return null
   if (!enLaCola && d.maxTotalUses != null) {
     const apartados = await tx.orderDiscount.count({
       where: { couponCode: { discountId: d.id }, order: { venueId: v.venueId, ...APARTADO_DEL_CUPON } },
@@ -121,7 +128,7 @@ export async function apartarUsoDeMesaEnTx(
     sinRed: enLaCola,
     quien: v.quien,
   })
-  return true
+  return d
 }
 
 /**

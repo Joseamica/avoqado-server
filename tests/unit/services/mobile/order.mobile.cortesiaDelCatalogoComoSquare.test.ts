@@ -62,6 +62,9 @@ const catalogo = (extra: Record<string, unknown> = {}) => ({
 
 const RECORTE = { recortadoPesos: 0, impuestoDevuelto: new Prisma.Decimal(0), retiradas: [], benefits: [] }
 
+// Codex código-b r2 #2: el tope que decide es el de la fila del catálogo TOMADA por el contador (por omisión, el mismo de la lectura).
+let filaTomada: { maxDiscountAmount: unknown } | null = null
+
 function cuenta(descuento: Record<string, unknown>, orden: { subtotal?: number; discountAmount?: number; paymentStatus?: string } = {}) {
   const create = jest.fn(async ({ data }: any) => ({
     id: 'od-1',
@@ -70,6 +73,7 @@ function cuenta(descuento: Record<string, unknown>, orden: { subtotal?: number; 
     authorizedById: null,
     reason: null,
   }))
+  filaTomada = { maxDiscountAmount: descuento.maxDiscountAmount ?? null }
   txActual = {
     order: {
       findFirst: jest.fn().mockResolvedValue({
@@ -95,7 +99,7 @@ const aplicar = (
 
 beforeEach(() => {
   jest.clearAllMocks()
-  apartar.mockResolvedValue(true)
+  apartar.mockImplementation(async () => filaTomada)
   regalarCuenta.mockResolvedValue({
     order: { orderNumber: 'ORD-9' },
     items: [
@@ -138,7 +142,7 @@ describe('D13-B · cortesía del catálogo SIN tope = «Cortesía en la cuenta»
   })
 
   it('🔴 el descuento ya no existe al tomar el contador (lo borraron en ese instante) ⇒ 404 y no se regala nada', async () => {
-    apartar.mockResolvedValue(false)
+    apartar.mockResolvedValue(null)
     const { tx } = cuenta(catalogo())
     await expect(aplicar(tx)).rejects.toMatchObject({ statusCode: 404 })
     expect(regalarCuenta).not.toHaveBeenCalled()
@@ -230,11 +234,28 @@ describe('D13-B · cortesía del catálogo CON tope = descuento de lo que queda,
     expect(apartar).toHaveBeenCalledTimes(1)
   })
 
-  it('🔴 sin nada por descontar ⇒ 400 y no gasta uso', async () => {
+  it('🔴 sin nada por descontar ⇒ 400 sin fila (la transacción deshace el uso; lo mide la integración)', async () => {
     const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }), { discountAmount: 500 })
     await expect(aplicar(tx)).rejects.toMatchObject({ statusCode: 400, message: 'La cuenta ya no tiene nada por descontar' })
-    expect(apartar).not.toHaveBeenCalled()
     expect(create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex código-b r2 #2: el DUEÑO le puso tope de $40 mientras tanto ⇒ manda el de la fila tomada: descuento de $40, sin regalar', async () => {
+    const { tx, create } = cuenta(catalogo())
+    filaTomada = { maxDiscountAmount: new Prisma.Decimal(40) }
+    await aplicar(tx)
+    expect(regalarCuenta).not.toHaveBeenCalled()
+    expect(Number(create.mock.calls[0][0].data.amount)).toBe(40)
+    expect(apartar).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 Codex código-b r2 #2: el DUEÑO le quitó el tope mientras tanto ⇒ cortesía entera', async () => {
+    const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(40) }))
+    filaTomada = { maxDiscountAmount: null }
+    await aplicar(tx)
+    expect(regalarCuenta).toHaveBeenCalledTimes(1)
+    expect(create).not.toHaveBeenCalled()
+    expect(apartar).toHaveBeenCalledTimes(1)
   })
 })
 
