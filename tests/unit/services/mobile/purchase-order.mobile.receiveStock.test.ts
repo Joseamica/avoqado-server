@@ -21,8 +21,8 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    purchaseOrder: { findFirst: jest.fn(), update: jest.fn() },
-    purchaseOrderItem: { findFirst: jest.fn(), update: jest.fn() },
+    purchaseOrder: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+    purchaseOrderItem: { findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn() },
     rawMaterial: { findFirst: jest.fn(), update: jest.fn() },
     stockBatch: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
@@ -116,6 +116,11 @@ beforeEach(() => {
   mockedPrisma.purchaseOrder.update.mockResolvedValue({})
   mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
   mockedPrisma.purchaseOrderItem.update.mockResolvedValue({})
+  // Bajo el candado se relee lo recibido de cada renglón (hz:b269897f:D1); sin cruce, es lo mismo que la lectura de antes.
+  mockedPrisma.purchaseOrderItem.findMany.mockImplementation(async ({ where }: any) => {
+    const po = await mockedPrisma.purchaseOrder.findFirst.mock.results[0].value
+    return po.items.filter((i: any) => where.id.in.includes(i.id)).map((i: any) => ({ id: i.id, quantityReceived: i.quantityReceived }))
+  })
   mockedPrisma.rawMaterial.findFirst.mockResolvedValue(item.rawMaterial)
   mockedPrisma.rawMaterial.update.mockResolvedValue({})
   mockedPrisma.rawMaterialMovement.create.mockResolvedValue({})
@@ -207,10 +212,8 @@ describe('receiveStock (mobile) — invariante FIFO y conversión de unidades', 
     // La orden de la transacción es otro doble: lo que se escribe ahí queda bajo el candado; lo que se escribe con `prisma` va
     // después del commit, donde un «Dañado» guardado en medio quedaba pisado con «Recibida».
     const ordenEnLaTx = {
-      findFirst: jest
-        .fn()
-        .mockResolvedValueOnce({ status: 'CONFIRMED' })
-        .mockResolvedValueOnce(makePo([makeItem({ quantityReceived: new Decimal(5) })])),
+      findFirst: jest.fn().mockResolvedValueOnce({ status: 'CONFIRMED' }),
+      findUnique: jest.fn().mockResolvedValueOnce(makePo([makeItem({ quantityReceived: new Decimal(5) })])),
       update: jest.fn().mockResolvedValue({}),
     }
     wireTransaction({ purchaseOrder: ordenEnLaTx })

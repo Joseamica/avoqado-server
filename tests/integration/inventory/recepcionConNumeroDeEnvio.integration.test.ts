@@ -206,7 +206,7 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await constancias(o.orgId)).toBe(0)
   })
 
-  it('🔴 la tablet nunca baja lo recibido: si otra recepción ya subió el renglón en medio, no lo toca y no deja constancia', async () => {
+  it('🔴 la tablet nunca baja lo recibido: si otra recepción ya subió el renglón en medio, contesta 409, no lo toca y no deja constancia (hz:b269897f:D1)', async () => {
     const o = await orden('nunca-baja')
     // Otra recepción de 5 en curso, con la orden bloqueada; la tablet leyó «0 recibidos» y manda +2 (meta 2).
     const e = estorbo(async tx => {
@@ -231,10 +231,90 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     }
     await e.fin
 
-    expect(await error).toBeNull()
+    // Antes contestaba «éxito» sin registrar los 2 (hz:b269897f:D1): el SERVIDOR no sabe si eran las mismas cajas u otra entrega.
+    expect(await error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
     expect(await recibido(o.renglon)).toBe('5')
     expect(await saldo(o.mpId)).toBe('5')
     expect(await constancias(o.orgId)).toBe(0)
+  })
+
+  // hz:b269897f:D1 · Dos entregas del mismo renglón que se cruzan: la segunda ya no contesta «éxito» sin registrar nada (ni suma dos
+  // veces las mismas cajas, familia 2a r6 #1): contesta «La orden cambió» y se reabre.
+  it('🔴 sin número, un cruce también contesta 409 y no baja lo que otra recepción metió', async () => {
+    const o = await orden('cruce-sin-numero')
+    const e = estorbo(async tx => {
+      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
+      await applyItemReceiveStatusInTx(
+        tx,
+        o.venueId,
+        o.poId,
+        o.renglon,
+        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 5 },
+        undefined,
+        [],
+      )
+    })
+    const pidEstorbo = await e.pid
+    const error = errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1'))
+    try {
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })).not.toBeNull()
+    } finally {
+      e.soltar()
+    }
+    await e.fin
+
+    expect(await error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    expect(await recibido(o.renglon)).toBe('5')
+    expect(await saldo(o.mpId)).toBe('5')
+    expect(await entradas(o.mpId)).toBe(1)
+  })
+
+  it('🔴 dos entregas distintas del mismo renglón a la vez, cada una con su número: una entra y la otra contesta 409', async () => {
+    const o = await orden('dos-a-la-vez')
+    const e = estorbo(async tx => {
+      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
+    })
+    const pidEstorbo = await e.pid
+    const resultados = Promise.allSettled([
+      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'almacen-a', 'envio-a'),
+      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'almacen-b', 'envio-b'),
+    ])
+    try {
+      const primero = await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })
+      expect(primero).not.toBeNull()
+      expect(
+        await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo, primero!.pid], consulta: /PurchaseOrder/, excepto: [primero!.pid] }),
+      ).not.toBeNull()
+    } finally {
+      e.soltar()
+    }
+    await e.fin
+    const r = await resultados
+
+    expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
+    const rechazo = r.find(x => x.status === 'rejected') as PromiseRejectedResult
+    expect(rechazo.reason).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    expect(await recibido(o.renglon)).toBe('1')
+    expect(await saldo(o.mpId)).toBe('1')
+    expect(await entradas(o.mpId)).toBe(1)
+    expect(await constancias(o.orgId)).toBe(1)
+
+    // Al reabrir, la segunda entrega entra con un número nuevo.
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'almacen-b', 'envio-b2')
+    expect(await saldo(o.mpId)).toBe('2')
+  })
+
+  it('💰 una entrega de 1.5 kg: el lote, el movimiento y el saldo llevan el mismo número (hz:b269897f:D1, condición de D41)', async () => {
+    const o = await orden('mismo-numero')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1.5 }], 'staff-1', 'envio-1')
+
+    const lote = await prisma.stockBatch.findFirstOrThrow({ where: { rawMaterialId: o.mpId } })
+    const movimiento = await prisma.rawMaterialMovement.findFirstOrThrow({ where: { rawMaterialId: o.mpId } })
+    expect(lote.initialQuantity.toString()).toBe('1.5')
+    expect(movimiento.quantity.toString()).toBe('1.5')
+    expect(movimiento.newStock.minus(movimiento.previousStock).toString()).toBe('1.5')
+    expect(await saldo(o.mpId)).toBe('1.5')
+    expect(await recibido(o.renglon)).toBe('1.5')
   })
 
   it('🔴 con número, más de 3 decimales exactos se rechaza sin tocar nada y el número sigue libre (Codex código r1 a r5)', async () => {

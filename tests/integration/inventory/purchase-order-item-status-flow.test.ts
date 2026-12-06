@@ -1,5 +1,6 @@
 import prisma from '@/utils/prismaClient'
 import { receivePurchaseOrder, updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
+import { receiveStock } from '@/services/mobile/purchase-order.mobile.service'
 import { quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
 import { BatchStatus, PurchaseOrderItemStatus, PurchaseOrderStatus, RawMaterialMovementType } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -31,6 +32,7 @@ describe('Purchase order item status inventory flow', () => {
     }
 
     if (createdOrgIds.length > 0) {
+      await prisma.idempotencyRequest.deleteMany({ where: { organizationId: { in: createdOrgIds } } })
       await prisma.organization.deleteMany({ where: { id: { in: createdOrgIds } } })
     }
 
@@ -366,5 +368,128 @@ describe('Purchase order item status inventory flow', () => {
       orderBy: { createdAt: 'asc' },
     })
     expect(compras.map(m => m.quantity.toString())).toEqual(['5', '2'])
+  })
+
+  // hz:b269897f:D1 · El POST `/receive` (API y asistente) decide el estado por CANTIDADES, como `/receive-delivery`, y acepta la misma
+  // `Idempotency-Key` opcional. Sin llave sigue funcionando como antes.
+  describe('POST /receive: estado por cantidades y número de envío (hz:b269897f:D1)', () => {
+    const recibirPorPost = (
+      seed: Awaited<ReturnType<typeof seedPurchaseOrder>>,
+      quantityReceived: number,
+      llave?: string,
+      itemId = seed.item.id,
+    ) =>
+      receivePurchaseOrder(
+        seed.venue.id,
+        seed.purchaseOrder.id,
+        { receivedDate: new Date().toISOString(), items: [{ purchaseOrderItemId: itemId, quantityReceived }] },
+        seed.staff.id,
+        llave,
+      )
+    const estado = async (id: string) => (await prisma.purchaseOrder.findUniqueOrThrow({ where: { id } })).status
+    const saldo = async (id: string) => (await prisma.rawMaterial.findUniqueOrThrow({ where: { id } })).currentStock.toString()
+    const huella = async (venueId: string) => ({
+      lotes: await prisma.stockBatch.count({ where: { venueId } }),
+      movimientos: await prisma.rawMaterialMovement.count({ where: { venueId } }),
+    })
+    const otroRenglon = (seed: Awaited<ReturnType<typeof seedPurchaseOrder>>) =>
+      prisma.purchaseOrderItem.create({
+        data: {
+          purchaseOrderId: seed.purchaseOrder.id,
+          rawMaterialId: seed.rawMaterial.id,
+          quantityOrdered: new Decimal(4),
+          quantityReceived: new Decimal(0),
+          unit: 'KILOGRAM',
+          unitPrice: new Decimal(5),
+          total: new Decimal(20),
+        },
+      })
+
+    it('🔴 una entrega parcial en una orden de un renglón la deja «Parcial» y la siguiente entrega entra', async () => {
+      const seed = await seedPurchaseOrder()
+
+      await recibirPorPost(seed, 4)
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+
+      await recibirPorPost(seed, 6)
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.RECEIVED)
+      expect(await saldo(seed.rawMaterial.id)).toBe('10')
+    })
+
+    it('🔴 recibir 4 de 10 por el POST y marcar otro renglón «Dañado» deja la orden «Parcial», no «Recibida»', async () => {
+      const seed = await seedPurchaseOrder()
+      const danado = await otroRenglon(seed)
+
+      await recibirPorPost(seed, 4)
+      await updatePurchaseOrderItemStatus(
+        seed.venue.id,
+        seed.purchaseOrder.id,
+        danado.id,
+        { receiveStatus: PurchaseOrderItemStatus.DAMAGED, quantityReceived: 0 },
+        seed.staff.id,
+      )
+
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+    })
+
+    it('🔴 lo mismo desde «Recibir» del panel: 4 de 10 y otro renglón «Dañado» sigue «Parcial» y acepta lo que falta', async () => {
+      const seed = await seedPurchaseOrder()
+      const danado = await otroRenglon(seed)
+
+      await receiveStock(seed.purchaseOrder.id, seed.venue.id, [{ itemId: seed.item.id, receivedQuantity: 4 }], seed.staff.id, 'panel-1')
+      await updatePurchaseOrderItemStatus(
+        seed.venue.id,
+        seed.purchaseOrder.id,
+        danado.id,
+        { receiveStatus: PurchaseOrderItemStatus.DAMAGED, quantityReceived: 0 },
+        seed.staff.id,
+      )
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+
+      await receiveStock(seed.purchaseOrder.id, seed.venue.id, [{ itemId: seed.item.id, receivedQuantity: 6 }], seed.staff.id, 'panel-2')
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.RECEIVED)
+    })
+
+    it('💰 el mismo número de envío dos veces: ni otro lote ni otro movimiento, y contesta la orden', async () => {
+      const seed = await seedPurchaseOrder()
+
+      const primera = await recibirPorPost(seed, 4, 'api-1')
+      const antes = await huella(seed.venue.id)
+      const segunda = await recibirPorPost(seed, 4, 'api-1')
+
+      expect(await huella(seed.venue.id)).toEqual(antes)
+      expect(antes).toEqual({ lotes: 1, movimientos: 1 })
+      expect(await saldo(seed.rawMaterial.id)).toBe('4')
+      expect(segunda).toMatchObject({ id: primera.id, recepcionYaRegistrada: true })
+      expect((segunda as any).items[0].quantityReceived.toString()).toBe('4')
+    })
+
+    it('el mismo número contesta la orden aunque ya quedó «Recibida» (no un 400 de estado)', async () => {
+      const seed = await seedPurchaseOrder()
+      await recibirPorPost(seed, 10, 'api-1')
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.RECEIVED)
+
+      await expect(recibirPorPost(seed, 10, 'api-1')).resolves.toMatchObject({ recepcionYaRegistrada: true })
+      expect(await saldo(seed.rawMaterial.id)).toBe('10')
+    })
+
+    it('el mismo número con otra cantidad: 409 RECEIVE_KEY_REUSED sin tocar nada', async () => {
+      const seed = await seedPurchaseOrder()
+      await recibirPorPost(seed, 4, 'api-1')
+      const antes = await huella(seed.venue.id)
+
+      await expect(recibirPorPost(seed, 5, 'api-1')).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_KEY_REUSED' })
+      expect(await huella(seed.venue.id)).toEqual(antes)
+    })
+
+    it('sin número cada POST es una entrega, también en una orden de un renglón (antes la segunda rebotaba por la orden cerrada)', async () => {
+      const seed = await seedPurchaseOrder()
+      await recibirPorPost(seed, 2)
+      await recibirPorPost(seed, 2)
+
+      expect(await saldo(seed.rawMaterial.id)).toBe('4')
+      expect(await huella(seed.venue.id)).toEqual({ lotes: 2, movimientos: 2 })
+      expect(await prisma.idempotencyRequest.count({ where: { organizationId: seed.venue.organizationId } })).toBe(0)
+    })
   })
 })

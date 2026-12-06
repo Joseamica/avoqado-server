@@ -6,6 +6,7 @@
 
 import { NextFunction, Request, Response } from 'express'
 import * as poService from '../../services/mobile/purchase-order.mobile.service'
+import { numeroDeEnvioValido } from '../../services/shared/llaveDeLaRecepcion'
 
 /**
  * List purchase orders
@@ -179,7 +180,7 @@ export const receiveStock = async (req: Request, res: Response, next: NextFuncti
 
     // Número de envío de la tablet nueva (hz:a66e7173:D1, 2a): opcional; sin él, todo como hoy.
     const llave = req.get('Idempotency-Key')
-    if (llave !== undefined && (llave.length < 1 || llave.length > 128 || [...llave].some(c => c < ' ' || (c >= '\x7F' && c <= '\x9F')))) {
+    if (llave !== undefined && !numeroDeEnvioValido(llave)) {
       return res.status(400).json({ success: false, message: 'El número de envío no es válido' })
     }
 

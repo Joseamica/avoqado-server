@@ -37,6 +37,7 @@ import PDFDocument from 'pdfkit'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { anotarRecepcionEnTx, firmaDeLaRecepcion, recepcionYaHechaEnTx } from '../shared/llaveDeLaRecepcion'
 
 /**
  * Un renglón de orden de compra apunta a UN insumo de cocina O a UN producto de
@@ -1052,6 +1053,8 @@ export async function receivePurchaseOrder(
   purchaseOrderId: string,
   data: ReceivePurchaseOrderDto,
   staffId?: string,
+  // `Idempotency-Key` opcional, la misma constancia de `/receive-delivery` (hz:b269897f:D1). Sin llave, todo como antes.
+  llave?: string,
 ): Promise<PurchaseOrder> {
   const order = await prisma.purchaseOrder.findFirst({
     where: {
@@ -1078,7 +1081,9 @@ export async function receivePurchaseOrder(
   assertInvoicePurchaseApproved(order)
 
   const allowedStatuses = [PurchaseOrderStatus.CONFIRMED, PurchaseOrderStatus.SHIPPED, PurchaseOrderStatus.PARTIAL] as PurchaseOrderStatus[]
-  if (!allowedStatuses.includes(order.status)) {
+  // Con llave, el estado y el tope se revisan bajo el candado DESPUÉS de la constancia (como `/receive-delivery`): el reintento de
+  // algo que ya entró contesta la orden aunque ya diga «Recibida».
+  if (!llave && !allowedStatuses.includes(order.status)) {
     throw new AppError(`Can only receive orders with status CONFIRMED, SHIPPED, or PARTIAL. Current status: ${order.status}`, 400)
   }
 
@@ -1114,7 +1119,7 @@ export async function receivePurchaseOrder(
 
     const totalReceived = orderItem.quantityReceived.add(receivedItem.quantityReceived)
 
-    if (totalReceived.greaterThan(orderItem.quantityOrdered)) {
+    if (!llave && totalReceived.greaterThan(orderItem.quantityOrdered)) {
       throw new AppError(
         `Cannot receive ${receivedItem.quantityReceived} of ${orderItemRawMaterial.name}. Total would exceed ordered quantity.`,
         400,
@@ -1139,12 +1144,17 @@ export async function receivePurchaseOrder(
   // renglón + saldo + kardex + metadata en la MISMA transacción.
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1): sólo escribe en la base; la
   // bitácora de los lotes va después del commit.
+  const firma = llave
+    ? firmaDeLaRecepcion(data.items.map(i => ({ itemId: i.purchaseOrderItemId, receivedQuantity: i.quantityReceived })))
+    : ''
   const createdBatches = await withDeadlockRetry(
     async tx => {
       // 🔴 La orden se bloquea SIEMPRE (hz:a66e7173:D1): es el mismo candado con que entran el renglón, «Recibir todo», «No
       // recibido», la factura y el POS. Sin él, esta ruta validaba «no excede lo ordenado» con una lectura de ANTES de la
       // transacción y, si «Recibir todo» entraba en medio, creaba otras 5 en lotes y kardex sobre una orden de 5.
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
+      // Esa entrega ya entró: ni otro lote ni otro movimiento (la misma llave con otras cantidades contesta 409).
+      if (llave && (await recepcionYaHechaEnTx(tx, venueId, purchaseOrderId, llave, firma))) return null
       // El estado se revisa otra vez con la orden bloqueada, con o sin factura: «No recibido» pudo cancelarla en medio.
       const current = await tx.purchaseOrder.findFirst({
         where: { id: purchaseOrderId, venueId },
@@ -1283,11 +1293,26 @@ export async function receivePurchaseOrder(
       // El estado de la orden se calcula aquí, con la orden bloqueada desde el inicio (Codex r4 #2, hz:a66e7173:D1). Después del
       // commit, un «Dañado» o «No recibido» guardado en medio quedaba pisado por un estado calculado con una lectura vieja.
       await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
+      if (llave) await anotarRecepcionEnTx(tx, venueId, purchaseOrderId, llave, firma)
 
       return batches
     },
     { etiqueta: 'receivePurchaseOrder' },
   )
+  const leerOrden = () =>
+    prisma.purchaseOrder.findUnique({
+      where: { id: purchaseOrderId },
+      include: {
+        supplier: true,
+        items: {
+          include: {
+            rawMaterial: true,
+            product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+          },
+        },
+      },
+    })
+  if (!createdBatches) return { ...(await leerOrden()), recepcionYaRegistrada: true } as any
 
   // Las recetas de los insumos cuyo costo se movió, después del commit (hz:a66e7173:D10).
   recalcularRecetasDeInsumosSinEsperar(
@@ -1308,19 +1333,7 @@ export async function receivePurchaseOrder(
     })
   }
 
-  // Fetch updated order
-  const updatedOrder = await prisma.purchaseOrder.findUnique({
-    where: { id: purchaseOrderId },
-    include: {
-      supplier: true,
-      items: {
-        include: {
-          rawMaterial: true,
-          product: true, // renglón de mercancía de reventa: sin esto sale anónimo
-        },
-      },
-    },
-  })
+  const updatedOrder = await leerOrden()
 
   logAction({
     staffId,
@@ -2404,14 +2417,12 @@ export async function receiveNoItems(
 }
 
 /**
- * Helper function to update purchase order status based on item statuses
- * - If all items are PROCESSED (RECEIVED, DAMAGED, or NOT_PROCESSED) → status = RECEIVED
- * - If some items are PROCESSED → status = PARTIAL
- * - If all items are NOT_PROCESSED or DAMAGED (and none RECEIVED) → status = CANCELLED
- */
-/**
- * Recalcula el estado de la orden a partir del estado de sus renglones, y —cuando la
- * orden pasa a recibida o parcial— estampa QUIÉN recibió.
+ * Recalcula el estado de la orden por CANTIDADES (hz:b269897f:D1), y —cuando la orden pasa a
+ * recibida o parcial— estampa QUIÉN recibió. La comparten el POST `/receive`, el PUT de
+ * «Dañado» / «No se tramitará», «Recalcular» y la recepción por entregas (`receiveStock`):
+ * - cada renglón llegó completo o está «Dañado» / «No se tramitará» → RECEIVED;
+ * - todos «Dañado» / «No se tramitará» (no llegó nada) → CANCELLED;
+ * - algo llegó o se marcó → PARTIAL.
  *
  * Lo segundo faltaba, y es el hueco de auditoría más grande que tenía el módulo: el
  * camino que la pantalla usa de verdad recibe renglón por renglón y después llama aquí
@@ -2423,7 +2434,7 @@ export async function receiveNoItems(
  * cuenta, y el camino anterior (`receivePurchaseOrder`) ya lo estampa él mismo. Quien
  * cierra una recepción parcial días después no borra a quien recibió la primera parte.
  */
-async function updatePurchaseOrderStatusBasedOnItems(
+export async function updatePurchaseOrderStatusBasedOnItems(
   purchaseOrderId: string,
   staffId?: string,
   client: Prisma.TransactionClient | typeof prisma = prisma,
@@ -2435,28 +2446,18 @@ async function updatePurchaseOrderStatusBasedOnItems(
 
   if (!purchaseOrder) return
 
-  const totalItems = purchaseOrder.items.length
-  const receivedItems = purchaseOrder.items.filter(i => i.receiveStatus === PurchaseOrderItemStatus.RECEIVED).length
-  const notProcessedItems = purchaseOrder.items.filter(i => i.receiveStatus === PurchaseOrderItemStatus.NOT_PROCESSED).length
-  const damagedItems = purchaseOrder.items.filter(i => i.receiveStatus === PurchaseOrderItemStatus.DAMAGED).length
-
-  // Count items that have been processed (any status)
-  const processedItems = receivedItems + notProcessedItems + damagedItems
+  // Antes contaba el ESTADO del renglón, y toda recepción parcial lo deja «Recibido»: un «Dañado» en otro renglón, o una entrega
+  // parcial por el POST en una orden de un renglón, cerraba la orden con mercancía pendiente y «Recibir» ya no aceptaba lo que faltaba.
+  type Renglon = (typeof purchaseOrder.items)[number]
+  const descartado = (i: Renglon) =>
+    i.receiveStatus === PurchaseOrderItemStatus.DAMAGED || i.receiveStatus === PurchaseOrderItemStatus.NOT_PROCESSED
+  const resuelto = (i: Renglon) => descartado(i) || i.quantityReceived.gte(i.quantityOrdered)
+  const tocado = (i: Renglon) => i.receiveStatus !== PurchaseOrderItemStatus.PENDING || i.quantityReceived.gt(0)
 
   let newStatus = purchaseOrder.status
-
-  // All items have been processed (received, damaged, or not processed)
-  if (processedItems === totalItems) {
-    // If ALL items are damaged or not processed (none received), mark as CANCELLED
-    if (receivedItems === 0 && notProcessedItems + damagedItems === totalItems) {
-      newStatus = PurchaseOrderStatus.CANCELLED
-    } else {
-      // Otherwise, the order is complete (some received, some damaged/not processed)
-      newStatus = PurchaseOrderStatus.RECEIVED
-    }
-  }
-  // Some items processed, but not all
-  else if (processedItems > 0) {
+  if (purchaseOrder.items.every(resuelto)) {
+    newStatus = purchaseOrder.items.every(descartado) ? PurchaseOrderStatus.CANCELLED : PurchaseOrderStatus.RECEIVED
+  } else if (purchaseOrder.items.some(tocado)) {
     newStatus = PurchaseOrderStatus.PARTIAL
   }
 

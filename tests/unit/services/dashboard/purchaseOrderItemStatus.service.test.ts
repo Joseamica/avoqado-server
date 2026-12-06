@@ -724,7 +724,9 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       const lecturasDelEstado: boolean[] = []
       mockedPrisma.purchaseOrder.findUnique.mockImplementation(async () => {
         lecturasDelEstado.push(dentro)
-        return { id: PO_ID, status: 'CONFIRMED', receivedBy: null, receivedDate: null, items: [{ receiveStatus: 'RECEIVED' }] }
+        // El estado sale de las cantidades (hz:b269897f:D1): el renglón llegó completo.
+        const renglon = { receiveStatus: 'RECEIVED', quantityOrdered: new Decimal(5), quantityReceived: new Decimal(5) }
+        return { id: PO_ID, status: 'CONFIRMED', receivedBy: null, receivedDate: null, items: [renglon] }
       })
       const escriturasDelEstado: boolean[] = []
       mockedPrisma.purchaseOrder.update.mockImplementation(async () => {

@@ -104,9 +104,12 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     const baseUnit = target.unit
     if (!baseUnit || (line.product && !line.product.trackInventory))
       throw new BadRequestError(`Activa el control de inventario y la unidad de "${target.name}".`)
-    const quantity = new Decimal(line.cantidad)
-    if (!quantity.isFinite() || quantity.lte(0) || quantity.decimalPlaces() > 3)
-      throw new BadRequestError(`Cantidad inválida en "${line.descripcion}".`)
+    // El XML timbrado del proveedor no se puede corregir (hz:b269897f:D1): la cantidad y su conversión se redondean a los 3 decimales
+    // que guarda el inventario (la mitad hacia arriba, como la columna) y el renglón vale exacto el importe del CFDI (`costAmount`),
+    // nunca la cantidad redondeada por el precio: 1.0004 kg a $1,000 queda 1.000 kg por $1,000.40.
+    const cantidad = new Decimal(line.cantidad)
+    const quantity = cantidad.isFinite() ? cantidad.toDecimalPlaces(3) : cantidad
+    if (!quantity.isFinite() || quantity.lte(0)) throw new BadRequestError(`Cantidad inválida en "${line.descripcion}".`)
     if (
       ![line.importeCents, line.descuentoCents, line.iepsCents].every(n => Number.isSafeInteger(n) && n >= 0) ||
       line.descuentoCents > line.importeCents
@@ -137,8 +140,9 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
         `Confirma la unidad o presentación de "${line.descripcion}". La unidad SAT ${line.claveUnidad ?? 'sin unidad'} no equivale a ${baseUnit}.`,
       )
     }
-    const baseQuantity = factor ? quantity.mul(factor) : convertUnit(quantity, unit, baseUnit)
-    if (!baseQuantity.isFinite() || baseQuantity.lte(0) || baseQuantity.decimalPlaces() > 3 || baseQuantity.gt('999999999.999'))
+    const convertida = factor ? quantity.mul(factor) : convertUnit(quantity, unit, baseUnit)
+    const baseQuantity = convertida.isFinite() ? convertida.toDecimalPlaces(3) : convertida
+    if (!baseQuantity.isFinite() || baseQuantity.lte(0) || baseQuantity.gt('999999999.999'))
       throw new BadRequestError(
         `La cantidad convertida de "${target.name}" excede la precisión del inventario. Usa una unidad base adecuada.`,
       )

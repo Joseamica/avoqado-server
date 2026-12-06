@@ -6,11 +6,18 @@ import { ConflictError } from '../../errors/AppError'
  * Número de envío de «Confirmar recepcion» en la tablet (hz:a66e7173:D1, familia 2a v11). Mismo patrón que
  * `llaveDelDescuentoDeMesa.ts`: la constancia vive en `IdempotencyRequest` (sin migración), se busca con la orden bloqueada y se
  * escribe en la MISMA transacción que la recepción. Con su propio `endpoint` y actor para que nunca se cruce con otras llaves.
+ * El POST `/purchase-orders/:id/receive` del panel (API y asistente) usa la misma constancia (hz:b269897f:D1): la misma entrega
+ * con la misma llave entra una sola vez, venga por donde venga.
  */
 const VIGENCIA_MS = 365 * 24 * 60 * 60 * 1000
 const ACTOR = 'pos-recepcion'
 const endpoint = (poId: string) => `POST /mobile/purchase-orders/${poId}/receive`
 const hash = (firma: string) => createHash('sha256').update(firma).digest('hex')
+
+/** `Idempotency-Key` aceptable: de 1 a 128 caracteres, sin caracteres de control. */
+export function numeroDeEnvioValido(llave: string): boolean {
+  return llave.length >= 1 && llave.length <= 128 && ![...llave].some(c => c < ' ' || (c >= '\x7F' && c <= '\x9F'))
+}
 
 /** Qué se mandó: pares renglón + cantidad (> 0), ordenados. La misma llave con otras cantidades es otro envío. */
 export function firmaDeLaRecepcion(items: Array<{ itemId: string; receivedQuantity: number }>): string {

@@ -10,6 +10,7 @@
  */
 
 import { PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
+import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import { recalculatePurchaseOrderStatus } from '@/services/dashboard/purchaseOrder.service'
 
@@ -33,6 +34,14 @@ const VENUE = 'venue-1'
 const PO = 'po-1'
 const STAFF = 'staff-almacen'
 
+// El estado sale de las CANTIDADES (hz:b269897f:D1): cada renglón lleva lo ordenado y lo recibido.
+const renglon = (receiveStatus: PurchaseOrderItemStatus, recibido: number, ordenado = 5) => ({
+  receiveStatus,
+  quantityOrdered: new Decimal(ordenado),
+  quantityReceived: new Decimal(recibido),
+})
+const llego = () => renglon(PurchaseOrderItemStatus.RECEIVED, 5)
+
 function orden(over: Partial<any> = {}) {
   return {
     id: PO,
@@ -40,7 +49,7 @@ function orden(over: Partial<any> = {}) {
     status: PurchaseOrderStatus.CONFIRMED,
     receivedBy: null,
     receivedDate: null,
-    items: [{ receiveStatus: PurchaseOrderItemStatus.RECEIVED }, { receiveStatus: PurchaseOrderItemStatus.RECEIVED }],
+    items: [llego(), llego()],
     ...over,
   }
 }
@@ -86,13 +95,22 @@ describe('al cerrar la recepción se sella quién recibió', () => {
 
   it('también lo estampa en una recepción PARCIAL', async () => {
     // Recibir la mitad ya metió mercancía al almacén: alguien la recibió.
-    mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(
-      orden({ items: [{ receiveStatus: PurchaseOrderItemStatus.RECEIVED }, { receiveStatus: PurchaseOrderItemStatus.PENDING }] }),
-    )
+    mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(orden({ items: [llego(), renglon(PurchaseOrderItemStatus.PENDING, 0)] }))
 
     await recalculatePurchaseOrderStatus(VENUE, PO, STAFF)
 
     expect(datosEscritos()).toMatchObject({ status: PurchaseOrderStatus.PARTIAL, receivedBy: STAFF })
+  })
+
+  it('🔴 un renglón «Recibido» con mercancía pendiente deja la orden PARCIAL aunque el otro esté «Dañado» (hz:b269897f:D1)', async () => {
+    // Antes contaba estados: «Recibido» + «Dañado» = todo procesado ⇒ RECIBIDA con 6 kg sin llegar, y ya no se podía recibir el resto.
+    mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(
+      orden({ items: [renglon(PurchaseOrderItemStatus.RECEIVED, 4, 10), renglon(PurchaseOrderItemStatus.DAMAGED, 0)] }),
+    )
+
+    await recalculatePurchaseOrderStatus(VENUE, PO, STAFF)
+
+    expect(datosEscritos()).toMatchObject({ status: PurchaseOrderStatus.PARTIAL })
   })
 
   it('NO pisa a quien recibió primero', async () => {
@@ -120,7 +138,7 @@ describe('al cerrar la recepción se sella quién recibió', () => {
   it('no sella nada si la orden se CANCELA (nada entró al almacén)', async () => {
     mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(
       orden({
-        items: [{ receiveStatus: PurchaseOrderItemStatus.DAMAGED }, { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED }],
+        items: [renglon(PurchaseOrderItemStatus.DAMAGED, 0), renglon(PurchaseOrderItemStatus.NOT_PROCESSED, 0)],
       }),
     )
 

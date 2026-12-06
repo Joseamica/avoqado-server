@@ -399,3 +399,47 @@ describe('proveedor automático desde el XML', () => {
     expect(prismaMock.purchaseOrderInvoice.updateMany).not.toHaveBeenCalled()
   })
 })
+
+// hz:b269897f:D1 · El XML timbrado del proveedor no se puede corregir: la cantidad y su conversión se redondean a los 3 decimales del
+// inventario y el renglón vale exacto el importe del CFDI (nunca se recalcula con la cantidad redondeada).
+describe('XML con cantidades de más de 3 decimales (hz:b269897f:D1)', () => {
+  const conRenglon = (cambios: Record<string, unknown>, importeCents: number) => {
+    const inv: any = invoice()
+    Object.assign(inv.lines[0], cambios, { importeCents, descuentoCents: 0 })
+    inv.subtotalCents = importeCents
+    inv.descuentoCents = 0
+    inv.ivaCents = 0
+    inv.totalCents = importeCents
+    prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
+  }
+  const enKilos = { id: 'raw', venueId: 'venue', name: 'Harina', unit: 'KILOGRAM', active: true }
+
+  it('125.5 g de un insumo en kilos: la conversión queda en 0.126 kg y el renglón vale lo del CFDI', async () => {
+    conRenglon({ cantidad: dec(125.5), purchaseUnit: 'GRAM', claveUnidad: 'GRM', rawMaterial: enKilos }, 12550)
+    const p = await previewSupplierInvoiceInventory('venue', 'inv')
+    expect(p.lines[0]).toMatchObject({ quantity: '125.5', baseQuantity: '0.126', costAmount: '125.5', unitPrice: '1' })
+    expect(new Decimal(p.lines[0].baseUnitCost).mul(p.lines[0].baseQuantity).toDecimalPlaces(2).toString()).toBe('125.5')
+  })
+
+  it('💰 1.0004 kg a $1,000 el kilo: la orden guarda 1.000 kg por $1,000.40, no por $1,000.00', async () => {
+    conRenglon({ cantidad: dec(1.0004), purchaseUnit: 'KILOGRAM', claveUnidad: 'KGM', rawMaterial: enKilos }, 100040)
+    const p = await previewSupplierInvoiceInventory('venue', 'inv')
+    expect(p.lines[0]).toMatchObject({ quantity: '1', baseQuantity: '1', costAmount: '1000.4', unitPrice: '1000.4' })
+
+    await confirmSupplierInvoiceInventory('venue', 'inv', p.confirmationToken, 'staff')
+    const renglon = prismaMock.purchaseOrder.create.mock.calls[0][0].data.items.create[0]
+    expect(renglon.quantityOrdered.toString()).toBe('1')
+    expect(renglon.total.toString()).toBe('1000.4')
+    expect(renglon.unitPrice.mul(renglon.quantityOrdered).toString()).toBe('1000.4')
+  })
+
+  it('una cantidad que redondea a 0 se sigue rechazando', async () => {
+    conRenglon({ cantidad: dec(0.0004), purchaseUnit: 'KILOGRAM', claveUnidad: 'KGM', rawMaterial: enKilos }, 100)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/Cantidad inválida/)
+  })
+
+  it('una conversión que redondea a 0 se sigue rechazando con «excede la precisión del inventario»', async () => {
+    conRenglon({ cantidad: dec(0.4), purchaseUnit: 'GRAM', claveUnidad: 'GRM', rawMaterial: enKilos }, 100)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/excede la precisión del inventario/)
+  })
+})
