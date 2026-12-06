@@ -2,6 +2,8 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
@@ -17,7 +19,7 @@ import {
   type UpdateReservationInput,
 } from '@/services/dashboard/reservation.dashboard.service'
 import { getReservationSettings, prendeCobroEnLinea, updateReservationSettings } from '@/services/dashboard/reservationSettings.service'
-import { checkInReservationAndOpenOrder, undoCheckIn } from '@/services/reservation/checkIn.service'
+import { checkInReservationAndOpenOrder, undoCheckInConSello } from '@/services/reservation/checkIn.service'
 import { previewUndoNoShow, undoNoShow, type UndoNoShowPlan } from '@/services/reservation/undoNoShow.service'
 import { afterNoShowCorrection, PENDING_TEXT } from '@/services/reservation/noShowNotices.service'
 import { getMyClassNow } from '@/services/reservation/coachClass.service'
@@ -592,15 +594,18 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       }
 
       try {
-        const result = await prisma.$transaction(tx =>
-          undoCheckIn(tx, {
-            reservationId: reservation.id,
-            venueId: reservation.venueId,
-            actor: { type: 'HUMAN', staffId: scope.staffId },
-            source: 'MCP',
-            now: new Date(),
-            reason,
-          }),
+        // Tarjeta de sellos (hz:ca384958:D4): si la llegada dio su sello, se quita en la misma operación.
+        const result = await withDeadlockRetry(
+          tx =>
+            undoCheckInConSello(tx, {
+              reservationId: reservation.id,
+              venueId: reservation.venueId,
+              actor: { type: 'HUMAN', staffId: scope.staffId },
+              source: 'MCP',
+              now: new Date(),
+              reason,
+            }),
+          { etiqueta: 'undoCheckIn', ...PRESUPUESTO_DEL_SELLO },
         )
         await auditMcpWrite(scope, {
           action: 'RESERVATION_CHECK_IN_UNDONE',

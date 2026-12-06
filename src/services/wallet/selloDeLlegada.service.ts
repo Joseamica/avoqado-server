@@ -15,10 +15,18 @@
  */
 import { StampEventType } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { type TxConReintento, withDeadlockRetry } from '../../utils/serializableRetry'
 import { utcTs } from '../../utils/sqlDates'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
-import { asentarSellosEnTx, efectosTrasSellar, esChoqueDelUnico, PRESUPUESTO_DEL_SELLO, visitasDelDia } from './stampLedger.service'
+import type { CheckInActor } from '../reservation/checkIn.service'
+import {
+  asentarSellosEnTx,
+  efectosTrasSellar,
+  esChoqueDelUnico,
+  PRESUPUESTO_DEL_SELLO,
+  quitarSellosEnTx,
+  visitasDelDia,
+} from './stampLedger.service'
 import { encolarAvisoDeTarjetaEnTx } from './walletPassOutbox.service'
 import { llegadaDaElSello, partesVivasDeLaLlegada, type LlegadaNoSella } from './llegadaDaElSello'
 
@@ -149,4 +157,45 @@ export async function sellarLlegada(
     if (esChoqueDelUnico(error, UNICO_SELLO_DE_LA_LLEGADA, COLUMNAS_DEL_UNICO_DE_LA_LLEGADA)) return { motivo: 'ALREADY_STAMPED' }
     throw error
   }
+}
+
+/**
+ * Deshacer la llegada quita su sello (S5), dentro de la transacción de `undoCheckInConSello`, que ya tomó el candado del cliente de
+ * la reserva y la fila de la reserva. Con la regla de niveles de la devolución (`quitarSellosEnTx`) y su freno: si la cartilla de la
+ * que de verdad sale el sello tiene su premio canjeado en una cuenta sin cobrar, lanza «Quita el premio de la cuenta antes de
+ * deshacer la llegada.» y la transacción entera se deshace (la llegada sigue marcada). `null` = no había sello vivo.
+ */
+export async function revertirSelloDeLlegadaEnTx(
+  tx: TxConReintento,
+  a: { venueId: string; reservationId: string; actor: CheckInActor },
+): Promise<{ quitados: number; stampCardId: string } | null> {
+  const { venueId, reservationId } = a
+  const vivas = await partesVivasDeLaLlegada(tx, { venueId, reservationId })
+  if (vivas.length === 0) return null
+  const quien =
+    a.actor.type === 'HUMAN'
+      ? await tx.staffVenue.findUnique({ where: { staffId_venueId: { staffId: a.actor.staffId, venueId } }, select: { id: true } })
+      : null
+
+  let quitados = 0
+  for (const viva of vivas) {
+    const card = await tx.stampCard.findUnique({ where: { id: viva.stampCardId }, select: { customerId: true } })
+    if (!card) continue
+    // La cartilla puede ser de otro cliente (la reserva se ligó a otro después): su candado también. Si es el mismo, ya es nuestro.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${card.customerId}))`
+    const n = await quitarSellosEnTx(tx, {
+      venueId,
+      customerId: card.customerId,
+      cartillaOriginalId: viva.stampCardId,
+      cantidad: 1,
+      asiento: { reservationId },
+      parteInicial: viva.part,
+      createdById: quien?.id,
+      frenarPremioEnCuentaSinCobrar: true,
+    })
+    if (!n) continue
+    quitados += n
+    await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId: card.customerId, motivo: 'SELLO_REVERTIDO' })
+  }
+  return { quitados, stampCardId: vivas[0].stampCardId }
 }

@@ -13,11 +13,15 @@ jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomer
 jest.mock('@/services/wallet/firstStampEmail.service', () => ({ sendFirstStampEmailIfDue: jest.fn() }))
 
 import { sellarLlegada } from '@/services/wallet/selloDeLlegada.service'
-import { grantStamp } from '@/services/wallet/stampLedger.service'
+import { grantStamp, PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
 import { sendFirstStampEmailIfDue } from '@/services/wallet/firstStampEmail.service'
+import { redeemStampReward, refundStampRewardForOrderDiscount } from '@/services/wallet/redeemStampReward.service'
 import { topeDelDiaAlcanzado } from '@/services/shared/loyaltyOnLateCustomer'
 import { undoNoShow } from '@/services/reservation/undoNoShow.service'
-import { aTiempo, aparcarLaSiguienteTransaccion } from '@tests/__helpers__/candadosDePostgres'
+import { undoCheckIn, undoCheckInConSello } from '@/services/reservation/checkIn.service'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { ConflictError } from '@/errors/AppError'
+import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
 const TZ = 'America/Mexico_City'
 /** 3-dic-2026 a las 10:00 en el negocio (UTC−6). */
@@ -26,6 +30,7 @@ const AYER = new Date('2026-12-02T16:00:00Z')
 /** 3-dic 23:50 y 4-dic 00:10 en el negocio: días distintos. */
 const NOCHE_2350 = new Date('2026-12-04T05:50:00Z')
 const MADRUGADA_0010 = new Date('2026-12-04T06:10:00Z')
+const MADRUGADA_0005 = new Date('2026-12-04T06:05:00Z')
 
 const sello = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 let orgId: string | undefined
@@ -212,6 +217,7 @@ afterAll(async () => {
   const paso = (fn: () => Promise<unknown>) => fn().catch(() => undefined)
   await paso(() => prisma.walletPassOutbox.deleteMany({ where: { venueId } }))
   await paso(() => prisma.stampReward.deleteMany({ where: { venueId } }))
+  await paso(() => prisma.orderDiscount.deleteMany({ where: { order: { venueId } } }))
   await paso(() => prisma.stampEvent.deleteMany({ where: { venueId } }))
   await paso(() => prisma.stampCard.deleteMany({ where: { venueId } }))
   await paso(() => prisma.creditTransaction.deleteMany({ where: { venueId } }))
@@ -570,5 +576,423 @@ describe('sellarLlegada (Postgres real)', () => {
       status: 'NO_SHOW',
       stampEligibleAt: null,
     })
+  })
+})
+
+describe('deshacer la llegada quita su sello (S5, Postgres real)', () => {
+  const cmd = (r: { id: string }) => ({
+    reservationId: r.id,
+    venueId: venueId!,
+    actor: { type: 'HUMAN' as const, staffId: staffId! },
+    source: 'DASHBOARD' as const,
+    now: new Date(),
+  })
+  /** Como el panel y el MCP: la transacción la abre quien llama, con su red por traba. */
+  const deshacer = (r: { id: string }) =>
+    withDeadlockRetry(tx => undoCheckInConSello(tx, cmd(r)), { etiqueta: 'undoCheckIn', ...PRESUPUESTO_DEL_SELLO })
+  /** Lo que deja el check-in de S4 al volver a marcar: otra generación de la llegada. */
+  const volverAMarcar = async (r: { id: string; customerId: string }, at: Date) => {
+    await prisma.reservation.update({
+      where: { id: r.id },
+      data: { status: 'CHECKED_IN', checkedInAt: at, checkInMethod: 'STAFF', stampEligibleAt: at, stampProcessedAt: null },
+    })
+    return { id: r.id, customerId: r.customerId, checkedInAt: at }
+  }
+  const asientos = (reservationId: string) =>
+    prisma.stampEvent.findMany({ where: { reservationId }, orderBy: [{ part: 'asc' }, { type: 'asc' }] })
+  const reversas = (reservationId: string) => prisma.stampEvent.findMany({ where: { reservationId, type: StampEventType.REVERSAL } })
+  const reserva = (id: string) =>
+    prisma.reservation.findUniqueOrThrow({ where: { id }, select: { status: true, checkedInAt: true, stampEligibleAt: true } })
+  /** Una cuenta abierta (sin cobrar) de la clienta con una clase de $150, donde la CAJERA aplica el premio. */
+  const cuentaAbierta = async (customerId: string) =>
+    (
+      await prisma.order.create({
+        data: {
+          venueId: venueId!,
+          orderNumber: `ORD-ABIERTA-${sello}-${++n}`,
+          subtotal: 150,
+          taxAmount: 0,
+          total: 150,
+          status: 'PENDING',
+          paymentStatus: 'PENDING',
+          customerId,
+          items: { create: [{ productId: yoga, productName: 'Yoga', quantity: 1, unitPrice: 150, taxAmount: 0, total: 150 }] },
+        },
+        select: { id: true },
+      })
+    ).id
+  /** Premio canjeado en una cuenta (cobrada o no) sin pasar por el canje: el estado que deja, nada más. */
+  const canjeadoEn = async (rewardId: string, orderId: string) => {
+    const d = await prisma.orderDiscount.create({
+      data: { orderId, name: 'Premio de sellos', type: 'FIXED_AMOUNT', value: 50, amount: 50 },
+    })
+    await prisma.stampReward.update({
+      where: { id: rewardId },
+      data: { status: 'REDEEMED', redeemedAt: new Date(), orderDiscountId: d.id },
+    })
+    return d.id
+  }
+  const cartillaLlena = (customerId: string, cycle: number, stampsEarned = 10) =>
+    prisma.stampCard.create({
+      data: { venueId: venueId!, customerId, cycle, stampsRequired: 10, stampsEarned, completedAt: new Date('2026-11-20T18:00:00Z') },
+    })
+
+  it('llegada sellada → deshacer: 1 REVERSAL de su parte, la cartilla −1, la marca borrada y STAMP_REVERSED', async () => {
+    await programa()
+    const r = await llegada()
+    const { stampCardId } = await sellar(r)
+    const res = await deshacer(r)
+    expect(res.outcome).toBe('UNDONE')
+    const [reversa, ...otras] = await reversas(r.id)
+    expect(otras).toHaveLength(0)
+    expect(reversa).toMatchObject({ reservationId: r.id, part: 0, quantity: -1, orderId: null, stampCardId })
+    expect(await sellosDe(r.customerId)).toBe(0)
+    expect(await reserva(r.id)).toMatchObject({ status: 'CONFIRMED', checkedInAt: null, stampEligibleAt: null })
+    const log = await prisma.activityLog.findFirstOrThrow({ where: { venueId, action: 'STAMP_REVERSED', entityId: stampCardId } })
+    expect(log).toMatchObject({ entity: 'StampCard', staffId })
+    expect(log.data).toEqual({ reservationId: r.id, quantity: 1, motivo: 'Se deshizo la llegada' })
+    expect(await prisma.walletPassOutbox.count({ where: { venueId, customerId: r.customerId } })).toBeGreaterThan(0)
+  })
+
+  it('el sello llenó la cartilla con premio PENDING → el premio se cancela y la cartilla se reabre', async () => {
+    await programa({ meta: 10, premio: yoga })
+    const c = await cliente()
+    await prisma.stampCard.create({ data: { venueId: venueId!, customerId: c, cycle: 1, stampsRequired: 10, stampsEarned: 9 } })
+    const r = await llegada({ customerId: c })
+    const res = await sellar(r)
+    await deshacer(r)
+    const card = await prisma.stampCard.findUniqueOrThrow({ where: { id: res.stampCardId! }, include: { rewards: true } })
+    expect(card).toMatchObject({ stampsEarned: 9, completedAt: null })
+    expect(card.rewards[0].status).toBe('CANCELLED')
+  })
+
+  it('con avance en la siguiente cartilla → se quita ese avance y el premio pendiente se queda (regla de la devolución)', async () => {
+    await programa({ meta: 10, premio: yoga })
+    const c = await cliente()
+    await prisma.stampCard.create({ data: { venueId: venueId!, customerId: c, cycle: 1, stampsRequired: 10, stampsEarned: 9 } })
+    const r = await llegada({ customerId: c })
+    const llena = (await sellar(r)).stampCardId!
+    expect((await grantStamp(venueId!, c, await venta({ customerId: c }))).granted).toBe(true)
+    await deshacer(r)
+    const cartillas = await prisma.stampCard.findMany({
+      where: { venueId, customerId: c },
+      include: { rewards: true },
+      orderBy: { cycle: 'asc' },
+    })
+    expect(cartillas.map(k => k.stampsEarned)).toEqual([10, 0])
+    expect(cartillas[0].rewards[0].status).toBe('PENDING')
+    expect((await reversas(r.id))[0]).toMatchObject({ part: 0, quantity: -1, stampCardId: cartillas[1].id })
+    expect(cartillas[0].id).toBe(llena)
+  })
+
+  it('premio canjeado en una cuenta YA cobrada → el descuento se queda y la reversa cae al último nivel con su parte', async () => {
+    await programa({ meta: 10, premio: yoga })
+    const c = await cliente()
+    await prisma.stampCard.create({ data: { venueId: venueId!, customerId: c, cycle: 1, stampsRequired: 10, stampsEarned: 9 } })
+    const r = await llegada({ customerId: c })
+    const res = await sellar(r)
+    await canjeadoEn(res.rewardIds![0], await venta({ customerId: c }))
+    await deshacer(r)
+    expect((await reversas(r.id))[0]).toMatchObject({ part: 0, quantity: -1, stampCardId: res.stampCardId })
+    const card = await prisma.stampCard.findUniqueOrThrow({ where: { id: res.stampCardId! }, include: { rewards: true } })
+    expect(card.stampsEarned).toBe(9)
+    expect(card.rewards[0].status).toBe('REDEEMED')
+  })
+
+  it('premio canjeado en una cuenta SIN cobrar → 409 del freno, la llegada sigue; quitado el descuento, deshacer pasa', async () => {
+    await programa({ meta: 10, premio: yoga })
+    const c = await cliente()
+    await prisma.stampCard.create({ data: { venueId: venueId!, customerId: c, cycle: 1, stampsRequired: 10, stampsEarned: 9 } })
+    const r = await llegada({ customerId: c })
+    const res = await sellar(r)
+    const cuenta = await cuentaAbierta(c)
+    const descuento = await canjeadoEn(res.rewardIds![0], cuenta)
+
+    const error = await deshacer(r).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ConflictError)
+    expect(error).toMatchObject({
+      message: 'Quita el premio de la cuenta antes de deshacer la llegada.',
+      code: 'CHECK_IN_UNDO_NOT_APPLICABLE',
+      details: { orderId: cuenta },
+    })
+    expect(await reserva(r.id)).toMatchObject({ status: 'CHECKED_IN' })
+    expect(await reversas(r.id)).toHaveLength(0)
+
+    await withDeadlockRetry(tx => refundStampRewardForOrderDiscount(tx, venueId!, { id: descuento }), { etiqueta: 'prueba' })
+    expect((await deshacer(r)).outcome).toBe('UNDONE')
+    expect(await reversas(r.id)).toHaveLength(1)
+    expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: res.rewardIds![0] } })).status).toBe('CANCELLED')
+  })
+
+  it('carrera deshacer vs canje: el canje espera la fila del premio y rebota con el premio ya cancelado', async () => {
+    await programa({ meta: 10, premio: yoga })
+    const c = await cliente()
+    await prisma.stampCard.create({ data: { venueId: venueId!, customerId: c, cycle: 1, stampsRequired: 10, stampsEarned: 9 } })
+    const r = await llegada({ customerId: c })
+    const premio = (await sellar(r)).rewardIds![0]
+    const cuenta = await cuentaAbierta(c)
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    try {
+      const deshaciendo = deshacer(r)
+      const pid = await aTiempo(aparcada.pid, 8_000, 'deshacer no llegó al commit')
+      const canjeando = redeemStampReward(venueId!, cuenta, premio).then(
+        () => 'canjeado',
+        (e: Error) => e.message,
+      )
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /StampReward/ })).not.toBeNull()
+      aparcada.soltar()
+      expect((await deshaciendo).outcome).toBe('UNDONE')
+      expect(await canjeando).toBe('Este premio ya fue canjeado.')
+    } finally {
+      aparcada.restaurar()
+    }
+    expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: premio } })).status).toBe('CANCELLED')
+    expect(await prisma.orderDiscount.count({ where: { orderId: cuenta } })).toBe(0)
+  })
+
+  it('carrera deshacer vs canje: si la reversa sale de otra cartilla, el canje pasa sin esperar y su premio queda respaldado', async () => {
+    await programa({ meta: 10, premio: yoga })
+    const c = await cliente()
+    await prisma.stampCard.create({ data: { venueId: venueId!, customerId: c, cycle: 1, stampsRequired: 10, stampsEarned: 9 } })
+    const r = await llegada({ customerId: c })
+    const { rewardIds, stampCardId } = await sellar(r)
+    expect((await grantStamp(venueId!, c, await venta({ customerId: c }))).granted).toBe(true)
+    const cuenta = await cuentaAbierta(c)
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    try {
+      const deshaciendo = deshacer(r)
+      await aTiempo(aparcada.pid, 8_000, 'deshacer no llegó al commit')
+      await aTiempo(redeemStampReward(venueId!, cuenta, rewardIds![0]), 5_000, 'el canje esperó')
+      aparcada.soltar()
+      expect((await deshaciendo).outcome).toBe('UNDONE')
+    } finally {
+      aparcada.restaurar()
+    }
+    const llena = await prisma.stampCard.findUniqueOrThrow({ where: { id: stampCardId! }, include: { rewards: true } })
+    expect(llena.stampsEarned).toBe(10)
+    expect(llena.rewards[0].status).toBe('REDEEMED')
+  })
+
+  it('r3 #1: la reversa sale de la cartilla B (no la del EARN) y su premio está en una cuenta sin cobrar → 409, B intacta', async () => {
+    await programa({ meta: 10 })
+    const c = await cliente()
+    const r = await llegada({ customerId: c })
+    // A: la del EARN, ya sin sellos y con su premio cobrado en otra cuenta. B: llena, con premio.
+    const a = await cartillaLlena(c, 1, 0)
+    await prisma.stampReward.create({
+      data: {
+        stampCardId: a.id,
+        customerId: c,
+        venueId: venueId!,
+        rewardType: 'FIXED_AMOUNT',
+        rewardValue: 50,
+        rewardLabel: 'Una clase gratis',
+      },
+    })
+    await canjeadoEn((await prisma.stampReward.findUniqueOrThrow({ where: { stampCardId: a.id } })).id, await venta({ customerId: c }))
+    await prisma.stampEvent.create({
+      data: { stampCardId: a.id, venueId: venueId!, reservationId: r.id, type: 'EARN', part: 0, quantity: 1 },
+    })
+    await prisma.reservation.update({ where: { id: r.id }, data: { stampProcessedAt: new Date() } })
+    const b = await cartillaLlena(c, 2)
+    const premioB = await prisma.stampReward.create({
+      data: {
+        stampCardId: b.id,
+        customerId: c,
+        venueId: venueId!,
+        rewardType: 'FIXED_AMOUNT',
+        rewardValue: 50,
+        rewardLabel: 'Una clase gratis',
+      },
+    })
+    // La CAJERA aplica el premio de B en una cuenta sin cobrar; después RECEPCIÓN deshace la llegada.
+    const cuenta = await cuentaAbierta(c)
+    await redeemStampReward(venueId!, cuenta, premioB.id)
+    expect(await deshacer(r).catch((e: unknown) => e)).toMatchObject({ code: 'CHECK_IN_UNDO_NOT_APPLICABLE', details: { orderId: cuenta } })
+    expect(await reserva(r.id)).toMatchObject({ status: 'CHECKED_IN' })
+    expect(await reversas(r.id)).toHaveLength(0)
+    expect((await prisma.stampCard.findUniqueOrThrow({ where: { id: b.id } })).stampsEarned).toBe(10)
+    expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: premioB.id } })).status).toBe('REDEEMED')
+  })
+
+  it('r3 #1 a la vez: el canje de B aparcado; el deshacer espera la fila del premio de B y rebota con el freno', async () => {
+    await programa({ meta: 10 })
+    const c = await cliente()
+    const r = await llegada({ customerId: c })
+    const a = await cartillaLlena(c, 1, 0)
+    await prisma.stampEvent.create({
+      data: { stampCardId: a.id, venueId: venueId!, reservationId: r.id, type: 'EARN', part: 0, quantity: 1 },
+    })
+    await prisma.reservation.update({ where: { id: r.id }, data: { stampProcessedAt: new Date() } })
+    const b = await cartillaLlena(c, 2)
+    const premioB = await prisma.stampReward.create({
+      data: {
+        stampCardId: b.id,
+        customerId: c,
+        venueId: venueId!,
+        rewardType: 'FIXED_AMOUNT',
+        rewardValue: 50,
+        rewardLabel: 'Una clase gratis',
+      },
+    })
+    const cuenta = await cuentaAbierta(c)
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    let deshacerTermino: unknown
+    try {
+      const canjeando = redeemStampReward(venueId!, cuenta, premioB.id)
+      const pid = await aTiempo(aparcada.pid, 8_000, 'el canje no llegó al commit')
+      const deshaciendo = deshacer(r).then(
+        v => v,
+        (e: unknown) => e,
+      )
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /StampReward/ })).not.toBeNull()
+      aparcada.soltar()
+      await canjeando
+      deshacerTermino = await deshaciendo
+    } finally {
+      aparcada.restaurar()
+    }
+    // Uno de los dos rebota, nunca los dos pasan: el canje ganó, el deshacer se frenó.
+    expect(deshacerTermino).toMatchObject({ code: 'CHECK_IN_UNDO_NOT_APPLICABLE', details: { orderId: cuenta } })
+    expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: premioB.id } })).status).toBe('REDEEMED')
+    expect((await prisma.stampCard.findUniqueOrThrow({ where: { id: b.id } })).stampsEarned).toBe(10)
+    expect(await reversas(r.id)).toHaveLength(0)
+    expect(await reserva(r.id)).toMatchObject({ status: 'CHECKED_IN' })
+  })
+
+  it('deshacer → volver a marcar → sellar: EARN part 1 sin correo; deshacer otra vez → REVERSAL part 1', async () => {
+    await programa()
+    const r = await llegada()
+    expect((await sellar(r)).motivo).toBe('GRANTED')
+    await deshacer(r)
+    const otra = await volverAMarcar(r, new Date(HOY.getTime() + 5 * 60_000))
+    expect((await sellar(otra)).motivo).toBe('GRANTED')
+    expect(sendFirstStampEmailIfDue).toHaveBeenCalledTimes(1)
+    await deshacer(otra)
+    expect((await asientos(r.id)).map(e => [e.type, e.part, e.quantity])).toEqual([
+      ['EARN', 0, 1],
+      ['REVERSAL', 0, -1],
+      ['EARN', 1, 1],
+      ['REVERSAL', 1, -1],
+    ])
+    expect(await sellosDe(r.customerId)).toBe(0)
+  })
+
+  it('tope 1: deshacer a las 23:52 y volver a marcar a las 00:05 → la llegada sella el día nuevo y una compra a las 00:10 no suma', async () => {
+    await programa({ tope: 1 })
+    const r = await llegada({ checkedInAt: NOCHE_2350 })
+    expect((await sellar(r)).motivo).toBe('GRANTED')
+    await deshacer(r)
+    expect((await sellar(await volverAMarcar(r, MADRUGADA_0005))).motivo).toBe('GRANTED')
+    expect(await grantStamp(venueId!, r.customerId, await venta({ customerId: r.customerId, soldAt: MADRUGADA_0010 }))).toMatchObject({
+      granted: false,
+      reason: 'DAILY_LIMIT_REACHED',
+    })
+  })
+
+  it('tope 2: deshacer y volver a marcar a las 10:00 y 10:05 es UNA visita → otra compra a las 11:00 sí sella', async () => {
+    await programa({ tope: 2 })
+    const r = await llegada({ checkedInAt: HOY })
+    expect((await sellar(r)).motivo).toBe('GRANTED')
+    await deshacer(r)
+    expect((await sellar(await volverAMarcar(r, new Date(HOY.getTime() + 5 * 60_000)))).motivo).toBe('GRANTED')
+    const once = new Date(HOY.getTime() + 60 * 60_000)
+    expect((await grantStamp(venueId!, r.customerId, await venta({ customerId: r.customerId, soldAt: once }))).granted).toBe(true)
+  })
+
+  it('deshacer ANTES del barrido → no hay sello que quitar; el barrido ya no la lee', async () => {
+    await programa()
+    const r = await llegada()
+    expect((await deshacer(r)).outcome).toBe('UNDONE')
+    expect(await reversas(r.id)).toHaveLength(0)
+    expect((await reserva(r.id)).stampEligibleAt).toBeNull()
+    expect((await sellar(r)).motivo).toBe('SKIPPED')
+    expect(await asientos(r.id)).toHaveLength(0)
+  })
+
+  it('carrera deshacer vs barrido: con el barrido aparcado tras sellar, el deshacer espera al cliente y deja EARN + REVERSAL', async () => {
+    await programa()
+    const r = await llegada()
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    try {
+      const sellando = sellar(r)
+      const pid = await aTiempo(aparcada.pid, 8_000, 'sellar no llegó al commit')
+      const deshaciendo = deshacer(r)
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /pg_advisory_xact_lock/ })).not.toBeNull()
+      aparcada.soltar()
+      expect((await sellando).motivo).toBe('GRANTED')
+      expect((await deshaciendo).outcome).toBe('UNDONE')
+    } finally {
+      aparcada.restaurar()
+    }
+    expect((await asientos(r.id)).map(e => e.type)).toEqual(['EARN', 'REVERSAL'])
+    expect(await sellosDe(r.customerId)).toBe(0)
+  })
+
+  it('carrera deshacer vs barrido: con el deshacer aparcado, el barrido salta sin esperar ni escribir; después ya no la sella', async () => {
+    await programa()
+    const r = await llegada()
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    try {
+      const deshaciendo = deshacer(r)
+      await aTiempo(aparcada.pid, 8_000, 'deshacer no llegó al commit')
+      const antes = await marca(r.id)
+      expect((await aTiempo(sellar(r), 3_000, 'el barrido esperó al deshacer')).motivo).toBe('SKIPPED')
+      expect(await marca(r.id)).toEqual(antes)
+      aparcada.soltar()
+      expect((await deshaciendo).outcome).toBe('UNDONE')
+    } finally {
+      aparcada.restaurar()
+    }
+    expect((await sellar(r)).motivo).toBe('SKIPPED')
+    expect(await asientos(r.id)).toHaveLength(0)
+  })
+
+  it('un 40P01 en la primera vuelta → el deshacer se repite ENTERO y deja una sola REVERSAL', async () => {
+    await programa()
+    const r = await llegada()
+    await sellar(r)
+    let primera = true
+    const res = await withDeadlockRetry(
+      async tx => {
+        const hecho = await undoCheckInConSello(tx, cmd(r))
+        if (primera) {
+          primera = false
+          throw Object.assign(new Error('deadlock detected'), { code: '40P01' })
+        }
+        return hecho
+      },
+      { etiqueta: 'undoCheckIn', ...PRESUPUESTO_DEL_SELLO },
+    )
+    expect(res.outcome).toBe('UNDONE')
+    expect(await reversas(r.id)).toHaveLength(1)
+    expect(await sellosDe(r.customerId)).toBe(0)
+    expect(
+      await prisma.activityLog.count({ where: { venueId, action: 'STAMP_REVERSED', data: { path: ['reservationId'], equals: r.id } } }),
+    ).toBe(1)
+  })
+
+  it('el deshacer de un pase (undoCheckIn, sin sellos) borra la marca y no escribe en el libro', async () => {
+    await programa()
+    const r = await llegada()
+    await withDeadlockRetry(tx => undoCheckIn(tx, cmd(r)), { etiqueta: 'prueba' })
+    expect((await reserva(r.id)).stampEligibleAt).toBeNull()
+    expect((await sellar(r)).motivo).toBe('SKIPPED')
+    expect(await asientos(r.id)).toHaveLength(0)
+  })
+
+  it('una llegada que corrigió un «No asistió» → el 409 de hoy, sin tocar sellos', async () => {
+    await programa()
+    const r = await llegada()
+    await sellar(r)
+    await prisma.reservationNoShowCorrection.create({
+      data: { venueId: venueId!, reservationId: r.id, source: 'DASHBOARD', plan: {}, pending: [] },
+    })
+    expect(await deshacer(r).catch((e: unknown) => e)).toMatchObject({
+      code: 'CHECK_IN_UNDO_NOT_APPLICABLE',
+      message: 'Esta llegada corrigió un “No asistió”; no se puede deshacer el check-in.',
+    })
+    expect(await reversas(r.id)).toHaveLength(0)
+    expect(await sellosDe(r.customerId)).toBe(1)
   })
 })

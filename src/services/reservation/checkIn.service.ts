@@ -26,6 +26,7 @@ import { createOrderFromReservation } from '@/services/reservation/createOrderFr
 import { type TxConReintento, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { onVenueCheckIn } from '@/services/aggregators/core/visitHook'
+import { revertirSelloDeLlegadaEnTx } from '@/services/wallet/selloDeLlegada.service'
 
 /**
  * Quién hace el check-in. NO lleva organizationId: el ActivityLog se estampa con la
@@ -548,6 +549,8 @@ export async function undoCheckIn(tx: Prisma.TransactionClient, cmd: UndoCheckIn
       checkedInAt: null,
       checkInMethod: null,
       checkedInByStaffId: null,
+      // Tarjeta de sellos (hz:ca384958:D4): sin llegada no hay sello que dar; el barrido ya no la toma.
+      stampEligibleAt: null,
       statusLog: statusLog as unknown as Prisma.InputJsonValue,
     },
   })
@@ -572,4 +575,40 @@ export async function undoCheckIn(tx: Prisma.TransactionClient, cmd: UndoCheckIn
 
   const reservation = await tx.reservation.findUniqueOrThrow({ where: { id: cmd.reservationId }, include: RESERVATION_INCLUDE })
   return { outcome: 'UNDONE', reservation }
+}
+
+/**
+ * Deshacer la llegada y, si dio su sello, quitarlo en la MISMA operación (tarjeta de sellos, fase 3, hz:ca384958:D4). Es lo que
+ * usan el panel y el MCP; el rechazo de un pase sigue con `undoCheckIn` (la reserva de un pase nunca sella).
+ *
+ * Orden de candados: el del cliente de la reserva PRIMERO (como `grantStamp`), luego la fila de la reserva (el CAS de
+ * `undoCheckIn`) y al final el núcleo de reversa. Tomarlo aunque todavía no se vea un sello cierra la carrera con el barrido: si va
+ * a medio sellar, esto espera su commit y ve el EARN; si lo tiene esto, el barrido salta la llegada (nunca espera).
+ * Quien llama abre la transacción con `withDeadlockRetry` y `PRESUPUESTO_DEL_SELLO`.
+ */
+export async function undoCheckInConSello(tx: TxConReintento, cmd: UndoCheckInCommand): Promise<UndoCheckInResult> {
+  const antes = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId }, select: { customerId: true } })
+  if (antes?.customerId) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${cmd.venueId}), hashtext(${antes.customerId}))`
+
+  const result = await undoCheckIn(tx, cmd)
+  if (result.outcome !== 'UNDONE') return result
+  // Tras el CAS la fila es nuestra: si el cliente cambió antes de él, el candado que se tomó no era el suyo.
+  if ((result.reservation.customerId ?? null) !== (antes?.customerId ?? null))
+    throw new ConflictError('La reserva cambió de cliente; vuelve a intentar.', CHECK_IN_UNDO_NOT_APPLICABLE)
+
+  const revertido = await revertirSelloDeLlegadaEnTx(tx, { venueId: cmd.venueId, reservationId: cmd.reservationId, actor: cmd.actor })
+  if (revertido && revertido.quitados > 0) {
+    // Quitar un sello SÍ se registra (como la devolución): es lo que alguien va a mirar cuando la clienta reclame.
+    await tx.activityLog.create({
+      data: {
+        ...activityActorFields(cmd.actor, await venueOrganizationId(tx, cmd.venueId)),
+        venueId: cmd.venueId,
+        action: 'STAMP_REVERSED',
+        entity: 'StampCard',
+        entityId: revertido.stampCardId,
+        data: { reservationId: cmd.reservationId, quantity: revertido.quitados, motivo: 'Se deshizo la llegada' },
+      },
+    })
+  }
+  return result
 }
