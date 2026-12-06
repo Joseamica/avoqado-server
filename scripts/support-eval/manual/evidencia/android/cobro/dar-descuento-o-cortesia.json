@@ -427,6 +427,11 @@
       "ruta": "Problema (D6): «El código del gerente para este descuento ya se usó en otra venta…»: el PIN vale para una sola venta",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
       "linea": 1156
+    },
+    {
+      "ruta": "Problema compra mínima (D16): en Mesas, «El descuento \"…\" requiere una compra mínima de $…» (texto del SERVIDOR); la cola sin red no se rechaza",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 3620
     }
   ],
   "aparato": {

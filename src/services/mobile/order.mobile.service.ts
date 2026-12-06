@@ -3607,6 +3607,20 @@ export async function applyOrderDiscountInTransaction(
   const discount = await tx.discount.findFirst({ where: { id: discountId, venueId } })
   if (!discount) throw new NotFoundError('Descuento no encontrado')
   validateDiscountActive(discount, { enLaCola: opciones.enLaCola })
+  // D16 (hz:a3cf9914:D16): la «Compra mínima» del catálogo vale en Mesas para todo tipo (cortesía incluida), como en Mostrador. La base
+  // es lo que queda por pagar de los productos, leído bajo el candado, y se revisa antes de gastar el uso. (Los candados de la ruta
+  // piden el PIN antes que esto: quien no tiene el permiso ve el teclado y después este aviso.) Lo que reproduce la cola sin red ya lo
+  // dio la mesa: no se rechaza (como la vigencia y el tope).
+  if (
+    !opciones.enLaCola &&
+    discount.minPurchaseAmount != null &&
+    aCentavos(order.subtotal) - aCentavos(order.discountAmount ?? 0) < aCentavos(discount.minPurchaseAmount)
+  ) {
+    throw new BadRequestError(
+      `El descuento "${discount.name}" requiere una compra mínima de $${Number(discount.minPurchaseAmount).toFixed(2)}`,
+      'DESCUENTO_COMPRA_MINIMA',
+    )
+  }
   // D1 (hz:f34960c5:D1): el tipo se lee bajo el candado; regalar la cuenta pide el permiso de cortesía, como `/comp` y D14.
   if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
   // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
