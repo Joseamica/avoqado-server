@@ -354,7 +354,7 @@ describe('D7 · sin el campo (las cajas de hoy): responde como siempre, con lo q
  * total. El SERVIDOR no cambia: estas pruebas fijan el contrato del que depende esa caja.
  */
 describe('D7 C · lo que el carrito recalcula es lo que el SERVIDOR acepta', () => {
-  it('B8. (r5 #1) cuenta del 10 %: con $9.50 (sobre $95) ⇒ 409 30.50; el carrito recalcula $8.50 sobre $85 y manda 31.50 ⇒ 201', async () => {
+  it('B8. (r5 #1) cuenta del 10 %: con $9.50 (sobre $95) ⇒ 409 30.50; el carrito recalcula $8.50 sobre $85 y el segundo cobro sale sin el total ⇒ 201 de 31.50', async () => {
     const premio = await cafeGratis()
     const llave = cuid()
     const res = await crear({ ...venta(premio, panDelDia20, llave, 4500, 4050), discount: 950 })
@@ -364,8 +364,8 @@ describe('D7 C · lo que el carrito recalcula es lo que el SERVIDOR acepta', () 
     expect(res.body.details).toMatchObject({ amountDue: 30.5, expectedTotal: 40.5, stampReward: { applied: true, discount: 45 } })
     await nadaSeCreo(llave, premio)
 
-    // Lo que viaja de la cuenta es un monto: el SERVIDOR usa el que manda el carrito recalculado, sin otro 409.
-    const otra = await crear({ ...venta(premio, panDelDia20, cuid(), 4500, 3150), discount: 850 })
+    // Una sola revisión por venta: el segundo cobro sale como hoy, sin el total; la cuenta viaja como monto y el SERVIDOR usa el recalculado.
+    const otra = await crear({ ...venta(premio, panDelDia20, cuid(), 4500), discount: 850 })
     expect(otra.status).toBe(201)
     expect(otra.body.order.stampReward).toMatchObject({ applied: true, discountAmount: 45, amountDue: 31.5 })
   })
@@ -565,4 +565,50 @@ describe('D7 v13 · caja = SERVIDOR y el precio que sube', () => {
     expect(res.body.order.stampReward).toMatchObject({ applied: true, discountAmount: 5, amountDue: 40.5 })
     expect(res.body.order.priceChanges ?? []).toEqual([])
   })
+
+  it('B13. (r12 #1) extra respetado + «Pan del día» cambiado: 409 de 81 sin el extra; el segundo cobro, sin el total y con los extras ⇒ 201 de 81', async () => {
+    const grupo = (await prisma.modifierGroup.create({ data: { venueId, name: `Jarabe ${suffix}` } })).id
+    const vainilla = (await prisma.modifier.create({ data: { groupId: grupo, name: 'Vainilla', price: D(1) } })).id
+    const catalogAt = new Date().toISOString()
+    await prisma.modifier.update({ where: { id: vainilla }, data: { price: D(11) } })
+    const premio = await premioDe({ rewardType: 'FIXED_AMOUNT', rewardValue: 5, rewardLabel: '$5' })
+    const pedido = (externalId: string, totalVisto?: number) => ({
+      staffId: cajeraId,
+      customerId: clienteId,
+      source: 'AVOQADO_ANDROID',
+      orderType: 'TAKEOUT',
+      externalId,
+      items: [
+        {
+          productId: cafeId,
+          quantity: 1,
+          externalId: 'linea-cafe',
+          modifierIds: [vainilla],
+          displayedUnitPrice: 4500,
+          catalogAt,
+          displayedModifierPrices: { [vainilla]: 100 },
+        },
+        { productId: panId, quantity: 1, externalId: 'linea-pan', discountId: panDelDia20 },
+      ],
+      stampRewardId: premio,
+      stampRewardAware: true,
+      stampRewardPartsAware: true,
+      stampRewardExpectedDiscount: 500,
+      ...(totalVisto !== undefined ? { stampRewardExpectedTotal: totalVisto } : {}),
+    })
+
+    // La caja vio café $45 + vainilla $1 + pan $60 − $10 − premio $5 = $91; en la base el pan ya va con −$20.
+    const llave = cuid()
+    const res = await crear(pedido(llave, 9100))
+    expect(res.status).toBe(409)
+    expect(res.body.details).toMatchObject({ amountDue: 81, stampReward: { applied: true, discount: 5 } })
+    expect(res.body.details.priceChanges ?? []).toEqual([])
+    await nadaSeCreo(llave, premio)
+
+    // El carrito tomó el −$20 y conserva la vainilla en $1: enseña $81. El segundo cobro sale sin el total pero con lo que vio de sus extras.
+    const otra = await crear(pedido(cuid()))
+    expect(otra.status).toBe(201)
+    expect(otra.body.order.stampReward).toMatchObject({ applied: true, discountAmount: 5, amountDue: 81 })
+  })
+
 })
