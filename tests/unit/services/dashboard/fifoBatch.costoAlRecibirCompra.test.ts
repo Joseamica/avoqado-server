@@ -111,6 +111,8 @@ describe('costo del insumo al recibir una compra (hz:a66e7173:D10)', () => {
     expect(p('OUNCE', 10, null, 'KILOGRAM')?.toFixed(4)).toBe('352.7399')
     // Codex r2 #6: °F → °C da un «factor» negativo; un costo así no se escribe.
     expect(p('FAHRENHEIT', 10, null, 'CELSIUS')).toBeNull()
+    // Codex D1 código r13 #2: °C → °F suma 32, no multiplica: el «factor» de 1 °C (33.8) no sirve para 100 °C. No hay costo por unidad.
+    expect(p('CELSIUS', 1, null, 'FAHRENHEIT')).toBeNull()
   })
 
   it('lee saldo y costo vigente con el candado del insumo', async () => {

@@ -625,8 +625,8 @@ describe('inter-venue raw-material transfer flow', () => {
         },
       })
     const [origen, destino] = await Promise.all([
-      insumo(sourceVenueId, 'Azafran origen', 6000000, '0.00004'),
-      insumo(destinationVenueId, 'Azafran destino', 0, '0'),
+      insumo(sourceVenueId, 'Azafran mg origen', 6000000, '0.00004'),
+      insumo(destinationVenueId, 'Azafran mg destino', 0, '0'),
     ])
     const lote = await prisma.stockBatch.create({
       data: {

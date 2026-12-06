@@ -82,6 +82,9 @@ export function costoDeCompraPorUnidadDelInsumo(
   unidadDelInsumo: Unit,
 ): Decimal | null {
   const precio = new Decimal(renglon.unitPrice)
+  // Sólo una conversión que multiplica tiene costo por unidad: °C → °F suma 32 y el factor de 1 °C no sirve para 100 (Codex D1 código r13 #2).
+  if (!renglon.presentationFactor && renglon.unit !== unidadDelInsumo && !convertUnit(0, renglon.unit, unidadDelInsumo).isZero())
+    return null
   const factor = renglon.presentationFactor
     ? new Decimal(renglon.presentationFactor)
     : renglon.unit === unidadDelInsumo

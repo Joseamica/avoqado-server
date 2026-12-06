@@ -2666,7 +2666,8 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   let yPosition = tableTop + 25
 
   purchaseOrder.items.forEach(item => {
-    const itemTotal = item.quantityOrdered.toNumber() * item.unitPrice.toNumber()
+    // El importe guardado del renglón, no otra multiplicación en punto flotante: 4 × $12.50625 salía $50.02 y el renglón es $50.03 (Codex D1 código r13 #4).
+    const itemTotal = item.total.toNumber()
 
     // Check if we need a new page
     if (yPosition > 700) {
