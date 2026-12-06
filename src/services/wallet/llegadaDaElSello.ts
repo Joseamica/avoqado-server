@@ -15,9 +15,6 @@ import type { StampConfigView } from './stampLedger.service'
 
 export type LlegadaNoSella = 'NOT_ARRIVED' | 'PASS_BOOKING' | 'NOT_PACKAGE' | 'NOT_QUALIFYING'
 
-/** Una llegada da un sello; sus asientos son uno por cada vez que se marcó (deshacer y volver a marcar). */
-const TOPE_DE_ASIENTOS = 200
-
 export async function llegadaDaElSello(
   db: Prisma.TransactionClient,
   a: {
@@ -66,18 +63,22 @@ export async function llegadaDaElSello(
   return coincide ? { da: true } : { da: false, motivo: 'NOT_QUALIFYING' }
 }
 
-/** Partes EARN de la llegada sin REVERSAL de su misma parte (de cualquier cliente: una llegada da un sello). */
+/**
+ * Partes EARN de la llegada sin REVERSAL de su misma parte (de cualquier cliente: una llegada da un sello). Exacta sin importar cuántas
+ * veces se deshizo y se volvió a marcar (código r1 #4): el `NOT EXISTS` sólo deja las vivas, así que el `LIMIT` nunca separa un sello
+ * de su reversa. Vivas hay a lo más una (`ALREADY_STAMPED` frena la segunda); el `LIMIT` sólo acota.
+ */
 export async function partesVivasDeLaLlegada(
   db: Prisma.TransactionClient,
   a: { venueId: string; reservationId: string },
 ): Promise<Array<{ part: number; stampCardId: string }>> {
-  const asientos = await db.stampEvent.findMany({
-    where: { venueId: a.venueId, reservationId: a.reservationId, type: { in: ['EARN', 'REVERSAL'] } },
-    select: { type: true, part: true, stampCardId: true },
-    orderBy: { part: 'desc' },
-    // ponytail: tope de 200 asientos por llegada (100 ciclos de deshacer y volver a marcar); paginar si algún día se acerca
-    take: TOPE_DE_ASIENTOS,
-  })
-  const revertidas = new Set(asientos.filter(e => e.type === 'REVERSAL').map(e => e.part))
-  return asientos.filter(e => e.type === 'EARN' && !revertidas.has(e.part)).map(e => ({ part: e.part, stampCardId: e.stampCardId }))
+  return db.$queryRaw<Array<{ part: number; stampCardId: string }>>`
+    SELECT e.part, e."stampCardId"
+      FROM "StampEvent" e
+     WHERE e."venueId" = ${a.venueId} AND e."reservationId" = ${a.reservationId} AND e.type = 'EARN'
+       AND NOT EXISTS (
+             SELECT 1 FROM "StampEvent" r
+              WHERE r."venueId" = e."venueId" AND r."reservationId" = e."reservationId" AND r.type = 'REVERSAL' AND r.part = e.part)
+     ORDER BY e.part DESC
+     LIMIT 20`
 }

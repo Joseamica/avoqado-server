@@ -164,6 +164,23 @@ describe('barrerLlegadasConSello (S7)', () => {
     )
   })
 
+  it('r1 #1: las primeras fallan lento, se comen los 60 s y tampoco se pueden mandar al final → la vuelta siguiente sigue donde se cortó y sella la sana de atrás', async () => {
+    const filas = Array.from({ length: 4 }, (_, i) => pendiente(i))
+    tabla(filas, { moverFalla: true })
+    let ahora = 0
+    const sellar = sellarQue(filas, id => {
+      if (id === 'r0003') return 'GRANTED'
+      ahora += 20_000 // cada falla tarda 20 s
+      return new Error('statement timeout')
+    })
+    expect(await barrerLlegadasConSello({ sellar, reloj: () => ahora })).toMatchObject({ revisadas: 3, fallidas: 3, procesadas: 0 })
+    expect(filas[3].stampProcessedAt).toBeNull()
+    ahora = 0
+    await barrerLlegadasConSello({ sellar, reloj: () => ahora })
+    expect(filas[3].stampProcessedAt).toBeInstanceOf(Date)
+    expect(sellar.mock.calls.map(c => c[1]).slice(3, 4)).toEqual(['r0003']) // la segunda vuelta empezó después de r0002
+  })
+
   it('una que falla siempre: una vez por vuelta, nunca se cierra; la escritura lleva su generación', async () => {
     const filas = [pendiente(1), pendiente(2)]
     tabla(filas)
@@ -213,7 +230,7 @@ describe('barrerLlegadasConSello (S7)', () => {
     expect(lenta).toHaveBeenCalledTimes(1)
   })
 
-  it('candado demo: cada llegada corre con SU negocio en el contexto, y el transporte no le manda el correo a la clienta', async () => {
+  it('candado demo: cada llegada corre con SU negocio en el contexto (el correo de punta a punta: selloDeLlegada.demo.integration)', async () => {
     __olvidarNegociosDemoParaPruebas()
     prismaMock.venue.findUnique.mockResolvedValue({ status: 'LIVE_DEMO' } as never)
     const filas = [pendiente(1, { venueId: 'venue-demo' })]

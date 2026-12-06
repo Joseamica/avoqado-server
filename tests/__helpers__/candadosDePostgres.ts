@@ -23,9 +23,10 @@ export interface TransaccionAparcada {
 
 /**
  * La PRÓXIMA transacción interactiva de `prisma` corre su cuerpo completo y se queda esperando ANTES del commit, con todos sus
- * candados (filas, `pg_advisory_xact_lock`) tomados. Las transacciones siguientes pasan intactas.
+ * candados (filas, `pg_advisory_xact_lock`) tomados. Las transacciones siguientes pasan intactas. Su `timeout` sube a 30 s para que
+ * Prisma no la corte mientras espera, salvo con `conSuTimeout`: así se prueba que su propio tope la corta (y suelta los candados).
  */
-export function aparcarLaSiguienteTransaccion(prisma: PrismaClient): TransaccionAparcada {
+export function aparcarLaSiguienteTransaccion(prisma: PrismaClient, o: { conSuTimeout?: boolean } = {}): TransaccionAparcada {
   const original = prisma.$transaction.bind(prisma) as (...a: unknown[]) => Promise<unknown>
   let soltar: () => void = () => undefined
   const puedeTerminar = new Promise<void>(r => (soltar = r))
@@ -44,7 +45,7 @@ export function aparcarLaSiguienteTransaccion(prisma: PrismaClient): Transaccion
         await puedeTerminar
         return r
       },
-      { ...(opciones ?? {}), timeout: 30_000 },
+      o.conSuTimeout ? opciones : { ...(opciones ?? {}), timeout: 30_000 },
     )
   }) as never)
   return { pid, soltar: () => soltar(), restaurar: () => espia.mockRestore() }

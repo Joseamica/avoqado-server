@@ -2,16 +2,19 @@
  * Tarjeta de sellos, fase 3 (hz:ca384958:D4): el sello de la LLEGADA a una clase o cita pagada con paquete.
  *
  * Toda llegada deja su marca en la reserva (`stampEligibleAt`, S4) y el barrido de lealtad la procesa aquí: decide, sella y cierra
- * (`stampProcessedAt`) en UNA transacción. Es una cola: nunca hace esperar a nadie ni espera a nadie.
- *   - `lock_timeout` 1 s y `statement_timeout` 5 s: si algo dentro espera más (la cartilla nueva pide `KEY SHARE` del cliente),
- *     falla con 55P03 y suelta la reserva; la llegada sigue marcada y la toma otra vuelta.
+ * (`stampProcessedAt`) en UNA transacción. Es una cola: no espera a nadie, y a quien coincide con ella (el «Completar» de esa
+ * reserva, el cobro de esa misma clienta) lo hace esperar a lo más ~2 s; normalmente, milisegundos.
+ *   - `lock_timeout` 1 s y `statement_timeout` 1 s: si algo dentro espera más (la cartilla nueva pide `KEY SHARE` del cliente),
+ *     falla (55P03, o 57014 si vence primero el de la sentencia) y suelta la reserva; la llegada sigue marcada y la toma otra vuelta.
+ *   - La tx entera con `timeout` de 2 s (código r1 #2 y #5): la reserva y el candado del cliente nunca se retienen más.
  *   - La reserva con `FOR NO KEY UPDATE SKIP LOCKED` y por su GENERACIÓN (`checkedInAt`): si otra tx la tiene, ya se cerró, se
  *     deshizo o se volvió a marcar, se salta sin escribir. `NO KEY UPDATE` deja pasar la cuenta del check-in (su `Order` con llave
  *     foránea a la reserva pide `KEY SHARE`).
  *   - El candado del cliente con `pg_try_advisory_xact_lock`, la MISMA llave que `grantStamp`: si lo tiene otro (deshacer la
  *     llegada, una venta), se salta sin escribir. Como nunca espera, no se cruza con deshacer (cliente → reserva).
  * La config y el plan se leen ANTES de la tx con el cliente global: no dependen de la llegada ni del canje, y la generación
- * garantiza que se apliquen a la llegada que las leyó.
+ * garantiza que se apliquen a la llegada que las leyó. Dentro de la tx se relee el `updatedAt` de la config (código r1 #3): si
+ * cambió en medio (el DUEÑO apagó la tarjeta y un toque viejo volvió a marcar con la misma hora), se salta sin escribir.
  */
 import { StampEventType } from '@prisma/client'
 import logger from '../../config/logger'
@@ -78,7 +81,7 @@ export async function sellarLlegada(
     const r = await withDeadlockRetry(
       async (tx): Promise<Resultado> => {
         await tx.$executeRaw`SET LOCAL lock_timeout = '1s'`
-        await tx.$executeRaw`SET LOCAL statement_timeout = '5s'`
+        await tx.$executeRaw`SET LOCAL statement_timeout = '1s'`
 
         const [fila] = await tx.$queryRaw<Fila[]>`
           SELECT "customerId", "checkedInAt", "checkInMethod"::text AS "checkInMethod", "checkedInByStaffId"
@@ -88,6 +91,10 @@ export async function sellarLlegada(
              AND "checkedInAt" = ${utcTs(generacion)}
            FOR NO KEY UPDATE SKIP LOCKED`
         if (!fila) return { motivo: 'SKIPPED' }
+        // r1 #3: la config leída antes de la tx tiene que seguir siendo la de ahora; si cambió (o apareció o se borró), la vuelta
+        // siguiente decide con la nueva.
+        const configAhora = await tx.loyaltyConfig.findUnique({ where: { venueId }, select: { updatedAt: true } })
+        if ((configAhora?.updatedAt.getTime() ?? null) !== (config?.updatedAt.getTime() ?? null)) return { motivo: 'SKIPPED' }
 
         // El cierre, en la MISMA tx que el sello: si el proceso muere antes, no queda ni sello ni cierre.
         const cerrarLaMarca = () =>
@@ -147,7 +154,8 @@ export async function sellarLlegada(
         await cerrarLaMarca()
         return { motivo: 'GRANTED', customerId, stampCardId: primera.cardId, ultimaCardId, rewardIds, primeraVez: parteInicial === 0 }
       },
-      { etiqueta: 'sellarLlegada', ...PRESUPUESTO_DEL_SELLO },
+      // r1 #2 y #5: 2 s y no los 15 del presupuesto, para que «Completar» y el cobro de esa clienta nunca esperen más.
+      { etiqueta: 'sellarLlegada', ...PRESUPUESTO_DEL_SELLO, timeout: 2_000 },
     )
 
     if (r.motivo !== 'GRANTED') return { motivo: r.motivo }
@@ -208,6 +216,9 @@ const TANDA_DE_LLEGADAS = 100
 export const TOPE_DE_TIEMPO_MS = 60_000
 /** Una vuelta a la vez por proceso; aparte de la bandera `running` de las ventas (r6 #4). */
 let enCurso = false
+type Punto = { stampEligibleAt: Date; id: string }
+/** Dónde cortó el tope de tiempo a la última vuelta (r1 #1); `null` si la vuelta anterior acabó la fila. */
+let reanudarEn: Punto | null = null
 
 /**
  * El barrido de llegadas como cola (S7, r6/r7): recorre la fila por tandas de 100, la más vieja primero, hasta que no quede
@@ -217,6 +228,11 @@ let enCurso = false
  *
  * El cursor son los VALORES leídos de la última llegada de la tanda (`stampEligibleAt`, `id`), no el `cursor` de Prisma: ése
  * vuelve a leer la fila, y si su falla la acaba de mandar al final (o se deshizo), la tanda siguiente saltaría a las de atrás.
+ *
+ * Código r1 #1: si el tope de 60 s corta la vuelta, el punto de la última llegada intentada queda en `reanudarEn` y la vuelta
+ * siguiente empieza DESPUÉS de él; al acabarse la fila da la vuelta desde el principio (el `Set` evita repetir). Así unas que
+ * fallan lento al frente, aunque tampoco se puedan mandar al final, no tapan para siempre a las de atrás. Mandarla al final va
+ * en su propia tx corta, con `lock_timeout` y `statement_timeout` de 1 s: nunca espera sin tope.
  */
 export async function barrerLlegadasConSello(
   opciones: { sellar?: typeof sellarLlegada; reloj?: () => number } = {},
@@ -230,9 +246,16 @@ export async function barrerLlegadasConSello(
     const inicio = reloj()
     const vencio = () => reloj() - inicio >= TOPE_DE_TIEMPO_MS
     const intentadas = new Set<string>()
-    let ultima: { stampEligibleAt: Date; id: string } | null = null
-    while (!vencio()) {
-      const desde: { stampEligibleAt: Date; id: string } | null = ultima
+    let ultima: Punto | null = reanudarEn
+    let dioLaVuelta = !reanudarEn
+    let ultimaIntentada: Punto | null = null
+    let cortada = false
+    for (;;) {
+      if (vencio()) {
+        cortada = true
+        break
+      }
+      const desde: Punto | null = ultima
       const tanda: Array<{ id: string; venueId: string; checkedInAt: Date | null; stampEligibleAt: Date | null }> = await retry(
         () =>
           prisma.reservation.findMany({
@@ -250,9 +273,13 @@ export async function barrerLlegadasConSello(
         { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'sellos-de-llegada.find' },
       )
       for (const fila of tanda) {
-        if (vencio()) break
+        if (vencio()) {
+          cortada = true
+          break
+        }
         if (intentadas.has(fila.id)) continue
         intentadas.add(fila.id)
+        if (fila.stampEligibleAt) ultimaIntentada = { stampEligibleAt: fila.stampEligibleAt, id: fila.id }
         cuenta.revisadas += 1
         const generacion = fila.checkedInAt
         if (!generacion) {
@@ -266,17 +293,24 @@ export async function barrerLlegadasConSello(
         } catch (error) {
           cuenta.fallidas += 1
           logger.error('Sello de llegada falló', { reservationId: fila.id, venueId: fila.venueId, error })
-          await prisma.reservation
-            .updateMany({
-              where: {
-                id: fila.id,
-                venueId: fila.venueId,
-                stampProcessedAt: null,
-                stampEligibleAt: { not: null },
-                checkedInAt: { equals: generacion }, // un filtro (objeto), no una llegada: el detector de S4 lo distingue así
+          await prisma
+            .$transaction(
+              async tx => {
+                await tx.$executeRaw`SET LOCAL lock_timeout = '1s'`
+                await tx.$executeRaw`SET LOCAL statement_timeout = '1s'`
+                return tx.reservation.updateMany({
+                  where: {
+                    id: fila.id,
+                    venueId: fila.venueId,
+                    stampProcessedAt: null,
+                    stampEligibleAt: { not: null },
+                    checkedInAt: { equals: generacion }, // un filtro (objeto), no una llegada: el detector de S4 lo distingue así
+                  },
+                  data: { stampEligibleAt: new Date() },
+                })
               },
-              data: { stampEligibleAt: new Date() },
-            })
+              { maxWait: 2_000, timeout: 3_000 },
+            )
             .catch(e =>
               logger.error('Sello de llegada: no se pudo mandar al final de la fila', {
                 reservationId: fila.id,
@@ -286,10 +320,17 @@ export async function barrerLlegadasConSello(
             )
         }
       }
+      if (cortada) break
       const fin = tanda[tanda.length - 1]
-      if (tanda.length < TANDA_DE_LLEGADAS || !fin?.stampEligibleAt) break
+      if (tanda.length < TANDA_DE_LLEGADAS || !fin?.stampEligibleAt) {
+        if (dioLaVuelta) break
+        dioLaVuelta = true // se acabó la fila después del corte anterior: sigue desde el principio
+        ultima = null
+        continue
+      }
       ultima = { stampEligibleAt: fin.stampEligibleAt, id: fin.id }
     }
+    reanudarEn = cortada ? (ultimaIntentada ?? reanudarEn) : null
     return cuenta
   } finally {
     enCurso = false

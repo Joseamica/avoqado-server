@@ -174,22 +174,22 @@ describe('llegadaDaElSello', () => {
 })
 
 describe('partesVivasDeLaLlegada', () => {
-  it('las partes EARN sin REVERSAL de su misma parte, de cualquier cliente', async () => {
-    prismaMock.stampEvent.findMany.mockResolvedValue([
-      { type: 'EARN', part: 1, stampCardId: 'c2' },
-      { type: 'REVERSAL', part: 0, stampCardId: 'c1' },
-      { type: 'EARN', part: 0, stampCardId: 'c1' },
-    ] as never)
+  it('las vivas las filtra la base (NOT EXISTS de la REVERSAL de su misma parte), sin tope de lectura (código r1 #4)', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([{ part: 100, stampCardId: 'c2' }] as never)
     expect(await partesVivasDeLaLlegada(prismaMock as never, { venueId: 'v', reservationId: 'r' })).toEqual([
-      { part: 1, stampCardId: 'c2' },
+      { part: 100, stampCardId: 'c2' },
     ])
-    const args = prismaMock.stampEvent.findMany.mock.calls[0][0] as any
-    expect(args.where).toEqual({ venueId: 'v', reservationId: 'r', type: { in: ['EARN', 'REVERSAL'] } })
-    expect(args.take).toBeGreaterThan(0)
+    const [plantilla, ...valores] = prismaMock.$queryRaw.mock.calls[0] as unknown as [TemplateStringsArray, ...unknown[]]
+    const sql = plantilla.join('?')
+    expect(sql).toMatch(/type = 'EARN'/)
+    expect(sql).toMatch(/NOT EXISTS/)
+    expect(sql).toMatch(/r\.type = 'REVERSAL' AND r\.part = e\.part/)
+    expect(valores).toEqual(['v', 'r'])
+    expect(prismaMock.stampEvent.findMany).not.toHaveBeenCalled()
   })
 
   it('sin asientos → ninguna', async () => {
-    prismaMock.stampEvent.findMany.mockResolvedValue([] as never)
+    prismaMock.$queryRaw.mockResolvedValue([] as never)
     expect(await partesVivasDeLaLlegada(prismaMock as never, { venueId: 'v', reservationId: 'r' })).toEqual([])
   })
 })
