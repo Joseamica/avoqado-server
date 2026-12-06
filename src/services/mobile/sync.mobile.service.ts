@@ -41,6 +41,8 @@ import {
 } from '../shared/redondeoDeEfectivo'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import { bloquearCuentaParaEditar, esCobroCompletadoDeLaOrden } from '../shared/cuentaCancelada'
+import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
+import { HTTP_PREFIX, HTTP_TYPE } from './http-operation.mobile.service'
 import { hasFeatureAccess } from '../../middlewares/checkFeatureAccess.middleware'
 import {
   DEFAULT_OWNERSHIP_OVERRIDES,
@@ -1179,11 +1181,34 @@ async function cargoYaPuestoPorUnaPersona(venueId: string, orderId: string, serv
         select: { order: { select: { version: true } } },
       })
       return fila ? { version: fila.order.version } : null
-    })
+    }, ORDER_LOCK_WAIT_BUDGET) // Codex r3 #1: el mismo plazo que todo el que espera este candado (no el de Prisma, 5 s / 2 s)
   } catch (error) {
     if (esErrorTransitorio(error)) throw error
     return null
   }
+}
+
+/**
+ * 🔴 hz:6d7988af:D4, la misma llave: el aparato manda el POST del cargo con `httpOperation.id` = el id del intent y, si falla por
+ * red, encola el intent con ESE id. Si el recibo de ese POST dice «aplicado» para este cargo en esta cuenta, el reenvío es el MISMO
+ * toque: ACKED sin volver a escribir, aunque luego alguien lo haya quitado o la cuenta haya cambiado (como `idempotency_key` de
+ * Square UpdateOrder e `Idempotency-Key` de Stripe: la misma llave contesta lo de la primera vez). Cualquier otra cosa (sin recibo,
+ * rechazado, de otro cargo) ⇒ el camino de siempre. El recibo sólo se escribe ya decidido (ACKED o REJECTED), en la misma
+ * transacción que el cargo; un POST que sigue en curso no se ve aquí y lo resuelve el candado de `cargoYaPuestoPorUnaPersona`.
+ */
+async function toqueYaAplicadoPorSuRecibo(venueId: string, intentId: string, orderId: string, serviceChargeId: string): Promise<boolean> {
+  const recibo = await prisma.posSyncIntent.findUnique({
+    where: { venueId_idempotencyKey: { venueId, idempotencyKey: HTTP_PREFIX + intentId } },
+    select: { type: true, status: true, resultJson: true },
+  })
+  if (recibo?.type !== HTTP_TYPE || recibo.status !== 'ACKED') return false
+  const sobre = recibo.resultJson as { outcome?: unknown; action?: unknown; request?: { refs?: Record<string, unknown> } } | null
+  return (
+    sobre?.outcome === 'APPLIED' &&
+    sobre.action === 'applyServiceCharge' &&
+    sobre.request?.refs?.orderId === orderId &&
+    sobre.request?.refs?.serviceChargeId === serviceChargeId
+  )
 }
 
 function errorMesaAjena(ajena: { ownerName: string }): Error {
@@ -2233,6 +2258,10 @@ async function applyOrderMutation(
   // perdió la respuesta) es hecho, y se pregunta ANTES de las guardas (mesa reasignada a otro mesero, cuenta cobrada antes del
   // reenvío, cargo desactivado…): lo que pedía el toque ya es cierto y no se escribe nada. Una cuenta anulada sigue a revisión.
   if (orderId && intent.type === 'APPLY_SERVICE_CHARGE' && typeof intent.payload?.serviceChargeId === 'string') {
+    if (await toqueYaAplicadoPorSuRecibo(venueId, intent.id, orderId, intent.payload.serviceChargeId)) {
+      const cuentaAhora = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true } })
+      return { id: intent.id, status: 'ACKED', result: { orderId, version: cuentaAhora?.version ?? undefined } }
+    }
     const yaPuesto = await cargoYaPuestoPorUnaPersona(venueId, orderId, intent.payload.serviceChargeId)
     if (yaPuesto) return { id: intent.id, status: 'ACKED', result: { orderId, version: yaPuesto.version } }
   }

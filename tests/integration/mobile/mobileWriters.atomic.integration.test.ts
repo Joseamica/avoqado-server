@@ -25,7 +25,8 @@ import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
-import { applyServiceCharge } from '@/services/mobile/service-charge.mobile.service'
+import { applyServiceCharge, applyServiceChargeInTransaction, removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
+import { executeHttpOperation, manifestSchema } from '@/services/mobile/http-operation.mobile.service'
 import { bloquearCuentaParaEditar } from '@/services/shared/cuentaCancelada'
 import { addAreaTicketItems, openAreaTicket } from '@/services/mobile/areaTicket.mobile.service'
 import { buildAreaTicketCode } from '@/lib/areaTicketCode'
@@ -1415,6 +1416,53 @@ describe('the sync reducer classifies the locked writers as before', () => {
       const { id, acks } = await enCurso
 
       expect(acks).toEqual([expect.objectContaining({ id, status: 'REJECTED', errorCode: 'ORDER_CANCELLED_NO_EDIT' })])
+    })
+
+    // La misma llave: el POST del cargo viaja con `httpOperation.id` = el id del intent (como lo manda la tablet) y deja su recibo
+    // con el mismo `executeHttpOperation` del controlador; si falla por red, la tablet encola el intent con ESE id.
+    const postConLlave = async (orderId: string) => {
+      const operation = { version: 1 as const, id: randomUUID(), deviceId: randomUUID() }
+      const manifest = manifestSchema.parse({ action: 'applyServiceCharge', refs: { orderId, serviceChargeId: cargoId }, payload: {} })
+      const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
+        const r = await applyServiceChargeInTransaction(tx, venueId, orderId, cargoId, staffId)
+        return {
+          audit: { serviceChargeId: cargoId, name: r.charge.name, amount: r.amount },
+          response: { status: 200, body: { success: true, data: r.totals } },
+          affectedRefs: [
+            { kind: 'Order' as const, id: orderId },
+            { kind: 'OrderServiceCharge' as const, id: r.row.id },
+          ],
+        }
+      })
+      expect(reply).toMatchObject({ kind: 'TERMINAL', envelope: { outcome: 'APPLIED' } })
+      return operation.id
+    }
+
+    it('🔴 la misma llave: el POST entró, la CAJERA quitó el cargo y luego llega el reenvío ⇒ ACKED y el cargo NO regresa (Codex r2 #3)', async () => {
+      const o = await newOrder()
+      const llave = await postConLlave(o.id) // la respuesta "se pierde"
+      const [fila] = await filas(o.id)
+      await removeServiceCharge(venueId, o.id, fila.id, staffId) // la CAJERA lo quita en otra tablet
+      const antes = await cuenta(o.id)
+      expect(Number(antes.serviceChargeAmount)).toBe(0)
+
+      const acks = await replay({ id: llave, type: 'APPLY_SERVICE_CHARGE', payload: { orderId: o.id, serviceChargeId: cargoId } })
+
+      expect(acks).toEqual([{ id: llave, status: 'ACKED', result: { orderId: o.id, version: antes.version } }])
+      expect(await filas(o.id)).toHaveLength(0)
+      expect(await cuenta(o.id)).toEqual(antes)
+    })
+
+    it('la misma llave (control): un intent con OTRA llave tras el retiro sí vuelve a poner el cargo (es otro toque, como hoy)', async () => {
+      const o = await newOrder()
+      await postConLlave(o.id)
+      const [fila] = await filas(o.id)
+      await removeServiceCharge(venueId, o.id, fila.id, staffId)
+
+      const { id, acks } = await reenvio(o.id)
+
+      expect(acks).toEqual([expect.objectContaining({ id, status: 'ACKED' })])
+      expect(await filas(o.id)).toHaveLength(1)
     })
 
     it('una fila que puso la regla de comensales (automática) no cuenta: el reenvío sigue en revisión, sin escribir nada', async () => {

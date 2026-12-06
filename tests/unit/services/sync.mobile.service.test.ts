@@ -1209,6 +1209,75 @@ describe('sync.mobile.service processIntents', () => {
   const reenvioDelCargo = (id: string, orderId = 'order-10') =>
     processIntents(baseParams([{ id, type: 'APPLY_SERVICE_CHARGE', payload: { orderId, serviceChargeId: 'sc-1' } }]))
 
+  // hz:6d7988af:D4, la misma llave: el POST del cargo viajó con `httpOperation.id` = el id del intent y dejó su recibo.
+  const reciboDelPost = (
+    refs: Record<string, string> = { orderId: 'order-10', serviceChargeId: 'sc-1' },
+    fila: Record<string, unknown> = {},
+  ) => ({
+    type: 'HTTP_OP_V1',
+    status: 'ACKED',
+    resultJson: { protocol: 'HTTP_OP_V1', outcome: 'APPLIED', action: 'applyServiceCharge', request: { refs } },
+    ...fila,
+  })
+  const conRecibo = (llave: string, recibo: unknown) =>
+    (prisma.posSyncIntent.findUnique as jest.Mock).mockImplementation(async (args: any) =>
+      args?.where?.venueId_idempotencyKey?.idempotencyKey === `http:v1:${llave}` ? recibo : null,
+    )
+
+  it('🔴 hz:6d7988af:D4 (la misma llave): el recibo del POST de ESTE toque dice «aplicado» ⇒ ACKED sin volver a poner el cargo, aunque la cajera ya lo quitó', async () => {
+    const { applyServiceCharge } = jest.requireMock('@/services/mobile/service-charge.mobile.service')
+    conRecibo('i12-d4k', reciboDelPost())
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValueOnce({ version: 12 })
+    ;(prisma.orderServiceCharge.findFirst as jest.Mock).mockResolvedValue(null) // la cajera lo quitó: ya no hay fila
+    const acks = await reenvioDelCargo('i12-d4k')
+    expect(acks[0]).toEqual({ id: 'i12-d4k', status: 'ACKED', result: { orderId: 'order-10', version: 12 } })
+    expect(prisma.posSyncIntent.findUnique).toHaveBeenCalledWith({
+      where: { venueId_idempotencyKey: { venueId: VENUE, idempotencyKey: 'http:v1:i12-d4k' } },
+      select: { type: true, status: true, resultJson: true },
+    })
+    expect(prisma.order.findFirst).toHaveBeenCalledWith({ where: { id: 'order-10', venueId: VENUE }, select: { version: true } })
+    expect(bloquearCuentaParaEditar).not.toHaveBeenCalled()
+    expect(applyServiceCharge).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['rechazado', reciboDelPost(undefined, { status: 'REJECTED' })],
+    ['de otro cargo', reciboDelPost({ orderId: 'order-10', serviceChargeId: 'sc-2' })],
+    ['de otra cuenta', reciboDelPost({ orderId: 'order-99', serviceChargeId: 'sc-1' })],
+    [
+      'de otra acción',
+      {
+        ...reciboDelPost(),
+        resultJson: {
+          outcome: 'APPLIED',
+          action: 'removeServiceCharge',
+          request: { refs: { orderId: 'order-10', serviceChargeId: 'sc-1' } },
+        },
+      },
+    ],
+    ['que no es un recibo HTTP', reciboDelPost(undefined, { type: 'APPLY_SERVICE_CHARGE' })],
+  ])('hz:6d7988af:D4 (control): un recibo %s no cuenta ⇒ el camino de siempre (aplica el cargo)', async (_caso, recibo) => {
+    const { applyServiceCharge } = jest.requireMock('@/services/mobile/service-charge.mobile.service')
+    conRecibo('i12-d4kc', recibo)
+    ;(prisma.orderServiceCharge.findFirst as jest.Mock).mockResolvedValue(null)
+    ;(applyServiceCharge as jest.Mock).mockResolvedValueOnce(undefined)
+    const acks = await reenvioDelCargo('i12-d4kc')
+    expect(applyServiceCharge).toHaveBeenCalledWith(VENUE, 'order-10', 'sc-1', STAFF)
+    expect(acks[0]).toMatchObject({ id: 'i12-d4kc', status: 'ACKED' })
+  })
+
+  it('🔴 hz:6d7988af:D4 (la misma llave): si leer el recibo falla por un error pasajero, el reenvío queda en RETRY (nunca a revisión ni aplicado a ciegas)', async () => {
+    const { applyServiceCharge } = jest.requireMock('@/services/mobile/service-charge.mobile.service')
+    const tiempo = Object.assign(new Error('Transaction already closed: timeout'), { code: 'P2028' })
+    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockImplementation(async (args: any) => {
+      if (args?.where?.venueId_idempotencyKey?.idempotencyKey === 'http:v1:i12-d4kt') throw tiempo
+      return null
+    })
+    const acks = await reenvioDelCargo('i12-d4kt')
+    expect(acks[0]).toMatchObject({ status: 'RETRY' })
+    expect(applyServiceCharge).not.toHaveBeenCalled()
+  })
+
   it('🔴 hz:6d7988af:D4: si una persona YA puso ese cargo en la cuenta, el reenvío es ACKED antes de las guardas (mesa de otro, cuenta cobrada) y no lo vuelve a aplicar', async () => {
     const { applyServiceCharge } = jest.requireMock('@/services/mobile/service-charge.mobile.service')
     ;(prisma.orderServiceCharge.findFirst as jest.Mock).mockResolvedValueOnce({ order: { version: 7 } })
