@@ -164,7 +164,8 @@ export async function revisarComposicionAntesDeStripe(publications: Array<{ defi
 function planesDe(publications: Array<{ definition: unknown; includedFeatureCodes: string[] }>) {
   return publications.flatMap(publication => {
     const definition = hybridOfferDefinition.parse(publication.definition)
-    return definition.kind === 'PLAN' ? [{ tier: definition.planTier, codes: publication.includedFeatureCodes }] : []
+    // Un plan por su id (Planes libres) congela las listas de SU versión: no se mide contra el reparto vigente.
+    return definition.kind === 'PLAN' && definition.planTier ? [{ tier: definition.planTier, codes: publication.includedFeatureCodes }] : []
   })
 }
 

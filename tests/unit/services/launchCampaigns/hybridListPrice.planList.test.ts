@@ -26,7 +26,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import { crearBaseDePrueba, pausa, vueltas, type BaseDePrueba } from '@tests/__helpers__/planOfferFakeDb'
 import { definicionDeLaListaDelPlan, versionUno } from '@tests/__helpers__/planOfferFixtures'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
-import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
+import { funcionesClasicas, REPARTO_V1 } from '@/services/access/repartoDePlanes'
 
 let base: BaseDePrueba
 
@@ -404,5 +404,91 @@ describe('regresión: los escritores de hoy', () => {
     // La regla de precio de lista corre al guardar y al finalizar CFDI; el Básico no entra a ella.
     expect(mockRegla.mock.calls.map(c => c[1])).toEqual(['FEATURE:CFDI', 'FEATURE:CFDI'])
     expect(base.bitacora.map(l => l.action)).toEqual(['HYBRID_LIST_PRICE_SAVED', 'HYBRID_LIST_PRICE_SAVED', 'HYBRID_BASIC_PLAN_SAVED'])
+  })
+})
+
+// Planes libres (A5): la lista de un plan por su id y su intervalo. Reusar la publicación en venta exige además el mismo formato
+// (planTier contra planId), los mismos usuarios, el mismo intervalo y los mismos términos; si no, una publicación nueva y la
+// anterior se queda intacta para lo ya aceptado.
+describe('Planes libres A5 · listas de un plan por su id', () => {
+  const funciones = { ...funcionesClasicas(REPARTO_V1), porPlan: { ...REPARTO_V1, BASICO_2: ['CFDI', 'RESERVATIONS'] } }
+  const sinLigar = () => ({ ligada: jest.fn(async () => null), ligar: jest.fn(async () => undefined) })
+  const enTransaccion = (fn: (tx: Prisma.TransactionClient) => Promise<void>) => prismaMock.$transaction(fn)
+  const listaDe = (key: string) => [...base.tablas.hybridCampaign.values()].find(c => c.listProductKey === key)!
+  const basico = (usuarios: number) => ({ precio: 4990, nombre: 'Plan Básico 2', reparto: funciones, usuarios })
+
+  it('la anual de BASICO_2 nace con su llave, su código y su dirección, y se cobra por año', async () => {
+    const r = await prepararListaDelPlan('BASICO_2', basico(3), 'staff1', sinLigar(), 'YEARLY')
+
+    expect(r.reusada).toBe(false)
+    expect(listaDe('PLAN:BASICO_2:YEARLY')).toMatchObject({
+      purpose: 'LIST',
+      code: 'LA_PLAN_BASICO_2',
+      slug: 'lista-anual-plan-basico-2',
+      name: 'Plan Básico 2',
+      pendingPublicationId: r.publicationId,
+    })
+    expect(base.fila('hybridOfferPublication', r.publicationId)).toMatchObject({
+      name: 'Plan Básico 2',
+      definition: { kind: 'PLAN', planId: 'BASICO_2', usuarios: 3, terms: { interval: 'YEARLY', price: 4990 } },
+      includedFeatureCodes: ['CFDI', 'RESERVATIONS'],
+    })
+    expect(mockRegla).toHaveBeenCalledWith(expect.anything(), 'PLAN:BASICO_2:YEARLY', 4990)
+    expect(mockEnsure).toHaveBeenCalledWith(r.publicationId)
+  })
+
+  it('subir sólo el tope de BASICO_2 de 3 a 4 crea otra publicación; una compra aceptada con la de 3 la conserva', async () => {
+    const tres = await prepararListaDelPlan('BASICO_2', basico(3), 'staff1', sinLigar(), 'YEARLY')
+    await enTransaccion(tx => finalizarListaDelPlanEn(tx, 'BASICO_2', tres.publicationId, 'staff1', 'YEARLY'))
+    expect(listaDe('PLAN:BASICO_2:YEARLY')).toMatchObject({ currentPublicationId: tres.publicationId, pendingPublicationId: null })
+    // Lo mismo otra vez reusa la que está en venta.
+    expect(await prepararListaDelPlan('BASICO_2', basico(3), 'staff1', sinLigar(), 'YEARLY')).toEqual({
+      publicationId: tres.publicationId,
+      reusada: true,
+    })
+    const laDeTres = { ...base.fila('hybridOfferPublication', tres.publicationId)! }
+
+    const cuatro = await prepararListaDelPlan('BASICO_2', basico(4), 'staff1', sinLigar(), 'YEARLY')
+
+    expect(cuatro.reusada).toBe(false)
+    expect(cuatro.publicationId).not.toBe(tres.publicationId)
+    expect(base.fila('hybridOfferPublication', cuatro.publicationId)!.definition).toMatchObject({ planId: 'BASICO_2', usuarios: 4 })
+    // La de 3 (la que firmó una compra aceptada) no se toca y sigue en venta hasta que la versión nueva se active.
+    expect(base.fila('hybridOfferPublication', tres.publicationId)).toEqual(laDeTres)
+    expect(listaDe('PLAN:BASICO_2:YEARLY')).toMatchObject({
+      currentPublicationId: tres.publicationId,
+      pendingPublicationId: cuatro.publicationId,
+    })
+    // La mensual es otra lista: no se mezcla con la anual.
+    const mensual = await prepararListaDelPlan('BASICO_2', basico(4), 'staff1', sinLigar())
+    expect(listaDe('PLAN:BASICO_2')).toMatchObject({
+      code: 'L_PLAN_BASICO_2',
+      slug: 'lista-plan-basico-2',
+      pendingPublicationId: mensual.publicationId,
+    })
+    expect(base.fila('hybridOfferPublication', mensual.publicationId)!.definition).toMatchObject({ terms: { interval: 'MONTHLY' } })
+  })
+
+  it('Pro por su id (formato v2) no reusa la publicación clásica de Pro aunque precio, nombre y funciones coincidan', async () => {
+    const r = await prepararListaDelPlan(
+      'PRO',
+      { precio: 1158.84, nombre: 'Plan Pro', reparto: funciones, usuarios: null },
+      'staff1',
+      versionPendiente(),
+    )
+    expect(r.reusada).toBe(false)
+    expect(base.fila('hybridOfferPublication', r.publicationId)!.definition).toMatchObject({ planId: 'PRO', usuarios: null })
+    expect(base.fila('hybridOfferPublication', r.publicationId)!.definition).not.toHaveProperty('planTier')
+    // Es la MISMA lista de hoy (PLAN:PRO, L_PLAN_PRO): sólo entra otra publicación pendiente.
+    expect(listaPro()).toMatchObject({ currentPublicationId: 'pub_pro', pendingPublicationId: r.publicationId })
+    expect(publicaciones().filter(p => p.campaignId === 'list_pro')).toHaveLength(2)
+  })
+
+  it('soltar la pendiente anual no toca la mensual', async () => {
+    const anual = await prepararListaDelPlan('BASICO_2', basico(3), 'staff1', sinLigar(), 'YEARLY')
+    const mensual = await prepararListaDelPlan('BASICO_2', basico(3), 'staff1', sinLigar())
+    await enTransaccion(tx => soltarListaPendienteDelPlanEn(tx, 'BASICO_2', anual.publicationId, 'YEARLY'))
+    expect(listaDe('PLAN:BASICO_2:YEARLY').pendingPublicationId).toBeNull()
+    expect(listaDe('PLAN:BASICO_2').pendingPublicationId).toBe(mensual.publicationId)
   })
 })

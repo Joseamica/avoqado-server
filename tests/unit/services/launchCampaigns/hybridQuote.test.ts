@@ -1,5 +1,7 @@
 import { buildHybridQuote, unusedPaidCredit } from '@/services/launchCampaigns/hybridQuote'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
+import { hybridOfferDefinition } from '@/services/launchCampaigns/hybridOffer.schema'
+import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { funcionesClasicas, REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 
 const terms = {
@@ -156,5 +158,85 @@ describe('credit for actually funded unused coverage', () => {
   it('rejects invalid coverage and negative money', () => {
     expect(() => unusedPaidCredit({ ...source, end: source.start })).toThrow()
     expect(() => unusedPaidCredit({ ...source, paid: '-1' })).toThrow()
+  })
+})
+
+// Planes libres (A5): una línea de un plan v2 lleva su id y su intervalo; una línea clásica se serializa igual que antes, así una
+// cotización abierta antes del deploy conserva su hash al aceptarse (`hybridPurchase.service.ts`, aceptación).
+describe('Planes libres A5 · líneas de un plan por su id', () => {
+  const terminos = (price: number, interval: 'MONTHLY' | 'YEARLY') => ({
+    currency: 'MXN',
+    interval,
+    price,
+    taxIncluded: true,
+    promotionCycles: null,
+    renewal: { kind: 'SAME_PRICE' },
+  })
+  const funciones = { ...funcionesClasicas(REPARTO_V1), porPlan: { ...REPARTO_V1, BASICO_2: ['CFDI', 'RESERVATIONS'] } }
+  const v2 = (id: string, interval: 'MONTHLY' | 'YEARLY') => ({
+    id,
+    name: id,
+    ...compileHybridPublication(
+      { schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: 3, terms: terminos(4990, interval) },
+      funciones,
+    ),
+  })
+
+  it('una cotización clásica guardada por el código de hoy se acepta con el código nuevo (mismo hash)', () => {
+    // Capturada con el código de antes de A5 (composición fija, sin depender del catálogo): Pro + CFDI suelta.
+    const guardada =
+      '{"schemaVersion":1,"currency":"MXN","interval":"MONTHLY","taxIncluded":true,"total":"1306.34","lines":[{"publicationId":"pub_pro","name":"Plan Pro","definitionHash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kind":"PLAN","planTier":"PRO","featureCodes":["CHATBOT","LOYALTY_PROGRAM","RESERVATIONS"],"terms":{"currency":"MXN","interval":"MONTHLY","price":926.84,"taxIncluded":true,"promotionCycles":null,"renewal":{"kind":"SAME_PRICE"}}},{"publicationId":"pub_cfdi","name":"Facturación","definitionHash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","kind":"FEATURES","planTier":null,"featureCodes":["CFDI"],"terms":{"currency":"MXN","interval":"MONTHLY","price":379.5,"taxIncluded":true,"promotionCycles":4,"renewal":{"kind":"REPRICE","price":529}}}],"featureCodes":["CFDI","CHATBOT","LOYALTY_PROGRAM","RESERVATIONS"],"replaces":[],"droppedFeatureCodes":[]}'
+    const proTerms = terminos(926.84, 'MONTHLY')
+    const quote = buildHybridQuote(
+      input([
+        {
+          publication: {
+            id: 'pub_pro',
+            name: 'Plan Pro',
+            definitionHash: 'a'.repeat(64),
+            definition: hybridOfferDefinition.parse({ schemaVersion: 1, kind: 'PLAN', planTier: 'PRO', terms: proTerms }),
+            includedFeatureCodes: ['RESERVATIONS', 'CHATBOT', 'LOYALTY_PROGRAM'],
+          },
+        },
+        {
+          publication: {
+            id: 'pub_cfdi',
+            name: 'Facturación',
+            definitionHash: 'b'.repeat(64),
+            definition: hybridOfferDefinition.parse({ schemaVersion: 1, kind: 'FEATURES', featureCodes: ['CFDI'], terms }),
+            includedFeatureCodes: ['CFDI'],
+          },
+        },
+      ]),
+    )
+    expect(JSON.stringify(quote)).toBe(guardada)
+    expect(hybridHash(quote)).toBe('3d04fb374d2056b7b5231e80f0f6ef8d325695dfe5ad81510f59dad710637e22')
+    expect(quote.lines[0]).not.toHaveProperty('planId')
+    expect(quote.lines[0]).not.toHaveProperty('interval')
+  })
+
+  it('una línea de un plan v2 lleva su id y su intervalo, y la cotización dice el intervalo de la compra', () => {
+    const quote = buildHybridQuote(input([{ publication: v2('basico_anual', 'YEARLY') }]))
+    expect(quote.interval).toBe('YEARLY')
+    expect(quote.total).toBe('4990.00')
+    expect(quote.lines[0]).toMatchObject({ kind: 'PLAN', planId: 'BASICO_2', interval: 'YEARLY', featureCodes: ['CFDI', 'RESERVATIONS'] })
+  })
+
+  it('rechaza un carrito con mensual y anual', () => {
+    const cfdi = publication('cfdi', { kind: 'FEATURES', featureCodes: ['CFDI'] })
+    for (const lines of [
+      [{ publication: v2('basico_anual', 'YEARLY') }, { publication: cfdi }],
+      [{ publication: cfdi }, { publication: v2('basico_anual', 'YEARLY') }],
+    ])
+      expect(() => buildHybridQuote(input(lines))).toThrow(expect.objectContaining({ statusCode: 409, code: 'HYBRID_MIXED_INTERVALS' }))
+  })
+
+  it('una línea de un plan v2 es línea de plan: no se frena por lo que el negocio ya tiene, y frena la suelta que ya trae', () => {
+    const quote = buildHybridQuote({ ...input([{ publication: v2('basico', 'MONTHLY') }]), retainedFeatureCodes: ['RESERVATIONS'] })
+    expect(quote.lines[0].featureCodes).toEqual(['CFDI', 'RESERVATIONS'])
+    const cfdi = publication('cfdi', { kind: 'FEATURES', featureCodes: ['CFDI'] })
+    expect(() => buildHybridQuote(input([{ publication: v2('basico', 'MONTHLY') }, { publication: cfdi }]))).toThrow(/incluida/i)
+    // Y nunca dos planes, aunque uno sea v2.
+    expect(() => buildHybridQuote(input([{ publication: pro }, { publication: v2('basico', 'MONTHLY') }]))).toThrow(/un plan base/)
   })
 })

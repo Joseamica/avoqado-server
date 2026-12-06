@@ -383,7 +383,7 @@ export async function observeHybridQuote(venueId: string, body: z.output<typeof 
     const definition = hybridOfferDefinition.parse(publication.definition)
     await exigirCompraNuevaPermitida(prisma, {
       venueId,
-      tier: definition.kind === 'PLAN' ? definition.planTier : null,
+      tier: definition.kind === 'PLAN' ? (definition.planTier ?? null) : null,
       basico: isBasicPlanDefinition(publication.definition),
     })
   }

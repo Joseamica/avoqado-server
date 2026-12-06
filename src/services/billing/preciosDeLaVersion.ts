@@ -7,7 +7,14 @@
 import type Stripe from 'stripe'
 import { stripe } from '@/services/stripe.service'
 import { BRUTO_MAXIMO_CENTS, BRUTO_MINIMO_CENTS } from './planOffer'
-import type { Periodicidad, PlanPagado, Ranura } from './planOffer'
+import type { Periodicidad } from './planOffer'
+
+/**
+ * Planes libres (A5): una ranura es `<id del plan>:<periodicidad>`. La de hoy (`Ranura`, Pro o Premium) es un caso de ésta; un plan
+ * nuevo (`BASICO_2:annual`) entra igual. Su llave lleva el id en minúsculas: un id sólo trae mayúsculas, dígitos y `_`, así que
+ * dos ranuras nunca comparten llave.
+ */
+export type RanuraDePlan = `${string}:${Periodicidad}`
 
 const OPCIONES_DE_STRIPE = { timeout: 15_000, maxNetworkRetries: 0 }
 
@@ -15,9 +22,9 @@ export type MotivoDePreparacion = 'INCIERTO' | 'RECHAZADO' | 'NO_COINCIDE' | 'DU
 
 export class ErrorDePreparacion extends Error {
   motivo: MotivoDePreparacion
-  ranura: Ranura
+  ranura: RanuraDePlan
   stripeCode?: string
-  constructor(motivo: MotivoDePreparacion, ranura: Ranura, message: string, stripeCode?: string, cause?: unknown) {
+  constructor(motivo: MotivoDePreparacion, ranura: RanuraDePlan, message: string, stripeCode?: string, cause?: unknown) {
     super(message)
     // El objetivo es es2020 (sin `ErrorOptions`): la causa va no enumerable, como `new Error(msg, { cause })`.
     if (cause !== undefined) Object.defineProperty(this, 'cause', { value: cause, enumerable: false, writable: true, configurable: true })
@@ -28,17 +35,17 @@ export class ErrorDePreparacion extends Error {
   }
 }
 
-function partes(ranura: Ranura): { tier: PlanPagado; interval: Periodicidad } {
-  const [tier, interval] = ranura.split(':') as [PlanPagado, Periodicidad]
-  return { tier, interval }
+function partes(ranura: RanuraDePlan): { tier: string; interval: Periodicidad } {
+  const corte = ranura.lastIndexOf(':')
+  return { tier: ranura.slice(0, corte), interval: ranura.slice(corte + 1) as Periodicidad }
 }
 
-export function llaveDeBusqueda(versionId: string, ranura: Ranura): string {
+export function llaveDeBusqueda(versionId: string, ranura: RanuraDePlan): string {
   const { tier, interval } = partes(ranura)
   return `po_${versionId}_${tier.toLowerCase()}_${interval}`
 }
 
-export function llaveDeIdempotencia(versionId: string, ranura: Ranura, intento: number): string {
+export function llaveDeIdempotencia(versionId: string, ranura: RanuraDePlan, intento: number): string {
   const { tier, interval } = partes(ranura)
   return `plan-offer-price:${versionId}:${tier}:${interval}:${intento}`
 }
@@ -60,7 +67,7 @@ function intervaloDeStripe(interval: Periodicidad): 'month' | 'year' {
   return interval === 'monthly' ? 'month' : 'year'
 }
 
-function deErrorDeCreacion(error: unknown, ranura: Ranura): ErrorDePreparacion {
+function deErrorDeCreacion(error: unknown, ranura: RanuraDePlan): ErrorDePreparacion {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
   const stripeCode = typeof code === 'string' ? code : undefined
   const motivo = clasificarErrorDeStripe(error) === 'DEFINITIVO' ? 'RECHAZADO' : 'INCIERTO'
@@ -73,7 +80,7 @@ function deErrorDeCreacion(error: unknown, ranura: Ranura): ErrorDePreparacion {
   )
 }
 
-function validar(price: Stripe.Price, a: { versionId: string; ranura: Ranura; grossCents: number; productId: string }): void {
+function validar(price: Stripe.Price, a: { versionId: string; ranura: RanuraDePlan; grossCents: number; productId: string }): void {
   const { tier, interval } = partes(a.ranura)
   const producto = typeof price.product === 'string' ? price.product : price.product?.id
   const md = price.metadata ?? {}
@@ -95,7 +102,7 @@ function validar(price: Stripe.Price, a: { versionId: string; ranura: Ranura; gr
 
 export async function asegurarPrecioDeLaRanura(args: {
   versionId: string
-  ranura: Ranura
+  ranura: RanuraDePlan
   grossCents: number
   productId: string
   intento: number

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/library'
+import { ID_DE_PLAN } from '@/services/billing/planOfferV2'
 import { featureCatalogQuery } from './featureCatalog.service'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Valor requerido o formato no válido' })
@@ -22,7 +23,8 @@ const terms = z
   .object(
     {
       currency: z.literal('MXN', { errorMap }),
-      interval: z.literal('MONTHLY', { errorMap }),
+      // Planes libres (A5): YEARLY sólo para un plan (la regla vive en `hybridOfferDefinition`); lo de hoy sigue siendo MONTHLY.
+      interval: z.enum(['MONTHLY', 'YEARLY'], { errorMap }),
       price,
       taxIncluded: z.literal(true, { errorMap }),
       promotionCycles: z
@@ -50,7 +52,27 @@ const offerUnion = z.discriminatedUnion(
   'kind',
   [
     z
-      .object({ ...common, kind: z.literal('PLAN', { errorMap }), planTier: z.enum(['PRO', 'PREMIUM'], { errorMap }) }, { errorMap })
+      .object(
+        {
+          ...common,
+          kind: z.literal('PLAN', { errorMap }),
+          // Clásico (hoy): el plan por su tier. Planes libres (A5): o el plan por su id (`planId`), con su tope de `usuarios`.
+          // Opcionales, sin default y DESPUÉS de `planTier`: una definición de hoy sale igual, byte a byte, y conserva su hash.
+          planTier: z.enum(['PRO', 'PREMIUM'], { errorMap }).optional(),
+          planId: z
+            .string({ errorMap })
+            .regex(ID_DE_PLAN, 'El id del plan no es válido')
+            .refine(id => id !== 'BASICO', 'El id BASICO está reservado')
+            .optional(),
+          usuarios: z
+            .number({ errorMap })
+            .int('El tope de usuarios debe ser entero')
+            .min(1, 'El tope de usuarios mínimo es 1')
+            .nullable()
+            .optional(),
+        },
+        { errorMap },
+      )
       .strict('Campo de oferta no admitido'),
     z
       .object(
@@ -93,6 +115,16 @@ const offerUnion = z.discriminatedUnion(
 export const hybridOfferDefinition = offerUnion.superRefine((offer, ctx) => {
   if (offer.kind === 'FEATURES' && offer.seatCap !== undefined && offer.basicPlan !== true)
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['seatCap'], message: 'El tope de usuarios sólo aplica al Plan Básico' })
+  if (offer.kind === 'PLAN') {
+    if ((offer.planTier === undefined) === (offer.planId === undefined))
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['planId'], message: 'Un plan se nombra por su tier o por su id, uno de los dos' })
+    if (offer.usuarios !== undefined && offer.planId === undefined)
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['usuarios'], message: 'El tope de usuarios sólo aplica a un plan por su id' })
+  }
+  // Por año sólo se vende un plan por su id (lo publica la oferta v2). Lo de hoy (paquetes, elecciones y el plan por su tier, que
+  // también arma el editor de campañas) se cobra por mes: sus promociones, créditos y renovaciones sólo conocen el mes.
+  if (offer.terms.interval !== 'MONTHLY' && !(offer.kind === 'PLAN' && offer.planId !== undefined))
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['terms', 'interval'], message: 'Sólo un plan por su id se vende por año' })
 })
 
 /** Superadmin simulation only. A customer's entitlements must never be accepted from this body at purchase time. */

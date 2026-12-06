@@ -63,7 +63,7 @@ function offerView(row: OfferRow, definition: HybridOfferDefinition, listPrice: 
     campaignId: row.campaignId,
     name: row.name,
     kind: definition.kind === 'PLAN' ? 'PLAN' : 'FEATURES',
-    planTier: definition.kind === 'PLAN' ? definition.planTier : null,
+    planTier: definition.kind === 'PLAN' ? (definition.planTier ?? null) : null,
     price: definition.terms.price,
     listPrice,
     renewal: definition.terms.renewal.kind,
