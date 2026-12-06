@@ -19,6 +19,18 @@ import { basicPlanActive, getPlanState } from '@/services/dashboard/planState.se
 import { isLastDiscountedPeriod } from '@/services/billing/ultimoPeriodoConDescuento'
 
 const FIN = new Date('2026-12-05T17:00:00Z')
+// «Hoy» fijo, antes de FIN: con el reloj real la prueba caducó el 5-dic a las 17:00 UTC (hz:1d10e3f9:D11). Sólo se finge la
+// fecha; temporizadores y promesas siguen siendo reales.
+const HOY = new Date('2026-11-20T12:00:00Z')
+beforeAll(() => {
+  jest.useFakeTimers({
+    now: HOY,
+    doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'queueMicrotask'],
+  })
+})
+afterAll(() => {
+  jest.useRealTimers()
+})
 const BASICO = {
   slug: 'plan-basico',
   name: 'Básico',
