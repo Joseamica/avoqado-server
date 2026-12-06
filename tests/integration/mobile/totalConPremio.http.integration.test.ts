@@ -348,3 +348,119 @@ describe('D7 · sin el campo (las cajas de hoy): responde como siempre, con lo q
     expect(res.body.order.stampReward).toBeUndefined()
   })
 })
+
+/**
+ * D7 v8 (rumbo C): tras el 409 la caja cierra el cobro, su CARRITO toma lo nuevo y recalcula con SU regla, y el siguiente intento manda ese
+ * total. El SERVIDOR no cambia: estas pruebas fijan el contrato del que depende esa caja.
+ */
+describe('D7 C · lo que el carrito recalcula es lo que el SERVIDOR acepta', () => {
+  it('B8. (r5 #1) cuenta del 10 %: con $9.50 (sobre $95) ⇒ 409 30.50; el carrito recalcula $8.50 sobre $85 y manda 31.50 ⇒ 201', async () => {
+    const premio = await cafeGratis()
+    const llave = cuid()
+    const res = await crear({ ...venta(premio, panDelDia20, llave, 4500, 4050), discount: 950 })
+
+    expect(res.status).toBe(409)
+    expect(res.body.code).toBe('ORDER_TOTAL_CHANGED')
+    expect(res.body.details).toMatchObject({ amountDue: 30.5, expectedTotal: 40.5, stampReward: { applied: true, discount: 45 } })
+    await nadaSeCreo(llave, premio)
+
+    // Lo que viaja de la cuenta es un monto: el SERVIDOR usa el que manda el carrito recalculado, sin otro 409.
+    const otra = await crear({ ...venta(premio, panDelDia20, cuid(), 4500, 3150), discount: 850 })
+    expect(otra.status).toBe(201)
+    expect(otra.body.order.stampReward).toMatchObject({ applied: true, discountAmount: 45, amountDue: 31.5 })
+  })
+
+  it('B9. (r6 #2) el extra bajó de $1 a $0.50 y el premio no aplica ⇒ 409 45.50 que nombra el cambio del extra con su modifierId', async () => {
+    const grupo = (await prisma.modifierGroup.create({ data: { venueId, name: `Leche ${suffix}` } })).id
+    const avena = (await prisma.modifier.create({ data: { groupId: grupo, name: 'Avena', price: D(0.5) } })).id
+    const premio = await cafeGratis(galletaId)
+    const llave = cuid()
+    const res = await crear({
+      staffId: cajeraId,
+      customerId: clienteId,
+      source: 'AVOQADO_ANDROID',
+      orderType: 'TAKEOUT',
+      externalId: llave,
+      items: [
+        {
+          productId: cafeId,
+          quantity: 1,
+          externalId: 'linea-cafe',
+          modifierIds: [avena],
+          displayedUnitPrice: 4500,
+          catalogAt: new Date().toISOString(),
+          displayedModifierPrices: { [avena]: 100 },
+        },
+      ],
+      stampRewardId: premio,
+      stampRewardAware: true,
+      stampRewardPartsAware: true,
+      stampRewardExpectedDiscount: 500,
+      // La caja vio café $45 + avena $1 − premio $5.
+      stampRewardExpectedTotal: 4100,
+    })
+
+    expect(res.status).toBe(409)
+    expect(res.body.code).toBe('ORDER_TOTAL_CHANGED')
+    expect(res.body.details).toMatchObject({ amountDue: 45.5, stampReward: { applied: false } })
+    expect(res.body.details.priceChanges).toEqual([
+      expect.objectContaining({ externalId: 'linea-cafe', modifierId: avena, displayedUnitPriceCents: 100, unitPriceCents: 50 }),
+    ])
+    await nadaSeCreo(llave, premio)
+  })
+
+  it('B10. (r6 #1) 3×2 de $50 + $10 de cuenta + premio fijo de $5: el total exacto (85.00) ⇒ 201; el de antes (84.99) ⇒ 409', async () => {
+    const categoryId = (await prisma.menuCategory.create({ data: { venueId, name: 'Bebidas', slug: `bebidas-${suffix}` } })).id
+    const cerveza = (
+      await prisma.product.create({ data: { venueId, categoryId, sku: cuid(), name: 'Cerveza', type: 'REGULAR', price: D(50) } })
+    ).id
+    const promo = await prisma.promotion.create({
+      data: {
+        venueId,
+        name: `3x2 ${suffix}`,
+        type: 'BUNDLE',
+        pricingMode: 'PER_UNIT',
+        status: 'PUBLISHED',
+        daysOfWeek: [],
+        groups: {
+          create: [{ name: 'Cerveza', displayOrder: 0, options: { create: [{ productId: cerveza, quantity: 3, chargedQuantity: 2 }] } }],
+        },
+      },
+      include: { groups: { include: { options: true } } },
+    })
+    const selections = [{ groupId: promo.groups[0].id, optionId: promo.groups[0].options[0].id }]
+    const cartilla = await prisma.stampCard.create({
+      data: { customerId: clienteId, venueId, cycle: ++ciclo, stampsRequired: 5, stampsEarned: 5, completedAt: new Date() },
+    })
+    const premio = (
+      await prisma.stampReward.create({
+        data: { stampCardId: cartilla.id, customerId: clienteId, venueId, rewardType: 'FIXED_AMOUNT', rewardValue: D(5), rewardLabel: '$5' },
+      })
+    ).id
+    const venta3x2 = (externalId: string, totalVisto: number) => ({
+      staffId: cajeraId,
+      customerId: clienteId,
+      source: 'AVOQADO_ANDROID',
+      orderType: 'TAKEOUT',
+      externalId,
+      discount: 1000,
+      items: [{ quantity: 1, promotionRef: { promotionId: promo.id, promotionInstanceId: cuid(), selections } }],
+      stampRewardId: premio,
+      stampRewardAware: true,
+      stampRewardPartsAware: true,
+      stampRewardExpectedDiscount: 500,
+      stampRewardExpectedTotal: totalVisto,
+    })
+
+    // La caja de hoy sumaba 3 × $33.33 = $99.99: con el premio, ese centavo era un 409 sin salida.
+    const llave = cuid()
+    const antes = await crear(venta3x2(llave, 8499))
+    expect(antes.status).toBe(409)
+    expect(antes.body.details).toMatchObject({ amountDue: 85, stampReward: { applied: true, discount: 5 } })
+    await nadaSeCreo(llave, premio)
+
+    const exacto = await crear(venta3x2(cuid(), 8500))
+    expect(exacto.status).toBe(201)
+    expect(exacto.body.order.stampReward).toMatchObject({ applied: true, discountAmount: 5, amountDue: 85 })
+  })
+})
