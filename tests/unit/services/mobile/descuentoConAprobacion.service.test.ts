@@ -237,8 +237,11 @@ describe('na24531d · la fila marcada de un cobro de vales no cuenta como «ya a
       return args?.take ? filas.slice(0, args.take) : filas
     })
 
+    // hz:6d7988af:D3: con su código, para que la cola lo conteste ACKED (el reenvío de lo que ya entró); en línea sigue el 400.
     await expect(applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1')).rejects.toMatchObject({
       message: 'Ese descuento ya está aplicado a la cuenta',
+      code: 'DESCUENTO_YA_APLICADO',
+      statusCode: 400,
     })
   })
 })

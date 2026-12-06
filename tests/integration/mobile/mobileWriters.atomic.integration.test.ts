@@ -1227,6 +1227,40 @@ describe('the sync reducer classifies the locked writers as before', () => {
     expect(await snapshot(o.id)).toMatchObject({ discounts: [], promotions: [], items: [{}, {}] })
   })
 
+  // 🔴 hz:6d7988af:D3: el POST del descuento entró y la respuesta se perdió; la tablet lo reenvía por la cola. Antes: 400 «ya aplicado»
+  // → REJECTED → franja «1 operación necesita revisión» que no se iba. Ahora ACKED, sin fila nueva ni uso nuevo; en línea sigue el 400.
+  it('el reenvío por la cola de un descuento que YA entró es ACKED: una fila, un uso, sin bitácora nueva; un segundo toque en línea sigue en 400', async () => {
+    const o = await newOrder()
+    const usos = async () =>
+      (await prisma.discount.findUniqueOrThrow({ where: { id: discountId }, select: { currentUses: true } })).currentUses
+    const filas = () => prisma.orderDiscount.count({ where: { orderId: o.id, discountId } })
+    const usosAntes = await usos()
+    await applyOrderDiscount(venueId, o.id, discountId, staffId) // la respuesta "se pierde"
+    expect(await filas()).toBe(1)
+    expect(await usos()).toBe(usosAntes + 1)
+    const despuesDelPost = await state(o)
+    const audit = jest.spyOn(activityLog, 'logAction')
+    const auditAntes = audit.mock.calls.length
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId } })
+
+    expect(acks).toEqual([{ id, status: 'ACKED', result: { orderId: o.id, version: expect.any(Number) } }])
+    expect(await persisted(id)).toMatchObject({ status: 'ACKED' })
+    expect(await filas()).toBe(1)
+    expect(await usos()).toBe(usosAntes + 1)
+    expect(await state(o)).toEqual(despuesDelPost)
+    expect(audit.mock.calls).toHaveLength(auditAntes)
+
+    await expect(applyOrderDiscount(venueId, o.id, discountId, staffId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Ese descuento ya está aplicado a la cuenta',
+      code: 'DESCUENTO_YA_APLICADO',
+    })
+    expect(await filas()).toBe(1)
+    expect(await usos()).toBe(usosAntes + 1)
+  })
+
   it('a lock wait that outlives the writer transaction is RETRY: not persisted and nothing written', async () => {
     const o = await newOrder()
     const before = await state(o)

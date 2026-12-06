@@ -87,7 +87,13 @@ import {
   etiquetarFilaDelImporteLibreEnTx,
   sumarUsosDeVentaEnTx,
 } from '../shared/usoDelDescuento'
-import { anotarEnvioEnTx, envioYaHechoEnTx, firmaDelManual, type DescuentoManualDeMesa } from '../shared/llaveDelDescuentoDeMesa'
+import {
+  anotarEnvioEnTx,
+  DESCUENTO_YA_APLICADO,
+  envioYaHechoEnTx,
+  firmaDelManual,
+  type DescuentoManualDeMesa,
+} from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
 import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
@@ -3632,7 +3638,8 @@ export async function applyOrderDiscountInTransaction(
     (!esFilaDeValeV7(dup.reparto) ||
       (await tx.orderDiscount.count({ where: { orderId, discountId } })) >
         (await tx.orderDiscount.count({ where: { orderId, discountId, reparto: { path: ['deValeV7'], equals: true } } })))
-  if (yaAplicado) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta')
+  // hz:6d7988af:D3: con su código, la cola contesta ACKED el reenvío de lo que ya entró (en línea sigue el 400).
+  if (yaAplicado) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
 
   const subtotal = Number(order.subtotal)
   const value = Number(discount.value)
