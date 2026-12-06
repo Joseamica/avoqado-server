@@ -111,22 +111,12 @@ describe('getTransactionDetail · tiempos de cada producto', () => {
   })
 })
 
-describe('getTransactionDetail · mesa quitada del plano (Codex r2 #3)', () => {
-  const conMesa = (table: Record<string, unknown>) => ({
-    ...cobro([renglon('i1', 'Café', 30)]),
-    order: { ...cobro([]).order, table, items: [renglon('i1', 'Café', 30)] },
-  })
-
-  it('una mesa archivada se enseña con el número con que se usó', async () => {
-    prismaMock.payment.findFirst.mockResolvedValue(conMesa({ number: '5 (archivada 2)', isTabSlot: false, active: false }))
-    expect(await getTransactionDetail('venue_1', 'pay_1')).toMatchObject({ tableNumber: '5' })
-    expect(prismaMock.payment.findFirst.mock.calls[0][0].select.order.select.table.select).toMatchObject({ active: true })
-  })
-
-  it('regresión: una mesa ACTIVA que se llama así conserva su nombre, y una normal queda igual', async () => {
-    prismaMock.payment.findFirst.mockResolvedValue(conMesa({ number: 'Terraza (archivada)', isTabSlot: false, active: true }))
-    expect(await getTransactionDetail('venue_1', 'pay_1')).toMatchObject({ tableNumber: 'Terraza (archivada)' })
-    prismaMock.payment.findFirst.mockResolvedValue(conMesa({ number: '7', isTabSlot: false }))
-    expect(await getTransactionDetail('venue_1', 'pay_1')).toMatchObject({ tableNumber: '7' })
+describe('getTransactionDetail · mesa quitada del plano (founder, 5-dic, «A»)', () => {
+  it('sale con el nombre que tiene hoy en el plano, igual que el ticket reimpreso', async () => {
+    prismaMock.payment.findFirst.mockResolvedValue({
+      ...cobro([renglon('i1', 'Café', 30)]),
+      order: { ...cobro([]).order, table: { number: '5 (archivada 2)', isTabSlot: false }, items: [renglon('i1', 'Café', 30)] },
+    })
+    expect(await getTransactionDetail('venue_1', 'pay_1')).toMatchObject({ tableNumber: '5 (archivada 2)' })
   })
 })

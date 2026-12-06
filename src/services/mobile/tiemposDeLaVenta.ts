@@ -7,13 +7,12 @@ import { resolveServiceCourses, serviceCourseSnapshotSchema } from '../service-c
  * («Inmediato», «Aperitivos», «Principales», «Postres» o los que él creó). Aditivo: `courseLabel` y `courseOrder` viajan sólo si la
  * venta trae algún tiempo; si no, el detalle queda igual que antes.
  *
- * Un grupo por TIEMPO, no por texto (Codex r1 #3): la llave es el id de la foto del renglón. Un renglón sin foto (app vieja) toma el
- * id por su nombre, primero con las fotos de ESTA venta y luego con el catálogo actual (Codex r2 #1: así no se separa si el dueño ya
- * lo renombró).
- * - Nombre: el del primer producto que se MANDÓ (por su hora, no por el orden en que lo devuelve la base; Codex r2 #2).
- * - `courseOrder`: el lugar del tiempo DENTRO de esta venta (0, 1, 2…), único por tiempo (Codex r1 #4). Inmediato primero; luego su
- *   lugar en el catálogo actual; si el tiempo ya no existe, la menor posición guardada en sus fotos; si nada, al final. Empates, por el
- *   primero que se mandó.
+ * Cada producto va bajo el NOMBRE con que salió a cocina (founder, 5-dic, «A»): si el dueño renombró un tiempo a media cuenta, salen
+ * dos encabezados, como dijeron las comandas. Juntarlos «por id» costó tres rondas de casos raros (Codex r1-r3) y no se hace.
+ * - Inmediato es su propio grupo aunque un tiempo normal se llame igual.
+ * - `courseOrder`: el lugar del grupo DENTRO de esta venta (0, 1, 2…), único por grupo. Inmediato primero; luego el lugar en el
+ *   catálogo actual (por el id de la foto o, sin foto, por el nombre); si ya no existe, la menor posición guardada en sus fotos; si
+ *   nada, al final. Empates, por el primero que se mandó.
  */
 type Renglon = { id: string; course?: string | null; serviceCourse?: unknown; createdAt?: Date | string | null }
 type Catalogo = ReadonlyArray<{ id: string; label: string; kind: string }>
@@ -43,19 +42,18 @@ export function tiempoDeCadaRenglon(renglones: Renglon[], catalogo: Catalogo): M
   const enviados = renglones.map((r, i) => ({ r, i, foto: fotoDelTiempo(r) })).sort((a, b) => hora(a.r) - hora(b.r) || a.i - b.i)
   const inmediatoDelCatalogo = catalogo.find(c => c.kind === 'IMMEDIATE')?.label ?? INMEDIATO
   const lugarPorId = new Map(catalogo.map((c, i) => [c.id, i]))
-  const idPorNombre = new Map<string, string>()
-  for (const { foto } of enviados)
-    if (foto?.kind === 'STANDARD' && !idPorNombre.has(plegar(foto.label))) idPorNombre.set(plegar(foto.label), foto.id)
-  for (const c of catalogo) if (c.kind === 'STANDARD' && !idPorNombre.has(plegar(c.label))) idPorNombre.set(plegar(c.label), c.id)
+  const lugarPorNombre = new Map<string, number>()
+  catalogo.forEach((c, i) => {
+    if (c.kind === 'STANDARD' && !lugarPorNombre.has(plegar(c.label))) lugarPorNombre.set(plegar(c.label), i)
+  })
 
   const grupos = new Map<string, { nombre: string; crudo: number; aparicion: number }>()
   const grupoDe = new Map<string, string>()
   for (const { r, foto } of enviados) {
     const inmediato = foto ? foto.kind === 'IMMEDIATE' : r.course == null
     const nombre = inmediato ? (foto?.label ?? inmediatoDelCatalogo) : (foto?.label ?? r.course!)
-    const id = inmediato ? null : (foto?.id ?? idPorNombre.get(plegar(nombre)))
-    const llave = inmediato ? 'inmediato' : id != null ? `id:${id}` : `nombre:${plegar(nombre)}`
-    const delCatalogo = id != null ? lugarPorId.get(id) : undefined
+    const llave = inmediato ? 'inmediato' : `nombre:${plegar(nombre)}`
+    const delCatalogo = (foto ? lugarPorId.get(foto.id) : undefined) ?? lugarPorNombre.get(plegar(nombre))
     const crudo = inmediato ? -1 : (delCatalogo ?? foto?.sortOrder ?? Number.MAX_SAFE_INTEGER)
     const grupo = grupos.get(llave)
     if (!grupo) grupos.set(llave, { nombre, crudo, aparicion: grupos.size })

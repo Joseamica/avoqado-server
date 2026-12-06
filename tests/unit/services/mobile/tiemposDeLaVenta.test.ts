@@ -97,7 +97,7 @@ describe('tiempoDeCadaRenglon', () => {
     expect(tiempos.get('r')).toEqual({ courseLabel: 'Postres', courseOrder: 0 })
   })
 
-  it('Codex r1 #3: un tiempo renombrado a media cuenta sigue siendo UN grupo, con el nombre del primero que se mandó', () => {
+  it('A (founder, 5-dic): un tiempo renombrado a media cuenta sale con los DOS nombres, como dijeron las comandas', () => {
     const tiempos = tiempoDeCadaRenglon(
       [
         { id: 'sopa', course: 'Aperitivos', serviceCourse: foto('appetizers', 'Aperitivos') },
@@ -107,8 +107,22 @@ describe('tiempoDeCadaRenglon', () => {
       [DEFAULTS[0], { id: 'appetizers', label: 'Entradas', kind: 'STANDARD' }, DEFAULTS[2], DEFAULTS[3]],
     )
     expect(tiempos.get('sopa')).toEqual({ courseLabel: 'Aperitivos', courseOrder: 0 })
-    expect(tiempos.get('pan')).toEqual({ courseLabel: 'Aperitivos', courseOrder: 0 })
-    expect(tiempos.get('flan')).toEqual({ courseLabel: 'Postres', courseOrder: 1 })
+    expect(tiempos.get('pan')).toEqual({ courseLabel: 'Entradas', courseOrder: 1 })
+    expect(tiempos.get('flan')).toEqual({ courseLabel: 'Postres', courseOrder: 2 })
+  })
+
+  it('A: un nombre reutilizado junta lo que salió a cocina con ese nombre, venga de la app vieja o de la nueva (Codex r3 #1)', () => {
+    const tiempos = tiempoDeCadaRenglon(
+      [
+        { id: 'sopa', course: 'Aperitivos', serviceCourse: foto('appetizers', 'Aperitivos') },
+        { id: 'pan', course: 'Aperitivos' },
+        { id: 'queso', course: 'Aperitivos', serviceCourse: foto('t9', 'Aperitivos') },
+      ],
+      [DEFAULTS[0], { id: 'appetizers', label: 'Entradas', kind: 'STANDARD' }, { id: 't9', label: 'Aperitivos', kind: 'STANDARD' }],
+    )
+    expect(new Set(['sopa', 'pan', 'queso'].map(id => JSON.stringify(tiempos.get(id))))).toEqual(
+      new Set([JSON.stringify({ courseLabel: 'Aperitivos', courseOrder: 0 })]),
+    )
   })
 
   it('Codex r1 #3: un tiempo normal que se llama «Inmediato» no se junta con lo que salió inmediato', () => {
@@ -152,7 +166,7 @@ describe('tiempoDeCadaRenglon', () => {
     expect(tiempos.get('a2')!.courseOrder).toBe(1)
   })
 
-  it('Codex r2 #2: el nombre es el del primer producto que se MANDÓ, aunque la base lo devuelva después', () => {
+  it('A: cada producto lleva su nombre; con el mismo lugar, va primero el que se MANDÓ primero aunque la base lo devuelva después', () => {
     const tiempos = tiempoDeCadaRenglon(
       [
         { id: 'pan', course: 'Entradas', serviceCourse: foto('appetizers', 'Entradas'), createdAt: new Date('2026-12-05T20:10:00Z') },
@@ -160,8 +174,8 @@ describe('tiempoDeCadaRenglon', () => {
       ],
       DEFAULTS,
     )
-    expect(tiempos.get('pan')!.courseLabel).toBe('Aperitivos')
-    expect(tiempos.get('sopa')!.courseLabel).toBe('Aperitivos')
+    expect(tiempos.get('sopa')).toEqual({ courseLabel: 'Aperitivos', courseOrder: 0 })
+    expect(tiempos.get('pan')).toEqual({ courseLabel: 'Entradas', courseOrder: 1 })
   })
 
   it('Codex r2 #2: un tiempo borrado toma la MENOR posición guardada de sus productos, no la del primero', () => {
@@ -188,7 +202,7 @@ describe('tiempoDeCadaRenglon', () => {
     expect(tiempos.get('tacos')!.courseOrder).toBe(1)
   })
 
-  it('Codex r2 #1: un producto de una app vieja (sin id) se une a su tiempo por las fotos de la misma venta, aunque ya lo renombraron', () => {
+  it('un producto de una app vieja (sin foto) va con los de la app nueva que salieron con el mismo nombre, aunque ya lo renombraron', () => {
     const tiempos = tiempoDeCadaRenglon(
       [
         { id: 'sopa', course: 'Aperitivos' },

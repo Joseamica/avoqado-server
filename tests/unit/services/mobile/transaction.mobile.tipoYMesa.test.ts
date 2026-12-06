@@ -31,11 +31,7 @@ const pago = (order: Record<string, unknown> | null) => ({
 const pideTipoYMesa = expect.objectContaining({
   select: expect.objectContaining({
     order: expect.objectContaining({
-      select: expect.objectContaining({
-        type: true,
-        customerName: true,
-        table: { select: { number: true, isTabSlot: true, active: true } },
-      }),
+      select: expect.objectContaining({ type: true, customerName: true, table: { select: { number: true, isTabSlot: true } } }),
     }),
   }),
 })
