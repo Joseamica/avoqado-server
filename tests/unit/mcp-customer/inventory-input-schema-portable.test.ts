@@ -35,3 +35,29 @@ it('cada parámetro de las herramientas de inventario declara su tipo, sin $ref 
     await server.close()
   }
 })
+
+// hz:ca369b5a:D1: el costo por unidad de un insumo admite 8 decimales ($0.00004 por mg); lo que antes mandaba 4 sigue pasando.
+it.each([
+  ['20.1234', true],
+  ['0.00004', true],
+  ['0.12345678', true],
+  ['0.123456789', false],
+])('update_raw_material: un costo de %s %s', async (costo, pasa) => {
+  const server = new McpServer({ name: 'inventory-cost', version: '1' })
+  const client = new Client({ name: 'test', version: '1' })
+  registerInventoryTools(server, { staffId: 's', activeOrg: 'o', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope)
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  await Promise.all([server.connect(a), client.connect(b)])
+  try {
+    const texto = await client
+      .callTool({ name: 'update_raw_material', arguments: { venueId: 'v1', rawMaterialId: 'rm', costPerUnit: Number(costo) } })
+      .then(
+        r => JSON.stringify(r.content),
+        (e: Error) => e.message,
+      )
+    expect(texto.includes('El costo admite hasta 8 decimales')).toBe(!pasa)
+  } finally {
+    await client.close()
+    await server.close()
+  }
+})

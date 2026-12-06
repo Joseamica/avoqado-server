@@ -62,6 +62,7 @@ import { buildItemDiscountRow, calculateDiscountCents } from '../shared/discount
 import { comoJson, nuevoRepartoDirigido } from '../shared/repartoDescuento'
 import { motivoDelDescuento, type MotivoDeDescuento } from '../shared/motivoDelDescuento'
 import { externalRouteBlockers } from './areaTicketExternalCodes'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import {
   apartarActorDeLaAnulacion,
   cuentasDeSusComandas,
@@ -3501,7 +3502,7 @@ async function releaseQuantityReservation(
   })
 }
 
-/** Tope de `StockBatch.costPerUnit` y de `RawMaterialMovement.costImpact` (Decimal(10,4)). */
+/** Tope de `RawMaterialMovement.costImpact` (Decimal(10,4)) y, con un margen mínimo, de `StockBatch.costPerUnit` (Decimal(14,8)). */
 const COSTO_MAXIMO_DECIMAL_10_4 = new Prisma.Decimal('999999.9999')
 
 /**
@@ -3513,7 +3514,8 @@ const COSTO_MAXIMO_DECIMAL_10_4 = new Prisma.Decimal('999999.9999')
  * es `reservation.inventoryMovementId`. Con varios lotes es el promedio ponderado. Una salida sin costo guardado (vale viejo, o
  * `costImpact` nulo) entra al costo vigente. Una salida de lote se valora con el costo EXACTO de su lote (que debe cuadrar con
  * su `costImpact`, abajo): reconstruirlo del `costImpact` redondeado a 4 decimales movía centavos en cantidades chicas (Codex
- * r4). A 4 decimales: `StockBatch.costPerUnit` es Decimal(10,4).
+ * r4). A 8 decimales: `StockBatch.costPerUnit` es Decimal(14,8) desde hz:ca369b5a:D1 (con 4, un vale en gramos o mg regresaba con
+ * otro valor).
  *
  * Límite declarado de la regla (Codex r4, extremadamente raro): si el lote salió con un costo capturado por error y después
  * alguien corrigió sólo el insumo (no el lote agotado), el regreso vuelve con el costo con que salió, no con el corregido. No es
@@ -3527,7 +3529,7 @@ const COSTO_MAXIMO_DECIMAL_10_4 = new Prisma.Decimal('999999.9999')
  *   emitir: el costo por kg no vale por g);
  * - una salida de lote ya no cuadra con el costo de su lote (alguien corrigió el lote después de emitir: su costo guardado ya no
  *   es de fiar);
- * - el promedio es negativo, o él o el promedio por la cantidad que regresa no cabe en Decimal(10,4): el lote de regreso no
+ * - el promedio es negativo, o él o el promedio por la cantidad que regresa no cabe en su columna: el lote de regreso no
  *   podría volver a salir de una vez (su USAGE no cabría) y la cancelación misma tronaría al guardar su ajuste.
  * Caer al vigente es exactamente lo que se hacía antes de D39.
  * Las salidas se buscan en una ventana de minutos alrededor de la primera: la misma transacción las escribió, y así la consulta
@@ -3592,7 +3594,7 @@ async function costoConQueSalioLaReserva(
     return vigente
   }
   const costo = new Prisma.Decimal(fila?.costo ?? 0).add(cantidad.sub(cantidadConCosto).mul(vigente))
-  const porUnidad = costo.div(cantidad).toDecimalPlaces(4)
+  const porUnidad = costo.div(cantidad).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
   if (
     porUnidad.isNegative() ||
     porUnidad.greaterThan(COSTO_MAXIMO_DECIMAL_10_4) ||

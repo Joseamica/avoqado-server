@@ -52,8 +52,27 @@ describe('costo del insumo al recibir una compra (hz:a66e7173:D10)', () => {
     expect(await costo(100, 0.5, 100, 0)).toEqual({})
   })
 
-  it('redondea UNA vez, al final, a los 4 decimales de la columna', async () => {
-    expect(ambos(await costo(3, 1, 3, '0.33333'))).toEqual(['0.6667', '0.6667'])
+  // hz:ca369b5a:D1: la columna guarda 8 decimales (antes 4: daba 0.6667).
+  it('redondea UNA vez, al final, a los 8 decimales de la columna', async () => {
+    expect(ambos(await costo(3, 1, 3, '0.33333'))).toEqual(['0.666665', '0.666665'])
+    expect(ambos(await costo(0, 0, 3, '0.123456789'))).toEqual(['0.12345679', '0.12345679'])
+  })
+
+  // hz:ca369b5a:D1 (Codex D10 r4 #1): 1 kg a $40 en un insumo de MILIGRAMOS es $0.00004/mg. Con 4 decimales se guardaba
+  // $0.0000 y la compra no movía el costo; con 8 queda exacto.
+  it('💰 insumo en miligramos: 1,000,000 mg a $40/kg ⇒ $0.00004 por mg', async () => {
+    expect(ambos(await costo(0, 0, 1000000, '0.00004'))).toEqual(['0.00004', '0.00004'])
+    // con existencia a $0.0001/mg: (1,000 × 0.0001 + 1,000,000 × 0.00004) ÷ 1,001,000 = 0.0000400599…
+    const tx = txCon({ currentStock: new Decimal(1000), costPerUnit: new Decimal('0.0001') })
+    expect(ambos(await costoAlRecibirCompraEnTx(tx, 'v', 'rm', new Decimal(1000000), new Decimal('0.00004')))).toEqual([
+      '0.00004006',
+      '0.00004006',
+    ])
+  })
+
+  // hz:ca369b5a:D1: una caja de 20 kg a $333.33 en GRAMOS es $0.0166665/g; con 4 decimales era $0.0167 (+0.2 %).
+  it('💰 caja de 20 kg a $333.33 en gramos: $0.0166665 por g, no $0.0167', async () => {
+    expect(ambos(await costo(0, 0, 20000, '0.0166665'))).toEqual(['0.0166665', '0.0166665'])
   })
 
   // Codex r1 #3: el saldo se guarda con 3 decimales. −0.028 kg + 1 oz (0.0283495) quedan en 0 en la base: sin redondear, el
@@ -64,10 +83,10 @@ describe('costo del insumo al recibir una compra (hz:a66e7173:D10)', () => {
     expect(ambos(r)).toEqual(['100', '100'])
   })
 
-  // Codex r1 #4: un costo que en 4 decimales es 0 no se puede guardar; una compra PAGADA no es un regalo: no toca nada.
-  it('un costo > 0 que no cabe en 4 decimales no mueve nada', async () => {
-    const tx = txCon({ currentStock: new Decimal(1000), costPerUnit: new Decimal('0.0001') })
-    expect(await costoAlRecibirCompraEnTx(tx, 'v', 'rm', new Decimal(1000000), new Decimal('0.00004'))).toEqual({})
+  // Codex r1 #4: un costo que en la columna (8 decimales desde D1) es 0 no se puede guardar; una compra PAGADA no es un regalo:
+  // no toca nada.
+  it('un costo > 0 que no cabe en 8 decimales no mueve nada', async () => {
+    expect(await costo(0, 0, 1000000, '0.000000004')).toEqual({})
   })
 
   // Codex r2 #5: 0.4 g de un insumo en kilos son 0.000 kg en la base: no entró nada al saldo, no se mueve nada.

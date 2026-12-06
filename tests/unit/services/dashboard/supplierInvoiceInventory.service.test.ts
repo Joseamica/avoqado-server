@@ -74,6 +74,16 @@ describe('XML a inventario: nueva recepción', () => {
     expect(p.total).toBe('1044')
   })
 
+  // hz:ca369b5a:D1: el costo por unidad se guarda con 8 decimales; con 4, $1,000 ÷ 3 kg en gramos quedaba en $0.3333/g.
+  it('💰 $1,000 por 3 kg: $333.33333333 el kilo y $0.33333333 el gramo (8 decimales, no 4)', async () => {
+    const inv = invoice()
+    Object.assign(inv, { subtotalCents: 110000, ivaCents: 16000, totalCents: 116000 })
+    inv.lines[0].importeCents = 110000
+    prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
+    const p = await previewSupplierInvoiceInventory('venue', 'inv')
+    expect(p.lines[0]).toMatchObject({ costAmount: '1000', unitPrice: '333.33333333', baseUnitCost: '0.33333333' })
+  })
+
   it('usa el factor de la presentación, no toma una caja como un kilo', async () => {
     const inv = invoice()
     inv.lines[0].presentationName = 'caja' as any
@@ -229,6 +239,22 @@ describe('regresiones: orden y recepción existentes', () => {
     prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
     await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/recibid/i)
     expect(applyReceive).not.toHaveBeenCalled()
+  })
+
+  // hz:ca369b5a:D1: una orden preparada antes del cambio guardó $333.3333 (4 decimales); el XML hoy da $333.33333333. Es la misma
+  // orden: se recibe, no se rechaza como «modificada».
+  it('una orden preparada con el precio a 4 decimales (antes de los 8) se sigue recibiendo', async () => {
+    const inv = prepared('APPROVED')
+    Object.assign(inv, { subtotalCents: 110000, ivaCents: 16000, totalCents: 116000 })
+    inv.lines[0].importeCents = 110000
+    Object.assign(inv.purchaseOrder, { subtotal: dec(1000), total: dec(1160), taxAmount: dec(160) })
+    Object.assign(inv.purchaseOrder.items[0], { unitPrice: new Decimal('333.3333'), total: dec(1000) })
+    prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
+    const p = await previewSupplierInvoiceInventory('venue', 'inv')
+    expect(p.action).toBe('RECEIVE')
+    // …pero no una que difiere más que ese redondeo
+    inv.purchaseOrder.items[0].unitPrice = new Decimal('333.3334')
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/modific/i)
   })
 
   it('no recibe una orden modificada después de preparar el XML', async () => {

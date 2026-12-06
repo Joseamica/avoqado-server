@@ -11,6 +11,7 @@ import { invoicePurchaseUnit } from './invoicePurchaseUnit'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { createSupplierInTx } from './supplier.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 
 const MAX_LINES = 200
 const receiveStatuses: PurchaseOrderStatus[] = [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.CONFIRMED, PurchaseOrderStatus.SHIPPED]
@@ -144,8 +145,9 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
       )
     const netAmount = new Decimal(line.importeCents - line.descuentoCents).div(100)
     const costAmount = netAmount.add(includeIepsInCost ? new Decimal(line.iepsCents).div(100) : 0)
-    const unitPrice = costAmount.div(quantity).toDecimalPlaces(4)
-    const baseUnitCost = unitPrice.mul(quantity).div(baseQuantity).toDecimalPlaces(4)
+    // Costo por unidad con los decimales de la columna (8 desde hz:ca369b5a:D1; con 4, $1,000 ÷ 3 cajas en gramos se deformaba).
+    const unitPrice = costAmount.div(quantity).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
+    const baseUnitCost = unitPrice.mul(quantity).div(baseQuantity).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
     if (unitPrice.gt('999999.9999') || baseUnitCost.gt('999999.9999') || (costAmount.gt(0) && baseUnitCost.eq(0)))
       throw new BadRequestError(`El costo de "${target.name}" excede la precisión del inventario. Revisa su unidad base.`)
     if (
@@ -156,7 +158,8 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
         orderItem.rawMaterialId !== line.rawMaterialId ||
         orderItem.productId !== line.productId ||
         orderItem.unit !== unit ||
-        !orderItem.unitPrice.eq(unitPrice) ||
+        // Una orden preparada antes de hz:ca369b5a:D1 guardó el precio con 4 decimales: sigue siendo la misma orden.
+        !(orderItem.unitPrice.eq(unitPrice) || orderItem.unitPrice.eq(unitPrice.toDecimalPlaces(4))) ||
         !orderItem.total.eq(costAmount) ||
         orderItem.presentationName !== line.presentationName)
     ) {

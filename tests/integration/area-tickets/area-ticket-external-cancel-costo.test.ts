@@ -222,7 +222,7 @@ describe('Cancelar un vale externo: el insumo regresa al costo con que salió (D
     expect(lote.costPerUnit.toFixed(4)).toBe('80.0000')
   })
 
-  it('el promedio que no es exacto se redondea a 4 decimales', async () => {
+  it('el promedio que no es exacto se redondea a 8 decimales (hz:ca369b5a:D1; antes 4)', async () => {
     // 0.3 kg salen como 0.1 a $10 + 0.2 a $20 = $5 → 16.6666… por kg.
     const { productId } = await insumoConLotes(
       [
@@ -236,7 +236,7 @@ describe('Cancelar un vale externo: el insumo regresa al costo con que salió (D
     await cancelar(ticket.id)
 
     const { lote } = await regresoDe(ticket.id)
-    expect(lote.costPerUnit.toFixed(4)).toBe('16.6667')
+    expect(lote.costPerUnit.toString()).toBe('16.66666667')
     expect(lote.initialQuantity.toFixed(3)).toBe('0.300')
   })
 

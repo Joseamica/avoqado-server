@@ -7,6 +7,7 @@ import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { assertPostingFence, PostingFence } from '../inventory/postingFence'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import logger from '../../config/logger'
 
 /** Un insumo que ya no está en el negocio (borrado, archivado o de otra sucursal). Se lee en el panel y en el POS. */
@@ -122,11 +123,11 @@ export async function costoAlRecibirCompraEnTx(
   if (!entrante.greaterThan(0)) return {}
   const saldo = new Decimal(fila.currentStock)
   const { quedaEnLote } = pagarDeudaAlEntrar(saldo, entrante)
-  // Se redondea UNA vez, al final, a los 4 decimales de la columna.
+  // Se redondea UNA vez, al final, a los decimales de la columna (8 desde hz:ca369b5a:D1).
   const costo = costoPromedioAlEntrar(saldo, fila.costPerUnit, quedaEnLote.mul(costoReal), saldo.add(entrante), costoReal).toDecimalPlaces(
-    4,
+    DECIMALES_DEL_COSTO_POR_UNIDAD,
   )
-  // Un costo que en 4 decimales es 0 no se puede guardar, y una compra PAGADA no es un regalo: no se toca (Codex r1 #4).
+  // Un costo que en la columna es 0 no se puede guardar, y una compra PAGADA no es un regalo: no se toca (Codex r1 #4).
   if (!costo.greaterThan(0)) return {}
   return { costPerUnit: costo, avgCostPerUnit: costo }
 }

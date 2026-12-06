@@ -1223,7 +1223,7 @@ export async function receivePurchaseOrder(
         // PostgreSQL (READ COMMITTED) un leer-modificar-escribir sigue perdiendo
         // actualizaciones.
         // El costo del insumo se mueve con la compra (hz:a66e7173:D10), con el saldo de ANTES de subirlo y el precio de la orden
-        // por unidad del insumo (no `batch.costPerUnit`, que ya va redondeado a 4 decimales).
+        // por unidad del insumo (no `batch.costPerUnit`, que ya va redondeado a los 8 decimales de la columna).
         const costoDeCompra = costoDeCompraPorUnidadDelInsumo(orderItem, orderItemRawMaterial.unit)
         const costo = costoDeCompra
           ? await costoAlRecibirCompraEnTx(tx, venueId, orderItemRawMaterial.id, receivedInRmUnit, costoDeCompra)
@@ -1255,8 +1255,10 @@ export async function receivePurchaseOrder(
             unit: orderItemRawMaterial.unit,
             previousStock: previousStockAtomic,
             newStock: newStockAtomic,
-            // batch.costPerUnit is already per-RM-unit (crearLoteEnTx normalized it).
-            costImpact: batch.costPerUnit.mul(receivedInRmUnit),
+            // El precio de la orden por unidad del insumo SIN redondear, como la corrección del renglón (`applyItemReceiveStatusInTx`):
+            // con el del lote (ya a 8 decimales) 3,600,000 mg a $100 la bolsa de 360 g entraban por $1,000.008 y se corregían por
+            // $1,000 (Codex D1 r1 #3). Sin precio convertible, el del lote (ya por unidad del insumo).
+            costImpact: (costoDeCompra ?? batch.costPerUnit).mul(receivedInRmUnit),
             reason: `Orden de compra ${order.orderNumber} recibida (lote ${batch.batchNumber})`,
             reference: order.id,
             createdBy: staffId,

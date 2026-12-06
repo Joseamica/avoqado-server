@@ -233,12 +233,12 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
 
     const { data } = prismaMock.rawMaterial.update.mock.calls[0][0] as any
     expect(data.currentStock.increment.toString()).toBe('50')
-    // El costo es el promedio, en los dos campos: (100 × 0.02 + 50 × 0.03) / 150 = 0.02333…
-    expect(data.costPerUnit.toString()).toBe('0.0233')
-    expect(data.avgCostPerUnit.toString()).toBe('0.0233')
+    // El costo es el promedio, en los dos campos: (100 × 0.02 + 50 × 0.03) / 150 = 0.02333…, a 8 decimales (hz:ca369b5a:D1)
+    expect(data.costPerUnit.toString()).toBe('0.02333333')
+    expect(data.avgCostPerUnit.toString()).toBe('0.02333333')
   })
 
-  // Codex r2 #2: el lote guarda su costo con 4 decimales; el insumo se calcula con el precio de la orden, sin ese redondeo.
+  // Codex r2 #2: el lote guarda su costo redondeado; el insumo se calcula con el precio de la orden, sin ese redondeo.
   it('POST /receive usa el precio de la orden por unidad del insumo, no el costo ya redondeado del lote', async () => {
     prismaMock.$queryRaw.mockResolvedValue([{ currentStock: new Decimal(1000), costPerUnit: new Decimal('0.0054') }] as any)
     const orden = mockOrder()
@@ -257,8 +257,12 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
     )
 
     const { data } = prismaMock.rawMaterial.update.mock.calls[0][0] as any
-    // (1000 × 0.0054 + 1000 × 0.00549) / 2000 = 0.005445 → 0.0054, no (5.4 + 5.5) / 2000 = 0.00545 → 0.0055
-    expect(data.costPerUnit.toString()).toBe('0.0054')
-    expect(data.avgCostPerUnit.toString()).toBe('0.0054')
+    // (1000 × 0.0054 + 1000 × 0.00549) / 2000 = 0.005445, no (5.4 + 5.5) / 2000 = 0.00545
+    expect(data.costPerUnit.toString()).toBe('0.005445')
+    expect(data.avgCostPerUnit.toString()).toBe('0.005445')
+    // …y la entrada del Historial vale lo que costó (1 kg a $5.49), no el lote redondeado × cantidad ($5.50): la corrección del
+    // renglón usa el mismo precio, así que entrada y corrección cuadran (Codex D1 r1 #3).
+    const { data: entrada } = prismaMock.rawMaterialMovement.create.mock.calls[0][0] as any
+    expect(new Decimal(entrada.costImpact).toString()).toBe('5.49')
   })
 })
