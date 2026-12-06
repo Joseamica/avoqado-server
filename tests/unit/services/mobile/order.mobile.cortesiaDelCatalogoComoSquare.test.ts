@@ -85,7 +85,12 @@ function cuenta(descuento: Record<string, unknown>, orden: { subtotal?: number; 
     },
     discount: { findFirst: jest.fn().mockResolvedValue(descuento) },
     orderDiscount: { findFirst: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(0), create },
-    staffVenue: { findFirst: jest.fn().mockResolvedValue({ id: 'sv-1' }) },
+    // D6 · B v2: el gerente que firma se lee ACTIVO (`membresiasVivasEnTx`): FOR SHARE y luego las membresías vivas.
+    staffVenue: {
+      findFirst: jest.fn().mockResolvedValue({ id: 'sv-1' }),
+      findMany: jest.fn(async ({ where }: any) => (where.id.in as string[]).filter(id => id !== 'sv-quitado').map(id => ({ id }))),
+    },
+    $executeRaw: jest.fn().mockResolvedValue(1),
   }
   return { tx: txActual, create }
 }
@@ -202,6 +207,17 @@ describe('D13-B · cortesía del catálogo SIN tope = «Cortesía en la cuenta»
     const { tx } = cuenta(catalogo())
     const r: any = await aplicar(tx, { opciones: { autorizadoPor: 'sv-gerente' } })
     expect(r.row.authorizedById).toBe('sv-gerente')
+  })
+
+  it('🔴 D6 · B v2: un gerente ya quitado no autoriza la cortesía sin tope (no regala ni gasta el uso); de la cola entra sin su firma', async () => {
+    const { tx } = cuenta(catalogo())
+    await expect(aplicar(tx, { opciones: { autorizadoPor: 'sv-quitado' } })).rejects.toMatchObject({ statusCode: 403 })
+    expect(apartar).not.toHaveBeenCalled()
+    expect(regalarCuenta).not.toHaveBeenCalled()
+
+    const r: any = await aplicar(cuenta(catalogo()).tx, { opciones: { autorizadoPor: 'sv-quitado', enLaCola: true } })
+    expect(regalarCuenta).toHaveBeenCalledTimes(1)
+    expect(r.row.authorizedById).toBeNull()
   })
 
   it('«Requiere aprobación» en una cortesía no pide otra acreditación: la cubre el permiso de cortesía (D4)', async () => {
