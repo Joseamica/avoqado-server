@@ -3604,6 +3604,56 @@ describe('Reservation Dashboard Service', () => {
         expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
       })
 
+      // hz:cf6cbc51:D2 (Codex r1 #2): al reservar, las personas SON los lugares elegidos. Cambiar de horario no puede dejar a un
+      // grupo con un lugar de menos (o de más): la clase seguiría contando 2 personas y 2 créditos con un solo lugar apartado.
+      it.each([
+        [2, ['0-0'], 'Elige 2 lugares: la reserva es para 2 personas.'],
+        [1, ['0-0', '0-2'], 'Elige 1 lugar: la reserva es para 1 persona.'],
+      ])('reserva de %s, con los lugares %j → no se mueve', async (personas, lugares, texto) => {
+        const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
+        prismaMock.reservation.findFirst.mockResolvedValueOnce(
+          makeClassReservation({ partySize: personas, spotIds: ['2-0', '2-2'].slice(0, personas) }),
+        )
+        prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
+        prismaMock.product.findFirst.mockResolvedValueOnce({ layoutConfig: dado } as any)
+        prismaMock.reservation.findMany.mockResolvedValue([])
+
+        const err = await reservationService
+          .rescheduleClassReservation({
+            venueId: VENUE_ID,
+            reservationId: 'res-class-1',
+            newClassSessionId: 'new-session',
+            newSpotIds: lugares,
+            rescheduledBy: 'CUSTOMER',
+          })
+          .catch(e => e)
+
+        expect(err).toBeInstanceOf(BadRequestError)
+        expect(err.message).toBe(texto)
+        expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+      })
+
+      it('reserva de 2 con 2 lugares libres → sí se mueve', async () => {
+        const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
+        prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ partySize: 2, spotIds: ['2-0', '2-2'] }))
+        prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
+        prismaMock.product.findFirst.mockResolvedValueOnce({ layoutConfig: dado } as any)
+        prismaMock.reservation.findMany.mockResolvedValue([])
+        prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(makeClassReservation({ classSessionId: 'new-session' }))
+
+        await reservationService.rescheduleClassReservation({
+          venueId: VENUE_ID,
+          reservationId: 'res-class-1',
+          newClassSessionId: 'new-session',
+          newSpotIds: ['0-0', '0-2'],
+          rescheduledBy: 'CUSTOMER',
+        })
+
+        expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({ data: expect.objectContaining({ spotIds: ['0-0', '0-2'] }) }),
+        )
+      })
+
       it('una casilla prendida del mismo mapa pasa la validación de lugares', async () => {
         const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
         prepararDado()
@@ -4496,8 +4546,9 @@ describe('rescheduleAppointmentReservation', () => {
   // reservar. Cambiarle las personas desde el panel o el MCP no ajustaba el canje: de 2 a 3 quedaba el cobro de 2 (una persona
   // gratis); de 2 a 1 no devolvía nada. Como el Ilimitado: se frena con su porqué y no se escribe nada.
   describe('D2 · personas de una reserva pagada con paquete', () => {
-    const TEXTO =
-      'Esta reserva se pagó con créditos de un paquete por 2 personas: no se le puede cambiar el número de personas. Para sumar a alguien, agenda otra reserva; para quitar a alguien, cancélala y vuelve a agendarla.'
+    const texto = (creditos: string) =>
+      `Esta reserva se pagó con ${creditos} de un paquete: no se le puede cambiar el número de personas. Para sumar a alguien, agenda otra reserva. Para quitar a alguien, cancélala (los créditos regresan según la política de cancelación del negocio) y vuelve a agendarla.`
+    const TEXTO = texto('2 créditos')
 
     beforeEach(() => {
       jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity({ partySize: 2 }))
@@ -4516,6 +4567,17 @@ describe('rescheduleAppointmentReservation', () => {
         where: { venueId: VENUE, reservationId: 'res-appt-1', type: { in: ['REDEEM', 'REFUND'] } },
         _sum: { quantity: true },
       })
+    })
+
+    // Codex r1 #4: el aviso dice lo que de verdad se canjeó (la suma), no las personas de hoy, que pudieron ya no cuadrar.
+    it.each([
+      [-3, '3 créditos'],
+      [-1, '1 crédito'],
+    ])('con una suma de %s, el aviso dice «%s»', async (suma, creditos) => {
+      prismaMock.creditTransaction.aggregate.mockResolvedValue({ _sum: { quantity: suma } } as any)
+      await expect(updateReservation(VENUE, 'res-appt-1', { partySize: 1 }, { writeOrigin: 'DASHBOARD' }, 'staff-1')).rejects.toMatchObject(
+        { code: 'CREDIT_PACK_PARTY_SIZE_LOCKED', message: texto(creditos) },
+      )
     })
 
     it('el MCP recibe el mismo freno', async () => {

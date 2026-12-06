@@ -1648,9 +1648,11 @@ export async function updateReservation(
         where: { venueId, reservationId, type: { in: ['REDEEM', 'REFUND'] } },
         _sum: { quantity: true },
       })
-      if ((canje?._sum.quantity ?? 0) < 0) {
+      // El aviso dice lo canjeado (la suma), no las personas de hoy, y advierte que cancelar devuelve según la política (Codex r1 #4).
+      const creditos = -(canje?._sum.quantity ?? 0)
+      if (creditos > 0) {
         throw new BadRequestError(
-          `Esta reserva se pagó con créditos de un paquete por ${reservation.partySize} ${reservation.partySize === 1 ? 'persona' : 'personas'}: no se le puede cambiar el número de personas. Para sumar a alguien, agenda otra reserva; para quitar a alguien, cancélala y vuelve a agendarla.`,
+          `Esta reserva se pagó con ${creditos} ${creditos === 1 ? 'crédito' : 'créditos'} de un paquete: no se le puede cambiar el número de personas. Para sumar a alguien, agenda otra reserva. Para quitar a alguien, cancélala (los créditos regresan según la política de cancelación del negocio) y vuelve a agendarla.`,
           'CREDIT_PACK_PARTY_SIZE_LOCKED',
         )
       }
@@ -2650,6 +2652,17 @@ export async function rescheduleClassReservation(args: {
           excludeReservationId: reservationId,
         })
       }
+    }
+
+    // hz:cf6cbc51:D2 (Codex r1 #2): al reservar, las personas SON los lugares elegidos; al cambiar de horario tampoco puede
+    // quedar un lugar de menos o de más (la clase contaría N personas y N créditos con otro número de lugares apartados).
+    // Va después del Ilimitado para que su aviso propio siga ganando.
+    if (requestedSpotIds.length > 0 && requestedSpotIds.length !== reservation.partySize) {
+      const n = reservation.partySize
+      throw new BadRequestError(
+        `Elige ${n} ${n === 1 ? 'lugar' : 'lugares'}: la reserva es para ${n} ${n === 1 ? 'persona' : 'personas'}.`,
+        'SPOT_COUNT_MISMATCH',
+      )
     }
 
     const newDuration = Math.round((newSession.endsAt.getTime() - newSession.startsAt.getTime()) / 60000)
