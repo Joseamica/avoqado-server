@@ -763,6 +763,21 @@ function cobrosConSaldoVivos(
  * orden en memoria es de antes de lo que la creación escribe después.
  */
 export async function faltaDeLaVenta(venueId: string, orderId: string): Promise<number | undefined> {
+  // Codex r4 #8: la venta YA se creó (y el premio se canjeó). Si esta lectura falla, la respuesta sale sin el número y con su folio:
+  // la caja nueva cobra como hoy, igual que con un SERVIDOR viejo. Nunca un error que deje a la caja sin saber que la venta existe.
+  try {
+    return await leerFaltaDeLaVenta(venueId, orderId)
+  } catch (error) {
+    logger.warn('D7: no se pudo leer lo que falta de una venta con premio; la respuesta sale sin amountDue', {
+      venueId,
+      orderId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return undefined
+  }
+}
+
+async function leerFaltaDeLaVenta(venueId: string, orderId: string): Promise<number | undefined> {
   const orden = await prisma.order.findFirst({
     where: { id: orderId, venueId },
     select: {
