@@ -61,7 +61,8 @@ const rawMaterialCostInput = () =>
     .number()
     .finite('El costo debe ser finito')
     .positive('El costo debe ser positivo')
-    .max(999999.9999, 'El costo supera el rango permitido')
+    // El tope de la columna (Decimal(14,8)) y el mismo texto que el panel (Codex D1 código r3 #7).
+    .max(999999.99999999, 'El costo por unidad debe ser menor a $1,000,000')
     .refine(v => new Decimal(v).decimalPlaces() <= DECIMALES_DEL_COSTO_POR_UNIDAD, 'El costo admite hasta 8 decimales')
 
 export function registerInventoryTools(server: McpServer, scope: McpScope) {

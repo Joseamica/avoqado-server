@@ -26,6 +26,7 @@ import {
 } from './recipe-cost-calculator'
 import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUpdateV1 } from './recipe-cost-graph-lock'
 import type { PostingFence } from '../inventory/postingFence'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 
 function calculateRawMaterialRecipeCostV1(
   input: Parameters<typeof calculateRecipeCostV1>[0],
@@ -341,11 +342,7 @@ export async function updateRawMaterial(
   // La unidad tampoco se escribe: sólo se compara con la guardada (D40, MENSAJE_UNIDAD_FIJA).
   const { currentStock: _stripStock, unit: _unidadPedida, ...safeData } = data as any
 
-  const updateData: any = {
-    ...safeData,
-    // El promedio es el espejo del costo vigente (D10): una edición a mano también lo mueve (Codex D1 código r2 #7).
-    ...(data.costPerUnit !== undefined ? { avgCostPerUnit: data.costPerUnit } : {}),
-  }
+  const updateData: any = { ...safeData }
 
   const mutation = await prisma.$transaction(async tx => {
     let lockedRecipeIds: string[] = []
@@ -374,10 +371,15 @@ export async function updateRawMaterial(
     if (data.unit !== undefined && data.unit !== existing.unit) {
       throw new AppError(MENSAJE_UNIDAD_FIJA, 409, true, 'UNIDAD_FIJA', { unidad: existing.unit })
     }
-    const costChanging = data.costPerUnit !== undefined && !new Decimal(data.costPerUnit).equals(existing.costPerUnit)
+    // Con los decimales que se guardan: 0.123456789 queda 0.12345679 y, si eso ya tiene, el costo no cambia.
+    const costChanging =
+      data.costPerUnit !== undefined &&
+      !new Decimal(data.costPerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).equals(existing.costPerUnit)
     const updated = await tx.rawMaterial.update({
       where: { id: rawMaterialId, venueId, deletedAt: null, ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}) },
-      data: updateData,
+      // El promedio es el espejo del costo vigente (D10): una edición a mano también lo mueve (Codex D1 código r2 #7), pero sólo si
+      // el costo cambia de verdad (r3 #6): un panel abierto antes de una compra manda el costo que traía y regresaba el promedio.
+      data: costChanging ? { ...updateData, avgCostPerUnit: data.costPerUnit } : updateData,
     })
 
     if (costChanging) {
