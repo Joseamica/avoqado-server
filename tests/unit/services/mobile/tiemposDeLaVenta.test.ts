@@ -31,7 +31,7 @@ describe('tiempoDeCadaRenglon', () => {
     })
   })
 
-  it('el orden guardado en la foto gana, y el nombre es el de cuando se mandó aunque hoy se llame distinto', () => {
+  it('el nombre es el de cuando se mandó aunque hoy se llame distinto; un tiempo borrado usa la posición de su foto', () => {
     const catalogoDeHoy = [DEFAULTS[0], { id: 'appetizers', label: 'Entradas', kind: 'STANDARD' }, DEFAULTS[2]]
     const tiempos = tiempoDeCadaRenglon(
       [
@@ -44,8 +44,8 @@ describe('tiempoDeCadaRenglon', () => {
       ],
       catalogoDeHoy,
     )
-    expect(tiempos.get('a')).toEqual({ courseLabel: 'Aperitivos', courseOrder: 1 })
-    expect(tiempos.get('b')).toEqual({ courseLabel: 'Tercer tiempo', courseOrder: 3 })
+    expect(tiempos.get('a')).toEqual({ courseLabel: 'Aperitivos', courseOrder: 0 })
+    expect(tiempos.get('b')).toEqual({ courseLabel: 'Tercer tiempo', courseOrder: 1 })
   })
 
   it('renglones viejos sin foto: el nombre guardado se busca en el catálogo; sin tiempo es Inmediato', () => {
@@ -56,7 +56,7 @@ describe('tiempoDeCadaRenglon', () => {
       ],
       DEFAULTS,
     )
-    expect(tiempos.get('x')).toEqual({ courseLabel: 'principales', courseOrder: 2 })
+    expect(tiempos.get('x')).toEqual({ courseLabel: 'principales', courseOrder: 1 })
     expect(tiempos.get('y')).toEqual({ courseLabel: 'Inmediato', courseOrder: 0 })
   })
 
@@ -70,10 +70,10 @@ describe('tiempoDeCadaRenglon', () => {
       ],
       DEFAULTS,
     )
-    expect(tiempos.get('p6')!.courseOrder).toBe(4)
-    expect(tiempos.get('p5')!.courseOrder).toBe(5)
-    expect(tiempos.get('p6b')!.courseOrder).toBe(4)
-    expect(tiempos.get('post')!.courseOrder).toBe(3)
+    expect(tiempos.get('post')!.courseOrder).toBe(0)
+    expect(tiempos.get('p6')!.courseOrder).toBe(1)
+    expect(tiempos.get('p5')!.courseOrder).toBe(2)
+    expect(tiempos.get('p6b')!.courseOrder).toBe(1)
   })
 
   it('sin catálogo (no se pudo leer) siguen agrupados, en el orden en que aparecen', () => {
@@ -94,7 +94,62 @@ describe('tiempoDeCadaRenglon', () => {
 
   it('una foto que no se puede leer no tumba el detalle: cae al nombre guardado', () => {
     const tiempos = tiempoDeCadaRenglon([{ id: 'r', course: 'Postres', serviceCourse: { roto: true } }], DEFAULTS)
-    expect(tiempos.get('r')).toEqual({ courseLabel: 'Postres', courseOrder: 3 })
+    expect(tiempos.get('r')).toEqual({ courseLabel: 'Postres', courseOrder: 0 })
+  })
+
+  it('Codex r1 #3: un tiempo renombrado a media cuenta sigue siendo UN grupo, con el nombre del primero que se mandó', () => {
+    const tiempos = tiempoDeCadaRenglon(
+      [
+        { id: 'sopa', course: 'Aperitivos', serviceCourse: foto('appetizers', 'Aperitivos') },
+        { id: 'pan', course: 'Entradas', serviceCourse: foto('appetizers', 'Entradas') },
+        { id: 'flan', course: 'Postres', serviceCourse: foto('desserts', 'Postres') },
+      ],
+      [DEFAULTS[0], { id: 'appetizers', label: 'Entradas', kind: 'STANDARD' }, DEFAULTS[2], DEFAULTS[3]],
+    )
+    expect(tiempos.get('sopa')).toEqual({ courseLabel: 'Aperitivos', courseOrder: 0 })
+    expect(tiempos.get('pan')).toEqual({ courseLabel: 'Aperitivos', courseOrder: 0 })
+    expect(tiempos.get('flan')).toEqual({ courseLabel: 'Postres', courseOrder: 1 })
+  })
+
+  it('Codex r1 #3: un tiempo normal que se llama «Inmediato» no se junta con lo que salió inmediato', () => {
+    const tiempos = tiempoDeCadaRenglon(
+      [
+        { id: 'agua', course: null, serviceCourse: foto('immediate', 'Inmediato', 'IMMEDIATE') },
+        { id: 'pozole', course: 'Inmediato', serviceCourse: foto('t9', 'Inmediato') },
+      ],
+      [
+        { id: 'immediate', label: 'Al momento', kind: 'IMMEDIATE' },
+        { id: 't9', label: 'Inmediato', kind: 'STANDARD' },
+      ],
+    )
+    expect(tiempos.get('agua')!.courseOrder).toBe(0)
+    expect(tiempos.get('pozole')!.courseOrder).toBe(1)
+  })
+
+  it('Codex r1 #4: tiempos reordenados a media cuenta nunca empatan; manda el orden actual del negocio', () => {
+    const tiempos = tiempoDeCadaRenglon(
+      [
+        {
+          id: 'a1',
+          course: 'Aperitivos',
+          serviceCourse: foto('appetizers', 'Aperitivos', 'STANDARD', { preparationVersion: 1, sortOrder: 1 }),
+        },
+        {
+          id: 'p1',
+          course: 'Principales',
+          serviceCourse: foto('mains', 'Principales', 'STANDARD', { preparationVersion: 1, sortOrder: 1 }),
+        },
+        {
+          id: 'a2',
+          course: 'Aperitivos',
+          serviceCourse: foto('appetizers', 'Aperitivos', 'STANDARD', { preparationVersion: 1, sortOrder: 2 }),
+        },
+      ],
+      [DEFAULTS[0], DEFAULTS[2], DEFAULTS[1], DEFAULTS[3]],
+    )
+    expect(tiempos.get('p1')!.courseOrder).toBe(0)
+    expect(tiempos.get('a1')!.courseOrder).toBe(1)
+    expect(tiempos.get('a2')!.courseOrder).toBe(1)
   })
 
   it('regresión: una venta sin tiempos (mostrador, sólo Inmediato) no trae nada y el detalle queda como antes', () => {

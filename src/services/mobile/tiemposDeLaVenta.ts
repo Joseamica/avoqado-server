@@ -7,9 +7,12 @@ import { resolveServiceCourses, serviceCourseSnapshotSchema } from '../service-c
  * («Inmediato», «Aperitivos», «Principales», «Postres» o los que él creó). Aditivo: `courseLabel` y `courseOrder` viajan sólo si la
  * venta trae algún tiempo; si no, el detalle queda igual que antes.
  *
- * Nombre: el que tenía el tiempo cuando se mandó (la foto del renglón), no el de hoy. Orden: el guardado en la foto (`sortOrder`); si
- * no lo trae, el lugar del tiempo en el catálogo actual (por id y luego por nombre); si ya no existe («Plato 5», uno borrado), al
- * final, en el orden en que aparece.
+ * Se agrupa por el TIEMPO (su id en la foto del renglón), no por el texto (Codex r1 #3): todos los productos de un mismo tiempo
+ * llevan el mismo nombre (el del primero que se mandó) y el mismo `courseOrder`, aunque el dueño lo haya renombrado a media cuenta.
+ * `courseOrder` es el lugar del tiempo DENTRO de esta venta (0, 1, 2…), único por tiempo (Codex r1 #4: dos tiempos nunca empatan).
+ * Ese lugar sale de: Inmediato primero; luego el catálogo actual del negocio (por id, y si el renglón es viejo y no trae foto, por
+ * nombre); un tiempo que ya no existe usa la posición guardada en su foto y, si no la tiene, va al final («Plato 5», uno borrado).
+ * Empates, en el orden en que aparecen.
  */
 type Renglon = { id: string; course?: string | null; serviceCourse?: unknown }
 type Catalogo = ReadonlyArray<{ id: string; label: string; kind: string }>
@@ -32,29 +35,33 @@ export function tieneTiempos(renglones: Renglon[]): boolean {
 }
 
 export function tiempoDeCadaRenglon(renglones: Renglon[], catalogo: Catalogo): Map<string, TiempoDelRenglon> {
-  const tiempos = new Map<string, TiempoDelRenglon>()
-  if (!tieneTiempos(renglones)) return tiempos
+  const resultado = new Map<string, TiempoDelRenglon>()
+  if (!tieneTiempos(renglones)) return resultado
   const inmediatoDelCatalogo = catalogo.find(c => c.kind === 'IMMEDIATE')?.label ?? INMEDIATO
-  const lugar = (i: number) => (i >= 0 ? i : undefined)
-  const sinLugar: string[] = []
+  const lugarPorId = new Map(catalogo.map((c, i) => [c.id, i]))
+  const idPorNombre = new Map(catalogo.filter(c => c.kind === 'STANDARD').map(c => [plegar(c.label), c.id]))
+  // Un grupo por tiempo, en el orden en que aparece: su nombre (el primero) y su lugar «crudo» para ordenar.
+  const grupos = new Map<string, { nombre: string; crudo: number; aparicion: number }>()
+  const grupoDe = new Map<string, string>()
   for (const renglon of renglones) {
     const foto = fotoDelTiempo(renglon)
-    const nombre = foto ? (foto.kind === 'STANDARD' ? foto.label : null) : (renglon.course ?? null)
-    if (nombre == null) {
-      tiempos.set(renglon.id, { courseLabel: foto?.label ?? inmediatoDelCatalogo, courseOrder: 0 })
-      continue
+    const inmediato = foto ? foto.kind === 'IMMEDIATE' : renglon.course == null
+    const nombre = inmediato ? (foto?.label ?? inmediatoDelCatalogo) : (foto?.label ?? renglon.course!)
+    const id = inmediato ? null : (foto?.id ?? idPorNombre.get(plegar(nombre)))
+    const llave = inmediato ? 'inmediato' : id != null ? `id:${id}` : `nombre:${plegar(nombre)}`
+    if (!grupos.has(llave)) {
+      const crudo = inmediato ? -1 : ((id != null ? lugarPorId.get(id) : undefined) ?? foto?.sortOrder ?? Number.MAX_SAFE_INTEGER)
+      grupos.set(llave, { nombre, crudo, aparicion: grupos.size })
     }
-    let orden =
-      foto?.sortOrder ??
-      lugar(catalogo.findIndex(c => foto != null && c.id === foto.id)) ??
-      lugar(catalogo.findIndex(c => plegar(c.label) === plegar(nombre)))
-    if (orden === undefined) {
-      if (!sinLugar.includes(plegar(nombre))) sinLugar.push(plegar(nombre))
-      orden = Math.max(catalogo.length, 1) + sinLugar.indexOf(plegar(nombre))
-    }
-    tiempos.set(renglon.id, { courseLabel: nombre, courseOrder: orden })
+    grupoDe.set(renglon.id, llave)
   }
-  return tiempos
+  const lugar = new Map(
+    [...grupos.entries()].sort(([, a], [, b]) => a.crudo - b.crudo || a.aparicion - b.aparicion).map(([llave], i) => [llave, i]),
+  )
+  for (const [renglonId, llave] of grupoDe) {
+    resultado.set(renglonId, { courseLabel: grupos.get(llave)!.nombre, courseOrder: lugar.get(llave)! })
+  }
+  return resultado
 }
 
 const guardado = { serviceCourses: true, serviceCoursesRevision: true } as const

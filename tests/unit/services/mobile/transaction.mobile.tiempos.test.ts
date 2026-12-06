@@ -82,7 +82,7 @@ describe('getTransactionDetail · tiempos de cada producto', () => {
     const select = prismaMock.payment.findFirst.mock.calls[0][0].select
     expect(select.order.select.items.select).toMatchObject({ course: true, serviceCourse: true })
     expect(detalle.items.map((i: any) => [i.productName, i.courseLabel, i.courseOrder])).toEqual([
-      ['Flan', 'Postres', 3],
+      ['Flan', 'Postres', 2],
       ['Refresco', 'Inmediato', 0],
       ['Guacamole', 'Aperitivos', 1],
     ])
