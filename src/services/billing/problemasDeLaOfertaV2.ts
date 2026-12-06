@@ -128,6 +128,8 @@ export function problemasDeLaOfertaV2(
 
     if (!ID_DE_PLAN.test(p.id)) anota(p.id, 'id', 'El id va en MAYÚSCULAS, números y _ (de 2 a 24) y empieza con una letra.')
     else if (p.id === 'BASICO') anota(p.id, 'id', 'El id BASICO está reservado para el Plan Básico de antes: elige otro.')
+    // Codex código r2 #5: `NONE` es el valor «ningún plan» de `planFeaturePlans`; como id de un plan lo volvería ambiguo.
+    else if (p.id === 'NONE') anota(p.id, 'id', 'El id NONE está reservado (quiere decir «ningún plan»): elige otro.')
     if (ids.indexOf(p.id) !== i) anota(p.id, 'id', `El plan ${p.id} está dos veces.`)
     if (!antes && idsQueYaExistieron.has(p.id)) anota(p.id, 'id', `El id ${p.id} ya lo usó un plan de otra versión: elige otro.`)
 

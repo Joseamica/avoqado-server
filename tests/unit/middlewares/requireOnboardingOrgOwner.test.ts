@@ -168,6 +168,30 @@ describe('auditoría de los rechazos del alta', () => {
     expect(asiento.data).toMatchObject({ organizationId: 'org-inventada' })
   })
 
+  // Codex código r2 #3: la `?liga=` de un plan oculto cotiza ese plan mientras siga vigente; en la bitácora va tapada, como en el
+  // registro de peticiones (`redactUrlSecrets`). El resto de la URL queda legible.
+  it('🔴 r2 #3: un 403 con ?liga= guarda la URL con la liga tapada', async () => {
+    prismaMock.staffOrganization.findFirst.mockResolvedValue(null as never)
+    prismaMock.organization.findUnique.mockResolvedValue({ id: 'org-ajena' } as never)
+    const conLiga = (url: string) => {
+      const { req, res, next } = ctxHttp({ userId: 'staff-otro', role: 'OWNER' }, { organizationId: 'org-ajena' })
+      Object.assign(req, { method: 'GET', originalUrl: url })
+      return { req, res, next }
+    }
+    const a = conLiga('/api/v1/onboarding/organizations/org-ajena/progress?liga=secreto_de_la_liga_123')
+    await requireOnboardingOrgOwner(a.req, a.res, a.next)
+    await alTerminarLaBitacora()
+    const asiento = (logAction as jest.Mock).mock.calls.at(-1)[0]
+    expect(asiento.data.path).toBe('/api/v1/onboarding/organizations/org-ajena/progress?liga=%5Bredactado%5D')
+    expect(JSON.stringify(asiento)).not.toContain('secreto_de_la_liga_123')
+
+    // Sin query, la URL de siempre.
+    const b = conLiga('/api/v1/onboarding/organizations/org-ajena/progress')
+    await requireOnboardingOrgOwner(b.req, b.res, b.next)
+    await alTerminarLaBitacora()
+    expect((logAction as jest.Mock).mock.calls.at(-1)[0].data.path).toBe('/api/v1/onboarding/organizations/org-ajena/progress')
+  })
+
   it('sin sesión (401) o con acceso, no se escribe nada', async () => {
     ;(logAction as jest.Mock).mockClear()
     const anon = ctxHttp(undefined, { organizationId: 'org-1' })

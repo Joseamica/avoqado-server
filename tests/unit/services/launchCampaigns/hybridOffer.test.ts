@@ -307,6 +307,7 @@ describe('Planes libres A5 · publicación de un plan por su id', () => {
     ['ni planTier ni planId', {}],
     ['usuarios con planTier', { planTier: 'PRO', usuarios: 3 }],
     ['el id reservado BASICO', { planId: 'BASICO' }],
+    ['el id reservado NONE (Codex código r2 #5)', { planId: 'NONE' }],
     ['un id en minúsculas', { planId: 'basico_2' }],
     ['un id de 25 caracteres', { planId: 'A'.repeat(25) }],
     ['usuarios en cero', { planId: 'BASICO_2', usuarios: 0 }],

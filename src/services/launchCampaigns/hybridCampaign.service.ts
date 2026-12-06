@@ -13,6 +13,8 @@ import { BASIC_PLAN_KEY, lockProducts, priceTransaction, productKeyOf } from './
 import { tomarCandadoDeLaOferta, versionQueCobra } from '@/services/billing/planOffer'
 import { codigosDelPlan, repartoVigente, type Repartos } from '@/services/access/repartoDePlanes'
 import { repartoDeLaVigente, repartosPublicados } from '@/services/access/repartosDeLaOferta'
+import { utcTs } from '@/utils/sqlDates'
+import { planesQueNoSeVenden } from './hybridBestOffer'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Valor requerido o formato no válido' })
 export const hybridCampaignBody = z
@@ -402,6 +404,7 @@ export async function getPublicHybridOffer(slug: string, conocido: { basicoRetir
   const parentKey = parentKeyOf(campaign, publication)
   const parentOnSale = !campaign.promotionGroupId || (parentKey !== null && (await parentListsOnSale([parentKey])).has(parentKey))
   const retirado = basic && (conocido.basicoRetirado ?? (await basicoRetiradoPorElEditor()))
+  const planSinVenta = await esPlanQueNoSeVende(publication.definition)
   return {
     schemaVersion: 1,
     id: publication.id,
@@ -418,8 +421,38 @@ export async function getPublicHybridOffer(slug: string, conocido: { basicoRetir
     audience: campaign.audience,
     // PROMOTION: CHECK guarantees non-null
     placesRemaining: basic ? null : campaign.capacity! - campaign.reservedCount - campaign.redeemedCount,
-    purchaseAvailable: process.env.HYBRID_BILLING_ENABLED === 'true' && parentOnSale && !retirado,
+    purchaseAvailable: process.env.HYBRID_BILLING_ENABLED === 'true' && parentOnSale && !retirado && !planSinVenta,
   }
+}
+
+/**
+ * Codex código r2 #2: con una v2 vigente, la ficha de una promoción de plan lee el mismo estado de venta que el catálogo de la compra
+ * (`planesQueNoSeVenden`): la de un plan que la v2 no vende, o la de un plan por su id (la compra híbrida no los vende en el bloque A),
+ * sale con `purchaseAvailable: false`. Una oferta que no es de plan no lee la oferta de los planes; con la v1, `false` (lo de hoy).
+ */
+async function esPlanQueNoSeVende(definition: unknown): Promise<boolean> {
+  const plan = definition as { kind?: unknown; planTier?: unknown; planId?: unknown } | null
+  if (plan?.kind !== 'PLAN') return false
+  const noSeVenden = await planesQueNoSeVenden()
+  if (!noSeVenden) return false
+  return typeof plan.planId === 'string' || (typeof plan.planTier === 'string' && noSeVenden.has(plan.planTier))
+}
+
+/**
+ * Codex código r2 #2: con una v2 vigente, las promociones de «Ver ofertas» que no se anuncian (la misma regla que la ficha), para
+ * quitarlas en la base antes de paginar (el total sigue exacto). Con la v1, o si la oferta no se puede leer, ninguna y sin consulta.
+ * Acotada por las promociones de plan vigentes y listadas (una por producto de plan a la vez).
+ */
+async function promocionesDePlanQueNoSeAnuncian(now: Date): Promise<string[]> {
+  const noSeVenden = await planesQueNoSeVenden()
+  if (!noSeVenden) return []
+  const filas = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT c.id FROM "HybridCampaign" c
+    JOIN "HybridOfferPublication" p ON p.id = c."currentPublicationId"
+    WHERE c.purpose = 'PROMOTION' AND c.status = 'ACTIVE' AND c.listed AND c."endsAt" > ${utcTs(now)}
+      AND p.definition->>'kind' = 'PLAN'
+      AND (p.definition->>'planId' IS NOT NULL OR p.definition->>'planTier' = ANY(${[...noSeVenden]}::text[]))`
+  return filas.map(fila => fila.id)
 }
 
 import { assertHybridSalesOpen } from './hybridPurchase.service'
@@ -559,6 +592,7 @@ export async function listPublicHybridOffers(input: unknown) {
   // The Básico is item 0 of the whole list: page 1 gives up one slot, later pages shift back by one, the total counts it.
   const pinned = basic ? 1 : 0
   const offset = (page - 1) * pageSize
+  const fuera = await promocionesDePlanQueNoSeAnuncian(now)
   const where: Prisma.HybridCampaignWhereInput = {
     purpose: 'PROMOTION',
     status: 'ACTIVE',
@@ -567,6 +601,7 @@ export async function listPublicHybridOffers(input: unknown) {
     endsAt: { gt: now },
     audience: { in: ['ALL', 'NEW_ORGANIZATIONS'] },
     ...(q ? { name: { contains: q, mode: 'insensitive' } } : {}),
+    ...(fuera.length ? { id: { notIn: fuera } } : {}),
   }
   const [rows, total] = await Promise.all([
     prisma.hybridCampaign.findMany({

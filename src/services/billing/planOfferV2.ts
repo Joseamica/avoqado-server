@@ -24,7 +24,7 @@ export function brutoDeNeto(netCents: number): number {
 export type EstadoDelPlan = 'EN_VENTA' | 'OCULTO' | 'RETIRADO'
 
 export interface PlanDeLaVersion {
-  /** 'FREE' | 'PRO' | 'PREMIUM' o un id nuevo: A-Z, 0-9 y `_`, de 2 a 24, inmutable. Nunca `BASICO` (el Básico híbrido viejo). */
+  /** 'FREE' | 'PRO' | 'PREMIUM' o un id nuevo: A-Z, 0-9 y `_`, de 2 a 24, inmutable. Nunca `BASICO` (el Básico híbrido viejo) ni `NONE` («ningún plan»). */
   id: string
   displayName: string
   /** 0 = Gratis; único y creciente en `planes`. */
@@ -72,7 +72,7 @@ export const PLANES_CLASICOS = ['FREE', 'PRO', 'PREMIUM'] as const
 const CAMPO_DESCONOCIDO = 'Trae un campo que no se conoce.'
 // La regla acordada (plan de planes libres): una mayúscula al inicio y luego mayúsculas, dígitos o guion bajo, de 2 a 24 caracteres
 // (Codex código r1 #11: la versión más estricta rechazaba ids válidos). Que un `_` al final o doble dé un slug de lista aceptable lo
-// resuelve la reserva de identidades de lista (E2), no este patrón. `BASICO` lo rechaza el esquema aparte.
+// resuelve la reserva de identidades de lista (E2), no este patrón. `BASICO` y `NONE` los rechaza el esquema aparte.
 export const ID_DE_PLAN = /^[A-Z][A-Z0-9_]{1,23}$/
 const CODIGO_DE_FUNCION = /^[A-Z][A-Z0-9_]{0,63}$/
 const PERIODICIDADES = ['monthly', 'annual'] as const
@@ -95,7 +95,8 @@ const planGuardado = z
     id: z
       .string({ required_error: 'Falta el id del plan.', invalid_type_error: 'El id del plan debe ser texto.' })
       .regex(ID_DE_PLAN, 'El id del plan no es válido.')
-      .refine(id => id !== 'BASICO', 'El id BASICO está reservado.'),
+      .refine(id => id !== 'BASICO', 'El id BASICO está reservado.')
+      .refine(id => id !== 'NONE', 'El id NONE está reservado.'),
     displayName: z
       .string({ required_error: 'Falta el nombre.', invalid_type_error: 'El nombre debe ser texto.' })
       .min(1, 'El nombre no puede estar vacío.'),
@@ -322,7 +323,8 @@ export function vistaDelPlanV2(definition: CualquierDefinicion, planId: string, 
 /**
  * A7: «Tu plan» y el MCP con una v2 vigente (la que YA leyó quien llama; `getPlanState` no lee la oferta, ver su tope B4): el plan
  * por su id y con el nombre de la vigente; sin plan, `planId: null`. Con la v1 o sin vigente, el estado tal cual (sin `planId`).
- * Sin fila de plan pero con el tier clásico de un contrato híbrido (`origin.tier`), el plan es ese tier (Codex código r1 #9).
+ * El tier de lo que el negocio paga (`origin.tier`, p. ej. el contrato híbrido que cobra) gana sobre `planTier`, que puede venir de
+ * una fila clásica ya apagada que la entrega conserva (Codex código r2 #4); sin fila de plan, también es ese (Codex código r1 #9).
  */
 export function conElPlanDeLaV2<T extends { planTier: string | null; planName: string | null; origin?: { tier: string | null } | null }>(
   estado: T,
@@ -330,7 +332,7 @@ export function conElPlanDeLaV2<T extends { planTier: string | null; planName: s
 ): T & { planId?: string | null } {
   const definition = vigente?.definition
   if (definition?.schemaVersion !== 2) return estado
-  const id = estado.planTier === 'GRATIS' ? 'FREE' : (estado.planTier ?? estado.origin?.tier ?? null)
+  const id = estado.origin?.tier ?? (estado.planTier === 'GRATIS' ? 'FREE' : estado.planTier) ?? null
   if (!id) return { ...estado, planId: null }
   return { ...estado, planId: id, planName: definition.planes.find(p => p.id === id)?.displayName ?? estado.planName }
 }

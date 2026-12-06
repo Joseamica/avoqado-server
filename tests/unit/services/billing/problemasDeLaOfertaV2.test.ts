@@ -109,6 +109,20 @@ describe('problemasDeLaOfertaV2', () => {
     expect(problemas(entrada).map(p => p.path)).not.toContain('planes.VIEJO.id')
   })
 
+  // Codex código r2 #5: `NONE` es el valor «ningún plan» de `data.plan.planFeaturePlans`; como id de un plan lo volvería ambiguo.
+  it('r2 #5: el id NONE está reservado, como BASICO; NONE_2 y BASICO_2 sí se aceptan', () => {
+    const desdeV1 = (entrada: PlanOfferInputV2) => problemas(entrada, new Set(['FREE', 'PRO', 'PREMIUM']), definicionDePrueba())
+    expect(desdeV1(conId('BASICO_2', 'NONE'))).toContainEqual({ path: 'planes.NONE.id', message: expect.stringMatching(/reservado/) })
+    expect(desdeV1(conId('BASICO_2', 'NONE_2'))).toEqual([])
+    expect(desdeV1(entradaV2Valida())).toEqual([])
+    // El esquema guardado tampoco lo admite (una definición que no pasó por el editor).
+    const guardada = definicionV2DePrueba()
+    guardada.planes[1].id = 'NONE'
+    expect(planOfferDefinitionV2.safeParse(guardada).success).toBe(false)
+    guardada.planes[1].id = 'NONE_2'
+    expect(planOfferDefinitionV2.safeParse(guardada).success).toBe(true)
+  })
+
   it('lo que sí se puede: usuarios que suben a sin límite, Pro oculto y un precio nuevo', () => {
     const e = conCampo('BASICO_2', 'usuarios', null)
     e.planes.find(p => p.id === 'PRO')!.estado = 'OCULTO'

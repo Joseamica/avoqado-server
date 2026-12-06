@@ -316,6 +316,98 @@ describe('a generated promotion is purchasable only while its parent LIST is on 
   })
 })
 
+// Codex código r2 #2: con una v2 vigente, «Ver ofertas» y su ficha leen el mismo estado de venta que el catálogo de la compra
+// (A7): la promoción de un plan OCULTO o RETIRADO no se anuncia, y la de un plan por su id tampoco (la compra híbrida no los vende
+// en el bloque A). Con la v1, exactamente lo de hoy.
+describe('🔴 r2 #2: «Ver ofertas» no anuncia la promoción de un plan que no se vende', () => {
+  const { definicionDePrueba, definicionV2DePrueba, punteroA } = jest.requireActual<typeof import('@tests/__helpers__/planOfferFixtures')>(
+    '@tests/__helpers__/planOfferFixtures',
+  )
+  const promoPro = { ...input.definition, kind: 'PLAN', planTier: 'PRO', terms: { ...input.definition.terms, price: 799 } } as any
+  delete promoPro.choiceCount
+  delete promoPro.eligibleFeatureCodes
+  const conPro = (estado: 'EN_VENTA' | 'OCULTO' | 'RETIRADO') => {
+    const d = definicionV2DePrueba()
+    d.planes[2].estado = estado
+    if (estado === 'OCULTO') d.planes[2].ligaToken = 'liga_de_prueba_123456'
+    db.planOfferPointer.findUnique.mockResolvedValue(punteroA('ver_v4', 4, d))
+  }
+  // La consulta de las promociones de plan que no se venden; cualquier otra (las versiones del editor) sigue con su default.
+  const esLaDeFueraDeVenta = (sql: unknown) => Array.isArray(sql) && sql.join('?').includes("c.purpose = 'PROMOTION'")
+  const llamadasFueraDeVenta = () => db.$queryRaw.mock.calls.filter(([sql]: unknown[]) => esLaDeFueraDeVenta(sql))
+  let fuera: string[] = []
+  let deSiempre: (...args: unknown[]) => unknown
+  beforeEach(() => {
+    process.env.HYBRID_BILLING_ENABLED = 'true'
+    Object.assign(row, { status: 'ACTIVE', draftDefinition: promoPro, currentPublicationId: 'promo' })
+    pubs = [{ id: 'promo', version: 1, name: 'Pro en promoción', ...compileHybridPublication(promoPro) }]
+    fuera = ['campaign1']
+    deSiempre = db.$queryRaw.getMockImplementation()
+    db.$queryRaw.mockImplementation((sql: unknown, ...resto: unknown[]) =>
+      esLaDeFueraDeVenta(sql) ? Promise.resolve(fuera.map(id => ({ id }))) : deSiempre(sql, ...resto),
+    )
+  })
+  afterEach(() => {
+    delete process.env.HYBRID_BILLING_ENABLED
+    db.planOfferPointer.findUnique.mockReset()
+    db.$queryRaw.mockImplementation(deSiempre)
+  })
+
+  it.each(['OCULTO', 'RETIRADO'] as const)(
+    'Pro %s: la promoción sale del listado en la base (el total es exacto) y la ficha no se puede comprar',
+    async estado => {
+      conPro(estado)
+      await listPublicHybridOffers({})
+      const [args] = db.hybridCampaign.findMany.mock.calls.at(-1)
+      expect(args.where).toMatchObject({ id: { notIn: ['campaign1'] } })
+      expect(db.hybridCampaign.count).toHaveBeenLastCalledWith({ where: args.where })
+      // La consulta pide las promociones de plan que no se venden: por su tier fuera de venta o por su id.
+      const [consulta] = llamadasFueraDeVenta()
+      expect((consulta[0] as string[]).join('?')).toContain("p.definition->>'planId' IS NOT NULL")
+      expect(consulta).toContainEqual(['PRO'])
+      expect((await getPublicHybridOffer('herramientas-tienda')).purchaseAvailable).toBe(false)
+    },
+  )
+
+  it('Pro EN_VENTA con la v2: la promoción se anuncia y se puede comprar, como hoy', async () => {
+    conPro('EN_VENTA')
+    fuera = []
+    await listPublicHybridOffers({})
+    expect(db.hybridCampaign.findMany.mock.calls.at(-1)[0].where).not.toHaveProperty('id')
+    expect((await getPublicHybridOffer('herramientas-tienda')).purchaseAvailable).toBe(true)
+  })
+
+  it('una promoción de un plan por su id con la v2: la ficha no se puede comprar', async () => {
+    conPro('EN_VENTA')
+    const porId = { ...promoPro, planId: 'PRO', usuarios: null } as any
+    delete porId.planTier
+    const { REPARTO_V1 } = jest.requireActual<typeof import('@/services/access/repartoDePlanes')>('@/services/access/repartoDePlanes')
+    pubs = [
+      { id: 'promo', version: 1, name: 'Pro por su id', ...compileHybridPublication(porId, { reparto: REPARTO_V1, porPlan: REPARTO_V1 }) },
+    ]
+    expect((await getPublicHybridOffer('herramientas-tienda')).purchaseAvailable).toBe(false)
+  })
+
+  it('con la v1 (sin puntero o en forma v1): ni una consulta más, el listado y la ficha de hoy aunque Pro esté fuera de venta', async () => {
+    for (const puntero of [undefined, punteroA('ver_v2', 2, definicionDePrueba({ planes: { PRO: { onSale: false } } }))]) {
+      db.planOfferPointer.findUnique.mockResolvedValue(puntero)
+      await listPublicHybridOffers({})
+      expect(db.hybridCampaign.findMany.mock.calls.at(-1)[0].where).not.toHaveProperty('id')
+      expect((await getPublicHybridOffer('herramientas-tienda')).purchaseAvailable).toBe(true)
+    }
+    expect(llamadasFueraDeVenta()).toHaveLength(0)
+  })
+
+  it('una oferta que no es de plan no lee la oferta de los planes, aunque rija una v2', async () => {
+    conPro('OCULTO')
+    db.planOfferPointer.findUnique.mockClear()
+    Object.assign(row, { draftDefinition: input.definition, currentPublicationId: 'pub' })
+    pubs = [stored('pub')]
+    expect((await getPublicHybridOffer('herramientas-tienda')).purchaseAvailable).toBe(true)
+    expect(db.planOfferPointer.findUnique).not.toHaveBeenCalled()
+  })
+})
+
 it('broadcasts only a campaign invalidation to superadmins after the transaction commits', async () => {
   broadcast.mockClear()
   db.hybridCampaign.create.mockResolvedValue({ id: 'campaign', code: input.code })

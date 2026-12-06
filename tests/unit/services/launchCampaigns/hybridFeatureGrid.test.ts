@@ -210,6 +210,11 @@ describe('bestOffersByProduct', () => {
     promotionCycles: null,
     renewal: { kind: 'SAME_PRICE' },
   })
+  /** El texto de la consulta `n` con sus fragmentos anidados (`Prisma.sql` dentro de otro). */
+  const textoDeLaConsulta = (n: number) => {
+    const [cadenas, ...valores] = (prismaMock.$queryRaw as jest.Mock).mock.calls[n] as [string[], ...unknown[]]
+    return [cadenas.join('?'), ...valores.map(v => (v as { sql?: unknown } | null)?.sql ?? '')].join(' ')
+  }
   const row = (publicationId: string, productKey: string, definition: Record<string, unknown>) => ({
     campaignId: `c_${publicationId}`,
     publicationId,
@@ -240,13 +245,29 @@ describe('bestOffersByProduct', () => {
     expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2)
   })
 
-  it('Planes libres A6: la lista de Pro publicada por su id (una v2) sigue diciendo planTier PRO; un plan nuevo, null', async () => {
+  // Codex código r2 #1: en el bloque A la compra híbrida no vende planes de la v2 (la cotización los rechaza; los vende E2). Antes (A6)
+  // el catálogo ofrecía la lista de Pro por su id como `planTier: PRO` y la de un plan nuevo con `planTier: null`.
+  it('🔴 r2 #1: las listas de plan por su id (Pro y uno nuevo) no salen; la de Pro sigue dando el precio de lista de su promoción clásica', async () => {
+    const { definicionV2DePrueba, punteroA } = jest.requireActual<typeof import('@tests/__helpers__/planOfferFixtures')>(
+      '@tests/__helpers__/planOfferFixtures',
+    )
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('ver_v4', 4, definicionV2DePrueba()) as never)
     const porId = (publicationId: string, planId: string) =>
       row(publicationId, `PLAN:${planId}`, { kind: 'PLAN', planId, usuarios: null, terms: terms(1158.84) })
-    prismaMock.$queryRaw.mockResolvedValueOnce([porId('pub_pro_v2', 'PRO'), porId('pub_basico', 'BASICO_2')]).mockResolvedValueOnce([])
-    const { best } = await bestOffersByProduct({ id: 'org', createdAt: orgCreatedAt }, new Date(now))
-    expect(best.get('PLAN:PRO')).toMatchObject({ kind: 'PLAN', planTier: 'PRO', price: 1158.84 })
-    expect(best.get('PLAN:BASICO_2')).toMatchObject({ kind: 'PLAN', planTier: null })
+    prismaMock.$queryRaw
+      .mockReset()
+      // La mejor por producto: el SQL ya no trae las listas por su id (sólo la promoción clásica de Pro).
+      .mockResolvedValueOnce([row('pub_promo_pro', 'PLAN:PRO', { kind: 'PLAN', planTier: 'PRO', terms: terms(799) })])
+      .mockResolvedValueOnce([porId('pub_pro_v2', 'PRO'), porId('pub_basico', 'BASICO_2')])
+    const { best, list } = await bestOffersByProduct({ id: 'org', createdAt: orgCreatedAt }, new Date(now))
+    expect(best.get('PLAN:PRO')).toMatchObject({ publicationId: 'pub_promo_pro', planTier: 'PRO', price: 799, listPrice: 1158.84 })
+    expect(best.has('PLAN:BASICO_2')).toBe(false)
+    expect(list.has('PLAN:PRO')).toBe(false)
+    expect(list.has('PLAN:BASICO_2')).toBe(false)
+    // La consulta de la mejor oferta excluye todo plan por su id antes de elegir por producto (DISTINCT ON).
+    expect(textoDeLaConsulta(0)).toContain("p.definition->>'planId' IS NULL")
+    expect(textoDeLaConsulta(1)).not.toContain("'planId' IS NULL")
+    prismaMock.planOfferPointer.findUnique.mockReset()
   })
 
   describe('A7: con una v2 vigente, el catálogo lee el mismo estado de venta que la compra', () => {
@@ -300,6 +321,8 @@ describe('bestOffersByProduct', () => {
       filas()
       const { best } = await bestOffersByProduct({ id: 'org', createdAt: orgCreatedAt }, new Date(now))
       expect(best.get('PLAN:PRO')).toMatchObject({ publicationId: 'pub_promo_pro' })
+      // r2 #1: con la v1, la consulta de siempre (no quita los planes por su id).
+      expect(textoDeLaConsulta(0)).not.toContain("'planId' IS NULL")
     })
   })
 })

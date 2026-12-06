@@ -63,6 +63,7 @@ const offerUnion = z.discriminatedUnion(
             .string({ errorMap })
             .regex(ID_DE_PLAN, 'El id del plan no es válido')
             .refine(id => id !== 'BASICO', 'El id BASICO está reservado')
+            .refine(id => id !== 'NONE', 'El id NONE está reservado')
             .optional(),
           usuarios: z
             .number({ errorMap })

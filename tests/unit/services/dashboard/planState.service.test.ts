@@ -473,4 +473,22 @@ describe('A7 · PlanState con una v2 vigente (lo pone quien ya leyó la oferta: 
     expect(conElPlanDeLaV2(estado, { definition: definicionDePrueba() })).toEqual(estado)
     expect(conElPlanDeLaV2(estado, null)).toEqual(estado)
   })
+
+  // Codex código r2 #4: la entrega híbrida apaga la fila clásica de Pro que reemplaza pero la conserva; el contrato de Premium es el
+  // que cobra (`origin.tier`) y es el plan del negocio, aunque `planTier` siga diciendo PRO por esa fila.
+  it('🔴 r2 #4: fila vieja de Pro apagada + contrato de Premium que cobra, con una v2 → planId PREMIUM; sin origin, el planTier', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature({ active: false, endDate: new Date(Date.now() - DAY_MS) })])
+    mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary({ status: 'canceled' }))
+    prismaMock.hybridContract.findFirst.mockResolvedValue(planContract({ planTier: 'PREMIUM' }))
+    prismaMock.hybridPaymentPeriod.findFirst.mockResolvedValue(null)
+    const estado = await getPlanState('venue_1')
+    expect(estado).toMatchObject({ planTier: 'PRO', origin: { kind: 'CONTRACT', tier: 'PREMIUM' } })
+    expect(conElPlanDeLaV2(estado, v2())).toMatchObject({ planTier: 'PRO', planId: 'PREMIUM', planName: 'Premium' })
+    // Sólo `planTier` (sin origin o con origin sin tier): ese.
+    expect(conElPlanDeLaV2({ ...estado, origin: undefined }, v2())).toMatchObject({ planId: 'PRO', planName: 'Pro Max' })
+    expect(conElPlanDeLaV2({ ...estado, origin: { ...estado.origin!, tier: null } }, v2())).toMatchObject({ planId: 'PRO' })
+    // Con la v1 (o sin vigente), igual que hoy.
+    expect(conElPlanDeLaV2(estado, { definition: definicionDePrueba() })).toEqual(estado)
+    expect(conElPlanDeLaV2(estado, null)).toEqual(estado)
+  })
 })

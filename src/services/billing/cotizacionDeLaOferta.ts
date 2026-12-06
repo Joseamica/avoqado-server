@@ -567,9 +567,11 @@ async function versionDelEditorParaComprar(db: Db, venueId: string): Promise<Ofe
  * - sin versión del editor no hace nada (ni lee más que el puntero; sin `tier`, `planId` ni `basico`, ni eso);
  * - con ella, el Básico → 409 `PLAN_NOT_ON_SALE` (tier `BASICO`): se cierra en el código, no pausando su lista (`codex-r5.md` #10);
  * - un `tier` fuera de venta → 409 `PLAN_NOT_ON_SALE`, salvo con una prueba vigente de ese plan (regalada o en Stripe).
- * - A7, con una v2 (`schemaVersion: 2`) vigente: el plan de la línea (su `planId`, o su `tier`) pasa por `planDisponibleParaVender`
- *   con la misma excepción de la prueba vigente (sólo PRO y PREMIUM la tienen hoy) y sin liga (vender un oculto con tarjeta es de
- *   E2): si no, 409 `PLAN_FUERA_DE_VENTA`. Con la v1, igual que antes con un `tier` (el `planId` no se mira); una línea con sólo `planId` y sin `tier` se rechaza con el mismo 409.
+ * - A7, con una v2 (`schemaVersion: 2`) vigente: el `tier` de la línea pasa por `planDisponibleParaVender` con la misma excepción de
+ *   la prueba vigente y sin liga (vender un oculto con tarjeta es de E2): si no, 409 `PLAN_FUERA_DE_VENTA`.
+ * - Una línea con `planId` (un plan por su id) → 409 `PLAN_FUERA_DE_VENTA` con cualquier versión del editor, en cualquier estado del
+ *   plan (Codex código r2 #1): en el bloque A la compra híbrida no vende planes de la v2, porque su contrato todavía no guarda el plan
+ *   ni su tope de usuarios (lo hace E2). Con la v1 en forma del editor ya se cerraba igual.
  *
  * Con `db` = la `tx` del candado, todo se lee ahí. Lo ya aceptado, reservado o cobrado no pasa por aquí.
  */
@@ -583,22 +585,17 @@ export async function exigirCompraNuevaPermitida(
   const vigente = await versionDelEditorParaComprar(db, venueId)
   if (!vigente) return
   if (basico) throw planFueraDeVenta('BASICO', 'Básico')
+  // Codex código r2 #1: la entrega guardaría el contrato sin plan (`planTier: null`) y el negocio pagaría un plan con el tope de
+  // usuarios de Gratis. Lo abre E2 (`planesLibresListos.ts`).
+  if (planId) throw planNoDisponible(planId)
+  if (!tier) return
   if (vigente.definition.schemaVersion === 2) {
-    const id = (planId ?? tier) as string
-    if (planDisponibleParaVender(vigente, id).ok) return
-    const clasico = id === 'PRO' || id === 'PREMIUM' ? id : null
-    if (clasico) {
-      const fila = await leerFilaDelPlan(venueId, db)
-      const ahoraMs = Date.now()
-      const conPruebaVigente = esPruebaRegaladaVigente(fila, clasico, ahoraMs) || esPruebaDeStripeVigente(fila, clasico, ahoraMs)
-      if (planDisponibleParaVender(vigente, id, undefined, { conPruebaVigente }).ok) return
-    }
-    throw planNoDisponible(id)
-  }
-  // Con la v1, una línea con sólo `planId` (sin `tier`) no se sabe revisar: se cierra, como un plan fuera de venta.
-  if (!tier) {
-    if (planId) throw planNoDisponible(planId)
-    return
+    if (planDisponibleParaVender(vigente, tier).ok) return
+    const fila = await leerFilaDelPlan(venueId, db)
+    const ahoraMs = Date.now()
+    const conPruebaVigente = esPruebaRegaladaVigente(fila, tier, ahoraMs) || esPruebaDeStripeVigente(fila, tier, ahoraMs)
+    if (planDisponibleParaVender(vigente, tier, undefined, { conPruebaVigente }).ok) return
+    throw planNoDisponible(tier)
   }
   const plan = planDeLaOferta(vigente.definition, tier)
   if (plan.estado === 'EN_VENTA') return

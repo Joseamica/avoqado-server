@@ -74,6 +74,8 @@ import { publicarVersion } from '@/services/billing/planOfferPublisher'
 import { ofertaDeRespaldo } from '@/services/billing/planOffer'
 import { __resetInterruptorPlanesParaPruebas } from '@/services/billing/interruptorPlanesEditables'
 import { bestOffersByProduct } from '@/services/launchCampaigns/hybridBestOffer'
+import { getPublicHybridOffer, listPublicHybridOffers } from '@/services/launchCampaigns/hybridCampaign.service'
+import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
 import { entradaV2Valida } from '@tests/__helpers__/planOfferFixtures'
 import type { PlanOfferInputV2 } from '@/services/billing/problemasDeLaOfertaV2'
 
@@ -113,6 +115,61 @@ const conEstado = (id: string, estado: 'EN_VENTA' | 'OCULTO' | 'RETIRADO'): Plan
 }
 const listaDe = (key: string) => prisma.hybridCampaign.findFirstOrThrow({ where: { purpose: 'LIST', listProductKey: key } })
 const elCatalogo = () => bestOffersByProduct({ id: `org_a6_${stamp}`, createdAt: new Date() }, new Date(Date.now() + 1000))
+const promocionesCreadas: string[] = []
+/** Una promoción clásica de Pro (`planTier`), a la mitad del precio de la lista de Pro que la v2 publicó, vigente y listada. */
+const promocionClasicaDePro = async () => {
+  const lista = await listaDe('PLAN:PRO')
+  const listPrice = (
+    (await prisma.hybridOfferPublication.findUniqueOrThrow({ where: { id: lista.currentPublicationId! } })).definition as any
+  ).terms.price as number
+  const compilada = compileHybridPublication({
+    schemaVersion: 1,
+    kind: 'PLAN',
+    planTier: 'PRO',
+    terms: {
+      currency: 'MXN',
+      interval: 'MONTHLY',
+      price: Math.round(listPrice * 50) / 100,
+      taxIncluded: true,
+      promotionCycles: 3,
+      renewal: { kind: 'SAME_PRICE' },
+    },
+  })
+  const name = `Promo Pro ${stamp}`
+  const slug = `promo-pro-${stamp.toLowerCase()}`
+  const campana = await prisma.hybridCampaign.create({
+    data: {
+      code: `PROMO_PRO_${stamp}`.slice(0, 32),
+      slug,
+      name,
+      draftDefinition: compilada.definition as never,
+      status: 'ACTIVE',
+      purpose: 'PROMOTION',
+      startsAt: new Date(Date.now() - 60_000),
+      endsAt: new Date(Date.now() + 86_400_000),
+      capacity: 10,
+      audience: 'ALL',
+      listed: true,
+      createdById: staffId,
+    },
+  })
+  promocionesCreadas.push(campana.id)
+  const publicacion = await prisma.hybridOfferPublication.create({
+    data: {
+      campaignId: campana.id,
+      version: 1,
+      name,
+      definition: compilada.definition as never,
+      definitionHash: compilada.definitionHash,
+      includedFeatureCodes: compilada.includedFeatureCodes,
+      stripeProductId: `prod_a6_promo_${stamp}`,
+      stripePriceId: `price_a6_promo_${stamp}`,
+      createdById: staffId,
+    },
+  })
+  await prisma.hybridCampaign.update({ where: { id: campana.id }, data: { currentPublicationId: publicacion.id } })
+  return { publicationId: publicacion.id, listPrice, name, slug }
+}
 
 beforeAll(async () => {
   if (!/test|hybrid/i.test(new URL(process.env.TEST_DATABASE_URL!).pathname)) throw new Error('Disposable DB required')
@@ -198,6 +255,9 @@ afterAll(async () => {
         pendingPublicationId: null,
       },
     })
+  // La promoción de esta suite tampoco se puede borrar (su publicación no): se termina y se saca de «Ver ofertas».
+  if (promocionesCreadas.length)
+    await prisma.hybridCampaign.updateMany({ where: { id: { in: promocionesCreadas } }, data: { status: 'ENDED', listed: false } })
   for (const { id, listProductKey, code, slug } of listasAparcadas)
     await prisma.hybridCampaign.update({ where: { id }, data: { listProductKey, code, slug } })
   for (const f of featuresOriginales) {
@@ -249,27 +309,44 @@ describe('Planes libres A6: publicar una v2 contra Postgres real', () => {
     expect(anualDePro.definition).toMatchObject({ kind: 'PLAN', planId: 'PRO', terms: { interval: 'YEARLY' } })
   })
 
-  it('ocultar Pro lo saca del catálogo en el mismo movimiento; volverlo a la venta lo regresa', async () => {
-    const antes = await elCatalogo()
-    expect(antes.list.has('PLAN:PRO')).toBe(true)
-    expect(antes.best.get('PLAN:PRO')).toMatchObject({ kind: 'PLAN', planTier: 'PRO' })
+  // Codex código r2 #1 y #2: la compra híbrida no vende planes por su id en el bloque A, así que la lista de Pro que la v2 republica por
+  // su id nunca sale en el catálogo (antes, A6, salía como Pro). Una promoción clásica de Pro sí sale mientras Pro esté EN_VENTA, con el
+  // precio de esa lista como precio de lista; con Pro oculto se va del catálogo, de «Ver ofertas» (el total lo dice) y de su ficha.
+  it('ocultar Pro lo saca del catálogo y de «Ver ofertas» en el mismo movimiento; volverlo a la venta lo regresa', async () => {
+    const promo = await promocionClasicaDePro()
+    const ventaHibridaAntes = process.env.HYBRID_BILLING_ENABLED
+    process.env.HYBRID_BILLING_ENABLED = 'true'
+    try {
+      const verOfertas = () => listPublicHybridOffers({ q: promo.name })
+      const antes = await elCatalogo()
+      expect(antes.list.has('PLAN:PRO')).toBe(false)
+      expect(antes.best.get('PLAN:PRO')).toMatchObject({ publicationId: promo.publicationId, planTier: 'PRO', listPrice: promo.listPrice })
+      expect(await verOfertas()).toMatchObject({ total: 1, items: [{ id: promo.publicationId, purchaseAvailable: true }] })
+      expect((await getPublicHybridOffer(promo.slug)).purchaseAvailable).toBe(true)
 
-    await publicar(conEstado('PRO', 'OCULTO'))
-    expect((await listaDe('PLAN:PRO')).listed).toBe(false)
-    expect((await listaDe('PLAN:PRO:YEARLY')).listed).toBe(false)
-    expect((await listaDe('PLAN:PREMIUM')).listed).toBe(true)
-    const oculto = await elCatalogo()
-    expect(oculto.list.has('PLAN:PRO')).toBe(false)
-    expect(oculto.best.has('PLAN:PRO')).toBe(false)
-    expect(oculto.list.has('PLAN:PREMIUM')).toBe(true)
-    // La liga del plan oculto la genera el servidor.
-    const version = await prisma.planOfferVersion.findFirstOrThrow({ where: { status: 'PUBLISHED' }, orderBy: { number: 'desc' } })
-    expect((version.definition as any).planes.find((p: any) => p.id === 'PRO').ligaToken).toMatch(/^[A-Za-z0-9_-]{22}$/)
+      await publicar(conEstado('PRO', 'OCULTO'))
+      expect((await listaDe('PLAN:PRO')).listed).toBe(false)
+      expect((await listaDe('PLAN:PRO:YEARLY')).listed).toBe(false)
+      expect((await listaDe('PLAN:PREMIUM')).listed).toBe(true)
+      const oculto = await elCatalogo()
+      expect(oculto.list.has('PLAN:PRO')).toBe(false)
+      expect(oculto.best.has('PLAN:PRO')).toBe(false)
+      expect(oculto.list.has('PLAN:PREMIUM')).toBe(false)
+      expect(await verOfertas()).toMatchObject({ total: 0, items: [] })
+      expect((await getPublicHybridOffer(promo.slug)).purchaseAvailable).toBe(false)
+      // La liga del plan oculto la genera el servidor.
+      const version = await prisma.planOfferVersion.findFirstOrThrow({ where: { status: 'PUBLISHED' }, orderBy: { number: 'desc' } })
+      expect((version.definition as any).planes.find((p: any) => p.id === 'PRO').ligaToken).toMatch(/^[A-Za-z0-9_-]{22}$/)
 
-    await publicar(entradaV2Valida())
-    expect((await listaDe('PLAN:PRO')).listed).toBe(true)
-    const deVuelta = await elCatalogo()
-    expect(deVuelta.list.has('PLAN:PRO')).toBe(true)
-    expect(deVuelta.best.has('PLAN:PRO')).toBe(true)
+      await publicar(entradaV2Valida())
+      expect((await listaDe('PLAN:PRO')).listed).toBe(true)
+      const deVuelta = await elCatalogo()
+      expect(deVuelta.list.has('PLAN:PRO')).toBe(false)
+      expect(deVuelta.best.get('PLAN:PRO')).toMatchObject({ publicationId: promo.publicationId })
+      expect(await verOfertas()).toMatchObject({ total: 1 })
+    } finally {
+      if (ventaHibridaAntes === undefined) delete process.env.HYBRID_BILLING_ENABLED
+      else process.env.HYBRID_BILLING_ENABLED = ventaHibridaAntes
+    }
   })
 })
