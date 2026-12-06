@@ -89,9 +89,23 @@ import {
 } from '../shared/usoDelDescuento'
 import { anotarEnvioEnTx, envioYaHechoEnTx, firmaDelManual, type DescuentoManualDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
-import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
+import {
+  aCentavos,
+  capacidadRestante,
+  comoJson,
+  esFilaDeValeV7,
+  nuevoRepartoDeCuenta,
+  nuevoRepartoDirigido,
+  porcentajeEnCentavos,
+} from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
-import { conservarDescuentoHistorico, revertirDescuentoDelRenglon, sincronizarRepartos } from '../shared/repartoDescuentoTx'
+import {
+  conservarDescuentoHistorico,
+  filasDeLaOrden,
+  renglonesParaReparto,
+  revertirDescuentoDelRenglon,
+  sincronizarRepartos,
+} from '../shared/repartoDescuentoTx'
 import { applyPromotionToOrder, type PromotionSelection } from '../promotions/promotion.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
@@ -3629,6 +3643,14 @@ export async function applyOrderDiscountInTransaction(
 
   const subtotal = Number(order.subtotal)
   const value = Number(discount.value)
+  // D13: el monto mínimo de compra del catálogo vale en Mesas para todos los tipos, como en el servicio común. Lo que reproduce la
+  // cola sin red ya pasó frente al cliente y no se rechaza (misma regla que `validateDiscountActive` con `enLaCola`).
+  if (!opciones.enLaCola && discount.minPurchaseAmount != null && aCentavos(subtotal) < aCentavos(discount.minPurchaseAmount)) {
+    throw new BadRequestError(
+      `El descuento "${discount.name}" requiere una compra mínima de $${Number(discount.minPurchaseAmount).toFixed(2)}`,
+      'DESCUENTO_COMPRA_MINIMA',
+    )
+  }
 
   // 🔴 MONEY: sólo se puede descontar lo que TODAVÍA no está descontado.
   //
@@ -3675,6 +3697,20 @@ export async function applyOrderDiscountInTransaction(
 
   // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
+  // D13: la cortesía de cuenta regala los renglones que HAY al aplicarla (como «Cortesía en la cuenta» de Square y el camino común, que
+  // fija su base). Una fila de CUENTA sin destinos conservaba su importe y regalaba la ronda que llegara después de anular un platillo;
+  // una DIRIGIDA a sus renglones se recorta por su parte guardada al anular uno (`recorteDeFila`) y no toca los nuevos.
+  let amountFinal = amount
+  let repartoDeLaFila = nuevoRepartoDeCuenta({ conPromociones: true, tope })
+  let aplicadaA: string[] | undefined
+  if (discount.type === 'COMP') {
+    const capacidad = capacidadRestante(await renglonesParaReparto(tx, orderId), await filasDeLaOrden(tx, orderId))
+    const pesos = Object.fromEntries([...capacidad].filter(([, c]) => c > 0).map(([id, c]) => [id, c / 100] as const))
+    const disponible = [...capacidad.values()].reduce((sum, c) => sum + Math.max(0, c), 0) / 100
+    amountFinal = Math.min(amount, disponible)
+    repartoDeLaFila = nuevoRepartoDirigido(amountFinal, pesos, { espejo: false })
+    aplicadaA = Object.keys(pesos)
+  }
   const row = await tx.orderDiscount.create({
     data: {
       orderId,
@@ -3684,12 +3720,13 @@ export async function applyOrderDiscountInTransaction(
       type: discount.type,
       name: discount.name,
       value: discount.value,
-      amount,
+      amount: amountFinal,
       // D13: igual que el servicio común (`filaDeDescuentoDeCatalogoEnCuenta`): la cortesía queda marcada para reportes y avisos.
       isComp: discount.type === 'COMP',
       compReason: discount.type === 'COMP' ? discount.compReason || discount.name : null,
       // Su recálculo, en esta misma tx, la sincroniza (y la vuelve regla de recálculo) respetando el tope.
-      reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: true, tope })),
+      reparto: comoJson(repartoDeLaFila),
+      ...(aplicadaA ? { appliedToItemIds: aplicadaA } : {}),
       appliedById: aplico,
       ...(aprobo ? { authorizedById: aprobo } : {}),
       ...motivo,
