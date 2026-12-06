@@ -427,21 +427,39 @@ const RECETAS_POR_PAGINA = 200
  * irían después del insumo, al revés que editar un insumo en el panel. Cada receta usa `recalculateRecipeCost`, con sus propios
  * candados. Lo ya vendido no se toca. Una receta que falla se registra y no frena a las demás.
  */
+/** Esperas entre intentos: un fallo pasajero (bloqueo mutuo, conexión) no deja la receta con el costo viejo (Codex r3 #10). */
+const ESPERAS_ENTRE_INTENTOS_MS = [200, 1000]
+
+async function conReintentos<T>(hacer: () => Promise<T>): Promise<T> {
+  for (let intento = 0; ; intento++) {
+    try {
+      return await hacer()
+    } catch (error) {
+      const espera = ESPERAS_ENTRE_INTENTOS_MS[intento]
+      if (espera === undefined) throw error
+      await new Promise(resolve => setTimeout(resolve, espera))
+    }
+  }
+}
+
 export async function recalcularRecetasDeInsumos(venueId: string, rawMaterialIds: readonly string[]): Promise<void> {
   const ids = [...new Set(rawMaterialIds)]
   if (ids.length === 0) return
   let cursor: string | undefined
   do {
-    const pagina = await prisma.recipe.findMany({
-      where: { product: { venueId }, lines: { some: { rawMaterialId: { in: ids } } } },
-      select: { id: true },
-      orderBy: { id: 'asc' },
-      take: RECETAS_POR_PAGINA,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    })
+    const desde = cursor
+    const pagina = await conReintentos(() =>
+      prisma.recipe.findMany({
+        where: { product: { venueId }, lines: { some: { rawMaterialId: { in: ids } } } },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+        take: RECETAS_POR_PAGINA,
+        ...(desde ? { cursor: { id: desde }, skip: 1 } : {}),
+      }),
+    )
     for (const { id } of pagina) {
       try {
-        await recalculateRecipeCost(id)
+        await conReintentos(() => recalculateRecipeCost(id))
       } catch (error) {
         logger.error(`No se pudo recalcular el costo de la receta ${id} tras una entrada de insumos`, { venueId, error })
       }

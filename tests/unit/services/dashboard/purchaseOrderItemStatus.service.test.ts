@@ -370,6 +370,37 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
     })
 
+    it('💰 con presentación, el kardex de la corrección vale por kilo, no por caja: 1 caja de 12 kg a $360 dañada = −$360 (Codex r3 #8)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityOrdered: new Decimal(1),
+          quantityReceived: new Decimal(1),
+          unitPrice: new Decimal(360),
+          presentationName: 'caja',
+          presentationFactor: new Decimal(12),
+          rawMaterial: { id: RM_ID, name: 'Piña', unit: 'KILOGRAM', currentStock: new Decimal(12), perishable: false, shelfLifeDays: null },
+          batches: [
+            {
+              id: 'batch-caja',
+              initialQuantity: new Decimal(12),
+              remainingQuantity: new Decimal(12),
+              receivedDate: new Date('2026-05-10'),
+              status: BatchStatus.ACTIVE,
+              unit: 'KILOGRAM',
+              depletedAt: null,
+            },
+          ],
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any)
+
+      const movement = mockedPrisma.rawMaterialMovement.create.mock.calls[0][0].data
+      expect(movement.quantity.toString()).toBe('-12')
+      expect(movement.costImpact.toString()).toBe('-360') // antes −$4,320: $360 × 12 kg
+    })
+
     it('uses RETURN movement type when going to NOT_PROCESSED', async () => {
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
         makeItem({

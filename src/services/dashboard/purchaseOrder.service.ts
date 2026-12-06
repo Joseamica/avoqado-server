@@ -2172,10 +2172,17 @@ export async function applyItemReceiveStatusInTx(
         unit: rawMaterial.unit,
         previousStock,
         newStock,
-        // Approximate cost impact using PO unitPrice converted to RM unit
-        costImpact: item.unitPrice.mul(
-          item.unit === rawMaterial.unit ? deltaInRmUnit : new Decimal(convertUnit(deltaInRmUnit.toNumber(), rawMaterial.unit, item.unit)),
-        ),
+        // El precio de la orden por unidad del insumo, como la entrada: con presentación el precio es POR CAJA y sin dividir entre el
+        // factor el Historial mostraba $360 el kilo (Codex r3 #8). Sin factor positivo, la aproximación de antes.
+        costImpact: (() => {
+          const porUnidad = costoDeCompraPorUnidadDelInsumo(item, rawMaterial.unit)
+          if (porUnidad) return porUnidad.mul(deltaInRmUnit)
+          return item.unitPrice.mul(
+            item.unit === rawMaterial.unit
+              ? deltaInRmUnit
+              : new Decimal(convertUnit(deltaInRmUnit.toNumber(), rawMaterial.unit, item.unit)),
+          )
+        })(),
         reason: `${reasonByStatus[newReceiveStatus] ?? 'Ajuste de recepción'} — Orden ${item.purchaseOrder.orderNumber} (${rawMaterial.name})`,
         reference: item.purchaseOrder.id,
         createdBy: staffId,

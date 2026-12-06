@@ -46,16 +46,44 @@ describe('recalcular las recetas de los insumos cuyo costo cambió (hz:a66e7173:
     expect(recalcular).toHaveBeenCalledTimes(203)
   })
 
-  it('una receta que no se puede recalcular no frena a las demás', async () => {
-    findMany.mockResolvedValueOnce([{ id: 'r1' }, { id: 'r2' }])
-    recalcular.mockRejectedValueOnce(new Error('ingrediente de otra sucursal'))
-    await expect(recalcularRecetasDeInsumos('venue-1', ['rm-1'])).resolves.toBeUndefined()
-    expect(recalcular).toHaveBeenCalledTimes(2)
-  })
+  describe('fallos (Codex r3 #10)', () => {
+    beforeEach(() => jest.useFakeTimers())
+    afterEach(() => jest.useRealTimers())
 
-  it('la versión sin esperar nunca lanza, aunque la base falle', async () => {
-    findMany.mockRejectedValueOnce(new Error('se cayó la base'))
-    expect(() => recalcularRecetasDeInsumosSinEsperar('venue-1', ['rm-1'])).not.toThrow()
-    await new Promise(r => setImmediate(r))
+    it('un fallo pasajero de una receta se reintenta y la receta sí queda al día', async () => {
+      findMany.mockResolvedValueOnce([{ id: 'r1' }, { id: 'r2' }])
+      recalcular.mockRejectedValueOnce(new Error('deadlock detected'))
+      const hecho = recalcularRecetasDeInsumos('venue-1', ['rm-1'])
+      await jest.advanceTimersByTimeAsync(1500)
+      await expect(hecho).resolves.toBeUndefined()
+      expect(recalcular.mock.calls.map(c => c[0])).toEqual(['r1', 'r1', 'r2'])
+    })
+
+    it('un fallo pasajero al leer la página se reintenta y no abandona las recetas', async () => {
+      findMany.mockRejectedValueOnce(new Error('Connection terminated')).mockResolvedValueOnce([{ id: 'r1' }])
+      const hecho = recalcularRecetasDeInsumos('venue-1', ['rm-1'])
+      await jest.advanceTimersByTimeAsync(1500)
+      await hecho
+      expect(recalcular.mock.calls.map(c => c[0])).toEqual(['r1'])
+    })
+
+    it('una receta que falla siempre se intenta 3 veces y no frena a las demás', async () => {
+      findMany.mockResolvedValueOnce([{ id: 'r1' }, { id: 'r2' }])
+      recalcular.mockImplementation(async (id: string) => {
+        if (id === 'r1') throw new Error('ingrediente de otra sucursal')
+        return {}
+      })
+      const hecho = recalcularRecetasDeInsumos('venue-1', ['rm-1'])
+      await jest.advanceTimersByTimeAsync(1500)
+      await expect(hecho).resolves.toBeUndefined()
+      expect(recalcular.mock.calls.map(c => c[0])).toEqual(['r1', 'r1', 'r1', 'r2'])
+    })
+
+    it('la versión sin esperar nunca lanza, aunque la base falle siempre', async () => {
+      findMany.mockRejectedValue(new Error('se cayó la base'))
+      expect(() => recalcularRecetasDeInsumosSinEsperar('venue-1', ['rm-1'])).not.toThrow()
+      await jest.advanceTimersByTimeAsync(1500)
+      expect(findMany).toHaveBeenCalledTimes(3)
+    })
   })
 })

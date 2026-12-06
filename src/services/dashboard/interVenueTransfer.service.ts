@@ -633,7 +633,9 @@ export async function receiveInterVenueTransfer(
         inputIds.add(receivedItem.itemId)
         const item = transfer.items.find(candidate => candidate.id === receivedItem.itemId)
         if (!item) throw new AppError('La recepción contiene un insumo ajeno al traslado', 400)
-        const quantity = new Decimal(receivedItem.quantity)
+        // La existencia se guarda con 3 decimales: lo recibido se mide igual, o el costo promediaría algo que no entró (Codex r3 #6).
+        const quantity = new Decimal(receivedItem.quantity).toDecimalPlaces(3)
+        if (!quantity.greaterThan(0)) throw new AppError('La cantidad recibida debe ser de al menos 0.001', 400)
         const resolvedInTransit = item.varianceLines
           .filter(line => line.reason !== InterVenueTransferVarianceReason.NOT_DISPATCHED)
           .reduce((sum, line) => sum.add(line.quantity), new Decimal(0))
@@ -643,12 +645,15 @@ export async function receiveInterVenueTransfer(
         let stock = previousMaterialStock
         // D14: el valor de lo recibido que QUEDÓ disponible (lo que pagó la deuda de un saldo negativo ya salió en una venta).
         let valorQueQueda = new Decimal(0)
+        // Lo que queda disponible de lotes a $0 (regalo del proveedor): suma existencia pero no entra al promedio, como la compra a $0.
+        let sinCostoQueQueda = new Decimal(0)
         let latestCostPerUnit = new Decimal(destinationRawMaterial.costPerUnit)
 
         for (const receiptLine of receiptLines) {
           const allocation = item.allocations.find(candidate => candidate.id === receiptLine.allocationId)!
           const previousStock = stock
-          latestCostPerUnit = allocation.costPerUnit
+          const loteConCosto = new Decimal(allocation.costPerUnit).greaterThan(0)
+          if (loteConCosto) latestCostPerUnit = allocation.costPerUnit
           let destinationBatchId = allocation.destinationBatchId
           // Lote destino RETENIDO o CADUCADO (hz:a66e7173:D2): lo recibido se queda con él, fuera de la venta.
           let fueraDeLaVenta: { batchNumber: string; estado: 'retenido' | 'caducado' } | null = null
@@ -679,6 +684,7 @@ export async function receiveInterVenueTransfer(
             // es el saldo bajo el candado de `lockRawMaterial`, antes de esta línea; el saldo se sube al final como siempre.
             const { quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, receiptLine.quantity)
             valorQueQueda = valorQueQueda.add(quedaEnLote.mul(allocation.costPerUnit))
+            if (!loteConCosto) sinCostoQueQueda = sinCostoQueQueda.add(quedaEnLote)
             if (destinationBatchId) {
               await tx.stockBatch.update({
                 where: { id: destinationBatchId },
@@ -759,18 +765,21 @@ export async function receiveInterVenueTransfer(
         // El costo del insumo es el promedio de lo que hay, con la MISMA regla que la compra recibida (hz:a66e7173:D10): parte del
         // costo vigente (`costPerUnit`, el que leen las recetas), nunca del `avgCostPerUnit` guardado, y va a los dos campos. Sin
         // nada disponible y sin deuda (todo entró a un lote retenido, D2), el costo de lo que acaba de llegar (Codex r1 y r2 de D2).
+        // Lo de lotes a $0 se queda fuera del saldo del promedio (toma el costo que resulte, como la compra a $0; Codex r3 #2).
         const costo = costoPromedioAlEntrar(
           previousMaterialStock,
           destinationRawMaterial.costPerUnit,
           valorQueQueda,
-          stock,
+          stock.sub(sinCostoQueQueda),
           latestCostPerUnit,
         ).toDecimalPlaces(4)
+        // Un costo que en 4 decimales es 0 no se guarda: sólo sube la existencia.
+        const conCosto = costo.greaterThan(0)
         await tx.rawMaterial.update({
           where: { id: item.destinationRawMaterialId },
-          data: { currentStock: stock, costPerUnit: costo, avgCostPerUnit: costo },
+          data: conCosto ? { currentStock: stock, costPerUnit: costo, avgCostPerUnit: costo } : { currentStock: stock },
         })
-        insumosConCostoNuevo.add(item.destinationRawMaterialId)
+        if (conCosto) insumosConCostoNuevo.add(item.destinationRawMaterialId)
         item.quantityReceived = new Decimal(item.quantityReceived).add(quantity)
         assertTransferQuantities({
           requested: item.quantityRequested,
