@@ -6,8 +6,8 @@
  */
 
 import prisma from '../../utils/prismaClient'
-import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
-import { anotarRecepcionEnTx, firmaDeLaRecepcion, recepcionYaHechaEnTx } from '../shared/llaveDeLaRecepcion'
+import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { anotarRecepcionEnTx, firmaDeLaRecepcion, ordenCambio, recepcionYaHechaEnTx } from '../shared/llaveDeLaRecepcion'
 import { logAction, type LogActionParams } from '../dashboard/activity-log.service'
 import { applyItemReceiveStatusInTx, updatePurchaseOrderStatusBasedOnItems } from '../dashboard/purchaseOrder.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
@@ -433,7 +433,7 @@ export async function receiveStock(
     throw new BadRequestError('La cantidad recibida lleva a lo más 3 decimales.')
   }
   const firma = llave ? firmaDeLaRecepcion(items) : ''
-  const { asientos, insumos, yaRegistrada } = await withDeadlockRetry(
+  const { asientos, insumos, yaRegistrada, rechazada } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
       const insumos = new Set<string>()
@@ -442,7 +442,7 @@ export async function receiveStock(
       // (`Idempotency-Key`).
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${poId} AND "venueId" = ${venueId} FOR UPDATE`)
       if (llave && (await recepcionYaHechaEnTx(tx, venueId, poId, llave, firma))) {
-        return { asientos, insumos, yaRegistrada: true }
+        return { asientos, insumos, yaRegistrada: true, rechazada: false }
       }
       // Lo recibido de cada renglón se lee bajo el candado. Con número de envío, un renglón que ya no es de la orden detiene todo (sin
       // constancia). Y si otra recepción movió un renglón desde la lectura de arriba, «La orden cambió» (hz:b269897f:D1): el SERVIDOR
@@ -460,7 +460,13 @@ export async function receiveStock(
         (llave && enviados.some(id => !bajoCandado.has(id) || !po.items.some(i => i.id === id))) ||
         po.items.some(i => bajoCandado.has(i.id) && !bajoCandado.get(i.id)!.equals(i.quantityReceived))
       ) {
-        throw new ConflictError('La orden cambió. Vuelve a abrirla.', 'RECEIVE_ORDER_CHANGED')
+        // Con número, el rechazo se guarda con él aquí mismo, bajo el candado y antes de escribir nada (Codex r2 #1, dirección A): una
+        // copia atrasada de ese número recibe el mismo 409 en vez de entrar después de que el panel soltó el número y guardó con otro.
+        // Bajo el candado, ninguna otra copia se cuela entre el rechazo y su constancia. Si guardarlo falla, falla la transacción y sale
+        // 500: el panel conserva el número y repite.
+        if (!llave) throw ordenCambio()
+        await anotarRecepcionEnTx(tx, venueId, poId, llave, firma, true)
+        return { asientos, insumos, yaRegistrada: false, rechazada: true }
       }
       // El renglón repetido se rechaza DESPUÉS de la constancia: si el número ya entró, su firma es otra y contesta 409 (r3 #2).
       if (repetido) throw new BadRequestError('Un renglón viene repetido en la recepción. Vuelve a abrir la orden.')
@@ -517,10 +523,11 @@ export async function receiveStock(
           await anotarRecepcionEnTx(tx, venueId, poId, llave, firma)
         }
       }
-      return { asientos, insumos, yaRegistrada: false }
+      return { asientos, insumos, yaRegistrada: false, rechazada: false }
     },
     { etiqueta: 'receiveStock' },
   )
+  if (rechazada) throw ordenCambio()
   if (yaRegistrada) return { ...(await getPurchaseOrder(poId, venueId)), recepcionYaRegistrada: true }
   asientos.forEach(asiento => void logAction(asiento))
   // Las recetas de los insumos cuyo costo movió la recepción, después del commit (hz:a66e7173:D10).

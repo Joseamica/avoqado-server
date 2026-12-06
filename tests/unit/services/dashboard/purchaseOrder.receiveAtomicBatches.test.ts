@@ -111,6 +111,29 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
     expect(candado).toBeLessThan(relectura)
   })
 
+  it('🔴 con número, si no se puede guardar el rechazo, el error sale tal cual (500) y no un 409 (hz:b269897f:D1, r2 #1)', async () => {
+    const create = jest.fn().mockRejectedValue(new Error('la base no contestó'))
+    prismaMock.venue.findUnique.mockResolvedValue({ organizationId: 'org-1' })
+    prismaMock.idempotencyRequest = { findUnique: jest.fn().mockResolvedValue(null), create }
+    prismaMock.purchaseOrderItem.findMany.mockResolvedValue([{ id: 'poi-1', quantityReceived: new Decimal(480) }] as any)
+    try {
+      const error = await receivePurchaseOrder(
+        VENUE_ID,
+        PO_ID,
+        { receivedDate: '2026-08-13', items: [{ purchaseOrderItemId: 'poi-1', quantityReceived: 50 }] } as any,
+        STAFF_ID,
+        'k1',
+      ).catch(e => e)
+
+      expect(create).toHaveBeenCalled()
+      expect(error).toMatchObject({ message: 'la base no contestó' })
+      expect(error.statusCode).toBeUndefined()
+      expect(crearLoteEnTx).not.toHaveBeenCalled()
+    } finally {
+      delete prismaMock.idempotencyRequest
+    }
+  })
+
   it('🔴 calcula el estado de la orden DENTRO de la transacción, con la orden bloqueada (Codex r4 #2, hz:a66e7173:D1)', async () => {
     // Después del commit, un «Dañado» guardado en medio quedaba pisado por un estado calculado con una lectura vieja.
     let dentroDeLaTx = false

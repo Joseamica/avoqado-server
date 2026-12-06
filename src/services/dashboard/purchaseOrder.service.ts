@@ -9,7 +9,7 @@ import {
   Unit,
 } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import AppError, { ConflictError } from '../../errors/AppError'
+import AppError from '../../errors/AppError'
 import {
   CreatePurchaseOrderDto,
   UpdatePurchaseOrderDto,
@@ -37,7 +37,7 @@ import PDFDocument from 'pdfkit'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { anotarRecepcionEnTx, firmaDeLaRecepcion, recepcionYaHechaEnTx } from '../shared/llaveDeLaRecepcion'
+import { anotarRecepcionEnTx, firmaDeLaRecepcion, ordenCambio, recepcionYaHechaEnTx } from '../shared/llaveDeLaRecepcion'
 
 /**
  * Un renglón de orden de compra apunta a UN insumo de cocina O a UN producto de
@@ -1166,8 +1166,12 @@ export async function receivePurchaseOrder(
       })
       if (
         validatedItems.some(v => !bajoCandado.some(f => f.id === v.orderItem.id && f.quantityReceived.equals(v.orderItem.quantityReceived)))
-      )
-        throw new ConflictError('La orden cambió. Vuelve a abrirla.', 'RECEIVE_ORDER_CHANGED')
+      ) {
+        // Con número, el rechazo queda guardado con él, bajo el candado, igual que en la tablet (Codex r2 #1, dirección A).
+        if (!llave) throw ordenCambio()
+        await anotarRecepcionEnTx(tx, venueId, purchaseOrderId, llave, firma, true)
+        return 'rechazada' as const
+      }
       // El estado se revisa otra vez con la orden bloqueada, con o sin factura: «No recibido» pudo cancelarla en medio.
       const current = await tx.purchaseOrder.findFirst({
         where: { id: purchaseOrderId, venueId },
@@ -1329,6 +1333,7 @@ export async function receivePurchaseOrder(
         },
       },
     })
+  if (createdBatches === 'rechazada') throw ordenCambio()
   if (!createdBatches) return { ...(await leerOrden()), recepcionYaRegistrada: true } as any
 
   // Las recetas de los insumos cuyo costo se movió, después del commit (hz:a66e7173:D10).

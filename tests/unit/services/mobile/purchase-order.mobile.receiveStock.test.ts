@@ -226,6 +226,23 @@ describe('receiveStock (mobile) — invariante FIFO y conversión de unidades', 
     expect(mockedPrisma.purchaseOrder.update).not.toHaveBeenCalled()
   })
 
+  it('🔴 con número, si no se puede guardar el rechazo, el error sale tal cual (500) y no un 409: el panel conserva el número (hz:b269897f:D1, r2 #1)', async () => {
+    const create = jest.fn().mockRejectedValue(new Error('la base no contestó'))
+    wireTransaction({
+      venue: { findUnique: jest.fn().mockResolvedValue({ organizationId: 'org-1' }) },
+      idempotencyRequest: { findUnique: jest.fn().mockResolvedValue(null), create },
+    })
+    // Bajo el candado otra recepción ya subió el renglón: «La orden cambió».
+    mockedPrisma.purchaseOrderItem.findMany.mockResolvedValue([{ id: ITEM_ID, quantityReceived: new Decimal(2) }])
+
+    const error = await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 1 }], 'staff-1', 'k1').catch(e => e)
+
+    expect(create).toHaveBeenCalled()
+    expect(error).toMatchObject({ message: 'la base no contestó' })
+    expect(error.statusCode).toBeUndefined()
+    expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+  })
+
   it('procesa la recepción dentro de una transacción (batch + stock + movimiento atómicos)', async () => {
     await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 5 }], 'staff-1')
 

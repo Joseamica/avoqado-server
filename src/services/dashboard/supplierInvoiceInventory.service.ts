@@ -11,7 +11,7 @@ import { invoicePurchaseUnit } from './invoicePurchaseUnit'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { createSupplierInTx } from './supplier.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 
 const MAX_LINES = 200
 const receiveStatuses: PurchaseOrderStatus[] = [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.CONFIRMED, PurchaseOrderStatus.SHIPPED]
@@ -157,7 +157,7 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
       throw new BadRequestError(`El costo de "${target.name}" excede la precisión del inventario. Revisa su unidad base.`)
     // Al confirmar, el costo del insumo sale de la conversión SIN redondear (hz:b269897f:D1, Codex r2 #3): 0.5 g a $600 son $1,200,000
     // el kilo aunque la revisión vea 0.001 kg. Se frena aquí, como antes de redondear, y no al confirmar.
-    if (costAmount.div(convertida).gt('999999.9999'))
+    if (costAmount.div(convertida).gt(COSTO_POR_UNIDAD_MAXIMO))
       throw new BadRequestError(`El costo de "${target.name}" excede la precisión del inventario. Revisa su unidad base.`)
     if (
       invoice.purchaseOrder &&
