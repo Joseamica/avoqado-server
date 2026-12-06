@@ -219,6 +219,8 @@ describe('registrarProduccion (hz:ddfcd1d0:D4)', () => {
       }),
     )
     expect(e.statusCode).toBe(404)
+    // Con código: el panel sólo da por «no se aplicó» un rechazo identificado (Codex código r1 #4).
+    expect(e.code).toBe('RAW_MATERIAL_NOT_FOUND')
     expect(crearLoteEnTx).not.toHaveBeenCalled()
   })
 
@@ -231,6 +233,7 @@ describe('registrarProduccion (hz:ddfcd1d0:D4)', () => {
       }),
     )
     expect(e.statusCode).toBe(400)
+    expect(e.code).toBe('PRODUCTION_COST_TOO_HIGH')
     expect(crearLoteEnTx).not.toHaveBeenCalled()
   })
 })

@@ -113,7 +113,8 @@ export async function registrarProduccion(
 
         for (const r of renglones) {
           const insumo = porId.get(r.rawMaterialId)
-          if (!insumo) throw new NotFoundError('Insumo no encontrado')
+          // Cada rechazo lleva su código: el panel sólo da por «no se aplicó» uno identificado (Codex código r1 #4).
+          if (!insumo) throw new NotFoundError('Insumo no encontrado', 'RAW_MATERIAL_NOT_FOUND')
           if (!insumo.active || insumo.deletedAt) {
             throw new ConflictError(`«${insumo.name}» está inactivo o eliminado.`, 'RAW_MATERIAL_INACTIVE')
           }
@@ -124,6 +125,8 @@ export async function registrarProduccion(
             throw new AppError(
               `La cantidad de «${insumo.name}» (${r.quantity}) vale un millón de pesos o más. Revisa si tiene ceros de más.`,
               400,
+              true,
+              'PRODUCTION_COST_TOO_HIGH',
             )
           }
         }
