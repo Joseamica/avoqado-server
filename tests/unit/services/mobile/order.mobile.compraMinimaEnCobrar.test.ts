@@ -1,0 +1,173 @@
+/**
+ * hz:a3cf9914:D19 · DINERO: en «Cobrar» de ANDROID/WINDOWS el descuento de cuenta del catálogo viaja como importe libre (`discount`)
+ * con la etiqueta `descuentoDeCatalogoId`, y el SERVIDOR nunca miraba su «Compra mínima» (sólo el camino `orderDiscountId` de la TPV,
+ * por `calculateDiscountPesos`). Ahora, en línea, la venta que no llega al mínimo se rechaza ANTES de escribir nada, con la misma base
+ * que la TPV y Mesas (D16): lo que queda de los productos tras sus rebajas de renglón y cortesías (con combos, la base con promociones).
+ * Lo que reproduce la cola sin red ya se cobró frente al cliente: no se rechaza, como el tope de usos.
+ */
+jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
+jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
+
+import { Decimal } from '@prisma/client/runtime/library'
+import { cotizarVentaDeMostrador, createOrderWithItems } from '@/services/mobile/order.mobile.service'
+import * as promotionService from '@/services/promotions/promotion.service'
+import { prismaMock } from '../../../__helpers__/setup'
+
+const ETIQUETA = 'desc-min-500'
+
+const catalogo = (extra: Record<string, unknown> = {}) => ({
+  id: ETIQUETA,
+  venueId: 'venue-1',
+  name: '10 % arriba de $500',
+  type: 'PERCENTAGE',
+  value: new Decimal(10),
+  scope: 'ORDER',
+  active: true,
+  requiresApproval: false,
+  maxDiscountAmount: null,
+  minPurchaseAmount: new Decimal(500),
+  ...extra,
+})
+
+const orden = (total: number) => ({
+  id: 'order-1',
+  orderNumber: 'ORD-1',
+  status: 'CONFIRMED',
+  paymentStatus: 'PENDING',
+  subtotal: new Decimal(total),
+  discountAmount: new Decimal(0),
+  taxAmount: new Decimal(0),
+  total: new Decimal(total),
+  createdAt: new Date('2026-12-06T10:00:00.000Z'),
+  items: [],
+})
+
+/** Una venta de «Cobrar»: importe libre en centavos y, si se pide, un renglón de cortesía de $40. */
+const venta = (pesos: number, descuentoCents: number, extra: Record<string, unknown> = {}) =>
+  ({
+    staffId: 'staff-1',
+    performedBy: 'staff-1',
+    items: [{ name: 'Otro importe', quantity: 1, unitPrice: pesos * 100 }],
+    discount: descuentoCents,
+    descuentoDeCatalogoId: ETIQUETA,
+    ...extra,
+  }) as any
+
+const conCortesiaDe40 = (pesos: number, descuentoCents: number) =>
+  venta(pesos, descuentoCents, {
+    canCompItems: true,
+    items: [
+      { name: 'Otro importe', quantity: 1, unitPrice: pesos * 100 },
+      { name: 'Galleta', quantity: 1, unitPrice: 4000, isCortesia: true, cortesiaReason: 'Cliente frecuente' },
+    ],
+  })
+
+const NO_LLEGA = { statusCode: 400, code: 'DESCUENTO_COMPRA_MINIMA' }
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  prismaMock.$transaction.mockImplementation(async (callback: any) => callback(prismaMock))
+  prismaMock.$queryRaw.mockResolvedValue([])
+  prismaMock.venue.findUnique.mockResolvedValue({ id: 'venue-1', name: 'Tienda', salesEnabled: true } as any)
+  prismaMock.staff.findUnique.mockResolvedValue({ id: 'staff-1', venueId: 'venue-1' } as any)
+  prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1', staffId: 'staff-1', venueId: 'venue-1', active: true } as any)
+  prismaMock.product.findMany.mockResolvedValue([])
+  prismaMock.modifier.findMany.mockResolvedValue([])
+  prismaMock.order.create.mockResolvedValue(orden(0) as any)
+  prismaMock.order.update.mockResolvedValue(orden(0) as any)
+  prismaMock.discount.findFirst.mockResolvedValue(catalogo() as any)
+})
+
+afterEach(() => jest.restoreAllMocks())
+
+describe('D19 · en línea, la etiqueta del catálogo respeta su compra mínima', () => {
+  it('🔴 $200 con «10 % arriba de $500»: se rechaza antes de crear la venta y dice en cuánto va', async () => {
+    await expect(createOrderWithItems('venue-1', venta(200, 2000))).rejects.toMatchObject({
+      ...NO_LLEGA,
+      message: 'El descuento "10 % arriba de $500" requiere una compra mínima de $500.00; la venta va en $200.00',
+    })
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 la base es lo que queda tras las cortesías: subtotal de $520 con una cortesía de $40 va en $480 y no llega', async () => {
+    await expect(createOrderWithItems('venue-1', conCortesiaDe40(480, 4800))).rejects.toMatchObject({
+      ...NO_LLEGA,
+      message:
+        'El descuento "10 % arriba de $500" requiere una compra mínima de $500.00; con los descuentos ya puestos, la venta va en $480.00',
+    })
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+
+  it('justo en el mínimo ($500) se crea con su rebaja', async () => {
+    await createOrderWithItems('venue-1', venta(500, 5000))
+    expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('un fijo o una cortesía de la cuenta también respetan el mínimo', async () => {
+    prismaMock.discount.findFirst.mockResolvedValue(catalogo({ type: 'FIXED_AMOUNT', value: new Decimal(50) }) as any)
+    await expect(createOrderWithItems('venue-1', venta(200, 5000))).rejects.toMatchObject(NO_LLEGA)
+    prismaMock.discount.findFirst.mockResolvedValue(catalogo({ type: 'COMP', value: new Decimal(100) }) as any)
+    await expect(createOrderWithItems('venue-1', venta(200, 20000, { canCompItems: true }))).rejects.toMatchObject(NO_LLEGA)
+  })
+
+  it('🔴 con combos la base es la de las promociones: un combo de $400 no llega; uno de $600 sí', async () => {
+    const combo = (pesos: number) =>
+      ({
+        staffId: 'staff-1',
+        performedBy: 'staff-1',
+        items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
+        discount: pesos * 10,
+        descuentoDeCatalogoId: ETIQUETA,
+      }) as any
+    jest.spyOn(promotionService, 'applyPromotionToOrder').mockResolvedValue({ orderPromotionId: 'op-1', netCents: 40000, created: true })
+    prismaMock.order.findFirst.mockResolvedValue({
+      subtotal: new Decimal(400),
+      serviceChargeAmount: new Decimal(0),
+      paidAmount: new Decimal(0),
+    })
+    await expect(createOrderWithItems('venue-1', combo(400))).rejects.toMatchObject({
+      ...NO_LLEGA,
+      message: 'El descuento "10 % arriba de $500" requiere una compra mínima de $500.00; la venta va en $400.00',
+    })
+
+    prismaMock.order.findFirst.mockResolvedValue({
+      subtotal: new Decimal(600),
+      serviceChargeAmount: new Decimal(0),
+      paidAmount: new Decimal(0),
+    })
+    await createOrderWithItems('venue-1', combo(600))
+    expect(prismaMock.order.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ discountAmount: new Decimal(60), total: new Decimal(540) }) }),
+    )
+  })
+
+  it('la cotización de la máquina de efectivo (espejo del alta) también lo rechaza', async () => {
+    await expect(cotizarVentaDeMostrador('venue-1', venta(200, 2000))).rejects.toMatchObject(NO_LLEGA)
+  })
+})
+
+describe('D19 · lo que no cambia', () => {
+  it('🔴 la venta que reproduce la cola sin red ya se cobró: entra con su rebaja aunque no llegue', async () => {
+    await createOrderWithItems('venue-1', venta(200, 2000, { isOfflineReplay: true, createdAtLocal: Date.now() }))
+    expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('regresión: sin mínimo, o con mínimo $0, se crea como siempre', async () => {
+    prismaMock.discount.findFirst.mockResolvedValue(catalogo({ minPurchaseAmount: null }) as any)
+    await createOrderWithItems('venue-1', venta(200, 2000))
+    prismaMock.discount.findFirst.mockResolvedValue(catalogo({ minPurchaseAmount: new Decimal(0) }) as any)
+    await createOrderWithItems('venue-1', venta(200, 2000))
+    expect(prismaMock.order.create).toHaveBeenCalledTimes(2)
+  })
+
+  it('regresión: un importe libre sin etiqueta (descuento manual) no tiene mínimo', async () => {
+    await createOrderWithItems('venue-1', venta(200, 2000, { descuentoDeCatalogoId: undefined }))
+    expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('regresión: con `orderDiscountId` (la TPV) manda el mínimo de siempre, con su mensaje de siempre', async () => {
+    await expect(
+      createOrderWithItems('venue-1', venta(200, 0, { descuentoDeCatalogoId: undefined, orderDiscountId: ETIQUETA })),
+    ).rejects.toThrow(/minimum purchase amount/)
+  })
+})

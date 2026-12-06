@@ -2071,6 +2071,27 @@ function firmasDelDescuentoLibre(
 }
 
 /**
+ * D19 (hz:a3cf9914:D19): la «Compra mínima» del descuento del catálogo que ANDROID/WINDOWS manda como importe libre con su etiqueta
+ * (`descuentoDeCatalogoId`). Antes sólo se revisaba con `orderDiscountId` (la TPV, `calculateDiscountPesos`). Misma base que la TPV y que
+ * Mesas (D16): lo que queda de los productos tras sus rebajas de renglón y cortesías (con combos, la base con promociones). Quien llama
+ * lo pide sólo EN LÍNEA: lo que reproduce la cola sin red ya se cobró frente al cliente, como el tope de usos.
+ */
+function revisarCompraMinimaDeLaEtiqueta(
+  etiqueta: { name: string; minPurchaseAmount: Prisma.Decimal | null } | null,
+  basePesos: number,
+  conDescuentosPuestos: boolean,
+): void {
+  if (etiqueta?.minPurchaseAmount == null) return
+  const base = aCentavos(basePesos)
+  if (base >= aCentavos(etiqueta.minPurchaseAmount)) return
+  const vaEn = `${conDescuentosPuestos ? 'con los descuentos ya puestos, ' : ''}la venta va en $${(base / 100).toFixed(2)}`
+  throw new BadRequestError(
+    `El descuento "${etiqueta.name}" requiere una compra mínima de $${Number(etiqueta.minPurchaseAmount).toFixed(2)}; ${vaEn}`,
+    'DESCUENTO_COMPRA_MINIMA',
+  )
+}
+
+/**
  * El cuerpo de la transacción de `createOrderWithItems` (extraído sin cambiarlo, S2b): con la transacción de quien llama, nunca
  * abre otra ni usa `prisma`. Lo llaman `createOrderWithItems` y `payGiftCardOnNewOrder` (crear y cobrar con saldo juntos, Q58).
  */
@@ -2188,9 +2209,14 @@ export async function crearVentaDeMostradorEnTx(
     !orderDiscount && idDeLaEtiqueta && (input.discount ?? 0) > 0
       ? await tx.discount.findFirst({
           where: { id: idDeLaEtiqueta, venueId },
-          select: { requiresApproval: true, type: true, scope: true, name: true },
+          select: { requiresApproval: true, type: true, scope: true, name: true, minPurchaseAmount: true },
         })
       : null
+  // D19: sólo la etiqueta que de verdad registra el importe libre (sin catálogo, cupón ni descuento del cliente que manden sobre él), y
+  // antes del PIN: no se pide aprobación para un descuento que no aplica. Con combos la base se conoce abajo.
+  const etiquetaConMinimo =
+    !enLaCola && !orderDiscount && !cupon && !prep.descuentoDelCliente && input.descuentoDeCatalogoId ? etiquetaDeCuenta : null
+  if (promocionesUnicas.length === 0) revisarCompraMinimaDeLaEtiqueta(etiquetaConMinimo, remainingAfterItemDiscounts, itemDiscountTotal > 0)
   const cuentaPideAprobacion = pideAprobacionDeGerente(orderDiscount) || pideAprobacionDeGerente(etiquetaDeCuenta)
   // D4 r5 (Codex, apps viejas): la venta de la cola ya se cobró; sin la acreditación entra igual (como antes de #423), sin aprobador.
   const sinAprobacionEnLaCola = enLaCola && !input.aprobacionDelDescuento
@@ -2648,6 +2674,7 @@ export async function crearVentaDeMostradorEnTx(
   if (cupon?.minimo != null && topeDescuentoDeOrden < cupon.minimo) {
     throw new BadRequestError(textoDeRechazoDeCupon({ errorCode: 'MIN_PURCHASE', limite: cupon.minimo }))
   }
+  revisarCompraMinimaDeLaEtiqueta(etiquetaConMinimo, topeDescuentoDeOrden, itemDiscountTotal > 0)
   const descuentoDeOrdenFinal = cupon
     ? montoDelCupon(cupon.discount, topeDescuentoDeOrden)
     : Math.min(topeDescuentoDeOrden, Math.max(0, (input.discount || 0) / 100))
@@ -3020,9 +3047,15 @@ export async function cotizarVentaDeMostrador(venueId: string, input: CreateOrde
     !orderDiscount && idDeLaEtiqueta && (input.discount ?? 0) > 0
       ? await prisma.discount.findFirst({
           where: { id: idDeLaEtiqueta, venueId },
-          select: { requiresApproval: true, type: true, scope: true },
+          select: { requiresApproval: true, type: true, scope: true, name: true, minPurchaseAmount: true },
         })
       : null
+  // D19: espejo del alta (la cotización es siempre en línea y no admite cupón ni combos).
+  revisarCompraMinimaDeLaEtiqueta(
+    !orderDiscount && !prep.descuentoDelCliente && input.descuentoDeCatalogoId ? etiquetaDeCuenta : null,
+    remainingAfterItemDiscounts,
+    itemDiscountTotal > 0,
+  )
   if ((pideAprobacionDeGerente(orderDiscount) || pideAprobacionDeGerente(etiquetaDeCuenta)) && !input.aprobacionDelDescuento) {
     throw sinAprobacionDelDescuento()
   }
