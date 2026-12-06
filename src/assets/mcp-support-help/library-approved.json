@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-06T04:07:55.617Z",
-  "approvedHash": "50c24e47324c1f63d0a771b43e37443b10db8277a43dced7941008cf72c338ba",
+  "approvedAt": "2026-12-06T06:24:49.756Z",
+  "approvedHash": "6d77eb92235edd76db105ac912ce9b98d49fb9a4c108c172fc93614d426dda33",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -433,7 +433,7 @@
       ]
     },
     "dashboard/clientes/ajustar-sellos-de-un-cliente": {
-      "sha256": "b549a6be926245216b9fc38b29c0fc954fa9dc25f2e99bd6148800fdc67187ca",
+      "sha256": "e925aae3b43b3fc6f4186e29431cfa1dd609eae4af5988b2e665e2a95ce1358c",
       "requiredPermissions": [
         "customers:read",
         "loyalty:read",
@@ -496,7 +496,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "367794cf6c03816f863f9e57bda605d7275e5d74c83e3ccf6163659d0b56a6c4",
+      "sha256": "44322747e4ba9cfb3a0ac430520501aae02bad4935e159a7430f8bf7b2685e3a",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
