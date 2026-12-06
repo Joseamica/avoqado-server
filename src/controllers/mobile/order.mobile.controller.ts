@@ -193,7 +193,6 @@ export function leerVentaDeMostrador(
     createdAtLocal,
     paymentMethod,
     cortesiaDeCuentaConPin,
-    compraMinimaRevisada,
   } = body
   const turnoDeLaVenta = turnoDeLaVentaDelCuerpo(body)
   if (!turnoDeLaVenta.valido) return { error: TURNO_DE_LA_VENTA_INVALIDO }
@@ -385,8 +384,6 @@ export function leerVentaDeMostrador(
       isOfflineReplay: isOfflineReplay === true,
       // hz:e0b12f00:D2: «esta app pide el PIN de gerente antes de mandar un descuento de cuenta que regala». Sólo el `true` literal.
       cortesiaDeCuentaConPin: cortesiaDeCuentaConPin === true,
-      // D19 · rumbo A': «el carrito de esta venta ya revisó la «Compra mínima» del descuento del catálogo». Sólo el `true` literal.
-      compraMinimaRevisada: compraMinimaRevisada === true,
       createdAtLocal: typeof createdAtLocal === 'number' || typeof createdAtLocal === 'string' ? createdAtLocal : null,
       // «Cobrar sin red» (D4): el turno en que se vendió, sólo en un replay de la cola. Sólo puede dejar la orden sin turno.
       shiftIdDeLaVenta: turnoDeLaVenta.turno,
