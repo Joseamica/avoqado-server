@@ -63,6 +63,8 @@ const venta = (extra: Record<string, unknown> = {}) =>
     tip: 500,
     orderType: 'TAKEOUT',
     source: 'AVOQADO_ANDROID',
+    // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
+    descuentoConPermisoPropio: true,
     ...extra,
   }) as any
 

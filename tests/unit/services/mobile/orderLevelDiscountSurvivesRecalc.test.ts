@@ -194,6 +194,8 @@ const venta = (extra: Fila = {}) =>
     staffId: 'staff-1',
     items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }],
     tip: 500,
+    // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
+    descuentoConPermisoPropio: true,
     ...extra,
   }) as any
 
