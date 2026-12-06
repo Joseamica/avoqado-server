@@ -84,6 +84,8 @@ export async function registrarProduccion(
   staffId: string | undefined,
   { idempotencyKey, items }: SolicitudDeProduccion,
   origen: 'DASHBOARD' | 'MCP' = 'DASHBOARD',
+  /** Por el MCP: `mcpProvenance(scope)`, qué app lo pidió (evidencia si un cliente dice «yo no fui»). Va al final de los datos. */
+  procedencia?: Record<string, string>,
 ): Promise<ResultadoDeProduccion> {
   const requestHash = huellaDeProduccion(items)
   const yaGuardada = await leerGuardada(venueId, idempotencyKey)
@@ -206,7 +208,11 @@ export async function registrarProduccion(
     action: 'INVENTORY_PRODUCTION_REGISTERED',
     entity: 'InventoryProductionRun',
     entityId: guardado.runId,
-    data: { origen, items: guardado.items.map(i => ({ rawMaterialId: i.rawMaterialId, name: i.name, quantity: i.quantity })) },
+    data: {
+      origen,
+      items: guardado.items.map(i => ({ rawMaterialId: i.rawMaterialId, name: i.name, quantity: i.quantity })),
+      ...procedencia,
+    },
   })
 
   return { ...guardado, replayed: false }

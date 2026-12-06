@@ -121,6 +121,19 @@ describe('registrarProduccion (hz:ddfcd1d0:D4)', () => {
     expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'INVENTORY_PRODUCTION_REGISTERED', venueId: VENUE }))
   })
 
+  it('por el MCP: la bitácora lleva su procedencia (qué app lo pidió)', async () => {
+    await registrarProduccion(
+      VENUE,
+      'cstaff00000000000000000a',
+      { idempotencyKey: 'k-produccion-mcp', items: [{ rawMaterialId: CONCHA, quantity: 40 }] },
+      'MCP',
+      { source: 'customer-mcp', mcpClientId: 'cli-1' },
+    )
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ source: 'customer-mcp', mcpClientId: 'cli-1', origen: 'MCP' }) }),
+    )
+  })
+
   it('misma clave y mismo contenido ya guardada: devuelve lo guardado sin escribir nada', async () => {
     const items = [{ rawMaterialId: CONCHA, quantity: 40 }]
     findUnique.mockResolvedValue({

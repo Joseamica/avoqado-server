@@ -31,7 +31,10 @@ jest.mock('@/services/access/access.service', () => ({
   hasPermission: (a: { corePermissions: string[] }, p: string) => a.corePermissions.includes(p),
 }))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...a: unknown[]) => mockPlan(...a) }))
-jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...a) }))
+jest.mock('@/mcp/audit', () => ({
+  auditMcpWrite: (...a: unknown[]) => mockAudit(...a),
+  mcpProvenance: async () => ({ source: 'customer-mcp', mcpClientId: 'cli-1' }),
+}))
 
 const { huellaDeProduccion } = jest.requireActual('@/services/inventory/produccion.service')
 
@@ -113,7 +116,11 @@ describe('register_production (hz:ddfcd1d0:D4)', () => {
     const { data } = await c.call(args)
     const ok = await c.call({ ...data?.confirmationArguments, confirm: true, confirmationToken: data?.confirmationToken })
     expect(ok.data).toMatchObject({ ok: true, runId: 'crun1', replayed: false })
-    expect(mockRegistrar).toHaveBeenCalledWith('A', 'daniel', { idempotencyKey: data?.idempotencyKey, items: args.items }, 'MCP')
+    // Con la procedencia del MCP (qué app lo pidió) para la bitácora del servicio.
+    expect(mockRegistrar).toHaveBeenCalledWith('A', 'daniel', { idempotencyKey: data?.idempotencyKey, items: args.items }, 'MCP', {
+      source: 'customer-mcp',
+      mcpClientId: 'cli-1',
+    })
     // El servicio ya escribe su ActivityLog con origen MCP: no se duplica.
     expect(mockAudit).not.toHaveBeenCalled()
   })

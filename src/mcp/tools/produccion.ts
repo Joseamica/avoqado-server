@@ -20,6 +20,7 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
+import { mcpProvenance } from '../audit'
 
 const CLAVE = /^[A-Za-z0-9_-]{8,100}$/
 
@@ -124,7 +125,8 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
 
       if (!idempotencyKey) return text({ ok: false, needsInput: true, error: 'Solicita una nueva vista previa.' })
       try {
-        const r = await registrarProduccion(venueId, scope.staffId, { idempotencyKey, items }, 'MCP')
+        // Sin `auditMcpWrite`: el servicio deja UNA entrada en la bitácora, con la procedencia del MCP.
+        const r = await registrarProduccion(venueId, scope.staffId, { idempotencyKey, items }, 'MCP', await mcpProvenance(scope))
         return text({ ok: true, venueId, idempotencyKey, ...r })
       } catch (err) {
         if (err instanceof AppError) return text({ ok: false, error: err.message, code: err.code })
