@@ -153,6 +153,10 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     const baseUnitCost = unitPrice.mul(quantity).div(baseQuantity).toDecimalPlaces(4)
     if (unitPrice.gt('999999.9999') || baseUnitCost.gt('999999.9999') || (costAmount.gt(0) && baseUnitCost.eq(0)))
       throw new BadRequestError(`El costo de "${target.name}" excede la precisión del inventario. Revisa su unidad base.`)
+    // Al confirmar, el costo del insumo sale de la conversión SIN redondear (hz:b269897f:D1, Codex r2 #3): 0.5 g a $600 son $1,200,000
+    // el kilo aunque la revisión vea 0.001 kg. Se frena aquí, como antes de redondear, y no al confirmar.
+    if (costAmount.div(convertida).gt('999999.9999'))
+      throw new BadRequestError(`El costo de "${target.name}" excede la precisión del inventario. Revisa su unidad base.`)
     if (
       invoice.purchaseOrder &&
       (!orderItem ||

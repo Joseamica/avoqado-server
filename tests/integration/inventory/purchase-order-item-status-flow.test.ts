@@ -492,6 +492,25 @@ describe('Purchase order item status inventory flow', () => {
       expect(await prisma.idempotencyRequest.count({ where: { organizationId: seed.venue.organizationId } })).toBe(0)
     })
 
+    it('🔴 el mismo renglón dos veces en UN POST (2 + 3) entra completo y no choca consigo mismo (Codex r2 #2)', async () => {
+      const seed = await seedPurchaseOrder()
+      await receivePurchaseOrder(
+        seed.venue.id,
+        seed.purchaseOrder.id,
+        {
+          receivedDate: new Date().toISOString(),
+          items: [
+            { purchaseOrderItemId: seed.item.id, quantityReceived: 2 },
+            { purchaseOrderItemId: seed.item.id, quantityReceived: 3 },
+          ],
+        },
+        seed.staff.id,
+      )
+
+      expect(await saldo(seed.rawMaterial.id)).toBe('5')
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+    })
+
     it('🔴 la segunda entrega no pisa la fecha ni a quien recibió la primera (Codex r1 #7)', async () => {
       const seed = await seedPurchaseOrder()
       const entregar = (quantityReceived: number, receivedDate: string) =>

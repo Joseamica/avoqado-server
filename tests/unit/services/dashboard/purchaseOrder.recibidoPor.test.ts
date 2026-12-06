@@ -121,6 +121,17 @@ describe('al cerrar la recepción se sella quién recibió', () => {
     expect(mockedPrisma.purchaseOrder.update).not.toHaveBeenCalled()
   })
 
+  it('🔴 quien sólo marcó «No se tramitará» no queda como quien recibió: la orden pasa a «Parcial» sin sello (Codex r2 #4)', async () => {
+    mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(
+      orden({ items: [renglon(PurchaseOrderItemStatus.NOT_PROCESSED, 0), renglon(PurchaseOrderItemStatus.PENDING, 0)] }),
+    )
+
+    await recalculatePurchaseOrderStatus(VENUE, PO, STAFF)
+
+    expect(datosEscritos()).toMatchObject({ status: PurchaseOrderStatus.PARTIAL })
+    expect(datosEscritos()).not.toHaveProperty('receivedBy')
+  })
+
   it('NO pisa a quien recibió primero', async () => {
     // Quien cierra una recepción parcial días después no borra al que recibió la
     // primera parte: la primera recepción es la que cuenta.

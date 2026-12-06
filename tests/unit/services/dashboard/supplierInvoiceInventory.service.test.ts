@@ -433,6 +433,11 @@ describe('XML cuya conversión da más de 3 decimales (hz:b269897f:D1)', () => {
     expect(renglon.total.toString()).toBe('1000.4')
   })
 
+  it('🔴 0.5 g a $600 en un insumo en kilos se frena en la revisión: al confirmar serían $1,200,000 el kilo (Codex r2 #3)', async () => {
+    conRenglon({ cantidad: dec(0.5), purchaseUnit: 'GRAM', claveUnidad: 'GRM', rawMaterial: enKilos }, 60000)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/El costo de "Harina" excede la precisión del inventario/)
+  })
+
   it('🔴 con presentación no se redondea: una caja de 0.0005 kg se sigue rechazando en la revisión (Codex r1 #3)', async () => {
     conRenglon({ cantidad: dec(1), presentationName: 'caja', rawMaterial: enKilos }, 60000)
     prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([{ rawMaterialId: 'raw', name: 'caja', factorToBase: dec(0.0005) }])

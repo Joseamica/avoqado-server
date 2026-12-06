@@ -371,6 +371,40 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await entradas(o.mpId)).toBe(1)
   })
 
+  it('🔴 el POST, si la otra recepción CERRÓ la orden en medio: 409 «La orden cambió» con su código (Codex r2 #5)', async () => {
+    const o = await orden('post-cerrada')
+    const e = estorbo(async tx => {
+      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
+      await applyItemReceiveStatusInTx(
+        tx,
+        o.venueId,
+        o.poId,
+        o.renglon,
+        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 10 },
+        undefined,
+        [],
+      )
+      await updatePurchaseOrderStatusBasedOnItems(o.poId, undefined, tx)
+    })
+    const pidEstorbo = await e.pid
+    const error = errorDe(
+      receivePurchaseOrder(o.venueId, o.poId, {
+        receivedDate: new Date().toISOString(),
+        items: [{ purchaseOrderItemId: o.renglon, quantityReceived: 2 }],
+      }),
+    )
+    try {
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })).not.toBeNull()
+    } finally {
+      e.soltar()
+    }
+    await e.fin
+
+    expect(await error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    expect(await recibido(o.renglon)).toBe('10')
+    expect(await entradas(o.mpId)).toBe(1)
+  })
+
   it('💰 una entrega de 1.5 kg: el lote, el movimiento y el saldo llevan el mismo número (hz:b269897f:D1, condición de D41)', async () => {
     const o = await orden('mismo-numero')
     await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1.5 }], 'staff-1', 'envio-1')

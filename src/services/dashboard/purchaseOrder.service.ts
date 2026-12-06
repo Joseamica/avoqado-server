@@ -1155,6 +1155,19 @@ export async function receivePurchaseOrder(
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
       // Esa entrega ya entró: ni otro lote ni otro movimiento (la misma llave con otras cantidades contesta 409).
       if (llave && (await recepcionYaHechaEnTx(tx, venueId, purchaseOrderId, llave, firma))) return null
+      // Si otra recepción movió un renglón desde la lectura de arriba, «La orden cambió», como `receiveStock` (hz:b269897f:D1): el
+      // SERVIDOR no sabe si eran las mismas cajas u otra entrega (Codex r1 #2). Antes que el estado, por si la otra cerró la orden
+      // (r2 #5), y antes de escribir, para que el mismo renglón dos veces en un envío no choque consigo mismo (r2 #2).
+      const ids = [...new Set(validatedItems.map(v => v.orderItem.id))]
+      const bajoCandado = await tx.purchaseOrderItem.findMany({
+        where: { purchaseOrderId, id: { in: ids } },
+        select: { id: true, quantityReceived: true },
+        take: ids.length,
+      })
+      if (
+        validatedItems.some(v => !bajoCandado.some(f => f.id === v.orderItem.id && f.quantityReceived.equals(v.orderItem.quantityReceived)))
+      )
+        throw new ConflictError('La orden cambió. Vuelve a abrirla.', 'RECEIVE_ORDER_CHANGED')
       // El estado se revisa otra vez con la orden bloqueada, con o sin factura: «No recibido» pudo cancelarla en medio.
       const current = await tx.purchaseOrder.findFirst({
         where: { id: purchaseOrderId, venueId },
@@ -1174,10 +1187,6 @@ export async function receivePurchaseOrder(
           select: { quantityReceived: true, quantityOrdered: true },
         })
         if (!vigente) throw new AppError('Item de orden de compra no encontrado', 404)
-        // Si otra recepción movió el renglón desde la lectura de arriba, «La orden cambió», como `receiveStock` (hz:b269897f:D1):
-        // el SERVIDOR no sabe si eran las mismas cajas u otra entrega (Codex r1 #2). El reintento con llave ya contestó arriba.
-        if (!vigente.quantityReceived.equals(orderItem.quantityReceived))
-          throw new ConflictError('La orden cambió. Vuelve a abrirla.', 'RECEIVE_ORDER_CHANGED')
         const totalReceived = vigente.quantityReceived.add(receivedItem.quantityReceived)
         if (totalReceived.greaterThan(vigente.quantityOrdered)) {
           throw new AppError(
@@ -2471,8 +2480,11 @@ export async function updatePurchaseOrderStatusBasedOnItems(
     newStatus = PurchaseOrderStatus.PARTIAL
   }
 
-  // Sellar quién recibió, la primera vez que la orden llega a recibida o parcial.
-  const entroMercancia = newStatus === PurchaseOrderStatus.RECEIVED || newStatus === PurchaseOrderStatus.PARTIAL
+  // Sellar quién recibió, la primera vez que la orden llega a recibida o parcial CON mercancía: quien sólo marcó «Dañado» o «No se
+  // tramitará» no recibió nada, y el POST ya no pisa el sello (hz:b269897f:D1, Codex r2 #4).
+  const entroMercancia =
+    (newStatus === PurchaseOrderStatus.RECEIVED || newStatus === PurchaseOrderStatus.PARTIAL) &&
+    purchaseOrder.items.some(i => i.quantityReceived.gt(0))
   const selloDeRecepcion =
     entroMercancia && !purchaseOrder.receivedBy && staffId
       ? { receivedBy: staffId, receivedDate: purchaseOrder.receivedDate ?? new Date() }
