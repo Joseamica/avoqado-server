@@ -3621,7 +3621,12 @@ export async function applyOrderDiscountInTransaction(
   const discount = await tx.discount.findFirst({ where: { id: discountId, venueId } })
   if (!discount) throw new NotFoundError('Descuento no encontrado')
   // D17 (hz:a3cf9914:D17): lo que la mesa dio sin red se mide a la hora del toque; vencer mientras subía ya no lo rechaza.
-  validateDiscountActive(discount, { horaDeLaVenta: opciones.enLaCola ? opciones.horaDelToque : undefined, enLaCola: opciones.enLaCola })
+  // D17 + Codex r2 #2: de la cola entra si estaba vigente al TOCARLO o si lo está ahora (lo que hoy entra sigue entrando). Si no estaba
+  // vigente al tocarlo (empezó después o ya había vencido), se mide todo a la hora de proceso, como siempre.
+  const toque = opciones.enLaCola ? opciones.horaDelToque : undefined
+  const vigenteAlTocar =
+    !!toque && (!discount.validFrom || discount.validFrom <= toque) && (!discount.validUntil || discount.validUntil >= toque)
+  validateDiscountActive(discount, { horaDeLaVenta: vigenteAlTocar ? toque : undefined, enLaCola: opciones.enLaCola })
   // D1 (hz:f34960c5:D1): el tipo se lee bajo el candado; regalar la cuenta pide el permiso de cortesía, como `/comp` y D14.
   if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
   // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
@@ -3735,6 +3740,11 @@ export async function applyOrderDiscountInTransaction(
   // Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo tras el recálculo, como el manual (si otra caja dio un % cuya
   // transacción empezó después, el recálculo ordena por `createdAt` y el recorte puede caer en la otra fila, no en ésta).
   const final = await tx.orderDiscount.findFirst({ where: { id: row.id, orderId }, select: { amount: true } })
+  // Codex r2 #1: la garantía de D18 es ésta, después del recálculo: si la fila quedó en $0 (otra caja o un cambio del catálogo entre
+  // la cuenta de arriba y el recálculo), se deshace TODO, también el uso. La revisión de arriba sólo da el aviso con su motivo.
+  if (aCentavos(final?.amount ?? row.amount) <= 0) {
+    throw new BadRequestError(`El descuento "${discount.name}" no rebaja nada en esta cuenta`, 'DESCUENTO_SIN_IMPORTE')
+  }
   return { row: { ...row, amount: final?.amount ?? row.amount }, totals }
 }
 
