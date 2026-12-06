@@ -464,3 +464,105 @@ describe('D7 C · lo que el carrito recalcula es lo que el SERVIDOR acepta', () 
     expect(exacto.body.order.stampReward).toMatchObject({ applied: true, discountAmount: 5, amountDue: 85 })
   })
 })
+
+/**
+ * v13 «una sola revisión por venta»: el primer «Cobrar» manda el total y, sin cambios en el catálogo, la caja y el SERVIDOR deben dar
+ * el MISMO número (si no, toda venta así recibiría un 409). Se fija el número, no el orden en que se aplican el premio y la cuenta: ese
+ * orden lo puede cambiar otra tarea (hz:6d7988af:D1) y, si lo cambia, esta prueba lo dice. Y un precio que SUBIÓ con la venta abierta
+ * nunca rebota: manda «se cobra el precio que vio el cliente» (el más bajo).
+ */
+describe('D7 v13 · caja = SERVIDOR y el precio que sube', () => {
+  /** Un premio en su propia cartilla, pendiente. */
+  async function premioDe(data: { rewardType: 'FREE_PRODUCT' | 'FIXED_AMOUNT'; rewardValue?: number; parts?: unknown[]; rewardLabel: string }) {
+    const cartilla = await prisma.stampCard.create({
+      data: { customerId: clienteId, venueId, cycle: ++ciclo, stampsRequired: 5, stampsEarned: 5, completedAt: new Date() },
+    })
+    return (
+      await prisma.stampReward.create({
+        data: {
+          stampCardId: cartilla.id,
+          customerId: clienteId,
+          venueId,
+          rewardType: data.rewardType,
+          rewardValue: data.rewardValue === undefined ? null : D(data.rewardValue),
+          rewardLabel: data.rewardLabel,
+          ...(data.parts ? { parts: data.parts as Prisma.InputJsonValue } : {}),
+        },
+      })
+    ).id
+  }
+
+  it('B11. churros $70 + pay $70, «Pay gratis» y 10 % de cuenta: lo que manda la caja ($14 de cuenta, $56) ⇒ 201, sin 409', async () => {
+    const categoryId = (await prisma.menuCategory.create({ data: { venueId, name: 'Postres', slug: `postres-${suffix}` } })).id
+    const churros = (
+      await prisma.product.create({ data: { venueId, categoryId, sku: cuid(), name: 'Churros', type: 'REGULAR', price: D(70) } })
+    ).id
+    const pay = (await prisma.product.create({ data: { venueId, categoryId, sku: cuid(), name: 'Pay', type: 'REGULAR', price: D(70) } })).id
+    const premio = await premioDe({
+      rewardType: 'FREE_PRODUCT',
+      rewardLabel: 'Pay gratis',
+      parts: [{ tipo: 'PRODUCTO', productId: pay, nombre: 'Pay' }],
+    })
+
+    const res = await crear({
+      staffId: cajeraId,
+      customerId: clienteId,
+      source: 'AVOQADO_ANDROID',
+      orderType: 'TAKEOUT',
+      externalId: cuid(),
+      discount: 1400,
+      items: [
+        { productId: churros, quantity: 1, externalId: cuid() },
+        { productId: pay, quantity: 1, externalId: cuid() },
+      ],
+      stampRewardId: premio,
+      stampRewardAware: true,
+      stampRewardPartsAware: true,
+      stampRewardExpectedDiscount: 7000,
+      stampRewardExpectedTotal: 5600,
+    })
+
+    expect(res.status).toBe(201)
+    expect(res.body.order.stampReward).toMatchObject({ applied: true, discountAmount: 70, amountDue: 56 })
+  })
+
+  it('B12. el dueño SUBIÓ el té de $45 a $50 y la miel de $0.50 a $1 con la venta abierta ⇒ 201 con lo que vio, sin 409', async () => {
+    const categoryId = (await prisma.menuCategory.create({ data: { venueId, name: 'Tés', slug: `tes-${suffix}` } })).id
+    const te = (await prisma.product.create({ data: { venueId, categoryId, sku: cuid(), name: 'Té', type: 'REGULAR', price: D(45) } })).id
+    const grupo = (await prisma.modifierGroup.create({ data: { venueId, name: `Endulzante ${suffix}` } })).id
+    const miel = (await prisma.modifier.create({ data: { groupId: grupo, name: 'Miel', price: D(0.5) } })).id
+    const catalogAt = new Date().toISOString()
+    await prisma.product.update({ where: { id: te }, data: { price: D(50) } })
+    await prisma.modifier.update({ where: { id: miel }, data: { price: D(1) } })
+    const premio = await premioDe({ rewardType: 'FIXED_AMOUNT', rewardValue: 5, rewardLabel: '$5' })
+
+    const res = await crear({
+      staffId: cajeraId,
+      customerId: clienteId,
+      source: 'AVOQADO_ANDROID',
+      orderType: 'TAKEOUT',
+      externalId: cuid(),
+      items: [
+        {
+          productId: te,
+          quantity: 1,
+          externalId: 'linea-te',
+          modifierIds: [miel],
+          displayedUnitPrice: 4500,
+          catalogAt,
+          displayedModifierPrices: { [miel]: 50 },
+        },
+      ],
+      stampRewardId: premio,
+      stampRewardAware: true,
+      stampRewardPartsAware: true,
+      stampRewardExpectedDiscount: 500,
+      // La caja vio té $45 + miel $0.50 − premio $5.
+      stampRewardExpectedTotal: 4050,
+    })
+
+    expect(res.status).toBe(201)
+    expect(res.body.order.stampReward).toMatchObject({ applied: true, discountAmount: 5, amountDue: 40.5 })
+    expect(res.body.order.priceChanges ?? []).toEqual([])
+  })
+})
