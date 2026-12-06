@@ -818,6 +818,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
           { productId: cafeId, quantity: 1 },
         ],
         discount: 2000, // centavos, como lo manda la caja
+        descuentoConPermisoPropio: true, // la ruta lo pone cuando la cajera tiene discounts:apply: aquí se mide el dinero, no el permiso
         customerId: clienteId,
         stampRewardId: premioId,
         ...marca,
