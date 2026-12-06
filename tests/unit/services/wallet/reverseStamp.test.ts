@@ -321,6 +321,15 @@ describe('reverseStampForOrder', () => {
     expect(prismaMock.stampCard.update).not.toHaveBeenCalled()
   })
 
+  it('fase 3 de sellos (S2): la reversa de cero sellos de una venta escribe part 0 EXPLÍCITO (igual que hoy) y su orden', async () => {
+    cartillas([{ id: 'sc1', cycle: 1, stampsEarned: 0, llena: false }])
+    expect(await reverseStampForOrder('v1', 'o1')).toMatchObject({ reversed: true })
+    expect(prismaMock.stampEvent.create).toHaveBeenCalledTimes(1)
+    expect(prismaMock.stampEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ stampCardId: 'sc1', venueId: 'v1', orderId: 'o1', type: 'REVERSAL', part: 0, quantity: 0 }),
+    })
+  })
+
   it('🔴 un reembolso parcial y otro total no revierten DOS veces', async () => {
     // Un mismo cobro puede reembolsarse en partes, y cada parte pasa por aquí. Sin
     // este guard, el cliente perdería dos sellos por una sola compra devuelta.
