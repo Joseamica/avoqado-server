@@ -378,6 +378,15 @@ export function importesDeLasFilas(
   return { montosRederivados, descuento: aPesosRedondeados(descuento) }
 }
 
+/**
+ * D16 (Codex r3 #1): lo que sumarían hoy las filas con la regla de los recalculadores, SIN escribir ni sincronizar nada (quien lo usa
+ * sólo mide). Así una regla que se mide contra lo ya descontado (la compra mínima de Mesas) no depende de una cabecera que un escritor
+ * dejó vieja (el alta por API de un artículo con número de serie no re-deriva el %).
+ */
+export function descuentoAlRecalcular(renglones: RenglonParaReparto[], filas: FilaParaReparto[]): number {
+  return importesDeLasFilas(renglones, filas).descuento
+}
+
 const cronologico = (a: FilaParaReparto, b: FilaParaReparto) => {
   const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0
   const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0

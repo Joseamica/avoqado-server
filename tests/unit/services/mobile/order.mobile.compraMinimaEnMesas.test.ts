@@ -7,7 +7,8 @@
  */
 import { Prisma } from '@prisma/client'
 import { applyOrderDiscountInTransaction } from '@/services/mobile/order.mobile.service'
-import { apartarUsoDeMesaEnTx } from '@/services/shared/usoDelDescuento'
+import { apartarUsoDeMesaEnTx, tomarDescuentoEnTx } from '@/services/shared/usoDelDescuento'
+import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 
 jest.mock('@/services/shared/cuentaCancelada', () => ({
   ...jest.requireActual('@/services/shared/cuentaCancelada'),
@@ -24,6 +25,7 @@ jest.mock('@/services/giftCards/cuentaDeTarjetas', () => ({
 jest.mock('@/services/shared/usoDelDescuento', () => ({
   ...jest.requireActual('@/services/shared/usoDelDescuento'),
   apartarUsoDeMesaEnTx: jest.fn().mockResolvedValue(true),
+  tomarDescuentoEnTx: jest.fn().mockResolvedValue(undefined),
 }))
 jest.mock('@/services/shared/repartoDescuentoTx', () => ({
   ...jest.requireActual('@/services/shared/repartoDescuentoTx'),
@@ -62,7 +64,7 @@ const renglon = (total: number, discountAmount = 0) => ({
 
 function aplicar(
   descuento: Record<string, unknown>,
-  cuenta: { renglones: ReturnType<typeof renglon>[]; descuentosPuestos?: number; yaAplicado?: boolean },
+  cuenta: { renglones: ReturnType<typeof renglon>[]; descuentosPuestos?: number; yaAplicado?: boolean; filas?: unknown[] },
   { enLaCola = false }: { enLaCola?: boolean } = {},
 ) {
   const subtotal = cuenta.renglones.reduce((s, r) => s + r.total, 0)
@@ -88,14 +90,14 @@ function aplicar(
     discount: { findFirst: jest.fn().mockResolvedValue(descuento) },
     orderDiscount: {
       findFirst: jest.fn().mockResolvedValue(cuenta.yaAplicado ? { id: 'od-0', reparto: null } : null),
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: jest.fn().mockResolvedValue(cuenta.filas ?? []),
       count: jest.fn().mockResolvedValue(0),
       create,
     },
     staffVenue: { findFirst: jest.fn().mockResolvedValue({ id: 'sv-1' }) },
   }
   const promesa = applyOrderDiscountInTransaction(tx, 'v1', 'o1', 'desc-1', 'staff-1', true, undefined, {}, { enLaCola })
-  return { promesa, create }
+  return { promesa, create, tx }
 }
 
 const NO_LLEGA = { statusCode: 400, code: 'DESCUENTO_COMPRA_MINIMA', message: expect.stringContaining('compra mínima de $500.00') }
@@ -156,6 +158,37 @@ describe('D16 · compra mínima del catálogo en Mesas', () => {
     await expect(promesa).rejects.toMatchObject({ statusCode: 400, message: 'Ese descuento ya está aplicado a la cuenta' })
     expect(apartarUsoDeMesaEnTx).not.toHaveBeenCalled()
     expect(create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r3 #1: la base usa la regla del recálculo, no una cabecera vieja (un 10 % que se quedó en $40 sobre $600 vale $60)', async () => {
+    // El alta por API de un artículo con número de serie suma $200 a una mesa de $400 sin re-derivar su 10 %: la cabecera dice $40.
+    const diezPorCiento = {
+      id: 'od-10',
+      type: 'PERCENTAGE',
+      value: new Prisma.Decimal(10),
+      amount: 40,
+      appliedToItemIds: [],
+      reparto: nuevoRepartoDeCuenta({ conPromociones: true, tope: null }),
+      createdAt: new Date('2026-12-06T12:00:00Z'),
+    }
+    const { promesa, create } = aplicar(catalogo({ minPurchaseAmount: new Prisma.Decimal(550) }), {
+      renglones: [renglon(400), renglon(200)],
+      descuentosPuestos: 40,
+      filas: [diezPorCiento],
+    })
+    await expect(promesa).rejects.toMatchObject({
+      code: 'DESCUENTO_COMPRA_MINIMA',
+      message: expect.stringContaining('la cuenta va en $540.00'),
+    })
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r3 #2: la fila del descuento se toma ANTES de leer su mínimo (el dueño no lo cambia en medio)', async () => {
+    jest.mocked(tomarDescuentoEnTx).mockClear()
+    const { promesa, tx } = aplicar(catalogo(), { renglones: [renglon(500)] })
+    await promesa
+    expect(tomarDescuentoEnTx).toHaveBeenCalledWith(tx, 'v1', 'desc-1')
+    expect(jest.mocked(tomarDescuentoEnTx).mock.invocationCallOrder[0]).toBeLessThan(tx.discount.findFirst.mock.invocationCallOrder[0])
   })
 
   it('agotado en otra mesa sigue diciendo «agotado» (regresión del tope)', async () => {

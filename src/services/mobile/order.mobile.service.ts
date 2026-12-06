@@ -86,12 +86,26 @@ import {
   devolverUsoDelDescuentoEnTx,
   etiquetarFilaDelImporteLibreEnTx,
   sumarUsosDeVentaEnTx,
+  tomarDescuentoEnTx,
 } from '../shared/usoDelDescuento'
 import { anotarEnvioEnTx, envioYaHechoEnTx, firmaDelManual, type DescuentoManualDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
-import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
+import {
+  aCentavos,
+  comoJson,
+  descuentoAlRecalcular,
+  esFilaDeValeV7,
+  nuevoRepartoDeCuenta,
+  porcentajeEnCentavos,
+} from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
-import { conservarDescuentoHistorico, revertirDescuentoDelRenglon, sincronizarRepartos } from '../shared/repartoDescuentoTx'
+import {
+  conservarDescuentoHistorico,
+  filasDeLaOrden,
+  renglonesParaReparto,
+  revertirDescuentoDelRenglon,
+  sincronizarRepartos,
+} from '../shared/repartoDescuentoTx'
 import { applyPromotionToOrder, type PromotionSelection } from '../promotions/promotion.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
@@ -3604,6 +3618,9 @@ export async function applyOrderDiscountInTransaction(
     return { row: { ...fila, amount: amountFinal }, totals: totalesManual, repetida: false as const }
   }
 
+  // D13 (Codex código-b r3 #1) y D16 (Codex r3 #2): la fila del catálogo se toma ANTES de leerla: tipo, valor, tope y compra mínima
+  // salen de la misma versión aunque el DUEÑO la guarde en ese instante.
+  await tomarDescuentoEnTx(tx, venueId, discountId)
   const discount = await tx.discount.findFirst({ where: { id: discountId, venueId } })
   if (!discount) throw new NotFoundError('Descuento no encontrado')
 
@@ -3636,14 +3653,20 @@ export async function applyOrderDiscountInTransaction(
   // el candado, después de «ya está aplicado» y antes de gastar el uso. Los candados de la ruta piden el PIN antes que esto. Lo que
   // reproduce la cola sin red (o una respuesta perdida) ya lo dio la mesa: no se rechaza, como el tope de usos. El aviso dice en cuánto va
   // la cuenta: con otro descuento puesto, el «Subtotal» de la pantalla ya llega al mínimo y el mesero no sabría por qué (QA en la D3).
-  const yaDescontado = aCentavos(order.discountAmount ?? 0)
-  const baseDelMinimo = Math.max(0, aCentavos(order.subtotal) - yaDescontado)
-  if (!opciones.enLaCola && discount.minPurchaseAmount != null && baseDelMinimo < aCentavos(discount.minPurchaseAmount)) {
-    const vaEn = `${yaDescontado > 0 ? 'con los descuentos ya puestos, ' : ''}la cuenta va en $${(baseDelMinimo / 100).toFixed(2)}`
-    throw new BadRequestError(
-      `El descuento "${discount.name}" requiere una compra mínima de $${Number(discount.minPurchaseAmount).toFixed(2)}; ${vaEn}`,
-      'DESCUENTO_COMPRA_MINIMA',
-    )
+  // Codex r3 #1: con la regla del recálculo, leída aquí y sin escribir: un escritor que dejó la cabecera vieja (el alta por API de un
+  // artículo con número de serie no re-deriva el %) no mueve la base. La cabecera cuenta si trae más (un resto anterior a B2 sin fila).
+  if (!opciones.enLaCola && discount.minPurchaseAmount != null) {
+    const renglones = await renglonesParaReparto(tx, orderId)
+    const filas = await filasDeLaOrden(tx, orderId)
+    const yaDescontado = Math.max(aCentavos(order.discountAmount ?? 0), aCentavos(descuentoAlRecalcular(renglones, filas)))
+    const baseDelMinimo = Math.max(0, renglones.reduce((s, r) => s + aCentavos(r.total), 0) - yaDescontado)
+    if (baseDelMinimo < aCentavos(discount.minPurchaseAmount)) {
+      const vaEn = `${yaDescontado > 0 ? 'con los descuentos ya puestos, ' : ''}la cuenta va en $${(baseDelMinimo / 100).toFixed(2)}`
+      throw new BadRequestError(
+        `El descuento "${discount.name}" requiere una compra mínima de $${Number(discount.minPurchaseAmount).toFixed(2)}; ${vaEn}`,
+        'DESCUENTO_COMPRA_MINIMA',
+      )
+    }
   }
 
   const subtotal = Number(order.subtotal)

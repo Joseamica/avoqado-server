@@ -95,6 +95,15 @@ async function avisarSiPasoDelTopeEnTx(
  * Mostrador con cupón y mesa). Si un cupón aparta el mismo último uso en ese instante, su canje al cobrar no rechaza (queda un uso
  * arriba, como decidió el founder; el canje todavía no deja el aviso: anotado como deuda).
  */
+/**
+ * D13 (Codex código-b r3 #1): toma la fila del descuento ANTES de leerla, para que tipo, valor y tope salgan de la misma versión aunque el
+ * DUEÑO guarde un cambio en ese instante (su guardado espera, o ya terminó y se lee lo suyo). Es el candado del contador, en el mismo orden
+ * (la cuenta ya está tomada; la fila `Discount` antes que los renglones): `apartarUsoDeMesaEnTx` lo vuelve a pedir sin esperar.
+ */
+export async function tomarDescuentoEnTx(tx: TxConReintento, venueId: string, discountId: string): Promise<void> {
+  await tomarFilas(tx, venueId, [discountId])
+}
+
 export async function apartarUsoDeMesaEnTx(
   tx: TxConReintento,
   v: { venueId: string; orderId: string; discountId: string; enLaCola?: boolean; quien?: string | null },
