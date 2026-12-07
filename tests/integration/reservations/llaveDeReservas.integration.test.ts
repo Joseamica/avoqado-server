@@ -1,8 +1,9 @@
 /**
  * hz:ea4f509b:D6 (dirección B, 7-dic), contra Postgres REAL y por la RUTA real (app + token firmado).
  *
- * Las reservas sólo se cambian con internet (como Square). Si la respuesta se pierde, RECEPCIÓN no sabe si quedó: el POS
- * reintenta solo con la MISMA `Idempotency-Key` y el mismo cuerpo, y el SERVIDOR devuelve la respuesta del primer intento.
+ * Las reservas sólo se cambian con internet (como Square). Si la respuesta se pierde, RECEPCIÓN no sabe si quedó y el POS
+ * no reenvía solo: si ella vuelve a tocar lo mismo, va con la MISMA `Idempotency-Key` y el mismo cuerpo, y el SERVIDOR
+ * devuelve la respuesta del primer intento (dirección B simplificada de la coordinadora, 7-dic).
  * - Misma llave y mismo cuerpo ⇒ la misma respuesta, un solo efecto (una llegada, una cuenta, un folio).
  * - Misma llave con otro cuerpo ⇒ 409 en español, sin cambiar nada.
  * - «Llegó» dice `outcome`: `applied` (esta llamada la registró; el POS imprime la comanda) o `already` (ya estaba). La
@@ -174,6 +175,15 @@ describe('D6 · B — «Llegó» con llave', () => {
     ])
     for (const x of [a, b]) expect([200, 409]).toContain(x.status)
     for (const x of [a, b].filter(x => x.status === 200)) expect(x.body.outcome).toBe('applied')
+    expect(await llegadas(r.id)).toBe(1)
+    expect(await cuentas(r.id)).toBe(1)
+  })
+
+  it('🔴 cinco tablets a la vez (cinco llaves): exactamente UNA recibe «applied» (una sola comanda), las demás «already»', async () => {
+    const r = await reserva()
+    const todas = await Promise.all(Array.from({ length: 5 }, () => llamar('post', `/${r.id}/check-in`, undefined, randomUUID())))
+    expect(todas.map(x => x.status)).toEqual([200, 200, 200, 200, 200])
+    expect(todas.map(x => x.body.outcome).sort()).toEqual(['already', 'already', 'already', 'already', 'applied'])
     expect(await llegadas(r.id)).toBe(1)
     expect(await cuentas(r.id)).toBe(1)
   })

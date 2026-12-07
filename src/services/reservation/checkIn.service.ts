@@ -360,7 +360,9 @@ export interface CheckInAndOpenOrderResponse {
   orderError?: typeof ORDER_CREATION_FAILED
   /**
    * hz:ea4f509b:D6 (B): `applied` = esta llamada registró la llegada (el POS imprime la comanda); `already` = ya estaba.
-   * La repetición con la misma `Idempotency-Key` devuelve la respuesta guardada del primer intento (`applied`).
+   * Entre cualquier número de llaves, personas o tablets, sólo UNA recibe `applied` (el CAS de [checkInReservation]). La
+   * repetición con la misma `Idempotency-Key` devuelve la respuesta guardada del primer intento (`applied`): la primera se
+   * perdió y nadie imprimió (el POS no imprime dos veces la misma llave).
    */
   outcome: 'applied' | 'already'
 }
@@ -385,8 +387,28 @@ export async function checkInReservationAndOpenOrder(cmd: CheckInCommand): Promi
   return abrirOrdenTrasLlegada(cmd, result)
 }
 
-/** Lo que corre DESPUÉS de la transacción de la llegada: la orden TPV (o la viva), fuera de la tx. */
+/**
+ * Lo que corre DESPUÉS de la transacción de la llegada: la orden TPV (o la viva), fuera de la tx.
+ * hz:ea4f509b:D6 (Codex A3 #4): la llegada ya quedó guardada, así que nada de aquí la vuelve un error. Si truena (la consulta de
+ * pases, releer la cuenta), contesta la llegada sin cuenta: un 500 borraría la llave y su repetición diría «already» sin comanda.
+ */
 export async function abrirOrdenTrasLlegada(cmd: CheckInCommand, result: CheckInResult): Promise<CheckInAndOpenOrderResponse> {
+  try {
+    return await abrirOrden(cmd, result)
+  } catch (err: any) {
+    logger.error(`[CHECK_IN] after check-in of reservation ${cmd.reservationId}: ${err?.message}`, { source: cmd.source })
+    return {
+      ...result.reservation,
+      services: result.services,
+      orderId: null,
+      orderCreated: false,
+      orderError: ORDER_CREATION_FAILED,
+      outcome: result.outcome === 'CHECKED_IN' ? 'applied' : 'already',
+    }
+  }
+}
+
+async function abrirOrden(cmd: CheckInCommand, result: CheckInResult): Promise<CheckInAndOpenOrderResponse> {
   const outcome = result.outcome === 'CHECKED_IN' ? 'applied' : 'already'
   // Conector de pases: la visita la paga el agregador; abrir una orden al precio de lista le cobraría al socio algo
   // que ya está pagado (spec §7). Misma respuesta plana, sin orden y sin error.

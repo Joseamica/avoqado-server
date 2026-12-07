@@ -149,6 +149,15 @@ describe('checkInReservationAndOpenOrder', () => {
     expect('orderError' in r).toBe(false)
   })
 
+  it('D6 · Codex A3 #4: si lo que corre DESPUÉS de guardar la llegada truena, la respuesta sigue siendo «applied» (la llave la guarda)', async () => {
+    prismaMock.aggregatorBooking.findUnique.mockRejectedValueOnce(new Error('se cayó la conexión a la base'))
+
+    const r = await checkInReservationAndOpenOrder(cmd)
+
+    expect(r).toMatchObject({ id: 'res-1', status: 'CHECKED_IN', outcome: 'applied', orderId: null, orderCreated: false, orderError: 'ORDER_CREATION_FAILED' })
+    expect(createOrderFromReservation).not.toHaveBeenCalled()
+  })
+
   // 0.e — la cola del kiosco reenvía el toque: un reenvío nunca reabre una venta.
   it('KIOSK ya registrada: devuelve la orden viva y NO crea otra, aunque la anterior se haya cancelado', async () => {
     armReservation('CHECKED_IN')
