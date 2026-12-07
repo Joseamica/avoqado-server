@@ -161,7 +161,8 @@ export async function createPurchaseOrder(params: CreatePOParams) {
   // a la orden y, al recibir, sumaba existencias allá.
   const resueltos = await Promise.all(
     items.map(async item => {
-      if (!item.rawMaterialId) return { item, insumo: null, producto: null }
+      // Un id que no es texto sería un filtro de Prisma (Codex t0b-r7 #4): no se busca y da el 400 de «sin destino».
+      if (!item.rawMaterialId || typeof item.rawMaterialId !== 'string') return { item, insumo: null, producto: null }
       const insumo = await prisma.rawMaterial.findFirst({ where: { id: item.rawMaterialId, venueId }, select: { id: true, unit: true } })
       if (insumo) return { item, insumo, producto: null }
       // It might be a Product ID — look up the product and its RawMaterial by SKU
@@ -200,102 +201,110 @@ export async function createPurchaseOrder(params: CreatePOParams) {
     if (motivo) throw new BadRequestError(motivo)
   }
 
-  // Find or create supplier
-  let supplier = await prisma.supplier.findFirst({
-    where: { venueId, name: supplierName.trim(), deletedAt: null },
-  })
-
-  if (!supplier) {
-    supplier = await prisma.supplier.create({
-      data: {
-        venueId,
-        name: supplierName.trim(),
-      },
+  // D41 · T0b (Codex t0b-r7 #1 y #2): proveedor, insumos y orden se crean en UNA transacción; si la orden no se puede guardar
+  // (una cantidad fuera de rango, un choque con otra orden), no quedan altas sueltas.
+  const { po, total, orderNumber } = await prisma.$transaction(async tx => {
+    // Find or create supplier
+    let supplier = await tx.supplier.findFirst({
+      where: { venueId, name: supplierName.trim(), deletedAt: null },
     })
-  }
 
-  // Generate order number
-  const orderNumber = `PO-${Date.now()}`
-
-  const resolvedItems = await Promise.all(
-    resueltos.map(async ({ item, insumo, producto }) => {
-      if (insumo) return { ...item, rawMaterialId: insumo.id }
-      const rm = await prisma.rawMaterial.create({
+    if (!supplier) {
+      supplier = await tx.supplier.create({
         data: {
           venueId,
-          name: producto!.name,
-          sku: producto!.sku,
-          category: 'OTHER',
-          currentStock: 0,
-          minimumStock: 0,
-          reorderPoint: 0,
-          reservedStock: 0,
-          costPerUnit: 0,
-          avgCostPerUnit: 0,
-          unit: 'PIECE',
-          unitType: 'COUNT',
+          name: supplierName.trim(),
         },
       })
-      return { ...item, rawMaterialId: rm.id }
-    }),
-  )
-
-  // Calculate totals
-  let subtotal = 0
-  const itemsData = resolvedItems.map(item => {
-    const unitPrice = (item.unitPrice || 0) / 100 // cents to dollars
-    const total = unitPrice * item.quantity
-    subtotal += total
-
-    return {
-      rawMaterialId: item.rawMaterialId,
-      quantityOrdered: item.quantity,
-      unit: (item.unit as any) || 'PIECE',
-      unitPrice,
-      total,
-      notes: item.notes || null,
     }
-  })
 
-  const taxRate = 0.16
-  const taxAmount = subtotal * taxRate
-  const total = subtotal + taxAmount
+    // Generate order number
+    const orderNumber = `PO-${Date.now()}`
 
-  const po = await prisma.purchaseOrder.create({
-    data: {
-      venueId,
-      supplierId: supplier.id,
-      orderNumber,
-      status: 'DRAFT',
-      orderDate: new Date(),
-      expectedDeliveryDate: expectedDate ? new Date(expectedDate) : null,
-      subtotal: new Decimal(subtotal.toFixed(2)),
-      taxAmount: new Decimal(taxAmount.toFixed(2)),
-      taxRate: new Decimal(taxRate.toFixed(4)),
-      total: new Decimal(total.toFixed(2)),
-      createdById: staffId,
-      createdBy: staffId,
-      notes: notes || null,
-      items: {
-        create: itemsData.map(item => ({
-          rawMaterialId: item.rawMaterialId,
-          quantityOrdered: new Decimal(item.quantityOrdered.toString()),
-          unit: item.unit as any,
-          unitPrice: new Decimal(item.unitPrice.toFixed(4)),
-          total: new Decimal(item.total.toFixed(2)),
-          notes: item.notes,
-        })),
-      },
-    },
-    include: {
-      supplier: { select: { id: true, name: true } },
-      items: {
-        include: {
-          rawMaterial: { select: { id: true, name: true, sku: true } },
-          product: { select: { id: true, name: true, sku: true } }, // renglón de mercancía de reventa
+    const resolvedItems = await Promise.all(
+      resueltos.map(async ({ item, insumo, producto }) => {
+        if (insumo) return { ...item, rawMaterialId: insumo.id }
+        // Se vuelve a buscar justo antes de crearlo: otra orden del mismo producto pudo crearlo mientras tanto (Codex t0b-r7 #1).
+        const yaExiste = await tx.rawMaterial.findFirst({ where: { venueId, sku: producto!.sku, deletedAt: null }, select: { id: true } })
+        if (yaExiste) return { ...item, rawMaterialId: yaExiste.id }
+        const rm = await tx.rawMaterial.create({
+          data: {
+            venueId,
+            name: producto!.name,
+            sku: producto!.sku,
+            category: 'OTHER',
+            currentStock: 0,
+            minimumStock: 0,
+            reorderPoint: 0,
+            reservedStock: 0,
+            costPerUnit: 0,
+            avgCostPerUnit: 0,
+            unit: 'PIECE',
+            unitType: 'COUNT',
+          },
+        })
+        return { ...item, rawMaterialId: rm.id }
+      }),
+    )
+
+    // Calculate totals
+    let subtotal = 0
+    const itemsData = resolvedItems.map(item => {
+      const unitPrice = (item.unitPrice || 0) / 100 // cents to dollars
+      const total = unitPrice * item.quantity
+      subtotal += total
+
+      return {
+        rawMaterialId: item.rawMaterialId,
+        quantityOrdered: item.quantity,
+        unit: (item.unit as any) || 'PIECE',
+        unitPrice,
+        total,
+        notes: item.notes || null,
+      }
+    })
+
+    const taxRate = 0.16
+    const taxAmount = subtotal * taxRate
+    const total = subtotal + taxAmount
+
+    const po = await tx.purchaseOrder.create({
+      data: {
+        venueId,
+        supplierId: supplier.id,
+        orderNumber,
+        status: 'DRAFT',
+        orderDate: new Date(),
+        expectedDeliveryDate: expectedDate ? new Date(expectedDate) : null,
+        subtotal: new Decimal(subtotal.toFixed(2)),
+        taxAmount: new Decimal(taxAmount.toFixed(2)),
+        taxRate: new Decimal(taxRate.toFixed(4)),
+        total: new Decimal(total.toFixed(2)),
+        createdById: staffId,
+        createdBy: staffId,
+        notes: notes || null,
+        items: {
+          create: itemsData.map(item => ({
+            rawMaterialId: item.rawMaterialId,
+            quantityOrdered: new Decimal(item.quantityOrdered.toString()),
+            unit: item.unit as any,
+            unitPrice: new Decimal(item.unitPrice.toFixed(4)),
+            total: new Decimal(item.total.toFixed(2)),
+            notes: item.notes,
+          })),
         },
       },
-    },
+      include: {
+        supplier: { select: { id: true, name: true } },
+        items: {
+          include: {
+            rawMaterial: { select: { id: true, name: true, sku: true } },
+            product: { select: { id: true, name: true, sku: true } }, // renglón de mercancía de reventa
+          },
+        },
+      },
+    })
+    return { po, total, orderNumber }
   })
 
   logAction({

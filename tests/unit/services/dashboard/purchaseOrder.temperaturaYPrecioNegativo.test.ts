@@ -15,7 +15,11 @@ import { prismaMock } from '../../../__helpers__/setup'
 import { CreatePurchaseOrderSchema, UpdatePurchaseOrderSchema } from '@/schemas/dashboard/inventory.schema'
 import { createPurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
 import { createPurchaseOrder as createPurchaseOrderMovil } from '@/services/mobile/purchase-order.mobile.service'
-import { createPurchaseOrder as createPurchaseOrderMovilHttp } from '@/controllers/mobile/purchase-order.mobile.controller'
+import {
+  createPurchaseOrder as createPurchaseOrderMovilHttp,
+  receiveStock as receiveStockMovilHttp,
+} from '@/controllers/mobile/purchase-order.mobile.controller'
+import * as poMovil from '@/services/mobile/purchase-order.mobile.service'
 import { createRawMaterial } from '@/services/dashboard/rawMaterial.service'
 import {
   CANTIDAD_INVALIDA,
@@ -348,6 +352,108 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
     await expect(crearMovil({ unit: 'CELSIUS' })).rejects.toMatchObject({ statusCode: 400, message: TEMPERATURA_NO_ES_CANTIDAD })
     expect(prismaMock.supplier.create).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
+  })
+
+  // Codex t0b-r7 #4: un id con forma de objeto era un filtro de Prisma y podía ligar el primer artículo que coincidiera.
+  it('un id que no es texto (un filtro) no se busca: 400 «de esta sucursal» y no crea nada', async () => {
+    await expect(crearMovil({ rawMaterialId: { not: 'x' } })).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining('de esta sucursal'),
+    })
+    expect(prismaMock.rawMaterial.findFirst).not.toHaveBeenCalled()
+    expect(prismaMock.product.findFirst).not.toHaveBeenCalled()
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
+  // Codex t0b-r7 #1 (REGRESIÓN de r6): otra orden del mismo producto pudo crear su insumo entre la revisión y el alta; develop
+  // lo reutilizaba y r6 intentaba crearlo otra vez (choque de SKU y la orden rechazada).
+  it('regresión: si el insumo del producto nació mientras tanto, se reutiliza y no se crea otro', async () => {
+    prismaMock.rawMaterial.findFirst
+      .mockResolvedValueOnce(null) // ¿es id de insumo?
+      .mockResolvedValueOnce(null) // insumo por SKU al revisar
+      .mockResolvedValueOnce({ id: 'clrmrecien0000000000000001' }) // insumo por SKU justo antes de crearlo
+    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Refresco', sku: 'REF' })
+    await crearMovil({ unit: 'PIECE' })
+    expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
+    expect(prismaMock.purchaseOrder.create.mock.calls[0][0].data.items.create[0].rawMaterialId).toBe('clrmrecien0000000000000001')
+  })
+
+  // Codex t0b-r7 #2: proveedor, insumo y orden van en UNA transacción; si la orden no se guarda, no quedan altas sueltas.
+  it('el proveedor nuevo, el insumo nuevo y la orden se crean dentro de la misma transacción', async () => {
+    let dentro = false
+    const fueraDeLaTransaccion: string[] = []
+    prismaMock.$transaction.mockImplementationOnce(async (cb: any) => {
+      dentro = true
+      try {
+        return await cb(prismaMock)
+      } finally {
+        dentro = false
+      }
+    })
+    const anotar = (quien: string, valor: unknown) => () => {
+      if (!dentro) fueraDeLaTransaccion.push(quien)
+      return Promise.resolve(valor)
+    }
+    prismaMock.supplier.findFirst.mockResolvedValue(null)
+    prismaMock.supplier.create.mockImplementation(anotar('proveedor', { id: SUPPLIER, name: 'Proveedor' }))
+    prismaMock.rawMaterial.findFirst.mockResolvedValue(null)
+    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Refresco', sku: 'REF' })
+    prismaMock.rawMaterial.create.mockImplementation(anotar('insumo', { id: 'clrmnuevo00000000000000001' }))
+    const orden = prismaMock.purchaseOrder.create.getMockImplementation()
+    prismaMock.purchaseOrder.create.mockImplementation((...a: any[]) => {
+      if (!dentro) fueraDeLaTransaccion.push('orden')
+      return orden ? orden(...a) : Promise.resolve(undefined)
+    })
+    await crearMovil({ unit: 'PIECE' })
+    expect(prismaMock.supplier.create).toHaveBeenCalledTimes(1)
+    expect(prismaMock.rawMaterial.create).toHaveBeenCalledTimes(1)
+    expect(prismaMock.purchaseOrder.create).toHaveBeenCalledTimes(1)
+    expect(fueraDeLaTransaccion).toEqual([])
+  })
+})
+
+// Codex t0b-r7 #3: la recepción (móvil y «Recibir artículo» del panel) volvía «2,5» en 0, saltaba el renglón y contestaba éxito.
+describe('recepción por API: la cantidad recibida', () => {
+  const recibir = async (receivedQuantity: unknown) => {
+    const next = jest.fn()
+    const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn(), locals: {} }
+    await receiveStockMovilHttp(
+      {
+        params: { venueId: VENUE, poId: PO },
+        authContext: { userId: 'clstaff000000000000000001' },
+        body: { items: [{ purchaseOrderItemId: 'clpoitem00000000000000001', receivedQuantity }] },
+        get: () => undefined,
+      } as any,
+      res,
+      next,
+    )
+    return next
+  }
+  let servicio: jest.SpyInstance
+  beforeEach(() => {
+    servicio = jest.spyOn(poMovil, 'receiveStock').mockResolvedValue({} as never)
+  })
+  afterEach(() => servicio.mockRestore())
+
+  it.each([
+    ['2,5', CANTIDAD_INVALIDA],
+    ['abc', CANTIDAD_INVALIDA],
+    [-1, CANTIDAD_NEGATIVA],
+  ])('%p da 400 con su motivo y no recibe nada', async (cantidad, mensaje) => {
+    const next = await recibir(cantidad)
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400, message: mensaje }))
+    expect(servicio).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [2.5, 2.5],
+    [' 2.5 ', 2.5],
+    [undefined, 0],
+    [0, 0],
+  ])('regresión: %p llega al servicio como %p, como en develop', async (cantidad, esperado) => {
+    const next = await recibir(cantidad)
+    expect(next).not.toHaveBeenCalled()
+    expect(servicio.mock.calls[0][2]).toEqual([{ itemId: 'clpoitem00000000000000001', receivedQuantity: esperado }])
   })
 })
 

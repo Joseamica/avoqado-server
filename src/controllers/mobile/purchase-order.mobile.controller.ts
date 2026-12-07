@@ -183,10 +183,14 @@ export const receiveStock = async (req: Request, res: Response, next: NextFuncti
     // Map Android field name `purchaseOrderItemId` → service field `itemId`.
     // Prefer `purchaseOrderItemId` if both are provided (matches the mobile
     // contract); fall back to `itemId` for legacy clients.
-    const mappedItems = items.map((item: any) => ({
-      itemId: item.purchaseOrderItemId || item.itemId,
-      receivedQuantity: Number(item.receivedQuantity) || 0,
-    }))
+    // D41 · T0b (Codex t0b-r7 #3): «2,5» se volvía 0 y el renglón se saltaba con éxito. Mismo formato que al crear (founder «A»);
+    // sin cantidad sigue siendo 0, como siempre.
+    const mappedItems = items.map((item: any) => {
+      const cantidad = typeof item.receivedQuantity === 'string' ? item.receivedQuantity.trim() : item.receivedQuantity
+      const motivo = cantidad != null ? motivoDeRenglonDeCompraInvalido({ quantity: cantidad }) : null
+      if (motivo) throw new BadRequestError(motivo)
+      return { itemId: item.purchaseOrderItemId || item.itemId, receivedQuantity: Number(cantidad) || 0 }
+    })
 
     // Número de envío de la tablet nueva (hz:a66e7173:D1, 2a): opcional; sin él, todo como hoy.
     const llave = req.get('Idempotency-Key')
