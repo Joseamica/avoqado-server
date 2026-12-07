@@ -176,7 +176,9 @@ export async function aplicarCargoConRecibo(p: {
 }): Promise<OperationReply> {
   const { venueId, orderId, serviceChargeId, staffId, cola } = p
   const manifest = { action: 'applyServiceCharge' as const, refs: { orderId, serviceChargeId }, payload: {} }
-  const reply = await executeHttpOperation({ venueId, actorId: staffId, operation: p.operation, manifest }, async tx => {
+  // Codex r13 #1: el reenvío de la cola es el mismo toque aunque suba con la sesión de otra persona (cambio de usuario).
+  const input = { venueId, actorId: staffId, operation: p.operation, manifest, ...(cola ? { deLaCola: true as const } : {}) }
+  const reply = await executeHttpOperation(input, async tx => {
     if (cola) {
       if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Orden no encontrada')
       await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId })

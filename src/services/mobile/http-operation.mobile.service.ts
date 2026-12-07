@@ -272,6 +272,12 @@ export type OperationInput<A extends Action = Action> = {
   actorId: string
   operation: HttpOperation
   manifest: Extract<HttpManifest, { action: A }>
+  /**
+   * hz:6d7988af:D4 · Codex r13 #1: lo pone SÓLO el servidor, cuando la cola reenvía el toque con la llave que el aparato creó. Ese
+   * reenvío puede llegar con la sesión de otra persona (cambio de usuario en la terminal): el recibo del mismo aparato, cuenta y
+   * cargo es de ese toque y se le entrega tal cual. Un POST nunca lo trae: la llave sigue siendo de quien tocó.
+   */
+  deLaCola?: true
 }
 export type DomainResult<A extends Action = Action> = A extends Action
   ? {
@@ -393,7 +399,7 @@ function decode(row: Stored, i: OperationInput, requirePostActor: boolean): Http
     row.staffId !== (e.request.originalActorId ?? (e.outcome === 'REJECTED' ? e.fencedByStaffId : undefined))
   )
     throw new ConflictError('La identidad de operación ya fue utilizada', 'HTTP_OPERATION_CONFLICT')
-  if (requirePostActor && e.request.originalActorId !== null && e.request.originalActorId !== i.actorId)
+  if (requirePostActor && !i.deLaCola && e.request.originalActorId !== null && e.request.originalActorId !== i.actorId)
     throw new ConflictError('La identidad de operación pertenece a otra persona', 'HTTP_OPERATION_CONFLICT')
   return e // Null-original tombstone fences all POST actors, but contains no APPLIED body.
 }
@@ -643,9 +649,13 @@ export function executeHttpOperation<A extends Action>(
     const i: OperationInput = { ...input, manifest: parseManifest(input.manifest) }
     const prior = await lookup(i)
     if (prior) return recovered(decode(prior, i, true))
+    // Codex r13 #2: el rechazo que el cuerpo ya guardó en ESTA transacción, por si el COMMIT no alcanza (p. ej. la red de 45 s vence
+    // tras varias esperas seguidas). Cada intento de la red por traba empieza en limpio.
+    let rechazoDecidido: HttpRejection | null = null
     try {
       const settled = await withDeadlockRetry(
         async tx => {
+          rechazoDecidido = null
           await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${ORDER_LOCK_WAIT_BUDGET.timeout}ms`}, true)`
           const reservation = await tx.posSyncIntent.create({
             data: {
@@ -691,6 +701,7 @@ export function executeHttpOperation<A extends Action>(
                 where: { id: reservation.id },
                 data: { status: 'REJECTED', errorCode: rejection.code, resultJson: rejected as Prisma.InputJsonValue },
               })
+              rechazoDecidido = rejection
               return { applied: false as const, envelope: rejected }
             } catch (fault) {
               // Codex r9: si el guardado cae DESPUÉS de decidir por algo que no es negocio ni traba, el rechazo viaja en el error y se
@@ -725,6 +736,10 @@ export function executeHttpOperation<A extends Action>(
       // Como antes del SAVEPOINT: una transacción nueva vuelve a probar sus referencias; si tampoco se puede, no se decidió nada.
       if (error instanceof RejectionNotStored) return insertRejected(i, i.actorId, error.rejection)
       if (error instanceof AppError) throw error
+      // El cuerpo ya decidió y guardó el rechazo, pero el COMMIT cayó: igual que r9, en una transacción nueva (si el COMMIT sí entró, la
+      // llave ya está tomada y se devuelve ese mismo recibo). Un bloqueo mutuo no: la red por traba ya repitió el cuerpo (r10).
+      const decidido = rechazoDecidido as HttpRejection | null
+      if (decidido && !isDeadlockError(error)) return insertRejected(i, i.actorId, decidido)
       return retry()
     }
   }).then(reply => completeCancellation(input, reply))

@@ -1653,6 +1653,30 @@ describe('the sync reducer classifies the locked writers as before', () => {
       expect(await cuenta(o.id)).toEqual(antes)
     })
 
+    it('🔴 Codex r13 #1: el POST entró, la CAJERA quitó el cargo y la cola lo reenvía con la sesión de OTRA persona (cambio de usuario en la terminal) ⇒ ACKED y el cargo NO regresa', async () => {
+      const o = await newOrder()
+      const llave = await postConLlave(o.id) // la respuesta "se pierde"
+      const [fila] = await filas(o.id)
+      await removeServiceCharge(venueId, o.id, fila.id, staffId) // la CAJERA lo quita en otra tablet
+      const antes = await cuenta(o.id)
+      const gerente = (await prisma.staff.create({ data: { email: `${randomUUID()}@staff.test`, firstName: 'Otra', lastName: 'Sesion' } }))
+        .id
+      await prisma.staffVenue.create({ data: { venueId, staffId: gerente, role: 'MANAGER' } })
+
+      const acks = await processIntents({
+        venueId,
+        staffId: gerente, // entró con su PIN en esa misma terminal antes de que la cola subiera el toque
+        deviceId: 't4-device',
+        intents: [{ id: llave, type: 'APPLY_SERVICE_CHARGE', payload: { orderId: o.id, serviceChargeId: cargoId } }],
+        authorizeIntent: () => true,
+      })
+
+      expect(acks).toEqual([{ id: llave, status: 'ACKED', result: { orderId: o.id, version: antes.version } }])
+      expect(await filas(o.id)).toHaveLength(0)
+      expect(await cuenta(o.id)).toEqual(antes)
+      expect(await recibos(llave)).toBe(1)
+    })
+
     it('la misma llave (control): un intent con OTRA llave tras el retiro sí vuelve a poner el cargo (es otro toque, como hoy)', async () => {
       const o = await newOrder()
       await postConLlave(o.id)
