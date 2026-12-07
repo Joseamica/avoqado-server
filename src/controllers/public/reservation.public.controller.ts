@@ -1960,6 +1960,26 @@ export function computeCancelDecision(args: {
  * Mirrors the cancellation window + venue toggle + status gate. Throws on any
  * failure so callers stay flat.
  */
+/**
+ * hz:ea4f509b:D2 (Codex r6 #5): una regla del negocio (plazo, estado) rechazó la reserva que se leyó. Si mientras tanto RECEPCIÓN la cambió
+ * de clase o de estado, ese rechazo habla de la de antes: 409 con la de hoy para que la página relea.
+ */
+async function siLaReglaRechaza(reservation: { id: string; venueId: string; status: string }, regla: () => void): Promise<void> {
+  try {
+    regla()
+  } catch (rechazo) {
+    const ahora = await (async () =>
+      prisma.reservation.findFirst({
+        where: { id: reservation.id, venueId: reservation.venueId },
+        select: { status: true, changedToReservationId: true },
+      }))().catch(() => null)
+    if (ahora && (ahora.changedToReservationId || ahora.status !== reservation.status)) {
+      throw await reservationService.reservaCambiada(reservation.venueId, reservation.id)
+    }
+    throw rechazo
+  }
+}
+
 function assertCanReschedule(
   reservation: { status: string; startsAt: Date },
   settings: Awaited<ReturnType<typeof getReservationSettings>>,
@@ -2093,7 +2113,11 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
       // repetir el mismo cambio tras perder la respuesta es «listo»; cualquier otra cosa, 409 RESERVATION_CHANGED con la de hoy. Las
       // reglas del negocio (ventana, permitir cambios) sólo se piden a un cambio nuevo sobre la de hoy; una cancelada la contesta el 409.
       const vistaId = await reservationService.reservaVista(reservation, req.body?.expectedConfirmationCode)
-      if (vistaId === reservation.id && reservation.status !== 'CANCELLED') assertCanReschedule(reservation, settings)
+      if (vistaId === reservation.id && reservation.status !== 'CANCELLED') {
+        await siLaReglaRechaza(reservation, () => assertCanReschedule(reservation, settings))
+      }
+      // Codex r5 #6: la hora de la clase que la página enseñó; si la movieron, 409 CLASS_TIME_CHANGED (lo revisa el servicio).
+      const horaVista = typeof req.body?.expectedStartsAt === 'string' ? new Date(req.body.expectedStartsAt) : undefined
       const nueva = await reservationService.rescheduleClassReservation({
         venueId: reservation.venueId,
         reservationId: vistaId,
@@ -2101,6 +2125,7 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
         newSpotIds: pedidos,
         rescheduledBy: 'CUSTOMER',
         reason: req.body?.reason,
+        startsAtEsperado: horaVista,
       })
       return res.json({
         confirmationCode: nueva.confirmationCode,
@@ -2184,27 +2209,29 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
     if (reservation.changedToReservationId) throw await reservationService.reservaCambiada(reservation.venueId, reservation.id)
     // hz:cf6cbc51:D1 (founder, 7-dic: «como Stripe»): cancelar desde la liga es idempotente. Si la respuesta de su cancelación se
     // perdió y la página la repite (o la canceló el negocio), se contesta «Cancelada» con lo que ya quedó, sin volver a cancelar,
-    // devolver ni mandar otro correo. Va ANTES de la decisión de plazo: una reserva cancelada ya no está «fuera de plazo».
-    if (reservation.status === 'CANCELLED') return res.json(respuestaDeYaCancelada(reservation))
-
-    // Enforcement boundary — SAME helper that powers `cancellation.allowed` in the
-    // GET response, so the UI never offers a cancel we reject here (and vice versa).
-    const settings = await getReservationSettings(reservation.venueId)
-    const decision = computeCancelDecision({
-      status: reservation.status,
-      startsAt: reservation.startsAt,
-      allowCustomerCancel: settings.cancellation.allowCustomerCancel,
-      minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
-    })
-    if (!decision.allowed) {
-      const minHours = settings.cancellation.minHoursBeforeStart
-      const message =
-        decision.reason === 'TOO_LATE' && minHours != null
-          ? `No se puede cancelar con menos de ${minHours} horas de anticipación. Contacta al negocio directamente.`
-          : decision.reason === 'NOT_CANCELLABLE_STATUS'
-            ? 'Esta reservación ya no se puede cancelar en línea. Contacta al negocio directamente.'
-            : 'La cancelación en línea no está permitida. Contacta al negocio directamente.'
-      throw new BadRequestError(message)
+    // devolver clases ni mandar otro correo. Una reserva cancelada ya no está «fuera de plazo»: se salta la decisión de plazo y va al
+    // servicio, que contesta «ya cancelada» y termina la devolución del depósito que haya quedado pedida (Codex r6 #3).
+    if (reservation.status !== 'CANCELLED') {
+      // Enforcement boundary — SAME helper that powers `cancellation.allowed` in the
+      // GET response, so the UI never offers a cancel we reject here (and vice versa).
+      const settings = await getReservationSettings(reservation.venueId)
+      const decision = computeCancelDecision({
+        status: reservation.status,
+        startsAt: reservation.startsAt,
+        allowCustomerCancel: settings.cancellation.allowCustomerCancel,
+        minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
+      })
+      await siLaReglaRechaza(reservation, () => {
+        if (decision.allowed) return
+        const minHours = settings.cancellation.minHoursBeforeStart
+        throw new BadRequestError(
+          decision.reason === 'TOO_LATE' && minHours != null
+            ? `No se puede cancelar con menos de ${minHours} horas de anticipación. Contacta al negocio directamente.`
+            : decision.reason === 'NOT_CANCELLABLE_STATUS'
+              ? 'Esta reservación ya no se puede cancelar en línea. Contacta al negocio directamente.'
+              : 'La cancelación en línea no está permitida. Contacta al negocio directamente.',
+        )
+      })
     }
 
     let cancelled: Awaited<ReturnType<typeof reservationService.cancelReservation>>

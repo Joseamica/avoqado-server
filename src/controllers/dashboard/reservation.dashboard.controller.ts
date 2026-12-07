@@ -433,7 +433,7 @@ export async function rescheduleClassReservation(req: Request, res: Response, ne
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
-    const { classSessionId, spotIds } = req.body
+    const { classSessionId, spotIds, expectedStartsAt } = req.body
     const reservation = await reservationService.rescheduleClassReservation({
       venueId,
       reservationId: req.params.id,
@@ -441,6 +441,8 @@ export async function rescheduleClassReservation(req: Request, res: Response, ne
       newSpotIds: spotIds,
       rescheduledBy: userId,
       audiencia: 'PERSONAL',
+      // Codex r5 #6: la hora de la clase que enseñó el panel al elegirla.
+      startsAtEsperado: expectedStartsAt ? new Date(expectedStartsAt) : undefined,
     })
     res.json(reservation)
   } catch (error) {

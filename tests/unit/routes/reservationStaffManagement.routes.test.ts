@@ -82,6 +82,18 @@ describe('reservation staff-management routes', () => {
 
     const sinPermiso = await request(app()).post('/venues/venue-1/reservations/res-1/reschedule-class').send({ classSessionId: 'cs-2' })
     expect(sinPermiso.status).toBe(403)
+
+    // Codex r5 #6: la hora de la clase que enseñó el panel viaja tal cual; una que no es fecha y hora, 400.
+    const conHora = await request(app())
+      .post('/venues/venue-1/reservations/res-1/reschedule-class')
+      .set('x-test-permission', 'reservations:update')
+      .send({ classSessionId: 'cs-2', expectedStartsAt: '2026-12-08T16:00:00.000Z' })
+    expect(conHora.body).toMatchObject({ body: { expectedStartsAt: '2026-12-08T16:00:00.000Z' } })
+    const horaMala = await request(app())
+      .post('/venues/venue-1/reservations/res-1/reschedule-class')
+      .set('x-test-permission', 'reservations:update')
+      .send({ classSessionId: 'cs-2', expectedStartsAt: 'mañana' })
+    expect(horaMala.status).toBe(400)
   })
 
   it('validates PUT params and bodies before the handler', async () => {

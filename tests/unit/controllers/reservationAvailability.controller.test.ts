@@ -413,6 +413,135 @@ describe('reservation availability controller boundaries', () => {
     expect(next.mock.calls[0][0]).toMatchObject({ message: 'Esta reservación ya no se puede cambiar.' })
   })
 
+  // Codex r5 #6: el panel manda la hora de la clase que enseñó al elegirla; el SERVIDOR la compara bajo el candado de la clase.
+  it('dashboard class change passes the class time the panel showed (expectedStartsAt)', async () => {
+    const change = jest.spyOn(reservationService, 'rescheduleClassReservation').mockResolvedValue({ id: 'reservation-2' } as any)
+    const next = jest.fn()
+
+    await dashboardController.rescheduleClassReservation(
+      {
+        params: { venueId: 'venue-1', id: 'reservation-1' },
+        body: { classSessionId: 'new-session', spotIds: ['1-1'], expectedStartsAt: startsAt.toISOString() },
+        authContext: { userId: 'staff-1' },
+      } as any,
+      responseMock(),
+      next,
+    )
+
+    expect(next).not.toHaveBeenCalled()
+    expect(change).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reservationId: 'reservation-1',
+        newSpotIds: ['1-1'],
+        rescheduledBy: 'staff-1',
+        startsAtEsperado: startsAt,
+      }),
+    )
+  })
+
+  // Codex r5 #6: la página manda la hora de la clase que enseñó; el SERVIDOR la compara bajo el candado de la clase.
+  it('public class change passes the class time the page showed (expectedStartsAt)', async () => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+      id: 'reservation-1',
+      venueId: 'venue-1',
+      confirmationCode: 'RES-1',
+      status: 'CONFIRMED',
+      startsAt: new Date(Date.now() + 48 * 60 * 60_000),
+      classSessionId: 'old-session',
+      spotIds: [],
+      abiertaConLigaDe: null,
+      idDeLaLiga: 'reservation-1',
+    } as any)
+    const change = jest.spyOn(reservationService, 'rescheduleClassReservation').mockResolvedValue({ id: 'reservation-2' } as any)
+    const next = jest.fn()
+
+    await publicController.rescheduleReservation(
+      {
+        params: { venueSlug: 'venue', cancelSecret: fijo('secret') },
+        body: { classSessionId: 'new-session', expectedStartsAt: startsAt.toISOString() },
+      } as any,
+      responseMock(),
+      next,
+    )
+
+    expect(next).not.toHaveBeenCalled()
+    expect(change).toHaveBeenCalledWith(expect.objectContaining({ startsAtEsperado: startsAt }))
+  })
+
+  // Codex r6 #5: RECEPCIÓN cambió la reserva mientras el SERVIDOR leía la política del negocio. El plazo de la clase de antes no es el
+  // aviso correcto: 409 con la de hoy, para que la página relea.
+  describe('una regla del negocio rechaza lo que se leyó, pero la reserva ya cambió', () => {
+    const casiYa = {
+      id: 'reservation-1',
+      venueId: 'venue-1',
+      confirmationCode: 'RES-1',
+      status: 'CONFIRMED',
+      startsAt: new Date(Date.now() + 30 * 60_000),
+      classSessionId: 'old-session',
+      spotIds: [],
+      guestEmail: null,
+      abiertaConLigaDe: null,
+      idDeLaLiga: 'reservation-1',
+      venue: { name: 'Venue', slug: 'venue', timezone: 'UTC' },
+    }
+    const conPlazo = { ...settings, cancellation: { ...settings.cancellation, allowCustomerCancel: true, minHoursBeforeStart: 2 } }
+    const vigente = {
+      id: 'reservation-2',
+      confirmationCode: 'RES-2',
+      status: 'CONFIRMED',
+      startsAt,
+      product: { name: 'Yoga' },
+      venue: { timezone: 'UTC' },
+    }
+    const preparar = (relectura: Record<string, unknown> | null) => {
+      jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue(casiYa as any)
+      jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue(conPlazo)
+      prismaMock.reservation.findFirst.mockResolvedValueOnce(relectura).mockResolvedValueOnce(vigente)
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'reservation-1' }, { id: 'reservation-2' }])
+    }
+    const llamar = async (accion: 'cancelReservation' | 'rescheduleReservation') => {
+      const next = jest.fn()
+      const res = responseMock()
+      await publicController[accion](
+        { params: { venueSlug: 'venue', cancelSecret: fijo('secret') }, body: { classSessionId: 'new-session' } } as any,
+        res,
+        next,
+      )
+      return { res, next }
+    }
+
+    it.each(['cancelReservation', 'rescheduleReservation'] as const)(
+      '🔴 %s: ya la cambiaron de clase → 409 con la de hoy',
+      async accion => {
+        preparar({ status: 'CANCELLED', changedToReservationId: 'reservation-2' })
+        const cancelar = jest.spyOn(reservationService, 'cancelReservation')
+        const cambiar = jest.spyOn(reservationService, 'rescheduleClassReservation')
+
+        const { res, next } = await llamar(accion)
+
+        expect(res.json).not.toHaveBeenCalled()
+        expect(cancelar).not.toHaveBeenCalled()
+        expect(cambiar).not.toHaveBeenCalled()
+        expect(next.mock.calls[0][0]).toMatchObject({
+          statusCode: 409,
+          code: 'RESERVATION_CHANGED',
+          details: { confirmationCode: 'RES-2' },
+        })
+      },
+    )
+
+    it.each([
+      ['cancelReservation', 'No se puede cancelar con menos de 2 horas de anticipación. Contacta al negocio directamente.'],
+      ['rescheduleReservation', 'No puedes cambiar el horario con menos de 2 horas de anticipación.'],
+    ] as const)('%s: no cambió nada → el rechazo de siempre', async (accion, mensaje) => {
+      preparar({ status: 'CONFIRMED', changedToReservationId: null })
+
+      const { next } = await llamar(accion)
+
+      expect(next.mock.calls[0][0]).toMatchObject({ message: mensaje })
+    })
+  })
+
   describe('cancelar desde la liga (hz:ea4f509b:D2: la reserva que la página vio)', () => {
     const viva = {
       id: 'reservation-1',
@@ -473,15 +602,24 @@ describe('reservation availability controller boundaries', () => {
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-1', status: 'CANCELLED' }))
     })
 
-    it('repetir la cancelación tras perder la respuesta: «cancelada», sin cancelar otra vez ni otro correo', async () => {
-      const cancel = jest.spyOn(reservationService, 'cancelReservation')
-      const correo = jest.spyOn(emailService, 'sendReservationCancelledEmail')
+    // Codex r6 #3: «ya cancelada» pasa por el servicio, que no vuelve a cancelar pero termina la devolución del depósito que haya quedado
+    // pedida (se perdió el acuse antes de llegar a Stripe).
+    it('repetir la cancelación tras perder la respuesta: «cancelada» por el servicio, sin otro correo', async () => {
       const cancelledAt = new Date('2026-12-07T10:00:00Z')
+      const cancel = jest.spyOn(reservationService, 'cancelReservation').mockResolvedValue({
+        confirmationCode: 'RES-1',
+        status: 'CANCELLED',
+        cancelledAt,
+        depositStatus: 'PAID',
+        creditsRefunded: 0,
+        yaEstabaCancelada: true,
+      } as any)
+      const correo = jest.spyOn(emailService, 'sendReservationCancelledEmail')
 
       const { res, next } = await cancelar({ ...viva, status: 'CANCELLED', cancelledAt, guestEmail: 'clienta@example.com' })
 
       expect(next).not.toHaveBeenCalled()
-      expect(cancel).not.toHaveBeenCalled()
+      expect(cancel).toHaveBeenCalledWith('venue-1', 'reservation-1', 'CUSTOMER', undefined)
       expect(correo).not.toHaveBeenCalled()
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-1', status: 'CANCELLED', cancelledAt }))
     })

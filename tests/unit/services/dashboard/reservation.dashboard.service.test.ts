@@ -14,6 +14,7 @@ import {
   rescheduleAppointmentReservation,
   getReservationsCalendar,
   handleNoShowDepositForfeit,
+  handleReservationDepositCancellation,
   NO_SHOW_REFUND_REASON_PREFIX,
 } from '@/services/dashboard/reservation.dashboard.service'
 import { countAppointmentOccupancy } from '@/services/dashboard/reservationAvailability.service'
@@ -2421,6 +2422,100 @@ describe('Reservation Dashboard Service', () => {
         expect(err).toMatchObject({ code: 'RESERVATION_CHANGED', details: { reservationId: 'res-3', confirmationCode: 'RES-3' } })
         expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
       })
+
+      // hz:ea4f509b:D2 (Codex r6 #3): lo del depósito pagado se decide DENTRO de la cancelación. Si se pierde el acuse de la base,
+      // repetir «Cancelar» termina la devolución pedida en vez de salir por «ya cancelada» sin pedirla a Stripe.
+      describe('depósito pagado: se decide con la cancelación y se termina al repetir', () => {
+        const pagada = (extra: Record<string, any> = {}) =>
+          createMockReservation({ status: 'CANCELLED', depositStatus: 'PAID', depositProcessorRef: 'pi_1', refundStatus: null, ...extra })
+        const leeElDeposito = { select: expect.objectContaining({ depositProcessorRef: true }) }
+        let errorSpy: jest.SpyInstance
+        beforeEach(() => {
+          errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => logger)
+        })
+        afterEach(() => errorSpy.mockRestore())
+
+        it('🔴 a tiempo: la devolución queda pedida en la MISMA transacción que la cancelación', async () => {
+          prismaMock.reservation.findFirst
+            .mockResolvedValueOnce(createMockReservation({ status: 'CONFIRMED' })) // la transición
+            .mockRejectedValueOnce(new Error('base caída')) // lo de después (Stripe) no llega
+          prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(pagada({ startsAt: new Date(Date.now() + 72 * 3_600_000) }))
+
+          await cancelReservation(VENUE_ID, 'res-1', 'CUSTOMER')
+
+          expect(prismaMock.reservation.update).toHaveBeenCalledWith({
+            where: { id: 'res-1' },
+            data: expect.objectContaining({ refundStatus: 'PENDING', refundRequestedAt: expect.any(Date) }),
+          })
+        })
+
+        it('🔴 tarde y el negocio retiene: queda retenido en la MISMA transacción', async () => {
+          jest.spyOn(reservationSettingsService, 'getReservationSettings').mockResolvedValue({
+            ...makeReservationSettings(),
+            cancellation: { ...makeReservationSettings().cancellation, forfeitDeposit: true, minHoursBeforeStart: 24 },
+          })
+          prismaMock.reservation.findFirst
+            .mockResolvedValueOnce(createMockReservation({ status: 'CONFIRMED' }))
+            .mockRejectedValueOnce(new Error('base caída'))
+          prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(pagada({ startsAt: new Date(Date.now() + 3_600_000) }))
+
+          await cancelReservation(VENUE_ID, 'res-1', 'CUSTOMER')
+
+          expect(prismaMock.reservation.update).toHaveBeenCalledWith({ where: { id: 'res-1' }, data: { depositStatus: 'FORFEITED' } })
+        })
+
+        it.each(['PENDING', 'FAILED'])('🔴 ya cancelada con la devolución %s → se termina la devolución', async refundStatus => {
+          prismaMock.reservation.findFirst
+            .mockResolvedValueOnce(pagada({ refundStatus })) // la transición: ya cancelada
+            .mockResolvedValueOnce(pagada({ refundStatus })) // la relectura
+            .mockResolvedValueOnce(null) // la devolución lee el depósito
+
+          const result = await cancelReservation(VENUE_ID, 'res-1', STAFF_ID)
+
+          expect(result).toMatchObject({ status: 'CANCELLED', yaEstabaCancelada: true })
+          expect(prismaMock.reservation.findFirst).toHaveBeenCalledWith(expect.objectContaining(leeElDeposito))
+        })
+
+        it.each([
+          ['sin devolución pedida (la retención o el cobro tardío son de otro camino)', { refundStatus: null }],
+          ['devolución terminada', { refundStatus: 'SUCCEEDED' }],
+          ['depósito ya retenido', { depositStatus: 'FORFEITED' }],
+        ])('ya cancelada, %s → no se toca el depósito', async (_caso, extra) => {
+          prismaMock.reservation.findFirst.mockResolvedValueOnce(pagada(extra)).mockResolvedValueOnce(pagada(extra))
+
+          await cancelReservation(VENUE_ID, 'res-1', STAFF_ID)
+
+          expect(prismaMock.reservation.findFirst).not.toHaveBeenCalledWith(expect.objectContaining(leeElDeposito))
+        })
+
+        it('🔴 una devolución ya pedida nunca se cambia por retención, aunque ya sea tarde', async () => {
+          jest.spyOn(reservationSettingsService, 'getReservationSettings').mockResolvedValue({
+            ...makeReservationSettings(),
+            cancellation: { ...makeReservationSettings().cancellation, forfeitDeposit: true, minHoursBeforeStart: 24 },
+          })
+          prismaMock.reservation.findFirst.mockResolvedValue({
+            id: 'res-1',
+            confirmationCode: 'RES-1',
+            startsAt: new Date(Date.now() + 3_600_000),
+            depositStatus: 'PAID',
+            depositProcessorRef: 'pi_1',
+            refundStatus: 'PENDING',
+            ecommerceMerchantId: null,
+          })
+          prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(null)
+
+          await handleReservationDepositCancellation('res-1', VENUE_ID)
+
+          expect(prismaMock.reservation.updateMany).not.toHaveBeenCalledWith(
+            expect.objectContaining({ data: expect.objectContaining({ depositStatus: 'FORFEITED' }) }),
+          )
+          // Sigue por la devolución (aquí sin cuenta de Stripe, queda fallida para reintentarla).
+          expect(prismaMock.reservation.update).toHaveBeenCalledWith({
+            where: { id: 'res-1' },
+            data: expect.objectContaining({ refundStatus: 'FAILED' }),
+          })
+        })
+      })
     })
 
     describe('transition - reservation not found', () => {
@@ -4158,6 +4253,24 @@ describe('Reservation Dashboard Service', () => {
       await expect(cambiar({ startsAtEsperado: newStart })).resolves.toMatchObject({ id: 'res-nueva' })
     })
 
+    // Codex r5 #5: eligió lugar con el mapa abierto, el negocio lo apagó antes de su envío (se guardó sin lugar) y la respuesta se perdió:
+    // repetir es el MISMO cambio, porque hoy se guardaría igual (sin mapa no hay lugares).
+    it('🔴 repetir con lugares cuando el negocio apagó el mapa (quedó sin lugar) → «listo», sin escribir', async () => {
+      const yaCambiada = makeClassReservation({ id: 'res-nueva', classSessionId: 'new-session', spotIds: [] })
+      preparar({ reserva: { status: 'CANCELLED', changedToReservationId: 'res-nueva' }, yaCambiada, layout: null })
+      await expect(cambiar({ newSpotIds: ['1-1', '2-0'] })).resolves.toMatchObject({ id: 'res-nueva' })
+      sinEscribir()
+    })
+
+    // Codex r5 #6: la hora vista se revisa DESPUÉS de reconocer el repetido. Si el cambio ya se hizo (a la hora que vio) y luego movieron la
+    // clase, repetirlo es «listo»; un cambio nuevo a una clase que se movió sigue siendo 409.
+    it('🔴 repetir el mismo cambio aunque la clase se movió después → «listo», sin escribir', async () => {
+      const yaCambiada = makeClassReservation({ id: 'res-nueva', classSessionId: 'new-session', spotIds: ['1-1', '2-0'] })
+      preparar({ reserva: { status: 'CANCELLED', changedToReservationId: 'res-nueva' }, yaCambiada })
+      await expect(cambiar({ startsAtEsperado: new Date(newStart.getTime() - 3_600_000) })).resolves.toMatchObject({ id: 'res-nueva' })
+      sinEscribir()
+    })
+
     // Codex r3 #4: el lugar 2 y el lugar 5 de la misma clase no son el mismo cambio.
     it('🔴 repetir a la MISMA clase con OTROS lugares → 409 RESERVATION_CHANGED, no «listo»', async () => {
       const yaCambiada = makeClassReservation({ id: 'res-nueva', classSessionId: 'new-session', spotIds: ['1-1', '2-0'] })
@@ -4443,11 +4556,43 @@ describe('Reservation Dashboard Service', () => {
       expect(whatsappService.sendReservationRescheduleWhatsApp).toHaveBeenCalled()
     })
 
-    // Codex r5 #9: preparar el aviso (leer el negocio) falla DESPUÉS de guardar: el cambio ya está hecho, nunca un 500.
-    it('si falla leer el negocio para el aviso, el cambio sigue hecho y no sale error', async () => {
+    // Codex r6 #6: el aviso se prepara ANTES de guardar. Si falla leer el negocio, no se guarda nada y el reintento lo hace completo
+    // (antes: el cambio quedaba hecho, el reintento salía por «repetido» y la clienta se quedaba sin correo ni WhatsApp).
+    it('🔴 si falla leer el negocio para el aviso, no se guarda nada (el reintento lo hace completo, con su aviso)', async () => {
       preparar()
       prismaMock.venue.findUnique.mockRejectedValue(new Error('base caída'))
+      expect(await fallo()).toMatchObject({ message: 'base caída' })
+      sinEscribir()
+      expect(emailService.sendReservationRescheduledEmail).not.toHaveBeenCalled()
+    })
+
+    // Codex r5 #9a: dos cambios seguidos; el aviso del primero no sale si su reserva ya no es la vigente (su código ya no sirve).
+    it.each([
+      ['la cambiaron otra vez', { status: 'CANCELLED', changedToReservationId: 'res-otra' }],
+      ['la cancelaron', { status: 'CANCELLED', changedToReservationId: null }],
+    ])('🔴 si antes de mandar el aviso %s, no se manda (ni correo ni WhatsApp)', async (_caso, despues) => {
+      preparar()
+      prismaMock.reservation.findFirst.mockImplementation((async ({ where }: any) =>
+        where?.id === 'res-nueva' ? { ...despues } : makeClassReservation()) as any)
       await expect(cambiar()).resolves.toMatchObject({ id: 'res-nueva' })
+      expect(emailService.sendReservationRescheduledEmail).not.toHaveBeenCalled()
+      expect(whatsappService.sendReservationRescheduleWhatsApp).not.toHaveBeenCalled()
+    })
+
+    it('si el correo sale y luego la cambian otra vez, el WhatsApp de este cambio ya no sale', async () => {
+      preparar()
+      let vigente = true
+      jest.spyOn(emailService, 'sendReservationRescheduledEmail').mockImplementation(async () => {
+        vigente = false
+        return true
+      })
+      prismaMock.reservation.findFirst.mockImplementation((async ({ where }: any) =>
+        where?.id === 'res-nueva'
+          ? { status: vigente ? 'CONFIRMED' : 'CANCELLED', changedToReservationId: vigente ? null : 'res-otra' }
+          : makeClassReservation()) as any)
+      await cambiar()
+      expect(emailService.sendReservationRescheduledEmail).toHaveBeenCalledTimes(1)
+      expect(whatsappService.sendReservationRescheduleWhatsApp).not.toHaveBeenCalled()
     })
 
     // Codex r4 #4: ¿repetir es el MISMO cambio? Los lugares tienen que ser exactamente los mismos (en cualquier orden).
