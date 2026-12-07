@@ -1280,6 +1280,30 @@ describe('ClassSession Dashboard Service', () => {
       expect(result.status).toBe('CANCELLED')
     })
 
+    // hz:ea4f509b:D2 (Codex r6 #3, de raíz): la devolución del depósito ya pagado se pide DENTRO de la transacción que cancela la clase.
+    // Si el proceso muere antes de llegar a Stripe, la reserva queda con su devolución pedida y repetir «Cancelar» desde su liga la
+    // termina (el negocio canceló: nunca se retiene).
+    it('🔴 deja pedida la devolución de los depósitos ya pagados dentro de la misma transacción', async () => {
+      prismaMock.classSession.findFirst.mockResolvedValue(makeSession())
+      prismaMock.$executeRaw.mockResolvedValueOnce(1)
+      prismaMock.reservation.updateManyAndReturn.mockResolvedValue([
+        { id: 'res-a', depositStatus: null },
+        { id: 'res-b', depositStatus: 'PAID' },
+      ])
+      prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 })
+      prismaMock.creditTransaction.findMany.mockResolvedValue([])
+      prismaMock.classSession.findUniqueOrThrow.mockResolvedValue(makeSession({ status: 'CANCELLED' }))
+      prismaMock.activityLog.create.mockResolvedValue({ id: 'log-1' })
+      prismaMock.reservation.findFirst.mockResolvedValue(null)
+
+      await cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID)
+
+      expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['res-b'] }, venueId: VENUE_ID, depositStatus: 'PAID', depositProcessorRef: { not: null }, refundStatus: null },
+        data: expect.objectContaining({ refundStatus: 'PENDING', refundFailedReason: null }),
+      })
+    })
+
     it('si otra solicitud ya la canceló (el reclamo no toca filas): 409 y no toca reservas ni audita', async () => {
       prismaMock.classSession.findFirst.mockResolvedValue(makeSession())
       prismaMock.$executeRaw.mockResolvedValueOnce(0)

@@ -675,6 +675,16 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         select: { id: true, depositStatus: true },
       })
 
+      // hz:ea4f509b:D2 (Codex r6 #3): la devolución del depósito ya pagado queda pedida con la cancelación. Stripe va después; si el
+      // proceso muere antes, repetir «Cancelar» desde la liga de la reserva la termina (el negocio canceló: nunca se retiene).
+      const pagadas = canceladas.filter(r => r.depositStatus === 'PAID').map(r => r.id)
+      if (pagadas.length > 0) {
+        await tx.reservation.updateMany({
+          where: { id: { in: pagadas }, venueId, depositStatus: 'PAID', depositProcessorRef: { not: null }, refundStatus: null },
+          data: { refundStatus: 'PENDING', refundRequestedAt: now, refundFailedReason: null },
+        })
+      }
+
       // Canceló el negocio, no la clienta: cada quien recupera su clase aunque la política diga otra cosa, y dentro de esta
       // transacción, para que un fallo deje la clase sin cancelar y se pueda reintentar (D14, 2-nov-2026).
       let creditsRefunded = 0
