@@ -16,6 +16,7 @@ import {
   puntosQueSeCanjean,
 } from '@/services/mobile/loyalty.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
+import { cobrosDeLaCuenta } from '../../../__helpers__/cobrosDeLaCuenta'
 
 const config = (o: Partial<{ redemptionRate: number; minPointsRedeem: number; active: boolean }> = {}) => ({
   active: true,
@@ -38,6 +39,7 @@ function preparar({
   prismaMock.customer.findFirst.mockResolvedValue({ id: 'c1', firstName: 'Ana', lastName: null, loyaltyPoints: saldo })
   // D650: la clienta (`c1`) es la de la cuenta.
   prismaMock.order.findFirst.mockResolvedValue(orden ? { customerId: 'c1', ...orden } : null)
+  prismaMock.payment.groupBy.mockResolvedValue(cobrosDeLaCuenta(orden as any) as any)
 }
 
 describe('getCustomerLoyalty — tope igual al canje (D18)', () => {
@@ -90,6 +92,27 @@ describe('getCustomerLoyalty — tope igual al canje (D18)', () => {
       const r = await getCustomerLoyalty('v1', 'c1', 'o1')
       expect(r).toMatchObject({ maxRedeemablePoints: 0, maxRedeemableValue: 0, canRedeem: false, balance: 500, balanceValue: 500 })
     }
+  })
+
+  it('D1 (Codex r7 #3): la lectura usa los cobros, como el canje: abono devuelto ⇒ se ofrece; cobro registrado en PENDING ⇒ apagado', async () => {
+    const abonoDevuelto = [
+      { type: 'REGULAR', _sum: { amount: 40, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
+      { type: 'REFUND', _sum: { amount: -40, tipAmount: 0, reopenedAmount: 40, reopenedTipAmount: 0 } },
+    ]
+    preparar({ saldo: 500, orden: { total: 100, subtotal: 100, discountAmount: 0, paymentStatus: 'PARTIAL' } as any })
+    prismaMock.payment.groupBy.mockResolvedValue(abonoDevuelto as any)
+    expect(await getCustomerLoyalty('v1', 'c1', 'o1')).toMatchObject({ maxRedeemableValue: 100, canRedeem: true })
+    await expect(previaDelCanjeEnCuenta('v1', 'c1', 'o1', 50)).resolves.toMatchObject({ ok: true })
+
+    preparar({ saldo: 500, orden: { total: 100, subtotal: 100, discountAmount: 0, paymentStatus: 'PENDING' } as any })
+    prismaMock.payment.groupBy.mockResolvedValue([
+      { type: 'REGULAR', _sum: { amount: 30, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
+    ] as any)
+    expect(await getCustomerLoyalty('v1', 'c1', 'o1')).toMatchObject({ maxRedeemableValue: 0, canRedeem: false })
+    await expect(previaDelCanjeEnCuenta('v1', 'c1', 'o1', 50)).resolves.toEqual({
+      ok: false,
+      error: 'No se puede modificar una orden ya pagada',
+    })
   })
 
   it('con mínimo 0, una cuenta sin nada que descontar no prende el botón (Codex r5)', async () => {

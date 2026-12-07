@@ -25,6 +25,7 @@ import {
   redeemPointsToOrderInTransaction,
 } from '@/services/mobile/loyalty.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
+import { cobrosDeLaCuenta } from '../../../__helpers__/cobrosDeLaCuenta'
 
 const cfg = (o: Partial<{ redemptionRate: number; minPointsRedeem: number; active: boolean }> = {}) => ({
   active: true,
@@ -41,6 +42,7 @@ function vista(saldo: number, orden: object | null, c = cfg()) {
   prismaMock.customer.findFirst.mockResolvedValue({ id: 'c1', firstName: 'Ana', lastName: null, loyaltyPoints: saldo })
   // D650: la clienta (`c1`) es la de la cuenta.
   prismaMock.order.findFirst.mockResolvedValue(orden && { customerId: 'c1', ...orden })
+  prismaMock.payment.groupBy.mockResolvedValue(cobrosDeLaCuenta(orden as any) as any)
   return getCustomerLoyalty('v1', 'c1', 'o1')
 }
 
@@ -48,6 +50,7 @@ function vista(saldo: number, orden: object | null, c = cfg()) {
 function txFalso(saldo: number, orden: object) {
   return {
     order: { findFirst: jest.fn().mockResolvedValue({ id: 'o1', paidAmount: 0, originSystem: null, customerId: 'c1', ...orden }) },
+    payment: { groupBy: jest.fn().mockResolvedValue(cobrosDeLaCuenta(orden as any)) },
     customer: {
       findFirst: jest.fn().mockResolvedValue({ id: 'c1', loyaltyPoints: saldo }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),

@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 
+import { BadRequestError } from '@/errors/AppError'
 import { summarizeRefunds } from './orderBalance'
 
 /**
@@ -19,21 +20,33 @@ export const CUENTA_CON_ABONO_SIN_CUPONES =
   'Esta cuenta ya tiene un pago: el cupón se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.'
 
 /**
+ * Codex r7 #6: todo lo cobrado ya se devolvió, pero sin reabrir la cuenta (una devolución POR ARTÍCULOS es devolver producto, no un
+ * abono: el saldo sigue contando ese pago contra los productos devueltos; o un reembolso de antes de D19). No queda pago que devolver,
+ * así que «primero devuelve el pago» engañaría: este texto dice lo que sí se puede hacer.
+ */
+export const CUENTA_CON_DEVOLUCION_SIN_REABRIR =
+  'El pago de esta cuenta ya se devolvió, pero sigue aplicado a sus productos: ya no admite descuentos, cupones ni premios. Cobra lo que falta tal como está.'
+
+/**
  * ¿Le queda a la cuenta dinero cobrado? La MISMA lectura con que el saldo decide lo pagado (`summarizeRefunds` → `netPaidAmount`: lo
  * cobrado de los `Payment` COMPLETED menos lo que un reembolso volvió a deber, D19), no la cabecera: `paidAmount` y `paymentStatus` los
  * escribe después otra transacción (vales V7, cripto) y hay cuentas viejas en PENDING con pagos (Codex r4 #1, r6 #1). Una sola
  * autoridad (Codex r6 #3): si el saldo sigue contando un dinero como pagado, la cuenta tiene abono; si se devolvió y la cuenta lo vuelve
- * a deber, no. Límite declarado: un reembolso que no reabre (los de antes de D19, por artículos) el saldo lo sigue contando como
- * pagado, y aquí también (`docs/audit/huecos-extremadamente-raros.md`). Se llama bajo el candado de la cuenta; `PAID` lo rechaza cada
- * escritor antes. Agregado por tipo: una consulta acotada aunque la cuenta tenga muchos cobros.
+ * a deber, no. `'DEVUELTO_SIN_REABRIR'`: todo se devolvió pero el saldo lo sigue contando (por artículos, o antes de D19; éste medido en
+ * 0, `docs/audit/huecos-extremadamente-raros.md`). Se llama bajo el candado de la cuenta; `PAID` lo rechaza cada escritor antes.
+ * Agregado por tipo: una consulta acotada aunque la cuenta tenga muchos cobros.
  */
-export async function tieneAbonoEnTx(tx: Prisma.TransactionClient, venueId: string, order: { id: string }): Promise<boolean> {
+export async function abonoDeLaCuentaEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  order: { id: string },
+): Promise<'ABONO' | 'DEVUELTO_SIN_REABRIR' | null> {
   const porTipo = await tx.payment.groupBy({
     by: ['type'],
     where: { venueId, orderId: order.id, status: 'COMPLETED' },
     _sum: { amount: true, tipAmount: true, reopenedAmount: true, reopenedTipAmount: true },
   })
-  const { netPaidAmount } = summarizeRefunds(
+  const { netPaidAmount, refundState } = summarizeRefunds(
     porTipo.map(g => ({
       type: g.type,
       amount: g._sum.amount,
@@ -42,7 +55,28 @@ export async function tieneAbonoEnTx(tx: Prisma.TransactionClient, venueId: stri
       reopenedTipAmount: g._sum.reopenedTipAmount,
     })),
   )
-  return netPaidAmount.greaterThan(0)
+  if (!netPaidAmount.greaterThan(0)) return null
+  return refundState === 'FULL' ? 'DEVUELTO_SIN_REABRIR' : 'ABONO'
+}
+
+export async function tieneAbonoEnTx(tx: Prisma.TransactionClient, venueId: string, order: { id: string }): Promise<boolean> {
+  return (await abonoDeLaCuentaEnTx(tx, venueId, order)) !== null
+}
+
+/** El texto del rechazo: el de quien llama («primero devuelve el pago»), o el de la devolución que no reabrió. */
+export function textoDeCuentaConAbono(abono: 'ABONO' | 'DEVUELTO_SIN_REABRIR', texto: string): string {
+  return abono === 'DEVUELTO_SIN_REABRIR' ? CUENTA_CON_DEVOLUCION_SIN_REABRIR : texto
+}
+
+/** La guarda de los escritores: con dinero cobrado, 400 `CUENTA_CON_ABONO` con el texto que corresponde. */
+export async function rechazarSiTieneAbonoEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  order: { id: string },
+  texto: string = CUENTA_CON_ABONO_SIN_DESCUENTOS,
+): Promise<void> {
+  const abono = await abonoDeLaCuentaEnTx(tx, venueId, order)
+  if (abono) throw new BadRequestError(textoDeCuentaConAbono(abono, texto), CUENTA_CON_ABONO)
 }
 
 export const DESCUENTO_CON_COBRO_EN_LA_TERMINAL =

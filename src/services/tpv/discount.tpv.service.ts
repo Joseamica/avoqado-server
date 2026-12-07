@@ -31,7 +31,8 @@ import {
   CUENTA_CON_ABONO_SIN_CUPONES,
   DESCUENTO_CON_COBRO_EN_LA_TERMINAL,
   cobroDeTerminalEnCurso,
-  tieneAbonoEnTx,
+  abonoDeLaCuentaEnTx,
+  textoDeCuentaConAbono,
 } from '../shared/cuentaConAbono'
 
 // ==========================================
@@ -371,14 +372,15 @@ export async function applyCouponCode(
           error: 'Esta cuenta ya está pagada y ya no admite cupones. Si cobraste de más, reembolsa la diferencia.',
         }
       }
-      if (await tieneAbonoEnTx(tx, order.venueId, order)) {
+      const abono = await abonoDeLaCuentaEnTx(tx, order.venueId, order)
+      if (abono) {
         // D1: con un abono, el cupón se pone antes de cobrar (o primero se devuelve el pago).
         return {
           success: false,
           discountName: '',
           amount: 0,
           newOrderTotal: Number(order.total),
-          error: CUENTA_CON_ABONO_SIN_CUPONES,
+          error: textoDeCuentaConAbono(abono, CUENTA_CON_ABONO_SIN_CUPONES),
           errorCode: CUENTA_CON_ABONO,
         }
       }

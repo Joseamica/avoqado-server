@@ -237,7 +237,13 @@ import {
   type CambioDePrecio,
 } from './precioQueVioElCliente'
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
-import { CUENTA_CON_ABONO, CUENTA_CON_ABONO_SIN_DESCUENTOS, rechazarSiHayCobroEnLaTerminal, tieneAbonoEnTx } from '../shared/cuentaConAbono'
+import {
+  CUENTA_CON_ABONO,
+  CUENTA_CON_ABONO_SIN_DESCUENTOS,
+  abonoDeLaCuentaEnTx,
+  rechazarSiHayCobroEnLaTerminal,
+  textoDeCuentaConAbono,
+} from '../shared/cuentaConAbono'
 
 /**
  * «Cobrar sin red» (S6): una venta de la cola de una TERMINAL que sube más de estos minutos después de cobrarse no manda comanda a
@@ -3745,7 +3751,7 @@ export async function applyOrderDiscountInTransaction(
   }
 
   // D1 (Codex r3 #1, r4 #1): el abono se mide por los cobros registrados (`tieneAbonoEnTx`); con todo el abono devuelto vuelve a aceptar.
-  const conAbono = await tieneAbonoEnTx(tx, venueId, order)
+  const conAbono = await abonoDeLaCuentaEnTx(tx, venueId, order)
   if (order.paymentStatus === 'PAID' || conAbono) {
     // hz:6d7988af:D5 (founder, 7-dic, «B»): en la COLA, el reenvío de un descuento del catálogo que ya rebaja esta cuenta (la TPV lo
     // aplicó en línea, se perdió la respuesta y luego entró un abono) es «ya está», no «ya pagada»: la cola lo contesta hecho (D3). Se
@@ -3754,7 +3760,7 @@ export async function applyOrderDiscountInTransaction(
       throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
     // D1 «como Square»: con un abono el texto dice qué hacer (antes de cobrar, o devolver el pago); pagada completa, como siempre.
     if (order.paymentStatus === 'PAID') throw new BadRequestError('No se puede descontar una orden ya pagada')
-    if (conAbono) throw new BadRequestError(CUENTA_CON_ABONO_SIN_DESCUENTOS, CUENTA_CON_ABONO)
+    if (conAbono) throw new BadRequestError(textoDeCuentaConAbono(conAbono, CUENTA_CON_ABONO_SIN_DESCUENTOS), CUENTA_CON_ABONO)
   }
 
   // Encargo 7133e3 (hz:0555ee15:D2): el descuento MANUAL de la caja, % o fijo, como el de MOSTRADOR. Va AQUÍ, con el candado y las

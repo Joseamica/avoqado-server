@@ -26,7 +26,7 @@ import { RENGLON_PARA_REPARTO_SELECT, conservarDescuentoHistorico, filasDeLaOrde
 import { calculateDiscountCents } from '../shared/discount.service'
 import logger from '../../config/logger'
 import { elegirPiezas, leerPartes, textoDeFaltantes } from './partesDelPremio'
-import { CUENTA_CON_ABONO, rechazarSiHayCobroEnLaTerminal, tieneAbonoEnTx } from '../shared/cuentaConAbono'
+import { rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx } from '../shared/cuentaConAbono'
 
 const PREMIO_CON_ABONO =
   'Esta cuenta ya tiene un pago: el premio se canjea antes de cobrar. Para canjearlo ahora, primero devuelve el pago.'
@@ -424,7 +424,7 @@ function clienteDeLaCuentaParaPremio(order: { paymentStatus: string; customerId:
  * admisión del cobro; en la vista previa sólo es lectura.
  */
 async function rechazarPremioConAbonoOCobro(db: Prisma.TransactionClient, venueId: string, orderId: string): Promise<void> {
-  if (await tieneAbonoEnTx(db, venueId, { id: orderId })) throw new BadRequestError(PREMIO_CON_ABONO, CUENTA_CON_ABONO)
+  await rechazarSiTieneAbonoEnTx(db, venueId, { id: orderId }, PREMIO_CON_ABONO)
   await rechazarSiHayCobroEnLaTerminal(db, { venueId, orderId }, PREMIO_CON_COBRO_EN_LA_TERMINAL)
 }
 

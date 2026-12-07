@@ -231,7 +231,9 @@ export async function previaDelCanjeEnCuenta(
   if (cuenta.status === 'CANCELLED' || cuenta.status === 'DELETED') {
     return { ok: false, error: 'Esta venta está cancelada: no se pueden canjear puntos.' }
   }
-  if (cuenta.paymentStatus === 'PAID' || cuenta.paymentStatus === 'PARTIAL') {
+  // D1 (Codex r7 #3): la misma lectura del abono que el canje (`tieneAbonoEnTx`), no la cabecera: con el abono devuelto vuelve a
+  // ofrecerse, y un cobro registrado con la cuenta aún en PENDING ya no se ofrece.
+  if (cuenta.paymentStatus === 'PAID' || (await tieneAbonoEnTx(prisma, venueId, { id: orderId }))) {
     return { ok: false, error: 'No se puede modificar una orden ya pagada' }
   }
   if (!(await estaEnLaCuenta(prisma, orderId, cuenta.customerId, customerId))) return { ok: false, error: CLIENTE_FUERA_DE_LA_CUENTA }
@@ -267,13 +269,14 @@ export async function getCustomerLoyalty(venueId: string, customerId: string, or
       select: { subtotal: true, discountAmount: true, status: true, paymentStatus: true, customerId: true },
     })
     // Codex r4: una cuenta con abono, pagada o anulada no admite canjes (el canje la rechaza): no hay nada que ofrecer en ella.
+    // D1 (Codex r7 #3): el abono con la misma lectura que el canje (`tieneAbonoEnTx`), no con la cabecera.
     // D650: tampoco a un cliente que no está en la cuenta (otra caja ya la pasó a otro cliente).
     const admiteCanje =
       order !== null &&
       order.status !== 'CANCELLED' &&
       order.status !== 'DELETED' &&
       order.paymentStatus !== 'PAID' &&
-      order.paymentStatus !== 'PARTIAL' &&
+      !(await tieneAbonoEnTx(prisma, venueId, { id: orderId })) &&
       (await estaEnLaCuenta(prisma, orderId, order.customerId, customerId))
     redeemableBase = order ? (admiteCanje ? Math.max(0, Number(order.subtotal) - Number(order.discountAmount || 0)) : 0) : null
   }

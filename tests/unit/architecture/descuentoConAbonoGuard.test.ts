@@ -8,6 +8,9 @@
  * Qué garantiza: (1) cada sitio que crea un descuento está guardado o exento, por el nombre de la función que lo encierra (un callback
  * anónimo, como el de `$transaction`, cuenta como parte de su función); (2) cada exento sigue existiendo y sigue sin guarda (la lista sólo
  * encoge); (3) los sitios guardados medidos siguen apareciendo (una refactorización que los saque del alcance truena).
+ * Codex r7 #5: también cuenta como creación la escritura ANIDADA de Prisma (`orderDiscounts: { create … }`, por cualquier relación del
+ * esquema que apunte a `OrderDiscount`) y el SQL crudo `INSERT INTO "OrderDiscount"`; la última prueba demuestra que las tres formas se
+ * detectan.
  * Qué NO garantiza: que la guarda corra ANTES de la escritura ni en el mismo camino; eso lo prueban las pruebas de comportamiento
  * (`discount.atomic`, `descuentoConAprobacion`, `descuentoManualDeMesa`, `mobileWriters.atomic`, `redeemStampReward`).
  */
@@ -16,8 +19,16 @@ import path from 'path'
 import ts from 'typescript'
 
 const SRC = path.join(__dirname, '../../../src')
-const GUARDAS = new Set(['tieneAbonoEnTx', 'rechazarPremioConAbonoOCobro'])
+const GUARDAS = new Set(['tieneAbonoEnTx', 'abonoDeLaCuentaEnTx', 'rechazarSiTieneAbonoEnTx', 'rechazarPremioConAbonoOCobro'])
 const CREAN = new Set(['create', 'createMany', 'upsert'])
+const CREAN_ANIDADO = new Set([...CREAN, 'connectOrCreate'])
+/** Las relaciones del esquema que apuntan a `OrderDiscount` (`orderDiscounts`, `orderDiscountsApplied`…), leídas del esquema. */
+const RELACIONES = new Set(
+  [
+    ...fs.readFileSync(path.join(__dirname, '../../../prisma/schema.prisma'), 'utf8').matchAll(/^\s+(\w+)\s+OrderDiscount(\[\]|\?)?\s/gm),
+  ].map(m => m[1]),
+)
+const SQL_QUE_CREA = /insert\s+into\s+"?orderdiscount"?[\s(]/i
 
 type Funcion =
   | ts.FunctionDeclaration
@@ -100,13 +111,6 @@ function llamadasEn(raiz: ts.Node): ts.CallExpression[] {
   return out
 }
 
-/** ¿Es este identificador el callee de una llamada (`f(…)` o `modulo.f(…)`)? */
-function esLlamadaDirecta(id: ts.Identifier): boolean {
-  const p = id.parent
-  if (ts.isCallExpression(p) && p.expression === id) return true
-  return ts.isPropertyAccessExpression(p) && p.name === id && ts.isCallExpression(p.parent) && p.parent.expression === p
-}
-
 function esCreacionDeDescuento(c: ts.CallExpression): boolean {
   const e = c.expression
   return (
@@ -117,17 +121,41 @@ function esCreacionDeDescuento(c: ts.CallExpression): boolean {
   )
 }
 
+/** `orderDiscounts: { create: … }` dentro de otra escritura de Prisma. */
+function esCreacionAnidada(n: ts.Node): boolean {
+  return (
+    ts.isPropertyAssignment(n) &&
+    RELACIONES.has(textoDeNombre(n.name)) &&
+    ts.isObjectLiteralExpression(n.initializer) &&
+    n.initializer.properties.some(p => p.name !== undefined && CREAN_ANIDADO.has(textoDeNombre(p.name)))
+  )
+}
+
+/** `INSERT INTO "OrderDiscount"` en un texto o plantilla (`$executeRaw`, `$queryRawUnsafe`…). */
+function esSqlQueCrea(n: ts.Node): boolean {
+  if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) return SQL_QUE_CREA.test(n.text)
+  if (ts.isTemplateExpression(n)) return SQL_QUE_CREA.test(n.getText())
+  return false
+}
+
 function analizar(rel: string, codigo: string): { crean: Set<string>; guardadas: Set<string> } {
   const sf = ts.createSourceFile(rel, codigo, ts.ScriptTarget.Latest, true)
   const crean = new Set<string>()
   const guardadas = new Set<string>()
-  for (const c of llamadasEn(sf)) {
-    const duena = funcionQueEncierra(c)
-    const sitio = `${rel}#${duena ? nombreDe(duena) : '(módulo)'}`
-    if (esCreacionDeDescuento(c)) crean.add(sitio)
-    const nombre = nombreLlamado(c)
-    if (nombre && GUARDAS.has(nombre)) guardadas.add(sitio)
+  const sitioDe = (n: ts.Node) => {
+    const duena = funcionQueEncierra(n)
+    return `${rel}#${duena ? nombreDe(duena) : '(módulo)'}`
   }
+  const visitar = (n: ts.Node): void => {
+    if (ts.isCallExpression(n)) {
+      if (esCreacionDeDescuento(n)) crean.add(sitioDe(n))
+      const nombre = nombreLlamado(n)
+      if (nombre && GUARDAS.has(nombre)) guardadas.add(sitioDe(n))
+    }
+    if (esCreacionAnidada(n) || esSqlQueCrea(n)) crean.add(sitioDe(n))
+    ts.forEachChild(n, visitar)
+  }
+  visitar(sf)
   return { crean, guardadas }
 }
 
@@ -220,6 +248,21 @@ describe('D1: todo escritor de descuentos de cuenta pregunta por el abono (hz:bf
 
   it('los escritores guardados medidos siguen apareciendo', () => {
     expect(SITIOS_CON_GUARDA.filter(s => !guardados.includes(s))).toEqual([])
+  })
+
+  it('detecta las tres formas de crear un descuento: llamada, escritura anidada y SQL crudo (Codex r7 #5)', () => {
+    expect(RELACIONES.has('orderDiscounts')).toBe(true)
+    const codigo = `
+      async function directo(tx) { await tx.orderDiscount.create({ data: {} }) }
+      async function anidado(tx) { await tx.order.update({ where: { id: 'o' }, data: { orderDiscounts: { create: { amount: 1 } } } }) }
+      async function crudo(tx) { await tx.$executeRaw\`INSERT INTO "OrderDiscount" ("id") VALUES (\${'x'})\` }
+      async function crudoTexto(tx) { await tx.$executeRawUnsafe('insert into OrderDiscount (id) values ($1)', 'x') }
+      async function guardado(tx) { await rechazarSiTieneAbonoEnTx(tx, 'v', { id: 'o' }); await tx.orderDiscount.create({ data: {} }) }
+      async function soloLee(tx) { await tx.order.findFirst({ include: { orderDiscounts: { where: { isActive: true } } } }) }
+    `
+    const { crean, guardadas } = analizar('x.ts', codigo)
+    expect([...crean].sort()).toEqual(['x.ts#anidado', 'x.ts#crudo', 'x.ts#crudoTexto', 'x.ts#directo', 'x.ts#guardado'])
+    expect([...guardadas]).toEqual(['x.ts#guardado'])
   })
 
   it.each(AYUDANTES)('el ayudante %s sólo se llama desde funciones que preguntan por el abono', nombre => {

@@ -48,13 +48,7 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { MOTIVO_BENEFICIO_REGRESADO } from '../online-ordering/cortesiaDeFolio'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
 import { devolverUsoDelDescuentoEnTx } from '../shared/usoDelDescuento'
-import {
-  CUENTA_CON_ABONO,
-  CUENTA_CON_ABONO_SIN_DESCUENTOS,
-  cobroDeTerminalEnCurso,
-  rechazarSiHayCobroEnLaTerminal,
-  tieneAbonoEnTx,
-} from '../shared/cuentaConAbono'
+import { cobroDeTerminalEnCurso, rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx, tieneAbonoEnTx } from '../shared/cuentaConAbono'
 
 // ==========================================
 // TYPES & INTERFACES
@@ -1007,7 +1001,7 @@ export async function applyDiscountToOrder(
           : null
         if (!order) return orderNotFound(venueId)
         if (order.paymentStatus === 'PAID') throw new BadRequestError(CUENTA_PAGADA_SIN_DESCUENTOS)
-        if (await tieneAbonoEnTx(tx, order.venueId, order)) throw new BadRequestError(CUENTA_CON_ABONO_SIN_DESCUENTOS, CUENTA_CON_ABONO) // D1
+        await rechazarSiTieneAbonoEnTx(tx, order.venueId, order) // D1
         await rechazarSiHayCobroEnLaTerminal(tx, { venueId: order.venueId, orderId }) // D1 · Codex r3 #3
 
         const picked = typeof discount === 'string'
@@ -1547,7 +1541,7 @@ export async function applyManualDiscount(
     rechazarSiEsImportada(order)
     await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'descuentos')
     if (order.paymentStatus === 'PAID') throw new BadRequestError(CUENTA_PAGADA_SIN_DESCUENTOS)
-    if (await tieneAbonoEnTx(tx, order.venueId, order)) throw new BadRequestError(CUENTA_CON_ABONO_SIN_DESCUENTOS, CUENTA_CON_ABONO) // D1
+    await rechazarSiTieneAbonoEnTx(tx, order.venueId, order) // D1
     await rechazarSiHayCobroEnLaTerminal(tx, { venueId: order.venueId, orderId }) // D1 · Codex r3 #3
 
     // 🔴 MONEY: cada descuento se calcula contra lo que QUEDA por descontar, nunca contra el

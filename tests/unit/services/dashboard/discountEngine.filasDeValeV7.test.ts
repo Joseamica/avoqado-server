@@ -16,6 +16,11 @@ import {
 import { sqlDeDescuentos } from '../../../../src/services/public/customerPortal.public.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
+// D1 (hz:bfdfe409:D1): el motor pregunta por el abono leyendo los cobros (`payment.groupBy`); en estas pruebas la cuenta no tiene ninguno.
+beforeEach(() => {
+  prismaMock.payment.groupBy.mockResolvedValue([] as any)
+})
+
 const MARCADA = { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, renglones: { 'oi-1': 1000 }, deValeV7: true }
 const EXCLUYE_LA_MARCA = /reparto"?\s*->>\s*'deValeV7'\)?\s+IS DISTINCT FROM 'true'/
 
