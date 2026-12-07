@@ -176,6 +176,7 @@ afterAll(async () => {
   await prisma.orderDiscount.deleteMany({ where: { order: { venueId } } })
   await prisma.orderServiceCharge.deleteMany({ where: { order: { venueId } } })
   await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
+  await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.order.deleteMany({ where: { venueId } })
   await prisma.couponCode.deleteMany({ where: { discount: { venueId } } })
   await prisma.discount.deleteMany({ where: { venueId } })
@@ -936,6 +937,19 @@ describe('existing discount policies', () => {
   // cuenta queda intacta; los automáticos no ponen nada y no truenan.
   it('🔴 D1: PARTIAL rechaza el manual, el del catálogo y el cupón, y los automáticos no ponen nada; la cuenta queda intacta', async () => {
     const o = await newOrder()
+    // Deciden los cobros registrados, no la cabecera (Codex r7): el abono de $5 es un Payment COMPLETED de verdad.
+    await prisma.payment.create({
+      data: {
+        venueId,
+        orderId: o.id,
+        amount: new Prisma.Decimal(5),
+        method: 'CASH',
+        status: 'COMPLETED',
+        feePercentage: new Prisma.Decimal(0),
+        feeAmount: new Prisma.Decimal(0),
+        netAmount: new Prisma.Decimal(5),
+      } as Prisma.PaymentUncheckedCreateInput,
+    })
     await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PARTIAL', discountAmount: 95, paidAmount: 5 } })
     const antes = await snapshot(o.id)
     const texto = 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.'
