@@ -289,14 +289,15 @@ describe('con áreas', () => {
       expect(report.totals).toMatchObject({ itemsSold: 2, unitsSold: 2 })
     })
 
-    it('un negocio SIN áreas no cambia: su total es la suma de siempre, bit por bit', async () => {
+    it('un negocio SIN áreas también suma en decimal: el total es el mismo en todas las vistas (Codex D18 #2)', async () => {
       prismaMock.menuCategory.findMany.mockResolvedValue([])
       prismaMock.$queryRawUnsafe = jest.fn().mockResolvedValue(conImportes(0.1, 0.2))
 
       for (const filtros of [POR_CATEGORIA, { ...RANGE, groupBy: 'category' as const }]) {
         const report = await getSalesByItem(VENUE, filtros)
-        expect(report.totals.grossSales).toBe(0.1 + 0.2) // 0.30000000000000004: no se «arregla» lo de un negocio sin áreas
-        expect(report.totals.discounts).toBe(0.1 + 0.2)
+        // Antes 0.30000000000000004 (suma de flotantes) sólo aquí: el mismo periodo daba otro total al cambiar «Mostrar por».
+        expect(report.totals.grossSales).toBe(0.3)
+        expect(report.totals.discounts).toBe(0.3)
       }
     })
   })

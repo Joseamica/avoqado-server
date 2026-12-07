@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-06T17:28:13.435Z",
-  "approvedHash": "1622cb95c7d4bd9dd5c131677f9fc91d3853179df6ca04c66c14fa6b134074ca",
+  "approvedAt": "2026-12-07T15:08:48.162Z",
+  "approvedHash": "67dff5dd484d484862bc42aa4bff8f0781d3a442c21fa70da79979eac2df7738",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "6e837b33dc9e342c65e2bb5062ac6cc8f3f98d05ffc46284429b8a23b81f4b90",
+      "sha256": "9240edfae652dc3281cd379dd172bc39654d4fcac8d975b114e7be4ea123ec6e",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -274,7 +274,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "59495b150fe9f09fb2469d956d39a3b42a1a9e7d4a9638a79ffc5825f76a0886",
+      "sha256": "5dba6a0b538a3b85460ed69712f0f1bc439e688dbcd5edf0130ae28c8cf83f46",
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
@@ -496,7 +496,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "44322747e4ba9cfb3a0ac430520501aae02bad4935e159a7430f8bf7b2685e3a",
+      "sha256": "3158428caa55ee8a43bf3f24ef3d56714f0b8d2fb3056ccb78c5502098d1c8eb",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -848,7 +848,7 @@
       ]
     },
     "dashboard/menu/crear-producto": {
-      "sha256": "198992d14e25ed5e9417c16c290c52efe34e8ca7a3f0e794df45e2dc24635dbe",
+      "sha256": "4772f2b978df99ca7f0ce61ab375484adcf82e68e5f470b692d1873a7be0ba9c",
       "requiredPermissions": [
         "menu:read",
         "menu:create",
@@ -1514,7 +1514,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "e7f73d222cf3b941253d1361c672d574c651d270d3f8136e827427ec8734db23",
+      "sha256": "d0a30c4e8f8059ed3f459467436194163132939f50246026cf6e6380dc8bbcf6",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1676,7 +1676,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "fd8504fe4e383b3cc36007f5a1c8a1fcf9d05b01cd9ce9c5efa269265ad55a14",
+      "sha256": "cef73e929ad73a98a2ac9d364ad27be9468cbee08b8f7ad70e1dcf6f404b77a6",
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {

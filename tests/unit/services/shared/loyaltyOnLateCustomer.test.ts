@@ -15,6 +15,8 @@ jest.mock('@/services/wallet/stampLedger.service', () => ({
   getStampCardStatus: jest.fn(),
   reverseStampForOrder: jest.fn(),
   ventaCalificaParaSello: jest.fn(),
+  // Fase 3 de sellos (S2): el tope cuenta con `visitasDelDia`, el conteo REAL (sobre los dobles de Prisma de esta prueba).
+  visitasDelDia: jest.requireActual('@/services/wallet/stampLedger.service').visitasDelDia,
 }))
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn() }))
 
@@ -170,6 +172,8 @@ beforeEach(() => {
   prismaMock.loyaltyConfig.findUnique.mockResolvedValue({ active: true, stampsEnabled: true, maxStampsPerDay: 1 } as any)
   prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
   prismaMock.stampEvent.count.mockResolvedValue(0)
+  // Fase 3 de sellos (S2): el tope cuenta también las llegadas (`visitasDelDia`); aquí no hay ninguna.
+  prismaMock.stampEvent.groupBy.mockResolvedValue([])
   featureMock.mockResolvedValue(true)
   calificaMock.mockResolvedValue(true) // sin regla de «qué da sello»: toda venta califica
   cardMock.mockResolvedValue({ stampsEarned: 3, stampsRequired: 7, rewardLabel: 'Café', pendingRewards: 0 })
