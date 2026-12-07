@@ -4047,7 +4047,8 @@ describe('Reservation Dashboard Service', () => {
 
       const opciones = prismaMock.$transaction.mock.calls[0][1] as { timeout: number; maxWait: number }
       expect(opciones.maxWait).toBeGreaterThan(0)
-      expect(opciones.maxWait + opciones.timeout).toBeLessThanOrEqual(10_000)
+      expect(opciones.timeout).toBeLessThanOrEqual(10_000)
+      expect(opciones.timeout).toBeGreaterThan(9_000)
     })
 
     it('cancela la vieja y crea la nueva en la clase elegida: misma clienta, mismas personas, los lugares elegidos', async () => {

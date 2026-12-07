@@ -27,6 +27,9 @@ export interface SerializableRetryOptions {
 /** La espera por conexión de Prisma cuando no se da `maxWait` (su valor por omisión). */
 const ESPERA_POR_CONEXION_DE_PRISMA_MS = 2_000
 
+/** El trabajo de la transacción terminó después del tope: se lanza DENTRO de ella para que se deshaga y nada se guarde tarde. */
+class TopeVencido extends Error {}
+
 /**
  * El único `tx` con el que se escriben (o bloquean) las tablas de beneficios (`Discount`, `CouponCode`, `CouponRedemption`,
  * `StampReward`, `StampCard`, `StampEvent`, `Customer`, `LoyaltyTransaction`, `GiftCard`): sólo lo entrega `withDeadlockRetry` (o
@@ -150,20 +153,26 @@ export async function withSerializableRetry<T>(fn: (tx: TxConReintento) => Promi
   for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
     let plazo = { timeout: timeoutMs, ...(maxWaitMs === undefined ? {} : { maxWait: maxWaitMs }) }
     if (limite !== undefined) {
-      // Lo que queda del tope se reparte entre la espera por conexión y la transacción: el intento entero cabe antes del límite.
+      // Cada intento tiene todo lo que queda del tope (Codex r15 #3: no se aparta la espera por conexión si llega antes). Lo que
+      // asegura que nada se guarde tarde es la revisión al final del trabajo, dentro de la transacción.
       const restante = limite - Date.now()
-      const maxWait = Math.min(maxWaitMs ?? ESPERA_POR_CONEXION_DE_PRISMA_MS, restante)
-      const timeout = Math.min(timeoutMs, restante - maxWait)
-      if (timeout <= 0) throw conflictoPersistente(ultimoError)
-      plazo = { timeout, maxWait }
+      if (restante <= 0) throw conflictoPersistente(ultimoError)
+      plazo = { timeout: Math.min(timeoutMs, restante), maxWait: Math.min(maxWaitMs ?? ESPERA_POR_CONEXION_DE_PRISMA_MS, restante) }
     }
     try {
-      return await prisma.$transaction(tx => fn(tx as TxConReintento), {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        ...plazo,
-      })
+      return await prisma.$transaction(
+        async tx => {
+          const resultado = await fn(tx as TxConReintento)
+          if (limite !== undefined && Date.now() >= limite) throw new TopeVencido()
+          return resultado
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, ...plazo },
+      )
     } catch (error) {
       ultimoError = error
+      // Con tope: el trabajo terminó tarde, o Prisma venció el intento (P2028). La transacción se deshizo: el 409 de siempre.
+      if (limite !== undefined && (error instanceof TopeVencido || (error as { code?: unknown } | null)?.code === 'P2028'))
+        throw conflictoPersistente(error)
       if (!isRetryableDbError(error) && !(reintentarInterbloqueo && isDeadlockError(error))) throw error
       if (attempt === maxRetries) throw conflictoPersistente(error)
 
