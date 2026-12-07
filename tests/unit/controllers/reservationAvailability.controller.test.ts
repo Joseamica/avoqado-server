@@ -11,6 +11,9 @@ import * as basePlanService from '@/services/access/basePlan.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { Prisma } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
+import * as providerRegistry from '@/services/payments/provider-registry'
+import * as platformSettingsService from '@/services/superadmin/platformSettings.service'
+import emailService from '@/services/email.service'
 
 // Valores de prueba armados por una función, para que ningún escáner los tome por secretos.
 const fijo = (n: string) => `Fijo-${n}-1!`
@@ -442,6 +445,9 @@ describe('reservation availability controller boundaries', () => {
       price: new Prisma.Decimal(0),
       upfrontPolicy: 'at_venue',
     } as any)
+    prismaMock.product.findMany.mockResolvedValue([
+      { id: 'product-1', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(0), upfrontPolicy: 'at_venue' },
+    ] as any)
     const occupancy = jest.spyOn(availabilityService, 'countAppointmentOccupancy').mockResolvedValue({ reservations: 10, holds: 10 })
     const createSpy = jest.spyOn(reservationService, 'createReservation').mockResolvedValue({
       id: 'reservation-1',
@@ -686,6 +692,7 @@ describe('reservation availability controller boundaries', () => {
       {
         writeOrigin: 'PUBLIC',
         paymentPolicyOverride: { deposits },
+        cobroAceptado: expect.objectContaining({ v: 1 }),
         windowSemantics: 'base',
         appointmentHoldId: 'hold-validated',
       },
@@ -926,10 +933,11 @@ describe('reservation availability controller boundaries', () => {
     jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue(configured)
     jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue(stripeMerchant)
     jest.spyOn(reservationService, 'calculateDepositAmount').mockReturnValue({ required: true, amount: new Prisma.Decimal(240) })
-    prismaMock.product.findFirst
-      .mockResolvedValueOnce({ type: 'SERVICE' } as any)
-      .mockResolvedValueOnce({ type: 'SERVICE' } as any)
-      .mockResolvedValueOnce({ type: 'SERVICE', price: new Prisma.Decimal(120), upfrontPolicy: 'required' } as any)
+    prismaMock.product.findFirst.mockResolvedValueOnce({ type: 'SERVICE' } as any).mockResolvedValueOnce({ type: 'SERVICE' } as any)
+    // hz:cf6cbc51:D1: el prepago lee TODOS los servicios de la cita (aquí uno).
+    prismaMock.product.findMany.mockResolvedValue([
+      { id: 'product-1', type: 'SERVICE', price: new Prisma.Decimal(120), upfrontPolicy: 'required' },
+    ] as any)
     const created = {
       id: 'reservation-1',
       confirmationCode: 'RES-1',
@@ -974,9 +982,655 @@ describe('reservation availability controller boundaries', () => {
           paymentWindowHrs: 24,
         },
       },
+      cobroAceptado: { v: 1, total: '240.00', hoy: '240.00', enLaCita: '0.00', precioVariable: false },
     })
     expect(res.status).toHaveBeenCalledWith(201)
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'PENDING' }))
+  })
+
+  // hz:cf6cbc51:D1 (Codex r1 #1 y #4): el cobro de la cita sale de TODOS sus servicios, y un prepago menor al mínimo de Stripe
+  // ya no deja a la clienta sin reserva.
+  describe('D1 · prepago por servicio en la página de reservas', () => {
+    const sinDeposito = {
+      enabled: false,
+      mode: 'none',
+      fixedAmount: null,
+      percentageOfTotal: null,
+      requiredForPartySizeGte: null,
+      paymentWindowHrs: 24,
+    }
+    const reservaCreada = (status: string) =>
+      ({
+        id: 'reservation-1',
+        confirmationCode: 'RES-1',
+        cancelSecret: fijo('secret'),
+        startsAt,
+        endsAt,
+        status,
+        specialRequests: null,
+        depositAmount: null,
+        guestEmail: null,
+        guestPhone: null,
+        productId: 'corte',
+      }) as any
+
+    beforeEach(() => {
+      jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({
+        ...settings,
+        deposits: sinDeposito,
+        payments: { appointmentUpfrontDefault: 'at_venue', classUpfrontDefault: 'required' },
+      } as any)
+      prismaMock.product.findFirst.mockResolvedValue({ type: 'APPOINTMENTS_SERVICE' } as any)
+    })
+
+    it('corte ($250, en el local) primero + tratamiento ($400, obligatorio) → Stripe cobra $400', async () => {
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+      jest.spyOn(reservationService, 'calculateDepositAmount').mockReturnValue({ required: true, amount: new Prisma.Decimal(400) })
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', type: 'APPOINTMENTS_SERVICE', duration: 30, price: new Prisma.Decimal(250), upfrontPolicy: 'at_venue' },
+        { id: 'trat', type: 'APPOINTMENTS_SERVICE', duration: 30, price: new Prisma.Decimal(400), upfrontPolicy: 'required' },
+      ] as any)
+      const createSpy = jest.spyOn(reservationService, 'createReservation').mockResolvedValue(reservaCreada('PENDING'))
+      const req: any = {
+        params: { venueSlug: 'venue' },
+        headers: {},
+        // La página de D1 manda lo que enseñó (la publicada, sin importes, sigue la regla vieja: prueba «página publicada»).
+        body: {
+          startsAt,
+          endsAt,
+          duration: 60,
+          partySize: 1,
+          productId: 'corte',
+          productIds: ['corte', 'trat'],
+          aPagarHoyEsperado: 400,
+          aPagarEnLaCitaEsperado: 250,
+        },
+      }
+      const next = jest.fn()
+
+      await publicController.createReservation(req, responseMock(), next)
+
+      expect(next).not.toHaveBeenCalled()
+      expect(createSpy).toHaveBeenCalledWith('venue-1', expect.anything(), {
+        writeOrigin: 'PUBLIC',
+        paymentPolicyOverride: { deposits: expect.objectContaining({ enabled: true, mode: 'prepaid', fixedAmount: 400 }) },
+        // «Guardar lo aceptado»: la cita guarda lo que la clienta vio, en la misma escritura.
+        cobroAceptado: { v: 1, total: '650.00', hoy: '400.00', enLaCita: '250.00', precioVariable: false },
+      })
+    })
+
+    it('servicio de $5 «obligatorio» con Stripe → se reserva y se paga en el local (antes: «El deposito es menor al minimo…»)', async () => {
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(5), upfrontPolicy: 'required' },
+      ] as any)
+      const createSpy = jest.spyOn(reservationService, 'createReservation').mockResolvedValue(reservaCreada('CONFIRMED'))
+      prismaMock.reservation.update.mockResolvedValue({ ...reservaCreada('CONFIRMED'), depositAmount: new Prisma.Decimal(5) } as any)
+      const req: any = {
+        params: { venueSlug: 'venue' },
+        headers: {},
+        body: { startsAt, endsAt, duration: 60, partySize: 1, productId: 'corte' },
+      }
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.createReservation(req, res, next)
+
+      expect(next).not.toHaveBeenCalled()
+      expect(createSpy).toHaveBeenCalledWith('venue-1', expect.anything(), {
+        writeOrigin: 'PUBLIC',
+        paymentPolicyOverride: { deposits: expect.objectContaining({ enabled: false }) },
+        cobroAceptado: { v: 1, total: '5.00', hoy: '0.00', enLaCita: '5.00', precioVariable: false },
+      })
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ owesAtVenue: true }))
+    })
+
+    // r7 #1 (regresión): sin liga de pago (todo en el local) el alta SÍ avisa «Reservación confirmada».
+    it('r7 #1 regresión: cita confirmada sin liga (paga en el local) → el alta sí manda el correo', async () => {
+      const correo = jest.spyOn(emailService, 'sendReservationConfirmedEmail').mockResolvedValue(true as any)
+      prismaMock.reservationModifier.findMany.mockResolvedValue([])
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(5), upfrontPolicy: 'required' },
+      ] as any)
+      jest.spyOn(reservationService, 'createReservation').mockResolvedValue({ ...reservaCreada('CONFIRMED'), guestEmail: 'ana@ejemplo.mx' })
+      prismaMock.reservation.update.mockResolvedValue({
+        ...reservaCreada('CONFIRMED'),
+        guestEmail: 'ana@ejemplo.mx',
+        depositAmount: new Prisma.Decimal(5),
+      } as any)
+      const next = jest.fn()
+
+      await publicController.createReservation(
+        { params: { venueSlug: 'venue' }, headers: {}, body: { startsAt, endsAt, duration: 60, partySize: 1, productId: 'corte' } } as any,
+        responseMock(),
+        next,
+      )
+
+      expect(next).not.toHaveBeenCalled()
+      expect(correo).toHaveBeenCalledWith('ana@ejemplo.mx', expect.anything())
+    })
+
+    it('r5 #8 · total mayor a $99,999,999.99 → 400 ANTES de apartar el horario (la columna del saldo no lo guarda)', async () => {
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal('100000000'), upfrontPolicy: 'required' },
+      ] as any)
+      const createSpy = jest.spyOn(reservationService, 'createReservation')
+      const next = jest.fn()
+
+      await publicController.createReservation(
+        { params: { venueSlug: 'venue' }, headers: {}, body: { startsAt, endsAt, duration: 60, partySize: 1, productId: 'corte' } } as any,
+        responseMock(),
+        next,
+      )
+
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }))
+      expect(createSpy).not.toHaveBeenCalled()
+    })
+
+    // r5 #1: si el barrido venció la cita mientras Stripe contestaba, la liga recién hecha no se instala ni se le da a la clienta.
+    describe('r5 #1 · la liga sólo se instala si la cita sigue esperando su anticipo', () => {
+      let provider: { createCheckoutSession: jest.Mock; expireAuthorizationCheckout: jest.Mock }
+      const conAnticipo = () => ({
+        ...reservaCreada('PENDING'),
+        depositAmount: new Prisma.Decimal(400),
+        depositStatus: 'PENDING',
+        idempotencyKey: 'llave-1',
+      })
+      const alta = async () => {
+        jest
+          .spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant')
+          .mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+        prismaMock.product.findMany.mockResolvedValue([
+          { id: 'corte', type: 'APPOINTMENTS_SERVICE', duration: 30, price: new Prisma.Decimal(400), upfrontPolicy: 'required' },
+        ] as any)
+        jest.spyOn(reservationService, 'createReservation').mockResolvedValue(conAnticipo())
+        const res = responseMock()
+        const next = jest.fn()
+        await publicController.createReservation(
+          {
+            params: { venueSlug: 'venue' },
+            headers: {},
+            body: { startsAt, endsAt, duration: 60, partySize: 1, productId: 'corte' },
+          } as any,
+          res,
+          next,
+        )
+        return { res, next }
+      }
+      beforeEach(() => {
+        provider = {
+          createCheckoutSession: jest.fn().mockResolvedValue({ id: 'cs_1', url: 'https://pagar/cs_1' }),
+          expireAuthorizationCheckout: jest.fn().mockResolvedValue(undefined),
+        }
+        jest.spyOn(providerRegistry, 'getProvider').mockReturnValue(provider as any)
+        jest.spyOn(platformSettingsService, 'getVatRateBps').mockResolvedValue(1600)
+      })
+
+      it('el barrido ya la venció → no se instala, se vence la liga en Stripe y la clienta no recibe nada que pagar', async () => {
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 0 } as any)
+
+        const { res, next } = await alta()
+
+        expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith({
+          where: expect.objectContaining({
+            id: 'reservation-1',
+            status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+            depositStatus: 'PENDING',
+            OR: [{ checkoutSessionId: null }, { checkoutSessionId: 'cs_1' }],
+          }),
+          data: { checkoutSessionId: 'cs_1', ecommerceMerchantId: 'merchant-1' },
+        })
+        expect(provider.expireAuthorizationCheckout).toHaveBeenCalledWith(expect.objectContaining({ id: 'merchant-1' }), 'cs_1')
+        expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409, code: 'APPOINTMENT_DEPOSIT_EXPIRED' }))
+        expect(res.json).not.toHaveBeenCalled()
+      })
+
+      // r6 #1: RECEPCIÓN la confirmó desde el panel mientras Stripe contestaba; el anticipo sigue pendiente → la liga se instala.
+      it('r6 #1: RECEPCIÓN la confirmó a mano y el anticipo sigue pendiente → se instala y la clienta recibe su liga', async () => {
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
+        prismaMock.reservation.findFirstOrThrow.mockResolvedValue({
+          ...conAnticipo(),
+          status: 'CONFIRMED',
+          checkoutSessionId: 'cs_1',
+        } as any)
+
+        const { res, next } = await alta()
+
+        expect(next).not.toHaveBeenCalled()
+        expect(provider.expireAuthorizationCheckout).not.toHaveBeenCalled()
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ checkoutUrl: 'https://pagar/cs_1' }))
+      })
+
+      // r6 #2: la cancelación cayó justo después de instalar la liga → no se le da a la clienta algo que pagar sobre una cancelada.
+      it('r6 #2: la relectura ya dice CANCELLED → se vence la liga y la clienta no recibe la URL', async () => {
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
+        prismaMock.reservation.findFirstOrThrow.mockResolvedValue({
+          ...conAnticipo(),
+          status: 'CANCELLED',
+          checkoutSessionId: 'cs_1',
+        } as any)
+
+        const { res, next } = await alta()
+
+        expect(provider.expireAuthorizationCheckout).toHaveBeenCalledWith(expect.objectContaining({ id: 'merchant-1' }), 'cs_1')
+        expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409, code: 'APPOINTMENT_DEPOSIT_EXPIRED' }))
+        expect(res.json).not.toHaveBeenCalled()
+      })
+
+      // r7 #1: con liga de pago, el alta no avisa «Reservación confirmada» aunque RECEPCIÓN ya la haya confirmado: lo avisa el pago.
+      it('r7 #1: RECEPCIÓN la confirmó y hay liga → la clienta recibe la liga, pero el alta NO manda el correo de confirmada', async () => {
+        const correo = jest.spyOn(emailService, 'sendReservationConfirmedEmail').mockResolvedValue(true as any)
+        prismaMock.reservationModifier.findMany.mockResolvedValue([])
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
+        prismaMock.reservation.findFirstOrThrow.mockResolvedValue({
+          ...conAnticipo(),
+          status: 'CONFIRMED',
+          guestEmail: 'ana@ejemplo.mx',
+          checkoutSessionId: 'cs_1',
+        } as any)
+
+        const { res, next } = await alta()
+
+        expect(next).not.toHaveBeenCalled()
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ checkoutUrl: 'https://pagar/cs_1' }))
+        expect(correo).not.toHaveBeenCalled()
+      })
+
+      // r7 #2: la relectura acepta lo mismo que el guardado (PENDING o CONFIRMED con el anticipo pendiente), nada más.
+      it.each(['NO_SHOW', 'COMPLETED'])('r7 #2: la relectura ya dice %s → se vence la liga y la clienta no recibe la URL', async status => {
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
+        prismaMock.reservation.findFirstOrThrow.mockResolvedValue({ ...conAnticipo(), status, checkoutSessionId: 'cs_1' } as any)
+
+        const { res, next } = await alta()
+
+        expect(provider.expireAuthorizationCheckout).toHaveBeenCalledWith(expect.objectContaining({ id: 'merchant-1' }), 'cs_1')
+        expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409, code: 'APPOINTMENT_DEPOSIT_EXPIRED' }))
+        expect(res.json).not.toHaveBeenCalled()
+      })
+
+      // r8 #1: RECEPCIÓN registró su llegada en ese segundo: la cita sigue viva y el anticipo pendiente → la liga se entrega.
+      it('r8 #1: la relectura dice CHECKED_IN con el anticipo pendiente → la clienta recibe su liga', async () => {
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
+        prismaMock.reservation.findFirstOrThrow.mockResolvedValue({
+          ...conAnticipo(),
+          status: 'CHECKED_IN',
+          checkoutSessionId: 'cs_1',
+        } as any)
+
+        const { res, next } = await alta()
+
+        expect(next).not.toHaveBeenCalled()
+        expect(provider.expireAuthorizationCheckout).not.toHaveBeenCalled()
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ checkoutUrl: 'https://pagar/cs_1' }))
+      })
+
+      it('regresión: la cita sigue esperando → se instala y la clienta recibe su liga', async () => {
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
+        prismaMock.reservation.findFirstOrThrow.mockResolvedValue({ ...conAnticipo(), checkoutSessionId: 'cs_1' } as any)
+
+        const { res, next } = await alta()
+
+        expect(next).not.toHaveBeenCalled()
+        expect(provider.expireAuthorizationCheckout).not.toHaveBeenCalled()
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ checkoutUrl: 'https://pagar/cs_1' }))
+      })
+    })
+
+    // Dirección A (founder, 6-dic): el SERVIDOR calcula el cobro una vez; la página sólo lo enseña y el alta cobra lo mismo.
+    const pedido = (body: any): any => ({ params: { venueSlug: 'venue' }, headers: {}, body: { startsAt, endsAt, duration: 60, ...body } })
+
+    it('r2 #6 · la clienta vio «A pagar hoy $0» y la regla ya pide $400 → 409 APPOINTMENT_AMOUNT_CHANGED y no se guarda nada', async () => {
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'trat', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(400), upfrontPolicy: 'required' },
+      ] as any)
+      const createSpy = jest.spyOn(reservationService, 'createReservation')
+      const next = jest.fn()
+
+      await publicController.createReservation(pedido({ partySize: 1, productId: 'trat', aPagarHoyEsperado: 0 }), responseMock(), next)
+
+      expect(createSpy).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({
+          statusCode: 409,
+          code: 'APPOINTMENT_AMOUNT_CHANGED',
+          details: { cobro: expect.objectContaining({ aPagarHoy: 400, aPagarEnLaCita: 0 }) },
+        }),
+      )
+    })
+
+    // Revisión de compatibilidad r3 #1: la página publicada enseña «A pagar hoy» con el PRIMER servicio y no manda importes
+    // esperados. Para ella el prepago sale de ese servicio, como antes: un corte en el local primero no abre Stripe por $400.
+    it('página publicada (sin importes esperados): corte $250 en el local + tratamiento $400 obligatorio → no abre Stripe', async () => {
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(250), upfrontPolicy: 'at_venue' },
+        { id: 'trat', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(400), upfrontPolicy: 'required' },
+      ] as any)
+      jest.spyOn(reservationService, 'createReservation').mockResolvedValue(reservaCreada('CONFIRMED'))
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.createReservation(pedido({ partySize: 1, productId: 'corte', productIds: ['corte', 'trat'] }), res, next)
+
+      expect(next).not.toHaveBeenCalled()
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ cobro: expect.objectContaining({ aPagarHoy: 0, forma: 'SIN_COBRO' }) }),
+      )
+      expect(res.json).toHaveBeenCalledWith(expect.not.objectContaining({ checkoutUrl: expect.any(String) }))
+    })
+
+    // Compatibilidad r1 #1: la página de D1 sin cotización (falló la red) manda la marca y no los importes: sigue la suma.
+    it('página de D1 sin cotización (marca «cobro por servicio», sin importes) → la suma: hoy $400, como #877', async () => {
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(250), upfrontPolicy: 'at_venue' },
+        { id: 'trat', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(400), upfrontPolicy: 'required' },
+      ] as any)
+      const createSpy = jest.spyOn(reservationService, 'createReservation').mockResolvedValue(reservaCreada('PENDING'))
+
+      await publicController.createReservation(
+        pedido({ partySize: 1, productId: 'corte', productIds: ['corte', 'trat'], cobroPorServicio: true }),
+        responseMock(),
+        jest.fn(),
+      )
+
+      expect(createSpy).toHaveBeenCalledWith(
+        'venue-1',
+        expect.anything(),
+        expect.objectContaining({ cobroAceptado: expect.objectContaining({ hoy: '400.00', enLaCita: '250.00' }) }),
+      )
+    })
+
+    it('con el mismo importe que vio la clienta → reserva, y la respuesta trae el cobro en pesos (números, nunca texto)', async () => {
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(250), upfrontPolicy: 'at_venue' },
+        { id: 'trat', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(400), upfrontPolicy: 'required' },
+      ] as any)
+      jest.spyOn(reservationService, 'createReservation').mockResolvedValue(reservaCreada('PENDING'))
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.createReservation(
+        pedido({ partySize: 1, productId: 'corte', productIds: ['corte', 'trat'], aPagarHoyEsperado: 400 }),
+        res,
+        next,
+      )
+
+      expect(next).not.toHaveBeenCalled()
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cobro: { aPagarHoy: 400, aPagarEnLaCita: 250, total: 650, precioVariable: false, forma: 'EN_LINEA' },
+        }),
+      )
+    })
+
+    it('r2 #5 · sin Stripe, corte $250 + tratamiento $400 → la cita guarda «debe $650 al llegar», no sólo $400', async () => {
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue(null as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(250), upfrontPolicy: 'at_venue' },
+        { id: 'trat', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(400), upfrontPolicy: 'required' },
+      ] as any)
+      jest.spyOn(reservationService, 'createReservation').mockResolvedValue(reservaCreada('CONFIRMED'))
+      prismaMock.reservation.update.mockResolvedValue({ ...reservaCreada('CONFIRMED'), depositAmount: new Prisma.Decimal(650) } as any)
+      const res = responseMock()
+
+      // La página de D1 manda lo que enseñó; sin esos importes (página publicada) manda la regla vieja (abajo).
+      await publicController.createReservation(
+        pedido({ partySize: 1, productId: 'corte', productIds: ['corte', 'trat'], aPagarHoyEsperado: 0, aPagarEnLaCitaEsperado: 650 }),
+        res,
+        jest.fn(),
+      )
+
+      expect(prismaMock.reservation.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ depositAmount: new Prisma.Decimal(650) }) }),
+      )
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          owesAtVenue: true,
+          checkoutUrl: null,
+          cobro: expect.objectContaining({ aPagarHoy: 0, aPagarEnLaCita: 650 }),
+        }),
+      )
+    })
+
+    it('r2 #2 · depósito general de $50 + servicio obligatorio de $5 → sin depósito y sin pago en línea', async () => {
+      jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({
+        ...settings,
+        deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 50 },
+        payments: { appointmentUpfrontDefault: 'at_venue', classUpfrontDefault: 'required' },
+      } as any)
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(5), upfrontPolicy: 'required' },
+      ] as any)
+      const createSpy = jest.spyOn(reservationService, 'createReservation').mockResolvedValue(reservaCreada('CONFIRMED'))
+      prismaMock.reservation.update.mockResolvedValue({ ...reservaCreada('CONFIRMED'), depositAmount: new Prisma.Decimal(5) } as any)
+      const res = responseMock()
+
+      await publicController.createReservation(pedido({ partySize: 1, productId: 'corte' }), res, jest.fn())
+
+      expect(createSpy).toHaveBeenCalledWith('venue-1', expect.anything(), {
+        writeOrigin: 'PUBLIC',
+        paymentPolicyOverride: { deposits: expect.objectContaining({ enabled: false, mode: 'none' }) },
+        cobroAceptado: { v: 1, total: '5.00', hoy: '0.00', enLaCita: '5.00', precioVariable: false },
+      })
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ checkoutUrl: null, owesAtVenue: true }))
+    })
+
+    describe('POST …/reservations/quote', () => {
+      it('dos servicios obligatorios con precio de texto ($250 y $400) → suma $650 en número', async () => {
+        jest
+          .spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant')
+          .mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+        prismaMock.product.findMany.mockResolvedValue([
+          { id: 'a', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal('250'), upfrontPolicy: 'required' },
+          { id: 'b', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal('400'), upfrontPolicy: 'required' },
+        ] as any)
+        prismaMock.product.count.mockResolvedValue(2)
+        const res = responseMock()
+        const next = jest.fn()
+
+        await publicController.quoteAppointment({ params: { venueSlug: 'venue' }, body: { productIds: ['a', 'b'] } } as any, res, next)
+
+        expect(next).not.toHaveBeenCalled()
+        expect(res.json).toHaveBeenCalledWith({ aPagarHoy: 650, aPagarEnLaCita: 0, total: 650, precioVariable: false, forma: 'EN_LINEA' })
+      })
+
+      it('un servicio de otro negocio → 400 y no contesta un importe', async () => {
+        prismaMock.product.count.mockResolvedValue(0)
+        const res = responseMock()
+        const next = jest.fn()
+
+        await publicController.quoteAppointment({ params: { venueSlug: 'venue' }, body: { productId: 'ajeno' } } as any, res, next)
+
+        expect(res.json).not.toHaveBeenCalled()
+        expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }))
+      })
+
+      it('r4 #7 · archivado entre el conteo y la lectura de precios → 400, sin cotizar', async () => {
+        prismaMock.product.count.mockResolvedValue(2)
+        prismaMock.product.findMany.mockResolvedValue([
+          { id: 'vivo', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(250), upfrontPolicy: 'at_venue' },
+        ] as any)
+        const res = responseMock()
+        const next = jest.fn()
+
+        await publicController.quoteAppointment(
+          { params: { venueSlug: 'venue' }, body: { productIds: ['vivo', 'archivado'] } } as any,
+          res,
+          next,
+        )
+
+        expect(prismaMock.product.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { id: { in: ['vivo', 'archivado'] }, venueId: 'venue-1', active: true } }),
+        )
+        expect(res.json).not.toHaveBeenCalled()
+        expect(next).toHaveBeenCalledWith(
+          expect.objectContaining({ statusCode: 400, message: 'Uno o más servicios no están disponibles para reservar' }),
+        )
+      })
+
+      it('r3 #7 · un servicio archivado (o una clase) → 400 antes de leer precios o extras; sólo cuenta los activos de citas', async () => {
+        prismaMock.product.count.mockResolvedValue(1)
+        const res = responseMock()
+        const next = jest.fn()
+
+        await publicController.quoteAppointment(
+          {
+            params: { venueSlug: 'venue' },
+            body: { productIds: ['vivo', 'archivado'], modifierSelections: [{ productId: 'vivo', modifierId: 'm1' }] },
+          } as any,
+          res,
+          next,
+        )
+
+        expect(prismaMock.product.count).toHaveBeenCalledWith({
+          where: { id: { in: ['vivo', 'archivado'] }, venueId: 'venue-1', active: true, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT'] } },
+        })
+        expect(prismaMock.product.findMany).not.toHaveBeenCalled()
+        expect(res.json).not.toHaveBeenCalled()
+        expect(next).toHaveBeenCalledWith(
+          expect.objectContaining({ statusCode: 400, message: 'Uno o más servicios no están disponibles para reservar' }),
+        )
+      })
+    })
+
+    it('r3 #2 · «A pagar hoy» igual pero cambió lo de la cita ($250 → $300) → 409 y no se guarda nada', async () => {
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(300), upfrontPolicy: 'at_venue' },
+        { id: 'trat', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(400), upfrontPolicy: 'required' },
+      ] as any)
+      const createSpy = jest.spyOn(reservationService, 'createReservation')
+      const next = jest.fn()
+
+      await publicController.createReservation(
+        pedido({ partySize: 1, productId: 'corte', productIds: ['corte', 'trat'], aPagarHoyEsperado: 400, aPagarEnLaCitaEsperado: 250 }),
+        responseMock(),
+        next,
+      )
+
+      expect(createSpy).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409, code: 'APPOINTMENT_AMOUNT_CHANGED' }))
+    })
+
+    it('r4 #1 · GET lee lo que la clienta aceptó ($300 en la cita), aunque el servicio ya cueste otra cosa', async () => {
+      jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+        id: 'res-1',
+        venueId: 'venue-1',
+        confirmationCode: 'RES-1',
+        status: 'PENDING',
+        startsAt: new Date(Date.now() + 48 * 60 * 60_000),
+        endsAt: new Date(Date.now() + 49 * 60 * 60_000),
+        duration: 90,
+        partySize: 1,
+        guestName: 'Ana',
+        venue: { name: 'Venue', slug: 'venue', timezone: 'UTC' },
+        product: { id: 'corte', name: 'Corte', price: new Prisma.Decimal(250) },
+        assignedStaff: null,
+        table: null,
+        productIds: ['corte', 'trat'],
+        productId: 'corte',
+        depositAmount: new Prisma.Decimal(400),
+        depositStatus: 'PENDING',
+        cobroAceptado: { v: 1, total: '700.00', hoy: '400.00', enLaCita: '300.00', precioVariable: false },
+      } as any)
+      prismaMock.creditTransaction.findMany.mockResolvedValue([])
+      prismaMock.reservationModifier.findMany.mockResolvedValue([
+        { id: 'm1', productId: 'corte', name: 'Lavado', quantity: 1, price: new Prisma.Decimal(50) },
+      ] as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', name: 'Corte', price: new Prisma.Decimal(250), duration: 30 },
+        { id: 'trat', name: 'Tratamiento', price: new Prisma.Decimal(400), duration: 60 },
+      ] as any)
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.getReservation({ params: { venueSlug: 'venue', cancelSecret: fijo('secret') } } as any, res, next)
+
+      expect(next).not.toHaveBeenCalled()
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ depositStatus: 'PENDING', aPagarEnLaCita: 300 }))
+    })
+
+    it('r4 #4 · GET de una cita CANCELADA no dice «Pagas $300 en la cita»', async () => {
+      jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+        id: 'res-1',
+        venueId: 'venue-1',
+        confirmationCode: 'RES-1',
+        status: 'CANCELLED',
+        startsAt: new Date(Date.now() + 48 * 60 * 60_000),
+        endsAt: new Date(Date.now() + 49 * 60 * 60_000),
+        duration: 90,
+        partySize: 1,
+        guestName: 'Ana',
+        venue: { name: 'Venue', slug: 'venue', timezone: 'UTC' },
+        product: { id: 'corte', name: 'Corte', price: new Prisma.Decimal(250) },
+        assignedStaff: null,
+        table: null,
+        productIds: ['corte', 'trat'],
+        productId: 'corte',
+        depositAmount: new Prisma.Decimal(400),
+        depositStatus: 'PENDING',
+        cobroAceptado: { v: 1, total: '700.00', hoy: '400.00', enLaCita: '300.00', precioVariable: false },
+      } as any)
+      prismaMock.creditTransaction.findMany.mockResolvedValue([])
+      prismaMock.reservationModifier.findMany.mockResolvedValue([
+        { id: 'm1', productId: 'corte', name: 'Lavado', quantity: 1, price: new Prisma.Decimal(50) },
+      ] as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', name: 'Corte', price: new Prisma.Decimal(250), duration: 30 },
+        { id: 'trat', name: 'Tratamiento', price: new Prisma.Decimal(400), duration: 60 },
+      ] as any)
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.getReservation({ params: { venueSlug: 'venue', cancelSecret: fijo('secret') } } as any, res, next)
+
+      expect(next).not.toHaveBeenCalled()
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'CANCELLED', aPagarEnLaCita: null }))
+    })
+
+    it('GET de una cita sin nada aceptado guardado (panel, créditos o el personal la cambió) → aPagarEnLaCita null', async () => {
+      jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+        id: 'res-1',
+        venueId: 'venue-1',
+        confirmationCode: 'RES-1',
+        status: 'PENDING',
+        startsAt: new Date(Date.now() + 48 * 60 * 60_000),
+        endsAt: new Date(Date.now() + 49 * 60 * 60_000),
+        duration: 90,
+        partySize: 1,
+        guestName: 'Ana',
+        venue: { name: 'Venue', slug: 'venue', timezone: 'UTC' },
+        product: { id: 'corte', name: 'Corte', price: new Prisma.Decimal(250) },
+        assignedStaff: null,
+        table: null,
+        productIds: ['corte', 'trat'],
+        productId: 'corte',
+        depositAmount: new Prisma.Decimal(400),
+        depositStatus: 'PENDING',
+        cobroAceptado: null,
+      } as any)
+      prismaMock.creditTransaction.findMany.mockResolvedValue([])
+      prismaMock.reservationModifier.findMany.mockResolvedValue([
+        { id: 'm1', productId: 'corte', name: 'Lavado', quantity: 1, price: new Prisma.Decimal(50) },
+      ] as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', name: 'Corte', price: new Prisma.Decimal(250), duration: 30 },
+        { id: 'trat', name: 'Tratamiento', price: new Prisma.Decimal(400), duration: 60 },
+      ] as any)
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.getReservation({ params: { venueSlug: 'venue', cancelSecret: fijo('secret') } } as any, res, next)
+
+      expect(next).not.toHaveBeenCalled()
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ depositStatus: 'PENDING', aPagarEnLaCita: null }))
+    })
   })
 
   // hz:cf6cbc51:D2 r5: el canje va dentro del alta; si un saldo ocupado agota los reintentos, la página no debe leer «horario
@@ -993,6 +1647,10 @@ describe('reservation availability controller boundaries', () => {
         price: new Prisma.Decimal(0),
         upfrontPolicy: 'at_venue',
       } as any)
+      // Con D1 el cobro de la cita sale de todos sus servicios (findMany).
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'product-1', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(0), upfrontPolicy: 'at_venue' },
+      ] as any)
     }
     const pedido = (): any => ({
       params: { venueSlug: 'venue' },
@@ -1013,7 +1671,7 @@ describe('reservation availability controller boundaries', () => {
         expect.objectContaining({
           statusCode: 503,
           code: 'APPOINTMENT_BUSY_RETRY',
-          message: 'Había mucho movimiento al guardar tu cita y no se guardó. Vuelve a tocar «Reservar cita».',
+          message: 'Había mucho movimiento al guardar tu cita y no se guardó. Inténtalo de nuevo.',
         }),
       )
     })

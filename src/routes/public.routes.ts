@@ -78,6 +78,7 @@ import {
   publicVenueParamsSchema,
   publicReservationParamsSchema,
   publicCreateReservationBodySchema,
+  publicQuoteAppointmentBodySchema,
   publicCreateHoldBodySchema,
   publicHoldParamsSchema,
   getAvailabilityQuerySchema,
@@ -319,6 +320,15 @@ router.post(
   requireReservationsPlan,
   validateRequest(z.object({ params: publicVenueParamsSchema, body: publicCreateReservationBodySchema })),
   reservationPublicController.createReservation,
+)
+
+// hz:cf6cbc51:D1: lo que la cita paga hoy y en la cita, calculado por el SERVIDOR (la página sólo lo enseña). Sólo lee.
+router.post(
+  '/venues/:venueSlug/reservations/quote',
+  readLimit,
+  requireReservationsPlan,
+  validateRequest(z.object({ params: publicVenueParamsSchema, body: publicQuoteAppointmentBodySchema })),
+  reservationPublicController.quoteAppointment,
 )
 
 // Slot hold (Square "Cita reservada durante 9:56" countdown). Minting belongs

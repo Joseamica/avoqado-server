@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/crear-producto",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a",
+  "sourceRef": "0f6afd6350fe6763292ede8b459429a2cc430126",
   "version": "main",
   "pasos": [
     {
@@ -43,7 +43,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/menu.json",
-      "linea": 477,
+      "linea": 491,
       "cita": "\"new\": \"Nuevo producto\","
     },
     {
@@ -73,121 +73,151 @@
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1830,
+      "linea": 1846,
       "cita": "<FieldLabel htmlFor=\"name\" label={t('wizard.step1.name')} required />"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 593,
+      "linea": 595,
       "cita": "\"name\": \"Nombre del Producto\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1847,
+      "linea": 1863,
       "cita": "<FieldLabel htmlFor=\"price\" label={t('wizard.step1.price')} required />"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 598,
+      "linea": 600,
       "cita": "\"price\": \"Precio\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1889,
+      "linea": 1905,
       "cita": "{!NO_CATEGORY_TYPES.includes(effectiveProductType as ProductType) && ("
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 600,
+      "linea": 602,
       "cita": "\"category\": \"Categoría\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 2992,
+      "cita": "<MarcaDelProductoField"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Menu/Products/components/MarcaDelProductoField.tsx",
+      "linea": 72,
+      "cita": "{t('products.brand.label')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 692,
+      "cita": "\"label\": \"Marca\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Menu/Products/components/MarcaDelProductoField.tsx",
+      "linea": 137,
+      "cita": "{t('products.brand.newBrand', { name: nueva })}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 697,
+      "cita": "\"newBrand\": \"+ Nueva marca «{{name}}»\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1799,
+      "linea": 1815,
       "cita": "<ProductOptionalSection id={isOpen ? id : opener} title={t(`wizard.optional.${copyId}.title`)} description={t(`wizard.optional.${copyId}.description`)}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 765,
+      "linea": 767,
       "cita": "\"title\": \"Inventario\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2982,
+      "linea": 3009,
       "cita": "<h2 className=\"text-sm font-medium text-muted-foreground\">{t('wizard.optional.more')}</h2>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 753,
+      "linea": 755,
       "cita": "\"more\": \"Más opciones\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1693,
+      "linea": 1709,
       "cita": "step2Form.setValue('inventoryMethod', method)"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2224,
+      "linea": 2240,
       "cita": "<p className=\"text-sm font-medium\">{t('wizard.step2.quantityTracking')}</p>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 678,
+      "linea": 680,
       "cita": "\"quantityTracking\": \"Seguimiento de Cantidad\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2269,
+      "linea": 2285,
       "cita": "<Label htmlFor=\"initialStock\">{t('wizard.step3.initialStock')} *</Label>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 695,
+      "linea": 697,
       "cita": "\"initialStock\": \"Stock Inicial\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2294,
+      "linea": 2310,
       "cita": "<Label htmlFor=\"costPerUnit\">{t(step1Form.watch('soldByWeight') ? 'wizard.step3.costPerKg' : 'wizard.step3.costPerUnit')} *</Label>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 704,
+      "linea": 706,
       "cita": "\"costPerKg\": \"Costo por kilo\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 700,
+      "linea": 702,
       "cita": "\"costPerUnit\": \"Costo por Unidad\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1651,
+      "linea": 1667,
       "cita": "{mode === 'edit' ? tCommon('save') : t('wizard.finish')}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 583,
+      "linea": 585,
       "cita": "\"finish\": \"Finalizar\","
     }
   ],
@@ -450,7 +480,7 @@
     "filasCreadas": [
       "Product «Prueba guía 553f45 piezas» (QUANTITY, 12 piezas) en avoqado-full sin INVENTORY_TRACKING"
     ],
-    "nota": "Gratis: receta con candado Premium e Inventario en Más opciones (Comida y Bebida). Sólo Stock Inicial: 400 «Error de validación: Se esperaba un número y llegó vacío», sin fila (corrigió el paso 4). Con costo: 201 y la fila. Gerente con inventory:update quitado: Inventario cerrado con «Tu usuario no tiene acceso…» y Finalizar sin inventario: 403 «Permission 'inventory:update' required», sin fila. «Ya no puedes contar las piezas…» no se provocó (la recomendación no se volvió a pedir): sólo código."
+    "nota": "Gratis: receta con candado Premium e Inventario en Más opciones (Comida y Bebida). Sólo Stock Inicial: 400 «Error de validación: Se esperaba un número y llegó vacío», sin fila (corrigió el paso 4). Con costo: 201 y la fila. Gerente con inventory:update quitado: Inventario cerrado con «Tu usuario no tiene acceso…» y Finalizar sin inventario: 403 «Permission 'inventory:update' required», sin fila. «Ya no puedes contar las piezas…» no se provocó (la recomendación no se volvió a pedir): sólo código. · 6-dic (hz:5fad4f26:D18): el paso 3 suma la «Marca»; esa parte sólo con código y pruebas (vitest), NO probada en el navegador."
   },
   "codex": {
     "lote": 6,

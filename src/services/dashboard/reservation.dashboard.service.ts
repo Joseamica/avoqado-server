@@ -156,8 +156,10 @@ export function calculateDepositAmount(
   }
 
   if (config.percentageOfTotal && servicePrice) {
-    const amount = (servicePrice * config.percentageOfTotal) / 100
-    return { required: true, amount: new Prisma.Decimal(amount) }
+    // hz:cf6cbc51:D1 r3 #3: en Decimal y a centavos (mitad hacia arriba, como la columna Decimal(10,2)). Con `Number`, 50 % de
+    // $100.05 daba 50.02499… y lo de hoy + lo de la cita sumaban un centavo distinto del total.
+    const amount = new Prisma.Decimal(servicePrice).mul(config.percentageOfTotal).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+    return { required: true, amount }
   }
 
   return { required: false, amount: null }
@@ -291,6 +293,8 @@ export interface ReservationWriteContext {
   paymentPolicyOverride?: {
     deposits: ReservationConfig['deposits']
   }
+  /** hz:cf6cbc51:D1: lo que la clienta aceptó (`cobroAceptadoDe`); sólo lo escribe el alta pública, en la misma escritura. */
+  cobroAceptado?: Prisma.InputJsonValue
   /**
    * Fase 1: salta el gate de aprobación de clientes. ÚNICO uso legítimo hoy: el Live Demo
    * (`liveDemo.service.ts`), que etiqueta su reserva simulada como `PUBLIC` aunque no haya
@@ -572,7 +576,9 @@ export async function createReservation(
           depositAmount = deposit.amount
           depositStatus = 'PENDING'
           const requestedWindowMin = settings.deposits.paymentWindowHrs ?? 30
-          const effectiveWindowMin = Math.min(Math.max(requestedWindowMin, 30), 1440)
+          // Piso de 35 min (hz:cf6cbc51:D1 r3 #4): la liga de Stripe vence a esta misma hora y Stripe la rechaza si vence a menos de
+          // 30 min de crearla; los 5 de más cubren el guardado y la petición. La ventana de 30 a 34 min del negocio queda en 35.
+          const effectiveWindowMin = Math.min(Math.max(requestedWindowMin, 35), 1440)
           depositExpiresAt = new Date(Date.now() + effectiveWindowMin * 60_000)
         }
       }
@@ -678,6 +684,7 @@ export async function createReservation(
           depositStatus: depositStatus as any,
           depositExpiresAt,
           idempotencyKey: depositAmount ? depositIdempotencyKey : undefined,
+          ...(context.writeOrigin === 'PUBLIC' && context.cobroAceptado !== undefined && { cobroAceptado: context.cobroAceptado }),
           createdById,
           confirmedAt: initialStatus === 'CONFIRMED' ? new Date() : null,
           specialRequests: data.specialRequests,
@@ -1611,6 +1618,7 @@ export async function updateReservation(
     const newProductId = productIdentity.productId
     const newProductIds = productIdentity.productIds
     const newPartySize = data.partySize ?? reservation.partySize
+    const cambiaLoAceptado = productIdentity.changed || newPartySize !== reservation.partySize
 
     // D679 (C5, C6): una reserva pagada con un Ilimitado es de su titular, de 1 persona y dentro de la vigencia de cada pase.
     const pases = await pasesDeLaReserva(tx, venueId, reservationId)
@@ -1664,6 +1672,26 @@ export async function updateReservation(
         throw new BadRequestError(
           `Esta reserva se pagó con ${creditos} ${creditos === 1 ? 'crédito' : 'créditos'} de un paquete: no se le puede cambiar el número de personas. Para sumar a alguien, agenda otra reserva. Para quitar a alguien, cancélala (los créditos regresan según la política de cancelación del negocio) y vuelve a agendarla.`,
           'CREDIT_PACK_PARTY_SIZE_LOCKED',
+        )
+      }
+    }
+
+    // hz:cf6cbc51:D1 r5 #2: con el anticipo en línea pendiente, la liga de Stripe cobra lo de la cita original (2 personas a $400
+    // = $800). Cambiarle personas o servicios la dejaba viva para otra cita: se frena hasta que la clienta pague o venza su liga.
+    // La fila ya está bajo candado (arriba): el anticipo no cambia entre esta lectura y la escritura.
+    // r6 #4: sólo una reserva EN LÍNEA: con liga, o hecha en la página mientras su liga se instala (r7 #3: clases y mesas no
+    // guardan lo aceptado). Una hecha en el panel con depósito fijo queda «pendiente» sin liga que la clienta pueda pagar, y se
+    // edita como antes.
+    if (cambiaLoAceptado) {
+      const anticipo = await tx.reservation.findUnique({
+        where: { id: reservationId },
+        select: { depositStatus: true, checkoutSessionId: true, cobroAceptado: true, channel: true },
+      })
+      const enLinea = anticipo?.checkoutSessionId != null || anticipo?.cobroAceptado != null || anticipo?.channel === 'WEB'
+      if (anticipo?.depositStatus === 'PENDING' && enLinea) {
+        throw new BadRequestError(
+          'Esta cita tiene un anticipo en línea pendiente de pago: no se le pueden cambiar los servicios ni el número de personas hasta que la clienta pague o venza su liga. Si hace falta cambiarla ya, cancélala y vuelve a agendarla.',
+          'DEPOSIT_PENDING_EDIT_LOCKED',
         )
       }
     }
@@ -1916,6 +1944,8 @@ export async function updateReservation(
         ...(data.partySize !== undefined && { partySize: data.partySize }),
         ...(data.tableId !== undefined && { tableId: data.tableId }),
         ...(data.productId !== undefined && { productId: newProductId, productIds: newProductIds }),
+        // hz:cf6cbc51:D1: con otros servicios o personas, lo que la clienta aceptó ya no es esta cita: se deja de enseñar.
+        ...(cambiaLoAceptado && { cobroAceptado: Prisma.DbNull }),
         ...(data.assignedStaffId !== undefined && { assignedStaffId: data.assignedStaffId }),
         ...(data.specialRequests !== undefined && { specialRequests: data.specialRequests }),
         ...(data.internalNotes !== undefined && { internalNotes: data.internalNotes }),

@@ -2295,6 +2295,10 @@ model Product {
   gtin        String? // Global Trade Item Number (UPC/EAN barcode)
   name        String
   description String?
+  /// Marca del producto («Sabritas», «Peñafiel»; hz:5fad4f26:D18), opcional y sólo para reportes: no es el proveedor. Se guarda sin
+  /// espacios de sobra y reusando la forma que ya usa el negocio; el reporte junta las marcas sin mayúsculas, acentos ni espacios de
+  /// sobra. Ver src/services/menus/marcaDelProducto.ts.
+  brand       String?
 
   // Category relationship (flexible)
   categoryId String
@@ -15660,6 +15664,10 @@ model Reservation {
   checkoutSessionId   String?
   depositExpiresAt    DateTime?
   idempotencyKey      String?        @unique
+  /// Lo que la clienta aceptó al reservar una cita en línea: { v, total, hoy, enLaCita, precioVariable } en pesos (texto
+  /// exacto). El correo y «Tu Reservación» lo leen tal cual, sin recalcular con precios que cambiaron después
+  /// (hz:cf6cbc51:D1, founder 6-dic). Nulo en reservas del panel, con créditos, de clase o si el personal cambió servicios.
+  cobroAceptado       Json?
 
   // Stripe Connect routing — pinned at checkout-mint time so refunds and
   // reconciliation always go through the SAME connected account that
