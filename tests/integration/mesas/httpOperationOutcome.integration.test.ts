@@ -918,6 +918,41 @@ describe('a business rejection is stored in the same transaction that holds the 
       }
     }
   })
+
+  // Codex r9: la transacción única cae DESPUÉS de decidir (p. ej. vence su plazo de 15 s tras esperar el candado). Antes, el rechazo
+  // tenía una transacción nueva para guardarse; se conserva eso como respaldo, así ningún caso queda peor que antes.
+  test('if the single transaction falls after the decision, the same rejection is stored in a fresh one', async () => {
+    const input = await fixture()
+    const suffix = randomUUID().replace(/-/g, '')
+    const fn = `d4_rej_upd_${suffix}`
+    const trigger = `d4_rej_upd_trigger_${suffix}`
+    const before = await orderSnapshot(input.manifest.refs.orderId)
+    try {
+      await prisma.$executeRawUnsafe(`CREATE FUNCTION "${fn}"() RETURNS trigger LANGUAGE plpgsql AS $b$
+        BEGIN IF NEW."idempotencyKey"='http:v1:${input.operation.id}' AND NEW.type='HTTP_OP_V1' AND NEW.status='REJECTED'
+        THEN RAISE EXCEPTION 'D4 single transaction fault' USING ERRCODE='23514'; END IF; RETURN NEW; END $b$`)
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER "${trigger}" BEFORE UPDATE ON "PosSyncIntent"
+        FOR EACH ROW EXECUTE FUNCTION "${fn}"()`)
+      const reply = await executeHttpOperation(input, async tx => {
+        await removeDomain(tx, input)
+        throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
+      })
+      expect(terminal(reply)).toMatchObject({
+        outcome: 'REJECTED',
+        rejection: { status: 400, message: 'Ese cobro ya está aplicado a la cuenta' },
+      })
+      expect(await stored(input)).toMatchObject({ status: 'REJECTED', staffId: authorId })
+      expect(await prisma.orderServiceCharge.count({ where: { id: input.manifest.refs.orderServiceChargeId } })).toBe(1)
+      expect(await orderSnapshot(input.manifest.refs.orderId)).toEqual(before)
+      expect(terminal(await remove(input))).toEqual(terminal(reply))
+    } finally {
+      try {
+        await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${trigger}" ON "PosSyncIntent"`)
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${fn}"()`)
+      }
+    }
+  })
 })
 
 test('unrelated real P2002 rolls back domain and does not become replay or rejection', async () => {

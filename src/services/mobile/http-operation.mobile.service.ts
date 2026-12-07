@@ -631,9 +631,11 @@ export function executeHttpOperation<A extends Action>(
     const i: OperationInput = { ...input, manifest: parseManifest(input.manifest) }
     const prior = await lookup(i)
     if (prior) return recovered(decode(prior, i, true))
+    let decided: HttpRejection | undefined // el rechazo que decidió el intento en curso (la red por traba repite el cuerpo)
     try {
       const settled = await withDeadlockRetry(
         async tx => {
+          decided = undefined
           await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${ORDER_LOCK_WAIT_BUDGET.timeout}ms`}, true)`
           const reservation = await tx.posSyncIntent.create({
             data: {
@@ -669,6 +671,7 @@ export function executeHttpOperation<A extends Action>(
           } catch (error) {
             const rejection = candidateRejection(error)
             if (!rejection) throw error
+            decided = rejection
             await tx.$executeRaw`ROLLBACK TO SAVEPOINT http_op_dominio`
             // EVERY terminal rejection, including a failed POST, must prove refs before commit.
             // Domain BadRequest/NotFound may precede the charge lookup; they do not prove binding.
@@ -704,6 +707,9 @@ export function executeHttpOperation<A extends Action>(
         return winner ? recovered(decode(winner, i, true)) : retry()
       }
       if (error instanceof AppError) throw error
+      // Codex r9: la transacción cayó DESPUÉS de decidir el rechazo (p. ej. venció su plazo tras esperar el candado). Como antes del
+      // SAVEPOINT, se guarda en una transacción nueva que vuelve a probar sus referencias; si tampoco se puede, no se decidió nada.
+      if (decided) return insertRejected(i, i.actorId, decided)
       return retry()
     }
   }).then(reply => completeCancellation(input, reply))
