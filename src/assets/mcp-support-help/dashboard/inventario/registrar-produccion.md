@@ -35,6 +35,7 @@ keywords:
   - registré de más
   - se sumó dos veces
   - existencia en negativo después de deshacer
+  - ya habían caducado y no se volvieron a quitar
 ---
 
 ## Antes de empezar
@@ -64,8 +65,9 @@ de 1 pieza de «Concha horneada» más los gramos de harina y azúcar.
 Si registraste de más o en el ingrediente equivocado, abre **Registrar producción** y baja a **Últimas producciones**. Toca
 **Deshacer** en la que sobra y confirma con **Sí, deshacer**. Salen esas piezas aunque ya se hayan vendido (la existencia puede
 quedar en negativo hasta la siguiente tanda). La producción se queda en la lista marcada «Deshecha por … · hora»; no se borra, y
-si alguien más toca **Deshacer** en la misma, no se quita dos veces. Pide el mismo permiso que ajustar inventario. Para corregir
-la cantidad, deshazla y registra la buena.
+si alguien más toca **Deshacer** en la misma, no se quita dos veces. Si parte de esa tanda ya había caducado, esas piezas ya
+salieron del inventario y no se quitan otra vez: al terminar, el aviso dice cuántas. Pide el mismo permiso que ajustar inventario.
+Para corregir la cantidad, deshazla y registra la buena.
 
 ## Problemas frecuentes
 
