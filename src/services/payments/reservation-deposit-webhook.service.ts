@@ -345,10 +345,12 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
   // the row lock, and email failures NEVER roll back a paid booking.
   if (justConfirmedReservationId) {
     try {
-      const reservation = await prisma.reservation.findUnique({
+      const leida = await prisma.reservation.findUnique({
         where: { id: justConfirmedReservationId },
         select: {
           id: true,
+          status: true,
+          depositStatus: true,
           confirmationCode: true,
           cancelSecret: true,
           guestName: true,
@@ -362,6 +364,11 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
           venue: { select: { name: true, slug: true, timezone: true } },
         },
       })
+      // hz:cf6cbc51:D1 r5 #3: el aviso sale fuera de la transacción. Si en medio la cancelaron (y se devolvió el anticipo), no se le
+      // dice «Reservación confirmada» ni lo que pagaría en la cita.
+      const reservation = leida?.status === 'CONFIRMED' && leida.depositStatus === 'PAID' ? leida : null
+      if (leida && !reservation)
+        logger.info(`[STRIPE CONNECT] confirmation skipped for reservation ${leida.id}: now ${leida.status}/${leida.depositStatus}`)
       if (reservation?.guestEmail) {
         const productIds =
           reservation.productIds && reservation.productIds.length > 0
@@ -411,7 +418,7 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
           // Deposit path: payment cleared this very webhook tick.
           depositPaidMxn: reservation.depositAmount ? Number(reservation.depositAmount) : null,
           // hz:cf6cbc51:D1: lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar (antes `null`).
-          owedAtVenueMxn: enLaCitaAceptado(reservation.cobroAceptado),
+          owedAtVenueMxn: enLaCitaAceptado(reservation.cobroAceptado, reservation.status),
         })
       }
       // WhatsApp confirmation (parallel to email, fire-and-forget). Routes to

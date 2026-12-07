@@ -1676,6 +1676,19 @@ export async function updateReservation(
       }
     }
 
+    // hz:cf6cbc51:D1 r5 #2: con el anticipo en línea pendiente, la liga de Stripe cobra lo de la cita original (2 personas a $400
+    // = $800). Cambiarle personas o servicios la dejaba viva para otra cita: se frena hasta que la clienta pague o venza su liga.
+    // La fila ya está bajo candado (arriba): el anticipo no cambia entre esta lectura y la escritura.
+    if (cambiaLoAceptado) {
+      const anticipo = await tx.reservation.findUnique({ where: { id: reservationId }, select: { depositStatus: true } })
+      if (anticipo?.depositStatus === 'PENDING') {
+        throw new BadRequestError(
+          'Esta cita tiene un anticipo en línea pendiente de pago: no se le pueden cambiar los servicios ni el número de personas hasta que la clienta pague o venza su liga. Si hace falta cambiarla ya, cancélala y vuelve a agendarla.',
+          'DEPOSIT_PENDING_EDIT_LOCKED',
+        )
+      }
+    }
+
     const { product } = await validateResourceOwnership(tx, venueId, {
       tableId: newTableId,
       productId: newProductId,

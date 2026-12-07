@@ -4669,6 +4669,48 @@ describe('rescheduleAppointmentReservation', () => {
     })
   })
 
+  // hz:cf6cbc51:D1 r5 #2: con el anticipo en línea pendiente, la liga de Stripe cobra lo de la cita ORIGINAL. Cambiarle personas o
+  // servicios dejaba viva una liga de $800 para una cita de una persona: se frena con su porqué hasta que pague o venza.
+  describe('D1 r5 #2 · cita con anticipo en línea pendiente', () => {
+    const TEXTO =
+      'Esta cita tiene un anticipo en línea pendiente de pago: no se le pueden cambiar los servicios ni el número de personas hasta que la clienta pague o venza su liga. Si hace falta cambiarla ya, cancélala y vuelve a agendarla.'
+
+    beforeEach(() => {
+      jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity({ partySize: 2 }))
+      prismaMock.reservation.findFirst.mockResolvedValue(makeAppt({ partySize: 2 }) as any)
+      prismaMock.$queryRaw.mockResolvedValue([] as any)
+      prismaMock.product.findFirst.mockResolvedValue({ id: 'product-1', type: 'APPOINTMENTS_SERVICE', eventCapacity: null } as any)
+      prismaMock.creditTransaction.aggregate.mockResolvedValue({ _sum: { quantity: null } } as any)
+    })
+
+    it.each(['DASHBOARD', 'MCP'] as const)(
+      'desde %s, de 2 a 1 personas con el anticipo pendiente → no se puede y no escribe nada',
+      async origen => {
+        prismaMock.reservation.findUnique.mockResolvedValue({ depositStatus: 'PENDING' } as any)
+        await expect(updateReservation(VENUE, 'res-appt-1', { partySize: 1 }, { writeOrigin: origen }, 'staff-1')).rejects.toMatchObject({
+          code: 'DEPOSIT_PENDING_EDIT_LOCKED',
+          message: TEXTO,
+        })
+        expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each([
+      ['ya pagado', 'PAID'],
+      ['sin anticipo', null],
+    ])('regresión: %s, cambiar las personas sigue funcionando', async (_caso, depositStatus) => {
+      prismaMock.reservation.findUnique.mockResolvedValue({ depositStatus } as any)
+      await updateReservation(VENUE, 'res-appt-1', { partySize: 1 }, { writeOrigin: 'DASHBOARD' }, 'staff-1')
+      expect(prismaMock.reservation.update).toHaveBeenCalled()
+    })
+
+    it('regresión: con el anticipo pendiente, mover sólo el horario o una nota no se frena', async () => {
+      prismaMock.reservation.findUnique.mockResolvedValue({ depositStatus: 'PENDING' } as any)
+      await updateReservation(VENUE, 'res-appt-1', { partySize: 2, specialRequests: 'Ventana' }, { writeOrigin: 'DASHBOARD' }, 'staff-1')
+      expect(prismaMock.reservation.update).toHaveBeenCalled()
+    })
+  })
+
   // hz:cf6cbc51:D2 (deuda 2026-12-06, Codex r1 #6): la cita pagada con créditos de un paquete normal cobró sus lugares al
   // reservar. Cambiarle las personas desde el panel o el MCP no ajustaba el canje: de 2 a 3 quedaba el cobro de 2 (una persona
   // gratis); de 2 a 1 no devolvía nada. Como el Ilimitado: se frena con su porqué y no se escribe nada.

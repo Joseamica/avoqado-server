@@ -242,6 +242,10 @@ export function cobroDeLaCita(e: {
       if (!e.cobroEnLinea) return resultado('EN_EL_LOCAL', new Prisma.Decimal(0), sinDepositos)
       const hoy = tope(deposito.amount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
       const centavos = toStripeAmount(hoy)
+      // r5 #7: si el tope lo dejó debajo del mínimo de Stripe ($25 sobre un servicio de $5), la cita se paga en el local, como el
+      // prepago que no cabe. Un depósito configurado así sin tope sigue rechazándose como antes.
+      if (centavos < e.limitesCentavos.min && tope(deposito.amount).lt(deposito.amount))
+        return resultado('EN_EL_LOCAL', new Prisma.Decimal(0), sinDepositos)
       if (centavos < e.limitesCentavos.min) throw new BadRequestError('El deposito es menor al minimo permitido por Stripe')
       if (centavos > e.limitesCentavos.max) throw new BadRequestError('El deposito excede el maximo permitido por transaccion')
       // r3 #1: el alta guarda ESTE monto fijo, no vuelve a sacar el % de un precio que la dueña pudo cambiar después de validarlo.
@@ -1319,6 +1323,9 @@ export async function createReservation(req: Request, res: Response, next: NextF
           { cobro: cobroParaLaPagina(cobro) },
         )
       }
+      // r5 #8: el saldo se guarda en una columna de hasta $99,999,999.99; más que eso se rechaza ANTES de apartar el horario.
+      if (cobro.total.gt('99999999.99'))
+        throw new BadRequestError('El total de la cita es mayor al máximo que se puede reservar en línea ($99,999,999.99).')
       effectiveDeposits = cobro.depositos
       paymentPolicyOverride = { deposits: effectiveDeposits }
       if (cobro.forma === 'EN_EL_LOCAL') {
@@ -1513,9 +1520,32 @@ export async function createReservation(req: Request, res: Response, next: NextF
 
       // Pin the EcommerceMerchant alongside the session id so refunds and
       // reconciliation always route through the same connected account.
-      reservation = await prisma.reservation.update({
-        where: { id: reservation.id },
+      // hz:cf6cbc51:D1 r5 #1: sólo si la cita SIGUE esperando su anticipo. Si el barrido la venció mientras Stripe contestaba, la
+      // liga recién hecha se vence y la clienta no recibe nada que pagar. La misma llave da la misma sesión: si el barrido ya la
+      // instaló, ésta también pasa.
+      const instalada = await prisma.reservation.updateMany({
+        where: {
+          id: reservation.id,
+          venueId: venue.id,
+          status: 'PENDING',
+          depositStatus: 'PENDING',
+          OR: [{ checkoutSessionId: null }, { checkoutSessionId: session.id }],
+        },
         data: { checkoutSessionId: session.id, ecommerceMerchantId: stripeMerchant.id },
+      })
+      if (instalada.count === 0) {
+        await provider
+          .expireAuthorizationCheckout(stripeMerchant, session.id)
+          .catch(error =>
+            logger.warn(`⚠️ [RESERVATION DEPOSIT] No se pudo vencer la liga ${session.id} de la reserva ${reservation.id}`, { error }),
+          )
+        throw new ConflictError(
+          'Se terminó el tiempo para pagar el anticipo y se liberó el horario. Vuelve a elegir tu horario.',
+          'APPOINTMENT_DEPOSIT_EXPIRED',
+        )
+      }
+      reservation = await prisma.reservation.findFirstOrThrow({
+        where: { id: reservation.id, venueId: venue.id },
         include: {
           customer: { select: { id: true, firstName: true, lastName: true, phone: true, email: true } },
           table: { select: { id: true, number: true, capacity: true } },

@@ -204,6 +204,24 @@ describe('cobroDeLaCita', () => {
     expect(num(c)).toEqual({ hoy: 300, enLaCita: 0, total: 0, forma: 'EN_LINEA' })
   })
 
+  it('r5 #7 · depósito fijo de $25 topado a un servicio de $5 (bajo el mínimo de Stripe) → se paga en el local, no truena', () => {
+    const c = cotizar({
+      servicios: [servicio('a', 5)],
+      ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 25 } },
+    })
+    expect(num(c)).toEqual({ hoy: 0, enLaCita: 5, total: 5, forma: 'EN_EL_LOCAL' })
+    expect(c.depositos).toEqual(expect.objectContaining({ enabled: false, mode: 'none' }))
+  })
+
+  it('regresión r5 #7 · un depósito de $5 configurado así (sin tope) sigue rechazándose como antes', () => {
+    expect(() =>
+      cotizar({
+        servicios: [servicio('a', 250)],
+        ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 5 } },
+      }),
+    ).toThrow('El deposito es menor al minimo permitido por Stripe')
+  })
+
   it('regresión r4 #8 · depósito fijo de $50 sobre $250 no cambia: hoy $50, en la cita $200', () => {
     const c = cotizar({
       servicios: [servicio('a', 250)],
@@ -239,7 +257,6 @@ describe('cobroAceptadoDe / enLaCitaAceptado', () => {
   it('r4 #1 · lee lo guardado aunque el precio del servicio haya cambiado después: $250, no $300', () => {
     expect(enLaCitaAceptado(aceptado, 'PENDING')).toBe(250)
     expect(enLaCitaAceptado(aceptado, 'CONFIRMED')).toBe(250)
-    expect(enLaCitaAceptado(aceptado)).toBe(250) // el correo del pago no revisa el estado
   })
 
   it('r4 #4 · una cita cancelada (o ya atendida) no dice «Pagas $250 en la cita»', () => {
