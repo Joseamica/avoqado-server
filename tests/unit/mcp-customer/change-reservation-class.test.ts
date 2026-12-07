@@ -191,7 +191,20 @@ describe('change_reservation_class', () => {
     const vista = await llamar({ classSessionId: 'new' })
     const r = await llamar({ classSessionId: 'new', confirmationToken: vista.confirmationToken })
     expect(r).toMatchObject({ ok: false, code: 'OUTCOME_UNKNOWN' })
-    expect(r.error).toBe('No supimos si quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.')
+    expect(r.error).toBe('No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.')
+  })
+
+  // Codex r18: si falla una lectura ANTES de guardar, no se intentó nada: no se dice que hay duda.
+  it('un error inesperado antes de guardar no dice que hay duda', async () => {
+    const vista = await llamar({ classSessionId: 'new' })
+    mockFindFirst.mockImplementation(async ({ where }: { where: Record<string, unknown> }) => {
+      if (where?.changeRequestKey) throw new Error('Connection reset')
+      return { id: 'r1', venueId: 'v1', classSessionId: 'old', startsAt: new Date('2026-12-10T15:00:00Z'), spotIds: ['0-0'] }
+    })
+    const r = await llamar({ classSessionId: 'new', confirmationToken: vista.confirmationToken })
+    expect(mockChange).not.toHaveBeenCalled()
+    expect(r).toMatchObject({ ok: false, error: 'Connection reset' })
+    expect(r.code).toBeUndefined()
   })
 })
 

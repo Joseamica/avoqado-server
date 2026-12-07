@@ -66,16 +66,8 @@ const WAITLIST_STATUS_MAP: Record<string, WaitlistStatus> = {
 }
 
 function reservationToolError(error: unknown): { ok: false; error: string; code?: string; details?: unknown } {
-  // hz:ea4f509b:D2 (Codex r17): un error inesperado en una escritura (Prisma venció el plazo en el COMMIT, se cayó la conexión) no dice
-  // si quedó, y su texto interno puede afirmar que no. Se dice que no se sabe y que se revise antes de repetir.
-  if (!(error instanceof AppError) || !error.isOperational) {
-    return {
-      ok: false,
-      code: 'OUTCOME_UNKNOWN',
-      error: 'No supimos si quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.',
-    }
-  }
-  const message = error.message
+  const message = error instanceof Error ? error.message : 'No se pudo completar la reservación.'
+  if (!(error instanceof AppError) || !error.isOperational) return { ok: false, error: message }
   return {
     ok: false,
     error: message,
@@ -531,6 +523,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       // La hora va en el token (Codex r3 #7): si alguien mueve esa clase entre la vista previa y el sí, el sí ya no vale.
       const binding = { venueId, confirmationCode, classSessionId, spotIds: spotIds ?? null, startsAt: nueva.startsAt.toISOString() }
 
+      let guardando = false
       try {
         if (!confirmationToken?.trim()) {
           return text({
@@ -582,6 +575,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         }
         // El servicio deja UNA entrada de bitácora con quién lo hizo, y aquí se le suma que vino del MCP (Codex r3 #8): repetir el sí
         // tras perder la respuesta no escribe otra.
+        guardando = true
         const hecha = await rescheduleClassReservation({
           venueId: reservation.venueId,
           reservationId: reservation.id,
@@ -608,6 +602,15 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           },
         })
       } catch (err) {
+        // hz:ea4f509b:D2 (Codex r17 y r18): un error inesperado AL GUARDAR (Prisma venció el plazo en el COMMIT, se cayó la conexión) no
+        // dice si quedó, y su texto interno puede afirmar que no. Antes de guardar, el error de siempre.
+        if (guardando && !(err instanceof AppError && err.isOperational)) {
+          return text({
+            ok: false,
+            code: 'OUTCOME_UNKNOWN',
+            error: 'No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.',
+          })
+        }
         return text(reservationToolError(err))
       }
     },
