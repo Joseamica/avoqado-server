@@ -29,6 +29,7 @@ import { truncarAlNegocioSqlRaw } from '@/utils/diaDeNegocioSql'
 import { sqlHoraReal, sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import { lineGrossSql, lineOrderDiscountSql, lineRevenueSql } from './lineRevenue'
 import { NOMBRE_DEL_CANAL, sqlCanalDeLaCuenta, type SalesChannel } from './salesSummaryCanales'
+import { sqlColumnasDelCosto, sqlJoinsDelCosto } from './costoDeLoVendido'
 
 // ============================================================
 // Types
@@ -78,9 +79,29 @@ export interface SalesByItemFilters {
    * marca `diaDeNegocio=1`; `/mobile` no. El filtro de horas no cambia.
    */
   diaDeNegocio?: boolean
+  /**
+   * Costo de lo vendido, ganancia y margen (hz:5fad4f26:D19, «Ventas por categoría»). Por omisión NO: el costo es un dato sensible
+   * y sólo lo recibe quien puede ver el inventario (lo decide el controlador). Funciona con cualquier `groupBy`. Ver
+   * `costoDeLoVendido.ts` para de dónde sale cada costo.
+   */
+  incluirCosto?: boolean
 }
 
-export interface ItemSalesMetrics {
+/**
+ * Costo de lo vendido de un renglón o de los totales (hz:5fad4f26:D19). Sólo viene si se pidió y se permitió el costo.
+ *   · `cost`: real + estimado; `null` si ningún artículo del grupo tiene costo (la pantalla enseña «sin costo», no $0).
+ *   · `estimatedCost`: la parte de `cost` que es estimada (costo de HOY de la receta o del producto), para decir «estimado».
+ *   · `itemsWithoutCost`: artículos vendidos sin ningún costo; si es mayor que 0 la ganancia del grupo sale de más.
+ *   · `grossProfit`: `netSales − cost` (`null` sin costo). El margen es `grossProfit / netSales` y lo calcula quien lo enseña.
+ */
+export interface CostoDeLoVendido {
+  cost?: number | null
+  estimatedCost?: number
+  itemsWithoutCost?: number
+  grossProfit?: number | null
+}
+
+export interface ItemSalesMetrics extends CostoDeLoVendido {
   productId: string | null
   productName: string
   productSku: string | null
@@ -179,7 +200,7 @@ export interface SalesByItemResponse {
   reportType: ReportType
   items: ItemSalesMetrics[]
   byPeriod?: TimePeriodItemMetrics[]
-  totals: {
+  totals: CostoDeLoVendido & {
     itemsSold: number
     unitsSold: number
     grossSales: number
@@ -189,6 +210,8 @@ export interface SalesByItemResponse {
     unitsInsidePackages?: number
     totalUnits?: number
   }
+  /** `true` si renglones y totales traen el costo (hz:5fad4f26:D19): se pidió y la persona puede ver el inventario. */
+  costIncluded?: true
   /**
    * Sólo viene (en `true`) si se pidieron las áreas de reportes y su lectura falló: las ventas son las de siempre, pero SIN
    * áreas. Así la pantalla lo avisa en vez de enseñar una tabla sin agrupar como si el negocio no tuviera áreas.
@@ -221,6 +244,10 @@ interface FilaDelReporte {
   discounts: number | Prisma.Decimal
   /** Sólo de `juntarPorMarca`: el renglón de lo que no tiene marca. */
   sin_marca?: boolean
+  /** Sólo con el costo pedido (hz:5fad4f26:D19, `sqlColumnasDelCosto`). */
+  costo_real?: number | Prisma.Decimal
+  costo_estimado?: number | Prisma.Decimal
+  sin_costo?: number
 }
 
 /**
@@ -234,7 +261,17 @@ interface FilaDelReporte {
 export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte[] {
   const grupos = new Map<
     string,
-    { formas: Map<string, number>; items: number; units: number; brutas: Prisma.Decimal; descuentos: Prisma.Decimal }
+    {
+      formas: Map<string, number>
+      items: number
+      units: number
+      brutas: Prisma.Decimal
+      descuentos: Prisma.Decimal
+      costoReal: Prisma.Decimal
+      costoEstimado: Prisma.Decimal
+      sinCosto: number
+      conCosto: boolean
+    }
   >()
   for (const fila of filas) {
     const marca = limpiarMarca(fila.product_name)
@@ -245,12 +282,23 @@ export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte
       units: 0,
       brutas: new Prisma.Decimal(0),
       descuentos: new Prisma.Decimal(0),
+      costoReal: new Prisma.Decimal(0),
+      costoEstimado: new Prisma.Decimal(0),
+      sinCosto: 0,
+      conCosto: false,
     }
     if (clave !== '' && marca !== null) grupo.formas.set(marca, (grupo.formas.get(marca) ?? 0) + Number(fila.items_sold ?? 0))
     grupo.items += Number(fila.items_sold ?? 0)
     grupo.units += Number(fila.units_sold ?? 0)
     grupo.brutas = grupo.brutas.plus(fila.gross_sales ?? 0)
     grupo.descuentos = grupo.descuentos.plus(fila.discounts ?? 0)
+    // Con el costo pedido (hz:5fad4f26:D19) cada fila trae sus tres columnas; se suman igual que el dinero.
+    if (fila.sin_costo !== undefined) {
+      grupo.conCosto = true
+      grupo.costoReal = grupo.costoReal.plus(fila.costo_real ?? 0)
+      grupo.costoEstimado = grupo.costoEstimado.plus(fila.costo_estimado ?? 0)
+      grupo.sinCosto += Number(fila.sin_costo ?? 0)
+    }
     grupos.set(clave, grupo)
   }
   return [...grupos]
@@ -272,6 +320,7 @@ export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte
       gross_sales: g.brutas.toNumber(),
       discounts: g.descuentos.toNumber(),
       ...(sinMarca ? { sin_marca: true } : {}),
+      ...(g.conCosto ? { costo_real: g.costoReal.toNumber(), costo_estimado: g.costoEstimado.toNumber(), sin_costo: g.sinCosto } : {}),
     }))
 }
 
@@ -307,6 +356,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     endHour,
     incluirDentroDePaquete = true,
     incluirAreaDeReportes = false,
+    incluirCosto = false,
   } = filters
 
   // SECURITY: Sanitize timezone to prevent SQL injection
@@ -382,6 +432,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
       SUM(oi.quantity)::integer as units_sold,
       COALESCE(SUM(${lineGrossSql()}), 0) as gross_sales,
       COALESCE(SUM(oi."discountAmount" + ${lineOrderDiscountSql()}), 0) as discounts
+      ${incluirCosto ? sqlColumnasDelCosto() : ''}
     FROM "OrderItem" oi
     INNER JOIN "Order" o ON o.id = oi."orderId"
     LEFT JOIN "Product" p ON p.id = oi."productId"
@@ -391,6 +442,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     ${terminalJoin}
     ${channelJoin}
     ${brandJoin}
+    ${incluirCosto ? sqlJoinsDelCosto() : ''}
     WHERE ${ordenesDelReporte(hourFilterClause)}
     GROUP BY ${groupByFields}
     ORDER BY ${orderByField} DESC
@@ -464,6 +516,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
       discounts,
       netSales: grossSales - discounts,
       ...(groupBy === 'brand' && row.sin_marca ? { noBrand: true as const } : {}),
+      ...(incluirCosto ? costoDelGrupo(row, Number(row.items_sold)) : {}),
       ...(fromPromotions && fromPromotions.length > 0
         ? {
             promotions: fromPromotions,
@@ -544,6 +597,22 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   totals.grossSales = brutasExactas.toNumber()
   totals.discounts = descuentosExactos.toNumber()
   totals.netSales = brutasExactas.minus(descuentosExactos).toNumber()
+  if (incluirCosto) {
+    // Los totales del costo, igual que los del dinero: sumados en decimal sobre lo que devolvió el SQL (hz:5fad4f26:D19).
+    Object.assign(
+      totals,
+      costoDelGrupo(
+        {
+          gross_sales: brutasExactas,
+          discounts: descuentosExactos,
+          costo_real: filasDelSql.reduce((acc, row) => acc.plus(row.costo_real ?? 0), new Prisma.Decimal(0)),
+          costo_estimado: filasDelSql.reduce((acc, row) => acc.plus(row.costo_estimado ?? 0), new Prisma.Decimal(0)),
+          sin_costo: filasDelSql.reduce((acc, row) => acc + Number(row.sin_costo ?? 0), 0),
+        },
+        totals.itemsSold,
+      ),
+    )
+  }
   if (insidePackages) {
     totals.unitsInsidePackages = items.reduce((acc, item) => acc + (item.unitsInsidePackages ?? 0), 0)
     totals.totalUnits = totals.unitsSold + totals.unitsInsidePackages
@@ -586,6 +655,30 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     byPeriod,
     totals,
     ...(areas === null ? { reportAreasUnavailable: true as const } : {}),
+    ...(incluirCosto ? { costIncluded: true as const } : {}),
+  }
+}
+
+/**
+ * El costo de un grupo (renglón o totales) a partir de sus columnas del SQL (hz:5fad4f26:D19), en decimal: costo = real + estimado,
+ * ganancia = (brutas − descuentos) − costo. Si NINGÚN artículo del grupo tiene costo, costo y ganancia son `null` («sin costo»), no
+ * $0 con 100 % de margen.
+ */
+export function costoDelGrupo(
+  fila: Pick<FilaDelReporte, 'gross_sales' | 'discounts' | 'costo_real' | 'costo_estimado' | 'sin_costo'>,
+  articulos: number,
+): Required<CostoDeLoVendido> {
+  const real = new Prisma.Decimal(fila.costo_real ?? 0)
+  const estimado = new Prisma.Decimal(fila.costo_estimado ?? 0)
+  const sinCosto = Number(fila.sin_costo ?? 0)
+  const costo = real.plus(estimado)
+  const nadaConCosto = articulos > 0 && sinCosto >= articulos
+  const neto = new Prisma.Decimal(fila.gross_sales ?? 0).minus(fila.discounts ?? 0)
+  return {
+    cost: nadaConCosto ? null : costo.toNumber(),
+    estimatedCost: estimado.toNumber(),
+    itemsWithoutCost: sinCosto,
+    grossProfit: nadaConCosto ? null : neto.minus(costo).toNumber(),
   }
 }
 
