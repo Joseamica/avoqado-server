@@ -249,6 +249,38 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(stockUpdate.data.currentStock.increment.toString()).toBe('1000')
     })
 
+    // Codex r6 #3: 0.4 g de un insumo llevado en kilos son 0.0004 kg, y el inventario guarda 3 decimales: la entrega queda en 0.000 kg.
+    // Antes se guardaba el renglón «Recibido 0.4 g» sin lote ni movimiento, la orden podía cerrarse como «Recibida» y la constancia
+    // del número de envío contestaba «ya entró». Ahora se rechaza sin escribir nada.
+    it('🔴 una entrega que al convertir a la unidad del insumo queda en 0 se rechaza sin escribir nada (r6 #3)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          unit: 'GRAM',
+          quantityOrdered: new Decimal('0.4'),
+          unitPrice: new Decimal(10),
+          rawMaterial: {
+            id: RM_ID,
+            name: 'Azafrán',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      const error = await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 0.4,
+      } as any).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 400 })
+      expect(error.message).toMatch(/Azafrán/)
+      expect(mockedPrisma.purchaseOrderItem.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
     it('💰 REGRESIÓN: recibe 50 CAJAS (factor 12) como 600 kg a $30/kg, no 50 kg a $360/kg', async () => {
       // Bug real encontrado al abrir la UI: este camino (recepción por renglón,
       // "Recibir todo" y el flujo móvil comparten este núcleo) ignoraba la

@@ -185,11 +185,18 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     }
     // El saldo al entrar, con la cuenta de cada escritor: el insumo suma la cantidad en su unidad base y el producto de reventa la
     // suma tal cual a su `Inventory` (su unidad del XML es la del producto, sin presentación; sin fila, la rechaza el escritor).
+    // Sólo al RECIBIR (Codex r6 #8): preparar la compra no mete mercancía, y se puede preparar hoy y recibir cuando quepa.
+    const recibe = !!invoice.purchaseOrder
+    // El escritor de reventa sólo recibe a un producto con su fila de inventario y sin receta (`applyProductItemReceiveStatusInTx`,
+    // hz:7dc9092c:D13): la revisión de RECIBIR usa el mismo filtro y el mismo texto, o lo que pasa «Revisar» truena al confirmar
+    // (Codex r6 #7).
+    if (recibe && line.product && (!line.product.inventory || line.product.inventoryMethod === 'RECIPE'))
+      throw new BadRequestError(`El producto "${line.product.name}" no tiene inventario inicializado en esta sucursal.`)
     const llaveDelSaldo = line.rawMaterial ? `insumo:${line.rawMaterial.id}` : `producto:${line.product!.id}`
     const saldoDeHoy = line.rawMaterial ? line.rawMaterial.currentStock : (line.product!.inventory?.currentStock ?? 0)
     const saldo = (saldoAlEntrar.get(llaveDelSaldo) ?? new Decimal(saldoDeHoy)).add(baseQuantity)
     saldoAlEntrar.set(llaveDelSaldo, saldo)
-    if (saldo.gt('999999999.999'))
+    if (recibe && saldo.gt('999999999.999'))
       throw new BadRequestError(
         `La cantidad convertida de "${target.name}" excede la precisión del inventario. Usa una unidad base adecuada.`,
       )

@@ -187,6 +187,46 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
       expect(crearLoteEnTx).not.toHaveBeenCalled()
     })
 
+    // Codex r6 #6: con «vi» en algún renglón, las revisiones que leen la orden de ANTES del candado no se adelantan a la comparación.
+    // Si el renglón con «vi» cambió, el motivo es «La orden cambió», aunque otro renglón (sin «vi») ya no quepa o la compra del XML
+    // haya vuelto a quedar sin autorizar. No se escribe nada en ningún caso.
+    it('🔴 un renglón con «vi» que cambió + otro sin «vi» que ya no cabe: 409 «La orden cambió», no el 400 del tope (r6 #6)', async () => {
+      const orden = mockOrder()
+      orden.items.push({ ...orden.items[0], id: 'poi-2', quantityReceived: new Decimal(500) })
+      prismaMock.purchaseOrder.findFirst.mockResolvedValue(orden as any)
+      prismaMock.purchaseOrderItem.findMany.mockResolvedValue([{ id: 'poi-1', quantityReceived: new Decimal(480) }] as any)
+
+      const error = await recibir({ quantityReceivedBefore: 0 }, { purchaseOrderItemId: 'poi-2' }).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+      expect(crearLoteEnTx).not.toHaveBeenCalled()
+      expect(prismaMock.purchaseOrderItem.update).not.toHaveBeenCalled()
+    })
+
+    it('🔴 compra del XML que volvió a quedar sin autorizar y el renglón con «vi» cambió: 409 «La orden cambió» (r6 #6)', async () => {
+      const sinAutorizar = { ...mockOrder(), invoices: [{ id: 'inv-1' }], approvedBy: null, approvedAt: null }
+      prismaMock.purchaseOrder.findFirst.mockResolvedValue(sinAutorizar as any)
+      prismaMock.purchaseOrderItem.findMany.mockResolvedValue([{ id: 'poi-1', quantityReceived: new Decimal(480) }] as any)
+
+      const error = await recibir({ quantityReceivedBefore: 0 }).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+      expect(crearLoteEnTx).not.toHaveBeenCalled()
+    })
+
+    it('control: la misma compra sin autorizar, sin «vi», sigue con el 409 de autorización de siempre', async () => {
+      const sinAutorizar = { ...mockOrder(), invoices: [{ id: 'inv-1' }], approvedBy: null, approvedAt: null }
+      prismaMock.purchaseOrder.findFirst.mockResolvedValue(sinAutorizar as any)
+
+      const error = await recibir({}).catch(e => e)
+
+      expect(error).toMatchObject({
+        statusCode: 409,
+        message: 'La compra preparada desde XML debe ser autorizada antes de recibir mercancía.',
+      })
+      expect(crearLoteEnTx).not.toHaveBeenCalled()
+    })
+
     it('con lo que vio igual y la orden ya cerrada desde antes: el 400 de siempre', async () => {
       prismaMock.purchaseOrder.findFirst.mockResolvedValue({ ...mockOrder(), status: 'RECEIVED' } as any)
 

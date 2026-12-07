@@ -489,6 +489,40 @@ describe('XML cuya conversión da más de 3 decimales (hz:b269897f:D1)', () => {
     prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
   }
   const enKilos = { id: 'raw', venueId: 'venue', name: 'Harina', unit: 'KILOGRAM', active: true, currentStock: dec(0) }
+  // La factura ya preparada y autorizada: la revisión es la de RECIBIR (antes de confirmar mete mercancía), no la de PREPARAR.
+  const ligarAOrden = (inv: any) => {
+    const costo = (l: any) => new Decimal(l.importeCents - l.descuentoCents).div(100)
+    inv.inventoryPreparedAt = new Date('2026-12-07T18:00:00Z')
+    inv.purchaseOrderId = 'po'
+    const subtotal = inv.lines.reduce((acc: Decimal, l: any) => acc.add(costo(l)), new Decimal(0))
+    const total = new Decimal(inv.totalCents).div(100)
+    inv.purchaseOrder = {
+      id: 'po',
+      status: 'APPROVED',
+      orderNumber: 'XML-UUID-1',
+      supplierId: 'supplier',
+      subtotal,
+      total,
+      taxAmount: total.sub(subtotal),
+      items: inv.lines.map((l: any, i: number) => {
+        l.purchaseOrderItemId = `item-${i + 1}`
+        return {
+          id: `item-${i + 1}`,
+          rawMaterialId: l.rawMaterialId,
+          productId: l.productId,
+          quantityOrdered: l.cantidad,
+          quantityReceived: dec(0),
+          unit: l.purchaseUnit,
+          unitPrice: costo(l).div(l.cantidad).toDecimalPlaces(8),
+          total: costo(l),
+          presentationName: null,
+          presentationFactor: null,
+        }
+      }),
+    }
+    prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
+    return inv
+  }
 
   it('125.5 g de un insumo en kilos: la conversión queda en 0.126 kg y el renglón vale lo del CFDI', async () => {
     conRenglon({ cantidad: dec(125.5), purchaseUnit: 'GRAM', claveUnidad: 'GRM', rawMaterial: enKilos }, 12550)
@@ -543,7 +577,8 @@ describe('XML cuya conversión da más de 3 decimales (hz:b269897f:D1)', () => {
     expect(p.lines[0]).toMatchObject({ baseQuantity: '1000', costAmount: '999999.9' })
   })
 
-  it('🔴 dos conceptos de 600 g al mismo insumo con 999,000,000 mg: cada uno cabe, juntos desbordan el saldo y se frena (r4 #8)', async () => {
+  // Codex r6 #8: el tope del saldo es de RECIBIR. Preparar la compra no mete mercancía: se puede preparar hoy y recibir cuando quepa.
+  it('🔴 dos conceptos de 600 g al mismo insumo con 999,000,000 mg: se pueden PREPARAR, y al RECIBIR se frena (r4 #8, r6 #8)', async () => {
     const enMiligramos = { ...enKilos, unit: 'MILLIGRAM', currentStock: dec(999000000) }
     conRenglon({ cantidad: dec(600), purchaseUnit: 'GRAM', claveUnidad: 'GRM', rawMaterial: enMiligramos }, 60000)
     await expect(previewSupplierInvoiceInventory('venue', 'inv')).resolves.toBeDefined()
@@ -556,13 +591,16 @@ describe('XML cuya conversión da más de 3 decimales (hz:b269897f:D1)', () => {
     ]
     Object.assign(inv, { subtotalCents: 120000, descuentoCents: 0, ivaCents: 0, totalCents: 120000 })
     prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).resolves.toMatchObject({ action: 'PREPARE' })
+
+    ligarAOrden(inv)
     await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/"Harina" excede la precisión del inventario/)
   })
 
   // Codex r5 #8: la mercancía de reventa suma al saldo de su `Inventory` con la cuenta de su escritor (lo recibido entra tal cual: la
   // unidad del XML es la del producto). Con 999,999,998 piezas, un concepto de 1 cabe; dos conceptos de 1 desbordarían la columna al
   // confirmar, así que la revisión los frena antes.
-  it('🔴 reventa: dos conceptos de 1 pieza con 999,999,998 en el saldo se frenan (cada uno cabe, juntos no)', async () => {
+  it('🔴 reventa: dos conceptos de 1 pieza con 999,999,998 en el saldo se pueden PREPARAR, y al RECIBIR se frenan (r5 #8, r6 #8)', async () => {
     const producto = {
       id: 'prod',
       venueId: 'venue',
@@ -590,12 +628,65 @@ describe('XML cuya conversión da más de 3 decimales (hz:b269897f:D1)', () => {
       inv.lines = Array.from({ length: n }, (_, i) => ({ ...concepto, id: `line-${i + 1}` }))
       Object.assign(inv, { subtotalCents: 1000 * n, descuentoCents: 0, ivaCents: 0, totalCents: 1000 * n })
       prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
+      return inv
     }
 
     conConceptos(1)
     await expect(previewSupplierInvoiceInventory('venue', 'inv')).resolves.toBeDefined()
 
     conConceptos(2)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).resolves.toMatchObject({ action: 'PREPARE' })
+
+    ligarAOrden(conConceptos(2))
     await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/"Refresco" excede la precisión del inventario/)
+  })
+
+  // Codex r6 #7: el escritor de reventa sólo recibe a un producto con su fila de inventario y que no lleva receta
+  // (`applyProductItemReceiveStatusInTx`). La revisión de RECIBIR aplica el mismo filtro y el mismo texto: lo que pasa «Revisar» no
+  // truena al confirmar.
+  const reventaLigada = (cambios: Record<string, unknown>) => {
+    const inv: any = invoice()
+    inv.lines = [
+      {
+        ...inv.lines[0],
+        cantidad: dec(2),
+        importeCents: 2000,
+        descuentoCents: 0,
+        rawMaterialId: null,
+        rawMaterial: null,
+        productId: 'prod',
+        product: {
+          id: 'prod',
+          venueId: 'venue',
+          name: 'Refresco',
+          unit: 'PIECE',
+          active: true,
+          trackInventory: true,
+          inventoryMethod: null,
+          inventory: { currentStock: dec(4) },
+          ...cambios,
+        },
+        purchaseUnit: 'PIECE',
+        claveUnidad: 'H87',
+        descripcion: 'Refresco',
+      },
+    ]
+    Object.assign(inv, { subtotalCents: 2000, descuentoCents: 0, ivaCents: 0, totalCents: 2000 })
+    return ligarAOrden(inv)
+  }
+
+  it.each([
+    ['pasó a inventario por receta', { inventoryMethod: 'RECIPE' }],
+    ['no tiene su fila de inventario', { inventory: null }],
+  ])('🔴 reventa: un producto que %s no pasa «Revisar» al recibir (r6 #7)', async (_caso, cambios) => {
+    reventaLigada(cambios)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(
+      'El producto "Refresco" no tiene inventario inicializado en esta sucursal.',
+    )
+  })
+
+  it('control: el mismo producto por pieza, con su fila, sí pasa «Revisar» al recibir', async () => {
+    reventaLigada({})
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).resolves.toMatchObject({ action: 'RECEIVE' })
   })
 })

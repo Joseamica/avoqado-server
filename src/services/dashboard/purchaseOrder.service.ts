@@ -1077,13 +1077,13 @@ export async function receivePurchaseOrder(
     throw new AppError(`Purchase order not found`, 404)
   }
 
-  assertInvoicePurchaseApproved(order)
-
   const allowedStatuses = [PurchaseOrderStatus.CONFIRMED, PurchaseOrderStatus.SHIPPED, PurchaseOrderStatus.PARTIAL] as PurchaseOrderStatus[]
-  // Con lo que vio quien capturó (`quantityReceivedBefore`, dirección 1), el estado y el tope se revisan bajo el candado DESPUÉS del
-  // cruce: un cruce siempre sale 409, nunca un 400 de una lectura de antes. Sin ese dato (cliente viejo), todo como `develop` (Codex
-  // r5 #1). Este POST no lee `Idempotency-Key` (r5 #6/#7): el reintento de un cliente con «vi» choca solo.
+  // Con lo que vio quien capturó (`quantityReceivedBefore`, dirección 1) en CUALQUIER renglón, la autorización, el estado y el tope de
+  // TODOS los renglones se revisan bajo el candado DESPUÉS del cruce: un cruce siempre sale 409 «La orden cambió», nunca el error de una
+  // lectura de antes (Codex r6 #6: un renglón sin «vi» que ya no cabe, o la compra del XML sin autorizar, lo tapaban). Sin ese dato
+  // (cliente viejo), todo como `develop` (Codex r5 #1). Este POST no lee `Idempotency-Key` (r5 #6/#7): el reintento con «vi» choca solo.
   const conVi = data.items.some(i => i.quantityReceivedBefore != null)
+  if (!conVi) assertInvoicePurchaseApproved(order)
   const estadoInvalido = (status: PurchaseOrderStatus) =>
     new AppError(`Can only receive orders with status CONFIRMED, SHIPPED, or PARTIAL. Current status: ${status}`, 400)
   if (!conVi && !allowedStatuses.includes(order.status)) {
@@ -1130,9 +1130,8 @@ export async function receivePurchaseOrder(
 
     const totalReceived = orderItem.quantityReceived.add(receivedItem.quantityReceived)
 
-    // Un renglón con «vi» revisa el tope sólo bajo el candado, después del cruce.
-    if (receivedItem.quantityReceivedBefore == null && totalReceived.greaterThan(orderItem.quantityOrdered))
-      throw excedeLoOrdenado(receivedItem, orderItemRawMaterial)
+    // Con «vi» en la recepción, el tope se revisa sólo bajo el candado, después del cruce (r6 #6).
+    if (!conVi && totalReceived.greaterThan(orderItem.quantityOrdered)) throw excedeLoOrdenado(receivedItem, orderItemRawMaterial)
 
     // Calculate expiration date if perishable
     let expirationDate: Date | undefined
@@ -2020,6 +2019,17 @@ export async function applyItemReceiveStatusInTx(
   }
 
   const deltaInRmUnit = newQtyInRmUnit.minus(receivedTotal)
+
+  // Una entrega que al convertir a la unidad del insumo queda en 0 (0.4 g de un insumo en kilos: el inventario guarda 3 decimales)
+  // no se guarda: el renglón diría «Recibido» sin lote ni movimiento, la orden podía cerrarse y la constancia del número de envío
+  // contestaba «ya entró» (Codex r6 #3, hz:b269897f:D1). Volver a guardar lo mismo (1 oz que quedó en 28.350 g) no sube lo recibido
+  // del renglón y sigue pasando.
+  if (newQtyReceivedInPoUnit.greaterThan(item.quantityReceived) && deltaInRmUnit.isZero()) {
+    throw new AppError(
+      `${newQtyReceivedInPoUnit.minus(item.quantityReceived).toString()} ${item.unit} de "${rawMaterial.name}" es menos de lo que el inventario registra en ${rawMaterial.unit} (3 decimales). Recibe una cantidad mayor o cambia la unidad del renglón.`,
+      400,
+    )
+  }
 
   // ── 1. Update the PurchaseOrderItem metadata always ──────────────────────
   await tx.purchaseOrderItem.update({
