@@ -131,7 +131,8 @@ const comoTexto = (valores: Iterable<string>) => [...valores].map(v => `'${v}'`)
 /**
  * `canalDeLaCuenta` en SQL, para agrupar en la base (hz:5fad4f26:D21: «Ventas por artículo → Mostrar por: Canal»). Se arma con las
  * MISMAS tablas (`FUENTES_DEL_LOCAL`, `CANAL_DE_FUENTE`), así que el reporte por artículo y el Resumen de ventas no pueden reclasificar
- * una cuenta distinto. `o` = el alias de la cuenta. Los valores vienen de constantes del código, nunca del usuario.
+ * una cuenta distinto. `o` = el alias de la cuenta. Los valores vienen de constantes del código, nunca del usuario. Un pedido en línea
+ * con `channel = ''` cuenta como sin canal, igual que en `canalDeLaCuenta` (`''` es falso; Codex D21 r1 #2); con `null`, tienda.
  */
 export function sqlCanalDeLaCuenta(o: string): string {
   const deFuente = Object.entries(CANAL_DE_FUENTE)
@@ -140,7 +141,7 @@ export function sqlCanalDeLaCuenta(o: string): string {
   return `CASE
       WHEN ${o}.source::text IN (${comoTexto(FUENTES_DEL_LOCAL)}) THEN CASE WHEN ${o}."tableId" IS NOT NULL THEN 'TABLES' ELSE 'COUNTER' END
       WHEN ${o}.source::text = 'WEB' THEN COALESCE(
-        (SELECT CASE WHEN oo.channel = 'QR' THEN 'QR' ELSE 'ONLINE_STORE' END FROM "OnlineOrder" oo WHERE oo."orderId" = ${o}.id),
+        (SELECT CASE WHEN oo.channel = 'QR' THEN 'QR' WHEN oo.channel = '' THEN 'WEB_CHECKOUT' ELSE 'ONLINE_STORE' END FROM "OnlineOrder" oo WHERE oo."orderId" = ${o}.id),
         'WEB_CHECKOUT'
       )
       ${deFuente}

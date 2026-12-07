@@ -20,7 +20,8 @@ const cents = (n: number): number => Math.round(n * 100)
 
 describe('ventas por canal (Postgres real)', () => {
   let n: NegocioDePrueba
-  const pedidos: Array<{ id: string; source: string; mesa: boolean; enLinea: string | null }> = []
+  /** `enLinea`: `undefined` sin pedido en línea; si lo hay, su `channel` tal cual (`null` incluido). */
+  const pedidos: Array<{ id: string; source: string; mesa: boolean; enLinea: string | null | undefined }> = []
 
   beforeAll(async () => {
     n = await crearNegocio('rpt-canal')
@@ -31,7 +32,7 @@ describe('ventas por canal (Postgres real)', () => {
       num: string,
       source: string,
       precio: number,
-      opts: { mesa?: boolean; enLinea?: 'QR' | 'LINK' | null; descuento?: number } = {},
+      opts: { mesa?: boolean; enLinea?: 'QR' | 'LINK' | '' | null; descuento?: number } = {},
     ) => {
       const descuento = opts.descuento ?? 0
       const total = Math.round((precio - descuento) * 100) / 100
@@ -52,7 +53,7 @@ describe('ventas por canal (Postgres real)', () => {
           },
         },
       })
-      if (opts.enLinea !== undefined && opts.enLinea !== null) {
+      if (opts.enLinea !== undefined) {
         await prisma.onlineOrder.create({
           data: {
             orderId: o.id,
@@ -64,7 +65,7 @@ describe('ventas por canal (Postgres real)', () => {
           } as any,
         })
       }
-      pedidos.push({ id: o.id, source, mesa: !!opts.mesa, enLinea: opts.enLinea ?? null })
+      pedidos.push({ id: o.id, source, mesa: !!opts.mesa, enLinea: opts.enLinea })
     }
 
     await pedido('mesa', 'TPV', 100, { mesa: true })
@@ -76,6 +77,9 @@ describe('ventas por canal (Postgres real)', () => {
     await pedido('tienda', 'WEB', 60, { enLinea: 'LINK' })
     await pedido('qr-tienda', 'WEB', 25, { enLinea: 'QR' })
     await pedido('telefono', 'PHONE', 15)
+    // Codex D21 r1 #2: un pedido en línea sin canal (null) es de la tienda; con canal vacío ('') cuenta como sin canal.
+    await pedido('tienda-sin-canal', 'WEB', 7, { enLinea: null })
+    await pedido('canal-vacio', 'WEB', 3, { enLinea: '' })
   })
 
   afterAll(async () => {
@@ -93,8 +97,8 @@ describe('ventas por canal (Postgres real)', () => {
       ['TABLES', 'Mesas', 1, 10000],
       ['RAPPI', 'Rappi', 1, 8000],
       ['COUNTER', 'Mostrador', 2, 6999],
-      ['ONLINE_STORE', 'Tienda en línea', 1, 6000],
-      ['WEB_CHECKOUT', 'Pagos en línea', 1, 4000],
+      ['ONLINE_STORE', 'Tienda en línea', 2, 6700],
+      ['WEB_CHECKOUT', 'Pagos en línea', 2, 4300],
       ['OTHER_DELIVERY', 'Otras apps de delivery', 1, 3000],
       ['QR', 'QR del cliente', 1, 2500],
       ['PHONE', 'Teléfono', 1, 1500],
@@ -105,7 +109,8 @@ describe('ventas por canal (Postgres real)', () => {
     const r = await getSalesByItem(n.venueId, { startDate: FROM_ISO, endDate: TO_ISO, groupBy: 'channel' })
     const esperado = new Map<string, number>()
     for (const p of pedidos) {
-      const canal = canalDeLaCuenta(p.source, p.mesa, p.enLinea)
+      // Como lo arma el Resumen de ventas: COALESCE(oo.channel, 'TIENDA') cuando hay pedido en línea.
+      const canal = canalDeLaCuenta(p.source, p.mesa, p.enLinea === undefined ? null : (p.enLinea ?? 'TIENDA'))
       esperado.set(canal, (esperado.get(canal) ?? 0) + 1)
     }
     expect(new Map(r.items.map(i => [i.channelKey as string, i.itemsSold]))).toEqual(esperado)
