@@ -296,7 +296,11 @@ describe('loadSupportLibrary', () => {
     // Regenerar sin `--firmar` deja la firma en null y el bot carga CERO guías: quien toca una guía la firma en el mismo commit.
     const firmada = loadSupportLibrary()
     expect(firmada.length).toBeGreaterThan(0)
-    expect(firmada.map(g => g.id).sort()).toEqual(loadSupportLibrary({ allowDraft: true }).map(g => g.id).sort())
+    expect(firmada.map(g => g.id).sort()).toEqual(
+      loadSupportLibrary({ allowDraft: true })
+        .map(g => g.id)
+        .sort(),
+    )
   })
 
   it('real assets: the load returns exactly the ids of signableSources(readLibrarySources())', () => {

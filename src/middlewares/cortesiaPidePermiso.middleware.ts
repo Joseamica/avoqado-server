@@ -524,7 +524,8 @@ export const checkAprobacionDelDescuento = async (req: Request, res: Response, n
     const soloElDescuento = ids.length === 1 && !cupon && !traeAjusteDePrecio(items) ? ids[0] : undefined
     // Sólo cuenta el PIN que gastó ESTE check (el token es de un solo uso y de un solo permiso).
     return exigirConPin(req, res, next, PERMISO_QUE_APRUEBA_DESCUENTOS, porPin => {
-      if (userId) aprobacionesDelRequest.set(req, { venueId, userId, ...(porPin ? { porPin } : {}), ...(soloElDescuento ? { soloElDescuento } : {}) })
+      if (userId)
+        aprobacionesDelRequest.set(req, { venueId, userId, ...(porPin ? { porPin } : {}), ...(soloElDescuento ? { soloElDescuento } : {}) })
     })
   } catch (error) {
     return next(error)
