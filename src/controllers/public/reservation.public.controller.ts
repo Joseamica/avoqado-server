@@ -1319,7 +1319,10 @@ export async function createReservation(req: Request, res: Response, next: NextF
         personas: Number(req.body.partySize ?? 1),
         modifierSelections: req.body.modifierSelections,
         // r3 #1: sin los importes que vio (página publicada, /book del DASHBOARD, app vieja) → la regla de antes.
-        ...(typeof req.body.aPagarHoyEsperado !== 'number' ? { prepagoSoloDe: req.body.productId } : {}),
+        // Compatibilidad r1 #1: la página de D1 sin cotización manda la marca `cobroPorServicio` y sigue la suma.
+        ...(typeof req.body.aPagarHoyEsperado !== 'number' && req.body.cobroPorServicio !== true
+          ? { prepagoSoloDe: req.body.productId }
+          : {}),
       })
       const { cobro } = cobroCita
       // La clienta confirmó viendo otro «A pagar hoy» (la dueña cambió la regla o un precio con la página abierta, r2 #6): no se

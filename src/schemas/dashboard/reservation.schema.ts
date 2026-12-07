@@ -642,6 +642,9 @@ export const publicCreateReservationBodySchema = rejectBodyCustomerId(
       aPagarHoyEsperado: z.number({ invalid_type_error: 'aPagarHoyEsperado debe ser un número' }).min(0).max(10_000_000).optional(),
       // r4 #9: sin tope: un grupo grande puede deber más de $10 millones en el local y la cotización ya lo devolvió así.
       aPagarEnLaCitaEsperado: z.number({ invalid_type_error: 'aPagarEnLaCitaEsperado debe ser un número' }).min(0).optional(),
+      // Compatibilidad de D1 (r1 #1): la página nueva cobra por servicio aunque no haya podido cotizar. Sin esta marca ni los
+      // importes, es una página publicada antes de D1 y el prepago sigue la regla de antes (sólo el primer servicio).
+      cobroPorServicio: z.literal(true, { invalid_type_error: 'cobroPorServicio sólo puede ser true' }).optional(),
     })
     .superRefine((data, ctx) => {
       if (data.duration !== undefined && data.windowSemantics !== 'base' && data.duration < 5) {

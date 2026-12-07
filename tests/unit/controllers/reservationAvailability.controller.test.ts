@@ -1322,6 +1322,28 @@ describe('reservation availability controller boundaries', () => {
       expect(res.json).toHaveBeenCalledWith(expect.not.objectContaining({ checkoutUrl: expect.any(String) }))
     })
 
+    // Compatibilidad r1 #1: la página de D1 sin cotización (falló la red) manda la marca y no los importes: sigue la suma.
+    it('página de D1 sin cotización (marca «cobro por servicio», sin importes) → la suma: hoy $400, como #877', async () => {
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(250), upfrontPolicy: 'at_venue' },
+        { id: 'trat', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(400), upfrontPolicy: 'required' },
+      ] as any)
+      const createSpy = jest.spyOn(reservationService, 'createReservation').mockResolvedValue(reservaCreada('PENDING'))
+
+      await publicController.createReservation(
+        pedido({ partySize: 1, productId: 'corte', productIds: ['corte', 'trat'], cobroPorServicio: true }),
+        responseMock(),
+        jest.fn(),
+      )
+
+      expect(createSpy).toHaveBeenCalledWith(
+        'venue-1',
+        expect.anything(),
+        expect.objectContaining({ cobroAceptado: expect.objectContaining({ hoy: '400.00', enLaCita: '250.00' }) }),
+      )
+    })
+
     it('con el mismo importe que vio la clienta → reserva, y la respuesta trae el cobro en pesos (números, nunca texto)', async () => {
       jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
       prismaMock.product.findMany.mockResolvedValue([
