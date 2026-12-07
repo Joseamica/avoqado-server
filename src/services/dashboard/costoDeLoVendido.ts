@@ -20,16 +20,16 @@
  *      Si el producto NO descontó inventario y sólo su extra sí (un extra con receta), lo real es sólo el extra: al producto se le
  *      suma su estimado (Codex D19 #5). «¿Lo real cubre al producto?» lo decide lo que se descontó AL VENDER, no la configuración de
  *      hoy (hz:cf6cbc51:D10): apagarle el inventario después sumaba el costo de hoy encima del real (Costo $80 en vez de $40). Cubre
- *      la pieza del propio producto, una sustitución o la salida de su receta (`Sold Nx <nombre del renglón>`); el insumo de un
+ *      la pieza del propio producto, una sustitución o la salida de su receta (`Sold Nx …`, sin extra ligado); el insumo de un
  *      extra (`Modifier: …`) o la pieza de otro producto (un extra ligado a un platillo) no. Si ningún movimiento lo dice, decide la
  *      configuración de hoy, como antes.
  *   3. Sin costo: ni real ni estimado. Ese renglón no suma costo, sus ventas no entran a la ganancia ni al margen, y se cuenta en
  *      `sin_costo` para que la pantalla avise.
  *
  * ponytail: el estimado usa el costo de HOY (receta o producto), no el del día de la venta; por eso se marca.
- * ponytail: un insumo de receta se reconoce por la razón que escribe la venta (`Sold Nx <nombre>`); un producto renombrado entre
- *   pedir y cobrar, o los insumos de un vale por área (su razón no dice de quién son), caen a la configuración de hoy. Si hiciera
- *   falta exacto, la venta tendría que guardar en el movimiento si fue del producto o de un extra.
+ * ponytail: un insumo de receta se reconoce por la razón que escribe la venta (`Sold Nx …`); en un renglón con un extra ligado a un
+ *   platillo, o en un vale por área (su razón no dice de quién es), decide la configuración de hoy. Si hiciera falta exacto, la venta
+ *   tendría que guardar en el movimiento si fue del producto o de un extra.
  * ponytail: un reembolso con «Reabastecer» no resta su costo aquí (la venta tampoco resta su importe en este reporte).
  * ponytail: en un vale por área sólo cuenta lo reservado; un insumo que se agregó a la receta entre emitir y cobrar se descuenta
  *   agrupado por cuenta y no se atribuye al renglón (Codex D19 segunda revisión #2, raro).
@@ -62,7 +62,7 @@ export function sqlJoinsDelCosto(): string {
                 JOIN "Inventory" inv ON inv.id = im."inventoryId"
                WHERE im."postingLineId" = pl.id AND im.type = 'SALE'
               UNION ALL
-              SELECT -rm."costImpact", ${sqlDeQuienEsElInsumo('rm')}
+              SELECT -rm."costImpact", ${sqlDeQuienEsElInsumo('rm', 'ip')}
                 FROM "RawMaterialMovement" rm
                WHERE rm."postingLineId" = pl.id AND rm.type = 'USAGE'
             ) mv
@@ -99,15 +99,21 @@ function sqlDeQuienEsLaPieza(inventario: string): string {
 }
 
 /**
- * ¿De quién es la salida de un insumo? Por la razón que escribe la venta (`rawMaterial.service.ts`): `Modifier: …` es de un extra
- * (`X`); `Substitution: …` y `Sold Nx <nombre del renglón>` son de la receta del producto (`P`). Cualquier otra, `NULL`: no se sabe.
+ * ¿De quién es la salida de un insumo del vale de la venta? Por la razón que escribe la venta (`rawMaterial.service.ts`):
+ * `Modifier: …` es de un extra (`X`) y `Substitution: …` es de la receta del producto (`P`). `Sold Nx …` es una receta: la del
+ * producto (`P`) si el renglón NO llevaba un extra ligado a un platillo (`linkedProductId` en lo que el vale congeló al cobrar), porque
+ * ese platillo también escribe `Sold Nx <su nombre>` en la misma línea; con un extra ligado no se sabe (`NULL`). No compara nombres:
+ * el título de un pedido de reparto no es el del catálogo (Codex D10 r1 #1 y #2). Cualquier otra razón, `NULL`.
  */
-function sqlDeQuienEsElInsumo(movimiento: string): string {
+function sqlDeQuienEsElInsumo(movimiento: string, vale: string): string {
   return `(CASE
       WHEN ${movimiento}.reason LIKE 'Modifier:%' THEN 'X'
       WHEN ${movimiento}.reason LIKE 'Substitution:%' THEN 'P'
-      WHEN ${movimiento}.reason LIKE 'Sold %' AND oi."productName" IS NOT NULL
-       AND right(${movimiento}.reason, length(oi."productName") + 2) = 'x ' || oi."productName" THEN 'P'
+      WHEN ${movimiento}.reason LIKE 'Sold %' AND NOT COALESCE(jsonb_path_exists(
+        ${vale}."payloadSnapshot",
+        '$.items[*] ? (@.id == $renglon).modifiers[*].modifier.linkedProductId ? (@ != null)',
+        jsonb_build_object('renglon', oi.id)
+      ), false) THEN 'P'
     END)`
 }
 

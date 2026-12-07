@@ -443,11 +443,16 @@ describe('costo de lo vendido: decide lo que se descontó al vender, no la confi
     return p
   }
 
-  /** Una venta de una pieza con su vale aplicado: la pieza del producto (`pieza`) o un insumo con su razón (`insumo`). */
+  /**
+   * Una venta de una pieza con su vale aplicado: la pieza del producto (`pieza`) o un insumo con su razón (`insumo`). `renglon` es el
+   * nombre con que entró el renglón (un pedido de reparto trae el título de la plataforma); `extraLigado` congela en el vale un extra
+   * ligado a un platillo, como `inventoryPosting.service.ts` al cobrar.
+   */
   const venta = async (
     p: { id: string; name: string },
     precio: number,
     real: { pieza?: number; insumo?: { costo: number; razon: string } },
+    opts: { renglon?: string; extraLigado?: string } = {},
   ) => {
     const o = await prisma.order.create({
       data: {
@@ -462,7 +467,15 @@ describe('costo de lo vendido: decide lo que se descontó al vender, no la confi
         paymentStatus: 'PAID',
         items: {
           create: [
-            { productId: p.id, productName: p.name, quantity: 1, unitPrice: precio, discountAmount: 0, taxAmount: 0, total: precio },
+            {
+              productId: p.id,
+              productName: opts.renglon ?? p.name,
+              quantity: 1,
+              unitPrice: precio,
+              discountAmount: 0,
+              taxAmount: 0,
+              total: precio,
+            },
           ],
         },
       },
@@ -477,6 +490,18 @@ describe('costo de lo vendido: decide lo que se descontó al vender, no la confi
         orderId: o.id,
         status: 'APPLIED',
         appliedAt: DAY,
+        payloadSnapshot: {
+          items: [
+            {
+              id: o.items[0].id,
+              productId: p.id,
+              quantity: 1,
+              modifiers: opts.extraLigado
+                ? [{ quantity: 1, modifier: { id: `mod-${s}`, name: 'Dúo', linkedProductId: opts.extraLigado } }]
+                : [],
+            },
+          ],
+        },
       },
     })
     const linea = await prisma.inventoryPostingLine.create({
@@ -562,6 +587,18 @@ describe('costo de lo vendido: decide lo que se descontó al vender, no la confi
     const cafe = await producto('Café prendido', { cost: 20 })
     await venta(cafe, 60, { insumo: { costo: 5, razon: 'Modifier: Leche extra' } })
     await prisma.product.update({ where: { id: cafe.id }, data: { trackInventory: true, inventoryMethod: InventoryMethod.QUANTITY } })
+
+    // 4) Codex D10 r1 #1: sin inventario ($20 de costo) con un extra ligado a «Dúo x Taco», cuya receta descontó $5 y escribe
+    //    `Sold 1x Dúo x Taco` en la misma línea. Esa salida NO es del taco: $5 real + $20 estimado, como antes del arreglo.
+    const duo = await producto('Dúo x Taco', { receta: 5, inventario: InventoryMethod.RECIPE })
+    const taco = await producto('Taco', { cost: 20 })
+    await venta(taco, 60, { insumo: { costo: 5, razon: 'Sold 1x Dúo x Taco' } }, { extraLigado: duo.id })
+
+    // 5) Codex D10 r1 #2: pedido de reparto con el título de la plataforma; la receta del catálogo descontó $40 con SU nombre. Después
+    //    le apagan el inventario: $40 real, sin estimado.
+    const pastelReparto = await producto('Pastel', { receta: 40, inventario: InventoryMethod.RECIPE })
+    await venta(pastelReparto, 120, { insumo: { costo: 40, razon: 'Sold 1x Pastel' } }, { renglon: 'Pastel de chocolate (Uber)' })
+    await prisma.product.update({ where: { id: pastelReparto.id }, data: { trackInventory: false } })
   })
 
   afterAll(async () => {
@@ -585,5 +622,7 @@ describe('costo de lo vendido: decide lo que se descontó al vender, no la confi
     expect(cents(fila('Pan apagado').grossProfit)).toBe(8000)
     expect(costo('Pastel sin receta')).toEqual([2500, 0, 0])
     expect(costo('Café prendido')).toEqual([2500, 2000, 0])
+    expect(costo('Taco')).toEqual([2500, 2000, 0])
+    expect(costo('Pastel de chocolate (Uber)')).toEqual([4000, 0, 0])
   })
 })
