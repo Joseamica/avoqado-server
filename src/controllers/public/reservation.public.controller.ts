@@ -13,6 +13,8 @@ import logger from '../../config/logger'
 import { ReservationStatus } from '@prisma/client'
 import { Prisma } from '@prisma/client'
 import { calculateApplicationFeeWithVAT, toStripeAmount } from '../../services/payments/providers/money'
+import { cobroAceptadoDe, enLaCitaAceptado } from '../../services/reservation/saldoEnLaCita'
+import { resolveModifierSelections } from '../../services/reservation/resolveModifierSelections'
 import { getVatRateBps } from '../../services/superadmin/platformSettings.service'
 import { getProvider } from '../../services/payments/provider-registry'
 import {
@@ -130,6 +132,190 @@ export function resolveUpfrontPolicy(
   }
   // Hard fallback so the resolver never returns 'inherit' to consumers.
   return isClass ? 'required' : 'at_venue'
+}
+
+/**
+ * Lo que una cita cobra al reservar, por persona (hz:cf6cbc51:D1, Codex r1 #1). Cada servicio sigue SU regla y se suma el precio
+ * de los que piden prepago, como los depósitos de Square («the total deposit charged is the sum of each service's deposit
+ * amount»; el que no pide nada no suma). Antes decidía sólo el primer servicio: su regla y su precio, por toda la cita. Un id
+ * repetido (el mismo servicio dos veces) cuenta dos veces; un servicio de precio variable (sin precio) no suma.
+ */
+export function prepagoDeLaCitaPorPersona(
+  ids: string[],
+  productos: Array<{ id: string; type?: string | null; price?: Prisma.Decimal | null; upfrontPolicy?: string | null }>,
+  ajustes: { appointmentUpfrontDefault?: string | null; classUpfrontDefault?: string | null },
+): Prisma.Decimal {
+  const porId = new Map(productos.map(p => [p.id, p]))
+  let total = new Prisma.Decimal(0)
+  for (const id of ids) {
+    const p = porId.get(id)
+    if (!p?.price || p.type === 'CLASS' || resolveUpfrontPolicy(p, ajustes) !== 'required') continue
+    total = total.plus(p.price)
+  }
+  return total
+}
+
+export interface CobroDeLaCita {
+  /** Lo que se cobra en línea al reservar (Stripe). */
+  hoy: Prisma.Decimal
+  /** Lo que queda para la cita (total − hoy), sin los servicios de precio variable. */
+  enLaCita: Prisma.Decimal
+  total: Prisma.Decimal
+  precioVariable: boolean
+  /** EN_LINEA: se cobra hoy · EN_EL_LOCAL: la regla pedía cobro y no se puede en línea · SIN_COBRO: nada que cobrar. */
+  forma: 'EN_LINEA' | 'EN_EL_LOCAL' | 'SIN_COBRO'
+  /** Los depósitos que el alta aplica con `paymentPolicyOverride`. */
+  depositos: any
+}
+
+/**
+ * Lo que paga una cita hoy y en la cita, calculado UNA vez en el SERVIDOR (hz:cf6cbc51:D1, dirección A, founder 6-dic). La página
+ * de reservas lo pide antes de confirmar y sólo lo enseña; el alta cobra este mismo número. Antes la página sumaba por su lado y
+ * Codex r2 encontró 7 casos en que lo que enseñaba no era lo que cobraba Stripe.
+ *
+ * 1. Si algún servicio pide «Pago obligatorio al reservar», se cobra la suma de esos servicios × personas (como los depósitos de
+ *    Square) y reemplaza al depósito general. Si esa suma no se puede cobrar en línea (sin Stripe, menos del mínimo o más del
+ *    máximo por cobro), no se cobra nada hoy y TODO queda para la cita: el depósito general tampoco revive (r2 #2).
+ * 2. Si no, el depósito general del negocio, sobre el primer servicio con sus extras (lo mismo que guarda el alta). Sin Stripe,
+ *    todo en la cita; fuera de los límites, el mismo error de antes.
+ */
+export function cobroDeLaCita(e: {
+  ids: string[]
+  servicios: Array<{ id: string; type?: string | null; price?: Prisma.Decimal | null; upfrontPolicy?: string | null }>
+  leadId: string
+  personas: number
+  extras: Prisma.Decimal
+  ajustes: { payments?: { appointmentUpfrontDefault?: string | null; classUpfrontDefault?: string | null }; deposits?: any }
+  cobroEnLinea: boolean
+  limitesCentavos: { min: number; max: number }
+  /** Página vieja (no manda los importes esperados): el prepago sale sólo de este servicio, como antes de D1. */
+  prepagoSoloDe?: string
+}): CobroDeLaCita {
+  const porId = new Map(e.servicios.map(p => [p.id, p]))
+  let conocidos = new Prisma.Decimal(0)
+  let precioVariable = false
+  for (const id of e.ids) {
+    const p = porId.get(id)
+    if (p?.price == null) precioVariable = true
+    else conocidos = conocidos.plus(p.price)
+  }
+  const total = conocidos.plus(e.extras).mul(e.personas).toDecimalPlaces(2)
+  // r3 #3: lo de la cita es el total menos lo de hoy YA en centavos: las dos partes siempre suman el total.
+  const resultado = (forma: CobroDeLaCita['forma'], hoy: Prisma.Decimal, depositos: any): CobroDeLaCita => ({
+    hoy,
+    enLaCita: Prisma.Decimal.max(total.minus(hoy), 0),
+    total,
+    precioVariable,
+    forma,
+    depositos,
+  })
+  const sinDepositos = { ...(e.ajustes.deposits ?? {}), enabled: false, mode: 'none' }
+  const cabe = (monto: Prisma.Decimal) => {
+    const centavos = toStripeAmount(monto)
+    return centavos >= e.limitesCentavos.min && centavos <= e.limitesCentavos.max
+  }
+
+  // Revisión de compatibilidad r3 #1: la página publicada enseña «A pagar hoy» con el PRIMER servicio; para ella el prepago sale
+  // de ese servicio, como antes, y nunca abre Stripe por más de lo que enseñó. La página de D1 manda lo que vio y usa la suma.
+  const prepago = prepagoDeLaCitaPorPersona(e.prepagoSoloDe ? [e.prepagoSoloDe] : e.ids, e.servicios, e.ajustes.payments ?? {}).mul(
+    e.personas,
+  )
+  if (prepago.gt(0)) {
+    if (!e.cobroEnLinea || !cabe(prepago)) return resultado('EN_EL_LOCAL', new Prisma.Decimal(0), sinDepositos)
+    return resultado('EN_LINEA', prepago, {
+      ...(e.ajustes.deposits ?? {}),
+      enabled: true,
+      mode: 'prepaid',
+      fixedAmount: prepago.toNumber(),
+      percentageOfTotal: null,
+      requiredForPartySizeGte: null,
+      paymentWindowHrs: e.ajustes.deposits?.paymentWindowHrs ?? 24,
+    })
+  }
+
+  const depositos = e.ajustes.deposits
+  if (depositos?.enabled && depositos.mode !== 'none') {
+    if (depositos.mode === 'card_hold') throw new BadRequestError('El modo card_hold aun no esta soportado para reservas publicas')
+    const lider = porId.get(e.leadId)?.price
+    const deposito = reservationService.calculateDepositAmount(
+      depositos,
+      e.personas,
+      lider != null ? lider.plus(e.extras).toNumber() : null,
+    )
+    // r4 #8: un depósito fijo mayor que la cita ($300 sobre un servicio de $250) se queda en el total: nunca se cobra de más.
+    const tope = (monto: Prisma.Decimal) => (precioVariable ? monto : Prisma.Decimal.min(monto, total))
+    if (deposito.required && deposito.amount && tope(deposito.amount).gt(0)) {
+      if (!e.cobroEnLinea) return resultado('EN_EL_LOCAL', new Prisma.Decimal(0), sinDepositos)
+      const hoy = tope(deposito.amount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+      const centavos = toStripeAmount(hoy)
+      // r5 #7: si el tope lo dejó debajo del mínimo de Stripe ($25 sobre un servicio de $5), la cita se paga en el local, como el
+      // prepago que no cabe. Un depósito configurado así sin tope sigue rechazándose como antes.
+      if (centavos < e.limitesCentavos.min && tope(deposito.amount).lt(deposito.amount))
+        return resultado('EN_EL_LOCAL', new Prisma.Decimal(0), sinDepositos)
+      if (centavos < e.limitesCentavos.min) throw new BadRequestError('El deposito es menor al minimo permitido por Stripe')
+      if (centavos > e.limitesCentavos.max) throw new BadRequestError('El deposito excede el maximo permitido por transaccion')
+      // r3 #1: el alta guarda ESTE monto fijo, no vuelve a sacar el % de un precio que la dueña pudo cambiar después de validarlo.
+      return resultado('EN_LINEA', hoy, {
+        ...depositos,
+        fixedAmount: hoy.toNumber(),
+        percentageOfTotal: null,
+        requiredForPartySizeGte: null,
+      })
+    }
+  }
+  // r4 #6: «sin cobro» también se congela: el alta ya no vuelve a sacar el % de un precio que la dueña pudo cambiar en medio.
+  return resultado('SIN_COBRO', new Prisma.Decimal(0), sinDepositos)
+}
+
+/** La forma en que la página recibe el cobro: pesos como número, nunca texto (r2 #1: «250» + «400» se pegaba como «250400»). */
+function cobroParaLaPagina(c: CobroDeLaCita) {
+  const pesos = (d: Prisma.Decimal) => d.toDecimalPlaces(2).toNumber()
+  return {
+    aPagarHoy: pesos(c.hoy),
+    aPagarEnLaCita: pesos(c.enLaCita),
+    total: pesos(c.total),
+    precioVariable: c.precioVariable,
+    forma: c.forma,
+  }
+}
+
+/** Lee lo que `cobroDeLaCita` necesita. El riel de Stripe sólo se consulta si hay algo que cobrar, como antes. */
+async function calcularCobroDeLaCita(
+  venueId: string,
+  settings: any,
+  cita: {
+    ids: string[]
+    personas: number
+    modifierSelections?: Array<{ productId: string; modifierId: string; quantity?: number }>
+    prepagoSoloDe?: string
+  },
+) {
+  // r4 #7: sólo activos y de este negocio, también en esta lectura (un servicio archivado en medio no se cotiza ni se cobra).
+  const servicios = await prisma.product.findMany({
+    where: { id: { in: cita.ids }, venueId, active: true },
+    select: { id: true, type: true, price: true, upfrontPolicy: true },
+    take: cita.ids.length,
+  })
+  if (servicios.length !== new Set(cita.ids).size) throw new BadRequestError('Uno o más servicios no están disponibles para reservar')
+  const extras = cita.modifierSelections?.length
+    ? (await resolveModifierSelections(prisma, cita.ids, cita.modifierSelections)).totalDelta
+    : new Prisma.Decimal(0)
+  const hayQueCobrar =
+    prepagoDeLaCitaPorPersona(cita.ids, servicios, settings.payments ?? {}).gt(0) ||
+    (settings.deposits?.enabled === true && settings.deposits.mode !== 'none')
+  const merchant = hayQueCobrar ? await resolveActiveStripeMerchant(venueId) : null
+  const cobro = cobroDeLaCita({
+    ids: cita.ids,
+    servicios,
+    leadId: cita.ids[0],
+    personas: cita.personas,
+    extras,
+    ajustes: settings,
+    cobroEnLinea: !!merchant,
+    limitesCentavos: getStripeChargeBounds(),
+    prepagoSoloDe: cita.prepagoSoloDe,
+  })
+  return { cobro, merchant, encontrados: servicios }
 }
 
 /**
@@ -1113,8 +1299,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
     //     the existing downstream flow creates the reservation as PENDING +
     //     mints a Checkout session for the full service price.
     //   • venue lacks Stripe → mirror the class-booking fallback: confirm the
-    //     booking but stamp depositAmount + a "[PAY-AT-VENUE]" note so the
-    //     widget shows "Debes $X al llegar" and ops can reconcile.
+    //     booking but stamp depositAmount + a "[PAY-AT-VENUE]" note in
+    //     internalNotes (staff-only) so ops can reconcile on arrival.
     let appointmentOwesAtVenue = false
     let appointmentOwesAmount = 0
     let effectiveDeposits = settings.deposits
@@ -1124,51 +1310,47 @@ export async function createReservation(req: Request, res: Response, next: NextF
     let paymentPolicyOverride: NonNullable<reservationService.ReservationWriteContext['paymentPolicyOverride']> = {
       deposits: effectiveDeposits,
     }
-    if (req.body.productId && !req.body.classSessionId) {
-      const upfrontProduct = await prisma.product.findFirst({
-        where: { id: req.body.productId, venueId: venue.id },
-        select: { type: true, price: true, upfrontPolicy: true },
+    // hz:cf6cbc51:D1 (dirección A): el cobro de la cita sale de `cobroDeLaCita`, el mismo cálculo que la página pide antes de
+    // confirmar. Con créditos no hay cobro (abajo).
+    let cobroCita: Awaited<ReturnType<typeof calcularCobroDeLaCita>> | null = null
+    if (req.body.productId && !req.body.classSessionId && !wantsCredits) {
+      cobroCita = await calcularCobroDeLaCita(venue.id, settings, {
+        ids: incomingProductIds.length > 0 ? incomingProductIds : [req.body.productId],
+        personas: Number(req.body.partySize ?? 1),
+        modifierSelections: req.body.modifierSelections,
+        // r3 #1: sin los importes que vio (página publicada, /book del DASHBOARD, app vieja) → la regla de antes.
+        // Compatibilidad r1 #1: la página de D1 sin cotización manda la marca `cobroPorServicio` y sigue la suma.
+        ...(typeof req.body.aPagarHoyEsperado !== 'number' && req.body.cobroPorServicio !== true
+          ? { prepagoSoloDe: req.body.productId }
+          : {}),
       })
-      if (upfrontProduct && upfrontProduct.type !== 'CLASS') {
-        const effectivePolicy = resolveUpfrontPolicy(
-          { type: upfrontProduct.type, upfrontPolicy: upfrontProduct.upfrontPolicy },
-          {
-            appointmentUpfrontDefault: settings.payments?.appointmentUpfrontDefault,
-            classUpfrontDefault: settings.payments?.classUpfrontDefault,
-          },
+      const { cobro } = cobroCita
+      // La clienta confirmó viendo otro «A pagar hoy» (la dueña cambió la regla o un precio con la página abierta, r2 #6): no se
+      // guarda nada y la página vuelve a preguntar. Una página vieja no lo manda y sigue como antes.
+      if (
+        (typeof req.body.aPagarHoyEsperado === 'number' &&
+          !new Prisma.Decimal(req.body.aPagarHoyEsperado).equals(cobro.hoy.toDecimalPlaces(2))) ||
+        // r3 #2: si sólo cambió lo de la cita (p. ej. el precio de un servicio que se paga en el local), también se avisa.
+        (typeof req.body.aPagarEnLaCitaEsperado === 'number' &&
+          !new Prisma.Decimal(req.body.aPagarEnLaCitaEsperado).equals(cobro.enLaCita.toDecimalPlaces(2)))
+      ) {
+        throw new ConflictError(
+          `Lo que pagas hoy cambió: ahora son $${cobro.hoy.toDecimalPlaces(2).toFixed(2)}. Revisa el resumen y vuelve a tocar «Reservar cita».`,
+          'APPOINTMENT_AMOUNT_CHANGED',
+          { cobro: cobroParaLaPagina(cobro) },
         )
-        const cashPrice = Number(upfrontProduct.price ?? 0)
-        const willUseCredits =
-          (typeof req.body.creditItemBalanceId === 'string' && req.body.creditItemBalanceId.length > 0) ||
-          (Array.isArray(req.body.creditItemBalanceIds) && req.body.creditItemBalanceIds.length > 0)
-        const requestedPartySize = Number(req.body.partySize ?? 1)
-        const policyDemandsUpfrontCash = effectivePolicy === 'required' && !willUseCredits && cashPrice > 0
-        if (policyDemandsUpfrontCash) {
-          const total = cashPrice * requestedPartySize
-          const stripePreflight = await resolveActiveStripeMerchant(venue.id)
-          if (stripePreflight) {
-            // Synthesize a `prepaid` deposit so calculateDepositAmount returns
-            // the full price and reservationService.createReservation stamps
-            // depositAmount + status=PENDING. The Stripe checkout block below
-            // then mints the session unchanged.
-            effectiveDeposits = {
-              ...(settings.deposits ?? {}),
-              enabled: true,
-              mode: 'prepaid',
-              fixedAmount: total,
-              percentageOfTotal: null,
-              requiredForPartySizeGte: null,
-              paymentWindowHrs: settings.deposits?.paymentWindowHrs ?? 24,
-            }
-            paymentPolicyOverride = { deposits: effectiveDeposits }
-          } else {
-            appointmentOwesAtVenue = true
-            appointmentOwesAmount = total
-            logger.warn(
-              `⚠️ [APPOINTMENT BOOKING] upfrontPolicy=required but venue ${venue.id} has no Stripe merchant — falling back to pay-at-venue (owes ${total})`,
-            )
-          }
-        }
+      }
+      // r5 #8: el saldo se guarda en una columna de hasta $99,999,999.99; más que eso se rechaza ANTES de apartar el horario.
+      if (cobro.total.gt('99999999.99'))
+        throw new BadRequestError('El total de la cita es mayor al máximo que se puede reservar en línea ($99,999,999.99).')
+      effectiveDeposits = cobro.depositos
+      paymentPolicyOverride = { deposits: effectiveDeposits }
+      if (cobro.forma === 'EN_EL_LOCAL') {
+        appointmentOwesAtVenue = true
+        appointmentOwesAmount = cobro.enLaCita.toNumber()
+        logger.warn(
+          `⚠️ [APPOINTMENT BOOKING] venue ${venue.id} asks for payment but it cannot be charged online (${cobroCita.merchant ? 'outside Stripe limits' : 'no Stripe merchant'}) — pay at venue (owes ${appointmentOwesAmount})`,
+        )
       }
     }
 
@@ -1180,34 +1362,40 @@ export async function createReservation(req: Request, res: Response, next: NextF
       paymentPolicyOverride = { deposits: effectiveDeposits }
     }
 
-    const depositPreview = await previewDepositRequirement(venue.id, req.body, { ...settings, deposits: effectiveDeposits })
-    const stripeMerchant = depositPreview.required ? await resolveActiveStripeMerchant(venue.id) : null
+    // La cita ya trae su cobro decidido (y sus límites revisados) en `cobroCita`; lo demás (mesas, créditos) sigue por aquí.
+    let stripeMerchant: Awaited<ReturnType<typeof resolveActiveStripeMerchant>> | null = null
+    if (cobroCita) {
+      stripeMerchant = cobroCita.cobro.forma === 'EN_LINEA' ? cobroCita.merchant : null
+    } else {
+      const depositPreview = await previewDepositRequirement(venue.id, req.body, { ...settings, deposits: effectiveDeposits })
+      stripeMerchant = depositPreview.required ? await resolveActiveStripeMerchant(venue.id) : null
 
-    if (depositPreview.required && !stripeMerchant) {
-      // No Stripe rail → we can't collect the deposit online. Don't hard-block the
-      // booking (that left deposit-configured-but-Stripe-less venues unable to take
-      // ANY reservation). Fall back to pay-at-venue: confirm the spot and record the
-      // amount owed on arrival. The dashboard now gates the deposit toggle on an active
-      // Stripe Connect channel, so this is the safety net for venues configured before
-      // that gate (or via API/seed).
-      appointmentOwesAtVenue = true
-      appointmentOwesAmount = depositPreview.amount ?? appointmentOwesAmount
-      effectiveDeposits = { ...(effectiveDeposits ?? {}), enabled: false, mode: 'none' }
-      paymentPolicyOverride = { deposits: effectiveDeposits }
-      logger.warn(
-        `⚠️ [BOOKING] deposit required but venue ${venue.id} has no Stripe merchant — falling back to pay-at-venue (owes ${appointmentOwesAmount})`,
-      )
-    }
-
-    // Stripe deposit bounds — only when we actually have a merchant to charge.
-    if (depositPreview.required && depositPreview.amount && stripeMerchant) {
-      const stripeAmount = toStripeAmount(depositPreview.amount)
-      const bounds = getStripeChargeBounds()
-      if (stripeAmount < bounds.min) {
-        throw new BadRequestError('El deposito es menor al minimo permitido por Stripe')
+      if (depositPreview.required && !stripeMerchant) {
+        // No Stripe rail → we can't collect the deposit online. Don't hard-block the
+        // booking (that left deposit-configured-but-Stripe-less venues unable to take
+        // ANY reservation). Fall back to pay-at-venue: confirm the spot and record the
+        // amount owed on arrival. The dashboard now gates the deposit toggle on an active
+        // Stripe Connect channel, so this is the safety net for venues configured before
+        // that gate (or via API/seed).
+        appointmentOwesAtVenue = true
+        appointmentOwesAmount = depositPreview.amount ?? appointmentOwesAmount
+        effectiveDeposits = { ...(effectiveDeposits ?? {}), enabled: false, mode: 'none' }
+        paymentPolicyOverride = { deposits: effectiveDeposits }
+        logger.warn(
+          `⚠️ [BOOKING] deposit required but venue ${venue.id} has no Stripe merchant — falling back to pay-at-venue (owes ${appointmentOwesAmount})`,
+        )
       }
-      if (stripeAmount > bounds.max) {
-        throw new BadRequestError('El deposito excede el maximo permitido por transaccion')
+
+      // Stripe deposit bounds — only when we actually have a merchant to charge.
+      if (depositPreview.required && depositPreview.amount && stripeMerchant) {
+        const stripeAmount = toStripeAmount(depositPreview.amount)
+        const bounds = getStripeChargeBounds()
+        if (stripeAmount < bounds.min) {
+          throw new BadRequestError('El deposito es menor al minimo permitido por Stripe')
+        }
+        if (stripeAmount > bounds.max) {
+          throw new BadRequestError('El deposito excede el maximo permitido por transaccion')
+        }
       }
     }
 
@@ -1264,6 +1452,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
         {
           writeOrigin: 'PUBLIC',
           paymentPolicyOverride,
+          // hz:cf6cbc51:D1 («Guardar lo aceptado»): lo que la clienta vio y aceptó, en la misma escritura de la cita.
+          ...(cobroCita ? { cobroAceptado: cobroAceptadoDe(cobroCita.cobro) as unknown as Prisma.InputJsonValue } : {}),
           ...(req.body.windowSemantics === 'base' ? { windowSemantics: req.body.windowSemantics } : {}),
           ...(normalAppointmentHold ? { appointmentHoldId: normalAppointmentHold.id } : {}),
           ...(canjeDeLaCita ? { enLaMismaTransaccion: canjeDeLaCita } : {}),
@@ -1274,7 +1464,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
         // 503 y no 409 (Codex D2 r6 #1): la página vieja lee todo 409 de cita como «horario ocupado» y suelta el apartado; un 503
         // lo enseña como error y deja el formulario. La página nueva lo reconoce por el código.
         throw new ServiceUnavailableError(
-          'Había mucho movimiento al guardar tu cita y no se guardó. Vuelve a tocar «Reservar cita».',
+          'Había mucho movimiento al guardar tu cita y no se guardó. Inténtalo de nuevo.',
           'APPOINTMENT_BUSY_RETRY',
         )
       }
@@ -1283,16 +1473,19 @@ export async function createReservation(req: Request, res: Response, next: NextF
 
     // Owes-at-venue fallback (policy=required + no Stripe merchant): the
     // reservation was just created CONFIRMED with no deposit. Stamp the
-    // expected amount + a "[PAY-AT-VENUE]" note so the widget and email
-    // surface "Debes $X al llegar" and ops can reconcile on arrival.
+    // expected amount + a "[PAY-AT-VENUE]" note so ops can reconcile on arrival.
+    // The note is for the business: it goes to internalNotes (dashboard/POS only),
+    // never to specialRequests, which is the customer's own text and is shown back
+    // to her in "Gestionar reserva" (hz:cf6cbc51:D7).
     if (appointmentOwesAtVenue && appointmentOwesAmount > 0) {
-      const ownerNote = `[PAY-AT-VENUE] Cliente debe $${appointmentOwesAmount} al llegar (venue sin Stripe configurado)`
-      const mergedSpecialRequests = [reservation.specialRequests ?? null, ownerNote].filter(Boolean).join(' • ') || null
+      // D1: también llega aquí sin Stripe o fuera de sus límites, no sólo «sin Stripe configurado».
+      const ownerNote = `[PAY-AT-VENUE] Cliente debe $${appointmentOwesAmount} al llegar (no se pudo cobrar en línea)`
+      const mergedInternalNotes = [reservation.internalNotes ?? null, ownerNote].filter(Boolean).join(' • ') || null
       reservation = await prisma.reservation.update({
         where: { id: reservation.id },
         data: {
           depositAmount: new Prisma.Decimal(appointmentOwesAmount),
-          specialRequests: mergedSpecialRequests,
+          internalNotes: mergedInternalNotes,
         },
         include: {
           customer: { select: { id: true, firstName: true, lastName: true, phone: true, email: true } },
@@ -1344,9 +1537,36 @@ export async function createReservation(req: Request, res: Response, next: NextF
 
       // Pin the EcommerceMerchant alongside the session id so refunds and
       // reconciliation always route through the same connected account.
-      reservation = await prisma.reservation.update({
-        where: { id: reservation.id },
+      // hz:cf6cbc51:D1 r5 #1: sólo si la cita SIGUE esperando su anticipo. Si el barrido la venció mientras Stripe contestaba, la
+      // liga recién hecha se vence y la clienta no recibe nada que pagar. La misma llave da la misma sesión: si el barrido ya la
+      // instaló, ésta también pasa. r6 #1: RECEPCIÓN pudo confirmarla a mano en ese rato; con el anticipo pendiente, sigue valiendo.
+      const vencerLaLigaYRechazar = async (): Promise<never> => {
+        await provider
+          .expireAuthorizationCheckout(stripeMerchant, session.id)
+          .catch(error =>
+            logger.warn(`⚠️ [RESERVATION DEPOSIT] No se pudo vencer la liga ${session.id} de la reserva ${reservation.id}`, { error }),
+          )
+        throw new ConflictError(
+          'Se terminó el tiempo para pagar el anticipo y se liberó el horario. Vuelve a elegir tu horario.',
+          'APPOINTMENT_DEPOSIT_EXPIRED',
+        )
+      }
+      // r8 #1: la liga vale mientras la cita siga viva (pendiente, confirmada o con su llegada registrada) y el anticipo pendiente;
+      // una regla para el guardado y la relectura.
+      const VIVA: ReservationStatus[] = ['PENDING', 'CONFIRMED', 'CHECKED_IN']
+      const instalada = await prisma.reservation.updateMany({
+        where: {
+          id: reservation.id,
+          venueId: venue.id,
+          status: { in: VIVA },
+          depositStatus: 'PENDING',
+          OR: [{ checkoutSessionId: null }, { checkoutSessionId: session.id }],
+        },
         data: { checkoutSessionId: session.id, ecommerceMerchantId: stripeMerchant.id },
+      })
+      if (instalada.count === 0) await vencerLaLigaYRechazar()
+      reservation = await prisma.reservation.findFirstOrThrow({
+        where: { id: reservation.id, venueId: venue.id },
         include: {
           customer: { select: { id: true, firstName: true, lastName: true, phone: true, email: true } },
           table: { select: { id: true, number: true, capacity: true } },
@@ -1354,6 +1574,9 @@ export async function createReservation(req: Request, res: Response, next: NextF
           assignedStaff: { select: { id: true, firstName: true, lastName: true } },
         },
       })
+      // r6 #2 + r7 #2: si después de instalarla la cita murió (cancelada, no-show, completada) o su anticipo dejó de estar pendiente,
+      // la clienta no recibe una liga para pagarla. Acepta lo mismo que el guardado.
+      if (!VIVA.includes(reservation.status as ReservationStatus) || reservation.depositStatus !== 'PENDING') await vencerLaLigaYRechazar()
       checkoutUrl = session.url
     }
 
@@ -1366,7 +1589,10 @@ export async function createReservation(req: Request, res: Response, next: NextF
     // Stripe deposit path the reservation is PENDING here and the email is
     // fired by the deposit webhook after payment succeeds, to avoid sending
     // "confirmed" mail for a booking that may still be abandoned at checkout.
-    if (reservation.status === 'CONFIRMED' && reservation.guestEmail) {
+    // hz:cf6cbc51:D1 r7 #1: con liga de pago, el aviso lo manda el pago aunque RECEPCIÓN ya la haya confirmado mientras Stripe
+    // contestaba (si no, «Reservación confirmada» salía antes de pagar, y otra vez al pagar).
+    const avisarYa = reservation.status === 'CONFIRMED' && !checkoutUrl
+    if (avisarYa && reservation.guestEmail) {
       try {
         const allProductIds = incomingProductIds.length > 0 ? incomingProductIds : reservation.productId ? [reservation.productId] : []
         const products =
@@ -1400,7 +1626,14 @@ export async function createReservation(req: Request, res: Response, next: NextF
           .filter((s): s is { name: string; modifiers: Array<{ name: string; quantity: number; price: number }> } => !!s)
         const tz = venue.timezone || 'America/Mexico_City'
         const dateLongRaw = formatInTimeZone(reservation.startsAt, tz, "EEEE d 'de' MMMM 'de' yyyy", { locale: esLocale })
-        const owedAtVenueMxn = reservation.depositAmount ? Number(reservation.depositAmount) : null
+        // r3 #6: en una cita, lo que se debe en el local es lo del cobro (también sin `depositAmount`, p. ej. «en el local»).
+        const owedAtVenueMxn = cobroCita
+          ? cobroCita.cobro.enLaCita.gt(0)
+            ? cobroCita.cobro.enLaCita.toDecimalPlaces(2).toNumber()
+            : null
+          : reservation.depositAmount
+            ? Number(reservation.depositAmount)
+            : null
         await emailService.sendReservationConfirmedEmail(reservation.guestEmail, {
           customerName: reservation.guestName ?? 'Cliente',
           venueName: venue.name,
@@ -1426,7 +1659,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
     // `reservation_confirmation_with_extras` template (5 params incl. picked
     // modifiers) when there are modifiers; falls back to legacy 4-param
     // template when there aren't.
-    if (reservation.status === 'CONFIRMED' && reservation.guestPhone) {
+    if (avisarYa && reservation.guestPhone) {
       try {
         const allProductIds = incomingProductIds.length > 0 ? incomingProductIds : reservation.productId ? [reservation.productId] : []
         const modifierRows = await prisma.reservationModifier.findMany({
@@ -1471,7 +1704,44 @@ export async function createReservation(req: Request, res: Response, next: NextF
       creditsUsed,
       checkoutUrl,
       owesAtVenue: appointmentOwesAtVenue,
+      // hz:cf6cbc51:D1: lo que pagó hoy y lo que paga en la cita, del mismo cálculo que cobró (la confirmación y el correo lo
+      // enseñan tal cual). Campo nuevo y opcional: las páginas viejas lo ignoran.
+      ...(cobroCita ? { cobro: cobroParaLaPagina(cobroCita.cobro) } : {}),
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /public/venues/:venueSlug/reservations/quote — lo que la cita paga hoy y en la cita (hz:cf6cbc51:D1, dirección A). La
+ * página lo pide cada vez que cambian los servicios, los extras o las personas, y sólo lo enseña; el alta cobra lo mismo con
+ * `cobroDeLaCita`. Sólo lee: no aparta ni guarda nada.
+ */
+export async function quoteAppointment(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venue = await resolveVenueBySlug(req.params.venueSlug)
+    const settings = await getReservationSettings(venue.id)
+    if (!settings.publicBooking.enabled) throw new BadRequestError('Las reservaciones en linea no estan habilitadas')
+    const normalizados = normalizeBookedProductIds({ productId: req.body.productId, productIds: req.body.productIds })
+    const ids = normalizados.productIdsWasProvided
+      ? normalizados.productIds
+      : normalizados.leadProductId
+        ? [normalizados.leadProductId]
+        : []
+    if (ids.length === 0) throw new BadRequestError('Elige al menos un servicio')
+    // r3 #7: sólo servicios activos de este negocio que la página de reservas enseña como cita (sin clases), y ANTES de leer
+    // extras: un servicio archivado o ajeno no se cotiza.
+    const aLaVenta = await prisma.product.count({
+      where: { id: { in: ids }, venueId: venue.id, active: true, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT'] } },
+    })
+    if (aLaVenta !== ids.length) throw new BadRequestError('Uno o más servicios no están disponibles para reservar')
+    const { cobro } = await calcularCobroDeLaCita(venue.id, settings, {
+      ids,
+      personas: Number(req.body.partySize ?? 1),
+      modifierSelections: req.body.modifierSelections,
+    })
+    res.json(cobroParaLaPagina(cobro))
   } catch (error) {
     next(error)
   }
@@ -1571,6 +1841,8 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
       specialRequests: reservation.specialRequests,
       depositAmount: reservation.depositAmount,
       depositStatus: reservation.depositStatus,
+      // hz:cf6cbc51:D1 (campo nuevo, opcional): lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar.
+      aPagarEnLaCita: classSessionId ? null : enLaCitaAceptado(reservation.cobroAceptado, reservation.status),
       cancellation: (() => {
         // `allowed` is the FULL decision (toggle + status + time window), not just
         // the venue toggle — so every frontend that reads it (widget, consumer app)
@@ -2152,7 +2424,6 @@ async function createClassReservation(
       const ownerAtVenueNote = owesAtVenue
         ? `[PAY-AT-VENUE] Cliente debe $${cashPrice * requestedPartySize} al llegar (venue sin Stripe configurado)`
         : null
-      const mergedSpecialRequests = [body.specialRequests ?? null, ownerAtVenueNote].filter(Boolean).join(' • ') || null
 
       const reservation = await tx.reservation.create({
         data: {
@@ -2174,7 +2445,9 @@ async function createClassReservation(
           guestEmail: body.guestEmail ?? null,
           partySize: requestedPartySize,
           spotIds: requestedSpotIds,
-          specialRequests: mergedSpecialRequests,
+          // La nota es del negocio (notas internas); la clienta sólo ve su propio texto (hz:cf6cbc51:D7).
+          specialRequests: body.specialRequests ?? null,
+          internalNotes: ownerAtVenueNote,
           depositAmount: upfrontAmount,
           depositStatus: requiresUpfrontCash ? 'PENDING' : null,
           confirmedAt: requiresUpfrontCash ? null : autoConfirm ? new Date() : null,

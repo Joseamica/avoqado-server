@@ -413,6 +413,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           prepTime: true,
           calories: true,
           imageUrl: true,
+          upfrontPolicy: true,
           trackInventory: true,
           inventoryMethod: true,
           soldByWeight: true,
@@ -492,6 +493,9 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           prepTimeMinutes: p.prepTime,
           calories: p.calories,
           hasImage: !!p.imageUrl,
+          // Pago por adelantado al reservar (hz:cf6cbc51:D1): 'inherit' sigue la regla del negocio (reservation_settings);
+          // 'required' cobra al reservar, 'at_venue' en el local, 'optional' elige la clienta. Se cambia en el servicio, en el DASHBOARD.
+          ...(p.type === 'CLASS' || p.type === 'APPOINTMENTS_SERVICE' ? { upfrontPayment: p.upfrontPolicy ?? 'inherit' } : {}),
           inventoryTracking: p.trackInventory ? p.inventoryMethod : null,
           // Venta por peso: when true, `price` is the price PER KILOGRAM and the
           // POS captures the weight (kg) at sale time.
