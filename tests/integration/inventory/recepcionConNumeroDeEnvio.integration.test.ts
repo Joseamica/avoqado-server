@@ -543,6 +543,25 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await desenlaceDe(o.orgId, 'k1')).toBeNull()
   })
 
+  it('🔴 POS con PIN de gerente: la captura rebotó con 403, el panel recibió esas cajas en medio y el reenvío idéntico («vi 0», su número) contesta 409 sin sumar (hz:77bc0e80:D44)', async () => {
+    const o = await orden('reenvio-tras-pin')
+    // ENCARGADO captura 2 de 10 en el POS («vi 0», K1): el 403 de permiso no deja llegar nada aquí. ALMACÉN recibe esas 2 en el panel.
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2, quantityReceivedBefore: 0 }], 'almacen', 'panel-1')
+    // GERENTE pone su PIN y el POS reenvía EL MISMO cuerpo.
+    const reenvio = receiveStock(
+      o.poId,
+      o.venueId,
+      [{ itemId: o.renglon, receivedQuantity: 2, quantityReceivedBefore: 0 }],
+      'encargado',
+      'k1',
+    )
+    expect(await errorDe(reenvio)).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    expect(await recibido(o.renglon)).toBe('2')
+    expect(await saldo(o.mpId)).toBe('2')
+    expect(await entradas(o.mpId)).toBe(1)
+    expect(await desenlaceDe(o.orgId, 'k1')).toBeNull()
+  })
+
   it('🔴 el reintento de un K1 que SÍ entró contesta «ya entró» aunque su «vi» ya no coincida con la orden', async () => {
     const o = await orden('reintento-que-entro')
     const enviarK1 = () =>
