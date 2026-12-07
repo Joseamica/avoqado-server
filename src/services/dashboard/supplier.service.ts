@@ -416,11 +416,13 @@ export async function getSupplierRecommendations(
   const recommendations = suppliers.map(supplier => {
     const pricing = supplier.pricing[0] // Active pricing for this material
 
-    // Calculate effective price considering bulk discounts
-    let effectivePrice = pricing.pricePerUnit.toNumber()
-    if (quantity >= pricing.minimumQuantity.toNumber() && pricing.bulkDiscount) {
-      effectivePrice = effectivePrice * (1 - pricing.bulkDiscount.toNumber())
-    }
+    // Precio que da el proveedor por ESTA cantidad (con su descuento por volumen). D42 (hz:77bc0e80:D42): la orden automática
+    // lleva este mismo precio y el tope diario lo suma, así que va en Decimal y a 8 decimales, como la columna del renglón.
+    const effectivePrice = (
+      quantity >= pricing.minimumQuantity.toNumber() && pricing.bulkDiscount
+        ? pricing.pricePerUnit.mul(new Decimal(1).sub(pricing.bulkDiscount)).toDecimalPlaces(8)
+        : pricing.pricePerUnit
+    ).toNumber()
 
     const totalCost = effectivePrice * quantity
 
