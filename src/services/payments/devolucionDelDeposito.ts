@@ -8,13 +8,15 @@
  *
  *  - Cada intento APARTA la fila con condición (`refundStatus = PENDING` y su contador de intentos) y escribe el resultado sólo
  *    sobre lo que apartó: dos intentos nunca llaman a Stripe a la vez y nada escribe encima de una devolución terminada.
- *  - La llave de idempotencia de Stripe dura 24 h. Un reintento primero consulta las devoluciones del cobro (las nuestras llevan
+ *  - La llave de idempotencia de Stripe dura 24 h. Cada intento primero consulta las devoluciones del cobro (las nuestras llevan
  *    `reservationId` en su metadata); sólo si no hay una viva pide otra, con una llave de ESE intento. «charge_already_refunded»
  *    quiere decir que el dinero ya regresó.
- *  - Error permanente (el comercio sin Stripe, Stripe rechaza la solicitud) → FAILED con su motivo, a la vista del dueño en el
- *    panel. Error pasajero → sigue «en proceso» y se reintenta con espera creciente; al llegar al tope, FAILED.
- *  - Una devolución que Stripe deja pendiente sigue «en proceso» y se consulta; nunca se da por fallida por contar consultas.
+ *  - FAILED sólo con un «no» definitivo (el comercio sin Stripe, Stripe rechaza la solicitud o la devolución): queda a la vista del
+ *    dueño en el panel. Un error pasajero (red, 5xx, sin respuesta) nunca la da por fallida, porque la respuesta perdida pudo traer
+ *    la devolución hecha (Codex r9 #1): sigue «en proceso» y se reintenta para siempre, con espera creciente hasta 6 h. Si tarda
+ *    demasiado, se avisa una vez al dueño y a los administradores.
  */
+import { NotificationPriority, NotificationType } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError } from '@/errors/AppError'
 import { getProvider } from '@/services/payments/provider-registry'
@@ -23,8 +25,8 @@ import prisma from '@/utils/prismaClient'
 import { utcTs } from '@/utils/sqlDates'
 
 const MIN = 60_000
-/** Intentos con error pasajero antes de darla por fallida (con la espera de abajo, ~1 día). */
-export const MAX_INTENTOS_CON_ERROR = 8
+/** Intentos «en proceso» tras los que se avisa al negocio (con la espera de abajo, ~16 h); se sigue intentando. */
+export const INTENTOS_ANTES_DE_AVISAR = 8
 /** Espera antes del intento n+1: 10 min, 20, 40… hasta 6 h. */
 export const esperaTrasIntentos = (n: number) => Math.min(10 * MIN * 2 ** Math.max(n - 1, 0), 6 * 60 * MIN)
 
@@ -92,17 +94,8 @@ export async function devolverDepositoPedido(reservationId: string, venueId: str
   const intento = n + 1
 
   const desenlace = await intentar(r, intento)
-  // Una devolución que Stripe ya aceptó (tiene su id) sólo se consulta: una consulta sin respuesta nunca la da por fallida, por más
-  // intentos que lleve (Codex r8 A#2). El tope es para las que Stripe todavía no ha recibido.
-  const ultimo =
-    desenlace.estado === 'PENDING' && desenlace.motivo != null && !r.refundProcessorRef && intento >= MAX_INTENTOS_CON_ERROR
-  const estado = ultimo ? 'FAILED' : desenlace.estado
-  const motivo =
-    desenlace.estado === 'SUCCEEDED'
-      ? null
-      : ultimo
-        ? `Sin respuesta de Stripe tras ${intento} reintentos: ${desenlace.motivo}`
-        : desenlace.motivo
+  const estado = desenlace.estado
+  const motivo = desenlace.estado === 'SUCCEEDED' ? null : desenlace.motivo
 
   // «Reembolsado» y el cierre de su alerta de dinero (si el depósito se cobró sobre una reserva ya cancelada) van juntos: si uno
   // falla, ninguno queda y el siguiente intento encuentra la devolución en Stripe y escribe los dos (Codex r8 A#6).
@@ -132,6 +125,43 @@ export async function devolverDepositoPedido(reservationId: string, venueId: str
     logger.info(`💰 [RESERVATION DEPOSIT] Depósito devuelto de ${r.confirmationCode}`)
   } else if (estado === 'FAILED') {
     logger.error(`❌ [RESERVATION DEPOSIT] No se pudo devolver el depósito de ${r.confirmationCode}: ${motivo}`)
+  } else if (intento >= INTENTOS_ANTES_DE_AVISAR) {
+    await avisarQueTarda(r).catch(err =>
+      logger.warn(`⚠️ [RESERVATION DEPOSIT] No se pudo avisar que la devolución de ${r.confirmationCode} tarda`, { err }),
+    )
+  }
+}
+
+/**
+ * Una sola vez por reserva: si el aviso no llegó a guardarse (falló, horas de silencio), el siguiente intento lo vuelve a probar.
+ */
+async function avisarQueTarda(r: { id: string; venueId: string; confirmationCode: string }) {
+  const tipo = NotificationType.RESERVATION_NEEDS_REVIEW
+  const ya = await prisma.notification.findFirst({
+    where: { venueId: r.venueId, type: tipo, entityType: 'ReservationDepositRefund', entityId: r.id },
+    select: { id: true },
+  })
+  if (ya) return
+  const { sendNotification } = await import('@/services/dashboard/notification.service')
+  const destinatarios = await prisma.staffVenue.findMany({
+    where: { venueId: r.venueId, active: true, role: { in: ['OWNER', 'ADMIN'] } },
+    select: { staffId: true },
+  })
+  for (const d of destinatarios) {
+    await sendNotification({
+      recipientId: d.staffId,
+      venueId: r.venueId,
+      type: tipo,
+      title: `La devolución del depósito de ${r.confirmationCode} está tardando`,
+      message:
+        'Stripe no ha confirmado la devolución. Avoqado la sigue intentando sola y la reserva dirá «Reembolsado» en cuanto quede; ' +
+        'no la devuelvas por otro lado. Si en un par de días sigue igual, avísale a soporte.',
+      entityType: 'ReservationDepositRefund',
+      entityId: r.id,
+      actionUrl: `reservations/${r.id}`,
+      actionLabel: 'Ver reserva',
+      priority: NotificationPriority.HIGH,
+    })
   }
 }
 
@@ -157,16 +187,14 @@ async function intentar(
       if (leida.status === 'PENDING') return { estado: 'PENDING', ref: leida.refundId, motivo: null }
       return { estado: 'FAILED', ref: leida.refundId, motivo: leida.failureReason ?? 'Stripe no pudo completar la devolución' }
     }
-    if (intento > 1) {
-      const nuestras = (await provider.listRefunds(merchant, paymentIntentId)).filter(
-        d => d.metadata?.reservationId === r.id && (d.status === 'SUCCEEDED' || d.status === 'PENDING'),
-      )
-      const hecha = nuestras.find(d => d.status === 'SUCCEEDED') ?? nuestras[0]
-      if (hecha)
-        return hecha.status === 'SUCCEEDED'
-          ? { estado: 'SUCCEEDED', ref: hecha.refundId }
-          : { estado: 'PENDING', ref: hecha.refundId, motivo: null }
-    }
+    const nuestras = (await provider.listRefunds(merchant, paymentIntentId)).filter(
+      d => d.metadata?.reservationId === r.id && (d.status === 'SUCCEEDED' || d.status === 'PENDING'),
+    )
+    const hecha = nuestras.find(d => d.status === 'SUCCEEDED') ?? nuestras[0]
+    if (hecha)
+      return hecha.status === 'SUCCEEDED'
+        ? { estado: 'SUCCEEDED', ref: hecha.refundId }
+        : { estado: 'PENDING', ref: hecha.refundId, motivo: null }
     const nueva = await provider.refund(merchant, {
       paymentIntentId,
       refundApplicationFee: true,

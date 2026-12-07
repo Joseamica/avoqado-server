@@ -11,7 +11,7 @@
  */
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 
-const provider = { refund: jest.fn() }
+const provider = { refund: jest.fn(), listRefunds: jest.fn(async () => [] as unknown[]) }
 jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => provider }))
 
 import '../../__helpers__/integration-setup'

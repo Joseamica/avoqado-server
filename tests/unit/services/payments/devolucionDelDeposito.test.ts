@@ -4,12 +4,14 @@
  */
 const provider = { refund: jest.fn(), getRefund: jest.fn(), listRefunds: jest.fn() }
 jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => provider }))
+const sendNotification = jest.fn()
+jest.mock('@/services/dashboard/notification.service', () => ({ __esModule: true, sendNotification: (...a: unknown[]) => sendNotification(...a) }))
 
 import { prismaMock } from '@tests/__helpers__/setup'
 import {
   devolverDepositoPedido,
   esperaTrasIntentos,
-  MAX_INTENTOS_CON_ERROR,
+  INTENTOS_ANTES_DE_AVISAR,
   reintentarDevolucionesPedidas,
 } from '@/services/payments/devolucionDelDeposito'
 import { BadRequestError } from '@/errors/AppError'
@@ -46,6 +48,9 @@ beforeEach(() => {
   prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as never)
   prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(MERCHANT as never)
   prismaMock.moneyAnomaly.updateMany.mockResolvedValue({ count: 0 } as never)
+  sendNotification.mockReset().mockResolvedValue({ id: 'n-1' })
+  prismaMock.notification.findFirst.mockResolvedValue(null)
+  prismaMock.staffVenue.findMany.mockResolvedValue([{ staffId: 'dueña' }, { staffId: 'admin' }] as never)
 })
 
 describe('devolverDepositoPedido', () => {
@@ -60,7 +65,8 @@ describe('devolverDepositoPedido', () => {
       MERCHANT,
       expect.objectContaining({ paymentIntentId: 'pi_1', idempotencyKey: 'reservation-deposit-refund:res-1:v1' }),
     )
-    expect(provider.listRefunds).not.toHaveBeenCalled()
+    // Codex r9 #1: CADA intento consulta primero las devoluciones del cobro (también el primero).
+    expect(provider.listRefunds).toHaveBeenCalledWith(MERCHANT, 'pi_1')
     expect(resultado()).toEqual({
       where: { id: 'res-1', venueId: VENUE, refundStatus: 'PENDING', refundRetryCount: 1 },
       data: expect.objectContaining({
@@ -196,19 +202,67 @@ describe('devolverDepositoPedido', () => {
     expect(resultado().data).toMatchObject({ refundStatus: 'FAILED' })
   })
 
-  it('🔴 error pasajero → sigue «en proceso» con el motivo; en el último intento queda FAILED', async () => {
+  // Codex r9 #1: un error pasajero NUNCA deja «No se pudo devolver»: la respuesta perdida pudo traer la devolución ya hecha.
+  it('🔴 error pasajero → sigue «en proceso» con el motivo, por muchos intentos que lleve; nunca FAILED', async () => {
     provider.refund.mockRejectedValue(stripeError('StripeConnectionError', 0))
     await devolverDepositoPedido('res-1', VENUE, AHORA)
     expect(resultado().data).toMatchObject({ refundStatus: 'PENDING', refundFailedReason: expect.any(String) })
 
-    prismaMock.reservation.updateMany.mockClear()
-    const n = MAX_INTENTOS_CON_ERROR - 1
+    for (const n of [INTENTOS_ANTES_DE_AVISAR - 1, 40]) {
+      prismaMock.reservation.updateMany.mockClear()
+      prismaMock.reservation.findFirst.mockResolvedValue(
+        pedida({ refundRetryCount: n, refundRequestedAt: new Date(AHORA.getTime() - esperaTrasIntentos(n)) }) as never,
+      )
+      await devolverDepositoPedido('res-1', VENUE, AHORA)
+      expect(resultado().where).toMatchObject({ refundRetryCount: n + 1 })
+      expect(resultado().data).toMatchObject({ refundStatus: 'PENDING' })
+    }
+  })
+
+  it('🔴 la respuesta perdida traía la devolución: el siguiente intento la encuentra en Stripe y queda «reembolsado»', async () => {
+    const n = INTENTOS_ANTES_DE_AVISAR
     prismaMock.reservation.findFirst.mockResolvedValue(
       pedida({ refundRetryCount: n, refundRequestedAt: new Date(AHORA.getTime() - esperaTrasIntentos(n)) }) as never,
     )
+    provider.listRefunds.mockResolvedValue([
+      { refundId: 're_8', status: 'SUCCEEDED', amountCents: 10000, failureReason: null, metadata: { reservationId: 'res-1' } },
+    ])
+
     await devolverDepositoPedido('res-1', VENUE, AHORA)
-    expect(resultado().where).toMatchObject({ refundRetryCount: MAX_INTENTOS_CON_ERROR })
-    expect(resultado().data).toMatchObject({ refundStatus: 'FAILED', refundFailedReason: expect.stringContaining('reintentos') })
+
+    expect(provider.refund).not.toHaveBeenCalled()
+    expect(resultado().data).toMatchObject({ refundStatus: 'SUCCEEDED', refundProcessorRef: 're_8', depositStatus: 'REFUNDED' })
+  })
+
+  it('🔴 mucho tiempo «en proceso» → avisa UNA vez al dueño y a los administradores, y se sigue intentando', async () => {
+    provider.refund.mockRejectedValue(stripeError('StripeAPIError', 500))
+    const n = INTENTOS_ANTES_DE_AVISAR - 1
+    prismaMock.reservation.findFirst.mockResolvedValue(
+      pedida({ refundRetryCount: n, refundRequestedAt: new Date(AHORA.getTime() - esperaTrasIntentos(n)) }) as never,
+    )
+
+    await devolverDepositoPedido('res-1', VENUE, AHORA)
+
+    expect(resultado().data).toMatchObject({ refundStatus: 'PENDING' })
+    expect(sendNotification).toHaveBeenCalledTimes(2)
+    expect(sendNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ recipientId: 'dueña', venueId: VENUE, entityType: 'ReservationDepositRefund', entityId: 'res-1' }),
+    )
+
+    // Ya avisado: el siguiente intento no repite el aviso.
+    sendNotification.mockClear()
+    prismaMock.notification.findFirst.mockResolvedValue({ id: 'n-1' } as never)
+    prismaMock.reservation.findFirst.mockResolvedValue(
+      pedida({ refundRetryCount: n + 1, refundRequestedAt: new Date(AHORA.getTime() - esperaTrasIntentos(n + 1)) }) as never,
+    )
+    await devolverDepositoPedido('res-1', VENUE, AHORA)
+    expect(sendNotification).not.toHaveBeenCalled()
+  })
+
+  it('antes de tiempo no avisa', async () => {
+    provider.refund.mockRejectedValue(stripeError('StripeConnectionError', 0))
+    await devolverDepositoPedido('res-1', VENUE, AHORA)
+    expect(sendNotification).not.toHaveBeenCalled()
   })
 
   it('una pendiente de Stripe nunca se da por fallida por el número de consultas', async () => {
@@ -224,7 +278,7 @@ describe('devolverDepositoPedido', () => {
 
   // Codex r8 A#2: una devolución que Stripe ya aceptó (tiene su id) nunca pasa a «No se pudo devolver» por contar consultas.
   it('🔴 una consulta sin respuesta de una devolución que Stripe ya aceptó, aun en el último intento, sigue «en proceso»', async () => {
-    const n = MAX_INTENTOS_CON_ERROR - 1
+    const n = INTENTOS_ANTES_DE_AVISAR - 1
     prismaMock.reservation.findFirst.mockResolvedValue(
       pedida({ refundRetryCount: n, refundProcessorRef: 're_p', refundRequestedAt: new Date(AHORA.getTime() - esperaTrasIntentos(n)) }) as never,
     )
@@ -232,7 +286,7 @@ describe('devolverDepositoPedido', () => {
 
     await devolverDepositoPedido('res-1', VENUE, AHORA)
 
-    expect(resultado().where).toMatchObject({ refundRetryCount: MAX_INTENTOS_CON_ERROR })
+    expect(resultado().where).toMatchObject({ refundRetryCount: INTENTOS_ANTES_DE_AVISAR })
     expect(resultado().data).toMatchObject({ refundStatus: 'PENDING' })
   })
 
