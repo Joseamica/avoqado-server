@@ -196,6 +196,26 @@ describe('D1 · clase cancelada en el kiosco', () => {
     expect(pos(claseShare)).toBeLessThan(pos(s => s.includes('pg_advisory_xact_lock')))
   })
 
+  // hz:ea4f509b:D2 (Codex r4 #6): la cola por teléfono que corrige un «No asistió» toma la clase en exclusiva DESDE EL PRINCIPIO. Antes
+  // la pedía compartida y luego `undoNoShow` la pedía en exclusiva: dos kioscos a la vez sobre la misma clase se esperaban uno al otro.
+  it('KIOSK: la cola por teléfono sobre un «No asistió» pide la clase en exclusiva primero, no compartida y luego exclusiva', async () => {
+    estado = 'NO_SHOW'
+    prismaMock.reservation.findMany.mockResolvedValue([fila()] as any) // la búsqueda por teléfono ya la ve «No asistió»
+    await checkInByIdentifier({
+      venueId: 'v1',
+      terminalId: null,
+      stationKey: 'B',
+      identifier: '55 1234 5678',
+      now: NOW,
+      occurredAt: new Date(NOW.getTime() - 1000),
+      opId: 'op-ns',
+    })
+    // El primer candado de la clase es el exclusivo (un FOR SHARE después ya no espera: el candado es suyo).
+    expect(pos(s => s.includes('"ClassSession"'))).toBe(pos(claseEscrita))
+    expect(pos(claseEscrita)).toBeGreaterThanOrEqual(0)
+    expect(pos(claseEscrita)).toBeLessThan(pos(s => s.includes('FOR UPDATE OF r')))
+  })
+
   // Tarjeta de sellos, fase 3 (hz:ca384958:D4, S4, r4 #2): el panel, el POS y el asistente ya no registran una llegada NUEVA en
   // una clase cancelada (antes sólo el kiosco); así toda llegada marcada es de una clase vigente y su sello no se revisa después.
   describe('S4 · check-in fuera del kiosco (panel, POS, asistente)', () => {

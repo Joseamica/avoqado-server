@@ -411,8 +411,13 @@ export const rescheduleBodySchema = z
     },
   )
 
+// hz:ea4f509b:D2 (7-dic): el código de la reserva que la página tiene en pantalla. Sin él, el SERVIDOR toma la reserva dueña de la liga
+// (página vieja). Si el validador lo tirara, una página al día recibiría 409 «tu reserva cambió» para siempre.
+const codigoVisto = z.string().min(1).max(64).optional()
+
 export const cancelBodySchema = z.object({
   reason: z.string().max(1000).optional(),
+  expectedConfirmationCode: codigoVisto,
 })
 
 // D4 — «Sí llegó» y «Marcar resuelto». `nullish`: un POS que manda `null` no debe quedarse sin poder corregir.
@@ -429,6 +434,7 @@ export const publicRescheduleBodySchema = z
     // Appointment reschedule (move to a new slot of the same service).
     startsAt: z.string().min(1).optional(),
     holdId: z.string().min(1).optional(),
+    expectedConfirmationCode: codigoVisto,
   })
   .refine(d => Boolean(d.classSessionId) || Boolean(d.startsAt), {
     message: 'Debes proporcionar classSessionId (clase) o startsAt (cita)',

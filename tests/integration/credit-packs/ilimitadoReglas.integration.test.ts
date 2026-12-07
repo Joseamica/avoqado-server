@@ -751,12 +751,21 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(repetida.body.confirmationCode).toBe(res.body.confirmationCode)
       expect(await prisma.reservation.count({ where: { classSessionId: destino } })).toBe(1)
 
-      // Otro cambio con la liga vieja cambia la VIGENTE: queda una cadena vieja → nueva → otra y las dos ligas abren la última.
+      // Otro cambio con la liga vieja: la página de ANTES (sin el código de la de hoy) recibe 409 con la de hoy y no cambia nada
+      // (dirección del founder, 7-dic); la página que ya enseña la de hoy manda su código y cambia la VIGENTE: queda una cadena
+      // vieja → nueva → otra y las dos ligas abren la última.
       const otra = await clase(19)
-      const segunda = await request(app)
+      const deAntes = await request(app)
         .post(`${liga(vieja.cancelSecret)}/reschedule`)
         .set('cf-connecting-ip', visitante())
         .send({ classSessionId: otra })
+      expect(deAntes.status).toBe(409)
+      expect(deAntes.body).toMatchObject({ code: 'RESERVATION_CHANGED', details: { confirmationCode: res.body.confirmationCode } })
+      expect(await prisma.reservation.count({ where: { classSessionId: otra } })).toBe(0)
+      const segunda = await request(app)
+        .post(`${liga(vieja.cancelSecret)}/reschedule`)
+        .set('cf-connecting-ip', visitante())
+        .send({ classSessionId: otra, expectedConfirmationCode: res.body.confirmationCode })
       expect(segunda.status).toBe(200)
       const nuevaId = (await prisma.reservation.findFirstOrThrow({ where: { cancelSecret: res.body.cancelSecret }, select: { id: true } }))
         .id
@@ -764,6 +773,51 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       const ultima = await request(app).get(liga(vieja.cancelSecret)).set('cf-connecting-ip', visitante())
       expect(ultima.body).toMatchObject({ confirmationCode: segunda.body.confirmationCode, status: 'CONFIRMED' })
       expect(await prisma.reservation.count({ where: { classSessionId: otra, status: 'CONFIRMED' } })).toBe(1)
+    })
+
+    // hz:ea4f509b:D2 (dirección del founder, 7-dic · Codex r4 #1, #2 y #7): cada acción lleva la reserva que la persona VIO.
+    it('🔴 cadena X → Y → Z: la liga de X abre Z; repetir el cambio X → Y ya no deshace el de Y → Z; cancelar con la página de antes no cancela Z', async () => {
+      const { vieja: x } = await conPaqueteNormal(20)
+      const claseY = await clase(21)
+      const claseZ = await clase(22)
+      const y = await cambiar(x.id, claseY)
+      const z = await cambiar(y.id, claseZ)
+      const liga = (secreto: string) => `${P}/venues/${venue!.slug}/reservations/${secreto}`
+
+      // La cadena se sigue en la base (una consulta), sin tope de cambios.
+      const abierta = await request(app).get(liga(x.cancelSecret)).set('cf-connecting-ip', visitante())
+      expect(abierta.body).toMatchObject({ confirmationCode: z.confirmationCode, status: 'CONFIRMED' })
+
+      // La respuesta de X → Y se perdió y la página repite: Y ya se cambió a Z ⇒ 409 con Z, y Z sigue donde está.
+      await expect(cambiar(x.id, claseY)).rejects.toMatchObject({
+        code: 'RESERVATION_CHANGED',
+        details: { reservationId: z.id, confirmationCode: z.confirmationCode, status: 'CONFIRMED' },
+      })
+      expect(await fila(z.id)).toMatchObject({ status: 'CONFIRMED', classSessionId: claseZ })
+      expect(await prisma.reservation.count({ where: { classSessionId: claseY, status: 'CONFIRMED' } })).toBe(0)
+
+      // RECEPCIÓN, con el panel abierto en Y, intenta cancelarla: 409, no cancela Z.
+      await expect(cancelReservation(venue!.id, y.id, staffId!)).rejects.toMatchObject({ code: 'RESERVATION_CHANGED' })
+
+      // La página de antes (liga de X, sin código) tampoco cancela Z.
+      const sinCodigo = await request(app)
+        .post(`${liga(x.cancelSecret)}/cancel`)
+        .set('cf-connecting-ip', visitante())
+        .send({})
+      expect(sinCodigo.status).toBe(409)
+      expect(sinCodigo.body).toMatchObject({ code: 'RESERVATION_CHANGED', details: { confirmationCode: z.confirmationCode } })
+      expect(await fila(z.id)).toMatchObject({ status: 'CONFIRMED' })
+
+      // Con el código de Z, sí; y repetirla tras perder la respuesta es «cancelada», no un error.
+      for (let vez = 0; vez < 2; vez++) {
+        const conCodigo = await request(app)
+          .post(`${liga(x.cancelSecret)}/cancel`)
+          .set('cf-connecting-ip', visitante())
+          .send({ expectedConfirmationCode: z.confirmationCode })
+        expect(conCodigo.status).toBe(200)
+        expect(conCodigo.body).toMatchObject({ confirmationCode: z.confirmationCode, status: 'CANCELLED' })
+      }
+      expect(await fila(z.id)).toMatchObject({ status: 'CANCELLED', changedToReservationId: null })
     })
   })
 

@@ -20,7 +20,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { ConflictError, NotFoundError, ValidationError } from '@/errors/AppError'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
-import { RESERVATION_INCLUDE } from '@/services/dashboard/reservation.dashboard.service'
+import { RESERVATION_INCLUDE, reservaCambiada } from '@/services/dashboard/reservation.dashboard.service'
 import { resolveServicesMany } from '@/services/reservation/reservation-services.resolver'
 import { createOrderFromReservation } from '@/services/reservation/createOrderFromReservation'
 import { type TxConReintento, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
@@ -242,6 +242,9 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   if (cmd.opId && Array.isArray(current.statusLog) && (current.statusLog as StatusLogEntry[]).some(e => e?.opId === cmd.opId)) {
     return finish(tx, cmd, 'ALREADY_CHECKED_IN')
   }
+  // hz:ea4f509b:D2 (7-dic): una reserva cambiada de clase ya no admite llegada; quien la tenía abierta (panel, POS, lista del
+  // kiosco) recibe 409 RESERVATION_CHANGED con la vigente, en vez del genérico «ya no admite check-in».
+  if (current.changedToReservationId) throw await reservaCambiada(cmd.venueId, cmd.reservationId, tx)
   const decision = decideCheckIn(current.status)
   if (decision === 'NOT_CHECKINABLE') {
     throw new ConflictError(`La reservacion esta en estado ${current.status} y ya no admite check-in`, RESERVATION_NOT_CHECKINABLE)

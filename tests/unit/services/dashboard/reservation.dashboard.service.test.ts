@@ -2017,28 +2017,74 @@ describe('Reservation Dashboard Service', () => {
     })
 
     // hz:ea4f509b:D2: la liga de una reserva cambiada de clase abre la VIGENTE (siguiendo la cadena) y dice de cuál vino.
-    it('la liga de una reserva cambiada de clase abre la vigente, siguiendo la cadena', async () => {
+    it('la liga de una reserva cambiada de clase abre la vigente: la cadena entera en UNA consulta, sin tope de cambios (Codex r4 #7)', async () => {
+      const cadena = Array.from({ length: 25 }, (_, i) => ({ id: `r${i + 1}` }))
+      prismaMock.$queryRaw.mockResolvedValue(cadena as any)
       prismaMock.reservation.findFirst
         .mockResolvedValueOnce(
           createMockReservation({ id: 'r1', confirmationCode: 'RES-1', venueId: VENUE_ID, changedToReservationId: 'r2' }),
         )
         .mockResolvedValueOnce(
-          createMockReservation({ id: 'r2', confirmationCode: 'RES-2', venueId: VENUE_ID, changedToReservationId: 'r3' }),
-        )
-        .mockResolvedValueOnce(
-          createMockReservation({ id: 'r3', confirmationCode: 'RES-3', venueId: VENUE_ID, changedToReservationId: null }),
+          createMockReservation({ id: 'r25', confirmationCode: 'RES-25', venueId: VENUE_ID, changedToReservationId: null }),
         )
 
       const result = await getReservationByCancelSecret('venue-slug', fijo('liga-vieja'))
 
-      expect(result).toMatchObject({ id: 'r3', confirmationCode: 'RES-3', abiertaConLigaDe: 'RES-1' })
-      expect(prismaMock.reservation.findFirst.mock.calls[1][0]).toMatchObject({ where: { id: 'r2', venueId: VENUE_ID } })
+      expect(result).toMatchObject({ id: 'r25', confirmationCode: 'RES-25', abiertaConLigaDe: 'RES-1', idDeLaLiga: 'r1' })
+      expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
+      expect(prismaMock.reservation.findFirst).toHaveBeenCalledTimes(2)
+      expect(prismaMock.reservation.findFirst.mock.calls[1][0]).toMatchObject({ where: { id: 'r25', venueId: VENUE_ID } })
     })
 
-    it('la liga de una reserva que no se cambió es ella misma (abiertaConLigaDe null)', async () => {
-      prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ changedToReservationId: null }))
-      expect(await getReservationByCancelSecret('venue-slug', fijo('liga'))).toMatchObject({ abiertaConLigaDe: null })
+    it('la liga de una reserva que no se cambió es ella misma (abiertaConLigaDe null), sin buscar cadena', async () => {
+      prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ id: 'r1', changedToReservationId: null }))
+      expect(await getReservationByCancelSecret('venue-slug', fijo('liga'))).toMatchObject({ abiertaConLigaDe: null, idDeLaLiga: 'r1' })
       expect(prismaMock.reservation.findFirst).toHaveBeenCalledTimes(1)
+      expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    })
+  })
+
+  // hz:ea4f509b:D2 (dirección del founder, 7-dic): cada acción manda la reserva que la persona VIO.
+  describe('reservaVista (la reserva que la persona vio, desde su liga)', () => {
+    const liga = { venueId: VENUE_ID, idDeLaLiga: 'r1' }
+
+    it('sin código (una página vieja): la de su propia liga, no la vigente', async () => {
+      const { reservaVista } = await import('@/services/dashboard/reservation.dashboard.service')
+      expect(await reservaVista(liga, undefined)).toBe('r1')
+      expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    })
+
+    it('con el código que vio, si es de la cadena de esa liga: ésa', async () => {
+      const { reservaVista } = await import('@/services/dashboard/reservation.dashboard.service')
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'r1' }, { id: 'r2' }] as any)
+      prismaMock.reservation.findFirst.mockResolvedValue({ id: 'r2' } as any)
+
+      expect(await reservaVista(liga, 'RES-2')).toBe('r2')
+      expect(prismaMock.reservation.findFirst.mock.calls[0][0]).toMatchObject({
+        where: { venueId: VENUE_ID, confirmationCode: 'RES-2', id: { in: ['r1', 'r2'] } },
+      })
+    })
+
+    it('🔴 un código que no es de esa liga → 409 RESERVATION_CHANGED con la de hoy (nunca actúa sobre otra reserva)', async () => {
+      const { reservaVista } = await import('@/services/dashboard/reservation.dashboard.service')
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'r1' }, { id: 'r2' }] as any)
+      prismaMock.reservation.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        id: 'r2',
+        confirmationCode: 'RES-2',
+        status: 'CONFIRMED',
+        startsAt: new Date('2026-12-12T16:00:00Z'),
+        product: { name: 'Yoga' },
+        venue: { timezone: 'America/Mexico_City' },
+      } as any)
+
+      const err = await reservaVista(liga, 'RES-AJENA').catch(e => e)
+
+      expect(err).toBeInstanceOf(ConflictError)
+      expect(err).toMatchObject({
+        code: 'RESERVATION_CHANGED',
+        details: { reservationId: 'r2', confirmationCode: 'RES-2', status: 'CONFIRMED', className: 'Yoga' },
+      })
+      expect(err.message).toBe('La reserva cambió: ahora es Yoga sáb 12 de dic, 10:00 (RES-2). Revisa y vuelve a intentarlo.')
     })
   })
 
@@ -2302,6 +2348,27 @@ describe('Reservation Dashboard Service', () => {
         prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ status: 'CANCELLED' }))
 
         await expect(cancelReservation(VENUE_ID, 'res-1', STAFF_ID)).rejects.toThrow(BadRequestError)
+      })
+
+      // hz:ea4f509b:D2 (Codex r4 #1): el panel, el MCP o la página que todavía enseñan la reserva de antes de un cambio de clase.
+      it('🔴 una reserva que se cambió de clase → 409 RESERVATION_CHANGED con la de hoy, sin tocar nada', async () => {
+        prismaMock.reservation.findFirst
+          .mockResolvedValueOnce(createMockReservation({ id: 'res-1', status: 'CANCELLED', changedToReservationId: 'res-2' }))
+          .mockResolvedValueOnce({
+            id: 'res-3',
+            confirmationCode: 'RES-3',
+            status: 'CONFIRMED',
+            startsAt: new Date('2026-12-12T17:00:00Z'),
+            product: { name: 'Yoga' },
+            venue: { timezone: 'America/Mexico_City' },
+          } as any)
+        prismaMock.$queryRaw.mockResolvedValue([{ id: 'res-1' }, { id: 'res-2' }, { id: 'res-3' }] as any)
+
+        const err = await cancelReservation(VENUE_ID, 'res-1', STAFF_ID).catch(e => e)
+
+        expect(err).toBeInstanceOf(ConflictError)
+        expect(err).toMatchObject({ code: 'RESERVATION_CHANGED', details: { reservationId: 'res-3', confirmationCode: 'RES-3' } })
+        expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
       })
     })
 
@@ -3743,6 +3810,10 @@ describe('Reservation Dashboard Service', () => {
       /** Pases Ilimitados con los que se pagó (pasesDeLaReserva). */
       pases?: { customerId: string; creditPackPurchaseId: string; creditPackPurchase: { expiresAt: Date | null } }[]
       yaCambiada?: Record<string, any> | null
+      /** La cadena de cambios desde la reserva vista (la consulta recursiva); sin ella, sólo la vista. */
+      cadena?: string[]
+      /** La reserva de hoy (la última de la cadena), como la lee el 409. */
+      hoy?: Record<string, any>
     }
 
     let refund: jest.SpyInstance
@@ -3763,12 +3834,14 @@ describe('Reservation Dashboard Service', () => {
       }
       prismaMock.$queryRaw.mockImplementation((async (strings: TemplateStringsArray) => {
         const sql = Array.from(strings ?? []).join('?')
+        if (sql.includes('WITH RECURSIVE')) return (p.cadena ?? [reserva.id]).map(id => ({ id }))
         if (sql.includes('FROM "ClassSession"')) return [sesion]
         if (sql.includes('SUM("partySize")')) return [{ total: BigInt(p.ocupados ?? 0) }]
         if (sql.includes('FROM "Reservation"') && sql.includes('FOR UPDATE')) return [{ id: reserva.id }]
         return []
       }) as any)
-      prismaMock.reservation.findFirst.mockResolvedValue(reserva as any)
+      prismaMock.reservation.findFirst.mockImplementation((async ({ where }: any) =>
+        p.hoy && where?.id === p.hoy.id ? p.hoy : reserva) as any)
       prismaMock.aggregatorBooking.findFirst.mockResolvedValue(null)
       prismaMock.product.findFirst.mockResolvedValue({ layoutConfig: 'layout' in p ? p.layout : dado } as any)
       prismaMock.reservation.findMany.mockResolvedValue((p.lugaresTomados ?? []).map(spotIds => ({ spotIds })) as any)
@@ -3795,8 +3868,12 @@ describe('Reservation Dashboard Service', () => {
         .mockResolvedValue({ creditsUsed: 1, redeemed: true, balances: [] })
       jest.spyOn(emailService, 'sendReservationConfirmedEmail').mockResolvedValue(true)
       jest.spyOn(whatsappService, 'sendReservationConfirmationWhatsApp').mockResolvedValue(true)
+      jest.spyOn(emailService, 'sendReservationRescheduledEmail').mockResolvedValue(true)
+      jest.spyOn(whatsappService, 'sendReservationRescheduleWhatsApp').mockResolvedValue(true)
       return reserva
     }
+    /** La reserva de hoy como la lee el 409 (con su clase y la zona del negocio). */
+    const comoHoy = (r: Record<string, any>) => ({ ...r, product: { name: 'Reformer' }, venue: { timezone: 'America/Mexico_City' } })
 
     const cambiar = async (args: Record<string, unknown> = {}) => {
       const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
@@ -3904,7 +3981,7 @@ describe('Reservation Dashboard Service', () => {
       expect(err).toBeInstanceOf(BadRequestError)
       expect(err.message).toBe('Los creditos han expirado')
       expect(prismaMock.reservation.update).not.toHaveBeenCalled()
-      expect(emailService.sendReservationConfirmedEmail).not.toHaveBeenCalled()
+      expect(emailService.sendReservationRescheduledEmail).not.toHaveBeenCalled()
     })
 
     it('🔴 depósito pagado: pasa a la nueva y sale de la vieja, sin devolverlo ni cobrarlo otra vez', async () => {
@@ -3966,13 +4043,64 @@ describe('Reservation Dashboard Service', () => {
 
       expect(res).toMatchObject({ id: 'res-nueva', previousReservationId: 'res-class-1' })
       sinEscribir()
-      expect(emailService.sendReservationConfirmedEmail).not.toHaveBeenCalled()
+      expect(emailService.sendReservationRescheduledEmail).not.toHaveBeenCalled()
+      expect(whatsappService.sendReservationRescheduleWhatsApp).not.toHaveBeenCalled()
+    })
+
+    // Codex r4 #2: la respuesta se perdió, RECEPCIÓN la cambió después a otra clase, y la página repite su cambio original.
+    it('🔴 repetir un cambio cuando la nueva YA se cambió otra vez → 409 con la de hoy; no deshace el cambio posterior', async () => {
+      const yaCambiada = makeClassReservation({
+        id: 'res-nueva',
+        classSessionId: 'new-session',
+        spotIds: ['1-1', '2-0'],
+        status: 'CANCELLED',
+        changedToReservationId: 'res-hoy',
+      })
+      const hoy = comoHoy(makeClassReservation({ id: 'res-hoy', confirmationCode: 'RES-HOY1', classSessionId: 'clase-11' }))
+      preparar({
+        reserva: { status: 'CANCELLED', changedToReservationId: 'res-nueva' },
+        yaCambiada,
+        cadena: ['res-class-1', 'res-nueva', 'res-hoy'],
+        hoy,
+      })
+
+      const err = await fallo()
+
+      expect(err).toBeInstanceOf(ConflictError)
+      expect(err).toMatchObject({ code: 'RESERVATION_CHANGED', details: { reservationId: 'res-hoy', confirmationCode: 'RES-HOY1' } })
+      sinEscribir()
+    })
+
+    it('🔴 una reserva que alguien canceló (sin cambio) → 409 RESERVATION_CHANGED «ahora está cancelada», sin tocar nada', async () => {
+      preparar({ reserva: { status: 'CANCELLED' }, hoy: comoHoy(makeClassReservation({ status: 'CANCELLED' })) })
+
+      const err = await fallo()
+
+      expect(err).toMatchObject({ code: 'RESERVATION_CHANGED', details: { reservationId: 'res-class-1', status: 'CANCELLED' } })
+      expect(err.message).toBe('La reserva cambió: ahora está cancelada.')
+      sinEscribir()
+    })
+
+    // Codex r4 #5: el MCP confirmó la clase de las 9; alguien la movió a las 10 antes de que el cambio tomara su candado.
+    it('🔴 la clase cambió de hora entre la confirmación y el candado → 409 CLASS_TIME_CHANGED, sin tocar nada', async () => {
+      preparar()
+      const err = await fallo({ startsAtEsperado: new Date(newStart.getTime() - 3_600_000) })
+      expect(err).toMatchObject({ statusCode: 409, code: 'CLASS_TIME_CHANGED' })
+      sinEscribir()
+
+      preparar()
+      await expect(cambiar({ startsAtEsperado: newStart })).resolves.toMatchObject({ id: 'res-nueva' })
     })
 
     // Codex r3 #4: el lugar 2 y el lugar 5 de la misma clase no son el mismo cambio.
     it('🔴 repetir a la MISMA clase con OTROS lugares → 409 RESERVATION_CHANGED, no «listo»', async () => {
       const yaCambiada = makeClassReservation({ id: 'res-nueva', classSessionId: 'new-session', spotIds: ['1-1', '2-0'] })
-      preparar({ reserva: { status: 'CANCELLED', changedToReservationId: 'res-nueva' }, yaCambiada })
+      preparar({
+        reserva: { status: 'CANCELLED', changedToReservationId: 'res-nueva' },
+        yaCambiada,
+        cadena: ['res-class-1', 'res-nueva'],
+        hoy: comoHoy(yaCambiada),
+      })
 
       expect(await fallo({ newSpotIds: ['0-0', '2-2'] })).toMatchObject({
         code: 'RESERVATION_CHANGED',
@@ -3981,12 +4109,32 @@ describe('Reservation Dashboard Service', () => {
       // Los mismos lugares en otro orden, o sin pedir lugares, sí es repetir.
       await expect(cambiar({ newSpotIds: ['2-0', '1-1'] })).resolves.toMatchObject({ id: 'res-nueva' })
       await expect(cambiar({ newSpotIds: undefined })).resolves.toMatchObject({ id: 'res-nueva' })
+      // Codex r4 #4: el mismo lugar dos veces no es «el 2 y el 3».
+      expect(await fallo({ newSpotIds: ['1-1', '1-1'] })).toMatchObject({ code: 'RESERVATION_CHANGED' })
+      sinEscribir()
+    })
+
+    // Codex r4 #4: quedó sin lugares (la clase no tenía mapa) y la pestaña vieja elige el lugar 5: no es el mismo cambio.
+    it('🔴 eligió un lugar y la nueva quedó sin lugares → 409 RESERVATION_CHANGED, no «listo»', async () => {
+      const yaCambiada = makeClassReservation({ id: 'res-nueva', classSessionId: 'new-session', spotIds: [] })
+      preparar({
+        reserva: { status: 'CANCELLED', changedToReservationId: 'res-nueva' },
+        yaCambiada,
+        cadena: ['res-class-1', 'res-nueva'],
+        hoy: comoHoy(yaCambiada),
+      })
+      expect(await fallo({ newSpotIds: ['2-2'] })).toMatchObject({ code: 'RESERVATION_CHANGED' })
       sinEscribir()
     })
 
     it('🔴 ya se cambió a OTRA clase → 409 con la reserva nueva para abrirla', async () => {
       const yaCambiada = makeClassReservation({ id: 'res-otra', classSessionId: 'otra-clase' })
-      preparar({ reserva: { status: 'CANCELLED', changedToReservationId: 'res-otra' }, yaCambiada })
+      preparar({
+        reserva: { status: 'CANCELLED', changedToReservationId: 'res-otra' },
+        yaCambiada,
+        cadena: ['res-class-1', 'res-otra'],
+        hoy: comoHoy(yaCambiada),
+      })
 
       const err = await fallo()
 
@@ -4002,7 +4150,7 @@ describe('Reservation Dashboard Service', () => {
       sinEscribir()
     })
 
-    it.each(['CHECKED_IN', 'COMPLETED', 'NO_SHOW', 'CANCELLED'])('una reserva %s no se cambia', async status => {
+    it.each(['CHECKED_IN', 'COMPLETED', 'NO_SHOW'])('una reserva %s no se cambia', async status => {
       preparar({ reserva: { status } })
       const err = await fallo()
       expect(err).toBeInstanceOf(BadRequestError)
@@ -4184,23 +4332,60 @@ describe('Reservation Dashboard Service', () => {
       })
     })
 
-    it('le llega la confirmación de la nueva (correo y WhatsApp) con la liga NUEVA', async () => {
+    // Dirección del founder (7-dic): un aviso de CAMBIO, no una confirmación genérica, lo haga quien lo haga.
+    it('🔴 le llega el aviso de CAMBIO por correo y WhatsApp: de qué hora a cuál, con el código y la liga NUEVOS', async () => {
       preparar()
       await cambiar()
-      expect(emailService.sendReservationConfirmedEmail).toHaveBeenCalledWith(
+      const codigo = (prismaMock.reservation.create.mock.calls[0][0].data as any).confirmationCode
+      const liga = `/estudio?manage=${encodeURIComponent(fijo('secreto-nuevo'))}`
+      const hora = (d: Date) =>
+        new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Mexico_City' }).format(d)
+      expect(emailService.sendReservationRescheduledEmail).toHaveBeenCalledWith(
         'clienta@example.com',
-        expect.objectContaining({ venueSlug: 'estudio', cancelSecret: fijo('secreto-nuevo'), services: [{ name: 'Reformer' }] }),
+        expect.objectContaining({
+          venueName: 'Estudio',
+          serviceName: 'Reformer',
+          confirmationCode: codigo,
+          oldDateTime: expect.stringContaining(hora(oldStart)),
+          newDateTime: expect.stringContaining(hora(newStart)),
+          manageUrl: expect.stringContaining(liga),
+        }),
       )
-      expect(whatsappService.sendReservationConfirmationWhatsApp).toHaveBeenCalledWith(
+      expect(whatsappService.sendReservationRescheduleWhatsApp).toHaveBeenCalledWith(
         '+525551234567',
-        expect.objectContaining({ venueSlug: 'estudio', cancelSecret: fijo('secreto-nuevo') }),
+        expect.objectContaining({
+          venueName: 'Estudio',
+          time: hora(newStart),
+          message: expect.stringMatching(new RegExp(`Antes: Reformer .*${hora(oldStart)}.*${codigo}.*${liga.replace(/[?]/g, '\\?')}`)),
+        }),
       )
+      expect(emailService.sendReservationConfirmedEmail).not.toHaveBeenCalled()
+      expect(whatsappService.sendReservationConfirmationWhatsApp).not.toHaveBeenCalled()
     })
 
-    it('si el correo falla, el cambio sigue hecho', async () => {
+    it('una reserva PENDIENTE (el negocio confirma a mano) no recibe aviso: le llega al confirmarla, como al reservar', async () => {
+      preparar({ reserva: { status: 'PENDING' } })
+      await cambiar()
+      expect(emailService.sendReservationRescheduledEmail).not.toHaveBeenCalled()
+      expect(whatsappService.sendReservationRescheduleWhatsApp).not.toHaveBeenCalled()
+    })
+
+    it('si el correo falla, el cambio sigue hecho (y el WhatsApp sale igual)', async () => {
       preparar()
-      jest.spyOn(emailService, 'sendReservationConfirmedEmail').mockRejectedValue(new Error('resend caído'))
+      jest.spyOn(emailService, 'sendReservationRescheduledEmail').mockRejectedValue(new Error('resend caído'))
       await expect(cambiar()).resolves.toMatchObject({ id: 'res-nueva' })
+      expect(whatsappService.sendReservationRescheduleWhatsApp).toHaveBeenCalled()
+    })
+
+    // Codex r4 #4: ¿repetir es el MISMO cambio? Los lugares tienen que ser exactamente los mismos (en cualquier orden).
+    it('mismosLugares: sin elegir lugares es repetir; con lugares, sólo los mismos, contados', async () => {
+      const { mismosLugares } = await import('@/services/dashboard/reservation.dashboard.service')
+      expect(mismosLugares(undefined, ['2'])).toBe(true)
+      expect(mismosLugares([], ['2'])).toBe(true)
+      expect(mismosLugares(['3', '2'], ['2', '3'])).toBe(true)
+      expect(mismosLugares(['5'], [])).toBe(false)
+      expect(mismosLugares(['2', '2'], ['2', '3'])).toBe(false)
+      expect(mismosLugares(['2'], ['2', '3'])).toBe(false)
     })
 
     it('si otro proceso la cambió entre la lectura y la escritura → error, sin crear la nueva', async () => {

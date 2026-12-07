@@ -14,6 +14,7 @@ import {
   rescheduleAppointmentReservation,
   rescheduleClassReservation,
   cancelReservation,
+  reservaCambiada,
   confirmReservation,
   completeReservation,
   markNoShow,
@@ -461,7 +462,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
   // hz:ea4f509b:D2: cambiar de clase = cancelar y reservar en un paso (como el botón «Cambiar a otra clase» del panel).
   server.tool(
     'change_reservation_class',
-    'Change a CLASS reservation to another class (session) of the SAME service in a venue you can access, identified by confirmationCode. It cancels the old reservation and books a new one in ONE step: same customer and party size, the class credits it used come back in full and are used again on the new one (no late-cancel penalty), a paid deposit moves with it, and the customer gets the new confirmation (WhatsApp + email) with a NEW confirmation code and link. If the new class has no room, the seats are taken or the credits can no longer be used, NOTHING changes. With a seat map, pass spotIds (one per person) or it keeps the old seats when they are free there. TWO STEPS: first call WITHOUT confirmationToken — it WRITES NOTHING and returns what would change plus a confirmationToken valid for 10 minutes; show it to the operator and, only with their yes, call again with the same venueId, confirmationCode, classSessionId and spotIds plus that confirmationToken. Pass reservations (TotalPass/Wellhub) are refused. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS).',
+    'Change a CLASS reservation to another class (session) of the SAME service in a venue you can access, identified by confirmationCode. It cancels the old reservation and books a new one in ONE step: same customer and party size, the class credits it used come back in full and are used again on the new one (no late-cancel penalty), a paid deposit moves with it, and the customer gets a change notice (WhatsApp + email: old class → new class) with a NEW confirmation code and link. If the new class has no room, the seats are taken or the credits can no longer be used, NOTHING changes. If that reservation was already changed or cancelled by someone else, or the class moved to another time after the preview, NOTHING changes and you get RESERVATION_CHANGED (with the current reservation) or CLASS_TIME_CHANGED: look it up again. With a seat map, pass spotIds (one per person) or it keeps the old seats when they are free there. TWO STEPS: first call WITHOUT confirmationToken — it WRITES NOTHING and returns what would change plus a confirmationToken valid for 10 minutes; show it to the operator and, only with their yes, call again with the same venueId, confirmationCode, classSessionId and spotIds plus that confirmationToken. Pass reservations (TotalPass/Wellhub) are refused. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS).',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
@@ -511,7 +512,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             message:
               `Vas a cambiar la reserva ${confirmationCode} a la clase del ${nueva.startsAt.toISOString()}: se cancela la de ahora y se ` +
               'reserva la nueva en un solo paso, con las mismas personas; sus clases del paquete y su depósito pasan a la nueva sin multa, ' +
-              'y la clienta recibe la confirmación con un código nuevo. Si no cabe, no cambia nada. ' +
+              'y la clienta recibe el aviso del cambio con un código nuevo. Si no cabe, no cambia nada. ' +
               `Confirma con el operador y, sólo con su sí, vuelve a llamar con los mismos datos más este confirmationToken (vale ${CONFIRMATION_TTL / 60} minutos).`,
             confirmationToken: issueConfirmation(scope, 'change_reservation_class', binding),
             expiresInSeconds: CONFIRMATION_TTL,
@@ -534,6 +535,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           rescheduledBy: scope.staffId,
           audiencia: 'PERSONAL',
           procedencia: await mcpProvenance(scope),
+          // Codex r4 #5: la hora que vio el operador; si alguien mueve la clase antes del candado, no la cambia a otra hora.
+          startsAtEsperado: nueva.startsAt,
         })
         return text({
           ok: true,
@@ -570,10 +573,14 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const reservation = await prisma.reservation.findFirst({
         where: { ...where, confirmationCode },
-        select: { id: true, venueId: true, status: true },
+        select: { id: true, venueId: true, status: true, changedToReservationId: true },
       })
       if (!reservation) {
         return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
+      }
+      // hz:ea4f509b:D2 (Codex r4 #1): el código es de la reserva de antes de un cambio de clase: se dice cuál es la de hoy.
+      if (reservation.changedToReservationId) {
+        return text(reservationToolError(await reservaCambiada(reservation.venueId, reservation.id)))
       }
       if (reservation.status === 'CANCELLED') {
         return text({ ok: false, error: 'Esa reservación ya está cancelada.' })
@@ -599,7 +606,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         })
         return text({ ok: true, reservation: updated })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        return text(reservationToolError(err))
       }
     },
   )

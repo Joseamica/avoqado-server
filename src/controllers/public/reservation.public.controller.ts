@@ -2089,23 +2089,19 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
         throw new BadRequestError('classSessionId es requerido')
       }
       const pedidos = Array.isArray(spotIds) ? spotIds : undefined
-      // La liga vieja ya abre la reserva vigente. Repetir el mismo cambio tras perder la respuesta la encuentra en esa clase: listo, sin
-      // otro cambio ni «ya no se puede cambiar».
-      const repetido =
-        reservation.abiertaConLigaDe !== null &&
-        reservation.classSessionId === classSessionId &&
-        reservationService.mismosLugares(pedidos, reservation.spotIds)
-      if (!repetido) assertCanReschedule(reservation, settings)
-      const nueva = repetido
-        ? reservation
-        : await reservationService.rescheduleClassReservation({
-            venueId: reservation.venueId,
-            reservationId: reservation.id,
-            newClassSessionId: classSessionId,
-            newSpotIds: pedidos,
-            rescheduledBy: 'CUSTOMER',
-            reason: req.body?.reason,
-          })
+      // Dirección del founder (7-dic): el cambio se pide sobre la reserva que la página VIO. Si ya no es la de hoy, el servicio decide:
+      // repetir el mismo cambio tras perder la respuesta es «listo»; cualquier otra cosa, 409 RESERVATION_CHANGED con la de hoy. Las
+      // reglas del negocio (ventana, permitir cambios) sólo se piden a un cambio nuevo sobre la de hoy; una cancelada la contesta el 409.
+      const vistaId = await reservationService.reservaVista(reservation, req.body?.expectedConfirmationCode)
+      if (vistaId === reservation.id && reservation.status !== 'CANCELLED') assertCanReschedule(reservation, settings)
+      const nueva = await reservationService.rescheduleClassReservation({
+        venueId: reservation.venueId,
+        reservationId: vistaId,
+        newClassSessionId: classSessionId,
+        newSpotIds: pedidos,
+        rescheduledBy: 'CUSTOMER',
+        reason: req.body?.reason,
+      })
       return res.json({
         confirmationCode: nueva.confirmationCode,
         cancelSecret: nueva.cancelSecret,
@@ -2167,6 +2163,21 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
   try {
     const { venueSlug, cancelSecret } = req.params
     const reservation = await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret)
+    // hz:ea4f509b:D2 (Codex r4 #1): se cancela la reserva que la página VIO. La página de antes de un cambio de clase (liga vieja, sin el
+    // código de la de hoy) recibe 409 con la de hoy y no cancela la nueva.
+    const vistaId = await reservationService.reservaVista(reservation, req.body?.expectedConfirmationCode)
+    if (vistaId !== reservation.id) throw await reservationService.reservaCambiada(reservation.venueId, vistaId)
+    // Repetir la cancelación tras perder la respuesta: ya está cancelada; «listo», sin cancelar otra vez ni mandar otro correo.
+    if (reservation.status === 'CANCELLED') {
+      return res.json({
+        confirmationCode: reservation.confirmationCode,
+        status: reservation.status,
+        cancelledAt: reservation.cancelledAt,
+        depositStatus: reservation.depositStatus,
+        creditsRefunded: 0,
+        refundPolicy: null,
+      })
+    }
 
     // Enforcement boundary — SAME helper that powers `cancellation.allowed` in the
     // GET response, so the UI never offers a cancel we reject here (and vice versa).

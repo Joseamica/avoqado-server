@@ -13,6 +13,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 function reservation(assignedStaffId: string | null) {
   return {
     id: 'reservation-1',
+    status: 'CHECKED_IN',
     productId: 'product-1',
     productIds: [],
     partySize: 1,
@@ -71,6 +72,15 @@ describe('createOrderFromReservation staff prefill', () => {
     expect(prismaMock.order.create.mock.calls[0][0].data).not.toHaveProperty('servedById')
   })
 
+  // hz:ea4f509b:D2 (Codex r4 #3): la llegada se deshizo y la reserva se cambió de clase (o se canceló) antes de que se abriera su cuenta:
+  // la cuenta no nace en el folio viejo. Sólo una reserva que sigue LLEGADA abre cuenta.
+  it.each(['CANCELLED', 'CONFIRMED', 'NO_SHOW'])('una reserva %s ya no abre cuenta', async status => {
+    prismaMock.reservation.findFirst.mockResolvedValue({ ...reservation(null), status } as any)
+
+    await expect(createOrderFromReservation(prismaMock, { reservationId: 'reservation-1', venueId: 'venue-1' })).resolves.toBeNull()
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+
   it('keeps the idempotent existing-order branch read-only', async () => {
     prismaMock.order.findFirst.mockResolvedValue({ id: 'order-existing' } as any)
 
@@ -125,6 +135,7 @@ describe('🔴 el REPORTE no puede contradecir a la orden', () => {
     prismaMock.orderItem.create.mockResolvedValue({ id: 'item-1' } as any)
     prismaMock.reservation.findFirst.mockResolvedValue({
       id: 'reservation-1',
+      status: 'CHECKED_IN',
       productId: 'product-1',
       productIds: [],
       // Una familia de 3: el cobro multiplica el esmalte por los 3 asientos.
@@ -191,6 +202,7 @@ describe('🔴 el precio de catálogo es FINAL: el IVA no se suma encima', () =>
     prismaMock.orderItem.create.mockResolvedValue({ id: 'item-1' } as any)
     prismaMock.reservation.findFirst.mockResolvedValue({
       id: 'reservation-1',
+      status: 'CHECKED_IN',
       productId: 'product-1',
       productIds: [],
       partySize: 1,
@@ -233,6 +245,7 @@ describe('🔴 el precio de catálogo es FINAL: el IVA no se suma encima', () =>
   it('con modificadores y varios asientos, el cliente paga la suma de los precios de lista', async () => {
     prismaMock.reservation.findFirst.mockResolvedValue({
       id: 'reservation-1',
+      status: 'CHECKED_IN',
       productId: 'product-1',
       productIds: [],
       partySize: 3,

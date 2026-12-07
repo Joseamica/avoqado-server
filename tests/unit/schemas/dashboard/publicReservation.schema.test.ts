@@ -1,4 +1,4 @@
-import { publicCreateReservationBodySchema } from '@/schemas/dashboard/reservation.schema'
+import { cancelBodySchema, publicCreateReservationBodySchema, publicRescheduleBodySchema } from '@/schemas/dashboard/reservation.schema'
 
 describe('public reservation return URL wire contract', () => {
   const validAppointment = {
@@ -40,5 +40,26 @@ describe('importes que la clienta vio (D1)', () => {
   it('acepta $20,000,000 a pagar en la cita y rechaza un negativo', () => {
     expect(publicCreateReservationBodySchema.safeParse({ ...cita, aPagarEnLaCitaEsperado: 20_000_000 }).success).toBe(true)
     expect(publicCreateReservationBodySchema.safeParse({ ...cita, aPagarEnLaCitaEsperado: -1 }).success).toBe(false)
+  })
+})
+
+// hz:ea4f509b:D2 (QA en navegador, 7-dic): la página manda el código de la reserva que tiene en pantalla. Si el validador lo tira, el
+// SERVIDOR cree que es una página vieja y contesta 409 «tu reserva cambió» para siempre, aunque la página ya muestre la vigente.
+describe('código de la reserva que la página VIO (expectedConfirmationCode)', () => {
+  it('cancelar lo conserva', () => {
+    expect(cancelBodySchema.parse({ reason: 'x', expectedConfirmationCode: 'RES-A348AR' })).toEqual({
+      reason: 'x',
+      expectedConfirmationCode: 'RES-A348AR',
+    })
+  })
+  it('cambiar de clase lo conserva', () => {
+    expect(publicRescheduleBodySchema.parse({ classSessionId: 'c1', expectedConfirmationCode: 'RES-A348AR' })).toEqual(
+      expect.objectContaining({ expectedConfirmationCode: 'RES-A348AR' }),
+    )
+  })
+  it('una página vieja que no lo manda sigue pasando, y uno vacío o enorme se rechaza', () => {
+    expect(cancelBodySchema.safeParse({}).success).toBe(true)
+    expect(cancelBodySchema.safeParse({ expectedConfirmationCode: '' }).success).toBe(false)
+    expect(publicRescheduleBodySchema.safeParse({ classSessionId: 'c1', expectedConfirmationCode: 'x'.repeat(65) }).success).toBe(false)
   })
 })

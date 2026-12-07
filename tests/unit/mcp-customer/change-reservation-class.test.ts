@@ -3,6 +3,8 @@ import type { McpScope } from '../../../src/mcp/scope'
 
 // hz:ea4f509b:D2: change_reservation_class = el «Cambiar a otra clase» del panel, en dos pasos (vista previa y confirmación).
 const mockChange = jest.fn()
+const mockCancel = jest.fn()
+const mockCambiada = jest.fn()
 const mockFindFirst = jest.fn()
 const mockClassFindFirst = jest.fn()
 const mockAudit = jest.fn()
@@ -10,6 +12,8 @@ const mockProvenance = jest.fn()
 
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   rescheduleClassReservation: (...a: unknown[]) => mockChange(...a),
+  cancelReservation: (...a: unknown[]) => mockCancel(...a),
+  reservaCambiada: (...a: unknown[]) => mockCambiada(...a),
 }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -83,6 +87,8 @@ describe('change_reservation_class', () => {
       rescheduledBy: 's1',
       audiencia: 'PERSONAL',
       procedencia: { source: 'customer-mcp', mcpClientId: 'app-1' },
+      // Codex r4 #5: la hora que vio el operador; si la clase se mueve antes del candado, el servicio no cambia nada.
+      startsAtEsperado: new Date('2026-12-10T19:00:00Z'),
     })
     expect(r).toMatchObject({
       ok: true,
@@ -124,5 +130,40 @@ describe('change_reservation_class', () => {
     const vista = await llamar({ classSessionId: 'new' })
     const r = await llamar({ classSessionId: 'new', confirmationToken: vista.confirmationToken })
     expect(r).toMatchObject({ ok: false, code: 'CLASS_FULL', details: { available: 0 } })
+  })
+})
+
+// hz:ea4f509b:D2 (Codex r4 #1): el operador pide cancelar con el código de la reserva de ANTES de un cambio de clase.
+describe('cancel_reservation de una reserva que se cambió de clase', () => {
+  const cancelar = async (args: Record<string, unknown>) =>
+    JSON.parse((await handlers.get('cancel_reservation')!({ venueId: 'v1', confirmationCode: 'RES-1', ...args }, {})).content[0].text)
+
+  it('→ RESERVATION_CHANGED con la de hoy, ni vista previa ni cancelación', async () => {
+    const { ConflictError } = jest.requireActual('@/errors/AppError')
+    mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CANCELLED', changedToReservationId: 'r2' })
+    mockCambiada.mockResolvedValue(
+      new ConflictError(
+        'La reserva cambió: ahora es Reformer jue 10 de dic, 13:00 (RES-2). Revisa y vuelve a intentarlo.',
+        'RESERVATION_CHANGED',
+        {
+          reservationId: 'r2',
+          confirmationCode: 'RES-2',
+        },
+      ),
+    )
+
+    for (const confirm of [undefined, true]) {
+      const r = await cancelar({ confirm })
+      expect(r).toMatchObject({ ok: false, code: 'RESERVATION_CHANGED', details: { confirmationCode: 'RES-2' } })
+    }
+    expect(mockCambiada).toHaveBeenCalledWith('v1', 'r1')
+    expect(mockCancel).not.toHaveBeenCalled()
+  })
+
+  it('el error del servicio llega con su código', async () => {
+    const { ConflictError } = jest.requireActual('@/errors/AppError')
+    mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CONFIRMED', changedToReservationId: null })
+    mockCancel.mockRejectedValue(new ConflictError('La reserva cambió: ahora está cancelada.', 'RESERVATION_CHANGED'))
+    expect(await cancelar({ confirm: true })).toMatchObject({ ok: false, code: 'RESERVATION_CHANGED' })
   })
 })

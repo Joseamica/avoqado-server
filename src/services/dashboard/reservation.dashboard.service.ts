@@ -6,7 +6,7 @@ import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
 import { getReservationSettings, isStaffAware, type ReservationConfig } from './reservationSettings.service'
 import { countAppointmentOccupancy, effectiveAppointmentPacing } from './reservationAvailability.service'
-import { sendReservationConfirmationWhatsApp, sendReservationRescheduleWhatsApp } from '../whatsapp.service'
+import { sendReservationRescheduleWhatsApp } from '../whatsapp.service'
 import emailService from '../email.service'
 import { getProvider } from '../payments/provider-registry'
 import { checkExternalBusyBlock } from '../reservation/external-busy-block.service'
@@ -970,21 +970,87 @@ export async function getReservationByCancelSecret(venueId: string, cancelSecret
     include,
   })
   if (!abierta) throw new NotFoundError('Reservacion no encontrada')
-  let reservation = abierta
   // hz:ea4f509b:D2: la liga de una reserva que se cambió de clase abre la reserva VIGENTE (la vieja quedó cancelada apuntándole, y la
   // nueva pudo cambiarse otra vez). Así la liga del correo viejo y la página de reservas ya publicada siguen en su reserva de hoy.
-  const ligaDe = reservation.changedToReservationId ? reservation.confirmationCode : null
-  // ponytail: tope de 20 cambios seguidos de la misma reserva; nadie cambia de clase más veces que eso.
-  for (let saltos = 0; reservation.changedToReservationId && saltos < 20; saltos++) {
-    const siguiente: typeof reservation | null = await prisma.reservation.findFirst({
-      where: { id: reservation.changedToReservationId, venueId: reservation.venueId },
-      include,
-    })
-    if (!siguiente) break
-    reservation = siguiente
+  let reservation = abierta
+  if (abierta.changedToReservationId) {
+    const cadena = await cadenaDeCambios(prisma, abierta.venueId, abierta.id)
+    reservation =
+      (await prisma.reservation.findFirst({ where: { id: cadena[cadena.length - 1], venueId: abierta.venueId }, include })) ?? abierta
   }
-  /** Código de la reserva cuya liga se abrió, si fue una que se cambió de clase; null si es la liga de esta misma. */
-  return Object.assign(reservation, { abiertaConLigaDe: ligaDe })
+  return Object.assign(reservation, {
+    /** Código de la reserva cuya liga se abrió, si fue una que se cambió de clase; null si es la liga de esta misma. */
+    abiertaConLigaDe: abierta.changedToReservationId ? abierta.confirmationCode : null,
+    /** La reserva dueña de la liga (la que vio quien la abrió con una página sin `expectedConfirmationCode`). */
+    idDeLaLiga: abierta.id,
+  })
+}
+
+/**
+ * hz:ea4f509b:D2: la cadena de cambios de clase que sale de una reserva, en orden: [ella, la que la reemplazó, …, la de hoy]. Una sola
+ * consulta y sin tope práctico (Codex r4 #7): cada cambio apunta a una reserva recién creada, así que no hay ciclos; el límite de 1,000
+ * sólo protege de un dato roto.
+ */
+async function cadenaDeCambios(db: Pick<Prisma.TransactionClient, '$queryRaw'>, venueId: string, desdeId: string): Promise<string[]> {
+  const filas = await db.$queryRaw<{ id: string }[]>`
+    WITH RECURSIVE cadena AS (
+      SELECT id, "changedToReservationId", 0 AS n FROM "Reservation" WHERE id = ${desdeId} AND "venueId" = ${venueId}
+      UNION ALL
+      SELECT r.id, r."changedToReservationId", c.n + 1
+      FROM "Reservation" r JOIN cadena c ON r.id = c."changedToReservationId"
+      WHERE r."venueId" = ${venueId} AND c.n < 1000
+    )
+    SELECT id FROM cadena ORDER BY n`
+  return filas.length > 0 ? filas.map(f => f.id) : [desdeId]
+}
+
+/**
+ * hz:ea4f509b:D2 (dirección del founder, 7-dic: «avisar que cambió», como el `version` de Square): la reserva que alguien VIO ya no es la
+ * de hoy (se cambió de clase o se canceló). Se contesta 409 con la de hoy para que la pantalla la vuelva a leer; no se toca nada.
+ */
+export async function reservaCambiada(venueId: string, vistaId: string, db: Prisma.TransactionClient = prisma): Promise<ConflictError> {
+  const cadena = await cadenaDeCambios(db, venueId, vistaId)
+  const hoy = await db.reservation.findFirst({
+    where: { id: cadena[cadena.length - 1], venueId },
+    select: {
+      id: true,
+      confirmationCode: true,
+      status: true,
+      startsAt: true,
+      product: { select: { name: true } },
+      venue: { select: { timezone: true } },
+    },
+  })
+  if (!hoy) return new ConflictError('La reserva cambió. Revisa y vuelve a intentarlo.', 'RESERVATION_CHANGED')
+  const className = hoy.product?.name ?? null
+  const cuando = formatInTimeZone(hoy.startsAt, hoy.venue?.timezone || 'America/Mexico_City', "EEE d 'de' MMM, HH:mm", { locale: esLocale })
+  const ahora =
+    hoy.status === 'CANCELLED'
+      ? 'La reserva cambió: ahora está cancelada.'
+      : `La reserva cambió: ahora es ${className ?? 'otra clase'} ${cuando} (${hoy.confirmationCode}). Revisa y vuelve a intentarlo.`
+  return new ConflictError(ahora, 'RESERVATION_CHANGED', {
+    reservationId: hoy.id,
+    confirmationCode: hoy.confirmationCode,
+    status: hoy.status,
+    startsAt: hoy.startsAt,
+    className,
+  })
+}
+
+/**
+ * hz:ea4f509b:D2: la reserva que vio quien abrió una liga. La página manda el código que tenía en pantalla (`expectedConfirmationCode`);
+ * una página vieja no lo manda y cuenta la reserva dueña de la liga, nunca la vigente: así una pantalla que enseña la clase de las 9 no
+ * cancela ni cambia la de las 10 que puso RECEPCIÓN. Un código que no es de la cadena de esa liga no se usa: 409 con la de hoy.
+ */
+export async function reservaVista(liga: { venueId: string; idDeLaLiga: string }, codigoVisto: unknown): Promise<string> {
+  if (typeof codigoVisto !== 'string' || codigoVisto.length === 0) return liga.idDeLaLiga
+  const cadena = await cadenaDeCambios(prisma, liga.venueId, liga.idDeLaLiga)
+  const vista = await prisma.reservation.findFirst({
+    where: { venueId: liga.venueId, confirmationCode: codigoVisto, id: { in: cadena } },
+    select: { id: true },
+  })
+  if (!vista) throw await reservaCambiada(liga.venueId, liga.idDeLaLiga)
+  return vista.id
 }
 
 // ---- Stats ----
@@ -1037,6 +1103,8 @@ async function transitionReservation(
     where: { id: reservationId, venueId },
   })
   if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+  // hz:ea4f509b:D2 (Codex r4 #1): quien la ve todavía enseña la reserva de antes de un cambio de clase.
+  if (reservation.changedToReservationId) throw await reservaCambiada(venueId, reservationId)
 
   validateTransition(reservation.status, targetStatus)
 
@@ -2663,6 +2731,8 @@ export async function rescheduleClassReservation(args: {
   audiencia?: Audiencia
   /** De dónde vino (el MCP manda su `source` y su app): va en la MISMA entrada de bitácora, que es una sola. */
   procedencia?: Record<string, string>
+  /** La hora de la clase nueva que vio quien confirmó (el MCP): si cambió antes del candado, no se mueve a otra hora (Codex r4 #5). */
+  startsAtEsperado?: Date
 }) {
   const { venueId, reservationId, newClassSessionId, rescheduledBy, reason, audiencia } = args
   const requestedSpotIds = args.newSpotIds ?? []
@@ -2674,6 +2744,9 @@ export async function rescheduleClassReservation(args: {
       // Candados en el orden del alta y de la cancelación de una clase: primero la clase, luego la reserva. Dos cambios de la misma
       // reserva se forman en la fila y el segundo ve al primero.
       const newSession = await lockClassSession(tx, venueId, newClassSessionId, 'La nueva sesion no existe')
+      if (args.startsAtEsperado && newSession.startsAt.getTime() !== args.startsAtEsperado.getTime()) {
+        throw new ConflictError('La clase cambió de hora: revisa el horario y vuelve a intentarlo.', 'CLASS_TIME_CHANGED')
+      }
       await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
       const reservation = await tx.reservation.findFirst({ where: { id: reservationId, venueId } })
       if (!reservation) throw new NotFoundError('Reservacion no encontrada')
@@ -2681,18 +2754,21 @@ export async function rescheduleClassReservation(args: {
         throw new BadRequestError('Solo puedes cambiar de clase una reserva de clase')
       }
 
+      // hz:ea4f509b:D2 (dirección del founder, 7-dic): `reservationId` es la reserva que la persona VIO. Si ya se cambió, sólo es
+      // «listo» repetir EL MISMO cambio y con su nueva todavía viva (la respuesta se perdió); cualquier otra cosa → 409 con la de hoy,
+      // sin tocar nada: una pantalla vieja nunca deshace un cambio posterior (Codex r4 #2).
       if (reservation.changedToReservationId) {
         const yaHecha = await tx.reservation.findUniqueOrThrow({
           where: { id: reservation.changedToReservationId },
           include: RESERVATION_INCLUDE,
         })
-        if (yaHecha.classSessionId === newClassSessionId && mismosLugares(args.newSpotIds, yaHecha.spotIds)) {
+        const viva = (yaHecha.status === 'CONFIRMED' || yaHecha.status === 'PENDING') && !yaHecha.changedToReservationId
+        if (viva && yaHecha.classSessionId === newClassSessionId && mismosLugares(args.newSpotIds, yaHecha.spotIds)) {
           return { nueva: yaHecha, vieja: reservation, repetido: true }
         }
-        throw new ConflictError('Esta reserva ya se cambió a otra clase: abre la reserva nueva.', 'RESERVATION_CHANGED', {
-          reservationId: yaHecha.id,
-        })
+        throw await reservaCambiada(venueId, reservationId, tx)
       }
+      if (reservation.status === 'CANCELLED') throw await reservaCambiada(venueId, reservationId, tx)
       if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
         throw new BadRequestError(`No puedes cambiar de clase una reserva ${reservation.status}`)
       }
@@ -2976,23 +3052,29 @@ export async function rescheduleClassReservation(args: {
     logger.info(
       `🔄 [CLASS CHANGE] ${vieja.confirmationCode} → ${nueva.confirmationCode} (${vieja.classSessionId} → ${newClassSessionId}) by=${rescheduledBy}`,
     )
-    await confirmarClaseNueva(venueId, nueva)
+    await avisarCambioDeClase(venueId, vieja, nueva)
   }
   return Object.assign(nueva, { previousReservationId: vieja.id })
 }
 
 /**
- * ¿Repetir este cambio es el MISMO cambio? Sin lugares pedidos, sí; con lugares, sólo si son los que quedaron (Codex r3 #4: el 2 y el 5
- * no son el mismo cambio). Si quedaron sin lugares (el mapa estaba apagado y los pedidos no se guardaron), también.
+ * ¿Repetir este cambio es el MISMO cambio? Sin lugares pedidos, sí; con lugares, sólo si son exactamente los que quedaron (Codex r3 #4:
+ * el 2 y el 5 no son el mismo cambio).
  */
 export function mismosLugares(pedidos: string[] | undefined, guardados: string[]): boolean {
-  if (!pedidos?.length || guardados.length === 0) return true
-  return pedidos.length === guardados.length && pedidos.every(id => guardados.includes(id))
+  if (!pedidos?.length) return true
+  // Codex r4 #4: los mismos lugares, contados (el 2 dos veces no es «el 2 y el 3»); quedar sin lugares no es el lugar 5.
+  return JSON.stringify([...pedidos].sort()) === JSON.stringify([...guardados].sort())
 }
 
-/** La confirmación de la reserva nueva de un cambio de clase, con SU liga. Si falla, el cambio sigue hecho. */
-async function confirmarClaseNueva(
+/**
+ * hz:ea4f509b:D2 (founder, 7-dic): a la clienta le llega un aviso de CAMBIO, por correo y por WhatsApp, lo haga quien lo haga: de qué
+ * clase y hora a cuál, con el código y la liga NUEVOS (la vieja queda cancelada). Una reserva PENDIENTE (el negocio confirma a mano) no
+ * recibe nada, como al reservar: le llega al confirmarla. Si un aviso falla, el cambio sigue hecho.
+ */
+async function avisarCambioDeClase(
   venueId: string,
+  vieja: { startsAt: Date },
   nueva: {
     status: ReservationStatus
     startsAt: Date
@@ -3001,8 +3083,6 @@ async function confirmarClaseNueva(
     guestName: string | null
     guestPhone: string | null
     guestEmail: string | null
-    depositAmount: Prisma.Decimal | null
-    depositStatus: string | null
     product?: { name: string } | null
     customer?: { email: string | null; phone: string | null } | null
   },
@@ -3013,42 +3093,40 @@ async function confirmarClaseNueva(
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { name: true, slug: true, timezone: true } })
   if (!venue) return
   const tz = venue.timezone || 'America/Mexico_City'
-  const fecha = formatInTimeZone(nueva.startsAt, tz, "EEEE d 'de' MMMM 'de' yyyy", { locale: esLocale })
-  const dateLong = fecha.charAt(0).toUpperCase() + fecha.slice(1)
-  const time = formatInTimeZone(nueva.startsAt, tz, 'HH:mm')
+  const clase = nueva.product?.name ?? 'Clase'
+  const largo = (d: Date) => formatInTimeZone(d, tz, "EEEE d 'de' MMMM 'de' yyyy, HH:mm", { locale: esLocale })
+  const corto = (d: Date) => formatInTimeZone(d, tz, "EEE d 'de' MMM, HH:mm", { locale: esLocale })
+  const fecha = formatInTimeZone(nueva.startsAt, tz, "EEEE d 'de' MMMM", { locale: esLocale })
+  const manageUrl = `${process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'}/${venue.slug}?manage=${encodeURIComponent(nueva.cancelSecret)}`
   const customerName = nueva.guestName ?? 'Cliente'
-  const deposito = nueva.depositAmount ? Number(nueva.depositAmount) : null
   if (email) {
     try {
-      await emailService.sendReservationConfirmedEmail(email, {
+      await emailService.sendReservationRescheduledEmail(email, {
         customerName,
         venueName: venue.name,
-        venueSlug: venue.slug,
+        serviceName: clase,
+        oldDateTime: largo(vieja.startsAt),
+        newDateTime: largo(nueva.startsAt),
         confirmationCode: nueva.confirmationCode,
-        cancelSecret: nueva.cancelSecret,
-        dateLong,
-        time,
-        services: [{ name: nueva.product?.name ?? 'Clase' }],
-        depositPaidMxn: nueva.depositStatus === 'PAID' ? deposito : null,
-        owedAtVenueMxn: !nueva.depositStatus ? deposito : null,
+        manageUrl,
       })
     } catch (err) {
-      logger.warn(`[CLASS CHANGE] Confirmation email failed for ${nueva.confirmationCode}: ${(err as Error).message}`)
+      logger.warn(`[CLASS CHANGE] Change email failed for ${nueva.confirmationCode}: ${(err as Error).message}`)
     }
   }
   if (phone) {
     try {
-      await sendReservationConfirmationWhatsApp(phone, {
+      // Plantilla aprobada `reservation_reschedule` ({{3}} fecha, {{4}} hora, {{5}} texto libre): lo de antes, el código y la liga van
+      // en {{5}} mientras Meta no apruebe una plantilla propia del cambio de clase.
+      await sendReservationRescheduleWhatsApp(phone, {
         customerName,
         venueName: venue.name,
-        date: dateLong,
-        time,
-        extras: '',
-        venueSlug: venue.slug,
-        cancelSecret: nueva.cancelSecret,
+        date: fecha.charAt(0).toUpperCase() + fecha.slice(1),
+        time: formatInTimeZone(nueva.startsAt, tz, 'HH:mm'),
+        message: `Antes: ${clase} ${corto(vieja.startsAt)}. Código nuevo: ${nueva.confirmationCode}. Tu reserva: ${manageUrl}`,
       })
     } catch (err) {
-      logger.warn(`[CLASS CHANGE] Confirmation WhatsApp failed for ${nueva.confirmationCode}: ${(err as Error).message}`)
+      logger.warn(`[CLASS CHANGE] Change WhatsApp failed for ${nueva.confirmationCode}: ${(err as Error).message}`)
     }
   }
 }
