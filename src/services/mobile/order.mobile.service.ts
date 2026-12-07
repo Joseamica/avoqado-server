@@ -3756,16 +3756,9 @@ export async function applyOrderDiscountInTransaction(
     if (quedaCents <= 0) throw new BadRequestError('La cuenta ya no tiene nada por descontar')
     const brutoCents = manual.type === 'PERCENTAGE' ? porcentajeEnCentavos(subtotalCents, value) : Math.min(aCentavos(value), subtotalCents)
     const amountCents = Math.min(brutoCents, quedaCents)
-    // hz:e0b12f00:D1 (founder, 6-nov), igual que el manual de la TPV: un % o fijo que deja en $0 lo que queda de los productos es una
-    // cortesía (con ESTE importe, en centavos; la propina y el cargo por servicio no cuentan). Sin el permiso de cortesía, 403: la ruta
-    // pide el PIN y repite; la cola lo deja en cuarentena (sin red no hay PIN). `aprobacion.porPin` = el gerente de ESE regalo.
-    const regala = amountCents >= quedaCents
-    if (regala && !puedeRegalar) throw new RegaloSinPermisoError()
-
     const aplicoManual = staffId
       ? ((await tx.staffVenue.findFirst({ where: { venueId, staffId, active: true }, select: { id: true } }))?.id ?? null)
       : null
-    const autorizo = regala ? (aprobacion?.porPin ?? aplicoManual) : null
 
     await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
     const fila = await tx.orderDiscount.create({
@@ -3778,12 +3771,21 @@ export async function applyOrderDiscountInTransaction(
         isManual: true,
         reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: true, tope: null })),
         appliedById: aplicoManual,
-        ...(autorizo ? { authorizedById: autorizo } : {}),
         ...motivo,
       },
       select: { id: true, name: true, amount: true, authorizedById: true, reason: true },
     })
     const totalesManual = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
+    // hz:e0b12f00:D1 (founder, 6-nov), igual que el manual de la TPV: un % o fijo que deja en $0 lo que queda de los productos es una
+    // cortesía (la propina y el cargo por servicio no cuentan). Sin el permiso de cortesía, 403: la ruta pide el PIN y repite; la cola lo
+    // deja en cuarentena (sin red no hay PIN). `aprobacion.porPin` = el gerente de ESE regalo.
+    // 🔴 D1 (hz:6d7988af, dirección A, Codex r2 #4): se decide con el recálculo REAL, aquí dentro: ¿quedó en $0 la mercancía? Un % se
+    // re-deriva sin la pieza que regaló un premio y otro % (el cupón de la TPV) puede subir: cuenta el resultado, no una predicción. Si
+    // regala sin el permiso, el 403 deshace la transacción entera (la fila y el recálculo).
+    const regala = aCentavos(totalesManual.subtotal) - aCentavos(totalesManual.discountAmount) <= 0
+    if (regala && !puedeRegalar) throw new RegaloSinPermisoError()
+    const autorizo = regala ? (aprobacion?.porPin ?? aplicoManual) : null
+    if (autorizo) await tx.orderDiscount.update({ where: { id: fila.id }, data: { authorizedById: autorizo } })
     // El importe que quedó tras el recálculo (un % se re-deriva): es el que contesta la misma llave después.
     const final = await tx.orderDiscount.findFirst({ where: { id: fila.id, orderId }, select: { amount: true } })
     const amountFinal = final?.amount ?? fila.amount
@@ -3792,7 +3794,7 @@ export async function applyOrderDiscountInTransaction(
       name: fila.name,
       amount: Number(amountFinal),
     })
-    return { row: { ...fila, amount: amountFinal }, totals: totalesManual, repetida: false as const }
+    return { row: { ...fila, amount: amountFinal, authorizedById: autorizo }, totals: totalesManual, repetida: false as const }
   }
 
   const discount = await tx.discount.findFirst({ where: { id: discountId, venueId } })

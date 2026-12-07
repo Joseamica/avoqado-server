@@ -7,9 +7,11 @@ import {
   canjearPremioEnTx,
   premiosEnLaCuentaEnTx,
   redeemStampReward,
+  vistaPreviaDelCanje,
   vistaPreviaDelCanjeEnTx,
 } from '../../../../src/services/wallet/redeemStampReward.service'
 import { prismaMock } from '../../../__helpers__/setup'
+import { nuevoRepartoDeCuenta, nuevoRepartoDirigido } from '../../../../src/services/shared/repartoDescuento'
 
 // 🔴 Crear la fila del descuento NO baja la cuenta: los totales de la orden son
 // campos calculados. Se mockea el recálculo para poder exigir que se invoque.
@@ -92,6 +94,23 @@ describe('redeemStampReward', () => {
       expect.objectContaining({ where: expect.objectContaining({ id: 'rw1', status: 'PENDING', updatedAt: PREMIO_MONTO.updatedAt }) }),
     )
     expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
+  })
+
+  // D1 (Codex r3 #7): entre la lectura de las guardas y el simulacro, una devolución cancela el premio y una compra lo reactiva con el
+  // mismo id. La vista previa enseñaba la pieza y la baja nuevas con el nombre y la versión viejos, y confirmar daba «el premio cambió».
+  it('Codex r3 #7: la vista previa devuelve la versión del premio que leyó su simulacro, la misma de su pieza y su baja', async () => {
+    const nueva = { ...PREMIO_MONTO, rewardValue: 60, rewardLabel: '$60 de descuento', updatedAt: new Date('2026-10-21T18:05:00.000Z') }
+    prismaMock.stampReward.findFirst.mockResolvedValueOnce(PREMIO_MONTO as any).mockResolvedValue(nueva as any)
+    ;(recalculateOrderTotals as jest.Mock).mockResolvedValueOnce({ subtotal: 250, discountAmount: 60, total: 190 })
+
+    const vista = await vistaPreviaDelCanje('v1', 'o1', 'rw1')
+
+    expect(vista).toMatchObject({
+      ok: true,
+      discountAmount: 60,
+      baja: 60,
+      reward: { rewardLabel: '$60 de descuento', updatedAt: nueva.updatedAt },
+    })
   })
 
   // D4 (21-oct, Codex D3-r5 #2): el canje escribía el premio DOS veces (quemar y luego ligar el descuento). Postgres vuelve a
@@ -410,6 +429,196 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
     expect(r.discountAmount).toBe(45)
     expect(r.renglonPremiadoId).toBe('oi-cafe')
     expect(repartoCreado()).toMatchObject({ alcance: 'DIRIGIDO', renglones: { 'oi-cafe': 4500 } })
+  })
+
+  it('🔴 D1 (hz:6d7988af): la fila del producto gratis se marca `regalo` (la base de un % ya no cuenta esa pieza); la de un % no', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
+    await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+    expect(repartoCreado()).toEqual(expect.objectContaining({ alcance: 'DIRIGIDO', espejo: false, regalo: true }))
+
+    jest.clearAllMocks()
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'o1' }])
+    prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 195, total: 195 } as any)
+    prismaMock.stampReward.updateMany.mockResolvedValue({ count: 1 } as any)
+    prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od1' } as any)
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
+    prismaMock.orderItem.findMany.mockResolvedValue(RENGLONES as any)
+    premioDelFindFirstEnElLote()
+    prismaMock.stampReward.findFirst.mockResolvedValue({
+      ...premioCon([CAFE]),
+      rewardType: 'PERCENTAGE',
+      rewardValue: 10,
+      parts: null,
+    } as any)
+    await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+    expect(repartoCreado()).toMatchObject({ alcance: 'CUENTA' })
+    expect(repartoCreado()).not.toHaveProperty('regalo')
+  })
+
+  /**
+   * D1 (hz:6d7988af, Codex r1 #1 y #7): el premio va ANTES que los % que se re-derivan (el recálculo del canje los vuelve a calcular
+   * sin la pieza regalada). Pan $90, café $45 y latte $60 = $195.
+   */
+  describe('D1 · el premio va antes que los % que se re-derivan', () => {
+    const pctDeCuenta = (valor: number, monto: number) => ({
+      id: 'od-pct',
+      orderId: 'o1',
+      type: 'PERCENTAGE',
+      value: valor,
+      amount: monto,
+      appliedToItemIds: [],
+      createdAt: new Date('2026-12-06T10:00:00.000Z'),
+      reparto: nuevoRepartoDeCuenta({ conPromociones: true, tope: null }),
+    })
+    const conFilas = (filas: unknown[], descuento: number) => {
+      prismaMock.orderDiscount.findMany.mockResolvedValue(filas as any)
+      prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 195, total: 195 - descuento, discountAmount: descuento } as any)
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
+    }
+
+    it('Codex r1 #1: un 80 % de cuenta dado antes no le recorta el café: $45 (antes $39, lo que quedaba de la cuenta)', async () => {
+      conFilas([pctDeCuenta(80, 156)], 156)
+      await expect(enLaCuenta()).resolves.toMatchObject({ monto: 45, renglonId: 'oi-cafe' })
+      const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+      expect(r.discountAmount).toBe(45)
+    })
+
+    it('Codex r1 #1: un 10 % dirigido a los cafés no le quita capacidad al café: $45 (antes $40.50)', async () => {
+      const diezACafes = {
+        ...pctDeCuenta(10, 10.5),
+        id: 'od-cafes',
+        reparto: nuevoRepartoDirigido(
+          10.5,
+          { 'oi-cafe': 4.5, 'oi-latte': 6 },
+          { espejo: false, ambito: { productos: [], categorias: ['c-cafes'] } },
+        ),
+      }
+      conFilas([diezACafes], 10.5)
+      const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+      expect(r.discountAmount).toBe(45)
+    })
+
+    it('🔴 Codex r2 #2 (dirección A): un 100 % de cuenta ya deja todo en $0: ninguna pieza baja la cuenta y el premio no se quema (Codex r3 #5)', async () => {
+      conFilas([pctDeCuenta(100, 195)], 195)
+      await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toThrow(/nada sobre lo que aplicar/)
+      expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('🔴 Codex r2 #2 (dirección A): la baja se mide con el recálculo REAL; si la cuenta no baja, el canje lanza y su transacción lo deshace', async () => {
+      // El 100 % nació en $150 (la pieza todavía cobra según lo guardado), pero el recálculo real dice que la cuenta no bajó.
+      conFilas([pctDeCuenta(100, 150)], 150)
+      ;(recalculateOrderTotals as jest.Mock).mockResolvedValueOnce({ subtotal: 195, discountAmount: 150, total: 45 })
+      await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toThrow(/nada sobre lo que aplicar/)
+      expect(recalculateOrderTotals).toHaveBeenCalled()
+    })
+
+    it('control — un fijo de $150 + 25 % que ya dejan la cuenta en $0: tampoco se quema (ninguna pieza cobra tras todas las filas)', async () => {
+      prismaMock.orderDiscount.findMany.mockResolvedValue([
+        { ...pctDeCuenta(25, 50), id: 'od-25' },
+        {
+          id: 'od-fijo',
+          orderId: 'o1',
+          type: 'FIXED_AMOUNT',
+          value: 150,
+          amount: 150,
+          appliedToItemIds: [],
+          createdAt: new Date('2026-12-06T09:00:00.000Z'),
+          reparto: nuevoRepartoDeCuenta({ conPromociones: true }),
+        },
+      ] as any)
+      prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 195, total: 0, discountAmount: 195 } as any)
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
+      await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toThrow(/nada sobre lo que aplicar/)
+      expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('Codex r2 #8 (dirección A): la baja que ató la vista previa se compara con la del recálculo real; otra ⇒ 409', async () => {
+      conFilas([pctDeCuenta(10, 19.5)], 19.5)
+      // Premio $45; el 10 % baja de $19.50 a $15: la cuenta baja $40.50, no $45.
+      ;(recalculateOrderTotals as jest.Mock).mockResolvedValue({ subtotal: 195, discountAmount: 60, total: 135 })
+      await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { bajaEsperada: 45 })).rejects.toMatchObject({
+        code: 'STAMP_REWARD_AMOUNT_CHANGED',
+      })
+      await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { bajaEsperada: 40.5 })).resolves.toMatchObject({
+        discountAmount: 45,
+        baja: 40.5,
+      })
+      ;(recalculateOrderTotals as jest.Mock).mockResolvedValue({ id: 'o1', total: 200, discountAmount: 50 })
+    })
+
+    it('control — con un 90 % de cuenta sí baja ($4.50): el premio entra por la pieza entera y el % se re-deriva', async () => {
+      conFilas([pctDeCuenta(90, 175.5)], 175.5)
+      const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+      expect(r.discountAmount).toBe(45)
+    })
+
+    /**
+     * 🔴 Codex r4 #1 (POS SOLO): Café $100 y un renglón de 2 Lattes de $80 ($160), con un descuento de CUENTA. El reparto de la cuenta
+     * le deja al renglón de los lattes más «por cobrar» que al café, pero cada latte vale $80: el premio regala el café de $100, como
+     * develop y como la caja (que no reparte la cuenta para elegir). En 6d78728df elegía un latte y la caja nueva recibía un 409.
+     */
+    const cafeYDosLattes = [
+      renglon('oi-cafe', 'p-cafe', 'c-cafes', 100),
+      renglon('oi-latte', 'p-latte', 'c-cafes', 80, { quantity: 2, total: 160 }),
+    ]
+    const conDescuentoDeCuenta = (fila: Record<string, unknown>) => {
+      prismaMock.orderItem.findMany.mockResolvedValue(cafeYDosLattes as any)
+      prismaMock.orderDiscount.findMany.mockResolvedValue([fila] as any)
+      prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 260, total: 130, discountAmount: 130 } as any)
+    }
+    const fijoDeCuenta = {
+      id: 'od-fijo',
+      orderId: 'o1',
+      type: 'FIXED_AMOUNT',
+      value: 130,
+      amount: 130,
+      appliedToItemIds: [],
+      createdAt: new Date('2026-12-06T09:00:00.000Z'),
+      reparto: nuevoRepartoDeCuenta({ conPromociones: true }),
+    }
+    it.each([
+      ['con partes (categoría Cafés)', () => premioCon([CAFES])],
+      ['sin partes (lo más caro)', () => ({ ...premioCon(null), parts: null })],
+    ])('🔴 Codex r4 #1 · %s: $130 fijos de cuenta ⇒ regala el café de $100, no un latte de $80', async (_, premio) => {
+      prismaMock.stampReward.findFirst.mockResolvedValue(premio() as any)
+      conDescuentoDeCuenta(fijoDeCuenta)
+      await expect(enLaCuenta()).resolves.toMatchObject({ monto: 100, renglonId: 'oi-cafe' })
+      const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+      expect(r).toMatchObject({ discountAmount: 100, renglonPremiadoId: 'oi-cafe' })
+    })
+    /**
+     * 🔴 Codex r4 #2 (TIENDA EN LÍNEA): 3 × $40 fuera de Cafés, 4 × $10 y una de $39.98 en Cafés, con 25 % y $121 automáticos de cuenta.
+     * El cupón (de cuenta) que la cotización mete y luego descarta no puede cambiar la pieza: si la cambiaba, la cotización decía $0
+     * y el pedido sin cupón calculaba otro premio ($10) y otro total (PRICE_CHANGED).
+     */
+    it.each([
+      ['sin cupón', [] as Record<string, unknown>[], 171],
+      ['con el cupón del 50 %', [{ ...pctDeCuenta(50, 14.49), id: 'od-cupon', createdAt: new Date('2026-12-06T11:00:00.000Z') }], 185.49],
+    ])('🔴 Codex r4 #2 · %s: el premio regala la pieza de $39.98 (no una de $10)', async (_, cupon, descuento) => {
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFES]) as any)
+      prismaMock.orderItem.findMany.mockResolvedValue([
+        renglon('oi-otros', 'p-otro', 'c-otros', 40, { quantity: 3, total: 120 }),
+        renglon('oi-cafes', 'p-cafe', 'c-cafes', 10, { quantity: 4, total: 40 }),
+        renglon('oi-latte', 'p-latte', 'c-cafes', 39.98),
+      ] as any)
+      prismaMock.orderDiscount.findMany.mockResolvedValue([
+        { ...pctDeCuenta(25, 50), id: 'od-25', createdAt: new Date('2026-12-06T09:00:00.000Z') },
+        { ...fijoDeCuenta, amount: 121, value: 121, createdAt: new Date('2026-12-06T09:30:00.000Z') },
+        ...cupon,
+      ] as any)
+      prismaMock.order.findFirst.mockResolvedValue({
+        ...ORDEN,
+        subtotal: 199.98,
+        total: 199.98 - descuento,
+        discountAmount: descuento,
+      } as any)
+      await expect(enLaCuenta()).resolves.toMatchObject({ monto: 39.98, renglonId: 'oi-latte' })
+    })
+    it('🔴 Codex r4 #1 · con partes: un 50 % de cuenta tampoco cambia la pieza: el café de $100', async () => {
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFES]) as any)
+      conDescuentoDeCuenta({ ...pctDeCuenta(50, 130) })
+      await expect(enLaCuenta()).resolves.toMatchObject({ monto: 100, renglonId: 'oi-cafe' })
+    })
   })
 
   it('un premio de categoría regala la pieza más cara de la categoría', async () => {
