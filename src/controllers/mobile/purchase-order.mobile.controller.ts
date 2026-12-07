@@ -87,7 +87,8 @@ export const createPurchaseOrder = async (req: Request, res: Response, next: Nex
       const motivo = motivoDeRenglonDeCompraInvalido({ unitPrice: precio, quantity: cantidad })
       if (motivo) throw new BadRequestError(motivo)
       // Prefer explicit `quantity` if provided, else use `orderedQuantity` (Android)
-      const quantity = cantidad ?? 1
+      // Como en develop, un texto («2.5») sigue de largo como texto: el servicio lo lee con Decimal.
+      const quantity = (cantidad ?? 1) as number
       let unitPrice = 0
       if (item.unitPrice != null) {
         unitPrice = Number(precio)

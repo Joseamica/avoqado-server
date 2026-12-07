@@ -185,7 +185,7 @@ describe('receiveAllItems — invariante FIFO (currentStock === Σ lotes ACTIVE)
 
   it('calcula expirationDate para insumos perecederos', async () => {
     const perishableItem = makeItem({
-      rawMaterial: { venueId: VENUE_ID, ...makeItem().rawMaterial, perishable: true, shelfLifeDays: 7 },
+      rawMaterial: { ...makeItem().rawMaterial, perishable: true, shelfLifeDays: 7 },
     })
     mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(makePo([perishableItem]))
     mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(perishableItem)
