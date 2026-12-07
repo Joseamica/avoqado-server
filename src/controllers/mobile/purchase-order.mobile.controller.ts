@@ -73,11 +73,12 @@ export const createPurchaseOrder = async (req: Request, res: Response, next: Nex
       // Prefer rawMaterialId if provided (legacy), else fall back to productId (Android)
       const rawMaterialId = item.rawMaterialId || item.productId
 
-      // D41 · T0b: un texto se lee UNA vez, aquí («12.50» o « 12.50 » → 12.5), y lo de abajo recibe números; «» y lo que no es
-      // número no se vuelven $0 ni NaN, se rechazan (Codex t0b-r4 #2 y #3, r5 #2).
-      const comoNumero = (x: unknown) => (typeof x === 'string' && x.trim() !== '' ? Number(x) : x)
-      const cantidad = comoNumero(item.quantity ?? item.orderedQuantity) as number | undefined
-      const precio = comoNumero(item.unitPrice ?? item.unitCost) as number | undefined
+      // D41 · T0b: un texto sólo se recorta (« 12.50 » → «12.50», como en develop) y se revisa con el formato documentado; la
+      // conversión de abajo es la de siempre. «» y lo que no es número dan 400 en vez de volverse $0 o NaN (Codex t0b-r4 #2 y
+      // #3, r5 #2, r6 #2).
+      const recortar = (x: unknown) => (typeof x === 'string' ? x.trim() : x)
+      const cantidad = recortar(item.quantity ?? item.orderedQuantity) as number | string | undefined
+      const precio = recortar(item.unitPrice ?? item.unitCost) as number | string | undefined
 
       // Unit price in cents. Accept either:
       //   - `unitPrice` (integer cents, legacy/iOS)

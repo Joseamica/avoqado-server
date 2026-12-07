@@ -188,7 +188,7 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
   })
 
   // Codex t0b-r3 #3: lo que Prisma no puede guardar como número daba 500 («» y « 2 ») o un texto equivocado («1,5»).
-  it.each(['', ' 2 ', '1,5', 'abc', '1_000', Number.NaN, Number.POSITIVE_INFINITY])(
+  it.each(['', ' 2 ', '1,5', 'abc', '1_000', '0x10', '1e3', '-1e-400', Number.NaN, Number.POSITIVE_INFINITY])(
     'una cantidad mal escrita (%p) da 400 «debe ser un número» y no crea nada',
     async quantity => {
       await expect(crearMovil({ quantity })).rejects.toMatchObject({ statusCode: 400, message: CANTIDAD_INVALIDA })
@@ -201,9 +201,31 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
     expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
   })
 
-  it('regresión: las cantidades en texto que Prisma y JavaScript leen igual siguen entrando', async () => {
-    for (const quantity of ['2', '0', '1.5', '1e3', '0x10']) await crearMovil({ quantity })
+  it('regresión: las cantidades en texto con el formato de siempre siguen entrando', async () => {
+    for (const quantity of ['2', '0', '1.5', '.5', '+2']) await crearMovil({ quantity })
     expect(prismaMock.purchaseOrder.create).toHaveBeenCalledTimes(5)
+  })
+
+  // Codex t0b-r6 #2 (REGRESIÓN de r5): «1.00049999999999999» kg se guardaba en develop como 1.000 (la base guarda 3 decimales);
+  // leerlo con JavaScript lo volvía 1.0005 → 1.001.
+  it('regresión: una cantidad en texto con más decimales de los que guarda la base llega a Prisma tal cual, como en develop', async () => {
+    const next = jest.fn()
+    const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn() }
+    await createPurchaseOrderMovilHttp(
+      {
+        params: { venueId: VENUE },
+        authContext: { userId: 'clstaff000000000000000001' },
+        body: {
+          supplierName: 'Proveedor',
+          items: [{ productId: RM, orderedQuantity: '1.00049999999999999', unitCost: 10, unit: 'KILOGRAM' }],
+        },
+      } as any,
+      res,
+      next,
+    )
+    expect(next).not.toHaveBeenCalled()
+    const renglon = prismaMock.purchaseOrder.create.mock.calls[0][0].data.items.create[0]
+    expect(renglon.quantityOrdered.toString()).toBe('1.00049999999999999')
   })
 
   it('regresión: la cantidad 0 del móvil sigue entrando como antes', async () => {

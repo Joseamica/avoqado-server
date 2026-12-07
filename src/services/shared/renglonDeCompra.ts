@@ -49,16 +49,18 @@ export function motivoDeRenglonDeCompraInvalido(item: {
 }
 
 /**
- * Lee el valor como lo guarda Prisma; null si no se puede guardar (NaN, infinito, texto mal formado). Un texto vale sólo si
- * Prisma y JavaScript leen el MISMO número: el móvil calcula el total con JavaScript y guarda la cantidad con Prisma, y «1_000»
- * era 1000 para uno y NaN para el otro (Codex t0b-r4 #3).
+ * Un texto es número sólo con el formato documentado, como el de Square y el XSD del CFDI del SAT: dígitos con un punto
+ * decimal opcional y signo opcional. Sin espacios (quien recibe el texto lo recorta antes), exponentes, guion bajo, coma ni
+ * hexadecimal: «1_000», «0x10», «1e3» o «-1e-400» los leían distinto Prisma y JavaScript (Codex t0b-r4 #3, r6 #2).
  */
+const DECIMAL_SIMPLE = /^[+-]?(\d+\.?\d*|\.\d+)$/
+
+/** Lee el valor como lo guarda Prisma; null si no se puede guardar (NaN, infinito, texto fuera del formato). */
 function comoDecimal(x: number | string | Decimal): Decimal | null {
+  if (typeof x === 'string' && !DECIMAL_SIMPLE.test(x)) return null
   try {
     const d = new Decimal(x)
-    if (!d.isFinite()) return null
-    if (typeof x === 'string' && !(Number.isFinite(Number(x)) && new Decimal(Number(x)).eq(d))) return null
-    return d
+    return d.isFinite() ? d : null
   } catch {
     return null
   }
