@@ -786,7 +786,19 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
 
   it('sin número, una fracción de más de 3 decimales se porta como hoy', async () => {
     const o = await orden('cuatro-decimales-sin-numero')
-    await expect(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.0004 }], 'staff-1')).resolves.toBeDefined()
+    await expect(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1.0004 }], 'staff-1')).resolves.toBeDefined()
+  })
+
+  // Codex r6 #3 (hz:b269897f:D1): 0.0004 kg queda en 0.000 kg en el inventario (3 decimales). Antes se guardaba «Recibido» sin lote ni
+  // movimiento y la orden podía cerrarse; ahora se rechaza sin escribir, con o sin número.
+  it('🔴 una entrega que en el inventario queda en 0 se rechaza sin escribir nada, también sin número (Codex r6 #3)', async () => {
+    const o = await orden('entrega-en-cero')
+    const error = await errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.0004 }], 'staff-1'))
+
+    expect(error).toMatchObject({ statusCode: 400 })
+    expect(await recibido(o.renglon)).toBe('0')
+    expect(await saldo(o.mpId)).toBe('0')
+    expect(await prisma.stockBatch.count({ where: { rawMaterialId: o.mpId } })).toBe(0)
   })
 
   it('🔴 si el número ya entró, una corrección con un renglón repetido contesta 409 y no 400 (Codex código r3 #2)', async () => {
