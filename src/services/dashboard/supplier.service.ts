@@ -359,6 +359,21 @@ export async function getSupplierPricingHistory(venueId: string, rawMaterialId: 
 }
 
 /**
+ * Precio que da el proveedor por ESTA cantidad (con su descuento por volumen). D42 (hz:77bc0e80:D42): la orden automática lleva
+ * este mismo precio y el tope diario lo suma, así que va en Decimal y a 8 decimales, como la columna del renglón.
+ */
+export function precioPorEstaCantidad(
+  pricing: { pricePerUnit: Decimal; minimumQuantity: Decimal; bulkDiscount: Decimal | null },
+  quantity: number,
+): number {
+  return (
+    quantity >= pricing.minimumQuantity.toNumber() && pricing.bulkDiscount
+      ? pricing.pricePerUnit.mul(new Decimal(1).sub(pricing.bulkDiscount)).toDecimalPlaces(8)
+      : pricing.pricePerUnit
+  ).toNumber()
+}
+
+/**
  * Get best suppliers for a raw material based on price, lead time, and reliability
  */
 export async function getSupplierRecommendations(
@@ -416,26 +431,14 @@ export async function getSupplierRecommendations(
   const recommendations = suppliers.map(supplier => {
     const pricing = supplier.pricing[0] // Active pricing for this material
 
-    // Precio que da el proveedor por ESTA cantidad (con su descuento por volumen). D42 (hz:77bc0e80:D42): la orden automática
-    // lleva este mismo precio y el tope diario lo suma, así que va en Decimal y a 8 decimales, como la columna del renglón.
-    const effectivePrice = (
-      quantity >= pricing.minimumQuantity.toNumber() && pricing.bulkDiscount
-        ? pricing.pricePerUnit.mul(new Decimal(1).sub(pricing.bulkDiscount)).toDecimalPlaces(8)
-        : pricing.pricePerUnit
-    ).toNumber()
+    const effectivePrice = precioPorEstaCantidad(pricing, quantity)
 
     const totalCost = effectivePrice * quantity
 
     // Normalize metrics to 0-100 scale
     // Price score: Lower is better (inverse relationship)
-    const prices = suppliers.map(s => {
-      const p = s.pricing[0].pricePerUnit.toNumber()
-      const q =
-        quantity >= s.pricing[0].minimumQuantity.toNumber() && s.pricing[0].bulkDiscount
-          ? p * (1 - s.pricing[0].bulkDiscount.toNumber())
-          : p
-      return q
-    })
+    // El mismo precio que se compara arriba (Codex r1 #8: con dos cálculos distintos, un casi empate daba 0 y 0).
+    const prices = suppliers.map(s => precioPorEstaCantidad(s.pricing[0], quantity))
     const minPrice = Math.min(...prices)
     const maxPrice = Math.max(...prices)
     const priceScore = maxPrice === minPrice ? 100 : ((maxPrice - effectivePrice) / (maxPrice - minPrice)) * 100

@@ -40,6 +40,7 @@ function suggestion(id: string, urgency: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW',
             leadTimeDays: 2,
             pricePerUnit: 1,
             effectivePrice: estimatedCost / 10, // suggestedQuantity es 10
+            unit: 'KILOGRAM',
             totalCost: estimatedCost,
             estimatedDeliveryDate: new Date(0),
             meetsMinimumOrder: true,
@@ -68,11 +69,19 @@ function makeDeps(overrides: Partial<autoReorder.AutoReorderDeps> = {}): Partial
     createPurchaseOrdersFromSuggestions: jest.fn().mockResolvedValue({ success: true, ordersCreated: 0, orders: [] }),
     sendPurchaseOrderEmailAsync: jest.fn().mockResolvedValue(true),
     gastoAutomaticoDeHoy: jest.fn().mockResolvedValue(new Decimal(0)),
+    // El candado corre el trabajo con «la transacción»; aquí es el mismo doble de prisma.
+    conCandadoDelReorden: jest.fn((_venueId: string, trabajo: (tx: any) => Promise<unknown>) => trabajo(prisma)),
     ...overrides,
   } as Partial<autoReorder.AutoReorderDeps>
 }
 
 const ENABLED: autoReorder.AutoReorderConfig = { enabled: true, dailyCapMxn: null, minUrgency: 'LOW' }
+
+/** Corre el reorden con esa configuración guardada en la sucursal (D42: la que manda se relee bajo el candado). */
+function correr(config: autoReorder.AutoReorderConfig, deps: Partial<autoReorder.AutoReorderDeps>) {
+  ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({ autoReorderConfig: config, timezone: 'America/Mexico_City' })
+  return autoReorder.runAutoReorderForVenue(VENUE, config, deps)
+}
 
 describe('runAutoReorderForVenue', () => {
   beforeEach(() => {
@@ -87,7 +96,7 @@ describe('runAutoReorderForVenue', () => {
         .fn()
         .mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }) as any,
     })
-    const res = await autoReorder.runAutoReorderForVenue(VENUE, ENABLED, deps)
+    const res = await correr(ENABLED, deps)
     expect(res.ran).toBe(true)
     expect(res.ordersCreated).toBe(1)
     expect(res.emailsSent).toBe(1)
@@ -113,7 +122,7 @@ describe('runAutoReorderForVenue', () => {
         .fn()
         .mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }) as any,
     })
-    const res = await autoReorder.runAutoReorderForVenue(VENUE, ENABLED, deps)
+    const res = await correr(ENABLED, deps)
     expect(res.skippedOpenPo).toBe(1)
     expect(deps.createPurchaseOrdersFromSuggestions).toHaveBeenCalledWith(
       VENUE,
@@ -137,7 +146,7 @@ describe('runAutoReorderForVenue', () => {
         .fn()
         .mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }) as any,
     })
-    const res = await autoReorder.runAutoReorderForVenue(VENUE, ENABLED, deps)
+    const res = await correr(ENABLED, deps)
 
     // El insumo rechazado no se vuelve a pedir; el otro sí.
     expect(deps.createPurchaseOrdersFromSuggestions).toHaveBeenCalledWith(
@@ -153,7 +162,7 @@ describe('runAutoReorderForVenue', () => {
     // Una orden rechazada y olvidada no puede frenar la reposición para siempre: el
     // desabasto silencioso duele más que una orden duplicada.
     const deps = makeDeps({ getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [suggestion('a', 'HIGH', 10)] }) as any })
-    await autoReorder.runAutoReorderForVenue(VENUE, ENABLED, deps)
+    await correr(ENABLED, deps)
 
     const where = (prisma.purchaseOrderItem.findMany as jest.Mock).mock.calls[0][0].where
     const ramaRechazo = where.purchaseOrder.OR.find((r: any) => r.status === PurchaseOrderStatus.REJECTED)
@@ -171,7 +180,7 @@ describe('runAutoReorderForVenue', () => {
         .fn()
         .mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }) as any,
     })
-    const res = await autoReorder.runAutoReorderForVenue(VENUE, { enabled: true, dailyCapMxn: 100, minUrgency: 'LOW' }, deps)
+    const res = await correr({ enabled: true, dailyCapMxn: 100, minUrgency: 'LOW' }, deps)
     expect(res.skippedCap).toBe(1)
     expect(deps.createPurchaseOrdersFromSuggestions).toHaveBeenCalledWith(
       VENUE,
@@ -183,7 +192,7 @@ describe('runAutoReorderForVenue', () => {
   // D42 (hz:77bc0e80:D42): el tope compara lo que dice la orden (con IVA) y cuenta lo que el reorden ya ordenó hoy.
   it('🔴 D42 · el tope compara el total con IVA: $90 + IVA = $104.40 no cabe en un tope de $100', async () => {
     const deps = makeDeps({ getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [suggestion('a', 'CRITICAL', 90)] }) as any })
-    const res = await autoReorder.runAutoReorderForVenue(VENUE, { enabled: true, dailyCapMxn: 100, minUrgency: 'LOW' }, deps)
+    const res = await correr({ enabled: true, dailyCapMxn: 100, minUrgency: 'LOW' }, deps)
     expect(res.skippedCap).toBe(1)
     expect(deps.createPurchaseOrdersFromSuggestions).not.toHaveBeenCalled()
   })
@@ -194,9 +203,9 @@ describe('runAutoReorderForVenue', () => {
       gastoAutomaticoDeHoy: jest.fn().mockResolvedValue(new Decimal('45')) as any,
     })
     // 45 ya ordenados + 50 × 1.16 = 103 > 100
-    const res = await autoReorder.runAutoReorderForVenue(VENUE, { enabled: true, dailyCapMxn: 100, minUrgency: 'LOW' }, deps)
+    const res = await correr({ enabled: true, dailyCapMxn: 100, minUrgency: 'LOW' }, deps)
     expect(res.skippedCap).toBe(1)
-    expect(deps.gastoAutomaticoDeHoy).toHaveBeenCalledWith(VENUE)
+    expect(deps.gastoAutomaticoDeHoy).toHaveBeenCalledWith(prisma, VENUE, expect.any(Date))
   })
 
   it('D42 · justo en el tope sí sale, y la orden recibe las MISMAS sugerencias con que se aprobó el tope', async () => {
@@ -207,21 +216,103 @@ describe('runAutoReorderForVenue', () => {
         .fn()
         .mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }) as any,
     })
-    const res = await autoReorder.runAutoReorderForVenue(VENUE, { enabled: true, dailyCapMxn: 58, minUrgency: 'LOW' }, deps)
+    const res = await correr({ enabled: true, dailyCapMxn: 58, minUrgency: 'LOW' }, deps)
     expect(res.skippedCap).toBe(0)
     expect(deps.createPurchaseOrdersFromSuggestions).toHaveBeenCalledWith(VENUE, ['a'], expect.objectContaining({ sugerencias }))
   })
 
   it('D42 · sin tope no se consulta lo ordenado hoy', async () => {
     const deps = makeDeps({ getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [suggestion('a', 'CRITICAL', 50)] }) as any })
-    await autoReorder.runAutoReorderForVenue(VENUE, ENABLED, deps)
+    await correr(ENABLED, deps)
     expect(deps.gastoAutomaticoDeHoy).not.toHaveBeenCalled()
   })
 
-  it('costoConIvaDelRenglon redondea hacia arriba al centavo', () => {
-    expect(autoReorder.costoConIvaDelRenglon(3, 33.333).toString()).toBe('116') // 99.999 × 1.16 = 115.99884 → 116.00
-    expect(autoReorder.costoConIvaDelRenglon(1, 0.01).toString()).toBe('0.02') // 0.0116 → 0.02
-    expect(autoReorder.costoConIvaDelRenglon(10, 50).toString()).toBe('580')
+  it('🔴 D42 · Codex r1 #1: todo (configuración, órdenes abiertas, gasto y alta) pasa DENTRO del candado, y el correo sale después', async () => {
+    const pasos: string[] = []
+    const deps = makeDeps({
+      getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [suggestion('a', 'CRITICAL', 50)] }) as any,
+      conCandadoDelReorden: jest.fn(async (_v: string, trabajo: (tx: any) => Promise<unknown>) => {
+        pasos.push('candado')
+        const r = await trabajo(prisma)
+        pasos.push('suelta')
+        return r
+      }) as any,
+      gastoAutomaticoDeHoy: jest.fn(async () => (pasos.push('gasto'), new Decimal(0))) as any,
+      createPurchaseOrdersFromSuggestions: jest.fn(
+        async () => (pasos.push('alta'), { success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }),
+      ) as any,
+      sendPurchaseOrderEmailAsync: jest.fn(async () => (pasos.push('correo'), true)) as any,
+    })
+    await correr({ enabled: true, dailyCapMxn: 100, minUrgency: 'LOW' }, deps)
+    expect(pasos).toEqual(['candado', 'gasto', 'alta', 'suelta', 'correo'])
+    expect(deps.gastoAutomaticoDeHoy).toHaveBeenCalledWith(prisma, VENUE, expect.any(Date))
+    // La orden queda con la fecha del mismo reloj que calculó el día del tope, y se crea con la transacción del candado (r1 #4).
+    const opciones = (deps.createPurchaseOrdersFromSuggestions as jest.Mock).mock.calls[0][2]
+    expect(opciones.tx).toBe(prisma)
+    expect(opciones.orderDate).toBeInstanceOf(Date)
+  })
+
+  it('🔴 D42 · Codex r1 #2: manda la configuración que está guardada AL CREAR, no la copia que traía la corrida', async () => {
+    const deps = makeDeps({ getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [suggestion('a', 'CRITICAL', 50)] }) as any })
+    // La noche leyó «sin tope»; el DUEÑO acaba de guardar un tope de $50: $50 + IVA = $58 ya no cabe.
+    ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({ autoReorderConfig: { enabled: true, dailyCapMxn: 50, minUrgency: 'LOW' } })
+    const res = await autoReorder.runAutoReorderForVenue(VENUE, ENABLED, deps)
+    expect(res.skippedCap).toBe(1)
+    expect(deps.createPurchaseOrdersFromSuggestions).not.toHaveBeenCalled()
+  })
+
+  it('D42 · si el reorden se apagó mientras la corrida calculaba, no crea nada', async () => {
+    const deps = makeDeps({ getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [suggestion('a', 'CRITICAL', 50)] }) as any })
+    ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({ autoReorderConfig: { enabled: false } })
+    const res = await autoReorder.runAutoReorderForVenue(VENUE, ENABLED, deps)
+    expect(res.reason).toBe('disabled')
+    expect(deps.createPurchaseOrdersFromSuggestions).not.toHaveBeenCalled()
+    expect(deps.sendPurchaseOrderEmailAsync).not.toHaveBeenCalled()
+  })
+
+  it('🔴 D42 · Codex r1 #7 y #9: una tarifa en otra unidad que el insumo, o en $0, no se manda sola', async () => {
+    const enGramos = suggestion('a', 'CRITICAL', 50)
+    ;(enGramos.suggestion.recommendedSupplier as any).unit = 'GRAM'
+    const gratis = suggestion('b', 'CRITICAL', 0)
+    const deps = makeDeps({
+      getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [enGramos, gratis, suggestion('c', 'HIGH', 10)] }) as any,
+      createPurchaseOrdersFromSuggestions: jest
+        .fn()
+        .mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }) as any,
+    })
+    const res = await correr(ENABLED, deps)
+    expect(res.skippedTarifaNoUsable).toBe(2)
+    expect(deps.createPurchaseOrdersFromSuggestions).toHaveBeenCalledWith(VENUE, ['c'], expect.anything())
+  })
+
+  it('totalConIva redondea al centavo como la columna del total', () => {
+    expect(autoReorder.totalConIva(new Decimal('202.02')).toString()).toBe('234.34') // 234.3432
+    expect(autoReorder.totalConIva(new Decimal('0.0125')).toString()).toBe('0.01') // 0.0145
+    expect(autoReorder.totalConIva(new Decimal('0.03125')).toString()).toBe('0.04') // 0.03625 → mitad hacia arriba
+    expect(autoReorder.totalConIva(new Decimal(0)).toString()).toBe('0')
+  })
+
+  it('🔴 D42 · Codex r1 #6: el tope cuenta la ORDEN de cada proveedor, no cada renglón redondeado', () => {
+    // Dos renglones de $101.01 del mismo proveedor: la orden es $202.02 + IVA = $234.34 y cabe en $234.35.
+    // Redondeando por renglón eran $117.18 × 2 = $234.36 y el segundo se quedaba fuera.
+    const r = autoReorder.renglonesQueCabenEnElTope(
+      [suggestion('a', 'CRITICAL', 101.01), suggestion('b', 'CRITICAL', 101.01)] as any,
+      new Decimal('234.35'),
+      new Decimal(0),
+    )
+    expect(r).toEqual({ caben: ['a', 'b'], fuera: 0 })
+  })
+
+  it('D42 · con proveedores distintos cada orden redondea su IVA, y lo ya gastado hoy cuenta', () => {
+    const otro = suggestion('b', 'HIGH', 50)
+    ;(otro.suggestion.recommendedSupplier as any).id = 'sup_2'
+    // ya gastado 40 + a (50 → 58) = 98; b es otra orden (58) → 156 > 100: fuera
+    const r = autoReorder.renglonesQueCabenEnElTope([suggestion('a', 'CRITICAL', 50), otro] as any, new Decimal(100), new Decimal(40))
+    expect(r).toEqual({ caben: ['a'], fuera: 1 })
+    // Un renglón que no cabe no aparta su lugar: el siguiente, más chico, sí entra.
+    const chico = suggestion('c', 'LOW', 1)
+    const r2 = autoReorder.renglonesQueCabenEnElTope([suggestion('a', 'CRITICAL', 90), chico] as any, new Decimal(10), new Decimal(0))
+    expect(r2).toEqual({ caben: ['c'], fuera: 1 })
   })
 
   it('respects minUrgency', async () => {
@@ -233,7 +324,7 @@ describe('runAutoReorderForVenue', () => {
         .fn()
         .mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }) as any,
     })
-    const res = await autoReorder.runAutoReorderForVenue(VENUE, { enabled: true, dailyCapMxn: null, minUrgency: 'HIGH' }, deps)
+    const res = await correr({ enabled: true, dailyCapMxn: null, minUrgency: 'HIGH' }, deps)
     expect(res.skippedLowUrgency).toBe(1)
     expect(deps.createPurchaseOrdersFromSuggestions).toHaveBeenCalledWith(
       VENUE,
@@ -246,7 +337,7 @@ describe('runAutoReorderForVenue', () => {
     const deps = makeDeps({
       getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [suggestion('a', 'HIGH', 10, false)] }) as any,
     })
-    const res = await autoReorder.runAutoReorderForVenue(VENUE, ENABLED, deps)
+    const res = await correr(ENABLED, deps)
     expect(res.skippedNoSupplier).toBe(1)
     expect(res.ordersCreated).toBe(0)
     expect(deps.createPurchaseOrdersFromSuggestions).not.toHaveBeenCalled()
@@ -254,7 +345,7 @@ describe('runAutoReorderForVenue', () => {
 
   it('does nothing when disabled', async () => {
     const deps = makeDeps()
-    const res = await autoReorder.runAutoReorderForVenue(VENUE, { enabled: false, dailyCapMxn: null, minUrgency: 'LOW' }, deps)
+    const res = await correr({ enabled: false, dailyCapMxn: null, minUrgency: 'LOW' }, deps)
     expect(res.ran).toBe(false)
     expect(res.reason).toBe('disabled')
     expect(deps.getReorderSuggestions).not.toHaveBeenCalled()
@@ -262,7 +353,7 @@ describe('runAutoReorderForVenue', () => {
 
   it('does nothing when the venue lacks the AUTO_REORDER feature', async () => {
     const deps = makeDeps({ venueHasFeatureAccess: jest.fn().mockResolvedValue(false) as any })
-    const res = await autoReorder.runAutoReorderForVenue(VENUE, ENABLED, deps)
+    const res = await correr(ENABLED, deps)
     expect(res.ran).toBe(false)
     expect(res.reason).toBe('no_feature')
   })
@@ -272,14 +363,14 @@ describe('runAutoReorderForVenue', () => {
       getVenueBaseTier: jest.fn().mockResolvedValue(null) as any,
       hasCapabilityGrant: jest.fn().mockResolvedValue(true) as any,
     })
-    const res = await autoReorder.runAutoReorderForVenue(VENUE, ENABLED, deps)
+    const res = await correr(ENABLED, deps)
     expect(res.ran).toBe(true)
     expect(deps.getReorderSuggestions).toHaveBeenCalled()
   })
 
   it('does nothing for a non-PREMIUM (demo/exempt) venue even if feature access is true', async () => {
     const deps = makeDeps({ getVenueBaseTier: jest.fn().mockResolvedValue(null) as any })
-    const res = await autoReorder.runAutoReorderForVenue(VENUE, ENABLED, deps)
+    const res = await correr(ENABLED, deps)
     expect(res.ran).toBe(false)
     expect(res.reason).toBe('not_premium')
     expect(deps.getReorderSuggestions).not.toHaveBeenCalled()

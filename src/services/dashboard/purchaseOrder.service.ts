@@ -311,14 +311,25 @@ export async function crearConNumeroDeOrden<T>(
   venueId: string,
   crear: (tx: Prisma.TransactionClient, orderNumber: string) => Promise<T>,
 ): Promise<T> {
-  return prisma.$transaction(
-    async tx => {
-      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`purchase-order-number:${venueId}`}, 0))`)
-      return crear(tx, await generateOrderNumber(tx, venueId))
-    },
-    { timeout: 15_000, maxWait: 5_000 },
-  )
+  return prisma.$transaction(tx => numerarEnTx(tx, venueId, crear), { timeout: 15_000, maxWait: 5_000 })
 }
+
+/** Lo mismo dentro de una transacción que ya existe (el reorden automático crea todas sus órdenes bajo su candado, D42). */
+export async function numerarEnTx<T>(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  crear: (tx: Prisma.TransactionClient, orderNumber: string) => Promise<T>,
+): Promise<T> {
+  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`purchase-order-number:${venueId}`}, 0))`)
+  return crear(tx, await generateOrderNumber(tx, venueId))
+}
+
+/**
+ * El precio por unidad como sale en el correo al proveedor: con todos sus decimales (a lo más los 8 de la columna), y con 2 si no
+ * tiene más. Antes se recortaba a 2 y un precio con descuento de $10.0151 salía «$10.02»: quien recalcula con el unitario cobraba
+ * de más (D42, Codex r1 #5).
+ */
+export const precioUnitarioDelCorreo = (precio: Prisma.Decimal) => (precio.decimalPlaces() <= 2 ? precio.toFixed(2) : precio.toFixed())
 
 /**
  * Helper function to send Purchase Order email (async, non-blocking)
@@ -396,7 +407,7 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       name: resolveLineTarget(item).name,
       quantity: item.quantityOrdered.toNumber(),
       unit: item.unit,
-      unitPrice: item.unitPrice.toFixed(2),
+      unitPrice: precioUnitarioDelCorreo(item.unitPrice),
       total: item.total.toFixed(2),
     }))
 
