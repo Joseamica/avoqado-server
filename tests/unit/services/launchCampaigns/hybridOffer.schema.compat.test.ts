@@ -195,6 +195,11 @@ describe('Codex r4 #2 · un borrador clásico da el mismo resultado que en la ba
     expect(resultado(hybridOfferDefinition, borrador)).toEqual(resultado(definicionDeLaBase, borrador))
   })
 
+  // `definitionHash` (hybridOffer.service.ts) hace JSON.stringify de la oferta validada: el orden de las llaves también cuenta.
+  it.each(CLASICOS)('%s: mismo JSON, llave por llave y en el mismo orden', (_caso, borrador) => {
+    expect(JSON.stringify(resultado(hybridOfferDefinition, borrador))).toBe(JSON.stringify(resultado(definicionDeLaBase, borrador)))
+  })
+
   it.each(CLASICOS)('%s: la vista previa responde el mismo texto', (_caso, borrador) => {
     expect(comoLaVistaPrevia(hybridOfferPreviewBody, { offer: borrador })).toBe(comoLaVistaPrevia(vistaPreviaDeLaBase, { offer: borrador }))
     expect(resultado(hybridOfferPreviewBody, { offer: borrador, extra: 1 })).toEqual(
