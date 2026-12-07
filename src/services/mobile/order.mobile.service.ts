@@ -1157,7 +1157,7 @@ type LoQueSeJuzga = {
   combos: boolean
   /**
    * Publicar 6-dic (Codex compat r1 #1; la regla de D13, founder 6-dic «A»): en línea, el importe libre trae la etiqueta de un descuento
-   * que AHORA es de producto (el dueño lo cambió con el carrito abierto). Su nombre, para decirlo en vez del 403 con teclado que ningún
+   * que AHORA no es de toda la cuenta (el dueño lo cambió con el carrito abierto: a productos, categorías o grupo de clientes). Su nombre, para decirlo en vez del 403 con teclado que ningún
    * PIN resuelve.
    */
   etiquetaQueCambioDeAlcance?: string | null
@@ -1222,7 +1222,7 @@ async function juzgarDescuentoDeCuentaEnTx(
   // con el teclado del gerente (su PIN sería de la llave vieja). ANDROID muestra este texto tal cual (mismo código que el de arriba).
   if (juzga.etiquetaQueCambioDeAlcance != null) {
     throw new ForbiddenError(
-      `El descuento «${juzga.etiquetaQueCambioDeAlcance}» cambió mientras lo aplicabas: ahora es por producto y ya no se puede usar en toda la cuenta. Quítalo de la cuenta para cobrar.`,
+      `El descuento «${juzga.etiquetaQueCambioDeAlcance}» cambió mientras lo aplicabas: ya no se puede usar en toda la cuenta. Quítalo de la cuenta para cobrar.`,
       DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
     )
   }

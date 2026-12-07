@@ -913,7 +913,7 @@ describe('D6 · B: el escritor juzga el descuento de cuenta que aplica (permiso,
       await expect(rechazo).rejects.not.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
       await expect(rechazo).rejects.toMatchObject({
         statusCode: 403,
-        message: expect.stringContaining('El descuento «Socio» cambió mientras lo aplicabas: ahora es por producto'),
+        message: expect.stringContaining('El descuento «Socio» cambió mientras lo aplicabas: ya no se puede usar en toda la cuenta'),
       })
       // Nada nació (la venta y su descuento se deshacen con la transacción).
       expect(prismaMock.permissionOverride.updateMany).not.toHaveBeenCalled()
@@ -954,7 +954,7 @@ describe('D6 · B: el escritor juzga el descuento de cuenta que aplica (permiso,
         // Publicar 6-dic (regla de D13): el PIN de la llave vieja no coincide y el aviso dice que el descuento cambió.
         await expect(createOrderWithItems(VENUE, conEtiqueta('desc-ahora-renglon'))).rejects.toMatchObject({
           statusCode: 403,
-          message: expect.stringContaining('cambió mientras lo aplicabas: ahora es por producto'),
+          message: expect.stringContaining('cambió mientras lo aplicabas: ya no se puede usar en toda la cuenta'),
         })
         expect(f.consumedAt).toBeNull()
         // Lo que se escribe es un importe libre «Descuento de la cuenta»: lo cubre el PIN del manual.
