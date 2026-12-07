@@ -13,6 +13,7 @@ import { Prisma } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
 import * as providerRegistry from '@/services/payments/provider-registry'
 import * as platformSettingsService from '@/services/superadmin/platformSettings.service'
+import emailService from '@/services/email.service'
 
 // Valores de prueba armados por una función, para que ningún escáner los tome por secretos.
 const fijo = (n: string) => `Fijo-${n}-1!`
@@ -1074,6 +1075,32 @@ describe('reservation availability controller boundaries', () => {
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ owesAtVenue: true }))
     })
 
+    // r7 #1 (regresión): sin liga de pago (todo en el local) el alta SÍ avisa «Reservación confirmada».
+    it('r7 #1 regresión: cita confirmada sin liga (paga en el local) → el alta sí manda el correo', async () => {
+      const correo = jest.spyOn(emailService, 'sendReservationConfirmedEmail').mockResolvedValue(true as any)
+      prismaMock.reservationModifier.findMany.mockResolvedValue([])
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(5), upfrontPolicy: 'required' },
+      ] as any)
+      jest.spyOn(reservationService, 'createReservation').mockResolvedValue({ ...reservaCreada('CONFIRMED'), guestEmail: 'ana@ejemplo.mx' })
+      prismaMock.reservation.update.mockResolvedValue({
+        ...reservaCreada('CONFIRMED'),
+        guestEmail: 'ana@ejemplo.mx',
+        depositAmount: new Prisma.Decimal(5),
+      } as any)
+      const next = jest.fn()
+
+      await publicController.createReservation(
+        { params: { venueSlug: 'venue' }, headers: {}, body: { startsAt, endsAt, duration: 60, partySize: 1, productId: 'corte' } } as any,
+        responseMock(),
+        next,
+      )
+
+      expect(next).not.toHaveBeenCalled()
+      expect(correo).toHaveBeenCalledWith('ana@ejemplo.mx', expect.anything())
+    })
+
     it('r5 #8 · total mayor a $99,999,999.99 → 400 ANTES de apartar el horario (la columna del saldo no lo guarda)', async () => {
       jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
       prismaMock.product.findMany.mockResolvedValue([
@@ -1181,6 +1208,40 @@ describe('reservation availability controller boundaries', () => {
         expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409, code: 'APPOINTMENT_DEPOSIT_EXPIRED' }))
         expect(res.json).not.toHaveBeenCalled()
       })
+
+      // r7 #1: con liga de pago, el alta no avisa «Reservación confirmada» aunque RECEPCIÓN ya la haya confirmado: lo avisa el pago.
+      it('r7 #1: RECEPCIÓN la confirmó y hay liga → la clienta recibe la liga, pero el alta NO manda el correo de confirmada', async () => {
+        const correo = jest.spyOn(emailService, 'sendReservationConfirmedEmail').mockResolvedValue(true as any)
+        prismaMock.reservationModifier.findMany.mockResolvedValue([])
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
+        prismaMock.reservation.findFirstOrThrow.mockResolvedValue({
+          ...conAnticipo(),
+          status: 'CONFIRMED',
+          guestEmail: 'ana@ejemplo.mx',
+          checkoutSessionId: 'cs_1',
+        } as any)
+
+        const { res, next } = await alta()
+
+        expect(next).not.toHaveBeenCalled()
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ checkoutUrl: 'https://pagar/cs_1' }))
+        expect(correo).not.toHaveBeenCalled()
+      })
+
+      // r7 #2: la relectura acepta lo mismo que el guardado (PENDING o CONFIRMED con el anticipo pendiente), nada más.
+      it.each(['NO_SHOW', 'CHECKED_IN', 'COMPLETED'])(
+        'r7 #2: la relectura ya dice %s → se vence la liga y la clienta no recibe la URL',
+        async status => {
+          prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
+          prismaMock.reservation.findFirstOrThrow.mockResolvedValue({ ...conAnticipo(), status, checkoutSessionId: 'cs_1' } as any)
+
+          const { res, next } = await alta()
+
+          expect(provider.expireAuthorizationCheckout).toHaveBeenCalledWith(expect.objectContaining({ id: 'merchant-1' }), 'cs_1')
+          expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409, code: 'APPOINTMENT_DEPOSIT_EXPIRED' }))
+          expect(res.json).not.toHaveBeenCalled()
+        },
+      )
 
       it('regresión: la cita sigue esperando → se instala y la clienta recibe su liga', async () => {
         prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)

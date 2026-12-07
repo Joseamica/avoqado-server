@@ -77,6 +77,16 @@ describe('correo tras pagar el anticipo (D1 r5 #3)', () => {
     expect(sendReservationConfirmationWhatsApp).toHaveBeenCalled()
   })
 
+  // r7 #4: deshicieron la llegada y la cita volvió a «Pendiente» antes del correo: no se le dice «confirmada».
+  it('r7 #4: la cita volvió a PENDING (llegada deshecha) con el anticipo pagado → no sale «Reservación confirmada»', async () => {
+    prismaMock.reservation.findUnique.mockResolvedValue(leida('PENDING', 'PAID') as any)
+
+    await processStripeConnectWebhookEvent(aviso)
+
+    expect(sendReservationConfirmedEmail).not.toHaveBeenCalled()
+    expect(sendReservationConfirmationWhatsApp).not.toHaveBeenCalled()
+  })
+
   it('no-show con el anticipo pagado → no sale «Reservación confirmada»', async () => {
     prismaMock.reservation.findUnique.mockResolvedValue(leida('NO_SHOW', 'PAID') as any)
 

@@ -1554,8 +1554,10 @@ export async function createReservation(req: Request, res: Response, next: NextF
           assignedStaff: { select: { id: true, firstName: true, lastName: true } },
         },
       })
-      // r6 #2: si la cancelaron justo después de instalarla, la clienta no recibe una liga para pagar una cita cancelada.
-      if (reservation.status === 'CANCELLED' || reservation.depositStatus !== 'PENDING') await vencerLaLigaYRechazar()
+      // r6 #2 + r7 #2: si después de instalarla la cita ya no espera su anticipo (cancelada, no-show, llegada…), la clienta no
+      // recibe una liga para pagarla. Acepta lo mismo que el guardado.
+      if ((reservation.status !== 'PENDING' && reservation.status !== 'CONFIRMED') || reservation.depositStatus !== 'PENDING')
+        await vencerLaLigaYRechazar()
       checkoutUrl = session.url
     }
 
@@ -1568,7 +1570,10 @@ export async function createReservation(req: Request, res: Response, next: NextF
     // Stripe deposit path the reservation is PENDING here and the email is
     // fired by the deposit webhook after payment succeeds, to avoid sending
     // "confirmed" mail for a booking that may still be abandoned at checkout.
-    if (reservation.status === 'CONFIRMED' && reservation.guestEmail) {
+    // hz:cf6cbc51:D1 r7 #1: con liga de pago, el aviso lo manda el pago aunque RECEPCIÓN ya la haya confirmado mientras Stripe
+    // contestaba (si no, «Reservación confirmada» salía antes de pagar, y otra vez al pagar).
+    const avisarYa = reservation.status === 'CONFIRMED' && !checkoutUrl
+    if (avisarYa && reservation.guestEmail) {
       try {
         const allProductIds = incomingProductIds.length > 0 ? incomingProductIds : reservation.productId ? [reservation.productId] : []
         const products =
@@ -1635,7 +1640,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
     // `reservation_confirmation_with_extras` template (5 params incl. picked
     // modifiers) when there are modifiers; falls back to legacy 4-param
     // template when there aren't.
-    if (reservation.status === 'CONFIRMED' && reservation.guestPhone) {
+    if (avisarYa && reservation.guestPhone) {
       try {
         const allProductIds = incomingProductIds.length > 0 ? incomingProductIds : reservation.productId ? [reservation.productId] : []
         const modifierRows = await prisma.reservationModifier.findMany({

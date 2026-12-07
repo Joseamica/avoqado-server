@@ -4722,10 +4722,30 @@ describe('rescheduleAppointmentReservation', () => {
       )
     })
 
+    // r7 #3: una reserva hecha en la página (clase o mesa) mientras Stripe prepara su liga todavía no tiene liga ni lo aceptado:
+    // también se frena, o la liga cobraría las personas de antes.
+    it('r7 #3: reserva de la página sin liga todavía (clase o mesa, sin lo aceptado) → también se frena', async () => {
+      prismaMock.reservation.findUnique.mockResolvedValue({
+        depositStatus: 'PENDING',
+        checkoutSessionId: null,
+        cobroAceptado: null,
+        channel: 'WEB',
+      } as any)
+      await expect(updateReservation(VENUE, 'res-appt-1', { partySize: 1 }, { writeOrigin: 'MCP' }, 'staff-1')).rejects.toMatchObject({
+        code: 'DEPOSIT_PENDING_EDIT_LOCKED',
+      })
+      expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+    })
+
     // r6 #4: RECEPCIÓN creó la reserva en el panel en un negocio con depósito fijo: queda «anticipo pendiente» pero sin liga que la
     // clienta pueda pagar. Cambiarle las personas debe seguir funcionando (y la cola sin red de ANDROID no debe caer en cuarentena).
     it('r6 #4: reserva hecha en el panel con depósito fijo (sin liga ni lo aceptado) → cambiar las personas sigue funcionando', async () => {
-      prismaMock.reservation.findUnique.mockResolvedValue({ depositStatus: 'PENDING', checkoutSessionId: null, cobroAceptado: null } as any)
+      prismaMock.reservation.findUnique.mockResolvedValue({
+        depositStatus: 'PENDING',
+        checkoutSessionId: null,
+        cobroAceptado: null,
+        channel: 'DASHBOARD',
+      } as any)
       await updateReservation(VENUE, 'res-appt-1', { partySize: 1 }, { writeOrigin: 'DASHBOARD' }, 'staff-1')
       expect(prismaMock.reservation.update).toHaveBeenCalled()
     })
