@@ -1889,6 +1889,11 @@ export async function applyItemReceiveStatusInTx(
   // A partir de aquí el renglón es de INSUMO. `rawMaterial` local para que
   // TypeScript no exija comprobar el nulo en cada uno de los ~30 usos de abajo.
   const rawMaterial = item.rawMaterial
+  // D41 · T0b (Codex t0b-r6 #1): una orden ligada a un insumo de OTRA sucursal (el móvil lo permitía hasta d96a403a2) no suma
+  // existencias allá ni deja lote o movimiento de este lado.
+  if (rawMaterial.venueId !== venueId) {
+    throw new AppError('No se puede recibir este renglón: su insumo es de otra sucursal. Quítalo de la orden.', 409)
+  }
 
   // ── Compute effective received quantity in PO unit ───────────────────────
   // Only RECEIVED contributes positive stock; DAMAGED / NOT_PROCESSED /

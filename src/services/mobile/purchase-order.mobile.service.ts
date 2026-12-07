@@ -12,7 +12,7 @@ import { logAction, type LogActionParams } from '../dashboard/activity-log.servi
 import { applyItemReceiveStatusInTx } from '../dashboard/purchaseOrder.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { esUnidadDeTemperatura, motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../shared/renglonDeCompra'
+import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../shared/renglonDeCompra'
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -153,14 +153,51 @@ export async function createPurchaseOrder(params: CreatePOParams) {
   for (const item of items) {
     const motivo = motivoDeRenglonDeCompraInvalido(item)
     if (motivo) throw new BadRequestError(motivo)
-    // En grados, sólo si el insumo ya está en esos mismos grados (sin conversión). Un insumo que se crea aquí nace en piezas.
-    if (esUnidadDeTemperatura(item.unit)) {
-      const insumo = item.rawMaterialId
-        ? await prisma.rawMaterial.findFirst({ where: { id: item.rawMaterialId, venueId }, select: { unit: true } })
-        : null
-      const motivoDeUnidad = motivoDeUnidadDelRenglon(item.unit, insumo?.unit)
-      if (motivoDeUnidad) throw new BadRequestError(motivoDeUnidad)
-    }
+  }
+
+  // Resolve rawMaterialIds: if a product ID is provided, find (or, below, create) its RawMaterial.
+  // D41 · T0b: se resuelve SIN escribir nada, se revisa todo y sólo después se crean proveedor, insumos y orden, para que una
+  // orden rechazada no deje altas sueltas (Codex t0b-r6 #4). Sólo artículos de ESTA sucursal (r5 #4): un id de otra se ligaba
+  // a la orden y, al recibir, sumaba existencias allá.
+  const resueltos = await Promise.all(
+    items.map(async item => {
+      if (!item.rawMaterialId) return { item, insumo: null, producto: null }
+      const insumo = await prisma.rawMaterial.findFirst({ where: { id: item.rawMaterialId, venueId }, select: { id: true, unit: true } })
+      if (insumo) return { item, insumo, producto: null }
+      // It might be a Product ID — look up the product and its RawMaterial by SKU
+      const producto = await prisma.product.findFirst({
+        where: { id: item.rawMaterialId, venueId },
+        select: { id: true, name: true, sku: true },
+      })
+      if (!producto) return { item, insumo: null, producto: null }
+      const sku = producto.sku || `PROD-${producto.id.slice(-6)}`
+      const delSku = await prisma.rawMaterial.findFirst({ where: { venueId, sku, deletedAt: null }, select: { id: true, unit: true } })
+      return delSku ? { item, insumo: delSku, producto: null } : { item, insumo: null, producto: { name: producto.name, sku } }
+    }),
+  )
+
+  // 🔴 Un renglón TIENE que apuntar a algo. Esta ruta no monta `validateRequest`, así
+  // que la única defensa que tenía era la restricción NOT NULL de la base: si la
+  // resolución de arriba no encontraba insumo, Prisma rechazaba el insert y no se
+  // guardaba nada. Al volver `rawMaterialId` opcional —para permitir mercancía de
+  // reventa— esa red desapareció y el renglón se habría guardado apuntando a NULL:
+  // imposible de recibir, revienta el PDF y las etiquetas de TODA la orden, y mata en
+  // silencio el correo al proveedor (es fire-and-forget).
+  //
+  // Hoy el CHECK de la base también lo impide, pero ahí el usuario recibiría un 500
+  // de Postgres. Esto le dice qué renglón está mal y por qué.
+  const sinDestino = resueltos.filter(r => !r.insumo && !r.producto)
+  if (sinDestino.length > 0) {
+    throw new BadRequestError(
+      `${sinDestino.length} renglón(es) de la orden no corresponden a ningún insumo ni producto de esta sucursal. ` +
+        `Revisa que los artículos existan antes de crear la orden.`,
+    )
+  }
+
+  // En grados, sólo si el insumo YA resuelto está en esos mismos grados: sin conversión (r6 #3). Uno que se crea aquí nace en piezas.
+  for (const r of resueltos) {
+    const motivo = motivoDeUnidadDelRenglon(r.item.unit, r.insumo?.unit ?? 'PIECE')
+    if (motivo) throw new BadRequestError(motivo)
   }
 
   // Find or create supplier
@@ -180,71 +217,28 @@ export async function createPurchaseOrder(params: CreatePOParams) {
   // Generate order number
   const orderNumber = `PO-${Date.now()}`
 
-  // Resolve rawMaterialIds: if a product ID is provided, find or create a RawMaterial
   const resolvedItems = await Promise.all(
-    items.map(async item => {
-      let rmId = item.rawMaterialId
-
-      // Check if the provided ID is a valid RawMaterial
-      // D41 · T0b (Codex t0b-r5 #4): sólo de ESTA sucursal. Antes un id de otra sucursal se ligaba a la orden y, al recibir,
-      // sumaba existencias allá. Si no es insumo ni producto de aquí, se queda sin destino y da el 400 de abajo.
-      if (rmId) {
-        const existing = await prisma.rawMaterial.findFirst({ where: { id: rmId, venueId }, select: { id: true } })
-        if (!existing) {
-          rmId = undefined
-          // It might be a Product ID — look up the product and find/create a RawMaterial
-          const product = await prisma.product.findFirst({
-            where: { id: item.rawMaterialId, venueId },
-            select: { id: true, name: true, sku: true },
-          })
-          if (product) {
-            let rm = await prisma.rawMaterial.findFirst({
-              where: { venueId, sku: product.sku || `PROD-${product.id.slice(-6)}`, deletedAt: null },
-            })
-            if (!rm) {
-              rm = await prisma.rawMaterial.create({
-                data: {
-                  venueId,
-                  name: product.name,
-                  sku: product.sku || `PROD-${product.id.slice(-6)}`,
-                  category: 'OTHER',
-                  currentStock: 0,
-                  minimumStock: 0,
-                  reorderPoint: 0,
-                  reservedStock: 0,
-                  costPerUnit: 0,
-                  avgCostPerUnit: 0,
-                  unit: 'PIECE',
-                  unitType: 'COUNT',
-                },
-              })
-            }
-            rmId = rm.id
-          }
-        }
-      }
-
-      return { ...item, rawMaterialId: rmId }
+    resueltos.map(async ({ item, insumo, producto }) => {
+      if (insumo) return { ...item, rawMaterialId: insumo.id }
+      const rm = await prisma.rawMaterial.create({
+        data: {
+          venueId,
+          name: producto!.name,
+          sku: producto!.sku,
+          category: 'OTHER',
+          currentStock: 0,
+          minimumStock: 0,
+          reorderPoint: 0,
+          reservedStock: 0,
+          costPerUnit: 0,
+          avgCostPerUnit: 0,
+          unit: 'PIECE',
+          unitType: 'COUNT',
+        },
+      })
+      return { ...item, rawMaterialId: rm.id }
     }),
   )
-
-  // 🔴 Un renglón TIENE que apuntar a algo. Esta ruta no monta `validateRequest`, así
-  // que la única defensa que tenía era la restricción NOT NULL de la base: si la
-  // resolución de arriba no encontraba insumo, Prisma rechazaba el insert y no se
-  // guardaba nada. Al volver `rawMaterialId` opcional —para permitir mercancía de
-  // reventa— esa red desapareció y el renglón se habría guardado apuntando a NULL:
-  // imposible de recibir, revienta el PDF y las etiquetas de TODA la orden, y mata en
-  // silencio el correo al proveedor (es fire-and-forget).
-  //
-  // Hoy el CHECK de la base también lo impide, pero ahí el usuario recibiría un 500
-  // de Postgres. Esto le dice qué renglón está mal y por qué.
-  const sinDestino = resolvedItems.filter(item => !item.rawMaterialId)
-  if (sinDestino.length > 0) {
-    throw new BadRequestError(
-      `${sinDestino.length} renglón(es) de la orden no corresponden a ningún insumo ni producto de esta sucursal. ` +
-        `Revisa que los artículos existan antes de crear la orden.`,
-    )
-  }
 
   // Calculate totals
   let subtotal = 0

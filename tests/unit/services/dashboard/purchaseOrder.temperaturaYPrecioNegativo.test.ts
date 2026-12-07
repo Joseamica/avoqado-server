@@ -291,7 +291,9 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
   })
 
   // Codex t0b-r5 #4: el id de un insumo de OTRA sucursal se ligaba a la orden (y al recibir sumaba existencias allá).
-  it('un id que no es insumo ni producto de ESTA sucursal da 400 y no crea nada', async () => {
+  // r6 #4: y con un proveedor nuevo, el rechazo llegaba DESPUÉS de crearlo: ahora no se escribe nada antes de revisar.
+  it('un id que no es insumo ni producto de ESTA sucursal da 400 y no crea proveedor, insumo ni orden', async () => {
+    prismaMock.supplier.findFirst.mockResolvedValue(null)
     prismaMock.rawMaterial.findFirst.mockResolvedValue(null)
     prismaMock.product.findFirst.mockResolvedValue(null)
     await expect(crearMovil({})).rejects.toMatchObject({
@@ -300,7 +302,30 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
     })
     expect(prismaMock.rawMaterial.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: RM, venueId: VENUE } }))
     expect(prismaMock.product.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: RM, venueId: VENUE } }))
+    expect(prismaMock.supplier.create).not.toHaveBeenCalled()
+    expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
     expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
+  // Codex t0b-r6 #3 (REGRESIÓN de r5): un PRODUCTO cuyo insumo (por SKU) está en los mismos grados se guardaba en develop.
+  it('regresión: el id de un producto cuyo insumo por SKU está en °C se compra en °C como en develop', async () => {
+    prismaMock.rawMaterial.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'clrmdelsku0000000000000001', unit: 'CELSIUS' })
+    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Hielo', sku: 'HIELO' })
+    await crearMovil({ unit: 'CELSIUS' })
+    expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
+    const renglon = prismaMock.purchaseOrder.create.mock.calls[0][0].data.items.create[0]
+    expect(renglon.rawMaterialId).toBe('clrmdelsku0000000000000001')
+  })
+
+  it('un producto sin insumo todavía (nacería en piezas) no se compra en °C: 400 y no crea nada', async () => {
+    prismaMock.supplier.findFirst.mockResolvedValue(null)
+    prismaMock.rawMaterial.findFirst.mockResolvedValue(null)
+    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Hielo', sku: 'HIELO' })
+    await expect(crearMovil({ unit: 'CELSIUS' })).rejects.toMatchObject({ statusCode: 400, message: TEMPERATURA_NO_ES_CANTIDAD })
+    expect(prismaMock.supplier.create).not.toHaveBeenCalled()
+    expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
   })
 })
 
