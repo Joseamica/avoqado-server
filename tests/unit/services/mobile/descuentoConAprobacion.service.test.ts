@@ -1264,7 +1264,11 @@ describe('hz:6d7988af:D5 (founder, 7-dic, «B») · el reenvío por la COLA de u
 
   it('regresión: un vencimiento de la transacción (P2028) no se traga: sube tal cual', async () => {
     const cuenta = await cuentaCon('PARTIAL', { id: 'od-real', discountId: LIBRE, amount: 10 })
-    const p2028 = Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
+    // Codex r10 #2: el mensaje de Prisma trae los milisegundos; «57014 ms» no es el código 57014 de Postgres.
+    const p2028 = new Prisma.PrismaClientKnownRequestError(
+      'Transaction already closed: A query cannot be executed on an expired transaction. The timeout for this transaction was 15000 ms, however 57014 ms passed since the start of the transaction.',
+      { code: 'P2028', clientVersion: '6.19.3' },
+    )
     conLectura(p2028)
 
     await expect(applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, cola())).rejects.toBe(p2028)
