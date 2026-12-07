@@ -199,7 +199,7 @@ describe('serializableRetry', () => {
 
       expect(error).toBeInstanceOf(ConflictError)
       expect(error).toMatchObject({ statusCode: 409 })
-      const llamadas = prismaMock.$transaction.mock.calls.map(c => c[1] as { timeout: number; maxWait: number })
+      const llamadas = prismaMock.$transaction.mock.calls.map((c: unknown[]) => c[1] as { timeout: number; maxWait: number })
       expect(llamadas[0]).toEqual({ isolationLevel: 'Serializable', timeout: 10_000, maxWait: 2_000 })
       expect(llamadas.map(o => o.timeout)).toEqual([10_000, 6_000, 2_000])
     })

@@ -1298,7 +1298,7 @@ describe('ClassSession Dashboard Service', () => {
       // Codex r13 #5: la hora del evento es la del momento de escribirlo (ya con los candados tomados), no la de antes de esperarlos:
       // si otra persona confirmó a la asistente en esa espera, el «Historial» no puede quedar «Confirmada 10:00 → Cancelada 9:59».
       expect((textosH as string[]).join('?')).toContain('clock_timestamp()')
-      expect(valoresH.filter(v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v))).toEqual([])
+      expect(valoresH.filter((v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v))).toEqual([])
     })
 
     // hz:ea4f509b:D2 (Codex r6 #3, de raíz): la devolución del depósito ya pagado se pide DENTRO de la transacción que cancela la clase.
