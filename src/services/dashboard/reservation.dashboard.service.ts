@@ -52,7 +52,7 @@ import { resolveServicesMany, type ServiceResolvable } from '@/services/reservat
 import { assertCustomerCanCreateReservation } from '@/services/public/customerBookingAccess.service'
 import { fechaHoraDelNegocio, horaQueNoExiste } from '@/utils/fechaHoraDelNegocio'
 import { pasesDeLaReserva, redeemCreditsForReservation, revisarPase, zonaDelNegocio } from '@/services/reservation/creditRedemption.service'
-import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
+import { huellaDelCambio, lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
@@ -2618,7 +2618,7 @@ const CAMPOS_DEL_DEPOSITO = [
  * - Cambiar no cuesta: la clase del paquete regresa completa (como cuando el negocio cancela la clase) y se vuelve a canjear en la
  *   nueva; el depósito pasa tal cual. Si la nueva no cabe o no se puede pagar, la transacción entera se deshace: no se cancela nada.
  * - La vieja queda cancelada con el motivo del cambio y apuntando a la nueva. Repetir el MISMO cambio (respuesta perdida) devuelve esa
- *   nueva; a otra clase, 409 `RESERVATION_CHANGED`.
+ *   nueva; la misma llave con otros datos, 409 `CHANGE_KEY_REUSED`; otro cambio sobre la vieja, 409 `RESERVATION_CHANGED`.
  * - Bitácora dentro del paso; la confirmación de la nueva sale después (si falla, el cambio sigue hecho).
  */
 export async function rescheduleClassReservation(args: {
@@ -2642,6 +2642,7 @@ export async function rescheduleClassReservation(args: {
 }) {
   const { venueId, reservationId, newClassSessionId, rescheduledBy, reason, audiencia } = args
   const requestedSpotIds = args.newSpotIds ?? []
+  const huella = huellaDelCambio({ reservationId, classSessionId: newClassSessionId, startsAt: args.startsAtEsperado, spotIds: requestedSpotIds })
   const esClienta = rescheduledBy === 'CUSTOMER'
   const creditPackService = await import('./creditPack.public.service')
   // Codex r6 #6: lo que necesita el aviso se lee ANTES de guardar. Si falla, no se guarda nada y el reintento lo hace completo, con su
@@ -2671,9 +2672,11 @@ export async function rescheduleClassReservation(args: {
         })
         // Codex r5 #5: «viva» incluye la nueva ya con su llegada (RECEPCIÓN la marcó antes del reenvío): sigue siendo el mismo cambio.
         const viva = ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED'].includes(yaHecha.status) && !yaHecha.changedToReservationId
-        // La llave sólo repite ESE cambio: la misma llave hacia otra clase es otro pedido (como Stripe con otros parámetros).
-        if (viva && args.llaveDelCambio && yaHecha.changeRequestKey === args.llaveDelCambio && yaHecha.classSessionId === newClassSessionId) {
-          return { nueva: yaHecha, vieja: reservation, repetido: true }
+        // La llave sólo repite ESE pedido: la misma llave con otra huella (otra clase, hora o lugares) es otro pedido y se rechaza, como
+        // Stripe con otros parámetros (Codex r9 #5 y #6). Va antes que la hora: el repetido ya se hizo a la hora que vio.
+        if (args.llaveDelCambio && yaHecha.changeRequestKey === args.llaveDelCambio) {
+          if (yaHecha.changeRequestFingerprint !== huella) throw llaveUsada()
+          if (viva) return { nueva: yaHecha, vieja: reservation, repetido: true }
         }
         throw await reservaCambiada(venueId, reservationId, tx)
       }
@@ -2859,7 +2862,7 @@ export async function rescheduleClassReservation(args: {
           select: { id: true },
         }))
       ) {
-        throw new ConflictError('Este cambio ya se usó en otra reserva. Recarga la página e inténtalo de nuevo.', 'CHANGE_KEY_REUSED')
+        throw llaveUsada()
       }
       let confirmationCode = generateConfirmationCode()
       const repetida = await tx.reservation.findUnique({
@@ -2895,6 +2898,7 @@ export async function rescheduleClassReservation(args: {
           createdById: reservation.createdById,
           ...deposito,
           changeRequestKey: args.llaveDelCambio ?? null,
+          changeRequestFingerprint: args.llaveDelCambio ? huella : null,
           statusLog: appendStatusLog(null, reservation.status, rescheduledBy, `Cambio desde ${reservation.confirmationCode}`) as any,
         },
       })
@@ -2969,7 +2973,7 @@ export async function rescheduleClassReservation(args: {
       return { nueva, vieja: reservation, repetido: false }
     },
     { reintentarInterbloqueo: true, etiqueta: 'rescheduleClassReservation' },
-  ).catch(err => llaveQueChoco(err, venueId, reservationId, newClassSessionId, args.llaveDelCambio))
+  ).catch(err => llaveQueChoco(err, venueId, reservationId, huella, args.llaveDelCambio))
 
   if (!repetido) {
     logger.info(
@@ -2983,12 +2987,15 @@ export async function rescheduleClassReservation(args: {
   return Object.assign(nueva, { previousReservationId: vieja.id })
 }
 
+const llaveUsada = () =>
+  new ConflictError('Ese cambio ya se mandó con otros datos. Vuelve a elegir la clase y confirma.', 'CHANGE_KEY_REUSED')
+
 /**
  * Codex r8 B#11: dos peticiones con la misma llave pasan la lectura previa y el índice único deja guardar sólo a una; la otra recibe
- * P2002. Nunca un 500: si quien tiene la llave es la nueva de ESTE cambio (misma clase, viva y enlazada desde la original), es «listo»
- * como un repetido; si no, la llave se usó en otro pedido → 409.
+ * P2002. Nunca un 500: si quien tiene la llave es la nueva de ESTE pedido (la misma huella, viva y enlazada desde la original), es
+ * «listo» como un repetido; si no, la llave se usó en otro pedido → 409.
  */
-async function llaveQueChoco(err: unknown, venueId: string, reservationId: string, newClassSessionId: string, llave?: string) {
+async function llaveQueChoco(err: unknown, venueId: string, reservationId: string, huella: string, llave?: string) {
   const choque = err as { code?: string; meta?: unknown }
   if (!llave || choque?.code !== 'P2002' || !JSON.stringify(choque.meta ?? {}).includes('changeRequestKey')) throw err
   const [duena, vista] = await Promise.all([
@@ -2999,10 +3006,10 @@ async function llaveQueChoco(err: unknown, venueId: string, reservationId: strin
     prisma.reservation.findFirst({ where: { id: reservationId, venueId } }),
   ])
   const viva = duena && ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED'].includes(duena.status) && !duena.changedToReservationId
-  if (viva && vista?.changedToReservationId === duena.id && duena.classSessionId === newClassSessionId) {
+  if (viva && vista?.changedToReservationId === duena.id && duena.changeRequestFingerprint === huella) {
     return { nueva: duena, vieja: vista, repetido: true }
   }
-  throw new ConflictError('Este cambio ya se usó en otra reserva. Recarga la página e inténtalo de nuevo.', 'CHANGE_KEY_REUSED')
+  throw llaveUsada()
 }
 
 /** Los lugares que el mapa del servicio ofrece hoy (vacío = mapa apagado). */

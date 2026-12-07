@@ -17,6 +17,7 @@ import {
   NO_SHOW_REFUND_REASON_PREFIX,
 } from '@/services/dashboard/reservation.dashboard.service'
 import { countAppointmentOccupancy } from '@/services/dashboard/reservationAvailability.service'
+import { huellaDelCambio } from '@/services/reservation/classBooking.service'
 import * as reservationAvailabilityService from '@/services/dashboard/reservationAvailability.service'
 import * as appointmentStaffAssignmentService from '@/services/dashboard/appointmentStaffAssignment.service'
 import * as calendarOutboxService from '@/services/google-calendar/outbox.service'
@@ -4174,7 +4175,10 @@ describe('Reservation Dashboard Service', () => {
       sinEscribir()
     })
 
-    // hz:ea4f509b:D2 (dirección B, 7-dic): el mismo cambio se reconoce por su llave, no comparando clase y lugares.
+    // hz:ea4f509b:D2 (dirección B, 7-dic; Codex r9 #4–#6, como Stripe): el mismo cambio se reconoce por su llave Y la huella de lo que
+    // se pidió con ella (la reserva vista, la clase, la hora que se vio y los lugares). La misma llave con otra huella es otro pedido.
+    const huellaPedida = (extra: Record<string, unknown> = {}) =>
+      huellaDelCambio({ reservationId: 'res-class-1', classSessionId: 'new-session', startsAt: null, spotIds: ['2-0', '1-1'], ...extra })
     const nuevaConLlave = (extra: Record<string, unknown> = {}) =>
       makeClassReservation({
         id: 'res-nueva',
@@ -4182,13 +4186,21 @@ describe('Reservation Dashboard Service', () => {
         confirmationCode: 'RES-NUEVA1',
         spotIds: ['1-1', '2-0'],
         changeRequestKey: 'llave-1',
+        changeRequestFingerprint: huellaPedida(),
         ...extra,
       })
 
-    it('🔴 el cambio guarda su llave en la nueva', async () => {
+    it('🔴 el cambio guarda su llave y la huella de lo que se pidió en la nueva', async () => {
       preparar()
-      await cambiar({ llaveDelCambio: 'llave-1' })
-      expect(prismaMock.reservation.create.mock.calls[0][0].data).toMatchObject({ changeRequestKey: 'llave-1' })
+      await cambiar({ llaveDelCambio: 'llave-1', startsAtEsperado: newStart })
+      expect(prismaMock.reservation.create.mock.calls[0][0].data).toMatchObject({
+        changeRequestKey: 'llave-1',
+        changeRequestFingerprint: huellaPedida({ startsAt: newStart }),
+      })
+    })
+
+    it('la huella no depende del orden de los lugares', () => {
+      expect(huellaPedida({ spotIds: ['1-1', '2-0'] })).toBe(huellaPedida({ spotIds: ['2-0', '1-1'] }))
     })
 
     it('🔴 repetir con la MISMA llave tras perder la respuesta devuelve la misma nueva, sin escribir ni avisar otra vez', async () => {
@@ -4210,13 +4222,25 @@ describe('Reservation Dashboard Service', () => {
       sinEscribir()
     })
 
-    // La llave decide sola: lo que se pidió (lugares, mapa) o lo que pasó después (la hora de la clase) ya no se compara.
-    it.each([
-      ['pide lugares que el negocio quitó del mapa', { newSpotIds: ['5-5'] }],
-      ['la clase se movió después (Codex r5 #6)', { startsAtEsperado: new Date(newStart.getTime() - 3_600_000) }],
-    ])('🔴 repetir con su llave aunque %s → «listo», sin escribir', async (_caso, args) => {
+    // La llave no compara lo que pasó DESPUÉS (el negocio quitó el lugar del mapa): sólo lo que se pidió con ella.
+    it('🔴 repetir con su llave lo MISMO aunque el negocio quitó del mapa los lugares → «listo», sin escribir', async () => {
       preparar({ reserva: { status: 'CANCELLED', changedToReservationId: 'res-nueva' }, yaCambiada: nuevaConLlave(), layout: null })
-      await expect(cambiar({ llaveDelCambio: 'llave-1', ...args })).resolves.toMatchObject({ id: 'res-nueva' })
+      await expect(cambiar({ llaveDelCambio: 'llave-1' })).resolves.toMatchObject({ id: 'res-nueva' })
+      sinEscribir()
+    })
+
+    // Codex r9 #5 y #6: la misma llave con otra hora, otros lugares u otra clase es OTRO pedido (Stripe: «if the parameters differ,
+    // error»). Antes contestaba «listo» con la reserva de la hora vieja o del lugar de antes.
+    it.each([
+      ['otra hora (la clase se movió y se volvió a elegir)', { startsAtEsperado: new Date(newStart.getTime() + 3_600_000) }],
+      ['otros lugares (el MCP con la confirmación anterior)', { newSpotIds: ['5-5', '1-1'] }],
+      ['otra clase', { newClassSessionId: 'otra-clase' }],
+    ])('🔴 la MISMA llave con %s → 409 CHANGE_KEY_REUSED, sin tocar nada', async (_caso, args) => {
+      preparar({ reserva: { status: 'CANCELLED', changedToReservationId: 'res-nueva' }, yaCambiada: nuevaConLlave() })
+
+      const err = await fallo({ llaveDelCambio: 'llave-1', ...args })
+
+      expect(err).toMatchObject({ statusCode: 409, code: 'CHANGE_KEY_REUSED' })
       sinEscribir()
     })
 
@@ -4233,22 +4257,6 @@ describe('Reservation Dashboard Service', () => {
       })
 
       const err = await fallo(args)
-
-      expect(err).toMatchObject({ code: 'RESERVATION_CHANGED', details: { reservationId: 'res-nueva' } })
-      sinEscribir()
-    })
-
-    // Como Stripe con la misma llave y otros parámetros: la llave de un cambio sólo repite ESE cambio (integración ilimitadoReglas).
-    it('🔴 la MISMA llave hacia OTRA clase → 409 con la de hoy, sin tocar nada', async () => {
-      const yaCambiada = nuevaConLlave()
-      preparar({
-        reserva: { status: 'CANCELLED', changedToReservationId: 'res-nueva' },
-        yaCambiada,
-        cadena: ['res-class-1', 'res-nueva'],
-        hoy: comoHoy(yaCambiada),
-      })
-
-      const err = await fallo({ llaveDelCambio: 'llave-1', newClassSessionId: 'otra-clase' })
 
       expect(err).toMatchObject({ code: 'RESERVATION_CHANGED', details: { reservationId: 'res-nueva' } })
       sinEscribir()
@@ -4275,6 +4283,19 @@ describe('Reservation Dashboard Service', () => {
         const err = await fallo({ llaveDelCambio: 'llave-1' })
 
         expect(err).toMatchObject({ statusCode: 409, code: 'CHANGE_KEY_REUSED' })
+      })
+
+      it('🔴 la tiene la nueva del mismo pedido pero con OTRA huella (otros lugares) → 409 CHANGE_KEY_REUSED', async () => {
+        const reserva = preparar()
+        prismaMock.reservation.create.mockRejectedValueOnce(p2002())
+        const ganadora = nuevaConLlave({ changeRequestFingerprint: huellaPedida({ spotIds: ['3-3', '4-4'] }) })
+        const yaChoco = () => prismaMock.reservation.create.mock.calls.length > 0
+        prismaMock.reservation.findUnique.mockImplementation((async ({ where }: any) =>
+          where?.venueId_changeRequestKey && yaChoco() ? ganadora : null) as any)
+        prismaMock.reservation.findFirst.mockImplementation((async () =>
+          yaChoco() ? { ...reserva, status: 'CANCELLED', changedToReservationId: 'res-nueva' } : reserva) as any)
+
+        await expect(fallo({ llaveDelCambio: 'llave-1' })).resolves.toMatchObject({ statusCode: 409, code: 'CHANGE_KEY_REUSED' })
       })
 
       it('🔴 la tiene la nueva de ESTE mismo cambio (la otra petición ganó) → «listo» con ésa', async () => {

@@ -43,6 +43,7 @@ import { getStaffSchedule, replaceStaffSchedule } from '@/services/dashboard/sta
 import { getProductStaff, replaceProductStaff } from '@/services/dashboard/productStaff.service'
 import { staffScheduleExceptionSchema, weeklyScheduleSchema } from '@/schemas/dashboard/reservation.schema'
 import AppError from '@/errors/AppError'
+import { huellaDelCambio, horaDeLaHuella } from '@/services/reservation/classBooking.service'
 
 const RESERVATIONS_GATE = ['RESERVATIONS', 'Las reservaciones'] as const
 
@@ -544,12 +545,26 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         }
         // hz:ea4f509b:D2 (dirección B): la confirmación es la llave del cambio; repetir el sí con la misma es «listo».
         const llaveDelCambio = crypto.createHash('sha256').update(confirmationToken).digest('hex')
-        // Codex r8 B#10: si ese sí ya se guardó (la respuesta se perdió), se repite aunque la clase haya cambiado de hora o la
-        // confirmación ya haya vencido: el servicio lo reconoce por su llave antes de mirar la hora. Sólo un sí nuevo se valida.
+        // Codex r8 B#10 y r9 #6 (como Stripe): si ese sí ya se guardó (la respuesta se perdió), se repite aunque la clase haya cambiado
+        // de hora o la confirmación ya haya vencido, pero sólo si se pide LO MISMO: la huella guardada con su llave (reserva, clase y
+        // lugares) se compara aquí antes de contestar, y la hora es la que se vio entonces. Otro lugar u otra clase con el mismo sí →
+        // CHANGE_KEY_REUSED. Un sí nuevo se valida con su confirmación.
         const yaGuardado = await prisma.reservation.findFirst({
           where: { venueId: reservation.venueId, changeRequestKey: llaveDelCambio },
-          select: { id: true },
+          select: { id: true, changeRequestFingerprint: true },
         })
+        const horaVista = yaGuardado ? horaDeLaHuella(yaGuardado.changeRequestFingerprint) : nueva.startsAt
+        if (
+          yaGuardado &&
+          yaGuardado.changeRequestFingerprint !==
+            huellaDelCambio({ reservationId: reservation.id, classSessionId, startsAt: horaVista, spotIds: spotIds ?? [] })
+        ) {
+          return text({
+            ok: false,
+            code: 'CHANGE_KEY_REUSED',
+            error: 'Esa confirmación ya se usó con otra clase o con otros lugares. Pide una vista previa nueva llamando sin confirmationToken.',
+          })
+        }
         if (!yaGuardado && !validConfirmation(confirmationToken, scope, 'change_reservation_class', binding)) {
           return text({
             ok: false,
@@ -568,7 +583,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           audiencia: 'PERSONAL',
           procedencia: await mcpProvenance(scope),
           // Codex r4 #5: la hora que vio el operador; si alguien mueve la clase antes del candado, no la cambia a otra hora.
-          startsAtEsperado: nueva.startsAt,
+          startsAtEsperado: horaVista ?? undefined,
           llaveDelCambio,
         })
         return text({

@@ -1,5 +1,6 @@
 import { registerReservationTools } from '../../../src/mcp/tools/reservations'
 import type { McpScope } from '../../../src/mcp/scope'
+import { huellaDelCambio } from '../../../src/services/reservation/classBooking.service'
 
 // hz:ea4f509b:D2: change_reservation_class = el «Cambiar a otra clase» del panel, en dos pasos (vista previa y confirmación).
 const mockChange = jest.fn()
@@ -118,21 +119,45 @@ describe('change_reservation_class', () => {
   })
 
   // Codex r8 B#10: el sí ya se guardó y se perdió la respuesta; después gerencia movió la clase. Repetir el MISMO sí debe llegar al
-  // servicio (que lo reconoce por su llave, antes de mirar la hora) y contestar «listo», no «la confirmación venció».
-  it('🔴 repetir el sí ya guardado aunque la clase cambió de hora después → llega al servicio y contesta «listo»', async () => {
-    const vista = await llamar({ classSessionId: 'new' })
-    const llave = require('crypto').createHash('sha256').update(vista.confirmationToken).digest('hex')
-    mockClassFindFirst.mockResolvedValue({ startsAt: new Date('2026-12-10T21:00:00Z'), product: { name: 'Reformer' } })
+  // servicio con la hora que se vio (la de la huella guardada) y contestar «listo», no «la confirmación venció».
+  const yaGuardadoCon = (llave: string, huella: string) =>
     mockFindFirst.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
       where?.changeRequestKey === llave
-        ? { id: 'r2' }
+        ? { id: 'r2', changeRequestFingerprint: huella }
         : { id: 'r1', venueId: 'v1', classSessionId: 'old', startsAt: new Date(), spotIds: [], changedToReservationId: 'r2' },
     )
 
+  it('🔴 repetir el sí ya guardado aunque la clase cambió de hora después → llega al servicio con la hora que se vio', async () => {
+    const vista = await llamar({ classSessionId: 'new' })
+    const llave = require('crypto').createHash('sha256').update(vista.confirmationToken).digest('hex')
+    const vio = new Date('2026-12-10T19:00:00Z')
+    mockClassFindFirst.mockResolvedValue({ startsAt: new Date('2026-12-10T21:00:00Z'), product: { name: 'Reformer' } })
+    yaGuardadoCon(llave, huellaDelCambio({ reservationId: 'r1', classSessionId: 'new', startsAt: vio, spotIds: [] }))
+
     const r = await llamar({ classSessionId: 'new', confirmationToken: vista.confirmationToken })
 
-    expect(mockChange).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'r1', newClassSessionId: 'new', llaveDelCambio: llave }))
+    expect(mockChange).toHaveBeenCalledWith(
+      expect.objectContaining({ reservationId: 'r1', newClassSessionId: 'new', llaveDelCambio: llave, startsAtEsperado: vio }),
+    )
     expect(r).toMatchObject({ ok: true, reservation: { confirmationCode: 'RES-2' } })
+  })
+
+  // Codex r9 #6: el asistente reenvía el sí ya guardado (lugar 1) pidiendo el lugar 2. Antes contestaba ok con el lugar 1.
+  it.each([
+    ['otro lugar', { classSessionId: 'new', spotIds: ['0-1'] }],
+    ['otra clase', { classSessionId: 'otra', spotIds: ['0-0'] }],
+  ])('🔴 repetir el sí ya guardado con %s → CHANGE_KEY_REUSED, sin llamar al servicio', async (_caso, pedido) => {
+    const vista = await llamar({ classSessionId: 'new', spotIds: ['0-0'] })
+    const llave = require('crypto').createHash('sha256').update(vista.confirmationToken).digest('hex')
+    yaGuardadoCon(
+      llave,
+      huellaDelCambio({ reservationId: 'r1', classSessionId: 'new', startsAt: new Date('2026-12-10T19:00:00Z'), spotIds: ['0-0'] }),
+    )
+
+    const r = await llamar({ ...pedido, confirmationToken: vista.confirmationToken })
+
+    expect(r).toMatchObject({ ok: false, code: 'CHANGE_KEY_REUSED' })
+    expect(mockChange).not.toHaveBeenCalled()
   })
 
   it('un token de OTRA clase no sirve', async () => {

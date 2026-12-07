@@ -663,10 +663,8 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
           details: { reservationId: primera.id },
         })
       }
-      await expect(cambiar(vieja.id, await clase(10), staffId!, llave)).rejects.toMatchObject({
-        code: 'RESERVATION_CHANGED',
-        details: { reservationId: primera.id },
-      })
+      // La MISMA llave hacia otra clase es otro pedido (Codex r9, como Stripe con otros parámetros): 409 CHANGE_KEY_REUSED.
+      await expect(cambiar(vieja.id, await clase(10), staffId!, llave)).rejects.toMatchObject({ code: 'CHANGE_KEY_REUSED' })
       expect(await prisma.reservation.count({ where: { classSessionId: destino } })).toBe(1)
     })
 
