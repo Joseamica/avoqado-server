@@ -241,7 +241,7 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "playwright",
-    "servidor": "SERVIDOR de la rama fix/reagendar-clase (7820e9097) en http://localhost:3006 sobre una base desechable; panel de la rama (a724a82c) con Vite en el 5911",
+    "servidor": "SERVIDOR de la rama fix/reagendar-clase (d86e74117; lo que cambió después es sólo el MCP, sus pruebas y estas guías) en http://localhost:3006 sobre una base desechable; panel de la rama (a724a82c) con Vite en el 5911",
     "fecha": "2026-12-07",
     "fotos": [
       "docs/audit/2026-12-06-reagendar-clase/full-testing/r16/fotos/p1b-tras-la-duda.png",
