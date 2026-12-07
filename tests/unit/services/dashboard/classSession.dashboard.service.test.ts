@@ -1304,10 +1304,13 @@ describe('ClassSession Dashboard Service', () => {
       })
     })
 
-    it('si otra solicitud ya la canceló (el reclamo no toca filas): 409 y no toca reservas ni audita', async () => {
+    // Codex r8 A#8 (como D1 «B · Como Stripe»): repetir «Cancelar clase» tras perder la respuesta, o perder la carrera contra otra
+    // cancelación, contesta lo que hay (la clase cancelada), sin volver a tocar reservas ni auditar. Antes: 409 «ya está cancelada».
+    it('🔴 si otra solicitud ya la canceló (el reclamo no toca filas): contesta la clase cancelada, sin tocar reservas ni auditar', async () => {
       prismaMock.classSession.findFirst.mockResolvedValue(makeSession())
       prismaMock.$executeRaw.mockResolvedValueOnce(0)
-      await expect(cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID)).rejects.toThrow(ConflictError)
+      prismaMock.classSession.findUniqueOrThrow.mockResolvedValue(makeSession({ status: 'CANCELLED' }))
+      await expect(cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID)).resolves.toMatchObject({ status: 'CANCELLED' })
       expect(prismaMock.reservation.updateManyAndReturn).not.toHaveBeenCalled()
       expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
     })
@@ -1320,12 +1323,13 @@ describe('ClassSession Dashboard Service', () => {
       expect(prismaMock.$transaction).not.toHaveBeenCalled()
     })
 
-    it('should throw ConflictError when session is already CANCELLED', async () => {
+    it('🔴 repetir sobre una clase ya cancelada contesta la clase cancelada (éxito idempotente), sin abrir transacción', async () => {
       prismaMock.classSession.findFirst.mockResolvedValue(makeSession({ status: 'CANCELLED' }))
+      prismaMock.classSession.findUniqueOrThrow.mockResolvedValue(makeSession({ status: 'CANCELLED' }))
 
-      await expect(cancelClassSession(VENUE_ID, SESSION_ID)).rejects.toThrow(ConflictError)
-      await expect(cancelClassSession(VENUE_ID, SESSION_ID)).rejects.toThrow('La sesión ya está cancelada')
+      await expect(cancelClassSession(VENUE_ID, SESSION_ID)).resolves.toMatchObject({ status: 'CANCELLED' })
       expect(prismaMock.$transaction).not.toHaveBeenCalled()
+      expect(prismaMock.reservation.updateManyAndReturn).not.toHaveBeenCalled()
     })
   })
 

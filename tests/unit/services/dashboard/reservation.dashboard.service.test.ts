@@ -2453,6 +2453,26 @@ describe('Reservation Dashboard Service', () => {
           })
         })
 
+        // Codex r8 A#7: si la lectura final falla, la respuesta no puede salir de la copia de ANTES de pedir la devolución («Pago
+        // recibido» con el dinero en camino de regreso).
+        it.each([
+          ['a tiempo', 72, { depositStatus: 'PAID', refundStatus: 'PENDING' }],
+          ['tarde y el negocio retiene', 1, { depositStatus: 'FORFEITED' }],
+        ])('🔴 %s y falla la lectura final: la respuesta ya dice lo que se decidió', async (_caso, horas, esperado) => {
+          jest.spyOn(reservationSettingsService, 'getReservationSettings').mockResolvedValue({
+            ...makeReservationSettings(),
+            cancellation: { ...makeReservationSettings().cancellation, forfeitDeposit: true, minHoursBeforeStart: 24 },
+          })
+          prismaMock.reservation.findFirst
+            .mockResolvedValueOnce(createMockReservation({ status: 'CONFIRMED' })) // la transición
+            .mockRejectedValueOnce(new Error('la base no contestó')) // la lectura final
+          prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(pagada({ startsAt: new Date(Date.now() + horas * 3_600_000) }))
+
+          const result = await cancelReservation(VENUE_ID, 'res-1', 'CUSTOMER')
+
+          expect(result).toMatchObject({ status: 'CANCELLED', ...esperado })
+        })
+
         it('🔴 tras guardar intenta la devolución UNA vez y contesta lo que quedó, leído al final', async () => {
           prismaMock.reservation.findFirst
             .mockResolvedValueOnce(createMockReservation({ status: 'CONFIRMED' })) // la transición
@@ -4216,6 +4236,62 @@ describe('Reservation Dashboard Service', () => {
 
       expect(err).toMatchObject({ code: 'RESERVATION_CHANGED', details: { reservationId: 'res-nueva' } })
       sinEscribir()
+    })
+
+    // Como Stripe con la misma llave y otros parámetros: la llave de un cambio sólo repite ESE cambio (integración ilimitadoReglas).
+    it('🔴 la MISMA llave hacia OTRA clase → 409 con la de hoy, sin tocar nada', async () => {
+      const yaCambiada = nuevaConLlave()
+      preparar({
+        reserva: { status: 'CANCELLED', changedToReservationId: 'res-nueva' },
+        yaCambiada,
+        cadena: ['res-class-1', 'res-nueva'],
+        hoy: comoHoy(yaCambiada),
+      })
+
+      const err = await fallo({ llaveDelCambio: 'llave-1', newClassSessionId: 'otra-clase' })
+
+      expect(err).toMatchObject({ code: 'RESERVATION_CHANGED', details: { reservationId: 'res-nueva' } })
+      sinEscribir()
+    })
+
+    // Codex r8 B#11: dos cambios a la vez con la misma llave pasan la lectura previa; el índice único deja escribir sólo a uno y el
+    // otro recibe P2002. Nunca un 500: se relee quién tiene la llave.
+    describe('la llave choca en el índice al guardar (P2002)', () => {
+      const p2002 = () =>
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed on the fields: (`venueId`,`changeRequestKey`)', {
+          code: 'P2002',
+          clientVersion: 'test',
+          meta: { target: ['venueId', 'changeRequestKey'] },
+        })
+
+      it('🔴 la tiene otra reserva → 409 CHANGE_KEY_REUSED', async () => {
+        preparar()
+        prismaMock.reservation.create.mockRejectedValueOnce(p2002())
+        // La lectura previa no la ve (la otra transacción aún no confirma); después del choque, sí.
+        const yaChoco = () => prismaMock.reservation.create.mock.calls.length > 0
+        prismaMock.reservation.findUnique.mockImplementation((async ({ where }: any) =>
+          where?.venueId_changeRequestKey && yaChoco() ? makeClassReservation({ id: 'res-otra', classSessionId: 'new-session' }) : null) as any)
+
+        const err = await fallo({ llaveDelCambio: 'llave-1' })
+
+        expect(err).toMatchObject({ statusCode: 409, code: 'CHANGE_KEY_REUSED' })
+      })
+
+      it('🔴 la tiene la nueva de ESTE mismo cambio (la otra petición ganó) → «listo» con ésa', async () => {
+        const reserva = preparar()
+        prismaMock.reservation.create.mockRejectedValueOnce(p2002())
+        const ganadora = nuevaConLlave()
+        const yaChoco = () => prismaMock.reservation.create.mock.calls.length > 0
+        prismaMock.reservation.findUnique.mockImplementation((async ({ where }: any) =>
+          where?.venueId_changeRequestKey && yaChoco() ? ganadora : null) as any)
+        prismaMock.reservation.findFirst.mockImplementation((async () =>
+          yaChoco() ? { ...reserva, status: 'CANCELLED', changedToReservationId: 'res-nueva' } : reserva) as any)
+
+        await expect(cambiar({ llaveDelCambio: 'llave-1' })).resolves.toMatchObject({
+          id: 'res-nueva',
+          previousReservationId: 'res-class-1',
+        })
+      })
     })
 
     it('🔴 una llave que ya trae OTRA reserva → 409 CHANGE_KEY_REUSED, sin crear la nueva (nunca un 500)', async () => {

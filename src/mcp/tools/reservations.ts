@@ -542,7 +542,15 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             expiresInSeconds: CONFIRMATION_TTL,
           })
         }
-        if (!validConfirmation(confirmationToken, scope, 'change_reservation_class', binding)) {
+        // hz:ea4f509b:D2 (dirección B): la confirmación es la llave del cambio; repetir el sí con la misma es «listo».
+        const llaveDelCambio = crypto.createHash('sha256').update(confirmationToken).digest('hex')
+        // Codex r8 B#10: si ese sí ya se guardó (la respuesta se perdió), se repite aunque la clase haya cambiado de hora o la
+        // confirmación ya haya vencido: el servicio lo reconoce por su llave antes de mirar la hora. Sólo un sí nuevo se valida.
+        const yaGuardado = await prisma.reservation.findFirst({
+          where: { venueId: reservation.venueId, changeRequestKey: llaveDelCambio },
+          select: { id: true },
+        })
+        if (!yaGuardado && !validConfirmation(confirmationToken, scope, 'change_reservation_class', binding)) {
           return text({
             ok: false,
             code: 'CLASS_CHANGE_CONFIRMATION_INVALID',
@@ -561,8 +569,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           procedencia: await mcpProvenance(scope),
           // Codex r4 #5: la hora que vio el operador; si alguien mueve la clase antes del candado, no la cambia a otra hora.
           startsAtEsperado: nueva.startsAt,
-          // hz:ea4f509b:D2 (dirección B): la confirmación es la llave del cambio; repetir el sí con la misma es «listo».
-          llaveDelCambio: crypto.createHash('sha256').update(confirmationToken).digest('hex'),
+          llaveDelCambio,
         })
         return text({
           ok: true,

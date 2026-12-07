@@ -92,7 +92,10 @@ export async function devolverDepositoPedido(reservationId: string, venueId: str
   const intento = n + 1
 
   const desenlace = await intentar(r, intento)
-  const ultimo = desenlace.estado === 'PENDING' && desenlace.motivo != null && intento >= MAX_INTENTOS_CON_ERROR
+  // Una devolución que Stripe ya aceptó (tiene su id) sólo se consulta: una consulta sin respuesta nunca la da por fallida, por más
+  // intentos que lleve (Codex r8 A#2). El tope es para las que Stripe todavía no ha recibido.
+  const ultimo =
+    desenlace.estado === 'PENDING' && desenlace.motivo != null && !r.refundProcessorRef && intento >= MAX_INTENTOS_CON_ERROR
   const estado = ultimo ? 'FAILED' : desenlace.estado
   const motivo =
     desenlace.estado === 'SUCCEEDED'
@@ -101,25 +104,31 @@ export async function devolverDepositoPedido(reservationId: string, venueId: str
         ? `Sin respuesta de Stripe tras ${intento} reintentos: ${desenlace.motivo}`
         : desenlace.motivo
 
-  const escrito = await prisma.reservation.updateMany({
-    where: { id: r.id, venueId, refundStatus: 'PENDING', refundRetryCount: intento },
-    data: {
-      refundStatus: estado,
-      refundFailedReason: motivo,
-      ...(desenlace.ref ? { refundProcessorRef: desenlace.ref } : {}),
-      ...(estado === 'SUCCEEDED' ? { depositStatus: 'REFUNDED', depositRefundedAt: ahora } : {}),
-    },
+  // «Reembolsado» y el cierre de su alerta de dinero (si el depósito se cobró sobre una reserva ya cancelada) van juntos: si uno
+  // falla, ninguno queda y el siguiente intento encuentra la devolución en Stripe y escribe los dos (Codex r8 A#6).
+  const escrito = await prisma.$transaction(async tx => {
+    const fila = await tx.reservation.updateMany({
+      where: { id: r.id, venueId, refundStatus: 'PENDING', refundRetryCount: intento },
+      data: {
+        refundStatus: estado,
+        refundFailedReason: motivo,
+        ...(desenlace.ref ? { refundProcessorRef: desenlace.ref } : {}),
+        ...(estado === 'SUCCEEDED' ? { depositStatus: 'REFUNDED', depositRefundedAt: ahora } : {}),
+      },
+    })
+    if (fila.count === 1 && estado === 'SUCCEEDED') {
+      await tx.moneyAnomaly.updateMany({
+        where: { reservationId: r.id, category: CATEGORIA_COBRO_EN_CANCELADA, resolvedAt: null },
+        data: { resolvedAt: ahora, resolvedBy: 'SYSTEM', resolution: 'Depósito devuelto solo' },
+      })
+    }
+    return fila
   })
   if (escrito.count !== 1) {
     logger.warn(`⚠️ [RESERVATION DEPOSIT] ${r.confirmationCode}: la fila cambió durante el intento ${intento}; no se escribe encima`)
     return
   }
   if (estado === 'SUCCEEDED') {
-    // Si el depósito se cobró sobre una reserva ya cancelada, su alerta de dinero se cierra al quedar devuelto.
-    await prisma.moneyAnomaly.updateMany({
-      where: { reservationId: r.id, category: CATEGORIA_COBRO_EN_CANCELADA, resolvedAt: null },
-      data: { resolvedAt: ahora, resolvedBy: 'SYSTEM', resolution: 'Depósito devuelto solo' },
-    })
     logger.info(`💰 [RESERVATION DEPOSIT] Depósito devuelto de ${r.confirmationCode}`)
   } else if (estado === 'FAILED') {
     logger.error(`❌ [RESERVATION DEPOSIT] No se pudo devolver el depósito de ${r.confirmationCode}: ${motivo}`)
@@ -183,12 +192,17 @@ export async function reintentarDevolucionesPedidas(ahora: Date = new Date(), to
     SELECT id, "venueId" FROM "Reservation"
      WHERE "refundStatus" = 'PENDING' AND "depositStatus" = 'PAID' AND "depositProcessorRef" IS NOT NULL
        AND ("refundRetryCount" = 0 OR "refundRequestedAt" IS NULL
-            OR "refundRequestedAt" <= ${utcTs(ahora)} - LEAST(interval '10 minutes' * power(2, GREATEST("refundRetryCount" - 1, 0)), interval '6 hours'))
+            OR "refundRequestedAt" <= ${utcTs(ahora)} - LEAST(interval '10 minutes' * power(2, LEAST(GREATEST("refundRetryCount" - 1, 0), 6)), interval '6 hours'))
      ORDER BY "refundRequestedAt" ASC NULLS FIRST, id
      LIMIT ${tope}`
+  // El exponente va acotado antes de multiplicar (2^6 × 10 min ya pasa de 6 h): sin eso, con ~35 intentos el intervalo se salía del
+  // rango de Postgres y la consulta de TODOS los negocios tronaba (Codex r8 A#1).
+  const inicio = Date.now()
   for (const f of filas) {
     try {
-      await devolverDepositoPedido(f.id, f.venueId, ahora)
+      // Cada fila se aparta con la hora en que de verdad empieza su intento: con la del inicio del lote, un lote lento dejaba apartados
+      // ya «vencidos» y el siguiente barrido pedía otra devolución mientras ésta seguía en Stripe (Codex r8 A#5).
+      await devolverDepositoPedido(f.id, f.venueId, new Date(ahora.getTime() + (Date.now() - inicio)))
     } catch (err) {
       logger.error('❌ [RESERVATION DEPOSIT] Reintento de devolución falló', { reservationId: f.id, err: (err as Error)?.message })
     }

@@ -647,19 +647,27 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
 export async function cancelClassSession(venueId: string, sessionId: string, actorStaffId?: string) {
   const session = await prisma.classSession.findFirst({ where: { id: sessionId, venueId } })
   if (!session) throw new NotFoundError('Sesión no encontrada')
-  if (session.status === 'CANCELLED') throw new ConflictError('La sesión ya está cancelada')
+  // Codex r8 A#8 (como D1 «B · Como Stripe»): repetir «Cancelar clase» tras perder la respuesta contesta lo que hay, sin tocar nada.
+  const yaCancelada = () => prisma.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE })
+  if (session.status === 'CANCELLED') return yaCancelada()
 
   const { refundCreditsForReservation } = await import('./creditPack.public.service')
   const { cancelled, pushRowIds, conDeposito } = await prisma.$transaction(
     async tx => {
       // Reclamar la transición (spec fase 3 §7.2): sólo UNA solicitud pasa la clase a CANCELLED y su instante es el que queda.
-      // Otra que llegó a la vez espera el candado de la fila, ya no cumple la condición y sale con 409 sin tocar nada.
+      // Otra que llegó a la vez espera el candado de la fila, ya no cumple la condición y contesta la clase cancelada sin tocar nada.
       const now = new Date()
       const reclamadas = await tx.$executeRaw`
       UPDATE "ClassSession"
       SET status = 'CANCELLED', "cancelledAt" = ${utcTs(now)}, "updatedAt" = ${utcTs(now)}
       WHERE id = ${sessionId} AND "venueId" = ${venueId} AND status <> 'CANCELLED'`
-      if (reclamadas === 0) throw new ConflictError('La sesión ya está cancelada')
+      if (reclamadas === 0) {
+        return {
+          cancelled: await tx.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE }),
+          pushRowIds: [] as string[],
+          conDeposito: [] as { id: string; depositStatus: string | null }[],
+        }
+      }
 
       // Cancel all active reservations for this session
       const canceladas = await tx.reservation.updateManyAndReturn({

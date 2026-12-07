@@ -16,6 +16,8 @@ const provider = {
   createCheckoutSession: jest.fn(),
   expireAuthorizationCheckout: jest.fn(),
   refund: jest.fn(),
+  getRefund: jest.fn(),
+  listRefunds: jest.fn(),
 }
 jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => provider }))
 jest.mock('@/services/payments/ecommerceCapability', () => ({
@@ -192,7 +194,8 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
       const fila = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })
       expect(fila.status).toBe('CANCELLED')
       expect(fila.depositStatus).toBe('PAID')
-      expect(fila.refundStatus).toBe('FAILED')
+      // hz:ea4f509b:D2 (dirección A): un error pasajero de Stripe deja la devolución «en proceso»; la termina el reintento.
+      expect(fila.refundStatus).toBe('PENDING')
       expect((await anomalias(r.id)).map(a => [a.category, a.resolvedAt])).toEqual([['DEPOSIT_PAID_ON_CANCELLED_RESERVATION', null]])
     })
 
@@ -443,6 +446,39 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
       expect((await anomalias(r.id)).map(a => a.category)).toEqual(['DEPOSIT_PAID_ON_CANCELLED_RESERVATION'])
     })
 
+    // Codex r8 A#3: recepción canceló con el depósito por pagar, la conciliación lo venció y después llegó el aviso de un pago real.
+    // Antes sólo dejaba una anomalía: el dinero quedaba cobrado y sin dueño.
+    it('🔴 aviso tardío sobre un depósito VENCIDO de una reserva que una persona canceló: registra el cobro y lo devuelve', async () => {
+      const r = await mkReservation({ status: 'CANCELLED', cancelledBy: 'staff-1', cancelledAt: new Date(), depositStatus: 'EXPIRED' })
+
+      await processStripeConnectWebhookEvent(avisoDeStripe(r.checkoutSessionId!) as never)
+
+      const fila = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })
+      expect(fila.status).toBe('CANCELLED')
+      expect(fila.depositStatus).toBe('REFUNDED')
+      expect(fila.depositProcessorRef).toBe('pi_simulado')
+      expect(provider.refund).toHaveBeenCalledTimes(1)
+      expect((await anomalias(r.id)).map(a => [a.category, a.resolvedAt !== null])).toEqual([['DEPOSIT_PAID_ON_CANCELLED_RESERVATION', true]])
+    })
+
+    it('🔴 aviso tardío sobre un depósito vencido por el plazo (sin otra cancelación): se acepta igual que en la app (PAID y CONFIRMED)', async () => {
+      const r = await mkReservation({
+        status: 'CANCELLED',
+        cancelledBy: 'SYSTEM',
+        cancellationReason: 'Reservation deposit payment window expired',
+        cancelledAt: new Date(),
+        depositStatus: 'EXPIRED',
+      })
+
+      await processStripeConnectWebhookEvent(avisoDeStripe(r.checkoutSessionId!) as never)
+
+      const fila = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })
+      expect(fila.status).toBe('CONFIRMED')
+      expect(fila.depositStatus).toBe('PAID')
+      expect(provider.refund).not.toHaveBeenCalled()
+      expect(await anomalias(r.id)).toHaveLength(0)
+    })
+
     it('regresión: reserva viva ⇒ PAID y CONFIRMED, sin alerta ni devolución', async () => {
       const r = await mkReservation({})
       await processStripeConnectWebhookEvent(avisoDeStripe(r.checkoutSessionId!) as never)
@@ -459,6 +495,41 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
       const fila = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })
       expect(fila.depositStatus).toBe('PENDING')
       expect(fila.status).toBe('PENDING')
+    })
+  })
+
+  // Codex r8 A#1: el barrido de devoluciones es UNA consulta para todos los negocios; una devolución que Stripe deja pendiente
+  // semanas junta intentos, y con 35 el intervalo se salía del rango de Postgres y la consulta entera tronaba.
+  describe('barrido de devoluciones', () => {
+    it('🔴 una devolución con 40 intentos no tumba el barrido: se consulta y sigue «en proceso»', async () => {
+      const { reintentarDevolucionesPedidas } = await import('@/services/payments/devolucionDelDeposito')
+      const r = await mkReservation({
+        status: 'CANCELLED',
+        cancelledBy: 'staff-1',
+        cancelledAt: new Date(),
+        depositStatus: 'PAID',
+        depositProcessorRef: 'pi_viejo',
+        refundStatus: 'PENDING',
+        refundProcessorRef: 're_pendiente',
+        refundRetryCount: 40,
+        refundRequestedAt: new Date(Date.now() - 7 * 3_600_000),
+      })
+      provider.getRefund.mockReset().mockResolvedValue({ refundId: 're_pendiente', status: 'PENDING', amountCents: 10000, failureReason: null })
+      // La consulta es de toda la base: sólo esta reserva se deja leer, para no tocar las de otras pruebas que corren a la vez.
+      const real = prisma.reservation.findFirst.bind(prisma.reservation)
+      const espia = jest
+        .spyOn(prisma.reservation, 'findFirst')
+        .mockImplementation(((a: { where?: { id?: string } }) => (a?.where?.id === r.id ? real(a as never) : Promise.resolve(null))) as never)
+      try {
+        await expect(reintentarDevolucionesPedidas()).resolves.toBeGreaterThanOrEqual(1)
+      } finally {
+        espia.mockRestore()
+      }
+
+      const fila = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })
+      expect(fila.refundRetryCount).toBe(41)
+      expect(fila.refundStatus).toBe('PENDING')
+      expect(provider.getRefund).toHaveBeenCalledWith(expect.anything(), 're_pendiente')
     })
   })
 

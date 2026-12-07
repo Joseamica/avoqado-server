@@ -48,13 +48,12 @@ beforeAll(() => {
 beforeEach(() => {
   jest.clearAllMocks()
   mockProvenance.mockResolvedValue({ source: 'customer-mcp', mcpClientId: 'app-1' })
-  mockFindFirst.mockResolvedValue({
-    id: 'r1',
-    venueId: 'v1',
-    classSessionId: 'old',
-    startsAt: new Date('2026-12-10T15:00:00Z'),
-    spotIds: ['0-0'],
-  })
+  // Ninguna reserva trae todavía la llave de un sí (B#10): ése sólo lo encuentra la prueba del sí ya guardado.
+  mockFindFirst.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
+    where?.changeRequestKey
+      ? null
+      : { id: 'r1', venueId: 'v1', classSessionId: 'old', startsAt: new Date('2026-12-10T15:00:00Z'), spotIds: ['0-0'] },
+  )
   mockClassFindFirst.mockResolvedValue({ startsAt: new Date('2026-12-10T19:00:00Z'), product: { name: 'Reformer' } })
   mockChange.mockResolvedValue({
     id: 'r2',
@@ -116,6 +115,24 @@ describe('change_reservation_class', () => {
     const r = await llamar({ classSessionId: 'new', confirmationToken: vista.confirmationToken })
     expect(r).toMatchObject({ ok: false, code: 'CLASS_CHANGE_CONFIRMATION_INVALID' })
     expect(mockChange).not.toHaveBeenCalled()
+  })
+
+  // Codex r8 B#10: el sí ya se guardó y se perdió la respuesta; después gerencia movió la clase. Repetir el MISMO sí debe llegar al
+  // servicio (que lo reconoce por su llave, antes de mirar la hora) y contestar «listo», no «la confirmación venció».
+  it('🔴 repetir el sí ya guardado aunque la clase cambió de hora después → llega al servicio y contesta «listo»', async () => {
+    const vista = await llamar({ classSessionId: 'new' })
+    const llave = require('crypto').createHash('sha256').update(vista.confirmationToken).digest('hex')
+    mockClassFindFirst.mockResolvedValue({ startsAt: new Date('2026-12-10T21:00:00Z'), product: { name: 'Reformer' } })
+    mockFindFirst.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
+      where?.changeRequestKey === llave
+        ? { id: 'r2' }
+        : { id: 'r1', venueId: 'v1', classSessionId: 'old', startsAt: new Date(), spotIds: [], changedToReservationId: 'r2' },
+    )
+
+    const r = await llamar({ classSessionId: 'new', confirmationToken: vista.confirmationToken })
+
+    expect(mockChange).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'r1', newClassSessionId: 'new', llaveDelCambio: llave }))
+    expect(r).toMatchObject({ ok: true, reservation: { confirmationCode: 'RES-2' } })
   })
 
   it('un token de OTRA clase no sirve', async () => {

@@ -222,6 +222,39 @@ describe('devolverDepositoPedido', () => {
     expect(resultado().data).toMatchObject({ refundStatus: 'PENDING' })
   })
 
+  // Codex r8 A#2: una devolución que Stripe ya aceptó (tiene su id) nunca pasa a «No se pudo devolver» por contar consultas.
+  it('🔴 una consulta sin respuesta de una devolución que Stripe ya aceptó, aun en el último intento, sigue «en proceso»', async () => {
+    const n = MAX_INTENTOS_CON_ERROR - 1
+    prismaMock.reservation.findFirst.mockResolvedValue(
+      pedida({ refundRetryCount: n, refundProcessorRef: 're_p', refundRequestedAt: new Date(AHORA.getTime() - esperaTrasIntentos(n)) }) as never,
+    )
+    provider.getRefund.mockRejectedValue(stripeError('StripeConnectionError', 0))
+
+    await devolverDepositoPedido('res-1', VENUE, AHORA)
+
+    expect(resultado().where).toMatchObject({ refundRetryCount: MAX_INTENTOS_CON_ERROR })
+    expect(resultado().data).toMatchObject({ refundStatus: 'PENDING' })
+  })
+
+  // Codex r8 A#6: el dinero devuelto y el cierre de su alerta van juntos; si uno falla, ninguno queda.
+  it('🔴 «reembolsado» y el cierre de la alerta de dinero se escriben en la MISMA transacción', async () => {
+    const tx = {
+      reservation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      moneyAnomaly: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    }
+    prismaMock.$transaction.mockImplementationOnce(((cb: (t: typeof tx) => unknown) => cb(tx)) as never)
+
+    await devolverDepositoPedido('res-1', VENUE, AHORA)
+
+    expect(tx.reservation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ refundStatus: 'SUCCEEDED', depositStatus: 'REFUNDED' }) }),
+    )
+    expect(tx.moneyAnomaly.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ reservationId: 'res-1', resolvedAt: null }) }),
+    )
+    expect(prismaMock.moneyAnomaly.updateMany).not.toHaveBeenCalled()
+  })
+
   it('la espera crece y tiene tope', () => {
     expect(esperaTrasIntentos(1)).toBe(10 * 60_000)
     expect(esperaTrasIntentos(2)).toBe(20 * 60_000)
@@ -244,5 +277,41 @@ describe('reintentarDevolucionesPedidas', () => {
     const sql = (prismaMock.$queryRaw.mock.calls[0][0] as unknown as string[]).join('?')
     expect(sql).toContain('"refundStatus" = \'PENDING\'')
     expect(sql).toContain('LIMIT')
+    // Codex r8 A#1: el exponente va acotado ANTES de multiplicar (con 35 intentos, 10 min × 2^34 se sale del rango de Postgres y la
+    // consulta de TODOS los negocios truena). La prueba con la base real está en deposito-no-revive.integration.test.ts.
+    expect(sql).toMatch(/power\(2, LEAST\(GREATEST\("refundRetryCount" - 1, 0\), 6\)\)/)
+  })
+
+  // Codex r8 A#5: cada fila se aparta con SU hora; con la del inicio del lote, un lote lento dejaba apartados ya «vencidos» y el
+  // siguiente barrido pedía otra devolución con otra llave mientras la primera seguía en Stripe.
+  it('🔴 cada fila se aparta con la hora en que de verdad empieza su intento, no con la del inicio del lote', async () => {
+    let reloj = AHORA.getTime()
+    const ahoraSpy = jest.spyOn(Date, 'now').mockImplementation(() => reloj)
+    try {
+      prismaMock.$queryRaw.mockResolvedValue([
+        { id: 'res-a', venueId: VENUE },
+        { id: 'res-b', venueId: VENUE },
+      ] as never)
+      prismaMock.reservation.findFirst
+        .mockResolvedValueOnce(pedida({ id: 'res-a' }) as never)
+        .mockResolvedValueOnce(pedida({ id: 'res-b' }) as never)
+      provider.refund.mockImplementationOnce(async () => {
+        reloj += 30 * 60_000 // Stripe tardó media hora con la primera
+        return { refundId: 're_a', amount: 10000, status: 'SUCCEEDED' }
+      })
+
+      await reintentarDevolucionesPedidas(AHORA, 50)
+
+      type Apartado = { where: { id: string }; data: { refundRequestedAt?: Date } }
+      const apartados = (prismaMock.reservation.updateMany.mock.calls as unknown as Array<[Apartado]>)
+        .map(([c]) => c)
+        .filter(c => c.data.refundRequestedAt)
+      expect(apartados.map(c => [c.where.id, c.data.refundRequestedAt!.getTime()])).toEqual([
+        ['res-a', AHORA.getTime()],
+        ['res-b', AHORA.getTime() + 30 * 60_000],
+      ])
+    } finally {
+      ahoraSpy.mockRestore()
+    }
   })
 })

@@ -1380,10 +1380,10 @@ export async function cancelReservation(
         // hz:ea4f509b:D2 (dirección A, 7-dic): lo del depósito ya pagado se decide AQUÍ, con la cancelación: se retiene o queda la
         // devolución pedida. La hace un solo dueño (`devolucionDelDeposito.ts`): el intento de abajo y, si no llega, el reintento.
         if (cancelada.depositStatus === 'PAID' && cancelada.depositProcessorRef && cancelada.refundStatus == null) {
-          await tx.reservation.update({
-            where: { id: cancelada.id },
-            data: retieneElDeposito(settings.cancellation, cancelada.startsAt) ? { depositStatus: 'FORFEITED' } : devolucionPedida(),
-          })
+          const deposito = retieneElDeposito(settings.cancellation, cancelada.startsAt) ? { depositStatus: 'FORFEITED' as const } : devolucionPedida()
+          await tx.reservation.update({ where: { id: cancelada.id }, data: deposito })
+          // La respuesta sale de esta copia: si la lectura final falla, ya dice lo decidido y no «Pago recibido» (Codex r8 A#7).
+          Object.assign(cancelada, deposito)
         }
       },
     )
@@ -2671,7 +2671,8 @@ export async function rescheduleClassReservation(args: {
         })
         // Codex r5 #5: «viva» incluye la nueva ya con su llegada (RECEPCIÓN la marcó antes del reenvío): sigue siendo el mismo cambio.
         const viva = ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED'].includes(yaHecha.status) && !yaHecha.changedToReservationId
-        if (viva && args.llaveDelCambio && yaHecha.changeRequestKey === args.llaveDelCambio) {
+        // La llave sólo repite ESE cambio: la misma llave hacia otra clase es otro pedido (como Stripe con otros parámetros).
+        if (viva && args.llaveDelCambio && yaHecha.changeRequestKey === args.llaveDelCambio && yaHecha.classSessionId === newClassSessionId) {
           return { nueva: yaHecha, vieja: reservation, repetido: true }
         }
         throw await reservaCambiada(venueId, reservationId, tx)
@@ -2968,7 +2969,7 @@ export async function rescheduleClassReservation(args: {
       return { nueva, vieja: reservation, repetido: false }
     },
     { reintentarInterbloqueo: true, etiqueta: 'rescheduleClassReservation' },
-  )
+  ).catch(err => llaveQueChoco(err, venueId, reservationId, newClassSessionId, args.llaveDelCambio))
 
   if (!repetido) {
     logger.info(
@@ -2980,6 +2981,28 @@ export async function rescheduleClassReservation(args: {
     )
   }
   return Object.assign(nueva, { previousReservationId: vieja.id })
+}
+
+/**
+ * Codex r8 B#11: dos peticiones con la misma llave pasan la lectura previa y el índice único deja guardar sólo a una; la otra recibe
+ * P2002. Nunca un 500: si quien tiene la llave es la nueva de ESTE cambio (misma clase, viva y enlazada desde la original), es «listo»
+ * como un repetido; si no, la llave se usó en otro pedido → 409.
+ */
+async function llaveQueChoco(err: unknown, venueId: string, reservationId: string, newClassSessionId: string, llave?: string) {
+  const choque = err as { code?: string; meta?: unknown }
+  if (!llave || choque?.code !== 'P2002' || !JSON.stringify(choque.meta ?? {}).includes('changeRequestKey')) throw err
+  const [duena, vista] = await Promise.all([
+    prisma.reservation.findUnique({
+      where: { venueId_changeRequestKey: { venueId, changeRequestKey: llave } },
+      include: RESERVATION_INCLUDE,
+    }),
+    prisma.reservation.findFirst({ where: { id: reservationId, venueId } }),
+  ])
+  const viva = duena && ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED'].includes(duena.status) && !duena.changedToReservationId
+  if (viva && vista?.changedToReservationId === duena.id && duena.classSessionId === newClassSessionId) {
+    return { nueva: duena, vieja: vista, repetido: true }
+  }
+  throw new ConflictError('Este cambio ya se usó en otra reserva. Recarga la página e inténtalo de nuevo.', 'CHANGE_KEY_REUSED')
 }
 
 /** Los lugares que el mapa del servicio ofrece hoy (vacío = mapa apagado). */
