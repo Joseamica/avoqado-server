@@ -695,12 +695,15 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         select: { id: true, depositStatus: true },
       })
       // hz:ea4f509b:D2 (Codex r12 #5): el «Historial» de cada asistente suma el mismo evento que la cancelación de una sola
-      // ({ status, at, by, reason }), en una sola sentencia y dentro de esta transacción.
+      // ({ status, at, by, reason }), en una sola sentencia y dentro de esta transacción. Codex r13 #5: `at` es la hora de escribirlo
+      // (`clock_timestamp()`, ya con los candados tomados), en el mismo formato ISO que el resto del historial; la de antes de esperar
+      // los candados podía quedar antes de una confirmación que se hizo durante esa espera.
       if (canceladas.length > 0) {
         await tx.$executeRaw`
           UPDATE "Reservation"
              SET "statusLog" = (CASE WHEN jsonb_typeof("statusLog") = 'array' THEN "statusLog" ELSE '[]'::jsonb END)
-                 || jsonb_build_array(jsonb_build_object('status', 'CANCELLED', 'at', ${now.toISOString()}::text,
+                 || jsonb_build_array(jsonb_build_object('status', 'CANCELLED',
+                                                         'at', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
                                                          'by', ${actorStaffId ?? null}::text, 'reason', ${motivo}::text))
            WHERE id IN (${Prisma.join(canceladas.map(r => r.id))})`
       }
