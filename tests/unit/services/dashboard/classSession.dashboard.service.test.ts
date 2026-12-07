@@ -1290,6 +1290,11 @@ describe('ClassSession Dashboard Service', () => {
           expect.objectContaining({ values: ['res-a', 'res-b'] }),
         ]),
       )
+      // Codex r14 #3: el panel espera 35 s. La transacción, con su espera por conexión, termina (o se deshace) antes: nunca se guarda
+      // después de que RECEPCIÓN ya releyó la clase.
+      const opciones = prismaMock.$transaction.mock.calls[0][1] as { timeout: number; maxWait: number }
+      expect(opciones.maxWait).toBeGreaterThan(0)
+      expect(opciones.maxWait + opciones.timeout).toBeLessThan(35_000)
       // Codex r13 #5: la hora del evento es la del momento de escribirlo (ya con los candados tomados), no la de antes de esperarlos:
       // si otra persona confirmó a la asistente en esa espera, el «Historial» no puede quedar «Confirmada 10:00 → Cancelada 9:59».
       expect((textosH as string[]).join('?')).toContain('clock_timestamp()')

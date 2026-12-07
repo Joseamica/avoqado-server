@@ -4038,6 +4038,18 @@ describe('Reservation Dashboard Service', () => {
       expect(refund).not.toHaveBeenCalled()
     }
 
+    // hz:ea4f509b:D2 (Codex r14 #3): el panel y la página esperan 15 s. Todos los reintentos juntos, con su espera por conexión, caben
+    // en 10 s: el cambio nunca se guarda después de que quien espera ya se rindió y releyó.
+    it('🔴 la transacción del cambio, con todos sus reintentos, cabe en un tope total de 10 s (menos que los 15 s de quien espera)', async () => {
+      preparar()
+
+      await cambiar()
+
+      const opciones = prismaMock.$transaction.mock.calls[0][1] as { timeout: number; maxWait: number }
+      expect(opciones.maxWait).toBeGreaterThan(0)
+      expect(opciones.maxWait + opciones.timeout).toBeLessThanOrEqual(10_000)
+    })
+
     it('cancela la vieja y crea la nueva en la clase elegida: misma clienta, mismas personas, los lugares elegidos', async () => {
       preparar()
 

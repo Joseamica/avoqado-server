@@ -16,7 +16,16 @@ export interface SerializableRetryOptions {
   reintentarInterbloqueo?: boolean
   /** Nombre de la transacción en el `warn` de cada reintento. */
   etiqueta?: string
+  /**
+   * Tope del tiempo TOTAL, todos los intentos con su espera por conexión (hz:ea4f509b:D2, Codex r14 #3): ningún intento puede
+   * terminar —ni guardar— después; al acabarse, el 409 de siempre. Para quien tiene a alguien esperando con un plazo (el panel y la
+   * página esperan 15 s). Sin él, como hoy.
+   */
+  topeTotalMs?: number
 }
+
+/** La espera por conexión de Prisma cuando no se da `maxWait` (su valor por omisión). */
+const ESPERA_POR_CONEXION_DE_PRISMA_MS = 2_000
 
 /**
  * El único `tx` con el que se escriben (o bloquean) las tablas de beneficios (`Discount`, `CouponCode`, `CouponRedemption`,
@@ -128,20 +137,33 @@ export async function withSerializableRetry<T>(
   options: SerializableRetryOptions & { reintentarInterbloqueo: true },
 ): Promise<T>
 export async function withSerializableRetry<T>(fn: (tx: TxConReintento) => Promise<T>, options: SerializableRetryOptions = {}): Promise<T> {
-  const { timeoutMs = 10_000, maxWaitMs, baseDelayMs = 50, reintentarInterbloqueo = false, etiqueta } = options
+  const { timeoutMs = 10_000, maxWaitMs, baseDelayMs = 50, reintentarInterbloqueo = false, etiqueta, topeTotalMs } = options
   const maxRetries = REINTENTO_SERIALIZABLE.intentos ?? options.maxRetries ?? 5
   validateOptions(timeoutMs, maxRetries, baseDelayMs)
   if (maxWaitMs !== undefined && (!Number.isFinite(maxWaitMs) || maxWaitMs <= 0))
     throw new RangeError('maxWaitMs must be greater than zero')
+  if (topeTotalMs !== undefined && (!Number.isFinite(topeTotalMs) || topeTotalMs <= 0))
+    throw new RangeError('topeTotalMs must be greater than zero')
 
+  const limite = topeTotalMs === undefined ? undefined : Date.now() + topeTotalMs
+  let ultimoError: unknown
   for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
+    let plazo = { timeout: timeoutMs, ...(maxWaitMs === undefined ? {} : { maxWait: maxWaitMs }) }
+    if (limite !== undefined) {
+      // Lo que queda del tope se reparte entre la espera por conexión y la transacción: el intento entero cabe antes del límite.
+      const restante = limite - Date.now()
+      const maxWait = Math.min(maxWaitMs ?? ESPERA_POR_CONEXION_DE_PRISMA_MS, restante)
+      const timeout = Math.min(timeoutMs, restante - maxWait)
+      if (timeout <= 0) throw conflictoPersistente(ultimoError)
+      plazo = { timeout, maxWait }
+    }
     try {
       return await prisma.$transaction(tx => fn(tx as TxConReintento), {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        timeout: timeoutMs,
-        ...(maxWaitMs === undefined ? {} : { maxWait: maxWaitMs }),
+        ...plazo,
       })
     } catch (error) {
+      ultimoError = error
       if (!isRetryableDbError(error) && !(reintentarInterbloqueo && isDeadlockError(error))) throw error
       if (attempt === maxRetries) throw conflictoPersistente(error)
 

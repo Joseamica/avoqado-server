@@ -2972,7 +2972,9 @@ export async function rescheduleClassReservation(args: {
       const nueva = await tx.reservation.findUniqueOrThrow({ where: { id: creada.id }, include: RESERVATION_INCLUDE })
       return { nueva, vieja: reservation, repetido: false }
     },
-    { reintentarInterbloqueo: true, etiqueta: 'rescheduleClassReservation' },
+    // hz:ea4f509b:D2 (Codex r14 #3): el panel y la página esperan 15 s y luego releen. Todos los reintentos juntos caben en 10 s: el
+    // cambio nunca se guarda después de esa relectura; si se acaba el tope, sale el 409 de siempre y no se guardó nada.
+    { reintentarInterbloqueo: true, etiqueta: 'rescheduleClassReservation', topeTotalMs: 10_000 },
   ).catch(err => llaveQueChoco(err, venueId, reservationId, huella, args.llaveDelCambio))
 
   if (!repetido) {

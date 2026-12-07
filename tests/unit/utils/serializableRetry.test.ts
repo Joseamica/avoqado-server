@@ -178,6 +178,53 @@ describe('serializableRetry', () => {
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
   })
 
+  // hz:ea4f509b:D2 (Codex r14 #3): el panel y la página esperan 15 s. Con el tope TOTAL, ningún intento (con su espera por conexión)
+  // puede terminar —ni guardar— después del tope; al acabarse, sale el 409 de siempre. Sin tope, igual que hoy.
+  describe('topeTotalMs', () => {
+    let ahora = 0
+    beforeEach(() => {
+      ahora = 1_000_000
+      jest.spyOn(Date, 'now').mockImplementation(() => ahora)
+    })
+    afterEach(() => jest.restoreAllMocks())
+
+    it('cada intento cabe en lo que queda del tope (espera por conexión + transacción), y al acabarse sale el 409', async () => {
+      const inicio = ahora
+      prismaMock.$transaction.mockImplementation(async () => {
+        ahora += 4_000 // cada intento choca tras 4 s
+        throw { code: 'P2034' }
+      })
+
+      const error = await withSerializableRetry(async () => undefined, { topeTotalMs: 10_000, baseDelayMs: 0 }).catch(e => e)
+
+      expect(error).toBeInstanceOf(ConflictError)
+      expect(error).toMatchObject({ statusCode: 409 })
+      const llamadas = prismaMock.$transaction.mock.calls.map(c => c[1] as { timeout: number; maxWait: number })
+      expect(llamadas.length).toBeLessThan(5)
+      let reloj = inicio
+      for (const opciones of llamadas) {
+        expect(opciones.maxWait).toBeGreaterThan(0)
+        expect(reloj + opciones.maxWait + opciones.timeout).toBeLessThanOrEqual(inicio + 10_000)
+        reloj += 4_000
+      }
+      expect(llamadas[0]).toEqual({ isolationLevel: 'Serializable', timeout: 8_000, maxWait: 2_000 })
+    })
+
+    it('respeta un timeoutMs y un maxWaitMs más chicos que el tope', async () => {
+      prismaMock.$transaction.mockResolvedValueOnce('ok')
+      await expect(withSerializableRetry(async () => 'x', { topeTotalMs: 10_000, timeoutMs: 3_000, maxWaitMs: 1_000 })).resolves.toBe('ok')
+      expect(prismaMock.$transaction.mock.calls[0][1]).toEqual({ isolationLevel: 'Serializable', timeout: 3_000, maxWait: 1_000 })
+    })
+
+    it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+      'rechaza un topeTotalMs inválido (%s) antes de abrir la transacción',
+      async tope => {
+        await expect(withSerializableRetry(async () => undefined, { topeTotalMs: tope })).rejects.toThrow('topeTotalMs')
+        expect(prismaMock.$transaction).not.toHaveBeenCalled()
+      },
+    )
+  })
+
   it.each([
     [{ maxRetries: 0 }, 'maxRetries'],
     [{ maxRetries: 1.5 }, 'maxRetries'],

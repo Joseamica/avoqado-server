@@ -776,7 +776,9 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
 
       return { cancelled, pushRowIds, conDeposito: canceladas.filter(r => r.depositStatus === 'PAID') }
     },
-    { timeout: 30_000 },
+    // hz:ea4f509b:D2 (Codex r14 #3): un solo intento, y con la espera por conexión cabe en 32 s, menos que los 35 s que espera el panel:
+    // nunca se guarda después de que RECEPCIÓN ya releyó la clase.
+    { timeout: 30_000, maxWait: 2_000 },
   )
 
   // El depósito pasa por Stripe y no cabe en la transacción: la clase YA se canceló, un fallo aquí no puede contestar que no.
