@@ -115,20 +115,37 @@ function leerGuardada(venueId: string, idempotencyKey: string) {
 /** A lo más cuántas producciones no vistas enseña el 409 por insumo. */
 const MAX_NO_VISTAS = 10
 
-/** Las producciones del insumo que el panel no vio: de la última hacia atrás (cada una guarda la anterior) hasta la que vio. */
-async function noVistasDe(tx: Prisma.TransactionClient, venueId: string, rawMaterialId: string, ultima: string, vista: string | null) {
-  const filas: FilaDeCorrida[] = []
-  let id: string | null = ultima
-  while (id && id !== vista && filas.length < MAX_NO_VISTAS) {
-    const fila: FilaDeCorrida | null = await tx.inventoryProductionRun.findFirst({ where: { id, venueId }, select: SELECT_CORRIDA })
-    if (!fila) {
-      id = null
-      break
+/**
+ * Las producciones que el panel no vio, por insumo: de la última hacia atrás (cada una guarda la anterior) hasta la que vio, a lo
+ * más diez. Por niveles: UNA lectura por nivel para todos los insumos (≤ 10), y una corrida compartida se lee una vez. Insumo por
+ * insumo eran hasta 1,100 lecturas con los insumos bloqueados en una hoja de 100 (Codex código r3 #3).
+ */
+async function noVistasDe(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  pedidos: Array<{ rawMaterialId: string; ultima: string; vista: string | null }>,
+) {
+  const leidas = new Map<string, FilaDeCorrida | null>()
+  const cadenas = pedidos.map(p => ({ ...p, filas: [] as FilaDeCorrida[], id: p.ultima as string | null }))
+  const pendientes = () => cadenas.filter(c => c.id && c.id !== c.vista && c.filas.length < MAX_NO_VISTAS)
+  for (let vivas = pendientes(); vivas.length; vivas = pendientes()) {
+    const faltan = [...new Set(vivas.map(c => c.id!))].filter(id => !leidas.has(id))
+    if (faltan.length) {
+      const filas = await tx.inventoryProductionRun.findMany({ where: { id: { in: faltan }, venueId }, select: SELECT_CORRIDA })
+      for (const id of faltan) leidas.set(id, filas.find(f => f.id === id) ?? null)
     }
-    filas.push(fila)
-    id = ((fila.result as unknown as Partial<Guardado>)?.items ?? []).find(i => i.rawMaterialId === rawMaterialId)?.previousRunId ?? null
+    for (const c of vivas) {
+      const fila = leidas.get(c.id!)
+      if (!fila) {
+        c.id = null
+        continue
+      }
+      c.filas.push(fila)
+      c.id =
+        ((fila.result as unknown as Partial<Guardado>)?.items ?? []).find(i => i.rawMaterialId === c.rawMaterialId)?.previousRunId ?? null
+    }
   }
-  return { filas, hayMas: !!id && id !== vista }
+  return new Map(cadenas.map(c => [c.rawMaterialId, { filas: c.filas, hayMas: !!c.id && c.id !== c.vista }]))
 }
 
 export async function registrarProduccion(
@@ -189,16 +206,27 @@ export async function registrarProduccion(
         // Dirección A (7-dic): con el insumo bloqueado, ¿hay una producción que el panel no vio? Compara SÓLO producciones (la
         // existencia no: la cajera vende mientras se hornea). Va después de la clave: el reintento del mismo toque ya regresó arriba.
         // Enseña TODAS las que no vio, no sólo la última: un «Sí» sobre la de otro panadero no debe esconder la suya (Codex r5 #2).
-        const noVistas = renglones.filter(r => (porId.get(r.rawMaterialId)!.lastProductionRunId ?? null) !== (r.lastSeenProductionRunId ?? null))
+        const noVistas = renglones.filter(
+          r => (porId.get(r.rawMaterialId)!.lastProductionRunId ?? null) !== (r.lastSeenProductionRunId ?? null),
+        )
         if (noVistas.length) {
+          const cadenas = await noVistasDe(
+            tx,
+            venueId,
+            noVistas.map(r => ({
+              rawMaterialId: r.rawMaterialId,
+              ultima: porId.get(r.rawMaterialId)!.lastProductionRunId!,
+              vista: r.lastSeenProductionRunId ?? null,
+            })),
+          )
+          const personas = await personasDe(
+            tx,
+            [...cadenas.values()].flatMap(c => c.filas.flatMap(f => [f.createdById, f.undoneById])),
+          )
           const found = []
           for (const r of noVistas) {
             const insumo = porId.get(r.rawMaterialId)!
-            const { filas: corridas, hayMas } = await noVistasDe(tx, venueId, insumo.id, insumo.lastProductionRunId!, r.lastSeenProductionRunId ?? null)
-            const personas = await personasDe(
-              tx,
-              corridas.flatMap(c => [c.createdById, c.undoneById]),
-            )
+            const { filas: corridas, hayMas } = cadenas.get(r.rawMaterialId)!
             found.push({
               rawMaterialId: insumo.id,
               name: insumo.name,
@@ -323,10 +351,7 @@ export interface CorridaDescrita {
 const nombre = (s?: { firstName: string; lastName: string }) => (s ? `${s.firstName} ${s.lastName}`.trim() : null)
 
 /** Las corridas con quién las registró y quién las deshizo, para la lista, el historial y el 409 «¿Es otra tanda?». */
-function describir(
-  filas: FilaDeCorrida[],
-  personas: Map<string, { firstName: string; lastName: string }>,
-): CorridaDescrita[] {
+function describir(filas: FilaDeCorrida[], personas: Map<string, { firstName: string; lastName: string }>): CorridaDescrita[] {
   return filas.map(f => ({
     runId: f.id,
     createdAt: f.createdAt.toISOString(),
@@ -355,7 +380,11 @@ async function personasDe(cliente: Cliente, ids: Array<string | null>) {
 
 export async function describirCorridas(cliente: Cliente, venueId: string, ids: string[]): Promise<Map<string, CorridaDescrita>> {
   if (!ids.length) return new Map()
-  const filas = await cliente.inventoryProductionRun.findMany({ where: { venueId, id: { in: ids } }, select: SELECT_CORRIDA, take: ids.length })
+  const filas = await cliente.inventoryProductionRun.findMany({
+    where: { venueId, id: { in: ids } },
+    select: SELECT_CORRIDA,
+    take: ids.length,
+  })
   const personas = await personasDe(
     cliente,
     filas.flatMap(f => [f.createdById, f.undoneById]),
@@ -476,16 +505,21 @@ export async function deshacerProduccion(
       const guardado = run.result as unknown as Guardado
       const renglones = [...(guardado.items ?? [])].sort((a, b) => (a.rawMaterialId < b.rawMaterialId ? -1 : 1))
       if (run.undoneAt) {
+        // El comprobante de la primera vez (con lo que ya había caducado), si se guardó: una respuesta perdida no lo borra (Codex
+        // código r3 #6).
+        const deshecha = (run.result as unknown as { deshecha?: ResultadoDeDeshacer['items'] }).deshecha
         return {
           runId,
           alreadyUndone: true,
           undoneAt: run.undoneAt.toISOString(),
-          items: renglones.map(({ rawMaterialId, name, unit, quantity }) => ({ rawMaterialId, name, unit, quantity })),
+          items: deshecha ?? renglones.map(({ rawMaterialId, name, unit, quantity }) => ({ rawMaterialId, name, unit, quantity })),
         }
       }
 
       const ids = renglones.map(i => i.rawMaterialId)
-      const filas = await tx.$queryRaw<Array<{ id: string; name: string; active: boolean; deletedAt: Date | null; costPerUnit: Prisma.Decimal }>>`
+      const filas = await tx.$queryRaw<
+        Array<{ id: string; name: string; active: boolean; deletedAt: Date | null; costPerUnit: Prisma.Decimal }>
+      >`
         SELECT id, name, active, "deletedAt", "costPerUnit"
           FROM "RawMaterial"
          WHERE "venueId" = ${venueId} AND id IN (${Prisma.join(ids)})
@@ -503,11 +537,18 @@ export async function deshacerProduccion(
       }
 
       // El lote de la corrida, leído con el insumo ya bloqueado (la caducidad y la retención también lo bloquean para bajar su saldo).
-      const lotes = new Map<string, { costPerUnit: Prisma.Decimal; status: BatchStatus; remainingQuantity: Prisma.Decimal } | null>()
+      // `fuera`: lo que la caducidad o una retención ya sacaron de la existencia y no regresó (sus movimientos llevan el lote como
+      // referencia: −caducado, −retenido, +liberado). No el remanente del lote: una cancelación puede regresar piezas a un lote ya
+      // caducado sin subir la existencia, y deshacer quitaba de menos (Codex código r3 #4).
+      const lotes = new Map<string, { costPerUnit: Prisma.Decimal; status: BatchStatus; fuera: Prisma.Decimal } | null>()
       for (const i of renglones) {
-        const lote = i.batchId
-          ? await tx.stockBatch.findUnique({ where: { id: i.batchId }, select: { costPerUnit: true, status: true, remainingQuantity: true } })
+        const leido = i.batchId
+          ? await tx.stockBatch.findUnique({ where: { id: i.batchId }, select: { costPerUnit: true, status: true } })
           : null
+        const salidas = leido
+          ? await tx.rawMaterialMovement.aggregate({ where: { batchId: i.batchId, reference: i.batchId }, _sum: { quantity: true } })
+          : null
+        const lote = leido ? { ...leido, fuera: Prisma.Decimal.max(0, new Prisma.Decimal(salidas?._sum.quantity ?? 0).neg()) } : null
         // Retenidas: su saldo ya salió, pero «Liberar» las regresaría después de deshacer (Codex r5 #5). Primero se libera.
         if (lote?.status === BatchStatus.QUARANTINED) {
           throw new ConflictError(
@@ -522,32 +563,23 @@ export async function deshacerProduccion(
       for (const i of renglones) {
         // El costo con que entró: el del lote que creó la corrida (no cambia). Sin lote (corridas de antes del 7-dic), el de hoy.
         const lote = lotes.get(i.rawMaterialId)
-        // Caducado: lo que le quedaba ya salió como caducado; sólo falta quitar lo que se usó antes (Codex r5 #5).
-        const aQuitar =
-          lote?.status === BatchStatus.EXPIRED
-            ? Prisma.Decimal.max(0, new Prisma.Decimal(i.quantity).sub(lote.remainingQuantity))
-            : new Prisma.Decimal(i.quantity)
-        const yaCaducado = lote?.status === BatchStatus.EXPIRED ? { alreadyExpired: new Prisma.Decimal(lote.remainingQuantity).toString() } : {}
+        // Lo que ya salió como caducado no se vuelve a quitar; sólo lo que se usó o sigue en existencia (Codex r5 #5, código r3 #4).
+        const fuera = Prisma.Decimal.min(lote?.fuera ?? 0, i.quantity)
+        const aQuitar = new Prisma.Decimal(i.quantity).sub(fuera)
+        const yaCaducado = fuera.greaterThan(0) ? { alreadyExpired: fuera.toString() } : {}
         if (aQuitar.lessThanOrEqualTo(0)) {
           items.push({ rawMaterialId: i.rawMaterialId, name: i.name, unit: i.unit, quantity: i.quantity, ...yaCaducado })
           continue
         }
-        const movimientos = await deductStockFIFOInTx(
-          tx,
-          venueId,
-          i.rawMaterialId,
-          aQuitar,
-          RawMaterialMovementType.ADJUSTMENT,
-          {
-            reason: 'Producción deshecha',
-            // No es el id de un reembolso: el costo de ventas no la toma (`cogs.service.ts`), igual que la producción.
-            reference: `deshacer-produccion:${runId}`,
-            createdBy: staffId,
-            faltanteEnNegativo: true,
-            primeroElLote: i.batchId,
-            costoDelFaltantePorUnidad: lote?.costPerUnit ?? porId.get(i.rawMaterialId)!.costPerUnit,
-          },
-        )
+        const movimientos = await deductStockFIFOInTx(tx, venueId, i.rawMaterialId, aQuitar, RawMaterialMovementType.ADJUSTMENT, {
+          reason: 'Producción deshecha',
+          // No es el id de un reembolso: el costo de ventas no la toma (`cogs.service.ts`), igual que la producción.
+          reference: `deshacer-produccion:${runId}`,
+          createdBy: staffId,
+          faltanteEnNegativo: true,
+          primeroElLote: i.batchId,
+          costoDelFaltantePorUnidad: lote?.costPerUnit ?? porId.get(i.rawMaterialId)!.costPerUnit,
+        })
         const ultimo = movimientos[movimientos.length - 1]
         items.push({
           rawMaterialId: i.rawMaterialId,
@@ -560,7 +592,10 @@ export async function deshacerProduccion(
       }
 
       const undoneAt = new Date()
-      await tx.inventoryProductionRun.update({ where: { id: runId }, data: { undoneAt, undoneById: staffId ?? null } })
+      await tx.inventoryProductionRun.update({
+        where: { id: runId },
+        data: { undoneAt, undoneById: staffId ?? null, result: { ...guardado, deshecha: items } as unknown as Prisma.InputJsonValue },
+      })
       return { runId, alreadyUndone: false, undoneAt: undoneAt.toISOString(), items }
     },
     { reintentarInterbloqueo: true, etiqueta: 'deshacerProduccion' },

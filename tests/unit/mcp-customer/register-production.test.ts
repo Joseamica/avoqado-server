@@ -29,6 +29,7 @@ jest.mock('@/utils/prismaClient', () => ({
       findMany: (...a: unknown[]) => mockFindRuns(...a),
     },
     staff: { findMany: (...a: unknown[]) => mockStaff(...a) },
+    venue: { findUnique: async () => ({ timezone: 'America/Mexico_City' }) },
   },
 }))
 jest.mock('@/services/inventory/produccion.service', () => ({
@@ -135,6 +136,8 @@ describe('register_production (hz:ddfcd1d0:D4)', () => {
       undoneAt: null,
     })
     expect(data?.message).toContain('última producción: 40 PIECE')
+    // La hora de la sucursal (16:32 UTC = 10:32 en la Ciudad de México), no la del proceso (Codex código r3 #10).
+    expect(data?.message).toMatch(/10:32/)
     // Dos insumos con el mismo nombre se distinguen por su SKU en el texto que ve el operador (Codex código r1 #9).
     expect(data?.message).toContain('(SKU CONCHA-H)')
     expect(data?.confirmationArguments).toMatchObject({
@@ -239,7 +242,9 @@ describe('register_production (hz:ddfcd1d0:D4)', () => {
 
   it('ya hay otra que la vista previa no enseñaba: no suma, enseña cuáles y pide la vista previa nueva con la MISMA clave', async () => {
     const { ConflictError } = jest.requireActual('@/errors/AppError')
-    const found = [{ rawMaterialId: CONCHA, lastProductionRunId: 'crun-nueva', unseen: [{ runId: 'crun-nueva', quantity: '40' }], moreUnseen: false }]
+    const found = [
+      { rawMaterialId: CONCHA, lastProductionRunId: 'crun-nueva', unseen: [{ runId: 'crun-nueva', quantity: '40' }], moreUnseen: false },
+    ]
     mockRegistrar.mockRejectedValue(new ConflictError('Ya se registró…', 'PRODUCTION_NEWER_EXISTS', { found }))
     const { data } = await c.call(args)
     const r = await c.call({ ...data?.confirmationArguments, confirm: true, confirmationToken: data?.confirmationToken })
@@ -283,7 +288,11 @@ describe('undo_production (founder, 7-dic)', () => {
 
   it('vista previa: dice que QUITA esas cantidades sobre la existencia de ese momento (puede quedar en negativo), sin escribir', async () => {
     const { data } = await c.call({ venueId: 'A', runId: 'crun-1' }, 'undo_production')
-    expect(data).toMatchObject({ requiresConfirmation: true, runId: 'crun-1', items: [expect.objectContaining({ quantity: '40', stockNow: 45 })] })
+    expect(data).toMatchObject({
+      requiresConfirmation: true,
+      runId: 'crun-1',
+      items: [expect.objectContaining({ quantity: '40', stockNow: 45 })],
+    })
     expect(String(data?.message)).toMatch(/se quitarán 40 PIECE de «Concha horneada» \(hoy hay 45\)/)
     expect(String(data?.message)).toMatch(/negativo/)
     expect(data?.confirmationArguments).toEqual({ venueId: 'A', runId: 'crun-1' })
@@ -300,7 +309,10 @@ describe('undo_production (founder, 7-dic)', () => {
   it('no confirma sin token ni con otra producción', async () => {
     expect((await c.call({ venueId: 'A', runId: 'crun-1', confirm: true }, 'undo_production')).data?.needsInput).toBe(true)
     const { data } = await c.call({ venueId: 'A', runId: 'crun-1' }, 'undo_production')
-    const otra = await c.call({ venueId: 'A', runId: 'crun-2', confirm: true, confirmationToken: data?.confirmationToken }, 'undo_production')
+    const otra = await c.call(
+      { venueId: 'A', runId: 'crun-2', confirm: true, confirmationToken: data?.confirmationToken },
+      'undo_production',
+    )
     expect(otra.data?.needsInput).toBe(true)
     expect(mockDeshacer).not.toHaveBeenCalled()
   })

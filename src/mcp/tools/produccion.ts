@@ -29,10 +29,15 @@ import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { mcpProvenance } from '../audit'
+import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 
 const CLAVE = /^[A-Za-z0-9_-]{8,100}$/
 
-const hora = (iso: string) => new Date(iso).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })
+/** En la zona de la sucursal, no en la del proceso (en producción, UTC: «10:32» salía «16:32»; Codex código r3 #10). */
+const hora = (iso: string, zona: string) =>
+  new Date(iso).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short', timeZone: zona })
+const zonaDe = async (venueId: string) =>
+  (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || DEFAULT_TIMEZONE
 
 export function registerProductionTools(server: McpServer, scope: McpScope): void {
   const guard = createGuard(scope)
@@ -86,7 +91,7 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
               alreadyRegistered: true,
               ...guardada,
               message: guardada.undoneAt
-                ? `Esta producción ya estaba registrada y ${guardada.undoneByName ?? 'alguien'} la deshizo (${hora(guardada.undoneAt)}). No se sumó otra vez.`
+                ? `Esta producción ya estaba registrada y ${guardada.undoneByName ?? 'alguien'} la deshizo (${hora(guardada.undoneAt, await zonaDe(venueId))}). No se sumó otra vez.`
                 : 'Esta producción ya estaba registrada; no se sumó otra vez.',
             })
           }
@@ -100,7 +105,16 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
       const ids = items.map(i => i.rawMaterialId)
       const insumos = await prisma.rawMaterial.findMany({
         where: { venueId, id: { in: ids }, deletedAt: null },
-        select: { id: true, name: true, sku: true, unit: true, currentStock: true, active: true, producedInHouse: true, lastProductionRunId: true },
+        select: {
+          id: true,
+          name: true,
+          sku: true,
+          unit: true,
+          currentStock: true,
+          active: true,
+          producedInHouse: true,
+          lastProductionRunId: true,
+        },
         take: ids.length,
       })
       const porId = new Map(insumos.map(i => [i.id, i]))
@@ -142,9 +156,10 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
               : null,
           }
         })
+        const zona = await zonaDe(venueId)
         const ultima = (v: (typeof vista)[number]) =>
           v.lastProduction
-            ? ` (última producción: ${v.lastProduction.quantity} ${v.unit}, ${hora(v.lastProduction.createdAt)}${v.lastProduction.createdByName ? `, ${v.lastProduction.createdByName}` : ''}${v.lastProduction.undoneAt ? ', deshecha' : ''})`
+            ? ` (última producción: ${v.lastProduction.quantity} ${v.unit}, ${hora(v.lastProduction.createdAt, zona)}${v.lastProduction.createdByName ? `, ${v.lastProduction.createdByName}` : ''}${v.lastProduction.undoneAt ? ', deshecha' : ''})`
             : ' (sin producciones antes)'
         return text({
           ok: false,
@@ -215,7 +230,12 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
 
       if (confirm !== true) {
         const c = (await describirCorridas(prisma, venueId, [runId])).get(runId)
-        if (!c) return text({ ok: false, needsInput: true, question: 'No encontré esa producción en esta sucursal. Lista las últimas sin runId.' })
+        if (!c)
+          return text({
+            ok: false,
+            needsInput: true,
+            question: 'No encontré esa producción en esta sucursal. Lista las últimas sin runId.',
+          })
         if (c.undoneAt)
           return text({
             ok: true,
@@ -223,7 +243,7 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
             runId,
             undoneAt: c.undoneAt,
             undoneByName: c.undoneByName,
-            message: `Esa producción ya estaba deshecha (${c.undoneByName ?? 'alguien'}, ${hora(c.undoneAt)}). No hay nada que hacer.`,
+            message: `Esa producción ya estaba deshecha (${c.undoneByName ?? 'alguien'}, ${hora(c.undoneAt, await zonaDe(venueId))}). No hay nada que hacer.`,
           })
         const existencias = await prisma.rawMaterial.findMany({
           where: { venueId, id: { in: c.items.map(i => i.rawMaterialId) } },
@@ -239,9 +259,11 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
           venueId,
           runId,
           items: c.items.map(i => ({ ...i, stockNow: hoy.get(i.rawMaterialId) ?? null })),
-          message: `Deshacer la producción del ${hora(c.createdAt)}${c.createdByName ? ` (${c.createdByName})` : ''}: se quitarán ${c.items
+          message: `Deshacer la producción del ${hora(c.createdAt, await zonaDe(venueId))}${c.createdByName ? ` (${c.createdByName})` : ''}: se quitarán ${c.items
             .map(i => `${i.quantity} ${i.unit} de «${i.name}» (hoy hay ${hoy.get(i.rawMaterialId) ?? '?'})`)
-            .join('; ')}. Se quita sobre la existencia que haya al confirmar; si ya se vendieron, puede quedar en negativo. Confirma con el operador.`,
+            .join(
+              '; ',
+            )}. Se quita sobre la existencia que haya al confirmar; si ya se vendieron, puede quedar en negativo. Lo de esta tanda que ya caducó salió del inventario y no se vuelve a quitar. Confirma con el operador.`,
         })
       }
 
@@ -251,7 +273,12 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
           ok: true,
           venueId,
           ...r,
-          message: r.alreadyUndone ? 'Esa producción ya estaba deshecha; no se quitó nada otra vez.' : 'Producción deshecha.',
+          message: r.alreadyUndone
+            ? 'Esa producción ya estaba deshecha; no se quitó nada otra vez.'
+            : `Producción deshecha.${r.items
+                .filter(i => i.alreadyExpired && new Decimal(i.alreadyExpired).greaterThan(0))
+                .map(i => ` De «${i.name}», ${i.alreadyExpired} ${i.unit} ya habían caducado y no se volvieron a quitar.`)
+                .join('')}`,
         })
       } catch (err) {
         if (err instanceof AppError) return text({ ok: false, error: err.message, code: err.code })
