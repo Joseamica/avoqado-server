@@ -433,11 +433,26 @@ export async function aplicarBeneficiosEnTx(
     }
   }
 
+  // 🔴 D1 dirección A (hz:6d7988af:D1, Codex r3 #4): el % del cupón ya no cuenta la pieza que regala el premio, así que puede terminar en
+  // $0. Como la guarda DESCUENTO_SIN_IMPORTE de D18, decide el importe FINAL (al terminar la cadena): un cupón que no rebaja nada no se
+  // aplica, ni aparta ni gasta su uso. Al cotizar va a `descartados` (la tienda dice «Ese cupón no se puede usar en este pedido» y ya no
+  // lo manda) y su fila de $0 no se enseña (la simulación se deshace entera); en estricto, el rechazo de siempre y nada se escribe.
+  let cuponEnCero: string | null = null
+  if (codigo && !descartados.includes('CUPON')) {
+    const fila = await tx.orderDiscount.findFirst({ where: { orderId, couponCodeId: { not: null } }, select: { id: true, amount: true } })
+    if (fila && new Prisma.Decimal(fila.amount).lte(0)) {
+      if (!simulacion) throw comoNoDisponible(new BadRequestError('Este cupón no rebaja nada en este pedido.'), 'CUPON')
+      descartados.push('CUPON')
+      cuponEnCero = fila.id
+    }
+  }
+  const deLaCuenta: Prisma.OrderDiscountWhereInput = cuponEnCero ? { orderId, NOT: { id: cuponEnCero } } : { orderId }
+
   const cuenta = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { total: true } })
   if (!cuenta) throw new NotFoundError('Orden no encontrada')
   // r5 #2: nada se trunca en silencio. Una de más dice si el tope se alcanzó; entonces se cuentan todas y la respuesta lo avisa.
   const leidas = await tx.orderDiscount.findMany({
-    where: { orderId },
+    where: deLaCuenta,
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: MAX_APLICADOS + 1,
     select: { id: true, name: true, amount: true, couponCodeId: true, loyaltyTransactionId: true },
@@ -445,7 +460,7 @@ export async function aplicarBeneficiosEnTx(
   const filas = leidas.slice(0, MAX_APLICADOS)
   const incompleto =
     leidas.length > MAX_APLICADOS
-      ? { aplicadosCompletos: false as const, aplicadosTotal: await tx.orderDiscount.count({ where: { orderId } }) }
+      ? { aplicadosCompletos: false as const, aplicadosTotal: await tx.orderDiscount.count({ where: deLaCuenta }) }
       : {}
   const filaDelPremio =
     eleccion.premioId && !descartados.includes('PREMIO')
