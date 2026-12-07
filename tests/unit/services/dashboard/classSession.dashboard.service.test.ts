@@ -1391,6 +1391,25 @@ describe('ClassSession Dashboard Service', () => {
       expect(prismaMock.reservation.create.mock.calls[0][0].data.checkInMethod).toBeUndefined()
     })
 
+    // Tarjeta de sellos, fase 3 (hz:ca384958:D4, S4): agregarla ya llegada deja la marca del sello, con la misma hora que la llegada.
+    it.each([
+      ['ya llegada y con cliente', { checkInImmediately: true, customerId: 'cust-1' }, true],
+      ['ya llegada sin cliente', { checkInImmediately: true, customerId: undefined }, false],
+      ['sin llegada', { checkInImmediately: false, customerId: 'cust-1' }, false],
+    ] as const)('S4: la marca del sello %s', async (_caso, extra, marca) => {
+      mockSessionAndEnrolled(sessionRow, 3)
+      prismaMock.customer.findFirst.mockResolvedValue({ id: 'cust-1', firstName: 'Ana', lastName: 'Lopez' } as any)
+      prismaMock.reservation.create.mockResolvedValue(makeReservation({ classSessionId: SESSION_ID }))
+      await addAttendee(VENUE_ID, SESSION_ID, { ...addAttendeeDto, ...extra } as any, STAFF_ID).catch(() => undefined)
+      const data = prismaMock.reservation.create.mock.calls[0][0].data as any
+      if (marca) {
+        expect(data.stampEligibleAt).toBeInstanceOf(Date)
+        expect(data.stampEligibleAt).toBe(data.checkedInAt)
+      } else {
+        expect(data.stampEligibleAt).toBeNull()
+      }
+    })
+
     it('should default partySize to 1 when not specified', async () => {
       mockSessionAndEnrolled(sessionRow, 0)
       prismaMock.reservation.create.mockResolvedValue(makeReservation({ partySize: 1 }))

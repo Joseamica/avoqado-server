@@ -18,6 +18,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costRecalculationTrigger.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
 import {
   allocateDispatchFIFO,
   allocateReceiptFIFO,
@@ -775,9 +776,9 @@ export async function receiveInterVenueTransfer(
           valorQueQueda,
           stock.sub(sinCostoQueQueda),
           latestCostPerUnit,
-        ).toDecimalPlaces(4)
-        // Un costo que en 4 decimales es 0 no se guarda: sólo sube la existencia. Tampoco en un insumo «Lo hacemos aquí»
-        // (hz:ddfcd1d0:D4): el traslado conserva su costo en su lote y no cambia el de las siguientes horneadas.
+        ).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
+        // Un costo que en la columna (8 decimales, hz:ca369b5a:D1) es 0 no se guarda: sólo sube la existencia. Tampoco en un insumo
+        // «Lo hacemos aquí» (hz:ddfcd1d0:D4): el traslado conserva su costo en su lote y no cambia el de las siguientes horneadas.
         const conCosto = costo.greaterThan(0) && !destinationRawMaterial.producedInHouse
         await tx.rawMaterial.update({
           where: { id: item.destinationRawMaterialId },

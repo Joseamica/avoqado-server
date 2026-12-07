@@ -24,6 +24,7 @@ import { applyPromotionToOrder, removePromotionFromOrder } from '@/services/prom
 import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
 import { addAreaTicketItems, openAreaTicket } from '@/services/mobile/areaTicket.mobile.service'
 import { buildAreaTicketCode } from '@/lib/areaTicketCode'
 import * as featureAccess from '@/middlewares/checkFeatureAccess.middleware'
@@ -959,6 +960,8 @@ describe('createOrderWithItems writes promotions and reaffirmed money in its cre
     ],
     discount: 2000,
     tip: 500,
+    // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
+    descuentoConPermisoPropio: true,
   })
 
   it('a promotion failure leaves no order, line or promotion behind and the externalId free for the retry', async () => {
@@ -1036,6 +1039,7 @@ describe('createOrderWithItems writes promotions and reaffirmed money in its cre
   it('a stamp reward is still redeemed on the committed sale through the locked service', async () => {
     const reward = await newReward()
     const result = await createOrderWithItems(venueId, {
+      descuentoConPermisoPropio: true,
       staffId,
       customerId,
       stampRewardId: reward.id,
@@ -1226,6 +1230,249 @@ describe('the sync reducer classifies the locked writers as before', () => {
     }
     expect(await snapshot(o.id)).toMatchObject({ discounts: [], promotions: [], items: [{}, {}] })
   })
+
+  // 🔴 hz:6d7988af:D3: el POST del descuento entró y la respuesta se perdió; la tablet lo reenvía por la cola. Antes: 400 «ya aplicado»
+  // → REJECTED → franja «1 operación necesita revisión» que no se iba. Ahora ACKED, sin fila nueva ni uso nuevo; en línea sigue el 400.
+  it('el reenvío por la cola de un descuento que YA entró es ACKED: una fila, un uso, sin bitácora nueva; un segundo toque en línea sigue en 400', async () => {
+    const o = await newOrder()
+    const usos = async () =>
+      (await prisma.discount.findUniqueOrThrow({ where: { id: discountId }, select: { currentUses: true } })).currentUses
+    const filas = () => prisma.orderDiscount.count({ where: { orderId: o.id, discountId } })
+    const usosAntes = await usos()
+    await applyOrderDiscount(venueId, o.id, discountId, staffId) // la respuesta "se pierde"
+    expect(await filas()).toBe(1)
+    expect(await usos()).toBe(usosAntes + 1)
+    const despuesDelPost = await state(o)
+    const audit = jest.spyOn(activityLog, 'logAction')
+    const auditAntes = audit.mock.calls.length
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId } })
+
+    expect(acks).toEqual([{ id, status: 'ACKED', result: { orderId: o.id, version: expect.any(Number) } }])
+    expect(await persisted(id)).toMatchObject({ status: 'ACKED' })
+    expect(await filas()).toBe(1)
+    expect(await usos()).toBe(usosAntes + 1)
+    expect(await state(o)).toEqual(despuesDelPost)
+    expect(audit.mock.calls).toHaveLength(auditAntes)
+
+    await expect(applyOrderDiscount(venueId, o.id, discountId, staffId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Ese descuento ya está aplicado a la cuenta',
+      code: 'DESCUENTO_YA_APLICADO',
+    })
+    expect(await filas()).toBe(1)
+    expect(await usos()).toBe(usosAntes + 1)
+  })
+
+  // hz:6d7988af:D3 (Codex r1 #1): la TPV aplica en línea, por su propia ruta, un descuento POR PRODUCTO; se pierde la respuesta y lo
+  // reenvía por la cola. Antes: rechazo del alcance («Solo descuentos de orden…») → franja. Ahora ACKED, sin fila ni bitácora nuevas.
+  it('el reenvío por la cola de un descuento por producto que la TPV YA aplicó es ACKED, sin fila nueva', async () => {
+    const o = await newOrder()
+    const itemId = (
+      await prisma.discount.create({
+        data: { venueId, name: 'Diez en plato', type: 'PERCENTAGE', value: 10, scope: 'ITEM', targetItemIds: [productA] },
+      })
+    ).id
+    const sv = await prisma.staffVenue.findFirstOrThrow({ where: { venueId, staffId }, select: { id: true } })
+    const filas = () => prisma.orderDiscount.count({ where: { orderId: o.id, discountId: itemId } })
+    const aplicado = await applyPredefinedDiscount(venueId, o.id, itemId, sv.id) // la respuesta "se pierde"
+    expect(aplicado).toMatchObject({ success: true })
+    expect(await filas()).toBe(1)
+    const despuesDelPost = await state(o)
+    const audit = jest.spyOn(activityLog, 'logAction')
+    const auditAntes = audit.mock.calls.length
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId: itemId } })
+
+    expect(acks).toEqual([{ id, status: 'ACKED', result: { orderId: o.id, version: expect.any(Number) } }])
+    expect(await filas()).toBe(1)
+    expect(await state(o)).toEqual(despuesDelPost)
+    expect(audit.mock.calls).toHaveLength(auditAntes)
+  })
+
+  // hz:6d7988af:D3 (Codex r1 #2): la fila del descuento quedó en $0 (el recálculo la dejó sin nada que descontar). Un toque más no
+  // rebaja nada: el reenvío sigue en revisión, como antes del arreglo, y no escribe nada.
+  it('el reenvío de un descuento cuya fila quedó en $0 sigue REJECTED («ya aplicado»), sin escribir nada', async () => {
+    const o = await newOrder()
+    await prisma.orderDiscount.create({ data: { orderId: o.id, discountId, type: 'PERCENTAGE', name: 'Diez', value: 10, amount: 0 } })
+    const before = await state(o)
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId } })
+
+    expect(acks).toEqual([expect.objectContaining({ id, status: 'REJECTED', message: 'Ese descuento ya está aplicado a la cuenta' })])
+    expect(await persisted(id)).toMatchObject({ status: 'REJECTED' })
+    expect(await state(o)).toEqual(before)
+  })
+
+  // 🔴 hz:6d7988af:D5 (founder, 7-dic, «B»): la TPV aplica en línea por su ruta (el motor no revisa el abono), se pierde la respuesta,
+  // entra un abono y la TPV lo reenvía por la cola. Antes el servicio rechazaba «ya pagada» ANTES de ver que el descuento ya estaba:
+  // «Acciones rechazadas» con el dinero bien. Ahora lo decide el servicio bajo su candado: ACKED, sin fila, uso ni bitácora nuevos.
+  // La mesa de otro mesero se queda como antes (rechazada por su regla): así lo eligió el founder.
+  // Codex r9 #4: el abono y el pago son cobros en efectivo DE VERDAD (`payCashOrder`), con su `Payment` y su saldo, no un estado escrito.
+  const cobrarEnEfectivo = async (o: Fixture, pesos: number) => {
+    // `payCashOrder` recibe centavos (como el PAY_CASH de la cola).
+    await payCashOrder(venueId, o.id, {
+      amount: Math.round(pesos * 100),
+      tip: 0,
+      staffId,
+      idempotencyKey: randomUUID(),
+      isOfflineReplay: true,
+    })
+  }
+  const cuentaConAbono = async (o: Fixture) => {
+    await cobrarEnEfectivo(o, 20)
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: o.id }, select: { paymentStatus: true } })).toEqual({
+      paymentStatus: 'PARTIAL',
+    })
+  }
+  const mesaDeOtroMesero = async (o: Fixture) => {
+    const mesa = await prisma.table.create({ data: { venueId, number: `D5-${randomUUID()}`, capacity: 4, qrCode: randomUUID() } })
+    const otro = await prisma.staff.create({ data: { email: `${randomUUID()}@d5.test`, firstName: 'Ana', lastName: 'Mesera' } })
+    await prisma.order.update({ where: { id: o.id }, data: { tableId: mesa.id, servedById: otro.id } })
+    jest.spyOn(tableOwnership, 'isTableOwnershipEnforced').mockResolvedValue(true)
+    jest.spyOn(tableOwnership, 'staffCanManageAllTables').mockResolvedValue(false)
+  }
+
+  const cuentaPagada = async (o: Fixture) => {
+    const { remainingBalance } = await prisma.order.findUniqueOrThrow({ where: { id: o.id }, select: { remainingBalance: true } })
+    await cobrarEnEfectivo(o, Number(remainingBalance))
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: o.id }, select: { paymentStatus: true } })).toEqual({
+      paymentStatus: 'PAID',
+    })
+  }
+
+  it.each([
+    ['una cuenta con abono', cuentaConAbono],
+    ['una cuenta pagada', cuentaPagada],
+  ] as const)(
+    'el reenvío de un descuento que la TPV YA aplicó en %s es ACKED: una fila, un uso, sin bitácora nueva',
+    async (_caso, preparar) => {
+      const o = await newOrder()
+      const sv = await prisma.staffVenue.findFirstOrThrow({ where: { venueId, staffId }, select: { id: true } })
+      const usos = async () =>
+        (await prisma.discount.findUniqueOrThrow({ where: { id: discountId }, select: { currentUses: true } })).currentUses
+      const filas = () => prisma.orderDiscount.count({ where: { orderId: o.id, discountId } })
+      const aplicado = await applyPredefinedDiscount(venueId, o.id, discountId, sv.id) // la respuesta "se pierde"
+      expect(aplicado).toMatchObject({ success: true })
+      expect(await filas()).toBe(1)
+      // Codex r8 #4: el abono o el pago entran DESPUÉS del descuento, como en el caso real (el motor no descuenta una cuenta pagada).
+      await preparar(o)
+      const usosDespuesDelPost = await usos()
+      const despuesDelPost = await state(o)
+      const audit = jest.spyOn(activityLog, 'logAction')
+      const auditAntes = audit.mock.calls.length
+
+      const id = randomUUID()
+      const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId } })
+
+      expect(acks).toEqual([{ id, status: 'ACKED', result: { orderId: o.id, version: expect.any(Number) } }])
+      expect(await persisted(id)).toMatchObject({ status: 'ACKED' })
+      expect(await filas()).toBe(1)
+      expect(await usos()).toBe(usosDespuesDelPost)
+      expect(await state(o)).toEqual(despuesDelPost)
+      expect(audit.mock.calls).toHaveLength(auditAntes)
+    },
+  )
+
+  it('D5 (founder, «B»): el reenvío de un descuento que YA está en la mesa de otro mesero sigue REJECTED por la mesa, sin escribir', async () => {
+    const o = await newOrder()
+    const sv = await prisma.staffVenue.findFirstOrThrow({ where: { venueId, staffId }, select: { id: true } })
+    await applyPredefinedDiscount(venueId, o.id, discountId, sv.id) // la respuesta "se pierde"
+    await mesaDeOtroMesero(o)
+    const before = await state(o)
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId } })
+
+    expect(acks).toEqual([expect.objectContaining({ id, status: 'REJECTED', message: 'Solo Ana Mesera puede modificar esta mesa' })])
+    expect(await prisma.orderDiscount.count({ where: { orderId: o.id, discountId } })).toBe(1)
+    expect(await state(o)).toEqual(before)
+  })
+
+  it.each([
+    ['una cuenta con abono', cuentaConAbono, 'No se puede descontar una orden ya pagada'],
+    ['la mesa de otro mesero (propiedad de mesa activa)', mesaDeOtroMesero, 'Solo Ana Mesera puede modificar esta mesa'],
+  ] as const)('control D5: un descuento que NO está en %s sigue REJECTED por su regla, sin escribir', async (_caso, preparar, message) => {
+    const o = await newOrder()
+    await preparar(o)
+    const before = await state(o)
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId } })
+
+    expect(acks).toEqual([expect.objectContaining({ id, status: 'REJECTED', message })])
+    expect(await prisma.orderDiscount.count({ where: { orderId: o.id, discountId } })).toBe(0)
+    expect(await state(o)).toEqual(before)
+  })
+
+  // hz:6d7988af:D5: la fila con importe que es SÓLO la marca de reporte de un cobro de vales V7 no rebaja lo que se cobra: no cuenta
+  // como «ya está» y el reenvío sigue con la regla del abono, como antes.
+  it('control D5: con sólo la marca de vales V7 del descuento en una cuenta con abono, el reenvío sigue REJECTED («ya pagada»)', async () => {
+    const o = await newOrder()
+    await prisma.orderDiscount.create({
+      data: { orderId: o.id, discountId, type: 'PERCENTAGE', name: 'Diez', value: 10, amount: 15, reparto: { v: 1, deValeV7: true } },
+    })
+    await cuentaConAbono(o)
+    const before = await state(o)
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId } })
+
+    expect(acks).toEqual([expect.objectContaining({ id, status: 'REJECTED', message: 'No se puede descontar una orden ya pagada' })])
+    expect(await state(o)).toEqual(before)
+  })
+
+  // hz:6d7988af:D5 (Codex r1 #1): la cuenta se anuló después de aplicar el descuento. Su fila queda como historial y no cuenta como
+  // «ya rebaja»: el reenvío sigue con «Esta cuenta está cancelada», como antes del arreglo, sin escribir nada.
+  it('control D5: el reenvío a una cuenta ANULADA que conserva la fila del descuento sigue REJECTED («cuenta cancelada»)', async () => {
+    const o = await newOrder()
+    await prisma.orderDiscount.create({ data: { orderId: o.id, discountId, type: 'PERCENTAGE', name: 'Diez', value: 10, amount: 15 } })
+    await prisma.order.update({ where: { id: o.id }, data: { status: 'CANCELLED' } })
+    const before = await state(o)
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId } })
+
+    expect(acks).toEqual([expect.objectContaining({ id, status: 'REJECTED', message: 'Esta cuenta está cancelada, abre una nueva.' })])
+    expect(await state(o)).toEqual(before)
+  })
+
+  // 🔴 hz:6d7988af:D5: la GERENTE anula la cuenta (tiene su candado, sin guardar todavía) cuando llega el reenvío de un descuento que sí
+  // había entrado. El servicio espera el candado y contesta «cuenta cancelada», nunca ACKED. La mesa de otro mesero se rechaza por su
+  // regla sin esperar el candado, como antes de D5.
+  it.each([
+    ['una cuenta normal', async (_o: Fixture) => {}, 'Esta cuenta está cancelada, abre una nueva.', true],
+    ['una cuenta con abono', cuentaConAbono, 'Esta cuenta está cancelada, abre una nueva.', true],
+    ['la mesa de otro mesero (propiedad de mesa activa)', mesaDeOtroMesero, 'Solo Ana Mesera puede modificar esta mesa', false],
+  ] as const)(
+    'D5: el reenvío que llega mientras se anula %s sale con el rechazo de siempre, no ACKED',
+    async (_caso, preparar, message, elServicioEspera) => {
+      const o = await newOrder()
+      const sv = await prisma.staffVenue.findFirstOrThrow({ where: { venueId, staffId }, select: { id: true } })
+      await applyPredefinedDiscount(venueId, o.id, discountId, sv.id) // la respuesta "se pierde"
+      await preparar(o)
+      const id = randomUUID()
+      const anulacion = holdFiscal(o.id, tx => tx.order.update({ where: { id: o.id }, data: { status: 'CANCELLED' } }))
+      let acks: ReturnType<typeof resultOf> | undefined
+      try {
+        await anulacion.entered
+        acks = resultOf(replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId } }))
+        if (elServicioEspera) await waitingOn()
+        else expect(await Promise.race([acks.then(() => 'contestó'), pause(5_000).then(() => 'esperó')])).toBe('contestó')
+      } finally {
+        anulacion.release()
+        await anulacion.done
+      }
+      const outcome = await acks!
+      expect(outcome.error).toBeUndefined()
+      expect(outcome.value).toEqual([expect.objectContaining({ id, status: 'REJECTED', message })])
+      expect(await prisma.orderDiscount.count({ where: { orderId: o.id, discountId } })).toBe(1)
+    },
+    60_000,
+  )
 
   it('a lock wait that outlives the writer transaction is RETRY: not persisted and nothing written', async () => {
     const o = await newOrder()

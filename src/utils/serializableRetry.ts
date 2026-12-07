@@ -106,8 +106,15 @@ const esperar = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
  * `new Error(msg, { cause })`: lo lee la prueba de X11 y nunca sale en la respuesta HTTP (`globalErrorHandler` arma el cuerpo
  * con `message`, `code` y `details`).
  */
+const MENSAJE_CONFLICTO_PERSISTENTE = 'Conflicto de concurrencia persistente, por favor intente de nuevo'
+
+/** ¿Es el 409 de «se agotaron los reintentos»? Quien llama puede traducirlo a algo que su pantalla entienda (hz:cf6cbc51:D2 r5). */
+export function esConflictoPersistente(error: unknown): boolean {
+  return error instanceof ConflictError && error.message === MENSAJE_CONFLICTO_PERSISTENTE && !error.code
+}
+
 function conflictoPersistente(causa: unknown): ConflictError {
-  const conflicto = new ConflictError('Conflicto de concurrencia persistente, por favor intente de nuevo')
+  const conflicto = new ConflictError(MENSAJE_CONFLICTO_PERSISTENTE)
   Object.defineProperty(conflicto, 'cause', { value: causa, enumerable: false, writable: true, configurable: true })
   return conflicto
 }
@@ -143,7 +150,7 @@ export async function withSerializableRetry<T>(fn: (tx: TxConReintento) => Promi
     }
   }
 
-  throw new ConflictError('Conflicto de concurrencia persistente, por favor intente de nuevo')
+  throw new ConflictError(MENSAJE_CONFLICTO_PERSISTENTE)
 }
 
 /**
