@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-07T00:50:50.254Z",
-  "approvedHash": "5dbee512618a372c387ac8e6472227666f88f1d4519c3c96974ef34c93f86184",
+  "approvedAt": "2026-12-07T08:13:51.477Z",
+  "approvedHash": "1f34c5cadf435b035ed79abb4a451ad8729de34d3c15218893e5ecf80dff4196",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -1014,6 +1014,15 @@
       "sha256": "5f4e0d425177db67bf0728a21607d59d9c8227a14bd1c80242e68cbf8f74596c",
       "requiredPermissions": [
         "reservations:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/reservaciones/cambiar-reserva-de-clase": {
+      "sha256": "ee265fd23e8845170cf293d7d1fd2307c989bf544316d207f352c63195268399",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:update"
       ],
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"

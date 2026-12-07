@@ -1,0 +1,47 @@
+---
+title: Cambiar una reservación de clase a otra clase en el panel
+description:
+  Mueve la reservación de una clase a otra clase del mismo servicio con «Reagendar»; a la clienta confirmada le llega el aviso del cambio.
+product: dashboard
+category: reservaciones
+task: cambiar-reserva-de-clase
+requiredPermissions:
+  - reservations:read
+  - reservations:update
+featureCode: RESERVATIONS
+gateKind: FEATURE
+money: true
+sourceRepo: avoqado-web-dashboard
+sourceRef: c2711098ba7dbc0f15c80b29ed9775bbab1b4df7
+browserTested: 2026-12-07
+keywords:
+  - cambiar de clase
+  - mover a otra clase
+  - reagendar clase
+  - cambiar el horario de la clase
+  - la reserva cambió
+  - revisa y vuelve a intentarlo
+---
+
+## Antes de empezar
+
+Reservaciones es para los negocios que tienen incluida esa función. Para cambiar de clase necesitas permiso para editar reservaciones.
+_Reagendar_ sale mientras la reservación está pendiente o confirmada.
+
+## Pasos
+
+1. En _Reservaciones_ › _Resumen_, toca la reservación de la clase para abrirla.
+2. Toca _Reagendar_: en una reservación de clase se abre _Cambiar a otra clase_, con las clases del mismo servicio.
+3. En _Elige la clase_, toca la clase nueva. Si la clase tiene mapa de lugares, elige los lugares; los grises ya están ocupados.
+4. Toca _Cambiar de clase_: sale «Listo: la reserva quedó en la nueva clase» y se abre la reservación nueva, con otro código.
+
+## Problemas frecuentes
+
+- La reservación de antes queda _Cancelada_, con «Esta reserva se cambió a otra clase.» y _Ver la reserva nueva_. No hay multa: sus clases
+  del paquete y su depósito pasan a la nueva.
+- Si la reservación ya estaba confirmada, a la clienta le llega por WhatsApp y por correo el aviso del cambio, con su código y su liga
+  nuevos. Su liga de antes también abre la reservación nueva.
+- Si sale «La reserva cambió: ahora es … Revisa y vuelve a intentarlo.», la clienta u otra persona ya la cambió o la canceló mientras la
+  tenías abierta, y no se hizo nada: el panel abre la reservación de hoy. Revísala ahí y, si todavía hace falta, vuelve a hacerlo. Lo mismo
+  pasa con _Confirmar_, _Check-in_, _Completar_, _Marcar No Show_ y _Cancelar_.
+- Si sale «No hay otras clases de … en los próximos 30 días. Créalas en el horario de clases.», primero crea la clase en el horario.

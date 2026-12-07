@@ -8899,6 +8899,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
+        "sourceRef": "c2711098ba7dbc0f15c80b29ed9775bbab1b4df7"
+      },
+      {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -9019,6 +9023,10 @@
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
+        "sourceRef": "c2711098ba7dbc0f15c80b29ed9775bbab1b4df7"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -9174,6 +9182,10 @@
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservation.dashboard.service.ts": [
+      {
+        "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
+        "sourceRef": "c2711098ba7dbc0f15c80b29ed9775bbab1b4df7"
+      },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
@@ -9691,6 +9703,10 @@
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
+        "sourceRef": "c2711098ba7dbc0f15c80b29ed9775bbab1b4df7"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -10213,6 +10229,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
+        "sourceRef": "c2711098ba7dbc0f15c80b29ed9775bbab1b4df7"
+      },
+      {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -10419,6 +10439,10 @@
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
+        "sourceRef": "c2711098ba7dbc0f15c80b29ed9775bbab1b4df7"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -11143,6 +11167,10 @@
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationDetail.tsx": [
       {
+        "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
+        "sourceRef": "c2711098ba7dbc0f15c80b29ed9775bbab1b4df7"
+      },
+      {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
@@ -11159,6 +11187,10 @@
     ],
     "avoqado-web-dashboard:src/pages/Reservations/Reservations.tsx": [
       {
+        "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
+        "sourceRef": "c2711098ba7dbc0f15c80b29ed9775bbab1b4df7"
+      },
+      {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -11171,6 +11203,12 @@
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Reservations/components/CambiarDeClase.tsx": [
+      {
+        "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
+        "sourceRef": "c2711098ba7dbc0f15c80b29ed9775bbab1b4df7"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/EditAvailabilityDialog.tsx": [
@@ -11551,6 +11589,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
+        "sourceRef": "c2711098ba7dbc0f15c80b29ed9775bbab1b4df7"
+      },
+      {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -11630,6 +11672,10 @@
       }
     ],
     "avoqado-web-dashboard:src/services/reservation.service.ts": [
+      {
+        "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
+        "sourceRef": "c2711098ba7dbc0f15c80b29ed9775bbab1b4df7"
+      },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"

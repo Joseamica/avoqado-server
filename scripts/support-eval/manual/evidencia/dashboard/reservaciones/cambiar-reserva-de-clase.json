@@ -1,0 +1,223 @@
+{
+  "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "c2711098ba7dbc0f15c80b29ed9775bbab1b4df7",
+  "version": "develop (rama fix/reagendar-clase, sin publicar; hz:ea4f509b:D2)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1215,
+      "cita": "title: t('sidebar:routes.reservations'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 179,
+      "cita": "\"reservations\": \"Reservaciones\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 249,
+      "cita": "\"overview\": \"Resumen\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Reservations/Reservations.tsx",
+      "linea": 354,
+      "cita": "clickableRow={row => ({ to: row.id })}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 661,
+      "cita": "{ path: ':reservationId', element: <ReservationDetail /> },"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 264,
+      "cita": "const canReschedule = ['PENDING', 'CONFIRMED'].includes(reservation.status)"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 329,
+      "cita": "if (reservation.classSessionId) {"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 339,
+      "cita": "{t('actions.reschedule')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 75,
+      "cita": "\"reschedule\": \"Reagendar\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
+      "linea": 142,
+      "cita": "title={t('detail.changeClass.title')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 173,
+      "cita": "\"title\": \"Cambiar a otra clase\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
+      "linea": 152,
+      "cita": "<h3 className=\"font-semibold\">{t('detail.changeClass.pickClass')}</h3>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 175,
+      "cita": "\"pickClass\": \"Elige la clase\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
+      "linea": 210,
+      "cita": "<h3 className=\"font-semibold\">{t('detail.changeClass.pickSpots', { count: personas })}</h3>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 186,
+      "cita": "\"spotsHint\": \"Los lugares en gris ya están ocupados.\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
+      "linea": 146,
+      "cita": "{mutation.isPending ? tCommon('loading') : t('detail.changeClass.confirm')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 174,
+      "cita": "\"confirm\": \"Cambiar de clase\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
+      "linea": 107,
+      "cita": "toast({ title: t('detail.changeClass.success') })"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 188,
+      "cita": "\"success\": \"Listo: la reserva quedó en la nueva clase\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
+      "linea": 114,
+      "cita": "navigate(`${fullBasePath}/reservations/${nueva.id}`, { replace: true })"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 643
+    },
+    {
+      "permiso": "reservations:update",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 226
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1220
+    },
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4737
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Paso 4: cambiar de clase llama a POST reservations/:id/reschedule-class",
+      "archivo": "src/services/reservation.service.ts",
+      "linea": 141
+    },
+    {
+      "ruta": "Problema: la de antes queda cancelada con aviso y liga a la nueva",
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 373
+    },
+    {
+      "ruta": "Problema: sin multa; paquete y depósito pasan; aviso por WhatsApp y correo",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 187
+    },
+    {
+      "ruta": "Problema: el aviso de cambio sólo sale a una reserva confirmada con correo o teléfono",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 3092
+    },
+    {
+      "ruta": "Problema: la liga de antes abre la reserva vigente",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 975
+    },
+    {
+      "ruta": "Problema: «La reserva cambió…» (409 RESERVATION_CHANGED) sin tocar nada",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1031
+    },
+    {
+      "ruta": "Problema: el panel abre la reservación vigente tras el 409",
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 94
+    },
+    {
+      "ruta": "Problema: sin clases en 30 días",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 181
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR de la rama fix/reagendar-clase (d828ed0a8) en http://localhost:3001 sobre una base desechable; panel de la rama (c2711098) con Vite en el 5911",
+    "fecha": "2026-12-07",
+    "fotos": [
+      "docs/audit/2026-12-06-reagendar-clase/fotos-avisar-que-cambio/p4-p3-01-ficha.png",
+      "docs/audit/2026-12-06-reagendar-clase/fotos-avisar-que-cambio/p4-p3-02-dialogo-con-aviso.png",
+      "docs/audit/2026-12-06-reagendar-clase/fotos-avisar-que-cambio/p4-p3-02b-lugar.png",
+      "docs/audit/2026-12-06-reagendar-clase/fotos-avisar-que-cambio/p4-p3-03-listo.png",
+      "docs/audit/2026-12-06-reagendar-clase/fotos-avisar-que-cambio/p4-p1-03-vigente.png",
+      "docs/audit/2026-12-06-reagendar-clase/fotos-avisar-que-cambio/p4-p2-03-vigente.png"
+    ],
+    "filasCreadas": [
+      "Reservas de prueba de clase (clientas ficticias con teléfono 55000000xx y correo @example.com) cambiadas de clase desde el panel y desde su liga, en la base desechable"
+    ],
+    "nota": "RECEPCIÓN abre la reserva, toca «Reagendar», elige la clase y el lugar y toca «Cambiar de clase»: sale «Listo: la reserva quedó en la nueva clase» y se abre la nueva con otro código; con la ficha vieja abierta después de que la clienta la cambió, «Check-in» y «Cancelar» avisan con el texto del servidor y abren la vigente sin tocar nada."
+  },
+  "codex": {
+    "lote": 15,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
