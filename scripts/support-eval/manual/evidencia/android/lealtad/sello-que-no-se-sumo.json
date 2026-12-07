@@ -165,7 +165,7 @@
     {
       "ruta": "Antes: efectivo directo — el SERVIDOR siempre devuelve el id del pago (`CashPaymentResponse.paymentId: string`)",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 3496
+      "linea": 7073
     },
     {
       "ruta": "Antes: efectivo directo — la app lo lee de `payment`/`data`",

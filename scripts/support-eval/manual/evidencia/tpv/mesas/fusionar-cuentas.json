@@ -59,7 +59,7 @@
     {
       "ruta": "Fusionar cierra la otra cuenta (CANCELLED); su mesa queda libre sólo si no tiene otra cuenta abierta",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 3296
+      "linea": 4813
     },
     {
       "ruta": "La mesa de la otra cuenta: libre o con su cuenta hermana",
