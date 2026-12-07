@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-07T16:21:45.110Z",
-  "approvedHash": "4917f7ff38d82235892594773382f00c1dd67ef7f8163be3832efa8ab55ad398",
+  "approvedAt": "2026-12-07T23:49:34.254Z",
+  "approvedHash": "da60578dd059bc480511b0e771863a7778d44e4792209c9cdcd8b5c24f732139",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -1019,7 +1019,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/cambiar-reserva-de-clase": {
-      "sha256": "ee265fd23e8845170cf293d7d1fd2307c989bf544316d207f352c63195268399",
+      "sha256": "629d2ba937ec46d74b28ae37d47aa4f9df66f97fec6faed1f81c620c213d5272",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1036,7 +1036,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "ca0f90db820b11ab7491a0207b1ebec36d55326591223502d56ee8368cabb2bd",
+      "sha256": "688167a82af596f5d1eb6b556bc3548eeecc794ecfe88d065c22f9fa5aedc7ae",
       "requiredPermissions": [
         "reservations:read"
       ],

@@ -12,7 +12,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: c2711098ba7dbc0f15c80b29ed9775bbab1b4df7
+sourceRef: a724a82c13715068b5370f16a46dd11a1fdd2df9
 browserTested: 2026-12-07
 keywords:
   - cambiar de clase
@@ -21,6 +21,8 @@ keywords:
   - cambiar el horario de la clase
   - la reserva cambió
   - revisa y vuelve a intentarlo
+  - no supimos si el cambio quedó
+  - ese cambio ya se mandó con otros datos
 ---
 
 ## Antes de empezar
@@ -33,7 +35,8 @@ _Reagendar_ sale mientras la reservación está pendiente o confirmada.
 1. En _Reservaciones_ › _Resumen_, toca la reservación de la clase para abrirla.
 2. Toca _Reagendar_: en una reservación de clase se abre _Cambiar a otra clase_, con las clases del mismo servicio.
 3. En _Elige la clase_, toca la clase nueva. Si la clase tiene mapa de lugares, elige los lugares; los grises ya están ocupados.
-4. Toca _Cambiar de clase_: sale «Listo: la reserva quedó en la nueva clase» y se abre la reservación nueva, con otro código.
+4. Toca _Cambiar de clase_ (mientras se guarda, el botón dice «Guardando…»): sale «Listo: la reserva quedó en la nueva clase» y se abre
+   la reservación nueva, con otro código.
 
 ## Problemas frecuentes
 
@@ -44,4 +47,10 @@ _Reagendar_ sale mientras la reservación está pendiente o confirmada.
 - Si sale «La reserva cambió: ahora es … Revisa y vuelve a intentarlo.», la clienta u otra persona ya la cambió o la canceló mientras la
   tenías abierta, y no se hizo nada: el panel abre la reservación de hoy. Revísala ahí y, si todavía hace falta, vuelve a hacerlo. Lo mismo
   pasa con _Confirmar_, _Check-in_, _Completar_, _Marcar No Show_ y _Cancelar_.
+- Si se va el internet al tocar _Cambiar de clase_, la ventana se cierra, la reservación se vuelve a cargar y sale «No supimos si el
+  cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.». Espera unos segundos y vuelve a abrir la
+  reservación: si dice «Esta reserva se cambió a otra clase.», el cambio sí quedó: toca _Ver la reserva nueva_. Si sigue igual, vuelve
+  a hacerlo. Nunca se cambia dos veces.
+- Si sale «Ese cambio ya se mandó con otros datos. Vuelve a elegir la clase y confirma.», se repitió un cambio con otra clase, hora o
+  lugares y no se hizo nada nuevo: vuelve a elegir la clase y los lugares y toca _Cambiar de clase_.
 - Si sale «No hay otras clases de … en los próximos 30 días. Créalas en el horario de clases.», primero crea la clase en el horario.
