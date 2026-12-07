@@ -415,3 +415,175 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
     expect(cents(producto.items.find(i => i.productName === 'Concha')!.cost)).toBe(950)
   })
 })
+
+/**
+ * hz:cf6cbc51:D10 (Codex compat r4 de la publicación del 7-dic): «¿lo real cubre al producto?» se decidía con la configuración de
+ * HOY. Si al producto le apagan el inventario (o le borran la receta) DESPUÉS de venderlo, se sumaba el costo de hoy encima del real
+ * (Costo $80 en vez de $40). Ahora se decide por lo que se descontó al vender: la pieza del propio producto, su receta o una
+ * sustitución cubren al producto; el insumo de un extra (`Modifier: …`) no.
+ */
+describe('costo de lo vendido: decide lo que se descontó al vender, no la configuración de hoy (D10)', () => {
+  let n: NegocioDePrueba
+  let insumoId: string
+  const s = Date.now()
+
+  const producto = async (nombre: string, extra: { cost?: number; receta?: number; inventario?: InventoryMethod }) => {
+    const p = await prisma.product.create({
+      data: {
+        venueId: n.venueId,
+        categoryId: n.categoryId,
+        ...(extra.inventario ? { trackInventory: true, inventoryMethod: extra.inventario } : {}),
+        name: nombre,
+        sku: `SKU-D10-${nombre}-${s}`,
+        price: '10.00',
+        ...(extra.cost !== undefined ? { cost: N(extra.cost) } : {}),
+      },
+    })
+    if (extra.receta !== undefined) await prisma.recipe.create({ data: { productId: p.id, totalCost: N(extra.receta) } })
+    return p
+  }
+
+  /** Una venta de una pieza con su vale aplicado: la pieza del producto (`pieza`) o un insumo con su razón (`insumo`). */
+  const venta = async (
+    p: { id: string; name: string },
+    precio: number,
+    real: { pieza?: number; insumo?: { costo: number; razon: string } },
+  ) => {
+    const o = await prisma.order.create({
+      data: {
+        venueId: n.venueId,
+        orderNumber: `D10-${p.name}-${s}`,
+        createdAt: DAY,
+        source: 'TPV',
+        subtotal: precio,
+        taxAmount: 0,
+        total: precio,
+        status: 'COMPLETED',
+        paymentStatus: 'PAID',
+        items: {
+          create: [
+            { productId: p.id, productName: p.name, quantity: 1, unitPrice: precio, discountAmount: 0, taxAmount: 0, total: precio },
+          ],
+        },
+      },
+      include: { items: true },
+    })
+    const vale = await prisma.inventoryPosting.create({
+      data: {
+        venueId: n.venueId,
+        sourceKind: 'ORDER',
+        sourceId: o.id,
+        effectKind: 'SALE',
+        orderId: o.id,
+        status: 'APPLIED',
+        appliedAt: DAY,
+      },
+    })
+    const linea = await prisma.inventoryPostingLine.create({
+      data: {
+        postingId: vale.id,
+        effectKey: o.items[0].id,
+        orderItemId: o.items[0].id,
+        productId: p.id,
+        expectedQuantityBase: N(1),
+        appliedQuantityBase: N(1),
+        status: 'APPLIED',
+      },
+    })
+    if (real.pieza !== undefined) {
+      const inventario = await prisma.inventory.create({ data: { productId: p.id, venueId: n.venueId, currentStock: N(10) } })
+      await prisma.inventoryMovement.create({
+        data: {
+          inventoryId: inventario.id,
+          type: MovementType.SALE,
+          quantity: N(-1),
+          unitCost: N(real.pieza),
+          previousStock: N(10),
+          newStock: N(9),
+          postingLineId: linea.id,
+          reference: o.id,
+          reason: `Sold 1x ${p.name}`,
+          createdAt: DAY,
+        },
+      })
+    }
+    if (real.insumo) {
+      await prisma.rawMaterialMovement.create({
+        data: {
+          rawMaterialId: insumoId,
+          venueId: n.venueId,
+          type: RawMaterialMovementType.USAGE,
+          quantity: N(-1),
+          unit: Unit.KILOGRAM,
+          previousStock: N(100),
+          newStock: N(99),
+          costImpact: N(-real.insumo.costo),
+          postingLineId: linea.id,
+          reference: o.id,
+          reason: real.insumo.razon,
+          createdAt: DAY,
+        },
+      })
+    }
+  }
+
+  beforeAll(async () => {
+    n = await crearNegocio('rpt-costo-d10')
+    insumoId = (
+      await prisma.rawMaterial.create({
+        data: {
+          venueId: n.venueId,
+          name: 'Leche',
+          sku: `MP-L-${s}`,
+          currentStock: N(100),
+          unit: Unit.KILOGRAM,
+          unitType: UnitType.WEIGHT,
+          minimumStock: N(0),
+          reorderPoint: N(0),
+          costPerUnit: N(20),
+          avgCostPerUnit: N(20),
+        },
+      })
+    ).id
+
+    // 1) Por pieza, costó $40 al venderse; después el dueño le apaga el inventario. Debe quedar $40 real, sin estimado.
+    const pan = await producto('Pan apagado', { cost: 40, inventario: InventoryMethod.QUANTITY })
+    await venta(pan, 120, { pieza: 40 })
+    await prisma.product.update({ where: { id: pan.id }, data: { trackInventory: false } })
+
+    // 2) Por receta, su insumo costó $25; después le borran la receta y no tiene costo manual. Debe quedar $25 real, no «sin costo».
+    const pastel = await producto('Pastel sin receta', { receta: 30, inventario: InventoryMethod.RECIPE })
+    await venta(pastel, 90, { insumo: { costo: 25, razon: 'Sold 1x Pastel sin receta' } })
+    await prisma.product.update({ where: { id: pastel.id }, data: { trackInventory: false, inventoryMethod: null } })
+    await prisma.recipe.delete({ where: { productId: pastel.id } })
+
+    // 3) Al revés: se vendió SIN inventario y sólo el extra descontó $5; después el dueño le prende el inventario.
+    //    Debe quedar $5 real del extra + $20 estimado del producto (no sólo los $5).
+    const cafe = await producto('Café prendido', { cost: 20 })
+    await venta(cafe, 60, { insumo: { costo: 5, razon: 'Modifier: Leche extra' } })
+    await prisma.product.update({ where: { id: cafe.id }, data: { trackInventory: true, inventoryMethod: InventoryMethod.QUANTITY } })
+  })
+
+  afterAll(async () => {
+    if (!n?.venueId) return
+    const venueId = n.venueId
+    await prisma.rawMaterialMovement.deleteMany({ where: { venueId } })
+    await prisma.inventoryPostingLine.deleteMany({ where: { posting: { venueId } } })
+    await prisma.inventoryPosting.deleteMany({ where: { venueId } })
+    await prisma.rawMaterial.deleteMany({ where: { venueId } })
+    await prisma.recipe.deleteMany({ where: { product: { venueId } } })
+    await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    await n.limpiar()
+  })
+
+  it('cada renglón cuesta lo que se descontó al venderlo, aunque hoy el producto esté configurado distinto', async () => {
+    const r = await getSalesByItem(n.venueId, { startDate: FROM_ISO, endDate: TO_ISO, incluirCosto: true })
+    const fila = (nombre: string) => r.items.find(i => i.productName === nombre)!
+    const costo = (nombre: string) => [cents(fila(nombre).cost), cents(fila(nombre).estimatedCost), fila(nombre).itemsWithoutCost]
+    expect(costo('Pan apagado')).toEqual([4000, 0, 0])
+    expect(cents(fila('Pan apagado').grossProfit)).toBe(8000)
+    expect(costo('Pastel sin receta')).toEqual([2500, 0, 0])
+    expect(costo('Café prendido')).toEqual([2500, 2000, 0])
+  })
+})
