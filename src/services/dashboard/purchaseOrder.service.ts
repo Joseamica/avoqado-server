@@ -30,6 +30,7 @@ import {
 } from './fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from './costRecalculationTrigger.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
+import { TEMPERATURA_NO_ES_CANTIDAD, esUnidadDeTemperatura, motivoDeRenglonDeCompraInvalido } from '../shared/renglonDeCompra'
 import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
 import logger from '@/config/logger'
@@ -146,7 +147,16 @@ export function calcularTotalesDeOrden(
  * en dos renglones respondía "Some raw materials not found" y mandaba al usuario a
  * buscar un insumo que sí existía. Ahora el mensaje nombra qué id no se encontró.
  */
-async function verificarRenglonesDelVenue(venueId: string, items: Array<{ rawMaterialId?: string; productId?: string }>): Promise<void> {
+async function verificarRenglonesDelVenue(
+  venueId: string,
+  items: Array<{ rawMaterialId?: string; productId?: string; unit?: Unit | string; unitPrice?: number | Decimal }>,
+): Promise<void> {
+  // D41 · T0b: el chatbot crea por aquí sin pasar por el esquema del panel.
+  for (const item of items) {
+    const motivo = motivoDeRenglonDeCompraInvalido(item)
+    if (motivo) throw new AppError(motivo, 400)
+  }
+
   const rawMaterialIds = [...new Set(items.map(i => i.rawMaterialId).filter((v): v is string => !!v))]
   const productIds = [...new Set(items.map(i => i.productId).filter((v): v is string => !!v))]
 
@@ -235,6 +245,11 @@ function purchasedQuantityInBaseUnit(
   rawMaterial: { name: string; unit: Unit },
 ): { baseQuantity: Decimal; batch: { quantity: Decimal; unit: Unit; costPerUnit: Decimal } } {
   const baseUnit = rawMaterial.unit
+
+  // D41 · T0b: una temperatura no es una cantidad (°C↔°F se convierte con desplazamiento). Antes de cualquier camino.
+  if (esUnidadDeTemperatura(orderItem.unit) || esUnidadDeTemperatura(baseUnit)) {
+    throw new AppError(`No se puede recibir ${rawMaterial.name}: ${TEMPERATURA_NO_ES_CANTIDAD}`, 400)
+  }
 
   if (orderItem.presentationFactor) {
     const factor = new Decimal(orderItem.presentationFactor)
@@ -1872,6 +1887,10 @@ export async function applyItemReceiveStatusInTx(
   }
 
   // ── Unit compatibility (PO unit ↔ RawMaterial unit) ──────────────────────
+  // D41 · T0b: una temperatura no es una cantidad (°C↔°F se convierte con desplazamiento), ni siquiera en la misma unidad.
+  if (esUnidadDeTemperatura(item.unit) || esUnidadDeTemperatura(rawMaterial.unit)) {
+    throw new AppError(`No se puede recibir ${rawMaterial.name}: ${TEMPERATURA_NO_ES_CANTIDAD}`, 400)
+  }
   if (item.unit !== rawMaterial.unit && !areUnitsCompatible(item.unit, rawMaterial.unit)) {
     throw new AppError(
       `La unidad ${item.unit} de la orden es incompatible con la unidad ${rawMaterial.unit} del insumo "${rawMaterial.name}".`,

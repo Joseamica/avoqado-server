@@ -1,0 +1,159 @@
+/**
+ * D41 · T0b (hz:77bc0e80:D41): una temperatura no es una cantidad de compra y un precio no es negativo.
+ *
+ * Hoy un renglón en °C de un insumo en °F pasa (las dos son temperaturas) y se convierte con desplazamiento: recibir 10 °C
+ * sube 50 °F y «No recibido» baja a 0 °C = 32 °F, así que quedan 32 unidades que nadie consumió. Y el móvil guarda un
+ * precio negativo (`total = precio × cantidad`), que después una recepción valoraría en negativo.
+ *
+ * Se cierra en cada puerta por donde nace un renglón: el esquema del panel (crear y editar), el servicio del panel (por
+ * donde entra también el chatbot, que no pasa por el esquema) y la creación del móvil. La recepción, en sus dos
+ * conversiones, tiene su prueba junto a las demás de recepción.
+ */
+
+import { Decimal } from '@prisma/client/runtime/library'
+import { prismaMock } from '../../../__helpers__/setup'
+import { CreatePurchaseOrderSchema, UpdatePurchaseOrderSchema } from '@/schemas/dashboard/inventory.schema'
+import { createPurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
+import { createPurchaseOrder as createPurchaseOrderMovil } from '@/services/mobile/purchase-order.mobile.service'
+import { PRECIO_NEGATIVO, TEMPERATURA_NO_ES_CANTIDAD } from '@/services/shared/renglonDeCompra'
+
+jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+jest.mock('@/services/email.service', () => ({ sendEmail: jest.fn() }))
+
+const VENUE = 'clvenue000000000000000001'
+const SUPPLIER = 'clsupplier000000000000001'
+const RM = 'clrawmaterial000000000001'
+const PO = 'clpurchaseorder0000000001'
+
+const renglon = (over: Record<string, unknown> = {}) => ({
+  rawMaterialId: RM,
+  quantityOrdered: 10,
+  unit: 'KILOGRAM',
+  unitPrice: 25,
+  ...over,
+})
+
+describe('esquema del panel: el renglón de compra', () => {
+  const crear = (item: Record<string, unknown>) =>
+    CreatePurchaseOrderSchema.safeParse({ body: { supplierId: SUPPLIER, orderDate: new Date().toISOString(), items: [item] } })
+  const editar = (item: Record<string, unknown>) =>
+    UpdatePurchaseOrderSchema.safeParse({ params: { venueId: VENUE, purchaseOrderId: PO }, body: { items: [item] } })
+
+  it.each(['CELSIUS', 'FAHRENHEIT'])('crear rechaza %s con el texto de la temperatura', unit => {
+    const r = crear(renglon({ unit }))
+    expect(r.success).toBe(false)
+    if (!r.success) expect(r.error.issues.map(i => i.message)).toContain(TEMPERATURA_NO_ES_CANTIDAD)
+  })
+
+  it.each(['CELSIUS', 'FAHRENHEIT'])('editar rechaza %s con el mismo texto', unit => {
+    const r = editar(renglon({ unit }))
+    expect(r.success).toBe(false)
+    if (!r.success) expect(r.error.issues.map(i => i.message)).toContain(TEMPERATURA_NO_ES_CANTIDAD)
+  })
+
+  it('regresión: un renglón en kilos sigue pasando al crear y al editar', () => {
+    expect(crear(renglon()).success).toBe(true)
+    expect(editar(renglon()).success).toBe(true)
+  })
+
+  it('regresión: el precio negativo ya lo rechazaba el panel (debe ser mayor a cero)', () => {
+    expect(crear(renglon({ unitPrice: -10 })).success).toBe(false)
+  })
+})
+
+describe('servicio del panel (también el chatbot, que no pasa por el esquema)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.supplier.findFirst.mockResolvedValue({ id: SUPPLIER, name: 'Proveedor', minimumOrder: null, active: true, deletedAt: null })
+    prismaMock.rawMaterial.findMany.mockResolvedValue([{ id: RM, unit: 'KILOGRAM' }])
+    prismaMock.$queryRaw.mockResolvedValue([])
+    prismaMock.purchaseOrder.count.mockResolvedValue(0)
+    prismaMock.purchaseOrder.create.mockResolvedValue({ id: 'po-1', orderNumber: 'OC-001', supplierId: SUPPLIER, items: [] })
+  })
+
+  const orden = (item: Record<string, unknown>) => ({
+    supplierId: SUPPLIER,
+    orderDate: new Date().toISOString(),
+    taxRate: 0.16,
+    items: [item],
+  })
+
+  it.each(['CELSIUS', 'FAHRENHEIT'])('un renglón en %s da 400 y no crea la orden', async unit => {
+    await expect(createPurchaseOrder(VENUE, orden(renglon({ unit })) as never)).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining(TEMPERATURA_NO_ES_CANTIDAD),
+    })
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
+  it('un precio de −$10 da 400 y no crea la orden', async () => {
+    await expect(createPurchaseOrder(VENUE, orden(renglon({ unitPrice: -10 })) as never)).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining(PRECIO_NEGATIVO),
+    })
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
+  it('regresión: el precio 0 del chatbot (sin costo del insumo) sigue entrando', async () => {
+    await expect(createPurchaseOrder(VENUE, orden(renglon({ unitPrice: 0 })) as never)).resolves.toBeDefined()
+    expect(prismaMock.purchaseOrder.create).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('creación del móvil (no pasa por el esquema del panel)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.supplier.findFirst.mockResolvedValue({ id: SUPPLIER, name: 'Proveedor' })
+    prismaMock.rawMaterial.findUnique.mockResolvedValue({ id: RM })
+    prismaMock.purchaseOrder.create.mockResolvedValue({
+      id: 'po-1',
+      orderNumber: 'PO-1',
+      orderDate: new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      subtotal: 0,
+      taxAmount: 0,
+      total: 0,
+      items: [],
+    })
+  })
+
+  const crearMovil = (item: Record<string, unknown>) =>
+    createPurchaseOrderMovil({
+      venueId: VENUE,
+      staffId: 'clstaff000000000000000001',
+      supplierName: 'Proveedor',
+      items: [{ rawMaterialId: RM, quantity: 10, unitPrice: 2500, unit: 'KILOGRAM', ...item }],
+    } as never)
+
+  it.each(['CELSIUS', 'FAHRENHEIT'])('un renglón en %s da 400 antes de crear proveedor, insumo u orden', async unit => {
+    prismaMock.supplier.findFirst.mockResolvedValue(null)
+    await expect(crearMovil({ unit })).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining(TEMPERATURA_NO_ES_CANTIDAD),
+    })
+    expect(prismaMock.supplier.create).not.toHaveBeenCalled()
+    expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
+  it('un precio de −$10 (−1000 centavos) da 400 y no crea nada', async () => {
+    await expect(crearMovil({ unitPrice: -1000 })).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining(PRECIO_NEGATIVO),
+    })
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
+  it('regresión: un renglón en kilos a $25 se crea con su total de $250', async () => {
+    await crearMovil({})
+    const item = prismaMock.purchaseOrder.create.mock.calls[0][0].data.items.create[0]
+    expect(item.unit).toBe('KILOGRAM')
+    expect(new Decimal(item.total).toString()).toBe('250')
+  })
+
+  it('regresión: sin precio (0) el móvil sigue creando la orden', async () => {
+    await crearMovil({ unitPrice: 0 })
+    expect(prismaMock.purchaseOrder.create).toHaveBeenCalledTimes(1)
+  })
+})

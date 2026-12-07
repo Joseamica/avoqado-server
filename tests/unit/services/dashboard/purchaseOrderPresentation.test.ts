@@ -203,4 +203,26 @@ describe('receivePurchaseOrder — presentación en el servicio real', () => {
     expect(prismaMock.rawMaterial.update).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterialMovement.create).not.toHaveBeenCalled()
   })
+
+  // D41 · T0b (hz:77bc0e80:D41): 10 °C en un insumo en °F subían 50 °F (conversión con desplazamiento).
+  it.each([
+    [Unit.CELSIUS, Unit.FAHRENHEIT],
+    [Unit.FAHRENHEIT, Unit.FAHRENHEIT],
+  ])('rechaza una temperatura (%s en un insumo en %s) antes de crear lote, saldo o movimiento', async (unit, rmUnit) => {
+    const rawMaterial = {
+      id: 'rm-presentacion',
+      name: 'Insumo',
+      venueId: 'venue-presentacion',
+      unit: rmUnit,
+      currentStock: new Decimal(0),
+      perishable: false,
+    }
+    prismaMock.purchaseOrder.findFirst.mockResolvedValue(order({ presentationFactor: null, unit, rawMaterial }))
+
+    await expect(receive(10)).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('temperatura') })
+
+    expect(crearLoteEnTx).not.toHaveBeenCalled()
+    expect(prismaMock.rawMaterial.update).not.toHaveBeenCalled()
+    expect(prismaMock.rawMaterialMovement.create).not.toHaveBeenCalled()
+  })
 })

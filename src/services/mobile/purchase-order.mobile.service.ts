@@ -12,6 +12,7 @@ import { logAction, type LogActionParams } from '../dashboard/activity-log.servi
 import { applyItemReceiveStatusInTx } from '../dashboard/purchaseOrder.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { motivoDeRenglonDeCompraInvalido } from '../shared/renglonDeCompra'
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -146,6 +147,12 @@ export async function createPurchaseOrder(params: CreatePOParams) {
 
   if (!items || items.length === 0) {
     throw new BadRequestError('Se requiere al menos un producto')
+  }
+
+  // D41 · T0b: esta ruta no pasa por el esquema del panel. Antes de crear proveedor, insumo u orden, con sus mismos textos.
+  for (const item of items) {
+    const motivo = motivoDeRenglonDeCompraInvalido(item)
+    if (motivo) throw new BadRequestError(motivo)
   }
 
   // Find or create supplier

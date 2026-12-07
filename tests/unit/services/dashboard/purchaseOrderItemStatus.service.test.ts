@@ -223,6 +223,29 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       ).rejects.toThrow(/incompatible/i)
     })
 
+    // D41 · T0b (hz:77bc0e80:D41): con desplazamiento, 10 °C subían 50 °F y «No recibido» dejaba 32 °F que nadie consumió.
+    it.each([
+      ['CELSIUS', 'FAHRENHEIT'],
+      ['CELSIUS', 'CELSIUS'],
+    ])('rechaza una temperatura (%s en un insumo en %s) sin crear lote ni mover saldo', async (unit, rmUnit) => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          unit,
+          rawMaterial: { id: RM_ID, name: 'Agua', unit: rmUnit, currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
+        }),
+      )
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityReceived: 10,
+        } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('temperatura') })
+
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
     it('converts PO unit to RawMaterial unit when receiving 1 KG into a GRAM raw material', async () => {
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
         makeItem({
