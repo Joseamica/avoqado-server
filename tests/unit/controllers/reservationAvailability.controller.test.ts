@@ -1095,7 +1095,12 @@ describe('reservation availability controller boundaries', () => {
     // r5 #1: si el barrido venció la cita mientras Stripe contestaba, la liga recién hecha no se instala ni se le da a la clienta.
     describe('r5 #1 · la liga sólo se instala si la cita sigue esperando su anticipo', () => {
       let provider: { createCheckoutSession: jest.Mock; expireAuthorizationCheckout: jest.Mock }
-      const conAnticipo = () => ({ ...reservaCreada('PENDING'), depositAmount: new Prisma.Decimal(400), idempotencyKey: 'llave-1' })
+      const conAnticipo = () => ({
+        ...reservaCreada('PENDING'),
+        depositAmount: new Prisma.Decimal(400),
+        depositStatus: 'PENDING',
+        idempotencyKey: 'llave-1',
+      })
       const alta = async () => {
         jest
           .spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant')
@@ -1134,12 +1139,44 @@ describe('reservation availability controller boundaries', () => {
         expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith({
           where: expect.objectContaining({
             id: 'reservation-1',
-            status: 'PENDING',
+            status: { in: ['PENDING', 'CONFIRMED'] },
             depositStatus: 'PENDING',
             OR: [{ checkoutSessionId: null }, { checkoutSessionId: 'cs_1' }],
           }),
           data: { checkoutSessionId: 'cs_1', ecommerceMerchantId: 'merchant-1' },
         })
+        expect(provider.expireAuthorizationCheckout).toHaveBeenCalledWith(expect.objectContaining({ id: 'merchant-1' }), 'cs_1')
+        expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409, code: 'APPOINTMENT_DEPOSIT_EXPIRED' }))
+        expect(res.json).not.toHaveBeenCalled()
+      })
+
+      // r6 #1: RECEPCIÓN la confirmó desde el panel mientras Stripe contestaba; el anticipo sigue pendiente → la liga se instala.
+      it('r6 #1: RECEPCIÓN la confirmó a mano y el anticipo sigue pendiente → se instala y la clienta recibe su liga', async () => {
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
+        prismaMock.reservation.findFirstOrThrow.mockResolvedValue({
+          ...conAnticipo(),
+          status: 'CONFIRMED',
+          checkoutSessionId: 'cs_1',
+        } as any)
+
+        const { res, next } = await alta()
+
+        expect(next).not.toHaveBeenCalled()
+        expect(provider.expireAuthorizationCheckout).not.toHaveBeenCalled()
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ checkoutUrl: 'https://pagar/cs_1' }))
+      })
+
+      // r6 #2: la cancelación cayó justo después de instalar la liga → no se le da a la clienta algo que pagar sobre una cancelada.
+      it('r6 #2: la relectura ya dice CANCELLED → se vence la liga y la clienta no recibe la URL', async () => {
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
+        prismaMock.reservation.findFirstOrThrow.mockResolvedValue({
+          ...conAnticipo(),
+          status: 'CANCELLED',
+          checkoutSessionId: 'cs_1',
+        } as any)
+
+        const { res, next } = await alta()
+
         expect(provider.expireAuthorizationCheckout).toHaveBeenCalledWith(expect.objectContaining({ id: 'merchant-1' }), 'cs_1')
         expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409, code: 'APPOINTMENT_DEPOSIT_EXPIRED' }))
         expect(res.json).not.toHaveBeenCalled()
@@ -1502,7 +1539,7 @@ describe('reservation availability controller boundaries', () => {
         expect.objectContaining({
           statusCode: 503,
           code: 'APPOINTMENT_BUSY_RETRY',
-          message: 'Había mucho movimiento al guardar tu cita y no se guardó. Vuelve a tocar «Reservar cita».',
+          message: 'Había mucho movimiento al guardar tu cita y no se guardó. Inténtalo de nuevo.',
         }),
       )
     })

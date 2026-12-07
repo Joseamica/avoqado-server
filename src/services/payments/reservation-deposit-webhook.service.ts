@@ -365,8 +365,10 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
         },
       })
       // hz:cf6cbc51:D1 r5 #3: el aviso sale fuera de la transacción. Si en medio la cancelaron (y se devolvió el anticipo), no se le
-      // dice «Reservación confirmada» ni lo que pagaría en la cita.
-      const reservation = leida?.status === 'CONFIRMED' && leida.depositStatus === 'PAID' ? leida : null
+      // dice «Reservación confirmada» ni lo que pagaría en la cita. r6 #6: si RECEPCIÓN ya registró su llegada, la cita sigue pagada
+      // y el aviso sale; sólo una cancelada o un no-show lo callan.
+      const sigueVigente = leida != null && leida.status !== 'CANCELLED' && leida.status !== 'NO_SHOW'
+      const reservation = sigueVigente && leida.depositStatus === 'PAID' ? leida : null
       if (leida && !reservation)
         logger.info(`[STRIPE CONNECT] confirmation skipped for reservation ${leida.id}: now ${leida.status}/${leida.depositStatus}`)
       if (reservation?.guestEmail) {

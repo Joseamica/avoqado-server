@@ -67,6 +67,24 @@ describe('correo tras pagar el anticipo (D1 r5 #3)', () => {
     expect(sendReservationConfirmationWhatsApp).not.toHaveBeenCalled()
   })
 
+  // r6 #6: RECEPCIÓN registró la llegada antes de que saliera el correo: la cita sí está pagada, el correo y el WhatsApp salen.
+  it('r6 #6: llegada registrada y pagada antes del correo → el correo y el WhatsApp salen igual', async () => {
+    prismaMock.reservation.findUnique.mockResolvedValue(leida('CHECKED_IN', 'PAID') as any)
+
+    await processStripeConnectWebhookEvent(aviso)
+
+    expect(sendReservationConfirmedEmail).toHaveBeenCalledWith('ana@ejemplo.mx', expect.objectContaining({ depositPaidMxn: 400 }))
+    expect(sendReservationConfirmationWhatsApp).toHaveBeenCalled()
+  })
+
+  it('no-show con el anticipo pagado → no sale «Reservación confirmada»', async () => {
+    prismaMock.reservation.findUnique.mockResolvedValue(leida('NO_SHOW', 'PAID') as any)
+
+    await processStripeConnectWebhookEvent(aviso)
+
+    expect(sendReservationConfirmedEmail).not.toHaveBeenCalled()
+  })
+
   it('regresión: sigue confirmada y pagada → el correo sale con «A pagar en el lugar $250» guardado al reservar', async () => {
     prismaMock.reservation.findUnique.mockResolvedValue(leida('CONFIRMED', 'PAID') as any)
 

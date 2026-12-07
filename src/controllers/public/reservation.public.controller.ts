@@ -1447,7 +1447,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
         // 503 y no 409 (Codex D2 r6 #1): la página vieja lee todo 409 de cita como «horario ocupado» y suelta el apartado; un 503
         // lo enseña como error y deja el formulario. La página nueva lo reconoce por el código.
         throw new ServiceUnavailableError(
-          'Había mucho movimiento al guardar tu cita y no se guardó. Vuelve a tocar «Reservar cita».',
+          'Había mucho movimiento al guardar tu cita y no se guardó. Inténtalo de nuevo.',
           'APPOINTMENT_BUSY_RETRY',
         )
       }
@@ -1522,18 +1522,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
       // reconciliation always route through the same connected account.
       // hz:cf6cbc51:D1 r5 #1: sólo si la cita SIGUE esperando su anticipo. Si el barrido la venció mientras Stripe contestaba, la
       // liga recién hecha se vence y la clienta no recibe nada que pagar. La misma llave da la misma sesión: si el barrido ya la
-      // instaló, ésta también pasa.
-      const instalada = await prisma.reservation.updateMany({
-        where: {
-          id: reservation.id,
-          venueId: venue.id,
-          status: 'PENDING',
-          depositStatus: 'PENDING',
-          OR: [{ checkoutSessionId: null }, { checkoutSessionId: session.id }],
-        },
-        data: { checkoutSessionId: session.id, ecommerceMerchantId: stripeMerchant.id },
-      })
-      if (instalada.count === 0) {
+      // instaló, ésta también pasa. r6 #1: RECEPCIÓN pudo confirmarla a mano en ese rato; con el anticipo pendiente, sigue valiendo.
+      const vencerLaLigaYRechazar = async (): Promise<never> => {
         await provider
           .expireAuthorizationCheckout(stripeMerchant, session.id)
           .catch(error =>
@@ -1544,6 +1534,17 @@ export async function createReservation(req: Request, res: Response, next: NextF
           'APPOINTMENT_DEPOSIT_EXPIRED',
         )
       }
+      const instalada = await prisma.reservation.updateMany({
+        where: {
+          id: reservation.id,
+          venueId: venue.id,
+          status: { in: ['PENDING', 'CONFIRMED'] },
+          depositStatus: 'PENDING',
+          OR: [{ checkoutSessionId: null }, { checkoutSessionId: session.id }],
+        },
+        data: { checkoutSessionId: session.id, ecommerceMerchantId: stripeMerchant.id },
+      })
+      if (instalada.count === 0) await vencerLaLigaYRechazar()
       reservation = await prisma.reservation.findFirstOrThrow({
         where: { id: reservation.id, venueId: venue.id },
         include: {
@@ -1553,6 +1554,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
           assignedStaff: { select: { id: true, firstName: true, lastName: true } },
         },
       })
+      // r6 #2: si la cancelaron justo después de instalarla, la clienta no recibe una liga para pagar una cita cancelada.
+      if (reservation.status === 'CANCELLED' || reservation.depositStatus !== 'PENDING') await vencerLaLigaYRechazar()
       checkoutUrl = session.url
     }
 
