@@ -25,11 +25,13 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
 import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
 import { conservarDescuentoHistorico, sincronizarRepartos } from '../shared/repartoDescuentoTx'
+import { ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE } from '../shared/orderCancelGuard'
 import {
+  CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_CUPONES,
   DESCUENTO_CON_COBRO_EN_LA_TERMINAL,
   cobroDeTerminalEnCurso,
-  tieneAbono,
+  tieneAbonoEnTx,
 } from '../shared/cuentaConAbono'
 
 // ==========================================
@@ -58,6 +60,8 @@ export interface ApplyCouponResult {
   amount: number
   newOrderTotal: number
   error?: string
+  /** D1 (Codex r4 #4): el código estable del rechazo (`CUENTA_CON_ABONO`, `ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE`). Aditivo. */
+  errorCode?: string
 }
 
 export interface OrderDiscountSummary {
@@ -367,9 +371,16 @@ export async function applyCouponCode(
           error: 'Esta cuenta ya está pagada y ya no admite cupones. Si cobraste de más, reembolsa la diferencia.',
         }
       }
-      if (tieneAbono(order)) {
+      if (await tieneAbonoEnTx(tx, order.venueId, order)) {
         // D1: con un abono, el cupón se pone antes de cobrar (o primero se devuelve el pago).
-        return { success: false, discountName: '', amount: 0, newOrderTotal: Number(order.total), error: CUENTA_CON_ABONO_SIN_CUPONES }
+        return {
+          success: false,
+          discountName: '',
+          amount: 0,
+          newOrderTotal: Number(order.total),
+          error: CUENTA_CON_ABONO_SIN_CUPONES,
+          errorCode: CUENTA_CON_ABONO,
+        }
       }
       if (await cobroDeTerminalEnCurso(tx, { venueId, orderId })) {
         // D1 (Codex r3 #3): la terminal está cobrando esta cuenta con el importe de antes; el cupón espera a que termine.
@@ -379,6 +390,7 @@ export async function applyCouponCode(
           amount: 0,
           newOrderTotal: Number(order.total),
           error: DESCUENTO_CON_COBRO_EN_LA_TERMINAL,
+          errorCode: ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE,
         }
       }
 

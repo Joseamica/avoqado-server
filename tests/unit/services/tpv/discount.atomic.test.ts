@@ -84,6 +84,8 @@ function db() {
     order: { count: jest.fn(async () => 0), findUnique: jest.fn(async () => order()), update: jest.fn(async () => ({})) },
     // D1 (Codex r3 #3): el cerco del cobro de tarjeta en curso; por defecto no hay ninguno.
     terminalPaymentRequest: { findFirst: jest.fn(async () => null as { requestId: string } | null) },
+    // D1 (Codex r4 #1): los cobros registrados de la cuenta, agregados por tipo (sin cobros por default).
+    payment: { groupBy: jest.fn(async () => [] as unknown[]) },
     orderDiscount: {
       findFirst: jest.fn(async () => ({ id: 'od', orderId: 'order', discountId: null, amount: 10, taxReduction: 0 })),
       create: jest.fn(async () => ({ id: 'od' })),
@@ -192,6 +194,7 @@ describe('fresh discount mutations', () => {
     '🔴 D1: %s rechaza una cuenta con abono (PARTIAL), leída en el tx, con el texto de qué hacer',
     async (_name, run) => {
       tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PARTIAL', paidAmount: 50 })
+      tx.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } }])
       await expect(run()).rejects.toMatchObject({
         message: 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
       })
@@ -199,16 +202,66 @@ describe('fresh discount mutations', () => {
       expect(tx.order.update).not.toHaveBeenCalled()
     },
   )
-  it('🔴 D1: el cupón no entra en una cuenta con abono y lo dice', async () => {
+  // Codex r4 #1: la cabecera la escribe otra transacción (vales V7) y hay cuentas viejas en PENDING con pagos: el abono se mide por los
+  // cobros registrados, no sólo por la cabecera.
+  it.each(writers.filter(([name]) => name === 'predefined' || name === 'manual'))(
+    '🔴 D1: %s rechaza una cuenta con la cabecera en PENDING y $0 pero con un cobro registrado',
+    async (_name, run) => {
+      tx.payment.groupBy.mockResolvedValue([
+        { type: 'REGULAR', _sum: { amount: 50, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
+      ])
+      await expect(run()).rejects.toMatchObject({ code: 'CUENTA_CON_ABONO' })
+      expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+    },
+  )
+  it.each(writers.filter(([name]) => name === 'predefined' || name === 'manual'))(
+    '🔴 D1: %s entra cuando el cobro registrado ya se devolvió completo (el reembolso lo reabrió)',
+    async (_name, run) => {
+      tx.payment.groupBy.mockResolvedValue([
+        { type: 'REGULAR', _sum: { amount: 50, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
+        { type: 'REFUND', _sum: { amount: -50, tipAmount: 0, reopenedAmount: 50, reopenedTipAmount: 0 } },
+      ])
+      await expect(run()).resolves.toBeDefined()
+      expect(tx.orderDiscount.create).toHaveBeenCalled()
+    },
+  )
+  // Codex r5 #2: un reembolso de antes de D19 (o por artículos) no marcó lo reabierto ni recalculó la cabecera: si devolvió TODO el
+  // cobro, ya no queda dinero y el descuento entra.
+  it.each(writers.filter(([name]) => name === 'predefined' || name === 'manual'))(
+    '🔴 D1: %s entra cuando el cobro se devolvió completo con un reembolso sin marca de reabierto (antes de D19)',
+    async (_name, run) => {
+      tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PARTIAL', paidAmount: 40 })
+      tx.payment.groupBy.mockResolvedValue([
+        { type: 'REGULAR', _sum: { amount: 40, tipAmount: 0 } },
+        { type: 'REFUND', _sum: { amount: -40, tipAmount: 0 } },
+      ])
+      await expect(run()).resolves.toBeDefined()
+      expect(tx.orderDiscount.create).toHaveBeenCalled()
+    },
+  )
+  it.each(writers.filter(([name]) => name === 'predefined' || name === 'manual'))(
+    'regresión D1: %s sigue rechazado con un reembolso PARCIAL (queda dinero cobrado)',
+    async (_name, run) => {
+      tx.payment.groupBy.mockResolvedValue([
+        { type: 'REGULAR', _sum: { amount: 40, tipAmount: 0 } },
+        { type: 'REFUND', _sum: { amount: -15, tipAmount: 0 } },
+      ])
+      await expect(run()).rejects.toMatchObject({ code: 'CUENTA_CON_ABONO' })
+    },
+  )
+  it('🔴 D1: el cupón no entra en una cuenta con abono y lo dice, con su código (Codex r4 #4)', async () => {
     tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PARTIAL', paidAmount: 50 })
+    tx.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } }])
     expect(await tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')).toMatchObject({
       success: false,
       error: 'Esta cuenta ya tiene un pago: el cupón se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+      errorCode: 'CUENTA_CON_ABONO',
     })
     expect(tx.orderDiscount.create).not.toHaveBeenCalled()
   })
   it('🔴 D1: los automáticos no ponen nada en una cuenta con abono y no truenan', async () => {
     tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PARTIAL', paidAmount: 50 })
+    tx.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } }])
     expect(await tpv.applyAutomaticDiscounts('venue', 'order', 'staff')).toMatchObject({ applied: 0, totalSavings: 0 })
     expect(tx.orderDiscount.create).not.toHaveBeenCalled()
     expect(tx.order.update).not.toHaveBeenCalled()
@@ -240,6 +293,7 @@ describe('fresh discount mutations', () => {
     expect(await tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')).toMatchObject({
       success: false,
       error: 'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para poner el descuento.',
+      errorCode: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
     })
     expect(tx.orderDiscount.create).not.toHaveBeenCalled()
   })
@@ -250,6 +304,7 @@ describe('fresh discount mutations', () => {
   })
   it('regresión D1: quitar un descuento de una cuenta con abono sigue permitido (sube la cuenta)', async () => {
     tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PARTIAL', paidAmount: 50 })
+    tx.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } }])
     await expect(tpv.removeDiscount('venue', 'order', 'od', 'staff')).resolves.toBeDefined()
   })
   it.each(writers)('%s rejects a foreign/missing Order returned by the lock', async (_name, run) => {

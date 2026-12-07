@@ -224,6 +224,9 @@ function textoDelRechazoRepetido(errorCode: string | null | undefined, tipo: str
     // D1 (Codex r3 #7): el rechazo repetido de un descuento sobre una cuenta con abono dice lo mismo que la primera vez.
     case CUENTA_CON_ABONO:
       return CUENTA_CON_ABONO_SIN_DESCUENTOS
+    // D1 (Codex r4 #5): la primera vez dijo que esperara al cobro de la terminal; al repetirse, lo mismo en llano.
+    case 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE':
+      return 'Había un cobro con tarjeta en curso en la terminal para esa cuenta. Revisa la cuenta antes de repetirlo.'
     default:
       return 'El servidor ya había rechazado esta operación. Revisa la cuenta antes de repetirla.'
   }

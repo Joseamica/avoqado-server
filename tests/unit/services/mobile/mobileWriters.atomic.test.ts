@@ -254,6 +254,9 @@ beforeEach(() => {
     }),
     ...Object.fromEntries(MODELS.map(name => [name, model()])),
   }
+  // D1 (hz:bfdfe409:D1): «¿tiene abono?» lee los cobros registrados de la cuenta y el cerco de la terminal su solicitud; aquí ninguno.
+  tx.payment = { ...(tx.payment ?? model()), groupBy: jest.fn().mockResolvedValue([]) }
+  tx.terminalPaymentRequest = { ...(tx.terminalPaymentRequest ?? model()), findFirst: jest.fn().mockResolvedValue(null) }
   // Scope B's two snapshots contain only bounded topology, never economic fields.
   tx.order.findMany.mockResolvedValue([{ id: 'order', tableId: 't1', status: 'PENDING', paymentStatus: 'PENDING', createdAt: new Date(0) }])
   tx.table.findMany.mockResolvedValue([{ id: 't1', number: '1', status: 'OCCUPIED', currentOrderId: 'order' }])

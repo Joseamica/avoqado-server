@@ -3165,6 +3165,11 @@ describe('Retoma con huella transaccional tras una caída del servidor (plan 202
       errorCode: 'CUENTA_CON_ABONO',
       texto: 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
     },
+    // D1 (Codex r4 #5): el descuento que esperaba a un cobro de la terminal no pierde su instrucción al repetirse.
+    {
+      errorCode: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
+      texto: 'Había un cobro con tarjeta en curso en la terminal para esa cuenta. Revisa la cuenta antes de repetirlo.',
+    },
     { errorCode: 'ALGO_DEL_DOMINIO', texto: 'El servidor ya había rechazado esta operación. Revisa la cuenta antes de repetirla.' },
     { errorCode: null, texto: 'El servidor ya había rechazado esta operación. Revisa la cuenta antes de repetirla.' },
   ])('D20: el rechazo repetido ($errorCode) trae un texto en español, no viene vacío', async ({ errorCode, texto }) => {

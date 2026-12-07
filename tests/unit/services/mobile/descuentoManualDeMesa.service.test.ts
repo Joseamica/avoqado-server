@@ -211,6 +211,12 @@ const manual = (extra: Partial<{ type: 'PERCENTAGE' | 'FIXED_AMOUNT'; value: num
   ...extra,
 })
 
+// D1 (Codex r4 #1): «¿tiene abono?» lee los cobros registrados de la cuenta; sin cobros salvo que la prueba diga otra cosa.
+beforeEach(() => {
+  prismaMock.payment.groupBy.mockResolvedValue([] as never)
+  prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue(null)
+})
+
 describe('7133e3 · «Descuento manual» en la cuenta de MESAS', () => {
   it('10 % de una cuenta de $100: fila manual de $10, sin discountId, a nombre de quien lo dio, y la cuenta queda en $90', async () => {
     const db = baseEnMemoria()
@@ -319,6 +325,7 @@ describe('7133e3 · «Descuento manual» en la cuenta de MESAS', () => {
     const db = baseEnMemoria()
     const cuenta = await cuentaAbierta(db)
     Object.assign(db.ordenes()[0], { paymentStatus: 'PARTIAL', paidAmount: 20 })
+    prismaMock.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 20, tipAmount: 0 } }] as never)
     await expect(applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')).rejects.toMatchObject({
       message: 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
       code: 'CUENTA_CON_ABONO',
@@ -342,6 +349,7 @@ describe('7133e3 · «Descuento manual» en la cuenta de MESAS', () => {
     const cuenta = await cuentaAbierta(db)
     const primera = await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')
     Object.assign(db.ordenes()[0], { paymentStatus: 'PARTIAL', paidAmount: 20 })
+    prismaMock.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 20, tipAmount: 0 } }] as never)
     const segunda = await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1', false, undefined, {}, { enLaCola: true })
     expect(segunda.orderDiscountId).toBe(primera.orderDiscountId)
     expect(cuenta.filas()).toHaveLength(1)
@@ -352,9 +360,35 @@ describe('7133e3 · «Descuento manual» en la cuenta de MESAS', () => {
     const cuenta = await cuentaAbierta(db)
     await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')
     Object.assign(db.ordenes()[0], { paymentStatus: 'PARTIAL', paidAmount: 20 })
+    prismaMock.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 20, tipAmount: 0 } }] as never)
     await expect(
       applyOrderDiscount(VENUE, cuenta.id, manual({ llave: OTRA_LLAVE, value: 5 }), 'sesion-1', false, undefined, {}, { enLaCola: true }),
     ).rejects.toMatchObject({ code: 'CUENTA_CON_ABONO' })
+    expect(cuenta.filas()).toHaveLength(1)
+  })
+
+  // D1 (Codex r4 #1): la cabecera puede ir atrás (vales V7, cuentas viejas en PENDING con pagos): cuentan los cobros registrados.
+  it('🔴 D1: una cuenta con la cabecera en PENDING y $0 pero con un cobro registrado no acepta el manual', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    prismaMock.payment.groupBy.mockResolvedValue([
+      { type: 'REGULAR', _sum: { amount: 20, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
+    ] as never)
+    await expect(applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')).rejects.toMatchObject({ code: 'CUENTA_CON_ABONO' })
+    expect(cuenta.filas()).toEqual([])
+  })
+
+  // D1 (Codex r4 #3): el reenvío del manual que ya quedó sale hecho aunque la terminal esté cobrando; uno nuevo espera.
+  it('🔴 D1: con la terminal cobrando, el reenvío del mismo manual contesta la fila hecha; uno nuevo recibe el 409', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    const primera = await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue({ requestId: 'req-1' } as never)
+    const segunda = await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1', false, undefined, {}, { enLaCola: true })
+    expect(segunda.orderDiscountId).toBe(primera.orderDiscountId)
+    await expect(applyOrderDiscount(VENUE, cuenta.id, manual({ llave: OTRA_LLAVE, value: 5 }), 'sesion-1')).rejects.toMatchObject({
+      code: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
+    })
     expect(cuenta.filas()).toHaveLength(1)
   })
 

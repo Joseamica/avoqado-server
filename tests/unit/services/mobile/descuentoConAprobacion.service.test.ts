@@ -172,6 +172,12 @@ async function cuentaAbierta(db: ReturnType<typeof baseEnMemoria>) {
   return { id: creada.id, filas: () => db.descuentos.filter(d => d.orderId === creada.id) }
 }
 
+// D1 (Codex r4 #1): «¿tiene abono?» lee los cobros registrados de la cuenta; sin cobros salvo que la prueba diga otra cosa.
+beforeEach(() => {
+  prismaMock.payment.groupBy.mockResolvedValue([] as never)
+  prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue(null)
+})
+
 describe('D4 · Mesas: aplicar un % o fijo que pide aprobación a la cuenta abierta', () => {
   it('sin acreditación: 403 PERMISSION_DENIED y la cuenta no cambia', async () => {
     const db = baseEnMemoria()
@@ -295,6 +301,35 @@ describe('na24531d · la fila marcada de un cobro de vales no cuenta como «ya a
       statusCode: 400,
     })
     expect(cuenta.filas()).toHaveLength(1)
+  })
+
+  // D1 (Codex r4 #3): el cerco de la terminal va DESPUÉS de reconocer lo que ya está: el reenvío de lo que ya entró sale hecho aunque la
+  // terminal esté cobrando esa cuenta; lo nuevo sí espera al cobro.
+  it('🔴 D1: con la terminal cobrando, el reenvío por la COLA de un descuento que ya rebaja la cuenta sigue siendo «ya aplicado»', async () => {
+    const db = baseEnMemoria()
+    contar(db)
+    const cuenta = await cuentaAbierta(db)
+    db.descuentos.push({ id: 'od-item', orderId: cuenta.id, discountId: POR_PRODUCTO, amount: 5, reparto: null, appliedToItemIds: [] })
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue({ requestId: 'req-1' } as never)
+
+    const cola = { enLaCola: true, horaDelToque: new Date() }
+    await expect(applyOrderDiscount(VENUE, cuenta.id, POR_PRODUCTO, 'sesion-1', false, undefined, {}, cola)).rejects.toMatchObject({
+      code: 'DESCUENTO_YA_APLICADO',
+    })
+    expect(cuenta.filas()).toHaveLength(1)
+  })
+
+  it('🔴 D1: con la terminal cobrando, un descuento NUEVO no entra (409 con el cobro que lo impide)', async () => {
+    const db = baseEnMemoria()
+    contar(db)
+    const cuenta = await cuentaAbierta(db)
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue({ requestId: 'req-1' } as never)
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
+    })
+    expect(cuenta.filas()).toHaveLength(0)
   })
 
   it('regresión hz:6d7988af:D3 (Codex r2 #1): EN LÍNEA, un descuento por producto que ya está en la cuenta sigue con el rechazo del alcance', async () => {
@@ -1190,6 +1225,10 @@ describe('hz:6d7988af:D5 (founder, 7-dic, «B») · el reenvío por la COLA de u
     const cuenta = await cuentaAbierta(db)
     if (fila) db.descuentos.push({ orderId: cuenta.id, appliedToItemIds: [], reparto: null, ...fila })
     Object.assign(db.ordenes().find(o => o.id === cuenta.id)!, { paymentStatus: estado, paidAmount: estado === 'PAID' ? 90 : 20 })
+    // D1: el abono se lee de los cobros registrados (`tieneAbonoEnTx`).
+    prismaMock.payment.groupBy.mockResolvedValue([
+      { type: 'REGULAR', _sum: { amount: estado === 'PAID' ? 90 : 20, tipAmount: 0 } },
+    ] as never)
     return cuenta
   }
 
@@ -1231,6 +1270,22 @@ describe('hz:6d7988af:D5 (founder, 7-dic, «B») · el reenvío por la COLA de u
       expect(cuenta.filas()).toHaveLength(fila ? 1 : 0)
     },
   )
+
+  // D1 (Codex r5 #3): el abono se devolvió completo (la cabecera sigue en PARTIAL) y el dueño desactivó el descuento después: el reenvío
+  // de lo que ya rebaja la cuenta sigue saliendo «ya está», como en develop, y no «inactivo».
+  it('🔴 D1: abono devuelto y descuento desactivado: el reenvío por la cola de lo que ya rebaja sigue siendo «ya aplicado»', async () => {
+    const cuenta = await cuentaCon('PARTIAL', { id: 'od-real', discountId: LIBRE, amount: 10 })
+    prismaMock.payment.groupBy.mockResolvedValue([] as never)
+    const antes = catalogo[LIBRE]
+    catalogo[LIBRE] = { ...antes, active: false }
+    try {
+      const error = await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, cola()).catch(e => e)
+      expect(error).toMatchObject({ code: 'DESCUENTO_YA_APLICADO' })
+      expect(cuenta.filas()).toHaveLength(1)
+    } finally {
+      catalogo[LIBRE] = antes
+    }
+  })
 
   // Codex r8 #2, r9 #1 y #2: el «¿ya está?» es UNA lectura (una foto). Con dos conteos, una fila que ganaba o perdía su `discountId`
   // entre los dos (sin el candado de la cuenta) daba una respuesta falsa.

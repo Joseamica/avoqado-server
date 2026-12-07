@@ -1,5 +1,7 @@
 import { Prisma } from '@prisma/client'
 
+import { summarizeRefunds } from './orderBalance'
+
 /**
  * D1 «A · como Square» (founder, 7-dic, hz:bfdfe409:D1): una cuenta con un abono no acepta descuentos NUEVOS por ningún camino (TPV,
  * POS, cola sin red, cupón, automáticos). Para descontar tarde, primero se devuelve el pago, como el «Cancelar todos los pagos» de
@@ -7,7 +9,8 @@ import { Prisma } from '@prisma/client'
  * escritores, para que no vuelvan a contestar distinto.
  *
  * El límite: sólo ve lo que el SERVIDOR ya registró. Un cobro que todavía no llega (efectivo sin red en otro aparato, una tarjeta en
- * curso) se registra completo cuando llega y, si deja la cuenta con sobrepago, avisa al dueño (`avisarSobrepago`).
+ * curso) se registra completo cuando llega y, si deja la cuenta con sobrepago, queda en la bitácora del negocio y en el monitoreo
+ * de Avoqado (`avisarSobrepago`).
  */
 export const CUENTA_CON_ABONO = 'CUENTA_CON_ABONO'
 export const CUENTA_CON_ABONO_SIN_DESCUENTOS =
@@ -16,13 +19,25 @@ export const CUENTA_CON_ABONO_SIN_CUPONES =
   'Esta cuenta ya tiene un pago: el cupón se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.'
 
 /**
- * Un pago parcial con dinero cobrado de verdad (neto de lo devuelto), no sólo `paymentStatus` (Codex r3 #1): devolver TODO el abono deja
- * la cuenta en `PARTIAL` con $0 pagados (`saldoReabiertoAlReembolsar` no toca el estado), y entonces sí se puede descontar. Una cuenta
- * `PENDING` sigue como hoy aunque traiga importe pagado (datos viejos inconsistentes). Se llama con la cuenta leída bajo su candado;
- * `PAID` lo rechaza cada escritor antes, con su texto de siempre.
+ * ¿Le queda a la cuenta dinero cobrado? Lo deciden SÓLO los cobros registrados (`Payment` COMPLETED): lo cobrado menos lo devuelto
+ * (`summarizeRefunds`, la misma separación con que cada cobro calcula su saldo). No la cabecera: `paidAmount` y `paymentStatus` los
+ * escribe después otra transacción (vales V7), hay cuentas viejas en PENDING con pagos (Codex r4 #1), y los reembolsos de antes de D19
+ * o por artículos no recalcularon la cabecera ni marcaron lo reabierto (Codex r5 #2): devolver TODO el abono, por cualquier camino,
+ * vuelve a dejar descontar. Se llama bajo el candado de la cuenta; `PAID` lo rechaza cada escritor antes, con su texto de siempre.
+ * Agregado por tipo: una consulta acotada aunque la cuenta tenga muchos cobros.
  */
-export const tieneAbono = (order: { paymentStatus: string; paidAmount: Prisma.Decimal | number | string | null }): boolean =>
-  order.paymentStatus === 'PARTIAL' && new Prisma.Decimal(order.paidAmount ?? 0).greaterThan(0)
+export async function tieneAbonoEnTx(tx: Prisma.TransactionClient, venueId: string, order: { id: string }): Promise<boolean> {
+  const porTipo = await tx.payment.groupBy({
+    by: ['type'],
+    where: { venueId, orderId: order.id, status: 'COMPLETED' },
+    _sum: { amount: true, tipAmount: true },
+  })
+  const { netPaidAmount, reopenedAmount, refundedAmount } = summarizeRefunds(
+    porTipo.map(g => ({ type: g.type, amount: g._sum.amount, tipAmount: g._sum.tipAmount })),
+  )
+  // Lo cobrado bruto (neto + lo reabierto, que aquí es 0) menos todo lo devuelto, haya reabierto la cuenta o no.
+  return netPaidAmount.plus(reopenedAmount).minus(refundedAmount).greaterThan(0)
+}
 
 export const DESCUENTO_CON_COBRO_EN_LA_TERMINAL =
   'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para poner el descuento.'
@@ -42,7 +57,11 @@ export async function cobroDeTerminalEnCurso(
 }
 
 /** Lo mismo, con el 409 que las apps ya conocen (`ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE`, `details.requestId`) y este texto. */
-export async function rechazarSiHayCobroEnLaTerminal(tx: Prisma.TransactionClient, input: { venueId: string; orderId: string }) {
+export async function rechazarSiHayCobroEnLaTerminal(
+  tx: Prisma.TransactionClient,
+  input: { venueId: string; orderId: string },
+  mensaje: string = DESCUENTO_CON_COBRO_EN_LA_TERMINAL,
+) {
   const { assertNoLiveTerminalCharge } = await import('./orderCancelGuard')
-  await assertNoLiveTerminalCharge(tx, input, { mensaje: DESCUENTO_CON_COBRO_EN_LA_TERMINAL })
+  await assertNoLiveTerminalCharge(tx, input, { mensaje })
 }

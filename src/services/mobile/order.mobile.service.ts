@@ -237,7 +237,7 @@ import {
   type CambioDePrecio,
 } from './precioQueVioElCliente'
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
-import { CUENTA_CON_ABONO, CUENTA_CON_ABONO_SIN_DESCUENTOS, rechazarSiHayCobroEnLaTerminal, tieneAbono } from '../shared/cuentaConAbono'
+import { CUENTA_CON_ABONO, CUENTA_CON_ABONO_SIN_DESCUENTOS, rechazarSiHayCobroEnLaTerminal, tieneAbonoEnTx } from '../shared/cuentaConAbono'
 
 /**
  * «Cobrar sin red» (S6): una venta de la cola de una TERMINAL que sube más de estos minutos después de cobrarse no manda comanda a
@@ -3744,25 +3744,29 @@ export async function applyOrderDiscountInTransaction(
     manualPreparado = { manual, value, name, firma }
   }
 
-  // D1 (Codex r3 #1): el abono se mide por lo cobrado (`tieneAbono`); con todo el abono devuelto la cuenta vuelve a aceptar descuentos.
-  if (order.paymentStatus === 'PAID' || tieneAbono(order)) {
+  // D1 (Codex r3 #1, r4 #1): el abono se mide por los cobros registrados (`tieneAbonoEnTx`); con todo el abono devuelto vuelve a aceptar.
+  // Codex r5 #3: el «ya está» de D5 se pregunta con PARTIAL aunque el abono ya se haya devuelto (como en develop): un descuento que se
+  // desactivó después sigue rebajando la cuenta y su reenvío sale hecho, no rechazado por inactivo.
+  const conAbono = await tieneAbonoEnTx(tx, venueId, order)
+  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL' || conAbono) {
     // hz:6d7988af:D5 (founder, 7-dic, «B»): en la COLA, el reenvío de un descuento del catálogo que ya rebaja esta cuenta (la TPV lo
     // aplicó en línea, se perdió la respuesta y luego entró un abono) es «ya está», no «ya pagada»: la cola lo contesta hecho (D3). Se
     // decide aquí, bajo el mismo candado y en esta transacción, sin consulta aparte. En línea y para lo que no está, como siempre.
     if (opciones.enLaCola && typeof discountId === 'string' && (await yaRebajaSinDetenerLaCola(tx, orderId, discountId)))
       throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
     // D1 «como Square»: con un abono el texto dice qué hacer (antes de cobrar, o devolver el pago); pagada completa, como siempre.
-    if (order.paymentStatus !== 'PAID') throw new BadRequestError(CUENTA_CON_ABONO_SIN_DESCUENTOS, CUENTA_CON_ABONO)
-    throw new BadRequestError('No se puede descontar una orden ya pagada')
+    if (order.paymentStatus === 'PAID') throw new BadRequestError('No se puede descontar una orden ya pagada')
+    if (conAbono) throw new BadRequestError(CUENTA_CON_ABONO_SIN_DESCUENTOS, CUENTA_CON_ABONO)
   }
-  // D1 (Codex r3 #3): con un cobro de tarjeta en curso en la terminal, ningún descuento nuevo (como el canje de puntos, D39).
-  await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId })
 
   // Encargo 7133e3 (hz:0555ee15:D2): el descuento MANUAL de la caja, % o fijo, como el de MOSTRADOR. Va AQUÍ, con el candado y las
   // guardas de arriba (importada, de tarjetas, pagada o con abono), y escribe su fila igual que el del catálogo (histórico, reparto,
   // recálculo). No es una cortesía (`COMP` no entra: tiene su botón y su permiso) ni suma usos del catálogo (no tiene `discountId`).
   if (manualPreparado) {
     const { manual, value, name, firma } = manualPreparado
+    // D1 (Codex r3 #3, r4 #3): con un cobro de tarjeta en curso en la terminal, ningún descuento nuevo (como el canje de puntos, D39).
+    // Va DESPUÉS de reconocer el envío ya hecho (su llave, arriba): un reenvío de lo que ya quedó sale hecho aunque la terminal cobre.
+    await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId })
 
     // 🔴 MONEY: en centavos enteros y sólo lo que TODAVÍA no está descontado (el mismo recorte que el del catálogo).
     const subtotalCents = aCentavos(order.subtotal)
@@ -3847,6 +3851,9 @@ export async function applyOrderDiscountInTransaction(
     throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', rebaja ? DESCUENTO_YA_APLICADO : undefined)
   }
   if (fueraDeAlcance) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
+  // D1 (Codex r3 #3, r4 #3): el cerco de la terminal, DESPUÉS de reconocer lo que ya está (el «ya aplicado» de arriba sale hecho en la
+  // cola aunque la terminal cobre esa cuenta).
+  await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId })
 
   const subtotal = Number(order.subtotal)
   const value = Number(discount.value)

@@ -53,7 +53,7 @@ import {
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
   cobroDeTerminalEnCurso,
   rechazarSiHayCobroEnLaTerminal,
-  tieneAbono,
+  tieneAbonoEnTx,
 } from '../shared/cuentaConAbono'
 
 // ==========================================
@@ -1007,7 +1007,7 @@ export async function applyDiscountToOrder(
           : null
         if (!order) return orderNotFound(venueId)
         if (order.paymentStatus === 'PAID') throw new BadRequestError(CUENTA_PAGADA_SIN_DESCUENTOS)
-        if (tieneAbono(order)) throw new BadRequestError(CUENTA_CON_ABONO_SIN_DESCUENTOS, CUENTA_CON_ABONO) // D1
+        if (await tieneAbonoEnTx(tx, order.venueId, order)) throw new BadRequestError(CUENTA_CON_ABONO_SIN_DESCUENTOS, CUENTA_CON_ABONO) // D1
         await rechazarSiHayCobroEnLaTerminal(tx, { venueId: order.venueId, orderId }) // D1 · Codex r3 #3
 
         const picked = typeof discount === 'string'
@@ -1463,7 +1463,7 @@ export async function aplicarDescuentosDelMotorEnTx(
   if (!order) throw new NotFoundError('Order not found')
   if (order.paymentStatus === 'PAID') throw new BadRequestError(CUENTA_PAGADA_SIN_DESCUENTOS)
   // D1: con un abono no se pone nada nuevo, y lo automático no truena (nadie lo pidió a mano).
-  if (tieneAbono(order)) return { applied, audits }
+  if (await tieneAbonoEnTx(tx, order.venueId, order)) return { applied, audits }
   // D1 (Codex r3 #3): con un cobro de tarjeta en curso en la terminal, lo automático tampoco pone nada (espera a que termine).
   if (await cobroDeTerminalEnCurso(tx, { venueId, orderId })) return { applied, audits }
   // R11 (Codex r5): lo automático no truena sobre una importada de SoftRestaurant, pero tampoco la rearma (su cabecera manda y
@@ -1547,7 +1547,7 @@ export async function applyManualDiscount(
     rechazarSiEsImportada(order)
     await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'descuentos')
     if (order.paymentStatus === 'PAID') throw new BadRequestError(CUENTA_PAGADA_SIN_DESCUENTOS)
-    if (tieneAbono(order)) throw new BadRequestError(CUENTA_CON_ABONO_SIN_DESCUENTOS, CUENTA_CON_ABONO) // D1
+    if (await tieneAbonoEnTx(tx, order.venueId, order)) throw new BadRequestError(CUENTA_CON_ABONO_SIN_DESCUENTOS, CUENTA_CON_ABONO) // D1
     await rechazarSiHayCobroEnLaTerminal(tx, { venueId: order.venueId, orderId }) // D1 · Codex r3 #3
 
     // 🔴 MONEY: cada descuento se calcula contra lo que QUEDA por descontar, nunca contra el

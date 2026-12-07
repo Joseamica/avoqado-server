@@ -26,6 +26,12 @@ import { RENGLON_PARA_REPARTO_SELECT, conservarDescuentoHistorico, filasDeLaOrde
 import { calculateDiscountCents } from '../shared/discount.service'
 import logger from '../../config/logger'
 import { elegirPiezas, leerPartes, textoDeFaltantes } from './partesDelPremio'
+import { CUENTA_CON_ABONO, rechazarSiHayCobroEnLaTerminal, tieneAbonoEnTx } from '../shared/cuentaConAbono'
+
+const PREMIO_CON_ABONO =
+  'Esta cuenta ya tiene un pago: el premio se canjea antes de cobrar. Para canjearlo ahora, primero devuelve el pago.'
+const PREMIO_CON_COBRO_EN_LA_TERMINAL =
+  'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para canjear el premio.'
 
 /**
  * Canjear el premio de una cartilla llena.
@@ -286,6 +292,10 @@ export async function canjearPremioEnTx(
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'premios de sellos')
   const customerId = clienteDeLaCuentaParaPremio(order)
+  // D1 (Codex r5 #1): el premio es un descuento de cuenta: con un cobro ya registrado (aunque la cabecera vaya atrás, vales V7) o con la
+  // terminal cobrando esa cuenta, no entra. Bajo el mismo candado de la cuenta que la admisión del cobro.
+  if (await tieneAbonoEnTx(tx, venueId, order)) throw new BadRequestError(PREMIO_CON_ABONO, CUENTA_CON_ABONO)
+  await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId }, PREMIO_CON_COBRO_EN_LA_TERMINAL)
 
   // 🔴 Filtrado por venue: sin eso, el premio de una sucursal bajaría la cuenta de
   // otra. Un premio ajeno simplemente no existe para este negocio.

@@ -64,12 +64,30 @@ describe('redeemStampReward', () => {
     // Candado canónico de la orden (Plan3b): la orden existe en este venue.
     prismaMock.$queryRaw.mockResolvedValue([{ id: 'o1' }])
     prismaMock.order.findFirst.mockResolvedValue(ORDEN as any)
+    // D1 (hz:bfdfe409:D1): sin cobros registrados ni cobro de la terminal en curso, salvo que la prueba diga otra cosa.
+    prismaMock.payment.groupBy.mockResolvedValue([] as never)
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue(null)
     prismaMock.stampReward.findFirst.mockResolvedValue(PREMIO_MONTO as any)
     prismaMock.stampReward.updateMany.mockResolvedValue({ count: 1 } as any)
     prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od1' } as any)
     prismaMock.stampReward.update.mockResolvedValue({} as any)
     // B2 (P11): el producto gratis topa el premio a lo que el renglón tiene disponible, leyendo las filas de la orden.
     prismaMock.orderDiscount.findMany.mockResolvedValue([])
+  })
+
+  // D1 (Codex r5 #1): el premio es un descuento de cuenta; con un cobro ya registrado (la cabecera aún en PENDING, vales V7) o con la
+  // terminal cobrando esa cuenta, no se canjea ni se quema.
+  it('🔴 D1: con un cobro registrado (cabecera en PENDING) no canjea ni quema el premio', async () => {
+    prismaMock.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } }] as never)
+    await expect(redeemStampReward('v1', 'o1', 'rw1')).rejects.toMatchObject({ code: 'CUENTA_CON_ABONO' })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
+  })
+  it('🔴 D1: con la terminal cobrando la cuenta no canjea ni quema el premio (409)', async () => {
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue({ requestId: 'req-1' } as never)
+    await expect(redeemStampReward('v1', 'o1', 'rw1')).rejects.toMatchObject({ code: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE' })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
   })
 
   it('🔴 un premio de monto fijo crea el descuento en la cuenta', async () => {
@@ -323,6 +341,9 @@ describe('D8 · en qué renglón cae el premio de producto gratis', () => {
     jest.clearAllMocks()
     prismaMock.$queryRaw.mockResolvedValue([{ id: 'o1' }])
     prismaMock.order.findFirst.mockResolvedValue(ORDEN as any)
+    // D1 (hz:bfdfe409:D1): sin cobros registrados ni cobro de la terminal en curso, salvo que la prueba diga otra cosa.
+    prismaMock.payment.groupBy.mockResolvedValue([] as never)
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue(null)
     prismaMock.stampReward.findFirst.mockResolvedValue(CAFE_GRATIS as any)
     prismaMock.stampReward.updateMany.mockResolvedValue({ count: 1 } as any)
     prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od1' } as any)
@@ -776,6 +797,9 @@ describe('H2 · el canje exige el monto que la caja calculó (descuentoEsperado)
     jest.clearAllMocks()
     prismaMock.$queryRaw.mockResolvedValue([{ id: 'o1' }])
     prismaMock.order.findFirst.mockResolvedValue(ORDEN as any)
+    // D1 (hz:bfdfe409:D1): sin cobros registrados ni cobro de la terminal en curso, salvo que la prueba diga otra cosa.
+    prismaMock.payment.groupBy.mockResolvedValue([] as never)
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue(null)
     prismaMock.stampReward.findFirst.mockResolvedValue(PREMIO_MONTO as any)
     prismaMock.stampReward.updateMany.mockResolvedValue({ count: 1 } as any)
     prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od1' } as any)
@@ -822,6 +846,9 @@ describe('H1 · el premio de un producto archivado espera su pieza', () => {
     jest.clearAllMocks()
     prismaMock.$queryRaw.mockResolvedValue([{ id: 'o1' }])
     prismaMock.order.findFirst.mockResolvedValue(ORDEN as any)
+    // D1 (hz:bfdfe409:D1): sin cobros registrados ni cobro de la terminal en curso, salvo que la prueba diga otra cosa.
+    prismaMock.payment.groupBy.mockResolvedValue([] as never)
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue(null)
     prismaMock.orderDiscount.findMany.mockResolvedValue([])
     prismaMock.orderItem.findMany.mockResolvedValue([
       { id: 'oi-pan', productId: 'p-pan', product: { categoryId: 'c' }, unitPrice: 90, quantity: 1, weightQuantity: null, total: 90 },
