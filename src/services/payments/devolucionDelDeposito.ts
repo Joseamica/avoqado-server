@@ -117,6 +117,14 @@ export async function devolverDepositoPedido(reservationId: string, venueId: str
         data: { resolvedAt: ahora, resolvedBy: 'SYSTEM', resolution: 'Depósito devuelto solo' },
       })
     }
+    // Codex r11 #8: un rechazo definitivo cierra el «está tardando» (ya no se sigue intentando) con lo que pasó; la ficha y el dueño
+    // ven «No se pudo devolver». La alerta del cobro sobre una reserva cancelada sigue abierta: ese dinero falta devolverlo.
+    if (fila.count === 1 && estado === 'FAILED') {
+      await tx.moneyAnomaly.updateMany({
+        where: { reservationId: r.id, category: CATEGORIA_DEVOLUCION_TARDA, resolvedAt: null },
+        data: { resolvedAt: ahora, resolvedBy: 'SYSTEM', resolution: `No se pudo devolver: ${motivo}` },
+      })
+    }
     return fila
   })
   if (escrito.count !== 1) {
@@ -137,13 +145,15 @@ export async function devolverDepositoPedido(reservationId: string, venueId: str
 /**
  * Una sola vez por reserva (Codex r10 #4 y #5). La marca es una alerta de dinero durable (`MoneyAnomaly`, una por reserva) y se
  * escribe en la MISMA transacción que la notificación de cada persona: o quedan las dos o ninguna, y el siguiente intento lo vuelve
- * a probar. Las notificaciones van directo al buzón (como el aviso del cobro aprobado tarde): unas horas de silencio no se lo comen.
+ * a probar. Sin destinatarios no se escribe (Codex r11 #7). Las notificaciones van directo al buzón (como el aviso del cobro aprobado tarde): unas horas de silencio no se lo comen.
  * Destinatarios: los del aviso de dinero del cobro aprobado tarde (dueños, administradores y gerentes de la sucursal y los dueños
  * de la organización).
  */
 async function avisarQueTarda(r: { id: string; venueId: string; confirmationCode: string }) {
   const { duenosYGerentes } = await import('@/services/tpv/avisoDeCobroTardio')
   const destinatarios = await duenosYGerentes(r.venueId)
+  // Codex r11 #7: sin nadie a quién avisar no hay «ya se avisó»; el siguiente intento lo vuelve a probar.
+  if (destinatarios.length === 0) return
   const title = `La devolución del depósito de ${r.confirmationCode} está tardando`
   const message =
     'Stripe no ha confirmado la devolución. Avoqado la sigue intentando sola y la reserva dirá «Reembolsado» en cuanto quede; ' +
@@ -196,6 +206,9 @@ async function avisarQueTarda(r: { id: string; venueId: string; confirmationCode
         message,
         priority: 'HIGH',
         isRead: false,
+        // Codex r11 #9: «Ver reserva» también en el aviso en vivo, no sólo al recargar el buzón.
+        actionUrl: n.actionUrl ?? undefined,
+        actionLabel: n.actionLabel ?? undefined,
       })
     } catch {
       // La fila ya está guardada: la verá al abrir el buzón.

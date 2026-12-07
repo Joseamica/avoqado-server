@@ -1967,8 +1967,14 @@ export function computeCancelDecision(args: {
  *  - si mientras tanto RECEPCIÓN la cambió a otra clase, el rechazo habla de la de antes: 409 con la de hoy para que la página relea;
  *  - si ya quedó cancelada, no hay regla que pedir: sigue al servicio, que contesta lo que quedó (cancelar: «Cancelada», 200);
  *  - cualquier otro cambio (confirmada, llegó…) deja el rechazo real.
+ * Codex r11 #6: con `llaveDelCambio` (reagendar), una reserva ya cambiada la decide el servicio, que reconoce el MISMO cambio (misma
+ * llave y huella) antes que cualquier regla y contesta «listo»; otro cambio recibe ahí el mismo 409 con la de hoy.
  */
-async function siLaReglaRechaza(reservation: { id: string; venueId: string; status: string }, regla: () => void): Promise<void> {
+async function siLaReglaRechaza(
+  reservation: { id: string; venueId: string; status: string },
+  regla: () => void,
+  llaveDelCambio?: string,
+): Promise<void> {
   try {
     regla()
   } catch (rechazo) {
@@ -1977,7 +1983,10 @@ async function siLaReglaRechaza(reservation: { id: string; venueId: string; stat
         where: { id: reservation.id, venueId: reservation.venueId },
         select: { status: true, changedToReservationId: true },
       }))().catch(() => null)
-    if (ahora?.changedToReservationId) throw await reservationService.reservaCambiada(reservation.venueId, reservation.id)
+    if (ahora?.changedToReservationId) {
+      if (llaveDelCambio) return
+      throw await reservationService.reservaCambiada(reservation.venueId, reservation.id)
+    }
     if (ahora?.status === 'CANCELLED') return
     throw rechazo
   }
@@ -2116,8 +2125,9 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
       // repetir el mismo cambio tras perder la respuesta es «listo»; cualquier otra cosa, 409 RESERVATION_CHANGED con la de hoy. Las
       // reglas del negocio (ventana, permitir cambios) sólo se piden a un cambio nuevo sobre la de hoy; una cancelada la contesta el 409.
       const vistaId = await reservationService.reservaVista(reservation, req.body?.expectedConfirmationCode)
+      const llaveDelCambio = typeof req.body?.changeKey === 'string' ? req.body.changeKey : undefined
       if (vistaId === reservation.id && reservation.status !== 'CANCELLED') {
-        await siLaReglaRechaza(reservation, () => assertCanReschedule(reservation, settings))
+        await siLaReglaRechaza(reservation, () => assertCanReschedule(reservation, settings), llaveDelCambio)
       }
       // Codex r5 #6: la hora de la clase que la página enseñó; si la movieron, 409 CLASS_TIME_CHANGED (lo revisa el servicio).
       const horaVista = typeof req.body?.expectedStartsAt === 'string' ? new Date(req.body.expectedStartsAt) : undefined
@@ -2129,7 +2139,7 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
         rescheduledBy: 'CUSTOMER',
         reason: req.body?.reason,
         startsAtEsperado: horaVista,
-        llaveDelCambio: typeof req.body?.changeKey === 'string' ? req.body.changeKey : undefined,
+        llaveDelCambio,
       })
       return res.json({
         confirmationCode: nueva.confirmationCode,

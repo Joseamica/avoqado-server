@@ -5,9 +5,17 @@
 const provider = { refund: jest.fn(), getRefund: jest.fn(), listRefunds: jest.fn() }
 jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => provider }))
 const sendNotification = jest.fn()
-jest.mock('@/services/dashboard/notification.service', () => ({ __esModule: true, sendNotification: (...a: unknown[]) => sendNotification(...a) }))
+jest.mock('@/services/dashboard/notification.service', () => ({
+  __esModule: true,
+  sendNotification: (...a: unknown[]) => sendNotification(...a),
+}))
 const duenosYGerentes = jest.fn()
 jest.mock('@/services/tpv/avisoDeCobroTardio', () => ({ __esModule: true, duenosYGerentes: (...a: unknown[]) => duenosYGerentes(...a) }))
+const broadcastNewNotification = jest.fn()
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: () => ({ broadcastNewNotification: (...a: unknown[]) => broadcastNewNotification(...a) }) },
+}))
 
 import { prismaMock } from '@tests/__helpers__/setup'
 import {
@@ -269,7 +277,12 @@ describe('devolverDepositoPedido', () => {
     // Al buzón de cada persona, aunque esté en sus horas de silencio (no pasa por sus preferencias).
     expect(prismaMock.notification.create).toHaveBeenCalledTimes(2)
     expect(prismaMock.notification.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ recipientId: 'dueña-org', venueId: VENUE, entityType: 'ReservationDepositRefund', entityId: 'res-1' }),
+      data: expect.objectContaining({
+        recipientId: 'dueña-org',
+        venueId: VENUE,
+        entityType: 'ReservationDepositRefund',
+        entityId: 'res-1',
+      }),
     })
     expect(sendNotification).not.toHaveBeenCalled()
 
@@ -281,6 +294,55 @@ describe('devolverDepositoPedido', () => {
     )
     await devolverDepositoPedido('res-1', VENUE, AHORA)
     expect(prismaMock.notification.create).not.toHaveBeenCalled()
+  })
+
+  const enElOctavo = () => {
+    provider.refund.mockRejectedValue(stripeError('StripeAPIError', 500))
+    const n = INTENTOS_ANTES_DE_AVISAR - 1
+    prismaMock.reservation.findFirst.mockResolvedValue(
+      pedida({ refundRetryCount: n, refundRequestedAt: new Date(AHORA.getTime() - esperaTrasIntentos(n)) }) as never,
+    )
+  }
+
+  // Codex r11 #9: con el panel abierto, el aviso en vivo trae el mismo «Ver reserva» que el buzón.
+  it('🔴 el aviso en vivo lleva «Ver reserva» (su enlace y su etiqueta)', async () => {
+    broadcastNewNotification.mockClear()
+    enElOctavo()
+
+    await devolverDepositoPedido('res-1', VENUE, AHORA)
+
+    expect(broadcastNewNotification).toHaveBeenCalledTimes(2)
+    expect(broadcastNewNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ recipientId: 'dueña-org', actionUrl: 'reservations/res-1', actionLabel: 'Ver reserva' }),
+    )
+  })
+
+  // Codex r11 #7: sin nadie a quién avisar no hay «ya se avisó»; el siguiente intento lo vuelve a probar (con quien ya exista).
+  it('🔴 sin destinatarios no se marca como avisada', async () => {
+    duenosYGerentes.mockResolvedValue([])
+    enElOctavo()
+
+    await devolverDepositoPedido('res-1', VENUE, AHORA)
+
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+    expect(prismaMock.notification.create).not.toHaveBeenCalled()
+  })
+
+  // Codex r11 #8: Stripe la rechaza de forma definitiva → la alerta de «tarda» se cierra con lo que pasó (ya no se sigue intentando).
+  it('🔴 rechazo definitivo → la alerta de «tarda» se cierra con su desenlace; la de cobro en cancelada sigue abierta', async () => {
+    provider.refund.mockRejectedValue(stripeError('StripeInvalidRequestError', 400, 'charge_disputed'))
+
+    await devolverDepositoPedido('res-1', VENUE, AHORA)
+
+    expect(resultado().data).toMatchObject({ refundStatus: 'FAILED' })
+    expect(prismaMock.moneyAnomaly.updateMany).toHaveBeenCalledWith({
+      where: { reservationId: 'res-1', category: CATEGORIA_DEVOLUCION_TARDA, resolvedAt: null },
+      data: expect.objectContaining({
+        resolvedAt: AHORA,
+        resolvedBy: 'SYSTEM',
+        resolution: expect.stringContaining('No se pudo devolver'),
+      }),
+    })
   })
 
   it('🔴 al quedar «Reembolsado» también se resuelve la alerta de «tarda»', async () => {
@@ -318,7 +380,11 @@ describe('devolverDepositoPedido', () => {
   it('🔴 una consulta sin respuesta de una devolución que Stripe ya aceptó, aun en el último intento, sigue «en proceso»', async () => {
     const n = INTENTOS_ANTES_DE_AVISAR - 1
     prismaMock.reservation.findFirst.mockResolvedValue(
-      pedida({ refundRetryCount: n, refundProcessorRef: 're_p', refundRequestedAt: new Date(AHORA.getTime() - esperaTrasIntentos(n)) }) as never,
+      pedida({
+        refundRetryCount: n,
+        refundProcessorRef: 're_p',
+        refundRequestedAt: new Date(AHORA.getTime() - esperaTrasIntentos(n)),
+      }) as never,
     )
     provider.getRefund.mockRejectedValue(stripeError('StripeConnectionError', 0))
 

@@ -531,6 +531,30 @@ describe('reservation availability controller boundaries', () => {
       },
     )
 
+    // Codex r11 #6: el reenvío de la página (misma llave) llegó junto con su primer envío y el plazo venció entre los dos. La regla no
+    // puede contestar antes que la llave: decide el servicio, que reconoce el mismo cambio (misma llave y huella) y contesta «listo».
+    it('🔴 rescheduleReservation: ya la cambiaron y la página manda su llave → decide el servicio (el mismo cambio es «listo»)', async () => {
+      preparar({ status: 'CANCELLED', changedToReservationId: 'reservation-2' })
+      const cambiar = jest
+        .spyOn(reservationService, 'rescheduleClassReservation')
+        .mockResolvedValue({ ...vigente, cancelSecret: fijo('nuevo'), endsAt, partySize: 1, spotIds: [] } as any)
+      const next = jest.fn()
+      const res = responseMock()
+
+      await publicController.rescheduleReservation(
+        {
+          params: { venueSlug: 'venue', cancelSecret: fijo('secret') },
+          body: { classSessionId: 'new-session', changeKey: 'llave-1' },
+        } as any,
+        res,
+        next,
+      )
+
+      expect(next).not.toHaveBeenCalled()
+      expect(cambiar).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'reservation-1', llaveDelCambio: 'llave-1' }))
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-2' }))
+    })
+
     it.each([
       ['cancelReservation', 'No se puede cancelar con menos de 2 horas de anticipación. Contacta al negocio directamente.'],
       ['rescheduleReservation', 'No puedes cambiar el horario con menos de 2 horas de anticipación.'],
