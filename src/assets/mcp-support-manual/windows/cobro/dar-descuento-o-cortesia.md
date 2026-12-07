@@ -8,7 +8,7 @@ requiredPermissions:
   - discounts:apply
 money: true
 sourceRepo: avoqado-android
-sourceRef: 7d0c80ac21ee97ff7e31eae636ffad15d809acd1
+sourceRef: eca4af751d05384cfc74870ed374c50e0f454827
 deviceTested: 2026-11-18
 keywords:
   - descuento

@@ -1,7 +1,7 @@
 {
   "pagina": "windows/cobro/dar-descuento-o-cortesia",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "7d0c80ac21ee97ff7e31eae636ffad15d809acd1",
+  "sourceRef": "eca4af751d05384cfc74870ed374c50e0f454827",
   "version": "2.25.74 + D21 (rama fix/d21-pin-atado-a-la-venta; sale en la versión siguiente)",
   "pasos": [
     {
@@ -43,13 +43,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 892,
+      "linea": 897,
       "cita": "label = { Text(if (isPercentage) \"Porcentaje\" else \"Monto\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 900,
+      "linea": 905,
       "cita": "text = \"Aplicar descuento\","
     },
     {
@@ -145,25 +145,25 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1302,
+      "linea": 1307,
       "cita": "text = \"Aplicar cortesia\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1359,
+      "linea": 1364,
       "cita": "title = \"Confirmar cortesía\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1364,
+      "linea": 1369,
       "cita": "text = \"Confirmar\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1370,
+      "linea": 1375,
       "cita": "value = 100.0,"
     }
   ],
@@ -471,7 +471,7 @@
     {
       "ruta": "Problema compra mínima en Cobrar (D19): un descuento de toda la venta con «Compra mínima» que la venta no alcanza sale en gris con «Compra mínima $… · faltan $…» y no se puede tocar",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 935
+      "linea": 940
     },
     {
       "ruta": "Problema compra mínima en Cobrar (D19): el texto «Compra mínima $… · faltan $…»",
@@ -516,12 +516,12 @@
     {
       "ruta": "Problema descuento manual (D21): «El porcentaje no puede ser mayor a 100» o «El monto no puede ser mayor a $999,999.99» debajo del número",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 807
+      "linea": 812
     },
     {
       "ruta": "Problema descuento manual (D21): con ese aviso, «Aplicar descuento» no hace nada (sólo aplica un número válido)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 902
+      "linea": 907
     },
     {
       "ruta": "Problema descuento manual (D21): en una cuenta de Mesas el SERVIDOR topa igual el monto fijo en $999,999.99",
