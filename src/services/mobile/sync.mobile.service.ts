@@ -64,7 +64,7 @@ import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
-import { CUENTA_CON_ABONO, CUENTA_CON_ABONO_SIN_DESCUENTOS } from '../shared/cuentaConAbono'
+import { CUENTA_CON_ABONO, CUENTA_CON_ABONO_REPETIDO } from '../shared/cuentaConAbono'
 
 // ─── Contrato (espejo EXACTO por nombre en iOS/Android) ─────────────────────
 
@@ -221,9 +221,10 @@ function textoDelRechazoRepetido(errorCode: string | null | undefined, tipo: str
       return `Tipo de intent desconocido: ${tipo ?? ''}`.trimEnd()
     case 'ORDER_MOVED':
       return 'Esa cuenta cambió de lugar; vuelve a elegirla.'
-    // D1 (Codex r3 #7): el rechazo repetido de un descuento sobre una cuenta con abono dice lo mismo que la primera vez.
+    // D1 (Codex r3 #7, r8 #1): el texto original no se guardó y hay dos (abono vivo, o pago ya devuelto que sigue aplicado): uno que
+    // vale para los dos.
     case CUENTA_CON_ABONO:
-      return CUENTA_CON_ABONO_SIN_DESCUENTOS
+      return CUENTA_CON_ABONO_REPETIDO
     // D1 (Codex r4 #5): la primera vez dijo que esperara al cobro de la terminal; al repetirse, lo mismo en llano.
     case 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE':
       return 'Había un cobro con tarjeta en curso en la terminal para esa cuenta. Revisa la cuenta antes de repetirlo.'

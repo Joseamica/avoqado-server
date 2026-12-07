@@ -26,6 +26,7 @@ import {
 } from '@/services/mobile/loyalty.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
 import { cobrosDeLaCuenta } from '../../../__helpers__/cobrosDeLaCuenta'
+import { CUENTA_CON_DEVOLUCION_SIN_REABRIR } from '@/services/shared/cuentaConAbono'
 
 const cfg = (o: Partial<{ redemptionRate: number; minPointsRedeem: number; active: boolean }> = {}) => ({
   active: true,
@@ -201,6 +202,18 @@ describe('redeemPointsToOrderInTransaction con la regla B', () => {
     await expect(redeemPointsToOrderInTransaction(tx, 'v1', 'o1', 'c1', 950, undefined, config as any)).rejects.toThrow(
       'Se requieren al menos 1000 puntos para canjear',
     )
+  })
+
+  it('D1 (Codex r8 #2): todo lo cobrado se devolvió por artículos: rechazo con el texto que no dice «ya pagada», sin quemar', async () => {
+    const tx = txFalso(2000, CUENTA_95)
+    tx.payment.groupBy.mockResolvedValue([
+      { type: 'REGULAR', _sum: { amount: 40, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
+      { type: 'REFUND', _sum: { amount: -40, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
+    ])
+    await expect(redeemPointsToOrderInTransaction(tx, 'v1', 'o1', 'c1', 950, undefined, config as any)).rejects.toThrow(
+      CUENTA_CON_DEVOLUCION_SIN_REABRIR,
+    )
+    expect(tx.customer.updateMany).not.toHaveBeenCalled()
   })
 
   it('la petición vieja de 1,045 (antes se ofrecían con el servicio) sigue igual: quema 950 por $95', async () => {

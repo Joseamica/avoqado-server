@@ -63,6 +63,10 @@ export async function tieneAbonoEnTx(tx: Prisma.TransactionClient, venueId: stri
   return (await abonoDeLaCuentaEnTx(tx, venueId, order)) !== null
 }
 
+/** El rechazo REPETIDO de la cola (su texto original no se guardó): vale para el abono vivo y para el pago ya devuelto. */
+export const CUENTA_CON_ABONO_REPETIDO =
+  'Esa cuenta ya tenía un pago aplicado y no admitió el descuento. Revisa la cuenta antes de repetirlo.'
+
 /** El texto del rechazo: el de quien llama («primero devuelve el pago»), o el de la devolución que no reabrió. */
 export function textoDeCuentaConAbono(abono: 'ABONO' | 'DEVUELTO_SIN_REABRIR', texto: string): string {
   return abono === 'DEVUELTO_SIN_REABRIR' ? CUENTA_CON_DEVOLUCION_SIN_REABRIR : texto

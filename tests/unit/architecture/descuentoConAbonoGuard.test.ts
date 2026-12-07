@@ -25,10 +25,12 @@ const CREAN_ANIDADO = new Set([...CREAN, 'connectOrCreate'])
 /** Las relaciones del esquema que apuntan a `OrderDiscount` (`orderDiscounts`, `orderDiscountsApplied`…), leídas del esquema. */
 const RELACIONES = new Set(
   [
-    ...fs.readFileSync(path.join(__dirname, '../../../prisma/schema.prisma'), 'utf8').matchAll(/^\s+(\w+)\s+OrderDiscount(\[\]|\?)?\s/gm),
+    ...fs
+      .readFileSync(path.join(__dirname, '../../../prisma/schema.prisma'), 'utf8')
+      .matchAll(/^[ \t]+(\w+)[ \t]+OrderDiscount(\[\]|\?)?[ \t]*(@|$)/gm),
   ].map(m => m[1]),
 )
-const SQL_QUE_CREA = /insert\s+into\s+"?orderdiscount"?[\s(]/i
+const SQL_QUE_CREA = /insert\s+into\s+(?:"?public"?\s*\.\s*)?"?orderdiscount"?[\s(]/i
 
 type Funcion =
   | ts.FunctionDeclaration
@@ -121,14 +123,24 @@ function esCreacionDeDescuento(c: ts.CallExpression): boolean {
   )
 }
 
-/** `orderDiscounts: { create: … }` dentro de otra escritura de Prisma. */
+/** ¿Está dentro del `data` de una escritura de Prisma (y no en `include`, `select` o `where`)? */
+function dentroDeData(n: ts.Node): boolean {
+  for (let p = n.parent; p && !esFuncion(p); p = p.parent) {
+    if (ts.isPropertyAssignment(p) && ['include', 'select', 'where', 'orderBy'].includes(textoDeNombre(p.name))) return false
+    if (ts.isPropertyAssignment(p) && textoDeNombre(p.name) === 'data') return true
+  }
+  return false
+}
+
+/**
+ * `orderDiscounts: { create: … }` dentro de otra escritura de Prisma. Codex r8 #4: si el valor llega en una variable
+ * (`orderDiscounts: d`, o el atajo `{ orderDiscounts }`) dentro de un `data`, no se puede saber qué trae: cuenta como creación.
+ */
 function esCreacionAnidada(n: ts.Node): boolean {
-  return (
-    ts.isPropertyAssignment(n) &&
-    RELACIONES.has(textoDeNombre(n.name)) &&
-    ts.isObjectLiteralExpression(n.initializer) &&
-    n.initializer.properties.some(p => p.name !== undefined && CREAN_ANIDADO.has(textoDeNombre(p.name)))
-  )
+  if (ts.isShorthandPropertyAssignment(n)) return RELACIONES.has(n.name.text) && dentroDeData(n)
+  if (!ts.isPropertyAssignment(n) || !RELACIONES.has(textoDeNombre(n.name))) return false
+  if (!ts.isObjectLiteralExpression(n.initializer)) return dentroDeData(n)
+  return n.initializer.properties.some(p => p.name !== undefined && CREAN_ANIDADO.has(textoDeNombre(p.name)))
 }
 
 /** `INSERT INTO "OrderDiscount"` en un texto o plantilla (`$executeRaw`, `$queryRawUnsafe`…). */
@@ -251,7 +263,7 @@ describe('D1: todo escritor de descuentos de cuenta pregunta por el abono (hz:bf
   })
 
   it('detecta las tres formas de crear un descuento: llamada, escritura anidada y SQL crudo (Codex r7 #5)', () => {
-    expect(RELACIONES.has('orderDiscounts')).toBe(true)
+    expect([...RELACIONES].sort()).toEqual(['orderDiscount', 'orderDiscounts', 'orderDiscountsApplied', 'orderDiscountsAuthorized'])
     const codigo = `
       async function directo(tx) { await tx.orderDiscount.create({ data: {} }) }
       async function anidado(tx) { await tx.order.update({ where: { id: 'o' }, data: { orderDiscounts: { create: { amount: 1 } } } }) }
@@ -259,9 +271,22 @@ describe('D1: todo escritor de descuentos de cuenta pregunta por el abono (hz:bf
       async function crudoTexto(tx) { await tx.$executeRawUnsafe('insert into OrderDiscount (id) values ($1)', 'x') }
       async function guardado(tx) { await rechazarSiTieneAbonoEnTx(tx, 'v', { id: 'o' }); await tx.orderDiscount.create({ data: {} }) }
       async function soloLee(tx) { await tx.order.findFirst({ include: { orderDiscounts: { where: { isActive: true } } } }) }
+      async function anidadoVariable(tx, d) { await tx.order.update({ where: { id: 'o' }, data: { orderDiscounts: d } }) }
+      async function anidadoAtajo(tx, orderDiscounts) { await tx.order.create({ data: { orderDiscounts } }) }
+      async function crudoPublic(tx) { await tx.$executeRaw\`INSERT INTO public."OrderDiscount" ("id") VALUES (\${'x'})\` }
+      async function leeConVariable(tx, w) { await tx.order.findMany({ where: { orderDiscounts: w }, include: { orderDiscounts: w }, take: 1 }) }
     `
     const { crean, guardadas } = analizar('x.ts', codigo)
-    expect([...crean].sort()).toEqual(['x.ts#anidado', 'x.ts#crudo', 'x.ts#crudoTexto', 'x.ts#directo', 'x.ts#guardado'])
+    expect([...crean].sort()).toEqual([
+      'x.ts#anidado',
+      'x.ts#anidadoAtajo',
+      'x.ts#anidadoVariable',
+      'x.ts#crudo',
+      'x.ts#crudoPublic',
+      'x.ts#crudoTexto',
+      'x.ts#directo',
+      'x.ts#guardado',
+    ])
     expect([...guardadas]).toEqual(['x.ts#guardado'])
   })
 

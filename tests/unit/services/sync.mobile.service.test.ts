@@ -3163,7 +3163,7 @@ describe('Retoma con huella transaccional tras una caída del servidor (plan 202
     // D1 (Codex r3 #7): el descuento sobre una cuenta con abono repite el mismo texto de la primera vez.
     {
       errorCode: 'CUENTA_CON_ABONO',
-      texto: 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+      texto: 'Esa cuenta ya tenía un pago aplicado y no admitió el descuento. Revisa la cuenta antes de repetirlo.',
     },
     // D1 (Codex r4 #5): el descuento que esperaba a un cobro de la terminal no pierde su instrucción al repetirse.
     {
