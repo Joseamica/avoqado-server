@@ -92,6 +92,8 @@ function cuenta(descuento: Record<string, unknown>, orden: { subtotal?: number; 
       findMany: jest.fn(async ({ where }: any) => (where.id.in as string[]).filter(id => id !== 'sv-quitado').map(id => ({ id }))),
     },
     $executeRaw: jest.fn().mockResolvedValue(1),
+    // D5 (develop): «¿ese descuento ya rebaja la cuenta?» es una sola lectura (`descuentoYaRebaja`).
+    $queryRaw: jest.fn().mockResolvedValue([{ rebaja: false }]),
   }
   return { tx: txActual, create }
 }
@@ -291,6 +293,7 @@ describe('🔴 Codex r8 #1 (deshace r7 #1): una fila positiva del mismo descuent
   const filaVieja = (tx: any, amount: number) => {
     tx.orderDiscount.findFirst.mockResolvedValue({ id: 'od-viejo', amount: new Prisma.Decimal(amount), reparto: null })
     tx.orderDiscount.count.mockImplementation(async ({ where }: any) => (where.reparto ? 0 : 1))
+    tx.$queryRaw.mockResolvedValue([{ rebaja: amount > 0 }])
   }
 
   it('🔴 sin tope, con su fila parcial de $100 y la cuenta debiendo $400 ⇒ DESCUENTO_YA_APLICADO, ni regala ni gasta otro uso', async () => {
