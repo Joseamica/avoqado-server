@@ -51,6 +51,10 @@ export interface WizardStep1Data {
   satProductKey?: string | null
   satUnitKey?: string | null
   objetoImp?: '01' | '02' | '03' | '04'
+  // Servicios con reserva: «Acepta paquetes», «Requiere crédito» y pago anticipado (sin ellos, los defaults del schema).
+  allowCreditRedemption?: boolean
+  requireCreditForBooking?: boolean
+  upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional'
 }
 
 export interface WizardStep2Data {
@@ -138,6 +142,9 @@ async function crearProductoEnTx(tx: Prisma.TransactionClient, venueId: string, 
       ...(data.soldByWeight ? { unit: Unit.KILOGRAM } : {}),
       ...(data.satProductKey !== undefined && { satProductKey: data.satProductKey }),
       ...(data.satUnitKey !== undefined && { satUnitKey: data.satUnitKey }),
+      allowCreditRedemption: data.allowCreditRedemption,
+      requireCreditForBooking: data.requireCreditForBooking,
+      upfrontPolicy: data.upfrontPolicy,
       // IVA: sólo `ivaTratamiento`; el trigger de Product deriva la tupla.
       ...normalizarIvaDeProducto({ objetoImp: data.objetoImp }, null, encendido),
       modifierGroups: modifierGroupIds.length

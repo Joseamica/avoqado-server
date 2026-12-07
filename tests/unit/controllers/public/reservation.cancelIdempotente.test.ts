@@ -1,0 +1,96 @@
+import * as publicController from '@/controllers/public/reservation.public.controller'
+import * as reservationService from '@/services/dashboard/reservation.dashboard.service'
+import * as settingsService from '@/services/dashboard/reservationSettings.service'
+import emailService from '@/services/email.service'
+import { BadRequestError } from '@/errors/AppError'
+
+/**
+ * hz:cf6cbc51:D1 (founder, 7-dic: «como Stripe»): cancelar desde la liga de la clienta es idempotente. Si se perdió la respuesta
+ * de su cancelación y la página la repite, el SERVIDOR contesta «Cancelada» en vez de «ya no se puede cancelar en línea».
+ */
+describe('cancelar desde la liga de la clienta es idempotente', () => {
+  const futuro = new Date(Date.now() + 48 * 3_600_000)
+  const base = {
+    id: 'res-1',
+    venueId: 'venue-1',
+    confirmationCode: 'ABC123',
+    startsAt: futuro,
+    guestEmail: 'clienta@example.com',
+    guestName: 'Clienta',
+    depositStatus: 'PAID',
+    venue: { timezone: 'America/Mexico_City', name: 'Negocio', slug: 'negocio' },
+  }
+  const cancelada = { ...base, status: 'CANCELLED', cancelledAt: new Date('2026-12-07T07:00:00Z'), depositStatus: 'REFUNDED' }
+
+  function llamar() {
+    const req: any = { params: { venueSlug: 'negocio', cancelSecret: 'secreto' }, body: {} }
+    const res: any = { json: jest.fn() }
+    const next = jest.fn()
+    return { req, res, next, correr: () => publicController.cancelReservation(req, res, next) }
+  }
+
+  beforeEach(() => {
+    jest.restoreAllMocks()
+    jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({
+      cancellation: { allowCustomerCancel: true, minHoursBeforeStart: 2 },
+    } as any)
+    jest.spyOn(emailService, 'sendReservationCancelledEmail').mockResolvedValue(undefined as any)
+  })
+
+  it('ya estaba cancelada → 200 «CANCELLED», sin volver a cancelar ni mandar otro correo', async () => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue(cancelada as any)
+    const cancelar = jest.spyOn(reservationService, 'cancelReservation')
+    const { res, next, correr } = llamar()
+    await correr()
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ confirmationCode: 'ABC123', status: 'CANCELLED', cancelledAt: cancelada.cancelledAt, creditsRefunded: 0 }),
+    )
+    expect(cancelar).not.toHaveBeenCalled()
+    expect(emailService.sendReservationCancelledEmail).not.toHaveBeenCalled()
+  })
+
+  it('ya estaba cancelada y fuera de plazo → igual 200 (no «No se puede cancelar con menos de…»)', async () => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+      ...cancelada,
+      startsAt: new Date(Date.now() + 30 * 60_000),
+    } as any)
+    const { res, next, correr } = llamar()
+    await correr()
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'CANCELLED' }))
+  })
+
+  it('dos a la vez: la que pierde la carrera relee y contesta «CANCELLED» con lo que quedó', async () => {
+    jest
+      .spyOn(reservationService, 'getReservationByCancelSecret')
+      .mockResolvedValueOnce({ ...base, status: 'CONFIRMED' } as any)
+      .mockResolvedValueOnce(cancelada as any)
+    jest
+      .spyOn(reservationService, 'cancelReservation')
+      .mockRejectedValue(new BadRequestError('La reservacion ya fue modificada por otro proceso. Recarga e intenta de nuevo.'))
+    const { res, next, correr } = llamar()
+    await correr()
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'CANCELLED', creditsRefunded: 0 }))
+    expect(emailService.sendReservationCancelledEmail).not.toHaveBeenCalled()
+  })
+
+  it('falla y NO quedó cancelada → el error sigue su camino', async () => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({ ...base, status: 'CONFIRMED' } as any)
+    const error = new Error('se cayó la base')
+    jest.spyOn(reservationService, 'cancelReservation').mockRejectedValue(error)
+    const { res, next, correr } = llamar()
+    await correr()
+    expect(next).toHaveBeenCalledWith(error)
+    expect(res.json).not.toHaveBeenCalled()
+  })
+
+  it('sigue rechazando de verdad: completada → «ya no se puede cancelar en línea»', async () => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({ ...base, status: 'COMPLETED' } as any)
+    const { res, next, correr } = llamar()
+    await correr()
+    expect(res.json).not.toHaveBeenCalled()
+    expect(next.mock.calls[0][0].message).toBe('Esta reservación ya no se puede cancelar en línea. Contacta al negocio directamente.')
+  })
+})

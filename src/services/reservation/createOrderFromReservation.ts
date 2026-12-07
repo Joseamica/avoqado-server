@@ -3,7 +3,7 @@ import { Prisma, OrderType, OrderSource, OrderStatus } from '@prisma/client'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
-import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, tramosPorCreditos } from './loYaPagadoDeLaReserva'
+import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
 
 /** Statuses that do NOT count as "the reservation already has an order". Mirrors the partial unique index. */
 export const ALIVE_ORDER_EXCLUDED_STATUSES: OrderStatus[] = ['CANCELLED', 'DELETED']
@@ -86,12 +86,7 @@ export async function createOrderFromReservation(
   const seatCount = reservation.partySize ?? 1
 
   // Resolve productId list: multi-service array if present, else single id.
-  const productIds =
-    reservation.productIds && reservation.productIds.length > 0
-      ? reservation.productIds
-      : reservation.productId
-        ? [reservation.productId]
-        : []
+  const productIds = productIdsDeLaReserva(reservation)
   if (productIds.length === 0) return null // class-only or product-less booking
 
   const products = await tx.product.findMany({
