@@ -23,7 +23,7 @@ import {
 import { applyPromotionToOrder, removePromotionFromOrder } from '@/services/promotions/promotion.service'
 import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
-import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { processIntents, uuidDeLaTpv } from '@/services/mobile/sync.mobile.service'
 import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
 import { applyServiceCharge, applyServiceChargeInTransaction, removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { executeHttpOperation, manifestSchema } from '@/services/mobile/http-operation.mobile.service'
@@ -1420,11 +1420,21 @@ describe('the sync reducer classifies the locked writers as before', () => {
 
     // La misma llave: el POST del cargo viaja con `httpOperation.id` = el id del intent (como lo manda la tablet) y deja su recibo
     // con el mismo `executeHttpOperation` del controlador; si falla por red, la tablet encola el intent con ESE id.
-    const postConLlave = async (orderId: string) => {
-      const operation = { version: 1 as const, id: randomUUID(), deviceId: randomUUID() }
+    // La cola de estas pruebas encola como la TPV (`t4-device` es su serial), así que la llave lleva el UUID de ese serial (Codex r4 #3).
+    const postConLlave = async (
+      orderId: string,
+      opciones: {
+        id?: string
+        deviceId?: string
+        outcome?: 'APPLIED' | 'REJECTED'
+        antesDeTerminar?: (filaId: string) => Promise<void>
+      } = {},
+    ) => {
+      const operation = { version: 1 as const, id: opciones.id ?? randomUUID(), deviceId: opciones.deviceId ?? uuidDeLaTpv('t4-device') }
       const manifest = manifestSchema.parse({ action: 'applyServiceCharge', refs: { orderId, serviceChargeId: cargoId }, payload: {} })
       const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
         const r = await applyServiceChargeInTransaction(tx, venueId, orderId, cargoId, staffId)
+        await opciones.antesDeTerminar?.(r.row.id)
         return {
           audit: { serviceChargeId: cargoId, name: r.charge.name, amount: r.amount },
           response: { status: 200, body: { success: true, data: r.totals } },
@@ -1434,9 +1444,120 @@ describe('the sync reducer classifies the locked writers as before', () => {
           ],
         }
       })
-      expect(reply).toMatchObject({ kind: 'TERMINAL', envelope: { outcome: 'APPLIED' } })
+      expect(reply).toMatchObject({ kind: 'TERMINAL', envelope: { outcome: opciones.outcome ?? 'APPLIED' } })
       return operation.id
     }
+    const replayDesde = (deviceId: string, intent: { id: string; type: any; payload: Record<string, unknown> }) =>
+      processIntents({ venueId, staffId, deviceId, intents: [intent], authorizeIntent: () => true })
+    /** Espera a que haya al menos `cuantos` esperando el candado de la cuenta (`FOR UPDATE OF o`). */
+    const esperarEnLaFila = async (cuantos: number) => {
+      for (let i = 0; i < 200; i++) {
+        const [fila] = await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND datname = current_database() AND query ILIKE '%FOR UPDATE OF o%'`
+        if (fila.n >= cuantos) return
+        await new Promise(r => setTimeout(r, 50))
+      }
+      throw new Error(`no llegaron ${cuantos} a la fila del candado`)
+    }
+
+    it('🔴 ANDROID: la cola y la llave traen el MISMO UUID del aparato ⇒ el reenvío tras «Quitar» es ACKED y el cargo no regresa', async () => {
+      const o = await newOrder()
+      const aparato = randomUUID()
+      const llave = await postConLlave(o.id, { deviceId: aparato })
+      const [fila] = await filas(o.id)
+      await removeServiceCharge(venueId, o.id, fila.id, staffId)
+      const antes = await cuenta(o.id)
+
+      const acks = await replayDesde(aparato, {
+        id: llave,
+        type: 'APPLY_SERVICE_CHARGE',
+        payload: { orderId: o.id, serviceChargeId: cargoId },
+      })
+
+      expect(acks).toEqual([{ id: llave, status: 'ACKED', result: { orderId: o.id, version: antes.version } }])
+      expect(await filas(o.id)).toHaveLength(0)
+    })
+
+    it('🔴 Codex r4 #1: el POST sigue en curso (con el candado), la CAJERA espera para quitarlo y la cola llega detrás ⇒ el cargo NO regresa', async () => {
+      const o = await newOrder()
+      const llave = randomUUID()
+      let soltar!: () => void
+      let filaId!: string
+      let dentro!: () => void
+      const postDentro = new Promise<void>(r => (dentro = r))
+      const post = postConLlave(o.id, {
+        id: llave,
+        antesDeTerminar: async id => {
+          filaId = id
+          dentro()
+          await new Promise<void>(r => (soltar = r))
+        },
+      })
+      await postDentro
+      // 1. La CAJERA toca «Quitar» en otra tablet: espera el candado de la cuenta (lo tiene el POST, que aún no confirma).
+      const quitar = removeServiceCharge(venueId, o.id, filaId, staffId)
+      await esperarEnLaFila(1)
+      // 2. Llega el reenvío de la cola con la MISMA llave: el recibo todavía no se ve, así que se forma detrás de la CAJERA.
+      const enCola = replay({ id: llave, type: 'APPLY_SERVICE_CHARGE', payload: { orderId: o.id, serviceChargeId: cargoId } })
+      await esperarEnLaFila(2)
+      // 3. El POST confirma; la CAJERA (primera en la fila) quita el cargo; luego entra la cola. Antes: ya había leído «sin recibo»
+      // y, sin la fila de la persona, lo volvía a poner.
+      soltar()
+      await post
+      await quitar
+      const acks = await enCola
+
+      expect(acks).toEqual([{ id: llave, status: 'ACKED', result: { orderId: o.id, version: expect.any(Number) } }])
+      expect(await filas(o.id)).toHaveLength(0)
+      expect(Number((await cuenta(o.id)).serviceChargeAmount)).toBe(0)
+    })
+
+    it('🔴 Codex r4 #2: el POST de ese toque fue RECHAZADO («ya está aplicado»), la CAJERA quita el cargo y llega el reenvío ⇒ el mismo rechazo, el cargo no regresa', async () => {
+      const o = await newOrder()
+      await applyServiceCharge(venueId, o.id, cargoId, staffId) // ya estaba puesto
+      const llave = await postConLlave(o.id, { outcome: 'REJECTED' })
+      const [fila] = await filas(o.id)
+      await removeServiceCharge(venueId, o.id, fila.id, staffId)
+
+      const acks = await replay({ id: llave, type: 'APPLY_SERVICE_CHARGE', payload: { orderId: o.id, serviceChargeId: cargoId } })
+
+      expect(acks).toEqual([expect.objectContaining({ id: llave, status: 'REJECTED', message: 'Ese cobro ya está aplicado a la cuenta' })])
+      expect(await filas(o.id)).toHaveLength(0)
+    })
+
+    it('Codex r4 #3 (control): un recibo de OTRO aparato con la misma llave no cuenta ⇒ el camino de siempre (vuelve a ponerlo)', async () => {
+      const o = await newOrder()
+      const llave = await postConLlave(o.id, { deviceId: randomUUID() })
+      const [fila] = await filas(o.id)
+      await removeServiceCharge(venueId, o.id, fila.id, staffId)
+
+      const acks = await replay({ id: llave, type: 'APPLY_SERVICE_CHARGE', payload: { orderId: o.id, serviceChargeId: cargoId } })
+
+      expect(acks).toEqual([expect.objectContaining({ id: llave, status: 'ACKED' })])
+      expect(await filas(o.id)).toHaveLength(1)
+    })
+
+    it('🔴 Codex r4 #4: la reserva de la cola quedó huérfana (reinicio) y el recibo de ESE toque dice «aplicado» ⇒ ACKED y la fila se cierra, no «necesita revisión»', async () => {
+      const o = await newOrder()
+      const llave = await postConLlave(o.id)
+      await prisma.posSyncIntent.create({
+        data: {
+          venueId,
+          staffId,
+          deviceId: 't4-device',
+          idempotencyKey: llave,
+          type: 'APPLY_SERVICE_CHARGE',
+          status: 'PROCESSING',
+          createdAt: new Date(Date.now() - 6 * 60 * 1000),
+        },
+      })
+
+      const acks = await replay({ id: llave, type: 'APPLY_SERVICE_CHARGE', payload: { orderId: o.id, serviceChargeId: cargoId } })
+
+      expect(acks).toEqual([{ id: llave, status: 'ACKED', result: { orderId: o.id, version: expect.any(Number) } }])
+      expect(await persisted(llave)).toMatchObject({ status: 'ACKED', errorCode: null })
+      expect(await filas(o.id)).toHaveLength(1)
+    })
 
     it('🔴 la misma llave: el POST entró, la CAJERA quitó el cargo y luego llega el reenvío ⇒ ACKED y el cargo NO regresa (Codex r2 #3)', async () => {
       const o = await newOrder()

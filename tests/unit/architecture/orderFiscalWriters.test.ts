@@ -1430,8 +1430,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/mobile/comp-item.mobile.service.ts#compWholeOrder': 1,
   'src/services/mobile/cortesia-pendiente.mobile.service.ts#revisarCortesiaPendiente': 1,
   'src/services/mobile/service-charge.mobile.service.ts#applyServiceCharge': 1,
-  // hz:6d7988af:D4: el reenvío del cargo pregunta «¿una persona ya lo puso?» bajo el candado de la cuenta (Codex r3 #1: mismo plazo)
-  'src/services/mobile/sync.mobile.service.ts#cargoYaPuestoPorUnaPersona': 1,
+  // hz:6d7988af:D4: el reenvío del cargo relee recibo y fila bajo el candado y aplica en la misma tx (Codex r3 #1 y r4 #1; mismo plazo)
+  'src/services/mobile/sync.mobile.service.ts#reenviarCargoPorServicio': 1,
   'src/services/mobile/service-charge.mobile.service.ts#removeServiceCharge': 1,
   'src/services/mobile/service-charge.mobile.service.ts#syncAutomaticServiceCharges': 1,
   'src/services/mobile/order.mobile.service.ts#createOrderWithItems': 1,
