@@ -59,6 +59,15 @@ export async function abonoDeLaCuentaEnTx(
   return refundState === 'FULL' ? 'DEVUELTO_SIN_REABRIR' : 'ABONO'
 }
 
+/**
+ * D3 (Codex r3 #4 #5): lo que la CABECERA dice del cobro, con una sola regla para todos los escritores: `PAID`, o `PARTIAL` con dinero
+ * pagado. Un abono devuelto y reabierto deja `PARTIAL` con pagado $0 (D19) y ahí deciden los cobros (`abonoDeLaCuentaEnTx`); una cuenta
+ * vieja con el pago sólo en la cabecera sigue frenada. Se usa JUNTO con los cobros, nunca en su lugar.
+ */
+export function cabeceraConPago(o: { paymentStatus: string | null; paidAmount: Prisma.Decimal | number | null }): boolean {
+  return o.paymentStatus === 'PAID' || (o.paymentStatus === 'PARTIAL' && new Prisma.Decimal(o.paidAmount ?? 0).greaterThan(0))
+}
+
 export async function tieneAbonoEnTx(tx: Prisma.TransactionClient, venueId: string, order: { id: string }): Promise<boolean> {
   return (await abonoDeLaCuentaEnTx(tx, venueId, order)) !== null
 }

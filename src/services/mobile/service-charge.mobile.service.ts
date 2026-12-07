@@ -1,5 +1,12 @@
 import { rechazarSiCuentaAnuladaEnTx, bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
-import { QUITAR_CARGO_CON_COBRO_EN_LA_TERMINAL, rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx } from '../shared/cuentaConAbono'
+import {
+  QUITAR_CARGO_CON_COBRO_EN_LA_TERMINAL,
+  cabeceraConPago,
+  cobroDeTerminalEnCurso,
+  rechazarSiHayCobroEnLaTerminal,
+  rechazarSiTieneAbonoEnTx,
+  tieneAbonoEnTx,
+} from '../shared/cuentaConAbono'
 /**
  * Cobros por servicio ("Cobros por servicio" en el panel del cheque).
  *
@@ -79,7 +86,8 @@ async function requireOpenOrder(tx: Prisma.TransactionClient, venueId: string, o
     select: { id: true, subtotal: true, discountAmount: true, paymentStatus: true, paidAmount: true, covers: true, originSystem: true },
   })
   if (!order) throw new NotFoundError('Orden no encontrada')
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
+  // D3 (Codex r3 #4): la misma regla de la cabecera que la cortesía (un abono devuelto y reabierto vuelve a dejar).
+  if (cabeceraConPago(order)) {
     throw new BadRequestError('No se puede modificar una orden ya pagada')
   }
   // D3 (Codex r1 #2): también con cobros registrados que la cabecera todavía no refleja (vales V7, cuentas viejas en PENDING).
@@ -333,6 +341,10 @@ export async function syncAutomaticServiceChargesInTransaction(
   })
   if (!order) return null
   if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') return null
+  // D3 (Codex r2 #2, r3 #2): tampoco con un cobro registrado que la cabecera aún no refleja (cripto, vales) ni con la terminal cobrando
+  // esta cuenta: quitar el cargo automático al bajar «Comensales» la dejaría debajo de lo cobrado o de lo que la terminal va a cobrar.
+  if (await tieneAbonoEnTx(tx, venueId, order)) return null
+  if (await cobroDeTerminalEnCurso(tx, { venueId, orderId })) return null
   // R11 (Codex r5): lo automático no truena sobre una importada de SoftRestaurant, pero tampoco la rearma (su cabecera manda y sus
   // renglones traen el IVA dentro): como cuando la regla no aplica.
   // Rappi 2b (T10): tampoco rearma un pedido de plataforma (su total lo manda la plataforma).

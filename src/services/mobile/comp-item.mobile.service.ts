@@ -1,5 +1,5 @@
 import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
-import { rechazarQuitarConAbonoEnTx } from '../shared/cuentaConAbono'
+import { cabeceraConPago, rechazarQuitarConAbonoEnTx } from '../shared/cuentaConAbono'
 /**
  * Mobile Comp-Item Service ("Dar de cortesía")
  *
@@ -68,7 +68,7 @@ export async function compOrderItemInTransaction(
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cortesías')
 
   // Never mutate the money of an order that was already paid (or partially).
-  if (order.paymentStatus === 'PAID') {
+  if (cabeceraConPago(order)) {
     throw new BadRequestError('No se puede dar cortesía en una orden ya pagada')
   }
   // D3 (Codex r1 #2, r2 #4): deciden los cobros registrados, no la cabecera (vales V7 la escriben en otra transacción; cuentas viejas
@@ -169,7 +169,7 @@ export async function compWholeOrderInTransaction(
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cortesías')
-  if (order.paymentStatus === 'PAID') {
+  if (cabeceraConPago(order)) {
     throw new BadRequestError('No se puede dar cortesía en una orden ya pagada')
   }
   // D3 (Codex r1 #2, r2 #4): deciden los cobros registrados, no la cabecera (vales V7 la escriben en otra transacción; cuentas viejas

@@ -9,7 +9,7 @@ import prisma from '@/utils/prismaClient'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { addItemsToOrder, compItems, removeOrderItem, voidItems } from '@/services/tpv/order.tpv.service'
 import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
-import { removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
+import { removeServiceCharge, syncAutomaticServiceCharges } from '@/services/mobile/service-charge.mobile.service'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
@@ -51,6 +51,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await prisma.terminalPaymentRequest.deleteMany({ where: { venueId } })
   await prisma.orderServiceCharge.deleteMany({ where: { order: { venueId } } })
+  await prisma.serviceCharge.deleteMany({ where: { venueId } })
   await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.activityLog.deleteMany({ where: { venueId } })
   await prisma.orderAction.deleteMany({ where: { order: { venueId } } })
@@ -129,6 +130,12 @@ async function devolver(orderId: string, monto = 30, reabrir = true) {
       ...(reabrir ? { reopenedAmount: new Prisma.Decimal(monto) } : {}),
     } as Prisma.PaymentUncheckedCreateInput,
   })
+  // Como D19 (`saldoReabiertoAlReembolsar`): lo que se vuelve a deber baja lo pagado de la cabecera, que sigue PARTIAL.
+  if (reabrir)
+    await prisma.order.update({
+      where: { id: orderId },
+      data: { paidAmount: { decrement: monto }, remainingBalance: { increment: monto } },
+    })
 }
 
 async function foto(orderId: string) {
@@ -243,6 +250,93 @@ describe('D3 (Codex r1 #2): la cortesía del POS, el MCP y la cola leen los cobr
     expect((await foto(o.id)).renglones[0].cortesia).toBe(true)
   })
 
+  it('una cuenta vieja con el pago sólo en la cabecera (PARTIAL $70, sin cobros) sigue sin cortesía (Codex r3 #5)', async () => {
+    const o = await cuenta()
+    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(70) } })
+    const antes = await foto(o.id)
+    await expect(compOrderItem({ venueId, orderId: o.id, itemId: o.itemIds[0], reason: 'prueba', staffId })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'No se puede dar cortesía en una orden ya pagada',
+    })
+    expect(await foto(o.id)).toEqual(antes)
+  })
+
+  it('con el abono devuelto y reabierto, «Quitar» el cargo por servicio vuelve a dejar (Codex r3 #4)', async () => {
+    const o = await cuenta()
+    const cargo = await prisma.orderServiceCharge.create({
+      data: { orderId: o.id, name: 'Servicio', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), amount: new Prisma.Decimal(20) },
+    })
+    await abonar(o.id)
+    await devolver(o.id)
+    await removeServiceCharge(venueId, o.id, cargo.id, staffId)
+    expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(0)
+  })
+
+  describe('el cargo automático al bajar «Comensales» (Codex r2 #2, r3 #2)', () => {
+    async function cuentaConCargoAutomatico() {
+      const o = await cuenta()
+      const regla = await prisma.serviceCharge.create({
+        data: { venueId, name: 'Servicio 4+', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), autoApplyMinCovers: 4 },
+      })
+      await prisma.order.update({ where: { id: o.id }, data: { covers: 2 } })
+      const cargo = await prisma.orderServiceCharge.create({
+        data: {
+          orderId: o.id,
+          serviceChargeId: regla.id,
+          name: regla.name,
+          type: 'FIXED_AMOUNT',
+          value: new Prisma.Decimal(20),
+          amount: new Prisma.Decimal(20),
+          isAutomatic: true,
+        },
+      })
+      return { o, regla, cargo }
+    }
+    afterEach(() => prisma.serviceCharge.updateMany({ where: { venueId }, data: { active: false } }))
+
+    it('regresión: sin cobros, bajar de 4 comensales quita el cargo automático', async () => {
+      const { o, cargo } = await cuentaConCargoAutomatico()
+      await syncAutomaticServiceCharges(venueId, o.id)
+      expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(0)
+    })
+
+    it('con un cobro registrado que la cabecera aún no refleja, el cargo automático se queda', async () => {
+      const { o, cargo } = await cuentaConCargoAutomatico()
+      await prisma.payment.create({
+        data: {
+          venueId,
+          orderId: o.id,
+          amount: new Prisma.Decimal(110),
+          method: 'CASH',
+          status: 'COMPLETED',
+          feePercentage: new Prisma.Decimal(0),
+          feeAmount: new Prisma.Decimal(0),
+          netAmount: new Prisma.Decimal(110),
+        } as Prisma.PaymentUncheckedCreateInput,
+      })
+      expect(await syncAutomaticServiceCharges(venueId, o.id)).toBeNull()
+      expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(1)
+    })
+
+    it('con la terminal cobrando la cuenta, el cargo automático se queda', async () => {
+      const { o, cargo } = await cuentaConCargoAutomatico()
+      await prisma.terminalPaymentRequest.create({
+        data: {
+          requestId: randomUUID(),
+          venueId,
+          terminalId: `${fixture}-t-${randomUUID().slice(0, 8)}`,
+          orderId: o.id,
+          amountCents: 12000,
+          status: 'PENDING',
+          expiresAt: new Date(Date.now() + 60_000),
+          deliveryProvenance: { deliveries: [] },
+        },
+      })
+      expect(await syncAutomaticServiceCharges(venueId, o.id)).toBeNull()
+      expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(1)
+    })
+  })
+
   it('quitar el cargo por servicio con la terminal cobrando la cuenta se rechaza (Codex r2 #2)', async () => {
     const o = await cuenta()
     const cargo = await prisma.orderServiceCharge.create({
@@ -309,6 +403,18 @@ describe('D3: el carrito completo de la TPV (PATCH) con un abono', () => {
     await abonar(o.id)
     await expect(carrito(o, 2)).resolves.toBeDefined()
     expect((await foto(o.id)).renglones[0].cantidad).toBe(2)
+  })
+
+  it('si el precio bajó, subir de 2 a 3 pasa: lo cobrado conserva su precio y la pieza nueva va al de hoy (Codex r3 #3)', async () => {
+    const o = await cuentaConPanes()
+    await abonar(o.id, 30)
+    await prisma.product.update({ where: { id: panId }, data: { price: 30 } })
+    try {
+      await expect(carrito(o, 3)).resolves.toBeDefined()
+      expect((await foto(o.id)).total).toBe(130)
+    } finally {
+      await prisma.product.update({ where: { id: panId }, data: { price: 50 } })
+    }
   })
 
   it('si el precio bajó en el catálogo, reenviar el mismo carrito pasa y conserva lo cobrado (Codex r1 #3, r2 #1)', async () => {

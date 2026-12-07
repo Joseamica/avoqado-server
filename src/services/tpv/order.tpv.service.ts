@@ -2344,15 +2344,21 @@ export async function addItemsToOrder(
         /** Line total for qty units — weight-aware (weighted lines: qty is 1). */
         const lineTotalFor = (qty: number) =>
           new Prisma.Decimal(weightedBase != null ? weightedBase + modifierTotal * qty : (Number(product.price) + modifierTotal) * qty)
-        // D3 (Codex r2 #1): con un abono, un renglón que se reenvía igual (misma cantidad y peso) conserva su importe; cotizarlo con el
-        // precio de hoy dejaría la cuenta debajo de lo cobrado si el catálogo bajó. Sin abono, como siempre.
+        // D3 (Codex r2 #1, r3 #3): con un abono, lo que ya estaba en el renglón conserva su importe y sólo lo que se agrega va al precio
+        // de hoy; recotizar todo con un precio que bajó dejaría la cuenta debajo de lo cobrado o rechazaría un alta válida. Lo que baja
+        // la cantidad o el peso lo rechaza la guarda de abajo. Sin abono, como siempre (el cliente paga el precio de hoy).
         const totalDelRenglon = (
           existente: { quantity: number; total: Prisma.Decimal; weightQuantity: Prisma.Decimal | null },
           qty: number,
-        ) =>
-          conAbono && existente.quantity === qty && new Prisma.Decimal(existente.weightQuantity ?? 0).equals(weightKg ?? 0)
-            ? existente.total
-            : lineTotalFor(qty)
+        ) => {
+          const pesoAntes = new Prisma.Decimal(existente.weightQuantity ?? 0)
+          const peso = new Prisma.Decimal(weightKg ?? 0)
+          if (!conAbono || qty < existente.quantity || peso.lessThan(pesoAntes)) return lineTotalFor(qty)
+          if (qty === existente.quantity && peso.equals(pesoAntes)) return existente.total
+          if (weightedBase == null) return existente.total.plus(lineTotalFor(qty - existente.quantity))
+          // ponytail: en una pesada que sube con el precio rebajado, el kilo de más puede salir a precio viejo; nunca baja la cuenta.
+          return Prisma.Decimal.max(existente.total, lineTotalFor(qty))
+        }
 
         // ⭐ Idempotency: prefer externalId when provided
         const normalizedExternalId = normalizeExternalId(item.externalId)
