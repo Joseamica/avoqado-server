@@ -3,7 +3,7 @@ import { Prisma, OrderType, type PosSyncIntent } from '@prisma/client'
 import { z } from 'zod'
 import AppError, { BadRequestError, NotFoundError, ForbiddenError, ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
-import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
+import { isDeadlockError, withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { resolveUserRoleForVenue } from '@/middlewares/checkPermission.middleware'
 import { evaluatePermissionList } from '@/lib/permissions'
 import { SELECT_FILA_DE_ROL, filaConcede } from '@/lib/permisosDelRol'
@@ -557,6 +557,12 @@ function declaredRefs(m: HttpManifest): HttpEnvelope['affectedRefs'] {
 }
 
 class UnknownRefs extends Error {}
+/** Un rechazo que el dominio decidió y su transacción no alcanzó a guardar (Codex r9). */
+class RejectionNotStored extends Error {
+  constructor(readonly rejection: HttpRejection) {
+    super('REJECTION_NOT_STORED')
+  }
+}
 const rejectedEnvelope = (i: OperationInput, originalActorId: string | null, rejection: HttpRejection): HttpEnvelope =>
   serializeEnvelope(
     envelopeSchema.parse({
@@ -631,11 +637,9 @@ export function executeHttpOperation<A extends Action>(
     const i: OperationInput = { ...input, manifest: parseManifest(input.manifest) }
     const prior = await lookup(i)
     if (prior) return recovered(decode(prior, i, true))
-    let decided: HttpRejection | undefined // el rechazo que decidió el intento en curso (la red por traba repite el cuerpo)
     try {
       const settled = await withDeadlockRetry(
         async tx => {
-          decided = undefined
           await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${ORDER_LOCK_WAIT_BUDGET.timeout}ms`}, true)`
           const reservation = await tx.posSyncIntent.create({
             data: {
@@ -671,17 +675,23 @@ export function executeHttpOperation<A extends Action>(
           } catch (error) {
             const rejection = candidateRejection(error)
             if (!rejection) throw error
-            decided = rejection
-            await tx.$executeRaw`ROLLBACK TO SAVEPOINT http_op_dominio`
-            // EVERY terminal rejection, including a failed POST, must prove refs before commit.
-            // Domain BadRequest/NotFound may precede the charge lookup; they do not prove binding.
-            if ((await verifyReceiptRefs(tx, i)) === 'UNKNOWN') throw new UnknownRefs()
-            const rejected = rejectedEnvelope(i, i.actorId, rejection)
-            await tx.posSyncIntent.update({
-              where: { id: reservation.id },
-              data: { status: 'REJECTED', errorCode: rejection.code, resultJson: rejected as Prisma.InputJsonValue },
-            })
-            return { applied: false as const, envelope: rejected }
+            try {
+              await tx.$executeRaw`ROLLBACK TO SAVEPOINT http_op_dominio`
+              // EVERY terminal rejection, including a failed POST, must prove refs before commit.
+              // Domain BadRequest/NotFound may precede the charge lookup; they do not prove binding.
+              if ((await verifyReceiptRefs(tx, i)) === 'UNKNOWN') throw new UnknownRefs()
+              const rejected = rejectedEnvelope(i, i.actorId, rejection)
+              await tx.posSyncIntent.update({
+                where: { id: reservation.id },
+                data: { status: 'REJECTED', errorCode: rejection.code, resultJson: rejected as Prisma.InputJsonValue },
+              })
+              return { applied: false as const, envelope: rejected }
+            } catch (fault) {
+              // Codex r9: si cae DESPUÉS de decidir (p. ej. vence el plazo tras esperar el candado), el rechazo viaja en el error y se
+              // guarda en una transacción nueva. Codex r10: un bloqueo mutuo no, la red por traba repite el cuerpo y vuelve a decidir.
+              if (fault instanceof UnknownRefs || fault instanceof AppError || isDeadlockError(fault)) throw fault
+              throw new RejectionNotStored(rejection)
+            }
           }
           await tx.$executeRaw`RELEASE SAVEPOINT http_op_dominio`
           await tx.posSyncIntent.update({
@@ -706,10 +716,9 @@ export function executeHttpOperation<A extends Action>(
         const winner = await lookup(i)
         return winner ? recovered(decode(winner, i, true)) : retry()
       }
+      // Como antes del SAVEPOINT: una transacción nueva vuelve a probar sus referencias; si tampoco se puede, no se decidió nada.
+      if (error instanceof RejectionNotStored) return insertRejected(i, i.actorId, error.rejection)
       if (error instanceof AppError) throw error
-      // Codex r9: la transacción cayó DESPUÉS de decidir el rechazo (p. ej. venció su plazo tras esperar el candado). Como antes del
-      // SAVEPOINT, se guarda en una transacción nueva que vuelve a probar sus referencias; si tampoco se puede, no se decidió nada.
-      if (decided) return insertRejected(i, i.actorId, decided)
       return retry()
     }
   }).then(reply => completeCancellation(input, reply))

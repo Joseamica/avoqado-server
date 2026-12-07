@@ -480,3 +480,43 @@ describe('Ola 5 — huella y recibo del juez', () => {
     }
   })
 })
+
+// hz:6d7988af:D4 · Codex r10: el respaldo (un rechazo decidido se guarda en una transacción nueva si la única cae) no debe guardar el
+// rechazo de un intento que la red por traba iba a repetir. Si el reintento ni siquiera abre, no se decidió nada: RETRY.
+describe('D4 — el respaldo del rechazo y la red por traba', () => {
+  it('un bloqueo mutuo después de decidir y un reintento que no abre ⇒ RETRY, sin guardar el rechazo del intento abortado', async () => {
+    const { BadRequestError } = jest.requireActual('@/errors/AppError')
+    const posSyncIntentOriginal = (prismaMock as any).posSyncIntent
+    const deadlock = Object.assign(new Error('deadlock detected'), { code: '40P01' })
+    ;(prismaMock as any).posSyncIntent = {
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: 'reserva-1' }),
+      update: jest.fn().mockRejectedValue(deadlock),
+    }
+    prismaMock.$queryRaw.mockResolvedValue([] as any)
+    prismaMock.order.findFirst.mockResolvedValue({ id: 'order-1' } as any)
+    let llamada = 0
+    prismaMock.$transaction.mockImplementation((async (cb: any) => {
+      if (++llamada === 2) throw Object.assign(new Error('Unable to start a transaction in the given time.'), { code: 'P2028' })
+      return cb(prismaMock)
+    }) as any)
+    try {
+      const reply = await executeHttpOperation(
+        {
+          venueId: 'v1',
+          actorId: 'staff-1',
+          operation: { version: 1, id: ID, deviceId: DEVICE } as any,
+          manifest: { action: 'cancelOrder', refs: { orderId: 'order-1' }, payload: { reason: null } } as any,
+        },
+        (async () => {
+          throw new BadRequestError('No se puede modificar una orden ya pagada')
+        }) as any,
+      )
+      expect(reply).toEqual({ kind: 'RETRY', code: 'OPERATION_OUTCOME_PENDING' })
+      expect((prismaMock as any).posSyncIntent.create.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(0)
+    } finally {
+      ;(prismaMock as any).posSyncIntent = posSyncIntentOriginal
+      prismaMock.$transaction.mockImplementation(((cb: any) => cb(prismaMock)) as any)
+    }
+  })
+})
