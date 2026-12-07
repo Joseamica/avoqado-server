@@ -2222,6 +2222,8 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
       if (ahora?.status === 'CANCELLED') return res.json(respuestaDeYaCancelada(ahora))
       throw err
     }
+    // La canceló otro a la vez (el servicio contesta «listo» con lo que quedó): sin otro correo.
+    if (cancelled.yaEstabaCancelada) return res.json(respuestaDeYaCancelada(cancelled))
 
     // Fire the cancellation email best-effort. Customer already has the API
     // response confirming the cancel succeeded — a mail failure shouldn't

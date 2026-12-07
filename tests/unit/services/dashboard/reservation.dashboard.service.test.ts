@@ -2344,10 +2344,61 @@ describe('Reservation Dashboard Service', () => {
         await expect(cancelReservation(VENUE_ID, 'res-1', STAFF_ID)).rejects.toThrow(BadRequestError)
       })
 
-      it('should reject CANCELLED -> CANCELLED (already cancelled)', async () => {
-        prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ status: 'CANCELLED' }))
+      // hz:ea4f509b:D2 (Codex r5 #4, founder 7-dic «como D1»): RECEPCIÓN o el MCP repiten «Cancelar» tras perder la respuesta.
+      it('🔴 ya estaba cancelada (sin cambio de clase) → «listo» con lo que quedó, sin cancelar ni devolver otra vez', async () => {
+        const refund = jest.spyOn(creditPackPublicService, 'refundCreditsForReservation')
+        prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ status: 'CANCELLED', changedToReservationId: null }))
 
-        await expect(cancelReservation(VENUE_ID, 'res-1', STAFF_ID)).rejects.toThrow(BadRequestError)
+        const result = await cancelReservation(VENUE_ID, 'res-1', STAFF_ID)
+
+        expect(result).toMatchObject({ status: 'CANCELLED', creditsRefunded: 0, yaEstabaCancelada: true })
+        expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+        expect(refund).not.toHaveBeenCalled()
+      })
+
+      // Codex r5 #4: dos cancelaciones a la vez (o la repetida con la primera todavía en camino): la que pierde también es «listo».
+      it('🔴 pierde la carrera contra otra cancelación → «listo» con lo que quedó, sin devolver otra vez', async () => {
+        const refund = jest.spyOn(creditPackPublicService, 'refundCreditsForReservation')
+        prismaMock.reservation.findFirst
+          .mockResolvedValueOnce(createMockReservation({ status: 'CONFIRMED' }))
+          .mockResolvedValueOnce(createMockReservation({ status: 'CANCELLED', changedToReservationId: null }))
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 0 })
+
+        const result = await cancelReservation(VENUE_ID, 'res-1', STAFF_ID)
+
+        expect(result).toMatchObject({ status: 'CANCELLED', creditsRefunded: 0, yaEstabaCancelada: true })
+        expect(refund).not.toHaveBeenCalled()
+      })
+
+      // Codex r5 #2: el panel pierde la carrera contra un cambio de clase: 409 con la de hoy (la pantalla relee), no «Recarga».
+      it('🔴 pierde la carrera contra un cambio de clase → 409 RESERVATION_CHANGED con la de hoy', async () => {
+        prismaMock.reservation.findFirst
+          .mockResolvedValueOnce(createMockReservation({ id: 'res-1', status: 'CONFIRMED' }))
+          .mockResolvedValueOnce(createMockReservation({ id: 'res-1', status: 'CANCELLED', changedToReservationId: 'res-2' }))
+          .mockResolvedValueOnce({
+            id: 'res-2',
+            confirmationCode: 'RES-2',
+            status: 'CONFIRMED',
+            startsAt: new Date('2026-12-12T17:00:00Z'),
+            product: { name: 'Yoga' },
+            venue: { timezone: 'America/Mexico_City' },
+          } as any)
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 0 })
+        prismaMock.$queryRaw.mockResolvedValue([{ id: 'res-1' }, { id: 'res-2' }] as any)
+
+        const err = await cancelReservation(VENUE_ID, 'res-1', STAFF_ID).catch(e => e)
+
+        expect(err).toBeInstanceOf(ConflictError)
+        expect(err).toMatchObject({ code: 'RESERVATION_CHANGED', details: { reservationId: 'res-2', confirmationCode: 'RES-2' } })
+      })
+
+      it('pierde la carrera contra otro cambio (llegó) → sigue el error de siempre', async () => {
+        prismaMock.reservation.findFirst
+          .mockResolvedValueOnce(createMockReservation({ status: 'CONFIRMED' }))
+          .mockResolvedValueOnce(createMockReservation({ status: 'CHECKED_IN', changedToReservationId: null }))
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 0 })
+
+        await expect(cancelReservation(VENUE_ID, 'res-1', STAFF_ID)).rejects.toThrow('ya fue modificada por otro proceso')
       })
 
       // hz:ea4f509b:D2 (Codex r4 #1): el panel, el MCP o la página que todavía enseñan la reserva de antes de un cambio de clase.
@@ -4589,7 +4640,13 @@ describe('Reservation Dashboard Service', () => {
         await expect(confirmReservation(VENUE_ID, 'res-1', STAFF_ID)).rejects.toThrow(BadRequestError)
         await expect(completeReservation(VENUE_ID, 'res-1')).rejects.toThrow(BadRequestError)
         await expect(markNoShow(VENUE_ID, 'res-1', STAFF_ID)).rejects.toThrow(BadRequestError)
-        await expect(cancelReservation(VENUE_ID, 'res-1', STAFF_ID)).rejects.toThrow(BadRequestError)
+        // Cancelar una ya cancelada es «listo» sin tocar nada (hz:ea4f509b:D2, Codex r5 #4); las demás terminales sí rechazan.
+        if (terminal === 'CANCELLED') {
+          await expect(cancelReservation(VENUE_ID, 'res-1', STAFF_ID)).resolves.toMatchObject({ yaEstabaCancelada: true })
+          expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+        } else {
+          await expect(cancelReservation(VENUE_ID, 'res-1', STAFF_ID)).rejects.toThrow(BadRequestError)
+        }
       })
     }
   })

@@ -1667,7 +1667,20 @@ describe('ClassSession Dashboard Service', () => {
       expect(cancelReservationMock).not.toHaveBeenCalled()
     })
 
-    it.each(['CANCELLED', 'COMPLETED', 'NO_SHOW'])('should throw BadRequestError when reservation is %s', async status => {
+    // hz:ea4f509b:D2 (Codex r5 #2 y #4): una «×» repetida o con la lista vieja ya no dice «ya no puede ser cancelada»: va por cancelar,
+    // que contesta «listo» si ya estaba cancelada o 409 con la de hoy si se cambió de clase.
+    it('🔴 ya cancelada (repetida o lista vieja) → va por cancelar, que decide «listo» o 409', async () => {
+      const cancelada = makeReservation({ status: 'CANCELLED' })
+      prismaMock.reservation.findFirst.mockResolvedValue(cancelada)
+      cancelReservationMock.mockResolvedValue({ ...cancelada, yaEstabaCancelada: true } as any)
+
+      const result = await removeAttendee(VENUE_ID, SESSION_ID, RESERVATION_ID, STAFF_ID)
+
+      expect(cancelReservationMock).toHaveBeenCalledWith(VENUE_ID, RESERVATION_ID, STAFF_ID, 'Quitado de la clase por el negocio')
+      expect(result).toMatchObject({ status: 'CANCELLED', yaEstabaCancelada: true })
+    })
+
+    it.each(['COMPLETED', 'NO_SHOW'])('should throw BadRequestError when reservation is %s', async status => {
       prismaMock.reservation.findFirst.mockResolvedValue(makeReservation({ status }))
 
       await expect(removeAttendee(VENUE_ID, SESSION_ID, RESERVATION_ID, STAFF_ID)).rejects.toThrow(BadRequestError)

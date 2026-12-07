@@ -1346,34 +1346,50 @@ export async function cancelReservation(
     policyApplied: 'no-credits-used',
   }
   const creditPackService = await import('./creditPack.public.service')
-  const updated = await transitionReservation(
-    venueId,
-    reservationId,
-    'CANCELLED',
-    cancelledBy,
-    reason,
-    {
+  let updated: Awaited<ReturnType<typeof transitionReservation>>
+  try {
+    updated = await transitionReservation(
+      venueId,
+      reservationId,
+      'CANCELLED',
       cancelledBy,
-      cancellationReason: reason,
-    },
-    async (tx, cancelada) => {
-      const settings = await getReservationSettings(venueId, tx)
-      refundResult = await creditPackService.refundCreditsForReservation(
-        {
-          venueId,
-          reservationId: cancelada.id,
-          startsAt: cancelada.startsAt,
-          policy: {
-            creditRefundMode: settings.cancellation.creditRefundMode,
-            creditFreeRefundHoursBefore: settings.cancellation.creditFreeRefundHoursBefore,
-            creditLateRefundPercent: settings.cancellation.creditLateRefundPercent,
+      reason,
+      {
+        cancelledBy,
+        cancellationReason: reason,
+      },
+      async (tx, cancelada) => {
+        const settings = await getReservationSettings(venueId, tx)
+        refundResult = await creditPackService.refundCreditsForReservation(
+          {
+            venueId,
+            reservationId: cancelada.id,
+            startsAt: cancelada.startsAt,
+            policy: {
+              creditRefundMode: settings.cancellation.creditRefundMode,
+              creditFreeRefundHoursBefore: settings.cancellation.creditFreeRefundHoursBefore,
+              creditLateRefundPercent: settings.cancellation.creditLateRefundPercent,
+            },
+            reasonPrefix: cancelledBy === 'CUSTOMER' ? 'Customer cancellation' : 'Staff cancellation',
           },
-          reasonPrefix: cancelledBy === 'CUSTOMER' ? 'Customer cancellation' : 'Staff cancellation',
-        },
-        tx,
-      )
-    },
-  )
+          tx,
+        )
+      },
+    )
+  } catch (err) {
+    if ((err as { code?: string })?.code === 'RESERVATION_CHANGED') throw err
+    // hz:ea4f509b:D2 (Codex r5 #2 y #4, founder 7-dic «como D1»): repetir «Cancelar» tras perder la respuesta, o perder la carrera
+    // contra otra cancelación, es «listo» con lo que quedó: sin cancelar, devolver ni avisar otra vez. Si la perdió contra un cambio
+    // de clase, 409 con la de hoy para que la pantalla relea (antes: «ya fue modificada… Recarga»).
+    const ahora = await prisma.reservation
+      .findFirst({ where: { id: reservationId, venueId }, include: RESERVATION_INCLUDE })
+      .catch(() => null)
+    if (ahora?.changedToReservationId) throw await reservaCambiada(venueId, reservationId)
+    if (ahora?.status === 'CANCELLED') {
+      return Object.assign(ahora, { creditsRefunded: 0, policyApplied: 'already-cancelled', yaEstabaCancelada: true as const })
+    }
+    throw err
+  }
 
   // El depósito pasa por Stripe y no cabe en la transacción: la reserva YA se canceló, un fallo aquí no puede contestar que no.
   // Sólo el que ya estaba pagado AL CANCELAR (`updated` se leyó con la fila tomada): el que se cobra después lo devuelve completo,
@@ -1386,7 +1402,7 @@ export async function cancelReservation(
     }
   }
 
-  return Object.assign(updated, refundResult)
+  return Object.assign(updated, refundResult, { yaEstabaCancelada: false as const })
 }
 
 /** `sinRetener`: lo canceló el negocio, no la clienta (una clase entera), así que nunca se queda con su depósito. */

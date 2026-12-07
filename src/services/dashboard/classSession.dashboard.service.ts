@@ -898,7 +898,9 @@ export async function removeAttendee(venueId: string, sessionId: string, reserva
     where: { id: reservationId, venueId, classSessionId: sessionId },
   })
   if (!reservation) throw new NotFoundError('Asistente no encontrado en esta sesión')
-  if (['CANCELLED', 'COMPLETED', 'NO_SHOW'].includes(reservation.status)) {
+  // Ya cancelada (una «×» repetida o la lista vieja de antes de un cambio de clase) sigue por cancelar: contesta «listo» o 409 con la
+  // de hoy (hz:ea4f509b:D2, Codex r5 #2 y #4).
+  if (['COMPLETED', 'NO_SHOW'].includes(reservation.status)) {
     throw new BadRequestError('Esta reservación ya no puede ser cancelada')
   }
   if (reservation.status === 'CHECKED_IN') throw new BadRequestError('Ya llegó a la clase: no se puede quitar.')

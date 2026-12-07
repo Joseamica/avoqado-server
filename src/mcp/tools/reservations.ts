@@ -182,6 +182,16 @@ export function parseReservationDateTime(input: string, venueTz: string): Date |
   return Number.isNaN(d.getTime()) ? null : d
 }
 
+/** Cancelar una reserva que ya estaba cancelada (sin cambio de clase): «listo», nada que confirmar (hz:ea4f509b:D2). */
+function yaCancelada(confirmationCode: string) {
+  return {
+    ok: true,
+    alreadyCancelled: true,
+    confirmationCode,
+    message: `La reservación ${confirmationCode} ya estaba cancelada; no se canceló otra vez ni se devolvió nada.`,
+  }
+}
+
 export function registerReservationTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
 
@@ -582,9 +592,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       if (reservation.changedToReservationId) {
         return text(reservationToolError(await reservaCambiada(reservation.venueId, reservation.id)))
       }
-      if (reservation.status === 'CANCELLED') {
-        return text({ ok: false, error: 'Esa reservación ya está cancelada.' })
-      }
+      // hz:ea4f509b:D2 (Codex r5 #4, founder 7-dic «como D1»): repetir la cancelación tras perder la respuesta es «listo».
+      if (reservation.status === 'CANCELLED') return text(yaCancelada(confirmationCode))
       // Confirm-gate (M3): cancelling notifies the customer immediately and can release/forfeit their
       // deposit — hard to reverse once the notification goes out. Preview first.
       if (!confirm) {
@@ -597,6 +606,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       }
       try {
         const updated = await cancelReservation(reservation.venueId, reservation.id, 'SYSTEM', reason)
+        if (updated.yaEstabaCancelada) return text(yaCancelada(confirmationCode))
         await auditMcpWrite(scope, {
           action: 'RESERVATION_CANCELLED',
           entity: 'Reservation',

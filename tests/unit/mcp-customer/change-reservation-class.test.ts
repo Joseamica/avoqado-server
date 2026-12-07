@@ -160,6 +160,26 @@ describe('cancel_reservation de una reserva que se cambió de clase', () => {
     expect(mockCancel).not.toHaveBeenCalled()
   })
 
+  // Codex r5 #4 (founder 7-dic, «como D1»): repetir la cancelación tras perder la respuesta es «listo», no un error.
+  it('🔴 ya estaba cancelada (sin cambio) → ok con «ya estaba cancelada», sin cancelar otra vez', async () => {
+    mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CANCELLED', changedToReservationId: null })
+    for (const confirm of [undefined, true]) {
+      const r = await cancelar({ confirm })
+      expect(r).toMatchObject({ ok: true, alreadyCancelled: true })
+      expect(r.message).toContain('ya estaba cancelada')
+    }
+    expect(mockCancel).not.toHaveBeenCalled()
+    expect(mockAudit).not.toHaveBeenCalled()
+  })
+
+  it('🔴 la cancela otro mientras tanto (el servicio dice que ya estaba) → ok con «ya estaba cancelada», sin registrar otra', async () => {
+    mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CONFIRMED', changedToReservationId: null })
+    mockCancel.mockResolvedValue({ id: 'r1', confirmationCode: 'RES-1', status: 'CANCELLED', creditsRefunded: 0, yaEstabaCancelada: true })
+    const r = await cancelar({ confirm: true })
+    expect(r).toMatchObject({ ok: true, alreadyCancelled: true })
+    expect(mockAudit).not.toHaveBeenCalled()
+  })
+
   it('el error del servicio llega con su código', async () => {
     const { ConflictError } = jest.requireActual('@/errors/AppError')
     mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CONFIRMED', changedToReservationId: null })

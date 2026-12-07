@@ -250,11 +250,16 @@ describe('D10, D13 y D14 · lo que regresa al cancelar un lugar en una clase (in
     expect((await reserva(reservationId)).status).toBe('CANCELLED')
   })
 
-  it('🔴 quitarla otra vez no devuelve dos veces', async () => {
+  // hz:ea4f509b:D2 (Codex r5 #4): la «×» repetida (respuesta perdida) contesta «listo» con lo que quedó, sin devolver otra vez.
+  it('🔴 quitarla otra vez no devuelve dos veces y contesta «listo»', async () => {
     const { sessionId, reservationId, balanceId } = await inscrita(48)
     await removeAttendee(venueId!, sessionId, reservationId, staffId!)
 
-    await expect(removeAttendee(venueId!, sessionId, reservationId, staffId!)).rejects.toThrow('Esta reservación ya no puede ser cancelada')
+    await expect(removeAttendee(venueId!, sessionId, reservationId, staffId!)).resolves.toMatchObject({
+      status: 'CANCELLED',
+      creditsRefunded: 0,
+      yaEstabaCancelada: true,
+    })
 
     expect(await saldo(balanceId)).toBe(5)
     expect(await devoluciones(reservationId)).toBe(1)
@@ -268,7 +273,9 @@ describe('D10, D13 y D14 · lo que regresa al cancelar un lugar en una clase (in
       removeAttendee(venueId!, sessionId, reservationId, staffId!),
     ])
 
-    expect(resultados.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+    // La que pierde contesta «listo» con lo que quedó (hz:ea4f509b:D2, Codex r5 #4): sólo una cancela y devuelve.
+    const hechas = resultados.map(r => (r.status === 'fulfilled' ? r.value.yaEstabaCancelada : 'error'))
+    expect(hechas.sort()).toEqual([false, true])
     expect(await saldo(balanceId)).toBe(5)
     expect(await devoluciones(reservationId)).toBe(1)
   })

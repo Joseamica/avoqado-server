@@ -509,6 +509,25 @@ describe('reservation availability controller boundaries', () => {
       expect(res.json).not.toHaveBeenCalled()
       expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 409, code: 'RESERVATION_CHANGED', details: { confirmationCode: 'RES-2' } })
     })
+    // Codex r5 #4: el servicio ya contesta «listo» si la cancela otro a la vez; la página no manda un segundo correo.
+    it('🔴 el servicio dice que ya estaba cancelada → «Cancelada» sin otro correo', async () => {
+      const correo = jest.spyOn(emailService, 'sendReservationCancelledEmail')
+      jest.spyOn(reservationService, 'cancelReservation').mockResolvedValue({
+        confirmationCode: 'RES-1',
+        status: 'CANCELLED',
+        cancelledAt: new Date(),
+        depositStatus: null,
+        creditsRefunded: 0,
+        yaEstabaCancelada: true,
+      } as any)
+
+      const { res, next } = await cancelar({ ...viva, guestEmail: 'clienta@example.com', guestName: 'Clienta' })
+
+      expect(next).not.toHaveBeenCalled()
+      expect(correo).not.toHaveBeenCalled()
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-1', status: 'CANCELLED', creditsRefunded: 0 }))
+    })
+
     // Integración con hz:cf6cbc51:D1: si cancelar falla y al releer la reserva ya no es la que se intentó cancelar (RECEPCIÓN la cambió
     // de clase en ese momento), no es «Cancelada»: 409 con la vigente. La CLIENTA no debe creer que canceló cuando la nueva sigue activa.
     describe('cancelar falla porque RECEPCIÓN la cambió en ese momento', () => {
