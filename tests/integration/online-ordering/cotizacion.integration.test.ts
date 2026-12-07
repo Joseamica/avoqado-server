@@ -522,44 +522,55 @@ describe('D8 · en qué renglón del carrito cae el premio de producto gratis (c
     const { orderId } = await prisma.orderDiscount.findUniqueOrThrow({ where: { id: real.aplicados[0].orderDiscountId } })
     expect(PESOS((await prisma.orderDiscount.aggregate({ where: { orderId }, _sum: { amount: true } }))._sum.amount!)).toBe('159.00')
 
-    // Con el premio, ya no queda nada: la oferta dice 0 y el canje los rechaza (descartados al cotizar, rechazo en estricto).
+    // D1 (dirección A): con el premio el cupón ya no cuenta la hamburguesa regalada, así que quedan $12 y los 300 puntos ($3) caben.
     const otra = await escenaW2UJM()
     await prisma.customer.update({ where: { id: otra.e.clientaId }, data: { loyaltyPoints: 300 } })
-    const sinLugar = await cotizarConBeneficios(venueId, otra.carro, { customerId: otra.e.clientaId, eleccion: otra.eleccion })
+    const conLugar = await cotizarConBeneficios(venueId, otra.carro, { customerId: otra.e.clientaId, eleccion: otra.eleccion })
+    expect(conLugar.oferta!.puntos!.usables).toEqual({ puntos: 300, monto: 3 })
+
+    // Sin lugar (sólo la hamburguesa, que el premio regala entera): la oferta dice 0 y el canje los rechaza (descartados al cotizar,
+    // rechazo en estricto).
+    const sola = await escenaW2UJM()
+    await prisma.discount.update({ where: { id: sola.e.automaticoId }, data: { active: false } })
+    await prisma.customer.update({ where: { id: sola.e.clientaId }, data: { loyaltyPoints: 300 } })
+    const soloHamburguesa = [sola.carro[0]]
+    const soloPremio = { premioId: sola.e.premioId }
+    const sinLugar = await cotizarConBeneficios(venueId, soloHamburguesa, { customerId: sola.e.clientaId, eleccion: soloPremio })
     expect(sinLugar.oferta!.puntos!.usables).toEqual({ puntos: 0, monto: 0 })
-    const pidiendo = await cotizarConBeneficios(venueId, otra.carro, {
-      customerId: otra.e.clientaId,
-      eleccion: { ...otra.eleccion, puntos: 300 },
+    const pidiendo = await cotizarConBeneficios(venueId, soloHamburguesa, {
+      customerId: sola.e.clientaId,
+      eleccion: { ...soloPremio, puntos: 300 },
     })
     expect(pidiendo.descartados).toEqual(['PUNTOS'])
-    await expect(estrictoCon(otra.carro, otra.e.clientaId, { ...otra.eleccion, puntos: 300 })).rejects.toMatchObject({
+    await expect(estrictoCon(soloHamburguesa, sola.e.clientaId, { ...soloPremio, puntos: 300 })).rejects.toMatchObject({
       code: 'BENEFIT_UNAVAILABLE',
       details: { cual: 'PUNTOS' },
     })
   })
 
-  it('🔴 W7 A1 (folio W2UJM): $15 del motor + cupón 10 % + café gratis sobre $159 ⇒ 15 + 15.00 + 129 = $159 (hoy el cupón $15.90 y Σ $159.90), igual que el estricto', async () => {
+  it('🔴 D1 dirección A (folio W2UJM): $15 del motor + cupón 10 % + café gratis sobre $159 ⇒ el cupón no cuenta la hamburguesa regalada: 15 + 3.00 + 129, paga $12, igual que el estricto', async () => {
     const { e, carro, eleccion } = await escenaW2UJM()
-    // A mano: el motor deja $144; el cupón nace en 10 % de lo que queda ($14.40); P11 regala la hamburguesa entera ($129, cabe en
-    // $129.60). El recálculo del premio vuelve a derivar el cupón sobre la cuenta completa ($15.90): ahí sólo caben $15.00.
+    // A mano: el motor deja $144; el cupón nace en 10 % de lo que queda ($14.40); P11 regala la hamburguesa entera ($129). El
+    // recálculo del premio vuelve a derivar el cupón sobre lo que de verdad se cobra: sólo el americano ($30) ⇒ $3.00. Antes de A lo
+    // derivaba sobre la cuenta completa ($15.90) y W7 A1 lo topaba a $15.00 (Σ $159, la clienta pagaba $0).
     const q = await cotizarConBeneficios(venueId, carro, { customerId: e.clientaId, eleccion })
     expect(q.descartados).toEqual([])
-    expect(PESOS(q.totalConBeneficios!)).toBe('0.00')
+    expect(PESOS(q.totalConBeneficios!)).toBe('12.00')
     expect(montos(q.aplicados!)).toEqual([
       ['DESCUENTO', '15.00'],
-      ['CUPON', '15.00'],
+      ['CUPON', '3.00'],
       ['PREMIO', '129.00'],
     ])
 
     const real = await estrictoCon(carro, e.clientaId, eleccion)
-    expect(PESOS(real.total)).toBe('0.00')
+    expect(PESOS(real.total)).toBe('12.00')
     expect(montos(real.aplicados)).toEqual(montos(q.aplicados!))
     const { orderId } = await prisma.orderDiscount.findUniqueOrThrow({ where: { id: real.aplicados[0].orderDiscountId } })
     const cuenta = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { subtotal: true, discountAmount: true } })
     const filas = await prisma.orderDiscount.aggregate({ where: { orderId }, _sum: { amount: true } })
     expect(PESOS(cuenta.subtotal)).toBe('159.00')
-    expect(PESOS(cuenta.discountAmount)).toBe('159.00')
-    expect(PESOS(filas._sum.amount!)).toBe('159.00')
+    expect(PESOS(cuenta.discountAmount)).toBe('147.00')
+    expect(PESOS(filas._sum.amount!)).toBe('147.00')
   })
 })
 
