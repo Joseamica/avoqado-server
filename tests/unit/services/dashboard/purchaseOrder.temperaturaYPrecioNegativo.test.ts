@@ -128,7 +128,7 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     prismaMock.supplier.findFirst.mockResolvedValue({ id: SUPPLIER, name: 'Proveedor' })
-    prismaMock.rawMaterial.findUnique.mockResolvedValue({ id: RM })
+    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM })
     prismaMock.purchaseOrder.create.mockResolvedValue({
       id: 'po-1',
       orderNumber: 'PO-1',
@@ -267,6 +267,39 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
       next,
     )
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400, message: mensaje }))
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
+  // Codex t0b-r5 #2 (REGRESIÓN de r4): en develop « 12.50 » en texto se guardaba como $12.50; r4 lo rechazaba.
+  it('regresión: un precio y una cantidad en texto con espacios se leen como número y la orden se crea igual que en develop', async () => {
+    const next = jest.fn()
+    const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn() }
+    await createPurchaseOrderMovilHttp(
+      {
+        params: { venueId: VENUE },
+        authContext: { userId: 'clstaff000000000000000001' },
+        body: { supplierName: 'Proveedor', items: [{ productId: RM, orderedQuantity: ' 2 ', unitCost: ' 12.50 ', unit: 'KILOGRAM' }] },
+      } as any,
+      res,
+      next,
+    )
+    expect(next).not.toHaveBeenCalled()
+    const renglon = prismaMock.purchaseOrder.create.mock.calls[0][0].data.items.create[0]
+    expect(Number(renglon.unitPrice)).toBe(12.5)
+    expect(Number(renglon.quantityOrdered)).toBe(2)
+    expect(Number(renglon.total)).toBe(25)
+  })
+
+  // Codex t0b-r5 #4: el id de un insumo de OTRA sucursal se ligaba a la orden (y al recibir sumaba existencias allá).
+  it('un id que no es insumo ni producto de ESTA sucursal da 400 y no crea nada', async () => {
+    prismaMock.rawMaterial.findFirst.mockResolvedValue(null)
+    prismaMock.product.findFirst.mockResolvedValue(null)
+    await expect(crearMovil({})).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining('de esta sucursal'),
+    })
+    expect(prismaMock.rawMaterial.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: RM, venueId: VENUE } }))
+    expect(prismaMock.product.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: RM, venueId: VENUE } }))
     expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
   })
 })

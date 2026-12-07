@@ -186,12 +186,15 @@ export async function createPurchaseOrder(params: CreatePOParams) {
       let rmId = item.rawMaterialId
 
       // Check if the provided ID is a valid RawMaterial
+      // D41 · T0b (Codex t0b-r5 #4): sólo de ESTA sucursal. Antes un id de otra sucursal se ligaba a la orden y, al recibir,
+      // sumaba existencias allá. Si no es insumo ni producto de aquí, se queda sin destino y da el 400 de abajo.
       if (rmId) {
-        const existing = await prisma.rawMaterial.findUnique({ where: { id: rmId } })
+        const existing = await prisma.rawMaterial.findFirst({ where: { id: rmId, venueId }, select: { id: true } })
         if (!existing) {
+          rmId = undefined
           // It might be a Product ID — look up the product and find/create a RawMaterial
-          const product = await prisma.product.findUnique({
-            where: { id: rmId },
+          const product = await prisma.product.findFirst({
+            where: { id: item.rawMaterialId, venueId },
             select: { id: true, name: true, sku: true },
           })
           if (product) {

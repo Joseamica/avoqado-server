@@ -73,23 +73,25 @@ export const createPurchaseOrder = async (req: Request, res: Response, next: Nex
       // Prefer rawMaterialId if provided (legacy), else fall back to productId (Android)
       const rawMaterialId = item.rawMaterialId || item.productId
 
-      // Prefer explicit `quantity` if provided, else use `orderedQuantity` (Android)
-      const quantity = item.quantity ?? item.orderedQuantity ?? 1
+      // D41 · T0b: un texto se lee UNA vez, aquí («12.50» o « 12.50 » → 12.5), y lo de abajo recibe números; «» y lo que no es
+      // número no se vuelven $0 ni NaN, se rechazan (Codex t0b-r4 #2 y #3, r5 #2).
+      const comoNumero = (x: unknown) => (typeof x === 'string' && x.trim() !== '' ? Number(x) : x)
+      const cantidad = comoNumero(item.quantity ?? item.orderedQuantity) as number | undefined
+      const precio = comoNumero(item.unitPrice ?? item.unitCost) as number | undefined
 
       // Unit price in cents. Accept either:
       //   - `unitPrice` (integer cents, legacy/iOS)
       //   - `unitCost` (decimal dollars, Android) → convert to cents
-      // D41 · T0b: se revisa lo que llegó, ANTES de convertir: −$0.004 redondeado era $0 (Codex t0b-r1 #6) y «» se volvía $0 (r4 #2).
-      const motivo = motivoDeRenglonDeCompraInvalido({
-        unitPrice: item.unitPrice ?? item.unitCost,
-        quantity: item.quantity ?? item.orderedQuantity,
-      })
+      // Se revisa ANTES de redondear: −$0.004 en centavos era $0 (Codex t0b-r1 #6).
+      const motivo = motivoDeRenglonDeCompraInvalido({ unitPrice: precio, quantity: cantidad })
       if (motivo) throw new BadRequestError(motivo)
+      // Prefer explicit `quantity` if provided, else use `orderedQuantity` (Android)
+      const quantity = cantidad ?? 1
       let unitPrice = 0
       if (item.unitPrice != null) {
-        unitPrice = Number(item.unitPrice)
+        unitPrice = Number(precio)
       } else if (item.unitCost != null) {
-        unitPrice = Math.round(Number(item.unitCost) * 100)
+        unitPrice = Math.round(Number(precio) * 100)
       }
 
       return {
