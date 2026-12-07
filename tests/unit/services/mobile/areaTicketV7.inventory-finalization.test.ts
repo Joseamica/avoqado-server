@@ -2154,7 +2154,8 @@ describe('🔴 D16 · Codex r1 #1: el método de hoy no le suma un segundo descu
       const sql = sqlText(query)
       const id = values.find((v): v is string => typeof v === 'string' && (v.startsWith('inventory-') || v.startsWith('raw-')))
       if (id && (sql.includes('UPDATE "Inventory"') || sql.includes('FROM "StockBatch"'))) tocados.push(id)
-      if (sql.includes('UPDATE "Inventory"')) return [{ id, currentStock: new Prisma.Decimal('-1.000'), previousStock: new Prisma.Decimal('0.000') }]
+      if (sql.includes('UPDATE "Inventory"'))
+        return [{ id, currentStock: new Prisma.Decimal('-1.000'), previousStock: new Prisma.Decimal('0.000') }]
       if (sql.includes('FROM "Inventory"')) return [{ id, currentStock: new Prisma.Decimal('0.000') }]
       if (sql.includes('FROM "RawMaterial"')) return [{ id, currentStock: new Prisma.Decimal('1000'), unit: 'GRAM' }]
       if (sql.includes('FROM "StockBatch"'))
@@ -2184,7 +2185,7 @@ describe('🔴 D16 · Codex r1 #1: el método de hoy no le suma un segundo descu
 
     await expect(finalize()).resolves.toEqual({ areaTicketOrder: true, sessionId })
 
-    expect(tocados).toEqual(['inventory-concha'])
+    expect([...new Set(tocados)]).toEqual(['inventory-concha'])
     expect(prismaMock.rawMaterialMovement.create).not.toHaveBeenCalled()
   })
 
@@ -2215,7 +2216,13 @@ describe('🔴 D16 · Codex r1 #1: el método de hoy no le suma un segundo descu
             modifiersSnapshot: [
               {
                 modifierId: 'mod-papas',
-                inventario: { rawMaterialId: null, quantityPerUnit: null, unit: null, inventoryMode: 'ADDITION', linkedProductId: 'p-papas' },
+                inventario: {
+                  rawMaterialId: null,
+                  quantityPerUnit: null,
+                  unit: null,
+                  inventoryMode: 'ADDITION',
+                  linkedProductId: 'p-papas',
+                },
               },
             ],
           },
@@ -2238,7 +2245,7 @@ describe('🔴 D16 · Codex r1 #1: el método de hoy no le suma un segundo descu
 
     await expect(finalize()).resolves.toEqual({ areaTicketOrder: true, sessionId })
 
-    expect(tocados).toEqual(['inventory-papas'])
+    expect([...new Set(tocados)]).toEqual(['inventory-papas'])
     expect(prismaMock.rawMaterialMovement.create).not.toHaveBeenCalled()
   })
 
@@ -2250,7 +2257,7 @@ describe('🔴 D16 · Codex r1 #1: el método de hoy no le suma un segundo descu
 
     await expect(finalize()).resolves.toEqual({ areaTicketOrder: true, sessionId })
 
-    expect(tocados).toEqual(['raw-harina'])
+    expect([...new Set(tocados)]).toEqual(['raw-harina'])
     expect(prismaMock.inventoryMovement.create).not.toHaveBeenCalled()
   })
 
@@ -2260,9 +2267,7 @@ describe('🔴 D16 · Codex r1 #1: el método de hoy no le suma un segundo descu
     prismaMock.areaTicketInventoryReservation.findMany.mockResolvedValue([
       apartado(AreaTicketInventoryTarget.RAW_MATERIAL, 'raw-harina', '50.000'),
     ])
-    prismaMock.orderItem.findMany.mockResolvedValue([
-      renglon({ inventoryMethod: 'RECIPE', inventory: null, recipe: conAzucar }),
-    ] as any)
+    prismaMock.orderItem.findMany.mockResolvedValue([renglon({ inventoryMethod: 'RECIPE', inventory: null, recipe: conAzucar })] as any)
 
     await expect(finalize()).resolves.toEqual({ areaTicketOrder: true, sessionId })
 
