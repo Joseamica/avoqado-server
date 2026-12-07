@@ -4047,6 +4047,21 @@ describe('Reservation Dashboard Service', () => {
       expect(whatsappService.sendReservationRescheduleWhatsApp).not.toHaveBeenCalled()
     })
 
+    // Codex r5 #5: la respuesta se perdió y RECEPCIÓN ya marcó la llegada en la nueva; repetir el mismo cambio sigue siendo «listo».
+    it.each(['CHECKED_IN', 'COMPLETED'])('repetir el mismo cambio con la nueva ya %s → «listo», sin escribir', async status => {
+      const yaCambiada = makeClassReservation({
+        id: 'res-nueva',
+        classSessionId: 'new-session',
+        confirmationCode: 'RES-NUEVA1',
+        spotIds: ['1-1', '2-0'],
+        status,
+      })
+      preparar({ reserva: { status: 'CANCELLED', changedToReservationId: 'res-nueva' }, yaCambiada })
+
+      await expect(cambiar()).resolves.toMatchObject({ id: 'res-nueva' })
+      sinEscribir()
+    })
+
     // Codex r4 #2: la respuesta se perdió, RECEPCIÓN la cambió después a otra clase, y la página repite su cambio original.
     it('🔴 repetir un cambio cuando la nueva YA se cambió otra vez → 409 con la de hoy; no deshace el cambio posterior', async () => {
       const yaCambiada = makeClassReservation({
@@ -4375,6 +4390,13 @@ describe('Reservation Dashboard Service', () => {
       jest.spyOn(emailService, 'sendReservationRescheduledEmail').mockRejectedValue(new Error('resend caído'))
       await expect(cambiar()).resolves.toMatchObject({ id: 'res-nueva' })
       expect(whatsappService.sendReservationRescheduleWhatsApp).toHaveBeenCalled()
+    })
+
+    // Codex r5 #9: preparar el aviso (leer el negocio) falla DESPUÉS de guardar: el cambio ya está hecho, nunca un 500.
+    it('si falla leer el negocio para el aviso, el cambio sigue hecho y no sale error', async () => {
+      preparar()
+      prismaMock.venue.findUnique.mockRejectedValue(new Error('base caída'))
+      await expect(cambiar()).resolves.toMatchObject({ id: 'res-nueva' })
     })
 
     // Codex r4 #4: ¿repetir es el MISMO cambio? Los lugares tienen que ser exactamente los mismos (en cualquier orden).

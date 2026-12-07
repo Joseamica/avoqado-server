@@ -2762,7 +2762,8 @@ export async function rescheduleClassReservation(args: {
           where: { id: reservation.changedToReservationId },
           include: RESERVATION_INCLUDE,
         })
-        const viva = (yaHecha.status === 'CONFIRMED' || yaHecha.status === 'PENDING') && !yaHecha.changedToReservationId
+        // Codex r5 #5: «viva» incluye la nueva ya con su llegada (RECEPCIÓN la marcó antes del reenvío): sigue siendo el mismo cambio.
+        const viva = ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED'].includes(yaHecha.status) && !yaHecha.changedToReservationId
         if (viva && yaHecha.classSessionId === newClassSessionId && mismosLugares(args.newSpotIds, yaHecha.spotIds)) {
           return { nueva: yaHecha, vieja: reservation, repetido: true }
         }
@@ -3052,7 +3053,10 @@ export async function rescheduleClassReservation(args: {
     logger.info(
       `🔄 [CLASS CHANGE] ${vieja.confirmationCode} → ${nueva.confirmationCode} (${vieja.classSessionId} → ${newClassSessionId}) by=${rescheduledBy}`,
     )
-    await avisarCambioDeClase(venueId, vieja, nueva)
+    // Codex r5 #9: el cambio ya está guardado; preparar o mandar el aviso nunca lo convierte en error.
+    await avisarCambioDeClase(venueId, vieja, nueva).catch(err =>
+      logger.error(`[CLASS CHANGE] Change notice failed for ${nueva.confirmationCode}: ${(err as Error)?.message}`),
+    )
   }
   return Object.assign(nueva, { previousReservationId: vieja.id })
 }

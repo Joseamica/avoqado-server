@@ -2167,6 +2167,9 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
     // código de la de hoy) recibe 409 con la de hoy y no cancela la nueva.
     const vistaId = await reservationService.reservaVista(reservation, req.body?.expectedConfirmationCode)
     if (vistaId !== reservation.id) throw await reservationService.reservaCambiada(reservation.venueId, vistaId)
+    // Codex r5 #1: si la que vio quedó cancelada porque la CAMBIARON (carrera con recepción entre las dos lecturas), no es «cancelada»:
+    // 409 con la vigente, para que la página relea.
+    if (reservation.changedToReservationId) throw await reservationService.reservaCambiada(reservation.venueId, reservation.id)
     // Repetir la cancelación tras perder la respuesta: ya está cancelada; «listo», sin cancelar otra vez ni mandar otro correo.
     if (reservation.status === 'CANCELLED') {
       return res.json({

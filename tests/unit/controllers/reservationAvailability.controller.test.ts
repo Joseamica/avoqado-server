@@ -485,6 +485,30 @@ describe('reservation availability controller boundaries', () => {
       expect(correo).not.toHaveBeenCalled()
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-1', status: 'CANCELLED', cancelledAt }))
     })
+
+    it('🔴 Codex r5 #1: la que vio se canceló porque la CAMBIARON (carrera con recepción) → 409 con la vigente, nunca «cancelada»', async () => {
+      const cancel = jest.spyOn(reservationService, 'cancelReservation')
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'reservation-1' }, { id: 'reservation-2' }])
+      prismaMock.reservation.findFirst.mockResolvedValue({
+        id: 'reservation-2',
+        confirmationCode: 'RES-2',
+        status: 'CONFIRMED',
+        startsAt,
+        product: { name: 'Yoga' },
+        venue: { timezone: 'UTC' },
+      })
+
+      const { res, next } = await cancelar({
+        ...viva,
+        status: 'CANCELLED',
+        cancelledAt: new Date(),
+        changedToReservationId: 'reservation-2',
+      })
+
+      expect(cancel).not.toHaveBeenCalled()
+      expect(res.json).not.toHaveBeenCalled()
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 409, code: 'RESERVATION_CHANGED', details: { confirmationCode: 'RES-2' } })
+    })
   })
 
   // hz:ea4f509b:D2 — la liga vieja abre la vigente y dice de cuál vino (la página avisa «Tu reserva se cambió…»).

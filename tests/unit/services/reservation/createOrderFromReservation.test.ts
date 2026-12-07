@@ -81,6 +81,23 @@ describe('createOrderFromReservation staff prefill', () => {
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
 
+  // Codex r5 #8: la llegada se guardó y otra recepcionista tocó «Completar» antes de que se abriera la cuenta: el MISMO folio sí llegó,
+  // su cuenta tiene que nacer (antes del corte de r4 #3 también nacía). Un folio cambiado de clase (puntero a otra) nunca abre cuenta.
+  it('una reserva que llegó y ya se completó (mismo folio) sí abre su cuenta', async () => {
+    prismaMock.reservation.findFirst.mockResolvedValue({ ...reservation(null), status: 'COMPLETED' } as any)
+
+    await createOrderFromReservation(prismaMock, { reservationId: 'reservation-1', venueId: 'venue-1' })
+
+    expect(prismaMock.order.create).toHaveBeenCalled()
+  })
+
+  it('un folio cambiado de clase no abre cuenta aunque diga «Llegó»', async () => {
+    prismaMock.reservation.findFirst.mockResolvedValue({ ...reservation(null), changedToReservationId: 'reservation-2' } as any)
+
+    await expect(createOrderFromReservation(prismaMock, { reservationId: 'reservation-1', venueId: 'venue-1' })).resolves.toBeNull()
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+
   it('keeps the idempotent existing-order branch read-only', async () => {
     prismaMock.order.findFirst.mockResolvedValue({ id: 'order-existing' } as any)
 
