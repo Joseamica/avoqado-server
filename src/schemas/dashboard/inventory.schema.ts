@@ -441,6 +441,7 @@ const renglonOrdenDeCompra = z
     rawMaterialId: cuidLikeId().optional(),
     productId: cuidLikeId().optional(),
     quantityOrdered: z.number().positive(),
+    // D41 · T0b: la regla de °C/°F (sólo en los mismos grados que su insumo) la aplica el servicio, que conoce el insumo.
     unit: z.nativeEnum(Unit),
     unitPrice: costoQueSeGuarda('El precio unitario debe ser mayor a cero'),
     // Presentación de compra del insumo ("caja"). Si viene, `quantityOrdered`

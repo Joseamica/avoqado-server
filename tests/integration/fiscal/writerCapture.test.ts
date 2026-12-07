@@ -378,27 +378,10 @@ const CASES: Array<[string, Case]> = [
       because: 'no coincide con lo cobrado',
     },
   ],
-  [
-    'applyManualDiscount (discount engine, 10 % of the check)',
-    {
-      build: () => nativeOrder(),
-      run: o => applyManualDiscount(venueId, o.id, 'PERCENTAGE', 10, 'Manual', staffVenueId),
-      money: { subtotal: 150, discount: 15, charge: 0, tax: 0, total: 135, paid: 50, remaining: 85, paymentStatus: 'PARTIAL' },
-      // 🔴 B3a (spec §4.2, D7): cambia A PROPÓSITO. El 10 % ya no bloquea: consta en su reparto (1000 a Plato, 500 a Refresco).
-      // Sigue sin timbrar porque la venta está a medio pagar.
-      document: {
-        status: 'VALIDATION_FAILED',
-        montos: { subtotalCents: 11638, taxCents: 1862, totalCents: 13500 },
-        paidCents: 5000,
-        renglones: 2,
-        conceptos: [
-          ['Plato', ...CATEGORY_KEYS, 1, 10000, 1000, true],
-          ['Refresco', ...SECTOR_KEYS, 1, 5000, 500, true],
-        ],
-      },
-      because: 'no coincide con lo cobrado',
-    },
-  ],
+  // D1 «como Square» (hz:bfdfe409:D1): el caso «applyManualDiscount (discount engine, 10 % of the check)» salió de esta tabla. Una cuenta
+  // que se puede capturar ya tiene un pago, y con un pago ya no entra ningún descuento nuevo: la carrera captura ↔ descuento no puede
+  // pasar. Lo que queda (el escritor se rechaza bajo el candado y la captura no cambia) lo prueba «D1: descuento sobre una cuenta
+  // facturable», abajo; el reparto del 10 % en la factura, las pruebas B3a.
   [
     'applyPromotionToOrder (mobile combo)',
     {
@@ -674,9 +657,22 @@ describe('writer first: the capture waits and freezes the complete operation (mo
   })
 })
 
+describe('D1: descuento sobre una cuenta facturable (hz:bfdfe409:D1, «como Square»)', () => {
+  it('🔴 con el abono, el 10 % se rechaza bajo el candado: el dinero y la captura no cambian', async () => {
+    const o = await nativeOrder()
+    const antes = { money: await money(o.id), captura: canonical(await captureNow(o.id)) }
+    await expect(applyManualDiscount(venueId, o.id, 'PERCENTAGE', 10, 'Manual', staffVenueId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+    })
+    expect({ money: await money(o.id), captura: canonical(await captureNow(o.id)) }).toEqual(antes)
+  })
+})
+
 describe('B3a: promociones con los escritores reales (B2 → B3a)', () => {
   it('promoción + 10 % de la cuenta (B2 → B3a): cada renglón lleva lo que dice su reparto y la factura sale', async () => {
-    const o = await nativeOrder()
+    // D1 (hz:bfdfe409:D1): el descuento va ANTES de cobrar (con un abono ya no entra); se paga todo al final.
+    const o = await nativeOrder(0)
     await applyPromotionToOrder({ venueId, orderId: o.id, promotionId, instanceId: randomUUID(), selections, soldAt: new Date() })
     await applyManualDiscount(venueId, o.id, 'PERCENTAGE', 10, 'Manual', staffVenueId)
     expect(await money(o.id)).toMatchObject({ subtotal: 240, discount: 24, total: 216 })
@@ -700,7 +696,8 @@ describe('B3a: promociones con los escritores reales (B2 → B3a)', () => {
   })
 
   it('🔴 promoción → 10 % de la cuenta → cortesía de la terminal sobre la línea del combo → factura (B2 N1 + B3a)', async () => {
-    const o = await nativeOrder()
+    // D1 (hz:bfdfe409:D1): el descuento va ANTES de cobrar (con un abono ya no entra); se paga todo al final.
+    const o = await nativeOrder(0)
     await applyPromotionToOrder({ venueId, orderId: o.id, promotionId, instanceId: randomUUID(), selections, soldAt: new Date() })
     await applyManualDiscount(venueId, o.id, 'PERCENTAGE', 10, 'Manual', staffVenueId)
     const lineaDelCombo = await prisma.orderItem.findFirstOrThrow({
