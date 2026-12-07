@@ -3622,6 +3622,18 @@ export async function updateOrderDetails(
 const SOLO_DESCUENTOS_DE_ORDEN = 'Solo descuentos de orden aplican a la cuenta completa'
 
 /**
+ * hz:6d7988af:D3 y D5: ese descuento del catálogo ya REBAJA la cuenta (una fila con importe que no es sólo la marca de reporte de un
+ * cobro de vales V7). Se llama bajo el candado de la cuenta, dentro de la transacción del descuento.
+ */
+async function descuentoYaRebaja(tx: Prisma.TransactionClient, orderId: string, discountId: string): Promise<boolean> {
+  const conImporte = { orderId, discountId, amount: { gt: 0 } }
+  return (
+    (await tx.orderDiscount.count({ where: conImporte })) >
+    (await tx.orderDiscount.count({ where: { ...conImporte, reparto: { path: ['deValeV7'], equals: true } } }))
+  )
+}
+
+/**
  * TABLE_SERVICE — applies a catalog ORDER-scope discount to the open check
  * and recomputes totals (same recalc the comp path uses, so % discounts
  * re-derive consistently).
@@ -3668,6 +3680,11 @@ export async function applyOrderDiscountInTransaction(
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'descuentos')
   if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
+    // hz:6d7988af:D5 (founder, 7-dic, «B»): en la COLA, el reenvío de un descuento del catálogo que ya rebaja esta cuenta (la TPV lo
+    // aplicó en línea, se perdió la respuesta y luego entró un abono) es «ya está», no «ya pagada»: la cola lo contesta hecho (D3). Se
+    // decide aquí, bajo el mismo candado y en esta transacción, sin consulta aparte. En línea y para lo que no está, como siempre.
+    if (opciones.enLaCola && typeof discountId === 'string' && (await descuentoYaRebaja(tx, orderId, discountId)))
+      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
     throw new BadRequestError('No se puede descontar una orden ya pagada')
   }
 
@@ -3789,10 +3806,7 @@ export async function applyOrderDiscountInTransaction(
     // hz:6d7988af:D3: con su código, la cola contesta ACKED el reenvío de lo que ya entró (en línea sigue el 400). Codex r1 #2: sólo si la
     // fila de verdad rebaja; una de $0 (el recálculo la dejó sin nada que descontar) no cumple lo que pedía el toque: sigue el rechazo de
     // siempre, sin código. Contado igual que arriba (la fila marcada de vales V7 no cuenta).
-    const conImporte = { orderId, discountId, amount: { gt: 0 } }
-    const rebaja =
-      (await tx.orderDiscount.count({ where: conImporte })) >
-      (await tx.orderDiscount.count({ where: { ...conImporte, reparto: { path: ['deValeV7'], equals: true } } }))
+    const rebaja = await descuentoYaRebaja(tx, orderId, discountId)
     throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', rebaja ? DESCUENTO_YA_APLICADO : undefined)
   }
   if (fueraDeAlcance) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)

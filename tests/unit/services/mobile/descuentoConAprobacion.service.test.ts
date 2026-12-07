@@ -1163,3 +1163,68 @@ describe('D6 · B v2 (Codex B r2 #3): Mesas — el gerente que autorizó tiene q
     expect(cuenta.filas()).toEqual([expect.objectContaining({ authorizedById: 'sv-gerente' })])
   })
 })
+
+describe('hz:6d7988af:D5 (founder, 7-dic, «B») · el reenvío por la COLA de un descuento que ya rebaja una cuenta con abono o pagada', () => {
+  const MARCADA = { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, renglones: {}, deValeV7: true }
+  const contar = (db: ReturnType<typeof baseEnMemoria>) =>
+    prismaMock.orderDiscount.count.mockImplementation(async ({ where }: any) => {
+      const { reparto, amount, ...resto } = where
+      return db.descuentos.filter(
+        d =>
+          coincide(d, resto) &&
+          (!reparto || (reparto.path?.[0] === 'deValeV7' && d.reparto?.deValeV7 === reparto.equals)) &&
+          (amount === undefined || Number(d.amount) > amount.gt),
+      ).length
+    })
+  const cola = () => ({ enLaCola: true, horaDelToque: new Date() })
+  /** La TPV lo aplicó en línea (su ruta no revisa el abono), se perdió la respuesta y después la cuenta recibió un abono o se pagó. */
+  async function cuentaCon(estado: 'PARTIAL' | 'PAID', fila?: Fila) {
+    const db = baseEnMemoria()
+    contar(db)
+    const cuenta = await cuentaAbierta(db)
+    if (fila) db.descuentos.push({ orderId: cuenta.id, appliedToItemIds: [], reparto: null, ...fila })
+    Object.assign(db.ordenes().find(o => o.id === cuenta.id)!, { paymentStatus: estado, paidAmount: estado === 'PAID' ? 90 : 20 })
+    return cuenta
+  }
+
+  it.each([
+    ['con abono', 'PARTIAL', LIBRE],
+    ['pagada', 'PAID', LIBRE],
+    ['con abono, descuento por producto', 'PARTIAL', POR_PRODUCTO],
+  ] as const)(
+    '🔴 cuenta %s con el descuento ya rebajando: «ya aplicado» CON código (la cola lo contesta hecho), sin escribir',
+    async (_c, estado, id) => {
+      const cuenta = await cuentaCon(estado, { id: 'od-real', discountId: id, amount: 10 })
+
+      await expect(applyOrderDiscount(VENUE, cuenta.id, id, 'sesion-1', false, undefined, {}, cola())).rejects.toMatchObject({
+        message: 'Ese descuento ya está aplicado a la cuenta',
+        code: 'DESCUENTO_YA_APLICADO',
+        statusCode: 400,
+      })
+      expect(cuenta.filas()).toHaveLength(1)
+    },
+  )
+
+  it.each([
+    ['no está', undefined],
+    ['sólo está la marca de un cobro de vales V7', { id: 'od-vale', discountId: LIBRE, amount: 15, reparto: MARCADA }],
+    ['su fila quedó en $0 (no rebaja nada)', { id: 'od-cero', discountId: LIBRE, amount: 0 }],
+  ] as const)('control: cuenta con abono en la que el descuento %s: sigue «ya pagada» SIN código', async (_c, fila) => {
+    const cuenta = await cuentaCon('PARTIAL', fila)
+
+    const error = await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, cola()).catch(e => e)
+
+    expect(error).toMatchObject({ message: 'No se puede descontar una orden ya pagada', statusCode: 400 })
+    expect(error.code).toBeUndefined()
+    expect(cuenta.filas()).toHaveLength(fila ? 1 : 0)
+  })
+
+  it('regresión: EN LÍNEA (sin la cola), la cuenta con abono sigue con «ya pagada» aunque el descuento ya esté', async () => {
+    const cuenta = await cuentaCon('PARTIAL', { id: 'od-real', discountId: LIBRE, amount: 10 })
+
+    const error = await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1').catch(e => e)
+
+    expect(error).toMatchObject({ message: 'No se puede descontar una orden ya pagada', statusCode: 400 })
+    expect(error.code).toBeUndefined()
+  })
+})
