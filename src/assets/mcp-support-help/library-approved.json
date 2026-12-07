@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-07T20:59:45.287Z",
-  "approvedHash": "9b48773323b152b3f47b977e27dc452f1577d1cc3801b093032b7e7d4b186b05",
+  "approvedAt": "2026-12-07T22:05:14.208Z",
+  "approvedHash": "724fa4a305e4c15be084f6c57bafd560e8ef7525eda876102c2106a5fa191c74",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "9f6d69240cfbd81c0b171d32d7582119fbf8f3bf7824481dec2863625812810a",
+      "sha256": "34d4f74966132f163a0051681f727d55174b4c6823584ad2c42832fa8cfb6d66",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1514,7 +1514,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "7f15e8ae6fe6fbfa6c13f1440d9214b279c37b0a0ec86da90d3b674326d5f13f",
+      "sha256": "65705254f8414046e3c383cfdfd2f660f9e1649a229472dc171122ddcc5b0ddd",
       "requiredPermissions": [
         "discounts:apply"
       ]
