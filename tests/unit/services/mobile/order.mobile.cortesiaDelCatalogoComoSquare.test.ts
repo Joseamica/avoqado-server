@@ -285,20 +285,20 @@ describe('D13-B · cortesía del catálogo CON tope = descuento de lo que queda,
   })
 })
 
-describe('🔴 Codex r7 #1: la cola no da por hecha una cortesía sin tope que no regaló', () => {
-  // Una fila VIEJA del mismo descuento (la dejó un servidor anterior a D13-B: rebajaba su `value` como pesos) no cumple «regala la
-  // cuenta». Si la cuenta todavía debe algo de sus platillos, el reenvío no es «ya está»: rechazo sin código ⇒ REJECTED visible.
+describe('🔴 Codex r8 #1 (deshace r7 #1): una fila positiva del mismo descuento es «ya está» en la cola', () => {
+  // La TPV guarda una cortesía sin tope por producto (o sin un combo de promoción) como fila PARCIAL: su reenvío por la cola es el
+  // mismo toque y no debe ir a revisión. Límite aceptado: una fila de otro toque también lo da por hecho (se cierra con un recibo).
   const filaVieja = (tx: any, amount: number) => {
     tx.orderDiscount.findFirst.mockResolvedValue({ id: 'od-viejo', amount: new Prisma.Decimal(amount), reparto: null })
     tx.orderDiscount.count.mockImplementation(async ({ where }: any) => (where.reparto ? 0 : 1))
   }
 
-  it('🔴 sin tope, con una fila vieja de $100 y la cuenta debiendo $400 ⇒ 400 SIN código, ni regala ni gasta uso', async () => {
+  it('🔴 sin tope, con su fila parcial de $100 y la cuenta debiendo $400 ⇒ DESCUENTO_YA_APLICADO, ni regala ni gasta otro uso', async () => {
     const { tx } = cuenta(catalogo(), { subtotal: 500, discountAmount: 100 })
     filaVieja(tx, 100)
     const e: any = await aplicar(tx, { opciones: { enLaCola: true } }).catch(x => x)
     expect(e).toMatchObject({ statusCode: 400, message: 'Ese descuento ya está aplicado a la cuenta' })
-    expect(e.code).not.toBe(DESCUENTO_YA_APLICADO)
+    expect(e.code).toBe(DESCUENTO_YA_APLICADO)
     expect(regalarCuenta).not.toHaveBeenCalled()
     expect(apartar).not.toHaveBeenCalled()
   })
