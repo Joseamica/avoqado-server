@@ -596,6 +596,14 @@ export const updateReservationSettingsBodySchema = z
 
 // ---- Public Booking ----
 
+/** hz:cf6cbc51:D1: lo que la página manda para saber cuánto paga la cita hoy y en la cita. */
+export const publicQuoteAppointmentBodySchema = z.object({
+  productId: bookedProductIdWireSchema.optional(),
+  productIds: bookedProductIdsWireSchema.optional(),
+  partySize: z.number().int().min(1).max(100).optional(),
+  modifierSelections: reservationModifierSelectionsSchema.optional(),
+})
+
 export const publicCreateReservationBodySchema = rejectBodyCustomerId(
   z
     .object({
@@ -630,6 +638,13 @@ export const publicCreateReservationBodySchema = rejectBodyCustomerId(
       // the server default instead of failing an otherwise valid reservation.
       successUrl: z.string().max(2048).optional(),
       cancelUrl: z.string().max(2048).optional(),
+      // hz:cf6cbc51:D1: el «A pagar hoy» que la clienta vio; si el SERVIDOR ya calcula otro, 409 APPOINTMENT_AMOUNT_CHANGED.
+      aPagarHoyEsperado: z.number({ invalid_type_error: 'aPagarHoyEsperado debe ser un número' }).min(0).max(10_000_000).optional(),
+      // r4 #9: sin tope: un grupo grande puede deber más de $10 millones en el local y la cotización ya lo devolvió así.
+      aPagarEnLaCitaEsperado: z.number({ invalid_type_error: 'aPagarEnLaCitaEsperado debe ser un número' }).min(0).optional(),
+      // Compatibilidad de D1 (r1 #1): la página nueva cobra por servicio aunque no haya podido cotizar. Sin esta marca ni los
+      // importes, es una página publicada antes de D1 y el prepago sigue la regla de antes (sólo el primer servicio).
+      cobroPorServicio: z.literal(true, { invalid_type_error: 'cobroPorServicio sólo puede ser true' }).optional(),
     })
     .superRefine((data, ctx) => {
       if (data.duration !== undefined && data.windowSemantics !== 'base' && data.duration < 5) {

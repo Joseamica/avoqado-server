@@ -1172,6 +1172,27 @@ describe('sync.mobile.service processIntents', () => {
     expect(acks[0]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-10', version: 4 } })
   })
 
+  it('🔴 hz:6d7988af:D3: APPLY_DISCOUNT de un descuento que YA está en la cuenta (el POST entró y se perdió la respuesta) → ACKED, sin franja', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 5 })
+    ;(orderMobileService.applyOrderDiscount as jest.Mock).mockRejectedValueOnce(
+      new BadRequestError('Ese descuento ya está aplicado a la cuenta', 'DESCUENTO_YA_APLICADO'),
+    )
+    const acks = await processIntents(
+      baseParams([{ id: 'i12-d3', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }]),
+    )
+    expect(acks[0]).toEqual({ id: 'i12-d3', status: 'ACKED', result: { orderId: 'order-10', version: 5 } })
+  })
+
+  it('hz:6d7988af:D3 (control): cualquier otro 400 del descuento de la cola sigue REJECTED', async () => {
+    ;(orderMobileService.applyOrderDiscount as jest.Mock).mockRejectedValueOnce(
+      new BadRequestError('No se puede descontar una orden ya pagada'),
+    )
+    const acks = await processIntents(
+      baseParams([{ id: 'i12-d3b', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }]),
+    )
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', message: 'No se puede descontar una orden ya pagada' })
+  })
+
   it('7133e3: APPLY_DISCOUNT con `manual` delega el descuento manual con SU llave, el motivo y la marca de la cola', async () => {
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 5 })
     const llave = '6f1c2a3b-4d5e-4f60-8a71-9b0c1d2e3f40'

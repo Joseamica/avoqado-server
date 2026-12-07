@@ -20,6 +20,8 @@ beforeEach(() => {
   prismaMock.stampCard.update.mockResolvedValue({ stampsEarned: 1, stampsRequired: 10 } as any)
   // Ya hay un sello HOY: una consulta al día equivocado lo rechaza.
   prismaMock.stampEvent.count.mockImplementation(async (args: any) => (args.where.createdAt.gte <= ayer ? 0 : 1))
+  // Fase 3 de sellos (S2): el tope cuenta también las llegadas (`visitasDelDia`); aquí no hay ninguna.
+  prismaMock.stampEvent.groupBy.mockResolvedValue([])
 })
 afterEach(() => jest.useRealTimers())
 

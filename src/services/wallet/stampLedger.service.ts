@@ -1,4 +1,12 @@
-import { LoyaltyConfig, LoyaltyTransactionType, Prisma, StampEventType, StampRewardStatus } from '@prisma/client'
+import {
+  LoyaltyConfig,
+  LoyaltyTransactionType,
+  OrderStatus,
+  PaymentStatus,
+  Prisma,
+  StampEventType,
+  StampRewardStatus,
+} from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
 import { venueStartOfDay, venueEndOfDay } from '../../utils/datetime'
@@ -17,7 +25,7 @@ import type { ParteDelPremio } from './partesDelPremio'
  * defecto de Prisma un intento que la esperara más se vencía y el sello quedaba para otro día. No se importa de allá porque
  * aquel módulo importa éste.
  */
-const PRESUPUESTO_DEL_SELLO = { maxWait: 10_000, timeout: 15_000 } as const
+export const PRESUPUESTO_DEL_SELLO = { maxWait: 10_000, timeout: 15_000 } as const
 import { notifyCustomerPassUpdated } from './notifyPassUpdated.service'
 import { encolarAvisoDeTarjetaEnTx } from './walletPassOutbox.service'
 import { sendFirstStampEmailIfDue } from './firstStampEmail.service'
@@ -64,7 +72,7 @@ export type GrantStampReason =
 const efectosEnVuelo = new Set<Promise<void>>()
 const efectosTerminados = { avisosAlPase: 0, tarjetasAvisadas: 0, avisosFallidos: 0, correosDePrimerSello: 0 }
 
-function enSegundoPlano(tipo: 'aviso' | 'correo', trabajo: unknown): void {
+function enSegundoPlano(tipo: 'aviso' | 'correo', trabajo: unknown): Promise<void> {
   const p: Promise<void> = Promise.resolve(trabajo).then(
     resultado => {
       if (tipo === 'correo') {
@@ -83,6 +91,7 @@ function enSegundoPlano(tipo: 'aviso' | 'correo', trabajo: unknown): void {
   )
   efectosEnVuelo.add(p)
   void p.finally(() => efectosEnVuelo.delete(p))
+  return p
 }
 
 export interface ResumenDeEfectosDeSellos {
@@ -191,18 +200,22 @@ const UNICA_REVERSA_DE_LA_ORDEN = 'StampEvent_venueId_orderId_part_reversal_uniq
  */
 const TOPE_DE_PARTES = 11
 
+/** Las columnas de los dos índices de la venta (EARN y REVERSAL): `(venueId, orderId, part)`. */
+const COLUMNAS_DEL_UNICO_DE_LA_ORDEN = ['venueId', 'orderId', 'part'] as const
+
 /**
- * ¿Este P2002 es el índice `indice` de ESTA orden, y no el premio ni la cartilla siguiente? (auditoría A #3, 14-oct-2026)
+ * ¿Este P2002 es el índice `indice` de ESTE asiento, y no el premio ni la cartilla siguiente? (auditoría A #3, 14-oct-2026)
  *
  * Antes cualquier P2002 se leía como «ya estaba sellado». Si el choque era del premio (`StampReward.stampCardId`) o de la
  * cartilla siguiente (`StampCard[customerId, venueId, cycle]`), la transacción se revertía y el sello de una venta DISTINTA se
  * perdía en silencio. Se aceptan las formas que `esChoqueDelUnico` (turnoDeCaja.ts) midió contra Postgres: el nombre del índice
- * en `meta.constraint` / `meta.target` (suelto o en un arreglo de uno), o la lista EXACTA de columnas `['venueId','orderId','part']`
- * del modelo StampEvent. Los dos índices tienen esas columnas, pero cada transacción inserta un solo tipo (el sello sólo EARN,
- * la reversa sólo REVERSAL), así que las columnas señalan al índice de quien pregunta.
+ * en `meta.constraint` / `meta.target` (suelto o en un arreglo de uno), o la lista EXACTA de `columnas` del modelo StampEvent
+ * (`['venueId','orderId','part']` para la venta; la llegada de la fase 3 pasa las suyas). Los dos índices de un asiento tienen
+ * esas columnas, pero cada transacción inserta un solo tipo (el sello sólo EARN, la reversa sólo REVERSAL), así que las columnas
+ * señalan al índice de quien pregunta.
  * Sin descriptor no se adivina: se relanza (`earnPoints` lo difiere y el reconciliador reintenta).
  */
-function esChoqueDelUnicoDeLaOrden(error: unknown, indice: string): boolean {
+export function esChoqueDelUnico(error: unknown, indice: string, columnas: readonly string[]): boolean {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false
   const meta = error.meta as { modelName?: unknown; target?: unknown; constraint?: unknown } | undefined
   const descriptor = meta?.constraint ?? meta?.target
@@ -211,10 +224,9 @@ function esChoqueDelUnicoDeLaOrden(error: unknown, indice: string): boolean {
   return (
     (meta?.modelName === undefined || meta.modelName === 'StampEvent') &&
     Array.isArray(descriptor) &&
-    descriptor.length === 3 &&
-    descriptor[0] === 'venueId' &&
-    descriptor[1] === 'orderId' &&
-    descriptor[2] === 'part'
+    columnas.length > 0 &&
+    descriptor.length === columnas.length &&
+    columnas.every((columna, i) => descriptor[i] === columna)
   )
 }
 
@@ -382,6 +394,285 @@ async function abrirCartilla(tx: TxConReintento, venueId: string, customerId: st
   })
 }
 
+/**
+ * Tarjeta de sellos, fase 3 (hz:ca384958:D4): de qué viene un asiento del libro. La VENTA (`orderId`) o la LLEGADA a una clase o
+ * cita pagada con paquete (`reservationId`), nunca las dos: cada una tiene sus índices únicos por parte.
+ */
+export type AsientoDeSello = { orderId: string; reservationId?: never } | { reservationId: string; orderId?: never }
+
+const textoDelAsiento = (asiento: AsientoDeSello) =>
+  asiento.orderId ? `la venta ${asiento.orderId}` : `la llegada ${asiento.reservationId}`
+
+/**
+ * Visitas de la clienta en el día del NEGOCIO de `ref`: la parte 0 de cada venta + cada reserva con sello de llegada, UNA vez
+ * (deshacer y volver a marcar la llegada deja varios EARN de la misma reserva). Se cuentan hasta `hasta` (el tope): devuelve
+ * min(visitas, hasta), y todos los que la llaman sólo comparan `>= tope`.
+ *
+ * 🔴 Con filtros de Prisma, sin SQL crudo (r3 #2: un `Date` crudo en `$queryRaw` se compara con la zona de la sesión de Postgres),
+ * y sin `distinct` (r4 #1: Prisma lo resuelve en memoria y el tope del día no tiene máximo): `groupBy` agrupa en Postgres y `take`
+ * corta en cuanto alcanza el tope. Para ventas da el mismo número que antes de la fase 3 (todos sus EARN tienen `reservationId`
+ * null), y un EARN cuya venta se borró (`orderId` en null por `onDelete: SetNull`) sigue contando, como siempre.
+ */
+export async function visitasDelDia(
+  db: Prisma.TransactionClient,
+  a: { venueId: string; customerId: string; tz: string; ref: Date; hasta: number; sinReservaId?: string },
+): Promise<number> {
+  const { venueId, customerId, tz, ref, hasta, sinReservaId } = a
+  const base = {
+    venueId,
+    type: StampEventType.EARN,
+    stampCard: { customerId },
+    createdAt: { gte: venueStartOfDay(tz, ref), lte: venueEndOfDay(tz, ref) },
+  }
+  const ventas = await db.stampEvent.count({ where: { ...base, part: 0, reservationId: null } })
+  if (ventas >= hasta) return hasta
+  const llegadas = await db.stampEvent.groupBy({
+    by: ['reservationId'],
+    where: {
+      ...base,
+      AND: [{ reservationId: { not: null } }, ...(sinReservaId ? [{ NOT: { reservationId: sinReservaId } }] : [])],
+    },
+    orderBy: { reservationId: 'asc' },
+    // Sólo hace falta saber si alcanza el tope.
+    take: hasta - ventas,
+  })
+  return ventas + llegadas.length
+}
+
+/**
+ * Asienta `sellos` sellos de UN asiento (una venta o una llegada), DENTRO del candado del cliente que ya tiene quien llama.
+ *
+ * Los sellos se reparten en PARTES, una por cartilla que tocan (regla 10 de las promos): cada parte llena la abierta más vieja hasta
+ * su meta; si la completa, nace su premio y la siguiente parte va a la abierta que siga. Sin promo es UNA parte de 1 sello: lo de
+ * siempre. El índice único (asiento, parte) garantiza que ninguna parte se sella dos veces; todas nacen en esta transacción.
+ *
+ * Las partes empiezan en `parteInicial` (una venta: 0; una llegada que se vuelve a marcar sigue después de sus partes anteriores),
+ * y el tope de partes se cuenta desde ahí (r3 #7). 🔴 No encola el aviso de la tarjeta: lo hace quien llama (la guardia de Wallet
+ * lo exige en esas funciones, r4 #8).
+ */
+export async function asentarSellosEnTx(
+  tx: TxConReintento,
+  a: {
+    venueId: string
+    customerId: string
+    sellos: number
+    asiento: AsientoDeSello
+    parteInicial: number
+    soldAt: Date
+    config: StampConfigView
+    promotionId?: string
+    createdById?: string
+    terminalId?: string
+    reason?: string
+  },
+): Promise<{ primera: { cardId: string; ganados: number; meta: number; completed: boolean }; ultimaCardId: string; rewardIds: string[] }> {
+  const { venueId, customerId, asiento, parteInicial, config } = a
+  if (!(a.sellos >= 1)) throw new Error(`Sello: ${textoDelAsiento(asiento)} pide ${a.sellos} sellos`)
+  let restante = a.sellos
+  let primera: { cardId: string; ganados: number; meta: number; completed: boolean } | undefined
+  let ultimaCardId = ''
+  const rewardIds: string[] = []
+  for (let part = parteInicial; restante > 0; part++) {
+    if (part - parteInicial >= TOPE_DE_PARTES)
+      throw new Error(`Sello con promo: ${textoDelAsiento(asiento)} pide más de ${TOPE_DE_PARTES} partes`)
+
+    // La cartilla en curso, o una nueva — también DENTRO del candado. `stampsRequired` se COPIA aquí y queda congelado: si
+    // el negocio cambia la regla mañana, quien ya empezó conserva la suya.
+    // 🔴 La abierta MÁS VIEJA (D2): una devolución puede reabrir una cartilla llena cuando ya existe la siguiente; se termina
+    // primero la reabierta. Con una sola abierta (lo normal) es la misma de siempre.
+    let card = await tx.stampCard.findFirst({
+      where: { venueId, customerId, completedAt: null },
+      orderBy: { cycle: 'asc' },
+    })
+    if (!card) card = await abrirCartilla(tx, venueId, customerId, config.stampsRequired)
+
+    // Hasta la meta de ESTA cartilla. Una abierta que ya estuviera en su meta (no debería) recibe 1 y se completa, como antes.
+    const faltan = card.stampsRequired - card.stampsEarned
+    const quantity = Math.min(restante, faltan > 0 ? faltan : 1)
+    await tx.stampEvent.create({
+      data: {
+        stampCardId: card.id,
+        venueId,
+        ...asiento,
+        type: StampEventType.EARN,
+        part,
+        quantity,
+        promotionId: a.promotionId,
+        createdById: a.createdById,
+        terminalId: a.terminalId,
+        reason: a.reason,
+        createdAt: a.soldAt,
+      },
+    })
+    // El contador se mueve en la MISMA transacción que su evento: si viven
+    // separados, un fallo a medias deja el cache mintiendo sobre el libro.
+    const actualizada = await tx.stampCard.update({
+      where: { id: card.id },
+      data: { stampsEarned: { increment: quantity } },
+      select: { stampsEarned: true, stampsRequired: true },
+    })
+    restante -= quantity
+    ultimaCardId = card.id
+
+    const ganados = actualizada.stampsEarned
+    const meta = actualizada.stampsRequired ?? card.stampsRequired
+    // ── La cartilla se llenó ────────────────────────────────────────────────
+    const completed = ganados >= meta
+    if (completed) rewardIds.push((await completarCartilla(tx, card, config, venueId, customerId)).rewardId)
+    primera ??= { cardId: card.id, ganados, meta, completed }
+  }
+  return { primera: primera!, ultimaCardId, rewardIds }
+}
+
+/** Una cuenta que todavía se puede cobrar: sin pagar o pagada en parte, y ni cancelada ni borrada. */
+const CUENTA_POR_COBRAR: readonly PaymentStatus[] = [PaymentStatus.PENDING, PaymentStatus.PARTIAL]
+const CUENTA_ANULADA: readonly OrderStatus[] = [OrderStatus.CANCELLED, OrderStatus.DELETED]
+/** El freno de deshacer la llegada (r3 #1); el código es el de «no se puede deshacer la llegada» de `checkIn.service.ts`. */
+const FRENO_PREMIO_EN_CUENTA = 'Quita el premio de la cuenta antes de deshacer la llegada.'
+const CODIGO_DEL_FRENO = 'CHECK_IN_UNDO_NOT_APPLICABLE'
+
+/**
+ * Quita `cantidad` sellos de UN asiento (una venta devuelta o una llegada deshecha), DENTRO del candado del cliente que ya tiene
+ * quien llama. Devuelve los sellos que de verdad quitó (0 si ninguna cartilla tenía), o null si la cartilla del sello original no
+ * existe. 🔴 No encola el aviso de la tarjeta: lo hace quien llama (r4 #8).
+ *
+ * 🔴 ¿De qué cartilla salen los sellos? (D3, 21-oct, founder: «A, como Square»). UNA sola regla para todos los estados
+ * (varias llenas, varias abiertas por D2, canjes de por medio): de cartillas que TENGAN sellos, en este orden:
+ *   1. abiertas (la del sello original, luego la más nueva): no tocan ningún premio — «consume primero el avance nuevo»;
+ *   2. llenas con premio SIN cobrar (la del sello original, luego la más nueva): el premio se cancela y la cartilla se reabre;
+ *   3. llenas con premio ya cobrado: sólo pierden sellos; lo cobrado no se quita.
+ * Nunca se quita más de lo que una cartilla tiene, así que nunca hay negativos, y ningún premio pendiente queda sin sus sellos.
+ * Antes eran reglas sueltas por caso y cada combinación nueva dejaba una cartilla en −1 (Codex D2-r1, D3-r1).
+ * Un nivel a la vez y en el orden de la regla, sin traer listas (un tope podía dejar fuera la cartilla correcta, Codex
+ * D3-r2 #2): primero la del sello original si está en ese nivel, luego la más nueva del nivel.
+ * Promos (ruling 1, Codex r1 del plan): un asiento de N sellos vacía NIVEL POR NIVEL, quitando de cada cartilla lo que tenga
+ * hasta completar N; sólo pasa al siguiente nivel cuando el actual ya no tiene sellos. Así dos abiertas con 1 sello cubren una
+ * devolución de 2 sin cancelar un premio pendiente. Con N = 1 es exactamente la regla de siempre.
+ *
+ * Cada REVERSAL (también el de cero sellos) lleva `part = parteInicial + i` y la llave del asiento: la reversa de cada parte es
+ * única por su índice.
+ *
+ * `frenarPremioEnCuentaSinCobrar` (sólo deshacer la llegada; la devolución no lo pasa y no cambia, r3 #1): si la regla saca un
+ * sello de una cartilla cuyo premio está CANJEADO en una cuenta que todavía se puede cobrar, lanza el freno con `{ orderId }` y la
+ * transacción entera se deshace. Sin el freno, el premio se cobraría con un sello que ya no existe.
+ */
+export async function quitarSellosEnTx(
+  tx: TxConReintento,
+  a: {
+    venueId: string
+    customerId: string
+    cartillaOriginalId: string
+    cantidad: number
+    asiento: AsientoDeSello
+    parteInicial: number
+    createdById?: string
+    frenarPremioEnCuentaSinCobrar?: boolean
+  },
+): Promise<number | null> {
+  const { venueId, asiento, parteInicial, createdById } = a
+  const card = await tx.stampCard.findUnique({
+    where: { id: a.cartillaOriginalId },
+    select: { id: true, venueId: true, customerId: true, cycle: true, stampsEarned: true, completedAt: true },
+  })
+  if (!card) return null
+
+  const delCliente = { venueId, customerId: card.customerId, stampsEarned: { gte: 1 } }
+  const niveles: Prisma.StampCardWhereInput[] = [
+    { ...delCliente, completedAt: null },
+    { ...delCliente, completedAt: { not: null }, rewards: { some: { status: StampRewardStatus.PENDING } } },
+    { ...delCliente, completedAt: { not: null }, rewards: { none: { status: StampRewardStatus.PENDING } } },
+    // Red de seguridad (Codex D3-r5 #1): entre una consulta y otra, quitar un canje puede pasar un premio de cobrado a por
+    // cobrar y la cartilla «cambia de nivel» sin aparecer en ninguno. Cualquiera con sellos; la relectura bajo la fila
+    // del premio decide qué hacer con él.
+    delCliente,
+  ]
+  let restante = a.cantidad
+  let parte = parteInicial
+  for (const donde of niveles) {
+    while (restante > 0) {
+      const elegida =
+        (await tx.stampCard.findFirst({ where: { ...donde, id: card.id }, select: { id: true, stampsEarned: true } })) ??
+        (await tx.stampCard.findFirst({ where: donde, orderBy: { cycle: 'desc' }, select: { id: true, stampsEarned: true } }))
+      if (!elegida) break
+      // Lo que tenga, hasta lo que falta: la cartilla queda en 0 (no se vuelve a elegir) o ya no falta nada.
+      const quita = Math.min(elegida.stampsEarned, restante)
+      restante -= quita
+
+      // Negativo: el libro se lee sumando, así que el asiento contrario resta. Uno por cartilla tocada, con su parte.
+      await tx.stampEvent.create({
+        data: {
+          stampCardId: elegida.id,
+          venueId,
+          ...asiento,
+          type: StampEventType.REVERSAL,
+          part: parte++,
+          quantity: -quita,
+          createdById,
+        },
+      })
+
+      // El contador vive en la MISMA transacción que su asiento. Si se separan, un
+      // fallo a medias deja al cliente viendo un avance que el libro no respalda.
+      // 🔴 Candado de FILA del PREMIO de esa cartilla (si tiene), DESPUÉS del asiento, y se vuelve a mirar (Codex D3-r2 #1,
+      // r3 y r4): quitar un premio canjeado de una cuenta toma esa misma fila para decidir si vuelve por cobrar, así que las
+      // dos van en fila. No es la fila de la CARTILLA (el asiento ya la toca por su llave foránea y cerraba un círculo con la
+      // liquidación de cuentas) ni el candado del cliente (r3). La cartilla se resta DESPUÉS, con el premio ya decidido.
+      await tx.$queryRaw`SELECT id FROM "StampReward" WHERE "stampCardId" = ${elegida.id} FOR UPDATE`
+      const ahora = await tx.stampCard.findUnique({
+        where: { id: elegida.id },
+        select: { completedAt: true, rewards: { select: { status: true, orderDiscountId: true }, take: 1 } },
+      })
+      const premio = ahora?.rewards?.[0]
+      // El freno de deshacer la llegada, bajo la MISMA fila del premio: quitar el canje de la cuenta la toma también.
+      if (a.frenarPremioEnCuentaSinCobrar && premio?.status === StampRewardStatus.REDEEMED && premio.orderDiscountId) {
+        const descuento = await tx.orderDiscount.findFirst({
+          where: { id: premio.orderDiscountId, order: { venueId } },
+          select: { orderId: true, order: { select: { paymentStatus: true, status: true } } },
+        })
+        if (descuento && CUENTA_POR_COBRAR.includes(descuento.order.paymentStatus) && !CUENTA_ANULADA.includes(descuento.order.status))
+          throw new ConflictError(FRENO_PREMIO_EN_CUENTA, CODIGO_DEL_FRENO, { orderId: descuento.orderId })
+      }
+      let reabrir = false
+      if (ahora?.completedAt && premio?.status === StampRewardStatus.PENDING) {
+        const cancelled = await tx.stampReward.updateMany({
+          where: { stampCardId: elegida.id, status: StampRewardStatus.PENDING },
+          data: { status: StampRewardStatus.CANCELLED },
+        })
+        reabrir = cancelled.count > 0
+      }
+      await tx.stampCard.update({
+        where: { id: elegida.id },
+        data: { stampsEarned: { decrement: quita }, ...(reabrir ? { completedAt: null } : {}) },
+      })
+    }
+  }
+
+  if (parte === parteInicial) {
+    // Ninguna cartilla tiene sellos: datos de antes de esta regla. Queda el asiento (no se revierte dos veces) pero resta 0
+    // porque no restó nada: así el libro (suma de asientos) sigue igual al contador. Nunca negativos.
+    logger.warn('Reversa de sello sin cartilla con saldo: no se resta', { venueId, ...asiento, stampCardId: card.id })
+    await tx.stampEvent.create({
+      data: { stampCardId: card.id, venueId, ...asiento, type: StampEventType.REVERSAL, part: parteInicial, quantity: 0, createdById },
+    })
+    return 0
+  }
+  // Se quitó parte, no todo: lo demás ya no estaba en ninguna cartilla. Igual que arriba: nunca negativos.
+  if (restante > 0) logger.warn('Reversa de sello incompleta: las cartillas no tenían todos los sellos', { venueId, ...asiento, restante })
+  return a.cantidad - restante
+}
+
+/**
+ * Lo que sale después de que un sello sube, ya fuera de la transacción: el aviso al teléfono del cliente y, si es su PRIMER sello,
+ * la liga para que guarde la tarjeta (`sendFirstStampEmailIfDue` decide). Ninguno lanza. Lo comparten la venta (`grantStamp`), que
+ * no los espera, y la llegada con paquete (fase 3, hz:ca384958:D4), que pide el correo sólo la primera vez que se marca y SÍ los
+ * espera (código r6): así el barrido deja a lo más un aviso en curso y no ocupa las conexiones de la caja.
+ */
+export function efectosTrasSellar(venueId: string, customerId: string, cardId: string, o: { correo: boolean }): Promise<void> {
+  const aviso = enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
+  const correo = o.correo ? enSegundoPlano('correo', sendFirstStampEmailIfDue(venueId, customerId, cardId)) : undefined
+  return Promise.all([aviso, correo]).then(() => undefined)
+}
+
 export async function grantStamp(
   venueId: string,
   customerId: string,
@@ -456,18 +747,11 @@ export async function grantStamp(
         // califica → tope). Sin lista no lee nada.
         if (!(await ventaCalificaParaSello(tx, venueId, orderId, config))) return { otorgado: false, reason: 'NOT_QUALIFYING' }
 
-        // 🔴 El tope se cuenta en el día del VENUE, y DENTRO del candado. Cuenta VISITAS (la parte 0 de cada venta), no sellos:
-        // una venta ×2 que cruzó de cartilla es una visita (spec §4.3 regla 9, ruling 8). `topeDelDiaAlcanzado` cuenta igual.
+        // 🔴 El tope se cuenta en el día del VENUE, y DENTRO del candado. Cuenta VISITAS (la parte 0 de cada venta y cada llegada
+        // con sello, una vez), no sellos: una venta ×2 que cruzó de cartilla es una visita (spec §4.3 regla 9, ruling 8).
+        // `topeDelDiaAlcanzado` cuenta con la MISMA función.
         if (tz) {
-          const hoy = await tx.stampEvent.count({
-            where: {
-              venueId,
-              type: StampEventType.EARN,
-              part: 0,
-              stampCard: { customerId },
-              createdAt: { gte: venueStartOfDay(tz, soldAt), lte: venueEndOfDay(tz, soldAt) },
-            },
-          })
+          const hoy = await visitasDelDia(tx, { venueId, customerId, tz, ref: soldAt, hasta: config.maxStampsPerDay })
           if (hoy >= config.maxStampsPerDay) return { otorgado: false, reason: 'DAILY_LIMIT_REACHED' }
         }
 
@@ -485,66 +769,25 @@ export async function grantStamp(
         // La promo se anota en el sello sólo si dio sellos de más (un «+N puntos» no toca los sellos).
         const promotionId = sellos > 1 ? decision?.promotionId : undefined
 
-        // Los sellos se reparten en PARTES, una por cartilla que tocan (regla 10): cada parte llena la abierta más vieja hasta su
-        // meta; si la completa, nace su premio y la siguiente parte va a la abierta que siga. Sin promo es UNA parte de 1 sello: lo
-        // de siempre. El índice único (venta, parte) garantiza que ninguna parte se sella dos veces; todas nacen en esta transacción.
-        let restante = sellos
-        let primera: { cardId: string; ganados: number; meta: number; completed: boolean } | undefined
-        let ultimaCardId = ''
-        const rewardIds: string[] = []
-        for (let part = 0; restante > 0; part++) {
-          if (part >= TOPE_DE_PARTES) throw new Error(`Sello con promo: la venta ${orderId} pide más de ${TOPE_DE_PARTES} partes`)
-
-          // La cartilla en curso, o una nueva — también DENTRO del candado. `stampsRequired` se COPIA aquí y queda congelado: si
-          // el negocio cambia la regla mañana, quien ya empezó conserva la suya.
-          // 🔴 La abierta MÁS VIEJA (D2): una devolución puede reabrir una cartilla llena cuando ya existe la siguiente; se termina
-          // primero la reabierta. Con una sola abierta (lo normal) es la misma de siempre.
-          let card = await tx.stampCard.findFirst({
-            where: { venueId, customerId, completedAt: null },
-            orderBy: { cycle: 'asc' },
-          })
-          if (!card) card = await abrirCartilla(tx, venueId, customerId, config.stampsRequired)
-
-          // Hasta la meta de ESTA cartilla. Una abierta que ya estuviera en su meta (no debería) recibe 1 y se completa, como antes.
-          const faltan = card.stampsRequired - card.stampsEarned
-          const quantity = Math.min(restante, faltan > 0 ? faltan : 1)
-          await tx.stampEvent.create({
-            data: {
-              stampCardId: card.id,
-              venueId,
-              orderId,
-              type: StampEventType.EARN,
-              part,
-              quantity,
-              promotionId,
-              createdById: options.staffVenueId,
-              terminalId: options.terminalId,
-              createdAt: soldAt,
-            },
-          })
-          // El contador se mueve en la MISMA transacción que su evento: si viven
-          // separados, un fallo a medias deja el cache mintiendo sobre el libro.
-          const actualizada = await tx.stampCard.update({
-            where: { id: card.id },
-            data: { stampsEarned: { increment: quantity } },
-            select: { stampsEarned: true, stampsRequired: true },
-          })
-          restante -= quantity
-          ultimaCardId = card.id
-
-          const ganados = actualizada.stampsEarned
-          const meta = actualizada.stampsRequired ?? card.stampsRequired
-          // ── La cartilla se llenó ────────────────────────────────────────────────
-          const completed = ganados >= meta
-          if (completed) rewardIds.push((await completarCartilla(tx, card, config, venueId, customerId)).rewardId)
-          primera ??= { cardId: card.id, ganados, meta, completed }
-        }
+        // Los sellos se reparten en PARTES, una por cartilla que tocan (regla 10), desde la parte 0: `asentarSellosEnTx`.
+        const { primera, ultimaCardId, rewardIds } = await asentarSellosEnTx(tx, {
+          venueId,
+          customerId,
+          sellos,
+          asiento: { orderId },
+          parteInicial: 0,
+          soldAt,
+          config,
+          promotionId,
+          createdById: options.staffVenueId,
+          terminalId: options.terminalId,
+        })
 
         await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId, motivo: 'SELLO' })
         // El bono gasta el límite de la clienta en la MISMA transacción que sus sellos (regla 14). Sin bono no hay fila.
         if (decision && sellos > 1) await registrarUsoEnTx(tx, { venueId, customerId, orderId, soldAt, decision, stampsBonus: sellos - 1 })
 
-        return { otorgado: true, ...primera!, ultimaCardId, stampsAdded: sellos, rewardIds, promotionId }
+        return { otorgado: true, ...primera, ultimaCardId, stampsAdded: sellos, rewardIds, promotionId }
       },
       { etiqueta: 'grantStamp', ...PRESUPUESTO_DEL_SELLO },
     )
@@ -555,11 +798,8 @@ export async function grantStamp(
         : { granted: false, reason: resultado.reason }
     }
 
-    // 🔴 El sello subió: avisarle al teléfono del cliente (en segundo plano; `notifyCustomerPassUpdated` nunca lanza).
-    enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
-    // 🔴 Y si es su PRIMER sello, mandarle la liga para que guarde la tarjeta (`sendFirstStampEmailIfDue` decide y nunca lanza).
-    // La liga muestra el avance de la ÚLTIMA cartilla que tocó la venta (con una sola parte, la de siempre).
-    enSegundoPlano('correo', sendFirstStampEmailIfDue(venueId, customerId, resultado.ultimaCardId))
+    // La liga del correo muestra el avance de la ÚLTIMA cartilla que tocó la venta (con una sola parte, la de siempre).
+    void efectosTrasSellar(venueId, customerId, resultado.ultimaCardId, { correo: true })
 
     return {
       granted: true,
@@ -575,7 +815,7 @@ export async function grantStamp(
   } catch (error: unknown) {
     // 🔴 SÓLO el índice del sello de esta orden es «otro cobro simultáneo ya la selló». No se propaga: el cobro se vería
     // fallido aunque el dinero entró. Cualquier otro P2002 (premio, cartilla) SÍ se propaga (auditoría A #3).
-    if (esChoqueDelUnicoDeLaOrden(error, UNICO_SELLO_DE_LA_ORDEN)) {
+    if (esChoqueDelUnico(error, UNICO_SELLO_DE_LA_ORDEN, COLUMNAS_DEL_UNICO_DE_LA_ORDEN)) {
       logger.info('Sello duplicado evitado por el índice único', { venueId, orderId, customerId })
       return { granted: false, reason: 'ALREADY_STAMPED' }
     }
@@ -752,105 +992,27 @@ export async function reverseStampForOrder(
     const reversasDentro = await tx.stampEvent.count({ where: { venueId, orderId, type: StampEventType.REVERSAL } })
     if (reversasDentro > 0) return null
 
-    const card = await tx.stampCard.findUnique({
-      where: { id: otorgado.stampCardId },
-      select: { id: true, venueId: true, customerId: true, cycle: true, stampsEarned: true, completedAt: true },
+    // La regla de niveles (de qué cartilla salen los sellos) vive en `quitarSellosEnTx`, la misma que deshace una llegada.
+    const quitados = await quitarSellosEnTx(tx, {
+      venueId,
+      customerId,
+      cartillaOriginalId: otorgado.stampCardId,
+      cantidad,
+      asiento: { orderId },
+      parteInicial: 0,
+      createdById: options.staffVenueId,
     })
-    if (!card) return null
-
-    // 🔴 ¿De qué cartilla salen los sellos? (D3, 21-oct, founder: «A, como Square»). UNA sola regla para todos los estados
-    // (varias llenas, varias abiertas por D2, canjes de por medio): de cartillas que TENGAN sellos, en este orden:
-    //   1. abiertas (la de la venta, luego la más nueva): no tocan ningún premio — «consume primero el avance nuevo»;
-    //   2. llenas con premio SIN cobrar (la de la venta, luego la más nueva): el premio se cancela y la cartilla se reabre;
-    //   3. llenas con premio ya cobrado: sólo pierden sellos; lo cobrado no se quita.
-    // Nunca se quita más de lo que una cartilla tiene, así que nunca hay negativos, y ningún premio pendiente queda sin sus sellos.
-    // Antes eran reglas sueltas por caso y cada combinación nueva dejaba una cartilla en −1 (Codex D2-r1, D3-r1).
-    // Un nivel a la vez y en el orden de la regla, sin traer listas (un tope podía dejar fuera la cartilla correcta, Codex
-    // D3-r2 #2): primero la de la venta si está en ese nivel, luego la más nueva del nivel.
-    // Promos (ruling 1, Codex r1 del plan): una venta de N sellos vacía NIVEL POR NIVEL, quitando de cada cartilla lo que tenga
-    // hasta completar N; sólo pasa al siguiente nivel cuando el actual ya no tiene sellos. Así dos abiertas con 1 sello cubren una
-    // devolución de 2 sin cancelar un premio pendiente. Con N = 1 es exactamente la regla de siempre.
-    const delCliente = { venueId, customerId: card.customerId, stampsEarned: { gte: 1 } }
-    const niveles: Prisma.StampCardWhereInput[] = [
-      { ...delCliente, completedAt: null },
-      { ...delCliente, completedAt: { not: null }, rewards: { some: { status: StampRewardStatus.PENDING } } },
-      { ...delCliente, completedAt: { not: null }, rewards: { none: { status: StampRewardStatus.PENDING } } },
-      // Red de seguridad (Codex D3-r5 #1): entre una consulta y otra, quitar un canje puede pasar un premio de cobrado a por
-      // cobrar y la cartilla «cambia de nivel» sin aparecer en ninguno. Cualquiera con sellos; la relectura bajo la fila
-      // del premio decide qué hacer con él.
-      delCliente,
-    ]
-    let restante = cantidad
-    let parte = 0
-    for (const donde of niveles) {
-      while (restante > 0) {
-        const elegida =
-          (await tx.stampCard.findFirst({ where: { ...donde, id: card.id }, select: { id: true, stampsEarned: true } })) ??
-          (await tx.stampCard.findFirst({ where: donde, orderBy: { cycle: 'desc' }, select: { id: true, stampsEarned: true } }))
-        if (!elegida) break
-        // Lo que tenga, hasta lo que falta: la cartilla queda en 0 (no se vuelve a elegir) o ya no falta nada.
-        const quita = Math.min(elegida.stampsEarned, restante)
-        restante -= quita
-
-        // Negativo: el libro se lee sumando, así que el asiento contrario resta. Uno por cartilla tocada, con su parte.
-        await tx.stampEvent.create({
-          data: {
-            stampCardId: elegida.id,
-            venueId,
-            orderId,
-            type: StampEventType.REVERSAL,
-            part: parte++,
-            quantity: -quita,
-            createdById: options.staffVenueId,
-          },
-        })
-
-        // El contador vive en la MISMA transacción que su asiento. Si se separan, un
-        // fallo a medias deja al cliente viendo un avance que el libro no respalda.
-        // 🔴 Candado de FILA del PREMIO de esa cartilla (si tiene), DESPUÉS del asiento, y se vuelve a mirar (Codex D3-r2 #1,
-        // r3 y r4): quitar un premio canjeado de una cuenta toma esa misma fila para decidir si vuelve por cobrar, así que las
-        // dos van en fila. No es la fila de la CARTILLA (el asiento ya la toca por su llave foránea y cerraba un círculo con la
-        // liquidación de cuentas) ni el candado del cliente (r3). La cartilla se resta DESPUÉS, con el premio ya decidido.
-        await tx.$queryRaw`SELECT id FROM "StampReward" WHERE "stampCardId" = ${elegida.id} FOR UPDATE`
-        const ahora = await tx.stampCard.findUnique({
-          where: { id: elegida.id },
-          select: { completedAt: true, rewards: { select: { status: true }, take: 1 } },
-        })
-        let reabrir = false
-        if (ahora?.completedAt && ahora.rewards?.[0]?.status === StampRewardStatus.PENDING) {
-          const cancelled = await tx.stampReward.updateMany({
-            where: { stampCardId: elegida.id, status: StampRewardStatus.PENDING },
-            data: { status: StampRewardStatus.CANCELLED },
-          })
-          reabrir = cancelled.count > 0
-        }
-        await tx.stampCard.update({
-          where: { id: elegida.id },
-          data: { stampsEarned: { decrement: quita }, ...(reabrir ? { completedAt: null } : {}) },
-        })
-      }
-    }
-
-    if (parte === 0) {
-      // Ninguna cartilla tiene sellos: datos de antes de esta regla. Queda el asiento (la venta no se revierte dos veces)
-      // pero resta 0 porque no restó nada: así el libro (suma de asientos) sigue igual al contador. Nunca negativos.
-      logger.warn('Reversa de sello sin cartilla con saldo: no se resta', { venueId, orderId, stampCardId: card.id })
-      await tx.stampEvent.create({
-        data: { stampCardId: card.id, venueId, orderId, type: StampEventType.REVERSAL, quantity: 0, createdById: options.staffVenueId },
-      })
-      return 0
-    }
-    // Se quitó parte, no todo: lo demás ya no estaba en ninguna cartilla. Igual que arriba: nunca negativos.
-    if (restante > 0) logger.warn('Reversa de sello incompleta: las cartillas no tenían todos los sellos', { venueId, orderId, restante })
-    await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId, motivo: 'SELLO_REVERTIDO' })
-    return cantidad - restante
+    if (quitados === null) return null
+    // Con 0 (ninguna cartilla tenía sellos) la tarjeta no cambió: no hay aviso, como siempre.
+    if (quitados > 0) await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId, motivo: 'SELLO_REVERTIDO' })
+    return quitados
   }
   let quitados: number | null
   try {
     quitados = await revertirConReintento()
   } catch (error: unknown) {
     // SÓLO el índice de la reversa de esta venta es «otra reversa ganó»; cualquier otro P2002 sube (como en `grantStamp`).
-    if (esChoqueDelUnicoDeLaOrden(error, UNICA_REVERSA_DE_LA_ORDEN)) {
+    if (esChoqueDelUnico(error, UNICA_REVERSA_DE_LA_ORDEN, COLUMNAS_DEL_UNICO_DE_LA_ORDEN)) {
       logger.info('Reversa de sello duplicada evitada por el índice único', { venueId, orderId })
       return { reversed: false, stampCardId: otorgado.stampCardId }
     }
@@ -877,7 +1039,7 @@ export async function reverseStampForOrder(
   })
 
   // El sello se fue: la tarjeta tiene que reflejarlo igual que cuando sube.
-  enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
+  void enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
 
   logger.info('Sello revertido por reembolso', { venueId, orderId, stampCardId: otorgado.stampCardId })
 
@@ -1011,7 +1173,7 @@ export async function adjustStamps(venueId: string, customerId: string, input: A
   )
 
   // La tarjeta del teléfono refleja el ajuste, como con un sello (en segundo plano; nunca lanza).
-  enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
+  void enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
   // 🔴 Un ajuste a mano es justo lo que un dueño audita: quién, cuánto y por qué. Fire-and-forget: no deshace el ajuste.
   const { stampCardId, from, to, delta, completed, rewardId } = resultado
   void logAction({
