@@ -1226,9 +1226,11 @@ describe('sync.mobile.service processIntents', () => {
     expect(uuidDeLaTpv('2841548624')).toBe('5e949710-21e0-3a21-865c-782701a1b2a0') // = UUID.nameUUIDFromBytes de Java (medido)
     conRecibo().mockResolvedValueOnce(aplicado)
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2 })
-    await reenvioDelCargo('i12-d4tpv', '2841548624')
+    await reenvioDelCargo('7C1E0F2A-3B4D-4E5F-9A60-1B2C3D4E5F60', '2841548624')
     expect(conRecibo()).toHaveBeenCalledWith(
-      expect.objectContaining({ operation: { version: 1, id: 'i12-d4tpv', deviceId: '5e949710-21e0-3a21-865c-782701a1b2a0' } }),
+      expect.objectContaining({
+        operation: { version: 1, id: '7c1e0f2a-3b4d-4e5f-9a60-1b2c3d4e5f60', deviceId: '5e949710-21e0-3a21-865c-782701a1b2a0' },
+      }),
     )
   })
 
@@ -1288,6 +1290,20 @@ describe('sync.mobile.service processIntents', () => {
       )
     },
   )
+
+  it('🔴 hz:6d7988af:D4 (Codex r7 #5): un id que no es UUID (hasta 64) va al recibo con un UUID fijo derivado: cabe en la llave y no frena la cola', async () => {
+    const largo = 'x'.repeat(64)
+    conRecibo().mockResolvedValue(aplicado)
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 1 })
+    await reenvioDelCargo(largo)
+    await reenvioDelCargo(largo)
+    await reenvioDelCargo('otro-id')
+    const ids = conRecibo().mock.calls.map(([p]) => p.operation.id as string)
+    expect(ids[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-3[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(('http:v1:' + ids[0]).length).toBeLessThanOrEqual(64)
+    expect(ids[1]).toBe(ids[0]) // el mismo intent, la misma llave
+    expect(ids[2]).not.toBe(ids[0])
+  })
 
   it('🔴 hz:6d7988af:D4: un cargo que no existe en el negocio se rechaza como en develop, sin llamar al recibo (su RETRY frenaría la cola)', async () => {
     ;(prisma.serviceCharge.findFirst as jest.Mock).mockResolvedValueOnce(null)

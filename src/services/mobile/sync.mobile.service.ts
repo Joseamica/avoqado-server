@@ -1171,7 +1171,11 @@ async function assertOwnership(
  * misma cuenta, byte por byte; el vector de la prueba salió de Java.
  */
 export function uuidDeLaTpv(serial: string): string {
-  const b = createHash('md5').update(`avoqado-tpv:${serial}`, 'utf8').digest()
+  return uuidV3(`avoqado-tpv:${serial}`)
+}
+
+function uuidV3(texto: string): string {
+  const b = createHash('md5').update(texto, 'utf8').digest()
   b[6] = (b[6] & 0x0f) | 0x30
   b[8] = (b[8] & 0x3f) | 0x80
   const h = b.toString('hex')
@@ -1181,6 +1185,12 @@ export function uuidDeLaTpv(serial: string): string {
 /** La identidad del aparato en la llave de su POST: ANDROID manda su UUID en los dos lados; la TPV encola con su serial (Codex r4 #3). */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const aparatoDeLaLlave = (deviceId: string) => (UUID.test(deviceId) ? deviceId.toLowerCase() : uuidDeLaTpv(deviceId))
+/**
+ * La llave del recibo: el id del intent, que ANDROID y la TPV crean igual que la de su POST (un UUID). Un id con otro formato (la
+ * API acepta hasta 64 caracteres) nunca tuvo POST con su llave y con `http:v1:` delante no cabría en la columna (Codex r7 #5: RETRY
+ * para siempre, frenando la cola): se usa un UUID fijo derivado de él, distinto para cada id.
+ */
+const llaveDelIntent = (id: string) => (UUID.test(id) ? id.toLowerCase() : uuidV3(`avoqado-intent:${id}`))
 
 function errorMesaAjena(ajena: { ownerName: string }): Error {
   const err: any = new Error(`Solo ${ajena.ownerName} puede modificar esta mesa`)
@@ -2303,7 +2313,7 @@ async function applyOrderMutation(
         orderId,
         serviceChargeId,
         staffId,
-        operation: { version: 1, id: intent.id.toLowerCase(), deviceId: aparatoDeLaLlave(deviceId) },
+        operation: { version: 1, id: llaveDelIntent(intent.id), deviceId: aparatoDeLaLlave(deviceId) },
         cola: { soloSusMesas },
       })
       if (reply.kind === 'RETRY')
