@@ -513,8 +513,14 @@ function calcular(
     const renglones = r.alcance === 'DIRIGIDO' ? Object.fromEntries(ids.map((id, i) => [id, partes[i]] as const)) : aObjeto(ids, partes)
     finales.set(fila.id, { ...r, renglones })
   }
-  // D1 (dirección A): el premio de sellos va primero; las demás dirigidas, por fecha como siempre (sin premio, nada cambia).
-  for (const [fila, r] of dirigidas.sort(([a], [b]) => Number(esRegalo(b)) - Number(esRegalo(a)) || cronologico(a, b))) {
+  // D1 (dirección A): el premio de sellos va primero; las demás dirigidas, por fecha como siempre (sin premio, nada cambia). Con premio,
+  // los fijos dirigidos van antes que los % que se re-derivan en su ámbito (Codex r4 #3): el % se topa a lo que deja el fijo, sea cual
+  // sea el orden en que se aplicaron; si no, el fijo guardaba menos de lo que resta la cuenta y quedaban centavos sin repartir.
+  const conRegalo = dirigidas.some(([f]) => esRegalo(f))
+  const rederivada = (f: FilaParaReparto) => Number(conRegalo && seRecalculaDentroDeSuAmbito(f))
+  for (const [fila, r] of dirigidas.sort(
+    ([a], [b]) => Number(esRegalo(b)) - Number(esRegalo(a)) || rederivada(a) - rederivada(b) || cronologico(a, b),
+  )) {
     const ids = Object.keys(r.renglones)
       .filter(id => capacidad.has(id))
       .sort(porId)

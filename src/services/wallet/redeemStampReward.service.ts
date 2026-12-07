@@ -124,9 +124,13 @@ async function leerCuentaDelPremio(db: Prisma.TransactionClient, orderId: string
       renglones,
       dirigidas.filter(f => !seRederiva(f)),
     ),
-    // D1 (dirección A, Codex r2 #3 y r3 #2): lo que cada renglón cobra HOY tras TODAS las filas (también las de cuenta: un 100 % de cuenta
-    // deja en $0 lo que no es combo); sólo decide QUÉ pieza (la que sí baja la cuenta). Una pieza que ya no cobra nada no se regala.
-    cobra: capacidadRestante(renglones, filas),
+    // D1 (dirección A, Codex r2 #3 y r4 #1): lo que cada renglón cobra con TODO lo dirigido (también un % de artículo que se re-deriva):
+    // ORDENA, como develop y la caja. Las filas de cuenta no ordenan: se reparten por renglón, y un renglón de 2 × $80 quedaba con más
+    // «por cobrar» que el café de $100 y le ganaba (Codex r4 #1).
+    cobra: capacidadRestante(renglones, dirigidas),
+    // D1 (Codex r3 #2 y #5): lo que cada renglón cobra tras TODAS las filas. Sólo descarta: una pieza en $0 (un 100 % de cuenta o un
+    // cupón que ya la cubre) no baja la cuenta, así que no se regala ni se quema.
+    quedan: capacidadRestante(renglones, filas),
     rederivables,
   }
 }
@@ -159,11 +163,14 @@ function descuentoDelPremio(
     // (su aportación —que ya descuenta lo que vive en el renglón, el mismo importe que duplica una fila espejo: el espejo no
     // vuelve a consumir lugar— menos lo que ya le dieron las filas DIRIGIDAS). Antes tomaba el `unitPrice` más alto aunque fuera una cortesía
     // ($0) o un artículo por peso que vale menos que su precio por kilo. Empate ⇒ el de mayor precio, luego el de id menor.
-    const { renglones, capacidad, cobra } = cuenta ?? {
+    const { renglones, capacidad, cobra, quedan } = cuenta ?? {
       renglones: [],
       capacidad: new Map<string, number>(),
       cobra: new Map<string, number>(),
+      quedan: new Map<string, number>(),
     }
+    // Lo que ordena cada renglón: lo que cobra con lo dirigido, o 0 si tras todas las filas ya no cobra nada (va al final, Codex r3 #5).
+    const ordena = (id: string) => ((quedan.get(id) ?? 0) > 0 ? (cobra.get(id) ?? 0) : 0)
 
     if (partes) {
       // La misma regla para todo canje (`elegirPiezas`): entre los renglones de la parte, el que más regala; sin pieza, no se canjea.
@@ -176,24 +183,24 @@ function descuentoDelPremio(
           unitPriceCents: aCentavos(r.unitPrice),
           cantidad: r.quantity,
           capacidadCents: capacidad.get(r.id) ?? 0,
-          cobraCents: cobra.get(r.id) ?? 0,
+          cobraCents: ordena(r.id),
           porPeso: r.weightQuantity != null,
         })),
       )
       if (faltantes.length > 0) return { faltante: textoDeFaltantes(partes, faltantes) }
       // D1 (Codex r3 #5): la pieza está, pero otra rebaja ya la deja en $0: no baja la cuenta, así que no se ofrece ni se quema.
-      if (piezas.every(p => (cobra.get(p.renglonId) ?? 0) <= 0)) return { monto: 0, renglonPremiadoId: null }
+      if (piezas.every(p => (quedan.get(p.renglonId) ?? 0) <= 0)) return { monto: 0, renglonPremiadoId: null }
       // ponytail: UNA parte (fase 1), así que todo el monto cae en su renglón; el combo (fase 2) tiene que dirigir por pieza.
       return { monto: totalCents / 100, renglonPremiadoId: piezas[0]?.renglonId ?? null }
     }
 
-    // D1 (Codex r3 #2): como `elegirPiezas`, gana la pieza que más BAJA la cuenta (lo que todavía cobra tras todas las filas), no la
-    // que más vale: un café cubierto por un 100 % de su categoría no baja nada; la taza de $80 sí.
+    // D1 (Codex r3 #2 y r4 #1): como `elegirPiezas`, gana la pieza que más BAJA la cuenta (lo que cobra con lo dirigido: un café cubierto
+    // por un 100 % de su categoría no baja nada; la taza de $80 sí), no la que más vale, y nunca una que ya no cobra nada.
     const [elegido] = renglones
       .map(r => {
         const precio = aCentavos(r.unitPrice)
         const premio = Math.min(precio, capacidad.get(r.id) ?? 0)
-        return { id: r.id, precio, premio, baja: Math.min(premio, cobra.get(r.id) ?? 0) }
+        return { id: r.id, precio, premio, baja: Math.min(premio, ordena(r.id)) }
       })
       .filter(c => c.baja > 0)
       .sort((a, b) => b.baja - a.baja || b.premio - a.premio || b.precio - a.precio || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))

@@ -25,7 +25,8 @@ export interface RenglonParaPartes {
   /**
    * D1 (dirección A, Codex r2 #3): lo que el renglón cobra HOY con TODO lo dirigido (también un % de artículo que se re-deriva). Sólo
    * ordena: entre las piezas que califican gana la que de verdad baja la cuenta (una ya cubierta por un 100 % de artículo no baja
-   * nada). Ausente = `capacidadCents` (la caja: ahí no hay % que se re-derive y el orden es el de siempre).
+   * nada), y 0 si tras TODAS las filas ya no cobra nada (Codex r3 #5). Las filas de cuenta no ordenan (Codex r4 #1). Ausente =
+   * `capacidadCents` (la caja: ahí no hay % que se re-derive y el orden es el de siempre).
    */
   cobraCents?: number
   /** Las líneas que se venden por peso no se regalan por pieza. */

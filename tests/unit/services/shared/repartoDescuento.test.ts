@@ -450,6 +450,36 @@ describe('🔴 D1 (hz:6d7988af) — la base de un % tampoco cuenta la pieza que 
     expect(renglonesDe(m, 'fijo')).toEqual({ c: 9500 })
     expect(renglonesDe(m, 'cat')).toEqual({ c: 500 })
   })
+  it('🔴 Codex r4 #3: el 10 % ANTES del fijo $95 y luego el premio ⇒ el fijo se queda sus $95 y el 10 % los $5 que caben (no $195)', () => {
+    const ambito = { productos: [], categorias: ['c1'] }
+    const cafes = rp('c', 200, 'pc', 'c1')
+    const pan = rp('p', 100, 'pp', 'c2')
+    const jugo = rp('j', 100, 'pj', 'c3')
+    const cat = pct('cat', 10, 20, 1, nuevoRepartoDirigido(20, { c: 200 }, { espejo: false, ambito }))
+    const fijo = fila('fijo', 95, nuevoRepartoDirigido(95, { c: 95 }, { espejo: false }), { discountId: 'cat-95', createdAt: t(2) })
+    const filas = [cat, fijo, premio('premio', 100, 'c', 3)]
+    const res = importesDeLasFilas([cafes, pan, jugo], filas)
+    // En 6d78728df el 10 % (más viejo) se servía antes que el fijo y guardaba $10: al fijo le cabían $90 y la cuenta restaba sus $95.
+    expect(res.montosRederivados.get('cat')).toBe(5)
+    expect(res.descuento).toBe(200)
+    const m = repartosDeLaOrden(
+      [cafes, pan, jugo],
+      filas.map(f => (res.montosRederivados.has(f.id) ? { ...f, amount: res.montosRederivados.get(f.id)! } : f)),
+      { rederivadas: new Set(res.montosRederivados.keys()) },
+    )
+    expect(renglonesDe(m, 'premio')).toEqual({ c: 10000 })
+    expect(renglonesDe(m, 'fijo')).toEqual({ c: 9500 })
+    expect(renglonesDe(m, 'cat')).toEqual({ c: 500 })
+  })
+  it('control — sin premio, el orden de siempre: el 10 % y el fijo por fecha, sin tope', () => {
+    const ambito = { productos: [], categorias: ['c1'] }
+    const cafes = rp('c', 200, 'pc', 'c1')
+    const cat = pct('cat', 10, 20, 1, nuevoRepartoDirigido(20, { c: 200 }, { espejo: false, ambito }))
+    const fijo = fila('fijo', 95, nuevoRepartoDirigido(95, { c: 95 }, { espejo: false }), { discountId: 'cat-95', createdAt: t(2) })
+    const res = importesDeLasFilas([cafes, rp('p', 100, 'pp', 'c2')], [cat, fijo])
+    expect(res.montosRederivados.get('cat')).toBe(20)
+    expect(res.descuento).toBe(115)
+  })
   it('control — sin el fijo, el 10 % de categoría cabe entero: $10', () => {
     const ambito = { productos: [], categorias: ['c1'] }
     const cafes = rp('c', 200, 'pc', 'c1')

@@ -551,6 +551,74 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
       const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
       expect(r.discountAmount).toBe(45)
     })
+
+    /**
+     * 🔴 Codex r4 #1 (POS SOLO): Café $100 y un renglón de 2 Lattes de $80 ($160), con un descuento de CUENTA. El reparto de la cuenta
+     * le deja al renglón de los lattes más «por cobrar» que al café, pero cada latte vale $80: el premio regala el café de $100, como
+     * develop y como la caja (que no reparte la cuenta para elegir). En 6d78728df elegía un latte y la caja nueva recibía un 409.
+     */
+    const cafeYDosLattes = [
+      renglon('oi-cafe', 'p-cafe', 'c-cafes', 100),
+      renglon('oi-latte', 'p-latte', 'c-cafes', 80, { quantity: 2, total: 160 }),
+    ]
+    const conDescuentoDeCuenta = (fila: Record<string, unknown>) => {
+      prismaMock.orderItem.findMany.mockResolvedValue(cafeYDosLattes as any)
+      prismaMock.orderDiscount.findMany.mockResolvedValue([fila] as any)
+      prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 260, total: 130, discountAmount: 130 } as any)
+    }
+    const fijoDeCuenta = {
+      id: 'od-fijo',
+      orderId: 'o1',
+      type: 'FIXED_AMOUNT',
+      value: 130,
+      amount: 130,
+      appliedToItemIds: [],
+      createdAt: new Date('2026-12-06T09:00:00.000Z'),
+      reparto: nuevoRepartoDeCuenta({ conPromociones: true }),
+    }
+    it.each([
+      ['con partes (categoría Cafés)', () => premioCon([CAFES])],
+      ['sin partes (lo más caro)', () => ({ ...premioCon(null), parts: null })],
+    ])('🔴 Codex r4 #1 · %s: $130 fijos de cuenta ⇒ regala el café de $100, no un latte de $80', async (_, premio) => {
+      prismaMock.stampReward.findFirst.mockResolvedValue(premio() as any)
+      conDescuentoDeCuenta(fijoDeCuenta)
+      await expect(enLaCuenta()).resolves.toMatchObject({ monto: 100, renglonId: 'oi-cafe' })
+      const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+      expect(r).toMatchObject({ discountAmount: 100, renglonPremiadoId: 'oi-cafe' })
+    })
+    /**
+     * 🔴 Codex r4 #2 (TIENDA EN LÍNEA): 3 × $40 fuera de Cafés, 4 × $10 y una de $39.98 en Cafés, con 25 % y $121 automáticos de cuenta.
+     * El cupón (de cuenta) que la cotización mete y luego descarta no puede cambiar la pieza: si la cambiaba, la cotización decía $0
+     * y el pedido sin cupón calculaba otro premio ($10) y otro total (PRICE_CHANGED).
+     */
+    it.each([
+      ['sin cupón', [] as Record<string, unknown>[], 171],
+      ['con el cupón del 50 %', [{ ...pctDeCuenta(50, 14.49), id: 'od-cupon', createdAt: new Date('2026-12-06T11:00:00.000Z') }], 185.49],
+    ])('🔴 Codex r4 #2 · %s: el premio regala la pieza de $39.98 (no una de $10)', async (_, cupon, descuento) => {
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFES]) as any)
+      prismaMock.orderItem.findMany.mockResolvedValue([
+        renglon('oi-otros', 'p-otro', 'c-otros', 40, { quantity: 3, total: 120 }),
+        renglon('oi-cafes', 'p-cafe', 'c-cafes', 10, { quantity: 4, total: 40 }),
+        renglon('oi-latte', 'p-latte', 'c-cafes', 39.98),
+      ] as any)
+      prismaMock.orderDiscount.findMany.mockResolvedValue([
+        { ...pctDeCuenta(25, 50), id: 'od-25', createdAt: new Date('2026-12-06T09:00:00.000Z') },
+        { ...fijoDeCuenta, amount: 121, value: 121, createdAt: new Date('2026-12-06T09:30:00.000Z') },
+        ...cupon,
+      ] as any)
+      prismaMock.order.findFirst.mockResolvedValue({
+        ...ORDEN,
+        subtotal: 199.98,
+        total: 199.98 - descuento,
+        discountAmount: descuento,
+      } as any)
+      await expect(enLaCuenta()).resolves.toMatchObject({ monto: 39.98, renglonId: 'oi-latte' })
+    })
+    it('🔴 Codex r4 #1 · con partes: un 50 % de cuenta tampoco cambia la pieza: el café de $100', async () => {
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFES]) as any)
+      conDescuentoDeCuenta({ ...pctDeCuenta(50, 130) })
+      await expect(enLaCuenta()).resolves.toMatchObject({ monto: 100, renglonId: 'oi-cafe' })
+    })
   })
 
   it('un premio de categoría regala la pieza más cara de la categoría', async () => {
