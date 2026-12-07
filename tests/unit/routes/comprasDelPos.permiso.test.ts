@@ -1,0 +1,50 @@
+/**
+ * D44 (hz:77bc0e80:D44): las compras del POS piden el MISMO permiso que el panel para la misma acción
+ * (`permissions-policy.md`, regla 1: un nombre por acción).
+ *  · crear la orden → `inventory:create` (panel: POST /purchase-orders).
+ *  · cambiar su estado (aprobar, mandar, cancelar…) y recibir mercancía → `inventory:update` (panel: /approve, /cancel, /receive…).
+ * Antes el POS pedía `inventory:create` para las tres: un puesto con «crear» y sin «editar» aprobaba y metía existencias.
+ * Medido en producción el 7-dic: 0 de 73 puestos guardados tenían «crear» sin «editar»; de fábrica sólo GERENTE o más traen
+ * «crear», y todos traen también «editar». Nadie pierde nada.
+ */
+jest.mock('@/config/logger', () => ({
+  __esModule: true,
+  default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}))
+
+import mobileRouter from '@/routes/mobile.routes'
+import inventarioDelPanel from '@/routes/dashboard/inventory.routes' // montado en /venues/:venueId/inventory
+
+type Metodo = 'get' | 'post' | 'put'
+
+const permisosDe = (router: any, ruta: string, metodo: Metodo): string[] => {
+  const capa = router.stack.find((l: any) => l.route?.path === ruta && l.route.methods[metodo])
+  if (!capa) throw new Error(`No existe ${metodo.toUpperCase()} ${ruta}`)
+  return capa.route.stack.map((rl: any) => rl.handle.requiredPermission).filter((p: unknown) => typeof p === 'string')
+}
+
+const PANEL = '/purchase-orders'
+const POS = '/venues/:venueId/purchase-orders'
+
+describe('D44 · compras del POS: el mismo permiso que el panel', () => {
+  it('crear la orden pide «crear inventario», en el POS y en el panel', () => {
+    expect(permisosDe(mobileRouter, POS, 'post')).toEqual(['inventory:create'])
+    expect(permisosDe(inventarioDelPanel, PANEL, 'post')).toEqual(['inventory:create'])
+  })
+
+  it('cambiar el estado de la orden (aprobar, mandar, cancelar) pide «editar inventario», como el panel', () => {
+    expect(permisosDe(mobileRouter, `${POS}/:poId/status`, 'put')).toEqual(['inventory:update'])
+    expect(permisosDe(inventarioDelPanel, `${PANEL}/:purchaseOrderId/approve`, 'post')).toEqual(['inventory:update'])
+    expect(permisosDe(inventarioDelPanel, `${PANEL}/:purchaseOrderId/cancel`, 'post')).toEqual(['inventory:update'])
+  })
+
+  it('recibir mercancía pide «editar inventario», como el panel', () => {
+    expect(permisosDe(mobileRouter, `${POS}/:poId/receive`, 'post')).toEqual(['inventory:update'])
+    expect(permisosDe(inventarioDelPanel, `${PANEL}/:poId/receive-delivery`, 'post')).toEqual(['inventory:update'])
+  })
+
+  it('leer sigue pidiendo «ver inventario»', () => {
+    expect(permisosDe(mobileRouter, POS, 'get')).toEqual(['inventory:read'])
+    expect(permisosDe(mobileRouter, `${POS}/:poId`, 'get')).toEqual(['inventory:read'])
+  })
+})
