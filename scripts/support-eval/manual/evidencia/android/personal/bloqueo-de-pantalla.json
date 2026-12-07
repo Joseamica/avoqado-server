@@ -1,7 +1,7 @@
 {
   "pagina": "android/personal/bloqueo-de-pantalla",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "3c2bb658495fd10988b7dbdfbe86719c3c184a36",
+  "sourceRef": "b3d0fe4c33bdd8d543f4a2f337b198ba0219dff3",
   "version": "2.25.73 + rama fix/d6-rechazo-reservas-sin-red (PR #471; sale en la 2.25.74 o la siguiente)",
   "pasos": [
     {
@@ -171,6 +171,31 @@
       "afirmacion": "Activar el bloqueo necesita internet: «Sin conexión: para activar el bloqueo se necesita internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
       "linea": 270
+    },
+    {
+      "afirmacion": "Desde la 2.25.74, mientras siga la subida que lanzó «Cerrar sesión», cuenta como operación sin enviar: otra persona no entra",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationActionsRetrier.kt",
+      "linea": 114
+    },
+    {
+      "afirmacion": "Se suma a lo que frena el relevo (pantalla de bloqueo y «Cambiar usuario»)",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
+      "linea": 464
+    },
+    {
+      "afirmacion": "Otro «Cerrar sesión» o «Reintentar» espera la misma subida",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationActionsRetrier.kt",
+      "linea": 104
+    },
+    {
+      "afirmacion": "Texto «Por ahora sólo entra …: hay 1 operación sin enviar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt",
+      "linea": 94
+    },
+    {
+      "afirmacion": "Texto «Hay 1 operación sin enviar…» en «Cambiar usuario»",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
+      "linea": 427
     }
   ],
   "rutas": [

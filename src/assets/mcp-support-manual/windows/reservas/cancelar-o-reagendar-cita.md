@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
+sourceRef: b3d0fe4c33bdd8d543f4a2f337b198ba0219dff3
 keywords:
   - cancelar cita
   - reagendar cita
@@ -37,4 +37,6 @@ keywords:
 
 ## Sin internet
 
-- Si aparece «Sin conexión: se reagendará al volver el internet.» o «Sin conexión: se cancelará al volver el internet.», el cambio quedó guardado en la computadora, pero no siempre se manda solo cuando vuelve el internet: no lo repitas. Cuando regrese, revisa la cita en *Calendario*; si sigue igual, una persona de soporte tiene que revisarlo.
+- Desde la versión 2.25.74, *Reagendar* necesita internet, porque sin conexión no se sabe si el nuevo horario sigue libre: sin conexión, arriba de *Reagendar reserva* sale «Sin conexión: para cambiar o crear una reserva necesitas internet. Llegadas, confirmar y cancelar sí funcionan sin conexión.» y *Continuar* sale apagado; si arrastras la cita en *Calendario*, sale ese mismo aviso abajo y no se mueve. Espera a que vuelva el internet.
+- Si aparece «Sin conexión: se cancelará al volver el internet.» (o, en una versión anterior, «Sin conexión: se reagendará al volver el internet.»), el cambio quedó guardado en la computadora: no lo repitas. Desde la versión 2.25.74 la app lo manda solo cuando vuelve el internet (lo revisa cada 10 segundos); en una versión anterior no siempre se manda solo. Cuando regrese, revisa la cita en *Calendario*; si sigue igual, una persona de soporte tiene que revisarlo.
+- Desde la versión 2.25.74, si al cancelar o reagendar con internet sale «Primero tiene que subir un cambio de esta reserva que se guardó sin conexión. Inténtalo otra vez en un momento.», esa cita tiene un cambio que se guardó en la computadora sin internet y todavía no se manda: no se hizo nada. Toca otra vez en un momento: la app manda primero ese cambio y después lo que tocaste.

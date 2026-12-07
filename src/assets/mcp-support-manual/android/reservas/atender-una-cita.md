@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 3c2bb658495fd10988b7dbdfbe86719c3c184a36
+sourceRef: b3d0fe4c33bdd8d543f4a2f337b198ba0219dff3
 keywords:
   - confirmar cita
   - check-in
@@ -40,3 +40,4 @@ keywords:
 ## Sin internet
 
 - Si aparece «Sin conexión: … al volver el internet.», la acción quedó guardada en el aparato: la app la manda sola cuando vuelve el internet. Desde la versión 2.25.74 también cuando el aparato siguió conectado a su red y sólo volvió el internet (lo revisa cada 10 segundos); en una versión anterior, en ese caso puede quedarse esperando hasta que el aparato se vuelva a conectar a la red o se reinicie la app. Cuando vuelva el internet, revisa la cita en *Calendario*.
+- Desde la versión 2.25.74, si al registrar la llegada, confirmar, completar o marcar *No se presentó* con internet sale «Primero tiene que subir un cambio de esta reserva que se guardó sin conexión. Inténtalo otra vez en un momento.», esa cita tiene un cambio que se guardó en el aparato sin internet y todavía no se manda: no se registró nada. Toca otra vez en un momento: la app manda primero ese cambio y después lo que tocaste.

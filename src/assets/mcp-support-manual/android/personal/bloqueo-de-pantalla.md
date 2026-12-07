@@ -7,7 +7,7 @@ task: bloqueo-de-pantalla
 requiredPermissions: []
 versionMin: 2.25.67
 sourceRepo: avoqado-android
-sourceRef: 3c2bb658495fd10988b7dbdfbe86719c3c184a36
+sourceRef: b3d0fe4c33bdd8d543f4a2f337b198ba0219dff3
 deviceTested: 2026-12-01
 keywords:
   - bloqueo de pantalla
@@ -44,7 +44,7 @@ Viene apagado y está en todos los planes. Sólo un administrador o propietario 
 - Si aparece «PIN incorrecto», vuelve a escribirlo.
 - Si aparece «3 PIN equivocados: espera … s», espera a que acabe la cuenta: mientras, no entra nadie, tampoco quien tiene la sesión.
 - Si aparece «Por ahora sólo entra …: hay 1 operación sin enviar» (o «… operaciones sin enviar»), sólo quien tiene la sesión puede entrar; las demás personas, cuando esas operaciones se manden.
-- Desde la versión 2.25.74, si al tocar *Cerrar sesión* hay cambios de reservas sin subir, la app primero los manda («Subiendo cambios de reservas…», hasta 8 segundos). Si no pudo, sale «Sincronización pendiente» con «Sin conexión: hay 1 cambio de reservas por subir…» («Todavía se está subiendo…» si sigue en camino, o «No se pudo subir…» si el servidor no lo aceptó todavía; mientras sube, la pantalla de bloqueo no acepta PIN): toca *Reintentar* cuando vuelva el internet y, si ya subieron, se cierra la sesión. En una versión anterior sale «Hay 1 operación offline pendiente…» sólo con *Entendido*: se destraba al volver a conectar el aparato a la red o al reiniciar la app.
+- Desde la versión 2.25.74, si al tocar *Cerrar sesión* hay cambios de reservas sin subir, la app primero los manda («Subiendo cambios de reservas…», hasta 8 segundos). Si no pudo, sale «Sincronización pendiente» con «Sin conexión: hay 1 cambio de reservas por subir…» («Todavía se está subiendo…» si sigue en camino, o «No se pudo subir…» si el servidor no lo aceptó todavía; mientras sube, la pantalla de bloqueo no acepta PIN; si a los 8 segundos sigue subiendo, quien cerró la sesión sí puede volver a entrar, pero otra persona ve «Por ahora sólo entra …: hay 1 operación sin enviar» y *Cambiar usuario* dice «Hay 1 operación sin enviar…» hasta que termine): toca *Reintentar* cuando vuelva el internet y, si ya subieron, se cierra la sesión. En una versión anterior sale «Hay 1 operación offline pendiente…» sólo con *Entendido*: se destraba al volver a conectar el aparato a la red o al reiniciar la app.
 - Si nadie recuerda el PIN, toca *Cerrar sesión* y entra con correo y contraseña. El PIN de cada persona lo cambia un administrador en el panel, en el equipo; con internet ya sólo sirve el nuevo.
 - Si un producto quedó en el carrito sin cobrar, la pantalla sí se tapa; al volver a entrar, el carrito sigue igual.
 - Si sale «Para activar el bloqueo en este aparato necesitas un PIN: pídeselo a un administrador», quien tiene la sesión no tiene PIN y el aparato no se tapa hasta que tenga uno.

@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "3c2bb658495fd10988b7dbdfbe86719c3c184a36",
+  "sourceRef": "b3d0fe4c33bdd8d543f4a2f337b198ba0219dff3",
   "version": "2.25.73 + rama fix/d6-rechazo-reservas-sin-red (PR #471; sale en la 2.25.74 o la siguiente)",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 177,
+      "linea": 180,
       "cita": "onReservationClick = { onOpenReservation(it.id) },"
     },
     {
@@ -98,7 +98,7 @@
     {
       "afirmacion": "Sin red la acción se guarda en la cola del aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 124
+      "linea": 133
     },
     {
       "afirmacion": "Si aparece «Sin conexión: … al volver el internet»: el aviso de la acción encolada",
@@ -108,7 +108,7 @@
     {
       "afirmacion": "Si aparece el aviso: texto del check-in encolado",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 272
+      "linea": 295
     },
     {
       "afirmacion": "Si aparece el aviso de encolado: se encola con isOnline() = red del aparato Y servidor alcanzable",
@@ -118,7 +118,7 @@
     {
       "afirmacion": "Desde la 2.25.74 la cola sale al volver la red del aparato y al volver el servidor (isConnected && isServerReachable; el servidor se vuelve a revisar cada 10 s)",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationActionsRetrier.kt",
-      "linea": 69
+      "linea": 90
     },
     {
       "afirmacion": "En una versión anterior el reintentador sólo escuchaba isOnlineFlow, que es la red del aparato y no el servidor: si sólo se caía el internet podía quedarse esperando",
@@ -129,6 +129,21 @@
       "afirmacion": "Si aparece el aviso: al arrancar la app el reintentador lee el estado actual y vacía si hay red",
       "archivo": "app/src/main/java/com/avoqado/pos/AvoqadoApp.kt",
       "linea": 69
+    },
+    {
+      "afirmacion": "Desde la 2.25.74, con internet, si la cita tiene un cambio guardado sin conexión que no ha subido, la app lo sube primero; si no sube, no se manda nada",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 146
+    },
+    {
+      "afirmacion": "Si no subió: no se manda la acción (CambioAnteriorPorSubirException)",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 149
+    },
+    {
+      "afirmacion": "Texto «Primero tiene que subir un cambio de esta reserva que se guardó sin conexión. Inténtalo otra vez en un momento.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 288
     }
   ],
   "rutas": [

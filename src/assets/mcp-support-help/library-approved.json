@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-07T12:38:44.493Z",
-  "approvedHash": "600157e03b6cc62121466c557f0a01530194e5827009075e87d2dc7144f3f4cc",
+  "approvedAt": "2026-12-07T15:13:38.691Z",
+  "approvedHash": "46ef40d33ffb84a70722bb665bf7c67055decb9724d2cff01addeaffd7187d47",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -285,11 +285,11 @@
       ]
     },
     "android/personal/bloqueo-de-pantalla": {
-      "sha256": "a399a30c526b42da3f88af191e0ea97425448176ad1cc280af9e42e1ab64b5f1",
+      "sha256": "944e7c23882a7caceecc375720b1bb9f5f80d86905fd8426ea0a3065946e0f6b",
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
-      "sha256": "4cbf581db0021e4f564fd783bf44c58271e838116ffbe0a6b082f2feeb675e1a",
+      "sha256": "d92f63d61dbd2e52d3353e285c5c673cfea8a32784c9845ade4c1c85c72d84e7",
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
@@ -333,7 +333,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "8ed97c6fdaa983d675c3ea75b8e6b9e509e24443a6a8ac07c79b17c38f3345e5",
+      "sha256": "ddf0121d54cc82bf80536eb2a655ca6ac24e939bf5a515b90b8c526b71f24d9d",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -342,7 +342,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "b94ddca0e967022a4e3b4251371c5949f3424ac2a0214b309d2cbf52fcc2dffd",
+      "sha256": "5a4aab0b2cf0d3c141adf3a2820d407d025a21fe3583f43339529178da0c2d5b",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -350,7 +350,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "1921204cf65b22ac7820c90e7b8f5dc9a0148989c55dc9049d3d6fa2e9380e82",
+      "sha256": "f065d35a5fca2599e750cff6f519b2e7ff69eff50637eda855f0f8161f8d8b98",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -1680,11 +1680,11 @@
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {
-      "sha256": "108d2b64795c644ddaadf301e5156f0873e47f5eb4a8a44cca5f5dbc743519c3",
+      "sha256": "00c0e89497b68dc9cd7cd8a33bde5378698e4c84d655815ac495021ffafca528",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
-      "sha256": "4166b215bd5e44ca116b37b828985915e73ae28a96e31c54dd8cdbcb4683af38",
+      "sha256": "f35d7b08d8300499955c15e49a2fbd1f5a2edb1cd8e9e295b363a816da183a82",
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {
@@ -1728,7 +1728,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "6ac58e6eef78366d8d5740cf50fdaab359027722309bd7815b7dc561ec752378",
+      "sha256": "a28a19f2da61b5dda1dc6a8a785c8428bcb52893eeb0e1c4f265cf4bcfe9bfde",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1736,7 +1736,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "27a29676c92489b5ed7cc399dafadb1fe3b990292060123fbfab724513fc888a",
+      "sha256": "b8c3daa66e57a08c0ea6d98c128a90ad84ef4a144e3db49dcd9a620bd7bb430a",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1744,7 +1744,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "9c3cc1800d49100acb7ba7ad43856a60f69453b42f8bd6876e39d9e2acea8461",
+      "sha256": "e4a85c95d9c25d66045515101cfc2df4d680fc2380750b7c27ed2d926eddcd93",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",

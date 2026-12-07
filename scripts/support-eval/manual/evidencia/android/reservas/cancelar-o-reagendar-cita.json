@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/cancelar-o-reagendar-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "3c2bb658495fd10988b7dbdfbe86719c3c184a36",
+  "sourceRef": "b3d0fe4c33bdd8d543f4a2f337b198ba0219dff3",
   "version": "2.25.73 + rama fix/d6-rechazo-reservas-sin-red (PR #471; sale en la 2.25.74 o la siguiente)",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 177,
+      "linea": 180,
       "cita": "onReservationClick = { onOpenReservation(it.id) },"
     },
     {
@@ -25,31 +25,31 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 181,
+      "linea": 175,
       "cita": "Text(\"Reagendar reserva\", style = MaterialTheme.typography.headlineSmall)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 210,
+      "linea": 191,
       "cita": "Text(\"Fecha: ${date.format(DateTimeFormatter.ofPattern(\"EEE, dd MMM yyyy\"))}\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 221,
+      "linea": 202,
       "cita": "Text(\"Inicio: ${startTime.format(DateTimeFormatter.ofPattern(\"HH:mm\"))}\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 227,
+      "linea": 208,
       "cita": "Text(\"Fin: ${endTime.format(DateTimeFormatter.ofPattern(\"HH:mm\"))}\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 248,
+      "linea": 229,
       "cita": "Text(\"Continuar\")"
     },
     {
@@ -137,17 +137,17 @@
     {
       "afirmacion": "Sin red la acción se guarda en la cola del aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 124
+      "linea": 133
     },
     {
       "afirmacion": "Si aparece «Sin conexión: se cancelará al volver el internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 275
+      "linea": 298
     },
     {
       "afirmacion": "Si aparece «Sin conexión: se reagendará al volver el internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 276
+      "linea": 299
     },
     {
       "afirmacion": "Si aparece el aviso de encolado: se encola con isOnline() = red del aparato Y servidor alcanzable",
@@ -157,7 +157,7 @@
     {
       "afirmacion": "Desde la 2.25.74 la cola sale al volver la red del aparato y al volver el servidor (isConnected && isServerReachable; el servidor se vuelve a revisar cada 10 s)",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationActionsRetrier.kt",
-      "linea": 69
+      "linea": 90
     },
     {
       "afirmacion": "En una versión anterior el reintentador sólo escuchaba isOnlineFlow, que es la red del aparato y no el servidor: si sólo se caía el internet podía quedarse esperando",
@@ -172,17 +172,52 @@
     {
       "afirmacion": "Desde la 2.25.74 «Editar» necesita internet: sin red no se guarda en el aparato (enLinea)",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 213
+      "linea": 233
     },
     {
       "afirmacion": "Texto «Sin conexión: para cambiar o crear una reserva necesitas internet…» y «Guardar» apagado",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 144
+      "linea": 145
     },
     {
       "afirmacion": "Si la conexión se cae al tocar «Guardar»: «Sin confirmar», lo escrito se queda y guardarlo dos veces no lo duplica",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 535
+      "linea": 542
+    },
+    {
+      "afirmacion": "Desde la 2.25.74 «Reagendar» necesita internet: sin red no se guarda en el aparato (OfflineRequiredException)",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 136
+    },
+    {
+      "afirmacion": "Sin internet, arriba de «Reagendar reserva» sale «Sin conexión: para cambiar o crear una reserva necesitas internet…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
+      "linea": 178
+    },
+    {
+      "afirmacion": "Sin internet, «Continuar» sale apagado",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
+      "linea": 225
+    },
+    {
+      "afirmacion": "Arrastrar la cita en el Calendario sin internet: sale el aviso abajo y no se mueve",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
+      "linea": 173
+    },
+    {
+      "afirmacion": "Desde la 2.25.74, con internet, si la cita tiene un cambio guardado sin conexión que no ha subido, la app lo sube primero; si no sube, no se manda nada",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 146
+    },
+    {
+      "afirmacion": "Si no subió: no se manda la acción (CambioAnteriorPorSubirException)",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 149
+    },
+    {
+      "afirmacion": "Texto «Primero tiene que subir un cambio de esta reserva que se guardó sin conexión. Inténtalo otra vez en un momento.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 288
     }
   ],
   "rutas": [
@@ -229,7 +264,7 @@
     {
       "ruta": "Problema: fin antes del inicio",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 233
+      "linea": 214
     },
     {
       "ruta": "Problema: cliente sin teléfono",
