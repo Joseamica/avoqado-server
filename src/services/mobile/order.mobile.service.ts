@@ -3823,9 +3823,9 @@ export async function applyOrderDiscountInTransaction(
   const aplico = staffId
     ? ((await tx.staffVenue.findFirst({ where: { venueId, staffId, active: true }, select: { id: true } }))?.id ?? null)
     : null
-  // Codex D13 r5 #1: si la ruta lo dejó pasar con el PIN de un gerente (D4), ese gerente firma aunque bajo el candado el descuento ya no
-  // pida aprobación: su PIN fue lo que dejó aplicarlo.
-  let aprobo = aprobacion?.porPin ?? (pideAprobacion && aprobacion ? aplico : null) ?? opciones.autorizadoPor ?? null
+  // El PIN del gerente (D4) firma sólo si el descuento pide aprobación bajo el candado: la regla de develop (founder, 6-dic, D13-B: se
+  // deshace el «el PIN siempre firma» de Codex r5 #1, que abría r6 #1). Atar el PIN a ESA venta y a ESE importe lo cierra D21.
+  let aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? null
   // 🔴 D6 · B v2 (Codex B r2 #3, plan r1 #4): un gerente quitado ya no autoriza. Quien firma la fila (el del PIN por encabezado, el de
   // #847, el de la cortesía o el de D4) se leyó ACTIVO arriba y queda tomado hasta confirmar; la sesión ya se leyó activa. De la cola
   // nunca se rechaza: entra sin esa firma.

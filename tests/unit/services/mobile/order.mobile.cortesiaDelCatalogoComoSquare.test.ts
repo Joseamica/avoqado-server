@@ -291,17 +291,32 @@ describe('regresión: % y fijo del catálogo no cambian', () => {
     expect(Number(create.mock.calls[0][0].data.amount)).toBe(50)
     expect(regalarCuenta).not.toHaveBeenCalled()
   })
-  it('🔴 Codex r5 #1: el PIN de D4 firma aunque bajo el candado el descuento ya no pida aprobación; un gerente quitado no autoriza (403, sin uso)', async () => {
-    const pct = () => catalogo({ type: 'PERCENTAGE', value: new Prisma.Decimal(10), requiresApproval: false })
-    const vivo = cuenta(pct())
+  it('🔴 founder 6-dic (deshace Codex r5 #1): el PIN de D4 firma sólo si bajo el candado el descuento pide aprobación', async () => {
+    const pct = (requiresApproval: boolean) => catalogo({ type: 'PERCENTAGE', value: new Prisma.Decimal(10), requiresApproval })
+
+    // Pide aprobación: firma el gerente del PIN; uno quitado no autoriza (403, sin gastar el uso ni crear la fila).
+    const vivo = cuenta(pct(true))
     await aplicar(vivo.tx, { aprobacion: { porPin: 'sv-gerente' } })
     expect(vivo.create.mock.calls[0][0].data.authorizedById).toBe('sv-gerente')
-
     apartar.mockClear()
-    const quitado = cuenta(pct())
+    const quitado = cuenta(pct(true))
     await expect(aplicar(quitado.tx, { aprobacion: { porPin: 'sv-quitado' } })).rejects.toMatchObject({ statusCode: 403 })
     expect(apartar).not.toHaveBeenCalled()
     expect(quitado.create).not.toHaveBeenCalled()
+
+    // Ya no pide aprobación (el DUEÑO la quitó en ese instante): el PIN no firma ni frena; se aplica sin firma (D21 ata el PIN a la venta).
+    for (const porPin of ['sv-gerente', 'sv-quitado']) {
+      const sinAprobacion = cuenta(pct(false))
+      await aplicar(sinAprobacion.tx, { aprobacion: { porPin } })
+      expect(sinAprobacion.create.mock.calls[0][0].data.authorizedById ?? null).toBeNull()
+    }
+  })
+
+  it('🔴 Codex r6 #1: la cortesía sin tope no queda firmada por el PIN de OTRO descuento', async () => {
+    const { tx } = cuenta(catalogo())
+    const r: any = await aplicar(tx, { aprobacion: { porPin: 'sv-gerente' } })
+    expect(regalarCuenta).toHaveBeenCalledTimes(1)
+    expect(r.row.authorizedById).toBeNull()
   })
 
   it('🔴 Codex r5 #2: los gerentes que firman se toman ANTES que la fila del descuento (el orden de D6 y de la baja definitiva)', async () => {
