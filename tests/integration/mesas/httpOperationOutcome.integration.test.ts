@@ -834,6 +834,92 @@ test('receiptWriteFailureRollsBack after DELETE and totals; DB error remains RET
   }
 })
 
+// hz:6d7988af:D4 · Codex r7 #1 y r8 #1: el rechazo se guardaba en una SEGUNDA transacción y entre las dos la llave quedaba libre.
+describe('a business rejection is stored in the same transaction that holds the key', () => {
+  const { BadRequestError } = require('@/errors/AppError') as typeof import('@/errors/AppError')
+
+  test('🔴 a same-key attempt waiting on the key replays the REJECTED receipt and never applies', async () => {
+    const input = await fixture()
+    const before = await orderSnapshot(input.manifest.refs.orderId)
+    let rejectNow!: () => void
+    const mayReject = new Promise<void>(resolve => (rejectNow = resolve))
+    let firstPid: number | undefined
+    const first = executeHttpOperation(input, async tx => {
+      firstPid = (await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`)[0].pid
+      await mayReject
+      throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
+    })
+    void first.catch(() => undefined)
+    const holder = await eventually(async () => firstPid)
+    // Mismo toque (misma llave, aparato y cuenta): su dominio SÍ aplicaría, porque el cargo existe.
+    const second = remove(input)
+    void second.catch(() => undefined)
+    await eventually(async () => {
+      const rows = await prisma.$queryRaw<Array<{ pid: number }>>`
+        SELECT pid FROM pg_stat_activity WHERE ${holder}::int = ANY(pg_blocking_pids(pid))`
+      return rows[0]?.pid
+    })
+    rejectNow()
+    const [rejected, replayed] = await Promise.all([first, second])
+
+    expect(terminal(rejected)).toMatchObject({
+      outcome: 'REJECTED',
+      rejection: { status: 400, message: 'Ese cobro ya está aplicado a la cuenta' },
+    })
+    expect(terminal(replayed)).toEqual(terminal(rejected))
+    expect(await stored(input)).toMatchObject({ status: 'REJECTED', staffId: authorId })
+    expect(await prisma.orderServiceCharge.count({ where: { id: input.manifest.refs.orderServiceChargeId } })).toBe(1)
+    expect(await orderSnapshot(input.manifest.refs.orderId)).toEqual(before)
+  })
+
+  test('what the domain wrote before its rejection is undone and the REJECTED receipt survives', async () => {
+    const input = await fixture()
+    const before = await orderSnapshot(input.manifest.refs.orderId)
+    let changedInside = false
+    const reply = await executeHttpOperation(input, async tx => {
+      await removeDomain(tx, input)
+      changedInside = (await tx.orderServiceCharge.count({ where: { id: input.manifest.refs.orderServiceChargeId } })) === 0
+      throw new BadRequestError('No se puede modificar una orden ya pagada')
+    })
+
+    expect(changedInside).toBe(true)
+    expect(terminal(reply)).toMatchObject({ outcome: 'REJECTED', rejection: { status: 400 } })
+    expect(await stored(input)).toMatchObject({ status: 'REJECTED', errorCode: 'OPERATION_REJECTED', staffId: authorId })
+    expect(await prisma.orderServiceCharge.count({ where: { id: input.manifest.refs.orderServiceChargeId } })).toBe(1)
+    expect(await orderSnapshot(input.manifest.refs.orderId)).toEqual(before)
+    expect(terminal(await remove(input))).toEqual(terminal(reply))
+  })
+
+  test('if the rejection cannot be stored nothing is decided: RETRY, no receipt and the domain intact', async () => {
+    const input = await fixture()
+    const suffix = randomUUID().replace(/-/g, '')
+    const fn = `d4_rej_fail_${suffix}`
+    const trigger = `d4_rej_fail_trigger_${suffix}`
+    const before = await orderSnapshot(input.manifest.refs.orderId)
+    try {
+      await prisma.$executeRawUnsafe(`CREATE FUNCTION "${fn}"() RETURNS trigger LANGUAGE plpgsql AS $b$
+        BEGIN IF NEW."idempotencyKey"='http:v1:${input.operation.id}' AND NEW.type='HTTP_OP_V1' AND NEW.status='REJECTED'
+        THEN RAISE EXCEPTION 'D4 rejection fault' USING ERRCODE='23514'; END IF; RETURN NEW; END $b$`)
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER "${trigger}" BEFORE INSERT OR UPDATE ON "PosSyncIntent"
+        FOR EACH ROW EXECUTE FUNCTION "${fn}"()`)
+      const reply = await executeHttpOperation(input, async tx => {
+        await removeDomain(tx, input)
+        throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
+      })
+      expect(reply).toEqual({ kind: 'RETRY', code: 'OPERATION_OUTCOME_PENDING' })
+      expect(await stored(input)).toBeNull()
+      expect(await prisma.orderServiceCharge.count({ where: { id: input.manifest.refs.orderServiceChargeId } })).toBe(1)
+      expect(await orderSnapshot(input.manifest.refs.orderId)).toEqual(before)
+    } finally {
+      try {
+        await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${trigger}" ON "PosSyncIntent"`)
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${fn}"()`)
+      }
+    }
+  })
+})
+
 test('unrelated real P2002 rolls back domain and does not become replay or rejection', async () => {
   const input = await fixture()
   const other = await fixture()

@@ -467,7 +467,10 @@ describe('Ola 5 — huella y recibo del juez', () => {
         kind: 'TERMINAL',
         envelope: { outcome: 'REJECTED', rejection: { status: 409, code: 'ORDER_MOVED', details: { orderIds: ['order-1'] } } },
       })
-      const guardado = (prismaMock as any).posSyncIntent.create.mock.calls.find((c: any) => c[0].data.status === 'REJECTED')
+      // hz:6d7988af:D4: el rechazo se guarda sobre la MISMA reserva que apartó la llave (sin segunda transacción ni fila nueva).
+      expect((prismaMock as any).posSyncIntent.create.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(0)
+      const guardado = (prismaMock as any).posSyncIntent.update.mock.calls.find((c: any) => c[0].data.status === 'REJECTED')
+      expect(guardado[0].where).toEqual({ id: 'reserva-1' })
       expect(guardado[0].data).toMatchObject({
         errorCode: 'ORDER_MOVED',
         resultJson: { rejection: { details: { orderIds: ['order-1'] } } },

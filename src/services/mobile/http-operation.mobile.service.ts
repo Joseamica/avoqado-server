@@ -557,19 +557,31 @@ function declaredRefs(m: HttpManifest): HttpEnvelope['affectedRefs'] {
 }
 
 class UnknownRefs extends Error {}
+const rejectedEnvelope = (i: OperationInput, originalActorId: string | null, rejection: HttpRejection): HttpEnvelope =>
+  serializeEnvelope(
+    envelopeSchema.parse({
+      protocol: HTTP_TYPE,
+      action: i.manifest.action,
+      request: binding(i, originalActorId),
+      outcome: 'REJECTED',
+      rejection,
+      ...(originalActorId === null ? { fencedByStaffId: i.actorId } : {}),
+      affectedRefs: declaredRefs(i.manifest),
+    }),
+  )
+/** Un error del dominio que sólo es rechazo CANDIDATO: se guarda como recibo terminal si sus referencias se prueban. */
+function candidateRejection(error: unknown): HttpRejection | undefined {
+  if (error instanceof DomainRejected) return error.rejection
+  if (error instanceof BadRequestError || error instanceof NotFoundError)
+    return { status: error.statusCode, code: error.code ?? 'OPERATION_REJECTED', message: error.message }
+  // Ola 5 (r9 #7): el juez de «Anular»/«Unir» es definitivo: su 409 se guarda como recibo terminal (con sus cuentas).
+  if (error instanceof ConflictError && error.code === 'ORDER_MOVED')
+    return { status: 409, code: 'ORDER_MOVED', message: error.message, details: error.details as { orderIds: string[] } }
+  return undefined
+}
 async function insertRejected(i: OperationInput, originalActorId: string | null, rejection: HttpRejection): Promise<OperationReply> {
   try {
-    const e = serializeEnvelope(
-      envelopeSchema.parse({
-        protocol: HTTP_TYPE,
-        action: i.manifest.action,
-        request: binding(i, originalActorId),
-        outcome: 'REJECTED',
-        rejection,
-        ...(originalActorId === null ? { fencedByStaffId: i.actorId } : {}),
-        affectedRefs: declaredRefs(i.manifest),
-      }),
-    )
+    const e = rejectedEnvelope(i, originalActorId, rejection)
     await prisma.$transaction(async tx => {
       // Prisma puede vencer sin cancelar la consulta bloqueada; Postgres debe cortar esa espera.
       await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${ORDER_LOCK_WAIT_BUDGET.timeout}ms`}, true)`
@@ -620,7 +632,7 @@ export function executeHttpOperation<A extends Action>(
     const prior = await lookup(i)
     if (prior) return recovered(decode(prior, i, true))
     try {
-      const { envelope, audit } = await withDeadlockRetry(
+      const settled = await withDeadlockRetry(
         async tx => {
           await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${ORDER_LOCK_WAIT_BUDGET.timeout}ms`}, true)`
           const reservation = await tx.posSyncIntent.create({
@@ -635,33 +647,40 @@ export function executeHttpOperation<A extends Action>(
               status: 'PROCESSING',
             },
           })
+          // hz:6d7988af:D4 (Codex r7 #1, r8 #1): el rechazo se guarda en ESTA transacción, no en otra. El SAVEPOINT deshace sólo lo
+          // que escribió el dominio y la reserva sigue apartando la llave hasta el commit: ningún otro envío del mismo toque decide en
+          // medio. Si algo falla cae la transacción entera y no se decidió nada (RETRY), nunca medio rechazo.
+          await tx.$executeRaw`SAVEPOINT http_op_dominio`
           let result: DomainResult<A>
+          let e: HttpEnvelope
           try {
             result = await mutate(tx)
+            e = serializeEnvelope(
+              envelopeSchema.parse({
+                protocol: HTTP_TYPE,
+                action: i.manifest.action,
+                request: binding(i, i.actorId),
+                originalResponse: result.response,
+                outcome: 'APPLIED',
+                affectedRefs: result.affectedRefs,
+                ...('effects' in result ? { effects: result.effects } : {}),
+              }),
+            )
           } catch (error) {
-            if (error instanceof BadRequestError || error instanceof NotFoundError)
-              throw new DomainRejected({ status: error.statusCode, code: error.code ?? 'OPERATION_REJECTED', message: error.message })
-            // Ola 5 (r9 #7): el juez de «Anular»/«Unir» es definitivo: su 409 se guarda como recibo terminal (con sus cuentas).
-            if (error instanceof ConflictError && error.code === 'ORDER_MOVED')
-              throw new DomainRejected({
-                status: 409,
-                code: 'ORDER_MOVED',
-                message: error.message,
-                details: error.details as { orderIds: string[] },
-              })
-            throw error
+            const rejection = candidateRejection(error)
+            if (!rejection) throw error
+            await tx.$executeRaw`ROLLBACK TO SAVEPOINT http_op_dominio`
+            // EVERY terminal rejection, including a failed POST, must prove refs before commit.
+            // Domain BadRequest/NotFound may precede the charge lookup; they do not prove binding.
+            if ((await verifyReceiptRefs(tx, i)) === 'UNKNOWN') throw new UnknownRefs()
+            const rejected = rejectedEnvelope(i, i.actorId, rejection)
+            await tx.posSyncIntent.update({
+              where: { id: reservation.id },
+              data: { status: 'REJECTED', errorCode: rejection.code, resultJson: rejected as Prisma.InputJsonValue },
+            })
+            return { applied: false as const, envelope: rejected }
           }
-          const e = serializeEnvelope(
-            envelopeSchema.parse({
-              protocol: HTTP_TYPE,
-              action: i.manifest.action,
-              request: binding(i, i.actorId),
-              originalResponse: result.response,
-              outcome: 'APPLIED',
-              affectedRefs: result.affectedRefs,
-              ...('effects' in result ? { effects: result.effects } : {}),
-            }),
-          )
+          await tx.$executeRaw`RELEASE SAVEPOINT http_op_dominio`
           await tx.posSyncIntent.update({
             where: { id: reservation.id },
             data: {
@@ -671,18 +690,19 @@ export function executeHttpOperation<A extends Action>(
               ...(i.manifest.action === 'cancelOrder' && result.cancelEffects ? { cancelEffectsJson: result.cancelEffects } : {}),
             },
           })
-          return { envelope: e, audit: result.audit }
+          return { applied: true as const, envelope: e, audit: result.audit }
         },
         { etiqueta: 'executeHttpOperation', ...ORDER_LOCK_WAIT_BUDGET },
       )
-      return { kind: 'TERMINAL', envelope, appliedNow: true, audit }
+      return settled.applied
+        ? { kind: 'TERMINAL', envelope: settled.envelope, appliedNow: true, audit: settled.audit }
+        : recovered(settled.envelope)
     } catch (error) {
-      if (isReceiptKeyCollision(error)) {
+      // UnknownRefs: the rejection could not prove its refs; the whole tx (and its key) rolled back.
+      if (isReceiptKeyCollision(error) || error instanceof UnknownRefs) {
         const winner = await lookup(i)
         return winner ? recovered(decode(winner, i, true)) : retry()
       }
-      // A business error is only a CANDIDATE rejection: insertRejected must verify its refs in its own dispute tx.
-      if (error instanceof DomainRejected) return insertRejected(i, i.actorId, error.rejection)
       if (error instanceof AppError) throw error
       return retry()
     }
