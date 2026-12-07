@@ -230,6 +230,16 @@
       "afirmacion": "El token del PIN viaja en el cuerpo de la venta (también la que se guarda sin red)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
       "linea": 9255
+    },
+    {
+      "afirmacion": "Si aparece «Sin conexión: este descuento o ajuste de precio necesita internet para que lo apruebe un gerente…»: el descuento con aprobación no se cobra sin red",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
+      "linea": 508
+    },
+    {
+      "afirmacion": "El descuento con aprobación sin red no entra ni a la cola (la venta no se guarda para después)",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 6755
     }
   ],
   "rutas": [

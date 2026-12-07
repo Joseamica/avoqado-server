@@ -30,6 +30,7 @@ import prisma from '../../utils/prismaClient'
 import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import AppError, { ConflictError } from '../../errors/AppError'
+import { createHash } from 'crypto'
 import { esErrorTransitorio } from '../shared/erroresTransitorios'
 import { hayDineroQueSeGuarda } from '../shared/orderBalance'
 import {
@@ -64,6 +65,7 @@ import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
+import { CUENTA_CON_ABONO, CUENTA_CON_ABONO_REPETIDO } from '../shared/cuentaConAbono'
 
 // ─── Contrato (espejo EXACTO por nombre en iOS/Android) ─────────────────────
 
@@ -138,7 +140,9 @@ const PROCESSING_TIMEOUT_MS = 5 * 60 * 1000
 
 const PROTOCOLO_HUELLA = 'huella-v1'
 /** Tipos con huella transaccional (su efecto principal y la huella commitean juntos). */
-const RETOMABLES: ReadonlySet<string> = new Set(['OPEN_TABLE', 'ADD_ITEMS', 'PAY_CASH', 'CANCEL_ORDER'])
+// hz:6d7988af:D4: el cargo por servicio no deja huella: su recibo `http:v1:<id>` ya decide. Retomarlo vuelve a preguntarle al recibo,
+// que contesta lo de la primera vez sin escribir (una reserva abierta tras un reinicio ya no termina en «necesita revisión»).
+const RETOMABLES: ReadonlySet<string> = new Set(['OPEN_TABLE', 'ADD_ITEMS', 'PAY_CASH', 'CANCEL_ORDER', 'APPLY_SERVICE_CHARGE'])
 /** Con la huella, la retoma decide por evidencia y no por el reloj: 60 s sólo evita competir con un ejecutor sano. */
 const RETOMA_MS = 60 * 1000
 
@@ -220,6 +224,13 @@ function textoDelRechazoRepetido(errorCode: string | null | undefined, tipo: str
       return `Tipo de intent desconocido: ${tipo ?? ''}`.trimEnd()
     case 'ORDER_MOVED':
       return 'Esa cuenta cambió de lugar; vuelve a elegirla.'
+    // D1 (Codex r3 #7, r8 #1): el texto original no se guardó y hay dos (abono vivo, o pago ya devuelto que sigue aplicado): uno que
+    // vale para los dos.
+    case CUENTA_CON_ABONO:
+      return CUENTA_CON_ABONO_REPETIDO
+    // D1 (Codex r4 #5): la primera vez dijo que esperara al cobro de la terminal; al repetirse, lo mismo en llano.
+    case 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE':
+      return 'Había un cobro con tarjeta en curso en la terminal para esa cuenta. Revisa la cuenta antes de repetirlo.'
     default:
       return 'El servidor ya había rechazado esta operación. Revisa la cuenta antes de repetirla.'
   }
@@ -1065,7 +1076,7 @@ async function applyIntent(ctx: {
       case 'CANCEL_ORDER':
       case 'MOVE_ORDER':
       case 'ASSIGN_ORDER':
-        return await applyOrderMutation(venueId, staffId, intent, localRefMap, dejarHuella, authorizeIntent)
+        return await applyOrderMutation(venueId, staffId, intent, localRefMap, dejarHuella, authorizeIntent, ctx.deviceId)
       case 'CLEAR_TABLE':
         return await applyClearTable(venueId, staffId, intent, localRefMap, ctx.deviceId)
       case 'SPLIT_ORDER':
@@ -1129,7 +1140,12 @@ async function applyIntent(ctx: {
     const preparationDependency =
       intent.type === 'KDS_ITEM_PROGRESS' &&
       (errorCode === 'PREPARATION_DEPENDENCY_PENDING' || errorCode === 'PREPARATION_REVISION_PENDING')
-    if (error instanceof OrderTableTopologyChanged || esErrorTransitorio(error) || preparationDependency) {
+    if (
+      error instanceof OrderTableTopologyChanged ||
+      esErrorTransitorio(error) ||
+      preparationDependency ||
+      (await esperaAlCobroDeLaTerminal(intent.type, venueId, error))
+    ) {
       logger.info(`🔁 [POS SYNC] Intent ${intent.type} ${intent.id} transitorio (${errorCode}) — reintentar`)
       return { id: intent.id, status: 'RETRY', errorCode, message: error?.message ?? 'Condición transitoria — reintentar', ...details }
     }
@@ -1142,6 +1158,27 @@ async function applyIntent(ctx: {
       ...details,
     }
   }
+}
+
+/**
+ * hz:bfdfe409:D1 (Codex r7 #1 de la publicación): un descuento (y, desde D3, una cortesía) encolados sin red que llegan mientras la
+ * terminal cobra ESA cuenta esperan (RETRY) en vez de ir a cuarentena: el cobro termina solo en segundos y, al reintentar, entran
+ * o chocan con el abono (`CUENTA_CON_ABONO`). Antes de D1 el descuento entraba; con la cuarentena, «Pagar» de la mesa se trababa en
+ * ANDROID hasta que un gerente la resolvía. Tope: un RETRY pausa el carril entero del aparato, así que si la solicitud que frena
+ * lleva 5 min o más (la alarma de «aprobado, por registrar»), cuarentena como antes. Si no se puede medir, también.
+ */
+const TIPOS_QUE_ESPERAN_A_LA_TERMINAL: ReadonlySet<string> = new Set(['APPLY_DISCOUNT', 'COMP_ORDER'])
+const ESPERA_MAXIMA_A_LA_TERMINAL_MS = 5 * 60_000
+
+async function esperaAlCobroDeLaTerminal(tipo: string, venueId: string, error: unknown): Promise<boolean> {
+  if (!TIPOS_QUE_ESPERAN_A_LA_TERMINAL.has(tipo) || !(error instanceof AppError)) return false
+  if (error.code !== 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE') return false
+  const requestId = (error.details as { requestId?: unknown } | undefined)?.requestId
+  if (typeof requestId !== 'string') return false
+  const solicitud = await prisma.terminalPaymentRequest
+    .findFirst({ where: { requestId, venueId }, select: { createdAt: true } })
+    .catch(() => null)
+  return !!solicitud && Date.now() - solicitud.createdAt.getTime() < ESPERA_MAXIMA_A_LA_TERMINAL_MS
 }
 
 /**
@@ -1161,6 +1198,33 @@ async function assertOwnership(
   const ajena = await mesaAjenaDe(venueId, staffId, orderId, overridePermissions)
   if (ajena) throw errorMesaAjena(ajena)
 }
+
+/**
+ * 🔴 hz:6d7988af:D4 (Codex r4 #3): la identidad que la TPV pone en la llave de su POST. Su cola manda el SERIAL como `deviceId`,
+ * pero la llave pide un UUID, así que la TPV usa `UUID.nameUUIDFromBytes("avoqado-tpv:<serial>")` de Java (UUID v3, MD5). Es la
+ * misma cuenta, byte por byte; el vector de la prueba salió de Java.
+ */
+export function uuidDeLaTpv(serial: string): string {
+  return uuidV3(`avoqado-tpv:${serial}`)
+}
+
+function uuidV3(texto: string): string {
+  const b = createHash('md5').update(texto, 'utf8').digest()
+  b[6] = (b[6] & 0x0f) | 0x30
+  b[8] = (b[8] & 0x3f) | 0x80
+  const h = b.toString('hex')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
+/** La identidad del aparato en la llave de su POST: ANDROID manda su UUID en los dos lados; la TPV encola con su serial (Codex r4 #3). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const aparatoDeLaLlave = (deviceId: string) => (UUID.test(deviceId) ? deviceId.toLowerCase() : uuidDeLaTpv(deviceId))
+/**
+ * La llave del recibo: el id del intent, que ANDROID y la TPV crean igual que la de su POST (un UUID). Un id con otro formato (la
+ * API acepta hasta 64 caracteres) nunca tuvo POST con su llave y con `http:v1:` delante no cabría en la columna (Codex r7 #5: RETRY
+ * para siempre, frenando la cola): se usa un UUID fijo derivado de él, distinto para cada id.
+ */
+const llaveDelIntent = (id: string) => (UUID.test(id) ? id.toLowerCase() : uuidV3(`avoqado-intent:${id}`))
 
 function errorMesaAjena(ajena: { ownerName: string }): Error {
   const err: any = new Error(`Solo ${ajena.ownerName} puede modificar esta mesa`)
@@ -2196,6 +2260,7 @@ async function applyOrderMutation(
   localRefMap: Map<string, string>,
   dejarHuella?: DejarHuella,
   authorizeIntent?: (intent: SyncIntentInput, requiredPermission: string) => boolean,
+  deviceId = '',
 ): Promise<SyncIntentAck> {
   await assertTableService(venueId)
   // Ola 5 (r9 #3 y #6): anular traduce también un id provisional en el campo directo y rechaza dos campos que nombran cuentas distintas.
@@ -2208,7 +2273,8 @@ async function applyOrderMutation(
   if (!orderId) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: `${intent.type} requiere orderId/localOrderId` }
   }
-  await assertOwnership(venueId, staffId, orderId)
+  // El cargo revisa la mesa con la cuenta apartada, dentro de su recibo (`aplicarCargoConRecibo`, Codex r6 #2).
+  if (intent.type !== 'APPLY_SERVICE_CHARGE') await assertOwnership(venueId, staffId, orderId)
   const p = intent.payload
 
   switch (intent.type) {
@@ -2266,8 +2332,35 @@ async function applyOrderMutation(
     case 'APPLY_SERVICE_CHARGE': {
       const serviceChargeId = typeof p.serviceChargeId === 'string' ? p.serviceChargeId : null
       if (!serviceChargeId) return invalid(intent, 'APPLY_SERVICE_CHARGE requiere serviceChargeId')
-      const { applyServiceCharge } = await import('./service-charge.mobile.service')
-      await applyServiceCharge(venueId, orderId, serviceChargeId, staffId)
+      // 🔴 hz:6d7988af:D4 · un registro por toque: el MISMO recibo que el POST de ese toque (`http:v1:<id del intent>`). Quien llega
+      // primero decide y guarda; el otro recibe lo mismo. La mesa se revisa con la cuenta apartada; aquí sólo si la regla aplica.
+      // Un cargo que no existe en este negocio no puede probar su recibo (`verifyReceiptRefs` ⇒ RETRY para siempre) y frenaría la cola
+      // de este aparato: se rechaza como en `develop`, antes de apartar nada.
+      if (!(await prisma.serviceCharge.findFirst({ where: { id: serviceChargeId, venueId }, select: { id: true } })))
+        return { id: intent.id, status: 'REJECTED', errorCode: 'BUSINESS_RULE', message: 'Cobro por servicio no encontrado' }
+      const soloSusMesas =
+        (await isTableOwnershipEnforced(venueId)) &&
+        !(await staffCanManageAllTables(staffId, venueId, undefined, undefined, DEFAULT_OWNERSHIP_OVERRIDES))
+      const { aplicarCargoConRecibo } = await import('./service-charge.mobile.service')
+      const reply = await aplicarCargoConRecibo({
+        venueId,
+        orderId,
+        serviceChargeId,
+        staffId,
+        operation: { version: 1, id: llaveDelIntent(intent.id), deviceId: aparatoDeLaLlave(deviceId) },
+        cola: { soloSusMesas },
+      })
+      if (reply.kind === 'RETRY')
+        return {
+          id: intent.id,
+          status: 'RETRY',
+          errorCode: reply.code,
+          message: 'La operación sigue procesándose. Reintenta en unos segundos.',
+        }
+      if (reply.envelope.outcome === 'REJECTED') {
+        const { code, message, details } = reply.envelope.rejection
+        return { id: intent.id, status: 'REJECTED', errorCode: code, message, ...(details ? { details } : {}) }
+      }
       break
     }
     case 'COMP_ORDER': {

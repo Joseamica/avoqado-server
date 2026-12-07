@@ -440,6 +440,7 @@ const renglonOrdenDeCompra = z
     rawMaterialId: cuidLikeId().optional(),
     productId: cuidLikeId().optional(),
     quantityOrdered: z.number().positive(),
+    // D41 · T0b: la regla de °C/°F (sólo en los mismos grados que su insumo) la aplica el servicio, que conoce el insumo.
     unit: z.nativeEnum(Unit),
     unitPrice: costoQueSeGuarda('El precio unitario debe ser mayor a cero'),
     // Presentación de compra del insumo ("caja"). Si viene, `quantityOrdered`
@@ -862,6 +863,8 @@ export const ProductWizardStep1Schema = z.object({
     // GTIN optional — Global Trade Item Number (UPC/EAN barcode).
     sku: z.string().max(64).optional(),
     gtin: z.string().max(32).optional(),
+    // Marca (hz:5fad4f26:D18): con la regla del alta normal.
+    ...ProductBodyBase.pick({ brand: true }).shape,
     // Estación de impresión (ruteo de comandas)
     printStationId: z.string().min(1, 'La estación es requerida').nullable().optional(),
   }),
@@ -962,6 +965,8 @@ export const CreateProductWithInventorySchema = z.object({
         requireCreditForBooking: true,
         upfrontPolicy: true,
       }).shape,
+      // Marca (hz:5fad4f26:D18): con la regla del alta normal. Sin declararla zod la tiraría.
+      ...ProductBodyBase.pick({ brand: true }).shape,
       type: z
         .enum([
           'FOOD',

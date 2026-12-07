@@ -1092,6 +1092,61 @@ describe('S11 · R7: en estricto, la cadena devuelve la bitácora de cada canje 
   })
 })
 
+describe('D7 (Codex compat r5 #1): la rebaja del motor que el premio dejó en $0', () => {
+  const delMotor = {
+    staffId: null,
+    venueId: 'v1',
+    action: 'DISCOUNT_APPLIED',
+    entity: 'Order',
+    entityId: 'o-sim',
+    data: { discountId: 'd-auto', amount: 10, source: 'catalog' },
+  }
+  beforeEach(() => {
+    ;(aplicarDescuentosDelMotorEnTx as jest.Mock).mockImplementation(
+      anota('motor', { applied: [{ discountId: 'd-auto' }, { discountId: 'd-auto' }], audits: [delMotor] }),
+    )
+    // La consulta de las filas del motor en $0 trae la del automático; el desglose final, lo que quedó.
+    prismaMock.orderDiscount.findMany.mockImplementation((async (a: any) =>
+      a?.where?.amount ? [{ id: 'od-auto', discountId: 'd-auto' }] : FILAS.slice(2)) as any)
+    prismaMock.orderDiscount.delete.mockResolvedValue({} as any)
+    prismaMock.discount.updateMany.mockResolvedValue({ count: 1 } as any)
+  })
+
+  it('estricto: se borra su fila, devuelve su uso (una vez, con piso en 0) y su bitácora del motor no sale', async () => {
+    const r = await aplicarBeneficiosEnTx(tx, entrada({ premioId: 'premio-1' }), {})
+    const consulta = prismaMock.orderDiscount.findMany.mock.calls.find(([a]: any) => a?.where?.amount)![0] as any
+    expect(consulta.where).toEqual({
+      orderId: 'o-sim',
+      discountId: { in: ['d-auto'] },
+      couponCodeId: null,
+      amount: { lte: 0 },
+      taxReduction: 0,
+    })
+    expect(prismaMock.orderDiscount.delete).toHaveBeenCalledWith({ where: { id: 'od-auto' } })
+    expect(prismaMock.discount.updateMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.discount.updateMany).toHaveBeenCalledWith({
+      where: { id: 'd-auto', venueId: 'v1', currentUses: { gt: 0 } },
+      data: { currentUses: { decrement: 1 } },
+    })
+    expect(r.auditorias!.map(a => a.action)).toEqual(['STAMP_REWARD_REDEEMED'])
+    expect(r.aplicados.map(a => a.orderDiscountId)).not.toContain('od-auto')
+  })
+
+  it('cotizar: tampoco se enseña, y no toca el contador (el motor no lo subió)', async () => {
+    const r = await aplicarBeneficiosEnTx(tx, entrada({ premioId: 'premio-1' }), { tolerante: true })
+    expect(prismaMock.orderDiscount.delete).toHaveBeenCalledWith({ where: { id: 'od-auto' } })
+    expect(prismaMock.discount.updateMany).not.toHaveBeenCalled()
+    expect(r.aplicados.map(a => a.orderDiscountId)).not.toContain('od-auto')
+  })
+
+  it('control: si el motor no aplicó nada, ni se busca', async () => {
+    ;(aplicarDescuentosDelMotorEnTx as jest.Mock).mockImplementation(anota('motor', { applied: [], audits: [] }))
+    await aplicarBeneficiosEnTx(tx, entrada({ premioId: 'premio-1' }), {})
+    expect(prismaMock.orderDiscount.findMany.mock.calls.some(([a]: any) => a?.where?.amount)).toBe(false)
+    expect(prismaMock.orderDiscount.delete).not.toHaveBeenCalled()
+  })
+})
+
 describe("S11 · R2'': la simulación del borrador de tarjeta (sin semáforo ni degradación de S10)", () => {
   it('con lugar: la cuenta provisional + la cadena tolerante, deshecha; sin la degradación de S10 (no lee la oferta)', async () => {
     const antes = SIMULACION.global
