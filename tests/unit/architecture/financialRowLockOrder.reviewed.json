@@ -1396,6 +1396,11 @@
       "count": 1,
       "loops": 0,
       "reason": "hz:6d7988af:D4: una venta por transacción (la del reenvío del cargo); toma su candado, relee el recibo y la fila del cargo y aplica en la MISMA tx (applyServiceChargeInTransaction reentra el MISMO conjunto por requireOpenOrder). Nunca bucle de Orders nuevas. S2 conserva COBRO (fence y ancestros); no amplía el conjunto después de topología."
+    },
+    "src/services/mobile/sync.mobile.service.ts#cargoYaAplicadoPorLaCola#bloquearCuentaParaEditar": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:6d7988af:D4 (Codex r5 #1): dentro de la transacción del POST del cargo (executeHttpOperation); aparta la MISMA venta que luego reentra applyServiceChargeInTransaction por requireOpenOrder. Una venta, nunca bucle de Orders nuevas. S2 conserva COBRO (fence y ancestros); no amplía el conjunto después de topología."
     }
   }
 }

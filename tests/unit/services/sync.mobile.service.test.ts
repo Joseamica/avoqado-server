@@ -7,7 +7,7 @@
  * 5. Carrera de persistencia (P2002) → devuelve el ack del ganador.
  */
 
-import { processIntents, requiredPermissionForIntent, uuidDeLaTpv } from '@/services/mobile/sync.mobile.service'
+import { cargoYaAplicadoPorLaCola, processIntents, requiredPermissionForIntent, uuidDeLaTpv } from '@/services/mobile/sync.mobile.service'
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
@@ -1217,7 +1217,7 @@ describe('sync.mobile.service processIntents', () => {
       deviceId,
     })
   const cargoEnTx = () => jest.requireMock('@/services/mobile/service-charge.mobile.service').applyServiceChargeInTransaction as jest.Mock
-  const aplicado = { charge: { name: 'Servicio' }, amount: 10, totals: {} }
+  const aplicado = { charge: { name: 'Servicio' }, amount: 10, totals: { version: 3 } }
 
   // El POST del cargo viajó con `httpOperation.id` = el id del intent y dejó su recibo (con el aparato de su llave).
   const sobre = (refs = { orderId: 'order-10', serviceChargeId: 'sc-1' }) => ({
@@ -1285,13 +1285,14 @@ describe('sync.mobile.service processIntents', () => {
   it('🔴 hz:6d7988af:D4 (Codex r4 #1): sin recibo, la pregunta y la escritura van en la MISMA transacción con el candado (nadie se cuela entre las dos)', async () => {
     ;(prisma.orderServiceCharge.findFirst as jest.Mock).mockResolvedValue(null)
     cargoEnTx().mockResolvedValueOnce(aplicado)
-    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 3 })
     const acks = await reenvioDelCargo('i12-d4tx')
     expect(prisma.$transaction).toHaveBeenCalledTimes(1)
     expect(bloquearCuentaParaEditar).toHaveBeenCalledWith(prisma, { venueId: VENUE, orderId: 'order-10' })
     expect(cargoEnTx()).toHaveBeenCalledWith(prisma, VENUE, 'order-10', 'sc-1', STAFF)
     expect((bloquearCuentaParaEditar as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(cargoEnTx().mock.invocationCallOrder[0])
     expect(acks[0]).toEqual({ id: 'i12-d4tx', status: 'ACKED', result: { orderId: 'order-10', version: 3 } })
+    // Codex r5 #3: la versión sale de la transacción que lo puso; no hay lectura después del commit que pueda fallar.
+    expect(prisma.order.findFirst).not.toHaveBeenCalled()
     expect(logAction).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'ORDER_SERVICE_CHARGE_APPLIED',
@@ -1316,12 +1317,16 @@ describe('sync.mobile.service processIntents', () => {
     expect(cargoEnTx()).not.toHaveBeenCalled()
   })
 
-  it('🔴 hz:6d7988af:D4 (Codex r4 #2): rechazado porque YA estaba puesto, y sigue puesto por una persona ⇒ ACKED (lo que pedía ya es cierto), sin aplicar', async () => {
+  it('🔴 hz:6d7988af:D4 (Codex r5 #4): rechazado, y la cuenta todavía trae un cargo puesto (o ya se anuló) ⇒ el MISMO rechazo, nunca ACKED por esa fila', async () => {
     conRecibo('i12-d4rk', reciboRechazado())
-    ;(prisma.orderServiceCharge.findFirst as jest.Mock).mockResolvedValueOnce({ order: { version: 8 } })
+    ;(prisma.orderServiceCharge.findFirst as jest.Mock).mockResolvedValue({ order: { version: 8 } })
     const acks = await reenvioDelCargo('i12-d4rk')
-    expect(acks[0]).toEqual({ id: 'i12-d4rk', status: 'ACKED', result: { orderId: 'order-10', version: 8 } })
-    expect(prisma.orderServiceCharge.findFirst).toHaveBeenCalledWith(filaDelCargo)
+    expect(acks[0]).toEqual({
+      id: 'i12-d4rk',
+      status: 'REJECTED',
+      errorCode: 'OPERATION_REJECTED',
+      message: 'Ese cobro ya está aplicado a la cuenta',
+    })
     expect(cargoEnTx()).not.toHaveBeenCalled()
   })
 
@@ -1372,13 +1377,32 @@ describe('sync.mobile.service processIntents', () => {
   it('🔴 hz:6d7988af:D4: si una persona YA puso ese cargo en la cuenta, el reenvío es ACKED antes de las guardas (mesa de otro, cuenta cobrada) y no lo vuelve a aplicar', async () => {
     ;(prisma.orderServiceCharge.findFirst as jest.Mock).mockResolvedValueOnce({ order: { version: 7 } })
     ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(true)
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({
+      tableId: 't1',
+      servedById: 'staff-otro',
+      servedBy: { firstName: 'Juan', lastName: 'Pérez' },
+    })
     const acks = await reenvioDelCargo('i12-d4p')
     expect(acks[0]).toEqual({ id: 'i12-d4p', status: 'ACKED', result: { orderId: 'order-10', version: 7 } })
     // La pregunta va bajo el candado de la cuenta (Codex r2 #1) y la versión sale de esa misma lectura.
     expect(bloquearCuentaParaEditar).toHaveBeenCalledWith(prisma, { venueId: VENUE, orderId: 'order-10' })
     expect(prisma.orderServiceCharge.findFirst).toHaveBeenCalledWith(filaDelCargo)
-    expect(tableOwnership.isTableOwnershipEnforced).not.toHaveBeenCalled()
     expect(cargoEnTx()).not.toHaveBeenCalled()
+  })
+
+  it('🔴 hz:6d7988af:D4 (Codex r5 #5): la mesa se revisa ANTES de apartar la cuenta (sus consultas no esperan con el candado tomado)', async () => {
+    ;(prisma.orderServiceCharge.findFirst as jest.Mock).mockResolvedValue(null)
+    ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(true)
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({
+      tableId: 't1',
+      servedById: 'staff-otro',
+      servedBy: { firstName: 'Juan', lastName: 'Pérez' },
+    })
+    const acks = await reenvioDelCargo('i12-d4m')
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'TABLE_OWNED_BY_OTHER' })
+    const mesa = (tableOwnership.isTableOwnershipEnforced as jest.Mock).mock.invocationCallOrder[0]
+    expect(mesa).toBeLessThan((bloquearCuentaParaEditar as jest.Mock).mock.invocationCallOrder[0])
+    expect(mesa).toBeLessThan((prisma.$transaction as jest.Mock).mock.invocationCallOrder[0])
   })
 
   it('hz:6d7988af:D4 (control): mesa de otro mesero SIN el cargo puesto sigue REJECTED TABLE_OWNED_BY_OTHER', async () => {
@@ -1484,6 +1508,106 @@ describe('sync.mobile.service processIntents', () => {
     const acks = await reenvioDelCargo('i12-d4hn')
     expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'OUTCOME_UNKNOWN' })
     expect(cargoEnTx()).not.toHaveBeenCalled()
+  })
+
+  it('🔴 hz:6d7988af:D4 (Codex r5 #3): al poner el cargo, la cola deja su huella en la MISMA transacción (un fallo después no lo repite)', async () => {
+    ;(prisma.orderServiceCharge.findFirst as jest.Mock).mockResolvedValue(null)
+    cargoEnTx().mockResolvedValueOnce(aplicado)
+    const acks = await reenvioDelCargo('i12-d4hu')
+    expect(acks[0]).toEqual({ id: 'i12-d4hu', status: 'ACKED', result: { orderId: 'order-10', version: 3 } })
+    // La reserva nace retomable y la huella se escribe con el cliente de la transacción, después de poner el cargo.
+    expect(prisma.posSyncIntent.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ idempotencyKey: 'i12-d4hu', resultJson: { protocolo: 'huella-v1', retomable: true } }),
+      }),
+    )
+    const huella = (prisma.posSyncIntent.updateMany as jest.Mock).mock.calls.findIndex(
+      ([a]: any[]) => a?.data?.resultJson?.huella?.orderId === 'order-10',
+    )
+    expect(huella).toBeGreaterThanOrEqual(0)
+    expect(cargoEnTx().mock.invocationCallOrder[0]).toBeLessThan(
+      (prisma.posSyncIntent.updateMany as jest.Mock).mock.invocationCallOrder[huella],
+    )
+  })
+
+  it('🔴 hz:6d7988af:D4 (Codex r5 #3): la cola puso el cargo y se cayó antes del acuse ⇒ el reenvío contesta por la huella, sin volver a ponerlo', async () => {
+    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockImplementation(async (args: any) =>
+      args?.where?.venueId_idempotencyKey?.idempotencyKey === 'i12-d4hr'
+        ? {
+            venueId: VENUE,
+            idempotencyKey: 'i12-d4hr',
+            type: 'APPLY_SERVICE_CHARGE',
+            status: 'PROCESSING',
+            deviceId: DEVICE,
+            staffId: STAFF,
+            seq: null,
+            createdAt: new Date(Date.now() - 2 * 60 * 1000),
+            resultJson: { protocolo: 'huella-v1', retomable: true, huella: { orderId: 'order-10' } },
+          }
+        : null,
+    )
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ orderNumber: 'A-1', version: 4, total: 110 })
+    const acks = await reenvioDelCargo('i12-d4hr')
+    expect(acks[0]).toEqual({ id: 'i12-d4hr', status: 'ACKED', result: { orderId: 'order-10', version: 4, total: 110 } })
+    expect(cargoEnTx()).not.toHaveBeenCalled()
+  })
+
+  describe('🔴 hz:6d7988af:D4 (Codex r5 #1): el POST atrasado de un toque que la cola ya puso', () => {
+    const tx = prisma as unknown as Parameters<typeof cargoYaAplicadoPorLaCola>[0]
+    const p = { venueId: VENUE, orderId: 'order-10', intentId: 'i12-d4po', deviceId: '5e949710-21e0-3a21-865c-782701a1b2a0' }
+    const conFila = (fila: Record<string, unknown> | null) =>
+      (prisma.posSyncIntent.findUnique as jest.Mock).mockImplementation(async (args: any) =>
+        args?.where?.venueId_idempotencyKey?.idempotencyKey === 'i12-d4po' ? fila : null,
+      )
+    const cuenta = { subtotal: 100, discountAmount: 0, serviceChargeAmount: 0, total: 100, version: 9 }
+    const totales = { subtotal: 100, discountAmount: 0, serviceChargeAmount: 0, total: 100, version: 9 }
+
+    it.each([
+      [
+        'la cola ya contestó ACKED (aparato ANDROID, el mismo UUID)',
+        { status: 'ACKED', deviceId: p.deviceId, resultJson: { orderId: 'order-10', version: 8 } },
+      ],
+      [
+        'la cola lo puso y dejó su huella (aún sin acuse)',
+        {
+          status: 'PROCESSING',
+          deviceId: p.deviceId,
+          resultJson: { protocolo: 'huella-v1', retomable: true, huella: { orderId: 'order-10' } },
+        },
+      ],
+      ['la TPV encoló con su serial', { status: 'ACKED', deviceId: '2841548624', resultJson: { orderId: 'order-10', version: 8 } }],
+    ])('%s ⇒ los totales de hoy, sin poner nada', async (_caso, fila) => {
+      conFila({ type: 'APPLY_SERVICE_CHARGE', ...fila })
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValueOnce(cuenta)
+      await expect(cargoYaAplicadoPorLaCola(tx, p)).resolves.toEqual(totales)
+      // Bajo el candado de la cuenta: la cola pone el cargo y deja su huella con ese mismo candado.
+      expect((bloquearCuentaParaEditar as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+        (prisma.posSyncIntent.findUnique as jest.Mock).mock.invocationCallOrder[0],
+      )
+    })
+
+    it.each([
+      ['no hay fila de la cola', null],
+      [
+        'la reserva de la cola todavía no pone nada (sin huella)',
+        {
+          type: 'APPLY_SERVICE_CHARGE',
+          status: 'PROCESSING',
+          deviceId: p.deviceId,
+          resultJson: { protocolo: 'huella-v1', retomable: true },
+        },
+      ],
+      [
+        'es de otro aparato',
+        { type: 'APPLY_SERVICE_CHARGE', status: 'ACKED', deviceId: 'otro-aparato', resultJson: { orderId: 'order-10' } },
+      ],
+      ['es de otra cuenta', { type: 'APPLY_SERVICE_CHARGE', status: 'ACKED', deviceId: p.deviceId, resultJson: { orderId: 'order-99' } }],
+      ['es de otro tipo', { type: 'APPLY_DISCOUNT', status: 'ACKED', deviceId: p.deviceId, resultJson: { orderId: 'order-10' } }],
+      ['la cola lo rechazó', { type: 'APPLY_SERVICE_CHARGE', status: 'REJECTED', deviceId: p.deviceId, resultJson: null }],
+    ])('control: %s ⇒ null (el POST aplica como siempre)', async (_caso, fila) => {
+      conFila(fila)
+      await expect(cargoYaAplicadoPorLaCola(tx, p)).resolves.toBeNull()
+    })
   })
 
   it('7133e3: APPLY_DISCOUNT con `manual` delega el descuento manual con SU llave, el motivo y la marca de la cola', async () => {
