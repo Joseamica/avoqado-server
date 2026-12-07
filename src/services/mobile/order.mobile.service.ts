@@ -3616,6 +3616,8 @@ export async function updateOrderDetails(
     tx => updateOrderDetailsInTransaction(tx, venueId, orderId, input, opciones),
     ORDER_LOCK_WAIT_BUDGET,
   )
+  // D2: los comensales pueden poner o quitar el cargo automático por personas (cambia el total).
+  avisarQueCambioLaCuenta(venueId, orderId)
   return result.data
 }
 
@@ -3940,13 +3942,13 @@ export async function applyOrderDiscount(
     tx => applyOrderDiscountInTransaction(tx, venueId, orderId, discountId, staffId, puedeRegalar, aprobacion, motivo, opciones),
     { etiqueta: 'applyOrderDiscount', ...ORDER_LOCK_WAIT_BUDGET },
   )
-  avisarQueCambioLaCuenta(venueId, orderId)
   const { row, totals } = resultado
   const manual = typeof discountId === 'string' ? null : discountId
   // 7133e3: la misma llave contestó la fila que ya existía; no se aplicó nada nuevo (su bitácora ya se escribió la primera vez).
   if ('repetida' in resultado && resultado.repetida) {
     return { orderDiscountId: row.id, name: row.name, amount: Number(row.amount), ...totals }
   }
+  avisarQueCambioLaCuenta(venueId, orderId)
 
   void (await import('../dashboard/activity-log.service')).logAction({
     action: 'ORDER_DISCOUNT_APPLIED',

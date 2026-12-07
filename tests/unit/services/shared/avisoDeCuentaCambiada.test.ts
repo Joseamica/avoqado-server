@@ -33,6 +33,8 @@ import * as tpvController from '@/controllers/tpv/discount.tpv.controller'
 import * as discountTpvService from '@/services/tpv/discount.tpv.service'
 import { applyOrderDiscount, removeOrderDiscount } from '@/services/mobile/order.mobile.service'
 import { applyServiceCharge, removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
+import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
+import { updateOrderDetails } from '@/services/mobile/order.mobile.service'
 import * as orderMobileController from '@/controllers/mobile/order.mobile.controller'
 import * as serviceChargeMobileController from '@/controllers/mobile/service-charge.mobile.controller'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
@@ -151,6 +153,44 @@ describe('mobile (POS, cola sin red, MCP) · servicios', () => {
     expect(mockBroadcast).not.toHaveBeenCalled()
   })
 
+  it('descuento de mesa repetido (misma llave, respuesta perdida): no avisa otra vez (Codex r3 #3)', async () => {
+    retryMock.mockResolvedValueOnce({ repetida: true, row: { id: 'cod', name: 'Promo', amount: 10 }, totals: { total: 90 } })
+    await applyOrderDiscount(VENUE, ORDEN, 'cdiscount', 'cstaff')
+    expect(mockBroadcast).not.toHaveBeenCalled()
+  })
+
+  it('cortesía de un producto o de toda la cuenta: avisa después de guardar; si falla, no (Codex r3 #2)', async () => {
+    const tx = diferido<unknown>()
+    retryMock.mockReturnValueOnce(tx.promesa)
+    const regalo = compOrderItem({ venueId: VENUE, orderId: ORDEN, itemId: 'citem', reason: 'Cumpleaños', staffId: 'cstaff' })
+    await Promise.resolve()
+    expect(mockBroadcast).not.toHaveBeenCalled()
+    tx.resolver({ item: { productName: 'Café', total: 40 }, totals: { total: 60 }, recorte: { retiradas: [] } })
+    await regalo
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+
+    mockBroadcast.mockClear()
+    retryMock.mockResolvedValueOnce({ order: { orderNumber: '7' }, items: [], compedAmount: 100, totals: {}, recorte: { retiradas: [] } })
+    await compWholeOrder({ venueId: VENUE, orderId: ORDEN, reason: 'Cortesía', staffId: 'cstaff' })
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+
+    mockBroadcast.mockClear()
+    retryMock.mockRejectedValueOnce(new Error('candado'))
+    await expect(compWholeOrder({ venueId: VENUE, orderId: ORDEN, reason: 'Cortesía' })).rejects.toThrow('candado')
+    expect(mockBroadcast).not.toHaveBeenCalled()
+  })
+
+  it('cambiar comensales (puede poner o quitar el cargo automático): avisa; si falla, no (Codex r3 #1)', async () => {
+    prismaMock.$transaction.mockResolvedValueOnce({ data: { covers: 8 }, affectedServiceChargeIds: [] } as any)
+    await updateOrderDetails(VENUE, ORDEN, { covers: 8 })
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+
+    mockBroadcast.mockClear()
+    prismaMock.$transaction.mockRejectedValueOnce(new Error('candado'))
+    await expect(updateOrderDetails(VENUE, ORDEN, { covers: 7 })).rejects.toThrow('candado')
+    expect(mockBroadcast).not.toHaveBeenCalled()
+  })
+
   it('quitar el descuento de mesa avisa', async () => {
     retryMock.mockResolvedValueOnce({ row: { name: 'Promo', taxReduction: 0 }, refund: null, stampRefund: null, totals: { total: 100 } })
     await removeOrderDiscount(VENUE, ORDEN, 'cod', 'cstaff')
@@ -186,6 +226,9 @@ describe('mobile · controladores con llave de operación', () => {
     ['quitar descuento', orderMobileController.removeOrderDiscount, { orderDiscountId: 'cod000000000000000000000a' }, {}],
     ['poner cargo', serviceChargeMobileController.applyServiceCharge, {}, { serviceChargeId: 'csc000000000000000000000a' }],
     ['quitar cargo', serviceChargeMobileController.removeServiceCharge, { orderServiceChargeId: 'cosc00000000000000000000a' }, {}],
+    ['cortesía de un producto', orderMobileController.compOrderItem, { itemId: 'citem00000000000000000000' }, { reason: 'Cumpleaños' }],
+    ['cortesía de la cuenta', orderMobileController.compWholeOrder, {}, { reason: 'Cortesía' }],
+    ['cambiar comensales', orderMobileController.updateOrderDetails, {}, { covers: 8 }],
   ]
 
   it.each(casos)('%s: avisa cuando se aplicó ahora; la respuesta repetida no avisa otra vez', async (_n, controlador, params, body) => {

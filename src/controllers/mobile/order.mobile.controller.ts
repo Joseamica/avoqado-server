@@ -936,6 +936,7 @@ export const compOrderItem = async (req: Request, res: Response, next: NextFunct
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
     if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       void logAction({ action: 'ORDER_ITEM_COMPED', entity: 'OrderItem', entityId: itemId, staffId, venueId, data: auditData })
     }
     return sendHttpOperationReply(res, operation, reply)
@@ -1028,6 +1029,7 @@ export const compWholeOrder = async (req: Request, res: Response, next: NextFunc
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
     if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       void logAction({ action: 'ORDER_COMPED', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
     }
     return sendHttpOperationReply(res, operation, reply)
@@ -1081,6 +1083,7 @@ export const updateOrderDetails = async (req: Request, res: Response, next: Next
         ],
       }
     })
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) avisarQueCambioLaCuenta(venueId, orderId)
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
