@@ -28,13 +28,20 @@ jest.mock('@/services/mobile/http-operation.mobile.service', () => ({
   executeHttpOperation: jest.fn(),
 }))
 jest.mock('@/controllers/mobile/http-operation.mobile.controller', () => ({ sendHttpOperationReply: jest.fn() }))
+jest.mock('@/services/referrals/referralRefund.service', () => ({ onOrderCancelled: jest.fn().mockResolvedValue(undefined) }))
+jest.mock('@/services/shared/orderCancelGuard', () => ({
+  ...jest.requireActual('@/services/shared/orderCancelGuard'),
+  avisarOrdenCancelada: jest.fn().mockResolvedValue(undefined),
+}))
 
 import * as tpvController from '@/controllers/tpv/discount.tpv.controller'
 import * as discountTpvService from '@/services/tpv/discount.tpv.service'
 import { applyOrderDiscount, removeOrderDiscount } from '@/services/mobile/order.mobile.service'
 import { applyServiceCharge, removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
-import { updateOrderDetails } from '@/services/mobile/order.mobile.service'
+import { publishMergedOrders, updateOrderDetails } from '@/services/mobile/order.mobile.service'
+import { syncAutomaticServiceCharges } from '@/services/mobile/service-charge.mobile.service'
+import * as cortesiaPendiente from '@/services/mobile/cortesia-pendiente.mobile.service'
 import * as orderMobileController from '@/controllers/mobile/order.mobile.controller'
 import * as serviceChargeMobileController from '@/controllers/mobile/service-charge.mobile.controller'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
@@ -181,14 +188,62 @@ describe('mobile (POS, cola sin red, MCP) · servicios', () => {
   })
 
   it('cambiar comensales (puede poner o quitar el cargo automático): avisa; si falla, no (Codex r3 #1)', async () => {
-    prismaMock.$transaction.mockResolvedValueOnce({ data: { covers: 8 }, affectedServiceChargeIds: [] } as any)
+    prismaMock.$transaction.mockResolvedValueOnce({ data: { covers: 8 }, affectedServiceChargeIds: ['cosc'] } as any)
     await updateOrderDetails(VENUE, ORDEN, { covers: 8 })
     expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+
+    // El mismo cambio reenviado por la cola no mueve ningún cargo: no avisa otra vez (Codex r4 #1).
+    mockBroadcast.mockClear()
+    prismaMock.$transaction.mockResolvedValueOnce({ data: { covers: 8 }, affectedServiceChargeIds: [] } as any)
+    await updateOrderDetails(VENUE, ORDEN, { covers: 8 })
+    expect(mockBroadcast).not.toHaveBeenCalled()
 
     mockBroadcast.mockClear()
     prismaMock.$transaction.mockRejectedValueOnce(new Error('candado'))
     await expect(updateOrderDetails(VENUE, ORDEN, { covers: 7 })).rejects.toThrow('candado')
     expect(mockBroadcast).not.toHaveBeenCalled()
+  })
+
+  it('cargo automático guardado DESPUÉS de la ronda o de abrir la mesa: avisa si puso o quitó uno (Codex r4 #2)', async () => {
+    prismaMock.$transaction.mockResolvedValueOnce({ total: 110 } as any)
+    await syncAutomaticServiceCharges(VENUE, ORDEN)
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+
+    mockBroadcast.mockClear()
+    prismaMock.$transaction.mockResolvedValueOnce(null as any)
+    await syncAutomaticServiceCharges(VENUE, ORDEN)
+    expect(mockBroadcast).not.toHaveBeenCalled()
+  })
+
+  it('fusionar cuentas: avisa también por la cuenta DESTINO, que sigue abierta (Codex r4 #3)', async () => {
+    await publishMergedOrders(VENUE, {
+      source: { id: 'csource00000000000000000a', orderNumber: '1' },
+      target: { id: ORDEN },
+      itemsCount: 2,
+      hadBoundTable: true,
+      tables: [],
+    } as any)
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+  })
+
+  it('revisar cortesía pendiente: avisa sólo si la aplicó (Codex r4 #4)', async () => {
+    const parse = jest.spyOn(cortesiaPendiente.cortesiaPendienteInputSchema, 'safeParse')
+    parse.mockReturnValue({
+      success: true,
+      data: { externalId: 'ext-1', lines: [{ externalId: 'l1' }], confirm: true, expected: {} },
+    } as any)
+    prismaMock.order.findUnique.mockResolvedValue({ id: ORDEN } as any)
+    const actor = { actorId: 'cstaff00000000000000000a' }
+
+    retryMock.mockResolvedValueOnce({ outcome: 'APPLIED', originalPaymentKey: 'k', snapshot: {} })
+    await cortesiaPendiente.revisarCortesiaPendiente(VENUE, actor, {})
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+
+    mockBroadcast.mockClear()
+    retryMock.mockResolvedValueOnce({ outcome: 'ALREADY_APPLIED', originalPaymentKey: 'k', snapshot: {} })
+    await cortesiaPendiente.revisarCortesiaPendiente(VENUE, actor, {})
+    expect(mockBroadcast).not.toHaveBeenCalled()
+    parse.mockRestore()
   })
 
   it('quitar el descuento de mesa avisa', async () => {

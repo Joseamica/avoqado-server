@@ -3616,8 +3616,9 @@ export async function updateOrderDetails(
     tx => updateOrderDetailsInTransaction(tx, venueId, orderId, input, opciones),
     ORDER_LOCK_WAIT_BUDGET,
   )
-  // D2: los comensales pueden poner o quitar el cargo automático por personas (cambia el total).
-  avisarQueCambioLaCuenta(venueId, orderId)
+  // D2: los comensales pueden poner o quitar el cargo automático por personas (cambia el total). Sólo si cambió un cargo: el
+  // mismo cambio reenviado por la cola no avisa otra vez (Codex r4 #1).
+  if (result.affectedServiceChargeIds.length > 0) avisarQueCambioLaCuenta(venueId, orderId)
   return result.data
 }
 
@@ -4924,6 +4925,8 @@ export async function publishMergedOrders(
   staffId?: string,
 ): Promise<void> {
   const { source, target, itemsCount } = result
+  // D2 (Codex r4 #3): la cuenta destino cambió de total (productos y quizá el cargo por comensales); la de origen avisa abajo.
+  avisarQueCambioLaCuenta(venueId, target.id)
   const { onOrderCancelled } = await import('@/services/referrals/referralRefund.service')
   await onOrderCancelled({ orderId: source.id, venueId })
   await avisarOrdenCancelada(venueId, source.id, 'CANCELLED')

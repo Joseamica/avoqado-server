@@ -211,10 +211,13 @@ export async function syncAutomaticServiceCharges(venueId: string, orderId: stri
   // A supplied tx already owns the Order lock (covers/merge). Standalone
   // controller calls are a separate atomic operation from prior addItems.
   if (tx) return syncAutomaticServiceChargesInTransaction(tx, venueId, orderId)
-  return prisma.$transaction(async db => {
+  const totals = await prisma.$transaction(async db => {
     if (!(await bloquearCuentaParaEditar(db, { venueId, orderId }))) return null
     return syncAutomaticServiceChargesInTransaction(db, venueId, orderId)
   }, ORDER_LOCK_WAIT_BUDGET)
+  // D2 (Codex r4 #2): la ronda o la mesa ya avisaron ANTES de este guardado; si puso o quitó el cargo, se avisa otra vez.
+  if (totals) avisarQueCambioLaCuenta(venueId, orderId)
+  return totals
 }
 
 export type AutomaticServiceChargeCapture = { createdIds: string[]; deletedIds: string[]; recalculatedIds: string[] }
