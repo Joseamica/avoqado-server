@@ -2295,6 +2295,10 @@ model Product {
   gtin        String? // Global Trade Item Number (UPC/EAN barcode)
   name        String
   description String?
+  /// Marca del producto («Sabritas», «Peñafiel»; hz:5fad4f26:D18), opcional y sólo para reportes: no es el proveedor. Se guarda sin
+  /// espacios de sobra y reusando la forma que ya usa el negocio; el reporte junta las marcas sin mayúsculas, acentos ni espacios de
+  /// sobra. Ver src/services/menus/marcaDelProducto.ts.
+  brand       String?
 
   // Category relationship (flexible)
   categoryId String

@@ -23,7 +23,7 @@ import { pideDiaDeNegocio } from '@/utils/diaDeNegocio'
  * - startDate: ISO date string (required)
  * - endDate: ISO date string (required)
  * - reportType: 'summary' | 'hours' | 'days' | 'weeks' | 'months' | 'hourlySum' | 'dailySum' (optional, default: 'summary')
- * - groupBy: 'none' | 'category' | 'channel' | ... (optional, default: 'none')
+ * - groupBy: 'none' | 'category' | 'channel' | ... | 'brand' (optional, default: 'none'; 'brand' = marca del producto, hz:5fad4f26:D18)
  * - startHour: 'HH:mm' format (optional, e.g. '09:00')
  * - endHour: 'HH:mm' format (optional, e.g. '17:00')
  * - includeReportAreas: 'true' para recibir el área de reportes de cada categoría (sólo con groupBy=category). Sólo lo manda
@@ -69,7 +69,17 @@ export async function salesByItemReport(req: Request, res: Response, next: NextF
     }
 
     // Validate groupBy param
-    const validGroupBy: GroupByOption[] = ['none', 'category', 'channel', 'paymentMethod', 'device', 'source', 'serviceOption', 'itemType']
+    const validGroupBy: GroupByOption[] = [
+      'none',
+      'category',
+      'channel',
+      'paymentMethod',
+      'device',
+      'source',
+      'serviceOption',
+      'itemType',
+      'brand',
+    ]
     if (groupBy && !validGroupBy.includes(groupBy as GroupByOption)) {
       throw new BadRequestError(`Invalid groupBy value. Must be one of: ${validGroupBy.join(', ')}`)
     }

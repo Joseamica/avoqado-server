@@ -11,6 +11,8 @@ const OMITTED: Record<string, readonly string[]> = {
   export_sales_summary: ['reportType'],
   // hz:5fad4f26:D1 (1-dic): el área de reportes es nueva en el MCP manual; el certificado conserva la entrada que se revisó.
   create_category: ['reportArea'],
+  // hz:5fad4f26:D18 (6-dic): la marca del producto es nueva en el MCP manual; el certificado conserva la entrada que se revisó.
+  create_product: ['brand'],
   // Tarjeta de sellos fase 1: qué da sello y la categoría del premio nacen sólo en el MCP manual (una tool ya certificada no cambia lo que revisaron).
   configure_loyalty: ['stampEarnProductIds', 'stampEarnCategoryIds', 'stampRewardCategoryId'],
 }

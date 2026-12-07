@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-07T00:50:50.254Z",
-  "approvedHash": "5dbee512618a372c387ac8e6472227666f88f1d4519c3c96974ef34c93f86184",
+  "approvedAt": "2026-12-07T07:10:51.996Z",
+  "approvedHash": "06ffd0add28f42fe43d47e8443f22d578bac0ed296e9579f2855ca1e881e2d62",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -848,7 +848,7 @@
       ]
     },
     "dashboard/menu/crear-producto": {
-      "sha256": "198992d14e25ed5e9417c16c290c52efe34e8ca7a3f0e794df45e2dc24635dbe",
+      "sha256": "4772f2b978df99ca7f0ce61ab375484adcf82e68e5f470b692d1873a7be0ba9c",
       "requiredPermissions": [
         "menu:read",
         "menu:create",
