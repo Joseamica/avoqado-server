@@ -901,14 +901,25 @@ describe('D6 · B: el escritor juzga el descuento de cuenta que aplica (permiso,
     ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
   })
 
-  it('🔴 Codex B r1 #3: la aprobación de D4 de un descuento de RENGLÓN no cubre una rebaja libre de toda la cuenta', async () => {
-    baseEnMemoria()
+  it('🔴 publicar 6-dic (Codex compat r1 #1, founder «arréglalo antes»): el DUEÑO pasó el descuento a «Por producto» con el carrito abierto; el PIN que el GERENTE da AL COBRAR (D4) cubre la rebaja que se escribe (manual «Descuento de la cuenta», a su nombre)', async () => {
+    const db = baseEnMemoria()
     tablaDePines([])
     catalogo['desc-renglon-d4'] = { ...catalogo[APROBACION], id: 'desc-renglon-d4', scope: 'ITEM' }
     try {
-      await expect(
-        createOrderWithItems(VENUE, conDescuento({ descuentoDeCatalogoId: 'desc-renglon-d4', aprobacionDelDescuento: { porPin: 'sv-g' } })),
-      ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+      const creada = await createOrderWithItems(
+        VENUE,
+        conDescuento({ descuentoDeCatalogoId: 'desc-renglon-d4', aprobacionDelDescuento: { porPin: 'sv-g' } }),
+      )
+      // El importe es el de la caja; la fila no lleva el id del descuento de renglón (no gasta su cupo) y la firma el gerente del PIN.
+      expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({
+        name: 'Descuento de la cuenta',
+        amount: 10,
+        authorizedById: 'sv-g',
+      })
+      // Sin el PIN del gerente (D4 por el permiso de la sesión no aplica aquí): sigue el 403 con teclado de D6.
+      baseEnMemoria()
+      tablaDePines([])
+      await expect(createOrderWithItems(VENUE, conDescuento({ descuentoDeCatalogoId: 'desc-renglon-d4' }))).rejects.toBeTruthy()
       // La de CUENTA que pide aprobación, con D4, sí basta (control).
       await expect(
         createOrderWithItems(VENUE, conDescuento({ descuentoDeCatalogoId: APROBACION, aprobacionDelDescuento: { porPin: 'sv-g' } })),

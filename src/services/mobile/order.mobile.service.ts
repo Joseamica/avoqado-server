@@ -2283,6 +2283,15 @@ export async function crearVentaDeMostradorEnTx(
   // del negocio); si se borró o es de renglón, lo que se escribe es un importe libre «Descuento de la cuenta» y lo cubre el del manual.
   const cubiertoPorD4 = (d: Parameters<typeof pideAprobacionDeGerente>[0] & { scope?: string | null }) =>
     d?.scope === 'ORDER' && pideAprobacionDeGerente(d) && !!input.aprobacionDelDescuento
+  // Publicar 6-dic (Codex compat r1 #1, founder «arréglalo antes»): el dueño pasó a «Por producto» la etiqueta del importe libre con el
+  // carrito abierto. Lo que se escribe es un importe libre «Descuento de la cuenta» (no gasta el cupo de la etiqueta, `etiquetaQueSuma`),
+  // y el PIN que el gerente teclea AL COBRAR (D4, `porPin`: ya con la ficha cambiada) lo autoriza y firma la fila (`conAprobador`). Por id
+  // (`orderDiscountId`) sigue sin cubrirse: ahí el SERVIDOR calcularía el % de renglón sobre toda la cuenta (Codex B r2 #1).
+  const etiquetaDeRenglonConPinAlCobrar =
+    !orderDiscount &&
+    etiquetaDeCuenta?.scope !== 'ORDER' &&
+    pideAprobacionDeGerente(etiquetaDeCuenta) &&
+    !!input.aprobacionDelDescuento?.porPin
   // Codex código r1 #2: la misma regla que `etiquetaPedida` (abajo): si un renglón ya trae ese descuento, la fila de la cuenta es manual.
   const etiquetaRegistrada =
     etiquetaDeCuenta != null &&
@@ -2299,7 +2308,10 @@ export async function crearVentaDeMostradorEnTx(
         : orderDiscount.scope === 'ORDER'
           ? orderDiscount.id
           : `renglon:${orderDiscount.id}` // ningún PIN de cuenta tiene esta llave (`createPermissionOverrideSchema`)
-      : (input.discount ?? 0) > 0 && !prep.descuentoDelCliente && !(etiquetaDeCuenta && cubiertoPorD4(etiquetaDeCuenta))
+      : (input.discount ?? 0) > 0 &&
+          !prep.descuentoDelCliente &&
+          !(etiquetaDeCuenta && cubiertoPorD4(etiquetaDeCuenta)) &&
+          !etiquetaDeRenglonConPinAlCobrar
         ? (etiquetaRegistrada ?? 'manual')
         : null
   // D4 r5 (Codex, apps viejas): la venta de la cola ya se cobró; sin la acreditación entra igual (como antes de #423), sin aprobador.
