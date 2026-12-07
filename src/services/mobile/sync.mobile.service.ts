@@ -1140,7 +1140,12 @@ async function applyIntent(ctx: {
     const preparationDependency =
       intent.type === 'KDS_ITEM_PROGRESS' &&
       (errorCode === 'PREPARATION_DEPENDENCY_PENDING' || errorCode === 'PREPARATION_REVISION_PENDING')
-    if (error instanceof OrderTableTopologyChanged || esErrorTransitorio(error) || preparationDependency) {
+    if (
+      error instanceof OrderTableTopologyChanged ||
+      esErrorTransitorio(error) ||
+      preparationDependency ||
+      (await esperaAlCobroDeLaTerminal(intent.type, venueId, error))
+    ) {
       logger.info(`🔁 [POS SYNC] Intent ${intent.type} ${intent.id} transitorio (${errorCode}) — reintentar`)
       return { id: intent.id, status: 'RETRY', errorCode, message: error?.message ?? 'Condición transitoria — reintentar', ...details }
     }
@@ -1153,6 +1158,27 @@ async function applyIntent(ctx: {
       ...details,
     }
   }
+}
+
+/**
+ * hz:bfdfe409:D1 (Codex r7 #1 de la publicación): un descuento, un cargo o una cortesía encolados sin red que llegan mientras la
+ * terminal cobra ESA cuenta esperan (RETRY) en vez de ir a cuarentena: el cobro termina solo en segundos y, al reintentar, entran
+ * o chocan con el abono (`CUENTA_CON_ABONO`). Antes de D1 el descuento entraba; con la cuarentena, «Pagar» de la mesa se trababa en
+ * ANDROID hasta que un gerente la resolvía. Tope: un RETRY pausa el carril entero del aparato, así que si la solicitud que frena
+ * lleva 5 min o más (la alarma de «aprobado, por registrar»), cuarentena como antes. Si no se puede medir, también.
+ */
+const TIPOS_QUE_ESPERAN_A_LA_TERMINAL: ReadonlySet<string> = new Set(['APPLY_DISCOUNT', 'APPLY_SERVICE_CHARGE', 'COMP_ORDER'])
+const ESPERA_MAXIMA_A_LA_TERMINAL_MS = 5 * 60_000
+
+async function esperaAlCobroDeLaTerminal(tipo: string, venueId: string, error: unknown): Promise<boolean> {
+  if (!TIPOS_QUE_ESPERAN_A_LA_TERMINAL.has(tipo) || !(error instanceof AppError)) return false
+  if (error.code !== 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE') return false
+  const requestId = (error.details as { requestId?: unknown } | undefined)?.requestId
+  if (typeof requestId !== 'string') return false
+  const solicitud = await prisma.terminalPaymentRequest
+    .findFirst({ where: { requestId, venueId }, select: { createdAt: true } })
+    .catch(() => null)
+  return !!solicitud && Date.now() - solicitud.createdAt.getTime() < ESPERA_MAXIMA_A_LA_TERMINAL_MS
 }
 
 /**
