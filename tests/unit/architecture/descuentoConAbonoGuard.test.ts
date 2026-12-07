@@ -127,7 +127,8 @@ function esCreacionDeDescuento(c: ts.CallExpression): boolean {
 function dentroDeData(n: ts.Node): boolean {
   for (let p = n.parent; p && !esFuncion(p); p = p.parent) {
     if (ts.isPropertyAssignment(p) && ['include', 'select', 'where', 'orderBy'].includes(textoDeNombre(p.name))) return false
-    if (ts.isPropertyAssignment(p) && textoDeNombre(p.name) === 'data') return true
+    // Codex r9 #2: en un `upsert` la escritura va bajo `create` y `update`, no bajo `data`.
+    if (ts.isPropertyAssignment(p) && ['data', 'create', 'update'].includes(textoDeNombre(p.name))) return true
   }
   return false
 }
@@ -273,6 +274,7 @@ describe('D1: todo escritor de descuentos de cuenta pregunta por el abono (hz:bf
       async function soloLee(tx) { await tx.order.findFirst({ include: { orderDiscounts: { where: { isActive: true } } } }) }
       async function anidadoVariable(tx, d) { await tx.order.update({ where: { id: 'o' }, data: { orderDiscounts: d } }) }
       async function anidadoAtajo(tx, orderDiscounts) { await tx.order.create({ data: { orderDiscounts } }) }
+      async function anidadoUpsert(tx, d) { await tx.order.upsert({ where: { id: 'o' }, create: { x: 1 }, update: { orderDiscounts: d } }) }
       async function crudoPublic(tx) { await tx.$executeRaw\`INSERT INTO public."OrderDiscount" ("id") VALUES (\${'x'})\` }
       async function leeConVariable(tx, w) { await tx.order.findMany({ where: { orderDiscounts: w }, include: { orderDiscounts: w }, take: 1 }) }
     `
@@ -280,6 +282,7 @@ describe('D1: todo escritor de descuentos de cuenta pregunta por el abono (hz:bf
     expect([...crean].sort()).toEqual([
       'x.ts#anidado',
       'x.ts#anidadoAtajo',
+      'x.ts#anidadoUpsert',
       'x.ts#anidadoVariable',
       'x.ts#crudo',
       'x.ts#crudoPublic',

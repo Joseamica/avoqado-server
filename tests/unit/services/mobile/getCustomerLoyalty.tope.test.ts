@@ -118,6 +118,22 @@ describe('getCustomerLoyalty — tope igual al canje (D18)', () => {
     })
   })
 
+  it('D1 (Codex r9 #1): abono devuelto (cabecera PARTIAL) con la terminal cobrando ⇒ apagado; sin abono (PENDING) se ofrece como antes', async () => {
+    const abonoDevuelto = [
+      { type: 'REGULAR', _sum: { amount: 40, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
+      { type: 'REFUND', _sum: { amount: -40, tipAmount: 0, reopenedAmount: 40, reopenedTipAmount: 0 } },
+    ]
+    preparar({ saldo: 500, orden: { total: 100, subtotal: 100, discountAmount: 0, paymentStatus: 'PARTIAL' } as any })
+    prismaMock.payment.groupBy.mockResolvedValue(abonoDevuelto as any)
+    const cerco = jest.spyOn(cercoDeLaTerminal, 'findLiveTerminalCharge').mockResolvedValue({ requestId: 'r1' })
+    expect(await getCustomerLoyalty('v1', 'c1', 'o1')).toMatchObject({ maxRedeemableValue: 0, canRedeem: false })
+
+    preparar({ saldo: 500, orden: { total: 100, subtotal: 100, discountAmount: 0, paymentStatus: 'PENDING' } as any })
+    prismaMock.payment.groupBy.mockResolvedValue([] as any)
+    expect(await getCustomerLoyalty('v1', 'c1', 'o1')).toMatchObject({ maxRedeemableValue: 100, canRedeem: true })
+    cerco.mockRestore()
+  })
+
   it('D1 (Codex r8 #2 y #3): la vista previa no ofrece con la terminal cobrando, y tras una devolución por artículos dice por qué', async () => {
     preparar({ saldo: 500, orden: { total: 100, subtotal: 100, discountAmount: 0, paymentStatus: 'PENDING' } as any })
     const cerco = jest.spyOn(cercoDeLaTerminal, 'findLiveTerminalCharge').mockResolvedValueOnce({ requestId: 'r1' })

@@ -271,12 +271,16 @@ export async function getCustomerLoyalty(venueId: string, customerId: string, or
     // Codex r4: una cuenta con abono, pagada o anulada no admite canjes (el canje la rechaza): no hay nada que ofrecer en ella.
     // D1 (Codex r7 #3): el abono con la misma lectura que el canje (`tieneAbonoEnTx`), no con la cabecera.
     // D650: tampoco a un cliente que no está en la cuenta (otra caja ya la pasó a otro cliente).
+    // D1 (Codex r9 #1): con la cabecera aún PARTIAL (el abono se devolvió), antes de D1 no se ofrecía; ahora sí, salvo con un cobro
+    // en la terminal (el canje lo rechazaría). Así ANDROID pinta el gris de siempre. En PENDING se deja como antes: ofrece, y el canje
+    // rechaza con su texto claro (con máximo 0 en PENDING, ANDROID diría «La cuenta cambió…», `maximoCeroContradiceLaCuenta`).
     const admiteCanje =
       order !== null &&
       order.status !== 'CANCELLED' &&
       order.status !== 'DELETED' &&
       order.paymentStatus !== 'PAID' &&
       !(await tieneAbonoEnTx(prisma, venueId, { id: orderId })) &&
+      !(order.paymentStatus === 'PARTIAL' && (await cobroDeTerminalEnCurso(prisma, { venueId, orderId }))) &&
       (await estaEnLaCuenta(prisma, orderId, order.customerId, customerId))
     redeemableBase = order ? (admiteCanje ? Math.max(0, Number(order.subtotal) - Number(order.discountAmount || 0)) : 0) : null
   }
