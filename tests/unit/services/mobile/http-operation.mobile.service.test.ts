@@ -673,10 +673,11 @@ describe('D4 — el reenvío de la cola tras un cambio de usuario', () => {
   })
 })
 
-// hz:6d7988af:D4 · Codex r13 #2: con varias esperas seguidas (p. ej. «Unir»), la red de 45 s puede vencer DESPUÉS de que el cuerpo ya guardó
-// el rechazo y ANTES del COMMIT. Ese rechazo ya decidido se guarda en una transacción nueva (el respaldo de r9), nunca RETRY con la llave libre.
+// hz:6d7988af:D4 · Codex r13 #2 / r14: si la red de 45 s vence en los milisegundos entre el último guardado del rechazo y el COMMIT, no se
+// decidió nada y sale RETRY (hueco extremadamente raro anotado en huecos-extremadamente-raros.md, «D4 · Esperas largas»). Recordar el rechazo
+// fuera del cuerpo rompía la red por traba (S5b, ordenDeCandadosParte2).
 describe('D4 — el rechazo ya decidido que no alcanza a confirmarse', () => {
-  it('el plazo vence al confirmar ⇒ el rechazo se guarda en una transacción nueva', async () => {
+  it('el plazo vence justo al confirmar ⇒ RETRY, sin guardar un rechazo en otra transacción', async () => {
     const { BadRequestError } = jest.requireActual('@/errors/AppError')
     const posSyncIntentOriginal = (prismaMock as any).posSyncIntent
     ;(prismaMock as any).posSyncIntent = {
@@ -709,9 +710,9 @@ describe('D4 — el rechazo ya decidido que no alcanza a confirmarse', () => {
           throw new BadRequestError('No se puede modificar una orden ya pagada')
         }) as any,
       )
-      expect(reply).toMatchObject({ kind: 'TERMINAL', envelope: { outcome: 'REJECTED' } })
+      expect(reply).toEqual({ kind: 'RETRY', code: 'OPERATION_OUTCOME_PENDING' })
       const pi = (prismaMock as any).posSyncIntent
-      expect(pi.create.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(1)
+      expect(pi.create.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(0)
     } finally {
       ;(prismaMock as any).posSyncIntent = posSyncIntentOriginal
       prismaMock.$transaction.mockImplementation(((cb: any) => cb(prismaMock)) as any)

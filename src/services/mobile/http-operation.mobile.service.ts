@@ -649,13 +649,9 @@ export function executeHttpOperation<A extends Action>(
     const i: OperationInput = { ...input, manifest: parseManifest(input.manifest) }
     const prior = await lookup(i)
     if (prior) return recovered(decode(prior, i, true))
-    // Codex r13 #2: el rechazo que el cuerpo ya guardó en ESTA transacción, por si el COMMIT no alcanza (p. ej. la red de 45 s vence
-    // tras varias esperas seguidas). Cada intento de la red por traba empieza en limpio.
-    let rechazoDecidido: HttpRejection | null = null
     try {
       const settled = await withDeadlockRetry(
         async tx => {
-          rechazoDecidido = null
           await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${ORDER_LOCK_WAIT_BUDGET.timeout}ms`}, true)`
           const reservation = await tx.posSyncIntent.create({
             data: {
@@ -701,7 +697,6 @@ export function executeHttpOperation<A extends Action>(
                 where: { id: reservation.id },
                 data: { status: 'REJECTED', errorCode: rejection.code, resultJson: rejected as Prisma.InputJsonValue },
               })
-              rechazoDecidido = rejection
               return { applied: false as const, envelope: rejected }
             } catch (fault) {
               // Codex r9: si el guardado cae DESPUÉS de decidir por algo que no es negocio ni traba, el rechazo viaja en el error y se
@@ -736,10 +731,9 @@ export function executeHttpOperation<A extends Action>(
       // Como antes del SAVEPOINT: una transacción nueva vuelve a probar sus referencias; si tampoco se puede, no se decidió nada.
       if (error instanceof RejectionNotStored) return insertRejected(i, i.actorId, error.rejection)
       if (error instanceof AppError) throw error
-      // El cuerpo ya decidió y guardó el rechazo, pero el COMMIT cayó: igual que r9, en una transacción nueva (si el COMMIT sí entró, la
-      // llave ya está tomada y se devuelve ese mismo recibo). Un bloqueo mutuo no: la red por traba ya repitió el cuerpo (r10).
-      const decidido = rechazoDecidido as HttpRejection | null
-      if (decidido && !isDeadlockError(error)) return insertRejected(i, i.actorId, decidido)
+      // Codex r13 #2 / r14: si la red de 45 s vence en los milisegundos entre el último guardado del rechazo y el COMMIT, no se decidió
+      // nada (RETRY). Se deja así a propósito (huecos-extremadamente-raros.md, «D4 · Esperas largas»): recordarlo fuera del cuerpo
+      // rompe la red por traba (S5b) y un intento viejo podía dejar un rechazo que no era de este intento.
       return retry()
     }
   }).then(reply => completeCancellation(input, reply))
