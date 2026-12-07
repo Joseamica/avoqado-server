@@ -2115,3 +2115,158 @@ describe('Vale con dos sustituciones de la receta (encargo a508f4, Codex r2 #1)'
     ])
   })
 })
+
+// 🔴 D16, Codex r1 #1 (hz:ddfcd1d0:D16): el renglón que se apartó al emitir se descuenta COMO SE APARTÓ. Si el dueño cambia el
+// producto de piezas a receta (o al revés) con el vale por cobrar, el cobro no le suma la otra forma: antes bajaba la pieza (de 0 a −1,
+// por el apartado) Y los ingredientes de la receta nueva.
+describe('🔴 D16 · Codex r1 #1: el método de hoy no le suma un segundo descuento a lo apartado', () => {
+  const receta = (raw: string, nombre: string) => ({
+    portionYield: new Prisma.Decimal('1'),
+    lines: [
+      {
+        isOptional: false,
+        isVariable: false,
+        linkedModifierGroupId: null,
+        quantity: new Prisma.Decimal('50'),
+        unit: 'GRAM',
+        rawMaterial: { id: raw, name: nombre, unit: 'GRAM' },
+      },
+    ],
+  })
+  const apartado = (kind: AreaTicketInventoryTarget, inventoryId: string, qty = '1.000') => ({
+    id: `res-${inventoryId}`,
+    areaTicketLineId: 'line-concha',
+    inventoryKind: kind,
+    inventoryId,
+    quantityBaseUnits: new Prisma.Decimal(qty),
+  })
+  let tocados: string[]
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    primePaidCheckout()
+    tocados = []
+    prismaMock.inventoryMovement.create.mockResolvedValue({ id: 'mov' })
+    prismaMock.rawMaterial.update.mockResolvedValue({})
+    prismaMock.stockBatch.update.mockResolvedValue({})
+    prismaMock.rawMaterialMovement.create.mockImplementation(async ({ data }: any) => ({ id: `mov-${data.rawMaterialId}`, ...data }))
+    prismaMock.$queryRaw.mockImplementation((async (query: unknown, ...values: unknown[]) => {
+      const sql = sqlText(query)
+      const id = values.find((v): v is string => typeof v === 'string' && (v.startsWith('inventory-') || v.startsWith('raw-')))
+      if (id && (sql.includes('UPDATE "Inventory"') || sql.includes('FROM "StockBatch"'))) tocados.push(id)
+      if (sql.includes('UPDATE "Inventory"')) return [{ id, currentStock: new Prisma.Decimal('-1.000'), previousStock: new Prisma.Decimal('0.000') }]
+      if (sql.includes('FROM "Inventory"')) return [{ id, currentStock: new Prisma.Decimal('0.000') }]
+      if (sql.includes('FROM "RawMaterial"')) return [{ id, currentStock: new Prisma.Decimal('1000'), unit: 'GRAM' }]
+      if (sql.includes('FROM "StockBatch"'))
+        return [{ id: `lote-${id}`, remainingQuantity: new Prisma.Decimal('1000'), costPerUnit: new Prisma.Decimal('1') }]
+      return []
+    }) as any)
+  })
+
+  const renglon = (product: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    id: 'item-concha',
+    areaTicketLineId: 'line-concha',
+    quantity: 1,
+    weightQuantity: null,
+    areaTicketLine: { modifiersSnapshot: null },
+    modifiers: [],
+    product: { id: 'p-concha', name: 'Concha', trackInventory: true, ...product },
+    ...extra,
+  })
+
+  it('🔴 apartó 1 pieza y hoy es «Basado en recetas» ⇒ sólo baja la pieza (a −1), no la harina', async () => {
+    prismaMock.areaTicketInventoryReservation.findMany.mockResolvedValue([
+      apartado(AreaTicketInventoryTarget.QUANTITY_INVENTORY, 'inventory-concha'),
+    ])
+    prismaMock.orderItem.findMany.mockResolvedValue([
+      renglon({ inventoryMethod: 'RECIPE', inventory: { id: 'inventory-concha' }, recipe: receta('raw-harina', 'Harina') }),
+    ] as any)
+
+    await expect(finalize()).resolves.toEqual({ areaTicketOrder: true, sessionId })
+
+    expect(tocados).toEqual(['inventory-concha'])
+    expect(prismaMock.rawMaterialMovement.create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 apartó la receta (harina) y hoy es «por piezas» ⇒ sólo baja la harina, no una pieza', async () => {
+    prismaMock.areaTicketInventoryReservation.findMany.mockResolvedValue([
+      apartado(AreaTicketInventoryTarget.RAW_MATERIAL, 'raw-harina', '50.000'),
+    ])
+    prismaMock.orderItem.findMany.mockResolvedValue([
+      renglon({ inventoryMethod: 'QUANTITY', inventory: { id: 'inventory-concha' }, recipe: null }),
+    ] as any)
+
+    await expect(finalize()).resolves.toEqual({ areaTicketOrder: true, sessionId })
+
+    expect(tocados).not.toContain('inventory-concha')
+    expect(prismaMock.inventoryMovement.create).not.toHaveBeenCalled()
+    expect(prismaMock.rawMaterialMovement.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 un extra ligado a «Papas»: apartó 1 pieza de Papas y hoy Papas es receta ⇒ sólo baja la pieza de Papas', async () => {
+    prismaMock.areaTicketInventoryReservation.findMany.mockResolvedValue([
+      { ...apartado(AreaTicketInventoryTarget.QUANTITY_INVENTORY, 'inventory-papas'), areaTicketLineId: 'line-concha' },
+    ])
+    prismaMock.orderItem.findMany.mockResolvedValue([
+      renglon(
+        { trackInventory: false, inventoryMethod: null, inventory: null, recipe: null },
+        {
+          areaTicketLine: {
+            modifiersSnapshot: [
+              {
+                modifierId: 'mod-papas',
+                inventario: { rawMaterialId: null, quantityPerUnit: null, unit: null, inventoryMode: 'ADDITION', linkedProductId: 'p-papas' },
+              },
+            ],
+          },
+          modifiers: [{ quantity: 1, modifier: { id: 'mod-papas', groupId: 'g1', inventoryMode: 'ADDITION', linkedProduct: null } }],
+        },
+      ),
+    ] as any)
+    prismaMock.product.findMany.mockResolvedValue([
+      {
+        id: 'p-papas',
+        name: 'Papas',
+        venueId,
+        trackInventory: true,
+        inventoryMethod: 'RECIPE',
+        soldByWeight: false,
+        inventory: { id: 'inventory-papas' },
+        recipe: receta('raw-papa', 'Papa'),
+      },
+    ])
+
+    await expect(finalize()).resolves.toEqual({ areaTicketOrder: true, sessionId })
+
+    expect(tocados).toEqual(['inventory-papas'])
+    expect(prismaMock.rawMaterialMovement.create).not.toHaveBeenCalled()
+  })
+
+  it('regresión: sin apartado (vale sin «apartar existencia»), hoy receta ⇒ baja la receta de hoy, como siempre', async () => {
+    prismaMock.areaTicketInventoryReservation.findMany.mockResolvedValue([])
+    prismaMock.orderItem.findMany.mockResolvedValue([
+      renglon({ inventoryMethod: 'RECIPE', inventory: { id: 'inventory-concha' }, recipe: receta('raw-harina', 'Harina') }),
+    ] as any)
+
+    await expect(finalize()).resolves.toEqual({ areaTicketOrder: true, sessionId })
+
+    expect(tocados).toEqual(['raw-harina'])
+    expect(prismaMock.inventoryMovement.create).not.toHaveBeenCalled()
+  })
+
+  it('regresión: apartó la receta con harina y hoy la receta también pide azúcar ⇒ baja la harina apartada y el azúcar aparte', async () => {
+    const conAzucar = receta('raw-harina', 'Harina')
+    conAzucar.lines.push({ ...conAzucar.lines[0], rawMaterial: { id: 'raw-azucar', name: 'Azúcar', unit: 'GRAM' } })
+    prismaMock.areaTicketInventoryReservation.findMany.mockResolvedValue([
+      apartado(AreaTicketInventoryTarget.RAW_MATERIAL, 'raw-harina', '50.000'),
+    ])
+    prismaMock.orderItem.findMany.mockResolvedValue([
+      renglon({ inventoryMethod: 'RECIPE', inventory: null, recipe: conAzucar }),
+    ] as any)
+
+    await expect(finalize()).resolves.toEqual({ areaTicketOrder: true, sessionId })
+
+    expect([...new Set(tocados)].sort()).toEqual(['raw-azucar', 'raw-harina'])
+    expect(prismaMock.inventoryMovement.create).not.toHaveBeenCalled()
+  })
+})
