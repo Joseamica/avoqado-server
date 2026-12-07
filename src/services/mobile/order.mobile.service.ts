@@ -3627,10 +3627,11 @@ const SOLO_DESCUENTOS_DE_ORDEN = 'Solo descuentos de orden aplican a la cuenta c
  */
 async function descuentoYaRebaja(tx: Prisma.TransactionClient, orderId: string, discountId: string): Promise<boolean> {
   const conImporte = { orderId, discountId, amount: { gt: 0 } }
-  return (
-    (await tx.orderDiscount.count({ where: conImporte })) >
-    (await tx.orderDiscount.count({ where: { ...conImporte, reparto: { path: ['deValeV7'], equals: true } } }))
-  )
+  // Codex r8 #2: las marcas V7 se cuentan PRIMERO. Sin el candado de la cuenta, estas filas sólo pueden PERDER su `discountId` (borrar
+  // el descuento del catálogo lo deja en null) y una marca V7 sólo nace con su venta: un cambio entre los dos conteos da «no» (el
+  // rechazo de siempre), nunca un «ya está» falso. Sin tope a propósito (Codex r6 #1: una lectura con tope dejaba pasar dos veces).
+  const marcasDeVale = await tx.orderDiscount.count({ where: { ...conImporte, reparto: { path: ['deValeV7'], equals: true } } })
+  return (await tx.orderDiscount.count({ where: conImporte })) > marcasDeVale
 }
 
 /**

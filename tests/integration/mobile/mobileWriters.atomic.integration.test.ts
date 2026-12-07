@@ -1333,7 +1333,6 @@ describe('the sync reducer classifies the locked writers as before', () => {
     'el reenvío de un descuento que la TPV YA aplicó en %s es ACKED: una fila, un uso, sin bitácora nueva',
     async (_caso, preparar) => {
       const o = await newOrder()
-      await preparar(o)
       const sv = await prisma.staffVenue.findFirstOrThrow({ where: { venueId, staffId }, select: { id: true } })
       const usos = async () =>
         (await prisma.discount.findUniqueOrThrow({ where: { id: discountId }, select: { currentUses: true } })).currentUses
@@ -1341,6 +1340,8 @@ describe('the sync reducer classifies the locked writers as before', () => {
       const aplicado = await applyPredefinedDiscount(venueId, o.id, discountId, sv.id) // la respuesta "se pierde"
       expect(aplicado).toMatchObject({ success: true })
       expect(await filas()).toBe(1)
+      // Codex r8 #4: el abono o el pago entran DESPUÉS del descuento, como en el caso real (el motor no descuenta una cuenta pagada).
+      await preparar(o)
       const usosDespuesDelPost = await usos()
       const despuesDelPost = await state(o)
       const audit = jest.spyOn(activityLog, 'logAction')
