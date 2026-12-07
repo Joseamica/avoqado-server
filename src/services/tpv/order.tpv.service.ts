@@ -114,7 +114,7 @@ import {
 import { candadoDeLaLlave, rechazarLlaveDePagarDespues } from '../mobile/pagarDespuesLlave'
 import { FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from './fichas.service'
 import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
-import { rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx } from '../shared/cuentaConAbono'
+import { rechazarQuitarConAbonoEnTx, rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx } from '../shared/cuentaConAbono'
 
 /**
  * Helper function to flatten OrderItemModifier structure for Android compatibility
@@ -2696,6 +2696,16 @@ export async function addItemsToOrder(
         where: { orderId: order.id },
         include: { product: { select: { categoryId: true } } },
       })
+      // D3 «como Square» (hz:bfdfe409:D3): el carrito completo que baja o quita un renglón que ya estaba, con un abono o con la terminal
+      // cobrando, se rechaza y la transacción se deshace; primero se devuelve el pago. Agregar o reenviar lo mismo pasa igual.
+      const bajaAlgo = order.items.some(antes => {
+        const ahora = allItemsFromDb.find(item => item.id === antes.id)
+        // Por cantidad o peso, no por importe: un precio que bajó en el catálogo no es quitar ni regalar.
+        return (
+          !ahora || ahora.quantity < antes.quantity || new Prisma.Decimal(ahora.weightQuantity ?? 0).lessThan(antes.weightQuantity ?? 0)
+        )
+      })
+      if (!asNewRound && bajaAlgo) await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId: order.id })
       const newSubtotal = allItemsFromDb.reduce((sum, item) => sum + Number(item.total), 0)
 
       // 🔄 Recalculate percentage-based discounts when items are added
@@ -3085,6 +3095,8 @@ export async function removeOrderItem(
           'Esta cuenta ya está pagada y ya no se le pueden quitar artículos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
         )
       }
+      // D3 «como Square» (hz:bfdfe409:D3): con un abono (o la terminal cobrando) no se quita nada; primero se devuelve el pago.
+      await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
 
       // Verify item exists in order
       const itemToRemove = order.items.find(item => item.id === orderItemId)
@@ -3354,6 +3366,8 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
           'Esta cuenta ya está pagada y ya no admite cortesías. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
         )
       }
+      // D3 «como Square» (hz:bfdfe409:D3): con un abono (o la terminal cobrando) no se regala nada; primero se devuelve el pago.
+      await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
 
       // Validate staff exists
       const staff = await tx.staff.findUnique({
@@ -3774,6 +3788,12 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
       // When 0 items remain, order should be cancelled and removed from active list
       const isVoidingAllItems = remainingItems.length === 0
       if (isVoidingAllItems) rechazarCancelacionLocalDeRappi(order)
+      // D3 «como Square» (hz:bfdfe409:D3): la TPV ya no anula una parte con abono (antes, hasta lo cobrado: P2-8, que se queda de
+      // respaldo para las cuentas con lo cobrado sólo en la cabecera). «Anular producto» del POS conserva su código y su texto, y anular
+      // TODO con PARTIAL el suyo (D21, abajo): ahí devolver el pago no basta, la cuenta no se cancela con pagos registrados.
+      if (!input.soloSinCobros && !(isVoidingAllItems && order.paymentStatus === 'PARTIAL')) {
+        await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
+      }
       if (!isVoidingAllItems && itemsToVoid.some(esRenglonDeVale)) {
         throw new ConflictError(
           'Esta cuenta tiene vales: cancela la cuenta completa y vuelve a escanear los vales que sí vas a cobrar.',

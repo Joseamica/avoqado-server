@@ -1,0 +1,346 @@
+/**
+ * D3 «B · como Square» (founder, 7-dic, hz:bfdfe409:D3): con un abono registrado, la TPV no regala, quita, anula ni baja la
+ * cantidad de un producto; primero se devuelve el pago. Antes la cortesía y «quitar producto» dejaban la cuenta debajo de lo cobrado
+ * con saldo $0 y nadie lo veía. Postgres real, base aislada elegida por quien corre la suite.
+ */
+import { randomUUID } from 'crypto'
+import { Prisma } from '@prisma/client'
+import prisma from '@/utils/prismaClient'
+import socketManager from '@/communication/sockets/managers/socketManager'
+import { addItemsToOrder, compItems, removeOrderItem, voidItems } from '@/services/tpv/order.tpv.service'
+import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
+
+jest.mock('@/communication/sockets/managers/socketManager', () => {
+  const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
+  return { __esModule: true, default: sm, socketManager: sm }
+})
+jest.mock('@/communication/sockets/terminal-registry', () => ({
+  normalizeTerminalId: (id: string) => jest.requireActual('@/utils/terminalSerial').terminalIdentityKey(id),
+  terminalRegistry: { getTerminal: jest.fn(), getAllTerminalIds: jest.fn(() => []) },
+}))
+jest.mock('@/services/alerts/opsAlert.service', () => ({ sendOpsAlert: jest.fn() }))
+
+const fixture = `quitarconabono-${randomUUID()}`
+const venueId = fixture
+let staffId: string
+let panId: string
+let quesoId: string
+
+const CON_ABONO = 'Esta cuenta ya tiene un pago: para quitar o regalar productos, primero devuelve el pago.'
+const DEVUELTO =
+  'El pago de esta cuenta ya se devolvió, pero sigue aplicado a sus productos: ya no se le pueden quitar ni regalar productos. Cobra lo que falta tal como está.'
+
+beforeAll(async () => {
+  const url = new URL(process.env.TEST_DATABASE_URL ?? '')
+  expect(['localhost', '127.0.0.1']).toContain(url.hostname)
+  expect(url.pathname).toMatch(/^\/(codex_testarudo_test_|avoqado_(?:[a-z0-9]+|cambio_r5)_test_)/)
+  await prisma.organization.create({ data: { id: fixture, name: fixture, email: `${fixture}@example.test`, phone: '5500000000' } })
+  await prisma.venue.create({ data: { id: venueId, organizationId: fixture, name: fixture, slug: fixture } })
+  staffId = (await prisma.staff.create({ data: { email: `${fixture}@staff.test`, firstName: 'Prueba', lastName: 'Abono' } })).id
+  const categoria = await prisma.menuCategory.create({ data: { venueId, name: 'Comida', slug: `comida-${venueId}` } })
+  panId = (await prisma.product.create({ data: { venueId, categoryId: categoria.id, name: 'Pan', sku: 'D3-PAN', price: 50 } })).id
+  quesoId = (
+    await prisma.product.create({
+      data: { venueId, categoryId: categoria.id, name: 'Queso', sku: 'D3-QUESO', price: 100, soldByWeight: true },
+    })
+  ).id
+  ;(socketManager.getServer as jest.Mock).mockReturnValue({ sockets: { sockets: new Map() }, to: () => ({ emit: jest.fn() }) })
+})
+
+afterAll(async () => {
+  await prisma.terminalPaymentRequest.deleteMany({ where: { venueId } })
+  await prisma.payment.deleteMany({ where: { venueId } })
+  await prisma.activityLog.deleteMany({ where: { venueId } })
+  await prisma.orderAction.deleteMany({ where: { order: { venueId } } })
+  await prisma.orderDiscount.deleteMany({ where: { order: { venueId } } })
+  await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
+  await prisma.order.deleteMany({ where: { venueId } })
+  await prisma.product.deleteMany({ where: { venueId } })
+  await prisma.menuCategory.deleteMany({ where: { venueId } })
+  await prisma.staff.deleteMany({ where: { id: staffId } })
+  await prisma.venue.deleteMany({ where: { id: venueId } })
+  await prisma.organization.deleteMany({ where: { id: fixture } })
+})
+
+/** Una cuenta de $100 con dos renglones de $50. */
+async function cuenta() {
+  const orden = await prisma.order.create({
+    data: {
+      venueId,
+      orderNumber: `${fixture}-${randomUUID().slice(0, 8)}`,
+      subtotal: new Prisma.Decimal(100),
+      taxAmount: new Prisma.Decimal(0),
+      total: new Prisma.Decimal(100),
+      remainingBalance: new Prisma.Decimal(100),
+    } as Prisma.OrderUncheckedCreateInput,
+  })
+  for (let i = 0; i < 2; i++) {
+    await prisma.orderItem.create({
+      data: {
+        orderId: orden.id,
+        productName: `Artículo ${i + 1}`,
+        quantity: 1,
+        unitPrice: new Prisma.Decimal(50),
+        taxAmount: new Prisma.Decimal(0),
+        total: new Prisma.Decimal(50),
+      } as Prisma.OrderItemUncheckedCreateInput,
+    })
+  }
+  const items = await prisma.orderItem.findMany({ where: { orderId: orden.id }, select: { id: true }, orderBy: { id: 'asc' } })
+  return { id: orden.id, version: orden.version, itemIds: items.map(i => i.id) }
+}
+
+/** El abono: un cobro COMPLETED, como lo deja la caja (la cabecera la mueve el registro; aquí sólo importa el cobro). */
+async function abonar(orderId: string, monto = 30, extra: Partial<Prisma.PaymentUncheckedCreateInput> = {}) {
+  await prisma.payment.create({
+    data: {
+      venueId,
+      orderId,
+      amount: new Prisma.Decimal(monto),
+      method: 'CASH',
+      status: 'COMPLETED',
+      feePercentage: new Prisma.Decimal(0),
+      feeAmount: new Prisma.Decimal(0),
+      netAmount: new Prisma.Decimal(monto),
+      ...extra,
+    } as Prisma.PaymentUncheckedCreateInput,
+  })
+  await prisma.order.update({
+    where: { id: orderId },
+    data: { paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(monto), remainingBalance: new Prisma.Decimal(100 - monto) },
+  })
+}
+
+/** Devuelve el abono: reabierto (D19, vuelve a deberse) o sin reabrir (por artículos, o de antes de D19). */
+async function devolver(orderId: string, monto = 30, reabrir = true) {
+  await prisma.payment.create({
+    data: {
+      venueId,
+      orderId,
+      type: 'REFUND',
+      amount: new Prisma.Decimal(-monto),
+      method: 'CASH',
+      status: 'COMPLETED',
+      feePercentage: new Prisma.Decimal(0),
+      feeAmount: new Prisma.Decimal(0),
+      netAmount: new Prisma.Decimal(-monto),
+      ...(reabrir ? { reopenedAmount: new Prisma.Decimal(monto) } : {}),
+    } as Prisma.PaymentUncheckedCreateInput,
+  })
+}
+
+async function foto(orderId: string) {
+  const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: { orderBy: { id: 'asc' } } } })
+  return {
+    total: Number(o.total),
+    version: o.version,
+    renglones: o.items.map(i => ({
+      id: i.id,
+      cantidad: i.quantity,
+      peso: i.weightQuantity == null ? null : Number(i.weightQuantity),
+      total: Number(i.total),
+      cortesia: i.isCortesia,
+    })),
+  }
+}
+
+const regalar = (orden: { id: string }, itemIds: string[]) => compItems(venueId, orden.id, { itemIds, reason: 'prueba', staffId })
+const anular = (orden: { id: string; version: number; itemIds: string[] }) =>
+  voidItems(venueId, orden.id, { itemIds: [orden.itemIds[0]], reason: 'prueba', staffId, expectedVersion: orden.version })
+const quitar = (orden: { id: string; version: number; itemIds: string[] }) =>
+  removeOrderItem(venueId, orden.id, orden.itemIds[0], orden.version)
+
+describe('D3: con un abono, la TPV no quita ni regala productos', () => {
+  it.each([
+    ['la cortesía de un renglón', (o: Awaited<ReturnType<typeof cuenta>>) => regalar(o, [o.itemIds[0]])],
+    ['la cortesía de toda la cuenta', (o: Awaited<ReturnType<typeof cuenta>>) => regalar(o, [])],
+    ['quitar un producto', quitar],
+    ['anular un producto', anular],
+  ])('%s se rechaza con «primero devuelve el pago» y la cuenta queda igual', async (_caso, accion) => {
+    const o = await cuenta()
+    await abonar(o.id)
+    const antes = await foto(o.id)
+    await expect(accion(o)).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO', message: CON_ABONO })
+    expect(await foto(o.id)).toEqual(antes)
+  })
+
+  it.each([
+    ['la cortesía de un renglón', (o: Awaited<ReturnType<typeof cuenta>>) => regalar(o, [o.itemIds[0]])],
+    ['quitar un producto', quitar],
+    ['anular un producto', anular],
+  ])('%s vuelve a dejar con el abono devuelto y reabierto', async (_caso, accion) => {
+    const o = await cuenta()
+    await abonar(o.id)
+    await devolver(o.id)
+    await expect(accion(o)).resolves.toBeDefined()
+  })
+
+  it('con el pago devuelto SIN reabrir la cuenta, el texto dice que se cobre tal como está', async () => {
+    const o = await cuenta()
+    await abonar(o.id)
+    await devolver(o.id, 30, false)
+    await expect(regalar(o, [o.itemIds[0]])).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO', message: DEVUELTO })
+  })
+
+  it('con la terminal cobrando la cuenta (sin abono) tampoco: espera a que termine', async () => {
+    const o = await cuenta()
+    await prisma.terminalPaymentRequest.create({
+      data: {
+        requestId: randomUUID(),
+        venueId,
+        terminalId: `${fixture}-t-${randomUUID().slice(0, 8)}`,
+        orderId: o.id,
+        amountCents: 10000,
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() + 60_000),
+        deliveryProvenance: { deliveries: [] },
+      },
+    })
+    const antes = await foto(o.id)
+    await expect(regalar(o, [o.itemIds[0]])).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para quitar o regalar productos.',
+    })
+    await expect(quitar(o)).rejects.toMatchObject({ statusCode: 409 })
+    expect(await foto(o.id)).toEqual(antes)
+  })
+
+  it('regresión: sin abono, la cortesía, quitar y anular siguen como hoy', async () => {
+    const a = await cuenta()
+    await regalar(a, [a.itemIds[0]])
+    expect((await foto(a.id)).renglones[0].cortesia).toBe(true)
+    const b = await cuenta()
+    await quitar(b)
+    expect((await foto(b.id)).renglones).toHaveLength(1)
+    const c = await cuenta()
+    await anular(c)
+    expect((await foto(c.id)).total).toBe(50)
+  })
+})
+
+describe('D3 (Codex r1 #2): la cortesía del POS, el MCP y la cola leen los cobros registrados, no sólo la cabecera', () => {
+  it('con un cobro registrado y la cabecera todavía en PENDING (vales, cuentas viejas), la cortesía se rechaza', async () => {
+    const o = await cuenta()
+    await abonar(o.id)
+    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PENDING' } })
+    const antes = await foto(o.id)
+    await expect(compOrderItem({ venueId, orderId: o.id, itemId: o.itemIds[0], reason: 'prueba', staffId })).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'CUENTA_CON_ABONO',
+      message: CON_ABONO,
+    })
+    await expect(compWholeOrder({ venueId, orderId: o.id, reason: 'prueba', staffId })).rejects.toMatchObject({ code: 'CUENTA_CON_ABONO' })
+    expect(await foto(o.id)).toEqual(antes)
+  })
+
+  it('regresión: sin abono, la cortesía del POS sigue como hoy', async () => {
+    const o = await cuenta()
+    await compOrderItem({ venueId, orderId: o.id, itemId: o.itemIds[0], reason: 'prueba', staffId })
+    expect((await foto(o.id)).renglones[0].cortesia).toBe(true)
+  })
+})
+
+describe('D3: el carrito completo de la TPV (PATCH) con un abono', () => {
+  /** Una cuenta con 2 panes en un renglón con llave (como lo manda la TPV ≥ 1.4). */
+  async function cuentaConPanes() {
+    const orden = await prisma.order.create({
+      data: {
+        venueId,
+        orderNumber: `${fixture}-${randomUUID().slice(0, 8)}`,
+        subtotal: new Prisma.Decimal(0),
+        taxAmount: new Prisma.Decimal(0),
+        total: new Prisma.Decimal(0),
+        remainingBalance: new Prisma.Decimal(0),
+      } as Prisma.OrderUncheckedCreateInput,
+    })
+    const llave = `d3-${randomUUID()}`
+    await addItemsToOrder(venueId, orden.id, [{ productId: panId, quantity: 2, externalId: llave }], orden.version)
+    return { id: orden.id, llave }
+  }
+  const carrito = async (o: { id: string; llave: string }, cantidad: number) => {
+    const { version } = await prisma.order.findUniqueOrThrow({ where: { id: o.id }, select: { version: true } })
+    return addItemsToOrder(venueId, o.id, [{ productId: panId, quantity: cantidad, externalId: o.llave }], version)
+  }
+
+  it('bajar de 2 a 1 se rechaza y nada cambia', async () => {
+    const o = await cuentaConPanes()
+    await abonar(o.id)
+    const antes = await foto(o.id)
+    await expect(carrito(o, 1)).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO', message: CON_ABONO })
+    expect(await foto(o.id)).toEqual(antes)
+  })
+
+  it('reenviar el mismo carrito (misma cantidad) pasa', async () => {
+    const o = await cuentaConPanes()
+    await abonar(o.id)
+    await expect(carrito(o, 2)).resolves.toBeDefined()
+    expect((await foto(o.id)).renglones[0].cantidad).toBe(2)
+  })
+
+  it('si el precio bajó en el catálogo, reenviar el mismo carrito pasa (no es quitar ni regalar)', async () => {
+    const o = await cuentaConPanes()
+    await abonar(o.id)
+    await prisma.product.update({ where: { id: panId }, data: { price: 40 } })
+    try {
+      await expect(carrito(o, 2)).resolves.toBeDefined()
+    } finally {
+      await prisma.product.update({ where: { id: panId }, data: { price: 50 } })
+    }
+  })
+
+  it('reenviar lo mismo y agregar un producto nuevo pasa (Codex r1 #3)', async () => {
+    const o = await cuentaConPanes()
+    await abonar(o.id)
+    const { version } = await prisma.order.findUniqueOrThrow({ where: { id: o.id }, select: { version: true } })
+    await addItemsToOrder(
+      venueId,
+      o.id,
+      [
+        { productId: panId, quantity: 2, externalId: o.llave },
+        { productId: panId, quantity: 1, externalId: `d3-${randomUUID()}` },
+      ],
+      version,
+    )
+    expect((await foto(o.id)).total).toBe(150)
+  })
+
+  it('bajar el peso de una pesada se rechaza aunque el importe no baje (Codex r1 #4)', async () => {
+    const orden = await prisma.order.create({
+      data: {
+        venueId,
+        orderNumber: `${fixture}-${randomUUID().slice(0, 8)}`,
+        subtotal: new Prisma.Decimal(0),
+        taxAmount: new Prisma.Decimal(0),
+        total: new Prisma.Decimal(0),
+        remainingBalance: new Prisma.Decimal(0),
+      } as Prisma.OrderUncheckedCreateInput,
+    })
+    const llave = `d3-${randomUUID()}`
+    await addItemsToOrder(venueId, orden.id, [{ productId: quesoId, quantity: 1, weightQuantity: 1, externalId: llave }], orden.version)
+    await abonar(orden.id)
+    await prisma.product.update({ where: { id: quesoId }, data: { price: 200 } })
+    try {
+      const antes = await foto(orden.id)
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orden.id }, select: { version: true } })
+      await expect(
+        addItemsToOrder(venueId, orden.id, [{ productId: quesoId, quantity: 1, weightQuantity: 0.5, externalId: llave }], version),
+      ).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO' })
+      expect(await foto(orden.id)).toEqual(antes)
+    } finally {
+      await prisma.product.update({ where: { id: quesoId }, data: { price: 100 } })
+    }
+  })
+
+  it('subir de 2 a 3 pasa (agregar sigue igual)', async () => {
+    const o = await cuentaConPanes()
+    await abonar(o.id)
+    await carrito(o, 3)
+    expect((await foto(o.id)).total).toBe(150)
+  })
+
+  it('regresión: sin abono, bajar de 2 a 1 sigue como hoy', async () => {
+    const o = await cuentaConPanes()
+    await carrito(o, 1)
+    expect((await foto(o.id)).total).toBe(50)
+  })
+})

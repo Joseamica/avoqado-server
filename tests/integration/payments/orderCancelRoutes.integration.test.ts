@@ -918,6 +918,7 @@ describe('Anular artículos por debajo de lo ya cobrado (voidItems)', () => {
     expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: orden.id } })).total)).toBe(100)
   })
 
+  // D3 «como Square» (hz:bfdfe409:D3): con un cobro registrado ya ni siquiera se llega al tope: la TPV no anula una parte con abono.
   it('los Payment registrados cuentan aunque `Order.paidAmount` esté desfasado (estado histórico inconsistente)', async () => {
     const orden = await nuevaOrdenConArticulos(2)
     await prisma.payment.create({
@@ -932,7 +933,7 @@ describe('Anular artículos por debajo de lo ya cobrado (voidItems)', () => {
         netAmount: new Prisma.Decimal(80),
       } as Prisma.PaymentUncheckedCreateInput,
     })
-    await expect(anularUno(orden)()).rejects.toMatchObject({ statusCode: 400, code: 'ORDER_VOID_BELOW_PAID' })
+    await expect(anularUno(orden)()).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO' })
     expect(await prisma.orderItem.count({ where: { orderId: orden.id } })).toBe(2)
   })
 

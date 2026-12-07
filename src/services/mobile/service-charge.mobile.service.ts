@@ -1,4 +1,5 @@
 import { rechazarSiCuentaAnuladaEnTx, bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
+import { rechazarSiTieneAbonoEnTx } from '../shared/cuentaConAbono'
 /**
  * Cobros por servicio ("Cobros por servicio" en el panel del cheque).
  *
@@ -81,6 +82,8 @@ async function requireOpenOrder(tx: Prisma.TransactionClient, venueId: string, o
   if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
     throw new BadRequestError('No se puede modificar una orden ya pagada')
   }
+  // D3 (Codex r1 #2): también con cobros registrados que la cabecera todavía no refleja (vales V7, cuentas viejas en PENDING).
+  await rechazarSiTieneAbonoEnTx(tx, venueId, order, 'No se puede modificar una orden ya pagada')
   return order
 }
 

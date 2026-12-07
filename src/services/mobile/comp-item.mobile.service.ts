@@ -1,4 +1,5 @@
 import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
+import { rechazarQuitarConAbonoEnTx } from '../shared/cuentaConAbono'
 /**
  * Mobile Comp-Item Service ("Dar de cortesía")
  *
@@ -70,6 +71,9 @@ export async function compOrderItemInTransaction(
   if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
     throw new BadRequestError('No se puede dar cortesía en una orden ya pagada')
   }
+  // D3 (Codex r1 #2): los cobros registrados, no sólo la cabecera (vales V7 la escriben en otra transacción; cuentas viejas en
+  // PENDING con pagos), y la terminal cobrando esta cuenta (POS → TPV), bajo el mismo candado de la cuenta.
+  await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
 
   const item = await tx.orderItem.findFirst({
     where: { id: itemId, orderId },
@@ -167,6 +171,9 @@ export async function compWholeOrderInTransaction(
   if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
     throw new BadRequestError('No se puede dar cortesía en una orden ya pagada')
   }
+  // D3 (Codex r1 #2): los cobros registrados, no sólo la cabecera (vales V7 la escriben en otra transacción; cuentas viejas en
+  // PENDING con pagos), y la terminal cobrando esta cuenta (POS → TPV), bajo el mismo candado de la cuenta.
+  await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
 
   const items = await tx.orderItem.findMany({
     where: { orderId, isCortesia: false },

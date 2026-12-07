@@ -3387,6 +3387,24 @@ describe('Retoma con huella transaccional tras una caída del servidor (plan 202
     expect(ack).toEqual({ id: 'i-pay', status: 'REJECTED', errorCode: errorCode ?? undefined, message: texto, result: undefined })
   })
 
+  it('D3: la cortesía de toda la cuenta (COMP_ORDER) repetida sobre una cuenta con abono habla de la cortesía, no del descuento', async () => {
+    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockResolvedValue({
+      ...reserva('COMP_ORDER', 'i-comp', 0, null),
+      status: 'REJECTED',
+      errorCode: 'CUENTA_CON_ABONO',
+    })
+
+    const [ack] = await processIntents(
+      baseParams([{ id: 'i-comp', seq: 9, type: 'COMP_ORDER', payload: { orderId: 'order-9', reason: 'x' } }]),
+    )
+
+    expect(ack).toMatchObject({
+      status: 'REJECTED',
+      errorCode: 'CUENTA_CON_ABONO',
+      message: 'Esa cuenta ya tenía un pago aplicado y no admitió la cortesía. Revisa la cuenta antes de repetirla.',
+    })
+  })
+
   it('D20: un ACKED repetido sigue igual que siempre (sin texto añadido)', async () => {
     ;(prisma.posSyncIntent.findUnique as jest.Mock).mockResolvedValue({
       ...reserva('PAY_CASH', 'i-pay', 0, null),

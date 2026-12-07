@@ -109,3 +109,24 @@ export async function rechazarSiHayCobroEnLaTerminal(
   const { assertNoLiveTerminalCharge } = await import('./orderCancelGuard')
   await assertNoLiveTerminalCharge(tx, input, { mensaje })
 }
+
+/**
+ * D3 «B · como Square» (founder, 7-dic, hz:bfdfe409:D3): con un abono, la TPV no regala, quita, anula ni baja la cantidad o el peso de
+ * un producto; primero se devuelve el pago. Antes la cortesía y «quitar producto» dejaban la cuenta debajo de lo cobrado con saldo $0
+ * (`Math.max(0, …)`) y nadie lo veía. Misma lectura del abono que D1 y el mismo candado de la cuenta que el registro del cobro.
+ */
+export const CUENTA_CON_ABONO_SIN_QUITAR = 'Esta cuenta ya tiene un pago: para quitar o regalar productos, primero devuelve el pago.'
+export const CUENTA_DEVUELTA_SIN_QUITAR =
+  'El pago de esta cuenta ya se devolvió, pero sigue aplicado a sus productos: ya no se le pueden quitar ni regalar productos. Cobra lo que falta tal como está.'
+export const CORTESIA_CON_ABONO_REPETIDA =
+  'Esa cuenta ya tenía un pago aplicado y no admitió la cortesía. Revisa la cuenta antes de repetirla.'
+export const QUITAR_CON_COBRO_EN_LA_TERMINAL =
+  'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para quitar o regalar productos.'
+
+export async function rechazarQuitarConAbonoEnTx(tx: Prisma.TransactionClient, input: { venueId: string; orderId: string }): Promise<void> {
+  const abono = await abonoDeLaCuentaEnTx(tx, input.venueId, { id: input.orderId })
+  if (abono) {
+    throw new BadRequestError(abono === 'DEVUELTO_SIN_REABRIR' ? CUENTA_DEVUELTA_SIN_QUITAR : CUENTA_CON_ABONO_SIN_QUITAR, CUENTA_CON_ABONO)
+  }
+  await rechazarSiHayCobroEnLaTerminal(tx, input, QUITAR_CON_COBRO_EN_LA_TERMINAL)
+}
