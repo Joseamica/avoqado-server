@@ -42,7 +42,7 @@ const invoice = () => ({
       presentationName: null,
       claveUnidad: 'KGM',
       descripcion: 'Harina',
-      rawMaterial: { id: 'raw', venueId: 'venue', name: 'Harina', unit: 'GRAM', active: true },
+      rawMaterial: { id: 'raw', venueId: 'venue', name: 'Harina', unit: 'GRAM', active: true, currentStock: dec(0) },
       product: null,
     },
   ],
@@ -488,7 +488,7 @@ describe('XML cuya conversión da más de 3 decimales (hz:b269897f:D1)', () => {
     inv.totalCents = importeCents
     prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
   }
-  const enKilos = { id: 'raw', venueId: 'venue', name: 'Harina', unit: 'KILOGRAM', active: true }
+  const enKilos = { id: 'raw', venueId: 'venue', name: 'Harina', unit: 'KILOGRAM', active: true, currentStock: dec(0) }
 
   it('125.5 g de un insumo en kilos: la conversión queda en 0.126 kg y el renglón vale lo del CFDI', async () => {
     conRenglon({ cantidad: dec(125.5), purchaseUnit: 'GRAM', claveUnidad: 'GRM', rawMaterial: enKilos }, 12550)
@@ -522,5 +522,40 @@ describe('XML cuya conversión da más de 3 decimales (hz:b269897f:D1)', () => {
   it('una conversión que redondea a 0 se sigue rechazando con «excede la precisión del inventario»', async () => {
     conRenglon({ cantidad: dec(0.4), purchaseUnit: 'GRAM', claveUnidad: 'GRM', rawMaterial: enKilos }, 100)
     await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/excede la precisión del inventario/)
+  })
+
+  // r3 #6 y #7, r4 #8: «Revisar» calcula con la MISMA cuenta que el escritor al confirmar (`costosDeLaEntrada`): lo que pasa la revisión
+  // no truena al confirmar con un 500 que revierte la entrada.
+  it('🔴 300,500.001 g por $300,500 en un insumo en toneladas se frena: al confirmar el costo de compra sería $1,000,000 la tonelada', async () => {
+    const enToneladas = { ...enKilos, unit: 'TON' }
+    conRenglon({ cantidad: dec(300500.001), purchaseUnit: 'GRAM', claveUnidad: 'GRM', rawMaterial: enToneladas }, 30050000)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/El costo de "Harina" excede la precisión del inventario/)
+  })
+
+  it('💰 1,000,000.4 g a $1 el gramo en kilos se frena: el movimiento valdría $1,000,000.40 y su columna llega a $999,999.9999', async () => {
+    conRenglon({ cantidad: dec(1000000.4), purchaseUnit: 'GRAM', claveUnidad: 'GRM', rawMaterial: enKilos }, 100000040)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/El costo de "Harina" excede la precisión del inventario/)
+  })
+
+  it('control: 999,999.9 g a $1 el gramo en kilos sí pasa la revisión', async () => {
+    conRenglon({ cantidad: dec(999999.9), purchaseUnit: 'GRAM', claveUnidad: 'GRM', rawMaterial: enKilos }, 99999990)
+    const p = await previewSupplierInvoiceInventory('venue', 'inv')
+    expect(p.lines[0]).toMatchObject({ baseQuantity: '1000', costAmount: '999999.9' })
+  })
+
+  it('🔴 dos conceptos de 600 g al mismo insumo con 999,000,000 mg: cada uno cabe, juntos desbordan el saldo y se frena (r4 #8)', async () => {
+    const enMiligramos = { ...enKilos, unit: 'MILLIGRAM', currentStock: dec(999000000) }
+    conRenglon({ cantidad: dec(600), purchaseUnit: 'GRAM', claveUnidad: 'GRM', rawMaterial: enMiligramos }, 60000)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).resolves.toBeDefined()
+
+    const inv: any = invoice()
+    const concepto = { ...inv.lines[0], cantidad: dec(600), purchaseUnit: 'GRAM', claveUnidad: 'GRM', rawMaterial: enMiligramos }
+    inv.lines = [
+      { ...concepto, id: 'line-1', importeCents: 60000, descuentoCents: 0 },
+      { ...concepto, id: 'line-2', importeCents: 60000, descuentoCents: 0 },
+    ]
+    Object.assign(inv, { subtotalCents: 120000, descuentoCents: 0, ivaCents: 0, totalCents: 120000 })
+    prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/"Harina" excede la precisión del inventario/)
   })
 })

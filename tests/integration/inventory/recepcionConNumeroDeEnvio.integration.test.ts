@@ -4,6 +4,9 @@
  * La tablet nueva manda `Idempotency-Key` en «Confirmar recepcion». Si la respuesta se pierde y vuelve a tocar, el SERVIDOR reconoce
  * el número y contesta «ya entró» sin sumar otra vez. Sin número todo queda idéntico a hoy. Los cruces se fuerzan contra Postgres
  * real con una transacción «estorbo» que toma el candado de la orden y se queda quieta.
+ *
+ * hz:b269897f:D1, dirección 1 (como `changeFromQuantity` de Shopify): cada renglón puede traer lo que vio quien capturó
+ * (`quantityReceivedBefore`). Un cruce contesta 409 sin escribir nada y SIN constancia: sólo se guarda lo que entró.
  */
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus, RawMaterialMovementType, Unit, UnitType } from '@prisma/client'
 
@@ -11,7 +14,9 @@ import prisma from '@/utils/prismaClient'
 import { receiveStock } from '@/services/mobile/purchase-order.mobile.service'
 import {
   applyItemReceiveStatusInTx,
+  receiveAllItems,
   receivePurchaseOrder,
+  updatePurchaseOrderItemStatus,
   updatePurchaseOrderStatusBasedOnItems,
 } from '@/services/dashboard/purchaseOrder.service'
 import { aTiempo, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
@@ -106,6 +111,7 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
   const constancias = (orgId: string) => prisma.idempotencyRequest.count({ where: { organizationId: orgId } })
   const desenlaceDe = async (orgId: string, llave: string) =>
     (await prisma.idempotencyRequest.findFirst({ where: { organizationId: orgId, idempotencyKey: llave } }))?.responseStatus ?? null
+  const lotes = (mpId: string) => prisma.stockBatch.count({ where: { rawMaterialId: mpId } })
 
   afterAll(async () => {
     if (venueIds.length > 0) {
@@ -190,7 +196,7 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await entradas(o.mpId)).toBe(1)
   })
 
-  it('🔴 un renglón que ya no es de la orden bajo el candado: 409 RECEIVE_ORDER_CHANGED, sin movimiento y con el rechazo guardado (r2 #1)', async () => {
+  it('🔴 un renglón que ya no es de la orden bajo el candado: 409 RECEIVE_ORDER_CHANGED, sin movimiento y sin constancia', async () => {
     const o = await orden('renglon-borrado')
     // El panel borra el renglón (y crea otro) con la orden bloqueada; la tablet ya había leído el renglón viejo.
     const e = estorbo(async tx => {
@@ -209,10 +215,10 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
     expect(await saldo(o.mpId)).toBe('0')
     expect(await entradas(o.mpId)).toBe(0)
-    expect(await constancias(o.orgId)).toBe(1)
+    expect(await constancias(o.orgId)).toBe(0)
   })
 
-  it('🔴 la tablet nunca baja lo recibido: si otra recepción ya subió el renglón en medio, contesta 409, no lo toca y guarda el rechazo (hz:b269897f:D1)', async () => {
+  it('🔴 la tablet nunca baja lo recibido: si otra recepción ya subió el renglón en medio, contesta 409 y no lo toca (hz:b269897f:D1)', async () => {
     const o = await orden('nunca-baja')
     // Otra recepción de 5 en curso, con la orden bloqueada; la tablet leyó «0 recibidos» y manda +2 (meta 2).
     const e = estorbo(async tx => {
@@ -241,7 +247,7 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
     expect(await recibido(o.renglon)).toBe('5')
     expect(await saldo(o.mpId)).toBe('5')
-    expect(await constancias(o.orgId)).toBe(1)
+    expect(await constancias(o.orgId)).toBe(0)
   })
 
   // hz:b269897f:D1 · Dos entregas del mismo renglón que se cruzan: la segunda ya no contesta «éxito» sin registrar nada (ni suma dos
@@ -275,15 +281,15 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await entradas(o.mpId)).toBe(1)
   })
 
-  it('🔴 dos entregas distintas del mismo renglón a la vez, cada una con su número: una entra y la otra contesta 409', async () => {
+  it('🔴 dos entregas distintas del mismo renglón a la vez, las dos con «vi 0» y su número: una entra y la otra contesta 409', async () => {
     const o = await orden('dos-a-la-vez')
     const e = estorbo(async tx => {
       await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
     })
     const pidEstorbo = await e.pid
     const resultados = Promise.allSettled([
-      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'almacen-a', 'envio-a'),
-      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'almacen-b', 'envio-b'),
+      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1, quantityReceivedBefore: 0 }], 'almacen-a', 'envio-a'),
+      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1, quantityReceivedBefore: 0 }], 'almacen-b', 'envio-b'),
     ])
     try {
       const primero = await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })
@@ -303,11 +309,12 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await recibido(o.renglon)).toBe('1')
     expect(await saldo(o.mpId)).toBe('1')
     expect(await entradas(o.mpId)).toBe(1)
-    // Una que entró y otra rechazada, cada una con su número (r2 #1).
-    expect(await constancias(o.orgId)).toBe(2)
+    expect(await lotes(o.mpId)).toBe(1)
+    // Sólo la que entró deja constancia.
+    expect(await constancias(o.orgId)).toBe(1)
 
-    // Al reabrir, la segunda entrega entra con un número nuevo.
-    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'almacen-b', 'envio-b2')
+    // Al reabrir, la segunda entrega ve «Ya recibidos 1» y entra con un número nuevo.
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1, quantityReceivedBefore: 1 }], 'almacen-b', 'envio-b2')
     expect(await saldo(o.mpId)).toBe('2')
   })
 
@@ -337,8 +344,7 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
 
     expect(await error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
     expect(await recibido(o.renglon)).toBe('10')
-    // El rechazo queda guardado con su número (r2 #1, dirección A).
-    expect(await constancias(o.orgId)).toBe(1)
+    expect(await constancias(o.orgId)).toBe(0)
   })
 
   it('🔴 el POST `/receive` también: si otra recepción movió el renglón en medio, 409 «La orden cambió» sin sumar (Codex r1 #2)', async () => {
@@ -409,57 +415,12 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await entradas(o.mpId)).toBe(1)
   })
 
-  // hz:b269897f:D1 · Codex r2 #1, dirección A (como Stripe): el 409 «La orden cambió» de un envío con número se guarda con su número.
-  // Sin eso el panel soltaba K1, ALMACÉN guardaba otra vez con K2 y una copia de K1 que seguía en la red entraba después: el mismo kilo
-  // dos veces.
-  it('🔴 la tablet: una copia atrasada de un envío ya rechazado contesta el mismo 409 y no entra; el número nuevo entra una vez (r2 #1)', async () => {
+  // hz:b269897f:D1 · Codex r2 #1 con la dirección 1: el panel soltaba K1 tras el 409, ALMACÉN guardaba otra vez con K2 y una copia de K1
+  // que seguía en la red entraba después: el mismo kilo dos veces. Ahora K1 lleva «vi 0» y su copia atrasada vuelve a chocar sola con la
+  // orden de hoy, sin que el SERVIDOR guarde nada del rechazo.
+  it('🔴 la tablet: una copia atrasada de K1 («vi 0») después de K2 contesta 409, sin escribir ni guardar constancia', async () => {
     const o = await orden('copia-atrasada')
-    // ALMACÉN A recibe 2 con la orden bloqueada; K1 de ALMACÉN B (+1) leyó «0 recibidos» y espera.
-    const e = estorbo(async tx => {
-      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
-      await applyItemReceiveStatusInTx(
-        tx,
-        o.venueId,
-        o.poId,
-        o.renglon,
-        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 2 },
-        undefined,
-        [],
-      )
-    })
-    const pidEstorbo = await e.pid
-    const k1 = errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'almacen-b', 'k1'))
-    try {
-      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })).not.toBeNull()
-    } finally {
-      e.soltar()
-    }
-    await e.fin
-    expect(await k1).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
-    // El rechazo quedó en la base: la transacción se confirmó con la constancia y el 409 salió después, no con un rollback.
-    expect(await desenlaceDe(o.orgId, 'k1')).toBe(409)
-
-    // El panel suelta K1 y ALMACÉN B vuelve a guardar con K2: entra.
-    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'almacen-b', 'k2')
-    expect(await recibido(o.renglon)).toBe('3')
-
-    // Llega la copia atrasada de K1: el mismo 409, sin lote ni movimiento.
-    expect(await errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'almacen-b', 'k1'))).toMatchObject({
-      statusCode: 409,
-      code: 'RECEIVE_ORDER_CHANGED',
-    })
-    // K1 con otra cantidad sigue siendo «otro envío con el mismo número».
-    expect(await errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'almacen-b', 'k1'))).toMatchObject({
-      statusCode: 409,
-      code: 'RECEIVE_KEY_REUSED',
-    })
-    expect(await recibido(o.renglon)).toBe('3')
-    expect(await saldo(o.mpId)).toBe('3')
-    expect(await entradas(o.mpId)).toBe(2)
-  })
-
-  it('🔴 el POST `/receive` también guarda su 409 con el número, y la copia atrasada no entra ni por el POST ni por la tablet (r2 #1)', async () => {
-    const o = await orden('copia-atrasada-post')
+    // ALMACÉN A recibe 2 con la orden bloqueada; K1 de ALMACÉN B (+1, «vi 0») espera.
     const e = estorbo(async tx => {
       await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
       await applyItemReceiveStatusInTx(
@@ -474,10 +435,65 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     })
     const pidEstorbo = await e.pid
     const enviarK1 = () =>
+      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1, quantityReceivedBefore: 0 }], 'almacen-b', 'k1')
+    const k1 = errorDe(enviarK1())
+    try {
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })).not.toBeNull()
+    } finally {
+      e.soltar()
+    }
+    await e.fin
+    expect(await k1).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    expect(await desenlaceDe(o.orgId, 'k1')).toBeNull()
+
+    // El panel suelta K1; ALMACÉN B reabre, ve «Ya recibidos 2» y guarda con K2: entra.
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1, quantityReceivedBefore: 2 }], 'almacen-b', 'k2')
+    expect(await recibido(o.renglon)).toBe('3')
+
+    // Llega la copia atrasada de K1: el mismo 409, sin lote, sin movimiento y sin constancia nueva.
+    expect(await errorDe(enviarK1())).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    expect(await recibido(o.renglon)).toBe('3')
+    expect(await saldo(o.mpId)).toBe('3')
+    expect(await entradas(o.mpId)).toBe(2)
+    expect(await lotes(o.mpId)).toBe(2)
+    expect(await constancias(o.orgId)).toBe(1)
+    expect(await desenlaceDe(o.orgId, 'k1')).toBeNull()
+  })
+
+  it('🔴 el reintento de un K1 que SÍ entró contesta «ya entró» aunque su «vi» ya no coincida con la orden', async () => {
+    const o = await orden('reintento-que-entro')
+    const enviarK1 = () =>
+      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2, quantityReceivedBefore: 0 }], 'staff-1', 'k1')
+
+    await enviarK1()
+    const reintento = await enviarK1()
+
+    expect(reintento).toHaveProperty('recepcionYaRegistrada', true)
+    expect(await recibido(o.renglon)).toBe('2')
+    expect(await entradas(o.mpId)).toBe(1)
+  })
+
+  it('🔴 el POST `/receive`: la copia atrasada de K1 («vi 0») no entra ni por el POST ni por la tablet, y no deja constancia', async () => {
+    const o = await orden('copia-atrasada-post')
+    const e = estorbo(async tx => {
+      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
+      await applyItemReceiveStatusInTx(
+        tx,
+        o.venueId,
+        o.poId,
+        o.renglon,
+        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 2 },
+        undefined,
+        [],
+      )
+    })
+    const pidEstorbo = await e.pid
+    const fecha = new Date().toISOString()
+    const enviarK1 = () =>
       receivePurchaseOrder(
         o.venueId,
         o.poId,
-        { receivedDate: new Date().toISOString(), items: [{ purchaseOrderItemId: o.renglon, quantityReceived: 1 }] },
+        { receivedDate: fecha, items: [{ purchaseOrderItemId: o.renglon, quantityReceived: 1, quantityReceivedBefore: 0 }] },
         undefined,
         'k1',
       )
@@ -489,26 +505,28 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     }
     await e.fin
     expect(await k1).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
-    expect(await desenlaceDe(o.orgId, 'k1')).toBe(409)
+    expect(await desenlaceDe(o.orgId, 'k1')).toBeNull()
 
     await receivePurchaseOrder(
       o.venueId,
       o.poId,
-      { receivedDate: new Date().toISOString(), items: [{ purchaseOrderItemId: o.renglon, quantityReceived: 1 }] },
+      { receivedDate: fecha, items: [{ purchaseOrderItemId: o.renglon, quantityReceived: 1, quantityReceivedBefore: 2 }] },
       undefined,
       'k2',
     )
     expect(await errorDe(enviarK1())).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
-    expect(await errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'almacen-b', 'k1'))).toMatchObject({
-      statusCode: 409,
-      code: 'RECEIVE_ORDER_CHANGED',
-    })
+    expect(
+      await errorDe(
+        receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1, quantityReceivedBefore: 0 }], 'almacen-b', 'k1'),
+      ),
+    ).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
     expect(await recibido(o.renglon)).toBe('3')
     expect(await saldo(o.mpId)).toBe('3')
     expect(await entradas(o.mpId)).toBe(2)
+    expect(await constancias(o.orgId)).toBe(1)
   })
 
-  it('🔴 dos copias de K1 a la vez detrás de otra recepción: las dos contestan 409 y queda UNA constancia (r2 #1)', async () => {
+  it('🔴 dos copias de K1 a la vez detrás de otra recepción: las dos contestan 409 y no queda constancia', async () => {
     const o = await orden('dos-copias-k1')
     const e = estorbo(async tx => {
       await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
@@ -524,8 +542,8 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     })
     const pidEstorbo = await e.pid
     const copias = Promise.allSettled([
-      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'almacen-b', 'k1'),
-      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'almacen-b', 'k1'),
+      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1, quantityReceivedBefore: 0 }], 'almacen-b', 'k1'),
+      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1, quantityReceivedBefore: 0 }], 'almacen-b', 'k1'),
     ])
     try {
       const primero = await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })
@@ -541,9 +559,87 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
 
     expect(r.map(x => x.status)).toEqual(['rejected', 'rejected'])
     r.forEach(x => expect((x as PromiseRejectedResult).reason).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' }))
-    expect(await constancias(o.orgId)).toBe(1)
+    expect(await constancias(o.orgId)).toBe(0)
     expect(await recibido(o.renglon)).toBe('2')
     expect(await entradas(o.mpId)).toBe(1)
+  })
+
+  it('🔴 dos entregas seguidas con «vi 0»: la segunda contesta 409 y queda un solo lote y un solo movimiento', async () => {
+    const o = await orden('dos-vi-cero')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 3, quantityReceivedBefore: 0 }], 'almacen-a')
+    const segunda = await errorDe(
+      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 3, quantityReceivedBefore: 0 }], 'almacen-b'),
+    )
+
+    expect(segunda).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    expect(await recibido(o.renglon)).toBe('3')
+    expect(await lotes(o.mpId)).toBe(1)
+    expect(await entradas(o.mpId)).toBe(1)
+  })
+
+  it('🔴 el POST con «vi 0» sobre una orden que otra recepción ya completó: 409 «La orden cambió», no el 400 del estado', async () => {
+    const o = await orden('post-orden-completa')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 10 }], 'almacen-a')
+    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })).status).toBe(PurchaseOrderStatus.RECEIVED)
+
+    const error = await errorDe(
+      receivePurchaseOrder(o.venueId, o.poId, {
+        receivedDate: new Date().toISOString(),
+        items: [{ purchaseOrderItemId: o.renglon, quantityReceived: 2, quantityReceivedBefore: 0 }],
+      }),
+    )
+
+    expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    expect(await recibido(o.renglon)).toBe('10')
+    expect(await entradas(o.mpId)).toBe(1)
+  })
+
+  it('🔴 el PUT «Dañado» con «vi 0» después de otra entrega: 409 y no revierte lo que entró', async () => {
+    const o = await orden('put-danado-vi-cero')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 5 }], 'almacen-a')
+
+    const error = await errorDe(
+      updatePurchaseOrderItemStatus(o.venueId, o.poId, o.renglon, {
+        receiveStatus: PurchaseOrderItemStatus.DAMAGED,
+        quantityReceivedBefore: 0,
+      }),
+    )
+
+    expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    expect(await recibido(o.renglon)).toBe('5')
+    expect(await saldo(o.mpId)).toBe('5')
+    expect(await entradas(o.mpId)).toBe(1)
+  })
+
+  it('🔴 «Recibir todo» en una orden reabierta no cambia el sello de quien recibió primero (r4 #10)', async () => {
+    const o = await orden('recibir-todo-reabierta')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 4 }], 'gerente-a')
+    const antes = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })
+    expect(antes.receivedBy).toBe('gerente-a')
+    // Alguien la regresa a «Enviada» (reabrir) y otro toca «Recibir todo».
+    await prisma.purchaseOrder.update({ where: { id: o.poId }, data: { status: PurchaseOrderStatus.SHIPPED } })
+
+    await receiveAllItems(o.venueId, o.poId, {}, 'gerente-b')
+
+    const despues = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })
+    expect(despues.status).toBe(PurchaseOrderStatus.RECEIVED)
+    expect(despues.receivedBy).toBe('gerente-a')
+    expect(despues.receivedDate).toEqual(antes.receivedDate)
+    expect(await recibido(o.renglon)).toBe('10')
+  })
+
+  it('🔴 la primera entrega con mercancía reemplaza un sello que no respaldaba nada (r4 #10)', async () => {
+    const o = await orden('sello-sin-mercancia')
+    await prisma.purchaseOrder.update({
+      where: { id: o.poId },
+      data: { receivedBy: 'quien-no-recibio', receivedDate: new Date('2026-08-01T12:00:00.000Z') },
+    })
+
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2, quantityReceivedBefore: 0 }], 'gerente-a')
+
+    const orden2 = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })
+    expect(orden2.receivedBy).toBe('gerente-a')
+    expect(orden2.receivedDate!.getTime()).toBeGreaterThan(new Date('2026-08-01T12:00:00.000Z').getTime())
   })
 
   it('💰 una entrega de 1.5 kg: el lote, el movimiento y el saldo llevan el mismo número (hz:b269897f:D1, condición de D41)', async () => {

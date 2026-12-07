@@ -12,7 +12,7 @@
 import { PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
-import { recalculatePurchaseOrderStatus } from '@/services/dashboard/purchaseOrder.service'
+import { recalculatePurchaseOrderStatus, updatePurchaseOrderStatusBasedOnItems } from '@/services/dashboard/purchaseOrder.service'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -176,5 +176,42 @@ describe('al cerrar la recepción se sella quién recibió', () => {
     await recalculatePurchaseOrderStatus(VENUE, PO, STAFF)
 
     expect(mockedPrisma.purchaseOrder.update).not.toHaveBeenCalled()
+  })
+})
+
+// hz:b269897f:D1 (r4 #10): el sello lo pone la PRIMERA entrega con mercancía. Quien llama dice si ya había mercancía antes de
+// escribir (lo leyó con la orden bloqueada); si no había, la entrega de ahora reemplaza un sello que no respaldaba nada.
+describe('el sello «Recibió» lo pone la primera entrega con mercancía', () => {
+  const tx = () => ({ purchaseOrder: mockedPrisma.purchaseOrder }) as any
+  const viejo = new Date('2026-08-01T12:00:00.000Z')
+
+  it('🔴 si antes no había entrado nada, la entrega con mercancía reemplaza el sello que hubiera', async () => {
+    mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(orden({ receivedBy: 'staff-sin-mercancia', receivedDate: viejo }))
+
+    await updatePurchaseOrderStatusBasedOnItems(PO, STAFF, tx(), false)
+
+    expect(datosEscritos()).toMatchObject({ receivedBy: STAFF })
+    expect(datosEscritos().receivedDate).toBeInstanceOf(Date)
+    expect(datosEscritos().receivedDate.getTime()).not.toBe(viejo.getTime())
+  })
+
+  it('si ya había mercancía, no toca el sello de quien recibió primero', async () => {
+    mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(
+      orden({ status: PurchaseOrderStatus.PARTIAL, receivedBy: 'staff-que-recibio-primero', receivedDate: viejo }),
+    )
+
+    await updatePurchaseOrderStatusBasedOnItems(PO, STAFF, tx(), true)
+
+    expect(datosEscritos()).not.toHaveProperty('receivedBy')
+  })
+
+  it('si no entra mercancía, no sella aunque antes no hubiera', async () => {
+    mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(
+      orden({ items: [renglon(PurchaseOrderItemStatus.DAMAGED, 0), renglon(PurchaseOrderItemStatus.PENDING, 0)] }),
+    )
+
+    await updatePurchaseOrderStatusBasedOnItems(PO, STAFF, tx(), false)
+
+    expect(datosEscritos()).not.toHaveProperty('receivedBy')
   })
 })

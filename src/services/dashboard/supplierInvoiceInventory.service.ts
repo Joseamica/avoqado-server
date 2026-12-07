@@ -6,6 +6,7 @@ import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { applyItemReceiveStatusInTx } from './purchaseOrder.service'
+import { costosDeLaEntrada } from './fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from './costRecalculationTrigger.service'
 import { invoicePurchaseUnit } from './invoicePurchaseUnit'
 import { logAction, type LogActionParams } from './activity-log.service'
@@ -95,6 +96,9 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
   let sumAmount = 0,
     sumDiscount = 0,
     sumIeps = 0
+  // El saldo de cada insumo con lo que ya sumaron los conceptos anteriores de esta factura (r4 #8): dos conceptos del mismo insumo
+  // caben cada uno y juntos pueden desbordar la columna del saldo.
+  const saldoAlEntrar = new Map<string, Decimal>()
   const lines = invoice.lines.map(line => {
     const target = line.rawMaterial ?? line.product
     if (!target || !!line.rawMaterialId === !!line.productId)
@@ -155,10 +159,30 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     const baseUnitCost = unitPrice.mul(quantity).div(baseQuantity).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
     if (unitPrice.gt('999999.9999') || baseUnitCost.gt('999999.9999') || (costAmount.gt(0) && baseUnitCost.eq(0)))
       throw new BadRequestError(`El costo de "${target.name}" excede la precisión del inventario. Revisa su unidad base.`)
-    // Al confirmar, el costo del insumo sale de la conversión SIN redondear (hz:b269897f:D1, Codex r2 #3): 0.5 g a $600 son $1,200,000
-    // el kilo aunque la revisión vea 0.001 kg. Se frena aquí, como antes de redondear, y no al confirmar.
-    if (costAmount.div(convertida).gt(COSTO_POR_UNIDAD_MAXIMO))
-      throw new BadRequestError(`El costo de "${target.name}" excede la precisión del inventario. Revisa su unidad base.`)
+    // Los costos que escribirá la recepción al confirmar, con la MISMA cuenta del escritor (`costosDeLaEntrada`, hz:b269897f:D1,
+    // r3 #6 y #7) y redondeados como sus columnas: el del lote y el de compra a 8 decimales, el del movimiento a 4. Lo que pasa aquí
+    // no truena al confirmar (0.5 g a $600 serían $1,200,000 el kilo; 1,000,000.4 g a $1 el gramo, un movimiento de $1,000,000.40).
+    if (line.rawMaterial) {
+      const entra = costosDeLaEntrada(
+        { unit, unitPrice, presentationFactor: factor },
+        baseUnit,
+        factor ? baseQuantity.div(factor) : quantity,
+        baseQuantity,
+      )
+      if (
+        [entra.costoDelLote, entra.costoDeCompra ?? 0].some(c =>
+          new Decimal(c).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).gt(COSTO_POR_UNIDAD_MAXIMO),
+        ) ||
+        entra.costImpact.toDecimalPlaces(4).gt('999999.9999')
+      )
+        throw new BadRequestError(`El costo de "${target.name}" excede la precisión del inventario. Revisa su unidad base.`)
+      const saldo = (saldoAlEntrar.get(line.rawMaterial.id) ?? new Decimal(line.rawMaterial.currentStock)).add(baseQuantity)
+      saldoAlEntrar.set(line.rawMaterial.id, saldo)
+      if (saldo.gt('999999999.999'))
+        throw new BadRequestError(
+          `La cantidad convertida de "${target.name}" excede la precisión del inventario. Usa una unidad base adecuada.`,
+        )
+    }
     if (
       invoice.purchaseOrder &&
       (!orderItem ||

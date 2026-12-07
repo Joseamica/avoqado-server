@@ -697,7 +697,11 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
     // Codex r4 #1: la lectura de ANTES del candado veía el lote de 5 retenido (no cuenta); una liberación confirmada en medio lo
     // volvió activo. Con el insumo ya bloqueado, la relectura lo ve y la recepción sólo mete lo que falta.
     const conLoteRetenidoQueSeLibera = () => {
-      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValueOnce(recibido5(BatchStatus.QUARANTINED)).mockResolvedValue(recibido5())
+      // La primera lectura del PUT es «¿ya había entrado mercancía?» (hz:b269897f:D1); luego el renglón y su relectura.
+      mockedPrisma.purchaseOrderItem.findFirst
+        .mockResolvedValueOnce({ id: ITEM_ID })
+        .mockResolvedValueOnce(recibido5(BatchStatus.QUARANTINED))
+        .mockResolvedValue(recibido5())
     }
 
     it('r4 #1 · AMPLIAR a 8 mientras se libera el lote de 5 del renglón mete 3, no 8 (relee los lotes con el insumo bloqueado)', async () => {
@@ -712,7 +716,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(mockedPrisma.stockBatch.create).toHaveBeenCalledTimes(1)
       // El insumo se bloquea antes de la relectura (orden de una entrada) y los lotes viejos no se apartan.
       const candadoDelInsumo = mockedPrisma.$queryRaw.mock.invocationCallOrder[consultas().findIndex(t => t.includes('"RawMaterial"'))]
-      expect(candadoDelInsumo).toBeLessThan(mockedPrisma.purchaseOrderItem.findFirst.mock.invocationCallOrder[1])
+      expect(candadoDelInsumo).toBeLessThan(mockedPrisma.purchaseOrderItem.findFirst.mock.invocationCallOrder[2])
       expect(apartoLotesDelRenglon()).toBe(false)
     })
 
@@ -1068,6 +1072,73 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any)
 
       expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data).toEqual({ currentStock: { increment: expect.any(Decimal) } })
+    })
+  })
+
+  // hz:b269897f:D1, dirección 1: el PUT del renglón trae lo que vio quien capturó y se compara con el renglón bloqueado.
+  describe('lo que vio quien capturó (quantityReceivedBefore)', () => {
+    const recibido5 = () =>
+      makeItem({
+        quantityReceived: new Decimal(5),
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        batches: [
+          {
+            id: 'b1',
+            initialQuantity: new Decimal(5),
+            remainingQuantity: new Decimal(5),
+            status: BatchStatus.ACTIVE,
+            unit: 'KILOGRAM',
+            depletedAt: null,
+          },
+        ],
+      })
+
+    it('🔴 «Dañado» con «vi 0» después de que otra entrega metió 5: 409 «La orden cambió» y no revierte nada', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido5())
+
+      const error = await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.DAMAGED,
+        quantityReceivedBefore: 0,
+      } as any).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.purchaseOrderItem.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.stockBatch.update).not.toHaveBeenCalled()
+    })
+
+    it('con lo que vio igual al renglón bloqueado, sigue como hoy', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(makeItem())
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 4,
+        quantityReceivedBefore: 0,
+      } as any)
+
+      expect(mockedPrisma.stockBatch.create).toHaveBeenCalledTimes(1)
+    })
+
+    it('🔴 el sello «Recibió»: sin mercancía antes, la primera entrega reemplaza el sello que hubiera', async () => {
+      // La primera lectura es «¿ya había entrado mercancía?» (no); luego el renglón.
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValueOnce(null).mockResolvedValue(makeItem())
+      mockedPrisma.purchaseOrder.findUnique.mockResolvedValue({
+        id: PO_ID,
+        status: 'CONFIRMED',
+        receivedBy: 'staff-sin-mercancia',
+        receivedDate: new Date('2026-08-01T12:00:00.000Z'),
+        items: [{ receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityOrdered: new Decimal(10), quantityReceived: new Decimal(4) }],
+      })
+
+      await updatePurchaseOrderItemStatus(
+        VENUE_ID,
+        PO_ID,
+        ITEM_ID,
+        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 4 } as any,
+        'staff-1',
+      )
+
+      expect(mockedPrisma.purchaseOrder.update.mock.calls.at(-1)[0].data).toMatchObject({ receivedBy: 'staff-1' })
     })
   })
 

@@ -6,7 +6,7 @@
 
 import { NextFunction, Request, Response } from 'express'
 import * as poService from '../../services/mobile/purchase-order.mobile.service'
-import { numeroDeEnvioValido } from '../../services/shared/llaveDeLaRecepcion'
+import { loQueVioEsValido, MENSAJE_LO_QUE_VIO, numeroDeEnvioValido } from '../../services/shared/llaveDeLaRecepcion'
 
 /**
  * List purchase orders
@@ -173,9 +173,14 @@ export const receiveStock = async (req: Request, res: Response, next: NextFuncti
     // Map Android field name `purchaseOrderItemId` → service field `itemId`.
     // Prefer `purchaseOrderItemId` if both are provided (matches the mobile
     // contract); fall back to `itemId` for legacy clients.
+    // Lo que vio quien capturó (hz:b269897f:D1, dirección 1): opcional; `null` o ausente = como hoy, otro valor no se adivina.
+    if (items.some((item: any) => item?.quantityReceivedBefore != null && !loQueVioEsValido(item.quantityReceivedBefore))) {
+      return res.status(400).json({ success: false, message: MENSAJE_LO_QUE_VIO })
+    }
     const mappedItems = items.map((item: any) => ({
       itemId: item.purchaseOrderItemId || item.itemId,
       receivedQuantity: Number(item.receivedQuantity) || 0,
+      quantityReceivedBefore: item.quantityReceivedBefore ?? undefined,
     }))
 
     // Número de envío de la tablet nueva (hz:a66e7173:D1, 2a): opcional; sin él, todo como hoy.

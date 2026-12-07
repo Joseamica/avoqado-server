@@ -1,5 +1,5 @@
 import { createHash } from 'crypto'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { ConflictError } from '../../errors/AppError'
 
 /**
@@ -7,9 +7,10 @@ import { ConflictError } from '../../errors/AppError'
  * `llaveDelDescuentoDeMesa.ts`: la constancia vive en `IdempotencyRequest` (sin migración), se busca con la orden bloqueada y se
  * escribe en la MISMA transacción que la recepción. Con su propio `endpoint` y actor para que nunca se cruce con otras llaves.
  * El POST `/purchase-orders/:id/receive` del panel (API y asistente) usa la misma constancia (hz:b269897f:D1): la misma entrega
- * con la misma llave entra una sola vez, venga por donde venga. Y un envío rechazado con «La orden cambió» queda guardado como
- * rechazado (409), como Stripe guarda la respuesta de la llave también cuando es un error: una copia atrasada de ese número recibe
- * el mismo 409 y no entra (Codex r2 #1). Lo que se rechaza antes de ejecutar (validación) no se guarda.
+ * con la misma llave entra una sola vez, venga por donde venga. Sólo se guarda lo que ENTRÓ: un cruce («La orden cambió») no deja
+ * constancia, porque el envío trae por renglón lo que vio (`quantityReceivedBefore`) y una copia atrasada vuelve a chocar sola con
+ * la orden de hoy (dirección 1, como `changeFromQuantity` de Shopify). La firma NO lleva ese «vi»: el cliente lo repite igual con la
+ * misma llave y un SERVIDOR anterior reconoce el mismo cuerpo (r4 #4).
  */
 const VIGENCIA_MS = 365 * 24 * 60 * 60 * 1000
 const ACTOR = 'pos-recepcion'
@@ -31,6 +32,16 @@ export function firmaDeLaRecepcion(items: Array<{ itemId: string; receivedQuanti
   )
 }
 
+/**
+ * Lo que vio quien capturó (`quantityReceivedBefore`, dirección 1 de hz:b269897f:D1): el «Ya recibidos» del renglón al capturar. Un
+ * número ≥ 0 con a lo más 3 decimales EXACTOS (los de la columna), contados con Decimal. `null` o ausente = sin dato (se revisa antes).
+ */
+export function loQueVioEsValido(vio: unknown): vio is number {
+  return typeof vio === 'number' && Number.isFinite(vio) && vio >= 0 && new Prisma.Decimal(vio).decimalPlaces() <= 3
+}
+
+export const MENSAJE_LO_QUE_VIO = 'Lo recibido que viste no es válido'
+
 /** «La orden cambió»: otra recepción movió un renglón desde que este envío leyó la orden (hz:b269897f:D1). */
 export const ordenCambio = () => new ConflictError('La orden cambió. Vuelve a abrirla.', 'RECEIVE_ORDER_CHANGED')
 
@@ -38,10 +49,7 @@ async function organizacion(tx: Prisma.TransactionClient, venueId: string) {
   return (await tx.venue.findUnique({ where: { id: venueId }, select: { organizationId: true } }))?.organizationId ?? null
 }
 
-/**
- * true si ese envío ya entró. Misma llave con otra firma ⇒ 409 `RECEIVE_KEY_REUSED`; misma firma de un envío ya rechazado ⇒ el mismo
- * 409 `RECEIVE_ORDER_CHANGED`. Una constancia vencida se borra.
- */
+/** true si ese envío ya entró. Misma llave con otra firma ⇒ 409 `RECEIVE_KEY_REUSED`. Una constancia vencida se borra. */
 export async function recepcionYaHechaEnTx(
   tx: Prisma.TransactionClient,
   venueId: string,
@@ -69,19 +77,11 @@ export async function recepcionYaHechaEnTx(
   if (previa.requestHash !== hash(firma)) {
     throw new ConflictError('Ese envío ya había entrado con otras cantidades. Revisa «Ya recibidos».', 'RECEIVE_KEY_REUSED')
   }
-  if (previa.responseStatus === 409) throw ordenCambio()
   return true
 }
 
-/** Guarda el desenlace del envío con su número: entró (200) o «La orden cambió» (409, `rechazada`). */
-export async function anotarRecepcionEnTx(
-  tx: Prisma.TransactionClient,
-  venueId: string,
-  poId: string,
-  llave: string,
-  firma: string,
-  rechazada = false,
-) {
+/** Guarda con su número que el envío entró, en la misma transacción que la recepción. */
+export async function anotarRecepcionEnTx(tx: Prisma.TransactionClient, venueId: string, poId: string, llave: string, firma: string) {
   const organizationId = await organizacion(tx, venueId)
   if (!organizationId) return
   await tx.idempotencyRequest.create({
@@ -91,8 +91,8 @@ export async function anotarRecepcionEnTx(
       endpoint: endpoint(poId),
       idempotencyKey: llave,
       requestHash: hash(firma),
-      responseStatus: rechazada ? 409 : 200,
-      responseBody: rechazada ? { code: 'RECEIVE_ORDER_CHANGED' } : {},
+      responseStatus: 200,
+      responseBody: {},
       expiresAt: new Date(Date.now() + VIGENCIA_MS),
     },
   })
