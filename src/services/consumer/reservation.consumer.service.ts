@@ -485,6 +485,7 @@ export async function createDepositCheckoutForConsumer(consumerId: string, venue
       depositStatus: true,
       depositExpiresAt: true,
       checkoutSessionId: true,
+      cobroAceptado: true,
     },
   })
 
@@ -503,9 +504,11 @@ export async function createDepositCheckoutForConsumer(consumerId: string, venue
   if (['REFUNDED', 'FORFEITED', 'DISPUTED'].includes(reservation.depositStatus ?? '')) {
     throw new BadRequestError('El deposito de esta reserva no se puede pagar desde la app')
   }
-  // hz:cf6cbc51:D1 (compatibilidad r3 #2): una cita que se paga en el local guarda su saldo en `depositAmount` para recepción,
-  // pero no tiene anticipo en línea. Sólo un anticipo pendiente o vencido se paga desde la app.
-  if (reservation.depositStatus !== 'PENDING' && reservation.depositStatus !== 'EXPIRED') {
+  // hz:cf6cbc51:D1 (compatibilidad r3 #2): una cita de la página con saldo para el local (`cobroAceptado` sin anticipo en línea)
+  // guarda TODO lo que se paga al llegar en `depositAmount`, también servicios que nunca se cobran en línea. La app vieja lo
+  // cobraría completo. Una reserva sin `cobroAceptado` (antes de D1, o de la propia app) sigue como siempre: si el negocio
+  // conecta pagos después, se puede pagar (D20 0b).
+  if (reservation.depositStatus == null && reservation.cobroAceptado != null) {
     throw new BadRequestError('Esta reserva se paga en el negocio, no desde la app')
   }
 
