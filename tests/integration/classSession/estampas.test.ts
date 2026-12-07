@@ -134,7 +134,8 @@ describe('estampas al crear y editar (spec fase 3 §7.2)', () => {
 })
 
 describe('cancelar (spec fase 3 §7.2)', () => {
-  it('estampa cancelledAt, su ActivityLog lleva a quien canceló, y una segunda cancelación es 409 sin pisar el instante', async () => {
+  // Codex r8 A#8 (hz:ea4f509b:D2): una segunda cancelación contesta la clase ya cancelada (éxito idempotente), sin pisar el instante.
+  it('estampa cancelledAt, su ActivityLog lleva a quien canceló, y una segunda cancelación contesta lo mismo sin pisar el instante', async () => {
     const c = await nueva(m.ana)
     const antes = Date.now()
     const r = await cancelClassSession(m.venueId, c.id, m.owner)
@@ -145,7 +146,7 @@ describe('cancelar (spec fase 3 §7.2)', () => {
     const log = await prisma.activityLog.findFirstOrThrow({ where: { action: 'CLASS_SESSION_CANCELLED', entityId: c.id } })
     expect(log.staffId).toBe(m.owner)
     expect(log.data).toMatchObject({ cancelledAt: e.cancelledAt!.toISOString() })
-    await expect(cancelClassSession(m.venueId, c.id, m.owner)).rejects.toMatchObject({ statusCode: 409 })
+    await expect(cancelClassSession(m.venueId, c.id, m.owner)).resolves.toMatchObject({ status: 'CANCELLED' })
     expect((await estampas(c.id)).cancelledAt).toEqual(e.cancelledAt)
   })
 

@@ -1278,6 +1278,18 @@ describe('ClassSession Dashboard Service', () => {
       )
       expect(logActionMock).not.toHaveBeenCalled()
       expect(result.status).toBe('CANCELLED')
+      // hz:ea4f509b:D2 (Codex r12 #5): cada reserva cancelada suma al «Historial» el mismo evento que la cancelación de una sola.
+      const historial = prismaMock.$executeRaw.mock.calls.find(([t]: any[]) => (t as string[]).join('?').includes('"statusLog"'))
+      expect(historial).toBeDefined()
+      const [textosH, ...valoresH] = historial!
+      expect((textosH as string[]).join('?')).toMatch(/UPDATE "Reservation"[\s\S]*"statusLog"/)
+      expect(valoresH).toEqual(
+        expect.arrayContaining([
+          STAFF_ID,
+          'Sesión cancelada por el establecimiento',
+          expect.objectContaining({ values: ['res-a', 'res-b'] }),
+        ]),
+      )
     })
 
     // hz:ea4f509b:D2 (Codex r6 #3, de raíz): la devolución del depósito ya pagado se pide DENTRO de la transacción que cancela la clase.

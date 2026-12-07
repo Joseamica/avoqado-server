@@ -386,6 +386,14 @@ describe('D10, D13 y D14 · lo que regresa al cancelar un lugar en una clase (in
       expect((await reserva(llego.reservationId)).status).toBe('CHECKED_IN')
       const log = await prisma.activityLog.findFirstOrThrow({ where: { action: 'CLASS_SESSION_CANCELLED', entityId: ana.sessionId } })
       expect(log.data).toMatchObject({ creditsRefunded: 2 })
+      // hz:ea4f509b:D2 (Codex r12 #5): el «Historial» de cada asistente dice que se canceló, por quién y por qué, como al cancelar una.
+      for (const id of [ana.reservationId, eva.reservationId]) {
+        const historial = (await prisma.reservation.findUniqueOrThrow({ where: { id }, select: { statusLog: true } })).statusLog as any[]
+        expect(historial).toHaveLength(2)
+        expect(historial[1]).toMatchObject({ status: 'CANCELLED', by: staffId, reason: 'Sesión cancelada por el establecimiento' })
+      }
+      const historialDeQuienLlego = (await prisma.reservation.findUniqueOrThrow({ where: { id: llego.reservationId } })).statusLog as any[]
+      expect(historialDeQuienLlego.some(e => e.status === 'CANCELLED')).toBe(false)
     })
 
     it('🔴 también si la política del negocio dice «nunca»: canceló el negocio, no la clienta', async () => {
@@ -403,7 +411,8 @@ describe('D10, D13 y D14 · lo que regresa al cancelar un lugar en una clase (in
       const { sessionId, reservationId, balanceId } = await inscrita(48)
       await cancelClassSession(venueId!, sessionId, staffId!)
 
-      await expect(cancelClassSession(venueId!, sessionId, staffId!)).rejects.toMatchObject({ statusCode: 409 })
+      // Codex r8 A#8 (hz:ea4f509b:D2): la segunda contesta la clase ya cancelada, sin tocar nada.
+      await expect(cancelClassSession(venueId!, sessionId, staffId!)).resolves.toMatchObject({ status: 'CANCELLED' })
 
       expect(await saldo(balanceId)).toBe(5)
       expect(await devoluciones(reservationId)).toBe(1)

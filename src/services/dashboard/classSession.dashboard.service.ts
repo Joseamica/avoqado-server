@@ -680,6 +680,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
            FOR UPDATE`
 
       // Cancel all active reservations for this session
+      const motivo = 'Sesión cancelada por el establecimiento'
       const canceladas = await tx.reservation.updateManyAndReturn({
         where: {
           classSessionId: sessionId,
@@ -689,10 +690,20 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
           status: 'CANCELLED',
           cancelledAt: now,
           cancelledBy: 'SYSTEM',
-          cancellationReason: 'Sesión cancelada por el establecimiento',
+          cancellationReason: motivo,
         },
         select: { id: true, depositStatus: true },
       })
+      // hz:ea4f509b:D2 (Codex r12 #5): el «Historial» de cada asistente suma el mismo evento que la cancelación de una sola
+      // ({ status, at, by, reason }), en una sola sentencia y dentro de esta transacción.
+      if (canceladas.length > 0) {
+        await tx.$executeRaw`
+          UPDATE "Reservation"
+             SET "statusLog" = (CASE WHEN jsonb_typeof("statusLog") = 'array' THEN "statusLog" ELSE '[]'::jsonb END)
+                 || jsonb_build_array(jsonb_build_object('status', 'CANCELLED', 'at', ${now.toISOString()}::text,
+                                                         'by', ${actorStaffId ?? null}::text, 'reason', ${motivo}::text))
+           WHERE id IN (${Prisma.join(canceladas.map(r => r.id))})`
+      }
 
       // hz:ea4f509b:D2 (dirección A): la devolución del depósito ya pagado queda pedida con la cancelación (el negocio canceló: nunca
       // se retiene). La hace su único dueño: el intento de abajo y, si el proceso muere antes, el reintento de la conciliación.
