@@ -10,12 +10,13 @@
  *    depósito (la recuperación de un pago hecho a tiempo cuyo aviso llegó tarde);
  *  - una reserva cancelada por una persona se queda cancelada: el cobro se registra (el dinero sí entró) JUNTO con una alerta de
  *    dinero, en la misma transacción (si el proceso cae antes de devolver, la obligación no se pierde: Codex 0-r2 #2); después se
- *    devuelve sola, sin retención (`devolverCobroDeReservaCancelada`), y si quedó devuelta la alerta se marca resuelta.
+ *    devuelve sola, sin retención: la devolución queda pedida con el cobro y la hace su único dueño (`devolucionDelDeposito.ts`).
  *  - cualquier otro estado (ya llegó, no asistió…) no se mueve: sólo se registra el cobro.
  */
 import { Prisma, ReservationStatus } from '@prisma/client'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
+import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 
 export const CATEGORIA_COBRO_EN_CANCELADA = 'DEPOSIT_PAID_ON_CANCELLED_RESERVATION'
 
@@ -78,6 +79,9 @@ export async function registrarCobroDelDeposito(
   })
   if (confirmar) return 'CONFIRMADA'
   if (r.status !== 'CANCELLED') return 'COBRADA'
+  // La devolución queda pedida en la MISMA transacción que el cobro; la hace su único dueño (`devolucionDelDeposito.ts`). Sin el
+  // cobro de Stripe no hay qué devolver solo: la alerta queda abierta para una persona.
+  if (a.paymentIntentId) await tx.reservation.update({ where: { id: a.reservationId }, data: devolucionPedida() })
   await tx.moneyAnomaly.upsert({
     where: { stripeEventId_category: { stripeEventId: llaveDeLaAlerta(a.checkoutSessionId), category: CATEGORIA_COBRO_EN_CANCELADA } },
     create: {
@@ -119,8 +123,7 @@ const llaveDeLaAlerta = (checkoutSessionId: string) => `deposito:${checkoutSessi
  */
 export async function devolverCobroDeReservaCancelada(a: { reservationId: string; venueId: string; checkoutSessionId: string }) {
   try {
-    const { handleReservationDepositCancellation } = await import('@/services/dashboard/reservation.dashboard.service')
-    await handleReservationDepositCancellation(a.reservationId, a.venueId, { sinRetener: true })
+    await devolverDepositoPedido(a.reservationId, a.venueId)
     await resolverAlertaSiYaSeDevolvio(prisma, a)
   } catch (err) {
     logger.error('❌ [RESERVATION DEPOSIT] No se pudo devolver el depósito cobrado sobre una reserva cancelada', {

@@ -15755,6 +15755,9 @@ model Reservation {
   changedToReservationId String?      @unique
   changedTo              Reservation? @relation("ReservationClassChange", fields: [changedToReservationId], references: [id], onDelete: SetNull)
   changedFrom            Reservation? @relation("ReservationClassChange")
+  // hz:ea4f509b:D2 (dirección B, 7-dic): la llave del cambio de clase que creó ESTA reserva. La pantalla manda una por cambio y la
+  // repite sólo al reintentar; repetir con la misma llave es «listo» con esta reserva. null = sin cambio, o pantalla sin llave.
+  changeRequestKey       String?
 
   // Tarjeta de sellos, fase 3 (hz:ca384958:D4): la llegada espera su sello. La marca se pone en el MISMO CAS que marca la
   // llegada; el barrido de lealtad la decide y la cierra. Sin plazo ni intentos: el barrido es una cola de Postgres.
@@ -15767,6 +15770,7 @@ model Reservation {
   stampGeneration  Int       @default(0)
 
   @@unique([venueId, confirmationCode])
+  @@unique([venueId, changeRequestKey])
   @@index([venueId, status, startsAt])
   @@index([venueId, startsAt, endsAt])
   // Espejos de los dos índices de solapamiento, sobre el fin de BLOQUE. Sin

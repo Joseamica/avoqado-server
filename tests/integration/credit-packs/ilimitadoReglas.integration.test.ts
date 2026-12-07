@@ -595,8 +595,15 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(await saldo(compra.balanceId)).toBe(4)
       return { ...compra, vieja }
     }
-    const cambiar = (reservationId: string, newClassSessionId: string, rescheduledBy = staffId!) =>
-      rescheduleClassReservation({ venueId: venue!.id, reservationId, newClassSessionId, rescheduledBy, audiencia: 'PERSONAL' })
+    const cambiar = (reservationId: string, newClassSessionId: string, rescheduledBy = staffId!, llaveDelCambio?: string) =>
+      rescheduleClassReservation({
+        venueId: venue!.id,
+        reservationId,
+        newClassSessionId,
+        rescheduledBy,
+        audiencia: 'PERSONAL',
+        llaveDelCambio,
+      })
     const fila = (id: string) =>
       prisma.reservation.findUniqueOrThrow({
         where: { id },
@@ -637,20 +644,30 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(bitacora).toMatchObject({ staffId, data: expect.objectContaining({ fromReservationId: vieja.id, to: destino }) })
     })
 
-    it('🔴 repetir el mismo cambio devuelve la misma nueva: ni otra reserva ni otro canje', async () => {
+    // hz:ea4f509b:D2 (dirección B): el mismo cambio se reconoce por su llave.
+    it('🔴 repetir el mismo cambio (su llave) devuelve la misma nueva: ni otra reserva ni otro canje', async () => {
       const { balanceId, vieja } = await conPaqueteNormal(8)
       const destino = await clase(9)
-      const primera = await cambiar(vieja.id, destino)
+      const llave = `llave-${RUN}-repetir`
+      const primera = await cambiar(vieja.id, destino, staffId!, llave)
 
-      const otraVez = await cambiar(vieja.id, destino)
+      const otraVez = await cambiar(vieja.id, destino, staffId!, llave)
 
       expect(otraVez.id).toBe(primera.id)
       expect(await prisma.reservation.count({ where: { classSessionId: destino } })).toBe(1)
       expect(await saldo(balanceId)).toBe(4)
-      await expect(cambiar(vieja.id, await clase(10))).rejects.toMatchObject({
+      // Sin llave (pantalla ya publicada) o con otra, repetir es 409 con la de hoy, aunque sea a la misma clase.
+      for (const otra of [undefined, `llave-${RUN}-otra`]) {
+        await expect(cambiar(vieja.id, destino, staffId!, otra)).rejects.toMatchObject({
+          code: 'RESERVATION_CHANGED',
+          details: { reservationId: primera.id },
+        })
+      }
+      await expect(cambiar(vieja.id, await clase(10), staffId!, llave)).rejects.toMatchObject({
         code: 'RESERVATION_CHANGED',
         details: { reservationId: primera.id },
       })
+      expect(await prisma.reservation.count({ where: { classSessionId: destino } })).toBe(1)
     })
 
     it('🔴 la nueva sin cupo: no se cancela nada y el saldo queda igual', async () => {
@@ -724,10 +741,11 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       const destino = await clase(18)
       const liga = (secreto: string) => `${P}/venues/${venue!.slug}/reservations/${secreto}`
 
+      const llave = `llave-${RUN}-liga`
       const res = await request(app)
         .post(`${liga(vieja.cancelSecret)}/reschedule`)
         .set('cf-connecting-ip', visitante())
-        .send({ classSessionId: destino })
+        .send({ classSessionId: destino, changeKey: llave })
       expect(res.status).toBe(200)
       expect(res.body.cancelSecret).toBeTruthy()
       expect(res.body.cancelSecret).not.toBe(vieja.cancelSecret)
@@ -742,14 +760,16 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       const detalleNuevo = await request(app).get(liga(res.body.cancelSecret)).set('cf-connecting-ip', visitante())
       expect(detalleNuevo.body.changedFrom).toBeUndefined()
 
-      // La respuesta se perdió y la página repite con la liga vieja: la misma nueva, sin otra reserva.
+      // La respuesta se perdió y la página repite con la liga vieja y la MISMA llave: la misma nueva, sin otra reserva.
       const repetida = await request(app)
         .post(`${liga(vieja.cancelSecret)}/reschedule`)
         .set('cf-connecting-ip', visitante())
-        .send({ classSessionId: destino })
+        .send({ classSessionId: destino, changeKey: llave })
       expect(repetida.status).toBe(200)
       expect(repetida.body.confirmationCode).toBe(res.body.confirmationCode)
       expect(await prisma.reservation.count({ where: { classSessionId: destino } })).toBe(1)
+      // La llave no sale en la respuesta pública.
+      expect(repetida.body.changeRequestKey).toBeUndefined()
 
       // Otro cambio con la liga vieja: la página de ANTES (sin el código de la de hoy) recibe 409 con la de hoy y no cambia nada
       // (dirección del founder, 7-dic); la página que ya enseña la de hoy manda su código y cambia la VIGENTE: queda una cadena

@@ -1841,6 +1841,8 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
       specialRequests: reservation.specialRequests,
       depositAmount: reservation.depositAmount,
       depositStatus: reservation.depositStatus,
+      // hz:ea4f509b:D2 (campo nuevo, opcional): la devolución del depósito, para decir «Devolución en proceso» y no «Pago recibido».
+      refundStatus: reservation.refundStatus ?? null,
       // hz:cf6cbc51:D1 (campo nuevo, opcional): lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar.
       aPagarEnLaCita: classSessionId ? null : enLaCitaAceptado(reservation.cobroAceptado, reservation.status),
       cancellation: (() => {
@@ -1961,8 +1963,10 @@ export function computeCancelDecision(args: {
  * failure so callers stay flat.
  */
 /**
- * hz:ea4f509b:D2 (Codex r6 #5): una regla del negocio (plazo, estado) rechazó la reserva que se leyó. Si mientras tanto RECEPCIÓN la cambió
- * de clase o de estado, ese rechazo habla de la de antes: 409 con la de hoy para que la página relea.
+ * hz:ea4f509b:D2 (Codex r6 #5, r7): una regla del negocio (plazo, estado) rechazó la reserva que se leyó. Se relee una vez:
+ *  - si mientras tanto RECEPCIÓN la cambió a otra clase, el rechazo habla de la de antes: 409 con la de hoy para que la página relea;
+ *  - si ya quedó cancelada, no hay regla que pedir: sigue al servicio, que contesta lo que quedó (cancelar: «Cancelada», 200);
+ *  - cualquier otro cambio (confirmada, llegó…) deja el rechazo real.
  */
 async function siLaReglaRechaza(reservation: { id: string; venueId: string; status: string }, regla: () => void): Promise<void> {
   try {
@@ -1973,9 +1977,8 @@ async function siLaReglaRechaza(reservation: { id: string; venueId: string; stat
         where: { id: reservation.id, venueId: reservation.venueId },
         select: { status: true, changedToReservationId: true },
       }))().catch(() => null)
-    if (ahora && (ahora.changedToReservationId || ahora.status !== reservation.status)) {
-      throw await reservationService.reservaCambiada(reservation.venueId, reservation.id)
-    }
+    if (ahora?.changedToReservationId) throw await reservationService.reservaCambiada(reservation.venueId, reservation.id)
+    if (ahora?.status === 'CANCELLED') return
     throw rechazo
   }
 }
@@ -2126,6 +2129,7 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
         rescheduledBy: 'CUSTOMER',
         reason: req.body?.reason,
         startsAtEsperado: horaVista,
+        llaveDelCambio: typeof req.body?.changeKey === 'string' ? req.body.changeKey : undefined,
       })
       return res.json({
         confirmationCode: nueva.confirmationCode,
@@ -2185,12 +2189,20 @@ function computeCancellationPreview(args: {
  * POST /public/venues/:venueSlug/reservations/:cancelSecret/cancel
  */
 /** La respuesta de cancelar cuando la reserva ya estaba cancelada: la misma forma, sin clases devueltas en esta llamada. */
-function respuestaDeYaCancelada(r: { confirmationCode: string; status: string; cancelledAt: Date | null; depositStatus: string | null }) {
+function respuestaDeYaCancelada(r: {
+  confirmationCode: string
+  status: string
+  cancelledAt: Date | null
+  depositStatus: string | null
+  refundStatus?: string | null
+}) {
   return {
     confirmationCode: r.confirmationCode,
     status: r.status,
     cancelledAt: r.cancelledAt,
     depositStatus: r.depositStatus,
+    // hz:ea4f509b:D2 (campo nuevo, opcional): la devolución del depósito (PENDING = en proceso, SUCCEEDED, FAILED).
+    refundStatus: r.refundStatus ?? null,
     creditsRefunded: 0,
     refundPolicy: null,
   }
@@ -2210,7 +2222,7 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
     // hz:cf6cbc51:D1 (founder, 7-dic: «como Stripe»): cancelar desde la liga es idempotente. Si la respuesta de su cancelación se
     // perdió y la página la repite (o la canceló el negocio), se contesta «Cancelada» con lo que ya quedó, sin volver a cancelar,
     // devolver clases ni mandar otro correo. Una reserva cancelada ya no está «fuera de plazo»: se salta la decisión de plazo y va al
-    // servicio, que contesta «ya cancelada» y termina la devolución del depósito que haya quedado pedida (Codex r6 #3).
+    // servicio, que contesta «ya cancelada» con lo que hay (la devolución del depósito la termina su dueño, hz:ea4f509b:D2).
     if (reservation.status !== 'CANCELLED') {
       // Enforcement boundary — SAME helper that powers `cancellation.allowed` in the
       // GET response, so the UI never offers a cancel we reject here (and vice versa).
@@ -2279,6 +2291,7 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
       status: cancelled.status,
       cancelledAt: cancelled.cancelledAt,
       depositStatus: cancelled.depositStatus,
+      refundStatus: cancelled.refundStatus ?? null,
       creditsRefunded: (cancelled as any).creditsRefunded ?? 0,
       refundPolicy: (cancelled as any).policyApplied ?? null,
     })

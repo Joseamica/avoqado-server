@@ -448,7 +448,7 @@ describe('D10, D13 y D14 · lo que regresa al cancelar un lugar en una clase (in
 
       // Este negocio de prueba no tiene Stripe: se queda sin retener y con la devolución marcada como fallida, a la vista.
       expect(await reserva(reservationId)).toMatchObject({ status: 'CANCELLED', depositStatus: 'PAID', refundStatus: 'FAILED' })
-      expect((await reserva(reservationId)).refundFailedReason).toContain('Stripe Connect')
+      expect((await reserva(reservationId)).refundFailedReason).toContain('cuenta de Stripe')
     })
 
     it.each([

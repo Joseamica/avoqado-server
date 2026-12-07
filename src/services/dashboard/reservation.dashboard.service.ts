@@ -8,7 +8,7 @@ import { getReservationSettings, isStaffAware, type ReservationConfig } from './
 import { countAppointmentOccupancy, effectiveAppointmentPacing } from './reservationAvailability.service'
 import { sendReservationRescheduleWhatsApp } from '../whatsapp.service'
 import emailService from '../email.service'
-import { getProvider } from '../payments/provider-registry'
+import { devolucionPedida, devolverDepositoPedido } from '../payments/devolucionDelDeposito'
 import { checkExternalBusyBlock } from '../reservation/external-busy-block.service'
 import { resolveModifierSelections, type ResolvedModifierRow } from '@/services/reservation/resolveModifierSelections'
 import {
@@ -1377,14 +1377,12 @@ export async function cancelReservation(
           },
           tx,
         )
-        // hz:ea4f509b:D2 (Codex r6 #3): lo del depósito ya pagado se decide AQUÍ, con la cancelación. Si se pierde el acuse de la base
-        // antes de llegar a Stripe, repetir «Cancelar» encuentra la devolución pedida y la termina (abajo, en «ya cancelada»).
+        // hz:ea4f509b:D2 (dirección A, 7-dic): lo del depósito ya pagado se decide AQUÍ, con la cancelación: se retiene o queda la
+        // devolución pedida. La hace un solo dueño (`devolucionDelDeposito.ts`): el intento de abajo y, si no llega, el reintento.
         if (cancelada.depositStatus === 'PAID' && cancelada.depositProcessorRef && cancelada.refundStatus == null) {
           await tx.reservation.update({
             where: { id: cancelada.id },
-            data: retieneElDeposito(settings.cancellation, cancelada.startsAt)
-              ? { depositStatus: 'FORFEITED' }
-              : { refundStatus: 'PENDING', refundRequestedAt: new Date(), refundFailedReason: null },
+            data: retieneElDeposito(settings.cancellation, cancelada.startsAt) ? { depositStatus: 'FORFEITED' } : devolucionPedida(),
           })
         }
       },
@@ -1399,24 +1397,19 @@ export async function cancelReservation(
       .catch(() => null)
     if (ahora?.changedToReservationId) throw await reservaCambiada(venueId, reservationId)
     if (ahora?.status === 'CANCELLED') {
-      // Codex r6 #3: la devolución que la cancelación dejó pedida y no terminó (acuse perdido, Stripe caído) se termina aquí, con la
-      // misma llave de Stripe. Sin devolución pedida no se toca: ese depósito lo decide su propio camino (el cobro tardío).
-      if (ahora.depositStatus === 'PAID' && ahora.refundStatus && ahora.refundStatus !== 'SUCCEEDED') {
-        await handleReservationDepositCancellation(ahora.id, venueId).catch(e =>
-          logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${ahora.confirmationCode}`, e),
-        )
-      }
+      // Dirección A: repetir «Cancelar» no llama a Stripe; contesta lo que hay. La devolución pedida la termina su dueño (el reintento).
       return Object.assign(ahora, { creditsRefunded: 0, policyApplied: 'already-cancelled', yaEstabaCancelada: true as const })
     }
     throw err
   }
 
-  // El depósito pasa por Stripe y no cabe en la transacción: la reserva YA se canceló, un fallo aquí no puede contestar que no.
-  // Sólo el que ya estaba pagado AL CANCELAR (`updated` se leyó con la fila tomada): el que se cobra después lo devuelve completo,
-  // sin retener, el camino del cobro (`cobroDelDeposito.ts`); si esta cancelación lo leyera, su retención le ganaría o lo pisaría.
+  // El depósito pasa por Stripe y no cabe en la transacción: la reserva YA se canceló, un fallo aquí no puede contestar que no. Se
+  // intenta una vez (si no llega, lo termina el reintento) y la respuesta dice lo que quedó, leído al final.
   if (updated.depositStatus === 'PAID') {
     try {
-      await handleReservationDepositCancellation(updated.id, venueId)
+      await devolverDepositoPedido(updated.id, venueId)
+      const deposito = await prisma.reservation.findFirst({ where: { id: updated.id, venueId }, select: LECTURA_DEL_DEPOSITO })
+      if (deposito) Object.assign(updated, deposito)
     } catch (err) {
       logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${updated.confirmationCode}`, err)
     }
@@ -1425,157 +1418,19 @@ export async function cancelReservation(
   return Object.assign(updated, refundResult, { yaEstabaCancelada: false as const })
 }
 
-/** Cancelar tarde con «retener el depósito» prendido: el negocio se queda con él, salvo que lo cancelara el negocio (`sinRetener`). */
-function retieneElDeposito(
-  cancelacion: { forfeitDeposit: boolean; minHoursBeforeStart: number | null },
-  startsAt: Date,
-  sinRetener = false,
-): boolean {
+/** Lo del depósito que la respuesta de «Cancelar» lee al final, después del intento de devolución. */
+const LECTURA_DEL_DEPOSITO = {
+  depositStatus: true,
+  depositRefundedAt: true,
+  refundStatus: true,
+  refundFailedReason: true,
+  refundProcessorRef: true,
+} as const
+
+/** Cancelar tarde con «retener el depósito» prendido: el negocio se queda con él (una clase entera cancelada nunca pasa por aquí). */
+function retieneElDeposito(cancelacion: { forfeitDeposit: boolean; minHoursBeforeStart: number | null }, startsAt: Date): boolean {
   const horasQueFaltan = (startsAt.getTime() - Date.now()) / 3_600_000
-  return !sinRetener && cancelacion.forfeitDeposit && horasQueFaltan < (cancelacion.minHoursBeforeStart ?? 0)
-}
-
-/** `sinRetener`: lo canceló el negocio, no la clienta (una clase entera), así que nunca se queda con su depósito. */
-export async function handleReservationDepositCancellation(
-  reservationId: string,
-  venueId: string,
-  opciones: { sinRetener?: boolean } = {},
-): Promise<void> {
-  const reservation = await prisma.reservation.findFirst({
-    where: { id: reservationId, venueId },
-    select: {
-      id: true,
-      confirmationCode: true,
-      startsAt: true,
-      depositStatus: true,
-      depositProcessorRef: true,
-      refundStatus: true,
-      ecommerceMerchantId: true,
-    },
-  })
-  if (
-    !reservation ||
-    reservation.depositStatus !== 'PAID' ||
-    !reservation.depositProcessorRef ||
-    reservation.refundStatus === 'SUCCEEDED'
-  ) {
-    return
-  }
-
-  const settings = await getReservationSettings(venueId)
-  // Una devolución ya pedida (con la cancelación, o un intento anterior) se termina: nunca se cambia por retención.
-  const shouldForfeit =
-    reservation.refundStatus == null && retieneElDeposito(settings.cancellation, reservation.startsAt, opciones.sinRetener)
-
-  if (shouldForfeit) {
-    // CAS sobre lo que se leyó: nunca pisa una devolución que terminó o empezó después de la lectura.
-    const { count } = await prisma.reservation.updateMany({
-      where: { id: reservation.id, depositStatus: 'PAID', refundStatus: reservation.refundStatus },
-      data: { depositStatus: 'FORFEITED' },
-    })
-    logger.info(
-      count > 0
-        ? `💰 [RESERVATION DEPOSIT] Forfeited deposit for ${reservation.confirmationCode}`
-        : `💰 [RESERVATION DEPOSIT] ${reservation.confirmationCode} changed before forfeiting (refund in progress or done) — nothing to forfeit`,
-    )
-    return
-  }
-
-  // Refunds MUST originate from the SAME connected account that captured the
-  // charge — Stripe rejects refunds routed through a different account with
-  // "the source has already been charged" errors. Use the merchant pinned on
-  // the reservation row at checkout-mint time. Legacy rows (pre-migration)
-  // lack the pin, so fall back to the "newest active" merchant + log so ops
-  // can spot venues that need backfilling.
-  let merchant = reservation.ecommerceMerchantId
-    ? await prisma.ecommerceMerchant.findFirst({
-        where: { id: reservation.ecommerceMerchantId, provider: { code: 'STRIPE_CONNECT' } },
-        include: { provider: true },
-      })
-    : null
-  if (!merchant) {
-    if (reservation.ecommerceMerchantId) {
-      logger.warn(
-        `⚠️ [RESERVATION DEPOSIT] Pinned merchant ${reservation.ecommerceMerchantId} not found for ${reservation.confirmationCode}; falling back to latest active`,
-      )
-    } else {
-      logger.warn(
-        `⚠️ [RESERVATION DEPOSIT] No pinned merchant on ${reservation.confirmationCode} (legacy row); falling back to latest active`,
-      )
-    }
-    merchant = await prisma.ecommerceMerchant.findFirst({
-      where: {
-        venueId,
-        active: true,
-        provider: { code: 'STRIPE_CONNECT', active: true },
-      },
-      include: { provider: true },
-      orderBy: { createdAt: 'desc' },
-    })
-  }
-
-  if (!merchant) {
-    await prisma.reservation.update({
-      where: { id: reservation.id },
-      data: {
-        refundStatus: 'FAILED',
-        refundRequestedAt: new Date(),
-        refundFailedReason: 'No active Stripe Connect merchant found for reservation deposit refund',
-      },
-    })
-    logger.error(`❌ [RESERVATION DEPOSIT] Refund failed for ${reservation.confirmationCode}: missing Stripe merchant`)
-    return
-  }
-
-  await prisma.reservation.update({
-    where: { id: reservation.id },
-    data: {
-      refundStatus: 'PENDING',
-      refundRequestedAt: new Date(),
-      refundFailedReason: null,
-    },
-  })
-
-  try {
-    const provider = getProvider(merchant)
-    const refund = await provider.refund(merchant, {
-      paymentIntentId: reservation.depositProcessorRef,
-      refundApplicationFee: true,
-      reason: 'requested_by_customer',
-      idempotencyKey: `reservation-deposit-refund:${reservation.id}:v1`,
-      metadata: {
-        type: 'reservation_deposit_refund',
-        reservationId: reservation.id,
-        venueId,
-        confirmationCode: reservation.confirmationCode,
-      },
-    })
-
-    await prisma.reservation.update({
-      where: { id: reservation.id },
-      data: {
-        refundStatus: refund.status,
-        refundProcessorRef: refund.refundId,
-        refundFailedReason: null,
-        ...(refund.status === 'SUCCEEDED'
-          ? {
-              depositStatus: 'REFUNDED',
-              depositRefundedAt: new Date(),
-            }
-          : {}),
-      },
-    })
-  } catch (error: any) {
-    await prisma.reservation.update({
-      where: { id: reservation.id },
-      data: {
-        refundStatus: 'FAILED',
-        refundFailedReason: error?.message ?? 'Stripe refund failed',
-        refundRetryCount: { increment: 1 },
-      },
-    })
-    logger.error(`❌ [RESERVATION DEPOSIT] Refund failed for ${reservation.confirmationCode}`, error)
-  }
+  return cancelacion.forfeitDeposit && horasQueFaltan < (cancelacion.minHoursBeforeStart ?? 0)
 }
 
 /**
@@ -2779,6 +2634,11 @@ export async function rescheduleClassReservation(args: {
   procedencia?: Record<string, string>
   /** La hora de la clase nueva que vio quien confirmó (el MCP): si cambió antes del candado, no se mueve a otra hora (Codex r4 #5). */
   startsAtEsperado?: Date
+  /**
+   * hz:ea4f509b:D2 (dirección B): la llave de ESTE cambio. La pantalla manda una por cambio y la repite sólo al reintentar; el MCP usa la
+   * de su confirmación. Sin llave (pantallas ya publicadas), el primer cambio funciona y una repetición recibe 409 con la de hoy.
+   */
+  llaveDelCambio?: string
 }) {
   const { venueId, reservationId, newClassSessionId, rescheduledBy, reason, audiencia } = args
   const requestedSpotIds = args.newSpotIds ?? []
@@ -2802,8 +2662,8 @@ export async function rescheduleClassReservation(args: {
       }
 
       // hz:ea4f509b:D2 (dirección del founder, 7-dic): `reservationId` es la reserva que la persona VIO. Si ya se cambió, sólo es
-      // «listo» repetir EL MISMO cambio y con su nueva todavía viva (la respuesta se perdió); cualquier otra cosa → 409 con la de hoy,
-      // sin tocar nada: una pantalla vieja nunca deshace un cambio posterior (Codex r4 #2).
+      // «listo» repetir EL MISMO cambio (su llave, dirección B) con su nueva todavía viva (la respuesta se perdió); cualquier otra cosa
+      // → 409 con la de hoy, sin tocar nada: una pantalla vieja nunca deshace un cambio posterior (Codex r4 #2).
       if (reservation.changedToReservationId) {
         const yaHecha = await tx.reservation.findUniqueOrThrow({
           where: { id: reservation.changedToReservationId },
@@ -2811,10 +2671,7 @@ export async function rescheduleClassReservation(args: {
         })
         // Codex r5 #5: «viva» incluye la nueva ya con su llegada (RECEPCIÓN la marcó antes del reenvío): sigue siendo el mismo cambio.
         const viva = ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED'].includes(yaHecha.status) && !yaHecha.changedToReservationId
-        // Codex r5 #5: los lugares pedidos se comparan con lo que se guardaría HOY: sin mapa no hay lugares (se guardó sin lugar).
-        const pedidos =
-          requestedSpotIds.length > 0 && (await lugaresPrendidos(tx, venueId, yaHecha.productId)).size === 0 ? [] : args.newSpotIds
-        if (viva && yaHecha.classSessionId === newClassSessionId && mismosLugares(pedidos, yaHecha.spotIds)) {
+        if (viva && args.llaveDelCambio && yaHecha.changeRequestKey === args.llaveDelCambio) {
           return { nueva: yaHecha, vieja: reservation, repetido: true }
         }
         throw await reservaCambiada(venueId, reservationId, tx)
@@ -2993,6 +2850,16 @@ export async function rescheduleClassReservation(args: {
       )
 
       // 3) La nueva: misma clienta, mismas personas, la clase elegida y el depósito de la vieja.
+      // La llave es de UN cambio: si ya la trae otra reserva (pantalla con un error), no es este cambio; se dice en vez de un 500.
+      if (
+        args.llaveDelCambio &&
+        (await tx.reservation.findUnique({
+          where: { venueId_changeRequestKey: { venueId, changeRequestKey: args.llaveDelCambio } },
+          select: { id: true },
+        }))
+      ) {
+        throw new ConflictError('Este cambio ya se usó en otra reserva. Recarga la página e inténtalo de nuevo.', 'CHANGE_KEY_REUSED')
+      }
       let confirmationCode = generateConfirmationCode()
       const repetida = await tx.reservation.findUnique({
         where: { venueId_confirmationCode: { venueId, confirmationCode } },
@@ -3026,6 +2893,7 @@ export async function rescheduleClassReservation(args: {
           tags: reservation.tags,
           createdById: reservation.createdById,
           ...deposito,
+          changeRequestKey: args.llaveDelCambio ?? null,
           statusLog: appendStatusLog(null, reservation.status, rescheduledBy, `Cambio desde ${reservation.confirmationCode}`) as any,
         },
       })
@@ -3120,16 +2988,6 @@ async function lugaresPrendidos(tx: Prisma.TransactionClient, venueId: string, p
   const product = await tx.product.findFirst({ where: { id: productId, venueId }, select: { layoutConfig: true } })
   const layout = product?.layoutConfig as { spots?: { id: string; enabled: boolean }[] } | null
   return new Set((layout?.spots ?? []).filter(s => s.enabled).map(s => s.id))
-}
-
-/**
- * ¿Repetir este cambio es el MISMO cambio? Sin lugares pedidos, sí; con lugares, sólo si son exactamente los que quedaron (Codex r3 #4:
- * el 2 y el 5 no son el mismo cambio).
- */
-export function mismosLugares(pedidos: string[] | undefined, guardados: string[]): boolean {
-  if (!pedidos?.length) return true
-  // Codex r4 #4: los mismos lugares, contados (el 2 dos veces no es «el 2 y el 3»); quedar sin lugares no es el lugar 5.
-  return JSON.stringify([...pedidos].sort()) === JSON.stringify([...guardados].sort())
 }
 
 /**

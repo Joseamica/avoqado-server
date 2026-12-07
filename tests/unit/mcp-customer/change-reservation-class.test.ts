@@ -89,6 +89,8 @@ describe('change_reservation_class', () => {
       procedencia: { source: 'customer-mcp', mcpClientId: 'app-1' },
       // Codex r4 #5: la hora que vio el operador; si la clase se mueve antes del candado, el servicio no cambia nada.
       startsAtEsperado: new Date('2026-12-10T19:00:00Z'),
+      // hz:ea4f509b:D2 (dirección B): la llave del cambio sale de la confirmación (repetir el sí manda la misma).
+      llaveDelCambio: expect.stringMatching(/^[0-9a-f]{64}$/),
     })
     expect(r).toMatchObject({
       ok: true,
@@ -97,6 +99,14 @@ describe('change_reservation_class', () => {
     })
     // Codex r3 #8: una sola entrada (la del servicio); repetir el sí no escribe otra.
     expect(mockAudit).not.toHaveBeenCalled()
+  })
+
+  it('🔴 la llave del cambio sale de la confirmación: repetir el sí manda la MISMA', async () => {
+    const vista = await llamar({ classSessionId: 'new', spotIds: ['1-1'] })
+    await llamar({ classSessionId: 'new', spotIds: ['1-1'], confirmationToken: vista.confirmationToken })
+    await llamar({ classSessionId: 'new', spotIds: ['1-1'], confirmationToken: vista.confirmationToken })
+    const esperada = require('crypto').createHash('sha256').update(vista.confirmationToken).digest('hex')
+    expect(mockChange.mock.calls.map(c => (c[0] as { llaveDelCambio: string }).llaveDelCambio)).toEqual([esperada, esperada])
   })
 
   // Codex r3 #7: si alguien mueve la clase entre la vista previa y el sí, el sí ya no vale.
@@ -170,6 +180,20 @@ describe('cancel_reservation de una reserva que se cambió de clase', () => {
     }
     expect(mockCancel).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
+  })
+
+  // hz:ea4f509b:D2 (dirección A): repetir no devuelve otra vez, y dice en qué va la devolución del depósito.
+  it.each([
+    [{ depositStatus: 'PAID', refundStatus: 'PENDING' }, 'sigue en proceso'],
+    [{ depositStatus: 'PAID', refundStatus: 'FAILED' }, 'falló'],
+    [{ depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }, 'ya se devolvió'],
+  ])('ya cancelada con depósito %o → «%s», sin cancelar otra vez', async (deposito, texto) => {
+    mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CANCELLED', changedToReservationId: null, ...deposito })
+    const r = await cancelar({ confirm: true })
+    expect(r).toMatchObject({ ok: true, alreadyCancelled: true, ...deposito })
+    expect(r.message).toContain(texto)
+    expect(r.message).not.toContain('no se devolvió nada')
+    expect(mockCancel).not.toHaveBeenCalled()
   })
 
   it('🔴 la cancela otro mientras tanto (el servicio dice que ya estaba) → ok con «ya estaba cancelada», sin registrar otra', async () => {

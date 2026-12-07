@@ -389,11 +389,21 @@ const fechaHoraDeReagendar = (requerido: string) =>
 // Opcional: las pantallas ya publicadas no la mandan.
 const horaDeLaClaseVista = z.string().datetime({ offset: true, message: 'La hora de la clase no es válida' }).optional()
 
+// hz:ea4f509b:D2 (dirección B, 7-dic): la llave de ESTE cambio de clase. La pantalla manda una por cambio y la repite sólo al reintentar.
+// Opcional: las pantallas ya publicadas no la mandan.
+const llaveDelCambio = z
+  .string()
+  .min(8, 'La llave del cambio no es válida')
+  .max(100, 'La llave del cambio no es válida')
+  .regex(/^[A-Za-z0-9_-]+$/, 'La llave del cambio no es válida')
+  .optional()
+
 // hz:ea4f509b:D2: una reserva de CLASE se cambia a otra clase del mismo servicio (cancelar y reservar en un paso); con mapa, con sus lugares.
 export const rescheduleClassBodySchema = z.object({
   classSessionId: z.string({ required_error: 'Elige la clase nueva' }).min(1, 'Elige la clase nueva').max(64),
   spotIds: z.array(z.string().min(1).max(64)).max(100).optional(),
   expectedStartsAt: horaDeLaClaseVista,
+  changeKey: llaveDelCambio,
 })
 
 export const rescheduleBodySchema = z
@@ -436,6 +446,7 @@ export const publicRescheduleBodySchema = z
     classSessionId: z.string().min(1).optional(),
     spotIds: z.array(z.string().min(1)).max(100).optional(),
     expectedStartsAt: horaDeLaClaseVista,
+    changeKey: llaveDelCambio,
     reason: z.string().max(1000).optional(),
     // Appointment reschedule (move to a new slot of the same service).
     startsAt: z.string().min(1).optional(),

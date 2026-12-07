@@ -18,7 +18,8 @@ import '../../__helpers__/integration-setup'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
-import { cancelReservation, handleReservationDepositCancellation } from '@/services/dashboard/reservation.dashboard.service'
+import { cancelReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 import { processStripeConnectWebhookEvent } from '@/services/payments/reservation-deposit-webhook.service'
 
 const RUN = Date.now()
@@ -60,7 +61,7 @@ describe('depósito cobrado sobre una reserva cancelada, con retención por canc
   const fila = (id: string) => prisma.reservation.findUniqueOrThrow({ where: { id } })
   const alertas = (reservationId: string) =>
     prisma.moneyAnomaly.findMany({ where: { reservationId }, select: { category: true, resolvedAt: true } })
-  // La lectura con que `handleReservationDepositCancellation` decide retener o devolver (la cancelación y el cobro la usan igual).
+  // La lectura con que el dueño de la devolución (`devolverDepositoPedido`) empieza cada intento.
   const esLecturaDelDeposito = (args: any) => !!args?.select?.depositProcessorRef && !!args?.select?.ecommerceMerchantId
   const leer = prisma.reservation.findFirst.bind(prisma.reservation)
   const señal = () => {
@@ -209,43 +210,22 @@ describe('depósito cobrado sobre una reserva cancelada, con retención por canc
     expect(await alertas(r.id)).toEqual([{ category: 'DEPOSIT_PAID_ON_CANCELLED_RESERVATION', resolvedAt: expect.any(Date) }])
   })
 
-  it('🔴 la retención nunca pisa una devolución que terminó entre su lectura y su escritura', async () => {
-    const r = await mkReservation({
+  // hz:ea4f509b:D2 (dirección A): la devolución tiene un solo dueño. Dos intentos a la vez (el de quien canceló y el reintento) llaman a
+  // Stripe una sola vez, y ninguno escribe encima de lo que ya terminó.
+  const pedida = (processorRef: string) =>
+    mkReservation({
       status: 'CANCELLED',
       cancelledBy: 'CUSTOMER',
       cancelledAt: new Date(),
       depositStatus: 'PAID',
       depositPaidAt: new Date(),
-      depositProcessorRef: 'pi_ya_pagado',
+      depositProcessorRef: processorRef,
+      refundStatus: 'PENDING',
+      refundRequestedAt: new Date(),
     })
-    let primera = true
-    jest.spyOn(prisma.reservation, 'findFirst').mockImplementation((async (args: unknown) => {
-      if (esLecturaDelDeposito(args) && primera) {
-        primera = false
-        const leido = await leer(args as never)
-        // Entre la lectura de la retención y su escritura, una devolución sin retener termina.
-        await handleReservationDepositCancellation(r.id, venueId!, { sinRetener: true })
-        return leido
-      }
-      return leer(args as never)
-    }) as never)
 
-    await handleReservationDepositCancellation(r.id, venueId!)
-
-    const f = await fila(r.id)
-    expect(f.depositStatus).toBe('REFUNDED')
-    expect(provider.refund).toHaveBeenCalledTimes(1)
-  })
-
-  it('🔴 la retención tampoco escribe sobre una devolución que empezó después de su lectura y sigue en curso', async () => {
-    const r = await mkReservation({
-      status: 'CANCELLED',
-      cancelledBy: 'CUSTOMER',
-      cancelledAt: new Date(),
-      depositStatus: 'PAID',
-      depositPaidAt: new Date(),
-      depositProcessorRef: 'pi_en_curso',
-    })
+  it('🔴 dos intentos a la vez: Stripe recibe UNA devolución', async () => {
+    const r = await pedida('pi_dos_a_la_vez')
     const enStripe = señal()
     const stripeContesta = señal()
     provider.refund.mockImplementation(async () => {
@@ -253,30 +233,32 @@ describe('depósito cobrado sobre una reserva cancelada, con retención por canc
       await stripeContesta.esperar('Stripe nunca contestó')
       return { status: 'SUCCEEDED', refundId: 're_simulado' }
     })
-    const enCurso: { devolucion?: Promise<void> } = {}
-    let primera = true
-    jest.spyOn(prisma.reservation, 'findFirst').mockImplementation((async (args: unknown) => {
-      if (esLecturaDelDeposito(args) && primera) {
-        primera = false
-        const leido = await leer(args as never)
-        // Después de la lectura de la retención empieza una devolución: marca su intento (PENDING, el depósito sigue PAID) y
-        // queda esperando la respuesta de Stripe.
-        enCurso.devolucion = handleReservationDepositCancellation(r.id, venueId!, { sinRetener: true })
-        await enStripe.esperar('la devolución no llegó a Stripe')
-        return leido
-      }
-      return leer(args as never)
-    }) as never)
 
-    await handleReservationDepositCancellation(r.id, venueId!)
-
-    const durante = await fila(r.id)
-    expect(durante.depositStatus).toBe('PAID')
-    expect(durante.refundStatus).toBe('PENDING')
+    const primero = devolverDepositoPedido(r.id, venueId!)
+    await enStripe.esperar('el primer intento no llegó a Stripe')
+    await devolverDepositoPedido(r.id, venueId!) // el reintento llega mientras el primero espera a Stripe
     stripeContesta.dar()
-    await aTiempo(enCurso.devolucion!, 8_000, 'la devolución no terminó')
-    expect((await fila(r.id)).depositStatus).toBe('REFUNDED')
+    await aTiempo(primero, 8_000, 'el primer intento no terminó')
+
+    const f = await fila(r.id)
+    expect(f).toMatchObject({ depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED', refundRetryCount: 1 })
     expect(provider.refund).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 un intento que vuelve tarde nunca escribe encima de una devolución que ya terminó', async () => {
+    const r = await pedida('pi_vuelve_tarde')
+    provider.refund.mockImplementation(async () => {
+      // Mientras este intento espera a Stripe, la devolución termina por otro lado (otro intento, o alguien desde el panel).
+      await prisma.reservation.update({
+        where: { id: r.id },
+        data: { refundStatus: 'SUCCEEDED', depositStatus: 'REFUNDED', depositRefundedAt: new Date() },
+      })
+      throw Object.assign(new Error('Stripe tardó'), { type: 'StripeConnectionError' })
+    })
+
+    await devolverDepositoPedido(r.id, venueId!)
+
+    expect(await fila(r.id)).toMatchObject({ depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED', refundFailedReason: null })
   })
 
   it('regresión: el depósito que ya estaba pagado al cancelar tarde se retiene, sin devolución', async () => {
@@ -306,6 +288,11 @@ describe('depósito cobrado sobre una reserva cancelada, con retención por canc
     await cancelReservation(venueId!, r.id, 'CUSTOMER', 'Cambio de planes')
     const f = await fila(r.id)
     expect(f.depositStatus).toBe('REFUNDED')
+    expect(provider.refund).toHaveBeenCalledTimes(1)
+
+    // hz:ea4f509b:D2 (dirección A): repetir «Cancelar» no llama a Stripe; contesta lo que hay.
+    const otraVez = await cancelReservation(venueId!, r.id, 'CUSTOMER', 'Cambio de planes')
+    expect(otraVez).toMatchObject({ yaEstabaCancelada: true, depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' })
     expect(provider.refund).toHaveBeenCalledTimes(1)
   })
 

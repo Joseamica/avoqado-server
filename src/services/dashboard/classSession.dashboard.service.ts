@@ -23,7 +23,8 @@ import logger from '../../config/logger'
 import { assertOrganizationStaffAvailability } from './appointmentStaffAssignment.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
 import { passesForSessions } from '@/services/aggregators/passCapacity.service'
-import { cancelReservation, handleReservationDepositCancellation } from './reservation.dashboard.service'
+import { cancelReservation } from './reservation.dashboard.service'
+import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 import { PROVIDER_LABEL, type Provider } from '@/services/aggregators/core/types'
 
 // ==========================================
@@ -675,13 +676,13 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         select: { id: true, depositStatus: true },
       })
 
-      // hz:ea4f509b:D2 (Codex r6 #3): la devolución del depósito ya pagado queda pedida con la cancelación. Stripe va después; si el
-      // proceso muere antes, repetir «Cancelar» desde la liga de la reserva la termina (el negocio canceló: nunca se retiene).
+      // hz:ea4f509b:D2 (dirección A): la devolución del depósito ya pagado queda pedida con la cancelación (el negocio canceló: nunca
+      // se retiene). La hace su único dueño: el intento de abajo y, si el proceso muere antes, el reintento de la conciliación.
       const pagadas = canceladas.filter(r => r.depositStatus === 'PAID').map(r => r.id)
       if (pagadas.length > 0) {
         await tx.reservation.updateMany({
           where: { id: { in: pagadas }, venueId, depositStatus: 'PAID', depositProcessorRef: { not: null }, refundStatus: null },
-          data: { refundStatus: 'PENDING', refundRequestedAt: now, refundFailedReason: null },
+          data: devolucionPedida(now),
         })
       }
 
@@ -749,7 +750,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
   // El depósito pasa por Stripe y no cabe en la transacción: la clase YA se canceló, un fallo aquí no puede contestar que no.
   for (const reserva of conDeposito) {
     try {
-      await handleReservationDepositCancellation(reserva.id, venueId, { sinRetener: true })
+      await devolverDepositoPedido(reserva.id, venueId)
     } catch (err) {
       logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${reserva.id} of cancelled class ${sessionId}`, err)
     }
