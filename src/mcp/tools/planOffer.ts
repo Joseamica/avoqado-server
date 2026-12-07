@@ -34,6 +34,7 @@ import { pagadasAparteDeLaVersion, pagadasAparteTrasPublicar } from '@/services/
 import { conNombre } from '../funcionesDelPlan'
 import { altasAMediasDelDia } from '@/services/superadmin/altasAMedias.service'
 import { addDays, todayInMexico } from '@/services/superadmin/platform-charges/schedule'
+import { segunLaEntrada } from '@/utils/segunLaEntrada'
 
 const SOLO_AVOQADO = 'Solo Avoqado puede ver o cambiar la oferta de los planes.'
 const confirm = z.boolean().optional().describe('true sólo después de revisar y aceptar la vista previa')
@@ -90,7 +91,8 @@ const entradaV2 = z
   .describe(`La oferta de planes libres completa (la entradaV2 de get_plan_offer). Todo precio va ${CENTAVOS}.`)
 const _formaIgualV2: z.ZodType<PlanOfferInputV2> = entradaV2
 void _formaIgualV2
-const esV2 = (o: PlanOfferInput | PlanOfferInputV2): o is PlanOfferInputV2 => (o as PlanOfferInputV2).schemaVersion === 2
+/** La regla de la ruta REST (`entradaDe` en planOffer.controller.ts): `schemaVersion: 2` es planes libres; todo lo demás, la clásica. */
+const esV2 = (o: unknown): o is PlanOfferInputV2 => (o as { schemaVersion?: unknown } | null)?.schemaVersion === 2
 
 const pesos = (cents: number) => cents / 100
 const dinero = (netCents: number, grossCents: number) => ({ sinIva: pesos(netCents), conIva: pesos(grossCents) })
@@ -364,11 +366,10 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
     'publish_plan_offer',
     'Publica una versión nueva de la oferta de los planes (nombres, en venta, tarjeta, prueba y precios de Pro y Premium; o, con planes libres, la lista completa de planes con su estado, rango y tope de usuarios, tal como la entradaV2 de get_plan_offer). Quien ya paga conserva su precio; el nuevo se crea en Stripe y sólo se vende cuando está listo. Sin confirm devuelve, por plan, el precio actual y el nuevo en pesos (sin y con IVA) y lo que se bloquea, sin escribir; con confirm:true publica exactamente esa entrada sobre la revisión que dio get_plan_offer. Si la oferta cambió, hay otra versión pendiente, el interruptor está apagado o una campaña o promoción lo impide, regresa el motivo como dato. En la entrada todo precio va en centavos SIN IVA (79900 = $799.00); cada plan puede traer features (códigos de funciones; si falta, conserva las de la vigente). La vista previa dice qué negocios conservan y cuáles pierden cada función; al publicar, trae quiénes ya pagan aparte lo que entró a su plan. Sólo para Avoqado.',
     {
-      entrada: z
-        .union([entrada, entradaV2])
-        .describe(
-          `La oferta completa que se quiere publicar: la clásica (FREE, PRO y PREMIUM, la «entrada» de get_plan_offer) o la de planes libres (schemaVersion 2, la «entradaV2»). Todo precio va ${CENTAVOS}.`,
-        ),
+      // Anuncia las dos formas (R2 #6) y valida sólo con la que toca: una clásica se rechaza como antes de planes libres (Codex r5).
+      entrada: segunLaEntrada(z.union([entrada, entradaV2]), oferta => (esV2(oferta) ? entradaV2 : entrada)).describe(
+        `La oferta completa que se quiere publicar: la clásica (FREE, PRO y PREMIUM, la «entrada» de get_plan_offer) o la de planes libres (schemaVersion 2, la «entradaV2»). Todo precio va ${CENTAVOS}.`,
+      ),
       expectedRevision: z.number().int().min(0).describe('La revisión vigente según get_plan_offer'),
       confirm,
     },

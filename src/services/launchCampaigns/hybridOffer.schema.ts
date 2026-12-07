@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/library'
 import { ID_DE_PLAN } from '@/services/billing/planOfferV2'
+import { segunLaEntrada } from '@/utils/segunLaEntrada'
 import { featureCatalogQuery } from './featureCatalog.service'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Valor requerido o formato no válido' })
@@ -185,17 +186,11 @@ const esPlanLibre = (v: unknown) =>
 
 /**
  * Un PLAN con `planId` o `usuarios` se valida con las reglas de Planes libres; todo lo demás, con la oferta clásica (mismo dato o
- * mismos errores que antes). El `catch` deja que el JSON Schema que anuncia el MCP siga saliendo de la forma completa; la
- * validación la decide el `transform`, que vuelve a leer la entrada.
+ * mismos errores que antes, también en asíncrono). El JSON Schema que anuncia el MCP sigue saliendo de la forma completa.
  */
-export const hybridOfferDefinition = ofertaConPlanesLibres
-  .catch(({ input }) => input as z.output<typeof ofertaConPlanesLibres>)
-  .transform((oferta: unknown, ctx): z.output<typeof ofertaConPlanesLibres> => {
-    const r = (esPlanLibre(oferta) ? ofertaConPlanesLibres : ofertaClasica).safeParse(oferta)
-    if (r.success) return r.data
-    for (const issue of r.error.issues) ctx.addIssue(issue)
-    return z.NEVER
-  })
+export const hybridOfferDefinition = segunLaEntrada(ofertaConPlanesLibres, oferta =>
+  esPlanLibre(oferta) ? ofertaConPlanesLibres : ofertaClasica,
+)
 
 /** Superadmin simulation only. A customer's entitlements must never be accepted from this body at purchase time. */
 export const hybridOfferPreviewBody = z
