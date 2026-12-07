@@ -7,7 +7,7 @@
  * 5. Carrera de persistencia (P2002) → devuelve el ack del ganador.
  */
 
-import { processIntents, requiredPermissionForIntent } from '@/services/mobile/sync.mobile.service'
+import { processIntents, requiredPermissionForIntent, uuidDeLaTpv } from '@/services/mobile/sync.mobile.service'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
 import { cardOnlineOrderError } from '@/services/online-ordering/card/guards'
@@ -43,6 +43,8 @@ jest.mock('@/utils/prismaClient', () => ({
     orderItem: { findMany: jest.fn() },
     orderPromotion: { count: jest.fn() },
     kdsOrder: { findFirst: jest.fn() },
+    // hz:6d7988af:D4: el cargo existe en el negocio antes de ir a su recibo (sin él, rechazo como en develop).
+    serviceCharge: { findFirst: jest.fn(async () => ({ id: 'sc-1' })) },
   },
 }))
 
@@ -67,7 +69,7 @@ jest.mock('@/services/mobile/order.mobile.service', () => ({
   mergeOrders: jest.fn(),
 }))
 jest.mock('@/services/mobile/comp-item.mobile.service', () => ({ compWholeOrder: jest.fn() }))
-jest.mock('@/services/mobile/service-charge.mobile.service', () => ({ applyServiceCharge: jest.fn() }))
+jest.mock('@/services/mobile/service-charge.mobile.service', () => ({ applyServiceCharge: jest.fn(), aplicarCargoConRecibo: jest.fn() }))
 jest.mock('@/services/promotions/promotion.service', () => ({ applyPromotionToOrder: jest.fn() }))
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({ hasFeatureAccess: jest.fn() }))
 jest.mock('@/middlewares/checkTableOwnership.middleware', () => ({
@@ -1191,6 +1193,133 @@ describe('sync.mobile.service processIntents', () => {
       baseParams([{ id: 'i12-d3b', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }]),
     )
     expect(acks[0]).toMatchObject({ status: 'REJECTED', message: 'No se puede descontar una orden ya pagada' })
+  })
+
+  // ─── hz:6d7988af:D4 · un registro por toque: el reenvío del cargo pasa por el MISMO recibo que el POST de ese toque ───
+  // El recibo, los cruces con el POST, «Quitar» y la mesa con el candado los prueba la integración con base real
+  // (mobileWriters.atomic, «reenvío por la cola de un cargo»); aquí, lo que la cola le pide al recibo y cómo traduce su desenlace.
+  const ANDROID = '3F2C9A10-7B4D-4E5F-8A61-0C1D2E3F4A5B'
+  const reenvioDelCargo = (id: string, deviceId = ANDROID) =>
+    processIntents({
+      ...baseParams([{ id, type: 'APPLY_SERVICE_CHARGE', payload: { orderId: 'order-10', serviceChargeId: 'sc-1' } }]),
+      deviceId,
+    })
+  const conRecibo = () => jest.requireMock('@/services/mobile/service-charge.mobile.service').aplicarCargoConRecibo as jest.Mock
+  const aplicado = { kind: 'TERMINAL', appliedNow: true, envelope: { outcome: 'APPLIED' } }
+
+  it('🔴 hz:6d7988af:D4: el reenvío lleva la llave de su POST (el id del intent y el UUID del aparato de ANDROID) y contesta ACKED con la versión de hoy', async () => {
+    conRecibo().mockResolvedValueOnce(aplicado)
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 7 })
+    const acks = await reenvioDelCargo('9B1D2C3E-4F50-4A61-8B72-9C0D1E2F3A4B')
+    expect(conRecibo()).toHaveBeenCalledWith({
+      venueId: VENUE,
+      orderId: 'order-10',
+      serviceChargeId: 'sc-1',
+      staffId: STAFF,
+      operation: { version: 1, id: '9b1d2c3e-4f50-4a61-8b72-9c0d1e2f3a4b', deviceId: ANDROID.toLowerCase() },
+      cola: { soloSusMesas: false },
+    })
+    expect(acks[0]).toEqual({ id: '9B1D2C3E-4F50-4A61-8B72-9C0D1E2F3A4B', status: 'ACKED', result: { orderId: 'order-10', version: 7 } })
+  })
+
+  it('🔴 hz:6d7988af:D4 (Codex r4 #3): la TPV encola con su serial y su llave lleva el UUID de ese serial ⇒ el MISMO aparato', async () => {
+    expect(uuidDeLaTpv('2841548624')).toBe('5e949710-21e0-3a21-865c-782701a1b2a0') // = UUID.nameUUIDFromBytes de Java (medido)
+    conRecibo().mockResolvedValueOnce(aplicado)
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2 })
+    await reenvioDelCargo('7C1E0F2A-3B4D-4E5F-9A60-1B2C3D4E5F60', '2841548624')
+    expect(conRecibo()).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: { version: 1, id: '7c1e0f2a-3b4d-4e5f-9a60-1b2c3d4e5f60', deviceId: '5e949710-21e0-3a21-865c-782701a1b2a0' },
+      }),
+    )
+  })
+
+  it('🔴 hz:6d7988af:D4: el recibo dice «rechazado» ⇒ el MISMO rechazo, con su código, su texto y sus detalles', async () => {
+    conRecibo().mockResolvedValueOnce({
+      kind: 'TERMINAL',
+      appliedNow: false,
+      envelope: {
+        outcome: 'REJECTED',
+        rejection: { status: 409, code: 'ORDER_MOVED', message: 'Esa cuenta cambió de lugar', details: { orderIds: ['order-11'] } },
+      },
+    })
+    const acks = await reenvioDelCargo('i12-d4rj')
+    expect(acks[0]).toEqual({
+      id: 'i12-d4rj',
+      status: 'REJECTED',
+      errorCode: 'ORDER_MOVED',
+      message: 'Esa cuenta cambió de lugar',
+      details: { orderIds: ['order-11'] },
+    })
+  })
+
+  it('🔴 hz:6d7988af:D4: el recibo no puede decir todavía (sigue en curso o la base falló) ⇒ RETRY y la reserva se libera; nunca a revisión', async () => {
+    conRecibo().mockResolvedValueOnce({ kind: 'RETRY', code: 'OPERATION_OUTCOME_PENDING' })
+    const acks = await reenvioDelCargo('i12-d4rt')
+    expect(acks[0]).toMatchObject({ id: 'i12-d4rt', status: 'RETRY', errorCode: 'OPERATION_OUTCOME_PENDING' })
+    expect(prisma.posSyncIntent.deleteMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ venueId: VENUE, idempotencyKey: 'i12-d4rt', status: 'PROCESSING' }),
+    })
+  })
+
+  it('hz:6d7988af:D4: un error del recibo sale como siempre: el de dominio (la llave es de otra persona) REJECTED; el pasajero RETRY', async () => {
+    conRecibo().mockRejectedValueOnce(new ConflictError('La identidad de operación pertenece a otra persona', 'HTTP_OPERATION_CONFLICT'))
+    expect((await reenvioDelCargo('i12-d4cf'))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'HTTP_OPERATION_CONFLICT' })
+    conRecibo().mockRejectedValueOnce(Object.assign(new Error('Transaction already closed: timeout'), { code: 'P2028' }))
+    expect((await reenvioDelCargo('i12-d4tr'))[0]).toMatchObject({ status: 'RETRY' })
+  })
+
+  it.each([
+    ['la regla de mesas está apagada', false, false, false],
+    ['la regla aplica y no puede con todas las mesas', true, false, true],
+    ['la regla aplica pero puede con todas las mesas', true, true, false],
+  ])(
+    '🔴 hz:6d7988af:D4 (Codex r6 #2): %s ⇒ soloSusMesas = %s/%s → %s; la mesa la lee el recibo con la cuenta apartada',
+    async (_caso, regla, todas, soloSusMesas) => {
+      ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(regla)
+      ;(tableOwnership.staffCanManageAllTables as jest.Mock).mockResolvedValue(todas)
+      conRecibo().mockResolvedValueOnce(aplicado)
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 1 })
+      await reenvioDelCargo('i12-d4ms')
+      expect(conRecibo()).toHaveBeenCalledWith(expect.objectContaining({ cola: { soloSusMesas } }))
+      // Ya no se revisa afuera (antes del candado): ninguna lectura de la cuenta antes del recibo.
+      if (regla)
+        expect(tableOwnership.staffCanManageAllTables).toHaveBeenCalledWith(STAFF, VENUE, undefined, undefined, ['tables:manage-all'])
+      expect((prisma.order.findFirst as jest.Mock).mock.invocationCallOrder.every(o => o > conRecibo().mock.invocationCallOrder[0])).toBe(
+        true,
+      )
+    },
+  )
+
+  it('🔴 hz:6d7988af:D4 (Codex r7 #5): un id que no es UUID (hasta 64) va al recibo con un UUID fijo derivado: cabe en la llave y no frena la cola', async () => {
+    const largo = 'x'.repeat(64)
+    conRecibo().mockResolvedValue(aplicado)
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 1 })
+    await reenvioDelCargo(largo)
+    await reenvioDelCargo(largo)
+    await reenvioDelCargo('otro-id')
+    const ids = conRecibo().mock.calls.map(([p]) => p.operation.id as string)
+    expect(ids[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-3[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(('http:v1:' + ids[0]).length).toBeLessThanOrEqual(64)
+    expect(ids[1]).toBe(ids[0]) // el mismo intent, la misma llave
+    expect(ids[2]).not.toBe(ids[0])
+  })
+
+  it('🔴 hz:6d7988af:D4: un cargo que no existe en el negocio se rechaza como en develop, sin llamar al recibo (su RETRY frenaría la cola)', async () => {
+    ;(prisma.serviceCharge.findFirst as jest.Mock).mockResolvedValueOnce(null)
+    const acks = await reenvioDelCargo('i12-d4nx')
+    expect(prisma.serviceCharge.findFirst).toHaveBeenCalledWith({ where: { id: 'sc-1', venueId: VENUE }, select: { id: true } })
+    expect(conRecibo()).not.toHaveBeenCalled()
+    expect(acks[0]).toEqual({ id: 'i12-d4nx', status: 'REJECTED', errorCode: 'BUSINESS_RULE', message: 'Cobro por servicio no encontrado' })
+  })
+
+  it('🔴 hz:6d7988af:D4: la reserva del cargo nace retomable y sin huella (si el servidor se cae, al retomarla contesta el recibo)', async () => {
+    conRecibo().mockResolvedValueOnce(aplicado)
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 1 })
+    await reenvioDelCargo('i12-d4mk')
+    expect(prisma.posSyncIntent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ idempotencyKey: 'i12-d4mk', resultJson: { protocolo: 'huella-v1', retomable: true } }),
+    })
   })
 
   it('7133e3: APPLY_DISCOUNT con `manual` delega el descuento manual con SU llave, el motivo y la marca de la cola', async () => {
@@ -3175,6 +3304,16 @@ describe('Retoma con huella transaccional tras una caída del servidor (plan 202
     { errorCode: 'ACTOR_MISMATCH', texto: 'La operación pertenece a otra sesión. Requiere revisión del gerente.' },
     { errorCode: 'PERMISSION_DENIED', texto: 'No tienes permiso para reproducir PAY_CASH.' },
     { errorCode: 'OUTCOME_UNKNOWN', texto: 'No se pudo confirmar si la operación terminó. Revisa la cuenta antes de repetirla.' },
+    // D1 (Codex r3 #7): el descuento sobre una cuenta con abono repite el mismo texto de la primera vez.
+    {
+      errorCode: 'CUENTA_CON_ABONO',
+      texto: 'Esa cuenta ya tenía un pago aplicado y no admitió el descuento. Revisa la cuenta antes de repetirlo.',
+    },
+    // D1 (Codex r4 #5): el descuento que esperaba a un cobro de la terminal no pierde su instrucción al repetirse.
+    {
+      errorCode: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
+      texto: 'Había un cobro con tarjeta en curso en la terminal para esa cuenta. Revisa la cuenta antes de repetirlo.',
+    },
     { errorCode: 'ALGO_DEL_DOMINIO', texto: 'El servidor ya había rechazado esta operación. Revisa la cuenta antes de repetirla.' },
     { errorCode: null, texto: 'El servidor ya había rechazado esta operación. Revisa la cuenta antes de repetirla.' },
   ])('D20: el rechazo repetido ($errorCode) trae un texto en español, no viene vacío', async ({ errorCode, texto }) => {

@@ -13,7 +13,7 @@ const item = (prepared: boolean, approvedBy: string | null, status = 'PENDING_AP
   unit: 'KILOGRAM',
   unitPrice: new Decimal(300),
   batches: [],
-  rawMaterial: { id: 'raw', name: 'Harina', unit: 'GRAM', currentStock: new Decimal(0), perishable: false },
+  rawMaterial: { id: 'raw', venueId: 'venue', name: 'Harina', unit: 'GRAM', currentStock: new Decimal(0), perishable: false },
   purchaseOrder: {
     id: 'po',
     orderNumber: 'XML-invoice',
