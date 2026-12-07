@@ -191,6 +191,12 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
       SYNC,
     ],
   },
+  // D7 (hz:6d7988af, Codex compat r5 #1): al final de la cadena de la tienda, la rebaja del motor que el premio dejó en $0 se quita. Sólo
+  // una fila en $0 y sin reducción de impuesto (no mueve cabecera, IVA ni el reparto de las demás) y, en estricto, devuelve su uso.
+  'src/services/online-ordering/beneficios.service.ts#aplicarBeneficiosEnTx': {
+    clase: 'QUITA',
+    marcas: ['amount: { lte: 0 }, taxReduction: 0', 'devolverUsoDelDescuentoEnTx('],
+  },
   'src/services/mobile/loyalty.mobile.service.ts#redeemPointsToOrderInTransaction': {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', 'recalculateOrderTotals('],
