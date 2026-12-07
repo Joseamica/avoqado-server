@@ -1,8 +1,9 @@
 /**
  * El canje de créditos de una RESERVA, en un solo lugar (D679, Task 1).
  *
- * Lo usan los tres caminos que reservan con créditos: la clase del widget (`createClassReservation`), la cita del widget
- * (`redeemCreditsWithCompensation`) y la clase de la app de clientes (`createClassReservationForConsumer`). Antes eran tres
+ * Lo usan los tres caminos que reservan con créditos, siempre en la MISMA transacción del alta: la clase del widget
+ * (`createClassReservation`), la cita del widget (`enLaMismaTransaccion` de `createReservation`, hz:cf6cbc51:D2) y la clase de
+ * la app de clientes (`createClassReservationForConsumer`). Antes eran tres
  * copias. El canje a mano del DASHBOARD y «Sí llegó» son correcciones de una persona y van aparte (guardia:
  * `tests/unit/architecture/canjeUnicoDeReservas.test.ts`).
  */
@@ -214,6 +215,13 @@ export async function redeemCreditsForReservation(
   const [reserva] = await tx.$queryRaw<
     { status: string; startsAt: Date; partySize: number; classSessionId: string | null }[]
   >`SELECT status, "startsAt", "partySize", "classSessionId" FROM "Reservation" WHERE id = ${args.reservationId} AND "venueId" = ${args.venueId} FOR UPDATE`
+  // Tarjeta de sellos (hz:ca384958:D4, r4 #5): un canje que termina DESPUÉS de la llegada (la cita en línea canjea en su propia
+  // transacción) reabre la marca, y el barrido vuelve a decidir con el canje ya visible. Bajo el candado de arriba y en la misma
+  // transacción: si el canje falla, no se reabre nada; sin llegada marcada, no casa y no escribe.
+  await tx.reservation.updateMany({
+    where: { id: args.reservationId, venueId: args.venueId, stampEligibleAt: { not: null } },
+    data: { stampProcessedAt: null },
+  })
   let pagoConIlimitado = false
 
   let totalCreditsUsed = 0

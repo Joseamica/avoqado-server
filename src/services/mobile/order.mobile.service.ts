@@ -95,7 +95,13 @@ import {
   etiquetarFilaDelImporteLibreEnTx,
   sumarUsosDeVentaEnTx,
 } from '../shared/usoDelDescuento'
-import { anotarEnvioEnTx, envioYaHechoEnTx, firmaDelManual, type DescuentoManualDeMesa } from '../shared/llaveDelDescuentoDeMesa'
+import {
+  anotarEnvioEnTx,
+  DESCUENTO_YA_APLICADO,
+  envioYaHechoEnTx,
+  firmaDelManual,
+  type DescuentoManualDeMesa,
+} from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
 import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
@@ -1156,7 +1162,17 @@ export const DESCUENTO_DE_CUENTA_SIN_AUTORIZACION = 'DESCUENTO_DE_CUENTA_SIN_AUT
  * D6 · B: lo que la venta ESCRIBE y pide `discounts:apply`: `etiqueta` = la llave del PIN del descuento de cuenta que aplica de
  * verdad (el id del catálogo o `manual`), o null si no hay o lo juzga otro candado aquí mismo; `combos` = aplica promociones.
  */
-type LoQueSeJuzga = { etiqueta: string | null; combos: boolean; cuadra?: (valor: ValorDelPin) => boolean }
+type LoQueSeJuzga = {
+  etiqueta: string | null
+  combos: boolean
+  cuadra?: (valor: ValorDelPin) => boolean
+  /**
+   * Publicar 6-dic (Codex compat r1 #1; la regla de D13, founder 6-dic «A»): en línea, el importe libre trae la etiqueta de un descuento
+   * que AHORA no es de toda la cuenta (el dueño lo cambió con el carrito abierto: a productos, categorías o grupo de clientes). Su nombre, para decirlo en vez del 403 con teclado que ningún
+   * PIN resuelve.
+   */
+  etiquetaQueCambioDeAlcance?: string | null
+}
 
 /**
  * 🔴 DINERO (D6 · B, hz:1d10e3f9:D6, founder 5-dic: «el escritor es el único juez»). En la transacción de la venta, con el descuento de
@@ -1223,6 +1239,14 @@ async function juzgarDescuentoDeCuentaEnTx(
   if (yaUsado) {
     throw new ForbiddenError(
       'El código del gerente para este descuento ya se usó en otra venta (también si se anuló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
+      DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
+    )
+  }
+  // Publicar 6-dic: el descuento cambió de alcance con el carrito abierto. Como D13 (Mesas): se rechaza con el porqué y la salida, nunca
+  // con el teclado del gerente (su PIN sería de la llave vieja). ANDROID muestra este texto tal cual (mismo código que el de arriba).
+  if (juzga.etiquetaQueCambioDeAlcance != null) {
+    throw new ForbiddenError(
+      `El descuento «${juzga.etiquetaQueCambioDeAlcance}» cambió mientras lo aplicabas: ya no se puede usar en toda la cuenta. Quítalo de la cuenta para cobrar.`,
       DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
     )
   }
@@ -2563,6 +2587,10 @@ export async function crearVentaDeMostradorEnTx(
           return false
         }
       : v => cubreElImporte(v, input.discount ?? 0, input.subtotalDeLaCaja),
+    etiquetaQueCambioDeAlcance:
+      !enLaCola && etiquetaDelJuicio === 'manual' && input.descuentoDeCatalogoId && etiquetaDeCuenta && etiquetaDeCuenta.scope !== 'ORDER'
+        ? (etiquetaDeCuenta.name ?? 'del catálogo')
+        : null,
   })
   const aplicoLaCuenta = autoridadDeLaCuenta.aplico ?? appliedByStaffVenue?.id ?? null
   // D12: el renglón ajustado lleva el ajuste Y, si tiene, su descuento de catálogo; la fila del catálogo sólo explica lo suyo.
@@ -3628,6 +3656,8 @@ export async function updateOrderDetails(
 
 // MARK: - Table order discounts (check panel "Descuentos")
 
+const SOLO_DESCUENTOS_DE_ORDEN = 'Solo descuentos de orden aplican a la cuenta completa'
+
 /**
  * TABLE_SERVICE — applies a catalog ORDER-scope discount to the open check
  * and recomputes totals (same recalc the comp path uses, so % discounts
@@ -3778,10 +3808,11 @@ export async function applyOrderDiscountInTransaction(
   // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
   const pideAprobacion = pideAprobacionDeGerente(discount)
   if (pideAprobacion && !aprobacion) throw sinAprobacionDelDescuento()
-  if (discount.scope !== 'ORDER') {
-    throw new BadRequestError('Solo descuentos de orden aplican a la cuenta completa')
-  }
-
+  // hz:6d7988af:D3 (Codex r1 #1, r2 #1): en la COLA, «ya está» se pregunta ANTES del alcance: la TPV aplica en línea descuentos por
+  // producto o categoría y, si se pierde la respuesta, su reenvío llega aquí; lo que ya entró se contesta como hecho. En línea, el orden
+  // de siempre: primero el alcance.
+  const fueraDeAlcance = discount.scope !== 'ORDER'
+  if (fueraDeAlcance && !opciones.enLaCola) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
   const dup = await tx.orderDiscount.findFirst({ where: { orderId, discountId } })
   // Tarjeta na24531d (Codex r6 #1, r7 #2): la fila marcada de un cobro de vales V7 es sólo reporte y no cuenta como «ya aplicado» (p. ej.
   // el dueño cambió el alcance del descuento después de cobrar el vale). Si la primera que aparece es marcada, se cuenta exacto, bajo el
@@ -3791,7 +3822,17 @@ export async function applyOrderDiscountInTransaction(
     (!esFilaDeValeV7(dup.reparto) ||
       (await tx.orderDiscount.count({ where: { orderId, discountId } })) >
         (await tx.orderDiscount.count({ where: { orderId, discountId, reparto: { path: ['deValeV7'], equals: true } } })))
-  if (yaAplicado) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta')
+  if (yaAplicado) {
+    // hz:6d7988af:D3: con su código, la cola contesta ACKED el reenvío de lo que ya entró (en línea sigue el 400). Codex r1 #2: sólo si la
+    // fila de verdad rebaja; una de $0 (el recálculo la dejó sin nada que descontar) no cumple lo que pedía el toque: sigue el rechazo de
+    // siempre, sin código. Contado igual que arriba (la fila marcada de vales V7 no cuenta).
+    const conImporte = { orderId, discountId, amount: { gt: 0 } }
+    const rebaja =
+      (await tx.orderDiscount.count({ where: conImporte })) >
+      (await tx.orderDiscount.count({ where: { ...conImporte, reparto: { path: ['deValeV7'], equals: true } } }))
+    throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', rebaja ? DESCUENTO_YA_APLICADO : undefined)
+  }
+  if (fueraDeAlcance) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
 
   const subtotal = Number(order.subtotal)
   const value = Number(discount.value)

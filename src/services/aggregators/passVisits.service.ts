@@ -344,6 +344,8 @@ export async function rejectPassVisit(venueId: string, visitId: string, staffId:
     // Si el check-in no se puede deshacer (p. ej. ya hay un cobro), no se rechaza nada: la transacción se deshace entera.
     if (v.reservationId && reservation?.status === 'CHECKED_IN') {
       try {
+        // Sellos (hz:ca384958:D4): se queda en `undoCheckIn`, no en `undoCheckInConSello`. La reserva de un pase nunca da sello
+        // (no la paga un paquete del negocio); el CAS igual borra su marca, por si acaso.
         await undoCheckIn(tx, {
           reservationId: v.reservationId,
           venueId,

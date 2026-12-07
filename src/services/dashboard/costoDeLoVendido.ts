@@ -1,0 +1,134 @@
+/**
+ * Costo de lo vendido por renglón de venta (hz:5fad4f26:D19): para «Ventas por categoría» con costo, ganancia y margen, como el
+ * «Cost of goods sold» y el «Gross profit» del reporte de artículos de Square.
+ *
+ * De dónde sale el costo de CADA renglón vendido (`OrderItem`):
+ *   1. Real: lo que el inventario descontó por ese renglón, con su costo del día:
+ *      · en el vale de venta de su cuenta (`InventoryPosting` SALE → su línea con `orderItemId`): piezas `InventoryMovement` SALE
+ *        (|cantidad| × costo) + insumos `RawMaterialMovement` USAGE (−costImpact, FIFO). Es la misma fuente que el costo de ventas
+ *        del estado de resultados (`computePeriodCogsCents`), sólo que ligada al renglón para repartirla por categoría.
+ *      · en un vale por área, por su reserva consumida (`OrderItem.areaTicketLineId` → `AreaTicketInventoryReservation` CONSUMED):
+ *        la pieza es el movimiento de la reserva (`inventoryMovementId`) y los insumos son todas las salidas FIFO que llevan la
+ *        reserva en `reference` (una por lote). La cuenta de un vale por área cierra con un vale de inventario SIN líneas, así que
+ *        sin esto todo lo de los vales salía «estimado» (Codex D19 #2).
+ *      Es real sólo si TODOS sus movimientos traen costo mayor que 0. Un movimiento sin costo o en $0 es un insumo o producto al
+ *      que nadie le puso costo: el renglón cae al estimado y la pantalla lo dice.
+ *   2. Estimado: sin costo real (no lleva inventario, la cuenta sigue abierta, lo vendido sin reserva en un vale por área quedó
+ *      agrupado por cuenta, o un movimiento no trae costo), el costo de HOY de su receta o de su producto × la cantidad (o × los
+ *      kilos si se vende por peso). Sólo de un producto de la MISMA sucursal (una cotización convertida puede traer el producto de
+ *      otra: Codex D19 #1). Se marca aparte para que la pantalla diga «estimado».
+ *      Si el producto NO descuenta inventario y sólo su extra sí (un extra con receta), lo real es sólo el extra: al producto se le
+ *      suma su estimado (Codex D19 #5).
+ *   3. Sin costo: ni real ni estimado. Ese renglón no suma costo, sus ventas no entran a la ganancia ni al margen, y se cuenta en
+ *      `sin_costo` para que la pantalla avise.
+ *
+ * ponytail: el estimado usa el costo de HOY (receta o producto), no el del día de la venta; por eso se marca.
+ * ponytail: si el producto descuenta inventario se toma como cubierto con la configuración de HOY (`trackInventory` + método).
+ * ponytail: un reembolso con «Reabastecer» no resta su costo aquí (la venta tampoco resta su importe en este reporte).
+ * ponytail: en un vale por área sólo cuenta lo reservado; un insumo que se agregó a la receta entre emitir y cobrar se descuenta
+ *   agrupado por cuenta y no se atribuye al renglón (Codex D19 segunda revisión #2, raro).
+ * ponytail: los insumos de un vale por área se buscan por `reference` acotado al insumo (`rawMaterialId`, con índice); no hay índice
+ *   por `reference`. Con 10 mil movimientos en producción (7-dic) no pesa; si crece, va un índice compuesto.
+ */
+
+/** Alias de la consulta del costo REAL de cada renglón. */
+const REAL = 'crv'
+/** Alias de la receta del producto, para el estimado. */
+const RECETA = 'rcp'
+
+/**
+ * Joins que agrega la consulta principal del reporte cuando se pide el costo. Usa `o` (Order), `oi` (OrderItem) y `p` (Product).
+ * El costo real se busca por la cuenta (`InventoryPosting.orderId`, con índice) y sus líneas (`postingId`, índice de la llave
+ * única), o por la reserva del renglón del vale (`areaTicketLineId`, en la llave única de la reserva): no barre otras cuentas.
+ */
+export function sqlJoinsDelCosto(): string {
+  return `
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*) AS movimientos, COUNT(NULLIF(m.costo, 0)) AS con_costo, SUM(m.costo) AS suma
+        FROM (
+          SELECT mv.costo
+            FROM "InventoryPosting" ip
+            JOIN "InventoryPostingLine" pl ON pl."postingId" = ip.id
+            CROSS JOIN LATERAL (
+              SELECT ABS(im.quantity) * im."unitCost" AS costo
+                FROM "InventoryMovement" im
+               WHERE im."postingLineId" = pl.id AND im.type = 'SALE'
+              UNION ALL
+              SELECT -rm."costImpact"
+                FROM "RawMaterialMovement" rm
+               WHERE rm."postingLineId" = pl.id AND rm.type = 'USAGE'
+            ) mv
+           WHERE ip."orderId" = o.id
+             AND ip."venueId" = o."venueId"
+             AND ip."effectKind" = 'SALE'
+             AND pl."orderItemId" = oi.id
+          UNION ALL
+          SELECT ABS(im.quantity) * im."unitCost"
+            FROM "AreaTicketInventoryReservation" r
+            JOIN "InventoryMovement" im ON im.id = r."inventoryMovementId" AND im.type = 'SALE'
+           WHERE r."areaTicketLineId" = oi."areaTicketLineId"
+             AND r."venueId" = o."venueId"
+             AND r.status = 'CONSUMED'
+             AND r."inventoryKind" = 'QUANTITY_INVENTORY'
+          UNION ALL
+          SELECT -rm."costImpact"
+            FROM "AreaTicketInventoryReservation" r
+            JOIN "RawMaterialMovement" rm
+              ON rm."rawMaterialId" = r."inventoryId" AND rm.reference = r.id AND rm.type = 'USAGE' AND rm."venueId" = r."venueId"
+           WHERE r."areaTicketLineId" = oi."areaTicketLineId"
+             AND r."venueId" = o."venueId"
+             AND r.status = 'CONSUMED'
+             AND r."inventoryKind" = 'RAW_MATERIAL'
+        ) m
+    ) ${REAL} ON TRUE
+    LEFT JOIN "Recipe" ${RECETA} ON ${RECETA}."productId" = p.id AND p."venueId" = o."venueId"`
+}
+
+/** Costo REAL del renglón: la suma de sus movimientos si TODOS traen costo mayor que 0; `NULL` si no hay o si falta alguno. */
+function sqlCostoReal(): string {
+  return `(CASE WHEN ${REAL}.movimientos > 0 AND ${REAL}.con_costo = ${REAL}.movimientos THEN ${REAL}.suma END)`
+}
+
+/** Costo de HOY de la receta o del producto (de la misma sucursal) × la cantidad o los kilos; `NULL` si no hay ninguno. */
+function sqlCostoDeHoy(): string {
+  return `(CASE WHEN p."venueId" = o."venueId" THEN CASE
+      WHEN ${RECETA}."totalCost" > 0 THEN ${RECETA}."totalCost" * COALESCE(oi."weightQuantity", oi.quantity)
+      WHEN p.cost > 0 THEN p.cost * COALESCE(oi."weightQuantity", oi.quantity)
+    END END)`
+}
+
+/** ¿El producto mismo descuenta inventario (no sólo sus extras)? Con la configuración de hoy, como `getProductInventoryMethod`. */
+function sqlProductoDescuenta(): string {
+  return `COALESCE(p."trackInventory" AND (p."inventoryMethod" IS NOT NULL OR ${RECETA}.id IS NOT NULL), false)`
+}
+
+/** La parte ESTIMADA del renglón: todo, si no tiene costo real; el producto, si lo real es sólo de sus extras. */
+function sqlEstimadoDelRenglon(): string {
+  return `(CASE WHEN ${sqlCostoReal()} IS NULL OR NOT ${sqlProductoDescuenta()} THEN ${sqlCostoDeHoy()} END)`
+}
+
+/**
+ * ¿El renglón tiene su costo COMPLETO (real o estimado)? Si lo real es sólo de un extra y el producto no tiene costo de hoy, no:
+ * el renglón cuenta como «sin costo» (su venta no entra a la ganancia), en vez de enseñar la venta entera menos el extra como
+ * ganancia (Codex D19 segunda revisión #5).
+ */
+function sqlTieneCosto(): string {
+  return `(${sqlCostoDeHoy()} IS NOT NULL OR (${sqlCostoReal()} IS NOT NULL AND ${sqlProductoDescuenta()}))`
+}
+
+/**
+ * Columnas agregadas por grupo (van después de las de ventas en el SELECT principal). `netoDelRenglon` es la venta neta de un
+ * renglón (bruta − descuentos) con la MISMA fórmula que las columnas de ventas.
+ *   · costo_real: Σ costo real de los renglones que lo tienen.
+ *   · costo_estimado: Σ la parte estimada.
+ *   · sin_costo: cuántos renglones no tienen ni uno ni otro.
+ *   · ventas_con_costo: la venta neta de los renglones CON costo: la ganancia y el margen se calculan sólo sobre ella, para no
+ *     contar como ganancia lo que se vendió sin costo (Codex D19 #9).
+ */
+export function sqlColumnasDelCosto(netoDelRenglon: string): string {
+  return `,
+      COALESCE(SUM(${sqlCostoReal()}) FILTER (WHERE ${sqlTieneCosto()}), 0) as costo_real,
+      COALESCE(SUM(${sqlEstimadoDelRenglon()}), 0) as costo_estimado,
+      (COUNT(oi.id) FILTER (WHERE NOT ${sqlTieneCosto()}))::integer as sin_costo,
+      COALESCE(SUM(${netoDelRenglon}) FILTER (WHERE ${sqlTieneCosto()}), 0) as ventas_con_costo`
+}

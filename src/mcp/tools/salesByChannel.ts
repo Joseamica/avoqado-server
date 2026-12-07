@@ -6,30 +6,14 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
-import type { SalesBreakdownRow } from '@/services/dashboard/salesSummaryCanales'
+import { NOMBRE_DEL_CANAL, type SalesBreakdownRow } from '@/services/dashboard/salesSummaryCanales'
 import { AVISO_PUENTE_QR_CAIDO } from '@/services/legacy/qrPayments.legacy.service'
 import { RESPUESTA_RANGO_FUERA_DEL_PLAN, rangoBloqueadoPorPlan } from '@/services/dashboard/salesSummaryPlanRange'
 import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import { addCivilDays } from '@/utils/venueDateKeys'
 
-/** El nombre que ve el dueño en el panel (Reportes › Resumen de ventas › Ventas por canal). */
-export const NOMBRE_DEL_CANAL: Record<string, string> = {
-  COUNTER: 'Mostrador',
-  TABLES: 'Mesas',
-  KIOSK: 'Autoservicio',
-  QR: 'QR del cliente',
-  ONLINE_STORE: 'Tienda en línea',
-  WEB_CHECKOUT: 'Pagos en línea',
-  PAYMENT_LINK: 'Ligas de pago',
-  PHONE: 'Teléfono',
-  DASHBOARD: 'Registradas en el panel',
-  RAPPI: 'Rappi',
-  UBER_EATS: 'Uber Eats',
-  DIDI_FOOD: 'DiDi Food',
-  OTHER_DELIVERY: 'Otras apps de delivery',
-  QR_LEGACY: 'QR (sistema anterior)',
-  OTHER: 'Otro canal',
-}
+/** El nombre que ve el dueño en el panel (Reportes › Resumen de ventas › Ventas por canal); vive con la regla del canal. */
+export { NOMBRE_DEL_CANAL }
 
 export const NOMBRE_DEL_TIPO: Record<string, string> = {
   DINE_IN: 'En el local',
