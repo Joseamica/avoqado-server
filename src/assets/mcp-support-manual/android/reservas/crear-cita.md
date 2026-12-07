@@ -12,13 +12,14 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 843c15ae06bf68dd0d9c755525a9971e701052b7
+sourceRef: 3c2bb658495fd10988b7dbdfbe86719c3c184a36
 keywords:
   - crear cita
   - agendar cita
   - nueva reserva
   - reservar
   - apartar horario
+  - crear cita sin internet
 ---
 
 ## Antes de empezar
@@ -41,4 +42,6 @@ keywords:
 
 ## Sin internet
 
-- Si aparece «Guardado sin conexión», la cita quedó guardada en el aparato, pero todavía no está creada: la app la manda la próxima vez que el aparato se vuelva a conectar a la red o que se reinicie la app; si sólo se cayó el internet y el aparato siguió conectado a su red, puede quedarse esperando. El servidor todavía puede rechazarla (por ejemplo, si ese horario ya se ocupó): cuando vuelva el internet, revisa en *Calendario* que aparezca.
+- Desde la versión 2.25.74, crear una cita necesita internet: sin conexión, arriba sale «Sin conexión: para cambiar o crear una reserva necesitas internet. Llegadas, confirmar y cancelar sí funcionan sin conexión.» y *Crear* sale apagado; espera a que vuelva el internet.
+- Si la conexión se cae justo al tocar *Crear*, sale «Sin confirmar · No pudimos confirmar si la reserva se creó. Revisa el calendario antes de tocar «Crear» otra vez…»: lo que escribiste sigue ahí. Busca la cita en *Calendario*; si ya aparece, no la vuelvas a crear.
+- En una versión anterior, sin internet sale «Guardado sin conexión»: la cita quedó guardada en el aparato, pero todavía no está creada. La app la manda sola cuando el aparato se vuelve a conectar a la red o se reinicia la app (desde la 2.25.74, también cuando sólo vuelve el internet); si sólo se cayó el internet, en esa versión puede quedarse esperando. El servidor todavía puede rechazarla (por ejemplo, si ese horario ya se ocupó): cuando vuelva el internet, revisa en *Calendario* que aparezca.

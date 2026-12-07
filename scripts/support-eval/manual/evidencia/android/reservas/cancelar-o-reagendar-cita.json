@@ -1,8 +1,8 @@
 {
   "pagina": "android/reservas/cancelar-o-reagendar-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7",
-  "version": "2.25.42",
+  "sourceRef": "3c2bb658495fd10988b7dbdfbe86719c3c184a36",
+  "version": "2.25.73 + rama fix/d6-rechazo-reservas-sin-red (PR #471; sale en la 2.25.74 o la siguiente)",
   "pasos": [
     {
       "paso": 1,
@@ -13,67 +13,67 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 170,
+      "linea": 177,
       "cita": "onReservationClick = { onOpenReservation(it.id) },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 214,
+      "linea": 215,
       "cita": "ActionPill(\"Reagendar\", state.isAllowed(ReservationAction.RESCHEDULE)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 169,
+      "linea": 181,
       "cita": "Text(\"Reagendar reserva\", style = MaterialTheme.typography.headlineSmall)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 184,
+      "linea": 210,
       "cita": "Text(\"Fecha: ${date.format(DateTimeFormatter.ofPattern(\"EEE, dd MMM yyyy\"))}\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 195,
+      "linea": 221,
       "cita": "Text(\"Inicio: ${startTime.format(DateTimeFormatter.ofPattern(\"HH:mm\"))}\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 201,
+      "linea": 227,
       "cita": "Text(\"Fin: ${endTime.format(DateTimeFormatter.ofPattern(\"HH:mm\"))}\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 222,
+      "linea": 248,
       "cita": "Text(\"Continuar\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleConfirmSheet.kt",
-      "linea": 273,
+      "linea": 276,
       "cita": "\"Tipo de notificación\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleConfirmSheet.kt",
-      "linea": 185,
+      "linea": 188,
       "cita": "label = { Text(\"Mensaje de notificación (opcional)\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleConfirmSheet.kt",
-      "linea": 122,
+      "linea": 124,
       "cita": "text = \"Reprogramar cita\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 216,
+      "linea": 217,
       "cita": "ActionPill(\"Cancelar\", state.isAllowed(ReservationAction.CANCEL)"
     },
     {
@@ -137,54 +137,69 @@
     {
       "afirmacion": "Sin red la acción se guarda en la cola del aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 108
+      "linea": 124
     },
     {
       "afirmacion": "Si aparece «Sin conexión: se cancelará al volver el internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 277
+      "linea": 275
     },
     {
       "afirmacion": "Si aparece «Sin conexión: se reagendará al volver el internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 278
+      "linea": 276
     },
     {
       "afirmacion": "Si aparece el aviso de encolado: se encola con isOnline() = red del aparato Y servidor alcanzable",
       "archivo": "app/src/main/java/com/avoqado/pos/core/util/ConnectivityMonitor.kt",
-      "linea": 71
+      "linea": 126
     },
     {
-      "afirmacion": "Si aparece el aviso: el reintentador sólo escucha la red del aparato",
+      "afirmacion": "Desde la 2.25.74 la cola sale al volver la red del aparato y al volver el servidor (isConnected && isServerReachable; el servidor se vuelve a revisar cada 10 s)",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationActionsRetrier.kt",
-      "linea": 52
+      "linea": 69
     },
     {
-      "afirmacion": "Si aparece el aviso: isOnlineFlow es sólo la red del aparato, no el servidor",
+      "afirmacion": "En una versión anterior el reintentador sólo escuchaba isOnlineFlow, que es la red del aparato y no el servidor: si sólo se caía el internet podía quedarse esperando",
       "archivo": "app/src/main/java/com/avoqado/pos/core/util/ConnectivityMonitor.kt",
-      "linea": 74
+      "linea": 129
     },
     {
       "afirmacion": "Si aparece el aviso: al arrancar la app el reintentador lee el estado actual y vacía si hay red",
       "archivo": "app/src/main/java/com/avoqado/pos/AvoqadoApp.kt",
-      "linea": 65
+      "linea": 69
+    },
+    {
+      "afirmacion": "Desde la 2.25.74 «Editar» necesita internet: sin red no se guarda en el aparato (enLinea)",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 213
+    },
+    {
+      "afirmacion": "Texto «Sin conexión: para cambiar o crear una reserva necesitas internet…» y «Guardar» apagado",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
+      "linea": 144
+    },
+    {
+      "afirmacion": "Si la conexión se cae al tocar «Guardar»: «Sin confirmar», lo escrito se queda y guardarlo dos veces no lo duplica",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
+      "linea": 535
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: el interruptor de reservas es de ESTE aparato (SharedPreferences), no del negocio",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsViewModel.kt",
-      "linea": 71
+      "linea": 76
     },
     {
       "ruta": "Antes: sin activar, «Más» ofrece «Reservaciones»",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 677
+      "linea": 712
     },
     {
       "ruta": "Antes: el botón «Activar reservas»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsScreen.kt",
-      "linea": 98
+      "linea": 99
     },
     {
       "ruta": "Antes: interruptor local Y plan",
@@ -204,7 +219,7 @@
     {
       "ruta": "Problema: Cancelar pide reservations:cancel",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
-      "linea": 38
+      "linea": 40
     },
     {
       "ruta": "Problema: cancelar no se deshace",
@@ -214,18 +229,19 @@
     {
       "ruta": "Problema: fin antes del inicio",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 207
+      "linea": 233
     },
     {
       "ruta": "Problema: cliente sin teléfono",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleConfirmSheet.kt",
-      "linea": 148
+      "linea": 151
     }
   ],
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
-    "filasCreadas": []
+    "filasCreadas": [],
+    "nota": "7-dic (hz:ea4f509b:D6): sourceRef movido a 3c2bb658495fd10988b7dbdfbe86719c3c184a36 (rama fix/d6-rechazo-reservas-sin-red, PR #471) por los renglones de reservas sin internet y al cerrar sesión; las citas de los pasos se buscaron en ese commit y las demás líneas se movieron con el diff de git y se revisaron a mano."
   },
   "codex": {
     "lote": 4,

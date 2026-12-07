@@ -1,8 +1,8 @@
 {
   "pagina": "windows/personal/bloqueo-de-pantalla",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50",
-  "version": "2.25.67-escritorio",
+  "sourceRef": "3c2bb658495fd10988b7dbdfbe86719c3c184a36",
+  "version": "2.25.73-escritorio + rama fix/d6-rechazo-reservas-sin-red (PR #471; sale en la 2.25.74 o la siguiente)",
   "pasos": [
     {
       "paso": 1,
@@ -13,31 +13,31 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 796,
+      "linea": 826,
       "cita": "label = \"Ajustes\","
     },
     {
       "paso": 1,
-      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 2037,
-      "cita": "title = \"Este aparato\","
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt",
+      "linea": 20,
+      "cita": "ESTE_APARATO(\"Este aparato\"),"
     },
     {
       "paso": 1,
-      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 2060,
-      "cita": "label = \"Bloqueo de pantalla\","
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 199,
+      "cita": "titulo = \"Bloqueo de pantalla\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 329,
+      "linea": 335,
       "cita": "Text(\"Bloquear la pantalla con PIN\", style = MaterialTheme.typography.titleMedium)"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 338,
+      "linea": 344,
       "cita": "Text(\"Se bloquea después de\", style = MaterialTheme.typography.titleSmall)"
     },
     {
@@ -55,31 +55,31 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 241,
+      "linea": 250,
       "cita": "TextButton(onClick = { conTeclado = true }) { Text(\"Escribir PIN\") }"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 268,
+      "linea": 277,
       "cita": "title = \"Activar el bloqueo\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 273,
+      "linea": 282,
       "cita": "PrimaryButton(text = \"Activar\", onClick = activar, enabled = pin.length in 4..10 && !enviando, isLoading = enviando, fullWidth = true)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 290,
+      "linea": 291,
       "cita": "encabezado = listOfNotNull(\"Pantalla bloqueada\", secureStorageDelCandado.venueDisplayName).joinToString(\" · \"),"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 95,
+      "linea": 99,
       "cita": "text = \"Escribe tu PIN\","
     },
     {
@@ -103,13 +103,13 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 152,
+      "linea": 156,
       "cita": "text = \"Ahora está a nombre de ${estado.nombre}\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 141,
+      "linea": 145,
       "cita": "text = \"Entrar\","
     },
     {
@@ -121,7 +121,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 101,
+      "linea": 105,
       "cita": "text = \"Entra quien lo escriba, con su nombre y sus permisos.\","
     },
     {
@@ -139,13 +139,13 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 214,
-      "cita": "TextButton(onClick = onCerrarSesion, modifier = Modifier.padding(bottom = AvoqadoTheme.spacing.sm)) { Text(\"Cerrar sesión\") }"
+      "linea": 222,
+      "cita": "Text(\"Cerrar sesión\")"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 299,
+      "linea": 303,
       "cita": "onCerrarSesion = { appState.onLogout() },"
     },
     {
@@ -177,7 +177,7 @@
     {
       "afirmacion": "Cambiar el ajuste necesita internet: «Sin conexión: este ajuste se cambia con internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/tpvsettings/data/TpvSettingsRepository.kt",
-      "linea": 1035
+      "linea": 1037
     },
     {
       "afirmacion": "Activar el bloqueo necesita internet: «Sin conexión: para activar el bloqueo se necesita internet.»",
@@ -189,27 +189,27 @@
     {
       "ruta": "Sólo ADMIN para arriba puede cambiar el ajuste",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 296
+      "linea": 334
     },
     {
       "ruta": "El renglón «Bloqueo de pantalla» abre la hoja con puedeCambiar",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1300
+      "linea": 1256
     },
     {
       "ruta": "Texto para quien no puede cambiarlo",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 366
+      "linea": 372
     },
     {
       "ruta": "Se tapa sólo la pantalla del POS; la del cliente y el kiosco no",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 351
+      "linea": 357
     },
     {
       "ruta": "Viene apagado",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 331
+      "linea": 337
     },
     {
       "ruta": "Si aparece: PIN incorrecto",
@@ -239,7 +239,7 @@
     {
       "ruta": "Un carrito sin abono sí es reposo (sólo «Saldo pendiente» lo frena)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 1488
+      "linea": 1639
     },
     {
       "ruta": "El servidor: screen-unlock (titular o relevo)",
@@ -266,7 +266,7 @@
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
     "filasCreadas": [],
-    "nota": "Recorrido final del 1-dic en el POS de WINDOWS del Alien, compilado de 1b72812d (= sourceRef), contra el SERVIDOR 486c8ba61 en el 3006 (report.md, «A · Bloqueo con PIN, código final», fotos qa-bloqueo-aw-*.png): PASS en reposo (se tapa ~62 s), teclado físico ignorado (6900{ENTER}123{F3}{F12}{ESC}), la titular destapa, 3 PIN malos dan la espera, otro PIN entra, SERVIDOR sin respuesta (SIGSTOP: otra persona ve «Sin conexión · por ahora sólo entra …» y la titular abre), cambio de PIN (viejo 422 «PIN incorrecto», nuevo 200) y «Cerrar sesión» con la ventana restaurada (~1280×800). NO PROBADO en WINDOWS: sin red real (se usó el SERVIDOR congelado), una ventana más chica que la restaurada, la máquina de efectivo y la pistola (la página los afirma por el código). Queda «NO PROBADO EN APARATO» sólo porque el paquete de WINDOWS de esa prueba no dejó sha256 (las carpetas se borraron al terminar) y el esquema exige apkSha256 para PROBADO. Antes (tanda 1): Probado el 1-dic en el POS de WINDOWS del escritorio del Alien (1920×1080) con ANDROID aaade510, 2.25.64-escritorio (:pos:empaquetarWindows), contra el SERVIDOR a88897b1f en el 3010: se tapa a los ~70 s, la titular destapa con clic, 3 PIN malos dan la espera, otro PIN entra, el teclado físico (también F3, F12 y Esc) no hace nada con la caja tapada y «Cerrar sesión» va a iniciar sesión (docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/report.md, fotos qa-bloqueo-w*.png). No se marca PROBADO: no hay huella del paquete y no se repitió tras los arreglos de Codex r1-r5; sin red, servidor colgado, cambio de PIN y la máquina de efectivo no se probaron en WINDOWS."
+    "nota": "Recorrido final del 1-dic en el POS de WINDOWS del Alien, compilado de 1b72812d (= sourceRef), contra el SERVIDOR 486c8ba61 en el 3006 (report.md, «A · Bloqueo con PIN, código final», fotos qa-bloqueo-aw-*.png): PASS en reposo (se tapa ~62 s), teclado físico ignorado (6900{ENTER}123{F3}{F12}{ESC}), la titular destapa, 3 PIN malos dan la espera, otro PIN entra, SERVIDOR sin respuesta (SIGSTOP: otra persona ve «Sin conexión · por ahora sólo entra …» y la titular abre), cambio de PIN (viejo 422 «PIN incorrecto», nuevo 200) y «Cerrar sesión» con la ventana restaurada (~1280×800). NO PROBADO en WINDOWS: sin red real (se usó el SERVIDOR congelado), una ventana más chica que la restaurada, la máquina de efectivo y la pistola (la página los afirma por el código). Queda «NO PROBADO EN APARATO» sólo porque el paquete de WINDOWS de esa prueba no dejó sha256 (las carpetas se borraron al terminar) y el esquema exige apkSha256 para PROBADO. Antes (tanda 1): Probado el 1-dic en el POS de WINDOWS del escritorio del Alien (1920×1080) con ANDROID aaade510, 2.25.64-escritorio (:pos:empaquetarWindows), contra el SERVIDOR a88897b1f en el 3010: se tapa a los ~70 s, la titular destapa con clic, 3 PIN malos dan la espera, otro PIN entra, el teclado físico (también F3, F12 y Esc) no hace nada con la caja tapada y «Cerrar sesión» va a iniciar sesión (docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/report.md, fotos qa-bloqueo-w*.png). No se marca PROBADO: no hay huella del paquete y no se repitió tras los arreglos de Codex r1-r5; sin red, servidor colgado, cambio de PIN y la máquina de efectivo no se probaron en WINDOWS. 7-dic (hz:ea4f509b:D6): sourceRef movido a 3c2bb658495fd10988b7dbdfbe86719c3c184a36 (rama fix/d6-rechazo-reservas-sin-red, PR #471) por los renglones de reservas sin internet y al cerrar sesión; las citas de los pasos se buscaron en ese commit y las demás líneas se movieron con el diff de git y se revisaron a mano."
   },
   "codex": {
     "lote": 14,

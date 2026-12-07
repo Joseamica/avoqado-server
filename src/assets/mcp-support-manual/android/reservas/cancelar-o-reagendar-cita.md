@@ -9,13 +9,14 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 843c15ae06bf68dd0d9c755525a9971e701052b7
+sourceRef: 3c2bb658495fd10988b7dbdfbe86719c3c184a36
 keywords:
   - cancelar cita
   - reagendar cita
   - cambiar la hora de la cita
   - reprogramar
   - mover cita
+  - editar cita
 ---
 
 ## Antes de empezar
@@ -37,4 +38,5 @@ keywords:
 
 ## Sin internet
 
-- Si aparece «Sin conexión: se reagendará al volver el internet.» o «Sin conexión: se cancelará al volver el internet.», el cambio quedó guardado en el aparato: la app la manda la próxima vez que el aparato se vuelva a conectar a la red o que se reinicie la app; si sólo se cayó el internet y el aparato siguió conectado a su red, puede quedarse esperando. Cuando vuelva el internet, revisa la cita en *Calendario*.
+- Si aparece «Sin conexión: se reagendará al volver el internet.» o «Sin conexión: se cancelará al volver el internet.», el cambio quedó guardado en el aparato: la app la manda sola cuando vuelve el internet. Desde la versión 2.25.74 también cuando el aparato siguió conectado a su red y sólo volvió el internet (lo revisa cada 10 segundos); en una versión anterior, en ese caso puede quedarse esperando hasta que el aparato se vuelva a conectar a la red o se reinicie la app. Cuando vuelva el internet, revisa la cita en *Calendario*.
+- Desde la versión 2.25.74, *Editar* (cambiar personas, servicio, notas u otros datos de la cita) necesita internet: sin conexión, arriba sale «Sin conexión: para cambiar o crear una reserva necesitas internet. Llegadas, confirmar y cancelar sí funcionan sin conexión.» y *Guardar* sale apagado. Si la conexión se cae justo al tocar *Guardar*, sale «Sin confirmar»: lo que escribiste sigue ahí; toca *Guardar* otra vez cuando vuelva el internet (guardarlo dos veces no lo duplica). En una versión anterior, *Editar* sin internet sale «Guardado sin conexión» y el cambio se manda solo como los de arriba; el servidor todavía puede rechazarlo: revisa la cita en *Calendario*.

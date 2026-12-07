@@ -1,8 +1,8 @@
 {
   "pagina": "android/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7",
-  "version": "2.25.42",
+  "sourceRef": "3c2bb658495fd10988b7dbdfbe86719c3c184a36",
+  "version": "2.25.73 + rama fix/d6-rechazo-reservas-sin-red (PR #471; sale en la 2.25.74 o la siguiente)",
   "pasos": [
     {
       "paso": 1,
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 170,
+      "linea": 177,
       "cita": "onReservationClick = { onOpenReservation(it.id) },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 210,
+      "linea": 211,
       "cita": "ActionPill(\"Confirmar\", state.isAllowed(ReservationAction.CONFIRM)"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 211,
+      "linea": 212,
       "cita": "ActionPill(\"Check-in\", state.isAllowed(ReservationAction.CHECK_IN)"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 212,
+      "linea": 213,
       "cita": "ActionPill(\"Completar\", state.isAllowed(ReservationAction.COMPLETE)"
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 213,
+      "linea": 214,
       "cita": "ActionPill(\"No se presentó\", state.isAllowed(ReservationAction.NO_SHOW)"
     },
     {
@@ -98,54 +98,54 @@
     {
       "afirmacion": "Sin red la acción se guarda en la cola del aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 108
+      "linea": 124
     },
     {
       "afirmacion": "Si aparece «Sin conexión: … al volver el internet»: el aviso de la acción encolada",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 70
+      "linea": 71
     },
     {
       "afirmacion": "Si aparece el aviso: texto del check-in encolado",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 274
+      "linea": 272
     },
     {
       "afirmacion": "Si aparece el aviso de encolado: se encola con isOnline() = red del aparato Y servidor alcanzable",
       "archivo": "app/src/main/java/com/avoqado/pos/core/util/ConnectivityMonitor.kt",
-      "linea": 71
+      "linea": 126
     },
     {
-      "afirmacion": "Si aparece el aviso: el reintentador sólo escucha la red del aparato",
+      "afirmacion": "Desde la 2.25.74 la cola sale al volver la red del aparato y al volver el servidor (isConnected && isServerReachable; el servidor se vuelve a revisar cada 10 s)",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationActionsRetrier.kt",
-      "linea": 52
+      "linea": 69
     },
     {
-      "afirmacion": "Si aparece el aviso: isOnlineFlow es sólo la red del aparato, no el servidor",
+      "afirmacion": "En una versión anterior el reintentador sólo escuchaba isOnlineFlow, que es la red del aparato y no el servidor: si sólo se caía el internet podía quedarse esperando",
       "archivo": "app/src/main/java/com/avoqado/pos/core/util/ConnectivityMonitor.kt",
-      "linea": 74
+      "linea": 129
     },
     {
       "afirmacion": "Si aparece el aviso: al arrancar la app el reintentador lee el estado actual y vacía si hay red",
       "archivo": "app/src/main/java/com/avoqado/pos/AvoqadoApp.kt",
-      "linea": 65
+      "linea": 69
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: el interruptor de reservas es de ESTE aparato (SharedPreferences), no del negocio",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsViewModel.kt",
-      "linea": 71
+      "linea": 76
     },
     {
       "ruta": "Antes: sin activar, «Más» ofrece «Reservaciones»",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 677
+      "linea": 712
     },
     {
       "ruta": "Antes: el botón «Activar reservas»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsScreen.kt",
-      "linea": 98
+      "linea": 99
     },
     {
       "ruta": "Antes: interruptor local Y plan",
@@ -155,13 +155,14 @@
     {
       "ruta": "Problema: sin reservations:update los botones salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
-      "linea": 40
+      "linea": 42
     }
   ],
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
-    "filasCreadas": []
+    "filasCreadas": [],
+    "nota": "7-dic (hz:ea4f509b:D6): sourceRef movido a 3c2bb658495fd10988b7dbdfbe86719c3c184a36 (rama fix/d6-rechazo-reservas-sin-red, PR #471) por los renglones de reservas sin internet y al cerrar sesión; las citas de los pasos se buscaron en ese commit y las demás líneas se movieron con el diff de git y se revisaron a mano."
   },
   "codex": {
     "lote": 4,

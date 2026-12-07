@@ -1,8 +1,8 @@
 {
   "pagina": "android/personal/bloqueo-de-pantalla",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50",
-  "version": "2.25.67",
+  "sourceRef": "3c2bb658495fd10988b7dbdfbe86719c3c184a36",
+  "version": "2.25.73 + rama fix/d6-rechazo-reservas-sin-red (PR #471; sale en la 2.25.74 o la siguiente)",
   "pasos": [
     {
       "paso": 1,
@@ -13,31 +13,31 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 796,
+      "linea": 826,
       "cita": "label = \"Ajustes\","
     },
     {
       "paso": 1,
-      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 2037,
-      "cita": "title = \"Este aparato\","
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt",
+      "linea": 20,
+      "cita": "ESTE_APARATO(\"Este aparato\"),"
     },
     {
       "paso": 1,
-      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 2060,
-      "cita": "label = \"Bloqueo de pantalla\","
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 199,
+      "cita": "titulo = \"Bloqueo de pantalla\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 329,
+      "linea": 335,
       "cita": "Text(\"Bloquear la pantalla con PIN\", style = MaterialTheme.typography.titleMedium)"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 338,
+      "linea": 344,
       "cita": "Text(\"Se bloquea después de\", style = MaterialTheme.typography.titleSmall)"
     },
     {
@@ -55,31 +55,31 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 241,
+      "linea": 250,
       "cita": "TextButton(onClick = { conTeclado = true }) { Text(\"Escribir PIN\") }"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 268,
+      "linea": 277,
       "cita": "title = \"Activar el bloqueo\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 273,
+      "linea": 282,
       "cita": "PrimaryButton(text = \"Activar\", onClick = activar, enabled = pin.length in 4..10 && !enviando, isLoading = enviando, fullWidth = true)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 290,
+      "linea": 291,
       "cita": "encabezado = listOfNotNull(\"Pantalla bloqueada\", secureStorageDelCandado.venueDisplayName).joinToString(\" · \"),"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 95,
+      "linea": 99,
       "cita": "text = \"Escribe tu PIN\","
     },
     {
@@ -103,13 +103,13 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 152,
+      "linea": 156,
       "cita": "text = \"Ahora está a nombre de ${estado.nombre}\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 141,
+      "linea": 145,
       "cita": "text = \"Entrar\","
     },
     {
@@ -121,7 +121,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 101,
+      "linea": 105,
       "cita": "text = \"Entra quien lo escriba, con su nombre y sus permisos.\","
     },
     {
@@ -139,13 +139,13 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 214,
-      "cita": "TextButton(onClick = onCerrarSesion, modifier = Modifier.padding(bottom = AvoqadoTheme.spacing.sm)) { Text(\"Cerrar sesión\") }"
+      "linea": 222,
+      "cita": "Text(\"Cerrar sesión\")"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 299,
+      "linea": 303,
       "cita": "onCerrarSesion = { appState.onLogout() },"
     }
   ],
@@ -165,7 +165,7 @@
     {
       "afirmacion": "Cambiar el ajuste necesita internet: «Sin conexión: este ajuste se cambia con internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/tpvsettings/data/TpvSettingsRepository.kt",
-      "linea": 1035
+      "linea": 1037
     },
     {
       "afirmacion": "Activar el bloqueo necesita internet: «Sin conexión: para activar el bloqueo se necesita internet.»",
@@ -177,27 +177,27 @@
     {
       "ruta": "Sólo ADMIN para arriba puede cambiar el ajuste",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 296
+      "linea": 334
     },
     {
       "ruta": "El renglón «Bloqueo de pantalla» abre la hoja con puedeCambiar",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1300
+      "linea": 1256
     },
     {
       "ruta": "Texto para quien no puede cambiarlo",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 366
+      "linea": 372
     },
     {
       "ruta": "Se tapa sólo la pantalla del POS; la del cliente y el kiosco no",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 351
+      "linea": 357
     },
     {
       "ruta": "Viene apagado",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 331
+      "linea": 337
     },
     {
       "ruta": "Si aparece: PIN incorrecto",
@@ -227,7 +227,7 @@
     {
       "ruta": "Un carrito sin abono sí es reposo (sólo «Saldo pendiente» lo frena)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 1488
+      "linea": 1639
     },
     {
       "ruta": "El servidor: screen-unlock (titular o relevo)",
@@ -269,7 +269,7 @@
       "Terminal de prueba «Sunmi D3 (14)»: screenLockEnabled=true, 1 min (prendido por ADMIN desde Más › Ajustes › Este aparato)",
       "StaffVenue de la titular: pinVersion 0 → 1 → 2 (PIN cambiado desde el equipo del panel y regresado)"
     ],
-    "nota": "Recorrido final del 1-dic sobre 1b72812d (= sourceRef) en la misma D3 (report.md, «A · Bloqueo con PIN, código final»: verificador viejo, titular sin red en 0.46 s, 6 relevos sin caer a iniciar sesión, 3 PIN malos, cambio de PIN, cerrar sesión y la HDMI; fotos qa-bloqueo-a-*.png); esa APK no dejó sha256, por eso el que va arriba es el de facf3a5f. Antes, en dos tandas (docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/report.md: «Bloqueo con PIN en la D3» sobre aaade510 y «Repetición tras los arreglos» sobre facf3a5f). sourceRef es la punta de la rama (1b72812d): sus commits posteriores a facf3a5f (Codex r4-r5) no cambian textos ni pasos de pantalla. La espera tras 3 PIN malos crece (en el aparato salió 26 s y 15 s), por eso la página dice «espera … s». Arranque en frío, quitar el PIN y la respuesta perdida no se probaron."
+    "nota": "Recorrido final del 1-dic sobre 1b72812d (= sourceRef) en la misma D3 (report.md, «A · Bloqueo con PIN, código final»: verificador viejo, titular sin red en 0.46 s, 6 relevos sin caer a iniciar sesión, 3 PIN malos, cambio de PIN, cerrar sesión y la HDMI; fotos qa-bloqueo-a-*.png); esa APK no dejó sha256, por eso el que va arriba es el de facf3a5f. Antes, en dos tandas (docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/report.md: «Bloqueo con PIN en la D3» sobre aaade510 y «Repetición tras los arreglos» sobre facf3a5f). sourceRef es la punta de la rama (1b72812d): sus commits posteriores a facf3a5f (Codex r4-r5) no cambian textos ni pasos de pantalla. La espera tras 3 PIN malos crece (en el aparato salió 26 s y 15 s), por eso la página dice «espera … s». Arranque en frío, quitar el PIN y la respuesta perdida no se probaron. 7-dic (hz:ea4f509b:D6): sourceRef movido a 3c2bb658495fd10988b7dbdfbe86719c3c184a36 (rama fix/d6-rechazo-reservas-sin-red, PR #471) por los renglones de reservas sin internet y al cerrar sesión; las citas de los pasos se buscaron en ese commit y las demás líneas se movieron con el diff de git y se revisaron a mano."
   },
   "codex": {
     "lote": 14,

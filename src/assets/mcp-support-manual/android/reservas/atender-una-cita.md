@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 843c15ae06bf68dd0d9c755525a9971e701052b7
+sourceRef: 3c2bb658495fd10988b7dbdfbe86719c3c184a36
 keywords:
   - confirmar cita
   - check-in
@@ -39,4 +39,4 @@ keywords:
 
 ## Sin internet
 
-- Si aparece «Sin conexión: … al volver el internet.», la acción quedó guardada en el aparato: la app la manda la próxima vez que el aparato se vuelva a conectar a la red o que se reinicie la app; si sólo se cayó el internet y el aparato siguió conectado a su red, puede quedarse esperando. Cuando vuelva el internet, revisa la cita en *Calendario*.
+- Si aparece «Sin conexión: … al volver el internet.», la acción quedó guardada en el aparato: la app la manda sola cuando vuelve el internet. Desde la versión 2.25.74 también cuando el aparato siguió conectado a su red y sólo volvió el internet (lo revisa cada 10 segundos); en una versión anterior, en ese caso puede quedarse esperando hasta que el aparato se vuelva a conectar a la red o se reinicie la app. Cuando vuelva el internet, revisa la cita en *Calendario*.

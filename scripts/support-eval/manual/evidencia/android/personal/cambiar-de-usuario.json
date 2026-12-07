@@ -1,8 +1,8 @@
 {
   "pagina": "android/personal/cambiar-de-usuario",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0",
-  "version": "2.25.42",
+  "sourceRef": "3c2bb658495fd10988b7dbdfbe86719c3c184a36",
+  "version": "2.25.73 + rama fix/d6-rechazo-reservas-sin-red (PR #471; sale en la 2.25.74 o la siguiente)",
   "pasos": [
     {
       "paso": 1,
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1527,
+      "linea": 1521,
       "cita": "text = \"Cambiar usuario\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1519,
+      "linea": 1513,
       "cita": ".clickable(onClick = onSwitchUser)"
     },
     {
@@ -61,31 +61,31 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 290,
+      "linea": 293,
       "cita": "// Reemplaza la sesión ENTERA: rol y permisos incluidos. Es lo que hace que el menú, los"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 309,
+      "linea": 312,
       "cita": "venuePermissions = venue.permissions,"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1332,
+      "linea": 1326,
       "cita": "onTabsShouldRefresh()"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1547,
+      "linea": 1541,
       "cita": "text = \"Cerrar sesión\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1539,
+      "linea": 1533,
       "cita": ".clickable(onClick = onLogout)"
     }
   ],
@@ -95,7 +95,7 @@
     {
       "afirmacion": "Si aparece «Sin conexión. Para cambiar de usuario necesitas internet.»: online-only, no se guarda PIN en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 253
+      "linea": 256
     }
   ],
   "rutas": [
@@ -107,7 +107,7 @@
     {
       "ruta": "Antes: «Cambiar usuario» en Más para todos",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1504
+      "linea": 1498
     },
     {
       "ruta": "Paso 3: la venta pasa a nombre de quien entra",
@@ -127,22 +127,22 @@
     {
       "ruta": "Si aparece: operaciones sin enviar bloquean el cambio",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
-      "linea": 323
+      "linea": 360
     },
     {
       "ruta": "Si aparece: operaciones sin enviar bloquean el cambio (varias)",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
-      "linea": 325
+      "linea": 362
     },
     {
       "ruta": "Si aparece: el bloqueo suma lo pendiente, lo retenido y lo RECHAZADO de la cola",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
-      "linea": 730
+      "linea": 744
     },
     {
       "ruta": "Si aparece: y los cobros fallidos",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 1259
+      "linea": 1281
     },
     {
       "ruta": "Si aparece: lo rechazado sale en Operaciones por revisar",
@@ -158,7 +158,8 @@
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
-    "filasCreadas": []
+    "filasCreadas": [],
+    "nota": "7-dic (hz:ea4f509b:D6): sourceRef movido a 3c2bb658495fd10988b7dbdfbe86719c3c184a36 (rama fix/d6-rechazo-reservas-sin-red, PR #471) por los renglones de reservas sin internet y al cerrar sesión; las citas de los pasos se buscaron en ese commit y las demás líneas se movieron con el diff de git y se revisaron a mano."
   },
   "codex": {
     "lote": 7,
