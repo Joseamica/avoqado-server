@@ -420,8 +420,9 @@ export async function receiveStock(
   const loQueVio = new Map(
     items.filter(i => enviado(i) && i.quantityReceivedBefore != null).map(i => [i.itemId, i.quantityReceivedBefore!]),
   )
-  // Con número de envío o con lo que vio, el estado y el cruce se revisan DESPUÉS de la constancia, con la orden bloqueada: un
-  // reintento de algo que ya entró contesta «ya entró» aunque la orden ya diga «Recibida» (2a v11), y un cruce siempre sale 409.
+  // Con número de envío o con lo que vio, el estado se revisa DESPUÉS de la constancia y del cruce, con la orden bloqueada: un
+  // reintento de algo que ya entró contesta «ya entró» aunque la orden ya diga «Recibida» (2a v11), y un cruce de un renglón con
+  // «vi» siempre sale 409. Sin ninguno de los dos, todo como `develop` (Codex r5 #1).
   const conPrecondicion = Boolean(llave) || loQueVio.size > 0
   if (!conPrecondicion && !validStatuses.includes(po.status)) {
     throw new BadRequestError(`No se puede recibir stock en estado ${po.status}`)
@@ -455,46 +456,42 @@ export async function receiveStock(
       // El renglón repetido se rechaza DESPUÉS de la constancia (si el número ya entró, su firma es otra y contesta 409, r3 #2) y
       // ANTES del cruce.
       if (repetido) throw new BadRequestError('Un renglón viene repetido en la recepción. Vuelve a abrir la orden.')
-      // Lo recibido de cada renglón se lee bajo el candado. Con número de envío o con lo que vio, un renglón que ya no es de la orden
-      // detiene todo. Y si otra recepción movió un renglón, «La orden cambió» (hz:b269897f:D1): el SERVIDOR no sabe si eran las mismas
-      // cajas (sumarlas dos veces, familia 2a r6 #1) u otra entrega (antes se perdía con un «éxito»), así que no adivina: quien
-      // recibe reabre la orden y ve «Ya recibidos» al día. «Movió» se mide contra lo que vio quien capturó (dirección 1, como
-      // `changeFromQuantity` de Shopify); sin ese dato, contra la lectura de arriba. Va antes que el estado: si la otra recepción
-      // cerró o canceló la orden, también es «La orden cambió» y no un 400 (Codex r1 #4). Sin escribir nada y sin constancia: una
-      // copia atrasada de este envío trae el mismo «vi» y vuelve a chocar sola.
+      // Con número de envío o con lo que vio, lo recibido de cada renglón se lee bajo el candado.
       const bajoCandado = new Map<string, Prisma.Decimal>()
-      const filas = await tx.purchaseOrderItem.findMany({
-        where: { purchaseOrderId: poId, id: { in: enviados } },
-        select: { id: true, quantityReceived: true },
-        take: enviados.length,
-      })
-      filas.forEach(f => bajoCandado.set(f.id, new Prisma.Decimal(f.quantityReceived)))
-      if (
-        (conPrecondicion && enviados.some(id => !bajoCandado.has(id) || !po.items.some(i => i.id === id))) ||
-        po.items.some(i => {
-          const ahora = bajoCandado.get(i.id)
-          const vio = loQueVio.get(i.id)
-          return ahora !== undefined && !ahora.equals(vio !== undefined ? new Prisma.Decimal(vio) : i.quantityReceived)
+      if (conPrecondicion) {
+        const filas = await tx.purchaseOrderItem.findMany({
+          where: { purchaseOrderId: poId, id: { in: enviados } },
+          select: { id: true, quantityReceived: true },
+          take: enviados.length,
         })
-      ) {
+        filas.forEach(f => bajoCandado.set(f.id, new Prisma.Decimal(f.quantityReceived)))
+      }
+      // Sólo «vi» decide un cruce (dirección 1, como `changeFromQuantity` de Shopify): si otra recepción movió un renglón desde que
+      // quien captura vio «Ya recibidos», «La orden cambió» sin escribir nada y sin constancia (una copia atrasada trae el mismo «vi»
+      // y vuelve a chocar sola). Va antes que el estado: si la otra recepción cerró la orden, también es «La orden cambió» (Codex r1
+      // #4). Un renglón sin «vi» se porta como `develop` (Codex r5 #1).
+      if ([...loQueVio].some(([id, vio]) => !po.items.some(i => i.id === id) || !bajoCandado.get(id)?.equals(new Prisma.Decimal(vio)))) {
         throw ordenCambio()
       }
       const vigente = await tx.purchaseOrder.findFirst({ where: { id: poId, venueId }, select: { status: true } })
       if (!vigente || !validStatuses.includes(vigente.status)) {
         throw new BadRequestError(`No se puede recibir stock en estado ${vigente?.status ?? 'desconocido'}`)
       }
+      // Con número de envío, un renglón que ya no es de la orden detiene todo (sin constancia), como `develop`.
+      if (llave && enviados.some(id => !bajoCandado.has(id) || !po.items.some(i => i.id === id))) throw ordenCambio()
       // El sello «Recibió» lo pone la primera entrega con mercancía (r4 #10): se lee aquí, bajo el candado y antes de escribir.
       const yaHabiaMercancia = await yaEntroMercanciaEnTx(tx, poId)
+      let metio = false
       for (const receiveItem of items) {
         const poItem = po.items.find(i => i.id === receiveItem.itemId)
         if (!poItem) continue
         if (!(receiveItem.receivedQuantity > 0)) continue
 
-        // La cantidad de esta entrega es UNA Decimal (hz:b269897f:D1) y la meta, lo recibido bajo el candado más ella. El núcleo saca
-        // de ahí un solo número para el lote, el saldo y el movimiento. Con Decimal (hz:a66e7173:D14, Codex r3 #3): en flotante
-        // 0.6 + 1.1 = 1.7000000000000002 y completar un renglón de 1.7 se rechazaba.
-        const entrega = new Prisma.Decimal(receiveItem.receivedQuantity)
-        const meta = (bajoCandado.get(poItem.id) ?? new Prisma.Decimal(poItem.quantityReceived)).plus(entrega)
+        // La meta es lo recibido más esta entrega, con Decimal (hz:a66e7173:D14, Codex r3 #3: en flotante 0.6 + 1.1 =
+        // 1.7000000000000002 y completar un renglón de 1.7 se rechazaba). Lo recibido es lo que vio quien capturó (ya comprobado
+        // igual bajo el candado) o, sin ese dato, la lectura de antes del candado A PROPÓSITO, como `develop` (2a v11, r6 #1).
+        const vio = loQueVio.get(poItem.id)
+        const meta = new Prisma.Decimal(vio ?? poItem.quantityReceived).plus(receiveItem.receivedQuantity)
         const targetQty = meta.toNumber()
         if (meta.greaterThan(poItem.quantityOrdered)) {
           throw new BadRequestError(
@@ -502,8 +499,10 @@ export async function receiveStock(
               `excede la cantidad ordenada (${Number(poItem.quantityOrdered)} ${poItem.unit}).`,
           )
         }
+        // Con número de envío ningún renglón baja (2a v11, r8 #3): otra recepción pudo subirlo después de la lectura de antes.
+        if (llave && meta.lessThanOrEqualTo(bajoCandado.get(poItem.id)!)) continue
 
-        await applyItemReceiveStatusInTx(
+        const entro = await applyItemReceiveStatusInTx(
           tx,
           venueId,
           poId,
@@ -516,11 +515,13 @@ export async function receiveStock(
           asientos,
           insumos,
         )
+        metio = entro || metio
       }
 
       // El estado de la orden, con la orden bloqueada desde arriba (Codex r4 #2, hz:a66e7173:D1) y con la misma regla por cantidades
-      // que el PUT de «Dañado» y el POST `/receive` (hz:b269897f:D1): «Dañado» y «No se tramitará» cuentan como resueltos.
-      await updatePurchaseOrderStatusBasedOnItems(poId, staffId, tx, yaHabiaMercancia)
+      // que el PUT de «Dañado» y el POST `/receive` (hz:b269897f:D1): «Dañado» y «No se tramitará» cuentan como resueltos. El sello
+      // «Recibió», sólo si esta entrega metió mercancía (Codex r5 #9).
+      await updatePurchaseOrderStatusBasedOnItems(poId, staffId, tx, metio ? { yaHabiaMercancia } : undefined)
       // La constancia sólo si algún renglón subió (r7 #1, r8 #4): si nada se movió, su reintento se porta como hoy.
       // «Subió» lo dice la base, no un cálculo aparte (Codex código r1 #1, r2 #1 y #2: el núcleo redondea a 3 decimales y
       // convierte unidades): se relee lo recibido de los renglones enviados y se compara con lo leído bajo el candado.

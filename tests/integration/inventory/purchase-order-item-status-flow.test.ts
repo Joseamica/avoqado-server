@@ -370,21 +370,22 @@ describe('Purchase order item status inventory flow', () => {
     expect(compras.map(m => m.quantity.toString())).toEqual(['5', '2'])
   })
 
-  // hz:b269897f:D1 · El POST `/receive` (API y asistente) decide el estado por CANTIDADES, como `/receive-delivery`, y acepta la misma
-  // `Idempotency-Key` opcional. Sin llave sigue funcionando como antes.
-  describe('POST /receive: estado por cantidades y número de envío (hz:b269897f:D1)', () => {
+  // hz:b269897f:D1 · El POST `/receive` (API y asistente) decide el estado por CANTIDADES, como `/receive-delivery`. No lee
+  // `Idempotency-Key` (Codex r5 #6/#7): sin «vi» cada POST es una entrega, como `develop`; con «vi», un reintento choca solo (409).
+  describe('POST /receive: estado por cantidades y lo que vio quien recibe (hz:b269897f:D1)', () => {
     const recibirPorPost = (
       seed: Awaited<ReturnType<typeof seedPurchaseOrder>>,
       quantityReceived: number,
-      llave?: string,
-      itemId = seed.item.id,
+      quantityReceivedBefore?: number,
     ) =>
       receivePurchaseOrder(
         seed.venue.id,
         seed.purchaseOrder.id,
-        { receivedDate: new Date().toISOString(), items: [{ purchaseOrderItemId: itemId, quantityReceived }] },
+        {
+          receivedDate: new Date().toISOString(),
+          items: [{ purchaseOrderItemId: seed.item.id, quantityReceived, quantityReceivedBefore }],
+        },
         seed.staff.id,
-        llave,
       )
     const estado = async (id: string) => (await prisma.purchaseOrder.findUniqueOrThrow({ where: { id } })).status
     const saldo = async (id: string) => (await prisma.rawMaterial.findUniqueOrThrow({ where: { id } })).currentStock.toString()
@@ -450,39 +451,29 @@ describe('Purchase order item status inventory flow', () => {
       expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.RECEIVED)
     })
 
-    it('💰 el mismo número de envío dos veces: ni otro lote ni otro movimiento, y contesta la orden', async () => {
+    it('💰 con «vi», reintentar la misma entrega contesta 409 «La orden cambió» y no escribe nada ni guarda constancia', async () => {
       const seed = await seedPurchaseOrder()
 
-      const primera = await recibirPorPost(seed, 4, 'api-1')
+      await recibirPorPost(seed, 4, 0)
       const antes = await huella(seed.venue.id)
-      const segunda = await recibirPorPost(seed, 4, 'api-1')
+      await expect(recibirPorPost(seed, 4, 0)).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
 
       expect(await huella(seed.venue.id)).toEqual(antes)
       expect(antes).toEqual({ lotes: 1, movimientos: 1 })
       expect(await saldo(seed.rawMaterial.id)).toBe('4')
-      expect(segunda).toMatchObject({ id: primera.id, recepcionYaRegistrada: true })
-      expect((segunda as any).items[0].quantityReceived.toString()).toBe('4')
+      expect(await prisma.idempotencyRequest.count({ where: { organizationId: seed.venue.organizationId } })).toBe(0)
     })
 
-    it('el mismo número contesta la orden aunque ya quedó «Recibida» (no un 400 de estado)', async () => {
+    it('con «vi», el reintento de una entrega que cerró la orden también es 409 «La orden cambió» (no un 400 de estado)', async () => {
       const seed = await seedPurchaseOrder()
-      await recibirPorPost(seed, 10, 'api-1')
+      await recibirPorPost(seed, 10, 0)
       expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.RECEIVED)
 
-      await expect(recibirPorPost(seed, 10, 'api-1')).resolves.toMatchObject({ recepcionYaRegistrada: true })
+      await expect(recibirPorPost(seed, 10, 0)).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
       expect(await saldo(seed.rawMaterial.id)).toBe('10')
     })
 
-    it('el mismo número con otra cantidad: 409 RECEIVE_KEY_REUSED sin tocar nada', async () => {
-      const seed = await seedPurchaseOrder()
-      await recibirPorPost(seed, 4, 'api-1')
-      const antes = await huella(seed.venue.id)
-
-      await expect(recibirPorPost(seed, 5, 'api-1')).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_KEY_REUSED' })
-      expect(await huella(seed.venue.id)).toEqual(antes)
-    })
-
-    it('sin número cada POST es una entrega, también en una orden de un renglón (antes la segunda rebotaba por la orden cerrada)', async () => {
+    it('sin «vi» cada POST es una entrega, como develop, también en una orden de un renglón (antes la segunda rebotaba por la orden cerrada)', async () => {
       const seed = await seedPurchaseOrder()
       await recibirPorPost(seed, 2)
       await recibirPorPost(seed, 2)
@@ -509,6 +500,26 @@ describe('Purchase order item status inventory flow', () => {
 
       expect(await saldo(seed.rawMaterial.id)).toBe('5')
       expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+    })
+
+    it('🔴 con «vi», el mismo renglón dos veces en UN POST es 400 y no escribe nada (Codex r5 #5)', async () => {
+      const seed = await seedPurchaseOrder()
+      const error = await receivePurchaseOrder(
+        seed.venue.id,
+        seed.purchaseOrder.id,
+        {
+          receivedDate: new Date().toISOString(),
+          items: [
+            { purchaseOrderItemId: seed.item.id, quantityReceived: 2, quantityReceivedBefore: 0 },
+            { purchaseOrderItemId: seed.item.id, quantityReceived: 3, quantityReceivedBefore: 0 },
+          ],
+        },
+        seed.staff.id,
+      ).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 400, message: 'Un renglón viene repetido en la recepción. Vuelve a abrir la orden.' })
+      expect(await huella(seed.venue.id)).toEqual({ lotes: 0, movimientos: 0 })
+      expect(await estado(seed.purchaseOrder.id)).toBe(seed.purchaseOrder.status)
     })
 
     it('🔴 la segunda entrega no pisa la fecha ni a quien recibió la primera (Codex r1 #7)', async () => {

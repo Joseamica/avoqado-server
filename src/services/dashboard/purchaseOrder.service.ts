@@ -38,7 +38,7 @@ import PDFDocument from 'pdfkit'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { anotarRecepcionEnTx, firmaDeLaRecepcion, ordenCambio, recepcionYaHechaEnTx } from '../shared/llaveDeLaRecepcion'
+import { ordenCambio } from '../shared/llaveDeLaRecepcion'
 
 /**
  * Un renglón de orden de compra apunta a UN insumo de cocina O a UN producto de
@@ -1054,8 +1054,6 @@ export async function receivePurchaseOrder(
   purchaseOrderId: string,
   data: ReceivePurchaseOrderDto,
   staffId?: string,
-  // `Idempotency-Key` opcional, la misma constancia de `/receive-delivery` (hz:b269897f:D1). Sin llave, todo como antes.
-  llave?: string,
 ): Promise<PurchaseOrder> {
   const order = await prisma.purchaseOrder.findFirst({
     where: {
@@ -1082,14 +1080,19 @@ export async function receivePurchaseOrder(
   assertInvoicePurchaseApproved(order)
 
   const allowedStatuses = [PurchaseOrderStatus.CONFIRMED, PurchaseOrderStatus.SHIPPED, PurchaseOrderStatus.PARTIAL] as PurchaseOrderStatus[]
-  // Con llave o con lo que vio quien capturó (`quantityReceivedBefore`, dirección 1), el estado y el tope se revisan bajo el candado
-  // DESPUÉS de la constancia y del cruce (como `/receive-delivery`, r4 #6): el reintento de algo que ya entró contesta la orden aunque
-  // ya diga «Recibida», y un cruce siempre sale 409, nunca un 400 de una lectura de antes.
-  const conPrecondicion = Boolean(llave) || data.items.some(i => i.quantityReceivedBefore != null)
+  // Con lo que vio quien capturó (`quantityReceivedBefore`, dirección 1), el estado y el tope se revisan bajo el candado DESPUÉS del
+  // cruce: un cruce siempre sale 409, nunca un 400 de una lectura de antes. Sin ese dato (cliente viejo), todo como `develop` (Codex
+  // r5 #1). Este POST no lee `Idempotency-Key` (r5 #6/#7): el reintento de un cliente con «vi» choca solo.
+  const conVi = data.items.some(i => i.quantityReceivedBefore != null)
   const estadoInvalido = (status: PurchaseOrderStatus) =>
     new AppError(`Can only receive orders with status CONFIRMED, SHIPPED, or PARTIAL. Current status: ${status}`, 400)
-  if (!conPrecondicion && !allowedStatuses.includes(order.status)) {
+  if (!conVi && !allowedStatuses.includes(order.status)) {
     throw estadoInvalido(order.status)
+  }
+  // Con «vi», un renglón repetido no se puede comparar con lo recibido bajo el candado y la segunda copia pisaría a la primera
+  // (Codex r5 #5): se rechaza antes de escribir nada, como en `/receive-delivery`.
+  if (conVi && new Set(data.items.map(i => i.purchaseOrderItemId)).size !== data.items.length) {
+    throw new AppError('Un renglón viene repetido en la recepción. Vuelve a abrir la orden.', 400)
   }
 
   const excedeLoOrdenado = (renglon: (typeof data.items)[number], insumo: { name: string }) =>
@@ -1127,7 +1130,9 @@ export async function receivePurchaseOrder(
 
     const totalReceived = orderItem.quantityReceived.add(receivedItem.quantityReceived)
 
-    if (!conPrecondicion && totalReceived.greaterThan(orderItem.quantityOrdered)) throw excedeLoOrdenado(receivedItem, orderItemRawMaterial)
+    // Un renglón con «vi» revisa el tope sólo bajo el candado, después del cruce.
+    if (receivedItem.quantityReceivedBefore == null && totalReceived.greaterThan(orderItem.quantityOrdered))
+      throw excedeLoOrdenado(receivedItem, orderItemRawMaterial)
 
     // Calculate expiration date if perishable
     let expirationDate: Date | undefined
@@ -1147,40 +1152,33 @@ export async function receivePurchaseOrder(
   // renglón + saldo + kardex + metadata en la MISMA transacción.
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1): sólo escribe en la base; la
   // bitácora de los lotes va después del commit.
-  // La firma lleva la fecha de recepción (r3 #5): la misma llave con otra fecha es otra entrega. No lleva lo que vio (r4 #4).
-  const firma = llave
-    ? `${firmaDeLaRecepcion(data.items.map(i => ({ itemId: i.purchaseOrderItemId, receivedQuantity: i.quantityReceived })))}|${new Date(data.receivedDate).toISOString()}`
-    : ''
   const createdBatches = await withDeadlockRetry(
     async tx => {
       // 🔴 La orden se bloquea SIEMPRE (hz:a66e7173:D1): es el mismo candado con que entran el renglón, «Recibir todo», «No
       // recibido», la factura y el POS. Sin él, esta ruta validaba «no excede lo ordenado» con una lectura de ANTES de la
       // transacción y, si «Recibir todo» entraba en medio, creaba otras 5 en lotes y kardex sobre una orden de 5.
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
-      // Esa entrega ya entró: ni otro lote ni otro movimiento (la misma llave con otras cantidades contesta 409).
-      if (llave && (await recepcionYaHechaEnTx(tx, venueId, purchaseOrderId, llave, firma))) return null
-      // Si otra recepción movió un renglón, «La orden cambió», como `receiveStock` (hz:b269897f:D1): el SERVIDOR no sabe si eran las
-      // mismas cajas u otra entrega (Codex r1 #2). «Movió» se mide contra lo que vio quien capturó (dirección 1) y, sin ese dato,
-      // contra la lectura de arriba. Antes que el estado, por si la otra cerró la orden (r2 #5), y antes de escribir, para que el
-      // mismo renglón dos veces en un envío no choque consigo mismo (r2 #2). Sin escribir nada ni guardar constancia.
-      const ids = [...new Set(validatedItems.map(v => v.orderItem.id))]
-      const bajoCandado = await tx.purchaseOrderItem.findMany({
-        where: { purchaseOrderId, id: { in: ids } },
-        select: { id: true, quantityReceived: true },
-        take: ids.length,
-      })
-      if (
-        validatedItems.some(({ receivedItem: r, orderItem: v }) => {
-          const ahora = bajoCandado.find(f => f.id === v.id)
-          return (
-            !ahora ||
-            !ahora.quantityReceived.equals(r.quantityReceivedBefore != null ? new Decimal(r.quantityReceivedBefore) : v.quantityReceived)
-          )
+      // Sólo «vi» decide un cruce (dirección 1, hz:b269897f:D1): si otra recepción movió un renglón desde que quien captura vio «Ya
+      // recibidos», «La orden cambió» sin escribir nada; el SERVIDOR no sabe si eran las mismas cajas u otra entrega (Codex r1 #2).
+      // Antes que el estado, por si la otra cerró la orden (r2 #5). Un renglón sin «vi» se porta como `develop` (Codex r5 #1): suma su
+      // DELTA sobre lo que hay bajo el candado, con el tope de abajo.
+      const conLoQueVio = validatedItems.filter(v => v.receivedItem.quantityReceivedBefore != null)
+      if (conLoQueVio.length > 0) {
+        const bajoCandado = await tx.purchaseOrderItem.findMany({
+          where: { purchaseOrderId, id: { in: conLoQueVio.map(v => v.orderItem.id) } },
+          select: { id: true, quantityReceived: true },
+          take: conLoQueVio.length,
         })
-      )
-        throw ordenCambio()
+        if (
+          conLoQueVio.some(({ receivedItem: r, orderItem: v }) => {
+            const ahora = bajoCandado.find(f => f.id === v.id)
+            return !ahora || !ahora.quantityReceived.equals(new Decimal(r.quantityReceivedBefore!))
+          })
+        )
+          throw ordenCambio()
+      }
       // El estado se revisa otra vez con la orden bloqueada, con o sin factura: «No recibido» pudo cancelarla en medio. Si ya estaba
-      // así en la lectura de arriba (sólo pasa con llave o con lo que vio, que la saltan), el 400 de siempre.
+      // así en la lectura de arriba (sólo pasa con lo que vio, que la salta), el 400 de siempre.
       const current = await tx.purchaseOrder.findFirst({
         where: { id: purchaseOrderId, venueId },
         include: { invoices: preparedInvoiceSelection },
@@ -1203,8 +1201,8 @@ export async function receivePurchaseOrder(
         })
         if (!vigente) throw new AppError('Item de orden de compra no encontrado', 404)
         const totalReceived = vigente.quantityReceived.add(receivedItem.quantityReceived)
-        // Con llave o con lo que vio, el tope se revisa sólo aquí: el cruce ya descartó a otra recepción, así que pasarse es de esta.
-        if (totalReceived.greaterThan(vigente.quantityOrdered) && conPrecondicion)
+        // Con lo que vio, el tope se revisa sólo aquí: el cruce ya descartó a otra recepción, así que pasarse es de esta.
+        if (totalReceived.greaterThan(vigente.quantityOrdered) && receivedItem.quantityReceivedBefore != null)
           throw excedeLoOrdenado(receivedItem, orderItemRawMaterial)
         if (totalReceived.greaterThan(vigente.quantityOrdered)) {
           throw new AppError(
@@ -1315,7 +1313,8 @@ export async function receivePurchaseOrder(
       }
 
       // Quién y cuándo recibió: la PRIMERA entrega con mercancía, como la función de abajo; la segunda no lo pisa (hz:b269897f:D1,
-      // Codex r1 #7). Si antes no había entrado nada, esta entrega reemplaza el sello que hubiera (r4 #10).
+      // Codex r1 #7). Si antes no había entrado nada, esta entrega reemplaza el sello que hubiera (r4 #10). Cada renglón de este POST
+      // mete mercancía (cantidad positiva), así que sella sólo quien metió algo en esta llamada (r5 #9).
       if (validatedItems.length > 0 && (!current.receivedBy || !yaHabiaMercancia)) {
         await tx.purchaseOrder.update({
           where: { id: purchaseOrderId },
@@ -1329,27 +1328,11 @@ export async function receivePurchaseOrder(
       // El estado de la orden se calcula aquí, con la orden bloqueada desde el inicio (Codex r4 #2, hz:a66e7173:D1). Después del
       // commit, un «Dañado» o «No recibido» guardado en medio quedaba pisado por un estado calculado con una lectura vieja.
       await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
-      if (llave) await anotarRecepcionEnTx(tx, venueId, purchaseOrderId, llave, firma)
 
       return batches
     },
     { etiqueta: 'receivePurchaseOrder' },
   )
-  const leerOrden = () =>
-    prisma.purchaseOrder.findUnique({
-      where: { id: purchaseOrderId },
-      include: {
-        supplier: true,
-        items: {
-          include: {
-            rawMaterial: true,
-            product: true, // renglón de mercancía de reventa: sin esto sale anónimo
-          },
-        },
-      },
-    })
-  if (!createdBatches) return { ...(await leerOrden()), recepcionYaRegistrada: true } as any
-
   // Las recetas de los insumos cuyo costo se movió, después del commit (hz:a66e7173:D10).
   recalcularRecetasDeInsumosSinEsperar(
     venueId,
@@ -1369,7 +1352,19 @@ export async function receivePurchaseOrder(
     })
   }
 
-  const updatedOrder = await leerOrden()
+  // Fetch updated order
+  const updatedOrder = await prisma.purchaseOrder.findUnique({
+    where: { id: purchaseOrderId },
+    include: {
+      supplier: true,
+      items: {
+        include: {
+          rawMaterial: true,
+          product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+        },
+      },
+    },
+  })
 
   logAction({
     staffId,
@@ -1605,11 +1600,11 @@ export async function updatePurchaseOrderItemStatus(
       // con mercancía (hz:b269897f:D1, r4 #10). `applyItemReceiveStatusInTx` vuelve a tomar el mismo candado (no espera: es suyo).
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
       const yaHabiaMercancia = await yaEntroMercanciaEnTx(tx, purchaseOrderId)
-      await applyItemReceiveStatusInTx(tx, venueId, purchaseOrderId, itemId, data, staffId, asientos, insumos)
+      const metio = await applyItemReceiveStatusInTx(tx, venueId, purchaseOrderId, itemId, data, staffId, asientos, insumos)
       // El estado de la orden se recalcula DENTRO, con la orden todavía bloqueada (Codex r3 #3): calculado después del commit,
       // una «No recibido» que entraba en medio dejaba la orden «Recibida» con cero mercancía. El actor viaja para que la orden
-      // quede sellada con quién recibió, no sólo con el estado nuevo.
-      await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx, yaHabiaMercancia)
+      // quede sellada con quién recibió, sólo si este guardado metió mercancía (Codex r5 #9).
+      await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx, metio ? { yaHabiaMercancia } : undefined)
       return { asientos, insumos }
     },
     { etiqueta: 'updatePurchaseOrderItemStatus' },
@@ -1671,7 +1666,7 @@ async function applyProductItemReceiveStatusInTx(
   data: UpdatePurchaseOrderItemStatusDto,
   staffId: string | undefined,
   alConfirmar: LogActionParams[],
-): Promise<void> {
+): Promise<boolean> {
   const producto = item.product
   if (!producto) throw new AppError('El renglón apunta a un producto que ya no existe.', 404)
 
@@ -1751,7 +1746,7 @@ async function applyProductItemReceiveStatusInTx(
 
   if (delta.isZero()) {
     auditar()
-    return
+    return false
   }
 
   // Filtrado por venue además de por producto: el `venueId` que recibe esta función
@@ -1831,6 +1826,7 @@ async function applyProductItemReceiveStatusInTx(
     },
   })
   auditar()
+  return delta.greaterThan(0)
 }
 
 /**
@@ -1838,6 +1834,9 @@ async function applyProductItemReceiveStatusInTx(
  * (per-item endpoint), receiveAllItems ("Recibir todo") and the mobile
  * receiveStock flow. Runs inside the caller's transaction so batch + movement
  * + currentStock commit atomically.
+ *
+ * Devuelve si metió mercancía (el saldo subió): el sello «Recibió» lo pone sólo una operación que metió mercancía en esa llamada
+ * (hz:b269897f:D1, Codex r5 #9).
  */
 export async function applyItemReceiveStatusInTx(
   tx: Prisma.TransactionClient,
@@ -1849,7 +1848,7 @@ export async function applyItemReceiveStatusInTx(
   alConfirmar: LogActionParams[],
   // Los insumos cuyo costo movió esta recepción: quien llama recalcula sus recetas DESPUÉS del commit (hz:a66e7173:D10).
   insumosConCostoNuevo?: Set<string>,
-): Promise<void> {
+): Promise<boolean> {
   // Load item scoped to PO + venue, with raw material and batches
   const loadItem = () =>
     tx.purchaseOrderItem.findFirst({
@@ -1899,8 +1898,7 @@ export async function applyItemReceiveStatusInTx(
   // quede BYTE-IDÉNTICO a como estaba: ningún venue que hoy compra insumos cambia
   // de comportamiento por este trabajo.
   if (item.productId) {
-    await applyProductItemReceiveStatusInTx(tx, venueId, item, data, staffId, alConfirmar)
-    return
+    return applyProductItemReceiveStatusInTx(tx, venueId, item, data, staffId, alConfirmar)
   }
 
   if (!item.rawMaterial) {
@@ -2060,7 +2058,7 @@ export async function applyItemReceiveStatusInTx(
   // ── 2. Apply inventory side-effects only when there's an actual delta ────
   if (deltaInRmUnit.isZero()) {
     auditar()
-    return
+    return false
   }
 
   // Las dos ramas lo vuelven a leer con el insumo bloqueado (D14); en la que saca, DESPUÉS de los lotes de arriba (D1): lotes → insumo.
@@ -2265,6 +2263,7 @@ export async function applyItemReceiveStatusInTx(
     data: { currentStock: { increment: deltaInRmUnit }, ...costoDelInsumo },
   })
   auditar()
+  return deltaInRmUnit.greaterThan(0)
 }
 
 /**
@@ -2330,8 +2329,9 @@ export async function receiveAllItems(
       // per-item endpoint: creates the batch (in-tx), converts PO unit → RM unit,
       // increments RawMaterial.currentStock, logs the PURCHASE movement, and is
       // idempotent (already-received items produce no stock side-effects).
+      let metio = false
       for (const item of purchaseOrder.items) {
-        await applyItemReceiveStatusInTx(
+        const entro = await applyItemReceiveStatusInTx(
           tx,
           venueId,
           purchaseOrderId,
@@ -2345,10 +2345,12 @@ export async function receiveAllItems(
           asientos,
           insumos,
         )
+        metio = entro || metio
       }
       // El sello «Recibió» lo pone la primera entrega con mercancía: si ya había, sólo llena un sello vacío (una orden reabierta
-      // no pierde a quien recibió primero); si no había, esta entrega reemplaza el que hubiera. Sin mercancía, no se toca.
-      if (await yaEntroMercanciaEnTx(tx, purchaseOrderId)) {
+      // no pierde a quien recibió primero); si no había, esta entrega reemplaza el que hubiera. Si este «Recibir todo» no metió
+      // nada (todo ya estaba en sus lotes), no se toca: no se sella una orden histórica con quien sólo apretó el botón (Codex r5 #9).
+      if (metio) {
         await tx.purchaseOrder.updateMany({
           where: { id: purchaseOrderId, ...(yaHabiaMercancia ? { receivedBy: null } : {}) },
           data: { receivedBy: staffId, receivedDate },
@@ -2487,16 +2489,18 @@ export async function yaEntroMercanciaEnTx(tx: Prisma.TransactionClient, purchas
  * dominante del dashboard **`receivedBy` quedaba en NULL**. En producción hay una orden
  * recibida sin responsable por exactamente esto.
  *
- * El sello lo pone la PRIMERA entrega con mercancía (hz:b269897f:D1, r4 #10): quien cierra una recepción parcial días después no
- * borra a quien recibió la primera parte, y el camino anterior (`receivePurchaseOrder`) lo estampa él mismo. `yaHabiaMercancia` lo
- * lee quien llama con la orden bloqueada y ANTES de escribir (`yaEntroMercanciaEnTx`): si no había entrado nada, esta entrega
- * reemplaza un sello que no respaldaba mercancía. Sin el dato (`true`), sólo se llena un sello vacío, como siempre.
+ * El sello lo pone SÓLO quien metió mercancía en esa llamada (hz:b269897f:D1, Codex r5 #9), y lo dice pasando `sello`: sin él
+ * («Recalcular», un «Dañado» sin mercancía) no se sella nunca, también en una orden histórica sin nombre. Con él, la PRIMERA
+ * entrega con mercancía (r4 #10): quien cierra una recepción parcial días después no borra a quien recibió la primera parte, y el
+ * camino anterior (`receivePurchaseOrder`) lo estampa él mismo. `yaHabiaMercancia` lo lee quien llama con la orden bloqueada y
+ * ANTES de escribir (`yaEntroMercanciaEnTx`): si no había entrado nada, esta entrega reemplaza un sello que no respaldaba mercancía;
+ * si ya había, sólo llena un sello vacío.
  */
 export async function updatePurchaseOrderStatusBasedOnItems(
   purchaseOrderId: string,
   staffId?: string,
   client: Prisma.TransactionClient | typeof prisma = prisma,
-  yaHabiaMercancia = true,
+  sello?: { yaHabiaMercancia: boolean },
 ): Promise<void> {
   const purchaseOrder = await client.purchaseOrder.findUnique({
     where: { id: purchaseOrderId },
@@ -2528,8 +2532,8 @@ export async function updatePurchaseOrderStatusBasedOnItems(
     (newStatus === PurchaseOrderStatus.RECEIVED || newStatus === PurchaseOrderStatus.PARTIAL) &&
     purchaseOrder.items.some(i => i.quantityReceived.gt(0))
   const selloDeRecepcion =
-    entroMercancia && staffId && (!purchaseOrder.receivedBy || !yaHabiaMercancia)
-      ? { receivedBy: staffId, receivedDate: (yaHabiaMercancia ? purchaseOrder.receivedDate : null) ?? new Date() }
+    entroMercancia && staffId && sello && (!purchaseOrder.receivedBy || !sello.yaHabiaMercancia)
+      ? { receivedBy: staffId, receivedDate: (sello.yaHabiaMercancia ? purchaseOrder.receivedDate : null) ?? new Date() }
       : {}
 
   // Update status if changed

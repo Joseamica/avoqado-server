@@ -23,7 +23,12 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     include: {
       supplier: true,
       purchaseOrder: { include: { items: { take: MAX_LINES + 1 } } },
-      lines: { take: MAX_LINES + 1, orderBy: { id: 'asc' }, include: { rawMaterial: true, product: true } },
+      // El saldo del producto de reventa para la cuenta del saldo al entrar (Codex r5 #8).
+      lines: {
+        take: MAX_LINES + 1,
+        orderBy: { id: 'asc' },
+        include: { rawMaterial: true, product: { include: { inventory: { select: { currentStock: true } } } } },
+      },
     },
   })
   if (!invoice) throw new NotFoundError('Factura no encontrada en este negocio.')
@@ -96,8 +101,9 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
   let sumAmount = 0,
     sumDiscount = 0,
     sumIeps = 0
-  // El saldo de cada insumo con lo que ya sumaron los conceptos anteriores de esta factura (r4 #8): dos conceptos del mismo insumo
-  // caben cada uno y juntos pueden desbordar la columna del saldo.
+  // El saldo de cada insumo o producto de reventa con lo que ya sumaron los conceptos anteriores de esta factura (r4 #8, r5 #8): dos
+  // conceptos del mismo artículo caben cada uno y juntos pueden desbordar la columna del saldo. La llave lleva el tipo: un insumo y un
+  // producto son tablas distintas.
   const saldoAlEntrar = new Map<string, Decimal>()
   const lines = invoice.lines.map(line => {
     const target = line.rawMaterial ?? line.product
@@ -176,13 +182,17 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
         entra.costImpact.toDecimalPlaces(4).gt('999999.9999')
       )
         throw new BadRequestError(`El costo de "${target.name}" excede la precisión del inventario. Revisa su unidad base.`)
-      const saldo = (saldoAlEntrar.get(line.rawMaterial.id) ?? new Decimal(line.rawMaterial.currentStock)).add(baseQuantity)
-      saldoAlEntrar.set(line.rawMaterial.id, saldo)
-      if (saldo.gt('999999999.999'))
-        throw new BadRequestError(
-          `La cantidad convertida de "${target.name}" excede la precisión del inventario. Usa una unidad base adecuada.`,
-        )
     }
+    // El saldo al entrar, con la cuenta de cada escritor: el insumo suma la cantidad en su unidad base y el producto de reventa la
+    // suma tal cual a su `Inventory` (su unidad del XML es la del producto, sin presentación; sin fila, la rechaza el escritor).
+    const llaveDelSaldo = line.rawMaterial ? `insumo:${line.rawMaterial.id}` : `producto:${line.product!.id}`
+    const saldoDeHoy = line.rawMaterial ? line.rawMaterial.currentStock : (line.product!.inventory?.currentStock ?? 0)
+    const saldo = (saldoAlEntrar.get(llaveDelSaldo) ?? new Decimal(saldoDeHoy)).add(baseQuantity)
+    saldoAlEntrar.set(llaveDelSaldo, saldo)
+    if (saldo.gt('999999999.999'))
+      throw new BadRequestError(
+        `La cantidad convertida de "${target.name}" excede la precisión del inventario. Usa una unidad base adecuada.`,
+      )
     if (
       invoice.purchaseOrder &&
       (!orderItem ||

@@ -241,4 +241,31 @@ describe('receiveAllItems — el sello «Recibió» lo pone la primera entrega c
 
     expect(selloEscrito()).toEqual({ where: { id: PO_ID }, data: { receivedBy: 'staff-2', receivedDate: expect.any(Date) } })
   })
+
+  // Codex r5 #9: el sello sólo lo pone una operación que metió mercancía en ESA llamada. Una orden histórica sin nombre, reabierta,
+  // con todo ya en sus lotes: «Recibir todo» no mete nada y no la sella con quien sólo apretó el botón.
+  it('🔴 orden histórica sin nombre, reabierta, «Recibir todo» sin entrada: no la sella', async () => {
+    const completo = makeItem({
+      quantityReceived: new Decimal(5),
+      receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+      batches: [
+        {
+          id: 'batch-old',
+          status: BatchStatus.ACTIVE,
+          initialQuantity: new Decimal(5000),
+          remainingQuantity: new Decimal(5000),
+          receivedDate: new Date('2026-06-01'),
+          unit: 'GRAM',
+          depletedAt: null,
+        },
+      ],
+    })
+    mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(makePo([completo], PurchaseOrderStatus.SHIPPED))
+    mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(completo)
+
+    await receiveAllItems(VENUE_ID, PO_ID, {}, 'staff-2')
+
+    expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+    expect(selloEscrito()).toBeUndefined()
+  })
 })

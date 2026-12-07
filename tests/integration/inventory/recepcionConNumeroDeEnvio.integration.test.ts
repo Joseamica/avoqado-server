@@ -6,7 +6,9 @@
  * real con una transacción «estorbo» que toma el candado de la orden y se queda quieta.
  *
  * hz:b269897f:D1, dirección 1 (como `changeFromQuantity` de Shopify): cada renglón puede traer lo que vio quien capturó
- * (`quantityReceivedBefore`). Un cruce contesta 409 sin escribir nada y SIN constancia: sólo se guarda lo que entró.
+ * (`quantityReceivedBefore`). Un cruce contesta 409 sin escribir nada y SIN constancia: sólo se guarda lo que entró. Sólo el «vi»
+ * decide un cruce (Codex r5 #1): un cliente viejo sin él se porta exactamente como `develop`, y el POST `/receive` no lee el número
+ * (Codex r5 #6/#7).
  */
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus, RawMaterialMovementType, Unit, UnitType } from '@prisma/client'
 
@@ -218,7 +220,7 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await constancias(o.orgId)).toBe(0)
   })
 
-  it('🔴 la tablet nunca baja lo recibido: si otra recepción ya subió el renglón en medio, contesta 409 y no lo toca (hz:b269897f:D1)', async () => {
+  it('🔴 cliente viejo sin «vi», con número: si otra recepción ya subió el renglón en medio, contesta 200 sin sumar ni bajar, como develop (Codex r5 #1)', async () => {
     const o = await orden('nunca-baja')
     // Otra recepción de 5 en curso, con la orden bloqueada; la tablet leyó «0 recibidos» y manda +2 (meta 2).
     const e = estorbo(async tx => {
@@ -234,8 +236,7 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
       )
     })
     const pidEstorbo = await e.pid
-    const resultado = receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'envio-1')
-    const error = errorDe(resultado)
+    const error = errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'envio-1'))
     try {
       expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })).not.toBeNull()
     } finally {
@@ -243,16 +244,18 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     }
     await e.fin
 
-    // Antes contestaba «éxito» sin registrar los 2 (hz:b269897f:D1): el SERVIDOR no sabe si eran las mismas cajas u otra entrega.
-    expect(await error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    // Sin «vi» el SERVIDOR no puede saber si eran las mismas cajas u otra entrega: contesta como develop, sin tocar el renglón ni
+    // dejar constancia (nada subió). La tablet nueva manda «vi» y ahí sí contesta 409 (las pruebas de «vi» de abajo).
+    expect(await error).toBeNull()
     expect(await recibido(o.renglon)).toBe('5')
     expect(await saldo(o.mpId)).toBe('5')
+    expect(await entradas(o.mpId)).toBe(1)
     expect(await constancias(o.orgId)).toBe(0)
   })
 
-  // hz:b269897f:D1 · Dos entregas del mismo renglón que se cruzan: la segunda ya no contesta «éxito» sin registrar nada (ni suma dos
-  // veces las mismas cajas, familia 2a r6 #1): contesta «La orden cambió» y se reabre.
-  it('🔴 sin número, un cruce también contesta 409 y no baja lo que otra recepción metió', async () => {
+  // Codex r5 #1: un cliente viejo sin número ni «vi» se porta como develop. Su meta es lo que leyó antes + lo de ahora; si otra
+  // recepción ya dejó el renglón ahí, contesta 200 sin sumar.
+  it('🔴 cliente viejo sin número ni «vi»: si otra recepción ya dejó el renglón en su meta, contesta 200 sin sumar, como develop', async () => {
     const o = await orden('cruce-sin-numero')
     const e = estorbo(async tx => {
       await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
@@ -261,13 +264,13 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
         o.venueId,
         o.poId,
         o.renglon,
-        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 5 },
+        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 1 },
         undefined,
         [],
       )
     })
     const pidEstorbo = await e.pid
-    const error = errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1'))
+    const error = errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'staff-1'))
     try {
       expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })).not.toBeNull()
     } finally {
@@ -275,7 +278,21 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     }
     await e.fin
 
-    expect(await error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    expect(await error).toBeNull()
+    expect(await recibido(o.renglon)).toBe('1')
+    expect(await saldo(o.mpId)).toBe('1')
+    expect(await entradas(o.mpId)).toBe(1)
+    expect(await constancias(o.orgId)).toBe(0)
+  })
+
+  it('🔴 cliente viejo sin «vi» en el PUT: otra recepción ya metió 5 y el PUT manda 5 recibidos: 200 sin sumar (Codex r5 #1)', async () => {
+    const o = await orden('put-sin-vi')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 5 }], 'almacen-a')
+
+    await expect(
+      updatePurchaseOrderItemStatus(o.venueId, o.poId, o.renglon, { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 5 }),
+    ).resolves.toBeDefined()
+
     expect(await recibido(o.renglon)).toBe('5')
     expect(await saldo(o.mpId)).toBe('5')
     expect(await entradas(o.mpId)).toBe(1)
@@ -318,7 +335,7 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await saldo(o.mpId)).toBe('2')
   })
 
-  it('🔴 si la otra recepción CERRÓ la orden en medio, la tablet contesta 409 «La orden cambió» y no un 400 (Codex r1 #4)', async () => {
+  it('cliente viejo sin «vi»: si la otra recepción CERRÓ la orden en medio, la tablet contesta el 400 del estado, como develop (Codex r5 #1)', async () => {
     const o = await orden('cerrada-en-medio')
     const e = estorbo(async tx => {
       await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
@@ -342,12 +359,43 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     }
     await e.fin
 
+    expect(await error).toMatchObject({ statusCode: 400 })
+    expect(await recibido(o.renglon)).toBe('10')
+    expect(await constancias(o.orgId)).toBe(0)
+  })
+
+  it('🔴 con «vi»: si la otra recepción CERRÓ la orden en medio, la tablet contesta 409 «La orden cambió» y no un 400 (Codex r1 #4)', async () => {
+    const o = await orden('cerrada-en-medio-vi')
+    const e = estorbo(async tx => {
+      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
+      await applyItemReceiveStatusInTx(
+        tx,
+        o.venueId,
+        o.poId,
+        o.renglon,
+        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 10 },
+        undefined,
+        [],
+      )
+      await updatePurchaseOrderStatusBasedOnItems(o.poId, undefined, tx)
+    })
+    const pidEstorbo = await e.pid
+    const error = errorDe(
+      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2, quantityReceivedBefore: 0 }], 'staff-1', 'envio-1'),
+    )
+    try {
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })).not.toBeNull()
+    } finally {
+      e.soltar()
+    }
+    await e.fin
+
     expect(await error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
     expect(await recibido(o.renglon)).toBe('10')
     expect(await constancias(o.orgId)).toBe(0)
   })
 
-  it('🔴 el POST `/receive` también: si otra recepción movió el renglón en medio, 409 «La orden cambió» sin sumar (Codex r1 #2)', async () => {
+  it('🔴 cliente viejo sin «vi» en el POST `/receive`: si otra recepción movió el renglón en medio, suma sobre lo de bajo el candado, como develop (Codex r5 #1)', async () => {
     const o = await orden('post-cruce')
     const e = estorbo(async tx => {
       await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
@@ -375,13 +423,48 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     }
     await e.fin
 
+    // El POST manda lo que llegó AHORA (no un total): sin «vi», cada POST es una entrega más, como develop.
+    expect(await error).toBeNull()
+    expect(await recibido(o.renglon)).toBe('4')
+    expect(await saldo(o.mpId)).toBe('4')
+    expect(await entradas(o.mpId)).toBe(2)
+  })
+
+  it('🔴 el POST con «vi»: si otra recepción movió el renglón en medio, 409 «La orden cambió» sin sumar (Codex r1 #2)', async () => {
+    const o = await orden('post-cruce-vi')
+    const e = estorbo(async tx => {
+      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
+      await applyItemReceiveStatusInTx(
+        tx,
+        o.venueId,
+        o.poId,
+        o.renglon,
+        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 2 },
+        undefined,
+        [],
+      )
+    })
+    const pidEstorbo = await e.pid
+    const error = errorDe(
+      receivePurchaseOrder(o.venueId, o.poId, {
+        receivedDate: new Date().toISOString(),
+        items: [{ purchaseOrderItemId: o.renglon, quantityReceived: 2, quantityReceivedBefore: 0 }],
+      }),
+    )
+    try {
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })).not.toBeNull()
+    } finally {
+      e.soltar()
+    }
+    await e.fin
+
     expect(await error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
     expect(await recibido(o.renglon)).toBe('2')
     expect(await saldo(o.mpId)).toBe('2')
     expect(await entradas(o.mpId)).toBe(1)
   })
 
-  it('🔴 el POST, si la otra recepción CERRÓ la orden en medio: 409 «La orden cambió» con su código (Codex r2 #5)', async () => {
+  it('cliente viejo sin «vi» en el POST: si la otra recepción CERRÓ la orden en medio, el 409 de estado de develop (Codex r5 #1)', async () => {
     const o = await orden('post-cerrada')
     const e = estorbo(async tx => {
       await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
@@ -410,7 +493,7 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     }
     await e.fin
 
-    expect(await error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    expect(await error).toMatchObject({ statusCode: 409, message: 'La orden cambió de estado. Revisa su autorización y recepción.' })
     expect(await recibido(o.renglon)).toBe('10')
     expect(await entradas(o.mpId)).toBe(1)
   })
@@ -473,7 +556,7 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await entradas(o.mpId)).toBe(1)
   })
 
-  it('🔴 el POST `/receive`: la copia atrasada de K1 («vi 0») no entra ni por el POST ni por la tablet, y no deja constancia', async () => {
+  it('🔴 el POST `/receive`: la copia atrasada de K1 («vi 0») no entra ni por el POST ni por la tablet (el POST no lee el número)', async () => {
     const o = await orden('copia-atrasada-post')
     const e = estorbo(async tx => {
       await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
@@ -495,7 +578,6 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
         o.poId,
         { receivedDate: fecha, items: [{ purchaseOrderItemId: o.renglon, quantityReceived: 1, quantityReceivedBefore: 0 }] },
         undefined,
-        'k1',
       )
     const k1 = errorDe(enviarK1())
     try {
@@ -512,7 +594,6 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
       o.poId,
       { receivedDate: fecha, items: [{ purchaseOrderItemId: o.renglon, quantityReceived: 1, quantityReceivedBefore: 2 }] },
       undefined,
-      'k2',
     )
     expect(await errorDe(enviarK1())).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
     expect(
@@ -523,7 +604,7 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await recibido(o.renglon)).toBe('3')
     expect(await saldo(o.mpId)).toBe('3')
     expect(await entradas(o.mpId)).toBe(2)
-    expect(await constancias(o.orgId)).toBe(1)
+    expect(await constancias(o.orgId)).toBe(0)
   })
 
   it('🔴 dos copias de K1 a la vez detrás de otra recepción: las dos contestan 409 y no queda constancia', async () => {

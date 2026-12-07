@@ -21,6 +21,25 @@ afterEach(async () => {
   await Promise.all(auditWrites.splice(0))
 })
 
+// Para probar que un renglón que truena DESPUÉS de que el anterior ya escribió revierte todo: el escritor real, salvo cuando una
+// prueba pide que el renglón N truene. La revisión ya frena un saldo que se desbordaría (r4 #8), así que esa falla no llega aquí.
+const mockFalla = { enLlamada: 0, llamadas: 0 }
+jest.mock('@/services/dashboard/purchaseOrder.service', () => {
+  const actual = jest.requireActual('@/services/dashboard/purchaseOrder.service')
+  return {
+    ...actual,
+    applyItemReceiveStatusInTx: async (...args: unknown[]) => {
+      mockFalla.llamadas++
+      if (mockFalla.llamadas === mockFalla.enLlamada) throw new Error('falla forzada del renglón')
+      return actual.applyItemReceiveStatusInTx(...args)
+    },
+  }
+})
+afterEach(() => {
+  mockFalla.enLlamada = 0
+  mockFalla.llamadas = 0
+})
+
 // The existing disposable-DB launcher migrates and drops this database. Never run on av-db-25.
 beforeAll(() => {
   const url = new URL(process.env.TEST_DATABASE_URL!)
@@ -287,13 +306,31 @@ it('migration + preparation + actual approval + concurrent receipt: one batch, o
   expect(await prisma.stockBatch.count({ where: { venueId: f.venue.id } })).toBe(1)
 })
 
-it('a failure on the second item rolls back the first stock movement and both receipt stamps', async () => {
+it('the review rejects a balance that would overflow, and nothing is written', async () => {
   const f = await seed(true)
   const order = await prepare(f)
   await approvePurchaseOrder(f.venue.id, order.purchaseOrderId, f.staff.id)
   await prisma.rawMaterial.update({ where: { id: f.raws[1].id }, data: { currentStock: '999999999.999' } })
+  await expect(previewSupplierInvoiceInventory(f.venue.id, f.invoice.id)).rejects.toThrow(/excede la precisión del inventario/)
+  expect(await prisma.stockBatch.count({ where: { venueId: f.venue.id } })).toBe(0)
+  expect(await prisma.rawMaterialMovement.count({ where: { venueId: f.venue.id } })).toBe(0)
+  expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: f.raws[0].id } })).currentStock.toString()).toBe('0')
+  expect((await prisma.purchaseOrderInvoice.findUniqueOrThrow({ where: { id: f.invoice.id } })).inventoryReceivedAt).toBeNull()
+  expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: order.purchaseOrderId } })).status).toBe('APPROVED')
+})
+
+it('a failure on the second item rolls back the first stock movement and both receipt stamps', async () => {
+  const f = await seed(true)
+  const order = await prepare(f)
+  await approvePurchaseOrder(f.venue.id, order.purchaseOrderId, f.staff.id)
   const review = await previewSupplierInvoiceInventory(f.venue.id, f.invoice.id)
-  await expect(confirmSupplierInvoiceInventory(f.venue.id, f.invoice.id, review.confirmationToken, f.staff.id)).rejects.toThrow()
+  mockFalla.llamadas = 0
+  mockFalla.enLlamada = 2
+  await expect(confirmSupplierInvoiceInventory(f.venue.id, f.invoice.id, review.confirmationToken, f.staff.id)).rejects.toThrow(
+    /falla forzada/,
+  )
+  // El primer renglón sí corrió su escritor real antes de la falla.
+  expect(mockFalla.llamadas).toBe(2)
   expect(await prisma.stockBatch.count({ where: { venueId: f.venue.id } })).toBe(0)
   expect(await prisma.rawMaterialMovement.count({ where: { venueId: f.venue.id } })).toBe(0)
   expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: f.raws[0].id } })).currentStock.toString()).toBe('0')

@@ -304,12 +304,37 @@ describe('receiveStock (mobile) — invariante FIFO y conversión de unidades', 
       expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
     })
 
-    it('sin lo que vio, compara como hoy con la lectura de antes del candado', async () => {
-      mockedPrisma.purchaseOrderItem.findMany.mockResolvedValue([{ id: ITEM_ID, quantityReceived: new Decimal(2) }])
+    // Codex r5 #1: un renglón SIN «vi» (tablet vieja, iOS) se porta exactamente como `develop`: la meta sale de la lectura de antes
+    // del candado y sólo «vi» decide un cruce. Otra recepción ya metió 1 kg (bajo el candado hay 1) y esta tablet manda 1 sobre lo
+    // que leyó (0): la meta es 1, que ya está, y no entra nada ni se sella la orden.
+    describe('cliente viejo sin «vi», otra recepción entró antes', () => {
+      beforeEach(() => {
+        const yaRecibido = makeItem({
+          quantityReceived: new Decimal(1),
+          batches: [{ status: 'ACTIVE', initialQuantity: new Decimal(1000), remainingQuantity: new Decimal(1000) }],
+        })
+        mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(yaRecibido)
+        mockedPrisma.purchaseOrderItem.findMany.mockResolvedValue([{ id: ITEM_ID, quantityReceived: new Decimal(1) }])
+        mockedPrisma.purchaseOrder.findUnique.mockResolvedValue({ ...makePo([yaRecibido], 'PARTIAL'), receivedBy: null })
+      })
 
-      const error = await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 1 }], 'staff-1').catch(e => e)
+      it('🔴 sin número: 200 sin sumar otra vez ni sellar la orden (como develop)', async () => {
+        await expect(receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 1 }], 'staff-1')).resolves.toBeDefined()
 
-      expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+        expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+        expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+        expect(mockedPrisma.purchaseOrder.update).not.toHaveBeenCalled()
+      })
+
+      it('🔴 con número: 200 sin sumar otra vez y sin constancia (como develop)', async () => {
+        const create = conConstancia()
+
+        await expect(receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 1 }], 'staff-1', 'k1')).resolves.toBeDefined()
+
+        expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+        expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+        expect(create).not.toHaveBeenCalled()
+      })
     })
   })
 

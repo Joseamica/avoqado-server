@@ -558,4 +558,44 @@ describe('XML cuya conversión da más de 3 decimales (hz:b269897f:D1)', () => {
     prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
     await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/"Harina" excede la precisión del inventario/)
   })
+
+  // Codex r5 #8: la mercancía de reventa suma al saldo de su `Inventory` con la cuenta de su escritor (lo recibido entra tal cual: la
+  // unidad del XML es la del producto). Con 999,999,998 piezas, un concepto de 1 cabe; dos conceptos de 1 desbordarían la columna al
+  // confirmar, así que la revisión los frena antes.
+  it('🔴 reventa: dos conceptos de 1 pieza con 999,999,998 en el saldo se frenan (cada uno cabe, juntos no)', async () => {
+    const producto = {
+      id: 'prod',
+      venueId: 'venue',
+      name: 'Refresco',
+      unit: 'PIECE',
+      active: true,
+      trackInventory: true,
+      inventory: { currentStock: dec(999999998) },
+    }
+    const concepto = {
+      ...invoice().lines[0],
+      cantidad: dec(1),
+      importeCents: 1000,
+      descuentoCents: 0,
+      rawMaterialId: null,
+      rawMaterial: null,
+      productId: 'prod',
+      product: producto,
+      purchaseUnit: 'PIECE',
+      claveUnidad: 'H87',
+      descripcion: 'Refresco',
+    }
+    const conConceptos = (n: number) => {
+      const inv: any = invoice()
+      inv.lines = Array.from({ length: n }, (_, i) => ({ ...concepto, id: `line-${i + 1}` }))
+      Object.assign(inv, { subtotalCents: 1000 * n, descuentoCents: 0, ivaCents: 0, totalCents: 1000 * n })
+      prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
+    }
+
+    conConceptos(1)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).resolves.toBeDefined()
+
+    conConceptos(2)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/"Refresco" excede la precisión del inventario/)
+  })
 })

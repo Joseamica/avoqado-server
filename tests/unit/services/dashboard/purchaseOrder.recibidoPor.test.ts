@@ -2,11 +2,11 @@
  * Quién recibió la mercancía.
  *
  * El flujo que la pantalla usa de verdad recibe RENGLÓN POR RENGLÓN y después llama a
- * recalcular para cerrar la orden. Ese recálculo sólo escribía `status`, así que en el
- * camino dominante del dashboard `receivedBy` quedaba en NULL: entraba mercancía al
- * almacén y no quedaba constancia de quién la recibió.
+ * recalcular para cerrar la orden. En producción hay una orden recibida sin responsable.
  *
- * En producción hay una orden recibida sin responsable por exactamente esto.
+ * Desde Codex r5 #9 (hz:b269897f:D1) el sello lo pone SÓLO una operación que metió mercancía en esa
+ * llamada (el PUT del renglón, el POST, «Recibir todo», la tablet): quien llama le pasa `sello`.
+ * «Recalcular» no mete nada y nunca sella: antes ponía su nombre en una orden histórica sin nombre.
  */
 
 import { PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
@@ -83,23 +83,25 @@ describe('el recálculo manual corre con la orden bloqueada (Codex r4 #2, hz:a66
   })
 })
 
-describe('al cerrar la recepción se sella quién recibió', () => {
-  it('🔴 estampa receivedBy cuando la orden queda RECIBIDA', async () => {
+describe('el estado por cantidades y el sello «Recibió»', () => {
+  const tx = () => ({ purchaseOrder: mockedPrisma.purchaseOrder }) as any
+
+  it('🔴 «Recalcular» cierra la orden RECIBIDA pero nunca la sella: no metió mercancía (Codex r5 #9)', async () => {
     mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(orden())
 
     await recalculatePurchaseOrderStatus(VENUE, PO, STAFF)
 
-    expect(datosEscritos()).toMatchObject({ status: PurchaseOrderStatus.RECEIVED, receivedBy: STAFF })
-    expect(datosEscritos().receivedDate).toBeInstanceOf(Date)
+    expect(datosEscritos()).toEqual({ status: PurchaseOrderStatus.RECEIVED })
   })
 
-  it('también lo estampa en una recepción PARCIAL', async () => {
+  it('🔴 la entrega que metió mercancía sí sella, también en una recepción PARCIAL', async () => {
     // Recibir la mitad ya metió mercancía al almacén: alguien la recibió.
     mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(orden({ items: [llego(), renglon(PurchaseOrderItemStatus.PENDING, 0)] }))
 
-    await recalculatePurchaseOrderStatus(VENUE, PO, STAFF)
+    await updatePurchaseOrderStatusBasedOnItems(PO, STAFF, tx(), { yaHabiaMercancia: false })
 
     expect(datosEscritos()).toMatchObject({ status: PurchaseOrderStatus.PARTIAL, receivedBy: STAFF })
+    expect(datosEscritos().receivedDate).toBeInstanceOf(Date)
   })
 
   it('🔴 un renglón «Recibido» con mercancía pendiente deja la orden PARCIAL aunque el otro esté «Dañado» (hz:b269897f:D1)', async () => {
@@ -149,7 +151,7 @@ describe('al cerrar la recepción se sella quién recibió', () => {
     // Rutas que todavía no propagan el actor no deben estampar basura.
     mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(orden())
 
-    await recalculatePurchaseOrderStatus(VENUE, PO)
+    await updatePurchaseOrderStatusBasedOnItems(PO, undefined, tx(), { yaHabiaMercancia: false })
 
     expect(datosEscritos()).not.toHaveProperty('receivedBy')
   })
@@ -161,7 +163,7 @@ describe('al cerrar la recepción se sella quién recibió', () => {
       }),
     )
 
-    await recalculatePurchaseOrderStatus(VENUE, PO, STAFF)
+    await updatePurchaseOrderStatusBasedOnItems(PO, STAFF, tx(), { yaHabiaMercancia: false })
 
     expect(datosEscritos()).toMatchObject({ status: PurchaseOrderStatus.CANCELLED })
     expect(datosEscritos()).not.toHaveProperty('receivedBy')
@@ -188,7 +190,7 @@ describe('el sello «Recibió» lo pone la primera entrega con mercancía', () =
   it('🔴 si antes no había entrado nada, la entrega con mercancía reemplaza el sello que hubiera', async () => {
     mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(orden({ receivedBy: 'staff-sin-mercancia', receivedDate: viejo }))
 
-    await updatePurchaseOrderStatusBasedOnItems(PO, STAFF, tx(), false)
+    await updatePurchaseOrderStatusBasedOnItems(PO, STAFF, tx(), { yaHabiaMercancia: false })
 
     expect(datosEscritos()).toMatchObject({ receivedBy: STAFF })
     expect(datosEscritos().receivedDate).toBeInstanceOf(Date)
@@ -200,7 +202,23 @@ describe('el sello «Recibió» lo pone la primera entrega con mercancía', () =
       orden({ status: PurchaseOrderStatus.PARTIAL, receivedBy: 'staff-que-recibio-primero', receivedDate: viejo }),
     )
 
-    await updatePurchaseOrderStatusBasedOnItems(PO, STAFF, tx(), true)
+    await updatePurchaseOrderStatusBasedOnItems(PO, STAFF, tx(), { yaHabiaMercancia: true })
+
+    expect(datosEscritos()).not.toHaveProperty('receivedBy')
+  })
+
+  it('si ya había mercancía y la orden no tenía sello, la entrega lo llena', async () => {
+    mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(orden({ status: PurchaseOrderStatus.PARTIAL, receivedDate: viejo }))
+
+    await updatePurchaseOrderStatusBasedOnItems(PO, STAFF, tx(), { yaHabiaMercancia: true })
+
+    expect(datosEscritos()).toMatchObject({ receivedBy: STAFF, receivedDate: viejo })
+  })
+
+  it('🔴 sin `sello` (quien llama no metió mercancía, «Recalcular») no sella una orden histórica sin nombre (Codex r5 #9)', async () => {
+    mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(orden({ status: PurchaseOrderStatus.PARTIAL }))
+
+    await updatePurchaseOrderStatusBasedOnItems(PO, STAFF, tx())
 
     expect(datosEscritos()).not.toHaveProperty('receivedBy')
   })
@@ -210,7 +228,7 @@ describe('el sello «Recibió» lo pone la primera entrega con mercancía', () =
       orden({ items: [renglon(PurchaseOrderItemStatus.DAMAGED, 0), renglon(PurchaseOrderItemStatus.PENDING, 0)] }),
     )
 
-    await updatePurchaseOrderStatusBasedOnItems(PO, STAFF, tx(), false)
+    await updatePurchaseOrderStatusBasedOnItems(PO, STAFF, tx(), { yaHabiaMercancia: false })
 
     expect(datosEscritos()).not.toHaveProperty('receivedBy')
   })

@@ -76,7 +76,7 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
       quantityReceived: new Decimal(0),
       quantityOrdered: new Decimal(1_000_000),
     } as any)
-    // Los renglones se releen con la orden bloqueada antes de escribir (hz:b269897f:D1): siguen como la lectura de antes.
+    // Los renglones con «vi» se releen con la orden bloqueada antes de escribir (hz:b269897f:D1): siguen como la lectura de antes.
     prismaMock.purchaseOrderItem.findMany.mockResolvedValue([{ id: 'poi-1', quantityReceived: new Decimal(0) }] as any)
     prismaMock.rawMaterialMovement.create.mockResolvedValue({})
     ;(crearLoteEnTx as jest.Mock).mockResolvedValue({
@@ -100,50 +100,73 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
       quantityReceived: new Decimal(480),
       quantityOrdered: new Decimal(500),
     } as any)
-    prismaMock.purchaseOrderItem.findMany.mockResolvedValue([{ id: 'poi-1', quantityReceived: new Decimal(480) }] as any)
 
-    await expect(receive()).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    // Sin «vi», el 409 de `develop` (Codex r5 #1): sin el código de «La orden cambió».
+    const error = await receive().catch(e => e)
+    expect(error).toMatchObject({ statusCode: 409 })
+    expect(error.code).toBeUndefined()
+    expect(error.message).toMatch(/alguien más ya registró una recepción/)
     expect(crearLoteEnTx).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterial.update).not.toHaveBeenCalled()
     // El candado de la orden va antes de la relectura.
     const candado = prismaMock.$queryRaw.mock.invocationCallOrder[0]
-    const relectura = prismaMock.purchaseOrderItem.findMany.mock.invocationCallOrder[0]
+    const relectura = prismaMock.purchaseOrderItem.findFirst.mock.invocationCallOrder[0]
     expect(candado).toBeLessThan(relectura)
   })
 
-  // hz:b269897f:D1, dirección 1: cada renglón trae lo que vio quien capturó y se compara con la orden bloqueada. Un cruce no deja
-  // constancia: una copia atrasada de ese envío trae el mismo «vi» y vuelve a chocar sola.
+  // Codex r5 #1: un cliente viejo (sin «vi») se porta exactamente como `develop`. El POST manda un DELTA: si otra recepción metió
+  // 100 antes y todavía cabe, estos 50 se suman sobre los 100 que hay bajo el candado (150), sin «La orden cambió».
+  it('🔴 cliente viejo sin «vi», otra recepción entró antes: suma sobre lo que hay bajo el candado (como develop)', async () => {
+    prismaMock.purchaseOrderItem.findFirst.mockResolvedValue({
+      quantityReceived: new Decimal(100),
+      quantityOrdered: new Decimal(500),
+    } as any)
+    prismaMock.rawMaterial.update.mockResolvedValue({ ...mockRawMaterial(), currentStock: new Decimal(150) })
+
+    await receive()
+
+    expect(prismaMock.purchaseOrderItem.findMany).not.toHaveBeenCalled()
+    expect(crearLoteEnTx).toHaveBeenCalledTimes(1)
+    expect(prismaMock.purchaseOrderItem.update.mock.calls[0][0].data.quantityReceived.toString()).toBe('150')
+  })
+
+  // hz:b269897f:D1, dirección 1: cada renglón trae lo que vio quien capturó y se compara con la orden bloqueada. El POST ya no lee
+  // `Idempotency-Key` (Codex r5 #6/#7): un reintento con «vi» vuelve a chocar solo.
   describe('lo que vio quien recibe (quantityReceivedBefore)', () => {
-    const conConstancia = () => {
-      const create = jest.fn().mockResolvedValue({})
-      prismaMock.venue.findUnique.mockResolvedValue({ organizationId: 'org-1' })
-      prismaMock.idempotencyRequest = { findUnique: jest.fn().mockResolvedValue(null), create }
-      return create
-    }
     beforeEach(() => {
       prismaMock.rawMaterial.update.mockResolvedValue({ ...mockRawMaterial(), currentStock: new Decimal(150) })
     })
-    afterEach(() => {
-      delete prismaMock.idempotencyRequest
-    })
-    const recibir = (renglon: Record<string, unknown>, llave?: string, receivedDate = '2026-08-13T12:00:00.000Z') =>
+    const recibir = (...renglones: Record<string, unknown>[]) =>
       receivePurchaseOrder(
         VENUE_ID,
         PO_ID,
-        { receivedDate, items: [{ purchaseOrderItemId: 'poi-1', quantityReceived: 50, ...renglon }] } as any,
+        {
+          receivedDate: '2026-08-13T12:00:00.000Z',
+          items: renglones.map(r => ({ purchaseOrderItemId: 'poi-1', quantityReceived: 50, ...r })),
+        } as any,
         STAFF_ID,
-        llave,
       )
 
-    it('🔴 con número, un cruce contesta 409 sin escribir y SIN guardar constancia', async () => {
-      const create = conConstancia()
+    it('🔴 un cruce contesta 409 «La orden cambió» sin escribir nada', async () => {
       prismaMock.purchaseOrderItem.findMany.mockResolvedValue([{ id: 'poi-1', quantityReceived: new Decimal(480) }] as any)
 
-      const error = await recibir({ quantityReceivedBefore: 0 }, 'k1').catch(e => e)
+      const error = await recibir({ quantityReceivedBefore: 0 }).catch(e => e)
 
       expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
-      expect(create).not.toHaveBeenCalled()
       expect(crearLoteEnTx).not.toHaveBeenCalled()
+      expect(prismaMock.purchaseOrderItem.update).not.toHaveBeenCalled()
+      expect(prismaMock.purchaseOrder.update).not.toHaveBeenCalled()
+    })
+
+    // Codex r5 #5: con «vi», el mismo renglón dos veces no se puede comparar con lo recibido bajo el candado (la segunda copia pisa
+    // a la primera): 400 antes de escribir nada.
+    it('🔴 un renglón repetido con «vi» se rechaza (400) sin escribir nada', async () => {
+      const error = await recibir({ quantityReceivedBefore: 0 }, { quantityReceivedBefore: 0 }).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 400, message: 'Un renglón viene repetido en la recepción. Vuelve a abrir la orden.' })
+      expect(prismaMock.$transaction).not.toHaveBeenCalled()
+      expect(crearLoteEnTx).not.toHaveBeenCalled()
+      expect(prismaMock.purchaseOrderItem.update).not.toHaveBeenCalled()
     })
 
     it('🔴 compara con lo que vio: vio 480 y bajo el candado hay 480 ⇒ entra aunque la lectura de antes dijera 0', async () => {
@@ -171,24 +194,6 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
 
       expect(error).toMatchObject({ statusCode: 400 })
       expect(error.message).toMatch(/Current status: RECEIVED/)
-    })
-
-    it('🔴 la constancia lleva la fecha de recepción: la misma entrega con otra fecha es otra firma', async () => {
-      const create = conConstancia()
-      await recibir({ quantityReceivedBefore: 0 }, 'k1', '2026-08-13T12:00:00.000Z')
-      await recibir({ quantityReceivedBefore: 0 }, 'k2', '2026-08-14T12:00:00.000Z')
-
-      const [a, b] = create.mock.calls.map(([args]: any) => args.data.requestHash)
-      expect(a).not.toBe(b)
-    })
-
-    it('🔴 la constancia NO lleva lo que vio: la misma entrega con otro «vi» es la misma firma (un SERVIDOR anterior la reconoce)', async () => {
-      const create = conConstancia()
-      await recibir({}, 'k1')
-      await recibir({ quantityReceivedBefore: 0 }, 'k2')
-
-      const [a, b] = create.mock.calls.map(([args]: any) => args.data.requestHash)
-      expect(a).toBe(b)
     })
   })
 

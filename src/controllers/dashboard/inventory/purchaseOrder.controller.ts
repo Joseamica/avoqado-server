@@ -3,7 +3,6 @@ import { PurchaseOrderStatus } from '@prisma/client'
 import * as purchaseOrderService from '../../../services/dashboard/purchaseOrder.service'
 import * as purchaseOrderWorkflow from '../../../services/dashboard/purchaseOrderWorkflow.service'
 import AppError from '../../../errors/AppError'
-import { numeroDeEnvioValido } from '../../../services/shared/llaveDeLaRecepcion'
 
 /**
  * Get all purchase orders for a venue
@@ -145,13 +144,8 @@ export async function receivePurchaseOrder(req: Request, res: Response, next: Ne
     const { venueId, purchaseOrderId } = req.params
     const data = req.body
     const staffId = req.authContext?.userId
-    // Número de envío opcional (hz:b269897f:D1): con él, el reintento de una entrega que ya entró no suma otra vez.
-    const llave = req.get('Idempotency-Key')
-    if (llave !== undefined && !numeroDeEnvioValido(llave)) {
-      return res.status(400).json({ success: false, message: 'El número de envío no es válido' })
-    }
 
-    const purchaseOrder = await purchaseOrderService.receivePurchaseOrder(venueId, purchaseOrderId, data, staffId, llave)
+    const purchaseOrder = await purchaseOrderService.receivePurchaseOrder(venueId, purchaseOrderId, data, staffId)
 
     res.json({
       success: true,

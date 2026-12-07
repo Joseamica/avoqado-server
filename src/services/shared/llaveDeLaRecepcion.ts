@@ -6,11 +6,11 @@ import { ConflictError } from '../../errors/AppError'
  * Número de envío de «Confirmar recepcion» en la tablet (hz:a66e7173:D1, familia 2a v11). Mismo patrón que
  * `llaveDelDescuentoDeMesa.ts`: la constancia vive en `IdempotencyRequest` (sin migración), se busca con la orden bloqueada y se
  * escribe en la MISMA transacción que la recepción. Con su propio `endpoint` y actor para que nunca se cruce con otras llaves.
- * El POST `/purchase-orders/:id/receive` del panel (API y asistente) usa la misma constancia (hz:b269897f:D1): la misma entrega
- * con la misma llave entra una sola vez, venga por donde venga. Sólo se guarda lo que ENTRÓ: un cruce («La orden cambió») no deja
- * constancia, porque el envío trae por renglón lo que vio (`quantityReceivedBefore`) y una copia atrasada vuelve a chocar sola con
- * la orden de hoy (dirección 1, como `changeFromQuantity` de Shopify). La firma NO lleva ese «vi»: el cliente lo repite igual con la
- * misma llave y un SERVIDOR anterior reconoce el mismo cuerpo (r4 #4).
+ * La usan la tablet y `/receive-delivery` del panel (hz:b269897f:D1); el POST `/purchase-orders/:id/receive` NO lee la llave (Codex
+ * r5 #6/#7): con «vi» su reintento choca solo, y sin «vi» se porta como `develop`. Sólo se guarda lo que ENTRÓ: un cruce («La orden
+ * cambió») no deja constancia, porque el envío trae por renglón lo que vio (`quantityReceivedBefore`) y una copia atrasada vuelve a
+ * chocar sola con la orden de hoy (dirección 1, como `changeFromQuantity` de Shopify). La firma NO lleva ese «vi»: el cliente lo
+ * repite igual con la misma llave y un SERVIDOR anterior reconoce el mismo cuerpo (r4 #4).
  */
 const VIGENCIA_MS = 365 * 24 * 60 * 60 * 1000
 const ACTOR = 'pos-recepcion'

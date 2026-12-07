@@ -1140,6 +1140,46 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
 
       expect(mockedPrisma.purchaseOrder.update.mock.calls.at(-1)[0].data).toMatchObject({ receivedBy: 'staff-1' })
     })
+
+    // Codex r5 #1: sin «vi» el PUT se porta como `develop`. La meta es absoluta: otra recepción ya metió los 5 que este cliente
+    // viejo vuelve a guardar, así que no entra nada (ni otro lote ni otro saldo).
+    it('🔴 cliente viejo sin «vi», otra recepción entró antes: 200 sin sumar otra vez (como develop)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido5())
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 5,
+      } as any)
+
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
+    // Codex r5 #9: el sello «Recibió» sólo lo pone una operación que metió mercancía en ESA llamada. Marcar «Dañado» un renglón sin
+    // nada recibido, en una orden histórica sin nombre que ya tenía mercancía, no la sella con quien sólo marcó.
+    it('🔴 «Dañado» sin mercancía en una orden histórica sin nombre: no la sella', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(makeItem())
+      mockedPrisma.purchaseOrder.findUnique.mockResolvedValue({
+        id: PO_ID,
+        status: 'PARTIAL',
+        receivedBy: null,
+        receivedDate: null,
+        items: [
+          { receiveStatus: PurchaseOrderItemStatus.DAMAGED, quantityOrdered: new Decimal(10), quantityReceived: new Decimal(0) },
+          { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityOrdered: new Decimal(10), quantityReceived: new Decimal(4) },
+        ],
+      })
+
+      await updatePurchaseOrderItemStatus(
+        VENUE_ID,
+        PO_ID,
+        ITEM_ID,
+        { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any,
+        'staff-que-marco',
+      )
+
+      expect(mockedPrisma.purchaseOrder.update).not.toHaveBeenCalled()
+    })
   })
 
   // ────────────────────────────────────────────────────────────────────────
