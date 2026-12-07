@@ -230,6 +230,8 @@ export async function applyCouponCode(req: Request, res: Response, next: NextFun
       res.status(400).json({
         success: false,
         error: result.error,
+        // D1 (Codex r4 #4, r5 #4): el código estable, como el sobre de abajo (aditivo: la TPV sólo lee `error`).
+        ...(result.errorCode && { code: result.errorCode }),
       })
     }
   } catch (error) {
