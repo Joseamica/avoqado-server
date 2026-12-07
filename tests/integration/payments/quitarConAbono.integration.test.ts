@@ -214,6 +214,30 @@ describe('D3: con un abono, la TPV no quita ni regala productos', () => {
     expect(await foto(o.id)).toEqual(antes)
   })
 
+  // Codex r8 #5 de la publicación: «Cortesía en la cuenta» del POS (COMP_ORDER de la cola) tampoco regala mientras la terminal cobra el
+  // importe anterior; con #897 la cola lo reintenta en vez de mandarlo a cuarentena.
+  it('«Cortesía en la cuenta» del POS con la terminal cobrando también espera (409, la cuenta intacta)', async () => {
+    const o = await cuenta()
+    await prisma.terminalPaymentRequest.create({
+      data: {
+        requestId: randomUUID(),
+        venueId,
+        terminalId: `${fixture}-t-${randomUUID().slice(0, 8)}`,
+        orderId: o.id,
+        amountCents: 10000,
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() + 60_000),
+        deliveryProvenance: { deliveries: [] },
+      },
+    })
+    const antes = await foto(o.id)
+    await expect(compWholeOrder({ venueId, orderId: o.id, reason: 'prueba', staffId })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
+    })
+    expect(await foto(o.id)).toEqual(antes)
+  })
+
   it('regresión: sin abono, la cortesía, quitar y anular siguen como hoy', async () => {
     const a = await cuenta()
     await regalar(a, [a.itemIds[0]])
