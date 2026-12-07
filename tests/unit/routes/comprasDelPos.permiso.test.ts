@@ -13,6 +13,7 @@ jest.mock('@/config/logger', () => ({
 }))
 
 import mobileRouter from '@/routes/mobile.routes'
+import * as comprasDelPos from '@/controllers/mobile/purchase-order.mobile.controller'
 import inventarioDelPanel from '@/routes/dashboard/inventory.routes' // montado en /venues/:venueId/inventory
 
 type Metodo = 'get' | 'post' | 'put'
@@ -21,6 +22,15 @@ const permisosDe = (router: any, ruta: string, metodo: Metodo): string[] => {
   const capa = router.stack.find((l: any) => l.route?.path === ruta && l.route.methods[metodo])
   if (!capa) throw new Error(`No existe ${metodo.toUpperCase()} ${ruta}`)
   return capa.route.stack.map((rl: any) => rl.handle.requiredPermission).filter((p: unknown) => typeof p === 'string')
+}
+
+/**
+ * Codex r2-2: el nombre solo no basta; si el permiso quedara DESPUÉS del controlador, la escritura correría antes de revisarlo.
+ * Exige que el permiso vaya justo antes del controlador, y el controlador al final.
+ */
+const ordenDe = (router: any, ruta: string, metodo: Metodo) => {
+  const capa = router.stack.find((l: any) => l.route?.path === ruta && l.route.methods[metodo])
+  return capa.route.stack.map((rl: any) => rl.handle.requiredPermission ?? rl.handle)
 }
 
 const PANEL = '/purchase-orders'
@@ -41,6 +51,11 @@ describe('D44 · compras del POS: el mismo permiso que el panel', () => {
   it('recibir mercancía pide «editar inventario», como el panel', () => {
     expect(permisosDe(mobileRouter, `${POS}/:poId/receive`, 'post')).toEqual(['inventory:update'])
     expect(permisosDe(inventarioDelPanel, `${PANEL}/:poId/receive-delivery`, 'post')).toEqual(['inventory:update'])
+  })
+
+  it('🔴 el permiso se revisa ANTES de aprobar o recibir: nada escribe antes del candado (Codex r2-2)', () => {
+    expect(ordenDe(mobileRouter, `${POS}/:poId/status`, 'put').slice(-2)).toEqual(['inventory:update', comprasDelPos.updateStatus])
+    expect(ordenDe(mobileRouter, `${POS}/:poId/receive`, 'post').slice(-2)).toEqual(['inventory:update', comprasDelPos.receiveStock])
   })
 
   it('leer sigue pidiendo «ver inventario»', () => {
