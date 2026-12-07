@@ -27,6 +27,7 @@ import { HORA_DE_CORTE, horasDesdeElCorte } from '@/utils/diaDeNegocio'
 import { truncarAlNegocioSqlRaw } from '@/utils/diaDeNegocioSql'
 import { sqlHoraReal, sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import { lineGrossSql, lineOrderDiscountSql, lineRevenueSql } from './lineRevenue'
+import { NOMBRE_DEL_CANAL, sqlCanalDeLaCuenta, type SalesChannel } from './salesSummaryCanales'
 
 // ============================================================
 // Types
@@ -73,6 +74,11 @@ export interface ItemSalesMetrics {
   productName: string
   productSku: string | null
   categoryName: string | null
+  /**
+   * Agrupando por canal (hz:5fad4f26:D21): la clave del canal (`COUNTER`, `TABLES`, `RAPPI`…), la misma del Resumen de ventas, para
+   * que el panel la traduzca. `productName` trae el nombre en español como respaldo. Sólo viene con `groupBy = 'channel'`.
+   */
+  channelKey?: SalesChannel
   unit: string // 'c/u' (cada uno) or 'ea' (each)
   itemsSold: number // COUNT of OrderItems
   unitsSold: number // SUM of quantity
@@ -251,6 +257,10 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   // Add Terminal JOIN only when grouping by device
   const terminalJoin = groupBy === 'device' ? 'LEFT JOIN "Terminal" t ON t.id = o."terminalId"' : ''
 
+  // Canal (hz:5fad4f26:D21): la cuenta no guarda su canal; se deduce con la regla del Resumen de ventas (fuente, mesa, pedido en
+  // línea). Antes leía `o.channel`, una columna que no existe, y el reporte contestaba 500.
+  const channelJoin = groupBy === 'channel' ? `CROSS JOIN LATERAL (SELECT ${sqlCanalDeLaCuenta('o')} AS canal) cnl` : ''
+
   // Build hour filter clause if custom hours are provided
   // Filter by hour of day in the venue's timezone
   let hourFilterClause = ''
@@ -285,6 +295,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     LEFT JOIN "ProductGroup" pg ON pg.id = p."productGroupId" AND pg."venueId" = o."venueId"
     ${paymentJoin}
     ${terminalJoin}
+    ${channelJoin}
     WHERE ${ordenesDelReporte(hourFilterClause)}
     GROUP BY ${groupByFields}
     ORDER BY ${orderByField} DESC
@@ -343,7 +354,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     if (groupBy === 'category') {
       displayName = row.category_name || sinCategoria
     } else if (groupBy === 'channel') {
-      displayName = formatChannelName(row.channel)
+      displayName = NOMBRE_DEL_CANAL[row.channel as SalesChannel] ?? NOMBRE_DEL_CANAL.OTHER
     } else if (groupBy === 'paymentMethod') {
       displayName = formatPaymentMethodName(row.payment_method)
     } else if (groupBy === 'source') {
@@ -361,6 +372,9 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
       productName: displayName,
       productSku: groupBy === 'none' ? row.product_sku : null,
       categoryName: groupBy === 'none' ? row.category_name : null,
+      ...(groupBy === 'channel'
+        ? { channelKey: (row.channel as SalesChannel) in NOMBRE_DEL_CANAL ? (row.channel as SalesChannel) : 'OTHER' }
+        : {}),
       productGroupId: row.product_group_id ?? null,
       productGroupName: row.product_group_name ?? null,
       unit: 'c/u',
@@ -956,17 +970,17 @@ function buildGroupByClause(groupBy: GroupByOption, categoriaPorDato = false): G
       return {
         selectFields: `
           NULL as "productId",
-          COALESCE(o.channel, 'POS') as product_name,
+          cnl.canal as product_name,
           NULL as product_sku,
           NULL as category_name,
-          COALESCE(o.channel, 'POS') as channel,
+          cnl.canal as channel,
           NULL as payment_method,
           NULL as source,
           NULL as terminal_id,
           NULL as product_group_id,
           NULL as product_group_name,
         `,
-        groupByFields: "COALESCE(o.channel, 'POS')",
+        groupByFields: 'cnl.canal',
         orderByField: 'gross_sales',
       }
 
@@ -1057,21 +1071,6 @@ function buildGroupByClause(groupBy: GroupByOption, categoriaPorDato = false): G
 // ============================================================
 // Helper: Format Display Names
 // ============================================================
-
-/**
- * Format channel name for display
- */
-function formatChannelName(channel: string | null): string {
-  const channelMap: Record<string, string> = {
-    POS: 'Punto de Venta (TPV)',
-    QR: 'QR',
-    WEB: 'Web',
-    APP: 'App',
-    DELIVERY: 'Delivery',
-    KIOSK: 'Kiosko',
-  }
-  return channelMap[channel || 'POS'] || channel || 'Punto de Venta (TPV)'
-}
 
 /**
  * Format payment method name for display

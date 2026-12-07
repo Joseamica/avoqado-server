@@ -107,6 +107,47 @@ export function canalDeLaCuenta(source: string, tieneMesa: boolean, pedidoEnLine
   return CANAL_DE_FUENTE[source] ?? 'OTHER'
 }
 
+/** El nombre que ve el dueño (Reportes › Resumen de ventas › Ventas por canal). El panel lo traduce; esto es para el MCP y el respaldo. */
+export const NOMBRE_DEL_CANAL: Record<SalesChannel, string> = {
+  COUNTER: 'Mostrador',
+  TABLES: 'Mesas',
+  KIOSK: 'Autoservicio',
+  QR: 'QR del cliente',
+  ONLINE_STORE: 'Tienda en línea',
+  WEB_CHECKOUT: 'Pagos en línea',
+  PAYMENT_LINK: 'Ligas de pago',
+  PHONE: 'Teléfono',
+  DASHBOARD: 'Registradas en el panel',
+  RAPPI: 'Rappi',
+  UBER_EATS: 'Uber Eats',
+  DIDI_FOOD: 'DiDi Food',
+  OTHER_DELIVERY: 'Otras apps de delivery',
+  QR_LEGACY: 'QR (sistema anterior)',
+  OTHER: 'Otro canal',
+}
+
+const comoTexto = (valores: Iterable<string>) => [...valores].map(v => `'${v}'`).join(', ')
+
+/**
+ * `canalDeLaCuenta` en SQL, para agrupar en la base (hz:5fad4f26:D21: «Ventas por artículo → Mostrar por: Canal»). Se arma con las
+ * MISMAS tablas (`FUENTES_DEL_LOCAL`, `CANAL_DE_FUENTE`), así que el reporte por artículo y el Resumen de ventas no pueden reclasificar
+ * una cuenta distinto. `o` = el alias de la cuenta. Los valores vienen de constantes del código, nunca del usuario.
+ */
+export function sqlCanalDeLaCuenta(o: string): string {
+  const deFuente = Object.entries(CANAL_DE_FUENTE)
+    .map(([fuente, canal]) => `WHEN ${o}.source::text = '${fuente}' THEN '${canal}'`)
+    .join('\n      ')
+  return `CASE
+      WHEN ${o}.source::text IN (${comoTexto(FUENTES_DEL_LOCAL)}) THEN CASE WHEN ${o}."tableId" IS NOT NULL THEN 'TABLES' ELSE 'COUNTER' END
+      WHEN ${o}.source::text = 'WEB' THEN COALESCE(
+        (SELECT CASE WHEN oo.channel = 'QR' THEN 'QR' ELSE 'ONLINE_STORE' END FROM "OnlineOrder" oo WHERE oo."orderId" = ${o}.id),
+        'WEB_CHECKOUT'
+      )
+      ${deFuente}
+      ELSE 'OTHER'
+    END`
+}
+
 const TIPOS: ReadonlySet<string> = new Set(['DINE_IN', 'TAKEOUT', 'DELIVERY', 'PICKUP', 'MANUAL_ENTRY'])
 /** `esCobroDeUnMonto`: la cuenta tiene un cobro `FAST` y ningún renglón (pago rápido, checkout, cripto sin cuenta; Codex r2 #4). */
 export function tipoDeLaCuenta(type: string, esCobroDeUnMonto = false): SalesOrderType {
