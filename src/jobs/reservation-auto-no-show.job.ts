@@ -148,8 +148,9 @@ export class ReservationAutoNoShowJob {
             continue
           }
           if ((err as { code?: string })?.code === 'NO_SHOW_NOT_DUE') {
-            // hz:ea4f509b:D2: la movieron de clase después de esta lista; el siguiente tick la evalúa con la hora nueva.
-            logger.info(`🚫 [AUTO NO-SHOW] ${reservation.confirmationCode}: cambió de clase, se revisa en el siguiente tick`)
+            // hz:ea4f509b:D2: una CITA reagendada después de esta lista (la misma reserva, otra hora); el siguiente tick la evalúa con la
+            // hora nueva. Una clase nunca cambia de hora: cambiarla de clase cancela la vieja y la marca ya no aplica.
+            logger.info(`🚫 [AUTO NO-SHOW] ${reservation.confirmationCode}: cambió de horario, se revisa en el siguiente tick`)
             continue
           }
           // One bad reservation must not kill the tick.

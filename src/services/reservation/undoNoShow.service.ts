@@ -297,8 +297,8 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
   const paidOrder = await hasPaidOrder(tx, venueId, reservationId, current.classSessionId)
   const { plan, takes } = computePlan({ reservation: current, paidOrder, creditTxs, balances, now })
 
-  // hz:ea4f509b:D2 (Codex r1 #3): mientras estuvo «No asistió», su lugar quedó libre y otra reserva pudo tomarlo (cambio de clase,
-  // reserva nueva). La corrección no se lo vuelve a quitar: conserva sólo los lugares que nadie más tiene ahí (la clase va bloqueada).
+  // hz:ea4f509b:D2 (Codex r1 #3): mientras estuvo «No asistió», su lugar quedó libre y otra reserva pudo tomarlo (una reserva nueva de
+  // la página, del panel o de un cambio de clase). La corrección no se lo vuelve a quitar: conserva sólo los lugares que nadie más tiene ahí (la clase va bloqueada).
   let lugaresLibres: string[] | null = null
   const previos = current.spotIds ?? []
   if (current.classSessionId && previos.length > 0) {

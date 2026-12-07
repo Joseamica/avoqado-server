@@ -1542,6 +1542,9 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
         })
       : null
 
+    // hz:ea4f509b:D2: una reserva de clase cambiada de clase queda cancelada apuntando a la nueva; su liga vieja enseña la vigente.
+    const changedTo = await reservationService.reservaVigenteDelCambio(reservation.venueId, (reservation as any).changedToReservationId)
+
     res.json({
       confirmationCode: reservation.confirmationCode,
       status: reservation.status,
@@ -1550,6 +1553,7 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
       duration: reservation.duration,
       partySize: reservation.partySize,
       guestName: reservation.guestName,
+      ...(changedTo ? { changedTo } : {}),
       venue: reservation.venue
         ? {
             name: reservation.venue.name,
@@ -1618,7 +1622,7 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
       // la clienta), nunca re-buscados en el mapa vigente. Una cita no trae estos campos.
       ...(classSessionId
         ? {
-            // hz:ea4f509b:D2 (Codex r2 #1): la página manda la clase en la que vio la reserva al cambiarla.
+            // hz:ea4f509b:D2: la página no ofrece, al cambiarla, la clase en la que ya está.
             classSessionId,
             className: reservation.product?.name ?? 'Clase',
             instructorName: instructorName(claseConCoach?.assignedStaff),
@@ -1796,46 +1800,44 @@ export async function createRescheduleHold(req: Request, res: Response, next: Ne
  * POST /public/venues/:venueSlug/reservations/:cancelSecret/reschedule
  *
  * Branches on reservation kind:
- *   - class (`classSessionId` present): same-product session swap (existing).
+ *   - class (`classSessionId` present): cancel + rebook in another session of the same product (hz:ea4f509b:D2).
  *   - appointment: move to `{ startsAt, holdId }` of the same service (new).
  *
  * The cancellation window + venue toggle + status gate apply to both via
- * `assertCanReschedule`. Credit transactions / deposits are untouched.
+ * `assertCanReschedule`. A class change moves its credits and deposit to the new reservation; an appointment keeps them.
  */
 export async function rescheduleReservation(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueSlug, cancelSecret } = req.params
     const reservation = await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret)
     const settings = await getReservationSettings(reservation.venueId)
-    assertCanReschedule(reservation, settings)
+    // hz:ea4f509b:D2: si ya se cambió de clase (la vieja queda cancelada), repetir el mismo cambio tras perder la respuesta no es
+    // «ya no se puede cambiar»: el servicio devuelve la misma nueva, o 409 si fue a otra clase.
+    if (!(reservation as any).changedToReservationId) assertCanReschedule(reservation, settings)
 
-    // ── Class reschedule (existing behavior) ──────────────────────────────
+    // ── Clase: cancelar y reservar en otra clase del mismo servicio (hz:ea4f509b:D2) ──
     if ((reservation as any).classSessionId) {
-      const { classSessionId, spotIds, fromClassSessionId } = req.body as {
-        classSessionId?: string
-        spotIds?: string[]
-        fromClassSessionId?: string
-      }
+      const { classSessionId, spotIds } = req.body as { classSessionId?: string; spotIds?: string[] }
       if (!classSessionId) {
         throw new BadRequestError('classSessionId es requerido')
       }
-      const updated = await reservationService.rescheduleClassReservation({
+      const nueva = await reservationService.rescheduleClassReservation({
         venueId: reservation.venueId,
         reservationId: reservation.id,
         newClassSessionId: classSessionId,
         newSpotIds: Array.isArray(spotIds) ? spotIds : undefined,
         rescheduledBy: 'CUSTOMER',
         reason: req.body?.reason,
-        // hz:ea4f509b:D2: la clase en la que la página la vio (si recepción la movió mientras tanto, no se pisa).
-        fromClassSessionId,
       })
+      // La página se queda en la reserva NUEVA: su liga es otra.
       return res.json({
-        confirmationCode: updated.confirmationCode,
-        status: updated.status,
-        startsAt: updated.startsAt,
-        endsAt: updated.endsAt,
-        partySize: updated.partySize,
-        spotIds: updated.spotIds,
+        confirmationCode: nueva.confirmationCode,
+        cancelSecret: nueva.cancelSecret,
+        status: nueva.status,
+        startsAt: nueva.startsAt,
+        endsAt: nueva.endsAt,
+        partySize: nueva.partySize,
+        spotIds: nueva.spotIds,
       })
     }
 

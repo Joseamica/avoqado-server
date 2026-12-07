@@ -22,6 +22,7 @@ import * as appointmentStaffAssignmentService from '@/services/dashboard/appoint
 import * as calendarOutboxService from '@/services/google-calendar/outbox.service'
 import * as reservationSettingsService from '@/services/dashboard/reservationSettings.service'
 import * as creditPackPublicService from '@/services/dashboard/creditPack.public.service'
+import * as creditRedemptionService from '@/services/reservation/creditRedemption.service'
 import * as appointmentWindowService from '@/services/reservation/resolveAppointmentWindow'
 import * as appointmentSlotHoldService from '@/services/reservation/appointmentSlotHold.service'
 import * as basePlanService from '@/services/access/basePlan.service'
@@ -3625,506 +3626,463 @@ describe('Reservation Dashboard Service', () => {
   // RESCHEDULE CLASS RESERVATION (public-facing)
   // ==========================================
 
-  describe('rescheduleClassReservation', () => {
-    const futureBase = Date.now() + 24 * 3_600_000 // tomorrow, well outside any window
+  // hz:ea4f509b:D2 · dirección elegida por el founder (6-dic): cambiar de clase = cancelar y reservar en UN paso. La reserva nunca
+  // cambia de clase: la vieja queda cancelada apuntando a la nueva, sin multa, y lo que pagó (clases del paquete, depósito) pasa a la nueva.
+  describe('rescheduleClassReservation (cancelar y reservar)', () => {
+    const futureBase = Date.now() + 24 * 3_600_000
     const oldStart = new Date(futureBase)
     const oldEnd = new Date(futureBase + 60 * 60_000)
     const newStart = new Date(futureBase + 4 * 3_600_000)
     const newEnd = new Date(futureBase + 5 * 3_600_000)
 
+    const dado = {
+      iconType: 'reformer',
+      rows: 3,
+      cols: 3,
+      spots: [
+        { id: '0-0', row: 0, col: 0, label: '1', enabled: true },
+        { id: '0-1', row: 0, col: 1, label: '', enabled: false },
+        { id: '0-2', row: 0, col: 2, label: '2', enabled: true },
+        { id: '1-1', row: 1, col: 1, label: '3', enabled: true },
+        { id: '2-0', row: 2, col: 0, label: '4', enabled: true },
+        { id: '2-2', row: 2, col: 2, label: '5', enabled: true },
+      ],
+    }
+
     function makeClassReservation(overrides: Record<string, any> = {}) {
       return createMockReservation({
         id: 'res-class-1',
+        confirmationCode: 'RES-VIEJA1',
         classSessionId: 'old-session',
         productId: 'prod-class',
+        tableId: null,
         partySize: 2,
-        spotIds: ['1', '2'],
+        spotIds: ['0-0', '0-2'],
         startsAt: oldStart,
         endsAt: oldEnd,
+        customerId: 'cust-1',
+        guestEmail: 'clienta@example.com',
+        changedToReservationId: null,
         ...overrides,
       })
     }
 
-    function mockNewSession(overrides: Record<string, any> = {}) {
-      return [
-        {
-          id: 'new-session',
-          productId: 'prod-class',
-          startsAt: newStart,
-          endsAt: newEnd,
-          duration: 60,
-          capacity: 10,
-          status: 'SCHEDULED',
-          ...overrides,
-        },
-      ]
+    type Preparar = {
+      reserva?: Record<string, any>
+      sesion?: Record<string, any>
+      ocupados?: number
+      layout?: unknown
+      /** Reservas vivas de la clase nueva que ya tienen alguno de los lugares pedidos. */
+      lugaresTomados?: string[][]
+      /** Canjes de la reserva vieja (REDEEM). */
+      canjes?: { creditItemBalanceId: string; customerId: string; quantity: number }[]
+      /** Pases Ilimitados con los que se pagó (pasesDeLaReserva). */
+      pases?: { customerId: string; creditPackPurchaseId: string; creditPackPurchase: { expiresAt: Date | null } }[]
+      yaCambiada?: Record<string, any> | null
     }
 
-    it('moves the reservation to the new session and never touches credit transactions', async () => {
-      const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-      prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation())
-      prismaMock.$queryRaw
-        .mockResolvedValueOnce(mockNewSession()) // FOR UPDATE on new session
-        .mockResolvedValueOnce([{ total: 0n }]) // enrolled count
-      prismaMock.reservation.findMany.mockResolvedValue([]) // no spot collisions
-      prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(
-        makeClassReservation({ classSessionId: 'new-session', startsAt: newStart, endsAt: newEnd }),
-      )
+    let refund: jest.SpyInstance
+    let redeem: jest.SpyInstance
 
-      const result = await reservationService.rescheduleClassReservation({
+    function preparar(p: Preparar = {}) {
+      const reserva = makeClassReservation(p.reserva)
+      const sesion = {
+        id: 'new-session',
+        productId: 'prod-class',
+        startsAt: newStart,
+        endsAt: newEnd,
+        duration: 60,
+        capacity: 10,
+        status: 'SCHEDULED',
+        assignedStaffId: null,
+        ...p.sesion,
+      }
+      prismaMock.$queryRaw.mockImplementation((async (strings: TemplateStringsArray) => {
+        const sql = Array.from(strings ?? []).join('?')
+        if (sql.includes('FROM "ClassSession"')) return [sesion]
+        if (sql.includes('SUM("partySize")')) return [{ total: BigInt(p.ocupados ?? 0) }]
+        if (sql.includes('FROM "Reservation"') && sql.includes('FOR UPDATE')) return [{ id: reserva.id }]
+        return []
+      }) as any)
+      prismaMock.reservation.findFirst.mockResolvedValue(reserva as any)
+      prismaMock.aggregatorBooking.findFirst.mockResolvedValue(null)
+      prismaMock.product.findFirst.mockResolvedValue({ layoutConfig: 'layout' in p ? p.layout : dado } as any)
+      prismaMock.reservation.findMany.mockResolvedValue((p.lugaresTomados ?? []).map(spotIds => ({ spotIds })) as any)
+      prismaMock.creditTransaction.findMany.mockImplementation((async (q: any) =>
+        q?.where?.creditItemBalance?.unlimited ? (p.pases ?? []) : (p.canjes ?? [])) as any)
+      prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
+      prismaMock.reservation.create.mockImplementation((async ({ data }: any) => ({
+        ...data,
+        id: 'res-nueva',
+        cancelSecret: fijo('secreto-nuevo'),
+      })) as any)
+      prismaMock.reservation.findUniqueOrThrow.mockImplementation((async ({ where }: any) => {
+        if (p.yaCambiada && where.id === p.yaCambiada.id) return p.yaCambiada
+        const creada = prismaMock.reservation.create.mock.results.at(-1)?.value
+        return { ...(await creada), product: { id: 'prod-class', name: 'Reformer', price: 250, layoutConfig: dado }, customer: null }
+      }) as any)
+      prismaMock.venue.findUnique.mockResolvedValue({ name: 'Estudio', slug: 'estudio', timezone: 'America/Mexico_City' } as any)
+      refund = jest.spyOn(creditPackPublicService, 'refundCreditsForReservation').mockResolvedValue({
+        creditsRefunded: 0,
+        policyApplied: 'ALWAYS',
+      })
+      redeem = jest
+        .spyOn(creditRedemptionService, 'redeemCreditsForReservation')
+        .mockResolvedValue({ creditsUsed: 1, redeemed: true, balances: [] })
+      jest.spyOn(emailService, 'sendReservationConfirmedEmail').mockResolvedValue(true)
+      jest.spyOn(whatsappService, 'sendReservationConfirmationWhatsApp').mockResolvedValue(true)
+      return reserva
+    }
+
+    const cambiar = async (args: Record<string, unknown> = {}) => {
+      const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
+      return reservationService.rescheduleClassReservation({
         venueId: VENUE_ID,
         reservationId: 'res-class-1',
         newClassSessionId: 'new-session',
-        rescheduledBy: 'CUSTOMER',
-      })
+        newSpotIds: ['1-1', '2-0'],
+        rescheduledBy: STAFF_ID,
+        ...args,
+      } as any)
+    }
+    const fallo = (args: Record<string, unknown> = {}) => cambiar(args).catch(e => e)
+    const sinEscribir = () => {
+      expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+      expect(prismaMock.reservation.create).not.toHaveBeenCalled()
+      expect(refund).not.toHaveBeenCalled()
+    }
 
-      expect(result.classSessionId).toBe('new-session')
-      // Critical: a reschedule MUST NOT create credit transactions (same product = same N credits)
-      expect(prismaMock.creditTransaction.create).not.toHaveBeenCalled()
-      // The atomic guard is enforced via updateMany with the previous status + classSessionId
+    it('cancela la vieja y crea la nueva en la clase elegida: misma clienta, mismas personas, los lugares elegidos', async () => {
+      preparar()
+
+      const nueva = await cambiar()
+
+      // La vieja: cancelada UNA vez (condicionada a su estado), por quien la cambió, con el motivo del cambio.
       expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: expect.objectContaining({
-            id: 'res-class-1',
-            status: 'CONFIRMED',
-            classSessionId: 'old-session',
-          }),
-          data: expect.objectContaining({
-            classSessionId: 'new-session',
-            startsAt: newStart,
-            endsAt: newEnd,
-          }),
+          where: { id: 'res-class-1', status: 'CONFIRMED' },
+          data: expect.objectContaining({ status: 'CANCELLED', cancelledBy: STAFF_ID, cancellationReason: 'Cambio a otra clase' }),
         }),
       )
+      // La nueva: en la clase nueva, con la hora de la clase, la misma clienta y personas y los lugares elegidos.
+      const creada = prismaMock.reservation.create.mock.calls[0][0].data as any
+      expect(creada).toMatchObject({
+        venueId: VENUE_ID,
+        classSessionId: 'new-session',
+        productId: 'prod-class',
+        startsAt: newStart,
+        endsAt: newEnd,
+        status: 'CONFIRMED',
+        customerId: 'cust-1',
+        guestName: 'Juan Perez',
+        guestEmail: 'clienta@example.com',
+        partySize: 2,
+        spotIds: ['1-1', '2-0'],
+      })
+      expect(creada.confirmationCode).not.toBe('RES-VIEJA1')
+      // La vieja apunta a la nueva: es la marca del cambio.
+      expect(prismaMock.reservation.update).toHaveBeenCalledWith({
+        where: { id: 'res-class-1' },
+        data: { changedToReservationId: 'res-nueva' },
+      })
+      // Los extras que pidió al reservar van con ella.
+      expect(prismaMock.reservationModifier.updateMany).toHaveBeenCalledWith({
+        where: { reservationId: 'res-class-1' },
+        data: { reservationId: 'res-nueva' },
+      })
+      expect(nueva).toMatchObject({ id: 'res-nueva', classSessionId: 'new-session', previousReservationId: 'res-class-1' })
     })
 
-    // Regresión del mapa «dado»: el panel guarda las casillas apagadas con `label: ''`. Su id nunca es un lugar
-    // reservable, y una casilla prendida del mismo mapa sí pasa la validación de lugares.
-    describe('mapa «dado» con casillas apagadas sin etiqueta', () => {
-      const dado = {
-        iconType: 'reformer',
-        rows: 3,
-        cols: 3,
-        spots: [
-          { id: '0-0', row: 0, col: 0, label: '1', enabled: true },
-          { id: '0-1', row: 0, col: 1, label: '', enabled: false },
-          { id: '0-2', row: 0, col: 2, label: '2', enabled: true },
-          { id: '1-0', row: 1, col: 0, label: '', enabled: false },
-          { id: '1-1', row: 1, col: 1, label: '3', enabled: true },
-          { id: '1-2', row: 1, col: 2, label: '', enabled: false },
-          { id: '2-0', row: 2, col: 0, label: '4', enabled: true },
-          { id: '2-1', row: 2, col: 1, label: '', enabled: false },
-          { id: '2-2', row: 2, col: 2, label: '5', enabled: true },
+    it('🔴 sin multa: la clase del paquete regresa completa y se vuelve a canjear en la nueva, en el mismo paso y en ese orden', async () => {
+      preparar({
+        canjes: [
+          { creditItemBalanceId: 'saldo-1', customerId: 'cust-1', quantity: -1 },
+          { creditItemBalanceId: 'saldo-1', customerId: 'cust-1', quantity: -1 },
         ],
-      }
-
-      function prepararDado() {
-        prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ partySize: 1, spotIds: ['0-0'] }))
-        prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
-        prismaMock.product.findFirst.mockResolvedValueOnce({ layoutConfig: dado } as any)
-        prismaMock.reservation.findMany.mockResolvedValue([])
-      }
-
-      it('el id de una casilla apagada no es reservable', async () => {
-        const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-        prepararDado()
-
-        const err = await reservationService
-          .rescheduleClassReservation({
-            venueId: VENUE_ID,
-            reservationId: 'res-class-1',
-            newClassSessionId: 'new-session',
-            newSpotIds: ['0-1'],
-            rescheduledBy: 'CUSTOMER',
-          })
-          .catch(e => e)
-
-        expect(err).toBeInstanceOf(BadRequestError)
-        expect(err.message).toBe('Lugar "0-1" no es valido')
-        expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
       })
 
-      // hz:cf6cbc51:D2: un lugar elegido no se repite. Los lugares CONSERVADOS (sin lugares nuevos) no se revisan aquí
-      // (Codex r3 #3: con el mapa apagado, revisarlos bloqueaba un cambio de horario por un lugar que ya no se puede elegir).
-      it('con el mapa apagado y sin lugares nuevos, se mueve aunque otra reserva conserve ese lugar (Codex r3 #3)', async () => {
-        const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-        prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ partySize: 2, spotIds: ['0-0', '0-2'] }))
-        prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
-        prismaMock.product.findFirst.mockResolvedValueOnce({ layoutConfig: null } as any)
-        prismaMock.reservation.findMany.mockResolvedValue([{ spotIds: ['0-0'] }] as any)
-        prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(makeClassReservation({ classSessionId: 'new-session' }))
+      await cambiar()
 
-        await reservationService.rescheduleClassReservation({
+      expect(refund).toHaveBeenCalledWith(
+        expect.objectContaining({
           venueId: VENUE_ID,
           reservationId: 'res-class-1',
-          newClassSessionId: 'new-session',
-          rescheduledBy: 'CUSTOMER',
-        })
-
-        // hz:ea4f509b:D2: con el mapa apagado no hay lugares que conservar: no se arrastran a la clase nueva (ahí duplicaban).
-        expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith(
-          expect.objectContaining({ data: expect.objectContaining({ classSessionId: 'new-session', spotIds: [] }) }),
-        )
-      })
-
-      // hz:ea4f509b:D2 · lugares conservados con el mapa prendido: se quedan sólo si siguen existiendo, alcanzan para las personas
-      // y están libres en la clase nueva; si no, se pide elegirlos (como Arketa: en una clase con mapa, quien la mueve elige el lugar).
-      describe('lugares conservados con el mapa prendido (hz:ea4f509b:D2)', () => {
-        async function moverSinLugares(spotIds: string[], partySize: number, ocupado: boolean) {
-          const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-          prismaMock.reservation.findFirst
-            .mockResolvedValueOnce(makeClassReservation({ partySize, spotIds })) // la reserva
-            .mockResolvedValueOnce(ocupado ? ({ id: 'otra' } as any) : null) // ¿alguien tiene esos lugares en la nueva?
-          prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
-          prismaMock.product.findFirst.mockResolvedValue({ layoutConfig: dado } as any)
-          prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(makeClassReservation({ classSessionId: 'new-session' }))
-          return reservationService
-            .rescheduleClassReservation({
-              venueId: VENUE_ID,
-              reservationId: 'res-class-1',
-              newClassSessionId: 'new-session',
-              rescheduledBy: 'CUSTOMER',
-            })
-            .catch(e => e)
-        }
-
-        it('un lugar de antes ya ocupado en la clase nueva → pide elegir, no duplica', async () => {
-          const err = await moverSinLugares(['0-0'], 1, true)
-          expect(err).toBeInstanceOf(BadRequestError)
-          expect(err).toMatchObject({ code: 'SPOT_SELECTION_REQUIRED', message: 'Elige 1 lugar en la nueva clase.' })
-          expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
-        })
-
-        it('el mapa se prendió después de reservar (sin lugares) → pide elegir', async () => {
-          const err = await moverSinLugares([], 2, false)
-          expect(err).toMatchObject({ code: 'SPOT_SELECTION_REQUIRED', message: 'Elige 2 lugares en la nueva clase.' })
-          expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
-        })
-
-        it('un lugar de antes que el mapa ya no ofrece (casilla apagada) → pide elegir', async () => {
-          const err = await moverSinLugares(['0-1'], 1, false)
-          expect(err).toMatchObject({ code: 'SPOT_SELECTION_REQUIRED' })
-        })
-
-        it('Ilimitado vencido y lugar ocupado → gana el aviso del Ilimitado', async () => {
-          prismaMock.creditTransaction.findMany.mockResolvedValue([
-            { customerId: 'cust-1', creditPackPurchaseId: 'compra-1', creditPackPurchase: { expiresAt: new Date('2000-01-01T00:00:00Z') } },
-          ] as any)
-          const err = await moverSinLugares(['0-0'], 1, true)
-          expect(err?.code).toMatch(/^CREDIT_UNLIMITED/)
-          expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
-        })
-      })
-
-      // hz:ea4f509b:D2 · Codex r1: dos cambios de la misma reserva no pueden recibir los dos «listo».
-      describe('cambios que se cruzan y mapa que cambia con la pantalla abierta (hz:ea4f509b:D2, Codex r1)', () => {
-        const mover = async (args: Record<string, unknown>) => {
-          const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-          return reservationService
-            .rescheduleClassReservation({
-              venueId: VENUE_ID,
-              reservationId: 'res-class-1',
-              newClassSessionId: 'new-session',
-              rescheduledBy: STAFF_ID,
-              ...args,
-            } as any)
-            .catch(e => e)
-        }
-
-        it('🔴 otro ya la movió (la clase que vio el panel ya no es la suya) → 409 sin escribir', async () => {
-          prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ classSessionId: 'otra-clase' }))
-          const err = await mover({ fromClassSessionId: 'old-session' })
-          expect(err).toBeInstanceOf(ConflictError)
-          expect(err).toMatchObject({ code: 'RESERVATION_CHANGED' })
-          expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
-        })
-
-        it('🔴 ya está en esa clase pero con OTROS lugares → 409, no un «listo» con los lugares de antes', async () => {
-          prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ classSessionId: 'new-session', spotIds: ['0-0'] }))
-          const err = await mover({ newSpotIds: ['0-2'] })
-          expect(err).toMatchObject({ code: 'RESERVATION_CHANGED' })
-          expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
-        })
-
-        it('ya está en esa clase con los mismos lugares → la devuelve tal cual (reintento del mismo toque)', async () => {
-          const misma = makeClassReservation({ classSessionId: 'new-session', spotIds: ['0-0'] })
-          prismaMock.reservation.findFirst.mockResolvedValueOnce(misma)
-          prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(misma)
-          const res = await mover({ newSpotIds: ['0-0'] })
-          expect(res).toBe(misma)
-          expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
-        })
-
-        it('🔴 repetir el MISMO cambio tras perder la respuesta (con la clase de antes) → «listo», no 409 (Codex r2 #2)', async () => {
-          const ya = makeClassReservation({ classSessionId: 'new-session', spotIds: ['0-0'] })
-          prismaMock.reservation.findFirst.mockResolvedValueOnce(ya)
-          prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(ya)
-          const res = await mover({ newSpotIds: ['0-0'], fromClassSessionId: 'old-session' })
-          expect(res).toBe(ya)
-          expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
-        })
-
-        it('🔴 el mapa se apagó con la pantalla abierta: los lugares que mandó no se guardan', async () => {
-          prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ partySize: 1, spotIds: ['0-0'] }))
-          prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
-          prismaMock.product.findFirst.mockResolvedValue({ layoutConfig: null } as any)
-          prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(makeClassReservation({ classSessionId: 'new-session' }))
-          await mover({ newSpotIds: ['0-2'], fromClassSessionId: 'old-session' })
-          expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith(
-            expect.objectContaining({ data: expect.objectContaining({ classSessionId: 'new-session', spotIds: [] }) }),
-          )
-        })
-      })
-
-      it('el mismo lugar dos veces → no se mueve', async () => {
-        const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-        prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ partySize: 2, spotIds: ['2-0', '2-2'] }))
-        prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
-        prismaMock.product.findFirst.mockResolvedValueOnce({ layoutConfig: dado } as any)
-        prismaMock.reservation.findMany.mockResolvedValue([])
-
-        const err = await reservationService
-          .rescheduleClassReservation({
-            venueId: VENUE_ID,
-            reservationId: 'res-class-1',
-            newClassSessionId: 'new-session',
-            newSpotIds: ['0-0', '0-0'],
-            rescheduledBy: 'CUSTOMER',
-          })
-          .catch(e => e)
-
-        expect(err).toBeInstanceOf(BadRequestError)
-        expect(err.message).toBe('Elegiste el mismo lugar dos veces: elige un lugar distinto por persona.')
-        expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
-      })
-
-      // Codex r4 #3: con un Ilimitado, el aviso del Ilimitado gana al de «lugar repetido» (elegir dos distintos tampoco serviría).
-      it('Ilimitado con el mismo lugar dos veces → el aviso del Ilimitado, no el de lugar repetido', async () => {
-        const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-        prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ partySize: 1, spotIds: ['0-0'] }))
-        prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
-        prismaMock.product.findFirst.mockResolvedValueOnce({ layoutConfig: dado } as any)
-        prismaMock.reservation.findMany.mockResolvedValue([])
-        prismaMock.creditTransaction.findMany.mockResolvedValue([
-          { customerId: 'cust-1', creditPackPurchaseId: 'compra-1', creditPackPurchase: { expiresAt: new Date('2099-01-01T00:00:00Z') } },
-        ] as any)
-
-        const err = await reservationService
-          .rescheduleClassReservation({
-            venueId: VENUE_ID,
-            reservationId: 'res-class-1',
-            newClassSessionId: 'new-session',
-            newSpotIds: ['0-2', '0-2'],
-            rescheduledBy: 'CUSTOMER',
-          })
-          .catch(e => e)
-
-        expect(err.code).toBe('CREDIT_UNLIMITED_ONE_SEAT')
-        expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
-      })
-
-      it('sin lugares nuevos y con los de antes libres → se mueve con los mismos lugares', async () => {
-        const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-        prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ partySize: 2, spotIds: ['0-0', '0-2'] }))
-        prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
-        prismaMock.product.findFirst.mockResolvedValueOnce({ layoutConfig: dado } as any)
-        prismaMock.reservation.findMany.mockResolvedValue([])
-        prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(makeClassReservation({ classSessionId: 'new-session' }))
-
-        await reservationService.rescheduleClassReservation({
-          venueId: VENUE_ID,
-          reservationId: 'res-class-1',
-          newClassSessionId: 'new-session',
-          rescheduledBy: 'CUSTOMER',
-        })
-
-        expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith(
-          expect.objectContaining({ data: expect.objectContaining({ spotIds: ['0-0', '0-2'] }) }),
-        )
-      })
-
-      // hz:cf6cbc51:D2 (Codex r1 #2): al reservar, las personas SON los lugares elegidos. Cambiar de horario no puede dejar a un
-      // grupo con un lugar de menos (o de más): la clase seguiría contando 2 personas y 2 créditos con un solo lugar apartado.
-      it.each([
-        [2, ['0-0'], 'Elige 2 lugares: la reserva es para 2 personas.'],
-        [1, ['0-0', '0-2'], 'Elige 1 lugar: la reserva es para 1 persona.'],
-      ])('reserva de %s, con los lugares %j → no se mueve', async (personas, lugares, texto) => {
-        const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-        prismaMock.reservation.findFirst.mockResolvedValueOnce(
-          makeClassReservation({ partySize: personas, spotIds: ['2-0', '2-2'].slice(0, personas) }),
-        )
-        prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
-        prismaMock.product.findFirst.mockResolvedValueOnce({ layoutConfig: dado } as any)
-        prismaMock.reservation.findMany.mockResolvedValue([])
-
-        const err = await reservationService
-          .rescheduleClassReservation({
-            venueId: VENUE_ID,
-            reservationId: 'res-class-1',
-            newClassSessionId: 'new-session',
-            newSpotIds: lugares,
-            rescheduledBy: 'CUSTOMER',
-          })
-          .catch(e => e)
-
-        expect(err).toBeInstanceOf(BadRequestError)
-        expect(err.message).toBe(texto)
-        expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
-      })
-
-      it('reserva de 2 con 2 lugares libres → sí se mueve', async () => {
-        const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-        prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ partySize: 2, spotIds: ['2-0', '2-2'] }))
-        prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
-        prismaMock.product.findFirst.mockResolvedValueOnce({ layoutConfig: dado } as any)
-        prismaMock.reservation.findMany.mockResolvedValue([])
-        prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(makeClassReservation({ classSessionId: 'new-session' }))
-
-        await reservationService.rescheduleClassReservation({
-          venueId: VENUE_ID,
-          reservationId: 'res-class-1',
-          newClassSessionId: 'new-session',
-          newSpotIds: ['0-0', '0-2'],
-          rescheduledBy: 'CUSTOMER',
-        })
-
-        expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith(
-          expect.objectContaining({ data: expect.objectContaining({ spotIds: ['0-0', '0-2'] }) }),
-        )
-      })
-
-      it('una casilla prendida del mismo mapa pasa la validación de lugares', async () => {
-        const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-        prepararDado()
-
-        await reservationService
-          .rescheduleClassReservation({
-            venueId: VENUE_ID,
-            reservationId: 'res-class-1',
-            newClassSessionId: 'new-session',
-            newSpotIds: ['1-1'],
-            rescheduledBy: 'CUSTOMER',
-          })
-          .catch(() => undefined)
-
-        // Llegó a buscar si el lugar está tomado: la casilla prendida sí es un lugar válido.
-        expect(prismaMock.reservation.findMany).toHaveBeenCalledWith(
-          expect.objectContaining({ where: expect.objectContaining({ spotIds: { hasSome: ['1-1'] } }) }),
-        )
-      })
+          policy: { creditRefundMode: 'ALWAYS', creditFreeRefundHoursBefore: 0, creditLateRefundPercent: 100 },
+        }),
+        prismaMock,
+      )
+      expect(redeem).toHaveBeenCalledTimes(1)
+      expect(redeem).toHaveBeenCalledWith(
+        prismaMock,
+        expect.objectContaining({
+          reservationId: 'res-nueva',
+          balanceIds: ['saldo-1'],
+          creditsPerBalance: 2,
+          customerId: 'cust-1',
+          expectedProductIds: ['prod-class'],
+          contexto: 'CLASE',
+        }),
+      )
+      expect(refund.mock.invocationCallOrder[0]).toBeLessThan(redeem.mock.invocationCallOrder[0])
     })
 
-    // nuevo — Codex F6: mover aquí a un socio de pase deja su lugar del agregador en la clase vieja (dos horarios
-    // distintos). Como el resto del mercado, el socio cambia su reserva desde la app del agregador.
+    it('🔴 si la nueva no se puede pagar (canje rechazado), el error sale y no se avisa nada (la transacción no se guarda)', async () => {
+      preparar({ canjes: [{ creditItemBalanceId: 'saldo-1', customerId: 'cust-1', quantity: -1 }] })
+      redeem.mockRejectedValueOnce(new BadRequestError('Los creditos han expirado'))
+
+      const err = await fallo()
+
+      expect(err).toBeInstanceOf(BadRequestError)
+      expect(err.message).toBe('Los creditos han expirado')
+      expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+      expect(emailService.sendReservationConfirmedEmail).not.toHaveBeenCalled()
+    })
+
+    it('🔴 depósito pagado: pasa a la nueva y sale de la vieja, sin devolverlo ni cobrarlo otra vez', async () => {
+      const paidAt = new Date('2026-12-01T10:00:00Z')
+      preparar({
+        reserva: {
+          depositAmount: new Prisma.Decimal(250),
+          depositStatus: 'PAID',
+          depositProcessorRef: 'pi_123',
+          depositPaidAt: paidAt,
+          checkoutSessionId: 'cs_123',
+          ecommerceMerchantId: 'em-1',
+        },
+      })
+      const provider = jest.spyOn(require('@/services/payments/provider-registry'), 'getProvider')
+
+      await cambiar()
+
+      expect(prismaMock.reservation.create.mock.calls[0][0].data).toMatchObject({
+        depositStatus: 'PAID',
+        depositProcessorRef: 'pi_123',
+        depositPaidAt: paidAt,
+        checkoutSessionId: 'cs_123',
+        ecommerceMerchantId: 'em-1',
+      })
+      expect(Number((prismaMock.reservation.create.mock.calls[0][0].data as any).depositAmount)).toBe(250)
+      expect(prismaMock.reservation.updateMany.mock.calls[0][0].data).toMatchObject({
+        depositAmount: null,
+        depositStatus: null,
+        depositProcessorRef: null,
+        depositPaidAt: null,
+        checkoutSessionId: null,
+        ecommerceMerchantId: null,
+      })
+      expect(provider).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['PENDING', 'Esta reserva todavía espera su pago en línea: cámbiala de clase cuando esté pagada.'],
+      ['DISPUTED', 'El pago de esta reserva está en disputa: no se puede cambiar de clase.'],
+    ])('depósito %s → 409 sin tocar nada', async (depositStatus, message) => {
+      preparar({ reserva: { depositStatus, depositAmount: new Prisma.Decimal(250) } })
+      const err = await fallo()
+      expect(err).toBeInstanceOf(ConflictError)
+      expect(err).toMatchObject({ code: 'DEPOSIT_NOT_SETTLED', message })
+      sinEscribir()
+    })
+
+    it('🔴 repetir el MISMO cambio tras perder la respuesta devuelve la misma nueva, sin escribir ni avisar otra vez', async () => {
+      const yaCambiada = makeClassReservation({ id: 'res-nueva', classSessionId: 'new-session', confirmationCode: 'RES-NUEVA1' })
+      preparar({ reserva: { status: 'CANCELLED', changedToReservationId: 'res-nueva' }, yaCambiada })
+
+      const res = await cambiar()
+
+      expect(res).toMatchObject({ id: 'res-nueva', previousReservationId: 'res-class-1' })
+      sinEscribir()
+      expect(emailService.sendReservationConfirmedEmail).not.toHaveBeenCalled()
+    })
+
+    it('🔴 ya se cambió a OTRA clase → 409 con la reserva nueva para abrirla', async () => {
+      const yaCambiada = makeClassReservation({ id: 'res-otra', classSessionId: 'otra-clase' })
+      preparar({ reserva: { status: 'CANCELLED', changedToReservationId: 'res-otra' }, yaCambiada })
+
+      const err = await fallo()
+
+      expect(err).toBeInstanceOf(ConflictError)
+      expect(err).toMatchObject({ code: 'RESERVATION_CHANGED', details: { reservationId: 'res-otra' } })
+      sinEscribir()
+    })
+
+    it('a la misma clase en la que ya está → 400, sin tocar nada', async () => {
+      preparar()
+      const err = await fallo({ newClassSessionId: 'old-session' })
+      expect(err).toMatchObject({ code: 'ALREADY_IN_CLASS' })
+      sinEscribir()
+    })
+
+    it.each(['CHECKED_IN', 'COMPLETED', 'NO_SHOW', 'CANCELLED'])('una reserva %s no se cambia', async status => {
+      preparar({ reserva: { status } })
+      const err = await fallo()
+      expect(err).toBeInstanceOf(BadRequestError)
+      sinEscribir()
+    })
+
     it.each([
       ['TOTALPASS', 'Esta reserva llegó por TotalPass: el socio la cambia desde la app de TotalPass.'],
       ['WELLHUB', 'Esta reserva llegó por Wellhub: el socio la cambia desde la app de Wellhub.'],
-    ])('reserva de un socio de pase (%s) ⇒ 409 sin moverla', async (provider, message) => {
-      const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-      prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation())
-      prismaMock.aggregatorBooking.findFirst.mockResolvedValueOnce({ provider } as any)
-
-      const err = await reservationService
-        .rescheduleClassReservation({
-          venueId: VENUE_ID,
-          reservationId: 'res-class-1',
-          newClassSessionId: 'new-session',
-          rescheduledBy: 'CUSTOMER',
-        })
-        .catch(e => e)
-
-      expect(err).toBeInstanceOf(ConflictError)
+    ])('reserva de un socio de pase (%s) ⇒ 409 sin cambiarla', async (provider, message) => {
+      preparar()
+      prismaMock.aggregatorBooking.findFirst.mockResolvedValue({ provider } as any)
+      const err = await fallo()
       expect(err).toMatchObject({ statusCode: 409, code: 'PASS_RESERVATION_NOT_RESCHEDULABLE', message })
-      expect(prismaMock.aggregatorBooking.findFirst.mock.calls[0][0].where).toEqual({ reservationId: 'res-class-1', venueId: VENUE_ID })
-      expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
-      expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+      sinEscribir()
     })
 
-    // regresión — una reserva normal (sin agregador) se sigue moviendo
-    it('una reserva que no es de un pase se sigue moviendo', async () => {
-      const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-      prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation())
-      prismaMock.aggregatorBooking.findFirst.mockResolvedValueOnce(null)
-      prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
-      prismaMock.reservation.findMany.mockResolvedValue([])
-      prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(makeClassReservation({ classSessionId: 'new-session' }))
+    it('a una clase de otro servicio → 400 claro', async () => {
+      preparar({ sesion: { productId: 'OTRO' } })
+      const err = await fallo()
+      expect(err.message).toMatch(/mismo servicio/i)
+      sinEscribir()
+    })
 
-      await reservationService.rescheduleClassReservation({
-        venueId: VENUE_ID,
-        reservationId: 'res-class-1',
-        newClassSessionId: 'new-session',
-        rescheduledBy: 'CUSTOMER',
+    it('a una clase cancelada → 400', async () => {
+      preparar({ sesion: { status: 'CANCELLED' } })
+      const err = await fallo()
+      expect(err).toBeInstanceOf(BadRequestError)
+      sinEscribir()
+    })
+
+    it('🔴 sin cupo en la nueva → 409 CLASS_FULL y la vieja sigue viva', async () => {
+      preparar({ sesion: { capacity: 5 }, ocupados: 4 })
+      const err = await fallo()
+      expect(err).toBeInstanceOf(ConflictError)
+      expect(err).toMatchObject({ code: 'CLASS_FULL', details: { available: 1 } })
+      sinEscribir()
+    })
+
+    it('la clienta cuenta el cupo en línea del negocio; recepción, el cupo completo', async () => {
+      jest
+        .spyOn(reservationSettingsService, 'getReservationSettings')
+        .mockResolvedValue(makeReservationSettings({ onlineCapacityPercent: 50 }))
+      preparar({ sesion: { capacity: 10 }, ocupados: 4 })
+      expect(await fallo({ rescheduledBy: 'CUSTOMER' })).toMatchObject({ code: 'CLASS_FULL' })
+
+      preparar({ sesion: { capacity: 10 }, ocupados: 4 })
+      await expect(cambiar()).resolves.toMatchObject({ id: 'res-nueva' })
+    })
+
+    it('la clienta respeta la anticipación mínima del negocio, como al reservar', async () => {
+      jest.spyOn(reservationSettingsService, 'getReservationSettings').mockResolvedValue(makeReservationSettings({ minNoticeMin: 3000 }))
+      preparar()
+      const err = await fallo({ rescheduledBy: 'CUSTOMER' })
+      expect(err.message).toMatch(/minutos de anticipación/)
+      sinEscribir()
+    })
+
+    describe('lugares', () => {
+      it('un lugar que el mapa no ofrece → 400', async () => {
+        preparar({ reserva: { partySize: 1, spotIds: ['0-0'] } })
+        const err = await fallo({ newSpotIds: ['0-1'] })
+        expect(err.message).toBe('Lugar "0-1" no es valido')
+        sinEscribir()
       })
 
-      expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ classSessionId: 'new-session' }) }),
+      it('un lugar que ya tiene otra reserva de la clase nueva → 409 SPOTS_TAKEN', async () => {
+        preparar({ lugaresTomados: [['2-0']] })
+        const err = await fallo()
+        expect(err).toMatchObject({ code: 'SPOTS_TAKEN', details: { takenSpotIds: ['2-0'] } })
+        sinEscribir()
+      })
+
+      it('el mismo lugar dos veces → SPOT_REPEATED', async () => {
+        preparar()
+        expect(await fallo({ newSpotIds: ['1-1', '1-1'] })).toMatchObject({ code: 'SPOT_REPEATED' })
+        sinEscribir()
+      })
+
+      it.each([
+        [2, ['1-1'], 'Elige 2 lugares: la reserva es para 2 personas.'],
+        [1, ['1-1', '2-0'], 'Elige 1 lugar: la reserva es para 1 persona.'],
+      ])('reserva de %s con los lugares %j → SPOT_COUNT_MISMATCH', async (personas, lugares, texto) => {
+        preparar({ reserva: { partySize: personas, spotIds: [] } })
+        expect(await fallo({ newSpotIds: lugares })).toMatchObject({ code: 'SPOT_COUNT_MISMATCH', message: texto })
+        sinEscribir()
+      })
+
+      it('con el mapa apagado, los lugares que lleguen no se guardan', async () => {
+        preparar({ layout: null })
+        await cambiar()
+        expect(prismaMock.reservation.create.mock.calls[0][0].data).toMatchObject({ spotIds: [] })
+      })
+
+      it('sin lugares nuevos y con los de antes libres en la clase nueva → la nueva se queda con esos', async () => {
+        preparar()
+        await cambiar({ newSpotIds: undefined })
+        expect(prismaMock.reservation.create.mock.calls[0][0].data).toMatchObject({ spotIds: ['0-0', '0-2'] })
+      })
+
+      it('sin lugares nuevos y uno de antes ocupado ahí → pide elegir', async () => {
+        preparar({ lugaresTomados: [['0-0']] })
+        expect(await fallo({ newSpotIds: undefined })).toMatchObject({
+          code: 'SPOT_SELECTION_REQUIRED',
+          message: 'Elige 2 lugares en la nueva clase.',
+        })
+        sinEscribir()
+      })
+
+      it('Ilimitado con dos lugares → gana el aviso del Ilimitado (para recepción)', async () => {
+        preparar({
+          reserva: { partySize: 1, spotIds: ['0-0'] },
+          pases: [{ customerId: 'cust-1', creditPackPurchaseId: 'compra-1', creditPackPurchase: { expiresAt: null } }],
+        })
+        const err = await fallo({ newSpotIds: ['1-1', '1-1'], audiencia: 'PERSONAL' })
+        expect(err.code).toBe('CREDIT_UNLIMITED_ONE_SEAT')
+        sinEscribir()
+      })
+    })
+
+    it('🔴 queda en la bitácora DENTRO del paso, con quién lo hizo', async () => {
+      preparar()
+      await cambiar()
+      expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          staffId: STAFF_ID,
+          venueId: VENUE_ID,
+          action: 'RESERVATION_RESCHEDULED',
+          entity: 'Reservation',
+          entityId: 'res-nueva',
+          data: expect.objectContaining({ fromReservationId: 'res-class-1', from: 'old-session', to: 'new-session', by: STAFF_ID }),
+        }),
+      })
+    })
+
+    it('la clienta desde su liga: la bitácora lo dice sin inventar un empleado', async () => {
+      preparar()
+      await cambiar({ rescheduledBy: 'CUSTOMER' })
+      expect(prismaMock.activityLog.create.mock.calls[0][0].data).toMatchObject({
+        staffId: null,
+        data: expect.objectContaining({ by: 'CUSTOMER' }),
+      })
+    })
+
+    it('le llega la confirmación de la nueva (correo y WhatsApp) con la liga NUEVA', async () => {
+      preparar()
+      await cambiar()
+      expect(emailService.sendReservationConfirmedEmail).toHaveBeenCalledWith(
+        'clienta@example.com',
+        expect.objectContaining({ venueSlug: 'estudio', cancelSecret: fijo('secreto-nuevo'), services: [{ name: 'Reformer' }] }),
+      )
+      expect(whatsappService.sendReservationConfirmationWhatsApp).toHaveBeenCalledWith(
+        '+525551234567',
+        expect.objectContaining({ venueSlug: 'estudio', cancelSecret: fijo('secreto-nuevo') }),
       )
     })
 
-    it('rejects swap to a different product with a clear message', async () => {
-      const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-      prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation())
-      prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession({ productId: 'OTHER-PRODUCT' }))
-
-      await expect(
-        reservationService.rescheduleClassReservation({
-          venueId: VENUE_ID,
-          reservationId: 'res-class-1',
-          newClassSessionId: 'new-session',
-          rescheduledBy: 'CUSTOMER',
-        }),
-      ).rejects.toThrow(/misma clase/i)
-      expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+    it('si el correo falla, el cambio sigue hecho', async () => {
+      preparar()
+      jest.spyOn(emailService, 'sendReservationConfirmedEmail').mockRejectedValue(new Error('resend caído'))
+      await expect(cambiar()).resolves.toMatchObject({ id: 'res-nueva' })
     })
 
-    it('rejects when the new session is full', async () => {
-      const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-      prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ partySize: 3 }))
-      prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession({ capacity: 5 })).mockResolvedValueOnce([{ total: 4n }]) // already 4 enrolled, +3 = 7 > 5
-      prismaMock.reservation.findMany.mockResolvedValue([])
-
-      await expect(
-        reservationService.rescheduleClassReservation({
-          venueId: VENUE_ID,
-          reservationId: 'res-class-1',
-          newClassSessionId: 'new-session',
-          rescheduledBy: 'CUSTOMER',
-        }),
-      ).rejects.toThrow(ConflictError)
-    })
-
-    it('returns the same reservation untouched when target session equals current', async () => {
-      const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-      prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ classSessionId: 'old-session' }))
-      prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(makeClassReservation({ classSessionId: 'old-session' }))
-
-      await reservationService.rescheduleClassReservation({
-        venueId: VENUE_ID,
-        reservationId: 'res-class-1',
-        newClassSessionId: 'old-session', // same as current
-        rescheduledBy: 'CUSTOMER',
-      })
-
-      // No DB writes — pure read
-      expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
-      expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
-    })
-
-    it('rejects when the race-guard updateMany returns 0 rows', async () => {
-      const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
-      prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation())
-      prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
-      prismaMock.reservation.findMany.mockResolvedValue([])
-      prismaMock.reservation.updateMany.mockResolvedValueOnce({ count: 0 } as any) // race lost
-
-      await expect(
-        reservationService.rescheduleClassReservation({
-          venueId: VENUE_ID,
-          reservationId: 'res-class-1',
-          newClassSessionId: 'new-session',
-          rescheduledBy: 'CUSTOMER',
-        }),
-      ).rejects.toThrow(/otro proceso/i)
+    it('si otro proceso la cambió entre la lectura y la escritura → error, sin crear la nueva', async () => {
+      preparar()
+      prismaMock.reservation.updateMany.mockResolvedValue({ count: 0 } as any)
+      const err = await fallo()
+      expect(err.message).toMatch(/otro proceso/i)
+      expect(prismaMock.reservation.create).not.toHaveBeenCalled()
     })
   })
 

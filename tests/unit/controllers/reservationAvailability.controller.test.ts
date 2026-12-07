@@ -206,9 +206,9 @@ describe('reservation availability controller boundaries', () => {
     )
   })
 
-  // nuevo — Codex F6: el enlace público del recordatorio no puede mover a un socio de pase a otra clase (su lugar en
+  // nuevo — Codex F6: el enlace público del recordatorio no puede cambiar a un socio de pase a otra clase (su lugar en
   // TotalPass se quedaría en la vieja); la cambia él desde la app del agregador.
-  it('public class reschedule of a pass member ⇒ 409 PASS_RESERVATION_NOT_RESCHEDULABLE and nothing moves', async () => {
+  it('public class reschedule of a pass member ⇒ 409 PASS_RESERVATION_NOT_RESCHEDULABLE and nothing changes', async () => {
     const classReservation = {
       id: 'reservation-1',
       venueId: 'venue-1',
@@ -218,6 +218,8 @@ describe('reservation availability controller boundaries', () => {
     } as any
     jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue(classReservation)
     prismaMock.$transaction.mockImplementation((cb: any) => cb(prismaMock))
+    // El cambio bloquea primero la clase nueva (y luego la reserva): la clase existe.
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'new-session', productId: 'class-product', status: 'SCHEDULED', capacity: 10 }])
     prismaMock.reservation.findFirst.mockResolvedValueOnce(classReservation)
     prismaMock.aggregatorBooking.findFirst.mockResolvedValueOnce({ provider: 'TOTALPASS' })
     const req: any = { params: { venueSlug: 'venue', cancelSecret: fijo('secret') }, body: { classSessionId: 'new-session' } }
@@ -235,17 +237,63 @@ describe('reservation availability controller boundaries', () => {
     expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
   })
 
-  // regresión — una reserva de clase normal se sigue cambiando desde el enlace público
-  it('public class reschedule of a regular reservation still moves it', async () => {
+  // hz:ea4f509b:D2 — cambiar de clase desde la liga es cancelar y reservar: la página recibe la liga NUEVA y se queda en ella.
+  it('public class change answers with the NEW reservation and its new link', async () => {
     jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
       id: 'reservation-1',
       venueId: 'venue-1',
       status: 'CONFIRMED',
       startsAt: new Date(Date.now() + 48 * 60 * 60_000),
       classSessionId: 'old-session',
+      changedToReservationId: null,
     } as any)
-    const move = jest.spyOn(reservationService, 'rescheduleClassReservation').mockResolvedValue({
-      confirmationCode: 'RES-1',
+    const change = jest.spyOn(reservationService, 'rescheduleClassReservation').mockResolvedValue({
+      id: 'reservation-2',
+      confirmationCode: 'RES-2',
+      cancelSecret: fijo('nuevo'),
+      status: 'CONFIRMED',
+      startsAt,
+      endsAt,
+      partySize: 1,
+      spotIds: ['1-1'],
+      previousReservationId: 'reservation-1',
+    } as any)
+    const req: any = { params: { venueSlug: 'venue', cancelSecret: fijo('secret') }, body: { classSessionId: 'new-session' } }
+    const res = responseMock()
+    const next = jest.fn()
+
+    await publicController.rescheduleReservation(req, res, next)
+
+    expect(next).not.toHaveBeenCalled()
+    expect(change).toHaveBeenCalledWith(
+      expect.objectContaining({ reservationId: 'reservation-1', newClassSessionId: 'new-session', rescheduledBy: 'CUSTOMER' }),
+    )
+    expect(res.json).toHaveBeenCalledWith({
+      confirmationCode: 'RES-2',
+      cancelSecret: fijo('nuevo'),
+      status: 'CONFIRMED',
+      startsAt,
+      endsAt,
+      partySize: 1,
+      spotIds: ['1-1'],
+    })
+  })
+
+  // hz:ea4f509b:D2 — la respuesta se perdió y la página repite el cambio con la liga vieja (ya cancelada): no es «ya no se puede
+  // cambiar», el servicio decide (devuelve la misma nueva o 409 si fue a otra clase).
+  it('public class change retried with the old (cancelled) link reaches the service instead of failing the status gate', async () => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+      id: 'reservation-1',
+      venueId: 'venue-1',
+      status: 'CANCELLED',
+      startsAt: new Date(Date.now() + 48 * 60 * 60_000),
+      classSessionId: 'old-session',
+      changedToReservationId: 'reservation-2',
+    } as any)
+    const change = jest.spyOn(reservationService, 'rescheduleClassReservation').mockResolvedValue({
+      id: 'reservation-2',
+      confirmationCode: 'RES-2',
+      cancelSecret: fijo('nuevo'),
       status: 'CONFIRMED',
       startsAt,
       endsAt,
@@ -259,8 +307,59 @@ describe('reservation availability controller boundaries', () => {
     await publicController.rescheduleReservation(req, res, next)
 
     expect(next).not.toHaveBeenCalled()
-    expect(move).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'reservation-1', newClassSessionId: 'new-session' }))
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-1', startsAt }))
+    expect(change).toHaveBeenCalledTimes(1)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-2', cancelSecret: fijo('nuevo') }))
+  })
+
+  it('a cancelled reservation that was NOT a class change still hits the status gate', async () => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+      id: 'reservation-1',
+      venueId: 'venue-1',
+      status: 'CANCELLED',
+      startsAt: new Date(Date.now() + 48 * 60 * 60_000),
+      classSessionId: 'old-session',
+      changedToReservationId: null,
+    } as any)
+    const change = jest.spyOn(reservationService, 'rescheduleClassReservation')
+    const req: any = { params: { venueSlug: 'venue', cancelSecret: fijo('secret') }, body: { classSessionId: 'new-session' } }
+    const next = jest.fn()
+
+    await publicController.rescheduleReservation(req, responseMock(), next)
+
+    expect(change).not.toHaveBeenCalled()
+    expect(next.mock.calls[0][0]).toMatchObject({ message: 'Esta reservación ya no se puede cambiar.' })
+  })
+
+  // hz:ea4f509b:D2 — la liga vieja de una reserva cambiada de clase enseña la vigente.
+  it('public detail of a changed reservation carries the current one (changedTo)', async () => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+      id: 'reservation-1',
+      venueId: 'venue-1',
+      confirmationCode: 'RES-1',
+      status: 'CANCELLED',
+      startsAt,
+      endsAt,
+      duration: 60,
+      partySize: 1,
+      guestName: 'Clienta',
+      productIds: [],
+      productId: null,
+      classSessionId: null,
+      changedToReservationId: 'reservation-2',
+      venue: { name: 'Venue', slug: 'venue', timezone: 'UTC' },
+    } as any)
+    const vigente = { confirmationCode: 'RES-3', cancelSecret: fijo('vigente'), startsAt, endsAt, status: 'CONFIRMED' }
+    const chain = jest.spyOn(reservationService, 'reservaVigenteDelCambio').mockResolvedValue(vigente as any)
+    prismaMock.creditTransaction.findMany.mockResolvedValue([])
+    prismaMock.reservationModifier.findMany.mockResolvedValue([])
+    const res = responseMock()
+    const next = jest.fn()
+
+    await publicController.getReservation({ params: { venueSlug: 'venue', cancelSecret: fijo('secret') } } as any, res, next)
+
+    expect(next).not.toHaveBeenCalled()
+    expect(chain).toHaveBeenCalledWith('venue-1', 'reservation-2')
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-1', changedTo: vigente }))
   })
 
   it('public appointment reschedule declares PUBLIC origin', async () => {

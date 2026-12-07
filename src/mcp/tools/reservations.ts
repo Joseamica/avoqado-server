@@ -11,6 +11,7 @@ import { text } from '../respond'
 import {
   createReservation,
   rescheduleAppointmentReservation,
+  rescheduleClassReservation,
   cancelReservation,
   confirmReservation,
   completeReservation,
@@ -406,7 +407,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'reschedule_reservation',
-    'Move an APPOINTMENT reservation to a new date/time of the same service. Identify it by confirmationCode (e.g. RES-PK6JHD) within a venue you can access. Re-validates availability (pacing, overlap) and notifies the customer (WhatsApp + email). Class reservations are not supported here — use the dashboard.',
+    'Move an APPOINTMENT reservation to a new date/time of the same service. Identify it by confirmationCode (e.g. RES-PK6JHD) within a venue you can access. Re-validates availability (pacing, overlap) and notifies the customer (WhatsApp + email). Class reservations are not supported here — use change_reservation_class.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
@@ -425,7 +426,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
       }
       if (reservation.classSessionId) {
-        return text({ ok: false, error: 'Esta es una reserva de clase. Cámbiala desde el dashboard (cambio de sesión).' })
+        return text({ ok: false, error: 'Esta es una reserva de clase: cámbiala con change_reservation_class.' })
       }
       // Venue-local aware parse: a naive "…T16:00:00" means 4pm AT THE VENUE, not 4pm UTC.
       const tz = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'
@@ -452,6 +453,105 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         return text({ ok: true, reservation: updated })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
+      }
+    },
+  )
+
+  // hz:ea4f509b:D2: cambiar de clase = cancelar y reservar en un paso (como el botón «Cambiar a otra clase» del panel).
+  server.tool(
+    'change_reservation_class',
+    'Change a CLASS reservation to another class (session) of the SAME service in a venue you can access, identified by confirmationCode. It cancels the old reservation and books a new one in ONE step: same customer and party size, the class credits it used come back in full and are used again on the new one (no late-cancel penalty), a paid deposit moves with it, and the customer gets the new confirmation (WhatsApp + email) with a NEW confirmation code and link. If the new class has no room, the seats are taken or the credits can no longer be used, NOTHING changes. With a seat map, pass spotIds (one per person) or it keeps the old seats when they are free there. TWO STEPS: first call WITHOUT confirmationToken — it WRITES NOTHING and returns what would change plus a confirmationToken valid for 10 minutes; show it to the operator and, only with their yes, call again with the same venueId, confirmationCode, classSessionId and spotIds plus that confirmationToken. Pass reservations (TotalPass/Wellhub) are refused. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS).',
+    {
+      venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
+      confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
+      classSessionId: z.string().min(1).max(64).describe('The class session to change to (same service; see list_class_sessions)'),
+      spotIds: z.array(z.string().min(1).max(64)).max(100).optional().describe('Seats in the new class, one per person (seat-map classes)'),
+      confirmationToken: z
+        .string()
+        .max(2048)
+        .optional()
+        .describe(
+          'Omit on the first call (preview). On the second call, the confirmationToken returned by the preview, with the same other arguments.',
+        ),
+    },
+    async ({ venueId, confirmationCode, classSessionId, spotIds, confirmationToken }) => {
+      const where = guard.venueFilter(venueId)
+      guard.requirePermission('reservations:update', venueId)
+      const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+
+      const reservation = await prisma.reservation.findFirst({
+        where: { ...where, confirmationCode },
+        select: { id: true, venueId: true, classSessionId: true, startsAt: true, spotIds: true },
+      })
+      if (!reservation) return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
+      if (!reservation.classSessionId) {
+        return text({ ok: false, error: 'Esta es una cita, no una clase: cámbiala de horario con reschedule_reservation.' })
+      }
+      const binding = { venueId, confirmationCode, classSessionId, spotIds: spotIds ?? null }
+
+      try {
+        if (!confirmationToken?.trim()) {
+          const nueva = await prisma.classSession.findFirst({
+            where: { id: classSessionId, venueId: reservation.venueId },
+            select: { startsAt: true, product: { select: { name: true } } },
+          })
+          if (!nueva) return text({ ok: false, error: 'No encontré esa clase en ese venue.' })
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            preview: {
+              from: reservation.startsAt,
+              to: nueva.startsAt,
+              className: nueva.product?.name ?? null,
+              spotIds: spotIds ?? reservation.spotIds,
+            },
+            message:
+              `Vas a cambiar la reserva ${confirmationCode} a la clase del ${nueva.startsAt.toISOString()}: se cancela la de ahora y se ` +
+              'reserva la nueva en un solo paso, con las mismas personas; sus clases del paquete y su depósito pasan a la nueva sin multa, ' +
+              'y la clienta recibe la confirmación con un código nuevo. Si no cabe, no cambia nada. ' +
+              `Confirma con el operador y, sólo con su sí, vuelve a llamar con los mismos datos más este confirmationToken (vale ${CONFIRMATION_TTL / 60} minutos).`,
+            confirmationToken: issueConfirmation(scope, 'change_reservation_class', binding),
+            expiresInSeconds: CONFIRMATION_TTL,
+          })
+        }
+        if (!validConfirmation(confirmationToken, scope, 'change_reservation_class', binding)) {
+          return text({
+            ok: false,
+            code: 'CLASS_CHANGE_CONFIRMATION_INVALID',
+            error: `La confirmación venció (dura ${CONFIRMATION_TTL / 60} minutos) o no corresponde a estos datos. Pide una vista previa nueva llamando sin confirmationToken.`,
+          })
+        }
+        const nueva = await rescheduleClassReservation({
+          venueId: reservation.venueId,
+          reservationId: reservation.id,
+          newClassSessionId: classSessionId,
+          newSpotIds: spotIds,
+          rescheduledBy: scope.staffId,
+          audiencia: 'PERSONAL',
+        })
+        await auditMcpWrite(scope, {
+          action: 'RESERVATION_RESCHEDULED',
+          entity: 'Reservation',
+          entityId: nueva.id,
+          venueId: reservation.venueId,
+          data: { confirmationCode, newConfirmationCode: nueva.confirmationCode, classSessionId, spotIds: nueva.spotIds },
+        })
+        return text({
+          ok: true,
+          previousConfirmationCode: confirmationCode,
+          reservation: {
+            confirmationCode: nueva.confirmationCode,
+            classSessionId: nueva.classSessionId,
+            startsAt: nueva.startsAt,
+            endsAt: nueva.endsAt,
+            status: nueva.status,
+            partySize: nueva.partySize,
+            spotIds: nueva.spotIds,
+          },
+        })
+      } catch (err) {
+        return text(reservationToolError(err))
       }
     },
   )

@@ -385,11 +385,10 @@ const fechaHoraDeReagendar = (requerido: string) =>
     .union([z.date(), z.string()], { required_error: requerido, invalid_type_error: requerido })
     .refine(esFechaHoraValida, { message: 'La fecha u hora no es válida' })
 
-// hz:ea4f509b:D2: una reserva de CLASE se mueve a otra clase del mismo servicio (no a otra hora); con mapa, con sus lugares.
+// hz:ea4f509b:D2: una reserva de CLASE se cambia a otra clase del mismo servicio (cancelar y reservar en un paso); con mapa, con sus lugares.
 export const rescheduleClassBodySchema = z.object({
   classSessionId: z.string({ required_error: 'Elige la clase nueva' }).min(1, 'Elige la clase nueva').max(64),
   spotIds: z.array(z.string().min(1).max(64)).max(100).optional(),
-  fromClassSessionId: z.string().min(1).max(64).optional(),
 })
 
 export const rescheduleBodySchema = z
@@ -423,11 +422,9 @@ export const resolveNoShowCorrectionBodySchema = z.object({ note: textoCorto('La
 
 export const publicRescheduleBodySchema = z
   .object({
-    // Class reschedule (swap to another session of the same class).
+    // Clase: cancelar y reservar en otra clase del mismo servicio (hz:ea4f509b:D2).
     classSessionId: z.string().min(1).optional(),
     spotIds: z.array(z.string().min(1)).max(100).optional(),
-    // La clase en la que la página vio la reserva (hz:ea4f509b:D2). Opcional: las páginas viejas no la mandan.
-    fromClassSessionId: z.string().min(1).max(64).optional(),
     reason: z.string().max(1000).optional(),
     // Appointment reschedule (move to a new slot of the same service).
     startsAt: z.string().min(1).optional(),
