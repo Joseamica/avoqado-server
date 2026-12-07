@@ -1252,10 +1252,18 @@ describe('D6 · B v2 (Codex B r2 #3): Mesas — el gerente que autorizó tiene q
 })
 
 describe('D21 · Mesas (Codex D13 r6 #1): el PIN de «Aplicar descuentos en TPV» sólo firma el descuento que lo pidió', () => {
+  // D13-B: la cortesía del catálogo SIN tope regala la cuenta sin fila; aquí lleva tope para dejar la fila que se firma.
   // La ruta acredita D4 si CUALQUIER descuento del cuerpo pide aprobación; el escritor sólo lo usa como firma si ESE descuento la pide.
   it('🔴 una cortesía del catálogo (con permiso propio) no queda firmada por el gerente del PIN de otro descuento, ni se rechaza si ya no está', async () => {
     const db = baseEnMemoria()
-    catalogo['desc-cortesia'] = { ...catalogo[LIBRE], id: 'desc-cortesia', name: 'Cortesía', type: 'COMP', value: 100 }
+    catalogo['desc-cortesia'] = {
+      ...catalogo[LIBRE],
+      id: 'desc-cortesia',
+      name: 'Cortesía',
+      type: 'COMP',
+      value: 100,
+      maxDiscountAmount: 1000,
+    }
     try {
       const cuenta = await cuentaAbierta(db)
       prismaMock.staffVenue.findMany.mockImplementation(async ({ where }: any) =>
@@ -1386,7 +1394,14 @@ describe('D21 · Mesas (Codex D13 r6 #1): el PIN de «Aplicar descuentos en TPV�
       { sinAplicarDescuentos: 'aprobacion' },
     )
     expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: APROBACION, authorizedById: 'sv-gerente-d4' })])
-    catalogo['desc-cortesia'] = { ...catalogo[LIBRE], id: 'desc-cortesia', name: 'Cortesía', type: 'COMP', value: 100 }
+    catalogo['desc-cortesia'] = {
+      ...catalogo[LIBRE],
+      id: 'desc-cortesia',
+      name: 'Cortesía',
+      type: 'COMP',
+      value: 100,
+      maxDiscountAmount: 1000,
+    }
     try {
       const otra = await cuentaAbierta(db)
       await applyOrderDiscount(VENUE, otra.id, 'desc-cortesia', 'sesion-1', true, undefined, {}, { sinAplicarDescuentos: 'cortesia' })

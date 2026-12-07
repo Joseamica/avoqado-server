@@ -970,6 +970,29 @@ export const voidOrderItem = async (req: Request, res: Response, next: NextFunct
   }
 }
 
+/** Las filas que una cortesía de cuenta retiró y los puntos o premios que regresó, para las referencias del recibo HTTP. */
+type BeneficioRegresado = {
+  loyaltyRefund: { customerId: string; transactionId: string } | null
+  stampRefund: { customerId: string; rewardId: string } | null
+}
+const referenciasDeLoRetirado = (retiradas: Array<{ id: string }>, benefits: BeneficioRegresado[]) => [
+  ...retiradas.map(d => ({ kind: 'OrderDiscount' as const, id: d.id })),
+  ...benefits.flatMap(b => [
+    ...(b.loyaltyRefund
+      ? [
+          { kind: 'Customer' as const, id: b.loyaltyRefund.customerId },
+          { kind: 'LoyaltyTransaction' as const, id: b.loyaltyRefund.transactionId },
+        ]
+      : []),
+    ...(b.stampRefund
+      ? [
+          { kind: 'Customer' as const, id: b.stampRefund.customerId },
+          { kind: 'StampReward' as const, id: b.stampRefund.rewardId },
+        ]
+      : []),
+  ]),
+]
+
 /**
  * POST /mobile/venues/:venueId/orders/:orderId/comp
  * TABLE_SERVICE — "Cortesía en la cuenta": comps EVERY line of the open
@@ -1017,21 +1040,7 @@ export const compWholeOrder = async (req: Request, res: Response, next: NextFunc
         affectedRefs: [
           { kind: 'Order', id: orderId },
           ...r.items.map(x => ({ kind: 'OrderItem' as const, id: x.id })),
-          ...r.recorte.retiradas.map(d => ({ kind: 'OrderDiscount' as const, id: d.id })),
-          ...r.recorte.benefits.flatMap(b => [
-            ...(b.loyaltyRefund
-              ? [
-                  { kind: 'Customer' as const, id: b.loyaltyRefund.customerId },
-                  { kind: 'LoyaltyTransaction' as const, id: b.loyaltyRefund.transactionId },
-                ]
-              : []),
-            ...(b.stampRefund
-              ? [
-                  { kind: 'Customer' as const, id: b.stampRefund.customerId },
-                  { kind: 'StampReward' as const, id: b.stampRefund.rewardId },
-                ]
-              : []),
-          ]),
+          ...referenciasDeLoRetirado(r.recorte.retiradas, r.recorte.benefits),
         ],
       }
     })
@@ -1185,24 +1194,50 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
           motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
           delGerenteDeMesa(req, manifest.refs.discountId),
         )
-        const auditData = { discountId: manifest.refs.discountId, name: r.row.name, amount: Number(r.row.amount) }
-        return {
-          audit: auditData,
-          response: {
-            status: 200,
-            body: { success: true, data: { orderDiscountId: r.row.id, name: r.row.name, amount: Number(r.row.amount), ...r.totals } },
+        const response = {
+          status: 200 as const,
+          body: {
+            success: true as const,
+            data: { orderDiscountId: r.row.id, name: r.row.name, amount: Number(r.row.amount), ...r.totals },
           },
+        }
+        // D13: la cortesía del catálogo sin tope regala los platillos como «Cortesía en la cuenta»: su bitácora, efectos y referencias.
+        if (r.cortesia) {
+          const benefits = r.cortesia.recorte.benefits ?? []
+          return {
+            audit: {
+              accion: 'ORDER_COMPED',
+              datos: orderMobileService.datosDeCortesiaDelCatalogo({ row: r.row, cortesia: r.cortesia }, manifest.refs.discountId),
+            },
+            response,
+            effects: { discountBenefits: benefits },
+            affectedRefs: [
+              { kind: 'Order' as const, id: orderId },
+              ...r.cortesia.itemIds.map(id => ({ kind: 'OrderItem' as const, id })),
+              ...referenciasDeLoRetirado(r.cortesia.recorte.retiradas, benefits),
+            ],
+          }
+        }
+        return {
+          audit: {
+            accion: 'ORDER_DISCOUNT_APPLIED',
+            datos: { discountId: manifest.refs.discountId, name: r.row.name, amount: Number(r.row.amount) },
+          },
+          response,
           affectedRefs: [
-            { kind: 'Order', id: orderId },
-            { kind: 'OrderDiscount', id: r.row.id },
+            { kind: 'Order' as const, id: orderId },
+            { kind: 'OrderDiscount' as const, id: r.row.id },
           ],
         }
       }),
     )
     if (reply === undefined) return
-    const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
-      void logAction({ action: 'ORDER_DISCOUNT_APPLIED', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
+    const audit =
+      reply.kind === 'TERMINAL'
+        ? (reply.audit as { accion: string; datos: Parameters<typeof logAction>[0]['data'] } | undefined)
+        : undefined
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow && audit) {
+      void logAction({ action: audit.accion, entity: 'Order', entityId: orderId, staffId, venueId, data: audit.datos })
     }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {

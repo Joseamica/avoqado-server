@@ -22,6 +22,7 @@ import {
 } from '@/services/mobile/order.mobile.service'
 import { applyPromotionToOrder, removePromotionFromOrder } from '@/services/promotions/promotion.service'
 import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
+import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { processIntents, uuidDeLaTpv } from '@/services/mobile/sync.mobile.service'
 import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
@@ -664,27 +665,121 @@ describe('split writers take the Venue before the source Order (deleteVenue orde
 })
 
 // D1 (hz:f34960c5:D1): el descuento de cuenta del POS (y su replay sin red) regala con un COMP del catálogo sólo con `orders:comp`.
-describe('D1 — un descuento de cuenta tipo cortesía pide permiso de cortesía', () => {
-  let compId: string
+// D13-B (hz:a3cf9914:D13, founder 5-dic «b», como Square): sin tope es «Cortesía en la cuenta»: regala los platillos que hay, sin fila
+// de descuento, gasta un uso y la ronda posterior se cobra; con tope descuenta lo que queda hasta el tope.
+describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
+  let compId: string, topadaId: string
   beforeAll(async () => {
     compId = (await prisma.discount.create({ data: { venueId, name: 'Cortesía', type: 'COMP', value: 100, scope: 'ORDER' } })).id
+    topadaId = (
+      await prisma.discount.create({
+        data: { venueId, name: 'Cortesía hasta $40', type: 'COMP', value: 100, scope: 'ORDER', maxDiscountAmount: 40 },
+      })
+    ).id
+  })
+  beforeEach(() => {
+    jest.spyOn(featureAccess, 'hasFeatureAccess').mockResolvedValue({ hasAccess: true } as any)
+    jest.spyOn(basePlan, 'venueHasFeatureAccess').mockResolvedValue(true)
+    jest.spyOn(tableOwnership, 'isTableOwnershipEnforced').mockResolvedValue(false)
   })
   afterAll(async () => {
-    await prisma.orderDiscount.deleteMany({ where: { discountId: compId } })
-    await prisma.discount.delete({ where: { id: compId } })
+    await prisma.orderDiscount.deleteMany({ where: { discountId: { in: [compId, topadaId] } } })
+    await prisma.discount.deleteMany({ where: { id: { in: [compId, topadaId] } } })
   })
+  const usos = async (id = compId) => (await prisma.discount.findUniqueOrThrow({ where: { id } })).currentUses
+  const renglones = (orderId: string) =>
+    prisma.orderItem.findMany({ where: { orderId }, select: { isCortesia: true, cortesiaReason: true, total: true }, take: 10 })
+
   it('sin permiso responde 403 y no escribe', async () => {
     const o = await newOrder()
+    const antes = await usos()
     await expect(applyOrderDiscount(venueId, o.id, compId, staffId)).rejects.toMatchObject({
       statusCode: 403,
       message: 'No tienes permiso para dar cortesías',
     })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
+    expect((await renglones(o.id)).every(r => !r.isCortesia)).toBe(true)
+    expect(await usos()).toBe(antes)
   })
-  it('con permiso se aplica', async () => {
+
+  it('🔴 sin tope: $150 → los platillos en $0 «Cortesía» sin fila de descuento, UN uso; la ronda de $70 que llega después se cobra', async () => {
+    const o = await newOrder()
+    const antes = await usos()
+    const r = await applyOrderDiscount(venueId, o.id, compId, staffId, true)
+    expect(r).toMatchObject({ orderDiscountId: null, name: 'Cortesía', amount: 150, total: 0 })
+    expect(await renglones(o.id)).toEqual([
+      { isCortesia: true, cortesiaReason: 'Cortesía', total: new Prisma.Decimal(0) },
+      { isCortesia: true, cortesiaReason: 'Cortesía', total: new Prisma.Decimal(0) },
+    ])
+    expect(await snapshot(o.id)).toMatchObject({ discounts: [], total: 0, remaining: 0 })
+    expect(await usos()).toBe(antes + 1)
+
+    await prisma.orderItem.create({
+      data: { orderId: o.id, productId: productA, productName: 'Ronda', quantity: 1, unitPrice: 70, taxAmount: 0, total: 70 },
+    })
+    await prisma.$transaction(tx => recalculateOrderTotals(o.id, 0, 0, tx))
+    expect(await snapshot(o.id)).toMatchObject({ discounts: [], total: 70, remaining: 70 })
+  })
+
+  it('🔴 sin platillos por regalar ⇒ 400 y el uso NO se gasta (la misma transacción lo revierte)', async () => {
     const o = await newOrder()
     await applyOrderDiscount(venueId, o.id, compId, staffId, true)
-    expect((await snapshot(o.id)).discounts).toHaveLength(1)
+    const antes = await usos()
+    await expect(applyOrderDiscount(venueId, o.id, compId, staffId, true)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'La cuenta no tiene artículos por dar de cortesía',
+    })
+    expect(await usos()).toBe(antes)
+  })
+
+  it('🔴 con un abono (PARTIAL) ⇒ 400, ni uso ni regalo', async () => {
+    const o = await newOrder()
+    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PARTIAL', paidAmount: 20, remainingBalance: 130 } })
+    const antes = await usos()
+    await expect(applyOrderDiscount(venueId, o.id, compId, staffId, true)).rejects.toMatchObject({ statusCode: 400 })
+    expect((await renglones(o.id)).every(r => !r.isCortesia)).toBe(true)
+    expect(await usos()).toBe(antes)
+  })
+
+  it('🔴 con tope de $40 sobre $150 ⇒ fila de $40 (no el «valor» 100), un uso; sin nada por descontar ⇒ 400 sin uso', async () => {
+    const o = await newOrder()
+    const antes = await usos(topadaId)
+    await applyOrderDiscount(venueId, o.id, topadaId, staffId, true)
+    expect(await snapshot(o.id)).toMatchObject({ discount: 40, total: 110 })
+    expect((await snapshot(o.id)).discounts.map(d => d.amount)).toEqual([40])
+    expect(await usos(topadaId)).toBe(antes + 1)
+
+    const llena = await newOrder()
+    await applyOrderDiscount(venueId, llena.id, compId, staffId, true)
+    const antesLlena = await usos(topadaId)
+    await expect(applyOrderDiscount(venueId, llena.id, topadaId, staffId, true)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'La cuenta ya no tiene nada por descontar',
+    })
+    expect(await usos(topadaId)).toBe(antesLlena)
+  })
+
+  it('🔴 la cola APPLY_DISCOUNT hace lo mismo; el segundo intento sin platillos queda REJECTED (nunca RETRY) y no gasta otro uso', async () => {
+    const o = await newOrder()
+    const antes = await usos()
+    const replay = (id: string) =>
+      processIntents({
+        venueId,
+        staffId,
+        deviceId: 'd13b-device',
+        authorizeIntent: () => true,
+        intents: [{ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId: compId } }],
+      })
+    const [primero] = await replay(randomUUID())
+    expect(primero).toMatchObject({ status: 'ACKED' })
+    expect((await renglones(o.id)).every(r => r.isCortesia)).toBe(true)
+    const [segundo] = await replay(randomUUID())
+    expect(segundo).toMatchObject({
+      status: 'REJECTED',
+      errorCode: 'BUSINESS_RULE',
+      message: 'La cuenta no tiene artículos por dar de cortesía',
+    })
+    expect(await usos()).toBe(antes + 1)
   })
 })
 
