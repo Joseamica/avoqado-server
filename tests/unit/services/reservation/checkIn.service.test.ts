@@ -141,6 +141,26 @@ describe('checkInReservation (puro, dentro de tx)', () => {
     expect(tx.activityLog.create).not.toHaveBeenCalled()
   })
 
+  // Tarjeta de sellos, fase 3 (hz:ca384958:D4, S4): toda llegada deja la marca que procesa el barrido de sellos.
+  it('S4 (código r2 #2): el CAS deja la marca del sello con la hora del SERVIDOR al escribir (su identidad), no la del toque; stampProcessedAt en null', async () => {
+    const tx = mkTx({ status: 'CONFIRMED', customerId: 'cust-1' })
+    const antes = Date.now()
+    await checkInReservation(tx, base)
+    const { data } = tx.reservation.updateMany.mock.calls[0][0]
+    expect(data).toEqual(expect.objectContaining({ checkedInAt: NOW, stampProcessedAt: null }))
+    // El kiosco puede reenviar el MISMO toque tras «deshacer»: la llegada repite `checkedInAt`, pero no su marca.
+    expect(data.stampEligibleAt).toBeInstanceOf(Date)
+    expect(data.stampEligibleAt.getTime()).toBeGreaterThanOrEqual(antes)
+    expect(data.stampEligibleAt.getTime()).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('S4: sin cliente no hay a quién sellar: stampEligibleAt null (y stampProcessedAt null)', async () => {
+    const tx = mkTx({ status: 'CONFIRMED', customerId: null })
+    await checkInReservation(tx, base)
+    const { data } = tx.reservation.updateMany.mock.calls[0][0]
+    expect(data).toEqual(expect.objectContaining({ stampEligibleAt: null, stampProcessedAt: null }))
+  })
+
   it('test 4: NO_SHOW → 409 RESERVATION_NOT_CHECKINABLE, sin escribir', async () => {
     const tx = mkTx({ status: 'NO_SHOW' })
     await expect(checkInReservation(tx, base)).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_NOT_CHECKINABLE' })

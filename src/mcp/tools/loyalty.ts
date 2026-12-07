@@ -109,7 +109,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'loyalty_status',
-    'The loyalty / rewards program settings for a venue you can access: whether it is active, points earned per dollar spent and per visit, the redemption rate (money value of one point), the minimum points needed to redeem, and after how many days points expire. Also the stamp card: whether it is on, stamps to fill a card, stamps per day (0 = no limit), the reward (type, label and the product or category it gives away) and which products or categories earn a stamp, by name (both lists empty = every sale with a customer earns one). Answers "¿cómo funciona mi programa de recompensas? ¿cuántos puntos doy por compra? ¿qué da sello?". Pass venueId. (A specific customer\'s point balance is in find_customer.)',
+    'The loyalty / rewards program settings for a venue you can access: whether it is active, points earned per dollar spent and per visit, the redemption rate (money value of one point), the minimum points needed to redeem, and after how many days points expire. Also the stamp card: whether it is on, stamps to fill a card, stamps per day (0 = no limit), the reward (type, label and the product or category it gives away) and which products or categories earn a stamp, by name (both lists empty = every sale with a customer earns one). An arrival (check-in) to a class or appointment whose place was paid with one of the venue\'s packages also earns one stamp when that class or service is on these lists, within the same daily stamp limit. Answers "¿cómo funciona mi programa de recompensas? ¿cuántos puntos doy por compra? ¿qué da sello?". Pass venueId. (A specific customer\'s point balance is in find_customer.)',
     {
       venueId: z.string().describe('Venue whose loyalty program to read (must be in your scope)'),
     },
@@ -564,13 +564,15 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         .max(200)
         .optional()
         .describe(
-          'Products that earn a stamp (a sale needs at least one). Replaces the whole list; [] clears it. Must belong to the venue',
+          "Products that earn a stamp (a sale needs at least one). Replaces the whole list; [] clears it. Must belong to the venue. An arrival (check-in) to a class or appointment whose place was paid with one of the venue's packages also earns one stamp when that class or service is on these lists, within the same daily stamp limit.",
         ),
       stampEarnCategoryIds: z
         .array(z.string().min(1))
         .max(200)
         .optional()
-        .describe('Categories whose products earn a stamp. Replaces the whole list; [] clears it. Must belong to the venue'),
+        .describe(
+          "Categories whose products earn a stamp. Replaces the whole list; [] clears it. Must belong to the venue. An arrival (check-in) to a class or appointment whose place was paid with one of the venue's packages also earns one stamp when that class or service is on these lists, within the same daily stamp limit.",
+        ),
       confirm: z.boolean().optional().describe('Must be true to actually apply; without it you get a preview (current → new)'),
     },
     async ({

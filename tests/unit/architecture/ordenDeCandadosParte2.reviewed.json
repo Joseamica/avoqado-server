@@ -9,15 +9,7 @@
     "efectosRevisados: archivo#función#llamada → motivo (UNA función y UNA llamada; una entrada que no coincide con nada es un hallazgo). Una llamada cuyo nombre parece un efecto (emit…, mandar…, setTimeout) pero que sólo toca la base o es un plazo; se revisa en el código antes de listarla. Techo de la prueba: los parámetros-callback que recibe un cuerpo y que ella no puede seguir (`afterCas` y `dentroDeLaTx` de `transitions.service.ts`/`capture.service.ts`) se revisan a mano; sus llamadores pasan funciones que sólo escriben con el `tx` que reciben (paso 7). `denyTx` de `bookingIngestion` queda SIN envolver: no escribe ninguna tabla protegida."
   ],
   "corridaSobreSrc": true,
-  "padresConAccionReferencial": [
-    "Consumer",
-    "CustomerGroup",
-    "LoyaltyPromotion",
-    "Order",
-    "Staff",
-    "StaffVenue",
-    "Venue"
-  ],
+  "padresConAccionReferencial": ["Consumer", "CustomerGroup", "LoyaltyPromotion", "Order", "Staff", "StaffVenue", "Venue"],
   "openersGenericos": {
     "src/services/mobile/http-operation.mobile.service.ts#executeHttpOperation": {
       "cuerpo": 1,
@@ -471,6 +463,10 @@
       "clase": "EN_TX",
       "etiqueta": "abrirCartilla"
     },
+    "src/services/wallet/stampLedger.service.ts#asentarSellosEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "asentarSellosEnTx"
+    },
     "src/services/wallet/stampLedger.service.ts#adjustStamps": {
       "clase": "EN_TX",
       "etiqueta": "adjustStamps"
@@ -479,13 +475,9 @@
       "clase": "EN_TX",
       "etiqueta": "completarCartilla"
     },
-    "src/services/wallet/stampLedger.service.ts#grantStamp": {
+    "src/services/wallet/stampLedger.service.ts#quitarSellosEnTx": {
       "clase": "EN_TX",
-      "etiqueta": "grantStamp"
-    },
-    "src/services/wallet/stampLedger.service.ts#reverseStampForOrder": {
-      "clase": "EN_TX",
-      "etiqueta": "reverseStampForOrder"
+      "etiqueta": "quitarSellosEnTx"
     },
     "src/services/public/sesionDeCliente.service.ts#crearFichaConConsumer": {
       "clase": "EN_TX",
@@ -561,6 +553,11 @@
       "cantidad": 1,
       "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
     },
+    "src/controllers/dashboard/reservation.dashboard.controller.ts#undoReservationCheckIn": {
+      "etiqueta": "undoCheckIn",
+      "cantidad": 1,
+      "nota": "hz:ca384958:D4 (sellos al llegar): deshacer la llegada quita su sello en la misma transacción; candado del cliente, fila de la reserva y núcleo de reversa, sin efectos de afuera."
+    },
     "src/controllers/mobile/coupon.mobile.controller.ts#createCoupon": {
       "etiqueta": "createCoupon",
       "cantidad": 1,
@@ -625,6 +622,11 @@
       "etiqueta": "registerCustomerTools",
       "cantidad": 2,
       "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+    },
+    "src/mcp/tools/reservations.ts#registerReservationTools": {
+      "etiqueta": "undoCheckIn",
+      "cantidad": 1,
+      "nota": "hz:ca384958:D4 (sellos al llegar): la tool undo_check_in, igual que el panel; el aviso de la tarjeta va por la bandeja."
     },
     "src/services/aggregators/core/bookingIngestion.service.ts#ingestBookingRequested": {
       "etiqueta": "ingestBookingRequested",
@@ -1208,6 +1210,10 @@
       "etiqueta": "vistaPreviaDelCanje",
       "cantidad": 1,
       "nota": "D1 (dirección A): el MISMO canje en una transacción que siempre se deshace (SimulacroDelCanje); no escribe nada fuera de la base."
+    },
+    "src/services/wallet/selloDeLlegada.service.ts#sellarLlegada": {
+      "etiqueta": "sellarLlegada",
+      "cantidad": 1
     },
     "src/services/wallet/stampLedger.service.ts#adjustStamps": {
       "etiqueta": "adjustStamps",

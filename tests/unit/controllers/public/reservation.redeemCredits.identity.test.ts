@@ -37,7 +37,8 @@ function mkTx(opts: { customerByContact?: any; customerById?: any; purchaseCusto
       findFirst: jest.fn(async () => ({ id: 'bal-2', remainingQuantity: 4 })), // queda saldo: no se cierra la compra
     },
     creditTransaction: { create: jest.fn(async () => ({})) },
-    reservation: { update: jest.fn(async () => ({})) },
+    // updateMany: el canje reabre la marca del sello de una llegada (hz:ca384958:D4).
+    reservation: { update: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 0 })) },
   }
   return tx
 }
