@@ -2148,10 +2148,27 @@ function computeCancellationPreview(args: {
 /**
  * POST /public/venues/:venueSlug/reservations/:cancelSecret/cancel
  */
+/** La respuesta de cancelar cuando la reserva ya estaba cancelada: la misma forma, sin clases devueltas en esta llamada. */
+function respuestaDeYaCancelada(r: { confirmationCode: string; status: string; cancelledAt: Date | null; depositStatus: string | null }) {
+  return {
+    confirmationCode: r.confirmationCode,
+    status: r.status,
+    cancelledAt: r.cancelledAt,
+    depositStatus: r.depositStatus,
+    creditsRefunded: 0,
+    refundPolicy: null,
+  }
+}
+
 export async function cancelReservation(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueSlug, cancelSecret } = req.params
     const reservation = await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret)
+
+    // hz:cf6cbc51:D1 (founder, 7-dic: «como Stripe»): cancelar desde la liga es idempotente. Si la respuesta de su cancelación se
+    // perdió y la página la repite (o la canceló el negocio), se contesta «Cancelada» con lo que ya quedó, sin volver a cancelar,
+    // devolver ni mandar otro correo. Va ANTES de la decisión de plazo: una reserva cancelada ya no está «fuera de plazo».
+    if (reservation.status === 'CANCELLED') return res.json(respuestaDeYaCancelada(reservation))
 
     // Enforcement boundary — SAME helper that powers `cancellation.allowed` in the
     // GET response, so the UI never offers a cancel we reject here (and vice versa).
@@ -2173,7 +2190,16 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
       throw new BadRequestError(message)
     }
 
-    const cancelled = await reservationService.cancelReservation(reservation.venueId, reservation.id, 'CUSTOMER', req.body?.reason)
+    let cancelled: Awaited<ReturnType<typeof reservationService.cancelReservation>>
+    try {
+      cancelled = await reservationService.cancelReservation(reservation.venueId, reservation.id, 'CUSTOMER', req.body?.reason)
+    } catch (err) {
+      // Dos cancelaciones a la vez (la página repitió la suya con la primera todavía en camino): la que pierde la carrera contesta
+      // lo que quedó en vez de «ya fue modificada por otro proceso».
+      const ahora = await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret).catch(() => null)
+      if (ahora?.status === 'CANCELLED') return res.json(respuestaDeYaCancelada(ahora))
+      throw err
+    }
 
     // Fire the cancellation email best-effort. Customer already has the API
     // response confirming the cancel succeeded — a mail failure shouldn't
