@@ -521,10 +521,10 @@ describe('D4 — el respaldo del rechazo y la red por traba', () => {
   })
 })
 
-// hz:6d7988af:D4 · Codex r11: si el plazo de 15 s vence justo al CONFIRMAR, el error sale después de que el cuerpo devolvió el rechazo y
-// nadie lo guarda. Con poco plazo, el rechazo no se confirma en la transacción única: se guarda en una nueva, con su propio plazo.
-describe('D4 — rechazo decidido al final del plazo', () => {
-  it('con menos de 2 s de plazo no se confirma en la transacción única: se guarda en una nueva', async () => {
+// hz:6d7988af:D4 · Codex r9–r12: dos relojes. La espera de cada candado se corta a los 15 s; la transacción del recibo tiene una red de
+// 45 s. Así, un rechazo decidido tras esperar la cuenta casi 15 s se guarda en la MISMA transacción, sin margen ni respaldo.
+describe('D4 — los dos relojes del recibo', () => {
+  it('un rechazo decidido tras esperar casi 15 s se guarda en la misma transacción', async () => {
     const { BadRequestError } = jest.requireActual('@/errors/AppError')
     const posSyncIntentOriginal = (prismaMock as any).posSyncIntent
     ;(prismaMock as any).posSyncIntent = {
@@ -556,8 +556,8 @@ describe('D4 — rechazo decidido al final del plazo', () => {
       )
       expect(reply).toMatchObject({ kind: 'TERMINAL', envelope: { outcome: 'REJECTED' } })
       const pi = (prismaMock as any).posSyncIntent
-      expect(pi.update.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(0)
-      expect(pi.create.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(1)
+      expect(pi.update.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(1)
+      expect(pi.create.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(0)
     } finally {
       reloj.mockRestore()
       ;(prismaMock as any).posSyncIntent = posSyncIntentOriginal
@@ -592,6 +592,32 @@ describe('D4 — rechazo decidido al final del plazo', () => {
       const pi = (prismaMock as any).posSyncIntent
       expect(pi.update.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(1)
       expect(pi.create.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(0)
+    } finally {
+      ;(prismaMock as any).posSyncIntent = posSyncIntentOriginal
+    }
+  })
+  it('abre con espera de candado de 15 s y una red de 45 s para toda la transacción', async () => {
+    const posSyncIntentOriginal = (prismaMock as any).posSyncIntent
+    ;(prismaMock as any).posSyncIntent = {
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: 'reserva-1' }),
+      update: jest.fn().mockResolvedValue({}),
+    }
+    prismaMock.$queryRaw.mockResolvedValue([] as any)
+    prismaMock.$executeRaw.mockResolvedValue(0 as any)
+    prismaMock.$transaction.mockImplementation(((cb: any) => cb(prismaMock)) as any)
+    try {
+      await executeHttpOperation(
+        {
+          venueId: 'v1',
+          actorId: 'staff-1',
+          operation: { version: 1, id: ID, deviceId: DEVICE } as any,
+          manifest: { action: 'cancelOrder', refs: { orderId: 'order-1' }, payload: { reason: null } } as any,
+        },
+        (async () => ({ response: { status: 200, body: {} }, affectedRefs: [{ kind: 'Order', id: 'order-1' }] })) as any,
+      )
+      expect(prismaMock.$transaction.mock.calls[0][1]).toEqual({ timeout: 45_000, maxWait: 5_000 })
+      expect(prismaMock.$queryRaw.mock.calls.some((c: any[]) => c.includes('15000ms'))).toBe(true)
     } finally {
       ;(prismaMock as any).posSyncIntent = posSyncIntentOriginal
     }

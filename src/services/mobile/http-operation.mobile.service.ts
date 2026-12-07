@@ -558,10 +558,11 @@ function declaredRefs(m: HttpManifest): HttpEnvelope['affectedRefs'] {
 
 class UnknownRefs extends Error {}
 /**
- * Codex r11: lo que se deja para confirmar el rechazo dentro de la transacción única. Si el plazo de 15 s vence AL CONFIRMAR, el error
- * sale cuando el cuerpo ya devolvió y nadie guarda el rechazo; con menos de esto, se guarda en una transacción nueva, con plazo propio.
+ * hz:6d7988af:D4 · Codex r9–r12: dos relojes. Cada espera de candado se corta a los 15 s (`lock_timeout`, por sentencia); la transacción
+ * del recibo tiene esta red de 45 s, que alcanza la espera de la llave, la de la cuenta y el guardado del desenlace. Con un solo reloj de
+ * 15 s, la espera se comía el tiempo de guardar y el plazo vencía al confirmar: RETRY con la llave libre (y un APLICADO perdido).
  */
-const MARGEN_PARA_CONFIRMAR_MS = 2_000
+const PLAZO_DEL_RECIBO = { timeout: 45_000, maxWait: ORDER_LOCK_WAIT_BUDGET.maxWait } as const
 /** Un rechazo que el dominio decidió y su transacción no alcanzó a guardar (Codex r9). */
 class RejectionNotStored extends Error {
   constructor(readonly rejection: HttpRejection) {
@@ -617,7 +618,7 @@ async function insertRejected(i: OperationInput, originalActorId: string | null,
       // EVERY terminal rejection, including a failed POST, must prove refs before commit.
       // Domain BadRequest/NotFound may precede the charge lookup; they do not prove binding.
       if ((await verifyReceiptRefs(tx, i)) === 'UNKNOWN') throw new UnknownRefs()
-    }, ORDER_LOCK_WAIT_BUDGET)
+    }, PLAZO_DEL_RECIBO)
     return recovered(e)
   } catch (error) {
     if (isReceiptKeyCollision(error)) {
@@ -645,7 +646,6 @@ export function executeHttpOperation<A extends Action>(
     try {
       const settled = await withDeadlockRetry(
         async tx => {
-          const inicio = Date.now()
           await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${ORDER_LOCK_WAIT_BUDGET.timeout}ms`}, true)`
           const reservation = await tx.posSyncIntent.create({
             data: {
@@ -686,7 +686,6 @@ export function executeHttpOperation<A extends Action>(
               // EVERY terminal rejection, including a failed POST, must prove refs before commit.
               // Domain BadRequest/NotFound may precede the charge lookup; they do not prove binding.
               if ((await verifyReceiptRefs(tx, i)) === 'UNKNOWN') throw new UnknownRefs()
-              if (Date.now() - inicio > ORDER_LOCK_WAIT_BUDGET.timeout - MARGEN_PARA_CONFIRMAR_MS) throw new RejectionNotStored(rejection)
               const rejected = rejectedEnvelope(i, i.actorId, rejection)
               await tx.posSyncIntent.update({
                 where: { id: reservation.id },
@@ -694,7 +693,7 @@ export function executeHttpOperation<A extends Action>(
               })
               return { applied: false as const, envelope: rejected }
             } catch (fault) {
-              // Codex r9: si cae DESPUÉS de decidir (p. ej. vence el plazo tras esperar el candado), el rechazo viaja en el error y se
+              // Codex r9: si el guardado cae DESPUÉS de decidir por algo que no es negocio ni traba, el rechazo viaja en el error y se
               // guarda en una transacción nueva. Codex r10: un bloqueo mutuo no, la red por traba repite el cuerpo y vuelve a decidir.
               if (fault instanceof UnknownRefs || fault instanceof AppError || isDeadlockError(fault)) throw fault
               throw new RejectionNotStored(rejection)
@@ -712,7 +711,7 @@ export function executeHttpOperation<A extends Action>(
           })
           return { applied: true as const, envelope: e, audit: result.audit }
         },
-        { etiqueta: 'executeHttpOperation', ...ORDER_LOCK_WAIT_BUDGET },
+        { etiqueta: 'executeHttpOperation', ...PLAZO_DEL_RECIBO },
       )
       return settled.applied
         ? { kind: 'TERMINAL', envelope: settled.envelope, appliedNow: true, audit: settled.audit }
