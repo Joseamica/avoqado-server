@@ -1615,7 +1615,7 @@ describe('sync.mobile.service processIntents', () => {
     })
   })
 
-  // hz:bfdfe409:D1 (Codex r7 #1 de la publicación): un descuento o una cortesía hechos sin red que llegan mientras la terminal
+  // hz:bfdfe409:D1 (Codex r7 #1 de la publicación; la cortesía lanza este 409 desde D3): un descuento o una cortesía hechos sin red que llegan mientras la terminal
   // cobra esa cuenta ESPERAN (RETRY) en vez de ir a cuarentena: el cobro termina solo en segundos y al reintentar entra o choca
   // con el abono. Si el cobro lleva 5 min o más sin cerrar, cuarentena como antes (no frena el carril del aparato para siempre).
   describe('cobro de terminal en curso: el descuento y la cortesía esperan', () => {
