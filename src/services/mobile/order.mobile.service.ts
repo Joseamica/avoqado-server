@@ -44,6 +44,7 @@ import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
 import type { CustomerAttributionActor } from '../shared/customerAttributionPolicy'
 import { assertCustomerAttributionUnderLock } from '../shared/ligaDeClienteEnVenta'
+import { esSentenciaVencida } from '../shared/lockWait'
 import { validateStaffVenue } from '../../utils/staff-venue.util'
 import { anotarVendedorDeBajaEnTx, validarVendedor, type VendedorDeBaja } from '../shared/vendedorDadoDeBaja'
 import { generateAndStoreReceipt } from '../dashboard/receipt.dashboard.service'
@@ -1152,7 +1153,16 @@ export const DESCUENTO_DE_CUENTA_SIN_AUTORIZACION = 'DESCUENTO_DE_CUENTA_SIN_AUT
  * D6 · B: lo que la venta ESCRIBE y pide `discounts:apply`: `etiqueta` = la llave del PIN del descuento de cuenta que aplica de
  * verdad (el id del catálogo o `manual`), o null si no hay o lo juzga otro candado aquí mismo; `combos` = aplica promociones.
  */
-type LoQueSeJuzga = { etiqueta: string | null; combos: boolean }
+type LoQueSeJuzga = {
+  etiqueta: string | null
+  combos: boolean
+  /**
+   * Publicar 6-dic (Codex compat r1 #1; la regla de D13, founder 6-dic «A»): en línea, el importe libre trae la etiqueta de un descuento
+   * que AHORA no es de toda la cuenta (el dueño lo cambió con el carrito abierto: a productos, categorías o grupo de clientes). Su nombre, para decirlo en vez del 403 con teclado que ningún
+   * PIN resuelve.
+   */
+  etiquetaQueCambioDeAlcance?: string | null
+}
 
 /**
  * 🔴 DINERO (D6 · B, hz:1d10e3f9:D6, founder 5-dic: «el escritor es el único juez»). En la transacción de la venta, con el descuento de
@@ -1206,6 +1216,14 @@ async function juzgarDescuentoDeCuentaEnTx(
   if (yaUsado) {
     throw new ForbiddenError(
       'El código del gerente para este descuento ya se usó en otra venta (también si se anuló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
+      DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
+    )
+  }
+  // Publicar 6-dic: el descuento cambió de alcance con el carrito abierto. Como D13 (Mesas): se rechaza con el porqué y la salida, nunca
+  // con el teclado del gerente (su PIN sería de la llave vieja). ANDROID muestra este texto tal cual (mismo código que el de arriba).
+  if (juzga.etiquetaQueCambioDeAlcance != null) {
+    throw new ForbiddenError(
+      `El descuento «${juzga.etiquetaQueCambioDeAlcance}» cambió mientras lo aplicabas: ya no se puede usar en toda la cuenta. Quítalo de la cuenta para cobrar.`,
       DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
     )
   }
@@ -2533,6 +2551,10 @@ export async function crearVentaDeMostradorEnTx(
   const autoridadDeLaCuenta = await juzgarDescuentoDeCuentaEnTx(tx, venueId, input, createdOrder.id, enLaCola, {
     etiqueta: etiquetaDelJuicio,
     combos: promocionesUnicas.length > 0,
+    etiquetaQueCambioDeAlcance:
+      !enLaCola && etiquetaDelJuicio === 'manual' && input.descuentoDeCatalogoId && etiquetaDeCuenta && etiquetaDeCuenta.scope !== 'ORDER'
+        ? (etiquetaDeCuenta.name ?? 'del catálogo')
+        : null,
   })
   const aplicoLaCuenta = autoridadDeLaCuenta.aplico ?? appliedByStaffVenue?.id ?? null
   // D12: el renglón ajustado lleva el ajuste Y, si tiene, su descuento de catálogo; la fila del catálogo sólo explica lo suyo.
@@ -3601,6 +3623,38 @@ export async function updateOrderDetails(
 const SOLO_DESCUENTOS_DE_ORDEN = 'Solo descuentos de orden aplican a la cuenta completa'
 
 /**
+ * hz:6d7988af:D3 y D5: ese descuento del catálogo ya REBAJA la cuenta: una fila con importe que no es sólo la marca de reporte de un
+ * cobro de vales V7. UNA sola lectura, una sola foto (Codex r8 #2, r9 #1 y #2): con dos conteos seguidos quedaba un hueco entre ellos,
+ * y una fila puede ganar o perder su `discountId` sin el candado de la cuenta. Sin tope de filas a propósito (Codex r6 #1). Se llama
+ * bajo el candado de la cuenta, dentro de la transacción del descuento.
+ */
+async function descuentoYaRebaja(tx: Prisma.TransactionClient, orderId: string, discountId: string): Promise<boolean> {
+  const [fila] = await tx.$queryRaw<{ rebaja: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM "OrderDiscount"
+      WHERE "orderId" = ${orderId} AND "discountId" = ${discountId} AND amount > 0
+        AND (reparto IS NULL OR NOT (reparto @> '{"deValeV7": true}'::jsonb))
+    ) AS rebaja`
+  return fila?.rebaja === true
+}
+
+/**
+ * hz:6d7988af:D5 (Codex r8 #3, r9 #3): en una cuenta con abono, `develop` rechazaba sin leer los descuentos; esta lectura no puede
+ * detener la cola. Tope de 200 ms (la tabla ocupada, p. ej. por una migración): si vence, contesta «no» y sale el rechazo de siempre.
+ * Sólo se usa donde lo que sigue es un rechazo, así que el tope y la transacción ya abortada no tocan nada más. Un vencimiento de la
+ * TRANSACCIÓN (P2028) no se atrapa: sigue siendo «reintentar».
+ */
+async function yaRebajaSinDetenerLaCola(tx: Prisma.TransactionClient, orderId: string, discountId: string): Promise<boolean> {
+  try {
+    await tx.$executeRaw`SET LOCAL statement_timeout = '200ms'`
+    return await descuentoYaRebaja(tx, orderId, discountId)
+  } catch (error) {
+    if (esSentenciaVencida(error)) return false
+    throw error
+  }
+}
+
+/**
  * TABLE_SERVICE — applies a catalog ORDER-scope discount to the open check
  * and recomputes totals (same recalc the comp path uses, so % discounts
  * re-derive consistently).
@@ -3647,6 +3701,11 @@ export async function applyOrderDiscountInTransaction(
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'descuentos')
   if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
+    // hz:6d7988af:D5 (founder, 7-dic, «B»): en la COLA, el reenvío de un descuento del catálogo que ya rebaja esta cuenta (la TPV lo
+    // aplicó en línea, se perdió la respuesta y luego entró un abono) es «ya está», no «ya pagada»: la cola lo contesta hecho (D3). Se
+    // decide aquí, bajo el mismo candado y en esta transacción, sin consulta aparte. En línea y para lo que no está, como siempre.
+    if (opciones.enLaCola && typeof discountId === 'string' && (await yaRebajaSinDetenerLaCola(tx, orderId, discountId)))
+      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
     throw new BadRequestError('No se puede descontar una orden ya pagada')
   }
 
@@ -3768,10 +3827,7 @@ export async function applyOrderDiscountInTransaction(
     // hz:6d7988af:D3: con su código, la cola contesta ACKED el reenvío de lo que ya entró (en línea sigue el 400). Codex r1 #2: sólo si la
     // fila de verdad rebaja; una de $0 (el recálculo la dejó sin nada que descontar) no cumple lo que pedía el toque: sigue el rechazo de
     // siempre, sin código. Contado igual que arriba (la fila marcada de vales V7 no cuenta).
-    const conImporte = { orderId, discountId, amount: { gt: 0 } }
-    const rebaja =
-      (await tx.orderDiscount.count({ where: conImporte })) >
-      (await tx.orderDiscount.count({ where: { ...conImporte, reparto: { path: ['deValeV7'], equals: true } } }))
+    const rebaja = await descuentoYaRebaja(tx, orderId, discountId)
     throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', rebaja ? DESCUENTO_YA_APLICADO : undefined)
   }
   if (fueraDeAlcance) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
