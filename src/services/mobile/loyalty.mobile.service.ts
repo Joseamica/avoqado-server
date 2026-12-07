@@ -26,6 +26,7 @@ import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { comoJson, nuevoRepartoDeCuenta } from '../shared/repartoDescuento'
 import { conservarDescuentoHistorico } from '../shared/repartoDescuentoTx'
+import { tieneAbonoEnTx } from '../shared/cuentaConAbono'
 
 /** Rounds to cents the way every other money path here does. */
 function money(value: number): number {
@@ -371,7 +372,9 @@ export async function redeemPointsToOrderInTransaction(
   // candado que la admisión (`bloquearCuentaParaEditar` → `lockExistingOrderForPayment`): o la terminal ve el canje, o el canje la ve.
   const { assertNoLiveTerminalCharge } = await import('../shared/orderCancelGuard')
   await assertNoLiveTerminalCharge(tx, { venueId, orderId }, { mensaje: CANJE_CON_COBRO_EN_LA_TERMINAL })
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
+  // D1 (hz:bfdfe409:D1, Codex r6 #1): con abono se decide por los cobros (la lectura del saldo), no por la cabecera: un cobro ya
+  // registrado con la cabecera atrás (cripto, vales) también cuenta, y un abono devuelto completo ya no.
+  if (order.paymentStatus === 'PAID' || (await tieneAbonoEnTx(tx, venueId, order))) {
     throw negativa('No se puede modificar una orden ya pagada')
   }
   // D650: sólo los puntos de un cliente que está en la cuenta, leído bajo su candado (tomado arriba).

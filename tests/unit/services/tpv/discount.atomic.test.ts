@@ -225,18 +225,18 @@ describe('fresh discount mutations', () => {
       expect(tx.orderDiscount.create).toHaveBeenCalled()
     },
   )
-  // Codex r5 #2: un reembolso de antes de D19 (o por artículos) no marcó lo reabierto ni recalculó la cabecera: si devolvió TODO el
-  // cobro, ya no queda dinero y el descuento entra.
+  // Codex r6 #3: una sola lectura de «lo cobrado», la del saldo. Un reembolso que no reabre la cuenta (antes de D19, por artículos) el
+  // saldo lo sigue contando como pagado; si aquí entrara el descuento, la caja vería $0 por cobrar con la cuenta debiendo. Límite
+  // declarado en docs/audit/huecos-extremadamente-raros.md.
   it.each(writers.filter(([name]) => name === 'predefined' || name === 'manual'))(
-    '🔴 D1: %s entra cuando el cobro se devolvió completo con un reembolso sin marca de reabierto (antes de D19)',
+    '🔴 D1: %s sigue rechazado tras un reembolso que no reabre la cuenta (antes de D19): la misma lectura que el saldo',
     async (_name, run) => {
-      tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PARTIAL', paidAmount: 40 })
       tx.payment.groupBy.mockResolvedValue([
-        { type: 'REGULAR', _sum: { amount: 40, tipAmount: 0 } },
-        { type: 'REFUND', _sum: { amount: -40, tipAmount: 0 } },
+        { type: 'REGULAR', _sum: { amount: 40, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
+        { type: 'REFUND', _sum: { amount: -40, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
       ])
-      await expect(run()).resolves.toBeDefined()
-      expect(tx.orderDiscount.create).toHaveBeenCalled()
+      await expect(run()).rejects.toMatchObject({ code: 'CUENTA_CON_ABONO' })
+      expect(tx.orderDiscount.create).not.toHaveBeenCalled()
     },
   )
   it.each(writers.filter(([name]) => name === 'predefined' || name === 'manual'))(

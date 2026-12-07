@@ -245,11 +245,39 @@ describe('redeemStampReward', () => {
       expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
     })
 
-    it('🔴 tampoco una cuenta con un abono parcial', async () => {
-      // Mismo problema: parte del dinero ya entró contra un total que cambiaría.
+    it('🔴 tampoco una cuenta con un abono parcial (con el código y el texto de D1)', async () => {
+      // Mismo problema: parte del dinero ya entró contra un total que cambiaría. D1 (Codex r6 #2): el abono se lee de los cobros.
       prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, paymentStatus: 'PARTIAL', paidAmount: 100 } as any)
+      prismaMock.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 100, tipAmount: 0 } }] as never)
 
-      await expect(redeemStampReward('v1', 'o1', 'rw1')).rejects.toThrow(/pagada/i)
+      await expect(redeemStampReward('v1', 'o1', 'rw1')).rejects.toMatchObject({
+        code: 'CUENTA_CON_ABONO',
+        message: expect.stringMatching(/primero devuelve el pago/),
+      })
+      expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('🔴 D1 (Codex r6 #2): con el abono devuelto completo (el reembolso reabrió la cuenta, sigue en PARTIAL) el premio sí entra', async () => {
+      prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, paymentStatus: 'PARTIAL', paidAmount: 0 } as any)
+      prismaMock.payment.groupBy.mockResolvedValue([
+        { type: 'REGULAR', _sum: { amount: 100, tipAmount: 0 } },
+        { type: 'REFUND', _sum: { amount: -100, tipAmount: 0, reopenedAmount: 100, reopenedTipAmount: 0 } },
+      ] as never)
+
+      await expect(redeemStampReward('v1', 'o1', 'rw1')).resolves.toMatchObject({ discountAmount: 50 })
+    })
+
+    it('🔴 D1 (Codex r6 #6): la vista previa no ofrece un premio que el canje va a rechazar (terminal cobrando o abono)', async () => {
+      prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue({ requestId: 'req-1' } as never)
+      await expect(vistaPreviaDelCanjeEnTx(prismaMock as any, 'v1', 'o1', 'rw1')).resolves.toMatchObject({ ok: false })
+      prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue(null)
+      prismaMock.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 100, tipAmount: 0 } }] as never)
+      await expect(vistaPreviaDelCanjeEnTx(prismaMock as any, 'v1', 'o1', 'rw1')).resolves.toMatchObject({
+        ok: false,
+        error: expect.stringMatching(/primero devuelve el pago/),
+      })
+      prismaMock.payment.groupBy.mockResolvedValue([] as never)
+      await expect(vistaPreviaDelCanjeEnTx(prismaMock as any, 'v1', 'o1', 'rw1')).resolves.toMatchObject({ ok: true })
     })
 
     it('🔴 un premio de OTRO negocio no existe para este', async () => {

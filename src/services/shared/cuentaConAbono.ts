@@ -19,24 +19,30 @@ export const CUENTA_CON_ABONO_SIN_CUPONES =
   'Esta cuenta ya tiene un pago: el cupón se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.'
 
 /**
- * ¿Le queda a la cuenta dinero cobrado? Lo deciden SÓLO los cobros registrados (`Payment` COMPLETED): lo cobrado menos lo devuelto
- * (`summarizeRefunds`, la misma separación con que cada cobro calcula su saldo). No la cabecera: `paidAmount` y `paymentStatus` los
- * escribe después otra transacción (vales V7), hay cuentas viejas en PENDING con pagos (Codex r4 #1), y los reembolsos de antes de D19
- * o por artículos no recalcularon la cabecera ni marcaron lo reabierto (Codex r5 #2): devolver TODO el abono, por cualquier camino,
- * vuelve a dejar descontar. Se llama bajo el candado de la cuenta; `PAID` lo rechaza cada escritor antes, con su texto de siempre.
- * Agregado por tipo: una consulta acotada aunque la cuenta tenga muchos cobros.
+ * ¿Le queda a la cuenta dinero cobrado? La MISMA lectura con que el saldo decide lo pagado (`summarizeRefunds` → `netPaidAmount`: lo
+ * cobrado de los `Payment` COMPLETED menos lo que un reembolso volvió a deber, D19), no la cabecera: `paidAmount` y `paymentStatus` los
+ * escribe después otra transacción (vales V7, cripto) y hay cuentas viejas en PENDING con pagos (Codex r4 #1, r6 #1). Una sola
+ * autoridad (Codex r6 #3): si el saldo sigue contando un dinero como pagado, la cuenta tiene abono; si se devolvió y la cuenta lo vuelve
+ * a deber, no. Límite declarado: un reembolso que no reabre (los de antes de D19, por artículos) el saldo lo sigue contando como
+ * pagado, y aquí también (`docs/audit/huecos-extremadamente-raros.md`). Se llama bajo el candado de la cuenta; `PAID` lo rechaza cada
+ * escritor antes. Agregado por tipo: una consulta acotada aunque la cuenta tenga muchos cobros.
  */
 export async function tieneAbonoEnTx(tx: Prisma.TransactionClient, venueId: string, order: { id: string }): Promise<boolean> {
   const porTipo = await tx.payment.groupBy({
     by: ['type'],
     where: { venueId, orderId: order.id, status: 'COMPLETED' },
-    _sum: { amount: true, tipAmount: true },
+    _sum: { amount: true, tipAmount: true, reopenedAmount: true, reopenedTipAmount: true },
   })
-  const { netPaidAmount, reopenedAmount, refundedAmount } = summarizeRefunds(
-    porTipo.map(g => ({ type: g.type, amount: g._sum.amount, tipAmount: g._sum.tipAmount })),
+  const { netPaidAmount } = summarizeRefunds(
+    porTipo.map(g => ({
+      type: g.type,
+      amount: g._sum.amount,
+      tipAmount: g._sum.tipAmount,
+      reopenedAmount: g._sum.reopenedAmount,
+      reopenedTipAmount: g._sum.reopenedTipAmount,
+    })),
   )
-  // Lo cobrado bruto (neto + lo reabierto, que aquí es 0) menos todo lo devuelto, haya reabierto la cuenta o no.
-  return netPaidAmount.plus(reopenedAmount).minus(refundedAmount).greaterThan(0)
+  return netPaidAmount.greaterThan(0)
 }
 
 export const DESCUENTO_CON_COBRO_EN_LA_TERMINAL =

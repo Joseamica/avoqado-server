@@ -774,6 +774,29 @@ describe('writer-specific fresh decisions', () => {
     expect(prismaMock.orderPromotion.findUnique).not.toHaveBeenCalled()
   })
 
+  // D1 (hz:bfdfe409:D1, Codex r6 #1): el canje de puntos decide el abono por los cobros registrados, como el saldo; no por la cabecera.
+  it('🔴 D1: redeemPoints no gasta puntos en una cuenta con la cabecera en PENDING pero con un cobro registrado', async () => {
+    tx.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } }])
+    tx.customer.findUniqueOrThrow.mockResolvedValue({ loyaltyPoints: 4500 })
+
+    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff')).rejects.toThrow(
+      'No se puede modificar una orden ya pagada',
+    )
+    expect(tx.customer.updateMany).not.toHaveBeenCalled()
+    expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 D1: redeemPoints sí entra con el abono devuelto completo (el reembolso reabrió la cuenta y sigue en PARTIAL)', async () => {
+    tx.order.findFirst.mockResolvedValue({ ...ORDER, paymentStatus: 'PARTIAL', paidAmount: 0 })
+    tx.payment.groupBy.mockResolvedValue([
+      { type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } },
+      { type: 'REFUND', _sum: { amount: -50, tipAmount: 0, reopenedAmount: 50, reopenedTipAmount: 0 } },
+    ])
+    tx.customer.findUniqueOrThrow.mockResolvedValue({ loyaltyPoints: 4500 })
+
+    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff')).resolves.toMatchObject({ pointsRedeemed: 1000 })
+  })
+
   it('redeemPoints caps from the locked base and burns with the customer CAS after the Order lock', async () => {
     tx.order.findFirst.mockResolvedValue({ ...ORDER, subtotal: 25, discountAmount: 20 })
     tx.customer.findUniqueOrThrow.mockResolvedValue({ loyaltyPoints: 4500 })

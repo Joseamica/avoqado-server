@@ -292,10 +292,7 @@ export async function canjearPremioEnTx(
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'premios de sellos')
   const customerId = clienteDeLaCuentaParaPremio(order)
-  // D1 (Codex r5 #1): el premio es un descuento de cuenta: con un cobro ya registrado (aunque la cabecera vaya atrás, vales V7) o con la
-  // terminal cobrando esa cuenta, no entra. Bajo el mismo candado de la cuenta que la admisión del cobro.
-  if (await tieneAbonoEnTx(tx, venueId, order)) throw new BadRequestError(PREMIO_CON_ABONO, CUENTA_CON_ABONO)
-  await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId }, PREMIO_CON_COBRO_EN_LA_TERMINAL)
+  await rechazarPremioConAbonoOCobro(tx, venueId, orderId)
 
   // 🔴 Filtrado por venue: sin eso, el premio de una sucursal bajaría la cuenta de
   // otra. Un premio ajeno simplemente no existe para este negocio.
@@ -411,13 +408,24 @@ function rechazarSiCuentaCancelada(order: { status: string }): void {
 function clienteDeLaCuentaParaPremio(order: { paymentStatus: string; customerId: string | null }): string {
   // 🔴 El dinero ya entró: meter un descuento después deja el cobro y la cuenta
   // discrepando, y el corte no cuadra al cerrar el turno.
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
+  // D1 (Codex r6 #2): el abono se decide con los cobros (`rechazarPremioConAbonoOCobro`), no con PARTIAL: devolverlo todo vuelve a dejar.
+  if (order.paymentStatus === 'PAID') {
     throw new BadRequestError('No se puede aplicar un premio a una cuenta ya pagada.')
   }
   if (!order.customerId) {
     throw new BadRequestError('La cuenta debe estar vinculada al cliente dueño del premio.')
   }
   return order.customerId
+}
+
+/**
+ * D1 (Codex r5 #1, r6 #2 y #6): el premio es un descuento de cuenta. Con dinero cobrado (la lectura del saldo, aunque la cabecera vaya
+ * atrás) o con la terminal cobrando esa cuenta, ni se canjea ni se ofrece. En el canje va bajo el candado de la cuenta, el mismo de la
+ * admisión del cobro; en la vista previa sólo es lectura.
+ */
+async function rechazarPremioConAbonoOCobro(db: Prisma.TransactionClient, venueId: string, orderId: string): Promise<void> {
+  if (await tieneAbonoEnTx(db, venueId, { id: orderId })) throw new BadRequestError(PREMIO_CON_ABONO, CUENTA_CON_ABONO)
+  await rechazarSiHayCobroEnLaTerminal(db, { venueId, orderId }, PREMIO_CON_COBRO_EN_LA_TERMINAL)
 }
 
 /** Las guardas del premio (canje y vista previa), con sus textos. */
@@ -496,6 +504,8 @@ export async function vistaPreviaDelCanjeEnTx(
     rechazarSiEsImportada(order)
     await rechazarSiEsCuentaDeTarjetas(db, orderId, 'premios de sellos')
     const customerId = clienteDeLaCuentaParaPremio(order)
+    // D1 (Codex r6 #6): la vista previa no ofrece lo que el canje va a rechazar.
+    await rechazarPremioConAbonoOCobro(db, venueId, orderId)
     const reward = await db.stampReward.findFirst({ where: { id: rewardId, venueId, customerId } })
     revisarPremio(reward)
     const { descuento, base } = await calcularDescuento(db, venueId, order, reward, 'PARTES')

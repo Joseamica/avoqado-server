@@ -319,6 +319,48 @@ describe('na24531d · la fila marcada de un cobro de vales no cuenta como «ya a
     expect(cuenta.filas()).toHaveLength(1)
   })
 
+  // D1 (Codex r6 #5): el dueño lo desactivó después de que entró. En la COLA, «ya está» va antes de validar el catálogo: sale hecho,
+  // no «inactivo», aunque la cuenta siga en PENDING y la terminal esté cobrando.
+  it('🔴 D1: terminal cobrando + descuento desactivado: el reenvío por la COLA de lo que ya rebaja sigue «ya aplicado»', async () => {
+    const db = baseEnMemoria()
+    contar(db)
+    const cuenta = await cuentaAbierta(db)
+    db.descuentos.push({ id: 'od-libre', orderId: cuenta.id, discountId: LIBRE, amount: 10, reparto: null, appliedToItemIds: [] })
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue({ requestId: 'req-1' } as never)
+    const antes = catalogo[LIBRE]
+    catalogo[LIBRE] = { ...antes, active: false }
+    try {
+      const cola = { enLaCola: true, horaDelToque: new Date() }
+      await expect(applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, cola)).rejects.toMatchObject({
+        code: 'DESCUENTO_YA_APLICADO',
+      })
+      expect(cuenta.filas()).toHaveLength(1)
+    } finally {
+      catalogo[LIBRE] = antes
+    }
+  })
+
+  // D1 (Codex r6 #4): con el abono devuelto completo, un descuento NUEVO por la cola entra SIN el límite de 200 ms de la búsqueda de D5
+  // (ese límite sólo corre en los caminos que terminan en un rechazo).
+  it('🔴 D1: abono devuelto: un descuento nuevo por la COLA entra y no corre con el límite de tiempo de la búsqueda de D5', async () => {
+    const db = baseEnMemoria()
+    contar(db)
+    const cuenta = await cuentaAbierta(db)
+    Object.assign(db.ordenes()[0], { paymentStatus: 'PARTIAL', paidAmount: 0 })
+    prismaMock.payment.groupBy.mockResolvedValue([
+      { type: 'REGULAR', _sum: { amount: 20, tipAmount: 0 } },
+      { type: 'REFUND', _sum: { amount: -20, tipAmount: 0, reopenedAmount: 20, reopenedTipAmount: 0 } },
+    ] as never)
+
+    const cola = { enLaCola: true, horaDelToque: new Date() }
+    await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, cola)
+    expect(cuenta.filas()).toHaveLength(1)
+    const conLimite = prismaMock.$executeRaw.mock.calls.filter(([sql]: any[]) =>
+      (Array.isArray(sql) ? sql.join('?') : String(sql)).includes('statement_timeout'),
+    )
+    expect(conLimite).toHaveLength(0)
+  })
+
   it('🔴 D1: con la terminal cobrando, un descuento NUEVO no entra (409 con el cobro que lo impide)', async () => {
     const db = baseEnMemoria()
     contar(db)

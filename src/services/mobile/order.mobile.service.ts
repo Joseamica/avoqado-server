@@ -3745,10 +3745,8 @@ export async function applyOrderDiscountInTransaction(
   }
 
   // D1 (Codex r3 #1, r4 #1): el abono se mide por los cobros registrados (`tieneAbonoEnTx`); con todo el abono devuelto vuelve a aceptar.
-  // Codex r5 #3: el «ya está» de D5 se pregunta con PARTIAL aunque el abono ya se haya devuelto (como en develop): un descuento que se
-  // desactivó después sigue rebajando la cuenta y su reenvío sale hecho, no rechazado por inactivo.
   const conAbono = await tieneAbonoEnTx(tx, venueId, order)
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL' || conAbono) {
+  if (order.paymentStatus === 'PAID' || conAbono) {
     // hz:6d7988af:D5 (founder, 7-dic, «B»): en la COLA, el reenvío de un descuento del catálogo que ya rebaja esta cuenta (la TPV lo
     // aplicó en línea, se perdió la respuesta y luego entró un abono) es «ya está», no «ya pagada»: la cola lo contesta hecho (D3). Se
     // decide aquí, bajo el mismo candado y en esta transacción, sin consulta aparte. En línea y para lo que no está, como siempre.
@@ -3762,8 +3760,10 @@ export async function applyOrderDiscountInTransaction(
   // Encargo 7133e3 (hz:0555ee15:D2): el descuento MANUAL de la caja, % o fijo, como el de MOSTRADOR. Va AQUÍ, con el candado y las
   // guardas de arriba (importada, de tarjetas, pagada o con abono), y escribe su fila igual que el del catálogo (histórico, reparto,
   // recálculo). No es una cortesía (`COMP` no entra: tiene su botón y su permiso) ni suma usos del catálogo (no tiene `discountId`).
-  if (manualPreparado) {
-    const { manual, value, name, firma } = manualPreparado
+  // `manualPreparado` existe justo cuando `discountId` es el manual (si no, regresó arriba); la condición por tipo deja a TypeScript saber
+  // que, después de este bloque, sólo queda el descuento del catálogo.
+  if (typeof discountId !== 'string') {
+    const { manual, value, name, firma } = manualPreparado!
     // D1 (Codex r3 #3, r4 #3): con un cobro de tarjeta en curso en la terminal, ningún descuento nuevo (como el canje de puntos, D39).
     // Va DESPUÉS de reconocer el envío ya hecho (su llave, arriba): un reenvío de lo que ya quedó sale hecho aunque la terminal cobre.
     await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId })
@@ -3817,6 +3817,28 @@ export async function applyOrderDiscountInTransaction(
 
   const discount = await tx.discount.findFirst({ where: { id: discountId, venueId } })
   if (!discount) throw new NotFoundError('Descuento no encontrado')
+  // «Ya está»: lo que ya rebaja esta cuenta no se vuelve a escribir (D3). Sin límite de tiempo (corre en el camino que sí escribe).
+  const rechazarSiYaAplicado = async (id: string) => {
+    const dup = await tx.orderDiscount.findFirst({ where: { orderId, discountId: id } })
+    // Tarjeta na24531d (Codex r6 #1, r7 #2): la fila marcada de un cobro de vales V7 es sólo reporte y no cuenta como «ya aplicado» (p. ej.
+    // el dueño cambió el alcance del descuento después de cobrar el vale). Si la primera que aparece es marcada, se cuenta exacto, bajo el
+    // candado de la cuenta: hay otra que sí cuenta si las del descuento son más que las marcadas.
+    const yaAplicado =
+      dup != null &&
+      (!esFilaDeValeV7(dup.reparto) ||
+        (await tx.orderDiscount.count({ where: { orderId, discountId: id } })) >
+          (await tx.orderDiscount.count({ where: { orderId, discountId: id, reparto: { path: ['deValeV7'], equals: true } } })))
+    if (yaAplicado) {
+      // hz:6d7988af:D3: con su código, la cola contesta ACKED el reenvío de lo que ya entró (en línea sigue el 400). Codex r1 #2: sólo si la
+      // fila de verdad rebaja; una de $0 (el recálculo la dejó sin nada que descontar) no cumple lo que pedía el toque: sigue el rechazo de
+      // siempre, sin código. Contado igual que arriba (la fila marcada de vales V7 no cuenta).
+      const rebaja = await descuentoYaRebaja(tx, orderId, id)
+      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', rebaja ? DESCUENTO_YA_APLICADO : undefined)
+    }
+  }
+  // D1 (Codex r5 #3, r6 #5): en la COLA, «ya está» se pregunta ANTES de validar el catálogo: un descuento que el dueño desactivó después
+  // sigue rebajando la cuenta y su reenvío sale hecho, no «inactivo». En línea, el orden de siempre (más abajo).
+  if (opciones.enLaCola) await rechazarSiYaAplicado(discountId)
   // D17 (hz:a3cf9914:D17): lo que la mesa dio sin red se mide a la hora del toque; vencer mientras subía ya no lo rechaza.
   // D17 + Codex r2 #2: de la cola entra si estaba vigente al TOCARLO o si lo está ahora (lo que hoy entra sigue entrando). Si no estaba
   // vigente al tocarlo (empezó después o ya había vencido), se mide todo a la hora de proceso, como siempre.
@@ -3834,22 +3856,7 @@ export async function applyOrderDiscountInTransaction(
   // de siempre: primero el alcance.
   const fueraDeAlcance = discount.scope !== 'ORDER'
   if (fueraDeAlcance && !opciones.enLaCola) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
-  const dup = await tx.orderDiscount.findFirst({ where: { orderId, discountId } })
-  // Tarjeta na24531d (Codex r6 #1, r7 #2): la fila marcada de un cobro de vales V7 es sólo reporte y no cuenta como «ya aplicado» (p. ej.
-  // el dueño cambió el alcance del descuento después de cobrar el vale). Si la primera que aparece es marcada, se cuenta exacto, bajo el
-  // candado de la cuenta: hay otra que sí cuenta si las del descuento son más que las marcadas.
-  const yaAplicado =
-    dup != null &&
-    (!esFilaDeValeV7(dup.reparto) ||
-      (await tx.orderDiscount.count({ where: { orderId, discountId } })) >
-        (await tx.orderDiscount.count({ where: { orderId, discountId, reparto: { path: ['deValeV7'], equals: true } } })))
-  if (yaAplicado) {
-    // hz:6d7988af:D3: con su código, la cola contesta ACKED el reenvío de lo que ya entró (en línea sigue el 400). Codex r1 #2: sólo si la
-    // fila de verdad rebaja; una de $0 (el recálculo la dejó sin nada que descontar) no cumple lo que pedía el toque: sigue el rechazo de
-    // siempre, sin código. Contado igual que arriba (la fila marcada de vales V7 no cuenta).
-    const rebaja = await descuentoYaRebaja(tx, orderId, discountId)
-    throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', rebaja ? DESCUENTO_YA_APLICADO : undefined)
-  }
+  if (!opciones.enLaCola) await rechazarSiYaAplicado(discountId)
   if (fueraDeAlcance) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
   // D1 (Codex r3 #3, r4 #3): el cerco de la terminal, DESPUÉS de reconocer lo que ya está (el «ya aplicado» de arriba sale hecho en la
   // cola aunque la terminal cobre esa cuenta).
