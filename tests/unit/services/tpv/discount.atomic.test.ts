@@ -886,6 +886,48 @@ describe('B2c R8 — el motor, al APLICAR un %, deja fuera lo ya regalado (y nad
     expect(tx.orderDiscount.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ amount: 10 }) }))
   })
 
+  it('🔴 D1 (hz:6d7988af) antes/después: tampoco cuenta la pieza que regaló un premio de sellos ($100 regalados + $100 ⇒ $10; hoy $20)', async () => {
+    const item = (id: string, productId: string) => ({
+      id,
+      productId,
+      product: { id: productId, categoryId: 'c1', taxRate: 0.16 },
+      quantity: 1,
+      unitPrice: 100,
+      total: 100,
+      discountAmount: 0,
+      isCortesia: false,
+      taxAmount: 0,
+      orderPromotionId: null,
+      modifiers: [],
+    })
+    const premio = {
+      id: 'premio',
+      discountId: null,
+      type: 'FIXED_AMOUNT',
+      value: 100,
+      amount: 100,
+      isAutomatic: false,
+      appliedToItemIds: [],
+      createdAt: new Date(1),
+      reparto: { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: false, regalo: true, renglones: { platillo: 10000 } },
+    }
+    tx.order.findUnique.mockResolvedValue({
+      ...order(),
+      subtotal: 200,
+      discountAmount: 100,
+      taxAmount: 0,
+      orderDiscounts: [premio],
+      items: [item('platillo', 'p1'), item('otro', 'p2')],
+    })
+    tx.orderItem.findMany.mockResolvedValue([
+      { id: 'platillo', total: 100, discountAmount: 0, orderPromotionId: null, isCortesia: false, taxAmount: 0 },
+      { id: 'otro', total: 100, discountAmount: 0, orderPromotionId: null, isCortesia: false, taxAmount: 0 },
+    ])
+    tx.orderDiscount.findMany.mockResolvedValue([premio])
+    await tpv.applyPredefinedDiscount('venue', 'order', 'discount', 'staff')
+    expect(tx.orderDiscount.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ amount: 10 }) }))
+  })
+
   const conCortesiaDeCien = () => ({
     ...order(),
     subtotal: 150,
