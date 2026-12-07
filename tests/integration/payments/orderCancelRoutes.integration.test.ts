@@ -711,7 +711,8 @@ describe('Fusión de cuentas (mergeOrders)', () => {
     expect(referrals).toHaveBeenCalledTimes(1)
     expect((logAction as jest.Mock).mock.calls).toHaveLength(auditCalls)
     expect((socketManager.getBroadcastingService as jest.Mock).mock.calls).toHaveLength(publicationCalls)
-    expect(broadcast).toHaveBeenCalledTimes(1)
+    // La fusión rechazada no publica nada más: siguen los dos avisos de la fusión ganadora (D2: destino + origen).
+    expect(broadcast).toHaveBeenCalledTimes(2)
   })
 })
 
