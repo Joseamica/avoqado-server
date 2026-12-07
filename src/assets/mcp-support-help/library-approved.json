@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-07T15:08:48.162Z",
-  "approvedHash": "67dff5dd484d484862bc42aa4bff8f0781d3a442c21fa70da79979eac2df7738",
+  "approvedAt": "2026-12-07T21:52:02.223Z",
+  "approvedHash": "18160a17927078bc9561116182d89d65959e8682a62ae888b24742a763d7fbc8",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "9240edfae652dc3281cd379dd172bc39654d4fcac8d975b114e7be4ea123ec6e",
+      "sha256": "11c3dccd5a8b78fe85395cf3180118b8254761058c880bfafb322f1401157d73",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -274,7 +274,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "5dba6a0b538a3b85460ed69712f0f1bc439e688dbcd5edf0130ae28c8cf83f46",
+      "sha256": "7f742e6f76ea75a920922c6edc99204792fd1c0938ecd7aaa4ff1e737cc1e2dc",
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
@@ -1514,7 +1514,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "d0a30c4e8f8059ed3f459467436194163132939f50246026cf6e6380dc8bbcf6",
+      "sha256": "3a90b117d092a311b112f5e8359a3b7a4959bc97f17f5651b887954157ee9314",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1676,7 +1676,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "cef73e929ad73a98a2ac9d364ad27be9468cbee08b8f7ad70e1dcf6f404b77a6",
+      "sha256": "55c8ded88c15dd5fe7b4c238bde51d57db0f2867394e47bda6d913abb461d6cb",
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {

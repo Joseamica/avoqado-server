@@ -31,6 +31,7 @@ import {
   nuevoRepartoDirigido,
   porcentajeEnCentavos,
   reduccionDeImpuestoCobrado,
+  regaladoPorRenglon,
   type AlcanceDeDescuento,
   type Ambito,
 } from '../shared/repartoDescuento'
@@ -47,6 +48,7 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { MOTIVO_BENEFICIO_REGRESADO } from '../online-ordering/cortesiaDeFolio'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
 import { devolverUsoDelDescuentoEnTx } from '../shared/usoDelDescuento'
+import { cobroDeTerminalEnCurso, rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx, tieneAbonoEnTx } from '../shared/cuentaConAbono'
 
 // ==========================================
 // TYPES & INTERFACES
@@ -80,6 +82,8 @@ interface OrderItemContext {
   taxAmount?: number
   /** R8: ya regalado (`estaRegalado`). Sólo la base de un % lo deja fuera; lo demás lo sigue viendo. Ausente = no. */
   regalado?: boolean
+  /** D1 (hz:6d7988af): lo ya regalado del renglón en pesos (R8 entero, o la pieza de un premio de sellos). Ausente = según `regalado`. */
+  regaladoPesos?: number
   modifiers: Array<{
     id: string
     modifierGroupId: string
@@ -445,7 +449,7 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
       items: elegibles,
       subtotal: elegibles.reduce((sum, i) => sum + i.total, 0),
       // R8: lo regalado que queda en esa base sin promociones.
-      subtotalRegalado: elegibles.filter(i => i.regalado).reduce((sum, i) => sum + i.total, 0),
+      subtotalRegalado: elegibles.reduce((sum, i) => sum + pesosRegalados(i), 0),
     }
   }
 
@@ -547,11 +551,14 @@ function baseDelPorcentaje(
 ): number {
   if (discount.scope === 'ORDER' || discount.scope === 'CUSTOMER_GROUP') return Math.max(0, base.amount - (context.subtotalRegalado ?? 0))
   if (discount.scope === 'ITEM' || discount.scope === 'CATEGORY') {
-    const regalado = context.items.filter(i => i.regalado && base.itemIds.includes(i.id)).reduce((s, i) => s + i.total, 0)
+    const regalado = context.items.filter(i => base.itemIds.includes(i.id)).reduce((s, i) => s + pesosRegalados(i), 0)
     return Math.max(0, base.amount - regalado)
   }
   return base.amount
 }
+
+/** R8 + D1: lo ya regalado de un renglón, en pesos (un contexto armado a mano sólo trae la marca `regalado`). */
+const pesosRegalados = (i: OrderItemContext): number => i.regaladoPesos ?? (i.regalado ? i.total : 0)
 
 /**
  * D16: VISTA PREVIA del impuesto que bajaría el descuento, con partes provisionales (no conoce las demás filas de la orden).
@@ -832,12 +839,15 @@ async function evaluateOrderDiscounts(
   // Note: productId and product can be null if the product was deleted (Toast/Square pattern)
   // R8 (founder, 2-oct; acotado por Codex r3 V6): se MARCA lo ya regalado, no se quita. Sólo la base de un % lo deja fuera
   // (`baseDelPorcentaje`); la elegibilidad, el mínimo de compra, el fijo, la cortesía y el 2×1 lo siguen viendo como hoy.
+  // D1 (hz:6d7988af): la pieza que regaló un premio de sellos también está regalada (su fila no marca el renglón), con la MISMA regla
+  // que el recálculo (`regaladoPorRenglon`): el premio va antes que los %.
+  const regalado = regaladoPorRenglon(order.items, order.orderDiscounts)
   const context: OrderContext = {
     orderId: order.id,
     venueId: order.venueId,
     customerId: order.customerId ?? undefined,
     subtotal: Number(order.subtotal),
-    subtotalRegalado: order.items.filter(item => estaRegalado(item)).reduce((s, item) => s + Number(item.total), 0),
+    subtotalRegalado: order.items.reduce((s, item) => s + (regalado.get(item.id) ?? 0), 0) / 100,
     // D16 (spec §4.8): el contrato y el impuesto de la cabecera y de cada renglón (el `include` ya los trae).
     contratoDePrecio: order.contratoDePrecio ?? null,
     taxAmount: Number(order.taxAmount ?? 0),
@@ -855,6 +865,7 @@ async function evaluateOrderDiscounts(
         orderPromotionId: item.orderPromotionId ?? null,
         taxAmount: Number(item.taxAmount ?? 0),
         regalado: estaRegalado(item),
+        regaladoPesos: (regalado.get(item.id) ?? 0) / 100,
         modifiers: item.modifiers
           .filter(m => m.modifier) // Skip modifiers that were deleted
           .map(m => ({
@@ -990,6 +1001,8 @@ export async function applyDiscountToOrder(
           : null
         if (!order) return orderNotFound(venueId)
         if (order.paymentStatus === 'PAID') throw new BadRequestError(CUENTA_PAGADA_SIN_DESCUENTOS)
+        await rechazarSiTieneAbonoEnTx(tx, order.venueId, order) // D1
+        await rechazarSiHayCobroEnLaTerminal(tx, { venueId: order.venueId, orderId }) // D1 · Codex r3 #3
 
         const picked = typeof discount === 'string'
         const discountId = picked ? discount : discount.discountId
@@ -1443,6 +1456,10 @@ export async function aplicarDescuentosDelMotorEnTx(
   const order = await tx.order.findUnique({ where: { id: orderId, venueId }, include: ORDER_EVALUATION_INCLUDE })
   if (!order) throw new NotFoundError('Order not found')
   if (order.paymentStatus === 'PAID') throw new BadRequestError(CUENTA_PAGADA_SIN_DESCUENTOS)
+  // D1: con un abono no se pone nada nuevo, y lo automático no truena (nadie lo pidió a mano).
+  if (await tieneAbonoEnTx(tx, order.venueId, order)) return { applied, audits }
+  // D1 (Codex r3 #3): con un cobro de tarjeta en curso en la terminal, lo automático tampoco pone nada (espera a que termine).
+  if (await cobroDeTerminalEnCurso(tx, { venueId, orderId })) return { applied, audits }
   // R11 (Codex r5): lo automático no truena sobre una importada de SoftRestaurant, pero tampoco la rearma (su cabecera manda y
   // sus renglones traen el IVA dentro): el resultado vacío, antes de evaluar.
   // Rappi 2b (T10): tampoco un pedido de plataforma.
@@ -1524,6 +1541,8 @@ export async function applyManualDiscount(
     rechazarSiEsImportada(order)
     await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'descuentos')
     if (order.paymentStatus === 'PAID') throw new BadRequestError(CUENTA_PAGADA_SIN_DESCUENTOS)
+    await rechazarSiTieneAbonoEnTx(tx, order.venueId, order) // D1
+    await rechazarSiHayCobroEnLaTerminal(tx, { venueId: order.venueId, orderId }) // D1 · Codex r3 #3
 
     // 🔴 MONEY: cada descuento se calcula contra lo que QUEDA por descontar, nunca contra el
     // subtotal completo. Aplicar 100% dos veces descontaba 200% del subtotal y dejaba `total`

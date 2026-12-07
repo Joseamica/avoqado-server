@@ -6,6 +6,7 @@ import {
   executeHttpOperation,
   manifestSchema,
   type HttpManifest,
+  type HttpOperation,
 } from '@/services/mobile/http-operation.mobile.service'
 import { sendHttpOperationReply } from './http-operation.mobile.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -42,32 +43,33 @@ export const applyServiceCharge = async (req: Request, res: Response, next: Next
       const data = await serviceChargeService.applyServiceCharge(venueId, orderId, serviceChargeId, staffId)
       return res.json({ success: true, data })
     }
-    if (!staffId) throw new UnauthorizedError('Autenticación requerida')
-    const parsed = manifestSchema.safeParse({ action: 'applyServiceCharge', refs: { orderId, serviceChargeId }, payload: {} })
-    if (!parsed.success || parsed.data.action !== 'applyServiceCharge')
-      throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
-    const manifest = parsed.data
-    const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-      const r = await serviceChargeService.applyServiceChargeInTransaction(tx, venueId, orderId, manifest.refs.serviceChargeId, staffId)
-      const auditData = { serviceChargeId: manifest.refs.serviceChargeId, name: r.charge.name, amount: r.amount }
-      return {
-        audit: auditData,
-        response: { status: 200, body: { success: true, data: r.totals } },
-        affectedRefs: [
-          { kind: 'Order', id: orderId },
-          { kind: 'OrderServiceCharge', id: r.row.id },
-        ],
-      }
-    })
-    const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
-      avisarQueCambioLaCuenta(venueId, orderId)
-      void logAction({ action: 'ORDER_SERVICE_CHARGE_APPLIED', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
-    }
-    return sendHttpOperationReply(res, operation, reply)
+    return await aplicarCargoConLlave(res, { venueId, orderId, serviceChargeId, staffId, operation })
   } catch (error) {
     next(error)
   }
+}
+
+/**
+ * El cargo con la llave del toque (`httpOperation`): el recibo de esa llave decide una sola vez y la respuesta sale de él (un reenvío
+ * del mismo POST recibe lo de la primera vez). Si el POST falla por red, la app encola el intent con el id de esa llave y la cola pasa
+ * por el MISMO recibo (hz:6d7988af:D4, `aplicarCargoConRecibo`). Lo usan la ruta del POS y la de la TPV.
+ */
+export async function aplicarCargoConLlave(
+  res: Response,
+  p: { venueId: string; orderId: string; serviceChargeId: unknown; staffId: string | undefined; operation: HttpOperation },
+): Promise<Response> {
+  const { venueId, orderId, staffId, operation } = p
+  if (!staffId) throw new UnauthorizedError('Autenticación requerida')
+  const parsed = manifestSchema.safeParse({
+    action: 'applyServiceCharge',
+    refs: { orderId, serviceChargeId: p.serviceChargeId },
+    payload: {},
+  })
+  if (!parsed.success || parsed.data.action !== 'applyServiceCharge')
+    throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
+  const { serviceChargeId } = parsed.data.refs
+  const reply = await serviceChargeService.aplicarCargoConRecibo({ venueId, orderId, serviceChargeId, staffId, operation })
+  return sendHttpOperationReply(res, operation, reply)
 }
 
 /**

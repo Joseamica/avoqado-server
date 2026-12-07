@@ -22,6 +22,7 @@ jest.mock('@/services/mobile/avisoDeVentaSinRed', () => ({
 import { Prisma } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { applyOrderDiscount, createOrderWithItems } from '@/services/mobile/order.mobile.service'
+import { nuevoRepartoDeCuenta, nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
 import { prismaMock } from '../../../__helpers__/setup'
 
 type Fila = Record<string, any>
@@ -168,6 +169,26 @@ function baseEnMemoria() {
     const i = constancias.findIndex(c => c.id === where.id)
     return constancias.splice(i, 1)[0]
   })
+  // D1 (dirección A, Codex r2 #4): la cortesía se decide DESPUÉS del recálculo real y el 403 deshace la transacción entera. El doble
+  // global no deshace nada: aquí la transacción se deshace como en Postgres (lo escrito antes del error se pierde).
+  prismaMock.$transaction.mockImplementation(async (callback: any) => {
+    const foto = {
+      ordenes: [...ordenes.entries()].map(([k, v]) => [k, { ...v }] as const),
+      renglones: renglones.map(r => ({ ...r })),
+      descuentos: descuentos.map(d => ({ ...d })),
+      constancias: constancias.map(c => ({ ...c })),
+    }
+    try {
+      return await callback(prismaMock)
+    } catch (error) {
+      ordenes.clear()
+      for (const [k, v] of foto.ordenes) ordenes.set(k, v)
+      renglones.splice(0, renglones.length, ...foto.renglones)
+      descuentos.splice(0, descuentos.length, ...foto.descuentos)
+      constancias.splice(0, constancias.length, ...foto.constancias)
+      throw error
+    }
+  })
   return { descuentos, constancias, ordenes: () => [...ordenes.values()] }
 }
 
@@ -188,6 +209,12 @@ const manual = (extra: Partial<{ type: 'PERCENTAGE' | 'FIXED_AMOUNT'; value: num
   name: '',
   llave: LLAVE,
   ...extra,
+})
+
+// D1 (Codex r4 #1): «¿tiene abono?» lee los cobros registrados de la cuenta; sin cobros salvo que la prueba diga otra cosa.
+beforeEach(() => {
+  prismaMock.payment.groupBy.mockResolvedValue([] as never)
+  prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue(null)
 })
 
 describe('7133e3 · «Descuento manual» en la cuenta de MESAS', () => {
@@ -297,11 +324,72 @@ describe('7133e3 · «Descuento manual» en la cuenta de MESAS', () => {
   it('una cuenta ya pagada (o con abono) no se descuenta, igual que con el del catálogo', async () => {
     const db = baseEnMemoria()
     const cuenta = await cuentaAbierta(db)
-    db.ordenes()[0].paymentStatus = 'PARTIAL'
+    Object.assign(db.ordenes()[0], { paymentStatus: 'PARTIAL', paidAmount: 20 })
+    prismaMock.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 20, tipAmount: 0 } }] as never)
     await expect(applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')).rejects.toMatchObject({
-      message: 'No se puede descontar una orden ya pagada',
+      message: 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+      code: 'CUENTA_CON_ABONO',
     })
     expect(cuenta.filas()).toEqual([])
+  })
+
+  // D1 (Codex r3 #1): devolver TODO el abono deja la cuenta en PARTIAL con $0 pagados: ya no hay abono y el descuento entra.
+  it('🔴 D1: con el abono devuelto completo ($0 pagados) el manual sí entra', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    Object.assign(db.ordenes()[0], { paymentStatus: 'PARTIAL', paidAmount: 0 })
+    await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')
+    expect(cuenta.filas()).toHaveLength(1)
+  })
+
+  // D1 (Codex r3 #6): el manual QUEDÓ, se perdió la respuesta y luego entró un abono: el reenvío con la misma llave (cola o
+  // reintento) es «ya está», con la fila de la primera vez, no «primero devuelve el pago».
+  it('🔴 D1: el reenvío del mismo manual tras un abono contesta la fila ya hecha, sin escribir otra', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    const primera = await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')
+    Object.assign(db.ordenes()[0], { paymentStatus: 'PARTIAL', paidAmount: 20 })
+    prismaMock.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 20, tipAmount: 0 } }] as never)
+    const segunda = await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1', false, undefined, {}, { enLaCola: true })
+    expect(segunda.orderDiscountId).toBe(primera.orderDiscountId)
+    expect(cuenta.filas()).toHaveLength(1)
+  })
+
+  it('regresión D1: un manual NUEVO (otra llave) sobre la cuenta con abono sigue rechazado', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')
+    Object.assign(db.ordenes()[0], { paymentStatus: 'PARTIAL', paidAmount: 20 })
+    prismaMock.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 20, tipAmount: 0 } }] as never)
+    await expect(
+      applyOrderDiscount(VENUE, cuenta.id, manual({ llave: OTRA_LLAVE, value: 5 }), 'sesion-1', false, undefined, {}, { enLaCola: true }),
+    ).rejects.toMatchObject({ code: 'CUENTA_CON_ABONO' })
+    expect(cuenta.filas()).toHaveLength(1)
+  })
+
+  // D1 (Codex r4 #1): la cabecera puede ir atrás (vales V7, cuentas viejas en PENDING con pagos): cuentan los cobros registrados.
+  it('🔴 D1: una cuenta con la cabecera en PENDING y $0 pero con un cobro registrado no acepta el manual', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    prismaMock.payment.groupBy.mockResolvedValue([
+      { type: 'REGULAR', _sum: { amount: 20, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
+    ] as never)
+    await expect(applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')).rejects.toMatchObject({ code: 'CUENTA_CON_ABONO' })
+    expect(cuenta.filas()).toEqual([])
+  })
+
+  // D1 (Codex r4 #3): el reenvío del manual que ya quedó sale hecho aunque la terminal esté cobrando; uno nuevo espera.
+  it('🔴 D1: con la terminal cobrando, el reenvío del mismo manual contesta la fila hecha; uno nuevo recibe el 409', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    const primera = await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue({ requestId: 'req-1' } as never)
+    const segunda = await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1', false, undefined, {}, { enLaCola: true })
+    expect(segunda.orderDiscountId).toBe(primera.orderDiscountId)
+    await expect(applyOrderDiscount(VENUE, cuenta.id, manual({ llave: OTRA_LLAVE, value: 5 }), 'sesion-1')).rejects.toMatchObject({
+      code: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
+    })
+    expect(cuenta.filas()).toHaveLength(1)
   })
 
   it('regresión: el del catálogo sigue igual junto al manual (cada uno con su fila)', async () => {
@@ -363,5 +451,108 @@ describe('7133e3 · Codex r2 #1: el permiso se decide con el importe que SE GUAR
     const r = await applyOrderDiscount(VENUE, cuenta.id, manual({ value: 12.345 }), 'sesion-1')
     expect(cuenta.filas()[0]).toMatchObject({ value: 12.35 })
     expect(r.amount).toBe(12.35)
+  })
+})
+
+/**
+ * D1 (hz:6d7988af, Codex r1 #3 y #5): una cuenta de $200 (dos renglones de $100) con un premio de sellos que regala uno. El % se
+ * re-deriva sin la pieza regalada: el permiso de cortesía y lo que contesta la ruta se deciden con ESE importe, no con el provisional.
+ */
+describe('D1 · % de MESAS con un premio de sellos en la cuenta', () => {
+  async function conPremio(db: ReturnType<typeof baseEnMemoria>) {
+    const items = [
+      { name: 'Platillo', quantity: 1, unitPrice: 10000 },
+      { name: 'Otro', quantity: 1, unitPrice: 10000 },
+    ]
+    const creada = await createOrderWithItems(VENUE, venta({ items }))
+    const orden = db.ordenes().find(o => o.id === creada.id)!
+    const premiado = (await prismaMock.orderItem.findMany({ where: { orderId: creada.id } } as any))[0] as Fila
+    db.descuentos.push({
+      id: 'od-premio',
+      orderId: creada.id,
+      discountId: null,
+      type: 'FIXED_AMOUNT',
+      value: 100,
+      amount: 100,
+      appliedToItemIds: [],
+      createdAt: new Date('2026-12-06T10:00:00.000Z'),
+      reparto: nuevoRepartoDirigido(100, { [premiado.id]: 10000 }, { espejo: false, regalo: true }),
+    })
+    Object.assign(orden, { discountAmount: 100, total: 100 })
+    // Como Postgres: lo que contesta `create` es una copia, no la fila viva que el recálculo actualiza después.
+    const crear = prismaMock.orderDiscount.create.getMockImplementation()!
+    prismaMock.orderDiscount.create.mockImplementation((async (a: any) => ({ ...(await (crear as any)(a)) })) as never)
+    return { id: creada.id, filas: () => db.descuentos.filter(d => d.orderId === creada.id) }
+  }
+
+  it('Codex r1 #3: un 50 % manual queda en $50 (la mitad de lo que se cobra): no pide el PIN de cortesía', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await conPremio(db)
+    const r = await applyOrderDiscount(VENUE, cuenta.id, manual({ value: 50 }), 'sesion-1')
+    expect(r).toMatchObject({ amount: 50, total: 50 })
+    expect(cuenta.filas().find(f => f.isManual)).toMatchObject({ amount: 50 })
+    expect(cuenta.filas().find(f => f.isManual)?.authorizedById ?? null).toBeNull()
+  })
+
+  it('control — un 100 % manual sí deja la cuenta en $0: sin permiso, 403 y nada se escribe', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await conPremio(db)
+    await expect(applyOrderDiscount(VENUE, cuenta.id, manual({ value: 100 }), 'sesion-1')).rejects.toMatchObject({
+      code: 'PERMISSION_DENIED',
+    })
+    expect(cuenta.filas().map(f => f.id)).toEqual(['od-premio'])
+  })
+
+  it('🔴 Codex r2 #4 (dirección A): si el recálculo SUBE otro % y la cuenta queda en $0, es cortesía: sin permiso, 403 y nada se escribe', async () => {
+    const db = baseEnMemoria()
+    const items = [
+      { name: 'Platillo', quantity: 1, unitPrice: 10000 },
+      { name: 'Otro', quantity: 1, unitPrice: 10000 },
+    ]
+    const creada = await createOrderWithItems(VENUE, venta({ items }))
+    const orden = db.ordenes().find(o => o.id === creada.id)!
+    // Un fijo de $100 y un 10 % guardado en $10 (se dio sobre lo que quedaba, como el cupón de la TPV): el recálculo lo sube a $20.
+    db.descuentos.push(
+      {
+        id: 'od-fijo',
+        orderId: creada.id,
+        discountId: null,
+        type: 'FIXED_AMOUNT',
+        value: 100,
+        amount: 100,
+        appliedToItemIds: [],
+        createdAt: new Date('2026-12-06T10:00:00.000Z'),
+        reparto: nuevoRepartoDeCuenta({ conPromociones: true }),
+      },
+      {
+        id: 'od-cupon',
+        orderId: creada.id,
+        discountId: null,
+        type: 'PERCENTAGE',
+        value: 10,
+        amount: 10,
+        appliedToItemIds: [],
+        createdAt: new Date('2026-12-06T10:01:00.000Z'),
+        reparto: nuevoRepartoDeCuenta({ conPromociones: true }),
+      },
+    )
+    Object.assign(orden, { discountAmount: 110, total: 90 })
+    // 40 % = $80 de los $90 que quedan: antes de escribir «no regala»; tras el recálculo real, $100 + $20 + $80 = $200: la cuenta en $0.
+    await expect(applyOrderDiscount(VENUE, creada.id, manual({ value: 40 }), 'sesion-1')).rejects.toMatchObject({
+      code: 'PERMISSION_DENIED',
+    })
+    expect(db.descuentos.filter(d => d.orderId === creada.id).map(d => [d.id, Number(d.amount)])).toEqual([
+      ['od-fijo', 100],
+      ['od-cupon', 10],
+    ])
+    expect(Number(db.ordenes().find(o => o.id === creada.id)!.total)).toBe(90)
+  })
+
+  it('Codex r1 #5: el 10 % del catálogo contesta $10 (el importe que quedó escrito), no los $20 provisionales', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await conPremio(db)
+    const r = await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1')
+    expect(r).toMatchObject({ amount: 10, total: 90 })
+    expect(cuenta.filas().find(f => f.discountId === LIBRE)).toMatchObject({ amount: 10 })
   })
 })

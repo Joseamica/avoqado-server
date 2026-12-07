@@ -54,6 +54,7 @@ function makeItem(overrides: Partial<any> = {}) {
     total: new Decimal(25),
     notes: null,
     rawMaterial: {
+      venueId: VENUE_ID,
       id: RM_ID,
       name: 'Harina',
       unit: 'GRAM',
@@ -184,11 +185,7 @@ describe('receiveAllItems — invariante FIFO (currentStock === Σ lotes ACTIVE)
 
   it('calcula expirationDate para insumos perecederos', async () => {
     const perishableItem = makeItem({
-      rawMaterial: {
-        ...makeItem().rawMaterial,
-        perishable: true,
-        shelfLifeDays: 7,
-      },
+      rawMaterial: { ...makeItem().rawMaterial, perishable: true, shelfLifeDays: 7 },
     })
     mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(makePo([perishableItem]))
     mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(perishableItem)

@@ -395,6 +395,7 @@ export async function getSupplierRecommendations(
         some: {
           rawMaterialId,
           active: true,
+          pricePerUnit: { gte: 0 }, // D41 · T0b (Codex t0b-r3 #2, r4 #1): una tarifa negativa guardada antes no se recomienda
         },
       },
     },
@@ -403,6 +404,7 @@ export async function getSupplierRecommendations(
         where: {
           rawMaterialId,
           active: true,
+          pricePerUnit: { gte: 0 },
         },
       },
     },

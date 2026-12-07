@@ -165,7 +165,23 @@ const writers = {
   applyPromotion: () => promotionService.applyPromotionToOrder(promoParams),
   removePromotion: () => promotionService.removePromotionFromOrder({ venueId: 'venue', orderId: 'order', orderPromotionId: 'op' }),
   redeemPoints: () => redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff'),
-  redeemStamp: () => stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff' }),
+  redeemStamp: () => (filasVivas(), stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff' })),
+}
+
+/**
+ * D1 (hz:6d7988af, dirección A): el canje mide cuánto BAJÓ la cuenta con el recálculo real y, si no bajó, se deshace. El doble genérico
+ * devuelve `[]` en cada `findMany` de filas (el recálculo nunca veía la del premio); aquí las filas que se crean en la tx entran al
+ * recálculo, como en Postgres.
+ */
+function filasVivas() {
+  const filas: any[] = []
+  tx.orderDiscount.findMany.mockImplementation(async () => filas.map(f => ({ ...f })))
+  tx.orderDiscount.create.mockImplementation(async ({ data }: any) => {
+    const fila = { id: data.id ?? 'od-new', createdAt: new Date(filas.length), appliedToItemIds: [], discountId: null, ...data }
+    filas.push({ ...fila, value: Number(data.value), amount: Number(data.amount) })
+    return fila
+  })
+  tx.orderDiscount.update.mockImplementation(async ({ where, data }: any) => Object.assign(filas.find(f => f.id === where.id) ?? {}, data))
 }
 type Writer = keyof typeof writers
 const ALL = Object.keys(writers) as Writer[]
@@ -181,7 +197,8 @@ const LOCKED_REMAINING: Record<Writer, number> = {
   applyPromotion: 123,
   removePromotion: 123,
   redeemPoints: 143,
-  redeemStamp: 143,
+  // D1 (dirección A): sus filas sí entran al recálculo (`filasVivas`): 150 − ($20 históricos + premio de $50) − 7.
+  redeemStamp: 73,
 }
 const PAID_MESSAGE: Record<Writer, string> = {
   applyDiscount: 'No se puede descontar una orden ya pagada',
@@ -237,6 +254,9 @@ beforeEach(() => {
     }),
     ...Object.fromEntries(MODELS.map(name => [name, model()])),
   }
+  // D1 (hz:bfdfe409:D1): «¿tiene abono?» lee los cobros registrados de la cuenta y el cerco de la terminal su solicitud; aquí ninguno.
+  tx.payment = { ...(tx.payment ?? model()), groupBy: jest.fn().mockResolvedValue([]) }
+  tx.terminalPaymentRequest = { ...(tx.terminalPaymentRequest ?? model()), findFirst: jest.fn().mockResolvedValue(null) }
   // Scope B's two snapshots contain only bounded topology, never economic fields.
   tx.order.findMany.mockResolvedValue([{ id: 'order', tableId: 't1', status: 'PENDING', paymentStatus: 'PENDING', createdAt: new Date(0) }])
   tx.table.findMany.mockResolvedValue([{ id: 't1', number: '1', status: 'OCCUPIED', currentOrderId: 'order' }])
@@ -754,6 +774,29 @@ describe('writer-specific fresh decisions', () => {
     expect(prismaMock.orderPromotion.findUnique).not.toHaveBeenCalled()
   })
 
+  // D1 (hz:bfdfe409:D1, Codex r6 #1): el canje de puntos decide el abono por los cobros registrados, como el saldo; no por la cabecera.
+  it('🔴 D1: redeemPoints no gasta puntos en una cuenta con la cabecera en PENDING pero con un cobro registrado', async () => {
+    tx.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } }])
+    tx.customer.findUniqueOrThrow.mockResolvedValue({ loyaltyPoints: 4500 })
+
+    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff')).rejects.toThrow(
+      'No se puede modificar una orden ya pagada',
+    )
+    expect(tx.customer.updateMany).not.toHaveBeenCalled()
+    expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 D1: redeemPoints sí entra con el abono devuelto completo (el reembolso reabrió la cuenta y sigue en PARTIAL)', async () => {
+    tx.order.findFirst.mockResolvedValue({ ...ORDER, paymentStatus: 'PARTIAL', paidAmount: 0 })
+    tx.payment.groupBy.mockResolvedValue([
+      { type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } },
+      { type: 'REFUND', _sum: { amount: -50, tipAmount: 0, reopenedAmount: 50, reopenedTipAmount: 0 } },
+    ])
+    tx.customer.findUniqueOrThrow.mockResolvedValue({ loyaltyPoints: 4500 })
+
+    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff')).resolves.toMatchObject({ pointsRedeemed: 1000 })
+  })
+
   it('redeemPoints caps from the locked base and burns with the customer CAS after the Order lock', async () => {
     tx.order.findFirst.mockResolvedValue({ ...ORDER, subtotal: 25, discountAmount: 20 })
     tx.customer.findUniqueOrThrow.mockResolvedValue({ loyaltyPoints: 4500 })
@@ -800,6 +843,7 @@ describe('writer-specific fresh decisions', () => {
 
   it('redeemStamp FREE_PRODUCT gives one piece of the LOCKED line that gives the customer the most (P11) and burns after the Order lock', async () => {
     tx.stampReward.findFirst.mockResolvedValue({ ...REWARD, rewardType: 'FREE_PRODUCT', rewardValue: null })
+    filasVivas()
 
     const result = await stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff' })
 
@@ -865,6 +909,7 @@ describe('writer-specific fresh decisions', () => {
   })
   it('redeemStamp FREE_PRODUCT: la fila va DIRIGIDA al renglón premiado', async () => {
     cuentaSana()
+    filasVivas()
     tx.stampReward.findFirst.mockResolvedValue({ ...REWARD, rewardType: 'FREE_PRODUCT', rewardValue: null })
     await stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff' })
     expect(tx.orderDiscount.create.mock.calls[0][0].data.reparto).toEqual({
@@ -872,6 +917,7 @@ describe('writer-specific fresh decisions', () => {
       alcance: 'DIRIGIDO',
       conPromociones: null,
       espejo: false,
+      regalo: true,
       renglones: { i1: 10000 },
     })
   })
