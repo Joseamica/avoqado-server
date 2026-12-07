@@ -24,14 +24,15 @@ export const TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO =
 export const esUnidadDeTemperatura = (unit: Unit | string | null | undefined): boolean =>
   !!unit && UNIT_METADATA[unit as Unit]?.type === UnitType.TEMPERATURE
 
-/** El motivo por el que un renglón no se puede guardar, o null si se puede. */
+/**
+ * El motivo por el que el precio o la cantidad de un renglón no se pueden guardar, o null si se pueden. Se aplica a los valores
+ * TAL COMO LLEGAN, antes de convertirlos (Codex t0b-r4 #2: el controlador del móvil volvía «» un 0 antes de revisarlo).
+ */
 export function motivoDeRenglonDeCompraInvalido(item: {
-  unit?: Unit | string | null
   unitPrice?: number | string | Decimal | null
   quantity?: number | string | Decimal | null
   quantityOrdered?: number | string | Decimal | null
 }): string | null {
-  if (esUnidadDeTemperatura(item.unit)) return TEMPERATURA_NO_ES_CANTIDAD
   if (item.unitPrice != null) {
     const precio = comoDecimal(item.unitPrice)
     if (!precio) return PRECIO_INVALIDO
@@ -47,15 +48,30 @@ export function motivoDeRenglonDeCompraInvalido(item: {
   return null
 }
 
-/** Lee el valor igual que Prisma al guardarlo; null si Prisma no podría (texto mal formado, NaN, infinito). */
+/**
+ * Lee el valor como lo guarda Prisma; null si no se puede guardar (NaN, infinito, texto mal formado). Un texto vale sólo si
+ * Prisma y JavaScript leen el MISMO número: el móvil calcula el total con JavaScript y guarda la cantidad con Prisma, y «1_000»
+ * era 1000 para uno y NaN para el otro (Codex t0b-r4 #3).
+ */
 function comoDecimal(x: number | string | Decimal): Decimal | null {
   try {
     const d = new Decimal(x)
-    return d.isFinite() ? d : null
+    if (!d.isFinite()) return null
+    if (typeof x === 'string' && !(Number.isFinite(Number(x)) && new Decimal(Number(x)).eq(d))) return null
+    return d
   } catch {
     return null
   }
 }
+
+/**
+ * Un renglón en grados sólo si su insumo o producto está en esos MISMOS grados: así nunca hay conversión entre °C y °F y un
+ * renglón viejo se edita como antes (Codex t0b-r4 #4). Uno nuevo no nace en grados porque el insumo ya no puede (alta del insumo).
+ */
+export const motivoDeUnidadDelRenglon = (
+  unidadDelRenglon: Unit | string | null | undefined,
+  unidadDelArticulo: Unit | string | null | undefined,
+): string | null => (esUnidadDeTemperatura(unidadDelRenglon) && unidadDelRenglon !== unidadDelArticulo ? TEMPERATURA_NO_ES_CANTIDAD : null)
 
 /**
  * Lo único peligroso al RECIBIR: convertir entre °C y °F, que lleva desplazamiento (10 °C = 50 °F, 0 °C = 32 °F) y rompe

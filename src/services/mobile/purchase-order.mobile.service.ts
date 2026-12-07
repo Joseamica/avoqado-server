@@ -12,7 +12,7 @@ import { logAction, type LogActionParams } from '../dashboard/activity-log.servi
 import { applyItemReceiveStatusInTx } from '../dashboard/purchaseOrder.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { motivoDeRenglonDeCompraInvalido } from '../shared/renglonDeCompra'
+import { esUnidadDeTemperatura, motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../shared/renglonDeCompra'
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -153,6 +153,14 @@ export async function createPurchaseOrder(params: CreatePOParams) {
   for (const item of items) {
     const motivo = motivoDeRenglonDeCompraInvalido(item)
     if (motivo) throw new BadRequestError(motivo)
+    // En grados, sólo si el insumo ya está en esos mismos grados (sin conversión). Un insumo que se crea aquí nace en piezas.
+    if (esUnidadDeTemperatura(item.unit)) {
+      const insumo = item.rawMaterialId
+        ? await prisma.rawMaterial.findFirst({ where: { id: item.rawMaterialId, venueId }, select: { unit: true } })
+        : null
+      const motivoDeUnidad = motivoDeUnidadDelRenglon(item.unit, insumo?.unit)
+      if (motivoDeUnidad) throw new BadRequestError(motivoDeUnidad)
+    }
   }
 
   // Find or create supplier

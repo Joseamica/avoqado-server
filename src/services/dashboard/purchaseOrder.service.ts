@@ -30,7 +30,12 @@ import {
 } from './fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from './costRecalculationTrigger.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
-import { TEMPERATURA_NO_ES_CANTIDAD, convierteEntreTemperaturas, motivoDeRenglonDeCompraInvalido } from '../shared/renglonDeCompra'
+import {
+  TEMPERATURA_NO_ES_CANTIDAD,
+  convierteEntreTemperaturas,
+  motivoDeRenglonDeCompraInvalido,
+  motivoDeUnidadDelRenglon,
+} from '../shared/renglonDeCompra'
 import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
 import logger from '@/config/logger'
@@ -155,6 +160,7 @@ async function verificarRenglonesDelVenue(
     unit?: Unit | string
     unitPrice?: number | Decimal
     quantityOrdered?: number | Decimal
+    presentationName?: string
   }>,
 ): Promise<void> {
   // D41 · T0b: el chatbot crea por aquí sin pasar por el esquema del panel.
@@ -197,11 +203,17 @@ async function verificarRenglonesDelVenue(
   if (rawMaterialIds.length > 0) {
     const encontrados = await prisma.rawMaterial.findMany({
       where: { id: { in: rawMaterialIds }, venueId, deletedAt: null },
-      select: { id: true },
+      select: { id: true, unit: true },
     })
     const faltantes = rawMaterialIds.filter(id => !encontrados.some(e => e.id === id))
     if (faltantes.length > 0) {
       throw new AppError(`No se encontraron estos insumos en la sucursal: ${faltantes.join(', ')}`, 404)
+    }
+    // D41 · T0b: con presentación la unidad del renglón se vuelve la del insumo al guardar, así que no hay nada que comparar.
+    for (const item of items) {
+      if (!item.rawMaterialId || item.presentationName) continue
+      const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.rawMaterialId)?.unit)
+      if (motivo) throw new AppError(motivo, 400)
     }
   }
 
@@ -213,6 +225,11 @@ async function verificarRenglonesDelVenue(
     const faltantes = productIds.filter(id => !encontrados.some(e => e.id === id))
     if (faltantes.length > 0) {
       throw new AppError(`No se encontraron estos productos en la sucursal: ${faltantes.join(', ')}`, 404)
+    }
+    for (const item of items) {
+      if (!item.productId) continue
+      const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.productId)?.unit)
+      if (motivo) throw new AppError(motivo, 400)
     }
 
     // Se valida AQUÍ, al ordenar, y no al recibir: descubrir que un producto no

@@ -15,7 +15,6 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { WASTE_REASON_CODES } from '../../services/shared/wasteReasons'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../../services/inventory/decimalesDelCosto'
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
-import { TEMPERATURA_NO_ES_CANTIDAD, esUnidadDeTemperatura } from '../../services/shared/renglonDeCompra'
 import { ClassLayoutConfigSchema, ProductBodyBase } from './menu.schema'
 
 // Some legacy products and raw materials in production use non-cuid-v1 IDs
@@ -441,8 +440,8 @@ const renglonOrdenDeCompra = z
     rawMaterialId: cuidLikeId().optional(),
     productId: cuidLikeId().optional(),
     quantityOrdered: z.number().positive(),
-    // D41 · T0b: °C y °F se convierten con desplazamiento; ningún camino de compra los acepta.
-    unit: z.nativeEnum(Unit).refine(unit => !esUnidadDeTemperatura(unit), TEMPERATURA_NO_ES_CANTIDAD),
+    // D41 · T0b: la regla de °C/°F (sólo en los mismos grados que su insumo) la aplica el servicio, que conoce el insumo.
+    unit: z.nativeEnum(Unit),
     unitPrice: costoQueSeGuarda('El precio unitario debe ser mayor a cero'),
     // Presentación de compra del insumo ("caja"). Si viene, `quantityOrdered`
     // y `unitPrice` están EN ESA presentación (50 cajas a $360 la caja) y se

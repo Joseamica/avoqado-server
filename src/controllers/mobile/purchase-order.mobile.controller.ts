@@ -7,7 +7,7 @@
 import { NextFunction, Request, Response } from 'express'
 import * as poService from '../../services/mobile/purchase-order.mobile.service'
 import { BadRequestError } from '../../errors/AppError'
-import { PRECIO_NEGATIVO } from '../../services/shared/renglonDeCompra'
+import { motivoDeRenglonDeCompraInvalido } from '../../services/shared/renglonDeCompra'
 
 /**
  * List purchase orders
@@ -79,8 +79,12 @@ export const createPurchaseOrder = async (req: Request, res: Response, next: Nex
       // Unit price in cents. Accept either:
       //   - `unitPrice` (integer cents, legacy/iOS)
       //   - `unitCost` (decimal dollars, Android) → convert to cents
-      // D41 · T0b: el signo se revisa ANTES de redondear; −$0.004 en centavos es −0 y entraba como $0 (Codex t0b-r1 #6).
-      if (Number(item.unitPrice ?? item.unitCost ?? 0) < 0) throw new BadRequestError(PRECIO_NEGATIVO)
+      // D41 · T0b: se revisa lo que llegó, ANTES de convertir: −$0.004 redondeado era $0 (Codex t0b-r1 #6) y «» se volvía $0 (r4 #2).
+      const motivo = motivoDeRenglonDeCompraInvalido({
+        unitPrice: item.unitPrice ?? item.unitCost,
+        quantity: item.quantity ?? item.orderedQuantity,
+      })
+      if (motivo) throw new BadRequestError(motivo)
       let unitPrice = 0
       if (item.unitPrice != null) {
         unitPrice = Number(item.unitPrice)
