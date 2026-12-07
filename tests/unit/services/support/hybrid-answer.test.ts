@@ -2540,7 +2540,8 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
 
   it('every line of the guide, a step or a condition, with or without a button: the same signal, the whole guide', () => {
     const n = numberedGuide(reservations.body).lines.length
-    expect(n).toBe(14)
+    // 17 desde hz:ea4f509b:D2: la línea de la devolución del depósito va al final, así 13 y 14 no se mueven.
+    expect(n).toBe(17)
     for (let line = 1; line <= n; line++) literal(cancel, [missingAt(reservations, line)])
   })
 })

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-07T08:13:51.477Z",
-  "approvedHash": "1f34c5cadf435b035ed79abb4a451ad8729de34d3c15218893e5ecf80dff4196",
+  "approvedAt": "2026-12-07T16:21:45.110Z",
+  "approvedHash": "4917f7ff38d82235892594773382f00c1dd67ef7f8163be3832efa8ab55ad398",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -1036,7 +1036,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "cf7d2a574f05cbb8028370a3581bfd2c3a1cc608e7ac7c4fafb133e2f66da7bf",
+      "sha256": "ca0f90db820b11ab7491a0207b1ebec36d55326591223502d56ee8368cabb2bd",
       "requiredPermissions": [
         "reservations:read"
       ],
