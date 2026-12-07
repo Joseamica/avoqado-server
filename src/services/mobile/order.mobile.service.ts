@@ -3815,7 +3815,11 @@ export async function applyOrderDiscountInTransaction(
     const rebaja =
       (await tx.orderDiscount.count({ where: conImporte })) >
       (await tx.orderDiscount.count({ where: { ...conImporte, reparto: { path: ['deValeV7'], equals: true } } }))
-    throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', rebaja ? DESCUENTO_YA_APLICADO : undefined)
+    // D13-B (Codex r7 #1): una cortesía sin tope pide la cuenta regalada; una fila suya que la deja debiendo (la vieja que rebajaba su
+    // `value`) no cumple el toque: sin código ⇒ REJECTED visible, nunca «ya está».
+    const cumple =
+      !(discount.type === 'COMP' && discount.maxDiscountAmount == null) || Number(order.subtotal) <= Number(order.discountAmount)
+    throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', rebaja && cumple ? DESCUENTO_YA_APLICADO : undefined)
   }
   if (fueraDeAlcance) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
 
