@@ -10,7 +10,6 @@ import {
 } from '@/services/mobile/http-operation.mobile.service'
 import { sendHttpOperationReply } from './http-operation.mobile.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { cargoYaAplicadoPorLaCola } from '@/services/mobile/sync.mobile.service'
 
 /**
  * GET /mobile/venues/:venueId/service-charges
@@ -50,9 +49,9 @@ export const applyServiceCharge = async (req: Request, res: Response, next: Next
 }
 
 /**
- * El cargo con la llave del toque (`httpOperation`): se aplica y deja su recibo en la MISMA transacción, y la respuesta sale del
- * recibo (un reenvío del mismo POST recibe lo de la primera vez). Si el POST falla por red, la app encola el intent con el id de esa
- * llave y el reenvío reconoce el recibo (hz:6d7988af:D4). Lo usan la ruta del POS y la de la TPV.
+ * El cargo con la llave del toque (`httpOperation`): el recibo de esa llave decide una sola vez y la respuesta sale de él (un reenvío
+ * del mismo POST recibe lo de la primera vez). Si el POST falla por red, la app encola el intent con el id de esa llave y la cola pasa
+ * por el MISMO recibo (hz:6d7988af:D4, `aplicarCargoConRecibo`). Lo usan la ruta del POS y la de la TPV.
  */
 export async function aplicarCargoConLlave(
   res: Response,
@@ -67,27 +66,8 @@ export async function aplicarCargoConLlave(
   })
   if (!parsed.success || parsed.data.action !== 'applyServiceCharge')
     throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
-  const manifest = parsed.data
-  const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-    // hz:6d7988af:D4 (Codex r5 #1): si la cola ya puso el cargo de ESTE toque, el POST atrasado no lo vuelve a poner.
-    const yaPorLaCola = await cargoYaAplicadoPorLaCola(tx, { venueId, orderId, intentId: operation.id, deviceId: operation.deviceId })
-    if (yaPorLaCola)
-      return { response: { status: 200, body: { success: true, data: yaPorLaCola } }, affectedRefs: [{ kind: 'Order', id: orderId }] }
-    const r = await serviceChargeService.applyServiceChargeInTransaction(tx, venueId, orderId, manifest.refs.serviceChargeId, staffId)
-    const auditData = { serviceChargeId: manifest.refs.serviceChargeId, name: r.charge.name, amount: r.amount }
-    return {
-      audit: auditData,
-      response: { status: 200, body: { success: true, data: r.totals } },
-      affectedRefs: [
-        { kind: 'Order', id: orderId },
-        { kind: 'OrderServiceCharge', id: r.row.id },
-      ],
-    }
-  })
-  const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-  if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow && auditData) {
-    void logAction({ action: 'ORDER_SERVICE_CHARGE_APPLIED', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
-  }
+  const { serviceChargeId } = parsed.data.refs
+  const reply = await serviceChargeService.aplicarCargoConRecibo({ venueId, orderId, serviceChargeId, staffId, operation })
   return sendHttpOperationReply(res, operation, reply)
 }
 

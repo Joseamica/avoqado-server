@@ -29,7 +29,7 @@ import { OrderTableTopologyChanged } from '@/services/shared/tableOrderLock'
 import prisma from '../../utils/prismaClient'
 import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
-import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import AppError, { ConflictError } from '../../errors/AppError'
 import { createHash } from 'crypto'
 import { esErrorTransitorio } from '../shared/erroresTransitorios'
 import { hayDineroQueSeGuarda } from '../shared/orderBalance'
@@ -41,9 +41,7 @@ import {
   type CashRoundingModeTS,
 } from '../shared/redondeoDeEfectivo'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
-import { bloquearCuentaParaEditar, esCobroCompletadoDeLaOrden } from '../shared/cuentaCancelada'
-import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
-import { HTTP_PREFIX, HTTP_TYPE } from './http-operation.mobile.service'
+import { esCobroCompletadoDeLaOrden } from '../shared/cuentaCancelada'
 import { hasFeatureAccess } from '../../middlewares/checkFeatureAccess.middleware'
 import {
   DEFAULT_OWNERSHIP_OVERRIDES,
@@ -141,7 +139,8 @@ const PROCESSING_TIMEOUT_MS = 5 * 60 * 1000
 
 const PROTOCOLO_HUELLA = 'huella-v1'
 /** Tipos con huella transaccional (su efecto principal y la huella commitean juntos). */
-// hz:6d7988af:D4 (Codex r5 #3): el cargo por servicio deja huella en la transacción que lo pone; un fallo después no lo repite.
+// hz:6d7988af:D4: el cargo por servicio no deja huella: su recibo `http:v1:<id>` ya decide. Retomarlo vuelve a preguntarle al recibo,
+// que contesta lo de la primera vez sin escribir (una reserva abierta tras un reinicio ya no termina en «necesita revisión»).
 const RETOMABLES: ReadonlySet<string> = new Set(['OPEN_TABLE', 'ADD_ITEMS', 'PAY_CASH', 'CANCEL_ORDER', 'APPLY_SERVICE_CHARGE'])
 /** Con la huella, la retoma decide por evidencia y no por el reloj: 60 s sólo evita competir con un ejecutor sano. */
 const RETOMA_MS = 60 * 1000
@@ -475,7 +474,7 @@ function invalidPromotionLinesReason(items: any[]): string | null {
   return null
 }
 
-async function ackFromExisting(existing: any, intentId: string, intentType?: string, cargo?: CargoDelReenvio): Promise<SyncIntentAck> {
+async function ackFromExisting(existing: any, intentId: string, intentType?: string): Promise<SyncIntentAck> {
   if (existing.type === 'HTTP_OP_V1') {
     return {
       id: intentId,
@@ -508,24 +507,6 @@ async function ackFromExisting(existing: any, intentId: string, intentType?: str
     }
   }
   if (edad < PROCESSING_TIMEOUT_MS) return enCurso(intentId)
-
-  // 🔴 hz:6d7988af:D4 (Codex r4 #4): el reenvío de un cargo cuya reserva quedó huérfana (el servidor se reinició antes del acuse) y
-  // cuyo POST de la misma llave dice «aplicado»: lo que pedía el toque ya es cierto (bajo esa llave la cola sólo pudo contestar, no
-  // escribir otro cargo). Se cierra ACKED, condicionado a lo LEÍDO como el cierre de abajo. Sin ese recibo, sigue OUTCOME_UNKNOWN.
-  const delRecibo = cargo ? await desenlaceDelRecibo(prisma, cargo) : null
-  if (delRecibo?.status === 'ACKED') {
-    const cierre = await prisma.posSyncIntent.updateMany({
-      where: {
-        venueId: existing.venueId,
-        idempotencyKey: existing.idempotencyKey,
-        status: 'PROCESSING',
-        createdAt: existing.createdAt,
-        resultJson: filtroJson(existing.resultJson),
-      },
-      data: { status: 'ACKED', errorCode: null, resultJson: resultadoGuardado(delRecibo) },
-    })
-    return cierre.count === 1 ? delRecibo : contestarVigente(existing.venueId, intentId)
-  }
 
   // Resultado incierto: pudo aplicarse el efecto y caer antes del ACK. La
   // alternativa peligrosa sería reejecutarlo y duplicar rondas, splits o caja.
@@ -642,7 +623,7 @@ export async function processIntents(params: {
             where: { venueId_idempotencyKey: { venueId, idempotencyKey: intent.id } },
           })
           if (concurrent) {
-            const ack = await ackFromExisting(concurrent, intent.id, intent.type, cargoDelIntent(venueId, intent, deviceId))
+            const ack = await ackFromExisting(concurrent, intent.id, intent.type)
             if (concurrent.localRef && ack.result?.orderId) localRefMap.set(concurrent.localRef, String(ack.result.orderId))
             acks.push(ack)
             if (ack.status === 'RETRY') blockedLanes.add(lane)
@@ -685,7 +666,7 @@ export async function processIntents(params: {
             where: { venueId_idempotencyKey: { venueId, idempotencyKey: intent.id } },
           })
           if (winner) {
-            const winnerAck = await ackFromExisting(winner, intent.id, intent.type, cargoDelIntent(venueId, intent, deviceId))
+            const winnerAck = await ackFromExisting(winner, intent.id, intent.type)
             acks.push(winnerAck)
             if (winnerAck.status === 'RETRY') blockedLanes.add(lane)
             continue
@@ -856,10 +837,7 @@ async function intentarRetomar(p: {
   const edad = Date.now() - (existing.createdAt instanceof Date ? existing.createdAt.getTime() : Date.now())
   if (existing.status !== 'PROCESSING' || !marca?.retomable || existing.type !== intent.type || edad < RETOMA_MS) {
     logger.info(`🔁 [POS SYNC] Intent ${intent.id} ya procesado (${existing.status}) — ack repetido, sin re-aplicar`)
-    return {
-      tipo: 'contestar',
-      ack: await ackFromExisting(existing, intent.id, intent.type, cargoDelIntent(p.venueId, intent, p.deviceId)),
-    }
+    return { tipo: 'contestar', ack: await ackFromExisting(existing, intent.id, intent.type) }
   }
   const mismoDueño =
     existing.deviceId === p.deviceId &&
@@ -1200,161 +1178,9 @@ export function uuidDeLaTpv(serial: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
 }
 
-type CargoDelReenvio = { venueId: string; intentId: string; orderId: string; serviceChargeId: string; deviceId: string }
-type LectorDelCargo = Pick<Prisma.TransactionClient, 'posSyncIntent' | 'order' | 'orderServiceCharge'>
-
-/** ¿Una PERSONA (no la regla de comensales, que se quita sola si bajan los comensales) ya puso este cargo en esta cuenta? */
-function cargoPuestoPorUnaPersona(db: LectorDelCargo, c: CargoDelReenvio) {
-  return db.orderServiceCharge.findFirst({
-    where: { orderId: c.orderId, serviceChargeId: c.serviceChargeId, isAutomatic: false, order: { venueId: c.venueId } },
-    select: { order: { select: { version: true } } },
-  })
-}
-
-/**
- * 🔴 hz:6d7988af:D4, la misma llave: el aparato manda el POST del cargo con `httpOperation.id` = el id del intent y, si falla por
- * red, encola el intent con ESE id. Si ese POST ya dejó recibo, el reenvío es el MISMO toque y contesta lo de la primera vez (como
- * `idempotency_key` de Square UpdateOrder e `Idempotency-Key` de Stripe), aunque luego alguien haya quitado el cargo o la cuenta
- * haya cambiado:
- * - aplicado ⇒ ACKED, sin volver a escribir;
- * - rechazado ⇒ el mismo rechazo, siempre; nunca se aplica (Codex r4 #2) ni se convierte en ACKED por una fila que la cuenta ya
- *   traía (Codex r5 #4: con la cuenta anulada eso escondía el aviso).
- * Sólo cuenta el recibo de ESTE toque: de este aparato (Codex r4 #3), del protocolo HTTP, de esta acción, cuenta y cargo. Cualquier
- * otro ⇒ `null`: decide el camino de siempre. Un recibo sólo se escribe ya decidido y no cambia.
- */
-async function desenlaceDelRecibo(db: LectorDelCargo, c: CargoDelReenvio): Promise<SyncIntentAck | null> {
-  const recibo = await db.posSyncIntent.findUnique({
-    where: { venueId_idempotencyKey: { venueId: c.venueId, idempotencyKey: HTTP_PREFIX + c.intentId } },
-    select: { type: true, status: true, deviceId: true, resultJson: true },
-  })
-  if (recibo?.type !== HTTP_TYPE || (recibo.deviceId !== c.deviceId && recibo.deviceId !== uuidDeLaTpv(c.deviceId))) return null
-  const sobre = recibo.resultJson as {
-    protocol?: unknown
-    action?: unknown
-    outcome?: unknown
-    request?: { refs?: Record<string, unknown> }
-    rejection?: { code?: unknown; message?: unknown }
-  } | null
-  if (
-    sobre?.protocol !== HTTP_TYPE ||
-    sobre.action !== 'applyServiceCharge' ||
-    sobre.request?.refs?.orderId !== c.orderId ||
-    sobre.request?.refs?.serviceChargeId !== c.serviceChargeId
-  )
-    return null
-  const hecho = (version?: number): SyncIntentAck => ({ id: c.intentId, status: 'ACKED', result: { orderId: c.orderId, version } })
-  if (recibo.status === 'ACKED' && sobre.outcome === 'APPLIED') {
-    const cuenta = await db.order.findFirst({ where: { id: c.orderId, venueId: c.venueId }, select: { version: true } })
-    return hecho(cuenta?.version ?? undefined)
-  }
-  if (recibo.status === 'REJECTED' && sobre.outcome === 'REJECTED') {
-    return {
-      id: c.intentId,
-      status: 'REJECTED',
-      errorCode: typeof sobre.rejection?.code === 'string' ? sobre.rejection.code : 'OPERATION_REJECTED',
-      message: typeof sobre.rejection?.message === 'string' ? sobre.rejection.message : 'La operación fue rechazada',
-    }
-  }
-  return null
-}
-
-/**
- * 🔴 hz:6d7988af:D4: el reenvío de un cargo por servicio por la cola. Lo que pedía el toque puede ya ser cierto (casi siempre: el
- * POST entró y se perdió la respuesta), y entonces no sale «1 operación necesita revisión» ni se vuelve a poner un cargo que la
- * cajera ya quitó. Orden:
- * 1. el recibo de la misma llave, sin candado (un recibo no cambia);
- * 2. bajo el candado de la cuenta (el de anular, cobrar y poner o quitar el cargo), otra vez el recibo: un POST que seguía en curso
- *    ya terminó (Codex r4 #1); luego «¿una persona ya lo puso?» (apps viejas, sin llave), ANTES de las guardas (mesa de otro,
- *    cuenta cobrada): lo que pedía ya es cierto;
- * 3. nada lo cubre: se aplica en ESA MISMA transacción, así que nadie se cuela entre la pregunta y la escritura.
- * Si la cuenta se anuló mientras esperaba, el recibo de ese toque todavía contesta. Un error pasajero sale tal cual (⇒ RETRY).
- * `null` = se aplicó ahora (el llamador contesta con la versión de la cuenta).
- */
-async function reenviarCargoPorServicio(c: CargoDelReenvio & { staffId: string; dejarHuella?: DejarHuella }): Promise<SyncIntentAck> {
-  const temprano = await desenlaceDelRecibo(prisma, c)
-  if (temprano) return temprano
-  // Codex r5 #5: la mesa se revisa ANTES de apartar la cuenta, como la ruta en línea (su middleware): sus consultas piden otra
-  // conexión y no deben esperar con la cuenta apartada. El resultado se usa dentro, DESPUÉS de «¿una persona ya lo puso?» (Codex r2 #2).
-  const mesaAjena = await mesaAjenaDe(c.venueId, c.staffId, c.orderId, DEFAULT_OWNERSHIP_OVERRIDES)
-  const { applyServiceChargeInTransaction } = await import('./service-charge.mobile.service')
-  let hecho: { ack: SyncIntentAck } | { aplicado: Awaited<ReturnType<typeof applyServiceChargeInTransaction>> }
-  try {
-    hecho = await prisma.$transaction(async tx => {
-      if (!(await bloquearCuentaParaEditar(tx, { venueId: c.venueId, orderId: c.orderId }))) throw new NotFoundError('Orden no encontrada')
-      const tardio = await desenlaceDelRecibo(tx, c)
-      if (tardio) return { ack: tardio }
-      const puesta = await cargoPuestoPorUnaPersona(tx, c)
-      if (puesta) return { ack: { id: c.intentId, status: 'ACKED', result: { orderId: c.orderId, version: puesta.order.version } } }
-      if (mesaAjena) throw errorMesaAjena(mesaAjena)
-      const aplicado = await applyServiceChargeInTransaction(tx, c.venueId, c.orderId, c.serviceChargeId, c.staffId)
-      // Codex r5 #1 y #3: la huella va en ESTA transacción. Si algo falla después del commit, la reserva no se libera (el siguiente
-      // reenvío contesta por la huella) y un POST atrasado de este mismo toque la ve y no lo vuelve a poner.
-      await c.dejarHuella?.(tx, { orderId: c.orderId })
-      return { aplicado }
-    }, ORDER_LOCK_WAIT_BUDGET) // Codex r3 #1: el mismo plazo que todo el que espera este candado (no el de Prisma, 5 s / 2 s)
-  } catch (error) {
-    if (esErrorTransitorio(error) || error instanceof ReservaPerdida) throw error
-    const despues = await desenlaceDelRecibo(prisma, c)
-    if (despues) return despues
-    if ((error as { code?: string }).code === 'P2002') throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
-    throw error
-  }
-  if ('ack' in hecho) return hecho.ack
-  void logAction({
-    action: 'ORDER_SERVICE_CHARGE_APPLIED',
-    entity: 'Order',
-    entityId: c.orderId,
-    staffId: c.staffId,
-    venueId: c.venueId,
-    data: { serviceChargeId: c.serviceChargeId, name: hecho.aplicado.charge.name, amount: hecho.aplicado.amount },
-  })
-  // La versión sale de la misma transacción (Codex r5 #3): no hay lectura después del commit que pueda fallar.
-  return { id: c.intentId, status: 'ACKED', result: { orderId: c.orderId, version: hecho.aplicado.totals.version } }
-}
-
-/**
- * 🔴 hz:6d7988af:D4 (Codex r5 #1): el lado del POST. La cola pudo poner ya el cargo de ESTE toque (la misma llave) mientras el POST
- * viajaba atrasado; si después la CAJERA lo quitó, el POST no debe volver a ponerlo. Con la cuenta apartada (la cola pone el cargo y
- * deja su huella en una sola transacción con ese candado), si la reserva de la cola, del mismo aparato, ya trae la huella o el acuse
- * de esta cuenta, el toque ya está hecho: devuelve los totales actuales, sin escribir. Si no, `null`: el POST aplica como siempre.
- */
-export async function cargoYaAplicadoPorLaCola(
-  tx: Prisma.TransactionClient,
-  p: { venueId: string; orderId: string; intentId: string; deviceId: string },
-): Promise<{ subtotal: number; discountAmount: number; serviceChargeAmount: number; total: number; version: number } | null> {
-  if (!(await bloquearCuentaParaEditar(tx, { venueId: p.venueId, orderId: p.orderId }))) return null
-  const fila = await tx.posSyncIntent.findUnique({
-    where: { venueId_idempotencyKey: { venueId: p.venueId, idempotencyKey: p.intentId } },
-    select: { type: true, status: true, deviceId: true, resultJson: true },
-  })
-  if (fila?.type !== 'APPLY_SERVICE_CHARGE' || (fila.deviceId !== p.deviceId && uuidDeLaTpv(fila.deviceId) !== p.deviceId)) return null
-  const cuentaDeLaCola =
-    fila.status === 'ACKED'
-      ? (fila.resultJson as { orderId?: unknown } | null)?.orderId
-      : fila.status === 'PROCESSING'
-        ? leerMarca(fila.resultJson)?.huella?.orderId
-        : undefined
-  if (cuentaDeLaCola !== p.orderId) return null
-  const cuenta = await tx.order.findFirst({
-    where: { id: p.orderId, venueId: p.venueId },
-    select: { subtotal: true, discountAmount: true, serviceChargeAmount: true, total: true, version: true },
-  })
-  if (!cuenta) return null
-  return {
-    subtotal: Number(cuenta.subtotal),
-    discountAmount: Number(cuenta.discountAmount),
-    serviceChargeAmount: Number(cuenta.serviceChargeAmount),
-    total: Number(cuenta.total),
-    version: cuenta.version,
-  }
-}
-
-/** El cargo de un intent APPLY_SERVICE_CHARGE con la cuenta ya nombrada por su id (el del POST con llave); si no, `undefined`. */
-function cargoDelIntent(venueId: string, intent: SyncIntentInput, deviceId: string): CargoDelReenvio | undefined {
-  const p = intent.payload as { orderId?: unknown; serviceChargeId?: unknown } | undefined
-  if (intent.type !== 'APPLY_SERVICE_CHARGE' || typeof p?.orderId !== 'string' || typeof p.serviceChargeId !== 'string') return undefined
-  return { venueId, intentId: intent.id, orderId: p.orderId, serviceChargeId: p.serviceChargeId, deviceId }
-}
+/** La identidad del aparato en la llave de su POST: ANDROID manda su UUID en los dos lados; la TPV encola con su serial (Codex r4 #3). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const aparatoDeLaLlave = (deviceId: string) => (UUID.test(deviceId) ? deviceId.toLowerCase() : uuidDeLaTpv(deviceId))
 
 function errorMesaAjena(ajena: { ownerName: string }): Error {
   const err: any = new Error(`Solo ${ajena.ownerName} puede modificar esta mesa`)
@@ -2403,7 +2229,7 @@ async function applyOrderMutation(
   if (!orderId) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: `${intent.type} requiere orderId/localOrderId` }
   }
-  // El cargo revisa la propiedad de la mesa dentro de su propio rescate (abajo, Codex r2 #2).
+  // El cargo revisa la mesa con la cuenta apartada, dentro de su recibo (`aplicarCargoConRecibo`, Codex r6 #2).
   if (intent.type !== 'APPLY_SERVICE_CHARGE') await assertOwnership(venueId, staffId, orderId)
   const p = intent.payload
 
@@ -2462,7 +2288,36 @@ async function applyOrderMutation(
     case 'APPLY_SERVICE_CHARGE': {
       const serviceChargeId = typeof p.serviceChargeId === 'string' ? p.serviceChargeId : null
       if (!serviceChargeId) return invalid(intent, 'APPLY_SERVICE_CHARGE requiere serviceChargeId')
-      return await reenviarCargoPorServicio({ venueId, intentId: intent.id, orderId, serviceChargeId, deviceId, staffId, dejarHuella })
+      // 🔴 hz:6d7988af:D4 · un registro por toque: el MISMO recibo que el POST de ese toque (`http:v1:<id del intent>`). Quien llega
+      // primero decide y guarda; el otro recibe lo mismo. La mesa se revisa con la cuenta apartada; aquí sólo si la regla aplica.
+      // Un cargo que no existe en este negocio no puede probar su recibo (`verifyReceiptRefs` ⇒ RETRY para siempre) y frenaría la cola
+      // de este aparato: se rechaza como en `develop`, antes de apartar nada.
+      if (!(await prisma.serviceCharge.findFirst({ where: { id: serviceChargeId, venueId }, select: { id: true } })))
+        return { id: intent.id, status: 'REJECTED', errorCode: 'BUSINESS_RULE', message: 'Cobro por servicio no encontrado' }
+      const soloSusMesas =
+        (await isTableOwnershipEnforced(venueId)) &&
+        !(await staffCanManageAllTables(staffId, venueId, undefined, undefined, DEFAULT_OWNERSHIP_OVERRIDES))
+      const { aplicarCargoConRecibo } = await import('./service-charge.mobile.service')
+      const reply = await aplicarCargoConRecibo({
+        venueId,
+        orderId,
+        serviceChargeId,
+        staffId,
+        operation: { version: 1, id: intent.id.toLowerCase(), deviceId: aparatoDeLaLlave(deviceId) },
+        cola: { soloSusMesas },
+      })
+      if (reply.kind === 'RETRY')
+        return {
+          id: intent.id,
+          status: 'RETRY',
+          errorCode: reply.code,
+          message: 'La operación sigue procesándose. Reintenta en unos segundos.',
+        }
+      if (reply.envelope.outcome === 'REJECTED') {
+        const { code, message, details } = reply.envelope.rejection
+        return { id: intent.id, status: 'REJECTED', errorCode: code, message, ...(details ? { details } : {}) }
+      }
+      break
     }
     case 'COMP_ORDER': {
       const reason = typeof p.reason === 'string' && p.reason.trim().length > 0 ? p.reason : null
