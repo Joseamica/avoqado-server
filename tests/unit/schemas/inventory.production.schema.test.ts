@@ -30,6 +30,8 @@ describe('RegisterProductionSchema', () => {
     ['negativa', -3],
     ['infinita', Infinity],
     ['más de 3 decimales', 1.2345],
+    // Codex código r2 #6: la tolerancia dejaba pasar 1.0000000001 y el costo se calculaba con ella, no con 1.000.
+    ['con un pelo de más de 3 decimales', 1.0000000001],
     ['demasiado grande', 1_000_000],
   ])('rechaza una cantidad %s', (_n, quantity) => {
     const r = con({ items: [{ rawMaterialId: CUID, quantity }] })

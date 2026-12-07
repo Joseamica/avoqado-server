@@ -1279,7 +1279,8 @@ export type CreateProductWithInventoryDto = z.infer<typeof CreateProductWithInve
 // «REGISTRAR PRODUCCIÓN» (hz:ddfcd1d0:D4)
 // ==========================================
 
-const conTresDecimales = (n: number) => Math.abs(n * 1000 - Math.round(n * 1000)) < 1e-6
+// Codex código r2 #6: exacto, como el MCP. La tolerancia de antes dejaba pasar 1.0000000001 y el costo se calculaba con ella.
+const conTresDecimales = (n: number) => new Decimal(n).decimalPlaces() <= 3
 
 export const RegisterProductionSchema = z.object({
   params: z.object({
