@@ -1152,7 +1152,16 @@ export const DESCUENTO_DE_CUENTA_SIN_AUTORIZACION = 'DESCUENTO_DE_CUENTA_SIN_AUT
  * D6 · B: lo que la venta ESCRIBE y pide `discounts:apply`: `etiqueta` = la llave del PIN del descuento de cuenta que aplica de
  * verdad (el id del catálogo o `manual`), o null si no hay o lo juzga otro candado aquí mismo; `combos` = aplica promociones.
  */
-type LoQueSeJuzga = { etiqueta: string | null; combos: boolean }
+type LoQueSeJuzga = {
+  etiqueta: string | null
+  combos: boolean
+  /**
+   * Publicar 6-dic (Codex compat r1 #1; la regla de D13, founder 6-dic «A»): en línea, el importe libre trae la etiqueta de un descuento
+   * que AHORA es de producto (el dueño lo cambió con el carrito abierto). Su nombre, para decirlo en vez del 403 con teclado que ningún
+   * PIN resuelve.
+   */
+  etiquetaQueCambioDeAlcance?: string | null
+}
 
 /**
  * 🔴 DINERO (D6 · B, hz:1d10e3f9:D6, founder 5-dic: «el escritor es el único juez»). En la transacción de la venta, con el descuento de
@@ -1206,6 +1215,14 @@ async function juzgarDescuentoDeCuentaEnTx(
   if (yaUsado) {
     throw new ForbiddenError(
       'El código del gerente para este descuento ya se usó en otra venta (también si se anuló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
+      DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
+    )
+  }
+  // Publicar 6-dic: el descuento cambió de alcance con el carrito abierto. Como D13 (Mesas): se rechaza con el porqué y la salida, nunca
+  // con el teclado del gerente (su PIN sería de la llave vieja). ANDROID muestra este texto tal cual (mismo código que el de arriba).
+  if (juzga.etiquetaQueCambioDeAlcance != null) {
+    throw new ForbiddenError(
+      `El descuento «${juzga.etiquetaQueCambioDeAlcance}» cambió mientras lo aplicabas: ahora es por producto. Quítalo de la cuenta y vuelve a ponerlo.`,
       DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
     )
   }
@@ -2283,15 +2300,6 @@ export async function crearVentaDeMostradorEnTx(
   // del negocio); si se borró o es de renglón, lo que se escribe es un importe libre «Descuento de la cuenta» y lo cubre el del manual.
   const cubiertoPorD4 = (d: Parameters<typeof pideAprobacionDeGerente>[0] & { scope?: string | null }) =>
     d?.scope === 'ORDER' && pideAprobacionDeGerente(d) && !!input.aprobacionDelDescuento
-  // Publicar 6-dic (Codex compat r1 #1, founder «arréglalo antes»): el dueño pasó a «Por producto» la etiqueta del importe libre con el
-  // carrito abierto. Lo que se escribe es un importe libre «Descuento de la cuenta» (no gasta el cupo de la etiqueta, `etiquetaQueSuma`),
-  // y el PIN que el gerente teclea AL COBRAR (D4, `porPin`: ya con la ficha cambiada) lo autoriza y firma la fila (`conAprobador`). Por id
-  // (`orderDiscountId`) sigue sin cubrirse: ahí el SERVIDOR calcularía el % de renglón sobre toda la cuenta (Codex B r2 #1).
-  const etiquetaDeRenglonConPinAlCobrar =
-    !orderDiscount &&
-    etiquetaDeCuenta?.scope !== 'ORDER' &&
-    pideAprobacionDeGerente(etiquetaDeCuenta) &&
-    !!input.aprobacionDelDescuento?.porPin
   // Codex código r1 #2: la misma regla que `etiquetaPedida` (abajo): si un renglón ya trae ese descuento, la fila de la cuenta es manual.
   const etiquetaRegistrada =
     etiquetaDeCuenta != null &&
@@ -2308,10 +2316,7 @@ export async function crearVentaDeMostradorEnTx(
         : orderDiscount.scope === 'ORDER'
           ? orderDiscount.id
           : `renglon:${orderDiscount.id}` // ningún PIN de cuenta tiene esta llave (`createPermissionOverrideSchema`)
-      : (input.discount ?? 0) > 0 &&
-          !prep.descuentoDelCliente &&
-          !(etiquetaDeCuenta && cubiertoPorD4(etiquetaDeCuenta)) &&
-          !etiquetaDeRenglonConPinAlCobrar
+      : (input.discount ?? 0) > 0 && !prep.descuentoDelCliente && !(etiquetaDeCuenta && cubiertoPorD4(etiquetaDeCuenta))
         ? (etiquetaRegistrada ?? 'manual')
         : null
   // D4 r5 (Codex, apps viejas): la venta de la cola ya se cobró; sin la acreditación entra igual (como antes de #423), sin aprobador.
@@ -2545,6 +2550,10 @@ export async function crearVentaDeMostradorEnTx(
   const autoridadDeLaCuenta = await juzgarDescuentoDeCuentaEnTx(tx, venueId, input, createdOrder.id, enLaCola, {
     etiqueta: etiquetaDelJuicio,
     combos: promocionesUnicas.length > 0,
+    etiquetaQueCambioDeAlcance:
+      !enLaCola && etiquetaDelJuicio === 'manual' && input.descuentoDeCatalogoId && etiquetaDeCuenta && etiquetaDeCuenta.scope !== 'ORDER'
+        ? (etiquetaDeCuenta.name ?? 'del catálogo')
+        : null,
   })
   const aplicoLaCuenta = autoridadDeLaCuenta.aplico ?? appliedByStaffVenue?.id ?? null
   // D12: el renglón ajustado lleva el ajuste Y, si tiene, su descuento de catálogo; la fila del catálogo sólo explica lo suyo.

@@ -242,7 +242,7 @@
     {
       "ruta": "No se puede modificar una orden ya pagada (quitar la recompensa con un abono)",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 3969
+      "linea": 3978
     },
     {
       "ruta": "En Cobrar (mostrador) el menú del carrito ya no trae «Canjear recompensa»",
@@ -407,7 +407,7 @@
     {
       "ruta": "Al cancelar, los puntos canjeados regresan",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 8732
+      "linea": 8741
     }
   ],
   "aparato": {

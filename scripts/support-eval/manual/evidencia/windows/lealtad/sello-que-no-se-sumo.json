@@ -237,7 +237,7 @@
     {
       "ruta": "Problema (T11-11): el SERVIDOR elige por importe, propina, empleado y 15 min, sin la venta",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 8439
+      "linea": 8448
     },
     {
       "ruta": "Problema (T11-11): y aun así se muestra «Cliente agregado» con lo que conteste",

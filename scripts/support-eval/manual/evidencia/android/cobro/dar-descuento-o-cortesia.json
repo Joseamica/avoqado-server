@@ -219,7 +219,7 @@
     {
       "afirmacion": "La venta de la cola: el tope de usos no la rechaza; el uso cuenta",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2250
+      "linea": 2273
     },
     {
       "afirmacion": "Si aparece al tocar un descuento en Cobrar «Sin conexión: este descuento necesita internet para que lo autorice un gerente…», el descuento no se puso",
@@ -426,12 +426,17 @@
     {
       "ruta": "Problema (D6): «El código del gerente para este descuento ya se usó en otra venta (también si se anuló)…»: el PIN vale para una sola venta, aunque se anule",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 1202
+      "linea": 1217
+    },
+    {
+      "ruta": "Problema (publicar 6-dic): «El descuento «…» cambió mientras lo aplicabas: ahora es por producto…»: el dueño lo pasó a producto con la venta abierta; se quita de la cuenta y se pone en el producto",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 1225
     },
     {
       "ruta": "Problema (D6 B v2): «El gerente que autorizó este descuento ya no está activo…» o «El gerente que autorizó ya no está activo en el negocio…»: al gerente del PIN lo quitaron; otro gerente lo autoriza",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 1196
+      "linea": 1211
     },
     {
       "ruta": "Problema (D6 B v2): «El gerente que autorizó ya no está activo en el negocio. Pide el código de otro gerente.» (Mesas, o un descuento que pide aprobación): otro gerente lo autoriza",
