@@ -18,7 +18,7 @@ import {
 } from '@/services/dashboard/loyalty.dashboard.service'
 import { getCardDesign, saveCardDesign } from '@/services/wallet/cardDesign.service'
 import { adjustStamps, contarVersionDeCartilla, getStampCardStatus } from '@/services/wallet/stampLedger.service'
-import { redeemStampReward, vistaPreviaDelCanjeEnTx } from '@/services/wallet/redeemStampReward.service'
+import { redeemStampReward, vistaPreviaDelCanje } from '@/services/wallet/redeemStampReward.service'
 import { OFERTA_DE_CANJE_CAMBIO, previaDelCanjeEnCuenta, redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { planGateMessage } from '../planGate'
 
@@ -903,7 +903,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         .nonnegative()
         .optional()
         .describe(
-          "With confirm:true, the preview's expectedDiscount (pesos): the reward is applied only if it still takes off exactly that; if the bill changed, nothing is applied and it says the new amount",
+          "With confirm:true, the preview's expectedDiscount (pesos, how much the bill goes down): the reward is applied only if the bill still goes down exactly that; if the bill changed, nothing is applied and it says the new amount",
         ),
       resolvedOrderItemId: z
         .string()
@@ -930,9 +930,11 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         // interpretado de una petición vaga sale del inventario de alguien.
         // Codex código r1 · H6: lo que hará el canje, con su MISMO cálculo, tope y guardas (sólo leyendo). Si el canje lo rechazaría,
         // `ok:false` con su texto: nunca se ofrece confirmar. Sólo el descuento: «la cuenta pasaría a $Y» mentía con cargos en %.
-        const vista = await vistaPreviaDelCanjeEnTx(prisma, venueId, orderId, rewardId)
+        // D1 (dirección A, Codex r2 #8): el canje mismo, deshecho al final: la baja es la del recálculo real (con un % de cuenta, el
+        // premio de $70 baja la cuenta $63 porque el % se recalcula sin la pieza regalada). Eso es lo que se enseña y se ata.
+        const vista = await vistaPreviaDelCanje(venueId, orderId, rewardId)
         if (!vista.ok) return text({ ok: false, error: vista.error })
-        const { reward: premio, discountAmount } = vista
+        const { reward: premio, baja: discountAmount } = vista
         const pesos = (n: number) => `$${n.toFixed(2)}`
         let lands: { item: string; discount: number } | { wholeBill: true; type: string; value: number | null; discount: number }
         let queHara: string
@@ -944,6 +946,9 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           const item = renglon?.productName ?? '(artículo de la cuenta)'
           lands = { item, discount: discountAmount }
           queHara = `regalará "${item}": descontará ${pesos(discountAmount)}`
+          if (Math.abs(vista.discountAmount - discountAmount) > 0.005) {
+            queHara += ` (la pieza vale ${pesos(vista.discountAmount)}; el % de la cuenta se recalcula sin ella)`
+          }
         } else {
           const valor = premio.rewardValue == null ? null : Number(premio.rewardValue)
           lands = { wholeBill: true, type: premio.rewardType, value: valor, discount: discountAmount }
@@ -957,7 +962,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           rewardStatus: premio.status,
           order: { number: vista.order.orderNumber, total: Number(vista.order.total), paymentStatus: vista.order.paymentStatus },
           lands,
-          // Se ata a la confirmación (`catalog.ts`): el canje exige este monto; si la cuenta cambió entre los dos pasos, no se aplica.
+          // Se ata a la confirmación (`catalog.ts`): el canje exige esta BAJA; si la cuenta cambió entre los dos pasos, no se aplica.
           expectedDiscount: discountAmount,
           // Codex código r2 · R6: y la pieza que se enseñó (el mismo campo atado de «Anular producto»); otra pieza del mismo precio, no.
           ...(vista.renglonPremiadoId ? { resolvedOrderItemId: vista.renglonPremiadoId } : {}),
@@ -980,7 +985,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       try {
         const r = await redeemStampReward(venueId, orderId, rewardId, {
           staffId: scope.staffId,
-          ...(expectedDiscount !== undefined ? { descuentoEsperado: expectedDiscount } : {}),
+          ...(expectedDiscount !== undefined ? { bajaEsperada: expectedDiscount } : {}),
           ...(resolvedOrderItemId !== undefined ? { renglonEsperado: resolvedOrderItemId } : {}),
           versionEsperada: new Date(expectedUpdatedAt),
         })

@@ -42,6 +42,11 @@ export type RepartoDescuento = {
    * (`rechazarSiQuitaUnDescuentoDeVale`), no cuenta como «ya aplicado» ni en los topes por cliente. Ausente = no.
    */
   deValeV7?: boolean
+  /**
+   * D1 (hz:6d7988af): sólo DIRIGIDO. La fila REGALA lo que pone en cada renglón (el premio de sellos «producto gratis»): como una
+   * cortesía (R8), eso no entra a la base de un %. Ausente = no (un descuento parcial, un % de categoría o un 2×1 siguen en la base).
+   */
+  regalo?: boolean
 }
 
 /** El ámbito de un % dirigido del motor: sus productos o categorías. */
@@ -161,7 +166,7 @@ export function nuevoRepartoDeCuenta(o: { conPromociones: boolean; base?: string
 export function nuevoRepartoDirigido(
   montoPesos: unknown,
   pesosPorRenglon: Record<string, unknown>,
-  o: { espejo: boolean; ambito?: Ambito | null; tope?: number | null; deValeV7?: boolean },
+  o: { espejo: boolean; ambito?: Ambito | null; tope?: number | null; deValeV7?: boolean; regalo?: boolean },
 ): RepartoDescuento {
   const ids = Object.keys(pesosPorRenglon)
     .filter(id => aCentavos(pesosPorRenglon[id]) > 0)
@@ -183,6 +188,7 @@ export function nuevoRepartoDirigido(
     ...(o.ambito ? { ambito: o.ambito } : {}),
     ...(o.tope != null ? { tope: o.tope } : {}),
     ...(o.deValeV7 ? { deValeV7: true } : {}),
+    ...(o.regalo ? { regalo: true } : {}),
   }
 }
 
@@ -216,6 +222,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
   if (r.tope !== undefined && !(typeof r.tope === 'number' && Number.isFinite(r.tope) && r.tope >= 0)) return null
   if (r.reduceImpuesto !== undefined && typeof r.reduceImpuesto !== 'boolean') return null
   if (r.deValeV7 !== undefined && typeof r.deValeV7 !== 'boolean') return null
+  if (r.regalo !== undefined && typeof r.regalo !== 'boolean') return null
   if (!r.renglones || typeof r.renglones !== 'object' || Array.isArray(r.renglones)) return null
   const renglones: Record<string, number> = {}
   for (const [id, c] of Object.entries(r.renglones as Record<string, unknown>)) {
@@ -234,6 +241,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(typeof r.tope === 'number' ? { tope: r.tope } : {}),
     ...(typeof r.reduceImpuesto === 'boolean' ? { reduceImpuesto: r.reduceImpuesto } : {}),
     ...(typeof r.deValeV7 === 'boolean' ? { deValeV7: r.deValeV7 } : {}),
+    ...(typeof r.regalo === 'boolean' ? { regalo: r.regalo } : {}),
   }
 }
 
@@ -251,6 +259,7 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     a.tope === b.tope &&
     a.reduceImpuesto === b.reduceImpuesto &&
     !!a.deValeV7 === !!b.deValeV7 &&
+    !!a.regalo === !!b.regalo &&
     !a.ambito === !b.ambito &&
     igualLista(ordenada(a.ambito?.productos), ordenada(b.ambito?.productos)) &&
     igualLista(ordenada(a.ambito?.categorias), ordenada(b.ambito?.categorias)) &&
@@ -314,6 +323,38 @@ export function estaRegalado(r: RenglonParaReparto): boolean {
   return !r.orderPromotionId && total > 0 && aCentavos(r.discountAmount) >= total
 }
 
+/**
+ * D1 (hz:6d7988af, dirección A «las piezas primero», founder 6-dic): los centavos de cada renglón que la base de un % deja fuera. R8:
+ * todo el renglón ya regalado (`estaRegalado`). El premio de sellos «producto gratis» (`regalo`) se sirve ANTES que cualquier % que se
+ * re-deriva (mismo `calcular`, con las dirigidas fijas), así que su pieza sale de la base: lo que regala, o el renglón entero si con él
+ * ya no le queda nada que cobrar (su descuento propio y las otras dirigidas fijas cubren el resto: si no, quedaba un % sin lugar).
+ * Sin premio en la cuenta, sólo R8 (lo de siempre, sin cálculo de más).
+ */
+export function regaladoPorRenglon(renglones: RenglonParaReparto[], filas: FilaParaReparto[]): Map<string, number> {
+  const fuera = new Map<string, number>()
+  for (const x of renglones) if (estaRegalado(x)) fuera.set(x.id, Math.max(0, aCentavos(x.total)))
+  const fijas = filas.filter(f => {
+    const r = leerReparto(f.reparto)
+    return r?.alcance === 'DIRIGIDO' && !r.espejo && !seRecalculaDentroDeSuAmbito(f)
+  })
+  if (!fijas.some(esRegalo)) return fuera
+  const { finales, capacidad } = calcular(renglones, fijas, {})
+  const regalos = new Map<string, number>()
+  for (const f of fijas.filter(esRegalo)) {
+    for (const [id, c] of Object.entries(finales.get(f.id)?.renglones ?? {})) regalos.set(id, (regalos.get(id) ?? 0) + c)
+  }
+  for (const x of renglones) {
+    const regalo = regalos.get(x.id) ?? 0
+    if (regalo <= 0 || fuera.has(x.id)) continue
+    const total = Math.max(0, aCentavos(x.total))
+    fuera.set(x.id, (capacidad.get(x.id) ?? 0) <= 0 ? total : Math.min(total, regalo))
+  }
+  return fuera
+}
+
+/** D1: la fila REGALA su pieza (el premio de sellos «producto gratis»). */
+const esRegalo = (f: FilaParaReparto): boolean => leerReparto(f.reparto)?.regalo === true
+
 const aPesosRedondeados = (x: number) => Math.round(x * 100) / 100
 
 /**
@@ -321,10 +362,10 @@ const aPesosRedondeados = (x: number) => Math.round(x * 100) / 100
  * un % dirigido con ámbito, sobre los de su ámbito (P1); en los dos sin lo ya regalado (R8) y con el tope del catálogo (R6). `null` =
  * la fila no se re-deriva (conserva su importe).
  */
-function importeSinTope(renglones: RenglonParaReparto[], fila: FilaParaReparto): number | null {
-  // R8 (founder, 2-oct): la base de un % —de cuenta o dentro de su ámbito— deja fuera lo ya regalado.
+function importeSinTope(renglones: RenglonParaReparto[], fila: FilaParaReparto, fuera: ReadonlyMap<string, number>): number | null {
+  // R8 (founder, 2-oct): la base de un % —de cuenta o dentro de su ámbito— deja fuera lo ya regalado; D1: también la pieza de un premio.
   // D2: en centavos enteros, como el escritor de la fila (antes en pesos flotantes: $21.35 al 10 % se re-derivaba a $2.13).
-  const suma = (lista: RenglonParaReparto[]) => lista.filter(x => !estaRegalado(x)).reduce((s, x) => s + aCentavos(x.total), 0)
+  const suma = (lista: RenglonParaReparto[]) => lista.reduce((s, x) => s + aCentavos(x.total) - (fuera.get(x.id) ?? 0), 0)
   let base: number | null = null
   if (seRecalculaComoPorcentajeDeCuenta(fila)) base = suma(renglones.filter(x => !x.orderPromotionId))
   else if (seRecalculaDentroDeSuAmbito(fila)) {
@@ -354,15 +395,34 @@ export function importesDeLasFilas(
   filas: FilaParaReparto[],
 ): { montosRederivados: Map<string, number>; descuento: number } {
   const montosRederivados = new Map<string, number>()
+  const fuera = regaladoPorRenglon(renglones, filas)
   let descuento = 0
   for (const fila of filas) {
-    const monto = importeSinTope(renglones, fila)
+    const monto = importeSinTope(renglones, fila, fuera)
     if (monto === null) {
       descuento += Number(fila.amount)
       continue
     }
     montosRederivados.set(fila.id, monto)
     descuento += monto
+  }
+  // D1 (Codex r3 #1): un % dirigido re-derivado nunca guarda más de lo que cabe en SU ámbito después de lo que se sirve antes (el
+  // premio, un fijo dirigido): fijo $95 + premio $100 en dos cafés de $100 dejan $5, y el 10 % no puede guardar $10 (el CFDI rechaza
+  // un reparto incompleto). Las dirigidas se sirven antes que las de cuenta, así que esto no depende de las filas de cuenta.
+  const dirigidas = filas.filter(f => montosRederivados.has(f.id) && seRecalculaDentroDeSuAmbito(f))
+  if (dirigidas.length > 0) {
+    const { finales } = calcular(
+      renglones,
+      filas.map(f => (montosRederivados.has(f.id) ? { ...f, amount: montosRederivados.get(f.id)! } : f)),
+      { rederivadas: new Set(montosRederivados.keys()) },
+    )
+    for (const fila of dirigidas) {
+      const cabe = Object.values(finales.get(fila.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
+      const cents = aCentavos(montosRederivados.get(fila.id))
+      if (cabe >= cents) continue
+      montosRederivados.set(fila.id, cabe / 100)
+      descuento -= (cents - cabe) / 100
+    }
   }
   let exceso =
     filas.reduce((s, f) => s + aCentavos(montosRederivados.get(f.id) ?? f.amount), 0) -
@@ -453,7 +513,14 @@ function calcular(
     const renglones = r.alcance === 'DIRIGIDO' ? Object.fromEntries(ids.map((id, i) => [id, partes[i]] as const)) : aObjeto(ids, partes)
     finales.set(fila.id, { ...r, renglones })
   }
-  for (const [fila, r] of dirigidas.sort(([a], [b]) => cronologico(a, b))) {
+  // D1 (dirección A): el premio de sellos va primero; las demás dirigidas, por fecha como siempre (sin premio, nada cambia). Con premio,
+  // los fijos dirigidos van antes que los % que se re-derivan en su ámbito (Codex r4 #3): el % se topa a lo que deja el fijo, sea cual
+  // sea el orden en que se aplicaron; si no, el fijo guardaba menos de lo que resta la cuenta y quedaban centavos sin repartir.
+  const conRegalo = dirigidas.some(([f]) => esRegalo(f))
+  const rederivada = (f: FilaParaReparto) => Number(conRegalo && seRecalculaDentroDeSuAmbito(f))
+  for (const [fila, r] of dirigidas.sort(
+    ([a], [b]) => Number(esRegalo(b)) - Number(esRegalo(a)) || rederivada(a) - rederivada(b) || cronologico(a, b),
+  )) {
     const ids = Object.keys(r.renglones)
       .filter(id => capacidad.has(id))
       .sort(porId)
@@ -608,7 +675,7 @@ export function recorteDeFila(
     // mientras le quede un renglón que valga algo: se recorta a $0 y el recálculo que siempre sigue lo vuelve a derivar. Antes,
     // `quita ≥ monto` lo borraba y al liberar lugar ya no volvía. Fuera de una cuenta llena, el recorte es exactamente el de siempre.
     if (quita >= monto && contexto?.cuentaLlena && seRecalculaDentroDeSuAmbito(fila)) {
-      const sinTope = importeSinTope(contexto.vivos, fila)
+      const sinTope = importeSinTope(contexto.vivos, fila, regaladoPorRenglon(contexto.vivos, []))
       const porId = new Map(contexto.vivos.map(r => [r.id, r] as const))
       const quedaConValor = quedan.some(id => {
         const r = porId.get(id)
