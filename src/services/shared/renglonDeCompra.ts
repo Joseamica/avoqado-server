@@ -14,6 +14,9 @@ export const TEMPERATURA_NO_ES_CANTIDAD =
 export const PRECIO_NEGATIVO = 'El precio unitario no puede ser negativo'
 /** Una cantidad negativa bajaría la existencia al recibir sin dejar merma (Codex t0b-r2 #3). Ni el CFDI ni Square la aceptan. */
 export const CANTIDAD_NEGATIVA = 'La cantidad no puede ser negativa'
+/** Lo que Prisma no puede guardar como número («», « 2 », «1,5») daba 500 (Codex t0b-r3 #3): ahora 400 con su motivo. */
+export const CANTIDAD_INVALIDA = 'La cantidad debe ser un número, como 2 o 1.5'
+export const PRECIO_INVALIDO = 'El precio unitario debe ser un número, como 25 o 25.50'
 /** La raíz de los demás caminos de compra (reorden, factura XML, presentaciones): toman la unidad del insumo, que ya no cambia. */
 export const TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO =
   'Una temperatura (°C o °F) no sirve como unidad de un insumo: elige otra, como kilos, litros o piezas'
@@ -29,11 +32,29 @@ export function motivoDeRenglonDeCompraInvalido(item: {
   quantityOrdered?: number | string | Decimal | null
 }): string | null {
   if (esUnidadDeTemperatura(item.unit)) return TEMPERATURA_NO_ES_CANTIDAD
-  if (item.unitPrice != null && new Decimal(item.unitPrice).lt(0)) return PRECIO_NEGATIVO
+  if (item.unitPrice != null) {
+    const precio = comoDecimal(item.unitPrice)
+    if (!precio) return PRECIO_INVALIDO
+    if (precio.lt(0)) return PRECIO_NEGATIVO
+  }
   const cantidad = item.quantity ?? item.quantityOrdered
-  // `!(x >= 0)` también atrapa NaN. El cero sigue entrando por móvil y chatbot, como antes (el panel ya lo rechaza en su esquema).
-  if (cantidad != null && !(Number(cantidad) >= 0)) return CANTIDAD_NEGATIVA
+  // El cero sigue entrando por móvil y chatbot, como antes (el panel ya lo rechaza en su esquema).
+  if (cantidad != null) {
+    const c = comoDecimal(cantidad)
+    if (!c) return CANTIDAD_INVALIDA
+    if (c.lt(0)) return CANTIDAD_NEGATIVA
+  }
   return null
+}
+
+/** Lee el valor igual que Prisma al guardarlo; null si Prisma no podría (texto mal formado, NaN, infinito). */
+function comoDecimal(x: number | string | Decimal): Decimal | null {
+  try {
+    const d = new Decimal(x)
+    return d.isFinite() ? d : null
+  } catch {
+    return null
+  }
 }
 
 /**

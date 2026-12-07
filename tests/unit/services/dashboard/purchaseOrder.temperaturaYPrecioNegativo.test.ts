@@ -18,7 +18,9 @@ import { createPurchaseOrder as createPurchaseOrderMovil } from '@/services/mobi
 import { createPurchaseOrder as createPurchaseOrderMovilHttp } from '@/controllers/mobile/purchase-order.mobile.controller'
 import { createRawMaterial } from '@/services/dashboard/rawMaterial.service'
 import {
+  CANTIDAD_INVALIDA,
   CANTIDAD_NEGATIVA,
+  PRECIO_INVALIDO,
   PRECIO_NEGATIVO,
   TEMPERATURA_NO_ES_CANTIDAD,
   TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO,
@@ -162,7 +164,7 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
   })
 
   // Codex t0b-r2 #3: −2 kg a $10 creaba un renglón de −$20 y una orden de −$23.20; recibirla bajaría la existencia sin merma.
-  it.each([-2, -0.001, Number.NaN])('una cantidad de %s da 400 antes de crear proveedor, insumo u orden', async quantity => {
+  it.each([-2, -0.001])('una cantidad de %s da 400 antes de crear proveedor, insumo u orden', async quantity => {
     prismaMock.supplier.findFirst.mockResolvedValue(null)
     await expect(crearMovil({ quantity, unitPrice: 1000 })).rejects.toMatchObject({
       statusCode: 400,
@@ -170,6 +172,26 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
     })
     expect(prismaMock.supplier.create).not.toHaveBeenCalled()
     expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
+  // Codex t0b-r3 #3: lo que Prisma no puede guardar como número daba 500 («» y « 2 ») o un texto equivocado («1,5»).
+  it.each(['', ' 2 ', '1,5', 'abc', Number.NaN, Number.POSITIVE_INFINITY])(
+    'una cantidad mal escrita (%p) da 400 «debe ser un número» y no crea nada',
+    async quantity => {
+      await expect(crearMovil({ quantity })).rejects.toMatchObject({ statusCode: 400, message: CANTIDAD_INVALIDA })
+      expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+    },
+  )
+
+  it('un precio mal escrito da 400 «debe ser un número» y no crea nada', async () => {
+    await expect(crearMovil({ unitPrice: '25,50' })).rejects.toMatchObject({ statusCode: 400, message: PRECIO_INVALIDO })
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
+  it('regresión: las cantidades en texto que Prisma sí guarda («0» y «2») siguen entrando', async () => {
+    await crearMovil({ quantity: '2' })
+    await crearMovil({ quantity: '0' })
+    expect(prismaMock.purchaseOrder.create).toHaveBeenCalledTimes(2)
   })
 
   it('regresión: la cantidad 0 del móvil sigue entrando como antes', async () => {

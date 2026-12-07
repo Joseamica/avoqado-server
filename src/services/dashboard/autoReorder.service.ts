@@ -7,6 +7,7 @@ import { logAction } from './activity-log.service'
 import { venueHasFeatureAccess, getVenueBaseTier } from '../access/basePlan.service'
 import { hasCapabilityGrant } from '../access/capabilityGrants.service'
 import { crearConNumeroDeOrden, sendPurchaseOrderEmailAsync } from './purchaseOrder.service'
+import { motivoDeRenglonDeCompraInvalido } from '../shared/renglonDeCompra'
 
 /**
  * Auto-Reorder Suggestion System
@@ -362,8 +363,20 @@ export async function createPurchaseOrdersFromSuggestions(
     }>
   >()
 
+  let skippedInvalidPrice = 0
   for (const suggestion of relevantSuggestions) {
     if (!suggestion.suggestion.recommendedSupplier) continue
+    // D41 · T0b (Codex t0b-r3 #2): una tarifa negativa guardada antes no se copia a una orden aprobada que va al proveedor.
+    // Hoy el panel y el chatbot exigen tarifa positiva; el insumo se queda sin pedir hasta que alguien corrija su tarifa.
+    if (
+      motivoDeRenglonDeCompraInvalido({
+        unitPrice: suggestion.suggestion.recommendedSupplier.pricePerUnit,
+        quantity: suggestion.suggestion.suggestedQuantity,
+      })
+    ) {
+      skippedInvalidPrice++
+      continue
+    }
 
     const supplierId = suggestion.suggestion.recommendedSupplier.id
     if (!supplierGroups.has(supplierId)) {
@@ -438,7 +451,12 @@ export async function createPurchaseOrdersFromSuggestions(
     venueId,
     action: 'AUTO_REORDER_PO_CREATED',
     entity: 'PurchaseOrder',
-    data: { ordersCreated: createdOrders.length, materialCount: rawMaterialIds.length, autoApprove: options?.autoApprove },
+    data: {
+      ordersCreated: createdOrders.length,
+      materialCount: rawMaterialIds.length,
+      autoApprove: options?.autoApprove,
+      ...(skippedInvalidPrice > 0 && { skippedInvalidPrice }),
+    },
   })
 
   return {
