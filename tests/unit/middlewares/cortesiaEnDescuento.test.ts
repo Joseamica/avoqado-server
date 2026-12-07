@@ -10,6 +10,7 @@ import {
   conCortesiaSiRegala,
   conPermisoDelDescuentoDeCuenta,
   descuentoDeCuentaDelRequest,
+  mesaSinAplicarDescuentos,
   pinDeLaCortesia,
   recordarPinDeEditarOrden,
   tieneCortesiaAutorizada,
@@ -269,6 +270,22 @@ describe('D6 (hz:1d10e3f9:D6): el descuento del catálogo de una MESA pide disco
       const { next } = await correr(req)
       expect(checkPermission).not.toHaveBeenCalled()
       expect(next).toHaveBeenCalledWith()
+      // Codex D21 r3 #3: deja dicho POR QUÉ no lo pidió, para que la transacción lo vuelva a juzgar con lo que lea.
+      expect(mesaSinAplicarDescuentos(req)).toBe('aprobacion')
+    })
+
+    it('r3 #3: por la cortesía, lo dice igual; si pidió «Aplicar descuentos», nada', async () => {
+      findFirst.mockResolvedValue({ id: 'disc-comp' })
+      const req = request({ discountId: 'disc-comp' })
+      await run(req)
+      await correr(req)
+      expect(mesaSinAplicarDescuentos(req)).toBe('cortesia')
+
+      findFirst.mockResolvedValue(null)
+      const otra = request({ discountId: 'disc-10' })
+      await correr(otra)
+      expect(checkPermission).toHaveBeenCalledWith('discounts:apply')
+      expect(mesaSinAplicarDescuentos(otra)).toBeUndefined()
     })
   })
 

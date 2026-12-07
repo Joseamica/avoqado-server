@@ -156,6 +156,19 @@ export async function conPermisoDelDescuentoDeCuenta<T>(
   }
 }
 
+/** Por qué `checkDescuentoDeMesa` no pidió `discounts:apply`: ESE descuento pedía aprobación (D4) o regalaba (cortesía). */
+export type SaltoDeMesa = 'aprobacion' | 'cortesia'
+const saltosDeMesa = new WeakMap<Request, { venueId: string; userId: string; por: SaltoDeMesa }>()
+
+/**
+ * Codex D21 r3 #3: la guardia lo decide con lo que lee al llegar la petición; si el DUEÑO cambia ESE descuento antes de que la
+ * transacción lo lea, la fila entraría sin el permiso. El escritor recibe el motivo y lo vuelve a juzgar con lo que lee bajo su candado.
+ */
+export function mesaSinAplicarDescuentos(req: Request): SaltoDeMesa | undefined {
+  const s = saltosDeMesa.get(req)
+  return s && s.venueId === req.params?.venueId && s.userId === req.authContext?.userId ? s.por : undefined
+}
+
 /**
  * D6: el descuento del catálogo de una MESA (`POST /mobile/.../orders/:orderId/discounts`) pide `discounts:apply`, como su cola sin
  * red (`APPLY_DISCOUNT`), la TPV y el manual de Mesas. Si ESE mismo descuento ya pasó por la cortesía (`orders:comp`) o por la
@@ -165,8 +178,13 @@ export async function conPermisoDelDescuentoDeCuenta<T>(
 export const checkDescuentoDeMesa = Object.assign(
   async (req: Request, res: Response, next: NextFunction) => {
     descuentosDeCuenta.delete(req)
+    saltosDeMesa.delete(req)
     const venueId = req.params.venueId
     const userId = req.authContext?.userId
+    const saltar = (por: SaltoDeMesa) => {
+      if (venueId && userId) saltosDeMesa.set(req, { venueId, userId, por })
+      return next()
+    }
     // Codex r4 #4: la cortesía sólo cubre lo que de verdad regala: el del catálogo por id si ESE es COMP (el escritor aplica el del
     // id aunque el cuerpo diga `type: COMP`); sin id, el manual `type: COMP`.
     try {
@@ -181,11 +199,11 @@ export const checkDescuentoDeMesa = Object.assign(
           select: { id: true },
         }))
       )
-        return next()
+        return saltar('aprobacion')
       const regala = conId
         ? await traeDescuentoDeCortesia(venueId, { orderDiscountId: discountId }, [])
         : req.body?.type === DiscountType.COMP
-      if (regala && tieneCortesiaAutorizada(req)) return next()
+      if (regala && tieneCortesiaAutorizada(req)) return saltar('cortesia')
     } catch (error) {
       return next(error)
     }

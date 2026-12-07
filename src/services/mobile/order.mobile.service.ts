@@ -3658,6 +3658,13 @@ export async function updateOrderDetails(
 
 const SOLO_DESCUENTOS_DE_ORDEN = 'Solo descuentos de orden aplican a la cuenta completa'
 
+type OpcionesDelDescuentoDeMesa = {
+  enLaCola?: boolean
+  autorizadoPor?: string
+  horaDelToque?: Date
+  sinAplicarDescuentos?: 'aprobacion' | 'cortesia'
+}
+
 /**
  * TABLE_SERVICE — applies a catalog ORDER-scope discount to the open check
  * and recomputes totals (same recalc the comp path uses, so % discounts
@@ -3685,8 +3692,10 @@ export async function applyOrderDiscountInTransaction(
    * D19 (encargo 01765a): `enLaCola` = lo reproduce la cola sin red (APPLY_DISCOUNT): la mesa ya lo dio, el tope no lo rechaza.
    * D6 (hz:1d10e3f9:D6): `autorizadoPor` = el gerente cuyo PIN dio `discounts:apply` a quien no lo tiene (queda como autorizador).
    * D17 (hz:a3cf9914:D17): `horaDelToque` = cuándo lo dio la mesa sin red (sólo con `enLaCola`): el vencimiento se mide ahí, como Mostrador.
+   * D21 (Codex r3 #3): `sinAplicarDescuentos` = la guardia de la ruta no pidió `discounts:apply` porque ESE descuento pedía aprobación o
+   * regalaba (`mesaSinAplicarDescuentos`); aquí se vuelve a juzgar con lo leído bajo el candado.
    */
-  opciones: { enLaCola?: boolean; autorizadoPor?: string; horaDelToque?: Date } = {},
+  opciones: OpcionesDelDescuentoDeMesa = {},
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
 
@@ -3808,6 +3817,13 @@ export async function applyOrderDiscountInTransaction(
   // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
   const pideAprobacion = pideAprobacionDeGerente(discount)
   if (pideAprobacion && !aprobacion) throw sinAprobacionDelDescuento()
+  // 🔴 D21 (Codex r3 #3): si el DUEÑO le quitó «Requiere aprobación» (o dejó de ser cortesía) después de que la ruta se saltó
+  // `discounts:apply` por eso, la fila no entra sin ese permiso: 403 canónico (el controlador abre el teclado del gerente).
+  if (
+    (opciones.sinAplicarDescuentos === 'aprobacion' && !pideAprobacion) ||
+    (opciones.sinAplicarDescuentos === 'cortesia' && discount.type !== 'COMP')
+  )
+    throw new DescuentoDeCuentaSinPermisoError()
   // hz:6d7988af:D3 (Codex r1 #1, r2 #1): en la COLA, «ya está» se pregunta ANTES del alcance: la TPV aplica en línea descuentos por
   // producto o categoría y, si se pierde la respuesta, su reenvío llega aquí; lo que ya entró se contesta como hecho. En línea, el orden
   // de siempre: primero el alcance.
@@ -3935,7 +3951,7 @@ export async function applyOrderDiscount(
   puedeRegalar = false,
   aprobacion?: { porPin?: string },
   motivo: MotivoDeDescuento = {},
-  opciones: { enLaCola?: boolean; autorizadoPor?: string; horaDelToque?: Date } = {},
+  opciones: OpcionesDelDescuentoDeMesa = {},
 ) {
   const resultado = await withDeadlockRetry(
     tx => applyOrderDiscountInTransaction(tx, venueId, orderId, discountId, staffId, puedeRegalar, aprobacion, motivo, opciones),

@@ -1196,6 +1196,59 @@ describe('D21 · Mesas (Codex D13 r6 #1): el PIN de «Aplicar descuentos en TPV�
     await applyOrderDiscount(VENUE, otra.id, LIBRE, 'sesion-1', false, { porPin: 'sv-otro-gerente' })
     expect(otra.filas()[0].authorizedById ?? null).toBeNull()
   })
+
+  // Codex D21 r3 #3: la guardia se saltó «Aplicar descuentos» porque ESE descuento pedía aprobación (o regalaba); si el DUEÑO lo cambió
+  // antes de que la transacción lo leyera, la fila entraría sin el permiso ni su firma. Se juzga con lo leído aquí: 403 con teclado.
+  it('🔴 r3 #3: se saltó «Aplicar descuentos» por la aprobación y el DUEÑO la apagó: 403 (teclado del gerente) y la cuenta no cambia', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    await expect(
+      applyOrderDiscount(
+        VENUE,
+        cuenta.id,
+        LIBRE,
+        'sesion-1',
+        false,
+        { porPin: 'sv-gerente-d4' },
+        {},
+        { sinAplicarDescuentos: 'aprobacion' },
+      ),
+    ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+    expect(cuenta.filas()).toEqual([])
+  })
+
+  it('🔴 r3 #3: se saltó «Aplicar descuentos» por la cortesía y el DUEÑO la cambió a un %: 403 y la cuenta no cambia', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    await expect(
+      applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', true, { porPin: 'sv-gerente' }, {}, { sinAplicarDescuentos: 'cortesia' }),
+    ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+    expect(cuenta.filas()).toEqual([])
+  })
+
+  it('regresión r3 #3: si ESE descuento sigue pidiendo aprobación (o sigue siendo cortesía), entra como siempre', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    await applyOrderDiscount(
+      VENUE,
+      cuenta.id,
+      APROBACION,
+      'sesion-1',
+      false,
+      { porPin: 'sv-gerente-d4' },
+      {},
+      { sinAplicarDescuentos: 'aprobacion' },
+    )
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: APROBACION, authorizedById: 'sv-gerente-d4' })])
+    catalogo['desc-cortesia'] = { ...catalogo[LIBRE], id: 'desc-cortesia', name: 'Cortesía', type: 'COMP', value: 100 }
+    try {
+      const otra = await cuentaAbierta(db)
+      await applyOrderDiscount(VENUE, otra.id, 'desc-cortesia', 'sesion-1', true, undefined, {}, { sinAplicarDescuentos: 'cortesia' })
+      expect(otra.filas()).toEqual([expect.objectContaining({ discountId: 'desc-cortesia' })])
+    } finally {
+      delete catalogo['desc-cortesia']
+    }
+  })
 })
 
 describe('D21 · el PIN del descuento de cuenta vale para ESE carrito y ESE valor (hz:a3cf9914:D21)', () => {

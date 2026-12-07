@@ -2,6 +2,8 @@ import type { NextFunction, Request, Response } from 'express'
 import { applyOrderDiscount } from '@/controllers/mobile/order.mobile.controller'
 import { applyOrderDiscount as aplicarEnServicio } from '@/services/mobile/order.mobile.service'
 import * as guardia from '@/middlewares/cortesiaPidePermiso.middleware'
+import { DescuentoDeCuentaSinPermisoError } from '@/errors/AppError'
+import { checkPermission } from '@/middlewares/checkPermission.middleware'
 
 jest.mock('@/services/mobile/order.mobile.service', () => ({ applyOrderDiscount: jest.fn() }))
 jest.mock('@/middlewares/cortesiaPidePermiso.middleware', () => ({
@@ -10,7 +12,17 @@ jest.mock('@/middlewares/cortesiaPidePermiso.middleware', () => ({
   pinDeLaCortesia: jest.fn(),
   descuentoDeCuentaDelRequest: jest.fn(),
   aprobacionDelDescuento: jest.fn(),
+  mesaSinAplicarDescuentos: jest.fn(),
 }))
+// El 403 canónico de `checkPermission` (el que abre el teclado del gerente en la caja).
+jest.mock('@/middlewares/checkPermission.middleware', () => ({
+  ...jest.requireActual('@/middlewares/checkPermission.middleware'),
+  checkPermission: jest.fn(
+    (permiso: string) => (_req: Request, res: Response) =>
+      res.status(403).json({ error: 'Forbidden', required: permiso, overridable: true }),
+  ),
+}))
+jest.mock('@/middlewares/permissionFlag.middleware', () => ({ tienePermisoEnVenue: jest.fn().mockResolvedValue(false) }))
 
 const req = () =>
   ({
@@ -57,5 +69,35 @@ describe('applyOrderDiscount (Mesas): quién autorizó queda en la fila', () => 
     ;(guardia.descuentoDeCuentaDelRequest as jest.Mock).mockReturnValue(undefined)
     await applyOrderDiscount(req(), res(), jest.fn() as NextFunction)
     expect(ultimoArgumento()).toEqual({})
+  })
+})
+
+describe('applyOrderDiscount (Mesas), Codex D21 r3 #3: la guardia no pidió «Aplicar descuentos» por ESE descuento', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(guardia.tieneCortesiaAutorizada as jest.Mock).mockReturnValue(false)
+    ;(guardia.pinDeLaCortesia as jest.Mock).mockReturnValue(undefined)
+    ;(guardia.descuentoDeCuentaDelRequest as jest.Mock).mockReturnValue(undefined)
+    ;(guardia.aprobacionDelDescuento as jest.Mock).mockReturnValue({ porPin: 'sv-gerente-d4' })
+    ;(guardia.mesaSinAplicarDescuentos as jest.Mock).mockReturnValue('aprobacion')
+  })
+
+  it('le pasa al servicio POR QUÉ no se pidió', async () => {
+    ;(aplicarEnServicio as jest.Mock).mockResolvedValue({ id: 'od1' })
+    await applyOrderDiscount(req(), res(), jest.fn() as NextFunction)
+    expect(ultimoArgumento()).toEqual({ sinAplicarDescuentos: 'aprobacion' })
+  })
+
+  it('🔴 si el servicio ya no lo ve pidiendo aprobación: el 403 canónico de «Aplicar descuentos» (teclado del gerente), sin error suelto', async () => {
+    ;(aplicarEnServicio as jest.Mock).mockRejectedValue(new DescuentoDeCuentaSinPermisoError())
+    const r = res()
+    const json = r.json // el helper lo envuelve mientras pide el permiso y deja una copia atada al terminar
+    const next = jest.fn() as NextFunction
+    await applyOrderDiscount(req(), r, next)
+    expect(checkPermission).toHaveBeenCalledWith('discounts:apply')
+    expect(r.status).toHaveBeenCalledWith(403)
+    expect(json).toHaveBeenCalledWith(expect.objectContaining({ required: 'discounts:apply', overridable: true }))
+    expect(next).not.toHaveBeenCalled()
+    expect(aplicarEnServicio).toHaveBeenCalledTimes(1)
   })
 })

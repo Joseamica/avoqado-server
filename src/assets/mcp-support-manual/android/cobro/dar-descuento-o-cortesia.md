@@ -34,7 +34,7 @@ keywords:
   - descuento vencido sin internet
   - me pide PIN al poner un descuento
   - el descuento cambió o es de otro carrito
-  - cambió el cliente mientras el gerente autorizaba
+  - la venta cambió mientras el gerente autorizaba
   - el mesero no puede poner descuentos
   - tu puesto no puede aplicar descuentos
 ---
@@ -72,7 +72,7 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Si aparece «Este descuento deja la cuenta en $0: es una cortesía. Esta cortesía la da un gerente con su sesión.», que la cobre un gerente con su propia sesión, o quita el descuento.
 
 - Si al tocar un descuento aparece «Tu puesto no puede aplicar descuentos. Pide a alguien con el permiso «Aplicar descuentos» que lo aplique con su sesión.», el descuento no se puso (el negocio tiene apagado el PIN de gerente, o tu puesto no puede abrir cuentas): que lo aplique alguien con ese permiso desde su propia sesión.
-- Si después del PIN del gerente aparece «Cambió el cliente mientras el gerente autorizaba. Vuelve a tocar el descuento para pedir su código.», el descuento no se puso: mientras el gerente escribía su PIN se cambió o se quitó el cliente de la venta (por ejemplo, se escaneó la tarjeta de otro cliente). Vuelve a tocar el descuento para que un gerente escriba su PIN otra vez.
+- Si después del PIN del gerente aparece «La venta cambió mientras el gerente autorizaba. Vuelve a tocar el descuento para pedir su código.», el descuento no se puso: mientras el gerente escribía su PIN se cambió o se quitó el cliente de la venta (por ejemplo, se escaneó la tarjeta de otro cliente), o se quitaron todos los productos del carrito. Vuelve a tocar el descuento para que un gerente escriba su PIN otra vez.
 - Si al cobrar, al guardar con *Pagar después* o al cobrar con saldo de tarjeta aparece «Este descuento lo autoriza un gerente. Quítalo y vuelve a ponerlo para pedir su código.», la venta no salió: el descuento lo puso otra persona (entraste con *Cambiar usuario*), el carrito se volvió a abrir desde *Carritos guardados*, se cambió o se quitó el cliente de la venta después del PIN (ponerle cliente a una venta que no tenía no lo pide otra vez), o se quitaron todos los productos del carrito después del PIN (el PIN es de esa venta: lo que se agregue después es otra). Quita el descuento y vuelve a ponerlo para que un gerente escriba su PIN.
 - Si al cobrar aparece «El código del gerente para este descuento ya se usó en otra venta (también si se anuló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.», la venta no se registró: el PIN del gerente vale para una sola venta, aunque esa venta se haya anulado (por ejemplo, la tarjeta no pasó y se rehace la venta). Quita el descuento y vuelve a ponerlo para que un gerente escriba su PIN otra vez.
 - Si al cobrar aparece «El descuento cambió o es de otro carrito: el código del gerente no lo cubre. Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.», la venta no se registró: el PIN del gerente vale sólo para el carrito y el valor del descuento que vio al escribirlo (por ejemplo, el descuento manual era de $10 y ahora es de $15). Quita el descuento y vuelve a ponerlo para que un gerente escriba su PIN otra vez.
