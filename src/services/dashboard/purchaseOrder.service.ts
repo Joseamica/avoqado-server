@@ -673,7 +673,7 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
     return sum.add(new Decimal(item.unitPrice).mul(item.quantityOrdered))
   }, new Decimal(0))
 
-  const taxRate = data.taxRate || 0.16
+  const taxRate = data.taxRate ?? 0.16 // `??`: el 0 del IVA apagado es una tasa válida (hz:b269897f:D3)
   const commissionRate = data.commissionRate || 0
 
   // Misma fórmula que al editar y que al cambiar impuestos — un solo lugar.
