@@ -194,3 +194,38 @@ describe('plan 5 (D6) · el MCP no muestra ni «des-86» productos archivados', 
     expect(mockProductFindMany).toHaveBeenLastCalledWith(pideVigentes)
   })
 })
+
+// hz:cf6cbc51:D1 — el dueño pregunta por chat «¿este servicio cobra al reservar?»: la ficha lo dice.
+describe('menu_item_detail — pago por adelantado del servicio', () => {
+  const ficha = (type: string, upfrontPolicy: string | null) => ({
+    name: 'Corte',
+    sku: 'S1',
+    description: null,
+    type,
+    price: 250,
+    cost: null,
+    active: true,
+    prepTime: null,
+    calories: null,
+    imageUrl: null,
+    upfrontPolicy,
+    trackInventory: false,
+    inventoryMethod: null,
+    category: { name: 'Servicios' },
+    modifierGroups: [],
+  })
+
+  it('un servicio trae su política; «inherit» si la base no dice nada', async () => {
+    mockProductFindMany.mockResolvedValue([{ id: 'p1', name: 'Corte', active: true, price: 250 }])
+    mockProductFindFirst.mockResolvedValueOnce(ficha('APPOINTMENTS_SERVICE', 'required'))
+    expect(parse(await call({ venueId: 'v1', name: 'corte' })).item.upfrontPayment).toBe('required')
+    mockProductFindFirst.mockResolvedValueOnce(ficha('CLASS', null))
+    expect(parse(await call({ venueId: 'v1', name: 'corte' })).item.upfrontPayment).toBe('inherit')
+  })
+
+  it('un platillo no lo trae (no se reserva)', async () => {
+    mockProductFindMany.mockResolvedValue([{ id: 'p1', name: 'Corte', active: true, price: 250 }])
+    mockProductFindFirst.mockResolvedValueOnce(ficha('FOOD', 'inherit'))
+    expect(parse(await call({ venueId: 'v1', name: 'corte' })).item).not.toHaveProperty('upfrontPayment')
+  })
+})

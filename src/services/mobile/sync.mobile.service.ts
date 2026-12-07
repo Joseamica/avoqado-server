@@ -60,6 +60,7 @@ import { FOLIO_VALIDO } from '../kds/kitchenTicketPlanning'
 import { applyKitchenPreparation, preparationActionSchema, preparationCommandSchema } from '../kds/kitchenPreparation.service'
 import { preparationPermissions } from '../kds/kitchenPreparation'
 import { motivoDelDescuento } from '../shared/motivoDelDescuento'
+import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
@@ -2242,18 +2243,24 @@ async function applyOrderMutation(
       // `requiredPermissionsForIntent`.
       // D4 (hz:f34960c5:D4): lo mismo para un % o fijo con «Requiere aprobación»: entra si la sesión que lo sube tiene
       // `tpv-orders:discount`; si no, 403 PERMISSION_DENIED ⇒ REJECTED visible (sin red no hay PIN). Una caída de base sigue en RETRY.
-      await orderMobileService.applyOrderDiscount(
-        venueId,
-        orderId,
-        discountId,
-        staffId,
-        authorizeIntent?.(intent, 'orders:comp') === true,
-        authorizeIntent?.(intent, 'tpv-orders:discount') === true ? {} : undefined,
-        // Encargo f998c8: el motivo viaja en el payload (opcional; uno viejo no lo trae y entra «Sin motivo», nunca REJECTED).
-        motivoDelDescuento(p.reason, p.reasonComment),
-        // D19 (encargo 01765a): la mesa ya dio el descuento sin red; si el tope se llenó mientras tanto, no se rechaza (el uso cuenta).
-        { enLaCola: true, horaDelToque },
-      )
+      try {
+        await orderMobileService.applyOrderDiscount(
+          venueId,
+          orderId,
+          discountId,
+          staffId,
+          authorizeIntent?.(intent, 'orders:comp') === true,
+          authorizeIntent?.(intent, 'tpv-orders:discount') === true ? {} : undefined,
+          // Encargo f998c8: el motivo viaja en el payload (opcional; uno viejo no lo trae y entra «Sin motivo», nunca REJECTED).
+          motivoDelDescuento(p.reason, p.reasonComment),
+          // D19 (encargo 01765a): la mesa ya dio el descuento sin red; si el tope se llenó mientras tanto, no se rechaza (el uso cuenta).
+          { enLaCola: true, horaDelToque },
+        )
+      } catch (error) {
+        // 🔴 hz:6d7988af:D3: ese descuento ya está en la cuenta (casi siempre: el POST entró y se perdió la respuesta). Lo que pedía el
+        // intent ya es cierto y la transacción no escribió nada (ni fila ni uso): ACKED, sin la falsa «operación por revisar».
+        if ((error as { code?: unknown })?.code !== DESCUENTO_YA_APLICADO) throw error
+      }
       break
     }
     case 'APPLY_SERVICE_CHARGE': {
