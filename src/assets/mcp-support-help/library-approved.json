@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-07T19:56:52.805Z",
-  "approvedHash": "686b042a5d50649a1d31b1a87a8accf84c698f8f7ebe5509316bcc992c99b2ad",
+  "approvedAt": "2026-12-07T22:49:01.673Z",
+  "approvedHash": "3d4ccb3a5ca61e2868cbdafa914c8e25cc697329fdebbaaeae7d08ffcac3dc2e",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -1086,6 +1086,14 @@
         "tpv:read"
       ]
     },
+    "dashboard/terminales/menu-de-cada-aparato": {
+      "sha256": "4f42971eb21cdf91e35218a0b7a5c652276d0b34313a8247db8a4c9e5067d979",
+      "requiredPermissions": [
+        "tpv:update"
+      ],
+      "featureCode": "DEVICE_MENUS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/turnos/editar-o-eliminar-turno": {
       "sha256": "ee86dd4f7cfeb3d5a0935bd6513d28efa178ab480ceb6445cd5667182546ef95",
       "requiredPermissions": [
@@ -1179,7 +1187,7 @@
       "gateKind": "FEATURE"
     },
     "general/overview": {
-      "sha256": "551fee1092e685c8a55fe90223d906f68a7bf58a710073ca600c6ef36b1ad909",
+      "sha256": "6b5b9b801319cdfa8cf99ff3258495482345dc75d13eb859ba5b37db6e15adee",
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {
