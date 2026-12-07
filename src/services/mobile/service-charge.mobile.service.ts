@@ -24,6 +24,7 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { esOrdenImportada, esPedidoDePlataforma, rechazarSiEsImportada } from '../shared/ordenImportada'
 import { esCuentaDeTarjetasEnTx, rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
+import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 
 /** Resuelve StaffVenue.id: appliedById NO acepta un Staff.id (P2003). */
 async function resolveStaffVenueId(tx: Prisma.TransactionClient, venueId: string, staffId?: string): Promise<string | undefined> {
@@ -140,6 +141,7 @@ export async function applyServiceCharge(venueId: string, orderId: string, servi
       if ((err as { code?: string }).code === 'P2002') throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
       throw err
     })
+  avisarQueCambioLaCuenta(venueId, orderId)
 
   void (await import('../dashboard/activity-log.service')).logAction({
     action: 'ORDER_SERVICE_CHARGE_APPLIED',
@@ -184,6 +186,7 @@ export async function removeServiceCharge(venueId: string, orderId: string, orde
     tx => removeServiceChargeInTransaction(tx, venueId, orderId, orderServiceChargeId),
     ORDER_LOCK_WAIT_BUDGET,
   )
+  avisarQueCambioLaCuenta(venueId, orderId)
 
   void (await import('../dashboard/activity-log.service')).logAction({
     action: 'ORDER_SERVICE_CHARGE_REMOVED',

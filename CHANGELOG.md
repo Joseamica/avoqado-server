@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Mesas (D2): poner o quitar un descuento o un cargo por servicio en una cuenta avisa por el socket (`order_updated` con `orderId`,
+  como una ronda) en cuanto queda guardado: rutas de la TPV y del POS (con y sin llave de operación), la cola sin red y el MCP. La
+  lista de Mesas de la TPV se corrige sola aunque el mesero haya regresado antes de que el descuento terminara de guardarse.
 - Logs del sistema (SUPERADMIN, `GET /superadmin/system-logs`): sin fecha, busca en Render sólo las últimas 24 h. Con el filtro «Error» y sin ventana, Render hojeaba todo el historial (3.6–27 s, y el 3-nov 8 fallos seguidos a los 20 s); con 24 h, 0.3–1.4 s medido el 8-nov. La respuesta suma `windowStart` y `olderEndTime` (opcionales) para «Ver anteriores», hasta los ~7 días que guarda Render. Si Render se cuelga, se rinde a los 7 s y reintenta una vez; si sigue, contesta 504 con un mensaje claro antes de los 20 s del navegador. El `limit` se acota a 1–100 también con basura.
 - Cupones al cobrar (D5): `POST /mobile/.../orders` y `POST /tpv/.../orders/with-items` aceptan `couponCode` opcional; el servidor lo valida, calcula el monto y liga la fila. El uso se cuenta al quedar pagada la venta por cualquier camino (`onOrderPaid`) y en el carrito gratis de la terminal. Validar devuelve textos en español; en la terminal, además, `couponId`, `code`, `scope`, `maxDiscountAmount` y `errorCode` opcionales.
 - AngelPay: las respuestas JSON HTTP omiten la clave de firma del webhook, también en cuentas anidadas, sin modificar sus datos persistidos ni las credenciales SDK solicitadas.

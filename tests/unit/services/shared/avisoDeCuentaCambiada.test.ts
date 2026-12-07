@@ -1,0 +1,202 @@
+/**
+ * D2 (hz:bfdfe409:D2): poner o quitar un descuento o un cargo por servicio AVISA por el socket (`order_updated`), igual que una
+ * ronda. Sin el aviso, la lista de Mesas de la TPV que se pidió ANTES de que el descuento terminara de guardarse se quedaba con el
+ * total viejo hasta salir y volver (Codex r2 #1). El aviso sale DESPUÉS de guardar (si la escritura falla, no hay aviso) y nunca
+ * convierte un descuento ya guardado en un error.
+ */
+const mockBroadcast = jest.fn()
+const mockGetBroadcasting = jest.fn(() => ({ broadcastToVenue: mockBroadcast }) as unknown)
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: () => mockGetBroadcasting() },
+}))
+jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn().mockResolvedValue(undefined) }))
+jest.mock('@/services/tpv/discount.tpv.service')
+jest.mock('@/middlewares/cortesiaPidePermiso.middleware', () => ({
+  ...jest.requireActual('@/middlewares/cortesiaPidePermiso.middleware'),
+  tieneCortesiaAutorizada: jest.fn(() => false),
+  pinDeLaCortesia: jest.fn(() => undefined),
+  conCortesiaSiRegala: jest.fn((_req: unknown, _res: unknown, operacion: (c: unknown) => Promise<unknown>) => operacion(undefined)),
+}))
+jest.mock('@/utils/serializableRetry', () => ({
+  ...jest.requireActual('@/utils/serializableRetry'),
+  withDeadlockRetry: jest.fn(),
+}))
+jest.mock('@/services/mobile/http-operation.mobile.service', () => ({
+  ...jest.requireActual('@/services/mobile/http-operation.mobile.service'),
+  parseHttpOperation: jest.fn(),
+  executeHttpOperation: jest.fn(),
+}))
+jest.mock('@/controllers/mobile/http-operation.mobile.controller', () => ({ sendHttpOperationReply: jest.fn() }))
+
+import * as tpvController from '@/controllers/tpv/discount.tpv.controller'
+import * as discountTpvService from '@/services/tpv/discount.tpv.service'
+import { applyOrderDiscount, removeOrderDiscount } from '@/services/mobile/order.mobile.service'
+import { applyServiceCharge, removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
+import * as orderMobileController from '@/controllers/mobile/order.mobile.controller'
+import * as serviceChargeMobileController from '@/controllers/mobile/service-charge.mobile.controller'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { executeHttpOperation, parseHttpOperation } from '@/services/mobile/http-operation.mobile.service'
+import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
+import { prismaMock } from '../../../__helpers__/setup'
+
+const VENUE = 'cvenue000000000000000000a'
+const ORDEN = 'corder000000000000000000a'
+const AVISO = ['order_updated', { orderId: ORDEN }]
+
+const tpvService = discountTpvService as jest.Mocked<typeof discountTpvService>
+const retryMock = withDeadlockRetry as jest.Mock
+const operacionMock = parseHttpOperation as jest.Mock
+const ejecutarMock = executeHttpOperation as jest.Mock
+
+function diferido<T>() {
+  let resolver!: (v: T) => void
+  let rechazar!: (e: unknown) => void
+  const promesa = new Promise<T>((res, rej) => {
+    resolver = res
+    rechazar = rej
+  })
+  return { promesa, resolver, rechazar }
+}
+
+const respuesta = () => {
+  const res: any = {}
+  res.status = jest.fn(() => res)
+  res.json = jest.fn(() => res)
+  return res
+}
+const pedido = (params: Record<string, string>, body: Record<string, unknown> = {}) =>
+  ({ params: { venueId: VENUE, orderId: ORDEN, ...params }, body, query: {}, authContext: { userId: 'cstaff00000000000000000a' } }) as any
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockGetBroadcasting.mockImplementation(() => ({ broadcastToVenue: mockBroadcast }))
+  tpvService.membresiaDeQuienLlama.mockResolvedValue('csv0000000000000000000000' as any)
+})
+
+describe('avisarQueCambioLaCuenta', () => {
+  it('manda order_updated al negocio con el id de la cuenta', () => {
+    avisarQueCambioLaCuenta(VENUE, ORDEN)
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+  })
+
+  it('sin socket (arranque, pruebas) no truena', () => {
+    mockGetBroadcasting.mockImplementation(() => null)
+    expect(() => avisarQueCambioLaCuenta(VENUE, ORDEN)).not.toThrow()
+  })
+
+  it('si el socket truena, el descuento ya guardado no se vuelve un error', () => {
+    mockBroadcast.mockImplementationOnce(() => {
+      throw new Error('socket caído')
+    })
+    expect(() => avisarQueCambioLaCuenta(VENUE, ORDEN)).not.toThrow()
+  })
+})
+
+describe('TPV · controlador de descuentos', () => {
+  const next = jest.fn()
+
+  it('predefinido aplicado: avisa; rechazado o con error: no', async () => {
+    tpvService.applyPredefinedDiscount.mockResolvedValueOnce({ success: true, amount: 10, newOrderTotal: 90 } as any)
+    await tpvController.applyPredefinedDiscount(pedido({}, { discountId: 'cd' }), respuesta(), next)
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+
+    mockBroadcast.mockClear()
+    tpvService.applyPredefinedDiscount.mockResolvedValueOnce({ success: false, error: 'no' } as any)
+    await tpvController.applyPredefinedDiscount(pedido({}, { discountId: 'cd' }), respuesta(), next)
+    tpvService.applyPredefinedDiscount.mockRejectedValueOnce(new Error('candado'))
+    await tpvController.applyPredefinedDiscount(pedido({}, { discountId: 'cd' }), respuesta(), next)
+    expect(mockBroadcast).not.toHaveBeenCalled()
+  })
+
+  it('manual y cupón aplicados avisan', async () => {
+    tpvService.applyManualDiscount.mockResolvedValueOnce({ success: true, amount: 5, newOrderTotal: 95 } as any)
+    await tpvController.applyManualDiscount(pedido({}, { type: 'PERCENTAGE', value: 5, reason: 'x' }), respuesta(), next)
+    tpvService.applyCouponCode.mockResolvedValueOnce({ success: true, amount: 5, newOrderTotal: 90 } as any)
+    await tpvController.applyCouponCode(pedido({}, { couponCode: 'PROMO10' }), respuesta(), next)
+    expect(mockBroadcast).toHaveBeenCalledTimes(2)
+    expect(mockBroadcast).toHaveBeenNthCalledWith(2, VENUE, ...AVISO)
+  })
+
+  it('automáticos: avisa sólo si aplicó alguno', async () => {
+    tpvService.applyAutomaticDiscounts.mockResolvedValueOnce({ applied: 0 } as any)
+    await tpvController.applyAutomaticDiscounts(pedido({}), respuesta(), next)
+    expect(mockBroadcast).not.toHaveBeenCalled()
+    tpvService.applyAutomaticDiscounts.mockResolvedValueOnce({ applied: 2 } as any)
+    await tpvController.applyAutomaticDiscounts(pedido({}), respuesta(), next)
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+  })
+
+  it('quitar el descuento avisa', async () => {
+    tpvService.removeDiscount.mockResolvedValueOnce({ success: true, newOrderTotal: 100 } as any)
+    await tpvController.removeDiscount(pedido({ discountId: 'cod' }), respuesta(), next)
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+  })
+})
+
+describe('mobile (POS, cola sin red, MCP) · servicios', () => {
+  it('descuento de mesa: avisa DESPUÉS de guardar, y no si la escritura falla', async () => {
+    const tx = diferido<unknown>()
+    retryMock.mockReturnValueOnce(tx.promesa)
+    const aplicado = applyOrderDiscount(VENUE, ORDEN, 'cdiscount', 'cstaff')
+    await Promise.resolve()
+    expect(mockBroadcast).not.toHaveBeenCalled()
+    tx.resolver({ row: { id: 'cod', name: 'Promo', amount: 10 }, totals: { total: 90 } })
+    await aplicado
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+
+    mockBroadcast.mockClear()
+    retryMock.mockRejectedValueOnce(new Error('candado'))
+    await expect(applyOrderDiscount(VENUE, ORDEN, 'cdiscount', 'cstaff')).rejects.toThrow('candado')
+    expect(mockBroadcast).not.toHaveBeenCalled()
+  })
+
+  it('quitar el descuento de mesa avisa', async () => {
+    retryMock.mockResolvedValueOnce({ row: { name: 'Promo', taxReduction: 0 }, refund: null, stampRefund: null, totals: { total: 100 } })
+    await removeOrderDiscount(VENUE, ORDEN, 'cod', 'cstaff')
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+  })
+
+  it('cargo por servicio: poner y quitar avisan después de guardar; si falla, no', async () => {
+    const tx = diferido<unknown>()
+    prismaMock.$transaction.mockReturnValueOnce(tx.promesa as any)
+    const aplicado = applyServiceCharge(VENUE, ORDEN, 'csc', 'cstaff')
+    await Promise.resolve()
+    expect(mockBroadcast).not.toHaveBeenCalled()
+    tx.resolver({ charge: { name: 'Servicio' }, amount: 10, totals: { total: 110 } })
+    await aplicado
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+
+    mockBroadcast.mockClear()
+    prismaMock.$transaction.mockResolvedValueOnce({ row: { name: 'Servicio' }, totals: { total: 100 } } as any)
+    await removeServiceCharge(VENUE, ORDEN, 'cosc', 'cstaff')
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+
+    mockBroadcast.mockClear()
+    prismaMock.$transaction.mockRejectedValueOnce(new Error('candado'))
+    await expect(removeServiceCharge(VENUE, ORDEN, 'cosc', 'cstaff')).rejects.toThrow('candado')
+    expect(mockBroadcast).not.toHaveBeenCalled()
+  })
+})
+
+describe('mobile · controladores con llave de operación', () => {
+  const terminal = (appliedNow: boolean) => ({ kind: 'TERMINAL', envelope: { outcome: 'APPLIED' }, appliedNow, audit: {} })
+  const casos: Array<[string, (req: any, res: any, next: any) => Promise<unknown>, Record<string, string>, Record<string, unknown>]> = [
+    ['poner descuento', orderMobileController.applyOrderDiscount, {}, { discountId: 'cdiscount0000000000000000' }],
+    ['quitar descuento', orderMobileController.removeOrderDiscount, { orderDiscountId: 'cod000000000000000000000a' }, {}],
+    ['poner cargo', serviceChargeMobileController.applyServiceCharge, {}, { serviceChargeId: 'csc000000000000000000000a' }],
+    ['quitar cargo', serviceChargeMobileController.removeServiceCharge, { orderServiceChargeId: 'cosc00000000000000000000a' }, {}],
+  ]
+
+  it.each(casos)('%s: avisa cuando se aplicó ahora; la respuesta repetida no avisa otra vez', async (_n, controlador, params, body) => {
+    operacionMock.mockReturnValue({ id: 'op' })
+    ejecutarMock.mockResolvedValueOnce(terminal(true))
+    await controlador(pedido(params, body), respuesta(), jest.fn())
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+
+    mockBroadcast.mockClear()
+    ejecutarMock.mockResolvedValueOnce(terminal(false))
+    await controlador(pedido(params, body), respuesta(), jest.fn())
+    expect(mockBroadcast).not.toHaveBeenCalled()
+  })
+})

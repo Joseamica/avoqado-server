@@ -24,6 +24,7 @@ import { BadRequestError, ForbiddenError, UnauthorizedError } from '@/errors/App
 import { parseHttpOperation, manifestSchema, executeHttpOperation } from '@/services/mobile/http-operation.mobile.service'
 import { sendHttpOperationReply } from './http-operation.mobile.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import {
   aprobacionDelDescuento,
@@ -1170,6 +1171,7 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
     if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       void logAction({ action: 'ORDER_DISCOUNT_APPLIED', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
     }
     return sendHttpOperationReply(res, operation, reply)
@@ -1366,6 +1368,7 @@ export const removeOrderDiscount = async (req: Request, res: Response, next: Nex
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
     if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       void logAction({ action: 'ORDER_DISCOUNT_REMOVED', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
     }
     return sendHttpOperationReply(res, operation, reply)
