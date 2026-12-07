@@ -958,17 +958,18 @@ export async function getReservationByCancelSecret(venueId: string, cancelSecret
       orderBy: { createdAt: 'asc' as const },
     },
   }
-  let reservation = await prisma.reservation.findFirst({
+  const abierta = await prisma.reservation.findFirst({
     where: { cancelSecret, venue: { slug: venueId } }, // venueId here is actually venueSlug for public routes
     include,
   })
-  if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+  if (!abierta) throw new NotFoundError('Reservacion no encontrada')
+  let reservation = abierta
   // hz:ea4f509b:D2: la liga de una reserva que se cambió de clase abre la reserva VIGENTE (la vieja quedó cancelada apuntándole, y la
   // nueva pudo cambiarse otra vez). Así la liga del correo viejo y la página de reservas ya publicada siguen en su reserva de hoy.
   const ligaDe = reservation.changedToReservationId ? reservation.confirmationCode : null
   // ponytail: tope de 20 cambios seguidos de la misma reserva; nadie cambia de clase más veces que eso.
   for (let saltos = 0; reservation.changedToReservationId && saltos < 20; saltos++) {
-    const siguiente = await prisma.reservation.findFirst({
+    const siguiente: typeof reservation | null = await prisma.reservation.findFirst({
       where: { id: reservation.changedToReservationId, venueId: reservation.venueId },
       include,
     })
