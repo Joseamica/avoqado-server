@@ -82,6 +82,8 @@ function db() {
   return {
     $queryRaw: jest.fn(async () => [{ id: 'order' }]),
     order: { count: jest.fn(async () => 0), findUnique: jest.fn(async () => order()), update: jest.fn(async () => ({})) },
+    // D1 (Codex r3 #3): el cerco del cobro de tarjeta en curso; por defecto no hay ninguno.
+    terminalPaymentRequest: { findFirst: jest.fn(async () => null as { requestId: string } | null) },
     orderDiscount: {
       findFirst: jest.fn(async () => ({ id: 'od', orderId: 'order', discountId: null, amount: 10, taxReduction: 0 })),
       create: jest.fn(async () => ({ id: 'od' })),
@@ -183,6 +185,72 @@ describe('fresh discount mutations', () => {
     else await expect(run()).rejects.toMatchObject({ message: rechazoPorCuentaPagada[name] })
     expect(tx.orderDiscount.create).not.toHaveBeenCalled()
     expect(tx.orderDiscount.delete).not.toHaveBeenCalled()
+  })
+  // D1 «A · como Square» (founder, 7-dic, hz:bfdfe409:D1): con un abono ningún descuento NUEVO entra (antes la TPV en línea lo dejaba
+  // pasar sin tope y la cuenta podía quedar debajo de lo cobrado); los automáticos no ponen nada y no truenan; quitar uno sigue igual.
+  it.each(writers.filter(([name]) => name === 'predefined' || name === 'manual'))(
+    '🔴 D1: %s rechaza una cuenta con abono (PARTIAL), leída en el tx, con el texto de qué hacer',
+    async (_name, run) => {
+      tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PARTIAL', paidAmount: 50 })
+      await expect(run()).rejects.toMatchObject({
+        message: 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+      })
+      expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+      expect(tx.order.update).not.toHaveBeenCalled()
+    },
+  )
+  it('🔴 D1: el cupón no entra en una cuenta con abono y lo dice', async () => {
+    tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PARTIAL', paidAmount: 50 })
+    expect(await tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')).toMatchObject({
+      success: false,
+      error: 'Esta cuenta ya tiene un pago: el cupón se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+    })
+    expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+  })
+  it('🔴 D1: los automáticos no ponen nada en una cuenta con abono y no truenan', async () => {
+    tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PARTIAL', paidAmount: 50 })
+    expect(await tpv.applyAutomaticDiscounts('venue', 'order', 'staff')).toMatchObject({ applied: 0, totalSavings: 0 })
+    expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+    expect(tx.order.update).not.toHaveBeenCalled()
+  })
+  // Codex r3 #1: devolver TODO el abono deja la cuenta en PARTIAL con $0 pagados; ahí ya no hay abono y el descuento entra.
+  it.each(writers.filter(([name]) => name === 'predefined' || name === 'manual'))(
+    '🔴 D1: %s entra en una cuenta PARTIAL cuyo abono ya se devolvió completo ($0 pagados)',
+    async (_name, run) => {
+      tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PARTIAL', paidAmount: 0 })
+      await expect(run()).resolves.toBeDefined()
+      expect(tx.orderDiscount.create).toHaveBeenCalled()
+    },
+  )
+  // D1 (Codex r3 #3), como el canje de puntos: con un cobro de tarjeta en curso en la terminal ningún descuento nuevo entra.
+  it.each(writers.filter(([name]) => name === 'predefined' || name === 'manual'))(
+    '🔴 D1: %s no entra mientras la terminal cobra la cuenta (409 con el cobro que lo impide)',
+    async (_name, run) => {
+      tx.terminalPaymentRequest.findFirst.mockResolvedValue({ requestId: 'req-1' })
+      await expect(run()).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
+        message: 'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para poner el descuento.',
+      })
+      expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+    },
+  )
+  it('🔴 D1: el cupón tampoco entra mientras la terminal cobra la cuenta, y lo dice', async () => {
+    tx.terminalPaymentRequest.findFirst.mockResolvedValue({ requestId: 'req-1' })
+    expect(await tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')).toMatchObject({
+      success: false,
+      error: 'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para poner el descuento.',
+    })
+    expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+  })
+  it('🔴 D1: los automáticos no ponen nada mientras la terminal cobra la cuenta', async () => {
+    tx.terminalPaymentRequest.findFirst.mockResolvedValue({ requestId: 'req-1' })
+    expect(await tpv.applyAutomaticDiscounts('venue', 'order', 'staff')).toMatchObject({ applied: 0, totalSavings: 0 })
+    expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+  })
+  it('regresión D1: quitar un descuento de una cuenta con abono sigue permitido (sube la cuenta)', async () => {
+    tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PARTIAL', paidAmount: 50 })
+    await expect(tpv.removeDiscount('venue', 'order', 'od', 'staff')).resolves.toBeDefined()
   })
   it.each(writers)('%s rejects a foreign/missing Order returned by the lock', async (_name, run) => {
     tx.$queryRaw.mockResolvedValue([])

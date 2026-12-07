@@ -1215,15 +1215,22 @@ describe('hz:6d7988af:D5 (founder, 7-dic, «B») · el reenvío por la COLA de u
     ['no está', undefined],
     ['sólo está la marca de un cobro de vales V7', { id: 'od-vale', discountId: LIBRE, amount: 15, reparto: MARCADA }],
     ['su fila quedó en $0 (no rebaja nada)', { id: 'od-cero', discountId: LIBRE, amount: 0 }],
-  ] as const)('control: cuenta con abono en la que el descuento %s: sigue «ya pagada» SIN código', async (_c, fila) => {
-    const cuenta = await cuentaCon('PARTIAL', fila)
+  ] as const)(
+    'control: cuenta con abono en la que el descuento %s: «primero devuelve el pago» con su código propio, sin el de «ya está»',
+    async (_c, fila) => {
+      const cuenta = await cuentaCon('PARTIAL', fila)
 
-    const error = await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, cola()).catch(e => e)
+      const error = await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, cola()).catch(e => e)
 
-    expect(error).toMatchObject({ message: 'No se puede descontar una orden ya pagada', statusCode: 400 })
-    expect(error.code).toBeUndefined()
-    expect(cuenta.filas()).toHaveLength(fila ? 1 : 0)
-  })
+      expect(error).toMatchObject({
+        message: 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+        statusCode: 400,
+      })
+      // D1 (Codex r3 #7): el rechazo trae su código estable, distinto de «ya está» (la cola lo cuarentena, no lo da por hecho).
+      expect(error.code).toBe('CUENTA_CON_ABONO')
+      expect(cuenta.filas()).toHaveLength(fila ? 1 : 0)
+    },
+  )
 
   // Codex r8 #2, r9 #1 y #2: el «¿ya está?» es UNA lectura (una foto). Con dos conteos, una fila que ganaba o perdía su `discountId`
   // entre los dos (sin el candado de la cuenta) daba una respuesta falsa.
@@ -1251,15 +1258,19 @@ describe('hz:6d7988af:D5 (founder, 7-dic, «B») · el reenvío por la COLA de u
     })
   }
 
-  it('🔴 la lectura con la tabla ocupada vence su tope: «ya pagada» SIN código, como antes', async () => {
+  it('🔴 la lectura con la tabla ocupada vence su tope: el rechazo de siempre, sin el código de «ya está»', async () => {
     const cuenta = await cuentaCon('PARTIAL', { id: 'od-real', discountId: LIBRE, amount: 10 })
     conLectura(Object.assign(new Error('canceling statement due to statement timeout'), { meta: { code: '57014' } }))
 
     const error = await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, cola()).catch(e => e)
 
     expect(prismaMock.$executeRaw).toHaveBeenCalled()
-    expect(error).toMatchObject({ message: 'No se puede descontar una orden ya pagada', statusCode: 400 })
-    expect(error.code).toBeUndefined()
+    expect(error).toMatchObject({
+      message: 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+      statusCode: 400,
+    })
+    // D1 (Codex r3 #7): el rechazo trae su código estable, distinto de «ya está» (la cola lo cuarentena, no lo da por hecho).
+    expect(error.code).toBe('CUENTA_CON_ABONO')
   })
 
   it('regresión: un vencimiento de la transacción (P2028) no se traga: sube tal cual', async () => {
@@ -1279,7 +1290,11 @@ describe('hz:6d7988af:D5 (founder, 7-dic, «B») · el reenvío por la COLA de u
 
     const error = await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1').catch(e => e)
 
-    expect(error).toMatchObject({ message: 'No se puede descontar una orden ya pagada', statusCode: 400 })
-    expect(error.code).toBeUndefined()
+    expect(error).toMatchObject({
+      message: 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+      statusCode: 400,
+    })
+    // D1 (Codex r3 #7): el rechazo trae su código estable, distinto de «ya está» (la cola lo cuarentena, no lo da por hecho).
+    expect(error.code).toBe('CUENTA_CON_ABONO')
   })
 })

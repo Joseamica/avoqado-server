@@ -237,6 +237,7 @@ import {
   type CambioDePrecio,
 } from './precioQueVioElCliente'
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { CUENTA_CON_ABONO, CUENTA_CON_ABONO_SIN_DESCUENTOS, rechazarSiHayCobroEnLaTerminal, tieneAbono } from '../shared/cuentaConAbono'
 
 /**
  * «Cobrar sin red» (S6): una venta de la cola de una TERMINAL que sube más de estos minutos después de cobrarse no manda comanda a
@@ -3700,18 +3701,9 @@ export async function applyOrderDiscountInTransaction(
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'descuentos')
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
-    // hz:6d7988af:D5 (founder, 7-dic, «B»): en la COLA, el reenvío de un descuento del catálogo que ya rebaja esta cuenta (la TPV lo
-    // aplicó en línea, se perdió la respuesta y luego entró un abono) es «ya está», no «ya pagada»: la cola lo contesta hecho (D3). Se
-    // decide aquí, bajo el mismo candado y en esta transacción, sin consulta aparte. En línea y para lo que no está, como siempre.
-    if (opciones.enLaCola && typeof discountId === 'string' && (await yaRebajaSinDetenerLaCola(tx, orderId, discountId)))
-      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
-    throw new BadRequestError('No se puede descontar una orden ya pagada')
-  }
-
-  // Encargo 7133e3 (hz:0555ee15:D2): el descuento MANUAL de la caja, % o fijo, como el de MOSTRADOR. Va AQUÍ, con el candado y las
-  // guardas de arriba (importada, de tarjetas, pagada o con abono), y escribe su fila igual que el del catálogo (histórico, reparto,
-  // recálculo). No es una cortesía (`COMP` no entra: tiene su botón y su permiso) ni suma usos del catálogo (no tiene `discountId`).
+  // D1 (Codex r3 #6): el reenvío de un manual que YA quedó (la misma llave: respuesta perdida, reintento, cola) se contesta hecho ANTES
+  // del candado del abono, como la primera respuesta: un abono que entró entre los dos envíos no lo vuelve «rechazado».
+  let manualPreparado: { manual: DescuentoManualDeMesa; value: number; name: string; firma: string } | undefined
   if (typeof discountId !== 'string') {
     const manual = discountId
     if (manual.type !== 'PERCENTAGE' && manual.type !== 'FIXED_AMOUNT') throw new BadRequestError('Tipo de descuento manual inválido')
@@ -3749,6 +3741,28 @@ export async function applyOrderDiscountInTransaction(
         repetida: true as const,
       }
     }
+    manualPreparado = { manual, value, name, firma }
+  }
+
+  // D1 (Codex r3 #1): el abono se mide por lo cobrado (`tieneAbono`); con todo el abono devuelto la cuenta vuelve a aceptar descuentos.
+  if (order.paymentStatus === 'PAID' || tieneAbono(order)) {
+    // hz:6d7988af:D5 (founder, 7-dic, «B»): en la COLA, el reenvío de un descuento del catálogo que ya rebaja esta cuenta (la TPV lo
+    // aplicó en línea, se perdió la respuesta y luego entró un abono) es «ya está», no «ya pagada»: la cola lo contesta hecho (D3). Se
+    // decide aquí, bajo el mismo candado y en esta transacción, sin consulta aparte. En línea y para lo que no está, como siempre.
+    if (opciones.enLaCola && typeof discountId === 'string' && (await yaRebajaSinDetenerLaCola(tx, orderId, discountId)))
+      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
+    // D1 «como Square»: con un abono el texto dice qué hacer (antes de cobrar, o devolver el pago); pagada completa, como siempre.
+    if (order.paymentStatus !== 'PAID') throw new BadRequestError(CUENTA_CON_ABONO_SIN_DESCUENTOS, CUENTA_CON_ABONO)
+    throw new BadRequestError('No se puede descontar una orden ya pagada')
+  }
+  // D1 (Codex r3 #3): con un cobro de tarjeta en curso en la terminal, ningún descuento nuevo (como el canje de puntos, D39).
+  await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId })
+
+  // Encargo 7133e3 (hz:0555ee15:D2): el descuento MANUAL de la caja, % o fijo, como el de MOSTRADOR. Va AQUÍ, con el candado y las
+  // guardas de arriba (importada, de tarjetas, pagada o con abono), y escribe su fila igual que el del catálogo (histórico, reparto,
+  // recálculo). No es una cortesía (`COMP` no entra: tiene su botón y su permiso) ni suma usos del catálogo (no tiene `discountId`).
+  if (manualPreparado) {
+    const { manual, value, name, firma } = manualPreparado
 
     // 🔴 MONEY: en centavos enteros y sólo lo que TODAVÍA no está descontado (el mismo recorte que el del catálogo).
     const subtotalCents = aCentavos(order.subtotal)

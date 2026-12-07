@@ -318,11 +318,44 @@ describe('7133e3 · «Descuento manual» en la cuenta de MESAS', () => {
   it('una cuenta ya pagada (o con abono) no se descuenta, igual que con el del catálogo', async () => {
     const db = baseEnMemoria()
     const cuenta = await cuentaAbierta(db)
-    db.ordenes()[0].paymentStatus = 'PARTIAL'
+    Object.assign(db.ordenes()[0], { paymentStatus: 'PARTIAL', paidAmount: 20 })
     await expect(applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')).rejects.toMatchObject({
-      message: 'No se puede descontar una orden ya pagada',
+      message: 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+      code: 'CUENTA_CON_ABONO',
     })
     expect(cuenta.filas()).toEqual([])
+  })
+
+  // D1 (Codex r3 #1): devolver TODO el abono deja la cuenta en PARTIAL con $0 pagados: ya no hay abono y el descuento entra.
+  it('🔴 D1: con el abono devuelto completo ($0 pagados) el manual sí entra', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    Object.assign(db.ordenes()[0], { paymentStatus: 'PARTIAL', paidAmount: 0 })
+    await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')
+    expect(cuenta.filas()).toHaveLength(1)
+  })
+
+  // D1 (Codex r3 #6): el manual QUEDÓ, se perdió la respuesta y luego entró un abono: el reenvío con la misma llave (cola o
+  // reintento) es «ya está», con la fila de la primera vez, no «primero devuelve el pago».
+  it('🔴 D1: el reenvío del mismo manual tras un abono contesta la fila ya hecha, sin escribir otra', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    const primera = await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')
+    Object.assign(db.ordenes()[0], { paymentStatus: 'PARTIAL', paidAmount: 20 })
+    const segunda = await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1', false, undefined, {}, { enLaCola: true })
+    expect(segunda.orderDiscountId).toBe(primera.orderDiscountId)
+    expect(cuenta.filas()).toHaveLength(1)
+  })
+
+  it('regresión D1: un manual NUEVO (otra llave) sobre la cuenta con abono sigue rechazado', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    await applyOrderDiscount(VENUE, cuenta.id, manual(), 'sesion-1')
+    Object.assign(db.ordenes()[0], { paymentStatus: 'PARTIAL', paidAmount: 20 })
+    await expect(
+      applyOrderDiscount(VENUE, cuenta.id, manual({ llave: OTRA_LLAVE, value: 5 }), 'sesion-1', false, undefined, {}, { enLaCola: true }),
+    ).rejects.toMatchObject({ code: 'CUENTA_CON_ABONO' })
+    expect(cuenta.filas()).toHaveLength(1)
   })
 
   it('regresión: el del catálogo sigue igual junto al manual (cada uno con su fila)', async () => {

@@ -1393,7 +1393,11 @@ describe('the sync reducer classifies the locked writers as before', () => {
   })
 
   it.each([
-    ['una cuenta con abono', cuentaConAbono, 'No se puede descontar una orden ya pagada'],
+    [
+      'una cuenta con abono',
+      cuentaConAbono,
+      'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+    ],
     ['la mesa de otro mesero (propiedad de mesa activa)', mesaDeOtroMesero, 'Solo Ana Mesera puede modificar esta mesa'],
   ] as const)('control D5: un descuento que NO está en %s sigue REJECTED por su regla, sin escribir', async (_caso, preparar, message) => {
     const o = await newOrder()
@@ -1421,7 +1425,13 @@ describe('the sync reducer classifies the locked writers as before', () => {
     const id = randomUUID()
     const acks = await replay({ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId } })
 
-    expect(acks).toEqual([expect.objectContaining({ id, status: 'REJECTED', message: 'No se puede descontar una orden ya pagada' })])
+    expect(acks).toEqual([
+      expect.objectContaining({
+        id,
+        status: 'REJECTED',
+        message: 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+      }),
+    ])
     expect(await state(o)).toEqual(before)
   })
 
