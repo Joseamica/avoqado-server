@@ -291,7 +291,7 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
 
     await expect(
       updatePurchaseOrderItemStatus(o.venueId, o.poId, o.renglon, { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 5 }),
-    ).resolves.toBeDefined()
+    ).resolves.toBeUndefined()
 
     expect(await recibido(o.renglon)).toBe('5')
     expect(await saldo(o.mpId)).toBe('5')
