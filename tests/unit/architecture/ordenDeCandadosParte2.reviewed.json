@@ -383,7 +383,7 @@
     "src/services/online-ordering/beneficios.service.ts#aplicarBeneficiosEnTx": {
       "clase": "EN_TX",
       "etiqueta": "aplicarBeneficiosEnTx",
-      "nota": "S10 (P2-4): corre en la transacción de quien crea la cuenta (simularLaCadena; el folio, writeOnlineOrderInTx en S11): no abre otra. Estricto: asesor del cupón (bloquearDescuentoDelCupon) → motor con la pasada única de Discount → cupón → premio → Customer (puntos), con el KEY SHARE de Customer de la cuenta antes (R6). Tolerante (simulación, R9): sin asesor ni pasada de Discount; sólo filas nuevas y de la propia clienta. Nunca WalletPass. S11 (R7): en estricto devuelve la bitácora de cada canje, que el folio escribe con su tx."
+      "nota": "S10 (P2-4): corre en la transacción de quien crea la cuenta (simularLaCadena; el folio, writeOnlineOrderInTx en S11): no abre otra. Estricto: asesor del cupón (bloquearDescuentoDelCupon) → motor con la pasada única de Discount → cupón → premio → Customer (puntos), con el KEY SHARE de Customer de la cuenta antes (R6). Tolerante (simulación, R9): sin asesor ni pasada de Discount; sólo filas nuevas y de la propia clienta. Nunca WalletPass. S11 (R7): en estricto devuelve la bitácora de cada canje, que el folio escribe con su tx. D7 (hz:6d7988af): al final quita la rebaja del motor que el premio dejó en $0 y, en estricto, le devuelve su uso (devolverUsoDelDescuentoEnTx sobre una fila Discount que la pasada única ya tomó: sin candado nuevo)."
     },
     "src/services/online-ordering/folios.service.ts#cerrarFolioEnCeroEnTx": {
       "clase": "EN_TX",

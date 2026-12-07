@@ -60,6 +60,7 @@ function makeItem(overrides: Partial<any> = {}) {
     total: new Decimal(50),
     notes: null,
     rawMaterial: {
+      venueId: VENUE_ID,
       id: RM_ID,
       name: 'Carne',
       unit: 'KILOGRAM',
@@ -121,6 +122,22 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
   // FORWARD TRANSITIONS
   // ────────────────────────────────────────────────────────────────────────
   describe('Forward: PENDING → RECEIVED', () => {
+    // D41 · T0b (Codex t0b-r6 #1): una orden vieja ligada (por el móvil, antes de d96a403a2) a un insumo de OTRA sucursal.
+    it('un renglón cuyo insumo es de otra sucursal da 409 y no toca saldo, lote ni movimiento', async () => {
+      const item = makeItem()
+      item.rawMaterial = { ...item.rawMaterial, venueId: 'otra-sucursal' } as any
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityReceived: 4,
+        } as any),
+      ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('otra sucursal') })
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
     // D32: la caducidad del lote son shelfLifeDays × 24 h desde la recepción, sin importar la zona horaria del proceso
     // (con setDate en America/Los_Angeles, cruzar el fin del horario de verano agregaba una hora).
     it('lote perecedero: expirationDate = recepción + shelfLifeDays exactos, también cruzando el cambio de horario', async () => {
@@ -211,7 +228,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
         makeItem({
           unit: 'LITER',
-          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Carne',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
         }),
       )
 
@@ -223,12 +248,157 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       ).rejects.toThrow(/incompatible/i)
     })
 
+    // D41 · T0b (hz:77bc0e80:D41): con desplazamiento, 10 °C subían 50 °F y «No recibido» dejaba 32 °F que nadie consumió.
+    it.each([
+      ['CELSIUS', 'FAHRENHEIT'],
+      ['FAHRENHEIT', 'CELSIUS'],
+    ])('rechaza convertir entre temperaturas (%s en un insumo en %s) sin crear lote ni mover saldo', async (unit, rmUnit) => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          unit,
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Agua',
+            unit: rmUnit,
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityReceived: 10,
+        } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('temperatura') })
+
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
+    // Codex t0b-r1 #5: un renglón viejo en la MISMA temperatura que su insumo, sin nada recibido, se puede cerrar («Dañado»):
+    // no hay conversión ni lote. Con temperaturas distintas, convertir 0 °C da 32 °F, así que eso sí se rechaza.
+    it('legacy °C en un insumo en °C: «Dañado» sin nada recibido se puede marcar, sin lote ni saldo', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          unit: 'CELSIUS',
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Agua',
+            unit: 'CELSIUS',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any)
+
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.purchaseOrderItem.update).toHaveBeenCalled()
+    })
+
+    // Codex t0b-r2 #1: un insumo viejo en °C (o su compra por reorden, factura XML o presentación) se sigue recibiendo: en la
+    // misma unidad no hay conversión, así que no hay desplazamiento y cantidad × costo cuadra.
+    it('legacy °C en un insumo en °C: «Recibir» 10 entra como siempre, 10 en el lote y en el saldo', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          unit: 'CELSIUS',
+          unitPrice: new Decimal(5),
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Agua',
+            unit: 'CELSIUS',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 10,
+      } as any)
+
+      const batchData = mockedPrisma.stockBatch.create.mock.calls[0][0].data
+      expect(batchData.unit).toBe('CELSIUS')
+      expect(batchData.initialQuantity.toString()).toBe('10')
+      expect(batchData.costPerUnit.toString()).toBe('5')
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('10')
+    })
+
+    it('legacy «Caja» (×12) de un insumo viejo en °C entra por su factor: 2 cajas = 24, sin conversión', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          quantityOrdered: new Decimal(5),
+          unit: 'CELSIUS',
+          unitPrice: new Decimal(60),
+          presentationName: 'caja',
+          presentationFactor: new Decimal(12),
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Agua',
+            unit: 'CELSIUS',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 2,
+      } as any)
+
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('24')
+    })
+
+    it('°C en un insumo en °F: «Dañado» con 0 también se rechaza (convertir 0 °C da 32 °F)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          unit: 'CELSIUS',
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Agua',
+            unit: 'FAHRENHEIT',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('temperatura') })
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
     it('converts PO unit to RawMaterial unit when receiving 1 KG into a GRAM raw material', async () => {
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
         makeItem({
           unit: 'KILOGRAM',
           unitPrice: new Decimal(10), // $10 per KG
-          rawMaterial: { id: RM_ID, name: 'Sal', unit: 'GRAM', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Sal',
+            unit: 'GRAM',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
         }),
       )
 
@@ -261,7 +431,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           unitPrice: new Decimal(360), // $360 por CAJA
           presentationName: 'caja',
           presentationFactor: new Decimal(12), // 1 caja = 12 kg
-          rawMaterial: { id: RM_ID, name: 'Piña', unit: 'KILOGRAM', currentStock: new Decimal(20), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Piña',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(20),
+            perishable: false,
+            shelfLifeDays: null,
+          },
         }),
       )
 
@@ -333,7 +511,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         makeItem({
           receiveStatus: PurchaseOrderItemStatus.RECEIVED,
           quantityReceived: new Decimal(4),
-          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(4), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Carne',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(4),
+            perishable: false,
+            shelfLifeDays: null,
+          },
           batches: [existingBatch],
         }),
       )
@@ -379,7 +565,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           unitPrice: new Decimal(360),
           presentationName: 'caja',
           presentationFactor: new Decimal(12),
-          rawMaterial: { id: RM_ID, name: 'Piña', unit: 'KILOGRAM', currentStock: new Decimal(12), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Piña',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(12),
+            perishable: false,
+            shelfLifeDays: null,
+          },
           batches: [
             {
               id: 'batch-caja',
@@ -412,6 +606,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           unit: 'OUNCE',
           unitPrice: new Decimal(600),
           rawMaterial: {
+            venueId: VENUE_ID,
             id: RM_ID,
             name: 'Azafrán',
             unit: 'GRAM',
@@ -445,7 +640,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         makeItem({
           receiveStatus: PurchaseOrderItemStatus.RECEIVED,
           quantityReceived: new Decimal(2),
-          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(2), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Carne',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(2),
+            perishable: false,
+            shelfLifeDays: null,
+          },
           batches: [
             {
               id: 'batch-existing',
@@ -473,7 +676,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         makeItem({
           receiveStatus: PurchaseOrderItemStatus.RECEIVED,
           quantityReceived: new Decimal(4),
-          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(1), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Carne',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(1),
+            perishable: false,
+            shelfLifeDays: null,
+          },
           batches: [
             {
               id: 'batch-existing',
@@ -507,7 +718,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       makeItem({
         receiveStatus: PurchaseOrderItemStatus.RECEIVED,
         quantityReceived: new Decimal(4),
-        rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(4), perishable: false, shelfLifeDays: null },
+        rawMaterial: {
+          venueId: VENUE_ID,
+          id: RM_ID,
+          name: 'Carne',
+          unit: 'KILOGRAM',
+          currentStock: new Decimal(4),
+          perishable: false,
+          shelfLifeDays: null,
+        },
         batches: [
           {
             id: 'batch-existing',
@@ -585,7 +804,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         makeItem({
           receiveStatus: PurchaseOrderItemStatus.RECEIVED,
           quantityReceived: new Decimal(5),
-          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(5), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Carne',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(5),
+            perishable: false,
+            shelfLifeDays: null,
+          },
           batches: [
             {
               id: 'batch-existing',
@@ -628,7 +855,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         makeItem({
           receiveStatus: PurchaseOrderItemStatus.RECEIVED,
           quantityReceived: new Decimal(4),
-          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(4), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Carne',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(4),
+            perishable: false,
+            shelfLifeDays: null,
+          },
           batches: [
             {
               id: 'batch-existing',
@@ -662,7 +897,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       makeItem({
         receiveStatus: PurchaseOrderItemStatus.RECEIVED,
         quantityReceived: new Decimal(5),
-        rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(5), perishable: false, shelfLifeDays: null },
+        rawMaterial: {
+          venueId: VENUE_ID,
+          id: RM_ID,
+          name: 'Carne',
+          unit: 'KILOGRAM',
+          currentStock: new Decimal(5),
+          perishable: false,
+          shelfLifeDays: null,
+        },
         batches: [
           {
             id: 'batch-existing',
@@ -798,7 +1041,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       makeItem({
         receiveStatus: PurchaseOrderItemStatus.RECEIVED,
         quantityReceived: new Decimal(5),
-        rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
+        rawMaterial: {
+          venueId: VENUE_ID,
+          id: RM_ID,
+          name: 'Carne',
+          unit: 'KILOGRAM',
+          currentStock: new Decimal(0),
+          perishable: false,
+          shelfLifeDays: null,
+        },
         batches,
       })
     const guardar = (quantityReceived: number | undefined, receiveStatus: PurchaseOrderItemStatus = PurchaseOrderItemStatus.RECEIVED) =>
@@ -931,7 +1182,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           quantityOrdered: new Decimal(100),
           unit: 'GRAM',
           unitPrice: new Decimal('0.60'),
-          rawMaterial: { id: RM_ID, name: 'Harina', unit: 'GRAM', currentStock: new Decimal(100), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Harina',
+            unit: 'GRAM',
+            currentStock: new Decimal(100),
+            perishable: false,
+            shelfLifeDays: null,
+          },
         }),
       )
 
@@ -954,7 +1213,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           quantityOrdered: new Decimal(1),
           unit: 'KILOGRAM',
           unitPrice: new Decimal(10),
-          rawMaterial: { id: RM_ID, name: 'Harina', unit: 'GRAM', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Harina',
+            unit: 'GRAM',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
         }),
       )
 
@@ -998,6 +1265,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           unit: 'OUNCE',
           unitPrice: new Decimal(10),
           rawMaterial: {
+            venueId: VENUE_ID,
             id: RM_ID,
             name: 'Especia',
             unit: 'KILOGRAM',
@@ -1025,6 +1293,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           unit: 'OUNCE',
           unitPrice: new Decimal(10),
           rawMaterial: {
+            venueId: VENUE_ID,
             id: RM_ID,
             name: 'Especia',
             unit: 'KILOGRAM',
@@ -1048,7 +1317,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         makeItem({
           receiveStatus: PurchaseOrderItemStatus.RECEIVED,
           quantityReceived: new Decimal(4),
-          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(4), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Carne',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(4),
+            perishable: false,
+            shelfLifeDays: null,
+          },
           batches: [
             {
               id: 'b1',
