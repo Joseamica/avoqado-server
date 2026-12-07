@@ -66,8 +66,16 @@ const WAITLIST_STATUS_MAP: Record<string, WaitlistStatus> = {
 }
 
 function reservationToolError(error: unknown): { ok: false; error: string; code?: string; details?: unknown } {
-  const message = error instanceof Error ? error.message : 'No se pudo completar la reservación.'
-  if (!(error instanceof AppError) || !error.isOperational) return { ok: false, error: message }
+  // hz:ea4f509b:D2 (Codex r17): un error inesperado en una escritura (Prisma venció el plazo en el COMMIT, se cayó la conexión) no dice
+  // si quedó, y su texto interno puede afirmar que no. Se dice que no se sabe y que se revise antes de repetir.
+  if (!(error instanceof AppError) || !error.isOperational) {
+    return {
+      ok: false,
+      code: 'OUTCOME_UNKNOWN',
+      error: 'No supimos si quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.',
+    }
+  }
+  const message = error.message
   return {
     ok: false,
     error: message,

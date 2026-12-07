@@ -183,6 +183,16 @@ describe('change_reservation_class', () => {
     const r = await llamar({ classSessionId: 'new', confirmationToken: vista.confirmationToken })
     expect(r).toMatchObject({ ok: false, code: 'CLASS_FULL', details: { available: 0 } })
   })
+
+  // Codex r17: un error inesperado al guardar (p. ej. Prisma vence el plazo en el COMMIT) no dice si quedó. El texto de Prisma («A
+  // commit cannot be executed…») afirma que no se guardó; el MCP dice que no se sabe y que se revise antes de repetir.
+  it('🔴 un error inesperado al guardar dice que no se sabe si quedó, nunca el texto interno', async () => {
+    mockChange.mockRejectedValue(Object.assign(new Error('A commit cannot be executed on an expired transaction.'), { code: 'P2028' }))
+    const vista = await llamar({ classSessionId: 'new' })
+    const r = await llamar({ classSessionId: 'new', confirmationToken: vista.confirmationToken })
+    expect(r).toMatchObject({ ok: false, code: 'OUTCOME_UNKNOWN' })
+    expect(r.error).toBe('No supimos si quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.')
+  })
 })
 
 // hz:ea4f509b:D2 (Codex r4 #1): el operador pide cancelar con el código de la reserva de ANTES de un cambio de clase.
