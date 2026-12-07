@@ -3890,7 +3890,8 @@ export async function applyOrderDiscountInTransaction(
   const aplico = staffId
     ? ((await tx.staffVenue.findFirst({ where: { venueId, staffId, active: true }, select: { id: true } }))?.id ?? null)
     : null
-  let aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? pinDelSalto ?? null
+  // Codex D21 r5 #1: el del salto antes que `autorizadoPor` (la cortesía de la misma petición no firma lo que dejó pasar D4).
+  let aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? pinDelSalto ?? opciones.autorizadoPor ?? null
   // 🔴 D6 · B v2 (Codex B r2 #3, plan r1 #4): un gerente quitado ya no autoriza. Quien firma la fila (el del PIN por encabezado, el de
   // #847, el de la cortesía o el de D4) se lee ACTIVO y queda tomado hasta confirmar; la sesión ya se leyó activa arriba. De la cola
   // nunca se rechaza: entra sin esa firma.

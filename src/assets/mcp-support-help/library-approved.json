@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "approvedBy": null,
-  "approvedAt": null,
-  "approvedHash": null,
+  "approvedBy": "Claude (regla del founder, 30-nov)",
+  "approvedAt": "2026-12-07T19:45:17.070Z",
+  "approvedHash": "9a7e2448e49546875b0aec8bec1878c4c8279234a2814e79253c5249f31b265b",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {

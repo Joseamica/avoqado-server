@@ -4,6 +4,7 @@
  */
 import type { NextFunction, Request, Response } from 'express'
 import {
+  aprobacionDeEseDescuento,
   checkAprobacionDelDescuento,
   checkCortesiaEnDescuento,
   checkDescuentoDeMesa,
@@ -272,6 +273,42 @@ describe('D6 (hz:1d10e3f9:D6): el descuento del catálogo de una MESA pide disco
       expect(next).toHaveBeenCalledWith()
       // Codex D21 r3 #3: deja dicho POR QUÉ no lo pidió, para que la transacción lo vuelva a juzgar con lo que lea.
       expect(mesaSinAplicarDescuentos(req)).toBe('aprobacion')
+    })
+
+    it('🔴 Codex r5 #3: el DUEÑO le quita la aprobación entre las dos guardias: la segunda no vuelve a leer, no pide otro PIN', async () => {
+      const req = await conAprobacion({ discountId: 'disc-aprob' })
+      findFirst.mockResolvedValue(null) // ya no pide aprobación
+      const { res, next } = await correr(req)
+      expect(checkPermission).not.toHaveBeenCalled()
+      expect(res.status).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledWith()
+      expect(mesaSinAplicarDescuentos(req)).toBe('aprobacion')
+    })
+
+    it('🔴 Codex r5 #1: si el cuerpo trae OTRO descuento además de ése, la aprobación no dice cuál autorizó: pide discounts:apply', async () => {
+      const req = await conAprobacion({ discountId: 'disc-aprob', descuentoDelCliente: { discountId: 'disc-otro' } })
+      expect(aprobacionDeEseDescuento(req, 'disc-aprob')).toBeUndefined()
+      await correr(req)
+      expect(checkPermission).toHaveBeenCalledWith('discounts:apply')
+      expect(mesaSinAplicarDescuentos(req)).toBeUndefined()
+    })
+
+    it('r5 #1: con sólo ESE descuento en el cuerpo, la aprobación es la suya (con el gerente del PIN)', async () => {
+      const req = await conAprobacion({ discountId: 'disc-aprob' })
+      expect(aprobacionDeEseDescuento(req, 'disc-aprob')).toEqual({ porPin: 'sv-gerente-d4' })
+      expect(aprobacionDeEseDescuento(req, 'disc-10')).toBeUndefined()
+    })
+
+    it('🔴 Codex r5 #3: la cortesía que vio ESE descuento como cortesía lo cubre aunque el DUEÑO lo cambie antes de la segunda guardia', async () => {
+      findFirst.mockResolvedValue({ id: 'disc-comp' })
+      const req = request({ discountId: 'disc-comp' })
+      await run(req)
+      findFirst.mockResolvedValue(null) // el DUEÑO lo pasó a %
+      ;(checkPermission as jest.Mock).mockClear()
+      const { next } = await correr(req)
+      expect(checkPermission).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledWith()
+      expect(mesaSinAplicarDescuentos(req)).toBe('cortesia')
     })
 
     it('r3 #3: por la cortesía, lo dice igual; si pidió «Aplicar descuentos», nada', async () => {

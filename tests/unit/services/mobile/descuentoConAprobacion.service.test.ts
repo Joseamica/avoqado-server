@@ -1218,6 +1218,22 @@ describe('D21 · Mesas (Codex D13 r6 #1): el PIN de «Aplicar descuentos en TPV�
     expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: LIBRE, authorizedById: 'sv-gerente-d4' })])
   })
 
+  it('🔴 Codex r5 #1: si en la misma petición también pasó una cortesía, firma el gerente de D4 (el que dejó pasar ESE descuento)', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    await applyOrderDiscount(
+      VENUE,
+      cuenta.id,
+      LIBRE,
+      'sesion-1',
+      true,
+      { porPin: 'sv-gerente-d4' },
+      {},
+      { sinAplicarDescuentos: 'aprobacion', autorizadoPor: 'sv-gerente-comp' },
+    )
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: LIBRE, authorizedById: 'sv-gerente-d4' })])
+  })
+
   it('🔴 r3 #3: se saltó «Aplicar descuentos» por la aprobación PROPIA (sin PIN) y el DUEÑO la apagó: 403 (teclado) y la cuenta no cambia', async () => {
     const db = baseEnMemoria()
     const cuenta = await cuentaAbierta(db)

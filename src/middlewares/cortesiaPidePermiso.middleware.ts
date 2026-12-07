@@ -185,28 +185,16 @@ export const checkDescuentoDeMesa = Object.assign(
       if (venueId && userId) saltosDeMesa.set(req, { venueId, userId, por })
       return next()
     }
-    // Codex r4 #4: la cortesía sólo cubre lo que de verdad regala: el del catálogo por id si ESE es COMP (el escritor aplica el del
-    // id aunque el cuerpo diga `type: COMP`); sin id, el manual `type: COMP`.
-    try {
-      const discountId = req.body?.discountId
-      const conId = typeof discountId === 'string' && discountId.length > 0
-      // D21 (Codex D13 r6 #1): D4 acredita si CUALQUIER descuento del cuerpo pide aprobación; sólo cubre éste si ESE la pide.
-      if (
-        aprobacionDelDescuento(req) &&
-        conId &&
-        (await prisma.discount.findFirst({
-          where: { id: discountId, venueId, requiresApproval: true, type: { not: DiscountType.COMP } },
-          select: { id: true },
-        }))
-      )
-        return saltar('aprobacion')
-      const regala = conId
-        ? await traeDescuentoDeCortesia(venueId, { orderDiscountId: discountId }, [])
-        : req.body?.type === DiscountType.COMP
-      if (regala && tieneCortesiaAutorizada(req)) return saltar('cortesia')
-    } catch (error) {
-      return next(error)
-    }
+    // Codex D21 r5 #3: se decide con lo que leyó CADA guardia, sin volver a leer el catálogo (si el DUEÑO lo cambia en medio, la caja ya
+    // gastó su único teclado). Lo que cambie después lo juzga el escritor bajo su candado.
+    const discountId = req.body?.discountId
+    const conId = typeof discountId === 'string' && discountId.length > 0
+    // D21 (Codex D13 r6 #1, r5 #1): D4 sólo cubre éste si ESE era el único descuento que miró y pedía aprobación.
+    if (conId && aprobacionDeEseDescuento(req, discountId)) return saltar('aprobacion')
+    // Codex r4 #4: la cortesía sólo cubre lo que de verdad regala: el del catálogo por id si SU guardia lo vio COMP (el escritor aplica
+    // el del id aunque el cuerpo diga `type: COMP`); sin id, el manual `type: COMP`.
+    const regala = conId ? cortesiaPorElCatalogo.get(req) === discountId : req.body?.type === DiscountType.COMP
+    if (regala && tieneCortesiaAutorizada(req)) return saltar('cortesia')
     // Codex r1 #12: el gerente del PIN queda como autorizador de la fila (`descuentoDeCuentaDelRequest`).
     return exigirConPin(req, res, next, 'discounts:apply', porPin => {
       if (porPin && venueId && userId) descuentosDeCuenta.set(req, { venueId, userId, autorizadoPor: porPin })
@@ -227,6 +215,8 @@ async function nombreDelCliente(venueId: string | undefined, body: any): Promise
 }
 
 const cortesiasAutorizadas = new WeakMap<Request, { venueId: string; userId: string; porPin?: string }>()
+/** Codex D21 r5 #3: el `discountId` que `checkCortesiaEnDescuento` leyó como cortesía del catálogo (Mesas no lo vuelve a leer). */
+const cortesiaPorElCatalogo = new WeakMap<Request, string>()
 
 /** Sólo acredita orders:comp comprobado por este middleware, en este request, negocio y sesión. */
 export function tieneCortesiaAutorizada(req: Request): boolean {
@@ -288,9 +278,12 @@ export const checkCortesiaPermissionIfPresent = async (req: Request, res: Respon
 export const checkCortesiaEnDescuento = async (req: Request, res: Response, next: NextFunction) => {
   try {
     cortesiasAutorizadas.delete(req)
-    const regala =
-      req.body?.type === DiscountType.COMP ||
+    cortesiaPorElCatalogo.delete(req)
+    const porElCatalogo =
+      req.body?.type !== DiscountType.COMP &&
       (await traeDescuentoDeCortesia(req.params.venueId, { orderDiscountId: req.body?.discountId }, []))
+    if (porElCatalogo) cortesiaPorElCatalogo.set(req, req.body.discountId)
+    const regala = req.body?.type === DiscountType.COMP || porElCatalogo
     return regala ? exigirCortesia(req, res, next) : next()
   } catch (error) {
     return next(error)
@@ -416,13 +409,21 @@ export async function conCortesiaSiRegala<T>(
 /** El permiso que aprueba un % o fijo con «Requiere aprobación» (en las apps, «Aplicar descuentos en TPV»). Una COMP la cubre `orders:comp`. */
 export const PERMISO_QUE_APRUEBA_DESCUENTOS = 'tpv-orders:discount'
 
-const aprobacionesDelRequest = new WeakMap<Request, { venueId: string; userId: string; porPin?: string }>()
+const aprobacionesDelRequest = new WeakMap<Request, { venueId: string; userId: string; porPin?: string; soloElDescuento?: string }>()
 
 /** D4: la acreditación de ESTE request, negocio y sesión (`porPin` = el gerente cuyo PIN la dio). `undefined` si no la hay. */
 export function aprobacionDelDescuento(req: Request): { porPin?: string } | undefined {
   const a = aprobacionesDelRequest.get(req)
   if (!a || a.venueId !== req.params.venueId || a.userId !== req.authContext?.userId) return undefined
   return a.porPin ? { porPin: a.porPin } : {}
+}
+
+/**
+ * Codex D21 r5 #1: la acreditación de D4 sólo si ESE descuento fue lo único que miró la guardia (sin otro id, cupón ni ajuste de
+ * precio): así se sabe que el gerente aprobó ESE y no otro del cuerpo. La caja de Mesas sólo manda `discountId`.
+ */
+export function aprobacionDeEseDescuento(req: Request, discountId: string): { porPin?: string } | undefined {
+  return aprobacionesDelRequest.get(req)?.soloElDescuento === discountId ? aprobacionDelDescuento(req) : undefined
 }
 
 const idValido = (id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= 64
@@ -520,9 +521,10 @@ export const checkAprobacionDelDescuento = async (req: Request, res: Response, n
       if (userId && (await aprobacionPorPermisoPropio(req, true))) aprobacionesDelRequest.set(req, { venueId, userId })
       return next()
     }
+    const soloElDescuento = ids.length === 1 && !cupon && !traeAjusteDePrecio(items) ? ids[0] : undefined
     // Sólo cuenta el PIN que gastó ESTE check (el token es de un solo uso y de un solo permiso).
     return exigirConPin(req, res, next, PERMISO_QUE_APRUEBA_DESCUENTOS, porPin => {
-      if (userId) aprobacionesDelRequest.set(req, { venueId, userId, ...(porPin ? { porPin } : {}) })
+      if (userId) aprobacionesDelRequest.set(req, { venueId, userId, ...(porPin ? { porPin } : {}), ...(soloElDescuento ? { soloElDescuento } : {}) })
     })
   } catch (error) {
     return next(error)

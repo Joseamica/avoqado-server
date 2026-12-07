@@ -27,6 +27,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import {
   aprobacionDelDescuento,
+  aprobacionDeEseDescuento,
   conCortesiaSiRegala,
   conPermisoDelDescuentoDeCuenta,
   descuentoDeCuentaDelRequest,
@@ -1149,7 +1150,8 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
           discountId,
           staffId,
           tieneCortesiaAutorizada(req),
-          aprobacionDelDescuento(req),
+          // Codex D21 r5 #1: sólo la aprobación de ESE descuento (la guardia no dice cuál aprobó si el cuerpo traía otro).
+          aprobacionDeEseDescuento(req, discountId),
           motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
           delGerenteDeMesa(req),
         ),
@@ -1171,7 +1173,7 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
           manifest.refs.discountId,
           staffId,
           tieneCortesiaAutorizada(req),
-          aprobacionDelDescuento(req),
+          aprobacionDeEseDescuento(req, manifest.refs.discountId),
           motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
           delGerenteDeMesa(req),
         )
