@@ -65,7 +65,10 @@ const catalogo = (extra: Record<string, unknown> = {}) => ({
 
 const RECORTE = { recortadoPesos: 0, impuestoDevuelto: new Prisma.Decimal(0), retiradas: [], benefits: [] }
 
-function cuenta(descuento: Record<string, unknown>, orden: { subtotal?: number; discountAmount?: number; paymentStatus?: string } = {}) {
+function cuenta(
+  descuento: Record<string, unknown>,
+  orden: { subtotal?: number; discountAmount?: number; paymentStatus?: string; abono?: number } = {},
+) {
   const create = jest.fn(async ({ data }: any) => ({
     id: 'od-1',
     name: data.name,
@@ -94,6 +97,11 @@ function cuenta(descuento: Record<string, unknown>, orden: { subtotal?: number; 
     $executeRaw: jest.fn().mockResolvedValue(1),
     // D5 (develop): «¿ese descuento ya rebaja la cuenta?» es una sola lectura (`descuentoYaRebaja`).
     $queryRaw: jest.fn().mockResolvedValue([{ rebaja: false }]),
+    // D1 (develop, «como Square»): el abono se mide por los cobros registrados, no por `paymentStatus`; y el cerco de la terminal.
+    payment: {
+      groupBy: jest.fn().mockResolvedValue(orden.abono ? [{ type: 'REGULAR', _sum: { amount: orden.abono, tipAmount: 0 } }] : []),
+    },
+    terminalPaymentRequest: { findFirst: jest.fn().mockResolvedValue(null) },
   }
   return { tx: txActual, create }
 }
@@ -199,8 +207,11 @@ describe('D13-B · cortesía del catálogo SIN tope = «Cortesía en la cuenta»
     expect(regalarCuenta).not.toHaveBeenCalled()
   })
 
-  it.each(['PAID', 'PARTIAL'])('🔴 cuenta %s (con abono) ⇒ 400, ni uso ni regalo', async paymentStatus => {
-    const { tx } = cuenta(catalogo(), { paymentStatus })
+  it.each([
+    ['PAID', { paymentStatus: 'PAID' }],
+    ['con un abono registrado', { paymentStatus: 'PARTIAL', abono: 20 }],
+  ])('🔴 cuenta %s ⇒ 400, ni uso ni regalo', async (_n, orden) => {
+    const { tx } = cuenta(catalogo(), orden)
     await expect(aplicar(tx)).rejects.toMatchObject({ statusCode: 400 })
     expect(apartar).not.toHaveBeenCalled()
     expect(regalarCuenta).not.toHaveBeenCalled()
