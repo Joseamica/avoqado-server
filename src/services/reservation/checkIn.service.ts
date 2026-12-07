@@ -358,6 +358,11 @@ export interface CheckInAndOpenOrderResponse {
   orderId: string | null
   orderCreated: boolean
   orderError?: typeof ORDER_CREATION_FAILED
+  /**
+   * hz:ea4f509b:D6 (B): `applied` = esta llamada registró la llegada (el POS imprime la comanda); `already` = ya estaba.
+   * La repetición con la misma `Idempotency-Key` devuelve la respuesta guardada del primer intento (`applied`).
+   */
+  outcome: 'applied' | 'already'
 }
 
 /**
@@ -382,19 +387,26 @@ export async function checkInReservationAndOpenOrder(cmd: CheckInCommand): Promi
 
 /** Lo que corre DESPUÉS de la transacción de la llegada: la orden TPV (o la viva), fuera de la tx. */
 export async function abrirOrdenTrasLlegada(cmd: CheckInCommand, result: CheckInResult): Promise<CheckInAndOpenOrderResponse> {
+  const outcome = result.outcome === 'CHECKED_IN' ? 'applied' : 'already'
   // Conector de pases: la visita la paga el agregador; abrir una orden al precio de lista le cobraría al socio algo
   // que ya está pagado (spec §7). Misma respuesta plana, sin orden y sin error.
   const passBooking = await prisma.aggregatorBooking.findUnique({ where: { reservationId: cmd.reservationId }, select: { id: true } })
-  if (passBooking) return { ...result.reservation, services: result.services, orderId: null, orderCreated: false }
+  if (passBooking) return { ...result.reservation, services: result.services, orderId: null, orderCreated: false, outcome }
 
   // 0.e — el kiosco reenvía su toque (cola sin red, doble toque). Ya registrada ⇒ se devuelve la orden viva y NUNCA se
   // abre otra: si la del primer toque se canceló, reabrirla sería cobrarle a la persona algo que el negocio ya anuló.
-  if (cmd.source === 'KIOSK' && result.outcome === 'ALREADY_CHECKED_IN') {
+  // hz:ea4f509b:D6 (B): igual para RECEPCIÓN (otra tablet, otro toque): si ya hubo cuenta, no se reabre. Sólo se intenta
+  // otra vez la que nunca nació (su primer intento falló).
+  if (result.outcome === 'ALREADY_CHECKED_IN') {
     const alive = await prisma.order.findFirst({
       where: { reservationId: cmd.reservationId, venueId: cmd.venueId, status: { notIn: ['CANCELLED', 'DELETED'] } },
       select: { id: true },
     })
-    return { ...result.reservation, services: result.services, orderId: alive?.id ?? null, orderCreated: false }
+    const yaHuboCuenta =
+      cmd.source === 'KIOSK' ||
+      alive != null ||
+      (await prisma.order.findFirst({ where: { reservationId: cmd.reservationId, venueId: cmd.venueId }, select: { id: true } })) != null
+    if (yaHuboCuenta) return { ...result.reservation, services: result.services, orderId: alive?.id ?? null, orderCreated: false, outcome }
   }
 
   let orderId: string | null = null
@@ -459,6 +471,7 @@ export async function abrirOrdenTrasLlegada(cmd: CheckInCommand, result: CheckIn
     orderId,
     orderCreated,
     ...(orderError ? { orderError } : {}),
+    outcome,
   }
 }
 

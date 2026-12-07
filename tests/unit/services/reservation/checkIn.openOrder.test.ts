@@ -180,14 +180,38 @@ describe('checkInReservationAndOpenOrder', () => {
     expect(createOrderFromReservation).not.toHaveBeenCalled()
   })
 
-  it('COUNTER ya registrada sigue como hoy (sí intenta abrir orden)', async () => {
+  it('COUNTER ya registrada que nunca tuvo cuenta (su primer intento falló) ⇒ sí intenta abrirla', async () => {
     armReservation('CHECKED_IN')
+    prismaMock.order.findFirst.mockResolvedValue(null)
     ;(createOrderFromReservation as jest.Mock).mockResolvedValue({ orderId: 'ord-1', created: true })
 
     const r = await checkInReservationAndOpenOrder(cmd)
 
     expect(createOrderFromReservation).toHaveBeenCalledTimes(1)
     expect(r).toMatchObject({ orderId: 'ord-1', orderCreated: true })
+  })
+
+  // hz:ea4f509b:D6 (dirección B): el POS imprime la comanda sólo con `applied`; con `already` enseña «Ya estaba así».
+  it('D6 · llegada nueva ⇒ outcome «applied»; ya registrada ⇒ «already»', async () => {
+    ;(createOrderFromReservation as jest.Mock).mockResolvedValue({ orderId: 'ord-1', created: true })
+    expect(await checkInReservationAndOpenOrder(cmd)).toMatchObject({ outcome: 'applied' })
+
+    armReservation('CHECKED_IN')
+    prismaMock.order.findFirst.mockResolvedValue({ id: 'ord-1' } as any)
+    expect(await checkInReservationAndOpenOrder(cmd)).toMatchObject({ outcome: 'already', orderId: 'ord-1', orderCreated: false })
+  })
+
+  it('D6 · COUNTER ya registrada cuya orden se canceló ⇒ NO abre otra (como el kiosco), outcome «already»', async () => {
+    armReservation('CHECKED_IN')
+    // Sin orden viva, pero sí hubo una (cancelada).
+    prismaMock.order.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'ord-cancelada' } as any)
+    ;(createOrderFromReservation as jest.Mock).mockResolvedValue({ orderId: 'ord-nueva', created: true })
+
+    const r = await checkInReservationAndOpenOrder(cmd)
+
+    expect(createOrderFromReservation).not.toHaveBeenCalled()
+    expect(r).toMatchObject({ outcome: 'already', orderId: null, orderCreated: false })
+    expect('orderError' in r).toBe(false)
   })
 
   it('si el check-in puro truena (409), NO se intenta la orden', async () => {
