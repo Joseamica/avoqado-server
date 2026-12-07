@@ -44,7 +44,22 @@ type LectorDeLaFoto = Pick<Prisma.TransactionClient, '$queryRaw' | 'cashDrawerSe
 /** La foto con una transacción ya abierta (S3: /current arma su respuesta y su foto en la MISMA `REPEATABLE READ`). */
 export async function leerFotoEn(tx: LectorDeLaFoto, venueId: string): Promise<CajasDeLaSucursal> {
   const version = await leerVersionDeCajas(tx, venueId)
-  const [sesiones, cajas, aparatos] = await Promise.all([
+  return armar(version, ...(await leerLoDeLaFoto(tx, venueId)))
+}
+
+/**
+ * Codex a-codigo r2 #1: la foto SIN transacción (cuando la de /current falló). Lee el número, la foto y otra vez el número: todo escritor
+ * sube el número en la misma transacción que su cambio, así que si no se movió, la foto es exactamente la de ese número. Si se movió,
+ * `null` (sin foto, como antes; el POS espera la siguiente).
+ */
+export async function leerFotoSinTransaccion(db: LectorDeLaFoto, venueId: string): Promise<CajasDeLaSucursal | null> {
+  const antes = await leerVersionDeCajas(db, venueId)
+  const lo = await leerLoDeLaFoto(db, venueId)
+  return (await leerVersionDeCajas(db, venueId)) === antes ? armar(antes, ...lo) : null
+}
+
+function leerLoDeLaFoto(tx: LectorDeLaFoto, venueId: string) {
+  return Promise.all([
     // Todas las abiertas de la sucursal: una por caja (índices únicos parciales). El tope sólo acota una base rota.
     tx.cashDrawerSession.findMany({
       where: { venueId, status: 'OPEN' },
@@ -62,7 +77,6 @@ export async function leerFotoEn(tx: LectorDeLaFoto, venueId: string): Promise<C
       take: 2_000,
     }),
   ])
-  return armar(version, sesiones, cajas, aparatos)
 }
 
 function armar(

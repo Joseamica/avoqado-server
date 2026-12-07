@@ -223,17 +223,33 @@ describe('La foto de hoy (S2/S3)', () => {
     expect(() => JSON.stringify(r)).not.toThrow() // sin bigint crudo en la respuesta (r2 #8)
   })
 
-  // Codex a-codigo-r1 #5: lo de la foto es nuevo; si falla, /current responde como antes (la sesión), sin foto ni número inventado.
-  it('/current: si falla leer la foto, la caja sale igual, sin foto', async () => {
+  // Codex a-codigo-r1 #5 y r2 #1: si la transacción falla, /current responde como antes (la sesión) y la foto se lee aparte, fiel a su
+  // número (la hoja de ANDROID sólo mira la foto); si su lectura suelta también falla, sale sin foto ni número inventado.
+  it('/current: si falla la transacción, la caja sale igual y la foto se lee aparte con su número', async () => {
     const n = await negocio()
     const abierta = await n.abrir(randomUUID())
     const espia = jest.spyOn(memoria, 'leerFotoEn').mockRejectedValueOnce(new Error('se cayó la lectura de aparatos'))
     try {
       const r = await getCajaActual(n.venueId, false, 'PRINCIPAL')
       expect(r.sesion?.id).toBe(abierta.cashDrawerSessionId)
-      expect(r.fotoDeLaCaja).toBeNull()
+      expect(r.fotoDeLaCaja).toMatchObject({ abierta: { sesionId: abierta.cashDrawerSessionId }, version: '1' })
     } finally {
       espia.mockRestore()
+    }
+  })
+
+  it('/current: si fallan la transacción y la foto suelta, la caja sale igual, sin foto', async () => {
+    const n = await negocio()
+    const abierta = await n.abrir(randomUUID())
+    const enTx = jest.spyOn(memoria, 'leerFotoEn').mockRejectedValueOnce(new Error('se cayó la lectura'))
+    const suelta = jest.spyOn(memoria, 'leerFotoSinTransaccion').mockRejectedValueOnce(new Error('tampoco'))
+    try {
+      const r = await getCajaActual(n.venueId, false, 'PRINCIPAL')
+      expect(r.sesion?.id).toBe(abierta.cashDrawerSessionId)
+      expect(r.fotoDeLaCaja).toBeNull()
+    } finally {
+      enTx.mockRestore()
+      suelta.mockRestore()
     }
   })
 })

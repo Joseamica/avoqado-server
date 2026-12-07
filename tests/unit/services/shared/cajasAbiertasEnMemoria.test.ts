@@ -7,6 +7,7 @@ import {
   cajasDeLaSucursal,
   fotoDeHoy,
   fotoDeLaCaja,
+  leerFotoSinTransaccion,
   olvidarCajasAbiertas,
   peekCajasDeLaSucursal,
   resetCajasAbiertasForTests,
@@ -55,6 +56,21 @@ describe('la foto de la sucursal (hz:de3ca3e4:D1, salida A, S2)', () => {
         take: expect.any(Number),
       }),
     )
+  })
+})
+
+// Codex a-codigo r2 #1: cuando la transacción de /current falla, la foto se lee suelta entre dos lecturas del número.
+describe('la foto sin transacción', () => {
+  it('si el número no se movió entre las dos lecturas, trae la foto con ese número', async () => {
+    const foto = await leerFotoSinTransaccion(prismaMock as any, VENUE)
+    expect(foto?.version).toBe(BigInt(7))
+    expect(foto?.abiertas.get('PRINCIPAL')?.sesionId).toBe('s-princ')
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+
+  it('si alguien guardó un cambio en medio (el número se movió), no hay foto', async () => {
+    ;(leerVersionDeCajas as jest.Mock).mockReset().mockResolvedValueOnce(BigInt(7)).mockResolvedValueOnce(BigInt(8))
+    expect(await leerFotoSinTransaccion(prismaMock as any, VENUE)).toBeNull()
   })
 })
 

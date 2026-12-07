@@ -24,7 +24,13 @@ import {
 import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from '../shared/cajaDelAparato'
 import { isAutoClosedSession } from '../shared/cashDrawerAutoClose'
 import { asegurarLaLiga } from '../shared/parejaDeCierre'
-import { fotoDeLaCaja, leerFotoEn, olvidarCajasAbiertas, type CajaDelSondeo } from '../shared/cajasAbiertasEnMemoria'
+import {
+  fotoDeLaCaja,
+  leerFotoEn,
+  leerFotoSinTransaccion,
+  olvidarCajasAbiertas,
+  type CajaDelSondeo,
+} from '../shared/cajasAbiertasEnMemoria'
 import { subirVersionDeCajas } from '../shared/versionDeCajas'
 import {
   adoptarAntesDeFirmar,
@@ -116,18 +122,20 @@ export async function getCajaActual(venueId: string, incluirEsperado = false, pe
   // hz:de3ca3e4:D1 (salida A, S3; Codex plan r2 #3): `sesion` y `fotoDeLaCaja` salen de la MISMA transacción `REPEATABLE READ`, así
   // que nunca dicen cosas distintas (una foto «de después» con una sesión «de antes» dejaba «Abrir caja» con la caja ya abierta).
   try {
-    return await prisma.$transaction(tx => armarCajaActual(tx, venueId, incluirEsperado, pedida, true), {
+    return await prisma.$transaction(tx => armarCajaActual(tx, venueId, incluirEsperado, pedida, () => leerFotoEn(tx, venueId)), {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
-      timeout: 15_000,
+      // Codex a-codigo r2 #1: la hoja de ANDROID espera 4 s; una transacción más larga ya no le sirve, mejor la lectura suelta.
+      timeout: 3_000,
     })
   } catch (error) {
     if (error instanceof NotFoundError) throw error
-    // Codex a-codigo-r1 #5: la foto es nueva; si algo de ella falla, la caja sale como antes, sin foto (el POS espera la siguiente).
-    logger.warn('[caja] /current sin foto: falló la lectura en una sola transacción', {
+    // Codex a-codigo-r1 #5 y r2 #1: si la transacción falla, la caja sale como antes y la foto se lee aparte, entre dos lecturas del
+    // número (sin foto si cambió en medio, o si su lectura también falla).
+    logger.warn('[caja] /current: falló la lectura en una sola transacción; la foto va aparte', {
       venueId,
       error: error instanceof Error ? error.message : String(error),
     })
-    return armarCajaActual(prisma, venueId, incluirEsperado, pedida, false)
+    return armarCajaActual(prisma, venueId, incluirEsperado, pedida, () => leerFotoSinTransaccion(prisma, venueId).catch(() => null))
   }
 }
 
@@ -136,10 +144,10 @@ async function armarCajaActual(
   venueId: string,
   incluirEsperado: boolean,
   pedida: string | undefined,
-  conFoto: boolean,
+  leerFoto: () => Promise<Awaited<ReturnType<typeof leerFotoEn>> | null>,
 ) {
   const caja = pedida ? await cajaPedida(venueId, pedida, db) : await cajaDeLaPeticion(db, venueId)
-  const foto = conFoto ? await leerFotoEn(db, venueId) : null
+  const foto = await leerFoto()
   let fotoDeLaCajaPedida: CajaDelSondeo | null = null
   try {
     fotoDeLaCajaPedida = foto ? fotoDeLaCaja(caja, foto) : null
