@@ -13,6 +13,8 @@ describe('cancelar desde la liga de la clienta es idempotente', () => {
   const base = {
     id: 'res-1',
     venueId: 'venue-1',
+    // Lo que devuelve getReservationByCancelSecret: la liga es de esta misma reserva (hz:ea4f509b:D2).
+    idDeLaLiga: 'res-1',
     confirmationCode: 'ABC123',
     startsAt: futuro,
     guestEmail: 'clienta@example.com',

@@ -2182,18 +2182,6 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
     // Codex r5 #1: si la que vio quedó cancelada porque la CAMBIARON (carrera con recepción entre las dos lecturas), no es «cancelada»:
     // 409 con la vigente, para que la página relea.
     if (reservation.changedToReservationId) throw await reservationService.reservaCambiada(reservation.venueId, reservation.id)
-    // Repetir la cancelación tras perder la respuesta: ya está cancelada; «listo», sin cancelar otra vez ni mandar otro correo.
-    if (reservation.status === 'CANCELLED') {
-      return res.json({
-        confirmationCode: reservation.confirmationCode,
-        status: reservation.status,
-        cancelledAt: reservation.cancelledAt,
-        depositStatus: reservation.depositStatus,
-        creditsRefunded: 0,
-        refundPolicy: null,
-      })
-    }
-
     // hz:cf6cbc51:D1 (founder, 7-dic: «como Stripe»): cancelar desde la liga es idempotente. Si la respuesta de su cancelación se
     // perdió y la página la repite (o la canceló el negocio), se contesta «Cancelada» con lo que ya quedó, sin volver a cancelar,
     // devolver ni mandar otro correo. Va ANTES de la decisión de plazo: una reserva cancelada ya no está «fuera de plazo».
@@ -2226,6 +2214,11 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
       // Dos cancelaciones a la vez (la página repitió la suya con la primera todavía en camino): la que pierde la carrera contesta
       // lo que quedó en vez de «ya fue modificada por otro proceso».
       const ahora = await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret).catch(() => null)
+      // hz:ea4f509b:D2: si la que se intentó cancelar ya no es la vigente (RECEPCIÓN la cambió de clase en ese momento), no es
+      // «Cancelada»: la nueva sigue activa. 409 con la vigente, para que la página relea.
+      if (ahora && (ahora.id !== reservation.id || ahora.changedToReservationId)) {
+        throw await reservationService.reservaCambiada(reservation.venueId, reservation.id)
+      }
       if (ahora?.status === 'CANCELLED') return res.json(respuestaDeYaCancelada(ahora))
       throw err
     }
