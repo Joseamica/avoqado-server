@@ -290,7 +290,7 @@ describe('(1) quitarlo devuelve SÓLO el uso que sumó', () => {
 
     const r = await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
     expect(db.catalogo[PROMO].currentUses).toBe(100)
-    await removeOrderDiscount(VENUE, cuenta.id, r.orderDiscountId, 'sesion-1')
+    await removeOrderDiscount(VENUE, cuenta.id, r.orderDiscountId as string, 'sesion-1')
     expect(db.catalogo[PROMO].currentUses).toBe(99)
 
     await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')

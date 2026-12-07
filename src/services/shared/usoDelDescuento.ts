@@ -95,14 +95,23 @@ async function avisarSiPasoDelTopeEnTx(
  * Mostrador con cupón y mesa). Si un cupón aparta el mismo último uso en ese instante, su canje al cobrar no rechaza (queda un uso
  * arriba, como decidió el founder; el canje todavía no deja el aviso: anotado como deuda).
  */
+/**
+ * D13 (Codex código-b r3 #1): toma la fila del descuento ANTES de leerla, para que tipo, valor y tope salgan de la misma versión aunque el
+ * DUEÑO guarde un cambio en ese instante (su guardado espera, o ya terminó y se lee lo suyo). Es el candado del contador, en el mismo orden
+ * (la cuenta ya está tomada; la fila `Discount` antes que los renglones): `apartarUsoDeMesaEnTx` lo vuelve a pedir sin esperar.
+ */
+export async function tomarDescuentoEnTx(tx: TxConReintento, venueId: string, discountId: string): Promise<void> {
+  await tomarFilas(tx, venueId, [discountId])
+}
+
 export async function apartarUsoDeMesaEnTx(
   tx: TxConReintento,
   v: { venueId: string; orderId: string; discountId: string; enLaCola?: boolean; quien?: string | null },
-): Promise<void> {
+): Promise<boolean> {
   const enLaCola = v.enLaCola === true
   const [d] = await tomarFilas(tx, v.venueId, [v.discountId])
-  // El dueño lo borró del catálogo mientras tanto: no hay uso que contar (quien llama ya lo leyó y decide).
-  if (!d) return
+  // El dueño lo borró del catálogo mientras tanto: no hay uso que contar (quien llama ya lo leyó y decide; D13: `false`).
+  if (!d) return false
   if (!enLaCola && d.maxTotalUses != null) {
     const apartados = await tx.orderDiscount.count({
       where: { couponCode: { discountId: d.id }, order: { venueId: v.venueId, ...APARTADO_DEL_CUPON } },
@@ -121,6 +130,7 @@ export async function apartarUsoDeMesaEnTx(
     sinRed: enLaCola,
     quien: v.quien,
   })
+  return true
 }
 
 /**

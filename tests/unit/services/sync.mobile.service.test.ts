@@ -1375,6 +1375,21 @@ describe('sync.mobile.service processIntents', () => {
     )
   })
 
+  // D13-B (hz:a3cf9914:D13): la cortesía del catálogo sin tope es «Cortesía en la cuenta»; sus rechazos (ya no hay platillos por
+  // regalar, la cuenta tiene abono) son de negocio y quedan en cuarentena visible, nunca RETRY (cortaría el FIFO para siempre).
+  it.each(['La cuenta no tiene artículos por dar de cortesía', 'No se puede descontar una orden ya pagada'])(
+    'D13-B: APPLY_DISCOUNT de una cortesía que el servicio rechaza (%s) ⇒ REJECTED con la causa',
+    async message => {
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 4 })
+      const { BadRequestError } = jest.requireActual('@/errors/AppError')
+      ;(orderMobileService.applyOrderDiscount as jest.Mock).mockRejectedValueOnce(new BadRequestError(message))
+      const acks = await processIntents(
+        baseParams([{ id: 'i-d13b', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-comp' } }]),
+      )
+      expect(acks[0]).toEqual({ id: 'i-d13b', status: 'REJECTED', errorCode: 'BUSINESS_RULE', message })
+    },
+  )
+
   it('D4: APPLY_DISCOUNT le pasa la aprobación sólo si quien encoló tiene tpv-orders:discount (sin él, nada: el servicio falla cerrado)', async () => {
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 4 })
     const params = baseParams([{ id: 'i12-d4', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-gerente' } }])

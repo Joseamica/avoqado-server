@@ -162,9 +162,18 @@ export async function conPermisoDelDescuentoDeCuenta<T>(
  * aprobación (`tpv-orders:discount`, que incluye `discounts:apply`), no se pide un segundo PIN. Se resuelve al llegar la petición
  * (la prueba de cableado prohíbe un `checkPermission('discounts:apply')` fijo en este router).
  */
+/**
+ * D13 (Codex código-b r4 #1): la petición pasó por `checkDescuentoDeMesa` SÓLO porque el descuento era cortesía y quien aplica tiene
+ * ese permiso, sin `discounts:apply`. El servicio relee el descuento bajo su candado: si el DUEÑO lo cambió a un % o fijo en ese instante,
+ * esta marca lo rechaza (403) en vez de aplicar una rebaja que nadie autorizó.
+ */
+const soloPorCortesia = new WeakSet<Request>()
+export const pasoSoloPorCortesia = (req: Request): boolean => soloPorCortesia.has(req)
+
 export const checkDescuentoDeMesa = Object.assign(
   async (req: Request, res: Response, next: NextFunction) => {
     descuentosDeCuenta.delete(req)
+    soloPorCortesia.delete(req)
     if (aprobacionDelDescuento(req)) return next()
     const venueId = req.params.venueId
     const userId = req.authContext?.userId
@@ -176,7 +185,10 @@ export const checkDescuentoDeMesa = Object.assign(
         typeof discountId === 'string' && discountId.length > 0
           ? await traeDescuentoDeCortesia(venueId, { orderDiscountId: discountId }, [])
           : req.body?.type === DiscountType.COMP
-      if (regala && tieneCortesiaAutorizada(req)) return next()
+      if (regala && tieneCortesiaAutorizada(req)) {
+        soloPorCortesia.add(req)
+        return next()
+      }
     } catch (error) {
       return next(error)
     }
