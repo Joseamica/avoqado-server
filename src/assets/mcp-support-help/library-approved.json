@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-07T19:37:03.822Z",
-  "approvedHash": "0cdf6d541a348a6572de6a544fc0c98629840be973494927d72af9fd9a219a68",
+  "approvedAt": "2026-12-07T19:56:52.805Z",
+  "approvedHash": "686b042a5d50649a1d31b1a87a8accf84c698f8f7ebe5509316bcc992c99b2ad",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -274,7 +274,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "3914247541b188678631e32fb13315f9bf5fb13302587dba0e34393c937bcf70",
+      "sha256": "7f742e6f76ea75a920922c6edc99204792fd1c0938ecd7aaa4ff1e737cc1e2dc",
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
@@ -1676,7 +1676,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "8ad4855c7ccb215b812f5554557f28b760a82b1bda5fa22356f2f8546d2840c2",
+      "sha256": "55c8ded88c15dd5fe7b4c238bde51d57db0f2867394e47bda6d913abb461d6cb",
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {

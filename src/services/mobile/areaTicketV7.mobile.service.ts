@@ -4030,31 +4030,6 @@ async function buildUnreservedAreaOrderInventoryDemands(
 
   await aplicarFotoDeInventarioDeExtras(tx, venueId, items)
 
-  const areaTicketLineIds = [...new Set(items.map(item => item.areaTicketLineId).filter((id): id is string => !!id))]
-  const coveredTargets = new Map<string, Prisma.Decimal>()
-  const reservations =
-    areaTicketLineIds.length > 0
-      ? await tx.areaTicketInventoryReservation.findMany({
-          where: {
-            venueId,
-            areaTicketLineId: { in: areaTicketLineIds },
-            status: {
-              in: [AreaTicketInventoryReservationStatus.ACTIVE, AreaTicketInventoryReservationStatus.CONSUMED],
-            },
-          },
-          select: { areaTicketLineId: true, inventoryKind: true, inventoryId: true, quantityBaseUnits: true },
-        })
-      : []
-  for (const reservation of reservations) {
-    const key = `${reservation.areaTicketLineId}:${reservation.inventoryKind}:${reservation.inventoryId}`
-    coveredTargets.set(key, (coveredTargets.get(key) ?? new Prisma.Decimal(0)).add(reservation.quantityBaseUnits))
-  }
-  // 🔴 D16, Codex r1 #1 (hz:ddfcd1d0:D16): lo apartado se descuenta COMO SE APARTÓ. Si el renglón apartó piezas de un producto (su fila
-  // de `Inventory`) y hoy ese producto es receta, cuenta como piezas: el método de hoy no le suma los ingredientes (antes bajaban la
-  // pieza, de 0 a −1, y la receta nueva). El sentido inverso se resuelve abajo, después de armar la demanda.
-  const apartoPiezas = (lineId: string | null, inventoryId: string) =>
-    !!lineId && coveredTargets.has(`${lineId}:${AreaTicketInventoryTarget.QUANTITY_INVENTORY}:${inventoryId}`)
-
   const demands: AreaOrderInventoryDemand[] = []
   for (const item of items) {
     if (!item.product) continue
@@ -4062,8 +4037,7 @@ async function buildUnreservedAreaOrderInventoryDemands(
     if (effectiveQuantity.lessThanOrEqualTo(0)) continue
     const consumedSubstitutionModifierIds = new Set<string>()
 
-    const piezasApartadas = !!item.product.inventory && apartoPiezas(item.areaTicketLineId, item.product.inventory.id)
-    if (item.product.trackInventory && (item.product.inventoryMethod === 'QUANTITY' || piezasApartadas)) {
+    if (item.product.trackInventory && item.product.inventoryMethod === 'QUANTITY') {
       if (!item.product.inventory) {
         throw domainError(409, 'AREA_TICKET_INVENTORY_MISSING', `No existe inventario para "${item.product.name}".`)
       }
@@ -4115,14 +4089,9 @@ async function buildUnreservedAreaOrderInventoryDemands(
     for (const orderModifier of item.modifiers) {
       const modifier = orderModifier.modifier
       // Extra ligado a un platillo: 1 porción por selección y por pieza del renglón (por renglón en una línea pesada).
-      const ligado = modifier?.linkedProduct
-      const ligadoComoSeAparto =
-        ligado?.inventory && apartoPiezas(item.areaTicketLineId, ligado.inventory.id)
-          ? { ...ligado, inventoryMethod: 'QUANTITY' as const }
-          : ligado
       for (const target of linkedProductTargets(
         venueId,
-        ligadoComoSeAparto,
+        modifier?.linkedProduct,
         new Prisma.Decimal(item.quantity).mul(orderModifier.quantity),
       )) {
         demands.push({ areaTicketLineId: item.areaTicketLineId, orderItemId: item.id, ...target })
@@ -4143,33 +4112,29 @@ async function buildUnreservedAreaOrderInventoryDemands(
     }
   }
 
-  // 🔴 D16, Codex r1 #1, sentido inverso: un renglón que apartó insumos que hoy nadie de su renglón pide se apartó con una receta que
-  // hoy es por piezas. Esas piezas, que el vale nunca apartó, no se descuentan además de los insumos ya apartados. Límite conocido
-  // (extremadamente raro): en ese mismo renglón, un producto que al emitir no llevaba inventario y hoy sí, tampoco baja.
-  const pideHoy = new Set(demands.map(d => `${d.areaTicketLineId}:${d.inventoryKind}:${d.inventoryId}`))
-  const renglonesConRecetaApartada = new Set(
-    reservations
-      .filter(
-        r =>
-          r.inventoryKind === AreaTicketInventoryTarget.RAW_MATERIAL &&
-          !pideHoy.has(`${r.areaTicketLineId}:${r.inventoryKind}:${r.inventoryId}`),
-      )
-      .map(r => r.areaTicketLineId),
-  )
-  const comoSeAparto = demands.filter(
-    d =>
-      !(
-        d.inventoryKind === AreaTicketInventoryTarget.QUANTITY_INVENTORY &&
-        d.areaTicketLineId &&
-        renglonesConRecetaApartada.has(d.areaTicketLineId) &&
-        !apartoPiezas(d.areaTicketLineId, d.inventoryId)
-      ),
-  )
+  const areaTicketLineIds = [...new Set(items.map(item => item.areaTicketLineId).filter((id): id is string => !!id))]
+  const coveredTargets = new Map<string, Prisma.Decimal>()
+  if (areaTicketLineIds.length > 0) {
+    const reservations = await tx.areaTicketInventoryReservation.findMany({
+      where: {
+        venueId,
+        areaTicketLineId: { in: areaTicketLineIds },
+        status: {
+          in: [AreaTicketInventoryReservationStatus.ACTIVE, AreaTicketInventoryReservationStatus.CONSUMED],
+        },
+      },
+      select: { areaTicketLineId: true, inventoryKind: true, inventoryId: true, quantityBaseUnits: true },
+    })
+    for (const reservation of reservations) {
+      const key = `${reservation.areaTicketLineId}:${reservation.inventoryKind}:${reservation.inventoryId}`
+      coveredTargets.set(key, (coveredTargets.get(key) ?? new Prisma.Decimal(0)).add(reservation.quantityBaseUnits))
+    }
+  }
 
   // A single reservation can aggregate base + modifier demand for the same
   // line/target, so aggregate before matching it against reservation coverage.
   const byLineTarget = new Map<string, AreaOrderInventoryDemand>()
-  for (const demand of comoSeAparto) {
+  for (const demand of demands) {
     const lineKey = demand.areaTicketLineId ?? `order-item:${demand.orderItemId}`
     const key = `${lineKey}:${demand.inventoryKind}:${demand.inventoryId}`
     const current = byLineTarget.get(key)

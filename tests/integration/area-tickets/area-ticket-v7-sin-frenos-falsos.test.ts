@@ -1,7 +1,6 @@
 import { AreaTicketInventoryReservationMode, InventoryMethod, Prisma, StaffRole, TerminalStatus, TerminalType, Unit } from '@prisma/client'
 
 import { createStockBatch } from '@/services/dashboard/fifoBatch.service'
-import { switchInventoryMethod } from '@/services/dashboard/productWizard.service'
 import {
   addTicketToCheckout,
   createAreaTicketCheckout,
@@ -687,60 +686,4 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
       expect(armada).toEqual({ ok: true })
     })
   }
-
-  // 🔴 D16, Codex r1 #1 (hz:ddfcd1d0:D16): el DUEÑO cambia el método del producto con un vale apartado por cobrar. Al cobrar baja lo
-  // que el vale apartó, una sola vez: antes bajaban la pieza (de 0 a −1) Y los ingredientes de la receta nueva.
-  async function cobrarVale(tag: string, vale: { code: string }) {
-    const caja = await createAreaTicketCheckout(venueId, { idempotencyKey: `${tag}-caja-${suffix}`, deviceUid: checkoutDeviceUid, staffId })
-    await addTicketToCheckout(venueId, caja.id, vale.code, {
-      idempotencyKey: `${tag}-claim-${suffix}`,
-      deviceUid: checkoutDeviceUid,
-      staffId,
-    })
-    const armada = await materializeAreaTicketCheckout(venueId, caja.id, {
-      idempotencyKey: `${tag}-armar-${suffix}`,
-      deviceUid: checkoutDeviceUid,
-      staffId,
-      source: 'AVOQADO_ANDROID',
-    })
-    const centavos = Math.round(Number(armada.order!.total) * 100)
-    await payCashOrder(venueId, armada.order!.id, { amount: centavos, tip: 0, staffId, idempotencyKey: `${tag}-pago-${suffix}` })
-  }
-
-  it('🔴 apartó 1 pieza, la existencia llegó a 0 y el dueño pasó el producto a receta ⇒ la pieza queda en −1 y la harina no baja', async () => {
-    const tag = 'm1'
-    const harina = await insumo(`Harina ${tag}`, '1000', 1000)
-    const concha = await producto(`Concha ${tag}`, InventoryMethod.QUANTITY, '1')
-    const vale = await emitir(tag, 0, [{ productId: concha, quantity: '1' }])
-    await fijarExistencia(concha, '0') // otra venta se llevó la última
-    await prisma.recipe.create({
-      data: {
-        productId: concha,
-        portionYield: 1,
-        totalCost: new Prisma.Decimal('2.50'),
-        lines: { create: [{ rawMaterialId: harina, quantity: new Prisma.Decimal('50'), unit: Unit.GRAM, isOptional: false }] },
-      },
-    })
-    await switchInventoryMethod(venueId, concha, InventoryMethod.RECIPE)
-
-    await cobrarVale(tag, vale)
-
-    expect((await prisma.inventory.findUniqueOrThrow({ where: { productId: concha } })).currentStock.toFixed(3)).toBe('-1.000')
-    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: harina } })).currentStock.toFixed(3)).toBe('1000.000')
-    expect(await prisma.rawMaterialMovement.count({ where: { venueId, rawMaterialId: harina } })).toBe(0)
-  })
-
-  it('🔴 apartó la receta (50 g de harina) y el dueño pasó el producto a piezas ⇒ baja la harina, no una pieza', async () => {
-    const tag = 'm2'
-    const harina = await insumo(`Harina ${tag}`, '1000', 1000)
-    const pan = await platillo(`Pan ${tag}`, harina, '50')
-    const vale = await emitir(tag, 0, [{ productId: pan, quantity: '1' }])
-    await switchInventoryMethod(venueId, pan, InventoryMethod.QUANTITY)
-
-    await cobrarVale(tag, vale)
-
-    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: harina } })).currentStock.toFixed(3)).toBe('950.000')
-    const fila = await prisma.inventory.findUnique({ where: { productId: pan } })
-    if (fila) expect(await prisma.inventoryMovement.count({ where: { inventoryId: fila.id } })).toBe(0)
-  })
 })
