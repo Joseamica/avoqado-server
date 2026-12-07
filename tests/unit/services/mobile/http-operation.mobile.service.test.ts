@@ -520,3 +520,80 @@ describe('D4 — el respaldo del rechazo y la red por traba', () => {
     }
   })
 })
+
+// hz:6d7988af:D4 · Codex r11: si el plazo de 15 s vence justo al CONFIRMAR, el error sale después de que el cuerpo devolvió el rechazo y
+// nadie lo guarda. Con poco plazo, el rechazo no se confirma en la transacción única: se guarda en una nueva, con su propio plazo.
+describe('D4 — rechazo decidido al final del plazo', () => {
+  it('con menos de 2 s de plazo no se confirma en la transacción única: se guarda en una nueva', async () => {
+    const { BadRequestError } = jest.requireActual('@/errors/AppError')
+    const posSyncIntentOriginal = (prismaMock as any).posSyncIntent
+    ;(prismaMock as any).posSyncIntent = {
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest
+        .fn()
+        .mockImplementation(async ({ data }: any) => ({ id: data.status === 'REJECTED' ? 'rechazo-1' : 'reserva-1', ...data })),
+      update: jest.fn().mockResolvedValue({}),
+    }
+    prismaMock.$queryRaw.mockResolvedValue([] as any)
+    prismaMock.$executeRaw.mockResolvedValue(0 as any)
+    prismaMock.order.findFirst.mockResolvedValue({ id: 'order-1' } as any)
+    prismaMock.$transaction.mockImplementation(((cb: any) => cb(prismaMock)) as any)
+    const base = Date.now()
+    let avance = 0
+    const reloj = jest.spyOn(Date, 'now').mockImplementation(() => base + avance)
+    try {
+      const reply = await executeHttpOperation(
+        {
+          venueId: 'v1',
+          actorId: 'staff-1',
+          operation: { version: 1, id: ID, deviceId: DEVICE } as any,
+          manifest: { action: 'cancelOrder', refs: { orderId: 'order-1' }, payload: { reason: null } } as any,
+        },
+        (async () => {
+          avance = 13_500 // esperó el candado casi todo el plazo
+          throw new BadRequestError('No se puede modificar una orden ya pagada')
+        }) as any,
+      )
+      expect(reply).toMatchObject({ kind: 'TERMINAL', envelope: { outcome: 'REJECTED' } })
+      const pi = (prismaMock as any).posSyncIntent
+      expect(pi.update.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(0)
+      expect(pi.create.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(1)
+    } finally {
+      reloj.mockRestore()
+      ;(prismaMock as any).posSyncIntent = posSyncIntentOriginal
+    }
+  })
+
+  it('con plazo de sobra se guarda en la misma transacción (sin cambios)', async () => {
+    const { BadRequestError } = jest.requireActual('@/errors/AppError')
+    const posSyncIntentOriginal = (prismaMock as any).posSyncIntent
+    ;(prismaMock as any).posSyncIntent = {
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: 'reserva-1' }),
+      update: jest.fn().mockResolvedValue({}),
+    }
+    prismaMock.$queryRaw.mockResolvedValue([] as any)
+    prismaMock.$executeRaw.mockResolvedValue(0 as any)
+    prismaMock.order.findFirst.mockResolvedValue({ id: 'order-1' } as any)
+    prismaMock.$transaction.mockImplementation(((cb: any) => cb(prismaMock)) as any)
+    try {
+      const reply = await executeHttpOperation(
+        {
+          venueId: 'v1',
+          actorId: 'staff-1',
+          operation: { version: 1, id: ID, deviceId: DEVICE } as any,
+          manifest: { action: 'cancelOrder', refs: { orderId: 'order-1' }, payload: { reason: null } } as any,
+        },
+        (async () => {
+          throw new BadRequestError('No se puede modificar una orden ya pagada')
+        }) as any,
+      )
+      expect(reply).toMatchObject({ kind: 'TERMINAL', envelope: { outcome: 'REJECTED' } })
+      const pi = (prismaMock as any).posSyncIntent
+      expect(pi.update.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(1)
+      expect(pi.create.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(0)
+    } finally {
+      ;(prismaMock as any).posSyncIntent = posSyncIntentOriginal
+    }
+  })
+})

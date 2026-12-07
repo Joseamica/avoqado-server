@@ -557,6 +557,11 @@ function declaredRefs(m: HttpManifest): HttpEnvelope['affectedRefs'] {
 }
 
 class UnknownRefs extends Error {}
+/**
+ * Codex r11: lo que se deja para confirmar el rechazo dentro de la transacción única. Si el plazo de 15 s vence AL CONFIRMAR, el error
+ * sale cuando el cuerpo ya devolvió y nadie guarda el rechazo; con menos de esto, se guarda en una transacción nueva, con plazo propio.
+ */
+const MARGEN_PARA_CONFIRMAR_MS = 2_000
 /** Un rechazo que el dominio decidió y su transacción no alcanzó a guardar (Codex r9). */
 class RejectionNotStored extends Error {
   constructor(readonly rejection: HttpRejection) {
@@ -640,6 +645,7 @@ export function executeHttpOperation<A extends Action>(
     try {
       const settled = await withDeadlockRetry(
         async tx => {
+          const inicio = Date.now()
           await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${ORDER_LOCK_WAIT_BUDGET.timeout}ms`}, true)`
           const reservation = await tx.posSyncIntent.create({
             data: {
@@ -680,6 +686,7 @@ export function executeHttpOperation<A extends Action>(
               // EVERY terminal rejection, including a failed POST, must prove refs before commit.
               // Domain BadRequest/NotFound may precede the charge lookup; they do not prove binding.
               if ((await verifyReceiptRefs(tx, i)) === 'UNKNOWN') throw new UnknownRefs()
+              if (Date.now() - inicio > ORDER_LOCK_WAIT_BUDGET.timeout - MARGEN_PARA_CONFIRMAR_MS) throw new RejectionNotStored(rejection)
               const rejected = rejectedEnvelope(i, i.actorId, rejection)
               await tx.posSyncIntent.update({
                 where: { id: reservation.id },
