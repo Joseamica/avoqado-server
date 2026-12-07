@@ -294,6 +294,13 @@ export const ProductBodyBase = z.object({
   // Credit Packs
   allowCreditRedemption: z.boolean().optional(),
   requireCreditForBooking: z.boolean().optional(),
+  // Pago anticipado al reservar (Product.upfrontPolicy). Sin esta línea Zod lo tiraba y la política del servicio
+  // nunca se guardaba (hz:cf6cbc51:D6). Los mismos valores que lee la reserva pública.
+  upfrontPolicy: z
+    .enum(['inherit', 'required', 'at_venue', 'optional'], {
+      errorMap: () => ({ message: 'La política de pago anticipado no es válida' }),
+    })
+    .optional(),
 
   // ═══════════════════════════════════════════════════════════════
   // Campos fiscales SAT (CFDI 4.0)

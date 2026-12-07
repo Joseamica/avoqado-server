@@ -156,8 +156,10 @@ export function calculateDepositAmount(
   }
 
   if (config.percentageOfTotal && servicePrice) {
-    const amount = (servicePrice * config.percentageOfTotal) / 100
-    return { required: true, amount: new Prisma.Decimal(amount) }
+    // hz:cf6cbc51:D1 r3 #3: en Decimal y a centavos (mitad hacia arriba, como la columna Decimal(10,2)). Con `Number`, 50 % de
+    // $100.05 daba 50.02499… y lo de hoy + lo de la cita sumaban un centavo distinto del total.
+    const amount = new Prisma.Decimal(servicePrice).mul(config.percentageOfTotal).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+    return { required: true, amount }
   }
 
   return { required: false, amount: null }
@@ -291,6 +293,8 @@ export interface ReservationWriteContext {
   paymentPolicyOverride?: {
     deposits: ReservationConfig['deposits']
   }
+  /** hz:cf6cbc51:D1: lo que la clienta aceptó (`cobroAceptadoDe`); sólo lo escribe el alta pública, en la misma escritura. */
+  cobroAceptado?: Prisma.InputJsonValue
   /**
    * Fase 1: salta el gate de aprobación de clientes. ÚNICO uso legítimo hoy: el Live Demo
    * (`liveDemo.service.ts`), que etiqueta su reserva simulada como `PUBLIC` aunque no haya
@@ -300,6 +304,12 @@ export interface ReservationWriteContext {
    * hardcodear clientes.
    */
   skipCustomerApprovalGate?: boolean
+  /**
+   * Corre DENTRO de la transacción del alta, con la reserva recién creada (hz:cf6cbc51:D2): la cita de la página canjea aquí
+   * sus créditos, como ya lo hace la clase. Si falla, la cita no se crea, y no existe un instante con la cita guardada y sin
+   * cobrar que recepción pudiera editar. Puede correr más de una vez si la transacción se reintenta.
+   */
+  enLaMismaTransaccion?: (tx: Prisma.TransactionClient, reserva: { id: string; confirmationCode: string }) => Promise<void>
 }
 
 /**
@@ -566,7 +576,9 @@ export async function createReservation(
           depositAmount = deposit.amount
           depositStatus = 'PENDING'
           const requestedWindowMin = settings.deposits.paymentWindowHrs ?? 30
-          const effectiveWindowMin = Math.min(Math.max(requestedWindowMin, 30), 1440)
+          // Piso de 35 min (hz:cf6cbc51:D1 r3 #4): la liga de Stripe vence a esta misma hora y Stripe la rechaza si vence a menos de
+          // 30 min de crearla; los 5 de más cubren el guardado y la petición. La ventana de 30 a 34 min del negocio queda en 35.
+          const effectiveWindowMin = Math.min(Math.max(requestedWindowMin, 35), 1440)
           depositExpiresAt = new Date(Date.now() + effectiveWindowMin * 60_000)
         }
       }
@@ -672,6 +684,7 @@ export async function createReservation(
           depositStatus: depositStatus as any,
           depositExpiresAt,
           idempotencyKey: depositAmount ? depositIdempotencyKey : undefined,
+          ...(context.writeOrigin === 'PUBLIC' && context.cobroAceptado !== undefined && { cobroAceptado: context.cobroAceptado }),
           createdById,
           confirmedAt: initialStatus === 'CONFIRMED' ? new Date() : null,
           specialRequests: data.specialRequests,
@@ -722,6 +735,8 @@ export async function createReservation(
       if (consumedAppointmentHoldId) {
         await tx.slotHold.deleteMany({ where: { id: consumedAppointmentHoldId, venueId } })
       }
+
+      if (context.enLaMismaTransaccion) await context.enLaMismaTransaccion(tx, reservation)
 
       return { reservation, pushRowIds, overCapacity }
     },
@@ -1603,6 +1618,7 @@ export async function updateReservation(
     const newProductId = productIdentity.productId
     const newProductIds = productIdentity.productIds
     const newPartySize = data.partySize ?? reservation.partySize
+    const cambiaLoAceptado = productIdentity.changed || newPartySize !== reservation.partySize
 
     // D679 (C5, C6): una reserva pagada con un Ilimitado es de su titular, de 1 persona y dentro de la vigencia de cada pase.
     const pases = await pasesDeLaReserva(tx, venueId, reservationId)
@@ -1638,6 +1654,45 @@ export async function updateReservation(
             audiencia,
           })
         }
+      }
+    }
+
+    // hz:cf6cbc51:D2: los créditos de un paquete se cobran por persona al reservar. Cambiar las personas aquí no ajusta el
+    // canje (de 2 a 3 quedaba una persona gratis; de 2 a 1 no se devolvía nada): como con el Ilimitado, se frena con su porqué.
+    // La suma de canjes y devoluciones de ESTA reserva dice si todavía tiene créditos puestos. Toda reserva con créditos los
+    // canjeó en la MISMA transacción de su alta (cita y clase, hz:cf6cbc51:D2): cuando esta edición la ve, ya trae su canje.
+    if (newPartySize !== reservation.partySize) {
+      const canje = await tx.creditTransaction.aggregate({
+        where: { venueId, reservationId, type: { in: ['REDEEM', 'REFUND'] } },
+        _sum: { quantity: true },
+      })
+      // El aviso dice lo canjeado (la suma), no las personas de hoy, y advierte que cancelar devuelve según la política (Codex r1 #4).
+      const creditos = -(canje?._sum.quantity ?? 0)
+      if (creditos > 0) {
+        throw new BadRequestError(
+          `Esta reserva se pagó con ${creditos} ${creditos === 1 ? 'crédito' : 'créditos'} de un paquete: no se le puede cambiar el número de personas. Para sumar a alguien, agenda otra reserva. Para quitar a alguien, cancélala (los créditos regresan según la política de cancelación del negocio) y vuelve a agendarla.`,
+          'CREDIT_PACK_PARTY_SIZE_LOCKED',
+        )
+      }
+    }
+
+    // hz:cf6cbc51:D1 r5 #2: con el anticipo en línea pendiente, la liga de Stripe cobra lo de la cita original (2 personas a $400
+    // = $800). Cambiarle personas o servicios la dejaba viva para otra cita: se frena hasta que la clienta pague o venza su liga.
+    // La fila ya está bajo candado (arriba): el anticipo no cambia entre esta lectura y la escritura.
+    // r6 #4: sólo una reserva EN LÍNEA: con liga, o hecha en la página mientras su liga se instala (r7 #3: clases y mesas no
+    // guardan lo aceptado). Una hecha en el panel con depósito fijo queda «pendiente» sin liga que la clienta pueda pagar, y se
+    // edita como antes.
+    if (cambiaLoAceptado) {
+      const anticipo = await tx.reservation.findUnique({
+        where: { id: reservationId },
+        select: { depositStatus: true, checkoutSessionId: true, cobroAceptado: true, channel: true },
+      })
+      const enLinea = anticipo?.checkoutSessionId != null || anticipo?.cobroAceptado != null || anticipo?.channel === 'WEB'
+      if (anticipo?.depositStatus === 'PENDING' && enLinea) {
+        throw new BadRequestError(
+          'Esta cita tiene un anticipo en línea pendiente de pago: no se le pueden cambiar los servicios ni el número de personas hasta que la clienta pague o venza su liga. Si hace falta cambiarla ya, cancélala y vuelve a agendarla.',
+          'DEPOSIT_PENDING_EDIT_LOCKED',
+        )
       }
     }
 
@@ -1889,6 +1944,8 @@ export async function updateReservation(
         ...(data.partySize !== undefined && { partySize: data.partySize }),
         ...(data.tableId !== undefined && { tableId: data.tableId }),
         ...(data.productId !== undefined && { productId: newProductId, productIds: newProductIds }),
+        // hz:cf6cbc51:D1: con otros servicios o personas, lo que la clienta aceptó ya no es esta cita: se deja de enseñar.
+        ...(cambiaLoAceptado && { cobroAceptado: Prisma.DbNull }),
         ...(data.assignedStaffId !== undefined && { assignedStaffId: data.assignedStaffId }),
         ...(data.specialRequests !== undefined && { specialRequests: data.specialRequests }),
         ...(data.internalNotes !== undefined && { internalNotes: data.internalNotes }),
@@ -2588,7 +2645,9 @@ export async function rescheduleClassReservation(args: {
       )
     }
 
-    // 6. Spot validation if the product has a layout and the user picked specific spots
+    // 6. Spot validation if the product has a layout and the user picked specific spots. Los lugares CONSERVADOS (sin lugares
+    // nuevos) no se revisan aquí: con el mapa apagado o recién prendido chocaban con casos viejos (Codex r3 #3/#4); esa familia va
+    // en su propia tarjeta (hz:ea4f509b:D2).
     if (requestedSpotIds.length > 0) {
       const product = await tx.product.findFirst({
         where: { id: reservation.productId!, venueId },
@@ -2635,6 +2694,20 @@ export async function rescheduleClassReservation(args: {
           excludeReservationId: reservationId,
         })
       }
+    }
+
+    // hz:cf6cbc51:D2 (Codex r1 #2): al reservar, las personas SON los lugares elegidos; al cambiar de horario tampoco puede
+    // quedar un lugar de menos o de más (la clase contaría N personas y N créditos con otro número de lugares apartados).
+    // Va después del Ilimitado para que su aviso propio siga ganando (también el de «lugar repetido», Codex r4 #3).
+    if (new Set(requestedSpotIds).size !== requestedSpotIds.length) {
+      throw new BadRequestError('Elegiste el mismo lugar dos veces: elige un lugar distinto por persona.', 'SPOT_REPEATED')
+    }
+    if (requestedSpotIds.length > 0 && requestedSpotIds.length !== reservation.partySize) {
+      const n = reservation.partySize
+      throw new BadRequestError(
+        `Elige ${n} ${n === 1 ? 'lugar' : 'lugares'}: la reserva es para ${n} ${n === 1 ? 'persona' : 'personas'}.`,
+        'SPOT_COUNT_MISMATCH',
+      )
     }
 
     const newDuration = Math.round((newSession.endsAt.getTime() - newSession.startsAt.getTime()) / 60000)

@@ -1,8 +1,9 @@
 /**
  * El canje de créditos de una RESERVA, en un solo lugar (D679, Task 1).
  *
- * Lo usan los tres caminos que reservan con créditos: la clase del widget (`createClassReservation`), la cita del widget
- * (`redeemCreditsWithCompensation`) y la clase de la app de clientes (`createClassReservationForConsumer`). Antes eran tres
+ * Lo usan los tres caminos que reservan con créditos, siempre en la MISMA transacción del alta: la clase del widget
+ * (`createClassReservation`), la cita del widget (`enLaMismaTransaccion` de `createReservation`, hz:cf6cbc51:D2) y la clase de
+ * la app de clientes (`createClassReservationForConsumer`). Antes eran tres
  * copias. El canje a mano del DASHBOARD y «Sí llegó» son correcciones de una persona y van aparte (guardia:
  * `tests/unit/architecture/canjeUnicoDeReservas.test.ts`).
  */

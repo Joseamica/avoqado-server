@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
@@ -746,6 +747,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           depositAmount: true,
           depositStatus: true,
           depositPaidAt: true,
+          cobroAceptado: true,
           checkedInAt: true,
           checkInMethod: true,
           checkedInBy: { select: { firstName: true, lastName: true } },
@@ -794,6 +796,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             r.depositAmount != null
               ? { amount: Number(r.depositAmount), status: r.depositStatus, paidAt: r.depositPaidAt?.toISOString() ?? null }
               : null,
+          // Lo que el cliente aceptó pagar en la cita al reservar en línea (pesos); null si no aplica o si el personal la cambió.
+          amountDueAtAppointment: enLaCitaAceptado(r.cobroAceptado, r.status),
           checkedInAt: r.checkedInAt?.toISOString() ?? null,
           // Asistencia verificada (16-nov): cómo se demostró la llegada. QR = con su celular · PHONE = tecleó su teléfono en el
           // kiosco · STAFF = a mano (checkedInBy) · KIOSK_CODE = tecleó el código de 2 dígitos que le llegó · KIOSK_LIST = lista de una app vieja · PASS = pase · null = antes de esa fecha.

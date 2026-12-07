@@ -77,6 +77,7 @@ export interface CreateProductDto {
   // Credit Packs
   allowCreditRedemption?: boolean
   requireCreditForBooking?: boolean
+  upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional'
 
   // General-purpose duration
   durationMinutes?: number
@@ -152,6 +153,7 @@ export interface UpdateProductDto {
   // Credit Packs
   allowCreditRedemption?: boolean
   requireCreditForBooking?: boolean
+  upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional'
 
   // General-purpose duration
   durationMinutes?: number | null
@@ -731,6 +733,7 @@ export async function createProduct(venueId: string, productData: CreateProductD
               // Credit Packs
               allowCreditRedemption: productFields.allowCreditRedemption ?? true,
               requireCreditForBooking: productFields.requireCreditForBooking ?? false,
+              upfrontPolicy: productFields.upfrontPolicy,
 
               // General-purpose duration
               durationMinutes: productFields.durationMinutes,
