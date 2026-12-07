@@ -1166,7 +1166,7 @@ describe('reservation availability controller boundaries', () => {
         expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith({
           where: expect.objectContaining({
             id: 'reservation-1',
-            status: { in: ['PENDING', 'CONFIRMED'] },
+            status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
             depositStatus: 'PENDING',
             OR: [{ checkoutSessionId: null }, { checkoutSessionId: 'cs_1' }],
           }),
@@ -1229,19 +1229,32 @@ describe('reservation availability controller boundaries', () => {
       })
 
       // r7 #2: la relectura acepta lo mismo que el guardado (PENDING o CONFIRMED con el anticipo pendiente), nada más.
-      it.each(['NO_SHOW', 'CHECKED_IN', 'COMPLETED'])(
-        'r7 #2: la relectura ya dice %s → se vence la liga y la clienta no recibe la URL',
-        async status => {
-          prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
-          prismaMock.reservation.findFirstOrThrow.mockResolvedValue({ ...conAnticipo(), status, checkoutSessionId: 'cs_1' } as any)
+      it.each(['NO_SHOW', 'COMPLETED'])('r7 #2: la relectura ya dice %s → se vence la liga y la clienta no recibe la URL', async status => {
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
+        prismaMock.reservation.findFirstOrThrow.mockResolvedValue({ ...conAnticipo(), status, checkoutSessionId: 'cs_1' } as any)
 
-          const { res, next } = await alta()
+        const { res, next } = await alta()
 
-          expect(provider.expireAuthorizationCheckout).toHaveBeenCalledWith(expect.objectContaining({ id: 'merchant-1' }), 'cs_1')
-          expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409, code: 'APPOINTMENT_DEPOSIT_EXPIRED' }))
-          expect(res.json).not.toHaveBeenCalled()
-        },
-      )
+        expect(provider.expireAuthorizationCheckout).toHaveBeenCalledWith(expect.objectContaining({ id: 'merchant-1' }), 'cs_1')
+        expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409, code: 'APPOINTMENT_DEPOSIT_EXPIRED' }))
+        expect(res.json).not.toHaveBeenCalled()
+      })
+
+      // r8 #1: RECEPCIÓN registró su llegada en ese segundo: la cita sigue viva y el anticipo pendiente → la liga se entrega.
+      it('r8 #1: la relectura dice CHECKED_IN con el anticipo pendiente → la clienta recibe su liga', async () => {
+        prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
+        prismaMock.reservation.findFirstOrThrow.mockResolvedValue({
+          ...conAnticipo(),
+          status: 'CHECKED_IN',
+          checkoutSessionId: 'cs_1',
+        } as any)
+
+        const { res, next } = await alta()
+
+        expect(next).not.toHaveBeenCalled()
+        expect(provider.expireAuthorizationCheckout).not.toHaveBeenCalled()
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ checkoutUrl: 'https://pagar/cs_1' }))
+      })
 
       it('regresión: la cita sigue esperando → se instala y la clienta recibe su liga', async () => {
         prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)

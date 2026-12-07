@@ -1534,11 +1534,14 @@ export async function createReservation(req: Request, res: Response, next: NextF
           'APPOINTMENT_DEPOSIT_EXPIRED',
         )
       }
+      // r8 #1: la liga vale mientras la cita siga viva (pendiente, confirmada o con su llegada registrada) y el anticipo pendiente;
+      // una regla para el guardado y la relectura.
+      const VIVA: ReservationStatus[] = ['PENDING', 'CONFIRMED', 'CHECKED_IN']
       const instalada = await prisma.reservation.updateMany({
         where: {
           id: reservation.id,
           venueId: venue.id,
-          status: { in: ['PENDING', 'CONFIRMED'] },
+          status: { in: VIVA },
           depositStatus: 'PENDING',
           OR: [{ checkoutSessionId: null }, { checkoutSessionId: session.id }],
         },
@@ -1554,10 +1557,9 @@ export async function createReservation(req: Request, res: Response, next: NextF
           assignedStaff: { select: { id: true, firstName: true, lastName: true } },
         },
       })
-      // r6 #2 + r7 #2: si después de instalarla la cita ya no espera su anticipo (cancelada, no-show, llegada…), la clienta no
-      // recibe una liga para pagarla. Acepta lo mismo que el guardado.
-      if ((reservation.status !== 'PENDING' && reservation.status !== 'CONFIRMED') || reservation.depositStatus !== 'PENDING')
-        await vencerLaLigaYRechazar()
+      // r6 #2 + r7 #2: si después de instalarla la cita murió (cancelada, no-show, completada) o su anticipo dejó de estar pendiente,
+      // la clienta no recibe una liga para pagarla. Acepta lo mismo que el guardado.
+      if (!VIVA.includes(reservation.status as ReservationStatus) || reservation.depositStatus !== 'PENDING') await vencerLaLigaYRechazar()
       checkoutUrl = session.url
     }
 
