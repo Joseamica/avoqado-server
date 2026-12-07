@@ -81,7 +81,8 @@ export interface SalesByItemFilters {
   diaDeNegocio?: boolean
   /**
    * Costo de lo vendido, ganancia y margen (hz:5fad4f26:D19, «Ventas por categoría»). Por omisión NO: el costo es un dato sensible
-   * y sólo lo recibe quien puede ver el inventario (lo decide el controlador). Funciona con cualquier `groupBy`. Ver
+   * y sólo lo recibe quien puede ver el inventario (lo decide el controlador). Funciona con cualquier `groupBy` MENOS `paymentMethod`
+   * (una cuenta pagada con dos métodos repetiría su costo en cada uno: Codex D19 #7); ahí se ignora. Ver
    * `costoDeLoVendido.ts` para de dónde sale cada costo.
    */
   incluirCosto?: boolean
@@ -92,12 +93,16 @@ export interface SalesByItemFilters {
  *   · `cost`: real + estimado; `null` si ningún artículo del grupo tiene costo (la pantalla enseña «sin costo», no $0).
  *   · `estimatedCost`: la parte de `cost` que es estimada (costo de HOY de la receta o del producto), para decir «estimado».
  *   · `itemsWithoutCost`: artículos vendidos sin ningún costo; si es mayor que 0 la ganancia del grupo sale de más.
- *   · `grossProfit`: `netSales − cost` (`null` sin costo). El margen es `grossProfit / netSales` y lo calcula quien lo enseña.
+ *   · `netSalesWithCost`: la venta neta de los artículos que SÍ tienen costo.
+ *   · `grossProfit`: `netSalesWithCost − cost` (`null` sin costo): lo vendido sin costo no cuenta como ganancia. El margen es
+ *     `grossProfit / netSalesWithCost` y lo calcula quien lo enseña (Codex D19 #9: la misma regla en renglón, subtotal y total).
  */
 export interface CostoDeLoVendido {
   cost?: number | null
   estimatedCost?: number
   itemsWithoutCost?: number
+  /** Venta neta de los artículos CON costo: la base de la ganancia y del margen (`grossProfit / netSalesWithCost`). */
+  netSalesWithCost?: number
   grossProfit?: number | null
 }
 
@@ -248,6 +253,7 @@ interface FilaDelReporte {
   costo_real?: number | Prisma.Decimal
   costo_estimado?: number | Prisma.Decimal
   sin_costo?: number
+  ventas_con_costo?: number | Prisma.Decimal
 }
 
 /**
@@ -269,6 +275,7 @@ export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte
       descuentos: Prisma.Decimal
       costoReal: Prisma.Decimal
       costoEstimado: Prisma.Decimal
+      ventasConCosto: Prisma.Decimal
       sinCosto: number
       conCosto: boolean
     }
@@ -284,6 +291,7 @@ export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte
       descuentos: new Prisma.Decimal(0),
       costoReal: new Prisma.Decimal(0),
       costoEstimado: new Prisma.Decimal(0),
+      ventasConCosto: new Prisma.Decimal(0),
       sinCosto: 0,
       conCosto: false,
     }
@@ -297,6 +305,7 @@ export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte
       grupo.conCosto = true
       grupo.costoReal = grupo.costoReal.plus(fila.costo_real ?? 0)
       grupo.costoEstimado = grupo.costoEstimado.plus(fila.costo_estimado ?? 0)
+      grupo.ventasConCosto = grupo.ventasConCosto.plus(fila.ventas_con_costo ?? 0)
       grupo.sinCosto += Number(fila.sin_costo ?? 0)
     }
     grupos.set(clave, grupo)
@@ -320,7 +329,14 @@ export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte
       gross_sales: g.brutas.toNumber(),
       discounts: g.descuentos.toNumber(),
       ...(sinMarca ? { sin_marca: true } : {}),
-      ...(g.conCosto ? { costo_real: g.costoReal.toNumber(), costo_estimado: g.costoEstimado.toNumber(), sin_costo: g.sinCosto } : {}),
+      ...(g.conCosto
+        ? {
+            costo_real: g.costoReal.toNumber(),
+            costo_estimado: g.costoEstimado.toNumber(),
+            sin_costo: g.sinCosto,
+            ventas_con_costo: g.ventasConCosto.toNumber(),
+          }
+        : {}),
     }))
 }
 
@@ -356,8 +372,9 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     endHour,
     incluirDentroDePaquete = true,
     incluirAreaDeReportes = false,
-    incluirCosto = false,
+    incluirCosto: pidioCosto = false,
   } = filters
+  const incluirCosto = pidioCosto && groupBy !== 'paymentMethod'
 
   // SECURITY: Sanitize timezone to prevent SQL injection
   const timezone = sanitizeTimezone(rawTimezone)
@@ -432,7 +449,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
       SUM(oi.quantity)::integer as units_sold,
       COALESCE(SUM(${lineGrossSql()}), 0) as gross_sales,
       COALESCE(SUM(oi."discountAmount" + ${lineOrderDiscountSql()}), 0) as discounts
-      ${incluirCosto ? sqlColumnasDelCosto() : ''}
+      ${incluirCosto ? sqlColumnasDelCosto(`${lineGrossSql()} - (oi."discountAmount" + ${lineOrderDiscountSql()})`) : ''}
     FROM "OrderItem" oi
     INNER JOIN "Order" o ON o.id = oi."orderId"
     LEFT JOIN "Product" p ON p.id = oi."productId"
@@ -603,11 +620,10 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
       totals,
       costoDelGrupo(
         {
-          gross_sales: brutasExactas,
-          discounts: descuentosExactos,
           costo_real: filasDelSql.reduce((acc, row) => acc.plus(row.costo_real ?? 0), new Prisma.Decimal(0)),
           costo_estimado: filasDelSql.reduce((acc, row) => acc.plus(row.costo_estimado ?? 0), new Prisma.Decimal(0)),
           sin_costo: filasDelSql.reduce((acc, row) => acc + Number(row.sin_costo ?? 0), 0),
+          ventas_con_costo: filasDelSql.reduce((acc, row) => acc.plus(row.ventas_con_costo ?? 0), new Prisma.Decimal(0)),
         },
         totals.itemsSold,
       ),
@@ -665,7 +681,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
  * $0 con 100 % de margen.
  */
 export function costoDelGrupo(
-  fila: Pick<FilaDelReporte, 'gross_sales' | 'discounts' | 'costo_real' | 'costo_estimado' | 'sin_costo'>,
+  fila: Pick<FilaDelReporte, 'costo_real' | 'costo_estimado' | 'sin_costo' | 'ventas_con_costo'>,
   articulos: number,
 ): Required<CostoDeLoVendido> {
   const real = new Prisma.Decimal(fila.costo_real ?? 0)
@@ -673,12 +689,13 @@ export function costoDelGrupo(
   const sinCosto = Number(fila.sin_costo ?? 0)
   const costo = real.plus(estimado)
   const nadaConCosto = articulos > 0 && sinCosto >= articulos
-  const neto = new Prisma.Decimal(fila.gross_sales ?? 0).minus(fila.discounts ?? 0)
+  const ventasConCosto = new Prisma.Decimal(fila.ventas_con_costo ?? 0)
   return {
     cost: nadaConCosto ? null : costo.toNumber(),
     estimatedCost: estimado.toNumber(),
     itemsWithoutCost: sinCosto,
-    grossProfit: nadaConCosto ? null : neto.minus(costo).toNumber(),
+    netSalesWithCost: ventasConCosto.toNumber(),
+    grossProfit: nadaConCosto ? null : ventasConCosto.minus(costo).toNumber(),
   }
 }
 

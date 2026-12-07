@@ -1,11 +1,27 @@
 /**
  * Costo, ganancia y lo estimado en «Ventas por categoría» (hz:5fad4f26:D19) contra Postgres REAL: el costo sale de los vales de
  * inventario de cada renglón (piezas SALE + insumos USAGE); sin vale, del costo de hoy de la receta o del producto («estimado»); sin
- * nada, el renglón cuenta como «sin costo» y un grupo entero sin costo da `null`, no $0 con 100 % de margen.
+ * nada, el renglón cuenta como «sin costo» y un grupo entero sin costo da `null`, no $0 con 100 % de margen. La ganancia es la venta
+ * neta de lo que SÍ tiene costo menos su costo. También: el costo real de un vale por área sale de su reserva, el estimado nunca
+ * viene de un producto de otra sucursal, un extra con receta no tapa el costo del producto, y la receta se multiplica por los kilos
+ * (Codex D19 #1, #2, #5, #6, #7, #9).
  *
  * TEST_DATABASE_URL=… npx jest --selectProjects=integration --runInBand --runTestsByPath tests/integration/dashboard/salesByItem.costo.integration.test.ts
  */
-import { MovementType, Prisma, RawMaterialMovementType, Unit, UnitType } from '@prisma/client'
+import {
+  AreaTicketInventoryReservationStatus,
+  AreaTicketInventoryTarget,
+  AreaTicketStatus,
+  FulfillmentMode,
+  InventoryMethod,
+  MovementType,
+  Prisma,
+  RawMaterialMovementType,
+  TerminalStatus,
+  TerminalType,
+  Unit,
+  UnitType,
+} from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { getSalesByItem } from '@/services/dashboard/sales-by-item.dashboard.service'
 import { crearNegocio, NegocioDePrueba } from '../product-variants/fixtures'
@@ -21,6 +37,10 @@ const cents = (n: number | null | undefined): number | null => (n === null || n 
 
 describe('costo de lo vendido por categoría (Postgres real)', () => {
   let n: NegocioDePrueba
+  let otra: NegocioDePrueba
+  let extras: string
+  let areaId: string
+  let terminalId: string
   let pasteleria: string
   let rawMaterialId: string
   const s = Date.now()
@@ -34,6 +54,7 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
       cantidad?: number
       kilos?: number
       real?: { insumo?: number | null; piezas?: { cantidad: number; costo: number | null } }
+      areaTicketLineId?: string
     } = {},
   ) => {
     const cantidad = opts.cantidad ?? 1
@@ -61,6 +82,7 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
               taxAmount: 0,
               total,
               ...(opts.kilos !== undefined ? { weightQuantity: opts.kilos } : {}),
+              ...(opts.areaTicketLineId ? { areaTicketLineId: opts.areaTicketLineId } : {}),
             },
           ],
         },
@@ -129,11 +151,16 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
     }
   }
 
-  const producto = async (nombre: string, categoryId: string, extra: { cost?: number; receta?: number } = {}) => {
+  const producto = async (
+    nombre: string,
+    categoryId: string,
+    extra: { cost?: number; receta?: number; inventario?: InventoryMethod; venueId?: string } = {},
+  ) => {
     const p = await prisma.product.create({
       data: {
-        venueId: n.venueId,
+        venueId: extra.venueId ?? n.venueId,
         categoryId,
+        ...(extra.inventario ? { trackInventory: true, inventoryMethod: extra.inventario } : {}),
         name: nombre,
         sku: `SKU-${nombre}-${s}`,
         price: '10.00',
@@ -147,6 +174,25 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
 
   beforeAll(async () => {
     n = await crearNegocio('rpt-costo')
+    otra = await crearNegocio('rpt-costo-otra')
+    areaId = (
+      await prisma.fulfillmentArea.create({
+        data: { venueId: n.venueId, name: `Mesa ${s}`, fulfillmentMode: FulfillmentMode.HOLD_UNTIL_PAID },
+      })
+    ).id
+    terminalId = (
+      await prisma.terminal.create({
+        data: {
+          venueId: n.venueId,
+          name: 'Emisión costo',
+          type: TerminalType.POS_ANDROID,
+          status: TerminalStatus.ACTIVE,
+          deviceUid: `cos-${s}`,
+          fulfillmentAreaId: areaId,
+          canIssueAreaTickets: true,
+        },
+      })
+    ).id
     pasteleria = (await prisma.menuCategory.create({ data: { venueId: n.venueId, name: `Pastelería ${s}`, slug: `pas-${s}` } as any })).id
     rawMaterialId = (
       await prisma.rawMaterial.create({
@@ -166,8 +212,8 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
     ).id
 
     // Categoría A (n.categoryId): costo real por insumos y por piezas, y una receta sin vale (estimado).
-    const concha = await producto('Concha', n.categoryId, { receta: 99 }) // la receta de hoy NO cuenta: tiene costo real
-    const bolillo = await producto('Bolillo', n.categoryId, { cost: 3 })
+    const concha = await producto('Concha', n.categoryId, { receta: 99, inventario: InventoryMethod.RECIPE }) // la receta de hoy NO cuenta
+    const bolillo = await producto('Bolillo', n.categoryId, { cost: 3, inventario: InventoryMethod.QUANTITY })
     const dona = await producto('Dona', n.categoryId, { receta: 4 })
     await venta('concha', concha, 15, { cantidad: 2, real: { insumo: 9.5 } })
     await venta('bolillo', bolillo, 5, { cantidad: 4, real: { piezas: { cantidad: 4, costo: 2.25 } } })
@@ -184,6 +230,95 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
     // Pastelería: nada tiene costo (ni un costo real de $0).
     const pastel = await producto('Pastel', pasteleria)
     await venta('pastel', pastel, 300, { real: { insumo: 0 } })
+
+    // Extras: los casos de la revisión de Codex. Neto 50 + 40 + 60 + 50 = 200.
+    extras = (await prisma.menuCategory.create({ data: { venueId: n.venueId, name: `Extras ${s}`, slug: `ext-${s}` } as any })).id
+    // a) Vale por área: 2 piezas a $6 (su reserva) + insumos de dos lotes, $3 + $4.50 (por la referencia de la reserva) = $19.50 real,
+    //    aunque el producto cueste $100 hoy. Su cuenta cierra con un vale de inventario SIN líneas, como en producción.
+    const pay = await producto('Pay del vale', extras, { cost: 100, inventario: InventoryMethod.QUANTITY })
+    const vale = await prisma.areaTicket.create({
+      data: {
+        venueId: n.venueId,
+        fulfillmentAreaId: areaId,
+        fulfillmentModeSnapshot: FulfillmentMode.HOLD_UNTIL_PAID,
+        code: `COS-${s}`,
+        idempotencyKey: `cos-${s}`,
+        status: AreaTicketStatus.PAID,
+        sourceTerminalId: terminalId,
+        subtotal: N(50),
+        taxAmount: N(0),
+        total: N(50),
+        pricingSnapshotHash: '0'.repeat(64),
+      },
+    })
+    const lineaDelVale = await prisma.areaTicketLine.create({
+      data: {
+        areaTicketId: vale.id,
+        clientLineId: 'l1',
+        productId: pay.id,
+        productNameSnapshot: pay.nombre,
+        quantity: N(2),
+        unitPrice: N(25),
+        taxAmount: N(0),
+        total: N(50),
+      },
+    })
+    await venta('pay', pay, 25, { cantidad: 2, areaTicketLineId: lineaDelVale.id })
+    const inventarioPay = await prisma.inventory.create({ data: { productId: pay.id, venueId: n.venueId, currentStock: N(10) } })
+    const salidaPiezas = await prisma.inventoryMovement.create({
+      data: {
+        inventoryId: inventarioPay.id,
+        type: MovementType.SALE,
+        quantity: N(-2),
+        unitCost: N(6),
+        previousStock: N(10),
+        newStock: N(8),
+        createdAt: DAY,
+      },
+    })
+    const reservaBase = { venueId: n.venueId, areaTicketId: vale.id, areaTicketLineId: lineaDelVale.id, quantityBaseUnits: N(2) }
+    await prisma.areaTicketInventoryReservation.create({
+      data: {
+        ...reservaBase,
+        inventoryKind: AreaTicketInventoryTarget.QUANTITY_INVENTORY,
+        inventoryId: inventarioPay.id,
+        status: AreaTicketInventoryReservationStatus.CONSUMED,
+        inventoryMovementId: salidaPiezas.id,
+      },
+    })
+    const reservaInsumo = await prisma.areaTicketInventoryReservation.create({
+      data: {
+        ...reservaBase,
+        inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
+        inventoryId: rawMaterialId,
+        status: AreaTicketInventoryReservationStatus.CONSUMED,
+      },
+    })
+    for (const costo of [3, 4.5]) {
+      await prisma.rawMaterialMovement.create({
+        data: {
+          rawMaterialId,
+          venueId: n.venueId,
+          type: RawMaterialMovementType.USAGE,
+          quantity: N(-0.1),
+          unit: Unit.KILOGRAM,
+          previousStock: N(100),
+          newStock: N(99.9),
+          costImpact: N(-costo),
+          reference: reservaInsumo.id,
+          createdAt: DAY,
+        },
+      })
+    }
+    // b) Un renglón ligado a un producto de OTRA sucursal (con costo $50): sin costo, nunca el de la otra.
+    const ajeno = await producto('Producto ajeno', otra.categoryId, { cost: 50, venueId: otra.venueId })
+    await venta('ajeno', ajeno, 40)
+    // c) Producto sin inventario ($20) con un extra que sí descontó $5: $5 real + $20 estimado.
+    const conExtra = await producto('Café con extra', extras, { cost: 20 })
+    await venta('extra', conExtra, 60, { real: { insumo: 5 } })
+    // d) Por peso con receta de $80 el kilo: 0.25 kg = $20 estimado, no $80.
+    const granel = await producto('Pan a granel', extras, { receta: 80 })
+    await venta('granel', granel, 200, { kilos: 0.25 })
   })
 
   afterAll(async () => {
@@ -196,7 +331,11 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
     await prisma.recipe.deleteMany({ where: { product: { venueId } } })
     await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
     await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.areaTicket.deleteMany({ where: { venueId } })
+    await prisma.terminal.deleteMany({ where: { venueId } })
+    await prisma.fulfillmentArea.deleteMany({ where: { venueId } })
     await n.limpiar()
+    await otra?.limpiar()
   })
 
   const porCategoria = (incluirCosto: boolean) =>
@@ -218,16 +357,35 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
       cents(fila('Blusas').estimatedCost),
       fila('Blusas').itemsWithoutCost,
       cents(fila('Blusas').grossProfit),
-    ]).toEqual([2700, 2700, 1, 7300])
+    ]).toEqual([2700, 2700, 1, 4300])
+    // B: la ganancia es sobre lo que SÍ tiene costo (50 + 20 = 70), no sobre las ventas de «Especial».
+    expect(cents(fila('Blusas').netSalesWithCost)).toBe(7000)
     // Pastelería: nada con costo → null, no $0 con 100 % de margen.
     expect([fila('Pastelería').cost, fila('Pastelería').grossProfit, fila('Pastelería').itemsWithoutCost]).toEqual([null, null, 1])
+    // Extras: real 19.50 (vale) + 5 (extra) y estimado 20 (producto del extra) + 20 (0.25 kg × 80). El ajeno cae en la categoría de
+    // su producto y sale sin costo: es el tercer «sin costo» de los totales.
+    expect([
+      cents(fila('Extras').cost),
+      cents(fila('Extras').estimatedCost),
+      fila('Extras').itemsWithoutCost,
+      cents(fila('Extras').netSalesWithCost),
+      cents(fila('Extras').grossProfit),
+    ]).toEqual([6450, 4000, 0, 16000, 9550])
     expect(r.costIncluded).toBe(true)
-    expect([cents(r.totals.cost), cents(r.totals.estimatedCost), r.totals.itemsWithoutCost, cents(r.totals.grossProfit)]).toEqual([
-      5750,
-      3900,
-      2,
-      cents(486 - 57.5),
-    ])
+    // Totales: costo 57.50 + 64.50; ventas con costo 156 + 160; la misma regla que cada renglón.
+    expect([
+      cents(r.totals.cost),
+      cents(r.totals.estimatedCost),
+      r.totals.itemsWithoutCost,
+      cents(r.totals.netSalesWithCost),
+      cents(r.totals.grossProfit),
+    ]).toEqual([12200, 7900, 3, 31600, 19400])
+  })
+
+  it('por método de pago no trae costo: una cuenta pagada con dos métodos lo repetiría', async () => {
+    const r = await getSalesByItem(n.venueId, { startDate: FROM_ISO, endDate: TO_ISO, groupBy: 'paymentMethod', incluirCosto: true })
+    expect(r.costIncluded).toBeUndefined()
+    expect(r.totals.cost).toBeUndefined()
   })
 
   it('sin pedirlo, el reporte es el de siempre: ni costo ni bandera', async () => {
@@ -248,7 +406,7 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
       sin.items.map(i => [i.productName, cents(i.netSales), i.itemsSold]),
     )
     for (const otro of [producto, marca]) {
-      expect([cents(otro.totals.cost), cents(otro.totals.estimatedCost), otro.totals.itemsWithoutCost]).toEqual([5750, 3900, 2])
+      expect([cents(otro.totals.cost), cents(otro.totals.estimatedCost), otro.totals.itemsWithoutCost]).toEqual([12200, 7900, 3])
     }
     // Por producto, la concha usa su costo real (9.50), no su receta de hoy (2 × 99).
     expect(cents(producto.items.find(i => i.productName === 'Concha')!.cost)).toBe(950)
