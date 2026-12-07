@@ -109,6 +109,18 @@ describe('cobroDeLaCita', () => {
     expect(num(c)).toEqual({ hoy: 0, enLaCita: 60_000, total: 60_000, forma: 'EN_EL_LOCAL' })
   })
 
+  // Revisión de compatibilidad r3 #1: la página publicada calcula «A pagar hoy» con el PRIMER servicio y no manda los importes
+  // esperados. Para ella, el prepago sale sólo de ese servicio, como antes: nunca abre Stripe por más de lo que enseñó.
+  it('página vieja · corte $250 en el local primero + tratamiento $400 obligatorio → hoy $0, como dice la página publicada', () => {
+    const c = cotizar({ servicios: [servicio('corte', 250), servicio('trat', 400, 'required')], prepagoSoloDe: 'corte' })
+    expect(num(c)).toEqual({ hoy: 0, enLaCita: 650, total: 650, forma: 'SIN_COBRO' })
+  })
+
+  it('página vieja · tratamiento $400 obligatorio primero + corte $250, 2 personas → hoy $800, como antes', () => {
+    const c = cotizar({ servicios: [servicio('trat', 400, 'required'), servicio('corte', 250)], personas: 2, prepagoSoloDe: 'trat' })
+    expect(num(c)).toEqual({ hoy: 800, enLaCita: 500, total: 1300, forma: 'EN_LINEA' })
+  })
+
   it('un servicio de precio variable no suma y se avisa', () => {
     const c = cotizar({ servicios: [servicio('a', 400, 'required'), servicio('b', null)] })
     expect(num(c)).toEqual({ hoy: 400, enLaCita: 0, total: 400, forma: 'EN_LINEA' })

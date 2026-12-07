@@ -503,6 +503,11 @@ export async function createDepositCheckoutForConsumer(consumerId: string, venue
   if (['REFUNDED', 'FORFEITED', 'DISPUTED'].includes(reservation.depositStatus ?? '')) {
     throw new BadRequestError('El deposito de esta reserva no se puede pagar desde la app')
   }
+  // hz:cf6cbc51:D1 (compatibilidad r3 #2): una cita que se paga en el local guarda su saldo en `depositAmount` para recepción,
+  // pero no tiene anticipo en línea. Sólo un anticipo pendiente o vencido se paga desde la app.
+  if (reservation.depositStatus !== 'PENDING' && reservation.depositStatus !== 'EXPIRED') {
+    throw new BadRequestError('Esta reserva se paga en el negocio, no desde la app')
+  }
 
   return createReservationDepositCheckout(venue, reservation, `reservation:${reservation.id}:deposit:retry:${Date.now()}`)
 }
