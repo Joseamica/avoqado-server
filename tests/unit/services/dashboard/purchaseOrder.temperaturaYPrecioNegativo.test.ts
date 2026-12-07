@@ -378,37 +378,37 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
     expect(prismaMock.purchaseOrder.create.mock.calls[0][0].data.items.create[0].rawMaterialId).toBe('clrmrecien0000000000000001')
   })
 
-  // Codex t0b-r7 #2: proveedor, insumo y orden van en UNA transacción; si la orden no se guarda, no quedan altas sueltas.
-  it('el proveedor nuevo, el insumo nuevo y la orden se crean dentro de la misma transacción', async () => {
-    let dentro = false
-    const fueraDeLaTransaccion: string[] = []
-    prismaMock.$transaction.mockImplementationOnce(async (cb: any) => {
-      dentro = true
-      try {
-        return await cb(prismaMock)
-      } finally {
-        dentro = false
-      }
-    })
-    const anotar = (quien: string, valor: unknown) => () => {
-      if (!dentro) fueraDeLaTransaccion.push(quien)
-      return Promise.resolve(valor)
-    }
-    prismaMock.supplier.findFirst.mockResolvedValue(null)
-    prismaMock.supplier.create.mockImplementation(anotar('proveedor', { id: SUPPLIER, name: 'Proveedor' }))
-    prismaMock.rawMaterial.findFirst.mockResolvedValue(null)
-    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Refresco', sku: 'REF' })
-    prismaMock.rawMaterial.create.mockImplementation(anotar('insumo', { id: 'clrmnuevo00000000000000001' }))
-    const orden = prismaMock.purchaseOrder.create.getMockImplementation()
-    prismaMock.purchaseOrder.create.mockImplementation((...a: any[]) => {
-      if (!dentro) fueraDeLaTransaccion.push('orden')
-      return orden ? orden(...a) : Promise.resolve(undefined)
-    })
-    await crearMovil({ unit: 'PIECE' })
-    expect(prismaMock.supplier.create).toHaveBeenCalledTimes(1)
-    expect(prismaMock.rawMaterial.create).toHaveBeenCalledTimes(1)
+  // Codex t0b-r8 #3 (REGRESIÓN de r7): una transacción alrededor del alta vencía a los 5 s con la base lenta; develop no la usaba.
+  it('regresión: el alta del móvil no abre una transacción, como en develop', async () => {
+    await crearMovil({})
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
     expect(prismaMock.purchaseOrder.create).toHaveBeenCalledTimes(1)
-    expect(fueraDeLaTransaccion).toEqual([])
+  })
+
+  // Codex t0b-r8 #1 (REGRESIÓN de r7): si otra orden crea el mismo insumo o el mismo proveedor en ese instante, el alta choca con
+  // la llave única; se usa el que creó la otra orden en vez de contestar 500.
+  it('si otra orden creó el mismo insumo y el mismo proveedor en ese instante, se usan los suyos y la orden se crea', async () => {
+    const choque = Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
+    prismaMock.supplier.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'clsupotro00000000000000001', name: 'Proveedor' })
+    prismaMock.supplier.create.mockRejectedValueOnce(choque)
+    prismaMock.rawMaterial.findFirst
+      .mockResolvedValueOnce(null) // ¿es id de insumo?
+      .mockResolvedValueOnce(null) // insumo por SKU al revisar
+      .mockResolvedValueOnce(null) // insumo por SKU justo antes de crearlo
+      .mockResolvedValueOnce({ id: 'clrmotra000000000000000001' }) // el que creó la otra orden
+    prismaMock.rawMaterial.create.mockRejectedValueOnce(choque)
+    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Refresco', sku: 'REF' })
+    await crearMovil({ unit: 'PIECE' })
+    const orden = prismaMock.purchaseOrder.create.mock.calls[0][0].data
+    expect(orden.supplierId).toBe('clsupotro00000000000000001')
+    expect(orden.items.create[0].rawMaterialId).toBe('clrmotra000000000000000001')
+  })
+
+  it('un error de la base que no es choque de llave única se propaga y no crea la orden', async () => {
+    prismaMock.supplier.findFirst.mockResolvedValue(null)
+    prismaMock.supplier.create.mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'P1008' }))
+    await expect(crearMovil({})).rejects.toMatchObject({ code: 'P1008' })
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
   })
 })
 

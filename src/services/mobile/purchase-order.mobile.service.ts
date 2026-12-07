@@ -138,6 +138,23 @@ interface CreatePOParams {
  * Create a new purchase order.
  * Finds or creates the supplier by name.
  */
+/**
+ * Busca y, si no está, crea. Si otra petición lo creó en el mismo instante (choque de llave única), usa el suyo, como el
+ * `create_or_find_by` de Rails o un `INSERT … ON CONFLICT` (D41 · T0b, Codex t0b-r8 #1).
+ */
+async function crearOReusar<T>(buscar: () => Promise<T | null>, crear: () => Promise<T>): Promise<T> {
+  const ya = await buscar()
+  if (ya) return ya
+  try {
+    return await crear()
+  } catch (e) {
+    if ((e as { code?: string })?.code !== 'P2002') throw e
+    const otro = await buscar()
+    if (!otro) throw e
+    return otro
+  }
+}
+
 export async function createPurchaseOrder(params: CreatePOParams) {
   const { venueId, staffId, supplierName, items, notes, expectedDate } = params
 
@@ -201,110 +218,101 @@ export async function createPurchaseOrder(params: CreatePOParams) {
     if (motivo) throw new BadRequestError(motivo)
   }
 
-  // D41 · T0b (Codex t0b-r7 #1 y #2): proveedor, insumos y orden se crean en UNA transacción; si la orden no se puede guardar
-  // (una cantidad fuera de rango, un choque con otra orden), no quedan altas sueltas.
-  const { po, total, orderNumber } = await prisma.$transaction(async tx => {
-    // Find or create supplier
-    let supplier = await tx.supplier.findFirst({
-      where: { venueId, name: supplierName.trim(), deletedAt: null },
-    })
+  // D41 · T0b (Codex t0b-r8 #1 y #3): sin transacción, como en develop: una larga hacía esperar el alta de otra orden
+  // simultánea y vencía a los 5 s. Lo que falta se crea con «crearOReusar»: si otra orden lo creó en ese instante, se usa el suyo.
+  const supplier = await crearOReusar(
+    () => prisma.supplier.findFirst({ where: { venueId, name: supplierName.trim(), deletedAt: null } }),
+    () => prisma.supplier.create({ data: { venueId, name: supplierName.trim() } }),
+  )
 
-    if (!supplier) {
-      supplier = await tx.supplier.create({
-        data: {
-          venueId,
-          name: supplierName.trim(),
-        },
-      })
+  // Generate order number
+  const orderNumber = `PO-${Date.now()}`
+
+  const resolvedItems = await Promise.all(
+    resueltos.map(async ({ item, insumo, producto }) => {
+      if (insumo) return { ...item, rawMaterialId: insumo.id }
+      // Se vuelve a buscar justo antes de crearlo: otra orden del mismo producto pudo crearlo mientras tanto (Codex t0b-r7 #1).
+      const rm = await crearOReusar(
+        () => prisma.rawMaterial.findFirst({ where: { venueId, sku: producto!.sku, deletedAt: null }, select: { id: true } }),
+        () =>
+          prisma.rawMaterial.create({
+            data: {
+              venueId,
+              name: producto!.name,
+              sku: producto!.sku,
+              category: 'OTHER',
+              currentStock: 0,
+              minimumStock: 0,
+              reorderPoint: 0,
+              reservedStock: 0,
+              costPerUnit: 0,
+              avgCostPerUnit: 0,
+              unit: 'PIECE',
+              unitType: 'COUNT',
+            },
+            select: { id: true },
+          }),
+      )
+      return { ...item, rawMaterialId: rm.id }
+    }),
+  )
+
+  // Calculate totals
+  let subtotal = 0
+  const itemsData = resolvedItems.map(item => {
+    const unitPrice = (item.unitPrice || 0) / 100 // cents to dollars
+    const total = unitPrice * item.quantity
+    subtotal += total
+
+    return {
+      rawMaterialId: item.rawMaterialId,
+      quantityOrdered: item.quantity,
+      unit: (item.unit as any) || 'PIECE',
+      unitPrice,
+      total,
+      notes: item.notes || null,
     }
+  })
 
-    // Generate order number
-    const orderNumber = `PO-${Date.now()}`
+  const taxRate = 0.16
+  const taxAmount = subtotal * taxRate
+  const total = subtotal + taxAmount
 
-    const resolvedItems = await Promise.all(
-      resueltos.map(async ({ item, insumo, producto }) => {
-        if (insumo) return { ...item, rawMaterialId: insumo.id }
-        // Se vuelve a buscar justo antes de crearlo: otra orden del mismo producto pudo crearlo mientras tanto (Codex t0b-r7 #1).
-        const yaExiste = await tx.rawMaterial.findFirst({ where: { venueId, sku: producto!.sku, deletedAt: null }, select: { id: true } })
-        if (yaExiste) return { ...item, rawMaterialId: yaExiste.id }
-        const rm = await tx.rawMaterial.create({
-          data: {
-            venueId,
-            name: producto!.name,
-            sku: producto!.sku,
-            category: 'OTHER',
-            currentStock: 0,
-            minimumStock: 0,
-            reorderPoint: 0,
-            reservedStock: 0,
-            costPerUnit: 0,
-            avgCostPerUnit: 0,
-            unit: 'PIECE',
-            unitType: 'COUNT',
-          },
-        })
-        return { ...item, rawMaterialId: rm.id }
-      }),
-    )
-
-    // Calculate totals
-    let subtotal = 0
-    const itemsData = resolvedItems.map(item => {
-      const unitPrice = (item.unitPrice || 0) / 100 // cents to dollars
-      const total = unitPrice * item.quantity
-      subtotal += total
-
-      return {
-        rawMaterialId: item.rawMaterialId,
-        quantityOrdered: item.quantity,
-        unit: (item.unit as any) || 'PIECE',
-        unitPrice,
-        total,
-        notes: item.notes || null,
-      }
-    })
-
-    const taxRate = 0.16
-    const taxAmount = subtotal * taxRate
-    const total = subtotal + taxAmount
-
-    const po = await tx.purchaseOrder.create({
-      data: {
-        venueId,
-        supplierId: supplier.id,
-        orderNumber,
-        status: 'DRAFT',
-        orderDate: new Date(),
-        expectedDeliveryDate: expectedDate ? new Date(expectedDate) : null,
-        subtotal: new Decimal(subtotal.toFixed(2)),
-        taxAmount: new Decimal(taxAmount.toFixed(2)),
-        taxRate: new Decimal(taxRate.toFixed(4)),
-        total: new Decimal(total.toFixed(2)),
-        createdById: staffId,
-        createdBy: staffId,
-        notes: notes || null,
-        items: {
-          create: itemsData.map(item => ({
-            rawMaterialId: item.rawMaterialId,
-            quantityOrdered: new Decimal(item.quantityOrdered.toString()),
-            unit: item.unit as any,
-            unitPrice: new Decimal(item.unitPrice.toFixed(4)),
-            total: new Decimal(item.total.toFixed(2)),
-            notes: item.notes,
-          })),
+  const po = await prisma.purchaseOrder.create({
+    data: {
+      venueId,
+      supplierId: supplier.id,
+      orderNumber,
+      status: 'DRAFT',
+      orderDate: new Date(),
+      expectedDeliveryDate: expectedDate ? new Date(expectedDate) : null,
+      subtotal: new Decimal(subtotal.toFixed(2)),
+      taxAmount: new Decimal(taxAmount.toFixed(2)),
+      taxRate: new Decimal(taxRate.toFixed(4)),
+      total: new Decimal(total.toFixed(2)),
+      createdById: staffId,
+      createdBy: staffId,
+      notes: notes || null,
+      items: {
+        create: itemsData.map(item => ({
+          rawMaterialId: item.rawMaterialId,
+          quantityOrdered: new Decimal(item.quantityOrdered.toString()),
+          unit: item.unit as any,
+          unitPrice: new Decimal(item.unitPrice.toFixed(4)),
+          total: new Decimal(item.total.toFixed(2)),
+          notes: item.notes,
+        })),
+      },
+    },
+    include: {
+      supplier: { select: { id: true, name: true } },
+      items: {
+        include: {
+          rawMaterial: { select: { id: true, name: true, sku: true } },
+          product: { select: { id: true, name: true, sku: true } }, // renglón de mercancía de reventa
         },
       },
-      include: {
-        supplier: { select: { id: true, name: true } },
-        items: {
-          include: {
-            rawMaterial: { select: { id: true, name: true, sku: true } },
-            product: { select: { id: true, name: true, sku: true } }, // renglón de mercancía de reventa
-          },
-        },
-      },
-    })
-    return { po, total, orderNumber }
+    },
   })
 
   logAction({
