@@ -131,7 +131,11 @@ async function noVistasDe(
   for (let vivas = pendientes(); vivas.length; vivas = pendientes()) {
     const faltan = [...new Set(vivas.map(c => c.id!))].filter(id => !leidas.has(id))
     if (faltan.length) {
-      const filas = await tx.inventoryProductionRun.findMany({ where: { id: { in: faltan }, venueId }, select: SELECT_CORRIDA })
+      const filas = await tx.inventoryProductionRun.findMany({
+        where: { id: { in: faltan }, venueId },
+        select: SELECT_CORRIDA,
+        take: faltan.length, // ≤ 100: un renglón por insumo
+      })
       for (const id of faltan) leidas.set(id, filas.find(f => f.id === id) ?? null)
     }
     for (const c of vivas) {
