@@ -232,6 +232,8 @@ describe('cerrar la caja desde la tablet cierra el turno del negocio', () => {
         'startingAmount',
         'status',
         'venueId',
+        // Aditivo (salida A, hz:de3ca3e4:D1): el n.º de cajas de la sucursal tras este cierre; las apps viejas lo ignoran.
+        'versionDeLaOperacion',
       ].sort(),
     )
     expect(sesion.shiftId).toBe(TURNO)
