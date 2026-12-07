@@ -35,6 +35,7 @@ keywords:
   - me pide PIN al poner un descuento
   - el descuento cambió o es de otro carrito
   - la venta cambió mientras el gerente autorizaba
+  - el porcentaje no puede ser mayor a 100
   - el mesero no puede poner descuentos
   - tu puesto no puede aplicar descuentos
 ---
@@ -67,6 +68,7 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - En *Cobrar*, si un descuento de toda la venta sale en gris con «Compra mínima $… · faltan $…», la venta todavía no llega al mínimo que el dueño le puso a ese descuento en el panel (*Compra mínima*): no se puede tocar. Si ya estaba puesto y la venta baja (quitas un producto, das una cortesía o un descuento de producto), el descuento se queda en el carrito con ese aviso pero no rebaja nada, y en *Atajos* dice «… · todavía no aplica»: se cobra el total sin él. Vuelve solo en cuanto la venta llega otra vez. El mínimo se mide con lo que queda tras las cortesías y los descuentos de producto. Si cobras la venta en partes (*Dividir*), desde la primera parte el descuento se queda como estaba: si ya rebajaba, lo que falta conserva su parte aunque ya no llegue al mínimo; si no, sale del carrito y lo que falta se cobra sin él.
 - Si un descuento se aplicó aunque la venta no llegaba a su *Compra mínima*: si la venta se cobró en partes, lo que falta conserva su parte del descuento, igual que en Square; si el dueño puso o cambió ese mínimo, o bajó los precios, en el panel cuando la venta ya estaba en la caja, esa venta se cobra con el descuento como lo mostraba la caja y el mínimo cuenta desde la venta siguiente. Si pasa con todas las ventas, el POS puede ser de una versión anterior: actualiza la app. Lo ya cobrado no cambia.
 - Si aparece «Este artículo no tiene descuentos propios», no hay descuentos para ese producto: los de toda la venta se ponen con *Agregar descuento*.
+- Si en *Descuento manual* sale debajo del número «El porcentaje no puede ser mayor a 100» o «El monto no puede ser mayor a $1,000,000.00», *Aplicar descuento* no hace nada todavía: corrige el número (por ejemplo, 100 % deja la venta en $0) y toca *Aplicar descuento* otra vez.
 - Si aparece al cobrar «No tienes permiso» y pide que te activen «dar una cortesía» o «aplicar un descuento», la venta no se registró: quita la cortesía o el descuento, o que la cobre con su propia sesión alguien que tenga ese permiso.
 
 - Si al tocar un descuento aparece «Tu puesto no puede aplicar descuentos. Pide a alguien con el permiso «Aplicar descuentos» que lo aplique con su sesión.», el descuento no se puso (el negocio tiene apagado el PIN de gerente, o tu puesto no puede abrir cuentas): que lo aplique alguien con ese permiso desde su propia sesión.

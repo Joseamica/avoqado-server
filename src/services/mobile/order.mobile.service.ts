@@ -3818,12 +3818,19 @@ export async function applyOrderDiscountInTransaction(
   const pideAprobacion = pideAprobacionDeGerente(discount)
   if (pideAprobacion && !aprobacion) throw sinAprobacionDelDescuento()
   // 🔴 D21 (Codex r3 #3): si el DUEÑO le quitó «Requiere aprobación» (o dejó de ser cortesía) después de que la ruta se saltó
-  // `discounts:apply` por eso, la fila no entra sin ese permiso: 403 canónico (el controlador abre el teclado del gerente).
-  if (
+  // `discounts:apply` por eso, la fila no entra sin ese permiso ni su firma. Codex r4 #1: si lo que dejó pasar a la guardia fue el PIN de
+  // un GERENTE (D4 o la cortesía), ese gerente ya autorizó ESE descuento en ESTA cuenta: entra con su firma, como si el DUEÑO
+  // hubiera cambiado el descuento con la aprobación puesta. La caja no puede abrir el teclado dos veces en la misma petición. Con el permiso PROPIO de la sesión, 403 canónico
+  // (el controlador abre el teclado del gerente, el primero de esa petición).
+  const yaNoLoSalta =
     (opciones.sinAplicarDescuentos === 'aprobacion' && !pideAprobacion) ||
     (opciones.sinAplicarDescuentos === 'cortesia' && discount.type !== 'COMP')
-  )
-    throw new DescuentoDeCuentaSinPermisoError()
+  const pinDelSalto = !yaNoLoSalta
+    ? undefined
+    : opciones.sinAplicarDescuentos === 'aprobacion'
+      ? aprobacion?.porPin
+      : opciones.autorizadoPor
+  if (yaNoLoSalta && !pinDelSalto) throw new DescuentoDeCuentaSinPermisoError()
   // hz:6d7988af:D3 (Codex r1 #1, r2 #1): en la COLA, «ya está» se pregunta ANTES del alcance: la TPV aplica en línea descuentos por
   // producto o categoría y, si se pierde la respuesta, su reenvío llega aquí; lo que ya entró se contesta como hecho. En línea, el orden
   // de siempre: primero el alcance.
@@ -3883,7 +3890,7 @@ export async function applyOrderDiscountInTransaction(
   const aplico = staffId
     ? ((await tx.staffVenue.findFirst({ where: { venueId, staffId, active: true }, select: { id: true } }))?.id ?? null)
     : null
-  let aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? null
+  let aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? pinDelSalto ?? null
   // 🔴 D6 · B v2 (Codex B r2 #3, plan r1 #4): un gerente quitado ya no autoriza. Quien firma la fila (el del PIN por encabezado, el de
   // #847, el de la cortesía o el de D4) se lee ACTIVO y queda tomado hasta confirmar; la sesión ya se leyó activa arriba. De la cola
   // nunca se rechaza: entra sin esa firma.

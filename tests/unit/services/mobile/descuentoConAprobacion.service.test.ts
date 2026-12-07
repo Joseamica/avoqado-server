@@ -19,7 +19,7 @@ jest.mock('@/services/mobile/avisoDeVentaSinRed', () => ({
 }))
 
 import { Prisma } from '@prisma/client'
-import { DescuentoDeCuentaSinPermisoError, ForbiddenError } from '@/errors/AppError'
+import { DescuentoDeCuentaSinPermisoError, ForbiddenError, GerenteQueAutorizoNoActivoError } from '@/errors/AppError'
 import { avisarVentaSinRed } from '@/services/mobile/avisoDeVentaSinRed'
 import { leerVentaDeMostrador } from '@/controllers/mobile/order.mobile.controller'
 import { applyOrderDiscount, buildOrderItemsData, createOrderWithItems } from '@/services/mobile/order.mobile.service'
@@ -1198,10 +1198,66 @@ describe('D21 · Mesas (Codex D13 r6 #1): el PIN de «Aplicar descuentos en TPV�
   })
 
   // Codex D21 r3 #3: la guardia se saltó «Aplicar descuentos» porque ESE descuento pedía aprobación (o regalaba); si el DUEÑO lo cambió
-  // antes de que la transacción lo leyera, la fila entraría sin el permiso ni su firma. Se juzga con lo leído aquí: 403 con teclado.
-  it('🔴 r3 #3: se saltó «Aplicar descuentos» por la aprobación y el DUEÑO la apagó: 403 (teclado del gerente) y la cuenta no cambia', async () => {
+  // antes de que la transacción lo leyera, la fila entraría sin el permiso ni su firma. Se juzga con lo leído aquí.
+  // Codex D21 r4 #1: si lo que dejó pasar a la guardia fue el PIN de un GERENTE (D4 o cortesía), ese gerente ya autorizó ESE descuento en
+  // ESA cuenta (y lo que queda regala lo mismo o menos): entra con su firma. El teclado no se puede abrir dos veces en la misma petición.
+  // Sólo con el permiso PROPIO de la sesión (sin PIN) se pide «Aplicar descuentos»: 403 con teclado, que esa petición sí abre.
+  it('🔴 r4 #1: se saltó «Aplicar descuentos» por el PIN de D4 y el DUEÑO apagó la aprobación: entra firmada por ESE gerente', async () => {
     const db = baseEnMemoria()
     const cuenta = await cuentaAbierta(db)
+    await applyOrderDiscount(
+      VENUE,
+      cuenta.id,
+      LIBRE,
+      'sesion-1',
+      false,
+      { porPin: 'sv-gerente-d4' },
+      {},
+      { sinAplicarDescuentos: 'aprobacion' },
+    )
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: LIBRE, authorizedById: 'sv-gerente-d4' })])
+  })
+
+  it('🔴 r3 #3: se saltó «Aplicar descuentos» por la aprobación PROPIA (sin PIN) y el DUEÑO la apagó: 403 (teclado) y la cuenta no cambia', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    await expect(
+      applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, {}, {}, { sinAplicarDescuentos: 'aprobacion' }),
+    ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+    expect(cuenta.filas()).toEqual([])
+  })
+
+  it('🔴 r4 #1: se saltó por el PIN de la cortesía y el DUEÑO la cambió a un %: entra firmada por el gerente de la cortesía', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    await applyOrderDiscount(
+      VENUE,
+      cuenta.id,
+      LIBRE,
+      'sesion-1',
+      true,
+      undefined,
+      {},
+      { autorizadoPor: 'sv-gerente-comp', sinAplicarDescuentos: 'cortesia' },
+    )
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: LIBRE, authorizedById: 'sv-gerente-comp' })])
+  })
+
+  it('🔴 r3 #3: se saltó por la cortesía PROPIA (sin PIN) y el DUEÑO la cambió a un %: 403 y la cuenta no cambia', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    await expect(
+      applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', true, { porPin: 'sv-gerente' }, {}, { sinAplicarDescuentos: 'cortesia' }),
+    ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+    expect(cuenta.filas()).toEqual([])
+  })
+
+  it('🔴 r4 #1: el gerente del PIN que ya no está activo no firma: 403 y la cuenta no cambia', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    prismaMock.staffVenue.findMany.mockImplementation(async ({ where }: any) =>
+      (where.id.in as string[]).filter(id => !(where.active === true && id === 'sv-gerente-d4')).map(id => ({ id })),
+    )
     await expect(
       applyOrderDiscount(
         VENUE,
@@ -1213,16 +1269,7 @@ describe('D21 · Mesas (Codex D13 r6 #1): el PIN de «Aplicar descuentos en TPV�
         {},
         { sinAplicarDescuentos: 'aprobacion' },
       ),
-    ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
-    expect(cuenta.filas()).toEqual([])
-  })
-
-  it('🔴 r3 #3: se saltó «Aplicar descuentos» por la cortesía y el DUEÑO la cambió a un %: 403 y la cuenta no cambia', async () => {
-    const db = baseEnMemoria()
-    const cuenta = await cuentaAbierta(db)
-    await expect(
-      applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', true, { porPin: 'sv-gerente' }, {}, { sinAplicarDescuentos: 'cortesia' }),
-    ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+    ).rejects.toBeInstanceOf(GerenteQueAutorizoNoActivoError)
     expect(cuenta.filas()).toEqual([])
   })
 
