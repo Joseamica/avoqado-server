@@ -1121,12 +1121,20 @@ async function puedeCambiarClienteEnVentaCobrada(req: Request): Promise<boolean>
  * D6: el gerente cuyo PIN dio `discounts:apply` en una mesa (`checkDescuentoDeMesa`), para la fila. Si el descuento es la cortesía
  * que ya autorizó un PIN (`orders:comp`), ese gerente (Codex un-pin r2 #2: si no, la cortesía quedaba sin autorizador).
  */
-const delGerenteDeMesa = (req: Request): { autorizadoPor?: string; sinAplicarDescuentos?: 'aprobacion' | 'cortesia' } => {
-  const autorizadoPor = descuentoDeCuentaDelRequest(req)?.autorizadoPor ?? pinDeLaCortesia(req)
+const delGerenteDeMesa = (
+  req: Request,
+  discountId: string,
+): { autorizadoPor?: string; sinAplicarDescuentos?: 'aprobacion' | 'cortesia' } => {
+  const salto = mesaSinAplicarDescuentos(req)
+  // Codex D21 r5 #1 y r6: el PIN que dejó pasar ESE descuento (D4 o cortesía) firma, también si la sesión tiene «Aplicar descuentos»
+  // propio y el DUEÑO le quita la aprobación a media petición; la cortesía de la misma petición no firma lo que dejó pasar D4.
+  const pinDelSalto =
+    salto === 'aprobacion' ? aprobacionDeEseDescuento(req, discountId)?.porPin : salto === 'cortesia' ? pinDeLaCortesia(req) : undefined
+  const autorizadoPor = descuentoDeCuentaDelRequest(req)?.autorizadoPor ?? pinDelSalto ?? pinDeLaCortesia(req)
   // D21 (Codex r3 #3): si la guardia no pidió `discounts:apply` por ESE descuento, el escritor lo vuelve a juzgar. Ya acreditado (permiso
   // propio o el PIN del teclado que abrió el 403 de abajo), no hace falta.
-  const salto = descuentoDeCuentaDelRequest(req) ? undefined : mesaSinAplicarDescuentos(req)
-  return { ...(autorizadoPor ? { autorizadoPor } : {}), ...(salto ? { sinAplicarDescuentos: salto } : {}) }
+  const sinAplicar = descuentoDeCuentaDelRequest(req) ? undefined : salto
+  return { ...(autorizadoPor ? { autorizadoPor } : {}), ...(sinAplicar ? { sinAplicarDescuentos: sinAplicar } : {}) }
 }
 
 export const applyOrderDiscount = async (req: Request, res: Response, next: NextFunction) => {
@@ -1153,7 +1161,7 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
           // Codex D21 r5 #1: sólo la aprobación de ESE descuento (la guardia no dice cuál aprobó si el cuerpo traía otro).
           aprobacionDeEseDescuento(req, discountId),
           motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
-          delGerenteDeMesa(req),
+          delGerenteDeMesa(req, discountId),
         ),
       )
       if (result === undefined) return
@@ -1175,7 +1183,7 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
           tieneCortesiaAutorizada(req),
           aprobacionDeEseDescuento(req, manifest.refs.discountId),
           motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
-          delGerenteDeMesa(req),
+          delGerenteDeMesa(req, manifest.refs.discountId),
         )
         const auditData = { discountId: manifest.refs.discountId, name: r.row.name, amount: Number(r.row.amount) }
         return {

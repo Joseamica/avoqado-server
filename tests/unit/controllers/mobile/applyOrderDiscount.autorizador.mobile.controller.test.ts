@@ -12,6 +12,7 @@ jest.mock('@/middlewares/cortesiaPidePermiso.middleware', () => ({
   pinDeLaCortesia: jest.fn(),
   descuentoDeCuentaDelRequest: jest.fn(),
   aprobacionDelDescuento: jest.fn(),
+  aprobacionDeEseDescuento: jest.fn(),
   mesaSinAplicarDescuentos: jest.fn(),
 }))
 // El 403 canónico de `checkPermission` (el que abre el teclado del gerente en la caja).
@@ -23,6 +24,7 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
   ),
 }))
 jest.mock('@/middlewares/permissionFlag.middleware', () => ({ tienePermisoEnVenue: jest.fn().mockResolvedValue(false) }))
+import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 
 const req = () =>
   ({
@@ -99,5 +101,41 @@ describe('applyOrderDiscount (Mesas), Codex D21 r3 #3: la guardia no pidió «Ap
     expect(json).toHaveBeenCalledWith(expect.objectContaining({ required: 'discounts:apply', overridable: true }))
     expect(next).not.toHaveBeenCalled()
     expect(aplicarEnServicio).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('applyOrderDiscount (Mesas), Codex D21 r5 #1 y r6: firma el gerente cuyo PIN dejó pasar ESE descuento', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(aplicarEnServicio as jest.Mock).mockResolvedValue({ id: 'od1' })
+    ;(guardia.tieneCortesiaAutorizada as jest.Mock).mockReturnValue(false)
+    ;(guardia.pinDeLaCortesia as jest.Mock).mockReturnValue(undefined)
+    ;(guardia.descuentoDeCuentaDelRequest as jest.Mock).mockReturnValue(undefined)
+    ;(guardia.aprobacionDelDescuento as jest.Mock).mockReturnValue({ porPin: 'sv-gerente-d4' })
+    ;(guardia.aprobacionDeEseDescuento as jest.Mock).mockReturnValue({ porPin: 'sv-gerente-d4' })
+    ;(guardia.mesaSinAplicarDescuentos as jest.Mock).mockReturnValue('aprobacion')
+    ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(false)
+  })
+
+  it('r5 #1: al servicio sólo le llega la aprobación de ESE descuento', async () => {
+    ;(guardia.aprobacionDeEseDescuento as jest.Mock).mockReturnValue(undefined)
+    await applyOrderDiscount(req(), res(), jest.fn() as NextFunction)
+    expect(guardia.aprobacionDeEseDescuento).toHaveBeenCalledWith(expect.anything(), 'd-cortesia')
+    expect((aplicarEnServicio as jest.Mock).mock.calls[0][5]).toBeUndefined()
+  })
+
+  it('🔴 r6: el MESERO con «Aplicar descuentos» propio y el PIN de D4 de ESE descuento: la fila lleva a ese gerente (si el DUEÑO apaga la aprobación a media petición)', async () => {
+    ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(true)
+    // `conPermisoDelDescuentoDeCuenta` acredita el permiso propio (sin PIN) antes de correr la operación.
+    ;(guardia.descuentoDeCuentaDelRequest as jest.Mock).mockReturnValue({})
+    ;(guardia.pinDeLaCortesia as jest.Mock).mockReturnValue('sv-gerente-comp')
+    await applyOrderDiscount(req(), res(), jest.fn() as NextFunction)
+    expect(ultimoArgumento()).toEqual({ autorizadoPor: 'sv-gerente-d4' })
+  })
+
+  it('el PIN de «Aplicar descuentos» de esta petición sigue ganando', async () => {
+    ;(guardia.descuentoDeCuentaDelRequest as jest.Mock).mockReturnValue({ autorizadoPor: 'sv-otro' })
+    await applyOrderDiscount(req(), res(), jest.fn() as NextFunction)
+    expect(ultimoArgumento()).toEqual({ autorizadoPor: 'sv-otro' })
   })
 })
