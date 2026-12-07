@@ -44,6 +44,7 @@ import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
 import type { CustomerAttributionActor } from '../shared/customerAttributionPolicy'
 import { assertCustomerAttributionUnderLock } from '../shared/ligaDeClienteEnVenta'
+import { esSentenciaVencida } from '../shared/lockWait'
 import { validateStaffVenue } from '../../utils/staff-venue.util'
 import { anotarVendedorDeBajaEnTx, validarVendedor, type VendedorDeBaja } from '../shared/vendedorDadoDeBaja'
 import { generateAndStoreReceipt } from '../dashboard/receipt.dashboard.service'
@@ -3622,16 +3623,35 @@ export async function updateOrderDetails(
 const SOLO_DESCUENTOS_DE_ORDEN = 'Solo descuentos de orden aplican a la cuenta completa'
 
 /**
- * hz:6d7988af:D3 y D5: ese descuento del catálogo ya REBAJA la cuenta (una fila con importe que no es sólo la marca de reporte de un
- * cobro de vales V7). Se llama bajo el candado de la cuenta, dentro de la transacción del descuento.
+ * hz:6d7988af:D3 y D5: ese descuento del catálogo ya REBAJA la cuenta: una fila con importe que no es sólo la marca de reporte de un
+ * cobro de vales V7. UNA sola lectura, una sola foto (Codex r8 #2, r9 #1 y #2): con dos conteos seguidos quedaba un hueco entre ellos,
+ * y una fila puede ganar o perder su `discountId` sin el candado de la cuenta. Sin tope de filas a propósito (Codex r6 #1). Se llama
+ * bajo el candado de la cuenta, dentro de la transacción del descuento.
  */
 async function descuentoYaRebaja(tx: Prisma.TransactionClient, orderId: string, discountId: string): Promise<boolean> {
-  const conImporte = { orderId, discountId, amount: { gt: 0 } }
-  // Codex r8 #2: las marcas V7 se cuentan PRIMERO. Sin el candado de la cuenta, estas filas sólo pueden PERDER su `discountId` (borrar
-  // el descuento del catálogo lo deja en null) y una marca V7 sólo nace con su venta: un cambio entre los dos conteos da «no» (el
-  // rechazo de siempre), nunca un «ya está» falso. Sin tope a propósito (Codex r6 #1: una lectura con tope dejaba pasar dos veces).
-  const marcasDeVale = await tx.orderDiscount.count({ where: { ...conImporte, reparto: { path: ['deValeV7'], equals: true } } })
-  return (await tx.orderDiscount.count({ where: conImporte })) > marcasDeVale
+  const [fila] = await tx.$queryRaw<{ rebaja: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM "OrderDiscount"
+      WHERE "orderId" = ${orderId} AND "discountId" = ${discountId} AND amount > 0
+        AND (reparto IS NULL OR NOT (reparto @> '{"deValeV7": true}'::jsonb))
+    ) AS rebaja`
+  return fila?.rebaja === true
+}
+
+/**
+ * hz:6d7988af:D5 (Codex r8 #3, r9 #3): en una cuenta con abono, `develop` rechazaba sin leer los descuentos; esta lectura no puede
+ * detener la cola. Tope de 200 ms (la tabla ocupada, p. ej. por una migración): si vence, contesta «no» y sale el rechazo de siempre.
+ * Sólo se usa donde lo que sigue es un rechazo, así que el tope y la transacción ya abortada no tocan nada más. Un vencimiento de la
+ * TRANSACCIÓN (P2028) no se atrapa: sigue siendo «reintentar».
+ */
+async function yaRebajaSinDetenerLaCola(tx: Prisma.TransactionClient, orderId: string, discountId: string): Promise<boolean> {
+  try {
+    await tx.$executeRaw`SET LOCAL statement_timeout = '200ms'`
+    return await descuentoYaRebaja(tx, orderId, discountId)
+  } catch (error) {
+    if (esSentenciaVencida(error)) return false
+    throw error
+  }
 }
 
 /**
@@ -3684,7 +3704,7 @@ export async function applyOrderDiscountInTransaction(
     // hz:6d7988af:D5 (founder, 7-dic, «B»): en la COLA, el reenvío de un descuento del catálogo que ya rebaja esta cuenta (la TPV lo
     // aplicó en línea, se perdió la respuesta y luego entró un abono) es «ya está», no «ya pagada»: la cola lo contesta hecho (D3). Se
     // decide aquí, bajo el mismo candado y en esta transacción, sin consulta aparte. En línea y para lo que no está, como siempre.
-    if (opciones.enLaCola && typeof discountId === 'string' && (await descuentoYaRebaja(tx, orderId, discountId)))
+    if (opciones.enLaCola && typeof discountId === 'string' && (await yaRebajaSinDetenerLaCola(tx, orderId, discountId)))
       throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
     throw new BadRequestError('No se puede descontar una orden ya pagada')
   }

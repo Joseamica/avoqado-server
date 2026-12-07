@@ -122,6 +122,12 @@ function baseEnMemoria() {
         .filter(Boolean)
         .map((d: any) => ({ id: d.id, name: d.name, currentUses: d.currentUses ?? 0, maxTotalUses: d.maxTotalUses ?? null }))
     }
+    // hz:6d7988af:D3 y D5: «¿ese descuento ya rebaja la cuenta?», como el EXISTS de `descuentoYaRebaja` (sin contar la marca V7).
+    if (sqlD19.includes('FROM "OrderDiscount"') && sqlD19.includes('deValeV7')) {
+      const [oid, did] = valores
+      const rebaja = descuentos.some(d => d.orderId === oid && d.discountId === did && Number(d.amount) > 0 && d.reparto?.deValeV7 !== true)
+      return [{ rebaja }]
+    }
     if (!strings.join('?').includes('FOR UPDATE')) throw new Error('doble en memoria: $queryRaw no soportado')
     const [orderId, venueId] = valores
     const o = ordenes.get(orderId)
@@ -1219,23 +1225,49 @@ describe('hz:6d7988af:D5 (founder, 7-dic, «B») · el reenvío por la COLA de u
     expect(cuenta.filas()).toHaveLength(fila ? 1 : 0)
   })
 
-  // Codex r8 #2: el DUEÑO borra ese descuento del catálogo justo entre los dos conteos (la base deja el `discountId` de sus filas en
-  // null, sin el candado de la cuenta). Con sólo la marca V7 no puede salir un «ya está» falso: sigue el rechazo de siempre.
-  it('🔴 carrera: borran el descuento del catálogo entre los dos conteos y sólo había la marca V7: sigue «ya pagada» SIN código', async () => {
-    const cuenta = await cuentaCon('PARTIAL', { id: 'od-vale', discountId: LIBRE, amount: 15, reparto: MARCADA })
-    const contarDeLaBase = prismaMock.orderDiscount.count.getMockImplementation()!
-    let conteos = 0
-    prismaMock.orderDiscount.count.mockImplementation(async (args: any) => {
-      const n = await contarDeLaBase(args)
-      if (++conteos === 1) for (const d of cuenta.filas()) d.discountId = null
-      return n
+  // Codex r8 #2, r9 #1 y #2: el «¿ya está?» es UNA lectura (una foto). Con dos conteos, una fila que ganaba o perdía su `discountId`
+  // entre los dos (sin el candado de la cuenta) daba una respuesta falsa.
+  it('🔴 el «¿ya está?» es una sola lectura, sin conteos', async () => {
+    const cuenta = await cuentaCon('PARTIAL', { id: 'od-real', discountId: LIBRE, amount: 10 })
+    prismaMock.orderDiscount.count.mockClear()
+    const lecturas = () =>
+      prismaMock.$queryRaw.mock.calls.filter(([sql]: any[]) => Array.isArray(sql) && sql.join('?').includes('FROM "OrderDiscount"')).length
+    const antes = lecturas()
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, cola())).rejects.toMatchObject({
+      code: 'DESCUENTO_YA_APLICADO',
     })
+    expect(lecturas() - antes).toBe(1)
+    expect(prismaMock.orderDiscount.count).not.toHaveBeenCalled()
+  })
+
+  // Codex r8 #3, r9 #3: la lectura nueva no puede detener la cola. Si la tabla está ocupada y vence su tope de 200 ms, sale el rechazo
+  // de siempre (como `develop`); un vencimiento de la TRANSACCIÓN sigue subiendo (la cola lo reintenta).
+  const conLectura = (error: Error) => {
+    const base = prismaMock.$queryRaw.getMockImplementation()!
+    prismaMock.$queryRaw.mockImplementation(async (sql: any, ...v: any[]) => {
+      if (Array.isArray(sql) && sql.join('?').includes('FROM "OrderDiscount"')) throw error
+      return base(sql, ...v)
+    })
+  }
+
+  it('🔴 la lectura con la tabla ocupada vence su tope: «ya pagada» SIN código, como antes', async () => {
+    const cuenta = await cuentaCon('PARTIAL', { id: 'od-real', discountId: LIBRE, amount: 10 })
+    conLectura(Object.assign(new Error('canceling statement due to statement timeout'), { meta: { code: '57014' } }))
 
     const error = await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, cola()).catch(e => e)
 
-    expect(conteos).toBe(2)
+    expect(prismaMock.$executeRaw).toHaveBeenCalled()
     expect(error).toMatchObject({ message: 'No se puede descontar una orden ya pagada', statusCode: 400 })
     expect(error.code).toBeUndefined()
+  })
+
+  it('regresión: un vencimiento de la transacción (P2028) no se traga: sube tal cual', async () => {
+    const cuenta = await cuentaCon('PARTIAL', { id: 'od-real', discountId: LIBRE, amount: 10 })
+    const p2028 = Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
+    conLectura(p2028)
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, cola())).rejects.toBe(p2028)
   })
 
   it('regresión: EN LÍNEA (sin la cola), la cuenta con abono sigue con «ya pagada» aunque el descuento ya esté', async () => {

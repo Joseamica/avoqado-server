@@ -20,6 +20,13 @@ export function esInterbloqueo(error: unknown): boolean {
   return error instanceof Error && /40P01|deadlock/i.test(error.message)
 }
 
+/** 57014 (venció `statement_timeout`): en SQL crudo Prisma lo da con el SQLSTATE en `meta.code` o en el texto del error. */
+export function esSentenciaVencida(error: unknown): boolean {
+  if (error instanceof AppError) return false
+  if (codigoDePostgres(error) === '57014') return true
+  return error instanceof Error && /57014|statement timeout/i.test(error.message)
+}
+
 /** 55P03 (venció `lock_timeout`) o P2028 (venció la transacción, o no hubo conexión a tiempo para abrirla). */
 export function esEsperaVencida(error: unknown): boolean {
   if (error instanceof AppError) return false

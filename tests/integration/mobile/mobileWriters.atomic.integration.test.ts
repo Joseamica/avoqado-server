@@ -1311,8 +1311,22 @@ describe('the sync reducer classifies the locked writers as before', () => {
   // entra un abono y la TPV lo reenvía por la cola. Antes el servicio rechazaba «ya pagada» ANTES de ver que el descuento ya estaba:
   // «Acciones rechazadas» con el dinero bien. Ahora lo decide el servicio bajo su candado: ACKED, sin fila, uso ni bitácora nuevos.
   // La mesa de otro mesero se queda como antes (rechazada por su regla): así lo eligió el founder.
+  // Codex r9 #4: el abono y el pago son cobros en efectivo DE VERDAD (`payCashOrder`), con su `Payment` y su saldo, no un estado escrito.
+  const cobrarEnEfectivo = async (o: Fixture, pesos: number) => {
+    // `payCashOrder` recibe centavos (como el PAY_CASH de la cola).
+    await payCashOrder(venueId, o.id, {
+      amount: Math.round(pesos * 100),
+      tip: 0,
+      staffId,
+      idempotencyKey: randomUUID(),
+      isOfflineReplay: true,
+    })
+  }
   const cuentaConAbono = async (o: Fixture) => {
-    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PARTIAL', paidAmount: 20, remainingBalance: 130 } })
+    await cobrarEnEfectivo(o, 20)
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: o.id }, select: { paymentStatus: true } })).toEqual({
+      paymentStatus: 'PARTIAL',
+    })
   }
   const mesaDeOtroMesero = async (o: Fixture) => {
     const mesa = await prisma.table.create({ data: { venueId, number: `D5-${randomUUID()}`, capacity: 4, qrCode: randomUUID() } })
@@ -1323,7 +1337,11 @@ describe('the sync reducer classifies the locked writers as before', () => {
   }
 
   const cuentaPagada = async (o: Fixture) => {
-    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PAID', paidAmount: 150, remainingBalance: 0 } })
+    const { remainingBalance } = await prisma.order.findUniqueOrThrow({ where: { id: o.id }, select: { remainingBalance: true } })
+    await cobrarEnEfectivo(o, Number(remainingBalance))
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: o.id }, select: { paymentStatus: true } })).toEqual({
+      paymentStatus: 'PAID',
+    })
   }
 
   it.each([
