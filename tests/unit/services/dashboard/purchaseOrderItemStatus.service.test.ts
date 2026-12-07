@@ -226,8 +226,8 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
     // D41 · T0b (hz:77bc0e80:D41): con desplazamiento, 10 °C subían 50 °F y «No recibido» dejaba 32 °F que nadie consumió.
     it.each([
       ['CELSIUS', 'FAHRENHEIT'],
-      ['CELSIUS', 'CELSIUS'],
-    ])('rechaza una temperatura (%s en un insumo en %s) sin crear lote ni mover saldo', async (unit, rmUnit) => {
+      ['FAHRENHEIT', 'CELSIUS'],
+    ])('rechaza convertir entre temperaturas (%s en un insumo en %s) sin crear lote ni mover saldo', async (unit, rmUnit) => {
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
         makeItem({
           unit,
@@ -261,6 +261,49 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
       expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
       expect(mockedPrisma.purchaseOrderItem.update).toHaveBeenCalled()
+    })
+
+    // Codex t0b-r2 #1: un insumo viejo en °C (o su compra por reorden, factura XML o presentación) se sigue recibiendo: en la
+    // misma unidad no hay conversión, así que no hay desplazamiento y cantidad × costo cuadra.
+    it('legacy °C en un insumo en °C: «Recibir» 10 entra como siempre, 10 en el lote y en el saldo', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          unit: 'CELSIUS',
+          unitPrice: new Decimal(5),
+          rawMaterial: { id: RM_ID, name: 'Agua', unit: 'CELSIUS', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 10,
+      } as any)
+
+      const batchData = mockedPrisma.stockBatch.create.mock.calls[0][0].data
+      expect(batchData.unit).toBe('CELSIUS')
+      expect(batchData.initialQuantity.toString()).toBe('10')
+      expect(batchData.costPerUnit.toString()).toBe('5')
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('10')
+    })
+
+    it('legacy «Caja» (×12) de un insumo viejo en °C entra por su factor: 2 cajas = 24, sin conversión', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          quantityOrdered: new Decimal(5),
+          unit: 'CELSIUS',
+          unitPrice: new Decimal(60),
+          presentationName: 'caja',
+          presentationFactor: new Decimal(12),
+          rawMaterial: { id: RM_ID, name: 'Agua', unit: 'CELSIUS', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 2,
+      } as any)
+
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('24')
     })
 
     it('°C en un insumo en °F: «Dañado» con 0 también se rechaza (convertir 0 °C da 32 °F)', async () => {

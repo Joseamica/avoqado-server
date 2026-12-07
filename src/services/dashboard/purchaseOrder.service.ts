@@ -30,7 +30,7 @@ import {
 } from './fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from './costRecalculationTrigger.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
-import { TEMPERATURA_NO_ES_CANTIDAD, esUnidadDeTemperatura, motivoDeRenglonDeCompraInvalido } from '../shared/renglonDeCompra'
+import { TEMPERATURA_NO_ES_CANTIDAD, convierteEntreTemperaturas, motivoDeRenglonDeCompraInvalido } from '../shared/renglonDeCompra'
 import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
 import logger from '@/config/logger'
@@ -149,7 +149,13 @@ export function calcularTotalesDeOrden(
  */
 async function verificarRenglonesDelVenue(
   venueId: string,
-  items: Array<{ rawMaterialId?: string; productId?: string; unit?: Unit | string; unitPrice?: number | Decimal }>,
+  items: Array<{
+    rawMaterialId?: string
+    productId?: string
+    unit?: Unit | string
+    unitPrice?: number | Decimal
+    quantityOrdered?: number | Decimal
+  }>,
 ): Promise<void> {
   // D41 · T0b: el chatbot crea por aquí sin pasar por el esquema del panel.
   for (const item of items) {
@@ -246,11 +252,6 @@ function purchasedQuantityInBaseUnit(
 ): { baseQuantity: Decimal; batch: { quantity: Decimal; unit: Unit; costPerUnit: Decimal } } {
   const baseUnit = rawMaterial.unit
 
-  // D41 · T0b: una temperatura no es una cantidad (°C↔°F se convierte con desplazamiento). Antes de cualquier camino.
-  if (esUnidadDeTemperatura(orderItem.unit) || esUnidadDeTemperatura(baseUnit)) {
-    throw new AppError(`No se puede recibir ${rawMaterial.name}: ${TEMPERATURA_NO_ES_CANTIDAD}`, 400)
-  }
-
   if (orderItem.presentationFactor) {
     const factor = new Decimal(orderItem.presentationFactor)
     if (!factor.isFinite() || factor.lte(0)) {
@@ -265,7 +266,10 @@ function purchasedQuantityInBaseUnit(
     }
   }
 
-  // Camino legacy — byte-idéntico al comportamiento anterior.
+  // Camino legacy — byte-idéntico al comportamiento anterior, salvo D41 · T0b: nunca convierte entre °C y °F.
+  if (convierteEntreTemperaturas(orderItem.unit, baseUnit)) {
+    throw new AppError(`No se puede recibir ${rawMaterial.name}: ${TEMPERATURA_NO_ES_CANTIDAD}`, 400)
+  }
   if (orderItem.unit !== baseUnit && !areUnitsCompatible(orderItem.unit, baseUnit)) {
     throw new AppError(
       `Cannot receive ${rawMaterial.name}: PO unit ${orderItem.unit} is incompatible with raw material unit ${baseUnit}`,
@@ -1887,11 +1891,9 @@ export async function applyItemReceiveStatusInTx(
   }
 
   // ── Unit compatibility (PO unit ↔ RawMaterial unit) ──────────────────────
-  // D41 · T0b: una temperatura no es una cantidad (°C↔°F se convierte con desplazamiento): no entra nada en temperatura, y
-  // convertir 0 °C a °F da 32. Sólo un renglón viejo en la MISMA unidad que su insumo y sin nada recibido se puede cerrar
-  // («Dañado», «Recibir ninguno»): ahí no hay conversión (Codex t0b-r1 #5).
-  const temperaturaSinConversion = newQtyReceivedInPoUnit.isZero() && item.unit === rawMaterial.unit
-  if ((esUnidadDeTemperatura(item.unit) || esUnidadDeTemperatura(rawMaterial.unit)) && !temperaturaSinConversion) {
+  // D41 · T0b: nunca se convierte entre °C y °F (desplazamiento: 10 °C = 50 °F, y «Dañado» bajaría a 0 °C = 32 °F). En la
+  // misma unidad no hay conversión y el renglón viejo se recibe o se cierra como siempre (Codex t0b-r1 #5, r2 #1).
+  if (convierteEntreTemperaturas(item.unit, rawMaterial.unit)) {
     throw new AppError(`No se puede recibir ${rawMaterial.name}: ${TEMPERATURA_NO_ES_CANTIDAD}`, 400)
   }
   if (item.unit !== rawMaterial.unit && !areUnitsCompatible(item.unit, rawMaterial.unit)) {

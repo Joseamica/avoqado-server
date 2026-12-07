@@ -17,7 +17,12 @@ import { createPurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
 import { createPurchaseOrder as createPurchaseOrderMovil } from '@/services/mobile/purchase-order.mobile.service'
 import { createPurchaseOrder as createPurchaseOrderMovilHttp } from '@/controllers/mobile/purchase-order.mobile.controller'
 import { createRawMaterial } from '@/services/dashboard/rawMaterial.service'
-import { PRECIO_NEGATIVO, TEMPERATURA_NO_ES_CANTIDAD, TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO } from '@/services/shared/renglonDeCompra'
+import {
+  CANTIDAD_NEGATIVA,
+  PRECIO_NEGATIVO,
+  TEMPERATURA_NO_ES_CANTIDAD,
+  TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO,
+} from '@/services/shared/renglonDeCompra'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/services/email.service', () => ({ sendEmail: jest.fn() }))
@@ -96,6 +101,15 @@ describe('servicio del panel (también el chatbot, que no pasa por el esquema)',
     expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
   })
 
+  // Codex t0b-r2 #3: el chatbot crea por aquí sin el esquema del panel (que exige cantidad positiva).
+  it('una cantidad de −2 da 400 y no crea la orden', async () => {
+    await expect(createPurchaseOrder(VENUE, orden(renglon({ quantityOrdered: -2 })) as never)).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining(CANTIDAD_NEGATIVA),
+    })
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
   it('regresión: el precio 0 del chatbot (sin costo del insumo) sigue entrando', async () => {
     await expect(createPurchaseOrder(VENUE, orden(renglon({ unitPrice: 0 })) as never)).resolves.toBeDefined()
     expect(prismaMock.purchaseOrder.create).toHaveBeenCalledTimes(1)
@@ -145,6 +159,22 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
       message: expect.stringContaining(PRECIO_NEGATIVO),
     })
     expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
+  // Codex t0b-r2 #3: −2 kg a $10 creaba un renglón de −$20 y una orden de −$23.20; recibirla bajaría la existencia sin merma.
+  it.each([-2, -0.001, Number.NaN])('una cantidad de %s da 400 antes de crear proveedor, insumo u orden', async quantity => {
+    prismaMock.supplier.findFirst.mockResolvedValue(null)
+    await expect(crearMovil({ quantity, unitPrice: 1000 })).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining(CANTIDAD_NEGATIVA),
+    })
+    expect(prismaMock.supplier.create).not.toHaveBeenCalled()
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
+  it('regresión: la cantidad 0 del móvil sigue entrando como antes', async () => {
+    await crearMovil({ quantity: 0 })
+    expect(prismaMock.purchaseOrder.create).toHaveBeenCalledTimes(1)
   })
 
   it('regresión: un renglón en kilos a $25 se crea con su total de $250', async () => {
