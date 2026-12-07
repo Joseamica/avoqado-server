@@ -175,6 +175,12 @@ export class ReservationDepositReconciliationJob {
       // mint failed before stamping). Use the pinned one when present;
       // otherwise fall back to "latest active" — and the stamp below will
       // pin it going forward.
+      // hz:cf6cbc51:D1 r4 #5: Stripe rechaza una liga que vence a menos de 30 min de crearla. Si ya no da tiempo, la clienta nunca
+      // tendrá con qué pagar: se vence ahora, como el barrido, en vez de seguir apartando el horario hasta la siguiente hora.
+      if (reservation.depositExpiresAt && reservation.depositExpiresAt.getTime() < Date.now() + 31 * 60_000) {
+        await this.vencerSinLiga(reservation.id)
+        continue
+      }
       const merchant = await this.resolveMerchantForReservation(reservation.venueId, reservation.ecommerceMerchantId)
       if (!merchant || !reservation.depositAmount || !reservation.depositExpiresAt || !reservation.idempotencyKey) continue
 
@@ -217,6 +223,25 @@ export class ReservationDepositReconciliationJob {
         })
       }
     }
+  }
+
+  /** Vence un depósito sin liga igual que `expirePastDueReservations` (conserva quién canceló si una persona ya lo hizo). */
+  private async vencerSinLiga(reservationId: string): Promise<void> {
+    const ahora = new Date()
+    const sinLiga = { id: reservationId, depositStatus: 'PENDING' as const, checkoutSessionId: null }
+    const vencida = await prisma.reservation.updateMany({
+      where: { ...sinLiga, status: { not: 'CANCELLED' } },
+      data: {
+        status: 'CANCELLED',
+        cancelledAt: ahora,
+        cancelledBy: 'SYSTEM',
+        cancellationReason: MOTIVO_PLAZO_VENCIDO,
+        depositStatus: 'EXPIRED',
+      },
+    })
+    if (vencida.count === 0)
+      await prisma.reservation.updateMany({ where: { ...sinLiga, status: 'CANCELLED' }, data: { depositStatus: 'EXPIRED' } })
+    logger.warn(`⏱️ [RESERVATION DEPOSIT RECONCILIATION] Reservation ${reservationId} expired: no checkout link and no time left for one`)
   }
 
   /**
