@@ -47,6 +47,7 @@ import { addCustomerToOrder } from '@/services/tpv/order.tpv.service'
 import { CODIGO_VENTA_YA_COBRADA, MENSAJE_VENTA_YA_COBRADA } from '@/services/dashboard/manualPayment.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { updateOrderDetails } from '@/services/mobile/order.mobile.service'
+import { listaExacta } from '../../__helpers__/listaExacta'
 
 const sello = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 /**
@@ -98,7 +99,7 @@ beforeAll(async () => {
   adminSinCobrar = await empleado('Admin', 'ADMIN')
   // El rol personalizado de Codex: el negocio le quitó «cobrar» al ADMIN; conserva «registrar pagos manuales».
   await prisma.venueRolePermission.create({
-    data: { venueId, role: 'ADMIN', permissions: [], deniedPermissions: SIN_COBRAR, modifiedBy: dueno.staffId },
+    data: { venueId, role: 'ADMIN', ...listaExacta('ADMIN', [], SIN_COBRAR), modifiedBy: dueno.staffId },
   })
   shiftId = (await prisma.shift.create({ data: { venueId, staffId: dueno.staffId, startTime: new Date() } })).id
   cocina = await empleado('Cocina', 'KITCHEN')

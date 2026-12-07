@@ -26,6 +26,7 @@ import {
 } from './recipe-cost-calculator'
 import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUpdateV1 } from './recipe-cost-graph-lock'
 import type { PostingFence } from '../inventory/postingFence'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 
 function calculateRawMaterialRecipeCostV1(
   input: Parameters<typeof calculateRecipeCostV1>[0],
@@ -161,7 +162,29 @@ export async function getRawMaterials(venueId: string, filters?: RawMaterialFilt
     rawMaterials = rawMaterials.filter(rm => rm.currentStock <= rm.reorderPoint)
   }
 
-  return rawMaterials as any
+  const ultimaEntrada = await lastRestockByRawMaterial(
+    venueId,
+    rawMaterials.map(rm => rm.id),
+  )
+  return rawMaterials.map(rm => ({ ...rm, lastRestockAt: ultimaEntrada.get(rm.id) ?? null })) as any
+}
+
+/** Movimientos que meten mercancía: compra recibida (orden de compra) o traslado que llega de otra sucursal. */
+const TIPOS_DE_ENTRADA = [RawMaterialMovementType.PURCHASE, RawMaterialMovementType.TRANSFER_IN]
+
+/**
+ * «Último restock» de cada insumo (hz:ca369b5a:D3): fecha de su última ENTRADA de mercancía en el venue, en UNA consulta
+ * agrupada por los ids pedidos (nunca una por fila). Ajustes, conteos, mermas y devoluciones no cuentan; una «compra» con
+ * cantidad negativa (ajuste manual con ese tipo) tampoco, porque no metió nada.
+ */
+async function lastRestockByRawMaterial(venueId: string, rawMaterialIds: string[]): Promise<Map<string, Date | null>> {
+  if (rawMaterialIds.length === 0) return new Map()
+  const filas = await prisma.rawMaterialMovement.groupBy({
+    by: ['rawMaterialId'],
+    where: { venueId, rawMaterialId: { in: rawMaterialIds }, type: { in: TIPOS_DE_ENTRADA }, quantity: { gt: 0 } },
+    _max: { createdAt: true },
+  })
+  return new Map(filas.map(f => [f.rawMaterialId, f._max.createdAt]))
 }
 
 /**
@@ -341,9 +364,7 @@ export async function updateRawMaterial(
   // La unidad tampoco se escribe: sólo se compara con la guardada (D40, MENSAJE_UNIDAD_FIJA).
   const { currentStock: _stripStock, unit: _unidadPedida, ...safeData } = data as any
 
-  const updateData: any = {
-    ...safeData,
-  }
+  const updateData: any = { ...safeData }
 
   const mutation = await prisma.$transaction(async tx => {
     let lockedRecipeIds: string[] = []
@@ -372,10 +393,15 @@ export async function updateRawMaterial(
     if (data.unit !== undefined && data.unit !== existing.unit) {
       throw new AppError(MENSAJE_UNIDAD_FIJA, 409, true, 'UNIDAD_FIJA', { unidad: existing.unit })
     }
-    const costChanging = data.costPerUnit !== undefined && !new Decimal(data.costPerUnit).equals(existing.costPerUnit)
+    // Con los decimales que se guardan: 0.123456789 queda 0.12345679 y, si eso ya tiene, el costo no cambia.
+    const costChanging =
+      data.costPerUnit !== undefined &&
+      !new Decimal(data.costPerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).equals(existing.costPerUnit)
     const updated = await tx.rawMaterial.update({
       where: { id: rawMaterialId, venueId, deletedAt: null, ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}) },
-      data: updateData,
+      // El promedio es el espejo del costo vigente (D10): una edición a mano también lo mueve (Codex D1 código r2 #7), pero sólo si
+      // el costo cambia de verdad (r3 #6): un panel abierto antes de una compra manda el costo que traía y regresaba el promedio.
+      data: costChanging ? { ...updateData, avgCostPerUnit: data.costPerUnit } : updateData,
     })
 
     if (costChanging) {

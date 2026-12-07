@@ -1,0 +1,217 @@
+{
+  "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "75bde08909dd0a16247e23dec3f2d3ba6ab399c9",
+  "version": "2.22.5",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt",
+      "linea": 65,
+      "cita": "TextosPorPagar.alLlegar(estado.counts.alLlegar).takeIf { estado.counts.alLlegar > 0 },"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 258,
+      "cita": "fun alLlegar(n: Int) = if (n == 1) \"1 se prepara al llegar\" else \"$n se preparan al llegar\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
+      "linea": 299,
+      "cita": "Encabezado(TextosPorPagar.seccionAlLlegar(n))"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 250,
+      "cita": "fun seccionAlLlegar(n: Int) = \"Se prepara al llegar · $n\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
+      "linea": 435,
+      "cita": "onClick = { onYaLlego(g) },"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 252,
+      "cita": "const val YA_LLEGO = \"Ya llegó\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 207,
+      "cita": "const val ABRIENDO = \"Abriendo…\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 619,
+      "cita": "* «Ya llegó» (nunca se encola: sin red el botón está en gris). Va SIEMPRE sin cuerpo. Si la cuenta ya existe, se cobra como «Cobrar»"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 251,
+      "cita": "const val NOTA_AL_LLEGAR = \"Los pidieron antes de que abrieras caja. No van a cocina hasta que la clienta llegue y los cobres.\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 259,
+      "cita": "const val CANCELAR_PEDIDO = \"Cancelar pedido\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 262,
+      "cita": "nombre?.trim()?.takeIf { it.isNotEmpty() }?.let { \"¿Cancelar el pedido $folio de $it? No se le cobra nada.\" }"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 260,
+      "cita": "const val NO_CANCELAR = \"No cancelar\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts",
+      "linea": 26
+    },
+    {
+      "permiso": "orders:update",
+      "archivo": "avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts",
+      "linea": 27
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 540
+    },
+    {
+      "permiso": "orders:update",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 536
+    },
+    {
+      "permiso": "orders:cancel-unpaid",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 537
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "«Ya llegó» va en gris con «Necesita conexión»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 1428
+    },
+    {
+      "afirmacion": "«Cancelar pedido» va en gris con «Necesita conexión»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
+      "linea": 448
+    },
+    {
+      "afirmacion": "«Cobrar $…» del cambio de total va en gris con «Necesita conexión»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
+      "linea": 250
+    },
+    {
+      "afirmacion": "«Ya llegó» nunca se guarda para después",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 619
+    },
+    {
+      "afirmacion": "Abierta ya sin internet, la sección dice «Sin conexión: no se puede ver» con Reintentar",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
+      "linea": 289
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Inicio › Pedidos por pagar («1 se prepara al llegar»)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt",
+      "linea": 65
+    },
+    {
+      "ruta": "Pedidos por pagar › Se prepara al llegar · N",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
+      "linea": 299
+    },
+    {
+      "ruta": "Venció: «Este pedido venció: cóbralo como venta nueva»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 268
+    },
+    {
+      "ruta": "Ya no hay: «Ya no hay …: cóbralo como venta nueva»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 269
+    },
+    {
+      "ruta": "Cambio de total: «Cambió desde la noche…» con Cobrar $X y No cobrar",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 273
+    },
+    {
+      "ruta": "«No se pudo confirmar si ya llegó…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 285
+    },
+    {
+      "ruta": "«Tu puesto ya no puede cobrar pedidos en línea»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 286
+    },
+    {
+      "ruta": "«Tu puesto ya no puede cancelar pedidos»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 287
+    },
+    {
+      "ruta": "Panel: «Recibir pedidos aunque no haya nadie en caja»",
+      "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
+      "linea": 171
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "PAX A910S (cajera) y Nexgo N86 (gerente) del laboratorio del Alien",
+    "version": "2.22.5-sandbox (PAX) y 2.22.5-nexgo (N86), copias de QA com.jaac.avoqado_tpv.sandbox.alllegar compiladas en 75bde0890 (PR #178 de la TPV), contra el SERVIDOR de PR #851 (17d7e2d45) en un banco desechable. El APK de la N86 tiene sha256 806e4f10e6ca08a17d90e45e40c41cbe1a21edb1b49bb1dc2aecda983be57261.",
+    "apkSha256": "446f9ba0bd4efec2dcca1745b088747425476beeb7153eb58e24d0bb27f31ade",
+    "fecha": "2026-12-05",
+    "fotos": [
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-11-inicio-con-guardado.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-12-por-pagar.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-13-ya-llego-esperando.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-18-cobrado.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-22-doble-toque.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-24-vencido.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-28-cancelar-dialogo.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-29-cancelado.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-31-lenta-1.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-38-colgado-5.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-47-sin-permiso.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-53-sin-permiso-cancelar.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-57-cambio-de-total.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-58-cambio-sin-red.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-60-por-pagar-sin-red.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/pax-69-cobrar-42.png",
+      "docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/screenshots/n86-11-cobrado.png"
+    ],
+    "filasCreadas": [
+      "Todo en un Postgres desechable (borrado al terminar). PAX: WB5EK cobrado en efectivo $85.00 y WN65V con tarjeta $25.00; doble toque = 1 petición y 1 cuenta (W7X7H); cambio de total $35→$42 creó una cuenta de $42; N86: WMFX9 en efectivo $65.00. Detalle en docs/audit/2026-12-02-pedir-sin-caja-prendida/full-testing-cajas/report.md del workspace."
+    ],
+    "nota": "Recorrido real del 5-dic (20:50–21:50): recuadro con el guardado, «Ya llegó» → cobro de siempre, venció, ya no hay, cambio de total, cancelar, sin permiso (cobrar y cancelar), servidor colgado y respuesta perdida («No se pudo confirmar si ya llegó…»), red lenta 3 s ± 1 s y sin red («Necesita conexión», «Sin conexión: no se puede ver»). NO se vieron: puntos ya gastados (mismo aviso probado con un precio), guardado en $0 ni la tarjeta en la N86 (sin credenciales de AngelPay en el banco)."
+  },
+  "codex": {
+    "lote": 15,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -23,9 +23,12 @@ export interface TransaccionAparcada {
 
 /**
  * La PRÓXIMA transacción interactiva de `prisma` corre su cuerpo completo y se queda esperando ANTES del commit, con todos sus
- * candados (filas, `pg_advisory_xact_lock`) tomados. Las transacciones siguientes pasan intactas.
+ * candados (filas, `pg_advisory_xact_lock`) tomados. Las transacciones siguientes pasan intactas. Su `timeout` sube a 30 s para que
+ * Prisma no la corte mientras espera, y se apaga el tope de inactividad de Postgres que pudo poner su cuerpo (el sello de llegada
+ * lo pone en 1 s, código r3 #1: una tx aparcada ES una tx inactiva). Salvo con `conSuTimeout`: así se prueba que sus propios topes
+ * la cortan (y sueltan los candados).
  */
-export function aparcarLaSiguienteTransaccion(prisma: PrismaClient): TransaccionAparcada {
+export function aparcarLaSiguienteTransaccion(prisma: PrismaClient, o: { conSuTimeout?: boolean } = {}): TransaccionAparcada {
   const original = prisma.$transaction.bind(prisma) as (...a: unknown[]) => Promise<unknown>
   let soltar: () => void = () => undefined
   const puedeTerminar = new Promise<void>(r => (soltar = r))
@@ -39,12 +42,13 @@ export function aparcarLaSiguienteTransaccion(prisma: PrismaClient): Transaccion
     return original(
       async (tx: any) => {
         const r = await cuerpo(tx)
+        if (!o.conSuTimeout) await tx.$executeRaw`SET LOCAL idle_in_transaction_session_timeout = 0`
         const [{ pid: propio }] = await tx.$queryRaw`SELECT pg_backend_pid() AS pid`
         avisar(Number(propio))
         await puedeTerminar
         return r
       },
-      { ...(opciones ?? {}), timeout: 30_000 },
+      o.conSuTimeout ? opciones : { ...(opciones ?? {}), timeout: 30_000 },
     )
   }) as never)
   return { pid, soltar: () => soltar(), restaurar: () => espia.mockRestore() }

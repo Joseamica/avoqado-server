@@ -4,8 +4,7 @@ import logger from '@/config/logger'
 import { NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
-import { getStampCardStatus, reverseStampForOrder, ventaCalificaParaSello } from '@/services/wallet/stampLedger.service'
-import { venueEndOfDay, venueStartOfDay } from '@/utils/datetime'
+import { getStampCardStatus, reverseStampForOrder, ventaCalificaParaSello, visitasDelDia } from '@/services/wallet/stampLedger.service'
 import { awardLoyaltyForPaidOrder, type AwardLoyaltyForPaidOrderArgs, type AwardLoyaltyForPaidOrderResult } from './loyaltyOnPaidOrder'
 import { cerrarLealtadDeLaVenta, registrarErrorDeLealtad } from './cierreDeLealtad'
 import { MARCA_LEALTAD_REABIERTA } from './lealtadReabierta'
@@ -537,23 +536,14 @@ const horaDeLaVenta = (v: { loyaltySaleAt: Date | null; loyaltyEligibleAt: Date 
   v.loyaltySaleAt ?? v.loyaltyEligibleAt ?? new Date(nowMs)
 
 /**
- * El MISMO conteo que `grantStamp`: VISITAS del cliente (la parte 0 de cada venta, ruling 8) en el día del VENUE de la hora de la
- * VENTA. Tope 0 = sin tope.
+ * El MISMO conteo que `grantStamp` (`visitasDelDia`): VISITAS del cliente (la parte 0 de cada venta y cada llegada con sello, una
+ * vez; ruling 8) en el día del VENUE de la hora de la VENTA. Tope 0 = sin tope.
  */
 export async function topeDelDiaAlcanzado(venueId: string, customerId: string, programa: Programa, soldAt: Date): Promise<boolean> {
   if (!programa.stampsEnabled || programa.maxStampsPerDay <= 0) return false
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   const tz = venue?.timezone ?? 'America/Mexico_City'
-  const ref = soldAt
-  const hoy = await prisma.stampEvent.count({
-    where: {
-      venueId,
-      type: StampEventType.EARN,
-      part: 0,
-      stampCard: { customerId },
-      createdAt: { gte: venueStartOfDay(tz, ref), lte: venueEndOfDay(tz, ref) },
-    },
-  })
+  const hoy = await visitasDelDia(prisma, { venueId, customerId, tz, ref: soldAt, hasta: programa.maxStampsPerDay })
   return hoy >= programa.maxStampsPerDay
 }
 

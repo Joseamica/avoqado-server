@@ -16,7 +16,7 @@ import { createOrderSchema } from '@/schemas/public/onlineOrdering.schema'
 import { cotizarConBeneficios } from '@/services/online-ordering/beneficios.service'
 import { unpaidFoliosWhere } from '@/services/online-ordering/constants'
 import { createOnlineOrder } from '@/services/online-ordering/order.service'
-import { PESOS, TZ, mundoYaLlego } from './alLlegar.mundo'
+import { HORARIO, PESOS, TZ, mundoYaLlego } from './alLlegar.mundo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() }
@@ -59,7 +59,7 @@ const MEDIODIA = fromZonedTime(`${formatInTimeZone(new Date(), TZ, 'yyyy-MM-dd')
 
 describe('pedir sin caja prendida · «Ya llegó» con la tienda y los candados reales (integration, real DB)', () => {
   const m = mundoYaLlego({ clave: 'tienda', planSimulado: false, exento: true })
-  const { guardado, convertir, sinEscribir, clienta, cupon, automatico } = m
+  const { guardado, convertir, cerradoSinConvertir, clienta, cupon, automatico } = m
   let seq = 0
   const llave = () => `yallego-tienda-${m.RUN}-${++seq}-`.padEnd(40, 'x')
 
@@ -125,6 +125,14 @@ describe('pedir sin caja prendida · «Ya llegó» con la tienda y los candados 
     // $200 − $10 (automático) − $20 (cupón del 10 %) − $10 (premio) − $5 (500 puntos): el total con que nace la cuenta en la caja.
     expect(total).toBe('155.00')
 
+    // D8: el horario rodea la hora real (de una hora antes a tres después, todos los días). Con el 09:00–21:00 del mundo la ventana
+    // «al llegar» cambia a las 09:00 y a las 20:00 (a menos de 60 min del cierre pasa a mañana); si ese instante caía entre el GET
+    // /info y el POST, la clienta mandaba una ventana que ya no era la de ahora y el POST contestaba 409 MODALIDAD_CAMBIO.
+    const hhmm = (horas: number) => formatInTimeZone(new Date(Date.now() + horas * 3_600_000), TZ, 'HH:mm')
+    const franja = { enabled: true, ranges: [{ open: hhmm(-1), close: hhmm(3) }] }
+    const hours = Object.fromEntries(Object.keys(HORARIO).map(dia => [dia, franja]))
+    await prisma.onlineOrderingSettings.update({ where: { venueId: m.venueId }, data: { hours } })
+
     // La clienta guarda por el POST público, con la ventana que le enseñó la tienda.
     const info = await request(app).get(`/v/${slug()}/info`)
     expect(info.status).toBe(200)
@@ -146,7 +154,8 @@ describe('pedir sin caja prendida · «Ya llegó» con la tienda y los candados 
         valeHastaVisto: vista.valeHasta,
         beneficios: eleccion,
       })
-    expect(guardo.status).toBe(201)
+    // Con el código del rechazo, para que un 409 diga cuál fue (D8 no lo traía).
+    expect([guardo.status, guardo.body.code]).toEqual([201, undefined])
     expect(guardo.body.data).toMatchObject({ total, replay: false })
     const g = await prisma.onlineOrderGuardado.findUniqueOrThrow({
       where: { venueId_idempotencyKey: { venueId: m.venueId, idempotencyKey: key } },
@@ -184,19 +193,29 @@ describe('pedir sin caja prendida · «Ya llegó» con la tienda y los candados 
     expect(await sinPagar()).toBe(60)
   })
 
-  it('los lanzadores reales: sin plan ⇒ NO_SE_PUEDE_CONVERTIR (PLAN); negocio suspendido ⇒ NO_SE_PUEDE_CONVERTIR (NEGOCIO_INACTIVO); sin escribir', async () => {
-    const g = await guardado()
+  it('los lanzadores reales: sin plan ⇒ NO_SE_PUEDE_CONVERTIR (PLAN); negocio suspendido ⇒ NO_SE_PUEDE_CONVERTIR (NEGOCIO_INACTIVO); cada uno cierra su guardado', async () => {
+    const sinPlan = await guardado()
+    const suspendido = await guardado()
+    const dePlan = { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN' }
     try {
       await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: false } })
-      expect(await convertir(g.id)).toMatchObject({ outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN' })
-      await sinEscribir(g)
+      expect(await convertir(sinPlan.id)).toEqual({ ...dePlan, folio: sinPlan.folio })
+      await cerradoSinConvertir(sinPlan, dePlan)
       await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: true, status: 'SUSPENDED' } })
-      expect(await convertir(g.id)).toMatchObject({ outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'NEGOCIO_INACTIVO' })
-      await sinEscribir(g)
+      expect(await convertir(suspendido.id)).toEqual({
+        outcome: 'NO_SE_PUEDE_CONVERTIR',
+        motivo: 'NEGOCIO_INACTIVO',
+        folio: suspendido.folio,
+      })
+      await cerradoSinConvertir(suspendido, { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'NEGOCIO_INACTIVO' })
+      // Lo escrito manda: el de plan, repetido con el negocio suspendido, sigue diciendo PLAN.
+      expect(await convertir(sinPlan.id)).toEqual({ ...dePlan, folio: sinPlan.folio })
     } finally {
       await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: true, status: 'ONBOARDING' } })
     }
-    // De vuelta con plan y operativo, el mismo guardado convierte.
-    expect(await convertir(g.id)).toMatchObject({ outcome: 'OK' })
+    // De vuelta con plan y operativo: el cerrado sigue cerrado con lo que contestó (nadie lo convierte) y uno nuevo sí convierte.
+    expect(await convertir(sinPlan.id)).toEqual({ ...dePlan, folio: sinPlan.folio })
+    await cerradoSinConvertir(sinPlan, dePlan)
+    expect(await convertir((await guardado()).id)).toMatchObject({ outcome: 'OK' })
   })
 })

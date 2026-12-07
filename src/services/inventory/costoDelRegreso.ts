@@ -11,6 +11,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from './decimalesDelCosto'
 
 /** El renglón del vale CUSTOMER_RETURN al que se liga el regreso de un insumo (marca de «costo guardado»). */
 export type RegresoDeReembolso = { postingLineId: string; orderId: string; orderItemId: string }
@@ -41,7 +42,7 @@ const d = (v: Prisma.Decimal | null | undefined) => new Decimal(v ?? 0)
 
 /**
  * El valor del regreso y su costo por unidad. Piezas a centavos (como las cuenta el costo de ventas: cada movimiento redondeado);
- * insumos a 4 decimales (`costImpact`), el lote al mismo costo por unidad.
+ * insumos a 4 decimales (`costImpact`), el lote al mismo costo por unidad (a 8 decimales, los de su columna).
  *
  * Sin vale de venta o con vales por área (sus salidas guardan la orden o la reserva y no tienen renglón): las de toda la orden.
  * Lo que ya regresó: lo guardado de los regresos con costo; los de antes de D33 (sin costo) a su costo unitario MÁS ALTO, para no
@@ -207,6 +208,7 @@ export async function valorDelRegreso(
       porUnidad = queda.div(cantidad).toDecimalPlaces(2, Decimal.ROUND_DOWN)
     return { valor: cantidad.mul(porUnidad).toDecimalPlaces(2, Decimal.ROUND_HALF_UP), porUnidad }
   }
-  // ponytail: el lote guarda su costo por unidad a 4 decimales; su valor puede diferir del regreso en menos de cantidad × $0.00005.
-  return { valor: objetivo, porUnidad: objetivo.div(cantidad).toDecimalPlaces(4, Decimal.ROUND_HALF_UP) }
+  // ponytail: el lote guarda su costo por unidad a 8 decimales (hz:ca369b5a:D1; con 4, un regreso de $1,800 en mg volvía como un
+  // lote de $2,400); su valor puede diferir del regreso en menos de cantidad × $0.000000005.
+  return { valor: objetivo, porUnidad: objetivo.div(cantidad).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD, Decimal.ROUND_HALF_UP) }
 }

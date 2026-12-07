@@ -1322,3 +1322,58 @@ describe('H11 · getLoyaltyConfig trae los nombres de lo elegido', () => {
     expect(prismaMock.menuCategory.findMany).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * D1b (hz:ca384958:D2): el GET de la configuración dice qué cajas del negocio todavía no aplican las reglas nuevas de la tarjeta de
+ * sellos, para que el DASHBOARD las liste junto al selector. Campo nuevo y opcional.
+ */
+describe('D1b · getLoyaltyConfig trae las cajas que no aplican la tarjeta de sellos', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.terminal.findMany.mockReset()
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(createMockLoyaltyConfig() as any)
+  })
+
+  it('🔴 la respuesta trae las cajas viejas del negocio', async () => {
+    prismaMock.terminal.findMany.mockResolvedValue([
+      { name: 'Barra', type: 'POS_ANDROID', version: '2.25.60' },
+      { name: 'Caja 1', type: 'POS_DESKTOP', version: '2.25.70-escritorio' },
+    ] as any)
+
+    const r = await getLoyaltyConfig('venue-123')
+
+    expect(r.stampRulesOutdatedDevices).toEqual([{ name: 'Barra', platform: 'POS_ANDROID', appVersion: '2.25.60' }])
+    expect((prismaMock.terminal.findMany.mock.calls[0][0] as any).where).toMatchObject({ venueId: 'venue-123' })
+  })
+
+  it('🔴 si la lectura de cajas falla, la configuración igual se abre y el campo dice null (no se sabe)', async () => {
+    prismaMock.terminal.findMany.mockRejectedValue(new Error('se cayó la lectura'))
+
+    const r = await getLoyaltyConfig('venue-123')
+
+    expect(r.venueId).toBe('venue-123')
+    expect(r.stampRulesOutdatedDevices).toBeNull()
+  })
+})
+
+/**
+ * Tarjeta de sellos, fase 3 (hz:ca384958:D4): el panel explica bajo «¿Qué da sello?» que las clases con paquete suman al llegar,
+ * sólo si el negocio vende paquetes. Lo lee de `sellsCreditPacks` (campo nuevo y opcional, en la misma respuesta).
+ */
+describe('S8 · getLoyaltyConfig dice si el negocio vende paquetes', () => {
+  beforeEach(() => {
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(createMockLoyaltyConfig() as any)
+  })
+
+  it('con un paquete activo → sellsCreditPacks true, con una sola lectura acotada', async () => {
+    prismaMock.creditPack.findFirst.mockResolvedValue({ id: 'pack-1' } as any)
+    const result = await getLoyaltyConfig('venue-123')
+    expect(result.sellsCreditPacks).toBe(true)
+    expect(prismaMock.creditPack.findFirst).toHaveBeenCalledWith({ where: { venueId: 'venue-123', active: true }, select: { id: true } })
+  })
+
+  it('sin paquetes, o sólo con paquetes inactivos (el filtro `active` no los trae) → false', async () => {
+    prismaMock.creditPack.findFirst.mockResolvedValue(null)
+    expect((await getLoyaltyConfig('venue-123')).sellsCreditPacks).toBe(false)
+  })
+})

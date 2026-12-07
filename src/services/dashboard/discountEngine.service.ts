@@ -31,6 +31,7 @@ import {
   nuevoRepartoDirigido,
   porcentajeEnCentavos,
   reduccionDeImpuestoCobrado,
+  regaladoPorRenglon,
   type AlcanceDeDescuento,
   type Ambito,
 } from '../shared/repartoDescuento'
@@ -80,6 +81,8 @@ interface OrderItemContext {
   taxAmount?: number
   /** R8: ya regalado (`estaRegalado`). Sólo la base de un % lo deja fuera; lo demás lo sigue viendo. Ausente = no. */
   regalado?: boolean
+  /** D1 (hz:6d7988af): lo ya regalado del renglón en pesos (R8 entero, o la pieza de un premio de sellos). Ausente = según `regalado`. */
+  regaladoPesos?: number
   modifiers: Array<{
     id: string
     modifierGroupId: string
@@ -297,10 +300,15 @@ export async function getEligibleDiscounts(
 
 /**
  * Get customer-assigned discounts
+ *
+ * @param orderTotal - Subtotal de la cuenta. Con él, la «Compra mínima» del catálogo se mide igual que en `getEligibleDiscounts`
+ *   (hz:a3cf9914:D22: antes el asignado se ofrecía y aplicaba en una cuenta que no llegaba). Sin cuenta (la ficha de la clienta),
+ *   no se filtra.
  */
 export async function getCustomerDiscounts(
   venueId: string,
   customerId: string,
+  orderTotal?: number,
   db: Prisma.TransactionClient = prisma,
 ): Promise<DiscountCandidate['discount'][]> {
   const now = new Date()
@@ -363,6 +371,10 @@ export async function getCustomerDiscounts(
       // automática sí respetaba su horario. Dos respuestas distintas para el
       // mismo descuento, según cómo llegara.
       if (!isWithinVenueSchedule(cd.discount, now, timezone)) {
+        return false
+      }
+      // D22: la misma regla de compra mínima que `getEligibleDiscounts`.
+      if (cd.discount.minPurchaseAmount !== null && orderTotal !== undefined && orderTotal < Number(cd.discount.minPurchaseAmount)) {
         return false
       }
       return true
@@ -436,7 +448,7 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
       items: elegibles,
       subtotal: elegibles.reduce((sum, i) => sum + i.total, 0),
       // R8: lo regalado que queda en esa base sin promociones.
-      subtotalRegalado: elegibles.filter(i => i.regalado).reduce((sum, i) => sum + i.total, 0),
+      subtotalRegalado: elegibles.reduce((sum, i) => sum + pesosRegalados(i), 0),
     }
   }
 
@@ -538,11 +550,14 @@ function baseDelPorcentaje(
 ): number {
   if (discount.scope === 'ORDER' || discount.scope === 'CUSTOMER_GROUP') return Math.max(0, base.amount - (context.subtotalRegalado ?? 0))
   if (discount.scope === 'ITEM' || discount.scope === 'CATEGORY') {
-    const regalado = context.items.filter(i => i.regalado && base.itemIds.includes(i.id)).reduce((s, i) => s + i.total, 0)
+    const regalado = context.items.filter(i => base.itemIds.includes(i.id)).reduce((s, i) => s + pesosRegalados(i), 0)
     return Math.max(0, base.amount - regalado)
   }
   return base.amount
 }
+
+/** R8 + D1: lo ya regalado de un renglón, en pesos (un contexto armado a mano sólo trae la marca `regalado`). */
+const pesosRegalados = (i: OrderItemContext): number => i.regaladoPesos ?? (i.regalado ? i.total : 0)
 
 /**
  * D16: VISTA PREVIA del impuesto que bajaría el descuento, con partes provisionales (no conoce las demás filas de la orden).
@@ -823,12 +838,15 @@ async function evaluateOrderDiscounts(
   // Note: productId and product can be null if the product was deleted (Toast/Square pattern)
   // R8 (founder, 2-oct; acotado por Codex r3 V6): se MARCA lo ya regalado, no se quita. Sólo la base de un % lo deja fuera
   // (`baseDelPorcentaje`); la elegibilidad, el mínimo de compra, el fijo, la cortesía y el 2×1 lo siguen viendo como hoy.
+  // D1 (hz:6d7988af): la pieza que regaló un premio de sellos también está regalada (su fila no marca el renglón), con la MISMA regla
+  // que el recálculo (`regaladoPorRenglon`): el premio va antes que los %.
+  const regalado = regaladoPorRenglon(order.items, order.orderDiscounts)
   const context: OrderContext = {
     orderId: order.id,
     venueId: order.venueId,
     customerId: order.customerId ?? undefined,
     subtotal: Number(order.subtotal),
-    subtotalRegalado: order.items.filter(item => estaRegalado(item)).reduce((s, item) => s + Number(item.total), 0),
+    subtotalRegalado: order.items.reduce((s, item) => s + (regalado.get(item.id) ?? 0), 0) / 100,
     // D16 (spec §4.8): el contrato y el impuesto de la cabecera y de cada renglón (el `include` ya los trae).
     contratoDePrecio: order.contratoDePrecio ?? null,
     taxAmount: Number(order.taxAmount ?? 0),
@@ -846,6 +864,7 @@ async function evaluateOrderDiscounts(
         orderPromotionId: item.orderPromotionId ?? null,
         taxAmount: Number(item.taxAmount ?? 0),
         regalado: estaRegalado(item),
+        regaladoPesos: (regalado.get(item.id) ?? 0) / 100,
         modifiers: item.modifiers
           .filter(m => m.modifier) // Skip modifiers that were deleted
           .map(m => ({
@@ -882,7 +901,7 @@ async function evaluateOrderDiscounts(
   // Also get customer-specific discounts if customer is identified
   let customerDiscounts: DiscountCandidate['discount'][] = []
   if (order.customerId && !conservaSuPrecio) {
-    customerDiscounts = await getCustomerDiscounts(order.venueId, order.customerId, db)
+    customerDiscounts = await getCustomerDiscounts(order.venueId, order.customerId, context.subtotal, db)
   }
 
   // Combine and deduplicate

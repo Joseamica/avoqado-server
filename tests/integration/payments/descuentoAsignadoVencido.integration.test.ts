@@ -188,3 +188,44 @@ describe('motor automático (lote de la cuenta)', () => {
     expect(r.applied.map(d => d.name).sort()).toEqual([...DENTRO].sort())
   })
 })
+
+/**
+ * hz:a3cf9914:D22 (6-dic-2026): la «Compra mínima» del catálogo también vale para el asignado, medida igual que la del mismo
+ * descuento sin asignar (el subtotal de la cuenta). Antes, una cuenta de $100 lo ofrecía y lo aplicaba. Va al final: crea y borra
+ * su propio descuento para no mover las listas exactas de arriba.
+ */
+describe('D22: el asignado con compra mínima, por las tres puertas de caja', () => {
+  const ordenDe = (pesos: number) =>
+    nuevaOrden({
+      subtotal: pesos,
+      total: pesos,
+      remainingBalance: pesos,
+      items: { create: { productId, productName: 'Café', quantity: 1, unitPrice: pesos, total: pesos, taxAmount: 0 } },
+    })
+
+  beforeAll(() => asignado('MINIMO_500', { type: 'FIXED_AMOUNT', value: 20, minPurchaseAmount: 500 }))
+  afterAll(async () => {
+    await prisma.orderDiscount.deleteMany({ where: { discountId: ids.MINIMO_500 } })
+    await prisma.customerDiscount.deleteMany({ where: { discountId: ids.MINIMO_500 } })
+    await prisma.discount.delete({ where: { id: ids.MINIMO_500 } })
+  })
+
+  it('cuenta de $100: la lista no lo ofrece, elegirlo se rechaza sin tocar la cuenta y el lote automático no lo pone', async () => {
+    const orden = await ordenDe(100)
+    expect(nombres(await getAvailableDiscounts(venueId, orden.id))).not.toContain('MINIMO_500')
+    await expect(applyPredefinedDiscount(venueId, orden.id, ids.MINIMO_500, staffVenueId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'This discount cannot be applied to this order',
+    })
+    expect(await prisma.orderDiscount.count({ where: { orderId: orden.id } })).toBe(0)
+
+    const r = await applyAutomaticDiscounts(orden.id, staffVenueId, venueId)
+    expect(r.applied.map(d => d.name)).not.toContain('MINIMO_500')
+  })
+
+  it('cuenta de $600: sí se ofrece y se aplica', async () => {
+    const orden = await ordenDe(600)
+    expect(nombres(await getAvailableDiscounts(venueId, orden.id))).toContain('MINIMO_500')
+    expect(await applyPredefinedDiscount(venueId, orden.id, ids.MINIMO_500, staffVenueId)).toMatchObject({ success: true, amount: 20 })
+  })
+})
