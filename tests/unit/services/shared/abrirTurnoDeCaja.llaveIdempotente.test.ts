@@ -135,6 +135,8 @@ describe('abrirTurnoDeCaja — la llave idempotente de la apertura', () => {
     expect(r.localId).toBe(LLAVE)
     expect(r.reintento).toBe(false)
     expect(r.cajaCreada).toBe(true)
+    // hz:de3ca3e4:D1 (v4, r3 #2): la apertura trae el número que dejó SU transacción.
+    expect(r.versionDeLaOperacion).toBe('1')
   })
 
   it('REGRESIÓN — sin localId no se consulta la llave y el evento OPEN nace sin ella, como hoy', async () => {
@@ -175,6 +177,8 @@ describe('abrirTurnoDeCaja — la llave idempotente de la apertura', () => {
         fondoAplicado: '500',
       }),
     )
+    // Codex a-plan r4: el reintento no lleva número (su resultado es de entonces); el POS lo confirma con la foto de hoy.
+    expect(r).not.toHaveProperty('versionDeLaOperacion')
     expect(m.cashDrawerSession.create).not.toHaveBeenCalled()
     expect(m.shift.create).not.toHaveBeenCalled()
     expect(m.shift.updateMany).not.toHaveBeenCalled()

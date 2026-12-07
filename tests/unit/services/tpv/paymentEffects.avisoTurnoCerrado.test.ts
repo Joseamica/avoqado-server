@@ -3,9 +3,12 @@
  * transacción del cobro y lo completa el trabajador. Si la notificación no consta, el efecto vuelve a PENDIENTE SIN gastar intentos
  * (como la espera de `TRANSACTION_COST`): nunca llega a DEAD_LETTER ni queda DONE sin notificación (Codex plan r4 #3).
  */
-jest.mock('@/services/mobile/avisoDeVentaSinRed', () => ({ enviarAvisoDeVentaSinRed: jest.fn() }))
+jest.mock('@/services/mobile/avisoDeVentaSinRed', () => ({
+  enviarAvisoDeVentaSinRed: jest.fn(),
+  cierreDeLaVentaApartada: jest.fn().mockResolvedValue({ tipo: 'TURNO' }),
+}))
 
-import { enviarAvisoDeVentaSinRed } from '@/services/mobile/avisoDeVentaSinRed'
+import { cierreDeLaVentaApartada, enviarAvisoDeVentaSinRed } from '@/services/mobile/avisoDeVentaSinRed'
 import { runClaimedPaymentEffect } from '@/services/tpv/paymentEffects.service'
 
 const enviar = enviarAvisoDeVentaSinRed as jest.Mock
@@ -48,7 +51,10 @@ it('es un efecto externo: lo busca por su token entre los externos y manda el av
     montoCents: 10000,
     orderId: 'order-1',
     terminalSerial: undefined,
+    // hz:de3ca3e4:D1 (Codex a-plan r4 #5): lo que consta cerrado al mandarlo, leído del pago.
+    cierre: { tipo: 'TURNO' },
   })
+  expect(cierreDeLaVentaApartada).toHaveBeenCalledWith('venue-1', 'pay-1')
   expect(d.paymentEffect.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'DONE' }) }))
 })
 

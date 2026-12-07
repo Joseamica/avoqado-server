@@ -20,6 +20,8 @@ import { getVenuesEstrictos } from '../terminal-payment-strictness'
 import { type TerminalWriteScope, scopedTerminalWhere, writeScopedTerminal } from '../shared/terminalScopedWrites'
 import { borrarDisenoAlCambiarDeNegocio, invalidateCustomerDisplayCache } from '@/services/customer-display/customerDisplayVenueChange'
 import { cajaPorDefectoDelNegocio } from '../shared/cajaPorDefecto'
+import { subirVersionDeCajas } from '@/services/shared/versionDeCajas'
+import { olvidarCajasAbiertas } from '@/services/shared/cajasAbiertasEnMemoria'
 
 /**
  * Audit actor — who triggered a terminal mutation. Threaded from the controller
@@ -758,12 +760,17 @@ export async function updateTerminal(
             },
             tx,
           )
+          // hz:de3ca3e4:D1 (salida A, S1): con protocolo viejo la terminal cambia de sucursal y de caja AQUÍ; el número de las cajas de
+          // las DOS sucursales sube como última escritura, en orden fijo (igual que la mudanza diferida y la reversión).
+          if (!deferMove) for (const sucursal of [...new Set([fromVenueId, data.venueId!])].sort()) await subirVersionDeCajas(tx, sucursal)
           return { ...updated, migrationCommandId: queued.commandId, createdPaymentConfigId: createdConfig?.id }
         }),
       'La terminal cambió de venue. Actualiza y vuelve a validar.',
     )
     // Después del commit: antes, un cálculo concurrente de la ficha podría leer el diseño todavía sin borrar.
     if (!deferMove) invalidateCustomerDisplayCache(terminalId)
+    // Codex plan r3 #1: la foto de las cajas guardada todavía trae a la terminal en su sucursal y su caja de antes.
+    if (!deferMove) for (const v of [fromVenueId, data.venueId!]) olvidarCajasAbiertas(v)
     await logAction({
       staffId: actor?.staffId ?? null,
       venueId: moved.venueId,

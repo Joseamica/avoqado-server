@@ -10,6 +10,26 @@ import { centavosDelRetiro } from '../../lib/llaveDelRetiro'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { pideDiaDeNegocio } from '../../utils/diaDeNegocio'
 import logger from '../../config/logger'
+import { fotoDeHoy } from '../../services/shared/cajasAbiertasEnMemoria'
+import type { Caja } from '../../services/shared/cajaDelAparato'
+
+/**
+ * hz:de3ca3e4:D1 (salida A, S3): la foto de HOY de la caja que tocó la operación (abrir, cerrar, el 409), leída después del commit.
+ * Viaja al lado de `data` (aditiva: las apps viejas no la leen). `null` si no se pudo leer: la operación ya guardada sale igual.
+ */
+const fotoDeLaCajaDe = (venueId: string, cashRegisterId: string | null | undefined) => {
+  const caja: Caja = cashRegisterId ? { tipo: 'EXTRA', id: cashRegisterId } : { tipo: 'PRINCIPAL' }
+  return fotoDeHoy(venueId, caja)
+}
+
+/**
+ * hz:de3ca3e4:D1 (v4, r3 #2): la foto de hoy y el número de la operación, al lado de `data`. Abrir y cerrar traen el número de su
+ * propia transacción; lo que no escribe (el reintento de un cierre, el 409) manda el de la foto leída después, o `null`.
+ */
+const fotoYNumero = async (venueId: string, cashRegisterId: string | null | undefined, versionDeLaOperacion?: string | null) => {
+  const fotoDeLaCaja = await fotoDeLaCajaDe(venueId, cashRegisterId)
+  return { fotoDeLaCaja, versionDeLaOperacion: versionDeLaOperacion ?? fotoDeLaCaja?.version ?? null }
+}
 
 /**
  * Get current open cash drawer session
@@ -28,6 +48,8 @@ export const getCurrent = async (req: Request, res: Response, next: NextFunction
       caja: r.caja,
       efectivoAntesDeAbrir: r.efectivoAntesDeAbrir,
       ultimaCerradaId: r.ultimaCerradaId,
+      // S3: la foto de la caja de la MISMA lectura que `data` (nunca se contradicen).
+      fotoDeLaCaja: r.fotoDeLaCaja,
     })
   } catch (error) {
     next(error)
@@ -90,7 +112,9 @@ export const openSession = async (req: Request, res: Response, next: NextFunctio
     )
 
     // 201 si esta apertura creó la caja; 200 si era un reintento y la caja YA estaba (ver `idempotentStatus`).
-    return res.status(idempotentStatus(!session.reintento)).json({ success: true, data: session })
+    return res
+      .status(idempotentStatus(!session.reintento))
+      .json({ success: true, data: session, ...(await fotoYNumero(venueId, session.cashRegisterId, session.versionDeLaOperacion)) })
   } catch (error) {
     next(error)
   }
@@ -261,7 +285,7 @@ export const closeSession = async (req: Request, res: Response, next: NextFuncti
       logger.info('💵 [CASH-DRAWER] Cierre ya registrado (reintento sin el permiso) — se confirma sin volver a cerrar', {
         sessionId: caja.id,
       })
-      return res.json({ success: true, data: reintento })
+      return res.json({ success: true, data: reintento, ...(await fotoYNumero(venueId, reintento.cashRegisterId)) })
     }
     const staffId = req.authContext?.userId || ''
     const { actualAmount, note, staffName, sessionId, localId } = req.body
@@ -280,12 +304,29 @@ export const closeSession = async (req: Request, res: Response, next: NextFuncti
       localId,
     })
 
-    return res.json({ success: true, data: session })
+    return res.json({
+      success: true,
+      data: session,
+      // El reintento de un cierre ya hecho no escribe: lleva el número de la foto.
+      ...(await fotoYNumero(
+        req.params.venueId,
+        session.cashRegisterId,
+        'versionDeLaOperacion' in session ? session.versionDeLaOperacion : null,
+      )),
+    })
   } catch (error) {
     // hz:de3ca3e4:D1 — la caja la cerró OTRO: el POS lee `code` y `corte` al mismo nivel (sólo llega con `localId`; las apps viejas no lo ven).
     if (error instanceof ConflictError && error.code === 'CAJA_YA_CERRADA') {
-      const { corte } = error.details as { corte: unknown }
-      return res.status(409).json({ success: false, message: error.message, code: error.code, corte })
+      const { corte, cashRegisterId } = error.details as { corte: unknown; cashRegisterId?: string | null }
+      return res
+        .status(409)
+        .json({
+          success: false,
+          message: error.message,
+          code: error.code,
+          corte,
+          ...(await fotoYNumero(req.params.venueId, cashRegisterId)),
+        })
     }
     next(error)
   }

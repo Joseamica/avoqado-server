@@ -1,6 +1,6 @@
 # Schema Domain Map — avoqado-server
 
-`prisma/schema.prisma` is **518 models / 439 enums / ~23,100 lines**. Nobody reads it top to bottom. This file is the **index**: 23 domains,
+`prisma/schema.prisma` is **519 models / 439 enums / ~23,100 lines**. Nobody reads it top to bottom. This file is the **index**: 23 domains,
 what each is for, and where it lives. Find your domain → jump to the `schema.prisma:LINE` → for field-level detail read
 `docs/DATABASE_SCHEMA.md`.
 
@@ -15,31 +15,31 @@ primary domain.
 
 ## The 23 domains
 
-| #   | Domain                                  | What it is                                                                                                     | Models (`schema.prisma`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| --- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | **Multi-Tenant Core**                   | The org/venue tree + physical floor layout. The root every other table hangs off.                              | `Area`, `FloorElement`, `FloorPlanPublication`, `Organization`, `OrganizationAttendanceConfig`, `Table`, `Venue`, `VenueIvaPorProducto`, `VenuePosSinAparato`, `VenueSettings`, `Zone`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| 2   | **Modules, Features & Billing**         | What a venue pays for / is gated on, and how Avoqado invoices it.                                              | `BillingObligationConflict`, `CapabilityGrant`, `ChatbotTokenBudget`, `Estimate`, `EstimateItem`, `Feature`, `HybridBillingOperation`, `HybridCampaign`, `HybridContract`, `HybridContractSelection`, `HybridCreditAllocation`, `HybridOfferPublication`, `HybridPaymentPeriod`, `HybridPromotionGroup`, `HybridPurchase`, `HybridRedemption`, `Invoice`, `InvoiceItem`, `LaunchCampaign`, `LaunchCampaignRedemption`, `Module`, `OrganizationEntitlement`, `OrganizationModule`, `PlanAcceptance`, `PlanOfferPointer`, `PlanOfferVersion`, `TokenPurchase`, `TokenUsageRecord`, `VenueFeature`, `VenueModule`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| 3   | **Staff, Auth, Permissions & Time**     | Who works where, how they log in, what they may do, and hours worked.                                          | `CelularDeCampo`, `CodigoDeCelular`, `DeviceToken`, `EnvioRetenidoDeCampo`, `Invitation`, `McpAuthCode`, `McpOAuthClient`, `McpRefreshToken`, `McpToolCall`, `OAuthState`, `OvertimeApproval`, `PermissionOverride`, `PermissionSet`, `PromoterLocationPing`, `RefreshGrant`, `Session`, `Staff`, `StaffAssignment`, `StaffDocument`, `StaffOrganization`, `StaffPasskey`, `StaffPosition`, `StaffVenue`, `StaffWorkSchedule`, `StaffWorkScheduleException`, `TimeEntry`, `TimeEntryBreak`, `user_sessions`, `VentaDeCampo`, `VenueRoleConfig`, `VenueRolePermission`, `WorkShiftAssignment`, `WorkShiftTemplate`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| 4   | **Onboarding & Training**               | New-venue/new-staff onboarding state + the LMS.                                                                | `DocumentRequest`, `DocumentRequestDelivery`, `DocumentRequestFile`, `DocumentRequestSubmission`, `DocumentRequestSubmissionFile`, `DocumentRequestVenueLink`, `LiveDemoSession`, `OnboardingProgress`, `StaffOnboardingState`, `TrainingModule`, `TrainingProgress`, `TrainingQuizQuestion`, `TrainingStep`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| 5   | **Menu, Products & Modifiers**          | The catalog: what a venue sells and its variants/add-ons.                                                      | `ItemCategory`, `MeasurementUnit`, `Menu`, `MenuCategory`, `MenuCategoryAssignment`, `Modifier`, `ModifierGroup`, `ModifierPriceHistory`, `Product`, `ProductGroup`, `ProductGroupModifierGroup`, `ProductGroupOption`, `ProductGroupOptionValue`, `ProductModifierGroup`, `ProductOption`, `ProductOptionValue`, `ProductPriceHistory`, `ProductVariantValue`, `UnitConversion`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| 6   | **Master Catalog & Publication**        | Organization-owned catalog identity, validation, rollout, bindings, batch recovery, and publication outbox.    | `CatalogBindingBatch`, `CatalogBindingLine`, `CatalogBrand`, `CatalogClientObservation`, `CatalogClientReadinessOverride`, `CatalogFamily`, `CatalogIdempotencyRecord`, `CatalogIdentifier`, `CatalogImportBatch`, `CatalogImportLine`, `CatalogItem`, `CatalogItemBusinessType`, `CatalogItemPrice`, `CatalogManufacturer`, `CatalogProductTypeMapping`, `CatalogPublicationBatch`, `CatalogPublicationFieldDecision`, `CatalogPublicationLine`, `CatalogPublicationOutbox`, `CatalogValidationProfile`, `CatalogVenueBinding`, `CatalogVenueClientRequirement`, `CatalogVenueEventSequence`, `CatalogVenueOverride`, `CatalogVenueRollout`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| 7   | **Inventory & Stock**                   | Stock on hand, raw materials, recipes, suppliers, purchase orders, FIFO batches.                               | `InterVenueTransfer`, `InterVenueTransferAllocation`, `InterVenueTransferItem`, `InterVenueTransferReceipt`, `InterVenueTransferReceiptLine`, `InterVenueTransferVarianceLine`, `InterVenueTransferVarianceResolution`, `Inventory`, `InventoryMovement`, `InventoryPosting`, `InventoryPostingLine`, `InventoryTransfer`, `InventoryWasteReport`, `LowStockAlert`, `PurchaseOrder`, `PurchaseOrderInvoice`, `PurchaseOrderInvoiceLine`, `PurchaseOrderItem`, `RawMaterial`, `RawMaterialMovement`, `RawMaterialPresentation`, `Recipe`, `RecipeLine`, `ShopifyConnectIntent`, `ShopifyImportIssue`, `ShopifyInboundEvent`, `ShopifyLocationLink`, `ShopifyReviewItem`, `ShopifyStockOutbox`, `ShopifyStore`, `ShopifyVariantLink`, `StockAlertConfig`, `StockBatch`, `StockCount`, `StockCountItem`, `Supplier`, `SupplierItemCode`, `SupplierPricing`                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| 8   | **Serialized Inventory**                | Unique-barcode items (SIM cards etc.) with chain-of-custody + post-payment verification.                       | `HistoricalLinkingNumber`, `SaleVerification`, `SerializedItem`, `SerializedItemCustodyEvent`, `SimRegistrationRequest`, `SimRegistrationRequestItem`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| 9   | **Orders, KDS & Cash**                  | The order lifecycle, kitchen display, shifts, and cash drawer / corte de caja.                                 | `AreaTicket`, `AreaTicketCheckoutSession`, `AreaTicketExternalIncident`, `AreaTicketExternalSettlement`, `AreaTicketFulfillment`, `AreaTicketInventoryReservation`, `AreaTicketLine`, `AreaTicketPaymentAttempt`, `AreaTicketPrintAttempt`, `CashCloseout`, `CashDeposit`, `CashDrawerEvent`, `CashDrawerSession`, `CashMachineBinding`, `CashMachineClose`, `CashMachineFolio`, `CashMachineIncident`, `CashMachineObservation`, `CashRegister`, `DeliveryActivationRequest`, `DeliveryChannelLink`, `DeliveryConnectIntent`, `DeliveryLineAction`, `DeliveryOrderEvent`, `DeliveryStoreRevocation`, `Exchange`, `ExchangeCreditLink`, `FulfillmentArea`, `InterruptorDePlataforma`, `KdsOrder`, `KdsOrderItem`, `MoneyAnomaly`, `OnlineOrder`, `OnlineOrderCardRefund`, `OnlineOrderCardRefundReversal`, `OnlineOrderCharge`, `OnlineOrderGuardado`, `OnlineOrderingCajaSignal`, `OnlineOrderingSettings`, `Order`, `OrderAction`, `OrderCustomer`, `OrderDiscount`, `OrderFulfillment`, `OrderFulfillmentLine`, `OrderItem`, `OrderItemModifier`, `OrderKeyRelease`, `OrderPromotion`, `OrderServiceCharge`, `PosSyncIntent`, `Printer`, `PrintGateway`, `PrintJob`, `PrintStation`, `ReceiptLayout`, `ServiceCharge`, `Shift`, `TpvShiftOperation`, `VenueAreaTicketSettings` |
-| 10  | **Payments & Fees**                     | The payment record itself + allocations, receipts, fee schedules.                                              | `BankStatement`, `BankStatementLine`, `DigitalReceipt`, `FeeSchedule`, `FeeTier`, `IdempotencyRequest`, `MerchantRoutingRule`, `Payment`, `PaymentAllocation`, `PaymentEffect`, `TransactionCost`, `VenueTenderType`, `VenueTenderTypeRevision`, `VenueTransaction`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| 11  | **Payment Providers & Settlement**      | Blumon / Stripe / MercadoPago / AngelPay merchant accounts, webhooks, settlement.                              | `Aggregator`, `AngelPayUserAccount`, `CheckoutSession`, `EcommerceMerchant`, `FinancialAccount`, `FinancialConnection`, `FinancialProvider`, `MercadoPagoWebhookEvent`, `MerchantAccount`, `MerchantRevenueShare`, `OrganizationPaymentConfig`, `OrganizationPayoutConfig`, `PaymentProvider`, `ProcessedStripeEvent`, `ProcessorReliabilityMetric`, `ProviderCostStructure`, `ProviderEventLog`, `RateCorrectionBatch`, `RateCorrectionEntry`, `SettlementConfiguration`, `SettlementConfirmation`, `SettlementIncident`, `SettlementSimulation`, `StripeWebhookEvent`, `VenuePaymentConfig`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| 12  | **Payment Links**                       | Pay-by-link: links, line items, attribution.                                                                   | `PaymentLink`, `PaymentLinkAttribution`, `PaymentLinkItem`, `PaymentLinkItemModifier`, `PaymentLinkStockHold`, `VenuePaymentLinkSettings`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| 13  | **Facturación (CFDI)**                  | Mexican CFDI 4.0 e-invoicing: fiscal emisores + CSD, per-merchant config, issued CFDIs, receptor tax profiles. | `AccountingPeriodLock`, `AccountMapping`, `AvisoAltasAMedias`, `BillingTaxProfile`, `Cfdi`, `CfdiGlobalOrden`, `CustomerTaxProfile`, `Employee`, `Expense`, `FiscalEmisor`, `FiscalLossCarryforward`, `FixedAsset`, `FixedAssetDepreciation`, `IsrProfitCoefficient`, `JournalEntry`, `JournalLine`, `LedgerAccount`, `MerchantFiscalConfig`, `OrderItemSelloIva`, `PayrollLine`, `PayrollRun`, `PlatformCfdi`, `PlatformCharge`, `PlatformChargeDigest`, `PlatformChargeOccurrence`, `PlatformEmisor`, `SalesRetention`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| 14  | **Pricing, Costs & Venue Lending**      | MCC pricing structures, monthly profit, and SOFOM-style venue credit assessment.                               | `CreditAssessmentHistory`, `CreditOffer`, `MonthlyVenueProfit`, `OrganizationPricingStructure`, `PricingPolicy`, `VenueCreditAssessment`, `VenuePricingStructure`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| 15  | **Discounts, Loyalty & Credit Packs**   | Discounts/coupons, loyalty points, and prepaid credit-pack bundles.                                            | `CouponCode`, `CouponRedemption`, `CreditItemBalance`, `CreditPack`, `CreditPackItem`, `CreditPackPurchase`, `CreditTransaction`, `CustomerDiscount`, `CustomerOrderMetric`, `Discount`, `GiftCard`, `GiftCardActivity`, `GiftCardSettings`, `LoyaltyConfig`, `LoyaltyPromotion`, `LoyaltyPromotionUse`, `LoyaltyTransaction`, `Promotion`, `PromotionGroup`, `PromotionOption`, `Referral`, `ReferralProgramConfig`, `ReferralRewardGrant`, `ReferralTierReward`, `ReferralTierUnlock`, `StampCard`, `StampEvent`, `StampReward`, `UpsellAcceptance`, `UpsellAiRun`, `UpsellImpression`, `UpsellRule`, `WalletCardDesign`, `WalletPass`, `WalletPassOutbox`, `WalletPassRegistration`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| 16  | **Commissions & Sales Goals**           | Sales-rep commission tiers, payouts, clawbacks, org goals (CommandCenter).                                     | `CashOutCommissionRate`, `CashOutScheduleDay`, `CashOutWithdrawal`, `ClassSessionPayState`, `CommissionCalculation`, `CommissionClawback`, `CommissionConfig`, `CommissionMilestone`, `CommissionOverride`, `CommissionPayout`, `CommissionSummary`, `CommissionTier`, `MilestoneAchievement`, `OrganizationGoal`, `OrganizationSalesGoalConfig`, `PerformanceGoal`, `PromoterBankAccount`, `PromoterCommissionEntry`, `ServiceEarning`, `ServicePayPeriod`, `ServicePayTable`, `ServicePayTableCell`, `ServicePayTableVersion`, `StaffPayLevel`, `StaffPayLevelAssignment`, `StaffPayStatement`, `StaffPayTipWindow`, `StaffPayVenueWindow`, `VenueCommission`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| 17  | **Reservations & Booking**              | Appointments/classes, waitlist, slot holds, Google Calendar sync.                                              | `AggregatorBooking`, `AggregatorCapacityRule`, `AggregatorConnection`, `AggregatorInboundEvent`, `AggregatorOutbox`, `AggregatorProductLink`, `AggregatorSessionLink`, `AggregatorVisit`, `CalendarSyncOutbox`, `ClassSession`, `ExternalBusyBlock`, `GoogleCalendarChannel`, `GoogleCalendarConnection`, `GoogleCalendarWebhookInbox`, `GoogleOAuthSession`, `HolidayCalendar`, `KioskCheckInAttempt`, `KioskCheckInChallenge`, `KioskCheckInCode`, `KioskCheckInCodeAttempt`, `KioskCheckInOp`, `KioskCoachAction`, `KioskOutreachOutbox`, `KioskQrKey`, `ProductStaff`, `Reservation`, `ReservationGoogleEventMapping`, `ReservationModifier`, `ReservationNoShowCorrection`, `ReservationReminderSent`, `ReservationSettings`, `ReservationWaitlistEntry`, `SlotHold`, `StaffSchedule`, `StaffScheduleException`                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| 18  | **Terminals / TPV Fleet**               | PAX terminal fleet: health, logs, app updates, remote commands, messaging.                                     | `AppUpdate`, `BulkCommandOperation`, `CustomerDisplayAsset`, `CustomerDisplayDesign`, `GeofenceRule`, `PosAppVersionPolicy`, `PosCommand`, `PosConnectionStatus`, `ScaleProfile`, `ScheduledCommand`, `Terminal`, `TerminalAttemptResolution`, `TerminalHealth`, `TerminalLog`, `TerminalMenu`, `TerminalOrder`, `TerminalOrderItem`, `TerminalPaymentAttemptLink`, `TerminalPaymentRequest`, `TpvCommandHistory`, `TpvCommandQueue`, `TpvFeedback`, `TpvMessage`, `TpvMessageDelivery`, `TpvMessageResponse`, `VenueCryptoConfig`, `VenueScaleSettings`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| 19  | **Notifications, WhatsApp & Marketing** | Outbound notifications, WhatsApp venue-chat relay, mass-email campaigns.                                       | `CampaignDelivery`, `EmailQuotaAlert`, `EmailTemplate`, `ExportRun`, `MarketingCampaign`, `Notification`, `NotificationPreference`, `NotificationTemplate`, `PlatformAnnouncement`, `PlatformAnnouncementClick`, `PlatformAnnouncementDelivery`, `PlatformAnnouncementEmail`, `SupportAttempt`, `SupportBudget`, `SupportConversation`, `SupportDataAcceptance`, `SupportDataQuery`, `SupportDataUnlock`, `SupportEvent`, `SupportLinkChallenge`, `SupportMessage`, `SupportNotice`, `SupportWhatsappLink`, `VenueChatMessage`, `VenueChatSession`, `VenueWhatsappActivation`, `WhatsappContactWindow`, `WhatsappInboundEvent`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| 20  | **AI Chatbot (Text-to-SQL)**            | The in-dashboard AI assistant: conversations, training data, learned patterns.                                 | `ChatConversation`, `ChatFeedback`, `ChatLearningEvent`, `ChatMessage`, `ChatTrainingData`, `LearnedPatterns`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| 21  | **Customers, Consumers & Reviews**      | End-customer identity (venue customers + cross-venue Consumers) and reviews.                                   | `BirthdayAutomation`, `ConsentEvent`, `Consumer`, `ConsumerAuthAccount`, `Customer`, `CustomerApprovalDelivery`, `CustomerApprovalOutbox`, `CustomerCampaign`, `CustomerCampaignDelivery`, `CustomerCaptureToken`, `CustomerExternalIdentity`, `CustomerGroup`, `EmailQuotaLedger`, `EmailSuppression`, `OtpChallenge`, `PrivacyNoticeVersion`, `Review`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| 22  | **System: Audit, Webhooks & Platform**  | Cross-cutting plumbing: audit log, webhook subscriptions, partner API keys, global settings.                   | `ActivityLog`, `PartnerAPIKey`, `PlatformSettings`, `WebhookEvent`, `WebhookSubscription`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| 23  | **CRM (equipo de ventas de Avoqado)**   | Platform-level CRM for Avoqado’s own sales team: CRM-only keys, accounts, contacts, pipeline, activities.      | `CrmAccount`, `CrmActivity`, `CrmCampaign`, `CrmCampaignDelivery`, `CrmContact`, `CrmDigestSend`, `CrmEmailConsent`, `CrmEmailMessage`, `CrmEmailOptOut`, `CrmEmailTemplate`, `CrmErased`, `CrmGmailAccountSeen`, `CrmGmailConnection`, `CrmHiddenClient`, `CrmInboundEntry`, `CrmLostReason`, `CrmStage`, `CrmTeam`, `CrmTimelineEvent`, `CrmWhatsappMessage`, `PlatformAccess`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| #   | Domain                                  | What it is                                                                                                     | Models (`schema.prisma`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Multi-Tenant Core**                   | The org/venue tree + physical floor layout. The root every other table hangs off.                              | `Area`, `FloorElement`, `FloorPlanPublication`, `Organization`, `OrganizationAttendanceConfig`, `Table`, `Venue`, `VenueIvaPorProducto`, `VenuePosSinAparato`, `VenueSettings`, `Zone`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 2   | **Modules, Features & Billing**         | What a venue pays for / is gated on, and how Avoqado invoices it.                                              | `BillingObligationConflict`, `CapabilityGrant`, `ChatbotTokenBudget`, `Estimate`, `EstimateItem`, `Feature`, `HybridBillingOperation`, `HybridCampaign`, `HybridContract`, `HybridContractSelection`, `HybridCreditAllocation`, `HybridOfferPublication`, `HybridPaymentPeriod`, `HybridPromotionGroup`, `HybridPurchase`, `HybridRedemption`, `Invoice`, `InvoiceItem`, `LaunchCampaign`, `LaunchCampaignRedemption`, `Module`, `OrganizationEntitlement`, `OrganizationModule`, `PlanAcceptance`, `PlanOfferPointer`, `PlanOfferVersion`, `TokenPurchase`, `TokenUsageRecord`, `VenueFeature`, `VenueModule`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 3   | **Staff, Auth, Permissions & Time**     | Who works where, how they log in, what they may do, and hours worked.                                          | `CelularDeCampo`, `CodigoDeCelular`, `DeviceToken`, `EnvioRetenidoDeCampo`, `Invitation`, `McpAuthCode`, `McpOAuthClient`, `McpRefreshToken`, `McpToolCall`, `OAuthState`, `OvertimeApproval`, `PermissionOverride`, `PermissionSet`, `PromoterLocationPing`, `RefreshGrant`, `Session`, `Staff`, `StaffAssignment`, `StaffDocument`, `StaffOrganization`, `StaffPasskey`, `StaffPosition`, `StaffVenue`, `StaffWorkSchedule`, `StaffWorkScheduleException`, `TimeEntry`, `TimeEntryBreak`, `user_sessions`, `VentaDeCampo`, `VenueRoleConfig`, `VenueRolePermission`, `WorkShiftAssignment`, `WorkShiftTemplate`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 4   | **Onboarding & Training**               | New-venue/new-staff onboarding state + the LMS.                                                                | `DocumentRequest`, `DocumentRequestDelivery`, `DocumentRequestFile`, `DocumentRequestSubmission`, `DocumentRequestSubmissionFile`, `DocumentRequestVenueLink`, `LiveDemoSession`, `OnboardingProgress`, `StaffOnboardingState`, `TrainingModule`, `TrainingProgress`, `TrainingQuizQuestion`, `TrainingStep`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 5   | **Menu, Products & Modifiers**          | The catalog: what a venue sells and its variants/add-ons.                                                      | `ItemCategory`, `MeasurementUnit`, `Menu`, `MenuCategory`, `MenuCategoryAssignment`, `Modifier`, `ModifierGroup`, `ModifierPriceHistory`, `Product`, `ProductGroup`, `ProductGroupModifierGroup`, `ProductGroupOption`, `ProductGroupOptionValue`, `ProductModifierGroup`, `ProductOption`, `ProductOptionValue`, `ProductPriceHistory`, `ProductVariantValue`, `UnitConversion`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 6   | **Master Catalog & Publication**        | Organization-owned catalog identity, validation, rollout, bindings, batch recovery, and publication outbox.    | `CatalogBindingBatch`, `CatalogBindingLine`, `CatalogBrand`, `CatalogClientObservation`, `CatalogClientReadinessOverride`, `CatalogFamily`, `CatalogIdempotencyRecord`, `CatalogIdentifier`, `CatalogImportBatch`, `CatalogImportLine`, `CatalogItem`, `CatalogItemBusinessType`, `CatalogItemPrice`, `CatalogManufacturer`, `CatalogProductTypeMapping`, `CatalogPublicationBatch`, `CatalogPublicationFieldDecision`, `CatalogPublicationLine`, `CatalogPublicationOutbox`, `CatalogValidationProfile`, `CatalogVenueBinding`, `CatalogVenueClientRequirement`, `CatalogVenueEventSequence`, `CatalogVenueOverride`, `CatalogVenueRollout`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 7   | **Inventory & Stock**                   | Stock on hand, raw materials, recipes, suppliers, purchase orders, FIFO batches.                               | `InterVenueTransfer`, `InterVenueTransferAllocation`, `InterVenueTransferItem`, `InterVenueTransferReceipt`, `InterVenueTransferReceiptLine`, `InterVenueTransferVarianceLine`, `InterVenueTransferVarianceResolution`, `Inventory`, `InventoryMovement`, `InventoryPosting`, `InventoryPostingLine`, `InventoryTransfer`, `InventoryWasteReport`, `LowStockAlert`, `PurchaseOrder`, `PurchaseOrderInvoice`, `PurchaseOrderInvoiceLine`, `PurchaseOrderItem`, `RawMaterial`, `RawMaterialMovement`, `RawMaterialPresentation`, `Recipe`, `RecipeLine`, `ShopifyConnectIntent`, `ShopifyImportIssue`, `ShopifyInboundEvent`, `ShopifyLocationLink`, `ShopifyReviewItem`, `ShopifyStockOutbox`, `ShopifyStore`, `ShopifyVariantLink`, `StockAlertConfig`, `StockBatch`, `StockCount`, `StockCountItem`, `Supplier`, `SupplierItemCode`, `SupplierPricing`                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 8   | **Serialized Inventory**                | Unique-barcode items (SIM cards etc.) with chain-of-custody + post-payment verification.                       | `HistoricalLinkingNumber`, `SaleVerification`, `SerializedItem`, `SerializedItemCustodyEvent`, `SimRegistrationRequest`, `SimRegistrationRequestItem`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 9   | **Orders, KDS & Cash**                  | The order lifecycle, kitchen display, shifts, and cash drawer / corte de caja.                                 | `AreaTicket`, `AreaTicketCheckoutSession`, `AreaTicketExternalIncident`, `AreaTicketExternalSettlement`, `AreaTicketFulfillment`, `AreaTicketInventoryReservation`, `AreaTicketLine`, `AreaTicketPaymentAttempt`, `AreaTicketPrintAttempt`, `CashCloseout`, `CashDeposit`, `CashDrawerEvent`, `CashDrawerSession`, `CashMachineBinding`, `CashMachineClose`, `CashMachineFolio`, `CashMachineIncident`, `CashMachineObservation`, `CashRegister`, `CashRegisterStateVersion`, `DeliveryActivationRequest`, `DeliveryChannelLink`, `DeliveryConnectIntent`, `DeliveryLineAction`, `DeliveryOrderEvent`, `DeliveryStoreRevocation`, `Exchange`, `ExchangeCreditLink`, `FulfillmentArea`, `InterruptorDePlataforma`, `KdsOrder`, `KdsOrderItem`, `MoneyAnomaly`, `OnlineOrder`, `OnlineOrderCardRefund`, `OnlineOrderCardRefundReversal`, `OnlineOrderCharge`, `OnlineOrderGuardado`, `OnlineOrderingCajaSignal`, `OnlineOrderingSettings`, `Order`, `OrderAction`, `OrderCustomer`, `OrderDiscount`, `OrderFulfillment`, `OrderFulfillmentLine`, `OrderItem`, `OrderItemModifier`, `OrderKeyRelease`, `OrderPromotion`, `OrderServiceCharge`, `PosSyncIntent`, `Printer`, `PrintGateway`, `PrintJob`, `PrintStation`, `ReceiptLayout`, `ServiceCharge`, `Shift`, `TpvShiftOperation`, `VenueAreaTicketSettings` |
+| 10  | **Payments & Fees**                     | The payment record itself + allocations, receipts, fee schedules.                                              | `BankStatement`, `BankStatementLine`, `DigitalReceipt`, `FeeSchedule`, `FeeTier`, `IdempotencyRequest`, `MerchantRoutingRule`, `Payment`, `PaymentAllocation`, `PaymentEffect`, `TransactionCost`, `VenueTenderType`, `VenueTenderTypeRevision`, `VenueTransaction`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 11  | **Payment Providers & Settlement**      | Blumon / Stripe / MercadoPago / AngelPay merchant accounts, webhooks, settlement.                              | `Aggregator`, `AngelPayUserAccount`, `CheckoutSession`, `EcommerceMerchant`, `FinancialAccount`, `FinancialConnection`, `FinancialProvider`, `MercadoPagoWebhookEvent`, `MerchantAccount`, `MerchantRevenueShare`, `OrganizationPaymentConfig`, `OrganizationPayoutConfig`, `PaymentProvider`, `ProcessedStripeEvent`, `ProcessorReliabilityMetric`, `ProviderCostStructure`, `ProviderEventLog`, `RateCorrectionBatch`, `RateCorrectionEntry`, `SettlementConfiguration`, `SettlementConfirmation`, `SettlementIncident`, `SettlementSimulation`, `StripeWebhookEvent`, `VenuePaymentConfig`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 12  | **Payment Links**                       | Pay-by-link: links, line items, attribution.                                                                   | `PaymentLink`, `PaymentLinkAttribution`, `PaymentLinkItem`, `PaymentLinkItemModifier`, `PaymentLinkStockHold`, `VenuePaymentLinkSettings`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 13  | **Facturación (CFDI)**                  | Mexican CFDI 4.0 e-invoicing: fiscal emisores + CSD, per-merchant config, issued CFDIs, receptor tax profiles. | `AccountingPeriodLock`, `AccountMapping`, `AvisoAltasAMedias`, `BillingTaxProfile`, `Cfdi`, `CfdiGlobalOrden`, `CustomerTaxProfile`, `Employee`, `Expense`, `FiscalEmisor`, `FiscalLossCarryforward`, `FixedAsset`, `FixedAssetDepreciation`, `IsrProfitCoefficient`, `JournalEntry`, `JournalLine`, `LedgerAccount`, `MerchantFiscalConfig`, `OrderItemSelloIva`, `PayrollLine`, `PayrollRun`, `PlatformCfdi`, `PlatformCharge`, `PlatformChargeDigest`, `PlatformChargeOccurrence`, `PlatformEmisor`, `SalesRetention`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 14  | **Pricing, Costs & Venue Lending**      | MCC pricing structures, monthly profit, and SOFOM-style venue credit assessment.                               | `CreditAssessmentHistory`, `CreditOffer`, `MonthlyVenueProfit`, `OrganizationPricingStructure`, `PricingPolicy`, `VenueCreditAssessment`, `VenuePricingStructure`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 15  | **Discounts, Loyalty & Credit Packs**   | Discounts/coupons, loyalty points, and prepaid credit-pack bundles.                                            | `CouponCode`, `CouponRedemption`, `CreditItemBalance`, `CreditPack`, `CreditPackItem`, `CreditPackPurchase`, `CreditTransaction`, `CustomerDiscount`, `CustomerOrderMetric`, `Discount`, `GiftCard`, `GiftCardActivity`, `GiftCardSettings`, `LoyaltyConfig`, `LoyaltyPromotion`, `LoyaltyPromotionUse`, `LoyaltyTransaction`, `Promotion`, `PromotionGroup`, `PromotionOption`, `Referral`, `ReferralProgramConfig`, `ReferralRewardGrant`, `ReferralTierReward`, `ReferralTierUnlock`, `StampCard`, `StampEvent`, `StampReward`, `UpsellAcceptance`, `UpsellAiRun`, `UpsellImpression`, `UpsellRule`, `WalletCardDesign`, `WalletPass`, `WalletPassOutbox`, `WalletPassRegistration`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 16  | **Commissions & Sales Goals**           | Sales-rep commission tiers, payouts, clawbacks, org goals (CommandCenter).                                     | `CashOutCommissionRate`, `CashOutScheduleDay`, `CashOutWithdrawal`, `ClassSessionPayState`, `CommissionCalculation`, `CommissionClawback`, `CommissionConfig`, `CommissionMilestone`, `CommissionOverride`, `CommissionPayout`, `CommissionSummary`, `CommissionTier`, `MilestoneAchievement`, `OrganizationGoal`, `OrganizationSalesGoalConfig`, `PerformanceGoal`, `PromoterBankAccount`, `PromoterCommissionEntry`, `ServiceEarning`, `ServicePayPeriod`, `ServicePayTable`, `ServicePayTableCell`, `ServicePayTableVersion`, `StaffPayLevel`, `StaffPayLevelAssignment`, `StaffPayStatement`, `StaffPayTipWindow`, `StaffPayVenueWindow`, `VenueCommission`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 17  | **Reservations & Booking**              | Appointments/classes, waitlist, slot holds, Google Calendar sync.                                              | `AggregatorBooking`, `AggregatorCapacityRule`, `AggregatorConnection`, `AggregatorInboundEvent`, `AggregatorOutbox`, `AggregatorProductLink`, `AggregatorSessionLink`, `AggregatorVisit`, `CalendarSyncOutbox`, `ClassSession`, `ExternalBusyBlock`, `GoogleCalendarChannel`, `GoogleCalendarConnection`, `GoogleCalendarWebhookInbox`, `GoogleOAuthSession`, `HolidayCalendar`, `KioskCheckInAttempt`, `KioskCheckInChallenge`, `KioskCheckInCode`, `KioskCheckInCodeAttempt`, `KioskCheckInOp`, `KioskCoachAction`, `KioskOutreachOutbox`, `KioskQrKey`, `ProductStaff`, `Reservation`, `ReservationGoogleEventMapping`, `ReservationModifier`, `ReservationNoShowCorrection`, `ReservationReminderSent`, `ReservationSettings`, `ReservationWaitlistEntry`, `SlotHold`, `StaffSchedule`, `StaffScheduleException`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 18  | **Terminals / TPV Fleet**               | PAX terminal fleet: health, logs, app updates, remote commands, messaging.                                     | `AppUpdate`, `BulkCommandOperation`, `CustomerDisplayAsset`, `CustomerDisplayDesign`, `GeofenceRule`, `PosAppVersionPolicy`, `PosCommand`, `PosConnectionStatus`, `ScaleProfile`, `ScheduledCommand`, `Terminal`, `TerminalAttemptResolution`, `TerminalHealth`, `TerminalLog`, `TerminalMenu`, `TerminalOrder`, `TerminalOrderItem`, `TerminalPaymentAttemptLink`, `TerminalPaymentRequest`, `TpvCommandHistory`, `TpvCommandQueue`, `TpvFeedback`, `TpvMessage`, `TpvMessageDelivery`, `TpvMessageResponse`, `VenueCryptoConfig`, `VenueScaleSettings`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 19  | **Notifications, WhatsApp & Marketing** | Outbound notifications, WhatsApp venue-chat relay, mass-email campaigns.                                       | `CampaignDelivery`, `EmailQuotaAlert`, `EmailTemplate`, `ExportRun`, `MarketingCampaign`, `Notification`, `NotificationPreference`, `NotificationTemplate`, `PlatformAnnouncement`, `PlatformAnnouncementClick`, `PlatformAnnouncementDelivery`, `PlatformAnnouncementEmail`, `SupportAttempt`, `SupportBudget`, `SupportConversation`, `SupportDataAcceptance`, `SupportDataQuery`, `SupportDataUnlock`, `SupportEvent`, `SupportLinkChallenge`, `SupportMessage`, `SupportNotice`, `SupportWhatsappLink`, `VenueChatMessage`, `VenueChatSession`, `VenueWhatsappActivation`, `WhatsappContactWindow`, `WhatsappInboundEvent`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 20  | **AI Chatbot (Text-to-SQL)**            | The in-dashboard AI assistant: conversations, training data, learned patterns.                                 | `ChatConversation`, `ChatFeedback`, `ChatLearningEvent`, `ChatMessage`, `ChatTrainingData`, `LearnedPatterns`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 21  | **Customers, Consumers & Reviews**      | End-customer identity (venue customers + cross-venue Consumers) and reviews.                                   | `BirthdayAutomation`, `ConsentEvent`, `Consumer`, `ConsumerAuthAccount`, `Customer`, `CustomerApprovalDelivery`, `CustomerApprovalOutbox`, `CustomerCampaign`, `CustomerCampaignDelivery`, `CustomerCaptureToken`, `CustomerExternalIdentity`, `CustomerGroup`, `EmailQuotaLedger`, `EmailSuppression`, `OtpChallenge`, `PrivacyNoticeVersion`, `Review`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 22  | **System: Audit, Webhooks & Platform**  | Cross-cutting plumbing: audit log, webhook subscriptions, partner API keys, global settings.                   | `ActivityLog`, `PartnerAPIKey`, `PlatformSettings`, `WebhookEvent`, `WebhookSubscription`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 23  | **CRM (equipo de ventas de Avoqado)**   | Platform-level CRM for Avoqado’s own sales team: CRM-only keys, accounts, contacts, pipeline, activities.      | `CrmAccount`, `CrmActivity`, `CrmCampaign`, `CrmCampaignDelivery`, `CrmContact`, `CrmDigestSend`, `CrmEmailConsent`, `CrmEmailMessage`, `CrmEmailOptOut`, `CrmEmailTemplate`, `CrmErased`, `CrmGmailAccountSeen`, `CrmGmailConnection`, `CrmHiddenClient`, `CrmInboundEntry`, `CrmLostReason`, `CrmStage`, `CrmTeam`, `CrmTimelineEvent`, `CrmWhatsappMessage`, `PlatformAccess`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 > Line numbers are section starts and drift as the schema grows — treat them as "jump near here", then search for the exact `model Name {`.
 > When the map goes stale, regenerate it: `npm run schema:map` (CI runs it automatically on `prisma/schema.prisma` changes).
@@ -50,10 +50,10 @@ primary domain.
 
 Every model A–Z with its location in `prisma/schema.prisma`.
 
-- `AccountingPeriodLock` → `schema.prisma:L19571`
-- `AccountMapping` → `schema.prisma:L19466`
+- `AccountingPeriodLock` → `schema.prisma:L19581`
+- `AccountMapping` → `schema.prisma:L19476`
 - `ActivityLog` → `schema.prisma:L8615`
-- `Aggregator` → `schema.prisma:L17686`
+- `Aggregator` → `schema.prisma:L17696`
 - `AggregatorBooking` → `schema.prisma:L16605`
 - `AggregatorCapacityRule` → `schema.prisma:L16586`
 - `AggregatorConnection` → `schema.prisma:L16511`
@@ -65,20 +65,20 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `AngelPayUserAccount` → `schema.prisma:L7143`
 - `AppUpdate` → `schema.prisma:L15056`
 - `Area` → `schema.prisma:L3851`
-- `AreaTicket` → `schema.prisma:L18254`
-- `AreaTicketCheckoutSession` → `schema.prisma:L18381`
-- `AreaTicketExternalIncident` → `schema.prisma:L18628`
-- `AreaTicketExternalSettlement` → `schema.prisma:L18593`
-- `AreaTicketFulfillment` → `schema.prisma:L18457`
-- `AreaTicketInventoryReservation` → `schema.prisma:L18352`
-- `AreaTicketLine` → `schema.prisma:L18315`
-- `AreaTicketPaymentAttempt` → `schema.prisma:L18413`
-- `AreaTicketPrintAttempt` → `schema.prisma:L18436`
-- `AvisoAltasAMedias` → `schema.prisma:L20386`
-- `BankStatement` → `schema.prisma:L19340`
-- `BankStatementLine` → `schema.prisma:L19361`
+- `AreaTicket` → `schema.prisma:L18264`
+- `AreaTicketCheckoutSession` → `schema.prisma:L18391`
+- `AreaTicketExternalIncident` → `schema.prisma:L18638`
+- `AreaTicketExternalSettlement` → `schema.prisma:L18603`
+- `AreaTicketFulfillment` → `schema.prisma:L18467`
+- `AreaTicketInventoryReservation` → `schema.prisma:L18362`
+- `AreaTicketLine` → `schema.prisma:L18325`
+- `AreaTicketPaymentAttempt` → `schema.prisma:L18423`
+- `AreaTicketPrintAttempt` → `schema.prisma:L18446`
+- `AvisoAltasAMedias` → `schema.prisma:L20396`
+- `BankStatement` → `schema.prisma:L19350`
+- `BankStatementLine` → `schema.prisma:L19371`
 - `BillingObligationConflict` → `schema.prisma:L6082`
-- `BillingTaxProfile` → `schema.prisma:L20180`
+- `BillingTaxProfile` → `schema.prisma:L20190`
 - `BirthdayAutomation` → `schema.prisma:L8947`
 - `BulkCommandOperation` → `schema.prisma:L12327`
 - `CalendarSyncOutbox` → `schema.prisma:L16394`
@@ -88,15 +88,16 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `CashDeposit` → `schema.prisma:L14857`
 - `CashDrawerEvent` → `schema.prisma:L17231`
 - `CashDrawerSession` → `schema.prisma:L17182`
-- `CashMachineBinding` → `schema.prisma:L17375`
-- `CashMachineClose` → `schema.prisma:L17289`
-- `CashMachineFolio` → `schema.prisma:L17396`
-- `CashMachineIncident` → `schema.prisma:L17347`
-- `CashMachineObservation` → `schema.prisma:L17434`
-- `CashOutCommissionRate` → `schema.prisma:L19997`
-- `CashOutScheduleDay` → `schema.prisma:L20020`
-- `CashOutWithdrawal` → `schema.prisma:L20082`
+- `CashMachineBinding` → `schema.prisma:L17385`
+- `CashMachineClose` → `schema.prisma:L17299`
+- `CashMachineFolio` → `schema.prisma:L17406`
+- `CashMachineIncident` → `schema.prisma:L17357`
+- `CashMachineObservation` → `schema.prisma:L17444`
+- `CashOutCommissionRate` → `schema.prisma:L20007`
+- `CashOutScheduleDay` → `schema.prisma:L20030`
+- `CashOutWithdrawal` → `schema.prisma:L20092`
 - `CashRegister` → `schema.prisma:L17262`
+- `CashRegisterStateVersion` → `schema.prisma:L17286`
 - `CatalogBindingBatch` → `schema.prisma:L13743`
 - `CatalogBindingLine` → `schema.prisma:L13779`
 - `CatalogBrand` → `schema.prisma:L13196`
@@ -122,9 +123,9 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `CatalogVenueEventSequence` → `schema.prisma:L13927`
 - `CatalogVenueOverride` → `schema.prisma:L13598`
 - `CatalogVenueRollout` → `schema.prisma:L13458`
-- `CelularDeCampo` → `schema.prisma:L23049`
-- `Cfdi` → `schema.prisma:L19162`
-- `CfdiGlobalOrden` → `schema.prisma:L19293`
+- `CelularDeCampo` → `schema.prisma:L23059`
+- `Cfdi` → `schema.prisma:L19172`
+- `CfdiGlobalOrden` → `schema.prisma:L19303`
 - `ChatbotTokenBudget` → `schema.prisma:L11974`
 - `ChatConversation` → `schema.prisma:L11829`
 - `ChatFeedback` → `schema.prisma:L11915`
@@ -133,8 +134,8 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `ChatTrainingData` → `schema.prisma:L11786`
 - `CheckoutSession` → `schema.prisma:L7432`
 - `ClassSession` → `schema.prisma:L15988`
-- `ClassSessionPayState` → `schema.prisma:L21495`
-- `CodigoDeCelular` → `schema.prisma:L23088`
+- `ClassSessionPayState` → `schema.prisma:L21505`
+- `CodigoDeCelular` → `schema.prisma:L23098`
 - `CommissionCalculation` → `schema.prisma:L14632`
 - `CommissionClawback` → `schema.prisma:L14809`
 - `CommissionConfig` → `schema.prisma:L14391`
@@ -155,26 +156,26 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `CreditPackItem` → `schema.prisma:L16828`
 - `CreditPackPurchase` → `schema.prisma:L16849`
 - `CreditTransaction` → `schema.prisma:L16938`
-- `CrmAccount` → `schema.prisma:L22595`
-- `CrmActivity` → `schema.prisma:L22723`
-- `CrmCampaign` → `schema.prisma:L22846`
-- `CrmCampaignDelivery` → `schema.prisma:L22872`
-- `CrmContact` → `schema.prisma:L22681`
-- `CrmDigestSend` → `schema.prisma:L22805`
-- `CrmEmailConsent` → `schema.prisma:L22915`
-- `CrmEmailMessage` → `schema.prisma:L22958`
-- `CrmEmailOptOut` → `schema.prisma:L22905`
-- `CrmEmailTemplate` → `schema.prisma:L22828`
-- `CrmErased` → `schema.prisma:L22791`
-- `CrmGmailAccountSeen` → `schema.prisma:L22950`
-- `CrmGmailConnection` → `schema.prisma:L22934`
-- `CrmHiddenClient` → `schema.prisma:L22585`
-- `CrmInboundEntry` → `schema.prisma:L22760`
-- `CrmLostReason` → `schema.prisma:L22713`
-- `CrmStage` → `schema.prisma:L22701`
-- `CrmTeam` → `schema.prisma:L22572`
-- `CrmTimelineEvent` → `schema.prisma:L22745`
-- `CrmWhatsappMessage` → `schema.prisma:L22988`
+- `CrmAccount` → `schema.prisma:L22605`
+- `CrmActivity` → `schema.prisma:L22733`
+- `CrmCampaign` → `schema.prisma:L22856`
+- `CrmCampaignDelivery` → `schema.prisma:L22882`
+- `CrmContact` → `schema.prisma:L22691`
+- `CrmDigestSend` → `schema.prisma:L22815`
+- `CrmEmailConsent` → `schema.prisma:L22925`
+- `CrmEmailMessage` → `schema.prisma:L22968`
+- `CrmEmailOptOut` → `schema.prisma:L22915`
+- `CrmEmailTemplate` → `schema.prisma:L22838`
+- `CrmErased` → `schema.prisma:L22801`
+- `CrmGmailAccountSeen` → `schema.prisma:L22960`
+- `CrmGmailConnection` → `schema.prisma:L22944`
+- `CrmHiddenClient` → `schema.prisma:L22595`
+- `CrmInboundEntry` → `schema.prisma:L22770`
+- `CrmLostReason` → `schema.prisma:L22723`
+- `CrmStage` → `schema.prisma:L22711`
+- `CrmTeam` → `schema.prisma:L22582`
+- `CrmTimelineEvent` → `schema.prisma:L22755`
+- `CrmWhatsappMessage` → `schema.prisma:L22998`
 - `Customer` → `schema.prisma:L8656`
 - `CustomerApprovalDelivery` → `schema.prisma:L11481`
 - `CustomerApprovalOutbox` → `schema.prisma:L11456`
@@ -187,7 +188,7 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `CustomerExternalIdentity` → `schema.prisma:L16661`
 - `CustomerGroup` → `schema.prisma:L9120`
 - `CustomerOrderMetric` → `schema.prisma:L4848`
-- `CustomerTaxProfile` → `schema.prisma:L19312`
+- `CustomerTaxProfile` → `schema.prisma:L19322`
 - `DeliveryActivationRequest` → `schema.prisma:L7895`
 - `DeliveryChannelLink` → `schema.prisma:L7734`
 - `DeliveryConnectIntent` → `schema.prisma:L7846`
@@ -197,39 +198,39 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `DeviceToken` → `schema.prisma:L10766`
 - `DigitalReceipt` → `schema.prisma:L5533`
 - `Discount` → `schema.prisma:L10063`
-- `DocumentRequest` → `schema.prisma:L22391`
-- `DocumentRequestDelivery` → `schema.prisma:L22457`
-- `DocumentRequestFile` → `schema.prisma:L22434`
-- `DocumentRequestSubmission` → `schema.prisma:L22478`
-- `DocumentRequestSubmissionFile` → `schema.prisma:L22492`
-- `DocumentRequestVenueLink` → `schema.prisma:L22502`
+- `DocumentRequest` → `schema.prisma:L22401`
+- `DocumentRequestDelivery` → `schema.prisma:L22467`
+- `DocumentRequestFile` → `schema.prisma:L22444`
+- `DocumentRequestSubmission` → `schema.prisma:L22488`
+- `DocumentRequestSubmissionFile` → `schema.prisma:L22502`
+- `DocumentRequestVenueLink` → `schema.prisma:L22512`
 - `EcommerceMerchant` → `schema.prisma:L7235`
 - `EmailQuotaAlert` → `schema.prisma:L9042`
 - `EmailQuotaLedger` → `schema.prisma:L9026`
 - `EmailSuppression` → `schema.prisma:L9014`
 - `EmailTemplate` → `schema.prisma:L15210`
-- `Employee` → `schema.prisma:L19845`
-- `EnvioRetenidoDeCampo` → `schema.prisma:L23108`
-- `Estimate` → `schema.prisma:L17499`
-- `EstimateItem` → `schema.prisma:L17528`
-- `Exchange` → `schema.prisma:L21118`
-- `ExchangeCreditLink` → `schema.prisma:L21160`
-- `Expense` → `schema.prisma:L19615`
+- `Employee` → `schema.prisma:L19855`
+- `EnvioRetenidoDeCampo` → `schema.prisma:L23118`
+- `Estimate` → `schema.prisma:L17509`
+- `EstimateItem` → `schema.prisma:L17538`
+- `Exchange` → `schema.prisma:L21128`
+- `ExchangeCreditLink` → `schema.prisma:L21170`
+- `Expense` → `schema.prisma:L19625`
 - `ExportRun` → `schema.prisma:L10677`
 - `ExternalBusyBlock` → `schema.prisma:L16287`
 - `Feature` → `schema.prisma:L5697`
 - `FeeSchedule` → `schema.prisma:L6144`
 - `FeeTier` → `schema.prisma:L6155`
-- `FinancialAccount` → `schema.prisma:L17783`
-- `FinancialConnection` → `schema.prisma:L17752`
-- `FinancialProvider` → `schema.prisma:L17738`
-- `FiscalEmisor` → `schema.prisma:L19068`
-- `FiscalLossCarryforward` → `schema.prisma:L19738`
-- `FixedAsset` → `schema.prisma:L19773`
-- `FixedAssetDepreciation` → `schema.prisma:L19802`
+- `FinancialAccount` → `schema.prisma:L17793`
+- `FinancialConnection` → `schema.prisma:L17762`
+- `FinancialProvider` → `schema.prisma:L17748`
+- `FiscalEmisor` → `schema.prisma:L19078`
+- `FiscalLossCarryforward` → `schema.prisma:L19748`
+- `FixedAsset` → `schema.prisma:L19783`
+- `FixedAssetDepreciation` → `schema.prisma:L19812`
 - `FloorElement` → `schema.prisma:L3938`
 - `FloorPlanPublication` → `schema.prisma:L3978`
-- `FulfillmentArea` → `schema.prisma:L18117`
+- `FulfillmentArea` → `schema.prisma:L18127`
 - `GeofenceRule` → `schema.prisma:L12412`
 - `GiftCard` → `schema.prisma:L9406`
 - `GiftCardActivity` → `schema.prisma:L9473`
@@ -251,7 +252,7 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `HybridPurchase` → `schema.prisma:L5932`
 - `HybridRedemption` → `schema.prisma:L6025`
 - `IdempotencyRequest` → `schema.prisma:L14266`
-- `InterruptorDePlataforma` → `schema.prisma:L22033`
+- `InterruptorDePlataforma` → `schema.prisma:L22043`
 - `InterVenueTransfer` → `schema.prisma:L3679`
 - `InterVenueTransferAllocation` → `schema.prisma:L3762`
 - `InterVenueTransferItem` → `schema.prisma:L3731`
@@ -263,29 +264,29 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `InventoryMovement` → `schema.prisma:L2693`
 - `InventoryPosting` → `schema.prisma:L2788`
 - `InventoryPostingLine` → `schema.prisma:L2828`
-- `InventoryTransfer` → `schema.prisma:L17471`
+- `InventoryTransfer` → `schema.prisma:L17481`
 - `InventoryWasteReport` → `schema.prisma:L2648`
 - `Invitation` → `schema.prisma:L1985`
 - `Invoice` → `schema.prisma:L6167`
 - `InvoiceItem` → `schema.prisma:L6193`
-- `IsrProfitCoefficient` → `schema.prisma:L19755`
+- `IsrProfitCoefficient` → `schema.prisma:L19765`
 - `ItemCategory` → `schema.prisma:L13979`
-- `JournalEntry` → `schema.prisma:L19524`
-- `JournalLine` → `schema.prisma:L19553`
-- `KdsOrder` → `schema.prisma:L17831`
-- `KdsOrderItem` → `schema.prisma:L17909`
-- `KioskCheckInAttempt` → `schema.prisma:L20694`
-- `KioskCheckInChallenge` → `schema.prisma:L20576`
-- `KioskCheckInCode` → `schema.prisma:L20628`
-- `KioskCheckInCodeAttempt` → `schema.prisma:L20651`
-- `KioskCheckInOp` → `schema.prisma:L20616`
-- `KioskCoachAction` → `schema.prisma:L20714`
-- `KioskOutreachOutbox` → `schema.prisma:L20735`
-- `KioskQrKey` → `schema.prisma:L20668`
-- `LaunchCampaign` → `schema.prisma:L21215`
-- `LaunchCampaignRedemption` → `schema.prisma:L21332`
+- `JournalEntry` → `schema.prisma:L19534`
+- `JournalLine` → `schema.prisma:L19563`
+- `KdsOrder` → `schema.prisma:L17841`
+- `KdsOrderItem` → `schema.prisma:L17919`
+- `KioskCheckInAttempt` → `schema.prisma:L20704`
+- `KioskCheckInChallenge` → `schema.prisma:L20586`
+- `KioskCheckInCode` → `schema.prisma:L20638`
+- `KioskCheckInCodeAttempt` → `schema.prisma:L20661`
+- `KioskCheckInOp` → `schema.prisma:L20626`
+- `KioskCoachAction` → `schema.prisma:L20724`
+- `KioskOutreachOutbox` → `schema.prisma:L20745`
+- `KioskQrKey` → `schema.prisma:L20678`
+- `LaunchCampaign` → `schema.prisma:L21225`
+- `LaunchCampaignRedemption` → `schema.prisma:L21342`
 - `LearnedPatterns` → `schema.prisma:L11896`
-- `LedgerAccount` → `schema.prisma:L19416`
+- `LedgerAccount` → `schema.prisma:L19426`
 - `LiveDemoSession` → `schema.prisma:L1233`
 - `LowStockAlert` → `schema.prisma:L3502`
 - `LoyaltyConfig` → `schema.prisma:L9150`
@@ -293,17 +294,17 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `LoyaltyPromotionUse` → `schema.prisma:L9847`
 - `LoyaltyTransaction` → `schema.prisma:L9208`
 - `MarketingCampaign` → `schema.prisma:L15228`
-- `McpAuthCode` → `schema.prisma:L18949`
-- `McpOAuthClient` → `schema.prisma:L18933`
-- `McpRefreshToken` → `schema.prisma:L18967`
-- `McpToolCall` → `schema.prisma:L18989`
-- `MeasurementUnit` → `schema.prisma:L17671`
+- `McpAuthCode` → `schema.prisma:L18959`
+- `McpOAuthClient` → `schema.prisma:L18943`
+- `McpRefreshToken` → `schema.prisma:L18977`
+- `McpToolCall` → `schema.prisma:L18999`
+- `MeasurementUnit` → `schema.prisma:L17681`
 - `Menu` → `schema.prisma:L2215`
 - `MenuCategory` → `schema.prisma:L2143`
 - `MenuCategoryAssignment` → `schema.prisma:L2257`
-- `MercadoPagoWebhookEvent` → `schema.prisma:L18861`
+- `MercadoPagoWebhookEvent` → `schema.prisma:L18871`
 - `MerchantAccount` → `schema.prisma:L6973`
-- `MerchantFiscalConfig` → `schema.prisma:L19133`
+- `MerchantFiscalConfig` → `schema.prisma:L19143`
 - `MerchantRevenueShare` → `schema.prisma:L8115`
 - `MerchantRoutingRule` → `schema.prisma:L7095`
 - `MilestoneAchievement` → `schema.prisma:L14593`
@@ -318,24 +319,24 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `NotificationTemplate` → `schema.prisma:L10742`
 - `OAuthState` → `schema.prisma:L2036`
 - `OnboardingProgress` → `schema.prisma:L2054`
-- `OnlineOrder` → `schema.prisma:L22093`
-- `OnlineOrderCardRefund` → `schema.prisma:L22323`
-- `OnlineOrderCardRefundReversal` → `schema.prisma:L22368`
-- `OnlineOrderCharge` → `schema.prisma:L22171`
-- `OnlineOrderGuardado` → `schema.prisma:L22242`
-- `OnlineOrderingCajaSignal` → `schema.prisma:L22288`
-- `OnlineOrderingSettings` → `schema.prisma:L22041`
+- `OnlineOrder` → `schema.prisma:L22103`
+- `OnlineOrderCardRefund` → `schema.prisma:L22333`
+- `OnlineOrderCardRefundReversal` → `schema.prisma:L22378`
+- `OnlineOrderCharge` → `schema.prisma:L22181`
+- `OnlineOrderGuardado` → `schema.prisma:L22252`
+- `OnlineOrderingCajaSignal` → `schema.prisma:L22298`
+- `OnlineOrderingSettings` → `schema.prisma:L22051`
 - `Order` → `schema.prisma:L4534`
 - `OrderAction` → `schema.prisma:L5168`
 - `OrderCustomer` → `schema.prisma:L4827`
 - `OrderDiscount` → `schema.prisma:L10459`
-- `OrderFulfillment` → `schema.prisma:L18174`
-- `OrderFulfillmentLine` → `schema.prisma:L18205`
+- `OrderFulfillment` → `schema.prisma:L18184`
+- `OrderFulfillmentLine` → `schema.prisma:L18215`
 - `OrderItem` → `schema.prisma:L4863`
 - `OrderItemModifier` → `schema.prisma:L5146`
-- `OrderItemSelloIva` → `schema.prisma:L19273`
+- `OrderItemSelloIva` → `schema.prisma:L19283`
 - `OrderKeyRelease` → `schema.prisma:L4524`
-- `OrderPromotion` → `schema.prisma:L20538`
+- `OrderPromotion` → `schema.prisma:L20548`
 - `OrderServiceCharge` → `schema.prisma:L10559`
 - `Organization` → `schema.prisma:L18`
 - `OrganizationAttendanceConfig` → `schema.prisma:L14971`
@@ -351,61 +352,61 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `PartnerAPIKey` → `schema.prisma:L7386`
 - `Payment` → `schema.prisma:L5201`
 - `PaymentAllocation` → `schema.prisma:L5512`
-- `PaymentEffect` → `schema.prisma:L21061`
+- `PaymentEffect` → `schema.prisma:L21071`
 - `PaymentLink` → `schema.prisma:L16984`
 - `PaymentLinkAttribution` → `schema.prisma:L17148`
 - `PaymentLinkItem` → `schema.prisma:L17069`
 - `PaymentLinkItemModifier` → `schema.prisma:L17130`
 - `PaymentLinkStockHold` → `schema.prisma:L17098`
 - `PaymentProvider` → `schema.prisma:L6932`
-- `PayrollLine` → `schema.prisma:L19916`
-- `PayrollRun` → `schema.prisma:L19885`
+- `PayrollLine` → `schema.prisma:L19926`
+- `PayrollRun` → `schema.prisma:L19895`
 - `PerformanceGoal` → `schema.prisma:L14906`
 - `PermissionOverride` → `schema.prisma:L1908`
 - `PermissionSet` → `schema.prisma:L1932`
 - `PlanAcceptance` → `schema.prisma:L5902`
 - `PlanOfferPointer` → `schema.prisma:L5920`
 - `PlanOfferVersion` → `schema.prisma:L5879`
-- `PlatformAccess` → `schema.prisma:L22533`
-- `PlatformAnnouncement` → `schema.prisma:L20795`
-- `PlatformAnnouncementClick` → `schema.prisma:L20875`
-- `PlatformAnnouncementDelivery` → `schema.prisma:L20912`
-- `PlatformAnnouncementEmail` → `schema.prisma:L20949`
-- `PlatformCfdi` → `schema.prisma:L20213`
-- `PlatformCharge` → `schema.prisma:L20321`
-- `PlatformChargeDigest` → `schema.prisma:L20375`
-- `PlatformChargeOccurrence` → `schema.prisma:L20345`
-- `PlatformEmisor` → `schema.prisma:L20153`
+- `PlatformAccess` → `schema.prisma:L22543`
+- `PlatformAnnouncement` → `schema.prisma:L20805`
+- `PlatformAnnouncementClick` → `schema.prisma:L20885`
+- `PlatformAnnouncementDelivery` → `schema.prisma:L20922`
+- `PlatformAnnouncementEmail` → `schema.prisma:L20959`
+- `PlatformCfdi` → `schema.prisma:L20223`
+- `PlatformCharge` → `schema.prisma:L20331`
+- `PlatformChargeDigest` → `schema.prisma:L20385`
+- `PlatformChargeOccurrence` → `schema.prisma:L20355`
+- `PlatformEmisor` → `schema.prisma:L20163`
 - `PlatformSettings` → `schema.prisma:L7356`
 - `PosAppVersionPolicy` → `schema.prisma:L15131`
 - `PosCommand` → `schema.prisma:L10796`
 - `PosConnectionStatus` → `schema.prisma:L1428`
-- `PosSyncIntent` → `schema.prisma:L20407`
+- `PosSyncIntent` → `schema.prisma:L20417`
 - `PricingPolicy` → `schema.prisma:L3398`
-- `Printer` → `schema.prisma:L17967`
-- `PrintGateway` → `schema.prisma:L18024`
-- `PrintJob` → `schema.prisma:L18760`
-- `PrintStation` → `schema.prisma:L18042`
+- `Printer` → `schema.prisma:L17977`
+- `PrintGateway` → `schema.prisma:L18034`
+- `PrintJob` → `schema.prisma:L18770`
+- `PrintStation` → `schema.prisma:L18052`
 - `PrivacyNoticeVersion` → `schema.prisma:L8831`
 - `ProcessedStripeEvent` → `schema.prisma:L8004`
 - `ProcessorReliabilityMetric` → `schema.prisma:L8493`
 - `Product` → `schema.prisma:L2291`
-- `ProductGroup` → `schema.prisma:L17580`
-- `ProductGroupModifierGroup` → `schema.prisma:L17641`
-- `ProductGroupOption` → `schema.prisma:L17614`
-- `ProductGroupOptionValue` → `schema.prisma:L17628`
+- `ProductGroup` → `schema.prisma:L17590`
+- `ProductGroupModifierGroup` → `schema.prisma:L17651`
+- `ProductGroupOption` → `schema.prisma:L17624`
+- `ProductGroupOptionValue` → `schema.prisma:L17638`
 - `ProductModifierGroup` → `schema.prisma:L5134`
-- `ProductOption` → `schema.prisma:L17555`
-- `ProductOptionValue` → `schema.prisma:L17566`
+- `ProductOption` → `schema.prisma:L17565`
+- `ProductOptionValue` → `schema.prisma:L17576`
 - `ProductPriceHistory` → `schema.prisma:L2554`
 - `ProductStaff` → `schema.prisma:L15903`
-- `ProductVariantValue` → `schema.prisma:L17654`
-- `PromoterBankAccount` → `schema.prisma:L20036`
-- `PromoterCommissionEntry` → `schema.prisma:L20055`
+- `ProductVariantValue` → `schema.prisma:L17664`
+- `PromoterBankAccount` → `schema.prisma:L20046`
+- `PromoterCommissionEntry` → `schema.prisma:L20065`
 - `PromoterLocationPing` → `schema.prisma:L4486`
-- `Promotion` → `schema.prisma:L20460`
-- `PromotionGroup` → `schema.prisma:L20499`
-- `PromotionOption` → `schema.prisma:L20515`
+- `Promotion` → `schema.prisma:L20470`
+- `PromotionGroup` → `schema.prisma:L20509`
+- `PromotionOption` → `schema.prisma:L20525`
 - `ProviderCostStructure` → `schema.prisma:L8040`
 - `ProviderEventLog` → `schema.prisma:L7669`
 - `PurchaseOrder` → `schema.prisma:L3104`
@@ -417,7 +418,7 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `RawMaterial` → `schema.prisma:L2860`
 - `RawMaterialMovement` → `schema.prisma:L3451`
 - `RawMaterialPresentation` → `schema.prisma:L2936`
-- `ReceiptLayout` → `schema.prisma:L21181`
+- `ReceiptLayout` → `schema.prisma:L21191`
 - `Recipe` → `schema.prisma:L2956`
 - `RecipeLine` → `schema.prisma:L2980`
 - `Referral` → `schema.prisma:L9911`
@@ -425,7 +426,7 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `ReferralRewardGrant` → `schema.prisma:L10002`
 - `ReferralTierReward` → `schema.prisma:L9974`
 - `ReferralTierUnlock` → `schema.prisma:L10047`
-- `RefreshGrant` → `schema.prisma:L21040`
+- `RefreshGrant` → `schema.prisma:L21050`
 - `Reservation` → `schema.prisma:L15617`
 - `ReservationGoogleEventMapping` → `schema.prisma:L16726`
 - `ReservationModifier` → `schema.prisma:L15851`
@@ -434,46 +435,46 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `ReservationSettings` → `schema.prisma:L16075`
 - `ReservationWaitlistEntry` → `schema.prisma:L16043`
 - `Review` → `schema.prisma:L6211`
-- `SalesRetention` → `schema.prisma:L19719`
+- `SalesRetention` → `schema.prisma:L19729`
 - `SaleVerification` → `schema.prisma:L5566`
-- `ScaleProfile` → `schema.prisma:L18501`
+- `ScaleProfile` → `schema.prisma:L18511`
 - `ScheduledCommand` → `schema.prisma:L12372`
 - `SerializedItem` → `schema.prisma:L14022`
 - `SerializedItemCustodyEvent` → `schema.prisma:L14189`
 - `ServiceCharge` → `schema.prisma:L10530`
-- `ServiceEarning` → `schema.prisma:L21557`
-- `ServicePayPeriod` → `schema.prisma:L21533`
-- `ServicePayTable` → `schema.prisma:L21441`
-- `ServicePayTableCell` → `schema.prisma:L21483`
-- `ServicePayTableVersion` → `schema.prisma:L21458`
-- `Session` → `schema.prisma:L21012`
+- `ServiceEarning` → `schema.prisma:L21567`
+- `ServicePayPeriod` → `schema.prisma:L21543`
+- `ServicePayTable` → `schema.prisma:L21451`
+- `ServicePayTableCell` → `schema.prisma:L21493`
+- `ServicePayTableVersion` → `schema.prisma:L21468`
+- `Session` → `schema.prisma:L21022`
 - `SettlementConfiguration` → `schema.prisma:L8344`
 - `SettlementConfirmation` → `schema.prisma:L8457`
 - `SettlementIncident` → `schema.prisma:L8408`
 - `SettlementSimulation` → `schema.prisma:L8379`
 - `Shift` → `schema.prisma:L4023`
-- `ShopifyConnectIntent` → `schema.prisma:L21881`
-- `ShopifyImportIssue` → `schema.prisma:L21935`
-- `ShopifyInboundEvent` → `schema.prisma:L21857`
-- `ShopifyLocationLink` → `schema.prisma:L21729`
-- `ShopifyReviewItem` → `schema.prisma:L21903`
-- `ShopifyStockOutbox` → `schema.prisma:L21827`
-- `ShopifyStore` → `schema.prisma:L21700`
-- `ShopifyVariantLink` → `schema.prisma:L21777`
+- `ShopifyConnectIntent` → `schema.prisma:L21891`
+- `ShopifyImportIssue` → `schema.prisma:L21945`
+- `ShopifyInboundEvent` → `schema.prisma:L21867`
+- `ShopifyLocationLink` → `schema.prisma:L21739`
+- `ShopifyReviewItem` → `schema.prisma:L21913`
+- `ShopifyStockOutbox` → `schema.prisma:L21837`
+- `ShopifyStore` → `schema.prisma:L21710`
+- `ShopifyVariantLink` → `schema.prisma:L21787`
 - `SimRegistrationRequest` → `schema.prisma:L14227`
 - `SimRegistrationRequestItem` → `schema.prisma:L14249`
 - `SlotHold` → `schema.prisma:L15934`
 - `Staff` → `schema.prisma:L1448`
 - `StaffAssignment` → `schema.prisma:L4315`
 - `StaffDocument` → `schema.prisma:L4339`
-- `StaffOnboardingState` → `schema.prisma:L18831`
+- `StaffOnboardingState` → `schema.prisma:L18841`
 - `StaffOrganization` → `schema.prisma:L1800`
 - `StaffPasskey` → `schema.prisma:L1827`
-- `StaffPayLevel` → `schema.prisma:L21405`
-- `StaffPayLevelAssignment` → `schema.prisma:L21423`
-- `StaffPayStatement` → `schema.prisma:L21589`
-- `StaffPayTipWindow` → `schema.prisma:L21954`
-- `StaffPayVenueWindow` → `schema.prisma:L21971`
+- `StaffPayLevel` → `schema.prisma:L21415`
+- `StaffPayLevelAssignment` → `schema.prisma:L21433`
+- `StaffPayStatement` → `schema.prisma:L21599`
+- `StaffPayTipWindow` → `schema.prisma:L21964`
+- `StaffPayVenueWindow` → `schema.prisma:L21981`
 - `StaffPosition` → `schema.prisma:L4294`
 - `StaffSchedule` → `schema.prisma:L15874`
 - `StaffScheduleException` → `schema.prisma:L15886`
@@ -534,12 +535,12 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `UpsellImpression` → `schema.prisma:L10295`
 - `UpsellRule` → `schema.prisma:L10215`
 - `user_sessions` → `schema.prisma:L7421`
-- `VentaDeCampo` → `schema.prisma:L23021`
+- `VentaDeCampo` → `schema.prisma:L23031`
 - `Venue` → `schema.prisma:L194`
-- `VenueAreaTicketSettings` → `schema.prisma:L18233`
+- `VenueAreaTicketSettings` → `schema.prisma:L18243`
 - `VenueChatMessage` → `schema.prisma:L1209`
 - `VenueChatSession` → `schema.prisma:L1164`
-- `VenueCommission` → `schema.prisma:L17809`
+- `VenueCommission` → `schema.prisma:L17819`
 - `VenueCreditAssessment` → `schema.prisma:L12760`
 - `VenueCryptoConfig` → `schema.prisma:L15170`
 - `VenueFeature` → `schema.prisma:L5715`
@@ -551,7 +552,7 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `VenuePricingStructure` → `schema.prisma:L8147`
 - `VenueRoleConfig` → `schema.prisma:L1961`
 - `VenueRolePermission` → `schema.prisma:L1857`
-- `VenueScaleSettings` → `schema.prisma:L18489`
+- `VenueScaleSettings` → `schema.prisma:L18499`
 - `VenueSettings` → `schema.prisma:L1249`
 - `VenueTenderType` → `schema.prisma:L5420`
 - `VenueTenderTypeRevision` → `schema.prisma:L5490`

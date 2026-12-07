@@ -37,6 +37,12 @@ jest.mock('@/services/mobile/cash-drawer.mobile.service', () => ({
   confirmarReintentoDelCierre: (...a: unknown[]) => mockConfirmar(...a),
   closeSession: (...a: unknown[]) => mockCerrar(...a),
 }))
+// hz:de3ca3e4:D1 (S3 y v4 r3 #2): la foto de hoy va al lado de `data`.
+const FOTO = { id: null, nombre: 'Caja principal', ninguna: false, abierta: null, version: '9' }
+jest.mock('@/services/shared/cajasAbiertasEnMemoria', () => ({
+  ...jest.requireActual('@/services/shared/cajasAbiertasEnMemoria'),
+  fotoDeHoy: async () => FOTO,
+}))
 jest.mock('@/config/logger', () => ({
   __esModule: true,
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -103,7 +109,7 @@ describe('POST /cash-drawer/close — reintento de un cierre ya guardado sin el 
     mockBuscar.mockResolvedValue(CAJA)
     const out = await correr(StaffRole.VIEWER, CUERPO)
     expect(out.status).toBe(200)
-    expect(out.json).toEqual({ success: true, data: REINTENTO })
+    expect(out.json).toEqual({ success: true, data: REINTENTO, fotoDeLaCaja: FOTO, versionDeLaOperacion: '9' })
     expect(mockBuscar).toHaveBeenCalledWith('v1', 'caja-1', 'close-loc-1')
     expect(mockConfirmar).toHaveBeenCalledWith('v1', CAJA)
     expect(mockCerrar).not.toHaveBeenCalled()

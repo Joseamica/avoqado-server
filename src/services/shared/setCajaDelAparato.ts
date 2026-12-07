@@ -30,6 +30,7 @@ import {
   versionDelAparato,
 } from './cajaDelAparato'
 import { olvidarCajasAbiertas } from './cajasAbiertasEnMemoria'
+import { subirVersionDeCajas } from './versionDeCajas'
 import { TIPOS_POS } from './cajaPorDefecto'
 import { TIPOS_DE_TERMINAL_DE_COBRO } from './candadoDePosiciones'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
@@ -177,6 +178,8 @@ export async function setCajaDelAparato(input: {
         data: bitacora.data,
       },
     })
+    // hz:de3ca3e4:D1 (salida A, S1): la caja del aparato cambió en ESTA transacción; el número de las cajas sube como última escritura.
+    await subirVersionDeCajas(tx, venueId)
     return { caja, cajaNombre, efectiva, cambio: true, anterior, anteriorNombre, aparato }
   })
 

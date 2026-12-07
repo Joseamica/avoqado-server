@@ -210,7 +210,13 @@ describe('varias cajas · abrir por caja', () => {
 
     const reintento = await n.abrir(PRINCIPAL, l2)
 
-    expect(Object.keys(reintento).sort()).toEqual(Object.keys(ligada).sort())
+    // hz:de3ca3e4:D1 (salida A, S2): el reintento no lleva `versionDeLaOperacion` (su número ya lo dio la primera respuesta).
+    const sinNumero = (r: object) =>
+      Object.keys(r)
+        .filter(k => k !== 'versionDeLaOperacion')
+        .sort()
+    expect(Object.keys(reintento).sort()).toEqual(sinNumero(ligada))
+    expect(reintento).not.toHaveProperty('versionDeLaOperacion')
     expect(reintento).toMatchObject({ reintento: true, ligada: true, cajaCreada: false, cashDrawerSessionId: primera.cashDrawerSessionId })
     expect(reintento.shiftId).toBe(primera.shiftId)
     expect(await sesionesDe(n.venueId, null)).toHaveLength(1)

@@ -16,6 +16,8 @@ import { lockTerminalRow } from '@/services/shared/terminalScopedWrites'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { borrarDisenoAlCambiarDeNegocio, invalidateCustomerDisplayCache } from '@/services/customer-display/customerDisplayVenueChange'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
+import { subirVersionDeCajas } from '@/services/shared/versionDeCajas'
+import { olvidarCajasAbiertas } from '@/services/shared/cajasAbiertasEnMemoria'
 
 /**
  * Snapshot del pago del venue ORIGEN, usado sólo por el flujo "migrar el merchant
@@ -581,6 +583,7 @@ export interface MigrateCancelResult {
 }
 
 export async function migrateCancel(terminalId: string, actor: TerminalActor, scopedOrgId?: string): Promise<MigrateCancelResult> {
+  let sucursalesQueCambiaron: string[] = []
   const { command, migration, restoredVenueId } = await prisma.$transaction(async tx => {
     const command = await tx.tpvCommandQueue.findFirst({
       where: {
@@ -652,6 +655,10 @@ export async function migrateCancel(terminalId: string, actor: TerminalActor, sc
       if (migration.createdVenuePaymentConfigId) {
         await tx.venuePaymentConfig.deleteMany({ where: { id: migration.createdVenuePaymentConfigId } })
       }
+      // hz:de3ca3e4:D1 (salida A, S1): la terminal regresó de sucursal y de caja en ESTA transacción; el número de las cajas de las
+      // DOS sucursales sube como última escritura, en orden fijo (igual que la mudanza).
+      sucursalesQueCambiaron = [...new Set([fila.venueId, migration.fromVenueId])].sort()
+      for (const sucursal of sucursalesQueCambiaron) await subirVersionDeCajas(tx, sucursal)
       return { command, migration, restoredVenueId: migration.fromVenueId }
     }
     const terminal = await tx.terminal.findUnique({ where: { id: terminalId }, select: { venueId: true } })
@@ -660,6 +667,8 @@ export async function migrateCancel(terminalId: string, actor: TerminalActor, sc
   })
   // Después del commit: antes, un cálculo concurrente de la ficha podría leer el diseño todavía sin borrar.
   invalidateCustomerDisplayCache(terminalId)
+  // Codex plan r3 #1: la foto de las cajas guardada todavía trae a la terminal en su sucursal y su caja de antes.
+  for (const v of sucursalesQueCambiaron) olvidarCajasAbiertas(v)
   if (migration?.createdVenuePaymentConfigId) {
     await logAction({
       staffId: actor.staffId ?? null,
@@ -747,6 +756,7 @@ export async function migrateDiscard(terminalId: string, actor: TerminalActor, s
     .map(migrationPayloadOf)
     .find(Boolean)
 
+  let sucursalesQueCambiaron: string[] = []
   const { discardedIds, now } = await prisma.$transaction(async tx => {
     // Serialize against authenticated app-boot registration. A plain re-read still leaves a race
     // between the read and the writes; this row lock keeps the proof stable until commit.
@@ -829,12 +839,16 @@ export async function migrateDiscard(terminalId: string, actor: TerminalActor, s
       if (revert.createdVenuePaymentConfigId) {
         await tx.venuePaymentConfig.deleteMany({ where: { id: revert.createdVenuePaymentConfigId } })
       }
+      // hz:de3ca3e4:D1 (salida A, S1): igual que al cancelar la migración, las DOS sucursales.
+      sucursalesQueCambiaron = [...new Set([terminal.venueId, revert.fromVenueId])].sort()
+      for (const sucursal of sucursalesQueCambiaron) await subirVersionDeCajas(tx, sucursal)
     }
 
     return { discardedIds, now }
   })
   // Después del commit: antes, un cálculo concurrente de la ficha podría leer el diseño todavía sin borrar.
   invalidateCustomerDisplayCache(terminalId)
+  for (const v of sucursalesQueCambiaron) olvidarCajasAbiertas(v) // Codex plan r3 #1
 
   const restoredVenueId = revert?.fromVenueId ?? terminal.venueId
 

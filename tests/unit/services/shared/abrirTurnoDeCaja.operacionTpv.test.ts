@@ -77,6 +77,9 @@ beforeEach(() => {
   m.cashDrawerSession.updateMany.mockResolvedValue({ count: 1 })
 })
 
+/** El resultado de la primera apertura sin su número: el reintento devuelve lo de entonces, sin numerarlo (Codex a-plan r4). */
+const deEntonces = ({ versionDeLaOperacion: _numero, ...resto }: { versionDeLaOperacion?: string } & Record<string, unknown>) => resto
+
 describe('TPV opening operation: durable correspondence', () => {
   it('ADOPTED + lost response + A closed/B open recovers A and its actual OPEN key, without new money', async () => {
     existingPair()
@@ -99,7 +102,10 @@ describe('TPV opening operation: durable correspondence', () => {
     })
     existingPair('B')
     const replay = await abrirTurnoDeCaja(params())
-    expect(replay).toMatchObject({ ...first, reintento: true })
+    expect(replay).toMatchObject({ ...deEntonces(first), reintento: true })
+    // hz:de3ca3e4:D1 (Codex a-plan r4): la primera trae el número de su operación; el reintento no (es de entonces).
+    expect(first.versionDeLaOperacion).toBe('1')
+    expect(replay).not.toHaveProperty('versionDeLaOperacion')
     expect(m.shift.create).not.toHaveBeenCalled()
     expect(m.shift.updateMany).not.toHaveBeenCalled()
     expect(m.cashDrawerSession.create).not.toHaveBeenCalled()
@@ -114,7 +120,7 @@ describe('TPV opening operation: durable correspondence', () => {
     expect(first).toMatchObject({ openingDisposition: 'OWN', shiftId: 'shift-own', cashDrawerSessionId: 'drawer-own', localId: OP })
     existingPair('B')
     const before = (logAction as jest.Mock).mock.calls.length
-    await expect(abrirTurnoDeCaja(params())).resolves.toMatchObject({ ...first, reintento: true })
+    await expect(abrirTurnoDeCaja(params())).resolves.toMatchObject({ ...deEntonces(first), reintento: true })
     expect(m.shift.create).toHaveBeenCalledTimes(1)
     expect(m.cashDrawerSession.create).toHaveBeenCalledTimes(1)
     expect((logAction as jest.Mock).mock.calls.length).toBe(before)
@@ -154,7 +160,10 @@ describe('TPV opening operation: durable correspondence', () => {
 
   it('changing the currently authenticated actor does not change the operation fingerprint', async () => {
     const first = await abrirTurnoDeCaja(params())
-    await expect(abrirTurnoDeCaja(params({ staffId: 'cm00000000000000000000005' }))).resolves.toMatchObject({ ...first, reintento: true })
+    await expect(abrirTurnoDeCaja(params({ staffId: 'cm00000000000000000000005' }))).resolves.toMatchObject({
+      ...deEntonces(first),
+      reintento: true,
+    })
   })
 
   it('rejects mismatched operation/open keys before creating a shift', async () => {

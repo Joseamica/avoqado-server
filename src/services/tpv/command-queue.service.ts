@@ -41,6 +41,8 @@ import { isProviderCompatibleWithBrand } from '../../lib/providerDeviceCompatibi
 import { getEffectivePaymentConfig } from '../organization-payment-config.service'
 import { borrarDisenoAlCambiarDeNegocio, invalidateCustomerDisplayCache } from '@/services/customer-display/customerDisplayVenueChange'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
+import { subirVersionDeCajas } from '@/services/shared/versionDeCajas'
+import { olvidarCajasAbiertas } from '@/services/shared/cajasAbiertasEnMemoria'
 import { logAction } from '../dashboard/activity-log.service'
 
 /** Estados en los que un comando todavía puede entregarse o pedir permiso para ejecutarse. */
@@ -640,6 +642,7 @@ export class TpvCommandQueueService {
       if (updated.count !== 1) return null
       const intent = (command.payload as { _migrationIntent?: QueueCommandInput['migrationIntent'] } | null)?._migrationIntent
       let terminalMudada = false
+      let sucursalesDeLaMudanza: string[] = []
       if (newStatus === 'EXECUTING' && intent) {
         if (!executionSessionId || command.commandType !== 'FACTORY_RESET') throw new BadRequestError('Permiso de migración requerido')
         const destination = await tx.venue.findUnique({ where: { id: intent.toVenueId }, select: { id: true, organizationId: true } })
@@ -688,6 +691,7 @@ export class TpvCommandQueueService {
         })
         if (moved.count !== 1) throw new ConflictError('La terminal cambió; cancela y vuelve a validar')
         terminalMudada = true
+        sucursalesDeLaMudanza = [command.venueId, intent.toVenueId]
         await tx.tpvCommandQueue.update({ where: { id: command.id }, data: { venueId: intent.toVenueId } })
         await tx.activityLog.create({
           data: {
@@ -714,13 +718,18 @@ export class TpvCommandQueueService {
         },
         tx,
       )
-      return { command, terminal, moved: terminalMudada }
+      // hz:de3ca3e4:D1 (salida A, S1): la terminal cambió de sucursal y de caja en ESTA transacción; el número de las cajas de las DOS
+      // sucursales sube como última escritura, en orden fijo para que dos mudanzas cruzadas no se esperen una a la otra.
+      for (const sucursal of [...new Set(sucursalesDeLaMudanza)].sort()) await subirVersionDeCajas(tx, sucursal)
+      return { command, terminal, moved: terminalMudada, sucursales: [...new Set(sucursalesDeLaMudanza)] }
     })
     for (const r of retiradosPorTraslado) this.registrarRetiroPorTraslado(r.command, r.venueActual, r.via)
     if (!transition) return false
     if ('replayed' in transition) return true
     // Después del commit: antes, un cálculo concurrente de la ficha podría leer el diseño todavía sin borrar.
     if (transition.moved) invalidateCustomerDisplayCache(transition.command.terminalId)
+    // Codex plan r3 #1: la foto de las cajas guardada todavía trae a la terminal en su sucursal y su caja de antes.
+    for (const v of transition.sucursales) olvidarCajasAbiertas(v)
     await this.broadcastStatusChange(transition.command, transition.command.status, newStatus, resultMessage)
     if (transition.terminal)
       broadcastTpvStatusUpdate(transition.terminal.id, transition.terminal.venueId, {

@@ -257,7 +257,7 @@ export async function runClaimedPaymentEffect(claim: PaymentEffectClaim, db: Pri
       // S3 (Codex plan r4 #3): termina sólo cuando consta la notificación de cada OWNER/ADMIN. Si no —una notificación que falló,
       // otra ejecución con la llave en vuelo—, vuelve a PENDIENTE SIN gastar intentos, como la espera de `TRANSACTION_COST`: un aviso
       // prometido nunca llega a DEAD_LETTER ni queda DONE sin notificación. Su dedupe por persona evita repetirlo.
-      const { enviarAvisoDeVentaSinRed } = await import('../mobile/avisoDeVentaSinRed')
+      const { cierreDeLaVentaApartada, enviarAvisoDeVentaSinRed } = await import('../mobile/avisoDeVentaSinRed')
       const datos = external.payload as {
         externalId: string
         montoCents?: number
@@ -275,6 +275,8 @@ export async function runClaimedPaymentEffect(claim: PaymentEffectClaim, db: Pri
           // Redondeo de efectivo: el efectivo retenido y su ajuste (ausentes en avisos de antes: el texto queda como siempre).
           cashRoundingCents: datos.cashRoundingCents,
           cashRetainedCents: datos.cashRetainedCents,
+          // hz:de3ca3e4:D1 (Codex a-plan r4 #5): lo que consta cerrado AHORA, no el motivo con que se apartó.
+          cierre: await cierreDeLaVentaApartada(external.venueId, external.paymentId),
         })
       } catch (error) {
         const motivo = codigoDelErrorDelAviso(error)

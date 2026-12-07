@@ -15,7 +15,7 @@ import {
   type PagoParaElCajon,
   SQL_REEMBOLSO_QUE_APARTA,
 } from '../services/shared/cashDrawerPosting'
-import { cajaDeLaVentaDe } from '../services/shared/paymentShiftClaim'
+import { cajaDeLaVentaCerradaDe, cajaDeLaVentaDe, esVentaDeCajaCerrada, esVentaDeTurnoCerrado } from '../services/shared/paymentShiftClaim'
 import { cajaDelPago } from '../services/shared/cajaDelAparato'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../services/shared/tenderSemantics'
 import prisma from '../utils/prismaClient'
@@ -70,6 +70,11 @@ export interface UnpostedCashPayment {
   shiftId?: string | null
   /** S3: la caja que el POS capturó al cobrar sin red (marca `cajaDeLaVenta` de `Payment.posRawData`, la escribe el servidor). */
   cajaDeLaVenta?: string | null
+  /**
+   * hz:de3ca3e4:D1 (#3): venta APARTADA (turno o caja ya cerrados) cuya caja capturada la cerró el sistema SIN conteo. Sólo va a ESA
+   * caja y sólo si sigue sin conteo bajo su candado; nunca a otra por la hora.
+   */
+  apartada?: boolean
   status: string
   type: string | null
   method: string
@@ -142,7 +147,13 @@ export type DrawerChoice =
   | { kind: 'OUTSIDE' }
   | { kind: 'AMBIGUOUS'; candidates: string[] }
 
-export function elegirCajaParaReponer(p: Pick<UnpostedCashPayment, 'shiftId' | 'cajaDeLaVenta'>, windows: SessionWindow[]): DrawerChoice {
+export function elegirCajaParaReponer(
+  p: Pick<UnpostedCashPayment, 'shiftId' | 'cajaDeLaVenta' | 'apartada'>,
+  windows: SessionWindow[],
+): DrawerChoice {
+  // hz:de3ca3e4:D1 (#3): la venta apartada sólo a SU caja y siempre por el camino estricto (abierta, o cerrada sin conteo bajo su candado):
+  // dentro de su ventana una caja CONTADA también la cubre, y ahí no se toca un corte firmado.
+  if (p.apartada) return p.cajaDeLaVenta ? { kind: 'SESSION', id: p.cajaDeLaVenta, fueraDeSuVentana: true } : { kind: 'OUTSIDE' }
   // 🔴 S3 (Codex r6 código #1): la caja que el POS capturó al cobrar manda sobre la hora. Si la cerró el sistema antes de que la venta
   // subiera, su ventana ya no cubre el cobro y la única que lo cubre es la que se abrió después: ahí no va. Dentro de su ventana, como
   // cualquier reposición; fuera, sólo si nadie la contó (el posting lo comprueba bajo el candado de la caja).
@@ -259,9 +270,18 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
       -- 🔴 «Cobrar sin red» (D4): una venta tardía de un turno ya cerrado (marca de marcaDeVentaDeTurnoCerrado,
       -- paymentShiftClaim.ts) ya la contó el cajón de SU turno. Se trata como fuera de cajón —aquí, igual que las que
       -- ninguna caja cubre: fuera del lote— y nunca se adopta en la caja abierta que la ve llegar (faltante falso al cerrar).
-      AND p."posRawData" ->> 'ventaDeTurnoCerrado' IS NULL
       -- S3: la venta de una caja cerrada SIN turno ligado (marca de marcaDeCajaDeLaVentaCerrada) tiene el mismo trato.
-      AND p."posRawData" ->> 'cajaDeLaVentaCerrada' IS NULL
+      -- hz:de3ca3e4:D1 (#3): salvo que su caja capturada la haya cerrado el SISTEMA sin conteo: el billete está ahí y nadie firmó un
+      -- corte. Va sólo a ESA caja; el posting lo comprueba otra vez bajo su candado (una contada después se rechaza).
+      AND (
+        (p."posRawData" ->> 'ventaDeTurnoCerrado' IS NULL AND p."posRawData" ->> 'cajaDeLaVentaCerrada' IS NULL)
+        OR EXISTS (
+          SELECT 1 FROM "CashDrawerSession" a
+          WHERE a."venueId" = p."venueId"
+            AND a.id = COALESCE(p."posRawData" ->> 'cajaDeLaVenta', p."posRawData" ->> 'cajaDeLaVentaCerrada')
+            AND a.status = 'CLOSED' AND a."actualAmount" IS NULL AND a."closedByStaffId" IS NULL
+        )
+      )
       AND (
         EXISTS (
           SELECT 1 FROM "CashDrawerSession" s
@@ -355,11 +375,16 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
   // El anti-join ya se hizo en SQL: aquí no queda nada que filtrar, y se ahorra la consulta
   // extra que antes traía los `localId` de las 200 filas para descartarlas en memoria.
   const choices = new Map(candidatos.map(c => [c.id, c]))
-  return rows.map(({ posRawData, ...row }) => ({
-    ...row,
-    ...choices.get(row.id),
-    cajaDeLaVenta: cajaDeLaVentaDe(posRawData),
-  })) as UnpostedCashPayment[]
+  return rows.map(({ posRawData, ...row }) => {
+    const apartada = esVentaDeTurnoCerrado(posRawData) || esVentaDeCajaCerrada(posRawData)
+    return {
+      ...row,
+      ...choices.get(row.id),
+      // #3: una apartada de antes de este cambio sólo trae la marca de su caja cerrada.
+      cajaDeLaVenta: cajaDeLaVentaDe(posRawData) ?? (apartada ? cajaDeLaVentaCerradaDe(posRawData) : null),
+      ...(apartada ? { apartada: true } : {}),
+    }
+  }) as UnpostedCashPayment[]
 }
 
 async function findUnpostedCashRefundsDb(since: Date, until: Date, limit: number): Promise<UnpostedCashPayment[]> {

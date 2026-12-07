@@ -1311,10 +1311,99 @@ export async function efectivoAntesDeAbrir(
  * escrito por el perdedor.
  */
 export async function adoptarAntesDeFirmar(tx: Prisma.TransactionClient, venueId: string, sessionId: string): Promise<number> {
-  const [sesion] = await tx.$queryRaw<Array<{ id: string; cashRegisterId: string | null; openedAt: Date }>>`
-    SELECT id, "cashRegisterId", "openedAt" FROM "CashDrawerSession"
+  const [sesion] = await tx.$queryRaw<Array<{ id: string; cashRegisterId: string | null; openedAt: Date; createdAt: Date }>>`
+    SELECT id, "cashRegisterId", "openedAt", "createdAt" FROM "CashDrawerSession"
     WHERE id = ${sessionId} AND "venueId" = ${venueId} AND status = 'OPEN'
     FOR UPDATE`
   if (!sesion) return 0
-  return adoptarLoDeAntesDeAbrir(tx, { id: sesion.id, venueId, cashRegisterId: sesion.cashRegisterId, openedAt: sesion.openedAt })
+  const deAntes = await adoptarLoDeAntesDeAbrir(tx, {
+    id: sesion.id,
+    venueId,
+    cashRegisterId: sesion.cashRegisterId,
+    openedAt: sesion.openedAt,
+  })
+  return deAntes + (await adoptarLoGuardadoParaLaGaveta(tx, venueId, sesion))
+}
+
+/**
+ * hz:de3ca3e4:D1 (Codex a-plan r5 #1): el cobro ya guardado PARA esta gaveta (marca `cajaDeLaVenta`, por su id o por la llave de su
+ * apertura) cuyo movimiento todavía no se anotó (el proceso lo anota justo después de guardar, o murió). Bajo el candado de quien
+ * cierra, entra ANTES de firmar: así «Debe haber» ya lo trae, y el barrido no cambia después un corte firmado. Idempotente por la llave
+ * del movimiento (el que lo anota después choca con el índice único). Lo apartado (turno o caja cerrados) no entra.
+ * ponytail: un lote de 200 por cierre; el resto lo repone el barrido, como hoy.
+ */
+async function adoptarLoGuardadoParaLaGaveta(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  sesion: { id: string; openedAt: Date; createdAt: Date },
+): Promise<number> {
+  // Codex a-codigo-r1 #1: también el cobro con efectivo por cuenta de un tercero (Rappi 2b), con sus DOS filas, como las escribe el cobro.
+  const filas = await tx.$queryRaw<Array<FilaAntesDeAbrir & { thirdPartyCashAmount: Prisma.Decimal | null; orderNumber: string | null }>>`
+    SELECT p.id, p."orderId", p.amount, p."tipAmount", p."cashRoundingAmount", p."horaDelCobro", p."processedById",
+           p.method, p."fundsFlow", p."tenderTypeId", p."tenderCountsAsCash", p."thirdPartyCashAmount", o."orderNumber"
+    FROM "Payment" p
+    LEFT JOIN "Order" o ON o.id = p."orderId" AND o."venueId" = p."venueId"
+    WHERE p."venueId" = ${venueId}
+      -- El cobro nace después de su gaveta: acota la lectura al índice (venueId, createdAt).
+      AND p."createdAt" >= ${utcTs(sesion.createdAt)}
+      AND p."posRawData" ->> 'cajaDeLaVenta' = ${sesion.id}
+      AND p.status = 'COMPLETED'
+      AND p.type NOT IN ('REFUND', 'TEST')
+      AND p."originSystem" = 'AVOQADO'
+      AND ${SQL_ES_EFECTIVO('p')}
+      AND p."posRawData" ->> 'ventaDeTurnoCerrado' IS NULL
+      AND p."posRawData" ->> 'cajaDeLaVentaCerrada' IS NULL
+      -- El cobro escribe sus dos filas en UNA transacción: con cualquiera de las dos, ya se anotó.
+      AND NOT EXISTS (
+        SELECT 1 FROM "CashDrawerEvent" e
+        WHERE e."venueId" = p."venueId"
+          AND e."localId" IN (${SERVER_CASH_SALE_LOCAL_ID_PREFIX} || p.id, ${SERVER_THIRD_PARTY_LOCAL_ID_PREFIX} || p.id)
+      )
+    ORDER BY p."createdAt" ASC, p.id ASC
+    LIMIT ${LOTE_ANTES_DE_ABRIR}
+  `
+  const efectivo = filas.filter(f => paymentCountsAsDrawerCash(f))
+  if (efectivo.length === 0) return 0
+  const tz = await zonaDe(tx, venueId)
+  const data: Prisma.CashDrawerEventCreateManyInput[] = []
+  for (const f of efectivo) {
+    const { total, ajuste } = totalDeLaVenta(f)
+    const terceros = new Decimal(String(f.thirdPartyCashAmount ?? 0))
+    if (total.lessThanOrEqualTo(0) && !terceros.greaterThan(0)) continue
+    const staffId = f.processedById || 'SYSTEM'
+    const staffName = await resolveStaffName(f.processedById, tx)
+    if (terceros.greaterThan(0)) {
+      data.push({
+        sessionId: sesion.id,
+        venueId,
+        type: 'PAY_IN',
+        amount: terceros,
+        staffId,
+        staffName,
+        orderId: f.orderId,
+        note: notaDeCobroPorCuentaDeRappi(f.orderNumber),
+        localId: cashThirdPartyDrawerLocalId(f.id),
+      })
+    }
+    if (total.greaterThan(0)) {
+      data.push({
+        sessionId: sesion.id,
+        venueId,
+        type: 'CASH_SALE',
+        amount: total,
+        cashRoundingAmount: ajuste,
+        staffId,
+        staffName,
+        orderId: f.orderId,
+        // Lo cobrado antes de abrir lleva su nota, como en la regla 2 (contrato con el POS).
+        note: f.horaDelCobro && f.horaDelCobro < sesion.openedAt ? notaAntesDeAbrir(f.horaDelCobro, tz) : null,
+        localId: cashSaleDrawerLocalId(f.id),
+      })
+    }
+  }
+  if (data.length === 0) return 0
+  const { count } = await tx.cashDrawerEvent.createMany({ data, skipDuplicates: true })
+  if (count > 0)
+    logger.info('💵 [CASH-DRAWER] Cobro ya guardado para la caja anotado antes de firmar', { venueId, sessionId: sesion.id, count })
+  return count
 }

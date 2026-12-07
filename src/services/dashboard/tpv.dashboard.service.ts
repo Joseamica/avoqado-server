@@ -11,6 +11,8 @@ import { ACTIVATABLE_TERMINAL_TYPES, type DeviceManagementDto, toDeviceManagemen
 import emailService from '../email.service'
 import { logAction } from './activity-log.service'
 import { cajaPorDefectoDelNegocio } from '../shared/cajaPorDefecto'
+import { subirVersionDeCajas } from '../shared/versionDeCajas'
+import { olvidarCajasAbiertas } from '../shared/cajasAbiertasEnMemoria'
 import { extrasDeLaFicha, type ExtrasDeLaFicha } from './tpvDetailExtras'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { configSinLlaveReservada, sinLlaveReservada } from '@/lib/llaveReservadaSdkPropio'
@@ -374,14 +376,23 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
 
   // 4. Actualizar la terminal, acotada a su negocio: si se mudó entre la lectura y la escritura, no se escribe.
   let updatedTerminal: Terminal
+  // hz:de3ca3e4:D1 (salida A, S1; Codex plan r2 #1): si el cambio de tipo le cambió la caja, el número de las cajas de la sucursal
+  // sube en la MISMA transacción, como última escritura.
+  const cambiaLaCaja = 'cashRegisterId' in data || 'sinCaja' in data
   try {
-    updatedTerminal = await prisma.terminal.update({
-      where: {
-        id: tpvId,
-        venueId,
-      },
-      data,
-    })
+    updatedTerminal = cambiaLaCaja
+      ? await prisma.$transaction(async tx => {
+          const t = await tx.terminal.update({ where: { id: tpvId, venueId }, data })
+          await subirVersionDeCajas(tx, venueId)
+          return t
+        })
+      : await prisma.terminal.update({
+          where: {
+            id: tpvId,
+            venueId,
+          },
+          data,
+        })
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
       throw new NotFoundError(`Terminal con ID ${tpvId} no encontrada en el venue ${venueId}.`)
@@ -391,6 +402,8 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
     }
     throw error
   }
+  // Codex plan r3 #1: después del commit, la foto de las cajas guardada todavía trae al aparato en su caja de antes.
+  if (cambiaLaCaja) olvidarCajasAbiertas(venueId)
 
   logAction({
     venueId,

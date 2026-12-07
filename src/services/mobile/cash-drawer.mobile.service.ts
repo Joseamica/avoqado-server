@@ -7,6 +7,7 @@
 
 import { horaDelMovimientoDeLaCola } from '@/services/shared/horaRealSinRed'
 import prisma from '../../utils/prismaClient'
+import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError, InternalServerError, NotFoundError } from '../../errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
@@ -23,7 +24,8 @@ import {
 import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from '../shared/cajaDelAparato'
 import { isAutoClosedSession } from '../shared/cashDrawerAutoClose'
 import { asegurarLaLiga } from '../shared/parejaDeCierre'
-import { olvidarCajasAbiertas } from '../shared/cajasAbiertasEnMemoria'
+import { fotoDeLaCaja, leerFotoEn, olvidarCajasAbiertas, type CajaDelSondeo } from '../shared/cajasAbiertasEnMemoria'
+import { subirVersionDeCajas } from '../shared/versionDeCajas'
 import {
   adoptarAntesDeFirmar,
   cashRefundDrawerLocalId,
@@ -81,22 +83,24 @@ export function normalizeLocalId(raw: unknown, campo = 'localId'): string | null
  * Get the current open cash drawer session for a venue, including all events.
  * Varias cajas (Task 5): la gaveta de la caja del aparato que pregunta («Ninguna» no tiene), o la de `caja` si se pide una.
  */
-export async function getCurrentSession(venueId: string, incluirEsperado = false, caja?: Caja) {
-  const deQuien = caja ?? (await cajaDeLaPeticion(prisma, venueId))
+type LectorDeLaCaja = Pick<Prisma.TransactionClient, 'cashDrawerSession' | 'cashRegister' | 'terminal' | 'payment' | 'venue' | '$queryRaw'>
+
+export async function getCurrentSession(venueId: string, incluirEsperado = false, caja?: Caja, db: LectorDeLaCaja = prisma) {
+  const deQuien = caja ?? (await cajaDeLaPeticion(db, venueId))
   if (deQuien.tipo === 'NINGUNA') return null
-  const session = await prisma.cashDrawerSession.findFirst({
+  const session = await db.cashDrawerSession.findFirst({
     where: sesionAbiertaWhere(venueId, deQuien),
     include: { events: { orderBy: { createdAt: 'desc' } } },
   })
   if (!session) return null
-  return formatSession(session, incluirEsperado, await llavesDeLosCobros(venueId, session.events))
+  return formatSession(session, incluirEsperado, await llavesDeLosCobros(venueId, session.events, db))
 }
 
 /** La caja de `?caja=`: `PRINCIPAL` o el id de una caja de ESTE negocio (archivada incluida: es una lectura). Otra cosa → 404. */
-async function cajaPedida(venueId: string, pedida: string): Promise<Caja> {
+async function cajaPedida(venueId: string, pedida: string, db: LectorDeLaCaja = prisma): Promise<Caja> {
   if (pedida === 'PRINCIPAL') return { tipo: 'PRINCIPAL' }
   const caja = /^c[a-z0-9]{24}$/.test(pedida)
-    ? await prisma.cashRegister.findFirst({ where: { id: pedida, venueId }, select: { id: true } })
+    ? await db.cashRegister.findFirst({ where: { id: pedida, venueId }, select: { id: true } })
     : null
   if (!caja) throw new NotFoundError('Esa caja no existe en este negocio', 'CAJA_NO_EXISTE')
   return { tipo: 'EXTRA', id: caja.id }
@@ -109,26 +113,65 @@ async function cajaPedida(venueId: string, pedida: string): Promise<Caja> {
  * principal), como hoy.
  */
 export async function getCajaActual(venueId: string, incluirEsperado = false, pedida?: string) {
-  const caja = pedida ? await cajaPedida(venueId, pedida) : await cajaDeLaPeticion(prisma, venueId)
+  // hz:de3ca3e4:D1 (salida A, S3; Codex plan r2 #3): `sesion` y `fotoDeLaCaja` salen de la MISMA transacción `REPEATABLE READ`, así
+  // que nunca dicen cosas distintas (una foto «de después» con una sesión «de antes» dejaba «Abrir caja» con la caja ya abierta).
+  try {
+    return await prisma.$transaction(tx => armarCajaActual(tx, venueId, incluirEsperado, pedida, true), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+      timeout: 15_000,
+    })
+  } catch (error) {
+    if (error instanceof NotFoundError) throw error
+    // Codex a-codigo-r1 #5: la foto es nueva; si algo de ella falla, la caja sale como antes, sin foto (el POS espera la siguiente).
+    logger.warn('[caja] /current sin foto: falló la lectura en una sola transacción', {
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return armarCajaActual(prisma, venueId, incluirEsperado, pedida, false)
+  }
+}
+
+async function armarCajaActual(
+  db: LectorDeLaCaja,
+  venueId: string,
+  incluirEsperado: boolean,
+  pedida: string | undefined,
+  conFoto: boolean,
+) {
+  const caja = pedida ? await cajaPedida(venueId, pedida, db) : await cajaDeLaPeticion(db, venueId)
+  const foto = conFoto ? await leerFotoEn(db, venueId) : null
+  let fotoDeLaCajaPedida: CajaDelSondeo | null = null
+  try {
+    fotoDeLaCajaPedida = foto ? fotoDeLaCaja(caja, foto) : null
+  } catch {
+    fotoDeLaCajaPedida = null // la caja no viene en la foto (archivada fuera del tope): sin foto, el POS espera la siguiente
+  }
   if (caja.tipo === 'NINGUNA') {
-    return { sesion: null, caja: { id: null, nombre: 'Ninguna', ninguna: true }, efectivoAntesDeAbrir: null, ultimaCerradaId: null }
+    return {
+      sesion: null,
+      caja: { id: null, nombre: 'Ninguna', ninguna: true },
+      efectivoAntesDeAbrir: null,
+      ultimaCerradaId: null,
+      fotoDeLaCaja: fotoDeLaCajaPedida,
+    }
   }
   const cashRegisterId = cajaKey(caja)
   const [sesion, registro, ultimaCerrada, antes] = await Promise.all([
-    getCurrentSession(venueId, incluirEsperado, caja),
-    cashRegisterId ? prisma.cashRegister.findFirst({ where: { id: cashRegisterId, venueId }, select: { name: true } }) : null,
-    prisma.cashDrawerSession.findFirst({
+    getCurrentSession(venueId, incluirEsperado, caja, db),
+    cashRegisterId ? db.cashRegister.findFirst({ where: { id: cashRegisterId, venueId }, select: { name: true } }) : null,
+    db.cashDrawerSession.findFirst({
       where: { venueId, cashRegisterId, status: 'CLOSED' },
       orderBy: [{ closedAt: 'desc' }, { id: 'desc' }],
       select: { id: true },
     }),
-    efectivoAntesDeAbrir(prisma, { venueId, caja }),
+    efectivoAntesDeAbrir(db, { venueId, caja }),
   ])
   return {
     sesion,
     caja: { id: cashRegisterId, nombre: registro?.name ?? 'Caja principal', ninguna: false },
     efectivoAntesDeAbrir: antes ? { cents: antes.cents, desde: antes.desde.toISOString() } : null,
     ultimaCerradaId: ultimaCerrada?.id ?? null,
+    fotoDeLaCaja: fotoDeLaCajaPedida,
   }
 }
 
@@ -276,10 +319,16 @@ export async function openSession(params: OpenSessionParams, incluirEsperado = f
   // Se relee con los eventos porque el POS calcula su esperado EN EL APARATO a partir de ellos: sin
   // el evento OPEN, una caja recién abierta se leería con $0 de fondo. `formatSession` es la MISMA
   // función de `current` y de `close`, así que la forma no puede divergir entre endpoints.
-  const session = await prisma.cashDrawerSession.findUnique({
-    where: { id: apertura.cashDrawerSessionId },
-    include: { events: { orderBy: { createdAt: 'desc' } } },
-  })
+  // hz:de3ca3e4:D1 (Codex a-plan r5 #2): la apertura ya se guardó; un corte de conexión al releer se reintenta (es una lectura) en vez de
+  // un 500. Si aun así falla, el POS reintenta con la misma llave y recibe la misma caja: no se pierde nada, sólo tarda.
+  const session = await retry(
+    () =>
+      prisma.cashDrawerSession.findUnique({
+        where: { id: apertura.cashDrawerSessionId },
+        include: { events: { orderBy: { createdAt: 'desc' } } },
+      }),
+    { retries: 2, initialDelay: 300, shouldRetry: shouldRetryDbConnectionError, context: 'cash-drawer.open.releer' },
+  )
   if (!session) {
     // Imposible salvo que alguien borre la sesión entre la transacción y esta lectura.
     throw new InternalServerError('La caja se abrió pero no se pudo releer')
@@ -297,8 +346,18 @@ export async function openSession(params: OpenSessionParams, incluirEsperado = f
   // llave de ESA apertura y sabe que no es la suya aunque coincidan modelo, cuenta y fondo (era el
   // residuo declarado en `esMiPropiaCaja` de las dos apps). `null` = caja sin llave (app o server viejos).
   const aperturaGuardada = session.events.find((e: { type: string }) => e.type === 'OPEN')
+  // hz:de3ca3e4:D1 (Codex a-plan r4 #2): la apertura YA se guardó, como en el cierre: si falla leer las llaves de los cobros, la caja
+  // sale sin ellas en vez de un 500 que dejaría al POS creyendo que no abrió (y a sus cobros esperando en la cola).
+  const llaves = await llavesDeLosCobros(venueId, session.events).catch(error => {
+    logger.warn('💵 [CASH-DRAWER] La caja se abrió pero no se pudieron leer las llaves de los cobros; sale sin ellas', {
+      venueId,
+      sessionId: session.id,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return new Map<string, string | null>()
+  })
   return {
-    ...formatSession(session, incluirEsperado, await llavesDeLosCobros(venueId, session.events)),
+    ...formatSession(session, incluirEsperado, llaves),
     shiftId: apertura.shiftId,
     cajaCreada: apertura.cajaCreada,
     shiftCreado: apertura.shiftCreado,
@@ -306,6 +365,7 @@ export async function openSession(params: OpenSessionParams, incluirEsperado = f
     reintento: apertura.reintento === true,
     // Aditivo (varias cajas): `true` = esta apertura se ligó a la que ya estaba abierta en su caja (o es su reintento).
     ligada: apertura.ligada === true,
+    versionDeLaOperacion: apertura.versionDeLaOperacion ?? null,
   }
 }
 
@@ -832,6 +892,7 @@ async function terminarElTurnoDeEsteCierre(
  */
 const SELECT_CAJA_DEL_CIERRE = {
   id: true,
+  cashRegisterId: true,
   status: true,
   closedAt: true,
   actualAmount: true,
@@ -853,7 +914,8 @@ export async function cierrePropioYaGuardado(venueId: string, sessionId: string,
 export async function confirmarReintentoDelCierre(venueId: string, caja: CajaDelCierre) {
   await terminarElTurnoDeEsteCierre(venueId, caja)
   const closedAt = caja.closedAt ? caja.closedAt.toISOString() : null
-  return { sessionId: caja.id, status: 'CLOSED' as const, closedAt, reintento: true as const }
+  // `cashRegisterId` (aditivo, S3): de qué caja es, para la foto de hoy que viaja al lado.
+  return { sessionId: caja.id, cashRegisterId: caja.cashRegisterId, status: 'CLOSED' as const, closedAt, reintento: true as const }
 }
 
 /** Los dos pasos juntos (la prueba contra Postgres): el reintento si la llave cerró esta caja, `null` si no. */
@@ -867,6 +929,7 @@ async function cierreYaHecho(venueId: string, sessionId: string, localId: string
     where: { id: sessionId, venueId },
     select: {
       id: true,
+      cashRegisterId: true,
       status: true,
       closedAt: true,
       actualAmount: true,
@@ -885,10 +948,12 @@ async function cierreYaHecho(venueId: string, sessionId: string, localId: string
   const evento = await prisma.cashDrawerEvent.findFirst({ where: { venueId, localId }, select: { sessionId: true, type: true } })
   if (evento?.type === 'CLOSE' && evento.sessionId === caja.id) {
     await terminarElTurnoDeEsteCierre(venueId, caja)
-    return { sessionId: caja.id, status: 'CLOSED' as const, closedAt, reintento: true as const }
+    return { sessionId: caja.id, cashRegisterId: caja.cashRegisterId, status: 'CLOSED' as const, closedAt, reintento: true as const }
   }
   throw new ConflictError('Esta caja ya se cerró en otro aparato o desde el panel', 'CAJA_YA_CERRADA', {
     corte: { sessionId: caja.id, closedAt, cierreAutomatico: isAutoClosedSession(caja) },
+    // S3: de qué caja es (fuera de `corte`, que el POS ya lee con su forma de siempre), para la foto de hoy.
+    cashRegisterId: caja.cashRegisterId,
   })
 }
 
@@ -1061,12 +1126,14 @@ export async function closeSession(params: CloseSessionParams) {
           }
           throw error
         })
+      // hz:de3ca3e4:D1 (salida A, S1): la gaveta se cerró en ESTA transacción; el número de las cajas sube como última escritura.
+      const version = await subirVersionDeCajas(tx, venueId)
       const closed = await tx.cashDrawerSession.findUnique({
         where: { id: session.id },
         include: { events: { orderBy: { createdAt: 'desc' } } },
       })
       if (!closed) throw new NotFoundError('No hay una caja abierta')
-      return { closedSession: closed, expectedAmount: expected, overShort: diff }
+      return { closedSession: closed, expectedAmount: expected, overShort: diff, versionDeLaOperacion: version.toString() }
     })
     .catch((error: unknown) => {
       // Con llave, el choque del único en `(venueId, localId)` ya deshizo la tx (la caja sigue como estaba): se relee FUERA de ella.
@@ -1078,7 +1145,7 @@ export async function closeSession(params: CloseSessionParams) {
     if (!conLlave) throw new NotFoundError('No hay una caja abierta')
     return cierreYaHecho(venueId, conLlave.sessionId, conLlave.localId)
   }
-  const { closedSession, expectedAmount, overShort } = cierre
+  const { closedSession, expectedAmount, overShort, versionDeLaOperacion } = cierre
 
   logAction({
     staffId,
@@ -1146,7 +1213,7 @@ export async function closeSession(params: CloseSessionParams) {
     return new Map<string, string | null>()
   })
   // `shiftId` es ADITIVO: el turno que este cierre cerró, o `null` si no había ninguno abierto.
-  return { ...formatSession(closedSession, false, llaves), shiftId }
+  return { ...formatSession(closedSession, false, llaves), shiftId, versionDeLaOperacion }
 }
 
 // ============================================================================
@@ -2170,6 +2237,7 @@ function formatEvent(event: any, llaves?: Map<string, string | null>) {
 async function llavesDeLosCobros(
   venueId: string,
   events: Array<{ type: string; localId?: string | null }>,
+  db: Pick<Prisma.TransactionClient, 'payment'> = prisma,
 ): Promise<Map<string, string | null>> {
   const ventaDelPago = new Map<string, string>() // paymentId → localId
   for (const event of events) {
@@ -2177,7 +2245,7 @@ async function llavesDeLosCobros(
     if (paymentId) ventaDelPago.set(paymentId, event.localId as string)
   }
   if (ventaDelPago.size === 0) return new Map()
-  const pagos = await prisma.payment.findMany({
+  const pagos = await db.payment.findMany({
     where: { venueId, id: { in: [...ventaDelPago.keys()] } },
     select: { id: true, idempotencyKey: true },
     take: ventaDelPago.size,

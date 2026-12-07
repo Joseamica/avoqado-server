@@ -16,8 +16,15 @@ import {
 import { NO_PROMOTIONS_FINGERPRINT, peekCarouselFingerprint, readCarouselCached } from './promotionCarousel.service'
 import { planFingerprintPart, peekVenuePlanSnapshot, readVenuePlanSnapshot, type VenuePlanSnapshot } from './venuePlanSnapshot'
 import { readVenueSignatures, type VenueSignatures } from './venueSignatures'
-import { NOMBRE_DE_LA_PRINCIPAL, NOMBRE_DE_NINGUNA, cajaParaLaApp, type Caja } from '../shared/cajaDelAparato'
-import { cajasDeLaSucursal, peekCajasDeLaSucursal, type CajasDeLaSucursal } from '../shared/cajasAbiertasEnMemoria'
+import { cajaParaLaApp, type Caja } from '../shared/cajaDelAparato'
+import {
+  cajasDeLaSucursal,
+  fotoDelAparato,
+  olvidarCajasAbiertas,
+  peekCajasDeLaSucursal,
+  type CajaDelSondeo,
+  type CajasDeLaSucursal,
+} from '../shared/cajasAbiertasEnMemoria'
 
 /**
  * Las tres huellas del sobre del poll (spec §5.7.2, §5.7.4). Cada una en su propio aislamiento: si una falla, tarda o
@@ -203,29 +210,8 @@ export interface PollFingerprints {
   cajaDelAparato?: string
 }
 
-/** `cajaDelAparato` del sondeo: la caja del aparato y su gaveta abierta, si la hay. */
-export interface CajaDelSondeo {
-  id: string | null
-  nombre: string
-  ninguna: boolean
-  abierta: { sesionId: string; abiertaPor: string; abiertaA: string } | null
-}
-
-/** Arma lo que el sondeo cuenta de la caja. Lanza si la caja de la ficha no aparece en la sucursal: la huella se omite. */
-export function cajaDelSondeo(caja: Caja, cajas: CajasDeLaSucursal | null): CajaDelSondeo {
-  if (caja.tipo === 'NINGUNA') return { id: null, nombre: NOMBRE_DE_NINGUNA, ninguna: true, abierta: null }
-  if (!cajas) throw new Error('Faltan las cajas de la sucursal')
-  const llave = caja.tipo === 'EXTRA' ? caja.id : 'PRINCIPAL'
-  const nombre = caja.tipo === 'EXTRA' ? cajas.nombres.get(caja.id) : NOMBRE_DE_LA_PRINCIPAL
-  if (nombre === undefined) throw new Error('La caja del aparato no es de esta sucursal')
-  const s = cajas.abiertas.get(llave)
-  return {
-    id: caja.tipo === 'EXTRA' ? caja.id : null,
-    nombre,
-    ninguna: false,
-    abierta: s ? { sesionId: s.sesionId, abiertaPor: s.abiertaPor, abiertaA: s.abiertaA.toISOString() } : null,
-  }
-}
+// S2/S3: la caja de la foto vive junto a la foto (la usan también abrir, cerrar y /current); aquí se re-exporta.
+export { fotoDeLaCaja, fotoDelAparato, type CajaDelSondeo } from '../shared/cajasAbiertasEnMemoria'
 
 export interface PollDeps {
   limiter: PollWorkLimiter
@@ -243,6 +229,7 @@ export interface PollDeps {
   /** Varias cajas: opcionales (sin ellas, las reales) para no tocar a quien ya arma sus dependencias. */
   peekCajas?: (venueId: string) => CajasDeLaSucursal | undefined
   leerCajas?: (venueId: string, limiter: PollWorkLimiter) => Promise<CajasDeLaSucursal>
+  olvidarCajas?: (venueId: string) => void
 }
 
 /** Exportadas para las integraciones: `{ ...POLL_DEPS_REALES, plazoMs: 30_000 }` evita que la carga de la máquina omita una huella. */
@@ -261,6 +248,7 @@ export const POLL_DEPS_REALES: PollDeps = {
   leerPinDeSesion: (venueId, staffId, limiter) => leerPinDeSesion(venueId, staffId, { limiter }),
   peekCajas: peekCajasDeLaSucursal,
   leerCajas: (venueId, limiter) => cajasDeLaSucursal(venueId, { limiter }),
+  olvidarCajas: olvidarCajasAbiertas,
 }
 
 type Fuente = keyof PollFingerprints
@@ -322,22 +310,28 @@ export async function collectPollFingerprints(
     }
   }
 
-  // Varias cajas: con la caja sabida (o «Ninguna», que no lee nada) sale ya; si no, se lee con su lugar del tope.
+  // Varias cajas (sólo una app que las entiende; de la fila sólo cuenta su versión de app): la caja del aparato, su gaveta y el número
+  // salen de UNA foto (S2), también «Ninguna» (por el número). Con la foto guardada y el aparato en ella, sale ya; si no, se lee con su
+  // lugar del tope. Una foto guardada sin el aparato (alta o mudanza reciente) se olvida y se lee otra vez.
+  const olvidarCajas = deps.olvidarCajas ?? olvidarCajasAbiertas
   let valorDeLaCaja: CajaDelSondeo | undefined
-  const tareaDeLaCaja = (cajas: CajasDeLaSucursal | null): string => {
-    valorDeLaCaja = cajaDelSondeo(caja as Caja, cajas)
+  const tareaDeLaCaja = (cajas: CajasDeLaSucursal): string => {
+    valorDeLaCaja = fotoDelAparato(terminal.id, cajas)
     return fingerprintOf(valorDeLaCaja)
   }
   let cajasPorLeer = false
   if (caja) {
-    const guardadas = caja.tipo === 'NINGUNA' ? null : (deps.peekCajas ?? peekCajasDeLaSucursal)(venueId)
-    if (caja.tipo === 'NINGUNA' || guardadas) {
+    const guardadas = (deps.peekCajas ?? peekCajasDeLaSucursal)(venueId)
+    if (guardadas?.terminales.has(terminal.id)) {
       try {
-        huellas.cajaDelAparato = tareaDeLaCaja(guardadas ?? null)
+        huellas.cajaDelAparato = tareaDeLaCaja(guardadas)
       } catch {
         // la caja de la ficha no es de esta sucursal: la huella se omite
       }
-    } else cajasPorLeer = true
+    } else {
+      if (guardadas) olvidarCajas(venueId)
+      cajasPorLeer = true
+    }
   }
 
   // 2. Lo que falta, arrancado a la vez. Cada lectura aplica el tope por dentro y sólo si de verdad consulta: la ficha y
@@ -352,7 +346,15 @@ export async function collectPollFingerprints(
   }
   if (cajasPorLeer) {
     const leerCajas = deps.leerCajas ?? ((v: string, limiter: PollWorkLimiter) => cajasDeLaSucursal(v, { limiter }))
-    tareas.cajaDelAparato = llamar(() => leerCajas(venueId, deps.limiter)).then(tareaDeLaCaja)
+    tareas.cajaDelAparato = llamar(async () => {
+      let cajas = await leerCajas(venueId, deps.limiter)
+      // Una lectura en vuelo que arrancó antes del alta del aparato no lo trae: se olvida y se lee UNA vez más.
+      if (!cajas.terminales.has(terminal.id)) {
+        olvidarCajas(venueId)
+        cajas = await leerCajas(venueId, deps.limiter)
+      }
+      return tareaDeLaCaja(cajas)
+    })
   }
   if (!hasRequest) {
     // `settings` lee tres cosas, cada una con SU lugar y sólo si consulta (F1): la fuente (casi nunca consulta: la fila del

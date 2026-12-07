@@ -795,6 +795,13 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
   logAction: jest.fn(),
 }))
 
+// hz:de3ca3e4:D1 (salida A): el número de las cajas es SQL crudo (`INSERT … ON CONFLICT … RETURNING`). En las unitarias se imita, y la
+// prueba de cada escritor puede afirmar que lo subió; el de verdad lo prueba la integración (`variasCajas.version.test.ts`).
+jest.mock('@/services/shared/versionDeCajas', () => ({
+  subirVersionDeCajas: jest.fn().mockResolvedValue(BigInt(1)),
+  leerVersionDeCajas: jest.fn().mockResolvedValue(BigInt(0)),
+}))
+
 console.log('Jest global setup file loaded.')
 
 // Clear all mocks before each test to ensure test isolation

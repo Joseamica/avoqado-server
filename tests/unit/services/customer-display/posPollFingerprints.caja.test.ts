@@ -56,11 +56,21 @@ const plan = {
   entitlements: { slides: true, promotionCards: true },
   calculadoEn: 0,
 }
-const sinAbiertas = (): CajasDeLaSucursal => ({ abiertas: new Map(), nombres: new Map([['barra', 'Barra']]) })
-const conBarraAbierta = (): CajasDeLaSucursal => ({
-  abiertas: new Map([['barra', { sesionId: 's-barra', abiertaPor: 'Cajera', abiertaA: new Date('2026-12-05T15:00:00Z') }]]),
+type Ficha = { cashRegisterId: string | null; sinCaja: boolean }
+const PRINC: Ficha = { cashRegisterId: null, sinCaja: false }
+const BARRA: Ficha = { cashRegisterId: 'barra', sinCaja: false }
+const NINGUNA: Ficha = { cashRegisterId: null, sinCaja: true }
+/** Una foto de la sucursal (S2): por default, t1 en la principal y tb en Barra. */
+const foto = (o: { version?: number; barraAbierta?: boolean; terminales?: Record<string, Ficha> } = {}): CajasDeLaSucursal => ({
+  abiertas: o.barraAbierta
+    ? new Map([['barra', { sesionId: 's-barra', abiertaPor: 'Cajera', abiertaA: new Date('2026-12-05T15:00:00Z') }]])
+    : new Map(),
   nombres: new Map([['barra', 'Barra']]),
+  version: BigInt(o.version ?? 1),
+  terminales: new Map(Object.entries(o.terminales ?? { t1: PRINC, tb: BARRA })),
 })
+const sinAbiertas = (terminales?: Record<string, Ficha>) => foto({ terminales })
+const conBarraAbierta = (terminales?: Record<string, Ficha>) => foto({ version: 2, barraAbierta: true, terminales })
 
 function deps(over: Partial<PollDeps> = {}): PollDeps {
   return {
@@ -78,6 +88,7 @@ function deps(over: Partial<PollDeps> = {}): PollDeps {
     leerPinDeSesion: jest.fn(async () => ({ sessionPinVersion: null, sessionHasPin: false })),
     peekCajas: jest.fn(() => undefined),
     leerCajas: jest.fn(async () => sinAbiertas()),
+    olvidarCajas: jest.fn(),
     ...over,
   }
 }
@@ -114,27 +125,37 @@ describe('la caja del aparato en el sondeo (Task 9)', () => {
     expect(r.huellas).not.toHaveProperty('cajaDelAparato')
   })
 
-  it('app nueva: cambiar la ficha del aparato cambia la huella de ajustes', async () => {
+  it('app nueva: cambiar la ficha del aparato cambia la huella de ajustes (la de ajustes sigue leyendo la fila)', async () => {
     const principal = await sondeo(terminal(), deps())
     const barra = await sondeo(terminal({ cashRegisterId: 'barra' }), deps())
     const ninguna = await sondeo(terminal({ sinCaja: true }), deps())
     expect(new Set([principal.huellas.settings, barra.huellas.settings, ninguna.huellas.settings]).size).toBe(3)
   })
 
-  it('app nueva: trae cajaDelAparato con su gaveta abierta', async () => {
-    const r = await sondeo(terminal({ cashRegisterId: 'barra' }), deps({ leerCajas: jest.fn(async () => conBarraAbierta()) }))
+  it('app nueva: trae cajaDelAparato con su gaveta abierta y el número en texto', async () => {
+    const r = await sondeo(terminal({ id: 'tb', cashRegisterId: 'barra' }), deps({ leerCajas: jest.fn(async () => conBarraAbierta()) }))
     expect(r.caja).toEqual({
       id: 'barra',
       nombre: 'Barra',
       ninguna: false,
       abierta: { sesionId: 's-barra', abiertaPor: 'Cajera', abiertaA: '2026-12-05T15:00:00.000Z' },
+      version: '2',
     })
     expect(r.huellas.cajaDelAparato).toEqual(expect.any(String))
+    expect(() => JSON.stringify(r.caja)).not.toThrow() // sin bigint crudo (r2 #8)
   })
 
-  it('abrir Barra cambia la huella de los aparatos de Barra y no la de los de la principal', async () => {
+  it('S2: la caja sale de la FOTO, no de la fila leída antes (la fila dice principal; la foto, Barra)', async () => {
+    const r = await sondeo(
+      terminal({ id: 't1', cashRegisterId: null }),
+      deps({ leerCajas: jest.fn(async () => conBarraAbierta({ t1: BARRA })) }),
+    )
+    expect(r.caja).toMatchObject({ id: 'barra', abierta: { sesionId: 's-barra' }, version: '2' })
+  })
+
+  it('abrir Barra: el aparato de Barra ve su gaveta; el de la principal sigue cerrado con el número nuevo (la huella cambia por el número)', async () => {
     const enBarra = terminal({ id: 'tb', cashRegisterId: 'barra' })
-    const enPrincipal = terminal({ id: 'tp' })
+    const enPrincipal = terminal({ id: 't1' })
     const antes = { leerCajas: jest.fn(async () => sinAbiertas()) }
     const despues = { leerCajas: jest.fn(async () => conBarraAbierta()) }
     const barraAntes = await sondeo(enBarra, deps(antes))
@@ -142,19 +163,59 @@ describe('la caja del aparato en el sondeo (Task 9)', () => {
     const princAntes = await sondeo(enPrincipal, deps(antes))
     const princDespues = await sondeo(enPrincipal, deps(despues))
     expect(barraDespues.huellas.cajaDelAparato).not.toBe(barraAntes.huellas.cajaDelAparato)
-    expect(princDespues.huellas.cajaDelAparato).toBe(princAntes.huellas.cajaDelAparato)
-    expect(princDespues.caja).toEqual({ id: null, nombre: 'Caja principal', ninguna: false, abierta: null })
+    expect(princDespues.huellas.cajaDelAparato).not.toBe(princAntes.huellas.cajaDelAparato)
+    expect(princDespues.caja).toEqual({ id: null, nombre: 'Caja principal', ninguna: false, abierta: null, version: '2' })
+    // Con el MISMO número, la huella no cambia.
+    expect((await sondeo(enPrincipal, deps(antes))).huellas.cajaDelAparato).toBe(princAntes.huellas.cajaDelAparato)
   })
 
-  it('«Ninguna» no lee cajas y sale al instante', async () => {
-    const d = deps()
+  it('«Ninguna» también lee la foto, por el número', async () => {
+    const d = deps({ leerCajas: jest.fn(async () => foto({ version: 5, terminales: { t1: NINGUNA } })) })
     const r = await sondeo(terminal({ sinCaja: true }), d)
-    expect(d.leerCajas).not.toHaveBeenCalled()
-    expect(r.caja).toEqual({ id: null, nombre: 'Ninguna', ninguna: true, abierta: null })
+    expect(d.leerCajas).toHaveBeenCalled()
+    expect(r.caja).toEqual({ id: null, nombre: 'Ninguna', ninguna: true, abierta: null, version: '5' })
   })
 
-  it('una caja de la ficha que no es de la sucursal: la huella se omite, el sondeo no truena', async () => {
-    const r = await sondeo(terminal({ cashRegisterId: 'ajena' }), deps())
+  it('foto guardada con el aparato: sale de ella sin leer', async () => {
+    const d = deps({ peekCajas: jest.fn(() => conBarraAbierta()) })
+    const r = await sondeo(terminal({ id: 'tb' }), d)
+    expect(d.leerCajas).not.toHaveBeenCalled()
+    expect(d.olvidarCajas).not.toHaveBeenCalled()
+    expect(r.caja).toMatchObject({ id: 'barra', version: '2' })
+  })
+
+  it('foto guardada SIN el aparato (alta reciente): la olvida y lee', async () => {
+    const d = deps({
+      peekCajas: jest.fn(() => sinAbiertas({ t1: PRINC })),
+      leerCajas: jest.fn(async () => foto({ version: 3, terminales: { t1: PRINC, nueva: BARRA } })),
+    })
+    const r = await sondeo(terminal({ id: 'nueva' }), d)
+    expect(d.olvidarCajas).toHaveBeenCalledWith(VENUE)
+    expect(r.caja).toMatchObject({ id: 'barra', version: '3' })
+  })
+
+  it('una lectura en vuelo sin el aparato: olvida y relee UNA vez; si sigue sin él, la huella se omite', async () => {
+    const leerCajas = jest
+      .fn()
+      .mockResolvedValueOnce(sinAbiertas({ t1: PRINC }))
+      .mockResolvedValueOnce(foto({ version: 4, terminales: { t1: PRINC, nueva: BARRA } }))
+    const d = deps({ leerCajas })
+    expect((await sondeo(terminal({ id: 'nueva' }), d)).caja).toMatchObject({ id: 'barra', version: '4' })
+    expect(leerCajas).toHaveBeenCalledTimes(2)
+
+    const siempreSin = jest.fn(async () => sinAbiertas({ t1: PRINC }))
+    const d2 = deps({ leerCajas: siempreSin })
+    const r = await sondeo(terminal({ id: 'nueva' }), d2)
+    expect(siempreSin).toHaveBeenCalledTimes(2)
+    expect(r.huellas).not.toHaveProperty('cajaDelAparato')
+    expect(r.caja).toBeUndefined()
+  })
+
+  it('una caja de la foto que no es de la sucursal: la huella se omite, el sondeo no truena', async () => {
+    const r = await sondeo(
+      terminal(),
+      deps({ leerCajas: jest.fn(async () => sinAbiertas({ t1: { cashRegisterId: 'ajena', sinCaja: false } })) }),
+    )
     expect(r.huellas).not.toHaveProperty('cajaDelAparato')
     expect(r.caja).toBeUndefined()
     expect(r.huellas.settings).toEqual(expect.any(String))
@@ -163,7 +224,15 @@ describe('la caja del aparato en el sondeo (Task 9)', () => {
   it('con las cajas reales: dos sondeos seguidos de la misma sucursal → una consulta; tras olvidarCajasAbiertas → otra', async () => {
     prismaMock.cashDrawerSession.findMany.mockReset().mockResolvedValue([])
     prismaMock.cashRegister.findMany.mockReset().mockResolvedValue([])
-    const reales = { peekCajas: POLL_DEPS_REALES.peekCajas, leerCajas: POLL_DEPS_REALES.leerCajas }
+    prismaMock.terminal.findMany.mockReset().mockResolvedValue([
+      { id: 't1', cashRegisterId: null, sinCaja: false },
+      { id: 't2', cashRegisterId: null, sinCaja: false },
+    ])
+    const reales = {
+      peekCajas: POLL_DEPS_REALES.peekCajas,
+      leerCajas: POLL_DEPS_REALES.leerCajas,
+      olvidarCajas: POLL_DEPS_REALES.olvidarCajas,
+    }
     await sondeo(terminal({ id: 't1' }), deps(reales))
     await sondeo(terminal({ id: 't2' }), deps(reales))
     expect(prismaMock.cashDrawerSession.findMany).toHaveBeenCalledTimes(1)

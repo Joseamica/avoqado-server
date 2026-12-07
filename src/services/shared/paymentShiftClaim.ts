@@ -5,7 +5,7 @@ import logger from '../../config/logger'
 import { ConflictError } from '../../errors/AppError'
 import { WHERE_RENGLON_DE_TARJETA } from '../giftCards/giftCardMarks'
 import { cajaDelCobroDeLaPeticion, cajaDelPagoGuardado } from './cajaDelCobro'
-import { turnoVivoWhere } from './turnoDeCaja'
+import { ACCION_APERTURA_LIGADA, ENTIDAD_APERTURA_LIGADA, turnoVivoWhere } from './turnoDeCaja'
 
 // `payGiftCardBalanceOnOrder` (tarjetas de regalo, A8): el cobro con saldo comparte el núcleo de `payCashOrder` pero su
 // auditoría no se atribuye al efectivo.
@@ -158,6 +158,19 @@ export function cajaDeLaVentaDe(posRawData: Prisma.JsonValue | undefined): strin
   return typeof caja === 'string' && caja.length > 0 ? caja : null
 }
 
+/** hz:de3ca3e4:D1 (#3): junta marcas de `posRawData`; sin ninguna, `undefined` (el pago sin marcas, como siempre). */
+export function marcasDeLaVenta(...partes: Array<Prisma.InputJsonObject | undefined>): Prisma.InputJsonObject | undefined {
+  const marcas = Object.assign({}, ...partes.filter(Boolean)) as Prisma.InputJsonObject
+  return Object.keys(marcas).length > 0 ? marcas : undefined
+}
+
+/** hz:de3ca3e4:D1 (#3): la caja de una venta apartada por su caja cerrada sin turno (marca `cajaDeLaVentaCerrada`), o `null`. */
+export function cajaDeLaVentaCerradaDe(posRawData: Prisma.JsonValue | undefined): string | null {
+  if (typeof posRawData !== 'object' || posRawData === null || Array.isArray(posRawData)) return null
+  const caja = posRawData[MARCA_CAJA_DE_LA_VENTA_CERRADA]
+  return typeof caja === 'string' && caja.length > 0 ? caja : null
+}
+
 /** S3: las marcas durables de una venta apartada (por su turno o por su caja cerrada sin turno), para `Payment.posRawData`. */
 export function marcasDeVentaApartada(
   claim: Pick<CapturedPaymentShiftClaim, 'saleShiftId' | 'saleDrawerId'>,
@@ -190,6 +203,37 @@ export async function laCajaDeLaVenta(
   return { id: caja.id, status: caja.status, shiftId: caja.shiftId, cerradaSinConteo }
 }
 
+/**
+ * hz:de3ca3e4:D1 (S4, v5): si el `cashDrawerSessionId` del cobro no es una gaveta del negocio, puede ser la LLAVE local de su apertura
+ * (el POS todavía no conocía el id del SERVIDOR). Se resuelve así: la gaveta del evento `OPEN` con esa llave; si no, la gaveta a la que
+ * esa apertura se LIGÓ (su memoria `CASH_DRAWER_OPEN_LINKED`), sólo si es del negocio y de la MISMA caja que guardó la memoria.
+ * Sin ventana de horas (Codex a-plan r4 #4): la gaveta resuelta sigue el mismo camino que si el cobro hubiera traído su id (abierta ⇒
+ * esa gaveta; cerrada ⇒ aparte, con las marcas que ya leen el corte y el barrido). Nada ⇒ `null`, como hoy.
+ */
+export async function gavetaDeLaLlave(
+  tx: Pick<Prisma.TransactionClient, 'cashDrawerSession' | 'cashDrawerEvent' | 'activityLog'>,
+  venueId: string,
+  idOLlave: string | null | undefined,
+): Promise<string | null> {
+  if (!idOLlave) return null
+  const apertura = await tx.cashDrawerEvent.findFirst({
+    where: { venueId, localId: idOLlave, type: 'OPEN' },
+    select: { sessionId: true },
+  })
+  if (apertura) return apertura.sessionId
+  const memoria = await tx.activityLog.findFirst({
+    where: { entity: ENTIDAD_APERTURA_LIGADA, entityId: idOLlave, venueId, action: ACCION_APERTURA_LIGADA },
+    select: { data: true },
+  })
+  const ligada = (memoria?.data ?? null) as { cashDrawerSessionId?: string; cajaId?: string | null } | null
+  if (!ligada?.cashDrawerSessionId) return null
+  const gaveta = await tx.cashDrawerSession.findFirst({
+    where: { id: ligada.cashDrawerSessionId, venueId, cashRegisterId: ligada.cajaId ?? null },
+    select: { id: true },
+  })
+  return gaveta?.id ?? null
+}
+
 /** S3: lo que la cola de un aparato dice de la venta —su turno y si su caja ya cerró sin turno—, resuelto UNA vez dentro de la tx. */
 export interface VentaDeLaCola {
   /** El turno en que se vendió: `shiftIdDeLaVenta` (TPV) o el ligado a la caja capturada (POS). `null` = como hoy. */
@@ -217,7 +261,7 @@ export interface VentaDeLaCola {
  * la TPV, que no manda caja); si además vino una caja ligada a OTRO turno, queda rastro en el log, nunca en silencio.
  */
 export async function ventaDeLaColaEnTx(
-  tx: Pick<Prisma.TransactionClient, 'cashDrawerSession'>,
+  tx: Pick<Prisma.TransactionClient, 'cashDrawerSession' | 'cashDrawerEvent' | 'activityLog'>,
   venueId: string,
   venta: { shiftIdDeLaVenta?: string | null; cashDrawerSessionId?: string | null; porConciliar?: boolean; turnoDelServidor?: boolean },
 ): Promise<VentaDeLaCola> {
@@ -225,7 +269,9 @@ export async function ventaDeLaColaEnTx(
   if (venta.turnoDelServidor && venta.shiftIdDeLaVenta) {
     return { expectedShiftId: venta.shiftIdDeLaVenta, cajaCapturada: false, turnoDelServidor: true }
   }
-  const caja = await laCajaDeLaVenta(tx, venueId, venta.cashDrawerSessionId)
+  const caja =
+    (await laCajaDeLaVenta(tx, venueId, venta.cashDrawerSessionId)) ??
+    (await laCajaDeLaVenta(tx, venueId, await gavetaDeLaLlave(tx, venueId, venta.cashDrawerSessionId)))
   if (venta.shiftIdDeLaVenta) {
     if (caja?.shiftId && caja.shiftId !== venta.shiftIdDeLaVenta) {
       logger.warn('[TURNO DE LA VENTA] La caja y el turno de la venta no coinciden', {

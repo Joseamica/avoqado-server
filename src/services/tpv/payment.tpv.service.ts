@@ -6245,8 +6245,9 @@ export async function recordFastPayment(
               ...marcaDeVentaDeTurnoCerrado(shiftClaim?.saleShiftId),
               // S3: la venta de una caja cerrada sin turno ligado, mismo trato.
               ...marcaDeCajaDeLaVentaCerrada(shiftClaim?.saleDrawerId),
-              // S3 (Codex r6 código #1): la no apartada lleva su caja capturada, para que el barrido la reponga ahí y no por la hora.
-              ...(shiftClaim?.saleShiftId || shiftClaim?.saleDrawerId ? {} : marcaDeCajaDeLaVenta(ventaDeLaCola.cajaId)),
+              // S3 (Codex r6 código #1): su caja capturada, para que el barrido la reponga ahí y no por la hora. hz:de3ca3e4:D1 (#3): también
+              // la apartada, para que el barrido la reponga en ESA caja si la cerró el sistema sin conteo.
+              ...marcaDeCajaDeLaVenta(ventaDeLaCola.cajaId),
             },
           },
           include: {

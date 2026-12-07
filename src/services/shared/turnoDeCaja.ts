@@ -12,6 +12,7 @@ import { lockShiftLifecycleForVenue } from './shiftLifecycleLock'
 import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from './cajaDelAparato'
 import { adoptarAntesDeFirmar, adoptarLoDeAntesDeAbrir } from './cashDrawerPosting'
 import { olvidarCajasAbiertas } from './cajasAbiertasEnMemoria'
+import { subirVersionDeCajas } from './versionDeCajas'
 import { aparatoDeLaPeticion } from '../../utils/aparatoDelPos'
 
 /** La caja de siempre (`cashRegisterId = null`). */
@@ -376,6 +377,12 @@ export interface AbrirTurnoDeCajaResult {
    */
   ligada: boolean
   openingDisposition?: 'OWN' | 'ADOPTED'
+  /**
+   * hz:de3ca3e4:D1 (v4, r3 #2): el número de las cajas que dejó ESTA llamada, de su propia transacción (texto decimal). El POS mide
+   * contra él su «confirmada»: sólo una foto con ese número o mayor la reemplaza. NO va en el reintento (Codex a-plan r4): su
+   * resultado es de entonces y el número sería de ahora; el reintento se confirma con la foto de hoy.
+   */
+  versionDeLaOperacion?: string
 }
 
 /**
@@ -385,7 +392,7 @@ export interface AbrirTurnoDeCajaResult {
  * que el reintento la encuentre por el índice `(entity, entityId)` y no recorriendo la bitácora del negocio.
  */
 export const ACCION_APERTURA_LIGADA = 'CASH_DRAWER_OPEN_LINKED'
-const ENTIDAD_APERTURA_LIGADA = 'CashDrawerOpening'
+export const ENTIDAD_APERTURA_LIGADA = 'CashDrawerOpening'
 
 const openingContractMismatch = () =>
   new ConflictError('La llave de apertura ya corresponde a otra operación o a otros datos.', 'SHIFT_OPERATION_CONTRACT_MISMATCH')
@@ -721,9 +728,12 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     : undefined
   const requestHash = operationRequest ? createHash('sha256').update(JSON.stringify(operationRequest)).digest('hex') : undefined
 
-  const resultadoConOutbox = await prisma.$transaction<
-    AbrirTurnoDeCajaResult & { posCommandId?: string; anomaliasSanadas?: string[]; turnosAbiertosSanados?: string[] }
-  >(async tx => {
+  type ResultadoConOutbox = AbrirTurnoDeCajaResult & {
+    posCommandId?: string
+    anomaliasSanadas?: string[]
+    turnosAbiertosSanados?: string[]
+  }
+  const abrirEnTx = async (tx: Prisma.TransactionClient): Promise<ResultadoConOutbox> => {
     // Orden global: advisory del venue → fila Shift → gaveta. Quien cierra o recupera un Shift
     // usa la misma autoridad; nadie puede observar ausencia y crear mientras otro queda CLOSING.
     await lockShiftLifecycleForVenue(tx, venueId)
@@ -1327,7 +1337,17 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
       ...(posCommandId ? { posCommandId } : {}),
       ...(anomaliasSanadas.length > 0 ? { anomaliasSanadas } : {}),
       ...(turnosAbiertosSanados.length > 0 ? { turnosAbiertosSanados } : {}),
-    } as AbrirTurnoDeCajaResult & { posCommandId?: string; anomaliasSanadas?: string[]; turnosAbiertosSanados?: string[] }
+    } as ResultadoConOutbox
+  }
+  // hz:de3ca3e4:D1 (salida A, S1): el número de las cajas sube al FINAL de la transacción y en TODA salida: la apertura, el relevo
+  // que cierra la de ayer, la ficha a la principal (que escribe antes de la salida del reintento) y el reintento mismo (subir sin
+  // cambio no daña: la foto sale igual, con un número mayor).
+  const resultadoConOutbox = await prisma.$transaction(async tx => {
+    const resultado = await abrirEnTx(tx)
+    const version = await subirVersionDeCajas(tx, venueId)
+    // Codex a-plan r4 (extremadamente raro): un reintento devuelve la apertura de ENTONCES con un número de AHORA; si lo llevara, el
+    // POS podría dar por vigente esa apertura vieja sobre una gaveta posterior. Sin número, el reintento se confirma con la foto.
+    return resultado.reintento ? resultado : { ...resultado, versionDeLaOperacion: version.toString() }
   })
 
   const { posCommandId, anomaliasSanadas, turnosAbiertosSanados, ...resultado } = resultadoConOutbox
@@ -1821,7 +1841,15 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
     return { esperado, overShort }
   }
 
-  const resultado = p.tx ? await cerrar(p.tx) : await prisma.$transaction(cerrar)
+  // hz:de3ca3e4:D1 (salida A, S1): en su propia transacción el número de las cajas sube aquí, al final; dentro de la de otro lo sube
+  // su dueño como última escritura (`closeShiftUsingRequest` de la TPV).
+  const resultado = p.tx
+    ? await cerrar(p.tx)
+    : await prisma.$transaction(async tx => {
+        const cerrado = await cerrar(tx)
+        if (cerrado) await subirVersionDeCajas(tx, venueId)
+        return cerrado
+      })
 
   if (!resultado) {
     // Benigno: alguien la cerró primero, que es el estado que queríamos.

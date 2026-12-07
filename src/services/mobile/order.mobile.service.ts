@@ -145,6 +145,7 @@ import {
   ORDER_LOCK_WAIT_BUDGET,
   claimShiftForCapturedPayment,
   marcaDeCajaDeLaVenta,
+  marcasDeLaVenta,
   marcasDeVentaApartada,
   turnoDeLaOrdenQueNace,
   ventaDeLaColaEnTx,
@@ -6095,10 +6096,12 @@ export async function registrarAbonoEnTx(
       shiftId: shiftClaim.shiftId,
       // D4: su efectivo ya lo contó el cajón de SU turno (cerrado); la marca le dice al barrido del cajón que no lo adopte.
       // S3: la venta apartada por su caja cerrada sin turno lleva su propia marca (mismo trato: ni cajón de hoy ni corte por su orden).
-      // Codex r6 código #1: la no apartada lleva su caja capturada, para que el barrido la reponga ahí y no por la hora del cobro.
-      posRawData:
-        marcasDeVentaApartada({ saleShiftId: shiftClaim.saleShiftId, saleDrawerId: shiftClaim.saleDrawerId }) ??
+      // Codex r6 código #1: lleva su caja capturada, para que el barrido la reponga ahí y no por la hora del cobro. hz:de3ca3e4:D1 (#3):
+      // también la apartada, para que el barrido la reponga en ESA caja si la cerró el sistema sin conteo.
+      posRawData: marcasDeLaVenta(
+        marcasDeVentaApartada({ saleShiftId: shiftClaim.saleShiftId, saleDrawerId: shiftClaim.saleDrawerId }),
         marcaDeCajaDeLaVenta(ventaDeLaCola.cajaId),
+      ),
       // 🛡️ Llave de idempotencia: el índice único [venueId, idempotencyKey]
       // hace que un reintento del cliente choque (P2002) o se atrape arriba,
       // nunca cree un segundo pago.

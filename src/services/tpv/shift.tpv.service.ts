@@ -30,6 +30,7 @@ import {
 } from '../shared/turnoDeCaja'
 import type { GavetaYaFirmada, TpvOpeningOperation } from '../shared/turnoDeCaja'
 import { olvidarCajasAbiertas } from '../shared/cajasAbiertasEnMemoria'
+import { subirVersionDeCajas } from '../shared/versionDeCajas'
 import { asegurarLaLiga } from '../shared/parejaDeCierre'
 import { lockShiftLifecycleForVenue } from '../shared/shiftLifecycleLock'
 import { ORDEN_DE_TARJETAS_SELECT, WHERE_ORDEN_DE_TARJETAS, WHERE_ORDEN_SIN_TARJETAS } from '../giftCards/giftCardMarks'
@@ -2614,6 +2615,8 @@ async function closeShiftUsingRequest(
         },
       })
 
+      // hz:de3ca3e4:D1 (salida A, S1): la gaveta se cerró en ESTA transacción; el número de las cajas sube como última escritura.
+      if (cajon && cierraLaGaveta) await subirVersionDeCajas(tx, venueId)
       return { closedShift, outcome, reconciliation, operationResult, gavetaTocada: !!cajon && cierraLaGaveta }
     })
     const { outcome, reconciliation, operationResult } = firmado

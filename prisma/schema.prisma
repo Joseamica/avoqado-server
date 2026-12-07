@@ -17279,6 +17279,16 @@ model CashRegister {
   @@index([venueId])
 }
 
+/// hz:de3ca3e4:D1 (salida A): el número de las cajas de una sucursal. Sube en la MISMA transacción que cada cambio a lo que ve el
+/// sondeo del POS (una gaveta que abre o cierra, la caja de un aparato), como su última escritura (`subirVersionDeCajas`): así sube
+/// en el orden en que se guardan los cambios, y el POS obedece a la foto de número más alto. Sin relación con `Venue` a propósito: la
+/// llave foránea tomaba la fila del negocio y se cruzaba con la limpieza de demos (Codex plan r1 #2).
+model CashRegisterStateVersion {
+  venueId   String   @id
+  version   BigInt
+  updatedAt DateTime @default(now())
+}
+
 // ==========================================
 // MÁQUINA DE EFECTIVO (QuickPay Mini, fase 1a)
 // ==========================================

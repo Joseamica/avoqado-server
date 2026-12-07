@@ -245,7 +245,8 @@ describe('aviso al gerente de una venta de la cola de la terminal — por HTTP y
     await new Promise(resolve => setTimeout(resolve, 500))
     const turnoCerrado = await avisosDe(n.venueId, `TURNO_CERRADO:${llave}`, 2)
     expect(turnoCerrado).toHaveLength(2)
-    expect(turnoCerrado[0].message).toMatch(/^Un aparato subió una venta/)
+    // hz:de3ca3e4:D1: el texto nombra lo que consta cerrado al mandarlo (ya no dice «subió … sin conexión»).
+    expect(turnoCerrado[0].message).toMatch(/^Un aparato registró una venta .* después de que se cerró su turno/)
     expect(await prisma.notification.count({ where: { venueId: n.venueId, entityType: 'VentaSinRed' } })).toBe(2)
   })
 

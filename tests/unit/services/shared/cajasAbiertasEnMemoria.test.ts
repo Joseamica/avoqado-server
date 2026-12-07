@@ -1,8 +1,12 @@
+import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { SingleFlightCache } from '@/services/customer-display/pollWork'
+import { leerVersionDeCajas } from '@/services/shared/versionDeCajas'
 import {
   cajasAbiertas,
   cajasDeLaSucursal,
+  fotoDeHoy,
+  fotoDeLaCaja,
   olvidarCajasAbiertas,
   peekCajasDeLaSucursal,
   resetCajasAbiertasForTests,
@@ -20,6 +24,69 @@ beforeEach(() => {
   resetCajasAbiertasForTests()
   prismaMock.cashDrawerSession.findMany.mockReset().mockResolvedValue([abierta('s-princ', null), abierta('s-barra', 'barra')])
   prismaMock.cashRegister.findMany.mockReset().mockResolvedValue([{ id: 'barra', name: 'Barra' }])
+  prismaMock.terminal.findMany.mockReset().mockResolvedValue([
+    { id: 't-princ', cashRegisterId: null, sinCaja: false },
+    { id: 't-barra', cashRegisterId: 'barra', sinCaja: false },
+    { id: 't-sin', cashRegisterId: null, sinCaja: true },
+  ])
+  ;(leerVersionDeCajas as jest.Mock).mockReset().mockResolvedValue(BigInt(7))
+  ;(prismaMock.$transaction as jest.Mock).mockClear()
+})
+
+describe('la foto de la sucursal (hz:de3ca3e4:D1, salida A, S2)', () => {
+  it('trae el número y la caja de cada aparato, de UNA transacción REPEATABLE READ', async () => {
+    const foto = await cajasDeLaSucursal(VENUE)
+    expect(foto.version).toBe(BigInt(7))
+    expect(foto.terminales.get('t-barra')).toEqual({ cashRegisterId: 'barra', sinCaja: false })
+    expect(foto.terminales.get('t-sin')).toEqual({ cashRegisterId: null, sinCaja: true })
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+    expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    })
+    expect(leerVersionDeCajas).toHaveBeenCalledWith(prismaMock, VENUE)
+  })
+
+  it('los aparatos son los de la sucursal y con tope', async () => {
+    await cajasDeLaSucursal(VENUE)
+    expect(prismaMock.terminal.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { venueId: VENUE },
+        select: { id: true, cashRegisterId: true, sinCaja: true },
+        take: expect.any(Number),
+      }),
+    )
+  })
+})
+
+describe('la foto de HOY tras un cambio (S3)', () => {
+  it('olvida lo guardado y lee de nuevo: trae lo que se acaba de guardar, con su número en texto', async () => {
+    await cajasDeLaSucursal(VENUE) // guardada: principal y Barra abiertas, número 7
+    prismaMock.cashDrawerSession.findMany.mockResolvedValue([abierta('s-princ', null)]) // alguien cerró Barra
+    ;(leerVersionDeCajas as jest.Mock).mockResolvedValue(BigInt(8))
+    expect(await fotoDeHoy(VENUE, { tipo: 'EXTRA', id: 'barra' })).toEqual({
+      id: 'barra',
+      nombre: 'Barra',
+      ninguna: false,
+      abierta: null,
+      version: '8',
+    })
+  })
+
+  it('nunca lanza: si no se puede leer, null (la operación ya guardada responde igual)', async () => {
+    prismaMock.terminal.findMany.mockRejectedValueOnce(new Error('se cayó la base'))
+    await expect(fotoDeHoy(VENUE, { tipo: 'PRINCIPAL' })).resolves.toBeNull()
+    await expect(fotoDeHoy(VENUE, { tipo: 'EXTRA', id: 'ajena' })).resolves.toBeNull() // caja que no es de la sucursal
+  })
+
+  it('«Ninguna» lleva el número', async () => {
+    expect(fotoDeLaCaja({ tipo: 'NINGUNA' }, await cajasDeLaSucursal(VENUE))).toEqual({
+      id: null,
+      nombre: 'Ninguna',
+      ninguna: true,
+      abierta: null,
+      version: '7',
+    })
+  })
 })
 
 describe('cajasAbiertasEnMemoria — una lectura por sucursal, olvidada al abrir o cerrar', () => {
@@ -56,6 +123,7 @@ describe('cajasAbiertasEnMemoria — una lectura por sucursal, olvidada al abrir
     let soltar!: (v: unknown) => void
     prismaMock.cashDrawerSession.findMany.mockImplementationOnce(() => new Promise(r => (soltar = r)))
     const vieja = cajasAbiertas(VENUE)
+    await new Promise(r => setImmediate(r)) // la lectura ya pidió las gavetas (antes lee el número)
     olvidarCajasAbiertas(VENUE) // alguien abrió/cerró mientras se leía
     soltar([])
     expect((await vieja).size).toBe(0)

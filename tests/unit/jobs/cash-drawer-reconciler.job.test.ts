@@ -95,6 +95,11 @@ describe('CashDrawerReconcilerJob — la forma del SQL', () => {
     expect(sinComentarios).not.toMatch(/\bNOW\(\)/)
   })
 
+  it('🔴 #3: una venta apartada sólo entra si su caja capturada la cerró el sistema SIN conteo', () => {
+    expect(fuente).toMatch(/a\.status = 'CLOSED' AND a\."actualAmount" IS NULL AND a\."closedByStaffId" IS NULL/)
+    expect(fuente).not.toMatch(/^\s*AND p\."posRawData" ->> 'ventaDeTurnoCerrado' IS NULL$/m)
+  })
+
   it('la ventana de VENTAS y la de REEMBOLSOS acotan la caja abierta con la misma forma', () => {
     const formas = fuente.match(/\(s\."closedAt" IS NULL OR p\."createdAt" <= s\."closedAt"\)/g) ?? []
     // Ventas, reembolsos y (Task 7) los candidatos de la regla 2: la sesión que seguía abierta cuando LLEGÓ el pago.
@@ -144,6 +149,18 @@ describe('elegirCajaParaReponer — a qué caja va un cobro cuando más de una c
       id: 's-a',
       fueraDeSuVentana: true,
     })
+  })
+
+  // 🔴 hz:de3ca3e4:D1 (#3): la venta APARTADA cuya caja cerró el sistema sin conteo vuelve sólo a ESA caja, siempre por el camino estricto
+  // (abierta o cerrada sin conteo, comprobado bajo su candado), aunque su ventana la cubra: ahí una caja contada también la cubre.
+  it('🔴 venta apartada ⇒ sólo su caja capturada y por el camino estricto, aun dentro de su ventana; sin caja, fuera', () => {
+    const a = sesion({ id: 's-a', shiftId: 'turno-a' })
+    expect(elegirCajaParaReponer({ shiftId: null, cajaDeLaVenta: 's-a', apartada: true }, [nueva, a])).toEqual({
+      kind: 'SESSION',
+      id: 's-a',
+      fueraDeSuVentana: true,
+    })
+    expect(elegirCajaParaReponer({ shiftId: null, cajaDeLaVenta: null, apartada: true }, [nueva])).toEqual({ kind: 'OUTSIDE' })
   })
 
   it('la caja capturada que todavía cubre la hora del cobro se repone como cualquier otra', () => {
