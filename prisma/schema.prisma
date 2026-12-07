@@ -2295,6 +2295,10 @@ model Product {
   gtin        String? // Global Trade Item Number (UPC/EAN barcode)
   name        String
   description String?
+  /// Marca del producto («Sabritas», «Peñafiel»; hz:5fad4f26:D18), opcional y sólo para reportes: no es el proveedor. Se guarda sin
+  /// espacios de sobra y reusando la forma que ya usa el negocio; el reporte junta las marcas sin mayúsculas, acentos ni espacios de
+  /// sobra. Ver src/services/menus/marcaDelProducto.ts.
+  brand       String?
 
   // Category relationship (flexible)
   categoryId String
@@ -9698,10 +9702,16 @@ model StampEvent {
 
   reason String? @db.Text
 
+  /// Tarjeta de sellos, fase 3: la llegada (check-in) a una clase o cita pagada con paquete que dio este sello. Con venueId y
+  /// `part` es su llave de idempotencia (índices únicos parciales por EARN y por REVERSAL, crudos en la migración).
+  /// 🔴 Sin llave foránea a propósito: un INSERT con FK toma KEY SHARE sobre la reserva, y el barrido la tiene tomada.
+  reservationId String?
+
   createdAt DateTime @default(now())
 
   @@index([stampCardId, createdAt])
   @@index([venueId, createdAt])
+  @@index([reservationId])
 }
 
 /// Un premio ganado al completar una cartilla. Vive hasta que se canjea.
@@ -15654,6 +15664,10 @@ model Reservation {
   checkoutSessionId   String?
   depositExpiresAt    DateTime?
   idempotencyKey      String?        @unique
+  /// Lo que la clienta aceptó al reservar una cita en línea: { v, total, hoy, enLaCita, precioVariable } en pesos (texto
+  /// exacto). El correo y «Tu Reservación» lo leen tal cual, sin recalcular con precios que cambiaron después
+  /// (hz:cf6cbc51:D1, founder 6-dic). Nulo en reservas del panel, con créditos, de clase o si el personal cambió servicios.
+  cobroAceptado       Json?
 
   // Stripe Connect routing — pinned at checkout-mint time so refunds and
   // reconciliation always go through the SAME connected account that
@@ -15739,6 +15753,16 @@ model Reservation {
   // D4: la corrección de un «No asistió» («Sí llegó»). A lo más una por reserva.
   noShowCorrection ReservationNoShowCorrection?
 
+  // Tarjeta de sellos, fase 3 (hz:ca384958:D4): la llegada espera su sello. La marca se pone en el MISMO CAS que marca la
+  // llegada; el barrido de lealtad la decide y la cierra. Sin plazo ni intentos: el barrido es una cola de Postgres.
+  /// Desde cuándo espera su sello. Si el sello falla, el barrido la aparta 10 min (la pone en el futuro). null = no espera nada.
+  stampEligibleAt  DateTime?
+  /// Cuándo el barrido la decidió (selló o no). null con `stampEligibleAt` puesto = pendiente.
+  stampProcessedAt DateTime?
+  /// La generación de la marca (código r3 #2): cada escritor de la llegada la sube en la MISMA escritura que la marca. Es la
+  /// identidad del intento del barrido y no depende del reloj. El canje, apartar y deshacer no la tocan.
+  stampGeneration  Int       @default(0)
+
   @@unique([venueId, confirmationCode])
   @@index([venueId, status, startsAt])
   @@index([venueId, startsAt, endsAt])
@@ -15756,6 +15780,8 @@ model Reservation {
   @@index([depositStatus, depositExpiresAt])
   @@index([refundStatus, refundRequestedAt])
   @@index([ecommerceMerchantId])
+  // La fila del barrido de sellos de llegada: pendientes (`stampProcessedAt` null) por antigüedad de su marca.
+  @@index([stampProcessedAt, stampEligibleAt])
 }
 
 // Idempotent reminder ledger. The reservation-reminder worker writes one row

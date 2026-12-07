@@ -26,6 +26,7 @@ import { createOrderFromReservation } from '@/services/reservation/createOrderFr
 import { type TxConReintento, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { onVenueCheckIn } from '@/services/aggregators/core/visitHook'
+import { revertirSelloDeLlegadaEnTx } from '@/services/wallet/selloDeLlegada.service'
 
 /**
  * Quién hace el check-in. NO lleva organizationId: el ActivityLog se estampa con la
@@ -229,9 +230,23 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   // 🔴 Codex r5 #1: el candado de la fila PRIMERO. Leer, decidir y reescribir el statusLog es un leer-modificar-escribir: sin
   // candado, un QR y un «deshacer» que pasaran entre la lectura y el CAS dejaban volver a marcar la llegada deshecha y
   // borraban esos movimientos de la historia. El mismo orden que `undoNoShow` (candado de la reserva primero).
-  // hz:d46b99a0:D1 — el kiosco toma antes la clase, como la cancelación (clase → reserva), y no registra en una cancelada.
-  if (cmd.source === 'KIOSK') await bloquearClaseYReserva(tx, cmd.venueId, cmd.reservationId)
-  else await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${cmd.reservationId} AND "venueId" = ${cmd.venueId} FOR UPDATE`
+  // hz:d46b99a0:D1 — se toma antes la clase, como la cancelación (clase → reserva), y no se registra una llegada nueva en una
+  // cancelada. Desde la fase 3 de la tarjeta de sellos (hz:ca384958:D4, r4 #2) vale para toda fuente, no sólo el kiosco: así
+  // toda llegada marcada es de una clase vigente. Salvo el PASE: ya tomó la reserva `FOR UPDATE` (visit.service.ts) y pedir la
+  // clase después quedaría reserva → clase, al revés que «Cancelar clase»; bajo ese candado sólo liga reservas vivas.
+  if (cmd.source === 'PASS') {
+    await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${cmd.reservationId} AND "venueId" = ${cmd.venueId} FOR UPDATE`
+  } else {
+    try {
+      await bloquearClaseYReserva(tx, cmd.venueId, cmd.reservationId)
+    } catch (e) {
+      // Sólo el kiosco vuelve a empezar la transacción (`enTxDelKiosco`); los demás contestan 409, como D17 en «Sí llegó».
+      if (e instanceof ReservaMovidaError && cmd.source !== 'KIOSK') {
+        throw new ConflictError('La reservacion cambio mientras se registraba la llegada', RESERVATION_NOT_CHECKINABLE)
+      }
+      throw e
+    }
+  }
   const current = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId } })
   if (!current) throw new NotFoundError('Reservacion no encontrada')
 
@@ -285,6 +300,11 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
     data: {
       status: 'CHECKED_IN',
       checkedInAt: cmd.now,
+      // Tarjeta de sellos (hz:ca384958:D4): la marca que procesa el barrido; sin cliente no hay a quién sellar. La hora del
+      // SERVIDOR sólo la ordena en la fila; su identidad es la generación, que sube aquí mismo (código r3 #2: no depende del reloj).
+      stampEligibleAt: current.customerId ? new Date() : null,
+      stampProcessedAt: null,
+      stampGeneration: { increment: 1 },
       statusLog: statusLog as unknown as Prisma.InputJsonValue,
       checkInMethod: metodo.checkInMethod,
       checkedInByStaffId: metodo.checkedInByStaffId,
@@ -531,6 +551,8 @@ export async function undoCheckIn(tx: Prisma.TransactionClient, cmd: UndoCheckIn
       checkedInAt: null,
       checkInMethod: null,
       checkedInByStaffId: null,
+      // Tarjeta de sellos (hz:ca384958:D4): sin llegada no hay sello que dar; el barrido ya no la toma.
+      stampEligibleAt: null,
       statusLog: statusLog as unknown as Prisma.InputJsonValue,
     },
   })
@@ -555,4 +577,40 @@ export async function undoCheckIn(tx: Prisma.TransactionClient, cmd: UndoCheckIn
 
   const reservation = await tx.reservation.findUniqueOrThrow({ where: { id: cmd.reservationId }, include: RESERVATION_INCLUDE })
   return { outcome: 'UNDONE', reservation }
+}
+
+/**
+ * Deshacer la llegada y, si dio su sello, quitarlo en la MISMA operación (tarjeta de sellos, fase 3, hz:ca384958:D4). Es lo que
+ * usan el panel y el MCP; el rechazo de un pase sigue con `undoCheckIn` (la reserva de un pase nunca sella).
+ *
+ * Orden de candados: el del cliente de la reserva PRIMERO (como `grantStamp`), luego la fila de la reserva (el CAS de
+ * `undoCheckIn`) y al final el núcleo de reversa. Tomarlo aunque todavía no se vea un sello cierra la carrera con el barrido: si va
+ * a medio sellar, esto espera su commit y ve el EARN; si lo tiene esto, el barrido salta la llegada (nunca espera).
+ * Quien llama abre la transacción con `withDeadlockRetry` y `PRESUPUESTO_DEL_SELLO`.
+ */
+export async function undoCheckInConSello(tx: TxConReintento, cmd: UndoCheckInCommand): Promise<UndoCheckInResult> {
+  const antes = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId }, select: { customerId: true } })
+  if (antes?.customerId) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${cmd.venueId}), hashtext(${antes.customerId}))`
+
+  const result = await undoCheckIn(tx, cmd)
+  if (result.outcome !== 'UNDONE') return result
+  // Tras el CAS la fila es nuestra: si el cliente cambió antes de él, el candado que se tomó no era el suyo.
+  if ((result.reservation.customerId ?? null) !== (antes?.customerId ?? null))
+    throw new ConflictError('La reserva cambió de cliente; vuelve a intentar.', CHECK_IN_UNDO_NOT_APPLICABLE)
+
+  const revertido = await revertirSelloDeLlegadaEnTx(tx, { venueId: cmd.venueId, reservationId: cmd.reservationId, actor: cmd.actor })
+  if (revertido && revertido.quitados > 0) {
+    // Quitar un sello SÍ se registra (como la devolución): es lo que alguien va a mirar cuando la clienta reclame.
+    await tx.activityLog.create({
+      data: {
+        ...activityActorFields(cmd.actor, await venueOrganizationId(tx, cmd.venueId)),
+        venueId: cmd.venueId,
+        action: 'STAMP_REVERSED',
+        entity: 'StampCard',
+        entityId: revertido.stampCardId,
+        data: { reservationId: cmd.reservationId, quantity: revertido.quitados, motivo: 'Se deshizo la llegada' },
+      },
+    })
+  }
+  return result
 }
