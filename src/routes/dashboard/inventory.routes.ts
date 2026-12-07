@@ -54,6 +54,8 @@ import {
   UpdateRawMaterialSchema,
   AdjustStockSchema,
   RegisterProductionSchema,
+  ListProductionRunsSchema,
+  UndoProductionSchema,
   ListProducedInHouseSchema,
   GetRawMaterialsQuerySchema,
   RawMaterialIdParamsSchema,
@@ -490,6 +492,33 @@ router.post(
   checkPermission('inventory:adjust'),
   validateRequest(RegisterProductionSchema),
   rawMaterialController.registerProduction,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/inventory/production/runs:
+ *   get:
+ *     tags: [Inventory - Raw Materials]
+ *     summary: Latest production runs, newest first, with who registered and who undid each (hz:ddfcd1d0:D4)
+ * /api/v1/dashboard/venues/{venueId}/inventory/production/{runId}/undo:
+ *   post:
+ *     tags: [Inventory - Raw Materials]
+ *     summary: Undo a production run («Deshacer producción», hz:ddfcd1d0:D4)
+ *     description: Takes out what the run added (its own batch first, then FIFO; what was already sold leaves the stock
+ *       negative), valued at the cost it entered with. The run is kept and marked undone with who and when. Idempotent:
+ *       an undone run returns `alreadyUndone: true` without writing. 409 `PRODUCTION_BATCH_QUARANTINED` if its batch is on hold.
+ */
+router.get(
+  '/production/runs',
+  checkPermission('inventory:adjust'),
+  validateRequest(ListProductionRunsSchema),
+  rawMaterialController.listProductionRuns,
+)
+router.post(
+  '/production/:runId/undo',
+  checkPermission('inventory:adjust'),
+  validateRequest(UndoProductionSchema),
+  rawMaterialController.undoProduction,
 )
 
 /**

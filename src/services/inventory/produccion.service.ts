@@ -1,5 +1,5 @@
 /**
- * «Registrar producción» (hz:ddfcd1d0:D4, dirección B). La pieza horneada es un insumo «Lo hacemos aquí» dentro de la receta del
+ * «Registrar producción» y «Deshacer producción» (hz:ddfcd1d0:D4, dirección B; el registro sin dobles es la dirección A del 7-dic). La pieza horneada es un insumo «Lo hacemos aquí» dentro de la receta del
  * producto que se vende; producir es una ENTRADA de ese insumo, nada más. Vender, reembolsar y mermar siguen el camino de receta.
  *
  * Exactamente una vez: la corrida (con su clave) se inserta en la MISMA transacción que los lotes y los incrementos. Una
@@ -9,16 +9,22 @@
  * el middleware de `Idempotency-Key` guarda la respuesta DESPUÉS del commit y, tras una caída, dejaba sumar otra vez).
  */
 import { createHash } from 'crypto'
-import { Prisma, RawMaterialMovementType, Unit } from '@prisma/client'
+import { BatchStatus, Prisma, RawMaterialMovementType, Unit } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import AppError, { ConflictError, NotFoundError } from '@/errors/AppError'
-import { crearLoteEnTx } from '@/services/dashboard/fifoBatch.service'
+import { crearLoteEnTx, deductStockFIFOInTx } from '@/services/dashboard/fifoBatch.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 
 export interface RenglonDeProduccion {
   rawMaterialId: string
   quantity: number
+  /**
+   * La última producción de este insumo que enseñaba el panel cuando se capturó el renglón (`null`: ninguna). Dirección A
+   * (founder, 7-dic): si el insumo ya tiene otra, no se suma y se pregunta «¿Es otra tanda?». No entra en la huella: «Sí,
+   * registrar otra» manda la misma clave con la que contestó el SERVIDOR.
+   */
+  lastSeenProductionRunId?: string | null
 }
 
 export interface SolicitudDeProduccion {
@@ -32,12 +38,19 @@ export interface RenglonProducido {
   unit: Unit
   quantity: string
   newStock: string
+  /** El lote que creó la corrida: «Deshacer» saca primero de ahí y con su costo. Las corridas de antes del 7-dic no lo traen. */
+  batchId?: string
+  /** La última producción del insumo antes de ésta: con ella el 409 enseña TODAS las que el panel no vio (Codex r5 #2). */
+  previousRunId?: string | null
 }
 
 export interface ResultadoDeProduccion {
   runId: string
   replayed: boolean
   items: RenglonProducido[]
+  /** Sólo en una repetición: si alguien ya la deshizo, el panel no la da por vigente (Codex r5 #3). */
+  undoneAt?: string | null
+  undoneByName?: string | null
 }
 
 type Guardado = Omit<ResultadoDeProduccion, 'replayed'>
@@ -52,6 +65,7 @@ type InsumoBloqueado = {
   costPerUnit: Prisma.Decimal
   perishable: boolean
   shelfLifeDays: number | null
+  lastProductionRunId: string | null
 }
 
 /** Mismo tope que la entrada manual de insumo (`adjustStock`): un renglón de un millón o más casi siempre trae ceros de más. */
@@ -65,18 +79,56 @@ export function huellaDeProduccion(items: RenglonDeProduccion[]): string {
   return createHash('sha256').update(normal.join('|')).digest('hex')
 }
 
-function repetir(guardada: { requestHash: string; result: Prisma.JsonValue }, requestHash: string): ResultadoDeProduccion {
+async function repetir(
+  guardada: { requestHash: string; result: Prisma.JsonValue; undoneAt?: Date | null; undoneById?: string | null },
+  requestHash: string,
+): Promise<ResultadoDeProduccion> {
   if (guardada.requestHash !== requestHash) {
     throw new ConflictError('Esta clave ya registró otra producción. Cierra la ventana y vuelve a registrar.', 'PRODUCTION_KEY_REUSED')
   }
-  return { ...(guardada.result as unknown as Guardado), replayed: true }
+  const quien = guardada.undoneById ? (await personasDe(prisma, [guardada.undoneById])).get(guardada.undoneById) : undefined
+  return {
+    ...(guardada.result as unknown as Guardado),
+    replayed: true,
+    undoneAt: guardada.undoneAt ? guardada.undoneAt.toISOString() : null,
+    undoneByName: nombre(quien),
+  }
+}
+
+/** La producción ya guardada con esa clave (o `null`); con otro contenido, 409 `PRODUCTION_KEY_REUSED`. El MCP la usa antes de confirmar. */
+export async function produccionYaRegistrada(
+  venueId: string,
+  idempotencyKey: string,
+  items: RenglonDeProduccion[],
+): Promise<ResultadoDeProduccion | null> {
+  const guardada = await leerGuardada(venueId, idempotencyKey)
+  return guardada ? repetir(guardada, huellaDeProduccion(items)) : null
 }
 
 function leerGuardada(venueId: string, idempotencyKey: string) {
   return prisma.inventoryProductionRun.findUnique({
     where: { venueId_idempotencyKey: { venueId, idempotencyKey } },
-    select: { requestHash: true, result: true },
+    select: { requestHash: true, result: true, undoneAt: true, undoneById: true },
   })
+}
+
+/** A lo más cuántas producciones no vistas enseña el 409 por insumo. */
+const MAX_NO_VISTAS = 10
+
+/** Las producciones del insumo que el panel no vio: de la última hacia atrás (cada una guarda la anterior) hasta la que vio. */
+async function noVistasDe(tx: Prisma.TransactionClient, venueId: string, rawMaterialId: string, ultima: string, vista: string | null) {
+  const filas: FilaDeCorrida[] = []
+  let id: string | null = ultima
+  while (id && id !== vista && filas.length < MAX_NO_VISTAS) {
+    const fila: FilaDeCorrida | null = await tx.inventoryProductionRun.findFirst({ where: { id, venueId }, select: SELECT_CORRIDA })
+    if (!fila) {
+      id = null
+      break
+    }
+    filas.push(fila)
+    id = ((fila.result as unknown as Partial<Guardado>)?.items ?? []).find(i => i.rawMaterialId === rawMaterialId)?.previousRunId ?? null
+  }
+  return { filas, hayMas: !!id && id !== vista }
 }
 
 export async function registrarProduccion(
@@ -89,7 +141,7 @@ export async function registrarProduccion(
 ): Promise<ResultadoDeProduccion> {
   const requestHash = huellaDeProduccion(items)
   const yaGuardada = await leerGuardada(venueId, idempotencyKey)
-  if (yaGuardada) return repetir(yaGuardada, requestHash)
+  if (yaGuardada) return await repetir(yaGuardada, requestHash)
 
   // En orden de id: dos corridas sobre los mismos insumos se bloquean en el mismo orden (un cruce con una venta, que bloquea en
   // el suyo, lo repite `withDeadlockRetry` entero, corrida incluida).
@@ -106,7 +158,8 @@ export async function registrarProduccion(
         })
 
         const filas = await tx.$queryRaw<InsumoBloqueado[]>`
-          SELECT id, name, unit, active, "deletedAt", "producedInHouse", "costPerUnit", perishable, "shelfLifeDays"
+          SELECT id, name, unit, active, "deletedAt", "producedInHouse", "costPerUnit", perishable, "shelfLifeDays",
+                 "lastProductionRunId"
             FROM "RawMaterial"
            WHERE "venueId" = ${venueId} AND id IN (${Prisma.join(ids)})
            ORDER BY id
@@ -133,6 +186,42 @@ export async function registrarProduccion(
           }
         }
 
+        // Dirección A (7-dic): con el insumo bloqueado, ¿hay una producción que el panel no vio? Compara SÓLO producciones (la
+        // existencia no: la cajera vende mientras se hornea). Va después de la clave: el reintento del mismo toque ya regresó arriba.
+        // Enseña TODAS las que no vio, no sólo la última: un «Sí» sobre la de otro panadero no debe esconder la suya (Codex r5 #2).
+        const noVistas = renglones.filter(r => (porId.get(r.rawMaterialId)!.lastProductionRunId ?? null) !== (r.lastSeenProductionRunId ?? null))
+        if (noVistas.length) {
+          const found = []
+          for (const r of noVistas) {
+            const insumo = porId.get(r.rawMaterialId)!
+            const { filas: corridas, hayMas } = await noVistasDe(tx, venueId, insumo.id, insumo.lastProductionRunId!, r.lastSeenProductionRunId ?? null)
+            const personas = await personasDe(
+              tx,
+              corridas.flatMap(c => [c.createdById, c.undoneById]),
+            )
+            found.push({
+              rawMaterialId: insumo.id,
+              name: insumo.name,
+              unit: insumo.unit,
+              // «Sí, registrar otra» manda ésta como la vista: acepta sólo lo que se le enseñó.
+              lastProductionRunId: insumo.lastProductionRunId,
+              unseen: describir(corridas, personas).map(c => ({
+                runId: c.runId,
+                quantity: c.items.find(i => i.rawMaterialId === insumo.id)?.quantity ?? null,
+                createdAt: c.createdAt,
+                createdByName: c.createdByName,
+                undoneAt: c.undoneAt,
+              })),
+              moreUnseen: hayMas,
+            })
+          }
+          throw new ConflictError(
+            'Ya se registró una producción de este insumo que esta pantalla no había visto. ¿Es otra tanda?',
+            'PRODUCTION_NEWER_EXISTS',
+            { found },
+          )
+        }
+
         const producidos: RenglonProducido[] = []
         for (const r of renglones) {
           const insumo = porId.get(r.rawMaterialId)!
@@ -153,7 +242,7 @@ export async function registrarProduccion(
           )
           const actualizado = await tx.rawMaterial.update({
             where: { id: insumo.id },
-            data: { currentStock: { increment: r.quantity } },
+            data: { currentStock: { increment: r.quantity }, lastProductionRunId: run.id },
             select: { currentStock: true },
           })
           const nuevo = new Prisma.Decimal(actualizado.currentStock)
@@ -180,6 +269,8 @@ export async function registrarProduccion(
             unit: insumo.unit,
             quantity: new Prisma.Decimal(r.quantity).toString(),
             newStock: nuevo.toString(),
+            batchId: lote.id,
+            previousRunId: insumo.lastProductionRunId,
           })
         }
 
@@ -197,7 +288,7 @@ export async function registrarProduccion(
     // de otra cosa y se propaga tal cual.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       const ganadora = await leerGuardada(venueId, idempotencyKey)
-      if (ganadora) return repetir(ganadora, requestHash)
+      if (ganadora) return await repetir(ganadora, requestHash)
     }
     throw error
   }
@@ -218,9 +309,64 @@ export async function registrarProduccion(
   return { ...guardado, replayed: false }
 }
 
+type Cliente = Pick<Prisma.TransactionClient, 'inventoryProductionRun' | 'staff'>
+
+export interface CorridaDescrita {
+  runId: string
+  createdAt: string
+  createdByName: string | null
+  undoneAt: string | null
+  undoneByName: string | null
+  items: Array<{ rawMaterialId: string; name: string; unit: Unit; quantity: string }>
+}
+
+const nombre = (s?: { firstName: string; lastName: string }) => (s ? `${s.firstName} ${s.lastName}`.trim() : null)
+
+/** Las corridas con quién las registró y quién las deshizo, para la lista, el historial y el 409 «¿Es otra tanda?». */
+function describir(
+  filas: FilaDeCorrida[],
+  personas: Map<string, { firstName: string; lastName: string }>,
+): CorridaDescrita[] {
+  return filas.map(f => ({
+    runId: f.id,
+    createdAt: f.createdAt.toISOString(),
+    createdByName: nombre(f.createdById ? personas.get(f.createdById) : undefined),
+    undoneAt: f.undoneAt ? f.undoneAt.toISOString() : null,
+    undoneByName: nombre(f.undoneById ? personas.get(f.undoneById) : undefined),
+    items: ((f.result as unknown as Partial<Guardado>)?.items ?? []).map(i => ({
+      rawMaterialId: i.rawMaterialId,
+      name: i.name,
+      unit: i.unit,
+      quantity: i.quantity,
+    })),
+  }))
+}
+
+const SELECT_CORRIDA = { id: true, createdAt: true, createdById: true, undoneAt: true, undoneById: true, result: true } as const
+type FilaDeCorrida = Prisma.InventoryProductionRunGetPayload<{ select: typeof SELECT_CORRIDA }>
+
+async function personasDe(cliente: Cliente, ids: Array<string | null>) {
+  const unicos = [...new Set(ids.filter((id): id is string => !!id))]
+  if (!unicos.length) return new Map<string, { firstName: string; lastName: string }>()
+  // Sólo el nombre: la ficha del personal trae PIN y credenciales.
+  const filas = await cliente.staff.findMany({ where: { id: { in: unicos } }, select: { id: true, firstName: true, lastName: true } })
+  return new Map(filas.map(f => [f.id, f]))
+}
+
+export async function describirCorridas(cliente: Cliente, venueId: string, ids: string[]): Promise<Map<string, CorridaDescrita>> {
+  if (!ids.length) return new Map()
+  const filas = await cliente.inventoryProductionRun.findMany({ where: { venueId, id: { in: ids } }, select: SELECT_CORRIDA, take: ids.length })
+  const personas = await personasDe(
+    cliente,
+    filas.flatMap(f => [f.createdById, f.undoneById]),
+  )
+  return new Map(describir(filas, personas).map(c => [c.runId, c]))
+}
+
 /**
  * La lista del diálogo «Registrar producción» (Codex r4 #9): sólo los «Lo hacemos aquí» activos, búsqueda en el servidor, páginas
- * de 50 (tope 100) y el total real para llegar a todos.
+ * de 50 (tope 100) y el total real para llegar a todos. Cada insumo trae su última producción (dirección A, 7-dic): el panel la
+ * enseña junto al campo y la manda al registrar.
  */
 export async function listarInsumosHechosAqui(
   venueId: string,
@@ -237,24 +383,198 @@ export async function listarInsumosHechosAqui(
     prisma.rawMaterial.count({ where }),
     prisma.rawMaterial.findMany({
       where,
-      select: { id: true, name: true, sku: true, unit: true, currentStock: true },
+      select: { id: true, name: true, sku: true, unit: true, currentStock: true, lastProductionRunId: true },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: Math.min(Math.max(limit, 1), 100),
       skip: Math.max(offset, 0),
     }),
   ])
+  const corridas = await describirCorridas(prisma, venueId, [
+    ...new Set(filas.map(f => f.lastProductionRunId).filter((id): id is string => !!id)),
+  ])
   const hasMore = offset + filas.length < total
   return {
     // El SKU distingue dos insumos con el mismo nombre (Codex código r1 #9).
-    items: filas.map(f => ({
-      id: f.id,
-      name: f.name,
-      sku: f.sku,
-      unit: f.unit,
-      currentStock: new Prisma.Decimal(f.currentStock).toString(),
-    })),
+    items: filas.map(f => {
+      const c = f.lastProductionRunId ? corridas.get(f.lastProductionRunId) : undefined
+      return {
+        id: f.id,
+        name: f.name,
+        sku: f.sku,
+        unit: f.unit,
+        currentStock: new Prisma.Decimal(f.currentStock).toString(),
+        lastProduction: c
+          ? {
+              runId: c.runId,
+              quantity: c.items.find(i => i.rawMaterialId === f.id)?.quantity ?? null,
+              createdAt: c.createdAt,
+              createdByName: c.createdByName,
+              undoneAt: c.undoneAt,
+            }
+          : null,
+      }
+    }),
     total,
     hasMore,
     nextOffset: hasMore ? offset + filas.length : null,
   }
+}
+
+/** «Últimas producciones» (historial con «Deshacer»): las más nuevas primero, 20 por página (tope 50) y el total. */
+export async function listarProducciones(venueId: string, { offset = 0, limit = 20 }: { offset?: number; limit?: number }) {
+  const [total, filas] = await Promise.all([
+    prisma.inventoryProductionRun.count({ where: { venueId } }),
+    prisma.inventoryProductionRun.findMany({
+      where: { venueId },
+      select: SELECT_CORRIDA,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: Math.min(Math.max(limit, 1), 50),
+      skip: Math.max(offset, 0),
+    }),
+  ])
+  const personas = await personasDe(
+    prisma,
+    filas.flatMap(f => [f.createdById, f.undoneById]),
+  )
+  const hasMore = offset + filas.length < total
+  return { items: describir(filas, personas), total, hasMore, nextOffset: hasMore ? offset + filas.length : null }
+}
+
+export interface ResultadoDeDeshacer {
+  runId: string
+  /** Ya estaba deshecha (doble toque, otra pestaña o un reintento): no se escribió nada. */
+  alreadyUndone: boolean
+  undoneAt: string
+  /** `alreadyExpired`: lo que de esta tanda ya había salido como caducado (no se vuelve a quitar). */
+  items: Array<{ rawMaterialId: string; name: string; unit: Unit; quantity: string; newStock?: string; alreadyExpired?: string }>
+}
+
+/**
+ * «Deshacer producción» (founder, 7-dic). La corrida no se borra: queda marcada con quién y cuándo, y una corrida deshecha no se
+ * deshace otra vez (candado de su fila; el segundo toque devuelve «ya estaba deshecha» sin escribir). Por insumo, en orden de id
+ * (como al registrar), sale lo producido: primero del lote de la corrida y luego FIFO; lo que los lotes ya no tienen (se vendió)
+ * deja el saldo en negativo, la deuda que paga la siguiente entrada (D14). Cada pieza sale al costo de su lote, y lo que queda en
+ * negativo al costo con que entró la corrida, no al de hoy. Producir no restó ingredientes, así que deshacer no regresa ninguno.
+ * Mismo permiso y plan que el ajuste de existencias. El cuerpo se repite entero ante un choque con una venta (que toma los lotes
+ * antes que el insumo): todo lo del intento se deshizo.
+ */
+export async function deshacerProduccion(
+  venueId: string,
+  staffId: string | undefined,
+  runId: string,
+  origen: 'DASHBOARD' | 'MCP' = 'DASHBOARD',
+  procedencia?: Record<string, string>,
+): Promise<ResultadoDeDeshacer> {
+  const r = await withSerializableRetry(
+    async tx => {
+      const [run] = await tx.$queryRaw<Array<{ id: string; undoneAt: Date | null; result: Prisma.JsonValue }>>`
+        SELECT id, "undoneAt", result
+          FROM "InventoryProductionRun"
+         WHERE id = ${runId} AND "venueId" = ${venueId}
+           FOR UPDATE`
+      if (!run) throw new NotFoundError('No encontré esa producción en esta sucursal.', 'PRODUCTION_RUN_NOT_FOUND')
+      const guardado = run.result as unknown as Guardado
+      const renglones = [...(guardado.items ?? [])].sort((a, b) => (a.rawMaterialId < b.rawMaterialId ? -1 : 1))
+      if (run.undoneAt) {
+        return {
+          runId,
+          alreadyUndone: true,
+          undoneAt: run.undoneAt.toISOString(),
+          items: renglones.map(({ rawMaterialId, name, unit, quantity }) => ({ rawMaterialId, name, unit, quantity })),
+        }
+      }
+
+      const ids = renglones.map(i => i.rawMaterialId)
+      const filas = await tx.$queryRaw<Array<{ id: string; name: string; active: boolean; deletedAt: Date | null; costPerUnit: Prisma.Decimal }>>`
+        SELECT id, name, active, "deletedAt", "costPerUnit"
+          FROM "RawMaterial"
+         WHERE "venueId" = ${venueId} AND id IN (${Prisma.join(ids)})
+         ORDER BY id
+           FOR UPDATE`
+      const porId = new Map(filas.map(f => [f.id, f]))
+      for (const i of renglones) {
+        const insumo = porId.get(i.rawMaterialId)
+        if (!insumo || !insumo.active || insumo.deletedAt) {
+          throw new ConflictError(
+            `«${insumo?.name ?? i.name}» está inactivo o eliminado: no se puede deshacer esta producción.`,
+            'RAW_MATERIAL_INACTIVE',
+          )
+        }
+      }
+
+      // El lote de la corrida, leído con el insumo ya bloqueado (la caducidad y la retención también lo bloquean para bajar su saldo).
+      const lotes = new Map<string, { costPerUnit: Prisma.Decimal; status: BatchStatus; remainingQuantity: Prisma.Decimal } | null>()
+      for (const i of renglones) {
+        const lote = i.batchId
+          ? await tx.stockBatch.findUnique({ where: { id: i.batchId }, select: { costPerUnit: true, status: true, remainingQuantity: true } })
+          : null
+        // Retenidas: su saldo ya salió, pero «Liberar» las regresaría después de deshacer (Codex r5 #5). Primero se libera.
+        if (lote?.status === BatchStatus.QUARANTINED) {
+          throw new ConflictError(
+            `Las piezas de «${i.name}» de esta producción están retenidas. Libera la retención y luego deshazla.`,
+            'PRODUCTION_BATCH_QUARANTINED',
+          )
+        }
+        lotes.set(i.rawMaterialId, lote)
+      }
+
+      const items: ResultadoDeDeshacer['items'] = []
+      for (const i of renglones) {
+        // El costo con que entró: el del lote que creó la corrida (no cambia). Sin lote (corridas de antes del 7-dic), el de hoy.
+        const lote = lotes.get(i.rawMaterialId)
+        // Caducado: lo que le quedaba ya salió como caducado; sólo falta quitar lo que se usó antes (Codex r5 #5).
+        const aQuitar =
+          lote?.status === BatchStatus.EXPIRED
+            ? Prisma.Decimal.max(0, new Prisma.Decimal(i.quantity).sub(lote.remainingQuantity))
+            : new Prisma.Decimal(i.quantity)
+        const yaCaducado = lote?.status === BatchStatus.EXPIRED ? { alreadyExpired: new Prisma.Decimal(lote.remainingQuantity).toString() } : {}
+        if (aQuitar.lessThanOrEqualTo(0)) {
+          items.push({ rawMaterialId: i.rawMaterialId, name: i.name, unit: i.unit, quantity: i.quantity, ...yaCaducado })
+          continue
+        }
+        const movimientos = await deductStockFIFOInTx(
+          tx,
+          venueId,
+          i.rawMaterialId,
+          aQuitar,
+          RawMaterialMovementType.ADJUSTMENT,
+          {
+            reason: 'Producción deshecha',
+            // No es el id de un reembolso: el costo de ventas no la toma (`cogs.service.ts`), igual que la producción.
+            reference: `deshacer-produccion:${runId}`,
+            createdBy: staffId,
+            faltanteEnNegativo: true,
+            primeroElLote: i.batchId,
+            costoDelFaltantePorUnidad: lote?.costPerUnit ?? porId.get(i.rawMaterialId)!.costPerUnit,
+          },
+        )
+        const ultimo = movimientos[movimientos.length - 1]
+        items.push({
+          rawMaterialId: i.rawMaterialId,
+          name: i.name,
+          unit: i.unit,
+          quantity: i.quantity,
+          newStock: ultimo ? new Prisma.Decimal(ultimo.newStock).toString() : undefined,
+          ...yaCaducado,
+        })
+      }
+
+      const undoneAt = new Date()
+      await tx.inventoryProductionRun.update({ where: { id: runId }, data: { undoneAt, undoneById: staffId ?? null } })
+      return { runId, alreadyUndone: false, undoneAt: undoneAt.toISOString(), items }
+    },
+    { reintentarInterbloqueo: true, etiqueta: 'deshacerProduccion' },
+  )
+
+  if (!r.alreadyUndone) {
+    void logAction({
+      staffId,
+      venueId,
+      action: 'INVENTORY_PRODUCTION_UNDONE',
+      entity: 'InventoryProductionRun',
+      entityId: runId,
+      data: { origen, items: r.items.map(i => ({ rawMaterialId: i.rawMaterialId, name: i.name, quantity: i.quantity })), ...procedencia },
+    })
+  }
+  return r
 }

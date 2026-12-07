@@ -8,7 +8,8 @@
 import { BatchStatus, FeatureCategory, InterVenueTransferMode, Prisma, RawMaterialMovementType, Unit, UnitType } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
-import { registrarProduccion } from '@/services/inventory/produccion.service'
+import { deshacerProduccion, listarInsumosHechosAqui, registrarProduccion } from '@/services/inventory/produccion.service'
+import { deductStockFIFO, markExpiredBatches, quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
 import {
   approveInterVenueTransfer,
   createInterVenueTransfer,
@@ -111,7 +112,7 @@ describe('D4 · Registrar producción (corrida con clave en la misma transacció
     const primero = await registrarProduccion(venueId, undefined, pedido)
     const reintento = await registrarProduccion(venueId, undefined, { ...pedido, items: [{ rawMaterialId: id, quantity: 12.0 }] })
 
-    expect(reintento).toEqual({ ...primero, replayed: true })
+    expect(reintento).toEqual({ ...primero, replayed: true, undoneAt: null, undoneByName: null })
     expect(await cuadre(id)).toEqual({ saldo: 12, sumaLotes: 12, cuadra: true })
   })
 
@@ -202,5 +203,289 @@ describe('D4 · Registrar producción (corrida con clave en la misma transacció
     })
     const lotes = await prisma.stockBatch.findMany({ where: { rawMaterialId: destino }, orderBy: { createdAt: 'asc' }, take: 10 })
     expect(lotes.map(l => num(l.costPerUnit))).toEqual([4, 0])
+  })
+
+  // ── Dirección A (founder, 7-dic): la verdad la da el SERVIDOR ──────────────────────────────────────────────────────────────
+
+  it('A: una producción que el panel no vio → 409 «¿Es otra tanda?» y no suma; con la que vio, suma y queda como la última', async () => {
+    const id = await piezaHorneada()
+    const primera = await registrarProduccion(venueId, undefined, {
+      idempotencyKey: `prod-a1-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 40, lastSeenProductionRunId: null }],
+    })
+
+    // El PANADERO perdió la respuesta y vuelve a capturar 40 con la pantalla de antes (no vio la primera): otra clave.
+    await expect(
+      registrarProduccion(venueId, undefined, {
+        idempotencyKey: `prod-a2-${tag()}`,
+        items: [{ rawMaterialId: id, quantity: 40, lastSeenProductionRunId: null }],
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PRODUCTION_NEWER_EXISTS',
+      details: {
+        found: [
+          expect.objectContaining({
+            rawMaterialId: id,
+            lastProductionRunId: primera.runId,
+            unseen: [expect.objectContaining({ runId: primera.runId, quantity: '40', undoneAt: null })],
+            moreUnseen: false,
+          }),
+        ],
+      },
+    })
+    expect(await cuadre(id)).toEqual({ saldo: 40, sumaLotes: 40, cuadra: true })
+
+    // «Sí, registrar otra»: lo visto ahora es la primera.
+    const otra = await registrarProduccion(venueId, undefined, {
+      idempotencyKey: `prod-a2-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 40, lastSeenProductionRunId: primera.runId }],
+    })
+    expect(otra.replayed).toBe(false)
+    expect(await cuadre(id)).toEqual({ saldo: 80, sumaLotes: 80, cuadra: true })
+    const rm = await prisma.rawMaterial.findUniqueOrThrow({ where: { id }, select: { lastProductionRunId: true } })
+    expect(rm.lastProductionRunId).toBe(otra.runId)
+
+    // La lista enseña la última producción junto al campo.
+    const lista = await listarInsumosHechosAqui(venueId, { search: (await prisma.rawMaterial.findUniqueOrThrow({ where: { id } })).name })
+    expect(lista.items[0].lastProduction).toEqual(expect.objectContaining({ runId: otra.runId, quantity: '40', undoneAt: null }))
+  })
+
+  it('A: dos pestañas con otra clave a la vez y lo mismo visto: suma UNA, la otra recibe la pregunta', async () => {
+    const id = await piezaHorneada()
+    const intento = (k: string) =>
+      registrarProduccion(venueId, undefined, {
+        idempotencyKey: `prod-pestana-${k}-${tag()}`,
+        items: [{ rawMaterialId: id, quantity: 40, lastSeenProductionRunId: null }],
+      })
+    const r = await Promise.allSettled([intento('a'), intento('b')])
+
+    expect(r.map(x => x.status).sort()).toEqual(['fulfilled', 'rejected'])
+    const rechazo = r.find(x => x.status === 'rejected') as PromiseRejectedResult
+    expect(rechazo.reason).toMatchObject({ statusCode: 409, code: 'PRODUCTION_NEWER_EXISTS' })
+    expect(await cuadre(id)).toEqual({ saldo: 40, sumaLotes: 40, cuadra: true })
+  })
+
+  // ── Deshacer producción ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  async function loteComprado(rawMaterialId: string, cantidad: number, costo: number, fecha: string) {
+    await prisma.stockBatch.create({
+      data: {
+        rawMaterialId,
+        venueId,
+        batchNumber: `C-${tag()}`,
+        initialQuantity: N(cantidad),
+        remainingQuantity: N(cantidad),
+        unit: Unit.PIECE,
+        costPerUnit: N(costo),
+        receivedDate: new Date(fecha),
+        status: BatchStatus.ACTIVE,
+      },
+    })
+    await prisma.rawMaterial.update({ where: { id: rawMaterialId }, data: { currentStock: { increment: cantidad } } })
+  }
+
+  it('deshacer recién registrada: sale del lote de la corrida (a su costo), no del lote comprado más viejo, y queda marcada', async () => {
+    const id = await piezaHorneada()
+    await loteComprado(id, 10, 4, '2026-12-01T00:00:00Z')
+    const corrida = await registrarProduccion(venueId, 'staff-d4', {
+      idempotencyKey: `prod-d1-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 40, lastSeenProductionRunId: null }],
+    })
+    expect(await cuadre(id)).toEqual({ saldo: 50, sumaLotes: 50, cuadra: true })
+
+    const r = await deshacerProduccion(venueId, 'staff-d4', corrida.runId)
+
+    expect(r.alreadyUndone).toBe(false)
+    expect(await cuadre(id)).toEqual({ saldo: 10, sumaLotes: 10, cuadra: true })
+    const lotes = await prisma.stockBatch.findMany({ where: { rawMaterialId: id }, orderBy: { receivedDate: 'asc' }, take: 10 })
+    expect(lotes.map(l => [num(l.costPerUnit), num(l.remainingQuantity), l.status])).toEqual([
+      [4, 10, BatchStatus.ACTIVE],
+      [0, 0, BatchStatus.DEPLETED],
+    ])
+    const salida = await prisma.rawMaterialMovement.findMany({
+      where: { rawMaterialId: id, reference: `deshacer-produccion:${corrida.runId}` },
+      take: 10,
+    })
+    expect(salida.map(m => [m.type, m.reason, num(m.quantity), num(m.costImpact)])).toEqual([
+      [RawMaterialMovementType.ADJUSTMENT, 'Producción deshecha', -40, 0],
+    ])
+    const run = await prisma.inventoryProductionRun.findUniqueOrThrow({ where: { id: corrida.runId } })
+    expect([run.undoneById, run.undoneAt instanceof Date]).toEqual(['staff-d4', true])
+  })
+
+  it('deshacer después de vender 30 de 40: queda en −30, los lotes en 0, y la siguiente horneada paga la deuda primero', async () => {
+    const id = await piezaHorneada()
+    const corrida = await registrarProduccion(venueId, undefined, {
+      idempotencyKey: `prod-d2-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 40, lastSeenProductionRunId: null }],
+    })
+    // La CAJERA vende 30 conchas (la venta por receta resta la pieza horneada).
+    await deductStockFIFO(venueId, id, 30, RawMaterialMovementType.USAGE, { reason: 'venta', faltanteEnNegativo: true })
+    expect(await cuadre(id)).toEqual({ saldo: 10, sumaLotes: 10, cuadra: true })
+
+    await deshacerProduccion(venueId, undefined, corrida.runId)
+    expect(await cuadre(id)).toEqual({ saldo: -30, sumaLotes: 0, cuadra: true })
+
+    await registrarProduccion(venueId, undefined, {
+      idempotencyKey: `prod-d2b-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 40, lastSeenProductionRunId: corrida.runId }],
+    })
+    expect(await cuadre(id)).toEqual({ saldo: 10, sumaLotes: 10, cuadra: true })
+  })
+
+  it('deshacer dos veces a la vez (doble toque, dos pestañas): deshace UNA vez; la otra dice «ya estaba deshecha»', async () => {
+    const id = await piezaHorneada({ stock: 0 })
+    const corrida = await registrarProduccion(venueId, undefined, {
+      idempotencyKey: `prod-d3-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 12, lastSeenProductionRunId: null }],
+    })
+    const [a, b] = await Promise.all([deshacerProduccion(venueId, undefined, corrida.runId), deshacerProduccion(venueId, undefined, corrida.runId)])
+
+    expect([a.alreadyUndone, b.alreadyUndone].sort()).toEqual([false, true])
+    expect(await cuadre(id)).toEqual({ saldo: 0, sumaLotes: 0, cuadra: true })
+    expect(
+      await prisma.rawMaterialMovement.count({ where: { rawMaterialId: id, reference: `deshacer-produccion:${corrida.runId}` } }),
+    ).toBe(1)
+    // Y un tercero, más tarde (respuesta perdida y reintento): tampoco escribe.
+    const c = await deshacerProduccion(venueId, undefined, corrida.runId)
+    expect(c.alreadyUndone).toBe(true)
+  })
+
+  it('deshacer una corrida de otra sucursal: 404 y nada cambia', async () => {
+    const id = await piezaHorneada()
+    const corrida = await registrarProduccion(venueId, undefined, {
+      idempotencyKey: `prod-d4-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 5, lastSeenProductionRunId: null }],
+    })
+    await expect(deshacerProduccion(otroVenueId, undefined, corrida.runId)).rejects.toMatchObject({
+      statusCode: 404,
+      code: 'PRODUCTION_RUN_NOT_FOUND',
+    })
+    expect(await cuadre(id)).toEqual({ saldo: 5, sumaLotes: 5, cuadra: true })
+  })
+
+  it('A (Codex r5 #2): su 40 perdido y luego 60 de otro panadero → la pregunta enseña las DOS, no sólo las 60', async () => {
+    const id = await piezaHorneada()
+    const suya = await registrarProduccion(venueId, undefined, {
+      idempotencyKey: `prod-cadena-1-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 40, lastSeenProductionRunId: null }],
+    })
+    const otra = await registrarProduccion(venueId, undefined, {
+      idempotencyKey: `prod-cadena-2-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 60, lastSeenProductionRunId: suya.runId }],
+    })
+    const e = await registrarProduccion(venueId, undefined, {
+      idempotencyKey: `prod-cadena-3-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 40, lastSeenProductionRunId: null }],
+    }).catch(err => err)
+    expect(e.code).toBe('PRODUCTION_NEWER_EXISTS')
+    expect(e.details.found[0].unseen.map((u: { runId: string; quantity: string }) => [u.runId, u.quantity])).toEqual([
+      [otra.runId, '60'],
+      [suya.runId, '40'],
+    ])
+    expect(await cuadre(id)).toEqual({ saldo: 100, sumaLotes: 100, cuadra: true })
+  })
+
+  it('Codex r5 #3: el reintento de una producción que el gerente ya deshizo lo dice', async () => {
+    const id = await piezaHorneada()
+    const pedido = { idempotencyKey: `prod-r-deshecha-${tag()}`, items: [{ rawMaterialId: id, quantity: 8, lastSeenProductionRunId: null }] }
+    const r = await registrarProduccion(venueId, undefined, pedido)
+    await deshacerProduccion(venueId, undefined, r.runId)
+    const reintento = await registrarProduccion(venueId, undefined, pedido)
+    expect(reintento).toEqual(expect.objectContaining({ runId: r.runId, replayed: true, undoneAt: expect.any(String) }))
+    expect(await cuadre(id)).toEqual({ saldo: 0, sumaLotes: 0, cuadra: true })
+  })
+
+  it('Codex r5 #6: el faltante de deshacer se valúa al costo con que entró, también en $0 (no queda «sin costo»)', async () => {
+    const id = await piezaHorneada({ costo: 0 })
+    const corrida = await registrarProduccion(venueId, undefined, {
+      idempotencyKey: `prod-cero-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 10, lastSeenProductionRunId: null }],
+    })
+    await deductStockFIFO(venueId, id, 10, RawMaterialMovementType.USAGE, { reason: 'venta', faltanteEnNegativo: true })
+    // Después le ponen precio al insumo: el faltante de deshacer sigue a $0, el costo con que entró.
+    await prisma.rawMaterial.update({ where: { id }, data: { costPerUnit: N(7) } })
+    await deshacerProduccion(venueId, undefined, corrida.runId)
+    const salida = await prisma.rawMaterialMovement.findMany({
+      where: { rawMaterialId: id, reference: `deshacer-produccion:${corrida.runId}` },
+      take: 10,
+    })
+    expect(salida.map(m => [m.batchId, num(m.quantity), num(m.costImpact)])).toEqual([[null, -10, 0]])
+    expect(await cuadre(id)).toEqual({ saldo: -10, sumaLotes: 0, cuadra: true })
+  })
+
+  it('Codex r5 #5: con el lote de la tanda caducado, deshacer sólo quita lo que se vendió (lo caducado ya salió)', async () => {
+    const id = await piezaHorneada()
+    const corrida = await registrarProduccion(venueId, undefined, {
+      idempotencyKey: `prod-caduca-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 40, lastSeenProductionRunId: null }],
+    })
+    await deductStockFIFO(venueId, id, 30, RawMaterialMovementType.USAGE, { reason: 'venta', faltanteEnNegativo: true })
+    // Caduca (lo que hace el cron diario): el lote sale con sus 10 y el saldo baja a 0.
+    const lote = await prisma.stockBatch.findFirstOrThrow({ where: { rawMaterialId: id } })
+    await prisma.stockBatch.update({ where: { id: lote.id }, data: { expirationDate: new Date(Date.now() - 60_000) } })
+    await markExpiredBatches(venueId)
+    expect(await cuadre(id)).toEqual({ saldo: 0, sumaLotes: 0, cuadra: true })
+    // Al otro día hornean 50 de verdad.
+    await registrarProduccion(venueId, undefined, {
+      idempotencyKey: `prod-caduca-2-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 50, lastSeenProductionRunId: corrida.runId }],
+    })
+
+    const r = await deshacerProduccion(venueId, undefined, corrida.runId)
+
+    // Sin la tanda equivocada: 30 vendidas sin piezas (−30) y 50 horneadas → 20.
+    expect(r.items[0]).toEqual(expect.objectContaining({ quantity: '40', alreadyExpired: '10' }))
+    expect(await cuadre(id)).toEqual({ saldo: 20, sumaLotes: 20, cuadra: true })
+  })
+
+  it('Codex r5 #5: con el lote de la tanda retenido, no se deshace hasta liberarlo', async () => {
+    const id = await piezaHorneada()
+    const corrida = await registrarProduccion(venueId, undefined, {
+      idempotencyKey: `prod-retenida-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 40, lastSeenProductionRunId: null }],
+    })
+    const lote = await prisma.stockBatch.findFirstOrThrow({ where: { rawMaterialId: id } })
+    await quarantineBatch(venueId, lote.id, 'se quemaron')
+    await expect(deshacerProduccion(venueId, undefined, corrida.runId)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PRODUCTION_BATCH_QUARANTINED',
+    })
+    expect((await prisma.inventoryProductionRun.findUniqueOrThrow({ where: { id: corrida.runId } })).undoneAt).toBeNull()
+    await releaseBatchFromQuarantine(venueId, lote.id, 'estaban bien')
+    await deshacerProduccion(venueId, undefined, corrida.runId)
+    expect(await cuadre(id)).toEqual({ saldo: 0, sumaLotes: 0, cuadra: true })
+  })
+
+  it('Codex r5 #8: una venta tiene tomado el lote cuando el gerente deshace → se reintenta sola y sale UNA vez', async () => {
+    const id = await piezaHorneada()
+    const corrida = await registrarProduccion(venueId, undefined, {
+      idempotencyKey: `prod-cruce-${tag()}`,
+      items: [{ rawMaterialId: id, quantity: 20, lastSeenProductionRunId: null }],
+    })
+    const lote = await prisma.stockBatch.findFirstOrThrow({ where: { rawMaterialId: id } })
+    let soltar: () => void = () => undefined
+    const puedeSoltar = new Promise<void>(r => (soltar = r))
+    let avisar: () => void = () => undefined
+    const tomado = new Promise<void>(r => (avisar = r))
+    // La «venta»: toma el lote (como su FOR UPDATE NOWAIT) y tarda en terminar.
+    const venta = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT id FROM "StockBatch" WHERE id = ${lote.id} FOR UPDATE`
+        avisar()
+        await puedeSoltar
+      },
+      { timeout: 10_000 },
+    )
+    await tomado
+    const deshacer = deshacerProduccion(venueId, undefined, corrida.runId)
+    setTimeout(() => soltar(), 150)
+    await venta
+    const r = await deshacer
+
+    expect(r.alreadyUndone).toBe(false)
+    expect(await prisma.rawMaterialMovement.count({ where: { reference: `deshacer-produccion:${corrida.runId}` } })).toBe(1)
+    expect(await cuadre(id)).toEqual({ saldo: 0, sumaLotes: 0, cuadra: true })
   })
 })

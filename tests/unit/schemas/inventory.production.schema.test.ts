@@ -2,25 +2,44 @@
  * hz:ddfcd1d0:D4 (dirección B): forma de «Registrar producción» y de la casilla «Lo hacemos aquí» del insumo. Los mensajes van en
  * español porque `validation.ts` los muestra tal cual.
  */
-import { CreateRawMaterialSchema, RegisterProductionSchema, UpdateRawMaterialSchema } from '@/schemas/dashboard/inventory.schema'
+import {
+  CreateRawMaterialSchema,
+  ListProductionRunsSchema,
+  RegisterProductionSchema,
+  UndoProductionSchema,
+  UpdateRawMaterialSchema,
+} from '@/schemas/dashboard/inventory.schema'
 
 const CUID = 'cjld2cjxh0000qzrmn831i7rn'
 const OTRO = 'cjld2cjxh0000qzrmn831i7ro'
 
 const mensajes = (r: { success: boolean; error?: { issues: { message: string }[] } }) =>
   r.success ? '' : (r.error?.issues ?? []).map(i => i.message).join(' | ')
+/** El código que `validation.ts` manda con el 400 (Codex r5 #4: el panel lo necesita para no tratarlo como «en duda»). */
+const codigos = (r: { success: boolean; error?: { issues: unknown[] } }) =>
+  r.success ? [] : (r.error?.issues ?? []).map(i => (i as { params?: { code?: string } }).params?.code).filter(Boolean)
+/** Cada renglón lleva la última producción que la pantalla enseñaba (dirección A, 7-dic). */
+const r = (rawMaterialId: string, quantity: number) => ({ rawMaterialId, quantity, lastSeenProductionRunId: null })
 
 describe('RegisterProductionSchema', () => {
   const base = {
     params: { venueId: CUID },
-    body: { idempotencyKey: 'prod-2026-12-06-abc123', items: [{ rawMaterialId: CUID, quantity: 40 }] },
+    body: { idempotencyKey: 'prod-2026-12-06-abc123', items: [r(CUID, 40)] },
   }
   const con = (body: Record<string, unknown>) => RegisterProductionSchema.safeParse({ ...base, body: { ...base.body, ...body } })
 
   it('acepta un registro normal (y cantidades con hasta 3 decimales)', () => {
     expect(con({}).success).toBe(true)
-    expect(con({ items: [{ rawMaterialId: CUID, quantity: 1.25 }] }).success).toBe(true)
-    expect(con({ items: [{ rawMaterialId: CUID, quantity: 0.001 }] }).success).toBe(true)
+    expect(con({ items: [r(CUID, 1.25)] }).success).toBe(true)
+    expect(con({ items: [r(CUID, 0.001)] }).success).toBe(true)
+    expect(con({ items: [{ ...r(CUID, 40), lastSeenProductionRunId: 'cjld2cjxh0000qzrmn831i7rz' }] }).success).toBe(true)
+  })
+
+  it('exige la última producción vista (un panel viejo que no la manda recibe «Recarga la página»)', () => {
+    const x = con({ items: [{ rawMaterialId: CUID, quantity: 40 }] })
+    expect(x.success).toBe(false)
+    expect(mensajes(x)).toMatch(/Recarga la página/)
+    expect(con({ items: [{ ...r(CUID, 40), lastSeenProductionRunId: 'id con espacios' }] }).success).toBe(false)
   })
 
   it.each([
@@ -34,29 +53,24 @@ describe('RegisterProductionSchema', () => {
     ['con un pelo de más de 3 decimales', 1.0000000001],
     ['demasiado grande', 1_000_000],
   ])('rechaza una cantidad %s', (_n, quantity) => {
-    const r = con({ items: [{ rawMaterialId: CUID, quantity }] })
-    expect(r.success).toBe(false)
-    expect(mensajes(r)).toMatch(/[áéíóúa-z]/i)
+    const x = con({ items: [r(CUID, quantity)] })
+    expect(x.success).toBe(false)
+    expect(mensajes(x)).toMatch(/[áéíóúa-z]/i)
   })
 
   it('rechaza el mismo insumo dos veces en un registro', () => {
-    const r = con({
-      items: [
-        { rawMaterialId: CUID, quantity: 1 },
-        { rawMaterialId: CUID, quantity: 2 },
-      ],
-    })
-    expect(r.success).toBe(false)
-    expect(mensajes(r)).toMatch(/una sola vez/)
+    const x = con({ items: [r(CUID, 1), r(CUID, 2)] })
+    expect(x.success).toBe(false)
+    expect(mensajes(x)).toMatch(/una sola vez/)
+    expect(codigos(x)).toContain('PRODUCTION_DUPLICATE_ITEM')
   })
 
   it('rechaza un registro vacío y uno de más de 100 renglones', () => {
     expect(con({ items: [] }).success).toBe(false)
-    const muchos = Array.from({ length: 101 }, (_, i) => ({
-      rawMaterialId: `cjld2cjxh0000qzrmn8${String(i).padStart(6, '0')}`,
-      quantity: 1,
-    }))
-    expect(con({ items: muchos }).success).toBe(false)
+    const muchos = Array.from({ length: 101 }, (_, i) => r(`cjld2cjxh0000qzrmn8${String(i).padStart(6, '0')}`, 1))
+    const x = con({ items: muchos })
+    expect(x.success).toBe(false)
+    expect(codigos(x)).toContain('PRODUCTION_TOO_MANY_ITEMS')
   })
 
   it.each([
@@ -70,10 +84,7 @@ describe('RegisterProductionSchema', () => {
   it('dos insumos distintos pasan', () => {
     expect(
       con({
-        items: [
-          { rawMaterialId: CUID, quantity: 40 },
-          { rawMaterialId: OTRO, quantity: 12 },
-        ],
+        items: [r(CUID, 40), r(OTRO, 12)],
       }).success,
     ).toBe(true)
   })
@@ -133,5 +144,19 @@ describe('Insumo «Lo hacemos aquí» y costo $0', () => {
   it('edición: un costo negativo se rechaza', () => {
     const r = UpdateRawMaterialSchema.safeParse({ params: { venueId: CUID, rawMaterialId: OTRO }, body: { costPerUnit: -2 } })
     expect(r.success).toBe(false)
+  })
+})
+
+describe('Historial y «Deshacer» (hz:ddfcd1d0:D4)', () => {
+  it('lista: offset y limit (el tope de 50 lo pone el servicio, como en la lista de insumos)', () => {
+    expect(ListProductionRunsSchema.safeParse({ params: { venueId: CUID }, query: {} }).success).toBe(true)
+    expect(ListProductionRunsSchema.safeParse({ params: { venueId: CUID }, query: { offset: '20', limit: '50' } }).success).toBe(true)
+    expect(ListProductionRunsSchema.safeParse({ params: { venueId: CUID }, query: { limit: '0' } }).success).toBe(false)
+    expect(ListProductionRunsSchema.safeParse({ params: { venueId: CUID }, query: { offset: '-1' } }).success).toBe(false)
+  })
+
+  it('deshacer: pide la corrida', () => {
+    expect(UndoProductionSchema.safeParse({ params: { venueId: CUID, runId: OTRO } }).success).toBe(true)
+    expect(UndoProductionSchema.safeParse({ params: { venueId: CUID, runId: '' } }).success).toBe(false)
   })
 })

@@ -6,28 +6,41 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import AppError from '@/errors/AppError'
-import { crearLoteEnTx } from '@/services/dashboard/fifoBatch.service'
+import { crearLoteEnTx, deductStockFIFOInTx } from '@/services/dashboard/fifoBatch.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { huellaDeProduccion, listarInsumosHechosAqui, registrarProduccion } from '@/services/inventory/produccion.service'
+import {
+  deshacerProduccion,
+  huellaDeProduccion,
+  listarInsumosHechosAqui,
+  listarProducciones,
+  registrarProduccion,
+} from '@/services/inventory/produccion.service'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
-jest.mock('@/services/dashboard/fifoBatch.service', () => ({ crearLoteEnTx: jest.fn() }))
+jest.mock('@/services/dashboard/fifoBatch.service', () => ({ crearLoteEnTx: jest.fn(), deductStockFIFOInTx: jest.fn() }))
 jest.mock('@/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 
 const tx = {
-  inventoryProductionRun: { create: jest.fn(), update: jest.fn() },
+  inventoryProductionRun: { create: jest.fn(), update: jest.fn(), findMany: jest.fn(), findFirst: jest.fn() },
   $queryRaw: jest.fn(),
   rawMaterial: { update: jest.fn() },
   rawMaterialMovement: { create: jest.fn() },
+  stockBatch: { findUnique: jest.fn() },
+  staff: { findMany: jest.fn() },
 }
 
 jest.mock('@/utils/serializableRetry', () => ({
   withDeadlockRetry: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
+  withSerializableRetry: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
 }))
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
-  default: { inventoryProductionRun: { findUnique: jest.fn() }, rawMaterial: { count: jest.fn(), findMany: jest.fn() } },
+  default: {
+    inventoryProductionRun: { findUnique: jest.fn(), findMany: jest.fn(), count: jest.fn() },
+    rawMaterial: { count: jest.fn(), findMany: jest.fn() },
+    staff: { findMany: jest.fn() },
+  },
 }))
 
 const D = (v: string | number) => new Prisma.Decimal(v)
@@ -97,8 +110,12 @@ describe('registrarProduccion (hz:ddfcd1d0:D4)', () => {
     const lotes = (crearLoteEnTx as jest.Mock).mock.calls
     expect(lotes.map(c => c[1])).toEqual([CUERNO, CONCHA])
     expect(lotes[1][2]).toEqual(expect.objectContaining({ quantity: 40, unit: 'PIECE', costPerUnit: 0 }))
+    // La corrida queda como la última producción del insumo (dirección A, 7-dic): el siguiente registro la compara.
     expect(tx.rawMaterial.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: CONCHA }, data: { currentStock: { increment: 40 } } }),
+      expect.objectContaining({
+        where: { id: CONCHA },
+        data: { currentStock: { increment: 40 }, lastProductionRunId: 'crun00000000000000000000a' },
+      }),
     )
     const mov = tx.rawMaterialMovement.create.mock.calls[1][0].data
     expect(mov).toEqual(
@@ -249,6 +266,148 @@ describe('registrarProduccion (hz:ddfcd1d0:D4)', () => {
     expect(e.code).toBe('PRODUCTION_COST_TOO_HIGH')
     expect(crearLoteEnTx).not.toHaveBeenCalled()
   })
+
+  describe('dirección A (7-dic): la última producción que vio el panel', () => {
+    const VISTA = 'crunvista000000000000000a'
+    const NUEVA = 'crunnueva000000000000000a'
+
+    const OTRA = 'crunotra0000000000000000a'
+    const corridaDe = (id: string, cantidad: string, anterior: string | null, quien: string, hora: string) => ({
+      id,
+      createdAt: new Date(hora),
+      createdById: quien,
+      undoneAt: null,
+      undoneById: null,
+      result: {
+        runId: id,
+        items: [{ rawMaterialId: CONCHA, name: 'Concha horneada', unit: 'PIECE', quantity: cantidad, newStock: '0', previousRunId: anterior }],
+      },
+    })
+
+    beforeEach(() => {
+      // La cadena: NUEVA (60, de Luis) ← OTRA (40, de Ana) ← VISTA.
+      const cadena = new Map([
+        [NUEVA, corridaDe(NUEVA, '60', OTRA, 'cstaff00000000000000000c', '2026-12-07T16:35:00Z')],
+        [OTRA, corridaDe(OTRA, '40', VISTA, 'cstaff00000000000000000b', '2026-12-07T16:32:00Z')],
+      ])
+      tx.inventoryProductionRun.findFirst.mockImplementation(async ({ where }: any) => cadena.get(where.id) ?? null)
+      tx.staff.findMany.mockResolvedValue([
+        { id: 'cstaff00000000000000000b', firstName: 'Ana', lastName: 'López' },
+        { id: 'cstaff00000000000000000c', firstName: 'Luis', lastName: 'Pérez' },
+      ])
+    })
+
+    it('hay una más nueva que el panel no vio: 409 PRODUCTION_NEWER_EXISTS con lo que encontró, y no escribe nada', async () => {
+      tx.$queryRaw.mockResolvedValue([fila(CUERNO), fila(CONCHA, { lastProductionRunId: NUEVA })])
+      const e = await rechazo(
+        registrarProduccion(VENUE, 'cstaff00000000000000000a', {
+          idempotencyKey: 'k-otra-tanda',
+          items: [
+            { rawMaterialId: CONCHA, quantity: 40, lastSeenProductionRunId: VISTA },
+            { rawMaterialId: CUERNO, quantity: 12, lastSeenProductionRunId: null },
+          ],
+        }),
+      )
+      expect(e.statusCode).toBe(409)
+      expect(e.code).toBe('PRODUCTION_NEWER_EXISTS')
+      // Enseña TODAS las que no vio, de la más nueva a la más vieja (la suya de 40 no queda escondida tras las 60 de Luis).
+      expect(e.details).toEqual({
+        found: [
+          {
+            rawMaterialId: CONCHA,
+            name: 'Concha horneada',
+            unit: 'PIECE',
+            lastProductionRunId: NUEVA,
+            unseen: [
+              { runId: NUEVA, quantity: '60', createdAt: '2026-12-07T16:35:00.000Z', createdByName: 'Luis Pérez', undoneAt: null },
+              { runId: OTRA, quantity: '40', createdAt: '2026-12-07T16:32:00.000Z', createdByName: 'Ana López', undoneAt: null },
+            ],
+            moreUnseen: false,
+          },
+        ],
+      })
+      // Sólo lee corridas de esta sucursal.
+      expect(tx.inventoryProductionRun.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: NUEVA, venueId: VENUE } }))
+      expect(crearLoteEnTx).not.toHaveBeenCalled()
+      expect(tx.rawMaterial.update).not.toHaveBeenCalled()
+      expect(tx.rawMaterialMovement.create).not.toHaveBeenCalled()
+      expect(logAction).not.toHaveBeenCalled()
+    })
+
+    it('el panel no había visto ninguna y ya hay una: también pregunta', async () => {
+      tx.inventoryProductionRun.findFirst.mockImplementation(async ({ where }: any) =>
+        where.id === NUEVA ? corridaDe(NUEVA, '60', null, 'cstaff00000000000000000c', '2026-12-07T16:35:00Z') : null,
+      )
+      tx.$queryRaw.mockResolvedValue([fila(CONCHA, { lastProductionRunId: NUEVA })])
+      const e = await rechazo(
+        registrarProduccion(VENUE, undefined, {
+          idempotencyKey: 'k-primera-vista',
+          items: [{ rawMaterialId: CONCHA, quantity: 40, lastSeenProductionRunId: null }],
+        }),
+      )
+      expect(e.code).toBe('PRODUCTION_NEWER_EXISTS')
+      expect(e.details.found[0]).toEqual(expect.objectContaining({ unseen: [expect.objectContaining({ runId: NUEVA })], moreUnseen: false }))
+    })
+
+    it('más de 10 sin ver: enseña 10 y avisa que hay más', async () => {
+      tx.inventoryProductionRun.findFirst.mockImplementation(async ({ where }: any) =>
+        corridaDe(where.id, '1', `${where.id}x`, 'cstaff00000000000000000b', '2026-12-07T16:35:00Z'),
+      )
+      tx.$queryRaw.mockResolvedValue([fila(CONCHA, { lastProductionRunId: 'crun-cabeza' })])
+      const e = await rechazo(
+        registrarProduccion(VENUE, undefined, {
+          idempotencyKey: 'k-muchas',
+          items: [{ rawMaterialId: CONCHA, quantity: 1, lastSeenProductionRunId: VISTA }],
+        }),
+      )
+      expect(e.details.found[0].unseen).toHaveLength(10)
+      expect(e.details.found[0].moreUnseen).toBe(true)
+    })
+
+    it('lo que vio el panel es la última: suma y la corrida nueva queda como la última, con su lote en el resultado', async () => {
+      tx.$queryRaw.mockResolvedValue([fila(CONCHA, { lastProductionRunId: VISTA })])
+      const r = await registrarProduccion(VENUE, undefined, {
+        idempotencyKey: 'k-vista',
+        items: [{ rawMaterialId: CONCHA, quantity: 40, lastSeenProductionRunId: VISTA }],
+      })
+      expect(r.replayed).toBe(false)
+      expect(tx.rawMaterial.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { currentStock: { increment: 40 }, lastProductionRunId: 'crun00000000000000000000a' } }),
+      )
+      // El lote de la corrida va en el resultado: «Deshacer» saca primero de ahí y con su costo.
+      expect(r.items[0]).toEqual(expect.objectContaining({ batchId: `lote-${CONCHA}`, previousRunId: VISTA }))
+    })
+
+    it('la revisión de la clave va ANTES: el reintento del mismo toque devuelve lo guardado aunque ya haya otra más nueva', async () => {
+      const items = [{ rawMaterialId: CONCHA, quantity: 40, lastSeenProductionRunId: VISTA }]
+      findUnique.mockResolvedValue({ requestHash: huellaDeProduccion(items), result: { runId: 'crun-mio', items: [] } })
+      tx.$queryRaw.mockResolvedValue([fila(CONCHA, { lastProductionRunId: 'crun-mio' })])
+      const r = await registrarProduccion(VENUE, undefined, { idempotencyKey: 'k-mismo-toque', items })
+      expect(r).toEqual(expect.objectContaining({ runId: 'crun-mio', replayed: true, undoneAt: null }))
+      expect(tx.inventoryProductionRun.create).not.toHaveBeenCalled()
+    })
+
+    it('el reintento de una que ya deshicieron lo dice (no la da por vigente)', async () => {
+      const items = [{ rawMaterialId: CONCHA, quantity: 40, lastSeenProductionRunId: VISTA }]
+      findUnique.mockResolvedValue({
+        requestHash: huellaDeProduccion(items),
+        result: { runId: 'crun-mio', items: [] },
+        undoneAt: new Date('2026-12-07T16:40:00Z'),
+        undoneById: 'cstaff00000000000000000b',
+      })
+      ;(prisma.staff.findMany as jest.Mock).mockResolvedValue([{ id: 'cstaff00000000000000000b', firstName: 'Ana', lastName: 'López' }])
+      const r = await registrarProduccion(VENUE, undefined, { idempotencyKey: 'k-deshecha', items })
+      expect(r).toEqual(
+        expect.objectContaining({ replayed: true, undoneAt: '2026-12-07T16:40:00.000Z', undoneByName: 'Ana López' }),
+      )
+    })
+
+    it('la huella no cambia con lo visto: «Sí, registrar otra» reusa la clave del toque', () => {
+      expect(huellaDeProduccion([{ rawMaterialId: CONCHA, quantity: 40, lastSeenProductionRunId: VISTA }])).toBe(
+        huellaDeProduccion([{ rawMaterialId: CONCHA, quantity: 40, lastSeenProductionRunId: NUEVA }]),
+      )
+    })
+  })
 })
 
 describe('huellaDeProduccion', () => {
@@ -287,7 +446,7 @@ describe('listarInsumosHechosAqui (Codex r4 #9: con tope, búsqueda en el servid
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 50, skip: 0 }))
     expect(r).toEqual({
       // El SKU distingue dos insumos con el mismo nombre (Codex código r1 #9).
-      items: [{ id: CONCHA, name: 'Concha horneada', sku: 'CONCHA-H', unit: 'PIECE', currentStock: '-2' }],
+      items: [{ id: CONCHA, name: 'Concha horneada', sku: 'CONCHA-H', unit: 'PIECE', currentStock: '-2', lastProduction: null }],
       total: 130,
       hasMore: true,
       nextOffset: 1,
@@ -303,5 +462,214 @@ describe('listarInsumosHechosAqui (Codex r4 #9: con tope, búsqueda en el servid
     count.mockResolvedValue(1)
     const r = await listarInsumosHechosAqui(VENUE, {})
     expect(r).toMatchObject({ total: 1, hasMore: false, nextOffset: null })
+  })
+
+  it('cada insumo enseña su última producción (cantidad, hora, quién y si se deshizo)', async () => {
+    findMany.mockResolvedValue([
+      { id: CONCHA, name: 'Concha horneada', sku: 'CONCHA-H', unit: 'PIECE', currentStock: D(60), lastProductionRunId: 'crun-u' },
+    ])
+    ;(prisma.inventoryProductionRun.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: 'crun-u',
+        createdAt: new Date('2026-12-07T16:32:00Z'),
+        createdById: 'cstaff00000000000000000a',
+        undoneAt: null,
+        undoneById: null,
+        result: { runId: 'crun-u', items: [{ rawMaterialId: CONCHA, name: 'Concha horneada', unit: 'PIECE', quantity: '40' }] },
+      },
+    ])
+    ;(prisma.staff.findMany as jest.Mock).mockResolvedValue([{ id: 'cstaff00000000000000000a', firstName: 'Ana', lastName: 'López' }])
+    const r = await listarInsumosHechosAqui(VENUE, {})
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ lastProductionRunId: true }) }))
+    expect(r.items[0].lastProduction).toEqual({
+      runId: 'crun-u',
+      quantity: '40',
+      createdAt: '2026-12-07T16:32:00.000Z',
+      createdByName: 'Ana López',
+      undoneAt: null,
+    })
+  })
+})
+
+describe('deshacerProduccion (founder, 7-dic)', () => {
+  const RUN = 'crun00000000000000000000a'
+  const corrida = (cambios: Record<string, unknown> = {}) => ({
+    id: RUN,
+    undoneAt: null,
+    undoneById: null,
+    createdAt: new Date('2026-12-07T16:32:00Z'),
+    result: {
+      runId: RUN,
+      items: [
+        { rawMaterialId: CONCHA, name: 'Concha horneada', unit: 'PIECE', quantity: '40', newStock: '60', batchId: 'lote-c' },
+        { rawMaterialId: CUERNO, name: 'Cuerno horneado', unit: 'PIECE', quantity: '12', newStock: '12', batchId: 'lote-a' },
+      ],
+    },
+    ...cambios,
+  })
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    tx.$queryRaw.mockReset()
+    tx.$queryRaw.mockResolvedValueOnce([corrida()]).mockResolvedValueOnce([fila(CUERNO), fila(CONCHA)])
+    tx.stockBatch.findUnique.mockImplementation(async ({ where }: any) => ({
+      costPerUnit: where.id === 'lote-c' ? D('0.5') : D(0),
+      status: 'ACTIVE',
+      remainingQuantity: D(where.id === 'lote-c' ? 20 : 12),
+    }))
+    ;(deductStockFIFOInTx as jest.Mock).mockImplementation(async (_tx, _v, id, cantidad) => [
+      { newStock: D(id === CONCHA ? 20 : 0).sub(cantidad) },
+    ])
+    tx.inventoryProductionRun.update.mockResolvedValue({})
+  })
+
+  it('saca cada insumo de sus lotes (el de la corrida primero), deja ir a negativo, al costo con que entró, y marca la corrida', async () => {
+    const r = await deshacerProduccion(VENUE, 'cstaff00000000000000000a', RUN)
+
+    expect(r.alreadyUndone).toBe(false)
+    const llamadas = (deductStockFIFOInTx as jest.Mock).mock.calls
+    // En orden de id, como al registrar: el cuerno primero.
+    expect(llamadas.map(c => c[2])).toEqual([CUERNO, CONCHA])
+    const [, venue, insumo, cantidad, tipo, meta] = llamadas[1]
+    expect([venue, insumo, new Prisma.Decimal(cantidad).toString(), tipo]).toEqual([VENUE, CONCHA, '40', 'ADJUSTMENT'])
+    expect(meta).toEqual(
+      expect.objectContaining({
+        reason: 'Producción deshecha',
+        reference: `deshacer-produccion:${RUN}`,
+        createdBy: 'cstaff00000000000000000a',
+        faltanteEnNegativo: true,
+        primeroElLote: 'lote-c',
+      }),
+    )
+    expect(new Prisma.Decimal(meta.costoDelFaltantePorUnidad).toString()).toBe('0.5')
+    expect(tx.inventoryProductionRun.update).toHaveBeenCalledWith({
+      where: { id: RUN },
+      data: { undoneAt: expect.any(Date), undoneById: 'cstaff00000000000000000a' },
+    })
+    expect(r.items.find(i => i.rawMaterialId === CONCHA)).toEqual(expect.objectContaining({ quantity: '40', newStock: '-20' }))
+    expect(logAction).toHaveBeenCalledTimes(1)
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'INVENTORY_PRODUCTION_UNDONE', entity: 'InventoryProductionRun', entityId: RUN, venueId: VENUE }),
+    )
+  })
+
+  it('una corrida ya deshecha: devuelve «ya estaba deshecha» y no escribe nada (doble toque, dos pestañas, reintento)', async () => {
+    tx.$queryRaw.mockReset()
+    tx.$queryRaw.mockResolvedValueOnce([corrida({ undoneAt: new Date('2026-12-07T16:40:00Z'), undoneById: 'cstaff00000000000000000b' })])
+    const r = await deshacerProduccion(VENUE, 'cstaff00000000000000000a', RUN)
+    expect(r).toEqual(expect.objectContaining({ alreadyUndone: true, undoneAt: '2026-12-07T16:40:00.000Z' }))
+    expect(deductStockFIFOInTx).not.toHaveBeenCalled()
+    expect(tx.inventoryProductionRun.update).not.toHaveBeenCalled()
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('una corrida de otra sucursal o que no existe: 404 PRODUCTION_RUN_NOT_FOUND', async () => {
+    tx.$queryRaw.mockReset()
+    tx.$queryRaw.mockResolvedValueOnce([])
+    const e = await rechazo(deshacerProduccion(VENUE, undefined, RUN))
+    expect(e.statusCode).toBe(404)
+    expect(e.code).toBe('PRODUCTION_RUN_NOT_FOUND')
+    expect(deductStockFIFOInTx).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['inactivo', { active: false }],
+    ['borrado', { deletedAt: new Date() }],
+  ])('un insumo %s: 409 RAW_MATERIAL_INACTIVE y no deshace nada', async (_n, cambios) => {
+    tx.$queryRaw.mockReset()
+    tx.$queryRaw.mockResolvedValueOnce([corrida()]).mockResolvedValueOnce([fila(CUERNO), fila(CONCHA, cambios)])
+    const e = await rechazo(deshacerProduccion(VENUE, undefined, RUN))
+    expect(e.statusCode).toBe(409)
+    expect(e.code).toBe('RAW_MATERIAL_INACTIVE')
+    expect(deductStockFIFOInTx).not.toHaveBeenCalled()
+    expect(tx.inventoryProductionRun.update).not.toHaveBeenCalled()
+  })
+
+  it('el lote de la tanda ya caducó: sólo quita lo que se usó antes (lo que quedaba ya salió como caducado)', async () => {
+    tx.stockBatch.findUnique.mockImplementation(async ({ where }: any) =>
+      where.id === 'lote-c'
+        ? { costPerUnit: D('0.5'), status: 'EXPIRED', remainingQuantity: D(10) }
+        : { costPerUnit: D(0), status: 'DEPLETED', remainingQuantity: D(0) },
+    )
+    const r = await deshacerProduccion(VENUE, undefined, RUN)
+    const concha = (deductStockFIFOInTx as jest.Mock).mock.calls.find(c => c[2] === CONCHA)!
+    expect(new Prisma.Decimal(concha[3]).toString()).toBe('30')
+    expect(r.items.find(i => i.rawMaterialId === CONCHA)).toEqual(expect.objectContaining({ quantity: '40', alreadyExpired: '10' }))
+  })
+
+  it('el lote de la tanda caducó entero: no quita nada más, pero queda deshecha', async () => {
+    tx.stockBatch.findUnique.mockImplementation(async ({ where }: any) =>
+      where.id === 'lote-c'
+        ? { costPerUnit: D('0.5'), status: 'EXPIRED', remainingQuantity: D(40) }
+        : { costPerUnit: D(0), status: 'DEPLETED', remainingQuantity: D(0) },
+    )
+    await deshacerProduccion(VENUE, undefined, RUN)
+    expect((deductStockFIFOInTx as jest.Mock).mock.calls.map(c => c[2])).toEqual([CUERNO])
+    expect(tx.inventoryProductionRun.update).toHaveBeenCalled()
+  })
+
+  it('el lote de la tanda está retenido: 409 PRODUCTION_BATCH_QUARANTINED y no deshace nada', async () => {
+    tx.stockBatch.findUnique.mockImplementation(async ({ where }: any) =>
+      where.id === 'lote-c' ? { costPerUnit: D('0.5'), status: 'QUARANTINED', remainingQuantity: D(40) } : null,
+    )
+    const e = await rechazo(deshacerProduccion(VENUE, undefined, RUN))
+    expect(e.statusCode).toBe(409)
+    expect(e.code).toBe('PRODUCTION_BATCH_QUARANTINED')
+    expect(deductStockFIFOInTx).not.toHaveBeenCalled()
+    expect(tx.inventoryProductionRun.update).not.toHaveBeenCalled()
+  })
+
+  it('desmarcado de «Lo hacemos aquí» después: sí se deshace (es corregir lo que ya pasó)', async () => {
+    tx.$queryRaw.mockReset()
+    tx.$queryRaw.mockResolvedValueOnce([corrida()]).mockResolvedValueOnce([fila(CUERNO), fila(CONCHA, { producedInHouse: false })])
+    const r = await deshacerProduccion(VENUE, undefined, RUN)
+    expect(r.alreadyUndone).toBe(false)
+    expect(deductStockFIFOInTx).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('listarProducciones (historial con «Deshacer»)', () => {
+  const findMany = prisma.inventoryProductionRun.findMany as jest.Mock
+  const count = prisma.inventoryProductionRun.count as jest.Mock
+  const staff = prisma.staff.findMany as jest.Mock
+  beforeEach(() => {
+    jest.clearAllMocks()
+    count.mockResolvedValue(3)
+    findMany.mockResolvedValue([
+      {
+        id: 'crun-b',
+        createdAt: new Date('2026-12-07T16:32:00Z'),
+        createdById: 'cstaff00000000000000000a',
+        undoneAt: new Date('2026-12-07T16:40:00Z'),
+        undoneById: 'cstaff00000000000000000b',
+        result: { runId: 'crun-b', items: [{ rawMaterialId: CONCHA, name: 'Concha horneada', unit: 'PIECE', quantity: '40' }] },
+      },
+    ])
+    staff.mockResolvedValue([
+      { id: 'cstaff00000000000000000a', firstName: 'Luis', lastName: 'Pérez' },
+      { id: 'cstaff00000000000000000b', firstName: 'Ana', lastName: 'López' },
+    ])
+  })
+
+  it('las más nuevas primero, con tope, quién la registró y quién la deshizo', async () => {
+    const r = await listarProducciones(VENUE, { limit: 500 })
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: VENUE }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 50, skip: 0 }),
+    )
+    expect(r).toEqual({
+      items: [
+        {
+          runId: 'crun-b',
+          createdAt: '2026-12-07T16:32:00.000Z',
+          createdByName: 'Luis Pérez',
+          undoneAt: '2026-12-07T16:40:00.000Z',
+          undoneByName: 'Ana López',
+          items: [{ rawMaterialId: CONCHA, name: 'Concha horneada', unit: 'PIECE', quantity: '40' }],
+        },
+      ],
+      total: 3,
+      hasMore: true,
+      nextOffset: 1,
+    })
   })
 })

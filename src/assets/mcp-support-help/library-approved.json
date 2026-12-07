@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-07T21:32:45.200Z",
-  "approvedHash": "cd99afb3abe63643a5dca965dfee36c0d6caf36951d58e727f76c5fcfa907612",
+  "approvedAt": "2026-12-07T21:59:47.792Z",
+  "approvedHash": "b965bd5531b28be13dfe2d529007268bd05f7c44035326212467b3769cbdd8a1",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -786,7 +786,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/registrar-produccion": {
-      "sha256": "b5fe403041476b9d1d6f5e8feb56ddd10e2c59b736719b03a9aece91fdfc202f",
+      "sha256": "aa4693f6927cea4a9f98c43147622a87d0f2dab59db5c5a2f3bc48fd4f9fccaf",
       "requiredPermissions": []
     },
     "dashboard/inventario/ver-existencias-y-movimientos": {

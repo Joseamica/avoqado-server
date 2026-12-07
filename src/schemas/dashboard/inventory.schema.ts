@@ -1301,15 +1301,42 @@ export const RegisterProductionSchema = z.object({
             .min(0.001, 'La cantidad mínima es 0.001')
             .max(999_999, 'La cantidad es demasiado grande')
             .refine(conTresDecimales, 'La cantidad admite a lo más 3 decimales'),
+          // Dirección A (7-dic): la última producción de este insumo que enseñaba el panel (`null`: ninguna). Obligatoria: un
+          // panel que no la manda no puede saber si está repitiendo una tanda que ya entró.
+          lastSeenProductionRunId: z
+            .string({ required_error: 'Recarga la página para registrar la producción.' })
+            .regex(/^[A-Za-z0-9_-]{1,100}$/, 'La última producción vista no es válida')
+            .nullable(),
         }),
       )
       .min(1, 'Agrega al menos un insumo')
-      .max(100, 'Registra a lo más 100 insumos a la vez')
-      .refine(items => new Set(items.map(i => i.rawMaterialId)).size === items.length, 'Cada insumo va una sola vez en el registro'),
+      // Con código: el panel deja la captura abierta y lo dice (Codex r2 #5 / r5 #4).
+      .refine(items => items.length <= 100, {
+        message: 'Registra a lo más 100 insumos a la vez',
+        params: { code: 'PRODUCTION_TOO_MANY_ITEMS' },
+      })
+      .refine(items => new Set(items.map(i => i.rawMaterialId)).size === items.length, {
+        message: 'Cada insumo va una sola vez en el registro',
+        params: { code: 'PRODUCTION_DUPLICATE_ITEM' },
+      }),
   }),
 })
 
 export type RegisterProductionDto = z.infer<typeof RegisterProductionSchema>['body']
+
+/** «Últimas producciones» (historial con «Deshacer»). */
+export const ListProductionRunsSchema = z.object({
+  params: z.object({ venueId: z.string().cuid() }),
+  query: z.object({
+    offset: z.coerce.number().int('La página no es válida').min(0, 'La página no es válida').optional(),
+    limit: z.coerce.number().int('El tamaño de página no es válido').min(1, 'El tamaño de página no es válido').optional(),
+  }),
+})
+
+/** «Deshacer producción» (founder, 7-dic). */
+export const UndoProductionSchema = z.object({
+  params: z.object({ venueId: z.string().cuid(), runId: cuidLikeId() }),
+})
 
 export const ListProducedInHouseSchema = z.object({
   params: z.object({ venueId: z.string().cuid() }),

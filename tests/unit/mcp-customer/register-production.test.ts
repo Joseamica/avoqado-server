@@ -13,19 +13,29 @@ import type { McpScope } from '@/mcp/scope'
 
 const mockFindMany = jest.fn()
 const mockFindRun = jest.fn()
+const mockFindRuns = jest.fn()
+const mockStaff = jest.fn()
 const mockRegistrar = jest.fn()
+const mockDeshacer = jest.fn()
+const mockListar = jest.fn()
 const mockPlan = jest.fn()
 const mockAudit = jest.fn()
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     rawMaterial: { findMany: (...a: unknown[]) => mockFindMany(...a) },
-    inventoryProductionRun: { findUnique: (...a: unknown[]) => mockFindRun(...a) },
+    inventoryProductionRun: {
+      findUnique: (...a: unknown[]) => mockFindRun(...a),
+      findMany: (...a: unknown[]) => mockFindRuns(...a),
+    },
+    staff: { findMany: (...a: unknown[]) => mockStaff(...a) },
   },
 }))
 jest.mock('@/services/inventory/produccion.service', () => ({
   ...jest.requireActual('@/services/inventory/produccion.service'),
   registrarProduccion: (...a: unknown[]) => mockRegistrar(...a),
+  deshacerProduccion: (...a: unknown[]) => mockDeshacer(...a),
+  listarProducciones: (...a: unknown[]) => mockListar(...a),
 }))
 jest.mock('@/services/access/access.service', () => ({
   hasPermission: (a: { corePermissions: string[] }, p: string) => a.corePermissions.includes(p),
@@ -49,6 +59,15 @@ const concha = {
   currentStock: new Decimal(-2),
   active: true,
   producedInHouse: true,
+  lastProductionRunId: 'crun-ultima',
+}
+const ultima = {
+  id: 'crun-ultima',
+  createdAt: new Date('2026-12-07T16:32:00Z'),
+  createdById: 'cstaff-ana',
+  undoneAt: null,
+  undoneById: null,
+  result: { runId: 'crun-ultima', items: [{ rawMaterialId: CONCHA, name: 'Concha horneada', unit: 'PIECE', quantity: '40' }] },
 }
 const args = { venueId: 'A', items: [{ rawMaterialId: CONCHA, quantity: 40 }] }
 
@@ -70,8 +89,8 @@ async function connected() {
   const [a, b] = InMemoryTransport.createLinkedPair()
   await Promise.all([server.connect(a), client.connect(b)])
   return {
-    call: async (input: Record<string, unknown>) => {
-      const result = await client.callTool({ name: tool, arguments: input })
+    call: async (input: Record<string, unknown>, nombre = tool) => {
+      const result = await client.callTool({ name: nombre, arguments: input })
       return { result, data: (result.structuredContent as { data?: Record<string, any> } | undefined)?.data }
     },
     close: async () => {
@@ -86,6 +105,8 @@ beforeEach(async () => {
   jest.clearAllMocks()
   mockFindMany.mockResolvedValue([concha])
   mockFindRun.mockResolvedValue(null)
+  mockFindRuns.mockResolvedValue([ultima])
+  mockStaff.mockResolvedValue([{ id: 'cstaff-ana', firstName: 'Ana', lastName: 'López' }])
   mockPlan.mockResolvedValue(null)
   mockRegistrar.mockImplementation(async (_v, _s, { idempotencyKey }) => ({
     runId: 'crun1',
@@ -104,10 +125,23 @@ describe('register_production (hz:ddfcd1d0:D4)', () => {
       requiresConfirmation: true,
       idempotencyKey: expect.stringMatching(/^[A-Za-z0-9_-]{8,100}$/),
       items: [{ rawMaterialId: CONCHA, name: 'Concha horneada', sku: 'CONCHA-H', unit: 'PIECE', from: -2, quantity: 40, to: 38 }],
+      // Dirección A: enseña la última producción y la firma (si al confirmar ya hay otra, pregunta «¿Es otra tanda?»).
+      expectedLastProductions: { [CONCHA]: 'crun-ultima' },
     })
+    expect(data?.items[0].lastProduction).toEqual({
+      quantity: '40',
+      createdAt: '2026-12-07T16:32:00.000Z',
+      createdByName: 'Ana López',
+      undoneAt: null,
+    })
+    expect(data?.message).toContain('última producción: 40 PIECE')
     // Dos insumos con el mismo nombre se distinguen por su SKU en el texto que ve el operador (Codex código r1 #9).
     expect(data?.message).toContain('(SKU CONCHA-H)')
-    expect(data?.confirmationArguments).toMatchObject({ idempotencyKey: data?.idempotencyKey, items: args.items })
+    expect(data?.confirmationArguments).toMatchObject({
+      idempotencyKey: data?.idempotencyKey,
+      items: args.items,
+      expectedLastProductions: { [CONCHA]: 'crun-ultima' },
+    })
     expect(mockFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { venueId: 'A', id: { in: [CONCHA] }, deletedAt: null } }))
     expect(mockRegistrar).not.toHaveBeenCalled()
   })
@@ -117,10 +151,16 @@ describe('register_production (hz:ddfcd1d0:D4)', () => {
     const ok = await c.call({ ...data?.confirmationArguments, confirm: true, confirmationToken: data?.confirmationToken })
     expect(ok.data).toMatchObject({ ok: true, runId: 'crun1', replayed: false })
     // Con la procedencia del MCP (qué app lo pidió) para la bitácora del servicio.
-    expect(mockRegistrar).toHaveBeenCalledWith('A', 'daniel', { idempotencyKey: data?.idempotencyKey, items: args.items }, 'MCP', {
-      source: 'customer-mcp',
-      mcpClientId: 'cli-1',
-    })
+    expect(mockRegistrar).toHaveBeenCalledWith(
+      'A',
+      'daniel',
+      { idempotencyKey: data?.idempotencyKey, items: [{ ...args.items[0], lastSeenProductionRunId: 'crun-ultima' }] },
+      'MCP',
+      {
+        source: 'customer-mcp',
+        mcpClientId: 'cli-1',
+      },
+    )
     // El servicio ya escribe su ActivityLog con origen MCP: no se duplica.
     expect(mockAudit).not.toHaveBeenCalled()
   })
@@ -190,8 +230,97 @@ describe('register_production (hz:ddfcd1d0:D4)', () => {
     expect(mockFindMany).not.toHaveBeenCalled()
   })
 
+  it('no confirma con otra «última producción» que la que se vio (Codex r5 #9)', async () => {
+    const { data } = await c.call(args)
+    const otra = { ...data?.confirmationArguments, expectedLastProductions: { [CONCHA]: 'crun-otra' } }
+    expect((await c.call({ ...otra, confirm: true, confirmationToken: data?.confirmationToken })).data?.needsInput).toBe(true)
+    expect(mockRegistrar).not.toHaveBeenCalled()
+  })
+
+  it('ya hay otra que la vista previa no enseñaba: no suma, enseña cuáles y pide la vista previa nueva con la MISMA clave', async () => {
+    const { ConflictError } = jest.requireActual('@/errors/AppError')
+    const found = [{ rawMaterialId: CONCHA, lastProductionRunId: 'crun-nueva', unseen: [{ runId: 'crun-nueva', quantity: '40' }], moreUnseen: false }]
+    mockRegistrar.mockRejectedValue(new ConflictError('Ya se registró…', 'PRODUCTION_NEWER_EXISTS', { found }))
+    const { data } = await c.call(args)
+    const r = await c.call({ ...data?.confirmationArguments, confirm: true, confirmationToken: data?.confirmationToken })
+    expect(r.data).toMatchObject({ ok: false, code: 'PRODUCTION_NEWER_EXISTS', idempotencyKey: data?.idempotencyKey, found })
+    expect(String(r.data?.question)).toMatch(/MISMA idempotencyKey/)
+  })
+
+  it('con la clave de una producción que ya deshicieron: lo dice (Codex r5 #3)', async () => {
+    mockFindRun.mockResolvedValue({
+      requestHash: huellaDeProduccion(args.items),
+      result: { runId: 'crun-viejo', items: [] },
+      undoneAt: new Date('2026-12-07T16:40:00Z'),
+      undoneById: 'cstaff-ana',
+    })
+    const { data } = await c.call({ ...args, idempotencyKey: 'prod-clave-vieja' })
+    expect(data).toMatchObject({ ok: true, alreadyRegistered: true, undoneAt: '2026-12-07T16:40:00.000Z', undoneByName: 'Ana López' })
+    expect(String(data?.message)).toMatch(/la deshizo/)
+  })
+
   it('el mismo insumo dos veces: lo rechaza el esquema', async () => {
     const { result } = await c.call({ venueId: 'A', items: [args.items[0], args.items[0]] })
     expect(result.isError).toBe(true)
+  })
+})
+
+describe('undo_production (founder, 7-dic)', () => {
+  const corrida = { ...ultima, id: 'crun-1', result: { runId: 'crun-1', items: ultima.result.items } }
+
+  beforeEach(() => {
+    mockFindRuns.mockResolvedValue([corrida])
+    mockFindMany.mockResolvedValue([{ id: CONCHA, currentStock: new Decimal(45) }])
+    mockDeshacer.mockResolvedValue({ runId: 'crun-1', alreadyUndone: false, undoneAt: '2026-12-07T16:45:00.000Z', items: [] })
+    mockListar.mockResolvedValue({ items: [{ runId: 'crun-1' }], total: 1, hasMore: false, nextOffset: null })
+  })
+
+  it('sin runId: lista las últimas para que el operador elija', async () => {
+    const { data } = await c.call({ venueId: 'A' }, 'undo_production')
+    expect(data).toMatchObject({ ok: true, items: [{ runId: 'crun-1' }] })
+    expect(mockListar).toHaveBeenCalledWith('A', { limit: 20 })
+  })
+
+  it('vista previa: dice que QUITA esas cantidades sobre la existencia de ese momento (puede quedar en negativo), sin escribir', async () => {
+    const { data } = await c.call({ venueId: 'A', runId: 'crun-1' }, 'undo_production')
+    expect(data).toMatchObject({ requiresConfirmation: true, runId: 'crun-1', items: [expect.objectContaining({ quantity: '40', stockNow: 45 })] })
+    expect(String(data?.message)).toMatch(/se quitarán 40 PIECE de «Concha horneada» \(hoy hay 45\)/)
+    expect(String(data?.message)).toMatch(/negativo/)
+    expect(data?.confirmationArguments).toEqual({ venueId: 'A', runId: 'crun-1' })
+    expect(mockDeshacer).not.toHaveBeenCalled()
+  })
+
+  it('confirma con el token, por el servicio y con el origen MCP', async () => {
+    const { data } = await c.call({ venueId: 'A', runId: 'crun-1' }, 'undo_production')
+    const r = await c.call({ ...data?.confirmationArguments, confirm: true, confirmationToken: data?.confirmationToken }, 'undo_production')
+    expect(r.data).toMatchObject({ ok: true, alreadyUndone: false })
+    expect(mockDeshacer).toHaveBeenCalledWith('A', 'daniel', 'crun-1', 'MCP', { source: 'customer-mcp', mcpClientId: 'cli-1' })
+  })
+
+  it('no confirma sin token ni con otra producción', async () => {
+    expect((await c.call({ venueId: 'A', runId: 'crun-1', confirm: true }, 'undo_production')).data?.needsInput).toBe(true)
+    const { data } = await c.call({ venueId: 'A', runId: 'crun-1' }, 'undo_production')
+    const otra = await c.call({ venueId: 'A', runId: 'crun-2', confirm: true, confirmationToken: data?.confirmationToken }, 'undo_production')
+    expect(otra.data?.needsInput).toBe(true)
+    expect(mockDeshacer).not.toHaveBeenCalled()
+  })
+
+  it('una ya deshecha: lo dice sin pedir confirmar', async () => {
+    mockFindRuns.mockResolvedValue([{ ...corrida, undoneAt: new Date('2026-12-07T16:40:00Z'), undoneById: 'cstaff-ana' }])
+    const { data } = await c.call({ venueId: 'A', runId: 'crun-1' }, 'undo_production')
+    expect(data).toMatchObject({ ok: true, alreadyUndone: true, undoneByName: 'Ana López' })
+    expect(data?.requiresConfirmation).not.toBe(true)
+  })
+
+  it('una de otra sucursal o que no existe: pide revisar', async () => {
+    mockFindRuns.mockResolvedValue([])
+    const { data } = await c.call({ venueId: 'A', runId: 'crun-x' }, 'undo_production')
+    expect(data).toMatchObject({ ok: false, needsInput: true })
+  })
+
+  it('sin el permiso de ajustar existencias: no hace nada', async () => {
+    const { result } = await c.call({ venueId: 'B', runId: 'crun-1' }, 'undo_production')
+    expect(result.isError).toBe(true)
+    expect(mockDeshacer).not.toHaveBeenCalled()
   })
 })

@@ -19,8 +19,9 @@ export const INSUMO_NO_ENCONTRADO = 'No se encontró este insumo: pudo borrarse 
  * Una venta por receta (línea de receta, sustitución o extra ADDITION) resta sus gramos SIEMPRE, aunque el sistema no tenga
  * lotes que alcancen: lo que los lotes cubren sale de ellos y lo que falta sale con UN movimiento sin lote, y el saldo
  * (`currentStock`) queda en negativo. Mismo criterio que el 12-ago para productos por pieza (`deductSimpleStock`, Square-parity):
- * una venta cobrada es un hecho y el negativo es la señal de descuadre. Sólo la venta lo prende (`faltanteEnNegativo`); merma,
- * ajuste manual y conteo siguen sin poder crear negativos.
+ * una venta cobrada es un hecho y el negativo es la señal de descuadre. Sólo la venta lo prende (`faltanteEnNegativo`), y
+ * «Deshacer producción» (founder, 7-dic: quita lo producido aunque ya se haya vendido); merma, ajuste manual y conteo siguen sin
+ * poder crear negativos.
  *
  * El negativo es una DEUDA de insumo: lo que entra después (compra, ajuste, conteo, traslado, re-recepción, lote liberado de
  * cuarentena, reversa de una venta) la paga primero, y sólo lo que sobra queda disponible en el lote. Así el invariante es:
@@ -218,6 +219,8 @@ export async function escribirFaltanteSinLote(
     rawMaterialId: string
     unit: Unit
     costPerUnit: Prisma.Decimal | null | undefined
+    /** Si viene, es el costo del movimiento tal cual (lo calcula quien llama); si no, el faltante al costo de hoy. */
+    costoExacto?: Decimal
     faltante: Decimal
     previousStock: Prisma.Decimal
     type: RawMaterialMovementType
@@ -239,7 +242,7 @@ export async function escribirFaltanteSinLote(
       unit: args.unit,
       previousStock: args.previousStock,
       newStock: new Decimal(args.previousStock).sub(args.faltante),
-      costImpact: costoDelFaltante(args.faltante, args.costPerUnit),
+      costImpact: args.costoExacto ?? costoDelFaltante(args.faltante, args.costPerUnit),
       reason: args.reason,
       reference: args.reference,
       createdBy: args.createdBy,
@@ -753,8 +756,15 @@ export async function deductStockFIFOInTx(
     createdAt?: Date
     /** La cerca del vale (`postingFence.ts`): se revisa aquí, dentro de la tx y en cada reintento de quien la posee. */
     fence?: PostingFence
-    /** Sólo la venta: lo que los lotes no cubren se resta igual, sin lote, y el saldo queda en negativo (D14). */
+    /** Sólo la venta y «Deshacer producción»: lo que los lotes no cubren se resta igual, sin lote, y el saldo queda en negativo (D14). */
     faltanteEnNegativo?: boolean
+    /** «Deshacer producción» (hz:ddfcd1d0:D4): sale primero de este lote (el que creó la corrida) y luego en el orden de siempre. */
+    primeroElLote?: string
+    /**
+     * «Deshacer producción»: el faltante se valúa con el costo con que entró la corrida, no con el del insumo de hoy. Exacto,
+     * también en $0 (un cero histórico no se vuelve «costo desconocido» que otro lector leería al precio de hoy; Codex r5 #6).
+     */
+    costoDelFaltantePorUnidad?: Prisma.Decimal
   },
   // Con el default, todo llamador que no lo pase conserva el orden FIFO de siempre.
   allocationOrder: BatchAllocationOrder = 'FIFO',
@@ -773,8 +783,11 @@ export async function deductStockFIFOInTx(
     throw new AppError(`Raw material not found`, 404)
   }
 
-  // 1. Lock batches FIRST (inside transaction) - prevents race conditions
-  const lockedBatches = await lockWasteBatchesInTx(tx, venueId, rawMaterialId, allocationOrder)
+  // 1. Lock batches FIRST (inside transaction) - prevents race conditions. Se bloquean en el orden de siempre (el mismo de la venta)
+  // y sólo el reparto pone primero `primeroElLote`.
+  const bloqueados = await lockWasteBatchesInTx(tx, venueId, rawMaterialId, allocationOrder)
+  const primero = metadata.primeroElLote
+  const lockedBatches = primero ? [...bloqueados.filter(b => b.id === primero), ...bloqueados.filter(b => b.id !== primero)] : bloqueados
   const faltanteEnNegativo = metadata.faltanteEnNegativo === true
 
   if (lockedBatches.length === 0 && !faltanteEnNegativo) {
@@ -847,6 +860,10 @@ export async function deductStockFIFOInTx(
       rawMaterialId,
       unit: rawMaterial.unit,
       costPerUnit: rawMaterial.costPerUnit,
+      costoExacto:
+        metadata.costoDelFaltantePorUnidad !== undefined
+          ? faltante.mul(metadata.costoDelFaltantePorUnidad).toDecimalPlaces(4).neg()
+          : undefined,
       faltante,
       previousStock: cumulativeStock,
       type: movementType,

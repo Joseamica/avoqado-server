@@ -3,7 +3,7 @@ import * as rawMaterialService from '../../../services/dashboard/rawMaterial.ser
 import AppError from '../../../errors/AppError'
 import { adaptDashboardWaste, canRecordDashboardWaste } from '../../../services/shared/dashboardWasteAdapter'
 import type { AdjustStockDto, RegisterProductionDto } from '../../../schemas/dashboard/inventory.schema'
-import { listarInsumosHechosAqui, registrarProduccion } from '../../../services/inventory/produccion.service'
+import { deshacerProduccion, listarInsumosHechosAqui, listarProducciones, registrarProduccion } from '../../../services/inventory/produccion.service'
 
 /**
  * Get all raw materials for a venue
@@ -252,6 +252,30 @@ export async function listProducedInHouse(req: Request, res: Response, next: Nex
       offset: offset ? Number(offset) : undefined,
       limit: limit ? Number(limit) : undefined,
     })
+    res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** «Últimas producciones» (hz:ddfcd1d0:D4): las más nuevas primero, con quién las registró y quién las deshizo. */
+export async function listProductionRuns(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { offset, limit } = req.query as { offset?: string; limit?: string }
+    const data = await listarProducciones(req.params.venueId, {
+      offset: offset ? Number(offset) : undefined,
+      limit: limit ? Number(limit) : undefined,
+    })
+    res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** «Deshacer producción» (founder, 7-dic): una sola vez; si ya estaba deshecha devuelve `alreadyUndone` sin escribir nada. */
+export async function undoProduction(req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await deshacerProduccion(req.params.venueId, req.authContext?.userId, req.params.runId, 'DASHBOARD')
     res.json({ success: true, data })
   } catch (error) {
     next(error)

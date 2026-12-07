@@ -503,6 +503,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   trial_balance: 'read',
   undo_check_in: 'write',
   undo_no_show: 'write',
+  undo_production: 'write',
   update_customer_display_design: 'write',
   update_fixed_asset: 'write',
   update_gift_card_settings: 'write',
@@ -682,8 +683,10 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // cuenta cambió, el canje no se aplica. `redeem_loyalty_on_check` no lo devuelve arriba en su vista previa: no la cambia.
             'expectedDiscount',
             // «Registrar producción» (`register_production`, hz:ddfcd1d0:D4): se confirma con la clave que se VIO; repetir la
-            // confirmación devuelve lo guardado en vez de sumar otra vez (Codex r3 #12 y r4 #6).
+            // confirmación devuelve lo guardado en vez de sumar otra vez (Codex r3 #12 y r4 #6). Y con la última producción de cada
+            // insumo que se VIO: si ya hay otra, no se suma y se pregunta «¿Es otra tanda?» (dirección A, 7-dic; Codex r5 #9).
             'idempotencyKey',
+            'expectedLastProductions',
           ]) {
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.
