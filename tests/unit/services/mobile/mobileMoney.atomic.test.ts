@@ -13,6 +13,9 @@ jest.mock('@/services/shared/cuentaConAbono', () => ({
   rechazarQuitarConAbonoEnTx: jest.fn(),
   rechazarSiTieneAbonoEnTx: jest.fn(),
   rechazarSiHayCobroEnLaTerminal: jest.fn(),
+  // D3 (Codex r3 #2): el cargo automático pregunta por cobros y por la terminal; aquí no hay ninguno.
+  tieneAbonoEnTx: jest.fn(),
+  cobroDeTerminalEnCurso: jest.fn(),
 }))
 jest.mock('@/services/online-ordering/card/guards', () => ({
   ...jest.requireActual('@/services/online-ordering/card/guards'),
