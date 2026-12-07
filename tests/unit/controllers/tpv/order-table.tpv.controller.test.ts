@@ -24,6 +24,8 @@ import { prismaMock } from '../../../__helpers__/setup'
 
 jest.mock('@/services/mobile/order.mobile.service')
 jest.mock('@/services/mobile/service-charge.mobile.service')
+// hz:6d7988af:D4: el cargo con llave es el mismo del POS (recibo + bitácora); aquí sólo se comprueba que la TPV lo usa.
+jest.mock('@/controllers/mobile/service-charge.mobile.controller', () => ({ aplicarCargoConLlave: jest.fn() }))
 jest.mock('@/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 
 const mockRes = () => {
@@ -489,6 +491,46 @@ describe('order-table.tpv.controller — applyServiceCharge', () => {
 
     expect(res.status).toHaveBeenCalledWith(400)
     expect(res.json).toHaveBeenCalledWith({ success: false, message: 'serviceChargeId es requerido' })
+    expect(applyServiceChargeMock).not.toHaveBeenCalled()
+  })
+
+  const llave = { version: 1, id: '6f1c2a3b-4d5e-4f60-8a71-9b0c1d2e3f40', deviceId: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d' }
+
+  it('🔴 hz:6d7988af:D4: con la llave del toque (`httpOperation`) va por el MISMO cargo con recibo del POS, con el staff del token', async () => {
+    const { aplicarCargoConLlave } = jest.requireMock('@/controllers/mobile/service-charge.mobile.controller')
+    const req: any = {
+      params: { venueId: 'venue-a', orderId: 'orden-1' },
+      body: { serviceChargeId: 'sc-1', httpOperation: llave, staffId: 'ATACANTE' },
+      authContext: { userId: 'staff-real' },
+    }
+    const res = mockRes()
+
+    await controller.applyServiceCharge(req, res)
+
+    expect(aplicarCargoConLlave).toHaveBeenCalledWith(res, {
+      venueId: 'venue-a',
+      orderId: 'orden-1',
+      serviceChargeId: 'sc-1',
+      staffId: 'staff-real',
+      operation: llave,
+    })
+    expect(applyServiceChargeMock).not.toHaveBeenCalled()
+  })
+
+  it('hz:6d7988af:D4: una llave inválida (`httpOperation: null`) es 400 HTTP_OPERATION_INVALID y no aplica nada', async () => {
+    const { aplicarCargoConLlave } = jest.requireMock('@/controllers/mobile/service-charge.mobile.controller')
+    const req: any = {
+      params: { venueId: 'v', orderId: 'o' },
+      body: { serviceChargeId: 'sc-1', httpOperation: null },
+      authContext: { userId: 's' },
+    }
+    const res = mockRes()
+
+    await controller.applyServiceCharge(req, res)
+
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: false, code: 'HTTP_OPERATION_INVALID' }))
+    expect(aplicarCargoConLlave).not.toHaveBeenCalled()
     expect(applyServiceChargeMock).not.toHaveBeenCalled()
   })
 })

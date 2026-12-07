@@ -193,7 +193,7 @@ export const purchaseOrderActions: ActionDefinition[] = [
           supplierId,
           orderDate: orderDate || new Date().toISOString(),
           expectedDeliveryDate: expectedDeliveryDate as string | undefined,
-          taxRate: taxRate ? Number(taxRate) : 0.16,
+          taxRate: Number(taxRate ?? 0.16), // «sin IVA» = 0, no 16 % (hz:b269897f:D3)
           notes: notes as string | undefined,
           items: resolvedItems,
         } as any,

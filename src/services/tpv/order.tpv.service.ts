@@ -114,6 +114,7 @@ import {
 import { candadoDeLaLlave, rechazarLlaveDePagarDespues } from '../mobile/pagarDespuesLlave'
 import { FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from './fichas.service'
 import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
+import { rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx } from '../shared/cuentaConAbono'
 
 /**
  * Helper function to flatten OrderItemModifier structure for Android compatibility
@@ -4156,6 +4157,8 @@ export async function applyDiscount(
       if (order.paymentStatus === 'PAID') {
         throw new BadRequestError('Esta cuenta ya está pagada y ya no admite descuentos. Si cobraste de más, reembolsa la diferencia.')
       }
+      await rechazarSiTieneAbonoEnTx(tx, order.venueId, order) // D1
+      await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId }) // D1 · Codex r3 #3
 
       // Validate staff exists
       const staff = await tx.staff.findUnique({

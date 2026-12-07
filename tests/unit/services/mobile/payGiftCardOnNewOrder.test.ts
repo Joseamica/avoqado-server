@@ -147,6 +147,9 @@ beforeEach(() => {
   }))
   prismaMock.payment.findUnique.mockReset().mockResolvedValue(null)
   prismaMock.payment.findMany.mockResolvedValue([])
+  // D1 (hz:bfdfe409:D1): el canje del premio lee los cobros registrados y la solicitud de la terminal; aquí ninguno.
+  prismaMock.payment.groupBy.mockResolvedValue([] as never)
+  prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue(null)
   prismaMock.shift.findFirst.mockResolvedValue(null)
   prismaMock.orderItem.findFirst.mockReset().mockResolvedValue(null)
   prismaMock.orderItem.findMany.mockResolvedValue([])
