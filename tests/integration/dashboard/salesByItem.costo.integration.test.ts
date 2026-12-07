@@ -316,6 +316,9 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
     // c) Producto sin inventario ($20) con un extra que sí descontó $5: $5 real + $20 estimado.
     const conExtra = await producto('Café con extra', extras, { cost: 20 })
     await venta('extra', conExtra, 60, { real: { insumo: 5 } })
+    // c2) Producto SIN costo con un extra que descontó $2: sin costo (no $28 de ganancia sobre $30 con sólo el extra).
+    const teSinCosto = await producto('Té con extra', extras)
+    await venta('te', teSinCosto, 30, { real: { insumo: 2 } })
     // d) Por peso con receta de $80 el kilo: 0.25 kg = $20 estimado, no $80.
     const granel = await producto('Pan a granel', extras, { receta: 80 })
     await venta('granel', granel, 200, { kilos: 0.25 })
@@ -363,14 +366,14 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
     // Pastelería: nada con costo → null, no $0 con 100 % de margen.
     expect([fila('Pastelería').cost, fila('Pastelería').grossProfit, fila('Pastelería').itemsWithoutCost]).toEqual([null, null, 1])
     // Extras: real 19.50 (vale) + 5 (extra) y estimado 20 (producto del extra) + 20 (0.25 kg × 80). El ajeno cae en la categoría de
-    // su producto y sale sin costo: es el tercer «sin costo» de los totales.
+    // su producto y sale sin costo: es otro «sin costo» de los totales; el té, el de Extras.
     expect([
       cents(fila('Extras').cost),
       cents(fila('Extras').estimatedCost),
       fila('Extras').itemsWithoutCost,
       cents(fila('Extras').netSalesWithCost),
       cents(fila('Extras').grossProfit),
-    ]).toEqual([6450, 4000, 0, 16000, 9550])
+    ]).toEqual([6450, 4000, 1, 16000, 9550])
     expect(r.costIncluded).toBe(true)
     // Totales: costo 57.50 + 64.50; ventas con costo 156 + 160; la misma regla que cada renglón.
     expect([
@@ -379,7 +382,7 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
       r.totals.itemsWithoutCost,
       cents(r.totals.netSalesWithCost),
       cents(r.totals.grossProfit),
-    ]).toEqual([12200, 7900, 3, 31600, 19400])
+    ]).toEqual([12200, 7900, 4, 31600, 19400])
   })
 
   it('por método de pago no trae costo: una cuenta pagada con dos métodos lo repetiría', async () => {
@@ -406,7 +409,7 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
       sin.items.map(i => [i.productName, cents(i.netSales), i.itemsSold]),
     )
     for (const otro of [producto, marca]) {
-      expect([cents(otro.totals.cost), cents(otro.totals.estimatedCost), otro.totals.itemsWithoutCost]).toEqual([12200, 7900, 3])
+      expect([cents(otro.totals.cost), cents(otro.totals.estimatedCost), otro.totals.itemsWithoutCost]).toEqual([12200, 7900, 4])
     }
     // Por producto, la concha usa su costo real (9.50), no su receta de hoy (2 × 99).
     expect(cents(producto.items.find(i => i.productName === 'Concha')!.cost)).toBe(950)

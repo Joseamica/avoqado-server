@@ -25,6 +25,8 @@
  * ponytail: el estimado usa el costo de HOY (receta o producto), no el del día de la venta; por eso se marca.
  * ponytail: si el producto descuenta inventario se toma como cubierto con la configuración de HOY (`trackInventory` + método).
  * ponytail: un reembolso con «Reabastecer» no resta su costo aquí (la venta tampoco resta su importe en este reporte).
+ * ponytail: en un vale por área sólo cuenta lo reservado; un insumo que se agregó a la receta entre emitir y cobrar se descuenta
+ *   agrupado por cuenta y no se atribuye al renglón (Codex D19 segunda revisión #2, raro).
  * ponytail: los insumos de un vale por área se buscan por `reference` acotado al insumo (`rawMaterialId`, con índice); no hay índice
  *   por `reference`. Con 10 mil movimientos en producción (7-dic) no pesa; si crece, va un índice compuesto.
  */
@@ -105,9 +107,13 @@ function sqlEstimadoDelRenglon(): string {
   return `(CASE WHEN ${sqlCostoReal()} IS NULL OR NOT ${sqlProductoDescuenta()} THEN ${sqlCostoDeHoy()} END)`
 }
 
-/** ¿El renglón tiene ALGÚN costo (real o estimado)? */
+/**
+ * ¿El renglón tiene su costo COMPLETO (real o estimado)? Si lo real es sólo de un extra y el producto no tiene costo de hoy, no:
+ * el renglón cuenta como «sin costo» (su venta no entra a la ganancia), en vez de enseñar la venta entera menos el extra como
+ * ganancia (Codex D19 segunda revisión #5).
+ */
 function sqlTieneCosto(): string {
-  return `(${sqlCostoReal()} IS NOT NULL OR ${sqlCostoDeHoy()} IS NOT NULL)`
+  return `(${sqlCostoDeHoy()} IS NOT NULL OR (${sqlCostoReal()} IS NOT NULL AND ${sqlProductoDescuenta()}))`
 }
 
 /**
@@ -121,7 +127,7 @@ function sqlTieneCosto(): string {
  */
 export function sqlColumnasDelCosto(netoDelRenglon: string): string {
   return `,
-      COALESCE(SUM(${sqlCostoReal()}), 0) as costo_real,
+      COALESCE(SUM(${sqlCostoReal()}) FILTER (WHERE ${sqlTieneCosto()}), 0) as costo_real,
       COALESCE(SUM(${sqlEstimadoDelRenglon()}), 0) as costo_estimado,
       (COUNT(oi.id) FILTER (WHERE NOT ${sqlTieneCosto()}))::integer as sin_costo,
       COALESCE(SUM(${netoDelRenglon}) FILTER (WHERE ${sqlTieneCosto()}), 0) as ventas_con_costo`
