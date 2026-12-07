@@ -901,14 +901,22 @@ describe('D6 · B: el escritor juzga el descuento de cuenta que aplica (permiso,
     ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
   })
 
-  it('🔴 Codex B r1 #3: la aprobación de D4 de un descuento de RENGLÓN no cubre una rebaja libre de toda la cuenta', async () => {
+  it('🔴 Codex B r1 #3 + publicar 6-dic (compat r1 #1, regla de D13): la aprobación D4 de un descuento que AHORA es de RENGLÓN no cubre la rebaja de cuenta; en vez del teclado que ningún PIN resuelve, dice que cambió y cómo seguir', async () => {
     baseEnMemoria()
     tablaDePines([])
-    catalogo['desc-renglon-d4'] = { ...catalogo[APROBACION], id: 'desc-renglon-d4', scope: 'ITEM' }
+    catalogo['desc-renglon-d4'] = { ...catalogo[APROBACION], id: 'desc-renglon-d4', scope: 'ITEM', name: 'Socio' }
     try {
-      await expect(
-        createOrderWithItems(VENUE, conDescuento({ descuentoDeCatalogoId: 'desc-renglon-d4', aprobacionDelDescuento: { porPin: 'sv-g' } })),
-      ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+      const rechazo = createOrderWithItems(
+        VENUE,
+        conDescuento({ descuentoDeCatalogoId: 'desc-renglon-d4', aprobacionDelDescuento: { porPin: 'sv-g' } }),
+      )
+      await expect(rechazo).rejects.not.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+      await expect(rechazo).rejects.toMatchObject({
+        statusCode: 403,
+        message: expect.stringContaining('El descuento «Socio» cambió mientras lo aplicabas: ya no se puede usar en toda la cuenta'),
+      })
+      // Nada nació (la venta y su descuento se deshacen con la transacción).
+      expect(prismaMock.permissionOverride.updateMany).not.toHaveBeenCalled()
       // La de CUENTA que pide aprobación, con D4, sí basta (control).
       await expect(
         createOrderWithItems(VENUE, conDescuento({ descuentoDeCatalogoId: APROBACION, aprobacionDelDescuento: { porPin: 'sv-g' } })),
@@ -943,9 +951,11 @@ describe('D6 · B: el escritor juzga el descuento de cuenta que aplica (permiso,
       try {
         baseEnMemoria()
         const [f] = tablaDePines([pin('p', 'desc-ahora-renglon')])
-        await expect(createOrderWithItems(VENUE, conEtiqueta('desc-ahora-renglon'))).rejects.toBeInstanceOf(
-          DescuentoDeCuentaSinPermisoError,
-        )
+        // Publicar 6-dic (regla de D13): el PIN de la llave vieja no coincide y el aviso dice que el descuento cambió.
+        await expect(createOrderWithItems(VENUE, conEtiqueta('desc-ahora-renglon'))).rejects.toMatchObject({
+          statusCode: 403,
+          message: expect.stringContaining('cambió mientras lo aplicabas: ya no se puede usar en toda la cuenta'),
+        })
         expect(f.consumedAt).toBeNull()
         // Lo que se escribe es un importe libre «Descuento de la cuenta»: lo cubre el PIN del manual.
         const db = baseEnMemoria()
