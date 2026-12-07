@@ -27,6 +27,8 @@ import { utcTs } from '@/utils/sqlDates'
 const MIN = 60_000
 /** Intentos «en proceso» tras los que se avisa al negocio (con la espera de abajo, ~16 h); se sigue intentando. */
 export const INTENTOS_ANTES_DE_AVISAR = 8
+/** La alerta de dinero «la devolución tarda»: una por reserva; se resuelve sola al quedar «Reembolsado». */
+export const CATEGORIA_DEVOLUCION_TARDA = 'DEPOSIT_REFUND_TAKING_LONG'
 /** Espera antes del intento n+1: 10 min, 20, 40… hasta 6 h. */
 export const esperaTrasIntentos = (n: number) => Math.min(10 * MIN * 2 ** Math.max(n - 1, 0), 6 * 60 * MIN)
 
@@ -111,7 +113,7 @@ export async function devolverDepositoPedido(reservationId: string, venueId: str
     })
     if (fila.count === 1 && estado === 'SUCCEEDED') {
       await tx.moneyAnomaly.updateMany({
-        where: { reservationId: r.id, category: CATEGORIA_COBRO_EN_CANCELADA, resolvedAt: null },
+        where: { reservationId: r.id, category: { in: [CATEGORIA_COBRO_EN_CANCELADA, CATEGORIA_DEVOLUCION_TARDA] }, resolvedAt: null },
         data: { resolvedAt: ahora, resolvedBy: 'SYSTEM', resolution: 'Depósito devuelto solo' },
       })
     }
@@ -133,35 +135,71 @@ export async function devolverDepositoPedido(reservationId: string, venueId: str
 }
 
 /**
- * Una sola vez por reserva: si el aviso no llegó a guardarse (falló, horas de silencio), el siguiente intento lo vuelve a probar.
+ * Una sola vez por reserva (Codex r10 #4 y #5). La marca es una alerta de dinero durable (`MoneyAnomaly`, una por reserva) y se
+ * escribe en la MISMA transacción que la notificación de cada persona: o quedan las dos o ninguna, y el siguiente intento lo vuelve
+ * a probar. Las notificaciones van directo al buzón (como el aviso del cobro aprobado tarde): unas horas de silencio no se lo comen.
+ * Destinatarios: los del aviso de dinero del cobro aprobado tarde (dueños, administradores y gerentes de la sucursal y los dueños
+ * de la organización).
  */
 async function avisarQueTarda(r: { id: string; venueId: string; confirmationCode: string }) {
-  const tipo = NotificationType.RESERVATION_NEEDS_REVIEW
-  const ya = await prisma.notification.findFirst({
-    where: { venueId: r.venueId, type: tipo, entityType: 'ReservationDepositRefund', entityId: r.id },
-    select: { id: true },
-  })
-  if (ya) return
-  const { sendNotification } = await import('@/services/dashboard/notification.service')
-  const destinatarios = await prisma.staffVenue.findMany({
-    where: { venueId: r.venueId, active: true, role: { in: ['OWNER', 'ADMIN'] } },
-    select: { staffId: true },
-  })
-  for (const d of destinatarios) {
-    await sendNotification({
-      recipientId: d.staffId,
-      venueId: r.venueId,
-      type: tipo,
-      title: `La devolución del depósito de ${r.confirmationCode} está tardando`,
-      message:
-        'Stripe no ha confirmado la devolución. Avoqado la sigue intentando sola y la reserva dirá «Reembolsado» en cuanto quede; ' +
-        'no la devuelvas por otro lado. Si en un par de días sigue igual, avísale a soporte.',
-      entityType: 'ReservationDepositRefund',
-      entityId: r.id,
-      actionUrl: `reservations/${r.id}`,
-      actionLabel: 'Ver reserva',
-      priority: NotificationPriority.HIGH,
+  const { duenosYGerentes } = await import('@/services/tpv/avisoDeCobroTardio')
+  const destinatarios = await duenosYGerentes(r.venueId)
+  const title = `La devolución del depósito de ${r.confirmationCode} está tardando`
+  const message =
+    'Stripe no ha confirmado la devolución. Avoqado la sigue intentando sola y la reserva dirá «Reembolsado» en cuanto quede; ' +
+    'no la devuelvas por otro lado. Si en un par de días sigue igual, avísale a soporte.'
+  const creadas = await prisma.$transaction(async tx => {
+    const marca = await tx.moneyAnomaly.createMany({
+      data: [
+        {
+          category: CATEGORIA_DEVOLUCION_TARDA,
+          reservationId: r.id,
+          stripeEventId: `deposito-devolucion-tarda:${r.id}`,
+          expectedState: { venueId: r.venueId, refundStatus: 'SUCCEEDED' },
+          observedState: { refundStatus: 'PENDING', intentos: INTENTOS_ANTES_DE_AVISAR },
+        },
+      ],
+      skipDuplicates: true,
     })
+    if (marca.count === 0) return []
+    const filas = []
+    for (const d of destinatarios) {
+      filas.push(
+        await tx.notification.create({
+          data: {
+            recipientId: d.staffId,
+            venueId: r.venueId,
+            type: NotificationType.RESERVATION_NEEDS_REVIEW,
+            priority: NotificationPriority.HIGH,
+            title,
+            message,
+            entityType: 'ReservationDepositRefund',
+            entityId: r.id,
+            actionUrl: `reservations/${r.id}`,
+            actionLabel: 'Ver reserva',
+          },
+        }),
+      )
+    }
+    return filas
+  })
+  const { default: socketManager } = await import('@/communication/sockets')
+  for (const n of creadas) {
+    try {
+      socketManager.getBroadcastingService()?.broadcastNewNotification({
+        notificationId: n.id,
+        recipientId: n.recipientId,
+        venueId: r.venueId,
+        userId: n.recipientId,
+        type: n.type,
+        title,
+        message,
+        priority: 'HIGH',
+        isRead: false,
+      })
+    } catch {
+      // La fila ya está guardada: la verá al abrir el buzón.
+    }
   }
 }
 

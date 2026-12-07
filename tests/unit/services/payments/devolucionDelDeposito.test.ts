@@ -6,11 +6,14 @@ const provider = { refund: jest.fn(), getRefund: jest.fn(), listRefunds: jest.fn
 jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => provider }))
 const sendNotification = jest.fn()
 jest.mock('@/services/dashboard/notification.service', () => ({ __esModule: true, sendNotification: (...a: unknown[]) => sendNotification(...a) }))
+const duenosYGerentes = jest.fn()
+jest.mock('@/services/tpv/avisoDeCobroTardio', () => ({ __esModule: true, duenosYGerentes: (...a: unknown[]) => duenosYGerentes(...a) }))
 
 import { prismaMock } from '@tests/__helpers__/setup'
 import {
   devolverDepositoPedido,
   esperaTrasIntentos,
+  CATEGORIA_DEVOLUCION_TARDA,
   INTENTOS_ANTES_DE_AVISAR,
   reintentarDevolucionesPedidas,
 } from '@/services/payments/devolucionDelDeposito'
@@ -51,6 +54,13 @@ beforeEach(() => {
   sendNotification.mockReset().mockResolvedValue({ id: 'n-1' })
   prismaMock.notification.findFirst.mockResolvedValue(null)
   prismaMock.staffVenue.findMany.mockResolvedValue([{ staffId: 'dueña' }, { staffId: 'admin' }] as never)
+  // Codex r10 #4: los mismos destinatarios que el aviso de dinero del cobro aprobado tarde (incluye a la dueña de la organización).
+  duenosYGerentes.mockReset().mockResolvedValue([
+    { staffId: 'dueña-org', email: 'duena@example.com' },
+    { staffId: 'admin', email: null },
+  ])
+  prismaMock.moneyAnomaly.createMany.mockResolvedValue({ count: 1 } as never)
+  prismaMock.notification.create.mockImplementation((async (a: any) => ({ id: `n-${a.data.recipientId}`, ...a.data })) as never)
 })
 
 describe('devolverDepositoPedido', () => {
@@ -234,7 +244,7 @@ describe('devolverDepositoPedido', () => {
     expect(resultado().data).toMatchObject({ refundStatus: 'SUCCEEDED', refundProcessorRef: 're_8', depositStatus: 'REFUNDED' })
   })
 
-  it('🔴 mucho tiempo «en proceso» → avisa UNA vez al dueño y a los administradores, y se sigue intentando', async () => {
+  it('🔴 mucho tiempo «en proceso» → avisa UNA vez (marca durable) a la dueña de la organización y a los gerentes, y se sigue intentando', async () => {
     provider.refund.mockRejectedValue(stripeError('StripeAPIError', 500))
     const n = INTENTOS_ANTES_DE_AVISAR - 1
     prismaMock.reservation.findFirst.mockResolvedValue(
@@ -244,25 +254,53 @@ describe('devolverDepositoPedido', () => {
     await devolverDepositoPedido('res-1', VENUE, AHORA)
 
     expect(resultado().data).toMatchObject({ refundStatus: 'PENDING' })
-    expect(sendNotification).toHaveBeenCalledTimes(2)
-    expect(sendNotification).toHaveBeenCalledWith(
-      expect.objectContaining({ recipientId: 'dueña', venueId: VENUE, entityType: 'ReservationDepositRefund', entityId: 'res-1' }),
-    )
+    expect(duenosYGerentes).toHaveBeenCalledWith(VENUE)
+    // Codex r10 #5: la marca de «ya se avisó» es una alerta de dinero por reserva, no «alguna notificación».
+    expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          category: CATEGORIA_DEVOLUCION_TARDA,
+          reservationId: 'res-1',
+          stripeEventId: 'deposito-devolucion-tarda:res-1',
+        }),
+      ],
+      skipDuplicates: true,
+    })
+    // Al buzón de cada persona, aunque esté en sus horas de silencio (no pasa por sus preferencias).
+    expect(prismaMock.notification.create).toHaveBeenCalledTimes(2)
+    expect(prismaMock.notification.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ recipientId: 'dueña-org', venueId: VENUE, entityType: 'ReservationDepositRefund', entityId: 'res-1' }),
+    })
+    expect(sendNotification).not.toHaveBeenCalled()
 
-    // Ya avisado: el siguiente intento no repite el aviso.
-    sendNotification.mockClear()
-    prismaMock.notification.findFirst.mockResolvedValue({ id: 'n-1' } as never)
+    // Ya avisado (la marca existe): el siguiente intento no repite el aviso, aunque alguien haya borrado su notificación.
+    prismaMock.notification.create.mockClear()
+    prismaMock.moneyAnomaly.createMany.mockResolvedValue({ count: 0 } as never)
     prismaMock.reservation.findFirst.mockResolvedValue(
       pedida({ refundRetryCount: n + 1, refundRequestedAt: new Date(AHORA.getTime() - esperaTrasIntentos(n + 1)) }) as never,
     )
     await devolverDepositoPedido('res-1', VENUE, AHORA)
-    expect(sendNotification).not.toHaveBeenCalled()
+    expect(prismaMock.notification.create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 al quedar «Reembolsado» también se resuelve la alerta de «tarda»', async () => {
+    await devolverDepositoPedido('res-1', VENUE, AHORA)
+    expect(prismaMock.moneyAnomaly.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          reservationId: 'res-1',
+          resolvedAt: null,
+          category: { in: expect.arrayContaining([CATEGORIA_DEVOLUCION_TARDA]) },
+        }),
+      }),
+    )
   })
 
   it('antes de tiempo no avisa', async () => {
     provider.refund.mockRejectedValue(stripeError('StripeConnectionError', 0))
     await devolverDepositoPedido('res-1', VENUE, AHORA)
-    expect(sendNotification).not.toHaveBeenCalled()
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+    expect(prismaMock.notification.create).not.toHaveBeenCalled()
   })
 
   it('una pendiente de Stripe nunca se da por fallida por el número de consultas', async () => {
