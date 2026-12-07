@@ -6391,6 +6391,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       // D13: la cuenta ya está guardada a nombre del vendedor que manda el aparato.
       servedById: true,
       createdById: true,
+      venue: { select: { salesEnabled: true } },
     },
   })
 
@@ -6533,6 +6534,9 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   // protege pagos COMPLETOS; un abono re-encolado crearía un segundo Payment). Mismo patrón que recordFastPayment. R8: va ANTES de
   // la guarda de $0 (un reintento no se juzga contra el saldo de hoy).
   if (existingByKey) return responderConElCobroDeLaLlave(existingByKey, 'consulta rápida')
+  // hz:ddfcd1d0:D5 (Codex r3 #1): un almacén o una sucursal con las ventas apagadas no cobra una cuenta, ni en vivo ni desde la cola.
+  // Después de la llave: el reintento de un cobro ya registrado responde como la primera vez.
+  if (order.venue?.salesEnabled === false) await assertVenueSalesEnabled(venueId)
 
   // Redondeo de efectivo: el POS es el único que decide `r` (ya tomó ese efectivo, como `cashTendered`). Aquí sólo su forma: el redondeo
   // real del modo con que lo calculó el aparato sobre venta + propina (nunca el modo vigente ni el saldo), y sólo con efectivo de siempre.

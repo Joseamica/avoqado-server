@@ -139,7 +139,8 @@ router.get('/venues', whiteLabelAccess, async (req: Request, res: Response, next
       })
     }
 
-    const performance = await organizationDashboardService.getStorePerformance(orgId, 100)
+    // Es el selector de sucursales (asistencia, «Estado de Inventario»): el almacén sí sale (hz:ddfcd1d0:D5).
+    const performance = await organizationDashboardService.getStorePerformance(orgId, 100, undefined, undefined, undefined, true)
 
     res.json({
       success: true,

@@ -15,6 +15,7 @@ import logger from '@/config/logger'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { renglonesVivos, vigenciaAlEntregar } from '@/services/credits/ilimitado'
+import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 
 type PackWithItems = {
   id: string
@@ -181,6 +182,9 @@ export async function sellPackInPerson(
       return previa
     }
   }
+  // hz:ddfcd1d0:D5: un almacén (o una sucursal con las ventas apagadas) no vende paquetes. Va después de la llave: el reintento de
+  // una venta YA registrada contesta la misma compra en vez de un 403.
+  await assertVenueSalesEnabled(venueId)
 
   const pack = await prisma.creditPack.findUnique({
     where: { id: packId },

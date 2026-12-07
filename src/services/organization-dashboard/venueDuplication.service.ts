@@ -192,7 +192,10 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
         )
       }
 
-      const { id: _id, name: _name, ...columnas } = modelo
+      const { id: _id, name: _name, ...copiadas } = modelo
+      // hz:ddfcd1d0:D5: un almacén de modelo da una TIENDA que vende; cualquier otra modelo (HYBRID, ventas apagadas) se copia tal cual.
+      const columnas =
+        copiadas.operationalRole === 'CEDIS' ? { ...copiadas, operationalRole: 'STORE' as const, salesEnabled: true } : copiadas
       // Campo por campo: nada de la entrada fuera de la dirección llega a la tienda (plan, tarifa, Stripe…).
       const a = input.address
       const venue = await crearConSlugLibre(tx, input.name, {

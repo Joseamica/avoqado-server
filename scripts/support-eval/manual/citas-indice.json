@@ -107,6 +107,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt": [
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
+      },
+      {
         "pagina": "android/personal/cambiar-de-usuario",
         "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
       },
@@ -117,6 +121,10 @@
       {
         "pagina": "android/reportes/dia-de-negocio",
         "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -485,8 +493,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt": [
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
+      },
+      {
         "pagina": "android/mesas/colores-de-mesa-por-tiempo",
         "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
       },
       {
         "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
@@ -599,12 +615,20 @@
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
       },
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
+      },
+      {
         "pagina": "android/personal/cambiar-de-usuario",
         "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -1593,8 +1617,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt": [
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
+      },
+      {
         "pagina": "android/inventario/registrar-merma",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
@@ -2025,6 +2057,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
+      },
+      {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
         "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
       },
@@ -2059,6 +2095,10 @@
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "74db8a4004fa2f71e5de0059243d88fcc3786f56"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -2125,6 +2165,10 @@
       {
         "pagina": "android/cobro/cobrar-sin-internet",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
       },
       {
         "pagina": "android/inventario/contar-existencia",
@@ -2237,6 +2281,10 @@
       {
         "pagina": "windows/cobro/cobrar-sin-internet",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
@@ -2665,6 +2713,10 @@
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
       },
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
+      },
+      {
         "pagina": "windows/cobro/cobrar-en-efectivo",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       },
@@ -2675,6 +2727,10 @@
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/OrderRepository.kt": [
@@ -3043,6 +3099,10 @@
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
       },
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
+      },
+      {
         "pagina": "android/impresoras/la-comanda-no-sale",
         "sourceRef": "ca8442465bc0187fcfcda897c76dcdd5021a46af"
       },
@@ -3105,6 +3165,10 @@
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -4691,6 +4755,10 @@
         "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
+      },
+      {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
         "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       },
@@ -4793,6 +4861,10 @@
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
         "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",

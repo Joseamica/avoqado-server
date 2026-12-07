@@ -1,0 +1,39 @@
+---
+title: «Aquí no se vende»: almacén o sucursal con las ventas apagadas en el POS Android
+description: Por qué Cobrar y Mesas dicen «aquí no se vende» en un almacén o en una sucursal con las ventas apagadas, y qué sí se puede hacer.
+product: android
+category: cobro
+task: sucursal-que-no-vende
+requiredPermissions: []
+money: false
+sourceRepo: avoqado-android
+sourceRef: 59e6db2837736e3c42dc536a79c62489b6653771
+deviceTested: 2026-12-07
+keywords:
+  - aquí no se vende
+  - almacén
+  - CEDIS
+  - bodega
+  - ventas apagadas
+  - no puedo cobrar
+  - no sale cobrar
+---
+
+## Antes de empezar
+
+Esto pasa cuando el dueño marcó la sucursal como almacén, o le apagó las ventas en el panel. Ahí el POS sirve para el inventario, no para vender.
+
+## Pasos
+
+1. En *Cobrar* (y en *Mesas*, si la usas) sale en gris «Esta sucursal es un almacén: aquí no se vende.» o «Esta sucursal tiene las ventas apagadas: aquí no se vende.».
+2. Para contar, registrar merma o recibir mercancía, entra a *Inventario*: ahí todo funciona como siempre.
+3. Si esa sucursal sí debe vender, pídele al dueño que lo revise en el panel; cuando lo cambie, entra otra vez a la sucursal en el POS.
+
+## Problemas frecuentes
+
+- Si trabajas en varias sucursales, revisa en *Más* cuál está elegida: una tienda normal cobra como siempre.
+- Ninguna venta se guarda en el aparato en esa sucursal, ni en efectivo: no hay nada pendiente por subir.
+
+## Sin internet
+
+El aviso sale igual sin conexión, porque el POS recuerda cómo está marcada cada sucursal. La merma sin conexión se guarda en el aparato y se sube sola.

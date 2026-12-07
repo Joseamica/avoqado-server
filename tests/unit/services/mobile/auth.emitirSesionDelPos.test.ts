@@ -8,7 +8,7 @@ import * as jwtService from '../../../../src/jwt.service'
 import logger from '@/config/logger'
 import prisma from '../../../../src/utils/prismaClient'
 import { logAction } from '../../../../src/services/dashboard/activity-log.service'
-import { emitirSesionDelPos } from '../../../../src/services/mobile/auth.mobile.service'
+import { emitirSesionDelPos, STAFF_DEL_LOGIN_POS } from '../../../../src/services/mobile/auth.mobile.service'
 
 jest.mock('@/services/auth/session.service')
 jest.mock('@/services/auth/refreshGrant.service', () => ({ issueGrant: jest.fn(), rotateGrant: jest.fn() }))
@@ -96,5 +96,21 @@ describe('emitirSesionDelPos', () => {
     const logged = JSON.stringify((logger.info as jest.Mock).mock.calls)
     expect(logged).toContain('staff_1')
     expect(logged).not.toContain('a@b.com')
+  })
+})
+
+// hz:ddfcd1d0:D5 · CEDIS fase 0 (S11): contraseña y Google traen, por sucursal, si es almacén y si vende. Campos nuevos: los
+// demás no cambian, y una app vieja los ignora.
+describe('emitirSesionDelPos · la marca de almacén viaja en la sesión', () => {
+  it('🔴 la consulta del login pide las dos marcas', () => {
+    expect(STAFF_DEL_LOGIN_POS.venues.include.venue.select).toMatchObject({ operationalRole: true, salesEnabled: true })
+  })
+
+  it.each(['password', 'google'] as const)('🔴 %s: cada sucursal trae operationalRole y salesEnabled', async metodo => {
+    const almacen = { ...staff, venues: [{ ...staff.venues[0], venue: { ...VENUE, operationalRole: 'CEDIS', salesEnabled: false } }] }
+
+    const r = await emitirSesionDelPos(almacen, metodo, undefined, undefined)
+
+    expect(r.staff.venues[0]).toMatchObject({ id: 'venue_1', operationalRole: 'CEDIS', salesEnabled: false })
   })
 })

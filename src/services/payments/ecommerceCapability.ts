@@ -59,6 +59,9 @@ export async function resolveChargeableStripeMerchant(venueId: string) {
       active: true,
       chargesEnabled: true,
       provider: { code: 'STRIPE_CONNECT', active: true },
+      // hz:ddfcd1d0:D5 (Codex r3 #3): un almacén o una sucursal con las ventas apagadas no cobra en línea (anticipos de reservas,
+      // paquetes, kiosco, tienda en línea): sin rail, el widget no ofrece el cobro y nunca se llega a Stripe.
+      venue: { salesEnabled: true },
     },
     include: { provider: true },
     orderBy: { createdAt: 'desc' },

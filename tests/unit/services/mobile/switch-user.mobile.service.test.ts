@@ -209,6 +209,19 @@ describe('switchUserByPin', () => {
     expect(r.user.venues[0].id).toBe(VENUE)
   })
 
+  it('🔴 hz:ddfcd1d0:D5 · la sucursal trae si es almacén y si vende: quien entra por PIN en un almacén tampoco vende sin red', async () => {
+    const sv = staffVenueEncontrado()
+    mockPrisma.staffVenue.findFirst.mockResolvedValue({ ...sv, venue: { ...sv.venue, operationalRole: 'CEDIS', salesEnabled: false } })
+
+    const r: any = await llamar()
+
+    expect(r.user.venues[0]).toMatchObject({ operationalRole: 'CEDIS', salesEnabled: false })
+    expect(mockPrisma.staffVenue.findFirst.mock.calls[0][0].include.venue.select).toMatchObject({
+      operationalRole: true,
+      salesEnabled: true,
+    })
+  })
+
   it('deja rastro en la bitácora: quién entró, a quién relevó y en qué sesión', async () => {
     // `logAction` está mockeado GLOBALMENTE en tests/__helpers__/setup.ts (trampa documentada del
     // repo): mirar prisma.activityLog.create aquí no vería nada aunque el código sí registre.
