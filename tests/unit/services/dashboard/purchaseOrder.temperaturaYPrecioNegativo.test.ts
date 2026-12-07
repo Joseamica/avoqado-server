@@ -15,7 +15,9 @@ import { prismaMock } from '../../../__helpers__/setup'
 import { CreatePurchaseOrderSchema, UpdatePurchaseOrderSchema } from '@/schemas/dashboard/inventory.schema'
 import { createPurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
 import { createPurchaseOrder as createPurchaseOrderMovil } from '@/services/mobile/purchase-order.mobile.service'
-import { PRECIO_NEGATIVO, TEMPERATURA_NO_ES_CANTIDAD } from '@/services/shared/renglonDeCompra'
+import { createPurchaseOrder as createPurchaseOrderMovilHttp } from '@/controllers/mobile/purchase-order.mobile.controller'
+import { createRawMaterial } from '@/services/dashboard/rawMaterial.service'
+import { PRECIO_NEGATIVO, TEMPERATURA_NO_ES_CANTIDAD, TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO } from '@/services/shared/renglonDeCompra'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/services/email.service', () => ({ sendEmail: jest.fn() }))
@@ -155,5 +157,51 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
   it('regresión: sin precio (0) el móvil sigue creando la orden', async () => {
     await crearMovil({ unitPrice: 0 })
     expect(prismaMock.purchaseOrder.create).toHaveBeenCalledTimes(1)
+  })
+
+  // Codex t0b-r1 #6: ANDROID manda `unitCost` en pesos y el controlador lo redondea a centavos; −$0.004 daba 0 y entraba.
+  it('ANDROID: un costo de −$0.004 da 400 (no se redondea a $0), y $0 explícito sigue entrando', async () => {
+    const llamar = async (unitCost: number) => {
+      const next = jest.fn()
+      const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn() }
+      await createPurchaseOrderMovilHttp(
+        {
+          params: { venueId: VENUE },
+          authContext: { userId: 'clstaff000000000000000001' },
+          body: { supplierName: 'Proveedor', items: [{ productId: RM, orderedQuantity: 2, unitCost, unit: 'KILOGRAM' }] },
+        } as any,
+        res,
+        next,
+      )
+      return next
+    }
+
+    const negativo = await llamar(-0.004)
+    expect(negativo).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400, message: PRECIO_NEGATIVO }))
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+
+    const cero = await llamar(0)
+    expect(cero).not.toHaveBeenCalled()
+    expect(prismaMock.purchaseOrder.create).toHaveBeenCalledTimes(1)
+  })
+})
+
+// Codex t0b-r1 #1, #2 y #3: el reorden automático, la factura XML con presentación y el panel con presentación toman la unidad
+// del INSUMO. La raíz es una sola: un insumo no nace en una temperatura (y su unidad ya no cambia después, D40).
+describe('alta de un insumo', () => {
+  it.each(['CELSIUS', 'FAHRENHEIT'])('un insumo en %s da 400 y no se crea', async unit => {
+    prismaMock.rawMaterial.findFirst.mockResolvedValue(null)
+    await expect(
+      createRawMaterial(VENUE, {
+        name: 'Agua',
+        sku: 'AGUA-1',
+        unit,
+        category: 'OTHER',
+        currentStock: 0,
+        costPerUnit: 1,
+        reorderPoint: 0,
+      } as never),
+    ).rejects.toMatchObject({ statusCode: 400, message: TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO })
+    expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
   })
 })

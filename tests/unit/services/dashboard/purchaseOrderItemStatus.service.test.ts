@@ -246,6 +246,44 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
     })
 
+    // Codex t0b-r1 #5: un renglón viejo en la MISMA temperatura que su insumo, sin nada recibido, se puede cerrar («Dañado»):
+    // no hay conversión ni lote. Con temperaturas distintas, convertir 0 °C da 32 °F, así que eso sí se rechaza.
+    it('legacy °C en un insumo en °C: «Dañado» sin nada recibido se puede marcar, sin lote ni saldo', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          unit: 'CELSIUS',
+          rawMaterial: { id: RM_ID, name: 'Agua', unit: 'CELSIUS', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any)
+
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.purchaseOrderItem.update).toHaveBeenCalled()
+    })
+
+    it('°C en un insumo en °F: «Dañado» con 0 también se rechaza (convertir 0 °C da 32 °F)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          unit: 'CELSIUS',
+          rawMaterial: {
+            id: RM_ID,
+            name: 'Agua',
+            unit: 'FAHRENHEIT',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('temperatura') })
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
     it('converts PO unit to RawMaterial unit when receiving 1 KG into a GRAM raw material', async () => {
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
         makeItem({

@@ -1887,8 +1887,11 @@ export async function applyItemReceiveStatusInTx(
   }
 
   // ── Unit compatibility (PO unit ↔ RawMaterial unit) ──────────────────────
-  // D41 · T0b: una temperatura no es una cantidad (°C↔°F se convierte con desplazamiento), ni siquiera en la misma unidad.
-  if (esUnidadDeTemperatura(item.unit) || esUnidadDeTemperatura(rawMaterial.unit)) {
+  // D41 · T0b: una temperatura no es una cantidad (°C↔°F se convierte con desplazamiento): no entra nada en temperatura, y
+  // convertir 0 °C a °F da 32. Sólo un renglón viejo en la MISMA unidad que su insumo y sin nada recibido se puede cerrar
+  // («Dañado», «Recibir ninguno»): ahí no hay conversión (Codex t0b-r1 #5).
+  const temperaturaSinConversion = newQtyReceivedInPoUnit.isZero() && item.unit === rawMaterial.unit
+  if ((esUnidadDeTemperatura(item.unit) || esUnidadDeTemperatura(rawMaterial.unit)) && !temperaturaSinConversion) {
     throw new AppError(`No se puede recibir ${rawMaterial.name}: ${TEMPERATURA_NO_ES_CANTIDAD}`, 400)
   }
   if (item.unit !== rawMaterial.unit && !areUnitsCompatible(item.unit, rawMaterial.unit)) {

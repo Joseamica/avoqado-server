@@ -12,6 +12,9 @@ import { UNIT_METADATA } from '../../utils/unitConversion'
 export const TEMPERATURA_NO_ES_CANTIDAD =
   'Una temperatura (°C o °F) no es una cantidad de compra: elige otra unidad, como kilos, litros o piezas'
 export const PRECIO_NEGATIVO = 'El precio unitario no puede ser negativo'
+/** La raíz de los demás caminos de compra (reorden, factura XML, presentaciones): toman la unidad del insumo, que ya no cambia. */
+export const TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO =
+  'Una temperatura (°C o °F) no sirve como unidad de un insumo: elige otra, como kilos, litros o piezas'
 
 export const esUnidadDeTemperatura = (unit: Unit | string | null | undefined): boolean =>
   !!unit && UNIT_METADATA[unit as Unit]?.type === UnitType.TEMPERATURE
