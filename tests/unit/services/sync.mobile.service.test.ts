@@ -3289,6 +3289,16 @@ describe('Retoma con huella transaccional tras una caída del servidor (plan 202
     { errorCode: 'ACTOR_MISMATCH', texto: 'La operación pertenece a otra sesión. Requiere revisión del gerente.' },
     { errorCode: 'PERMISSION_DENIED', texto: 'No tienes permiso para reproducir PAY_CASH.' },
     { errorCode: 'OUTCOME_UNKNOWN', texto: 'No se pudo confirmar si la operación terminó. Revisa la cuenta antes de repetirla.' },
+    // D1 (Codex r3 #7): el descuento sobre una cuenta con abono repite el mismo texto de la primera vez.
+    {
+      errorCode: 'CUENTA_CON_ABONO',
+      texto: 'Esa cuenta ya tenía un pago aplicado y no admitió el descuento. Revisa la cuenta antes de repetirlo.',
+    },
+    // D1 (Codex r4 #5): el descuento que esperaba a un cobro de la terminal no pierde su instrucción al repetirse.
+    {
+      errorCode: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
+      texto: 'Había un cobro con tarjeta en curso en la terminal para esa cuenta. Revisa la cuenta antes de repetirlo.',
+    },
     { errorCode: 'ALGO_DEL_DOMINIO', texto: 'El servidor ya había rechazado esta operación. Revisa la cuenta antes de repetirla.' },
     { errorCode: null, texto: 'El servidor ya había rechazado esta operación. Revisa la cuenta antes de repetirla.' },
   ])('D20: el rechazo repetido ($errorCode) trae un texto en español, no viene vacío', async ({ errorCode, texto }) => {
