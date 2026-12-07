@@ -177,7 +177,10 @@ export class ReservationDepositReconciliationJob {
       // pin it going forward.
       // hz:cf6cbc51:D1 r4 #5: Stripe rechaza una liga que vence a menos de 30 min de crearla. Si ya no da tiempo, la clienta nunca
       // tendrá con qué pagar: se vence ahora, como el barrido, en vez de seguir apartando el horario hasta la siguiente hora.
-      if (reservation.depositExpiresAt && reservation.depositExpiresAt.getTime() < Date.now() + 31 * 60_000) {
+      // Compatibilidad r3 #3: sólo las de la página (las de recepción siguen como antes: se intenta la liga y las vence el plazo), y
+      // sólo con menos de 30 min, que es lo que Stripe pide; con 30 min 30 s todavía se intenta.
+      const deLaPagina = reservation.channel === 'WEB' || reservation.cobroAceptado != null
+      if (deLaPagina && reservation.depositExpiresAt && reservation.depositExpiresAt.getTime() < Date.now() + 30 * 60_000) {
         await this.vencerSinLiga(reservation.id)
         continue
       }

@@ -14,6 +14,8 @@ describe('recuperación de ligas de depósito · sin tiempo para una liga nueva'
     depositAmount: '400',
     depositExpiresAt: new Date(Date.now() + minutosParaVencer * 60_000),
     idempotencyKey: 'llave-1',
+    channel: 'WEB',
+    cobroAceptado: { hoy: '400.00', enLaCita: '0.00' },
     confirmationCode: 'RES-1',
     guestEmail: null,
     venue: { id: 'venue-1', name: 'Venue', slug: 'venue' },
@@ -52,6 +54,27 @@ describe('recuperación de ligas de depósito · sin tiempo para una liga nueva'
       where: { id: 'res-1', depositStatus: 'PENDING', checkoutSessionId: null, status: 'CANCELLED' },
       data: { depositStatus: 'EXPIRED' },
     })
+  })
+
+  // Revisión de compatibilidad r3 #3: Stripe acepta una liga que vence a 30 min o más; con 30 min 30 s todavía se intenta.
+  it('le quedan 30 min 30 s → todavía intenta crear la liga, no la vence', async () => {
+    prismaMock.reservation.findMany.mockResolvedValue([huerfana(30.5)] as any)
+    prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(null)
+
+    await recuperar()
+
+    expect(prismaMock.ecommerceMerchant.findFirst).toHaveBeenCalled()
+    expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+  })
+
+  // r3 #3: una reserva que hizo RECEPCIÓN (no la página) sigue como antes de D1: se intenta la liga y sólo la vence el plazo.
+  it('reserva de recepción con 20 min → no la vence antes de su plazo (sigue como antes)', async () => {
+    prismaMock.reservation.findMany.mockResolvedValue([{ ...huerfana(20), channel: 'DASHBOARD', cobroAceptado: null }] as any)
+    prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(null)
+
+    await recuperar()
+
+    expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
   })
 
   it('regresión: le quedan 60 min → sigue intentando crear la liga, no la vence', async () => {

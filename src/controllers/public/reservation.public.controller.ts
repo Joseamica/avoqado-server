@@ -188,6 +188,8 @@ export function cobroDeLaCita(e: {
   ajustes: { payments?: { appointmentUpfrontDefault?: string | null; classUpfrontDefault?: string | null }; deposits?: any }
   cobroEnLinea: boolean
   limitesCentavos: { min: number; max: number }
+  /** Página vieja (no manda los importes esperados): el prepago sale sólo de este servicio, como antes de D1. */
+  prepagoSoloDe?: string
 }): CobroDeLaCita {
   const porId = new Map(e.servicios.map(p => [p.id, p]))
   let conocidos = new Prisma.Decimal(0)
@@ -213,7 +215,11 @@ export function cobroDeLaCita(e: {
     return centavos >= e.limitesCentavos.min && centavos <= e.limitesCentavos.max
   }
 
-  const prepago = prepagoDeLaCitaPorPersona(e.ids, e.servicios, e.ajustes.payments ?? {}).mul(e.personas)
+  // Revisión de compatibilidad r3 #1: la página publicada enseña «A pagar hoy» con el PRIMER servicio; para ella el prepago sale
+  // de ese servicio, como antes, y nunca abre Stripe por más de lo que enseñó. La página de D1 manda lo que vio y usa la suma.
+  const prepago = prepagoDeLaCitaPorPersona(e.prepagoSoloDe ? [e.prepagoSoloDe] : e.ids, e.servicios, e.ajustes.payments ?? {}).mul(
+    e.personas,
+  )
   if (prepago.gt(0)) {
     if (!e.cobroEnLinea || !cabe(prepago)) return resultado('EN_EL_LOCAL', new Prisma.Decimal(0), sinDepositos)
     return resultado('EN_LINEA', prepago, {
@@ -277,7 +283,12 @@ function cobroParaLaPagina(c: CobroDeLaCita) {
 async function calcularCobroDeLaCita(
   venueId: string,
   settings: any,
-  cita: { ids: string[]; personas: number; modifierSelections?: Array<{ productId: string; modifierId: string; quantity?: number }> },
+  cita: {
+    ids: string[]
+    personas: number
+    modifierSelections?: Array<{ productId: string; modifierId: string; quantity?: number }>
+    prepagoSoloDe?: string
+  },
 ) {
   // r4 #7: sólo activos y de este negocio, también en esta lectura (un servicio archivado en medio no se cotiza ni se cobra).
   const servicios = await prisma.product.findMany({
@@ -302,6 +313,7 @@ async function calcularCobroDeLaCita(
     ajustes: settings,
     cobroEnLinea: !!merchant,
     limitesCentavos: getStripeChargeBounds(),
+    prepagoSoloDe: cita.prepagoSoloDe,
   })
   return { cobro, merchant, encontrados: servicios }
 }
@@ -1306,6 +1318,11 @@ export async function createReservation(req: Request, res: Response, next: NextF
         ids: incomingProductIds.length > 0 ? incomingProductIds : [req.body.productId],
         personas: Number(req.body.partySize ?? 1),
         modifierSelections: req.body.modifierSelections,
+        // r3 #1: sin los importes que vio (página publicada, /book del DASHBOARD, app vieja) → la regla de antes.
+        // Compatibilidad r1 #1: la página de D1 sin cotización manda la marca `cobroPorServicio` y sigue la suma.
+        ...(typeof req.body.aPagarHoyEsperado !== 'number' && req.body.cobroPorServicio !== true
+          ? { prepagoSoloDe: req.body.productId }
+          : {}),
       })
       const { cobro } = cobroCita
       // La clienta confirmó viendo otro «A pagar hoy» (la dueña cambió la regla o un precio con la página abierta, r2 #6): no se
