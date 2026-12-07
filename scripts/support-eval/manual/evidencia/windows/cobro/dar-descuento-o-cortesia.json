@@ -444,7 +444,7 @@
       "linea": 1217
     },
     {
-      "ruta": "Problema (publicar 6-dic): «El descuento «…» cambió mientras lo aplicabas: ahora es por producto…»: el dueño lo pasó a producto con la venta abierta; se quita de la cuenta y se pone en el producto",
+      "ruta": "Problema (publicar 6-dic): «El descuento «…» cambió mientras lo aplicabas: ahora es por producto y ya no se puede usar en toda la cuenta…»: el dueño lo pasó a producto con la venta abierta; se quita de la cuenta para cobrar",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
       "linea": 1225
     },

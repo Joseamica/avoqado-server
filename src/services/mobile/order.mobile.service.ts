@@ -1222,7 +1222,7 @@ async function juzgarDescuentoDeCuentaEnTx(
   // con el teclado del gerente (su PIN sería de la llave vieja). ANDROID muestra este texto tal cual (mismo código que el de arriba).
   if (juzga.etiquetaQueCambioDeAlcance != null) {
     throw new ForbiddenError(
-      `El descuento «${juzga.etiquetaQueCambioDeAlcance}» cambió mientras lo aplicabas: ahora es por producto. Quítalo de la cuenta y vuelve a ponerlo.`,
+      `El descuento «${juzga.etiquetaQueCambioDeAlcance}» cambió mientras lo aplicabas: ahora es por producto y ya no se puede usar en toda la cuenta. Quítalo de la cuenta para cobrar.`,
       DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
     )
   }
