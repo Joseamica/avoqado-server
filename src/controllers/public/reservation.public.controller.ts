@@ -7,7 +7,7 @@ import { countAppointmentOccupancy, effectiveAppointmentPacing } from '../../ser
 import { getReservationSettings, isStaffAware, type OperatingHours } from '../../services/dashboard/reservationSettings.service'
 import { mergeReservationBranding } from '../../services/dashboard/reservationBranding.service'
 import { checkExternalBusyBlock } from '../../services/reservation/external-busy-block.service'
-import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError, UnauthorizedError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ReservationStatus } from '@prisma/client'
@@ -24,7 +24,7 @@ import { es as esLocale } from 'date-fns/locale'
 import emailService from '../../services/email.service'
 import { sendReservationConfirmationWhatsApp, formatModifiersForWhatsApp } from '../../services/whatsapp.service'
 import { enqueuePush, resolveClassSessionPushTargets } from '../../services/google-calendar/outbox.service'
-import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
+import { esConflictoPersistente, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { assertCustomerCanCreateReservation } from '@/services/public/customerBookingAccess.service'
 import { normalizeBookedProductIds, reservationBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
 import {
@@ -43,7 +43,6 @@ import {
   titularDelPase,
   type SaldoDespuesDelCanje,
 } from '@/services/reservation/creditRedemption.service'
-import { CREDIT_RESERVATION_NOT_ALIVE } from '@/services/credits/ilimitado'
 import { porcentajeDeDevolucion } from '@/services/dashboard/creditPack.public.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
 import { leerRangoDelHorario, type MotivoDeRangoInvalido } from '@/services/reservation/rangoDelHorario'
@@ -1212,59 +1211,74 @@ export async function createReservation(req: Request, res: Response, next: NextF
       }
     }
 
-    let reservation = await reservationService.createReservation(
-      venue.id,
-      {
-        startsAt: req.body.startsAt,
-        endsAt: req.body.endsAt,
-        duration: req.body.duration,
-        channel: 'WEB' as const,
-        customerId: req.body.customerId,
-        guestName: req.body.guestName,
-        guestPhone: req.body.guestPhone,
-        guestEmail: req.body.guestEmail,
-        partySize: req.body.partySize,
-        productId: normalizedProducts.leadProductId,
-        productIds: normalizedProducts.productIdsWasProvided ? incomingProductIds : undefined,
-        assignedStaffId: req.body.staffId,
-        specialRequests: req.body.specialRequests,
-        modifierSelections: req.body.modifierSelections,
-      },
-      {
-        writeOrigin: 'PUBLIC',
-        paymentPolicyOverride,
-        ...(req.body.windowSemantics === 'base' ? { windowSemantics: req.body.windowSemantics } : {}),
-        ...(normalAppointmentHold ? { appointmentHoldId: normalAppointmentHold.id } : {}),
-      },
-    )
-
-    // Auditoría 4: el canje va ANTES de cualquier depósito/sesión de Stripe (que con créditos
-    // ya no existe) — si el canje falla, la compensación cancela una reserva sin efectos
-    // externos colgando.
-    // Credit redemption for non-class appointments. Lives outside the
-    // reservation transaction (reservationService.createReservation owns its
-    // own tx and doesn't expose it). Auditoría 3: if the redemption fails the
-    // reservation must NOT stay alive holding the slot — it is cancelled as
-    // compensation (SYSTEM / CREDIT_REDEEM_FAILED) and the error surfaces.
+    // hz:cf6cbc51:D2: el canje de créditos de la cita va DENTRO de la transacción del alta, como en la clase. Si no alcanza o
+    // falla, la cita no se crea (antes se creaba y una compensación la cancelaba, con un instante en que recepción podía
+    // editarla sin cobrar). Va ANTES de cualquier depósito/sesión de Stripe: con créditos ya no existe.
     let creditRedeemed = false
     let creditsUsed = 0
     const balanceIds = saldosQueSeCanjean(req.body)
-    if (balanceIds.length > 0) {
-      const seats = (req.body.spotIds?.length || req.body.partySize || 1) as number
-      const result = await redeemCreditsWithCompensation({
-        venueId: venue.id,
-        reservationId: reservation.id,
-        confirmationCode: reservation.confirmationCode,
-        balanceIds,
-        creditsPerBalance: seats,
-        // Fase 0.B: el dueño de los créditos es el customer de la sesión (obligatoria).
-        customerId: ((req as any).customerAuth?.customerId as string | undefined) ?? null,
-        customerEmail: req.body.guestEmail,
-        customerPhone: req.body.guestPhone,
-        expectedProductIds: incomingProductIds.length > 0 ? incomingProductIds : req.body.productId ? [req.body.productId] : undefined,
-      })
-      creditRedeemed = result.redeemed
-      creditsUsed = result.creditsUsed
+    const canjeDeLaCita =
+      balanceIds.length > 0
+        ? async (tx: Prisma.TransactionClient, alta: { id: string; confirmationCode: string }) => {
+            const result = await redeemCreditsForReservation(tx, {
+              venueId: venue.id,
+              reservationId: alta.id,
+              confirmationCode: alta.confirmationCode,
+              balanceIds,
+              creditsPerBalance: (req.body.spotIds?.length || req.body.partySize || 1) as number,
+              // Fase 0.B: el dueño de los créditos es el customer de la sesión (obligatoria).
+              customerId: ((req as any).customerAuth?.customerId as string | undefined) ?? null,
+              customerEmail: req.body.guestEmail,
+              customerPhone: req.body.guestPhone,
+              expectedProductIds:
+                incomingProductIds.length > 0 ? incomingProductIds : req.body.productId ? [req.body.productId] : undefined,
+            })
+            creditRedeemed = result.redeemed
+            creditsUsed = result.creditsUsed
+          }
+        : undefined
+
+    // hz:cf6cbc51:D2 r5: con el canje dentro del alta, un saldo que recepción está ajustando puede agotar los reintentos. Ese 409
+    // genérico la página lo leía como «Este horario ya no está disponible» y soltaba el horario, que sigue libre: se dice lo que
+    // pasó, con código propio, y la cita no se guardó (su apartado sigue vivo).
+    let reservation: Awaited<ReturnType<typeof reservationService.createReservation>>
+    try {
+      reservation = await reservationService.createReservation(
+        venue.id,
+        {
+          startsAt: req.body.startsAt,
+          endsAt: req.body.endsAt,
+          duration: req.body.duration,
+          channel: 'WEB' as const,
+          customerId: req.body.customerId,
+          guestName: req.body.guestName,
+          guestPhone: req.body.guestPhone,
+          guestEmail: req.body.guestEmail,
+          partySize: req.body.partySize,
+          productId: normalizedProducts.leadProductId,
+          productIds: normalizedProducts.productIdsWasProvided ? incomingProductIds : undefined,
+          assignedStaffId: req.body.staffId,
+          specialRequests: req.body.specialRequests,
+          modifierSelections: req.body.modifierSelections,
+        },
+        {
+          writeOrigin: 'PUBLIC',
+          paymentPolicyOverride,
+          ...(req.body.windowSemantics === 'base' ? { windowSemantics: req.body.windowSemantics } : {}),
+          ...(normalAppointmentHold ? { appointmentHoldId: normalAppointmentHold.id } : {}),
+          ...(canjeDeLaCita ? { enLaMismaTransaccion: canjeDeLaCita } : {}),
+        },
+      )
+    } catch (error) {
+      if (esConflictoPersistente(error)) {
+        // 503 y no 409 (Codex D2 r6 #1): la página vieja lee todo 409 de cita como «horario ocupado» y suelta el apartado; un 503
+        // lo enseña como error y deja el formulario. La página nueva lo reconoce por el código.
+        throw new ServiceUnavailableError(
+          'Había mucho movimiento al guardar tu cita y no se guardó. Vuelve a tocar «Reservar cita».',
+          'APPOINTMENT_BUSY_RETRY',
+        )
+      }
+      throw error
     }
 
     // Owes-at-venue fallback (policy=required + no Stripe merchant): the
@@ -2476,95 +2490,4 @@ export async function validateHoldForReservation(args: {
     throw new BadRequestError('La reserva temporal no corresponde al horario seleccionado')
   }
   return { id: hold.id }
-}
-
-// ==========================================
-// CREDIT REDEMPTION (shared helper)
-// ==========================================
-
-export const CREDIT_REDEEM_FAILED_REASON = 'CREDIT_REDEEM_FAILED' as const
-
-type RedeemArgs = Parameters<typeof redeemCreditsForReservation>[1]
-
-/**
- * Canje de créditos para una CITA ya creada, con COMPENSACIÓN (auditoría 3, P1).
- *
- * La cita se confirma en su propia transacción (`reservationService.createReservation`) y el
- * canje corre en otra. Si el canje falla —saldo insuficiente, producto distinto, compra
- * expirada, DB— la reserva NO puede quedar viva ocupando el lugar sin créditos cobrados: se
- * cancela como SYSTEM con razón CREDIT_REDEEM_FAILED (cancelReservation ya maneja outbox de
- * calendario; reembolso y depósito son no-op porque nada se cobró) y el error ORIGINAL se
- * propaga al cliente. Si la compensación también falla, se loguea fuerte y gana el error
- * original. `deps` inyectables para probarlo solo.
- */
-export const RESERVATION_CREDIT_COMPENSATION_FAILED = 'RESERVATION_CREDIT_COMPENSATION_FAILED' as const
-
-type CompensationAnomaly = {
-  category: typeof RESERVATION_CREDIT_COMPENSATION_FAILED
-  reservationId: string
-  expectedState: Prisma.InputJsonValue
-  observedState: Prisma.InputJsonValue
-}
-
-export async function redeemCreditsWithCompensation(
-  args: RedeemArgs,
-  deps: {
-    redeem: (a: RedeemArgs) => Promise<{ creditsUsed: number; redeemed: boolean }>
-    cancel: (venueId: string, reservationId: string, by: string, reason: string) => Promise<unknown>
-    /** Rastro DURABLE cuando la compensación falla (auditoría 4): un log no es reintento. */
-    recordAnomaly: (a: CompensationAnomaly) => Promise<unknown>
-  } = {
-    redeem: a => prisma.$transaction(tx => redeemCreditsForReservation(tx, a)),
-    cancel: (venueId, reservationId, by, reason) => reservationService.cancelReservation(venueId, reservationId, by, reason),
-    recordAnomaly: a => prisma.moneyAnomaly.create({ data: { ...a, stripeEventId: null } }),
-  },
-): Promise<{ creditsUsed: number; redeemed: boolean }> {
-  try {
-    return await deps.redeem(args)
-  } catch (error) {
-    // D679: la reserva ya no estaba viva (la cancelaron mientras): no hay nada que compensar ni anomalía que registrar.
-    if ((error as { code?: string })?.code === CREDIT_RESERVATION_NOT_ALIVE) throw error
-    logger.error(
-      `[CREDIT REDEEM FAILED] reservation=${args.confirmationCode} balances=${args.balanceIds.join(',')} — cancelling as compensation`,
-      {
-        reservationId: args.reservationId,
-        err: (error as Error)?.message,
-      },
-    )
-    try {
-      await deps.cancel(args.venueId, args.reservationId, 'SYSTEM', CREDIT_REDEEM_FAILED_REASON)
-    } catch (cancelErr) {
-      logger.error(
-        `[CREDIT REDEEM FAILED] la compensación (cancelar) también falló — la reserva ${args.confirmationCode} queda VIVA sin créditos`,
-        {
-          reservationId: args.reservationId,
-          err: (error as Error)?.message,
-          cancelErr: (cancelErr as Error)?.message,
-        },
-      )
-      // Sin esto la reserva viva sólo existiría en un log. MoneyAnomaly es la cola de
-      // reconciliación que ops ya revisa (misma tabla que los depósitos de Stripe).
-      try {
-        await deps.recordAnomaly({
-          category: RESERVATION_CREDIT_COMPENSATION_FAILED,
-          reservationId: args.reservationId,
-          expectedState: { status: 'CANCELLED', reason: CREDIT_REDEEM_FAILED_REASON, balanceIds: args.balanceIds },
-          observedState: {
-            status: 'ALIVE_WITHOUT_CREDITS',
-            confirmationCode: args.confirmationCode,
-            redeemError: (error as Error)?.message ?? String(error),
-            cancelError: (cancelErr as Error)?.message ?? String(cancelErr),
-          },
-        })
-      } catch (anomalyErr) {
-        logger.error('[CREDIT REDEEM FAILED] ni la MoneyAnomaly pudo registrarse — reconciliar a mano', {
-          reservationId: args.reservationId,
-          anomalyErr: (anomalyErr as Error)?.message,
-        })
-      }
-    }
-    // Surface the original error so the customer can fix the input rather
-    // than think they paid with credits when they didn't.
-    throw error
-  }
 }
