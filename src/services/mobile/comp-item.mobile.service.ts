@@ -68,11 +68,12 @@ export async function compOrderItemInTransaction(
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cortesías')
 
   // Never mutate the money of an order that was already paid (or partially).
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
+  if (order.paymentStatus === 'PAID') {
     throw new BadRequestError('No se puede dar cortesía en una orden ya pagada')
   }
-  // D3 (Codex r1 #2): los cobros registrados, no sólo la cabecera (vales V7 la escriben en otra transacción; cuentas viejas en
-  // PENDING con pagos), y la terminal cobrando esta cuenta (POS → TPV), bajo el mismo candado de la cuenta.
+  // D3 (Codex r1 #2, r2 #4): deciden los cobros registrados, no la cabecera (vales V7 la escriben en otra transacción; cuentas viejas
+  // en PENDING con pagos; y un abono devuelto deja PARTIAL con pagado $0, que vuelve a dejar como en la TPV), y la terminal cobrando
+  // esta cuenta (POS → TPV), bajo el mismo candado de la cuenta.
   await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
 
   const item = await tx.orderItem.findFirst({
@@ -168,11 +169,12 @@ export async function compWholeOrderInTransaction(
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cortesías')
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
+  if (order.paymentStatus === 'PAID') {
     throw new BadRequestError('No se puede dar cortesía en una orden ya pagada')
   }
-  // D3 (Codex r1 #2): los cobros registrados, no sólo la cabecera (vales V7 la escriben en otra transacción; cuentas viejas en
-  // PENDING con pagos), y la terminal cobrando esta cuenta (POS → TPV), bajo el mismo candado de la cuenta.
+  // D3 (Codex r1 #2, r2 #4): deciden los cobros registrados, no la cabecera (vales V7 la escriben en otra transacción; cuentas viejas
+  // en PENDING con pagos; y un abono devuelto deja PARTIAL con pagado $0, que vuelve a dejar como en la TPV), y la terminal cobrando
+  // esta cuenta (POS → TPV), bajo el mismo candado de la cuenta.
   await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
 
   const items = await tx.orderItem.findMany({

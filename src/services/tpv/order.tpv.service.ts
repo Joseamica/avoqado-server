@@ -114,7 +114,12 @@ import {
 import { candadoDeLaLlave, rechazarLlaveDePagarDespues } from '../mobile/pagarDespuesLlave'
 import { FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from './fichas.service'
 import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
-import { rechazarQuitarConAbonoEnTx, rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx } from '../shared/cuentaConAbono'
+import {
+  abonoDeLaCuentaEnTx,
+  rechazarQuitarConAbonoEnTx,
+  rechazarSiHayCobroEnLaTerminal,
+  rechazarSiTieneAbonoEnTx,
+} from '../shared/cuentaConAbono'
 
 /**
  * Helper function to flatten OrderItemModifier structure for Android compatibility
@@ -2064,6 +2069,8 @@ export async function addItemsToOrder(
         )
       }
 
+      // D3 (Codex r2 #1): con un abono, el carrito completo no vuelve a cotizar un renglón que se reenvía igual (`totalDelRenglon`).
+      const conAbono = !asNewRound && order.items.length > 0 && (await abonoDeLaCuentaEnTx(tx, venueId, { id: order.id })) !== null
       const reabrePorRonda = order.status === OrderStatus.COMPLETED
 
       // Etapa 3 del KDS: sólo una ronda de MESA manda su comanda a la pantalla (en mostrador nace al pagar). La marca viaja
@@ -2337,6 +2344,15 @@ export async function addItemsToOrder(
         /** Line total for qty units — weight-aware (weighted lines: qty is 1). */
         const lineTotalFor = (qty: number) =>
           new Prisma.Decimal(weightedBase != null ? weightedBase + modifierTotal * qty : (Number(product.price) + modifierTotal) * qty)
+        // D3 (Codex r2 #1): con un abono, un renglón que se reenvía igual (misma cantidad y peso) conserva su importe; cotizarlo con el
+        // precio de hoy dejaría la cuenta debajo de lo cobrado si el catálogo bajó. Sin abono, como siempre.
+        const totalDelRenglon = (
+          existente: { quantity: number; total: Prisma.Decimal; weightQuantity: Prisma.Decimal | null },
+          qty: number,
+        ) =>
+          conAbono && existente.quantity === qty && new Prisma.Decimal(existente.weightQuantity ?? 0).equals(weightKg ?? 0)
+            ? existente.total
+            : lineTotalFor(qty)
 
         // ⭐ Idempotency: prefer externalId when provided
         const normalizedExternalId = normalizeExternalId(item.externalId)
@@ -2368,7 +2384,7 @@ export async function addItemsToOrder(
 
           if (existingByExternal) {
             const updatedQuantity = item.quantity
-            const updatedTotal = lineTotalFor(updatedQuantity)
+            const updatedTotal = totalDelRenglon(existingByExternal, updatedQuantity)
 
             logger.info(
               `🔄 [ADD ITEMS] UPDATING by externalId: ${product.name} | old qty=${existingByExternal.quantity} → new qty=${updatedQuantity} | externalId=${normalizedExternalId}`,
@@ -2428,7 +2444,7 @@ export async function addItemsToOrder(
 
           if (existingById) {
             const updatedQuantity = item.quantity
-            const updatedTotal = lineTotalFor(updatedQuantity)
+            const updatedTotal = totalDelRenglon(existingById, updatedQuantity)
 
             logger.info(
               `🔄 [ADD ITEMS] UPDATING by id fallback: ${product.name} | old qty=${existingById.quantity} → new qty=${updatedQuantity} | externalId=${normalizedExternalId}`,
@@ -2566,7 +2582,7 @@ export async function addItemsToOrder(
           // fila convertía un reenvío de café×1 + café×1 sobre café×2 en 4, cobraba de más y mandaba 2 cafés a cocina). Agregar
           // más es una ronda nueva (`asNewRound`) o una línea con su propio externalId; la TPV real (≥ 1.4) siempre lo manda.
           const updatedQuantity = item.quantity
-          const updatedTotal = lineTotalFor(updatedQuantity)
+          const updatedTotal = totalDelRenglon(existingItemWithModifiers, updatedQuantity)
 
           logger.info(
             `🔄 [ADD ITEMS] UPDATING existing item: ${product.name} | old qty=${existingItemWithModifiers.quantity} → new qty=${updatedQuantity} | merged=${item._count > 1}`,
@@ -2700,9 +2716,12 @@ export async function addItemsToOrder(
       // cobrando, se rechaza y la transacción se deshace; primero se devuelve el pago. Agregar o reenviar lo mismo pasa igual.
       const bajaAlgo = order.items.some(antes => {
         const ahora = allItemsFromDb.find(item => item.id === antes.id)
-        // Por cantidad o peso, no por importe: un precio que bajó en el catálogo no es quitar ni regalar.
+        // Por cantidad o peso (un reenvío igual conserva su importe: `totalDelRenglon`) y, de respaldo, por importe.
         return (
-          !ahora || ahora.quantity < antes.quantity || new Prisma.Decimal(ahora.weightQuantity ?? 0).lessThan(antes.weightQuantity ?? 0)
+          !ahora ||
+          ahora.quantity < antes.quantity ||
+          new Prisma.Decimal(ahora.weightQuantity ?? 0).lessThan(antes.weightQuantity ?? 0) ||
+          new Prisma.Decimal(ahora.total).lessThan(antes.total)
         )
       })
       if (!asNewRound && bajaAlgo) await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId: order.id })

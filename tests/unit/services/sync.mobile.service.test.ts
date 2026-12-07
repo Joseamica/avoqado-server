@@ -3405,6 +3405,23 @@ describe('Retoma con huella transaccional tras una caída del servidor (plan 202
     })
   })
 
+  it('D3 (Codex r2 #5): un cargo por servicio repetido sobre una cuenta con abono habla del cargo, no del descuento', async () => {
+    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockResolvedValue({
+      ...reserva('APPLY_SERVICE_CHARGE', 'i-cargo', 0, null),
+      status: 'REJECTED',
+      errorCode: 'CUENTA_CON_ABONO',
+    })
+
+    const [ack] = await processIntents(
+      baseParams([{ id: 'i-cargo', seq: 9, type: 'APPLY_SERVICE_CHARGE', payload: { orderId: 'order-9', serviceChargeId: 'sc-1' } }]),
+    )
+
+    expect(ack).toMatchObject({
+      status: 'REJECTED',
+      message: 'Esa cuenta ya tenía un pago aplicado y no admitió el cargo por servicio. Revisa la cuenta antes de repetirlo.',
+    })
+  })
+
   it('D20: un ACKED repetido sigue igual que siempre (sin texto añadido)', async () => {
     ;(prisma.posSyncIntent.findUnique as jest.Mock).mockResolvedValue({
       ...reserva('PAY_CASH', 'i-pay', 0, null),

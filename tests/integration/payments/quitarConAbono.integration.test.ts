@@ -9,6 +9,7 @@ import prisma from '@/utils/prismaClient'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { addItemsToOrder, compItems, removeOrderItem, voidItems } from '@/services/tpv/order.tpv.service'
 import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
+import { removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
@@ -49,6 +50,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await prisma.terminalPaymentRequest.deleteMany({ where: { venueId } })
+  await prisma.orderServiceCharge.deleteMany({ where: { order: { venueId } } })
   await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.activityLog.deleteMany({ where: { venueId } })
   await prisma.orderAction.deleteMany({ where: { order: { venueId } } })
@@ -57,7 +59,7 @@ afterAll(async () => {
   await prisma.order.deleteMany({ where: { venueId } })
   await prisma.product.deleteMany({ where: { venueId } })
   await prisma.menuCategory.deleteMany({ where: { venueId } })
-  await prisma.staff.deleteMany({ where: { id: staffId } })
+  if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
   await prisma.venue.deleteMany({ where: { id: venueId } })
   await prisma.organization.deleteMany({ where: { id: fixture } })
 })
@@ -233,6 +235,38 @@ describe('D3 (Codex r1 #2): la cortesía del POS, el MCP y la cola leen los cobr
     expect(await foto(o.id)).toEqual(antes)
   })
 
+  it('con el abono devuelto y reabierto (cabecera PARTIAL con pagado $0), la cortesía del POS vuelve a dejar (Codex r2 #4)', async () => {
+    const o = await cuenta()
+    await abonar(o.id)
+    await devolver(o.id)
+    await compOrderItem({ venueId, orderId: o.id, itemId: o.itemIds[0], reason: 'prueba', staffId })
+    expect((await foto(o.id)).renglones[0].cortesia).toBe(true)
+  })
+
+  it('quitar el cargo por servicio con la terminal cobrando la cuenta se rechaza (Codex r2 #2)', async () => {
+    const o = await cuenta()
+    const cargo = await prisma.orderServiceCharge.create({
+      data: { orderId: o.id, name: 'Servicio', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), amount: new Prisma.Decimal(20) },
+    })
+    await prisma.terminalPaymentRequest.create({
+      data: {
+        requestId: randomUUID(),
+        venueId,
+        terminalId: `${fixture}-t-${randomUUID().slice(0, 8)}`,
+        orderId: o.id,
+        amountCents: 12000,
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() + 60_000),
+        deliveryProvenance: { deliveries: [] },
+      },
+    })
+    await expect(removeServiceCharge(venueId, o.id, cargo.id, staffId)).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para quitar el cargo por servicio.',
+    })
+    expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(1)
+  })
+
   it('regresión: sin abono, la cortesía del POS sigue como hoy', async () => {
     const o = await cuenta()
     await compOrderItem({ venueId, orderId: o.id, itemId: o.itemIds[0], reason: 'prueba', staffId })
@@ -277,12 +311,13 @@ describe('D3: el carrito completo de la TPV (PATCH) con un abono', () => {
     expect((await foto(o.id)).renglones[0].cantidad).toBe(2)
   })
 
-  it('si el precio bajó en el catálogo, reenviar el mismo carrito pasa (no es quitar ni regalar)', async () => {
+  it('si el precio bajó en el catálogo, reenviar el mismo carrito pasa y conserva lo cobrado (Codex r1 #3, r2 #1)', async () => {
     const o = await cuentaConPanes()
-    await abonar(o.id)
+    await abonar(o.id, 90)
     await prisma.product.update({ where: { id: panId }, data: { price: 40 } })
     try {
       await expect(carrito(o, 2)).resolves.toBeDefined()
+      expect((await foto(o.id)).total).toBe(100)
     } finally {
       await prisma.product.update({ where: { id: panId }, data: { price: 50 } })
     }

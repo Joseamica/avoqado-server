@@ -65,7 +65,12 @@ import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
-import { CORTESIA_CON_ABONO_REPETIDA, CUENTA_CON_ABONO, CUENTA_CON_ABONO_REPETIDO } from '../shared/cuentaConAbono'
+import {
+  CARGO_CON_ABONO_REPETIDO,
+  CORTESIA_CON_ABONO_REPETIDA,
+  CUENTA_CON_ABONO,
+  CUENTA_CON_ABONO_REPETIDO,
+} from '../shared/cuentaConAbono'
 
 // ─── Contrato (espejo EXACTO por nombre en iOS/Android) ─────────────────────
 
@@ -228,7 +233,9 @@ function textoDelRechazoRepetido(errorCode: string | null | undefined, tipo: str
     // vale para los dos.
     case CUENTA_CON_ABONO:
       // D3: la cortesía de toda la cuenta (COMP_ORDER) también llega aquí; su texto no habla de descuentos.
-      return tipo === 'COMP_ORDER' ? CORTESIA_CON_ABONO_REPETIDA : CUENTA_CON_ABONO_REPETIDO
+      // Codex r2 #5: un cargo por servicio tampoco es un descuento.
+      if (tipo === 'COMP_ORDER') return CORTESIA_CON_ABONO_REPETIDA
+      return tipo === 'APPLY_SERVICE_CHARGE' ? CARGO_CON_ABONO_REPETIDO : CUENTA_CON_ABONO_REPETIDO
     // D1 (Codex r4 #5): la primera vez dijo que esperara al cobro de la terminal; al repetirse, lo mismo en llano.
     case 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE':
       return 'Había un cobro con tarjeta en curso en la terminal para esa cuenta. Revisa la cuenta antes de repetirlo.'

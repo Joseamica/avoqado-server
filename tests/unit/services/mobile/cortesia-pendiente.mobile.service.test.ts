@@ -16,6 +16,7 @@ jest.mock('@/services/shared/cuentaConAbono', () => ({
   ...jest.requireActual('@/services/shared/cuentaConAbono'),
   rechazarQuitarConAbonoEnTx: jest.fn(),
   rechazarSiTieneAbonoEnTx: jest.fn(),
+  rechazarSiHayCobroEnLaTerminal: jest.fn(),
 }))
 jest.mock('@/services/online-ordering/card/guards', () => ({
   ...jest.requireActual('@/services/online-ordering/card/guards'),

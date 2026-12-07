@@ -118,8 +118,12 @@ export async function rechazarSiHayCobroEnLaTerminal(
 export const CUENTA_CON_ABONO_SIN_QUITAR = 'Esta cuenta ya tiene un pago: para quitar o regalar productos, primero devuelve el pago.'
 export const CUENTA_DEVUELTA_SIN_QUITAR =
   'El pago de esta cuenta ya se devolvió, pero sigue aplicado a sus productos: ya no se le pueden quitar ni regalar productos. Cobra lo que falta tal como está.'
+export const CARGO_CON_ABONO_REPETIDO =
+  'Esa cuenta ya tenía un pago aplicado y no admitió el cargo por servicio. Revisa la cuenta antes de repetirlo.'
 export const CORTESIA_CON_ABONO_REPETIDA =
   'Esa cuenta ya tenía un pago aplicado y no admitió la cortesía. Revisa la cuenta antes de repetirla.'
+export const QUITAR_CARGO_CON_COBRO_EN_LA_TERMINAL =
+  'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para quitar el cargo por servicio.'
 export const QUITAR_CON_COBRO_EN_LA_TERMINAL =
   'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para quitar o regalar productos.'
 

@@ -1,5 +1,5 @@
 import { rechazarSiCuentaAnuladaEnTx, bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
-import { rechazarSiTieneAbonoEnTx } from '../shared/cuentaConAbono'
+import { QUITAR_CARGO_CON_COBRO_EN_LA_TERMINAL, rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx } from '../shared/cuentaConAbono'
 /**
  * Cobros por servicio ("Cobros por servicio" en el panel del cheque).
  *
@@ -252,6 +252,8 @@ export async function removeServiceChargeInTransaction(
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cambios de cargo por servicio')
+  // D3 (Codex r2 #2): la terminal cobra el importe que se le mandó; quitar el cargo mientras cobra dejaría la cuenta debajo.
+  await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId }, QUITAR_CARGO_CON_COBRO_EN_LA_TERMINAL)
 
   const row = await tx.orderServiceCharge.findFirst({ where: { id: orderServiceChargeId, orderId } })
   if (!row) throw new NotFoundError('Cobro no aplicado a esta orden')
