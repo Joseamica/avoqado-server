@@ -215,6 +215,19 @@ describe('serializableRetry', () => {
       expect(error.code).toBeUndefined()
     })
 
+    // Codex r16 #1: si el trabajo ya terminó y Prisma vence el plazo en el COMMIT, Postgres pudo guardar. No se dice «rechazado»: sale tal
+    // cual (500) y la pantalla dice «No supimos si el cambio quedó».
+    it('con tope, un P2028 después de que el trabajo terminó (en el COMMIT) sale tal cual, no como 409', async () => {
+      const original = { code: 'P2028', message: 'Transaction already closed' }
+      prismaMock.$transaction.mockImplementation(async (cuerpo: any) => {
+        await cuerpo(prismaMock)
+        throw original
+      })
+
+      await expect(withSerializableRetry(async () => 'guardado', { topeTotalMs: 10_000, baseDelayMs: 0 })).rejects.toBe(original)
+      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+    })
+
     it('sin tope, un P2028 sale tal cual (como hoy)', async () => {
       const original = { code: 'P2028' }
       prismaMock.$transaction.mockRejectedValueOnce(original)

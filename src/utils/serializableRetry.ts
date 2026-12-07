@@ -159,18 +159,22 @@ export async function withSerializableRetry<T>(fn: (tx: TxConReintento) => Promi
       if (restante <= 0) throw conflictoPersistente(ultimoError)
       plazo = { timeout: Math.min(timeoutMs, restante), maxWait: Math.min(maxWaitMs ?? ESPERA_POR_CONEXION_DE_PRISMA_MS, restante) }
     }
+    let trabajoTermino = false
     try {
       return await prisma.$transaction(
         async tx => {
           const resultado = await fn(tx as TxConReintento)
           if (limite !== undefined && Date.now() >= limite) throw new TopeVencido()
+          trabajoTermino = true
           return resultado
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, ...plazo },
       )
     } catch (error) {
       ultimoError = error
-      // Con tope: el trabajo terminó tarde, o Prisma venció el intento (P2028). La transacción se deshizo: el 409 de siempre.
+      // Con tope: el trabajo terminó tarde, o Prisma venció el intento (P2028) ANTES del COMMIT. La transacción se deshizo: el 409 de
+      // siempre. Un P2028 después de que el trabajo terminó cayó en el COMMIT y Postgres pudo guardar (Codex r16 #1): sale tal cual.
+      if (limite !== undefined && (error as { code?: unknown } | null)?.code === 'P2028' && trabajoTermino) throw error
       if (limite !== undefined && (error instanceof TopeVencido || (error as { code?: unknown } | null)?.code === 'P2028'))
         throw conflictoPersistente(error)
       if (!isRetryableDbError(error) && !(reintentarInterbloqueo && isDeadlockError(error))) throw error
