@@ -23,6 +23,7 @@ import * as calendarOutboxService from '@/services/google-calendar/outbox.servic
 import * as reservationSettingsService from '@/services/dashboard/reservationSettings.service'
 import * as creditPackPublicService from '@/services/dashboard/creditPack.public.service'
 import * as creditRedemptionService from '@/services/reservation/creditRedemption.service'
+import * as customerBookingAccessService from '@/services/public/customerBookingAccess.service'
 import * as appointmentWindowService from '@/services/reservation/resolveAppointmentWindow'
 import * as appointmentSlotHoldService from '@/services/reservation/appointmentSlotHold.service'
 import * as basePlanService from '@/services/access/basePlan.service'
@@ -1990,6 +1991,31 @@ describe('Reservation Dashboard Service', () => {
 
       await expect(getReservationByCancelSecret('venue-slug', 'bad-secret')).rejects.toThrow(NotFoundError)
     })
+
+    // hz:ea4f509b:D2: la liga de una reserva cambiada de clase abre la VIGENTE (siguiendo la cadena) y dice de cuál vino.
+    it('la liga de una reserva cambiada de clase abre la vigente, siguiendo la cadena', async () => {
+      prismaMock.reservation.findFirst
+        .mockResolvedValueOnce(
+          createMockReservation({ id: 'r1', confirmationCode: 'RES-1', venueId: VENUE_ID, changedToReservationId: 'r2' }),
+        )
+        .mockResolvedValueOnce(
+          createMockReservation({ id: 'r2', confirmationCode: 'RES-2', venueId: VENUE_ID, changedToReservationId: 'r3' }),
+        )
+        .mockResolvedValueOnce(
+          createMockReservation({ id: 'r3', confirmationCode: 'RES-3', venueId: VENUE_ID, changedToReservationId: null }),
+        )
+
+      const result = await getReservationByCancelSecret('venue-slug', fijo('liga-vieja'))
+
+      expect(result).toMatchObject({ id: 'r3', confirmationCode: 'RES-3', abiertaConLigaDe: 'RES-1' })
+      expect(prismaMock.reservation.findFirst.mock.calls[1][0]).toMatchObject({ where: { id: 'r2', venueId: VENUE_ID } })
+    })
+
+    it('la liga de una reserva que no se cambió es ella misma (abiertaConLigaDe null)', async () => {
+      prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ changedToReservationId: null }))
+      expect(await getReservationByCancelSecret('venue-slug', fijo('liga'))).toMatchObject({ abiertaConLigaDe: null })
+      expect(prismaMock.reservation.findFirst).toHaveBeenCalledTimes(1)
+    })
   })
 
   // ==========================================
@@ -3790,6 +3816,11 @@ describe('Reservation Dashboard Service', () => {
         where: { reservationId: 'res-class-1' },
         data: { reservationId: 'res-nueva' },
       })
+      // Su cuenta también (Codex r3 #1): una llegada deshecha no deja dos cuentas.
+      expect(prismaMock.order.updateMany).toHaveBeenCalledWith({
+        where: { reservationId: 'res-class-1', venueId: VENUE_ID },
+        data: { reservationId: 'res-nueva' },
+      })
       expect(nueva).toMatchObject({ id: 'res-nueva', classSessionId: 'new-session', previousReservationId: 'res-class-1' })
     })
 
@@ -3885,7 +3916,12 @@ describe('Reservation Dashboard Service', () => {
     })
 
     it('🔴 repetir el MISMO cambio tras perder la respuesta devuelve la misma nueva, sin escribir ni avisar otra vez', async () => {
-      const yaCambiada = makeClassReservation({ id: 'res-nueva', classSessionId: 'new-session', confirmationCode: 'RES-NUEVA1' })
+      const yaCambiada = makeClassReservation({
+        id: 'res-nueva',
+        classSessionId: 'new-session',
+        confirmationCode: 'RES-NUEVA1',
+        spotIds: ['1-1', '2-0'],
+      })
       preparar({ reserva: { status: 'CANCELLED', changedToReservationId: 'res-nueva' }, yaCambiada })
 
       const res = await cambiar()
@@ -3893,6 +3929,21 @@ describe('Reservation Dashboard Service', () => {
       expect(res).toMatchObject({ id: 'res-nueva', previousReservationId: 'res-class-1' })
       sinEscribir()
       expect(emailService.sendReservationConfirmedEmail).not.toHaveBeenCalled()
+    })
+
+    // Codex r3 #4: el lugar 2 y el lugar 5 de la misma clase no son el mismo cambio.
+    it('🔴 repetir a la MISMA clase con OTROS lugares → 409 RESERVATION_CHANGED, no «listo»', async () => {
+      const yaCambiada = makeClassReservation({ id: 'res-nueva', classSessionId: 'new-session', spotIds: ['1-1', '2-0'] })
+      preparar({ reserva: { status: 'CANCELLED', changedToReservationId: 'res-nueva' }, yaCambiada })
+
+      expect(await fallo({ newSpotIds: ['0-0', '2-2'] })).toMatchObject({
+        code: 'RESERVATION_CHANGED',
+        details: { reservationId: 'res-nueva' },
+      })
+      // Los mismos lugares en otro orden, o sin pedir lugares, sí es repetir.
+      await expect(cambiar({ newSpotIds: ['2-0', '1-1'] })).resolves.toMatchObject({ id: 'res-nueva' })
+      await expect(cambiar({ newSpotIds: undefined })).resolves.toMatchObject({ id: 'res-nueva' })
+      sinEscribir()
     })
 
     it('🔴 ya se cambió a OTRA clase → 409 con la reserva nueva para abrirla', async () => {
@@ -3962,6 +4013,32 @@ describe('Reservation Dashboard Service', () => {
 
       preparar({ sesion: { capacity: 10 }, ocupados: 4 })
       await expect(cambiar()).resolves.toMatchObject({ id: 'res-nueva' })
+    })
+
+    // Codex r3 #5: lo mismo que pide el alta en línea.
+    it('🔴 la clienta pasa por la aprobación de clientas del negocio; recepción no', async () => {
+      const gate = jest
+        .spyOn(customerBookingAccessService, 'assertCustomerCanCreateReservation')
+        .mockRejectedValue(new ConflictError('Tu cuenta todavía no está aprobada', 'CUSTOMER_NOT_APPROVED'))
+      preparar()
+      expect(await fallo({ rescheduledBy: 'CUSTOMER' })).toMatchObject({ code: 'CUSTOMER_NOT_APPROVED' })
+      expect(gate).toHaveBeenCalledWith(expect.anything(), { customerId: 'cust-1', venueId: VENUE_ID })
+      sinEscribir()
+
+      gate.mockClear()
+      preparar()
+      await expect(cambiar()).resolves.toMatchObject({ id: 'res-nueva' })
+      expect(gate).not.toHaveBeenCalled()
+    })
+
+    it('🔴 la clienta no cae en una hora bloqueada por el calendario externo', async () => {
+      jest.spyOn(customerBookingAccessService, 'assertCustomerCanCreateReservation').mockResolvedValue(undefined)
+      preparar()
+      prismaMock.externalBusyBlock.findFirst.mockResolvedValue({ id: 'blk-1' } as any)
+      const err = await fallo({ rescheduledBy: 'CUSTOMER' })
+      expect(err).toBeInstanceOf(ConflictError)
+      expect(err.message).toMatch(/calendario externo/)
+      sinEscribir()
     })
 
     it('la clienta respeta la anticipación mínima del negocio, como al reservar', async () => {
@@ -4046,6 +4123,17 @@ describe('Reservation Dashboard Service', () => {
           entityId: 'res-nueva',
           data: expect.objectContaining({ fromReservationId: 'res-class-1', from: 'old-session', to: 'new-session', by: STAFF_ID }),
         }),
+      })
+    })
+
+    it('desde el MCP: la MISMA entrada lleva de dónde vino (una sola entrada)', async () => {
+      preparar()
+      await cambiar({ procedencia: { source: 'customer-mcp', mcpClientId: 'app-1' } })
+      expect(prismaMock.activityLog.create).toHaveBeenCalledTimes(1)
+      expect(prismaMock.activityLog.create.mock.calls[0][0].data.data).toMatchObject({
+        by: STAFF_ID,
+        source: 'customer-mcp',
+        mcpClientId: 'app-1',
       })
     })
 

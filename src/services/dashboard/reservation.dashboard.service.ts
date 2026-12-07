@@ -948,21 +948,35 @@ export async function getReservationById(venueId: string, reservationId: string)
 }
 
 export async function getReservationByCancelSecret(venueId: string, cancelSecret: string) {
-  const reservation = await prisma.reservation.findFirst({
-    where: { cancelSecret, venue: { slug: venueId } }, // venueId here is actually venueSlug for public routes
-    include: {
-      table: { select: { id: true, number: true } },
-      product: { select: { id: true, name: true, price: true } },
-      assignedStaff: { select: { id: true, firstName: true, lastName: true } },
-      venue: { select: { name: true, slug: true, timezone: true } },
-      modifiers: {
-        select: { id: true, productId: true, name: true, quantity: true, price: true, createdAt: true },
-        orderBy: { createdAt: 'asc' },
-      },
+  const include = {
+    table: { select: { id: true, number: true } },
+    product: { select: { id: true, name: true, price: true } },
+    assignedStaff: { select: { id: true, firstName: true, lastName: true } },
+    venue: { select: { name: true, slug: true, timezone: true } },
+    modifiers: {
+      select: { id: true, productId: true, name: true, quantity: true, price: true, createdAt: true },
+      orderBy: { createdAt: 'asc' as const },
     },
+  }
+  let reservation = await prisma.reservation.findFirst({
+    where: { cancelSecret, venue: { slug: venueId } }, // venueId here is actually venueSlug for public routes
+    include,
   })
   if (!reservation) throw new NotFoundError('Reservacion no encontrada')
-  return reservation
+  // hz:ea4f509b:D2: la liga de una reserva que se cambió de clase abre la reserva VIGENTE (la vieja quedó cancelada apuntándole, y la
+  // nueva pudo cambiarse otra vez). Así la liga del correo viejo y la página de reservas ya publicada siguen en su reserva de hoy.
+  const ligaDe = reservation.changedToReservationId ? reservation.confirmationCode : null
+  // ponytail: tope de 20 cambios seguidos de la misma reserva; nadie cambia de clase más veces que eso.
+  for (let saltos = 0; reservation.changedToReservationId && saltos < 20; saltos++) {
+    const siguiente = await prisma.reservation.findFirst({
+      where: { id: reservation.changedToReservationId, venueId: reservation.venueId },
+      include,
+    })
+    if (!siguiente) break
+    reservation = siguiente
+  }
+  /** Código de la reserva cuya liga se abrió, si fue una que se cambió de clase; null si es la liga de esta misma. */
+  return Object.assign(reservation, { abiertaConLigaDe: ligaDe })
 }
 
 // ---- Stats ----
@@ -2616,6 +2630,8 @@ export async function rescheduleClassReservation(args: {
   reason?: string
   /** D687: a quién le habla el aviso del Ilimitado. El panel manda 'PERSONAL'. */
   audiencia?: Audiencia
+  /** De dónde vino (el MCP manda su `source` y su app): va en la MISMA entrada de bitácora, que es una sola. */
+  procedencia?: Record<string, string>
 }) {
   const { venueId, reservationId, newClassSessionId, rescheduledBy, reason, audiencia } = args
   const requestedSpotIds = args.newSpotIds ?? []
@@ -2639,7 +2655,9 @@ export async function rescheduleClassReservation(args: {
           where: { id: reservation.changedToReservationId },
           include: RESERVATION_INCLUDE,
         })
-        if (yaHecha.classSessionId === newClassSessionId) return { nueva: yaHecha, vieja: reservation, repetido: true }
+        if (yaHecha.classSessionId === newClassSessionId && mismosLugares(args.newSpotIds, yaHecha.spotIds)) {
+          return { nueva: yaHecha, vieja: reservation, repetido: true }
+        }
         throw new ConflictError('Esta reserva ya se cambió a otra clase: abre la reserva nueva.', 'RESERVATION_CHANGED', {
           reservationId: yaHecha.id,
         })
@@ -2681,6 +2699,15 @@ export async function rescheduleClassReservation(args: {
       // Cupo: la clienta, como al reservar en línea (anticipación y cupo en línea del negocio); recepción, el cupo completo.
       let capacidad = newSession.capacity
       if (esClienta) {
+        // Lo mismo que pide su alta en línea (Codex r3 #5): aprobación de clientas y el bloqueo del calendario externo.
+        await assertCustomerCanCreateReservation(tx, { customerId: reservation.customerId, venueId })
+        const bloqueo = await checkExternalBusyBlock(tx, {
+          venueId,
+          staffId: null,
+          startsAt: newSession.startsAt,
+          endsAt: newSession.endsAt,
+        })
+        if (bloqueo) throw new ConflictError('Este horario fue bloqueado por un evento de calendario externo')
         const settings = await getReservationSettings(venueId, tx)
         enforceBookingWindow(newSession.startsAt, settings.scheduling)
         capacidad = Math.floor((newSession.capacity * (settings.scheduling.onlineCapacityPercent ?? 100)) / 100)
@@ -2867,6 +2894,9 @@ export async function rescheduleClassReservation(args: {
       // 5) La marca del cambio: la vieja apunta a la nueva. Los extras que pidió al reservar van con ella, como el depósito.
       await tx.reservation.update({ where: { id: reservationId }, data: { changedToReservationId: creada.id } })
       await tx.reservationModifier.updateMany({ where: { reservationId }, data: { reservationId: creada.id } })
+      // Su cuenta también (Codex r3 #1): si recepción marcó la llegada y la deshizo, la cuenta que abrió sigue siendo de esta reserva;
+      // al llegar a la nueva clase se usa ésa y no se abre otra.
+      await tx.order.updateMany({ where: { reservationId, venueId }, data: { reservationId: creada.id } })
 
       // Google Calendar: cambian las listas de las DOS clases (debounce de 30 s para que el worker las junte).
       for (const classSessionId of [reservation.classSessionId, newClassSessionId]) {
@@ -2901,6 +2931,7 @@ export async function rescheduleClassReservation(args: {
           creditsMoved: [...porSaldo.values()].reduce((suma, s) => suma + s.cantidad, 0),
           deposit: reservation.depositStatus ?? null,
           by: rescheduledBy,
+          ...args.procedencia,
         },
       })
 
@@ -2917,6 +2948,15 @@ export async function rescheduleClassReservation(args: {
     await confirmarClaseNueva(venueId, nueva)
   }
   return Object.assign(nueva, { previousReservationId: vieja.id })
+}
+
+/**
+ * ¿Repetir este cambio es el MISMO cambio? Sin lugares pedidos, sí; con lugares, sólo si son los que quedaron (Codex r3 #4: el 2 y el 5
+ * no son el mismo cambio). Si quedaron sin lugares (el mapa estaba apagado y los pedidos no se guardaron), también.
+ */
+export function mismosLugares(pedidos: string[] | undefined, guardados: string[]): boolean {
+  if (!pedidos?.length || guardados.length === 0) return true
+  return pedidos.length === guardados.length && pedidos.every(id => guardados.includes(id))
 }
 
 /** La confirmación de la reserva nueva de un cambio de clase, con SU liga. Si falla, el cambio sigue hecho. */
@@ -2980,27 +3020,6 @@ async function confirmarClaseNueva(
       logger.warn(`[CLASS CHANGE] Confirmation WhatsApp failed for ${nueva.confirmationCode}: ${(err as Error).message}`)
     }
   }
-}
-
-/**
- * La reserva vigente de un cambio de clase (hz:ea4f509b:D2): sigue la cadena vieja → nueva (cambiada otra vez, otra más…) y devuelve
- * la última, para que la liga vieja de la clienta enseñe su reserva de hoy. null = no se cambió.
- */
-export async function reservaVigenteDelCambio(venueId: string, changedToReservationId: string | null | undefined) {
-  let siguiente = changedToReservationId ?? null
-  let vigente: { confirmationCode: string; cancelSecret: string; startsAt: Date; endsAt: Date; status: ReservationStatus } | null = null
-  // ponytail: tope de 20 cambios seguidos de la misma reserva; nadie cambia de clase más veces que eso.
-  for (let saltos = 0; siguiente && saltos < 20; saltos++) {
-    const fila = await prisma.reservation.findFirst({
-      where: { id: siguiente, venueId },
-      select: { confirmationCode: true, cancelSecret: true, startsAt: true, endsAt: true, status: true, changedToReservationId: true },
-    })
-    if (!fila) break
-    const { changedToReservationId: despues, ...datos } = fila
-    vigente = datos
-    siguiente = despues
-  }
-  return vigente
 }
 
 // ---- Calendar View ----

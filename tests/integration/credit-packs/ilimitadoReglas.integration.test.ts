@@ -719,7 +719,7 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(await fila(pagada.id)).toMatchObject({ status: 'CANCELLED', depositStatus: null, depositAmount: null })
     })
 
-    it('la clienta desde su liga: recibe la liga NUEVA, la vieja enseña la vigente y repetir con la vieja no duplica', async () => {
+    it('la clienta desde su liga: la liga vieja abre la vigente (y lo dice), repetir con ella no duplica, y otro cambio con ella mueve la vigente', async () => {
       const { vieja } = await conPaqueteNormal(17)
       const destino = await clase(18)
       const liga = (secreto: string) => `${P}/venues/${venue!.slug}/reservations/${secreto}`
@@ -732,12 +732,17 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(res.body.cancelSecret).toBeTruthy()
       expect(res.body.cancelSecret).not.toBe(vieja.cancelSecret)
 
+      // La liga vieja (la del correo de antes, o la de un widget ya publicado) abre la VIGENTE y dice de cuál vino.
       const detalleViejo = await request(app).get(liga(vieja.cancelSecret)).set('cf-connecting-ip', visitante())
       expect(detalleViejo.body).toMatchObject({
-        status: 'CANCELLED',
-        changedTo: { confirmationCode: res.body.confirmationCode, cancelSecret: res.body.cancelSecret, status: 'CONFIRMED' },
+        confirmationCode: res.body.confirmationCode,
+        status: 'CONFIRMED',
+        changedFrom: { confirmationCode: vieja.confirmationCode },
       })
+      const detalleNuevo = await request(app).get(liga(res.body.cancelSecret)).set('cf-connecting-ip', visitante())
+      expect(detalleNuevo.body.changedFrom).toBeUndefined()
 
+      // La respuesta se perdió y la página repite con la liga vieja: la misma nueva, sin otra reserva.
       const repetida = await request(app)
         .post(`${liga(vieja.cancelSecret)}/reschedule`)
         .set('cf-connecting-ip', visitante())
@@ -745,6 +750,20 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(repetida.status).toBe(200)
       expect(repetida.body.confirmationCode).toBe(res.body.confirmationCode)
       expect(await prisma.reservation.count({ where: { classSessionId: destino } })).toBe(1)
+
+      // Otro cambio con la liga vieja cambia la VIGENTE: queda una cadena vieja → nueva → otra y las dos ligas abren la última.
+      const otra = await clase(19)
+      const segunda = await request(app)
+        .post(`${liga(vieja.cancelSecret)}/reschedule`)
+        .set('cf-connecting-ip', visitante())
+        .send({ classSessionId: otra })
+      expect(segunda.status).toBe(200)
+      const nuevaId = (await prisma.reservation.findFirstOrThrow({ where: { cancelSecret: res.body.cancelSecret }, select: { id: true } }))
+        .id
+      expect(await fila(nuevaId)).toMatchObject({ status: 'CANCELLED', classSessionId: destino })
+      const ultima = await request(app).get(liga(vieja.cancelSecret)).set('cf-connecting-ip', visitante())
+      expect(ultima.body).toMatchObject({ confirmationCode: segunda.body.confirmationCode, status: 'CONFIRMED' })
+      expect(await prisma.reservation.count({ where: { classSessionId: otra, status: 'CONFIRMED' } })).toBe(1)
     })
   })
 

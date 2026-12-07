@@ -1542,9 +1542,6 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
         })
       : null
 
-    // hz:ea4f509b:D2: una reserva de clase cambiada de clase queda cancelada apuntando a la nueva; su liga vieja enseña la vigente.
-    const changedTo = await reservationService.reservaVigenteDelCambio(reservation.venueId, (reservation as any).changedToReservationId)
-
     res.json({
       confirmationCode: reservation.confirmationCode,
       status: reservation.status,
@@ -1553,7 +1550,8 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
       duration: reservation.duration,
       partySize: reservation.partySize,
       guestName: reservation.guestName,
-      ...(changedTo ? { changedTo } : {}),
+      // hz:ea4f509b:D2: se abrió la liga de una reserva que se cambió de clase; ésta es la vigente. La página avisa «Tu reserva se cambió…».
+      ...(reservation.abiertaConLigaDe ? { changedFrom: { confirmationCode: reservation.abiertaConLigaDe } } : {}),
       venue: reservation.venue
         ? {
             name: reservation.venue.name,
@@ -1811,25 +1809,31 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
     const { venueSlug, cancelSecret } = req.params
     const reservation = await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret)
     const settings = await getReservationSettings(reservation.venueId)
-    // hz:ea4f509b:D2: si ya se cambió de clase (la vieja queda cancelada), repetir el mismo cambio tras perder la respuesta no es
-    // «ya no se puede cambiar»: el servicio devuelve la misma nueva, o 409 si fue a otra clase.
-    if (!(reservation as any).changedToReservationId) assertCanReschedule(reservation, settings)
 
     // ── Clase: cancelar y reservar en otra clase del mismo servicio (hz:ea4f509b:D2) ──
-    if ((reservation as any).classSessionId) {
+    if (reservation.classSessionId) {
       const { classSessionId, spotIds } = req.body as { classSessionId?: string; spotIds?: string[] }
       if (!classSessionId) {
         throw new BadRequestError('classSessionId es requerido')
       }
-      const nueva = await reservationService.rescheduleClassReservation({
-        venueId: reservation.venueId,
-        reservationId: reservation.id,
-        newClassSessionId: classSessionId,
-        newSpotIds: Array.isArray(spotIds) ? spotIds : undefined,
-        rescheduledBy: 'CUSTOMER',
-        reason: req.body?.reason,
-      })
-      // La página se queda en la reserva NUEVA: su liga es otra.
+      const pedidos = Array.isArray(spotIds) ? spotIds : undefined
+      // La liga vieja ya abre la reserva vigente. Repetir el mismo cambio tras perder la respuesta la encuentra en esa clase: listo, sin
+      // otro cambio ni «ya no se puede cambiar».
+      const repetido =
+        reservation.abiertaConLigaDe !== null &&
+        reservation.classSessionId === classSessionId &&
+        reservationService.mismosLugares(pedidos, reservation.spotIds)
+      if (!repetido) assertCanReschedule(reservation, settings)
+      const nueva = repetido
+        ? reservation
+        : await reservationService.rescheduleClassReservation({
+            venueId: reservation.venueId,
+            reservationId: reservation.id,
+            newClassSessionId: classSessionId,
+            newSpotIds: pedidos,
+            rescheduledBy: 'CUSTOMER',
+            reason: req.body?.reason,
+          })
       return res.json({
         confirmationCode: nueva.confirmationCode,
         cancelSecret: nueva.cancelSecret,
@@ -1842,6 +1846,7 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
     }
 
     // ── Appointment reschedule (new) ──────────────────────────────────────
+    assertCanReschedule(reservation, settings)
     const { startsAt: startsAtRaw, holdId } = req.body as { startsAt?: string; holdId?: string }
     if (!startsAtRaw) {
       throw new BadRequestError('startsAt es requerido')

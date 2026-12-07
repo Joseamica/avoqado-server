@@ -6,6 +6,7 @@ const mockChange = jest.fn()
 const mockFindFirst = jest.fn()
 const mockClassFindFirst = jest.fn()
 const mockAudit = jest.fn()
+const mockProvenance = jest.fn()
 
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   rescheduleClassReservation: (...a: unknown[]) => mockChange(...a),
@@ -21,7 +22,10 @@ jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({ venueFilter: (v: string) => ({ venueId: { in: [v] } }), requirePermission: jest.fn() }),
 }))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValue(null) }))
-jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...a) }))
+jest.mock('@/mcp/audit', () => ({
+  auditMcpWrite: (...a: unknown[]) => mockAudit(...a),
+  mcpProvenance: (...a: unknown[]) => mockProvenance(...a),
+}))
 jest.mock('@/mcp/confirmation', () => ({
   CONFIRMATION_TTL: 600,
   issueConfirmation: (_s: unknown, tool: string, args: unknown) => `${tool}:${JSON.stringify(args)}`,
@@ -39,6 +43,7 @@ beforeAll(() => {
 })
 beforeEach(() => {
   jest.clearAllMocks()
+  mockProvenance.mockResolvedValue({ source: 'customer-mcp', mcpClientId: 'app-1' })
   mockFindFirst.mockResolvedValue({
     id: 'r1',
     venueId: 'v1',
@@ -67,7 +72,7 @@ describe('change_reservation_class', () => {
     expect(mockChange).not.toHaveBeenCalled()
   })
 
-  it('con el token de la vista previa cambia la reserva a nombre de quien conectó y lo audita', async () => {
+  it('con el token de la vista previa cambia la reserva a nombre de quien conectó; la bitácora del servicio lleva que vino del MCP', async () => {
     const vista = await llamar({ classSessionId: 'new', spotIds: ['1-1'] })
     const r = await llamar({ classSessionId: 'new', spotIds: ['1-1'], confirmationToken: vista.confirmationToken })
     expect(mockChange).toHaveBeenCalledWith({
@@ -77,13 +82,24 @@ describe('change_reservation_class', () => {
       newSpotIds: ['1-1'],
       rescheduledBy: 's1',
       audiencia: 'PERSONAL',
+      procedencia: { source: 'customer-mcp', mcpClientId: 'app-1' },
     })
     expect(r).toMatchObject({
       ok: true,
       previousConfirmationCode: 'RES-1',
       reservation: { confirmationCode: 'RES-2', classSessionId: 'new' },
     })
-    expect(mockAudit).toHaveBeenCalledWith(scope, expect.objectContaining({ action: 'RESERVATION_RESCHEDULED', entityId: 'r2' }))
+    // Codex r3 #8: una sola entrada (la del servicio); repetir el sí no escribe otra.
+    expect(mockAudit).not.toHaveBeenCalled()
+  })
+
+  // Codex r3 #7: si alguien mueve la clase entre la vista previa y el sí, el sí ya no vale.
+  it('un token de la misma clase a OTRA hora no sirve', async () => {
+    const vista = await llamar({ classSessionId: 'new' })
+    mockClassFindFirst.mockResolvedValue({ startsAt: new Date('2026-12-10T21:00:00Z'), product: { name: 'Reformer' } })
+    const r = await llamar({ classSessionId: 'new', confirmationToken: vista.confirmationToken })
+    expect(r).toMatchObject({ ok: false, code: 'CLASS_CHANGE_CONFIRMATION_INVALID' })
+    expect(mockChange).not.toHaveBeenCalled()
   })
 
   it('un token de OTRA clase no sirve', async () => {

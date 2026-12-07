@@ -23,7 +23,6 @@ import {
   bloquearClaseYReserva,
   checkInMethodFor,
   ClaseCanceladaError,
-  ReservaMovidaError,
   venueOrganizationId,
   type CheckInActor,
   type CheckInSource,
@@ -263,15 +262,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
   // esperan y ya no escriben. Después, los saldos (en orden de id): el mismo orden que la devolución.
   // Antes la clase (como la cancelación) y nunca en una clase cancelada, venga de donde venga: hz:d46b99a0:D1 lo hizo en el
   // kiosco, y hz:a029cb6b:D17 en el panel, el POS y el MCP, que re-descontaban la clase del paquete de una clase cancelada.
-  try {
-    await bloquearClaseYReserva(tx, venueId, reservationId)
-  } catch (e) {
-    // El kiosco vuelve a empezar la transacción (`enTxDelKiosco`); los demás contestan 409, como el CAS de abajo.
-    if (e instanceof ReservaMovidaError && source !== 'KIOSK') {
-      throw new ConflictError('La reservacion cambio mientras se corregia', NO_SHOW_UNDO_NOT_APPLICABLE)
-    }
-    throw e
-  }
+  await bloquearClaseYReserva(tx, venueId, reservationId, { escribirClase: true })
 
   const current = await tx.reservation.findFirst({
     where: { id: reservationId, venueId },
@@ -302,9 +293,8 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
   let lugaresLibres: string[] | null = null
   const previos = current.spotIds ?? []
   if (current.classSessionId && previos.length > 0) {
-    // Dos «Sí llegó» de la misma clase a la vez comparten el candado de LECTURA de la clase: sin esto, los dos podían leer el lugar
-    // libre antes de que el otro guardara (Codex r2 #4). Se sueltan solos al terminar la transacción.
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`sí-llegó:${current.classSessionId}`}))::text`
+    // La clase va tomada en exclusiva desde arriba (`escribirClase`): otro «Sí llegó», un alta o un cambio de clase en ella esperan o
+    // se repiten, así que lo que se lee aquí ya no cambia antes de guardar (Codex r2 #4, r3 #2).
     const ocupados = await tx.reservation.findMany({
       where: {
         venueId,

@@ -27,7 +27,7 @@ import { getMyClassNow } from '@/services/reservation/coachClass.service'
 import { canVenueChargeOnline } from '@/services/payments/ecommerceCapability'
 import { getClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { getWaitlist, addToWaitlist } from '@/services/dashboard/reservationWaitlist.service'
-import { auditMcpWrite } from '../audit'
+import { auditMcpWrite, mcpProvenance } from '../audit'
 import { planGateMessage, textoDePlanRequerido } from '../planGate'
 import { venuesWithFeatureAccess } from '@/services/access/basePlan.service'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
@@ -488,15 +488,16 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       if (!reservation.classSessionId) {
         return text({ ok: false, error: 'Esta es una cita, no una clase: cámbiala de horario con reschedule_reservation.' })
       }
-      const binding = { venueId, confirmationCode, classSessionId, spotIds: spotIds ?? null }
+      const nueva = await prisma.classSession.findFirst({
+        where: { id: classSessionId, venueId: reservation.venueId },
+        select: { startsAt: true, product: { select: { name: true } } },
+      })
+      if (!nueva) return text({ ok: false, error: 'No encontré esa clase en ese venue.' })
+      // La hora va en el token (Codex r3 #7): si alguien mueve esa clase entre la vista previa y el sí, el sí ya no vale.
+      const binding = { venueId, confirmationCode, classSessionId, spotIds: spotIds ?? null, startsAt: nueva.startsAt.toISOString() }
 
       try {
         if (!confirmationToken?.trim()) {
-          const nueva = await prisma.classSession.findFirst({
-            where: { id: classSessionId, venueId: reservation.venueId },
-            select: { startsAt: true, product: { select: { name: true } } },
-          })
-          if (!nueva) return text({ ok: false, error: 'No encontré esa clase en ese venue.' })
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -522,32 +523,28 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             error: `La confirmación venció (dura ${CONFIRMATION_TTL / 60} minutos) o no corresponde a estos datos. Pide una vista previa nueva llamando sin confirmationToken.`,
           })
         }
-        const nueva = await rescheduleClassReservation({
+        // El servicio deja UNA entrada de bitácora con quién lo hizo, y aquí se le suma que vino del MCP (Codex r3 #8): repetir el sí
+        // tras perder la respuesta no escribe otra.
+        const hecha = await rescheduleClassReservation({
           venueId: reservation.venueId,
           reservationId: reservation.id,
           newClassSessionId: classSessionId,
           newSpotIds: spotIds,
           rescheduledBy: scope.staffId,
           audiencia: 'PERSONAL',
-        })
-        await auditMcpWrite(scope, {
-          action: 'RESERVATION_RESCHEDULED',
-          entity: 'Reservation',
-          entityId: nueva.id,
-          venueId: reservation.venueId,
-          data: { confirmationCode, newConfirmationCode: nueva.confirmationCode, classSessionId, spotIds: nueva.spotIds },
+          procedencia: await mcpProvenance(scope),
         })
         return text({
           ok: true,
           previousConfirmationCode: confirmationCode,
           reservation: {
-            confirmationCode: nueva.confirmationCode,
-            classSessionId: nueva.classSessionId,
-            startsAt: nueva.startsAt,
-            endsAt: nueva.endsAt,
-            status: nueva.status,
-            partySize: nueva.partySize,
-            spotIds: nueva.spotIds,
+            confirmationCode: hecha.confirmationCode,
+            classSessionId: hecha.classSessionId,
+            startsAt: hecha.startsAt,
+            endsAt: hecha.endsAt,
+            status: hecha.status,
+            partySize: hecha.partySize,
+            spotIds: hecha.spotIds,
           },
         })
       } catch (err) {
