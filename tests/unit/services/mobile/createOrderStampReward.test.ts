@@ -91,8 +91,8 @@ describe('el total que viaja al aparato', () => {
 
   it('sin premio, la respuesta NO gana campos nuevos', () => {
     // La inmensa mayoría de las ventas no trae premio, y el contrato con iOS, Android
-    // y el TPV tiene que quedar byte a byte como estaba. (D7: con premio, `stampReward` suma `amountDue`.)
-    expect(fuente).toMatch(/input\.stampRewardId\s*\?\s*\{ stampReward: \{ \.\.\.stampReward, amountDue: [^}]+\} \}\s*:\s*\{\}/)
+    // y el TPV tiene que quedar byte a byte como estaba.
+    expect(fuente).toMatch(/input\.stampRewardId \? \{ stampReward \} : \{\}/)
   })
 })
 
@@ -487,86 +487,6 @@ describe('R3 · el esperado en cero se compara como valor', () => {
   })
 })
 
-describe('D7 · lo que falta cobrar de una venta con premio (hz:ca384958:D7)', () => {
-  // La caja cobra lo que el SERVIDOR dice que falta, y le suma SU propina. No se lee `Order.total`: tras el canje sale sin propina
-  // y sin el canje sale con ella. Café $45 gratis + pan $60 con «Pan del día» de $20 en la base: la venta vale $40.
-  const { prismaMock } = require('../../../__helpers__/setup')
-  const fila = (extra: Record<string, unknown> = {}) => ({
-    subtotal: 105,
-    discountAmount: 65,
-    serviceChargeAmount: 0,
-    contratoDePrecio: 'IVA_INCLUIDO',
-    taxAmount: 0,
-    status: 'PENDING',
-    paymentStatus: 'PENDING',
-    thirdPartyCashDue: null,
-    cashTipDue: null,
-    // la propina de la orden NO cuenta: la de este cobro la pone la caja
-    tipAmount: 10,
-    payments: [],
-    ...extra,
-  })
-
-  beforeEach(() => jest.clearAllMocks())
-
-  it('🔴 premio aplicado: falta $40, sin la propina de la orden', async () => {
-    prismaMock.order.findFirst.mockResolvedValue(fila())
-    const { faltaDeLaVenta } = await import('@/services/mobile/order.mobile.service')
-    expect(await faltaDeLaVenta('v1', 'o1')).toBe(40)
-    expect(prismaMock.order.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'o1', venueId: 'v1' } }))
-  })
-
-  it('premio no aplicado (sólo el pan con su descuento): falta $85', async () => {
-    prismaMock.order.findFirst.mockResolvedValue(fila({ discountAmount: 20 }))
-    const { faltaDeLaVenta } = await import('@/services/mobile/order.mobile.service')
-    expect(await faltaDeLaVenta('v1', 'o1')).toBe(85)
-  })
-
-  it('🔴 con un abono intermedio de $0.50 + $0.25 de propina: falta $39.50 (Codex r2 #1)', async () => {
-    prismaMock.order.findFirst.mockResolvedValue(
-      fila({
-        payments: [
-          { amount: 0.5, tipAmount: 0.25, type: 'REGULAR', reopenedAmount: null, reopenedTipAmount: null, thirdPartyCashAmount: null },
-        ],
-      }),
-    )
-    const { faltaDeLaVenta } = await import('@/services/mobile/order.mobile.service')
-    expect(await faltaDeLaVenta('v1', 'o1')).toBe(39.5)
-  })
-
-  it('un descuento mayor que la venta: falta $0, nunca negativo', async () => {
-    prismaMock.order.findFirst.mockResolvedValue(fila({ discountAmount: 200 }))
-    const { faltaDeLaVenta } = await import('@/services/mobile/order.mobile.service')
-    expect(await faltaDeLaVenta('v1', 'o1')).toBe(0)
-  })
-
-  it('sin la orden, no hay número (la caja sigue como hoy)', async () => {
-    prismaMock.order.findFirst.mockResolvedValue(null)
-    const { faltaDeLaVenta } = await import('@/services/mobile/order.mobile.service')
-    expect(await faltaDeLaVenta('v1', 'o1')).toBeUndefined()
-  })
-
-  it('🔴 Codex r4 #8: si la lectura falla, no hay número y NO lanza (la venta ya se creó: la respuesta con su folio sale igual)', async () => {
-    prismaMock.order.findFirst.mockRejectedValue(new Error('conexión perdida'))
-    const { faltaDeLaVenta } = await import('@/services/mobile/order.mobile.service')
-    await expect(faltaDeLaVenta('v1', 'o1')).resolves.toBeUndefined()
-  })
-
-  it('🔴 LAS DOS salidas (crear y reintento con la misma llave) mandan `amountDue` dentro de `stampReward`', () => {
-    const fuente: string = require('fs').readFileSync(
-      require('path').join(__dirname, '../../../../src/services/mobile/order.mobile.service.ts'),
-      'utf8',
-    )
-    const crear = fuente.slice(fuente.indexOf('// Flatten and return response'), fuente.indexOf('// Flatten and return response') + 500)
-    // D7 B: la venta revisada ya trae lo que falta de su transacción; la de una caja de hoy lo lee.
-    expect(crear).toMatch(
-      /stampReward: \{ \.\.\.stampReward, amountDue: \(await faltaDeLaVenta\(venueId, order\.id\)\) \?\? created\.revisado\?\.falta \}/,
-    )
-    const reintento = fuente.slice(fuente.indexOf('async function responderConOrdenExistente'))
-    expect(reintento.slice(0, 2600)).toMatch(/stampReward: \{ \.\.\.stampReward, amountDue: await faltaDeLaVenta\(venueId, orden\.id\) \}/)
-  })
-})
-
 /**
  * D7 B (hz:ca384958:D7): la caja nueva manda el total que vio el cliente (`stampRewardExpectedTotal`, centavos, sin propina) y el
  * SERVIDOR revisa ANTES de crear. Aquí las piezas puras; el recorrido completo está en
@@ -637,5 +557,20 @@ describe('D7 B · revisar el total de una venta con premio antes de crearla', ()
     })
     expect(conPrecio.priceChanges).toHaveLength(1)
     expect(conPrecio.discounts).toEqual([{ id: 'd1', name: null, type: 'PERCENTAGE', value: 12.5, maxDiscountAmount: 30 }])
+  })
+
+  it('D7 v16-v18: los descuentos del 409 salen de la MISMA lectura de la valoración, sólo los de los renglones y una vez cada uno', async () => {
+    const { Prisma } = require('@prisma/client')
+    const { descuentosDeLosRenglones } = await import('@/services/mobile/order.mobile.service')
+    const leidos = [
+      { id: 'd-pan', name: 'Pan del día', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), maxDiscountAmount: null, venueId: 'v' },
+      { id: 'd-otro', name: 'Otro', type: 'PERCENTAGE', value: new Prisma.Decimal(10), maxDiscountAmount: null },
+      { id: 'd-tope', name: null, type: 'PERCENTAGE', value: new Prisma.Decimal('12.5'), maxDiscountAmount: new Prisma.Decimal(30) },
+    ]
+    expect(descuentosDeLosRenglones(leidos, [{ discountId: 'd-pan' }, { discountId: 'd-pan' }, { discountId: 'd-tope' }, {}])).toEqual([
+      { id: 'd-pan', name: 'Pan del día', type: 'FIXED_AMOUNT', value: 20, maxDiscountAmount: null },
+      { id: 'd-tope', name: null, type: 'PERCENTAGE', value: 12.5, maxDiscountAmount: 30 },
+    ])
+    expect(descuentosDeLosRenglones(leidos, [{}])).toEqual([])
   })
 })

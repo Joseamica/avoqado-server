@@ -1213,29 +1213,13 @@ describe('createOrderWithItems writes the sale money inside its creation transac
       return { discountAmount: 10, rewardLabel: 'Café', order: {} }
     })
     prismaMock.order.findUnique.mockResolvedValueOnce({ ...CREATED, total: new Prisma.Decimal(165) })
-    // D7: lo que falta cobrar se lee DESPUÉS del commit (sólo lectura, como la relectura de arriba).
-    prismaMock.order.findFirst.mockImplementationOnce(async () => {
-      expect(committed).toBe(true)
-      return {
-        subtotal: new Prisma.Decimal(175),
-        discountAmount: new Prisma.Decimal(10),
-        serviceChargeAmount: new Prisma.Decimal(0),
-        contratoDePrecio: 'IVA_INCLUIDO',
-        taxAmount: new Prisma.Decimal(0),
-        status: 'PENDING',
-        paymentStatus: 'PENDING',
-        thirdPartyCashDue: null,
-        cashTipDue: null,
-        payments: [],
-      } as any
-    })
 
     const result = await createOrderWithItems('venue', { descuentoConPermisoPropio: true, ...input, stampRewardId: 'rw' })
 
     // Tarjeta de sellos fase 1: sin la marca `stampRewardPartsAware`, el canje calcula como hoy (`COMO_HOY`).
     expect(redeem).toHaveBeenCalledWith('venue', 'order-new', 'rw', { staffId: 'staff', calculo: 'COMO_HOY' })
     expect(committedAtRedeem).toEqual([true])
-    expect(result.stampReward).toMatchObject({ applied: true, discountAmount: 10, rewardLabel: 'Café', amountDue: 165 })
+    expect(result.stampReward).toEqual({ applied: true, discountAmount: 10, rewardLabel: 'Café' })
     redeem.mockRestore()
   })
 })
