@@ -669,7 +669,7 @@ describe('repartosDeLaOrden — el cálculo canónico', () => {
       [fila('cat', 15, conAmbito, { type: 'PERCENTAGE', value: 10 })],
       { rederivadas: new Set(['cat']) },
     )
-    expect(m.get('cat')).toEqual({ ...conAmbito, renglones: { a: 1000, a2: 500 } })
+    expect(m.get('cat')).toEqual({ ...conAmbito, renglones: { a: 1000, a2: 500 }, ambitoPorRenglon: { a: true, a2: true, b: false } })
   })
   it('las espejo quedan intactas y no consumen capacidad (su importe ya salió de la aportación)', () => {
     const espejo = nuevoRepartoDirigido(20, { a: 20 }, { espejo: true })
@@ -989,5 +989,101 @@ describe('recorteDeFila — B2c (P4, P5): qué pasa con una fila cuando salen re
     it('control — sin contexto (otro llamador) el recorte es el de develop', () => {
       expect(recorteDeFila(pctDeAmbito(0, { a: 0, b: 0 }), [sale('a')])).toEqual({ accion: 'RETIRAR', quitaCents: 0 })
     })
+  })
+})
+
+/**
+ * D4 (hz:518a5782): un % dirigido ya aplicado conserva qué renglones abarcaba al aplicarlo, como Square (visto: la cuenta abierta
+ * conserva el descuento como estaba) y Stripe (lo aplicado es inmutable). Cambiar la categoría de un producto en el panel ya no
+ * mueve lo aplicado; un renglón NUEVO (una ronda) entra con la categoría de hoy, como siempre.
+ */
+describe('🔴 D4 (hz:518a5782) — el ámbito de un % dirigido se congela por renglón la primera vez que la fila lo ve', () => {
+  const pct = (id: string, value: number, reparto: unknown, amount: number, s = 0) =>
+    fila(id, amount, reparto, { type: 'PERCENTAGE', value, createdAt: t(s) })
+  const fijo = fila('fijo', 10, nuevoRepartoDeCuenta({ conPromociones: false }), { createdAt: t(1) })
+  // La cuenta de la ficha: dos productos de $100, uno en la categoría del 80 % (c1) y otro fuera (c9); total $200 − $80 − $10 = $110.
+  const antes = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c9')]
+  /** El 80 % como lo deja `applyDiscountToOrder`: escrito por el motor y sincronizado en la misma transacción (sin re-derivar). */
+  const aplicado = () => {
+    const cat = pct('cat', 80, deCategoria(80, { a: 100 }), 80)
+    return { ...cat, reparto: repartosDeLaOrden(antes, [cat, fijo]).get('cat') }
+  }
+  /** El DUEÑO mueve el producto `pb` a la categoría del 80 % en el panel. */
+  const movido = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c1')]
+
+  it('la sincronización al aplicarlo guarda qué renglón entraba y cuál no (sin producto no se anota)', () => {
+    const cat = pct('cat', 80, deCategoria(80, { a: 100 }), 80)
+    const final = repartosDeLaOrden([...antes, rp('x', 20, null, null)], [cat, fijo]).get('cat')
+    expect(final).toMatchObject({ renglones: { a: 8000 }, ambitoPorRenglon: { a: true, b: false } })
+    expect(final!.ambitoPorRenglon).not.toHaveProperty('x')
+  })
+
+  it('🔴 antes/después (la ficha): el GERENTE quita el fijo de $10 tras el cambio de categoría ⇒ el 80 % sigue en $80 (hoy $160 y la cuenta bajaba a $40)', () => {
+    const res = importesDeLasFilas(movido, [aplicado()])
+    expect(res.montosRederivados.get('cat')).toBe(80)
+    expect(res.descuento).toBe(80)
+  })
+
+  it('🔴 antes/después: una ronda (o el reenvío del carrito) tras el cambio tampoco lo infla: $80 (hoy $160)', () => {
+    const res = importesDeLasFilas([...movido, rp('c', 50, 'pc', 'c9')], [aplicado(), fijo])
+    expect(res.montosRederivados.get('cat')).toBe(80)
+  })
+
+  it('el re-reparto conserva la decisión: tras recalcular con el producto movido, el siguiente recálculo sigue en $80', () => {
+    const cat = aplicado()
+    const res = importesDeLasFilas(movido, [cat])
+    const reparto = repartosDeLaOrden(movido, [{ ...cat, amount: 80 }], { rederivadas: new Set(res.montosRederivados.keys()) }).get('cat')
+    expect(reparto).toMatchObject({ renglones: { a: 8000 }, ambitoPorRenglon: { a: true, b: false } })
+    expect(importesDeLasFilas(movido, [{ ...cat, amount: 80, reparto }]).montosRederivados.get('cat')).toBe(80)
+  })
+
+  it('control — venta sana: un renglón NUEVO de la categoría (una ronda) entra con la categoría de hoy: 80 % de $150 = $120, igual que hoy', () => {
+    const res = importesDeLasFilas([...antes, rp('n', 50, 'pn', 'c1')], [aplicado(), fijo])
+    expect(res.montosRederivados.get('cat')).toBe(120)
+  })
+
+  it('🔴 al revés: el producto que SALE de la categoría en el panel conserva su parte (el cliente no paga de más): $160 (hoy $80)', () => {
+    const cat = pct('cat', 80, deCategoria(160, { a: 100, b: 100 }), 160)
+    const ambos = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c1')]
+    const sincronizada = { ...cat, reparto: repartosDeLaOrden(ambos, [cat]).get('cat') }
+    const res = importesDeLasFilas([rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c9')], [sincronizada])
+    expect(res.montosRederivados.get('cat')).toBe(160)
+  })
+
+  it('una fila de antes de D4 (cuenta abierta al publicar) cobra como hoy hasta su siguiente pasada, que anota la categoría de ese momento', () => {
+    const vieja = pct('cat', 80, deCategoria(80, { a: 100 }), 80)
+    expect(importesDeLasFilas(movido, [vieja]).montosRederivados.get('cat')).toBe(160) // como hoy: aún no tiene nada anotado
+    const anotada = { ...vieja, reparto: repartosDeLaOrden(antes, [vieja]).get('cat') } // p. ej. otro descuento o una ronda
+    expect(importesDeLasFilas(movido, [anotada]).montosRederivados.get('cat')).toBe(80)
+  })
+
+  it('lo que no es categoría sigue vivo: un renglón que entró y hoy es línea de promoción sale de la base, como hoy', () => {
+    const res = importesDeLasFilas([rp('a', 100, 'pa', 'c1', { orderPromotionId: 'op' }), rp('b', 100, 'pb', 'c1')], [aplicado()])
+    expect(res.montosRederivados.get('cat')).toBe(0)
+  })
+
+  it('la cortesía de un renglón (recorte de B2c) no borra su decisión: al devolverla vuelve con su ámbito de entonces', () => {
+    const cat = aplicado()
+    const recorte = recorteDeFila(cat, [{ id: 'a', discountAmount: 100, isCortesia: true }])
+    expect(recorte).toMatchObject({ accion: 'RETIRAR' })
+    const conDos = pct('cat', 80, deCategoria(160, { a: 100, b: 100 }), 160)
+    const ambos = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c1')]
+    const sincronizada = { ...conDos, reparto: repartosDeLaOrden(ambos, [conDos]).get('cat') }
+    const recortada = recorteDeFila(sincronizada, [{ id: 'a', discountAmount: 100, isCortesia: true }])
+    expect(recortada).toMatchObject({ accion: 'RECORTAR', reparto: { renglones: { b: 8000 }, ambitoPorRenglon: { a: true, b: true } } })
+  })
+
+  it('leerReparto la conserva; una mal formada o sin ámbito se ignora sin invalidar el reparto (la factura lee sin ella); mismoReparto la distingue', () => {
+    const base = deCategoria(80, { a: 100 })
+    const con = { ...base, ambitoPorRenglon: { a: true, b: false } }
+    expect(leerReparto(con)).toEqual(con)
+    expect(leerReparto({ ...con, ambitoPorRenglon: { a: 'sí' } })).toEqual(base)
+    expect(leerReparto({ ...con, ambitoPorRenglon: ['a'] })).toEqual(base)
+    expect(leerReparto({ ...con, ambitoPorRenglon: null })).toEqual(base)
+    const sinAmbito = nuevoRepartoDirigido(10, { a: 10 }, { espejo: false })
+    expect(leerReparto({ ...sinAmbito, ambitoPorRenglon: { a: true } })).toEqual(sinAmbito)
+    expect(mismoReparto(leerReparto(con), leerReparto({ ...con, ambitoPorRenglon: { b: false, a: true } }))).toBe(true)
+    expect(mismoReparto(leerReparto(con), leerReparto({ ...con, ambitoPorRenglon: { a: true, b: true } }))).toBe(false)
+    expect(mismoReparto(leerReparto(con), leerReparto(base))).toBe(false)
   })
 })

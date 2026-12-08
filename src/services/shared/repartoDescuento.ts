@@ -33,6 +33,12 @@ export type RepartoDescuento = {
   renglones: Record<string, number>
   /** Sólo DIRIGIDO: el ámbito de un % del motor por artículo o categoría; con él, un recálculo lo re-deriva dentro (P1). */
   ambito?: Ambito | null
+  /**
+   * D4 (hz:518a5782): sólo con `ambito`. `OrderItem.id` → si su producto o su categoría coincidía con el ámbito la PRIMERA vez que
+   * la fila vio el renglón (al aplicarla, o en la ronda que lo trajo). Desde ahí manda sobre la categoría de hoy: mover un producto
+   * de categoría en el panel no cambia lo ya aplicado (Square, visto). Ausente = fila de antes de D4 (se llena en su siguiente pasada).
+   */
+  ambitoPorRenglon?: Record<string, boolean>
   /** R6: el tope del catálogo (`maxDiscountAmount`) de un % que se re-deriva, de cuenta o dirigido. Ausente = sin tope. */
   tope?: number
   /** La fila participa en D16 (la escribe el motor en B2b, aunque su reducción resulte 0). Ausente = no. */
@@ -223,6 +229,15 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
   if (r.reduceImpuesto !== undefined && typeof r.reduceImpuesto !== 'boolean') return null
   if (r.deValeV7 !== undefined && typeof r.deValeV7 !== 'boolean') return null
   if (r.regalo !== undefined && typeof r.regalo !== 'boolean') return null
+  // D4: el mapa sólo afina el recálculo; uno mal formado (o sin ámbito) se ignora y la fila sigue con la categoría de hoy. No invalida el
+  // reparto: la factura lee una proyección sin él (`REPARTO_FISCAL`) y debe decidir lo mismo.
+  const porRenglon = r.ambitoPorRenglon
+  const mapaValido =
+    !!ambito &&
+    !!porRenglon &&
+    typeof porRenglon === 'object' &&
+    !Array.isArray(porRenglon) &&
+    Object.values(porRenglon).every(x => typeof x === 'boolean')
   if (!r.renglones || typeof r.renglones !== 'object' || Array.isArray(r.renglones)) return null
   const renglones: Record<string, number> = {}
   for (const [id, c] of Object.entries(r.renglones as Record<string, unknown>)) {
@@ -242,6 +257,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(typeof r.reduceImpuesto === 'boolean' ? { reduceImpuesto: r.reduceImpuesto } : {}),
     ...(typeof r.deValeV7 === 'boolean' ? { deValeV7: r.deValeV7 } : {}),
     ...(typeof r.regalo === 'boolean' ? { regalo: r.regalo } : {}),
+    ...(mapaValido ? { ambitoPorRenglon: { ...(porRenglon as Record<string, boolean>) } } : {}),
   }
 }
 
@@ -263,11 +279,15 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     !a.ambito === !b.ambito &&
     igualLista(ordenada(a.ambito?.productos), ordenada(b.ambito?.productos)) &&
     igualLista(ordenada(a.ambito?.categorias), ordenada(b.ambito?.categorias)) &&
+    mismoMapa(a.ambitoPorRenglon, b.ambitoPorRenglon) &&
     igualLista(ordenada(a.base), ordenada(b.base)) &&
     igualLista(ka, kb) &&
     ka.every(k => a.renglones[k] === b.renglones[k])
   )
 }
+
+const mismoMapa = (a?: Record<string, boolean>, b?: Record<string, boolean>) =>
+  !a === !b && Object.keys(a ?? {}).length === Object.keys(b ?? {}).length && Object.keys(a ?? {}).every(k => a![k] === b?.[k])
 
 export const comoJson = (r: RepartoDescuento): Prisma.InputJsonValue => r as unknown as Prisma.InputJsonValue
 
@@ -287,11 +307,41 @@ export function seRecalculaComoPorcentajeDeCuenta(fila: FilaParaReparto): boolea
   )
 }
 
-/** ¿El renglón está en el ámbito de un % dirigido? Con producto, sin promoción, y su producto o su categoría en la lista. */
-export function enAmbito(r: RenglonParaReparto, ambito: Ambito): boolean {
-  if (!r.productId || r.orderPromotionId) return false
+/** ¿El producto o la categoría del renglón están en la lista, HOY? (sin mirar promoción: eso se decide en cada pasada). */
+const coincideHoy = (r: RenglonParaReparto, ambito: Ambito): boolean => {
+  if (!r.productId) return false
   const categoria = r.product?.categoryId ?? null
   return ambito.productos.includes(r.productId) || (categoria !== null && ambito.categorias.includes(categoria))
+}
+
+/** ¿El renglón está en el ámbito de un % dirigido? Con producto, sin promoción, y su producto o su categoría en la lista. */
+export function enAmbito(r: RenglonParaReparto, ambito: Ambito): boolean {
+  return !r.orderPromotionId && coincideHoy(r, ambito)
+}
+
+/**
+ * D4 (hz:518a5782): la coincidencia CONGELADA de un renglón con el ámbito de su fila: la que se anotó la primera vez que la fila lo vio;
+ * si aún no se anotó (un renglón nuevo, o una fila de antes de D4), la de hoy, como siempre.
+ */
+const coincideCongelado = (x: RenglonParaReparto, r: RepartoDescuento, ambito: Ambito): boolean =>
+  r.ambitoPorRenglon?.[x.id] ?? coincideHoy(x, ambito)
+
+/**
+ * D4: ¿el renglón está en el ámbito de ESTA fila? Lo vivo se mira hoy (con producto, sin promoción, como `enAmbito`); la coincidencia
+ * de producto o categoría, congelada. Así un producto que el DUEÑO cambia de categoría con la cuenta abierta no entra ni sale de un %
+ * ya aplicado, y uno nuevo entra con la categoría de hoy.
+ */
+export function enSuAmbito(x: RenglonParaReparto, r: RepartoDescuento): boolean {
+  return !!r.ambito && !!x.productId && !x.orderPromotionId && coincideCongelado(x, r, r.ambito)
+}
+
+/** D4: el mapa de la fila con cada renglón presente anotado (los que ya tenía no cambian). Sin ámbito, nada. */
+function anotarAmbito(r: RepartoDescuento, renglones: RenglonParaReparto[]): Record<string, boolean> | undefined {
+  if (!r.ambito) return r.ambitoPorRenglon
+  const ambito = r.ambito
+  const mapa = { ...(r.ambitoPorRenglon ?? {}) }
+  for (const x of renglones) if (x.productId && mapa[x.id] === undefined) mapa[x.id] = coincideCongelado(x, r, ambito)
+  return mapa
 }
 
 /**
@@ -369,8 +419,8 @@ function importeSinTope(renglones: RenglonParaReparto[], fila: FilaParaReparto, 
   let base: number | null = null
   if (seRecalculaComoPorcentajeDeCuenta(fila)) base = suma(renglones.filter(x => !x.orderPromotionId))
   else if (seRecalculaDentroDeSuAmbito(fila)) {
-    const ambito = leerReparto(fila.reparto)!.ambito!
-    base = suma(renglones.filter(x => enAmbito(x, ambito)))
+    const reparto = leerReparto(fila.reparto)!
+    base = suma(renglones.filter(x => enSuAmbito(x, reparto)))
   }
   if (base === null) return null
   // R6 (founder, 2-oct): el tope del catálogo vale también al recalcular, sea de cuenta o dirigido.
@@ -476,9 +526,8 @@ function calcular(
     if (o.rederivadas?.has(fila.id)) {
       const previo = leerReparto(fila.reparto)
       if (previo?.alcance === 'DIRIGIDO' && previo.ambito) {
-        // P1: sigue DIRIGIDA; sus pesos son los totales de los renglones de su ámbito.
-        const ambito = previo.ambito
-        const pesos = Object.fromEntries(renglones.filter(x => enAmbito(x, ambito)).map(x => [x.id, aCentavos(x.total)] as const))
+        // P1: sigue DIRIGIDA; sus pesos son los totales de los renglones de su ámbito (D4: el congelado).
+        const pesos = Object.fromEntries(renglones.filter(x => enSuAmbito(x, previo)).map(x => [x.id, aCentavos(x.total)] as const))
         dirigidas.push([fila, { ...previo, renglones: pesos }])
       } else {
         // La regla del recálculo, conservando lo que el escritor declaró: su tope (R6) y su marca de D16 (B2b).
@@ -510,8 +559,9 @@ function calcular(
       ).forEach((c, i) => (partes[i] += c))
     }
     ids.forEach((id, i) => capacidad.set(id, tope(id) - partes[i]))
-    const renglones = r.alcance === 'DIRIGIDO' ? Object.fromEntries(ids.map((id, i) => [id, partes[i]] as const)) : aObjeto(ids, partes)
-    finales.set(fila.id, { ...r, renglones })
+    const porRenglon = r.alcance === 'DIRIGIDO' ? Object.fromEntries(ids.map((id, i) => [id, partes[i]] as const)) : aObjeto(ids, partes)
+    const ambitoPorRenglon = anotarAmbito(r, renglones)
+    finales.set(fila.id, { ...r, renglones: porRenglon, ...(ambitoPorRenglon ? { ambitoPorRenglon } : {}) })
   }
   // D1 (dirección A): el premio de sellos va primero; las demás dirigidas, por fecha como siempre (sin premio, nada cambia). Con premio,
   // los fijos dirigidos van antes que los % que se re-derivan en su ámbito (Codex r4 #3): el % se topa a lo que deja el fijo, sea cual
