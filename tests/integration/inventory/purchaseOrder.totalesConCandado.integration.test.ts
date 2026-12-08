@@ -236,7 +236,7 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     })
   })
 
-  it.each([false, true])('r17-2: el 400 identifica al proveedor exacto inactivo (borrado: %s)', async archived => {
+  it.each([false, true])('r19: el 400 de proveedor repetido no lleva datos de la ficha (borrado: %s)', async archived => {
     const n = await negocio()
     const { http } = comprasDelPanel(n)
     await prisma.supplier.create({ data: { venueId: n.venueId, name: 'CAFE NORTE', email: 'otro@example.invalid' } })
@@ -249,14 +249,14 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
         deletedAt: archived ? new Date() : null,
       },
     })
-    expect(await http.post(`/venues/${n.venueId}/inventory/suppliers`).send({ name: 'Cafe Norte' })).toMatchObject({
+    const res = await http.post(`/venues/${n.venueId}/inventory/suppliers`).send({ name: 'Cafe Norte' })
+    expect(res).toMatchObject({
       status: 400,
-      body: {
-        code: 'SUPPLIER_NAME_ALREADY_EXISTS',
-        message: 'Ya existe un proveedor llamado "Cafe Norte".',
-        details: { supplierId: original.id },
-      },
+      body: { code: 'SUPPLIER_NAME_ALREADY_EXISTS', message: 'Ya existe un proveedor llamado "Cafe Norte".' },
     })
+    // El rechazo no lleva datos de la ficha: se leen en la lista de proveedores, con su permiso.
+    expect(JSON.stringify(res.body)).not.toContain('compras@example.invalid')
+    expect(JSON.stringify(res.body)).not.toContain(original.id)
   })
 
   it.each([

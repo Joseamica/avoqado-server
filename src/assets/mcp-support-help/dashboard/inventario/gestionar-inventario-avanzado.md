@@ -116,10 +116,9 @@ Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado. 
 
 Para dar de alta a un proveedor desde **Crear Orden**, busca su nombre y toca **Crear «nombre»**. Se abre la ventana **Detalles del Nuevo
 Proveedor** sobre la orden. Toca **Guardar Proveedor**. Mientras ves **Guardando proveedor…**, los campos y la orden quedan bloqueados.
-Al guardar un proveedor nuevo, la ventana se cierra y aparece su nombre en la orden. Si ves **Elegir** seguido del nombre del proveedor
-existente, revisa el correo que aparece junto a su nombre (o **Sin correo**) y toca el botón para usar esa ficha. Si sólo ves **Ese proveedor
-ya existe. Elígelo de la lista.**, cierra la ventana y selecciónalo en la lista de proveedores. Si ves **Ese proveedor ya existe pero está
-desactivado. Actívalo en Proveedores.**, abre **Inventario > Proveedores** para activar su ficha si aparece ahí. Mientras la orden dice
+Al guardar un proveedor nuevo, la ventana se cierra y aparece su nombre en la orden. Si ves **Ese proveedor ya existe. Elígelo de la
+lista; si no aparece, está desactivado: actívalo en Proveedores.**, cierra la ventana y selecciónalo en la lista de proveedores de la
+orden. Si no está en esa lista, abre **Inventario > Proveedores** para activar su ficha si aparece ahí. Mientras la orden dice
 **Guardando la orden…**, espera a que termine para cambiar datos.
 
 Si ves **No pudimos confirmar el guardado** y la captura sigue abierta, toca **Reintentar**. El panel repite el mismo envío aunque el
