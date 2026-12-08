@@ -154,14 +154,21 @@ export function prepagoDeLaCitaPorPersona(
   ids: string[],
   productos: Array<{ id: string; type?: string | null; price?: Prisma.Decimal | null; upfrontPolicy?: string | null }>,
   ajustes: { appointmentUpfrontDefault?: string | null; classUpfrontDefault?: string | null },
+  /** Los extras elegidos de cada servicio (por persona), por id del servicio. */
+  extrasPorServicio: Record<string, Prisma.Decimal> = {},
 ): Prisma.Decimal {
   const porId = new Map(productos.map(p => [p.id, p]))
   let total = new Prisma.Decimal(0)
+  const conPrepago = new Set<string>()
   for (const id of ids) {
     const p = porId.get(id)
     if (!p?.price || p.type === 'CLASS' || resolveUpfrontPolicy(p, ajustes) !== 'required') continue
     total = total.plus(p.price)
+    conPrepago.add(id)
   }
+  // hz:fa9494ad:D4 (opción A, 8-dic): «Pago obligatorio al reservar» cobra el total de ESE servicio, con sus extras (como Acuity: el
+  // pago completo es el costo total de la cita). Los extras van una vez por servicio: van ligados a él, no a cada vez que se repite.
+  for (const id of conPrepago) total = total.plus(extrasPorServicio[id] ?? 0)
   return total
 }
 
@@ -200,6 +207,8 @@ export function cobroDeLaCita(e: {
   limitesCentavos: { min: number; max: number }
   /** Página vieja (no manda los importes esperados): el prepago sale sólo de este servicio, como antes de D1. */
   prepagoSoloDe?: string
+  /** hz:fa9494ad:D4: los extras de cada servicio, para que el prepago de un servicio obligatorio los incluya. */
+  extrasPorServicio?: Record<string, Prisma.Decimal>
 }): CobroDeLaCita {
   const porId = new Map(e.servicios.map(p => [p.id, p]))
   let conocidos = new Prisma.Decimal(0)
@@ -227,9 +236,12 @@ export function cobroDeLaCita(e: {
 
   // Revisión de compatibilidad r3 #1: la página publicada enseña «A pagar hoy» con el PRIMER servicio; para ella el prepago sale
   // de ese servicio, como antes, y nunca abre Stripe por más de lo que enseñó. La página de D1 manda lo que vio y usa la suma.
-  const prepago = prepagoDeLaCitaPorPersona(e.prepagoSoloDe ? [e.prepagoSoloDe] : e.ids, e.servicios, e.ajustes.payments ?? {}).mul(
-    e.personas,
-  )
+  const prepago = prepagoDeLaCitaPorPersona(
+    e.prepagoSoloDe ? [e.prepagoSoloDe] : e.ids,
+    e.servicios,
+    e.ajustes.payments ?? {},
+    e.extrasPorServicio,
+  ).mul(e.personas)
   if (prepago.gt(0)) {
     if (!e.cobroEnLinea || !cabe(prepago)) return resultado('EN_EL_LOCAL', new Prisma.Decimal(0), sinDepositos)
     return resultado('EN_LINEA', prepago, {
@@ -244,7 +256,11 @@ export function cobroDeLaCita(e: {
   }
 
   const depositos = e.ajustes.deposits
-  if (depositos?.enabled && depositos.mode !== 'none') {
+  // hz:fa9494ad:D5: manda lo que el negocio eligió para el servicio (como Square: depósito para todos los servicios o sólo los
+  // elegidos). Si TODOS los servicios dicen «Pagar en el local», no se cobra el depósito general; con uno que «hereda», sí, en
+  // cualquier orden (Codex r1 #2: decidirlo por el primero hacía que el orden cambiara el cobro).
+  const todosEnElLocal = e.ids.every(id => porId.get(id)?.upfrontPolicy === 'at_venue')
+  if (depositos?.enabled && depositos.mode !== 'none' && !todosEnElLocal) {
     if (depositos.mode === 'card_hold') throw new BadRequestError('El modo card_hold aun no esta soportado para reservas publicas')
     const lider = porId.get(e.leadId)?.price
     const deposito = reservationService.calculateDepositAmount(
@@ -307,11 +323,15 @@ async function calcularCobroDeLaCita(
     take: cita.ids.length,
   })
   if (servicios.length !== new Set(cita.ids).size) throw new BadRequestError('Uno o más servicios no están disponibles para reservar')
-  const extras = cita.modifierSelections?.length
-    ? (await resolveModifierSelections(prisma, cita.ids, cita.modifierSelections)).totalDelta
-    : new Prisma.Decimal(0)
+  const elegidos = cita.modifierSelections?.length ? await resolveModifierSelections(prisma, cita.ids, cita.modifierSelections) : null
+  const extras = elegidos?.totalDelta ?? new Prisma.Decimal(0)
+  // hz:fa9494ad:D4: lo de los extras, por servicio (un servicio obligatorio los cobra al reservar).
+  const extrasPorServicio: Record<string, Prisma.Decimal> = {}
+  for (const r of elegidos?.persistRows ?? [])
+    extrasPorServicio[r.productId] = (extrasPorServicio[r.productId] ?? new Prisma.Decimal(0)).plus(r.price.mul(r.quantity))
   const hayQueCobrar =
-    prepagoDeLaCitaPorPersona(cita.ids, servicios, settings.payments ?? {}).gt(0) ||
+    // hz:fa9494ad:D4 (Codex r1 #3): con sus extras, también un servicio obligatorio de $0 con un extra de pago busca su canal.
+    prepagoDeLaCitaPorPersona(cita.ids, servicios, settings.payments ?? {}, extrasPorServicio).gt(0) ||
     (settings.deposits?.enabled === true && settings.deposits.mode !== 'none')
   const merchant = hayQueCobrar ? await resolveActiveStripeMerchant(venueId) : null
   const cobro = cobroDeLaCita({
@@ -324,6 +344,7 @@ async function calcularCobroDeLaCita(
     cobroEnLinea: !!merchant,
     limitesCentavos: getStripeChargeBounds(),
     prepagoSoloDe: cita.prepagoSoloDe,
+    extrasPorServicio,
   })
   return { cobro, merchant, encontrados: servicios, extras }
 }
