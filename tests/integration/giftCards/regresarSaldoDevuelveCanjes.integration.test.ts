@@ -137,7 +137,7 @@ async function premioPendiente(customerId: string) {
 
 async function conPremio(orderId: string, customerId: string) {
   const id = await premioPendiente(customerId)
-  await redeemStampReward(venueId, orderId, id, { staffId })
+  await redeemStampReward(venueId, orderId, id, { origen: { tipo: 'PANEL' }, staffId })
   return id
 }
 

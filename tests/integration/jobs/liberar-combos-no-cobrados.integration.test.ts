@@ -109,7 +109,12 @@ async function venta(o: { metodo?: 'CARD' | 'CASH' | null; conJugo?: boolean; mi
       items: { create: renglones },
     },
   })
-  await redeemStampReward(venueId, orden.id, premio.id, { staffId })
+  // S4: el combo sólo lo canjea la caja que lo declara, al cobrar, con la versión que leyó.
+  await redeemStampReward(venueId, orden.id, premio.id, {
+    staffId,
+    origen: { tipo: 'CAJA', partesAware: true, comboAware: true, replica: false, cobroDelMomento: true },
+    generacionEsperada: premio.createdAt,
+  })
   const minutos = o.minutos ?? 11
   await prisma.$executeRaw`UPDATE "Order" SET "createdAt" = ${utcTs(hace(minutos))}, "updatedAt" = ${utcTs(hace(minutos))} WHERE id = ${orden.id}`
   return { orderId: orden.id, rewardId: premio.id }

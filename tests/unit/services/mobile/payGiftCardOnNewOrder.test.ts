@@ -57,6 +57,9 @@ jest.mock('@/services/giftCards/giftCardProof', () => ({
 }))
 const canjearPremioMock = jest.fn()
 const avisarPremioMock = jest.fn()
+/** S4: `pay-new-order` canjea y debita en la misma transacción: es un cobro del momento, con saldo (no efectivo). */
+const CAJA_VIEJA = { tipo: 'CAJA', partesAware: false, comboAware: false, replica: false, cobroDelMomento: true }
+const CAJA_NUEVA = { ...CAJA_VIEJA, partesAware: true }
 jest.mock('@/services/wallet/redeemStampReward.service', () => ({
   ...jest.requireActual('@/services/wallet/redeemStampReward.service'),
   canjearPremioEnTx: (...a: unknown[]) => canjearPremioMock(...a),
@@ -256,7 +259,7 @@ describe('payGiftCardOnNewOrder', () => {
   it('🔴 Q91: lo PRIMERO de la transacción es el candado de la llave, antes del de `externalId` y de cualquier escritura', async () => {
     await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1' }))
     expect(pasos).toEqual(['llave', 'externalId', 'order.create', 'premio', 'payment.create'])
-    expect(canjearPremioMock).toHaveBeenCalledWith(prismaMock, 'venue-1', 'order-1', 'rw-1', { calculo: 'COMO_HOY' })
+    expect(canjearPremioMock).toHaveBeenCalledWith(prismaMock, 'venue-1', 'order-1', 'rw-1', { origen: CAJA_VIEJA })
   })
 
   it('🔴 Q91: `vigente` de la prueba se juzga con la hora que leyó el candado de la llave (la MISMA llamada)', async () => {
@@ -431,7 +434,7 @@ describe('payGiftCardOnNewOrder', () => {
   // Tarjeta de sellos fase 1 (spec 2026-12-02 §5.4): la caja vieja estimó «lo más caro»; el canje calcula como ella.
   it('sin la marca el saldo de regalo cobra lo mismo que estimó la caja', async () => {
     await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1' }))
-    expect(canjearPremioMock).toHaveBeenCalledWith(prismaMock, 'venue-1', 'order-1', 'rw-1', { calculo: 'COMO_HOY' })
+    expect(canjearPremioMock).toHaveBeenCalledWith(prismaMock, 'venue-1', 'order-1', 'rw-1', { origen: CAJA_VIEJA })
     expect(canjearMock.mock.calls[0][1].amount).toEqual(D(400))
     expect(prismaMock.payment.create).toHaveBeenCalled()
   })
@@ -469,7 +472,7 @@ describe('payGiftCardOnNewOrder', () => {
 
     const error = await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1', stampRewardPartsAware: true })).catch(e => e)
 
-    expect(canjearPremioMock).toHaveBeenCalledWith(prismaMock, 'venue-1', 'order-1', 'rw-1', { calculo: 'PARTES' })
+    expect(canjearPremioMock).toHaveBeenCalledWith(prismaMock, 'venue-1', 'order-1', 'rw-1', { origen: CAJA_NUEVA })
     expect(error).toMatchObject({ code: 'GIFT_CARD_STAMP_REWARD_NOT_APPLIED', statusCode: 409, message: 'Agrega Café para usar el premio' })
     expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
     expect(canjearMock).not.toHaveBeenCalled()
@@ -535,7 +538,7 @@ describe('H2 · pay-new-order con el monto del premio que calculó la caja', () 
       'venue-1',
       venta({ stampRewardId: 'rw-1', stampRewardPartsAware: true, stampRewardExpectedDiscount: 10000 }),
     )
-    expect(canjearPremioMock).toHaveBeenCalledWith(prismaMock, 'venue-1', 'order-1', 'rw-1', { calculo: 'PARTES', descuentoEsperado: 100 })
+    expect(canjearPremioMock).toHaveBeenCalledWith(prismaMock, 'venue-1', 'order-1', 'rw-1', { origen: CAJA_NUEVA, descuentoEsperado: 100 })
     expect(prismaMock.payment.create).toHaveBeenCalled()
   })
 
@@ -559,7 +562,7 @@ describe('H2 · pay-new-order con el monto del premio que calculó la caja', () 
 
   it('sin la marca el esperado se ignora: el canje calcula como hoy', async () => {
     await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1', stampRewardExpectedDiscount: 9000 }))
-    expect(canjearPremioMock.mock.calls[0][4]).toEqual({ calculo: 'COMO_HOY' })
+    expect(canjearPremioMock.mock.calls[0][4]).toEqual({ origen: CAJA_VIEJA })
   })
 
   it('🔴 sin la marca la huella es la de hoy, byte por byte (los reintentos viejos siguen empatando)', async () => {
@@ -597,5 +600,139 @@ describe('H2 · pay-new-order con el monto del premio que calculó la caja', () 
     await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1', stampRewardPartsAware: true, stampRewardExpectedDiscount: 9000 }))
     const otroEsperado = canjearMock.mock.calls[0][1].operationHash
     expect(new Set([vieja, conMarca, otroEsperado]).size).toBe(3)
+  })
+})
+
+/**
+ * S4 (hz:ca384958:D3): `pay-new-order` canjea el premio y debita en la MISMA transacción, así que es un cobro del momento: un combo se
+ * canjea ahí sólo en la caja que lo declara y con la generación que escaneó. Si no, 409 con su texto y nada debitado.
+ */
+describe('S4 · pay-new-order con un premio combo', () => {
+  const { operationHash } = require('@/utils/operationHash')
+  const GENERACION = '2026-10-01T12:00:00.000Z'
+
+  const premioCombo = () => {
+    canjearPremioMock.mockImplementation(jest.requireActual('@/services/wallet/redeemStampReward.service').canjearPremioEnTx)
+    prismaMock.order.findFirst.mockResolvedValue({
+      id: 'order-1',
+      customerId: 'cus-1',
+      subtotal: D(1000),
+      discountAmount: D(0),
+      paymentStatus: 'PENDING',
+      paidAmount: D(0),
+      originSystem: 'AVOQADO',
+      status: 'CONFIRMED',
+    })
+    prismaMock.stampReward.findFirst.mockResolvedValue({
+      id: 'rw-1',
+      venueId: 'venue-1',
+      customerId: 'cus-1',
+      status: 'PENDING',
+      rewardType: 'FREE_PRODUCT',
+      rewardValue: null,
+      rewardProductId: null,
+      rewardLabel: 'Pan y café',
+      parts: [
+        { tipo: 'PRODUCTO', productId: 'p-pan', nombre: 'Pan' },
+        { tipo: 'PRODUCTO', productId: 'p-cafe', nombre: 'Café' },
+      ],
+      expiresAt: null,
+      createdAt: new Date(GENERACION),
+      updatedAt: new Date('2026-12-01T18:00:00Z'),
+    })
+    const renglon = (id: string, productId: string, precio: number) => ({
+      id,
+      productId,
+      product: { categoryId: 'c' },
+      unitPrice: D(precio),
+      quantity: 1,
+      weightQuantity: null,
+      total: D(precio),
+    })
+    prismaMock.orderItem.findMany.mockResolvedValue([renglon('oi-pan', 'p-pan', 55), renglon('oi-cafe', 'p-cafe', 45)])
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
+  }
+  const nada = () => {
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    expect(canjearMock).not.toHaveBeenCalled()
+    expect(prismaMock.payment.create).not.toHaveBeenCalled()
+  }
+
+  it('sin comboAware con combo: 409 con «Actualiza la app para canjear este premio» y sin débito', async () => {
+    premioCombo()
+    const error = await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1', stampRewardPartsAware: true })).catch(e => e)
+    expect(error).toMatchObject({
+      statusCode: 409,
+      code: 'GIFT_CARD_STAMP_REWARD_NOT_APPLIED',
+      message: 'Actualiza la app para canjear este premio',
+    })
+    nada()
+  })
+
+  it('con comboAware pero sin versión: 409 «El premio cambió» y sin débito', async () => {
+    premioCombo()
+    const error = await payGiftCardOnNewOrder(
+      'venue-1',
+      venta({ stampRewardId: 'rw-1', stampRewardPartsAware: true, stampRewardComboAware: true }),
+    ).catch(e => e)
+    expect(error).toMatchObject({ statusCode: 409, message: 'El premio cambió: vuelve a leer la tarjeta' })
+    nada()
+  })
+
+  it('con combo y esperado distinto: 409 y sin débito', async () => {
+    premioCombo()
+    const error = await payGiftCardOnNewOrder(
+      'venue-1',
+      venta({
+        stampRewardId: 'rw-1',
+        stampRewardPartsAware: true,
+        stampRewardComboAware: true,
+        stampRewardVersion: GENERACION,
+        stampRewardExpectedDiscount: 9000,
+      }),
+    ).catch(e => e)
+    expect(error).toMatchObject({ statusCode: 409, code: 'STAMP_REWARD_AMOUNT_CHANGED', details: { discount: 100 } })
+    nada()
+  })
+
+  it('con combo y esperado igual: liquida', async () => {
+    premioCombo()
+    // Las reglas del combo (versión, marcas, cobro del momento) se prueban en `redeemStampReward.combo.test.ts`; aquí, que la venta con
+    // saldo le pasa al canje lo que la caja declaró y, si el canje pasa, cobra.
+    canjearPremioMock.mockResolvedValue({
+      reward: { id: 'rw-1', customerId: 'cus-1', rewardType: 'FREE_PRODUCT', rewardLabel: 'Pan y café' },
+      discountAmount: 100,
+      totals: {},
+    })
+    await payGiftCardOnNewOrder(
+      'venue-1',
+      venta({
+        stampRewardId: 'rw-1',
+        stampRewardPartsAware: true,
+        stampRewardComboAware: true,
+        stampRewardVersion: GENERACION,
+        stampRewardExpectedDiscount: 10000,
+      }),
+    )
+    expect(canjearPremioMock.mock.calls[0][4]).toEqual({
+      origen: { tipo: 'CAJA', partesAware: true, comboAware: true, replica: false, cobroDelMomento: true },
+      descuentoEsperado: 100,
+      generacionEsperada: new Date(GENERACION),
+    })
+    expect(prismaMock.payment.create).toHaveBeenCalled()
+  })
+
+  it('la huella cambia con comboAware y con stampRewardVersion (la de un cuerpo viejo no cambia: prueba de arriba)', async () => {
+    const huella = async (over: Record<string, unknown>) => {
+      jest.clearAllMocks()
+      reiniciarSellosParaPruebas()
+      await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1', stampRewardPartsAware: true, ...over }))
+      return canjearMock.mock.calls[0][1].operationHash
+    }
+    const sin = await huella({})
+    const conMarca = await huella({ stampRewardComboAware: true })
+    const conVersion = await huella({ stampRewardComboAware: true, stampRewardVersion: GENERACION })
+    expect(new Set([sin, conMarca, conVersion]).size).toBe(3)
+    expect(typeof operationHash).toBe('function')
   })
 })

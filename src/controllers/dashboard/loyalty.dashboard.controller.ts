@@ -395,7 +395,7 @@ export async function redeemStampRewardHandler(req: Request, res: Response) {
   const { orderId } = req.body
   const { userId } = (req as any).authContext
 
-  const result = await redeemStampReward(venueId, orderId, rewardId, { staffId: userId })
+  const result = await redeemStampReward(venueId, orderId, rewardId, { staffId: userId, origen: { tipo: 'PANEL' } })
 
   return res.status(200).json(result)
 }

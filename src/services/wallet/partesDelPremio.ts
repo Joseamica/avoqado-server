@@ -94,6 +94,17 @@ export function esCombo(partes: ParteDelPremio[] | null): boolean {
 }
 
 /**
+ * S4: ¿`StampReward.parts` es un combo, como lo ve la base? Espejo de `premioEsComboSql`: un arreglo de más de un elemento, se lea
+ * o no (un combo ilegible sigue siendo combo y falla cerrado). `null` de JSON, `NULL` de SQL o un objeto ⇒ no.
+ */
+export function tieneVariasPartes(valor: unknown): boolean {
+  return Array.isArray(valor) && valor.length > 1
+}
+
+/** Una parte del combo que la clienta decidió dejar (la llena S5). */
+export type ParteSinUsar = { productId: string } | { categoryId: string }
+
+/**
  * Elige UNA pieza de la cuenta por parte: entre todas las asignaciones posibles, la que cubre más partes y vale más (combo,
  * hz:ca384958:D3). Sin pieza ⇒ el índice de la parte va en `faltantes` y el premio no se canjea.
  *

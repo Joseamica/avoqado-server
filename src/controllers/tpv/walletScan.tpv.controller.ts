@@ -18,7 +18,8 @@ export async function scanWalletPassHandler(req: Request, res: Response) {
 
   if (!qrToken) return res.status(400).json({ message: 'Falta el código escaneado.' })
 
-  const result = await scanWalletPass(venueId, qrToken)
+  // S4 (hz:ca384958:D3): sólo la caja que sabe canjear un combo lo ve. Sin la marca (iOS, la TPV, ANDROID 2.25.70), los combos no viajan.
+  const result = await scanWalletPass(venueId, qrToken, { aceptaCombos: (req.body ?? {}).acceptsComboRewards === true })
 
   return res.status(200).json(result)
 }

@@ -25,7 +25,7 @@ import {
 import { RENGLON_PARA_REPARTO_SELECT, conservarDescuentoHistorico, filasDeLaOrden } from '../shared/repartoDescuentoTx'
 import { calculateDiscountCents } from '../shared/discount.service'
 import logger from '../../config/logger'
-import { elegirPiezas, esCombo, leerPartes, textoDeFaltantes } from './partesDelPremio'
+import { elegirPiezas, esCombo, leerPartes, textoDeFaltantes, tieneVariasPartes, type ParteSinUsar } from './partesDelPremio'
 import { rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx } from '../shared/cuentaConAbono'
 
 const PREMIO_CON_ABONO =
@@ -227,11 +227,30 @@ function descuentoDelPremio(
   return { monto: money(Number(reward.rewardValue ?? 0)), renglonPremiadoId: null }
 }
 
-export interface RedeemStampRewardOptions {
-  /** Staff.id de quien lo aplicó. Sólo para la bitácora. */
-  staffId?: string
-  /** Por defecto `PARTES`. Los caminos de la caja pasan `COMO_HOY` si la caja no declara `stampRewardPartsAware`. */
-  calculo?: CalculoDelPremio
+/**
+ * S4 (hz:ca384958:D3): quién canjea. Obligatorio (sin default): el compilador obliga a cada llamador a decirlo. Un combo sólo se
+ * canjea en la CAJA que lo declara, con red y al crear la venta con un cobro del momento; panel, MCP y tienda lo rechazan.
+ */
+export type OrigenDelCanje =
+  | {
+      tipo: 'CAJA'
+      /** La caja declara `stampRewardPartsAware` (fase 1): sin ella, un premio de una parte regala lo más caro, como antes. */
+      partesAware: boolean
+      /** La caja declara `stampRewardComboAware`: sabe enseñar y cobrar un combo. */
+      comboAware: boolean
+      /** La venta llega de la cola sin red (`isOfflineReplay`). */
+      replica: boolean
+      /** Se crea la venta con un método inmediato (CASH/CARD) o por `pay-new-order`. */
+      cobroDelMomento: boolean
+      /** Partes del combo que la clienta deja (S5). */
+      sinPartes?: ParteSinUsar[]
+    }
+  | { tipo: 'PANEL' }
+  | { tipo: 'MCP' }
+  | { tipo: 'TIENDA' }
+
+export interface OpcionesDelCanje {
+  origen: OrigenDelCanje
   /** Pesos: lo que quien canjea ya calculó (la caja nueva, la vista previa del MCP). Si el canje da otro monto, 409 sin escribir nada. */
   descuentoEsperado?: number
   /**
@@ -246,6 +265,44 @@ export interface RedeemStampRewardOptions {
    * REACTIVA con el mismo id y quizá otra regla. Si cambió (o es ilegible), 409 sin escribir nada.
    */
   versionEsperada?: Date
+  /**
+   * S4: la generación del combo que escaneó la caja (`stampRewardVersion` = su `createdAt`, que sólo cambia al volver a ganarse). Si
+   * viene, el premio de HOY tiene que ser ese combo; si no coincide (o hoy es de una parte), `STAMP_REWARD_CHANGED`.
+   */
+  generacionEsperada?: Date
+}
+
+export interface RedeemStampRewardOptions extends OpcionesDelCanje {
+  /** Staff.id de quien lo aplicó. Sólo para la bitácora. */
+  staffId?: string
+}
+
+export const MENSAJE_PREMIO_CAMBIO = 'El premio cambió: vuelve a leer la tarjeta'
+export const MENSAJE_SOLO_EN_LA_CAJA = 'Este premio se canjea en la caja al cobrar'
+
+/**
+ * S4: las reglas del combo, antes de quemar y en este orden. Un premio de una parte sin `generacionEsperada` sigue su contrato de hoy.
+ * 🔴 La generación se coteja ANTES de elegir camino: la caja que escaneó un combo y hoy encuentra un premio de una parte (reactivado
+ * con otra regla) no lo canjea como premio simple.
+ */
+function revisarOrigenDelCanje(reward: Pick<StampReward, 'createdAt'>, combo: boolean, opciones: OpcionesDelCanje): void {
+  const { origen, generacionEsperada } = opciones
+  if (generacionEsperada !== undefined && (!combo || reward.createdAt.getTime() !== generacionEsperada.getTime())) {
+    throw new ConflictError(MENSAJE_PREMIO_CAMBIO, 'STAMP_REWARD_CHANGED')
+  }
+  if (!combo) return
+  if (origen.tipo !== 'CAJA') throw new BadRequestError(MENSAJE_SOLO_EN_LA_CAJA, 'STAMP_REWARD_ONLY_AT_CHECKOUT')
+  if (!origen.comboAware || !origen.partesAware) {
+    throw new BadRequestError('Actualiza la app para canjear este premio', 'STAMP_REWARD_UPDATE_APP')
+  }
+  if (origen.replica) throw new BadRequestError('El premio necesita internet: quítalo o cóbralo con red', 'STAMP_REWARD_NEEDS_NETWORK')
+  if (!origen.cobroDelMomento) {
+    throw new BadRequestError(
+      'El premio combo se usa al cobrar: cóbralo ahora o guárdalo para otra visita',
+      'STAMP_REWARD_ONLY_AT_CHECKOUT',
+    )
+  }
+  if (generacionEsperada === undefined) throw new ConflictError(MENSAJE_PREMIO_CAMBIO, 'STAMP_REWARD_CHANGED')
 }
 
 /** El premio tal como quedó quemado (la fila del canje). */
@@ -263,13 +320,7 @@ export async function canjearPremioEnTx(
   venueId: string,
   orderId: string,
   rewardId: string,
-  opciones: {
-    calculo?: CalculoDelPremio
-    descuentoEsperado?: number
-    bajaEsperada?: number
-    renglonEsperado?: string
-    versionEsperada?: Date
-  } = {},
+  opciones: OpcionesDelCanje,
 ): Promise<{
   reward: StampRewardCanjeado
   discountAmount: number
@@ -313,8 +364,12 @@ export async function canjearPremioEnTx(
   if (opciones.versionEsperada !== undefined && reward.updatedAt.getTime() !== opciones.versionEsperada.getTime()) {
     throw new ConflictError('El premio cambió desde la vista previa: pide la vista previa otra vez.', 'STAMP_REWARD_AMOUNT_CHANGED')
   }
+  const combo = tieneVariasPartes(reward.parts)
+  revisarOrigenDelCanje(reward, combo, opciones)
 
-  const { descuento: calculo, base } = await calcularDescuento(tx, venueId, order, reward, opciones.calculo ?? 'PARTES')
+  // COMO_HOY sólo para la caja que no declara partes, en un premio de una parte (un combo ya se rechazó arriba).
+  const modo: CalculoDelPremio = opciones.origen.tipo === 'CAJA' && !opciones.origen.partesAware && !combo ? 'COMO_HOY' : 'PARTES'
+  const { descuento: calculo, base } = await calcularDescuento(tx, venueId, order, reward, modo)
   if ('ilegible' in calculo) logger.error('Premio de sellos con partes ilegibles: no se canjea', { venueId, rewardId })
   const { discountAmount, renglonPremiadoId, pesos } = montoDelCanje(calculo, base)
   // 🔴 Codex código r1 · H2: quien canjea ya cobró (o enseñó) un monto. Si la cuenta cambió entre su cálculo y este canje, el premio
@@ -522,6 +577,8 @@ export async function vistaPreviaDelCanjeEnTx(
     await rechazarPremioConAbonoOCobro(db, venueId, orderId)
     const reward = await db.stampReward.findFirst({ where: { id: rewardId, venueId, customerId } })
     revisarPremio(reward)
+    // S4: el MCP no canjea un combo; la vista previa tampoco lo ofrece.
+    revisarOrigenDelCanje(reward, tieneVariasPartes(reward.parts), { origen: { tipo: 'MCP' } })
     const { descuento, base } = await calcularDescuento(db, venueId, order, reward, 'PARTES')
     const { discountAmount, renglonPremiadoId } = montoDelCanje(descuento, base)
     return {
@@ -562,7 +619,7 @@ export async function vistaPreviaDelCanje(
   try {
     await withDeadlockRetry(
       async tx => {
-        throw new SimulacroDelCanje(await canjearPremioEnTx(tx, venueId, orderId, rewardId, { calculo: 'PARTES' }))
+        throw new SimulacroDelCanje(await canjearPremioEnTx(tx, venueId, orderId, rewardId, { origen: { tipo: 'MCP' } }))
       },
       { etiqueta: 'vistaPreviaDelCanje', ...ORDER_LOCK_WAIT_BUDGET },
     )
@@ -613,6 +670,8 @@ export async function premiosEnLaCuentaEnTx(
   if (!order) return vistos
   const cuenta = premios.some(p => p.rewardType === StampRewardType.FREE_PRODUCT) ? await leerCuentaDelPremio(tx, order.id) : null
   for (const premio of premios) {
+    // S4: la tienda trata a todo combo como una caja vieja: no lo cotiza (el canje lo rechaza con ONLY_AT_CHECKOUT).
+    if (tieneVariasPartes(premio.parts)) continue
     const base = baseDelCanje(order, premio, cuenta)
     const calculo = descuentoDelPremio(base, premio, 'PARTES', cuenta)
     if ('ilegible' in calculo) {
@@ -670,7 +729,7 @@ export async function redeemStampReward(
   venueId: string,
   orderId: string,
   rewardId: string,
-  options: RedeemStampRewardOptions = {},
+  options: RedeemStampRewardOptions,
 ): Promise<RedeemStampRewardResult> {
   // 🔴 La ORDEN se bloquea antes que el premio (Order → StampReward, el mismo orden que el cobro y la lealtad), todo
   // lo que decide el canje —estado, cliente, base, tope y el artículo gratis— se lee bajo ese candado con la MISMA
@@ -679,11 +738,12 @@ export async function redeemStampReward(
   const { reward, discountAmount, totals } = await withDeadlockRetry(
     tx =>
       canjearPremioEnTx(tx, venueId, orderId, rewardId, {
-        calculo: options.calculo,
+        origen: options.origen,
         descuentoEsperado: options.descuentoEsperado,
         bajaEsperada: options.bajaEsperada,
         renglonEsperado: options.renglonEsperado,
         versionEsperada: options.versionEsperada,
+        generacionEsperada: options.generacionEsperada,
       }),
     {
       etiqueta: 'redeemStampReward',

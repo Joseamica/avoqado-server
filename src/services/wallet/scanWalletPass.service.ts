@@ -1,9 +1,10 @@
-import { StampRewardStatus, StampRewardType } from '@prisma/client'
+import { Prisma, StampRewardStatus, StampRewardType } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { conPlazo } from '../../utils/conPlazo'
 import { leerPrograma, topeDelDiaAlcanzado } from '../shared/loyaltyOnLateCustomer'
 import { getStampCardStatus } from './stampLedger.service'
 import { leerPartes } from './partesDelPremio'
+import { premioEsComboSql } from './ventaConCombo'
 
 /**
  * Resuelve el QR de la tarjeta de un cliente, escaneado desde la terminal.
@@ -52,6 +53,11 @@ export interface ScanWalletPassResult {
      * más caro» (el canje lo rechaza con `STAMP_REWARD_PARTS_UNREADABLE`). Un premio genérico (sin partes) no trae el campo.
      */
     partsUnreadable?: true
+    /**
+     * S4 (hz:ca384958:D3, aditivo, opcional, sólo a la caja que manda `acceptsComboRewards`): la generación del premio (su `createdAt`,
+     * ISO), que sólo cambia cuando se vuelve a ganar. La caja la devuelve como `stampRewardVersion` al canjear un combo.
+     */
+    version?: string
   }[]
   /**
    * Codex código r1 · H8 (aditivo, opcional): cuántos premios por cobrar tiene en TOTAL. `rewardsToClaim` trae hasta 20 (del más viejo
@@ -116,7 +122,52 @@ function reglaParaLaCaja(
   return { productIds, categoryIds, categoryProductIds: foto(config?.stampEarnCategoryProductIds ?? []) }
 }
 
-export async function scanWalletPass(venueId: string, qrToken: string): Promise<ScanWalletPassResult> {
+type PremioDelEscaneo = {
+  id: string
+  rewardLabel: string
+  rewardType: StampRewardType
+  rewardValue: Prisma.Decimal | number | null
+  parts: unknown
+  createdAt: Date
+}
+
+/**
+ * S4: los premios por cobrar que la caja puede canjear. Una caja que no declara `acceptsComboRewards` (iOS, la TPV, ANDROID 2.25.70)
+ * no ve los combos: se excluyen EN la consulta, antes del tope, y el total cuenta sólo los compatibles.
+ */
+async function premiosParaLaCaja(
+  venueId: string,
+  customerId: string,
+  aceptaCombos: boolean,
+): Promise<{ premios: PremioDelEscaneo[]; total: number | null }> {
+  if (aceptaCombos) {
+    const premios = await prisma.stampReward.findMany({
+      where: { venueId, customerId, status: StampRewardStatus.PENDING },
+      select: { id: true, rewardLabel: true, rewardType: true, rewardValue: true, parts: true, createdAt: true },
+      // Del más viejo al más nuevo: la caja ofrece el primero que aplica a la cuenta. El total viaja en `pendingRewardsTotal` (H8).
+      // Ronda 3 · R7: el mismo tope que la tienda (`leerOferta`, beneficios.service.ts). ponytail: tope de 100 por escaneo; pasado
+      // 100, los más nuevos no viajan hasta cobrar los viejos. Para subirlo, paginar con un cursor (createdAt, id) en vez de crecer el take.
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 100,
+    })
+    // `null`: el total de siempre, el que ya lee el avance de la cartilla (`getStampCardStatus`), sin consulta de más.
+    return { premios, total: null }
+  }
+  // Un premio sin partes guarda `null` de JSON (o `NULL` de SQL si es de antes de la fase 1): el predicado lo deja pasar.
+  const [premios, conteo] = await Promise.all([
+    prisma.$queryRaw<PremioDelEscaneo[]>`
+      SELECT sr.id, sr."rewardLabel", sr."rewardType", sr."rewardValue", sr.parts, sr."createdAt" FROM "StampReward" sr
+      WHERE sr."venueId" = ${venueId} AND sr."customerId" = ${customerId} AND sr.status = 'PENDING' AND NOT (${premioEsComboSql('sr')})
+      ORDER BY sr."createdAt" ASC, sr.id ASC
+      LIMIT 100`,
+    prisma.$queryRaw<Array<{ total: number }>>`
+      SELECT COUNT(*)::int AS total FROM "StampReward" sr
+      WHERE sr."venueId" = ${venueId} AND sr."customerId" = ${customerId} AND sr.status = 'PENDING' AND NOT (${premioEsComboSql('sr')})`,
+  ])
+  return { premios, total: Number(conteo[0]?.total ?? 0) }
+}
+
+export async function scanWalletPass(venueId: string, qrToken: string, opciones: { aceptaCombos: boolean }): Promise<ScanWalletPassResult> {
   const pass = await prisma.walletPass.findFirst({
     where: { qrToken, venueId, active: true },
     select: { customerId: true },
@@ -125,22 +176,14 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
   // distingue entre ellos ni en la respuesta ni en el mensaje.
   if (!pass) return { found: false }
 
-  const [customer, estado, premios, regla, stampThisSale] = await Promise.all([
+  const [customer, estado, { premios, total }, regla, stampThisSale] = await Promise.all([
     prisma.customer.findFirst({
       where: { id: pass.customerId, venueId },
       // 🔴 Sólo el nombre. Ver la nota de privacidad arriba.
       select: { id: true, firstName: true, lastName: true },
     }),
     getStampCardStatus(venueId, pass.customerId),
-    prisma.stampReward.findMany({
-      where: { venueId, customerId: pass.customerId, status: StampRewardStatus.PENDING },
-      select: { id: true, rewardLabel: true, rewardType: true, rewardValue: true, parts: true },
-      // Del más viejo al más nuevo: la caja ofrece el primero que aplica a la cuenta. El total viaja en `pendingRewardsTotal` (H8).
-      // Ronda 3 · R7: el mismo tope que la tienda (`leerOferta`, beneficios.service.ts). ponytail: tope de 100 por escaneo; pasado 100,
-      // los más nuevos no viajan hasta cobrar los viejos. Para subirlo, paginar con un cursor (createdAt, id) en vez de crecer el take.
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      take: 100,
-    }),
+    premiosParaLaCaja(venueId, pass.customerId, opciones.aceptaCombos),
     // La regla de «qué da sello» no depende del pronóstico (que tiene plazo): la caja la necesita aunque salga `UNCHECKED`.
     // Codex código r1 · H5: es una lectura secundaria: si falla o tarda, el escaneo identifica al cliente igual y `earnRule` no viaja.
     conPlazo(
@@ -177,10 +220,11 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
         rewardValue: p.rewardValue == null ? null : Number(p.rewardValue),
         ...(parts ? { parts } : {}),
         ...(!parts && p.parts != null ? { partsUnreadable: true as const } : {}),
+        ...(opciones.aceptaCombos ? { version: p.createdAt.toISOString() } : {}),
       }
     }),
-    // El conteo que ya lee el avance de la cartilla (`getStampCardStatus`): ninguna consulta de más.
-    pendingRewardsTotal: estado.pendingRewards,
+    // S4: a una caja que no declara combos, sólo los compatibles.
+    pendingRewardsTotal: total ?? estado.pendingRewards,
     ...(regla === undefined ? {} : { earnRule: reglaParaLaCaja(regla) }),
     stampThisSale,
   }

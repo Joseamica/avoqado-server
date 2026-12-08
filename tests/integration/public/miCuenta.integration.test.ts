@@ -210,7 +210,7 @@ describe('«Mi cuenta» se relee después de pagar en caja', () => {
     expect(antes.puntos).toEqual({ saldo: 0, valor: 0 })
 
     const orden = await folio(ana.id, { online: false })
-    await redeemStampReward(venueId, orden.id, premio.id, { staffId })
+    await redeemStampReward(venueId, orden.id, premio.id, { origen: { tipo: 'PANEL' }, staffId })
     const porCobrar = (await prisma.order.findUniqueOrThrow({ where: { id: orden.id } })).remainingBalance
     expect(porCobrar.toFixed(2)).toBe('70.00')
     await payCashOrder(venueId, orden.id, { amount: 7000, tip: 0, staffId, idempotencyKey: cuid() })

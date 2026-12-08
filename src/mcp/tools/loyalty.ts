@@ -1015,6 +1015,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       try {
         const r = await redeemStampReward(venueId, orderId, rewardId, {
           staffId: scope.staffId,
+          origen: { tipo: 'MCP' },
           ...(expectedDiscount !== undefined ? { bajaEsperada: expectedDiscount } : {}),
           ...(resolvedOrderItemId !== undefined ? { renglonEsperado: resolvedOrderItemId } : {}),
           versionEsperada: new Date(expectedUpdatedAt),

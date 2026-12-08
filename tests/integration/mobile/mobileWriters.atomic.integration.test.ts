@@ -339,7 +339,11 @@ const writers = [
     (o: Fixture, v = venueId) => removePromotionFromOrder({ venueId: v, orderId: o.id, orderPromotionId: o.orderPromotionId }),
   ],
   ['redeemPoints', 'plain', (o: Fixture, v = venueId) => redeemPointsToOrder(v, o.id, customerId, 1000, staffId)],
-  ['redeemStamp', 'reward', (o: Fixture, v = venueId) => redeemStampReward(v, o.id, o.rewardIds[0], { staffId })],
+  [
+    'redeemStamp',
+    'reward',
+    (o: Fixture, v = venueId) => redeemStampReward(v, o.id, o.rewardIds[0], { origen: { tipo: 'PANEL' }, staffId }),
+  ],
 ] as const
 type Name = (typeof writers)[number][0]
 const PAID_MESSAGE: Record<Name, string> = {
@@ -1095,7 +1099,7 @@ describe('fresh decisions after waiting', () => {
         })
         await tx.order.update({ where: { id: o.id }, data: { subtotal: 270, total: 270, remainingBalance: 270 } })
       },
-      () => redeemStampReward(venueId, o.id, reward.id, { staffId }),
+      () => redeemStampReward(venueId, o.id, reward.id, { origen: { tipo: 'PANEL' }, staffId }),
     )
     expect(writer.error).toBeUndefined()
     expect(writer.value.discountAmount).toBe(120)
@@ -1110,8 +1114,8 @@ describe('fresh decisions after waiting', () => {
     try {
       await fiscal.entered
       jobs = [
-        resultOf(redeemStampReward(venueId, o.id, r1.id, { staffId })),
-        resultOf(redeemStampReward(venueId, o.id, r2.id, { staffId })),
+        resultOf(redeemStampReward(venueId, o.id, r1.id, { origen: { tipo: 'PANEL' }, staffId })),
+        resultOf(redeemStampReward(venueId, o.id, r2.id, { origen: { tipo: 'PANEL' }, staffId })),
       ]
       await waitingOn('%"Order"%', 2)
     } finally {
@@ -1146,7 +1150,7 @@ describe('fresh decisions after waiting', () => {
         },
       },
     })
-    const one = resultOf(redeemStampReward(venueId, first.id, reward.id, { staffId }))
+    const one = resultOf(redeemStampReward(venueId, first.id, reward.id, { origen: { tipo: 'PANEL' }, staffId }))
     let two: ReturnType<typeof resultOf> | undefined
     try {
       await Promise.race([
@@ -1155,7 +1159,7 @@ describe('fresh decisions after waiting', () => {
           throw new Error('first redemption never burned the reward')
         }),
       ])
-      two = resultOf(redeemStampReward(venueId, second.id, reward.id, { staffId }))
+      two = resultOf(redeemStampReward(venueId, second.id, reward.id, { origen: { tipo: 'PANEL' }, staffId }))
       await waitingOn('%"StampReward"%')
     } finally {
       resume.release()

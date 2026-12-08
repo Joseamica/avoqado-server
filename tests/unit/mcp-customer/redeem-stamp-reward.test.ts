@@ -158,6 +158,7 @@ describe('redeem_stamp_reward', () => {
 
     expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', {
       staffId: 's1',
+      origen: { tipo: 'MCP' },
       bajaEsperada: 45,
       versionEsperada: new Date(VERSION),
     })
@@ -172,6 +173,7 @@ describe('redeem_stamp_reward', () => {
 
     expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', {
       staffId: 's1',
+      origen: { tipo: 'MCP' },
       bajaEsperada: 45,
       renglonEsperado: 'oi-pan',
       versionEsperada: new Date(VERSION),
@@ -265,6 +267,7 @@ describe('redeem_stamp_reward por el catálogo: el monto que se VIO viaja atado 
     expect(mockRedeem).toHaveBeenCalledTimes(1)
     expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', {
       staffId: 's1',
+      origen: { tipo: 'MCP' },
       bajaEsperada: 45,
       renglonEsperado: 'oi-pan',
       versionEsperada: new Date(VERSION),
@@ -303,6 +306,7 @@ describe('redeem_stamp_reward por el catálogo: el monto que se VIO viaja atado 
     await c.call('redeem_stamp_reward', { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
     expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', {
       staffId: 's1',
+      origen: { tipo: 'MCP' },
       bajaEsperada: 40,
       versionEsperada: new Date(VERSION),
     })
