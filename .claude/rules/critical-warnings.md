@@ -184,8 +184,15 @@ READ o SERIALIZABLE, con `FOR SHARE` sobre `VenueSalesSwitch`, la copia del inte
 disparador de `Venue` (nunca la escribas desde el código). Así esas transacciones sólo esperan a quien prende o apaga las ventas,
 no a quien bloquea la sucursal por otra cosa, y reciben 40001 si el interruptor cambió después de su foto: reintentan con
 `withSerializableRetry` o `isRetryableDbError` (no quites ese reintento). En el protocolo con llave (`http-operation.mobile.service.ts`) el 403 se guarda como recibo REJECTED.
-Pruebas de integración que siembran órdenes en una sucursal con las ventas apagadas: siembra con las ventas prendidas y apágalas
-después. `Payment` no tiene disparador a propósito: un cobro externo no se distingue en la base de uno declarado a mano.
+Pruebas de integración que siembran órdenes o cobros en una sucursal con las ventas apagadas: siembra con las ventas prendidas y
+apágalas después. `Payment` tiene su disparador gemelo (`cobroSoloEnSucursalQueVende`, migración 20261208120000) con las mismas
+salidas: otro sistema, devolución y el dinero ya recibido que la transacción declaró.
+🔴 **Apagar sólo pasa en una sucursal SIN ESTRENAR (rumbo A, 8-dic).** `updateVenue` apaga (a mano o al volverla almacén) por
+`apagarVentasSoloSinEstrenar` (`src/services/venueSalesGuard.ts`): fila de la sucursal tomada y, en la misma transacción, una lectura
+`EXISTS` por cada tabla que cuenta como «ya vendió» (órdenes, cobros, caja, turnos, paquetes, tarjetas de regalo, ligas, pagos en
+línea, depósitos de reserva, vales, delivery conectado, cualquier aparato). Si una tabla nueva guarda una venta o un cobro de la
+sucursal sin pasar por `Order`/`Payment`, agrégala a `exigirSucursalSinEstrenar` y a su prueba
+(`tests/integration/payments/apagarSoloSucursalSinEstrenar.integration.test.ts`).
 
 🔴 **Candados de fila en dinero e inventario (hz:46220f3c:D1, lote 1).** La base rechaza por sí sola (CHECK), como respaldo de
 lo que el código ya valida: un `Payment` con importe o propina negativos que no sea `REFUND` ($0 sí vale),

@@ -17,6 +17,8 @@ keywords:
   - ventas apagadas
   - no puedo cobrar
   - no sale cobrar
+  - no me deja apagar las ventas
+  - ya ha vendido
 ---
 
 ## Antes de empezar
@@ -33,7 +35,7 @@ Esto pasa cuando el dueño marcó la sucursal como almacén, o le apagó las ven
 
 - Si trabajas en varias sucursales, revisa en *Más* cuál está elegida: una tienda normal cobra como siempre.
 - Ninguna venta se guarda en el aparato en esa sucursal, ni en efectivo: no hay nada pendiente por subir.
-- Si el dueño quiere apagar las ventas o volverla almacén y el panel no lo deja, es porque la sucursal todavía vende: el panel dice qué falta (cerrar la caja, cobrar o cancelar las cuentas abiertas, que pasen 24 horas sin cobros o que soporte de Avoqado retire la terminal de cobro).
+- Si el dueño quiere apagar las ventas o volverla almacén y el panel no lo deja («Esta sucursal ya ha vendido»), es porque sólo se puede en una sucursal que nunca ha tenido ventas, cobros, caja ni aparatos. Para convertir en almacén una sucursal que ya vendió, escribe a soporte de Avoqado.
 
 ## Sin internet
 

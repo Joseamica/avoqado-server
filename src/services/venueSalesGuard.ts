@@ -1,7 +1,6 @@
 import { Prisma } from '@prisma/client'
 import AppError, { ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
-import { openOrdersWhere } from '@/services/dashboard/openOrders.service'
 
 type VenueReader = Pick<Prisma.TransactionClient, 'venue'>
 
@@ -31,52 +30,43 @@ export const ventasApagadasEn = (nombre: string) =>
   new AppError(`La sucursal "${nombre}" no está habilitada para registrar ventas`, 403, true, 'VENUE_SALES_DISABLED')
 
 /**
- * hz:ddfcd1d0:D5 (rumbo tras r12): «Ventas habilitadas» sólo se apaga en una sucursal QUIETA. Así, al apagarla no queda nada en
- * vuelo (una cuenta por cobrar, un cobro sin red en cola, una terminal cobrando) que después llegue a una sucursal que ya no vende.
- * Prender no pide nada.
+ * hz:ddfcd1d0:D5 (rumbo A, 8-dic): «Ventas habilitadas» sólo se apaga (a mano o al volverla almacén) en una sucursal SIN ESTRENAR, que
+ * nunca tuvo actividad. Así no queda nada (una cuenta, un cobro sin red en cola, una caja, un paquete, una liga, una terminal) que después
+ * llegue a una sucursal que ya no vende. Convertir una tienda que ya vendió lo hace soporte. Prender no pide nada.
  */
-// ponytail: 24 h fijas cubren la cola sin red de un día de trabajo; si un negocio necesita apagar antes, se vuelve parámetro.
-export const HORAS_SIN_COBROS_PARA_APAGAR = 24
-export const VENUE_STILL_SELLING = 'VENUE_STILL_SELLING'
+export const VENUE_ALREADY_SOLD = 'VENUE_ALREADY_SOLD'
+export const MENSAJE_YA_VENDIO = 'Esta sucursal ya ha vendido. Para convertirla en almacén, escribe a soporte de Avoqado.'
 
-type LectorDeLaSucursal = Pick<Prisma.TransactionClient, 'shift' | 'cashDrawerSession' | 'order' | 'payment' | 'terminal'>
+type ActividadDeLaSucursal = Record<string, boolean>
 
-const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
-
-/** 409 con lo que le falta a la sucursal para quedar quieta (sólo eso), o nada si ya lo está. Cuenta sólo lo de Avoqado. */
-export async function exigirSucursalQuieta(client: LectorDeLaSucursal, venueId: string, ahora = new Date()): Promise<void> {
-  const desde = new Date(ahora.getTime() - HORAS_SIN_COBROS_PARA_APAGAR * 3_600_000)
-  const turnos = await client.shift.count({ where: { venueId, originSystem: 'AVOQADO', status: { not: 'CLOSED' } } })
-  const cajones = await client.cashDrawerSession.count({ where: { venueId, status: 'OPEN' } })
-  const cuentasAbiertas = await client.order.count({ where: { ...openOrdersWhere([venueId]), originSystem: 'AVOQADO' } })
-  const cobrosRecientes = await client.payment.count({
-    where: { venueId, originSystem: 'AVOQADO', createdAt: { gte: desde }, OR: [{ type: null }, { type: { not: 'REFUND' } }] },
-  })
-  // INACTIVE y MAINTENANCE también cobran (el inicio de sesión sólo frena RETIRED y el latido regresa INACTIVE a ACTIVE).
-  const terminalesSinRetirar = await client.terminal.count({
-    where: { venueId, type: { in: ['TPV_ANDROID', 'TPV_IOS'] }, status: { not: 'RETIRED' } },
-  })
-
-  const falta: string[] = []
-  if (turnos + cajones > 0) falta.push('cerrar la caja')
-  if (cuentasAbiertas > 0) falta.push(`cobrar o cancelar ${plural(cuentasAbiertas, 'cuenta abierta', 'cuentas abiertas')}`)
-  if (cobrosRecientes > 0) falta.push(`tuvo cobros en las últimas ${HORAS_SIN_COBROS_PARA_APAGAR} horas`)
-  if (terminalesSinRetirar > 0)
-    falta.push(
-      `tiene ${plural(terminalesSinRetirar, 'terminal de cobro sin retirar', 'terminales de cobro sin retirar')} ` +
-        `(pide a soporte de Avoqado que ${terminalesSinRetirar === 1 ? 'la' : 'las'} retire)`,
-    )
-  if (falta.length === 0) return
-  throw new ConflictError(
-    `No se pueden apagar las ventas: esta sucursal sigue vendiendo. Falta: ${falta.join(' · ')}.`,
-    VENUE_STILL_SELLING,
-    {
-      cajaAbierta: turnos + cajones > 0,
-      cuentasAbiertas,
-      cobrosRecientes,
-      terminalesSinRetirar,
-    },
-  )
+/**
+ * 409 si la sucursal tuvo cualquier actividad (una lectura EXISTS por tabla, en una sola consulta), o nada si está sin estrenar. Cuenta todo
+ * sistema y todo estado: una venta cancelada, una impresora retirada o un depósito de reserva ya devuelto también son haber vendido.
+ */
+export async function exigirSucursalSinEstrenar(client: Pick<Prisma.TransactionClient, '$queryRaw'>, venueId: string): Promise<void> {
+  const filas = await client.$queryRaw<ActividadDeLaSucursal[]>`
+    SELECT
+      EXISTS (SELECT 1 FROM "Order" WHERE "venueId" = ${venueId}) AS "Order",
+      EXISTS (SELECT 1 FROM "Payment" WHERE "venueId" = ${venueId}) AS "Payment",
+      EXISTS (SELECT 1 FROM "Shift" WHERE "venueId" = ${venueId}) AS "Shift",
+      EXISTS (SELECT 1 FROM "CashDrawerSession" WHERE "venueId" = ${venueId}) AS "CashDrawerSession",
+      EXISTS (SELECT 1 FROM "CreditPackPurchase" WHERE "venueId" = ${venueId}) AS "CreditPackPurchase",
+      EXISTS (SELECT 1 FROM "Terminal" WHERE "venueId" = ${venueId}) AS "Terminal",
+      EXISTS (SELECT 1 FROM "GiftCard" WHERE "venueId" = ${venueId}) AS "GiftCard",
+      EXISTS (SELECT 1 FROM "PaymentLink" WHERE "venueId" = ${venueId}) AS "PaymentLink",
+      EXISTS (
+        SELECT 1 FROM "CheckoutSession" cs JOIN "EcommerceMerchant" em ON em.id = cs."ecommerceMerchantId" WHERE em."venueId" = ${venueId}
+      ) AS "CheckoutSession",
+      EXISTS (SELECT 1 FROM "OnlineOrderCharge" WHERE "venueId" = ${venueId}) AS "OnlineOrderCharge",
+      EXISTS (SELECT 1 FROM "ReservationCheckout" WHERE "venueId" = ${venueId}) AS "ReservationCheckout",
+      EXISTS (SELECT 1 FROM "Reservation" WHERE "venueId" = ${venueId} AND "depositStatus" IS NOT NULL) AS "Reservation",
+      EXISTS (SELECT 1 FROM "AreaTicket" WHERE "venueId" = ${venueId}) AS "AreaTicket",
+      EXISTS (SELECT 1 FROM "TerminalPaymentRequest" WHERE "venueId" = ${venueId}) AS "TerminalPaymentRequest",
+      EXISTS (SELECT 1 FROM "DeliveryChannelLink" WHERE "venueId" = ${venueId}) AS "DeliveryChannelLink"`
+  const fila = filas[0] ?? {}
+  const actividad = Object.keys(fila).filter(tabla => fila[tabla])
+  if (actividad.length === 0) return
+  throw new ConflictError(MENSAJE_YA_VENDIO, VENUE_ALREADY_SOLD, { actividad })
 }
 
 /** Las ventas y el papel de la sucursal tal como están, leídos con su fila tomada. */
@@ -86,10 +76,10 @@ export type VentasDeLaSucursal = { salesEnabled: boolean; operationalRole: strin
  * El único camino que cambia las ventas o el papel de una sucursal. En UNA transacción: bloquea la fila de la sucursal (el mismo orden de
  * candados que un UPDATE) y le da a `escribir` las ventas y el papel releídos con ella tomada, para que decida con lo vigente (Codex r13
  * #4: prender ventas y «→ CEDIS» a la vez dejaban un CEDIS vendiendo). Si el guardado las pasa de prendidas a apagadas (su disparador
- * toma el candado exclusivo y espera a las ventas en curso), revisa con lo ya confirmado que la sucursal esté quieta; si no, el 409 deshace
- * todo, también los otros campos del mismo guardado.
+ * toma el candado exclusivo y espera a las ventas y cobros en curso), revisa con lo ya confirmado que la sucursal esté sin estrenar; si no,
+ * el 409 deshace todo, también los otros campos del mismo guardado.
  */
-export async function apagarVentasSoloSiQuieta<T>(
+export async function apagarVentasSoloSinEstrenar<T>(
   venueId: string,
   escribir: (tx: Prisma.TransactionClient, antes: VentasDeLaSucursal) => Promise<T>,
 ): Promise<T> {
@@ -100,7 +90,7 @@ export async function apagarVentasSoloSiQuieta<T>(
       if (!antes) throw new AppError('Sucursal no encontrada', 404)
       const resultado = await escribir(tx, antes)
       const [despues] = await tx.$queryRaw<{ salesEnabled: boolean }[]>`SELECT "salesEnabled" FROM "Venue" WHERE id = ${venueId}`
-      if (antes.salesEnabled !== false && despues?.salesEnabled === false) await exigirSucursalQuieta(tx, venueId)
+      if (antes.salesEnabled !== false && despues?.salesEnabled === false) await exigirSucursalSinEstrenar(tx, venueId)
       return resultado
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 15_000 },

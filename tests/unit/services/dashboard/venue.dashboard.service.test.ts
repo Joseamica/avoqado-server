@@ -26,11 +26,11 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
   },
 }))
 
-// La sucursal quieta (rumbo tras r12) se prueba contra Postgres en `apagarSoloSucursalQuieta.integration.test.ts`; aquí, que se use.
+// La sucursal sin estrenar (rumbo A) se prueba contra Postgres en `apagarSoloSucursalSinEstrenar.integration.test.ts`; aquí, que se use.
 jest.mock('../../../../src/services/venueSalesGuard', () => ({
   ...jest.requireActual('../../../../src/services/venueSalesGuard'),
-  exigirSucursalQuieta: jest.fn().mockResolvedValue(undefined),
-  apagarVentasSoloSiQuieta: jest.fn((_venueId: string, escribir: (tx: unknown, antes: unknown) => Promise<unknown>) =>
+  exigirSucursalSinEstrenar: jest.fn().mockResolvedValue(undefined),
+  apagarVentasSoloSinEstrenar: jest.fn((_venueId: string, escribir: (tx: unknown, antes: unknown) => Promise<unknown>) =>
     escribir(jest.requireMock('../../../../src/utils/prismaClient').default, { salesEnabled: true, operationalRole: 'STORE' }),
   ),
 }))
@@ -42,7 +42,7 @@ jest.mock('../../../../src/services/storage.service', () => ({
 }))
 
 import prisma from '../../../../src/utils/prismaClient'
-import { apagarVentasSoloSiQuieta, exigirSucursalQuieta } from '../../../../src/services/venueSalesGuard'
+import { apagarVentasSoloSinEstrenar, exigirSucursalSinEstrenar, VENUE_ALREADY_SOLD } from '../../../../src/services/venueSalesGuard'
 import { deleteFileFromStorage } from '../../../../src/services/storage.service'
 import { ConflictError } from '../../../../src/errors/AppError'
 
@@ -82,26 +82,26 @@ describe('Venue Dashboard Service', () => {
       expect(mockPrismaVenueUpdate).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ salesEnabled: false, operationalRole: 'CEDIS', type: 'OTHER' }) }),
       )
-      // Los dos apagan: pasan por la sucursal quieta (aviso rápido y la revisión dentro de la transacción).
-      expect(exigirSucursalQuieta).toHaveBeenCalledTimes(2)
-      expect(apagarVentasSoloSiQuieta).toHaveBeenCalledTimes(2)
+      // Los dos apagan: pasan por la revisión de sucursal sin estrenar, dentro de la transacción (ya no hay aviso rápido afuera).
+      expect(apagarVentasSoloSinEstrenar).toHaveBeenCalledTimes(2)
+      expect(exigirSucursalSinEstrenar).not.toHaveBeenCalled()
     })
 
-    it('hz:ddfcd1d0:D5 (rumbo tras r12 y r13 #4): prender no pide sucursal quieta y otro campo ni toma la fila de la sucursal', async () => {
+    it('hz:ddfcd1d0:D5 (rumbo A y r13 #4): prender no pide sucursal sin estrenar y otro campo ni toma la fila de la sucursal', async () => {
       mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'STORE', salesEnabled: false })
       mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, salesEnabled: true })
       await updateVenue(orgId, venueId, { salesEnabled: true })
-      expect(apagarVentasSoloSiQuieta).toHaveBeenCalledTimes(1) // relee el papel con la fila tomada (r13 #4)
+      expect(apagarVentasSoloSinEstrenar).toHaveBeenCalledTimes(1) // relee el papel con la fila tomada (r13 #4)
       await updateVenue(orgId, venueId, { name: 'Otro' })
-      expect(apagarVentasSoloSiQuieta).toHaveBeenCalledTimes(1)
-      expect(exigirSucursalQuieta).not.toHaveBeenCalled()
+      expect(apagarVentasSoloSinEstrenar).toHaveBeenCalledTimes(1)
+      expect(exigirSucursalSinEstrenar).not.toHaveBeenCalled()
       expect(mockPrismaVenueUpdate).toHaveBeenCalledTimes(2)
     })
 
     it('hz:ddfcd1d0:D5 (Codex r13 #5): un 409 al apagar no borra el logo viejo; un guardado confirmado sí', async () => {
       const logoViejo = 'https://firebasestorage.googleapis.com/v0/b/x/o/dev%2Fvenues%2Fmi-negocio%2Flogos%2Fviejo.png'
       mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, slug: 'mi-negocio', logo: logoViejo, operationalRole: 'STORE' })
-      ;(apagarVentasSoloSiQuieta as jest.Mock).mockRejectedValueOnce(new ConflictError('sigue vendiendo', 'VENUE_STILL_SELLING'))
+      ;(apagarVentasSoloSinEstrenar as jest.Mock).mockRejectedValueOnce(new ConflictError('ya ha vendido', VENUE_ALREADY_SOLD))
       await expect(updateVenue(orgId, venueId, { logo: 'https://otro/nuevo.png', salesEnabled: false })).rejects.toMatchObject({
         statusCode: 409,
       })

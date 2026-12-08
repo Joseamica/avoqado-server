@@ -185,7 +185,7 @@ export async function sellPackInPerson(
   // hz:ddfcd1d0:D5: un almacén (o una sucursal con las ventas apagadas) no vende paquetes. Va después de la llave: el reintento de
   // una venta YA registrada contesta la misma compra en vez de un 403. Sin excepción para `cobradoEnOrden` (Codex r12 #1): el POS no
   // manda la orden que la respalda, así que el SERVIDOR no puede comprobar el cobro. La entrega en cola de un paquete ya cobrado no
-  // llega aquí con las ventas apagadas: sólo se apaga una sucursal sin cobros en 24 h (`exigirSucursalQuieta`).
+  // llega aquí con las ventas apagadas: sólo se apaga una sucursal sin estrenar (`exigirSucursalSinEstrenar`).
   await assertVenueSalesEnabled(venueId)
 
   const pack = await prisma.creditPack.findUnique({

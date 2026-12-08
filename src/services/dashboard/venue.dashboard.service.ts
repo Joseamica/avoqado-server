@@ -43,7 +43,7 @@ import {
 } from '@prisma/client'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { isValidIANATimezone } from '../../utils/sanitizeTimezone'
-import { apagarVentasSoloSiQuieta, exigirSucursalQuieta } from '../venueSalesGuard'
+import { apagarVentasSoloSinEstrenar } from '../venueSalesGuard'
 import { PAID_PLAN_TIER_CODES } from '../access/basePlan.service'
 import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
@@ -293,9 +293,6 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
     safeUpdateData.type = VenueType.OTHER
     safeUpdateData.salesEnabled = false
   }
-  // hz:ddfcd1d0:D5 (rumbo tras r12): apagar sólo una sucursal quieta. Esta revisión es un aviso rápido; la que manda va dentro de la
-  // transacción del UPDATE (`apagarVentasSoloSiQuieta`).
-  if (safeUpdateData.salesEnabled === false && existingVenue.salesEnabled !== false) await exigirSucursalQuieta(prisma, venueId)
 
   // Prepare the update data
   const venueUpdateData: any = {
@@ -368,10 +365,11 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
       },
     })
   // hz:ddfcd1d0:D5 (Codex r13 #4): todo guardado que toque las ventas o el papel decide con lo releído con la fila tomada; si el papel
-  // vigente es CEDIS, las ventas quedan apagadas aunque este guardado sólo quisiera prenderlas.
+  // vigente es CEDIS, las ventas quedan apagadas aunque este guardado sólo quisiera prenderlas. Apagarlas (rumbo A) sólo pasa en una
+  // sucursal sin estrenar: si ya vendió, el 409 deshace todo el guardado.
   const updatedVenue =
     venueUpdateData.salesEnabled !== undefined || venueUpdateData.operationalRole !== undefined
-      ? await apagarVentasSoloSiQuieta(venueId, (tx, antes) => {
+      ? await apagarVentasSoloSinEstrenar(venueId, (tx, antes) => {
           if ((venueUpdateData.operationalRole ?? antes.operationalRole) === VenueOperationalRole.CEDIS) {
             venueUpdateData.type = VenueType.OTHER
             venueUpdateData.salesEnabled = false
