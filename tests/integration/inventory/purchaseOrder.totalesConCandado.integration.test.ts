@@ -1,3 +1,9 @@
+import cors from 'cors'
+import express, { type ErrorRequestHandler } from 'express'
+import request from 'supertest'
+import { getCorsConfig } from '@/config/corsOptions'
+import inventoryRouter from '@/routes/dashboard/inventory.routes'
+import type AppError from '@/errors/AppError'
 import { randomUUID } from 'node:crypto'
 import prisma from '@/utils/prismaClient'
 import { sendPurchaseOrderEmail } from '@/services/resend.service'
@@ -20,6 +26,15 @@ import { Prisma } from '@prisma/client'
 // El arnés de integración apaga la bitácora (logAction); esta prueba la lee, así que usa la real.
 jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
 jest.mock('@/services/resend.service', () => ({ sendPurchaseOrderEmail: jest.fn(async () => true) }))
+
+jest.mock('@/middlewares/checkPermission.middleware', () => ({
+  ...jest.requireActual('@/middlewares/checkPermission.middleware'),
+  checkPermission: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+}))
+jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
+  ...jest.requireActual('@/middlewares/checkFeatureAccess.middleware'),
+  checkFeatureAccess: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+}))
 
 // D51 (hz:77bc0e80:D51, Codex r3 de D43 #1 y #3): editar renglones y «Editar tarifas» calculan los totales con lo que hay en la orden
 // BAJO SU CANDADO, siempre desde los renglones; y quien guarda una orden que cambió desde que la abrió recibe un 409.
@@ -130,6 +145,7 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
       await updatePurchaseOrder(n.venueId, purchaseOrderId, {
         notes: 'Nota nueva',
         items: before.items.map(item => ({
+          id: item.id,
           rawMaterialId: item.rawMaterialId!,
           unit: item.unit,
           quantityOrdered: item.quantityOrdered.toNumber(),
@@ -168,6 +184,131 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
       n.staffId,
       'dashboard',
     )
+
+  const contractHeader = 'X-Purchase-Order-Contract'
+  const updateRequired = 'Hay una versión nueva del panel. Recarga la página para guardar.'
+
+  function comprasDelPanel(n: Negocio) {
+    const app = express()
+    app.use(cors(getCorsConfig('development')), express.json())
+    app.use(
+      '/venues/:venueId/inventory',
+      (req, _res, next) => {
+        req.authContext = { userId: n.staffId, venueId: n.venueId, orgId: '', role: 'OWNER' }
+        next()
+      },
+      inventoryRouter,
+    )
+    const errorHandler: ErrorRequestHandler = (err: AppError, _req, res, _next) => {
+      res.status(err.statusCode ?? 500).json({ message: err.message, code: err.code })
+    }
+    app.use(errorHandler)
+    return { http: request(app), path: `/venues/${n.venueId}/inventory/purchase-orders` }
+  }
+
+  it('b13: el preflight del panel permite la marca de contrato de compras', async () => {
+    const n = await negocio()
+    const { http, path } = comprasDelPanel(n)
+    const res = await http
+      .options(path)
+      .set('Origin', 'http://localhost:5173')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', contractHeader.toLowerCase())
+    expect(res.status).toBe(200)
+    expect(res.get('Access-Control-Allow-Headers')?.toLowerCase().split(',')).toContain(contractHeader.toLowerCase())
+  })
+
+  it('b13: rechaza ambos pasos de escritura del panel viejo sin folio, operación, bitácora ni correo', async () => {
+    const n = await negocio()
+    const { http, path } = comprasDelPanel(n)
+    const email = 'proveedor-b13@compras-prueba.com'
+    await prisma.supplier.update({ where: { id: n.supplierId }, data: { email } })
+    const nCorreos = () => jest.mocked(sendPurchaseOrderEmail).mock.calls.filter(([mail]) => mail.supplierEmail === email).length
+    const where = { venueId: n.venueId }
+    const payload = datosConLlave(n)
+    const altaVieja = await http.post(path).send(payload)
+    expect(altaVieja).toMatchObject({ status: 409, body: { code: 'CLIENT_UPDATE_REQUIRED', message: updateRequired } })
+    const enIngles = await http.post(path).set(contractHeader, '1').set('Accept-Language', 'en-US,en;q=0.9').send(payload)
+    expect(enIngles).toMatchObject({
+      status: 409,
+      body: { code: 'CLIENT_UPDATE_REQUIRED', message: 'A new version of the dashboard is available. Reload the page to save.' },
+    })
+    expect(await prisma.purchaseOrder.count({ where })).toBe(0)
+    expect(await prisma.purchaseOrderOperation.count({ where })).toBe(0)
+    expect(await prisma.activityLog.count({ where })).toBe(0)
+    expect(nCorreos()).toBe(0)
+
+    const creada = await http.post(path).set(contractHeader, '2').send(payload)
+    expect(creada.status).toBe(201)
+    const { id, orderNumber } = creada.body.data
+    expect(orderNumber).toMatch(/-001$/)
+    const detalle = `${path}/${id}`
+    const antes = await leer(id)
+    const editOperationId = randomUUID()
+    const edicion = { status: 'CONFIRMED', items: renglones(n, 200), notes: 'Edición', operationId: editOperationId }
+    for (const body of [
+      edicion,
+      { items: edicion.items },
+      { notes: 'Sólo una nota' },
+      { expectedDeliveryDate: new Date().toISOString() },
+    ]) {
+      const res = await http.put(detalle).send(body)
+      expect(res).toMatchObject({ status: 409, body: { code: 'CLIENT_UPDATE_REQUIRED', message: updateRequired } })
+    }
+    expect(await leer(id)).toEqual(antes)
+    expect(await prisma.purchaseOrderOperation.count({ where })).toBe(1)
+    expect(await prisma.activityLog.count({ where: { ...where, action: 'PURCHASE_ORDER_UPDATED' } })).toBe(0)
+
+    expect(await http.patch(`${detalle}/fees`).send({ taxRate: 0.16 })).toMatchObject({ status: 200 })
+    expect(await http.put(detalle).send({ status: 'CONFIRMED' })).toMatchObject({ status: 200, body: { data: { status: 'CONFIRMED' } } })
+    expect(await http.get(detalle)).toMatchObject({ status: 200, body: { data: { id } } })
+    expect(await http.put(detalle).set(contractHeader, '2').send(edicion)).toMatchObject({
+      status: 200,
+      body: { data: { notes: 'Edición', total: '232' } },
+    })
+    expect(await prisma.purchaseOrder.count({ where })).toBe(1)
+    expect(await prisma.purchaseOrderOperation.count({ where })).toBe(2)
+    for (let i = 0; i < 100 && nCorreos() === 0; i++) await esperar(10)
+    expect(nCorreos()).toBe(1)
+
+    await prisma.supplier.update({ where: { id: n.supplierId }, data: { active: false } })
+    const replay = await http.post(path).set(contractHeader, '2').send(payload)
+    expect(replay).toMatchObject({ status: 201, body: { data: { id, orderNumber } } })
+    expect(await prisma.purchaseOrder.count({ where })).toBe(1)
+    expect(nCorreos()).toBe(1)
+  })
+
+  it('b13: una confirmación del panel nuevo compara duplicados aun cuando no envía llave de guardado', async () => {
+    const n = await negocio()
+    const { http, path } = comprasDelPanel(n)
+    const payload = { ...datosConLlave(n), operationId: undefined }
+    const anterior = await confirmar(n)
+    const draft = await http.post(path).set(contractHeader, '2').send(payload)
+    expect(draft).toMatchObject({ status: 201, body: { data: { status: 'DRAFT' } } })
+    const duplicate = await http
+      .post(path)
+      .set(contractHeader, '2')
+      .send({ ...payload, status: 'CONFIRMED' })
+    expect(duplicate).toMatchObject({ status: 409, body: { code: 'PURCHASE_ORDER_DUPLICATE' } })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId, status: 'CONFIRMED' } })).toBe(1)
+    expect((await leer(anterior.id)).orderNumber).toMatch(/-001$/)
+  })
+
+  it('b13: un renglón sin id toma la equivalencia vigente aunque coincida con el que reemplaza', async () => {
+    const n = await negocio()
+    const presentation = await prisma.rawMaterialPresentation.create({
+      data: { venueId: n.venueId, rawMaterialId: n.rawMaterialId, name: 'Caja', factorToBase: 12 },
+    })
+    const caja = { ...renglones(n, 100)[0], presentationName: 'Caja' }
+    const original = await confirmar(n, { items: [caja], status: 'DRAFT' })
+    await prisma.rawMaterialPresentation.update({ where: { id: presentation.id }, data: { factorToBase: 24 } })
+    const { http, path } = comprasDelPanel(n)
+    const res = await http
+      .put(`${path}/${original.id}`)
+      .set(contractHeader, '2')
+      .send({ items: [caja] })
+    expect(res).toMatchObject({ status: 200, body: { data: { items: [{ presentationFactor: '24' }] } } })
+  })
 
   it('r6-1: una segunda confirmación igual con otra llave devuelve 409 y el folio original', async () => {
     const n = await negocio()
@@ -300,130 +441,6 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     )
     expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(2)
   })
-
-  it.each([false, true])('r9-2: el borrador con llave=%s se crea y confirma en dos pasos aunque haya otra compra igual', async withKey => {
-    const n = await negocio()
-    const original = await confirmar(n)
-    const draft = await confirmar(n, { operationId: withKey ? randomUUID() : undefined, status: undefined })
-    expect(draft).toMatchObject({ status: 'DRAFT' })
-    expect(draft.id).not.toBe(original.id)
-    await expect(updatePurchaseOrder(n.venueId, draft.id, { status: 'CONFIRMED' }, n.staffId)).resolves.toMatchObject({
-      id: draft.id,
-      status: 'CONFIRMED',
-    })
-  })
-
-  it.each([false, true])('r10-1: una orden del panel antiguo con llave=%s aparece al recapturarla', async withKey => {
-    const n = await negocio()
-    const draft = await confirmar(n, { operationId: withKey ? randomUUID() : undefined, status: undefined })
-    await updatePurchaseOrder(n.venueId, draft.id, { status: 'CONFIRMED' }, n.staffId)
-    await expect(confirmar(n)).rejects.toMatchObject({
-      code: 'PURCHASE_ORDER_DUPLICATE',
-      details: { id: draft.id, orderNumber: draft.orderNumber },
-    })
-    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
-  })
-
-  it('r11-2: el panel nuevo espera el alta del panel anterior y muestra el único folio', async () => {
-    const n = await negocio()
-    const email = 'proveedor@compras-prueba.com'
-    await prisma.supplier.update({ where: { id: n.supplierId }, data: { email } })
-
-    // Retén la generación del folio y confirma en PostgreSQL que las dos altas se solapan.
-    const folioKey = `purchase-order-number:${n.venueId}`
-    const supplierKey = `purchase-order-confirm:${n.venueId}:${n.supplierId}`
-    let soltar!: () => void
-    let avisar!: () => void
-    const liberado = new Promise<void>(resolve => (soltar = resolve))
-    const bloqueado = new Promise<void>(resolve => (avisar = resolve))
-    const portero = prisma.$transaction(
-      async tx => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${folioKey}, 0))`
-        avisar()
-        await liberado
-      },
-      { timeout: 15_000 },
-    )
-    const esperarAltas = async (esperadas: number) => {
-      const hasta = Date.now() + 5_000
-      while (Date.now() < hasta) {
-        const [{ total }] = await prisma.$queryRaw<{ total: number }[]>`
-          SELECT count(*)::int AS total FROM pg_locks
-          WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-            AND NOT granted AND objsubid = 1
-            AND ((classid::bigint << 32) | objid::bigint) IN (hashtextextended(${folioKey}, 0), hashtextextended(${supplierKey}, 0))
-        `
-        if (total === esperadas) return
-        await esperar(10)
-      }
-      throw new Error(`PostgreSQL no mostró ${esperadas} altas de orden en espera`)
-    }
-    const altas: ReturnType<typeof confirmar>[] = []
-    try {
-      await Promise.race([bloqueado, portero])
-      const antigua = confirmar(n, { operationId: undefined, status: undefined }).then(orden =>
-        updatePurchaseOrder(n.venueId, orden.id, { status: 'CONFIRMED' }, n.staffId),
-      )
-      altas.push(antigua)
-      void antigua.catch(() => {})
-      await esperarAltas(1)
-      const nueva = confirmar(n)
-      altas.push(nueva)
-      void nueva.catch(() => {})
-      await esperarAltas(2)
-    } finally {
-      soltar()
-      await portero
-      await Promise.allSettled(altas)
-    }
-
-    const [anterior, nueva] = await Promise.allSettled(altas)
-    expect(anterior).toMatchObject({ status: 'fulfilled', value: { status: 'CONFIRMED' } })
-    const orden = await altas[0]
-    const correos = () =>
-      jest.mocked(sendPurchaseOrderEmail).mock.calls.flatMap(([data]) => (data.supplierEmail === email ? [data.orderNumber] : []))
-    for (let i = 0; i < 100 && correos().length === 0; i++) await esperar(10)
-    const guardadas = await prisma.purchaseOrder.findMany({ where: { venueId: n.venueId }, take: 2, select: { orderNumber: true } })
-    expect({ guardadas: guardadas.map(row => row.orderNumber), correos: correos(), nueva }).toEqual({
-      guardadas: [orden.orderNumber],
-      correos: [orden.orderNumber],
-      nueva: expect.objectContaining({
-        status: 'rejected',
-        reason: expect.objectContaining({
-          code: 'PURCHASE_ORDER_DUPLICATE',
-          details: expect.objectContaining({ id: orden.id, orderNumber: orden.orderNumber }),
-        }),
-      }),
-    })
-  })
-
-  it.each(['actualizada', 'retirada', 'retirada con cambio de precio'])(
-    'r11-1: editar desde el panel anterior conserva la caja histórica %s',
-    async catalogo => {
-      const n = await negocio()
-      await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { unit: 'PIECE', unitType: 'COUNT' } })
-      const presentacion = await prisma.rawMaterialPresentation.create({
-        data: { venueId: n.venueId, rawMaterialId: n.rawMaterialId, name: 'Caja', factorToBase: 12 },
-      })
-      const caja = { ...renglones(n, 100)[0], unit: 'PIECE' as const, presentationName: 'Caja', quantityOrdered: 2 }
-      const original = await confirmar(n, { items: [caja], status: 'DRAFT' })
-      if (catalogo === 'actualizada') {
-        await prisma.rawMaterialPresentation.update({ where: { id: presentacion.id }, data: { factorToBase: 24 } })
-      } else {
-        await prisma.rawMaterialPresentation.delete({ where: { id: presentacion.id } })
-      }
-      const body = UpdatePurchaseOrderSchema.parse({
-        params: { venueId: n.venueId, purchaseOrderId: original.id },
-        body: { notes: 'Nota nueva', items: [{ ...caja, unitPrice: catalogo === 'retirada con cambio de precio' ? 110 : 100 }] },
-      }).body
-      await updatePurchaseOrder(n.venueId, original.id, body)
-      expect((await leer(original.id)).notes).toBe('Nota nueva')
-      await updatePurchaseOrder(n.venueId, original.id, { status: 'CONFIRMED' })
-      await receiveAllItems(n.venueId, original.id, {}, n.staffId)
-      const stock = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: n.rawMaterialId } })
-      expect(stock.currentStock.toNumber()).toBe(24)
-    },
-  )
 
   it('r9-4: editar precio y cantidad conserva la caja histórica; duplicar o elegir otra presentación usa el catálogo vigente', async () => {
     const n = await negocio()

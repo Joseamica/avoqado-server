@@ -34,6 +34,9 @@ keywords:
   - se duplicó mi pedido
   - orden de compra duplicada
   - guardando la orden
+  - guardando proveedor
+  - hay una versión nueva del panel
+  - recarga la página para guardar
   - crear orden está apagado mientras guardo el proveedor
   - escríbelo sin comas
 ---
@@ -71,12 +74,17 @@ captura ya se guardó con otros datos. Ábrela de nuevo.**, abre la orden de nue
 Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado. **Guardar como Borrador** la deja en **Borrador**. Si ves
 **Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.**, aún puedes guardar el borrador.
 
-Mientras ves **Guardando la orden…**, espera para cambiar de proveedor o tocar **Guardar Proveedor**. Si eliges otro proveedor mientras se
-guarda el nuevo, se conserva tu elección. Si ves **Proveedor aún no disponible**, espera a que aparezca su nombre o elige otro proveedor de
-la lista. **Crear Orden** se habilita cuando el proveedor elegido aparece por su nombre.
+Si ves **Hay una versión nueva del panel. Recarga la página para guardar.**, el panel rechazó ese guardado. Copia los datos que quieras
+volver a capturar y recarga la página. Abre **Crear Orden** o vuelve a abrir **Editar** para guardar desde la versión nueva.
 
-Si ves **No pudimos confirmar el guardado** y la captura sigue abierta, toca **Reintentar**. El panel repite el mismo envío. Si ya cerraste
-la captura, **Inventario > Pedidos** se actualiza. Busca ahí el folio en la misma sucursal antes de volver a capturar la compra.
+Para dar de alta a un proveedor desde **Crear Orden**, busca su nombre y toca **Crear «nombre»**. Se abre la ventana **Detalles del Nuevo
+Proveedor** sobre la orden. Toca **Guardar Proveedor**. Mientras ves **Guardando proveedor…**, los campos y la orden quedan bloqueados.
+Al terminar, la ventana se cierra y aparece el nombre del proveedor elegido. Si hay un error, la ventana muestra el motivo y conserva lo que
+escribiste. Mientras la orden dice **Guardando la orden…**, espera a que termine para cambiar datos.
+
+Si ves **No pudimos confirmar el guardado** y la captura sigue abierta, toca **Reintentar**. El panel repite el mismo envío aunque el
+proveedor ya no aparezca en la lista. Si cerraste la captura, busca el folio en **Inventario > Pedidos** de la misma sucursal antes de
+volver a capturar la compra.
 
 Al tocar **Crear Orden**, puedes ver **Hace … min se creó OC-… con los mismos artículos de este proveedor. ¿Es la misma compra?**. El panel
 encontró una orden de esa sucursal en los últimos 30 minutos con el mismo proveedor y los mismos artículos, cantidades, unidades,
@@ -86,8 +94,8 @@ anterior desaparece. **Guardar como Borrador** se puede usar sin ese aviso.
 
 Si compraste en kilos un insumo que almacenas en gramos, **Editar** y **Duplicar** muestran kilos en la cantidad. Al cambiar el artículo, la
 cantidad usa la unidad del artículo nuevo. Si la orden ya tenía dos cajas de 12, **Editar** conserva 12 por caja al corregir cantidad o
-precio. Si cambias de artículo o de presentación, o quitas el renglón y agregas otro, se usa la equivalencia vigente. Al **Duplicar**, la
-compra nueva usa la equivalencia vigente de cada presentación.
+precio. Si vuelves a elegir el artículo o la presentación, aunque sea la misma «Caja», o quitas el renglón y agregas otro, se usa la
+equivalencia vigente. Al **Duplicar**, la compra nueva usa la equivalencia vigente de cada presentación.
 
 Si dice **La orden que guardaste se eliminó después. Revisa la lista.**, vuelve a **Pedidos** y revisa las órdenes que quedan. Si el
 servidor rechazó la captura, el mensaje indica qué corregir. Si ves **No se encontraron estos insumos en la sucursal**, revisa que los
