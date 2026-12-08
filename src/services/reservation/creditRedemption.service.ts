@@ -200,6 +200,12 @@ export async function redeemCreditsForReservation(
     expectedProductIds?: string[]
     /** Sólo elige los textos. Default `CITA`. */
     contexto?: ContextoDeCanje
+    /**
+     * hz:ea4f509b:D11: el recanje de un CAMBIO de clase (lo que ya se canjeó cuando el paquete era vigente). Un paquete normal
+     * vencido después de reservar no lo frena: la clase ya estaba pagada. Un Ilimitado sigue con sus reglas (su vigencia es un
+     * periodo) y una compra reembolsada o de otra clienta se rechaza igual.
+     */
+    recanjeDeUnCambio?: boolean
   },
 ): Promise<{ creditsUsed: number; redeemed: boolean; balances: SaldoDespuesDelCanje[] }> {
   if (args.balanceIds.length === 0) {
@@ -255,7 +261,7 @@ export async function redeemCreditsForReservation(
       if (purchase.status !== CreditPurchaseStatus.ACTIVE) {
         throw new BadRequestError('Los creditos ya no estan activos')
       }
-      if (purchase.expiresAt && purchase.expiresAt < new Date()) {
+      if (purchase.expiresAt && purchase.expiresAt < new Date() && !(args.recanjeDeUnCambio && !balance.unlimited)) {
         throw new BadRequestError('Los creditos han expirado')
       }
     }

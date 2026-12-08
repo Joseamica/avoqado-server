@@ -694,9 +694,31 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(await saldo(balanceId)).toBe(4)
     })
 
-    it('🔴 el paquete ya no sirve (vencido después de reservar): la devolución y el canje se deshacen juntos, nada cambia', async () => {
+    // hz:ea4f509b:D11: la clase ya estaba pagada cuando el paquete era vigente; moverla no es usar el paquete otra vez.
+    it('🔴 paquete normal vencido después de reservar: el cambio pasa y la clase va pagada con el mismo canje', async () => {
       const { balanceId, purchaseId, vieja } = await conPaqueteNormal(13)
       await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { expiresAt: new Date(Date.now() - H) } })
+      const destino = await clase(14)
+
+      const nueva = await cambiar(vieja.id, destino)
+
+      expect(nueva).toMatchObject({ classSessionId: destino, status: 'CONFIRMED' })
+      expect(await fila(vieja.id)).toMatchObject({ status: 'CANCELLED', changedToReservationId: nueva.id })
+      expect(await saldo(balanceId)).toBe(4)
+      const canjes = await prisma.creditTransaction.findMany({
+        where: { reservationId: nueva.id, type: 'REDEEM' },
+        select: { quantity: true },
+      })
+      expect(canjes.map(t => t.quantity)).toEqual([-1])
+      // Reservar una clase NUEVA con ese paquete vencido sigue sin poderse.
+      const otra = await reservar({ classSessionId: await clase(15), creditItemBalanceId: balanceId })
+      expect(otra.status).toBe(400)
+      expect(await saldo(balanceId)).toBe(4)
+    })
+
+    it('🔴 el paquete ya no sirve (reembolsado después de reservar): la devolución y el canje se deshacen juntos, nada cambia', async () => {
+      const { balanceId, purchaseId, vieja } = await conPaqueteNormal(13)
+      await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { status: CreditPurchaseStatus.REFUNDED } })
 
       await expect(cambiar(vieja.id, await clase(14))).rejects.toBeTruthy()
 
