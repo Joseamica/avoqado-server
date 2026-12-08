@@ -38,6 +38,7 @@ import {
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { buildReservationBookingCapabilities } from '@/services/reservation/publicReservationCapabilities'
 import { buildReservationCheckoutReturnUrls } from '@/services/reservation/reservationReturnUrl'
+import { noEsDeUnaCitaPorPagar } from '@/services/reservation/apartadosDePago'
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import {
   redeemCreditsForReservation,
@@ -1085,8 +1086,9 @@ export async function createReservation(req: Request, res: Response, next: NextF
     async function finalizeReservationSideEffects() {
       if (legacyHold) {
         try {
+          // hz:ea4f509b:D7 (A4): el apartado de una cita por pagar es de ella; este borrado no lo toca.
           await prisma.slotHold.deleteMany({
-            where: { id: legacyHold.id, venueId: venue.id },
+            where: { id: legacyHold.id, venueId: venue.id, ...noEsDeUnaCitaPorPagar },
           })
         } catch (error) {
           logger.warn(`[slot-hold] failed to delete hold ${legacyHold.id} (non-fatal): ${(error as Error).message}`)
@@ -2818,8 +2820,9 @@ export async function cancelHold(req: Request, res: Response, next: NextFunction
     const { venueSlug, holdId } = req.params
     const venue = await resolveVenueBySlug(venueSlug)
 
+    // hz:ea4f509b:D7 (A4): soltar no libera el apartado de una cita por pagar (vence con su liga).
     await prisma.slotHold.deleteMany({
-      where: { id: holdId, venueId: venue.id },
+      where: { id: holdId, venueId: venue.id, ...noEsDeUnaCitaPorPagar },
     })
     res.status(204).end()
   } catch (error) {
@@ -2849,6 +2852,8 @@ export async function validateHoldForReservation(args: {
       id: args.holdId,
       venueId: args.venueId,
       expiresAt: { gt: new Date() },
+      // hz:ea4f509b:D7 (A4): el apartado de una cita por pagar no sirve para otra alta.
+      ...noEsDeUnaCitaPorPagar,
     },
     select: { id: true, startsAt: true, endsAt: true },
   })

@@ -1117,7 +1117,12 @@ describe('reservation availability controller boundaries', () => {
 
       expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409 }))
       expect(prismaMock.slotHold.findFirst).toHaveBeenCalledWith({
-        where: { id: holdId, venueId: 'venue-1', expiresAt: { gt: expect.any(Date) } },
+        where: {
+          id: holdId,
+          venueId: 'venue-1',
+          expiresAt: { gt: expect.any(Date) },
+          NOT: { reservationCheckout: { is: { status: 'ESPERANDO_PAGO' } } },
+        },
         select: { id: true, startsAt: true, endsAt: true },
       })
       expect(createSpy).not.toHaveBeenCalled()
@@ -1251,6 +1256,21 @@ describe('reservation availability controller boundaries', () => {
     expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
   })
 
+  // hz:ea4f509b:D7 (A4): el apartado de una cita por pagar es de ella; soltarlo desde la página no lo borra.
+  it('soltar un apartado no borra el de una cita por pagar', async () => {
+    const res = responseMock()
+    res.end = jest.fn()
+    const next = jest.fn()
+
+    await publicController.cancelHold({ params: { venueSlug: 'venue', holdId: 'hold-1' } } as any, res, next)
+
+    expect(next).not.toHaveBeenCalled()
+    expect(prismaMock.slotHold.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'hold-1', venueId: 'venue-1', NOT: { reservationCheckout: { is: { status: 'ESPERANDO_PAGO' } } } },
+    })
+    expect(res.status).toHaveBeenCalledWith(204)
+  })
+
   it('preserves legacy class hold validation and post-commit cleanup', async () => {
     const classSession = {
       id: 'class-session-1',
@@ -1309,10 +1329,17 @@ describe('reservation availability controller boundaries', () => {
 
     expect(next).not.toHaveBeenCalled()
     expect(prismaMock.slotHold.findFirst).toHaveBeenCalledWith({
-      where: { id: 'class-hold', venueId: 'venue-1', expiresAt: { gt: expect.any(Date) } },
+      where: {
+        id: 'class-hold',
+        venueId: 'venue-1',
+        expiresAt: { gt: expect.any(Date) },
+        NOT: { reservationCheckout: { is: { status: 'ESPERANDO_PAGO' } } },
+      },
       select: { id: true, startsAt: true, endsAt: true },
     })
-    expect(prismaMock.slotHold.deleteMany).toHaveBeenCalledWith({ where: { id: 'class-hold', venueId: 'venue-1' } })
+    expect(prismaMock.slotHold.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'class-hold', venueId: 'venue-1', NOT: { reservationCheckout: { is: { status: 'ESPERANDO_PAGO' } } } },
+    })
     expect(prismaMock.reservation.create.mock.invocationCallOrder[0]).toBeLessThan(
       prismaMock.slotHold.deleteMany.mock.invocationCallOrder[0],
     )

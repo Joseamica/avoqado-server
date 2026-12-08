@@ -463,12 +463,19 @@ export async function lockAndValidateNormalAppointmentHold(
     requestedStaffId?: string
     requestedStaffWasProvided: boolean
     windowSemantics?: 'base'
+    /**
+     * hz:ea4f509b:D7 (A4): sólo la finalización de SU cita por pagar consume un apartado ligado a una cita ESPERANDO_PAGO; a ella
+     * se le acepta además el apartado que ya cubre la preparación (`endsAt` = `blockedEndsAt`). Cualquier otra alta lo rechaza.
+     */
+    apartadoDePago?: { checkoutId: string; blockedEndsAt: Date }
     clock?: () => Date
   },
 ): Promise<{ id: string; staffId: string | null; checkedAt: Date }> {
-  const rows = await tx.$queryRaw<LockedNormalAppointmentHold[]>`
+  const rows = await tx.$queryRaw<(LockedNormalAppointmentHold & { citaPorPagarId?: string | null })[]>`
     SELECT id, "venueId", "startsAt", "endsAt", "productIds", "classSessionId",
-           "staffId", "heldForReservationId", "windowSemantics", "expiresAt"
+           "staffId", "heldForReservationId", "windowSemantics", "expiresAt",
+           (SELECT rc.id FROM "ReservationCheckout" rc
+             WHERE rc."holdId" = "SlotHold".id AND rc.status = 'ESPERANDO_PAGO') AS "citaPorPagarId"
     FROM "SlotHold"
     WHERE id = ${args.holdId} AND "venueId" = ${args.venueId}
     FOR UPDATE
@@ -482,17 +489,19 @@ export async function lockAndValidateNormalAppointmentHold(
     hold.heldForReservationId !== null ||
     hold.windowSemantics !== (args.windowSemantics ?? null) ||
     !sameOrderedStrings(hold.productIds, args.productIds) ||
-    !sameDate(hold.startsAt, args.startsAt)
+    !sameDate(hold.startsAt, args.startsAt) ||
+    (hold.citaPorPagarId ?? null) !== (args.apartadoDePago?.checkoutId ?? null)
   ) {
     throw invalidHold()
   }
 
   const expectedEndsAt = args.windowSemantics === 'base' ? args.finalEndsAt : args.rawEndsAt
-  if (!sameDate(hold.endsAt, expectedEndsAt)) {
+  const cubreLaPreparacion = args.apartadoDePago !== undefined && sameDate(hold.endsAt, args.apartadoDePago.blockedEndsAt)
+  if (!sameDate(hold.endsAt, expectedEndsAt) && !cubreLaPreparacion) {
     if (args.windowSemantics === 'base') throw appointmentWindowChanged()
     throw invalidHold()
   }
-  if (args.requestedStaffWasProvided && args.requestedStaffId !== hold.staffId) throw invalidHold()
+  if (args.requestedStaffWasProvided && (args.requestedStaffId ?? null) !== hold.staffId) throw invalidHold()
 
   return { id: hold.id, staffId: hold.staffId, checkedAt }
 }
