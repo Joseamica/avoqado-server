@@ -629,6 +629,19 @@ describe('D7 · cambiar horario y soltar el apartado a medio pago', () => {
     // Primero el candado del apartado, después la decisión: la cita por pagar que se guardó mientras esperaba ya se ve.
     expect(prismaMock.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(prismaMock.slotHold.deleteMany.mock.invocationCallOrder[0])
   })
+
+  it('F4: soltar el apartado espera una conexión y su candado con plazos amplios (no los 2 s / 5 s por omisión de Prisma)', async () => {
+    prismaMock.venue.findFirst.mockResolvedValue({ id: NEGOCIO, slug: 'negocio' })
+    prismaMock.venue.findUnique.mockResolvedValue({ id: NEGOCIO, slug: 'negocio' })
+    prismaMock.slotHold.deleteMany.mockResolvedValue({ count: 1 })
+
+    const { res, next, promesa } = llamar(publicController.cancelHold, { params: { holdId: APARTADO } })
+    await promesa
+
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(204)
+    expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), { maxWait: 10_000, timeout: 15_000 })
+  })
 })
 
 describe('D7 · vencerCitaPorPagar (A1)', () => {

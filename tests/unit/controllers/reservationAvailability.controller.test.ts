@@ -2378,7 +2378,7 @@ describe('reservation availability controller boundaries', () => {
       expect(abrir).toHaveBeenCalledWith(expect.objectContaining({ holdId: 'apartado-1' }))
     })
 
-    it('A12: un extra cambió de precio entre el cobro y el ensayo → el 409 APPOINTMENT_AMOUNT_CHANGED de hoy con la cotización nueva', async () => {
+    it('A12: un extra cambió de precio entre el cobro y el ensayo, con la página nueva (manda lo que vio) → el 409 APPOINTMENT_AMOUNT_CHANGED con la cotización nueva', async () => {
       abrir.mockRejectedValue(new citaPorPagarService.ExtrasCambiaron())
       // La segunda cotización lee los precios de ese momento.
       prismaMock.product.findMany
@@ -2387,7 +2387,7 @@ describe('reservation availability controller boundaries', () => {
       const res = responseMock()
       const next = jest.fn()
 
-      await publicController.createReservation(pedido(), res, next)
+      await publicController.createReservation(pedido({ aPagarHoyEsperado: 400, aPagarEnLaCitaEsperado: 0 }), res, next)
 
       expect(next).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2396,6 +2396,55 @@ describe('reservation availability controller boundaries', () => {
           details: { cobro: expect.objectContaining({ aPagarHoy: 450 }) },
         }),
       )
+      expect(abrir).toHaveBeenCalledTimes(1)
+      expect(res.json).not.toHaveBeenCalled()
+    })
+
+    it('F3: lo mismo con la página publicada (no manda lo que vio, lee todo 409 como «horario ocupado») → se vuelve a cotizar y se abre otra vez, con la cotización nueva', async () => {
+      abrir.mockRejectedValueOnce(new citaPorPagarService.ExtrasCambiaron())
+      prismaMock.product.findMany
+        .mockResolvedValueOnce([servicio()] as any)
+        .mockResolvedValueOnce([servicio({ price: new Prisma.Decimal(450) })] as any)
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.createReservation(pedido(), res, next)
+
+      expect(next).not.toHaveBeenCalled()
+      expect(abrir).toHaveBeenCalledTimes(2)
+      expect(abrir.mock.calls[1][0]).toMatchObject({
+        depositAmount: new Prisma.Decimal(450),
+        extrasCotizados: new Prisma.Decimal(0),
+        merchant: comercio,
+        contexto: {
+          paymentPolicyOverride: { deposits: expect.objectContaining({ fixedAmount: 450 }) },
+          cobroAceptado: expect.objectContaining({ hoy: '450.00' }),
+        },
+      })
+      expect(res.status).toHaveBeenCalledWith(201)
+      expect(res.json.mock.calls[0][0]).toMatchObject({
+        depositAmount: new Prisma.Decimal(450),
+        checkoutUrl: 'https://pagar/cs_d7',
+        cobro: expect.objectContaining({ aPagarHoy: 450 }),
+      })
+    })
+
+    it('F3: la página publicada y vuelve a cambiar en el segundo intento → 503 APPOINTMENT_BUSY_RETRY (la página conserva el formulario y el horario)', async () => {
+      abrir.mockRejectedValue(new citaPorPagarService.ExtrasCambiaron())
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.createReservation(pedido(), res, next)
+
+      expect(abrir).toHaveBeenCalledTimes(2)
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({
+          statusCode: 503,
+          code: 'APPOINTMENT_BUSY_RETRY',
+          message: 'Había mucho movimiento al guardar tu cita y no se guardó. Inténtalo de nuevo.',
+        }),
+      )
+      expect(next.mock.calls[0][0]).not.toMatchObject({ statusCode: 409 })
       expect(res.json).not.toHaveBeenCalled()
     })
 
