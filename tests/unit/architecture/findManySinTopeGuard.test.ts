@@ -290,7 +290,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/staffSchedule.service.ts': 1,
   'src/services/dashboard/stockCountAudit.service.ts': 1,
   'src/services/dashboard/superadmin.service.ts': 11,
-  'src/services/dashboard/supplier.service.ts': 3,
+  'src/services/dashboard/supplier.service.ts': 2,
   'src/services/dashboard/team.dashboard.service.ts': 3,
   'src/services/dashboard/tenderType.dashboard.service.ts': 1,
   'src/services/dashboard/terminal-migration.service.ts': 1,
