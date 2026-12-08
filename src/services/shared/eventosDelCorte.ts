@@ -37,6 +37,8 @@ export interface MovimientoQueLlegoDespues {
   llave: string | null
   /** Nombre de la Terminal que lo subió, o la del cobro si lo escribió el servidor; `null` si no se sabe («Aparato no disponible»). */
   aparato: string | null
+  /** Aditivo: el id del movimiento (`CashDrawerEvent.id`); la tablet empata con él un movimiento suyo cuya llave perdió. */
+  eventoId: string
 }
 
 export interface LoQueLlegoDespues {
@@ -78,7 +80,7 @@ export async function candadosDeLosPagos(
 }
 
 interface EventoTardio {
-  id?: string
+  id: string
   type: CashDrawerEventType
   amount: Prisma.Decimal | number | string
   createdAt: Date
@@ -114,6 +116,7 @@ export function armarLlegoDespues(
       horaDeRegistro: e.createdAt.toISOString(),
       llave: e.localId,
       aparato: e.createdByDeviceUid ?? cobro?.aparato ?? null,
+      eventoId: e.id,
     })
   }
   return {

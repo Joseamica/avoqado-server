@@ -59,6 +59,8 @@ describe('armarLlegoDespues', () => {
           horaDeRegistro: HORA.toISOString(),
           llave: 'srv-cash-sale:pay-1',
           aparato: 'tablet-1',
+          // Aditivo (ANDROID): el id del movimiento, para empatar uno propio cuya llave se perdió.
+          eventoId: 'e-t1',
         },
       ],
       llegoDespuesSiguiente: null,

@@ -715,8 +715,9 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
     const orden = await prisma.order.findUniqueOrThrow({ where: { id: deTpv.orderId! }, select: { orderNumber: true } })
     expect(sinCorte.renglones.find(r => r.paymentId === deTpv.id)?.folio).toBe(orden.orderNumber)
 
-    for (const pago of [deTpv, dePos, deNadie])
-      await prisma.cashDrawerEvent.create({
+    const eventos: string[] = []
+    for (const pago of [deTpv, dePos, deNadie]) {
+      const { id } = await prisma.cashDrawerEvent.create({
         data: {
           sessionId: s.id,
           venueId: n.venueId,
@@ -728,8 +729,12 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
           posteriorAlCierre: true,
         },
       })
+      eventos.push(id)
+    }
     const tardio = (await llegoDespuesDe(prisma, n.venueId, [{ id: s.id, status: 'CLOSED', overShort: 0 }])).get(s.id)!
     expect(tardio.llegoDespues.map(m => m.aparato)).toEqual(['TPV_ANDROID PRINCIPAL', 'POS_ANDROID PRINCIPAL', null])
+    // Aditivo (ANDROID): cada renglón lleva el id de su movimiento.
+    expect(tardio.llegoDespues.map(m => m.eventoId)).toEqual(eventos)
   })
 
   // Codex v12 r1 #13a y #11: «Llegó después» de varias sesiones en UNA lectura: total exacto y páginas de 200 con cursor.
