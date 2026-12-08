@@ -75,6 +75,8 @@ export interface DrawerSessionView {
    * de arriba (el corte firmado no se mueve); se enseña debajo. `diferenciaConLoQueLlego` = `overShort − totalLlegoDespues` (null sin conteo).
    */
   llegoDespues?: LoQueLlegoDespues['llegoDespues']
+  /** B9: cursor de la página siguiente de `llegoDespues` de ESTA sesión (`?sesionId=&llegoDespuesCursor=`); `null` = no hay más. */
+  llegoDespuesSiguiente?: string | null
   totalLlegoDespues?: number
   diferenciaConLoQueLlego?: number | null
 }
@@ -169,19 +171,26 @@ export async function getDrawerStatus(venueId: string, incluirEsperado = false):
 export interface DrawerSessionsQuery {
   page: number
   pageSize: number
+  /** B9 (opcional): sólo esa sesión. Con `llegoDespuesCursor`, su página siguiente de «Llegó después». */
+  sesionId?: string
+  llegoDespuesCursor?: string
 }
 
 /** Historial completo (abiertas y cerradas), la más reciente primero. */
-export async function getDrawerSessions(venueId: string, { page, pageSize }: DrawerSessionsQuery, incluirEsperado = false) {
+export async function getDrawerSessions(
+  venueId: string,
+  { page, pageSize, sesionId, llegoDespuesCursor }: DrawerSessionsQuery,
+  incluirEsperado = false,
+) {
   const skip = (page - 1) * pageSize
-  const where = { venueId }
+  const where = { venueId, ...(sesionId ? { id: sesionId } : {}) }
 
   const [rows, total] = await Promise.all([
     prisma.cashDrawerSession.findMany({ where, include: EVENTS_INCLUDE, orderBy: { openedAt: 'desc' }, skip, take: pageSize }),
     prisma.cashDrawerSession.count({ where }),
   ])
 
-  const tardios = await llegoDespuesDe(prisma, venueId, rows)
+  const tardios = await llegoDespuesDe(prisma, venueId, rows, { sesionId, cursor: llegoDespuesCursor })
   return {
     sessions: rows.map(r => toView(r, incluirEsperado, tardios.get(r.id))),
     pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },

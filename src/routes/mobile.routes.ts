@@ -3574,7 +3574,9 @@ router.post(
 /**
  * GET /api/v1/mobile/venues/:venueId/cash-drawer/history
  * List closed cash drawer sessions (paginated).
- * Query: { page?: number, pageSize?: number }
+ * Query: { page?: number, pageSize?: number, sesionId?: string, llegoDespuesCursor?: string }
+ * B9 (aditivo): cada sesión trae su primera página de `llegoDespues` (≤ 200) y `llegoDespuesSiguiente` (cursor o null); con
+ * `sesionId` + `llegoDespuesCursor` sale sólo esa sesión con su página siguiente. Cursor sin `sesionId` o ilegible → 400.
  */
 router.get(
   '/venues/:venueId/cash-drawer/history',

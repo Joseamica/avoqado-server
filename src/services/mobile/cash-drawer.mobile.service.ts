@@ -1178,20 +1178,26 @@ export async function closeSession(params: CloseSessionParams) {
 
 /**
  * Get closed cash drawer sessions (history).
+ * B9 (opcional): `sesionId` = sólo esa sesión; con `llegoDespuesCursor` (su `llegoDespuesSiguiente`), la página siguiente de «Llegó después».
  */
-export async function getHistory(venueId: string, page: number = 1, pageSize: number = 20) {
+export async function getHistory(
+  venueId: string,
+  page: number = 1,
+  pageSize: number = 20,
+  { sesionId, llegoDespuesCursor }: { sesionId?: string; llegoDespuesCursor?: string } = {},
+) {
   const skip = (page - 1) * pageSize
 
   const [sessions, total] = await Promise.all([
     prisma.cashDrawerSession.findMany({
-      where: { venueId, status: 'CLOSED' },
+      where: { venueId, status: 'CLOSED', ...(sesionId ? { id: sesionId } : {}) },
       include: { events: eventosDelCorte({ orderBy: { createdAt: 'asc' } }) },
       orderBy: { closedAt: 'desc' },
       skip,
       take: pageSize,
     }),
     prisma.cashDrawerSession.count({
-      where: { venueId, status: 'CLOSED' },
+      where: { venueId, status: 'CLOSED', ...(sesionId ? { id: sesionId } : {}) },
     }),
   ])
 
@@ -1200,8 +1206,8 @@ export async function getHistory(venueId: string, page: number = 1, pageSize: nu
     venueId,
     sessions.flatMap(s => s.events),
   )
-  // hz:de3ca3e4:D1 (plan v11 C): lo que llegó después de firmar, aparte y debajo del corte, en una lectura para toda la página.
-  const tardios = await llegoDespuesDe(prisma, venueId, sessions)
+  // hz:de3ca3e4:D1 (plan v11 C, B9): lo que llegó después de firmar, aparte y debajo del corte; una página propia por sesión.
+  const tardios = await llegoDespuesDe(prisma, venueId, sessions, { sesionId, cursor: llegoDespuesCursor })
   return {
     sessions: sessions.map(s => formatSession(s, false, llaves, tardios.get(s.id) ?? NADA_LLEGO_DESPUES(s.overShort))),
     pagination: {

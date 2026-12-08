@@ -227,6 +227,8 @@ describe('cerrar la caja desde la tablet cierra el turno del negocio', () => {
         'expectedAmount',
         'id',
         'llegoDespues',
+        // Aditivo (B9, hz:de3ca3e4:D1): cursor de la página siguiente de «Llegó después» (null = no hay más).
+        'llegoDespuesSiguiente',
         'openedAt',
         'openedByName',
         'openedByStaffId',

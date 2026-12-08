@@ -345,7 +345,12 @@ export const getHistory = async (req: Request, res: Response, next: NextFunction
     const page = parseInt(req.query.page as string) || 1
     const pageSize = Math.min(parseInt(req.query.pageSize as string) || 20, 50)
 
-    const result = await cashDrawerService.getHistory(venueId, page, pageSize)
+    // B9 (opcional): `?sesionId=<id>&llegoDespuesCursor=<cursor>` = la página siguiente de «Llegó después» de ESA sesión.
+    const texto = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+    const result = await cashDrawerService.getHistory(venueId, page, pageSize, {
+      sesionId: texto(req.query.sesionId),
+      llegoDespuesCursor: texto(req.query.llegoDespuesCursor),
+    })
 
     return res.json({ success: true, ...result })
   } catch (error) {
