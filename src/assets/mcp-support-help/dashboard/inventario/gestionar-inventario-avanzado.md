@@ -76,8 +76,9 @@ Si el panel indica que existe otra orden abierta o que se repuso el insumo, revi
 corresponde. Si el total supera el tope diario, el panel conserva la orden para que la revises.
 
 El resultado del correo sólo cambia el aviso del correo. Para cancelar la compra, abre el pedido y toca **Cancelar pedido**.
-Si cancelas una automática confirmada hoy, el panel te recuerda «Su importe sigue contando para el tope de hoy.» El tope empieza
-de nuevo mañana y puedes hacer una compra manual hoy. Si el correo salió o está en curso, el diálogo indica «El proveedor ya tiene este pedido: avísale que lo cancelaste.»
+Si cancelas una automática confirmada, el diálogo dice «Si el proveedor ya recibió este pedido, avísale que lo cancelaste.» y
+«Su importe sigue contando para el tope de hoy.» La cancelación conserva el importe en el día en que se confirmó. El tope
+empieza de nuevo mañana y puedes hacer una compra manual hoy.
 
 ## Problemas frecuentes
 

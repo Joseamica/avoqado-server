@@ -352,12 +352,18 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       if (email.state === 'SENT' || (email.state === 'SENDING' && !email.canResend)) {
         return text({ ok: false, purchaseOrderId, emailState: email.state, error: 'El correo ya salió o aún se está enviando.' })
       }
+      const emailMessage =
+        email.state === 'FAILED'
+          ? email.uncertain
+            ? 'No pudimos confirmar si el correo salió. Pregúntale al proveedor antes de reenviar.'
+            : 'El correo no salió'
+          : 'Enviando correo…'
       return text({
         ok: false,
         requiresConfirmation: true,
         purchaseOrderId,
         revision: email.revision,
-        preview: `${order.orderNumber} · ${email.state === 'FAILED' ? 'El correo no salió' : 'Enviando correo…'} → Reenviar correo`,
+        preview: `${order.orderNumber} · ${emailMessage} → Reenviar correo`,
       })
     },
   )

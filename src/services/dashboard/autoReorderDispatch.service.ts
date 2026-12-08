@@ -7,6 +7,7 @@ import { ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppEr
 import { staffHasPermissionInVenue } from '../../middlewares/checkPermission.middleware'
 import prisma from '../../utils/prismaClient'
 import { venueStartOfDay } from '../../utils/datetime'
+import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
 import { utcTs } from '../../utils/sqlDates'
 import { classifyUndeliverable } from '../../utils/undeliverableEmail'
 import { esEsperaVencida } from '../shared/lockWait'
@@ -312,7 +313,7 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
       throw new ConflictError('Cambió la tarifa del proveedor. Cancela este pedido y toca «Ejecutar ahora» en «Re-orden automático».')
     }
     if (config.dailyCapMxn !== null) {
-      const spent = await gastoAutomaticoDeHoy(tx, venueId, venueStartOfDay(order.venue.timezone || undefined, now), 'confirm')
+      const spent = await gastoAutomaticoDeHoy(tx, venueId, venueStartOfDay(zonaDelCalculo(order.venue.timezone), now), 'confirm')
       if (spent.add(order.total).gt(config.dailyCapMxn)) {
         throw new ConflictError('Esta orden supera el tope de gasto diario con IVA. Revísala antes de enviarla.')
       }

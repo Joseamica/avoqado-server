@@ -1323,6 +1323,29 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     expect(await correr(n.venueId, config, reordenPremium)).toMatchObject({ ordersCreated: 1 })
   })
 
+  it.each([
+    ['prepare', 'GMT-6'],
+    ['confirm', 'GMT-6'],
+    ['prepare', '-05:00'],
+  ])('r28-3: %s uses the Mexico City day for legacy timezone %s', async (phase, timezone) => {
+    const { venueId } = await negocioConDescuentoPorVolumen({ precio: '50', descuento: '0', consumo: 4 })
+    const staffId = await crearGerente(venueId)
+    const legacyZone = () => prisma.venue.update({ where: { id: venueId }, data: { timezone } })
+    const config = { enabled: true, dailyCapMxn: 116, minUrgency: 'LOW' } as const
+    const start = new Date(Date.now() - 6 * 3_600_000)
+    start.setUTCHours(6, 0, 0, 0)
+    if (phase === 'prepare') await legacyZone()
+    const gasto = jest.fn(gastoAutomaticoDeHoy)
+    expect(await correr(venueId, config, { ...reordenPremium, gastoAutomaticoDeHoy: gasto })).toMatchObject({ ordersCreated: 1 })
+    expect(gasto.mock.calls.map(([, venue, since]) => [venue, since])).toEqual([[venueId, start]])
+    const { id, reviewKey } = await ficha(venueId)
+    if (phase === 'confirm') await legacyZone()
+    await confirmAutoReorder(venueId, id, staffId, reviewKey)
+    await esperarEnviado(venueId, id)
+    expect(await getPurchaseOrderWithReview(venueId, id)).toMatchObject({ status: 'SENT' })
+    expect((await gastoAutomaticoDeHoy(prisma, venueId, start, 'confirm')).toFixed(2)).toBe('116.00')
+  })
+
   it('r27-1: the run cannot reuse the cap of a cancelled order', async () => {
     const n = await negocioConDescuentoPorVolumen({ precio: '50', descuento: '0', consumo: 4 })
     const config = { enabled: true, dailyCapMxn: 116, minUrgency: 'LOW' } as const

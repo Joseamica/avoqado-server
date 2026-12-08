@@ -285,10 +285,26 @@ it('shows a resend preview before using the email revision supplied by the opera
   mockGetPurchaseOrder.mockResolvedValueOnce({ orderNumber: 'OC-123' })
   mockEmailReview.mockResolvedValueOnce({ state: 'FAILED', revision: 3 })
   const preview = parse(await call('resend_purchase_order_email', args))
-  expect(preview).toMatchObject({ requiresConfirmation: true, revision: 3, preview: expect.stringContaining('OC-123') })
+  expect(preview).toMatchObject({
+    requiresConfirmation: true,
+    revision: 3,
+    preview: 'OC-123 · El correo no salió → Reenviar correo',
+  })
   expect(mockResend).not.toHaveBeenCalled()
   mockResend.mockResolvedValueOnce({ state: 'SENDING' })
   const result = parse(await call('resend_purchase_order_email', { ...args, confirm: true, revision: 3 }))
   expect(result).toMatchObject({ ok: true, emailState: 'SENDING' })
   expect(mockResend).toHaveBeenCalledWith('v1', 'po1', 's1', 3, { source: 'customer-mcp' })
+})
+
+it('r28-4: the resend preview asks the operator to check with the supplier when the first email is uncertain', async () => {
+  mockGetPurchaseOrder.mockResolvedValueOnce({ orderNumber: 'OC-123' })
+  mockEmailReview.mockResolvedValueOnce({ state: 'FAILED', revision: 3, uncertain: true })
+  const preview = parse(await call('resend_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
+  expect(preview).toMatchObject({
+    requiresConfirmation: true,
+    revision: 3,
+    preview: 'OC-123 · No pudimos confirmar si el correo salió. Pregúntale al proveedor antes de reenviar. → Reenviar correo',
+  })
+  expect(mockResend).not.toHaveBeenCalled()
 })

@@ -8,6 +8,7 @@ import { venueHasFeatureAccess, getVenueBaseTier } from '../access/basePlan.serv
 import { hasCapabilityGrant } from '../access/capabilityGrants.service'
 import { crearConNumeroDeOrden, llaveDelFolio, numerarEnTx } from './purchaseOrder.service'
 import { venueStartOfDay } from '../../utils/datetime'
+import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
 import { utcTs } from '../../utils/sqlDates'
 import { ConcurrencyLimiter } from '../../utils/concurrencyLimiter'
 import { retry } from '../../utils/retry'
@@ -677,7 +678,7 @@ export async function correrReordenDeLaSucursal(
               const gasto =
                 vigente.dailyCapMxn === null
                   ? null
-                  : await d.gastoAutomaticoDeHoy(foto, venueId, venueStartOfDay(venue?.timezone || undefined, ahora))
+                  : await d.gastoAutomaticoDeHoy(foto, venueId, venueStartOfDay(zonaDelCalculo(venue?.timezone), ahora))
               const openItems = await findReorderBlockers(
                 foto,
                 venueId,
