@@ -18,7 +18,12 @@ import {
 } from '@/services/payments/cobroDelDeposito'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
-import { crearCitaPagada, leerPagoDeLaCita } from '@/services/reservation/citaPagada.service'
+import {
+  alertarCitaPorPagar,
+  CATEGORIA_PAGO_SOBRE_CITA_POR_PAGAR_CERRADA,
+  crearCitaPagada,
+  leerPagoDeLaCita,
+} from '@/services/reservation/citaPagada.service'
 import { vencerCitaPorPagar } from '@/services/reservation/citaPorPagar.service'
 import { conNegocio } from '@/services/demo/candadoDemo'
 
@@ -365,7 +370,7 @@ async function avisoDePagoDeCitaPorPagar(event: VerifiedWebhookEvent, session: C
     checkoutId && venueId
       ? await prisma.reservationCheckout.findFirst({
           where: { id: checkoutId, venueId },
-          select: { id: true, venueId: true, status: true },
+          select: { id: true, venueId: true, status: true, reservationId: true },
         })
       : null
   if (!fila) {
@@ -385,6 +390,11 @@ async function avisoDePagoDeCitaPorPagar(event: VerifiedWebhookEvent, session: C
         checkoutId: fila.id,
         status: fila.status,
         sessionId: session.id,
+      })
+      // F1 (T7 m2): el log solo se pierde; la alerta queda hasta que alguien la resuelva. Una por cita por pagar.
+      await alertarCitaPorPagar(fila, CATEGORIA_PAGO_SOBRE_CITA_POR_PAGAR_CERRADA, {
+        expectedState: { status: 'ESPERANDO_PAGO o CREADA' },
+        observedState: { status: fila.status, venueId: fila.venueId, checkoutSessionId: session.id, eventId: event.id },
       })
     }
     return

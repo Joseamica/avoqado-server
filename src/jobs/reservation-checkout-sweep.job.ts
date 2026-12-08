@@ -6,6 +6,8 @@
  *      aunque Stripe falle): pagada → la cita nace; vencida → VENCIDA con ESA liga; abierta con la liga ya vencida → se vence en
  *      Stripe (la cierra la siguiente vuelta o su aviso); sin respuesta → la siguiente vuelta.
  *  (b) sin liga y con más de 5 min (la clienta nunca recibió una): VENCIDA sólo si sigue sin liga (A1), sin llamar a Stripe.
+ *  (c) F1: con liga vencida hace más de 30 min y todavía esperando: nadie puede leerla ni cerrarla (el comercio ya no existe o perdió
+ *      el acceso a Stripe). 🚨 y UNA alerta de dinero por fila, la primera vez; nunca frena la vuelta.
  * Una vuelta a la vez: con 50 lecturas de hasta 10 s, una vuelta puede durar más que el intervalo.
  * El barrido de cada hora (`reservation-deposit-reconciliation`) sigue con las reservas PENDING del flujo de antes.
  */
@@ -15,7 +17,12 @@ import logger from '@/config/logger'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { scheduleJob } from '@/observability/jobContext'
 import { conNegocio } from '@/services/demo/candadoDemo'
-import { crearCitaPagada, leerPagoDeLaCita } from '@/services/reservation/citaPagada.service'
+import {
+  alertarCitaPorPagar,
+  CATEGORIA_CITA_POR_PAGAR_ATORADA,
+  crearCitaPagada,
+  leerPagoDeLaCita,
+} from '@/services/reservation/citaPagada.service'
 import { vencerCitaPorPagar, vencerLaLiga } from '@/services/reservation/citaPorPagar.service'
 
 const MIN = 60_000
@@ -56,6 +63,9 @@ export class ReservationCheckoutSweepJob {
     try {
       const a = await this.conLiga(ahora)
       const vencidasSinLiga = await this.sinLiga(ahora)
+      await this.atoradas(ahora).catch(error =>
+        logger.error('❌ [CITAS POR PAGAR] No se pudieron revisar las citas por pagar atoradas', { err: (error as Error)?.message }),
+      )
       return { creadas: a.creadas, vencidas: a.vencidas + vencidasSinLiga }
     } finally {
       this.corriendo = false
@@ -142,6 +152,65 @@ export class ReservationCheckoutSweepJob {
       }
     }
     return vencidas
+  }
+
+  /**
+   * (c) F1: siguen esperando el pago con la liga vencida hace más de 30 min (las vueltas (a) y el aviso ya debían haberla cerrado o
+   * creado la cita). Las más recientes primero: las ya alertadas quedan al final.
+   * ponytail: si más de 50 se atoran a la vez, las demás se alertan cuando las primeras se resuelvan; con lote real, NOT EXISTS.
+   */
+  private async atoradas(ahora: Date): Promise<void> {
+    const filas = await retry(
+      () =>
+        prisma.reservationCheckout.findMany({
+          where: { status: 'ESPERANDO_PAGO', checkoutSessionId: { not: null }, expiresAt: { lte: new Date(ahora.getTime() - 30 * MIN) } },
+          orderBy: [{ expiresAt: 'desc' }, { id: 'desc' }],
+          take: POR_VUELTA,
+          select: {
+            id: true,
+            venueId: true,
+            reservationId: true,
+            checkoutSessionId: true,
+            ecommerceMerchantId: true,
+            expiresAt: true,
+            depositAmount: true,
+          },
+        }),
+      reintento('reservation-checkout-sweep.atoradas'),
+    )
+    for (const fila of filas) {
+      try {
+        const nueva = await alertarCitaPorPagar(fila, CATEGORIA_CITA_POR_PAGAR_ATORADA, {
+          expectedState: { status: 'CREADA o VENCIDA' },
+          observedState: {
+            status: 'ESPERANDO_PAGO',
+            venueId: fila.venueId,
+            checkoutSessionId: fila.checkoutSessionId,
+            ecommerceMerchantId: fila.ecommerceMerchantId,
+            expiresAt: fila.expiresAt.toISOString(),
+            depositAmount: fila.depositAmount.toFixed(2),
+          },
+        })
+        if (nueva) {
+          logger.error(
+            '🚨 [CITAS POR PAGAR] Cita por pagar atorada: su liga venció y nadie puede leer ni cerrar su pago. Revisar el cobro',
+            {
+              venueId: fila.venueId,
+              checkoutId: fila.id,
+              checkoutSessionId: fila.checkoutSessionId,
+              ecommerceMerchantId: fila.ecommerceMerchantId,
+              expiresAt: fila.expiresAt,
+            },
+          )
+        }
+      } catch (error) {
+        logger.error('❌ [CITAS POR PAGAR] No se pudo dejar la alerta de una cita por pagar atorada', {
+          venueId: fila.venueId,
+          checkoutId: fila.id,
+          err: (error as Error)?.message,
+        })
+      }
+    }
   }
 }
 

@@ -324,6 +324,47 @@ describe('D7 · crearCitaPagada: errores que no son de negocio se propagan (A2)'
   })
 })
 
+describe('D7 · crearCitaPagada: la cuenta de la clienta (F2)', () => {
+  it('la dueña desactivó su cuenta mientras pagaba (aprobación apagada) → cancelada con su pago, sin intentar el alta', async () => {
+    prismaMock.customer.findFirst.mockResolvedValue({ id: 'cliente-1', active: false })
+
+    await expect(crearCitaPagada(CITA_POR_PAGAR, lectura())).resolves.toEqual({
+      desenlace: 'CANCELADA_CON_SU_PAGO',
+      reservationId: 'cita-d7',
+    })
+
+    expect(prismaMock.customer.findFirst).toHaveBeenCalledWith({
+      where: { id: 'cliente-1', venueId: NEGOCIO },
+      select: { active: true },
+    })
+    expect(createReservation).not.toHaveBeenCalled()
+    expect(avisarCitaConfirmada).not.toHaveBeenCalled()
+    expect(cancelada()).toMatchObject({ status: 'CANCELLED', depositStatus: 'PAID', refundStatus: 'PENDING' })
+    expect(devolverCobroDeReservaCancelada).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'cita-d7' }))
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'RESERVATION_PAID_AFTER_SLOT_LOST',
+        data: expect.objectContaining({ causa: 'Esta cuenta está desactivada' }),
+      }),
+    )
+  })
+
+  it('regresión: cuenta activa → nace viva', async () => {
+    prismaMock.customer.findFirst.mockResolvedValue({ id: 'cliente-1', active: true })
+
+    await expect(crearCitaPagada(CITA_POR_PAGAR, lectura())).resolves.toEqual({ desenlace: 'CREADA', reservationId: 'cita-d7' })
+    expect(prismaMock.reservation.create).not.toHaveBeenCalled()
+  })
+
+  it('regresión: invitada (sin cuenta) → no se busca ninguna cuenta y nace viva', async () => {
+    const sinCuenta = { ...solicitud, data: { ...solicitud.data, customerId: undefined } }
+    prismaMock.reservationCheckout.findUnique.mockResolvedValue(fila({ solicitud: solicitudAJson(sinCuenta) }))
+
+    await expect(crearCitaPagada(CITA_POR_PAGAR, lectura())).resolves.toEqual({ desenlace: 'CREADA', reservationId: 'cita-d7' })
+    expect(prismaMock.customer.findFirst).not.toHaveBeenCalled()
+  })
+})
+
 describe('D7 · crearCitaPagada: cancelada con su pago', () => {
   it('pago después de que terminó la cita → CANCELADA_CON_SU_PAGO con refundStatus pedido y alerta', async () => {
     const tarde = lectura({ pagadoEn: new Date(FIN.getTime() + 60_000) })
@@ -531,7 +572,8 @@ describe('D7 · leerPagoDeLaCita', () => {
     )
   })
 
-  it('pagada sin la hora del cargo → la de ahora', async () => {
+  it('pagada sin la hora del cargo y la liga vigente → la de ahora', async () => {
+    prismaMock.reservationCheckout.findUnique.mockResolvedValue(fila({ expiresAt: new Date(Date.now() + 30 * 60_000) }))
     getPaymentStatus.mockResolvedValue({ status: 'PAID', pagado: true, amountPaid: 250, paymentIntentId: 'pi_d7' })
     const antes = Date.now()
 
@@ -539,6 +581,17 @@ describe('D7 · leerPagoDeLaCita', () => {
 
     expect(typeof leida).toBe('object')
     expect((leida as LecturaDelPago).pagadoEn.getTime()).toBeGreaterThanOrEqual(antes)
+    expect((leida as LecturaDelPago).pagadoEn.getTime()).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('F7: pagada sin la hora del cargo y la liga ya vencida → el vencimiento de la liga (no se pudo pagar después)', async () => {
+    const vencio = new Date(Date.now() - 2 * 60 * 60_000)
+    prismaMock.reservationCheckout.findUnique.mockResolvedValue(fila({ expiresAt: vencio }))
+    getPaymentStatus.mockResolvedValue({ status: 'PAID', pagado: true, amountPaid: 250, paymentIntentId: 'pi_d7' })
+
+    const leida = await leerPagoDeLaCita(CITA_POR_PAGAR)
+
+    expect((leida as LecturaDelPago).pagadoEn).toEqual(vencio)
   })
 
   it('«completa» pero sin pagar (status PAID, pagado false) → ABIERTA, nunca pagada', async () => {

@@ -38,6 +38,7 @@ import { ReservationCheckoutSweepJob } from '@/jobs/reservation-checkout-sweep.j
 import { solicitudAJson } from '@/services/reservation/citaPorPagar.tipos'
 import { CATEGORIA_COBRO_EN_CANCELADA } from '@/services/payments/cobroDelDeposito'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { deleteEcommerceMerchant, updateEcommerceMerchant } from '@/services/dashboard/ecommerceMerchant.service'
 
 const clave = `d7-pagada-${process.pid}-${Date.now()}`
 const todoElDia = Object.fromEntries(
@@ -143,7 +144,15 @@ const lecturaDe = (fila: { checkoutSessionId: string | null }, o: Partial<Lectur
 const asientos = (action: string, entityId: string) =>
   (logAction as jest.Mock).mock.calls.filter(([p]) => p.action === action && p.entityId === entityId && p.venueId === venueId).length
 
+/** F1: las alertas de una cita por pagar llevan la llave `cita-por-pagar:<id>` (su cita no existe como Reservation). */
+async function borrarAlertasDeCitasPorPagar() {
+  if (!venueId) return
+  const filas = await prisma.reservationCheckout.findMany({ where: { venueId }, select: { id: true }, take: 500 })
+  await prisma.moneyAnomaly.deleteMany({ where: { stripeEventId: { in: filas.map(f => `cita-por-pagar:${f.id}`) } } })
+}
+
 async function limpiarFixtures() {
+  await borrarAlertasDeCitasPorPagar()
   await prisma.processedStripeEvent.deleteMany({ where: { endpoint: 'connect', stripeEventId: { startsWith: `evt_${clave}` } } })
   if (venueId) {
     const ids = (await prisma.reservation.findMany({ where: { venueId }, select: { id: true }, take: 500 })).map(r => r.id)
@@ -238,6 +247,7 @@ beforeEach(async () => {
   sendReservationCancelledEmail.mockReset().mockResolvedValue(true)
   const ids = (await prisma.reservation.findMany({ where: { venueId }, select: { id: true }, take: 500 })).map(r => r.id)
   await prisma.moneyAnomaly.deleteMany({ where: { reservationId: { in: ids } } })
+  await borrarAlertasDeCitasPorPagar()
   await prisma.reservationCheckout.deleteMany({ where: { venueId } })
   await prisma.slotHold.deleteMany({ where: { venueId } })
   await prisma.reservation.deleteMany({ where: { venueId } })
@@ -470,5 +480,63 @@ describe('D7 · crearCitaPagada con Postgres real', () => {
     expect(cita.cancelSecret).toBe(fila.cancelSecret)
     expect(cita.confirmationCode).toMatch(/^RES-[A-Z0-9]{6}$/)
     expect(cita.confirmationCode).not.toBe(fila.confirmationCode)
+  })
+})
+
+describe('D7 · F1: el pago de una cita por pagar nunca queda sin salida', () => {
+  it('mientras una clienta paga, el canal no se puede borrar ni cambiar de cuenta de Stripe', async () => {
+    await citaPorPagar({ startsAt: a(9, 10) })
+
+    await expect(deleteEcommerceMerchant(comercioId, venueId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining('Tiene 1 pago en línea de reservas en curso'),
+    })
+    await expect(
+      updateEcommerceMerchant(comercioId, { providerCredentials: { connectAccountId: 'acct_otra_cuenta' } }, venueId),
+    ).rejects.toMatchObject({ statusCode: 400 })
+
+    expect(await prisma.ecommerceMerchant.findUniqueOrThrow({ where: { id: comercioId } })).toMatchObject({ providerCredentials: {} })
+  })
+
+  it('su comercio ya no existe y la liga venció hace más de 30 min → el barrido deja UNA alerta de dinero, también en la vuelta siguiente', async () => {
+    const fila = await citaPorPagar({ startsAt: a(9, 14) })
+    await prisma.reservationCheckout.update({
+      where: { id: fila.id },
+      data: { ecommerceMerchantId: 'comercio-que-ya-no-existe', expiresAt: new Date(Date.now() - 40 * 60_000) },
+    })
+
+    const barrido = new ReservationCheckoutSweepJob()
+    await barrido.barrer(new Date())
+    await barrido.barrer(new Date())
+
+    const alertas = await prisma.moneyAnomaly.findMany({ where: { stripeEventId: `cita-por-pagar:${fila.id}` }, take: 10 })
+    expect(alertas).toHaveLength(1)
+    expect(alertas[0]).toMatchObject({ category: 'RESERVATION_CHECKOUT_STUCK', reservationId: fila.reservationId, resolvedAt: null })
+    // Sigue esperando: nadie inventa el desenlace de un pago que no se pudo leer.
+    expect(await prisma.reservationCheckout.findUniqueOrThrow({ where: { id: fila.id } })).toMatchObject({ status: 'ESPERANDO_PAGO' })
+  })
+
+  it('Stripe avisa (dos veces) un pago de una cita por pagar ya VENCIDA → UNA alerta de dinero, sin crear la cita', async () => {
+    const fila = await citaPorPagar({ startsAt: a(9, 17) })
+    await prisma.reservationCheckout.update({ where: { id: fila.id }, data: { status: 'VENCIDA' } })
+    const aviso = (n: number) => ({
+      id: `evt_${clave}_cerrada_${n}`,
+      type: 'checkout.session.completed',
+      account: 'acct_d7',
+      livemode: false,
+      data: {
+        id: fila.checkoutSessionId,
+        payment_status: 'paid',
+        metadata: { type: 'reservation_checkout', reservationCheckoutId: fila.id, reservationId: fila.reservationId, venueId },
+      },
+    })
+
+    await processStripeConnectWebhookEvent(aviso(1) as any)
+    await processStripeConnectWebhookEvent(aviso(2) as any)
+
+    const alertas = await prisma.moneyAnomaly.findMany({ where: { stripeEventId: `cita-por-pagar:${fila.id}` }, take: 10 })
+    expect(alertas).toHaveLength(1)
+    expect(alertas[0]).toMatchObject({ category: 'RESERVATION_CHECKOUT_PAID_AFTER_CLOSE', reservationId: fila.reservationId })
+    expect(await prisma.reservation.count({ where: { venueId } })).toBe(0)
   })
 })

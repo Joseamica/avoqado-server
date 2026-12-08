@@ -10,6 +10,8 @@ import { Prisma } from '@prisma/client'
 const leerPagoDeLaCita = jest.fn()
 const crearCitaPagada = jest.fn()
 jest.mock('@/services/reservation/citaPagada.service', () => ({
+  // La alerta de dinero y su categoría son las de verdad (escribe en el doble de Prisma).
+  ...jest.requireActual('@/services/reservation/citaPagada.service'),
   leerPagoDeLaCita: (...a: unknown[]) => leerPagoDeLaCita(...a),
   crearCitaPagada: (...a: unknown[]) => crearCitaPagada(...a),
 }))
@@ -20,6 +22,7 @@ jest.mock('@/services/reservation/citaPorPagar.service', () => ({
   vencerLaLiga: (...a: unknown[]) => vencerLaLiga(...a),
 }))
 
+import logger from '@/config/logger'
 import { ReservationCheckoutSweepJob } from '@/jobs/reservation-checkout-sweep.job'
 
 const AHORA = new Date('2026-12-07T18:00:00Z')
@@ -39,15 +42,29 @@ const pagada = (id: string) => ({
   pagadoEn: new Date(AHORA.getTime() - 3 * MIN),
 })
 
-/** La primera lectura es la de las citas con liga (a); la segunda, la de las que nunca tuvieron liga (b). */
-const filas = (a: unknown[], b: unknown[] = []) =>
-  prismaMock.reservationCheckout.findMany.mockResolvedValueOnce(a as any).mockResolvedValueOnce(b as any)
+/** La primera lectura es la de las citas con liga (a); la segunda, la de las que nunca tuvieron liga (b); la tercera, las atoradas (c). */
+const filas = (a: unknown[], b: unknown[] = [], c: unknown[] = []) =>
+  prismaMock.reservationCheckout.findMany
+    .mockResolvedValueOnce(a as any)
+    .mockResolvedValueOnce(b as any)
+    .mockResolvedValueOnce(c as any)
+const atorada = (id: string) => ({
+  id,
+  venueId: 'negocio-d7',
+  reservationId: `r_${id}`,
+  checkoutSessionId: `cs_${id}`,
+  ecommerceMerchantId: 'comercio-borrado',
+  expiresAt: new Date(AHORA.getTime() - 45 * MIN),
+  depositAmount: new Prisma.Decimal(250),
+})
+const alertas = () => (logger.error as jest.Mock).mock.calls.filter(([msg]) => String(msg).includes('🚨'))
 
 let job: ReservationCheckoutSweepJob
 beforeEach(() => {
   jest.clearAllMocks()
   prismaMock.reservationCheckout.findMany.mockReset()
   prismaMock.reservationCheckout.updateMany.mockResolvedValue({ count: 1 })
+  prismaMock.moneyAnomaly.createMany.mockReset().mockResolvedValue({ count: 1 })
   job = new ReservationCheckoutSweepJob()
 })
 
@@ -168,8 +185,77 @@ describe('D7 · barrido de las citas por pagar', () => {
 
     soltar()
     await primera
-    // Al terminar la primera, la bandera se suelta: la siguiente vuelta sí corre.
+    // Al terminar la primera, la bandera se suelta: la siguiente vuelta sí corre (tres lecturas por vuelta).
     await job.barrer(AHORA)
-    expect(prismaMock.reservationCheckout.findMany).toHaveBeenCalledTimes(4)
+    expect(prismaMock.reservationCheckout.findMany).toHaveBeenCalledTimes(6)
+  })
+})
+
+describe('D7 · F1: la cita por pagar atorada (nadie puede leer ni cerrar su liga)', () => {
+  it('liga vencida hace más de 30 min y sigue esperando → 🚨 con el negocio y UNA alerta de dinero; la vuelta siguiente no la repite', async () => {
+    prismaMock.moneyAnomaly.createMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 })
+
+    filas([], [], [atorada('c20')])
+    await expect(job.barrer(AHORA)).resolves.toEqual({ creadas: 0, vencidas: 0 })
+
+    expect(prismaMock.reservationCheckout.findMany).toHaveBeenNthCalledWith(3, {
+      where: { status: 'ESPERANDO_PAGO', checkoutSessionId: { not: null }, expiresAt: { lte: new Date(AHORA.getTime() - 30 * MIN) } },
+      orderBy: [{ expiresAt: 'desc' }, { id: 'desc' }],
+      take: 50,
+      select: {
+        id: true,
+        venueId: true,
+        reservationId: true,
+        checkoutSessionId: true,
+        ecommerceMerchantId: true,
+        expiresAt: true,
+        depositAmount: true,
+      },
+    })
+    expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          category: 'RESERVATION_CHECKOUT_STUCK',
+          stripeEventId: 'cita-por-pagar:c20',
+          reservationId: 'r_c20',
+          expectedState: { status: 'CREADA o VENCIDA' },
+          observedState: {
+            status: 'ESPERANDO_PAGO',
+            venueId: 'negocio-d7',
+            checkoutSessionId: 'cs_c20',
+            ecommerceMerchantId: 'comercio-borrado',
+            expiresAt: atorada('c20').expiresAt.toISOString(),
+            depositAmount: '250.00',
+          },
+        },
+      ],
+      skipDuplicates: true,
+    })
+    expect(alertas()).toHaveLength(1)
+    expect(alertas()[0][1]).toMatchObject({ venueId: 'negocio-d7', checkoutId: 'c20' })
+
+    // Cinco minutos después sigue atorada: la alerta ya existe, ni otra fila ni otro 🚨.
+    filas([], [], [atorada('c20')])
+    await job.barrer(AHORA)
+    expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledTimes(2)
+    expect(alertas()).toHaveLength(1)
+  })
+
+  it('la alerta falla → no frena la vuelta ni cambia lo que hizo', async () => {
+    prismaMock.moneyAnomaly.createMany.mockRejectedValue(new Error('se cayó la base'))
+    filas([conLiga('c21')], [], [atorada('c22')])
+    leerPagoDeLaCita.mockResolvedValue(pagada('c21'))
+    crearCitaPagada.mockResolvedValue({ desenlace: 'CREADA', reservationId: 'r21' })
+
+    await expect(job.barrer(AHORA)).resolves.toEqual({ creadas: 1, vencidas: 0 })
+  })
+
+  it('la lectura de las atoradas falla → la vuelta igual termina', async () => {
+    prismaMock.reservationCheckout.findMany
+      .mockResolvedValueOnce([] as any)
+      .mockResolvedValueOnce([] as any)
+      .mockRejectedValueOnce(new Error('se cayó la base'))
+
+    await expect(job.barrer(AHORA)).resolves.toEqual({ creadas: 0, vencidas: 0 })
   })
 })

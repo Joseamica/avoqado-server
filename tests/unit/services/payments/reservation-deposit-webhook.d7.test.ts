@@ -114,6 +114,46 @@ describe('D7 · aviso checkout.session.completed de una cita por pagar', () => {
     expect(prismaMock.processedStripeEvent.deleteMany).toHaveBeenCalledTimes(1)
   })
 
+  it('F1 (T7 m2): pago sobre una cita por pagar ya cerrada (VENCIDA) → 🚨 y UNA alerta de dinero, sin leer Stripe ni crear nada', async () => {
+    prismaMock.reservationCheckout.findFirst.mockResolvedValue({
+      id: CITA,
+      venueId: NEGOCIO,
+      status: 'VENCIDA',
+      reservationId: 'reserva-d7',
+    } as any)
+    prismaMock.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    await expect(processStripeConnectWebhookEvent(aviso('checkout.session.completed'))).resolves.toBeUndefined()
+
+    expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          category: 'RESERVATION_CHECKOUT_PAID_AFTER_CLOSE',
+          stripeEventId: `cita-por-pagar:${CITA}`,
+          reservationId: 'reserva-d7',
+          expectedState: { status: 'ESPERANDO_PAGO o CREADA' },
+          observedState: { status: 'VENCIDA', venueId: NEGOCIO, checkoutSessionId: SESION, eventId: 'evt_d7' },
+        },
+      ],
+      skipDuplicates: true,
+    })
+    expect(leerPagoDeLaCita).not.toHaveBeenCalled()
+    expect(crearCitaPagada).not.toHaveBeenCalled()
+  })
+
+  it('regresión: aviso repetido de una cita por pagar ya CREADA → sin alerta', async () => {
+    prismaMock.reservationCheckout.findFirst.mockResolvedValue({
+      id: CITA,
+      venueId: NEGOCIO,
+      status: 'CREADA',
+      reservationId: 'reserva-d7',
+    } as any)
+
+    await processStripeConnectWebhookEvent(aviso('checkout.session.completed'))
+
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+  })
+
   it('una cita por pagar que no existe aquí (otro ambiente con la misma cuenta) → se contesta 2xx sin leer Stripe', async () => {
     prismaMock.reservationCheckout.findFirst.mockResolvedValue(null)
 
