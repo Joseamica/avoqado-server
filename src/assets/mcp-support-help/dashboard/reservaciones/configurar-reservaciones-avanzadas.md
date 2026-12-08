@@ -35,6 +35,7 @@ keywords:
   - les llega aviso cuando muevo una clase
   - cancelé una clase y no sé si avisa
   - a mi clienta le salió cambió lo que te devolvemos
+  - cancelé la clase y una alumna que ya había llegado no recuperó su clase
 ---
 
 ## Antes de empezar
@@ -67,7 +68,7 @@ Una clase se cambia o se cancela en **Reservaciones > Calendario**: abre la clas
 
 - **Cambias la hora de inicio y la nueva hora todavía no llega** (también si la clase ya había empezado y la corres porque la coach no llegó): cada clienta con reserva confirmada recibe un correo y un WhatsApp con la hora de antes, la nueva y la liga de su reserva. Desde ese momento y hasta que empiece la clase, cancelar o cambiarse a otra clase no le cuesta a la clienta, aunque tu regla de cancelación diga otra cosa: la clase regresa a su paquete y su depósito no se retiene, porque el cambio lo hiciste tú. Si no dejas que la clienta cancele o cambie desde su liga (**Ajustes > General**), el aviso le pide comunicarse con el negocio.
 - **Cambias sólo la hora de fin o el cupo, o pasas la clase a una hora que ya pasó:** no se manda aviso y sigue tu regla normal de cancelación.
-- **Cancelas la clase completa:** cada clienta recibe un correo de cancelación con un botón para reservar otro horario, y sus clases regresan a su paquete.
+- **Cancelas la clase completa:** cada clienta recibe un correo de cancelación con un botón para reservar otro horario, y sus clases regresan a su paquete. Las que ya registraron su llegada no se cancelan: su asistencia se queda, no recuperan su clase y no reciben el correo.
 - Las socias que reservaron con TotalPass o Wellhub no reciben estos avisos de Avoqado.
 - Si la clienta no cancela y no llega, aplica tu regla de No Show como siempre.
 - Si la clienta abre «Cancelar Reservación» en su liga y, antes de confirmar, empieza la clase o pasa tu plazo de devolución, no se cancela con menos de lo que le prometía: le sale «Cambió lo que te devolvemos si cancelas ahora… Revisa y vuelve a intentarlo.» y su liga le enseña lo que se devolvería ahora. Si vuelve a confirmar, se cancela con eso.

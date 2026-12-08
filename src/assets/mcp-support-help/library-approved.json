@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T21:06:50.789Z",
-  "approvedHash": "56722f8440ca75aa0463380b6d48f7d959bc79ac3ed481ea4d734b643cdf9248",
+  "approvedAt": "2026-12-08T21:16:15.447Z",
+  "approvedHash": "a61745bdc97147ec8f8ddce2cb1a892f4882df1104bc39ed41351aee206aff25",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -1032,7 +1032,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "274faa85896854fdf49aa3b3dda5d122d985766cbad5be0e212445aa10a68fe0",
+      "sha256": "26c5d4810919f955e606a5b1fa096d09dc5aab42483fde956838a1ca72996c3a",
       "requiredPermissions": [
         "reservations:update"
       ],
