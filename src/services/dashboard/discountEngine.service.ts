@@ -49,6 +49,7 @@ import { MOTIVO_BENEFICIO_REGRESADO } from '../online-ordering/cortesiaDeFolio'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
 import { devolverUsoDelDescuentoEnTx } from '../shared/usoDelDescuento'
 import { cobroDeTerminalEnCurso, rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx, tieneAbonoEnTx } from '../shared/cuentaConAbono'
+import { ACTOR_DE_LA_CORTESIA, endpointDeLaCortesiaDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 
 // ==========================================
 // TYPES & INTERFACES
@@ -232,14 +233,24 @@ export async function getEligibleDiscounts(
     // reporte y no cuentan como uso: el conteo es el de antes del arreglo (filas del descuento en las ventas de la clienta).
     // hz:b0c28cec:D17 v2 (Codex r4 #2): sin sus cuentas anuladas o borradas (anular sin cobrar no gasta), la misma regla que ya usa
     // `getCustomerDiscounts` para el descuento asignado. Codex r5 #3: cuenta CUENTAS, no filas (etiqueta + cupón del mismo descuento en
-    // la misma cuenta = 1 uso), también como `getCustomerDiscounts`.
+    // la misma cuenta = 1 uso), también como `getCustomerDiscounts`. D13-B (Codex de publicación r8 #3): la cortesía sin tope de Mesas
+    // no deja fila; su constancia (`llaveDelDescuentoDeMesa`) cuenta igual, una vez por cuenta. Codex r11 #1/#4: la constancia se queda en
+    // el origen de «Fusionar cuentas» (cancelada con `mergedIntoOrderId`), que sigue contando: el uso es de la clienta de ESA cuenta.
     if (discount.maxUsesPerCustomer !== null && customerId) {
       const [usos] = await db.$queryRaw<Array<{ n: number }>>`
-        SELECT count(DISTINCT o.id)::int AS n FROM "OrderDiscount" od
-        JOIN "Order" o ON o.id = od."orderId"
-        WHERE od."discountId" = ${discount.id} AND o."customerId" = ${customerId}
-          AND o.status::text NOT IN ('CANCELLED', 'DELETED')
-          AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true'`
+        SELECT count(DISTINCT o.id)::int AS n FROM (
+          SELECT o.id FROM "OrderDiscount" od
+          JOIN "Order" o ON o.id = od."orderId"
+          WHERE od."discountId" = ${discount.id} AND o."customerId" = ${customerId}
+            AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+            AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true'
+          UNION
+          SELECT o.id FROM "IdempotencyRequest" ir
+          JOIN "Order" o ON o.id = ir."idempotencyKey"
+          WHERE ir."organizationId" = ${venueId} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
+            AND ir.endpoint = ${endpointDeLaCortesiaDeMesa(discount.id)} AND o."customerId" = ${customerId}
+            AND (o.status::text NOT IN ('CANCELLED', 'DELETED') OR o."mergedIntoOrderId" IS NOT NULL)
+        ) o`
       const customerUses = usos?.n ?? 0
       if (customerUses >= discount.maxUsesPerCustomer) {
         continue
@@ -339,21 +350,34 @@ export async function getCustomerDiscounts(
   // una por venta (un descuento de artículo deja una fila por renglón; `currentUses` también sube una vez por venta) y sin las
   // anuladas o borradas (anular sin cobrar no gasta, como el cupón). `usageCount` queda como piso. Un agregado, sin N+1.
   // Parte de SUS órdenes (el `OFFSET 0` impide que Postgres recorra las aplicaciones del descuento, que son de todas), como S13.
+  // D13-B (Codex de publicación r8 #3): la cortesía sin tope de Mesas no deja fila; su constancia cuenta como una venta con ese descuento.
   // ponytail: recorre el historial de UNA clienta; si alguna pasa de ~10,000 ventas, índice `Order(venueId, customerId)`.
   const topeDe = (cd: (typeof customerDiscounts)[number]) => cd.maxUses ?? cd.discount.maxUsesPerCustomer
   const conTope = customerDiscounts.filter(cd => topeDe(cd) !== null).map(cd => cd.discountId)
   const usos = new Map<string, number>()
   if (conTope.length > 0) {
+    // Codex r12 / CI (miCuenta R5'): la constancia se busca desde las constancias del negocio (pocas), no una por cuenta × descuento.
+    // Una cuenta fusionada sólo cuenta por su constancia (sus filas reales siguen fuera, como el motor).
     const filas = await db.$queryRaw<Array<{ discountId: string; ventas: number }>>`
-      SELECT x."discountId", count(DISTINCT o.id)::int AS ventas
-      FROM "Order" o
-      CROSS JOIN LATERAL (
-        SELECT od."discountId" FROM "OrderDiscount" od
-        WHERE od."orderId" = o.id AND od."discountId" = ANY(${conTope}::text[])
-          AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
-      ) x
-      WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
-      GROUP BY x."discountId"`
+      SELECT o."discountId", count(DISTINCT o.id)::int AS ventas FROM (
+        SELECT o.id, x."discountId"
+        FROM "Order" o
+        CROSS JOIN LATERAL (
+          SELECT od."discountId" FROM "OrderDiscount" od
+          WHERE od."orderId" = o.id AND od."discountId" = ANY(${conTope}::text[])
+            AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
+        ) x
+        WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+        UNION ALL
+        SELECT o.id, split_part(ir.endpoint, '/', 4)
+        FROM "IdempotencyRequest" ir
+        JOIN "Order" o ON o.id = ir."idempotencyKey"
+        WHERE ir."organizationId" = ${venueId} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
+          AND ir.endpoint = ANY(${conTope.map(endpointDeLaCortesiaDeMesa)}::text[])
+          AND o."customerId" = ${customerId} AND o."venueId" = ${venueId}
+          AND (o.status::text NOT IN ('CANCELLED', 'DELETED') OR o."mergedIntoOrderId" IS NOT NULL)
+      ) o
+      GROUP BY o."discountId"`
     for (const f of filas) usos.set(f.discountId, f.ventas)
   }
 

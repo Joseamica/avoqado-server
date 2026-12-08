@@ -92,10 +92,13 @@ export function registerOverviewTools(server: McpServer, scope: McpScope) {
             })
           : null,
         canShifts ? prisma.shift.count({ where: { ...base, status: { in: [ShiftStatus.OPEN, ShiftStatus.CLOSING] } } }) : null,
-        canReservations ? prisma.reservation.count({ where: { ...base, startsAt: { gte: dayStart, lte: dayEnd } } }) : null,
+        // hz:ea4f509b:D2: sin el folio de antes de un cambio de clase (`changedToReservationId`): la alumna cuenta una vez.
+        canReservations
+          ? prisma.reservation.count({ where: { ...base, startsAt: { gte: dayStart, lte: dayEnd }, changedToReservationId: null } })
+          : null,
         canReservations
           ? prisma.reservation.findFirst({
-              where: { ...base, startsAt: { gte: now, lte: dayEnd } },
+              where: { ...base, startsAt: { gte: now, lte: dayEnd }, changedToReservationId: null },
               select: { startsAt: true, partySize: true, guestName: true, confirmationCode: true },
               orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
             })
