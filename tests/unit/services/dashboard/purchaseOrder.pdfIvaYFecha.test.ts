@@ -7,6 +7,7 @@
  *
  * pdfkit comprime el contenido, así que el PDF se prueba con lo que se le pasa a cada `text()`.
  */
+import path from 'path'
 import PDFDocument from 'pdfkit'
 import { Decimal } from '@prisma/client/runtime/library'
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -140,6 +141,23 @@ describe('PDF de la orden de compra', () => {
     expect(t).toContain('Comisión (3.5%):')
   })
 
+  it('la etiqueta de la tasa más larga va en UN renglón y no choca con su importe: el bloque de totales de D1 sigue midiendo 20 por renglón', async () => {
+    const t = await textos(orden({ taxRate: new Decimal('0.1275'), commissionRate: new Decimal('0.1275') }))
+    const etiquetas = t.filter(x => /^(IVA|Comisión) \(/.test(x))
+    expect(etiquetas).toEqual(['IVA (12.75%):', 'Comisión (12.75%):'])
+
+    const doc = new PDFDocument({ size: 'LETTER', margin: 50 })
+    doc.registerFont('Inter', path.join(__dirname, '../../../../src/assets/fonts/Inter-Regular.ttf'))
+    doc.fontSize(10).font('Inter')
+    const unRenglon = doc.heightOfString('X')
+    for (const e of etiquetas) {
+      // `text(e, 380, y)` sin ancho le da a la etiqueta hasta el margen derecho (612 − 380 − 50): no se parte.
+      expect(doc.heightOfString(e, { width: 612 - 380 - 50 })).toBe(unRenglon)
+      // Y termina antes de donde empieza un importe grande, alineado a la derecha en 470 → 560.
+      expect(380 + doc.widthOfString(e)).toBeLessThan(560 - doc.widthOfString('$99,999.99'))
+    }
+  })
+
   it('🔴 la fecha y la entrega salen con el día del negocio', async () => {
     const t = await textos(orden())
 
@@ -163,6 +181,29 @@ describe('correo de la orden de compra al proveedor', () => {
     expect(html).not.toContain('8 de diciembre de 2026')
     expect(text).toContain('7 de diciembre de 2026')
     expect(text).toContain('Fecha esperada de entrega: 10 de diciembre de 2026')
+  })
+
+  it('🔴 con comisión, el correo la enseña para que la suma cuadre: 100 + 16 + 5 = 121', async () => {
+    const { html, text } = await enviar(orden())
+
+    // HTML con entidades, texto plano en ASCII (EMAIL_STANDARDS, regla 5).
+    expect(html).toContain('Comisi&oacute;n (5%)')
+    expect(html).toContain('$5.00')
+    expect(text).toContain('Comision (5%): $5.00')
+    // En el orden de la suma: subtotal, impuesto, comisión y total.
+    const pos = ['Subtotal: $100.00', 'Impuesto estimado (16%): $16.00', 'Comision (5%): $5.00', 'TOTAL: $121.00'].map(t => text.indexOf(t))
+    expect(pos.every(p => p >= 0)).toBe(true)
+    expect([...pos].sort((a, b) => a - b)).toEqual(pos)
+  })
+
+  it('sin comisión no sale la fila', async () => {
+    const { html, text } = await enviar(
+      orden({ commission: new Decimal('0'), commissionRate: new Decimal('0'), total: new Decimal('116') }),
+    )
+
+    expect(html).not.toContain('Comisi')
+    expect(text).not.toContain('Comision')
+    expect(text).toContain('TOTAL: $116.00')
   })
 
   it('la tasa con el mismo formato que el PDF: 16 y 3.5', async () => {

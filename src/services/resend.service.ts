@@ -1600,6 +1600,8 @@ interface PurchaseOrderEmailData {
   subtotal: string
   taxRate: number
   taxAmount: string
+  /** La comisión de la orden, si tiene (> 0): sin esta fila, Subtotal + Impuesto no daba el Total (hz:7b93121d:D3). */
+  commission?: { rate: number; amount: string } | null
   total: string
   notes?: string | null
 }
@@ -1720,6 +1722,7 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
     <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
       ${totalRow('Subtotal', `$${data.subtotal}`)}
       ${totalRow(`Impuesto estimado (${taxPercent}%)`, `$${data.taxAmount}`)}
+      ${data.commission ? totalRow(`Comisi&oacute;n (${tasaEnPorcentaje(data.commission.rate)}%)`, `$${data.commission.amount}`) : ''}
       ${totalRow('Total', `$${data.total}`, true)}
     </table>
 ${
@@ -1768,7 +1771,7 @@ ${itemRowsText}
 
 Subtotal: $${data.subtotal}
 Impuesto estimado (${taxPercent}%): $${data.taxAmount}
-TOTAL: $${data.total}
+${data.commission ? `Comision (${tasaEnPorcentaje(data.commission.rate)}%): $${data.commission.amount}\n` : ''}TOTAL: $${data.total}
 ${data.notes ? `\nNOTAS\n${data.notes}\n` : ''}
 ---
 Comunicate con ${data.venueName} para obtener mas informacion sobre sus practicas de privacidad.

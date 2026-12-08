@@ -497,6 +497,8 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       subtotal: po.subtotal.toFixed(2),
       taxRate: po.taxRate.toNumber(),
       taxAmount: po.taxAmount.toFixed(2),
+      commission:
+        po.commission && po.commission.toNumber() > 0 ? { rate: po.commissionRate.toNumber(), amount: po.commission.toFixed(2) } : null,
       total: po.total.toFixed(2),
       notes: po.notes || null,
     })
