@@ -76,6 +76,26 @@ export const motivoDeUnidadDelRenglon = (
 ): string | null => (esUnidadDeTemperatura(unidadDelRenglon) && unidadDelRenglon !== unidadDelArticulo ? TEMPERATURA_NO_ES_CANTIDAD : null)
 
 /**
+ * hz:7b93121d:D2: en el asistente la unidad la DICE una persona («2 kg de mayonesa»). Si no se podría recibir (insumo: otro tipo
+ * de unidad; producto: otra unidad), se rechaza para que el asistente pregunte. El SERVIDOR no corrige unidades a propósito
+ * (decisión A del founder, 8-dic): cambiarla sin avisar cambia lo que se le pide al proveedor. Las temperaturas siguen con
+ * `motivoDeUnidadDelRenglon`, que corre antes.
+ */
+export function motivoDeUnidadQueNoCuadra(
+  unidadDelRenglon: Unit | string | null | undefined,
+  articulo: { name: string; unit: Unit | null },
+  esProducto: boolean,
+): string | null {
+  if (!unidadDelRenglon || !articulo.unit || unidadDelRenglon === articulo.unit) return null
+  const tipo = UNIT_METADATA[unidadDelRenglon as Unit]?.type
+  const cuadra = !esProducto && tipo !== undefined && tipo === UNIT_METADATA[articulo.unit]?.type
+  if (cuadra) return null
+  // El asistente recorta el error a 200 caracteres: las unidades van primero y el nombre se acorta (Codex D2 r4 #1).
+  const nombre = articulo.name.length > 80 ? `${articulo.name.slice(0, 79)}…` : articulo.name
+  return `Unidad ${unidadDelRenglon} no cuadra: el artículo se lleva en ${articulo.unit} (${nombre})`
+}
+
+/**
  * Lo único peligroso al RECIBIR: convertir entre °C y °F, que lleva desplazamiento (10 °C = 50 °F, 0 °C = 32 °F) y rompe
  * «cantidad × costo». En la misma unidad (o con presentación, que multiplica por un factor) no hay conversión: un renglón viejo
  * de un insumo o producto viejo en °C se recibe como siempre (Codex t0b-r2 #1 y #2; hay 0 en producción, medido el 6-dic).
