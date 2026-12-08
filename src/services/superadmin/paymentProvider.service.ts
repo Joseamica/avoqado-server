@@ -2,6 +2,7 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ProviderType } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { RESERVA_CON_DINERO } from '@/services/dashboard/ecommerceMerchant.service'
 
 /**
  * PaymentProvider Service
@@ -322,21 +323,27 @@ export async function getPaymentProviderBlockers(id: string): Promise<ProviderBl
         providerMerchantId: true,
         venue: { select: { name: true } },
         _count: {
-          select: { checkoutSessions: true, paymentLinks: true, payments: true, reservations: true },
+          select: { checkoutSessions: true, paymentLinks: true, payments: true },
         },
       },
     }),
   ])
-  // hz:ea4f509b:D7 G4: lo mismo que revisa el borrado del canal: con una clienta pagando su cita por ese canal, no se puede quitar.
-  const pagosEnCurso = new Map(
-    (
-      await prisma.reservationCheckout.groupBy({
-        by: ['ecommerceMerchantId'],
-        where: { ecommerceMerchantId: { in: ecommerce.map(e => e.id) }, status: 'ESPERANDO_PAGO' },
-        _count: { _all: true },
-      })
-    ).map(g => [g.ecommerceMerchantId, g._count._all]),
-  )
+  // hz:ea4f509b:D7 G4/H2: la misma regla que el borrado del canal: sus reservas con dinero y sus citas por pagar en curso.
+  const canales = ecommerce.map(e => e.id)
+  const [conDinero, enCursoPorCanal] = await Promise.all([
+    prisma.reservation.groupBy({
+      by: ['ecommerceMerchantId'],
+      where: { ecommerceMerchantId: { in: canales }, ...RESERVA_CON_DINERO },
+      _count: { _all: true },
+    }),
+    prisma.reservationCheckout.groupBy({
+      by: ['ecommerceMerchantId'],
+      where: { ecommerceMerchantId: { in: canales }, status: 'ESPERANDO_PAGO' },
+      _count: { _all: true },
+    }),
+  ])
+  const reservasPorCanal = new Map(conDinero.map(g => [g.ecommerceMerchantId, g._count._all]))
+  const pagosEnCurso = new Map(enCursoPorCanal.map(g => [g.ecommerceMerchantId, g._count._all]))
   const c = provider._count
   const canDelete = c.merchants === 0 && c.ecommerceMerchants === 0 && c.webhooks === 0 && c.eventLogs === 0 && c.costStructures === 0
   return {
@@ -352,7 +359,8 @@ export async function getPaymentProviderBlockers(id: string): Promise<ProviderBl
       if (h.payments > 0) parts.push(`${h.payments} pago(s)`)
       if (h.checkoutSessions > 0) parts.push(`${h.checkoutSessions} sesión(es)`)
       if (h.paymentLinks > 0) parts.push(`${h.paymentLinks} link(s)`)
-      if (h.reservations > 0) parts.push(`${h.reservations} reservación(es)`)
+      const reservas = reservasPorCanal.get(e.id) ?? 0
+      if (reservas > 0) parts.push(`${reservas} reservación(es)`)
       const enCurso = pagosEnCurso.get(e.id) ?? 0
       if (enCurso > 0) parts.push(`${enCurso} pago(s) en línea de reservas en curso`)
       const removable = parts.length === 0

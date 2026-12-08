@@ -417,11 +417,20 @@ export async function assertSinPagosDeReservasEnCurso(merchantId: string, accion
 }
 
 /**
- * hz:ea4f509b:D7 G1: las reservas que cobraron (o intentaron cobrar) su anticipo con este canal. Mientras exista una, el canal es
- * historial: su devolución, su disputa o su cobro tardío necesitan la cuenta que cobró (al borrarlo, la reserva se queda sin canal).
- * UNA regla para el borrado del panel y el del SUPERADMIN.
+ * hz:ea4f509b:D7 H2: una reserva «con dinero» en su canal: su anticipo se cobró (y quizá se devolvió, se retuvo o está en disputa) o
+ * su devolución sigue viva. Un anticipo vencido o nunca pagado no ata el canal (al borrarlo, esa reserva sólo se queda sin canal).
  */
-export const reservasDelCanal = (merchantId: string) => prisma.reservation.count({ where: { ecommerceMerchantId: merchantId } })
+export const RESERVA_CON_DINERO: Prisma.ReservationWhereInput = {
+  OR: [{ depositStatus: { in: ['PAID', 'REFUNDED', 'FORFEITED', 'DISPUTED'] } }, { refundStatus: { in: ['PENDING', 'FAILED'] } }],
+}
+
+/**
+ * hz:ea4f509b:D7 G1/H2: las reservas con dinero de este canal. Mientras exista una, el canal es historial: su devolución, su disputa
+ * o su cobro tardío necesitan la cuenta que cobró. UNA regla para el borrado del panel, el del SUPERADMIN y la vista previa de
+ * «Borrar provider»; junto con las citas por pagar en curso (`assertSinPagosDeReservasEnCurso`).
+ */
+export const reservasDelCanal = (merchantId: string) =>
+  prisma.reservation.count({ where: { ecommerceMerchantId: merchantId, ...RESERVA_CON_DINERO } })
 
 /** La cuenta de Stripe de un canal (la que leen el cobro y la devolución). */
 const cuentaDeStripe = (credenciales: unknown) => (credenciales as { connectAccountId?: string } | null)?.connectAccountId ?? null

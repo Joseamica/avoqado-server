@@ -64,7 +64,13 @@ it('G1: cuenta las reservaciones del canal con la misma función que el panel �
   prismaMock.reservation.count.mockResolvedValue(3 as any)
   const r = res()
   await deleteEcommerceMerchant({ params: { id: 'm1' }, headers: {} } as any, r)
-  expect(prismaMock.reservation.count).toHaveBeenCalledWith({ where: { ecommerceMerchantId: 'm1' } })
+  expect(prismaMock.reservation.count).toHaveBeenCalledWith({
+    where: {
+      ecommerceMerchantId: 'm1',
+      // H2: sólo las reservas con dinero (un anticipo vencido o nunca pagado no ata el canal).
+      OR: [{ depositStatus: { in: ['PAID', 'REFUNDED', 'FORFEITED', 'DISPUTED'] } }, { refundStatus: { in: ['PENDING', 'FAILED'] } }],
+    },
+  })
   expect(r.status).toHaveBeenCalledWith(400)
   expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ success: false, error: expect.stringContaining('3 reservación(es)') }))
   expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()

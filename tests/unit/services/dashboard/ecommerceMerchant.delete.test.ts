@@ -112,7 +112,13 @@ describe('G1 · canal con reservas que cobraron por él', () => {
       code: 'ECOMMERCE_MERCHANT_HAS_RESERVATIONS',
       message: expect.stringContaining('2 reservaciones con anticipo en línea'),
     })
-    expect(prismaMock.reservation.count).toHaveBeenCalledWith({ where: { ecommerceMerchantId: 'm1' } })
+    expect(prismaMock.reservation.count).toHaveBeenCalledWith({
+      where: {
+        ecommerceMerchantId: 'm1',
+        // H2: sólo las reservas con dinero (un anticipo vencido o nunca pagado no ata el canal).
+        OR: [{ depositStatus: { in: ['PAID', 'REFUNDED', 'FORFEITED', 'DISPUTED'] } }, { refundStatus: { in: ['PENDING', 'FAILED'] } }],
+      },
+    })
     expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
   })
 })
