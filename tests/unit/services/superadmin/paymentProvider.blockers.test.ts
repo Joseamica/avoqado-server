@@ -67,9 +67,9 @@ it('H2/J1: cuenta sólo las reservas que atan el canal (con dinero o con liga em
   ])
 })
 
-// hz:fa9494ad:D3: lo demás que frena el borrado del canal también sale en la vista previa (antes decía «se puede quitar» y el
-// borrado rebotaba): los cobros de pedidos en línea con tarjeta y una cuenta de Stripe ya activa.
-it('D3: un canal con cobros de pedidos en línea o con su cuenta de Stripe activa no se ofrece como «se puede quitar»', async () => {
+// hz:fa9494ad:D3: la vista previa cuenta lo mismo que el borrado del canal del SUPERADMIN (antes decía «se puede quitar» y el borrado
+// rebotaba): también los cobros de pedidos en línea con tarjeta. Una cuenta de Stripe activa sin historial la deja borrar, igual que él.
+it('D3: un canal con cobros de pedidos en línea no se ofrece como «se puede quitar»; uno activo sin historial sí', async () => {
   prismaMock.reservationCheckout.groupBy.mockResolvedValue([])
   prismaMock.ecommerceMerchant.findMany.mockResolvedValue([
     { ...canal('c1'), chargesEnabled: false, _count: { checkoutSessions: 0, paymentLinks: 0, payments: 0, onlineOrderCharges: 3 } },
@@ -81,6 +81,6 @@ it('D3: un canal con cobros de pedidos en línea o con su cuenta de Stripe activ
   expect(prismaMock.ecommerceMerchant.findMany.mock.calls[0][0].select._count.select).toHaveProperty('onlineOrderCharges', true)
   expect(vista.ecommerceMerchants).toEqual([
     expect.objectContaining({ id: 'c1', removable: false, reason: '3 cobro(s) de pedidos en línea' }),
-    expect.objectContaining({ id: 'c2', removable: false, reason: 'cuenta de Stripe activa (usa «Desactivar»)' }),
+    expect.objectContaining({ id: 'c2', removable: true, reason: undefined }),
   ])
 })

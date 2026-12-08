@@ -150,6 +150,16 @@ describe('cobroDeLaCita', () => {
     expect(c.depositos).toEqual(expect.objectContaining({ enabled: false }))
   })
 
+  it.each([
+    ['en el local primero', ['local', 'hereda']],
+    ['el que hereda primero', ['hereda', 'local']],
+  ])('D5 · Codex r1 #2: con uno «en el local» y otro que hereda, el depósito general se cobra en cualquier orden (%s)', (_c, orden) => {
+    const porId = { local: servicio('local', 500, 'at_venue'), hereda: servicio('hereda', 300, 'inherit') }
+    const servicios = orden.map(id => porId[id as keyof typeof porId])
+    const c = cotizar({ servicios, ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 200 } } })
+    expect(c.hoy.toNumber()).toBe(200)
+  })
+
   it('D5 · el servicio que hereda sigue pagando el depósito general', () => {
     const c = cotizar({
       servicios: [servicio('a', 800, 'inherit')],

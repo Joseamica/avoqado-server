@@ -478,11 +478,12 @@ export async function createReservation(
         modifierRows = modifiers.persistRows
         modifierDelta = modifiers.totalDelta
 
-        // hz:fa9494ad:D6: la página de reservas y la app de la clienta (sin `windowSemantics: base`) mandan el horario que les ofreció
-        // la disponibilidad, que YA trae los minutos de los extras. Para ellas la cita dura lo del catálogo + los extras, una vez;
-        // sumárselos a su ventana la alargaba otra vez (servicio de 30 + extra de 5 quedaba de 40).
+        // hz:fa9494ad:D6: la página de reservas (sin `windowSemantics: base`) manda el horario que le ofreció la disponibilidad, que
+        // YA trae los minutos de los extras. Para ella la cita dura lo del catálogo + los extras, una vez, y su ventana es ésa;
+        // sumárselos a su ventana la alargaba otra vez (servicio de 30 + extra de 5 quedaba de 40). La app de la clienta (legacy)
+        // sigue como estaba: con su propia duración por omisión, la ventana y la duración se separarían (Codex r1 #4).
         const baseDelCatalogo =
-          isAppointment && esDelCliente && modifiers.totalDurationDelta !== 0
+          isAppointment && context.writeOrigin === 'PUBLIC' && modifiers.totalDurationDelta !== 0
             ? await resolveAppointmentBaseDurationIfAllAppointments(tx, { venueId, productIds: bookedProductIds, settings })
             : null
 
@@ -503,11 +504,9 @@ export async function createReservation(
         // RES-PY45XU). La ventana sólo se ESTIRA: si recepción apartó a
         // propósito más calendario del que dura el servicio, se respeta.
         const rawEndsAtWithModifiers =
-          modifiers.totalDurationDelta === 0 || baseDelCatalogo !== null
-            ? data.endsAt
-            : new Date(data.endsAt.getTime() + modifiers.totalDurationDelta * 60_000)
+          modifiers.totalDurationDelta === 0 ? data.endsAt : new Date(data.endsAt.getTime() + modifiers.totalDurationDelta * 60_000)
         const minimumEndsAt = new Date(data.startsAt.getTime() + finalDuration * 60_000)
-        finalEndsAt = minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
+        finalEndsAt = baseDelCatalogo !== null || minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
       }
 

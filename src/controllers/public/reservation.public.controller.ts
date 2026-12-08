@@ -245,9 +245,10 @@ export function cobroDeLaCita(e: {
 
   const depositos = e.ajustes.deposits
   // hz:fa9494ad:D5: manda lo que el negocio eligió para el servicio (como Square: depósito para todos los servicios o sólo los
-  // elegidos). «Pagar en el local» explícito no cobra el depósito general; sólo el servicio que «hereda» lo paga.
-  const enElLocalPorElServicio = porId.get(e.leadId)?.upfrontPolicy === 'at_venue'
-  if (depositos?.enabled && depositos.mode !== 'none' && !enElLocalPorElServicio) {
+  // elegidos). Si TODOS los servicios dicen «Pagar en el local», no se cobra el depósito general; con uno que «hereda», sí, en
+  // cualquier orden (Codex r1 #2: decidirlo por el primero hacía que el orden cambiara el cobro).
+  const todosEnElLocal = e.ids.every(id => porId.get(id)?.upfrontPolicy === 'at_venue')
+  if (depositos?.enabled && depositos.mode !== 'none' && !todosEnElLocal) {
     if (depositos.mode === 'card_hold') throw new BadRequestError('El modo card_hold aun no esta soportado para reservas publicas')
     const lider = porId.get(e.leadId)?.price
     const deposito = reservationService.calculateDepositAmount(
