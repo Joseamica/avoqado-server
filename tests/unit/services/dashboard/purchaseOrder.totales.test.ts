@@ -61,6 +61,12 @@ describe('calcularTotalesDeOrden', () => {
     expect(totalAmount.toString()).toBe('12100')
   })
 
+  it('🔴 cada parte va al centavo y el total es su suma, como el CFDI: $10.013 al 16 % + 3 % = $10.01 + $1.60 + $0.30 = $11.91 (D51 r3)', () => {
+    const { subtotal, taxAmount, commission, totalAmount } = calcularTotalesDeOrden(new Decimal('10.013'), 0.16, 0.03)
+    expect([subtotal, taxAmount, commission, totalAmount].map(v => v.toFixed(2))).toEqual(['10.01', '1.60', '0.30', '11.91'])
+    expect(subtotal.add(taxAmount).add(commission).equals(totalAmount)).toBe(true)
+  })
+
   it('un subtotal en cero no inventa impuesto ni comisión', () => {
     const { taxAmount, commission, totalAmount } = calcularTotalesDeOrden(new Decimal(0), 0.16, 0.05)
     expect(taxAmount.toString()).toBe('0')

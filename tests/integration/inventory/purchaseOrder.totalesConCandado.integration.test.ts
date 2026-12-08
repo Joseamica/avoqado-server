@@ -7,6 +7,7 @@ import {
   updatePurchaseOrderFees,
   updatePurchaseOrderItemStatus,
 } from '@/services/dashboard/purchaseOrder.service'
+import { createPurchaseOrder as createPurchaseOrderDelPos } from '@/services/mobile/purchase-order.mobile.service'
 import { Decimal } from '@prisma/client/runtime/library'
 import { Prisma } from '@prisma/client'
 
@@ -63,11 +64,20 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
 
   const leer = (id: string) => prisma.purchaseOrder.findUniqueOrThrow({ where: { id } })
 
-  /** El total que corresponde a lo guardado: Σ precio × cantidad × (1 + IVA + comisión), al centavo como la columna. */
+  /**
+   * El total que corresponde a lo guardado (D51, Codex r3: como el CFDI, Total = SubTotal + impuestos): el subtotal de los renglones
+   * al centavo, más su IVA al centavo, más su comisión al centavo. Lo que se ve suma lo que se cobra.
+   */
   async function totalQueCorresponde(id: string) {
     const orden = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id }, include: { items: true } })
-    const subtotal = orden.items.reduce((s, i) => s.add(new Decimal(i.unitPrice).mul(i.quantityOrdered)), new Decimal(0))
-    return subtotal.mul(new Decimal(1).add(orden.taxRate).add(orden.commissionRate)).toDecimalPlaces(2).toFixed(2)
+    const subtotal = orden.items
+      .reduce((s, i) => s.add(new Decimal(i.unitPrice).mul(i.quantityOrdered)), new Decimal(0))
+      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+    const parte = (tasa: Decimal) => subtotal.mul(tasa).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+    return subtotal
+      .add(parte(new Decimal(orden.taxRate)))
+      .add(parte(new Decimal(orden.commissionRate)))
+      .toFixed(2)
   }
 
   /** Otra persona tiene la orden bloqueada: corre `mientras` con el candado puesto y suelta cuando se le pide. */
@@ -110,14 +120,15 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     await prisma.$disconnect()
   })
 
-  it('🔴 «Editar tarifas» con las mismas tasas no cambia el total: $10.013 al 16 % sigue en $11.62 (Codex r3 #3)', async () => {
+  it('🔴 el total es la suma de lo que se ve, como el CFDI: $10.013 al 16 % = $10.01 + $1.60 = $11.61, y «Editar tarifas» con lo mismo no lo mueve (D51 r3)', async () => {
     const n = await negocio()
     const orden = await crear(n, 10.013)
-    expect(new Decimal((await leer(orden.id)).total).toFixed(2)).toBe('11.62')
+    const creada = await leer(orden.id)
+    expect([creada.subtotal, creada.taxAmount, creada.total].map(v => new Decimal(v).toFixed(2))).toEqual(['10.01', '1.60', '11.61'])
 
     await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.16, commissionRate: 0 })
 
-    expect(new Decimal((await leer(orden.id)).total).toFixed(2)).toBe('11.62')
+    expect(new Decimal((await leer(orden.id)).total).toFixed(2)).toBe('11.61')
   })
 
   it('🔴 el COMPRADOR cambia renglones mientras el DUEÑO cambia las tasas: el total cuadra con las tasas guardadas ($236, no $242)', async () => {
@@ -218,7 +229,7 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
 
   // ── Ronda 1 de Codex ────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it('🔴 una cantidad con más de 3 decimales se calcula como se guarda: 0.9996 kg × $10.014 al 16 % da $11.62 (Codex r1 #1)', async () => {
+  it('🔴 una cantidad con más de 3 decimales se calcula como se guarda: 0.9996 kg × $10.014 al 16 % da $10.01 + $1.60 = $11.61 (Codex r1 #1)', async () => {
     const n = await negocio()
     const orden = await createPurchaseOrder(n.venueId, {
       supplierId: n.supplierId,
@@ -229,7 +240,7 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
       items: [{ rawMaterialId: n.rawMaterialId, quantityOrdered: 0.9996, unit: 'KILOGRAM', unitPrice: 10.014 }],
     })
     const guardada = await leer(orden.id)
-    expect(new Decimal(guardada.total).toFixed(2)).toBe('11.62')
+    expect(new Decimal(guardada.total).toFixed(2)).toBe('11.61')
     expect(new Decimal(guardada.total).toFixed(2)).toBe(await totalQueCorresponde(orden.id))
   })
 
@@ -334,18 +345,78 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     expect(await importes()).toEqual({ renglon: '500.00', subtotal: '500.00' })
   })
 
-  it('🔴 una orden vieja con el IVA corrido un centavo lo corrige al cambiar la comisión: $0.24 y $1.78, no $0.23 y $1.77 (Codex r2 #3)', async () => {
+  it('🔴 «Editar tarifas» sólo recalcula lo que cambiaste: una orden vieja con IVA $0.23 lo conserva al cambiar sólo la comisión, y el total suma lo que se ve ($1.47 + $0.23 + $0.07) (D51 r3)', async () => {
     const n = await negocio()
     const orden = await crear(n, 1.469, 0.16, 0)
-    // Como la dejó el cálculo viejo (0.9996 kg guardados como 1.000): IVA $0.23 y total $1.70 con la tasa en 16 %.
+    // Como la dejó el cálculo viejo: IVA $0.23 y total $1.70 con la tasa en 16 %.
     await prisma.purchaseOrder.update({ where: { id: orden.id }, data: { taxAmount: new Decimal('0.23'), total: new Decimal('1.70') } })
 
     await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.16, commissionRate: 0.05 }, n.staffId)
 
     const guardada = await leer(orden.id)
-    expect(new Decimal(guardada.taxAmount).toFixed(2)).toBe('0.24')
+    expect(new Decimal(guardada.taxAmount).toFixed(2)).toBe('0.23')
     expect(new Decimal(guardada.commission).toFixed(2)).toBe('0.07')
-    expect(new Decimal(guardada.total).toFixed(2)).toBe('1.78')
+    expect(new Decimal(guardada.total).toFixed(2)).toBe('1.77')
+  })
+
+  it('🔴 un impuesto fijo de antes ($1,600.49 sobre $10,000) no se toca al cambiar sólo la comisión: $12,100.49; cambiar el IVA sí lo recalcula (Codex r3 #1)', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 10000, 0.16, 0)
+    // Como lo guardó el panel viejo con impuesto fijo: $1,600.49 con la tasa en 16 %.
+    await prisma.purchaseOrder.update({
+      where: { id: orden.id },
+      data: { taxAmount: new Decimal('1600.49'), total: new Decimal('11600.49') },
+    })
+
+    await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.16, commissionRate: 0.05 }, n.staffId)
+    let guardada = await leer(orden.id)
+    expect([guardada.taxAmount, guardada.commission, guardada.total].map(v => new Decimal(v).toFixed(2))).toEqual([
+      '1600.49',
+      '500.00',
+      '12100.49',
+    ])
+
+    await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.08, commissionRate: 0.05 }, n.staffId)
+    guardada = await leer(orden.id)
+    expect([guardada.taxAmount, guardada.commission, guardada.total].map(v => new Decimal(v).toFixed(2))).toEqual([
+      '800.00',
+      '500.00',
+      '11300.00',
+    ])
+  })
+
+  it('🔴 «Editar tarifas» parte del subtotal guardado: con $500.25 guardados y 5 % de comisión el total es $500.25 + $80.04 + $25.01 (Codex r3 #2)', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 500, 0.16, 0)
+    // Una orden vieja cuyo subtotal no salió de sus renglones (alta del POS con 1.00049 kg): $500.25 y su IVA $80.04.
+    await prisma.purchaseOrder.update({
+      where: { id: orden.id },
+      data: { subtotal: new Decimal('500.25'), taxAmount: new Decimal('80.04'), total: new Decimal('580.29') },
+    })
+
+    await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.16, commissionRate: 0.05 }, n.staffId)
+
+    const guardada = await leer(orden.id)
+    expect([guardada.subtotal, guardada.taxAmount, guardada.commission, guardada.total].map(v => new Decimal(v).toFixed(2))).toEqual([
+      '500.25',
+      '80.04',
+      '25.01',
+      '605.30',
+    ])
+  })
+
+  it('🔴 el alta del POS calcula con la cantidad como se guarda: 1.00049 kg × $500 da renglón y subtotal de $500.00 y total $580.00 (Codex r3 #2)', async () => {
+    const n = await negocio()
+    const creada = await createPurchaseOrderDelPos({
+      venueId: n.venueId,
+      staffId: n.staffId,
+      supplierName: 'Proveedor del POS',
+      items: [{ rawMaterialId: n.rawMaterialId, quantity: 1.00049, unit: 'KILOGRAM', unitPrice: 50000 }] as never,
+    })
+    const o = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: (creada as { id: string }).id }, include: { items: true } })
+    expect(new Decimal(o.items[0].total).toFixed(2)).toBe('500.00')
+    expect([o.subtotal, o.taxAmount, o.total].map(v => new Decimal(v).toFixed(2))).toEqual(['500.00', '80.00', '580.00'])
+    expect(new Decimal(o.total).toFixed(2)).toBe(await totalQueCorresponde(o.id))
   })
 
   it('🔴 la tasa se calcula como se guarda: 0.160049 sobre $10,000 queda en 16 % y $11,600.00, al crear y en «Editar tarifas» (Codex r2 #4)', async () => {

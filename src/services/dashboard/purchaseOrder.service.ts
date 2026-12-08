@@ -132,10 +132,19 @@ export function calcularTotalesDeOrden(
   subtotal: Decimal,
   taxRate: Decimal | number,
   commissionRate: Decimal | number | null | undefined,
-): { taxAmount: Decimal; commission: Decimal; totalAmount: Decimal } {
-  const taxAmount = subtotal.mul(tasaComoSeGuarda(taxRate))
-  const commission = subtotal.mul(tasaComoSeGuarda(commissionRate))
-  return { taxAmount, commission, totalAmount: subtotal.add(taxAmount).add(commission) }
+): { subtotal: Decimal; taxAmount: Decimal; commission: Decimal; totalAmount: Decimal } {
+  // 🔴 Cada parte al centavo y el total es su SUMA, como el CFDI (Total = SubTotal + impuestos, todos a 2 decimales): lo que se ve
+  // en la orden suma lo que se cobra. Antes el total salía del subtotal sin redondear ($10.013 al 16 % = $11.62) y la orden
+  // mostraba $10.01 + $1.60 (D51, Codex r3).
+  const base = new Decimal(subtotal).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+  const taxAmount = importeDeTasa(base, taxRate)
+  const commission = importeDeTasa(base, commissionRate)
+  return { subtotal: base, taxAmount, commission, totalAmount: base.add(taxAmount).add(commission) }
+}
+
+/** Lo que da una tasa (como la guarda su columna) sobre un subtotal ya al centavo, al centavo. */
+function importeDeTasa(base: Decimal, tasa: Decimal | number | string | null | undefined): Decimal {
+  return base.mul(tasaComoSeGuarda(tasa)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
 }
 
 /**
@@ -152,7 +161,7 @@ function subtotalDeRenglones(items: Array<{ unitPrice: Decimal | number | string
  * Precio × cantidad de UN renglón, con cada factor como lo guarda su columna. El importe del renglón y el subtotal salen de aquí:
  * con la cantidad tal como llegó (1.00049 kg × $500) el renglón decía $500.25 y el subtotal $500.00 (D51, Codex r2 #2).
  */
-function importeDelRenglon(item: { unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string }): Decimal {
+export function importeDelRenglon(item: { unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string }): Decimal {
   return new Decimal(item.unitPrice)
     .toDecimalPlaces(8, Decimal.ROUND_HALF_UP)
     .mul(new Decimal(item.quantityOrdered).toDecimalPlaces(3, Decimal.ROUND_HALF_UP))
@@ -760,7 +769,7 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
   const commissionRate = tasaComoSeGuarda(data.commissionRate || 0)
 
   // Misma fórmula que al editar y que al cambiar impuestos — un solo lugar.
-  const { taxAmount, commission, totalAmount } = calcularTotalesDeOrden(subtotal, taxRate, commissionRate)
+  const { subtotal: subtotalAlCentavo, taxAmount, commission, totalAmount } = calcularTotalesDeOrden(subtotal, taxRate, commissionRate)
 
   // Check minimum order requirement
   if (supplier.minimumOrder && totalAmount.lessThan(supplier.minimumOrder)) {
@@ -781,7 +790,7 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
         orderDate: new Date(data.orderDate),
         expectedDeliveryDate: data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined,
         status: PurchaseOrderStatus.DRAFT,
-        subtotal,
+        subtotal: subtotalAlCentavo,
         taxRate,
         taxAmount,
         commissionRate,
@@ -914,9 +923,15 @@ export async function updatePurchaseOrder(
       // cuadrar consigo mismo y el proveedor recibía un total menor al pactado.
       // Al crear sí se sumaba (ver `createPurchaseOrder`); que los dos caminos
       // calcularan distinto es la causa raíz, por eso ahora se calcula igual.
-      const { taxAmount, commission, totalAmount } = calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
+      const totales = calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
 
-      updateData = { ...updateData, subtotal, taxAmount, commission, total: totalAmount }
+      updateData = {
+        ...updateData,
+        subtotal: totales.subtotal,
+        taxAmount: totales.taxAmount,
+        commission: totales.commission,
+        total: totales.totalAmount,
+      }
 
       await tx.purchaseOrderItem.deleteMany({ where: { purchaseOrderId } })
     }
@@ -1522,26 +1537,15 @@ export async function updatePurchaseOrderFees(
       return { antes: existingOrder, updatedOrder: igual, sinCambios: true }
     }
 
-    // 🔴 El subtotal exacto de los renglones, como al crear: partir del guardado (ya redondeado al centavo) cambiaba el
-    // total (1 × $10.013 al 16 %: $11.62 al crear, $11.61 tras «Editar tarifas»). Si el guardado no es ése —una orden que
-    // nació de la factura del proveedor, con sus descuentos—, se respeta el de la factura.
-    const exacto = subtotalDeRenglones(existingOrder.items)
-    const subtotal = exacto.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).equals(existingOrder.subtotal)
-      ? exacto
-      : new Decimal(existingOrder.subtotal)
-    // Misma fórmula que al crear y al editar renglones — un solo lugar.
-    const formula = calcularTotalesDeOrden(subtotal, newTaxRate, newCommissionRate)
-    // El importe de la factura (IVA e IEPS del XML, guardados con la tasa en 0 %) se respeta mientras su tasa siga en 0: cambiar
-    // sólo la comisión de esa compra no le borra su IVA. Con una tasa distinta de 0 el importe sale siempre de la tasa: una orden
-    // vieja cuyo IVA quedó un centavo corrido por el redondeo se corrige, no se conserva (D51, Codex r2 #3).
-    const noSalioDeSuTasa = (guardado: Decimal, tasa: Decimal, nueva: Decimal) =>
-      nueva.equals(tasa) && new Decimal(tasa).isZero() && !new Decimal(guardado).isZero()
-    const taxAmount = noSalioDeSuTasa(existingOrder.taxAmount, existingOrder.taxRate, newTaxRate)
-      ? existingOrder.taxAmount
-      : formula.taxAmount
-    const commission = noSalioDeSuTasa(existingOrder.commission, existingOrder.commissionRate, newCommissionRate)
-      ? existingOrder.commission
-      : formula.commission
+    // 🔴 «Editar tarifas» sólo recalcula lo que cambiaste (D51, Codex r3 #1 y #2; tercera ronda de la misma familia: se quitó la
+    // causa en vez de adivinar de dónde salió cada importe). El subtotal es de los renglones y aquí no se toca; el importe de una
+    // tasa que NO cambió se queda como está (el IVA del XML con la tasa en 0 %, un impuesto fijo de antes, el redondeo de una orden
+    // vieja); el de la tasa que cambió sale de esa tasa sobre el subtotal guardado, al centavo. El total es la suma de lo que se ve.
+    const subtotal = new Decimal(existingOrder.subtotal)
+    const taxAmount = newTaxRate.equals(existingOrder.taxRate) ? new Decimal(existingOrder.taxAmount) : importeDeTasa(subtotal, newTaxRate)
+    const commission = newCommissionRate.equals(existingOrder.commissionRate)
+      ? new Decimal(existingOrder.commission)
+      : importeDeTasa(subtotal, newCommissionRate)
     const total = subtotal.add(taxAmount).add(commission)
 
     const actualizada = await tx.purchaseOrder.update({
