@@ -322,12 +322,17 @@ export class StripeConnectProvider implements IEcommerceProvider {
 
     const session = await this.stripe.checkout.sessions.retrieve(
       sessionId,
-      { expand: ['payment_intent'] },
+      { expand: ['payment_intent.latest_charge'] },
       { stripeAccount: connectAccountId },
     )
 
     const paymentIntent = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id
     const amountTotal = session.amount_total ?? 0
+    const pagado = session.payment_status === 'paid'
+    // D7 (A3): la hora del pago es la del cargo EXITOSO (no la del PaymentIntent, que nace en el primer intento, ni la del aviso).
+    const ultimoCargo = typeof session.payment_intent === 'object' ? session.payment_intent?.latest_charge : undefined
+    const cargoExitoso =
+      pagado && ultimoCargo && typeof ultimoCargo === 'object' && ultimoCargo.status === 'succeeded' ? ultimoCargo : undefined
 
     return {
       status:
@@ -341,6 +346,8 @@ export class StripeConnectProvider implements IEcommerceProvider {
       paidAt: session.payment_status === 'paid' ? new Date() : undefined,
       paymentIntentId: paymentIntent,
       amountPaid: fromStripeAmount(amountTotal).toNumber(),
+      pagado,
+      pagadoEn: cargoExitoso ? new Date(cargoExitoso.created * 1000) : undefined,
     }
   }
 

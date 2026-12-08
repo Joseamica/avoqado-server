@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T02:54:40.341Z",
-  "approvedHash": "1d4197696a4a6860518770f436f9a6ce084a22f579a784a9294bcf87d4c2781e",
+  "approvedAt": "2026-12-08T13:36:03.480Z",
+  "approvedHash": "45b1d5cd2a95d4cab29b59792bafaf9df1d3fbd560ecedfa2d6ec113b77bea35",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "11c3dccd5a8b78fe85395cf3180118b8254761058c880bfafb322f1401157d73",
+      "sha256": "a832229b0309e61c8e359dd65c696304938dac29d78a978940168fe5db823602",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1036,7 +1036,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "688167a82af596f5d1eb6b556bc3548eeecc794ecfe88d065c22f9fa5aedc7ae",
+      "sha256": "6ca6e0cc1f5d92bdd72c9ff4d192a7e8dfb862e3b063592eed3ddac5f1b7903e",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1531,7 +1531,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "3a90b117d092a311b112f5e8359a3b7a4959bc97f17f5651b887954157ee9314",
+      "sha256": "71387520123a56773f324f3d71c68ba53edf7ee249131383a012587087eebd2a",
       "requiredPermissions": [
         "discounts:apply"
       ]

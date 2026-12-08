@@ -582,6 +582,7 @@ model Venue {
   // ==========================================
   reservations           Reservation[]
   slotHolds              SlotHold[]
+  reservationCheckouts   ReservationCheckout[]
   classSessions          ClassSession[]
   waitlistEntries        ReservationWaitlistEntry[]
   reservationSettings    ReservationSettings?
@@ -15948,6 +15949,8 @@ model SlotHold {
   staff                Staff?       @relation(fields: [staffId], references: [id], onDelete: Cascade)
   heldForReservationId String?
   heldForReservation   Reservation? @relation("ReservationRescheduleHolds", fields: [heldForReservationId], references: [id], onDelete: Cascade)
+  // hz:ea4f509b:D7: la cita por pagar que usa este apartado, si la hay.
+  reservationCheckout  ReservationCheckout?
   windowSemantics      String?
 
   partySize Int @default(1)
@@ -15970,6 +15973,54 @@ model SlotHold {
   @@index([venueId, staffId, startsAt])
   @@index([staffId, startsAt, endsAt])
   @@index([heldForReservationId, expiresAt])
+}
+
+// hz:ea4f509b:D7 — «Cita por pagar»: una cita de la página pública con anticipo en línea no existe como `Reservation` hasta que
+// Stripe confirma el pago. Mientras la clienta paga, esta fila guarda lo que aceptó (y la identidad que tendrá la cita) y su
+// apartado de horario (`SlotHold`) ocupa la agenda. Al llegar el pago, la cita se inserta UNA vez, ya pagada, con este mismo
+// `reservationId`/`confirmationCode`/`cancelSecret`; si ya no cabe, nace cancelada con su pago y se devuelve.
+enum ReservationCheckoutStatus {
+  ESPERANDO_PAGO
+  CREADA
+  VENCIDA
+  CANCELADA
+}
+
+model ReservationCheckout {
+  id      String                    @id @default(cuid())
+  venueId String
+  venue   Venue                     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  status  ReservationCheckoutStatus @default(ESPERANDO_PAGO)
+
+  // La identidad que tendrá la cita (la página ya la tiene desde el alta).
+  reservationId    String @unique
+  confirmationCode String
+  cancelSecret     String @unique
+
+  // Lo que la clienta aceptó: la entrada de `createReservation` y su contexto, y el bloque del ensayo (horario, preparación,
+  // profesionista, extras con su precio). La hora en que aceptó es `createdAt`.
+  solicitud      Json
+  bloqueAceptado Json
+
+  // El apartado de horario; un apartado tiene a lo más una cita por pagar.
+  holdId String?   @unique
+  hold   SlotHold? @relation(fields: [holdId], references: [id], onDelete: SetNull)
+
+  depositAmount       Decimal   @db.Decimal(10, 2)
+  ecommerceMerchantId String
+  checkoutSessionId   String?   @unique
+  // Vencimiento de la liga de Stripe.
+  expiresAt           DateTime
+  paymentIntentId     String?
+  paidAt              DateTime?
+  // Última vez que el GET de la clienta o el barrido le preguntaron a Stripe (turno del barrido).
+  lastStripeCheckAt   DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@unique([venueId, confirmationCode])
+  @@index([status, expiresAt])
+  @@index([venueId, createdAt])
 }
 
 enum ClassSessionStatus {

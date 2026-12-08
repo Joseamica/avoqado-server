@@ -15,6 +15,7 @@ import { bloquearOrdenParaFacturar } from '@/services/fiscal/admisionIva'
 import {
   applyOrderDiscount,
   createOrderWithItems,
+  mergeOrders,
   payCashOrder,
   removeOrderDiscount,
   splitOrderBySeat,
@@ -26,6 +27,8 @@ import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.servi
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { processIntents, uuidDeLaTpv } from '@/services/mobile/sync.mobile.service'
 import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
+import { getCustomerDiscounts, getEligibleDiscounts } from '@/services/dashboard/discountEngine.service'
+import { listarMisDescuentos } from '@/services/public/customerPortal.public.service'
 import { applyServiceCharge, removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { aplicarCargoConLlave } from '@/controllers/mobile/service-charge.mobile.controller'
 import { bloquearCuentaParaEditar } from '@/services/shared/cuentaCancelada'
@@ -498,6 +501,7 @@ afterAll(async () => {
   await prisma.staffVenue.deleteMany({ where: { venueId } })
   await prisma.staff.deleteMany({ where: { id: staffId } })
   await prisma.venue.deleteMany({ where: { id: { in: [venueId, otherVenueId] } } })
+  await prisma.idempotencyRequest.deleteMany({ where: { organizationId: venueId } })
   await prisma.organization.deleteMany({ where: { id: venueId } })
 })
 
@@ -759,27 +763,154 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
     expect(await usos(topadaId)).toBe(antesLlena)
   })
 
-  it('🔴 la cola APPLY_DISCOUNT hace lo mismo; el segundo intento sin platillos queda REJECTED (nunca RETRY) y no gasta otro uso', async () => {
+  const replay = (orderId: string, id = randomUUID(), discount = compId) =>
+    processIntents({
+      venueId,
+      staffId,
+      deviceId: 'd13b-device',
+      authorizeIntent: () => true,
+      intents: [{ id, type: 'APPLY_DISCOUNT', payload: { orderId, discountId: discount } }],
+    })
+  const ronda = async (orderId: string) => {
+    await prisma.orderItem.create({
+      data: { orderId, productId: productA, productName: 'Ronda', quantity: 1, unitPrice: 70, taxAmount: 0, total: 70 },
+    })
+    await prisma.$transaction(tx => recalculateOrderTotals(orderId, 0, 0, tx))
+  }
+  const constancias = (orderId: string, discount = compId) =>
+    prisma.idempotencyRequest.count({
+      where: { actorStaffId: 'pos-mesas', endpoint: `POST /mobile/discounts/${discount}/cortesia-de-mesa`, idempotencyKey: orderId },
+    })
+
+  // 🔴 Codex de publicación r8 #1: antes, el segundo intento quedaba REJECTED «La cuenta no tiene artículos por dar de cortesía» y
+  // trababa «Pagar». Ahora la constancia de la cortesía lo da por hecho: ACKED, sin otro uso.
+  it('🔴 la cola APPLY_DISCOUNT hace lo mismo y deja su constancia; el reenvío sale ACKED («ya está», nunca RETRY) sin otro uso', async () => {
     const o = await newOrder()
     const antes = await usos()
-    const replay = (id: string) =>
-      processIntents({
-        venueId,
-        staffId,
-        deviceId: 'd13b-device',
-        authorizeIntent: () => true,
-        intents: [{ id, type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId: compId } }],
-      })
-    const [primero] = await replay(randomUUID())
+    const [primero] = await replay(o.id)
     expect(primero).toMatchObject({ status: 'ACKED' })
     expect((await renglones(o.id)).every(r => r.isCortesia)).toBe(true)
-    const [segundo] = await replay(randomUUID())
-    expect(segundo).toMatchObject({
-      status: 'REJECTED',
-      errorCode: 'BUSINESS_RULE',
-      message: 'La cuenta no tiene artículos por dar de cortesía',
-    })
+    expect(await constancias(o.id)).toBe(1)
+    const [segundo] = await replay(o.id)
+    expect(segundo).toMatchObject({ status: 'ACKED' })
     expect(await usos()).toBe(antes + 1)
+  })
+
+  it('🔴 Codex de publicación r8 #1: el POST entró, se perdió la respuesta y otra caja agregó una ronda; el reenvío de la cola NO la regala ni gasta otro uso', async () => {
+    const o = await newOrder()
+    const antes = await usos()
+    await applyOrderDiscount(venueId, o.id, compId, staffId, true)
+    expect(await constancias(o.id)).toBe(1)
+    await ronda(o.id)
+    const [reenvio] = await replay(o.id)
+    expect(reenvio).toMatchObject({ status: 'ACKED' })
+    expect(await renglones(o.id)).toEqual(
+      expect.arrayContaining([{ isCortesia: false, cortesiaReason: null, total: new Prisma.Decimal(70) }]),
+    )
+    expect(await snapshot(o.id)).toMatchObject({ total: 70, remaining: 70 })
+    expect(await usos()).toBe(antes + 1)
+  })
+
+  it('🔴 la segunda cortesía EN LÍNEA sobre la ronda nueva sigue regalándola (como dejó #857), sin chocar con la constancia', async () => {
+    const o = await newOrder()
+    const antes = await usos()
+    await applyOrderDiscount(venueId, o.id, compId, staffId, true)
+    await ronda(o.id)
+    await expect(applyOrderDiscount(venueId, o.id, compId, staffId, true)).resolves.toMatchObject({ amount: 70, total: 0 })
+    expect((await renglones(o.id)).every(r => r.isCortesia)).toBe(true)
+    expect(await constancias(o.id)).toBe(1)
+    expect(await usos()).toBe(antes + 2)
+  })
+
+  it('🔴 hz:a3cf9914:D18 (publicación, apps viejas #2): un 10 % sin red sobre una cuenta de puros combos sale ACKED al reproducirse, sin fila ni uso; en línea, el 400 de siempre', async () => {
+    const o = await newOrder('promotion')
+    await prisma.orderItem.deleteMany({ where: { orderId: o.id, orderPromotionId: null } })
+    await prisma.$transaction(tx => recalculateOrderTotals(o.id, 0, 0, tx))
+    const antes = await usos(discountId)
+    const totalAntes = (await snapshot(o.id)).total
+    await expect(applyOrderDiscount(venueId, o.id, discountId, staffId)).rejects.toMatchObject({ code: 'DESCUENTO_SIN_IMPORTE' })
+    expect((await replay(o.id, randomUUID(), discountId))[0]).toMatchObject({ status: 'ACKED' })
+    expect(await prisma.orderDiscount.count({ where: { orderId: o.id, discountId } })).toBe(0)
+    expect(await usos(discountId)).toBe(antes)
+    expect((await snapshot(o.id)).total).toBe(totalAntes)
+  })
+
+  it('🔴 Codex r10 #1 / r12 #1: el POST entró y se perdió la respuesta; si cancelan la cuenta el reenvío sale ACKED; si borran el descuento, REJECTED visible', async () => {
+    const o = await newOrder()
+    await applyOrderDiscount(venueId, o.id, compId, staffId, true)
+    await prisma.order.update({ where: { id: o.id }, data: { status: 'CANCELLED' } })
+    expect((await replay(o.id))[0]).toMatchObject({ status: 'ACKED' })
+    const borrable = (
+      await prisma.discount.create({ data: { venueId, name: 'Cortesía de un día', type: 'COMP', value: 100, scope: 'ORDER' } })
+    ).id
+    const o2 = await newOrder()
+    await applyOrderDiscount(venueId, o2.id, borrable, staffId, true)
+    await prisma.discount.delete({ where: { id: borrable } })
+    // Codex r12 #1: borrado ⇒ no se sabe qué era el toque encolado: «por revisar» visible, no un «ya está» falso.
+    expect((await replay(o2.id, randomUUID(), borrable))[0]).toMatchObject({ status: 'REJECTED' })
+  })
+
+  it('🔴 Codex r10 #2: el DUEÑO cambió la cortesía a 10 %; un toque nuevo sin red del 10 % rebaja la ronda (la constancia vieja no cuenta)', async () => {
+    const editable = (
+      await prisma.discount.create({ data: { venueId, name: 'Cortesía editable', type: 'COMP', value: 100, scope: 'ORDER' } })
+    ).id
+    try {
+      const o = await newOrder()
+      await applyOrderDiscount(venueId, o.id, editable, staffId, true)
+      await prisma.discount.update({ where: { id: editable }, data: { type: 'PERCENTAGE', value: 10 } })
+      await ronda(o.id)
+      expect((await replay(o.id, randomUUID(), editable))[0]).toMatchObject({ status: 'ACKED' })
+      expect(await snapshot(o.id)).toMatchObject({ total: 63 })
+    } finally {
+      await prisma.orderDiscount.deleteMany({ where: { discountId: editable } })
+      await prisma.discount.deleteMany({ where: { id: editable } })
+    }
+  })
+
+  it('🔴 Codex de publicación r8 #3: con «una por cliente», la cortesía sin tope ya dada a esta clienta cuenta como su uso', async () => {
+    const unaPorCliente = (
+      await prisma.discount.create({
+        data: { venueId, name: 'Cortesía de cumpleaños', type: 'COMP', value: 100, scope: 'ORDER', maxUsesPerCustomer: 1 },
+      })
+    ).id
+    await prisma.customerDiscount.create({ data: { customerId, discountId: unaPorCliente, active: true } })
+    try {
+      const nombres = async () => ({
+        elegibles: (await getEligibleDiscounts(venueId, customerId)).map(d => d.id),
+        asignados: (await getCustomerDiscounts(venueId, customerId)).map(d => d.id),
+        miCuenta: (await listarMisDescuentos(venueId, customerId, {})).items.map(d => d.nombre),
+      })
+      expect(await nombres()).toEqual({
+        elegibles: expect.arrayContaining([unaPorCliente]),
+        asignados: expect.arrayContaining([unaPorCliente]),
+        miCuenta: expect.arrayContaining(['Cortesía de cumpleaños']),
+      })
+      const o = await newOrder()
+      await applyOrderDiscount(venueId, o.id, unaPorCliente, staffId, true)
+      const despues = await nombres()
+      expect(despues.elegibles).not.toContain(unaPorCliente)
+      expect(despues.asignados).not.toContain(unaPorCliente)
+      expect(despues.miCuenta).not.toContain('Cortesía de cumpleaños')
+      // Codex r10 #4 / r11 #1: «Fusionar cuentas» deja el origen CANCELLED; la constancia se queda en él (es de SU clienta) y el uso
+      // sigue contando. El destino no hereda la constancia: su primer toque de esa cortesía, sin red, sí regala (no sale «ya está»).
+      const destino = await newOrder()
+      await mergeOrders(venueId, destino.id, o.id, staffId)
+      expect(await constancias(o.id, unaPorCliente)).toBe(1)
+      expect(await constancias(destino.id, unaPorCliente)).toBe(0)
+      expect(await nombres()).toEqual(despues)
+      expect((await replay(o.id, randomUUID(), unaPorCliente))[0]).toMatchObject({ status: 'ACKED' })
+      expect((await replay(destino.id, randomUUID(), unaPorCliente))[0]).toMatchObject({ status: 'ACKED' })
+      expect((await renglones(destino.id)).every(r => r.isCortesia)).toBe(true)
+      expect(await constancias(destino.id, unaPorCliente)).toBe(1)
+      // Codex r10 #5: el DUEÑO la cambia a % sin quitar «una por cliente»: «Mi cuenta» y la caja siguen diciendo lo mismo (ya usada).
+      await prisma.discount.update({ where: { id: unaPorCliente }, data: { type: 'PERCENTAGE', value: 10 } })
+      const trasEditar = await nombres()
+      expect(trasEditar.elegibles).not.toContain(unaPorCliente)
+      expect(trasEditar.miCuenta).not.toContain('Cortesía de cumpleaños')
+    } finally {
+      await prisma.customerDiscount.deleteMany({ where: { discountId: unaPorCliente } })
+      await prisma.discount.deleteMany({ where: { id: unaPorCliente } })
+    }
   })
 })
 
