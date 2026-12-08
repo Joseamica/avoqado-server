@@ -382,7 +382,9 @@ describe('D4 · undoNoShow', () => {
       select: { classSessionId: true },
     })
     const sqls = tx.$queryRaw.mock.calls.map((c: any[]) => (c[0] as string[]).join('?'))
-    expect(sqls[0]).toMatch(/FROM "ClassSession"[\s\S]*FOR SHARE/)
+    // hz:ea4f509b:D2 (Codex r3 #2): la clase en exclusiva y ESCRITA (sin cambiar nada), para que un alta o un cambio de clase que la
+    // esperaba se repita viendo el lugar devuelto.
+    expect(sqls[0]).toMatch(/UPDATE "ClassSession" SET "updatedAt" = "updatedAt"[\s\S]*RETURNING status/)
     expect(sqls[1]).toMatch(/FROM "Reservation"[\s\S]*"venueId"[\s\S]*FOR UPDATE/)
     expect(tx.$queryRaw.mock.calls[1].slice(1)).toEqual(['res-1', 'venue-1'])
     const candadoReserva = calls.indexOf('$queryRaw', calls.indexOf('$queryRaw') + 1)
@@ -484,6 +486,66 @@ describe('D4 · undoNoShow', () => {
       reason: 'sí vino, no tocó el kiosco',
     })
     expect(data.statusLog).toHaveLength(3) // el «No asistió» se conserva
+  })
+
+  // hz:ea4f509b:D2 (Codex r1 #3): mientras estuvo «No asistió» su lugar quedó libre; si otra reserva lo tomó, «Sí llegó» no se lo quita.
+  describe('«Sí llegó» en una clase con mapa', () => {
+    const conLugares = () => {
+      reservation = { ...noShow, classSessionId: 'cs-1', spotIds: ['0-1', '0-2'] }
+    }
+
+    it('🔴 conserva sólo los lugares que nadie más tiene en esa clase', async () => {
+      conLugares()
+      tx.reservation.findMany = jest.fn().mockResolvedValue([{ spotIds: ['0-1'] }])
+      const { undoNoShow } = await svc()
+
+      const res = await undoNoShow(tx, cmd())
+
+      expect(res.lugaresQuitados).toEqual(['0-1']) // el panel avisa que ese lugar ya no es suyo (Codex r2 #5)
+      expect(tx.reservation.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            venueId: 'venue-1',
+            classSessionId: 'cs-1',
+            id: { not: 'res-1' },
+            status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+            spotIds: { hasSome: ['0-1', '0-2'] },
+          }),
+          take: 2,
+        }),
+      )
+      expect(tx.reservation.updateMany.mock.calls[0][0].data.spotIds).toEqual(['0-2'])
+    })
+
+    it('si nadie los tomó, no toca los lugares', async () => {
+      conLugares()
+      tx.reservation.findMany = jest.fn().mockResolvedValue([])
+      const { undoNoShow } = await svc()
+
+      const res = await undoNoShow(tx, cmd())
+
+      expect(res).not.toHaveProperty('lugaresQuitados')
+      expect(tx.reservation.updateMany.mock.calls[0][0].data).not.toHaveProperty('spotIds')
+    })
+
+    // Codex r2 #4 y r3 #2: dos «Sí llegó», o un «Sí llegó» y un alta o un cambio de clase, no pueden leer los dos el lugar libre.
+    it('🔴 toma ESA clase en exclusiva (y la escribe) antes de leer los lugares ocupados, sin otro candado', async () => {
+      conLugares()
+      const orden: string[] = []
+      const antes = tx.$queryRaw
+      tx.$queryRaw = jest.fn((...a: any[]) => {
+        const sql = String(a[0]?.join?.('?') ?? '')
+        if (sql.includes('UPDATE "ClassSession"')) orden.push(`clase:${a[1]}`)
+        if (sql.includes('pg_advisory_xact_lock')) orden.push('candado')
+        return antes(...a)
+      })
+      tx.reservation.findMany = jest.fn(async () => (orden.push('lectura'), []))
+      const { undoNoShow } = await svc()
+
+      await undoNoShow(tx, cmd())
+
+      expect(orden).toEqual(['clase:cs-1', 'lectura'])
+    })
   })
 
   it('la hora de llegada del kiosco (arrivedAt) es el checkedInAt', async () => {

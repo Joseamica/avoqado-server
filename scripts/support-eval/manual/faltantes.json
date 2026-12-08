@@ -424,7 +424,6 @@
     "dashboard accion:ruta:venue/payments/routing-rules/quitar-regla: sin página",
     "dashboard accion:ruta:venue/reports/payment-methods/exportar-csv: sin página",
     "dashboard accion:ruta:venue/reports/sales-by-category/exportar-csv: sin página",
-    "dashboard accion:ruta:venue/reservations/:reservationId/reagendar: sin página",
     "dashboard accion:ruta:venue/reservations/:reservationId/si-llego: sin página",
     "dashboard accion:ruta:venue/reservations/branding/guardar-marca: sin página",
     "dashboard accion:ruta:venue/reservations/calendar/crear-cita: sin página",

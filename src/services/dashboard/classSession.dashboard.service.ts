@@ -23,7 +23,8 @@ import logger from '../../config/logger'
 import { assertOrganizationStaffAvailability } from './appointmentStaffAssignment.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
 import { passesForSessions } from '@/services/aggregators/passCapacity.service'
-import { cancelReservation, handleReservationDepositCancellation } from './reservation.dashboard.service'
+import { cancelReservation } from './reservation.dashboard.service'
+import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 import { PROVIDER_LABEL, type Provider } from '@/services/aggregators/core/types'
 
 // ==========================================
@@ -52,6 +53,7 @@ const SESSION_INCLUDE = {
       confirmationCode: true,
       status: true,
       partySize: true,
+      spotIds: true, // lugares ocupados: el panel los apaga al mover una reserva a esta clase (hz:ea4f509b:D2)
       checkInMethod: true, // cómo llegó (MCP class_session_detail)
       guestName: true,
       guestPhone: true,
@@ -645,21 +647,40 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
 export async function cancelClassSession(venueId: string, sessionId: string, actorStaffId?: string) {
   const session = await prisma.classSession.findFirst({ where: { id: sessionId, venueId } })
   if (!session) throw new NotFoundError('Sesión no encontrada')
-  if (session.status === 'CANCELLED') throw new ConflictError('La sesión ya está cancelada')
+  // Codex r8 A#8 (como D1 «B · Como Stripe»): repetir «Cancelar clase» tras perder la respuesta contesta lo que hay, sin tocar nada.
+  const yaCancelada = () => prisma.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE })
+  if (session.status === 'CANCELLED') return yaCancelada()
 
   const { refundCreditsForReservation } = await import('./creditPack.public.service')
   const { cancelled, pushRowIds, conDeposito } = await prisma.$transaction(
     async tx => {
       // Reclamar la transición (spec fase 3 §7.2): sólo UNA solicitud pasa la clase a CANCELLED y su instante es el que queda.
-      // Otra que llegó a la vez espera el candado de la fila, ya no cumple la condición y sale con 409 sin tocar nada.
+      // Otra que llegó a la vez espera el candado de la fila, ya no cumple la condición y contesta la clase cancelada sin tocar nada.
       const now = new Date()
       const reclamadas = await tx.$executeRaw`
       UPDATE "ClassSession"
       SET status = 'CANCELLED', "cancelledAt" = ${utcTs(now)}, "updatedAt" = ${utcTs(now)}
       WHERE id = ${sessionId} AND "venueId" = ${venueId} AND status <> 'CANCELLED'`
-      if (reclamadas === 0) throw new ConflictError('La sesión ya está cancelada')
+      if (reclamadas === 0) {
+        return {
+          cancelled: await tx.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE }),
+          pushRowIds: [] as string[],
+          conDeposito: [] as { id: string; depositStatus: string | null }[],
+        }
+      }
+
+      // hz:ea4f509b:D2 (Codex r9 #2): se apartan, en orden y después de la clase, las reservas que se cancelan Y las vencidas que un
+      // pago tardío podría revivir (`registrarCobroDelDeposito`, que aparta la misma reserva y lee la clase después). Si el pago la
+      // revivió antes de este candado, la escritura de abajo (otra sentencia: ve lo ya confirmado) la cancela con su devolución.
+      await tx.$queryRaw`
+        SELECT id FROM "Reservation"
+         WHERE "classSessionId" = ${sessionId}
+           AND (status IN ('PENDING', 'CONFIRMED') OR (status = 'CANCELLED' AND "depositStatus" = 'EXPIRED'))
+         ORDER BY id
+           FOR UPDATE`
 
       // Cancel all active reservations for this session
+      const motivo = 'Sesión cancelada por el establecimiento'
       const canceladas = await tx.reservation.updateManyAndReturn({
         where: {
           classSessionId: sessionId,
@@ -669,10 +690,33 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
           status: 'CANCELLED',
           cancelledAt: now,
           cancelledBy: 'SYSTEM',
-          cancellationReason: 'Sesión cancelada por el establecimiento',
+          cancellationReason: motivo,
         },
         select: { id: true, depositStatus: true },
       })
+      // hz:ea4f509b:D2 (Codex r12 #5): el «Historial» de cada asistente suma el mismo evento que la cancelación de una sola
+      // ({ status, at, by, reason }), en una sola sentencia y dentro de esta transacción. Codex r13 #5: `at` es la hora de escribirlo
+      // (`clock_timestamp()`, ya con los candados tomados), en el mismo formato ISO que el resto del historial; la de antes de esperar
+      // los candados podía quedar antes de una confirmación que se hizo durante esa espera.
+      if (canceladas.length > 0) {
+        await tx.$executeRaw`
+          UPDATE "Reservation"
+             SET "statusLog" = (CASE WHEN jsonb_typeof("statusLog") = 'array' THEN "statusLog" ELSE '[]'::jsonb END)
+                 || jsonb_build_array(jsonb_build_object('status', 'CANCELLED',
+                                                         'at', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+                                                         'by', ${actorStaffId ?? null}::text, 'reason', ${motivo}::text))
+           WHERE id IN (${Prisma.join(canceladas.map(r => r.id))})`
+      }
+
+      // hz:ea4f509b:D2 (dirección A): la devolución del depósito ya pagado queda pedida con la cancelación (el negocio canceló: nunca
+      // se retiene). La hace su único dueño: el intento de abajo y, si el proceso muere antes, el reintento de la conciliación.
+      const pagadas = canceladas.filter(r => r.depositStatus === 'PAID').map(r => r.id)
+      if (pagadas.length > 0) {
+        await tx.reservation.updateMany({
+          where: { id: { in: pagadas }, venueId, depositStatus: 'PAID', depositProcessorRef: { not: null }, refundStatus: null },
+          data: devolucionPedida(now),
+        })
+      }
 
       // Canceló el negocio, no la clienta: cada quien recupera su clase aunque la política diga otra cosa, y dentro de esta
       // transacción, para que un fallo deje la clase sin cancelar y se pueda reintentar (D14, 2-nov-2026).
@@ -732,13 +776,15 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
 
       return { cancelled, pushRowIds, conDeposito: canceladas.filter(r => r.depositStatus === 'PAID') }
     },
-    { timeout: 30_000 },
+    // hz:ea4f509b:D2 (Codex r14 #3): un solo intento, y con la espera por conexión cabe en 32 s, menos que los 35 s que espera el panel:
+    // nunca se guarda después de que RECEPCIÓN ya releyó la clase.
+    { timeout: 30_000, maxWait: 2_000 },
   )
 
   // El depósito pasa por Stripe y no cabe en la transacción: la clase YA se canceló, un fallo aquí no puede contestar que no.
   for (const reserva of conDeposito) {
     try {
-      await handleReservationDepositCancellation(reserva.id, venueId, { sinRetener: true })
+      await devolverDepositoPedido(reserva.id, venueId)
     } catch (err) {
       logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${reserva.id} of cancelled class ${sessionId}`, err)
     }
@@ -897,7 +943,9 @@ export async function removeAttendee(venueId: string, sessionId: string, reserva
     where: { id: reservationId, venueId, classSessionId: sessionId },
   })
   if (!reservation) throw new NotFoundError('Asistente no encontrado en esta sesión')
-  if (['CANCELLED', 'COMPLETED', 'NO_SHOW'].includes(reservation.status)) {
+  // Ya cancelada (una «×» repetida o la lista vieja de antes de un cambio de clase) sigue por cancelar: contesta «listo» o 409 con la
+  // de hoy (hz:ea4f509b:D2, Codex r5 #2 y #4).
+  if (['COMPLETED', 'NO_SHOW'].includes(reservation.status)) {
     throw new BadRequestError('Esta reservación ya no puede ser cancelada')
   }
   if (reservation.status === 'CHECKED_IN') throw new BadRequestError('Ya llegó a la clase: no se puede quitar.')
