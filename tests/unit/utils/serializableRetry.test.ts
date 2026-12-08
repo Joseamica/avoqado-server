@@ -201,7 +201,7 @@ describe('serializableRetry', () => {
       expect(error).toMatchObject({ statusCode: 409 })
       const llamadas = prismaMock.$transaction.mock.calls.map((c: unknown[]) => c[1] as { timeout: number; maxWait: number })
       expect(llamadas[0]).toEqual({ isolationLevel: 'Serializable', timeout: 10_000, maxWait: 2_000 })
-      expect(llamadas.map(o => o.timeout)).toEqual([10_000, 6_000, 2_000])
+      expect(llamadas.map((o: { timeout: number }) => o.timeout)).toEqual([10_000, 6_000, 2_000])
     })
 
     // Codex r15 #3: si Prisma vence el intento (P2028), la transacción se deshizo: es el 409 de siempre, no un 500 («No supimos…»).
