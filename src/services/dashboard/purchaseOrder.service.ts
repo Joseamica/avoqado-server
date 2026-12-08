@@ -366,6 +366,26 @@ function unidadDelRenglon(item: { unit: Unit; presentationName?: string | null }
   return item.presentationName || getUnitAbbreviation(item.unit)
 }
 
+/** Lo que Windows-1252 tiene arriba de 0x7F fuera de Latin-1 (0xA0-0xFF): Helvetica de PDFKit sólo pinta esa tabla. */
+const WIN_1252_EXTRA = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ'
+const esWin1252 = (c: string): boolean => {
+  const cp = c.codePointAt(0)!
+  return c === '\n' || (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff) || WIN_1252_EXTRA.includes(c)
+}
+
+/**
+ * El texto de un renglón como lo puede pintar Helvetica (Windows-1252) sin cambiar su sentido: «⅓» salía «!S» y «ℓ»
+ * «!» en el PDF (Codex D1 r1). Lo que ya se puede pintar se queda (acentos, «ñ», «½»); lo demás pasa por NFKC
+ * («⅓» → «1», barra de fracción, «3»; «ℓ» → «l»), la barra de fracción (U+2044) se vuelve «/», y lo que aún no se
+ * pueda pintar sale «?».
+ */
+const BARRA_DE_FRACCION = String.fromCharCode(0x2044)
+function textoParaPdf(texto: string): string {
+  return [...texto.normalize('NFC')]
+    .map(c => (esWin1252(c) ? c : [...c.normalize('NFKC').split(BARRA_DE_FRACCION).join('/')].map(d => (esWin1252(d) ? d : '?')).join('')))
+    .join('')
+}
+
 /**
  * Helper function to send Purchase Order email (async, non-blocking)
  */
@@ -2725,15 +2745,20 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
     // El importe guardado del renglón, no otra multiplicación en punto flotante: 4 × $12.50625 salía $50.02 y el renglón es $50.03 (Codex D1 código r13 #4).
     const itemTotal = item.total.toNumber()
 
-    // Check if we need a new page
-    if (yPosition > 700) {
+    // El PDF que ve el proveedor lista igual insumos de cocina y mercancía de tienda.
+    const nombre = textoParaPdf(resolveLineTarget(item).name)
+    const cantidad = textoParaPdf(`${item.quantityOrdered} ${unidadDelRenglon(item)}`)
+
+    // Una presentación larga («Bulto de 25 kg») no cabe en su columna y baja a otro renglón. Se mide ANTES de pintar:
+    // si la fila no cabe en lo que queda de la página, empieza en la siguiente, con sus cuatro columnas juntas (si se
+    // pintaba primero, la cantidad cruzaba el pie y el precio caía solo en la página nueva, Codex D1 r1). 712 = el
+    // «> 700» de antes para una fila de una línea (12 pt).
+    const alto = Math.max(doc.heightOfString(nombre, { width: colWidths[0] }), doc.heightOfString(cantidad, { width: colWidths[1] }))
+    if (yPosition + alto > 712) {
       doc.addPage()
       yPosition = 50
     }
 
-    // El PDF que ve el proveedor lista igual insumos de cocina y mercancía de tienda.
-    const nombre = resolveLineTarget(item).name
-    const cantidad = `${item.quantityOrdered} ${unidadDelRenglon(item)}`
     doc.text(nombre, colX[0], yPosition, { width: colWidths[0] })
     doc.text(cantidad, colX[1], yPosition, {
       width: colWidths[1],
@@ -2742,9 +2767,7 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
     doc.text(`$${item.unitPrice.toFixed(2)}`, colX[2], yPosition, { width: colWidths[2], align: 'right' })
     doc.text(`$${itemTotal.toFixed(2)}`, colX[3], yPosition, { width: colWidths[3], align: 'right' })
 
-    // Una presentación larga («Bulto de 25 kg») no cabe en la columna y baja a otro renglón: el siguiente artículo
-    // empieza debajo de lo más alto del renglón, no encima.
-    const alto = Math.max(doc.heightOfString(nombre, { width: colWidths[0] }), doc.heightOfString(cantidad, { width: colWidths[1] }))
+    // El siguiente artículo empieza debajo de lo más alto de esta fila, no encima.
     yPosition += Math.max(20, alto + 8)
   })
 

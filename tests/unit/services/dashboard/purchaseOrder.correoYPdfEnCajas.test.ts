@@ -81,18 +81,53 @@ beforeEach(() => {
 })
 
 describe('correo de la orden de compra al proveedor', () => {
-  it('🔴 dice la presentación del renglón («2 Caja de 12 · Leche») y la unidad base abreviada cuando no hay', async () => {
-    prismaMock.purchaseOrder.findUnique.mockResolvedValue(ordenCon([leche(), harina]))
-
+  const enviar = async (orden: unknown) => {
+    prismaMock.purchaseOrder.findUnique.mockResolvedValue(orden)
     await expect(service.sendPurchaseOrderEmailAsync('venue-1', 'po-1')).resolves.toBe(true)
+    return mockSend.mock.calls[0][0] as { subject: string; html: string; text: string }
+  }
 
-    const { html, text } = mockSend.mock.calls[0][0]
-    expect(html).toContain('2 Caja de 12 · Leche')
-    expect(html).toContain('5 kg · Harina')
-    expect(text).toContain('2 Caja de 12 · Leche @ $150.00 = $300.00')
-    expect(text).toContain('5 kg · Harina @ $20.00 = $100.00')
+  it('🔴 dice la presentación del renglón («2 Caja de 12 · Leche») y la unidad base abreviada cuando no hay', async () => {
+    const { html, text } = await enviar(ordenCon([leche(), harina]))
+
+    expect(html).toContain('2 Caja de 12 &middot; Leche')
+    expect(html).toContain('5 kg &middot; Harina')
+    // El texto plano va en ASCII (EMAIL_STANDARDS, regla 5).
+    expect(text).toContain('2 Caja de 12 - Leche @ $150.00 = $300.00')
+    expect(text).toContain('5 kg - Harina @ $20.00 = $100.00')
     expect(html).not.toContain('LITER')
     expect(text).not.toContain('LITER')
+  })
+
+  // Checklist de `.claude/rules/email-templates.md` (sin botón: el proveedor no entra a Avoqado).
+  it('sigue el estándar de correos: asunto y H1 sin emoji, logo arriba y abajo, pie legal con aviso de privacidad, texto plano', async () => {
+    const { subject, html, text } = await enviar(ordenCon([leche(), harina]))
+    const emoji = /\p{Extended_Pictographic}/u
+
+    expect(subject).toBe('Orden de compra PO-0001 de Un negocio')
+    expect(subject).not.toMatch(emoji)
+    expect(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1]).not.toMatch(emoji)
+    expect(html.split('https://avoqado.io/isotipo.svg').length - 1).toBeGreaterThanOrEqual(2)
+    expect(html).not.toMatch(/gradient/i)
+    expect(html).not.toMatch(/<a [^>]*background-color: (?!#000000)/) // si algún día lleva botón, negro
+    expect(html).toContain('Servicios Tecnologicos Avo S.A. de C.V.')
+    expect(html).toContain('href="https://avoqado.io/privacy"')
+    expect(text.trim()).not.toBe('')
+    expect(text).toContain('ORDEN DE COMPRA PO-0001 DE Un negocio')
+    expect(text).toContain('Servicios Tecnologicos Avo S.A. de C.V.')
+    expect(text).toContain('https://avoqado.io/privacy')
+  })
+
+  it('escapa en el HTML lo que escribió el negocio (artículo, presentación y notas)', async () => {
+    const lecheRara = { ...leche('Caja <12>'), rawMaterial: { ...leche().rawMaterial, name: 'Leche <b>entera</b>' } }
+    const { html, text } = await enviar({ ...ordenCon([lecheRara]), notes: 'Entregar <script>x</script> & tocar' })
+
+    expect(html).toContain('2 Caja &lt;12&gt; &middot; Leche &lt;b&gt;entera&lt;/b&gt;')
+    expect(html).toContain('Entregar &lt;script&gt;x&lt;/script&gt; &amp; tocar')
+    expect(html).not.toContain('<script>')
+    expect(html).not.toContain('<b>entera')
+    // El texto plano no es HTML: va tal cual.
+    expect(text).toContain('Entregar <script>x</script> & tocar')
   })
 })
 
@@ -114,6 +149,62 @@ describe('PDF de la orden de compra', () => {
     expect(t).toContain('2 Caja de 12')
     expect(t).toContain('5 kg')
     expect(t).not.toContain('2 L')
+  })
+
+  /** Cada `text()` en orden, con la página en que se pintó (cuenta los `addPage`, también los que pdfkit hace solo al desbordar). */
+  const conPaginas = async (items: unknown[]) => {
+    const proto = PDFDocument.prototype as unknown as Record<'addPage' | 'text', (...a: unknown[]) => unknown>
+    const { addPage, text } = proto
+    const dibujado: Array<{ t: string; pagina: number }> = []
+    let pagina = 0
+    proto.addPage = function (this: unknown, ...a: unknown[]) {
+      pagina++
+      return addPage.apply(this, a)
+    }
+    proto.text = function (this: unknown, ...a: unknown[]) {
+      dibujado.push({ t: String(a[0]), pagina })
+      return text.apply(this, a)
+    }
+    try {
+      prismaMock.purchaseOrder.findUnique.mockResolvedValue(ordenCon(items))
+      await service.generatePurchaseOrderPDF('venue-1', 'po-1')
+      return dibujado
+    } finally {
+      proto.addPage = addPage
+      proto.text = text
+    }
+  }
+
+  it('🔴 un renglón largo al pie de la página no se parte: artículo, cantidad, precio e importe quedan en la misma página', async () => {
+    const LARGA = 'Garrafón de 20 litros con envase retornable y tapa de seguridad sellada de fábrica'
+    const larga = { ...leche(LARGA), id: 'poi-larga', unitPrice: new Decimal('777'), total: new Decimal('1554') }
+    larga.rawMaterial = { ...larga.rawMaterial, name: 'Leche larga' }
+    const corta = (i: number) => ({ ...harina, id: `poi-h${i}`, rawMaterial: { ...harina.rawMaterial, name: `Harina ${i}` } })
+
+    // Recorre la página: con k renglones cortos antes, el largo cae cada vez 20 puntos más abajo, hasta cruzar el pie.
+    const separadas: number[] = []
+    const paginas: number[] = []
+    for (let k = 0; k <= 32; k++) {
+      const dibujado = await conPaginas([...Array.from({ length: k }, (_, i) => corta(i)), larga, corta(99)])
+      const i = dibujado.findIndex(x => x.t === 'Leche larga')
+      const fila = dibujado.slice(i, i + 4)
+      expect(fila.map(x => x.t)).toEqual(['Leche larga', `2 ${LARGA}`, '$777.00', '$1554.00'])
+      if (new Set(fila.map(x => x.pagina)).size !== 1) separadas.push(k)
+      paginas.push(fila[0].pagina)
+    }
+
+    expect(separadas).toEqual([])
+    expect(Math.max(...paginas)).toBeGreaterThan(1) // de verdad llegó a pasar a la página siguiente
+  })
+
+  it('🔴 Helvetica sólo pinta Windows-1252: «⅓» sale «1/3» y «ℓ» sale «l», sin perder acentos ni «½»', async () => {
+    const raro = { ...leche('Caja de 12 (⅓ L c/u)'), rawMaterial: { ...leche().rawMaterial, name: 'Leche 1ℓ 🥛' } }
+    const conAcentos = { ...harina, rawMaterial: { ...harina.rawMaterial, name: 'Piña ½ cáscara' } }
+    const t = (await textos([raro, conAcentos])).map(x => x.t)
+
+    expect(t).toContain('2 Caja de 12 (1/3 L c/u)')
+    expect(t).toContain('Leche 1l ?')
+    expect(t).toContain('Piña ½ cáscara')
   })
 
   it('una presentación larga que no cabe en su columna no se encima con el renglón de abajo', async () => {
