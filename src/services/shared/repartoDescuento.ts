@@ -456,24 +456,6 @@ export function repartosDeLaOrden(
   return calcular(renglones, filas, o).finales
 }
 
-/**
- * D5 (hz:518a5782): lo que le cabe a `nueva`, una fila de % de ámbito que todavía no existe y es la más reciente, en centavos:
- * - `ahora`: lo que el reparto canónico le pone con lo que la cuenta ya tiene, sin re-derivar nada (como la sincronización al aplicarla);
- * - `alRecalcular`: lo que le dará el siguiente recálculo (`importesDeLasFilas`, D1), que re-deriva todas las filas con el precio de cada
- *   renglón. Puede diferir de `ahora` por un centavo de redondeo (Codex r5 de D5) o si otra fila quedó vieja.
- * El motor guarda el menor de los dos (nunca más de lo que reparte ni de lo que la ronda le dejará) y sólo rechaza si el recálculo no le
- * daría nada.
- */
-export function loQueLeCabe(
-  renglones: RenglonParaReparto[],
-  filas: FilaParaReparto[],
-  nueva: FilaParaReparto,
-): { ahora: number; alRecalcular: number } {
-  const ahora = Object.values(calcular(renglones, [...filas, nueva], {}).finales.get(nueva.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
-  const rederivado = importesDeLasFilas(renglones, [...filas, nueva]).montosRederivados.get(nueva.id)
-  return { ahora, alRecalcular: rederivado === undefined ? ahora : aCentavos(rederivado) }
-}
-
 /** Lo que cada renglón todavía puede recibir después de todas las filas de la orden (P11 elige y topa el premio con esto). */
 export function capacidadRestante(renglones: RenglonParaReparto[], filas: FilaParaReparto[]): Map<string, number> {
   return calcular(renglones, filas, {}).capacidad
