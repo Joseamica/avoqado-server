@@ -417,26 +417,26 @@ export async function assertSinPagosDeReservasEnCurso(merchantId: string, accion
 }
 
 /**
- * hz:ea4f509b:D7 H2/I1: una reserva «con dinero» en su canal: su anticipo se cobró (y quizá se devolvió, se retuvo o está en
- * disputa), su devolución sigue viva, o su anticipo sigue PENDING con la liga instalada (todavía se puede pagar aunque la reserva
- * ya esté cancelada, y ese pago se devuelve con este canal). Un anticipo vencido o sin liga no ata el canal (al borrarlo, esa
- * reserva sólo se queda sin canal).
+ * hz:ea4f509b:D7 H2/J1: una reserva que ata su canal: su anticipo se cobró (y quizá se devolvió, se retuvo o está en disputa), su
+ * devolución sigue viva, o se le emitió una liga de pago, en cualquier estado del anticipo (también EXPIRED: el vencimiento local no
+ * le pregunta a Stripe y esa liga pudo cobrarse; un cobro tardío se devuelve con este canal). Una reserva sin liga y sin dinero no ata
+ * el canal (al borrarlo, sólo se queda sin canal).
  */
-export const RESERVA_CON_DINERO: Prisma.ReservationWhereInput = {
+export const RESERVA_QUE_ATA_EL_CANAL: Prisma.ReservationWhereInput = {
   OR: [
     { depositStatus: { in: ['PAID', 'REFUNDED', 'FORFEITED', 'DISPUTED'] } },
     { refundStatus: { in: ['PENDING', 'FAILED'] } },
-    { depositStatus: 'PENDING', checkoutSessionId: { not: null } },
+    { checkoutSessionId: { not: null } },
   ],
 }
 
 /**
- * hz:ea4f509b:D7 G1/H2: las reservas con dinero de este canal. Mientras exista una, el canal es historial: su devolución, su disputa
- * o su cobro tardío necesitan la cuenta que cobró. UNA regla para el borrado del panel, el del SUPERADMIN y la vista previa de
+ * hz:ea4f509b:D7 G1/H2/J1: las reservas que atan este canal. Mientras exista una, el canal es historial: su devolución, su disputa o
+ * su cobro tardío necesitan la cuenta que cobró. UNA regla para el borrado del panel, el del SUPERADMIN y la vista previa de
  * «Borrar provider»; junto con las citas por pagar en curso (`assertSinPagosDeReservasEnCurso`).
  */
 export const reservasDelCanal = (merchantId: string) =>
-  prisma.reservation.count({ where: { ecommerceMerchantId: merchantId, ...RESERVA_CON_DINERO } })
+  prisma.reservation.count({ where: { ecommerceMerchantId: merchantId, ...RESERVA_QUE_ATA_EL_CANAL } })
 
 /** La cuenta de Stripe de un canal (la que leen el cobro y la devolución). */
 const cuentaDeStripe = (credenciales: unknown) => (credenciales as { connectAccountId?: string } | null)?.connectAccountId ?? null

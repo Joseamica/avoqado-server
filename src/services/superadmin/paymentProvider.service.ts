@@ -2,7 +2,7 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ProviderType } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
-import { RESERVA_CON_DINERO } from '@/services/dashboard/ecommerceMerchant.service'
+import { RESERVA_QUE_ATA_EL_CANAL } from '@/services/dashboard/ecommerceMerchant.service'
 
 /**
  * PaymentProvider Service
@@ -328,12 +328,12 @@ export async function getPaymentProviderBlockers(id: string): Promise<ProviderBl
       },
     }),
   ])
-  // hz:ea4f509b:D7 G4/H2: la misma regla que el borrado del canal: sus reservas con dinero y sus citas por pagar en curso.
+  // hz:ea4f509b:D7 G4/H2/J1: la misma regla que el borrado del canal: las reservas que lo atan y sus citas por pagar en curso.
   const canales = ecommerce.map(e => e.id)
   const [conDinero, enCursoPorCanal] = await Promise.all([
     prisma.reservation.groupBy({
       by: ['ecommerceMerchantId'],
-      where: { ecommerceMerchantId: { in: canales }, ...RESERVA_CON_DINERO },
+      where: { ecommerceMerchantId: { in: canales }, ...RESERVA_QUE_ATA_EL_CANAL },
       _count: { _all: true },
     }),
     prisma.reservationCheckout.groupBy({
