@@ -136,7 +136,13 @@ import {
 } from '../shared/orderCancelGuard'
 import { combinarContratos } from '../fiscal/contratoDePrecio'
 import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../shared/descuentoDelCliente.service'
-import { leerAutorizacionDelDescuentoConTope, membresiasVivasEnTx, reclamarPinDeCuentaEnTx } from './permission-override.mobile.service'
+import {
+  cubreElImporte,
+  leerAutorizacionDelDescuentoConTope,
+  membresiasVivasEnTx,
+  reclamarPinDeCuentaEnTx,
+  type ValorDelPin,
+} from './permission-override.mobile.service'
 import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
 import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
@@ -412,6 +418,10 @@ export interface CreateOrderInput {
    * gastar (atado a su tope); el de un descuento de cuenta (D6) lo gasta la venta que lo aplica (`reclamarPinDeCuentaEnTx`).
    */
   autorizacionDelDescuento?: string | null
+  /** D21: el carrito de la caja que pidió el PIN del descuento de cuenta (`descuento-venta:…:<carrito>:…`). Sólo lo mandan las cajas nuevas. */
+  ventaDelDescuento?: string
+  /** D21: el subtotal BRUTO que vio la caja (centavos, el `subtotal` del cuerpo). Sólo mide si el % del PIN cubre el importe libre. */
+  subtotalDeLaCaja?: number
   tip?: number // cents
   note?: string | null
   splitType?: string | null
@@ -1170,6 +1180,7 @@ export const DESCUENTO_DE_CUENTA_SIN_AUTORIZACION = 'DESCUENTO_DE_CUENTA_SIN_AUT
 type LoQueSeJuzga = {
   etiqueta: string | null
   combos: boolean
+  cuadra?: (valor: ValorDelPin) => boolean
   /**
    * Publicar 6-dic (Codex compat r1 #1; la regla de D13, founder 6-dic «A»): en línea, el importe libre trae la etiqueta de un descuento
    * que AHORA no es de toda la cuenta (el dueño lo cambió con el carrito abierto: a productos, categorías o grupo de clientes). Su nombre, para decirlo en vez del 403 con teclado que ningún
@@ -1209,8 +1220,13 @@ async function juzgarDescuentoDeCuentaEnTx(
   const token = input.autorizacionDelDescuento?.trim()
   let yaUsado = false
   let gerenteNoActivo = false
+  let noCuadra = false
   if (token) {
-    const pin = await reclamarPinDeCuentaEnTx(tx, venueId, token, juzga.etiqueta, orderId)
+    // D21: la llave atada de las cajas nuevas sólo sirve a su carrito y si su valor cubre lo que se escribe.
+    const pin = await reclamarPinDeCuentaEnTx(tx, venueId, token, juzga.etiqueta, orderId, undefined, {
+      venta: input.ventaDelDescuento ?? null,
+      cuadra: juzga.cuadra ?? (() => false),
+    })
     if (pin.reclamado) {
       // B v2 (Codex B r2 #6): el PIN de la cuenta no autoriza el combo: de la cola, sin permiso, el combo queda marcado.
       const combo = enLaCola && juzga.combos ? { comboSinPermiso: true as const } : {}
@@ -1218,8 +1234,16 @@ async function juzgarDescuentoDeCuentaEnTx(
     }
     yaUsado = pin.yaUsado
     gerenteNoActivo = pin.gerenteNoActivo === true
+    noCuadra = pin.noCuadra === true
   }
   if (enLaCola) return { aplico: await sesion(), sinPermiso: true }
+  // D21: el PIN es de ESE descuento, pero lo pidió otro carrito o el valor ya no es el que vio el gerente.
+  if (noCuadra) {
+    throw new ForbiddenError(
+      'El descuento cambió o es de otro carrito: el código del gerente no lo cubre. Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
+      DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
+    )
+  }
   // B v2 (QA en API, 5-dic): el gerente dado de baja no es «ya se usó»; ANDROID #444 muestra este texto tal cual.
   if (gerenteNoActivo) {
     throw new ForbiddenError(
@@ -2565,6 +2589,19 @@ export async function crearVentaDeMostradorEnTx(
   const autoridadDeLaCuenta = await juzgarDescuentoDeCuentaEnTx(tx, venueId, input, createdOrder.id, enLaCola, {
     etiqueta: etiquetaDelJuicio,
     combos: promocionesUnicas.length > 0,
+    // 🔴 D21: por id, el importe lo calcula el SERVIDOR con el valor del catálogo de HOY, así que el de la llave debe ser ése; el
+    // importe libre es el de la caja y el PIN lo acota (`cubreElImporte`).
+    // El valor de la llave, como lo arma la caja (`valorDelPinDeCuenta`): % en diezmilésimas hacia arriba, monto en centavos half-up.
+    cuadra: orderDiscount
+      ? v => {
+          const valor = new Prisma.Decimal(orderDiscount.value.toString())
+          if (orderDiscount.type === 'PERCENTAGE')
+            return v.tipo === 'p' && valor.mul(10000).toDecimalPlaces(0, Prisma.Decimal.ROUND_CEIL).eq(v.n)
+          if (orderDiscount.type === 'FIXED_AMOUNT')
+            return v.tipo === 'm' && valor.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).eq(v.n)
+          return false
+        }
+      : v => cubreElImporte(v, input.discount ?? 0, input.subtotalDeLaCaja),
     etiquetaQueCambioDeAlcance:
       !enLaCola && etiquetaDelJuicio === 'manual' && input.descuentoDeCatalogoId && etiquetaDeCuenta && etiquetaDeCuenta.scope !== 'ORDER'
         ? (etiquetaDeCuenta.name ?? 'del catálogo')
@@ -3639,6 +3676,13 @@ export async function updateOrderDetails(
 
 const SOLO_DESCUENTOS_DE_ORDEN = 'Solo descuentos de orden aplican a la cuenta completa'
 
+type OpcionesDelDescuentoDeMesa = {
+  enLaCola?: boolean
+  autorizadoPor?: string
+  horaDelToque?: Date
+  sinAplicarDescuentos?: 'aprobacion' | 'cortesia'
+}
+
 /**
  * hz:6d7988af:D3 y D5: ese descuento del catálogo ya REBAJA la cuenta: una fila con importe que no es sólo la marca de reporte de un
  * cobro de vales V7. UNA sola lectura, una sola foto (Codex r8 #2, r9 #1 y #2): con dos conteos seguidos quedaba un hueco entre ellos,
@@ -3698,9 +3742,10 @@ export async function applyOrderDiscountInTransaction(
    * D19 (encargo 01765a): `enLaCola` = lo reproduce la cola sin red (APPLY_DISCOUNT): la mesa ya lo dio, el tope no lo rechaza.
    * D6 (hz:1d10e3f9:D6): `autorizadoPor` = el gerente cuyo PIN dio `discounts:apply` a quien no lo tiene (queda como autorizador).
    * D17 (hz:a3cf9914:D17): `horaDelToque` = cuándo lo dio la mesa sin red (sólo con `enLaCola`): el vencimiento se mide ahí, como Mostrador.
-   * D13 (Codex código-b r4 #1): `soloCortesia` = la ruta lo dejó pasar sólo por el permiso de cortesía, sin `discounts:apply`.
+   * D21 (Codex r3 #3): `sinAplicarDescuentos` = la guardia de la ruta no pidió `discounts:apply` porque ESE descuento pedía aprobación o
+   * regalaba (`mesaSinAplicarDescuentos`); aquí se vuelve a juzgar con lo leído bajo el candado.
    */
-  opciones: { enLaCola?: boolean; autorizadoPor?: string; horaDelToque?: Date; soloCortesia?: boolean } = {},
+  opciones: OpcionesDelDescuentoDeMesa = {},
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
 
@@ -3879,13 +3924,23 @@ export async function applyOrderDiscountInTransaction(
   validateDiscountActive(discount, { horaDeLaVenta: vigenteAlTocar ? toque : undefined, enLaCola: opciones.enLaCola })
   // D1 (hz:f34960c5:D1): el tipo se lee bajo el candado; regalar la cuenta pide el permiso de cortesía, como `/comp` y D14.
   if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
-  // D13 (Codex código-b r4 #1): la ruta lo dejó pasar porque era cortesía; si el DUEÑO lo cambió a un % o fijo en ese instante, el permiso
-  // que se revisó no cubre esta rebaja. Se rechaza; al volver a tocar, la ruta pide el permiso que toca.
-  if (opciones.soloCortesia && discount.type !== 'COMP')
-    throw new ForbiddenError('El descuento cambió mientras lo aplicabas: vuelve a intentarlo', 'PERMISSION_DENIED')
   // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
   const pideAprobacion = pideAprobacionDeGerente(discount)
   if (pideAprobacion && !aprobacion) throw sinAprobacionDelDescuento()
+  // 🔴 D21 (Codex r3 #3): si el DUEÑO le quitó «Requiere aprobación» (o dejó de ser cortesía) después de que la ruta se saltó
+  // `discounts:apply` por eso, la fila no entra sin ese permiso ni su firma. Codex r4 #1: si lo que dejó pasar a la guardia fue el PIN de
+  // un GERENTE (D4 o la cortesía), ese gerente ya autorizó ESE descuento en ESTA cuenta: entra con su firma, como si el DUEÑO
+  // hubiera cambiado el descuento con la aprobación puesta. La caja no puede abrir el teclado dos veces en la misma petición. Con el permiso PROPIO de la sesión, 403 canónico
+  // (el controlador abre el teclado del gerente, el primero de esa petición).
+  const yaNoLoSalta =
+    (opciones.sinAplicarDescuentos === 'aprobacion' && !pideAprobacion) ||
+    (opciones.sinAplicarDescuentos === 'cortesia' && discount.type !== 'COMP')
+  const pinDelSalto = !yaNoLoSalta
+    ? undefined
+    : opciones.sinAplicarDescuentos === 'aprobacion'
+      ? aprobacion?.porPin
+      : opciones.autorizadoPor
+  if (yaNoLoSalta && !pinDelSalto) throw new DescuentoDeCuentaSinPermisoError()
   // hz:6d7988af:D3 (Codex r1 #1, r2 #1): en la COLA, «ya está» se pregunta ANTES del alcance: la TPV aplica en línea descuentos por
   // producto o categoría y, si se pierde la respuesta, su reenvío llega aquí; lo que ya entró se contesta como hecho. En línea, el orden
   // de siempre: primero el alcance.
@@ -3901,9 +3956,11 @@ export async function applyOrderDiscountInTransaction(
   const aplico = staffId
     ? ((await tx.staffVenue.findFirst({ where: { venueId, staffId, active: true }, select: { id: true } }))?.id ?? null)
     : null
-  // El PIN del gerente (D4) firma sólo si el descuento pide aprobación bajo el candado: la regla de develop (founder, 6-dic, D13-B: se
-  // deshace el «el PIN siempre firma» de Codex r5 #1, que abría r6 #1). Atar el PIN a ESA venta y a ESE importe lo cierra D21.
-  let aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? null
+  // El PIN del gerente (D4) firma si el descuento pide aprobación bajo el candado (founder, 6-dic, D13-B: se deshace el «el PIN siempre
+  // firma» de Codex r5 #1, que abría r6 #1). D21 (Codex r4 #1 y r5 #1): también el PIN que dejó pasar ESE descuento (`pinDelSalto`,
+  // atado a su id) si el DUEÑO le quitó la aprobación en medio, antes que `autorizadoPor` (la cortesía de la misma petición no firma lo
+  // que dejó pasar D4).
+  let aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? pinDelSalto ?? opciones.autorizadoPor ?? null
   // 🔴 D6 · B v2 (Codex B r2 #3, plan r1 #4): un gerente quitado ya no autoriza. Quien firma la fila (el del PIN por encabezado, el de
   // #847, el de la cortesía o el de D4) se leyó ACTIVO arriba y queda tomado hasta confirmar; la sesión ya se leyó activa. De la cola
   // nunca se rechaza: entra sin esa firma.
@@ -4064,7 +4121,7 @@ export async function applyOrderDiscount(
   puedeRegalar = false,
   aprobacion?: { porPin?: string },
   motivo: MotivoDeDescuento = {},
-  opciones: { enLaCola?: boolean; autorizadoPor?: string; horaDelToque?: Date; soloCortesia?: boolean } = {},
+  opciones: OpcionesDelDescuentoDeMesa = {},
 ) {
   const resultado = await withDeadlockRetry(
     tx => applyOrderDiscountInTransaction(tx, venueId, orderId, discountId, staffId, puedeRegalar, aprobacion, motivo, opciones),

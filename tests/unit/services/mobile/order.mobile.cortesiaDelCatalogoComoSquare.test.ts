@@ -111,7 +111,7 @@ const aplicar = (
   o: {
     puedeRegalar?: boolean
     aprobacion?: { porPin?: string }
-    opciones?: { enLaCola?: boolean; autorizadoPor?: string; soloCortesia?: boolean }
+    opciones?: { enLaCola?: boolean; autorizadoPor?: string; sinAplicarDescuentos?: 'aprobacion' | 'cortesia' }
   } = {},
 ) => applyOrderDiscountInTransaction(tx, 'v1', 'o1', 'desc-1', 'staff-1', o.puedeRegalar ?? true, o.aprobacion, {}, o.opciones ?? {})
 
@@ -172,14 +172,17 @@ describe('D13-B · cortesía del catálogo SIN tope = «Cortesía en la cuenta»
 
   it('🔴 Codex código-b r4 #1: la ruta lo dejó pasar SÓLO por el permiso de cortesía y bajo el candado ya es un 30 % ⇒ 403, nada cambia', async () => {
     const { tx, create } = cuenta(catalogo({ type: 'PERCENTAGE', value: new Prisma.Decimal(30) }))
-    await expect(aplicar(tx, { opciones: { soloCortesia: true } })).rejects.toMatchObject({ statusCode: 403, code: 'PERMISSION_DENIED' })
+    await expect(aplicar(tx, { opciones: { sinAplicarDescuentos: 'cortesia' } })).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'PERMISSION_DENIED',
+    })
     expect(create).not.toHaveBeenCalled()
     expect(apartar).not.toHaveBeenCalled()
   })
 
   it('Codex código-b r4 #1: pasó sólo por la cortesía y sigue siendo cortesía ⇒ se regala', async () => {
     const { tx } = cuenta(catalogo())
-    await aplicar(tx, { opciones: { soloCortesia: true } })
+    await aplicar(tx, { opciones: { sinAplicarDescuentos: 'cortesia' } })
     expect(regalarCuenta).toHaveBeenCalledTimes(1)
   })
 
