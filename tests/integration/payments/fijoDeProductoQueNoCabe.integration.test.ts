@@ -102,8 +102,9 @@ const cabecera = async (orderId: string) => {
   const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
   return { subtotal: Number(o.subtotal), descuento: Number(o.discountAmount), total: Number(o.total) }
 }
+// Una ronda de Mesas (`asNewRound`): cada envío crea sus propias filas (sin él, la misma línea se fusiona reemplazando la cantidad).
 const ronda = async (orderId: string, productId: string) =>
-  addItemsToOrder(venueId, orderId, [{ productId, quantity: 1 }], await version(orderId))
+  addItemsToOrder(venueId, orderId, [{ productId, quantity: 1 }], await version(orderId), true)
 const quitar = async (orderId: string, discountId: string) =>
   removeDiscountFromOrder(orderId, (await filaDe(orderId, discountId)).id, staffId, venueId)
 
@@ -213,10 +214,10 @@ describe('🔴 hz:2a215c44:D1 — un fijo de producto guarda lo que le cabe, nun
     expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 100, total: 200 })
   })
 
-  // Codex r3 #1: con el tope de exceso de por medio (el DUEÑO movió A a X con la mesa abierta), lo que le cabe al fijo se repite con lo
-  // que guarda hasta que quepa entero. Aquí el 100 % de X vuelve a tomar A: el fijo no rebaja nada y se rechaza (antes guardaba $15 sin
-  // repartirlos y, en la base de D5, $80).
-  it('Codex r3 #1: 100 % a X (sólo B), el DUEÑO mueve A a X y luego $80 fijo a A ⇒ se rechaza y la cuenta queda bien', async () => {
+  // Codex r3 #1 (control con D4): el DUEÑO mueve A a la categoría de un 100 % con la mesa abierta. Desde D4 el 100 % guardó qué renglones
+  // eran suyos al aplicarse (`ambitoPorRenglon`), así que no se extiende a A: el fijo de $80 a A cabe entero. El caso de r3/r4 (un % de
+  // antes de D4 que sí se extiende) se prueba en `discount.atomic.test.ts`.
+  it('Codex r3 #1 (con D4): 100 % a X (sólo B), el DUEÑO mueve A a X y luego $80 fijo a A ⇒ cabe entero y lo reparte', async () => {
     const y = (await prisma.menuCategory.create({ data: { venueId, name: 'Y3', slug: `y3-${venueId}` } })).id
     const producto = async (categoryId: string, sku: string, price: number) =>
       (await prisma.product.create({ data: { venueId, categoryId, name: sku, sku, price } })).id
@@ -244,9 +245,10 @@ describe('🔴 hz:2a215c44:D1 — un fijo de producto guarda lo que le cabe, nun
     await prisma.product.update({ where: { id: a }, data: { categoryId: categoriaX } })
     const fijo = await descuento('FIXED_AMOUNT', 80, { producto: a })
 
-    expect(await aplicar(o.id, fijo.id)).toMatchObject({ success: false })
-    expect(await prisma.orderDiscount.count({ where: { orderId: o.id, discountId: fijo.id } })).toBe(0)
-    expect((await prisma.discount.findUniqueOrThrow({ where: { id: fijo.id } })).currentUses).toBe(0)
+    expect(await aplicar(o.id, fijo.id)).toMatchObject({ success: true, amount: 80 })
+    expect(await importe(o.id, fijo.id)).toBe(80)
+    expect(await repartido(o.id, fijo.id)).toBe(80)
+    expect(await cabecera(o.id)).toEqual({ subtotal: 250, descuento: 180, total: 70 })
   })
 
   it('lote automático: 100 % a A y $50 fijo a A automáticos ⇒ el fijo no se pone (no rebaja nada, sin uso) y la cuenta queda en $100', async () => {
