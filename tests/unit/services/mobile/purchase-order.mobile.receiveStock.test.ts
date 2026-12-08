@@ -290,6 +290,19 @@ describe('receiveStock (mobile) — invariante FIFO y conversión de unidades', 
       expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
     })
 
+    it('🔴 con lo que vio y sin número, más de 3 decimales se rechaza (400) sin escribir nada (Codex r7 #8)', async () => {
+      const error = await receiveStock(
+        PO_ID,
+        VENUE_ID,
+        [{ itemId: ITEM_ID, receivedQuantity: 0.0004, quantityReceivedBefore: 0 }],
+        'staff-1',
+      ).catch(e => e)
+
+      expect(error).toBeInstanceOf(BadRequestError)
+      expect(error.message).toBe('La cantidad recibida lleva a lo más 3 decimales.')
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+    })
+
     it('🔴 con lo que vio, un renglón repetido se rechaza (400) aunque no traiga número', async () => {
       const error = await receiveStock(
         PO_ID,

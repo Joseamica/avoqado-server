@@ -169,6 +169,20 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
       expect(prismaMock.purchaseOrderItem.update).not.toHaveBeenCalled()
     })
 
+    // Codex r7 #8: 0.0004 kg sube el inventario 0.4 g pero «Ya recibidos» (3 decimales) sigue en 0.000, así que repetir el mismo cuerpo
+    // volvía a pasar «vi 0» y sumaba otra vez. Con «vi», a lo más 3 decimales, como el POST móvil con número de envío.
+    it('🔴 con «vi», una cantidad de más de 3 decimales se rechaza (400) sin escribir nada; sin «vi», como develop', async () => {
+      const error = await recibir({ quantityReceived: 0.0004, quantityReceivedBefore: 0 }).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 400, message: 'La cantidad recibida lleva a lo más 3 decimales.' })
+      expect(prismaMock.$transaction).not.toHaveBeenCalled()
+      expect(crearLoteEnTx).not.toHaveBeenCalled()
+
+      prismaMock.purchaseOrderItem.findMany.mockResolvedValue([{ id: 'poi-1', quantityReceived: new Decimal(480) }] as any)
+      await recibir({ quantityReceived: 0.001, quantityReceivedBefore: 480 })
+      expect(crearLoteEnTx).toHaveBeenCalledTimes(1)
+    })
+
     it('🔴 compara con lo que vio: vio 480 y bajo el candado hay 480 ⇒ entra aunque la lectura de antes dijera 0', async () => {
       prismaMock.purchaseOrderItem.findMany.mockResolvedValue([{ id: 'poi-1', quantityReceived: new Decimal(480) }] as any)
 

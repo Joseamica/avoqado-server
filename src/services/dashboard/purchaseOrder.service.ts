@@ -1130,6 +1130,11 @@ export async function receivePurchaseOrder(
   if (conVi && new Set(data.items.map(i => i.purchaseOrderItemId)).size !== data.items.length) {
     throw new AppError('Un renglón viene repetido en la recepción. Vuelve a abrir la orden.', 400)
   }
+  // Con «vi», a lo más 3 decimales EXACTOS (los de «Ya recibidos»), como el POST móvil: 0.0004 kg subía el inventario sin mover «Ya
+  // recibidos» y el mismo cuerpo repetido volvía a pasar «vi 0» (Codex r7 #8). Sin «vi», como `develop`.
+  if (conVi && data.items.some(i => new Prisma.Decimal(i.quantityReceived).decimalPlaces() > 3)) {
+    throw new AppError('La cantidad recibida lleva a lo más 3 decimales.', 400)
+  }
 
   const excedeLoOrdenado = (renglon: (typeof data.items)[number], insumo: { name: string }) =>
     new AppError(`Cannot receive ${renglon.quantityReceived} of ${insumo.name}. Total would exceed ordered quantity.`, 400)
