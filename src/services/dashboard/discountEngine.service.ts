@@ -48,6 +48,7 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { MOTIVO_BENEFICIO_REGRESADO } from '../online-ordering/cortesiaDeFolio'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
 import { devolverUsoDelDescuentoEnTx } from '../shared/usoDelDescuento'
+import { cobroDeTerminalEnCurso, rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx, tieneAbonoEnTx } from '../shared/cuentaConAbono'
 
 // ==========================================
 // TYPES & INTERFACES
@@ -1000,6 +1001,8 @@ export async function applyDiscountToOrder(
           : null
         if (!order) return orderNotFound(venueId)
         if (order.paymentStatus === 'PAID') throw new BadRequestError(CUENTA_PAGADA_SIN_DESCUENTOS)
+        await rechazarSiTieneAbonoEnTx(tx, order.venueId, order) // D1
+        await rechazarSiHayCobroEnLaTerminal(tx, { venueId: order.venueId, orderId }) // D1 · Codex r3 #3
 
         const picked = typeof discount === 'string'
         const discountId = picked ? discount : discount.discountId
@@ -1453,6 +1456,10 @@ export async function aplicarDescuentosDelMotorEnTx(
   const order = await tx.order.findUnique({ where: { id: orderId, venueId }, include: ORDER_EVALUATION_INCLUDE })
   if (!order) throw new NotFoundError('Order not found')
   if (order.paymentStatus === 'PAID') throw new BadRequestError(CUENTA_PAGADA_SIN_DESCUENTOS)
+  // D1: con un abono no se pone nada nuevo, y lo automático no truena (nadie lo pidió a mano).
+  if (await tieneAbonoEnTx(tx, order.venueId, order)) return { applied, audits }
+  // D1 (Codex r3 #3): con un cobro de tarjeta en curso en la terminal, lo automático tampoco pone nada (espera a que termine).
+  if (await cobroDeTerminalEnCurso(tx, { venueId, orderId })) return { applied, audits }
   // R11 (Codex r5): lo automático no truena sobre una importada de SoftRestaurant, pero tampoco la rearma (su cabecera manda y
   // sus renglones traen el IVA dentro): el resultado vacío, antes de evaluar.
   // Rappi 2b (T10): tampoco un pedido de plataforma.
@@ -1534,6 +1541,8 @@ export async function applyManualDiscount(
     rechazarSiEsImportada(order)
     await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'descuentos')
     if (order.paymentStatus === 'PAID') throw new BadRequestError(CUENTA_PAGADA_SIN_DESCUENTOS)
+    await rechazarSiTieneAbonoEnTx(tx, order.venueId, order) // D1
+    await rechazarSiHayCobroEnLaTerminal(tx, { venueId: order.venueId, orderId }) // D1 · Codex r3 #3
 
     // 🔴 MONEY: cada descuento se calcula contra lo que QUEDA por descontar, nunca contra el
     // subtotal completo. Aplicar 100% dos veces descontaba 200% del subtotal y dejaba `total`

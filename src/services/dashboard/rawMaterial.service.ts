@@ -17,6 +17,7 @@ import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializab
 import { sendLowStockAlertNotification } from './notification.service'
 import { logAction } from './activity-log.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
+import { TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO, esUnidadDeTemperatura } from '../shared/renglonDeCompra'
 import {
   calculateRecipeCostV1,
   describeRecipeCostErrorV1,
@@ -239,6 +240,9 @@ export async function createRawMaterial(
   data: CreateRawMaterialDto,
   actor?: { staffId?: string; source?: string },
 ): Promise<RawMaterial> {
+  // D41 · T0b: un insumo en °C o °F haría que sus compras se conviertan con desplazamiento (10 °C = 50 °F).
+  if (esUnidadDeTemperatura(data.unit)) throw new AppError(TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO, 400)
+
   // Check for duplicate SKU
   const existing = await prisma.rawMaterial.findFirst({
     where: {

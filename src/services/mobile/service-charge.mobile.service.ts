@@ -24,6 +24,7 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { esOrdenImportada, esPedidoDePlataforma, rechazarSiEsImportada } from '../shared/ordenImportada'
 import { esCuentaDeTarjetasEnTx, rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
+import { DomainRejected, executeHttpOperation, type HttpOperation, type OperationReply } from './http-operation.mobile.service'
 
 /** Resuelve StaffVenue.id: appliedById NO acepta un Staff.id (P2003). */
 async function resolveStaffVenueId(tx: Prisma.TransactionClient, venueId: string, staffId?: string): Promise<string | undefined> {
@@ -151,6 +152,88 @@ export async function applyServiceCharge(venueId: string, orderId: string, servi
   })
 
   return totals
+}
+
+/**
+ * 🔴 hz:6d7988af:D4 · un registro por toque (founder, 6-dic: «Que dice la regla del mercado»; como Stripe y la API de Square). El POST
+ * del cargo con `httpOperation` y el reenvío de la cola de ESE toque usan la MISMA llave (`http:v1:<id del intent>`, con el aparato de
+ * la llave): el primero aparta el recibo, aplica y guarda su desenlace en la MISMA transacción; el otro espera ese recibo y recibe el
+ * mismo desenlace. Lo que pasó después (la CAJERA quitó el cargo, la cuenta se reabrió) no se deshace ni se vuelve a decidir.
+ *
+ * `cola` (sólo el reenvío; el POST decide como siempre):
+ * - con el candado de la cuenta, si una PERSONA ya puso ese cargo (app vieja sin llave: su POST entró y se perdió la respuesta), lo que
+ *   pedía el toque ya es cierto: «aplicado», sin escribir. Va después de «¿anulada?» y antes de «¿cobrada?» y de la mesa, como hasta hoy;
+ * - `soloSusMesas`: la regla de propiedad de mesa aplica a quien encoló; la mesa se lee con el candado tomado (Codex r6 #2), y el
+ *   rechazo queda en el recibo como cualquier otro.
+ */
+export async function aplicarCargoConRecibo(p: {
+  venueId: string
+  orderId: string
+  serviceChargeId: string
+  staffId: string
+  operation: HttpOperation
+  cola?: { soloSusMesas: boolean }
+}): Promise<OperationReply> {
+  const { venueId, orderId, serviceChargeId, staffId, cola } = p
+  const manifest = { action: 'applyServiceCharge' as const, refs: { orderId, serviceChargeId }, payload: {} }
+  // Codex r13 #1: el reenvío de la cola es el mismo toque aunque suba con la sesión de otra persona (cambio de usuario).
+  const input = { venueId, actorId: staffId, operation: p.operation, manifest, ...(cola ? { deLaCola: true as const } : {}) }
+  const reply = await executeHttpOperation(input, async tx => {
+    if (cola) {
+      if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Orden no encontrada')
+      await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId })
+      const puesta = await tx.orderServiceCharge.findFirst({
+        where: { orderId, serviceChargeId, isAutomatic: false },
+        select: { id: true },
+      })
+      if (puesta) {
+        const o = await tx.order.findFirstOrThrow({
+          where: { id: orderId, venueId },
+          select: { subtotal: true, discountAmount: true, serviceChargeAmount: true, total: true, version: true },
+        })
+        const data = {
+          subtotal: Number(o.subtotal),
+          discountAmount: Number(o.discountAmount),
+          serviceChargeAmount: Number(o.serviceChargeAmount),
+          total: Number(o.total),
+          version: o.version,
+        }
+        return { response: { status: 200, body: { success: true, data } }, affectedRefs: [{ kind: 'Order', id: orderId }] }
+      }
+      if (cola.soloSusMesas) await rechazarSiLaMesaEsDeOtro(tx, venueId, orderId, staffId)
+    }
+    const r = await applyServiceChargeInTransaction(tx, venueId, orderId, serviceChargeId, staffId)
+    return {
+      audit: { serviceChargeId, name: r.charge.name, amount: r.amount },
+      response: { status: 200, body: { success: true, data: r.totals } },
+      affectedRefs: [
+        { kind: 'Order', id: orderId },
+        { kind: 'OrderServiceCharge', id: r.row.id },
+      ],
+    }
+  })
+  if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow && reply.audit) {
+    void (await import('../dashboard/activity-log.service')).logAction({
+      action: 'ORDER_SERVICE_CHARGE_APPLIED',
+      entity: 'Order',
+      entityId: orderId,
+      staffId,
+      venueId,
+      data: reply.audit as { serviceChargeId: string; name: string; amount: number },
+    })
+  }
+  return reply
+}
+
+/** La misma regla que `checkTableOwnership`, leída con la transacción que ya tiene la cuenta apartada. */
+async function rechazarSiLaMesaEsDeOtro(tx: Prisma.TransactionClient, venueId: string, orderId: string, staffId: string) {
+  const o = await tx.order.findFirst({
+    where: { id: orderId, venueId },
+    select: { tableId: true, servedById: true, servedBy: { select: { firstName: true, lastName: true } } },
+  })
+  if (!o?.tableId || !o.servedById || o.servedById === staffId) return // mostrador, sin mesero o suya
+  const nombre = o.servedBy ? `${o.servedBy.firstName} ${o.servedBy.lastName}`.trim() : 'otro mesero'
+  throw new DomainRejected({ status: 403, code: 'TABLE_OWNED_BY_OTHER', message: `Solo ${nombre} puede modificar esta mesa` })
 }
 
 /** Quita el cobro usando la transacción del caller. */

@@ -43,6 +43,7 @@ import AppError, { BadRequestError, ConflictError, ForbiddenError, NotFoundError
 import { areaTicketCheckDigit } from '../../lib/areaTicketCode'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { logAction } from '../dashboard/activity-log.service'
+import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { createStockBatch, escribirFaltanteSinLote } from '../dashboard/fifoBatch.service'
 import { esInventarioDelExtra, type InventarioDelExtra } from '../inventory/inventarioDelExtra'
 import { convertUnit } from '../../utils/unitConversion'
@@ -4232,6 +4233,36 @@ async function revisarInventarioAlArmar(tx: Prisma.TransactionClient, venueId: s
 }
 
 /**
+ * Codex compat r6 #2 (D16): como la venta normal (`deductSimpleStock`), una pieza que queda en negativo deja STOCK_WENT_NEGATIVE en la
+ * bitácora del dueño. Aquí va DENTRO de la transacción porque la venta con vales se cierra por seis caminos y este es el único punto
+ * común; un SAVEPOINT hace que una falla de la bitácora nunca tumbe el cobro (lo mismo que garantiza el `void logAction` de afuera).
+ */
+async function anotarExistenciaEnNegativo(
+  tx: Prisma.TransactionClient,
+  p: { venueId: string; staffId?: string; productId: string; data: Prisma.InputJsonObject },
+): Promise<void> {
+  await tx.$executeRawUnsafe('SAVEPOINT vale_existencia_negativa')
+  try {
+    await writeLegacyActivityAuditTx(tx, {
+      staffId: p.staffId ?? null,
+      venueId: p.venueId,
+      action: 'STOCK_WENT_NEGATIVE',
+      entity: 'Inventory',
+      entityId: p.productId,
+      data: p.data,
+    })
+    await tx.$executeRawUnsafe('RELEASE SAVEPOINT vale_existencia_negativa')
+  } catch (error) {
+    await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT vale_existencia_negativa')
+    logger.warn('[Inventario] No se pudo anotar la existencia en negativo de una venta con vales; la venta sigue', {
+      venueId: p.venueId,
+      productId: p.productId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
+/**
  * Applies non-reserved order inventory with the same row-lock protocol used by
  * reservation issuance. Every target is locked and validated before the first
  * mutation, and the caller's transaction rolls back reservation, recipe and
@@ -4289,15 +4320,23 @@ async function consumeUnreservedAreaOrderInventory(
   for (const target of lockedTargets) {
     if (target.inventoryKind === AreaTicketInventoryTarget.QUANTITY_INVENTORY) {
       const updated = await tx.$queryRaw<
-        Array<{ id: string; currentStock: Prisma.Decimal; previousStock: Prisma.Decimal; unitCost: Prisma.Decimal | null }>
+        Array<{
+          id: string
+          productId: string
+          productName: string | null
+          currentStock: Prisma.Decimal
+          previousStock: Prisma.Decimal
+          unitCost: Prisma.Decimal | null
+        }>
       >`
         UPDATE "Inventory"
         SET "currentStock" = "currentStock" - ${target.quantityBaseUnits},
             "updatedAt" = NOW()
         WHERE id = ${target.inventoryId}
           AND "venueId" = ${venueId}
-        RETURNING id, "currentStock", ("currentStock" + ${target.quantityBaseUnits}) AS "previousStock",
-          (SELECT p.cost FROM "Product" p WHERE p.id = "Inventory"."productId") AS "unitCost"
+        RETURNING id, "productId", "currentStock", ("currentStock" + ${target.quantityBaseUnits}) AS "previousStock",
+          (SELECT p.cost FROM "Product" p WHERE p.id = "Inventory"."productId") AS "unitCost",
+          (SELECT p.name FROM "Product" p WHERE p.id = "Inventory"."productId") AS "productName"
       `
       if (updated.length !== 1) {
         throw domainError(409, 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED', 'No pudimos aplicar el inventario de la orden.')
@@ -4315,6 +4354,20 @@ async function consumeUnreservedAreaOrderInventory(
           unitCost: updated[0].unitCost, // costo vigente al vender, congelado, como `deductSimpleStock` (hz:7dc9092c:D20)
         },
       })
+      if (new Prisma.Decimal(updated[0].currentStock).lessThan(0)) {
+        await anotarExistenciaEnNegativo(tx, {
+          venueId,
+          staffId,
+          productId: updated[0].productId,
+          data: {
+            productName: updated[0].productName,
+            orderId,
+            previousStock: new Prisma.Decimal(updated[0].previousStock).toNumber(),
+            newStock: new Prisma.Decimal(updated[0].currentStock).toNumber(),
+            quantitySold: target.quantityBaseUnits.toNumber(),
+          },
+        })
+      }
       continue
     }
 
