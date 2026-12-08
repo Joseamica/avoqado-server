@@ -30,6 +30,7 @@ const todoElDia = Object.fromEntries(
 
 let organizationId = ''
 let venueId = ''
+let otraSucursalId = ''
 let servicioId = ''
 let profesionistaId = ''
 let consecutivo = 0
@@ -116,7 +117,7 @@ const moverA = (reservationId: string, startsAt: Date) =>
   updateReservation(venueId, reservationId, { startsAt, endsAt: mas(startsAt, 60) }, { writeOrigin: 'DASHBOARD' }, 'recepcion')
 
 async function limpiarFixtures() {
-  if (venueId) await prisma.venue.deleteMany({ where: { id: venueId } })
+  if (venueId) await prisma.venue.deleteMany({ where: { id: { in: [venueId, otraSucursalId].filter(Boolean) } } })
   if (profesionistaId) await prisma.staff.deleteMany({ where: { id: profesionistaId } })
   if (organizationId) await prisma.organization.deleteMany({ where: { id: organizationId } })
 }
@@ -159,6 +160,13 @@ beforeAll(async () => {
       data: { staffId: profesionistaId, venueId, role: 'MANAGER', active: true },
     })
     await prisma.productStaff.create({ data: { venueId, productId: servicioId, staffVenueId: membresia.id } })
+    // G2: otra sucursal de la misma organización donde trabaja la misma profesionista (su agenda es una sola).
+    otraSucursalId = (
+      await prisma.venue.create({
+        data: { organizationId, name: `${clave}-otra`, slug: `${clave}-otra`, timezone: 'UTC', seatCapExempt: true },
+      })
+    ).id
+    await prisma.staffVenue.create({ data: { staffId: profesionistaId, venueId: otraSucursalId, role: 'MANAGER', active: true } })
     await prisma.staffSchedule.create({ data: { venueId, staffVenueId: membresia.id, weekly: todoElDia } })
     await prisma.reservationSettings.create({
       data: {
@@ -179,9 +187,10 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  await prisma.reservationCheckout.deleteMany({ where: { venueId } })
-  await prisma.slotHold.deleteMany({ where: { venueId } })
-  await prisma.reservation.deleteMany({ where: { venueId } })
+  const sucursales = { in: [venueId, otraSucursalId] }
+  await prisma.reservationCheckout.deleteMany({ where: { venueId: sucursales } })
+  await prisma.slotHold.deleteMany({ where: { venueId: sucursales } })
+  await prisma.reservation.deleteMany({ where: { venueId: sucursales } })
 })
 
 afterAll(async () => {
@@ -251,6 +260,66 @@ describe('D7 · el apartado de una cita por pagar en el choque final de profesio
       startsAt: a(10, 10),
       blockedEndsAt: a(10, 11, 30),
     })
+  })
+
+  it('G2: el apartado de pago de la misma profesionista en OTRA sucursal también cuenta (alta de RECEPCIÓN y «Cambiar horario»)', async () => {
+    await prisma.reservationSettings.update({
+      where: { venueId },
+      data: { allowCustomerReschedule: true, minHoursBeforeCancel: null },
+    })
+    // En la otra sucursal una clienta paga su cita de las 11:00 con la misma profesionista (apartado hasta las 12:30).
+    const hold = await prisma.slotHold.create({
+      data: {
+        venueId: otraSucursalId,
+        startsAt: a(11, 11),
+        endsAt: a(11, 12, 30),
+        productIds: [],
+        classSessionId: null,
+        staffId: profesionistaId,
+        heldForReservationId: null,
+        windowSemantics: null,
+        partySize: 1,
+        expiresAt: new Date(Date.now() + 60 * 60_000),
+        fingerprint: null,
+      },
+    })
+    consecutivo += 1
+    await prisma.reservationCheckout.create({
+      data: {
+        venueId: otraSucursalId,
+        reservationId: cuid(),
+        confirmationCode: `RES-OT${String(consecutivo).padStart(4, '0')}`,
+        cancelSecret: crypto.randomUUID(),
+        solicitud: {},
+        bloqueAceptado: {},
+        holdId: hold.id,
+        depositAmount: new Prisma.Decimal('250.00'),
+        ecommerceMerchantId: 'comercio-de-prueba',
+        expiresAt: new Date(Date.now() + 45 * 60_000),
+      },
+    })
+
+    // Aquí, una cita a las 10:00: el servicio termina a las 11:00 y la preparación llega a las 11:30.
+    await expect(altaDeRecepcion(a(11, 10))).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'Este horario ya esta reservado para este miembro del equipo',
+    })
+
+    const existente = await citaExistente(a(11, 7))
+    const paraReagendar = await mintRescheduleAppointmentHold({ venueId, reservationId: existente.id, requestedStartsAt: a(11, 10) })
+    await expect(
+      rescheduleAppointmentReservation({
+        venueId,
+        reservationId: existente.id,
+        newStartsAt: a(11, 10),
+        holdId: paraReagendar.id,
+        rescheduledBy: 'CUSTOMER',
+        writeOrigin: 'PUBLIC',
+      }),
+    ).rejects.toMatchObject({ statusCode: 409, message: 'El profesionista no está disponible en ese horario' })
+
+    expect(await prisma.reservation.count({ where: { venueId } })).toBe(1)
+    expect((await prisma.reservation.findUniqueOrThrow({ where: { id: existente.id } })).startsAt).toEqual(a(11, 7))
   })
 
   it('un apartado normal (sin cita por pagar) no bloquea el choque final, como hoy', async () => {

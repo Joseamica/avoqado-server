@@ -420,7 +420,8 @@ describe('D7 · createReservation: la cita nace pagada', () => {
 
     expect(prismaMock.slotHold.findFirst).toHaveBeenCalledWith({
       where: {
-        venueId: NEGOCIO,
+        // G2: la agenda de la profesionista es de toda la organización: apartados de pago de cualquiera de sus sucursales.
+        venue: { organization: { venues: { some: { id: NEGOCIO } } } },
         staffId: 'prof-1',
         expiresAt: { gt: expect.any(Date) },
         startsAt: { lt: finDelBloque },
@@ -442,7 +443,8 @@ describe('D7 · createReservation: la cita nace pagada', () => {
 
     expect(prismaMock.slotHold.findFirst).toHaveBeenCalledWith({
       where: {
-        venueId: NEGOCIO,
+        // G2: la agenda de la profesionista es de toda la organización: apartados de pago de cualquiera de sus sucursales.
+        venue: { organization: { venues: { some: { id: NEGOCIO } } } },
         staffId: 'prof-1',
         expiresAt: { gt: expect.any(Date) },
         startsAt: { lt: finDelBloque },
@@ -568,7 +570,7 @@ describe('D7 · updateReservation: mover una cita no cruza un apartado de pago',
     })
     expect(prismaMock.slotHold.findFirst).toHaveBeenCalledWith({
       where: expect.objectContaining({
-        venueId: NEGOCIO,
+        venue: { organization: { venues: { some: { id: NEGOCIO } } } },
         staffId: 'prof-1',
         startsAt: { lt: new Date(finDelServicio.getTime() + 30 * 60_000) },
         endsAt: { gt: inicio },
