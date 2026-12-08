@@ -1838,7 +1838,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     }
     await recordAutoReorderEmailEvent({ type: 'email.sent', data })
     await esperarEnviado(n.venueId, id)
-    await recordAutoReorderEmailEvent({ type: 'email.bounced', data: { ...data, bounce: { type: 'Transient' } } })
+    await recordAutoReorderEmailEvent({ type: 'email.delivery_delayed', data })
     expect(await getAutoReorderReview(n.venueId, id)).toEqual({ state: 'SENT' })
     const broadcastToVenue = jest.fn()
     const broadcasting = jest
@@ -2221,7 +2221,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     expect(await prisma.activityLog.count({ where: { venueId: n.venueId, entityId: id, action: 'AUTO_REORDER_EMAIL_DELIVERED' } })).toBe(1)
   })
 
-  it('r19-2: broadcasts a permanent bounce once without changing the order status', async () => {
+  it.each(['Permanent', 'Transient', 'Undetermined', undefined])('r30-1: records a final bounce once (type: %s)', async type => {
     const n = await negocioConDescuentoPorVolumen()
     await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
     const { id, reviewKey } = await ficha(n.venueId)
@@ -2233,7 +2233,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       data: {
         email_id: dispatch.emailId!,
         tags: { auto_reorder_order: id, auto_reorder_confirmed: String(dispatch.keyStartedAt.getTime()) },
-        bounce: { type: 'Permanent' },
+        bounce: { type },
       },
     }
     const broadcastToVenue = jest.fn()
@@ -2245,7 +2245,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       await recordAutoReorderEmailEvent(event)
       expect(await getPurchaseOrderWithReview(n.venueId, id)).toMatchObject({
         status: 'SENT',
-        autoReorderReview: { state: 'FAILED', reason: 'SERVICE' },
+        autoReorderReview: { state: 'FAILED', reason: 'SERVICE', revision: 0, uncertain: false },
       })
       expect(broadcastToVenue).toHaveBeenCalledWith(n.venueId, SocketEventType.AUTO_REORDER_ORDER_UPDATED, { purchaseOrderId: id })
       expect(broadcastToVenue).toHaveBeenCalledTimes(1)

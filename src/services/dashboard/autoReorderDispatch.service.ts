@@ -159,7 +159,7 @@ export async function recordAutoReorderEmailEvent(event: {
   const recipientRejected =
     event.type === 'email.suppressed' ||
     (event.type === 'email.bounced' && bounce?.type === 'Permanent' && ['NoEmail', 'Suppressed'].includes(bounce.subType ?? ''))
-  const failed = event.type === 'email.failed' || recipientRejected || (event.type === 'email.bounced' && bounce?.type === 'Permanent')
+  const failed = event.type === 'email.failed' || recipientRejected || event.type === 'email.bounced'
   const delivered = event.type === 'email.delivered'
   if (!failed && !delivered && event.type !== 'email.sent') return false
 
