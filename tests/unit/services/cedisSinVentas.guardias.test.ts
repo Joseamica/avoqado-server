@@ -57,6 +57,8 @@ describe('CEDIS fase 0 · los escritores de venta que faltaban', () => {
       paymentStatus: 'PENDING',
       areaTicketCheckoutSession: null,
       venue: { salesEnabled: false },
+      // Codex r5 #5: la cuenta es propia (un pedido de otro sistema ya se vendió y su efectivo se registra).
+      originSystem: 'AVOQADO',
     } as any)
 
     await expect(
