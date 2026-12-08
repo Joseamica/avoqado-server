@@ -130,6 +130,9 @@ export async function gastoAutomaticoDeHoy(
       WHEN po."status" IN ('CANCELLED', 'REJECTED') THEN
         GREATEST(
           received.current_subtotal + ROUND(received.current_subtotal * po."taxRate", 2),
+          -- Cancelling locally does not cancel an email already accepted or awaiting verification.
+          CASE WHEN po."status" = 'CANCELLED' AND (d."sentAt" IS NOT NULL OR d."needsReviewAt" IS NOT NULL)
+            THEN d."amount" END,
           CASE WHEN received.missing_price OR (received.has_goods AND sealed.tax_rate IS NULL) THEN d."amount"
             ELSE received.sealed_subtotal + ROUND(received.sealed_subtotal * sealed.tax_rate, 2) END)
       WHEN d."purchaseOrderId" IS NOT NULL THEN GREATEST(d."amount", po."total")
@@ -160,9 +163,14 @@ export async function gastoAutomaticoDeHoy(
  * «Ejecutar ahora», la noche) se forman, y la segunda ve la configuración, las órdenes y el gasto que dejó la primera (D42, Codex r1
  * #1 y #2). Orden de candados: éste y luego el del folio (`numerarEnTx`); nadie los toma al revés.
  */
-export async function conCandadoDelReorden<T>(venueId: string, trabajo: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+export async function conCandadoDelReorden<T>(
+  venueId: string,
+  trabajo: (tx: Prisma.TransactionClient) => Promise<T>,
+  lockTimeoutMs?: number,
+): Promise<T> {
   return prisma.$transaction(
     async tx => {
+      if (lockTimeoutMs !== undefined) await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${lockTimeoutMs}ms`}, true)`
       await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`auto-reorder:${venueId}`}, 0))`)
       return trabajo(tx)
     },
@@ -779,31 +787,6 @@ export async function correrReordenDeLaSucursal(
       })
     }
 
-    // El borrador no bloquea movimientos de stock. La confirmación vuelve a verificarlo.
-    const minRank = URGENCY_RANK[vigente.minUrgency]
-    if (candidatos.length > 0) {
-      const existencias = await d.existenciasParaReorden(
-        tx,
-        venueId,
-        candidatos.map(s => s.rawMaterial.id),
-      )
-      candidatos = candidatos.filter(s => {
-        const e = existencias.get(s.rawMaterial.id)
-        if (!e || e.currentStock.greaterThan(e.reorderPoint)) {
-          result.skippedYaRepuesto++
-          return false
-        }
-        const urgencia = urgenciaDelInsumo(e.currentStock, e.reorderPoint)
-        if (URGENCY_RANK[urgencia] < minRank) {
-          result.skippedLowUrgency++
-          return false
-        }
-        s.suggestion.urgency = urgencia
-        return true
-      })
-      candidatos.sort((a, b) => URGENCY_RANK[b.suggestion.urgency] - URGENCY_RANK[a.suggestion.urgency])
-    }
-
     // 6. Dedupe — drop items already on an open PO
     if (candidatos.length > 0) {
       const ids = candidatos.map(s => s.rawMaterial.id)
@@ -838,6 +821,32 @@ export async function correrReordenDeLaSucursal(
         }
         return true
       })
+    }
+
+    // Read stock after open orders: a receipt atomically closes the order and replenishes stock.
+    // Drafts do not lock stock movements. Confirmation checks stock again.
+    const minRank = URGENCY_RANK[vigente.minUrgency]
+    if (candidatos.length > 0) {
+      const existencias = await d.existenciasParaReorden(
+        tx,
+        venueId,
+        candidatos.map(s => s.rawMaterial.id),
+      )
+      candidatos = candidatos.filter(s => {
+        const e = existencias.get(s.rawMaterial.id)
+        if (!e || e.currentStock.greaterThan(e.reorderPoint)) {
+          result.skippedYaRepuesto++
+          return false
+        }
+        const urgencia = urgenciaDelInsumo(e.currentStock, e.reorderPoint)
+        if (URGENCY_RANK[urgencia] < minRank) {
+          result.skippedLowUrgency++
+          return false
+        }
+        s.suggestion.urgency = urgencia
+        return true
+      })
+      candidatos.sort((a, b) => URGENCY_RANK[b.suggestion.urgency] - URGENCY_RANK[a.suggestion.urgency])
     }
 
     // 7. Daily cap guardrail (candidatos ya van del más urgente al menos). D42: cada orden como saldrá (por proveedor, con IVA) y

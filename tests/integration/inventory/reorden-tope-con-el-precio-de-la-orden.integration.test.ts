@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto'
+import type { Prisma } from '@prisma/client'
+import { createSupplierPricing } from '@/controllers/dashboard/inventory/supplier.controller'
+import { receiveStock } from '@/services/mobile/purchase-order.mobile.service'
 import prisma from '@/utils/prismaClient'
 import socketManager from '@/communication/sockets'
 import type { BroadcastingService } from '@/communication/sockets'
@@ -23,6 +27,7 @@ import {
 } from '@/services/dashboard/autoReorder.service'
 import { Decimal } from '@prisma/client/runtime/library'
 import {
+  apartarFolio,
   cancelPurchaseOrder,
   crearConNumeroDeOrden,
   receiveAllItems,
@@ -328,7 +333,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     expect(conLugar.ordersCreated).toBe(1)
   })
 
-  it('counts only the received amount with VAT after a dispatched order is partially received and cancelled', async () => {
+  it('preserves the dispatched commitment after a partial receipt and cancellation', async () => {
     const n = await negocioConDescuentoPorVolumen({ insumos: 3 })
     const [first, second, third] = n.rawMaterialIds
     await prisma.rawMaterial.update({ where: { id: third }, data: { currentStock: 20 } })
@@ -346,12 +351,11 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     await prisma.rawMaterial.update({ where: { id: second }, data: { currentStock: 20 } })
     await prisma.rawMaterial.update({ where: { id: third }, data: { currentStock: 0 } })
 
-    const cap = 696 + 1740
-    expect(await correr(n.venueId, { ...config, dailyCapMxn: cap - 0.01 }, reordenPremium)).toMatchObject({
+    expect(await correr(n.venueId, { ...config, dailyCapMxn: 696 + 1740 }, reordenPremium)).toMatchObject({
       ordersCreated: 0,
       skippedCap: 1,
     })
-    expect(await correr(n.venueId, { ...config, dailyCapMxn: cap }, reordenPremium)).toMatchObject({ ordersCreated: 1 })
+    expect(await correr(n.venueId, { ...config, dailyCapMxn: 3480 + 1740 }, reordenPremium)).toMatchObject({ ordersCreated: 1 })
     const next = await ficha(n.venueId)
     expect(await prisma.purchaseOrderItem.findMany({ where: { purchaseOrderId: next.id }, take: 2 })).toMatchObject([
       { rawMaterialId: third },
@@ -372,6 +376,12 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     const staffId = await crearGerente(n.venueId)
     await confirmAutoReorder(n.venueId, id, staffId, reviewKey)
     await esperarEnviado(n.venueId, id)
+    await updatePurchaseOrder(n.venueId, id, {
+      items: [
+        { rawMaterialId: first, quantityOrdered: 2, unit: 'KILOGRAM', unitPrice: 30.035 },
+        { rawMaterialId: third, quantityOrdered: 2, unit: 'KILOGRAM', unitPrice: 1 },
+      ],
+    })
     const item = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: id, rawMaterialId: first } })
     expect(item.quantityOrdered.toNumber()).toBe(2)
     await updatePurchaseOrderItemStatus(n.venueId, id, item.id, { receiveStatus: 'RECEIVED', quantityReceived: 1 }, staffId)
@@ -380,16 +390,16 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     await prisma.rawMaterial.update({ where: { id: second }, data: { currentStock: 0 } })
 
     const spent = await gastoAutomaticoDeHoy(prisma, n.venueId, new Date(Date.now() - 60_000))
-    const next = await correr(n.venueId, config, reordenPremium)
-    expect({ spent: spent.toFixed(2), ...next }).toMatchObject({ spent: '11.65', ordersCreated: 0, skippedCap: 1 })
-    expect(await correr(n.venueId, { ...config, dailyCapMxn: 34.85 }, reordenPremium)).toMatchObject({ ordersCreated: 1 })
+    const next = await correr(n.venueId, { ...config, dailyCapMxn: 58.04 }, reordenPremium)
+    expect({ spent: spent.toFixed(2), ...next }).toMatchObject({ spent: '34.85', ordersCreated: 0, skippedCap: 1 })
+    expect(await correr(n.venueId, { ...config, dailyCapMxn: 58.05 }, reordenPremium)).toMatchObject({ ordersCreated: 1 })
     expect((await ficha(n.venueId)).review.total).toBe('23.20')
   })
 
   it.each([
-    { taxRate: 0, revisedPrice: null, sentTotal: '116.00', receivedTotal: '58.00' },
-    { taxRate: 0.25, revisedPrice: null, sentTotal: '125.00', receivedTotal: '62.50' },
-    { taxRate: 0, revisedPrice: 15, sentTotal: '116.00', receivedTotal: '58.00' },
+    { taxRate: 0, revisedPrice: null, sentTotal: '116.00', receivedTotal: '116.00' },
+    { taxRate: 0.25, revisedPrice: null, sentTotal: '125.00', receivedTotal: '116.00' },
+    { taxRate: 0, revisedPrice: 75, sentTotal: '300.00', receivedTotal: '150.00' },
   ])(
     'r13-3: preserves the higher total with VAT $taxRate and revised price $revisedPrice',
     async ({ taxRate, revisedPrice, sentTotal, receivedTotal }) => {
@@ -919,6 +929,288 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     }
   })
 
+  it('r16-1: receiving the final delivery between the reads never prepares a duplicate', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    const staffId = await crearGerente(n.venueId)
+    const order = await prisma.purchaseOrder.create({
+      data: {
+        venueId: n.venueId,
+        supplierId: n.supplierId,
+        orderNumber: 'QA-RECEIVE',
+        orderDate: new Date(),
+        status: 'SENT',
+        subtotal: 1500,
+        total: 1740,
+        items: { create: { rawMaterialId: n.rawMaterialId, quantityOrdered: 30, unit: 'KILOGRAM', unitPrice: 50, total: 1500 } },
+      },
+      include: { items: true },
+    })
+    const parked = aparcarLaSiguienteTransaccion(prisma)
+    const receiving = receiveStock(order.id, n.venueId, [{ itemId: order.items[0].id, receivedQuantity: 30 }], staffId, randomUUID())
+    try {
+      await aTiempo(
+        Promise.race([
+          parked.pid,
+          receiving.then(() => {
+            throw new Error('Expected a parked receipt')
+          }),
+        ]),
+        5_000,
+        'receipt before commit',
+      )
+    } catch (error) {
+      parked.soltar()
+      await receiving.catch(() => undefined)
+      throw error
+    } finally {
+      parked.restaurar()
+    }
+    const original = prisma.$transaction.bind(prisma)
+    const transaction = jest.spyOn(prisma, '$transaction').mockImplementation(((
+      work: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      options: unknown,
+    ) =>
+      (original as any)(async (tx: Prisma.TransactionClient) => {
+        const findMany = tx.purchaseOrderItem.findMany.bind(tx.purchaseOrderItem)
+        jest.spyOn(tx.purchaseOrderItem, 'findMany').mockImplementationOnce((async (args: Prisma.PurchaseOrderItemFindManyArgs) => {
+          parked.soltar()
+          await receiving
+          return findMany(args)
+        }) as never)
+        return work(tx)
+      }, options)) as never)
+    try {
+      const result = await correr(n.venueId, { enabled: true, dailyCapMxn: null, minUrgency: 'LOW' }, reordenPremium)
+      expect(await prisma.purchaseOrder.findUnique({ where: { id: order.id } })).toMatchObject({ status: 'RECEIVED' })
+      expect(result).toMatchObject({ ordersCreated: 0, skippedYaRepuesto: 1 })
+    } finally {
+      transaction.mockRestore()
+      parked.soltar()
+      await receiving
+    }
+  })
+
+  it('r16-2: sending $116 then cancelling does not free the $116 cap to prepare another order', async () => {
+    const n = await negocioConDescuentoPorVolumen({ precio: '50', descuento: '0', consumo: 4 })
+    const config = { enabled: true, dailyCapMxn: 116, minUrgency: 'LOW' } as const
+    await correr(n.venueId, config, reordenPremium)
+    const { id, reviewKey, review } = await ficha(n.venueId)
+    expect(review.total).toBe('116.00')
+    const staffId = await crearGerente(n.venueId)
+    await confirmAutoReorder(n.venueId, id, staffId, reviewKey)
+    await esperarEnviado(n.venueId, id)
+    await cancelPurchaseOrder(n.venueId, id, 'Cancelación en el panel', staffId)
+    expect(await correr(n.venueId, config, reordenPremium)).toMatchObject({ ordersCreated: 0, skippedCap: 1 })
+    expect(correo).toHaveBeenCalledTimes(1)
+  })
+
+  it('r16-2: a cancelled send still prevents confirming a different draft under the $116 cap', async () => {
+    const { venueId, first, second } = await prepararDosBorradores()
+    const staffId = await crearGerente(venueId)
+    await setAutoReorderConfig(venueId, { enabled: true, dailyCapMxn: 116, minUrgency: 'LOW' })
+    await confirmAutoReorder(venueId, first.id, staffId, first.reviewKey)
+    await esperarEnviado(venueId, first.id)
+    await cancelPurchaseOrder(venueId, first.id, 'Cancelación en el panel', staffId)
+    const conflict = await confirmAutoReorder(venueId, second.id, staffId, second.reviewKey).catch((error: unknown) => error)
+    if (!(conflict instanceof Error)) await esperarEnviado(venueId, second.id)
+    expect(conflict).toMatchObject({
+      statusCode: 409,
+      message: 'Esta orden supera el tope de gasto diario con IVA. Revísala antes de enviarla.',
+    })
+    expect(correo).toHaveBeenCalledTimes(1)
+  })
+
+  it('r16-2: the daily total counts the sealed amount of a cancelled dispatch awaiting verification', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    const order = await ordenAutomaticaPrevia(n, { recibido: 0 })
+    const now = new Date()
+    await prisma.purchaseOrderDispatch.create({
+      data: {
+        purchaseOrderId: order.id,
+        payload: {},
+        reviewKey: 'test',
+        amount: 116,
+        confirmedAt: now,
+        nextAttemptAt: now,
+        needsReviewAt: now,
+      },
+    })
+    expect((await gastoAutomaticoDeHoy(prisma, n.venueId, new Date(Date.now() - 60_000))).toFixed(2)).toBe('116.00')
+  })
+
+  it('r16-3: a busy purchase folio returns 409 while the other transaction still holds it', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, { enabled: true, dailyCapMxn: null, minUrgency: 'LOW' }, reordenPremium)
+    const { id, reviewKey } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    const parked = aparcarLaSiguienteTransaccion(prisma)
+    const holding = prisma.$transaction(tx => apartarFolio(tx, n.venueId))
+    let sending: Promise<unknown> | undefined
+    try {
+      await aTiempo(parked.pid, 5_000, 'purchase folio held')
+      sending = confirmAutoReorder(n.venueId, id, staffId, reviewKey).catch((error: unknown) => error)
+      expect(await aTiempo(sending, 6_000, 'confirmation with folio held')).toMatchObject({
+        statusCode: 409,
+        message: 'Otra persona está guardando una compra de esta sucursal. Vuelve a intentar en unos segundos.',
+      })
+    } finally {
+      parked.soltar()
+      parked.restaurar()
+      await holding
+      const outcome = await sending
+      if (outcome && !(outcome instanceof Error)) await esperarEnviado(n.venueId, id)
+    }
+    expect(await getAutoReorderReview(n.venueId, id)).toMatchObject({ state: 'PENDING' })
+    expect(correo).not.toHaveBeenCalled()
+  })
+
+  it('r16-4: replacing a supplier price keeps the previous tariff if the insert fails and preserves the endpoint response', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    const original = await prisma.supplierPricing.findFirstOrThrow({ where: { supplierId: n.supplierId, rawMaterialId: n.rawMaterialId } })
+    const body = {
+      rawMaterialId: n.rawMaterialId,
+      pricePerUnit: 100,
+      unit: 'KILOGRAM',
+      minimumQuantity: 1,
+      bulkDiscount: 0.5,
+      effectiveFrom: new Date().toISOString(),
+    }
+    const req = { params: { venueId: n.venueId, supplierId: n.supplierId }, body } as unknown as Request
+    const json = jest.fn()
+    const status = jest.fn().mockReturnValue({ json })
+    const next = jest.fn()
+    const res = { status } as unknown as Response
+    await createSupplierPricing({ ...req, body: { ...body, unit: 'INVALID' } }, res, next)
+    expect(next).toHaveBeenCalledWith(expect.any(Error))
+    expect(await prisma.supplierPricing.findUnique({ where: { id: original.id } })).toMatchObject({ active: true, effectiveTo: null })
+
+    next.mockClear()
+    await createSupplierPricing(req, res, next)
+    expect(next).not.toHaveBeenCalled()
+    expect(status).toHaveBeenCalledWith(201)
+    expect(json).toHaveBeenCalledWith({
+      success: true,
+      message: 'Supplier pricing created successfully',
+      data: expect.objectContaining({
+        id: expect.any(String),
+        active: true,
+        supplierId: n.supplierId,
+        rawMaterialId: n.rawMaterialId,
+        supplier: expect.objectContaining({ id: n.supplierId }),
+        rawMaterial: expect.objectContaining({ id: n.rawMaterialId }),
+      }),
+    })
+  })
+
+  it('r16-4: confirming during an identical price replacement can send with the last committed tariff', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
+    const { id, reviewKey } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    const parked = aparcarLaSiguienteTransaccion(prisma)
+    const replacement = prisma.$transaction(async tx => {
+      const current = await tx.supplierPricing.findFirstOrThrow({
+        where: { supplierId: n.supplierId, rawMaterialId: n.rawMaterialId, active: true },
+      })
+      await tx.supplierPricing.update({ where: { id: current.id }, data: { active: false, effectiveTo: new Date() } })
+      await tx.supplierPricing.create({
+        data: {
+          supplierId: current.supplierId,
+          rawMaterialId: current.rawMaterialId,
+          unit: current.unit,
+          pricePerUnit: current.pricePerUnit,
+          minimumQuantity: current.minimumQuantity,
+          bulkDiscount: current.bulkDiscount,
+          effectiveFrom: new Date(),
+        },
+      })
+    })
+    let outcome: Promise<unknown> | undefined
+    try {
+      await aTiempo(parked.pid, 5_000, 'price replacement before commit')
+      outcome = confirmAutoReorder(n.venueId, id, staffId, reviewKey).catch((error: unknown) => error)
+      expect(await aTiempo(outcome, 4_000, 'confirmation during price replacement')).toMatchObject({
+        state: expect.stringMatching(/SENDING|SENT/),
+      })
+    } finally {
+      parked.soltar()
+      parked.restaurar()
+      await replacement
+      await outcome
+    }
+    await esperarEnviado(n.venueId, id)
+    expect(correo).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['dashboard', 'mcp'] as const)('r16-6: %s returns rows and counts from before the same cancellation', async surface => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
+    const { id } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    let cancelCommitted!: () => void
+    const cancelled = new Promise<void>(resolve => {
+      cancelCommitted = resolve
+    })
+    const watch = (db: Prisma.TransactionClient) => {
+      const findMany = db.purchaseOrder.findMany.bind(db.purchaseOrder)
+      const count = db.purchaseOrder.count.bind(db.purchaseOrder)
+      const listSpy = jest.spyOn(db.purchaseOrder, 'findMany').mockImplementationOnce((async (args: Prisma.PurchaseOrderFindManyArgs) => {
+        const rows = await findMany(args)
+        await cancelPurchaseOrder(n.venueId, id, 'Cancelación entre consultas', staffId)
+        cancelCommitted()
+        return rows
+      }) as never)
+      const countSpy = jest.spyOn(db.purchaseOrder, 'count').mockImplementation((async (args: Prisma.PurchaseOrderCountArgs) => {
+        await aTiempo(cancelled, 3_000, 'cancellation committed before count')
+        return count(args)
+      }) as never)
+      return () => {
+        listSpy.mockRestore()
+        countSpy.mockRestore()
+      }
+    }
+    const restore = watch(prisma)
+    const original = prisma.$transaction.bind(prisma)
+    const transaction = jest.spyOn(prisma, '$transaction').mockImplementation(((
+      work: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      options: unknown,
+    ) =>
+      (original as any)(async (tx: Prisma.TransactionClient) => {
+        const stop = watch(tx)
+        try {
+          return await work(tx)
+        } finally {
+          stop()
+        }
+      }, options)) as never)
+    try {
+      if (surface === 'dashboard') {
+        const req = { params: { venueId: n.venueId }, query: { pendingOnly: 'true', search: 'Insumo' } } as unknown as Request
+        const json = jest.fn()
+        const next = jest.fn()
+        await getPurchaseOrders(req, { json } as unknown as Response, next)
+        expect(next).not.toHaveBeenCalled()
+        expect(json).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: [expect.objectContaining({ id })],
+            pendingCount: 1,
+            pagination: { page: 1, pageSize: 20, total: 1 },
+          }),
+        )
+      } else {
+        const handlers = await inventoryToolsFor(n.venueId, staffId)
+        const result = await handlers.get('pending_auto_reorder_orders')!({ venueId: n.venueId, page: 1 })
+        expect(JSON.parse(result.content[0].text)).toMatchObject({
+          total: 1,
+          orders: [expect.objectContaining({ path: expect.stringContaining(id) })],
+        })
+      }
+    } finally {
+      transaction.mockRestore()
+      restore()
+    }
+  })
+
   it('r13-5: serves only the exact venue pending count, independently of list filters', async () => {
     const n = await negocioConDescuentoPorVolumen()
     const other = await negocioConDescuentoPorVolumen()
@@ -944,28 +1236,21 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     expect(await prisma.lowStockAlert.count({ where: { venueId: n.venueId, lastNotifiedAt: { not: null } } })).toBe(0)
   })
 
-  it('keeps the draft but suppresses purchase notices and gates the MCP when inventory access ends', async () => {
-    const n = await negocioConDescuentoPorVolumen()
-    await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
-    const { id } = await ficha(n.venueId)
-    const staffId = await crearGerente(n.venueId)
-    await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { notifyOnLowStock: false } })
-    jest.mocked(venueHasFeatureAccess).mockImplementation(async (_venueId, code) => code !== 'INVENTORY_TRACKING')
-    const digest = jest.spyOn(emailService, 'sendLowStockDigestEmail').mockResolvedValue(true)
+  async function inventoryToolsFor(venueId: string, staffId: string) {
     type Tool = (args: { venueId: string; page: number }) => Promise<{ content: Array<{ text: string }> }>
     const handlers = new Map<string, Tool>()
-    const { organizationId } = await prisma.venue.findUniqueOrThrow({ where: { id: n.venueId }, select: { organizationId: true } })
+    const { organizationId } = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { organizationId: true } })
     const scope: McpScope = {
       staffId,
       activeOrg: organizationId,
-      allowedVenueIds: [n.venueId],
+      allowedVenueIds: [venueId],
       perVenueAccess: new Map([
         [
-          n.venueId,
+          venueId,
           {
             userId: staffId,
             organizationId,
-            venueId: n.venueId,
+            venueId: venueId,
             role: 'MANAGER',
             corePermissions: ['inventory:read'],
             whiteLabelEnabled: false,
@@ -980,6 +1265,18 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       { tool: (name: string, _description: string, _schema: unknown, handler: Tool) => handlers.set(name, handler) } as never,
       scope,
     )
+    return handlers
+  }
+
+  it('keeps the draft but suppresses purchase notices and gates the MCP when inventory access ends', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
+    const { id } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { notifyOnLowStock: false } })
+    jest.mocked(venueHasFeatureAccess).mockImplementation(async (_venueId, code) => code !== 'INVENTORY_TRACKING')
+    const digest = jest.spyOn(emailService, 'sendLowStockDigestEmail').mockResolvedValue(true)
+    const handlers = await inventoryToolsFor(n.venueId, staffId)
     try {
       expect(await new NightlyLowStockJob().runNow(n.venueId)).toMatchObject({ errors: 0 })
       const result = await handlers.get('pending_auto_reorder_orders')!({ venueId: n.venueId, page: 1 })

@@ -560,6 +560,7 @@ export async function getPurchaseOrders(
     endDate?: Date
     pending?: { skip: number; take: number; search?: string }
   },
+  db: Prisma.TransactionClient = prisma,
 ): Promise<PurchaseOrder[]> {
   const where: Prisma.PurchaseOrderWhereInput = {
     venueId,
@@ -614,8 +615,8 @@ export async function getPurchaseOrders(
   } satisfies Prisma.PurchaseOrderFindManyArgs
 
   const purchaseOrders = filters?.pending
-    ? await prisma.purchaseOrder.findMany({ ...args, take: filters.pending.take, skip: filters.pending.skip })
-    : await prisma.purchaseOrder.findMany(args)
+    ? await db.purchaseOrder.findMany({ ...args, take: filters.pending.take, skip: filters.pending.skip })
+    : await db.purchaseOrder.findMany(args)
 
   return purchaseOrders as any
 }

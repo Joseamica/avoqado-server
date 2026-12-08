@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express'
-import { PurchaseOrderStatus } from '@prisma/client'
+import { Prisma, PurchaseOrderStatus } from '@prisma/client'
 import prisma from '../../../utils/prismaClient'
 import * as purchaseOrderService from '../../../services/dashboard/purchaseOrder.service'
 import * as purchaseOrderWorkflow from '../../../services/dashboard/purchaseOrderWorkflow.service'
@@ -13,7 +13,7 @@ export async function getPurchaseOrders(req: Request, res: Response, next: NextF
   try {
     const { venueId } = req.params
     const pendingWhere = purchaseOrderService.pendingPurchaseOrderWhere()
-    const countPending = () => prisma.purchaseOrder.count({ where: { venueId, ...pendingWhere } })
+    const countPending = (db: Prisma.TransactionClient = prisma) => db.purchaseOrder.count({ where: { venueId, ...pendingWhere } })
     if (req.query.pendingCountOnly === 'true') {
       res.json({ success: true, pendingCount: await countPending() })
       return
@@ -35,13 +35,19 @@ export async function getPurchaseOrders(req: Request, res: Response, next: NextF
     const requestedPage = Number(req.query.pendingPage)
     const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage < 100_000 ? requestedPage : 1
     const take = 20
-    const [purchaseOrders, pendingCount, matchingCount] = await Promise.all([
-      purchaseOrderService.getPurchaseOrders(venueId, pendingOnly ? { pending: { skip: (page - 1) * take, take, search } } : filters),
-      countPending(),
-      pendingOnly && search
-        ? prisma.purchaseOrder.count({ where: { venueId, ...purchaseOrderService.pendingPurchaseOrderWhere(search) } })
-        : null,
-    ])
+    const [purchaseOrders, pendingCount, matchingCount] = pendingOnly
+      ? await prisma.$transaction(
+          async tx => {
+            await tx.$executeRaw`SET TRANSACTION READ ONLY`
+            return Promise.all([
+              purchaseOrderService.getPurchaseOrders(venueId, { pending: { skip: (page - 1) * take, take, search } }, tx),
+              countPending(tx),
+              search ? tx.purchaseOrder.count({ where: { venueId, ...purchaseOrderService.pendingPurchaseOrderWhere(search) } }) : null,
+            ])
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+        )
+      : await Promise.all([purchaseOrderService.getPurchaseOrders(venueId, filters), countPending(), null])
 
     res.json({
       success: true,

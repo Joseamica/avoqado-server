@@ -288,37 +288,37 @@ export async function createSupplierPricing(
     throw new AppError(`Raw material not found`, 404)
   }
 
-  // Deactivate existing pricing for the same raw material from this supplier
-  await prisma.supplierPricing.updateMany({
-    where: {
-      supplierId,
-      rawMaterialId: data.rawMaterialId,
-      active: true,
-    },
-    data: {
-      active: false,
-      effectiveTo: new Date().toISOString(),
-    },
-  })
+  return prisma.$transaction(async tx => {
+    // Deactivate existing pricing for the same raw material from this supplier
+    await tx.supplierPricing.updateMany({
+      where: {
+        supplierId,
+        rawMaterialId: data.rawMaterialId,
+        active: true,
+      },
+      data: {
+        active: false,
+        effectiveTo: new Date().toISOString(),
+      },
+    })
 
-  const pricing = await prisma.supplierPricing.create({
-    data: {
-      supplierId,
-      rawMaterialId: data.rawMaterialId,
-      pricePerUnit: data.pricePerUnit,
-      unit: data.unit as Unit,
-      minimumQuantity: data.minimumQuantity,
-      bulkDiscount: data.bulkDiscount,
-      effectiveFrom: new Date(data.effectiveFrom),
-      effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : undefined,
-    },
-    include: {
-      supplier: true,
-      rawMaterial: true,
-    },
+    return tx.supplierPricing.create({
+      data: {
+        supplierId,
+        rawMaterialId: data.rawMaterialId,
+        pricePerUnit: data.pricePerUnit,
+        unit: data.unit as Unit,
+        minimumQuantity: data.minimumQuantity,
+        bulkDiscount: data.bulkDiscount,
+        effectiveFrom: new Date(data.effectiveFrom),
+        effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : undefined,
+      },
+      include: {
+        supplier: true,
+        rawMaterial: true,
+      },
+    })
   })
-
-  return pricing as any
 }
 
 /**

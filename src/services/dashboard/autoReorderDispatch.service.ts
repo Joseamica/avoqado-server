@@ -10,6 +10,7 @@ import { venueStartOfDay } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
 import { classifyUndeliverable } from '../../utils/undeliverableEmail'
 import { hasCapabilityGrant } from '../access/capabilityGrants.service'
+import { esEsperaVencida } from '../shared/lockWait'
 import { getVenueBaseTier, venueHasFeatureAccess } from '../access/basePlan.service'
 import emailService, { type SealedEmailRequest } from '../email.service'
 import { apartarFolio, getPurchaseOrder, precioUnitarioDelCorreo, totalDelRenglonEnElCorreo } from './purchaseOrder.service'
@@ -189,12 +190,12 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
   const entitled =
     (await venueHasFeatureAccess(venueId, 'AUTO_REORDER')) &&
     ((await getVenueBaseTier(venueId)) === 'PREMIUM' || (await hasCapabilityGrant(venueId, 'AUTO_REORDER')))
-  await conCandadoDelReorden(venueId, async tx => {
+  const sealDispatch = async (tx: Prisma.TransactionClient) => {
     await apartarFolio(tx, venueId)
     await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR SHARE`
     await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
     await tx.$queryRaw`SELECT s.id FROM "Supplier" s JOIN "PurchaseOrder" po ON po."supplierId" = s.id
-      WHERE po.id = ${id} AND po."venueId" = ${venueId} AND s."venueId" = ${venueId} FOR SHARE OF s`
+    WHERE po.id = ${id} AND po."venueId" = ${venueId} AND s."venueId" = ${venueId} FOR SHARE OF s`
     if (!(await staffHasPermissionInVenue({ staffId, venueId, permission: 'inventory:update' }, tx))) {
       throw new ForbiddenError('Necesitas permiso para enviar órdenes de compra.')
     }
@@ -232,6 +233,8 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
     if (duplicate) throw new ConflictError('Ya hay otra orden abierta por uno de estos insumos. Revisa las órdenes de compra.')
 
     const now = new Date()
+    // Supplier prices are replaced atomically. A locking read could skip the deactivated row
+    // after a concurrent commit while its replacement is still invisible to that statement.
     const prices = await tx.$queryRaw<
       {
         itemId: string
@@ -241,16 +244,16 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
         bulkDiscount: Prisma.Decimal | null
       }[]
     >`
-      SELECT i.id AS "itemId", sp.unit::text, sp."pricePerUnit", sp."minimumQuantity", sp."bulkDiscount"
-      FROM "PurchaseOrderItem" i
-      JOIN LATERAL (
-        SELECT p.* FROM "SupplierPricing" p
-        WHERE p."supplierId" = ${order.supplierId} AND p."rawMaterialId" = i."rawMaterialId"
-          AND p.active AND p."pricePerUnit" >= 0 AND p."effectiveFrom" <= ${utcTs(now)}
-          AND (p."effectiveTo" IS NULL OR p."effectiveTo" > ${utcTs(now)})
-        ORDER BY p."effectiveFrom" DESC, p.id DESC LIMIT 1 FOR SHARE
-      ) sp ON true
-      WHERE i."purchaseOrderId" = ${id}`
+    SELECT i.id AS "itemId", sp.unit::text, sp."pricePerUnit", sp."minimumQuantity", sp."bulkDiscount"
+    FROM "PurchaseOrderItem" i
+    JOIN LATERAL (
+      SELECT p.* FROM "SupplierPricing" p
+      WHERE p."supplierId" = ${order.supplierId} AND p."rawMaterialId" = i."rawMaterialId"
+        AND p.active AND p."pricePerUnit" >= 0 AND p."effectiveFrom" <= ${utcTs(now)}
+        AND (p."effectiveTo" IS NULL OR p."effectiveTo" > ${utcTs(now)})
+      ORDER BY p."effectiveFrom" DESC, p.id DESC LIMIT 1
+    ) sp ON true
+    WHERE i."purchaseOrderId" = ${id}`
     const priceByItem = new Map(prices.map(price => [price.itemId, price]))
     if (
       order.items.some(item => {
@@ -270,10 +273,10 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
     const stock = await tx
       .$queryRaw<{ id: string; unit: string; currentStock: Prisma.Decimal; reorderPoint: Prisma.Decimal }[]>(
         Prisma.sql`
-      SELECT id, unit::text, "currentStock", "reorderPoint" FROM "RawMaterial"
-      WHERE "venueId" = ${venueId} AND id IN (${Prisma.join(materials)}) AND active
-        AND "deletedAt" IS NULL AND "currentStock" <= "reorderPoint"
-      ORDER BY id FOR SHARE NOWAIT`,
+    SELECT id, unit::text, "currentStock", "reorderPoint" FROM "RawMaterial"
+    WHERE "venueId" = ${venueId} AND id IN (${Prisma.join(materials)}) AND active
+      AND "deletedAt" IS NULL AND "currentStock" <= "reorderPoint"
+    ORDER BY id FOR SHARE NOWAIT`,
       )
       .catch(error => {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.meta?.code === '55P03') {
@@ -324,6 +327,12 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
         data: { total: review.total },
       },
     })
+  }
+  await conCandadoDelReorden(venueId, sealDispatch, 3_000).catch(error => {
+    if (esEsperaVencida(error)) {
+      throw new ConflictError('Otra persona está guardando una compra de esta sucursal. Vuelve a intentar en unos segundos.')
+    }
+    throw error
   })
 
   void deliverAutoReorder(venueId, id).catch(error => logger.error('Could not process confirmed purchase order', { venueId, id, error }))
