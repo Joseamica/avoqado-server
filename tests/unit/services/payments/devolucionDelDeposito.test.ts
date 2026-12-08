@@ -26,6 +26,7 @@ import {
   reintentarDevolucionesPedidas,
 } from '@/services/payments/devolucionDelDeposito'
 import { BadRequestError } from '@/errors/AppError'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 const VENUE = 'venue-1'
 const AHORA = new Date('2026-12-07T12:00:00Z')
@@ -99,6 +100,38 @@ describe('devolverDepositoPedido', () => {
     expect(prismaMock.moneyAnomaly.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ reservationId: 'res-1', resolvedAt: null }) }),
     )
+  })
+
+  it('hz:fa9494ad:D7: «reembolsado» lleva la hora en que Stripe la confirmó y queda en la bitácora del negocio', async () => {
+    let alResponder = 0
+    provider.refund.mockImplementation(async () => {
+      alResponder = Date.now()
+      return { refundId: 're_1', amount: 10000, status: 'SUCCEEDED' }
+    })
+
+    await devolverDepositoPedido('res-1', VENUE, AHORA)
+    await new Promise(r => setImmediate(r))
+
+    const sello = resultado().data.depositRefundedAt as Date
+    expect(sello.getTime()).toBeGreaterThanOrEqual(alResponder)
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        venueId: VENUE,
+        action: 'RESERVATION_DEPOSIT_REFUNDED',
+        entity: 'Reservation',
+        entityId: 'res-1',
+        data: expect.objectContaining({ confirmationCode: 'RES-1', refundProcessorRef: 're_1', intento: 1 }),
+      }),
+    )
+  })
+
+  it('hz:fa9494ad:D7: una devolución que no se pudo hacer también queda en la bitácora', async () => {
+    provider.refund.mockRejectedValue(stripeError('StripeInvalidRequestError', 400, 'charge_disputed'))
+
+    await devolverDepositoPedido('res-1', VENUE, AHORA)
+    await new Promise(r => setImmediate(r))
+
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'RESERVATION_DEPOSIT_REFUND_FAILED', entityId: 'res-1' }))
   })
 
   it('🔴 si otro intento ganó el apartado, no llama a Stripe', async () => {
@@ -338,7 +371,7 @@ describe('devolverDepositoPedido', () => {
     expect(prismaMock.moneyAnomaly.updateMany).toHaveBeenCalledWith({
       where: { reservationId: 'res-1', category: CATEGORIA_DEVOLUCION_TARDA, resolvedAt: null },
       data: expect.objectContaining({
-        resolvedAt: AHORA,
+        resolvedAt: expect.any(Date),
         resolvedBy: 'SYSTEM',
         resolution: expect.stringContaining('No se pudo devolver'),
       }),
