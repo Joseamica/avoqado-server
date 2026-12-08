@@ -426,10 +426,49 @@ describe('D7 · createReservation: la cita nace pagada', () => {
         startsAt: { lt: finDelBloque },
         endsAt: { gt: inicio },
         id: { not: APARTADO },
-        reservationCheckout: { is: { status: 'ESPERANDO_PAGO' } },
+        reservationCheckout: { is: { status: 'ESPERANDO_PAGO', id: { not: CITA_POR_PAGAR } } },
       },
       select: { id: true },
     })
+  })
+
+  it('m1: la finalización sin su apartado (segundo intento) no choca con el apartado de su propia cita por pagar', async () => {
+    await alta({
+      identidad,
+      nacePagada: pagada,
+      bloqueAceptado: bloque({ assignedStaffId: 'prof-1' }),
+      apartadoDePago: { checkoutId: CITA_POR_PAGAR },
+    })
+
+    expect(prismaMock.slotHold.findFirst).toHaveBeenCalledWith({
+      where: {
+        venueId: NEGOCIO,
+        staffId: 'prof-1',
+        expiresAt: { gt: expect.any(Date) },
+        startsAt: { lt: finDelBloque },
+        endsAt: { gt: inicio },
+        reservationCheckout: { is: { status: 'ESPERANDO_PAGO', id: { not: CITA_POR_PAGAR } } },
+      },
+      select: { id: true },
+    })
+    expect(prismaMock.reservation.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('m6: con apartadoDePago, un apartado cuyo endsAt no es ni el fin esperado ni el del bloque sigue siendo inválido', async () => {
+    const otroFin = new Date(finDelBloque.getTime() + 15 * 60_000)
+    prismaMock.$queryRaw.mockResolvedValueOnce([filaDelApartado({ endsAt: otroFin })] as any).mockResolvedValue([])
+
+    await expect(
+      alta({
+        identidad,
+        nacePagada: pagada,
+        bloqueAceptado: bloque(),
+        appointmentHoldId: APARTADO,
+        apartadoDePago: { checkoutId: CITA_POR_PAGAR },
+      }),
+    ).rejects.toMatchObject(ESPERA_APARTADO_INVALIDO)
+    expect(prismaMock.reservation.create).not.toHaveBeenCalled()
+    expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
   })
 
   it('RECEPCIÓN no puede crear una cita cuya preparación cruza el apartado de pago de la misma profesionista', async () => {

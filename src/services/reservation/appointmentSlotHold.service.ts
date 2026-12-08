@@ -96,13 +96,19 @@ export interface MintRescheduleAppointmentHoldInput {
   clock?: () => Date
 }
 
+const MENSAJE_APARTADO_INVALIDO = 'Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.'
+
 function invalidHold(): ConflictError {
-  return new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
+  return new ConflictError(MENSAJE_APARTADO_INVALIDO)
 }
 
 function appointmentWindowChanged(): ConflictError {
   return new ConflictError('La duración del servicio cambió. Selecciona el horario nuevamente.', 'APPOINTMENT_WINDOW_CHANGED')
 }
+
+/** hz:ea4f509b:D7: ¿el alta falló porque el apartado ya no sirve (vencido, borrado, ajeno o con otra ventana)? */
+export const esApartadoInvalido = (error: unknown): boolean =>
+  error instanceof ConflictError && (error.message === MENSAJE_APARTADO_INVALIDO || error.code === 'APPOINTMENT_WINDOW_CHANGED')
 
 function sameDate(left: Date, right: Date): boolean {
   return left instanceof Date && right instanceof Date && left.getTime() === right.getTime()

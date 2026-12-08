@@ -114,7 +114,7 @@ type StatusLogEntry = {
   reason?: string
 }
 
-function appendStatusLog(
+export function appendStatusLog(
   currentLog: Prisma.JsonValue | null,
   status: ReservationStatus,
   by: string | null,
@@ -707,6 +707,7 @@ export async function createReservation(
           startsAt: data.startsAt,
           blockedEndsAt,
           excluirHoldId: consumedAppointmentHoldId,
+          excluirCitaPorPagarId: context.apartadoDePago?.checkoutId,
           ahora: new Date(),
         })
         if (staffConflicts.length > 0 || conApartadoDePago) {
@@ -1469,9 +1470,7 @@ export async function cancelReservation(
         // hz:ea4f509b:D2 (dirección A, 7-dic): lo del depósito ya pagado se decide AQUÍ, con la cancelación: se retiene o queda la
         // devolución pedida. La hace un solo dueño (`devolucionDelDeposito.ts`): el intento de abajo y, si no llega, el reintento.
         if (cancelada.depositStatus === 'PAID' && cancelada.depositProcessorRef && cancelada.refundStatus == null) {
-          const deposito = retieneElDeposito(settings.cancellation, cancelada.startsAt)
-            ? { depositStatus: 'FORFEITED' as const }
-            : devolucionPedida()
+          const deposito = retieneElDeposito(settings.cancellation, cancelada.startsAt) ? { depositStatus: 'FORFEITED' as const } : devolucionPedida()
           await tx.reservation.update({ where: { id: cancelada.id }, data: deposito })
           // La respuesta sale de esta copia: si la lectura final falla, ya dice lo decidido y no «Pago recibido» (Codex r8 A#7).
           Object.assign(cancelada, deposito)
@@ -2745,12 +2744,7 @@ export async function rescheduleClassReservation(args: {
 }) {
   const { venueId, reservationId, newClassSessionId, rescheduledBy, reason, audiencia } = args
   const requestedSpotIds = args.newSpotIds ?? []
-  const huella = huellaDelCambio({
-    reservationId,
-    classSessionId: newClassSessionId,
-    startsAt: args.startsAtEsperado,
-    spotIds: requestedSpotIds,
-  })
+  const huella = huellaDelCambio({ reservationId, classSessionId: newClassSessionId, startsAt: args.startsAtEsperado, spotIds: requestedSpotIds })
   const esClienta = rescheduledBy === 'CUSTOMER'
   const creditPackService = await import('./creditPack.public.service')
   // Codex r6 #6: lo que necesita el aviso se lee ANTES de guardar. Si falla, no se guarda nada y el reintento lo hace completo, con su
