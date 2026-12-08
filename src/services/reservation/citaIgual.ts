@@ -24,11 +24,11 @@ const ACTIVAS = ['PENDING', 'CONFIRMED', 'CHECKED_IN'] as const
 
 const mismosServicios = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|')
 
-/** Páginas de la búsqueda: todas las citas activas de ESE minuto en la sucursal, por partes. */
+/** Páginas de la búsqueda: todas las citas activas de ESE minuto en la sucursal, por partes (Codex r3 #6: sin tope que esconda). */
 const PAGINA = 100
-// ponytail: tope de 10 páginas (1,000 citas activas en el mismo minuto de una sucursal); más allá no se avisa. Subirlo si algún
-// negocio llega a eso.
-const PAGINAS_MAXIMAS = 10
+
+/** Codex r3 #3: sin espacios ni signos antes de comparar, para que «+55 2468 1357» se lea como el «+5524681357» histórico. */
+const sinFormato = (t: string | null | undefined) => (t ? t.replace(/[\s\-().]/g, '') : t)
 
 export async function buscarCitaIgual(
   tx: Prisma.TransactionClient,
@@ -38,7 +38,7 @@ export async function buscarCitaIgual(
   const telefonoDelCliente = pedido.customerId
     ? ((await tx.customer.findFirst({ where: { id: pedido.customerId, venueId }, select: { phone: true } }))?.phone ?? null)
     : null
-  const telefonos = [pedido.guestPhone, telefonoDelCliente].filter((t): t is string => !!t && t.trim().length > 0)
+  const telefonos = [pedido.guestPhone, telefonoDelCliente].map(sinFormato).filter((t): t is string => !!t && t.length > 0)
   if (!pedido.customerId && telefonos.length === 0) return null
 
   const minuto = new Date(pedido.startsAt)
@@ -47,7 +47,7 @@ export async function buscarCitaIgual(
   // y un filtro por texto lo dejaba fuera; y un tope antes de comparar podía esconder la cita que sí coincide. Las citas activas de
   // una sucursal en UN minuto son pocas (su cupo), y se leen por páginas con el índice de sucursal, hora y estado.
   let cursor: string | undefined
-  for (let pagina = 0; pagina < PAGINAS_MAXIMAS; pagina++) {
+  for (;;) {
     const candidatas = await tx.reservation.findMany({
       where: {
         venueId,
@@ -73,7 +73,7 @@ export async function buscarCitaIgual(
     for (const c of candidatas) {
       const mismaPersona =
         (!!pedido.customerId && c.customerId === pedido.customerId) ||
-        telefonos.some(t => phonesMatch(t, c.guestPhone) || phonesMatch(t, c.customer?.phone))
+        telefonos.some(t => phonesMatch(t, sinFormato(c.guestPhone)) || phonesMatch(t, sinFormato(c.customer?.phone)))
       if (!mismaPersona) continue
       let servicios: string[]
       try {
@@ -93,5 +93,4 @@ export async function buscarCitaIgual(
     if (candidatas.length < PAGINA) return null
     cursor = candidatas[candidatas.length - 1].id
   }
-  return null
 }

@@ -445,7 +445,12 @@ export async function createReservation(
 
       // hz:fa9494ad:D9: ANTES de los rechazos de agenda (cupo, profesionista ocupada): con la misma cita ya creada, lo primero que
       // ve RECEPCIÓN es su folio, no «el horario está lleno» (Codex p1 #1).
-      if (context.checkDuplicates && !context.allowDuplicate && isAppointment) {
+      // Codex r3 #2: también el tipo viejo `SERVICE`, que el POS sigue ofreciendo; nunca las clases.
+      const esDeServicio =
+        bookedProductIds.length > 0 &&
+        products.length === bookedProductIds.length &&
+        products.every(selected => selected.type === 'APPOINTMENTS_SERVICE' || selected.type === 'SERVICE')
+      if (context.checkDuplicates && !context.allowDuplicate && esDeServicio) {
         const existing = await buscarCitaIgual(tx, venueId, {
           startsAt: data.startsAt,
           productIds: bookedProductIds,
