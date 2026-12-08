@@ -1,6 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { ConflictError, ServiceUnavailableError } from '../../errors/AppError'
-import { PresupuestoDeEspera, tomarCandado } from '../../utils/esperaDeCandados'
+import { PresupuestoDeEspera, esEsperaVencida } from '../../utils/esperaDeCandados'
 
 type ShiftLifecycleLockClient = Pick<Prisma.TransactionClient, '$queryRaw'>
 
@@ -26,28 +25,42 @@ export async function lockShiftLifecycleForVenue(tx: ShiftLifecycleLockClient, v
   await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text`)
 }
 
-/** D1 v9.2 (r2 #7): lo más que un cobro, una devolución o un retiro esperan a que la caja se desocupe. Menor que la transacción más corta
- * que lo toma (`/fast` y TPV, 10 s), así la espera nunca llega a su P2028. */
+/** D1 v9.3: lo más que un movimiento de efectivo espera a que la caja se desocupe (menos, si a su transacción le queda menos). */
 export const TOPE_CANDADO_DE_LA_CAJA_MS = 5_000
-const CAJA_OCUPADA = 'CAJA_OCUPADA'
 
 /**
- * Un solo escritor por caja (D1 v9.2): quien MUEVE efectivo toma el MISMO candado que la apertura, el relevo y los cierres, como primera
- * sentencia de su transacción raíz (antes sólo van la llave propia de la operación, `primer-sobre` y la admisión del IVA), y escribe su
- * movimiento dentro de esa transacción. Así un cierre nunca cuenta a medias un cobro que entra en el mismo instante.
+ * Un solo escritor por caja (D1 v9.3): quien MUEVE efectivo toma el MISMO candado que la apertura, el relevo y los cierres, como primera
+ * sentencia de su transacción raíz (antes sólo van el candado del intento o de referencia de la TPV, la llave del «Cambio» y
+ * `primer-sobre`), y escribe su movimiento dentro de esa transacción. Así un cierre nunca cuenta a medias un cobro que entra en el mismo
+ * instante.
  *
- * Con tope de espera: si la caja sigue ocupada (un cierre lento), 503 `CAJA_OCUPADA`, que las apps tratan como transitorio y repiten con
- * su llave (ANDROID lo encola). Nunca 409: ANDROID lo pinta como rechazo. El tope se restaura después de tomarlo (`tomarCandado`).
+ * 🔴 Nunca tumba un cobro (Codex v9-plan r3 #3, #4, #5): se intenta dentro de un SAVEPOINT con espera acotada (lo menor entre 5 s y lo que
+ * le queda al `presupuesto` de la transacción, que quien llama crea al abrirla). Si no se obtiene, regresa al savepoint (eso deshace
+ * también el `SET LOCAL`) y devuelve `false`: quien llama sigue como hoy, sin escribir el movimiento dentro, y lo escribe el camino de
+ * después del commit (y el conciliador). Con `true`, el tope previo ya quedó restaurado.
  */
-export async function tomarLaCajaParaMoverEfectivo(tx: Prisma.TransactionClient, venueId: string): Promise<void> {
+export async function tomarLaCajaParaMoverEfectivo(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  o: { presupuesto?: PresupuestoDeEspera } = {},
+): Promise<boolean> {
+  const presupuesto = o.presupuesto ?? new PresupuestoDeEspera(TOPE_CANDADO_DE_LA_CAJA_MS)
+  const espera = Math.min(TOPE_CANDADO_DE_LA_CAJA_MS, presupuesto.restanteMs())
+  if (espera < 1) return false
+  await tx.$executeRaw`SAVEPOINT caja_un_escritor`
+  const [{ previo }] = await tx.$queryRaw<Array<{ previo: string }>>`SELECT current_setting('lock_timeout') AS previo`
+  await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${espera}ms'`)
+  const t0 = Date.now()
   try {
-    await tomarCandado(tx, () => lockShiftLifecycleForVenue(tx, venueId), {
-      presupuesto: new PresupuestoDeEspera(TOPE_CANDADO_DE_LA_CAJA_MS),
-      codigo: CAJA_OCUPADA,
-    })
+    await lockShiftLifecycleForVenue(tx, venueId)
   } catch (e) {
-    if (e instanceof ConflictError && e.code === CAJA_OCUPADA)
-      throw new ServiceUnavailableError('La caja se está cerrando en este momento. Intenta de nuevo en unos segundos.', CAJA_OCUPADA)
-    throw e
+    presupuesto.descontar(Date.now() - t0)
+    if (!esEsperaVencida(e)) throw e
+    await tx.$executeRaw`ROLLBACK TO SAVEPOINT caja_un_escritor`
+    return false
   }
+  presupuesto.descontar(Date.now() - t0)
+  await tx.$queryRaw`SELECT set_config('lock_timeout', ${previo}, true)`
+  await tx.$executeRaw`RELEASE SAVEPOINT caja_un_escritor`
+  return true
 }

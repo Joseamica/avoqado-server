@@ -73,7 +73,8 @@ export const OPERACION_EN_CURSO = {
   mensaje: 'Otra operación está cambiando esta sede o su organización; intenta de nuevo en un momento',
 } as const
 
-const esEsperaVencida = (e: unknown) => {
+/** `lock_timeout` vencido (55P03), venga de una consulta cruda o de un modelo. */
+export const esEsperaVencida = (e: unknown) => {
   const x = e as { code?: string; meta?: { code?: string } } | null
   return x?.code === '55P03' || (x?.code === 'P2010' && x.meta?.code === '55P03') || isModelLockTimeoutError(e)
 }
