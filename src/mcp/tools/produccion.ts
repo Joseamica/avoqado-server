@@ -29,15 +29,18 @@ import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { mcpProvenance } from '../audit'
-import { DEFAULT_TIMEZONE } from '@/utils/datetime'
+import { zonaValida } from '@/utils/datetime'
 
 const CLAVE = /^[A-Za-z0-9_-]{8,100}$/
 
-/** En la zona de la sucursal, no en la del proceso (en producción, UTC: «10:32» salía «16:32»; Codex código r3 #10). */
+/**
+ * En la zona de la sucursal, no en la del proceso (en producción, UTC: «10:32» salía «16:32»; Codex código r3 #10). Una zona heredada
+ * que no es IANA («GMT-6») cae a la Ciudad de México: `Intl` la rechaza y el dueño se quedaba sin vista previa (Codex confirmación #2).
+ */
 const hora = (iso: string, zona: string) =>
   new Date(iso).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short', timeZone: zona })
 const zonaDe = async (venueId: string) =>
-  (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || DEFAULT_TIMEZONE
+  zonaValida((await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone)
 
 export function registerProductionTools(server: McpServer, scope: McpScope): void {
   const guard = createGuard(scope)

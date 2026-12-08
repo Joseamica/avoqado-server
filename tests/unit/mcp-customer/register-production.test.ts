@@ -20,6 +20,8 @@ const mockDeshacer = jest.fn()
 const mockListar = jest.fn()
 const mockPlan = jest.fn()
 const mockAudit = jest.fn()
+/** La zona guardada de la sucursal (las altas viejas traen «GMT-6», que no es IANA). */
+let mockZona = 'America/Mexico_City'
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
@@ -29,7 +31,7 @@ jest.mock('@/utils/prismaClient', () => ({
       findMany: (...a: unknown[]) => mockFindRuns(...a),
     },
     staff: { findMany: (...a: unknown[]) => mockStaff(...a) },
-    venue: { findUnique: async () => ({ timezone: 'America/Mexico_City' }) },
+    venue: { findUnique: async () => ({ timezone: mockZona }) },
   },
 }))
 jest.mock('@/services/inventory/produccion.service', () => ({
@@ -104,6 +106,7 @@ async function connected() {
 let c: Awaited<ReturnType<typeof connected>>
 beforeEach(async () => {
   jest.clearAllMocks()
+  mockZona = 'America/Mexico_City'
   mockFindMany.mockResolvedValue([concha])
   mockFindRun.mockResolvedValue(null)
   mockFindRuns.mockResolvedValue([ultima])
@@ -147,6 +150,16 @@ describe('register_production (hz:ddfcd1d0:D4)', () => {
     })
     expect(mockFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { venueId: 'A', id: { in: [CONCHA] }, deletedAt: null } }))
     expect(mockRegistrar).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['GMT-6', /10:32/], // heredada, no IANA: cae a la Ciudad de México en vez de reventar la vista previa (Codex confirmación #2)
+    ['America/Tijuana', /8:32/], // válida: su propia hora
+  ])('con la zona «%s» la vista previa sale y dice la hora de la sucursal', async (zona, horaEsperada) => {
+    mockZona = zona
+    const { data } = await c.call(args)
+    expect(data).toMatchObject({ requiresConfirmation: true })
+    expect(data?.message).toMatch(horaEsperada)
   })
 
   it('confirma con la clave y los ids que se vieron, por el servicio compartido y con el origen MCP', async () => {
@@ -297,6 +310,13 @@ describe('undo_production (founder, 7-dic)', () => {
     expect(String(data?.message)).toMatch(/negativo/)
     expect(data?.confirmationArguments).toEqual({ venueId: 'A', runId: 'crun-1' })
     expect(mockDeshacer).not.toHaveBeenCalled()
+  })
+
+  it('con la zona heredada «GMT-6» la vista previa de deshacer sale con la hora de la Ciudad de México (Codex confirmación #2)', async () => {
+    mockZona = 'GMT-6'
+    const { data } = await c.call({ venueId: 'A', runId: 'crun-1' }, 'undo_production')
+    expect(data).toMatchObject({ requiresConfirmation: true, runId: 'crun-1' })
+    expect(String(data?.message)).toMatch(/Deshacer la producción del .*10:32/)
   })
 
   it('confirma con el token, por el servicio y con el origen MCP', async () => {
