@@ -162,6 +162,8 @@ interface DiscountCalculationResult {
   tope?: number | null
   /** D16 (B2b): `applyBeforeTax` del catálogo — la fila participa en D16 aunque su reducción resulte 0. */
   reduceImpuesto?: boolean
+  /** hz:2a215c44:D1 (Codex r3 #2): un 2×1 («compra X y lleva Y»), aunque su tipo sea «Monto fijo», no es un fijo de producto. */
+  dosPorUno?: boolean
 }
 
 interface ApplyDiscountResult {
@@ -549,6 +551,7 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
       ...reparto,
       pesosPorRenglon: bogoResult.pesosPorRenglon,
       reduceImpuesto: discount.applyBeforeTax,
+      dosPorUno: true,
     }
   }
 
@@ -1204,18 +1207,24 @@ async function applyEvaluatedDiscount(
   let enMemoria: number | undefined
   // 🔴 hz:2a215c44:D1: un FIJO dirigido (de producto, categoría o extras) no se re-deriva, así que guarda lo que el reparto le pone como la
   // fila más nueva, nunca más, y así se queda. Antes guardaba lo evaluado aunque sus renglones ya estuvieran rebajados (100 % a A y $50 fijo
-  // a A ⇒ $50 guardados, $0 repartidos, la cuenta $50 abajo y la factura con un reparto incompleto). El 2×1, las cortesías y el fijo de
-  // cuenta siguen como hoy (R10: un 2×1 cuenta lo regalado para armar el par; ver la deuda de D1).
-  const fijoDirigido = discount.type === 'FIXED_AMOUNT' && repartoNuevo.alcance === 'DIRIGIDO'
+  // a A ⇒ $50 guardados, $0 repartidos, la cuenta $50 abajo y la factura con un reparto incompleto). El 2×1 (también el de «Monto fijo»),
+  // las cortesías y el fijo de cuenta siguen como hoy (R10: un 2×1 cuenta lo regalado para armar el par; ver la deuda de D1).
+  const fijoDirigido = discount.type === 'FIXED_AMOUNT' && repartoNuevo.alcance === 'DIRIGIDO' && !discount.dosPorUno
   let guardar = pedido
   if (recalcula) {
-    const conNueva = [...(await filasDeLaOrden(tx, orderId)), provisional]
-    const { montosRederivados: montos } = importesDeLasFilas(renglones, conNueva)
-    enMemoria = montos.get(provisional.id)
-    if (enMemoria === undefined && fijoDirigido) {
+    const previas = await filasDeLaOrden(tx, orderId)
+    // Codex r3 #1: lo que le cabe depende de lo que guarda (con más, el tope de exceso recorta otro % y le hace un lugar que al guardar
+    // menos desaparece), así que se repite con lo que cupo hasta que quepa entero. Cada vuelta sólo baja; el tope de vueltas es holgado.
+    for (let vuelta = 0; vuelta < 10; vuelta++) {
+      const conNueva = [...previas, { ...provisional, amount: guardar }]
+      const { montosRederivados: montos } = importesDeLasFilas(renglones, conNueva)
+      enMemoria = montos.get(provisional.id)
+      if (enMemoria !== undefined || !fijoDirigido) break
       const conMontos = conNueva.map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f))
       const reparto = repartosDeLaOrden(renglones, conMontos, { rederivadas: new Set(montos.keys()) }).get(provisional.id)
-      guardar = Math.min(pedido, Object.values(reparto?.renglones ?? {}).reduce((s, c) => s + c, 0) / 100)
+      const cabe = Object.values(reparto?.renglones ?? {}).reduce((s, c) => s + c, 0) / 100
+      if (aCentavos(cabe) >= aCentavos(guardar)) break
+      guardar = cabe
     }
   }
   const enLote = deferredUses !== undefined // sólo el lote automático difiere sus contadores

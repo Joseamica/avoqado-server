@@ -213,6 +213,42 @@ describe('🔴 hz:2a215c44:D1 — un fijo de producto guarda lo que le cabe, nun
     expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 100, total: 200 })
   })
 
+  // Codex r3 #1: con el tope de exceso de por medio (el DUEÑO movió A a X con la mesa abierta), lo que le cabe al fijo se repite con lo
+  // que guarda hasta que quepa entero. Aquí el 100 % de X vuelve a tomar A: el fijo no rebaja nada y se rechaza (antes guardaba $15 sin
+  // repartirlos y, en la base de D5, $80).
+  it('Codex r3 #1: 100 % a X (sólo B), el DUEÑO mueve A a X y luego $80 fijo a A ⇒ se rechaza y la cuenta queda bien', async () => {
+    const y = (await prisma.menuCategory.create({ data: { venueId, name: 'Y3', slug: `y3-${venueId}` } })).id
+    const producto = async (categoryId: string, sku: string, price: number) =>
+      (await prisma.product.create({ data: { venueId, categoryId, name: sku, sku, price } })).id
+    const [a, b, c, d] = [
+      await producto(y, 'R3-A', 100),
+      await producto(categoriaX, 'R3-B', 100),
+      await producto(y, 'R3-C', 30),
+      await producto(y, 'R3-D', 20),
+    ]
+    const o = await crearEnTerminal(venueId, {
+      items: [
+        { productId: a, quantity: 1, unitPrice: 100 },
+        { productId: b, quantity: 1, unitPrice: 100 },
+        { productId: c, quantity: 1, unitPrice: 30 },
+        { productId: d, quantity: 1, unitPrice: 20 },
+      ],
+      staffId,
+      taxAmount: 0,
+      subtotal: 250,
+      total: 250,
+      tip: 0,
+    } as any)
+    const cien = await descuento('PERCENTAGE', 100, { categoria: categoriaX })
+    expect(await aplicar(o.id, cien.id)).toMatchObject({ success: true, amount: 100 })
+    await prisma.product.update({ where: { id: a }, data: { categoryId: categoriaX } })
+    const fijo = await descuento('FIXED_AMOUNT', 80, { producto: a })
+
+    expect(await aplicar(o.id, fijo.id)).toMatchObject({ success: false })
+    expect(await prisma.orderDiscount.count({ where: { orderId: o.id, discountId: fijo.id } })).toBe(0)
+    expect((await prisma.discount.findUniqueOrThrow({ where: { id: fijo.id } })).currentUses).toBe(0)
+  })
+
   it('lote automático: 100 % a A y $50 fijo a A automáticos ⇒ el fijo no se pone (no rebaja nada, sin uso) y la cuenta queda en $100', async () => {
     const orderId = await cuenta([aId, cId])
     const auto = { isAutomatic: true, isStackable: true }

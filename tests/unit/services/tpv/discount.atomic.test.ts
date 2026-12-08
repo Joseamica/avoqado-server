@@ -223,52 +223,59 @@ describe('🔴 D5 (founder «A») — el rechazo a mano cuenta el descuento hist
 // hz:2a215c44:D1: un fijo de producto (no se re-deriva) guardaba lo evaluado aunque su producto ya estuviera rebajado: la cuenta se veía
 // más baja y la factura veía un reparto incompleto. Ahora guarda lo que el reparto le pone; si es $0, a mano se rechaza sin fila ni uso.
 describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el reparto le pone', () => {
-  const renglon = (id: string, productId: string, categoryId: string) => ({
+  type Renglon = [id: string, productId: string, categoryId: string, total: number]
+  const renglon = ([id, productId, categoryId, total]: Renglon) => ({
     id,
     productId,
     product: { id: productId, categoryId, taxRate: 0 },
     quantity: 1,
-    unitPrice: 100,
-    total: 100,
+    unitPrice: total,
+    total,
     taxAmount: 0,
     orderPromotionId: null,
     modifiers: [],
   })
-  const deA = (pct: number) => ({
-    id: 'pct-a',
-    discountId: 'pct-a',
+  const previaDe = (pct: number, ambito: { productos: string[]; categorias: string[] }, renglones: Record<string, number>) => ({
+    id: 'previa',
+    discountId: 'previa',
     type: 'PERCENTAGE',
     value: pct,
-    amount: pct,
+    amount: Object.values(renglones).reduce((s, c) => s + c, 0) / 100,
     taxReduction: 0,
     appliedToItemIds: [],
     createdAt: new Date(0),
-    reparto: {
-      v: 1,
-      alcance: 'DIRIGIDO',
-      conPromociones: null,
-      espejo: false,
-      renglones: { a: pct * 100 },
-      ambito: { productos: ['pa'], categorias: [] },
-    },
+    reparto: { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: false, renglones, ambito },
   })
-  function cuentaConAyC(previa: ReturnType<typeof deA>) {
+  const deA = (pct: number) => previaDe(pct, { productos: ['pa'], categorias: [] }, { a: pct * 100 })
+  const fijoDeA = { ...discount, id: 'fijo', name: 'Fijo A', type: 'FIXED_AMOUNT', value: 50, scope: 'ITEM', targetItemIds: ['pa'] }
+  const AyC: Renglon[] = [
+    ['a', 'pa', 'c1', 100],
+    ['c', 'pc', 'c2', 100],
+  ]
+  function cuentaConAyC(previa: ReturnType<typeof previaDe>, items: Renglon[] = AyC, nuevo: Record<string, unknown> = fijoDeA) {
+    const subtotal = items.reduce((s, [, , , total]) => s + total, 0)
     tx.order.findUnique.mockResolvedValue({
       ...order(),
-      subtotal: 200,
+      subtotal,
       discountAmount: previa.amount,
       taxAmount: 0,
-      total: 200 - previa.amount,
+      total: subtotal - previa.amount,
       orderDiscounts: [previa],
-      items: [renglon('a', 'pa', 'c1'), renglon('c', 'pc', 'c2')],
+      items: items.map(renglon),
     })
-    tx.orderItem.findMany.mockResolvedValue([
-      { id: 'a', total: 100, discountAmount: 0, orderPromotionId: null, taxAmount: 0, productId: 'pa', product: { categoryId: 'c1' } },
-      { id: 'c', total: 100, discountAmount: 0, orderPromotionId: null, taxAmount: 0, productId: 'pc', product: { categoryId: 'c2' } },
-    ])
-    const fijo = { ...discount, id: 'fijo', name: 'Fijo A', type: 'FIXED_AMOUNT', value: 50, scope: 'ITEM', targetItemIds: ['pa'] }
-    tx.discount.findFirst.mockResolvedValue(fijo)
-    tx.discount.findMany.mockResolvedValue([fijo])
+    tx.orderItem.findMany.mockResolvedValue(
+      items.map(([id, productId, categoryId, total]) => ({
+        id,
+        total,
+        discountAmount: 0,
+        orderPromotionId: null,
+        taxAmount: 0,
+        productId,
+        product: { categoryId },
+      })),
+    )
+    tx.discount.findFirst.mockResolvedValue(nuevo)
+    tx.discount.findMany.mockResolvedValue([nuevo])
     const nuevas: any[] = []
     tx.orderDiscount.create.mockImplementation(async ({ data }: any) => {
       const fila = { id: `n${nuevas.length}`, createdAt: new Date(nuevas.length + 1), appliedToItemIds: [], ...data }
@@ -298,6 +305,51 @@ describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el 
 
   it('control — con lugar (10 % a A), el fijo guarda sus $50 como hoy', async () => {
     const nuevas = cuentaConAyC(deA(10))
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({ success: true, amount: 50 })
+    expect(nuevas.map(f => [f.discountId, Number(f.amount)])).toEqual([['fijo', 50]])
+  })
+
+  // Codex r3 #1: el 100 % de X guardado sobre B; el DUEÑO mueve A a X con la mesa abierta. Con el fijo de $80 en la cuenta provisional, el
+  // tope de exceso recortaba el 100 % y le dejaba $15 en A; guardados esos $15, el exceso desaparece, el 100 % vuelve a tomar A y el fijo
+  // repartía $0. Se repite con lo que cupo hasta que quepa: no cabe nada ⇒ se rechaza.
+  it('Codex r3 #1: con el tope de exceso de por medio, se repite hasta que quepa: aquí no cabe nada ⇒ se rechaza sin fila', async () => {
+    const nuevas = cuentaConAyC(
+      previaDe(100, { productos: [], categorias: ['c1'] }, { b: 10000 }),
+      [
+        ['a', 'pa', 'c1', 100],
+        ['b', 'pb', 'c1', 100],
+        ['c', 'pc', 'c2', 30],
+        ['d', 'pd', 'c2', 20],
+      ],
+      { ...fijoDeA, value: 80 },
+    )
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({
+      success: false,
+      error: 'El descuento "Fijo A" no rebaja nada en esta cuenta, así que no se aplicó',
+    })
+    expect(nuevas).toEqual([])
+  })
+
+  // Codex r3 #2: un 2×1 («compra B y lleva A al 50 %») guardado como «Monto fijo» no es un fijo de producto: sigue como hoy.
+  it('control — Codex r3 #2: un 2×1 de «Monto fijo» sobre A ya regalada se guarda como hoy ($50)', async () => {
+    const nuevas = cuentaConAyC(
+      deA(100),
+      [
+        ['a', 'pa', 'c1', 100],
+        ['b', 'pb', 'c1', 100],
+      ],
+      {
+        ...fijoDeA,
+        name: 'Promo',
+        scope: 'QUANTITY',
+        targetItemIds: [],
+        buyQuantity: 1,
+        getQuantity: 1,
+        getDiscountPercent: 50,
+        buyItemIds: ['pb'],
+        getItemIds: ['pa'],
+      },
+    )
     expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({ success: true, amount: 50 })
     expect(nuevas.map(f => [f.discountId, Number(f.amount)])).toEqual([['fijo', 50]])
   })
