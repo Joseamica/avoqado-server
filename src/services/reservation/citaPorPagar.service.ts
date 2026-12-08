@@ -483,8 +483,11 @@ const segunLaFila = (f: { status: string; reservationId: string }): DesenlaceDeC
 
 const PLAZO_DE_STRIPE_MS = 10_000
 
-/** Vence la liga en Stripe. `false` si falló o no se sabe cómo terminó: entonces se decide leyendo Stripe. */
-async function vencerLaLiga(fila: { id: string; venueId: string; ecommerceMerchantId: string }, sesion: string): Promise<boolean> {
+/**
+ * Vence la liga en Stripe (plazo de 10 s; nunca lanza). `false` si falló o no se sabe cómo terminó: entonces se decide leyendo Stripe.
+ * La usan cancelar y el barrido.
+ */
+export async function vencerLaLiga(fila: { id: string; venueId: string; ecommerceMerchantId: string }, sesion: string): Promise<boolean> {
   let reloj: NodeJS.Timeout | undefined
   try {
     const merchant = await prisma.ecommerceMerchant.findFirst({

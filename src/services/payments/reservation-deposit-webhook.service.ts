@@ -18,6 +18,9 @@ import {
 } from '@/services/payments/cobroDelDeposito'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
+import { crearCitaPagada, leerPagoDeLaCita } from '@/services/reservation/citaPagada.service'
+import { vencerCitaPorPagar } from '@/services/reservation/citaPorPagar.service'
+import { conNegocio } from '@/services/demo/candadoDemo'
 
 type CheckoutSessionLike = {
   id: string
@@ -170,6 +173,12 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
   const session = event.data as CheckoutSessionLike
   if (!session.id) {
     logger.warn('⚠️ [STRIPE CONNECT] checkout.session.completed without session id', { eventId: event.id })
+    return
+  }
+
+  // hz:ea4f509b:D7: la cita por pagar no confía en el objeto del evento (A3): decide la lectura de Stripe, como el GET y el barrido.
+  if (session.metadata?.type === 'reservation_checkout') {
+    await avisoDePagoDeCitaPorPagar(event, session)
     return
   }
 
@@ -343,10 +352,79 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
   if (justConfirmedReservationId) await avisarCitaConfirmada(justConfirmedReservationId)
 }
 
+/**
+ * hz:ea4f509b:D7 — La clienta pagó la liga de su cita por pagar. Con el evento reclamado, UNA lectura de Stripe (la misma del GET y
+ * del barrido, A3) y, sólo si es un pago, la cita nace (`crearCitaPagada`, idempotente: gana un solo camino). Si la lectura no es un
+ * pago (Stripe no contestó), se contesta un error para que Stripe vuelva a avisar. Una cita por pagar que no existe aquí (otro
+ * ambiente con la misma cuenta de Stripe) se contesta 2xx.
+ */
+async function avisoDePagoDeCitaPorPagar(event: VerifiedWebhookEvent, session: CheckoutSessionLike) {
+  const checkoutId = session.metadata?.reservationCheckoutId
+  const venueId = session.metadata?.venueId
+  const fila =
+    checkoutId && venueId
+      ? await prisma.reservationCheckout.findFirst({
+          where: { id: checkoutId, venueId },
+          select: { id: true, venueId: true, status: true },
+        })
+      : null
+  if (!fila) {
+    logger.warn('⚠️ [CITA POR PAGAR] Aviso de pago de una cita por pagar que no existe aquí', {
+      eventId: event.id,
+      sessionId: session.id,
+      venueId,
+    })
+    return
+  }
+  // Ya la resolvió el GET, el barrido o una entrega anterior.
+  if (fila.status !== 'ESPERANDO_PAGO') {
+    // Una liga sólo se cierra vencida en Stripe o sin pago (A1): un pago sobre una cerrada no debería existir; si llega, que se vea.
+    if (fila.status !== 'CREADA' && session.payment_status === 'paid') {
+      logger.error('🚨 [CITA POR PAGAR] Stripe avisa un pago de una cita por pagar ya cerrada: revisar el cobro', {
+        venueId: fila.venueId,
+        checkoutId: fila.id,
+        status: fila.status,
+        sessionId: session.id,
+      })
+    }
+    return
+  }
+  // Con el negocio en el contexto en cuanto se conoce: el log lo nombra y el candado demo ve sus avisos.
+  await conNegocio(fila.venueId, () =>
+    withClaimedEvent(
+      event,
+      'reservation-checkout',
+      async () => {
+        const lectura = await leerPagoDeLaCita(fila.id)
+        if (typeof lectura === 'string') {
+          throw new ServiceUnavailableError(
+            `La cita por pagar ${fila.id} todavía no se ve pagada en Stripe (${lectura})`,
+            'RESERVATION_CHECKOUT_NOT_PAID_YET',
+          )
+        }
+        await crearCitaPagada(fila.id, lectura)
+      },
+      // Materializado = la cita por pagar ya no espera (CREADA o, si otro camino la resolvió, la que quedó).
+      async () =>
+        (await prisma.reservationCheckout.findUnique({ where: { id: fila.id }, select: { status: true } }))?.status !== 'ESPERANDO_PAGO',
+    ),
+  )
+}
+
 async function processCheckoutExpired(event: VerifiedWebhookEvent) {
   const session = event.data as CheckoutSessionLike
   if (!session.id) {
     logger.warn('⚠️ [STRIPE CONNECT] checkout.session.expired without session id', { eventId: event.id })
+    return
+  }
+
+  // hz:ea4f509b:D7: la liga de una cita por pagar venció. Se cierra sólo si sigue esperando con ESA liga (A1) y se suelta su apartado.
+  // Es un CAS: repetir el aviso no cambia nada.
+  if (session.metadata?.type === 'reservation_checkout') {
+    const checkoutId = session.metadata.reservationCheckoutId
+    if (checkoutId && (await vencerCitaPorPagar(checkoutId, { checkoutSessionId: session.id }))) {
+      logger.info('⌛ [CITA POR PAGAR] La liga venció sin pago: se soltó el horario', { venueId: session.metadata.venueId, checkoutId })
+    }
     return
   }
 
