@@ -148,6 +148,24 @@ export class NightlyLowStockJob {
 
       for (const venue of venues) {
         try {
+          // Auto-reorder (PREMIUM AUTO_REORDER): create POs + email suppliers for venues that opted in.
+          // Va ANTES del aviso (D52, hz:77bc0e80:D52): el reorden elige sus insumos solo (getReorderSuggestions), y las
+          // salidas tempranas del aviso («ya se avisó en 24 h», «ningún insumo con aviso», «nadie a quién avisarle»)
+          // lo saltaban justo cuando el faltante seguía.
+          // PO creation + email sends are intentionally OUTSIDE any retry (cron-jobs.md: never retry sends).
+          try {
+            const arConfig = parseAutoReorderConfig(venue.autoReorderConfig)
+            if (arConfig.enabled) {
+              const ar = await runAutoReorderForVenue(venue.id, arConfig)
+              if (ar.ordersCreated > 0) {
+                logger.info(`Auto-reorder for ${venue.name}: ${ar.ordersCreated} PO(s), ${ar.emailsSent} email(s)`, { venueId: venue.id })
+              }
+            }
+          } catch (autoReorderError) {
+            errors++
+            logger.error(`Auto-reorder failed for venue ${venue.name}`, { error: autoReorderError, venueId: venue.id })
+          }
+
           // Find raw materials below reorder point with notifications enabled
           const lowStockItems = await prisma.$queryRaw<
             Array<{
@@ -404,21 +422,6 @@ export class NightlyLowStockJob {
                 },
               })
             }
-          }
-
-          // Auto-reorder (PREMIUM AUTO_REORDER): create POs + email suppliers for venues that opted in.
-          // PO creation + email sends are intentionally OUTSIDE any retry (cron-jobs.md: never retry sends).
-          try {
-            const arConfig = parseAutoReorderConfig(venue.autoReorderConfig)
-            if (arConfig.enabled) {
-              const ar = await runAutoReorderForVenue(venue.id, arConfig)
-              if (ar.ordersCreated > 0) {
-                logger.info(`Auto-reorder for ${venue.name}: ${ar.ordersCreated} PO(s), ${ar.emailsSent} email(s)`, { venueId: venue.id })
-              }
-            }
-          } catch (autoReorderError) {
-            errors++
-            logger.error(`Auto-reorder failed for venue ${venue.name}`, { error: autoReorderError, venueId: venue.id })
           }
 
           venuesProcessed++
