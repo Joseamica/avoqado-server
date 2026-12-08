@@ -1159,3 +1159,32 @@ describe('vc-r7 #2 · el cobro en línea con su caja (/pay y /fast)', () => {
     expect(await avisos(n.venueId)).toHaveLength(0)
   })
 })
+
+// Codex v12 r1 #1: el cobro EN LÍNEA guarda en el pago la caja que leyó. Si alguien firma esa caja entre el commit del cobro y su
+// movimiento, la firma lo adopta: entra NORMAL al corte (no «llegó después») y el corte cuadra.
+describe('v12 r1 #1 — cobro en línea confirmado antes de firmar', () => {
+  it('🔴 /pay en línea con A abierta; A se firma antes de anotar el movimiento ⇒ su venta entra normal a A y A cuadra', async () => {
+    const n = await negocio()
+    const a = await abrirCaja(n, 1000)
+    const creada = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/orders`)
+      .set(n.como)
+      .send({ staffId: n.staffId, orderType: 'TAKEOUT', items: [{ productId: n.productId, quantity: 2 }] })
+    expect(creada.status).toBe(201)
+    mockMovimiento.antes = () => cerrarCaja(n, a.cajaId, 1100)
+    const pagada = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/orders/${creada.body.order.id}/pay`)
+      .set(n.como)
+      .send({ amount: 10000, tip: 0, staffId: n.staffId, idempotencyKey: `cobro-${randomUUID()}` })
+    expect(pagada.status).toBe(200)
+    const paymentId = pagada.body.payment.paymentId as string
+
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).posRawData).toMatchObject({ cajaDeLaVenta: a.cajaId })
+    const eventos = await prisma.cashDrawerEvent.findMany({
+      where: { venueId: n.venueId, localId: `srv-cash-sale:${paymentId}` },
+      select: { sessionId: true, posteriorAlCierre: true },
+    })
+    expect(eventos).toEqual([{ sessionId: a.cajaId, posteriorAlCierre: false }])
+    expect(await overShortDe(a.cajaId)).toBe(0)
+  })
+})
