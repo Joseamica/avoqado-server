@@ -4,6 +4,8 @@
  *    CREADA una vez y la confirmación sale una vez; los otros dos contestan YA_RESUELTA.
  *  - Si ya no cabe (pagó después del fin, horario tomado, profesionista borrada), nace CANCELADA con su pago, la devolución
  *    pedida la hace su único dueño (`devolverDepositoPedido`, con Stripe simulado) y la alerta de dinero queda resuelta.
+ *  - Task 7: lo mismo por sus entradas reales: el aviso de Stripe (`processStripeConnectWebhookEvent`), la lectura del GET y una
+ *    vuelta del barrido de 5 min, a la vez.
  * Stripe va simulado; la base es real.
  */
 const provider = {
@@ -30,7 +32,9 @@ import crypto from 'crypto'
 import cuid from 'cuid'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { crearCitaPagada, MOTIVO_PAGO_SIN_HORARIO, type LecturaDelPago } from '@/services/reservation/citaPagada.service'
+import { crearCitaPagada, leerPagoDeLaCita, MOTIVO_PAGO_SIN_HORARIO, type LecturaDelPago } from '@/services/reservation/citaPagada.service'
+import { processStripeConnectWebhookEvent } from '@/services/payments/reservation-deposit-webhook.service'
+import { ReservationCheckoutSweepJob } from '@/jobs/reservation-checkout-sweep.job'
 import { solicitudAJson } from '@/services/reservation/citaPorPagar.tipos'
 import { CATEGORIA_COBRO_EN_CANCELADA } from '@/services/payments/cobroDelDeposito'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -142,6 +146,7 @@ const asientos = (action: string, entityId: string) =>
   (logAction as jest.Mock).mock.calls.filter(([p]) => p.action === action && p.entityId === entityId && p.venueId === venueId).length
 
 async function limpiarFixtures() {
+  await prisma.processedStripeEvent.deleteMany({ where: { endpoint: 'connect', stripeEventId: { startsWith: `evt_${clave}` } } })
   if (venueId) {
     const ids = (await prisma.reservation.findMany({ where: { venueId }, select: { id: true }, take: 500 })).map(r => r.id)
     await prisma.moneyAnomaly.deleteMany({ where: { reservationId: { in: ids } } })
@@ -277,6 +282,72 @@ describe('D7 · crearCitaPagada con Postgres real', () => {
     expect(avisarCitaConfirmada).toHaveBeenCalledTimes(1)
     expect(avisarCitaConfirmada).toHaveBeenCalledWith(fila.reservationId)
     expect(asientos('RESERVATION_DEPOSIT_PAID_ONLINE', fila.reservationId)).toBe(1)
+  })
+
+  it('Task 7: el aviso de Stripe, el GET y el barrido a la vez (sus entradas reales) → 1 Reservation, 1 CREADA, la confirmación una vez', async () => {
+    const fila = await citaPorPagar({ startsAt: a(3, 14) })
+    const lectura = lecturaDe(fila)
+    // Stripe simulado: sólo ESTA liga está pagada (el barrido lee todas las citas por pagar de la base).
+    provider.getPaymentStatus.mockImplementation(async (_comercio: unknown, sesion: string) =>
+      sesion === fila.checkoutSessionId
+        ? { status: 'PAID', pagado: true, amountPaid: 250, paymentIntentId: lectura.paymentIntentId, pagadoEn: lectura.pagadoEn }
+        : { status: 'PENDING', pagado: false },
+    )
+    const aviso = {
+      id: `evt_${clave}_t7`,
+      type: 'checkout.session.completed',
+      account: 'acct_d7',
+      livemode: false,
+      data: {
+        id: fila.checkoutSessionId,
+        payment_status: 'paid',
+        metadata: { type: 'reservation_checkout', reservationCheckoutId: fila.id, reservationId: fila.reservationId, venueId },
+      },
+    }
+    const elGet = async () => {
+      const leida = await leerPagoDeLaCita(fila.id)
+      return typeof leida === 'string' ? leida : crearCitaPagada(fila.id, leida)
+    }
+    // El barrido sólo toma las que tienen ≥ 2 min: su reloj va 3 min adelante.
+    const vuelta = new ReservationCheckoutSweepJob().barrer(new Date(Date.now() + 3 * 60_000))
+
+    const resultados = await Promise.allSettled([processStripeConnectWebhookEvent(aviso as any), elGet(), vuelta])
+
+    expect(resultados.map(r => r.status)).toEqual(['fulfilled', 'fulfilled', 'fulfilled'])
+    const citas = await prisma.reservation.findMany({ where: { venueId }, take: 10 })
+    expect(citas).toHaveLength(1)
+    expect(citas[0]).toMatchObject({ id: fila.reservationId, status: 'CONFIRMED', depositStatus: 'PAID' })
+    expect(await prisma.reservationCheckout.findUniqueOrThrow({ where: { id: fila.id } })).toMatchObject({ status: 'CREADA' })
+    expect(avisarCitaConfirmada).toHaveBeenCalledTimes(1)
+    expect(asientos('RESERVATION_DEPOSIT_PAID_ONLINE', fila.reservationId)).toBe(1)
+    // El aviso quedó reclamado (la entrega repetida de Stripe ya no vuelve a trabajar).
+    expect(await prisma.processedStripeEvent.count({ where: { endpoint: 'connect', stripeEventId: aviso.id } })).toBe(1)
+  })
+
+  it('Task 7: el aviso de liga vencida y el barrido sin liga → VENCIDA y apartado borrado; un aviso de otra liga no la toca (A1)', async () => {
+    const conLiga = await citaPorPagar({ startsAt: a(4, 10) })
+    const sinLiga = await citaPorPagar({ startsAt: a(4, 13), staffId: null })
+    await prisma.reservationCheckout.update({ where: { id: sinLiga.id }, data: { checkoutSessionId: null } })
+    const vencido = (sesion: string) => ({
+      id: `evt_${clave}_vencido_${sesion}`,
+      type: 'checkout.session.expired',
+      account: 'acct_d7',
+      livemode: false,
+      data: { id: sesion, metadata: { type: 'reservation_checkout', reservationCheckoutId: conLiga.id, venueId } },
+    })
+
+    // Un aviso de OTRA liga para esta cita por pagar no la toca.
+    await processStripeConnectWebhookEvent(vencido('cs_ajena') as any)
+    expect(await prisma.reservationCheckout.findUniqueOrThrow({ where: { id: conLiga.id } })).toMatchObject({ status: 'ESPERANDO_PAGO' })
+
+    await processStripeConnectWebhookEvent(vencido(conLiga.checkoutSessionId!) as any)
+    expect(await prisma.reservationCheckout.findUniqueOrThrow({ where: { id: conLiga.id } })).toMatchObject({ status: 'VENCIDA' })
+    expect(await prisma.slotHold.findUnique({ where: { id: conLiga.holdId! } })).toBeNull()
+
+    // Sin liga y con más de 5 min (reloj del barrido 6 min adelante): VENCIDA y su apartado borrado.
+    await new ReservationCheckoutSweepJob().barrer(new Date(Date.now() + 6 * 60_000))
+    expect(await prisma.reservationCheckout.findUniqueOrThrow({ where: { id: sinLiga.id } })).toMatchObject({ status: 'VENCIDA' })
+    expect(await prisma.slotHold.findUnique({ where: { id: sinLiga.holdId! } })).toBeNull()
   })
 
   it('apartado vencido → nace viva con el cupo normal', async () => {
