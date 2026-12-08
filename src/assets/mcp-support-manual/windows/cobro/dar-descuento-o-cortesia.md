@@ -8,7 +8,7 @@ requiredPermissions:
   - discounts:apply
 money: true
 sourceRepo: avoqado-android
-sourceRef: 74db8a4004fa2f71e5de0059243d88fcc3786f56
+sourceRef: eca4af751d05384cfc74870ed374c50e0f454827
 deviceTested: 2026-11-18
 keywords:
   - descuento
@@ -33,6 +33,11 @@ keywords:
   - los combos no llevan descuento
   - descuento vencido sin internet
   - me pide PIN al poner un descuento
+  - el descuento cambió o es de otro carrito
+  - la venta cambió mientras el gerente autorizaba
+  - me vuelve a pedir el PIN al cobrar
+  - cancelé el cobro y pide el código del gerente otra vez
+  - el porcentaje no puede ser mayor a 100
   - el mesero no puede poner descuentos
   - tu puesto no puede aplicar descuentos
 ---
@@ -66,11 +71,15 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - En *Cobrar*, si un descuento de toda la venta sale en gris con «Compra mínima $… · faltan $…», la venta todavía no llega al mínimo que el dueño le puso a ese descuento en el panel (*Compra mínima*): no se puede tocar. Si ya estaba puesto y la venta baja (quitas un producto, das una cortesía o un descuento de producto), el descuento se queda en el carrito con ese aviso pero no rebaja nada, y en *Atajos* dice «… · todavía no aplica»: se cobra el total sin él. Vuelve solo en cuanto la venta llega otra vez. El mínimo se mide con lo que queda tras las cortesías y los descuentos de producto. Si cobras la venta en partes (*Dividir*), desde la primera parte el descuento se queda como estaba: si ya rebajaba, lo que falta conserva su parte aunque ya no llegue al mínimo; si no, sale del carrito y lo que falta se cobra sin él.
 - Si un descuento se aplicó aunque la venta no llegaba a su *Compra mínima*: si la venta se cobró en partes, lo que falta conserva su parte del descuento, igual que en Square; si el dueño puso o cambió ese mínimo, o bajó los precios, en el panel cuando la venta ya estaba en la caja, esa venta se cobra con el descuento como lo mostraba la caja y el mínimo cuenta desde la venta siguiente. Si pasa con todas las ventas, el POS puede ser de una versión anterior: actualiza la app. Lo ya cobrado no cambia.
 - Si aparece «Este artículo no tiene descuentos propios», no hay descuentos para ese producto: los de toda la venta se ponen con *Agregar descuento*.
+- Si en *Descuento manual* sale debajo del número «El porcentaje no puede ser mayor a 100» o «El monto no puede ser mayor a $999,999.99», *Aplicar descuento* no hace nada todavía: corrige el número (por ejemplo, 100 % deja la venta en $0) y toca *Aplicar descuento* otra vez.
 - Si aparece al cobrar «No tienes permiso» y pide que te activen «dar una cortesía» o «aplicar un descuento», la venta no se registró: quita la cortesía o el descuento, o que la cobre con su propia sesión alguien que tenga ese permiso.
 
 - Si al tocar un descuento aparece «Tu puesto no puede aplicar descuentos. Pide a alguien con el permiso «Aplicar descuentos» que lo aplique con su sesión.», el descuento no se puso (el negocio tiene apagado el PIN de gerente, o tu puesto no puede abrir cuentas): que lo aplique alguien con ese permiso desde su propia sesión.
-- Si al cobrar, al guardar con *Pagar después* o al cobrar con saldo de tarjeta aparece «Este descuento lo autoriza un gerente. Quítalo y vuelve a ponerlo para pedir su código.», la venta no salió: el descuento lo puso otra persona (entraste con *Cambiar usuario*) o el carrito se volvió a abrir desde *Carritos guardados*. Quita el descuento y vuelve a ponerlo para que un gerente escriba su PIN.
+- Si después del PIN del gerente aparece «La venta cambió mientras el gerente autorizaba. Vuelve a tocar el descuento para pedir su código.», el descuento no se puso: mientras el gerente escribía su PIN se cambió o se quitó el cliente de la venta (por ejemplo, se escaneó la tarjeta de otro cliente), o se quitaron todos los productos del carrito. Vuelve a tocar el descuento para que un gerente escriba su PIN otra vez.
+- Si al cobrar, al guardar con *Pagar después* o al cobrar con saldo de tarjeta aparece «Este descuento lo autoriza un gerente. Quítalo y vuelve a ponerlo para pedir su código.», la venta no salió: el descuento lo puso otra persona (entraste con *Cambiar usuario*), el carrito se volvió a abrir desde *Carritos guardados*, se cambió o se quitó el cliente de la venta después del PIN (ponerle cliente a una venta que no tenía no lo pide otra vez), o se quitaron todos los productos del carrito después del PIN (el PIN es de esa venta: lo que se agregue después es otra). Quita el descuento y vuelve a ponerlo para que un gerente escriba su PIN.
 - Si al cobrar aparece «El código del gerente para este descuento ya se usó en otra venta (también si se anuló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.», la venta no se registró: el PIN del gerente vale para una sola venta, aunque esa venta se haya anulado (por ejemplo, la tarjeta no pasó y se rehace la venta). Quita el descuento y vuelve a ponerlo para que un gerente escriba su PIN otra vez.
+- Si cancelaste el cobro con tarjeta (o lo anulaste) y al tocar *Cobrar* otra vez sale el teclado del PIN con «Descuento: …», el PIN que escribió el gerente se gastó con esa venta anulada: que un gerente escriba su PIN otra vez y vuelve a tocar *Cobrar*. Si cierras el teclado, no se cobra y el descuento se queda puesto. Si cambiaste algo del carrito antes de volver a cobrar, o la venta anterior todavía no se pudo cancelar, en lugar del teclado aparece «Este descuento lo autoriza un gerente. Quítalo y vuelve a ponerlo para pedir su código.»: quita el descuento y vuelve a ponerlo. En una versión anterior del POS, en lugar del teclado aparece «El código del gerente para este descuento ya se usó en otra venta…».
+- Si al cobrar aparece «El descuento cambió o es de otro carrito: el código del gerente no lo cubre. Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.», la venta no se registró: el PIN del gerente vale sólo para el carrito y el valor del descuento que vio al escribirlo (por ejemplo, el descuento manual era de $10 y ahora es de $15). Quita el descuento y vuelve a ponerlo para que un gerente escriba su PIN otra vez.
 - Si al cobrar aparece «El gerente que autorizó este descuento ya no está activo en el negocio. Quita el descuento y vuelve a ponerlo para que otro gerente lo autorice.», o «El gerente que autorizó ya no está activo en el negocio. Pide el código de otro gerente.» (en una cuenta de *Mesas*, o con un descuento que pide aprobación), la venta no salió o el descuento no se puso: al gerente que escribió su PIN lo quitaron del negocio o lo dieron de baja. Quita el descuento y vuelve a ponerlo para que otro gerente escriba su PIN.
 - Si al cobrar aparece «El descuento «…» cambió mientras lo aplicabas: ya no se puede usar en toda la cuenta. Quítalo de la cuenta para cobrar.», la venta no salió: mientras tenías la venta abierta, el dueño cambió ese descuento en el panel para que ya no aplique a toda la cuenta (ahora es para ciertos productos, categorías o un grupo de clientes). Toca *Cancelar*, quita el descuento de la cuenta y cobra. Si es para productos y quieres usarlo en uno, elige ese producto desde el catálogo y escoge el descuento en *Descuentos* antes de agregarlo (sólo aparece en productos que tienen opciones); si no sale en la lista, toca ⟳ en *Cobrar* para bajar los descuentos nuevos o, en versiones anteriores a la 2.25.65, cierra y abre la app.
 

@@ -24,16 +24,18 @@ import { BadRequestError, ForbiddenError, UnauthorizedError } from '@/errors/App
 import { parseHttpOperation, manifestSchema, executeHttpOperation } from '@/services/mobile/http-operation.mobile.service'
 import { sendHttpOperationReply } from './http-operation.mobile.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import {
   aprobacionDelDescuento,
+  aprobacionDeEseDescuento,
   conCortesiaSiRegala,
   conPermisoDelDescuentoDeCuenta,
   descuentoDeCuentaDelRequest,
   type DescuentoDeCuentaDelRequest,
+  mesaSinAplicarDescuentos,
   pinDeLaCortesia,
   tieneCortesiaAutorizada,
-  pasoSoloPorCortesia,
   tieneDescuentoConPermisoPropio,
   traeAjusteDePrecio,
 } from '@/middlewares/cortesiaPidePermiso.middleware'
@@ -190,6 +192,7 @@ export function leerVentaDeMostrador(
     stampRewardAware,
     stampRewardPartsAware,
     stampRewardExpectedDiscount,
+    stampRewardExpectedTotal,
     isOfflineReplay,
     createdAtLocal,
     paymentMethod,
@@ -359,6 +362,14 @@ export function leerVentaDeMostrador(
       ...(typeof body.autorizacionDelDescuento === 'string' && body.autorizacionDelDescuento.trim()
         ? { autorizacionDelDescuento: body.autorizacionDelDescuento.trim() }
         : {}),
+      // D21: el carrito que pidió el PIN del descuento de cuenta y el subtotal bruto que vio la caja (centavos). Opcionales: sólo las
+      // cajas nuevas los mandan, y sólo los lee el juicio de su llave atada; uno mal formado se ignora (la llave no cuadrará).
+      ...(typeof body.ventaDelDescuento === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.ventaDelDescuento)
+        ? { ventaDelDescuento: body.ventaDelDescuento }
+        : {}),
+      ...(typeof body.subtotal === 'number' && Number.isSafeInteger(body.subtotal) && body.subtotal >= 0
+        ? { subtotalDeLaCaja: body.subtotal }
+        : {}),
       tip: opciones.conPropinaDeOrden && typeof tip === 'number' ? tip : 0,
       note,
       splitType,
@@ -378,6 +389,9 @@ export function leerVentaDeMostrador(
         typeof stampRewardExpectedDiscount === 'number' && Number.isFinite(stampRewardExpectedDiscount)
           ? stampRewardExpectedDiscount
           : null,
+      // D7 B (hz:ca384958:D7): el total que vio el cliente (centavos, sin propina). Con premio, el SERVIDOR revisa antes de crear.
+      stampRewardExpectedTotal:
+        Number.isInteger(stampRewardExpectedTotal) && stampRewardExpectedTotal >= 0 ? (stampRewardExpectedTotal as number) : null,
       // Tarjeta de sellos fase 1: la caja nueva estima el premio con su PARTE; sin la marca, el canje calcula como hoy. Sólo el `true`.
       stampRewardPartsAware: stampRewardPartsAware === true,
       // «Se cobra el precio que vio el cliente»: la cola sin red («la venta ya ocurrió») nunca recibe el 409 de precio
@@ -936,6 +950,7 @@ export const compOrderItem = async (req: Request, res: Response, next: NextFunct
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
     if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       void logAction({ action: 'ORDER_ITEM_COMPED', entity: 'OrderItem', entityId: itemId, staffId, venueId, data: auditData })
     }
     return sendHttpOperationReply(res, operation, reply)
@@ -1037,6 +1052,7 @@ export const compWholeOrder = async (req: Request, res: Response, next: NextFunc
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
     if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       void logAction({ action: 'ORDER_COMPED', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
     }
     return sendHttpOperationReply(res, operation, reply)
@@ -1090,6 +1106,7 @@ export const updateOrderDetails = async (req: Request, res: Response, next: Next
         ],
       }
     })
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) avisarQueCambioLaCuenta(venueId, orderId)
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
@@ -1121,9 +1138,20 @@ async function puedeCambiarClienteEnVentaCobrada(req: Request): Promise<boolean>
  * D6: el gerente cuyo PIN dio `discounts:apply` en una mesa (`checkDescuentoDeMesa`), para la fila. Si el descuento es la cortesía
  * que ya autorizó un PIN (`orders:comp`), ese gerente (Codex un-pin r2 #2: si no, la cortesía quedaba sin autorizador).
  */
-const delGerenteDeMesa = (req: Request): { autorizadoPor?: string; soloCortesia?: true } => {
-  const autorizadoPor = descuentoDeCuentaDelRequest(req)?.autorizadoPor ?? pinDeLaCortesia(req)
-  return { ...(autorizadoPor ? { autorizadoPor } : {}), ...(pasoSoloPorCortesia(req) ? { soloCortesia: true as const } : {}) }
+const delGerenteDeMesa = (
+  req: Request,
+  discountId: string,
+): { autorizadoPor?: string; sinAplicarDescuentos?: 'aprobacion' | 'cortesia' } => {
+  const salto = mesaSinAplicarDescuentos(req)
+  // Codex D21 r5 #1 y r6: el PIN que dejó pasar ESE descuento (D4 o cortesía) firma, también si la sesión tiene «Aplicar descuentos»
+  // propio y el DUEÑO le quita la aprobación a media petición; la cortesía de la misma petición no firma lo que dejó pasar D4.
+  const pinDelSalto =
+    salto === 'aprobacion' ? aprobacionDeEseDescuento(req, discountId)?.porPin : salto === 'cortesia' ? pinDeLaCortesia(req) : undefined
+  const autorizadoPor = descuentoDeCuentaDelRequest(req)?.autorizadoPor ?? pinDelSalto ?? pinDeLaCortesia(req)
+  // D21 (Codex r3 #3): si la guardia no pidió `discounts:apply` por ESE descuento, el escritor lo vuelve a juzgar. Ya acreditado (permiso
+  // propio o el PIN del teclado que abrió el 403 de abajo), no hace falta.
+  const sinAplicar = descuentoDeCuentaDelRequest(req) ? undefined : salto
+  return { ...(autorizadoPor ? { autorizadoPor } : {}), ...(sinAplicar ? { sinAplicarDescuentos: sinAplicar } : {}) }
 }
 
 export const applyOrderDiscount = async (req: Request, res: Response, next: NextFunction) => {
@@ -1135,17 +1163,25 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
       return res.status(400).json({ success: false, message: 'discountId is required' })
     }
     const operation = parseHttpOperation(req.body)
+    // D21 (Codex r3 #3): si el escritor ya no ve el motivo por el que la guardia se saltó `discounts:apply`, lanza
+    // `DescuentoDeCuentaSinPermisoError` y aquí se pide ese permiso como en la ruta (403 canónico con el teclado del gerente, o el permiso
+    // propio y se repite). Lo que no viene de un salto corre igual que antes: el error no aparece.
+    const posible = mesaSinAplicarDescuentos(req) !== undefined
     if (!operation) {
-      const result = await orderMobileService.applyOrderDiscount(
-        venueId,
-        orderId,
-        discountId,
-        staffId,
-        tieneCortesiaAutorizada(req),
-        aprobacionDelDescuento(req),
-        motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
-        delGerenteDeMesa(req),
+      const result = await conPermisoDelDescuentoDeCuenta(req, res, posible, () =>
+        orderMobileService.applyOrderDiscount(
+          venueId,
+          orderId,
+          discountId,
+          staffId,
+          tieneCortesiaAutorizada(req),
+          // Codex D21 r5 #1: sólo la aprobación de ESE descuento (la guardia no dice cuál aprobó si el cuerpo traía otro).
+          aprobacionDeEseDescuento(req, discountId),
+          motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
+          delGerenteDeMesa(req, discountId),
+        ),
       )
+      if (result === undefined) return
       return res.json({ success: true, data: result })
     }
     if (!staffId) throw new UnauthorizedError('Autenticación requerida')
@@ -1153,59 +1189,63 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
     if (!parsed.success || parsed.data.action !== 'applyOrderDiscount')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
     const manifest = parsed.data
-    const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-      const r = await orderMobileService.applyOrderDiscountInTransaction(
-        tx,
-        venueId,
-        orderId,
-        manifest.refs.discountId,
-        staffId,
-        tieneCortesiaAutorizada(req),
-        aprobacionDelDescuento(req),
-        motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
-        delGerenteDeMesa(req),
-      )
-      const response = {
-        status: 200 as const,
-        body: {
-          success: true as const,
-          data: { orderDiscountId: r.row.id, name: r.row.name, amount: Number(r.row.amount), ...r.totals },
-        },
-      }
-      // D13: la cortesía del catálogo sin tope regala los platillos como «Cortesía en la cuenta»: su bitácora, efectos y referencias.
-      if (r.cortesia) {
-        const benefits = r.cortesia.recorte.benefits ?? []
+    const reply = await conPermisoDelDescuentoDeCuenta(req, res, posible, () =>
+      executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
+        const r = await orderMobileService.applyOrderDiscountInTransaction(
+          tx,
+          venueId,
+          orderId,
+          manifest.refs.discountId,
+          staffId,
+          tieneCortesiaAutorizada(req),
+          aprobacionDeEseDescuento(req, manifest.refs.discountId),
+          motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
+          delGerenteDeMesa(req, manifest.refs.discountId),
+        )
+        const response = {
+          status: 200 as const,
+          body: {
+            success: true as const,
+            data: { orderDiscountId: r.row.id, name: r.row.name, amount: Number(r.row.amount), ...r.totals },
+          },
+        }
+        // D13: la cortesía del catálogo sin tope regala los platillos como «Cortesía en la cuenta»: su bitácora, efectos y referencias.
+        if (r.cortesia) {
+          const benefits = r.cortesia.recorte.benefits ?? []
+          return {
+            audit: {
+              accion: 'ORDER_COMPED',
+              datos: orderMobileService.datosDeCortesiaDelCatalogo({ row: r.row, cortesia: r.cortesia }, manifest.refs.discountId),
+            },
+            response,
+            effects: { discountBenefits: benefits },
+            affectedRefs: [
+              { kind: 'Order' as const, id: orderId },
+              ...r.cortesia.itemIds.map(id => ({ kind: 'OrderItem' as const, id })),
+              ...referenciasDeLoRetirado(r.cortesia.recorte.retiradas, benefits),
+            ],
+          }
+        }
         return {
           audit: {
-            accion: 'ORDER_COMPED',
-            datos: orderMobileService.datosDeCortesiaDelCatalogo({ row: r.row, cortesia: r.cortesia }, manifest.refs.discountId),
+            accion: 'ORDER_DISCOUNT_APPLIED',
+            datos: { discountId: manifest.refs.discountId, name: r.row.name, amount: Number(r.row.amount) },
           },
           response,
-          effects: { discountBenefits: benefits },
           affectedRefs: [
             { kind: 'Order' as const, id: orderId },
-            ...r.cortesia.itemIds.map(id => ({ kind: 'OrderItem' as const, id })),
-            ...referenciasDeLoRetirado(r.cortesia.recorte.retiradas, benefits),
+            { kind: 'OrderDiscount' as const, id: r.row.id },
           ],
         }
-      }
-      return {
-        audit: {
-          accion: 'ORDER_DISCOUNT_APPLIED',
-          datos: { discountId: manifest.refs.discountId, name: r.row.name, amount: Number(r.row.amount) },
-        },
-        response,
-        affectedRefs: [
-          { kind: 'Order' as const, id: orderId },
-          { kind: 'OrderDiscount' as const, id: r.row.id },
-        ],
-      }
-    })
+      }),
+    )
+    if (reply === undefined) return
     const audit =
       reply.kind === 'TERMINAL'
         ? (reply.audit as { accion: string; datos: Parameters<typeof logAction>[0]['data'] } | undefined)
         : undefined
     if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow && audit) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       void logAction({ action: audit.accion, entity: 'Order', entityId: orderId, staffId, venueId, data: audit.datos })
     }
     return sendHttpOperationReply(res, operation, reply)
@@ -1402,6 +1442,7 @@ export const removeOrderDiscount = async (req: Request, res: Response, next: Nex
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
     if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       void logAction({ action: 'ORDER_DISCOUNT_REMOVED', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
     }
     return sendHttpOperationReply(res, operation, reply)

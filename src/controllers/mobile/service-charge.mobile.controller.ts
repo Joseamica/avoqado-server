@@ -10,6 +10,7 @@ import {
 } from '@/services/mobile/http-operation.mobile.service'
 import { sendHttpOperationReply } from './http-operation.mobile.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 
 /**
  * GET /mobile/venues/:venueId/service-charges
@@ -100,6 +101,7 @@ export const removeServiceCharge = async (req: Request, res: Response, next: Nex
     })
     const removedName = reply.kind === 'TERMINAL' ? (reply.audit as string | undefined) : undefined
     if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       void logAction({
         action: 'ORDER_SERVICE_CHARGE_REMOVED',
         entity: 'Order',

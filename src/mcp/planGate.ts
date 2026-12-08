@@ -1,19 +1,65 @@
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import logger from '@/config/logger'
 import { CODIGOS_EDITABLES, planMinimoDe, type PlanTier } from '@/services/access/repartoDePlanes'
 import { repartoDeLaVigente } from '@/services/access/repartosDeLaOferta'
+import { vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
+import { aV2 } from '@/services/billing/planOfferV2'
 
+/** Con la v1 (o sin versión del editor), los nombres fijos de siempre, aunque la v1 editada renombre un plan (Codex código r1 #8). */
 const NOMBRE_DEL_PLAN: Record<PlanTier, string> = { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' }
 
+/** Un plan de la oferta vigente que trae una función: su id, el nombre con que se vende y si es el gratis (rango 0). */
+export interface PlanQueLaTrae {
+  id: string
+  nombre: string
+  gratis: boolean
+}
+
 /**
- * El plan más bajo que trae `code` en la oferta VIGENTE (planes editables F2): `undefined` si no se sabe (un código que el editor no
- * mueve, o la vigente no se pudo leer: nunca tumba la llamada de un cliente) y `null` si ningún plan lo trae.
+ * El plan más bajo que trae `code` en la oferta VIGENTE: `undefined` si no se sabe (un código que el editor no mueve, o la vigente
+ * no se pudo leer: nunca tumba la llamada de un cliente) y `null` si ningún plan lo trae.
+ *
+ * Planes libres A8, la ÚNICA regla de «qué plan la trae»: con una vigente v2 es el de menor `rango` entre los EN_VENTA cuyas funciones
+ * incluyen el código (un OCULTO o RETIRADO nunca se nombra); con la v1 (o sin versión del editor), el reparto Gratis/Pro/Premium de hoy,
+ * con sus nombres fijos.
  */
-export async function planQueLaTrae(code: string): Promise<PlanTier | null | undefined> {
+export async function planQueLaTrae(code: string): Promise<PlanQueLaTrae | null | undefined> {
   if (!CODIGOS_EDITABLES.includes(code)) return undefined
   try {
-    return planMinimoDe(await repartoDeLaVigente(), code)
-  } catch {
+    const v2 = await vigenteV2ParaMostrar()
+    if (v2) {
+      const plan = aV2(v2.definition)
+        .planes.filter(p => p.estado === 'EN_VENTA' && p.features.includes(code))
+        .sort((a, b) => a.rango - b.rango)[0]
+      return plan ? { id: plan.id, nombre: plan.displayName, gratis: plan.rango === 0 } : null
+    }
+    const tier = planMinimoDe(await repartoDeLaVigente(), code)
+    if (tier === null) return null
+    return { id: tier, nombre: NOMBRE_DEL_PLAN[tier], gratis: tier === 'FREE' }
+  } catch (error) {
+    logger.warn('planQueLaTrae: no se pudo leer la oferta; el texto no nombra un plan', {
+      error: error instanceof Error ? error.message : String(error),
+    })
     return undefined
+  }
+}
+
+/**
+ * Los textos «Premium» / «Pro» fijos de los candados (menú, delivery): con una vigente v2 dicen el plan que la trae (`planQueLaTrae`);
+ * con la v1, sin versión del editor, o si no se sabe, `deHoy` literal. Nunca lanza. Los CÓDIGOS de error no pasan por aquí.
+ * `null` sólo con una v2 donde ningún plan EN_VENTA la trae (Codex código r1 #10): quien llama dice que la función ya no se incluye
+ * en los planes, nunca «sube a» un plan retirado (el mismo sentido que el `null` de `textoDePlanRequerido`).
+ */
+export async function nombreDelPlanParaTexto(code: string, deHoy: string): Promise<string | null> {
+  try {
+    if (!(await vigenteV2ParaMostrar())) return deHoy
+    const plan = await planQueLaTrae(code)
+    if (plan === null) return null
+    // Si la trae el plan gratis, «requiere el plan Gratis» no tiene sentido: queda el texto de hoy.
+    if (plan?.gratis) return deHoy
+    return plan?.nombre ?? deHoy
+  } catch {
+    return deHoy
   }
 }
 
@@ -24,8 +70,8 @@ export async function planQueLaTrae(code: string): Promise<PlanTier | null | und
 export async function textoDePlanRequerido(featureCode: string, capability: string): Promise<string> {
   const plan = await planQueLaTrae(featureCode)
   if (plan === null) return `${capability}: esta función ya no se incluye en los planes (${featureCode}).`
-  if (plan === 'FREE') return `${capability}: esta función no está disponible en este local (requiere ${featureCode}).`
-  const incluido = plan ? `, que trae el plan ${NOMBRE_DEL_PLAN[plan]}` : ''
+  if (plan?.gratis) return `${capability}: esta función no está disponible en este local (requiere ${featureCode}).`
+  const incluido = plan ? `, que trae el plan ${plan.nombre}` : ''
   return `${capability}: el plan actual de este local no incluye esta función (requiere ${featureCode}${incluido}). El dueño puede subir de plan en el dashboard (Configuración → Plan).`
 }
 

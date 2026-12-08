@@ -311,6 +311,8 @@ export async function aplicarBeneficiosEnTx(
    * los puntos). Quien crea el folio la escribe con su `tx`: un intento revertido se lleva sus filas.
    */
   auditorias?: LogActionParams[]
+  /** hz:6d7988af:D8, sólo al cotizar: el cupón quedó en $0 y la cuenta se regresó a antes del motor; hay que cotizar otra vez sin él. */
+  cuponEnCero?: true
 }> {
   const { venueId, orderId, customerId, eleccion } = i
   const simulacion = opciones.tolerante === true
@@ -327,6 +329,9 @@ export async function aplicarBeneficiosEnTx(
         null)
       : null
   if (descuentoDelCupon) await bloquearDescuentoDelCupon(tx, descuentoDelCupon)
+  // hz:6d7988af:D8: al cotizar con cupón, un punto de regreso por si al final queda en $0 (abajo): entonces se cotiza otra vez SIN él.
+  const regresoSinCupon = simulacion && codigo !== null
+  if (regresoSinCupon) await tx.$executeRawUnsafe('SAVEPOINT beneficios_sin_cupon')
 
   const motor = await aplicarDescuentosDelMotorEnTx(tx, {
     venueId,
@@ -465,16 +470,24 @@ export async function aplicarBeneficiosEnTx(
   // $0. Como la guarda DESCUENTO_SIN_IMPORTE de D18, decide el importe FINAL (al terminar la cadena): un cupón que no rebaja nada no se
   // aplica, ni aparta ni gasta su uso. Al cotizar va a `descartados` (la tienda dice «Ese cupón no se puede usar en este pedido» y ya no
   // lo manda) y su fila de $0 no se enseña (la simulación se deshace entera); en estricto, el rechazo de siempre y nada se escribe.
-  let cuponEnCero: string | null = null
+  // 🔴 hz:6d7988af:D8: al cotizar no basta con esconder su fila: el cupón ya movió lo que el premio eligió (con centavos sobrantes, la pieza
+  // gratis caía en el café y el folio, sin el cupón, la guardaba en el té). Se regresa al punto de antes del motor y se cotiza la cadena
+  // entera sin el cupón: lo mismo que guardará el folio cuando la tienda ya no lo mande.
+  // ponytail: la simulación corre dos veces en este caso (extremadamente raro, dentro del mismo tope de tiempo); si no le alcanza, la
+  // cotización sale sin beneficios como siempre. La segunda vuelta la hace quien cotiza, no esta función (sin llamarse a sí misma: la
+  // guardia de cuentas anuladas no acepta ciclos).
   if (codigo && !descartados.includes('CUPON')) {
     const fila = await tx.orderDiscount.findFirst({ where: { orderId, couponCodeId: { not: null } }, select: { id: true, amount: true } })
     if (fila && new Prisma.Decimal(fila.amount).lte(0)) {
       if (!simulacion) throw comoNoDisponible(new BadRequestError('Este cupón no rebaja nada en este pedido.'), 'CUPON')
-      descartados.push('CUPON')
-      cuponEnCero = fila.id
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT beneficios_sin_cupon')
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT beneficios_sin_cupon')
+      // La cuenta quedó como antes del motor: quien cotiza (`simularLaCadena`) vuelve a correr la cadena sin el cupón.
+      return { total: new Prisma.Decimal(0), aplicados: [], descartados: ['CUPON'], premio: false, cuponEnCero: true }
     }
   }
-  const deLaCuenta: Prisma.OrderDiscountWhereInput = cuponEnCero ? { orderId, NOT: { id: cuponEnCero } } : { orderId }
+  if (regresoSinCupon) await tx.$executeRawUnsafe('RELEASE SAVEPOINT beneficios_sin_cupon')
+  const deLaCuenta: Prisma.OrderDiscountWhereInput = { orderId }
 
   const cuenta = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { total: true } })
   if (!cuenta) throw new NotFoundError('Orden no encontrada')
@@ -775,9 +788,17 @@ async function simularLaCadena(
         note: null,
         paymentMode: 'PAY_AT_PICKUP',
       })
-      throw new Simulada(
-        await aplicarBeneficiosEnTx(tx, { venueId, orderId, customerId, eleccion }, { tolerante: true, premiosOfrecidos, puntosOfrecidos }),
+      const opciones = { tolerante: true, premiosOfrecidos, puntosOfrecidos } as const
+      const conCupon = await aplicarBeneficiosEnTx(tx, { venueId, orderId, customerId, eleccion }, opciones)
+      if (!conCupon.cuponEnCero) throw new Simulada(conCupon)
+      // hz:6d7988af:D8: el cupón quedó en $0: se cotiza sin él (lo que guardará el folio) y va al final de los descartados, donde iba
+      // antes (Codex D8 r1 #4: el WIDGET enseña el motivo del primero).
+      const sinCupon = await aplicarBeneficiosEnTx(
+        tx,
+        { venueId, orderId, customerId, eleccion: { ...eleccion, cupon: undefined } },
+        opciones,
       )
+      throw new Simulada({ ...sinCupon, descartados: [...sinCupon.descartados, 'CUPON'] })
     },
     { etiqueta: 'simularLaCadena', ...SIMULACION.transaccion },
   ).catch((error: unknown) => {

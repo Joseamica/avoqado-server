@@ -9,6 +9,9 @@ jest.mock('@/services/dashboard/reservationSettings.service', () => ({
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   __esModule: true,
   RESERVATION_INCLUDE: { customer: true },
+  reservaCambiada: jest.fn(async () =>
+    Object.assign(new Error('La reserva cambió: ahora es Yoga…'), { statusCode: 409, code: 'RESERVATION_CHANGED' }),
+  ),
 }))
 
 import {
@@ -19,6 +22,7 @@ import {
   type CheckInActor,
 } from '@/services/reservation/checkIn.service'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
+import { reservaCambiada } from '@/services/dashboard/reservation.dashboard.service'
 
 /**
  * Fase 0.C — check-in PURO (spec §0.C, tests 1-5, 7-8, 11-15, 19).
@@ -164,6 +168,15 @@ describe('checkInReservation (puro, dentro de tx)', () => {
   it('test 4: NO_SHOW → 409 RESERVATION_NOT_CHECKINABLE, sin escribir', async () => {
     const tx = mkTx({ status: 'NO_SHOW' })
     await expect(checkInReservation(tx, base)).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_NOT_CHECKINABLE' })
+    expect(tx.reservation.updateMany).not.toHaveBeenCalled()
+  })
+
+  // hz:ea4f509b:D2 (dirección del founder, 7-dic): RECEPCIÓN con la ficha de antes toca «Check-in» en una reserva que la clienta
+  // ya cambió de clase ⇒ 409 RESERVATION_CHANGED con la vigente (no el genérico «ya no admite check-in»), sin escribir.
+  it('reserva cambiada de clase → 409 RESERVATION_CHANGED con la vigente, sin escribir', async () => {
+    const tx = mkTx({ status: 'CANCELLED', changedToReservationId: 'res-2' })
+    await expect(checkInReservation(tx, base)).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_CHANGED' })
+    expect(reservaCambiada).toHaveBeenCalledWith('v1', 'res-1', tx)
     expect(tx.reservation.updateMany).not.toHaveBeenCalled()
   })
 

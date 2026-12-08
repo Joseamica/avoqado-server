@@ -2,6 +2,7 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ProviderType } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { RESERVA_QUE_ATA_EL_CANAL } from '@/services/dashboard/ecommerceMerchant.service'
 
 /**
  * PaymentProvider Service
@@ -322,11 +323,28 @@ export async function getPaymentProviderBlockers(id: string): Promise<ProviderBl
         providerMerchantId: true,
         venue: { select: { name: true } },
         _count: {
-          select: { checkoutSessions: true, paymentLinks: true, payments: true, reservations: true },
+          // hz:fa9494ad:D3: también los cobros de pedidos en línea, que frenan el borrado del canal del SUPERADMIN.
+          select: { checkoutSessions: true, paymentLinks: true, payments: true, onlineOrderCharges: true },
         },
       },
     }),
   ])
+  // hz:ea4f509b:D7 G4/H2/J1: la misma regla que el borrado del canal: las reservas que lo atan y sus citas por pagar en curso.
+  const canales = ecommerce.map(e => e.id)
+  const [conDinero, enCursoPorCanal] = await Promise.all([
+    prisma.reservation.groupBy({
+      by: ['ecommerceMerchantId'],
+      where: { ecommerceMerchantId: { in: canales }, ...RESERVA_QUE_ATA_EL_CANAL },
+      _count: { _all: true },
+    }),
+    prisma.reservationCheckout.groupBy({
+      by: ['ecommerceMerchantId'],
+      where: { ecommerceMerchantId: { in: canales }, status: 'ESPERANDO_PAGO' },
+      _count: { _all: true },
+    }),
+  ])
+  const reservasPorCanal = new Map(conDinero.map(g => [g.ecommerceMerchantId, g._count._all]))
+  const pagosEnCurso = new Map(enCursoPorCanal.map(g => [g.ecommerceMerchantId, g._count._all]))
   const c = provider._count
   const canDelete = c.merchants === 0 && c.ecommerceMerchants === 0 && c.webhooks === 0 && c.eventLogs === 0 && c.costStructures === 0
   return {
@@ -342,7 +360,11 @@ export async function getPaymentProviderBlockers(id: string): Promise<ProviderBl
       if (h.payments > 0) parts.push(`${h.payments} pago(s)`)
       if (h.checkoutSessions > 0) parts.push(`${h.checkoutSessions} sesión(es)`)
       if (h.paymentLinks > 0) parts.push(`${h.paymentLinks} link(s)`)
-      if (h.reservations > 0) parts.push(`${h.reservations} reservación(es)`)
+      if (h.onlineOrderCharges > 0) parts.push(`${h.onlineOrderCharges} cobro(s) de pedidos en línea`)
+      const reservas = reservasPorCanal.get(e.id) ?? 0
+      if (reservas > 0) parts.push(`${reservas} reservación(es)`)
+      const enCurso = pagosEnCurso.get(e.id) ?? 0
+      if (enCurso > 0) parts.push(`${enCurso} pago(s) en línea de reservas en curso`)
       const removable = parts.length === 0
       return {
         id: e.id,

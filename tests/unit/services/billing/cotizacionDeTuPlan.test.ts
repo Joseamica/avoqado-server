@@ -30,7 +30,7 @@ import { aceptacionSinUsar, cotizacionDeTuPlan } from '@/services/billing/cotiza
 import { verificarCotizacion } from '@/services/billing/comprobanteDeCotizacion'
 import { retrievePlanSubscription } from '@/services/stripe.service'
 import type { PlanState } from '@/services/dashboard/planState.service'
-import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
 const DIA = 86_400_000
 /** El tope de cada lectura que sólo informa (Task 6): 5 s y sin reintentos. */
@@ -516,6 +516,17 @@ describe('cotizacionDeTuPlan', () => {
     expect(verificarCotizacion(pro.quoteToken, 'venue:v1', ahora).trialEndsAt!.getTime()).toBe(fila.endDate.getTime())
     expect(regalada!.planes.PREMIUM.vendible).toBe(false)
     expect(mockCreatePreview).not.toHaveBeenCalled()
+  })
+
+  it('Planes libres: con una v2 publicada, Gratis cotiza Pro y Premium de la v2 por aV2; Premium RETIRADO no se vende', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[3].estado = 'RETIRADO'
+    conVigente(4, d)
+    const gratis = await cotizacionDeTuPlan('v1', enGratis(), null, ahora)
+    expect(gratis!.planes.PRO).toMatchObject({ displayName: 'Pro', vendible: true })
+    expect(gratis!.planes.PRO.annual).toMatchObject({ precioCents: 1158840, firstChargeCents: 1158840, trialEndsAt: null })
+    expect(verificarCotizacion(gratis!.planes.PRO.annual!.quoteToken, 'venue:v1', ahora)).toMatchObject({ versionNumber: 4 })
+    expect(gratis!.planes.PREMIUM).toEqual({ displayName: 'Premium', vendible: false, monthly: null, annual: null })
   })
 })
 
