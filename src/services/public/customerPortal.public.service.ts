@@ -30,6 +30,7 @@ import {
   type PublicCardStatus,
 } from '@/services/online-ordering/card/estadoPublico'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
+import { ACTOR_DE_LA_CORTESIA } from '@/services/shared/llaveDelDescuentoDeMesa'
 import { generateCustomerSession, type ContactoProbado } from '@/jwt.service'
 import { normalizarTelefonoMx, phonesMatch } from '@/utils/phone'
 import { errorIlimitado } from '@/services/credits/ilimitado'
@@ -725,6 +726,9 @@ const susUsos = Prisma.sql`COALESCE((SELECT u.n FROM usos u WHERE u."discountId"
  *  - Tarjeta na24531d (fase 1): las filas que nacen al cobrar vales V7 (`reparto.deValeV7`) son sólo reporte y no cuentan como uso.
  *  - hz:b0c28cec:D17 v2: sus cuentas anuladas o borradas tampoco (anular sin cobrar no gasta), como el motor y el descuento asignado.
  *    Y cuenta CUENTAS, no filas (Codex r5 #3: etiqueta + cupón del mismo descuento en una cuenta = 1 uso).
+ *  - D13-B (Codex de publicación r8 #3): la cortesía sin tope de Mesas no deja fila; su constancia (`llaveDelDescuentoDeMesa`) cuenta
+ *    como una cuenta con ese descuento, como en el motor. Sólo se busca para las cortesías del negocio con «por cliente» (casi nunca
+ *    hay alguna: sin ellas no cuesta nada).
  *  - Sus usos (`usos`) se cuentan UNA vez y desde SUS órdenes (`Order(customerId)` → `OrderDiscount(orderId)`; el `OFFSET 0` impide
  *    que Postgres lo cambie por un recorrido de las aplicaciones del descuento, que son de todas las clientas). Es `MATERIALIZED` y
  *    sólo se lee dentro del `CASE`: si ningún candidato tiene límite por clienta, no se calcula (R5', medido en
@@ -739,7 +743,17 @@ function cteDeDescuentos(venueId: string, customerId: string, ahora: Date): Pris
       FROM "Order" o
       CROSS JOIN LATERAL (
         SELECT od."discountId" FROM "OrderDiscount" od WHERE od."orderId" = o.id AND od."discountId" IS NOT NULL
-          AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
+          AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true'
+        UNION
+        SELECT dc.id FROM "Discount" dc
+        WHERE dc."venueId" = ${venueId} AND dc.type = 'COMP' AND dc."maxUsesPerCustomer" IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM "IdempotencyRequest" ir
+            WHERE ir."organizationId" = (SELECT v."organizationId" FROM "Venue" v WHERE v.id = ${venueId})
+              AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
+              AND ir.endpoint = 'POST /mobile/discounts/' || dc.id || '/cortesia-de-mesa' AND ir."idempotencyKey" = o.id
+          )
+        OFFSET 0
       ) x
       WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
       GROUP BY x."discountId"

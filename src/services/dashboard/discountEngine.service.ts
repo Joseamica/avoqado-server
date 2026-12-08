@@ -49,6 +49,7 @@ import { MOTIVO_BENEFICIO_REGRESADO } from '../online-ordering/cortesiaDeFolio'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
 import { devolverUsoDelDescuentoEnTx } from '../shared/usoDelDescuento'
 import { cobroDeTerminalEnCurso, rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx, tieneAbonoEnTx } from '../shared/cuentaConAbono'
+import { ACTOR_DE_LA_CORTESIA, endpointDeLaCortesiaDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 
 // ==========================================
 // TYPES & INTERFACES
@@ -192,7 +193,7 @@ export async function getEligibleDiscounts(
   const now = new Date()
   // La vigencia se evalúa en la hora del NEGOCIO. El server corre en UTC; leer
   // la hora del proceso corría cualquier happy hour 6 horas en México.
-  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true, organizationId: true } })
   const timezone = venue?.timezone || DEFAULT_TIMEZONE
 
   // Get all active discounts for the venue
@@ -232,14 +233,23 @@ export async function getEligibleDiscounts(
     // reporte y no cuentan como uso: el conteo es el de antes del arreglo (filas del descuento en las ventas de la clienta).
     // hz:b0c28cec:D17 v2 (Codex r4 #2): sin sus cuentas anuladas o borradas (anular sin cobrar no gasta), la misma regla que ya usa
     // `getCustomerDiscounts` para el descuento asignado. Codex r5 #3: cuenta CUENTAS, no filas (etiqueta + cupón del mismo descuento en
-    // la misma cuenta = 1 uso), también como `getCustomerDiscounts`.
+    // la misma cuenta = 1 uso), también como `getCustomerDiscounts`. D13-B (Codex de publicación r8 #3): la cortesía sin tope de Mesas
+    // no deja fila; su constancia (`llaveDelDescuentoDeMesa`) cuenta igual, una vez por cuenta.
     if (discount.maxUsesPerCustomer !== null && customerId) {
       const [usos] = await db.$queryRaw<Array<{ n: number }>>`
-        SELECT count(DISTINCT o.id)::int AS n FROM "OrderDiscount" od
-        JOIN "Order" o ON o.id = od."orderId"
-        WHERE od."discountId" = ${discount.id} AND o."customerId" = ${customerId}
-          AND o.status::text NOT IN ('CANCELLED', 'DELETED')
-          AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true'`
+        SELECT count(DISTINCT o.id)::int AS n FROM (
+          SELECT o.id FROM "OrderDiscount" od
+          JOIN "Order" o ON o.id = od."orderId"
+          WHERE od."discountId" = ${discount.id} AND o."customerId" = ${customerId}
+            AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+            AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true'
+          UNION
+          SELECT o.id FROM "IdempotencyRequest" ir
+          JOIN "Order" o ON o.id = ir."idempotencyKey"
+          WHERE ir."organizationId" = ${venue?.organizationId ?? ''} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
+            AND ir.endpoint = ${endpointDeLaCortesiaDeMesa(discount.id)} AND o."customerId" = ${customerId}
+            AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+        ) o`
       const customerUses = usos?.n ?? 0
       if (customerUses >= discount.maxUsesPerCustomer) {
         continue
@@ -313,7 +323,7 @@ export async function getCustomerDiscounts(
   db: Prisma.TransactionClient = prisma,
 ): Promise<DiscountCandidate['discount'][]> {
   const now = new Date()
-  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true, organizationId: true } })
   const timezone = venue?.timezone || DEFAULT_TIMEZONE
   // Instantes contra instantes (Prisma guarda UTC real), igual que `getEligibleDiscounts`.
   const vigenteAhora = () => ({
@@ -339,6 +349,7 @@ export async function getCustomerDiscounts(
   // una por venta (un descuento de artículo deja una fila por renglón; `currentUses` también sube una vez por venta) y sin las
   // anuladas o borradas (anular sin cobrar no gasta, como el cupón). `usageCount` queda como piso. Un agregado, sin N+1.
   // Parte de SUS órdenes (el `OFFSET 0` impide que Postgres recorra las aplicaciones del descuento, que son de todas), como S13.
+  // D13-B (Codex de publicación r8 #3): la cortesía sin tope de Mesas no deja fila; su constancia cuenta como una venta con ese descuento.
   // ponytail: recorre el historial de UNA clienta; si alguna pasa de ~10,000 ventas, índice `Order(venueId, customerId)`.
   const topeDe = (cd: (typeof customerDiscounts)[number]) => cd.maxUses ?? cd.discount.maxUsesPerCustomer
   const conTope = customerDiscounts.filter(cd => topeDe(cd) !== null).map(cd => cd.discountId)
@@ -350,7 +361,15 @@ export async function getCustomerDiscounts(
       CROSS JOIN LATERAL (
         SELECT od."discountId" FROM "OrderDiscount" od
         WHERE od."orderId" = o.id AND od."discountId" = ANY(${conTope}::text[])
-          AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
+          AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true'
+        UNION
+        SELECT u.did FROM unnest(${conTope}::text[], ${conTope.map(endpointDeLaCortesiaDeMesa)}::text[]) AS u(did, ep)
+        WHERE EXISTS (
+          SELECT 1 FROM "IdempotencyRequest" ir
+          WHERE ir."organizationId" = ${venue?.organizationId ?? ''} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
+            AND ir.endpoint = u.ep AND ir."idempotencyKey" = o.id
+        )
+        OFFSET 0
       ) x
       WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
       GROUP BY x."discountId"`

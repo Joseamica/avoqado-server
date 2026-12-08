@@ -63,12 +63,18 @@ const catalogo = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 })
 
+const llaveDeConstancia = (where: any) => {
+  const k = where.organizationId_actorStaffId_endpoint_idempotencyKey
+  return [k.organizationId, k.actorStaffId, k.endpoint, k.idempotencyKey].join('|')
+}
+
 const RECORTE = { recortadoPesos: 0, impuestoDevuelto: new Prisma.Decimal(0), retiradas: [], benefits: [] }
 
 function cuenta(
   descuento: Record<string, unknown>,
   orden: { subtotal?: number; discountAmount?: number; paymentStatus?: string; abono?: number } = {},
 ) {
+  const constancias = new Map<string, any>()
   const create = jest.fn(async ({ data }: any) => ({
     id: 'od-1',
     name: data.name,
@@ -102,8 +108,25 @@ function cuenta(
       groupBy: jest.fn().mockResolvedValue(orden.abono ? [{ type: 'REGULAR', _sum: { amount: orden.abono, tipAmount: 0 } }] : []),
     },
     terminalPaymentRequest: { findFirst: jest.fn().mockResolvedValue(null) },
+    // D13-B (Codex de publicación r8 #1): la constancia de la cortesía sin tope, con su llave única de verdad (un `create` repetido
+    // truena con P2002, como Postgres).
+    venue: { findUnique: jest.fn().mockResolvedValue({ organizationId: 'org-1' }) },
+    idempotencyRequest: {
+      findUnique: jest.fn(async ({ where }: any) => constancias.get(llaveDeConstancia(where)) ?? null),
+      upsert: jest.fn(async ({ where, create: nueva, update }: any) => {
+        const k = llaveDeConstancia(where)
+        constancias.set(k, constancias.has(k) ? { ...constancias.get(k), ...update } : nueva)
+        return constancias.get(k)
+      }),
+      create: jest.fn(async ({ data }: any) => {
+        const k = llaveDeConstancia({ organizationId_actorStaffId_endpoint_idempotencyKey: data })
+        if (constancias.has(k)) throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
+        constancias.set(k, data)
+        return data
+      }),
+    },
   }
-  return { tx: txActual, create }
+  return { tx: txActual, create, constancias }
 }
 
 const aplicar = (
@@ -327,6 +350,85 @@ describe('🔴 Codex r8 #1 (deshace r7 #1): una fila positiva del mismo descuent
     const { tx } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }), { subtotal: 500, discountAmount: 150 })
     filaVieja(tx, 150)
     await expect(aplicar(tx, { opciones: { enLaCola: true } })).rejects.toMatchObject({ code: DESCUENTO_YA_APLICADO })
+  })
+})
+
+describe('🔴 D13-B · Codex de publicación r8 #1: el reenvío de la cola de una cortesía sin tope ya dada es «ya está»', () => {
+  const ENDPOINT = 'POST /mobile/discounts/desc-1/cortesia-de-mesa'
+  const cola = { opciones: { enLaCola: true } }
+
+  it('🔴 regalar deja la constancia (descuento + cuenta, un año) en la misma transacción, después de regalar', async () => {
+    const { tx, constancias } = cuenta(catalogo())
+    await aplicar(tx)
+    expect([...constancias.keys()]).toEqual([`org-1|pos-mesas|${ENDPOINT}|o1`])
+    const vigencia = constancias.get(`org-1|pos-mesas|${ENDPOINT}|o1`).expiresAt.getTime() - Date.now()
+    expect(vigencia).toBeGreaterThan(364 * 24 * 60 * 60 * 1000)
+    expect(regalarCuenta.mock.invocationCallOrder[0]).toBeLessThan(tx.idempotencyRequest.upsert.mock.invocationCallOrder[0])
+  })
+
+  it('🔴 el POST entró, se perdió la respuesta y la cola lo reenvía ⇒ DESCUENTO_YA_APLICADO (ACKED), ni uso ni regalo', async () => {
+    const { tx } = cuenta(catalogo())
+    await aplicar(tx)
+    jest.clearAllMocks()
+    await expect(aplicar(tx, cola)).rejects.toMatchObject({ statusCode: 400, code: DESCUENTO_YA_APLICADO })
+    expect(apartar).not.toHaveBeenCalled()
+    expect(regalarCuenta).not.toHaveBeenCalled()
+  })
+
+  it('🔴 con una ronda de otra caja entre los dos: el reenvío NO la regala y el uso sube una sola vez', async () => {
+    const { tx } = cuenta(catalogo())
+    await aplicar(tx)
+    // otra caja agrega la ronda: si el reenvío llegara a regalar, la regalaría
+    regalarCuenta.mockResolvedValue({
+      order: { orderNumber: 'ORD-9' },
+      items: [{ id: 'c', total: 70 }],
+      compedAmount: 70,
+      totals: TOTALES,
+      recorte: RECORTE,
+    })
+    await expect(aplicar(tx, cola)).rejects.toMatchObject({ code: DESCUENTO_YA_APLICADO })
+    expect(apartar).toHaveBeenCalledTimes(1)
+    expect(regalarCuenta).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 la segunda cortesía EN LÍNEA sigue regalando lo nuevo (como dejó #857), sin P2002: sólo renueva la constancia', async () => {
+    const { tx, constancias } = cuenta(catalogo())
+    await aplicar(tx)
+    await expect(aplicar(tx)).resolves.toMatchObject({ cortesia: { compedAmount: 500 } })
+    expect(regalarCuenta).toHaveBeenCalledTimes(2)
+    expect(apartar).toHaveBeenCalledTimes(2)
+    expect(constancias.size).toBe(1)
+  })
+
+  it.each([
+    ['pagada', { paymentStatus: 'PAID' }],
+    ['con un abono', { paymentStatus: 'PARTIAL', abono: 20 }],
+  ])('🔴 cuenta %s: el reenvío con constancia sale «ya está» (ACKED), no «ya pagada» ni «primero devuelve el pago»', async (_n, orden) => {
+    const { tx, constancias } = cuenta(catalogo(), orden)
+    constancias.set(`org-1|pos-mesas|${ENDPOINT}|o1`, { expiresAt: new Date(Date.now() + 60_000) })
+    await expect(aplicar(tx, cola)).rejects.toMatchObject({ statusCode: 400, code: DESCUENTO_YA_APLICADO })
+    expect(apartar).not.toHaveBeenCalled()
+  })
+
+  it('sin constancia, la cola sigue igual: regala (primer toque sin red)', async () => {
+    const { tx } = cuenta(catalogo())
+    await aplicar(tx, cola)
+    expect(regalarCuenta).toHaveBeenCalledTimes(1)
+  })
+
+  it('la constancia de OTRO descuento (o de otra cuenta) no cuenta', async () => {
+    const { tx, constancias } = cuenta(catalogo())
+    constancias.set('org-1|pos-mesas|POST /mobile/discounts/otro/cortesia-de-mesa|o1', { expiresAt: new Date(Date.now() + 60_000) })
+    constancias.set(`org-1|pos-mesas|${ENDPOINT}|otra-cuenta`, { expiresAt: new Date(Date.now() + 60_000) })
+    await aplicar(tx, cola)
+    expect(regalarCuenta).toHaveBeenCalledTimes(1)
+  })
+
+  it('una constancia vencida no cuenta', async () => {
+    const { tx, constancias } = cuenta(catalogo())
+    constancias.set(`org-1|pos-mesas|${ENDPOINT}|o1`, { expiresAt: new Date(Date.now() - 1) })
+    await aplicar(tx, cola)
+    expect(regalarCuenta).toHaveBeenCalledTimes(1)
   })
 })
 

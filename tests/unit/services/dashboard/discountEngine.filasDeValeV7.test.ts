@@ -79,7 +79,15 @@ describe('Filas de vales V7 (marcadas): fuera de los topes por cliente y de «ya
 
       const [llamada] = prismaMock.$queryRaw.mock.calls
       expect(sqlDe(llamada)).toMatch(EXCLUYE_LA_MARCA)
-      expect(llamada.slice(1)).toEqual(['d1', 'customer-123'])
+      // D13-B (Codex de publicación r8 #3): y la constancia de la cortesía sin tope de Mesas (organización, actor, texto por descuento).
+      expect(llamada.slice(1)).toEqual([
+        'd1',
+        'customer-123',
+        '',
+        'pos-mesas',
+        'POST /mobile/discounts/d1/cortesia-de-mesa',
+        'customer-123',
+      ])
     })
 
     it('regresión: con sus usos (sin marca) en el tope, el descuento ya no se ofrece', async () => {
