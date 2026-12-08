@@ -63,8 +63,9 @@ describe('abonoDeLaCuentaEnTx', () => {
 
 /** D3 «D · una sola puerta» (Codex r6): todo lo que baja el total pasa por aquí; «antes» y «nuevo» van sin propina. */
 describe('alBajarElTotalEnTx', () => {
-  const sinPago = { paymentStatus: 'PENDING', paidAmount: 0, tipAmount: 0 }
-  const puerta = (t: any, antes: number, nuevo: number, cabecera = sinPago) =>
+  type Cabecera = Parameters<typeof alBajarElTotalEnTx>[1]['cabecera']
+  const sinPago: Cabecera = { paymentStatus: 'PENDING', paidAmount: 0, tipAmount: 0 }
+  const puerta = (t: any, antes: number, nuevo: number, cabecera: Cabecera = sinPago) =>
     alBajarElTotalEnTx(t, { venueId: 'v', orderId: 'o', cabecera, antesSinPropina: antes, nuevoSinPropina: nuevo })
   beforeEach(() => (assertNoLiveTerminalCharge as jest.Mock).mockReset())
 

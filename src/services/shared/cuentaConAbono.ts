@@ -15,6 +15,7 @@ import { baseDeCargos } from './serviceCharges'
  * de Avoqado (`avisarSobrepago`).
  */
 export const CUENTA_CON_ABONO = 'CUENTA_CON_ABONO'
+type Monto = Prisma.Decimal | number | string | null | undefined
 export const CUENTA_CON_ABONO_SIN_DESCUENTOS =
   'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.'
 export const CUENTA_CON_ABONO_SIN_CUPONES =
@@ -75,7 +76,7 @@ async function cobroDeLaCuentaEnTx(
  * pagado. Un abono devuelto y reabierto deja `PARTIAL` con pagado $0 (D19) y ahí deciden los cobros (`abonoDeLaCuentaEnTx`); una cuenta
  * vieja con el pago sólo en la cabecera sigue frenada. Se usa JUNTO con los cobros, nunca en su lugar.
  */
-export function cabeceraConPago(o: { paymentStatus: string | null; paidAmount: Prisma.Decimal | number | null }): boolean {
+export function cabeceraConPago(o: { paymentStatus: string | null; paidAmount: Monto }): boolean {
   return o.paymentStatus === 'PAID' || (o.paymentStatus === 'PARTIAL' && new Prisma.Decimal(o.paidAmount ?? 0).greaterThan(0))
 }
 
@@ -159,8 +160,6 @@ export const CUENTA_DEBAJO_DE_LO_COBRADO = RECHAZA_QUEDAR_EN_LO_COBRADO
   : 'Esta cuenta ya tiene un pago y este cambio la dejaría por debajo de lo cobrado: primero devuelve el pago.'
 export const TOTAL_BAJARIA_CON_COBRO_EN_LA_TERMINAL =
   'Hay un cobro con tarjeta en curso en la terminal para esta cuenta y este cambio bajaría su total: espera a que termine.'
-
-type Monto = Prisma.Decimal | number | string | null | undefined
 
 /** El total de la cuenta SIN propina, leído de la cabecera: lo que cubren los productos, cargos e IVA aparte. */
 export function totalSinPropinaDeLaCabecera(o: {
