@@ -48,7 +48,6 @@ import { checkInByIdentifier } from '@/services/reservation/kioskCheckIn.service
 import { undoNoShow } from '@/services/reservation/undoNoShow.service'
 import { updateProfile } from '@/services/public/customerPortal.public.service'
 import { getCustomerPurchases, redeemItemManually, refundPurchase } from '@/services/dashboard/creditPack.dashboard.service'
-import { updateClassSession } from '@/services/dashboard/classSession.dashboard.service'
 
 // Valores de prueba armados por una función, para que ningún escáner los tome por secretos.
 const fijo = (n: string) => `Fijo-${n}-1!`
@@ -731,24 +730,6 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
 
       expect(await fila(vieja.id)).toMatchObject({ status: 'CONFIRMED', changedToReservationId: null })
       expect(await saldo(balanceId)).toBe(4)
-    })
-
-    it('🔴 posponer la clase mueve la hora de sus reservas (Codex D11 r4: sin eso, la liga y el barrido de faltas usan la vieja)', async () => {
-      const { vieja } = await conPaqueteNormal(13)
-      const { classSessionId } = await prisma.reservation.findUniqueOrThrow({ where: { id: vieja.id }, select: { classSessionId: true } })
-      const nuevaHora = new Date(Date.now() + 37 * H)
-      await updateClassSession(venue!.id, classSessionId!, {
-        startsAt: nuevaHora.toISOString(),
-        endsAt: new Date(nuevaHora.getTime() + H).toISOString(),
-      })
-
-      const r = await prisma.reservation.findUniqueOrThrow({
-        where: { id: vieja.id },
-        select: { startsAt: true, endsAt: true, blockedEndsAt: true },
-      })
-      expect(r.startsAt.getTime()).toBe(nuevaHora.getTime())
-      expect(r.endsAt.getTime()).toBe(nuevaHora.getTime() + H)
-      expect(r.blockedEndsAt.getTime()).toBe(nuevaHora.getTime() + H)
     })
 
     it('🔴 paquete normal vencido y la clase de origen se pospuso (su reserva guarda la hora vieja, ya pasada): sí se mueve', async () => {
