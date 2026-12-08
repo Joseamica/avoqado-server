@@ -131,7 +131,7 @@ export async function avisarClaseMovida(args: {
     // Codex r5 #3: un aviso que llegaría ya empezada la clase invitaría a algo que la liga ya no deja hacer: ése ya no sale.
     const aTiempo = () => Date.now() < nueva.getTime()
     const correoA = async (r: (typeof reservas)[number]) => {
-      const email = r.guestEmail || r.customer?.email
+      const email = r.customer?.email || r.guestEmail
       if (!email) return
       await turnoDeCorreo()
       if (!aTiempo() || !(await sigueVigente(venueId, r.id, marca))) return
@@ -156,7 +156,8 @@ export async function avisarClaseMovida(args: {
       }
     }
     const whatsA = async (r: (typeof reservas)[number]) => {
-      const phone = r.guestPhone || r.customer?.phone
+      // Codex r6 #3: primero la ficha (si cambió su número en «Mi cuenta», ése vale), como los demás avisos de cambio de hora.
+      const phone = r.customer?.phone || r.guestPhone
       if (!phone || !aTiempo() || !(await sigueVigente(venueId, r.id, marca))) return
       const { clase, manageUrl, customerName } = datos(r)
       try {
@@ -211,7 +212,7 @@ export async function avisarClaseCancelada(args: { venueId: string; reservationI
     )
     for (const r of reservas) {
       if (r.status !== 'CANCELLED') continue
-      const email = r.guestEmail || r.customer?.email
+      const email = r.customer?.email || r.guestEmail
       if (!email) continue
       const dia = formatInTimeZone(r.startsAt, tz, "EEEE d 'de' MMMM 'de' yyyy", { locale: esLocale })
       try {

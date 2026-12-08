@@ -341,6 +341,24 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
     expect(res.json.mock.calls[0][0].cancellation).toMatchObject({ creditsRefundable: 0 })
   })
 
+  // Codex r6 #2: si su paquete ya se reembolsó (o venció), la liga no promete esa clase: no se podría usar.
+  it('🔴 la liga no promete devolver una clase a un paquete reembolsado, y cancelar con lo prometido no da 409', async () => {
+    const { reservationId, cancelSecret } = await movida()
+    const compra = await prisma.creditTransaction.findFirstOrThrow({
+      where: { reservationId, type: 'REDEEM' },
+      select: { creditPackPurchaseId: true },
+    })
+    await prisma.creditPackPurchase.update({ where: { id: compra.creditPackPurchaseId }, data: { status: 'REFUNDED' } })
+
+    const res: any = { json: jest.fn() }
+    await getReservation({ params: { venueSlug: slug, cancelSecret } } as any, res, jest.fn())
+    expect(res.json.mock.calls[0][0].cancellation).toMatchObject({ creditsUsed: 1, creditsRefundable: 0 })
+
+    const { next } = await confirmarEnLaLiga(cancelSecret, { expectedCreditsRefunded: 0 })
+    expect(next).not.toHaveBeenCalled()
+    expect((await reserva(reservationId)).status).toBe('CANCELLED')
+  })
+
   // Codex r2 #5: la liga de una reserva ya cancelada sigue diciendo lo que se le devolvió, aunque se abra después del inicio.
   it('🔴 la liga de la cancelada sigue diciendo «Te devolvimos 1 crédito» después del inicio', async () => {
     const { reservationId, cancelSecret } = await movida()

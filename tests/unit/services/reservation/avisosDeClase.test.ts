@@ -109,6 +109,18 @@ describe('avisarClaseMovida', () => {
     expect(mockWhats).toHaveBeenCalledWith('+525533334444', expect.anything())
   })
 
+  // Codex r6 #3: si la clienta cambió su número en «Mi cuenta», el aviso va al de su ficha, como los demás avisos de cambio de hora.
+  it('🔴 prefiere el correo y el teléfono de la ficha de la clienta sobre los que quedaron en la reserva', async () => {
+    P.reservation.findMany.mockResolvedValue([
+      reserva({ guestEmail: 'viejo@correo.mx', guestPhone: '+525500000000', customer: { email: 'cli@correo.mx', phone: '+525533334444' } }),
+    ] as any)
+
+    await avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1'], antes: ANTES, nueva: AHORA, marca: MARCA })
+
+    expect(mockReagendada).toHaveBeenCalledWith('cli@correo.mx', expect.anything())
+    expect(mockWhats).toHaveBeenCalledWith('+525533334444', expect.anything())
+  })
+
   it('un aviso que falla no detiene a los demás ni lanza', async () => {
     P.reservation.findMany.mockResolvedValue([
       reserva({ id: 'r1', guestEmail: 'falla@correo.mx' }),

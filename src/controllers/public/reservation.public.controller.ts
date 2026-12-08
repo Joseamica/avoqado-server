@@ -1854,17 +1854,26 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
  * devolución (D679, N14): un Ilimitado regresa completo, salvo que su compra ya se haya reembolsado (Codex código r1 #7: ese saldo
  * está anulado). Lo usan la vista previa de la liga y la confirmación (hz:6ecaa6e1:D2, Codex r5 #1).
  */
-async function clasesQueSeDevolverian(reservation: { id: string; venueId: string }, refundPercent: number) {
+async function clasesQueSeDevolverian(reservation: { id: string; venueId: string }, refundPercent: number, momento: Date) {
   const prisma = (await import('../../utils/prismaClient')).default
   const redeems = await prisma.creditTransaction.findMany({
     where: { venueId: reservation.venueId, reservationId: reservation.id, type: 'REDEEM' },
-    select: { quantity: true, creditItemBalance: { select: { unlimited: true } }, creditPackPurchase: { select: { status: true } } },
+    select: {
+      quantity: true,
+      creditItemBalance: { select: { unlimited: true } },
+      creditPackPurchase: { select: { status: true, expiresAt: true } },
+    },
     take: 100,
   })
   const creditsUsed = redeems.reduce((sum, t) => sum + Math.abs(t.quantity), 0)
+  // Codex r6 #2: una clase que regresaría a un paquete reembolsado o vencido no se puede usar: no se promete (lo mismo que
+  // `devolucionUsable` cuenta después, al leer la cancelada).
+  const usable = (t: (typeof redeems)[number]) =>
+    t.creditPackPurchase.status !== 'REFUNDED' && (!t.creditPackPurchase.expiresAt || t.creditPackPurchase.expiresAt > momento)
   const devolverian = redeems.reduce((sum, t) => {
+    if (!usable(t)) return sum
     if (!t.creditItemBalance.unlimited) return sum + Math.floor((Math.abs(t.quantity) * refundPercent) / 100)
-    return t.creditPackPurchase.status === 'REFUNDED' ? sum : sum + Math.abs(t.quantity)
+    return sum + Math.abs(t.quantity)
   }, 0)
   return { redeems, creditsUsed, devolverian }
 }
@@ -1885,7 +1894,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
   })
 
   const prisma = (await import('../../utils/prismaClient')).default
-  const { redeems, creditsUsed, devolverian } = await clasesQueSeDevolverian(reservation, cancellationPreview.refundPercent)
+  const { redeems, creditsUsed, devolverian } = await clasesQueSeDevolverian(reservation, cancellationPreview.refundPercent, momento)
   // Una reserva ya cancelada dice lo que DE VERDAD se le devolvió (sus devoluciones), no lo que la política de hoy daría: el negocio
   // pudo cambiarla después, o la cancelación se decidió un instante antes de lo que quedó guardado (hz:6ecaa6e1:D2, Codex r3 #1).
   // Al momento en que se canceló: un paquete que venció después no le quita lo que sí se le devolvió.
@@ -2464,7 +2473,7 @@ async function cancelarDesdeLaLiga(
         cancellationPolicy: politica,
         ahora: decididaEn,
       })
-      const { devolverian } = await clasesQueSeDevolverian(reservation, refundPercent)
+      const { devolverian } = await clasesQueSeDevolverian(reservation, refundPercent, decididaEn)
       if (devolverian < prometidas) {
         throw new ConflictError(
           devolverian === 0
