@@ -21,6 +21,7 @@ const merchant = (onlineOrderCharges: number) => ({
 beforeEach(() => {
   jest.clearAllMocks()
   prismaMock.reservationCheckout.count.mockResolvedValue(0 as any)
+  prismaMock.reservation.count.mockResolvedValue(0 as any)
 })
 
 it('con cobros de pedidos en línea → rechazo claro que los nombra, sin borrar', async () => {
@@ -54,5 +55,17 @@ it('F1: con pagos en línea de reservas en curso → 400 que dice por qué, sin 
   expect(r.json).toHaveBeenCalledWith(
     expect.objectContaining({ success: false, error: expect.stringContaining('Tiene 2 pagos en línea de reservas en curso') }),
   )
+  expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
+})
+
+// hz:ea4f509b:D7 G1: la regla de «reservaciones del canal» es UNA para el SUPERADMIN y el panel (`reservasDelCanal`).
+it('G1: cuenta las reservaciones del canal con la misma función que el panel → 400 que las nombra, sin borrar', async () => {
+  prismaMock.ecommerceMerchant.findUnique.mockResolvedValue(merchant(0) as any)
+  prismaMock.reservation.count.mockResolvedValue(3 as any)
+  const r = res()
+  await deleteEcommerceMerchant({ params: { id: 'm1' }, headers: {} } as any, r)
+  expect(prismaMock.reservation.count).toHaveBeenCalledWith({ where: { ecommerceMerchantId: 'm1' } })
+  expect(r.status).toHaveBeenCalledWith(400)
+  expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ success: false, error: expect.stringContaining('3 reservación(es)') }))
   expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
 })

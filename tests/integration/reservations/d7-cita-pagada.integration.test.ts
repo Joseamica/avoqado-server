@@ -498,6 +498,31 @@ describe('D7 · F1: el pago de una cita por pagar nunca queda sin salida', () =>
     expect(await prisma.ecommerceMerchant.findUniqueOrThrow({ where: { id: comercioId } })).toMatchObject({ providerCredentials: {} })
   })
 
+  it('G1: una cita ya pagada por este canal → el panel tampoco lo puede borrar (su devolución lo necesita)', async () => {
+    await prisma.reservation.create({
+      data: {
+        venueId,
+        confirmationCode: `RES-G1${process.pid % 10000}`,
+        status: 'CONFIRMED',
+        channel: 'WEB',
+        startsAt: a(9, 12),
+        endsAt: a(9, 13),
+        blockedEndsAt: a(9, 13, 30),
+        duration: 60,
+        partySize: 1,
+        depositAmount: new Prisma.Decimal('250.00'),
+        depositStatus: 'PAID',
+        ecommerceMerchantId: comercioId,
+      },
+    })
+
+    await expect(deleteEcommerceMerchant(comercioId, venueId)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'ECOMMERCE_MERCHANT_HAS_RESERVATIONS',
+    })
+    expect(await prisma.ecommerceMerchant.findUnique({ where: { id: comercioId } })).not.toBeNull()
+  })
+
   it('su comercio ya no existe y la liga venció hace más de 30 min → el barrido deja UNA alerta de dinero, también en la vuelta siguiente', async () => {
     const fila = await citaPorPagar({ startsAt: a(9, 14) })
     await prisma.reservationCheckout.update({

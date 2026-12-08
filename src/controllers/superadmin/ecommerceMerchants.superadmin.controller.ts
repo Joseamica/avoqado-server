@@ -19,7 +19,7 @@ import { Request, Response } from 'express'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { assertSinPagosDeReservasEnCurso } from '@/services/dashboard/ecommerceMerchant.service'
+import { assertSinPagosDeReservasEnCurso, reservasDelCanal } from '@/services/dashboard/ecommerceMerchant.service'
 
 /**
  * GET /api/v1/dashboard/superadmin/ecommerce-merchants/:id/fee-history
@@ -86,7 +86,7 @@ export async function deleteEcommerceMerchant(req: Request, res: Response) {
       where: { id },
       include: {
         _count: {
-          select: { checkoutSessions: true, paymentLinks: true, payments: true, reservations: true, onlineOrderCharges: true },
+          select: { checkoutSessions: true, paymentLinks: true, payments: true, onlineOrderCharges: true },
         },
       },
     })
@@ -95,11 +95,13 @@ export async function deleteEcommerceMerchant(req: Request, res: Response) {
       return
     }
     const c = merchant._count
+    // hz:ea4f509b:D7 G1: la misma regla de reservas que el borrado del panel.
+    const reservas = await reservasDelCanal(id)
     const blockers: string[] = []
     if (c.payments > 0) blockers.push(`${c.payments} pago(s)`)
     if (c.checkoutSessions > 0) blockers.push(`${c.checkoutSessions} sesión(es) de checkout`)
     if (c.paymentLinks > 0) blockers.push(`${c.paymentLinks} link(s) de pago`)
-    if (c.reservations > 0) blockers.push(`${c.reservations} reservación(es)`)
+    if (reservas > 0) blockers.push(`${reservas} reservación(es)`)
     // Pedidos en línea fase 2 (M1): `OnlineOrderCharge.ecommerceMerchantId` es Restrict; sin esto el borrado era un 500.
     if (c.onlineOrderCharges > 0) blockers.push(`${c.onlineOrderCharges} cobro(s) de pedidos en línea`)
     if (blockers.length > 0) {
