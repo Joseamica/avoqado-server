@@ -54,7 +54,15 @@ Si una orden de compra no actualiza stock, revisa si fue recibida o sigue pendie
 
 Si al guardar una orden de compra ves **Escríbelo sin comas y con punto decimal**, escribe cantidades, precios e impuestos sin comas de miles y con punto decimal (1500 o 1.5). Si ves **La orden cambió mientras la editabas; ábrela de nuevo.**, revisa la versión vigente que aparece junto a lo que escribiste. Abre **Editar** o **Editar tarifas** de nuevo para aplicar tu cambio sobre esa versión. Si ves **Esta captura ya se guardó con otros datos. Ábrela de nuevo.**, abre la orden de nuevo antes de editarla.
 
-Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado. **Guardar como Borrador** la deja en **Borrador**. Si ves **No pudimos confirmar el guardado**, mantén la captura abierta y toca **Reintentar**. El panel repite ese mismo guardado y muestra el folio de la orden si ya se había creado.
+Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado. **Guardar como Borrador** la deja en **Borrador**. Si ves
+**Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.**, aún puedes guardar el borrador.
+
+Si ves **No pudimos confirmar el guardado**, mantén la captura abierta y toca **Reintentar**. El panel repite ese mismo guardado y muestra
+el folio si la orden sigue en la lista. Si dice **La orden que guardaste se eliminó después. Revisa la lista.**, vuelve a **Pedidos** y
+revisa las órdenes que quedan. Si el servidor rechazó la captura, puedes corregir los datos en el formulario.
+
+Si **Editar** y **Editar tarifas** están apagados y aparece **No pudimos actualizar la orden.**, toca **Reintentar** en el detalle antes de
+editar.
 
 ## Cómo investigar diferencias
 

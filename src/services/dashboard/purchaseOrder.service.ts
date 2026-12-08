@@ -427,7 +427,7 @@ async function lockAndGenerateOrderNumber(tx: Prisma.TransactionClient, venueId:
 type SaveResult<T> = { order: T; audit: LogActionParams[] }
 type SaveIdentity = { venueId: string; kind: 'create' | 'edit' | 'fees'; orderId?: string }
 
-async function savePurchaseOrder<T>(
+async function savePurchaseOrder<T extends { id: string }>(
   identity: SaveIdentity,
   { operationId, ...payload }: { operationId?: string },
   write: (tx: Prisma.TransactionClient) => Promise<SaveResult<T>>,
@@ -457,8 +457,12 @@ async function savePurchaseOrder<T>(
         if (previous.requestHash !== requestHash) {
           throw new AppError('Esta captura ya se guardó con otros datos. Ábrela de nuevo.', 409, true, 'PURCHASE_ORDER_OPERATION_CONFLICT')
         }
-        // Only the HTTP handlers supply a key. This is the exact JSON they originally returned.
-        return { order: previous.result as T, audit: [], replayed: true }
+        const order = previous.result as T
+        const exists = await tx.purchaseOrder.findUnique({ where: { id: order.id, venueId }, select: { id: true } })
+        if (!exists) {
+          throw new AppError('La orden que guardaste se eliminó después. Revisa la lista.', 409, true, 'PURCHASE_ORDER_OPERATION_DELETED')
+        }
+        return { order, audit: [], replayed: true }
       }
 
       const saved = await write(tx)

@@ -177,6 +177,23 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     })
   })
 
+  it('r6-3: el acuse de una orden eliminada responde 409 aunque el folio vuelva a existir', async () => {
+    const n = await negocio()
+    const datos = datosConLlave(n)
+    const primera = await createPurchaseOrder(n.venueId, datos, n.staffId)
+    await deletePurchaseOrder(n.venueId, primera.id)
+    const otra = await createPurchaseOrder(n.venueId, { ...datos, operationId: randomUUID() }, n.staffId)
+    expect(otra.orderNumber).toBe(primera.orderNumber)
+    expect(otra.id).not.toBe(primera.id)
+
+    await expect(createPurchaseOrder(n.venueId, datos, n.staffId)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PURCHASE_ORDER_OPERATION_DELETED',
+      message: 'La orden que guardaste se eliminó después. Revisa la lista.',
+    })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
+  })
+
   it.each(['editar', 'tarifas'] as const)(
     '%s: reconoce el reintento antes de comparar la versión y devuelve la primera respuesta',
     async modo => {

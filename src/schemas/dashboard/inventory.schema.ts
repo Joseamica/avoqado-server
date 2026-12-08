@@ -439,7 +439,15 @@ const renglonOrdenDeCompra = z
     // —/mobile, chatbot, autoReorder— que no pasan por este esquema.
     rawMaterialId: cuidLikeId().optional(),
     productId: cuidLikeId().optional(),
-    quantityOrdered: z.number().positive(),
+    // PurchaseOrderItem.quantityOrdered: Decimal(12,3), checked after the same rounding as Postgres.
+    quantityOrdered: z
+      .number()
+      .finite('La cantidad debe ser un número finito')
+      .positive('La cantidad debe ser mayor a cero')
+      .refine(
+        value => new Decimal(value).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).lt(1_000_000_000),
+        'La cantidad debe guardarse por debajo de 1,000,000,000 (se redondea a 3 decimales)',
+      ),
     // D41 · T0b: la regla de °C/°F (sólo en los mismos grados que su insumo) la aplica el servicio, que conoce el insumo.
     unit: z.nativeEnum(Unit),
     unitPrice: costoQueSeGuarda('El precio unitario debe ser mayor a cero'),
@@ -481,6 +489,11 @@ const renglonOrdenDeCompra = z
     }
   })
 
+// Both rates are stored as Decimal(5,4); the purchase order accepts fractions from 0 to 1.
+const purchaseOrderRate = (message: string) => z.number().finite(message).min(0, message).max(1, message)
+const purchaseOrderTaxRate = purchaseOrderRate('El impuesto debe estar entre 0 y 100 %')
+const purchaseOrderCommissionRate = purchaseOrderRate('La comisión debe estar entre 0 y 100 %')
+
 const purchaseOrderOperationId = z.string().uuid('La llave del guardado no es válida').optional()
 
 export const CreatePurchaseOrderSchema = z.object({
@@ -494,8 +507,8 @@ export const CreatePurchaseOrderSchema = z.object({
     supplierId: z.string().cuid(),
     orderDate: z.string().datetime(),
     expectedDeliveryDate: z.string().datetime().optional(),
-    taxRate: z.number().min(0).max(1).default(0.16),
-    commissionRate: z.number().min(0).max(1).default(0), // Optional commission rate
+    taxRate: purchaseOrderTaxRate.default(0.16),
+    commissionRate: purchaseOrderCommissionRate.default(0),
     notes: z.string().optional(),
     // Shipping address (optional custom delivery location)
     shippingAddressType: z.enum(['VENUE', 'CUSTOM']).default('VENUE'),
@@ -600,8 +613,8 @@ export const UpdatePurchaseOrderFeesSchema = z.object({
   }),
   body: z.object({
     operationId: purchaseOrderOperationId,
-    taxRate: z.number().min(0).max(1).optional(),
-    commissionRate: z.number().min(0).max(1).optional(),
+    taxRate: purchaseOrderTaxRate.optional(),
+    commissionRate: purchaseOrderCommissionRate.optional(),
     // D51: el `updatedAt` con que se abrió la orden. Si cambió desde entonces, 409 sin escribir nada.
     version: z.string().datetime({ message: 'La versión de la orden no es válida' }).optional(),
   }),
