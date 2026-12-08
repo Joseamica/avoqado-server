@@ -449,7 +449,7 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
     await n.anotar(s.id, await n.cobro(100, hace(50), null))
     await n.cobro(90, hace(30), null, { sinCaja: true })
     await n.cobro(70, hace(20), null, { method: 'CREDIT_CARD' })
-    // La venta tardía de un turno ya cerrado (D4) ya la contó SU cajón: no es «Sin caja».
+    // v12.1 B3: la venta tardía de un turno ya cerrado SIN gaveta ligada a ese turno es «sin corte» ($40): no entra a la caja de hoy.
     const tardia = await n.cobro(40, hace(15), null)
     await prisma.payment.update({ where: { id: tardia.id }, data: { posRawData: { ventaDeTurnoCerrado: true } } })
     // I-1: el efectivo que entra de SoftRestaurant lleva su propia caja: tampoco es «Sin caja».
@@ -458,7 +458,7 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
 
     const r = await getEndOfDaySummary(n.venueId, undefined, true)
 
-    expect(r.sinCajaCents).toBe(9000)
+    expect(r.sinCajaCents).toBe(13000)
     expect(r.porCaja).toEqual([
       {
         cajaId: null,
@@ -470,7 +470,7 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
         enCursoCents: 60000,
       },
     ])
-    expect(r.porCajaTotal).toEqual({ debeHaberCents: 69000, contadoCents: 0, diferenciaCents: null })
+    expect(r.porCajaTotal).toEqual({ debeHaberCents: 73000, contadoCents: 0, diferenciaCents: null })
   })
 
   // hz:de3ca3e4:D1 (v12.1 B1): una sesión cuenta en UN solo día, el de su apertura. Antes salía en los dos y se sumaba dos veces.

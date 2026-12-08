@@ -314,7 +314,15 @@ export async function resolveShiftCashDrawer(
     openedAt: session.openedAt.toISOString(),
     closedAt: session.closedAt ? session.closedAt.toISOString() : null,
     ...(incluirEsperado || session.status !== 'OPEN'
-      ? { startingAmount: money(session.startingAmount), expectedAmount: calculateExpectedAmount(session) }
+      ? {
+          startingAmount: money(session.startingAmount),
+          // hz:de3ca3e4:D1 (plan v11 C): un corte firmado (cerrado con conteo y diferencia) enseña el esperado que se FIRMÓ, el mismo
+          // con que «Corregir conteo» calcula; sin firma, el de sus movimientos.
+          expectedAmount:
+            session.status === 'CLOSED' && counted && session.overShort != null
+              ? money(Number(session.actualAmount) - Number(session.overShort))
+              : calculateExpectedAmount(session),
+        }
       : {}),
     counted,
     actualAmount: counted ? money(session.actualAmount) : null,

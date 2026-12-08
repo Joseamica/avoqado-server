@@ -227,6 +227,8 @@ export async function postCashSaleToDrawer(posting: CashSaleDrawerPosting): Prom
     // aquí restaría el reembolso DOS veces. Un pago de prueba (demo en vivo) no es
     // dinero real.
     if (posting.type === 'REFUND' || posting.type === 'TEST') return 'NOT_DRAWER_CASH'
+    // Varias cajas: el aparato «Ninguna» no maneja efectivo; su cobro no entra a ningún cajón (lo lista «Efectivo sin corte»).
+    if (posting.caja.tipo === 'NINGUNA') return 'NOT_DRAWER_CASH'
 
     // 🔴 La ÚNICA respuesta válida a "¿este dinero está en el cajón?".
     if (!paymentCountsAsDrawerCash(posting)) return 'NOT_DRAWER_CASH'

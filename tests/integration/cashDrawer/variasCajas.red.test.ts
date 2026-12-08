@@ -1086,10 +1086,13 @@ describe('varias cajas · el conciliador y el cobro que llega después de abrir'
     // La venta real: cobrada a las 6:30 sin caja, subida con la de las 8:00 abierta, y su movimiento se perdió.
     const real = await n.cobro(90, h(150), h(420))
 
-    // I-r1-1: la fila del conciliador trae SÓLO la venta real de este negocio. Cada filtro aparta a su grupo: quitar uno solo la rompe.
+    // Plan v12 §4 (B6): el conciliador ya no filtra por la regla 2 en su SQL; decide `destinoDelEfectivo` por pago y cada intento
+    // rota al final (revisadoPorConciliadorAt, NULLS FIRST). Con 213 pendientes y lotes de 200, la venta real llega a más tardar en la
+    // segunda pasada, y ninguna de las imposibles entra a un cajón.
     const fila = await defaults.findUnpostedCashPayments(hace(7 * 24 * 60), hace(-10), 1000)
-    expect(fila.filter(p => p.venueId === n.venueId).map(p => p.id)).toEqual([real.id])
+    expect(fila.filter(p => p.venueId === n.venueId).map(p => p.id)).toContain(real.id)
 
+    await conciliador().runNow()
     await conciliador().runNow()
     const venta = (await eventos(b.id)).find(e => e.type === 'CASH_SALE')
     expect(venta && [Number(venta.amount), venta.note]).toEqual([90, notaAntesDeAbrir(real.horaDelCobro!, n.timezone)])

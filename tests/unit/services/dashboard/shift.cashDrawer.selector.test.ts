@@ -109,7 +109,8 @@ describe('resolveShiftCashDrawer · selector inequívoco', () => {
   })
 
   it('una liga exacta aparecida durante los scans gana sobre la única legacy identificada', async () => {
-    const linked = drawer('exacta-concurrente', { shiftId: SHIFT, startingAmount: '700.00' })
+    // Firmada con su conteo: el esperado del corte es el firmado (actualAmount − overShort), hz:de3ca3e4:D1 plan v11 C.
+    const linked = drawer('exacta-concurrente', { shiftId: SHIFT, startingAmount: '700.00', actualAmount: '1500.00' })
     const legacy = drawer('legacy-identificada')
     const { findFirst, findMany } = world({ exactReads: [null, linked], anchor: [legacy] })
 

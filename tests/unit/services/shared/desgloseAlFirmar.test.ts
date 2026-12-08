@@ -54,7 +54,9 @@ describe('desgloseAlFirmar', () => {
     const maquina = sqls.find((q: any) => q.sql.includes('"cashMachineRef" IS NOT NULL'))!
     expect(maquina.values).toContain('t1')
     const otros = sqls.find((q: any) => !q.sql.includes('CashDrawerEvent') && !q.sql.includes('IS NOT NULL'))!
-    expect(otros.sql).toContain('NOT (')
+    // tenderCountsAsCash es nullable: `NOT (…)` daría NULL y dejaría fuera las tarjetas.
+    expect(otros.sql).toContain(') IS NOT TRUE')
+    expect(otros.sql).not.toMatch(/AND NOT \(/)
     expect(otros.sql).toContain(`p.status = 'COMPLETED'`)
   })
 

@@ -60,7 +60,8 @@ export async function calcularFotoDelDesglose(db: Db, venueId: string, sesionId:
       AND p."createdAt" >= ${utcTs(s.openedAt)} AND p."createdAt" <= ${utcTs(cerradaEn)}
       AND (p."horaDelCobro" IS NULL OR p."horaDelCobro" >= ${utcTs(s.openedAt)})
       AND p."cashMachineRef" IS NULL
-      AND NOT ${SQL_ES_EFECTIVO('p')}
+      -- IS NOT TRUE, no NOT: tenderCountsAsCash es nullable y NOT (NULL) dejaría fuera las tarjetas.
+      AND (${SQL_ES_EFECTIVO('p')}) IS NOT TRUE
     GROUP BY p.method
   `
   const [g, m, o] = await Promise.all([gaveta, maquina, otros])

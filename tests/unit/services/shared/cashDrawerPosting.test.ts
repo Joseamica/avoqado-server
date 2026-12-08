@@ -161,6 +161,12 @@ describe('postCashSaleToDrawer — la venta en efectivo SUMA al cajón', () => {
 
   // «Cobrar sin red» (S5, D4) y v12.1 B3: la venta tardía de un turno cerrado va a la gaveta LIGADA a ese turno; sin gaveta ligada es
   // «sin corte», aunque haya otra caja abierta (en la de hoy sería un faltante falso).
+  it('regresión: el aparato «Ninguna» no maneja efectivo: ni con una caja abierta entra a un cajón', async () => {
+    ;(prismaMock as any).cashDrawerSession.findFirst.mockResolvedValue({ id: 'session-1', status: 'OPEN' })
+    await expect(postCashSaleToDrawer(pagoEnEfectivo({ caja: { tipo: 'NINGUNA' } }))).resolves.toBe('NOT_DRAWER_CASH')
+    expect((prismaMock as any).cashDrawerEvent.createMany).not.toHaveBeenCalled()
+  })
+
   it('🔴 una venta tardía de un turno cerrado sin gaveta ligada no entra a la caja abierta de hoy («sin corte»)', async () => {
     ;(prismaMock as any).cashDrawerSession.findFirst.mockImplementation(async ({ where }: any) =>
       where.shiftId ? null : { id: 'session-1', status: 'OPEN' },

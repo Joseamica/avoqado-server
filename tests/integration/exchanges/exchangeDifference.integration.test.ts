@@ -450,7 +450,8 @@ describe('exchange difference without a terminal (RF2)', () => {
     })
     await createExchange(s.input(await difference(s, 600)))
     expect(postCashSaleToDrawer).toHaveBeenCalledWith(expect.objectContaining({ exchange: { sesionId: s.drawer.id } }))
-    await new Promise(r => setImmediate(r))
+    // El Cambio no espera a la caja (v12 §3): se espera a que el movimiento post-commit termine.
+    await jest.mocked(postCashSaleToDrawer).mock.results[0].value
     expect((await eventsOf(s)).map(e => [e.type, e.sessionId, e.posteriorAlCierre])).toEqual([['CASH_SALE', s.drawer.id, true]])
   })
 

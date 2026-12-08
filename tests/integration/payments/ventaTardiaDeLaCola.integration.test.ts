@@ -109,6 +109,7 @@ import { claimPaymentEffects, runClaimedPaymentEffect } from '@/services/tpv/pay
 import { readShiftPaymentsForClose } from '@/services/tpv/shift.tpv.service'
 import { deleteShift } from '@/services/dashboard/shift.dashboard.service'
 import { calculateExpectedAmount } from '@/services/mobile/cash-drawer.mobile.service'
+import { avisosNuevosDeCaja } from '../../helpers/avisosDeCaja'
 import { claimShiftForCapturedPayment, ventaDeLaColaEnTx } from '@/services/shared/paymentShiftClaim'
 
 const express = require('express') as typeof import('express')
@@ -280,8 +281,23 @@ afterAll(async () => {
 
 const conciliaciones = (venueId: string) =>
   prisma.activityLog.findMany({ where: { venueId, action: 'PAYMENT_WITHOUT_SHIFT' }, orderBy: { createdAt: 'asc' }, take: 10 })
-const avisos = (venueId: string) => prisma.paymentEffect.findMany({ where: { venueId, kind: 'AVISO_TURNO_CERRADO' }, take: 10 })
+// hz:de3ca3e4:D1 (plan v12 §8): el aviso de la venta apartada es el nuevo («llegó después» o «sin corte»), del barrido del conciliador.
+const avisos = avisosNuevosDeCaja
+/** Un `AVISO_TURNO_CERRADO` pendiente como los de antes del deploy (v12 §8: ya no nace para pagos nuevos). */
+const avisoViejoPendiente = (venueId: string, paymentId: string) =>
+  prisma.paymentEffect.create({
+    data: {
+      venueId,
+      paymentId,
+      kind: 'AVISO_TURNO_CERRADO',
+      dedupeKey: `AVISO_TURNO_CERRADO:${paymentId}`,
+      payload: { externalId: paymentId },
+    },
+  })
 const ventasDeCaja = (cajaId: string) => prisma.cashDrawerEvent.count({ where: { sessionId: cajaId, type: 'CASH_SALE' } })
+// hz:de3ca3e4:D1 (v12 §3, B3): la venta tardía de una caja ya cerrada entra a ESA caja como «llegó después», debajo del corte.
+const llegaronDespues = (cajaId: string) =>
+  prisma.cashDrawerEvent.count({ where: { sessionId: cajaId, type: 'CASH_SALE', posteriorAlCierre: true } })
 const overShortDe = async (cajaId: string) =>
   Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: cajaId } })).overShort)
 
@@ -312,7 +328,8 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     const filas = await conciliaciones(n.venueId)
     expect(filas).toHaveLength(1)
     expect(filas[0].data).toMatchObject({ reason: 'SALE_SHIFT_CLOSED', saleShiftId: a.turnoId, paymentId })
-    expect(await avisos(n.venueId)).toEqual([expect.objectContaining({ paymentId, status: 'PENDING' })])
+    expect(await avisos(n.venueId)).toEqual([{ paymentId }])
+    expect(await prisma.paymentEffect.count({ where: { venueId: n.venueId, kind: 'AVISO_TURNO_CERRADO' } })).toBe(0)
   })
 
   it('el MISMO envío otra vez ⇒ un solo cobro, una conciliación y un aviso', async () => {
@@ -485,30 +502,20 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(delCierre.map(p => p.id)).not.toContain(pago.id)
   })
 
-  it('la notificación falla una vez ⇒ el trabajador de efectos la crea en el siguiente pase, sin otro envío del aparato', async () => {
+  // hz:de3ca3e4:D1 (v12.1 B4): un aviso viejo pendiente de antes del deploy se cierra sin enviar si su pago ya tiene el aviso nuevo.
+  it('B4: un AVISO_TURNO_CERRADO de antes del deploy, con el aviso nuevo ya enviado ⇒ el trabajador lo cierra sin mandar otro', async () => {
     const { n, a } = await aCerradaYBAbierta()
-    await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
-    const [efecto] = await avisos(n.venueId)
-
+    const { paymentId } = await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
+    expect(await avisos(n.venueId)).toEqual([{ paymentId }])
+    const efecto = await avisoViejoPendiente(n.venueId, paymentId)
     // El reclamo toma un lote de 25 por `nextAttemptAt` de TODA la base (CI corre todas las suites juntas): primero en la fila.
-    const alFrente = () => prisma.paymentEffect.update({ where: { id: efecto.id }, data: { nextAttemptAt: new Date(0) } })
-    mockNotificacion.fallarUnaVez = true
-    await alFrente()
-    const primero = (await claimPaymentEffects({ now: new Date() })).filter(c => c.id === efecto.id)
-    expect(primero).toHaveLength(1)
-    expect(await runClaimedPaymentEffect(primero[0])).toBe(false)
-    expect(await prisma.paymentEffect.findUniqueOrThrow({ where: { id: efecto.id } })).toMatchObject({ status: 'PENDING', attempts: 0 })
+    await prisma.paymentEffect.update({ where: { id: efecto.id }, data: { nextAttemptAt: new Date(0) } })
 
-    // El siguiente pase: su espera ya pasó a los 6 min.
-    const despues = new Date(Date.now() + 6 * 60_000)
-    expect((await prisma.paymentEffect.findUniqueOrThrow({ where: { id: efecto.id } })).nextAttemptAt.getTime()).toBeLessThanOrEqual(
-      despues.getTime(),
-    )
-    await alFrente()
-    const segundo = (await claimPaymentEffects({ now: despues })).filter(c => c.id === efecto.id)
-    expect(await runClaimedPaymentEffect(segundo[0])).toBe(true)
+    const [reclamado] = (await claimPaymentEffects({ now: new Date() })).filter(c => c.id === efecto.id)
+    expect(await runClaimedPaymentEffect(reclamado)).toBe(true)
+
     expect(await prisma.paymentEffect.findUniqueOrThrow({ where: { id: efecto.id } })).toMatchObject({ status: 'DONE' })
-    expect(await prisma.notification.count({ where: { venueId: n.venueId, entityType: 'VentaSinRed' } })).toBe(1)
+    expect(await prisma.notification.count({ where: { venueId: n.venueId, entityType: 'VentaSinRed' } })).toBe(0)
   })
 
   it('cobro dividido: parte 1 con red en A, parte 2 tardía con A cerrado ⇒ la 1 en A, la 2 aparte', async () => {
@@ -669,7 +676,9 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(await ventasDeCaja(cajaB)).toBe(0)
     // Codex r6 (código) #1: el billete está en A; nadie la contó, así que se anota ahí (sin recalcular nada).
     expect(await ventasDeCaja(a.cajaId)).toBe(1)
-    expect(await avisos(n.venueId)).toHaveLength(0)
+    // v12 §8: entró a A ya cerrada (por el sistema), así que avisa «llegó después de cerrar la caja», sin cambiar nada.
+    expect(await llegaronDespues(a.cajaId)).toBe(1)
+    expect(await avisos(n.venueId)).toHaveLength(1)
   })
 
   // 🔴 Codex r6 (código) #1: la caja A la cerró el sistema (sin conteo) y su turno T sigue abierto; no hay otra caja. Antes, `/pay` exigía
@@ -730,7 +739,8 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     const pago = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })
     expect(pago.shiftId).toBeNull()
     expect(pago.posRawData).toMatchObject({ ventaDeTurnoCerrado: a.turnoId, cajaDeLaVenta: a.cajaId })
-    expect(await ventasDeCaja(a.cajaId)).toBe(0)
+    // v12 §3 (B3): ya en línea entra a A, como «llegó después»; el barrido no la repite.
+    expect(await llegaronDespues(a.cajaId)).toBe(1)
 
     await correrElBarrido()
 
@@ -804,15 +814,19 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })).overShort)).toBe(0)
   })
 
-  it('🔴 turno T cerrado y A CONTADA por una persona ⇒ aparte y el barrido NO la toca (no se recalcula un corte firmado)', async () => {
+  // v12 §3 (B3): entra a A como «llegó después», debajo del corte firmado, que no cambia.
+  it('🔴 turno T cerrado y A CONTADA por una persona ⇒ debajo del corte de A, que no se recalcula', async () => {
     const n = await negocio()
     const a = await abrirCaja(n, 1000)
     await cerrarAContadaYT(n, a)
+    const antes = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })
     await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
     await correrElBarrido()
-    expect(await ventasDeCaja(a.cajaId)).toBe(0)
+    expect(await ventasDeCaja(a.cajaId)).toBe(1)
+    expect(await llegaronDespues(a.cajaId)).toBe(1)
     const cajaA = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })
     expect(Number(cajaA.actualAmount)).toBe(1000)
+    expect(Number(cajaA.overShort)).toBe(Number(antes.overShort))
   })
 
   // 🔴 Codex r6 (código) #2: el replay lee A ABIERTA y ligada a T; a media subida otro aparato cierra A CONTANDO y T sigue abierto. Sin
@@ -829,7 +843,8 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(pago.shiftId).toBeNull()
     expect(pago.posRawData).toMatchObject({ cajaDeLaVentaCerrada: a.cajaId })
     expect(await ventasDelTurno(a.turnoId)).toBe(0)
-    expect(await ventasDeCaja(a.cajaId)).toBe(0)
+    expect(await llegaronDespues(a.cajaId)).toBe(1) // v12 §3: debajo del corte firmado de A
+    expect(await ventasDeCaja(a.cajaId)).toBe(1)
     expect(await avisos(n.venueId)).toHaveLength(1)
   })
 
@@ -842,7 +857,8 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     const pago = await ventaRapidaDeLaCola(n, a.cajaId)
     expect(pago.shiftId).toBeNull()
     expect(await ventasDelTurno(a.turnoId)).toBe(0)
-    expect(await ventasDeCaja(a.cajaId)).toBe(0)
+    expect(await llegaronDespues(a.cajaId)).toBe(1) // v12 §3: debajo del corte firmado de A
+    expect(await ventasDeCaja(a.cajaId)).toBe(1)
     expect(await avisos(n.venueId)).toHaveLength(1)
   })
 
@@ -857,7 +873,9 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect((await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).shiftId).toBe(a.turnoId)
     expect(await ventasDelTurno(a.turnoId)).toBe(100)
     expect(await ventasDeCaja(a.cajaId)).toBe(1)
-    expect(await avisos(n.venueId)).toHaveLength(0)
+    // v12 §8: entró a A ya cerrada (por el sistema), así que avisa «llegó después de cerrar la caja», sin cambiar nada.
+    expect(await llegaronDespues(a.cajaId)).toBe(1)
+    expect(await avisos(n.venueId)).toHaveLength(1)
   })
 
   // 🔴 Codex r7 (código) #1: A la cerró el sistema con su turno T ya cerrado, y U está abierto. A media subida, un ADMIN borra T desde el
@@ -1002,8 +1020,8 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
   // 🔴 Codex r1 (código) #4: el aviso nunca se descarta, ni siquiera con el agotamiento del reclamo (seis reclamos interrumpidos).
   it('un aviso con los intentos agotados se sigue reclamando: nunca DEAD_LETTER', async () => {
     const { n, a } = await aCerradaYBAbierta()
-    await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
-    const [efecto] = await avisos(n.venueId)
+    const { paymentId } = await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
+    const efecto = await avisoViejoPendiente(n.venueId, paymentId) // v12 §8: los pendientes de antes del deploy
     // El reclamo toma un lote de 25 por `nextAttemptAt`: primero en la fila, para no depender de cuántos efectos dejaron las demás pruebas.
     await prisma.paymentEffect.update({ where: { id: efecto.id }, data: { attempts: 9, nextAttemptAt: new Date(0) } })
 
@@ -1015,7 +1033,8 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
 
   // 🔴 Codex r1 (código) #5: un pago APARTADO que nació antes del efecto durable (la versión anterior lo avisaba directo) y cuya
   // respuesta se perdió: el reintento con la misma llave le crea el aviso que le falta, sin crear otro cobro.
-  it('pago apartado de antes del efecto durable + reintento con la misma llave ⇒ se crea su aviso, una sola vez', async () => {
+  // v12 §8: el reintento ya no crea el aviso viejo; el aviso nuevo sale una sola vez del barrido.
+  it('pago apartado de antes del efecto durable + reintento con la misma llave ⇒ un cobro y un aviso (el nuevo)', async () => {
     const { n, a } = await aCerradaYBAbierta()
     const llave = `cobro-${randomUUID()}`
     const { orderId, paymentId } = await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId, idempotencyKey: llave })
@@ -1030,7 +1049,8 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     }
 
     expect(await prisma.payment.count({ where: { venueId: n.venueId, orderId } })).toBe(1)
-    expect(await avisos(n.venueId)).toEqual([expect.objectContaining({ paymentId, status: 'PENDING' })])
+    expect(await prisma.paymentEffect.count({ where: { venueId: n.venueId, kind: 'AVISO_TURNO_CERRADO' } })).toBe(0)
+    expect(await avisos(n.venueId)).toEqual([{ paymentId }])
   })
 })
 
@@ -1116,7 +1136,10 @@ describe('vc-r7 #2 · el cobro en línea con su caja (/pay y /fast)', () => {
       // El barrido tampoco lo mete en B ni en el corte firmado de A.
       await correrElBarrido()
       expect(await ventasDeCaja(b.cajaId)).toBe(0)
-      expect(await ventasDeCaja(a.cajaId)).toBe(0)
+      // v12 §3: los $80 van debajo del corte firmado de A («llegó después»); su diferencia no cambia.
+      expect(await ventasDeCaja(a.cajaId)).toBe(1)
+      expect(await llegaronDespues(a.cajaId)).toBe(1)
+      expect(await overShortDe(a.cajaId)).toBe(0)
       expect(await esperadoDe(b.cajaId)).toBe(500)
     },
   )

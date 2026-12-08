@@ -20,6 +20,7 @@ import { marcarCobroDeLaPeticion } from '@/services/shared/cajaDelCobro'
 import { abrirTurnoDeCaja } from '@/services/shared/turnoDeCaja'
 import { calculateExpectedAmount, closeSession } from '@/services/mobile/cash-drawer.mobile.service'
 import { randomUUID } from 'crypto'
+import { DEL_CORTE } from '@/services/shared/eventosDelCorte'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn(async () => undefined) }))
@@ -415,7 +416,8 @@ describe('Ronda 6 · regla 2: el efectivo de un Cambio nunca entra a un corte fi
         actualAmount: true,
         overShort: true,
         startingAmount: true,
-        events: { select: { type: true, amount: true, note: true } },
+        // hz:de3ca3e4:D1 (plan v12 §3): el corte es lo suyo; lo que llegó después de firmarlo va debajo, aparte.
+        events: { where: DEL_CORTE, select: { type: true, amount: true, note: true } },
       },
     })
     return {
@@ -460,7 +462,10 @@ describe('Ronda 6 · regla 2: el efectivo de un Cambio nunca entra a un corte fi
 
   it.each([
     ['al llegar la apertura, los $80 caen en ESA caja; nunca en la firmada de antes', false],
-    ['si esa caja ya se firmó cuando pasa el conciliador, los $80 se quedan fuera («Sin caja»): nunca entran a un corte firmado', true],
+    [
+      'si esa caja ya se firmó cuando pasa el conciliador, los $80 quedan debajo de ESE corte («llegó después»): nunca entran a un corte firmado',
+      true,
+    ],
   ])(
     'apertura en camino: la CAJERA abre con $500 y la apertura todavía no llega cuando llega el Cambio de $80 → %s',
     async (_caso, firmadaAntes) => {
@@ -486,6 +491,11 @@ describe('Ronda 6 · regla 2: el efectivo de un Cambio nunca entra a un corte fi
       const job = reconciler(new Date(Date.now() + 10 * 60000))
       await job.runNow()
       await job.runNow()
+      // v12 §3: la caja que mandó el aparato ya estaba firmada ⇒ los $80 van a ESA caja como «llegó después», nunca a su corte.
+      if (firmadaAntes)
+        expect(
+          await prisma.cashDrawerEvent.count({ where: { sessionId: s2, localId: `srv-cash-sale:${pago}`, posteriorAlCierre: true } }),
+        ).toBe(1)
       expect(await corte(s2)).toMatchObject(
         firmadaAntes
           ? { contado: 580, diferencia: 80, esperado: 500, movimientos: [] }
