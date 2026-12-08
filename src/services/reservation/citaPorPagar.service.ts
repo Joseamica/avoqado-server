@@ -6,9 +6,9 @@
  */
 import { randomUUID } from 'crypto'
 import cuid from 'cuid'
-import { Prisma } from '@prisma/client'
+import { Prisma, type ReservationCheckout } from '@prisma/client'
 import logger from '@/config/logger'
-import { ConflictError } from '@/errors/AppError'
+import { ConflictError, NotFoundError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import {
@@ -25,9 +25,13 @@ import { calculateApplicationFeeWithVAT, toStripeAmount } from '@/services/payme
 import { getProvider } from '@/services/payments/provider-registry'
 import type { EcommerceMerchantWithProvider } from '@/services/payments/providers/provider.interface'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
+import { porcentajeDeDevolucion } from '@/services/dashboard/creditPack.public.service'
 import { choqueConApartadoDePago, noEsDeUnaCitaPorPagar } from '@/services/reservation/apartadosDePago'
 import { invalidHold, mintNormalAppointmentHold } from '@/services/reservation/appointmentSlotHold.service'
-import { solicitudAJson, type SolicitudDeCita } from '@/services/reservation/citaPorPagar.tipos'
+import { crearCitaPagada, leerPagoDeLaCita } from '@/services/reservation/citaPagada.service'
+import { bloqueDeJson, solicitudAJson, solicitudDeJson, type SolicitudDeCita } from '@/services/reservation/citaPorPagar.tipos'
+import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { normalizeBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
 import { buildReservationCheckoutReturnUrls } from '@/services/reservation/reservationReturnUrl'
 
@@ -328,4 +332,217 @@ async function assertTramoLibre(
     })
     if (reservations + holds >= cupo) throw ocupado()
   }
+}
+
+// ── La página de la clienta (su liga, `cancelSecret`) mientras la cita no nace ──
+
+/** La cita por pagar de la liga de la clienta, con el negocio que enseña su página. */
+export async function buscarCitaPorPagar(venueSlug: string, cancelSecret: string) {
+  return prisma.reservationCheckout.findFirst({
+    where: { cancelSecret, venue: { slug: venueSlug } },
+    include: { venue: { select: { name: true, slug: true, timezone: true } } },
+  })
+}
+
+export type CitaPorPagarDeLaLiga = NonNullable<Awaited<ReturnType<typeof buscarCitaPorPagar>>>
+
+/**
+ * La respuesta del GET de la liga mientras la cita no nace: las MISMAS llaves y tipos que la de una reserva (la página publicada no
+ * cambia), con lo que la clienta aceptó y quedó congelado (servicios, horario, profesionista, extras y anticipo). Esperando el pago:
+ * PENDING/PENDING, `cancellation.allowed` siempre (abandonar una liga sin pagar no depende de la política de cancelación) y SIN
+ * `reschedule` (la página sólo esconde «Cambiar horario» si falta). Vencida o cancelada: CANCELLED/EXPIRED.
+ */
+export async function fichaPendiente(
+  c: ReservationCheckout,
+  venue: { name: string; slug: string; timezone: string },
+): Promise<Record<string, unknown>> {
+  const { data, contexto } = solicitudDeJson(c.solicitud)
+  const bloque = bloqueDeJson(c.bloqueAceptado)
+  const espera = c.status === 'ESPERANDO_PAGO'
+  const status = espera ? 'PENDING' : 'CANCELLED'
+  const { productIds, leadProductId } = normalizeBookedProductIds({ productId: data.productId, productIds: data.productIds })
+  const [productos, profesionista, settings] = await Promise.all([
+    prisma.product.findMany({
+      where: { id: { in: productIds }, venueId: c.venueId },
+      select: { id: true, name: true, price: true, duration: true },
+      take: productIds.length,
+    }),
+    bloque.assignedStaffId
+      ? prisma.staff.findUnique({ where: { id: bloque.assignedStaffId }, select: { firstName: true, lastName: true } })
+      : null,
+    getReservationSettings(c.venueId),
+  ])
+  const porId = new Map(productos.map(p => [p.id, p] as const))
+  const principal = leadProductId ? porId.get(leadProductId) : undefined
+  // La misma cuenta y etiqueta que la vista previa de la reserva (`computeCancellationPreview`); sin canjes, no devuelve nada.
+  const { percent, tardia } = porcentajeDeDevolucion(settings.cancellation, data.startsAt, new Date())
+  const modo = settings.cancellation.creditRefundMode
+  return {
+    confirmationCode: c.confirmationCode,
+    status,
+    startsAt: data.startsAt,
+    endsAt: new Date(bloque.finalEndsAt),
+    duration: bloque.duration,
+    partySize: data.partySize ?? 1,
+    guestName: data.guestName ?? null,
+    venue: { name: venue.name, slug: venue.slug, timezone: venue.timezone },
+    product: principal ? { id: principal.id, name: principal.name, price: principal.price } : null,
+    services: productIds
+      .map(id => porId.get(id))
+      .filter((p): p is NonNullable<typeof p> => Boolean(p))
+      .map(p => ({ id: p.id, name: p.name, price: Number(p.price), duration: p.duration ?? null })),
+    assignedStaff: profesionista ? { firstName: profesionista.firstName, lastName: profesionista.lastName } : null,
+    table: null,
+    specialRequests: data.specialRequests ?? null,
+    depositAmount: c.depositAmount,
+    depositStatus: espera ? 'PENDING' : 'EXPIRED',
+    refundStatus: null,
+    aPagarEnLaCita: enLaCitaAceptado(contexto.cobroAceptado, status),
+    cancellation: {
+      allowed: espera,
+      reason: espera ? null : 'NOT_CANCELLABLE_STATUS',
+      allowCustomerCancel: settings.cancellation.allowCustomerCancel,
+      minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
+      creditsUsed: 0,
+      creditsRefundable: 0,
+      refundPercent: percent,
+      policyLabel: modo === 'TIME_BASED' ? (tardia ? 'TIME_BASED:late' : 'TIME_BASED:free') : modo,
+    },
+    modifiers: bloque.extras.map(e => ({
+      id: e.modifierId,
+      productId: e.productId,
+      name: e.name,
+      quantity: e.quantity,
+      price: Number(e.price),
+    })),
+  }
+}
+
+/** A9: el GET de la liga consulta Stripe a lo más cada 3 s (CAS sobre la marca de la última consulta). */
+export async function tocaConsultarStripe(c: { id: string; venueId: string }): Promise<boolean> {
+  const ahora = new Date()
+  const { count } = await prisma.reservationCheckout.updateMany({
+    where: {
+      id: c.id,
+      venueId: c.venueId,
+      status: 'ESPERANDO_PAGO',
+      OR: [{ lastStripeCheckAt: null }, { lastStripeCheckAt: { lte: new Date(ahora.getTime() - 3_000) } }],
+    },
+    data: { lastStripeCheckAt: ahora },
+  })
+  return count === 1
+}
+
+/**
+ * A1: cierra la cita por pagar que sigue esperando el pago, con la MISMA condición con que se eligió (sin liga → `checkoutSessionId:
+ * null`; por Stripe → esa liga), y sólo si ganó la transición borra su apartado, en la misma transacción. Candados: la agenda del
+ * negocio primero, luego las filas (el orden de las demás escrituras de la cita por pagar).
+ */
+async function cerrarCitaPorPagar(
+  checkoutId: string,
+  estado: 'VENCIDA' | 'CANCELADA',
+  condicion?: { checkoutSessionId: string | null },
+): Promise<boolean> {
+  const fila = await prisma.reservationCheckout.findUnique({ where: { id: checkoutId }, select: { venueId: true, holdId: true } })
+  if (!fila) return false
+  return withSerializableRetry(
+    async tx => {
+      await lockAppointmentVenue(tx, fila.venueId)
+      const { count } = await tx.reservationCheckout.updateMany({
+        where: { id: checkoutId, venueId: fila.venueId, status: 'ESPERANDO_PAGO', ...condicion },
+        data: { status: estado },
+      })
+      if (count === 0) return false
+      if (fila.holdId) await tx.slotHold.deleteMany({ where: { id: fila.holdId, venueId: fila.venueId } })
+      return true
+    },
+    { etiqueta: 'cerrarCitaPorPagar' },
+  )
+}
+
+/** La liga venció: ESPERANDO_PAGO → VENCIDA y se suelta su apartado. El barrido pasa la condición con que la eligió (A1). */
+export async function vencerCitaPorPagar(checkoutId: string, condicion?: { checkoutSessionId: string | null }): Promise<boolean> {
+  return cerrarCitaPorPagar(checkoutId, 'VENCIDA', condicion)
+}
+
+export type DesenlaceDeCancelar =
+  | { estado: 'CANCELADA' }
+  | { estado: 'PAGADA'; reservationId: string; creadaAqui: boolean }
+  | { estado: 'SIGUE_ABIERTA' }
+
+/** Lo que quedó cuando otro camino ya la resolvió (el aviso, el barrido u otra cancelación). */
+const segunLaFila = (f: { status: string; reservationId: string }): DesenlaceDeCancelar =>
+  f.status === 'CREADA'
+    ? { estado: 'PAGADA', reservationId: f.reservationId, creadaAqui: false }
+    : f.status === 'ESPERANDO_PAGO'
+      ? { estado: 'SIGUE_ABIERTA' }
+      : { estado: 'CANCELADA' }
+
+const PLAZO_DE_STRIPE_MS = 10_000
+
+/** Vence la liga en Stripe. `false` si falló o no se sabe cómo terminó: entonces se decide leyendo Stripe. */
+async function vencerLaLiga(fila: { id: string; venueId: string; ecommerceMerchantId: string }, sesion: string): Promise<boolean> {
+  let reloj: NodeJS.Timeout | undefined
+  try {
+    const merchant = await prisma.ecommerceMerchant.findFirst({
+      where: { id: fila.ecommerceMerchantId, venueId: fila.venueId },
+      include: { provider: true },
+    })
+    if (!merchant) throw new NotFoundError('El comercio de la cita por pagar no existe')
+    await Promise.race([
+      getProvider(merchant).expireAuthorizationCheckout(merchant, sesion),
+      new Promise((_, rechazar) => {
+        reloj = setTimeout(() => rechazar(new Error('Stripe no contestó a tiempo')), PLAZO_DE_STRIPE_MS)
+      }),
+    ])
+    return true
+  } catch (error) {
+    logger.warn('[CITA POR PAGAR] No se pudo vencer la liga; se lee Stripe', {
+      venueId: fila.venueId,
+      checkoutId: fila.id,
+      err: (error as Error)?.message,
+    })
+    return false
+  } finally {
+    clearTimeout(reloj)
+  }
+}
+
+/**
+ * La clienta cancela desde su liga a medio pago (siempre se puede: todavía no hay cita). Se vence la liga en Stripe y la cita por
+ * pagar queda CANCELADA, con su apartado borrado. Si vencerla falla o no se sabe, se lee Stripe: vencida → CANCELADA; abierta o sin
+ * respuesta → SIGUE_ABIERTA (la página reintenta); ya pagada → se crea la cita SIN confirmación y quien llama sigue con la
+ * cancelación de siempre. `creadaAqui`: sólo el llamado que la creó decide el aviso (A10).
+ */
+export async function cancelarCitaPorPagar(checkoutId: string): Promise<DesenlaceDeCancelar> {
+  const leer = async () => {
+    const f = await prisma.reservationCheckout.findUnique({
+      where: { id: checkoutId },
+      select: { id: true, venueId: true, status: true, reservationId: true, checkoutSessionId: true, ecommerceMerchantId: true },
+    })
+    if (!f) throw new NotFoundError('La cita por pagar no existe')
+    return f
+  }
+  const fila = await leer()
+  if (fila.status !== 'ESPERANDO_PAGO') return segunLaFila(fila)
+  const sesion = fila.checkoutSessionId
+  if (sesion && !(await vencerLaLiga(fila, sesion))) {
+    const lectura = await leerPagoDeLaCita(checkoutId)
+    if (lectura === 'ABIERTA' || lectura === 'SIN_RESPUESTA') return { estado: 'SIGUE_ABIERTA' }
+    if (lectura !== 'VENCIDA') {
+      const { desenlace, reservationId } = await crearCitaPagada(checkoutId, lectura, { sinConfirmacion: true })
+      return desenlace === 'CREADA' ? { estado: 'PAGADA', reservationId, creadaAqui: true } : segunLaFila(await leer())
+    }
+  }
+  // Con la condición con que se leyó: sin liga, sólo si sigue sin liga; con liga, sólo esa liga (A1).
+  if (!(await cerrarCitaPorPagar(checkoutId, 'CANCELADA', { checkoutSessionId: sesion }))) return segunLaFila(await leer())
+  logger.info('🚫 [CITA POR PAGAR] La clienta canceló a medio pago', { venueId: fila.venueId, checkoutId })
+  void logAction({
+    venueId: fila.venueId,
+    action: 'RESERVATION_CHECKOUT_CANCELLED',
+    entity: 'ReservationCheckout',
+    entityId: checkoutId,
+    data: { reservationId: fila.reservationId, checkoutSessionId: sesion, cancelledBy: 'CUSTOMER' },
+  })
+  return { estado: 'CANCELADA' }
 }

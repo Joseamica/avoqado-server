@@ -1263,6 +1263,8 @@ describe('reservation availability controller boundaries', () => {
     const res = responseMock()
     res.end = jest.fn()
     const next = jest.fn()
+    // Se decide bajo el candado del apartado, en una transacción (Task 6).
+    prismaMock.$transaction.mockImplementation(async (callback: any) => callback(prismaMock))
 
     await publicController.cancelHold({ params: { venueSlug: 'venue', holdId: 'hold-1' } } as any, res, next)
 
