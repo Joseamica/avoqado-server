@@ -34,7 +34,7 @@ import { vencerCitaPorPagar } from '@/services/reservation/citaPorPagar.service'
 import { solicitudAJson } from '@/services/reservation/citaPorPagar.tipos'
 
 const NEGOCIO = 'negocio-d7'
-const SECRETO = '0b7c1a52-4e7a-4c43-9d8e-2b1f6c0e9a11'
+const SECRETO = '00000000-0000-4000-8000-0000000000d7'
 const RESERVA = 'cl000000000000000000000d7'
 const CITA = 'cita-por-pagar-d7'
 const APARTADO = 'apartado-d7'
