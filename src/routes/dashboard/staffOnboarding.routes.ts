@@ -12,16 +12,16 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
 import * as staffOnboardingService from '../../services/dashboard/staffOnboarding.service'
-import prisma from '../../utils/prismaClient'
+import { resolveUserRoleForVenue } from '../../middlewares/checkPermission.middleware'
 import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
 
 const router = Router({ mergeParams: true })
 
 /**
- * Middleware: verifies the authenticated staff has access to the target venue.
- * SUPERADMIN bypasses the check.
+ * Middleware: verifies the authenticated staff has access to the target venue (own assignment or organization
+ * owner). SUPERADMIN bypasses the check.
  */
-async function requireVenueAccess(req: Request, res: Response, next: NextFunction) {
+export async function requireVenueAccess(req: Request, res: Response, next: NextFunction) {
   try {
     const authContext = (req as any).authContext
     const { userId, role } = authContext ?? {}
@@ -37,13 +37,10 @@ async function requireVenueAccess(req: Request, res: Response, next: NextFunctio
     // SUPERADMIN sólo si LO ES en la base (Codex ronda 3).
     if (await esSuperadminDeLaSesion({ userId, role })) return next()
 
-    const assignment = await prisma.staffVenue.findUnique({
-      where: { staffId_venueId: { staffId: userId, venueId } },
-      select: { id: true, active: true, staff: { select: { active: true } } },
-    })
-
-    // La asignación y la persona deben SEGUIR activas.
-    if (!assignment?.active || !assignment.staff?.active) {
+    // La MISMA regla que `checkPermission`: ficha activa en la sucursal o dueño de la organización, y la persona
+    // activa. Con sólo la ficha, el dueño recibía 403 y su «No mostrar de nuevo» nunca se guardaba.
+    const { role: rolEnLaSucursal } = await resolveUserRoleForVenue({ userId, targetVenueId: venueId, req })
+    if (!rolEnLaSucursal) {
       return res.status(403).json({ success: false, error: 'forbidden', message: 'Sin acceso a este venue' })
     }
 
