@@ -102,6 +102,17 @@ const orden = (cambios: Record<string, unknown> = {}) => ({
   ...cambios,
 })
 
+/** $0.01 de impuesto y de comisión sobre $1,000: la tasa equivalente (0.00001) se guarda como 0 (Codex D3 r1 #3). */
+const conImporteSinTasa = () =>
+  orden({
+    subtotal: new Decimal('1000'),
+    taxRate: new Decimal('0'),
+    taxAmount: new Decimal('0.01'),
+    commissionRate: new Decimal('0'),
+    commission: new Decimal('0.01'),
+    total: new Decimal('1000.02'),
+  })
+
 let service: typeof import('@/services/dashboard/purchaseOrder.service')
 
 beforeAll(async () => {
@@ -164,6 +175,14 @@ describe('PDF de la orden de compra', () => {
     expect(t).toContain('Fecha: 7/12/2026')
     expect(t).toContain('Entrega esperada: 10/12/2026')
   })
+
+  it('🔴 un importe con la tasa guardada en 0 no dice «IVA (0%): $0.01»: la etiqueta va sin porcentaje', async () => {
+    const t = await textos(conImporteSinTasa())
+
+    expect(t).toContain('IVA:')
+    expect(t).toContain('Comisión:')
+    expect(t.filter(x => x.includes('(0%)'))).toEqual([])
+  })
 })
 
 describe('correo de la orden de compra al proveedor', () => {
@@ -210,5 +229,23 @@ describe('correo de la orden de compra al proveedor', () => {
     expect((await enviar(orden())).html).toContain('Impuesto estimado (16%)')
     mockSend.mockClear()
     expect((await enviar(orden({ taxRate: new Decimal('0.035') }))).text).toContain('Impuesto estimado (3.5%)')
+  })
+
+  it('🔴 un importe con la tasa guardada en 0 va sin porcentaje: «Impuesto estimado: $0.01» y «Comision: $0.01»', async () => {
+    const { html, text } = await enviar(conImporteSinTasa())
+
+    expect(text).toContain('Impuesto estimado: $0.01')
+    expect(text).toContain('Comision: $0.01')
+    expect(html).toContain('>Impuesto estimado</td>')
+    expect(html).toContain('>Comisi&oacute;n</td>')
+    expect(`${html}${text}`).not.toContain('(0%)')
+  })
+
+  it('el IVA apagado de verdad (tasa 0 e importe 0) sigue diciendo «(0%)»', async () => {
+    const { text } = await enviar(
+      orden({ taxRate: new Decimal('0'), taxAmount: new Decimal('0'), commission: new Decimal('0'), total: new Decimal('100') }),
+    )
+
+    expect(text).toContain('Impuesto estimado (0%): $0.00')
   })
 })

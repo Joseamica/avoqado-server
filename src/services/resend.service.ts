@@ -1573,6 +1573,15 @@ Email automático de Avoqado Platform
 /** Una tasa guardada como fracción (0.16, 0.035) en porcentaje, sin decimales de más: «16», «3.5». La usan el correo y el PDF. */
 export const tasaEnPorcentaje = (tasa: number) => String(Number((tasa * 100).toFixed(2)))
 
+/**
+ * «IVA (16%)», o «IVA» a secas si la tasa guardada dice 0 % pero sí hay importe: un impuesto fijo chico o una compra
+ * preparada desde un CFDI guardan la tasa en 0 y el importe aparte, y «IVA (0%): $0.01» se contradice (Codex D3 r1 #3).
+ */
+export const conTasa = (nombre: string, tasa: number, importe: number) => {
+  const porcentaje = tasaEnPorcentaje(tasa)
+  return porcentaje === '0' && importe > 0 ? nombre : `${nombre} (${porcentaje}%)`
+}
+
 interface PurchaseOrderEmailData {
   orderNumber: string
   orderDate: string
@@ -1669,7 +1678,8 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
       .map(item => `${item.quantity} ${item.unit} - ${item.name} @ $${item.unitPrice} = $${item.total}`)
       .join('\n')
 
-    const taxPercent = tasaEnPorcentaje(data.taxRate)
+    const impuesto = (nombre: string) => conTasa(nombre, data.taxRate, Number(data.taxAmount))
+    const comision = (nombre: string, c: { rate: number; amount: string }) => conTasa(nombre, c.rate, Number(c.amount))
     const th = (texto: string, align: 'left' | 'right') =>
       `<th style="padding: 10px 16px; text-align: ${align}; font-size: 12px; font-weight: 600; color: #666; text-transform: uppercase; border-bottom: 2px solid #e5e7eb;">${texto}</th>`
     const totalRow = (etiqueta: string, valor: string, fuerte = false) => `
@@ -1721,8 +1731,8 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
     ${h2('Totales')}
     <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
       ${totalRow('Subtotal', `$${data.subtotal}`)}
-      ${totalRow(`Impuesto estimado (${taxPercent}%)`, `$${data.taxAmount}`)}
-      ${data.commission ? totalRow(`Comisi&oacute;n (${tasaEnPorcentaje(data.commission.rate)}%)`, `$${data.commission.amount}`) : ''}
+      ${totalRow(impuesto('Impuesto estimado'), `$${data.taxAmount}`)}
+      ${data.commission ? totalRow(comision('Comisi&oacute;n', data.commission), `$${data.commission.amount}`) : ''}
       ${totalRow('Total', `$${data.total}`, true)}
     </table>
 ${
@@ -1770,8 +1780,8 @@ PRODUCTOS ORDENADOS
 ${itemRowsText}
 
 Subtotal: $${data.subtotal}
-Impuesto estimado (${taxPercent}%): $${data.taxAmount}
-${data.commission ? `Comision (${tasaEnPorcentaje(data.commission.rate)}%): $${data.commission.amount}\n` : ''}TOTAL: $${data.total}
+${impuesto('Impuesto estimado')}: $${data.taxAmount}
+${data.commission ? `${comision('Comision', data.commission)}: $${data.commission.amount}\n` : ''}TOTAL: $${data.total}
 ${data.notes ? `\nNOTAS\n${data.notes}\n` : ''}
 ---
 Comunicate con ${data.venueName} para obtener mas informacion sobre sus practicas de privacidad.
