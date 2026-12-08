@@ -18,6 +18,7 @@
  */
 import { NotificationPriority, NotificationType } from '@prisma/client'
 import logger from '@/config/logger'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { BadRequestError } from '@/errors/AppError'
 import { getProvider } from '@/services/payments/provider-registry'
 import { CATEGORIA_COBRO_EN_CANCELADA } from '@/services/payments/cobroDelDeposito'
@@ -96,6 +97,8 @@ export async function devolverDepositoPedido(reservationId: string, venueId: str
   const intento = n + 1
 
   const desenlace = await intentar(r, intento)
+  // hz:fa9494ad:D7: la hora de lo que contestó Stripe, no la del inicio del intento (ésa es `refundRequestedAt`).
+  const contestada = new Date()
   const estado = desenlace.estado
   const motivo = desenlace.estado === 'SUCCEEDED' ? null : desenlace.motivo
 
@@ -108,13 +111,13 @@ export async function devolverDepositoPedido(reservationId: string, venueId: str
         refundStatus: estado,
         refundFailedReason: motivo,
         ...(desenlace.ref ? { refundProcessorRef: desenlace.ref } : {}),
-        ...(estado === 'SUCCEEDED' ? { depositStatus: 'REFUNDED', depositRefundedAt: ahora } : {}),
+        ...(estado === 'SUCCEEDED' ? { depositStatus: 'REFUNDED', depositRefundedAt: contestada } : {}),
       },
     })
     if (fila.count === 1 && estado === 'SUCCEEDED') {
       await tx.moneyAnomaly.updateMany({
         where: { reservationId: r.id, category: { in: [CATEGORIA_COBRO_EN_CANCELADA, CATEGORIA_DEVOLUCION_TARDA] }, resolvedAt: null },
-        data: { resolvedAt: ahora, resolvedBy: 'SYSTEM', resolution: 'Depósito devuelto solo' },
+        data: { resolvedAt: contestada, resolvedBy: 'SYSTEM', resolution: 'Depósito devuelto solo' },
       })
     }
     // Codex r11 #8: un rechazo definitivo cierra el «está tardando» (ya no se sigue intentando) con lo que pasó; la ficha y el dueño
@@ -122,7 +125,7 @@ export async function devolverDepositoPedido(reservationId: string, venueId: str
     if (fila.count === 1 && estado === 'FAILED') {
       await tx.moneyAnomaly.updateMany({
         where: { reservationId: r.id, category: CATEGORIA_DEVOLUCION_TARDA, resolvedAt: null },
-        data: { resolvedAt: ahora, resolvedBy: 'SYSTEM', resolution: `No se pudo devolver: ${motivo}` },
+        data: { resolvedAt: contestada, resolvedBy: 'SYSTEM', resolution: `No se pudo devolver: ${motivo}` },
       })
     }
     return fila
@@ -130,6 +133,22 @@ export async function devolverDepositoPedido(reservationId: string, venueId: str
   if (escrito.count !== 1) {
     logger.warn(`⚠️ [RESERVATION DEPOSIT] ${r.confirmationCode}: la fila cambió durante el intento ${intento}; no se escribe encima`)
     return
+  }
+  // hz:fa9494ad:D7: la devolución automática queda en la bitácora del negocio (la hace el sistema: sin persona).
+  if (estado === 'SUCCEEDED' || estado === 'FAILED') {
+    void logAction({
+      venueId: r.venueId,
+      action: estado === 'SUCCEEDED' ? 'RESERVATION_DEPOSIT_REFUNDED' : 'RESERVATION_DEPOSIT_REFUND_FAILED',
+      entity: 'Reservation',
+      entityId: r.id,
+      data: {
+        confirmationCode: r.confirmationCode,
+        refundProcessorRef: desenlace.ref ?? r.refundProcessorRef,
+        intento,
+        ...(motivo ? { motivo } : {}),
+        source: 'SYSTEM',
+      },
+    })
   }
   if (estado === 'SUCCEEDED') {
     logger.info(`💰 [RESERVATION DEPOSIT] Depósito devuelto de ${r.confirmationCode}`)
