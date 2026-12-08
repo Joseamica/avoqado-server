@@ -50,7 +50,8 @@ const apartar = apartarUsoDeMesaEnTx as jest.Mock
 const tomarDescuento = tomarDescuentoEnTx as jest.Mock
 const regalarCuenta = compWholeOrderInTransaction as jest.Mock
 const bloquearCuenta = bloquearCuentaParaEditar as jest.Mock
-const cancelada = () => Object.assign(new Error('Esta cuenta está cancelada, abre una nueva'), { statusCode: 400 })
+const cancelada = () =>
+  Object.assign(new Error('Esta cuenta está cancelada, abre una nueva'), { statusCode: 400, code: 'ORDER_CANCELLED_NO_EDIT' })
 
 const catalogo = (extra: Record<string, unknown> = {}) => ({
   id: 'desc-1',
@@ -421,13 +422,24 @@ describe('🔴 D13-B · Codex de publicación r8 #1: el reenvío de la cola de u
     expect(apartar).not.toHaveBeenCalled()
   })
 
-  it('🔴 Codex r10 #1: la cuenta se canceló después; el reenvío con constancia sale «ya está» ANTES del candado de cancelada', async () => {
+  it('🔴 Codex r10 #1 / r11 #2: la cuenta se canceló después; el reenvío con constancia sale «ya está», no «cuenta cancelada»', async () => {
     const { tx, constancias } = cuenta(catalogo())
     constancias.set(`v1|pos-mesas|${ENDPOINT}|o1`, { expiresAt: new Date(Date.now() + 60_000) })
     bloquearCuenta.mockRejectedValue(cancelada())
     try {
       await expect(aplicar(tx, cola)).rejects.toMatchObject({ code: DESCUENTO_YA_APLICADO })
-      expect(bloquearCuenta).not.toHaveBeenCalled()
+      expect(apartar).not.toHaveBeenCalled()
+    } finally {
+      bloquearCuenta.mockResolvedValue(true)
+    }
+  })
+
+  it('en LÍNEA, cuenta cancelada con constancia: el rechazo de siempre (sólo la cola contesta «ya está»)', async () => {
+    const { tx, constancias } = cuenta(catalogo())
+    constancias.set(`v1|pos-mesas|${ENDPOINT}|o1`, { expiresAt: new Date(Date.now() + 60_000) })
+    bloquearCuenta.mockRejectedValue(cancelada())
+    try {
+      await expect(aplicar(tx, {})).rejects.toThrow('Esta cuenta está cancelada, abre una nueva')
     } finally {
       bloquearCuenta.mockResolvedValue(true)
     }

@@ -877,12 +877,17 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
       expect(despues.elegibles).not.toContain(unaPorCliente)
       expect(despues.asignados).not.toContain(unaPorCliente)
       expect(despues.miCuenta).not.toContain('Cortesía de cumpleaños')
-      // Codex r10 #4: «Fusionar cuentas» deja el origen CANCELLED; la constancia viaja con los platillos y el uso sigue contando.
+      // Codex r10 #4 / r11 #1: «Fusionar cuentas» deja el origen CANCELLED; la constancia se queda en él (es de SU clienta) y el uso
+      // sigue contando. El destino no hereda la constancia: su primer toque de esa cortesía, sin red, sí regala (no sale «ya está»).
       const destino = await newOrder()
       await mergeOrders(venueId, destino.id, o.id, staffId)
-      expect(await constancias(o.id, unaPorCliente)).toBe(0)
-      expect(await constancias(destino.id, unaPorCliente)).toBe(1)
+      expect(await constancias(o.id, unaPorCliente)).toBe(1)
+      expect(await constancias(destino.id, unaPorCliente)).toBe(0)
       expect(await nombres()).toEqual(despues)
+      expect((await replay(o.id, randomUUID(), unaPorCliente))[0]).toMatchObject({ status: 'ACKED' })
+      expect((await replay(destino.id, randomUUID(), unaPorCliente))[0]).toMatchObject({ status: 'ACKED' })
+      expect((await renglones(destino.id)).every(r => r.isCortesia)).toBe(true)
+      expect(await constancias(destino.id, unaPorCliente)).toBe(1)
       // Codex r10 #5: el DUEÑO la cambia a % sin quitar «una por cliente»: «Mi cuenta» y la caja siguen diciendo lo mismo (ya usada).
       await prisma.discount.update({ where: { id: unaPorCliente }, data: { type: 'PERCENTAGE', value: 10 } })
       const trasEditar = await nombres()

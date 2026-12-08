@@ -234,7 +234,8 @@ export async function getEligibleDiscounts(
     // hz:b0c28cec:D17 v2 (Codex r4 #2): sin sus cuentas anuladas o borradas (anular sin cobrar no gasta), la misma regla que ya usa
     // `getCustomerDiscounts` para el descuento asignado. Codex r5 #3: cuenta CUENTAS, no filas (etiqueta + cupón del mismo descuento en
     // la misma cuenta = 1 uso), también como `getCustomerDiscounts`. D13-B (Codex de publicación r8 #3): la cortesía sin tope de Mesas
-    // no deja fila; su constancia (`llaveDelDescuentoDeMesa`) cuenta igual, una vez por cuenta.
+    // no deja fila; su constancia (`llaveDelDescuentoDeMesa`) cuenta igual, una vez por cuenta. Codex r11 #1/#4: la constancia se queda en
+    // el origen de «Fusionar cuentas» (cancelada con `mergedIntoOrderId`), que sigue contando: el uso es de la clienta de ESA cuenta.
     if (discount.maxUsesPerCustomer !== null && customerId) {
       const [usos] = await db.$queryRaw<Array<{ n: number }>>`
         SELECT count(DISTINCT o.id)::int AS n FROM (
@@ -248,7 +249,7 @@ export async function getEligibleDiscounts(
           JOIN "Order" o ON o.id = ir."idempotencyKey"
           WHERE ir."organizationId" = ${venueId} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
             AND ir.endpoint = ${endpointDeLaCortesiaDeMesa(discount.id)} AND o."customerId" = ${customerId}
-            AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+            AND (o.status::text NOT IN ('CANCELLED', 'DELETED') OR o."mergedIntoOrderId" IS NOT NULL)
         ) o`
       const customerUses = usos?.n ?? 0
       if (customerUses >= discount.maxUsesPerCustomer) {
@@ -371,7 +372,8 @@ export async function getCustomerDiscounts(
         )
         OFFSET 0
       ) x
-      WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+      WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId}
+        AND (o.status::text NOT IN ('CANCELLED', 'DELETED') OR o."mergedIntoOrderId" IS NOT NULL)
       GROUP BY x."discountId"`
     for (const f of filas) usos.set(f.discountId, f.ventas)
   }

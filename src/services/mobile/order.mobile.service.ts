@@ -104,7 +104,6 @@ import {
   DESCUENTO_YA_APLICADO,
   envioYaHechoEnTx,
   firmaDelManual,
-  moverCortesiasDeMesaEnTx,
   type DescuentoManualDeMesa,
 } from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
@@ -3703,14 +3702,22 @@ export async function applyOrderDiscountInTransaction(
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
 
-  // D13-B (Codex de publicación r8 #1, r10 #1): en la COLA, la cortesía sin tope que ya regaló esta cuenta es «ya está» ANTES del
-  // candado, también si después cancelaron la cuenta o borraron el descuento. Sólo contesta «sí»: el «no» se vuelve a preguntar con
-  // el candado tomado, más abajo (el POST en línea puede estar terminando en ese instante).
-  if (opciones.enLaCola && typeof discountId === 'string' && (await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId)))
-    throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
+  // D13-B (Codex de publicación r8 #1, r10 #1, r11 #2): en la COLA, si la cuenta ya está cancelada o el descuento ya no existe, la
+  // constancia de la cortesía sin tope que ya regaló esta cuenta contesta «ya está» (el POST entró y se perdió la respuesta), no un
+  // rechazo. Se pregunta DESPUÉS de esperar el candado: lo que el POST en línea confirmó mientras tanto ya se ve.
+  const yaDadaEnLaCola = async () =>
+    opciones.enLaCola && typeof discountId === 'string' && (await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId))
   // 🔴 Candado de la orden (Plan3b) ANTES de leer: estado, subtotal, descuentos ya aplicados y la regla del catálogo
   // se leen bajo él, y la fila del descuento y los totales se escriben en la MISMA transacción.
-  if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Order not found')
+  let existe: boolean
+  try {
+    existe = await bloquearCuentaParaEditar(tx, { venueId, orderId })
+  } catch (error) {
+    if ((error as { code?: string })?.code === 'ORDER_CANCELLED_NO_EDIT' && (await yaDadaEnLaCola()))
+      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
+    throw error
+  }
+  if (!existe) throw new NotFoundError('Order not found')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   const order = await tx.order.findFirst({
@@ -3854,7 +3861,10 @@ export async function applyOrderDiscountInTransaction(
   // descontar hasta un monto) salen de la misma versión aunque el DUEÑO la guarde en ese instante.
   await tomarDescuentoEnTx(tx, venueId, discountId)
   const discount = await tx.discount.findFirst({ where: { id: discountId, venueId } })
-  if (!discount) throw new NotFoundError('Descuento no encontrado')
+  if (!discount) {
+    if (await yaDadaEnLaCola()) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
+    throw new NotFoundError('Descuento no encontrado')
+  }
   // «Ya está»: lo que ya rebaja esta cuenta no se vuelve a escribir (D3). Sin límite de tiempo (corre en el camino que sí escribe).
   const rechazarSiYaAplicado = async (id: string) => {
     // D13-B (Codex de publicación r8 #1): la cortesía sin tope no deja fila; en la COLA su constancia es el «ya está» (el POST entró y se
@@ -5010,9 +5020,6 @@ export async function mergeOrdersInTransaction(
       data: { rondaTardiaDeId: freshSource.rondaTardiaDeId, rondaTardiaAparato: freshSource.rondaTardiaAparato },
     })
   }
-
-  // D13-B (Codex r10 #4): la constancia de una cortesía sin tope sigue a sus platillos regalados, para los topes «por cliente».
-  await moverCortesiasDeMesaEnTx(tx, venueId, source.id, target.id)
 
   const removedSource = await tx.order.update({
     where: { id: source.id },

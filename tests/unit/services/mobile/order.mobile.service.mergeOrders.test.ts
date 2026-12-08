@@ -149,7 +149,6 @@ describe('mergeOrders frees the source table even when the source order came fro
     prismaMock.orderServiceCharge.deleteMany.mockResolvedValue({ count: 0 })
     prismaMock.orderItem.findMany.mockResolvedValue([{ id: 'item-1', orderPromotionId: null, total: new Decimal(100) }])
     prismaMock.orderDiscount.findMany.mockResolvedValue([])
-    prismaMock.idempotencyRequest.findMany.mockResolvedValue([]) // D13-B: sin constancias de cortesía en el origen
     prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
     prismaMock.order.update.mockResolvedValue({
       tableId: SOURCE_TABLE_ID,

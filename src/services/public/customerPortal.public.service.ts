@@ -755,7 +755,8 @@ function cteDeDescuentos(venueId: string, customerId: string, ahora: Date): Pris
           )
         OFFSET 0
       ) x
-      WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+      WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId}
+        AND (o.status::text NOT IN ('CANCELLED', 'DELETED') OR o."mergedIntoOrderId" IS NOT NULL)
       GROUP BY x."discountId"
     ),
     candidatos AS (
