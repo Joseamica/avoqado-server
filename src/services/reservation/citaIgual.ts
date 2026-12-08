@@ -46,6 +46,7 @@ export async function buscarCitaIgual(
   // y un filtro por texto lo dejaba fuera; y un tope antes de comparar podía esconder la cita que sí coincide. Las citas activas de
   // una sucursal en UN minuto son pocas (su cupo), y se leen por páginas con el índice de sucursal, hora y estado.
   let cursor: string | undefined
+  let porTelefono: CitaQueYaExiste | null = null
   for (;;) {
     const candidatas = await tx.reservation.findMany({
       where: {
@@ -70,10 +71,10 @@ export async function buscarCitaIgual(
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     })
     for (const c of candidatas) {
-      const mismaPersona =
-        (!!pedido.customerId && c.customerId === pedido.customerId) ||
-        telefonos.some(t => phonesMatch(t, c.guestPhone) || phonesMatch(t, c.customer?.phone))
-      if (!mismaPersona) continue
+      const mismaFicha = !!pedido.customerId && c.customerId === pedido.customerId
+      if (!mismaFicha && (porTelefono || !telefonos.some(t => phonesMatch(t, c.guestPhone) || phonesMatch(t, c.customer?.phone)))) {
+        continue
+      }
       let servicios: string[]
       try {
         servicios = reservationBookedProductIds(c)
@@ -81,15 +82,27 @@ export async function buscarCitaIgual(
         continue
       }
       if (!mismosServicios(servicios, pedido.productIds)) continue
-      const nombreDelCliente = [c.customer?.firstName, c.customer?.lastName].filter(Boolean).join(' ').trim()
-      return {
-        id: c.id,
-        confirmationCode: c.confirmationCode,
-        startsAt: c.startsAt.toISOString(),
-        nombre: nombreDelCliente || c.guestName || null,
-      }
+      // Codex r5 #1: la de la MISMA ficha gana a la de otra persona que comparte el teléfono.
+      if (mismaFicha) return comoCitaQueYaExiste(c)
+      porTelefono = comoCitaQueYaExiste(c)
     }
-    if (candidatas.length < PAGINA) return null
+    if (candidatas.length < PAGINA) return porTelefono
     cursor = candidatas[candidatas.length - 1].id
+  }
+}
+
+function comoCitaQueYaExiste(c: {
+  id: string
+  confirmationCode: string
+  startsAt: Date
+  guestName: string | null
+  customer: { firstName: string | null; lastName: string | null } | null
+}): CitaQueYaExiste {
+  const nombreDelCliente = [c.customer?.firstName, c.customer?.lastName].filter(Boolean).join(' ').trim()
+  return {
+    id: c.id,
+    confirmationCode: c.confirmationCode,
+    startsAt: c.startsAt.toISOString(),
+    nombre: nombreDelCliente || c.guestName || null,
   }
 }

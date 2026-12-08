@@ -203,6 +203,23 @@ describe('D9 · Puede que esta cita ya exista', () => {
     }
   })
 
+  it('si coinciden la ficha exacta y otra persona con el mismo teléfono, avisa con la de la ficha (Codex r5 #1)', async () => {
+    const w = nextWindow()
+    await createReservation(
+      venueId,
+      { ...w, duration: 60, productId: productA, guestName: 'Invitada', guestPhone: '5512345678' },
+      { writeOrigin: 'DASHBOARD' },
+    )
+    const deLaFicha = await createReservation(
+      venueId,
+      { ...w, duration: 60, productId: productA, customerId },
+      { writeOrigin: 'DASHBOARD' },
+    )
+
+    const e = await errorDe(createReservation(venueId, { ...w, duration: 60, productId: productA, customerId }, conBandera))
+    expect(e.details?.existing?.id).toBe(deLaFicha.id)
+  })
+
   it('un invitado con el teléfono del cliente registrado también es la misma persona', async () => {
     const w = nextWindow()
     await createReservation(venueId, { ...w, duration: 60, productId: productA, customerId }, conBandera)
