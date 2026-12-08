@@ -17,6 +17,7 @@ import {
 } from '../shared/paymentShiftClaim'
 import { esCantidadPositivaEnCentavos } from '../shared/devueltoDeUnCobro'
 import { tomarCandadoPrimerSobreEnTx } from '../storeCredit/primerSobreLock'
+import { declararSinVentaNuevaEnTx } from '../shared/dineroYaRecibido'
 import { Decimal } from '@prisma/client/runtime/library'
 
 // ============================================================================
@@ -101,6 +102,9 @@ export async function createRefund(params: CreateRefundParams) {
       tipRefundPesos: new Decimal('0.00'),
     })
     const shiftId = shiftClaim.shiftId
+
+    // hz:ddfcd1d0:D5 (B): una devolución siempre pasa, también en una sucursal con las ventas apagadas (la base sólo niega ventas nuevas).
+    await declararSinVentaNuevaEnTx(tx, venueId, 'devolucion')
 
     // Step 1: Create a refund placeholder order
     const order = await tx.order.create({

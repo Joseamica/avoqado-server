@@ -16,7 +16,7 @@ import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
 import { NotFoundError } from '../../errors/AppError'
 import { CAMPOS_EDITABLES_DE_ORGANIZACION } from '../../schemas/organization.schema'
-import { Prisma, VenueStatus, TransactionStatus } from '@prisma/client'
+import { Prisma, VenueStatus, TransactionStatus, VenueOperationalRole } from '@prisma/client'
 import { SIN_ALMACENES } from '../venueSalesGuard'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 
@@ -60,6 +60,8 @@ export interface OrganizationVenue {
   city: string | null
   state: string | null
   status: VenueStatus
+  /** CEDIS = almacén: el DASHBOARD lo deja en la lista pero no lo cuenta como tienda (hz:ddfcd1d0:D5). */
+  operationalRole: VenueOperationalRole
   createdAt: Date
   metrics: {
     revenue: number
@@ -984,6 +986,8 @@ export async function getOrganizationVenues(orgId: string, filter?: DateRangeFil
       city: true,
       state: true,
       status: true,
+      // CEDIS (Codex r3 #5): el almacén se queda en la lista para navegar a él; el DASHBOARD lo excluye de «Tiendas Activas» y del Top 5.
+      operationalRole: true,
       createdAt: true,
     },
     orderBy: { name: 'asc' },
@@ -1035,6 +1039,7 @@ export async function getOrganizationVenues(orgId: string, filter?: DateRangeFil
       city: venue.city,
       state: venue.state,
       status: venue.status,
+      operationalRole: venue.operationalRole, // campo nuevo, aditivo (CEDIS, Codex r3 #5)
       createdAt: venue.createdAt,
       metrics: {
         revenue: currentRevenue,

@@ -3,6 +3,7 @@ import { extensionResultadoGigante } from './queryResultGuard'
 import { extensionCancellableReads, extensionCancellableTransactions } from './requestCancellation'
 import { buildDatasourceUrl } from './datasourceUrl'
 import { extensionAparatoDelPos } from './aparatoDelPos'
+import { extensionVentasApagadas } from './ventasApagadas'
 
 /**
  * Prisma Client Singleton
@@ -72,6 +73,8 @@ const prisma = prismaBase
   .$extends(extensionCancellableReads)
   // hz:6ee38407:D1: antes de la de transacciones, para que el `tx` de una transacción interactiva también anote el aparato.
   .$extends(extensionAparatoDelPos)
+  // hz:ddfcd1d0:D5: traduce el rechazo del disparador de ventas apagadas al 403 de siempre; también dentro de un `tx`.
+  .$extends(extensionVentasApagadas)
   .$extends(extensionCancellableTransactions) as unknown as PrismaClient
 
 // Graceful shutdown to close database connections

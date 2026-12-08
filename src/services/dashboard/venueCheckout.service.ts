@@ -35,6 +35,7 @@ import {
   finalizeMercadoPagoCheckout,
 } from '@/services/dashboard/paymentLink.service'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 
 // Same Stripe charge bounds as the payment-link flow (MXN cents). Defaults:
 // $10 min, $50,000 max per transaction.
@@ -537,6 +538,7 @@ export async function finalizeVenueCheckout(args: {
   const tipoDeStripe = args.stripePaymentMethodType ?? chargeDetails.tipo
   const { method, tenderSatFormaPago } = metodoDeStripe(tipoDeStripe)
 
+  let sucursalSinVentas = false
   await prisma.$transaction(async tx => {
     await tx.checkoutSession.update({
       where: { id: session.id },
@@ -555,6 +557,8 @@ export async function finalizeVenueCheckout(args: {
     // Es un checkout en línea (`source: 'WEB'`): paga el cliente desde su navegador y esto corre
     // en el webhook de Stripe, sin cajero ni cajón de por medio. Meterlo en el turno abierto de
     // ese instante le cargaría a un cajero una venta que nunca tocó.
+    // hz:ddfcd1d0:D5 (B): el procesador ya cobró; la venta se registra aunque la sucursal tenga las ventas apagadas (aviso tras el commit).
+    sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, 'dinero-capturado')
     const order = await tx.order.create({
       data: {
         venueId,
@@ -602,6 +606,8 @@ export async function finalizeVenueCheckout(args: {
       },
     })
   })
+
+  if (sucursalSinVentas) avisarDineroEnSucursalSinVentas(venueId, { via: 'checkout-stripe', stripeSessionId: args.stripeSessionId })
 
   logger.info('Stripe venue checkout finalized', {
     stripeSessionId: args.stripeSessionId,

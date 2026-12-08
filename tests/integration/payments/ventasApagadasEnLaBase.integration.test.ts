@@ -1,0 +1,407 @@
+/**
+ * hz:ddfcd1d0:D5 (B): la BASE no guarda una venta nueva en una sucursal con las ventas apagadas (disparador
+ * `ordenSoloEnSucursalQueVende`), contra Postgres de verdad. El candado del código (`assertVenueSalesEnabled`) se apaga aquí a
+ * propósito: cada «no» de esta suite lo da el disparador, no el código. Pasan sin pelear:
+ *  - la tienda normal, igual que antes;
+ *  - lo que otro sistema ya vendió (delivery, POS externo);
+ *  - el dinero que el banco YA aprobó en una terminal autenticada (el aprobado manda), con aviso en la bitácora;
+ *  - la devolución.
+ * Y el «no» llega igual que el del código: 403 VENUE_SALES_DISABLED por HTTP y REJECTED (cuarentena) en la cola sin red.
+ */
+import { randomUUID } from 'crypto'
+import express from 'express'
+import { Prisma } from '@prisma/client'
+import prisma from '@/utils/prismaClient'
+import AppError from '@/errors/AppError'
+import { recordFastPayment, recordOrderPayment } from '@/services/tpv/payment.tpv.service'
+import { createRefund } from '@/services/mobile/refund.mobile.service'
+import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
+import { withSerializableRetry } from '@/utils/serializableRetry'
+import { globalErrorHandler } from '@/app'
+import { api, startApiServer } from '../../__helpers__/apiServer'
+import { crearFixture, exigirBaseDesechable, type Fixture } from './webhookCheckpoint.fixture'
+
+jest.mock('@/communication/sockets/managers/socketManager', () => {
+  const sm = { getServer: jest.fn(() => null), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
+  return { __esModule: true, default: sm, socketManager: sm }
+})
+jest.mock('@/services/alerts/opsAlert.service', () => ({ sendOpsAlert: jest.fn().mockResolvedValue(true) }))
+jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn().mockResolvedValue(undefined) }))
+// El aviso se escribe con `logAction`, que la configuración de integración deja en `jest.fn()`: aquí va el de verdad.
+jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
+// La mesa del caso de la cola es de PRO: el plan no es lo que se prueba aquí.
+jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
+  ...jest.requireActual('@/middlewares/checkFeatureAccess.middleware'),
+  hasFeatureAccess: jest.fn().mockResolvedValue({ hasAccess: true, isTrialing: false, trialEndsAt: null }),
+}))
+// El candado del código, apagado: los rechazos de esta suite son del disparador.
+jest.mock('@/services/venueSalesGuard', () => ({
+  ...jest.requireActual('@/services/venueSalesGuard'),
+  assertVenueSalesEnabled: jest.fn().mockResolvedValue(undefined),
+}))
+
+const candadoDelCodigo: (venueId: string) => Promise<void> = jest.requireActual('@/services/venueSalesGuard').assertVenueSalesEnabled
+/** Para los casos donde el «no» lo debe dar el candado del código (cobro de una cuenta que ya existe: no inserta `Order`). */
+const conCandadoDelCodigo = () =>
+  (jest.requireMock('@/services/venueSalesGuard').assertVenueSalesEnabled as jest.Mock).mockImplementationOnce(candadoDelCodigo)
+
+let f: Fixture
+
+beforeAll(async () => {
+  exigirBaseDesechable()
+  f = await crearFixture('vab')
+})
+afterEach(async () => {
+  await prisma.venue.update({ where: { id: f.venueId }, data: { salesEnabled: true } })
+  await prisma.activityLog.deleteMany({ where: { venueId: f.venueId } })
+  await f.limpiar()
+})
+afterAll(async () => {
+  await prisma.table.deleteMany({ where: { venueId: f.venueId } })
+  await f.destruir()
+})
+
+const ventasApagadas = () => prisma.venue.update({ where: { id: f.venueId }, data: { salesEnabled: false } })
+const ventasApagadasNo = () => prisma.venue.update({ where: { id: f.venueId }, data: { salesEnabled: true } })
+const ordenes = () => prisma.order.count({ where: { venueId: f.venueId } })
+const avisos = () =>
+  prisma.activityLog.findMany({ where: { venueId: f.venueId, action: 'CAPTURED_PAYMENT_IN_SALES_DISABLED_VENUE' }, take: 10 })
+const esperarAviso = () => f.esperar(async () => (await avisos()).length > 0)
+const datosDeVenta = (over: Partial<Prisma.OrderUncheckedCreateInput> = {}): Prisma.OrderUncheckedCreateInput => ({
+  venueId: f.venueId,
+  orderNumber: `vab-${randomUUID().slice(0, 8)}`,
+  type: 'TAKEOUT',
+  source: 'TPV',
+  status: 'PENDING',
+  paymentStatus: 'PENDING',
+  subtotal: new Prisma.Decimal(100),
+  taxAmount: new Prisma.Decimal(0),
+  total: new Prisma.Decimal(100),
+  createdById: f.staffId,
+  ...over,
+})
+/** El rechazo es el 403 de siempre (un AppError con su código), no un error crudo de Prisma. */
+const negada = async (intento: Promise<unknown>) => {
+  const error = await intento.then(
+    () => null,
+    (e: unknown) => e,
+  )
+  expect(error).toBeInstanceOf(AppError)
+  expect(error).toMatchObject({ statusCode: 403, code: 'VENUE_SALES_DISABLED' })
+}
+/** Una promesa que nunca rechaza sin dueño: guarda si terminó y con qué. */
+const vigilar = (p: Promise<unknown>) => {
+  const estado = { termino: false, error: null as unknown }
+  const hecho = p.then(
+    () => {
+      estado.termino = true
+    },
+    (e: unknown) => {
+      estado.termino = true
+      estado.error = e
+    },
+  )
+  return { estado, hecho }
+}
+const pausa = (ms: number) => new Promise(r => setTimeout(r, ms))
+const senal = () => {
+  let dar!: () => void
+  const llega = new Promise<void>(r => (dar = r))
+  return { dar, llega }
+}
+const efectivo = (attemptId = randomUUID()) => ({
+  ...f.registroDeLaTerminal({ attemptId }),
+  method: 'CASH',
+  authorizationNumber: undefined,
+  merchantAccountId: undefined,
+})
+
+describe('la tienda normal (ventas prendidas) no cambia', () => {
+  it('una venta nueva y un cobro rápido en efectivo se guardan como siempre', async () => {
+    await f.nuevaVenta(100)
+    const cobro = await recordFastPayment(f.venueId, efectivo(), f.staffId)
+
+    expect(cobro).toMatchObject({ status: 'COMPLETED', method: 'CASH' })
+    expect(await ordenes()).toBe(2)
+    expect(await avisos()).toHaveLength(0)
+  })
+})
+
+describe('sucursal con las ventas apagadas: la base niega la venta nueva', () => {
+  it('fuera de una transacción: 403 VENUE_SALES_DISABLED y no se guarda nada', async () => {
+    await ventasApagadas()
+    await negada(f.nuevaVenta(100))
+    expect(await ordenes()).toBe(0)
+  })
+
+  it('dentro de una transacción: 403, y la transacción entera se revierte', async () => {
+    await ventasApagadas()
+    await negada(
+      prisma.$transaction(async tx => {
+        await tx.order.create({ data: datosDeVenta() })
+      }),
+    )
+    expect(await ordenes()).toBe(0)
+  })
+
+  it('el cobro rápido en efectivo (lo declara el sistema, no un banco): 403 y nada guardado', async () => {
+    await ventasApagadas()
+    await negada(recordFastPayment(f.venueId, efectivo(), f.staffId))
+    expect(await ordenes()).toBe(0)
+    expect(await prisma.payment.count({ where: { venueId: f.venueId } })).toBe(0)
+  })
+
+  it('una tarjeta «aprobada» que NO viene de una terminal autenticada: 403 (nadie puede declarar dinero de banco por su cuenta)', async () => {
+    await ventasApagadas()
+    const registro = f.registroDeLaTerminal({ attemptId: randomUUID(), serialAutenticado: null })
+    await negada(recordFastPayment(f.venueId, registro, f.staffId))
+    expect(await ordenes()).toBe(0)
+  })
+
+  it('PAX 2.10.0: un «aprobado» sólo del chip (OFFLINE_APPROVED) en una terminal autenticada no es dinero: 403 (Codex r4 #1)', async () => {
+    await ventasApagadas()
+    const delChip = { auth: 'OFFLINE_APPROVED', ref: 'OFFLINE-1733300000000' }
+    await negada(recordFastPayment(f.venueId, f.registroDeLaTerminal({ attemptId: randomUUID(), ...delChip }), f.staffId))
+    expect(await ordenes()).toBe(0)
+
+    await ventasApagadasNo()
+    const venta = await f.nuevaVenta(100)
+    await ventasApagadas()
+    conCandadoDelCodigo()
+    await negada(recordOrderPayment(f.venueId, venta.id, f.registroDeLaTerminal({ attemptId: randomUUID(), ...delChip }), f.staffId))
+    expect(await prisma.payment.count({ where: { venueId: f.venueId } })).toBe(0)
+    expect(await avisos()).toHaveLength(0)
+  })
+
+  it('la declaración vale para UNA orden: la segunda en la misma transacción se niega y se revierte todo (Codex r4 #7)', async () => {
+    await ventasApagadas()
+    await negada(
+      prisma.$transaction(async tx => {
+        await declararSinVentaNuevaEnTx(tx, f.venueId, 'devolucion')
+        await tx.order.create({ data: datosDeVenta() })
+        await tx.order.create({ data: datosDeVenta() })
+      }),
+    )
+    expect(await ordenes()).toBe(0)
+  })
+
+  it('la declaración vale sólo para SU sucursal: declarar otra no deja pasar una venta aquí (Codex r4 #7)', async () => {
+    await ventasApagadas()
+    await negada(
+      prisma.$transaction(async tx => {
+        await declararSinVentaNuevaEnTx(tx, 'otra-sucursal', 'dinero-capturado')
+        await tx.order.create({ data: datosDeVenta() })
+      }),
+    )
+    expect(await ordenes()).toBe(0)
+  })
+
+  it('la declaración vale sólo para SU transacción: la siguiente venta vuelve a negarse', async () => {
+    await ventasApagadas()
+    await prisma.$transaction(async tx => {
+      await declararSinVentaNuevaEnTx(tx, f.venueId, 'devolucion')
+      await tx.order.create({ data: datosDeVenta() })
+    })
+    expect(await ordenes()).toBe(1)
+    for (let i = 0; i < 3; i++) await negada(f.nuevaVenta(100))
+    expect(await ordenes()).toBe(1)
+  })
+
+  it.each(['DELIVERY_PLATFORM', 'POS_SOFTRESTAURANT'] as const)('lo que otro sistema ya vendió (%s) se copia igual', async origen => {
+    await ventasApagadas()
+    await prisma.order.create({ data: datosDeVenta({ originSystem: origen }) })
+    expect(await ordenes()).toBe(1)
+  })
+})
+
+describe('el aprobado manda: dinero que el banco ya cobró se registra y se avisa', () => {
+  it('pago rápido con tarjeta aprobada en la terminal: se registra y queda el aviso en la bitácora', async () => {
+    await ventasApagadas()
+    const cobro = await recordFastPayment(f.venueId, f.registroDeLaTerminal({ attemptId: randomUUID() }), f.staffId)
+
+    expect(cobro).toMatchObject({ status: 'COMPLETED', method: 'CREDIT_CARD' })
+    expect(await ordenes()).toBe(1)
+    expect(await esperarAviso()).toBe(true)
+    expect((await avisos())[0].data).toMatchObject({ via: 'pago-rapido', paymentId: cobro.id })
+  })
+
+  it('tarjeta aprobada sobre una cuenta que ya existía: se registra y se avisa', async () => {
+    const venta = await f.nuevaVenta(100)
+    await ventasApagadas()
+    const cobro = await recordOrderPayment(f.venueId, venta.id, f.registroDeLaTerminal({ attemptId: randomUUID() }), f.staffId)
+
+    expect(cobro).toMatchObject({ status: 'COMPLETED', method: 'CREDIT_CARD', orderId: venta.id })
+    expect(await esperarAviso()).toBe(true)
+    // Codex r4 #4: el aviso sale con el cobro ya registrado (lleva su id), nunca antes de las validaciones.
+    expect((await avisos())[0].data).toMatchObject({ via: 'cobro-de-cuenta', orderId: venta.id, paymentId: cobro.id })
+  })
+
+  it('en una tienda normal no hay aviso', async () => {
+    await recordFastPayment(f.venueId, f.registroDeLaTerminal({ attemptId: randomUUID() }), f.staffId)
+    await new Promise(r => setTimeout(r, 300))
+    expect(await avisos()).toHaveLength(0)
+  })
+})
+
+// Codex r4 #5: apagar las ventas y una venta en el mismo instante. Antes la base leía la sucursal sin candado y una venta que leyó
+// «prendidas» podía confirmarse después del apagado.
+describe('apagar las ventas y una venta al mismo tiempo', () => {
+  it('apagar espera a la venta que ya se está guardando; la siguiente se niega', async () => {
+    const soltar = senal()
+    const insertada = senal()
+    const venta = vigilar(
+      prisma.$transaction(
+        async tx => {
+          await tx.order.create({ data: datosDeVenta() })
+          insertada.dar()
+          await soltar.llega
+        },
+        { timeout: 20_000 },
+      ),
+    )
+    await insertada.llega
+    const apagado = vigilar(ventasApagadas())
+    await pausa(600)
+    expect(apagado.estado.termino).toBe(false)
+
+    soltar.dar()
+    await venta.hecho
+    await apagado.hecho
+    expect(venta.estado.error).toBeNull()
+    expect(apagado.estado.error).toBeNull()
+    expect(await ordenes()).toBe(1)
+    await negada(f.nuevaVenta(100))
+  })
+
+  it('la venta que llega mientras se apagan espera y, ya apagadas, se niega', async () => {
+    const soltar = senal()
+    const apagando = senal()
+    const apagado = vigilar(
+      prisma.$transaction(
+        async tx => {
+          await tx.venue.update({ where: { id: f.venueId }, data: { salesEnabled: false } })
+          apagando.dar()
+          await soltar.llega
+        },
+        { timeout: 20_000 },
+      ),
+    )
+    await apagando.llega
+    const venta = vigilar(f.nuevaVenta(100))
+    await pausa(600)
+    expect(venta.estado.termino).toBe(false)
+
+    soltar.dar()
+    await apagado.hecho
+    await venta.hecho
+    expect(apagado.estado.error).toBeNull()
+    expect(venta.estado.error).toBeInstanceOf(AppError)
+    expect(venta.estado.error).toMatchObject({ statusCode: 403, code: 'VENUE_SALES_DISABLED' })
+    expect(await ordenes()).toBe(0)
+  })
+
+  it('una transacción SERIALIZABLE con la foto de antes del apagado no guarda la venta: su reintento la niega', async () => {
+    let intentos = 0
+    await negada(
+      withSerializableRetry(async tx => {
+        intentos += 1
+        if (intentos === 1) {
+          await tx.$queryRaw`SELECT 1`
+          await ventasApagadas()
+        }
+        await tx.order.create({ data: datosDeVenta() })
+      }),
+    )
+    expect(intentos).toBe(2)
+    expect(await ordenes()).toBe(0)
+  })
+
+  it('guardar la sucursal sin apagar las ventas no espera a las ventas en curso', async () => {
+    const soltar = senal()
+    const insertada = senal()
+    const venta = vigilar(
+      prisma.$transaction(
+        async tx => {
+          await tx.order.create({ data: datosDeVenta() })
+          insertada.dar()
+          await soltar.llega
+        },
+        { timeout: 20_000 },
+      ),
+    )
+    await insertada.llega
+    const edicion = vigilar(prisma.venue.update({ where: { id: f.venueId }, data: { salesEnabled: true } }))
+    await pausa(600)
+    expect(edicion.estado.termino).toBe(true)
+    soltar.dar()
+    await venta.hecho
+    expect(venta.estado.error).toBeNull()
+  })
+})
+
+describe('la devolución siempre pasa', () => {
+  it('devolución sin venta en efectivo en una sucursal con las ventas apagadas', async () => {
+    await ventasApagadas()
+    await createRefund({ venueId: f.venueId, amount: 5000, reason: 'prueba', method: 'CASH', staffId: f.staffId })
+    expect(await ordenes()).toBe(1)
+    expect(await prisma.payment.count({ where: { venueId: f.venueId, type: 'REFUND' } })).toBe(1)
+  })
+})
+
+describe('el «no» de la base llega como el del código', () => {
+  const app = express()
+  beforeAll(() => {
+    app.get('/codigo', async (_req, res, next) => {
+      try {
+        await candadoDelCodigo(f.venueId)
+        res.json({ ok: true })
+      } catch (e) {
+        next(e)
+      }
+    })
+    app.get('/base', async (_req, res, next) => {
+      try {
+        await prisma.order.create({ data: datosDeVenta() })
+        res.json({ ok: true })
+      } catch (e) {
+        next(e)
+      }
+    })
+    app.use(globalErrorHandler)
+  })
+  startApiServer(() => app)
+
+  it('HTTP: el mismo 403 con el mismo código y la misma forma de cuerpo', async () => {
+    await ventasApagadas()
+    const delCodigo = await api().get('/codigo')
+    const deLaBase = await api().get('/base')
+
+    expect(delCodigo.status).toBe(403)
+    expect(deLaBase.status).toBe(403)
+    expect(deLaBase.body.code).toBe('VENUE_SALES_DISABLED')
+    expect(deLaBase.body.code).toBe(delCodigo.body.code)
+    expect(Object.keys(deLaBase.body).sort()).toEqual(Object.keys(delCodigo.body).sort())
+    expect(deLaBase.body.message).toMatch(/no está habilitada para registrar ventas/)
+  })
+
+  it('cola sin red: abrir mesa en una sucursal con las ventas apagadas queda REJECTED (cuarentena), nunca RETRY', async () => {
+    await ventasApagadas()
+    const mesa = await prisma.table.create({
+      data: { venueId: f.venueId, number: `M-${randomUUID().slice(0, 6)}`, capacity: 4, qrCode: randomUUID() },
+    })
+    const acks = await processIntents({
+      venueId: f.venueId,
+      staffId: f.staffId,
+      deviceId: `aparato-${randomUUID().slice(0, 8)}`,
+      authorizeIntent: () => true,
+      intents: [
+        { id: randomUUID(), seq: 1, type: 'OPEN_TABLE', payload: { tableId: mesa.id, covers: 2, localOrderId: `local-${randomUUID()}` } },
+      ],
+    })
+
+    expect(acks).toHaveLength(1)
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'VENUE_SALES_DISABLED' })
+    expect(await ordenes()).toBe(0)
+  })
+})

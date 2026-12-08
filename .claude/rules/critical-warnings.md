@@ -156,6 +156,27 @@ Receta completa (consulta de pendientes, checksum, `CONCURRENTLY` de un statemen
 Una base con heredadas (la local, una copia vieja) se convierte antes con `scripts/permisos-f3-migrar-a-lista-exacta.ts`, o su
 `…_agregar` falla sin cambiar nada (se repite tras `prisma migrate resolve --rolled-back <esa migración>`).
 
+## 🔴 Sucursal con las ventas apagadas: la BASE niega la venta nueva (hz:ddfcd1d0:D5, 7-dic-2026)
+
+`Venue.salesEnabled = false` (un almacén, o una tienda que el dueño apagó): el disparador `ordenSoloEnSucursalQueVende`
+(BEFORE INSERT en `"Order"`) niega toda `Order` con `originSystem = 'AVOQADO'`. La extensión `extensionVentasApagadas`
+(`src/utils/ventasApagadas.ts`) lo traduce al mismo 403 `VENUE_SALES_DISABLED` de `assertVenueSalesEnabled`; en la cola sin red
+sale REJECTED. Siguen pasando:
+
+- lo que otro sistema ya vendió (`originSystem` ≠ AVOQADO: delivery, POS externo);
+- UNA orden de la sucursal que la transacción declaró con `declararSinVentaNuevaEnTx(tx, venueId, motivo)`
+  (`src/services/shared/dineroYaRecibido.ts`) justo ANTES del `order.create`: vale para esa sucursal y se gasta con esa orden.
+  Sólo dos motivos: `dinero-capturado` (un procesador YA cobró: tarjeta con la evidencia del banco —`tarjetaConEvidenciaDelBanco`,
+  nunca el «OFFLINE_APPROVED» del chip— de una terminal autenticada, aviso de Stripe o Mercado Pago; se registra y se avisa con
+  `avisarDineroEnSucursalSinVentas` YA registrado el cobro) y `devolucion`.
+
+Un camino nuevo que crea una `Order` después de cobrar DEBE declararlo (una vez por orden); uno que crea una venta antes de cobrar
+no declara nada. Apagar las ventas (UPDATE de `salesEnabled` a `false`) espera a las ventas en curso de esa sucursal (candado
+consultivo compartido/exclusivo; `FOR SHARE` fuera de READ COMMITTED): no lo hagas dentro de una transacción larga ni junto con un
+cambio de slug. En el protocolo con llave (`http-operation.mobile.service.ts`) el 403 se guarda como recibo REJECTED.
+Pruebas de integración que siembran órdenes en una sucursal con las ventas apagadas: siembra con las ventas prendidas y apágalas
+después. `Payment` no tiene disparador a propósito: un cobro externo no se distingue en la base de uno declarado a mano.
+
 ## Schema Map — MANDATORY on EVERY `prisma/schema.prisma` edit
 
 **ANY edit to `prisma/schema.prisma` — fields, enums, indexes, not just new models — MUST end with `npm run schema:map`, and the regenerated

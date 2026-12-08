@@ -244,6 +244,26 @@ describe('Organization Service', () => {
       expect(v2.metrics.growth).toBe(0)
     })
 
+    it('CEDIS (Codex r3 #5, hz:ddfcd1d0:D5): la lista conserva el almacén para navegar y trae su rol para que «Visión Global» no lo cuente', async () => {
+      prismaMock.venue.findMany.mockResolvedValue([
+        { ...venueRow('v-1', 'Cafe Norte'), operationalRole: 'STORE' },
+        { ...venueRow('v-2', 'Almacen'), operationalRole: 'CEDIS' },
+      ])
+      prismaMock.payment.groupBy.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+      prismaMock.order.groupBy.mockResolvedValue([])
+      prismaMock.staffVenue.groupBy.mockResolvedValue([])
+
+      const result = await getOrganizationVenues(ORG_ID, DATE_FILTER)
+
+      expect(prismaMock.venue.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ select: expect.objectContaining({ operationalRole: true }) }),
+      )
+      expect(result.map(v => [v.id, v.operationalRole])).toEqual([
+        ['v-1', 'STORE'],
+        ['v-2', 'CEDIS'],
+      ])
+    })
+
     it('should calculate 50% growth for 100→150 revenue', async () => {
       prismaMock.venue.findMany.mockResolvedValue([venueRow('v-1', 'Test')])
 
