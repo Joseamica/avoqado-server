@@ -506,6 +506,10 @@ interface LockedClassSessionRow {
   originalStaffId: string | null
 }
 
+// D1: mover toma la clase y luego sus reservas; cancelar un lugar las toma al revés (con Google Calendar). Si Postgres elige a la
+// edición como la que pierde el bloqueo mutuo, se repite entera (dentro de la transacción sólo hay escrituras a la base).
+const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateClassSession' } as const
+
 export async function updateClassSession(venueId: string, sessionId: string, data: UpdateClassSessionDto, actorStaffId?: string) {
   const { updated, pushRowIds } = await withSerializableRetry(async tx => {
     const sessions = await tx.$queryRaw<LockedClassSessionRow[]>(Prisma.sql`
@@ -600,7 +604,9 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
     if (updated.startsAt.getTime() !== session.startsAt.getTime() || updated.endsAt.getTime() !== session.endsAt.getTime()) {
       try {
         await tx.reservation.updateMany({
-          where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] } },
+          // También la cancelada o en «No Show»: puede revivir (un pago tardío, «Sí llegó») y no debe hacerlo con la hora vieja. La
+          // completada no: esa clase ya se dio.
+          where: { venueId, classSessionId: sessionId, status: { not: 'COMPLETED' } },
           data: { startsAt: updated.startsAt, endsAt: updated.endsAt, blockedEndsAt: updated.endsAt, duration: updated.duration },
         })
       } catch (e) {
@@ -648,7 +654,7 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
     await enqueuePassSessionSync(tx, venueId, updated.id)
 
     return { updated, pushRowIds }
-  })
+  }, SI_SE_TRABA_SE_REPITE)
 
   if (pushRowIds.length > 0) {
     publishPushNotification(pushRowIds).catch(err =>
