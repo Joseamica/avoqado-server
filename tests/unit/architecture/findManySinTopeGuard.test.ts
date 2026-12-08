@@ -262,7 +262,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/refund.dashboard.service.ts': 1,
   'src/services/dashboard/refunds.dashboard.service.ts': 1,
   'src/services/dashboard/reports.dashboard.service.ts': 1,
-  'src/services/dashboard/reservation.dashboard.service.ts': 3,
+  'src/services/dashboard/reservation.dashboard.service.ts': 2,
   'src/services/dashboard/reservationAvailability.service.ts': 8,
   'src/services/dashboard/reservationSettings.service.ts': 3,
   'src/services/dashboard/reservationWaitlist.service.ts': 1,

@@ -58,9 +58,10 @@ import {
   type Periodicidad,
   type PlanPagado,
 } from '../billing/planOffer'
+import { planDeLaOferta, planDePagoDe, planDisponibleParaVender } from '../billing/planOfferV2'
 import { basicoDeLaBienvenida } from '../billing/avisosDelBasico'
 import { diasDeLaPrueba, nombresDeLosPlanes } from '../billing/nombresDeLosPlanes'
-import { DIA_MS, ofertaCambio, planFueraDeVenta, revisarComprobante } from '../billing/opcionesDeCompra'
+import { DIA_MS, ofertaCambio, planFueraDeVenta, planNoDisponible, revisarComprobante } from '../billing/opcionesDeCompra'
 import { verificarCotizacion, type CotizacionFirmada } from '../billing/comprobanteDeCotizacion'
 import {
   isLegacyIntroEligible,
@@ -247,9 +248,11 @@ interface Cotizacion {
  * Planes editables (B2): ¿el comprobante de esta petición sirve para cobrar un intento NUEVO con la versión vigente? Nunca
  * lanza: devuelve el rechazo para que quien llama lo lance donde le toque. En este orden:
  *  1. el Básico, con una versión del editor, ya no se vende (`PLAN_NOT_ON_SALE`);
- *  2. un plan con `onSale` falso tampoco;
- *  3. el comprobante mismo (`revisarComprobante`, alcance `org:<id>`): falta, no es válido, venció, es de otra versión, o de
- *     otro plan o periodicidad;
+ *  2. un plan con `onSale` falso tampoco (con una v2 vigente esta revisión pasa al 3 bis);
+ *  3. el comprobante mismo (`revisarComprobante`, alcance `org:<id>`): falta, o no es válido o venció (firma, alcance, vencimiento);
+ *  3 bis. con una v2 vigente (A7), un plan que `planDisponibleParaVender` no vende con la liga del comprobante ya verificado →
+ *     `PLAN_FUERA_DE_VENTA` (dentro de `revisarComprobante`, antes de comparar la versión: Codex código r1 #6);
+ *  3 ter. el comprobante es de otra versión, o de otro plan o periodicidad;
  *  4. con tarjeta y el plan de la vigente sin tarjeta → `SIN_TARJETA`; sin tarjeta y el plan con tarjeta → `CON_TARJETA`;
  *  5. otro bruto que el de la vigente, otro primer cobro que el que la persona vio, u otro fin de prueba que el de sus días
  *     (o un fin con 0 días) → `QUOTE_MISMATCH`;
@@ -266,12 +269,18 @@ export function revisarComprobanteDelAlta(args: {
 }): { comprobante: CotizacionFirmada; rechazo: null } | { comprobante: null; rechazo: AppError } {
   const { input, organizationId, version, ahora } = args
   const n = version.number
-  const plan = version.definition[input.tier]
+  const plan = planDePagoDe(version.definition, input.tier)
   const rechazo = (error: AppError) => ({ comprobante: null, rechazo: error })
 
   if (input.basicPlan === true) return rechazo(planFueraDeVenta('BASICO', 'Básico'))
-  if (!plan.onSale) return rechazo(planFueraDeVenta(input.tier, plan.displayName))
+  const esV2 = version.definition.schemaVersion === 2
+  if (!esV2 && plan.estado !== 'EN_VENTA') return rechazo(planFueraDeVenta(input.tier, plan.displayName))
 
+  // A7: con una v2 vigente decide `planDisponibleParaVender` con la liga del comprobante YA verificado (un OCULTO sólo con la suya de
+  // hoy; una rotada ya no pasa). Corre después de verificar firma, alcance y vencimiento, para que un comprobante vencido o alterado
+  // diga por qué (`QUOTE_EXPIRED`, `QUOTE_INVALID`), y antes de comparar la versión (Codex código r1 #6): una liga rotada o un plan
+  // retirado en otra versión dicen `PLAN_FUERA_DE_VENTA`, no `OFFER_CHANGED`. En el alta no hay un negocio con prueba que
+  // exceptuar: la organización es nueva.
   const revisado = revisarComprobante({
     token: input.quoteToken,
     alcance: `org:${organizationId}`,
@@ -279,6 +288,12 @@ export function revisarComprobanteDelAlta(args: {
     interval: input.interval,
     versionNumber: n,
     ahora,
+    ...(esV2
+      ? {
+          revisarVenta: (c: CotizacionFirmada) =>
+            planDisponibleParaVender(version, input.tier, c.ligaToken).ok ? null : planNoDisponible(input.tier),
+        }
+      : {}),
   })
   if (revisado.comprobante === null) return revisado
   const { comprobante } = revisado
@@ -620,7 +635,10 @@ async function precioDeLaCampana(
   const esperado = campaign.listPriceCentsSnapshot as number
   const version = await versionQueCobra()
   if (!version) return { ...(await verificarPrecioPorLlave(tier, 'monthly', esperado)), origen: 'LLAVE' }
-  const conNombre = (p: PrecioVerificado): PrecioVerificado => ({ ...p, nombreDelPlan: version.definition[tier].displayName })
+  const conNombre = (p: PrecioVerificado): PrecioVerificado => ({
+    ...p,
+    nombreDelPlan: planDeLaOferta(version.definition, tier).displayName,
+  })
 
   const lugar = await prisma.launchCampaignRedemption.findFirst({
     where: { organizationId, campaignId: campaign.id, offerVersion: campaign.offerVersion, status: REDEMPTION_STATUS.RESERVED },
@@ -1789,9 +1807,19 @@ export async function activatePlan(
                 verificado: verificado.priceId,
                 vigente: priceIdReleido,
               })
+              // Codex código r3 #4: otra versión v2 quedó vigente entre la primera revisión y ésta; decide primero la misma
+              // revisión de venta de la primera (con la liga del comprobante): si ya no lo vende (liga rotada, plan oculto o
+              // retirado), «no disponible»; si lo sigue vendiendo, la oferta cambió, como hoy. Con la v1, sin cambio.
+              if (
+                releida &&
+                releida.number !== conComprobante.versionNumber &&
+                releida.definition.schemaVersion === 2 &&
+                !planDisponibleParaVender(releida, input.tier, conComprobante.ligaToken).ok
+              )
+                throw planNoDisponible(input.tier)
               throw ofertaCambio('VERSION', releida?.number ?? 1)
             }
-            nombreCitado = releida.definition[input.tier].displayName
+            nombreCitado = planDeLaOferta(releida.definition, input.tier).displayName
           } else if (verificado.nombreDelPlan) {
             nombreCitado = verificado.nombreDelPlan
           }

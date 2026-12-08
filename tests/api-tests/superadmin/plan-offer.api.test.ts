@@ -42,7 +42,7 @@ import { ConflictError } from '@/errors/AppError'
 import { api, startApiServer } from '@tests/__helpers__/apiServer'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { mirrorTokenRoleOnStaffVenue, simularSuperadminReal } from '@tests/__helpers__/venueRoleMock'
-import { punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { entradaV2Valida, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
 const app = require('../../../src/app').default
 startApiServer(() => app)
@@ -312,6 +312,23 @@ describe('lo del cuerpo llega tal cual y la respuesta', () => {
     expect(res.status).toBe(200)
     expect(mockDescartar).toHaveBeenCalledWith(VID, 'user_test')
     expect(res.body).toEqual({ success: true, data: respuesta })
+  })
+})
+
+describe('Planes libres (A6): una entrada con schemaVersion 2', () => {
+  it('POST /preview y POST /publish la pasan TAL CUAL al servicio, que revisa su forma por id del plan', async () => {
+    const e = entradaV2Valida()
+    expect((await api().post(`${BASE}/preview`).set(como()).send({ entrada: e })).status).toBe(200)
+    expect(mockVistaPrevia).toHaveBeenCalledWith(e)
+    expect((await api().post(`${BASE}/publish`).set(como()).send({ entrada: e, expectedRevision: 1 })).status).toBe(200)
+    expect(mockPublicar).toHaveBeenCalledWith(e, 1, expect.any(String))
+  })
+
+  it('un campo de más FUERA de la entrada sigue siendo 400 antes del servicio', async () => {
+    const res = await api().post(`${BASE}/publish`).set(como()).send({ entrada: entradaV2Valida(), expectedRevision: 1, x: 1 })
+    expect(res.status).toBe(400)
+    expect(res.body.code).toBe('PLAN_OFFER_INVALID')
+    ningunServicio()
   })
 })
 

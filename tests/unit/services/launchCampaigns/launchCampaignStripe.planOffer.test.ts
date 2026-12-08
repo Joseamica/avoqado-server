@@ -29,7 +29,7 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.
 
 import { activateLaunchCampaign, launchCouponId, readPlanListPrice } from '@/services/launchCampaigns/launchCampaignStripe.service'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { definicionDePrueba, idsDeLaVersion, punteroA } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
 const LISTA = 115884 // PRO mensual con IVA (la llave y la v1)
 const ANUNCIADO = 2200
@@ -221,6 +221,20 @@ describe('activateLaunchCampaign bajo el candado de la oferta', () => {
       details: { planTier: 'PREMIUM' },
     })
     expect(ordenDeStripe()).toEqual([])
+    expect(prismaMock.launchCampaign.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('Planes libres: con una v2 publicada y Premium OCULTO, activar una campaña de Premium → 409 PLAN_NOT_ON_SALE', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[3].estado = 'OCULTO'
+    puntero = punteroA('cv4', 4, d)
+    prismaMock.launchCampaign.findUnique.mockResolvedValue(ficha({ planTier: 'PREMIUM' }) as never)
+
+    await expect(activateLaunchCampaign('lc-1', 'staff-1')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_NOT_ON_SALE',
+      message: 'El plan Premium no está a la venta. Ponlo a la venta en «Planes» antes de activar esta campaña.',
+    })
     expect(prismaMock.launchCampaign.updateMany).not.toHaveBeenCalled()
   })
 

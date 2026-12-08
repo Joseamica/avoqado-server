@@ -134,7 +134,7 @@ import prisma from '@/utils/prismaClient'
 import { ensureHybridPublicationPrices } from '@/services/launchCampaigns/hybridPrices'
 import { activateLaunchCampaign } from '@/services/launchCampaigns/launchCampaignStripe.service'
 import { descartarPublicacion, publicarVersion, reintentarPublicacion } from '@/services/billing/planOfferPublisher'
-import { entradaDesdeDefinicion, ofertaDeRespaldo, ofertaVigente } from '@/services/billing/planOffer'
+import { entradaDesdeDefinicion, ofertaDeRespaldo, ofertaVigente, soloV1 } from '@/services/billing/planOffer'
 import { __resetInterruptorPlanesParaPruebas } from '@/services/billing/interruptorPlanesEditables'
 
 const stamp = `${Date.now().toString(36)}${process.pid}`.toUpperCase()
@@ -246,7 +246,7 @@ async function campanaEnBorrador(): Promise<{ id: string; code: string }> {
 /** Publicar la oferta de hoy con el mensual de Pro en `netoPro` (sin IVA), sobre la revisión actual. */
 async function publicar(netoPro = NETO_V2) {
   const vigente = await ofertaVigente()
-  const entrada = entradaDesdeDefinicion(vigente.definition)
+  const entrada = entradaDesdeDefinicion(soloV1(vigente.definition))
   entrada.PRO.monthlyNetCents = netoPro
   const { revision } = await prisma.planOfferPointer.findUniqueOrThrow({ where: { id: 'vigente' } })
   return publicarVersion(entrada, revision, staffId)
@@ -259,7 +259,7 @@ async function comprobarCampana(id: string, listaEsperada: number) {
   const c = await prisma.launchCampaign.findUniqueOrThrow({ where: { id } })
   expect(c.status).toBe('ACTIVE')
   const vigente = await ofertaVigente()
-  expect(c.listPriceCentsSnapshot).toBe(vigente.definition.PRO.monthly.grossCents)
+  expect(c.listPriceCentsSnapshot).toBe(soloV1(vigente.definition).PRO.monthly.grossCents)
   expect(c.listPriceCentsSnapshot).toBe(listaEsperada)
   const cupon = mockStripe.cupones.get(c.stripeCouponId as string)
   expect(cupon).toBeDefined()

@@ -1,6 +1,6 @@
 import { Decimal } from '@prisma/client/runtime/library'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
-import { BadRequestError } from '@/errors/AppError'
+import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { FREE_TIER_CODES } from '@/services/access/basePlan.service'
 import { CODIGOS_EDITABLES, elPlanTraeAlComprar, type Repartos } from '@/services/access/repartoDePlanes'
 import { HybridOfferDefinition } from './hybridOffer.schema'
@@ -24,15 +24,23 @@ export type QuoteLine = {
   planTier: 'PRO' | 'PREMIUM' | null
   featureCodes: string[]
   terms: HybridOfferDefinition['terms']
+  /**
+   * Planes libres (A5): SÓLO en la línea de un plan por su id (v2), y entonces `planTier` es null. Una línea de hoy no los trae
+   * (ni como `undefined`): se serializa byte a byte igual y una cotización abierta antes del deploy conserva su hash al aceptarse.
+   */
+  planId?: string
+  interval?: HybridOfferDefinition['terms']['interval']
 }
 
-type LineaQueTrae = Pick<QuoteLine, 'planTier' | 'featureCodes'>
+type LineaQueTrae = Pick<QuoteLine, 'planTier' | 'planId' | 'featureCodes'>
 
 /**
  * Lo que trae una línea de la compra: un suelto, sus funciones; una línea de plan, su composición congelada y, por la regla 6, lo que
  * la vigente de su plan trae (Task 12): nunca se cobran Pro y CFDI suelta si ese Pro ya da CFDI por la vigente (Codex r7 #4).
  */
 export function loQueTraeLaLinea(line: LineaQueTrae, r: Repartos): string[] {
+  // Un plan por su id trae su composición congelada: su versión ya la decidió, la vigente no le suma nada.
+  if (line.planId) return line.featureCodes
   const tier = line.planTier
   if (!tier) return line.featureCodes
   return [...new Set([...line.featureCodes, ...CODIGOS_EDITABLES.filter(code => elPlanTraeAlComprar(tier, code, r))])].sort()
@@ -44,10 +52,10 @@ export function loQueTraeLaLinea(line: LineaQueTrae, r: Repartos): string[] {
  * nunca se frena aquí (Codex r2 #3, r3 #6): su solape con una suelta que sigue cobrando lo frena la compatibilidad de obligaciones.
  */
 export function sueltaYaIncluida(lines: LineaQueTrae[], yaTiene: readonly string[], r: Repartos): string | null {
-  const plan = lines.find(line => line.planTier)
+  const plan = lines.find(esLineaDePlan)
   const seen = new Set([...yaTiene, ...(plan ? loQueTraeLaLinea(plan, r) : [])])
   for (const line of lines) {
-    if (line.planTier) continue
+    if (esLineaDePlan(line)) continue
     for (const code of line.featureCodes) {
       if (!(FREE_TIER_CODES as readonly string[]).includes(code) && seen.has(code)) return code
       seen.add(code)
@@ -55,6 +63,8 @@ export function sueltaYaIncluida(lines: LineaQueTrae[], yaTiene: readonly string
   }
   return null
 }
+
+const esLineaDePlan = (line: LineaQueTrae) => Boolean(line.planTier || line.planId)
 
 /** Provider-free: callers supply published terms and server-observed coverage, never browser prices. */
 export function buildHybridQuote(input: {
@@ -72,10 +82,21 @@ export function buildHybridQuote(input: {
     throw new BadRequestError('No repitas ofertas en la compra.')
   const plans = input.lines.filter(line => line.publication.definition.kind === 'PLAN')
   if (plans.length > 1) throw new BadRequestError('Sólo puedes contratar un plan base.')
+  // Planes libres (A5): una compra es mensual o anual, nunca las dos (un cobro, un periodo, un crédito).
+  const interval = input.lines[0].publication.definition.terms.interval
+  if (input.lines.some(line => line.publication.definition.terms.interval !== interval))
+    throw new ConflictError('Una compra es mensual o anual, no las dos. Compra el plan anual por separado.', 'HYBRID_MIXED_INTERVALS')
   const planDefinition = plans[0]?.publication.definition
   const planCodes =
     planDefinition?.kind === 'PLAN'
-      ? loQueTraeLaLinea({ planTier: planDefinition.planTier, featureCodes: plans[0].publication.includedFeatureCodes }, input.repartos)
+      ? loQueTraeLaLinea(
+          {
+            planTier: planDefinition.planTier ?? null,
+            planId: planDefinition.planId,
+            featureCodes: plans[0].publication.includedFeatureCodes,
+          },
+          input.repartos,
+        )
       : []
   const retained = [...new Set([...input.retainedFeatureCodes, ...FREE_TIER_CODES])]
   const lines: QuoteLine[] = input.lines.map(({ publication, selectedFeatureCodes = [] }) => {
@@ -100,9 +121,10 @@ export function buildHybridQuote(input: {
       name: publication.name,
       definitionHash: publication.definitionHash,
       kind: definition.kind,
-      planTier: definition.kind === 'PLAN' ? definition.planTier : null,
+      planTier: definition.kind === 'PLAN' ? (definition.planTier ?? null) : null,
       featureCodes,
       terms: definition.terms,
+      ...(definition.kind === 'PLAN' && definition.planId ? { planId: definition.planId, interval: definition.terms.interval } : {}),
     }
   })
   const repetida = sueltaYaIncluida(lines, retained, input.repartos)
@@ -122,7 +144,7 @@ export function buildHybridQuote(input: {
   return {
     schemaVersion: 1 as const,
     currency: 'MXN' as const,
-    interval: 'MONTHLY' as const,
+    interval,
     taxIncluded: true as const,
     total: lines.reduce((sum, line) => sum.add(line.terms.price), new Decimal(0)).toFixed(2),
     lines,
