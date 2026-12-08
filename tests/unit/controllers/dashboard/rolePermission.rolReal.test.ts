@@ -165,3 +165,43 @@ it('borrar con una versión que no es texto (repetida o vacía) responde 400 y n
   }
   expect(borrar).not.toHaveBeenCalled()
 })
+
+describe('D12 rumbo C: la Apariencia viaja en el mismo PUT', () => {
+  const req = (body: unknown) =>
+    ({ params: { venueId: 'venue-B', role: 'WAITER' }, body, authContext: { userId: 'u1' }, resolvedRole: 'OWNER' }) as any
+
+  it('pasa la Apariencia y su versión al servicio', async () => {
+    const r = res()
+    await updateRolePermissions(
+      req({
+        cambios: { marcar: [], desmarcar: [] },
+        version: 'v1',
+        apariencia: { displayName: 'Mesera', color: null },
+        versionApariencia: 'a1',
+      }),
+      r,
+      jest.fn(),
+    )
+    expect(guardarCambios).toHaveBeenCalledWith(
+      expect.objectContaining({ apariencia: { displayName: 'Mesera', color: null }, versionApariencia: 'a1', version: 'v1' }),
+    )
+    expect(r.status).toHaveBeenCalledWith(200)
+  })
+
+  it('sin Apariencia, el servicio no la recibe (como hoy)', async () => {
+    await updateRolePermissions(req({ cambios: { marcar: ['menu:read'], desmarcar: [] }, version: 'v1' }), res(), jest.fn())
+    expect(guardarCambios.mock.calls[0][0]).not.toHaveProperty('apariencia')
+  })
+
+  it('una Apariencia con campos ajenos (isActive, sortOrder) es 400 CAMBIOS_INVALIDOS', async () => {
+    const r = res()
+    await updateRolePermissions(
+      req({ cambios: { marcar: [], desmarcar: [] }, version: 'v1', apariencia: { isActive: false }, versionApariencia: 'a1' }),
+      r,
+      jest.fn(),
+    )
+    expect(r.status).toHaveBeenCalledWith(400)
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'CAMBIOS_INVALIDOS' }))
+    expect(guardarCambios).not.toHaveBeenCalled()
+  })
+})

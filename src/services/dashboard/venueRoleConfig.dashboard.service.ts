@@ -46,7 +46,7 @@ export const DEFAULT_ROLE_DISPLAY_NAMES: Record<StaffRole, string> = {
 /**
  * Default sort order for roles (for UI display)
  */
-const DEFAULT_ROLE_SORT_ORDER: Record<StaffRole, number> = {
+export const DEFAULT_ROLE_SORT_ORDER: Record<StaffRole, number> = {
   [StaffRole.SUPERADMIN]: 0,
   [StaffRole.OWNER]: 1,
   [StaffRole.ADMIN]: 2,
@@ -221,6 +221,11 @@ export async function updateVenueRoleConfigs(venueId: string, configs: RoleConfi
   return getVenueRoleConfigs(venueId)
 }
 
+/** El nombre de un puesto sin Apariencia propia: el de su giro, o el genérico (como `getVenueRoleConfigs`). */
+export function nombreDeFabrica(role: StaffRole, venueType: string | null | undefined): string {
+  return sectorRoleDefaults(venueType)[role] ?? DEFAULT_ROLE_DISPLAY_NAMES[role]
+}
+
 /**
  * Get display name for a specific role at a venue
  *
@@ -355,7 +360,7 @@ export async function resetAllRoleConfigs(venueId: string): Promise<void> {
  * fallar a `getBusinessCategory`. Por eso se traducen antes, y todo va dentro de un try:
  * un giro desconocido debe degradar al default generico, nunca tumbar la consulta.
  */
-function sectorRoleDefaults(venueType: string | null | undefined): Partial<Record<StaffRole, string>> {
+export function sectorRoleDefaults(venueType: string | null | undefined): Partial<Record<StaffRole, string>> {
   if (!venueType) return {}
   const equivalencias: Record<string, string> = {
     HOTEL_RESTAURANT: 'RESTAURANT',

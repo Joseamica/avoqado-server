@@ -34,6 +34,57 @@ import {
 import { listaDeMigracion } from '../../lib/migracionListaExacta'
 import { logAction } from './activity-log.service'
 import { getUserAccess, hasPermission as accesoConcede } from '../access/access.service'
+import { DEFAULT_ROLE_SORT_ORDER, nombreDeFabrica } from './venueRoleConfig.dashboard.service'
+
+/** La Apariencia de un puesto como la pinta el editor (D12, rumbo C): la misma que contesta `/role-config`. */
+export type AparienciaDelPuesto = { displayName: string; description: string | null; color: string | null; showAsSeller: boolean }
+/** Lo que el editor manda de la Apariencia: SÓLO los campos que el dueño tocó. `color: null` lo quita. */
+export type CambiosDeApariencia = { displayName?: string; description?: string; color?: string | null; showAsSeller?: boolean }
+
+const SELECT_APARIENCIA = { displayName: true, description: true, color: true, showAsSeller: true, updatedAt: true } as const
+type FilaDeApariencia = AparienciaDelPuesto & { updatedAt: Date }
+
+const aparienciaDeFila = (
+  role: StaffRole,
+  fila: FilaDeApariencia | null | undefined,
+  venueType: string | null | undefined,
+): AparienciaDelPuesto =>
+  fila
+    ? { displayName: fila.displayName, description: fila.description || null, color: fila.color, showAsSeller: fila.showAsSeller }
+    : { displayName: nombreDeFabrica(role, venueType), description: null, color: null, showAsSeller: true }
+
+/** Recorta y valida lo que llega (el controlador ya revisó la forma). El SERVIDOR guarda «sin descripción» como `null`. */
+function normalizarApariencia(a: CambiosDeApariencia): CambiosDeApariencia {
+  const n: CambiosDeApariencia = {}
+  if (a.displayName !== undefined) {
+    n.displayName = a.displayName.trim()
+    if (!n.displayName) throw new BadRequestError('El nombre del puesto es obligatorio.', 'CAMBIOS_INVALIDOS')
+    if (n.displayName.length > 50) throw new BadRequestError('El nombre del puesto admite hasta 50 caracteres.', 'CAMBIOS_INVALIDOS')
+  }
+  if (a.description !== undefined) {
+    const d = a.description.trim()
+    if (d.length > 200) throw new BadRequestError('La descripción del puesto admite hasta 200 caracteres.', 'CAMBIOS_INVALIDOS')
+    n.description = d
+  }
+  if (a.color !== undefined) {
+    if (a.color !== null && !/^#[0-9A-Fa-f]{6}$/.test(a.color)) {
+      throw new BadRequestError('El color debe ser un código hexadecimal válido, por ejemplo #7C3AED.', 'CAMBIOS_INVALIDOS')
+    }
+    n.color = a.color
+  }
+  if (a.showAsSeller !== undefined) n.showAsSeller = a.showAsSeller
+  return n
+}
+
+/** Lo que de verdad cambia contra lo guardado (`description: ''` = quitarla). */
+function cambiosRealesDeApariencia(pedido: CambiosDeApariencia, actual: AparienciaDelPuesto): CambiosDeApariencia {
+  const r: CambiosDeApariencia = {}
+  if (pedido.displayName !== undefined && pedido.displayName !== actual.displayName) r.displayName = pedido.displayName
+  if (pedido.description !== undefined && (pedido.description || null) !== actual.description) r.description = pedido.description
+  if (pedido.color !== undefined && pedido.color !== actual.color) r.color = pedido.color
+  if (pedido.showAsSeller !== undefined && pedido.showAsSeller !== actual.showAsSeller) r.showAsSeller = pedido.showAsSeller
+  return r
+}
 
 /** El panel viejo (lista completa o «Restablecer» sin versión) no reescribe un puesto que ya es lista exacta. */
 const puestoConListaExacta = () =>
@@ -125,9 +176,10 @@ export async function getAllRolePermissions(venueId: string) {
   const admiteCambios = await escrituraAbierta(prisma)
 
   // Get custom permissions and staff counts per role in parallel
-  const [customPermissions, staffCounts] = await Promise.all([
+  const [customPermissions, staffCounts, apariencias] = await Promise.all([
     prisma.venueRolePermission.findMany({
       where: { venueId },
+      take: 50, // una fila por puesto: a lo más 9
       include: {
         modifier: {
           select: {
@@ -144,6 +196,8 @@ export async function getAllRolePermissions(venueId: string) {
       where: { venueId, active: true },
       _count: { role: true },
     }),
+    // D12, rumbo C: la Apariencia viaja en la MISMA lectura que las casillas (una fila por puesto: a lo más 9).
+    prisma.venueRoleConfig.findMany({ where: { venueId }, select: { role: true, ...SELECT_APARIENCIA }, take: 50 }),
   ])
 
   // Build a map of role -> count
@@ -183,6 +237,13 @@ export async function getAllRolePermissions(venueId: string) {
       ...camposDelEditor(role, custom, admiteCambios),
       /** Lo que el editor manda de regreso para saber si otra persona cambió el puesto mientras lo editaba. */
       version: custom ? custom.updatedAt.toISOString() : 'fabrica',
+      // D12, rumbo C (campos nuevos y opcionales): la Apariencia del puesto y su versión, que el guardado único manda de regreso.
+      apariencia: aparienciaDeFila(
+        role,
+        apariencias.find(a => a.role === role),
+        venue.type,
+      ),
+      versionApariencia: versionDeFila(apariencias.find(a => a.role === role) ?? null),
     }
   })
 }
@@ -238,7 +299,19 @@ export async function guardarCambiosDelPuesto(p: {
   version: string
   modifiedById: string
   modifierRole: StaffRole
-}): Promise<{ role: StaffRole; permissions: string[]; listaExacta: true; cambio: boolean; version: string }> {
+  /** D12, rumbo C: la Apariencia del puesto en el MISMO guardado (sólo lo que el dueño tocó), con la versión que leyó. */
+  apariencia?: CambiosDeApariencia
+  versionApariencia?: string
+}): Promise<{
+  role: StaffRole
+  permissions: string[]
+  listaExacta: true
+  cambio: boolean
+  version: string
+  apariencia?: AparienciaDelPuesto
+  versionApariencia?: string
+  cambioApariencia?: boolean
+}> {
   const { venueId, role, cambios, version, modifiedById, modifierRole } = p
   // `efectivosDeFila` no lee listas exactas en SUPERADMIN: guardarla volvería exacta una fila que nadie lee.
   if (role === StaffRole.SUPERADMIN) {
@@ -251,6 +324,11 @@ export async function guardarCambiosDelPuesto(p: {
   if (desconocidos.length > 0) {
     throw new BadRequestError(`Permisos desconocidos: ${desconocidos.join(', ')}.`, 'PERMISO_DESCONOCIDO')
   }
+  // Sin la versión que leyó, la Apariencia pisaría a ciegas lo que otra persona guardó: se pide recargar.
+  if (p.apariencia !== undefined && !p.versionApariencia) {
+    throw new BadRequestError('Falta la versión de la apariencia que se leyó; recarga la página.', 'CAMBIOS_INVALIDOS')
+  }
+  const pedidoDeApariencia = p.apariencia !== undefined ? normalizarApariencia(p.apariencia) : undefined
 
   const r = await prisma.$transaction(async tx => {
     await candadoDelPuesto(tx, venueId, role)
@@ -260,6 +338,14 @@ export async function guardarCambiosDelPuesto(p: {
       select: { ...SELECT_FILA_DE_ROL, updatedAt: true },
     })
     if (versionDeFila(fila) !== version) throw editorDesactualizado()
+    // La Apariencia se lee bajo el MISMO candado y con su propia versión: si otra persona la cambió, 409 y nada se escribe.
+    let filaApariencia: FilaDeApariencia | null = null
+    let venueType: string | null | undefined
+    if (pedidoDeApariencia) {
+      filaApariencia = await tx.venueRoleConfig.findUnique({ where: { venueId_role: { venueId, role } }, select: SELECT_APARIENCIA })
+      if (versionDeFila(filaApariencia) !== p.versionApariencia) throw editorDesactualizado()
+      if (!filaApariencia) venueType = (await tx.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type
+    }
 
     const antes = efectivosDeFila(role, fila).filter(x => x !== SIN_PERMISOS)
     const resultado = listaTrasCambios(antes, cambios, role)
@@ -282,27 +368,91 @@ export async function guardarCambiosDelPuesto(p: {
       }
     }
 
+    // La Apariencia que de verdad cambia, y el permiso de cambiarla (el mismo que pide `/role-config`), ANTES de escribir nada.
+    const aparienciaActual = pedidoDeApariencia ? aparienciaDeFila(role, filaApariencia, venueType) : undefined
+    const nuevaApariencia = pedidoDeApariencia && aparienciaActual ? cambiosRealesDeApariencia(pedidoDeApariencia, aparienciaActual) : {}
+    const cambiaApariencia = Object.keys(nuevaApariencia).length > 0
+    if (cambiaApariencia) {
+      const acceso = await getUserAccess(modifiedById, venueId, undefined, undefined, tx)
+      if (!accesoConcede(acceso, 'role-config:update')) {
+        throw new ForbiddenError('No tienes permiso para cambiar el nombre ni la apariencia de los puestos.')
+      }
+    }
+
     const igual = lista.length === new Set(antes).size && lista.every(x => antes.includes(x))
-    if (igual) return { antes, lista, cambio: false, version }
-    const ahora = new Date()
-    const updatedAt = siguienteVersion(fila)
-    const escrita = await tx.venueRolePermission.upsert({
-      where: { venueId_role: { venueId, role } },
-      create: {
-        venueId,
-        role,
-        permissions: [],
-        deniedPermissions: [],
-        exactPermissions: lista,
-        exactSince: ahora,
-        modifiedBy: modifiedById,
-        updatedAt,
-      },
-      update: { exactPermissions: lista, exactSince: ahora, modifiedBy: modifiedById, updatedAt },
-      select: { updatedAt: true },
-    })
-    return { antes, lista, cambio: true, version: escrita.updatedAt.toISOString() }
+    let versionNueva = version
+    if (!igual) {
+      const ahora = new Date()
+      const updatedAt = siguienteVersion(fila)
+      const escrita = await tx.venueRolePermission.upsert({
+        where: { venueId_role: { venueId, role } },
+        create: {
+          venueId,
+          role,
+          permissions: [],
+          deniedPermissions: [],
+          exactPermissions: lista,
+          exactSince: ahora,
+          modifiedBy: modifiedById,
+          updatedAt,
+        },
+        update: { exactPermissions: lista, exactSince: ahora, modifiedBy: modifiedById, updatedAt },
+        select: { updatedAt: true },
+      })
+      versionNueva = escrita.updatedAt.toISOString()
+    }
+
+    let apariencia = aparienciaActual
+    let versionApariencia = pedidoDeApariencia ? versionDeFila(filaApariencia) : undefined
+    if (cambiaApariencia && aparienciaActual) {
+      const descripcion = nuevaApariencia.description !== undefined ? nuevaApariencia.description || null : undefined
+      const escrita = await tx.venueRoleConfig.upsert({
+        where: { venueId_role: { venueId, role } },
+        create: {
+          venueId,
+          role,
+          displayName: nuevaApariencia.displayName ?? aparienciaActual.displayName,
+          description: descripcion ?? null,
+          color: nuevaApariencia.color ?? null,
+          showAsSeller: nuevaApariencia.showAsSeller ?? true,
+          isActive: true,
+          sortOrder: DEFAULT_ROLE_SORT_ORDER[role],
+          updatedAt: siguienteVersion(filaApariencia),
+        },
+        update: {
+          ...(nuevaApariencia.displayName !== undefined ? { displayName: nuevaApariencia.displayName } : {}),
+          ...(descripcion !== undefined ? { description: descripcion } : {}),
+          ...(nuevaApariencia.color !== undefined ? { color: nuevaApariencia.color } : {}),
+          ...(nuevaApariencia.showAsSeller !== undefined ? { showAsSeller: nuevaApariencia.showAsSeller } : {}),
+          updatedAt: siguienteVersion(filaApariencia),
+        },
+        select: SELECT_APARIENCIA,
+      })
+      apariencia = aparienciaDeFila(role, escrita, venueType)
+      versionApariencia = escrita.updatedAt.toISOString()
+    }
+    return {
+      antes,
+      lista,
+      cambio: !igual,
+      version: versionNueva,
+      apariencia,
+      versionApariencia,
+      cambioApariencia: cambiaApariencia,
+      nuevaApariencia,
+    }
   })
+
+  if (r.cambioApariencia) {
+    logAction({
+      staffId: modifiedById,
+      venueId,
+      action: 'ROLE_CONFIGS_UPDATED',
+      entity: 'VenueRoleConfig',
+      entityId: venueId,
+      data: { role, campos: Object.keys(r.nuevaApariencia) },
+    })
+  }
 
   if (r.cambio) {
     logAction({
@@ -321,6 +471,9 @@ export async function guardarCambiosDelPuesto(p: {
     listaExacta: true,
     cambio: r.cambio,
     version: r.version,
+    ...(pedidoDeApariencia
+      ? { apariencia: r.apariencia, versionApariencia: r.versionApariencia, cambioApariencia: r.cambioApariencia }
+      : {}),
   }
 }
 

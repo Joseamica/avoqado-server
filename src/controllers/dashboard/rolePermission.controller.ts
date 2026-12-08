@@ -24,6 +24,23 @@ const cuerpoConCambios = z.object({
   version: z
     .string({ required_error: 'Falta la versión que se leyó; recarga la página', invalid_type_error: 'La versión debe ser texto' })
     .min(1, 'Falta la versión que se leyó; recarga la página'),
+  // D12, rumbo C: la Apariencia del puesto en el MISMO guardado (sólo lo que el dueño tocó) y la versión que leyó del GET.
+  apariencia: z
+    .object(
+      {
+        displayName: z
+          .string({ invalid_type_error: 'El nombre del puesto debe ser texto' })
+          .max(100, 'El nombre del puesto es muy largo')
+          .optional(),
+        description: z.string({ invalid_type_error: 'La descripción debe ser texto' }).max(400, 'La descripción es muy larga').optional(),
+        color: z.string({ invalid_type_error: 'El color debe ser texto' }).max(7, 'El color no es válido').nullable().optional(),
+        showAsSeller: z.boolean({ invalid_type_error: '«Aparece como vendedor» debe ser sí o no' }).optional(),
+      },
+      { invalid_type_error: 'La apariencia no tiene la forma esperada' },
+    )
+    .strict('La apariencia trae campos que no se pueden guardar aquí')
+    .optional(),
+  versionApariencia: z.string({ invalid_type_error: 'La versión de la apariencia debe ser texto' }).min(1).optional(),
 })
 
 /**
@@ -132,6 +149,9 @@ export async function updateRolePermissions(req: Request, res: Response, next: N
         version: cuerpo.data.version,
         modifiedById,
         modifierRole,
+        ...(cuerpo.data.apariencia !== undefined
+          ? { apariencia: cuerpo.data.apariencia, versionApariencia: cuerpo.data.versionApariencia }
+          : {}),
       })
       res.status(200).json({ success: true, message: 'Permisos guardados', data: result })
       return
