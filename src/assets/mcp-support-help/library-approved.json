@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T21:16:15.447Z",
-  "approvedHash": "a61745bdc97147ec8f8ddce2cb1a892f4882df1104bc39ed41351aee206aff25",
+  "approvedAt": "2026-12-08T21:37:56.024Z",
+  "approvedHash": "35a7508ba069cc39eef6bd65ff34e28ec0f16dceecd9b8ce514a60d2affe6b80",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -333,7 +333,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "f8b397afc60b8075de4e0689853154ae32e52676e39e2687cbd57e0a48b2397d",
+      "sha256": "222ee555fc281cf0138451257ddf94b1e04eaa179ce2717fb48e05bf04bc17d4",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -342,7 +342,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "c28be10867e6a22bef73358884b1627a85081675bc0ba118f9419abfa80ec240",
+      "sha256": "aba1649cf1a258232ec39feb11d4a3a9e7148c96b0a65391a44521623c6af791",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -350,7 +350,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "023f58c9998eb1d26e6d447d0ae89c42a1d8b84ccb9bdd808caaa370128cd0bd",
+      "sha256": "9168d4bfb8596875eb457845e9c5044fdd7e34edd019d6ac29cf27704c052956",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -1040,7 +1040,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "6ca6e0cc1f5d92bdd72c9ff4d192a7e8dfb862e3b063592eed3ddac5f1b7903e",
+      "sha256": "487cdcaf8e70e61c0932b18e34045ab08d656c9d39f58336348eff2378794950",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1749,7 +1749,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "01a3d6916d83414538edcff0fa46bdf42738bf0b4c1ec3042de2e746535be2e5",
+      "sha256": "5c9d0d68d8d5969017c8a1891d815e395d15260df2759a1817004db59d84933b",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1757,7 +1757,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "fc276f519a8125bf89bb12ce43da7f2b350715cc723e4c4cc3cddb0449e7c5df",
+      "sha256": "c5d61d3661015707b9ee12e1c6ccc313a9f0cce16fb4135f6c087ec3239590a5",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1765,7 +1765,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "f52a480b8c8d26f1cb877cb8a20c49988bfe36f18d55e503a118701f7a179827",
+      "sha256": "f7e123d7484fec9b0eef89739e1ad85fc940fcdbea49890b1dcc184f9ae3454d",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",
