@@ -264,7 +264,7 @@ function mundoDeLectura() {
   prismaMock.cashDrawerSession.findMany.mockResolvedValue([sesionCerrada()] as any)
   prismaMock.cashDrawerSession.count.mockResolvedValue(1)
   ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValue([
-    { sessionId: 's-1', total: D('80'), ...tardio(), aparato: 'tablet-1', horaDelCobro: HORA },
+    { total: D('80'), ...tardio(), sessionId: 's-1', aparato: 'tablet-1', horaDelCobro: HORA },
   ])
 }
 

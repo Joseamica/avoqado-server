@@ -168,7 +168,7 @@ export async function listarEfectivoSinCorte(
     ORDER BY f.hora DESC, f.llave DESC
   `
   const totales = todas.slice(0, 1)
-  const filas = todas.filter(f => f.id !== null)
+  const filas = todas.filter((f): f is (typeof todas)[number] & { id: string } => f.id !== null)
   const hayMas = filas.length > limite
   const pagina = filas.slice(0, limite)
   return {

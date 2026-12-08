@@ -234,7 +234,7 @@ export async function avisarEfectivoSinCorte(
   let despues: { createdAt: Date; id: string } | null = null
   let avisados = 0
   for (;;) {
-    const candidatos = await prisma.$queryRaw<Array<{ id: string; venueId: string; orderId: string | null; createdAt: Date }>>`
+    const candidatos: Array<{ id: string; venueId: string; orderId: string | null; createdAt: Date }> = await prisma.$queryRaw`
       SELECT DISTINCT p.id, p."venueId", p."orderId", p."createdAt"
       FROM ${DESDE_LOS_COMPONENTES}
       WHERE ${sqlSinCorte(null, Prisma.sql`p."createdAt" >= ${utcTs(desde)} AND p."createdAt" <= ${utcTs(hasta)}`)}
@@ -257,7 +257,7 @@ export async function avisarEfectivoSinCorte(
     `
     for (const c of candidatos) if (await avisarUnoSinCorte(c)) avisados++
     if (candidatos.length < limite) return avisados
-    const ultimo = candidatos[candidatos.length - 1]
+    const ultimo: { id: string; createdAt: Date } = candidatos[candidatos.length - 1]
     despues = { createdAt: new Date(ultimo.createdAt), id: ultimo.id }
     if (Date.now() >= fin) {
       logger.warn('[CAJA] el barrido de «sin corte» gastó su tiempo y dejó pagos pendientes; sigue en el siguiente barrido', {
