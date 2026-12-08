@@ -356,25 +356,28 @@ export async function getCustomerDiscounts(
   const conTope = customerDiscounts.filter(cd => topeDe(cd) !== null).map(cd => cd.discountId)
   const usos = new Map<string, number>()
   if (conTope.length > 0) {
+    // Codex r12 / CI (miCuenta R5'): la constancia se busca desde las constancias del negocio (pocas), no una por cuenta × descuento.
+    // Una cuenta fusionada sólo cuenta por su constancia (sus filas reales siguen fuera, como el motor).
     const filas = await db.$queryRaw<Array<{ discountId: string; ventas: number }>>`
-      SELECT x."discountId", count(DISTINCT o.id)::int AS ventas
-      FROM "Order" o
-      CROSS JOIN LATERAL (
-        SELECT od."discountId" FROM "OrderDiscount" od
-        WHERE od."orderId" = o.id AND od."discountId" = ANY(${conTope}::text[])
-          AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true'
-        UNION
-        SELECT u.did FROM unnest(${conTope}::text[], ${conTope.map(endpointDeLaCortesiaDeMesa)}::text[]) AS u(did, ep)
-        WHERE EXISTS (
-          SELECT 1 FROM "IdempotencyRequest" ir
-          WHERE ir."organizationId" = ${venueId} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
-            AND ir.endpoint = u.ep AND ir."idempotencyKey" = o.id
-        )
-        OFFSET 0
-      ) x
-      WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId}
-        AND (o.status::text NOT IN ('CANCELLED', 'DELETED') OR o."mergedIntoOrderId" IS NOT NULL)
-      GROUP BY x."discountId"`
+      SELECT o."discountId", count(DISTINCT o.id)::int AS ventas FROM (
+        SELECT o.id, x."discountId"
+        FROM "Order" o
+        CROSS JOIN LATERAL (
+          SELECT od."discountId" FROM "OrderDiscount" od
+          WHERE od."orderId" = o.id AND od."discountId" = ANY(${conTope}::text[])
+            AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
+        ) x
+        WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+        UNION ALL
+        SELECT o.id, split_part(ir.endpoint, '/', 4)
+        FROM "IdempotencyRequest" ir
+        JOIN "Order" o ON o.id = ir."idempotencyKey"
+        WHERE ir."organizationId" = ${venueId} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
+          AND ir.endpoint = ANY(${conTope.map(endpointDeLaCortesiaDeMesa)}::text[])
+          AND o."customerId" = ${customerId} AND o."venueId" = ${venueId}
+          AND (o.status::text NOT IN ('CANCELLED', 'DELETED') OR o."mergedIntoOrderId" IS NOT NULL)
+      ) o
+      GROUP BY o."discountId"`
     for (const f of filas) usos.set(f.discountId, f.ventas)
   }
 

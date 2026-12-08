@@ -727,37 +727,38 @@ const susUsos = Prisma.sql`COALESCE((SELECT u.n FROM usos u WHERE u."discountId"
  *  - hz:b0c28cec:D17 v2: sus cuentas anuladas o borradas tampoco (anular sin cobrar no gasta), como el motor y el descuento asignado.
  *    Y cuenta CUENTAS, no filas (Codex r5 #3: etiqueta + cupón del mismo descuento en una cuenta = 1 uso).
  *  - D13-B (Codex de publicación r8 #3): la cortesía sin tope de Mesas no deja fila; su constancia (`llaveDelDescuentoDeMesa`) cuenta
- *    como una cuenta con ese descuento, como en el motor. Se busca sólo para los descuentos del negocio con «por cliente» (pocos; sin
- *    ellos no cuesta nada), sin mirar su tipo de hoy (Codex r10 #5: el DUEÑO pudo cambiarla a % después).
+ *    como una cuenta con ese descuento, como en el motor, sin mirar su tipo de hoy (Codex r10 #5). Se busca desde las constancias del
+ *    negocio (índice único por negocio y actor; pocas), no una por cuenta × descuento (CI, R5': 10,000 × 100 pasaba de 150 ms). Una
+ *    cuenta fusionada cuenta sólo por su constancia (Codex r11 #1).
  *  - Sus usos (`usos`) se cuentan UNA vez y desde SUS órdenes (`Order(customerId)` → `OrderDiscount(orderId)`; el `OFFSET 0` impide
  *    que Postgres lo cambie por un recorrido de las aplicaciones del descuento, que son de todas las clientas). Es `MATERIALIZED` y
  *    sólo se lee dentro del `CASE`: si ningún candidato tiene límite por clienta, no se calcula (R5', medido en
  *    `miCuenta.integration.test.ts`).
  *    ponytail: recorre el historial de UNA clienta (10,000 órdenes medidas); si alguien pasa de ahí, índice
- *    `Order(venueId, customerId)` o un contador por (clienta, descuento). La constancia de la cortesía cuesta una búsqueda por índice
- *    por cuenta × descuento con «por cliente» (sin medir con muchos; si pesa, el mismo contador lo resuelve).
+ *    `Order(venueId, customerId)` o un contador por (clienta, descuento). ponytail: las constancias se recorren todas las del negocio
+ *    (una por cortesía sin tope dada en Mesas); si un negocio junta cientos de miles, el mismo contador lo resuelve.
  */
 function cteDeDescuentos(venueId: string, customerId: string, ahora: Date): Prisma.Sql {
   return Prisma.sql`
     WITH usos AS MATERIALIZED (
-      SELECT x."discountId", count(DISTINCT o.id)::int AS n
-      FROM "Order" o
-      CROSS JOIN LATERAL (
-        SELECT od."discountId" FROM "OrderDiscount" od WHERE od."orderId" = o.id AND od."discountId" IS NOT NULL
-          AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true'
-        UNION
-        SELECT dc.id FROM "Discount" dc
-        WHERE dc."venueId" = ${venueId} AND dc."maxUsesPerCustomer" IS NOT NULL
-          AND EXISTS (
-            SELECT 1 FROM "IdempotencyRequest" ir
-            WHERE ir."organizationId" = ${venueId} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
-              AND ir.endpoint = 'POST /mobile/discounts/' || dc.id || '/cortesia-de-mesa' AND ir."idempotencyKey" = o.id
-          )
-        OFFSET 0
-      ) x
-      WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId}
-        AND (o.status::text NOT IN ('CANCELLED', 'DELETED') OR o."mergedIntoOrderId" IS NOT NULL)
-      GROUP BY x."discountId"
+      SELECT o."discountId", count(DISTINCT o.id)::int AS n FROM (
+        SELECT o.id, x."discountId"
+        FROM "Order" o
+        CROSS JOIN LATERAL (
+          SELECT od."discountId" FROM "OrderDiscount" od WHERE od."orderId" = o.id AND od."discountId" IS NOT NULL
+            AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
+        ) x
+        WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+        UNION ALL
+        SELECT o.id, split_part(ir.endpoint, '/', 4)
+        FROM "IdempotencyRequest" ir
+        JOIN "Order" o ON o.id = ir."idempotencyKey"
+        WHERE ir."organizationId" = ${venueId} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
+          AND ir.endpoint LIKE 'POST /mobile/discounts/%/cortesia-de-mesa'
+          AND o."customerId" = ${customerId} AND o."venueId" = ${venueId}
+          AND (o.status::text NOT IN ('CANCELLED', 'DELETED') OR o."mergedIntoOrderId" IS NOT NULL)
+      ) o
+      GROUP BY o."discountId"
     ),
     candidatos AS (
       SELECT d.id, d.name, d.type::text AS type, d.value, d."createdAt", LEAST(cd."validUntil", d."validUntil") AS hasta
