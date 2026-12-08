@@ -631,8 +631,13 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
             duration: updated.duration,
             // hz:6ecaa6e1:D2: el ESTUDIO cambió la hora de inicio de una clase ya reservada: cancelarla o cambiarla ya no le cuesta
             // a la clienta hasta que empiece (`politicaDeCancelacionDeLaReserva`). Cambiar sólo el fin no cuenta, ni corregir la
-            // hora de una clase que ya pasó (Codex r1 #4).
-            ...(seMovioUnaClaseFutura ? { classTimeChangedAt: checkedAt } : {}),
+            // hora de una clase que ya pasó (Codex r1 #4). Mover el inicio de una clase que ya empezó BORRA la marca de una edición
+            // anterior: ni la cancelación gratis ni su aviso pendiente siguen valiendo (Codex r3 #3).
+            ...(seMovioUnaClaseFutura
+              ? { classTimeChangedAt: checkedAt }
+              : updated.startsAt.getTime() !== session.startsAt.getTime()
+                ? { classTimeChangedAt: null }
+                : {}),
           },
           select: { id: true },
         })

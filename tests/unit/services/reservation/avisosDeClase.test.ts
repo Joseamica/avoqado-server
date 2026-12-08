@@ -184,6 +184,19 @@ describe('avisarClaseMovida', () => {
     expect(mockWhats).toHaveBeenCalledTimes(2)
   })
 
+  // Codex r3 #4: un correo que se queda colgado no deja a las demás sin aviso hasta que empieza la clase.
+  it('un envío que no contesta no detiene el aviso de las demás', async () => {
+    P.reservation.findMany.mockResolvedValue([
+      reserva({ id: 'r1', guestEmail: 'lenta@correo.mx' }),
+      reserva({ id: 'r2', guestEmail: 'b@correo.mx' }),
+    ] as any)
+    mockReagendada.mockImplementation((email: string) => (email === 'lenta@correo.mx' ? new Promise(() => {}) : Promise.resolve(true)))
+    void avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2'], antes: ANTES, nueva: AHORA, marca: MARCA })
+    await new Promise(r => setTimeout(r, 20))
+    expect(mockReagendada).toHaveBeenCalledWith('b@correo.mx', expect.anything())
+    expect(mockWhats).toHaveBeenCalledTimes(1)
+  })
+
   it('sin reservas no lee nada', async () => {
     await avisarClaseMovida({ venueId: 'v1', reservationIds: [], antes: ANTES, nueva: AHORA, marca: MARCA })
     expect(P.reservation.findMany).not.toHaveBeenCalled()

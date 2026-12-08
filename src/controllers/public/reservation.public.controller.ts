@@ -1873,10 +1873,20 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
   const creditsUsed = redeems.reduce((sum, t) => sum + Math.abs(t.quantity), 0)
   // D679 (N14): canje por canje, con la misma regla que la devolución: un Ilimitado regresa completo, salvo que su compra ya se
   // haya reembolsado (Codex código r1 #7: ese saldo está anulado, no hay nada que regresar).
-  const creditsRefundable = redeems.reduce((sum, t) => {
-    if (!t.creditItemBalance.unlimited) return sum + Math.floor((Math.abs(t.quantity) * cancellationPreview.refundPercent) / 100)
-    return t.creditPackPurchase.status === 'REFUNDED' ? sum : sum + Math.abs(t.quantity)
-  }, 0)
+  // Una reserva ya cancelada dice lo que DE VERDAD se le devolvió (sus devoluciones), no lo que la política de hoy daría: el negocio
+  // pudo cambiarla después, o la cancelación se decidió un instante antes de lo que quedó guardado (hz:6ecaa6e1:D2, Codex r3 #1).
+  const creditsRefundable =
+    reservation.status === 'CANCELLED'
+      ? ((
+          await prisma.creditTransaction.aggregate({
+            where: { venueId: reservation.venueId, reservationId: reservation.id, type: 'REFUND', quantity: { gt: 0 } },
+            _sum: { quantity: true },
+          })
+        )._sum.quantity ?? 0)
+      : redeems.reduce((sum, t) => {
+          if (!t.creditItemBalance.unlimited) return sum + Math.floor((Math.abs(t.quantity) * cancellationPreview.refundPercent) / 100)
+          return t.creditPackPurchase.status === 'REFUNDED' ? sum : sum + Math.abs(t.quantity)
+        }, 0)
   const todoIlimitado = redeems.length > 0 && redeems.every(t => t.creditItemBalance.unlimited)
 
   // Fetch modifiers if any were selected on the reservation
@@ -1955,6 +1965,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
         startsAt: reservation.startsAt,
         allowCustomerCancel: politica.allowCustomerCancel,
         minHoursBeforeStart: politica.minHoursBeforeStart,
+        ahora: momento,
       })
       return {
         allowed: decision.allowed,
@@ -1978,7 +1989,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
       allowed:
         settings.cancellation.allowCustomerReschedule &&
         (reservation.status === 'CONFIRMED' || reservation.status === 'PENDING') &&
-        isWithinWindow(reservation.startsAt, politica.minHoursBeforeStart),
+        isWithinWindow(reservation.startsAt, politica.minHoursBeforeStart, momento),
       kind: (reservation as any).classSessionId ? 'class' : 'appointment',
       minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
       productId: (reservation as any).productId ?? null,
@@ -2035,9 +2046,9 @@ function instructorName(staff: { firstName: string | null; lastName: string | nu
   return nombre || null
 }
 
-function isWithinWindow(startsAt: Date, minHoursBefore: number | null): boolean {
+function isWithinWindow(startsAt: Date, minHoursBefore: number | null, ahora: Date = new Date()): boolean {
   if (minHoursBefore == null) return true
-  const hoursUntilStart = (startsAt.getTime() - Date.now()) / 3_600_000
+  const hoursUntilStart = (startsAt.getTime() - ahora.getTime()) / 3_600_000
   return hoursUntilStart >= minHoursBefore
 }
 
@@ -2065,13 +2076,15 @@ export function computeCancelDecision(args: {
   startsAt: Date
   allowCustomerCancel: boolean
   minHoursBeforeStart: number | null
+  /** El momento en que se decide (la llegada de la petición); por defecto, ahora. */
+  ahora?: Date
 }): { allowed: boolean; reason: CancelBlockedReason } {
   if (!args.allowCustomerCancel) return { allowed: false, reason: 'NOT_ALLOWED' }
   // Only future, still-active reservations can be cancelled by the customer.
   if (args.status !== 'CONFIRMED' && args.status !== 'PENDING') {
     return { allowed: false, reason: 'NOT_CANCELLABLE_STATUS' }
   }
-  if (!isWithinWindow(args.startsAt, args.minHoursBeforeStart)) {
+  if (!isWithinWindow(args.startsAt, args.minHoursBeforeStart, args.ahora)) {
     return { allowed: false, reason: 'TOO_LATE' }
   }
   return { allowed: true, reason: null }
@@ -2351,6 +2364,7 @@ function respuestaDeYaCancelada(r: {
 
 export async function cancelReservation(req: Request, res: Response, next: NextFunction) {
   try {
+    const decididaEn = new Date() // hz:6ecaa6e1:D2 (Codex r3 #2): la llegada de la petición, antes de cualquier lectura
     const { venueSlug, cancelSecret } = req.params
     const leida = await leerLaLiga(venueSlug, cancelSecret)
     let creadaAqui: string | null = null
@@ -2375,7 +2389,7 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
     try {
       const reservation =
         'reservation' in leida ? leida.reservation : await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret)
-      res.json(await cancelarDesdeLaLiga(req, venueSlug, cancelSecret, reservation))
+      res.json(await cancelarDesdeLaLiga(req, venueSlug, cancelSecret, reservation, decididaEn))
     } catch (error) {
       // A10: sólo el POST que creó la cita decide su aviso, antes de contestar. Si sigue viva (la política no deja cancelar, o un error
       // pasajero), sale su confirmación con el error de siempre; si quedó cancelada, el aviso lo relee y no sale nada.
@@ -2388,9 +2402,14 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
 }
 
 /** La cancelación de siempre de una reserva que existe; devuelve la respuesta. */
-async function cancelarDesdeLaLiga(req: Request, venueSlug: string, cancelSecret: string, reservation: ReservaDeLaLiga) {
-  // hz:6ecaa6e1:D2 (Codex r2 #1): el guardia y la devolución deciden con el MISMO momento, el de la petición.
-  const decididaEn = new Date()
+async function cancelarDesdeLaLiga(
+  req: Request,
+  venueSlug: string,
+  cancelSecret: string,
+  reservation: ReservaDeLaLiga,
+  // hz:6ecaa6e1:D2 (Codex r2 #1, r3 #2): el plazo, la política y la devolución deciden con el MISMO momento: la llegada de la petición.
+  decididaEn: Date,
+) {
   // hz:ea4f509b:D2 (Codex r4 #1): se cancela la reserva que la página VIO. La página de antes de un cambio de clase (liga vieja, sin el
   // código de la de hoy) recibe 409 con la de hoy y no cancela la nueva.
   const vistaId = await reservationService.reservaVista(reservation, req.body?.expectedConfirmationCode)
@@ -2412,6 +2431,7 @@ async function cancelarDesdeLaLiga(req: Request, venueSlug: string, cancelSecret
       startsAt: reservation.startsAt,
       allowCustomerCancel: politica.allowCustomerCancel,
       minHoursBeforeStart: politica.minHoursBeforeStart,
+      ahora: decididaEn,
     })
     await siLaReglaRechaza(reservation, () => {
       if (decision.allowed) return

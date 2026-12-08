@@ -134,5 +134,29 @@ describe('cancelar desde la liga de la clienta es idempotente', () => {
       expect(decididaEn.getTime()).toBeLessThan(enMediaHora.startsAt.getTime())
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'CANCELLED', creditsRefunded: 1 }))
     })
+
+    // Codex r3 #2: la petición llegó un segundo antes del inicio y leer los ajustes tardó; el plazo se mide con cuándo llegó.
+    it('llegó antes del inicio de la clase movida: pasa aunque el guardia corra ya empezada', async () => {
+      const inicio = new Date('2026-12-09T16:00:00Z')
+      jest.useFakeTimers({ now: new Date(inicio.getTime() - 1_000), doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
+      try {
+        jest
+          .spyOn(reservationService, 'getReservationByCancelSecret')
+          .mockResolvedValue({ ...enMediaHora, startsAt: inicio, classTimeChangedAt: new Date('2026-12-09T10:00:00Z') } as any)
+        jest.spyOn(settingsService, 'getReservationSettings').mockImplementation(async () => {
+          jest.setSystemTime(new Date(inicio.getTime() + 1_000))
+          return { cancellation: { allowCustomerCancel: true, minHoursBeforeStart: 2 } } as any
+        })
+        const cancelar = jest
+          .spyOn(reservationService, 'cancelReservation')
+          .mockResolvedValue({ ...enMediaHora, status: 'CANCELLED', creditsRefunded: 1, yaEstabaCancelada: false } as any)
+        const { next, correr } = llamar()
+        await correr()
+        expect(next).not.toHaveBeenCalled()
+        expect((cancelar.mock.calls[0][4] as { decididaEn: Date }).decididaEn.getTime()).toBe(inicio.getTime() - 1_000)
+      } finally {
+        jest.useRealTimers()
+      }
+    })
   })
 })

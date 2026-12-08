@@ -86,9 +86,11 @@ export async function avisarClaseMovida(args: {
     const largo = (d: Date) => formatInTimeZone(d, tz, "EEEE d 'de' MMMM 'de' yyyy, HH:mm", { locale: esLocale })
     const corto = (d: Date) => formatInTimeZone(d, tz, "EEE d 'de' MMM, HH:mm", { locale: esLocale })
     const fecha = formatInTimeZone(nueva, tz, "EEEE d 'de' MMMM", { locale: esLocale })
-    for (const r of reservas) {
+    // Cada clienta por su lado (Codex r3 #4): un envío que se queda colgado no deja a las demás sin aviso hasta que empieza la clase.
+    // ponytail: sin tope de envíos a la vez; lo acota el cupo de la clase.
+    const avisarA = async (r: (typeof reservas)[number]) => {
       // La PENDIENTE no recibe nada, como al reservar. La que ya tiene otra hora la dejó atrás otro movimiento: el vigente es ese.
-      if (r.status !== 'CONFIRMED' || r.startsAt.getTime() !== nueva.getTime()) continue
+      if (r.status !== 'CONFIRMED' || r.startsAt.getTime() !== nueva.getTime()) return
       const email = r.guestEmail || r.customer?.email
       const phone = r.guestPhone || r.customer?.phone
       const clase = r.product?.name ?? 'Clase'
@@ -126,6 +128,7 @@ export async function avisarClaseMovida(args: {
         }
       }
     }
+    await Promise.allSettled(reservas.map(avisarA))
   } catch (err) {
     logger.error(`❌ [CLASE MOVIDA] No se pudieron mandar los avisos (venue ${venueId})`, err)
   }

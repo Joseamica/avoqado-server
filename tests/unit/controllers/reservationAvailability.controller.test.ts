@@ -2172,6 +2172,7 @@ describe('reservation availability controller boundaries', () => {
         cobroAceptado: { v: 1, total: '700.00', hoy: '400.00', enLaCita: '300.00', precioVariable: false },
       } as any)
       prismaMock.creditTransaction.findMany.mockResolvedValue([])
+      prismaMock.creditTransaction.aggregate.mockResolvedValue({ _sum: { quantity: null } } as any) // hz:6ecaa6e1:D2: sin devoluciones
       prismaMock.reservationModifier.findMany.mockResolvedValue([
         { id: 'm1', productId: 'corte', name: 'Lavado', quantity: 1, price: new Prisma.Decimal(50) },
       ] as any)

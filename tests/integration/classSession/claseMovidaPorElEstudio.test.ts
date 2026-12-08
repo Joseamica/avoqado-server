@@ -282,12 +282,33 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
     expect(res.json.mock.calls[0][0].cancellation).toMatchObject({ creditsUsed: 1, creditsRefundable: 1 })
   })
 
-  // Codex r2 #2: una clase que ya empezó y RECEPCIÓN corre a más tarde no le da a nadie derecho a cancelar gratis.
-  it('mover a más tarde una clase que ya empezó no la marca ni avisa', async () => {
+  // Codex r3 #1: la liga de una cancelada dice lo que SÍ se le devolvió, aunque el negocio cambie su política después.
+  it('🔴 la liga de la cancelada no promete lo que la política de hoy daría', async () => {
+    const { reservationId, balanceId, cancelSecret } = await inscrita(6)
+    await cancelReservation(venueId!, reservationId, 'CUSTOMER') // tarde: no se devuelve
+    expect(await saldo(balanceId)).toBe(4)
+    await prisma.reservationSettings.update({ where: { venueId: venueId! }, data: { creditRefundMode: 'ALWAYS' } })
+    try {
+      const res: any = { json: jest.fn() }
+      const next = jest.fn()
+      await getReservation({ params: { venueSlug: slug, cancelSecret } } as any, res, next)
+      expect(next).not.toHaveBeenCalled()
+      expect(res.json.mock.calls[0][0].cancellation).toMatchObject({ creditsUsed: 1, creditsRefundable: 0 })
+    } finally {
+      await prisma.reservationSettings.update({ where: { venueId: venueId! }, data: { creditRefundMode: 'TIME_BASED' } })
+    }
+  })
+
+  // Codex r2 #2 y r3 #3: una clase que ya empezó y RECEPCIÓN corre a más tarde no le da a nadie derecho a cancelar gratis, ni
+  // con la marca de una edición anterior.
+  it('mover a más tarde una clase que ya empezó no la marca, borra la marca anterior y no avisa', async () => {
     const { sessionId, reservationId } = await inscrita(24)
     const empezo = new Date(Date.now() - 30 * 60_000)
     await prisma.classSession.update({ where: { id: sessionId }, data: { startsAt: empezo, endsAt: new Date(empezo.getTime() + H) } })
-    await prisma.reservation.update({ where: { id: reservationId }, data: { startsAt: empezo, endsAt: new Date(empezo.getTime() + H) } })
+    await prisma.reservation.update({
+      where: { id: reservationId },
+      data: { startsAt: empezo, endsAt: new Date(empezo.getTime() + H), classTimeChangedAt: new Date(Date.now() - 2 * H) },
+    })
     const nueva = new Date(Date.now() + H)
 
     await updateClassSession(venueId!, sessionId, {
