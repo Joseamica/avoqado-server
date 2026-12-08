@@ -13,7 +13,7 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { ofertaDeRespaldo, ofertaPorNumero, ofertaVigente } from '@/services/billing/planOffer'
-import { aV2, baseTierDelPlan, planDe, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
+import { aV2, baseTierDelPlan, planDe, planDeLaOferta, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
 import { lockSeatCap } from '@/services/access/seatCap.service'
@@ -36,7 +36,15 @@ export interface PlanQueManda {
   planName: string
   rango: number
   baseTier: TierClasico
-  featureCodes: string[]
+  /**
+   * Sólo lo que es suyo: con LOCAL o HIBRIDO, las funciones del contrato. Con CLASICO y NINGUNO es `null`: las funciones se
+   * preguntan a `elPlanIncluye` (la regla de hoy, «conservan los que pagan», con su versión de entrada).
+   */
+  featureCodes: string[] | null
+  /**
+   * Con LOCAL o HIBRIDO, el tope del contrato (`null` = sin límite). Con CLASICO y NINGUNO es `null` y NO quiere decir «sin
+   * límite»: el tope sale de `getVenueSeatCap`, que ya cuenta el Básico viejo y los exentos.
+   */
   seatCap: number | null
   /** «Pagado hasta», sin la gracia. */
   finDeCobertura: Date | null
@@ -117,7 +125,8 @@ async function leer(venueId: string, ahora: Date, db: Db, conClasico: boolean): 
         endedAt: true,
         ...(conClasico ? { grants: { where: concesionViva, select: { id: true }, take: 1 } } : {}),
       },
-      orderBy: { id: 'asc' },
+      // Los más nuevos sobreviven al tope.
+      orderBy: { id: 'desc' },
       take: 20,
     })
   ).filter(c => !c.endedAt) as Array<{
@@ -247,7 +256,7 @@ interface Candidato {
   nombreDeSuVersion: string
   rango: number
   baseTier: TierClasico
-  featureCodes: string[]
+  featureCodes: string[] | null
   seatCap: number | null
   fin: number
 }
@@ -307,7 +316,7 @@ async function resolver(venueId: string, ahora: Date, db: Db, cache: Versiones):
     candidatos.push({ ...c, nombreDeSuVersion: plan.displayName, rango: plan.rango, baseTier: baseTierDelPlan(plan, version.planes) })
   }
   if (l.clasico) {
-    const plan = planDe(vigente, l.clasico)!
+    const plan = planDeLaOferta(vigente, l.clasico)
     candidatos.push({
       fuente: 'CLASICO',
       tipo: null,
@@ -316,7 +325,7 @@ async function resolver(venueId: string, ahora: Date, db: Db, cache: Versiones):
       nombreDeSuVersion: plan.displayName,
       rango: plan.rango,
       baseTier: l.clasico,
-      featureCodes: [...plan.features],
+      featureCodes: null,
       seatCap: null,
       fin: Number.POSITIVE_INFINITY,
     })
@@ -328,7 +337,7 @@ async function resolver(venueId: string, ahora: Date, db: Db, cache: Versiones):
   )
   const cobertura = { finDeCobertura, finDeGracia: finDeCobertura && masGracia(finDeCobertura) }
   if (!gana) {
-    const gratis = planDe(vigente, 'FREE')!
+    const gratis = planDeLaOferta(vigente, 'FREE')
     return {
       fuente: 'NINGUNO',
       tipo: null,
@@ -337,8 +346,8 @@ async function resolver(venueId: string, ahora: Date, db: Db, cache: Versiones):
       planName: gratis.displayName,
       rango: gratis.rango,
       baseTier: 'FREE',
-      featureCodes: [...gratis.features],
-      seatCap: gratis.usuarios,
+      featureCodes: null,
+      seatCap: null,
       ...cobertura,
     }
   }

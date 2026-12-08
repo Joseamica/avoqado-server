@@ -80,7 +80,9 @@ describe('planQueManda', () => {
   it('sin nada, manda Gratis', async () => {
     const p = await planQueManda(v, ahora)
     expect(p).toMatchObject({ fuente: 'NINGUNO', tipo: null, contratoId: null, planId: 'FREE', planName: 'Gratis', baseTier: 'FREE' })
-    expect([p.rango, p.seatCap, p.finDeCobertura, p.finDeGracia]).toEqual([0, 2, null, null])
+    expect([p.rango, p.finDeCobertura, p.finDeGracia]).toEqual([0, null, null])
+    // Sólo afirma lo suyo: las funciones y el tope de Gratis los deciden `elPlanIncluye` y `getVenueSeatCap`.
+    expect([p.featureCodes, p.seatCap]).toEqual([null, null])
   })
 
   it('prueba BASICO_2 del 1-dic al 31-dic: cobertura 31-dic, gracia 3-ene', async () => {
@@ -151,8 +153,8 @@ describe('planQueManda', () => {
     prismaMock.venueFeature.findMany.mockResolvedValue([{ feature: { code: 'PLAN_PRO' } }])
     const clasico = await planQueManda(v, ahora)
     expect(clasico).toMatchObject({ fuente: 'CLASICO', tipo: null, contratoId: null, planId: 'PRO', planName: 'Pro', baseTier: 'PRO' })
-    expect([clasico.rango, clasico.seatCap]).toEqual([2, null])
-    expect(clasico.featureCodes).toEqual([...REPARTO_V1.PRO])
+    // Sólo afirma lo suyo: con CLASICO, funciones y tope los decide la regla de hoy («conservan los que pagan», getVenueSeatCap).
+    expect([clasico.rango, clasico.featureCodes, clasico.seatCap]).toEqual([2, null, null])
     // La fila clásica se lee con la regla única de acceso, en la ventana de `ahora`.
     expect(prismaMock.venueFeature.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ venueId: v, active: true, suspendedAt: null }) }),
@@ -177,6 +179,13 @@ describe('planQueManda', () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()])
     const p = await planQueManda(v, ahora)
     expect([p.fuente, p.planId, p.rango]).toEqual(['CLASICO', 'PRO', 1])
+  })
+
+  it('el tope de contratos híbridos conserva los más nuevos (id descendente)', async () => {
+    await planQueManda(v, ahora)
+    expect(prismaMock.hybridContract.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: { id: 'desc' }, take: expect.any(Number) }),
+    )
   })
 
   it('un contrato con endedAt no cuenta', async () => {
