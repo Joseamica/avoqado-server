@@ -1213,18 +1213,15 @@ async function applyEvaluatedDiscount(
   let guardar = pedido
   if (recalcula) {
     const previas = await filasDeLaOrden(tx, orderId)
-    // Codex r3 #1: lo que le cabe depende de lo que guarda (con más, el tope de exceso recorta otro % y le hace un lugar que al guardar
-    // menos desaparece), así que se repite con lo que cupo hasta que quepa entero. Cada vuelta sólo baja; el tope de vueltas es holgado.
-    for (let vuelta = 0; vuelta < 10; vuelta++) {
-      const conNueva = [...previas, { ...provisional, amount: guardar }]
-      const { montosRederivados: montos } = importesDeLasFilas(renglones, conNueva)
-      enMemoria = montos.get(provisional.id)
-      if (enMemoria !== undefined || !fijoDirigido) break
-      const conMontos = conNueva.map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f))
+    enMemoria = importesDeLasFilas(renglones, [...previas, provisional]).montosRederivados.get(provisional.id)
+    if (enMemoria === undefined && fijoDirigido) {
+      // Codex r3 #1, r4 #1: lo que le cabe se mide con las demás filas como quedan SIN el fijo (con su importe, el tope de exceso recortaba
+      // otro % y le abría un lugar que desaparecía al guardar menos). Guardar eso siempre cabe: con más importe en el fijo, las demás filas
+      // sólo pueden achicarse (más exceso), y las que se sirven antes que él no dependen de él.
+      const { montosRederivados: montos } = importesDeLasFilas(renglones, [...previas, { ...provisional, amount: 0 }])
+      const conMontos = [...previas.map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f)), provisional]
       const reparto = repartosDeLaOrden(renglones, conMontos, { rederivadas: new Set(montos.keys()) }).get(provisional.id)
-      const cabe = Object.values(reparto?.renglones ?? {}).reduce((s, c) => s + c, 0) / 100
-      if (aCentavos(cabe) >= aCentavos(guardar)) break
-      guardar = cabe
+      guardar = Math.min(pedido, Object.values(reparto?.renglones ?? {}).reduce((s, c) => s + c, 0) / 100)
     }
   }
   const enLote = deferredUses !== undefined // sólo el lote automático difiere sus contadores

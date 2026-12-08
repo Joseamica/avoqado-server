@@ -311,8 +311,8 @@ describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el 
 
   // Codex r3 #1: el 100 % de X guardado sobre B; el DUEÑO mueve A a X con la mesa abierta. Con el fijo de $80 en la cuenta provisional, el
   // tope de exceso recortaba el 100 % y le dejaba $15 en A; guardados esos $15, el exceso desaparece, el 100 % vuelve a tomar A y el fijo
-  // repartía $0. Se repite con lo que cupo hasta que quepa: no cabe nada ⇒ se rechaza.
-  it('Codex r3 #1: con el tope de exceso de por medio, se repite hasta que quepa: aquí no cabe nada ⇒ se rechaza sin fila', async () => {
+  // repartía $0. Lo que le cabe se mide sin él: no cabe nada ⇒ se rechaza.
+  it('Codex r3 #1: con el tope de exceso de por medio, lo que cabe se mide sin el fijo: aquí no cabe nada ⇒ se rechaza sin fila', async () => {
     const nuevas = cuentaConAyC(
       previaDe(100, { productos: [], categorias: ['c1'] }, { b: 10000 }),
       [
@@ -327,6 +327,22 @@ describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el 
       success: false,
       error: 'El descuento "Fijo A" no rebaja nada en esta cuenta, así que no se aplicó',
     })
+    expect(nuevas).toEqual([])
+  })
+
+  // Codex r4 #1: con montos grandes, repetir con lo que cupo baja muy despacio (diez vueltas dejaban $357.94 guardados y $344.50
+  // repartidos). Lo que le cabe se mide con las demás filas como quedan SIN el fijo: guardar eso siempre cabe.
+  it('Codex r4 #1: A de $1,000 movida a la categoría de un 100 % con la mesa abierta, $500 fijo a A ⇒ se rechaza (no $357.94)', async () => {
+    const nuevas = cuentaConAyC(
+      previaDe(100, { productos: [], categorias: ['c1'] }, { b: 1000 }),
+      [
+        ['a', 'pa', 'c1', 1000],
+        ['b', 'pb', 'c1', 10],
+        ['c', 'pc', 'c2', 10],
+      ],
+      { ...fijoDeA, value: 500 },
+    )
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({ success: false })
     expect(nuevas).toEqual([])
   })
 
