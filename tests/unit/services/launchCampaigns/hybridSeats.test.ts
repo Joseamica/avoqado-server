@@ -3,10 +3,11 @@ const seatCap = jest.fn()
 const execute = jest.fn()
 const reactivate = jest.fn()
 const clearPending = jest.fn()
-jest.mock('@/services/access/seatCap.service', () => ({ getVenueSeatCap: (...args: unknown[]) => seatCap(...args) }))
+// Planes libres B3 (I-1): the step is routed by topeDeUsuarios and the paid branch restores through restaurarLugares.
+jest.mock('@/services/access/seatCap.service', () => ({ topeDeUsuarios: (...args: unknown[]) => seatCap(...args) }))
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   executeSeatReconciliation: (...args: unknown[]) => execute(...args),
-  reactivateSeatCapDeactivated: (...args: unknown[]) => reactivate(...args),
+  restaurarLugares: (...args: unknown[]) => reactivate(...args),
   clearPendingReconciliation: (...args: unknown[]) => clearPending(...args),
 }))
 import { settleSeatsAfterHybridDelivery, endLapsedHybridContracts } from '@/services/launchCampaigns/hybridSeats'
@@ -32,7 +33,8 @@ describe('settleSeatsAfterHybridDelivery', () => {
     seatCap.mockResolvedValue(null)
     prismaMock.venueFeature.findFirst.mockResolvedValue({ id: 'vf_pro' })
     await settleSeatsAfterHybridDelivery('venue', 'purchase', replacing as never)
-    expect(reactivate).toHaveBeenCalledWith('venue')
+    expect(seatCap).toHaveBeenCalledWith('venue', expect.any(Date)) // routed by topeDeUsuarios (I-1)
+    expect(reactivate).toHaveBeenCalledWith('venue') // the single restorer: it re-reads the cap under the lock
     expect(clearPending).toHaveBeenCalledWith('venue')
     expect(execute).not.toHaveBeenCalled()
     expect(prismaMock.venueFeature.findFirst).toHaveBeenCalledWith(

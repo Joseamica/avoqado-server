@@ -44,10 +44,10 @@ import {
   getDowngradePreview,
   scheduleDowngradeToFree,
   executeSeatReconciliation,
-  reactivateSeatCapDeactivated,
   clearPendingReconciliation,
   getVenueSeatStatus,
   assertKeepSelection,
+  restaurarLugares,
 } from '@/services/dashboard/seatReconciliation.service'
 
 const cancelPlanMock = planState.cancelPlan as jest.Mock
@@ -522,30 +522,23 @@ describe('seatReconciliation.service', () => {
     })
   })
 
-  // ── reactivateSeatCapDeactivated ─────────────────────────────────────────────────────────
-  describe('reactivateSeatCapDeactivated', () => {
-    it('reactivates exactly the cap-deactivated rows (active, endDate null, flag cleared) and returns the count', async () => {
-      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 3 })
+  // ── restaurarLugares (the only restorer, planes libres B3) ───────────────────────────────
+  describe('restaurarLugares', () => {
+    it('unlimited (paid plan, no new contracts): brings back exactly the cap-deactivated rows and clears the flag', async () => {
+      ;(getVenueSeatCap as jest.Mock).mockResolvedValueOnce(null)
+      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }, { id: 'b' }, { id: 'c' }])
 
-      const reactivated = await reactivateSeatCapDeactivated('venue_1')
-      expect(reactivated).toBe(3)
-
+      expect(await restaurarLugares('venue_1')).toBe(3)
       // Targets ONLY rows the cap turned off — never people who were fired/quit.
-      const where = prismaMock.staffVenue.updateMany.mock.calls[0][0].where
+      const { where, data } = prismaMock.staffVenue.updateManyAndReturn.mock.calls[0][0]
       expect(where).toEqual({ venueId: 'venue_1', deactivatedBySeatCap: true })
-
-      const data = prismaMock.staffVenue.updateMany.mock.calls[0][0].data
-      expect(data.active).toBe(true)
-      expect(data.endDate).toBeNull()
-      expect(data.deactivatedBySeatCap).toBe(false) // cleared so a re-run is a no-op
+      expect(data).toEqual({ active: true, endDate: null, deactivatedBySeatCap: false }) // cleared so a re-run is a no-op
     })
 
-    it('is idempotent: no cap-deactivated rows → returns 0 (still a single no-op updateMany)', async () => {
-      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 0 })
-
-      const reactivated = await reactivateSeatCapDeactivated('venue_1')
-      expect(reactivated).toBe(0)
-      expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledTimes(1)
+    it('is idempotent: nobody left to bring back → 0', async () => {
+      ;(getVenueSeatCap as jest.Mock).mockResolvedValueOnce(null)
+      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([])
+      expect(await restaurarLugares('venue_1')).toBe(0)
     })
   })
 

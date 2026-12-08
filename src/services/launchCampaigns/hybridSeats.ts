@@ -1,13 +1,8 @@
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
-import { getVenueSeatCap } from '@/services/access/seatCap.service'
+import { topeDeUsuarios } from '@/services/access/seatCap.service'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
-import {
-  clearPendingReconciliation,
-  executeSeatReconciliation,
-  reactivateSeatCapDeactivated,
-  restaurarLugares,
-} from '@/services/dashboard/seatReconciliation.service'
+import { clearPendingReconciliation, executeSeatReconciliation, restaurarLugares } from '@/services/dashboard/seatReconciliation.service'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { hybridHash } from './hybridProvider'
 import { activeBasicSeatCaps, BASIC_PLAN_DEFINITION_WHERE, isBasicPlanDefinition } from './basicPlanAccess'
@@ -32,7 +27,9 @@ export async function settleSeatsAfterHybridDelivery(
     select: { resultHash: true },
   })
   if (done?.resultHash) return
-  const cap = await getVenueSeatCap(venueId)
+  // Only ROUTES the step: each write re-reads the cap under the seat-cap lock (planes libres B3). Unlimited now but a cap by
+  // the time it runs → restaurarLugares brings people back only up to it; a cap now but unlimited then → the trim is a no-op.
+  const cap = await topeDeUsuarios(venueId, new Date())
   let outcome: Record<string, number | boolean>
   if (cap === null) {
     const replacedClassicPlan =
@@ -42,7 +39,7 @@ export async function settleSeatsAfterHybridDelivery(
         select: { id: true },
       }))
     outcome = {
-      reactivated: await reactivateSeatCapDeactivated(venueId),
+      reactivated: await restaurarLugares(venueId),
       pendingCleared: replacedClassicPlan ? await clearPendingReconciliation(venueId) : false,
     }
   } else if (quote.replaces.length) {

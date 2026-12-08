@@ -19,7 +19,7 @@ import {
   SEAT_CAP_REACHED_CODE,
 } from '@/services/access/seatCap.service'
 import { activeBasicSeatCaps } from '@/services/launchCampaigns/basicPlanAccess'
-import { executeSeatReconciliation, reactivateSeatCapDeactivatedUpTo } from '@/services/dashboard/seatReconciliation.service'
+import { executeSeatReconciliation, restaurarLugares } from '@/services/dashboard/seatReconciliation.service'
 import { endLapsedHybridContracts, restoreBasicSeats, sweepLapsedBasicSeats, SWEEP_MAX_PAGES } from '@/services/launchCampaigns/hybridSeats'
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -419,7 +419,7 @@ describe('volver a cubrir', () => {
     expect(logAction).not.toHaveBeenCalled()
     team(2, 3)
     ;(logAction as jest.Mock).mockRejectedValueOnce(new Error('audit down'))
-    await expect(reactivateSeatCapDeactivatedUpTo(VENUE, 5)).resolves.toBe(3)
+    await expect(restaurarLugares(VENUE)).resolves.toBe(3)
     expect(activeCount()).toBe(5) // committed before the audit, and the audit never fails the restore
   })
 
@@ -453,11 +453,12 @@ describe('volver a cubrir', () => {
     await expect(assertCanAddSeatsBulk([VENUE], { primaryVenueId: VENUE, excludeInvitationId: 'inv_2' })).resolves.toBeUndefined()
   })
 
-  it('reactivateSeatCapDeactivatedUpTo cuenta las invitaciones pendientes y toma el mismo candado de invitaciones', async () => {
+  it('restaurarLugares cuenta las invitaciones pendientes y toma el mismo candado de invitaciones', async () => {
     team(2, 3)
+    grants = [covering(5)]
     invites.push({ id: 'inv_1', venueId: VENUE, role: StaffRole.WAITER, status: 'PENDING', createdAt: new Date() })
     invites.push({ id: 'inv_sa', venueId: VENUE, role: StaffRole.SUPERADMIN, status: 'PENDING', createdAt: new Date() })
-    expect(await reactivateSeatCapDeactivatedUpTo(VENUE, 5)).toBe(2) // 5 − 2 activos − 1 pendiente (soporte no cuenta)
+    expect(await restaurarLugares(VENUE)).toBe(2) // 5 − 2 activos − 1 pendiente (soporte no cuenta)
     const locks = prismaMock.$queryRaw.mock.calls.map((c: any[]) => c[0].join('?'))
     expect(locks.some((sql: string) => sql.includes('FROM "Invitation"') && sql.includes('FOR UPDATE'))).toBe(true)
     // 🔴 Revisión final #8: el MISMO candado por negocio que crear y aceptar invitaciones (`lockSeatCap`).
@@ -473,12 +474,15 @@ describe('volver a cubrir', () => {
     expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
   })
 
-  it('reactivateSeatCapDeactivatedUpTo no pasa del tope ni toca a quien no apagó el tope', async () => {
+  it('restaurarLugares no pasa del tope ni toca a quien no apagó el tope', async () => {
     team(5, 2)
     seats.push({ ...seats[1], id: 'sv_baja', active: false, deactivatedBySeatCap: false, endDate: new Date() })
-    expect(await reactivateSeatCapDeactivatedUpTo(VENUE, 5)).toBe(0)
-    expect(await reactivateSeatCapDeactivatedUpTo(VENUE, 6)).toBe(1)
-    expect(await reactivateSeatCapDeactivatedUpTo(VENUE, 50)).toBe(1)
+    grants = [covering(5)]
+    expect(await restaurarLugares(VENUE)).toBe(0)
+    grants = [covering(6)]
+    expect(await restaurarLugares(VENUE)).toBe(1)
+    grants = [covering(50)]
+    expect(await restaurarLugares(VENUE)).toBe(1)
     expect(seats.find(s => s.id === 'sv_baja')!.active).toBe(false)
   })
 })

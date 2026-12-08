@@ -97,8 +97,16 @@ export async function crearContratoLocal(tx: Prisma.TransactionClient, c: NuevoC
  * Cierra el contrato en `cuando` (terminal: nada lo reabre). De sus concesiones vivas, las que ya empezaron y terminaban después
  * se recortan a `cuando` (queda el historial); las que aún no empiezan (`startsAt >= cuando`) se revocan: el CHECK
  * `endsAt > startsAt` rechazaría el recorte y revertiría el cierre (r4 #11). Un contrato ya terminado no cambia.
+ * `cuando` nunca es futuro: es el ahora de quien llama. Un `cuando` futuro bajaría el plan en el acto (`endedAt`) mientras sus
+ * concesiones siguen abiertas hasta entonces; para terminar más adelante se mueve el fin ({@link moverFinDelContratoLocal}).
+ * `porId`: quien lo termina (actor de la auditoría).
  */
-export async function terminarContratoLocal(tx: Prisma.TransactionClient, contratoId: string, cuando: Date): Promise<void> {
+export async function terminarContratoLocal(
+  tx: Prisma.TransactionClient,
+  contratoId: string,
+  cuando: Date,
+  porId?: string | null,
+): Promise<void> {
   const contrato = await tx.contratoLocal.findUnique({ where: { id: contratoId } })
   if (!contrato) throw new NotFoundError('No encontramos ese plan.', 'CONTRATO_NO_ENCONTRADO')
   const cerrado = await tx.contratoLocal.updateMany({ where: { id: contratoId, endedAt: null }, data: { endedAt: cuando } })
@@ -111,6 +119,7 @@ export async function terminarContratoLocal(tx: Prisma.TransactionClient, contra
   })
   const revocadas = await tx.capabilityGrant.updateMany({ where: { ...vivas, startsAt: { gte: cuando } }, data: { revokedAt: cuando } })
   await writeLegacyActivityAuditTx(tx, {
+    staffId: porId ?? null,
     venueId: contrato.venueId,
     action: 'PLAN_LOCAL_TERMINADO',
     entity: 'ContratoLocal',
@@ -123,13 +132,15 @@ export async function terminarContratoLocal(tx: Prisma.TransactionClient, contra
 /**
  * Mueve el fin con CAS por `revision` (409 `CONTRATO_CAMBIO`) y exige `endedAt IS NULL` (r5 #8: 409 `CONTRATO_TERMINADO`, sin tocar
  * sus concesiones; así «Extender prueba» nunca reabre una recortada). Sube `revision` y mueve el fin de sus concesiones a
- * {@link finDeLasConcesiones}. Si el nuevo fin queda en o antes de su inicio, no lo mueve: lo termina ahora.
+ * {@link finDeLasConcesiones}. Si el nuevo fin queda en o antes de su inicio, no lo mueve: lo termina ahora. `porId`: quien lo
+ * mueve (actor de la auditoría).
  */
 export async function moverFinDelContratoLocal(
   tx: Prisma.TransactionClient,
   contratoId: string,
   endsAt: Date,
   revisionEsperada: number,
+  porId?: string | null,
 ): Promise<ContratoLocal> {
   const antes = await tx.contratoLocal.findUnique({ where: { id: contratoId } })
   if (!antes) throw new NotFoundError('No encontramos ese plan.', 'CONTRATO_NO_ENCONTRADO')
@@ -145,13 +156,14 @@ export async function moverFinDelContratoLocal(
   }
 
   if (sinPeriodo) {
-    await terminarContratoLocal(tx, contratoId, new Date())
+    await terminarContratoLocal(tx, contratoId, new Date(), porId)
   } else {
     await tx.capabilityGrant.updateMany({
       where: { localContractId: contratoId, revokedAt: null },
       data: { endsAt: finDeLasConcesiones({ tipo: antes.tipo, endsAt }) },
     })
     await writeLegacyActivityAuditTx(tx, {
+      staffId: porId ?? null,
       venueId: antes.venueId,
       action: 'PLAN_LOCAL_FIN_MOVIDO',
       entity: 'ContratoLocal',

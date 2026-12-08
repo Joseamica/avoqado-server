@@ -231,7 +231,7 @@ describe('restaurarLugares: relee el tope bajo los candados', () => {
   it('el orden: invitaciones pendientes FOR UPDATE → lockSeatCap → leer el tope, todo en su transacción', async () => {
     ;(topeDeUsuarios as jest.Mock).mockResolvedValue(null)
     await restaurarLugares(V)
-    const sql = prismaMock.$queryRaw.mock.calls.map(c => (c[0] as unknown as string[]).join('?'))
+    const sql = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => (c[0] as unknown as string[]).join('?'))
     expect(sql[0]).toContain('"Invitation"')
     expect(sql[0]).toContain('FOR UPDATE')
     expect(sql[1]).toContain('pg_advisory_xact_lock')
@@ -278,25 +278,41 @@ describe('crearContratoLocal', () => {
 })
 
 describe('terminarContratoLocal', () => {
-  it('a mitad: recorta sus concesiones a `cuando` (queda el historial) y el contrato queda con endedAt', async () => {
-    const c = await crearContratoLocal(tx, nuevo())
-    await terminarContratoLocal(tx, c.id, DIC_15)
-    expect(contratos[0].endedAt).toEqual(DIC_15)
-    expect(concesiones.every(g => g.endsAt.getTime() === DIC_15.getTime() && g.revokedAt === null)).toBe(true)
+  // `cuando` nunca es futuro (M-b): es el ahora de quien llama, así que estas pruebas fechan el contrato alrededor de hoy.
+  it('a mitad: recorta sus concesiones a `cuando` (queda el historial), el contrato queda con endedAt y la auditoría lleva quién', async () => {
+    const ahora = new Date()
+    const c = await crearContratoLocal(
+      tx,
+      nuevo({ startsAt: new Date(ahora.getTime() - 7 * DIA), endsAt: new Date(ahora.getTime() + 20 * DIA) }),
+    )
+    await terminarContratoLocal(tx, c.id, ahora, 'staff_admin')
+    expect(contratos[0].endedAt).toEqual(ahora)
+    expect(concesiones.every(g => g.endsAt.getTime() === ahora.getTime() && g.revokedAt === null)).toBe(true)
     expect(prismaMock.activityLog.create).toHaveBeenLastCalledWith({
-      data: expect.objectContaining({ action: 'PLAN_LOCAL_TERMINADO', entityId: c.id }),
+      data: expect.objectContaining({ action: 'PLAN_LOCAL_TERMINADO', entityId: c.id, staffId: 'staff_admin' }),
+    })
+  })
+
+  it('sin `porId`, la auditoría queda sin actor', async () => {
+    const ahora = new Date()
+    const c = await crearContratoLocal(tx, nuevo({ startsAt: new Date(ahora.getTime() - DIA), endsAt: new Date(ahora.getTime() + DIA) }))
+    await terminarContratoLocal(tx, c.id, ahora)
+    expect(prismaMock.activityLog.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ action: 'PLAN_LOCAL_TERMINADO', staffId: null }),
     })
   })
 
   it.each([
-    ['antes de que empiece', new Date(DIC_15.getTime() - DIA)],
-    ['justo en su startsAt', DIC_15],
-  ])('un prepago que aún no empieza, terminado %s: revoca sus concesiones (no las recorta)', async (_, cuando) => {
-    const c = await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', startsAt: DIC_15, endsAt: DIC_31 }))
-    await terminarContratoLocal(tx, c.id, cuando)
-    expect(contratos[0].endedAt).toEqual(cuando)
+    ['antes de que empiece', DIA],
+    ['justo en su startsAt', 0],
+  ])('un prepago que aún no empieza, terminado %s: revoca sus concesiones (no las recorta)', async (_, falta) => {
+    const ahora = new Date()
+    const inicio = new Date(ahora.getTime() + falta)
+    const c = await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', startsAt: inicio, endsAt: new Date(inicio.getTime() + 30 * DIA) }))
+    await terminarContratoLocal(tx, c.id, ahora)
+    expect(contratos[0].endedAt).toEqual(ahora)
     for (const g of concesiones) {
-      expect(g.revokedAt).toEqual(cuando)
+      expect(g.revokedAt).toEqual(ahora)
       expect(g.endsAt.getTime()).toBeGreaterThan(g.startsAt.getTime()) // el CHECK endsAt > startsAt sigue en pie
     }
   })
@@ -309,7 +325,17 @@ describe('moverFinDelContratoLocal', () => {
     const movido = await moverFinDelContratoLocal(tx, c.id, nuevoFin, 1)
     expect(movido).toMatchObject({ revision: 2, endsAt: nuevoFin })
     expect(concesiones.every(g => g.endsAt.toISOString() === '2027-01-10T06:00:00.000Z')).toBe(true)
-    expect(prismaMock.activityLog.create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ action: 'PLAN_LOCAL_FIN_MOVIDO' }) })
+    expect(prismaMock.activityLog.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ action: 'PLAN_LOCAL_FIN_MOVIDO', staffId: null }),
+    })
+  })
+
+  it('con `porId`, la auditoría de mover lleva quién lo movió', async () => {
+    const c = await crearContratoLocal(tx, nuevo())
+    await moverFinDelContratoLocal(tx, c.id, new Date(DIC_31.getTime() + DIA), 1, 'staff_admin')
+    expect(prismaMock.activityLog.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ action: 'PLAN_LOCAL_FIN_MOVIDO', staffId: 'staff_admin' }),
+    })
   })
 
   it('con una revisión vieja → 409 CONTRATO_CAMBIO y no toca nada', async () => {
@@ -323,33 +349,48 @@ describe('moverFinDelContratoLocal', () => {
   })
 
   it('un contrato terminado es terminal: 409 CONTRATO_TERMINADO y sus concesiones siguen recortadas', async () => {
-    const c = await crearContratoLocal(tx, nuevo())
-    await terminarContratoLocal(tx, c.id, DIC_15)
+    const ahora = new Date()
+    const c = await crearContratoLocal(
+      tx,
+      nuevo({ startsAt: new Date(ahora.getTime() - 7 * DIA), endsAt: new Date(ahora.getTime() + 20 * DIA) }),
+    )
+    await terminarContratoLocal(tx, c.id, ahora)
     await expect(moverFinDelContratoLocal(tx, c.id, new Date(DIC_31.getTime() + 30 * DIA), 1)).rejects.toMatchObject({
       statusCode: 409,
       code: 'CONTRATO_TERMINADO',
     })
-    expect(concesiones.every(g => g.endsAt.getTime() === DIC_15.getTime())).toBe(true)
+    expect(concesiones.every(g => g.endsAt.getTime() === ahora.getTime())).toBe(true)
   })
 
   it('mover el fin en o antes del inicio lo termina en vez de moverlo', async () => {
     const futuro = new Date(Date.now() + 10 * DIA)
     const c = await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', startsAt: futuro, endsAt: new Date(futuro.getTime() + 30 * DIA) }))
-    const r = await moverFinDelContratoLocal(tx, c.id, futuro, 1)
+    const r = await moverFinDelContratoLocal(tx, c.id, futuro, 1, 'staff_admin')
     expect(r.endedAt).toBeInstanceOf(Date)
+    // El cierre interno también lleva quién (M-a).
+    expect(prismaMock.activityLog.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ action: 'PLAN_LOCAL_TERMINADO', staffId: 'staff_admin' }),
+    })
     expect(r.endsAt).toEqual(new Date(futuro.getTime() + 30 * DIA)) // no se movió: el CHECK endsAt > startsAt lo rechazaría
     expect(concesiones.every(g => g.revokedAt instanceof Date)).toBe(true) // aún no empezaba: se revocan
   })
 })
 
 describe('sincronizarTierDelNegocio: el tier del ganador, nunca el máximo', () => {
-  it('fila clásica PLAN_PRO + cortesía local PRO que ganó, sin una función de REPARTO_V1.PRO → GRATIS (no PRO)', async () => {
+  it('cuando el ganador es LOCAL y su reparto no trae una función de REPARTO_V1.PRO → GRATIS', async () => {
     const sinUna = REPARTO_V1.PRO.slice(1)
-    prismaMock.venueFeature.findMany.mockResolvedValue([{ feature: { code: 'PLAN_PRO' } }] as never)
     ganador({ fuente: 'LOCAL', baseTier: 'PRO', featureCodes: sinUna, seatCap: null })
     await sincronizarTierDelNegocio(tx, V, DIC_15)
     expect(planTier).toBe('GRATIS')
     expect(planQueManda).toHaveBeenCalledWith(V, DIC_15, prismaMock)
+  })
+
+  // El caso real (revisión de B3): con una fila clásica PLAN_PRO vigente gana el clásico (planQueManda, B2), así que la
+  // cortesía PRO no la baja: PRO.
+  it('fila clásica PLAN_PRO vigente + cortesía local PRO → gana el clásico → PRO', async () => {
+    ganador({ fuente: 'CLASICO', baseTier: 'PRO', featureCodes: null, seatCap: null })
+    await crearContratoLocal(tx, nuevo({ tipo: 'CORTESIA', planId: 'PRO', featureCodes: [...REPARTO_V1.PRO], seatCap: null }))
+    expect(planTier).toBe('PRO')
   })
 
   it('un híbrido v2 con todo Premium → PREMIUM', async () => {

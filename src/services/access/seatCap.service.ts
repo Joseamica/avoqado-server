@@ -50,7 +50,7 @@ export const SEAT_CAP_REACHED_CODE = 'SEAT_CAP_REACHED'
  * Returns null (fail-open) when the venue can't be found — enforcement should never
  * block on a missing/ambiguous venue; the upstream flow will surface its own not-found.
  */
-export async function getVenueSeatCap(venueId: string, db: Db = prisma): Promise<number | null> {
+export async function getVenueSeatCap(venueId: string, db: Db = prisma, ahora: Date = new Date()): Promise<number | null> {
   const venue = await db.venue.findUnique({
     where: { id: venueId },
     select: { ...GRANDFATHER_SELECT },
@@ -63,9 +63,10 @@ export async function getVenueSeatCap(venueId: string, db: Db = prisma): Promise
   if (resolveGrandfathered(venue)) return null
 
   // Otherwise the entitled base tier decides. A paid tier → unlimited; no paid tier → Free.
-  const tier = await getVenueBaseTier(venueId)
+  // Every read goes through `db` (planes libres B3, I-2): inside a transaction, no second connection and no stale answer.
+  const tier = await getVenueBaseTier(venueId, { db })
   if (tier === 'PRO' || tier === 'PREMIUM') return null
-  const basic = (await activeBasicSeatCaps([venueId], new Date())).get(venueId)
+  const basic = (await activeBasicSeatCaps([venueId], ahora, db)).get(venueId)
   return basic === undefined ? FREE_TIER_SEAT_CAP : basic
 }
 
@@ -78,7 +79,7 @@ export async function topeDeUsuarios(venueId: string, ahora: Date, db: Db = pris
   const venue = await db.venue.findUnique({ where: { id: venueId }, select: { ...GRANDFATHER_SELECT } })
   if (!venue || resolveGrandfathered(venue)) return null
   const nuevo = (await contratosNuevosQueMandan([venueId], ahora, db)).get(venueId)
-  return nuevo ? nuevo.seatCap : getVenueSeatCap(venueId, db)
+  return nuevo ? nuevo.seatCap : getVenueSeatCap(venueId, db, ahora)
 }
 
 /**

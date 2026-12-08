@@ -351,7 +351,7 @@ async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: numbe
     const result = await tx.staffVenue.updateMany({
       where: { venueId, active: true, id: { in: toDeactivate }, role: { notIn: [StaffRole.SUPERADMIN, StaffRole.OWNER] } },
       // Mark these rows as "the seat cap turned this off" so a later RE-UPGRADE to Pro/Premium
-      // can auto-reactivate EXACTLY them (reactivateSeatCapDeactivated) — never people who were
+      // can auto-reactivate EXACTLY them (restaurarLugares) — never people who were
       // fired/quit (those rows keep deactivatedBySeatCap=false).
       // DELIBERATE: pin is KEPT here (every baja path clears it instead) — these people
       // didn't leave; on re-upgrade they come back and must keep their TPV PIN. If the
@@ -397,77 +397,10 @@ async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: numbe
 }
 
 /**
- * RE-UPGRADE auto-reactivation (Pro/Premium): reactivate every StaffVenue this venue's Free-tier
- * seat cap previously deactivated (deactivatedBySeatCap = true). Paid tiers are unlimited, so ALL
- * cap-deactivated seats come back: set active=true, endDate=null, and clear the flag.
- *
- * Only touches rows the CAP turned off — people who were fired/quit (deactivatedBySeatCap=false)
- * are never reactivated. Idempotent: no matching rows → returns 0, no-op. Safe to re-run (the
- * flag is cleared on success, so a second call matches nothing). Called when a base-plan
- * subscription becomes active again (Stripe webhook).
- *
- * @returns the number of seats reactivated.
- */
-export async function reactivateSeatCapDeactivated(venueId: string, audit?: { reason: 'BASIC_PLAN' }): Promise<number> {
-  const where = { venueId, deactivatedBySeatCap: true }
-  const data = { active: true, endDate: null, deactivatedBySeatCap: false }
-  // With `audit` (the Plan Básico path), who came back is read in the same statement and audited.
-  let count: number
-  if (audit) {
-    const rows = await prisma.staffVenue.updateManyAndReturn({ where, data, select: { id: true } })
-    count = rows.length
-    await auditSeatsRestored(
-      venueId,
-      rows.map(row => row.id),
-      null,
-      audit.reason,
-    )
-  } else {
-    count = (await prisma.staffVenue.updateMany({ where, data })).count
-  }
-
-  if (count > 0) {
-    logger.info('🪑 Seat-cap-deactivated seats reactivated on re-upgrade to paid plan', {
-      venueId,
-      reactivated: count,
-    })
-  }
-
-  return count
-}
-
-/**
- * Finite-cap counterpart of {@link reactivateSeatCapDeactivated} (a Plan Básico with its own `seatCap` covering again):
- * brings back ONLY people the seat cap turned off (deactivatedBySeatCap = true), most recently deactivated first, until
- * active non-SUPERADMIN seats PLUS outstanding invitations reach `cap` (the count every seat gate uses). Never touches
- * people who were fired/quit. Idempotent: at or over the cap, or nobody left to bring back → 0. Locks the venue's pending
- * invitations like executeSeatReconciliation, plus a venue key so two concurrent restores cannot overshoot the cap.
- *
- * @returns the number of seats reactivated.
- */
-export async function reactivateSeatCapDeactivatedUpTo(venueId: string, cap: number): Promise<number> {
-  const reactivated = await prisma.$transaction(async tx => {
-    // Same lock as executeSeatReconciliation: a concurrent accept either committed before this point (its seat is counted
-    // below) or waits and finds its invitation counted as pending. Then the venue's seat-cap lock, shared with creating
-    // and accepting invitations (final review #8): two restores, or a restore and a new invitation, never both take the
-    // last seat.
-    await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
-    await lockSeatCap(tx, [venueId])
-    return reactivarEn(tx, venueId, cap)
-  })
-
-  // Only the Plan Básico restores up to a finite cap: audited after the commit, never failing the delivery.
-  await auditSeatsRestored(venueId, reactivated, cap, 'BASIC_PLAN')
-  if (reactivated.length > 0)
-    logger.info('🪑 Seat-cap-deactivated seats reactivated up to the plan cap', { venueId, cap, reactivated: reactivated.length })
-  return reactivated.length
-}
-
-/**
  * Planes libres B3 (r4 #4, r5 #4): THE restorer. In its own transaction: pending invitations FOR UPDATE → `lockSeatCap` →
  * re-reads the cap with `topeDeUsuarios` (never receives it: the one its caller saved may be stale if another plan change
- * landed in between). Unlimited → everyone the cap turned off comes back; a number → up to it (the count of
- * {@link reactivateSeatCapDeactivatedUpTo}). Without new contracts it answers as before (paid Pro → all; old Básico → up to
+ * landed in between). Unlimited → everyone the cap turned off comes back; a number → up to it, counting active seats plus
+ * outstanding invitations. Without new contracts it answers as before (paid Pro → all; old Básico → up to
  * its cap). Audited after the commit, best-effort (`SEAT_CAP_RESTORED`, with `reason` when the caller gives one).
  *
  * @returns the number of seats reactivated.
@@ -590,8 +523,6 @@ export default {
   getDowngradePreview,
   scheduleDowngradeToFree,
   executeSeatReconciliation,
-  reactivateSeatCapDeactivated,
-  reactivateSeatCapDeactivatedUpTo,
   restaurarLugares,
   ajustarEquipoEn,
   clearPendingReconciliation,
