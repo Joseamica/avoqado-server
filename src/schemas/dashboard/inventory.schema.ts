@@ -481,14 +481,9 @@ const renglonOrdenDeCompra = z
       .pipe(z.number().refine(value => new Decimal(value).decimalPlaces() <= 3, precisionDelRenglon(3))),
     // D41 · T0b: la regla de °C/°F (sólo en los mismos grados que su insumo) la aplica el servicio, que conoce el insumo.
     unit: z.nativeEnum(Unit),
-    unitPrice: costoQueSeGuarda('El precio unitario debe ser mayor a cero').pipe(
-      z
-        .number()
-        .refine(
-          value => new Decimal(value).decimalPlaces() <= DECIMALES_DEL_COSTO_POR_UNIDAD,
-          precisionDelRenglon(DECIMALES_DEL_COSTO_POR_UNIDAD),
-        ),
-    ),
+    // El precio lo decide una sola regla, la misma de todo costo por unidad: se guarda a 8 decimales y se rechaza
+    // sólo si no cabe o si se guardaría en $0. Aquí no se rechaza el noveno decimal (son milmillonésimas de peso).
+    unitPrice: costoQueSeGuarda('El precio unitario debe ser mayor a cero'),
     // Presentación de compra del insumo ("caja"). Si viene, `quantityOrdered`
     // y `unitPrice` están EN ESA presentación (50 cajas a $360 la caja) y se
     // convierten a la unidad base al recibir. Si NO viene, el renglón se

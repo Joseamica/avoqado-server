@@ -261,7 +261,7 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
 
   it.each([
     ['es', { quantityOrdered: 0.0004, unitPrice: 100_000 }, 'Máximo 3 decimales'],
-    ['en', { unitPrice: 1.123456789 }, 'At most 8 decimal places'],
+    ['en', { quantityOrdered: 1.2345 }, 'At most 3 decimal places'],
   ] as const)('r15-1: rechaza el redondeo en alta y edición (%s)', async (language, valores, message) => {
     const n = await negocio()
     const { http, path } = comprasDelPanel(n)
