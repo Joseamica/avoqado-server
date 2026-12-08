@@ -12,6 +12,7 @@ import { logAction, type LogActionParams } from '../dashboard/activity-log.servi
 import { applyItemReceiveStatusInTx, updatePurchaseOrderStatusBasedOnItems, yaEntroMercanciaEnTx } from '../dashboard/purchaseOrder.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../shared/renglonDeCompra'
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -137,6 +138,23 @@ interface CreatePOParams {
  * Create a new purchase order.
  * Finds or creates the supplier by name.
  */
+/**
+ * Busca y, si no está, crea. Si otra petición lo creó en el mismo instante (choque de llave única), usa el suyo, como el
+ * `create_or_find_by` de Rails o un `INSERT … ON CONFLICT` (D41 · T0b, Codex t0b-r8 #1).
+ */
+async function crearOReusar<T>(buscar: () => Promise<T | null>, crear: () => Promise<T>): Promise<T> {
+  const ya = await buscar()
+  if (ya) return ya
+  try {
+    return await crear()
+  } catch (e) {
+    if ((e as { code?: string })?.code !== 'P2002') throw e
+    const otro = await buscar()
+    if (!otro) throw e
+    return otro
+  }
+}
+
 export async function createPurchaseOrder(params: CreatePOParams) {
   const { venueId, staffId, supplierName, items, notes, expectedDate } = params
 
@@ -148,65 +166,31 @@ export async function createPurchaseOrder(params: CreatePOParams) {
     throw new BadRequestError('Se requiere al menos un producto')
   }
 
-  // Find or create supplier
-  let supplier = await prisma.supplier.findFirst({
-    where: { venueId, name: supplierName.trim(), deletedAt: null },
-  })
-
-  if (!supplier) {
-    supplier = await prisma.supplier.create({
-      data: {
-        venueId,
-        name: supplierName.trim(),
-      },
-    })
+  // D41 · T0b: esta ruta no pasa por el esquema del panel. Antes de crear proveedor, insumo u orden, con sus mismos textos.
+  for (const item of items) {
+    const motivo = motivoDeRenglonDeCompraInvalido(item)
+    if (motivo) throw new BadRequestError(motivo)
   }
 
-  // Generate order number
-  const orderNumber = `PO-${Date.now()}`
-
-  // Resolve rawMaterialIds: if a product ID is provided, find or create a RawMaterial
-  const resolvedItems = await Promise.all(
+  // Resolve rawMaterialIds: if a product ID is provided, find (or, below, create) its RawMaterial.
+  // D41 · T0b: se resuelve SIN escribir nada, se revisa todo y sólo después se crean proveedor, insumos y orden, para que una
+  // orden rechazada no deje altas sueltas (Codex t0b-r6 #4). Sólo artículos de ESTA sucursal (r5 #4): un id de otra se ligaba
+  // a la orden y, al recibir, sumaba existencias allá.
+  const resueltos = await Promise.all(
     items.map(async item => {
-      let rmId = item.rawMaterialId
-
-      // Check if the provided ID is a valid RawMaterial
-      if (rmId) {
-        const existing = await prisma.rawMaterial.findUnique({ where: { id: rmId } })
-        if (!existing) {
-          // It might be a Product ID — look up the product and find/create a RawMaterial
-          const product = await prisma.product.findUnique({
-            where: { id: rmId },
-            select: { id: true, name: true, sku: true },
-          })
-          if (product) {
-            let rm = await prisma.rawMaterial.findFirst({
-              where: { venueId, sku: product.sku || `PROD-${product.id.slice(-6)}`, deletedAt: null },
-            })
-            if (!rm) {
-              rm = await prisma.rawMaterial.create({
-                data: {
-                  venueId,
-                  name: product.name,
-                  sku: product.sku || `PROD-${product.id.slice(-6)}`,
-                  category: 'OTHER',
-                  currentStock: 0,
-                  minimumStock: 0,
-                  reorderPoint: 0,
-                  reservedStock: 0,
-                  costPerUnit: 0,
-                  avgCostPerUnit: 0,
-                  unit: 'PIECE',
-                  unitType: 'COUNT',
-                },
-              })
-            }
-            rmId = rm.id
-          }
-        }
-      }
-
-      return { ...item, rawMaterialId: rmId }
+      // Un id que no es texto sería un filtro de Prisma (Codex t0b-r7 #4): no se busca y da el 400 de «sin destino».
+      if (!item.rawMaterialId || typeof item.rawMaterialId !== 'string') return { item, insumo: null, producto: null }
+      const insumo = await prisma.rawMaterial.findFirst({ where: { id: item.rawMaterialId, venueId }, select: { id: true, unit: true } })
+      if (insumo) return { item, insumo, producto: null }
+      // It might be a Product ID — look up the product and its RawMaterial by SKU
+      const producto = await prisma.product.findFirst({
+        where: { id: item.rawMaterialId, venueId },
+        select: { id: true, name: true, sku: true },
+      })
+      if (!producto) return { item, insumo: null, producto: null }
+      const sku = producto.sku || `PROD-${producto.id.slice(-6)}`
+      const delSku = await prisma.rawMaterial.findFirst({ where: { venueId, sku, deletedAt: null }, select: { id: true, unit: true } })
+      return delSku ? { item, insumo: delSku, producto: null } : { item, insumo: null, producto: { name: producto.name, sku } }
     }),
   )
 
@@ -220,13 +204,58 @@ export async function createPurchaseOrder(params: CreatePOParams) {
   //
   // Hoy el CHECK de la base también lo impide, pero ahí el usuario recibiría un 500
   // de Postgres. Esto le dice qué renglón está mal y por qué.
-  const sinDestino = resolvedItems.filter(item => !item.rawMaterialId)
+  const sinDestino = resueltos.filter(r => !r.insumo && !r.producto)
   if (sinDestino.length > 0) {
     throw new BadRequestError(
       `${sinDestino.length} renglón(es) de la orden no corresponden a ningún insumo ni producto de esta sucursal. ` +
         `Revisa que los artículos existan antes de crear la orden.`,
     )
   }
+
+  // En grados, sólo si el insumo YA resuelto está en esos mismos grados: sin conversión (r6 #3). Uno que se crea aquí nace en piezas.
+  for (const r of resueltos) {
+    const motivo = motivoDeUnidadDelRenglon(r.item.unit, r.insumo?.unit ?? 'PIECE')
+    if (motivo) throw new BadRequestError(motivo)
+  }
+
+  // D41 · T0b (Codex t0b-r8 #1 y #3): sin transacción, como en develop: una larga hacía esperar el alta de otra orden
+  // simultánea y vencía a los 5 s. Lo que falta se crea con «crearOReusar»: si otra orden lo creó en ese instante, se usa el suyo.
+  const supplier = await crearOReusar(
+    () => prisma.supplier.findFirst({ where: { venueId, name: supplierName.trim(), deletedAt: null } }),
+    () => prisma.supplier.create({ data: { venueId, name: supplierName.trim() } }),
+  )
+
+  // Generate order number
+  const orderNumber = `PO-${Date.now()}`
+
+  const resolvedItems = await Promise.all(
+    resueltos.map(async ({ item, insumo, producto }) => {
+      if (insumo) return { ...item, rawMaterialId: insumo.id }
+      // Se vuelve a buscar justo antes de crearlo: otra orden del mismo producto pudo crearlo mientras tanto (Codex t0b-r7 #1).
+      const rm = await crearOReusar(
+        () => prisma.rawMaterial.findFirst({ where: { venueId, sku: producto!.sku, deletedAt: null }, select: { id: true } }),
+        () =>
+          prisma.rawMaterial.create({
+            data: {
+              venueId,
+              name: producto!.name,
+              sku: producto!.sku,
+              category: 'OTHER',
+              currentStock: 0,
+              minimumStock: 0,
+              reorderPoint: 0,
+              reservedStock: 0,
+              costPerUnit: 0,
+              avgCostPerUnit: 0,
+              unit: 'PIECE',
+              unitType: 'COUNT',
+            },
+            select: { id: true },
+          }),
+      )
+      return { ...item, rawMaterialId: rm.id }
+    }),
+  )
 
   // Calculate totals
   let subtotal = 0

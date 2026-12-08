@@ -55,6 +55,7 @@ function makeItem(overrides: Partial<any> = {}) {
     total: new Decimal(25),
     notes: null,
     rawMaterial: {
+      venueId: VENUE_ID,
       id: RM_ID,
       name: 'Harina',
       sku: 'HAR-01',

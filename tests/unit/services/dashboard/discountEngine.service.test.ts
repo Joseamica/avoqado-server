@@ -16,6 +16,11 @@ import { NotFoundError } from '../../../../src/errors/AppError'
 import { Decimal } from '@prisma/client/runtime/library'
 import { DiscountType, DiscountScope } from '@prisma/client'
 
+// D1 (hz:bfdfe409:D1): el motor pregunta por el abono leyendo los cobros (`payment.groupBy`); en estas pruebas la cuenta no tiene ninguno.
+beforeEach(() => {
+  prismaMock.payment.groupBy.mockResolvedValue([] as any)
+})
+
 // Helper to create mock discount for engine
 const createMockEngineDiscount = (overrides: Record<string, any> = {}) => ({
   id: 'discount-123',

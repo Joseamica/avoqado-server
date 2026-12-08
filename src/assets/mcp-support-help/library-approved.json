@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-07T07:10:51.996Z",
-  "approvedHash": "06ffd0add28f42fe43d47e8443f22d578bac0ed296e9579f2855ca1e881e2d62",
+  "approvedAt": "2026-12-07T23:39:14.494Z",
+  "approvedHash": "7a93059eb0947e5d9e8d773f18a3a49f1f52fc0027a9efe87d831c9007a28a07",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "9f6d58fbd5a70ce2ffded8b3be306410c4e90e92ea4f82a4cfeec90ec98eb1e9",
+      "sha256": "11c3dccd5a8b78fe85395cf3180118b8254761058c880bfafb322f1401157d73",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -274,7 +274,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "5dba6a0b538a3b85460ed69712f0f1bc439e688dbcd5edf0130ae28c8cf83f46",
+      "sha256": "7f742e6f76ea75a920922c6edc99204792fd1c0938ecd7aaa4ff1e737cc1e2dc",
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
@@ -1086,6 +1086,14 @@
         "tpv:read"
       ]
     },
+    "dashboard/terminales/menu-de-cada-aparato": {
+      "sha256": "4f42971eb21cdf91e35218a0b7a5c652276d0b34313a8247db8a4c9e5067d979",
+      "requiredPermissions": [
+        "tpv:update"
+      ],
+      "featureCode": "DEVICE_MENUS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/turnos/editar-o-eliminar-turno": {
       "sha256": "ee86dd4f7cfeb3d5a0935bd6513d28efa178ab480ceb6445cd5667182546ef95",
       "requiredPermissions": [
@@ -1179,7 +1187,7 @@
       "gateKind": "FEATURE"
     },
     "general/overview": {
-      "sha256": "551fee1092e685c8a55fe90223d906f68a7bf58a710073ca600c6ef36b1ad909",
+      "sha256": "6b5b9b801319cdfa8cf99ff3258495482345dc75d13eb859ba5b37db6e15adee",
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {
@@ -1514,7 +1522,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "1bc0bd73e1bc729e3561940e292b1c833c299fcff731bf55b02643b071f63f43",
+      "sha256": "3a90b117d092a311b112f5e8359a3b7a4959bc97f17f5651b887954157ee9314",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1676,7 +1684,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "cef73e929ad73a98a2ac9d364ad27be9468cbee08b8f7ad70e1dcf6f404b77a6",
+      "sha256": "55c8ded88c15dd5fe7b4c238bde51d57db0f2867394e47bda6d913abb461d6cb",
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {

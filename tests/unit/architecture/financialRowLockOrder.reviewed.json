@@ -1391,6 +1391,11 @@
       "count": 1,
       "loops": 1,
       "reason": "D662 v4: hasta 3 confirmaciones de una pausa reciente; cada vuelta abre y cierra su propia transacción de lectura (FOR SHARE NOWAIT) y no retiene candados entre vueltas."
+    },
+    "src/services/mobile/service-charge.mobile.service.ts#aplicarCargoConRecibo#bloquearCuentaParaEditar": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:6d7988af:D4 (un registro por toque): sólo el reenvío de la cola, dentro de la transacción del recibo (executeHttpOperation); aparta la MISMA venta que luego reentra applyServiceChargeInTransaction por requireOpenOrder. Una venta, nunca bucle de Orders nuevas. S2 conserva COBRO (fence y ancestros); no amplía el conjunto después de topología."
     }
   }
 }

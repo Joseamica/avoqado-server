@@ -6,7 +6,9 @@
 
 import { NextFunction, Request, Response } from 'express'
 import * as poService from '../../services/mobile/purchase-order.mobile.service'
+import { BadRequestError } from '../../errors/AppError'
 import { loQueVioEsValido, MENSAJE_LO_QUE_VIO, numeroDeEnvioValido } from '../../services/shared/llaveDeLaRecepcion'
+import { motivoDeRenglonDeCompraInvalido } from '../../services/shared/renglonDeCompra'
 
 /**
  * List purchase orders
@@ -72,17 +74,27 @@ export const createPurchaseOrder = async (req: Request, res: Response, next: Nex
       // Prefer rawMaterialId if provided (legacy), else fall back to productId (Android)
       const rawMaterialId = item.rawMaterialId || item.productId
 
-      // Prefer explicit `quantity` if provided, else use `orderedQuantity` (Android)
-      const quantity = item.quantity ?? item.orderedQuantity ?? 1
+      // D41 · T0b: un texto sólo se recorta (« 12.50 » → «12.50», como en develop) y se revisa con el formato documentado; la
+      // conversión de abajo es la de siempre. «» y lo que no es número dan 400 en vez de volverse $0 o NaN (Codex t0b-r4 #2 y
+      // #3, r5 #2, r6 #2).
+      const recortar = (x: unknown) => (typeof x === 'string' ? x.trim() : x)
+      const cantidad = recortar(item.quantity ?? item.orderedQuantity) as number | string | undefined
+      const precio = recortar(item.unitPrice ?? item.unitCost) as number | string | undefined
 
       // Unit price in cents. Accept either:
       //   - `unitPrice` (integer cents, legacy/iOS)
       //   - `unitCost` (decimal dollars, Android) → convert to cents
+      // Se revisa ANTES de redondear: −$0.004 en centavos era $0 (Codex t0b-r1 #6).
+      const motivo = motivoDeRenglonDeCompraInvalido({ unitPrice: precio, quantity: cantidad })
+      if (motivo) throw new BadRequestError(motivo)
+      // Prefer explicit `quantity` if provided, else use `orderedQuantity` (Android)
+      // Como en develop, un texto («2.5») sigue de largo como texto: el servicio lo lee con Decimal.
+      const quantity = (cantidad ?? 1) as number
       let unitPrice = 0
       if (item.unitPrice != null) {
-        unitPrice = Number(item.unitPrice)
+        unitPrice = Number(precio)
       } else if (item.unitCost != null) {
-        unitPrice = Math.round(Number(item.unitCost) * 100)
+        unitPrice = Math.round(Number(precio) * 100)
       }
 
       return {
@@ -177,11 +189,18 @@ export const receiveStock = async (req: Request, res: Response, next: NextFuncti
     if (items.some((item: any) => item?.quantityReceivedBefore != null && !loQueVioEsValido(item.quantityReceivedBefore))) {
       return res.status(400).json({ success: false, message: MENSAJE_LO_QUE_VIO })
     }
-    const mappedItems = items.map((item: any) => ({
-      itemId: item.purchaseOrderItemId || item.itemId,
-      receivedQuantity: Number(item.receivedQuantity) || 0,
-      quantityReceivedBefore: item.quantityReceivedBefore ?? undefined,
-    }))
+    // D41 · T0b (Codex t0b-r7 #3): «2,5» se volvía 0 y el renglón se saltaba con éxito. Mismo formato que al crear (founder «A»);
+    // sin cantidad sigue siendo 0, como siempre.
+    const mappedItems = items.map((item: any) => {
+      const cantidad = typeof item.receivedQuantity === 'string' ? item.receivedQuantity.trim() : item.receivedQuantity
+      const motivo = cantidad != null ? motivoDeRenglonDeCompraInvalido({ quantity: cantidad }) : null
+      if (motivo) throw new BadRequestError(motivo)
+      return {
+        itemId: item.purchaseOrderItemId || item.itemId,
+        receivedQuantity: Number(cantidad) || 0,
+        quantityReceivedBefore: item.quantityReceivedBefore ?? undefined,
+      }
+    })
 
     // Número de envío de la tablet nueva (hz:a66e7173:D1, 2a): opcional; sin él, todo como hoy.
     const llave = req.get('Idempotency-Key')

@@ -2,6 +2,8 @@ import { Request, Response } from 'express'
 import * as orderMobileService from '../../services/mobile/order.mobile.service'
 import { esperadoDeUnir } from '../../services/shared/lugarEsperado'
 import * as serviceChargeMobileService from '../../services/mobile/service-charge.mobile.service'
+import { parseHttpOperation } from '../../services/mobile/http-operation.mobile.service'
+import { aplicarCargoConLlave } from '../mobile/service-charge.mobile.controller'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ORDER_LOCK_WAIT_BUDGET } from '../../services/shared/paymentShiftClaim'
@@ -192,6 +194,12 @@ export async function applyServiceCharge(req: Request, res: Response): Promise<v
     const { venueId, orderId } = req.params
     const { serviceChargeId } = req.body || {}
     const staffId = (req as any).authContext?.userId as string | undefined
+    // hz:6d7988af:D4, la misma llave: la TPV que manda `httpOperation` recibe el mismo recibo que el POS (la cola lo reconoce).
+    const operation = parseHttpOperation(req.body)
+    if (operation) {
+      await aplicarCargoConLlave(res, { venueId, orderId, serviceChargeId, staffId, operation })
+      return
+    }
 
     if (!serviceChargeId || typeof serviceChargeId !== 'string') {
       res.status(400).json({ success: false, message: 'serviceChargeId es requerido' })
