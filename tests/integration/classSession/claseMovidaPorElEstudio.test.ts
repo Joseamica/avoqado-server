@@ -1,0 +1,225 @@
+/**
+ * Integración (base REAL desechable) — hz:6ecaa6e1:D2: el ESTUDIO cambia la hora de una clase ya reservada.
+ *
+ * Antes: la política de cancelación se calculaba con la hora NUEVA. Si RECEPCIÓN adelantaba la clase de 24 h a 6 h, la clienta que
+ * ya no podía ir perdía su clase del paquete (y, con menos de 2 h, su depósito y hasta la opción de cancelar en línea).
+ * Ahora: la reserva queda marcada y cancelarla no le cuesta hasta que empiece la clase. Si nadie la movió, todo sigue igual.
+ */
+jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
+  __esModule: true,
+  publishPushNotification: jest.fn().mockResolvedValue(undefined),
+}))
+// Los avisos se prueban en tests/unit/services/reservation/avisosDeClase.test.ts; aquí, sólo a quién se le avisa.
+jest.mock('@/services/reservation/avisosDeClase', () => ({
+  __esModule: true,
+  avisarClaseMovida: jest.fn().mockResolvedValue(undefined),
+  avisarClaseCancelada: jest.fn().mockResolvedValue(undefined),
+}))
+
+import { Prisma } from '@prisma/client'
+import prisma from '@/utils/prismaClient'
+import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
+import { updateClassSession } from '@/services/dashboard/classSession.dashboard.service'
+import { cancelReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { avisarClaseMovida } from '@/services/reservation/avisosDeClase'
+
+const RUN = Date.now()
+const H = 3_600_000
+
+describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a la clienta (integración, base real)', () => {
+  let orgId: string | undefined
+  let venueId: string | undefined
+  let clienta: { id: string }
+  let yoga: { id: string }
+  let pack: { id: string }
+  let n = 0
+
+  /** Clase dentro de `horas`, con una reserva confirmada pagada con 1 de 5 clases (saldo 4). */
+  const inscrita = async (horas: number, extra: Partial<Prisma.ReservationUncheckedCreateInput> = {}) => {
+    n += 1
+    const purchase = await prisma.creditPackPurchase.create({
+      data: {
+        venueId: venueId!,
+        customerId: clienta.id,
+        creditPackId: pack.id,
+        amountPaid: new Prisma.Decimal(1000),
+        expiresAt: new Date(Date.now() + 30 * 86_400_000),
+        itemBalances: { create: [{ productId: yoga.id, originalQuantity: 5, remainingQuantity: 5 }] },
+      },
+      select: { itemBalances: { select: { id: true } } },
+    })
+    const balanceId = purchase.itemBalances[0].id
+    const startsAt = new Date(Date.now() + horas * H)
+    const endsAt = new Date(startsAt.getTime() + H)
+    const clase = await prisma.classSession.create({
+      data: { venueId: venueId!, productId: yoga.id, startsAt, endsAt, duration: 60, capacity: 10 },
+      select: { id: true },
+    })
+    const reserva = await prisma.reservation.create({
+      data: {
+        venueId: venueId!,
+        classSessionId: clase.id,
+        confirmationCode: `MOVIDA-${RUN}-${n}`,
+        startsAt,
+        endsAt,
+        blockedEndsAt: endsAt,
+        duration: 60,
+        status: 'CONFIRMED',
+        customerId: clienta.id,
+        productId: yoga.id,
+        statusLog: [{ status: 'CONFIRMED', at: new Date().toISOString(), by: null }],
+        ...extra,
+      },
+      select: { id: true },
+    })
+    await prisma.$transaction(tx =>
+      redeemCreditsForReservation(tx, {
+        venueId: venueId!,
+        reservationId: reserva.id,
+        confirmationCode: reserva.id,
+        balanceIds: [balanceId],
+        creditsPerBalance: 1,
+        customerId: clienta.id,
+      }),
+    )
+    return { sessionId: clase.id, reservationId: reserva.id, balanceId, startsAt }
+  }
+
+  const saldo = async (balanceId: string) =>
+    (await prisma.creditItemBalance.findUniqueOrThrow({ where: { id: balanceId }, select: { remainingQuantity: true } })).remainingQuantity
+  const reserva = (id: string) =>
+    prisma.reservation.findUniqueOrThrow({
+      where: { id },
+      select: { status: true, startsAt: true, classTimeChangedAt: true, depositStatus: true, refundStatus: true },
+    })
+
+  beforeAll(async () => {
+    const org = await prisma.organization.create({
+      data: { name: 'ITEST Clase movida', email: `itest-movida-${RUN}@test.com`, phone: '5550000000' },
+    })
+    orgId = org.id
+    const venue = await prisma.venue.create({
+      data: {
+        name: 'ITEST Clase movida',
+        slug: `itest-movida-${RUN}`,
+        organizationId: orgId,
+        address: 'X',
+        city: 'X',
+        state: 'X',
+        country: 'MX',
+        zipCode: '00000',
+        timezone: 'America/Mexico_City',
+        status: 'TRIAL' as any,
+      },
+      select: { id: true },
+    })
+    venueId = venue.id
+    // Política: completa con 12 h o más; más tarde, nada. Retiene el depósito con menos de 2 h.
+    await prisma.reservationSettings.create({
+      data: {
+        venueId,
+        creditRefundMode: 'TIME_BASED',
+        creditFreeRefundHoursBefore: 12,
+        creditLateRefundPercent: 0,
+        forfeitDeposit: true,
+        minHoursBeforeCancel: 2,
+        googleCalendarPushEnabled: false,
+      },
+    })
+    const category = await prisma.menuCategory.create({ data: { venueId, name: 'Clases', slug: `clases-${RUN}` } })
+    yoga = await prisma.product.create({
+      data: { venueId, sku: `MOVIDA-yoga-${RUN}`, name: 'Yoga', type: 'CLASS', categoryId: category.id, price: new Prisma.Decimal(200) },
+      select: { id: true },
+    })
+    pack = await prisma.creditPack.create({
+      data: {
+        venueId,
+        name: '5 clases',
+        price: new Prisma.Decimal(1000),
+        validityDays: 30,
+        items: { create: [{ productId: yoga.id, quantity: 5 }] },
+      },
+      select: { id: true },
+    })
+    clienta = await prisma.customer.create({ data: { venueId, firstName: 'Karla' }, select: { id: true } })
+  })
+
+  afterAll(async () => {
+    if (!venueId) return
+    const step = (fn: () => Promise<unknown>) => fn().catch(() => {})
+    await step(() => prisma.creditTransaction.deleteMany({ where: { venueId } }))
+    await step(() => prisma.creditItemBalance.deleteMany({ where: { creditPackPurchase: { venueId } } }))
+    await step(() => prisma.creditPackPurchase.deleteMany({ where: { venueId } }))
+    await step(() => prisma.reservation.deleteMany({ where: { venueId } }))
+    await step(() => prisma.classSession.deleteMany({ where: { venueId } }))
+    await step(() => prisma.creditPackItem.deleteMany({ where: { creditPack: { venueId } } }))
+    await step(() => prisma.creditPack.deleteMany({ where: { venueId } }))
+    await step(() => prisma.product.deleteMany({ where: { venueId } }))
+    await step(() => prisma.menuCategory.deleteMany({ where: { venueId } }))
+    await step(() => prisma.customer.deleteMany({ where: { venueId } }))
+    await step(() => prisma.activityLog.deleteMany({ where: { venueId } }))
+    await step(() => prisma.reservationSettings.deleteMany({ where: { venueId } }))
+    await step(() => prisma.venue.deleteMany({ where: { id: venueId } }))
+    if (orgId) await step(() => prisma.organization.deleteMany({ where: { id: orgId } }))
+    await prisma.$disconnect()
+  })
+
+  beforeEach(() => jest.clearAllMocks())
+
+  it('🔴 adelantada de 24 h a 6 h: queda marcada, se le avisa, y al cancelar recupera su clase del paquete', async () => {
+    const { sessionId, reservationId, balanceId, startsAt } = await inscrita(24)
+    const nueva = new Date(Date.now() + 6 * H)
+
+    await updateClassSession(venueId!, sessionId, {
+      startsAt: nueva.toISOString(),
+      endsAt: new Date(nueva.getTime() + H).toISOString(),
+    } as any)
+
+    const movida = await reserva(reservationId)
+    expect(movida.startsAt.getTime()).toBe(nueva.getTime())
+    expect(movida.classTimeChangedAt).not.toBeNull()
+    expect(avisarClaseMovida).toHaveBeenCalledWith({ venueId, reservationIds: [reservationId], antes: startsAt, nueva })
+
+    const r = await cancelReservation(venueId!, reservationId, 'CUSTOMER')
+
+    expect(r.creditsRefunded).toBe(1)
+    expect(await saldo(balanceId)).toBe(5)
+  })
+
+  it('regresión: si nadie movió la clase, cancelar a 6 h sigue sin devolver la clase (política del negocio)', async () => {
+    const { reservationId, balanceId } = await inscrita(6)
+
+    const r = await cancelReservation(venueId!, reservationId, 'CUSTOMER')
+
+    expect(r.creditsRefunded).toBe(0)
+    expect(await saldo(balanceId)).toBe(4)
+    expect((await reserva(reservationId)).classTimeChangedAt).toBeNull()
+  })
+
+  it('cambiar sólo la hora de fin no la marca', async () => {
+    const { sessionId, reservationId, startsAt } = await inscrita(24)
+
+    await updateClassSession(venueId!, sessionId, { endsAt: new Date(startsAt.getTime() + 2 * H).toISOString() } as any)
+
+    expect((await reserva(reservationId)).classTimeChangedAt).toBeNull()
+    expect(avisarClaseMovida).not.toHaveBeenCalled()
+  })
+
+  it('🔴 movida a menos de 2 h: el depósito no se retiene (queda la devolución pedida, no FORFEITED)', async () => {
+    const { sessionId, reservationId } = await inscrita(24, {
+      depositAmount: new Prisma.Decimal(100),
+      depositStatus: 'PAID',
+      depositProcessorRef: `pi_movida_${RUN}`,
+    })
+    const nueva = new Date(Date.now() + H)
+
+    await updateClassSession(venueId!, sessionId, {
+      startsAt: nueva.toISOString(),
+      endsAt: new Date(nueva.getTime() + H).toISOString(),
+    } as any)
+    await cancelReservation(venueId!, reservationId, 'CUSTOMER')
+
+    // Este negocio de prueba no tiene Stripe: no se retiene y la devolución queda marcada como fallida, a la vista.
+    expect(await reserva(reservationId)).toMatchObject({ status: 'CANCELLED', depositStatus: 'PAID', refundStatus: 'FAILED' })
+  })
+})

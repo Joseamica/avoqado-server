@@ -103,4 +103,33 @@ describe('cancelar desde la liga de la clienta es idempotente', () => {
     expect(res.json).not.toHaveBeenCalled()
     expect(next.mock.calls[0][0].message).toBe('Esta reservación ya no se puede cancelar en línea. Contacta al negocio directamente.')
   })
+
+  // hz:6ecaa6e1:D2: si el ESTUDIO movió la clase, el plazo para cancelar en línea se estira hasta que empiece.
+  describe('clase movida por el estudio (hz:6ecaa6e1:D2)', () => {
+    const enMediaHora = { ...base, status: 'CONFIRMED', startsAt: new Date(Date.now() + 30 * 60_000) }
+
+    it('regresión: sin cambio del estudio, a media hora sigue «No se puede cancelar con menos de 2 horas…»', async () => {
+      jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue(enMediaHora as any)
+      const cancelar = jest.spyOn(reservationService, 'cancelReservation')
+      const { res, next, correr } = llamar()
+      await correr()
+      expect(res.json).not.toHaveBeenCalled()
+      expect(next.mock.calls[0][0].message).toContain('No se puede cancelar con menos de 2 horas')
+      expect(cancelar).not.toHaveBeenCalled()
+    })
+
+    it('con la clase movida por el estudio, a media hora sí deja cancelar', async () => {
+      jest
+        .spyOn(reservationService, 'getReservationByCancelSecret')
+        .mockResolvedValue({ ...enMediaHora, classTimeChangedAt: new Date() } as any)
+      const cancelar = jest
+        .spyOn(reservationService, 'cancelReservation')
+        .mockResolvedValue({ ...enMediaHora, status: 'CANCELLED', creditsRefunded: 1, yaEstabaCancelada: false } as any)
+      const { res, next, correr } = llamar()
+      await correr()
+      expect(next).not.toHaveBeenCalled()
+      expect(cancelar).toHaveBeenCalledWith('venue-1', 'res-1', 'CUSTOMER', undefined)
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'CANCELLED', creditsRefunded: 1 }))
+    })
+  })
 })

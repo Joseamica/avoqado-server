@@ -618,7 +618,15 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
         movidas = await tx.reservation.updateManyAndReturn({
           // Sólo las vivas: la cancelada, la «No Show» y la completada conservan su hora (su historial y los reportes por día).
           where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] } },
-          data: { startsAt: updated.startsAt, endsAt: updated.endsAt, blockedEndsAt: updated.endsAt, duration: updated.duration },
+          data: {
+            startsAt: updated.startsAt,
+            endsAt: updated.endsAt,
+            blockedEndsAt: updated.endsAt,
+            duration: updated.duration,
+            // hz:6ecaa6e1:D2: el ESTUDIO cambió la hora de inicio de una clase ya reservada: cancelarla o cambiarla ya no le cuesta
+            // a la clienta hasta que empiece (`politicaDeCancelacionDeLaReserva`). Cambiar sólo el fin no cuenta.
+            ...(updated.startsAt.getTime() !== session.startsAt.getTime() ? { classTimeChangedAt: checkedAt } : {}),
+          },
           select: { id: true },
         })
       } catch (e) {

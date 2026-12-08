@@ -11,6 +11,7 @@ import emailService from '../email.service'
 import { devolucionPedida, devolverDepositoPedido } from '../payments/devolucionDelDeposito'
 import { checkExternalBusyBlock } from '../reservation/external-busy-block.service'
 import { resolveModifierSelections, type ResolvedModifierRow } from '@/services/reservation/resolveModifierSelections'
+import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import {
   buildSyncKey,
   collapseSupersededOps,
@@ -1204,7 +1205,10 @@ async function transitionReservation(
   /** Corre en la MISMA transacción que el cambio de estado: si falla, la reserva no cambia y se puede reintentar. */
   enLaMismaTransaccion?: (
     tx: Prisma.TransactionClient,
-    updated: Pick<Prisma.ReservationGetPayload<object>, 'id' | 'startsAt' | 'depositStatus' | 'depositProcessorRef' | 'refundStatus'>,
+    updated: Pick<
+      Prisma.ReservationGetPayload<object>,
+      'id' | 'startsAt' | 'depositStatus' | 'depositProcessorRef' | 'refundStatus' | 'classTimeChangedAt'
+    >,
   ) => Promise<void>,
   /** Cierre automático de faltas: la hora con la que el job calculó la tolerancia. */
   startsAtVisto?: Date,
@@ -1470,15 +1474,17 @@ export async function cancelReservation(
       },
       async (tx, cancelada) => {
         const settings = await getReservationSettings(venueId, tx)
+        // hz:6ecaa6e1:D2: si el estudio movió la clase después de que ella reservó, cancelar no le cuesta (créditos y depósito).
+        const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, cancelada)
         refundResult = await creditPackService.refundCreditsForReservation(
           {
             venueId,
             reservationId: cancelada.id,
             startsAt: cancelada.startsAt,
             policy: {
-              creditRefundMode: settings.cancellation.creditRefundMode,
-              creditFreeRefundHoursBefore: settings.cancellation.creditFreeRefundHoursBefore,
-              creditLateRefundPercent: settings.cancellation.creditLateRefundPercent,
+              creditRefundMode: politica.creditRefundMode,
+              creditFreeRefundHoursBefore: politica.creditFreeRefundHoursBefore,
+              creditLateRefundPercent: politica.creditLateRefundPercent,
             },
             reasonPrefix: cancelledBy === 'CUSTOMER' ? 'Customer cancellation' : 'Staff cancellation',
           },
@@ -1487,9 +1493,7 @@ export async function cancelReservation(
         // hz:ea4f509b:D2 (dirección A, 7-dic): lo del depósito ya pagado se decide AQUÍ, con la cancelación: se retiene o queda la
         // devolución pedida. La hace un solo dueño (`devolucionDelDeposito.ts`): el intento de abajo y, si no llega, el reintento.
         if (cancelada.depositStatus === 'PAID' && cancelada.depositProcessorRef && cancelada.refundStatus == null) {
-          const deposito = retieneElDeposito(settings.cancellation, cancelada.startsAt)
-            ? { depositStatus: 'FORFEITED' as const }
-            : devolucionPedida()
+          const deposito = retieneElDeposito(politica, cancelada.startsAt) ? { depositStatus: 'FORFEITED' as const } : devolucionPedida()
           await tx.reservation.update({ where: { id: cancelada.id }, data: deposito })
           // La respuesta sale de esta copia: si la lectura final falla, ya dice lo decidido y no «Pago recibido» (Codex r8 A#7).
           Object.assign(cancelada, deposito)

@@ -58,6 +58,7 @@ import {
 import { porcentajeDeDevolucion } from '@/services/dashboard/creditPack.public.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
 import { leerRangoDelHorario, type MotivoDeRangoInvalido } from '@/services/reservation/rangoDelHorario'
+import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 
 /** Los mensajes de siempre del horario (el widget ya los conoce); «mis reservas de clase» tiene los suyos, en español. */
 const MENSAJE_DE_RANGO_DEL_HORARIO: Record<MotivoDeRangoInvalido, string> = {
@@ -1852,9 +1853,11 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
   // Compute the cancellation/refund preview so the widget can show
   // "if you cancel now, you'll get N credits back" before confirming.
   const settings = await getReservationSettings(reservation.venueId)
+  // hz:6ecaa6e1:D2: si el estudio movió la clase después de que ella reservó, cancelar o cambiarla no le cuesta hasta que empiece.
+  const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation)
   const cancellationPreview = computeCancellationPreview({
     startsAt: reservation.startsAt,
-    cancellationPolicy: settings.cancellation,
+    cancellationPolicy: politica,
   })
 
   // Look up how many credits this reservation actually consumed (if any),
@@ -1947,8 +1950,8 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
       const decision = computeCancelDecision({
         status: reservation.status,
         startsAt: reservation.startsAt,
-        allowCustomerCancel: settings.cancellation.allowCustomerCancel,
-        minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
+        allowCustomerCancel: politica.allowCustomerCancel,
+        minHoursBeforeStart: politica.minHoursBeforeStart,
       })
       return {
         allowed: decision.allowed,
@@ -1972,7 +1975,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
       allowed:
         settings.cancellation.allowCustomerReschedule &&
         (reservation.status === 'CONFIRMED' || reservation.status === 'PENDING') &&
-        isWithinWindow(reservation.startsAt, settings.cancellation.minHoursBeforeStart),
+        isWithinWindow(reservation.startsAt, politica.minHoursBeforeStart),
       kind: (reservation as any).classSessionId ? 'class' : 'appointment',
       minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
       productId: (reservation as any).productId ?? null,
@@ -2115,7 +2118,7 @@ async function reservaParaCambiarHorario(venueSlug: string, cancelSecret: string
 }
 
 function assertCanReschedule(
-  reservation: { status: string; startsAt: Date },
+  reservation: { status: string; startsAt: Date; classTimeChangedAt?: Date | null },
   settings: Awaited<ReturnType<typeof getReservationSettings>>,
 ) {
   if (!settings.cancellation.allowCustomerReschedule) {
@@ -2124,9 +2127,11 @@ function assertCanReschedule(
   if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
     throw new BadRequestError('Esta reservación ya no se puede cambiar.')
   }
-  if (settings.cancellation.minHoursBeforeStart != null) {
+  // hz:6ecaa6e1:D2: si el estudio movió la clase, el plazo se estira hasta que empiece.
+  const { minHoursBeforeStart } = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation)
+  if (minHoursBeforeStart != null) {
     const hoursUntilStart = (reservation.startsAt.getTime() - Date.now()) / 3_600_000
-    if (hoursUntilStart < settings.cancellation.minHoursBeforeStart) {
+    if (hoursUntilStart < minHoursBeforeStart) {
       throw new BadRequestError(
         `No puedes cambiar el horario con menos de ${settings.cancellation.minHoursBeforeStart} horas de anticipación.`,
       )
@@ -2395,11 +2400,12 @@ async function cancelarDesdeLaLiga(req: Request, venueSlug: string, cancelSecret
     // Enforcement boundary — SAME helper that powers `cancellation.allowed` in the
     // GET response, so the UI never offers a cancel we reject here (and vice versa).
     const settings = await getReservationSettings(reservation.venueId)
+    const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation) // hz:6ecaa6e1:D2
     const decision = computeCancelDecision({
       status: reservation.status,
       startsAt: reservation.startsAt,
-      allowCustomerCancel: settings.cancellation.allowCustomerCancel,
-      minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
+      allowCustomerCancel: politica.allowCustomerCancel,
+      minHoursBeforeStart: politica.minHoursBeforeStart,
     })
     await siLaReglaRechaza(reservation, () => {
       if (decision.allowed) return
