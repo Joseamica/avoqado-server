@@ -354,15 +354,6 @@ export async function chargeWithToken(req: Request, res: Response) {
       return respondForDeadOrInFlight(res, CheckoutStatus.EXPIRED, sessionId)
     }
 
-    // hz:ddfcd1d0:D5: la sesión vive hasta 24 h; si la sucursal apagó sus ventas después de abrirla, «Pagar» ya no cobra.
-    // Directo, no `throw`: el catch lo pasaría por parseBlumonError (y antes del reclamo no hay nada que marcar).
-    try {
-      await assertVenueSalesEnabled(session.ecommerceMerchant.venueId)
-    } catch (error) {
-      if (!(error instanceof AppError)) throw error
-      return res.status(error.statusCode).json({ success: false, error: error.message, code: error.code })
-    }
-
     const metadata = session.metadata as any
     // 🔴 El reclamo se ata a la tarjeta de ESTA solicitud: la que la página tokenizó y manda en `cardToken`. Sin ella no
     // se cobra (una página vieja sólo tiene que recargarse), y un valor que no es texto no llega al filtro.
@@ -421,6 +412,15 @@ export async function chargeWithToken(req: Request, res: Response) {
       })
 
       accessToken = authResult.accessToken
+    }
+
+    // hz:ddfcd1d0:D5: la sesión vive hasta 24 h; si la sucursal apagó sus ventas después de abrirla, «Pagar» ya no cobra. Va justo
+    // antes del reclamo, después del refresco de OAuth (Codex r9 #1). Directo, no `throw`: el catch lo pasaría por parseBlumonError.
+    try {
+      await assertVenueSalesEnabled(session.ecommerceMerchant.venueId)
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error
+      return res.status(error.statusCode).json({ success: false, error: error.message, code: error.code })
     }
 
     // 🔴 Reclamo atómico ANTES de autorizar (auditoría 2026-09-30), como el cobro de ligas, y sobre ESTA tarjeta: si

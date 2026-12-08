@@ -6,8 +6,9 @@
 --   · lo que copió otro sistema ("Payment"."originSystem" <> 'AVOQADO'), o el cobro de un pedido que vendió otro sistema
 --     ("Order"."originSystem" <> 'AVOQADO': el efectivo de Rappi con repartidor propio ya está en la mano);
 --   · una devolución (tipo REFUND sin dinero que entre: venta y propina en 0 o negativas);
---   · el cobro de LA cuenta que la transacción declaró en `avoqado.orden_con_ventas_apagadas` ('<venueId>|<orderId>|<motivo>'):
---     dinero que un procesador o la máquina ya recibió (el aprobado manda), o una devolución. Es la misma declaración de la orden.
+--   · el cobro de LA cuenta que la transacción declaró en `avoqado.orden_con_ventas_apagadas` ('<venueId>|<orderId>|dinero-capturado'):
+--     dinero que un procesador o la máquina ya recibió (el aprobado manda). Es la misma declaración de la orden; la de una
+--     devolución ('…|devolucion') no abre la puerta del cobro.
 -- Mismo candado que la orden: apagar las ventas espera a los cobros en curso de esa sucursal, y un cobro que llega mientras se apagan
 -- espera y ya las lee apagadas (READ COMMITTED: advisory compartido; REPEATABLE READ/SERIALIZABLE: FOR SHARE sobre "VenueSalesSwitch").
 -- El código traduce el rechazo (P0001 con este texto) al 403 VENUE_SALES_DISABLED de siempre (`src/utils/ventasApagadas.ts`).
@@ -27,7 +28,9 @@ BEGIN
      OR (NEW.type = 'REFUND' AND NEW.amount <= 0 AND coalesce(NEW."tipAmount", 0) <= 0) THEN
     RETURN NEW;
   END IF;
-  IF declarada <> '' AND split_part(declarada, '|', 1) = NEW."venueId" AND split_part(declarada, '|', 2) = NEW."orderId" THEN
+  -- Sólo el dinero ya recibido: la declaración de una devolución no deja pasar un cobro (las devoluciones ya pasan arriba).
+  IF declarada <> '' AND split_part(declarada, '|', 1) = NEW."venueId" AND split_part(declarada, '|', 2) = NEW."orderId"
+     AND split_part(declarada, '|', 3) = 'dinero-capturado' THEN
     RETURN NEW;
   END IF;
   IF current_setting('transaction_isolation') = 'read committed' THEN

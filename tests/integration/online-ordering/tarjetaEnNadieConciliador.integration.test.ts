@@ -595,6 +595,10 @@ describe('D661 · 3C: el conciliador y sus caídas (integration, real DB)', () =
       await pasada(a.chargeId)
       expect(capturasA(a.pi)).toHaveLength(1)
       await cobradoUnaVez(a)
+      // Codex r9 #4: queda el aviso del dinero en una sucursal con las ventas apagadas.
+      await hastaQue(async () =>
+        (logAction as jest.Mock).mock.calls.some(([p]) => p.action === 'CAPTURED_PAYMENT_IN_SALES_DISABLED_VENUE' && p.venueId === venueId),
+      )
     } finally {
       await prisma.venue.update({ where: { id: venueId! }, data: { salesEnabled: true } })
     }

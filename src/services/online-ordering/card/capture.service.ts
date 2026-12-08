@@ -27,7 +27,7 @@ import { getProvider } from '@/services/payments/provider-registry'
 import type { AuthorizationState, ProviderRequestLimits } from '@/services/payments/providers/provider.interface'
 import { fromStripeAmount, toStripeAmount } from '@/services/payments/providers/money'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
-import { declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
+import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 import { assertVenueSalesEnabledInTx } from '@/utils/ventasApagadas'
 import {
   acceptWithoutCapture,
@@ -291,7 +291,13 @@ export async function finishCapture(
   const paymentData = cardPaymentData(charge, state, orderId, capturedAmount)
   const feeAmount = new Prisma.Decimal(paymentData.feeAmount as Prisma.Decimal)
 
-  let done: { r: Extract<CasResult, { r: 'OK' }>; paymentId: string; postingId: string | null; cobroDoble: boolean } | null
+  let done: {
+    r: Extract<CasResult, { r: 'OK' }>
+    paymentId: string
+    postingId: string | null
+    cobroDoble: boolean
+    sinVentas: boolean
+  } | null
   try {
     done = await withDeadlockRetry(
       async tx => {
@@ -321,7 +327,7 @@ export async function finishCapture(
         const yaCobrado = new Prisma.Decimal(order.paidAmount)
         const cobroDoble = yaCobrado.gt(0)
         // hz:ddfcd1d0:D5 (B del cobro): Stripe ya cobró; la base no niega este cobro aunque la sucursal haya apagado sus ventas.
-        await declararSinVentaNuevaEnTx(tx, venueId, orderId, 'dinero-capturado')
+        const sinVentas = await declararSinVentaNuevaEnTx(tx, venueId, orderId, 'dinero-capturado')
         const payment = await tx.payment.create({
           data: paymentData,
           select: { id: true },
@@ -353,7 +359,7 @@ export async function finishCapture(
         })
         // Nunca un Payment sobre un pedido no aceptado: se revierte todo.
         if (r.r !== 'OK') throw new CaptureNotAccepted(`ACCEPT_${r.r}`)
-        return { r, paymentId: payment.id, postingId: posting?.id ?? null, cobroDoble }
+        return { r, paymentId: payment.id, postingId: posting?.id ?? null, cobroDoble, sinVentas }
       },
       { etiqueta: 'finishCapture', ...ORDER_LOCK_WAIT_BUDGET },
     )
@@ -396,6 +402,12 @@ export async function finishCapture(
       data: { paymentId: done.paymentId, chargeId, source: 'ONLINE_CAPTURE' },
     })
   }
+  // hz:ddfcd1d0:D5 (Codex r9 #4): Stripe cobró con la sucursal ya apagada: se registró igual y queda el aviso.
+  void avisarDineroEnSucursalSinVentas(
+    venueId,
+    { via: 'online-ordering-card', chargeId, orderId, paymentId: done.paymentId },
+    done.sinVentas,
+  )
   const result = announceAccepted({ venueId, orderId, staffId: meta.staffId, minutes, marcarCocina }, done.r)
   void logAction({
     staffId: meta.staffId,

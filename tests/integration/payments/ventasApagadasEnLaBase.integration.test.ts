@@ -760,6 +760,19 @@ describe('B del cobro: la base niega un cobro nuevo en una sucursal con las vent
     expect(await cobros()).toBe(0)
   })
 
+  it('la declaración de una devolución no deja pasar un cobro de la misma cuenta (Codex r9 #2)', async () => {
+    const { id } = await cuentaQueYaExistia()
+    await ventasApagadas()
+    await negada(
+      prisma.$transaction(async tx => {
+        await declararSinVentaNuevaEnTx(tx, f.venueId, id, 'devolucion')
+        await tx.payment.create({ data: datosDeCobro(id, { type: 'REFUND', amount: new Prisma.Decimal(-100), netAmount: new Prisma.Decimal(-100) }) })
+        await tx.payment.create({ data: datosDeCobro(id) })
+      }),
+    )
+    expect(await cobros()).toBe(0)
+  })
+
   it('con las ventas prendidas, un cobro directo se guarda como siempre', async () => {
     const { id } = await cuentaQueYaExistia()
     await prisma.payment.create({ data: datosDeCobro(id) })
