@@ -347,6 +347,15 @@ describe('D7 · crearCitaPagada: la cuenta de la clienta (F2)', () => {
         data: expect.objectContaining({ causa: 'Esta cuenta está desactivada' }),
       }),
     )
+    // G5: no es un horario que se perdió; la clienta lee que no se pudo confirmar y que se le devuelve.
+    expect(cancelada().cancellationReason).toBe('No pudimos confirmar tu reservación.')
+    expect(cancelada().statusLog).toEqual([
+      expect.objectContaining({ status: 'CANCELLED', reason: 'No pudimos confirmar tu reservación.' }),
+    ])
+    expect(sendReservationCancelledEmail).toHaveBeenCalledWith(
+      'ana@ejemplo.mx',
+      expect.objectContaining({ reason: 'No pudimos confirmar tu reservación. Te devolvemos $250.00 a tu tarjeta.' }),
+    )
   })
 
   it('regresión: cuenta activa → nace viva', async () => {

@@ -43,6 +43,8 @@ export type DesenlaceDeLaCitaPagada = 'CREADA' | 'CANCELADA_CON_SU_PAGO' | 'YA_R
 
 /** El motivo de la cancelada con su pago, tal cual lo lee la clienta. */
 export const MOTIVO_PAGO_SIN_HORARIO = 'El pago llegó cuando el horario ya no estaba disponible'
+/** G5: el motivo cuando no es el horario (la cuenta de la clienta está desactivada): no se le dice por qué, sólo que se le devuelve. */
+export const MOTIVO_NO_SE_PUDO_CONFIRMAR = 'No pudimos confirmar tu reservación.'
 
 /** F1: la liga venció hace más de 30 min y la cita por pagar sigue esperando: nadie pudo leer ni cerrar su pago (comercio sin acceso). */
 export const CATEGORIA_CITA_POR_PAGAR_ATORADA = 'RESERVATION_CHECKOUT_STUCK'
@@ -141,6 +143,7 @@ export async function crearCitaPagada(
   const bloque = bloqueDeJson(fila.bloqueAceptado)
 
   let causa: string
+  let motivo = MOTIVO_PAGO_SIN_HORARIO
   if (!lectura.montoPagado.equals(fila.depositAmount)) {
     causa = `Se pagaron ${lectura.montoPagado.toFixed(2)} y el anticipo era ${new Prisma.Decimal(fila.depositAmount).toFixed(2)}`
   } else if (lectura.pagadoEn >= new Date(bloque.finalEndsAt)) {
@@ -148,6 +151,7 @@ export async function crearCitaPagada(
   } else if (await cuentaDesactivada(fila.venueId, solicitud.data.customerId)) {
     // F2: el alta sólo la revisa con la aprobación de clientes prendida; una cuenta desactivada no estrena cita, nunca.
     causa = 'Esta cuenta está desactivada'
+    motivo = MOTIVO_NO_SE_PUDO_CONFIRMAR
   } else {
     const viva = await intentarViva(fila, solicitud, bloque, lectura, yaNoEspera)
     if (viva === 'YA_RESUELTA') return yaResuelta
@@ -173,7 +177,7 @@ export async function crearCitaPagada(
     }
     causa = viva.causa
   }
-  return citaCanceladaConSuPago(fila, solicitud, bloque, lectura, causa, yaNoEspera)
+  return citaCanceladaConSuPago(fila, solicitud, bloque, lectura, { causa, motivo }, yaNoEspera)
 }
 
 /** ¿La cuenta de la clienta está desactivada en este negocio? Una invitada (sin cuenta) o una ficha borrada no cuentan. */
@@ -259,7 +263,7 @@ async function citaCanceladaConSuPago(
   solicitud: SolicitudDeCita,
   bloque: BloqueAceptado,
   lectura: LecturaDelPago,
-  causa: string,
+  { causa, motivo }: { causa: string; motivo: string },
   yaNoEspera: () => Promise<boolean>,
 ): Promise<{ desenlace: DesenlaceDeLaCitaPagada; reservationId: string }> {
   const { venueId } = fila
@@ -292,8 +296,8 @@ async function citaCanceladaConSuPago(
             status: 'CANCELLED',
             cancelledAt: new Date(),
             cancelledBy: 'SYSTEM',
-            cancellationReason: MOTIVO_PAGO_SIN_HORARIO,
-            statusLog: appendStatusLog(null, 'CANCELLED', 'SYSTEM', MOTIVO_PAGO_SIN_HORARIO),
+            cancellationReason: motivo,
+            statusLog: appendStatusLog(null, 'CANCELLED', 'SYSTEM', motivo),
             channel: data.channel ?? 'DASHBOARD',
             startsAt: data.startsAt,
             endsAt: new Date(bloque.finalEndsAt),
@@ -367,14 +371,20 @@ async function citaCanceladaConSuPago(
     },
   })
   await devolverCobroDeReservaCancelada({ reservationId: fila.reservationId, venueId, checkoutSessionId: lectura.checkoutSessionId })
-  await avisarCanceladaConSuPago(venueId, data, codigo, lectura)
+  await avisarCanceladaConSuPago(venueId, data, codigo, lectura, motivo)
   return { desenlace: 'CANCELADA_CON_SU_PAGO', reservationId: fila.reservationId }
 }
 
 const pesos = (monto: Prisma.Decimal) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(monto.toNumber())
 
 /** El correo de cancelación de hoy, con el motivo y lo que se le devuelve. Con sólo teléfono no sale nada, como hoy. Nunca lanza. */
-async function avisarCanceladaConSuPago(venueId: string, data: SolicitudDeCita['data'], codigo: string, lectura: LecturaDelPago) {
+async function avisarCanceladaConSuPago(
+  venueId: string,
+  data: SolicitudDeCita['data'],
+  codigo: string,
+  lectura: LecturaDelPago,
+  motivo: string,
+) {
   if (!data.guestEmail) return
   try {
     const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { name: true, slug: true, timezone: true } })
@@ -389,8 +399,8 @@ async function avisarCanceladaConSuPago(venueId: string, data: SolicitudDeCita['
       dateLong: fecha.charAt(0).toUpperCase() + fecha.slice(1),
       time: formatInTimeZone(data.startsAt, tz, 'HH:mm'),
       reason: lectura.paymentIntentId
-        ? `${MOTIVO_PAGO_SIN_HORARIO}. Te devolvemos ${pesos(lectura.montoPagado)} a tu tarjeta.`
-        : MOTIVO_PAGO_SIN_HORARIO,
+        ? `${motivo.endsWith('.') ? motivo : `${motivo}.`} Te devolvemos ${pesos(lectura.montoPagado)} a tu tarjeta.`
+        : motivo,
       cancelledBy: 'SYSTEM',
     })
   } catch (error) {
