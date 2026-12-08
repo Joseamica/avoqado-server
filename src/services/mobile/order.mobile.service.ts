@@ -253,13 +253,12 @@ import {
 } from './precioQueVioElCliente'
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import {
-  COMENSALES_CON_COBRO_EN_LA_TERMINAL,
   CUENTA_CON_ABONO,
-  SEPARAR_CON_COBRO_EN_LA_TERMINAL,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
   abonoDeLaCuentaEnTx,
   rechazarSiHayCobroEnLaTerminal,
   textoDeCuentaConAbono,
+  totalSinPropinaDeLaCabecera,
 } from '../shared/cuentaConAbono'
 
 /**
@@ -3642,7 +3641,7 @@ export async function updateOrderDetailsInTransaction(
   const charges: AutomaticServiceChargeCapture = { createdIds: [], deletedIds: [], recalculatedIds: [] }
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
-    select: { id: true, status: true, customerName: true, covers: true },
+    select: { id: true, status: true, customerName: true },
   })
   if (!order) throw new NotFoundError('Order not found')
   if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status)) {
@@ -3670,11 +3669,6 @@ export async function updateOrderDetailsInTransaction(
   if (input.notes !== undefined && input.notes !== null) data.specialRequests = input.notes.trim() || null
   if (input.covers !== undefined && input.covers !== null) {
     if (input.covers < 1 || input.covers > 200) throw new BadRequestError('covers inválido')
-    // D3 (Codex r4 #4): con la terminal cobrando, el cargo automático no se mueve (ni pone ni quita); guardar los comensales sin él
-    // dejaba el cargo viejo para el siguiente cobro si la tarjeta rebotaba. Se rechaza y no se guarda nada; el reenvío igual pasa.
-    if (input.covers !== order.covers) {
-      await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId }, COMENSALES_CON_COBRO_EN_LA_TERMINAL)
-    }
     data.covers = input.covers
   }
   if (input.orderType !== undefined && input.orderType !== null && input.orderType !== '') {
@@ -4302,7 +4296,19 @@ export async function removeOrderDiscountInTransaction(
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
-    select: { id: true, paymentStatus: true, paidAmount: true, tipAmount: true, discountAmount: true, originSystem: true },
+    select: {
+      id: true,
+      paymentStatus: true,
+      paidAmount: true,
+      tipAmount: true,
+      discountAmount: true,
+      originSystem: true,
+      subtotal: true,
+      serviceChargeAmount: true,
+      contratoDePrecio: true,
+      taxAmount: true,
+      status: true,
+    },
   })
   if (!order) throw new NotFoundError('Order not found')
   // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
@@ -4336,7 +4342,10 @@ export async function removeOrderDiscountInTransaction(
   if (impuestoDevuelto.gt(0)) await tx.order.update({ where: { id: orderId }, data: { taxAmount: { increment: impuestoDevuelto } } })
   await tx.orderDiscount.delete({ where: { id: row.id } })
   const propinaYaCobrada = opciones.abonosDeSaldoSeRegresanEnEstaTx ? Number(order.tipAmount || 0) : 0
-  const t = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, propinaYaCobrada)
+  // D3 «D»: si re-derivar los demás BAJA la cuenta, la puerta común decide (lo cobrado, la terminal). «Antes» es la cabecera leída arriba,
+  // antes de devolver el impuesto de la fila. Una anulación no pasa por ella: la cuenta se cancela y su total ya no se cobra.
+  const puerta = opciones.porAnulacion ? undefined : { venueId, antesSinPropina: totalSinPropinaDeLaCabecera(order) }
+  const t = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, propinaYaCobrada, puerta)
   return { row, refund: refunded, stampRefund: stamp, totals: t }
 }
 
@@ -4487,8 +4496,6 @@ export async function splitOrderItemsInTransaction(
   if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, source))) {
     throw new BadRequestError('No se puede separar una cuenta ya pagada')
   }
-  // D3 (Codex r5 #1): con la terminal cobrando esta cuenta, separarla la dejaría debajo de lo que la terminal va a cobrar.
-  await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId }, SEPARAR_CON_COBRO_EN_LA_TERMINAL)
   // 🔴 R14-1 (founder, 17-oct): una cuenta con vales de mostrador no se separa; se paga con abonos en la misma cuenta.
   rechazarSiLaCuentaTieneVales(source)
   // 🔴 MONEY (auditoría): mismos guards que fusionar — un descuento/canje/cargo
@@ -4589,7 +4596,9 @@ export async function splitOrderItemsInTransaction(
     })
   }
 
-  const src = await recalculateOrderTotals(source.id, 0, Number(source.paidAmount || 0), tx)
+  // D3 «D» (Codex r5 #1, r6 #5): con la terminal cobrando, separar dejaría el origen debajo de lo que va a cobrar; lo decide la puerta
+  // común, DESPUÉS de los rechazos definitivos de arriba (si fuera antes, la cola esperaría por algo que ya no va a pasar).
+  const src = await recalculateOrderTotals(source.id, 0, Number(source.paidAmount || 0), tx, 0, { venueId })
   const dst = await recalculateOrderTotals(created.id, 0, 0, tx)
   return {
     source,
@@ -4701,8 +4710,6 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, source))) {
     throw new BadRequestError('No se puede dividir una cuenta ya pagada')
   }
-  // D3 (Codex r5 #1): igual que separar.
-  await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId }, SEPARAR_CON_COBRO_EN_LA_TERMINAL)
   // 🔴 R14-1: una cuenta con vales de mostrador no se divide por puesto (mismo guarda que separar).
   rechazarSiLaCuentaTieneVales(source)
   // 🔴 MONEY (auditoría): mismos guards que fusionar — descuentos/canjes/cargos
@@ -4785,7 +4792,8 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
 
   // 🔴 Recalcular DENTRO de la tx (auditoría): un crash después del commit y
   // antes del recálculo dejaría el origen sobre-cobrando los asientos movidos.
-  const src = await recalculateOrderTotals(source.id, 0, Number(source.paidAmount || 0), tx)
+  // D3 «D»: igual que separar, la puerta común en el origen y después de los rechazos definitivos.
+  const src = await recalculateOrderTotals(source.id, 0, Number(source.paidAmount || 0), tx, 0, { venueId })
   const totalsPerSeat = []
   for (const r of results) {
     const t = await recalculateOrderTotals(r.id, 0, 0, tx)
@@ -4931,8 +4939,6 @@ export async function mergeOrdersInTransaction(
     if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, order))) {
       throw new BadRequestError(`La cuenta ${label} ya tiene pagos; no se puede fusionar`)
     }
-    // D3 (Codex r5 #1): las dos cuentas; fusionar recalcula la que queda y desaparece la otra.
-    await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId: order.id }, SEPARAR_CON_COBRO_EN_LA_TERMINAL)
   }
   // 🔴 R14-1 (founder, 17-oct): ni la venta de vales se junta en otra (su sesión quedaba huérfana y sus renglones fuera de su vale) ni
   // otra cuenta se junta en ella (decisión de esta ronda: la sesión y su saldo lo soportarían, pero la cuenta con vales no se junta).

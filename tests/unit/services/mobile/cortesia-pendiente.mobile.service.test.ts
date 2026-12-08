@@ -17,6 +17,8 @@ jest.mock('@/services/shared/cuentaConAbono', () => ({
   rechazarQuitarConAbonoEnTx: jest.fn(),
   rechazarSiTieneAbonoEnTx: jest.fn(),
   rechazarSiHayCobroEnLaTerminal: jest.fn(),
+  // D3 «D»: la puerta de lo que baja el total (lee cobros y la terminal).
+  alBajarElTotalEnTx: jest.fn(),
 }))
 jest.mock('@/services/online-ordering/card/guards', () => ({
   ...jest.requireActual('@/services/online-ordering/card/guards'),

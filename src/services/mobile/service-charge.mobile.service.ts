@@ -1,12 +1,5 @@
 import { rechazarSiCuentaAnuladaEnTx, bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
-import {
-  QUITAR_CARGO_CON_COBRO_EN_LA_TERMINAL,
-  cabeceraConPago,
-  cobroDeTerminalEnCurso,
-  rechazarSiHayCobroEnLaTerminal,
-  rechazarSiTieneAbonoEnTx,
-  tieneAbonoEnTx,
-} from '../shared/cuentaConAbono'
+import { cabeceraConPago, rechazarSiTieneAbonoEnTx, tieneAbonoEnTx } from '../shared/cuentaConAbono'
 /**
  * Cobros por servicio ("Cobros por servicio" en el panel del cheque).
  *
@@ -263,8 +256,6 @@ export async function removeServiceChargeInTransaction(
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cambios de cargo por servicio')
-  // D3 (Codex r2 #2): la terminal cobra el importe que se le mandó; quitar el cargo mientras cobra dejaría la cuenta debajo.
-  await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId }, QUITAR_CARGO_CON_COBRO_EN_LA_TERMINAL)
 
   const row = await tx.orderServiceCharge.findFirst({ where: { id: orderServiceChargeId, orderId } })
   if (!row) throw new NotFoundError('Cobro no aplicado a esta orden')
@@ -272,7 +263,9 @@ export async function removeServiceChargeInTransaction(
   await tx.orderServiceCharge.delete({ where: { id: row.id } })
 
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
-  const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
+  // D3 «D» (Codex r2 #2): la terminal cobra el importe que se le mandó; quitar el cargo mientras cobra dejaría la cuenta debajo. Lo
+  // decide la puerta común (sólo si de verdad baja el total).
+  const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, 0, { venueId })
 
   return { row, totals }
 }
@@ -348,10 +341,10 @@ export async function syncAutomaticServiceChargesInTransaction(
   })
   if (!order) return null
   if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') return null
-  // D3 (Codex r2 #2, r3 #2): tampoco con un cobro registrado que la cabecera aún no refleja (cripto, vales) ni con la terminal cobrando
-  // esta cuenta: quitar el cargo automático al bajar «Comensales» la dejaría debajo de lo cobrado o de lo que la terminal va a cobrar.
+  // D3 (Codex r2 #2, r3 #2): tampoco con un cobro registrado que la cabecera aún no refleja (cripto, vales): quitar el cargo automático
+  // al bajar «Comensales» la dejaría debajo de lo cobrado. Con la terminal cobrando decide la puerta del recálculo de abajo («D», Codex
+  // r6 #6): poner un cargo pasa; quitarlo (baja el total) espera con 409 y no se guarda nada.
   if (await tieneAbonoEnTx(tx, venueId, order)) return null
-  if (await cobroDeTerminalEnCurso(tx, { venueId, orderId })) return null
   // R11 (Codex r5): lo automático no truena sobre una importada de SoftRestaurant, pero tampoco la rearma (su cabecera manda y sus
   // renglones traen el IVA dentro): como cuando la regla no aplica.
   // Rappi 2b (T10): tampoco rearma un pedido de plataforma (su total lo manda la plataforma).
@@ -408,7 +401,7 @@ export async function syncAutomaticServiceChargesInTransaction(
   // Complete cursor pages under the caller's Order lock; no capture reads without a sink.
   const before = capture ? await capturedAmounts() : new Map<string, Prisma.Decimal>()
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
-  const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
+  const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, 0, { venueId })
   if (capture) {
     const after = await capturedAmounts()
     for (const [id, amount] of after) {

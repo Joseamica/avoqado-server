@@ -116,8 +116,9 @@ import { FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from './fichas.service'
 import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
 import {
   abonoDeLaCuentaEnTx,
+  alBajarElTotalEnTx,
   rechazarQuitarConAbonoEnTx,
-  rechazarSiQuedaDebajoDeLoCobradoEnTx,
+  totalSinPropinaDeLaCabecera,
   rechazarSiHayCobroEnLaTerminal,
   rechazarSiTieneAbonoEnTx,
 } from '../shared/cuentaConAbono'
@@ -2357,12 +2358,11 @@ export async function addItemsToOrder(
           if (!conAbono || qty < existente.quantity || peso.lessThan(pesoAntes)) return lineTotalFor(qty)
           if (qty === existente.quantity && peso.equals(pesoAntes)) return existente.total
           if (weightedBase == null) return existente.total.plus(lineTotalFor(qty - existente.quantity))
-          // D3 (Codex r4 #3): la pesada que sube conserva lo cobrado y sólo los gramos de más van al precio de hoy (1 kg cobrado a $100,
-          // el kilo hoy a $80, sube a 1.1 kg → $100 + $8). Antes se tomaba el mayor de los dos y los gramos de más salían gratis. Y nunca
-          // por debajo de la pesada entera al precio de hoy (Codex r5 #6): un importe guardado por otro camino, redondeado a otro
-          // centavo, dejaba el renglón un centavo abajo de precio × peso y la factura lo rechazaba.
-          const hoyDelPesoAntes = importePorPesoDeLaPeticionCents(Number(product.price), Number(pesoAntes)) / 100
-          return Prisma.Decimal.max(lineTotalFor(qty), existente.total.plus(new Prisma.Decimal(weightedBase).minus(hoyDelPesoAntes)))
+          // D3 «D» (Codex r5 #6, r6 #7): la pesada que sube queda en precio × peso de hoy, nunca debajo de lo que ya valía. Sumar «los
+          // gramos de más» (r4 #3) mezclaba el redondeo de otro camino y dejaba el renglón un centavo arriba o abajo de precio × peso,
+          // y la factura lo rechazaba.
+          // ponytail: con el precio rebajado, los gramos de más salen al precio viejo (nunca baja lo cobrado); muy raro.
+          return Prisma.Decimal.max(existente.total, lineTotalFor(qty))
         }
 
         // ⭐ Idempotency: prefer externalId when provided
@@ -2785,9 +2785,15 @@ export async function addItemsToOrder(
 
       logger.info(`  📊 New totals: subtotal=$${newSubtotal}, discount=$${newDiscountAmount}, total=$${newTotal}`)
 
-      // D3 «B» (founder, 7-dic; Codex r4 #2, r5 #4): con un abono, ningún recálculo deja la cuenta por debajo de lo cobrado. La red
-      // final, para el carrito y para las rondas (también las de la cola): si pasa, se rechaza y la transacción se deshace.
-      await rechazarSiQuedaDebajoDeLoCobradoEnTx(tx, { venueId, orderId, cabecera: order, totalAntes: order.total, totalNuevo: newTotal })
+      // D3 «D»: la puerta de todo lo que baja el total, para el carrito y para las rondas (también las de la cola). Sin propina los
+      // dos lados: `order.total` puede traerla y `newTotal` no (Codex r6 #3).
+      await alBajarElTotalEnTx(tx, {
+        venueId,
+        orderId,
+        cabecera: order,
+        antesSinPropina: totalSinPropinaDeLaCabecera(order),
+        nuevoSinPropina: newTotal,
+      })
 
       // 🛡️ CAS (compare-and-swap): subimos totales + versión SOLO si la versión
       // sigue siendo la que leímos (order.version). Si una ronda concurrente la

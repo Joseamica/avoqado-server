@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client'
 
 import { BadRequestError } from '@/errors/AppError'
-import { summarizeRefunds } from './orderBalance'
+import { impuestoQueSeCobraAparte, summarizeRefunds } from './orderBalance'
+import { baseDeCargos } from './serviceCharges'
 
 /**
  * D1 «A · como Square» (founder, 7-dic, hz:bfdfe409:D1): una cuenta con un abono no acepta descuentos NUEVOS por ningún camino (TPV,
@@ -141,49 +142,67 @@ export const CARGO_CON_ABONO_REPETIDO =
   'Esa cuenta ya tenía un pago aplicado y no admitió el cargo por servicio. Revisa la cuenta antes de repetirlo.'
 export const CORTESIA_CON_ABONO_REPETIDA =
   'Esa cuenta ya tenía un pago aplicado y no admitió la cortesía. Revisa la cuenta antes de repetirla.'
-export const QUITAR_CARGO_CON_COBRO_EN_LA_TERMINAL =
-  'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para quitar el cargo por servicio.'
 export const QUITAR_CON_COBRO_EN_LA_TERMINAL =
   'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para quitar o regalar productos.'
 /**
- * D3 «B» (founder, 7-dic, tras Codex r5): la red final del carrito y de las rondas protege el DINERO: con un abono, ningún recálculo
- * (un descuento por categoría que ahora alcanza a más renglones, lo que no se vio) deja la cuenta por DEBAJO de lo ya cobrado sin
- * propina. Antes (r4) comparaba con el total de antes, que tras un cobro con propina la incluye: rechazaba rondas legítimas (Codex r5
- * #4). Que un recálculo baje la cuenta sin pasar de lo cobrado es del motor de descuentos y pasa igual sin abono (AJENO, r5 #2). Con la
- * terminal cobrando, nada que baje el total entra: cobraría de más. Bajo el candado de la cuenta; si nada baja, ni consulta.
+ * D3 «D · una sola puerta» (founder, 8-dic; Codex r6): TODO lo que baja el total de una cuenta abierta pasa por aquí (rondas y carrito,
+ * quitar un descuento, quitar un cargo, comensales, separar). Con dinero cobrado, ningún recálculo deja la cuenta en lo ya cobrado o
+ * por debajo (sin propina): primero se devuelve el pago. Con la terminal cobrando, nada que baje el total entra: cobraría de más. Lo que
+ * no baja (rondas, agregar) ni consulta. «Antes» y «nuevo» van SIEMPRE sin propina y con la misma fórmula
+ * (`totalSinPropinaDeLaCabecera`): `Order.total` a veces trae la propina (la guarda el cobro) y comparar con él rechazaba rondas
+ * válidas (Codex r6 #3). Bajo el candado de la cuenta.
  */
-export const CUENTA_DEBAJO_DE_LO_COBRADO =
-  'Esta cuenta ya tiene un pago y este cambio la dejaría por debajo de lo cobrado: primero devuelve el pago.'
+/** Pendiente de la regla del mercado (plan D, paso 3; Codex r6 #2): quedar EXACTAMENTE en lo cobrado también se rechaza. */
+const RECHAZA_QUEDAR_EN_LO_COBRADO = true
+export const CUENTA_DEBAJO_DE_LO_COBRADO = RECHAZA_QUEDAR_EN_LO_COBRADO
+  ? 'Esta cuenta ya tiene un pago y este cambio la dejaría en lo ya cobrado o por debajo: primero devuelve el pago.'
+  : 'Esta cuenta ya tiene un pago y este cambio la dejaría por debajo de lo cobrado: primero devuelve el pago.'
 export const TOTAL_BAJARIA_CON_COBRO_EN_LA_TERMINAL =
   'Hay un cobro con tarjeta en curso en la terminal para esta cuenta y este cambio bajaría su total: espera a que termine.'
 
-export async function rechazarSiQuedaDebajoDeLoCobradoEnTx(
+type Monto = Prisma.Decimal | number | string | null | undefined
+
+/** El total de la cuenta SIN propina, leído de la cabecera: lo que cubren los productos, cargos e IVA aparte. */
+export function totalSinPropinaDeLaCabecera(o: {
+  subtotal?: Monto
+  discountAmount?: Monto
+  serviceChargeAmount?: Monto
+  contratoDePrecio: string | null | undefined
+  taxAmount: Monto
+  status: string | null | undefined
+}): Prisma.Decimal {
+  return baseDeCargos(new Prisma.Decimal(o.subtotal ?? 0), new Prisma.Decimal(o.discountAmount ?? 0))
+    .plus(impuestoQueSeCobraAparte(o))
+    .plus(new Prisma.Decimal(o.serviceChargeAmount ?? 0))
+    .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+}
+
+export async function alBajarElTotalEnTx(
   tx: Prisma.TransactionClient,
   input: {
     venueId: string
     orderId: string
-    cabecera: { paymentStatus: string | null; paidAmount: Prisma.Decimal | number | null }
-    totalAntes: Prisma.Decimal | number
-    totalNuevo: Prisma.Decimal | number
+    cabecera: { paymentStatus: string | null; paidAmount: Monto; tipAmount: Monto }
+    antesSinPropina: Prisma.Decimal | number
+    nuevoSinPropina: Prisma.Decimal | number
   },
 ): Promise<void> {
-  const nuevo = new Prisma.Decimal(input.totalNuevo)
-  if (!nuevo.lessThan(input.totalAntes)) return
+  const nuevo = new Prisma.Decimal(input.nuevoSinPropina).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+  if (!nuevo.lessThan(new Prisma.Decimal(input.antesSinPropina).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP))) return
   const { abono, sinPropina } = await cobroDeLaCuentaEnTx(tx, input.venueId, { id: input.orderId })
-  // Una cuenta vieja con el pago sólo en la cabecera (Codex r3 #5) cuenta con lo que dice la cabecera.
-  const cobrado = abono ? sinPropina : cabeceraConPago(input.cabecera) ? new Prisma.Decimal(input.cabecera.paidAmount ?? 0) : null
-  if (cobrado && nuevo.lessThan(cobrado)) {
+  // Una cuenta vieja con el pago sólo en la cabecera (Codex r3 #5) cuenta con lo que dice la cabecera, sin la propina (Codex r6 #4).
+  const { cabecera } = input
+  const cobrado = abono
+    ? sinPropina
+    : cabeceraConPago(cabecera)
+      ? Prisma.Decimal.max(0, new Prisma.Decimal(cabecera.paidAmount ?? 0).minus(new Prisma.Decimal(cabecera.tipAmount ?? 0)))
+      : new Prisma.Decimal(0)
+  const queda = RECHAZA_QUEDAR_EN_LO_COBRADO ? nuevo.lessThanOrEqualTo(cobrado) : nuevo.lessThan(cobrado)
+  if (cobrado.greaterThan(0) && queda) {
     throw new BadRequestError(abono === 'DEVUELTO_SIN_REABRIR' ? CUENTA_DEVUELTA_SIN_QUITAR : CUENTA_DEBAJO_DE_LO_COBRADO, CUENTA_CON_ABONO)
   }
   await rechazarSiHayCobroEnLaTerminal(tx, input, TOTAL_BAJARIA_CON_COBRO_EN_LA_TERMINAL)
 }
-
-/** D3 (Codex r5 #1): separar, dividir por puesto o juntar una cuenta que la terminal está cobrando cambia lo que va a cobrar. */
-export const SEPARAR_CON_COBRO_EN_LA_TERMINAL =
-  'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para separar o juntar cuentas.'
-/** D3 (Codex r4 #4): los comensales mueven el cargo automático; con la terminal cobrando no se cambian. */
-export const COMENSALES_CON_COBRO_EN_LA_TERMINAL =
-  'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para cambiar los comensales.'
 
 export async function rechazarQuitarConAbonoEnTx(tx: Prisma.TransactionClient, input: { venueId: string; orderId: string }): Promise<void> {
   const abono = await abonoDeLaCuentaEnTx(tx, input.venueId, { id: input.orderId })
