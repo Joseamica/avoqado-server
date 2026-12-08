@@ -89,7 +89,10 @@ export function motivoDeUnidadQueNoCuadra(
   if (!unidadDelRenglon || !articulo.unit || unidadDelRenglon === articulo.unit) return null
   const tipo = UNIT_METADATA[unidadDelRenglon as Unit]?.type
   const cuadra = !esProducto && tipo !== undefined && tipo === UNIT_METADATA[articulo.unit]?.type
-  return cuadra ? null : `La unidad ${unidadDelRenglon} no sirve para ${articulo.name}: se lleva en ${articulo.unit}`
+  if (cuadra) return null
+  // El asistente recorta el error a 200 caracteres: las unidades van primero y el nombre se acorta (Codex D2 r4 #1).
+  const nombre = articulo.name.length > 80 ? `${articulo.name.slice(0, 79)}…` : articulo.name
+  return `Unidad ${unidadDelRenglon} no cuadra: el artículo se lleva en ${articulo.unit} (${nombre})`
 }
 
 /**

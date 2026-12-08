@@ -12,6 +12,7 @@ import { createPurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
 import { createPurchaseOrder as createPurchaseOrderMovil } from '@/services/mobile/purchase-order.mobile.service'
 import { createPurchaseOrder as createPurchaseOrderMovilHttp } from '@/controllers/mobile/purchase-order.mobile.controller'
 import { purchaseOrderActions } from '@/services/dashboard/chatbot-actions/definitions/purchase-order.actions'
+import { actionEngine } from '@/services/dashboard/chatbot-actions/action-engine.service'
 import { motivoDeUnidadQueNoCuadra } from '@/services/shared/renglonDeCompra'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
@@ -42,9 +43,9 @@ describe('motivoDeUnidadQueNoCuadra', () => {
     expect(motivo !== null).toBe(noCuadra)
   })
 
-  it('dice qué unidad no sirve, para qué artículo y en cuál se lleva', () => {
+  it('dice qué unidad no cuadra y en cuál se lleva, antes del nombre del artículo', () => {
     expect(motivoDeUnidadQueNoCuadra('KILOGRAM', { name: 'Mayonesa', unit: 'LITER' }, false)).toBe(
-      'La unidad KILOGRAM no sirve para Mayonesa: se lleva en LITER',
+      'Unidad KILOGRAM no cuadra: el artículo se lleva en LITER (Mayonesa)',
     )
   })
 })
@@ -69,12 +70,21 @@ describe('asistente del panel (chatbot): la unidad que dijo la persona', () => {
       contexto,
     )
 
-  it('🔴 2 KILOGRAM de mayonesa (en litros) da 400 «no sirve» y no crea la orden', async () => {
+  it('🔴 2 KILOGRAM de mayonesa (en litros) da 400 «no cuadra» y no crea la orden', async () => {
     await expect(pedir('KILOGRAM')).rejects.toMatchObject({
       statusCode: 400,
-      message: 'La unidad KILOGRAM no sirve para Mayonesa: se lleva en LITER',
+      message: 'Unidad KILOGRAM no cuadra: el artículo se lleva en LITER (Mayonesa)',
     })
     expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
+  // Codex D2 r4 #1: el asistente recorta el error a 200 caracteres; con un nombre largo se perdía «se lleva en LITER».
+  it('con un nombre de 201 caracteres, lo que le llega a la persona trae las dos unidades', async () => {
+    prismaMock.rawMaterial.findMany.mockResolvedValue([{ id: RM, name: 'M'.repeat(201), unit: 'LITER' }])
+    const error = await pedir('KILOGRAM').catch(e => e)
+    const loQueVe = (actionEngine as any).getSafeExecutionErrorMessage(error) as string
+    expect(loQueVe).toContain('KILOGRAM')
+    expect(loQueVe).toContain('se lleva en LITER')
   })
 
   it('regresión: en la unidad del insumo, o en una compatible (MILLILITER), se crea tal cual', async () => {
