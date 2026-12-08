@@ -266,3 +266,33 @@ it('🔴 la respuesta del guardado no devuelve la Apariencia a quien no tiene «
   await updateRolePermissions(pedir(), conLeer, jest.fn())
   expect(conLeer.json.mock.calls[0][0].data.apariencia).toEqual(apariencia)
 })
+
+it('🔴 si la lectura de permisos tras guardar falla, contesta 200 sin la Apariencia (el guardado ya quedó; Codex r20 #7)', async () => {
+  guardarCambios.mockResolvedValue({
+    role: 'WAITER',
+    permissions: [],
+    listaExacta: true,
+    cambio: true,
+    version: 'v2',
+    apariencia: { displayName: 'Mesera', description: null, color: null, showAsSeller: false },
+    versionApariencia: 'a2',
+  })
+  getUserAccess.mockRejectedValue(new Error('conexión perdida'))
+  const r = res()
+  const next = jest.fn()
+  await updateRolePermissions(
+    {
+      params: { venueId: 'venue-B', role: 'WAITER' },
+      body: { cambios: { marcar: [], desmarcar: [] }, version: 'v1', apariencia: { displayName: 'Mesera' }, versionApariencia: 'a1' },
+      authContext: { userId: 'u1' },
+      resolvedRole: 'ADMIN',
+    } as any,
+    r,
+    next,
+  )
+  expect(next).not.toHaveBeenCalled()
+  expect(r.status).toHaveBeenCalledWith(200)
+  const cuerpo = r.json.mock.calls[0][0]
+  expect(cuerpo.data).not.toHaveProperty('apariencia')
+  expect(cuerpo.data.versionApariencia).toBe('a2')
+})
