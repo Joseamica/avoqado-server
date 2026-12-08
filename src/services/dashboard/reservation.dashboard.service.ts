@@ -1056,21 +1056,22 @@ export async function reservaVista(liga: { venueId: string; idDeLaLiga: string }
 // ---- Stats ----
 
 export async function getReservationStats(venueId: string, dateFrom: Date, dateTo: Date) {
+  // hz:ea4f509b:D2: un cambio de clase deja el folio de antes ligado al nuevo (`changedToReservationId`); sólo cuenta el vigente,
+  // así una alumna movida dentro del mismo día cuenta una vez (y no baja la «Tasa No Show»).
+  const where = { venueId, startsAt: { gte: dateFrom, lte: dateTo }, changedToReservationId: null }
   const [total, byStatus, byChannel] = await prisma.$transaction([
-    prisma.reservation.count({
-      where: { venueId, startsAt: { gte: dateFrom, lte: dateTo } },
-    }),
+    prisma.reservation.count({ where }),
     prisma.reservation.groupBy({
       by: ['status'],
       _count: { _all: true },
       orderBy: { status: 'asc' },
-      where: { venueId, startsAt: { gte: dateFrom, lte: dateTo } },
+      where,
     }),
     prisma.reservation.groupBy({
       by: ['channel'],
       _count: { _all: true },
       orderBy: { channel: 'asc' },
-      where: { venueId, startsAt: { gte: dateFrom, lte: dateTo } },
+      where,
     }),
   ])
 
