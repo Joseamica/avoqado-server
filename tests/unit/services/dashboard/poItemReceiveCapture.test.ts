@@ -78,6 +78,7 @@ function makeItem(overrides: Partial<any> = {}) {
     notes: null,
     rawMaterial: {
       id: RM_ID,
+      venueId: VENUE_ID,
       name: 'Tomate',
       unit: 'KILOGRAM',
       currentStock: new Decimal(0),
@@ -142,6 +143,7 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
       quantityReceived: new Decimal(5),
       rawMaterial: {
         id: RM_ID,
+        venueId: VENUE_ID,
         name: 'Tomate',
         unit: 'KILOGRAM',
         currentStock: new Decimal(5),

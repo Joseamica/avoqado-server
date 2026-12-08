@@ -53,6 +53,10 @@ export interface PaymentStatus {
   paymentIntentId?: string
   amountPaid?: number
   applicationFeeAmount?: number
+  /** D7: el Checkout está REALMENTE pagado (`payment_status === 'paid'`); `status` PAID también cubre «completa sin pagar». */
+  pagado?: boolean
+  /** D7: cuándo se cobró (la hora del cargo exitoso). Sin definir si no está pagado o el cargo no vino exitoso. */
+  pagadoEn?: Date
 }
 
 export interface RefundParams {

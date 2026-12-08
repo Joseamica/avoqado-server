@@ -3530,7 +3530,7 @@ describe('Task4 receipt coverage', () => {
         },
         affectedRefs: [
           { kind: 'Order', id: m.refs.orderId },
-          { kind: 'OrderDiscount', id: r.row.id },
+          { kind: 'OrderDiscount', id: r.row.id as string },
         ],
       }
     }
@@ -5487,7 +5487,7 @@ test('Task8 two integrated moves to one target serialize the real Table claim an
   }
 })
 
-async function task8Reservation(tableId: string) {
+async function task8Reservation(tableId: string, status: 'CONFIRMED' | 'CHECKED_IN') {
   const category = await prisma.menuCategory.create({ data: { venueId, name: 'Task8 reservation', slug: randomUUID() } })
   const product = await prisma.product.create({
     data: { venueId, categoryId: category.id, sku: randomUUID(), name: 'Task8 service', price: 100, type: 'SERVICE' },
@@ -5502,7 +5502,7 @@ async function task8Reservation(tableId: string) {
       endsAt: new Date(Date.now() + 3600000),
       blockedEndsAt: new Date(Date.now() + 3600000),
       duration: 60,
-      status: 'CONFIRMED',
+      status,
       guestName: 'Task8',
     },
   })
@@ -5523,7 +5523,11 @@ test.each(['assign', 'free-cart', 'simple-tpv', 'mobile', 'reservation', 'check-
       paid = await plainOrder()
     await task8Bind(paid.id, table.id, 'PAID')
     if (creator === 'reopen') await prisma.order.update({ where: { id: paid.id }, data: { status: 'COMPLETED', paymentStatus: 'PENDING' } })
-    const reservation = creator === 'reservation' || creator === 'check-in' ? await task8Reservation(table.id) : null
+    // La cuenta de una reserva sólo nace cuando ya llegó (hz:ea4f509b:D2); «check-in» la marca él mismo.
+    const reservation =
+      creator === 'reservation' || creator === 'check-in'
+        ? await task8Reservation(table.id, creator === 'reservation' ? 'CHECKED_IN' : 'CONFIRMED')
+        : null
     const shift = await task8OpenShift()
     if (creator !== 'reopen') {
       await prisma.order.update({ where: { id: paid.id }, data: { paidAmount: 100, remainingBalance: 0 } })

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-07T19:56:52.805Z",
-  "approvedHash": "686b042a5d50649a1d31b1a87a8accf84c698f8f7ebe5509316bcc992c99b2ad",
+  "approvedAt": "2026-12-08T11:43:26.273Z",
+  "approvedHash": "06355d87889789b7fffb1641723b0f641136bf4e83784bb53066e169835e66ca",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "9240edfae652dc3281cd379dd172bc39654d4fcac8d975b114e7be4ea123ec6e",
+      "sha256": "a832229b0309e61c8e359dd65c696304938dac29d78a978940168fe5db823602",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1018,6 +1018,15 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reservaciones/cambiar-reserva-de-clase": {
+      "sha256": "629d2ba937ec46d74b28ae37d47aa4f9df66f97fec6faed1f81c620c213d5272",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:update"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
       "sha256": "bb8bd3acb54f620e73233f07552e18372b3b9bc79db2952a47573682a5c36d01",
       "requiredPermissions": [
@@ -1027,7 +1036,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "cf7d2a574f05cbb8028370a3581bfd2c3a1cc608e7ac7c4fafb133e2f66da7bf",
+      "sha256": "6ca6e0cc1f5d92bdd72c9ff4d192a7e8dfb862e3b063592eed3ddac5f1b7903e",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1085,6 +1094,14 @@
       "requiredPermissions": [
         "tpv:read"
       ]
+    },
+    "dashboard/terminales/menu-de-cada-aparato": {
+      "sha256": "4f42971eb21cdf91e35218a0b7a5c652276d0b34313a8247db8a4c9e5067d979",
+      "requiredPermissions": [
+        "tpv:update"
+      ],
+      "featureCode": "DEVICE_MENUS",
+      "gateKind": "FEATURE"
     },
     "dashboard/turnos/editar-o-eliminar-turno": {
       "sha256": "ee86dd4f7cfeb3d5a0935bd6513d28efa178ab480ceb6445cd5667182546ef95",
@@ -1179,7 +1196,7 @@
       "gateKind": "FEATURE"
     },
     "general/overview": {
-      "sha256": "551fee1092e685c8a55fe90223d906f68a7bf58a710073ca600c6ef36b1ad909",
+      "sha256": "6b5b9b801319cdfa8cf99ff3258495482345dc75d13eb859ba5b37db6e15adee",
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {
@@ -1514,7 +1531,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "d0a30c4e8f8059ed3f459467436194163132939f50246026cf6e6380dc8bbcf6",
+      "sha256": "71387520123a56773f324f3d71c68ba53edf7ee249131383a012587087eebd2a",
       "requiredPermissions": [
         "discounts:apply"
       ]

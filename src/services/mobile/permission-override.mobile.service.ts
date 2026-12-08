@@ -358,11 +358,40 @@ export async function leerAutorizacionDelDescuentoConTope(
  */
 export const llaveDelDescuentoDeCuenta = (etiqueta: string) => `descuento-cuenta:${etiqueta}`
 
+/** D21: el valor que vio el gerente: `p` = diezmilésimas de % (hacia arriba), `m` = centavos. */
+export type ValorDelPin = { tipo: 'p' | 'm'; n: number }
+
+/**
+ * D21 (hz:a3cf9914:D21): la llave del PIN de las cajas nuevas, atada al carrito y al valor:
+ * `descuento-venta:<etiqueta>:<carrito>:<p… | m…>`. null si no es de esta forma.
+ */
+export function leerLlaveDeVenta(llave: string): { etiqueta: string; venta: string; valor: ValorDelPin } | null {
+  const m = /^descuento-venta:([^:\s]+):([A-Za-z0-9-]{8,64}):(p|m)(\d{1,12})$/.exec(llave)
+  return m ? { etiqueta: m[1], venta: m[2], valor: { tipo: m[3] as 'p' | 'm', n: Number(m[4]) } } : null
+}
+
+/**
+ * 🔴 DINERO (D21). ¿El valor del PIN cubre el importe libre que mandó la caja? `m`: el importe no pasa del monto. `p`: no pasa del %
+ * sobre el subtotal BRUTO que mandó la caja, con un centavo de holgura: la caja calcula el % sobre lo que queda tras los descuentos de
+ * renglón (nunca más que el bruto), con su tope y al centavo, así que una venta honesta siempre cabe. Sin subtotal no se puede medir.
+ */
+export function cubreElImporte(valor: ValorDelPin, discountCents: number, subtotalCents: number | undefined): boolean {
+  if (valor.tipo === 'm') return discountCents <= valor.n
+  if (subtotalCents === undefined) return false
+  return discountCents <= Math.ceil((subtotalCents * valor.n) / 1_000_000) + 1
+}
+
+/** D21: lo que la venta dice de sí misma para juzgar una llave atada: su carrito y si el valor de la llave cubre lo que escribe. */
+export type VentaDelPin = { venta: string | null; cuadra: (valor: ValorDelPin) => boolean }
+
 /** D6 · B: lo que pasó al querer gastar el PIN del cuerpo para ESTA venta. `yaUsado`: es de ESE descuento y vigente, pero ya no sirve. */
 export type ReclamoDelPinDeCuenta =
   | { reclamado: true; autorizadoPor: string; pidio: string | null }
-  /** `gerenteNoActivo` (B v2 código r1): el gerente que lo autorizó ya no está activo en el negocio; el PIN no se gasta. */
-  | { reclamado: false; yaUsado: boolean; gerenteNoActivo?: true }
+  /**
+   * `gerenteNoActivo` (B v2 código r1): el gerente que lo autorizó ya no está activo en el negocio; el PIN no se gasta. `noCuadra`
+   * (D21): es de ESE descuento pero de otro carrito o de otro valor; no se gasta.
+   */
+  | { reclamado: false; yaUsado: boolean; gerenteNoActivo?: true; noCuadra?: true }
 
 /**
  * 🔴 DINERO (D6 · B, hz:1d10e3f9:D6, «el escritor es el único juez»). La venta gasta el PIN en SU transacción sólo si es de
@@ -372,6 +401,9 @@ export type ReclamoDelPinDeCuenta =
  * borrado definitivo no tumba la venta por la llave foránea, Codex r3 #8); si el gerente ya no está activo, `gerenteNoActivo`. El
  * reintento de la misma venta (misma llave) devuelve la que ya existe antes de llegar aquí. Límite aceptado (Codex r4 #3): el PIN
  * lo gana la primera venta que lo reclama.
+ *
+ * D21 (hz:a3cf9914:D21): la llave de las cajas nuevas (`descuento-venta:…`) además sólo sirve a SU carrito (`venta.venta`) y si su valor
+ * cubre lo que la venta escribe (`venta.cuadra`); si no, `noCuadra` sin gastarla. La de las cajas de hoy (`descuento-cuenta:…`), como B v2.
  */
 export async function reclamarPinDeCuentaEnTx(
   tx: Pick<Prisma.TransactionClient, 'permissionOverride' | 'staffVenue' | '$executeRaw'>,
@@ -380,23 +412,24 @@ export async function reclamarPinDeCuentaEnTx(
   etiqueta: string,
   orderId: string,
   ahora: Date = new Date(),
+  venta?: VentaDelPin,
 ): Promise<ReclamoDelPinDeCuenta> {
   const t = token.trim()
-  const deEseDescuento = {
-    token: t,
-    venueId,
-    permission: 'discounts:apply',
-    operationKey: llaveDelDescuentoDeCuenta(etiqueta),
-    expiresAt: { gt: ahora },
+  const vigente = { token: t, venueId, permission: 'discounts:apply', expiresAt: { gt: ahora } }
+  const llave = (await tx.permissionOverride.findFirst({ where: vigente, select: { operationKey: true } }))?.operationKey
+  if (!llave) return { reclamado: false, yaUsado: false }
+  if (llave !== llaveDelDescuentoDeCuenta(etiqueta)) {
+    const atada = leerLlaveDeVenta(llave)
+    // De OTRO descuento (o de otra operación): no es de éste, como si no lo trajera.
+    if (atada?.etiqueta !== etiqueta) return { reclamado: false, yaUsado: false }
+    if (!venta || atada.venta !== venta.venta || !venta.cuadra(atada.valor)) return { reclamado: false, yaUsado: false, noCuadra: true }
   }
   const reclamo = await tx.permissionOverride.updateMany({
-    where: { ...deEseDescuento, consumedAt: null },
+    where: { ...vigente, operationKey: llave, consumedAt: null },
     data: { consumedAt: ahora, consumedRoute: `venta:${orderId}` },
   })
-  if (reclamo.count !== 1) {
-    const gastado = await tx.permissionOverride.findFirst({ where: deEseDescuento, select: { id: true } })
-    return { reclamado: false, yaUsado: gastado !== null }
-  }
+  // Es de ESE descuento y vigente (se acaba de leer): si no se pudo tomar, ya lo gastó otra venta.
+  if (reclamo.count !== 1) return { reclamado: false, yaUsado: true }
   const fila = await tx.permissionOverride.findFirst({
     where: { token: t, venueId },
     select: { authorizedById: true, requestedById: true, expiresAt: true },

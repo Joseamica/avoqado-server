@@ -25,7 +25,7 @@
     },
     "src/services/reservation/checkIn.service.ts#enTxDelKiosco": {
       "cuerpo": 1,
-      "motivo": "hz:d46b99a0: la transacción del kiosco abre withDeadlockRetry (y vuelve a empezar si la reserva se movió de clase) y recibe el cuerpo por parámetro; el código del kiosco bloquea la ficha Customer (bloquearParaElCodigo). Los envíos de WhatsApp y correo salen después, del retorno."
+      "motivo": "hz:d46b99a0: la transacción del kiosco abre withDeadlockRetry y recibe el cuerpo por parámetro; el código del kiosco bloquea la ficha Customer (bloquearParaElCodigo). Los envíos de WhatsApp y correo salen después, del retorno."
     }
   },
   "castsPermitidos": {
@@ -63,6 +63,7 @@
     "src/services/dashboard/commission/commission-calculation.service.ts#createCommissionForPayment": "Sólo abre `$transaction` si NO le dan `options.db` (:267). Todos los llamadores dentro de una transacción de la red (`freezePaymentCommissionInTx`, :1675) pasan `{ db: tx }`, así que la rama que abre no corre. (c) y (7) revisados; la exime ENTERA.",
     "src/services/dashboard/commission/commission-calculation.service.ts#createRefundCommission": "Igual: abre `$transaction` (:519) sólo sin `options.db`; su único llamador (`paymentEffects.service.ts:495`, dentro de la transacción del reembolso) pasa `{ db: tx }`.",
     "src/services/dashboard/commission/commission-calculation.service.ts#createSplitCommissionForPayment": "Igual: abre `$transaction` (:1438) sólo sin `options.db`; su llamador (`freezePaymentCommissionInTx`, :1674) pasa `{ db: tx, sink }`.",
+    "src/services/dashboard/creditPack.public.service.ts#refundCreditsForReservation": "Abre `$transaction` sólo sin su segundo parámetro `db` (`db ? aplicar(db) : prisma.$transaction(aplicar)`). Quien la llama dentro de una transacción de la red (el cambio de clase `rescheduleClassReservation`, hz:ea4f509b:D2; la cancelación de la reserva y la de la clase) le pasa su `tx`; sólo la devolución por «No asistió», fuera de toda transacción, la llama sin él.",
     "src/services/promotions/promotion.service.ts#applyPromotionToOrder": "Abre `$transaction` (:69) sólo cuando NO recibe `tx` (`if (tx) return applyPromotionInTransaction(tx, …)` va antes). Los llamadores que corren dentro de una transacción de la red (`crearVentaDeMostradorEnTx` y `createOrderWithItems` de la TPV, y la ronda de `addItemsToOrder`, también la de la cola sin red desde hz:5bda0b30:D3) le pasan su `tx`."
   },
   "escritores": {
@@ -383,7 +384,7 @@
     "src/services/online-ordering/beneficios.service.ts#aplicarBeneficiosEnTx": {
       "clase": "EN_TX",
       "etiqueta": "aplicarBeneficiosEnTx",
-      "nota": "S10 (P2-4): corre en la transacción de quien crea la cuenta (simularLaCadena; el folio, writeOnlineOrderInTx en S11): no abre otra. Estricto: asesor del cupón (bloquearDescuentoDelCupon) → motor con la pasada única de Discount → cupón → premio → Customer (puntos), con el KEY SHARE de Customer de la cuenta antes (R6). Tolerante (simulación, R9): sin asesor ni pasada de Discount; sólo filas nuevas y de la propia clienta. Nunca WalletPass. S11 (R7): en estricto devuelve la bitácora de cada canje, que el folio escribe con su tx."
+      "nota": "S10 (P2-4): corre en la transacción de quien crea la cuenta (simularLaCadena; el folio, writeOnlineOrderInTx en S11): no abre otra. Estricto: asesor del cupón (bloquearDescuentoDelCupon) → motor con la pasada única de Discount → cupón → premio → Customer (puntos), con el KEY SHARE de Customer de la cuenta antes (R6). Tolerante (simulación, R9): sin asesor ni pasada de Discount; sólo filas nuevas y de la propia clienta. Nunca WalletPass. S11 (R7): en estricto devuelve la bitácora de cada canje, que el folio escribe con su tx. D7 (hz:6d7988af): al final quita la rebaja del motor que el premio dejó en $0 y, en estricto, le devuelve su uso (devolverUsoDelDescuentoEnTx sobre una fila Discount que la pasada única ya tomó: sin candado nuevo)."
     },
     "src/services/online-ordering/folios.service.ts#cerrarFolioEnCeroEnTx": {
       "clase": "EN_TX",
@@ -851,6 +852,11 @@
       "cantidad": 1,
       "serializable": true
     },
+    "src/services/dashboard/reservation.dashboard.service.ts#rescheduleClassReservation": {
+      "etiqueta": "rescheduleClassReservation",
+      "cantidad": 1,
+      "serializable": true
+    },
     "src/services/dashboard/team.dashboard.service.ts#hardDeleteTeamMember": {
       "etiqueta": "hardDeleteTeamMember",
       "cantidad": 1,
@@ -1147,6 +1153,12 @@
       "etiqueta": "mintNormalAppointmentHold",
       "cantidad": 1,
       "serializable": true
+    },
+    "src/services/reservation/citaPorPagar.service.ts#guardarCitaPorPagar": {
+      "etiqueta": "abrirCitaPorPagar",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:ea4f509b:D7: el orden del alta de una cita: lockAppointmentVenue → SlotHold FOR UPDATE → actualiza el apartado e inserta la cita por pagar. No toca tablas protegidas; la etiqueta es la de la operación pública (abrirCitaPorPagar)."
     },
     "src/services/shared/cuponDeLaVenta.ts#finalizeCouponsForOrder": {
       "etiqueta": "finalizeCouponsForOrder",

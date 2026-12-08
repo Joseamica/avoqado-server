@@ -45,6 +45,7 @@ jest.mock('@/utils/prismaClient', () => ({
     kdsOrder: { findFirst: jest.fn() },
     // hz:6d7988af:D4: el cargo existe en el negocio antes de ir a su recibo (sin él, rechazo como en develop).
     serviceCharge: { findFirst: jest.fn(async () => ({ id: 'sc-1' })) },
+    terminalPaymentRequest: { findFirst: jest.fn() },
   },
 }))
 
@@ -1185,6 +1186,17 @@ describe('sync.mobile.service processIntents', () => {
     expect(acks[0]).toEqual({ id: 'i12-d3', status: 'ACKED', result: { orderId: 'order-10', version: 5 } })
   })
 
+  it('🔴 hz:a3cf9914:D18 (publicación, apps viejas #2): un % que al reproducirse no rebaja nada (cuenta de puros combos) → ACKED, sin franja', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 5 })
+    ;(orderMobileService.applyOrderDiscount as jest.Mock).mockRejectedValueOnce(
+      new BadRequestError('El descuento "Diez" no rebaja nada en esta cuenta, así que no se aplicó', 'DESCUENTO_SIN_IMPORTE'),
+    )
+    const acks = await processIntents(
+      baseParams([{ id: 'i12-d18', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }]),
+    )
+    expect(acks[0]).toEqual({ id: 'i12-d18', status: 'ACKED', result: { orderId: 'order-10', version: 5 } })
+  })
+
   it('hz:6d7988af:D3 (control): cualquier otro 400 del descuento de la cola sigue REJECTED', async () => {
     ;(orderMobileService.applyOrderDiscount as jest.Mock).mockRejectedValueOnce(
       new BadRequestError('No se puede descontar una orden ya pagada'),
@@ -1374,6 +1386,21 @@ describe('sync.mobile.service processIntents', () => {
       { enLaCola: true, horaDelToque: expect.any(Date) },
     )
   })
+
+  // D13-B (hz:a3cf9914:D13): la cortesía del catálogo sin tope es «Cortesía en la cuenta»; sus rechazos (ya no hay platillos por
+  // regalar, la cuenta tiene abono) son de negocio y quedan en cuarentena visible, nunca RETRY (cortaría el FIFO para siempre).
+  it.each(['La cuenta no tiene artículos por dar de cortesía', 'No se puede descontar una orden ya pagada'])(
+    'D13-B: APPLY_DISCOUNT de una cortesía que el servicio rechaza (%s) ⇒ REJECTED con la causa',
+    async message => {
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 4 })
+      const { BadRequestError } = jest.requireActual('@/errors/AppError')
+      ;(orderMobileService.applyOrderDiscount as jest.Mock).mockRejectedValueOnce(new BadRequestError(message))
+      const acks = await processIntents(
+        baseParams([{ id: 'i-d13b', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-comp' } }]),
+      )
+      expect(acks[0]).toEqual({ id: 'i-d13b', status: 'REJECTED', errorCode: 'BUSINESS_RULE', message })
+    },
+  )
 
   it('D4: APPLY_DISCOUNT le pasa la aprobación sólo si quien encoló tiene tpv-orders:discount (sin él, nada: el servicio falla cerrado)', async () => {
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 4 })
@@ -1611,6 +1638,64 @@ describe('sync.mobile.service processIntents', () => {
       errorCode: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
       message: 'Hay un cobro en curso',
       details: { requestId: 'REQ-VIVO' },
+    })
+  })
+
+  // hz:bfdfe409:D1 (Codex r7 #1 de la publicación; la cortesía lanza este 409 desde D3): un descuento o una cortesía hechos sin red que llegan mientras la terminal
+  // cobra esa cuenta ESPERAN (RETRY) en vez de ir a cuarentena: el cobro termina solo en segundos y al reintentar entra o choca
+  // con el abono. Si el cobro lleva 5 min o más sin cerrar, cuarentena como antes (no frena el carril del aparato para siempre).
+  describe('cobro de terminal en curso: el descuento y la cortesía esperan', () => {
+    const cobroVivo = () => new ConflictError('Hay un cobro en curso', 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE', { requestId: 'REQ-VIVO' })
+    const casos = [
+      {
+        type: 'APPLY_DISCOUNT',
+        escritor: () => orderMobileService.applyOrderDiscount as jest.Mock,
+        payload: { orderId: 'order-12', discountId: 'disc-1' },
+      },
+      { type: 'COMP_ORDER', escritor: () => compItemService.compWholeOrder as jest.Mock, payload: { orderId: 'order-12', reason: 'x' } },
+    ]
+    beforeEach(() => {
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2, tableId: 't1', servedById: STAFF })
+    })
+
+    it.each(casos)('$type con un cobro de hace 30 s → RETRY, sin cuarentena', async ({ type, escritor, payload }) => {
+      escritor().mockRejectedValueOnce(cobroVivo())
+      ;(prisma.terminalPaymentRequest.findFirst as jest.Mock).mockResolvedValueOnce({ createdAt: new Date(Date.now() - 30_000) })
+      const [ack] = await processIntents(baseParams([{ id: `i-espera-${type}`, type, payload }]))
+      expect(ack).toMatchObject({
+        status: 'RETRY',
+        errorCode: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
+        details: { requestId: 'REQ-VIVO' },
+      })
+      expect(prisma.terminalPaymentRequest.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { requestId: 'REQ-VIVO', venueId: VENUE } }),
+      )
+      expect(prisma.posSyncIntent.updateMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ status: 'REJECTED' }) }),
+      )
+    })
+
+    it.each(casos)('$type con un cobro de hace 5 min → REJECTED, como antes', async ({ type, escritor, payload }) => {
+      escritor().mockRejectedValueOnce(cobroVivo())
+      ;(prisma.terminalPaymentRequest.findFirst as jest.Mock).mockResolvedValueOnce({ createdAt: new Date(Date.now() - 5 * 60_000) })
+      const [ack] = await processIntents(baseParams([{ id: `i-vieja-${type}`, type, payload }]))
+      expect(ack).toMatchObject({ status: 'REJECTED', errorCode: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE' })
+    })
+
+    it('sin la solicitud (no se encontró) → REJECTED, como antes', async () => {
+      ;(orderMobileService.applyOrderDiscount as jest.Mock).mockRejectedValueOnce(cobroVivo())
+      ;(prisma.terminalPaymentRequest.findFirst as jest.Mock).mockResolvedValueOnce(null)
+      const [ack] = await processIntents(
+        baseParams([{ id: 'i-sin-solicitud', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-12', discountId: 'disc-1' } }]),
+      )
+      expect(ack).toMatchObject({ status: 'REJECTED' })
+    })
+
+    it('control — CANCEL_ORDER con un cobro de hace 30 s sigue REJECTED y ni pregunta la edad', async () => {
+      ;(orderMobileService.cancelOrder as jest.Mock).mockRejectedValueOnce(cobroVivo())
+      const [ack] = await processIntents(baseParams([{ id: 'i-cancel-espera', type: 'CANCEL_ORDER', payload: { orderId: 'order-12' } }]))
+      expect(ack).toMatchObject({ status: 'REJECTED' })
+      expect(prisma.terminalPaymentRequest.findFirst).not.toHaveBeenCalled()
     })
   })
 
