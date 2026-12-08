@@ -12,19 +12,18 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
 import * as staffOnboardingService from '../../services/dashboard/staffOnboarding.service'
-import { resolveUserRoleForVenue } from '../../middlewares/checkPermission.middleware'
-import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
+import prisma from '../../utils/prismaClient'
+import { rolVigente } from '../../services/access/rolVigente'
 
 const router = Router({ mergeParams: true })
 
 /**
- * Middleware: verifies the authenticated staff has access to the target venue (own assignment or organization
- * owner). SUPERADMIN bypasses the check.
+ * Middleware: verifies the authenticated staff has access to the target venue.
  */
 export async function requireVenueAccess(req: Request, res: Response, next: NextFunction) {
   try {
     const authContext = (req as any).authContext
-    const { userId, role } = authContext ?? {}
+    const { userId, role, isImpersonating } = authContext ?? {}
     const { venueId } = req.params
 
     if (!userId) {
@@ -34,13 +33,16 @@ export async function requireVenueAccess(req: Request, res: Response, next: Next
       return res.status(400).json({ success: false, error: 'bad_request', message: 'venueId es requerido' })
     }
 
-    // SUPERADMIN sólo si LO ES en la base (Codex ronda 3).
-    if (await esSuperadminDeLaSesion({ userId, role })) return next()
-
-    // La MISMA regla que `checkPermission`: ficha activa en la sucursal o dueño de la organización, y la persona
-    // activa. Con sólo la ficha, el dueño recibía 403 y su «No mostrar de nuevo» nunca se guardaba.
-    const { role: rolEnLaSucursal } = await resolveUserRoleForVenue({ userId, targetVenueId: venueId, req })
-    if (!rolEnLaSucursal) {
+    // La MISMA regla que al cambiar de sucursal, leída de la base: superadmin, dueño de la organización o ficha
+    // activa. Con sólo la ficha, el dueño recibía 403 y su «No mostrar de nuevo» nunca se guardaba. «Ver como»
+    // sigue exigiendo la ficha de esa persona en ESTA sucursal.
+    const puede = isImpersonating
+      ? await prisma.staffVenue.findFirst({
+          where: { staffId: userId, venueId, active: true, staff: { active: true } },
+          select: { id: true },
+        })
+      : await rolVigente({ userId, venueId, role })
+    if (!puede) {
       return res.status(403).json({ success: false, error: 'forbidden', message: 'Sin acceso a este venue' })
     }
 
