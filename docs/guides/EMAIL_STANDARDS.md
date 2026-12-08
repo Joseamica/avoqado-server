@@ -157,12 +157,12 @@ action".
 
 These predate the standard and use purple/green/dark gradient heroes. They still work but should be rewritten the next time they're touched:
 
-| File                          | Function                        | Current sin                                 |
-| ----------------------------- | ------------------------------- | ------------------------------------------- |
-| `resend.service.ts`           | `sendKycSubmissionNotification` | Purple gradient header, emoji-only sections |
-| `resend.service.ts`           | `sendKycDocumentsToBlumon`      | Dark-blue gradient header                   |
-| `resend.service.ts`           | `sendPurchaseOrderEmail`        | Green gradient hero box                     |
-| `email.service.ts:~1500-1800` | TPV-related alerts              | Mixed (some compliant, some not)            |
+| File                          | Function                        | Current sin                                                                                                                                                                            |
+| ----------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `resend.service.ts`           | `sendKycSubmissionNotification` | Purple gradient header, emoji-only sections                                                                                                                                            |
+| `resend.service.ts`           | `sendKycDocumentsToBlumon`      | Dark-blue gradient header                                                                                                                                                              |
+| `resend.service.ts`           | `sendPurchaseOrderEmail`        | ✅ Migrated 2026-12-08 (hz:7b93121d:D1): H2 labels, bordered tables, legal footer + privacy link; checklist in `tests/unit/services/dashboard/purchaseOrder.correoYPdfEnCajas.test.ts` |
+| `email.service.ts:~1500-1800` | TPV-related alerts              | Mixed (some compliant, some not)                                                                                                                                                       |
 
 When a customer-visible email gets reworked, do the design migration in the same PR — don't leave a half-styled product.
 

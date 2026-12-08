@@ -506,6 +506,10 @@ interface LockedClassSessionRow {
   originalStaffId: string | null
 }
 
+// D1: mover toma la clase y luego sus reservas; cancelar un lugar las toma al revés (con Google Calendar). Si Postgres elige a la
+// edición como la que pierde el bloqueo mutuo, se repite entera (dentro de la transacción sólo hay escrituras a la base).
+const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateClassSession' } as const
+
 export async function updateClassSession(venueId: string, sessionId: string, data: UpdateClassSessionDto, actorStaffId?: string) {
   const { updated, pushRowIds } = await withSerializableRetry(async tx => {
     const sessions = await tx.$queryRaw<LockedClassSessionRow[]>(Prisma.sql`
@@ -540,6 +544,16 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
       effectiveEndsAt.getTime() <= effectiveStartsAt.getTime()
     ) {
       throw new BadRequestError('La hora de inicio debe ser anterior a la hora de fin')
+    }
+
+    // D1: una clase que aún no empieza no se manda al pasado con reservas vivas (una fecha mal capturada): sus reservas se irían
+    // con ella y el «No Show» automático las marcaría. Corregir la hora de una clase que ya empezó sí se puede.
+    if (
+      session.startsAt.getTime() > checkedAt.getTime() &&
+      effectiveStartsAt.getTime() <= checkedAt.getTime() &&
+      (await tx.reservation.count({ where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED'] } } })) > 0
+    ) {
+      throw new BadRequestError('Esa fecha y hora ya pasó: una clase con reservas no se puede mover al pasado. Revisa la fecha.')
     }
 
     const hasStaffUpdate = 'assignedStaffId' in data
@@ -595,6 +609,28 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
       include: SESSION_INCLUDE,
     })
 
+    // D1 (hz:6ecaa6e1:D1): las reservas de una clase copian su hora al nacer. Si la clase se mueve, se mueven con ella; si no, la
+    // liga («Cambiar horario» y su plazo), los recordatorios y el «No Show» automático usarían la hora vieja.
+    if (updated.startsAt.getTime() !== session.startsAt.getTime() || updated.endsAt.getTime() !== session.endsAt.getTime()) {
+      try {
+        await tx.reservation.updateMany({
+          // Sólo las vivas: la cancelada, la «No Show» y la completada conservan su hora (su historial y los reportes por día).
+          where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] } },
+          data: { startsAt: updated.startsAt, endsAt: updated.endsAt, blockedEndsAt: updated.endsAt, duration: updated.duration },
+        })
+      } catch (e) {
+        // Una reserva con staff o mesa asignados que a esa hora ya tienen otra cita: el EXCLUDE de Reservation (23P01) es un 409
+        // claro y la clase no se mueve (la transacción entera se revierte), nunca un 500.
+        const x = e as { code?: string; meta?: { code?: string }; message?: string } | null
+        if (x?.code === '23P01' || x?.meta?.code === '23P01' || /23P01|no_overlap/.test(String(x?.message ?? '')))
+          throw new ConflictError(
+            'No se puede mover la clase: una de sus reservas tiene personal o mesa asignados que ya tiene otra cita a esa hora. Cambia esa reserva o elige otra hora.',
+            'CLASE_CHOCA_CON_RESERVA',
+          )
+        throw e
+      }
+    }
+
     await writeLegacyActivityAuditTx(tx, {
       staffId: actorStaffId ?? null,
       venueId,
@@ -627,7 +663,7 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
     await enqueuePassSessionSync(tx, venueId, updated.id)
 
     return { updated, pushRowIds }
-  })
+  }, SI_SE_TRABA_SE_REPITE)
 
   if (pushRowIds.length > 0) {
     publishPushNotification(pushRowIds).catch(err =>
