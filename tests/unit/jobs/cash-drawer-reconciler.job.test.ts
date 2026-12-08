@@ -67,6 +67,7 @@ function makeJob(over: Record<string, unknown> = {}) {
     postSale: jest.fn().mockResolvedValue('POSTED'),
     postRefund: jest.fn().mockResolvedValue('POSTED'),
     marcarRevisados: jest.fn().mockResolvedValue(undefined),
+    avisar: jest.fn().mockResolvedValue(undefined),
     ...over,
   }
   return { job: new CashDrawerReconcilerJob(deps as any), deps }
@@ -150,6 +151,19 @@ describe('CashDrawerReconcilerJob.runNow', () => {
       marcarRevisados: jest.fn().mockRejectedValue(new Error('db')),
     })
     await expect(job.runNow()).resolves.toMatchObject({ reposted: 1 })
+  })
+
+  // hz:de3ca3e4:D1 (plan v12 §8): los avisos de caja corren DESPUÉS de reponer, con la misma ventana, y nunca tumban la pasada.
+  it('🔴 v12 §8: avisa después de reponer, con la ventana de la pasada; si el aviso falla, la pasada termina igual', async () => {
+    const { job, deps } = makeJob({
+      findUnpostedCashPayments: jest.fn().mockResolvedValue([pago()]),
+      avisar: jest.fn().mockRejectedValue(new Error('db')),
+    })
+    await expect(job.runNow()).resolves.toMatchObject({ reposted: 1 })
+    expect(deps.postSale.mock.invocationCallOrder[0]).toBeLessThan(deps.avisar.mock.invocationCallOrder[0])
+    const [desde, hasta] = deps.avisar.mock.calls[0]
+    expect(hasta.getTime()).toBeLessThan(t('2026-08-21T00:00:00Z').getTime())
+    expect(desde.getTime()).toBeLessThan(hasta.getTime())
   })
 
   it('🔴 la marca de rotación es un merge del JSON que no toca updatedAt', async () => {

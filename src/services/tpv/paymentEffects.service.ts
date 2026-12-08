@@ -65,6 +65,8 @@ const ESPERA_DEL_AVISO_ATRASADO_MS = 60 * 60_000
  * Los tipos que el agotamiento genérico (reclamo o falla) no manda a DEAD_LETTER. D8 (Codex r2 #4): el aviso de una tarjeta
  * registrada sin «Cobrar» tampoco; sus fallas son de la base y pasan solas (backoff de hasta 1 h).
  */
+/** hz:de3ca3e4:D1 (plan v12 §8): `AVISO_TURNO_CERRADO` ya no nace; los pendientes de antes se terminan en el trabajador (B4). */
+const AVISO_VIEJO_APAGADO = true
 const AVISOS_QUE_NUNCA_SE_DESCARTAN = ['AVISO_TURNO_CERRADO', 'AVISO_COBRO_SIN_PERMISO']
 const sePuedeDescartar = Prisma.sql`e.kind NOT IN (${Prisma.join(AVISOS_QUE_NUNCA_SE_DESCARTAN)})`
 const nuncaSeDescarta = (kind: string) => AVISOS_QUE_NUNCA_SE_DESCARTAN.includes(kind)
@@ -139,6 +141,8 @@ export async function enqueuePaymentEffect(tx: Prisma.TransactionClient, input: 
   if (premiaVenta && isExchangeCreditTenderKind(source.tenderType?.systemKind)) return
   // La venta nueva de un cambio no es una compra nueva: no dispara referidos, ni con la diferencia cobrada. Su comisión sí va.
   if (input.kind === 'REFERRAL' && (await esVentaNuevaDeCambio(tx, input.orderId))) return
+  // hz:de3ca3e4:D1 (plan v12 §8): el aviso viejo de venta apartada ya no nace; lo cubren «llegó después» y «sin corte» (avisosDeCaja).
+  if (AVISO_VIEJO_APAGADO && input.kind === 'AVISO_TURNO_CERRADO') return
   await tx.paymentEffect.createMany({ data: [{ ...input, version: 1 }], skipDuplicates: true })
 }
 
@@ -158,6 +162,8 @@ export async function asegurarAvisoDeVentaApartada(pago: {
   montoPesos: Prisma.Decimal | number | string
   terminalSerial: string | null
 }): Promise<void> {
+  // hz:de3ca3e4:D1 (plan v12 §8): el aviso viejo ya no nace para pagos nuevos ni reintentados; lo cubren los avisos de caja.
+  if (AVISO_VIEJO_APAGADO) return
   if (pago.status !== 'COMPLETED') return
   if (!esVentaDeTurnoCerrado(pago.posRawData) && !esVentaDeCajaCerrada(pago.posRawData)) return
   await prisma.$transaction(tx =>
@@ -258,6 +264,7 @@ export async function runClaimedPaymentEffect(claim: PaymentEffectClaim, db: Pri
       // otra ejecución con la llave en vuelo—, vuelve a PENDIENTE SIN gastar intentos, como la espera de `TRANSACTION_COST`: un aviso
       // prometido nunca llega a DEAD_LETTER ni queda DONE sin notificación. Su dedupe por persona evita repetirlo.
       const { cierreDeLaVentaApartada, enviarAvisoDeVentaSinRed } = await import('../mobile/avisoDeVentaSinRed')
+      const { tieneElAvisoNuevo } = await import('../shared/avisosDeCaja')
       const datos = external.payload as {
         externalId: string
         montoCents?: number
@@ -267,17 +274,19 @@ export async function runClaimedPaymentEffect(claim: PaymentEffectClaim, db: Pri
         cashRetainedCents?: number
       }
       try {
-        await enviarAvisoDeVentaSinRed(external.venueId, 'TURNO_CERRADO', {
-          externalId: datos.externalId,
-          montoCents: datos.montoCents,
-          orderId: datos.orderId,
-          terminalSerial: datos.terminalSerial ?? undefined,
-          // Redondeo de efectivo: el efectivo retenido y su ajuste (ausentes en avisos de antes: el texto queda como siempre).
-          cashRoundingCents: datos.cashRoundingCents,
-          cashRetainedCents: datos.cashRetainedCents,
-          // hz:de3ca3e4:D1 (Codex a-plan r4 #5): lo que consta cerrado AHORA, no el motivo con que se apartó.
-          cierre: await cierreDeLaVentaApartada(external.venueId, external.paymentId),
-        })
+        // hz:de3ca3e4:D1 (v12.1 B4): un aviso viejo pendiente se resuelve sin enviar sólo si su pago ya tiene el aviso nuevo.
+        if (!(await tieneElAvisoNuevo(db, external.venueId, external.paymentId)))
+          await enviarAvisoDeVentaSinRed(external.venueId, 'TURNO_CERRADO', {
+            externalId: datos.externalId,
+            montoCents: datos.montoCents,
+            orderId: datos.orderId,
+            terminalSerial: datos.terminalSerial ?? undefined,
+            // Redondeo de efectivo: el efectivo retenido y su ajuste (ausentes en avisos de antes: el texto queda como siempre).
+            cashRoundingCents: datos.cashRoundingCents,
+            cashRetainedCents: datos.cashRetainedCents,
+            // hz:de3ca3e4:D1 (Codex a-plan r4 #5): lo que consta cerrado AHORA, no el motivo con que se apartó.
+            cierre: await cierreDeLaVentaApartada(external.venueId, external.paymentId),
+          })
       } catch (error) {
         const motivo = codigoDelErrorDelAviso(error)
         const atrasado = Date.now() - external.createdAt.getTime() > PLAZO_DEL_AVISO_MS

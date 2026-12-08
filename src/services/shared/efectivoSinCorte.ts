@@ -28,10 +28,10 @@ const MONTO = Prisma.sql`(p.amount + COALESCE(p."tipAmount", 0) + COALESCE(p."ca
 /**
  * El filtro de «sin corte» para el alias `p` de `Payment`: efectivo COMPLETED de Avoqado, del negocio, en la ventana, sin su
  * movimiento en ninguna caja (lo que llegó después de un corte SÍ tiene movimiento: no es «sin corte»). Lo cobrado por cuenta de
- * Rappi no cuenta: no es venta del negocio.
+ * Rappi no cuenta: no es venta del negocio. `venueId` null = todas las sucursales (el barrido de avisos, §8).
  */
-export function sqlSinCorte(venueId: string, ventana: Prisma.Sql): Prisma.Sql {
-  return Prisma.sql`p."venueId" = ${venueId}
+export function sqlSinCorte(venueId: string | null, ventana: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`${venueId === null ? Prisma.sql`TRUE` : Prisma.sql`p."venueId" = ${venueId}`}
       AND p.status = 'COMPLETED'
       AND p.type <> 'TEST'
       AND ${ventana}

@@ -31,7 +31,10 @@ function db() {
       findFirst: jest.fn().mockResolvedValue(efecto),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUnique: jest.fn(),
+      // B4: ¿el pago ya tiene el aviso nuevo? (constancia de «sin corte»)
+      count: jest.fn().mockResolvedValue(0),
     },
+    cashDrawerEvent: { count: jest.fn().mockResolvedValue(0) },
   }
 }
 
@@ -113,4 +116,24 @@ it('la falla genérica del trabajador (fuera de su rama) tampoco lo descarta tra
   await failClaimedPaymentEffect({ ...(claim as object), attempts: 9 } as never, new Date(), new Error('x'), d as never)
 
   expect(d.paymentEffect.updateMany.mock.calls[0][0].data).toMatchObject({ status: 'PENDING', attempts: 0 })
+})
+
+// hz:de3ca3e4:D1 (v12.1 B4): un aviso viejo pendiente cuyo pago ya tiene el aviso nuevo se resuelve SIN enviar.
+it('🔴 B4: con el aviso nuevo («sin corte» o «llegó después» ya avisado) ⇒ DONE sin mandar el viejo', async () => {
+  for (const cual of ['paymentEffect', 'cashDrawerEvent'] as const) {
+    jest.clearAllMocks()
+    const d = db()
+    d[cual].count.mockResolvedValue(1)
+    expect(await runClaimedPaymentEffect(claim, d as never)).toBe(true)
+    expect(enviar).not.toHaveBeenCalled()
+    expect(d.paymentEffect.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'DONE' }) }))
+  }
+})
+
+it('B4: sin el aviso nuevo, el viejo pendiente se manda como hoy', async () => {
+  const d = db()
+  enviar.mockResolvedValue(undefined)
+  expect(await runClaimedPaymentEffect(claim, d as never)).toBe(true)
+  expect(enviar).toHaveBeenCalled()
+  expect(d.paymentEffect.count).toHaveBeenCalledWith({ where: { venueId: 'venue-1', paymentId: 'pay-1', kind: 'CAJA_SIN_CORTE' } })
 })

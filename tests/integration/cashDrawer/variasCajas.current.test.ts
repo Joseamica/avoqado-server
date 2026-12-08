@@ -24,9 +24,10 @@ import { runWithContext } from '@/observability/executionContext'
 import { type Caja, VERSION_MINIMA_VARIAS_CAJAS } from '@/services/shared/cajaDelAparato'
 import { cashSaleDrawerLocalId } from '@/services/shared/cashDrawerPosting'
 import { abrirTurnoDeCaja } from '@/services/shared/turnoDeCaja'
-import { getCajaActual, getTenderBreakdown } from '@/services/mobile/cash-drawer.mobile.service'
+import { closeSession, getCajaActual, getTenderBreakdown } from '@/services/mobile/cash-drawer.mobile.service'
 import { cajasDelDia, getEndOfDaySummary } from '@/services/mobile/end-of-day.mobile.service'
 import { listarEfectivoSinCorte } from '@/services/shared/efectivoSinCorte'
+import { avisarEfectivoSinCorte, avisarLoQueLlegoDespues } from '@/services/shared/avisosDeCaja'
 
 jest.setTimeout(120_000)
 
@@ -538,5 +539,104 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
     expect(p2.siguiente).toBeNull()
     // Otro día no trae nada.
     expect((await listarEfectivoSinCorte(n.venueId, { fecha: '2001-01-01' })).cuenta).toBe(0)
+  })
+
+  // hz:de3ca3e4:D1 (plan v12 §6, B8): «Métodos de pago» = la foto que se tomó al firmar, con la SQL real.
+  it('🔴 B8: al firmar se guarda la foto (gaveta sólo con su movimiento normal, otros de la ventana); lo que llega después no la mueve', async () => {
+    const n = await negocio()
+    const s = await n.sesion(null, hace(300), 100)
+    const efectivo = await n.cobro(50, hace(100), null)
+    await n.anotar(s.id, efectivo)
+    await n.cobro(200, hace(90), null, { method: 'CREDIT_CARD' })
+
+    await closeSession({ venueId: n.venueId, staffId: n.staffId, staffName: 'Caja', actualAmount: 150, sessionId: s.id })
+    const firmada = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id }, select: { desgloseAlFirmar: true } })
+    expect((firmada.desgloseAlFirmar as any).metodos).toEqual(
+      expect.arrayContaining([
+        { method: 'CASH', destino: 'GAVETA', total: 50, tips: 0 },
+        { method: 'CREDIT_CARD', destino: 'OTRO', total: 200, tips: 0 },
+      ]),
+    )
+
+    // Llega un efectivo tarde, debajo del corte, y una tarjeta con fecha de la ventana: el desglose firmado no cambia.
+    const tarde = await n.cobro(80, hace(1), null)
+    await prisma.cashDrawerEvent.create({
+      data: {
+        sessionId: s.id,
+        venueId: n.venueId,
+        type: 'CASH_SALE',
+        amount: tarde.amount,
+        staffId: n.staffId,
+        staffName: 'Caja',
+        localId: cashSaleDrawerLocalId(tarde.id),
+        posteriorAlCierre: true,
+      },
+    })
+    await n.cobro(999, hace(80), null, { method: 'CREDIT_CARD' })
+    const r: any = await getTenderBreakdown(n.venueId, hace(400), new Date(), s.id)
+    expect(r.tenderBreakdown).toEqual([
+      { method: 'CREDIT_CARD', total: 200, tips: 0 },
+      { method: 'CASH', total: 50, tips: 0 },
+    ])
+  })
+
+  // hz:de3ca3e4:D1 (plan v12 §8, B4): avisos con constancia por persona, con la base real (transacción + candado).
+  describe('avisos de caja', () => {
+    const drenar = async () => {
+      while ((await avisarLoQueLlegoDespues(500)) > 0) {
+        /* cada vuelta marca lo que avisó */
+      }
+    }
+    const buzon = (venueId: string, entityId: string) =>
+      prisma.notification.findMany({ where: { venueId, entityId }, select: { recipientId: true }, orderBy: { recipientId: 'asc' } })
+
+    it('🔴 «sin corte» avisa una vez a OWNER/ADMIN con constancia; si después llega debajo del corte, sólo le falta al que cerró', async () => {
+      const n = await negocio()
+      const cajero = (
+        await prisma.staff.create({
+          data: { email: `cajero-${randomUUID()}@staff.test`, firstName: 'Cobra', lastName: 'Caja', active: true },
+        })
+      ).id
+      await prisma.staffVenue.create({ data: { venueId: n.venueId, staffId: cajero, role: StaffRole.CASHIER } })
+      const s = await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
+      await prisma.cashDrawerSession.update({ where: { id: s.id }, data: { closedByStaffId: cajero } })
+      const p = await n.cobro(80, hace(30), null)
+
+      await avisarEfectivoSinCorte(p.createdAt, p.createdAt)
+      await avisarEfectivoSinCorte(p.createdAt, p.createdAt) // el segundo barrido no repite
+      expect(await buzon(n.venueId, p.id)).toEqual([{ recipientId: n.staffId }])
+      expect(await prisma.paymentEffect.findMany({ where: { paymentId: p.id }, select: { dedupeKey: true, status: true } })).toEqual([
+        { dedupeKey: `CAJA_SIN_CORTE:${p.id}:${n.staffId}`, status: 'DONE' },
+      ])
+
+      // Llega su movimiento debajo del corte: la dueña ya lo sabía; el cajero que firmó, no.
+      const e = await prisma.cashDrawerEvent.create({
+        data: {
+          sessionId: s.id,
+          venueId: n.venueId,
+          type: 'CASH_SALE',
+          amount: p.amount,
+          staffId: n.staffId,
+          staffName: 'Caja',
+          localId: cashSaleDrawerLocalId(p.id),
+          posteriorAlCierre: true,
+        },
+      })
+      await drenar()
+      expect(await buzon(n.venueId, e.id)).toEqual([{ recipientId: cajero }])
+      const marcado = await prisma.cashDrawerEvent.findUniqueOrThrow({ where: { id: e.id }, select: { avisadosA: true, avisadoAt: true } })
+      expect([...marcado.avisadosA].sort()).toEqual([n.staffId, cajero].sort())
+      expect(marcado.avisadoAt).not.toBeNull()
+      await drenar()
+      expect(await buzon(n.venueId, e.id)).toHaveLength(1)
+    })
+
+    it('B6: una sucursal que nunca tuvo caja no recibe el aviso de «sin corte» (la lista sí lo trae)', async () => {
+      const n = await negocio()
+      const p = await n.cobro(40, hace(30), null)
+      await avisarEfectivoSinCorte(p.createdAt, p.createdAt)
+      expect(await buzon(n.venueId, p.id)).toEqual([])
+      expect((await listarEfectivoSinCorte(n.venueId)).renglones.map(r => r.paymentId)).toContain(p.id)
+    })
   })
 })

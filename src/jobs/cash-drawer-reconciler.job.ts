@@ -3,6 +3,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import type { CronJob } from 'cron'
 import logger from '../config/logger'
 import { logAction } from '../services/dashboard/activity-log.service'
+import { barrerAvisosDeCaja } from '../services/shared/avisosDeCaja'
 import { scheduleJob } from '../observability/jobContext'
 import {
   postCashRefundToDrawer,
@@ -98,6 +99,8 @@ interface Dependencies {
   retryEntry: typeof retry
   findUnpostedCashPayments: (since: Date, until: Date, limit: number) => Promise<UnpostedCashPayment[]>
   findUnpostedCashRefunds: (since: Date, until: Date, limit: number) => Promise<UnpostedCashPayment[]>
+  /** Plan v12 §8: los avisos de caja («llegó después» y «sin corte»), después de reponer lo que se pudo. */
+  avisar: (since: Date, until: Date) => Promise<unknown>
   postSale: (p: UnpostedCashPayment) => Promise<string>
   postRefund: (p: UnpostedCashPayment) => Promise<string>
   /** Plan v12 §4: la marca de rotación `posRawData.revisadoPorConciliadorAt`, en CADA intento (también el fallido). */
@@ -249,6 +252,7 @@ export function pagoParaElCajon(p: UnpostedCashPayment): PagoParaElCajon {
 const delCambio = (p: UnpostedCashPayment) => (p.exchangeId ? { exchange: { sesionId: p.cashDrawerSessionId ?? null } } : {})
 
 export const defaults: Dependencies = {
+  avisar: (since, until) => barrerAvisosDeCaja(since, until),
   now: () => new Date(),
   retryEntry: retry,
   findUnpostedCashPayments: findUnpostedCashPaymentsDb,
@@ -393,6 +397,11 @@ export class CashDrawerReconcilerJob {
           now,
         )
         .catch(error => logger.error('[CASH-DRAWER] reconcile: no se pudo marcar el lote como revisado', { error }))
+
+      // Plan v12 §8: los avisos van después de reponer (lo que se repuso ya no es «sin corte»). Nunca tumban la pasada.
+      await this.d
+        .avisar(since, until)
+        .catch(error => logger.error('[CASH-DRAWER] reconcile: falló el barrido de avisos de caja', { error }))
 
       // Reponer algo ES una anomalía (el posting inline falló): va a la bitácora del venue.
       for (const [venueId, count] of repostedByVenue) {
