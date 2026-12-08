@@ -249,11 +249,13 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
         deletedAt: archived ? new Date() : null,
       },
     })
-    const res = await http.post(`/venues/${n.venueId}/inventory/suppliers`).send({ name: 'Cafe Norte' })
+    // El aviso repite lo que se escribió («cafe norte»), no el nombre guardado («Cafe Norte»).
+    const res = await http.post(`/venues/${n.venueId}/inventory/suppliers`).send({ name: 'cafe norte' })
     expect(res).toMatchObject({
       status: 400,
-      body: { code: 'SUPPLIER_NAME_ALREADY_EXISTS', message: 'Ya existe un proveedor llamado "Cafe Norte".' },
+      body: { code: 'SUPPLIER_NAME_ALREADY_EXISTS', message: 'Ya existe un proveedor llamado "cafe norte".' },
     })
+    expect(JSON.stringify(res.body)).not.toContain('Cafe Norte')
     // El rechazo no lleva datos de la ficha: se leen en la lista de proveedores, con su permiso.
     expect(JSON.stringify(res.body)).not.toContain('compras@example.invalid')
     expect(JSON.stringify(res.body)).not.toContain(original.id)
