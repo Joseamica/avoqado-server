@@ -67,7 +67,9 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
       items: [{ rawMaterialId: n.rawMaterialId, quantityOrdered: 1, unit: 'KILOGRAM', unitPrice }],
     })
 
-  const renglones = (n: Negocio, unitPrice: number) => [{ rawMaterialId: n.rawMaterialId, quantityOrdered: 1, unit: 'KILOGRAM', unitPrice }]
+  const renglones = (n: Negocio, unitPrice: number) => [
+    { rawMaterialId: n.rawMaterialId, quantityOrdered: 1, unit: 'KILOGRAM' as const, unitPrice },
+  ]
 
   const leer = (id: string) => prisma.purchaseOrder.findUniqueOrThrow({ where: { id } })
 
