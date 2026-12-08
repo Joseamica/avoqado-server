@@ -2905,8 +2905,6 @@ export async function finalizePaymentLinkCheckout(args: {
   // R65 b: lo que el cuerpo produce sale en su RETORNO; un intento abortado por 40P01 no deja nada a medias.
   const { postingId, orderIdForReferral, sucursalSinVentas } = await withDeadlockRetry(
     async tx => {
-      // Codex r5 #3: `undefined` = el intento que quedó no declaró dinero ya cobrado; si lo declaró, se avisa tras el commit (sale en el retorno).
-      let sucursalSinVentas: boolean | undefined
       let orderIdForReferral: string | null = null
       let postingId: string | null = null
       // 1. Mark session COMPLETED + record Stripe paymentIntent for reconciliation
@@ -2952,7 +2950,8 @@ export async function finalizePaymentLinkCheckout(args: {
       // El dinero SÍ llega al turno correcto por otra vía: `Payment.shiftId` lo resuelve el camino
       // del cobro. Guardado por `tests/unit/services/dashboard/paymentLink.sinTurno.test.ts`.
       // hz:ddfcd1d0:D5 (B): el procesador ya cobró; la venta se registra aunque la sucursal tenga las ventas apagadas (aviso tras el commit).
-      sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, 'dinero-capturado')
+      // Codex r5 #3: sale en el retorno (lo que el cuerpo produce, R65 b) y se avisa tras el commit.
+      const sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, 'dinero-capturado')
       const order = await tx.order.create({
         data: {
           venueId,
@@ -4862,8 +4861,6 @@ export async function finalizeMercadoPagoCheckout(args: {
   try {
     const { postingId, orderIdForReferral, sucursalSinVentas } = await withDeadlockRetry(
       async tx => {
-        // Codex r5 #3: `undefined` = el intento que quedó no declaró dinero ya cobrado; si lo declaró, se avisa tras el commit (sale en el retorno).
-        let sucursalSinVentas: boolean | undefined
         let orderIdForReferral: string | null = null
         let postingId: string | null = null
         // Reclamo dentro de la tx: la sesión sigue COMPLETED y sin venta. El UPDATE deja la fila bloqueada hasta el commit,
@@ -4873,7 +4870,8 @@ export async function finalizeMercadoPagoCheckout(args: {
           where: { id: session.id, status: 'COMPLETED', paymentId: null },
           data: { updatedAt: new Date() },
         })
-        if (reclamo.count === 0) return { postingId, orderIdForReferral, sucursalSinVentas }
+        // Codex r5 #3: sin venta nueva no se declaró nada: no hay aviso.
+        if (reclamo.count === 0) return { postingId, orderIdForReferral, sucursalSinVentas: undefined }
 
         // 🔴 NO se estampa `shiftId`, y es DELIBERADO — no lo "arregles".
         //
@@ -4884,7 +4882,7 @@ export async function finalizeMercadoPagoCheckout(args: {
         // El dinero SÍ llega al turno correcto por otra vía: `Payment.shiftId` lo resuelve el camino
         // del cobro. Guardado por `tests/unit/services/dashboard/paymentLink.sinTurno.test.ts`.
         // hz:ddfcd1d0:D5 (B): el procesador ya cobró; la venta se registra aunque la sucursal tenga las ventas apagadas (aviso tras el commit).
-        sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, 'dinero-capturado')
+        const sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, 'dinero-capturado')
         const order = await tx.order.create({
           data: {
             venueId,
