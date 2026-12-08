@@ -35,6 +35,7 @@ import {
   esProductoConVentas,
 } from './services/dashboard/product.dashboard.service'
 import { comoErrorDeUsuarioDemo } from './services/demo/candadoDemo'
+import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA, esChoqueDeEspecialista } from './services/reservation/choqueDeEspecialista'
 import mainApiRouter from './routes' // Esto importa el 'router' exportado por defecto de 'src/routes/index.ts'
 import { getCorsConfig, Environment } from './config/corsOptions'
 import { handleDirectoryMcpRequest, handleMcpRequest } from './mcp/server'
@@ -505,6 +506,12 @@ export function globalErrorHandler(err: Error, req: ExpressRequest, res: Express
   // duros de demo quitan antes las órdenes); si una futura llega, responde 409 con su mensaje, nunca un 500 anónimo.
   if (esProductoConVentas(err)) {
     err = new ConflictError(MENSAJE_PRODUCTO_CON_VENTAS, PRODUCTO_CON_VENTAS_NO_SE_BORRA)
+  }
+
+  // hz:fa9494ad:D11: el EXCLUDE de la cita (la misma persona del equipo en dos citas que se cruzan) frenó una escritura que la
+  // revisión de disponibilidad dejó pasar: 409 con su texto, nunca un 500 que el POS trataría como «no sabemos si se guardó».
+  if (esChoqueDeEspecialista(err)) {
+    err = new ConflictError(MENSAJE_CHOQUE_DE_ESPECIALISTA, CHOQUE_DE_ESPECIALISTA)
   }
 
   // hz:f26b3afc:D5: la base rechaza que un usuario demo (contraseña pública) quede en un negocio real, venga del SUPERADMIN,

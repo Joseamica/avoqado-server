@@ -26,6 +26,7 @@ import {
   comoJson,
   esFilaDeValeV7,
   estaRegalado,
+  ambitoDeLosRenglones,
   importesDeLasFilas,
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
@@ -158,6 +159,8 @@ interface DiscountCalculationResult {
   idsBase?: string[] | null
   /** Sólo un % por artículo o categoría: sus productos o categorías (P1 acotado, Codex r2 N1). */
   ambito?: Ambito | null
+  /** D4: con `ambito`, si cada renglón de la cuenta coincidía con él en ESTA lectura (la de los pesos). */
+  ambitoPorRenglon?: Record<string, boolean> | null
   /** R6: el `maxDiscountAmount` de un % (todo tope no nulo, incluido 0 — Codex r1). */
   tope?: number | null
   /** D16 (B2b): `applyBeforeTax` del catálogo — la fila participa en D16 aunque su reducción resulte 0. */
@@ -491,6 +494,7 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
   // Sólo se reconstruye el contexto cuando SÍ hay líneas de promoción: una
   // orden sin promos conserva su subtotal tal cual (que no siempre es la suma
   // de las líneas — órdenes legacy y contextos parciales dependen de eso).
+  const renglonesDeLaCuenta = context.items // D4: el ámbito se anota sobre todos, también las líneas de promoción
   const conPromociones = context.items.some(i => i.orderPromotionId)
   if (conPromociones) {
     const elegibles = context.items.filter(i => !i.orderPromotionId)
@@ -511,21 +515,24 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
   amount = applicableBase.amount
   applicableItems = applicableBase.itemIds
 
+  // P1 acotado (Codex r2 N1): un % por artículo o categoría guarda su ámbito (y el tope del catálogo); con él, un recálculo
+  // lo re-deriva DENTRO de su ámbito y una venta sana cobra igual que hoy. Extras y 2×1 no tienen ámbito: se congelan.
+  const ambito: Ambito | null =
+    discount.type === 'PERCENTAGE' && (discount.scope === 'ITEM' || discount.scope === 'CATEGORY')
+      ? {
+          productos: discount.scope === 'ITEM' ? [...discount.targetItemIds] : [],
+          categorias: discount.scope === 'CATEGORY' ? [...discount.targetCategoryIds] : [],
+        }
+      : null
   // B2 (spec §4.1, D7): a qué renglones aplicó, para que el reparto use la MISMA base que el importe.
   const reparto = {
     alcance: (ALCANCE_DE_CUENTA.has(discount.scope) ? 'CUENTA' : 'DIRIGIDO') as AlcanceDeDescuento,
     pesosPorRenglon: applicableBase.pesos,
     // C1 (Codex r1 #4): con promociones, la base del % fueron los renglones con producto y sin promoción; el reparto usa ESA.
     idsBase: ALCANCE_DE_CUENTA.has(discount.scope) && conPromociones ? context.items.map(i => i.id) : null,
-    // P1 acotado (Codex r2 N1): un % por artículo o categoría guarda su ámbito (y el tope del catálogo); con él, un recálculo
-    // lo re-deriva DENTRO de su ámbito y una venta sana cobra igual que hoy. Extras y 2×1 no tienen ámbito: se congelan.
-    ambito:
-      discount.type === 'PERCENTAGE' && (discount.scope === 'ITEM' || discount.scope === 'CATEGORY')
-        ? {
-            productos: discount.scope === 'ITEM' ? [...discount.targetItemIds] : [],
-            categorias: discount.scope === 'CATEGORY' ? [...discount.targetCategoryIds] : [],
-          }
-        : null,
+    ambito,
+    // D4 (hz:518a5782; Codex r1 #1): qué renglón entraba a su ámbito, con ESTA lectura (la de los pesos); el recálculo lo conserva.
+    ambitoPorRenglon: ambito ? ambitoDeLosRenglones(renglonesDeLaCuenta, ambito) : null,
     // R6 (founder, 2-oct): el tope del catálogo viaja con el % para que un recálculo no lo pase. Todo tope no nulo cuenta,
     // incluido 0: al aplicar ya topaba en 0 (abajo, `!== null`); Codex r1 corrigió el ruling «0 = sin tope».
     tope: discount.type === 'PERCENTAGE' && discount.maxDiscountAmount != null ? discount.maxDiscountAmount : null,
@@ -1171,6 +1178,7 @@ async function applyEvaluatedDiscount(
       ? nuevoRepartoDirigido(pedido, discount.pesosPorRenglon ?? {}, {
           espejo: false,
           ambito: discount.ambito ?? null,
+          ambitoPorRenglon: discount.ambitoPorRenglon ?? null,
           tope: discount.tope ?? null,
         })
       : nuevoRepartoDeCuenta({ conPromociones: false, base: discount.idsBase ?? null, tope: discount.tope ?? null })),
