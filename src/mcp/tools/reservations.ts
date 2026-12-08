@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import crypto from 'crypto'
 import { z } from 'zod'
 import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { StaffRole } from '@prisma/client'
@@ -12,7 +13,9 @@ import { text } from '../respond'
 import {
   createReservation,
   rescheduleAppointmentReservation,
+  rescheduleClassReservation,
   cancelReservation,
+  reservaCambiada,
   confirmReservation,
   completeReservation,
   markNoShow,
@@ -27,7 +30,7 @@ import { getMyClassNow } from '@/services/reservation/coachClass.service'
 import { canVenueChargeOnline } from '@/services/payments/ecommerceCapability'
 import { getClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { getWaitlist, addToWaitlist } from '@/services/dashboard/reservationWaitlist.service'
-import { auditMcpWrite } from '../audit'
+import { auditMcpWrite, mcpProvenance } from '../audit'
 import { planGateMessage, textoDePlanRequerido } from '../planGate'
 import { venuesWithFeatureAccess } from '@/services/access/basePlan.service'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
@@ -40,6 +43,7 @@ import { getStaffSchedule, replaceStaffSchedule } from '@/services/dashboard/sta
 import { getProductStaff, replaceProductStaff } from '@/services/dashboard/productStaff.service'
 import { staffScheduleExceptionSchema, weeklyScheduleSchema } from '@/schemas/dashboard/reservation.schema'
 import AppError from '@/errors/AppError'
+import { huellaDelCambio, horaDeLaHuella } from '@/services/reservation/classBooking.service'
 
 const RESERVATIONS_GATE = ['RESERVATIONS', 'Las reservaciones'] as const
 
@@ -178,6 +182,29 @@ export function parseReservationDateTime(input: string, venueTz: string): Date |
   const hasTz = /(Z|[+-]\d{2}:?\d{2})$/.test(input.trim())
   const d = hasTz ? new Date(input) : fromZonedTime(input, venueTz)
   return Number.isNaN(d.getTime()) ? null : d
+}
+
+/**
+ * Cancelar una reserva que ya estaba cancelada (sin cambio de clase): «listo», nada que confirmar ni devolver otra vez
+ * (hz:ea4f509b:D2). Dice en qué va la devolución del depósito, si hubo.
+ */
+function yaCancelada(confirmationCode: string, r: { depositStatus?: string | null; refundStatus?: string | null }) {
+  const deposito =
+    r.depositStatus === 'REFUNDED' || r.refundStatus === 'SUCCEEDED'
+      ? ' Su depósito ya se devolvió.'
+      : r.refundStatus === 'PENDING'
+        ? ' La devolución de su depósito sigue en proceso; se termina sola.'
+        : r.refundStatus === 'FAILED'
+          ? ' La devolución de su depósito falló: revísala en el panel, en el detalle de la reservación.'
+          : ''
+  return {
+    ok: true,
+    alreadyCancelled: true,
+    confirmationCode,
+    depositStatus: r.depositStatus ?? null,
+    refundStatus: r.refundStatus ?? null,
+    message: `La reservación ${confirmationCode} ya estaba cancelada; no se canceló otra vez.${deposito}`,
+  }
 }
 
 export function registerReservationTools(server: McpServer, scope: McpScope) {
@@ -407,7 +434,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'reschedule_reservation',
-    'Move an APPOINTMENT reservation to a new date/time of the same service. Identify it by confirmationCode (e.g. RES-PK6JHD) within a venue you can access. Re-validates availability (pacing, overlap) and notifies the customer (WhatsApp + email). Class reservations are not supported here — use the dashboard.',
+    'Move an APPOINTMENT reservation to a new date/time of the same service. Identify it by confirmationCode (e.g. RES-PK6JHD) within a venue you can access. Re-validates availability (pacing, overlap) and notifies the customer (WhatsApp + email). Class reservations are not supported here — use change_reservation_class.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
@@ -426,7 +453,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
       }
       if (reservation.classSessionId) {
-        return text({ ok: false, error: 'Esta es una reserva de clase. Cámbiala desde el dashboard (cambio de sesión).' })
+        return text({ ok: false, error: 'Esta es una reserva de clase: cámbiala con change_reservation_class.' })
       }
       // Venue-local aware parse: a naive "…T16:00:00" means 4pm AT THE VENUE, not 4pm UTC.
       const tz = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'
@@ -457,6 +484,138 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
     },
   )
 
+  // hz:ea4f509b:D2: cambiar de clase = cancelar y reservar en un paso (como el botón «Cambiar a otra clase» del panel).
+  server.tool(
+    'change_reservation_class',
+    'Change a CLASS reservation to another class (session) of the SAME service in a venue you can access, identified by confirmationCode. It cancels the old reservation and books a new one in ONE step: same customer and party size, the class credits it used come back in full and are used again on the new one (no late-cancel penalty), a paid deposit moves with it, and the customer gets a change notice (WhatsApp + email: old class → new class) with a NEW confirmation code and link. If the new class has no room, the seats are taken or the credits can no longer be used, NOTHING changes. If that reservation was already changed or cancelled by someone else, or the class moved to another time after the preview, NOTHING changes and you get RESERVATION_CHANGED (with the current reservation) or CLASS_TIME_CHANGED: look it up again. With a seat map, pass spotIds (one per person) or it keeps the old seats when they are free there. TWO STEPS: first call WITHOUT confirmationToken — it WRITES NOTHING and returns what would change plus a confirmationToken valid for 10 minutes; show it to the operator and, only with their yes, call again with the same venueId, confirmationCode, classSessionId and spotIds plus that confirmationToken. Pass reservations (TotalPass/Wellhub) are refused. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS).',
+    {
+      venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
+      confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
+      classSessionId: z.string().min(1).max(64).describe('The class session to change to (same service; see list_class_sessions)'),
+      spotIds: z.array(z.string().min(1).max(64)).max(100).optional().describe('Seats in the new class, one per person (seat-map classes)'),
+      confirmationToken: z
+        .string()
+        .max(2048)
+        .optional()
+        .describe(
+          'Omit on the first call (preview). On the second call, the confirmationToken returned by the preview, with the same other arguments.',
+        ),
+    },
+    async ({ venueId, confirmationCode, classSessionId, spotIds, confirmationToken }) => {
+      const where = guard.venueFilter(venueId)
+      guard.requirePermission('reservations:update', venueId)
+      const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+
+      const reservation = await prisma.reservation.findFirst({
+        where: { ...where, confirmationCode },
+        select: { id: true, venueId: true, classSessionId: true, startsAt: true, spotIds: true },
+      })
+      if (!reservation) return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
+      if (!reservation.classSessionId) {
+        return text({ ok: false, error: 'Esta es una cita, no una clase: cámbiala de horario con reschedule_reservation.' })
+      }
+      const nueva = await prisma.classSession.findFirst({
+        where: { id: classSessionId, venueId: reservation.venueId },
+        select: { startsAt: true, product: { select: { name: true } } },
+      })
+      if (!nueva) return text({ ok: false, error: 'No encontré esa clase en ese venue.' })
+      // La hora va en el token (Codex r3 #7): si alguien mueve esa clase entre la vista previa y el sí, el sí ya no vale.
+      const binding = { venueId, confirmationCode, classSessionId, spotIds: spotIds ?? null, startsAt: nueva.startsAt.toISOString() }
+
+      let guardando = false
+      try {
+        if (!confirmationToken?.trim()) {
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            preview: {
+              from: reservation.startsAt,
+              to: nueva.startsAt,
+              className: nueva.product?.name ?? null,
+              spotIds: spotIds ?? reservation.spotIds,
+            },
+            message:
+              `Vas a cambiar la reserva ${confirmationCode} a la clase del ${nueva.startsAt.toISOString()}: se cancela la de ahora y se ` +
+              'reserva la nueva en un solo paso, con las mismas personas; sus clases del paquete y su depósito pasan a la nueva sin multa, ' +
+              'y la clienta recibe el aviso del cambio con un código nuevo. Si no cabe, no cambia nada. ' +
+              `Confirma con el operador y, sólo con su sí, vuelve a llamar con los mismos datos más este confirmationToken (vale ${CONFIRMATION_TTL / 60} minutos).`,
+            confirmationToken: issueConfirmation(scope, 'change_reservation_class', binding),
+            expiresInSeconds: CONFIRMATION_TTL,
+          })
+        }
+        // hz:ea4f509b:D2 (dirección B): la confirmación es la llave del cambio; repetir el sí con la misma es «listo».
+        const llaveDelCambio = crypto.createHash('sha256').update(confirmationToken).digest('hex')
+        // Codex r8 B#10 y r9 #6 (como Stripe): si ese sí ya se guardó (la respuesta se perdió), se repite aunque la clase haya cambiado
+        // de hora o la confirmación ya haya vencido, pero sólo si se pide LO MISMO: la huella guardada con su llave (reserva, clase y
+        // lugares) se compara aquí antes de contestar, y la hora es la que se vio entonces. Otro lugar u otra clase con el mismo sí →
+        // CHANGE_KEY_REUSED. Un sí nuevo se valida con su confirmación.
+        const yaGuardado = await prisma.reservation.findFirst({
+          where: { venueId: reservation.venueId, changeRequestKey: llaveDelCambio },
+          select: { id: true, changeRequestFingerprint: true },
+        })
+        const horaVista = yaGuardado ? horaDeLaHuella(yaGuardado.changeRequestFingerprint) : nueva.startsAt
+        if (
+          yaGuardado &&
+          yaGuardado.changeRequestFingerprint !==
+            huellaDelCambio({ reservationId: reservation.id, classSessionId, startsAt: horaVista, spotIds: spotIds ?? [] })
+        ) {
+          return text({
+            ok: false,
+            code: 'CHANGE_KEY_REUSED',
+            error: 'Esa confirmación ya se usó con otra clase o con otros lugares. Pide una vista previa nueva llamando sin confirmationToken.',
+          })
+        }
+        if (!yaGuardado && !validConfirmation(confirmationToken, scope, 'change_reservation_class', binding)) {
+          return text({
+            ok: false,
+            code: 'CLASS_CHANGE_CONFIRMATION_INVALID',
+            error: `La confirmación venció (dura ${CONFIRMATION_TTL / 60} minutos) o no corresponde a estos datos. Pide una vista previa nueva llamando sin confirmationToken.`,
+          })
+        }
+        // El servicio deja UNA entrada de bitácora con quién lo hizo, y aquí se le suma que vino del MCP (Codex r3 #8): repetir el sí
+        // tras perder la respuesta no escribe otra.
+        guardando = true
+        const hecha = await rescheduleClassReservation({
+          venueId: reservation.venueId,
+          reservationId: reservation.id,
+          newClassSessionId: classSessionId,
+          newSpotIds: spotIds,
+          rescheduledBy: scope.staffId,
+          audiencia: 'PERSONAL',
+          procedencia: await mcpProvenance(scope),
+          // Codex r4 #5: la hora que vio el operador; si alguien mueve la clase antes del candado, no la cambia a otra hora.
+          startsAtEsperado: horaVista ?? undefined,
+          llaveDelCambio,
+        })
+        return text({
+          ok: true,
+          previousConfirmationCode: confirmationCode,
+          reservation: {
+            confirmationCode: hecha.confirmationCode,
+            classSessionId: hecha.classSessionId,
+            startsAt: hecha.startsAt,
+            endsAt: hecha.endsAt,
+            status: hecha.status,
+            partySize: hecha.partySize,
+            spotIds: hecha.spotIds,
+          },
+        })
+      } catch (err) {
+        // hz:ea4f509b:D2 (Codex r17 y r18): un error inesperado AL GUARDAR (Prisma venció el plazo en el COMMIT, se cayó la conexión) no
+        // dice si quedó, y su texto interno puede afirmar que no. Antes de guardar, el error de siempre.
+        if (guardando && !(err instanceof AppError && err.isOperational)) {
+          return text({
+            ok: false,
+            code: 'OUTCOME_UNKNOWN',
+            error: 'No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.',
+          })
+        }
+        return text(reservationToolError(err))
+      }
+    },
+  )
+
   server.tool(
     'cancel_reservation',
     'Cancel a reservation in a venue you can access. Identify it by confirmationCode (e.g. RES-PK6JHD); optionally pass a reason. This WRITES — it cancels the booking (the service handles status transition + notifications); requires reservations:cancel.',
@@ -473,14 +632,17 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const reservation = await prisma.reservation.findFirst({
         where: { ...where, confirmationCode },
-        select: { id: true, venueId: true, status: true },
+        select: { id: true, venueId: true, status: true, changedToReservationId: true, depositStatus: true, refundStatus: true },
       })
       if (!reservation) {
         return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
       }
-      if (reservation.status === 'CANCELLED') {
-        return text({ ok: false, error: 'Esa reservación ya está cancelada.' })
+      // hz:ea4f509b:D2 (Codex r4 #1): el código es de la reserva de antes de un cambio de clase: se dice cuál es la de hoy.
+      if (reservation.changedToReservationId) {
+        return text(reservationToolError(await reservaCambiada(reservation.venueId, reservation.id)))
       }
+      // hz:ea4f509b:D2 (Codex r5 #4, founder 7-dic «como D1»): repetir la cancelación tras perder la respuesta es «listo».
+      if (reservation.status === 'CANCELLED') return text(yaCancelada(confirmationCode, reservation))
       // Confirm-gate (M3): cancelling notifies the customer immediately and can release/forfeit their
       // deposit — hard to reverse once the notification goes out. Preview first.
       if (!confirm) {
@@ -493,6 +655,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       }
       try {
         const updated = await cancelReservation(reservation.venueId, reservation.id, 'SYSTEM', reason)
+        if (updated.yaEstabaCancelada) return text(yaCancelada(confirmationCode, updated))
         await auditMcpWrite(scope, {
           action: 'RESERVATION_CANCELLED',
           entity: 'Reservation',
@@ -502,7 +665,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         })
         return text({ ok: true, reservation: updated })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        return text(reservationToolError(err))
       }
     },
   )

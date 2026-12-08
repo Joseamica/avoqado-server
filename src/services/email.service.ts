@@ -581,6 +581,8 @@ interface ReservationRescheduledEmailData {
   newDateTime: string
   confirmationCode: string
   customMessage?: string
+  /** Liga para ver o cambiar la reserva (un cambio de clase crea otra reserva con otra liga: hz:ea4f509b:D2). */
+  manageUrl?: string
 }
 
 class EmailService {
@@ -4394,6 +4396,16 @@ Aviso de privacidad: https://avoqado.io/privacy`
       </tr>
     </table>
 
+    ${
+      data.manageUrl
+        ? `<div style="margin: 0 0 32px 0;">
+      <a href="${data.manageUrl}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
+        Ver mi reservación
+      </a>
+    </div>`
+        : ''
+    }
+
     <p style="font-size: 14px; color: #666; margin: 0 0 24px 0;">
       Si tienes preguntas, contacta directamente con ${data.venueName}.
     </p>
@@ -4429,7 +4441,7 @@ Tu reservacion en ${data.venueName} (${data.confirmationCode}) se cambio a un nu
 
 ${data.serviceName ? `Servicio: ${data.serviceName}\n` : ''}${data.customMessage ? `Nota de ${data.venueName}:\n${data.customMessage}\n\n` : ''}Original: ${data.oldDateTime}
 Nuevo horario: ${data.newDateTime}
-
+${data.manageUrl ? `\nVer mi reservación: ${data.manageUrl}\n` : ''}
 Si tienes preguntas, contacta directamente con ${data.venueName}.
 
 Saludos,

@@ -17,6 +17,7 @@ import prisma from '../utils/prismaClient'
 import { ForbiddenError, UnauthorizedError } from '../errors/AppError'
 import { esSuperadminDeLaSesion } from '../services/access/rolVigente'
 import { logAction } from '../services/dashboard/activity-log.service'
+import { redactUrlSecrets } from './requestLogger'
 
 interface AuthContextShape {
   userId?: string
@@ -74,7 +75,7 @@ function auditarRechazo(req: Request, error: unknown, pedido: { organizationId?:
       action: 'PERMISSION_DENIED',
       entity: 'onboarding',
       entityId: pedido.organizationId ?? pedido.venueId,
-      data: { reason: error.code ?? 'ORG_OWNER_REQUIRED', ...pedido, method: req.method, path: req.originalUrl },
+      data: { reason: error.code ?? 'ORG_OWNER_REQUIRED', ...pedido, method: req.method, path: redactUrlSecrets(req.originalUrl) },
       ipAddress: req.ip,
       userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
     })

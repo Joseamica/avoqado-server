@@ -1,5 +1,13 @@
 import type { Prisma } from '@prisma/client'
-import { BASIC_PLAN_KEY, lockProducts, productKeyOf, productKeySql, promotionWindow } from '@/services/launchCampaigns/hybridProduct'
+import {
+  BASIC_PLAN_KEY,
+  identidadDeLaListaDelPlan,
+  llaveDeLaListaDelPlan,
+  lockProducts,
+  productKeyOf,
+  productKeySql,
+  promotionWindow,
+} from '@/services/launchCampaigns/hybridProduct'
 import { hybridOfferDefinition, type HybridOfferDefinition } from '@/services/launchCampaigns/hybridOffer.schema'
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 
@@ -77,5 +85,62 @@ describe('promotionWindow', () => {
     const endsAt = new Date('2026-10-31T00:00:00Z')
     expect(promotionWindow({ purpose: 'PROMOTION', endsAt, capacity: 5 })).toEqual({ endsAt, capacity: 5 })
     expect(promotionWindow({ purpose: 'LIST', endsAt: null, capacity: null })).toBeNull()
+  })
+})
+
+// Planes libres (A5): dos listas por plan (mensual y anual), y cada una con su llave, su código y su dirección.
+describe('Planes libres A5 · llave e identidad de la lista de un plan', () => {
+  const anual = { ...terms, interval: 'YEARLY' } as const
+
+  it('la llave es PLAN:<id> o PLAN:<id>:YEARLY; la mensual de Pro por su id es la misma lista de hoy', () => {
+    expect(productKeyOf({ schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: 3, terms })).toBe('PLAN:BASICO_2')
+    expect(productKeyOf({ schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: 3, terms: anual })).toBe('PLAN:BASICO_2:YEARLY')
+    expect(productKeyOf({ schemaVersion: 1, kind: 'PLAN', planId: 'PRO', usuarios: null, terms })).toBe('PLAN:PRO')
+    expect(productKeyOf({ schemaVersion: 1, kind: 'PLAN', planId: 'PREMIUM', usuarios: null, terms: anual })).toBe('PLAN:PREMIUM:YEARLY')
+    for (const [planId, interval] of [
+      ['BASICO_2', 'MONTHLY'],
+      ['BASICO_2', 'YEARLY'],
+      ['PRO', 'YEARLY'],
+    ] as const)
+      expect(llaveDeLaListaDelPlan(planId, interval)).toBe(
+        productKeyOf({ schemaVersion: 1, kind: 'PLAN', planId, terms: { ...terms, interval } }),
+      )
+  })
+
+  it('su gemelo en SQL lee el id del plan y el intervalo (la paridad en Postgres la prueba la integración de A6)', () => {
+    const text = productKeySql('p').sql
+    expect(text).toContain("'planId'")
+    expect(text).toContain('COALESCE')
+    expect(text).toContain("'YEARLY'")
+    expect(text).toContain(':YEARLY')
+  })
+
+  it('las listas mensual y anual de BASICO_2, PRO y PREMIUM nacen con code y slug distintos (6 filas, Postgres en la integración de A6)', () => {
+    const seis = (['BASICO_2', 'PRO', 'PREMIUM'] as const).flatMap(id =>
+      (['MONTHLY', 'YEARLY'] as const).map(i => identidadDeLaListaDelPlan(id, i)),
+    )
+    expect(new Set(seis.map(l => l.key)).size).toBe(6)
+    expect(new Set(seis.map(l => l.code)).size).toBe(6)
+    expect(new Set(seis.map(l => l.slug)).size).toBe(6)
+    // La mensual de Pro y de Premium es la lista de hoy: el mismo código y la misma dirección.
+    expect(identidadDeLaListaDelPlan('PRO', 'MONTHLY')).toEqual({ key: 'PLAN:PRO', code: 'L_PLAN_PRO', slug: 'lista-plan-pro' })
+    expect(identidadDeLaListaDelPlan('PREMIUM', 'MONTHLY')).toEqual({
+      key: 'PLAN:PREMIUM',
+      code: 'L_PLAN_PREMIUM',
+      slug: 'lista-plan-premium',
+    })
+  })
+
+  it('🔴 la anual de un plan nunca choca con la mensual de otro cuyo id termina igual (PRO anual contra PRO_A mensual)', () => {
+    const ids = ['PRO', 'PRO_A', 'PRO_ANUAL', 'ANUAL_PLAN_PRO', 'A'.repeat(24), `${'A'.repeat(22)}_A`]
+    const todas = ids.flatMap(id => (['MONTHLY', 'YEARLY'] as const).map(i => identidadDeLaListaDelPlan(id, i)))
+    expect(new Set(todas.map(l => l.code)).size).toBe(todas.length)
+    expect(new Set(todas.map(l => l.slug)).size).toBe(todas.length)
+    // Caben en las reglas de una campaña: código de 3 a 32, dirección en minúsculas con guiones.
+    for (const l of todas) {
+      expect(l.code).toMatch(/^[A-Z0-9][A-Z0-9_-]{2,31}$/)
+      expect(l.slug).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+      expect(l.slug.length).toBeLessThanOrEqual(60)
+    }
   })
 })

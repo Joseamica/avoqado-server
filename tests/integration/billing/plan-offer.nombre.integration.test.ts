@@ -127,7 +127,7 @@ import prisma from '@/utils/prismaClient'
 import { planOfferRenameJob } from '@/jobs/plan-offer-rename.job'
 import { escribirNombreDelPlan } from '@/services/billing/nombreDelPlanEnStripe'
 import { publicarVersion } from '@/services/billing/planOfferPublisher'
-import { entradaDesdeDefinicion, ofertaDeRespaldo, ofertaVigente, type PlanOfferDefinition } from '@/services/billing/planOffer'
+import { entradaDesdeDefinicion, ofertaDeRespaldo, ofertaVigente, soloV1, type PlanOfferDefinition } from '@/services/billing/planOffer'
 import { __resetInterruptorPlanesParaPruebas } from '@/services/billing/interruptorPlanesEditables'
 import { syncFeaturesToStripe } from '@/services/stripe.service'
 
@@ -242,7 +242,7 @@ async function sembrarProPlus() {
 /** Publicar (por el publicador real) la vigente con otro nombre de Pro. */
 async function publicarConNombre(displayName: string) {
   const vigente = await ofertaVigente()
-  const entrada = entradaDesdeDefinicion(vigente.definition)
+  const entrada = entradaDesdeDefinicion(soloV1(vigente.definition))
   entrada.PRO.displayName = displayName
   const { revision } = await prisma.planOfferPointer.findUniqueOrThrow({ where: { id: 'vigente' } })
   return publicarVersion(entrada, revision, staffId)
@@ -525,7 +525,7 @@ describe('el nombre de un plan en Stripe: un solo escritor y la puerta del check
       expect(pausa.cuerpo).toEqual({ name: PRO_PLUS })
 
       await expect(publicarConNombre('Pro Max')).resolves.toMatchObject({ number: 3 })
-      expect((await ofertaVigente()).definition.PRO.stripeProductName).toBe(PRO_MAX)
+      expect(soloV1((await ofertaVigente()).definition).PRO.stripeProductName).toBe(PRO_MAX)
       // El intento inmediato del publicador espera su turno en el candado del nombre.
       await hastaQueEsperen(1)
 

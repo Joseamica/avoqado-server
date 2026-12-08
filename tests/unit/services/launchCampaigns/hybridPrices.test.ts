@@ -62,3 +62,67 @@ describe('immutable publication prices at the Stripe boundary', () => {
     expect(prismaMock.hybridOfferPublication.update).not.toHaveBeenCalled()
   })
 })
+
+// Planes libres (A5): la publicación anual de un plan se cobra por año en Stripe; la certificación exige su intervalo.
+describe('Planes libres A5 · precio anual de una publicación de plan', () => {
+  const anual = {
+    ...pub,
+    id: 'pub_anual',
+    definitionHash: 'hash_anual',
+    definition: {
+      schemaVersion: 1,
+      kind: 'PLAN',
+      planId: 'BASICO_2',
+      usuarios: 3,
+      terms: {
+        currency: 'MXN',
+        interval: 'YEARLY',
+        price: 4990,
+        taxIncluded: true,
+        promotionCycles: null,
+        renewal: { kind: 'SAME_PRICE' },
+      },
+    },
+  }
+  const precioAnual = (id: string, interval: 'month' | 'year') => ({
+    ...price(id, 499000),
+    recurring: { interval, interval_count: 1 },
+    metadata: { publicationId: anual.id, definitionHash: anual.definitionHash },
+  })
+  beforeEach(() => {
+    prismaMock.hybridOfferPublication.findUniqueOrThrow.mockResolvedValue(anual as never)
+    // Stripe devuelve el intervalo que se le pidió: un precio creado por mes no pasaría la certificación.
+    create.mockReset().mockImplementation(async (params: any) => precioAnual(params.lookup_key, params.recurring.interval))
+  })
+
+  it('el precio anual se crea con recurring year y se recupera por su lookup_key pasando la certificación', async () => {
+    await ensureHybridPublicationPrices(anual.id)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create.mock.calls[0][0]).toMatchObject({
+      lookup_key: 'hybrid_pub_anual_initial',
+      unit_amount: 499000,
+      recurring: { interval: 'year' },
+    })
+
+    // Respuesta perdida: el reintento lo encuentra por su llave y no crea otro.
+    create.mockClear()
+    list.mockResolvedValueOnce({ data: [precioAnual('price_anual', 'year')], has_more: false })
+    await ensureHybridPublicationPrices(anual.id)
+    expect(create).not.toHaveBeenCalled()
+    expect(prismaMock.hybridOfferPublication.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ stripePriceId: 'price_anual' }) }),
+    )
+  })
+
+  it('un precio mensual bajo la llave de una publicación anual no pasa la certificación (ni al revés)', async () => {
+    list.mockResolvedValueOnce({ data: [precioAnual('price_mal', 'month')], has_more: false })
+    await expect(ensureHybridPublicationPrices(anual.id)).rejects.toMatchObject({ code: 'HYBRID_PRICE_MISMATCH' })
+    prismaMock.hybridOfferPublication.findUniqueOrThrow.mockResolvedValue(pub as never)
+    list.mockResolvedValueOnce({
+      data: [{ ...price('price_mal', 37950), recurring: { interval: 'year', interval_count: 1 } }],
+      has_more: false,
+    })
+    await expect(ensureHybridPublicationPrices(pub.id)).rejects.toMatchObject({ code: 'HYBRID_PRICE_MISMATCH' })
+    expect(prismaMock.hybridOfferPublication.update).not.toHaveBeenCalled()
+  })
+})

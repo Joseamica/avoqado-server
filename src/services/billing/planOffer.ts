@@ -29,6 +29,18 @@ import { CODIGOS_EDITABLES, REPARTO_V1, type PlanTier, type RepartoDePlanes } fr
 import { HYBRID_DEPENDENCIES } from '../launchCampaigns/hybridDependencies'
 import { FEATURE_CATALOG } from '../../config/featureCatalog'
 import { FUNCIONES_EDITABLES_LISTAS } from './funcionesListas'
+import { PLANES_LIBRES_LISTOS } from './planesLibresListos'
+import {
+  aV2,
+  brutoDeNeto,
+  planDeLaOferta,
+  planDePagoDe,
+  planOfferDefinitionV2,
+  type CualquierDefinicion,
+  type PlanDeLaVersion,
+} from './planOfferV2'
+
+export { brutoDeNeto }
 
 export type PlanPagado = 'PRO' | 'PREMIUM'
 export type Periodicidad = 'monthly' | 'annual'
@@ -63,13 +75,8 @@ export const BRUTO_MINIMO_CENTS = 1000
 /** Máximo del híbrido para un precio: $100,000.00 con IVA. */
 export const BRUTO_MAXIMO_CENTS = 10_000_000
 
-/**
- * El precio con IVA (16 %) de un neto, en centavos. 🔴 Numerador entero: `netCents * 116` es exacto en un `number`;
- * `netCents * 1.16` no lo es (99999 × 1.16 = 115998.83999…).
- */
-export function brutoDeNeto(netCents: number): number {
-  return Math.round((netCents * 116) / 100)
-}
+// `brutoDeNeto` (el precio con IVA de un neto) vive en `planOfferV2.ts` y se reexporta arriba: ese módulo lo usa en su esquema y no
+// puede cargar éste (ciclo).
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Las formas
@@ -117,17 +124,18 @@ export interface PlanOfferInput {
   PREMIUM: EntradaDelPlan & { features?: string[] }
 }
 
-const CAMPO_DESCONOCIDO = 'Trae un campo que no se conoce.'
+export const CAMPO_DESCONOCIDO = 'Trae un campo que no se conoce.'
 const mayuscula = (campo: string) => `${campo[0].toUpperCase()}${campo.slice(1)}`
-const texto = (campo: string) => z.string({ required_error: `Falta ${campo}.`, invalid_type_error: `${mayuscula(campo)} debe ser texto.` })
-const siNo = (campo: string) =>
+export const texto = (campo: string) =>
+  z.string({ required_error: `Falta ${campo}.`, invalid_type_error: `${mayuscula(campo)} debe ser texto.` })
+export const siNo = (campo: string) =>
   z.boolean({ required_error: `Falta ${campo}.`, invalid_type_error: `${mayuscula(campo)} debe ser sí o no.` })
-const centavos = (campo: string) =>
+export const centavos = (campo: string) =>
   z
     .number({ required_error: `Falta ${campo}.`, invalid_type_error: `${mayuscula(campo)} debe ser un número.` })
     .int(`${mayuscula(campo)} debe ser un número entero de centavos.`)
     .positive(`${mayuscula(campo)} debe ser mayor que cero.`)
-const dias = () =>
+export const dias = () =>
   z
     .number({ required_error: 'Faltan los días de prueba.', invalid_type_error: 'Los días de prueba deben ser un número.' })
     .int('Los días de prueba deben ser un número entero.')
@@ -254,24 +262,9 @@ export function problemasDeLaOferta(
   for (const plan of ['FREE', 'PRO', 'PREMIUM'] as const) {
     const path = `${plan}.displayName`
     const nombre = entrada[plan].displayName.trim()
-    const largo = [...nombre].length
-    if (largo < 2 || largo > 24) {
-      problemas.push({ path, message: 'El nombre debe tener de 2 a 24 caracteres.' })
-      continue
-    }
-    if (!NOMBRE_VALIDO.test(nombre)) {
-      problemas.push({
-        path,
-        message: 'El nombre sólo lleva letras, números, espacios y los signos . + - , y empieza con una letra o un número.',
-      })
-      continue
-    }
-    // B4: ni HTML en un correo (`< > & "`), ni un nombre que el asistente de WhatsApp no podría decir (mismo camino que el bot)
-    if (/[<>&"]/.test(nombre) || !nombreQueElBotPuedeDecir(nombre)) {
-      problemas.push({
-        path,
-        message: 'Este nombre no lo puede decir el asistente de WhatsApp: quita precios, monedas, «IVA», números largos, ligas o correos.',
-      })
+    const problema = problemaDelNombre(nombre)
+    if (problema) {
+      problemas.push({ path, message: problema })
       continue
     }
     const clave = nombre.toLocaleLowerCase('es-MX')
@@ -280,28 +273,45 @@ export function problemasDeLaOferta(
   }
 
   for (const plan of PLANES_PAGADOS) {
-    const { requiresCard, trialDays } = entrada[plan]
-    const diasValidos = requiresCard ? trialDays === 0 || (trialDays >= 10 && trialDays <= 90) : trialDays >= 1 && trialDays <= 90
-    if (!Number.isInteger(trialDays) || !diasValidos) {
-      problemas.push({
-        path: `${plan}.trialDays`,
-        message: requiresCard
-          ? 'Con tarjeta, la prueba es de 0 días (paga hoy) o de 10 a 90 días.'
-          : 'Sin tarjeta, la prueba es de 1 a 90 días.',
-      })
-    }
+    const prueba = problemaDeLaPrueba(entrada[plan].requiresCard, entrada[plan].trialDays)
+    if (prueba) problemas.push({ path: `${plan}.trialDays`, message: prueba })
     for (const periodicidad of PERIODICIDADES) {
       const campo = CAMPO_DEL_NETO[periodicidad]
-      const neto = entrada[plan][campo]
-      const bruto = brutoDeNeto(neto)
-      if (!Number.isInteger(neto) || neto <= 0 || bruto < BRUTO_MINIMO_CENTS || bruto > BRUTO_MAXIMO_CENTS) {
-        problemas.push({ path: `${plan}.${campo}`, message: 'Con IVA, el precio debe quedar entre $10.00 y $100,000.00.' })
-      }
+      const precio = problemaDelPrecio(entrada[plan][campo])
+      if (precio) problemas.push({ path: `${plan}.${campo}`, message: precio })
     }
   }
 
   problemas.push(...problemasDeLasFunciones(entrada, vigente))
   return problemas
+}
+
+/** Lo que está mal en un nombre visible de plan (recortado), o `null`. Las reglas de `problemasDeLaOferta`, para la v1 y la v2. */
+export function problemaDelNombre(displayName: string): string | null {
+  const nombre = displayName.trim()
+  const largo = [...nombre].length
+  if (largo < 2 || largo > 24) return 'El nombre debe tener de 2 a 24 caracteres.'
+  if (!NOMBRE_VALIDO.test(nombre))
+    return 'El nombre sólo lleva letras, números, espacios y los signos . + - , y empieza con una letra o un número.'
+  // B4: ni HTML en un correo (`< > & "`), ni un nombre que el asistente de WhatsApp no podría decir (mismo camino que el bot)
+  if (/[<>&"]/.test(nombre) || !nombreQueElBotPuedeDecir(nombre))
+    return 'Este nombre no lo puede decir el asistente de WhatsApp: quita precios, monedas, «IVA», números largos, ligas o correos.'
+  return null
+}
+
+/** Con tarjeta, 0 días (paga hoy) o de 10 a 90; sin tarjeta, de 1 a 90. `null` si vale. */
+export function problemaDeLaPrueba(requiresCard: boolean, trialDays: number): string | null {
+  const diasValidos = requiresCard ? trialDays === 0 || (trialDays >= 10 && trialDays <= 90) : trialDays >= 1 && trialDays <= 90
+  if (Number.isInteger(trialDays) && diasValidos) return null
+  return requiresCard ? 'Con tarjeta, la prueba es de 0 días (paga hoy) o de 10 a 90 días.' : 'Sin tarjeta, la prueba es de 1 a 90 días.'
+}
+
+/** Un neto (sin IVA, centavos) cuyo precio con IVA queda entre $10.00 y $100,000.00. `null` si vale. */
+export function problemaDelPrecio(netCents: number): string | null {
+  const bruto = brutoDeNeto(netCents)
+  return !Number.isInteger(netCents) || netCents <= 0 || bruto < BRUTO_MINIMO_CENTS || bruto > BRUTO_MAXIMO_CENTS
+    ? 'Con IVA, el precio debe quedar entre $10.00 y $100,000.00.'
+    : null
 }
 
 const TIERS: readonly PlanTier[] = ['FREE', 'PRO', 'PREMIUM']
@@ -321,14 +331,15 @@ function listasDeLaEntrada(entrada: PlanOfferInput, vigente: PlanOfferDefinition
  * Las funciones que una versión trae en sus listas y que ya se retiraron de la venta (dejaron de ser editables), cada una en el
  * plan más bajo que la trae, como UN aviso en el campo de ese plan. `vigente`: lo que ve quien publica; `pendiente`: al reintentar.
  */
-export function problemaDeRetiradas(def: PlanOfferDefinition, cual: 'vigente' | 'pendiente'): { path: string; message: string } | null {
-  const reparto = repartoDeDefinicion(def)
-  const planDe = new Map<string, PlanTier>()
-  for (const tier of TIERS)
-    for (const code of reparto[tier]) if (!CODIGOS_EDITABLES.includes(code) && !planDe.has(code)) planDe.set(code, tier)
-  if (planDe.size === 0) return null
-  const partes = [...planDe].map(
-    ([code, tier]) => `«${FEATURE_CATALOG.find(e => e.featureCode === code)?.name ?? code}» en ${def[tier].displayName}`,
+export function problemaDeRetiradas(def: CualquierDefinicion, cual: 'vigente' | 'pendiente'): { path: string; message: string } | null {
+  // Por rango: con una v1, Gratis, Pro y Premium (los rangos 0, 1 y 2 de `aV2`), como siempre.
+  const planes = [...aV2(def).planes].sort((a, b) => a.rango - b.rango)
+  const dondeEsta = new Map<string, PlanDeLaVersion>()
+  for (const plan of planes)
+    for (const code of plan.features) if (!CODIGOS_EDITABLES.includes(code) && !dondeEsta.has(code)) dondeEsta.set(code, plan)
+  if (dondeEsta.size === 0) return null
+  const partes = [...dondeEsta].map(
+    ([code, plan]) => `«${FEATURE_CATALOG.find(e => e.featureCode === code)?.name ?? code}» en ${plan.displayName}`,
   )
   const trae = partes.length === 1 ? partes[0] : `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}`
   const una = partes.length === 1
@@ -339,7 +350,30 @@ export function problemaDeRetiradas(def: PlanOfferDefinition, cual: 'vigente' | 
         'saque de los planes; mientras tanto no se puede publicar ningún cambio, ni siquiera de precio.'
       : `No se puede terminar de publicar: esta versión trae ${trae}, y ${retirada}. Descártala; si la versión actual también ` +
         `${una ? 'la' : 'las'} trae, pídele a ingeniería que ${una ? 'la' : 'las'} saque de los planes.`
-  return { path: `${[...planDe.values()][0]}.features`, message }
+  // La v2 nombra cada plan por su id dentro de `planes` (la misma ruta que `problemasDeLaOfertaV2`).
+  return { path: `${def.schemaVersion === 2 ? 'planes.' : ''}${[...dondeEsta.values()][0].id}.features`, message }
+}
+
+/** Lo que está mal en la lista de funciones de UN plan: funciones que no se venden en un plan, repetidas y dependencias. */
+export function problemasDeLaLista(lista: readonly string[]): string[] {
+  const mensajes: string[] = []
+  for (const code of new Set(lista.filter(c => !CODIGOS_EDITABLES.includes(c)))) {
+    // Con su nombre y qué hacer: «Revisar y reintentar» del SUPERADMIN llega aquí con una pendiente que la trae (Codex r4).
+    const nombre = FEATURE_CATALOG.find(e => e.featureCode === code)?.name
+    mensajes.push(
+      nombre
+        ? `«${nombre}» no se puede poner en un plan: quítala o, si esta versión quedó a medias, descártala.`
+        : `Esta función no se puede poner en un plan: ${code}.`,
+    )
+  }
+  for (const code of new Set(lista.filter((c, i) => lista.indexOf(c) !== i))) mensajes.push(`${code} está dos veces.`)
+  for (const code of lista) {
+    if (!CODIGOS_EDITABLES.includes(code)) continue
+    for (const dep of Object.prototype.hasOwnProperty.call(HYBRID_DEPENDENCIES, code) ? HYBRID_DEPENDENCIES[code] : []) {
+      if (!lista.includes(dep)) mensajes.push(`${code} necesita ${dep} en el mismo plan.`)
+    }
+  }
+  return mensajes
 }
 
 function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefinition): { path: string; message: string }[] {
@@ -347,27 +381,7 @@ function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefi
   const listas = listasDeLaEntrada(entrada, vigente)
   const base = repartoDeDefinicion(vigente)
   for (const tier of TIERS) {
-    const path = `${tier}.features`
-    const lista = listas[tier]
-    for (const code of new Set(lista.filter(c => !CODIGOS_EDITABLES.includes(c)))) {
-      // Con su nombre y qué hacer: «Revisar y reintentar» del SUPERADMIN llega aquí con una pendiente que la trae (Codex r4).
-      const nombre = FEATURE_CATALOG.find(e => e.featureCode === code)?.name
-      problemas.push({
-        path,
-        message: nombre
-          ? `«${nombre}» no se puede poner en un plan: quítala o, si esta versión quedó a medias, descártala.`
-          : `Esta función no se puede poner en un plan: ${code}.`,
-      })
-    }
-    for (const code of new Set(lista.filter((c, i) => lista.indexOf(c) !== i))) {
-      problemas.push({ path, message: `${code} está dos veces.` })
-    }
-    for (const code of lista) {
-      if (!CODIGOS_EDITABLES.includes(code)) continue
-      for (const dep of Object.prototype.hasOwnProperty.call(HYBRID_DEPENDENCIES, code) ? HYBRID_DEPENDENCIES[code] : []) {
-        if (!lista.includes(dep)) problemas.push({ path, message: `${code} necesita ${dep} en el mismo plan.` })
-      }
-    }
+    for (const message of problemasDeLaLista(listas[tier])) problemas.push({ path: `${tier}.features`, message })
   }
   const faltantes = (menor: readonly string[], mayor: readonly string[]) => [...new Set(menor.filter(c => !mayor.includes(c)))].sort()
   const gratis = faltantes(listas.FREE, listas.PRO)
@@ -381,8 +395,12 @@ function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefi
   return problemas
 }
 
-/** La lista guardada de cada plan, o la de la v1 si la versión no la trae. */
-export function repartoDeDefinicion(def: PlanOfferDefinition): RepartoDePlanes {
+/** La lista guardada de cada plan, o la de la v1 si la versión no la trae. Con una v2, la de sus planes FREE, PRO y PREMIUM. */
+export function repartoDeDefinicion(def: CualquierDefinicion): RepartoDePlanes {
+  if (def.schemaVersion === 2) {
+    const de = (id: PlanTier) => planDeLaOferta(def, id).features
+    return { FREE: de('FREE'), PRO: de('PRO'), PREMIUM: de('PREMIUM') }
+  }
   return {
     FREE: def.FREE.features ?? REPARTO_V1.FREE,
     PRO: def.PRO.features ?? REPARTO_V1.PRO,
@@ -422,7 +440,8 @@ export interface OfertaVigente {
   number: number
   /** `null` = el respaldo (no hay versión). */
   versionId: string | null
-  definition: PlanOfferDefinition
+  /** La guardada, v1 o v2. Para leer un plan, `planDeLaOferta`/`planDePagoDe` (o `aV2`): nunca `definition.PRO`. */
+  definition: CualquierDefinicion
   respaldo: boolean
 }
 
@@ -435,14 +454,40 @@ export function ofertaRota(versionId: string, motivo: string): AppError {
   return new AppError(MENSAJE_OFERTA_ROTA, 503, true, 'PLAN_NOT_CONFIGURED', { versionId })
 }
 
-function leerDefinicion(versionId: string, definition: unknown): PlanOfferDefinition {
-  const r = planOfferDefinition.safeParse(definition)
-  if (!r.success) throw ofertaRota(versionId, r.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; '))
-  return r.data
+/**
+ * La definición guardada: la v1 o, si no, la v2; si ninguna pasa, el motivo (los problemas del formato que dice traer). No lanza: es
+ * el ÚNICO parseo de una definición guardada (`leerDefinicion`, los repartos y «Versiones» deciden qué hacer con una dañada).
+ */
+export function leerDefinicionGuardada(definition: unknown): { ok: true; definicion: CualquierDefinicion } | { ok: false; motivo: string } {
+  const v1 = planOfferDefinition.safeParse(definition)
+  if (v1.success) return { ok: true, definicion: v1.data }
+  const v2 = planOfferDefinitionV2.safeParse(definition)
+  if (v2.success) return { ok: true, definicion: v2.data }
+  const { issues } = (definition as { schemaVersion?: unknown } | null)?.schemaVersion === 2 ? v2.error : v1.error
+  return { ok: false, motivo: issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ') }
+}
+
+/** La definición guardada, o 503 (`ofertaRota`) si no pasa. */
+function leerDefinicion(versionId: string, definition: unknown): CualquierDefinicion {
+  const leida = leerDefinicionGuardada(definition)
+  if (!leida.ok) throw ofertaRota(versionId, leida.motivo)
+  return leida.definicion
+}
+
+/**
+ * La definición para el editor clásico (Gratis, Pro y Premium). Con una v2 → 409 `EDITOR_DESACTUALIZADO`: el editor clásico sólo
+ * arma los tres planes de siempre, y publicar con él borraría los demás.
+ */
+export function soloV1(def: CualquierDefinicion): PlanOfferDefinition {
+  if (def.schemaVersion === 1) return def
+  throw new ConflictError('La oferta ya tiene planes nuevos. Recarga la página para editarla', 'EDITOR_DESACTUALIZADO')
 }
 
 /** El número de una versión publicada: entero, 1 o más (una en preparación no tiene). */
 const esNumeroDeVersion = (number: number | null): number is number => Number.isInteger(number) && (number as number) >= 1
+
+/** ¿Ya se avisó en este proceso que hay una v2 vigente con el interruptor apagado? (`ofertaVigente`) */
+let yaAvisoDelInterruptor = false
 
 /**
  * La oferta que rige AHORA. Sin puntero o sin vigente → el respaldo con número 1. Una vigente que no pasa el esquema (o que
@@ -454,16 +499,32 @@ export async function ofertaVigente(db: Db = prisma): Promise<OfertaVigente> {
     select: { currentVersion: { select: { id: true, number: true, status: true, definition: true } } },
   })
   const version = puntero?.currentVersion
-  if (!version) return { number: 1, versionId: null, definition: ofertaDeRespaldo(), respaldo: true }
+  if (!version) {
+    const definition = ofertaDeRespaldo()
+    return { number: 1, versionId: null, definition, respaldo: true }
+  }
   if (version.status !== 'PUBLISHED' || !esNumeroDeVersion(version.number)) {
     throw ofertaRota(version.id, `la vigente está ${version.status} con número ${version.number ?? 'null'}`)
   }
-  return {
-    number: version.number,
-    versionId: version.id,
-    definition: leerDefinicion(version.id, version.definition),
-    respaldo: false,
+  const definition = leerDefinicion(version.id, version.definition)
+  if (definition.schemaVersion === 2 && !PLANES_LIBRES_LISTOS && !yaAvisoDelInterruptor) {
+    // Decisión 8: la v2 vigente manda igual (el interruptor sólo se prende). Que se vea, una vez por proceso.
+    yaAvisoDelInterruptor = true
+    logger.error(
+      'Planes libres: hay una oferta v2 vigente con PLANES_LIBRES_LISTOS apagado; la vigente sigue mandando. Revisa el despliegue.',
+      {
+        versionId: version.id,
+        number: version.number,
+      },
+    )
   }
+  return { number: version.number, versionId: version.id, definition, respaldo: false }
+}
+
+/** `ofertaVigente` para el editor clásico: su definición es la v1; con una v2 vigente → 409 `EDITOR_DESACTUALIZADO` (`soloV1`). */
+export async function ofertaVigenteDelEditor(db: Db = prisma): Promise<OfertaVigente & { definition: PlanOfferDefinition }> {
+  const vigente = await ofertaVigente(db)
+  return { ...vigente, definition: soloV1(vigente.definition) }
 }
 
 /**
@@ -487,7 +548,7 @@ export async function numeroDeLaVigente(db: Db = prisma): Promise<number | null>
 export async function ofertaPorId(
   versionId: string,
   db: Db = prisma,
-): Promise<{ number: number | null; status: PlanOfferVersionStatus; definition: PlanOfferDefinition }> {
+): Promise<{ number: number | null; status: PlanOfferVersionStatus; definition: CualquierDefinicion }> {
   const version = await db.planOfferVersion.findUnique({
     where: { id: versionId },
     select: { id: true, number: true, status: true, definition: true },
@@ -506,12 +567,13 @@ export async function ofertaPorNumero(number: number, db: Db = prisma): Promise<
     select: { id: true, number: true, status: true, definition: true },
   })
   if (!version) throw new NotFoundError('No encontramos esa versión de los planes.', 'PLAN_OFFER_NOT_FOUND', { number })
-  return { number, versionId: version.id, definition: leerDefinicion(version.id, version.definition), respaldo: false }
+  const definition = leerDefinicion(version.id, version.definition)
+  return { number, versionId: version.id, definition, respaldo: false }
 }
 
-/** La ranura de precio de un plan y una periodicidad. */
-export function precioDeLaOferta(definition: PlanOfferDefinition, tier: PlanPagado, interval: Periodicidad): PrecioDeLaVersion {
-  return definition[tier][interval]
+/** La ranura de precio de un plan y una periodicidad (la v1, como siempre; la v2, por `planDe`). */
+export function precioDeLaOferta(definition: CualquierDefinicion, tier: PlanPagado, interval: Periodicidad): PrecioDeLaVersion {
+  return definition.schemaVersion === 1 ? definition[tier][interval] : planDePagoDe(definition, tier)[interval]
 }
 
 /**
@@ -634,8 +696,9 @@ export async function existeVersionDeLaOferta(db: Db = prisma): Promise<boolean>
 }
 
 /**
- * ¿Hay alguna versión publicada (vigente o anterior) CON listas de funciones? Las v1 y v2 de hoy no traen `features`. Una sola
- * sentencia; con `db`, la de esa transacción (después de sus candados).
+ * ¿Hay alguna versión publicada (vigente o anterior) CON listas de funciones? La v1 sembrada no trae `features`; una v1 del editor
+ * puede traerlas, y una v2 (`planes`) siempre las trae: cada plan publica su lista. Una sola sentencia (un `EXISTS` sobre todas las
+ * versiones: se queda en SQL, no se trae cada definición a leer con `aV2`); con `db`, la de esa transacción (después de sus candados).
  */
 export async function hayVersionConFunciones(db: Db = prisma): Promise<boolean> {
   const [fila] = await db.$queryRaw<{ hay: boolean }[]>`
@@ -644,7 +707,8 @@ export async function hayVersionConFunciones(db: Db = prisma): Promise<boolean> 
       WHERE v."number" IS NOT NULL AND v."status" IN ('PUBLISHED', 'SUPERSEDED')
         AND (v."definition"->'FREE'->'features' IS NOT NULL
           OR v."definition"->'PRO'->'features' IS NOT NULL
-          OR v."definition"->'PREMIUM'->'features' IS NOT NULL)
+          OR v."definition"->'PREMIUM'->'features' IS NOT NULL
+          OR jsonb_path_exists(v."definition", '$.planes[*].features'))
     ) AS "hay"`
   return fila?.hay === true
 }

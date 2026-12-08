@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Codex (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T03:26:18.519Z",
-  "approvedHash": "07655025a24a24d81439e79d15840669557c6e8f4b17ac1863d6d13f5dcb1894",
+  "approvedAt": "2026-12-08T03:27:15.331Z",
+  "approvedHash": "0f97c28741b426e1297b5ea59f0274ba45fdcebee2101e4422a08852b3bef4d7",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -1018,6 +1018,15 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reservaciones/cambiar-reserva-de-clase": {
+      "sha256": "629d2ba937ec46d74b28ae37d47aa4f9df66f97fec6faed1f81c620c213d5272",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:update"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
       "sha256": "bb8bd3acb54f620e73233f07552e18372b3b9bc79db2952a47573682a5c36d01",
       "requiredPermissions": [
@@ -1027,7 +1036,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "cf7d2a574f05cbb8028370a3581bfd2c3a1cc608e7ac7c4fafb133e2f66da7bf",
+      "sha256": "688167a82af596f5d1eb6b556bc3548eeecc794ecfe88d065c22f9fa5aedc7ae",
       "requiredPermissions": [
         "reservations:read"
       ],

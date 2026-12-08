@@ -44,7 +44,7 @@ jest.mock('@/services/access/repartosDeLaOferta', () => ({
 }))
 
 import { autorizarObligacionNueva } from '@/services/access/autorizarObligacionNueva'
-import { REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
+import { funcionesClasicas, REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 import { ofertaRota } from '@/services/billing/planOffer'
 
 const crear = jest.fn()
@@ -360,15 +360,15 @@ describe('hybrid durable admission alongside legacy checkout', () => {
     const V3: Repartos = {
       vigente: 3,
       versiones: [
-        { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+        { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
         {
           numero: 3,
           publicadaEn: new Date('2026-11-01T00:00:00Z'),
-          reparto: {
+          ...funcionesClasicas({
             FREE: [],
             PRO: [...REPARTO_V1.PRO.filter(c => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'],
             PREMIUM: REPARTO_V1.PREMIUM,
-          },
+          }),
         },
       ],
     }

@@ -11,7 +11,7 @@ import logger from '@/config/logger'
 import { REPARTO_V1, REPARTOS_V1, repartoVigente, ultimaQueLoTrae } from '@/services/access/repartoDePlanes'
 import { olvidarRepartos, repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { definicionDePrueba } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
 
 const SIN_PROMOCIONES = REPARTO_V1.PRO.filter(c => c !== 'PROMOTIONS')
 const DANADA = { schemaVersion: 99 }
@@ -306,6 +306,50 @@ describe('repartosPublicados', () => {
       await repartosPublicados() // el acceso llena la caché heredando
       await expect(repartosPublicados({ estricto: true })).rejects.toMatchObject({ statusCode: 503 })
     })
+  })
+})
+
+// Planes libres (A4): una versión v2 (lista de planes) se lee por `aV2`: `porPlan` trae TODOS sus planes por id y `reparto` (Gratis,
+// Pro y Premium) sale de ahí. Antes, el esquema v1 la daba por dañada: 503 al vender y el reparto de la anterior al acceso.
+describe('una v2 publicada', () => {
+  it('da `porPlan.BASICO_2` y `reparto.PRO` igual a su plan PRO; con `estricto` no es 503', async () => {
+    const d = definicionV2DePrueba()
+    base([v1(), { id: 'v2', number: 2, status: 'PUBLISHED', definition: d }], 'v2')
+    const r = await repartosPublicados({ sinCache: true, estricto: true })
+    expect(r.vigente).toBe(2)
+    const [uno, dos] = r.versiones
+    expect(Object.keys(dos.porPlan)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
+    expect(dos.porPlan.BASICO_2).toEqual(['LOYALTY_PROGRAM', 'RESERVATIONS'])
+    expect(dos.reparto.PRO).toEqual(d.planes.find(p => p.id === 'PRO')!.features)
+    expect(dos.reparto).toEqual({ FREE: [], PRO: [...REPARTO_V1.PRO], PREMIUM: [...REPARTO_V1.PREMIUM] })
+    expect(dos.reparto.PRO).toBe(dos.porPlan.PRO) // una sola lista: el reparto sale de `porPlan`
+    expect(Object.isFrozen(dos.porPlan)).toBe(true)
+    expect(Object.isFrozen(dos.porPlan.BASICO_2)).toBe(true)
+    // La v1 histórica: sus tres planes, igual que su reparto.
+    expect(uno.porPlan).toEqual(REPARTO_V1)
+  })
+
+  it('una v2 vigente dañada: hereda `porPlan` de la anterior para el acceso y es 503 al vender', async () => {
+    const d = definicionV2DePrueba()
+    const rota = { ...d, planes: d.planes.filter(p => p.id !== 'PRO') } // le falta un plan clásico
+    base(
+      [
+        { id: 'v2', number: 2, status: 'SUPERSEDED', definition: d },
+        { id: 'v3', number: 3, status: 'PUBLISHED', definition: rota },
+      ],
+      'v3',
+    )
+    const r = await repartosPublicados({ sinCache: true })
+    expect(r.versiones[1].porPlan).toBe(r.versiones[0].porPlan)
+    expect(r.versiones[1].porPlan.BASICO_2).toEqual(['LOYALTY_PROGRAM', 'RESERVATIONS'])
+    await expect(repartosPublicados({ sinCache: true, estricto: true })).rejects.toMatchObject({
+      statusCode: 503,
+      code: 'PLAN_NOT_CONFIGURED',
+    })
+  })
+
+  it('sin versiones, la v1 de siempre también trae `porPlan` (sus tres planes)', () => {
+    expect(REPARTOS_V1.versiones[0].porPlan).toEqual(REPARTO_V1)
   })
 })
 
