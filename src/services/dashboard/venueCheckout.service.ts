@@ -19,6 +19,7 @@
  * @module services/dashboard/venueCheckout
  */
 
+import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
 import { Prisma } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
@@ -559,9 +560,11 @@ export async function finalizeVenueCheckout(args: {
     // en el webhook de Stripe, sin cajero ni cajón de por medio. Meterlo en el turno abierto de
     // ese instante le cargaría a un cajero una venta que nunca tocó.
     // hz:ddfcd1d0:D5 (B): el procesador ya cobró; la venta se registra aunque la sucursal tenga las ventas apagadas (aviso tras el commit).
-    sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, 'dinero-capturado')
+    const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+    sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
     const order = await tx.order.create({
       data: {
+        id: idDeLaVenta,
         venueId,
         orderNumber: `VC-${Date.now()}`,
         type: 'MANUAL_ENTRY',

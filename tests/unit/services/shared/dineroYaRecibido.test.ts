@@ -36,11 +36,11 @@ describe('tarjetaConEvidenciaDelBanco', () => {
 })
 
 describe('declararSinVentaNuevaEnTx', () => {
-  it('declara «<sucursal>|<motivo>» y contesta si la sucursal tiene las ventas apagadas', async () => {
+  it('declara «<sucursal>|<orden>|<motivo>» (Codex r5 #4: sólo esa orden) y contesta si la sucursal tiene las ventas apagadas', async () => {
     const $queryRaw = jest.fn().mockResolvedValue([{ salesEnabled: false }])
-    await expect(declararSinVentaNuevaEnTx({ $queryRaw } as any, 'venue-1', 'devolucion')).resolves.toBe(true)
+    await expect(declararSinVentaNuevaEnTx({ $queryRaw } as any, 'venue-1', 'orden-1', 'devolucion')).resolves.toBe(true)
     const valores = ($queryRaw.mock.calls[0] as unknown[]).slice(1)
-    expect(valores).toEqual(['venue-1|devolucion', 'venue-1'])
+    expect(valores).toEqual(['venue-1|orden-1|devolucion', 'venue-1'])
   })
 })
 

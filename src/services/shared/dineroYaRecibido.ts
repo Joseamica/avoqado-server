@@ -11,7 +11,8 @@ import prisma from '@/utils/prismaClient'
  *  - `devolucion`: una devolución siempre pasa.
  *
  * `set_config(…, true)` vale sólo para ESTA transacción: llámala dentro de `$transaction(async tx => …)`, justo antes del
- * `order.create`. Vale para UNA orden de ESTA sucursal: el disparador la gasta con la primera que deja pasar (Codex r4 #7).
+ * `order.create`. Vale sólo para LA orden con `orderId` (Codex r5 #4): genera antes su id (`cuid()`, v1) y crea la orden con ese
+ * `id`; cualquier otra orden de la transacción se niega como siempre.
  * Una sola consulta: declara y lee la marca de la sucursal. Devuelve `true` si la sucursal tiene las ventas apagadas: quien llama
  * avisa con `avisarDineroEnSucursalSinVentas` DESPUÉS del commit (la bitácora nunca va dentro de la transacción).
  */
@@ -19,9 +20,14 @@ export type MotivoSinVentaNueva = 'dinero-capturado' | 'devolucion'
 
 type ConConsulta = Pick<Prisma.TransactionClient, '$queryRaw'>
 
-export async function declararSinVentaNuevaEnTx(tx: ConConsulta, venueId: string, motivo: MotivoSinVentaNueva): Promise<boolean> {
+export async function declararSinVentaNuevaEnTx(
+  tx: ConConsulta,
+  venueId: string,
+  orderId: string,
+  motivo: MotivoSinVentaNueva,
+): Promise<boolean> {
   const filas = await tx.$queryRaw<Array<{ salesEnabled: boolean | null }>>`
-    SELECT set_config('avoqado.orden_con_ventas_apagadas', ${`${venueId}|${motivo}`}, true) AS "declarado",
+    SELECT set_config('avoqado.orden_con_ventas_apagadas', ${`${venueId}|${orderId}|${motivo}`}, true) AS "declarado",
            (SELECT "salesEnabled" FROM "Venue" WHERE id = ${venueId}) AS "salesEnabled"`
   return filas?.[0]?.salesEnabled === false
 }

@@ -145,6 +145,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   Organization: 'Multi-Tenant Core',
   Venue: 'Multi-Tenant Core',
   VenueSettings: 'Multi-Tenant Core',
+  VenueSalesSwitch: 'Multi-Tenant Core',
   VenueIvaPorProducto: 'Multi-Tenant Core',
   VenuePosSinAparato: 'Multi-Tenant Core',
   OrganizationAttendanceConfig: 'Multi-Tenant Core',

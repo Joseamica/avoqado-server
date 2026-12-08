@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks'
+import cuid from 'cuid'
 import { AlcanceDeHistorial, wherePagosVisibles } from '@/services/shared/alcanceDeHistorial'
 import { Payment, PaymentMethod, SplitType, OrderSource, PaymentSource, Prisma, type DigitalReceipt, type Order } from '@prisma/client'
 import logger from '../../config/logger'
@@ -6053,11 +6054,13 @@ export async function recordFastPayment(
         // This ensures photos at "venues/X/verifications/2024-01-01/FAST-123456_1.jpg" match the order
         const orderNumber = paymentData.orderReference || `FAST-${Date.now()}`
 
-        if (dineroCapturadoPorElBanco) sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, 'dinero-capturado')
+        const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+        if (dineroCapturadoPorElBanco) sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
 
         // Create fast order
         const order = await tx.order.create({
           data: {
+            id: idDeLaVenta,
             venueId,
             orderNumber,
             type: 'TAKEOUT', // Fast payments are typically quick sales (para llevar)

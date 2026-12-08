@@ -9,6 +9,7 @@
  * Y el «no» llega igual que el del código: 403 VENUE_SALES_DISABLED por HTTP y REJECTED (cuarentena) en la cola sin red.
  */
 import { randomUUID } from 'crypto'
+import cuid from 'cuid'
 import express from 'express'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
@@ -16,6 +17,7 @@ import AppError from '@/errors/AppError'
 import { recordFastPayment, recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { processAngelPayWebhook } from '@/services/tpv/angelpay-webhook.service'
 import { createRefund } from '@/services/mobile/refund.mobile.service'
+import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 import { withSerializableRetry } from '@/utils/serializableRetry'
@@ -179,9 +181,23 @@ describe('sucursal con las ventas apagadas: la base niega la venta nueva', () =>
     await ventasApagadas()
     await negada(
       prisma.$transaction(async tx => {
-        await declararSinVentaNuevaEnTx(tx, f.venueId, 'devolucion')
+        const id = cuid()
+        await declararSinVentaNuevaEnTx(tx, f.venueId, id, 'devolucion')
+        await tx.order.create({ data: datosDeVenta({ id }) })
         await tx.order.create({ data: datosDeVenta() })
+      }),
+    )
+    expect(await ordenes()).toBe(0)
+  })
+
+  it('la declaración vale sólo para SU orden: otra orden de la sucursal que llega antes no la gasta, se niega (Codex r5 #4)', async () => {
+    await ventasApagadas()
+    await negada(
+      prisma.$transaction(async tx => {
+        const id = cuid()
+        await declararSinVentaNuevaEnTx(tx, f.venueId, id, 'devolucion')
         await tx.order.create({ data: datosDeVenta() })
+        await tx.order.create({ data: datosDeVenta({ id }) })
       }),
     )
     expect(await ordenes()).toBe(0)
@@ -191,8 +207,9 @@ describe('sucursal con las ventas apagadas: la base niega la venta nueva', () =>
     await ventasApagadas()
     await negada(
       prisma.$transaction(async tx => {
-        await declararSinVentaNuevaEnTx(tx, 'otra-sucursal', 'dinero-capturado')
-        await tx.order.create({ data: datosDeVenta() })
+        const id = cuid()
+        await declararSinVentaNuevaEnTx(tx, 'otra-sucursal', id, 'dinero-capturado')
+        await tx.order.create({ data: datosDeVenta({ id }) })
       }),
     )
     expect(await ordenes()).toBe(0)
@@ -201,8 +218,9 @@ describe('sucursal con las ventas apagadas: la base niega la venta nueva', () =>
   it('la declaración vale sólo para SU transacción: la siguiente venta vuelve a negarse', async () => {
     await ventasApagadas()
     await prisma.$transaction(async tx => {
-      await declararSinVentaNuevaEnTx(tx, f.venueId, 'devolucion')
-      await tx.order.create({ data: datosDeVenta() })
+      const id = cuid()
+      await declararSinVentaNuevaEnTx(tx, f.venueId, id, 'devolucion')
+      await tx.order.create({ data: datosDeVenta({ id }) })
     })
     expect(await ordenes()).toBe(1)
     for (let i = 0; i < 3; i++) await negada(f.nuevaVenta(100))
@@ -379,6 +397,91 @@ describe('apagar las ventas y una venta al mismo tiempo', () => {
     soltar.dar()
     await venta.hecho
     expect(venta.estado.error).toBeNull()
+  })
+
+  // Codex r5 #2: en REPEATABLE READ/SERIALIZABLE la venta leía «Venue» FOR SHARE y esperaba a quien bloqueaba esa fila sin apagar
+  // nada (archivar extras, guardar ajustes). Ahora lee la copia del interruptor en su propia fila: sólo la espera el apagado.
+  it('una venta SERIALIZABLE no espera a quien bloquea la sucursal sin apagar las ventas (archivar extras)', async () => {
+    const soltar = senal()
+    const bloqueada = senal()
+    const archivo = vigilar(
+      prisma.$transaction(
+        async tx => {
+          await tx.$queryRaw`SELECT 1 FROM "Venue" WHERE id = ${f.venueId} FOR NO KEY UPDATE`
+          bloqueada.dar()
+          await soltar.llega
+        },
+        { timeout: 20_000 },
+      ),
+    )
+    await bloqueada.llega
+    const venta = vigilar(withSerializableRetry(tx => tx.order.create({ data: datosDeVenta() })))
+    await pausa(600)
+    const termino = venta.estado.termino
+    soltar.dar()
+    await archivo.hecho
+    await venta.hecho
+    expect(termino).toBe(true)
+    expect(venta.estado.error).toBeNull()
+    expect(await ordenes()).toBe(1)
+  })
+
+  it('apagar espera a la venta SERIALIZABLE que ya se está guardando; la siguiente se niega', async () => {
+    const soltar = senal()
+    const insertada = senal()
+    const venta = vigilar(
+      prisma.$transaction(
+        async tx => {
+          await tx.order.create({ data: datosDeVenta() })
+          insertada.dar()
+          await soltar.llega
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20_000 },
+      ),
+    )
+    await insertada.llega
+    const apagado = vigilar(ventasApagadas())
+    await pausa(600)
+    expect(apagado.estado.termino).toBe(false)
+
+    soltar.dar()
+    await venta.hecho
+    await apagado.hecho
+    expect(venta.estado.error).toBeNull()
+    expect(apagado.estado.error).toBeNull()
+    expect(await ordenes()).toBe(1)
+    await negada(withSerializableRetry(tx => tx.order.create({ data: datosDeVenta() })))
+  })
+
+  it('la copia del interruptor nace con la sucursal y sigue cada cambio real', async () => {
+    const copia = () => prisma.venueSalesSwitch.findUnique({ where: { venueId: f.venueId } })
+    expect(await copia()).toMatchObject({ salesEnabled: true })
+    await ventasApagadas()
+    expect(await copia()).toMatchObject({ salesEnabled: false })
+    await ventasApagadasNo()
+    expect(await copia()).toMatchObject({ salesEnabled: true })
+  })
+})
+
+// Codex r5 #5: el pedido de Rappi con repartidor propio entra «por cobrar» (lo vendió otro sistema). Su efectivo ya está en la mano.
+describe('el efectivo de un pedido que vendió otro sistema se registra en el POS con las ventas apagadas', () => {
+  it('pedido de delivery: con el candado del código prendido, se registra y queda el aviso', async () => {
+    const pedido = await prisma.order.create({
+      data: datosDeVenta({ originSystem: 'DELIVERY_PLATFORM', remainingBalance: new Prisma.Decimal(100) }),
+    })
+    await ventasApagadas()
+    conCandadoDelCodigo()
+    await payCashOrder(f.venueId, pedido.id, { amount: 10000, tip: 0, staffId: f.staffId, idempotencyKey: randomUUID() })
+    expect(await prisma.payment.count({ where: { venueId: f.venueId, orderId: pedido.id } })).toBe(1)
+    expect(await esperarAviso()).toBe(true)
+  })
+
+  it('una cuenta de Avoqado sigue sin cobrarse en el POS (Codex r3 #1)', async () => {
+    const cuenta = await f.nuevaVenta(100)
+    await ventasApagadas()
+    conCandadoDelCodigo()
+    await negada(payCashOrder(f.venueId, cuenta.id, { amount: 10000, tip: 0, staffId: f.staffId, idempotencyKey: randomUUID() }))
+    expect(await prisma.payment.count({ where: { venueId: f.venueId } })).toBe(0)
   })
 })
 

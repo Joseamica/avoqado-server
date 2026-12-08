@@ -7,6 +7,7 @@
  * @module services/dashboard/paymentLink
  */
 
+import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { createHash } from 'node:crypto'
@@ -2951,9 +2952,11 @@ export async function finalizePaymentLinkCheckout(args: {
       // del cobro. Guardado por `tests/unit/services/dashboard/paymentLink.sinTurno.test.ts`.
       // hz:ddfcd1d0:D5 (B): el procesador ya cobró; la venta se registra aunque la sucursal tenga las ventas apagadas (aviso tras el commit).
       // Codex r5 #3: sale en el retorno (lo que el cuerpo produce, R65 b) y se avisa tras el commit.
-      const sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, 'dinero-capturado')
+      const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+      const sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
       const order = await tx.order.create({
         data: {
+          id: idDeLaVenta,
           venueId,
           orderNumber: `PL-${Date.now()}`,
           type: isPaymentOrDonation ? 'MANUAL_ENTRY' : 'TAKEOUT',
@@ -3854,9 +3857,11 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
         // El dinero SÍ llega al turno correcto por otra vía: `Payment.shiftId` lo resuelve el camino
         // del cobro. Guardado por `tests/unit/services/dashboard/paymentLink.sinTurno.test.ts`.
         // hz:ddfcd1d0:D5 (B): el procesador ya cobró; la venta se registra aunque la sucursal tenga las ventas apagadas (aviso tras el commit).
-        sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, 'dinero-capturado')
+        const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+        sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
         const order = await tx.order.create({
           data: {
+            id: idDeLaVenta,
             venueId,
             orderNumber,
             type: isItemLink ? 'TAKEOUT' : 'MANUAL_ENTRY',
@@ -4882,9 +4887,11 @@ export async function finalizeMercadoPagoCheckout(args: {
         // El dinero SÍ llega al turno correcto por otra vía: `Payment.shiftId` lo resuelve el camino
         // del cobro. Guardado por `tests/unit/services/dashboard/paymentLink.sinTurno.test.ts`.
         // hz:ddfcd1d0:D5 (B): el procesador ya cobró; la venta se registra aunque la sucursal tenga las ventas apagadas (aviso tras el commit).
-        const sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, 'dinero-capturado')
+        const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+        const sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
         const order = await tx.order.create({
           data: {
+            id: idDeLaVenta,
             venueId,
             orderNumber: `${isLink ? 'PL' : 'VC'}-${Date.now()}`,
             type: isItemLink ? 'TAKEOUT' : 'MANUAL_ENTRY',

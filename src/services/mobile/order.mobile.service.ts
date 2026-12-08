@@ -118,6 +118,7 @@ import {
 } from '../shared/repartoDescuentoTx'
 import { applyPromotionToOrder, type PromotionSelection } from '../promotions/promotion.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
+import { avisarDineroEnSucursalSinVentas } from '../shared/dineroYaRecibido'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
 import { esChoqueDelUnico, turnoAbiertoDelNegocio, type UnicoParcial } from '../shared/turnoDeCaja'
 import {
@@ -6622,6 +6623,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       servedById: true,
       createdById: true,
       venue: { select: { salesEnabled: true } },
+      originSystem: true,
     },
   })
 
@@ -6766,7 +6768,10 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   if (existingByKey) return responderConElCobroDeLaLlave(existingByKey, 'consulta rápida')
   // hz:ddfcd1d0:D5 (Codex r3 #1): un almacén o una sucursal con las ventas apagadas no cobra una cuenta, ni en vivo ni desde la cola.
   // Después de la llave: el reintento de un cobro ya registrado responde como la primera vez.
-  if (order.venue?.salesEnabled === false) await assertVenueSalesEnabled(venueId)
+  // Codex r5 #5: el pedido que vendió OTRO sistema (Rappi con repartidor propio, POS externo) ya se vendió; su efectivo ya está en
+  // la mano y se registra (dinero ya recibido, igual que el aprobado del banco), con aviso tras el commit.
+  const efectivoDeUnPedidoExterno = order.originSystem !== 'AVOQADO'
+  if (order.venue?.salesEnabled === false && !efectivoDeUnPedidoExterno) await assertVenueSalesEnabled(venueId)
 
   // Redondeo de efectivo: el POS es el único que decide `r` (ya tomó ese efectivo, como `cashTendered`). Aquí sólo su forma: el redondeo
   // real del modo con que lo calculó el aparato sobre venta + propina (nunca el modo vigente ni el saldo), y sólo con efectivo de siempre.
@@ -7006,6 +7011,13 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   // El tender lo resolvió el núcleo; el cajón, los sockets y la respuesta lo leen de este holder, como antes.
   tenderState.resolved = paymentResult.tenderResuelto
   const { newPayment: payment, isFullyPaid: orderFullyPaid, postingId, balance, aplicadoCents, cambioCents, loyaltyBase } = paymentResult
+  if (efectivoDeUnPedidoExterno) {
+    void avisarDineroEnSucursalSinVentas(
+      venueId,
+      { via: 'cobro-de-pedido-externo', paymentId: payment.id, orderId, amount: String(payment.amount) },
+      order.venue?.salesEnabled === false,
+    )
+  }
   // Los payloads de abajo (cajón, sockets, respuesta) llevan lo REGISTRADO, no lo solicitado: lo que el núcleo guardó en el pago (Rappi 2b, T5b: el
   // servidor reparte venta, propina y terceros; para cualquier otra orden son los mismos valores que antes).
   const amountDecimal = aplicadoCents / 100
