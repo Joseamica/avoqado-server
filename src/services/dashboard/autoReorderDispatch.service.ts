@@ -10,13 +10,14 @@ import { venueStartOfDay } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
 import { classifyUndeliverable } from '../../utils/undeliverableEmail'
 import { esEsperaVencida } from '../shared/lockWait'
+import { conNegocio } from '../demo/candadoDemo'
 import emailService, { type SealedEmailRequest } from '../email.service'
 import { apartarFolio, getPurchaseOrder, precioUnitarioDelCorreo, totalDelRenglonEnElCorreo } from './purchaseOrder.service'
 import {
-  OPEN_PO_STATUSES,
   URGENCY_RANK,
   autoReorderAccessIssue,
   conCandadoDelReorden,
+  findReorderBlockers,
   gastoAutomaticoDeHoy,
   parseAutoReorderConfig,
   urgenciaDelInsumo,
@@ -131,28 +132,12 @@ export async function getPurchaseOrderWithReview(venueId: string, id: string) {
 const RETRY_MS = 5 * 60_000
 // Resend keeps its idempotency key for 24 hours. Keep a margin before creating another request.
 const SEND_WINDOW_MS = 23 * 60 * 60_000
-// Non-transient failures with these codes certify that the first request could not create an email.
-const DEFINITIVE_EMAIL_ERRORS = new Set([
-  'UNDELIVERABLE_RECIPIENT',
-  'EMAIL_SERVICE_UNAVAILABLE',
-  'NEGOCIO_DEMO',
-  'PURCHASE_ORDER_EMAIL_WINDOW_EXPIRED',
-  'validation_error',
-  'missing_required_field',
-  'invalid_parameter',
-  'invalid_from_address',
-  'missing_api_key',
-  'invalid_api_key',
-  'suspended_api_key',
-  'rate_limit_exceeded',
-  'daily_quota_exceeded',
-  'monthly_quota_exceeded',
-])
-
 async function recordDispatchOutcome(
   id: string,
   confirmedAt: Date,
-  outcome: { emailId: string; code?: string; delivered?: boolean } | { emailId?: undefined; code: string; delivered?: never },
+  outcome: ({ emailId: string; code?: string; delivered?: boolean } | { emailId?: undefined; code: string; delivered?: never }) & {
+    earlierAttemptUnconfirmed?: boolean
+  },
   claimUntil?: Date,
 ) {
   const changedVenueId = await prisma.$transaction(async tx => {
@@ -165,7 +150,7 @@ async function recordDispatchOutcome(
 
     let action: string
     if (outcome.code) {
-      if (order.status === 'APPROVED' || order.status === 'SENT') {
+      if (!outcome.earlierAttemptUnconfirmed && (order.status === 'APPROVED' || order.status === 'SENT')) {
         if ((await tx.purchaseOrderDispatch.deleteMany({ where })).count !== 1) return
         await tx.purchaseOrder.update({
           where: { id, venueId: order.venueId },
@@ -310,16 +295,16 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
       )
     }
 
-    const duplicate = await tx.purchaseOrderItem.findFirst({
-      where: {
-        rawMaterialId: { in: materials },
-        purchaseOrder: { venueId, id: { not: id }, status: { in: OPEN_PO_STATUSES } },
-      },
-      select: { id: true },
-    })
-    if (duplicate) throw new ConflictError('Ya hay otra orden abierta por uno de estos insumos. Revisa Inventario > Pedidos.')
-
     const now = new Date()
+    const blockers = await findReorderBlockers(tx, venueId, materials, now, id)
+    if (blockers.some(item => item.rejected)) {
+      throw new ConflictError(
+        'Se rechazó un pedido de uno de estos insumos en los últimos 14 días. Puedes cancelar este borrador y tocar «Ejecutar ahora» en «Re-orden automático» para preparar un pedido con los insumos que sí se pueden reordenar.',
+        'AUTO_REORDER_RECENT_REJECTION',
+      )
+    }
+    if (blockers.length) throw new ConflictError('Ya hay otra orden abierta por uno de estos insumos. Revisa Inventario > Pedidos.')
+
     // Supplier prices are replaced atomically. A locking read could skip the deactivated row
     // after a concurrent commit while its replacement is still invisible to that statement.
     const prices = await tx.$queryRaw<
@@ -400,7 +385,9 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
     throw error
   })
 
-  void deliverAutoReorder(venueId, id).catch(error => logger.error('Could not process confirmed purchase order', { venueId, id, error }))
+  void conNegocio(venueId, () => deliverAutoReorder(venueId, id)).catch(error =>
+    logger.error('Could not process confirmed purchase order', { venueId, id, error }),
+  )
   return getAutoReorderReview(venueId, id)
 }
 
@@ -442,8 +429,14 @@ export async function deliverAutoReorder(venueId: string, id: string) {
       await recordDispatchOutcome(id, dispatch.confirmedAt, { emailId: result.resendId })
       return
     }
-    if (firstAttempt && !result.transient && result.errorCode && DEFINITIVE_EMAIL_ERRORS.has(result.errorCode)) {
-      await recordDispatchOutcome(id, dispatch.confirmedAt, { code: result.errorCode }, claimUntil)
+    if (!result.ok && !result.transient) {
+      // Un rechazo del reintento no demuestra que el intento anterior no haya llegado.
+      await recordDispatchOutcome(
+        id,
+        dispatch.confirmedAt,
+        { code: result.errorCode ?? 'PURCHASE_ORDER_EMAIL_REJECTED', earlierAttemptUnconfirmed: !firstAttempt },
+        claimUntil,
+      )
       return
     }
   }

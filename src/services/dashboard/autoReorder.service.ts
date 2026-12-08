@@ -237,6 +237,26 @@ export const OPEN_PO_STATUSES: PurchaseOrderStatus[] = [
  */
 const DIAS_QUE_UNA_RECHAZADA_FRENA_LA_RECOMPRA = 14
 
+export function findReorderBlockers(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  materialIds: string[],
+  now: Date,
+  excludeOrderId?: string,
+) {
+  const cortePorRechazo = new Date(now.getTime() - DIAS_QUE_UNA_RECHAZADA_FRENA_LA_RECOMPRA * 24 * 60 * 60 * 1000)
+  return db.$queryRaw<{ rawMaterialId: string; rejected: boolean }[]>`
+    SELECT i."rawMaterialId", BOOL_OR(po.status = 'REJECTED') AS rejected
+    FROM "PurchaseOrderItem" i
+    JOIN "PurchaseOrder" po ON po.id = i."purchaseOrderId"
+    WHERE po."venueId" = ${venueId} AND i."rawMaterialId" = ANY(${materialIds}::text[])
+      AND (po.status = ANY(${OPEN_PO_STATUSES}::"PurchaseOrderStatus"[])
+        OR (po.status = 'REJECTED' AND po."rejectedAt" >= ${utcTs(cortePorRechazo)}))
+      ${excludeOrderId ? Prisma.sql`AND po.id <> ${excludeOrderId}` : Prisma.empty}
+    GROUP BY i."rawMaterialId"
+  `
+}
+
 /** Dependencies injected for testability; defaults wire the real implementations. */
 export interface AutoReorderDeps {
   getReorderSuggestions: typeof getReorderSuggestions
@@ -692,17 +712,12 @@ export async function correrReordenDeLaSucursal(
                 vigente.dailyCapMxn === null
                   ? null
                   : await d.gastoAutomaticoDeHoy(foto, venueId, venueStartOfDay(venue?.timezone || undefined, ahora))
-              const cortePorRechazo = new Date(ahora.getTime() - DIAS_QUE_UNA_RECHAZADA_FRENA_LA_RECOMPRA * 24 * 60 * 60 * 1000)
-              const materialIds = candidatos.map(s => s.rawMaterial.id)
-              const openItems = await foto.$queryRaw<{ rawMaterialId: string; rejected: boolean }[]>`
-              SELECT i."rawMaterialId", BOOL_OR(po.status = 'REJECTED') AS rejected
-              FROM "PurchaseOrderItem" i
-              JOIN "PurchaseOrder" po ON po.id = i."purchaseOrderId"
-              WHERE po."venueId" = ${venueId} AND i."rawMaterialId" = ANY(${materialIds}::text[])
-                AND (po.status = ANY(${OPEN_PO_STATUSES}::"PurchaseOrderStatus"[])
-                  OR (po.status = 'REJECTED' AND po."rejectedAt" >= ${utcTs(cortePorRechazo)}))
-              GROUP BY i."rawMaterialId"
-            `
+              const openItems = await findReorderBlockers(
+                foto,
+                venueId,
+                candidatos.map(s => s.rawMaterial.id),
+                ahora,
+              )
               const abiertas = new Set(openItems.map(i => i.rawMaterialId))
               result.skippedRejectedPo = openItems.filter(i => i.rejected).length
               candidatos = candidatos.filter(s => {

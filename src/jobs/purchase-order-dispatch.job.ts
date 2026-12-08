@@ -1,6 +1,7 @@
 import logger from '../config/logger'
 import { scheduleJob } from '../observability/jobContext'
 import { deliverAutoReorder } from '../services/dashboard/autoReorderDispatch.service'
+import { conNegocio } from '../services/demo/candadoDemo'
 import prisma from '../utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 
@@ -21,7 +22,8 @@ export const purchaseOrderDispatchJob = scheduleJob(
       )
       for (const row of pending) {
         try {
-          await deliverAutoReorder(row.purchaseOrder.venueId, row.purchaseOrderId)
+          const { venueId } = row.purchaseOrder
+          await conNegocio(venueId, () => deliverAutoReorder(venueId, row.purchaseOrderId))
         } catch (error) {
           logger.error('Could not retry purchase order email', { purchaseOrderId: row.purchaseOrderId, error })
         }
