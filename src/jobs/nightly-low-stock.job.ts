@@ -26,6 +26,7 @@ import { staffHasPermissionInVenue } from '../middlewares/checkPermission.middle
 import { venueHasFeatureAccess } from '../services/access/basePlan.service'
 import { pendingPurchaseOrderWhere } from '../services/dashboard/purchaseOrder.service'
 import { venueStartOfDay } from '../utils/datetime'
+import { zonaDelCalculo } from '../utils/sanitizeTimezone'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
 import { ConflictError } from '../errors/AppError'
@@ -342,7 +343,7 @@ export class NightlyLowStockJob {
 
           const purchaseUrl = `/venues/${encodeURIComponent(venue.slug)}/inventory/purchase-orders`
           const dashboardUrl = `${FRONTEND_URL}/venues/${venue.slug}/inventory/raw-materials`
-          const startOfToday = venueStartOfDay(venue.timezone || undefined)
+          const startOfToday = venueStartOfDay(zonaDelCalculo(venue.timezone))
 
           // Backend base URL for the login-free unsubscribe link (falls back to
           // local dev). Prod sets BASE_URL to the api host.
