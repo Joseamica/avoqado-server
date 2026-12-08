@@ -41,6 +41,8 @@ import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
 import { fechaDeLaOrden, zonaValida } from '../../utils/datetime'
 import logger from '@/config/logger'
 import PDFDocument from 'pdfkit'
+import * as fs from 'fs'
+import * as path from 'path'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
@@ -367,24 +369,25 @@ function unidadDelRenglon(item: { unit: Unit; presentationName?: string | null }
   return item.presentationName || getUnitAbbreviation(item.unit)
 }
 
-/** Lo que Windows-1252 tiene arriba de 0x7F fuera de Latin-1 (0xA0-0xFF): Helvetica de PDFKit sólo pinta esa tabla. */
-const WIN_1252_EXTRA = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ'
-const esWin1252 = (c: string): boolean => {
-  const cp = c.codePointAt(0)!
-  return c === '\n' || (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff) || WIN_1252_EXTRA.includes(c)
-}
-
 /**
- * El texto de un renglón como lo puede pintar Helvetica (Windows-1252) sin cambiar su sentido: «⅓» salía «!S» y «ℓ»
- * «!» en el PDF (Codex D1 r1). Lo que ya se puede pintar se queda (acentos, «ñ», «½»); lo demás pasa por NFKC
- * («⅓» → «1», barra de fracción, «3»; «ℓ» → «l»), la barra de fracción (U+2044) se vuelve «/», y lo que aún no se
- * pueda pintar sale «?».
+ * Las fuentes del PDF de la orden. Helvetica de PDFKit sólo pinta Windows-1252: «⅓» salía «!S» y «ℓ» «!» (Codex D1
+ * r1), y cambiar el texto inventaba medidas («1⅓ L» → «11/3 L», r2). Inter, la que ya viaja en `src/assets/fonts`
+ * (`npm run build` la copia a `dist/src/assets/fonts`, junto al servicio compilado), los pinta tal cual. Se busca como
+ * la busca `referralCard.service`; si el archivo no está, el PDF sale con Helvetica en vez de tronar.
  */
-const BARRA_DE_FRACCION = String.fromCharCode(0x2044)
-function textoParaPdf(texto: string): string {
-  return [...texto.normalize('NFC')]
-    .map(c => (esWin1252(c) ? c : [...c.normalize('NFKC').split(BARRA_DE_FRACCION).join('/')].map(d => (esWin1252(d) ? d : '?')).join('')))
-    .join('')
+function fuentesDelPdf(doc: InstanceType<typeof PDFDocument>): { normal: string; negrita: string } {
+  const ruta = (archivo: string) =>
+    [
+      path.join(__dirname, '../../assets/fonts', archivo),
+      path.join(process.cwd(), 'src/assets/fonts', archivo),
+      path.join(process.cwd(), 'dist/src/assets/fonts', archivo),
+    ].find(candidato => fs.existsSync(candidato))
+  const normal = ruta('Inter-Regular.ttf')
+  const negrita = ruta('Inter-Bold.ttf')
+  if (!normal || !negrita) return { normal: 'Helvetica', negrita: 'Helvetica-Bold' }
+  doc.registerFont('Inter', normal)
+  doc.registerFont('Inter-Bold', negrita)
+  return { normal: 'Inter', negrita: 'Inter-Bold' }
 }
 
 /**
@@ -2678,15 +2681,17 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
     margin: 50,
   })
 
+  const fuente = fuentesDelPdf(doc)
+
   const chunks: Buffer[] = []
   doc.on('data', (chunk: Buffer) => chunks.push(chunk))
 
   // Header
-  doc.fontSize(20).font('Helvetica-Bold').text('ORDEN DE COMPRA', { align: 'center' })
+  doc.fontSize(20).font(fuente.negrita).text('ORDEN DE COMPRA', { align: 'center' })
   doc.moveDown(0.5)
 
   // Order number and date
-  doc.fontSize(10).font('Helvetica')
+  doc.fontSize(10).font(fuente.normal)
   doc.text(`Orden #: ${purchaseOrder.orderNumber}`, { align: 'right' })
   // El día del negocio, no el del servidor (UTC): hz:7b93121d:D3.
   const zona = purchaseOrder.venue.timezone
@@ -2703,8 +2708,8 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   const rightX = 320
 
   // Venue info (left column)
-  doc.fontSize(12).font('Helvetica-Bold').text('DE:', leftX, doc.y)
-  doc.fontSize(10).font('Helvetica')
+  doc.fontSize(12).font(fuente.negrita).text('DE:', leftX, doc.y)
+  doc.fontSize(10).font(fuente.normal)
   doc.text(purchaseOrder.venue.name, leftX, doc.y)
   if (purchaseOrder.venue.address) doc.text(purchaseOrder.venue.address, leftX, doc.y)
   if (purchaseOrder.venue.city && purchaseOrder.venue.state) {
@@ -2714,8 +2719,8 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // Supplier info (right column)
   const supplierY = 200
-  doc.fontSize(12).font('Helvetica-Bold').text('PARA:', rightX, supplierY)
-  doc.fontSize(10).font('Helvetica')
+  doc.fontSize(12).font(fuente.negrita).text('PARA:', rightX, supplierY)
+  doc.fontSize(10).font(fuente.normal)
   doc.text(purchaseOrder.supplier.name, rightX, doc.y)
   if (purchaseOrder.supplier.contactName) doc.text(`Contacto: ${purchaseOrder.supplier.contactName}`, rightX, doc.y)
   if (purchaseOrder.supplier.email) doc.text(`Email: ${purchaseOrder.supplier.email}`, rightX, doc.y)
@@ -2731,7 +2736,7 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   const colX = [50, 300, 380, 470]
 
   // Table header
-  doc.fontSize(10).font('Helvetica-Bold')
+  doc.fontSize(10).font(fuente.negrita)
   tableHeaders.forEach((header, i) => {
     doc.text(header, colX[i], tableTop, { width: colWidths[i], align: i === 0 ? 'left' : 'right' })
   })
@@ -2743,7 +2748,7 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
     .stroke()
 
   // Table rows
-  doc.font('Helvetica')
+  doc.font(fuente.normal)
   let yPosition = tableTop + 25
 
   purchaseOrder.items.forEach(item => {
@@ -2751,8 +2756,8 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
     const itemTotal = item.total.toNumber()
 
     // El PDF que ve el proveedor lista igual insumos de cocina y mercancía de tienda.
-    const nombre = textoParaPdf(resolveLineTarget(item).name)
-    const cantidad = textoParaPdf(`${item.quantityOrdered} ${unidadDelRenglon(item)}`)
+    const nombre = resolveLineTarget(item).name
+    const cantidad = `${item.quantityOrdered} ${unidadDelRenglon(item)}`
 
     // Una presentación larga («Bulto de 25 kg») no cabe en su columna y baja a otro renglón. Se mide ANTES de pintar:
     // si la fila no cabe en lo que queda de la página, empieza en la siguiente, con sus cuatro columnas juntas (si se
@@ -2776,6 +2781,17 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
     yPosition += Math.max(20, alto + 8)
   })
 
+  // El bloque de totales (raya, subtotal, IVA, comisión y TOTAL) va completo en una página y arriba del pie fijo
+  // (y=720): se mide ANTES de pintarlo. Si no, «TOTAL:» y su importe podían caer en páginas distintas (Codex D1 r2).
+  const renglonesDeTotales =
+    2 +
+    (purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0 ? 1 : 0) +
+    (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0 ? 1 : 0)
+  if (yPosition + 20 + 15 + renglonesDeTotales * 20 > 712) {
+    doc.addPage()
+    yPosition = 50
+  }
+
   // Summary section
   yPosition += 20
 
@@ -2785,7 +2801,7 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   yPosition += 15
 
   // Subtotal
-  doc.font('Helvetica')
+  doc.font(fuente.normal)
   doc.text('Subtotal:', 380, yPosition)
   doc.text(`$${purchaseOrder.subtotal.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
   yPosition += 20
@@ -2805,7 +2821,7 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   }
 
   // Total
-  doc.fontSize(12).font('Helvetica-Bold')
+  doc.fontSize(12).font(fuente.negrita)
   doc.text('TOTAL:', 380, yPosition)
   doc.text(`$${purchaseOrder.total.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
 
@@ -2817,14 +2833,16 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
       yPosition = 50
     }
 
-    doc.fontSize(10).font('Helvetica-Bold').text('NOTAS:', 50, yPosition)
+    doc.fontSize(10).font(fuente.negrita).text('NOTAS:', 50, yPosition)
     yPosition += 15
-    doc.fontSize(9).font('Helvetica').text(purchaseOrder.notes, 50, yPosition, { width: 500 })
+    doc.fontSize(9).font(fuente.normal).text(purchaseOrder.notes, 50, yPosition, { width: 500 })
   }
 
-  // Footer
+  // Footer. Va fijo en y=720: si lo último que se pintó (unas notas largas) ya bajó hasta ahí, va en otra página para no
+  // encimarse.
+  if (doc.y > 712) doc.addPage()
   const footerY = 720
-  doc.fontSize(8).font('Helvetica').text('Generado por Avoqado', 50, footerY, { align: 'center', width: 500 })
+  doc.fontSize(8).font(fuente.normal).text('Generado por Avoqado', 50, footerY, { align: 'center', width: 500 })
   doc.text(`Fecha de generación: ${new Date().toLocaleDateString('es-MX', { timeZone: zonaValida(zona) })}`, 50, footerY + 10, {
     align: 'center',
     width: 500,

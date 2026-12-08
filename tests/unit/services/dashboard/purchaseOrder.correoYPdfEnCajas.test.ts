@@ -7,6 +7,7 @@
  *
  * pdfkit comprime el contenido, así que el PDF se prueba con lo que se le pasa a cada `text()`.
  */
+import * as path from 'path'
 import PDFDocument from 'pdfkit'
 import { Decimal } from '@prisma/client/runtime/library'
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -151,27 +152,36 @@ describe('PDF de la orden de compra', () => {
     expect(t).not.toContain('2 L')
   })
 
-  /** Cada `text()` en orden, con la página en que se pintó (cuenta los `addPage`, también los que pdfkit hace solo al desbordar). */
-  const conPaginas = async (items: unknown[]) => {
-    const proto = PDFDocument.prototype as unknown as Record<'addPage' | 'text', (...a: unknown[]) => unknown>
-    const { addPage, text } = proto
-    const dibujado: Array<{ t: string; pagina: number }> = []
+  /**
+   * Cada `text()` en orden, con la página en que se pintó (cuenta los `addPage`, también los que pdfkit hace solo al
+   * desbordar), su `y` y la fuente con que se pintó.
+   */
+  const conPaginas = async (items: unknown[], extra: Record<string, unknown> = {}) => {
+    const proto = PDFDocument.prototype as unknown as Record<'addPage' | 'text' | 'font', (...a: unknown[]) => unknown>
+    const { addPage, text, font } = proto
+    const dibujado: Array<{ t: string; pagina: number; y: number; fuente: string }> = []
     let pagina = 0
+    let fuente = ''
     proto.addPage = function (this: unknown, ...a: unknown[]) {
       pagina++
       return addPage.apply(this, a)
     }
+    proto.font = function (this: unknown, ...a: unknown[]) {
+      fuente = String(a[0])
+      return font.apply(this, a)
+    }
     proto.text = function (this: unknown, ...a: unknown[]) {
-      dibujado.push({ t: String(a[0]), pagina })
+      dibujado.push({ t: String(a[0]), pagina, y: a[2] as number, fuente })
       return text.apply(this, a)
     }
     try {
-      prismaMock.purchaseOrder.findUnique.mockResolvedValue(ordenCon(items))
+      prismaMock.purchaseOrder.findUnique.mockResolvedValue({ ...ordenCon(items), ...extra })
       await service.generatePurchaseOrderPDF('venue-1', 'po-1')
       return dibujado
     } finally {
       proto.addPage = addPage
       proto.text = text
+      proto.font = font
     }
   }
 
@@ -197,14 +207,58 @@ describe('PDF de la orden de compra', () => {
     expect(Math.max(...paginas)).toBeGreaterThan(1) // de verdad llegó a pasar a la página siguiente
   })
 
-  it('🔴 Helvetica sólo pinta Windows-1252: «⅓» sale «1/3» y «ℓ» sale «l», sin perder acentos ni «½»', async () => {
-    const raro = { ...leche('Caja de 12 (⅓ L c/u)'), rawMaterial: { ...leche().rawMaterial, name: 'Leche 1ℓ 🥛' } }
+  it('🔴 la medida sale tal cual («1⅓ L», «ℓ», acentos): el PDF usa Inter, no Helvetica (que sólo pinta Windows-1252)', async () => {
+    const raro = { ...leche('Caja de 6 botellas de 1⅓ L'), rawMaterial: { ...leche().rawMaterial, name: 'Leche 1ℓ' } }
     const conAcentos = { ...harina, rawMaterial: { ...harina.rawMaterial, name: 'Piña ½ cáscara' } }
-    const t = (await textos([raro, conAcentos])).map(x => x.t)
+    const dibujado = await conPaginas([raro, conAcentos])
 
-    expect(t).toContain('2 Caja de 12 (1/3 L c/u)')
-    expect(t).toContain('Leche 1l ?')
-    expect(t).toContain('Piña ½ cáscara')
+    const cantidad = dibujado.find(x => x.t === '2 Caja de 6 botellas de 1⅓ L')
+    expect(cantidad?.fuente).toBe('Inter')
+    expect(dibujado.find(x => x.t === 'Leche 1ℓ')?.fuente).toBe('Inter')
+    expect(dibujado.map(x => x.t)).toContain('Piña ½ cáscara')
+    expect(dibujado.find(x => x.t === 'ORDEN DE COMPRA')?.fuente).toBe('Inter-Bold')
+    expect(dibujado.filter(x => x.fuente.startsWith('Helvetica'))).toEqual([])
+  })
+
+  it('sin el archivo de la fuente, el PDF sale igual con Helvetica (sin cambiar el texto) en vez de tronar', async () => {
+    const fs = jest.requireActual<typeof import('fs')>('fs')
+    const existe = fs.existsSync
+    const sinTtf = jest.spyOn(fs, 'existsSync').mockImplementation(p => !String(p).endsWith('.ttf') && existe(p))
+    try {
+      const dibujado = await conPaginas([leche('Caja de 6 botellas de 1⅓ L')])
+      expect(dibujado.find(x => x.t === '2 Caja de 6 botellas de 1⅓ L')?.fuente).toBe('Helvetica')
+      expect(dibujado.filter(x => x.fuente.startsWith('Inter'))).toEqual([])
+    } finally {
+      sinTtf.mockRestore()
+    }
+  })
+
+  it('🔴 el bloque de totales va completo en una página y arriba del pie: «TOTAL:» y su importe nunca se separan', async () => {
+    // Presentación válida de 39 caracteres: baja a otra línea en su columna, como en la orden de 17 renglones de Codex D1 r2.
+    const P39 = 'Caja de 12 botellas de vidrio de 1 L cu'
+    const renglon = (i: number) => ({ ...leche(P39), id: `poi-${i}`, rawMaterial: { ...leche().rawMaterial, name: `Leche ${i}` } })
+    const conIva = { taxRate: new Decimal('0.16'), taxAmount: new Decimal('64'), total: new Decimal('9464.64') }
+
+    const separadas: number[] = []
+    const encimadas: number[] = []
+    const paginas: number[] = []
+    for (let k = 1; k <= 36; k++) {
+      const dibujado = await conPaginas(
+        Array.from({ length: k }, (_, i) => renglon(i)),
+        conIva,
+      )
+      const i = dibujado.findIndex(x => x.t === 'Subtotal:')
+      const bloque = dibujado.slice(i, i + 6)
+      expect(bloque[2].t.startsWith('IVA')).toBe(true)
+      expect(bloque.slice(4).map(x => x.t)).toEqual(['TOTAL:', '$9464.64'])
+      if (new Set(bloque.map(x => x.pagina)).size !== 1) separadas.push(k)
+      const pie = dibujado.find(x => x.t === 'Generado por Avoqado')!
+      if (pie.pagina === bloque[5].pagina && bloque[5].y + 15 > pie.y) encimadas.push(k)
+      paginas.push(bloque[0].pagina)
+    }
+
+    expect({ separadas, encimadas }).toEqual({ separadas: [], encimadas: [] })
+    expect(Math.max(...paginas)).toBeGreaterThan(1) // de verdad llegó a pasar a la página siguiente
   })
 
   it('una presentación larga que no cabe en su columna no se encima con el renglón de abajo', async () => {
@@ -213,7 +267,8 @@ describe('PDF de la orden de compra', () => {
     const siguiente = dibujado.find(x => x.t === 'Harina')!
 
     const doc = new PDFDocument({ size: 'LETTER', margin: 50 })
-    doc.fontSize(10).font('Helvetica')
+    doc.registerFont('Inter', path.join(__dirname, '../../../../src/assets/fonts/Inter-Regular.ttf'))
+    doc.fontSize(10).font('Inter')
     const alto = doc.heightOfString(cantidad.t, { width: 80 })
     expect(alto).toBeGreaterThan(20) // de verdad ocupa más de un renglón
     expect(siguiente.y).toBeGreaterThanOrEqual(cantidad.y + alto)
