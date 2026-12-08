@@ -1177,13 +1177,19 @@ async function applyEvaluatedDiscount(
       value: discount.value,
       amount: appliedAmount,
       appliedToItemIds: [],
-      reparto: nuevoRepartoDirigido(appliedAmount, discount.pesosPorRenglon ?? {}, { espejo: false, ambito: discount.ambito }),
+      reparto: nuevoRepartoDirigido(appliedAmount, discount.pesosPorRenglon ?? {}, {
+        espejo: false,
+        ambito: discount.ambito,
+        tope: discount.tope ?? null,
+      }),
       createdAt: new Date(),
     }
     const cabe = loQueLeCabe(await renglonesParaReparto(tx, orderId), await filasDeLaOrden(tx, orderId), nueva)
-    appliedAmount = Math.min(appliedAmount, cabe / 100)
+    appliedAmount = Math.min(appliedAmount, cabe.ahora / 100, cabe.alRecalcular / 100)
     const enLote = deferredUses !== undefined // sólo el lote automático difiere sus contadores
-    if (appliedAmount <= 0 && !enLote) {
+    // Rechazo a mano sólo si el recálculo tampoco le daría nada: si sólo falta un centavo de redondeo «ahora», nace en $0 y la ronda se lo
+    // da (Codex r5: develop la conservaba).
+    if (cabe.alRecalcular <= 0 && !enLote) {
       return {
         success: false,
         amount: 0,

@@ -1079,19 +1079,44 @@ describe('🔴 D5 (hz:518a5782) — loQueLeCabe: un % NUEVO de ámbito guarda lo
   const renglones = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c9')]
 
   it('80 % sobre A que otro 80 % ya rebajó: le caben $20, no $80', () => {
-    expect(loQueLeCabe(renglones, [ochentaA('uno', 80)], ochentaA('nueva', 80, 1))).toBe(2000)
+    expect(loQueLeCabe(renglones, [ochentaA('uno', 80)], ochentaA('nueva', 80, 1))).toEqual({ ahora: 2000, alRecalcular: 2000 })
   })
   it('control — sin otro descuento en A le cabe todo ($80)', () => {
-    expect(loQueLeCabe(renglones, [], ochentaA('nueva', 80, 1))).toBe(8000)
+    expect(loQueLeCabe(renglones, [], ochentaA('nueva', 80, 1))).toEqual({ ahora: 8000, alRecalcular: 8000 })
   })
   it('A ya regalada por otro descuento: le cabe $0 (a mano se rechaza; en el lote nace en $0 y crece al liberar lugar)', () => {
-    expect(loQueLeCabe(renglones, [fila('cien', 100, dirigido100A())], ochentaA('nueva', 80, 1))).toBe(0)
+    expect(loQueLeCabe(renglones, [fila('cien', 100, dirigido100A())], ochentaA('nueva', 80, 1))).toEqual({ ahora: 0, alRecalcular: 0 })
   })
   it('el mismo número que el recálculo (`importesDeLasFilas`) le da a la fila', () => {
     const uno = ochentaA('uno', 80)
     const nueva = ochentaA('nueva', 80, 1)
     const { montosRederivados } = importesDeLasFilas(renglones, [uno, nueva])
-    expect(aCentavos(montosRederivados.get('nueva'))).toBe(loQueLeCabe(renglones, [uno], nueva))
+    expect(aCentavos(montosRederivados.get('nueva'))).toBe(loQueLeCabe(renglones, [uno], nueva).alRecalcular)
+  })
+
+  // Codex r5 de D5: una fila vieja repartida con sus centavos guardados puede dejarle a la nueva un centavo distinto del que le dará la
+  // ronda (que reparte desde el precio de cada renglón). `alRecalcular` es el de la ronda; el motor guarda el menor de los dos.
+  it('una fila vieja que el recálculo re-deriva distinto: alRecalcular es lo que da importesDeLasFilas, aunque `ahora` difiera', () => {
+    const tres = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c1'), rp('c', 99.9, 'pc', 'c1')]
+    // Un 25 % de la categoría guardado con un reparto viejo que cargó todo a C: «ahora» A tiene más lugar del que tendrá al recalcular.
+    const viejo = fila('veinticinco', 74.98, nuevoRepartoDirigido(74.98, { c: 74.98 }, { espejo: false, ambito }), {
+      type: 'PERCENTAGE',
+      value: 25,
+    })
+    const nueva = fila(
+      'nueva',
+      100,
+      nuevoRepartoDirigido(100, { a: 100 }, { espejo: false, ambito: { productos: ['pa'], categorias: [] } }),
+      {
+        type: 'PERCENTAGE',
+        value: 100,
+        createdAt: t(1),
+      },
+    )
+    const cabe = loQueLeCabe(tres, [viejo], nueva)
+    expect(cabe.ahora).toBe(10000)
+    expect(cabe.alRecalcular).toBe(aCentavos(importesDeLasFilas(tres, [viejo, nueva]).montosRederivados.get('nueva')))
+    expect(cabe.alRecalcular).toBeLessThan(cabe.ahora)
   })
 
   function dirigido100A() {

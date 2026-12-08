@@ -187,6 +187,46 @@ describe('🔴 D5: un % de ámbito guarda lo que le cabe a sus renglones', () =>
     }
   })
 
+  // Codex r5: al aplicar, las filas viejas se reparten con sus centavos guardados; la ronda las reparte desde el precio de cada renglón y
+  // podía mover un centavo (el 50 % bajaba de $65.00 a $64.99 al agregar un producto ajeno). Se guarda lo que la ronda le dará.
+  it('Codex r5: A y B de $100 y C de $99.90 con 95 % a B, 25 % de los tres y 50 % de A y B ⇒ una ronda ajena no cambia ningún descuento', async () => {
+    const w = (await prisma.menuCategory.create({ data: { venueId, name: 'W', slug: `w-${venueId}` } })).id
+    const producto = async (sku: string, price: number) =>
+      (await prisma.product.create({ data: { venueId, categoryId: w, name: sku, sku, price } })).id
+    const [a, b, c] = [await producto('R5-A', 100), await producto('R5-B', 100), await producto('R5-C', 99.9)]
+    const o = await crearEnTerminal(venueId, {
+      items: [
+        { productId: a, quantity: 1, unitPrice: 100 },
+        { productId: b, quantity: 1, unitPrice: 100 },
+        { productId: c, quantity: 1, unitPrice: 99.9 },
+      ],
+      staffId,
+      taxAmount: 0,
+      subtotal: 299.9,
+      total: 299.9,
+      tip: 0,
+    } as any)
+    const noventaYCincoB = await porcentaje(95, { producto: b })
+    const veinticinco = await porcentaje(25, { categoria: w })
+    const cincuentaAB = await prisma.discount.create({
+      data: { venueId, name: '50 % A y B', type: 'PERCENTAGE', value: 50, scope: 'ITEM', targetItemIds: [a, b], isStackable: true },
+    })
+    for (const d of [noventaYCincoB, veinticinco, cincuentaAB]) expect(await aplicar(o.id, d.id)).toMatchObject({ success: true })
+    const importes = async () =>
+      (await prisma.orderDiscount.findMany({ where: { orderId: o.id }, orderBy: { id: 'asc' } })).map(f => Number(f.amount))
+    const antes = { importes: await importes(), total: (await cabecera(o.id)).total }
+    // Cada fila reparte exactamente lo que guarda (no queda dinero sin repartir).
+    for (const f of await prisma.orderDiscount.findMany({ where: { orderId: o.id } })) {
+      const repartido = Object.values((f.reparto as { renglones: Record<string, number> }).renglones).reduce((x, y) => x + y, 0)
+      expect(repartido).toBe(Math.round(Number(f.amount) * 100))
+    }
+
+    await ronda(o.id, dId) // $100 fuera de los tres descuentos
+
+    expect(await importes()).toEqual(antes.importes)
+    expect((await cabecera(o.id)).total).toBe(Math.round((antes.total + 100) * 100) / 100)
+  })
+
   it('control — un % de ámbito con lugar de sobra guarda lo suyo, como hoy', async () => {
     const orderId = await cuenta([aId, bId, cId])
     const diez = await porcentaje(10, { categoria: categoriaX })
