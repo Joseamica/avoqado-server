@@ -703,14 +703,18 @@ describe('B del cobro: la base niega un cobro nuevo en una sucursal con las vent
   it('la devolución pasa (tipo REFUND y monto negativo)', async () => {
     const { id } = await cuentaQueYaExistia()
     await ventasApagadas()
-    await prisma.payment.create({ data: datosDeCobro(id, { type: 'REFUND', amount: new Prisma.Decimal(-100), netAmount: new Prisma.Decimal(-100) }) })
+    await prisma.payment.create({
+      data: datosDeCobro(id, { type: 'REFUND', amount: new Prisma.Decimal(-100), netAmount: new Prisma.Decimal(-100) }),
+    })
     expect(await cobros()).toBe(1)
   })
 
   it('la devolución sólo de propina (monto 0, tipo REFUND) también pasa', async () => {
     const { id } = await cuentaQueYaExistia()
     await ventasApagadas()
-    await prisma.payment.create({ data: datosDeCobro(id, { type: 'REFUND', amount: new Prisma.Decimal(0), tipAmount: new Prisma.Decimal(-10) }) })
+    await prisma.payment.create({
+      data: datosDeCobro(id, { type: 'REFUND', amount: new Prisma.Decimal(0), tipAmount: new Prisma.Decimal(-10) }),
+    })
     expect(await cobros()).toBe(1)
   })
 
@@ -718,7 +722,11 @@ describe('B del cobro: la base niega un cobro nuevo en una sucursal con las vent
     const { id } = await cuentaQueYaExistia()
     await ventasApagadas()
     await negada(prisma.payment.create({ data: datosDeCobro(id, { type: 'REFUND', amount: new Prisma.Decimal(50) }) }))
-    await negada(prisma.payment.create({ data: datosDeCobro(id, { type: 'REFUND', amount: new Prisma.Decimal(-10), tipAmount: new Prisma.Decimal(30) }) }))
+    await negada(
+      prisma.payment.create({
+        data: datosDeCobro(id, { type: 'REFUND', amount: new Prisma.Decimal(-10), tipAmount: new Prisma.Decimal(30) }),
+      }),
+    )
     await negada(prisma.payment.create({ data: datosDeCobro(id, { amount: new Prisma.Decimal(-10), tipAmount: new Prisma.Decimal(30) }) }))
     expect(await cobros()).toBe(0)
   })
@@ -766,7 +774,9 @@ describe('B del cobro: la base niega un cobro nuevo en una sucursal con las vent
     await negada(
       prisma.$transaction(async tx => {
         await declararSinVentaNuevaEnTx(tx, f.venueId, id, 'devolucion')
-        await tx.payment.create({ data: datosDeCobro(id, { type: 'REFUND', amount: new Prisma.Decimal(-100), netAmount: new Prisma.Decimal(-100) }) })
+        await tx.payment.create({
+          data: datosDeCobro(id, { type: 'REFUND', amount: new Prisma.Decimal(-100), netAmount: new Prisma.Decimal(-100) }),
+        })
         await tx.payment.create({ data: datosDeCobro(id) })
       }),
     )
