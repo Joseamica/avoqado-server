@@ -499,6 +499,8 @@ const purchaseOrderOperationId = z.string().uuid('La llave del guardado no es v�
 export const CreatePurchaseOrderSchema = z.object({
   body: z.object({
     operationId: purchaseOrderOperationId,
+    allowDuplicate: z.boolean({ invalid_type_error: 'Indica si quieres crear otra orden igual' }).optional(),
+    expectedStaffId: z.string().cuid('La cuenta de la captura no es válida').optional(),
     status: z
       .enum([PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.CONFIRMED], {
         errorMap: () => ({ message: 'El alta sólo puede confirmarse o guardarse como borrador' }),

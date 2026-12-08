@@ -11,7 +11,7 @@ import {
 import { createPurchaseOrder as createPurchaseOrderDelPos } from '@/services/mobile/purchase-order.mobile.service'
 import { previewSupplierInvoiceInventory, confirmSupplierInvoiceInventory } from '@/services/dashboard/supplierInvoiceInventory.service'
 import { rejectPurchaseOrder } from '@/services/dashboard/purchaseOrderWorkflow.service'
-import { CreatePurchaseOrderDto } from '@/schemas/dashboard/inventory.schema'
+import { CreatePurchaseOrderSchema, CreatePurchaseOrderDto } from '@/schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
 import { Prisma } from '@prisma/client'
 
@@ -156,6 +156,96 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
       items: renglones(n, 100),
     } satisfies CreatePurchaseOrderDto & { operationId: string }
   }
+
+  const confirmar = (n: Negocio, cambios: Partial<CreatePurchaseOrderDto> & { allowDuplicate?: boolean } = {}) =>
+    createPurchaseOrder(
+      n.venueId,
+      CreatePurchaseOrderSchema.parse({ body: { ...datosConLlave(n), status: 'CONFIRMED', ...cambios }, params: { venueId: n.venueId } })
+        .body,
+      n.staffId,
+    )
+
+  it('r6-1: una segunda confirmación igual con otra llave devuelve 409 y el folio original', async () => {
+    const n = await negocio()
+    const original = await confirmar(n)
+    await expect(confirmar(n)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PURCHASE_ORDER_DUPLICATE',
+      details: { id: original.id, orderNumber: original.orderNumber },
+    })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
+  })
+
+  it('r6-1: dos confirmaciones iguales simultáneas crean una sola orden', async () => {
+    const n = await negocio()
+    const results = await Promise.allSettled([confirmar(n), confirmar(n)])
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+    expect(results).toContainEqual(expect.objectContaining({ status: 'rejected', reason: expect.objectContaining({ statusCode: 409 }) }))
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
+  })
+
+  it('r6-1: una captura de otra cuenta no se confirma con el usuario actual', async () => {
+    const n = await negocio()
+    const other = await negocio()
+    const body = CreatePurchaseOrderSchema.parse({
+      body: { ...datosConLlave(n), status: 'CONFIRMED', expectedStaffId: other.staffId },
+      params: { venueId: n.venueId },
+    }).body
+    await expect(createPurchaseOrder(n.venueId, body, n.staffId)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PURCHASE_ORDER_ACTOR_CHANGED',
+    })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(0)
+  })
+
+  it('r6-1: la bandera explícita permite otra igual y su reintento devuelve ese segundo folio', async () => {
+    const n = await negocio()
+    const original = await confirmar(n)
+    const operationId = randomUUID()
+    const orderDate = new Date().toISOString()
+    const otra = await confirmar(n, { allowDuplicate: true, operationId, orderDate })
+    expect(otra.id).not.toBe(original.id)
+    expect(await confirmar(n, { allowDuplicate: true, operationId, orderDate })).toMatchObject({
+      id: otra.id,
+      orderNumber: otra.orderNumber,
+    })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(2)
+  })
+
+  it('r6-1: dos renglones distintos con el mismo total permiten otra orden', async () => {
+    const n = await negocio()
+    const original = await confirmar(n)
+    const other = await confirmar(n, { items: [{ ...renglones(n, 50)[0], quantityOrdered: 2 }] })
+    expect(other.total.equals(original.total)).toBe(true)
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(2)
+  })
+
+  it('r6-1: compara los mismos renglones aunque cambien de orden y deja pasar si sólo quedan canceladas o vencidas', async () => {
+    const n = await negocio()
+    const second = await prisma.rawMaterial.create({
+      data: {
+        venueId: n.venueId,
+        name: 'Segundo insumo',
+        sku: 'SEGUNDO',
+        category: 'OTHER',
+        unit: 'KILOGRAM',
+        unitType: 'WEIGHT',
+        currentStock: 0,
+        minimumStock: 0,
+        reorderPoint: 0,
+        costPerUnit: 50,
+        avgCostPerUnit: 50,
+      },
+    })
+    const items = [...renglones(n, 25), { ...renglones(n, 50)[0], rawMaterialId: second.id }]
+    const original = await confirmar(n, { items })
+    const inverted = [...items].reverse()
+    await expect(confirmar(n, { items: inverted })).rejects.toMatchObject({ code: 'PURCHASE_ORDER_DUPLICATE' })
+    await prisma.purchaseOrder.update({ where: { id: original.id }, data: { status: 'CANCELLED' } })
+    const other = await confirmar(n, { items: inverted })
+    await prisma.purchaseOrder.update({ where: { id: other.id }, data: { createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) } })
+    await expect(confirmar(n, { items })).resolves.toMatchObject({ status: 'CONFIRMED' })
+  })
 
   it('crea confirmada de una vez y dos altas simultáneas con la misma llave devuelven el mismo folio y dos asientos', async () => {
     const n = await negocio()

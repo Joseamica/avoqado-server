@@ -10,7 +10,7 @@ import {
   Unit,
 } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import AppError from '../../errors/AppError'
+import AppError, { ConflictError } from '../../errors/AppError'
 import { normalizeLegacyActivityActor } from '../../lib/activityAuditActor'
 import {
   CreatePurchaseOrderDto,
@@ -45,6 +45,7 @@ import PDFDocument from 'pdfkit'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { utcTs } from '../../utils/sqlDates'
 
 /**
  * Un renglón de orden de compra apunta a UN insumo de cocina O a UN producto de
@@ -812,7 +813,61 @@ async function resolvePresentationSnapshots(
   return snapshots
 }
 
+async function checkDuplicatePurchaseOrder(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  supplierId: string,
+  total: Decimal,
+  items: Prisma.PurchaseOrderItemCreateWithoutPurchaseOrderInput[],
+) {
+  const lines = JSON.stringify(
+    items.map(item => ({
+      material: item.rawMaterial?.connect?.id,
+      product: item.product?.connect?.id,
+      quantity: item.quantityOrdered,
+      unit: item.unit,
+      price: item.unitPrice,
+      presentation: item.presentationName,
+      factor: item.presentationFactor,
+    })),
+  )
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000)
+  // Compare the full multiset in Postgres using the same precision as the stored lines.
+  const [existing] = await tx.$queryRaw<Pick<PurchaseOrder, 'id' | 'orderNumber'>[]>`
+    WITH requested AS (
+      SELECT jsonb_agg(line ORDER BY line) AS lines
+      FROM jsonb_to_recordset(${lines}::jsonb) AS item (
+        material text, product text, quantity numeric(12,3), unit text, price numeric(14,8),
+        presentation text, factor numeric(14,6)
+      )
+      CROSS JOIN LATERAL (SELECT jsonb_build_array(material, product, quantity, unit, price, presentation, factor) AS line) row
+    )
+    SELECT po.id, po."orderNumber"
+    FROM "PurchaseOrder" po CROSS JOIN requested
+    WHERE po."venueId" = ${venueId} AND po."supplierId" = ${supplierId}
+      AND po."createdAt" >= ${utcTs(since)}
+      AND po.status <> 'CANCELLED' AND po.total = ${total}
+      AND requested.lines = (
+        SELECT jsonb_agg(line ORDER BY line)
+        FROM "PurchaseOrderItem" item
+        CROSS JOIN LATERAL (
+          SELECT jsonb_build_array(item."rawMaterialId", item."productId", item."quantityOrdered", item.unit,
+            item."unitPrice", item."presentationName", item."presentationFactor") AS line
+        ) row
+        WHERE item."purchaseOrderId" = po.id
+      )
+    ORDER BY po."createdAt" DESC, po.id DESC
+    LIMIT 1
+  `
+  if (existing) {
+    throw new ConflictError(`Ya existe una orden igual: ${existing.orderNumber}`, 'PURCHASE_ORDER_DUPLICATE', existing)
+  }
+}
+
 export async function createPurchaseOrder(venueId: string, data: CreatePurchaseOrderDto, staffId?: string): Promise<PurchaseOrder> {
+  if (data.expectedStaffId && data.expectedStaffId !== staffId) {
+    throw new ConflictError('Cambió la cuenta. Vuelve a entrar con la cuenta que inició la orden.', 'PURCHASE_ORDER_ACTOR_CHANGED')
+  }
   const prepare = async (db: Prisma.TransactionClient = prisma) => {
     // Verify supplier exists and belongs to venue
     const supplier = await db.supplier.findFirst({
@@ -868,6 +923,25 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
     async tx => {
       const { subtotalAlCentavo, taxRate, taxAmount, commissionRate, commission, totalAmount, presentationSnapshots } =
         prepared ?? (await prepare(tx))
+      const items = data.items.map((item, index) => {
+        const presentation = presentationSnapshots.get(index)
+        return {
+          ...(item.rawMaterialId ? { rawMaterial: { connect: { id: item.rawMaterialId } } } : {}),
+          ...(item.productId ? { product: { connect: { id: item.productId } } } : {}),
+          quantityOrdered: item.quantityOrdered,
+          // A purchase presentation uses the base unit plus its frozen name and factor.
+          unit: presentation?.baseUnit ?? (item.unit as Unit),
+          unitPrice: item.unitPrice,
+          total: importeDelRenglon(item),
+          quantityReceived: 0,
+          presentationName: presentation?.name ?? null,
+          presentationFactor: presentation?.factor ?? null,
+        }
+      })
+      if (data.status === PurchaseOrderStatus.CONFIRMED) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`purchase-order-confirm:${venueId}:${data.supplierId}`}, 0))`
+        if (data.allowDuplicate !== true) await checkDuplicatePurchaseOrder(tx, venueId, data.supplierId, totalAmount, items)
+      }
       const orderNumber = await lockAndGenerateOrderNumber(tx, venueId)
       const order = await tx.purchaseOrder.create({
         data: {
@@ -891,27 +965,7 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
           shippingCity: data.shippingCity,
           shippingState: data.shippingState,
           shippingZipCode: data.shippingZipCode,
-          items: {
-            create: data.items.map((item, index) => {
-              const itemTotal = importeDelRenglon(item)
-              const presentation = presentationSnapshots.get(index)
-              return {
-                // Insumo de cocina O producto de reventa, nunca los dos: la exclusividad
-                // ya la garantizó el esquema Zod de entrada.
-                ...(item.rawMaterialId ? { rawMaterial: { connect: { id: item.rawMaterialId } } } : {}),
-                ...(item.productId ? { product: { connect: { id: item.productId } } } : {}),
-                quantityOrdered: item.quantityOrdered,
-                // Con presentación, la unidad del renglón es la BASE del insumo: el
-                // enum no puede decir "caja", eso lo dice `presentationName`.
-                unit: presentation ? presentation.baseUnit : (item.unit as Unit),
-                unitPrice: item.unitPrice,
-                total: itemTotal,
-                quantityReceived: 0,
-                presentationName: presentation?.name ?? null,
-                presentationFactor: presentation?.factor ?? null,
-              }
-            }),
-          },
+          items: { create: items },
         },
         include: {
           supplier: true,
