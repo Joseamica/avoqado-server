@@ -19,6 +19,7 @@ beforeEach(() => {
   prismaMock.paymentLink.count.mockResolvedValue(0 as any)
   prismaMock.onlineOrderCharge.count.mockResolvedValue(0 as any)
   prismaMock.reservationCheckout.count.mockResolvedValue(0 as any)
+  prismaMock.reservation.count.mockResolvedValue(0 as any)
 })
 
 describe('deleteEcommerceMerchant — cargos de pedidos en línea', () => {
@@ -97,5 +98,21 @@ describe('F1 · canal con pagos en línea de reservas en curso', () => {
 
     await updateEcommerceMerchant('m1', { providerCredentials: { connectAccountId: 'acct_2' } } as any, 'v1')
     expect(prismaMock.ecommerceMerchant.update).toHaveBeenCalledTimes(1)
+  })
+})
+
+// hz:ea4f509b:D7 G1 (Codex r2 B1): una cita pagada guarda el canal que cobró; su devolución lo necesita. El panel lo cuenta como
+// historial con la MISMA regla que el borrado del SUPERADMIN (toda reserva ligada al canal).
+describe('G1 · canal con reservas que cobraron por él', () => {
+  it('borrar desde el panel → 409 que lo dice, sin borrar', async () => {
+    prismaMock.reservation.count.mockResolvedValue(2 as any)
+
+    await expect(deleteEcommerceMerchant('m1', 'v1')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'ECOMMERCE_MERCHANT_HAS_RESERVATIONS',
+      message: expect.stringContaining('2 reservaciones con anticipo en línea'),
+    })
+    expect(prismaMock.reservation.count).toHaveBeenCalledWith({ where: { ecommerceMerchantId: 'm1' } })
+    expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
   })
 })
