@@ -16,6 +16,8 @@ const provider = {
   createCheckoutSession: jest.fn(),
   expireAuthorizationCheckout: jest.fn(),
   refund: jest.fn(),
+  getRefund: jest.fn(),
+  listRefunds: jest.fn(),
 }
 jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => provider }))
 jest.mock('@/services/payments/ecommerceCapability', () => ({
@@ -29,6 +31,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { createDepositCheckoutForConsumer, finalizeDepositCheckoutForConsumer } from '@/services/consumer/reservation.consumer.service'
 import { processStripeConnectWebhookEvent } from '@/services/payments/reservation-deposit-webhook.service'
+import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 
 const RUN = Date.now()
 
@@ -121,6 +124,8 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
     provider.createCheckoutSession.mockReset()
     provider.expireAuthorizationCheckout.mockReset().mockResolvedValue(undefined)
     provider.refund.mockReset().mockResolvedValue({ status: 'SUCCEEDED', refundId: 're_simulado' })
+    // Cada intento de devolver consulta primero las devoluciones del cobro (Codex r9 #1).
+    provider.listRefunds.mockReset().mockResolvedValue([])
   })
 
   afterAll(async () => {
@@ -192,7 +197,8 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
       const fila = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })
       expect(fila.status).toBe('CANCELLED')
       expect(fila.depositStatus).toBe('PAID')
-      expect(fila.refundStatus).toBe('FAILED')
+      // hz:ea4f509b:D2 (dirección A): un error pasajero de Stripe deja la devolución «en proceso»; la termina el reintento.
+      expect(fila.refundStatus).toBe('PENDING')
       expect((await anomalias(r.id)).map(a => [a.category, a.resolvedAt])).toEqual([['DEPOSIT_PAID_ON_CANCELLED_RESERVATION', null]])
     })
 
@@ -315,10 +321,110 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
       expect((await anomalias(r.id)).map(a => a.resolvedAt !== null)).toEqual([true])
     })
 
-    // Caso DECLARADO, sin prueba a propósito (Codex 0-r5 #1, decisión «B» del 24-nov): si la cancelación de la clase está EN CURSO
-    // (escribió la clase y no ha confirmado) cuando la app confirma el pago de una reserva vencida, la clase se lee sin candado y se
-    // ve viva: la reserva revive con su depósito en una clase cancelada. El candado que lo cerraba trajo un interbloqueo (0-r6) y,
-    // ordenado, dos regresiones (0-r7). Ver `anticipos-ganados/promesa-0.md`, «Lo que queda abierto».
+    // hz:ea4f509b:D2, Codex r9 #2 (antes caso declarado de 0-r5 #1): «Cancelar clase» aparta también las reservas vencidas de la clase
+    // (en orden, después de la clase) y el cobro lee la clase DESPUÉS de apartar su reserva. Así, el aviso de Stripe nunca deja una
+    // reserva confirmada en una clase cancelada: o lee la clase ya cancelada, o la revive antes y la cancelación la vuelve a cancelar
+    // con su devolución.
+    describe('🔴 «Cancelar clase» cruzada con el pago tardío de una reserva vencida de esa clase (Codex r9 #2)', () => {
+      const preparar = async (sufijo: string) => {
+        const categoria = await prisma.menuCategory.create({ data: { venueId: venueId!, name: `Clases ${sufijo}`, slug: `clases-${sufijo}-${RUN}` } })
+        const producto = await prisma.product.create({
+          data: { venueId: venueId!, sku: `${sufijo}-${RUN}`, name: 'Pilates', categoryId: categoria.id, price: new Prisma.Decimal(200), type: 'CLASS' },
+        })
+        const clase = await prisma.classSession.create({
+          data: {
+            venueId: venueId!,
+            productId: producto.id,
+            startsAt: new Date(Date.now() + 86_400_000),
+            endsAt: new Date(Date.now() + 90_000_000),
+            duration: 60,
+            capacity: 10,
+          },
+        })
+        const vencidaDe = () =>
+          mkReservation({
+            classSessionId: clase.id,
+            productId: producto.id,
+            status: 'CANCELLED',
+            cancelledBy: 'SYSTEM',
+            cancellationReason: 'Reservation deposit payment window expired',
+            cancelledAt: new Date(),
+            depositStatus: 'EXPIRED',
+          })
+        const vivaDe = () => mkReservation({ classSessionId: clase.id, productId: producto.id, status: 'CONFIRMED', depositStatus: null })
+        return { clase, vencidaDe, vivaDe }
+      }
+
+      /** Otra transacción retiene una reserva: la cancelación se queda esperando ahí, ya con la clase escrita y sin confirmar. */
+      const retener = (reservationId: string) => {
+        let soltar!: () => void
+        const suelta = new Promise<void>(res => (soltar = res))
+        let tomada!: () => void
+        const yaTomada = new Promise<void>(res => (tomada = res))
+        const hecho = prisma.$transaction(
+          async tx => {
+            await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} FOR UPDATE`
+            tomada()
+            await suelta
+          },
+          { timeout: 30_000 },
+        )
+        return { yaTomada, soltar: () => (soltar(), hecho) }
+      }
+
+      const esperar = (ms: number) => new Promise(res => setTimeout(res, ms))
+
+      it('el aviso llega mientras la cancelación espera ANTES de apartar la vencida: la revive y la cancelación la vuelve a cancelar y devolver', async () => {
+        const { clase, vencidaDe, vivaDe } = await preparar('cruce-a')
+        const viva = await vivaDe() // creada antes: la cancelación la aparta primero
+        const vencida = await vencidaDe()
+        const candado = retener(viva.id)
+        await candado.yaTomada
+
+        const cancelacion = cancelClassSession(venueId!, clase.id).then(
+          () => 'ok',
+          (e: Error) => e.message,
+        )
+        await esperar(400) // ya escribió la clase y espera la reserva retenida
+        await processStripeConnectWebhookEvent(avisoDeStripe(vencida.checkoutSessionId!) as never)
+        await candado.soltar()
+        expect(await cancelacion).toBe('ok')
+
+        const fila = await prisma.reservation.findUniqueOrThrow({ where: { id: vencida.id } })
+        expect((await prisma.classSession.findUniqueOrThrow({ where: { id: clase.id } })).status).toBe('CANCELLED')
+        expect(fila.status).toBe('CANCELLED')
+        expect(fila.depositStatus).toBe('REFUNDED')
+        expect(provider.refund).toHaveBeenCalledTimes(1)
+      })
+
+      it('el aviso llega cuando la cancelación YA apartó la vencida: espera, lee la clase cancelada y devuelve sin revivirla', async () => {
+        const { clase, vencidaDe, vivaDe } = await preparar('cruce-b')
+        const vencida = await vencidaDe() // creada antes: la cancelación la aparta primero
+        const viva = await vivaDe()
+        const candado = retener(viva.id)
+        await candado.yaTomada
+
+        const cancelacion = cancelClassSession(venueId!, clase.id).then(
+          () => 'ok',
+          (e: Error) => e.message,
+        )
+        await esperar(400) // ya apartó la vencida y espera la viva retenida
+        const aviso = processStripeConnectWebhookEvent(avisoDeStripe(vencida.checkoutSessionId!) as never).then(
+          () => 'ok',
+          (e: Error) => e.message,
+        )
+        await esperar(300)
+        await candado.soltar()
+        expect(await cancelacion).toBe('ok')
+        expect(await aviso).toBe('ok')
+
+        const fila = await prisma.reservation.findUniqueOrThrow({ where: { id: vencida.id } })
+        expect(fila.status).toBe('CANCELLED')
+        expect(fila.cancellationReason).toBe('Reservation deposit payment window expired')
+        expect(fila.depositStatus).toBe('REFUNDED')
+        expect(provider.refund).toHaveBeenCalledTimes(1)
+      })
+    })
 
     it('cancelación de una clase con 2 reservas cruzada con la confirmación de una vencida: las dos terminan, sin interbloqueo (Codex 0-r6)', async () => {
       const categoria = await prisma.menuCategory.create({ data: { venueId: venueId!, name: 'Clases 3', slug: `clases-dep3-${RUN}` } })
@@ -443,6 +549,39 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
       expect((await anomalias(r.id)).map(a => a.category)).toEqual(['DEPOSIT_PAID_ON_CANCELLED_RESERVATION'])
     })
 
+    // Codex r8 A#3: recepción canceló con el depósito por pagar, la conciliación lo venció y después llegó el aviso de un pago real.
+    // Antes sólo dejaba una anomalía: el dinero quedaba cobrado y sin dueño.
+    it('🔴 aviso tardío sobre un depósito VENCIDO de una reserva que una persona canceló: registra el cobro y lo devuelve', async () => {
+      const r = await mkReservation({ status: 'CANCELLED', cancelledBy: 'staff-1', cancelledAt: new Date(), depositStatus: 'EXPIRED' })
+
+      await processStripeConnectWebhookEvent(avisoDeStripe(r.checkoutSessionId!) as never)
+
+      const fila = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })
+      expect(fila.status).toBe('CANCELLED')
+      expect(fila.depositStatus).toBe('REFUNDED')
+      expect(fila.depositProcessorRef).toBe('pi_simulado')
+      expect(provider.refund).toHaveBeenCalledTimes(1)
+      expect((await anomalias(r.id)).map(a => [a.category, a.resolvedAt !== null])).toEqual([['DEPOSIT_PAID_ON_CANCELLED_RESERVATION', true]])
+    })
+
+    it('🔴 aviso tardío sobre un depósito vencido por el plazo (sin otra cancelación): se acepta igual que en la app (PAID y CONFIRMED)', async () => {
+      const r = await mkReservation({
+        status: 'CANCELLED',
+        cancelledBy: 'SYSTEM',
+        cancellationReason: 'Reservation deposit payment window expired',
+        cancelledAt: new Date(),
+        depositStatus: 'EXPIRED',
+      })
+
+      await processStripeConnectWebhookEvent(avisoDeStripe(r.checkoutSessionId!) as never)
+
+      const fila = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })
+      expect(fila.status).toBe('CONFIRMED')
+      expect(fila.depositStatus).toBe('PAID')
+      expect(provider.refund).not.toHaveBeenCalled()
+      expect(await anomalias(r.id)).toHaveLength(0)
+    })
+
     it('regresión: reserva viva ⇒ PAID y CONFIRMED, sin alerta ni devolución', async () => {
       const r = await mkReservation({})
       await processStripeConnectWebhookEvent(avisoDeStripe(r.checkoutSessionId!) as never)
@@ -459,6 +598,41 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
       const fila = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })
       expect(fila.depositStatus).toBe('PENDING')
       expect(fila.status).toBe('PENDING')
+    })
+  })
+
+  // Codex r8 A#1: el barrido de devoluciones es UNA consulta para todos los negocios; una devolución que Stripe deja pendiente
+  // semanas junta intentos, y con 35 el intervalo se salía del rango de Postgres y la consulta entera tronaba.
+  describe('barrido de devoluciones', () => {
+    it('🔴 una devolución con 40 intentos no tumba el barrido: se consulta y sigue «en proceso»', async () => {
+      const { reintentarDevolucionesPedidas } = await import('@/services/payments/devolucionDelDeposito')
+      const r = await mkReservation({
+        status: 'CANCELLED',
+        cancelledBy: 'staff-1',
+        cancelledAt: new Date(),
+        depositStatus: 'PAID',
+        depositProcessorRef: 'pi_viejo',
+        refundStatus: 'PENDING',
+        refundProcessorRef: 're_pendiente',
+        refundRetryCount: 40,
+        refundRequestedAt: new Date(Date.now() - 7 * 3_600_000),
+      })
+      provider.getRefund.mockReset().mockResolvedValue({ refundId: 're_pendiente', status: 'PENDING', amountCents: 10000, failureReason: null })
+      // La consulta es de toda la base: sólo esta reserva se deja leer, para no tocar las de otras pruebas que corren a la vez.
+      const real = prisma.reservation.findFirst.bind(prisma.reservation)
+      const espia = jest
+        .spyOn(prisma.reservation, 'findFirst')
+        .mockImplementation(((a: { where?: { id?: string } }) => (a?.where?.id === r.id ? real(a as never) : Promise.resolve(null))) as never)
+      try {
+        await expect(reintentarDevolucionesPedidas()).resolves.toBeGreaterThanOrEqual(1)
+      } finally {
+        espia.mockRestore()
+      }
+
+      const fila = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })
+      expect(fila.refundRetryCount).toBe(41)
+      expect(fila.refundStatus).toBe('PENDING')
+      expect(provider.getRefund).toHaveBeenCalledWith(expect.anything(), 're_pendiente')
     })
   })
 

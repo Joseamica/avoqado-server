@@ -10,14 +10,18 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
-browserTested: 2026-11-12
+sourceRef: a724a82c13715068b5370f16a46dd11a1fdd2df9
+browserTested: 2026-12-07
 keywords:
   - cancelar reservación
   - confirmar cita
   - check-in de la cita
   - no se presentó
   - no show
+  - devolución del depósito
+  - devolución en proceso
+  - la devolución está tardando
+  - no supimos si el cambio quedó
 ---
 
 ## Antes de empezar
@@ -29,11 +33,13 @@ Reservaciones es para los negocios que tienen incluida esa función. Para confir
 1. En *Reservaciones* › *Resumen*, toca la reservación para abrirla.
 2. Si está pendiente, toca *Confirmar*: sale «Reservación confirmada».
 3. Cuando el cliente llegue, toca *Check-in*. Al terminar, toca *Completar*.
-4. Si una reservación confirmada no llegó, toca *Marcar No Show* y confírmalo con *Marcar No Show*.
-5. Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: sale «Reservación cancelada».
+4. Si una reservación confirmada no llegó, toca *Marcar No Show* y confírmalo con *Marcar No Show*: mientras se guarda, el botón dice «Marcando…».
+5. Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: mientras se guarda, el botón dice «Cancelando…»; al terminar sale «Reservación cancelada».
 
 ## Problemas frecuentes
 
 - *Cancelar* sale mientras la reservación está pendiente o confirmada.
 - Si la reservación tenía depósito o usó créditos de un paquete, al cancelarla se aplican las reglas de *Cancelación* de tu negocio. No le prometas una devolución al cliente: si pregunta por ella, pide que lo revise una persona del equipo de Avoqado.
-- Si al cancelar sale un error, no lo repitas: la reservación pudo quedar cancelada, con su depósito o sus créditos en proceso. Pide que lo revise una persona del equipo de Avoqado.
+- Si se va el internet al tocar *Confirmar Cancelación*, la ventana se cierra, la reservación se vuelve a cargar y sale «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.». Espera unos segundos y vuelve a abrir la reservación: si dice *Cancelada*, sí quedó. Si sigue igual, vuelve a cancelarla: no se devuelve ni se descuenta nada dos veces.
+- Si sale otro error, la ventana sigue abierta con su mensaje. Si no se resuelve, pide que lo revise una persona del equipo de Avoqado.
+- Si el depósito ya estaba pagado y se devuelve, en la reservación, en *Depósito*, sale *Devolución*: «En proceso: se termina sola» quiere decir que la devolución ya se pidió y se termina sola; no hace falta hacer nada. Si dice «No se pudo devolver», debajo sale el motivo: pide que lo revise una persona del equipo de Avoqado. Si al dueño le llega el aviso «La devolución del depósito de … está tardando», Avoqado la sigue intentando sola y la reservación dirá «Reembolsado» en cuanto quede: no la devuelvas por otro lado; si en un par de días sigue igual, pide que lo revise una persona del equipo de Avoqado. Si las reglas de *Cancelación* lo retienen, en *Estado* sale «Retenido».

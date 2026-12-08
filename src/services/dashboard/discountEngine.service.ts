@@ -47,8 +47,9 @@ import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { MOTIVO_BENEFICIO_REGRESADO } from '../online-ordering/cortesiaDeFolio'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
-import { devolverUsoDelDescuentoEnTx } from '../shared/usoDelDescuento'
+import { devolverUsoDelDescuentoEnTx, usosOcupadosDelTope } from '../shared/usoDelDescuento'
 import { cobroDeTerminalEnCurso, rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx, tieneAbonoEnTx } from '../shared/cuentaConAbono'
+import { ACTOR_DE_LA_CORTESIA, endpointDeLaCortesiaDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 
 // ==========================================
 // TYPES & INTERFACES
@@ -175,6 +176,19 @@ interface ApplyDiscountResult {
 // ==========================================
 
 /**
+ * hz:6d7988af:D9: ¿ya no queda uso del tope? Con lo que `usosOcupadosDelTope` leyó en un solo instante (usos + apartados por cupón y el tope
+ * de ese momento); si no lo leyó (ya estaba lleno en el catálogo, o sin tope), con la fila del catálogo.
+ */
+function agotado(
+  ocupados: Map<string, { ocupados: number; tope: number | null }>,
+  d: { id: string; currentUses: number; maxTotalUses: number | null },
+): boolean {
+  const leido = ocupados.get(d.id)
+  if (leido) return leido.tope !== null && leido.ocupados >= leido.tope
+  return d.maxTotalUses !== null && d.currentUses >= d.maxTotalUses
+}
+
+/**
  * Get all discounts that could potentially apply to an order
  * Filters by venue, active status, time validity, and basic eligibility
  *
@@ -206,6 +220,14 @@ export async function getEligibleDiscounts(
     orderBy: [{ priority: 'desc' }, { stackPriority: 'desc' }],
   })
 
+  // hz:6d7988af:D9: el tope cuenta también los usos que un cupón de ese descuento ya apartó en una venta sin pagar, como el cupón y
+  // Mesas; si no, un automático daba el último uso que ya tenía un pedido con cupón y al pagarlo quedaban dos con tope 1.
+  const ocupados = await usosOcupadosDelTope(
+    db,
+    venueId,
+    discounts.filter(d => d.maxTotalUses !== null && d.currentUses < d.maxTotalUses).map(d => d.id),
+  )
+
   // Filter by additional criteria
   const eligibleDiscounts: DiscountCandidate['discount'][] = []
 
@@ -216,10 +238,8 @@ export async function getEligibleDiscounts(
       continue
     }
 
-    // Check usage limits
-    if (discount.maxTotalUses !== null && discount.currentUses >= discount.maxTotalUses) {
-      continue
-    }
+    // Check usage limits (con los apartados por cupón, hz:6d7988af:D9)
+    if (agotado(ocupados, discount)) continue
 
     // Check minimum purchase amount
     if (discount.minPurchaseAmount !== null && orderTotal !== undefined) {
@@ -232,14 +252,24 @@ export async function getEligibleDiscounts(
     // reporte y no cuentan como uso: el conteo es el de antes del arreglo (filas del descuento en las ventas de la clienta).
     // hz:b0c28cec:D17 v2 (Codex r4 #2): sin sus cuentas anuladas o borradas (anular sin cobrar no gasta), la misma regla que ya usa
     // `getCustomerDiscounts` para el descuento asignado. Codex r5 #3: cuenta CUENTAS, no filas (etiqueta + cupón del mismo descuento en
-    // la misma cuenta = 1 uso), también como `getCustomerDiscounts`.
+    // la misma cuenta = 1 uso), también como `getCustomerDiscounts`. D13-B (Codex de publicación r8 #3): la cortesía sin tope de Mesas
+    // no deja fila; su constancia (`llaveDelDescuentoDeMesa`) cuenta igual, una vez por cuenta. Codex r11 #1/#4: la constancia se queda en
+    // el origen de «Fusionar cuentas» (cancelada con `mergedIntoOrderId`), que sigue contando: el uso es de la clienta de ESA cuenta.
     if (discount.maxUsesPerCustomer !== null && customerId) {
       const [usos] = await db.$queryRaw<Array<{ n: number }>>`
-        SELECT count(DISTINCT o.id)::int AS n FROM "OrderDiscount" od
-        JOIN "Order" o ON o.id = od."orderId"
-        WHERE od."discountId" = ${discount.id} AND o."customerId" = ${customerId}
-          AND o.status::text NOT IN ('CANCELLED', 'DELETED')
-          AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true'`
+        SELECT count(DISTINCT o.id)::int AS n FROM (
+          SELECT o.id FROM "OrderDiscount" od
+          JOIN "Order" o ON o.id = od."orderId"
+          WHERE od."discountId" = ${discount.id} AND o."customerId" = ${customerId}
+            AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+            AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true'
+          UNION
+          SELECT o.id FROM "IdempotencyRequest" ir
+          JOIN "Order" o ON o.id = ir."idempotencyKey"
+          WHERE ir."organizationId" = ${venueId} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
+            AND ir.endpoint = ${endpointDeLaCortesiaDeMesa(discount.id)} AND o."customerId" = ${customerId}
+            AND (o.status::text NOT IN ('CANCELLED', 'DELETED') OR o."mergedIntoOrderId" IS NOT NULL)
+        ) o`
       const customerUses = usos?.n ?? 0
       if (customerUses >= discount.maxUsesPerCustomer) {
         continue
@@ -339,30 +369,49 @@ export async function getCustomerDiscounts(
   // una por venta (un descuento de artículo deja una fila por renglón; `currentUses` también sube una vez por venta) y sin las
   // anuladas o borradas (anular sin cobrar no gasta, como el cupón). `usageCount` queda como piso. Un agregado, sin N+1.
   // Parte de SUS órdenes (el `OFFSET 0` impide que Postgres recorra las aplicaciones del descuento, que son de todas), como S13.
+  // D13-B (Codex de publicación r8 #3): la cortesía sin tope de Mesas no deja fila; su constancia cuenta como una venta con ese descuento.
   // ponytail: recorre el historial de UNA clienta; si alguna pasa de ~10,000 ventas, índice `Order(venueId, customerId)`.
   const topeDe = (cd: (typeof customerDiscounts)[number]) => cd.maxUses ?? cd.discount.maxUsesPerCustomer
   const conTope = customerDiscounts.filter(cd => topeDe(cd) !== null).map(cd => cd.discountId)
   const usos = new Map<string, number>()
   if (conTope.length > 0) {
+    // Codex r12 / CI (miCuenta R5'): la constancia se busca desde las constancias del negocio (pocas), no una por cuenta × descuento.
+    // Una cuenta fusionada sólo cuenta por su constancia (sus filas reales siguen fuera, como el motor).
     const filas = await db.$queryRaw<Array<{ discountId: string; ventas: number }>>`
-      SELECT x."discountId", count(DISTINCT o.id)::int AS ventas
-      FROM "Order" o
-      CROSS JOIN LATERAL (
-        SELECT od."discountId" FROM "OrderDiscount" od
-        WHERE od."orderId" = o.id AND od."discountId" = ANY(${conTope}::text[])
-          AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
-      ) x
-      WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
-      GROUP BY x."discountId"`
+      SELECT o."discountId", count(DISTINCT o.id)::int AS ventas FROM (
+        SELECT o.id, x."discountId"
+        FROM "Order" o
+        CROSS JOIN LATERAL (
+          SELECT od."discountId" FROM "OrderDiscount" od
+          WHERE od."orderId" = o.id AND od."discountId" = ANY(${conTope}::text[])
+            AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
+        ) x
+        WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+        UNION ALL
+        SELECT o.id, split_part(ir.endpoint, '/', 4)
+        FROM "IdempotencyRequest" ir
+        JOIN "Order" o ON o.id = ir."idempotencyKey"
+        WHERE ir."organizationId" = ${venueId} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
+          AND ir.endpoint = ANY(${conTope.map(endpointDeLaCortesiaDeMesa)}::text[])
+          AND o."customerId" = ${customerId} AND o."venueId" = ${venueId}
+          AND (o.status::text NOT IN ('CANCELLED', 'DELETED') OR o."mergedIntoOrderId" IS NOT NULL)
+      ) o
+      GROUP BY o."discountId"`
     for (const f of filas) usos.set(f.discountId, f.ventas)
   }
+  // hz:6d7988af:D9 (Codex r1 #1): el asignado cuenta los apartados por cupón igual que el automático; si no, volvía a entrar por aquí.
+  const ocupados = await usosOcupadosDelTope(
+    db,
+    venueId,
+    customerDiscounts
+      .filter(cd => cd.discount.maxTotalUses !== null && cd.discount.currentUses < cd.discount.maxTotalUses)
+      .map(cd => cd.discountId),
+  )
 
   return customerDiscounts
     .filter(cd => {
-      // D3 (2): agotado entre todas las clientas.
-      if (cd.discount.maxTotalUses !== null && cd.discount.currentUses >= cd.discount.maxTotalUses) {
-        return false
-      }
+      // D3 (2): agotado entre todas las clientas (con los apartados por cupón, D9).
+      if (agotado(ocupados, cd.discount)) return false
       const tope = topeDe(cd)
       if (tope !== null && Math.max(cd.usageCount, usos.get(cd.discountId) ?? 0) >= tope) {
         return false

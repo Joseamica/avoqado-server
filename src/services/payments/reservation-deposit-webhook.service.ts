@@ -245,11 +245,13 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
       })
 
       // Capture the row id BEFORE updating so we can fire the confirmation email after the tx commits. The write itself lives in
-      // `registrarCobroDelDeposito` (bajo el candado de la fila, de ESTA sesión y sólo desde PENDING; no-op si ya avanzó).
+      // `registrarCobroDelDeposito` (bajo el candado de la fila, de ESTA sesión; no-op si ya avanzó).
+      // Codex r8 A#3: también desde VENCIDO, igual que la app (D20): un pago real que llega tarde se registra con su dueño. Si la
+      // reserva sigue viva (venció sólo el plazo) se confirma; si una persona la canceló, queda pedida su devolución.
       const target = await tx.reservation.findFirst({
         where: {
           checkoutSessionId: session.id,
-          depositStatus: 'PENDING',
+          depositStatus: { in: ['PENDING', 'EXPIRED'] },
         },
         select: { id: true, venueId: true },
       })
@@ -260,7 +262,7 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
             checkoutSessionId: session.id,
             paymentIntentId,
             paidAt: new Date(),
-            desde: ['PENDING'],
+            desde: ['PENDING', 'EXPIRED'],
           })
         : 'SIN_CAMBIO'
 

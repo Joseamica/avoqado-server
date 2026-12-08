@@ -61,6 +61,7 @@ import {
   optionValuesCapacity,
 } from '../product-variants/groupWriterTx'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
+import { nombreDelPlanParaTexto } from '@/mcp/planGate'
 import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
 import { bloquearParaCambiarIva } from '../fiscal/exclusionContable'
 import { ETIQUETA_DE_IVA, TRATAMIENTOS_OFRECIDOS_V1 } from '../fiscal/ivaTratamiento'
@@ -1552,8 +1553,13 @@ async function findLinkableProductForModifier(
   esperaQueDescuente?: boolean,
 ) {
   if (LIGA_DE_EXTRA_PLAN && !(await venueHasFeatureAccess(venueId, LIGA_DE_EXTRA_PLAN.feature))) {
+    // A8: con una vigente v2, el plan que la trae; con la v1, «Pro» literal (el código de abajo no cambia).
+    // `null` (Codex código r1 #10): con una v2 ningún plan en venta la trae; no se recomienda un plan retirado.
+    const plan = await nombreDelPlanParaTexto(LIGA_DE_EXTRA_PLAN.feature, LIGA_DE_EXTRA_PLAN.plan)
     throw new AppError(
-      `Ligar un extra a un platillo del menú es parte del plan ${LIGA_DE_EXTRA_PLAN.plan}. Sube a ${LIGA_DE_EXTRA_PLAN.plan} para usarlo.`,
+      plan === null
+        ? 'Ligar un extra a un platillo del menú ya no se incluye en los planes.'
+        : `Ligar un extra a un platillo del menú es parte del plan ${plan}. Sube a ${plan} para usarlo.`,
       403,
       true,
       'MODIFIER_LINK_REQUIRES_PREMIUM', // código fijo aunque cambie el plan: los clientes ya lo leen
@@ -1590,8 +1596,11 @@ async function findLinkableProductForModifier(
     )
   }
   if (method && !(await venueHasFeatureAccess(venueId, LIGA_QUE_DESCUENTA_PLAN.feature))) {
+    const plan = await nombreDelPlanParaTexto(LIGA_QUE_DESCUENTA_PLAN.feature, LIGA_QUE_DESCUENTA_PLAN.plan)
     throw new AppError(
-      `«${product.name}» lleva inventario: que un extra lo descuente es del plan ${LIGA_QUE_DESCUENTA_PLAN.plan}. Liga un platillo sin inventario (sólo cuenta en el reporte) o sube a ${LIGA_QUE_DESCUENTA_PLAN.plan}.`,
+      plan === null
+        ? `«${product.name}» lleva inventario: que un extra lo descuente ya no se incluye en los planes. Liga un platillo sin inventario (sólo cuenta en el reporte).`
+        : `«${product.name}» lleva inventario: que un extra lo descuente es del plan ${plan}. Liga un platillo sin inventario (sólo cuenta en el reporte) o sube a ${plan}.`,
       403,
       true,
       'MODIFIER_LINK_DEDUCT_REQUIRES_PREMIUM',

@@ -252,15 +252,23 @@ export const REPARTO_V1: RepartoDePlanes = Object.freeze({
 export interface VersionPublicada {
   numero: number
   publicadaEn: Date | null
+  /** Las funciones de Gratis, Pro y Premium: las MISMAS listas que `porPlan` trae para esos tres ids. */
   reparto: RepartoDePlanes
+  /** Las funciones de CADA plan de la versión, por id (en una v1, sólo Gratis, Pro y Premium; en una v2, también los nuevos y los retirados). */
+  porPlan: Readonly<Record<string, readonly string[]>>
 }
 export interface Repartos {
   vigente: number
   versiones: readonly VersionPublicada[]
 }
+/** `reparto` y `porPlan` de una versión con sólo Gratis, Pro y Premium (una v1, o lo que arma el editor clásico): las mismas listas. */
+export function funcionesClasicas(reparto: RepartoDePlanes): Pick<VersionPublicada, 'reparto' | 'porPlan'> {
+  return { reparto, porPlan: reparto }
+}
+
 export const REPARTOS_V1: Repartos = Object.freeze({
   vigente: 1,
-  versiones: Object.freeze([Object.freeze({ numero: 1, publicadaEn: null, reparto: REPARTO_V1 })]),
+  versiones: Object.freeze([Object.freeze({ numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) })]),
 })
 
 export function repartoVigente(r: Repartos): RepartoDePlanes {
