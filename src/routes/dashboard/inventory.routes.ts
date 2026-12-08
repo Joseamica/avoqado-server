@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express'
 import { MovementType } from '@prisma/client'
+import { z } from 'zod'
 import { validateRequest } from '../../middlewares/validation'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { checkFeatureAccess, requestIsSuperAdmin } from '../../middlewares/checkFeatureAccess.middleware'
@@ -1017,6 +1018,21 @@ router.delete(
  *     tags: [Inventory - Purchase Orders]
  *     summary: Approve a purchase order
  */
+router.post(
+  '/purchase-orders/:purchaseOrderId/confirm-auto-reorder',
+  checkPermission('inventory:update'),
+  validateRequest(
+    z.object({
+      params: z.object({
+        venueId: z.string().cuid('Sucursal inválida'),
+        purchaseOrderId: z.string().cuid('Orden de compra inválida'),
+      }),
+      body: z.object({ reviewKey: z.string().regex(/^[a-f0-9]{64}$/, 'Vuelve a abrir la orden para revisar su resumen') }),
+    }),
+  ),
+  purchaseOrderController.confirmAutoReorderSend,
+)
+
 router.post('/purchase-orders/:purchaseOrderId/approve', checkPermission('inventory:update'), purchaseOrderController.approvePurchaseOrder)
 
 /**

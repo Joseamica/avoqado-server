@@ -538,6 +538,9 @@ export const GetPurchaseOrdersQuerySchema = z.object({
     supplierId: z.string().cuid().optional(),
     startDate: z.string().datetime().optional(),
     endDate: z.string().datetime().optional(),
+    pendingOnly: z.enum(['true', 'false'], { message: 'El filtro Por enviar debe ser verdadero o falso' }).optional(),
+    pendingPage: z.string().optional(),
+    search: z.string().optional(),
   }),
 })
 

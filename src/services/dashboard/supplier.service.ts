@@ -385,6 +385,7 @@ export async function getSupplierRecommendations(
     leadTimeWeight?: number
     reliabilityWeight?: number
   },
+  asOf?: Date,
 ) {
   const { priceWeight = 0.5, leadTimeWeight = 0.2, reliabilityWeight = 0.3 } = weights || {}
 
@@ -400,6 +401,13 @@ export async function getSupplierRecommendations(
     throw new AppError(`Raw material not found`, 404)
   }
 
+  const currentPricing = {
+    rawMaterialId,
+    active: true,
+    pricePerUnit: { gte: 0 },
+    ...(asOf && { effectiveFrom: { lte: asOf }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: asOf } }] }),
+  } satisfies Prisma.SupplierPricingWhereInput
+
   // Get all active suppliers with pricing for this material
   const suppliers = await prisma.supplier.findMany({
     where: {
@@ -407,20 +415,13 @@ export async function getSupplierRecommendations(
       active: true,
       deletedAt: null, // the auto-reorder cron buys from here: a deleted supplier must not supply
       pricing: {
-        some: {
-          rawMaterialId,
-          active: true,
-          pricePerUnit: { gte: 0 }, // D41 · T0b (Codex t0b-r3 #2, r4 #1): una tarifa negativa guardada antes no se recomienda
-        },
+        some: currentPricing,
       },
     },
     include: {
       pricing: {
-        where: {
-          rawMaterialId,
-          active: true,
-          pricePerUnit: { gte: 0 },
-        },
+        where: currentPricing,
+        ...(asOf && { orderBy: [{ effectiveFrom: 'desc' as const }, { id: 'desc' as const }], take: 1 }),
       },
     },
   })
@@ -470,6 +471,7 @@ export async function getSupplierRecommendations(
         minimumOrder: supplier.minimumOrder?.toNumber() || null,
       },
       pricing: {
+        id: pricing.id,
         pricePerUnit: pricing.pricePerUnit.toNumber(),
         unit: pricing.unit,
         minimumQuantity: pricing.minimumQuantity.toNumber(),

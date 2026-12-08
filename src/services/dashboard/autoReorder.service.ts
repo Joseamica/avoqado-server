@@ -6,7 +6,7 @@ import { getSupplierRecommendations } from './supplier.service'
 import { logAction } from './activity-log.service'
 import { venueHasFeatureAccess, getVenueBaseTier } from '../access/basePlan.service'
 import { hasCapabilityGrant } from '../access/capabilityGrants.service'
-import { crearConNumeroDeOrden, numerarEnTx, sendPurchaseOrderEmailAsync } from './purchaseOrder.service'
+import { apartarFolio, crearConNumeroDeOrden, numerarEnTx } from './purchaseOrder.service'
 import { venueStartOfDay } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
 
@@ -29,12 +29,43 @@ export const DEFAULT_AUTO_REORDER_CONFIG: AutoReorderConfig = {
   minUrgency: 'LOW',
 }
 
-const URGENCY_RANK: Record<ReorderUrgency, number> = { LOW: 0, MEDIUM: 1, HIGH: 2, CRITICAL: 3 }
+export const URGENCY_RANK: Record<ReorderUrgency, number> = { LOW: 0, MEDIUM: 1, HIGH: 2, CRITICAL: 3 }
 
 /** IVA de la orden automática; el «Tope de gasto diario» compara el total con él, el mismo que dice la orden (D42). */
 const IVA_DE_LA_ORDEN = new Decimal('0.16')
 
 type SugerenciaDeReorden = Awaited<ReturnType<typeof getReorderSuggestions>>['suggestions'][number]
+
+/**
+ * Si el reorden automático puede mandar esta sugerencia sola al proveedor: la tarifa está en la unidad del insumo y no queda en $0
+ * (D42, Codex r1 #7 y #9). La corrida y las vistas previas del panel y del MCP usan esta misma regla (Codex r2 #7).
+ */
+export function tarifaUsable(s: SugerenciaDeReorden): boolean {
+  const proveedor = s.suggestion.recommendedSupplier
+  return !!proveedor && proveedor.unit === s.rawMaterial.unit && proveedor.effectivePrice > 0
+}
+
+/** Si la corrida pediría esta sugerencia: hay cantidad que pedir y la tarifa se puede usar. Las vistas previas usan ésta (Codex r3). */
+export function seOrdenariaSola(s: SugerenciaDeReorden): boolean {
+  return s.suggestion.suggestedQuantity > 0 && tarifaUsable(s)
+}
+
+/**
+ * De estas tarifas, las que siguen vigentes (activas, de un proveedor activo y sin borrar de la sucursal). Toma las filas `FOR SHARE`:
+ * hasta que la transacción del reorden termine, nadie puede borrar ese proveedor ni sustituir esa tarifa (la sustitución desactiva la
+ * vieja). Así la orden nunca sale con un proveedor o un precio que cambió mientras se calculaba la sugerencia (D42, Codex r2 #3).
+ */
+export async function tarifasVigentes(tx: Prisma.TransactionClient, venueId: string, pricingIds: string[]): Promise<Set<string>> {
+  if (pricingIds.length === 0) return new Set()
+  const now = utcTs(new Date())
+  const filas = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT sp."id" FROM "SupplierPricing" sp JOIN "Supplier" s ON s."id" = sp."supplierId"
+    WHERE sp."id" IN (${Prisma.join(pricingIds)}) AND sp."active" = true AND sp."pricePerUnit" >= 0
+      AND sp."effectiveFrom" <= ${now} AND (sp."effectiveTo" IS NULL OR sp."effectiveTo" > ${now})
+      AND s."venueId" = ${venueId} AND s."active" = true AND s."deletedAt" IS NULL
+    FOR SHARE OF sp, s`)
+  return new Set(filas.map(f => f.id))
+}
 
 /**
  * El total con IVA de una orden con este subtotal, tal como lo guarda su columna (al centavo): el `totalAmount` de
@@ -70,20 +101,28 @@ export function renglonesQueCabenEnElTope(candidatos: SugerenciaDeReorden[], top
   return { caben, fuera }
 }
 
-/**
- * Lo que el reorden automático ya ordenó en el día de la sucursal que empieza en `desde`, con IVA. Cuenta lo comprometido HOY: el
- * total vigente de cada orden (si alguien la edita, cuenta lo editado) y, de una cancelada o rechazada, sólo lo que sí llegó (Codex r1
- * #3: cancelar una orden recibida a medias soltaba todo el tope). Se filtra por `orderDate`, que el reorden escribe con el mismo
- * reloj con que calcula `desde` (r1 #4). Corre dentro del candado del reorden, con su transacción.
- */
-export async function gastoAutomaticoDeHoy(db: Prisma.TransactionClient, venueId: string, desde: Date): Promise<Decimal> {
-  const [fila] = await db.$queryRaw<{ gasto: Prisma.Decimal | null }[]>(Prisma.sql`
-    SELECT COALESCE(SUM(CASE WHEN po."status" IN ('CANCELLED', 'REJECTED')
-      THEN ROUND(COALESCE((SELECT SUM(i."quantityReceived" * i."unitPrice") FROM "PurchaseOrderItem" i
-                           WHERE i."purchaseOrderId" = po."id"), 0) * (1 + po."taxRate"), 2)
+/** Confirmed messages count at their frozen amount even if the PO is later amended or cancelled. */
+export async function gastoAutomaticoDeHoy(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  desde: Date,
+  mode: 'prepare' | 'confirm' = 'prepare',
+): Promise<Decimal> {
+  const [fila] = await db.$queryRaw<{ gasto: Prisma.Decimal }[]>(Prisma.sql`
+    SELECT COALESCE(SUM(CASE
+      WHEN d."purchaseOrderId" IS NOT NULL THEN d."amount"
+      WHEN po."status" IN ('CANCELLED', 'REJECTED') THEN
+        ROUND(COALESCE((SELECT SUM(i."quantityReceived" * i."unitPrice") FROM "PurchaseOrderItem" i
+          WHERE i."purchaseOrderId" = po."id"), 0) * (1 + po."taxRate"), 2)
       ELSE po."total" END), 0) AS gasto
     FROM "PurchaseOrder" po
-    WHERE po."venueId" = ${venueId} AND po."autoGenerated" = true AND po."orderDate" >= ${utcTs(desde)}`)
+    LEFT JOIN "PurchaseOrderDispatch" d ON d."purchaseOrderId" = po.id
+    WHERE po."venueId" = ${venueId} AND po."autoGenerated" AND
+      ((d."purchaseOrderId" IS NOT NULL AND
+        (d."confirmedAt" >= ${utcTs(desde)} OR d."sentAt" >= ${utcTs(desde)} OR (d."sentAt" IS NULL AND
+          d."confirmedAt" >= ${utcTs(desde)} - interval '24 hours')))
+        OR (d."purchaseOrderId" IS NULL AND po."orderDate" >= ${utcTs(desde)}
+          AND (${mode === 'prepare'} OR po."status" <> 'DRAFT')))`)
   return new Decimal(fila?.gasto ?? 0)
 }
 
@@ -125,6 +164,8 @@ export interface AutoReorderRunResult {
   skippedLowUrgency: number
   /** D42: la tarifa del proveedor está en otra unidad que el insumo, o en $0: la orden no se puede mandar sola. */
   skippedTarifaNoUsable: number
+  /** D42 (Codex r3 #2): el insumo ya no está bajo su punto de reorden cuando se revisa bajo el candado (alguien lo repuso). */
+  skippedYaRepuesto: number
 }
 
 const ZERO_RESULT: AutoReorderRunResult = {
@@ -138,9 +179,10 @@ const ZERO_RESULT: AutoReorderRunResult = {
   skippedCap: 0,
   skippedLowUrgency: 0,
   skippedTarifaNoUsable: 0,
+  skippedYaRepuesto: 0,
 }
 
-const OPEN_PO_STATUSES: PurchaseOrderStatus[] = [
+export const OPEN_PO_STATUSES: PurchaseOrderStatus[] = [
   PurchaseOrderStatus.DRAFT,
   PurchaseOrderStatus.PENDING_APPROVAL,
   PurchaseOrderStatus.APPROVED,
@@ -169,12 +211,14 @@ const DIAS_QUE_UNA_RECHAZADA_FRENA_LA_RECOMPRA = 14
 export interface AutoReorderDeps {
   getReorderSuggestions: typeof getReorderSuggestions
   createPurchaseOrdersFromSuggestions: typeof createPurchaseOrdersFromSuggestions
-  sendPurchaseOrderEmailAsync: typeof sendPurchaseOrderEmailAsync
   venueHasFeatureAccess: typeof venueHasFeatureAccess
   getVenueBaseTier: typeof getVenueBaseTier
   hasCapabilityGrant: typeof hasCapabilityGrant
   gastoAutomaticoDeHoy: typeof gastoAutomaticoDeHoy
   conCandadoDelReorden: typeof conCandadoDelReorden
+  tarifasVigentes: typeof tarifasVigentes
+  existenciasParaReorden: typeof existenciasParaReorden
+  apartarFolio: typeof apartarFolio
 }
 
 /**
@@ -217,6 +261,33 @@ async function calculateSuggestedQuantity(venueId: string, rawMaterialId: string
   const suggestedQuantity = forecastedUsage.add(safetyStock)
 
   return Math.ceil(suggestedQuantity.toNumber())
+}
+
+/** Urgencia por la existencia contra el punto de reorden: la misma regla para la sugerencia y para la corrida (D42, Codex r4 #2). */
+/** Existencia como fracción del punto de reorden (1 = justo en el punto). */
+export function nivelDeExistencia(currentStock: Decimal, reorderPoint: Decimal): Decimal {
+  return currentStock.div(reorderPoint.equals(0) ? new Decimal(1) : reorderPoint)
+}
+
+export function urgenciaDelInsumo(currentStock: Decimal, reorderPoint: Decimal): ReorderUrgency {
+  const stockLevel = nivelDeExistencia(currentStock, reorderPoint)
+  if (stockLevel.lessThanOrEqualTo(0)) return 'CRITICAL' // sin existencia
+  if (stockLevel.lessThan(0.5)) return 'HIGH' // bajo el 50 % del punto de reorden
+  if (stockLevel.lessThan(0.8)) return 'MEDIUM' // bajo el 80 %
+  return 'LOW' // cerca del punto de reorden
+}
+
+export async function existenciasParaReorden(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  ids: string[],
+): Promise<Map<string, { currentStock: Decimal; reorderPoint: Decimal }>> {
+  if (ids.length === 0) return new Map()
+  const filas = await tx.$queryRaw<{ id: string; currentStock: Prisma.Decimal; reorderPoint: Prisma.Decimal }[]>(Prisma.sql`
+    SELECT "id", "currentStock", "reorderPoint" FROM "RawMaterial"
+    WHERE "id" IN (${Prisma.join(ids)}) AND "venueId" = ${venueId} AND "active" = true AND "deletedAt" IS NULL
+    ORDER BY "id"`)
+  return new Map(filas.map(f => [f.id, { currentStock: new Decimal(f.currentStock), reorderPoint: new Decimal(f.reorderPoint) }]))
 }
 
 /**
@@ -271,29 +342,19 @@ export async function getReorderSuggestions(
   })
 
   // Generate suggestions for each material
+  const asOf = new Date()
   const suggestions = await Promise.all(
     materialsNeedingReorder.map(async rm => {
       // Calculate suggested order quantity
       const suggestedQuantity = await calculateSuggestedQuantity(venueId, rm.id, 30)
 
       // Get supplier recommendations
-      const suppliers = await getSupplierRecommendations(venueId, rm.id, suggestedQuantity)
+      const suppliers = await getSupplierRecommendations(venueId, rm.id, suggestedQuantity, undefined, asOf)
 
       // Get best supplier (highest score)
       const bestSupplier = suppliers.length > 0 ? suppliers[0] : null
 
-      // Calculate urgency level
-      let urgency: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'
-      const stockLevel = rm.currentStock.div(rm.reorderPoint.equals(0) ? new Decimal(1) : rm.reorderPoint)
-      if (stockLevel.lessThanOrEqualTo(0)) {
-        urgency = 'CRITICAL' // Out of stock
-      } else if (stockLevel.lessThan(0.5)) {
-        urgency = 'HIGH' // Below 50% of reorder point
-      } else if (stockLevel.lessThan(0.8)) {
-        urgency = 'MEDIUM' // Below 80% of reorder point
-      } else {
-        urgency = 'LOW' // Near reorder point
-      }
+      const urgency = urgenciaDelInsumo(rm.currentStock, rm.reorderPoint)
 
       // Calculate estimated cost
       const estimatedCost = bestSupplier ? bestSupplier.analysis.totalCost : null
@@ -311,7 +372,7 @@ export async function getReorderSuggestions(
           unit: rm.unit,
           currentStock: rm.currentStock.toNumber(),
           reorderPoint: rm.reorderPoint.toNumber(),
-          stockLevel: stockLevel.toNumber(),
+          stockLevel: nivelDeExistencia(rm.currentStock, rm.reorderPoint).toNumber(),
         },
         suggestion: {
           urgency,
@@ -328,6 +389,8 @@ export async function getReorderSuggestions(
                 effectivePrice: bestSupplier.pricing.effectivePrice,
                 // D42: la unidad de la tarifa; el reorden automático no manda una orden si no es la del insumo.
                 unit: bestSupplier.pricing.unit,
+                // D42 (Codex r2 #3): la tarifa exacta, para volver a confirmarla bajo el candado antes de crear la orden.
+                pricingId: bestSupplier.pricing.id,
                 totalCost: bestSupplier.analysis.totalCost,
                 estimatedDeliveryDate: new Date(Date.now() + bestSupplier.supplier.leadTimeDays * 24 * 60 * 60 * 1000),
                 meetsMinimumOrder: bestSupplier.analysis.meetsMinimumOrder,
@@ -543,26 +606,74 @@ export async function createPurchaseOrdersFromSuggestions(
 
 /**
  * Auto-reorder for one venue: detect low-stock items, drop ones already on an open PO,
- * apply min-urgency + daily-cap guardrails, create auto-approved POs grouped by supplier,
- * email each supplier, and audit. No-op unless the venue has AUTO_REORDER AND config.enabled.
+ * apply urgency and budget limits, and create drafts grouped by supplier for review. No-op unless the venue has AUTO_REORDER AND config.enabled.
  *
  * @param prefetchedConfig pass the venue's parsed config to skip a re-read (cron path); omit to read it.
  * @param deps injected for tests; omit in production to use the real implementations.
  */
-export async function runAutoReorderForVenue(
+/**
+ * Las corridas de cada sucursal en este proceso: la que corre y, a lo más, UNA que espera (D42, Codex r2 #5). Una llamada que llega
+ * con otra ya esperando recibe ESA: empieza después de la llamada, así que ve lo que la llamada vio (el cobro que la disparó). Las que
+ * esperan no apartan conexión de la base; sólo la que corre abre su transacción. El candado de Postgres sigue debajo para otra copia
+ * del servidor (una publicación que se encima unos segundos con la anterior).
+ * ponytail: en memoria del proceso; sirve porque producción corre UNA instancia (sin Redis). Con varias, la fila pasaría a una tabla.
+ */
+const corridasPorSucursal = new Map<string, { cola: Promise<void>; esperando: Promise<AutoReorderRunResult> | null }>()
+
+/**
+ * Corre el reorden automático de una sucursal: la noche, «Ejecutar ahora» y cada cobro que lo dispara pasan por aquí. Dos llamadas a la
+ * vez nunca corren juntas; la segunda corre en cuanto la primera termina y la tercera se junta con la segunda.
+ */
+export function runAutoReorderForVenue(
   venueId: string,
   prefetchedConfig?: AutoReorderConfig,
   deps?: Partial<AutoReorderDeps>,
 ): Promise<AutoReorderRunResult> {
+  let fila = corridasPorSucursal.get(venueId)
+  if (!fila) {
+    fila = { cola: Promise.resolve(), esperando: null }
+    corridasPorSucursal.set(venueId, fila)
+  }
+  if (fila.esperando) return fila.esperando
+  const f = fila
+  // El turno de la siguiente se suelta en cuanto ésta termina de decidir y crear (bajo el candado), no al terminar sus correos: un
+  // correo lento no frena el reorden de la sucursal (Codex r3 #5).
+  let soltarTurno!: () => void
+  const turno = new Promise<void>(r => (soltarTurno = r))
+  const corrida = f.cola.then(() => {
+    f.esperando = null // ya empezó: la siguiente llamada forma otra que espere a ésta
+    return correrReordenDeLaSucursal(venueId, prefetchedConfig, deps, soltarTurno)
+  })
+  corrida.then(soltarTurno, soltarTurno)
+  f.esperando = corrida
+  f.cola = turno
+  turno.then(() => {
+    if (f.cola === turno && !f.esperando && corridasPorSucursal.get(venueId) === f) corridasPorSucursal.delete(venueId)
+  })
+  return corrida
+}
+
+/**
+ * Una corrida sin la fila del proceso: sólo el candado de Postgres la ordena. Se exporta para probar ese candado como lo vería una
+ * segunda copia del servidor; todo lo demás llama a `runAutoReorderForVenue`.
+ */
+export async function correrReordenDeLaSucursal(
+  venueId: string,
+  prefetchedConfig?: AutoReorderConfig,
+  deps?: Partial<AutoReorderDeps>,
+  alTerminarDeCrear?: () => void,
+): Promise<AutoReorderRunResult> {
   const d: AutoReorderDeps = {
     getReorderSuggestions,
     createPurchaseOrdersFromSuggestions,
-    sendPurchaseOrderEmailAsync,
     venueHasFeatureAccess,
     getVenueBaseTier,
     hasCapabilityGrant,
     gastoAutomaticoDeHoy,
     conCandadoDelReorden,
+    tarifasVigentes,
+    existenciasParaReorden,
+    apartarFolio,
     ...deps,
   }
 
@@ -578,7 +689,7 @@ export async function runAutoReorderForVenue(
   const entitled = await d.venueHasFeatureAccess(venueId, 'AUTO_REORDER')
   if (!entitled) return { ...ZERO_RESULT, reason: 'no_feature' }
 
-  // Real paid access is required for supplier email; demo/grandfather bypass alone is insufficient.
+  // Demo/grandfather bypass alone does not grant automatic purchasing.
   const tier = await d.getVenueBaseTier(venueId)
   if (tier !== 'PREMIUM' && !(await d.hasCapabilityGrant(venueId, 'AUTO_REORDER'))) return { ...ZERO_RESULT, reason: 'not_premium' }
 
@@ -603,8 +714,7 @@ export async function runAutoReorderForVenue(
   // D42 (Codex r1 #7 y #9): la orden sale con el precio de la tarifa EN LA UNIDAD DEL INSUMO. Una tarifa en otra unidad (la API lo
   // deja) o en $0 no se puede mandar sola al proveedor.
   candidates = candidates.filter(s => {
-    const proveedor = s.suggestion.recommendedSupplier!
-    if (proveedor.unit === s.rawMaterial.unit && proveedor.effectivePrice > 0) return true
+    if (tarifaUsable(s)) return true
     result.skippedTarifaNoUsable++
     return false
   })
@@ -616,15 +726,54 @@ export async function runAutoReorderForVenue(
     const vigente = parseAutoReorderConfig(venue?.autoReorderConfig ?? null)
     if (!vigente.enabled) return { apagado: true as const }
 
-    // 5. Min-urgency guardrail
-    const minRank = URGENCY_RANK[vigente.minUrgency]
-    let candidatos = candidates.filter(s => {
-      if (URGENCY_RANK[s.suggestion.urgency] < minRank) {
-        result.skippedLowUrgency++
+    const ahora = new Date()
+    // Serializa las altas, incluidas las órdenes manuales, antes de leer compras abiertas.
+    await d.apartarFolio(tx, venueId)
+
+    // 5. Importe comprometido y borradores preparados hoy. Sólo si hay tope.
+    const yaGastado =
+      vigente.dailyCapMxn != null ? await d.gastoAutomaticoDeHoy(tx, venueId, venueStartOfDay(venue?.timezone || undefined, ahora)) : null
+
+    let candidatos = candidates
+    // 5a. La tarifa con que se calculó cada sugerencia sigue vigente, y queda apartada hasta que la orden se cree (Codex r2 #3: una
+    // sugerencia calculada antes del candado podía comprarle a un proveedor recién borrado o con una tarifa ya sustituida).
+    if (candidatos.length > 0) {
+      const vigentes = await d.tarifasVigentes(
+        tx,
+        venueId,
+        candidatos.map(s => s.suggestion.recommendedSupplier!.pricingId),
+      )
+      candidatos = candidatos.filter(s => {
+        if (vigentes.has(s.suggestion.recommendedSupplier!.pricingId)) return true
+        result.skippedTarifaNoUsable++
         return false
-      }
-      return true
-    })
+      })
+    }
+
+    // El borrador no bloquea movimientos de stock. La confirmación vuelve a verificarlo.
+    const minRank = URGENCY_RANK[vigente.minUrgency]
+    if (candidatos.length > 0) {
+      const existencias = await d.existenciasParaReorden(
+        tx,
+        venueId,
+        candidatos.map(s => s.rawMaterial.id),
+      )
+      candidatos = candidatos.filter(s => {
+        const e = existencias.get(s.rawMaterial.id)
+        if (!e || e.currentStock.greaterThan(e.reorderPoint)) {
+          result.skippedYaRepuesto++
+          return false
+        }
+        const urgencia = urgenciaDelInsumo(e.currentStock, e.reorderPoint)
+        if (URGENCY_RANK[urgencia] < minRank) {
+          result.skippedLowUrgency++
+          return false
+        }
+        s.suggestion.urgency = urgencia
+        return true
+      })
+      candidatos.sort((a, b) => URGENCY_RANK[b.suggestion.urgency] - URGENCY_RANK[a.suggestion.urgency])
+    }
 
     // 6. Dedupe — drop items already on an open PO
     if (candidatos.length > 0) {
@@ -662,21 +811,19 @@ export async function runAutoReorderForVenue(
       })
     }
 
-    // 7. Daily cap guardrail (suggestions already CRITICAL-first). D42: cada orden como saldrá (por proveedor, con IVA) y encima de
-    // lo que el reorden ya ordenó hoy. `ahora` es el reloj del día del tope y la fecha de las órdenes nuevas.
-    const ahora = new Date()
+    // 7. Daily cap guardrail (candidatos ya van del más urgente al menos). D42: cada orden como saldrá (por proveedor, con IVA) y
+    // encima de lo que el reorden ya ordenó hoy. `ahora` es el reloj del día del tope y la fecha de las órdenes nuevas.
     let finalIds = candidatos.map(s => s.rawMaterial.id)
-    if (vigente.dailyCapMxn != null) {
-      const yaGastado = await d.gastoAutomaticoDeHoy(tx, venueId, venueStartOfDay(venue?.timezone || undefined, ahora))
+    if (vigente.dailyCapMxn != null && yaGastado) {
       const { caben, fuera } = renglonesQueCabenEnElTope(candidatos, new Decimal(vigente.dailyCapMxn), yaGastado)
       result.skippedCap += fuera
       finalIds = caben
     }
     if (finalIds.length === 0) return { finalIds, creadas: null }
 
-    // 8. Create auto-approved POs (dentro del candado; los correos salen después, fuera de la transacción)
+    // 8. Create drafts for the manager to review.
     const creadas = await d.createPurchaseOrdersFromSuggestions(venueId, finalIds, {
-      autoApprove: true,
+      autoApprove: false,
       autoGenerated: true,
       sugerencias: candidatos,
       tx,
@@ -685,6 +832,7 @@ export async function runAutoReorderForVenue(
     return { finalIds, creadas }
   })
 
+  alTerminarDeCrear?.()
   if ('apagado' in corrida) return { ...ZERO_RESULT, reason: 'disabled' }
   const { finalIds, creadas } = corrida
   if (!creadas) {
@@ -697,13 +845,8 @@ export async function runAutoReorderForVenue(
     venueId,
     action: 'AUTO_REORDER_PO_CREATED',
     entity: 'PurchaseOrder',
-    data: { ordersCreated: creadas.ordersCreated, materialCount: finalIds.length, autoApprove: true },
+    data: { ordersCreated: creadas.ordersCreated, materialCount: finalIds.length, autoApprove: false },
   })
-
-  for (const order of creadas.orders) {
-    const sent = await d.sendPurchaseOrderEmailAsync(venueId, order.id)
-    if (sent) result.emailsSent++
-  }
 
   // 9. Audit
   await logAction({
@@ -720,6 +863,7 @@ export async function runAutoReorderForVenue(
       skippedLowUrgency: result.skippedLowUrgency,
       skippedNoSupplier: result.skippedNoSupplier,
       skippedTarifaNoUsable: result.skippedTarifaNoUsable,
+      skippedYaRepuesto: result.skippedYaRepuesto,
     },
   })
 
@@ -752,9 +896,21 @@ export async function setAutoReorderConfig(venueId: string, config: AutoReorderC
   if (config.enabled && !(await venueHasDeliveryAddress(venueId))) {
     throw new AppError(AUTO_REORDER_NO_ADDRESS_MSG, 400)
   }
-  await prisma.venue.update({
-    where: { id: venueId },
-    data: { autoReorderConfig: config as unknown as Prisma.InputJsonValue },
-  })
+  // D42 (Codex r2 #2): con el candado del reorden. Si una corrida está creando órdenes, el guardado espera a que termine; así
+  // «Configuración guardada» nunca llega antes de una orden que usó el tope viejo, y toda corrida que empieza después ya lee éste.
+  try {
+    await conCandadoDelReorden(venueId, tx =>
+      tx.venue.update({
+        where: { id: venueId },
+        data: { autoReorderConfig: config as unknown as Prisma.InputJsonValue },
+      }),
+    )
+  } catch (e) {
+    // P2028: la transacción no consiguió conexión o se le acabó el tiempo esperando a la corrida que está creando órdenes.
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2028') {
+      throw new AppError('El reorden automático está creando órdenes en este momento. Vuelve a guardar en unos segundos.', 409)
+    }
+    throw e
+  }
   return config
 }

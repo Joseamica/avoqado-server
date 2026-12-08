@@ -17,6 +17,9 @@ import { NotificationChannel, NotificationPriority, NotificationType, Prisma, St
 import { FRONTEND_URL, BASE_URL } from '../config/env'
 import { signUnsubscribeToken } from '../utils/unsubscribeToken'
 import { runAutoReorderForVenue, parseAutoReorderConfig } from '../services/dashboard/autoReorder.service'
+import { staffHasPermissionInVenue } from '../middlewares/checkPermission.middleware'
+import { pendingAutoReorder } from '../services/dashboard/autoReorderDispatch.service'
+import { venueStartOfDay } from '../utils/datetime'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
 
@@ -120,10 +123,12 @@ export class NightlyLowStockJob {
               id: true,
               name: true,
               slug: true,
+              timezone: true,
               autoReorderConfig: true,
               staff: {
                 where: {
                   active: true,
+                  staff: { active: true },
                   role: {
                     in: [StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER],
                   },
@@ -148,6 +153,50 @@ export class NightlyLowStockJob {
 
       for (const venue of venues) {
         try {
+          const arConfig = parseAutoReorderConfig(venue.autoReorderConfig)
+          try {
+            if (arConfig.enabled) await runAutoReorderForVenue(venue.id, arConfig)
+          } catch (error) {
+            errors++
+            logger.error('Nightly auto-reorder failed', { error, venueId: venue.id })
+          }
+
+          const where = { venueId: venue.id, ...pendingAutoReorder }
+          const pendingCount = await prisma.purchaseOrder.count({ where })
+          const draftRows = pendingCount
+            ? await prisma.purchaseOrder.findMany({
+                where,
+                orderBy: [{ orderDate: 'asc' }, { id: 'asc' }],
+                take: 20,
+                select: {
+                  id: true,
+                  orderNumber: true,
+                  orderDate: true,
+                  total: true,
+                  items: {
+                    orderBy: { id: 'asc' },
+                    take: 30,
+                    select: { quantityOrdered: true, unit: true, rawMaterial: { select: { name: true } } },
+                  },
+                  _count: { select: { items: true } },
+                },
+              })
+            : []
+          const purchaseUrl = `/venues/${encodeURIComponent(venue.slug)}/inventory/purchase-orders`
+          const startOfToday = venueStartOfDay(venue.timezone || undefined)
+          const pendingOrders = draftRows.map(order => ({
+            url: `${FRONTEND_URL}${purchaseUrl}/${order.id}`,
+            orderNumber: order.orderNumber,
+            total: order.total.toFixed(2),
+            overdue: order.orderDate < startOfToday,
+            items: order.items.map(i => `${i.rawMaterial?.name ?? 'Insumo'} · ${i.quantityOrdered.toFixed()} ${i.unit}`),
+            moreItems: order._count.items - order.items.length,
+          }))
+          const maySeeOrders = async (staffId: string) =>
+            pendingOrders.length > 0 &&
+            (await staffHasPermissionInVenue({ staffId, venueId: venue.id, permission: 'inventory:read' })) &&
+            (await staffHasPermissionInVenue({ staffId, venueId: venue.id, permission: 'inventory:update' }))
+
           // Find raw materials below reorder point with notifications enabled
           const lowStockItems = await prisma.$queryRaw<
             Array<{
@@ -176,7 +225,7 @@ export class NightlyLowStockJob {
               (rm."currentStock" / NULLIF(rm."reorderPoint", 0)) ASC
           `
 
-          if (lowStockItems.length === 0) continue
+          if (lowStockItems.length === 0 && pendingOrders.length === 0) continue
 
           totalItemsDetected += lowStockItems.length
 
@@ -196,7 +245,7 @@ export class NightlyLowStockJob {
           // Filter to only items not notified in the last 24h
           const itemsToNotify = lowStockItems.filter(item => !recentlyNotifiedIds.has(item.id))
 
-          if (itemsToNotify.length === 0) {
+          if (itemsToNotify.length === 0 && pendingOrders.length === 0) {
             logger.debug(`All low stock items already notified for ${venue.name}, skipping`)
             continue
           }
@@ -262,6 +311,8 @@ export class NightlyLowStockJob {
             isOutOfStock: item.currentStock <= 0,
           }))
 
+          const pendingTitle = pendingCount === 1 ? 'Tienes 1 orden lista para enviar' : `Tienes ${pendingCount} órdenes listas para enviar`
+          const pendingPath = pendingCount === 1 && draftRows[0] ? `${purchaseUrl}/${draftRows[0].id}` : `${purchaseUrl}?pendientes=1`
           const dashboardUrl = `${FRONTEND_URL}/venues/${venue.slug}/inventory/raw-materials`
 
           // Backend base URL for the login-free unsubscribe link (falls back to
@@ -271,12 +322,17 @@ export class NightlyLowStockJob {
           // Send email to each recipient (with 500ms delay to respect Resend's 2/sec rate limit)
           for (const recipient of emailRecipients) {
             try {
+              const canSend = await maySeeOrders(recipient.id)
+              if (!canSend && emailItems.length === 0) continue
               // Per-recipient signed token → one-click unsubscribe tied to THIS
               // staff+venue, regardless of which dashboard account they're in.
               const unsubToken = signUnsubscribeToken({ staffId: recipient.id, venueId: venue.id, category: 'INVENTORY' })
               const sent = await emailService.sendLowStockDigestEmail(recipient.email, {
                 venueName: venue.name,
                 items: emailItems,
+                ...(canSend && {
+                  pending: { count: pendingCount, orders: pendingOrders, url: `${FRONTEND_URL}${pendingPath}` },
+                }),
                 dashboardUrl,
                 preferencesUrl: `${FRONTEND_URL}/venues/${venue.slug}/notifications/preferences`,
                 unsubscribeUrl: `${apiBaseUrl}/api/v1/public/unsubscribe?token=${unsubToken}`,
@@ -319,15 +375,17 @@ export class NightlyLowStockJob {
             const broadcastingService = socketManager.getBroadcastingService()
             for (const recipient of inAppRecipients) {
               try {
+                const canSend = await maySeeOrders(recipient.id)
+                if (!canSend && emailItems.length === 0) continue
                 const notification = await prisma.notification.create({
                   data: {
                     recipientId: recipient.id,
                     venueId: venue.id,
                     type: NotificationType.LOW_INVENTORY,
-                    title,
-                    message,
-                    actionUrl: `/venues/${venue.slug}/inventory/raw-materials`,
-                    actionLabel: 'Ver inventario',
+                    title: canSend ? pendingTitle : title,
+                    message: canSend ? 'Revisa las órdenes de compra pendientes del reorden automático.' : message,
+                    actionUrl: canSend ? pendingPath : `/venues/${venue.slug}/inventory/raw-materials`,
+                    actionLabel: canSend ? 'Revisar y enviar' : 'Ver inventario',
                     entityType: 'LowStockDigest',
                     metadata: {
                       venueName: venue.name,
@@ -404,21 +462,6 @@ export class NightlyLowStockJob {
                 },
               })
             }
-          }
-
-          // Auto-reorder (PREMIUM AUTO_REORDER): create POs + email suppliers for venues that opted in.
-          // PO creation + email sends are intentionally OUTSIDE any retry (cron-jobs.md: never retry sends).
-          try {
-            const arConfig = parseAutoReorderConfig(venue.autoReorderConfig)
-            if (arConfig.enabled) {
-              const ar = await runAutoReorderForVenue(venue.id, arConfig)
-              if (ar.ordersCreated > 0) {
-                logger.info(`Auto-reorder for ${venue.name}: ${ar.ordersCreated} PO(s), ${ar.emailsSent} email(s)`, { venueId: venue.id })
-              }
-            }
-          } catch (autoReorderError) {
-            errors++
-            logger.error(`Auto-reorder failed for venue ${venue.name}`, { error: autoReorderError, venueId: venue.id })
           }
 
           venuesProcessed++

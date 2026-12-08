@@ -2,6 +2,7 @@ import { PurchaseOrderStatus } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import AppError from '../../errors/AppError'
 import { logAction } from './activity-log.service'
+import { apartarFolio } from './purchaseOrder.service'
 
 /**
  * Include compartido por TODAS las respuestas de este servicio.
@@ -119,17 +120,20 @@ export async function submitForApproval(venueId: string, purchaseOrderId: string
     throw new AppError('Cannot submit purchase order without items', 400)
   }
 
-  const result = await prisma.purchaseOrder.update({
-    where: { id: purchaseOrderId },
-    data: {
-      status: PurchaseOrderStatus.PENDING_APPROVAL,
-      approvedBy: null,
-      approvedAt: null,
-      rejectedBy: null,
-      rejectedAt: null,
-      rejectionReason: null,
-    },
-    include: includeOrdenConRenglones,
+  const result = await prisma.$transaction(async tx => {
+    if (order.status === PurchaseOrderStatus.REJECTED) await apartarFolio(tx, venueId)
+    return tx.purchaseOrder.update({
+      where: { id: purchaseOrderId, venueId, status: order.status },
+      data: {
+        status: PurchaseOrderStatus.PENDING_APPROVAL,
+        approvedBy: null,
+        approvedAt: null,
+        rejectedBy: null,
+        rejectedAt: null,
+        rejectionReason: null,
+      },
+      include: includeOrdenConRenglones,
+    })
   })
 
   logAction({

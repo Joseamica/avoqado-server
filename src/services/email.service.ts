@@ -3613,6 +3613,44 @@ Servicios Tecnologicos Avo S.A. de C.V.
     })
   }
 
+  renderConfirmedPurchaseOrder(data: {
+    orderNumber: string
+    venueName: string
+    supplierName: string
+    to: string
+    shippingAddress: string
+    items: Array<{ name: string; quantity: string; unit: string; unitPrice: string; total: string }>
+    subtotal: string
+    tax: string
+    total: string
+  }) {
+    const subject = `Orden de compra ${data.orderNumber}`
+    const lines = data.items.map(i => `${i.name} · ${i.quantity} ${i.unit} · $${i.unitPrice} por unidad · $${i.total}`)
+    const details = [
+      `De: ${data.venueName}`,
+      `Para: ${data.supplierName}`,
+      `Entregar en: ${data.shippingAddress}`,
+      ...lines,
+      `Subtotal: $${data.subtotal} MXN`,
+      `IVA: $${data.tax} MXN`,
+      `Total: $${data.total} MXN`,
+    ]
+    const logo = 'https://avoqado.io/isotipo.svg'
+    const legal = 'Servicios Tecnologicos Avo S.A. de C.V.'
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+      <body style="background-color:#ffffff;color:#000000;font-family:Arial,sans-serif">
+      <div style="max-width:600px;margin:auto;padding:32px 24px">
+      <img src="${logo}" width="32" height="32" alt="Avoqado">
+      <h1 style="font-size:28px;font-weight:400">${escapeHtml(subject)}</h1>
+      <table style="width:100%;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden">
+      ${details.map(line => `<tr><td style="padding:12px 16px;border-bottom:1px solid #e5e7eb">${escapeHtml(line)}</td></tr>`).join('')}
+      </table>
+      <p><img src="${logo}" width="24" height="24" alt="Avoqado"></p>
+      <p style="font-size:12px;color:#666">${legal} · <a href="https://avoqado.io/privacy">Privacidad</a></p>
+      </div></body></html>`
+    return { to: data.to, subject, html, text: [subject, ...details, legal, 'https://avoqado.io/privacy'].join('\n') }
+  }
+
   /**
    * Send low stock digest email (similar to Square's "Alertas de bajas existencias")
    */
@@ -3628,6 +3666,11 @@ Servicios Tecnologicos Avo S.A. de C.V.
         unit: string
         isOutOfStock: boolean
       }>
+      pending?: {
+        count: number
+        url: string
+        orders: Array<{ url: string; orderNumber: string; total: string; overdue: boolean; items: string[]; moreItems: number }>
+      }
       dashboardUrl: string
       preferencesUrl: string
       // Login-free one-click unsubscribe URL (token-based). Optional so callers
@@ -3648,7 +3691,39 @@ Servicios Tecnologicos Avo S.A. de C.V.
 
     const outOfStockCount = data.items.filter(i => i.isOutOfStock).length
 
-    const subject = `Alertas de bajas existencias en ${data.venueName}`
+    const subject = data.pending
+      ? data.pending.count === 1
+        ? 'Tienes 1 orden lista para enviar'
+        : `Tienes ${data.pending.count} órdenes listas para enviar`
+      : `Alertas de bajas existencias en ${data.venueName}`
+    const cta = (url: string, label: string) =>
+      `<a href="${escapeHtml(url)}" style="display:inline-block;background-color:#000000;color:#ffffff;padding:12px 24px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;">${label}</a>`
+    const pendingSections = data.pending
+      ? [
+          { label: 'Sigue pendiente desde ayer', orders: data.pending.orders.filter(order => order.overdue) },
+          { label: 'Órdenes nuevas', orders: data.pending.orders.filter(order => !order.overdue) },
+        ].filter(section => section.orders.length > 0)
+      : []
+    const orderLines = (order: NonNullable<typeof data.pending>['orders'][number]) => [
+      order.orderNumber,
+      ...order.items,
+      ...(order.moreItems ? [`y ${order.moreItems} más`] : []),
+      `$${order.total} MXN con IVA`,
+    ]
+    const pendingHtml = pendingSections
+      .map(
+        section => `
+      <h2 style="font-size:13px;font-weight:600;color:#666;letter-spacing:.5px;text-transform:uppercase">${section.label}</h2>
+      <table style="width:100%;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden">
+        ${section.orders.map(order => `<tr><td style="padding:12px 16px;border-bottom:1px solid #e5e7eb">${orderLines(order).map(escapeHtml).join('<br>')}<br>${cta(order.url, 'Revisar y enviar')}</td></tr>`).join('')}
+      </table>`,
+      )
+      .join('')
+    const pendingText = pendingSections
+      .map(section =>
+        [section.label, ...section.orders.map(order => `${orderLines(order).join(' · ')} — Revisar y enviar: ${order.url}`)].join('\n'),
+      )
+      .join('\n\n')
     const logoUrl = 'https://avoqado.io/isotipo.svg'
 
     // Build table rows
@@ -3661,8 +3736,8 @@ Servicios Tecnologicos Avo S.A. de C.V.
         return `
           <tr>
             <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb;">
-              <div style="font-size: 14px; font-weight: 500; color: #000;">${item.name}</div>
-              <div style="font-size: 12px; color: #666;">${item.category || 'Sin categorizar'}</div>
+              <div style="font-size: 14px; font-weight: 500; color: #000;">${escapeHtml(item.name)}</div>
+              <div style="font-size: 12px; color: #666;">${escapeHtml(item.category || 'Sin categorizar')}</div>
             </td>
             <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; text-align: right;">
               <span style="font-size: 14px; font-weight: 600; color: ${stockColor};">${item.currentStock}</span>
@@ -3685,7 +3760,7 @@ Servicios Tecnologicos Avo S.A. de C.V.
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -3698,12 +3773,21 @@ Servicios Tecnologicos Avo S.A. de C.V.
 
     <!-- Title Section -->
     <h1 style="margin: 0 0 8px 0; font-size: 28px; font-weight: 400; color: #000; line-height: 1.2;">
-      Alertas de bajas existencias en ${data.venueName}
+      ${escapeHtml(subject)}
     </h1>
     <p style="margin: 0 0 24px 0; font-size: 14px; color: #666;">
       ${dateCapitalized}
     </p>
 
+    ${pendingHtml}
+    ${
+      data.pending && data.pending.count > data.pending.orders.length
+        ? `<p>${cta(data.pending.url, 'Ver todas las órdenes pendientes')}</p>`
+        : ''
+    }
+    ${
+      data.items.length > 0
+        ? `
     <!-- Summary -->
     <p style="margin: 0 0 24px 0; font-size: 14px; color: #000;">
       ${data.items.length} ${data.items.length === 1 ? 'ingrediente requiere' : 'ingredientes requieren'} tu atenci&oacute;n${outOfStockCount > 0 ? ` (${outOfStockCount} sin stock)` : ''}.
@@ -3731,6 +3815,10 @@ Servicios Tecnologicos Avo S.A. de C.V.
       </a>
     </div>
 
+    `
+        : ''
+    }
+
     <!-- Divider -->
     <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 32px 0;" />
 
@@ -3756,14 +3844,16 @@ Servicios Tecnologicos Avo S.A. de C.V.
 </body>
 </html>`
 
-    const text = `Alertas de bajas existencias en ${data.venueName}
+    const text = `${subject}
 ${dateCapitalized}
-
-${data.items.length} ingrediente(s) requieren tu atencion.
-
-${data.items.map(i => `- ${i.name}: ${i.currentStock} ${i.unit} (minimo: ${i.reorderPoint} ${i.unit}) - ${i.isOutOfStock ? 'SIN STOCK' : 'STOCK BAJO'}`).join('\n')}
-
-Administrar inventario: ${data.dashboardUrl}
+${pendingText ? `\n${pendingText}\n\nVer órdenes pendientes: ${data.pending?.url}\n` : ''}
+${
+  data.items.length
+    ? `\n${data.items.length} ingrediente(s) requieren tu atención.\n
+${data.items.map(i => `- ${i.name}: ${i.currentStock} ${i.unit} (mínimo: ${i.reorderPoint} ${i.unit}) - ${i.isOutOfStock ? 'SIN STOCK' : 'STOCK BAJO'}`).join('\n')}
+Administrar inventario: ${data.dashboardUrl}`
+    : ''
+}
 ${data.unsubscribeUrl ? `\nDejar de recibir estas alertas por correo: ${data.unsubscribeUrl}\n` : ''}
 ---
 Servicios Tecnologicos Avo S.A. de C.V.`

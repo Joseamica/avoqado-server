@@ -18,6 +18,8 @@ import AppError from '@/errors/AppError'
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    $executeRaw: jest.fn(),
+    $transaction: jest.fn(),
     purchaseOrder: { findFirst: jest.fn(), update: jest.fn() },
     purchaseOrderItem: { count: jest.fn() },
   },
@@ -27,6 +29,7 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.
 import { logAction } from '@/services/dashboard/activity-log.service'
 
 const mockedPrisma = prisma as unknown as {
+  $transaction: jest.Mock
   purchaseOrder: { findFirst: jest.Mock; update: jest.Mock }
   purchaseOrderItem: { count: jest.Mock }
 }
@@ -38,6 +41,7 @@ const COMPRADOR = 'staff-comprador'
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockedPrisma.$transaction.mockImplementation(callback => callback(mockedPrisma))
   mockedPrisma.purchaseOrder.update.mockImplementation(async ({ data }: any) => ({ id: PO, ...data }))
   mockedPrisma.purchaseOrderItem.count.mockResolvedValue(3)
 })
