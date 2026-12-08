@@ -33,7 +33,8 @@
 --   2. Los CHECK NOT VALID: ACCESS EXCLUSIVE un instante, sin recorrer la tabla. La validación de lo que ya existe va en la
 --      migración siguiente, con un candado que no frena lecturas ni escrituras.
 -- El exclusivo se pide con `lock_timeout` de 100 ms, en hasta 40 intentos con medio segundo entre uno y otro (como
--- `with_lock_retries` de GitLab); un intento fallido revierte su subtransacción y no deja nada. Con el exclusivo tomado NO se
+-- `with_lock_retries` de GitLab); un intento fallido revierte su subtransacción y no deja nada, y la lectura del recorrido
+-- se suelta (COMMIT) antes del primer intento, así que entre intentos la migración no tiene nada tomado. Con el exclusivo tomado NO se
 -- recorre nada: sólo se anota el CHECK en el catálogo y se confirma, igual que cualquier ALTER de las demás migraciones del
 -- repo, pero esperando 100 ms en vez de los 5 s del despliegue (tres rondas de auditoría pidieron acotar esto: una versión
 -- anterior apartaba la tabla en SHARE para revisarla y frenaba a los escritores durante el recorrido).
@@ -98,6 +99,9 @@ BEGIN
         END IF;
       END LOOP;
     END IF;
+    -- Suelta la lectura del recorrido ANTES de pedir el exclusivo: si no, la migración la conservaría durante las pausas entre
+    -- intentos, y otro ALTER sobre la tabla (y los cobros formados detrás de él) esperaría a que termine de reintentar.
+    COMMIT;
     FOR intento IN 1..40 LOOP
       BEGIN
         PERFORM set_config('lock_timeout', '100ms', true);

@@ -307,7 +307,7 @@ describe('candados de fila, lote 1 · la base rechaza la fila imposible', () => 
 describe('candados de fila, lote 1 · las migraciones', () => {
   const clientes: Client[] = []
   async function conexion(): Promise<Client> {
-    const c = new Client({ connectionString: process.env.TEST_DATABASE_URL, connectionTimeoutMillis: 5000 })
+    const c = new Client({ connectionString: process.env.TEST_DATABASE_URL, connectionTimeoutMillis: 5000, query_timeout: 45000 })
     await c.connect()
     await c.query(`SET lock_timeout = '5s'`) // como el despliegue acotado: nada de aquí espera un candado sin tope
     clientes.push(c)
@@ -328,13 +328,15 @@ describe('candados de fila, lote 1 · las migraciones', () => {
 
   it('con el exclusivo tomado no recorre nada, y lo pide de a 100 ms', () => {
     // El tope de lo que una escritura espera detrás de la migración sale de aquí, no del reloj de una prueba: ningún
-    // candado explícito de tabla, ninguna consulta dentro del intento y 100 ms de espera por intento.
+    // candado explícito de tabla, ninguna consulta dentro del intento y UNA sola espera de candado, de 100 ms.
     const cuerpo = AGREGAR.slice(AGREGAR.indexOf('DO $$'))
     expect(cuerpo).not.toMatch(/LOCK\s+TABLE/i)
+    expect(cuerpo).not.toMatch(/SET\s+(LOCAL\s+)?lock_timeout/i)
+    const esperas = [...cuerpo.matchAll(/set_config\(\s*'lock_timeout'\s*,\s*'([^']*)'/gi)].map(m => m[1])
+    expect(esperas).toEqual(['100ms'])
     const intento = cuerpo.slice(cuerpo.indexOf('FOR intento IN'), cuerpo.indexOf('EXCEPTION WHEN lock_not_available'))
-    expect(intento).toContain(`set_config('lock_timeout', '100ms', true)`)
+    expect(intento).toMatch(/set_config\(\s*'lock_timeout'/i)
     expect(intento).not.toMatch(/SELECT/i)
-    expect(cuerpo).not.toMatch(/lock_timeout', '(?!100ms)/)
   })
 
   if (!BASE_PROPIA)
@@ -387,6 +389,22 @@ describe('candados de fila, lote 1 · las migraciones', () => {
             new Promise<false>(r => setTimeout(() => r(false), 1500)),
           ])
           expect({ modo, escribio, ms: escribio ? Date.now() - desde : null }).toMatchObject({ modo, escribio: true })
+          // Entre un intento y otro la migración duerme SIN nada tomado en la tabla (ni la lectura de su recorrido): otro
+          // cambio de esquema sobre ella, y lo que se forme detrás de él, no espera a que termine de reintentar (Codex r4 #1).
+          const limiteDeLaPausa = Date.now() + 5000
+          for (;;) {
+            const [fila] = await prisma.$queryRaw<Array<{ durmiendo: boolean; tomados: number }>>`
+              SELECT a.wait_event = 'PgSleep' AS durmiendo,
+                     (SELECT count(*)::int FROM pg_locks l
+                      WHERE l.pid = a.pid AND l.granted AND l.locktype = 'relation' AND l.relation = '"Customer"'::regclass) AS tomados
+              FROM pg_stat_activity a WHERE a.pid = ${pid}`
+            if (fila?.durmiendo) {
+              expect({ modo, tomados: fila.tomados }).toEqual({ modo, tomados: 0 })
+              break
+            }
+            if (Date.now() > limiteDeLaPausa) throw new Error(`nunca se vio a la migración en su pausa entre intentos (${modo})`)
+            await new Promise(r => setTimeout(r, 10))
+          }
           // Mientras espera, los candados de pagos ya están confirmados y la migración no retiene nada de esa tabla.
           expect(await estadoDe(TRES)).toEqual({ ...Object.fromEntries(DE_PAGOS.map(n => [n, false])), Customer_puntos_no_negativos: null })
           const [{ retenidos }] = await prisma.$queryRaw<Array<{ retenidos: number }>>`
