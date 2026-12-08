@@ -9807,7 +9807,11 @@ export function origenDeLaCaja(
   }
 }
 
-/** S4: la caja del reintento, con el método de cobro que guardó la venta en su primer intento (no el del cuerpo de ahora). */
+/**
+ * S4: la caja del reintento, con el método de cobro que guardó la venta en su primer intento (no el del cuerpo de ahora). S5: nunca es
+ * cobro del momento: el combo de una venta ya creada sólo lo contesta su petición guardada (`respuestaGuardadaDelCombo`), así que ninguna
+ * forma de petición (p. ej. `metodo` sin `resultado`) puede canjear un combo después del commit. Un premio de una parte, como hoy.
+ */
 export function origenDelReintento(
   venta: Parameters<typeof origenDeLaCaja>[0],
   peticionGuardada: Prisma.JsonValue | null | undefined,
@@ -9816,7 +9820,7 @@ export function origenDelReintento(
     peticionGuardada && typeof peticionGuardada === 'object' && !Array.isArray(peticionGuardada)
       ? metodoNormalizado((peticionGuardada as Record<string, unknown>).metodo)
       : null
-  return origenDeLaCaja({ ...venta, metodoDePago: guardado }, guardado !== null)
+  return origenDeLaCaja({ ...venta, metodoDePago: guardado }, false)
 }
 
 /** S4: la generación que escaneó la caja (`stampRewardVersion`); una ilegible da una fecha inválida, que nunca coincide. */

@@ -240,8 +240,44 @@ describe('S4 · la caja como origen', () => {
     const cuerpo = entrada({ metodoDePago: 'CASH', stampRewardCash: { receivedCents: 9999, tipCents: 0 } })
     expect(origenDelReintento(cuerpo, null)).toMatchObject({ cobroDelMomento: false })
     expect(origenDelReintento(cuerpo, { metodo: 'PAY_LATER', rewardId: 'rw1' })).toMatchObject({ cobroDelMomento: false })
-    expect(origenDelReintento(cuerpo, { metodo: 'card', rewardId: 'rw1' })).toMatchObject({ cobroDelMomento: true })
+    // S5: aun con un método guardado, el reintento nunca es cobro del momento (el combo lo contesta su petición guardada).
+    expect(origenDelReintento(cuerpo, { metodo: 'card', rewardId: 'rw1' })).toMatchObject({ cobroDelMomento: false })
     expect(origenDelReintento(cuerpo, [] as any)).toMatchObject({ cobroDelMomento: false })
+  })
+
+  it('S5 · una petición guardada con metodo y sin resultado: el reintento no quema el combo', async () => {
+    const { canjearPremioEnTx } = jest.requireActual('@/services/wallet/redeemStampReward.service')
+    prismaMock.order.findFirst.mockResolvedValue({
+      id: 'o1',
+      customerId: 'c1',
+      subtotal: 195,
+      discountAmount: 0,
+      paymentStatus: 'PENDING',
+      paidAmount: 0,
+      status: 'PENDING',
+    } as any)
+    prismaMock.stampReward.findFirst.mockResolvedValue({
+      id: 'rw1',
+      venueId: 'v1',
+      customerId: 'c1',
+      status: 'PENDING',
+      rewardType: 'FREE_PRODUCT',
+      rewardLabel: 'Pan y café',
+      expiresAt: null,
+      createdAt: new Date(GENERACION),
+      ...COMBO,
+    } as any)
+    prismaMock.payment.groupBy.mockResolvedValue([] as never)
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue(null)
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
+    prismaMock.orderItem.findMany.mockResolvedValue([])
+    const origen = origenDelReintento(entrada(), { metodo: 'CARD', rewardId: 'rw1' })
+
+    await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { origen, generacionEsperada: new Date(GENERACION) })).rejects.toMatchObject({
+      code: 'STAMP_REWARD_ONLY_AT_CHECKOUT',
+    })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
   })
 
   it('el reintento sin método guardado no quema un combo: la caja recibe el porqué', async () => {
