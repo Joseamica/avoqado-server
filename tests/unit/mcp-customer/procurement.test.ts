@@ -27,11 +27,18 @@ jest.mock('@/services/dashboard/purchaseOrder.service', () => ({
   getPurchaseOrders: (...a: unknown[]) => mockGetPurchaseOrders(...(a as [])),
   getPurchaseOrder: (...a: unknown[]) => mockGetPurchaseOrder(...(a as [])),
 }))
+const mockEmailReview = jest.fn()
+const mockResend = jest.fn()
+jest.mock('@/services/dashboard/autoReorderDispatch.service', () => ({
+  getPurchaseOrderWithReview: (...args: unknown[]) => mockEmailReview(...args),
+  resendBlockMessages: { ORDER_NOT_SENT: 'La orden debe seguir Enviada.', NO_SUMMARY: 'Falta el resumen.' },
+  resendAutoReorderEmail: (...args: unknown[]) => mockResend(...args),
+}))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...a: unknown[]) => mockPlanGate(...(a as [])) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
     venueFilter: (v?: string) => {
-      if (v && v !== 'v1') throw new Error('ScopeError: venue out of scope')
+      if (v && !['v1', 'v2'].includes(v)) throw new Error('ScopeError: venue out of scope')
       return { venueId: { in: ['v1'] } }
     },
     requirePermission: jest.fn(),
@@ -272,4 +279,60 @@ describe('purchase_order_detail (read, PREMIUM-gated)', () => {
     expect(out.planRequired).toBe(true)
     expect(mockGetPurchaseOrder).not.toHaveBeenCalled()
   })
+})
+
+it.each(['SENDING', 'SENT', 'FAILED'])('previews and confirms a deliberate resend from %s', async state => {
+  const args = { venueId: 'v1', purchaseOrderId: 'po1' }
+  mockEmailReview.mockResolvedValueOnce({
+    orderNumber: 'OC-123',
+    autoReorderResend: { blockedReason: null, supplierName: 'Proveedor' },
+    autoReorderReview: { state },
+  })
+  const preview = parse(await call('resend_purchase_order_email', { ...args, confirm: true }))
+  expect(preview).toMatchObject({
+    requiresConfirmation: true,
+    confirmationKey: expect.any(String),
+    preview: 'OC-123 · ¿Reenviar el pedido a Proveedor? Si ya lo recibió, le llegará otra vez.',
+  })
+  expect(mockResend).not.toHaveBeenCalled()
+  mockResend.mockResolvedValueOnce({ state: 'FAILED', uncertain: true }).mockResolvedValueOnce({ state: 'SENT' })
+  const confirmation = { ...args, confirm: true, confirmationKey: preview.confirmationKey, confirmationToken: preview.confirmationToken }
+  expect(parse(await call('resend_purchase_order_email', confirmation))).toMatchObject({
+    ok: false,
+    emailState: 'FAILED',
+    uncertain: true,
+  })
+  expect(parse(await call('resend_purchase_order_email', confirmation))).toMatchObject({ ok: true, emailState: 'SENT' })
+  expect(mockResend).toHaveBeenCalledTimes(2)
+  expect(mockResend).toHaveBeenCalledWith('v1', 'po1', 's1', preview.confirmationKey, { source: 'customer-mcp' })
+})
+
+it('shows why a cancelled order cannot be resent', async () => {
+  mockEmailReview.mockResolvedValueOnce({ autoReorderResend: { blockedReason: 'ORDER_NOT_SENT' } })
+  expect(parse(await call('resend_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))).toEqual({
+    ok: false,
+    error: 'La orden debe seguir Enviada.',
+  })
+  expect(mockResend).not.toHaveBeenCalled()
+})
+
+it.each([
+  { venueId: 'v1', purchaseOrderId: 'po2' },
+  { venueId: 'v2', purchaseOrderId: 'po1' },
+])('r31-3: refuses to execute a confirmation for another destination %j', async other => {
+  mockEmailReview.mockResolvedValueOnce({
+    orderNumber: 'OC-A',
+    autoReorderResend: { blockedReason: null, supplierName: 'Proveedor' },
+  })
+  const preview = parse(await call('resend_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
+  const result = parse(
+    await call('resend_purchase_order_email', {
+      ...other,
+      confirm: true,
+      confirmationKey: preview.confirmationKey,
+      confirmationToken: preview.confirmationToken,
+    }),
+  )
+  expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/confirmación.*folio.*sucursal/i) })
+  expect(mockResend).not.toHaveBeenCalled()
 })

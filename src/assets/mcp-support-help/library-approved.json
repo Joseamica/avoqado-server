@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Codex (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T21:31:12.550Z",
-  "approvedHash": "38dae32d5a5ec8528bca0fced21413043e277ac4628165ab498307f7415c8fd6",
+  "approvedAt": "2026-12-08T21:56:45.997Z",
+  "approvedHash": "cb8a775f393c161c27795e14d8d43d43975d65a3f0d8971b01b3091e7208287f",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -761,7 +761,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "f1298e6b47e60fec1a0656e27fbb9ae787d853b545bb503bc65399fab62fdf2b",
+      "sha256": "72901745faa07756c26b50c1aac2ca35dcd08409aaeabc0f865f6030cae8a402",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1040,7 +1040,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "6ca6e0cc1f5d92bdd72c9ff4d192a7e8dfb862e3b063592eed3ddac5f1b7903e",
+      "sha256": "487cdcaf8e70e61c0932b18e34045ab08d656c9d39f58336348eff2378794950",
       "requiredPermissions": [
         "reservations:read"
       ],

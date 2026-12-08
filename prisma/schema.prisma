@@ -3177,6 +3177,7 @@ model PurchaseOrder {
   // Relations
   items    PurchaseOrderItem[]
   invoices PurchaseOrderInvoice[]
+  dispatch PurchaseOrderDispatch?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3198,6 +3199,34 @@ model PurchaseOrderOperation {
   result      Json
 
   @@id([venueId, operationId])
+}
+
+enum PurchaseOrderEmailStatus {
+  SENDING
+  SENT
+  DELIVERED
+  FAILED
+  STOPPED
+}
+
+// The confirmation and its spend are immutable. Only the email request can be retried.
+model PurchaseOrderDispatch {
+  purchaseOrderId String                   @id
+  purchaseOrder   PurchaseOrder            @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  payload         Json
+  reviewKey       String
+  amount          Decimal                  @db.Decimal(12, 2)
+  confirmedAt     DateTime
+  requestedAt     DateTime
+  keyStartedAt    DateTime
+  revision        Int                      @default(0)
+  nextAttemptAt   DateTime
+  emailStatus     PurchaseOrderEmailStatus @default(SENDING)
+  failureReason   String?
+  uncertain       Boolean                  @default(false)
+  emailId         String?
+
+  @@index([emailStatus, nextAttemptAt])
 }
 
 // Individual items in a purchase order
@@ -3249,6 +3278,12 @@ model PurchaseOrderItem {
 
   // Receive status tracking
   receiveStatus PurchaseOrderItemStatus @default(PENDING)
+
+  /// La última entrega que subió «Recibido» y cuánto subió (unidades de la orden). La escribe SÓLO el trigger
+  /// `PurchaseOrderItem_ultima_recepcion` (migración 20261208120000); bajar «Recibido» la borra. La lee la recepción para preguntar
+  /// «¿Son otras?» ante la misma cantidad a los pocos minutos (hz:b269897f:D1).
+  lastReceiptAt       DateTime?
+  lastReceiptQuantity Decimal?  @db.Decimal(12, 3)
 
   // Pricing
   unitPrice Decimal @db.Decimal(14, 8)

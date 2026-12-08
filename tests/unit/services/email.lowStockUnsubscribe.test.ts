@@ -47,4 +47,27 @@ describe('sendLowStockDigestEmail — one-click unsubscribe wiring', () => {
     expect(opts.subject).toBe('Alertas de bajas existencias en Mindform')
     expect(opts.text.length).toBeGreaterThan(0)
   })
+
+  it('puts each purchase reminder link on a line that ends with a real newline', async () => {
+    const overdueUrl = 'https://dash/x/orders/overdue'
+    const newUrl = 'https://dash/x/orders/new'
+    const pendingUrl = 'https://dash/x/orders?pendientes=1'
+    const order = { orderNumber: 'PO-001', total: '116.00', items: ['1 kg de harina'], moreItems: 0 }
+    await emailService.sendLowStockDigestEmail('qa@example.test', {
+      ...baseData,
+      pending: {
+        count: 2,
+        url: pendingUrl,
+        orders: [
+          { ...order, url: overdueUrl, overdue: true },
+          { ...order, orderNumber: 'PO-002', url: newUrl, overdue: false },
+        ],
+      },
+    })
+
+    const { text } = sendSpy.mock.calls[0][0] as { text: string }
+    expect(text).not.toContain('\\n')
+    expect(text).toContain(`Revisar y enviar: ${overdueUrl}\n\nÓrdenes nuevas\n`)
+    expect(text).toContain(`Revisar y enviar: ${newUrl}\n\nVer pedidos por enviar: ${pendingUrl}\n`)
+  })
 })

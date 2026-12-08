@@ -22,6 +22,7 @@ import {
   subtotalDeRenglones,
 } from '../../services/shared/purchaseOrderAmounts'
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
+import { loQueVioEsValido, MENSAJE_LO_QUE_VIO } from '../../services/shared/llaveDeLaRecepcion'
 import { ClassLayoutConfigSchema, ProductBodyBase } from './menu.schema'
 
 // Some legacy products and raw materials in production use non-cuid-v1 IDs
@@ -413,7 +414,8 @@ export const CreateSupplierPricingSchema = z.object({
       pricePerUnit: costoQueSeGuarda('El precio por unidad debe ser mayor a cero'),
       unit: z.nativeEnum(Unit),
       minimumQuantity: z.number().positive().default(1),
-      bulkDiscount: z.number().min(0).max(1).optional(),
+      // Menor a 1: con 100 % la orden salía a $0 (D42, Codex r1 #9; en producción 0 tarifas con descuento, 7-dic).
+      bulkDiscount: z.number().min(0).lt(1, 'El descuento por volumen debe ser menor al 100 %').optional(),
       effectiveFrom: z.string().datetime(),
       effectiveTo: z.string().datetime().optional(),
     })
@@ -590,6 +592,13 @@ export const UpdatePurchaseOrderSchema = z.object({
     }),
 })
 
+// Lo que vio quien capturó: el «Ya recibidos» del renglón (hz:b269897f:D1, dirección 1). Opcional; `null` = sin dato, como hoy.
+const loQueVioSchema = z
+  .number({ invalid_type_error: MENSAJE_LO_QUE_VIO })
+  .nullable()
+  .optional()
+  .refine(v => v == null || loQueVioEsValido(v), MENSAJE_LO_QUE_VIO)
+
 export const ReceivePurchaseOrderSchema = z.object({
   params: z.object({
     venueId: z.string().cuid(),
@@ -601,6 +610,7 @@ export const ReceivePurchaseOrderSchema = z.object({
       z.object({
         purchaseOrderItemId: z.string().cuid(),
         quantityReceived: z.number().positive(),
+        quantityReceivedBefore: loQueVioSchema,
       }),
     ),
   }),
@@ -613,6 +623,10 @@ export const GetPurchaseOrdersQuerySchema = z.object({
     supplierId: z.string().cuid().optional(),
     startDate: z.string().datetime().optional(),
     endDate: z.string().datetime().optional(),
+    pendingOnly: z.enum(['true', 'false'], { message: 'El filtro Por enviar debe ser verdadero o falso' }).optional(),
+    pendingCountOnly: z.enum(['true', 'false'], { message: 'El indicador de sólo conteo debe ser verdadero o falso' }).optional(),
+    pendingPage: z.string().optional(),
+    search: z.string().optional(),
   }),
 })
 
@@ -681,6 +695,7 @@ export const UpdatePurchaseOrderItemStatusSchema = z.object({
   body: z.object({
     receiveStatus: z.nativeEnum(PurchaseOrderItemStatus),
     quantityReceived: z.number().min(0).optional(), // For RECEIVED status
+    quantityReceivedBefore: loQueVioSchema,
     notes: z.string().optional(),
     // Fecha en que se recibió la mercancía (opcional). Si no viene, se usa la fecha actual.
     // Sólo aplica cuando la transición resulta en stock entrante (→ RECEIVED).
