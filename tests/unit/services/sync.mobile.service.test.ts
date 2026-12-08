@@ -1186,6 +1186,17 @@ describe('sync.mobile.service processIntents', () => {
     expect(acks[0]).toEqual({ id: 'i12-d3', status: 'ACKED', result: { orderId: 'order-10', version: 5 } })
   })
 
+  it('🔴 hz:a3cf9914:D18 (publicación, apps viejas #2): un % que al reproducirse no rebaja nada (cuenta de puros combos) → ACKED, sin franja', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 5 })
+    ;(orderMobileService.applyOrderDiscount as jest.Mock).mockRejectedValueOnce(
+      new BadRequestError('El descuento "Diez" no rebaja nada en esta cuenta, así que no se aplicó', 'DESCUENTO_SIN_IMPORTE'),
+    )
+    const acks = await processIntents(
+      baseParams([{ id: 'i12-d18', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }]),
+    )
+    expect(acks[0]).toEqual({ id: 'i12-d18', status: 'ACKED', result: { orderId: 'order-10', version: 5 } })
+  })
+
   it('hz:6d7988af:D3 (control): cualquier otro 400 del descuento de la cola sigue REJECTED', async () => {
     ;(orderMobileService.applyOrderDiscount as jest.Mock).mockRejectedValueOnce(
       new BadRequestError('No se puede descontar una orden ya pagada'),
