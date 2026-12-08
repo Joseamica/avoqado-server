@@ -648,3 +648,53 @@ describe('syncEvents — durable drawer identity', () => {
     )
   })
 })
+
+/**
+ * hz:de3ca3e4:D1 (v10.2, P2): lo que `/sync` escribe sobre una caja que, bajo su candado, ya está CERRADA nace marcado
+ * `posteriorAlCierre`. La caja leída CERRADA no se vuelve a preguntar (cerrada no se reabre); la leída ABIERTA se relee bajo el candado
+ * con UNA consulta acotada, porque pudo cerrarse entre la lectura y el candado. Cada fila guarda el aparato que subió el lote.
+ */
+describe('syncEvents — P2: lo que llega a una caja cerrada nace marcado', () => {
+  const abierta = () => drawer({ id: 'drawer-b', status: 'OPEN', openedAt: OPENED_B, closedAt: null })
+
+  it('🔴 a una caja CERRADA: marcado, sin consultas de más', async () => {
+    const w = world({ explicit: [drawer()] })
+    await syncEvents(VENUE, [event()] as any, null, STAFF)
+    expect(w.createManyAndReturn.mock.calls[0][0].data[0]).toMatchObject({ sessionId: 'drawer-a', posteriorAlCierre: true })
+    expect(w.transactionSessionFindMany.mock.calls.some((c: any) => c[0].where.actualAmount === undefined)).toBe(false)
+  })
+
+  it('🔴 sin llave (app vieja) a una caja CERRADA: también marcado', async () => {
+    const w = world({ explicit: [drawer()] })
+    await syncEvents(VENUE, [event({ localId: undefined })] as any, null, STAFF)
+    expect(w.create.mock.calls[0][0].data).toMatchObject({ sessionId: 'drawer-a', posteriorAlCierre: true })
+  })
+
+  it('a una caja que sigue ABIERTA bajo el candado: no se marca; se relee con una consulta acotada', async () => {
+    const w = world({ explicit: [abierta()] })
+    await syncEvents(VENUE, [event({ sessionId: 'drawer-b', type: 'PAY_IN' })] as any, null, STAFF)
+    expect(w.createManyAndReturn.mock.calls[0][0].data[0].posteriorAlCierre).toBeUndefined()
+    expect(w.transactionSessionFindMany).toHaveBeenCalledWith({
+      where: { venueId: VENUE, id: { in: ['drawer-b'] }, status: 'CLOSED' },
+      select: { id: true },
+      take: 1,
+    })
+  })
+
+  it('🔴 leída ABIERTA pero cerrada antes del candado: marcado', async () => {
+    const w = world({ explicit: [abierta()] })
+    w.transactionSessionFindMany.mockImplementationOnce(async () => [{ id: 'drawer-b' }])
+    await syncEvents(VENUE, [event({ sessionId: 'drawer-b', type: 'PAY_IN' })] as any, null, STAFF)
+    expect(w.createManyAndReturn.mock.calls[0][0].data[0]).toMatchObject({ sessionId: 'drawer-b', posteriorAlCierre: true })
+  })
+
+  it('cada fila guarda el aparato que subió el lote; sin aparato, la fila queda como antes', async () => {
+    const w = world({ explicit: [drawer()] })
+    await syncEvents(VENUE, [event()] as any, null, STAFF, true, 'dev-1')
+    expect(w.createManyAndReturn.mock.calls[0][0].data[0].createdByDeviceUid).toBe('dev-1')
+
+    const w2 = world({ explicit: [drawer()] })
+    await syncEvents(VENUE, [event()] as any, null, STAFF)
+    expect(w2.createManyAndReturn.mock.calls[0][0].data[0]).not.toHaveProperty('createdByDeviceUid')
+  })
+})

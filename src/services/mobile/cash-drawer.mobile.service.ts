@@ -428,6 +428,8 @@ interface PayInOutParams {
   autorDelAparato?: unknown
   /** `Session.id` de quien sube (`authContext.sid`): de ahí sale el aparato contra el que se coteja al autor declarado. */
   sid?: string
+  /** hz:de3ca3e4:D1 (P2): el `X-Device-ID` del POS autenticado que sube el movimiento (`aparatoDelPosDe`). Ausente = no se conoce. */
+  aparato?: string
 }
 
 /**
@@ -592,6 +594,7 @@ async function recordManualDrawerEvent(type: 'PAY_IN' | 'PAY_OUT', params: PayIn
     note: note || null,
     localId,
     ...(horaDelAparato ? { createdAt: horaDelAparato } : {}),
+    ...(params.aparato ? { createdByDeviceUid: params.aparato } : {}),
   }
 
   const action = type === 'PAY_IN' ? 'CASH_DRAWER_PAY_IN' : 'CASH_DRAWER_PAY_OUT'
@@ -627,14 +630,16 @@ async function recordManualDrawerEvent(type: 'PAY_IN' | 'PAY_OUT', params: PayIn
   // bitácora con los valores anterior/nuevo. Cargarlo a la caja abierta de hoy sería atribuirlo mal;
   // rechazarlo, perderlo.
   if ((session as { status?: string }).status === 'CLOSED') {
+    // hz:de3ca3e4:D1 (P2): entra a una caja cerrada (cerrada no se reabre): nace marcado como posterior al cierre.
+    const posterior = { ...row, posteriorAlCierre: true }
     const result = await prisma.$transaction(async tx => {
       // naa08d0a (Codex r1 #3): antes que la caja, el candado del ciclo del turno del negocio, como «Corregir conteo» y el borrado del
       // turno. El borrado va turno → caja y esto va caja → turno: sin un candado común, Postgres aborta a uno de los dos (40P01).
       await lockShiftLifecycleForVenue(tx, venueId)
       await tx.cashDrawerSession.updateMany({ where: { id: session.id }, data: { updatedAt: new Date() } })
       // Sin llave, la fila es la que devuelve el `create` (Codex r4 #3: releer «el último del mismo tipo por fecha» podía tomar otra).
-      const creado = localId ? null : await tx.cashDrawerEvent.create({ data: row })
-      const inserted = localId ? await tx.cashDrawerEvent.createMany({ data: [row], skipDuplicates: true }) : { count: 1 }
+      const creado = localId ? null : await tx.cashDrawerEvent.create({ data: posterior })
+      const inserted = localId ? await tx.cashDrawerEvent.createMany({ data: [posterior], skipDuplicates: true }) : { count: 1 }
       const stored = creado ?? (await tx.cashDrawerEvent.findFirst({ where: { venueId, localId } }))
       if (!stored) throw new InternalServerError('No se pudo confirmar el movimiento de caja')
       if (inserted.count > 0 && conDeclaracion) await writeLegacyActivityAuditTx(tx, registroDelMovimiento(stored.id))
@@ -1512,6 +1517,8 @@ export async function syncEvents(
   appVersion?: string | null,
   actorStaffId?: string | null,
   puedeRetirar: boolean = true,
+  /** hz:de3ca3e4:D1 (P2): el `X-Device-ID` del POS autenticado que sube el lote; va en cada fila. Ausente = no se conoce. */
+  aparato?: string,
 ) {
   if (!events || events.length === 0) {
     throw new BadRequestError('No hay eventos para sincronizar')
@@ -1781,6 +1788,8 @@ export async function syncEvents(
     })
   }
 
+  // hz:de3ca3e4:D1 (P2): las sesiones que, bajo el candado, ya están CERRADAS. Se llena dentro de la transacción antes de insertar.
+  const cerradas = new Set<string>()
   const toRow = (item: Resolved) => {
     const autor = autorDe(item.event)
     return {
@@ -1794,6 +1803,8 @@ export async function syncEvents(
       orderId: item.event.orderId || null,
       localId: item.event.localId || null,
       createdAt: item.createdAt,
+      ...(cerradas.has(item.session.id) ? { posteriorAlCierre: true } : {}),
+      ...(aparato ? { createdByDeviceUid: aparato } : {}),
     }
   }
 
@@ -1826,6 +1837,18 @@ export async function syncEvents(
             'CASH_DRAWER_SYNC_SESSION_CHANGED',
           )
         }
+      }
+      // hz:de3ca3e4:D1 (P2): la leída CERRADA sigue cerrada (no se reabre); la leída ABIERTA pudo cerrarse antes del candado y se relee
+      // aquí, ya bajo él, con UNA consulta acotada. Si todas se leyeron cerradas, no hay consulta.
+      const leidasAbiertas = orderedGroups.filter(([, items]) => items[0].session.status !== 'CLOSED').map(([id]) => id)
+      for (const [id, items] of orderedGroups) if (items[0].session.status === 'CLOSED') cerradas.add(id)
+      if (leidasAbiertas.length > 0) {
+        const ahoraCerradas = await tx.cashDrawerSession.findMany({
+          where: { venueId, id: { in: leidasAbiertas }, status: 'CLOSED' },
+          select: { id: true },
+          take: leidasAbiertas.length,
+        })
+        for (const { id } of ahoraCerradas) cerradas.add(id)
       }
 
       let durableKeyedRows = [] as Awaited<ReturnType<typeof prisma.cashDrawerEvent.findMany>>

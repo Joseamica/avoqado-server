@@ -8,7 +8,7 @@ jest.mock('@/config/logger', () => ({
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
-import { payOut } from '@/services/mobile/cash-drawer.mobile.service'
+import { payIn, payOut } from '@/services/mobile/cash-drawer.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
 const VENUE = 'venue-1'
@@ -186,5 +186,70 @@ describe('naa08d0a: el retiro tardío también corrige la diferencia del turno l
       data: expect.objectContaining({ shiftReconciliationStatus: 'PENDING', shiftReconciliationPendingReason: razon }),
     })
     expect(bitacoraEnLaTx('SHIFT_UPDATED')).toBeUndefined()
+  })
+})
+
+/**
+ * hz:de3ca3e4:D1 (v10.2, P2): el ingreso o retiro que entra a una caja CERRADA nace marcado `posteriorAlCierre` (de ahí «Llegó después
+ * de firmar» y el aviso al gerente); el de una caja abierta no. Y guarda el aparato que lo subió (`createdByDeviceUid`) cuando se conoce.
+ */
+describe('P2: marca de lo que llegó después y aparato que lo subió', () => {
+  const fila = (estado: 'OPEN' | 'CLOSED') => ({
+    id: 'e-1',
+    sessionId: 's-1',
+    venueId: VENUE,
+    type: 'PAY_OUT',
+    amount: 50,
+    staffId: 'st',
+    staffName: 'Ana',
+    note: null,
+    createdAt: new Date(),
+    localId: 'loc-1',
+    orderId: null,
+    posteriorAlCierre: estado === 'CLOSED',
+  })
+  function caja(estado: 'OPEN' | 'CLOSED') {
+    ;(prismaMock as any).cashDrawerSession = {
+      findFirst: jest.fn().mockResolvedValue({ id: 's-1', status: estado }),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: jest.fn().mockResolvedValue({ actualAmount: null, overShort: null, startingAmount: 300, shiftId: null }),
+      update: jest.fn(),
+    }
+    const createMany = jest.fn().mockResolvedValue({ count: 1 })
+    ;(prismaMock as any).cashDrawerEvent = {
+      createMany,
+      findFirst: jest.fn().mockResolvedValue(fila(estado)),
+      create: jest.fn(),
+      groupBy: jest.fn().mockResolvedValue([]),
+    }
+    return createMany
+  }
+  const mover = (fn: typeof payOut, extra: Record<string, unknown> = {}) =>
+    fn({ venueId: VENUE, staffId: 'st', staffName: 'Ana', amount: 50, localId: 'loc-1', sessionId: 's-1', ...extra })
+
+  it('🔴 retiro sobre una caja CERRADA: nace marcado y con el aparato que lo subió', async () => {
+    const createMany = caja('CLOSED')
+    await mover(payOut, { aparato: 'dev-1' })
+    expect(createMany.mock.calls[0][0].data[0]).toMatchObject({ posteriorAlCierre: true, createdByDeviceUid: 'dev-1' })
+  })
+
+  it('🔴 ingreso sobre una caja CERRADA sin conteo: también se marca', async () => {
+    const createMany = caja('CLOSED')
+    await mover(payIn)
+    expect(createMany.mock.calls[0][0].data[0]).toMatchObject({ type: 'PAY_IN', posteriorAlCierre: true })
+  })
+
+  it('ingreso sobre la caja ABIERTA: no se marca, y guarda el aparato', async () => {
+    const createMany = caja('OPEN')
+    await mover(payIn, { aparato: 'dev-1' })
+    const row = createMany.mock.calls[0][0].data[0]
+    expect(row.posteriorAlCierre).toBeUndefined()
+    expect(row.createdByDeviceUid).toBe('dev-1')
+  })
+
+  it('regresión: sin aparato conocido la fila queda como antes (sin el campo)', async () => {
+    const createMany = caja('OPEN')
+    await mover(payOut)
+    expect(createMany.mock.calls[0][0].data[0]).not.toHaveProperty('createdByDeviceUid')
   })
 })

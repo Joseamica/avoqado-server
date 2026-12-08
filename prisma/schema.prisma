@@ -17229,19 +17229,19 @@ model CashDrawerSession {
 }
 
 model CashDrawerEvent {
-  id        String              @id @default(cuid())
-  sessionId String
-  session   CashDrawerSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  venueId   String
-  type      CashDrawerEventType
-  amount    Decimal             @db.Decimal(12, 2)
-  note      String?
-  staffId   String
-  staffName String
-  orderId   String?
+  id                 String              @id @default(cuid())
+  sessionId          String
+  session            CashDrawerSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  venueId            String
+  type               CashDrawerEventType
+  amount             Decimal             @db.Decimal(12, 2)
+  note               String?
+  staffId            String
+  staffName          String
+  orderId            String?
   /// Redondeo de efectivo (spec 2026-11-27): la parte de `amount` de un CASH_SALE que es ajuste de redondeo y no venta. Ya va
   /// sumada en `amount`; aparte para que el corte enseñe «Redondeo de efectivo». 0 en lo demás.
-  cashRoundingAmount Decimal @default(0) @db.Decimal(10, 2)
+  cashRoundingAmount Decimal             @default(0) @db.Decimal(10, 2)
   /// Llave de idempotencia generada por el POS: el UUID con el que la app guarda el evento
   /// en su base local (Android: `CashDrawerEventEntity.id`). Las apps mandan los eventos a
   /// `/sync` en lote, fire-and-forget y sin cola de reintento; si la respuesta se pierde,
@@ -17249,8 +17249,17 @@ model CashDrawerEvent {
   /// cajón quedaba con dinero que nunca existió, con el arqueo dándolo por bueno.
   /// Nullable a propósito: una app vieja que no la manda sigue sincronizando igual
   /// (Postgres permite varios NULL en un índice único), sólo sin la protección.
-  localId   String?
-  createdAt DateTime            @default(now())
+  localId            String?
+  /// hz:de3ca3e4:D1 (v10.2, P2): entró a una sesión que, bajo su candado de fila, ya estaba CERRADA (con o sin conteo). Lo pone quien
+  /// escribe, al escribir; nunca se deduce después por la hora. Con conteo es «Llegó después de firmar»; sin conteo, «después del cierre».
+  posteriorAlCierre  Boolean             @default(false)
+  /// Cuándo constó el aviso al gerente de este movimiento posterior. Null con `posteriorAlCierre` = aviso pendiente (índice parcial
+  /// `CashDrawerEvent_posteriorAlCierre_pendiente_idx`, escrito a mano en su migración: Prisma no lo puede expresar).
+  avisadoAt          DateTime?
+  /// El aparato del POS (ANDROID/WINDOWS) que subió el ingreso o retiro (`/pay-in`, `/pay-out`, `/sync`): su `X-Device-ID`, como
+  /// `Order.createdByDeviceUid`. Null si no se conoce (app vieja, panel, TPV).
+  createdByDeviceUid String?
+  createdAt          DateTime            @default(now())
 
   @@unique([venueId, localId])
   @@index([sessionId])

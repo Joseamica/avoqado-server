@@ -12,6 +12,7 @@ import { pideDiaDeNegocio } from '../../utils/diaDeNegocio'
 import logger from '../../config/logger'
 import { fotoDeHoy } from '../../services/shared/cajasAbiertasEnMemoria'
 import type { Caja } from '../../services/shared/cajaDelAparato'
+import { aparatoDelPosDe } from '../../utils/aparatoDelPos'
 
 /**
  * hz:de3ca3e4:D1 (salida A, S3): la foto de HOY de la caja que tocó la operación (abrir, cerrar, el 409), leída después del commit.
@@ -151,6 +152,8 @@ export const payIn = async (req: Request, res: Response, next: NextFunction) => 
       // na7ab987: quién lo hizo en el aparato (la cola sin red) y la sesión que sube; quién firma lo decide el servicio.
       autorDelAparato: req.body.staffId,
       sid: req.authContext?.sid,
+      // hz:de3ca3e4:D1 (P2): el aparato del POS autenticado que sube el movimiento.
+      aparato: req.authContext ? aparatoDelPosDe(req.authContext, req) : undefined,
     })
 
     return res.status(idempotentStatus(created)).json({ success: true, data: event })
@@ -230,6 +233,8 @@ export const payOut = async (req: Request, res: Response, next: NextFunction) =>
       llegada,
       autorDelAparato: req.body.staffId, // na7ab987, como en pay-in
       sid: req.authContext?.sid,
+      // hz:de3ca3e4:D1 (P2): el aparato del POS autenticado que sube el movimiento.
+      aparato: req.authContext ? aparatoDelPosDe(req.authContext, req) : undefined,
     })
 
     return res.status(idempotentStatus(created)).json({ success: true, data: event, authorizedBy })
@@ -318,15 +323,13 @@ export const closeSession = async (req: Request, res: Response, next: NextFuncti
     // hz:de3ca3e4:D1 — la caja la cerró OTRO: el POS lee `code` y `corte` al mismo nivel (sólo llega con `localId`; las apps viejas no lo ven).
     if (error instanceof ConflictError && error.code === 'CAJA_YA_CERRADA') {
       const { corte, cashRegisterId } = error.details as { corte: unknown; cashRegisterId?: string | null }
-      return res
-        .status(409)
-        .json({
-          success: false,
-          message: error.message,
-          code: error.code,
-          corte,
-          ...(await fotoYNumero(req.params.venueId, cashRegisterId)),
-        })
+      return res.status(409).json({
+        success: false,
+        message: error.message,
+        code: error.code,
+        corte,
+        ...(await fotoYNumero(req.params.venueId, cashRegisterId)),
+      })
     }
     next(error)
   }
@@ -392,7 +395,15 @@ export const syncEvents = async (req: Request, res: Response, next: NextFunction
     const appVersion = (req.headers['x-app-version'] as string | undefined) ?? null
     // El autor autenticado: `/sync` ya no se cree a ciegas el `staffId` del cuerpo.
     const actorStaffId = (req as any).authContext?.userId ?? null
-    const result = await cashDrawerService.syncEvents(venueId, events, appVersion, actorStaffId, (req as any).puedeRetirar === true)
+    const aparato = req.authContext ? aparatoDelPosDe(req.authContext, req) : undefined // hz:de3ca3e4:D1 (P2)
+    const result = await cashDrawerService.syncEvents(
+      venueId,
+      events,
+      appVersion,
+      actorStaffId,
+      (req as any).puedeRetirar === true,
+      aparato,
+    )
 
     return res.json({ success: true, ...result })
   } catch (error) {

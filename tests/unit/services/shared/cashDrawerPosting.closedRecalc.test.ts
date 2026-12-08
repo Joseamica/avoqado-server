@@ -272,7 +272,9 @@ describe('late-posting regressions', () => {
 
     expect(await postCashSaleToDrawer(sale() as any)).toBe('ALREADY_POSTED')
 
-    expect(w.drawerFindFirst).not.toHaveBeenCalled()
+    // hz:de3ca3e4:D1 (P2): sólo la lectura del estado bajo el candado (la marca `posteriorAlCierre`); no se relee para recalcular.
+    expect(w.drawerFindFirst).toHaveBeenCalledTimes(1)
+    expect(w.drawerFindFirst.mock.calls[0][0].select).toEqual({ status: true })
     expect(w.drawerUpdateMany).toHaveBeenCalledTimes(1)
     expect(w.shiftFindFirst).not.toHaveBeenCalled()
     expect(w.shiftUpdateMany).not.toHaveBeenCalled()

@@ -698,7 +698,13 @@ async function createEventUnderSessionLock(
             ).map(e => e.localId),
           )
         : new Set<string | null>()
-    const filas = pedidas.filter(f => !f.localId || !yaEstan.has(f.localId))
+    // hz:de3ca3e4:D1 (P2): bajo el candado, ¿la sesión ya está CERRADA? Sólo puede estarlo si el candado no exigió OPEN; la venta en
+    // vivo (OPEN exigido) no gana consulta. Cerrada no se reabre, así que lo leído aquí vale hasta el commit.
+    const cerrada =
+      (!requireOpen || admiteCerradaSinConteo) &&
+      (await tx.cashDrawerSession.findFirst({ where: { id: sessionId, venueId: pedidas[0].venueId }, select: { status: true } }))
+        ?.status === 'CLOSED'
+    const filas = pedidas.filter(f => !f.localId || !yaEstan.has(f.localId)).map(f => (cerrada ? { ...f, posteriorAlCierre: true } : f))
     if (filas.length === 0) return { result: { count: 0 } }
     const data = filas[0]
     const result = await tx.cashDrawerEvent.createMany({ data: filas, skipDuplicates: true })
