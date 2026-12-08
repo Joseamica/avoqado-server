@@ -252,6 +252,27 @@ describe('getAllRolePermissions trae la Apariencia de cada puesto (rumbo C)', ()
     expect(opciones).toContainEqual({ isolationLevel: 'RepeatableRead' })
   })
 
+  it('🔴 la lectura espera a un guardado del puesto que ya está escribiendo (Codex r19 #6): candado compartido ANTES de la foto', async () => {
+    prismaMock.venueRolePermission.findMany.mockResolvedValue([])
+    prismaMock.staffVenue.groupBy.mockResolvedValue([])
+    prismaMock.venueRoleConfig.findMany.mockResolvedValue([])
+    prismaMock.$executeRaw.mockClear()
+    const orden: string[] = []
+    prismaMock.$executeRaw.mockImplementation(((...a: any[]) => {
+      if (String(a[0]?.join?.('') ?? a[0]).includes('pg_advisory_xact_lock_shared')) orden.push('candado')
+      return Promise.resolve(1)
+    }) as any)
+    prismaMock.venueRolePermission.findMany.mockImplementation((() => {
+      orden.push('lectura')
+      return Promise.resolve([])
+    }) as any)
+    await getAllRolePermissions(VENUE_ID)
+    expect(orden[0]).toBe('candado')
+    expect(orden).toContain('lectura')
+    const llamada = prismaMock.$executeRaw.mock.calls.find(c => String((c[0] as any).join('')).includes('pg_advisory_xact_lock_shared'))!
+    expect(llamada.slice(1).flat()).toEqual(expect.arrayContaining([`puesto:${VENUE_ID}:${StaffRole.WAITER}`]))
+  })
+
   it('🔴 sin permiso de leer la Apariencia (Codex r18 #4): no la enseña, sólo su versión', async () => {
     prismaMock.venueRolePermission.findMany.mockResolvedValue([])
     prismaMock.staffVenue.groupBy.mockResolvedValue([])

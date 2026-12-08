@@ -236,3 +236,33 @@ it('borrar con ?versionApariencia= se la pasa al servicio (Codex r18 #1); vacía
   expect(r.status).toHaveBeenCalledWith(400)
   expect(borrar).not.toHaveBeenCalled()
 })
+
+it('🔴 la respuesta del guardado no devuelve la Apariencia a quien no tiene «role-config:read»; la versión sí (Codex r19 #2)', async () => {
+  const apariencia = { displayName: 'Mesera', description: null, color: null, showAsSeller: false }
+  guardarCambios.mockResolvedValue({
+    role: 'WAITER',
+    permissions: [],
+    listaExacta: true,
+    cambio: false,
+    version: 'v1',
+    apariencia,
+    versionApariencia: 'a1',
+  })
+  const pedir = () =>
+    ({
+      params: { venueId: 'venue-B', role: 'WAITER' },
+      body: { cambios: { marcar: [], desmarcar: [] }, version: 'v1', apariencia: { displayName: 'Mesera' }, versionApariencia: 'a1' },
+      authContext: { userId: 'u1' },
+      resolvedRole: 'ADMIN',
+    }) as any
+  getUserAccess.mockResolvedValue({ role: 'ADMIN', corePermissions: ['settings:manage', 'role-config:update'] })
+  const sinLeer = res()
+  await updateRolePermissions(pedir(), sinLeer, jest.fn())
+  const cuerpo = sinLeer.json.mock.calls[0][0]
+  expect(cuerpo.data).not.toHaveProperty('apariencia')
+  expect(cuerpo.data.versionApariencia).toBe('a1')
+  getUserAccess.mockResolvedValue({ role: 'ADMIN', corePermissions: ['settings:manage', 'role-config:read', 'role-config:update'] })
+  const conLeer = res()
+  await updateRolePermissions(pedir(), conLeer, jest.fn())
+  expect(conLeer.json.mock.calls[0][0].data.apariencia).toEqual(apariencia)
+})

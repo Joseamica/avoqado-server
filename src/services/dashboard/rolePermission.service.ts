@@ -14,6 +14,7 @@ import {
 import logger from '@/config/logger'
 import { DEPENDENCIAS_DEL_EDITOR } from '../../lib/dependenciasDelEditor'
 import {
+  esperarEscritoresDePuestos,
   PERMISOS_FUERA_DEL_CATALOGO,
   SELECT_FILA_DE_ROL,
   SIN_PERMISOS,
@@ -177,6 +178,9 @@ export async function getAllRolePermissions(venueId: string, opciones: { verApar
   // Se lee ANTES de las filas: un GET que cruza el momento de la migración nunca junta casillas viejas con
   // `admiteCambios: true` (la migración también mueve `updatedAt`, así que una versión vieja recibe 409).
   const admiteCambios = await escrituraAbierta(prisma)
+
+  // Si un guardado de un puesto ya está escribiendo, se espera a que termine antes de la foto (Codex r19 #6).
+  await esperarEscritoresDePuestos(prisma, venueId)
 
   // Get custom permissions and staff counts per role in parallel
   // Casillas y Apariencia en UNA foto de la base (Codex r18 #10): sin ella, un guardado que confirma entre las dos lecturas

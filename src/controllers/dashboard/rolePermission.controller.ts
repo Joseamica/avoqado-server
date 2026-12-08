@@ -156,6 +156,12 @@ export async function updateRolePermissions(req: Request, res: Response, next: N
         ...(cuerpo.data.apariencia !== undefined ? { apariencia: cuerpo.data.apariencia } : {}),
         ...(cuerpo.data.versionApariencia !== undefined ? { versionApariencia: cuerpo.data.versionApariencia } : {}),
       })
+      // Como el GET: la Apariencia guardada sólo vuelve a quien puede leerla (Codex r19 #2); la versión sí, para el siguiente guardado.
+      if ('apariencia' in result && !accesoConcede(await getUserAccess(modifiedById, venueId), 'role-config:read')) {
+        const { apariencia: _oculta, ...sinApariencia } = result
+        res.status(200).json({ success: true, message: 'Permisos guardados', data: sinApariencia })
+        return
+      }
       res.status(200).json({ success: true, message: 'Permisos guardados', data: result })
       return
     }
