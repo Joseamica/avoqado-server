@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
@@ -298,6 +299,13 @@ const audienciaDelIlimitado = (writeOrigin: WriteOrigin): Audiencia =>
 export interface ReservationWriteContext {
   writeOrigin: WriteOrigin
   allowOverCapacity?: boolean
+  /**
+   * hz:fa9494ad:D9: el POS nuevo pide revisar si ya hay una cita activa de la misma persona, a la misma hora y con los mismos
+   * servicios (409 POSSIBLE_DUPLICATE_RESERVATION). Sin la bandera, nada cambia (panel, POS viejo, iOS, MCP, página, kiosco).
+   */
+  checkDuplicates?: boolean
+  /** hz:fa9494ad:D9: «Crear otra»: la persona ya vio la cita que existe y quiere otra igual. */
+  allowDuplicate?: boolean
   windowSemantics?: 'base'
   /** Tenant/live-preflighted candidate token; all identity and authorization is repeated under row lock. */
   appointmentHoldId?: string
@@ -433,6 +441,18 @@ export async function createReservation(
         products.every(selected => selected.type === 'APPOINTMENTS_SERVICE')
       if (context.appointmentHoldId && !isAppointment) {
         throw new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
+      }
+
+      // hz:fa9494ad:D9: ANTES de los rechazos de agenda (cupo, profesionista ocupada): con la misma cita ya creada, lo primero que
+      // ve RECEPCIÓN es su folio, no «el horario está lleno» (Codex p1 #1).
+      if (context.checkDuplicates && !context.allowDuplicate && isAppointment) {
+        const existing = await buscarCitaIgual(tx, venueId, {
+          startsAt: data.startsAt,
+          productIds: bookedProductIds,
+          customerId: data.customerId,
+          guestPhone: data.guestPhone,
+        })
+        if (existing) throw new ConflictError(MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION, { existing })
       }
 
       let modifierRows: ResolvedModifierRow[]

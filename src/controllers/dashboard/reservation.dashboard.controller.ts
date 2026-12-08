@@ -90,7 +90,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
-    const { windowSemantics, allowOverCapacity, ...reservationInput } = req.body
+    const { windowSemantics, allowOverCapacity, checkDuplicates, allowDuplicate, ...reservationInput } = req.body
 
     const reservation = await reservationService.createReservation(
       venueId,
@@ -99,6 +99,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
         writeOrigin: 'DASHBOARD',
         ...(windowSemantics === 'base' ? { windowSemantics } : {}),
         ...(allowOverCapacity === true ? { allowOverCapacity: true } : {}),
+        ...(checkDuplicates === true ? { checkDuplicates: true } : {}),
+        ...(allowDuplicate === true ? { allowDuplicate: true } : {}),
       },
       userId,
     )
