@@ -50,21 +50,34 @@ export function seOrdenariaSola(s: SugerenciaDeReorden): boolean {
   return s.suggestion.suggestedQuantity > 0 && tarifaUsable(s)
 }
 
-/**
- * De estas tarifas, las que siguen vigentes (activas, de un proveedor activo y sin borrar de la sucursal). Toma las filas `FOR SHARE`:
- * hasta que la transacción del reorden termine, nadie puede borrar ese proveedor ni sustituir esa tarifa (la sustitución desactiva la
- * vieja). Así la orden nunca sale con un proveedor o un precio que cambió mientras se calculaba la sugerencia (D42, Codex r2 #3).
- */
+/** Revalida las condiciones de la sugerencia y aparta la tarifa vigente y su proveedor hasta guardar el borrador. */
 export async function tarifasVigentes(tx: Prisma.TransactionClient, venueId: string, pricingIds: string[]): Promise<Set<string>> {
   if (pricingIds.length === 0) return new Set()
-  const now = utcTs(new Date())
-  const filas = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
-    SELECT sp."id" FROM "SupplierPricing" sp JOIN "Supplier" s ON s."id" = sp."supplierId"
-    WHERE sp."id" IN (${Prisma.join(pricingIds)}) AND sp."active" = true AND sp."pricePerUnit" >= 0
-      AND sp."effectiveFrom" <= ${now} AND (sp."effectiveTo" IS NULL OR sp."effectiveTo" > ${now})
-      AND s."venueId" = ${venueId} AND s."active" = true AND s."deletedAt" IS NULL
-    FOR SHARE OF sp, s`)
-  return new Set(filas.map(f => f.id))
+  const leer = (ids: string[]) => {
+    const now = utcTs(new Date())
+    return tx.$queryRaw<{ id: string; active: boolean }[]>(Prisma.sql`
+      SELECT sugerida.id, vigente.active
+      FROM "SupplierPricing" sugerida
+      JOIN "Supplier" s ON s.id = sugerida."supplierId"
+      JOIN LATERAL (
+        SELECT p.id FROM "SupplierPricing" p
+        WHERE p."supplierId" = sugerida."supplierId" AND p."rawMaterialId" = sugerida."rawMaterialId"
+          AND p.active AND p."pricePerUnit" >= 0
+          AND p."effectiveFrom" <= ${now} AND (p."effectiveTo" IS NULL OR p."effectiveTo" > ${now})
+        ORDER BY p."effectiveFrom" DESC, p.id DESC LIMIT 1
+      ) actual ON true
+      JOIN "SupplierPricing" vigente ON vigente.id = actual.id
+      WHERE sugerida.id IN (${Prisma.join(ids)}) AND s."venueId" = ${venueId} AND s.active AND s."deletedAt" IS NULL
+        AND vigente.unit = sugerida.unit AND vigente."pricePerUnit" = sugerida."pricePerUnit"
+        AND vigente."minimumQuantity" = sugerida."minimumQuantity"
+        AND vigente."bulkDiscount" IS NOT DISTINCT FROM sugerida."bulkDiscount"
+      FOR SHARE OF vigente, s`)
+  }
+  const filas = await leer(pricingIds)
+  // Si el reemplazo se confirmó mientras esperábamos la fila, el nuevo ID sólo se ve en otra lectura.
+  const reemplazadas = filas.filter(f => !f.active).map(f => f.id)
+  const vigentes = reemplazadas.length ? [...filas, ...(await leer(reemplazadas))] : filas
+  return new Set(vigentes.filter(f => f.active).map(f => f.id))
 }
 
 /**
@@ -426,7 +439,7 @@ export async function getReorderSuggestions(
                 effectivePrice: bestSupplier.pricing.effectivePrice,
                 // D42: la unidad de la tarifa; el reorden automático no manda una orden si no es la del insumo.
                 unit: bestSupplier.pricing.unit,
-                // D42 (Codex r2 #3): la tarifa exacta, para volver a confirmarla bajo el candado antes de crear la orden.
+                // Identifica las condiciones originales aunque la tarifa se haya reemplazado al guardar el insumo.
                 pricingId: bestSupplier.pricing.id,
                 totalCost: bestSupplier.analysis.totalCost,
                 estimatedDeliveryDate: new Date(Date.now() + bestSupplier.supplier.leadTimeDays * 24 * 60 * 60 * 1000),
