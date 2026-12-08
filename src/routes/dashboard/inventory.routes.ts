@@ -1103,6 +1103,21 @@ router.post(
   purchaseOrderController.confirmAutoReorderSend,
 )
 
+router.post(
+  '/purchase-orders/:purchaseOrderId/resend-auto-reorder-email',
+  checkPermission('inventory:update'),
+  validateRequest(
+    z.object({
+      params: z.object({
+        venueId: z.string().cuid('Sucursal inválida'),
+        purchaseOrderId: z.string().cuid('Orden de compra inválida'),
+      }),
+      body: z.object({ revision: z.number().int('Vuelve a abrir la orden').min(0, 'Vuelve a abrir la orden') }),
+    }),
+  ),
+  purchaseOrderController.resendAutoReorder,
+)
+
 router.post('/purchase-orders/:purchaseOrderId/approve', checkPermission('inventory:update'), purchaseOrderController.approvePurchaseOrder)
 
 /**

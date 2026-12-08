@@ -3,7 +3,11 @@ import { Prisma, PurchaseOrderStatus } from '@prisma/client'
 import prisma from '../../../utils/prismaClient'
 import * as purchaseOrderService from '../../../services/dashboard/purchaseOrder.service'
 import * as purchaseOrderWorkflow from '../../../services/dashboard/purchaseOrderWorkflow.service'
-import { confirmAutoReorder, getPurchaseOrderWithReview } from '../../../services/dashboard/autoReorderDispatch.service'
+import {
+  confirmAutoReorder,
+  getPurchaseOrderWithReview,
+  resendAutoReorderEmail,
+} from '../../../services/dashboard/autoReorderDispatch.service'
 import AppError from '../../../errors/AppError'
 
 /**
@@ -84,6 +88,17 @@ export async function confirmAutoReorderSend(req: Request, res: Response, next: 
     if (!req.authContext) throw new AppError('Inicia sesión para enviar la orden.', 401)
     const { venueId, purchaseOrderId } = req.params
     const data = await confirmAutoReorder(venueId, purchaseOrderId, req.authContext.userId, req.body.reviewKey)
+    res.status(202).json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function resendAutoReorder(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (!req.authContext) throw new AppError('Inicia sesión para reenviar el correo.', 401)
+    const { venueId, purchaseOrderId } = req.params
+    const data = await resendAutoReorderEmail(venueId, purchaseOrderId, req.authContext.userId, req.body.revision)
     res.status(202).json({ success: true, data })
   } catch (error) {
     next(error)
@@ -248,7 +263,7 @@ export async function cancelPurchaseOrder(req: Request, res: Response, next: Nex
       purchaseOrderId,
       reason,
       staffId,
-      req.body.onlyUnconfirmedAutoReorder === true ? 'NEEDS_REVIEW' : req.body.onlyPendingAutoReorder === true,
+      req.body.onlyPendingAutoReorder === true,
     )
 
     res.json({

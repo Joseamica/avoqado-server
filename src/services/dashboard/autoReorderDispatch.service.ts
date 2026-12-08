@@ -12,7 +12,15 @@ import { classifyUndeliverable } from '../../utils/undeliverableEmail'
 import { esEsperaVencida } from '../shared/lockWait'
 import { conNegocio } from '../demo/candadoDemo'
 import emailService, { type EmailSendResult, type SealedEmailRequest } from '../email.service'
-import { apartarFolio, getPurchaseOrder, precioUnitarioDelCorreo, totalDelRenglonEnElCorreo } from './purchaseOrder.service'
+import {
+  apartarFolio,
+  canResendPurchaseOrderEmail,
+  getPurchaseOrder,
+  precioUnitarioDelCorreo,
+  purchaseOrderEmailSelect,
+  purchaseOrderEmailView,
+  totalDelRenglonEnElCorreo,
+} from './purchaseOrder.service'
 import {
   URGENCY_RANK,
   autoReorderAccessIssue,
@@ -31,7 +39,7 @@ async function loadOrder(db: Prisma.TransactionClient, venueId: string, id: stri
       venue: { select: { name: true, address: true, city: true, state: true, zipCode: true, timezone: true, autoReorderConfig: true } },
       supplier: { select: { name: true, email: true, active: true, deletedAt: true } },
       items: { orderBy: { id: 'asc' }, include: { rawMaterial: { select: { name: true, reorderPoint: true } } } },
-      dispatch: { select: { sentAt: true, needsReviewAt: true, reviewKey: true, emailId: true } },
+      dispatch: { select: { ...purchaseOrderEmailSelect, reviewKey: true } },
     },
   })
 }
@@ -59,64 +67,23 @@ function snapshotOf(order: NonNullable<Awaited<ReturnType<typeof loadOrder>>>) {
 
 type Review = ReturnType<typeof snapshotOf>
 type LoadedOrder = NonNullable<Awaited<ReturnType<typeof loadOrder>>>
-const reviewKey = (order: LoadedOrder, review: Review, rejections: number) =>
+const reviewKey = (order: LoadedOrder, review: Review) =>
   createHash('sha256')
-    .update(JSON.stringify([order.id, review, rejections, order.items.map(i => [i.rawMaterialId, i.rawMaterial?.reorderPoint.toFixed()])]))
+    .update(JSON.stringify([order.id, review, order.items.map(i => [i.rawMaterialId, i.rawMaterial?.reorderPoint.toFixed()])]))
     .digest('hex')
-
-function countRejectedDispatches(db: Prisma.TransactionClient, venueId: string, id: string) {
-  return db.activityLog.count({
-    where: { action: 'AUTO_REORDER_EMAIL_REJECTED', venueId, entity: 'PurchaseOrder', entityId: id },
-  })
-}
-
-function findEmailDelivery(db: Prisma.TransactionClient, venueId: string, orderId: string, emailId: string) {
-  return db.activityLog.findFirst({
-    where: {
-      venueId,
-      entity: 'PurchaseOrder',
-      entityId: orderId,
-      action: 'AUTO_REORDER_EMAIL_DELIVERED',
-      data: { path: ['emailId'], equals: emailId },
-    },
-    select: { id: true },
-  })
-}
 
 async function readAutoReorderReview(db: Prisma.TransactionClient, venueId: string, id: string) {
   const order = await loadOrder(db, venueId, id)
-  if (!order || (!order.dispatch && order.status !== 'DRAFT')) return null
-  if (order.dispatch) {
-    if (order.dispatch.needsReviewAt) return { state: 'NEEDS_REVIEW' as const }
-    if (!order.dispatch.sentAt) return { state: 'SENDING' as const }
-    const delivered = order.dispatch.emailId && (await findEmailDelivery(db, venueId, id, order.dispatch.emailId))
-    return { state: 'SENT' as const, ...(delivered && { delivered: true as const }) }
-  }
+  if (!order || order.status === 'CANCELLED') return null
+  if (order.dispatch) return purchaseOrderEmailView(order.dispatch)
+  if (order.status !== 'DRAFT') return null
+
   const review = snapshotOf(order)
-  const rejections = await countRejectedDispatches(db, venueId, id)
-  const rejection = rejections
-    ? await db.activityLog.findFirst({
-        where: { action: 'AUTO_REORDER_EMAIL_REJECTED', venueId, entity: 'PurchaseOrder', entityId: id },
-        select: { data: true },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      })
-    : null
-  const { statusCode } = (rejection?.data as { statusCode?: number } | null) ?? {}
-  const rejectionReason =
-    statusCode === 401 || statusCode === 403
-      ? ('PROVIDER_ACCESS' as const)
-      : statusCode === 429
-        ? ('PROVIDER_RATE_LIMIT' as const)
-        : statusCode === 408 || (statusCode != null && statusCode >= 500)
-          ? ('PROVIDER_UNAVAILABLE' as const)
-          : undefined
   const config = parseAutoReorderConfig(order.venue.autoReorderConfig)
   return {
     state: 'PENDING' as const,
     review,
-    reviewKey: reviewKey(order, review, rejections),
-    previouslyRejected: rejections > 0,
-    ...(rejectionReason && { rejectionReason }),
+    reviewKey: reviewKey(order, review),
     ...(!config.enabled && { sendBlockedReason: 'DISABLED' as const }),
   }
 }
@@ -147,13 +114,23 @@ export async function getPurchaseOrderWithReview(venueId: string, id: string) {
 }
 
 const RETRY_MS = 5 * 60_000
-// Resend keeps its idempotency key for 24 hours. Keep a margin before creating another request.
-const SEND_WINDOW_MS = 23 * 60 * 60_000
-type AttemptEvidence = { statusCode: number | null; code?: string; notSent?: true; emailId?: string; transient?: true }
-type DispatchPayload = Partial<SealedEmailRequest> & { attempts?: AttemptEvidence[] }
+// Keep a margin inside Resend's 24h idempotency guarantee. This only stops the email worker.
+const keyExpired = (startedAt: Date) => Date.now() - startedAt.getTime() >= 23 * 60 * 60_000
+type DispatchPayload = SealedEmailRequest & { review: Review; confirmedCost: { taxRate: string; unitPrices: Record<string, string> } }
 
-const unanswered = (attempt: AttemptEvidence) => attempt.statusCode === null && !attempt.notSent && !attempt.emailId
-const windowExpired = (confirmedAt: Date) => Date.now() - confirmedAt.getTime() >= SEND_WINDOW_MS
+function sealEmail(id: string, review: Review, keyStartedAt: Date): SealedEmailRequest {
+  const timestamp = String(keyStartedAt.getTime())
+  return {
+    sealedRequest: {
+      ...emailService.renderConfirmedPurchaseOrder(review),
+      tags: [
+        { name: 'auto_reorder_order', value: id },
+        { name: 'auto_reorder_confirmed', value: timestamp },
+      ],
+    },
+    idempotencyKey: `auto-reorder/${id}/${timestamp}`,
+  }
+}
 
 function dispatchOrderLock(tx: Prisma.TransactionClient, id: string, venueId?: string) {
   return tx.$queryRaw<{ venueId: string; status: string }[]>`
@@ -162,98 +139,18 @@ function dispatchOrderLock(tx: Prisma.TransactionClient, id: string, venueId?: s
     FOR UPDATE`
 }
 
-async function recordDispatchOutcome(
-  id: string,
-  confirmedAt: Date,
-  outcome: {
-    emailId?: string
-    code?: string
-    delivered?: boolean
-    expired?: boolean
-    attempt?: { index: number; evidence: AttemptEvidence }
-  },
-  claimUntil?: Date,
-) {
-  const changedVenueId = await prisma.$transaction(async tx => {
-    const [order] = await dispatchOrderLock(tx, id)
-    if (!order) return
-    const where = { purchaseOrderId: id, confirmedAt }
-    const dispatch = await tx.purchaseOrderDispatch.findFirst({ where })
-    if (!dispatch) return
+function broadcastPurchaseOrder(venueId: string, purchaseOrderId: string) {
+  socketManager.getBroadcastingService()?.broadcastToVenue(venueId, SocketEventType.AUTO_REORDER_ORDER_UPDATED, { purchaseOrderId })
+}
 
-    const payload = dispatch.payload as DispatchPayload | null
-    const attempts = payload?.attempts ?? []
-    const ownsClaim = !claimUntil || dispatch.nextAttemptAt.getTime() === claimUntil.getTime()
-    if (outcome.attempt) {
-      attempts[outcome.attempt.index] = outcome.attempt.evidence
-      await tx.purchaseOrderDispatch.updateMany({ where, data: { payload: { ...payload, attempts } } })
-    } else if (!ownsClaim) {
-      return
-    }
-
-    if (dispatch.emailId && dispatch.emailId !== outcome.emailId) return
-    const lastAttempt = attempts.at(-1)
-    let code = outcome.code
-    if (outcome.attempt && !outcome.emailId) {
-      // A late reply can complete the evidence, but cannot decide while any attempt is unanswered.
-      if (attempts.some(unanswered) || (lastAttempt?.transient && !dispatch.needsReviewAt)) return
-      code = lastAttempt?.code ?? 'PURCHASE_ORDER_EMAIL_REJECTED'
-    } else if (outcome.expired) {
-      code = lastAttempt?.code ?? 'PURCHASE_ORDER_EMAIL_WINDOW_EXPIRED'
-    }
-    let action: string
-    if (code) {
-      const uncertain = outcome.expired && attempts.some(unanswered)
-      if (!uncertain && (order.status === 'APPROVED' || order.status === 'SENT')) {
-        if ((await tx.purchaseOrderDispatch.deleteMany({ where })).count !== 1) return
-        await tx.purchaseOrder.update({
-          where: { id, venueId: order.venueId },
-          data: { status: 'DRAFT', approvedAt: null, approvedBy: null },
-        })
-        action = 'AUTO_REORDER_EMAIL_REJECTED'
-      } else {
-        if (dispatch.needsReviewAt) return
-        await tx.purchaseOrderDispatch.updateMany({ where, data: { needsReviewAt: new Date() } })
-        action = 'AUTO_REORDER_EMAIL_NEEDS_REVIEW'
-      }
-    } else {
-      if (!outcome.emailId) return
-      const accepted = !dispatch.sentAt && order.status === 'APPROVED'
-      const delivered =
-        outcome.delivered &&
-        (accepted || (dispatch.sentAt && !dispatch.needsReviewAt)) &&
-        !(await findEmailDelivery(tx, order.venueId, id, outcome.emailId))
-      if (!accepted && !delivered) return
-
-      if (accepted) {
-        await tx.purchaseOrderDispatch.updateMany({ where, data: { sentAt: new Date(), emailId: outcome.emailId, needsReviewAt: null } })
-        await tx.purchaseOrder.update({ where: { id, venueId: order.venueId }, data: { status: 'SENT' } })
-      }
-      action = delivered ? 'AUTO_REORDER_EMAIL_DELIVERED' : 'AUTO_REORDER_ORDER_SENT'
-    }
-    await tx.activityLog.create({
-      data: {
-        venueId: order.venueId,
-        entity: 'PurchaseOrder',
-        entityId: id,
-        action,
-        data: {
-          code,
-          emailId: outcome.emailId,
-          ...(code && attempts.length && { attempts, statusCode: lastAttempt?.statusCode }),
-        },
-      },
-    })
-    if (code) return order.venueId
-  })
-  if (changedVenueId) {
-    socketManager.getBroadcastingService()?.broadcastToVenue(changedVenueId, SocketEventType.AUTO_REORDER_RETURNED_TO_REVIEW, {})
-  }
+function wakeEmailWorker(venueId: string, id: string) {
+  broadcastPurchaseOrder(venueId, id)
+  void deliverAutoReorder(venueId, id).catch(error => logger.error('Could not process purchase order email', { venueId, id, error }))
 }
 
 export async function recordAutoReorderEmailEvent(event: {
   type: string
-  data?: { email_id?: string; tags?: unknown; bounce?: { type?: string } }
+  data?: { email_id?: string; tags?: unknown; bounce?: { type?: string; subType?: string } }
 }) {
   const tags = event.data?.tags as Record<string, unknown> | undefined
   const id = tags?.auto_reorder_order
@@ -262,17 +159,39 @@ export async function recordAutoReorderEmailEvent(event: {
   if (!emailId || typeof id !== 'string' || !/^c[a-z0-9]{24}$/.test(id) || typeof timestamp !== 'string' || !/^\d{13}$/.test(timestamp))
     return false
 
-  const accepted = event.type === 'email.sent' || event.type === 'email.delivered'
-  const failed =
-    event.type === 'email.failed' ||
+  const bounce = event.data?.bounce
+  const recipientRejected =
     event.type === 'email.suppressed' ||
-    (event.type === 'email.bounced' && event.data?.bounce?.type === 'Permanent')
-  if (!accepted && !failed) return false
-  await recordDispatchOutcome(id, new Date(Number(timestamp)), {
-    emailId,
-    code: failed ? event.type : undefined,
-    delivered: event.type === 'email.delivered',
+    (event.type === 'email.bounced' && bounce?.type === 'Permanent' && ['NoEmail', 'Suppressed'].includes(bounce.subType ?? ''))
+  const failed = event.type === 'email.failed' || recipientRejected || (event.type === 'email.bounced' && bounce?.type === 'Permanent')
+  const delivered = event.type === 'email.delivered'
+  if (!failed && !delivered && event.type !== 'email.sent') return false
+
+  const changedVenue = await prisma.$transaction(async tx => {
+    const [order] = await dispatchOrderLock(tx, id)
+    if (!order || order.status === 'CANCELLED') return
+    const where = { purchaseOrderId: id, keyStartedAt: new Date(Number(timestamp)), purchaseOrder: { venueId: order.venueId } }
+    const dispatch = await tx.purchaseOrderDispatch.findFirst({ where })
+    if (!dispatch || (dispatch.emailId && dispatch.emailId !== emailId)) return
+    // An acceptance may arrive after a lost reply. A plain "sent" webhook cannot undo a delivery or a bounce.
+    if (dispatch.emailStatus === 'FAILED' && dispatch.emailId) return
+    if (!failed && !delivered && dispatch.emailStatus !== 'SENDING' && !dispatch.uncertain) return
+    if (delivered && dispatch.emailStatus === 'DELIVERED') return
+    const emailStatus = failed ? 'FAILED' : delivered ? 'DELIVERED' : 'SENT'
+    const failureReason = failed ? (recipientRejected ? 'RECIPIENT' : 'SERVICE') : null
+    await tx.purchaseOrderDispatch.updateMany({ where, data: { emailId, emailStatus, failureReason, uncertain: false } })
+    await tx.activityLog.create({
+      data: {
+        venueId: order.venueId,
+        entity: 'PurchaseOrder',
+        entityId: id,
+        action: `AUTO_REORDER_EMAIL_${emailStatus}`,
+        data: { emailId, failureReason },
+      },
+    })
+    return order.venueId
   })
+  if (changedVenue) broadcastPurchaseOrder(changedVenue, id)
   return true
 }
 
@@ -291,7 +210,7 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
     if (!order) throw new NotFoundError('No encontramos esta orden de compra.')
     if (order.dispatch) {
       if (order.dispatch.reviewKey !== seenKey) throw new ConflictError('La orden cambió. Revisa su estado actualizado.')
-      return
+      return false
     }
     if (order.status !== 'DRAFT') throw new ConflictError('Esta orden ya no está pendiente de envío.')
 
@@ -301,8 +220,7 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
     }
 
     const review = snapshotOf(order)
-    const rejections = await countRejectedDispatches(tx, venueId, id)
-    if (reviewKey(order, review, rejections) !== seenKey)
+    if (reviewKey(order, review) !== seenKey)
       throw new ConflictError(
         'La orden cambió. Revisa el resumen actualizado y los puntos de reorden antes de enviarla.',
         'AUTO_REORDER_REVIEW_CHANGED',
@@ -409,22 +327,18 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
             // Editing an order can recreate its rows, so match the confirmed price by material and unit.
             unitPrices: Object.fromEntries(order.items.map(item => [`${item.rawMaterialId}:${item.unit}`, item.unitPrice.toFixed()])),
           },
-          sealedRequest: {
-            ...emailService.renderConfirmedPurchaseOrder(review),
-            tags: [
-              { name: 'auto_reorder_order', value: id },
-              { name: 'auto_reorder_confirmed', value: String(now.getTime()) },
-            ],
-          },
-          idempotencyKey: `auto-reorder/${id}/${now.getTime()}`,
+          review,
+          ...sealEmail(id, review, now),
         },
         reviewKey: seenKey,
         amount: order.total,
         confirmedAt: now,
+        keyStartedAt: now,
+        requestedAt: now,
         nextAttemptAt: now,
       },
     })
-    await tx.purchaseOrder.update({ where: { id, venueId }, data: { status: 'APPROVED', approvedAt: now, approvedBy: staffId } })
+    await tx.purchaseOrder.update({ where: { id, venueId }, data: { status: 'SENT', approvedAt: now, approvedBy: staffId } })
     await tx.activityLog.create({
       data: {
         venueId,
@@ -435,84 +349,161 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
         data: { total: review.total },
       },
     })
+    return true
   }
-  await conCandadoDelReorden(venueId, sealDispatch, 3_000).catch(error => {
+  const confirmed = await conCandadoDelReorden(venueId, sealDispatch, 3_000).catch(error => {
     if (esEsperaVencida(error)) {
       throw new ConflictError('Otra persona está guardando una compra de esta sucursal. Vuelve a intentar en unos segundos.')
     }
     throw error
   })
+  if (confirmed) wakeEmailWorker(venueId, id)
+  return getAutoReorderReview(venueId, id)
+}
 
-  void conNegocio(venueId, () => deliverAutoReorder(venueId, id)).catch(error =>
-    logger.error('Could not process confirmed purchase order', { venueId, id, error }),
-  )
+export async function resendAutoReorderEmail(
+  venueId: string,
+  id: string,
+  staffId: string,
+  revision: number,
+  provenance?: Record<string, string>,
+) {
+  const changed = await prisma.$transaction(async tx => {
+    const [order] = await dispatchOrderLock(tx, id, venueId)
+    if (!(await staffHasPermissionInVenue({ staffId, venueId, permission: 'inventory:update' }, tx))) {
+      throw new ForbiddenError('Necesitas permiso para editar órdenes de compra.')
+    }
+    if (!order) throw new NotFoundError('No encontramos esta orden de compra.')
+    const where = { purchaseOrderId: id, purchaseOrder: { venueId } }
+    const dispatch = await tx.purchaseOrderDispatch.findFirst({ where })
+    if (!dispatch || order.status === 'CANCELLED') throw new ConflictError('Esta orden no tiene un correo que se pueda reenviar.')
+    if (dispatch.revision !== revision) return false
+    if (!canResendPurchaseOrderEmail(dispatch)) throw new ConflictError('El correo todavía se está enviando o ya se envió.')
+
+    const now = new Date()
+    const reuseKey = dispatch.uncertain && !keyExpired(dispatch.keyStartedAt)
+    const payload = dispatch.payload as DispatchPayload
+    const keyStartedAt = new Date(Math.max(now.getTime(), dispatch.keyStartedAt.getTime() + 1))
+    const supplier = reuseKey
+      ? null
+      : await tx.purchaseOrder.findUniqueOrThrow({ where: { id, venueId }, select: { supplier: { select: { email: true } } } })
+    const data: Prisma.PurchaseOrderDispatchUpdateManyMutationInput = {
+      revision: { increment: 1 },
+      requestedAt: now,
+      nextAttemptAt: now,
+      emailStatus: 'SENDING',
+      failureReason: null,
+      ...(supplier && {
+        keyStartedAt,
+        uncertain: false,
+        emailId: null,
+        payload: { ...payload, ...sealEmail(id, { ...payload.review, to: supplier.supplier.email?.trim() ?? '' }, keyStartedAt) },
+      }),
+    }
+    await tx.purchaseOrderDispatch.updateMany({ where, data })
+    await tx.activityLog.create({
+      data: { venueId, staffId, entity: 'PurchaseOrder', entityId: id, action: 'AUTO_REORDER_EMAIL_RESEND_REQUESTED', data: provenance },
+    })
+    return true
+  })
+  if (changed) wakeEmailWorker(venueId, id)
   return getAutoReorderReview(venueId, id)
 }
 
 export async function deliverAutoReorder(venueId: string, id: string) {
   const now = new Date()
-  const due = { purchaseOrderId: id, purchaseOrder: { venueId }, sentAt: null, needsReviewAt: null, nextAttemptAt: { lte: now } }
+  const where = { purchaseOrderId: id, purchaseOrder: { venueId, status: { not: 'CANCELLED' as const } } }
+  const due = { ...where, emailStatus: 'SENDING' as const, nextAttemptAt: { lte: now } }
   if (!(await prisma.purchaseOrderDispatch.findFirst({ where: due, select: { purchaseOrderId: true } }))) return
 
   const claim = await prisma.$transaction(async tx => {
     const [order] = await dispatchOrderLock(tx, id, venueId)
-    if (order?.status !== 'APPROVED') return
+    if (!order || order.status === 'CANCELLED') return
     const dispatch = await tx.purchaseOrderDispatch.findFirst({ where: due })
     if (!dispatch) return
 
-    const payload = dispatch.payload as DispatchPayload | null
-    const firstAttempt = dispatch.nextAttemptAt.getTime() === dispatch.confirmedAt.getTime()
-    // Legacy retries have no recorded response. A crash after claiming leaves the same durable uncertainty.
-    const attempts = payload?.attempts ?? (firstAttempt ? [] : [{ statusCode: null }])
-    const expired = windowExpired(dispatch.confirmedAt)
     const claimUntil = new Date(now.getTime() + RETRY_MS)
-    const attemptIndex = attempts.length
-    const sealedRequest = payload?.sealedRequest
-    const idempotencyKey = payload?.idempotencyKey
-    const send = sealedRequest && idempotencyKey && !expired ? { sealedRequest, idempotencyKey } : null
-    await tx.purchaseOrderDispatch.update({
-      where: { purchaseOrderId: id },
-      data: {
-        nextAttemptAt: claimUntil,
-        payload: { ...payload, attempts: send ? [...attempts, { statusCode: null }] : attempts },
-      },
+    const expired = keyExpired(dispatch.keyStartedAt)
+    await tx.purchaseOrderDispatch.updateMany({
+      where: due,
+      data: { nextAttemptAt: claimUntil, uncertain: dispatch.uncertain || !expired },
     })
-    return { confirmedAt: dispatch.confirmedAt, claimUntil, attemptIndex, expired, send }
+    return { dispatch, claimUntil, expired }
   })
   if (!claim) return
 
-  const { confirmedAt, claimUntil, attemptIndex, expired, send } = claim
-  if (expired) {
-    await recordDispatchOutcome(id, confirmedAt, { expired: true }, claimUntil)
-  } else if (send) {
-    const result: EmailSendResult = await emailService
-      .sendEmailWithResult({
-        ...send,
-        logSeguro: true,
-        antesDeMandar: () => (windowExpired(confirmedAt) ? 'PURCHASE_ORDER_EMAIL_WINDOW_EXPIRED' : null),
+  const { dispatch, claimUntil, expired } = claim
+  const { sealedRequest, idempotencyKey } = dispatch.payload as DispatchPayload
+  const result: EmailSendResult =
+    expired || !sealedRequest || !idempotencyKey
+      ? { ok: false, transient: false, notSent: true }
+      : await conNegocio(venueId, () =>
+          emailService.sendEmailWithResult({
+            sealedRequest,
+            idempotencyKey,
+            logSeguro: true,
+            validarPeticionVigente: async () => {
+              const current = await prisma.purchaseOrderDispatch.findFirst({
+                where: {
+                  ...where,
+                  keyStartedAt: dispatch.keyStartedAt,
+                  emailStatus: 'SENDING',
+                  revision: dispatch.revision,
+                  nextAttemptAt: claimUntil,
+                },
+                select: { purchaseOrderId: true },
+              })
+              return current ? null : 'PURCHASE_ORDER_EMAIL_CLAIM_CHANGED'
+            },
+            antesDeMandar: () => (keyExpired(dispatch.keyStartedAt) ? 'PURCHASE_ORDER_EMAIL_KEY_EXPIRED' : null),
+          }),
+        ).catch(error => {
+          logger.error('Could not send purchase order email', { venueId, id, error: (error as Error)?.name })
+          return { ok: false, transient: true }
+        })
+
+  const emailId = result.ok ? result.resendId : undefined
+  const uncertain = !emailId && (dispatch.uncertain || emailOutcomeUncertain(result))
+  const retry = !emailId && result.transient && !keyExpired(dispatch.keyStartedAt)
+  const change = await prisma.$transaction(async tx => {
+    const [order] = await dispatchOrderLock(tx, id, venueId)
+    if (!order || order.status === 'CANCELLED') return false
+    // A late acceptance is valid for this provider key even after a recovered claim or deliberate retry.
+    const activeAttempt = emailId
+      ? { OR: [{ emailStatus: 'SENDING' as const }, { emailStatus: 'FAILED' as const, uncertain: true }] }
+      : { emailStatus: 'SENDING' as const, revision: dispatch.revision, nextAttemptAt: claimUntil }
+    const data: Prisma.PurchaseOrderDispatchUpdateManyMutationInput = emailId
+      ? { emailId, emailStatus: 'SENT', uncertain: false, failureReason: null }
+      : {
+          uncertain,
+          ...(!retry && {
+            emailStatus: 'FAILED',
+            failureReason: result.invalidRecipient || result.errorCode === 'UNDELIVERABLE_RECIPIENT' ? 'RECIPIENT' : 'SERVICE',
+          }),
+        }
+    const resultCount = await tx.purchaseOrderDispatch.updateMany({
+      where: { ...where, ...activeAttempt, keyStartedAt: dispatch.keyStartedAt },
+      data,
+    })
+    if (resultCount.count === 0) return false
+    if (!retry) {
+      await tx.activityLog.create({
+        data: {
+          venueId,
+          entity: 'PurchaseOrder',
+          entityId: id,
+          action: emailId ? 'AUTO_REORDER_EMAIL_SENT' : 'AUTO_REORDER_EMAIL_FAILED',
+          data: { emailId, code: result.errorCode, statusCode: result.statusCode },
+        },
       })
-      .catch(error => {
-        logger.error('Could not send confirmed purchase order', { venueId, id, error: (error as Error)?.name })
-        return { ok: false, transient: true }
-      })
-    const emailId = result.ok ? result.resendId : undefined
-    const evidence: AttemptEvidence = {
-      statusCode: result.statusCode ?? null,
-      ...(result.errorCode && { code: result.errorCode }),
-      ...(result.notSent && { notSent: true }),
-      ...(emailId && { emailId }),
-      ...(result.transient && { transient: true }),
     }
-    await recordDispatchOutcome(
-      id,
-      confirmedAt,
-      {
-        emailId,
-        attempt: { index: attemptIndex, evidence },
-      },
-      claimUntil,
-    )
-  } else if (attemptIndex === 0) {
-    await recordDispatchOutcome(id, confirmedAt, { code: 'PURCHASE_ORDER_EMAIL_UNSEALED' }, claimUntil)
-  }
+    return true
+  })
+  if (change && !retry) broadcastPurchaseOrder(venueId, id)
+}
+
+function emailOutcomeUncertain(result: EmailSendResult) {
+  if (result.notSent) return false
+  const status = result.statusCode
+  return status == null || status === 408 || status >= 500 || result.errorCode === 'concurrent_idempotent_requests'
 }

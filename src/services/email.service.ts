@@ -100,6 +100,7 @@ export interface EmailSendResult {
   transient: boolean
   statusCode?: number
   notSent?: true
+  invalidRecipient?: true
 }
 
 /**
@@ -682,7 +683,12 @@ class EmailService {
    * inútil — el correo nunca va a salir sin que alguien corrija el problema).
    */
   async sendEmailWithResult(
-    options: EmailOptionsWithSender | (SealedEmailRequest & Pick<EmailOptionsWithSender, 'logSeguro' | 'antesDeMandar'>),
+    options:
+      | EmailOptionsWithSender
+      | (SealedEmailRequest &
+          Pick<EmailOptionsWithSender, 'logSeguro' | 'antesDeMandar'> & {
+            validarPeticionVigente?: () => Promise<string | null>
+          }),
   ): Promise<EmailSendResult> {
     if (!resend || !this.isAvailable) {
       logger.warn('📧 Email service not available. Skipping email send.')
@@ -738,7 +744,8 @@ class EmailService {
               }),
             }
 
-      const frenado = options.antesDeMandar?.()
+      const peticionVencida = 'validarPeticionVigente' in options ? await options.validarPeticionVigente?.() : null
+      const frenado = peticionVencida ?? options.antesDeMandar?.()
       if (frenado) return { ok: false, transient: true, errorCode: frenado, notSent: true }
       const result = await resend.emails.send(emailPayload, options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : undefined)
 
@@ -749,6 +756,9 @@ class EmailService {
           ok: false,
           errorCode: result.error.name,
           transient: isTransientResendStatus(result.error.statusCode, result.error.name),
+          ...('sealedRequest' in options &&
+            result.error.name === 'validation_error' &&
+            /^Invalid `to` field\b/i.test(result.error.message) && { invalidRecipient: true }),
           ...(result.error.statusCode != null && { statusCode: result.error.statusCode }),
         }
       }

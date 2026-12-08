@@ -27,6 +27,12 @@ jest.mock('@/services/dashboard/purchaseOrder.service', () => ({
   getPurchaseOrders: (...a: unknown[]) => mockGetPurchaseOrders(...(a as [])),
   getPurchaseOrder: (...a: unknown[]) => mockGetPurchaseOrder(...(a as [])),
 }))
+const mockEmailReview = jest.fn()
+const mockResend = jest.fn()
+jest.mock('@/services/dashboard/autoReorderDispatch.service', () => ({
+  getAutoReorderReview: (...args: unknown[]) => mockEmailReview(...args),
+  resendAutoReorderEmail: (...args: unknown[]) => mockResend(...args),
+}))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...a: unknown[]) => mockPlanGate(...(a as [])) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
@@ -272,4 +278,17 @@ describe('purchase_order_detail (read, PREMIUM-gated)', () => {
     expect(out.planRequired).toBe(true)
     expect(mockGetPurchaseOrder).not.toHaveBeenCalled()
   })
+})
+
+it('shows a resend preview before using the email revision supplied by the operator', async () => {
+  const args = { venueId: 'v1', purchaseOrderId: 'po1' }
+  mockGetPurchaseOrder.mockResolvedValueOnce({ orderNumber: 'OC-123' })
+  mockEmailReview.mockResolvedValueOnce({ state: 'FAILED', revision: 3 })
+  const preview = parse(await call('resend_purchase_order_email', args))
+  expect(preview).toMatchObject({ requiresConfirmation: true, revision: 3, preview: expect.stringContaining('OC-123') })
+  expect(mockResend).not.toHaveBeenCalled()
+  mockResend.mockResolvedValueOnce({ state: 'SENDING' })
+  const result = parse(await call('resend_purchase_order_email', { ...args, confirm: true, revision: 3 }))
+  expect(result).toMatchObject({ ok: true, emailState: 'SENDING' })
+  expect(mockResend).toHaveBeenCalledWith('v1', 'po1', 's1', 3, { source: 'customer-mcp' })
 })

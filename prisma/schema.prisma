@@ -3187,20 +3187,31 @@ model PurchaseOrder {
   @@index([orderDate])
 }
 
-// Durable snapshot of a manager-confirmed automatic purchase.
+enum PurchaseOrderEmailStatus {
+  SENDING
+  SENT
+  DELIVERED
+  FAILED
+}
+
+// The confirmation and its spend are immutable. Only the email request can be retried.
 model PurchaseOrderDispatch {
-  purchaseOrderId String        @id
-  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  purchaseOrderId String                   @id
+  purchaseOrder   PurchaseOrder            @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   payload         Json
   reviewKey       String
-  amount          Decimal       @db.Decimal(12, 2)
+  amount          Decimal                  @db.Decimal(12, 2)
   confirmedAt     DateTime
+  requestedAt     DateTime
+  keyStartedAt    DateTime
+  revision        Int                      @default(0)
   nextAttemptAt   DateTime
-  sentAt          DateTime?
-  needsReviewAt   DateTime?
+  emailStatus     PurchaseOrderEmailStatus @default(SENDING)
+  failureReason   String?
+  uncertain       Boolean                  @default(false)
   emailId         String?
 
-  @@index([sentAt, needsReviewAt, nextAttemptAt])
+  @@index([emailStatus, nextAttemptAt])
 }
 
 // Individual items in a purchase order
