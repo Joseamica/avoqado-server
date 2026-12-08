@@ -2903,9 +2903,11 @@ export async function finalizePaymentLinkCheckout(args: {
   const categorias = isItemLink ? await categoriasDeLaLiga(venueId, sessionItems) : new Map<string, string | null>()
 
   // R65 b: lo que el cuerpo produce sale en su RETORNO; un intento abortado por 40P01 no deja nada a medias.
-  let sucursalSinVentas = false
+  // Codex r5 #3: `undefined` = no se declaró dinero ya cobrado en el intento que quedó; si se declaró, se avisa tras el commit.
+  let sucursalSinVentas: boolean | undefined
   const { postingId, orderIdForReferral } = await withDeadlockRetry(
     async tx => {
+      sucursalSinVentas = undefined
       let orderIdForReferral: string | null = null
       let postingId: string | null = null
       // 1. Mark session COMPLETED + record Stripe paymentIntent for reconciliation
@@ -3123,12 +3125,12 @@ export async function finalizePaymentLinkCheckout(args: {
     },
     { etiqueta: 'finalizePaymentLinkCheckout', ...OPCIONES_DE_TRANSACCION_DEL_INTENTO },
   )
-  if (sucursalSinVentas)
-    avisarDineroEnSucursalSinVentas(venueId, {
-      via: 'liga-de-pago-stripe',
-      orderId: orderIdForReferral,
-      stripeSessionId: args.stripeSessionId,
-    })
+  if (sucursalSinVentas !== undefined)
+    void avisarDineroEnSucursalSinVentas(
+      venueId,
+      { via: 'liga-de-pago-stripe', orderId: orderIdForReferral, stripeSessionId: args.stripeSessionId },
+      sucursalSinVentas,
+    )
 
   // REFERRAL HOOK: trigger referral qualification if this paid order has a pending referral
   if (orderIdForReferral) {
@@ -3781,9 +3783,11 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
   // is frozen INSIDE the payment transaction (fase 3, A5).
   const attributedStaffIds = session.paymentLink!.attributions.map(a => a.staffId)
   const primaryStaffId = attributedStaffIds[0] ?? null
-  let sucursalSinVentas = false
+  // Codex r5 #3: `undefined` = no se declaró dinero ya cobrado en el intento que quedó; si se declaró, se avisa tras el commit.
+  let sucursalSinVentas: boolean | undefined
   const { orderIdForReferral, postingId, loyaltyBase } = await withDeadlockRetry(
     async tx => {
+      sucursalSinVentas = undefined
       let orderIdForReferral: string | null = null
       let postingId: string | null = null
       let loyaltyBase: Prisma.Decimal | null = null
@@ -3993,8 +3997,12 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
     },
     { etiqueta: 'completeCharge', ...OPCIONES_DE_TRANSACCION_DEL_INTENTO },
   )
-  if (sucursalSinVentas)
-    avisarDineroEnSucursalSinVentas(venueId, { via: 'liga-de-pago-tarjeta', orderId: orderIdForReferral, shortCode, sessionId })
+  if (sucursalSinVentas !== undefined)
+    void avisarDineroEnSucursalSinVentas(
+      venueId,
+      { via: 'liga-de-pago-tarjeta', orderId: orderIdForReferral, shortCode, sessionId },
+      sucursalSinVentas,
+    )
 
   // REFERRAL HOOK: trigger referral qualification if this paid order has a pending referral
   if (orderIdForReferral) {
@@ -4853,10 +4861,12 @@ export async function finalizeMercadoPagoCheckout(args: {
   )
   // Codex r3 #1: la categoría de cada producto, como la guardan los demás canales.
   const categorias = isItemLink ? await categoriasDeLaLiga(venueId, sessionItems) : new Map<string, string | null>()
-  let sucursalSinVentas = false
+  // Codex r5 #3: `undefined` = no se declaró dinero ya cobrado en el intento que quedó; si se declaró, se avisa tras el commit.
+  let sucursalSinVentas: boolean | undefined
   try {
     const { postingId, orderIdForReferral } = await withDeadlockRetry(
       async tx => {
+        sucursalSinVentas = undefined
         let orderIdForReferral: string | null = null
         let postingId: string | null = null
         // Reclamo dentro de la tx: la sesión sigue COMPLETED y sin venta. El UPDATE deja la fila bloqueada hasta el commit,
@@ -5019,12 +5029,12 @@ export async function finalizeMercadoPagoCheckout(args: {
       },
       { etiqueta: 'finalizeMercadoPagoCheckout', ...OPCIONES_DE_TRANSACCION_DEL_INTENTO },
     )
-    if (sucursalSinVentas)
-      avisarDineroEnSucursalSinVentas(venueId, {
-        via: 'liga-de-pago-mercado-pago',
-        orderId: orderIdForReferral,
-        mpPaymentId: String(args.mpPaymentId),
-      })
+    if (sucursalSinVentas !== undefined)
+      void avisarDineroEnSucursalSinVentas(
+        venueId,
+        { via: 'liga-de-pago-mercado-pago', orderId: orderIdForReferral, mpPaymentId: String(args.mpPaymentId) },
+        sucursalSinVentas,
+      )
 
     // Aplicar el vale YA COMMITEADO el cobro. Nunca puede tumbar una venta
     // cobrada: si truena, el posting queda pendiente y el sweeper lo retoma.

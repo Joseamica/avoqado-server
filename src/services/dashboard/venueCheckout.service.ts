@@ -538,7 +538,8 @@ export async function finalizeVenueCheckout(args: {
   const tipoDeStripe = args.stripePaymentMethodType ?? chargeDetails.tipo
   const { method, tenderSatFormaPago } = metodoDeStripe(tipoDeStripe)
 
-  let sucursalSinVentas = false
+  // Codex r5 #3: `undefined` = no se declaró dinero ya cobrado en el intento que quedó; si se declaró, se avisa tras el commit.
+  let sucursalSinVentas: boolean | undefined
   await prisma.$transaction(async tx => {
     await tx.checkoutSession.update({
       where: { id: session.id },
@@ -607,7 +608,8 @@ export async function finalizeVenueCheckout(args: {
     })
   })
 
-  if (sucursalSinVentas) avisarDineroEnSucursalSinVentas(venueId, { via: 'checkout-stripe', stripeSessionId: args.stripeSessionId })
+  if (sucursalSinVentas !== undefined)
+    void avisarDineroEnSucursalSinVentas(venueId, { via: 'checkout-stripe', stripeSessionId: args.stripeSessionId }, sucursalSinVentas)
 
   logger.info('Stripe venue checkout finalized', {
     stripeSessionId: args.stripeSessionId,

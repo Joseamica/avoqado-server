@@ -14,6 +14,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import AppError from '@/errors/AppError'
 import { recordFastPayment, recordOrderPayment } from '@/services/tpv/payment.tpv.service'
+import { processAngelPayWebhook } from '@/services/tpv/angelpay-webhook.service'
 import { createRefund } from '@/services/mobile/refund.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
@@ -241,6 +242,47 @@ describe('el aprobado manda: dinero que el banco ya cobró se registra y se avis
     await recordFastPayment(f.venueId, f.registroDeLaTerminal({ attemptId: randomUUID() }), f.staffId)
     await new Promise(r => setTimeout(r, 300))
     expect(await avisos()).toHaveLength(0)
+  })
+})
+
+// Codex r5 #1: el aviso FIRMADO de AngelPay que dice APROBADO es la palabra del banco, aunque no traiga `transactionId` (sin él no
+// hay autorización ni referencia en el registro). Antes recibía el 403 y el conciliador lo reintentaba para siempre: cargo sin registro.
+describe('el aviso firmado de AngelPay sin transactionId también es dinero ya cobrado (Codex r5 #1)', () => {
+  const avisoSinTransactionId = async (orderId: string | null) => {
+    const solicitud = await f.solicitud({ orderId })
+    const attemptId = randomUUID()
+    await prisma.terminalPaymentAttemptLink.create({
+      data: { attemptId, requestId: solicitud.requestId, venueId: f.venueId, terminalId: f.llaveTerminal },
+    })
+    return processAngelPayWebhook({
+      payload: f.eventoAngelPay(attemptId, { transactionId: undefined }),
+      eventId: f.nuevoEventId(),
+      merchantAccount: { id: f.merchantId, externalMerchantId: f.merchantExternalId },
+      retryDelaysMs: [0],
+    })
+  }
+  const cobros = () => prisma.payment.findMany({ where: { venueId: f.venueId, status: 'COMPLETED' }, select: { id: true } })
+
+  it('venta rápida: se registra, nace su venta y queda el aviso', async () => {
+    await ventasApagadas()
+    expect(await avisoSinTransactionId(null)).toMatchObject({ action: 'CONFIRMED' })
+    expect(await cobros()).toHaveLength(1)
+    expect(await ordenes()).toBe(1)
+    expect(await esperarAviso()).toBe(true)
+  })
+
+  it('cuenta que ya existía, con el candado del código prendido: se registra y queda el aviso', async () => {
+    const venta = await f.nuevaVenta(100)
+    await ventasApagadas()
+    const candado = jest.requireMock('@/services/venueSalesGuard').assertVenueSalesEnabled as jest.Mock
+    candado.mockImplementation(candadoDelCodigo)
+    try {
+      expect(await avisoSinTransactionId(venta.id)).toMatchObject({ action: 'CONFIRMED' })
+    } finally {
+      candado.mockResolvedValue(undefined)
+    }
+    expect(await cobros()).toHaveLength(1)
+    expect(await esperarAviso()).toBe(true)
   })
 })
 

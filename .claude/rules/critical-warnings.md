@@ -167,13 +167,16 @@ sale REJECTED. Siguen pasando:
 - UNA orden de la sucursal que la transacción declaró con `declararSinVentaNuevaEnTx(tx, venueId, motivo)`
   (`src/services/shared/dineroYaRecibido.ts`) justo ANTES del `order.create`: vale para esa sucursal y se gasta con esa orden.
   Sólo dos motivos: `dinero-capturado` (un procesador YA cobró: tarjeta con la evidencia del banco —`tarjetaConEvidenciaDelBanco`,
-  nunca el «OFFLINE_APPROVED» del chip— de una terminal autenticada, aviso de Stripe o Mercado Pago; se registra y se avisa con
-  `avisarDineroEnSucursalSinVentas` YA registrado el cobro) y `devolucion`.
+  nunca el «OFFLINE_APPROVED» del chip— de una terminal autenticada o del aviso firmado de AngelPay, aviso de Stripe o Mercado
+  Pago; se registra y, YA registrado el cobro, se llama `avisarDineroEnSucursalSinVentas` con lo que se vio dentro: si se vio
+  «prendidas», ella vuelve a leer la sucursal, porque la orden declarada no espera a un apagado en curso) y `devolucion`.
 
 Un camino nuevo que crea una `Order` después de cobrar DEBE declararlo (una vez por orden); uno que crea una venta antes de cobrar
 no declara nada. Apagar las ventas (UPDATE de `salesEnabled` a `false`) espera a las ventas en curso de esa sucursal (candado
 consultivo compartido/exclusivo; `FOR SHARE` fuera de READ COMMITTED): no lo hagas dentro de una transacción larga ni junto con un
-cambio de slug. En el protocolo con llave (`http-operation.mobile.service.ts`) el 403 se guarda como recibo REJECTED.
+cambio de slug. Ese `FOR SHARE` hace que una transacción REPEATABLE READ o SERIALIZABLE que crea una `Order` espere a quien
+tenga la fila de la sucursal con `FOR NO KEY UPDATE`, y reciba 40001 si la fila cambió después de su foto: esas transacciones
+reintentan con `withSerializableRetry` o `isRetryableDbError` (no quites ese reintento). En el protocolo con llave (`http-operation.mobile.service.ts`) el 403 se guarda como recibo REJECTED.
 Pruebas de integración que siembran órdenes en una sucursal con las ventas apagadas: siembra con las ventas prendidas y apágalas
 después. `Payment` no tiene disparador a propósito: un cobro externo no se distingue en la base de uno declarado a mano.
 

@@ -441,12 +441,7 @@ import {
 // Sin ciclo: table.tpv.service NO importa este archivo (verificado 2026-08-03).
 import * as tableService from './table.tpv.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
-import {
-  avisarDineroEnSucursalSinVentas,
-  declararSinVentaNuevaEnTx,
-  sucursalConVentasApagadas,
-  tarjetaConEvidenciaDelBanco,
-} from '../shared/dineroYaRecibido'
+import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx, tarjetaConEvidenciaDelBanco } from '../shared/dineroYaRecibido'
 import { postCashSaleToDrawer } from '../shared/cashDrawerPosting'
 import {
   classifyCardInternationality,
@@ -4054,8 +4049,8 @@ export async function recordOrderPayment(
   // hz:ddfcd1d0:D5 (B): la tarjeta que el banco YA aprobó (con su evidencia, Codex r4 #1) en una terminal autenticada se registra
   // aunque la sucursal tenga las ventas apagadas (el aprobado manda; la cuenta ya existe, la base no niega nada aquí). El aviso va
   // al final, ya registrado el cobro (Codex r4 #4). Lo demás sigue con el candado.
+  // Codex r5 #3: el aviso se decide DESPUÉS del commit (`avisarDineroEnSucursalSinVentas` lee la sucursal ya registrado el cobro).
   const dineroCapturadoEnLaCuenta = tarjetaConEvidenciaDelBanco(paymentData) && paymentData.authenticatedTerminalSerial != null
-  const cuentaEnSucursalSinVentas = dineroCapturadoEnLaCuenta ? await sucursalConVentasApagadas(venueId) : false
   if (!dineroCapturadoEnLaCuenta) await assertVenueSalesEnabled(venueId)
 
   // Convert amounts from cents to decimal (Prisma expects Decimal)
@@ -5318,14 +5313,18 @@ export async function recordOrderPayment(
     }),
   )
 
-  if (cuentaEnSucursalSinVentas) {
-    avisarDineroEnSucursalSinVentas(venueId, {
-      via: 'cobro-de-cuenta',
-      paymentId: payment.id,
-      orderId,
-      amount: String(payment.amount),
-      terminalSerial: paymentData.authenticatedTerminalSerial ?? null,
-    })
+  if (dineroCapturadoEnLaCuenta) {
+    void avisarDineroEnSucursalSinVentas(
+      venueId,
+      {
+        via: 'cobro-de-cuenta',
+        paymentId: payment.id,
+        orderId,
+        amount: String(payment.amount),
+        terminalSerial: paymentData.authenticatedTerminalSerial ?? null,
+      },
+      false,
+    )
   }
 
   const autofacturaAvailable = digitalReceipt ? await timing.time('autofactura', () => resolveAutofacturaAvailable(orderId)) : false
@@ -5854,7 +5853,8 @@ export async function recordFastPayment(
   // hz:ddfcd1d0:D5 (B): la tarjeta que el banco YA aprobó en una terminal autenticada no se rechaza por ventas apagadas (el aprobado
   // manda): se registra, declarándolo a la base, y se avisa tras el commit. Lo que el sistema declara por sí mismo (efectivo, etc.) sí.
   const dineroCapturadoPorElBanco = tarjetaConEvidenciaDelBanco(paymentData) && paymentData.authenticatedTerminalSerial != null
-  let sucursalSinVentas = false
+  // Codex r5 #3: `undefined` = no se declaró dinero ya cobrado en el intento que quedó; si se declaró, se avisa tras el commit.
+  let sucursalSinVentas: boolean | undefined
   if (!dineroCapturadoPorElBanco) await t.time('assertVenueSalesEnabled', () => assertVenueSalesEnabled(venueId))
 
   // Convert amounts from cents to decimal (Prisma expects Decimal)
@@ -5935,6 +5935,7 @@ export async function recordFastPayment(
     t.mark('turnoMerchantYTerminal')
     const result = await timing.time('financial_commit', () =>
       prisma.$transaction(async tx => {
+        sucursalSinVentas = undefined
         // Codex R14-1: PRIMERA sentencia — el candado del intento (ver la ruta de orden). Orden: intento → referencia →
         // TerminalPaymentRequest → Payment → Shift.
         if (llaveDelIntento) await candadoDeIntento(tx, llaveDelIntento)
@@ -6407,14 +6408,18 @@ export async function recordFastPayment(
     payment = result.payment
     fastOrder = result.fastOrder
     cajaDeLaCola = result.cajaDeLaCola ?? null
-    if (sucursalSinVentas) {
-      avisarDineroEnSucursalSinVentas(venueId, {
-        via: 'pago-rapido',
-        paymentId: payment.id,
-        orderId: fastOrder.id,
-        amount: String(payment.amount),
-        terminalSerial: paymentData.authenticatedTerminalSerial ?? null,
-      })
+    if (sucursalSinVentas !== undefined) {
+      void avisarDineroEnSucursalSinVentas(
+        venueId,
+        {
+          via: 'pago-rapido',
+          paymentId: payment.id,
+          orderId: fastOrder.id,
+          amount: String(payment.amount),
+          terminalSerial: paymentData.authenticatedTerminalSerial ?? null,
+        },
+        sucursalSinVentas,
+      )
     }
   } catch (error) {
     if (error instanceof RegistroYaExistentePorReferencia) return devolverExistentePorReferencia(error.registro)
