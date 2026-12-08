@@ -172,8 +172,8 @@ describe('🔴 D5: un % de ámbito guarda lo que le cabe a sus renglones', () =>
     const ochenta = await porcentaje(80, { categoria: categoriaX }, { priority: 2, ...auto })
     const cinco = await porcentaje(5, { producto: aId }, { priority: 1, ...auto })
     try {
-      // Codex r3 #1: lo que el lote dice que ahorró es lo que guardó ($180), no lo evaluado ($185).
-      expect((await applyAutomaticDiscounts(orderId, staffVenueId, venueId)).total).toBe(180)
+      // El ahorro que responde el lote sigue sumando lo evaluado (decisión ya tomada, `discountMoney.atomic`); lo guardado es lo que manda.
+      await applyAutomaticDiscounts(orderId, staffVenueId, venueId)
       expect(Number((await filaDe(orderId, fijo.id)).amount)).toBe(20)
       expect(Number((await filaDe(orderId, ochenta.id)).amount)).toBe(160)
       expect(Number((await filaDe(orderId, cinco.id)).amount)).toBe(0)

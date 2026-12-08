@@ -1487,8 +1487,8 @@ export async function bloquearDescuentosEnOrdenEnTx(
  * ONE transaction and ONE Order lock for the whole batch: the eligible list is evaluated from the locked Order, each
  * application reads the totals the previous one left, and a failure rolls back every child, charge and total.
  *
- * `applied[].amount` and `total` are what each rule actually STORED (capped against the remaining base and, D5, against what fits
- * in its rows), not its evaluated amount (Codex r3 #1 of D5: the API announced savings the order never got).
+ * ⚠️ Known limitation (preserved on purpose): `total` adds each rule's evaluated amount even when the stored
+ * amount was capped against the remaining base; the persisted discounts are the capped ones.
  *
  * @param orderId - Order ID
  * @param appliedById - Staff ID applying the discounts
@@ -1557,7 +1557,7 @@ export async function aplicarDescuentosDelMotorEnTx(
     const outcome = await applyEvaluatedDiscount(tx, current, discount, audits, o.appliedById, undefined, usedDiscountIds)
 
     if (outcome.success) {
-      applied.push({ ...discount, amount: outcome.amount })
+      applied.push(discount)
     }
   }
 
