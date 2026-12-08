@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 83525013ed077b4bf3c4437068a94f996d5aa6cf
+sourceRef: 7bd757f3f1f8416a68b4db06ea711cf7052ad9c8
 keywords:
   - confirmar cita
   - check-in
@@ -24,6 +24,7 @@ keywords:
   - check-in sin internet
   - guardando
   - no salió la comanda de la llegada
+  - reimprimir comanda
 ---
 
 ## Antes de empezar
@@ -42,11 +43,14 @@ keywords:
 
 - Cada botón se prende sólo en su momento: *Confirmar* en una cita pendiente, *Check-in* y *No se presentó* antes de la llegada, y *Completar* después del *Check-in*.
 - Sin el permiso de editar reservaciones, los botones salen apagados.
+- La comanda de la llegada sale una sola vez, al tocar *Check-in* con la cita abierta. Si no salió (la impresora estaba apagada o sin papel, o cerraste la cita antes de que terminara de guardar), no se vuelve a imprimir desde la cita: avísale a quien la va a atender.
 
 ## Sin internet
 
 - Desde la versión 2.25.75, confirmar, registrar la llegada (*Check-in*), completar y marcar *No se presentó* necesitan internet: sin conexión sale, por ejemplo, «Sin conexión: para marcar la llegada necesitas internet. Inténtalo cuando regrese.» (o «… para confirmar la reserva…», «… para completar la reserva…», «… para marcar «No se presentó»…»). La cita no cambia y no se guarda nada en la computadora: hazlo otra vez cuando vuelva el internet.
-- Mientras espera la respuesta, el botón dice «Guardando…» y los demás salen apagados. Si la conexión falla justo en ese momento, la app lo vuelve a mandar sola durante unos segundos, sin repetirlo: aunque el primero sí hubiera llegado, la cita cambia una sola vez y la comanda de la llegada sale una sola vez.
-- Si sigue sin respuesta (unos 20 segundos), sale «Sin conexión: no sabemos si se guardó. Si hace falta, vuelve a tocarlo cuando regrese el internet: no se repite.» y la cita como está en ese momento. Cuando vuelva el internet, abre la cita y, si no cambió, toca el mismo botón otra vez: si el primero sí había llegado, no se aplica dos veces.
-- Si al marcar la llegada sale «Ya estaba así: no se cambió nada.», alguien más (otra computadora, una tablet o el kiosco) ya la había marcado: no hace falta hacer nada y no sale otra comanda.
+- Mientras espera la respuesta, el botón dice «Guardando…» y los demás salen apagados. No se repite solo: aunque la app tenga que volver a mandarlo por dentro (por ejemplo, al renovar la sesión), Avoqado lo guarda una sola vez.
+- Si la conexión falla justo en ese momento, sale «Sin conexión: no sabemos si se guardó. Revisa la reserva.» y la cita como está en ese momento; al marcar la llegada agrega «Si ya dice «En curso», puede que su comanda no haya salido: confírmalo con quien la atiende.». Si la cita ya dice *En curso*, la llegada sí quedó. Si no cambió, cuando vuelva el internet toca el mismo botón otra vez: si el primero sí había llegado, no se aplica dos veces y la comanda sale una sola vez.
+- Si al marcar la llegada sale «Ya estaba así: no se cambió nada.», la llegada ya estaba marcada (otra computadora, una tablet, el kiosco o tu toque anterior): no sale otra comanda.
+- Si al marcar la llegada sale «Se registró la llegada, pero no se abrió su cuenta. Revisa la cita antes de cobrarla.», la llegada sí quedó pero su cuenta no se abrió sola: revisa la cita; si la visita la paga un pase (TotalPass, Wellhub), no se cobra; si no, cóbrala desde *Cobrar*.
+- Si marcas la llegada de una cita de otra sucursal (no la que tienes abierta), la comanda no sale en las impresoras de la tuya: avísale a quien la va a atender.
 - En una versión anterior a la 2.25.75, sin internet sale «Sin conexión: … al volver el internet.» (o «Guardado sin conexión» al crear o editar): el cambio quedó guardado en el computadora para mandarse después. Al actualizar, lo que haya quedado guardado así ya no se manda solo: sale en *Operaciones por revisar* con «Se guardó sin internet en una versión anterior: revisa la reserva y repítelo si hace falta.» (o «Pudo haber llegado al servidor: revisa la reserva antes de repetirla.»). Abre la cita en *Calendario*, hazlo otra vez sólo si no quedó, y descarta la fila.

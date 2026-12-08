@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "83525013ed077b4bf3c4437068a94f996d5aa6cf",
+  "sourceRef": "7bd757f3f1f8416a68b4db06ea711cf7052ad9c8",
   "version": "2.25.75",
   "pasos": [
     {
@@ -69,7 +69,7 @@
     {
       "permiso": "reservations:read",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 50
+      "linea": 48
     },
     {
       "permiso": "reservations:read",
@@ -91,64 +91,74 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4695
+      "linea": 4737
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Desde la 2.25.75 necesitan internet: sin red no se manda ni se guarda nada en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 117
+      "linea": 212
     },
     {
       "afirmacion": "Sale «Sin conexión: para … necesitas internet. Inténtalo cuando regrese.», según la acción",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 361
+      "linea": 412
     },
     {
-      "afirmacion": "Mientras espera, el botón dice «Guardando…»",
+      "afirmacion": "Mientras espera, el botón dice «Guardando…» y los demás salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
       "linea": 248
     },
     {
-      "afirmacion": "Cada toque lleva su llave: el mismo toque sin respuesta lleva la misma",
+      "afirmacion": "No se repite solo: un solo envío con su tope",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 119
+      "linea": 198
     },
     {
-      "afirmacion": "Si la conexión falla justo en ese momento, la app lo vuelve a mandar sola unos segundos con la misma llave",
+      "afirmacion": "Cada toque lleva su llave: el mismo toque sin respuesta lleva la misma, y Avoqado lo aplica una sola vez",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 205
+      "linea": 176
     },
     {
-      "afirmacion": "Unos 20 segundos de reenvío",
+      "afirmacion": "Si la conexión falla a media espera: «Sin conexión: no sabemos si se guardó. Revisa la reserva.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 337
-    },
-    {
-      "afirmacion": "«Sin conexión: no sabemos si se guardó. Si hace falta, vuelve a tocarlo cuando regrese el internet: no se repite.»",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 342
+      "linea": 389
     },
     {
       "afirmacion": "Versión anterior: lo guardado sin internet ya no se manda solo y sale en Operaciones por revisar con su motivo",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 348
+      "linea": 399
     },
     {
       "afirmacion": "Versión anterior: si se intentó sin respuesta final, «Pudo haber llegado al servidor…»",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
-      "linea": 574
+      "linea": 576
+    },
+    {
+      "afirmacion": "Sin respuesta al marcar la llegada, agrega «Si ya dice «En curso», puede que su comanda no haya salido…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 391
     },
     {
       "afirmacion": "«Ya estaba así: no se cambió nada.» sólo cuando el SERVIDOR dice que la llegada ya estaba",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 181
+      "linea": 206
     },
     {
-      "afirmacion": "La comanda de la llegada sale sólo cuando la llegada se aplicó",
+      "afirmacion": "La comanda de la llegada sale una sola vez: sólo si la llegada se aplicó, con la cita abierta y de la sucursal abierta",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
-      "linea": 187
+      "linea": 212
+    },
+    {
+      "afirmacion": "Una cita de otra sucursal no imprime en las impresoras de la abierta",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
+      "linea": 213
+    },
+    {
+      "afirmacion": "«Se registró la llegada, pero no se abrió su cuenta. Revisa la cita antes de cobrarla.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
+      "linea": 334
     }
   ],
   "rutas": [
@@ -175,7 +185,7 @@
     {
       "ruta": "Problema: sin reservations:update los botones salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
-      "linea": 42
+      "linea": 43
     }
   ],
   "aparato": {

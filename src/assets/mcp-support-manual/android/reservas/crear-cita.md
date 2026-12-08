@@ -12,7 +12,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 83525013ed077b4bf3c4437068a94f996d5aa6cf
+sourceRef: 7bd757f3f1f8416a68b4db06ea711cf7052ad9c8
 keywords:
   - crear cita
   - agendar cita
@@ -47,7 +47,8 @@ keywords:
 ## Sin internet
 
 - Desde la versión 2.25.75, crear una cita necesita internet: sin conexión, al tocar *Crear* sale «Sin conexión: para crear una reserva necesitas internet. Inténtalo cuando regrese.»; lo que escribiste sigue ahí y no se guarda nada en el aparato. Tócalo otra vez cuando vuelva el internet.
-- Mientras espera la respuesta, el botón dice «Guardando…». Si la conexión falla justo en ese momento, la app lo vuelve a mandar sola durante unos segundos, sin repetirlo: aunque el primero sí hubiera llegado, se crea una sola cita.
-- Si sigue sin respuesta (unos 20 segundos), sale «No sabemos si se creó» con «Sin conexión: no sabemos si se creó. Toca «Crear» otra vez cuando regrese el internet: no se duplica.». Al tocar *Entendido*, el formulario se queda con todo lo que escribiste: cuando vuelva el internet toca *Crear* otra vez; si la primera sí se había creado, sale la misma cita y no una segunda.
+- Mientras espera la respuesta, el botón dice «Guardando…» y el formulario no se puede cerrar. No se repite solo: aunque la app tenga que volver a mandarlo por dentro (por ejemplo, al renovar la sesión), Avoqado lo guarda una sola vez.
+- Si la conexión falla justo en ese momento, sale «No sabemos si se creó» con «Sin conexión: no sabemos si se creó. Toca «Crear» otra vez cuando regrese el internet: no se duplica.». Al tocar *Entendido*, el formulario se queda con todo lo que escribiste: cuando vuelva el internet toca *Crear* otra vez; si la primera sí se había creado, sale la misma cita y no una segunda.
 - Si cambiaste algo del formulario antes de volver a tocar *Crear* y la primera sí se había creado, sale «Revisa la agenda» con «Ya se había mandado con otros datos: revisa la agenda antes de crearla otra vez.»: búscala en *Calendario* y corrígela ahí en vez de crear otra.
+- Mientras ese formulario siga abierto, *Crear* vuelve a decir «Ya se había mandado con otros datos…»: para hacer otra cita distinta, cierra el formulario y abre uno nuevo.
 - En una versión anterior a la 2.25.75, sin internet sale «Sin conexión: … al volver el internet.» (o «Guardado sin conexión» al crear o editar): el cambio quedó guardado en el aparato para mandarse después. Al actualizar, lo que haya quedado guardado así ya no se manda solo: sale en *Operaciones por revisar* con «Se guardó sin internet en una versión anterior: revisa la reserva y repítelo si hace falta.»; si era una cita nueva, dice «Era para <nombre> · <día/mes hora>» y «Pudo haberse creado: búscala en la agenda y, si no aparece, agéndala de nuevo.». Búscala en *Calendario*, créala otra vez sólo si no aparece, y descarta la fila.
