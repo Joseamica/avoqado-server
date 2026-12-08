@@ -23,6 +23,7 @@ const VENUE = 'venue-1'
 function reserva() {
   return {
     id: 'reservation-1',
+    status: 'CHECKED_IN',
     productId: 'product-1',
     productIds: [],
     partySize: 1,

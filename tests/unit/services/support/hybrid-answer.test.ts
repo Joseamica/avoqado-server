@@ -2513,7 +2513,9 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
   }
 
   it('repro 1: the cancel step (line 9) given as missing for a check-in question: the whole guide, the step with every warning of its own', async () => {
-    expect(at(9)).toBe('Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: sale «Reservación cancelada».')
+    expect(at(9)).toBe(
+      'Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: mientras se guarda, el botón dice «Cancelando…»; al terminar sale «Reservación cancelada».',
+    )
     expect(reason(checkIn, [reservations])).toBe('ok')
     const { client } = fakeClient({ supported: true, missing: [{ guideId: id, line: 9 }] })
     const verdict = await judgeSupportDraft(
@@ -2528,10 +2530,11 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
   })
 
   it('repro 2: line 14 given for the warning of line 13, or both: the whole guide, with 13 and 14 together', () => {
+    // hz:ea4f509b:D2 (r16): la advertencia de la 13 es la de la duda sin internet, y la 14 dice qué hacer con ella.
     expect(at(13)).toBe(
-      'Si al cancelar sale un error, no lo repitas: la reservación pudo quedar cancelada, con su depósito o sus créditos en proceso.',
+      'Si se va el internet al tocar *Confirmar Cancelación*, la ventana se cierra, la reservación se vuelve a cargar y sale «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.».',
     )
-    expect(at(14)).toBe('Pide que lo revise una persona del equipo de Avoqado.')
+    expect(at(14)).toBe('Espera unos segundos y vuelve a abrir la reservación: si dice *Cancelada*, sí quedó.')
     expect(reason(cancel, [reservations])).toBe('ok')
     literal(cancel, [missingAt(reservations, 14)])
     literal(cancel, [missingAt(reservations, 13), missingAt(reservations, 14)])
@@ -2540,7 +2543,8 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
 
   it('every line of the guide, a step or a condition, with or without a button: the same signal, the whole guide', () => {
     const n = numberedGuide(reservations.body).lines.length
-    expect(n).toBe(14)
+    // 21 desde hz:ea4f509b:D2 (r16): «Cancelando…», la duda sin internet (13–15), otro error (16–17) y la devolución que tarda (20).
+    expect(n).toBe(21)
     for (let line = 1; line <= n; line++) literal(cancel, [missingAt(reservations, line)])
   })
 })

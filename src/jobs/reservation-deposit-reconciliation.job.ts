@@ -8,6 +8,7 @@ import { processStripeConnectWebhookEvent } from '../services/payments/reservati
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
 import { MOTIVO_PLAZO_VENCIDO } from '@/services/payments/cobroDelDeposito'
+import { reintentarDevolucionesPedidas } from '@/services/payments/devolucionDelDeposito'
 
 export class ReservationDepositReconciliationJob {
   private job: CronJob | null = null
@@ -46,6 +47,19 @@ export class ReservationDepositReconciliationJob {
       await this.recoverOrphanCheckoutSessions()
     } catch (error) {
       logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Job failed', error)
+    }
+    // hz:ea4f509b:D2 (dirección A): el reintento de las devoluciones de depósito pedidas, aparte para que un fallo de lo de arriba no
+    // las frene. Repetirlo entero es seguro: cada fila se aparta con condición y respeta su espera.
+    try {
+      const tomadas = await retry(() => reintentarDevolucionesPedidas(), {
+        retries: 2,
+        initialDelay: 1500,
+        shouldRetry: shouldRetryDbConnectionError,
+        context: 'deposit-reconciliation.refundRetry',
+      })
+      if (tomadas > 0) logger.info(`💳 [RESERVATION DEPOSIT RECONCILIATION] Reintentó ${tomadas} devolución(es) de depósito`)
+    } catch (error) {
+      logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Refund retry failed', error)
     }
   }
 

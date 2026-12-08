@@ -13,6 +13,8 @@ describe('cancelar desde la liga de la clienta es idempotente', () => {
   const base = {
     id: 'res-1',
     venueId: 'venue-1',
+    // Lo que devuelve getReservationByCancelSecret: la liga es de esta misma reserva (hz:ea4f509b:D2).
+    idDeLaLiga: 'res-1',
     confirmationCode: 'ABC123',
     startsAt: futuro,
     guestEmail: 'clienta@example.com',
@@ -37,16 +39,23 @@ describe('cancelar desde la liga de la clienta es idempotente', () => {
     jest.spyOn(emailService, 'sendReservationCancelledEmail').mockResolvedValue(undefined as any)
   })
 
-  it('ya estaba cancelada → 200 «CANCELLED», sin volver a cancelar ni mandar otro correo', async () => {
+  // hz:ea4f509b:D2 (Codex r6 #3): «ya cancelada» pasa por el servicio, que no vuelve a cancelar ni devolver clases, pero termina la
+  // devolución del depósito que la cancelación dejó pedida si se perdió su acuse antes de llegar a Stripe.
+  const yaCancelada = () =>
+    jest
+      .spyOn(reservationService, 'cancelReservation')
+      .mockResolvedValue({ ...cancelada, creditsRefunded: 0, yaEstabaCancelada: true } as any)
+
+  it('ya estaba cancelada → 200 «CANCELLED» por el servicio, sin mandar otro correo', async () => {
     jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue(cancelada as any)
-    const cancelar = jest.spyOn(reservationService, 'cancelReservation')
+    const cancelar = yaCancelada()
     const { res, next, correr } = llamar()
     await correr()
     expect(next).not.toHaveBeenCalled()
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({ confirmationCode: 'ABC123', status: 'CANCELLED', cancelledAt: cancelada.cancelledAt, creditsRefunded: 0 }),
     )
-    expect(cancelar).not.toHaveBeenCalled()
+    expect(cancelar).toHaveBeenCalledWith('venue-1', 'res-1', 'CUSTOMER', undefined)
     expect(emailService.sendReservationCancelledEmail).not.toHaveBeenCalled()
   })
 
@@ -55,6 +64,7 @@ describe('cancelar desde la liga de la clienta es idempotente', () => {
       ...cancelada,
       startsAt: new Date(Date.now() + 30 * 60_000),
     } as any)
+    yaCancelada()
     const { res, next, correr } = llamar()
     await correr()
     expect(next).not.toHaveBeenCalled()

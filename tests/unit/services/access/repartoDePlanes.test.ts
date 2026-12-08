@@ -1,5 +1,6 @@
 import { FEATURE_CATALOG, RETIRADAS_DE_LA_VENTA } from '@/config/featureCatalog'
 import {
+  funcionesClasicas,
   CODIGOS_DE_PILOTO,
   CODIGOS_EDITABLES,
   FREE_TIER_CODES,
@@ -94,9 +95,9 @@ describe('repartoDePlanes', () => {
     const r: Repartos = {
       vigente: 4,
       versiones: [
-        { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
-        { numero: 3, publicadaEn: new Date('2026-12-01'), reparto: conCfdi },
-        { numero: 4, publicadaEn: new Date('2026-12-05'), reparto: REPARTO_V1 },
+        { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+        { numero: 3, publicadaEn: new Date('2026-12-01'), ...funcionesClasicas(conCfdi) },
+        { numero: 4, publicadaEn: new Date('2026-12-05'), ...funcionesClasicas(REPARTO_V1) },
       ],
     }
     const pagaDesdeV1 = { legacy: ['PRO'], campana: [], pagadas: [{ tier: 'PRO', entrada: 1 }] } as PlanDelNegocio
@@ -111,7 +112,13 @@ describe('repartoDePlanes', () => {
   it('un contrato de campaña recibe lo que la vigente agrega, pero nunca lo no editable', () => {
     const r: Repartos = {
       vigente: 3,
-      versiones: [{ numero: 3, publicadaEn: new Date('2026-12-01'), reparto: { ...REPARTO_V1, PRO: [...REPARTO_V1.PRO, 'CFDI'].sort() } }],
+      versiones: [
+        {
+          numero: 3,
+          publicadaEn: new Date('2026-12-01'),
+          ...funcionesClasicas({ ...REPARTO_V1, PRO: [...REPARTO_V1.PRO, 'CFDI'].sort() }),
+        },
+      ],
     }
     const campana = { legacy: [], campana: ['PRO'], pagadas: [] } as PlanDelNegocio
     expect(repartoVigente(r).PRO).toContain('CFDI')
@@ -134,12 +141,12 @@ describe('comprar con la vigente', () => {
   const V3: Repartos = {
     vigente: 3,
     versiones: [
-      { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
-      { numero: 2, publicadaEn: new Date('2026-10-01T00:00:00Z'), reparto: REPARTO_V1 },
+      { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+      { numero: 2, publicadaEn: new Date('2026-10-01T00:00:00Z'), ...funcionesClasicas(REPARTO_V1) },
       {
         numero: 3,
         publicadaEn: new Date('2026-11-01T00:00:00Z'),
-        reparto: { FREE: [], PRO: [...sin(REPARTO_V1.PRO, 'PROMOTIONS'), 'INVENTORY_TRACKING'], PREMIUM: REPARTO_V1.PREMIUM },
+        ...funcionesClasicas({ FREE: [], PRO: [...sin(REPARTO_V1.PRO, 'PROMOTIONS'), 'INVENTORY_TRACKING'], PREMIUM: REPARTO_V1.PREMIUM }),
       },
     ],
   }
@@ -167,7 +174,10 @@ describe('comprar con la vigente', () => {
     expect(codigosDelPlan({ legacy: [], campana: [], pagadas: [] }, V3)).toEqual(['CHATBOT'])
     const V4: Repartos = {
       vigente: 4,
-      versiones: [...V3.versiones, { numero: 4, publicadaEn: new Date(), reparto: { ...repartoVigente(V3), FREE: ['RESERVATIONS'] } }],
+      versiones: [
+        ...V3.versiones,
+        { numero: 4, publicadaEn: new Date(), ...funcionesClasicas({ ...repartoVigente(V3), FREE: ['RESERVATIONS'] }) },
+      ],
     }
     expect(codigosDelPlan({ legacy: [], campana: [], pagadas: [] }, V4)).toEqual(['CHATBOT', 'RESERVATIONS'])
   })
