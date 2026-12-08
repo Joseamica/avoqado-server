@@ -116,7 +116,12 @@ describe('G1 · canal con reservas que cobraron por él', () => {
       where: {
         ecommerceMerchantId: 'm1',
         // H2: sólo las reservas con dinero (un anticipo vencido o nunca pagado no ata el canal).
-        OR: [{ depositStatus: { in: ['PAID', 'REFUNDED', 'FORFEITED', 'DISPUTED'] } }, { refundStatus: { in: ['PENDING', 'FAILED'] } }],
+        OR: [
+          { depositStatus: { in: ['PAID', 'REFUNDED', 'FORFEITED', 'DISPUTED'] } },
+          { refundStatus: { in: ['PENDING', 'FAILED'] } },
+          // I1: anticipo pendiente con su liga instalada: todavía se puede pagar (y luego devolver) con este canal.
+          { depositStatus: 'PENDING', checkoutSessionId: { not: null } },
+        ],
       },
     })
     expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
