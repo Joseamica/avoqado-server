@@ -15,6 +15,8 @@ const OMITTED: Record<string, readonly string[]> = {
   create_product: ['brand'],
   // Tarjeta de sellos fase 1: qué da sello y la categoría del premio nacen sólo en el MCP manual (una tool ya certificada no cambia lo que revisaron).
   configure_loyalty: ['stampEarnProductIds', 'stampEarnCategoryIds', 'stampRewardCategoryId'],
+  // hz:ddfcd1d0:D4: el filtro «Lo hacemos aquí» nace en el MCP manual, con register_production (Codex código r1, ajeno 3).
+  list_raw_materials: ['producedInHouse'],
 }
 
 /**
