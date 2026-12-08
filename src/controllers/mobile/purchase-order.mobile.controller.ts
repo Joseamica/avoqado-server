@@ -211,6 +211,8 @@ export const receiveStock = async (req: Request, res: Response, next: NextFuncti
     // La ruta del panel marca `res.locals.recepcionDelPanel` (hz:a66e7173:D14): ahí también se recibe sobre un borrador.
     const result = await poService.receiveStock(poId, venueId, mappedItems, staffId, llave, {
       permitirBorrador: res.locals.recepcionDelPanel === true,
+      // «Sí, llegaron otras» tras el 409 `RECEIVE_LOOKS_REPEATED` (hz:b269897f:D1): sólo `true` literal confirma, y sin él no va la llave.
+      ...(req.body?.confirmarRepetida === true ? { confirmarRepetida: true } : {}),
     })
 
     return res.json({ success: true, data: result })

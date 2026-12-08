@@ -6,7 +6,7 @@
  */
 
 import prisma from '../../utils/prismaClient'
-import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import {
   anotarRecepcionEnTx,
   firmaDeLaRecepcion,
@@ -428,7 +428,7 @@ export async function receiveStock(
   items: ReceiveItem[],
   staffId: string,
   llave?: string,
-  opciones: { permitirBorrador?: boolean } = {},
+  opciones: { permitirBorrador?: boolean; confirmarRepetida?: boolean } = {},
 ) {
   const po = await prisma.purchaseOrder.findFirst({
     where: { id: poId, venueId },
@@ -494,17 +494,19 @@ export async function receiveStock(
       if (repetido) throw new BadRequestError('Un renglón viene repetido en la recepción. Vuelve a abrir la orden.')
       // Con número de envío o con lo que vio, lo recibido de cada renglón se lee bajo el candado.
       const bajoCandado = new Map<string, Prisma.Decimal>()
-      const cerrados = new Map<string, string>()
-      // También sin precondición: una tablet publicada (sin «vi») que propone un renglón «No se tramitará» se detiene abajo (Codex r15 #3).
+      const cerrados = new Set<string>()
+      const ultimas = new Map<string, { at: Date; cantidad: Prisma.Decimal }>()
+      // También sin «vi»: la última entrega de cada renglón decide «¿Son otras?» (los renglones sin «vi» no preguntan, como `develop`).
       if (enviados.length) {
         const filas = await tx.purchaseOrderItem.findMany({
           where: { purchaseOrderId: poId, id: { in: enviados } },
-          select: { id: true, quantityReceived: true, receiveStatus: true },
+          select: { id: true, quantityReceived: true, receiveStatus: true, lastReceiptAt: true, lastReceiptQuantity: true },
           take: enviados.length,
         })
         filas.forEach(f => {
           bajoCandado.set(f.id, new Prisma.Decimal(f.quantityReceived))
-          if (renglonCerradoSinMercancia(f)) cerrados.set(f.id, f.receiveStatus)
+          if (renglonCerradoSinMercancia(f)) cerrados.add(f.id)
+          if (f.lastReceiptAt && f.lastReceiptQuantity) ultimas.set(f.id, { at: f.lastReceiptAt, cantidad: f.lastReceiptQuantity })
         })
       }
       // Sólo «vi» decide un cruce (dirección 1, como `changeFromQuantity` de Shopify): si otra recepción movió un renglón desde que
@@ -530,6 +532,16 @@ export async function receiveStock(
       }
       // Con número de envío, un renglón que ya no es de la orden detiene todo (sin constancia), como `develop`.
       if (llave && enviados.some(id => !bajoCandado.has(id) || !po.items.some(i => i.id === id))) throw ordenCambio()
+      // «¿Son otras?» (founder 8-dic, «A»): quien no vio que su entrega entró vuelve a capturarla sobre «Recibido» ya al día y su «vi»
+      // pasa. Si el renglón recibió esa MISMA cantidad hace menos de 10 min, se pregunta sin escribir nada; «Sí, llegaron otras» repite
+      // el envío con `confirmarRepetida`. Sólo con «vi»: la tablet publicada no sabría contestar y se porta como `develop`.
+      if (!opciones.confirmarRepetida) {
+        const repetidos = items.filter(i => {
+          const u = enviado(i) && loQueVio.has(i.itemId) ? ultimas.get(i.itemId) : undefined
+          return u && Date.now() - u.at.getTime() < VENTANA_DE_REPETIDA_MS && u.cantidad.equals(new Prisma.Decimal(i.receivedQuantity))
+        })
+        if (repetidos.length) throw await recepcionRepetida(tx, venueId, poId, po.items, repetidos, ultimas)
+      }
       // El sello «Recibió» lo pone la primera entrega con mercancía (r4 #10): se lee aquí, bajo el candado y antes de escribir.
       const yaHabiaMercancia = await yaEntroMercanciaEnTx(tx, poId)
       let metio = false
@@ -542,16 +554,8 @@ export async function receiveStock(
         // 1.7000000000000002 y completar un renglón de 1.7 se rechazaba). Lo recibido es lo que vio quien capturó (ya comprobado
         // igual bajo el candado) o, sin ese dato, la lectura de antes del candado A PROPÓSITO, como `develop` (2a v11, r6 #1).
         const vio = loQueVio.get(poItem.id)
-        // Sin «vi» (la tablet publicada) un renglón «Dañado» / «No se tramitará» sin mercancía se reabría y recibía. Se rechaza nombrándolo,
-        // para que quien recibe lo deje en 0 o lo regrese a pendiente en el panel (Codex r15 #3).
-        const cerrado = vio === undefined ? cerrados.get(poItem.id) : undefined
-        if (cerrado) {
-          const nombre = poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el artículo'
-          const estado = cerrado === 'DAMAGED' ? 'Dañado' : 'No se tramitará'
-          throw new BadRequestError(
-            `"${nombre}" se marcó «${estado}» en el panel: déjalo en 0, o regrésalo a pendiente en el panel para recibirlo.`,
-          )
-        }
+        // Sin «vi» (la tablet y el panel publicados) un renglón «Dañado» / «No se tramitará» sin mercancía se reabre y recibe, como
+        // `develop`: con un 400 la tablet repetía su envío en duda para siempre (r16 #3) y saltarlo daba «éxito» sin esa mercancía (r17 #2).
         const meta = new Prisma.Decimal(vio ?? poItem.quantityReceived).plus(receiveItem.receivedQuantity)
         const targetQty = meta.toNumber()
         if (meta.greaterThan(poItem.quantityOrdered)) {
@@ -624,6 +628,64 @@ export async function receiveStock(
 // ============================================================================
 // HELPERS
 // ============================================================================
+
+const VENTANA_DE_REPETIDA_MS = 10 * 60 * 1000
+
+/**
+ * 409 `RECEIVE_LOOKS_REPEATED` (hz:b269897f:D1): por renglón, lo que se iba a recibir otra vez, cuándo entró la entrega igual y, si la
+ * bitácora lo dice, quién la registró. Quién es sólo para que la persona lo reconozca: nunca decide nada.
+ */
+async function recepcionRepetida(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  poId: string,
+  renglones: Array<{ id: string; unit: string; rawMaterial: { name: string } | null; product: { name: string } | null }>,
+  repetidos: ReceiveItem[],
+  ultimas: Map<string, { at: Date; cantidad: Prisma.Decimal }>,
+) {
+  const desde = Math.min(...repetidos.map(r => ultimas.get(r.itemId)!.at.getTime())) - 60_000
+  const asientos = await tx.activityLog.findMany({
+    where: {
+      venueId,
+      entity: 'PurchaseOrder',
+      entityId: poId,
+      action: 'PURCHASE_ORDER_ITEM_RECEIVED',
+      createdAt: { gte: new Date(desde) },
+      // Sólo los asientos de ESTOS renglones: los de otros renglones no pueden desplazarlos del tope (Codex r18 #3).
+      OR: repetidos.map(r => ({ data: { path: ['purchaseOrderItemId'], equals: r.itemId } })),
+    },
+    orderBy: { createdAt: 'desc' },
+    select: { data: true, staffId: true, staff: { select: { firstName: true, lastName: true } } },
+    take: 50,
+  })
+  // Se nombra a alguien sólo si es la ÚNICA persona que tocó ESE renglón desde poco antes de la entrega: un guardado sin cambio de otra
+  // haría nombrar a quien no fue (Codex r17 #5), y un asiento de la orden entera no dice qué renglón (r18 #3). Con duda, sin nombre.
+  const quien = (itemId: string) => {
+    const delRenglon = asientos.filter(x => (x.data as { purchaseOrderItemId?: string } | null)?.purchaseOrderItemId === itemId)
+    const personas = new Set(delRenglon.map(x => x.staffId))
+    const a = delRenglon[0]
+    return personas.size === 1 && a?.staff ? [a.staff.firstName, a.staff.lastName].filter(Boolean).join(' ') : undefined
+  }
+  const detalle = repetidos.map(r => {
+    const renglon = renglones.find(x => x.id === r.itemId)!
+    return {
+      itemId: r.itemId,
+      nombre: renglon.rawMaterial?.name ?? renglon.product?.name ?? 'el artículo',
+      cantidad: r.receivedQuantity,
+      unidad: renglon.unit,
+      recibidoEn: ultimas.get(r.itemId)!.at.toISOString(),
+      por: quien(r.itemId),
+    }
+  })
+  const primero = detalle[0]
+  return new ConflictError(
+    detalle.length === 1
+      ? `Hace poco ya se recibió esa misma cantidad de "${primero.nombre}". ¿Son otras?`
+      : 'Hace poco ya se recibieron esas mismas cantidades. ¿Son otras?',
+    'RECEIVE_LOOKS_REPEATED',
+    { repetidos: detalle },
+  )
+}
 
 /**
  * Format a Prisma PurchaseOrder for the mobile API response.

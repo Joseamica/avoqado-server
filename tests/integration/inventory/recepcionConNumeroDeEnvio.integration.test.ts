@@ -56,6 +56,7 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
   const orgIds: string[] = []
   const venueIds: string[] = []
 
+  const staffIds: string[] = []
   async function orden(nombre: string, pedido = 10) {
     const s = sufijo()
     const org = await prisma.organization.create({
@@ -116,6 +117,10 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
   const lotes = (mpId: string) => prisma.stockBatch.count({ where: { rawMaterialId: mpId } })
 
   afterAll(async () => {
+    if (venueIds.length > 0 || orgIds.length > 0) {
+      await prisma.activityLog.deleteMany({ where: { OR: [{ venueId: { in: venueIds } }, { organizationId: { in: orgIds } }] } })
+    }
+    if (staffIds.length > 0) await prisma.staff.deleteMany({ where: { id: { in: staffIds } } })
     if (venueIds.length > 0) {
       await prisma.rawMaterialMovement.deleteMany({ where: { venueId: { in: venueIds } } })
       await prisma.stockBatch.deleteMany({ where: { venueId: { in: venueIds } } })
@@ -330,8 +335,20 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     // Sólo la que entró deja constancia.
     expect(await constancias(o.orgId)).toBe(1)
 
-    // Al reabrir, la segunda entrega ve «Ya recibidos 1» y entra con un número nuevo.
-    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1, quantityReceivedBefore: 1 }], 'almacen-b', 'envio-b2')
+    // Al reabrir, la segunda entrega ve «Ya recibidos 1» y vuelve a capturar 1: como es la MISMA cantidad de hace un momento, el
+    // SERVIDOR pregunta «¿Son otras?» sin escribir (Codex r17 #6); con «Sí, llegaron otras» entra con un número nuevo.
+    await expect(
+      receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1, quantityReceivedBefore: 1 }], 'almacen-b', 'envio-b2'),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_LOOKS_REPEATED' })
+    expect(await saldo(o.mpId)).toBe('1')
+    await receiveStock(
+      o.poId,
+      o.venueId,
+      [{ itemId: o.renglon, receivedQuantity: 1, quantityReceivedBefore: 1 }],
+      'almacen-b',
+      'envio-b3',
+      { confirmarRepetida: true },
+    )
     expect(await saldo(o.mpId)).toBe('2')
   })
 
@@ -945,5 +962,139 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(tras2.status).toBe(PurchaseOrderStatus.RECEIVED)
     expect(tras2.receivedBy).toBe('gerente-a')
     expect(tras2.receivedDate).toEqual(tras1.receivedDate)
+  })
+
+  // hz:b269897f:D1, founder 8-dic «A»: ENCARGADO no vio que su entrega entró y vuelve a capturar lo mismo sobre «Recibido» ya al día.
+  // El SERVIDOR pregunta «¿Son otras?» (409 sin escribir nada) si el renglón recibió esa MISMA cantidad hace menos de 10 min.
+  describe('«¿Son otras?»: la misma entrega capturada otra vez', () => {
+    const vio = (o: { renglon: string }, cantidad: number, antes: number) => [
+      { itemId: o.renglon, receivedQuantity: cantidad, quantityReceivedBefore: antes },
+    ]
+
+    it('🔴 recapturar 2 sobre «Recibido: 2» a los pocos minutos contesta 409 «¿Son otras?» y no suma nada', async () => {
+      const o = await orden('otras-409')
+      await receiveStock(o.poId, o.venueId, vio(o, 2, 0), 'staff-1', 'otras-a')
+
+      const error = (await errorDe(receiveStock(o.poId, o.venueId, vio(o, 2, 2), 'staff-1', 'otras-b'))) as any
+
+      expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_LOOKS_REPEATED' })
+      expect(error.details.repetidos).toEqual([expect.objectContaining({ itemId: o.renglon, cantidad: 2 })])
+      expect(error.details.repetidos[0].recibidoEn).toEqual(expect.any(String))
+      expect(await recibido(o.renglon)).toBe('2')
+      expect(await saldo(o.mpId)).toBe('2')
+      expect(await entradas(o.mpId)).toBe(1)
+      expect(await constancias(o.orgId)).toBe(1)
+    })
+
+    it('🔴 «Sí, llegaron otras» (confirmarRepetida) la recibe: quedan 4', async () => {
+      const o = await orden('otras-si')
+      await receiveStock(o.poId, o.venueId, vio(o, 2, 0), 'staff-1', 'si-a')
+
+      await receiveStock(o.poId, o.venueId, vio(o, 2, 2), 'staff-1', 'si-b', { confirmarRepetida: true })
+
+      expect(await recibido(o.renglon)).toBe('4')
+      expect(await saldo(o.mpId)).toBe('4')
+      expect(await entradas(o.mpId)).toBe(2)
+    })
+
+    it('otra cantidad no pregunta: 2 y luego 3 suman 5', async () => {
+      const o = await orden('otras-distinta')
+      await receiveStock(o.poId, o.venueId, vio(o, 2, 0), 'staff-1', 'dist-a')
+      await receiveStock(o.poId, o.venueId, vio(o, 3, 2), 'staff-1', 'dist-b')
+
+      expect(await recibido(o.renglon)).toBe('5')
+    })
+
+    it('pasados 10 min no pregunta', async () => {
+      const o = await orden('otras-vieja')
+      await receiveStock(o.poId, o.venueId, vio(o, 2, 0), 'staff-1', 'vieja-a')
+      await prisma.purchaseOrderItem.update({ where: { id: o.renglon }, data: { lastReceiptAt: new Date(Date.now() - 11 * 60_000) } })
+
+      await receiveStock(o.poId, o.venueId, vio(o, 2, 2), 'staff-1', 'vieja-b')
+
+      expect(await recibido(o.renglon)).toBe('4')
+    })
+
+    it('sin «vi» (la tablet publicada) no pregunta, como `develop`', async () => {
+      const o = await orden('otras-sin-vi')
+      await receiveStock(o.poId, o.venueId, vio(o, 2, 0), 'staff-1', 'sinvi-a')
+      await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'sinvi-b')
+
+      expect(await recibido(o.renglon)).toBe('4')
+    })
+
+    it('🔴 bajar «Recibido» borra la última entrega: después de corregir a 0, capturar 2 no pregunta', async () => {
+      const o = await orden('otras-correccion')
+      await receiveStock(o.poId, o.venueId, vio(o, 2, 0), 'staff-1', 'corr-a')
+      expect((await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: o.renglon } })).lastReceiptQuantity?.toString()).toBe('2')
+      await prisma.purchaseOrderItem.update({ where: { id: o.renglon }, data: { quantityReceived: N(0) } })
+      const tras = await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: o.renglon } })
+      expect(tras.lastReceiptAt).toBeNull()
+      expect(tras.lastReceiptQuantity).toBeNull()
+    })
+
+    it('🔴 nombra a quien recibió sólo si fue la única persona que tocó el renglón; si otra lo guardó después, sin nombre (Codex r17 #5)', async () => {
+      const o = await orden('otras-quien')
+      const persona = (firstName: string) =>
+        prisma.staff.create({ data: { firstName, lastName: 'Prueba', email: `${firstName.toLowerCase()}-${sufijo()}@avoqado.test` } })
+      const ana = await persona('Ana')
+      const luis = await persona('Luis')
+      staffIds.push(ana.id, luis.id)
+      // El arnés de integración apaga la bitácora (`logAction` es un mock): sólo en esta prueba escribe de verdad.
+      const bitacora = jest.requireMock('@/services/dashboard/activity-log.service').logAction as jest.Mock
+      bitacora.mockImplementation(jest.requireActual('@/services/dashboard/activity-log.service').logAction)
+      await receiveStock(o.poId, o.venueId, vio(o, 2, 0), ana.id, 'quien-a')
+      bitacora.mockReset()
+      // La bitácora se escribe después de confirmar, sin esperarla: se espera a que aparezca.
+      for (let i = 0; i < 40 && (await prisma.activityLog.count({ where: { venueId: o.venueId, staffId: ana.id } })) < 2; i++) {
+        await new Promise(r => setTimeout(r, 50))
+      }
+
+      const conAna = (await errorDe(receiveStock(o.poId, o.venueId, vio(o, 2, 2), ana.id, 'quien-b'))) as any
+      expect(conAna.details.repetidos[0].por).toBe('Ana Prueba')
+
+      // LUIS recibe OTROS renglones de la orden: su asiento de la orden entera y los de otro renglón no lo vuelven quien recibió la
+      // harina (Codex r18 #3).
+      await prisma.activityLog.createMany({
+        data: [
+          { staffId: luis.id, venueId: o.venueId, action: 'PURCHASE_ORDER_RECEIVED', entity: 'PurchaseOrder', entityId: o.poId, data: {} },
+          ...Array.from({ length: 55 }, () => ({
+            staffId: luis.id,
+            venueId: o.venueId,
+            action: 'PURCHASE_ORDER_ITEM_RECEIVED',
+            entity: 'PurchaseOrder',
+            entityId: o.poId,
+            data: { purchaseOrderItemId: 'otro-renglon', quantityReceived: 1 },
+          })),
+        ],
+      })
+      const conLuisEnOtros = (await errorDe(receiveStock(o.poId, o.venueId, vio(o, 2, 2), ana.id, 'quien-b2'))) as any
+      expect(conLuisEnOtros.details.repetidos[0].por).toBe('Ana Prueba')
+
+      // LUIS guarda el renglón sin cambiar nada (el PUT deja su asiento aunque no entre mercancía).
+      await prisma.activityLog.create({
+        data: {
+          staffId: luis.id,
+          venueId: o.venueId,
+          action: 'PURCHASE_ORDER_ITEM_RECEIVED',
+          entity: 'PurchaseOrder',
+          entityId: o.poId,
+          data: { purchaseOrderItemId: o.renglon, quantityReceived: 2 },
+        },
+      })
+      const conDos = (await errorDe(receiveStock(o.poId, o.venueId, vio(o, 2, 2), ana.id, 'quien-c'))) as any
+      expect(conDos.code).toBe('RECEIVE_LOOKS_REPEATED')
+      expect(conDos.details.repetidos[0].por).toBeUndefined()
+    })
+
+    it('🔴 la misma llave repetida sigue contestando «ya entró», sin preguntar (respuesta perdida del MISMO envío)', async () => {
+      const o = await orden('otras-misma-llave')
+      await receiveStock(o.poId, o.venueId, vio(o, 2, 0), 'staff-1', 'misma')
+
+      const segunda = await receiveStock(o.poId, o.venueId, vio(o, 2, 0), 'staff-1', 'misma')
+
+      expect(segunda).toHaveProperty('recepcionYaRegistrada', true)
+      expect(await recibido(o.renglon)).toBe('2')
+    })
   })
 })

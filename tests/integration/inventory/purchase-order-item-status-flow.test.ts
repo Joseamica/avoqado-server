@@ -300,6 +300,32 @@ describe('Purchase order item status inventory flow', () => {
     })
   })
 
+  it('🔴 una corrección que deja todo «Pendiente» en 0 regresa la orden a «Enviada» y se puede volver a recibir (Codex r16 #7)', async () => {
+    const { venue, staff, purchaseOrder, item } = await seedPurchaseOrder()
+    await updatePurchaseOrderItemStatus(
+      venue.id,
+      purchaseOrder.id,
+      item.id,
+      { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 10 },
+      staff.id,
+    )
+    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: purchaseOrder.id } })).status).toBe(PurchaseOrderStatus.RECEIVED)
+
+    await updatePurchaseOrderItemStatus(
+      venue.id,
+      purchaseOrder.id,
+      item.id,
+      { receiveStatus: PurchaseOrderItemStatus.PENDING, quantityReceived: 0 },
+      staff.id,
+    )
+    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: purchaseOrder.id } })).status).toBe(PurchaseOrderStatus.SENT)
+
+    await receiveStock(purchaseOrder.id, venue.id, [{ itemId: item.id, receivedQuantity: 3, quantityReceivedBefore: 0 }], staff.id)
+    const despues = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: purchaseOrder.id }, include: { items: true } })
+    expect(despues.status).toBe(PurchaseOrderStatus.PARTIAL)
+    expect(despues.items[0].quantityReceived.toString()).toBe('3')
+  })
+
   it('blocks reversal below already-consumed batch quantity', async () => {
     const { venue, staff, rawMaterial, purchaseOrder, item } = await seedPurchaseOrder()
 
@@ -497,7 +523,7 @@ describe('Purchase order item status inventory flow', () => {
     )
 
     it.each([PurchaseOrderItemStatus.DAMAGED, PurchaseOrderItemStatus.NOT_PROCESSED])(
-      '💰 sin «vi» (tablet publicada), recibir un renglón %s sin mercancía contesta 400 con su nombre y no lo reabre (Codex r15 #3)',
+      '💰 sin «vi» (tablet publicada), un renglón %s sin mercancía se reabre y recibe como develop, y los demás entran (r16 #3, r17 #2)',
       async cierre => {
         const seed = await seedPurchaseOrder()
         const cerrado = await otroRenglon(seed)
@@ -509,18 +535,23 @@ describe('Purchase order item status inventory flow', () => {
           { receiveStatus: cierre, quantityReceived: 0 },
           seed.staff.id,
         )
-        const antes = await huella(seed.venue.id)
 
-        await expect(
-          receiveStock(seed.purchaseOrder.id, seed.venue.id, [{ itemId: cerrado.id, receivedQuantity: 4 }], seed.staff.id),
-        ).rejects.toMatchObject({
-          statusCode: 400,
-          message: expect.stringContaining(cierre === 'DAMAGED' ? '«Dañado»' : '«No se tramitará»'),
-        })
+        // La tablet publicada repite su envío en duda tal cual: con el 400 de r15 se quedaba en «Confirmar» para siempre (r16 #3), y
+        // saltar el renglón le decía «éxito» sin esa mercancía (r17 #2). Se porta como develop: entra todo lo que contó.
+        await receiveStock(
+          seed.purchaseOrder.id,
+          seed.venue.id,
+          [
+            { itemId: cerrado.id, receivedQuantity: 4 },
+            { itemId: seed.item.id, receivedQuantity: 1 },
+          ],
+          seed.staff.id,
+        )
 
-        expect(await huella(seed.venue.id)).toEqual(antes)
-        expect((await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: cerrado.id } })).receiveStatus).toBe(cierre)
-        expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+        const renglon = await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: cerrado.id } })
+        expect(renglon.receiveStatus).not.toBe(cierre)
+        expect(renglon.quantityReceived.toString()).toBe('4')
+        expect((await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: seed.item.id } })).quantityReceived.toString()).toBe('5')
       },
     )
 

@@ -2594,6 +2594,10 @@ export async function updatePurchaseOrderStatusBasedOnItems(
     newStatus = purchaseOrder.items.every(descartado) ? PurchaseOrderStatus.CANCELLED : PurchaseOrderStatus.RECEIVED
   } else if (purchaseOrder.items.some(tocado)) {
     newStatus = PurchaseOrderStatus.PARTIAL
+  } else if (purchaseOrder.status === PurchaseOrderStatus.RECEIVED || purchaseOrder.status === PurchaseOrderStatus.PARTIAL) {
+    // Una corrección dejó todos los renglones «Pendiente» y en 0 (hz:b269897f:D1, Codex r16 #7): sin esto la orden seguía
+    // «Recibida» y nadie podía volver a recibirla. Vuelve a «Enviada», que las tres apps dejan recibir. Una cancelada a mano no se toca.
+    newStatus = PurchaseOrderStatus.SENT
   }
 
   // Sellar quién recibió, la primera vez que la orden llega a recibida o parcial CON mercancía: quien sólo marcó «Dañado» o «No se
