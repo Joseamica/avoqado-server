@@ -99,7 +99,7 @@ export async function resendAutoReorder(req: Request, res: Response, next: NextF
   try {
     if (!req.authContext) throw new AppError('Inicia sesión para reenviar el correo.', 401)
     const { venueId, purchaseOrderId } = req.params
-    const data = await resendAutoReorderEmail(venueId, purchaseOrderId, req.authContext.userId, req.body.revision)
+    const data = await resendAutoReorderEmail(venueId, purchaseOrderId, req.authContext.userId)
     res.status(202).json({ success: true, data })
   } catch (error) {
     next(error)

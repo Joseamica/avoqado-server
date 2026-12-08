@@ -557,14 +557,9 @@ export function pendingPurchaseOrderWhere(search?: string): Prisma.PurchaseOrder
 export const purchaseOrderEmailSelect = {
   emailStatus: true,
   failureReason: true,
-  requestedAt: true,
   revision: true,
   uncertain: true,
 } satisfies Prisma.PurchaseOrderDispatchSelect
-
-export function canResendPurchaseOrderEmail(dispatch: { emailStatus: string; requestedAt: Date }) {
-  return dispatch.emailStatus === 'FAILED' || (dispatch.emailStatus === 'SENDING' && Date.now() - dispatch.requestedAt.getTime() >= 600_000)
-}
 
 export function purchaseOrderEmailView(
   dispatch: Prisma.PurchaseOrderDispatchGetPayload<{ select: typeof purchaseOrderEmailSelect }>,
@@ -576,7 +571,7 @@ export function purchaseOrderEmailView(
     return { state: 'SENT' as const, ...(emailStatus === 'DELIVERED' && { delivered: true as const }) }
   }
   if (status !== 'SENT' || emailStatus === 'STOPPED') return null
-  if (emailStatus === 'SENDING') return { state: 'SENDING' as const, revision, canResend: canResendPurchaseOrderEmail(dispatch) }
+  if (emailStatus === 'SENDING') return { state: 'SENDING' as const, revision, canResend: true }
   const reason = failureReason === 'RECIPIENT' ? 'RECIPIENT' : 'SERVICE'
   return { state: 'FAILED' as const, revision, reason, uncertain }
 }

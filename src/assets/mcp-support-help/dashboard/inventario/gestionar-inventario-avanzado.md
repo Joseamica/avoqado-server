@@ -27,6 +27,8 @@ keywords:
   - rentabilidad
   - la orden automática aparece por enviar
   - el proveedor no recibió la orden automática
+  - no le llegó el pedido al proveedor
+  - reenviar pedido
   - la orden de compra no sube el stock
   - el conteo no coincide
 ---
@@ -60,11 +62,12 @@ Ten en cuenta que algunas pantallas son operativas y otras son de auditoría. Co
    canales que tengas activados. Para recibirlo, necesitas acceso a inventario y permiso de compra en esa sucursal. Si ya no necesitas
    la compra, abre la orden y toca **Cancelar pedido**.
 5. Al confirmar, la orden queda **Enviada** y su **Total con IVA** cuenta para el tope del día. En la ficha verás **Enviando correo…**
-   y después **Correo enviado** o un aviso del correo. Si ves «No pudimos confirmar si el correo salió. Pregúntale al proveedor antes de reenviar.»,
-   consulta al proveedor primero. Si la dirección del proveedor fue rechazada, corrígela en **Proveedores** y vuelve a la ficha.
-   Si ves «No pudimos mandar el correo. Intenta más tarde o avísale al proveedor», puedes avisarle directamente. **Reenviar correo**
-   usa el resumen con el que confirmaste el pedido y está disponible mientras la orden siga **Enviada**, si puedes editar pedidos.
-   Al registrar una recepción, el sistema deja de intentar el envío y quita el botón de reenvío.
+   y después **Correo enviado** o un aviso del correo. Si el panel dice que no pudo confirmar si salió, pregúntale al proveedor si
+   ya lo recibió. Si la dirección fue rechazada o falta, corrígela en **Proveedores** y vuelve a la ficha.
+6. Si **no le llegó el pedido al proveedor**, en **Inventario > Pedidos** abre la compra y toca **Reenviar correo**. Lee el aviso y
+   confirma con **Reenviar correo**. Puedes hacerlo incluso si la ficha dice **Correo enviado**. Se envía el mismo folio y resumen.
+   Si el proveedor ya lo recibió, le llegará otra vez. El reenvío requiere permiso para editar pedidos y está disponible mientras la
+   compra siga **Enviada** y sin recepción, en una sucursal real y con correo del proveedor.
 
 Si el panel indica que cambió el nombre o el punto de reorden de un insumo, el proveedor todavía no recibe el correo. Toca
 **Cancelar pedido**, abre **Inventario > Re-orden automático** y toca **Ejecutar ahora** para preparar una orden con los datos vigentes.

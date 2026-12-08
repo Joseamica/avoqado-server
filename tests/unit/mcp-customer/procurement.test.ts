@@ -30,7 +30,8 @@ jest.mock('@/services/dashboard/purchaseOrder.service', () => ({
 const mockEmailReview = jest.fn()
 const mockResend = jest.fn()
 jest.mock('@/services/dashboard/autoReorderDispatch.service', () => ({
-  getAutoReorderReview: (...args: unknown[]) => mockEmailReview(...args),
+  getPurchaseOrderWithReview: (...args: unknown[]) => mockEmailReview(...args),
+  resendBlockMessages: { ORDER_NOT_SENT: 'La orden debe seguir Enviada.', NO_SUMMARY: 'Falta el resumen.' },
   resendAutoReorderEmail: (...args: unknown[]) => mockResend(...args),
 }))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...a: unknown[]) => mockPlanGate(...(a as [])) }))
@@ -280,31 +281,31 @@ describe('purchase_order_detail (read, PREMIUM-gated)', () => {
   })
 })
 
-it('shows a resend preview before using the email revision supplied by the operator', async () => {
+it.each(['SENDING', 'SENT', 'FAILED'])('previews and confirms a deliberate resend from %s', async state => {
   const args = { venueId: 'v1', purchaseOrderId: 'po1' }
-  mockGetPurchaseOrder.mockResolvedValueOnce({ orderNumber: 'OC-123' })
-  mockEmailReview.mockResolvedValueOnce({ state: 'FAILED', revision: 3 })
-  const preview = parse(await call('resend_purchase_order_email', args))
+  mockEmailReview.mockResolvedValueOnce({
+    orderNumber: 'OC-123',
+    autoReorderResend: { blockedReason: null, supplierName: 'Proveedor' },
+    autoReorderReview: { state },
+  })
+  const preview = parse(await call('resend_purchase_order_email', { ...args, confirm: true }))
   expect(preview).toMatchObject({
     requiresConfirmation: true,
-    revision: 3,
-    preview: 'OC-123 · El correo no salió → Reenviar correo',
+    confirmationKey: expect.any(String),
+    preview: 'OC-123 · ¿Reenviar el pedido a Proveedor? Si ya lo recibió, le llegará otra vez.',
   })
   expect(mockResend).not.toHaveBeenCalled()
-  mockResend.mockResolvedValueOnce({ state: 'SENDING' })
-  const result = parse(await call('resend_purchase_order_email', { ...args, confirm: true, revision: 3 }))
-  expect(result).toMatchObject({ ok: true, emailState: 'SENDING' })
-  expect(mockResend).toHaveBeenCalledWith('v1', 'po1', 's1', 3, { source: 'customer-mcp' })
+  mockResend.mockResolvedValueOnce({ state: 'SENT' })
+  const result = parse(await call('resend_purchase_order_email', { ...args, confirm: true, confirmationKey: preview.confirmationKey }))
+  expect(result).toMatchObject({ ok: true, emailState: 'SENT' })
+  expect(mockResend).toHaveBeenCalledWith('v1', 'po1', 's1', preview.confirmationKey, { source: 'customer-mcp' })
 })
 
-it('r28-4: the resend preview asks the operator to check with the supplier when the first email is uncertain', async () => {
-  mockGetPurchaseOrder.mockResolvedValueOnce({ orderNumber: 'OC-123' })
-  mockEmailReview.mockResolvedValueOnce({ state: 'FAILED', revision: 3, uncertain: true })
-  const preview = parse(await call('resend_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
-  expect(preview).toMatchObject({
-    requiresConfirmation: true,
-    revision: 3,
-    preview: 'OC-123 · No pudimos confirmar si el correo salió. Pregúntale al proveedor antes de reenviar. → Reenviar correo',
+it('shows why a cancelled order cannot be resent', async () => {
+  mockEmailReview.mockResolvedValueOnce({ autoReorderResend: { blockedReason: 'ORDER_NOT_SENT' } })
+  expect(parse(await call('resend_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))).toEqual({
+    ok: false,
+    error: 'La orden debe seguir Enviada.',
   })
   expect(mockResend).not.toHaveBeenCalled()
 })

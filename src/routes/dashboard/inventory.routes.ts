@@ -1113,7 +1113,6 @@ router.post(
         venueId: z.string().cuid('Sucursal inválida'),
         purchaseOrderId: z.string().cuid('Orden de compra inválida'),
       }),
-      body: z.object({ revision: z.number().int('Vuelve a abrir la orden').min(0, 'Vuelve a abrir la orden') }),
     }),
   ),
   purchaseOrderController.resendAutoReorder,

@@ -1942,7 +1942,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
           }
         } else {
           await deliverAutoReorder(n.venueId, id)
-          await resendAutoReorderEmail(n.venueId, id, staffId, 0)
+          await expect(resendAutoReorderEmail(n.venueId, id, staffId)).rejects.toMatchObject({ statusCode: 409, code: 'DEMO' })
         }
       } else {
         await conNegocio(n.venueId, () => confirmAutoReorder(n.venueId, id, staffId, reviewKey))
@@ -2014,7 +2014,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
 
     await deliverAutoReorder(n.venueId, id)
     expect(correo).not.toHaveBeenCalled()
-    await expect(resendAutoReorderEmail(n.venueId, id, staffId, 0)).rejects.toMatchObject({ statusCode: 409 })
+    await expect(resendAutoReorderEmail(n.venueId, id, staffId)).rejects.toMatchObject({ statusCode: 409 })
     expect(await getPurchaseOrderWithReview(n.venueId, id)).toMatchObject({ status })
     expect(await getPurchaseOrderWithReview(n.venueId, id)).not.toHaveProperty('autoReorderReview')
     expect(await prisma.purchaseOrderDispatch.findUniqueOrThrow({ where: { purchaseOrderId: id } })).toMatchObject({
@@ -2116,55 +2116,60 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     expect(accepted.size).toBe(1)
   })
 
-  it.each(['uncertain', 'stalled', 'expired', 'definitive'] as const)(
-    'b17: a double resend of a %s email enqueues one request with the appropriate key',
-    async previous => {
+  it.each(['SENT', 'DELIVERED', 'SENDING', 'FAILED'] as const)(
+    'b22: resends deliberately from %s with a fresh key and the sealed summary',
+    async emailStatus => {
       const n = await negocioConDescuentoPorVolumen()
       await correr(n.venueId, configR20, reordenPremium)
       const { id, reviewKey } = await ficha(n.venueId)
       const staffId = await crearGerente(n.venueId)
       await confirmarSinPrimerEnvio(n.venueId, id, staffId, reviewKey)
-      correo.mockImplementation(sendThroughResend)
-      mockResendSend.mockResolvedValueOnce({
-        data: null,
-        error: previous === 'definitive' ? { statusCode: 403, name: 'restricted_api_key' } : { statusCode: 504, name: 'application_error' },
-      })
-      await deliverAutoReorder(n.venueId, id)
-      if (previous === 'uncertain' || previous === 'expired') {
-        await prisma.purchaseOrderDispatch.update({ where: { purchaseOrderId: id }, data: { nextAttemptAt: new Date(0) } })
-        mockResendSend.mockResolvedValueOnce({ data: null, error: { statusCode: 403, name: 'restricted_api_key' } })
-        await deliverAutoReorder(n.venueId, id)
-      }
-      if (previous === 'stalled' || previous === 'expired') {
-        await prisma.purchaseOrderDispatch.update({
-          where: { purchaseOrderId: id },
-          data: {
-            requestedAt: new Date(Date.now() - 11 * 60_000),
-            ...(previous === 'expired' && { keyStartedAt: new Date(Date.now() - 24 * 60 * 60_000) }),
-          },
-        })
-      }
-      const oldRequest = mockResendSend.mock.calls[0]
-      const before = mockResendSend.mock.calls.length
-      if (previous === 'definitive') await updatePurchaseOrderFees(n.venueId, id, { taxRate: 0.2 })
+      const where = { purchaseOrderId: id }
+      const original = await prisma.purchaseOrderDispatch.update({ where, data: { emailStatus, uncertain: emailStatus === 'FAILED' } })
+      await updatePurchaseOrderFees(n.venueId, id, { taxRate: 0.2 })
       await prisma.supplier.update({ where: { id: n.supplierId }, data: { email: 'nuevo@example.invalid' } })
-      mockResendSend.mockResolvedValueOnce({ data: { id: 'qa-resent' }, error: null })
-      await expect(resendAutoReorderEmail(n.venueId, id, 'viewer', 0)).rejects.toMatchObject({ statusCode: 403 })
-      await Promise.all([resendAutoReorderEmail(n.venueId, id, staffId, 0), resendAutoReorderEmail(n.venueId, id, staffId, 0)])
-      await esperarEnviado(n.venueId, id)
-      expect(mockResendSend).toHaveBeenCalledTimes(before + 1)
-      const resent = mockResendSend.mock.calls.at(-1)!
-      if (previous === 'uncertain' || previous === 'stalled') expect(resent).toEqual(oldRequest)
-      else {
-        expect(resent[1]).not.toEqual(oldRequest[1])
-        expect(resent[0]).toMatchObject({ to: 'nuevo@example.invalid', text: expect.stringContaining('Total: $1740.00 MXN') })
+      const orderBefore = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id, venueId: n.venueId } })
+      correo.mockImplementation(sendThroughResend)
+      mockResendSend.mockResolvedValue({ data: { id: 'qa-resent' }, error: null })
+
+      const send = (key: string) => resendAutoReorderEmail(n.venueId, id, staffId, key)
+      await expect(resendAutoReorderEmail(n.venueId, id, 'viewer')).rejects.toMatchObject({ statusCode: 403 })
+      const key = randomUUID()
+      await Promise.all([send(key), send(key), send(randomUUID())])
+      expect(mockResendSend).toHaveBeenCalledTimes(2)
+      const [[mail, options], [otherMail, otherOptions]] = mockResendSend.mock.calls
+      expect(options).not.toEqual(otherOptions)
+      expect(mail).toEqual(otherMail)
+      expect(mail).toMatchObject({ to: 'nuevo@example.invalid', text: expect.stringContaining('Total: $1740.00 MXN') })
+      expect(mail.subject).toContain(orderBefore.orderNumber)
+      expect(await prisma.purchaseOrder.findUniqueOrThrow({ where: { id, venueId: n.venueId } })).toEqual(orderBefore)
+      expect(await prisma.purchaseOrderDispatch.findUniqueOrThrow({ where })).toEqual(original)
+      expect(
+        await prisma.activityLog.count({
+          where: { venueId: n.venueId, staffId, entityId: id, action: 'AUTO_REORDER_EMAIL_RESEND_REQUESTED' },
+        }),
+      ).toBe(2)
+
+      if (emailStatus === 'SENDING') {
+        await deliverAutoReorder(n.venueId, id)
+        expect(mockResendSend).toHaveBeenCalledTimes(3)
+        expect(mockResendSend.mock.calls[2][1]).toEqual({ idempotencyKey: (original.payload as { idempotencyKey: string }).idempotencyKey })
       }
-      expect(await prisma.purchaseOrderDispatch.findUniqueOrThrow({ where: { purchaseOrderId: id } })).toMatchObject({
-        revision: 1,
-        amount: new Decimal(1740),
-      })
     },
   )
+
+  it('b22: stops resend when the supplier has no email or the order was cancelled', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, configR20, reordenPremium)
+    const { id, reviewKey } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    await confirmarSinPrimerEnvio(n.venueId, id, staffId, reviewKey)
+    await prisma.supplier.update({ where: { id: n.supplierId }, data: { email: null } })
+    await expect(resendAutoReorderEmail(n.venueId, id, staffId)).rejects.toMatchObject({ code: 'NO_EMAIL' })
+    await cancelPurchaseOrder(n.venueId, id, 'Cancelación de prueba', staffId)
+    await expect(resendAutoReorderEmail(n.venueId, id, staffId)).rejects.toMatchObject({ code: 'ORDER_NOT_SENT' })
+    expect(correo).not.toHaveBeenCalled()
+  })
 
   it('ignores a first rejection after the next attempt has claimed the same email', async () => {
     const n = await negocioConDescuentoPorVolumen()

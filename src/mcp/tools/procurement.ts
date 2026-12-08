@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { McpScope } from '../scope'
@@ -8,7 +9,7 @@ import { createSupplier, getSuppliersPage } from '@/services/dashboard/supplier.
 import prisma from '@/utils/prismaClient'
 import { CreateSupplierSchema } from '@/schemas/dashboard/inventory.schema'
 import { getPurchaseOrders, getPurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
-import { getAutoReorderReview, resendAutoReorderEmail } from '@/services/dashboard/autoReorderDispatch.service'
+import { getPurchaseOrderWithReview, resendAutoReorderEmail, resendBlockMessages } from '@/services/dashboard/autoReorderDispatch.service'
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { invoiceLineIdentification } from '@/schemas/dashboard/supplierInvoiceInventory.schema'
 import { PurchaseOrderStatus } from '@prisma/client'
@@ -332,38 +333,30 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
     {
       venueId: z.string().cuid(),
       purchaseOrderId: z.string().cuid(),
-      revision: z.number().int().nonnegative().optional(),
+      confirmationKey: z.string().uuid().optional(),
       confirm: z.boolean().optional(),
     },
-    async ({ venueId, purchaseOrderId, revision, confirm }) => {
+    async ({ venueId, purchaseOrderId, confirmationKey, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory:update', venueId)
       guard.requirePermission('mcp:write', venueId)
       const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
-      if (confirm && revision !== undefined) {
-        const result = await resendAutoReorderEmail(venueId, purchaseOrderId, scope.staffId, revision, await mcpProvenance(scope))
-        return text({ ok: true, purchaseOrderId, emailState: result?.state ?? null })
+      if (confirm && confirmationKey) {
+        const result = await resendAutoReorderEmail(venueId, purchaseOrderId, scope.staffId, confirmationKey, await mcpProvenance(scope))
+        return text({ ok: result?.state !== 'FAILED', purchaseOrderId, emailState: result?.state ?? null, uncertain: result?.uncertain })
       }
-      const [order, email] = await Promise.all([getPurchaseOrder(venueId, purchaseOrderId), getAutoReorderReview(venueId, purchaseOrderId)])
-      if (!order || !email || email.state === 'PENDING')
-        return text({ ok: false, error: 'La orden no tiene un correo que se pueda reenviar.' })
-      if (email.state === 'SENT' || (email.state === 'SENDING' && !email.canResend)) {
-        return text({ ok: false, purchaseOrderId, emailState: email.state, error: 'El correo ya salió o aún se está enviando.' })
-      }
-      const emailMessage =
-        email.state === 'FAILED'
-          ? email.uncertain
-            ? 'No pudimos confirmar si el correo salió. Pregúntale al proveedor antes de reenviar.'
-            : 'El correo no salió'
-          : 'Enviando correo…'
+      const order = await getPurchaseOrderWithReview(venueId, purchaseOrderId)
+      const resend = order?.autoReorderResend
+      if (!order || !resend) return text({ ok: false, error: resendBlockMessages.NO_SUMMARY })
+      if (resend.blockedReason) return text({ ok: false, error: resendBlockMessages[resend.blockedReason] })
       return text({
         ok: false,
         requiresConfirmation: true,
         purchaseOrderId,
-        revision: email.revision,
-        preview: `${order.orderNumber} · ${emailMessage} → Reenviar correo`,
+        confirmationKey: randomUUID(),
+        preview: `${order.orderNumber} · ¿Reenviar el pedido a ${resend.supplierName}? Si ya lo recibió, le llegará otra vez.`,
       })
     },
   )
