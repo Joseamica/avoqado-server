@@ -9,7 +9,7 @@ jest.mock('stripe', () => jest.fn().mockImplementation(() => ({ checkout: { sess
 
 import { prismaMock } from '@tests/__helpers__/setup'
 import { sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
-import { createCheckoutSession } from '@/services/dashboard/creditPack.public.service'
+import { createCheckoutSession, getKioskPackCheckoutStatus, getKioskPurchaseForPhone } from '@/services/dashboard/creditPack.public.service'
 import { assertOperationalVenue } from '@/middlewares/resolveOperationalVenueBySlug.middleware'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { resolveChargeableStripeMerchant } from '@/services/payments/ecommerceCapability'
@@ -80,6 +80,22 @@ describe('CEDIS fase 0 · los escritores de venta que faltaban', () => {
       venueId: 'v-cedis',
       venue: { salesEnabled: true },
     })
+  })
+
+  // Codex r7 #1: leer un cobro que ya se hizo no es cobrar. Una compra pagada antes de apagar las ventas sigue confirmándose.
+  it.each([
+    ['el recibo del celular', () => getKioskPurchaseForPhone({ venueSlug: 'almacen', sessionId: 'cs_1' })],
+    ['el estado que pregunta el kiosco', () => getKioskPackCheckoutStatus({ venueId: 'v-cedis', sessionId: 'cs_1' })],
+  ])('✅ %s busca la cuenta de Stripe aunque la sucursal ya no venda', async (_n, leer) => {
+    prismaMock.venue.findFirst.mockResolvedValue({ id: 'v-cedis' } as any)
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(null)
+    prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(null)
+
+    await leer()
+
+    const where = prismaMock.ecommerceMerchant.findFirst.mock.calls[0][0]!.where as any
+    expect(where).toMatchObject({ venueId: 'v-cedis', active: true })
+    expect(where).not.toHaveProperty('venue')
   })
 
   // Codex r3 #2: un almacén no conecta Rappi, Uber ni otro canal de delivery.

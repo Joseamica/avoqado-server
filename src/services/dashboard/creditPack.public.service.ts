@@ -490,7 +490,7 @@ export async function getKioskPackCheckoutStatus(args: {
   })
   if (compra) return { status: 'PAID', purchase: reciboDeCompra(compra) }
 
-  const merchant = await resolveChargeableStripeMerchant(venueId)
+  const merchant = await resolveChargeableStripeMerchant(venueId, { paraLeerUnCobroYaHecho: true })
   const stripeAccount = (merchant?.providerCredentials as { connectAccountId?: string } | null)?.connectAccountId
   if (!stripeAccount) return { status: 'OPEN' }
 
@@ -536,7 +536,7 @@ export async function getKioskPurchaseForPhone(args: { venueSlug: string; sessio
   if (!venue) throw noEncontrada()
 
   // El origen (`source`) y la hora de creación viven en la sesión de Stripe: sin leerla no se afirma nada.
-  const merchant = await resolveChargeableStripeMerchant(venue.id)
+  const merchant = await resolveChargeableStripeMerchant(venue.id, { paraLeerUnCobroYaHecho: true })
   const stripeAccount = (merchant?.providerCredentials as { connectAccountId?: string } | null)?.connectAccountId
   if (!merchant || !stripeAccount) return { status: 'DESCONOCIDO' }
 

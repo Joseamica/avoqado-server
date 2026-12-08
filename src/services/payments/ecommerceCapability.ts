@@ -52,7 +52,7 @@ export function isEcommerceMerchantChargeable(merchant: {
  * Consolidates the identical `resolveActiveStripeMerchant` that previously
  * lived in reservation.public.controller.ts and reservation.consumer.service.ts.
  */
-export async function resolveChargeableStripeMerchant(venueId: string) {
+export async function resolveChargeableStripeMerchant(venueId: string, opts: { paraLeerUnCobroYaHecho?: boolean } = {}) {
   return prisma.ecommerceMerchant.findFirst({
     where: {
       venueId,
@@ -61,7 +61,9 @@ export async function resolveChargeableStripeMerchant(venueId: string) {
       provider: { code: 'STRIPE_CONNECT', active: true },
       // hz:ddfcd1d0:D5 (Codex r3 #3): un almacén o una sucursal con las ventas apagadas no cobra en línea (anticipos de reservas,
       // paquetes, kiosco, tienda en línea): sin rail, el widget no ofrece el cobro y nunca se llega a Stripe.
-      venue: { salesEnabled: true },
+      // Codex r7 #1: leer el estado de un cobro que YA se hizo (recibo del celular, estado del kiosco, anticipo viejo) no es cobrar:
+      // ese camino no lleva el filtro, o una compra pagada antes de apagar las ventas se queda sin confirmar.
+      ...(opts.paraLeerUnCobroYaHecho ? {} : { venue: { salesEnabled: true } }),
     },
     include: { provider: true },
     orderBy: { createdAt: 'desc' },

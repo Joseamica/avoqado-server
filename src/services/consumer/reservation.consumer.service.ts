@@ -546,7 +546,7 @@ export async function finalizeDepositCheckoutForConsumer(consumerId: string, ses
         where: { id: reservation.ecommerceMerchantId, active: true, provider: { code: 'STRIPE_CONNECT', active: true } },
         include: { provider: true },
       })
-    : await resolveActiveStripeMerchant(reservation.venueId)
+    : await resolveActiveStripeMerchant(reservation.venueId, { paraLeerUnCobroYaHecho: true })
   if (!stripeMerchant) {
     throw new BadRequestError('Este negocio aun no tiene pagos en linea configurados')
   }
