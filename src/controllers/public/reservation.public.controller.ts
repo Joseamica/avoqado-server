@@ -44,12 +44,9 @@ import {
   buscarCitaPorPagar,
   cancelarCitaPorPagar,
   ExtrasCambiaron,
-  fichaMinima,
   fichaPendiente,
-  tocaConsultarStripe,
   type CitaPorPagarDeLaLiga,
 } from '@/services/reservation/citaPorPagar.service'
-import { crearCitaPagada, leerPagoDeLaCita } from '@/services/reservation/citaPagada.service'
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import {
@@ -1834,13 +1831,12 @@ export async function quoteAppointment(req: Request, res: Response, next: NextFu
 export async function getReservation(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueSlug, cancelSecret } = req.params
-    // G3: el plazo de la cita por pagar se cuenta desde que entra la petición.
-    const vence = Date.now() + PLAZO_DEL_GET_MS
     const leida = await leerLaLiga(venueSlug, cancelSecret)
+    // hz:ea4f509b:D7 (H1): sólo lee. La cita pagada la crean el aviso de Stripe y el barrido; mientras tanto, su ficha pendiente.
     res.json(
       'reservation' in leida
         ? await respuestaDeLaReserva(leida.reservation)
-        : await respuestaDeLaCitaPorPagar(leida.citaPorPagar, venueSlug, cancelSecret, vence),
+        : await fichaPendiente(leida.citaPorPagar, leida.citaPorPagar.venue),
     )
   } catch (error) {
     next(error)
@@ -2018,49 +2014,6 @@ async function leerLaLiga(
       return { reservation: await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret) }
     }
     return { citaPorPagar }
-  }
-}
-
-/** hz:ea4f509b:D7 (A9): el plazo del GET de una cita por pagar. La página publicada aborta a los 10 s y deja de sondear al primer error. */
-const PLAZO_DEL_GET_MS = 6_000
-
-/**
- * hz:ea4f509b:D7 (A9): el GET de una cita por pagar. Arma la ficha pendiente; si tiene liga y no se consultó a Stripe en los últimos
- * 3 s, UNA lectura y, si ya se pagó, se crea la cita y se contesta la reserva real. Todo eso antes de `vence` (6 s desde que entró
- * la petición, también la ficha: G3): al vencer, la ficha pendiente si ya estaba lista o la mínima con las mismas llaves, y la
- * creación sigue sola (es idempotente; si no termina, la terminan el aviso o el barrido). Cualquier error, también la ficha: la
- * página nunca ve un error por Stripe ni por una base lenta.
- */
-async function respuestaDeLaCitaPorPagar(c: CitaPorPagarDeLaLiga, venueSlug: string, cancelSecret: string, vence: number) {
-  let lista: Record<string, unknown> | undefined
-  const laFicha = () => lista ?? fichaMinima(c, c.venue)
-  const intentar = async () => {
-    const pendiente = (lista = await fichaPendiente(c, c.venue))
-    if (c.status !== 'ESPERANDO_PAGO' || !c.checkoutSessionId) return pendiente
-    if (!(await tocaConsultarStripe(c))) return pendiente
-    // Su propio plazo, no lo que le queda al GET: si la respuesta ya salió, la lectura y la creación siguen solas.
-    const lectura = await leerPagoDeLaCita(c.id, PLAZO_DEL_GET_MS)
-    if (typeof lectura === 'string') return pendiente
-    await crearCitaPagada(c.id, lectura)
-    const leida = await leerLaLiga(venueSlug, cancelSecret)
-    return 'reservation' in leida ? respuestaDeLaReserva(leida.reservation) : fichaPendiente(leida.citaPorPagar, leida.citaPorPagar.venue)
-  }
-  const intento = intentar().catch(error => {
-    logger.warn('[CITA POR PAGAR] El GET de la liga no pudo terminar la cita; contesta la ficha pendiente', {
-      venueId: c.venueId,
-      checkoutId: c.id,
-      err: (error as Error)?.message,
-    })
-    return laFicha()
-  })
-  let reloj: NodeJS.Timeout | undefined
-  const plazo = new Promise<Record<string, unknown>>(resolve => {
-    reloj = setTimeout(() => resolve(laFicha()), Math.max(0, vence - Date.now()))
-  })
-  try {
-    return await Promise.race([intento, plazo])
-  } finally {
-    clearTimeout(reloj)
   }
 }
 

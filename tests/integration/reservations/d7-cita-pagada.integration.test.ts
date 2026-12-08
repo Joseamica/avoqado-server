@@ -4,8 +4,8 @@
  *    CREADA una vez y la confirmación sale una vez; los otros dos contestan YA_RESUELTA.
  *  - Si ya no cabe (pagó después del fin, horario tomado, profesionista borrada), nace CANCELADA con su pago, la devolución
  *    pedida la hace su único dueño (`devolverDepositoPedido`, con Stripe simulado) y la alerta de dinero queda resuelta.
- *  - Task 7: lo mismo por sus entradas reales: el aviso de Stripe (`processStripeConnectWebhookEvent`), la lectura del GET y una
- *    vuelta del barrido de 5 min, a la vez.
+ *  - Task 7: lo mismo por sus entradas reales: el aviso de Stripe (`processStripeConnectWebhookEvent`) y una vuelta del barrido de
+ *    5 min, a la vez (el GET de la clienta sólo lee: H1).
  * Stripe va simulado; la base es real.
  */
 const provider = {
@@ -32,7 +32,7 @@ import crypto from 'crypto'
 import cuid from 'cuid'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { crearCitaPagada, leerPagoDeLaCita, MOTIVO_PAGO_SIN_HORARIO, type LecturaDelPago } from '@/services/reservation/citaPagada.service'
+import { crearCitaPagada, MOTIVO_PAGO_SIN_HORARIO, type LecturaDelPago } from '@/services/reservation/citaPagada.service'
 import { processStripeConnectWebhookEvent } from '@/services/payments/reservation-deposit-webhook.service'
 import { ReservationCheckoutSweepJob } from '@/jobs/reservation-checkout-sweep.job'
 import { solicitudAJson } from '@/services/reservation/citaPorPagar.tipos'
@@ -258,7 +258,7 @@ afterAll(async () => {
 })
 
 describe('D7 · crearCitaPagada con Postgres real', () => {
-  it('aviso, GET y barrido a la vez con el mismo pago → 1 Reservation, 1 CREADA, avisarCitaConfirmada una vez', async () => {
+  it('tres llamadas a la vez con el mismo pago → 1 Reservation, 1 CREADA, avisarCitaConfirmada una vez', async () => {
     const fila = await citaPorPagar({ startsAt: a(3, 11) })
     const lectura = lecturaDe(fila)
 
@@ -292,7 +292,7 @@ describe('D7 · crearCitaPagada con Postgres real', () => {
     expect(asientos('RESERVATION_DEPOSIT_PAID_ONLINE', fila.reservationId)).toBe(1)
   })
 
-  it('Task 7: el aviso de Stripe, el GET y el barrido a la vez (sus entradas reales) → 1 Reservation, 1 CREADA, la confirmación una vez', async () => {
+  it('Task 7: el aviso de Stripe y el barrido a la vez (sus entradas reales) → 1 Reservation, 1 CREADA, la confirmación una vez', async () => {
     const fila = await citaPorPagar({ startsAt: a(3, 14) })
     const lectura = lecturaDe(fila)
     // Stripe simulado: sólo ESTA liga está pagada (el barrido lee todas las citas por pagar de la base).
@@ -312,16 +312,12 @@ describe('D7 · crearCitaPagada con Postgres real', () => {
         metadata: { type: 'reservation_checkout', reservationCheckoutId: fila.id, reservationId: fila.reservationId, venueId },
       },
     }
-    const elGet = async () => {
-      const leida = await leerPagoDeLaCita(fila.id)
-      return typeof leida === 'string' ? leida : crearCitaPagada(fila.id, leida)
-    }
     // El barrido sólo toma las que tienen ≥ 2 min: su reloj va 3 min adelante.
     const vuelta = new ReservationCheckoutSweepJob().barrer(new Date(Date.now() + 3 * 60_000))
 
-    const resultados = await Promise.allSettled([processStripeConnectWebhookEvent(aviso as any), elGet(), vuelta])
+    const resultados = await Promise.allSettled([processStripeConnectWebhookEvent(aviso as any), vuelta])
 
-    expect(resultados.map(r => r.status)).toEqual(['fulfilled', 'fulfilled', 'fulfilled'])
+    expect(resultados.map(r => r.status)).toEqual(['fulfilled', 'fulfilled'])
     const citas = await prisma.reservation.findMany({ where: { venueId }, take: 10 })
     expect(citas).toHaveLength(1)
     expect(citas[0]).toMatchObject({ id: fila.reservationId, status: 'CONFIRMED', depositStatus: 'PAID' })

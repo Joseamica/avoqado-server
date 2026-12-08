@@ -1,9 +1,8 @@
 /**
  * Integration (Postgres real) — hz:ea4f509b:D7: la página de la clienta con una cita por pagar (su liga, `cancelSecret`).
- *  - El GET contesta la ficha pendiente leída de la base y consulta Stripe a lo más una vez cada 3 s (CAS real).
- *  - Si Stripe ya cobró, el GET hace nacer la cita y contesta la reserva real.
- *  - Con la base lenta (la fila de la cita por pagar bloqueada por otra transacción), el GET contesta la ficha pendiente antes de 7 s
- *    y la creación sigue sola (A9).
+ *  - El GET sólo lee (H1): contesta la ficha pendiente de la base y nunca consulta Stripe ni crea la cita, aunque ya esté pagada; la
+ *    cita la hacen nacer el aviso y el barrido, y desde ese momento el GET contesta la reserva real.
+ *  - Con la fila de la cita por pagar bloqueada por otra transacción, el GET contesta enseguida (no la toca).
  *  - Cancelar a medio pago la deja CANCELADA y borra su apartado; soltar el apartado de una cita por pagar no lo borra.
  *  - A1: vencer con la condición «sin liga» no vence una que ya tiene liga.
  * Stripe va simulado; la base es real.
@@ -31,6 +30,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import * as publicController from '@/controllers/public/reservation.public.controller'
 import { vencerCitaPorPagar } from '@/services/reservation/citaPorPagar.service'
+import { ReservationCheckoutSweepJob } from '@/jobs/reservation-checkout-sweep.job'
 import { solicitudAJson } from '@/services/reservation/citaPorPagar.tipos'
 
 const clave = `d7-clienta-${process.pid}-${Date.now()}`
@@ -231,9 +231,10 @@ afterAll(async () => {
 })
 
 describe('D7 · la liga de la clienta con una cita por pagar, con Postgres real', () => {
-  it('GET → la ficha pendiente de la base; Stripe se consulta una sola vez en 3 s', async () => {
+  it('H1: GET → la ficha pendiente de la base; nunca consulta Stripe ni crea la cita, aunque ya esté pagada', async () => {
     const inicio = a(3, 11)
     const fila = await citaPorPagar(inicio)
+    provider.getPaymentStatus.mockResolvedValue(pagado())
 
     const primero = await llamar(publicController.getReservation, { params: { cancelSecret: fila.cancelSecret } })
     const segundo = await llamar(publicController.getReservation, { params: { cancelSecret: fila.cancelSecret } })
@@ -253,14 +254,22 @@ describe('D7 · la liga de la clienta con una cita por pagar, con Postgres real'
       })
       expect(cuerpo).not.toHaveProperty('reschedule')
     }
-    expect(provider.getPaymentStatus).toHaveBeenCalledTimes(1)
-    expect((await prisma.reservationCheckout.findUniqueOrThrow({ where: { id: fila.id } })).lastStripeCheckAt).not.toBeNull()
+    expect(provider.getPaymentStatus).not.toHaveBeenCalled()
+    expect(await prisma.reservationCheckout.findUniqueOrThrow({ where: { id: fila.id } })).toMatchObject({
+      status: 'ESPERANDO_PAGO',
+      lastStripeCheckAt: null,
+    })
+    expect(await prisma.reservation.count({ where: { id: fila.reservationId } })).toBe(0)
   })
 
-  it('GET con Stripe pagado → la cita nace y se contesta la reserva real CONFIRMED/PAID', async () => {
+  it('H1: la cita nace por el barrido → el GET de la misma liga contesta la reserva real CONFIRMED/PAID', async () => {
     const fila = await citaPorPagar(a(4, 11))
-    provider.getPaymentStatus.mockResolvedValue(pagado())
+    provider.getPaymentStatus.mockImplementation(async (_comercio: unknown, sesion: string) =>
+      sesion === fila.checkoutSessionId ? pagado() : { status: 'PENDING', pagado: false },
+    )
 
+    // El barrido sólo toma las que tienen ≥ 2 min: su reloj va 3 min adelante.
+    await new ReservationCheckoutSweepJob().barrer(new Date(Date.now() + 3 * 60_000))
     const { next, cuerpo } = await llamar(publicController.getReservation, { params: { cancelSecret: fila.cancelSecret } })
 
     expect(next).not.toHaveBeenCalled()
@@ -275,9 +284,8 @@ describe('D7 · la liga de la clienta con una cita por pagar, con Postgres real'
     expect(avisarCitaConfirmada).toHaveBeenCalledTimes(1)
   })
 
-  it('A9: la base va lenta (la fila de la cita por pagar bloqueada 8 s) → ficha pendiente antes de 7 s; la creación sigue sola', async () => {
+  it('H1: la fila de la cita por pagar bloqueada 8 s por otra transacción → el GET contesta enseguida (sólo lee)', async () => {
     const fila = await citaPorPagar(a(5, 11))
-    provider.getPaymentStatus.mockResolvedValue(pagado())
     let avisarBloqueada!: () => void
     const bloqueada = new Promise<void>(resolve => (avisarBloqueada = resolve))
     const otra = prisma.$transaction(
@@ -295,18 +303,10 @@ describe('D7 · la liga de la clienta con una cita por pagar, con Postgres real'
     const tardo = Date.now() - antes
 
     expect(next).not.toHaveBeenCalled()
-    expect(tardo).toBeLessThan(7_000)
+    expect(tardo).toBeLessThan(3_000)
     expect(cuerpo).toMatchObject({ status: 'PENDING', depositStatus: 'PENDING' })
     await otra
-    // Nadie la espera, pero termina: la cita nace con el pago que leyó.
-    let estado = ''
-    for (let i = 0; i < 60 && estado !== 'CREADA'; i++) {
-      estado = (await prisma.reservationCheckout.findUniqueOrThrow({ where: { id: fila.id } })).status
-      if (estado !== 'CREADA') await esperar(250)
-    }
-    expect(estado).toBe('CREADA')
-    expect(await prisma.reservation.count({ where: { id: fila.reservationId } })).toBe(1)
-  }, 40_000)
+  }, 30_000)
 
   it('cancelar a medio pago → CANCELADA, apartado borrado, ninguna reserva, la respuesta de hoy', async () => {
     const fila = await citaPorPagar(a(6, 11))
