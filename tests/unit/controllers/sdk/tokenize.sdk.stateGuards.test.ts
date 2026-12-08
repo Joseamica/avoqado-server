@@ -45,6 +45,7 @@ function session(over: Record<string, unknown> = {}) {
     metadata: { cardToken: 'tok_1' },
     ecommerceMerchant: {
       id: 'm-1',
+      venueId: 'v-1',
       sandboxMode: true,
       providerCredentials: { accessToken: 'at', expiresAt: FUTURE.toISOString() },
       provider: { code: 'BLUMON' },
@@ -99,6 +100,7 @@ beforeEach(() => {
   prismaMock.checkoutSession.update.mockReset().mockResolvedValue({} as any)
   prismaMock.checkoutSession.updateMany.mockReset().mockResolvedValue({ count: 1 } as any)
   prismaMock.ecommerceMerchant.update.mockReset().mockResolvedValue({} as any)
+  prismaMock.venue.findUnique.mockReset().mockResolvedValue({ id: 'v-1', name: 'Centro', salesEnabled: true } as any)
 })
 
 describe('chargeWithToken', () => {
@@ -215,6 +217,19 @@ describe('chargeWithToken', () => {
     expect(mockAuthorizePayment).not.toHaveBeenCalled()
     expect(prismaMock.checkoutSession.updateMany).not.toHaveBeenCalled()
     expect(res.status).toHaveBeenCalledWith(400)
+  })
+
+  it('hz:ddfcd1d0:D5: la sucursal apagó sus ventas con la sesión abierta → «Pagar» no habla con el banco (403, sin FAILED)', async () => {
+    prismaMock.checkoutSession.findUnique.mockResolvedValue(session())
+    prismaMock.venue.findUnique.mockResolvedValue({ id: 'v-1', name: 'Centro', salesEnabled: false } as any)
+
+    const res = await charge()
+
+    expect(mockAuthorizePayment).not.toHaveBeenCalled()
+    expect(prismaMock.checkoutSession.updateMany).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(403)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: false, code: 'VENUE_SALES_DISABLED' }))
+    expect(wroteFailed()).toBe(false)
   })
 
   it('🔴 una sesión vencida se marca EXPIRED y no se cobra', async () => {

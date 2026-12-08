@@ -18,7 +18,8 @@
 
 import { Request, Response } from 'express'
 import logger from '@/config/logger'
-import { BadRequestError, ConflictError, NotFoundError, PaymentOutcomeUnknownError } from '@/errors/AppError'
+import AppError, { BadRequestError, ConflictError, NotFoundError, PaymentOutcomeUnknownError } from '@/errors/AppError'
+import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import prisma from '@/utils/prismaClient'
 import { getBlumonEcommerceService } from '@/services/sdk/blumon-ecommerce.service'
 import { blumonAuthService } from '@/services/blumon/blumonAuth.service'
@@ -351,6 +352,15 @@ export async function chargeWithToken(req: Request, res: Response) {
         data: { status: CheckoutStatus.EXPIRED },
       })
       return respondForDeadOrInFlight(res, CheckoutStatus.EXPIRED, sessionId)
+    }
+
+    // hz:ddfcd1d0:D5: la sesión vive hasta 24 h; si la sucursal apagó sus ventas después de abrirla, «Pagar» ya no cobra.
+    // Directo, no `throw`: el catch lo pasaría por parseBlumonError (y antes del reclamo no hay nada que marcar).
+    try {
+      await assertVenueSalesEnabled(session.ecommerceMerchant.venueId)
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error
+      return res.status(error.statusCode).json({ success: false, error: error.message, code: error.code })
     }
 
     const metadata = session.metadata as any
