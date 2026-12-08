@@ -142,6 +142,16 @@ interface DepositConfig {
   requiredForPartySizeGte: number | null
 }
 
+/**
+ * Minutos que tiene la clienta para pagar el anticipo en línea: `paymentWindowHrs` (en MINUTOS, a pesar del nombre), entre 35 y
+ * 1,440. Piso de 35 min (hz:cf6cbc51:D1 r3 #4): la liga de Stripe vence a esta misma hora y Stripe la rechaza si vence a menos de
+ * 30 min de crearla; los 5 de más cubren el guardado y la petición. La ventana de 30 a 34 min del negocio queda en 35. Una regla para
+ * la cita con anticipo y la cita por pagar (hz:ea4f509b:D7).
+ */
+export function minutosParaPagarElAnticipo(deposits: { paymentWindowHrs?: number | null }): number {
+  return Math.min(Math.max(deposits.paymentWindowHrs ?? 30, 35), 1440)
+}
+
 export function calculateDepositAmount(
   config: DepositConfig,
   partySize: number,
@@ -652,11 +662,7 @@ export async function createReservation(
         if (deposit.required && deposit.amount) {
           depositAmount = deposit.amount
           depositStatus = 'PENDING'
-          const requestedWindowMin = settings.deposits.paymentWindowHrs ?? 30
-          // Piso de 35 min (hz:cf6cbc51:D1 r3 #4): la liga de Stripe vence a esta misma hora y Stripe la rechaza si vence a menos de
-          // 30 min de crearla; los 5 de más cubren el guardado y la petición. La ventana de 30 a 34 min del negocio queda en 35.
-          const effectiveWindowMin = Math.min(Math.max(requestedWindowMin, 35), 1440)
-          depositExpiresAt = new Date(Date.now() + effectiveWindowMin * 60_000)
+          depositExpiresAt = new Date(Date.now() + minutosParaPagarElAnticipo(settings.deposits) * 60_000)
         }
       }
       const initialStatus: ReservationStatus = nacePagada ? 'CONFIRMED' : depositAmount ? 'PENDING' : autoConfirm ? 'CONFIRMED' : 'PENDING'

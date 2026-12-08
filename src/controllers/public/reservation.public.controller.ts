@@ -39,6 +39,7 @@ import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { buildReservationBookingCapabilities } from '@/services/reservation/publicReservationCapabilities'
 import { buildReservationCheckoutReturnUrls } from '@/services/reservation/reservationReturnUrl'
 import { noEsDeUnaCitaPorPagar } from '@/services/reservation/apartadosDePago'
+import { abrirCitaPorPagar, ExtrasCambiaron } from '@/services/reservation/citaPorPagar.service'
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import {
   redeemCreditsForReservation,
@@ -316,7 +317,16 @@ async function calcularCobroDeLaCita(
     limitesCentavos: getStripeChargeBounds(),
     prepagoSoloDe: cita.prepagoSoloDe,
   })
-  return { cobro, merchant, encontrados: servicios }
+  return { cobro, merchant, encontrados: servicios, extras }
+}
+
+/** El 409 de «lo que pagas hoy cambió», con la cotización nueva para que la página vuelva a preguntar (r2 #6; hz:ea4f509b:D7 A12). */
+function importeCambiado(cobro: CobroDeLaCita): ConflictError {
+  return new ConflictError(
+    `Lo que pagas hoy cambió: ahora son $${cobro.hoy.toDecimalPlaces(2).toFixed(2)}. Revisa el resumen y vuelve a tocar «Reservar cita».`,
+    'APPOINTMENT_AMOUNT_CHANGED',
+    { cobro: cobroParaLaPagina(cobro) },
+  )
 }
 
 /**
@@ -1315,17 +1325,19 @@ export async function createReservation(req: Request, res: Response, next: NextF
     // hz:cf6cbc51:D1 (dirección A): el cobro de la cita sale de `cobroDeLaCita`, el mismo cálculo que la página pide antes de
     // confirmar. Con créditos no hay cobro (abajo).
     let cobroCita: Awaited<ReturnType<typeof calcularCobroDeLaCita>> | null = null
+    // hz:ea4f509b:D7 (A12): con lo mismo se vuelve a cotizar si los extras cambian de precio antes de abrir la liga.
+    const citaACobrar = {
+      ids: incomingProductIds.length > 0 ? incomingProductIds : [req.body.productId],
+      personas: Number(req.body.partySize ?? 1),
+      modifierSelections: req.body.modifierSelections,
+      // r3 #1: sin los importes que vio (página publicada, /book del DASHBOARD, app vieja) → la regla de antes.
+      // Compatibilidad r1 #1: la página de D1 sin cotización manda la marca `cobroPorServicio` y sigue la suma.
+      ...(typeof req.body.aPagarHoyEsperado !== 'number' && req.body.cobroPorServicio !== true
+        ? { prepagoSoloDe: req.body.productId }
+        : {}),
+    }
     if (req.body.productId && !req.body.classSessionId && !wantsCredits) {
-      cobroCita = await calcularCobroDeLaCita(venue.id, settings, {
-        ids: incomingProductIds.length > 0 ? incomingProductIds : [req.body.productId],
-        personas: Number(req.body.partySize ?? 1),
-        modifierSelections: req.body.modifierSelections,
-        // r3 #1: sin los importes que vio (página publicada, /book del DASHBOARD, app vieja) → la regla de antes.
-        // Compatibilidad r1 #1: la página de D1 sin cotización manda la marca `cobroPorServicio` y sigue la suma.
-        ...(typeof req.body.aPagarHoyEsperado !== 'number' && req.body.cobroPorServicio !== true
-          ? { prepagoSoloDe: req.body.productId }
-          : {}),
-      })
+      cobroCita = await calcularCobroDeLaCita(venue.id, settings, citaACobrar)
       const { cobro } = cobroCita
       // La clienta confirmó viendo otro «A pagar hoy» (la dueña cambió la regla o un precio con la página abierta, r2 #6): no se
       // guarda nada y la página vuelve a preguntar. Una página vieja no lo manda y sigue como antes.
@@ -1336,11 +1348,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
         (typeof req.body.aPagarEnLaCitaEsperado === 'number' &&
           !new Prisma.Decimal(req.body.aPagarEnLaCitaEsperado).equals(cobro.enLaCita.toDecimalPlaces(2)))
       ) {
-        throw new ConflictError(
-          `Lo que pagas hoy cambió: ahora son $${cobro.hoy.toDecimalPlaces(2).toFixed(2)}. Revisa el resumen y vuelve a tocar «Reservar cita».`,
-          'APPOINTMENT_AMOUNT_CHANGED',
-          { cobro: cobroParaLaPagina(cobro) },
-        )
+        throw importeCambiado(cobro)
       }
       // r5 #8: el saldo se guarda en una columna de hasta $99,999,999.99; más que eso se rechaza ANTES de apartar el horario.
       if (cobro.total.gt('99999999.99'))
@@ -1428,40 +1436,82 @@ export async function createReservation(req: Request, res: Response, next: NextF
           }
         : undefined
 
+    // Lo que se guardaría de la cita: el alta de hoy y la cita por pagar (hz:ea4f509b:D7) usan lo mismo.
+    const datosDeLaCita: reservationService.CreateReservationInput = {
+      startsAt: req.body.startsAt,
+      endsAt: req.body.endsAt,
+      duration: req.body.duration,
+      channel: 'WEB' as const,
+      customerId: req.body.customerId,
+      guestName: req.body.guestName,
+      guestPhone: req.body.guestPhone,
+      guestEmail: req.body.guestEmail,
+      partySize: req.body.partySize,
+      productId: normalizedProducts.leadProductId,
+      productIds: normalizedProducts.productIdsWasProvided ? incomingProductIds : undefined,
+      assignedStaffId: req.body.staffId,
+      specialRequests: req.body.specialRequests,
+      modifierSelections: req.body.modifierSelections,
+    }
     // hz:cf6cbc51:D2 r5: con el canje dentro del alta, un saldo que recepción está ajustando puede agotar los reintentos. Ese 409
     // genérico la página lo leía como «Este horario ya no está disponible» y soltaba el horario, que sigue libre: se dice lo que
     // pasó, con código propio, y la cita no se guardó (su apartado sigue vivo).
     let reservation: Awaited<ReturnType<typeof reservationService.createReservation>>
     try {
-      reservation = await reservationService.createReservation(
-        venue.id,
-        {
-          startsAt: req.body.startsAt,
-          endsAt: req.body.endsAt,
-          duration: req.body.duration,
-          channel: 'WEB' as const,
+      // hz:ea4f509b:D7: la cita con anticipo en línea sólo existe pagada. Aquí se abre su cita por pagar (apartado, fila y liga) y
+      // la `Reservation` la crea el pago. Sólo si TODOS sus servicios son citas (A11), sin créditos y con cobro en línea por Stripe.
+      if (
+        cobroCita?.cobro.forma === 'EN_LINEA' &&
+        stripeMerchant &&
+        !canjeDeLaCita &&
+        cobroCita.encontrados.every(servicio => servicio.type === 'APPOINTMENTS_SERVICE')
+      ) {
+        const abierta = await abrirCitaPorPagar({
+          venue: { id: venue.id, slug: venue.slug, website: venue.website },
+          data: datosDeLaCita,
+          contexto: {
+            paymentPolicyOverride,
+            cobroAceptado: cobroAceptadoDe(cobroCita.cobro) as unknown as Prisma.InputJsonValue,
+            ...(req.body.windowSemantics === 'base' ? { windowSemantics: 'base' as const } : {}),
+          },
+          holdId: normalAppointmentHold?.id ?? null,
           customerId: req.body.customerId,
-          guestName: req.body.guestName,
-          guestPhone: req.body.guestPhone,
-          guestEmail: req.body.guestEmail,
-          partySize: req.body.partySize,
-          productId: normalizedProducts.leadProductId,
-          productIds: normalizedProducts.productIdsWasProvided ? incomingProductIds : undefined,
-          assignedStaffId: req.body.staffId,
-          specialRequests: req.body.specialRequests,
-          modifierSelections: req.body.modifierSelections,
-        },
-        {
-          writeOrigin: 'PUBLIC',
-          paymentPolicyOverride,
-          // hz:cf6cbc51:D1 («Guardar lo aceptado»): lo que la clienta vio y aceptó, en la misma escritura de la cita.
-          ...(cobroCita ? { cobroAceptado: cobroAceptadoDe(cobroCita.cobro) as unknown as Prisma.InputJsonValue } : {}),
-          ...(req.body.windowSemantics === 'base' ? { windowSemantics: req.body.windowSemantics } : {}),
-          ...(normalAppointmentHold ? { appointmentHoldId: normalAppointmentHold.id } : {}),
-          ...(canjeDeLaCita ? { enLaMismaTransaccion: canjeDeLaCita } : {}),
-        },
-      )
+          fingerprint: null,
+          merchant: stripeMerchant,
+          depositAmount: cobroCita.cobro.hoy,
+          extrasCotizados: cobroCita.extras,
+          requestedSuccessUrl: req.body.successUrl,
+          requestedCancelUrl: req.body.cancelUrl,
+          customerEmail: req.body.guestEmail,
+          description: `Reserva ${venue.name}`,
+        })
+        // La MISMA forma de hoy (el WIDGET publicado no nota nada). Sin correo ni WhatsApp: el aviso lo manda el pago.
+        return res.status(201).json({
+          confirmationCode: abierta.checkout.confirmationCode,
+          cancelSecret: abierta.checkout.cancelSecret,
+          startsAt: datosDeLaCita.startsAt,
+          endsAt: new Date(abierta.bloque.finalEndsAt),
+          status: 'PENDING',
+          depositRequired: true,
+          depositAmount: cobroCita.cobro.hoy,
+          creditRedeemed: false,
+          creditsUsed: 0,
+          checkoutUrl: abierta.checkoutUrl,
+          owesAtVenue: false,
+          cobro: cobroParaLaPagina(cobroCita.cobro),
+        })
+      }
+      reservation = await reservationService.createReservation(venue.id, datosDeLaCita, {
+        writeOrigin: 'PUBLIC',
+        paymentPolicyOverride,
+        // hz:cf6cbc51:D1 («Guardar lo aceptado»): lo que la clienta vio y aceptó, en la misma escritura de la cita.
+        ...(cobroCita ? { cobroAceptado: cobroAceptadoDe(cobroCita.cobro) as unknown as Prisma.InputJsonValue } : {}),
+        ...(req.body.windowSemantics === 'base' ? { windowSemantics: req.body.windowSemantics } : {}),
+        ...(normalAppointmentHold ? { appointmentHoldId: normalAppointmentHold.id } : {}),
+        ...(canjeDeLaCita ? { enLaMismaTransaccion: canjeDeLaCita } : {}),
+      })
     } catch (error) {
+      if (error instanceof ExtrasCambiaron) throw importeCambiado((await calcularCobroDeLaCita(venue.id, settings, citaACobrar)).cobro)
       if (esConflictoPersistente(error)) {
         // 503 y no 409 (Codex D2 r6 #1): la página vieja lee todo 409 de cita como «horario ocupado» y suelta el apartado; un 503
         // lo enseña como error y deja el formulario. La página nueva lo reconoce por el código.

@@ -98,7 +98,8 @@ export interface MintRescheduleAppointmentHoldInput {
 
 const MENSAJE_APARTADO_INVALIDO = 'Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.'
 
-function invalidHold(): ConflictError {
+/** El 409 de hoy de un apartado que ya no sirve; hz:ea4f509b:D7 lo usa también la apertura de la cita por pagar. */
+export function invalidHold(): ConflictError {
   return new ConflictError(MENSAJE_APARTADO_INVALIDO)
 }
 
