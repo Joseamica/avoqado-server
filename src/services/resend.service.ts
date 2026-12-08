@@ -42,6 +42,7 @@
 import { Resend } from 'resend'
 import logger from '../config/logger'
 import { isDeliverableRecipient } from '../utils/undeliverableEmail'
+import { fechaDeLaOrden } from '../utils/datetime'
 import { omitirPorDemo } from './demo/candadoDemo'
 
 // Initialize Resend only if API key is available (skip in tests/dev without email)
@@ -255,7 +256,7 @@ export async function sendKycDocumentUploadedNotification(data: KycDocumentUploa
         Servicios Tecnologicos Avo S.A. de C.V.
       </p>
       <p style="margin: 0; font-size: 12px; color: #999;">
-        <a href="https://avoqado.io/privacidad" style="color: #666; text-decoration: underline;">Aviso de privacidad</a>
+        <a href="https://avoqado.io/privacy" style="color: #666; text-decoration: underline;">Aviso de privacidad</a>
       </p>
     </div>
 
@@ -1569,10 +1570,15 @@ Email automático de Avoqado Platform
   }
 }
 
+/** Una tasa guardada como fracción (0.16, 0.035) en porcentaje, sin decimales de más: «16», «3.5». La usan el correo y el PDF. */
+export const tasaEnPorcentaje = (tasa: number) => String(Number((tasa * 100).toFixed(2)))
+
 interface PurchaseOrderEmailData {
   orderNumber: string
   orderDate: string
   expectedDeliveryDate?: string | null
+  /** Zona del negocio: las fechas salen con SU día (hz:7b93121d:D3). Sin ella, la de México. */
+  venueTimezone?: string | null
   venueName: string
   venueAddress: string
   venueCity: string
@@ -1611,18 +1617,10 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
   }
 
   try {
-    const orderDateFormatted = new Date(data.orderDate).toLocaleDateString('es-MX', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    })
-
+    const largo: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'long', day: 'numeric' }
+    const orderDateFormatted = fechaDeLaOrden(data.orderDate, data.venueTimezone, largo)
     const expectedDeliveryFormatted = data.expectedDeliveryDate
-      ? new Date(data.expectedDeliveryDate).toLocaleDateString('es-MX', {
-          year: 'numeric',
-          month: 'long',
-          day: 'numeric',
-        })
+      ? fechaDeLaOrden(data.expectedDeliveryDate, data.venueTimezone, largo)
       : null
 
     // Todo lo que se pinta aquí lo escribió alguien (proveedor, negocio, presentación, notas): en el HTML va escapado.
@@ -1669,7 +1667,7 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
       .map(item => `${item.quantity} ${item.unit} - ${item.name} @ $${item.unitPrice} = $${item.total}`)
       .join('\n')
 
-    const taxPercent = (data.taxRate * 100).toFixed(0)
+    const taxPercent = tasaEnPorcentaje(data.taxRate)
     const th = (texto: string, align: 'left' | 'right') =>
       `<th style="padding: 10px 16px; text-align: ${align}; font-size: 12px; font-weight: 600; color: #666; text-transform: uppercase; border-bottom: 2px solid #e5e7eb;">${texto}</th>`
     const totalRow = (etiqueta: string, valor: string, fuerte = false) => `
