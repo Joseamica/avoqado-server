@@ -16,6 +16,16 @@ export const TARJETA_DE_SELLOS_MIN_APP_VERSION: Record<'POS_ANDROID' | 'POS_IOS'
   POS_DESKTOP: '2.25.70', // WINDOWS es la misma app (avoqado-android/desktop) con su propio tipo
 }
 
+/**
+ * Tarjeta de sellos, fase 2 (hz:ca384958:D3): la versión desde la que una caja ve y canjea el premio combo. `null` en las tres hasta el
+ * encendido (S8, cuando se publique la versión): mientras sea `null`, el SERVIDOR rechaza guardar cualquier combo. iOS va después.
+ */
+export const COMBO_MIN_APP_VERSION: Record<'POS_ANDROID' | 'POS_IOS' | 'POS_DESKTOP', string | null> = {
+  POS_ANDROID: null,
+  POS_IOS: null,
+  POS_DESKTOP: null,
+}
+
 const CAJAS = Object.keys(TARJETA_DE_SELLOS_MIN_APP_VERSION) as TerminalType[]
 /** Una caja que no se ve hace 30 días ya no cobra: listarla asusta sin informar (mismo criterio que el IVA por producto). */
 const DIAS_VISTA = 30
@@ -32,6 +42,48 @@ export interface CajaQueNoAplica {
 /** ¿Esta caja ya aplica las reglas nuevas? Sin versión, sin mínima o sin prefijo numérico: no (no se adivina). */
 export function cajaAplicaLaTarjetaDeSellos(type: string, version: string | null | undefined): boolean {
   return versionAlMenos(version, (TARJETA_DE_SELLOS_MIN_APP_VERSION as Record<string, string | null>)[type] ?? null)
+}
+
+/** ¿Esta caja ya aplica el combo? Sin versión o sin mínima (iOS): no. */
+export function cajaAplicaElCombo(type: string, version: string | null | undefined): boolean {
+  return versionAlMenos(version, (COMBO_MIN_APP_VERSION as Record<string, string | null>)[type] ?? null)
+}
+
+/** Las cajas activas del negocio: de este negocio, no retiradas y vistas en 30 días (el mismo filtro de la fase 1). */
+const cajasActivas = (venueId: string, ahora: Date) => ({
+  venueId,
+  type: { in: CAJAS },
+  status: { not: 'RETIRED' as const },
+  lastHeartbeat: { gte: new Date(ahora.getTime() - DIAS_VISTA * DIA_MS) },
+})
+
+/**
+ * Las cajas activas que todavía no aplican el combo. Mira TODAS con un `groupBy` por tipo y versión (se acota solo: ~35 versiones vivas)
+ * y sólo después lista con nombre las incompatibles, por los pares que marcó el `groupBy`: así una caja vieja nunca se queda fuera de
+ * la lista por el tope de 200. `total` es cuántas son (la lista puede traer menos).
+ */
+export async function cajasQueNoAplicanElCombo(venueId: string, ahora = new Date()): Promise<{ cajas: CajaQueNoAplica[]; total: number }> {
+  const where = cajasActivas(venueId, ahora)
+  const grupos = await prisma.terminal.groupBy({ by: ['type', 'version'], where, _count: { _all: true } })
+  const viejos = grupos.filter(g => !cajaAplicaElCombo(g.type, g.version))
+  const total = viejos.reduce((suma, g) => suma + g._count._all, 0)
+  if (viejos.length === 0) return { cajas: [], total: 0 }
+  const cajas = await prisma.terminal.findMany({
+    where: { ...where, OR: viejos.map(g => ({ type: g.type, version: g.version })) },
+    select: { name: true, type: true, version: true },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    take: TOPE,
+  })
+  return {
+    cajas: cajas.map(c => ({ name: c.name, platform: plataformaDeLaCaja(c.type, c.version), appVersion: c.version })),
+    total,
+  }
+}
+
+/** ¿Hay al menos una caja activa que no aplica el combo? (`groupBy` sobre todas, sin tope de lista). */
+export async function hayCajaQueNoAplicaElCombo(venueId: string, ahora = new Date()): Promise<boolean> {
+  const grupos = await prisma.terminal.groupBy({ by: ['type', 'version'], where: cajasActivas(venueId, ahora), _count: { _all: true } })
+  return grupos.some(g => !cajaAplicaElCombo(g.type, g.version))
 }
 
 export async function cajasQueNoAplicanLaTarjeta(venueId: string, ahora = new Date()): Promise<CajaQueNoAplica[]> {

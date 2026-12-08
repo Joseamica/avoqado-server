@@ -17,7 +17,7 @@ import { ventaTieneReembolso } from '../shared/ligaDeClienteEnVenta'
 import { decidirPromoDeLaVentaEnTx, lineasDeLaVenta, registrarUsoEnTx } from '../loyalty/promotions/promoDeLaVenta'
 import { lineaCoincide, sellosConPromo } from '../loyalty/promotions/evaluarPromo'
 import { productosDeCategorias } from '../loyalty/promotions/loyaltyPromotion.service'
-import type { ParteDelPremio } from './partesDelPremio'
+import { leerPartesDeConfig, type ParteDeConfig, type ParteDelPremio } from './partesDelPremio'
 
 /**
  * Cuarta ola (15-oct-2026): el MISMO presupuesto que la escritura de los puntos (`PRESUPUESTO_DE_LA_LEALTAD_DE_LA_VENTA` en
@@ -165,6 +165,8 @@ export type StampConfigView = Pick<
   | 'stampEarnCategoryIds'
   | 'stampEarnCategoryProductIds'
   | 'stampRewardCategoryId'
+  // Fase 2 (hz:ca384958:D3): el combo de 2 a 5 partes (excluyente con producto y categoría).
+  | 'stampRewardParts'
 >
 
 export interface GrantStampOptions {
@@ -339,6 +341,8 @@ export async function partesDeLaConfigEnTx(
   if (config.stampRewardType !== 'FREE_PRODUCT') return null
   // `leerPartes` exige un nombre: sin él, el premio entero sería ilegible.
   const nombreDeRespaldo = config.stampRewardLabel?.trim() || 'el producto del premio'
+  const combo = leerPartesDeConfig(config.stampRewardParts)
+  if (combo) return partesDelCombo(tx, venueId, combo, nombreDeRespaldo)
   const productId = config.stampRewardProductId
   if (productId) {
     const producto = await tx.product.findFirst({ where: { id: productId, venueId }, select: { name: true } })
@@ -355,6 +359,49 @@ export async function partesDeLaConfigEnTx(
       productIds: await productosDeCategorias(tx, venueId, [categoryId]),
     },
   ]
+}
+
+/**
+ * Fase 2 (hz:ca384958:D3): una `ParteDelPremio` por parte del combo, en orden. Los nombres de los productos, en UNA lectura; el nombre
+ * y la foto de cada categoría DISTINTA, una sola vez (un «2 de Cafés» congela dos partes iguales con la misma foto). Sin la fila de un
+ * producto o categoría (los productos sólo se archivan) se congela con la etiqueta del programa, como la fase 1.
+ */
+async function partesDelCombo(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  combo: ParteDeConfig[],
+  nombreDeRespaldo: string,
+): Promise<ParteDelPremio[]> {
+  const idsDeProductos = [...new Set(combo.flatMap(p => (p.tipo === 'PRODUCTO' ? [p.productId] : [])))]
+  const idsDeCategorias = [...new Set(combo.flatMap(p => (p.tipo === 'CATEGORIA' ? [p.categoryId] : [])))]
+  const productos = idsDeProductos.length
+    ? await tx.product.findMany({
+        where: { venueId, id: { in: idsDeProductos } },
+        select: { id: true, name: true },
+        take: idsDeProductos.length,
+      })
+    : []
+  const categorias = idsDeCategorias.length
+    ? await tx.menuCategory.findMany({
+        where: { venueId, id: { in: idsDeCategorias } },
+        select: { id: true, name: true },
+        take: idsDeCategorias.length,
+      })
+    : []
+  const fotos = new Map<string, string[]>()
+  for (const id of idsDeCategorias) fotos.set(id, await productosDeCategorias(tx, venueId, [id]))
+  const nombreDeProducto = new Map(productos.map(p => [p.id, p.name]))
+  const nombreDeCategoria = new Map(categorias.map(c => [c.id, c.name]))
+  return combo.map(p =>
+    p.tipo === 'PRODUCTO'
+      ? { tipo: 'PRODUCTO', productId: p.productId, nombre: nombreDeProducto.get(p.productId) || nombreDeRespaldo }
+      : {
+          tipo: 'CATEGORIA',
+          categoryId: p.categoryId,
+          nombre: nombreDeCategoria.get(p.categoryId) || nombreDeRespaldo,
+          productIds: [...(fotos.get(p.categoryId) ?? [])],
+        },
+  )
 }
 
 /**

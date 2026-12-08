@@ -18,6 +18,7 @@ import {
 } from '@/services/dashboard/loyalty.dashboard.service'
 import { getCardDesign, saveCardDesign } from '@/services/wallet/cardDesign.service'
 import { adjustStamps, contarVersionDeCartilla, getStampCardStatus } from '@/services/wallet/stampLedger.service'
+import { leerPartesDeConfig, type ParteDeConfig } from '@/services/wallet/partesDelPremio'
 import { redeemStampReward, vistaPreviaDelCanje } from '@/services/wallet/redeemStampReward.service'
 import { OFERTA_DE_CANJE_CAMBIO, previaDelCanjeEnCuenta, redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { planGateMessage } from '../planGate'
@@ -639,6 +640,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
             stampRewardValue: true,
             stampRewardProductId: true,
             stampRewardCategoryId: true,
+            stampRewardParts: true,
             stampRewardLabel: true,
             stampEarnProductIds: true,
             stampEarnCategoryIds: true,
@@ -647,8 +649,14 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
 
         // Las MISMAS reglas que al guardar (producto o categoría, no los dos; «Elige qué se regala»; ids de este negocio; tope de 200):
         // así la vista previa no ofrece confirmar algo que el guardado va a rechazar. Lee la configuración de arriba, nunca la crea.
+        let comboDespues: ParteDeConfig[] | null | undefined
         try {
-          await validarProgramaDeSellos(venueId, data, async () => (cur as unknown as ConfigDeSellosActual | null) ?? SELLOS_DE_FABRICA)
+          const revisado = await validarProgramaDeSellos(
+            venueId,
+            data,
+            async () => (cur as unknown as ConfigDeSellosActual | null) ?? SELLOS_DE_FABRICA,
+          )
+          comboDespues = revisado?.stampRewardParts
         } catch (err) {
           if (err instanceof BadRequestError) return text({ ok: false, error: rechazoParaElMcp(err) })
           throw err
@@ -675,15 +683,28 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         // Lo que el dueño lee de un producto o una categoría es su NOMBRE, el de hoy y el nuevo (nunca el id suelto).
         const idsAntes = (k: string) =>
           Array.isArray(cur?.[k]) ? (cur![k] as string[]) : typeof cur?.[k] === 'string' ? [cur![k] as string] : []
+        // Fase 2: el combo guardado (si lo hay) y su suerte tras esta edición, que el MCP certificado no conoce: cambiar el premio a un
+        // producto o una categoría lo quita, y la vista previa lo dice.
+        const comboAntes = leerPartesDeConfig(cur?.stampRewardParts)
+        const idsDelCombo = (tipo: ParteDeConfig['tipo']) =>
+          (comboAntes ?? []).flatMap(p =>
+            p.tipo === 'PRODUCTO' && tipo === 'PRODUCTO'
+              ? [p.productId]
+              : p.tipo === 'CATEGORIA' && tipo === 'CATEGORIA'
+                ? [p.categoryId]
+                : [],
+          )
         const nombres = await nombresDe(
           venueId,
           [
+            ...idsDelCombo('PRODUCTO'),
             ...idsAntes('stampRewardProductId'),
             ...idsAntes('stampEarnProductIds'),
             ...(stampRewardProductId ? [stampRewardProductId] : []),
             ...(stampEarnProductIds ?? []),
           ],
           [
+            ...idsDelCombo('CATEGORIA'),
             ...idsAntes('stampRewardCategoryId'),
             ...idsAntes('stampEarnCategoryIds'),
             ...(stampRewardCategoryId ? [stampRewardCategoryId] : []),
@@ -703,6 +724,15 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           from: cur ? comoSeLee(k, cur[k]) : null,
           to: comoSeLee(k, to),
         }))
+        if (comboDespues !== undefined && comboAntes) {
+          changes.push({
+            label: 'Combo del premio',
+            from: comboAntes
+              .map(p => (p.tipo === 'PRODUCTO' ? nombres.producto(p.productId) : nombres.categoria(p.categoryId)))
+              .join(' + '),
+            to: comboDespues ? 'combo nuevo' : 'ninguno',
+          })
+        }
         // D27 (Codex r7 #2): si al aplicar queda el programa activo con días de expiración, se dice en la vista previa aunque los días no
         // cambien: prender el programa también prende que los puntos venzan.
         const activoAlFinal = active ?? (cur?.active as boolean | undefined) ?? false

@@ -4,7 +4,9 @@
  */
 import {
   elegirPiezas,
+  esCombo,
   leerPartes,
+  leerPartesDeConfig,
   textoDeFaltantes,
   type ParteDelPremio,
   type RenglonParaPartes,
@@ -181,5 +183,43 @@ describe('textoDeFaltantes', () => {
     const partes: ParteDelPremio[] = [cafe, cafes]
     expect(textoDeFaltantes(partes, [0, 1])).toBe('Agrega Café y Cafés para usar el premio')
     expect(textoDeFaltantes(partes, [])).toBe('')
+  })
+})
+
+describe('combo (hz:ca384958:D3): partes de configuración', () => {
+  const prod = { tipo: 'PRODUCTO', productId: 'p1' }
+  const cat = { tipo: 'CATEGORIA', categoryId: 'c1' }
+
+  it('leerPartesDeConfig acepta 2 a 5 partes y rechaza 1, 6, un tipo desconocido o un id vacío', () => {
+    expect(leerPartesDeConfig([prod, cat])).toEqual([prod, cat])
+    expect(leerPartesDeConfig([prod, prod, prod, prod, prod])).toHaveLength(5)
+    expect(leerPartesDeConfig([prod])).toBeNull()
+    expect(leerPartesDeConfig([prod, prod, prod, prod, prod, prod])).toBeNull()
+    expect(leerPartesDeConfig([prod, { tipo: 'OTRO', productId: 'p2' }])).toBeNull()
+    expect(leerPartesDeConfig([prod, { tipo: 'PRODUCTO', productId: '' }])).toBeNull()
+    expect(leerPartesDeConfig([prod, { tipo: 'CATEGORIA' }])).toBeNull()
+    expect(leerPartesDeConfig(null)).toBeNull()
+    expect(leerPartesDeConfig('x')).toBeNull()
+  })
+
+  it('leerPartesDeConfig copia sólo los campos conocidos', () => {
+    expect(
+      leerPartesDeConfig([
+        { ...prod, extra: 1 },
+        { ...cat, nombre: 'x' },
+      ]),
+    ).toEqual([prod, cat])
+  })
+
+  it('leerPartes rechaza un premio de 6 partes', () => {
+    const parte = { tipo: 'PRODUCTO', productId: 'p', nombre: 'N' }
+    expect(leerPartes([parte, parte, parte, parte, parte])).toHaveLength(5)
+    expect(leerPartes([parte, parte, parte, parte, parte, parte])).toBeNull()
+  })
+
+  it('esCombo: una parte no; dos sí', () => {
+    expect(esCombo(null)).toBe(false)
+    expect(esCombo([cafe])).toBe(false)
+    expect(esCombo([cafe, cafes])).toBe(true)
   })
 })

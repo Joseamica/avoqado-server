@@ -12,6 +12,12 @@ export type ParteDelPremio =
   /** `productIds` es la foto de la categoría al nacer el premio: un producto que se movió de categoría después sigue contando. */
   | { tipo: 'CATEGORIA'; categoryId: string; nombre: string; productIds: string[] }
 
+/** Tarjeta de sellos, fase 2 (hz:ca384958:D3): un premio lleva hasta 5 partes (el combo; 2 como mínimo). */
+export const MAX_PARTES_DEL_PREMIO = 5
+
+/** La parte tal como la guarda la configuración (`LoyaltyConfig.stampRewardParts`): sin nombre ni foto, que los pone el premio al nacer. */
+export type ParteDeConfig = { tipo: 'PRODUCTO'; productId: string } | { tipo: 'CATEGORIA'; categoryId: string }
+
 /** Un renglón de la cuenta, en centavos enteros. */
 export interface RenglonParaPartes {
   id: string
@@ -48,7 +54,7 @@ const esTexto = (v: unknown): v is string => typeof v === 'string' && v.length >
  * una parte descartada en silencio cubriría algo distinto de lo que se le prometió a la clienta. Copia sólo los campos conocidos.
  */
 export function leerPartes(valor: unknown): ParteDelPremio[] | null {
-  if (!Array.isArray(valor) || valor.length === 0) return null
+  if (!Array.isArray(valor) || valor.length === 0 || valor.length > MAX_PARTES_DEL_PREMIO) return null
   const partes: ParteDelPremio[] = []
   for (const crudo of valor) {
     if (crudo === null || typeof crudo !== 'object') return null
@@ -63,6 +69,28 @@ export function leerPartes(valor: unknown): ParteDelPremio[] | null {
     }
   }
   return partes
+}
+
+/**
+ * Lee `LoyaltyConfig.stampRewardParts`: el combo de 2 a 5 partes. Todo o nada, como `leerPartes`: `null` si no es un arreglo de esa
+ * medida o si cualquier parte no tiene su forma (tipo conocido e id no vacío). Copia sólo los campos conocidos. Nunca lanza.
+ */
+export function leerPartesDeConfig(valor: unknown): ParteDeConfig[] | null {
+  if (!Array.isArray(valor) || valor.length < 2 || valor.length > MAX_PARTES_DEL_PREMIO) return null
+  const partes: ParteDeConfig[] = []
+  for (const crudo of valor) {
+    if (crudo === null || typeof crudo !== 'object') return null
+    const p = crudo as Record<string, unknown>
+    if (p.tipo === 'PRODUCTO' && esTexto(p.productId)) partes.push({ tipo: 'PRODUCTO', productId: p.productId })
+    else if (p.tipo === 'CATEGORIA' && esTexto(p.categoryId)) partes.push({ tipo: 'CATEGORIA', categoryId: p.categoryId })
+    else return null
+  }
+  return partes
+}
+
+/** ¿El premio es un combo? Más de una parte. Una sola parte se comporta exactamente como en la fase 1. */
+export function esCombo(partes: ParteDelPremio[] | null): boolean {
+  return (partes?.length ?? 0) > 1
 }
 
 /**
