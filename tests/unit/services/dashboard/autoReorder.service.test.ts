@@ -5,6 +5,7 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
   default: {
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
+    $executeRaw: jest.fn(),
     venue: { findUnique: jest.fn() },
   },
 }))

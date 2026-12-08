@@ -11,7 +11,7 @@ import { venueStartOfDay } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
 import { ConcurrencyLimiter } from '../../utils/concurrencyLimiter'
 import { retry } from '../../utils/retry'
-import { isSerializationFailure } from '../../utils/serializableRetry'
+import { isModelLockTimeoutError, isRetryableDbError, isSerializationFailure } from '../../utils/serializableRetry'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 /**
@@ -664,6 +664,8 @@ export async function correrReordenDeLaSucursal(
                 ELSE false END AS libre
           `
               if (!libre) return { ocupado: true as const }
+              // A foreign-key lock while saving a draft must not hold up other purchases in the venue.
+              await foto.$executeRaw`SET LOCAL lock_timeout = '2s'`
               const venue = await foto.venue.findUnique({ where: { id: venueId }, select: { autoReorderConfig: true, timezone: true } })
               const vigente = parseAutoReorderConfig(venue?.autoReorderConfig ?? null)
               if (!vigente.enabled) return { apagado: true as const }
@@ -752,7 +754,13 @@ export async function correrReordenDeLaSucursal(
     )
 
   const corrida = await retryWhileReorderBusy(async () => {
-    const prepared = await prepare()
+    const prepared = await prepare().catch(error => {
+      // Only lock timeouts enter the busy loop here. Serialization and folio collisions have their own retries.
+      if (isModelLockTimeoutError(error) || (isRetryableDbError(error) && !isSerializationFailure(error))) {
+        return { ocupado: true as const }
+      }
+      throw error
+    })
     if ('ocupado' in prepared) {
       throw new ConflictError('Hay una corrida o un guardado en curso. Intenta de nuevo.', 'AUTO_REORDER_BUSY')
     }

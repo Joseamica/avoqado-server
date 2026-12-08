@@ -131,7 +131,7 @@ export async function getPurchaseOrderWithReview(venueId: string, id: string) {
 const RETRY_MS = 5 * 60_000
 // Resend keeps its idempotency key for 24 hours. Keep a margin before creating another request.
 const SEND_WINDOW_MS = 23 * 60 * 60_000
-// These failures certify that the first request could not create an email.
+// Non-transient failures with these codes certify that the first request could not create an email.
 const DEFINITIVE_EMAIL_ERRORS = new Set([
   'UNDELIVERABLE_RECIPIENT',
   'EMAIL_SERVICE_UNAVAILABLE',
@@ -442,7 +442,7 @@ export async function deliverAutoReorder(venueId: string, id: string) {
       await recordDispatchOutcome(id, dispatch.confirmedAt, { emailId: result.resendId })
       return
     }
-    if (firstAttempt && result.errorCode && DEFINITIVE_EMAIL_ERRORS.has(result.errorCode)) {
+    if (firstAttempt && !result.transient && result.errorCode && DEFINITIVE_EMAIL_ERRORS.has(result.errorCode)) {
       await recordDispatchOutcome(id, dispatch.confirmedAt, { code: result.errorCode }, claimUntil)
       return
     }
