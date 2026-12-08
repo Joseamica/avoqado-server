@@ -13,8 +13,10 @@ describe('appliesDeviceMenus (qué app ya aplica el menú del aparato)', () => {
     expect(appliesDeviceMenus('POS_ANDROID', 'v2.25.24')).toBe(false) // sin prefijo numérico no se adivina
   })
 
-  it('versionesPublicadas: ANDROID y WINDOWS desde la 2.25.26; iOS todavía no', () => {
-    expect(DEVICE_MENUS_MIN_APP_VERSION).toEqual({ POS_ANDROID: '2.25.26', POS_IOS: null, POS_DESKTOP: '2.25.26' })
+  it('versionesPublicadas: ANDROID y WINDOWS desde la 2.25.26; iOS desde la 1.15.12 (build 42, App Store 3-nov)', () => {
+    expect(DEVICE_MENUS_MIN_APP_VERSION).toEqual({ POS_ANDROID: '2.25.26', POS_IOS: '1.15.12', POS_DESKTOP: '2.25.26' })
+    expect(appliesDeviceMenus('POS_IOS', '1.15.12')).toBe(true)
+    expect(appliesDeviceMenus('POS_IOS', '1.15.11')).toBe(false)
     expect(appliesDeviceMenus('POS_ANDROID', '2.25.26')).toBe(true)
     expect(appliesDeviceMenus('POS_ANDROID', '2.25.25')).toBe(false)
     expect(appliesDeviceMenus('POS_DESKTOP', '2.25.26-escritorio')).toBe(true)
