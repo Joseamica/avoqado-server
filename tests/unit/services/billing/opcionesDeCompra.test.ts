@@ -11,13 +11,14 @@ import {
 import { MARGEN_CHECKOUT_MS, MARGEN_OFERTA_MS, type FilaDePrueba } from '@/services/billing/cobroDiferido'
 import { VIGENCIA_DE_LA_COTIZACION_MS, verificarCotizacion } from '@/services/billing/comprobanteDeCotizacion'
 import type { OfertaVigente } from '@/services/billing/planOffer'
-import { comprobanteDePrueba, definicionDePrueba, idsDeLaVersion } from '@tests/__helpers__/planOfferFixtures'
+import type { CualquierDefinicion } from '@/services/billing/planOfferV2'
+import { comprobanteDePrueba, definicionDePrueba, definicionV2DePrueba, idsDeLaVersion } from '@tests/__helpers__/planOfferFixtures'
 
 const ahora = new Date('2026-12-01T12:00:00Z')
 const ahoraMs = ahora.getTime()
 const H = 3_600_000
 
-const oferta = (number: number, definition: ReturnType<typeof definicionDePrueba>): OfertaVigente => ({
+const oferta = (number: number, definition: CualquierDefinicion): OfertaVigente => ({
   number,
   versionId: `cv${number}`,
   definition,
@@ -100,6 +101,23 @@ describe('opcionDelAlta', () => {
       expect.objectContaining({ statusCode: 503, code: 'PLAN_NOT_CONFIGURED' }),
     )
   })
+
+  it('Planes libres: con una v2 publicada lee su Pro por aV2; Pro OCULTO o RETIRADO no se vende en el alta', () => {
+    const d = definicionV2DePrueba()
+    expect(opcionDelAlta(oferta(4, d), 'PRO', 'annual', ahora)).toEqual({
+      priceId: 'price_v2_pro_a',
+      precioCents: 1158840,
+      netCents: 999000,
+      firstChargeCents: 0,
+      trialEndsAt: new Date('2026-12-31T12:00:00Z'),
+      precioDe: 4,
+    })
+    for (const estado of ['OCULTO', 'RETIRADO'] as const) {
+      const fuera = definicionV2DePrueba()
+      fuera.planes[2].estado = estado
+      expect(opcionDelAlta(oferta(4, fuera), 'PRO', 'annual', ahora)).toBeNull()
+    }
+  })
 })
 
 describe('esPruebaRegaladaVigente', () => {
@@ -132,6 +150,21 @@ describe('el código del plan en la fila (PLAN_PRO / PLAN_PREMIUM)', () => {
 
 describe('opcionDeTuPlan', () => {
   const base = { vigente: v3(69900), enPruebaDeStripe: null, tier: 'PRO', interval: 'monthly', ahoraMs, margenMs: 72 * H } as const
+
+  it('Planes libres: con una v2, Pro OCULTO sólo se compra con una prueba de Pro; en venta, al precio de la v2', () => {
+    const oculto = definicionV2DePrueba()
+    oculto.planes[2].estado = 'OCULTO'
+    expect(opcionDeTuPlan({ ...base, vigente: oferta(4, oculto), fila: null })).toBeNull()
+    expect(opcionDeTuPlan({ ...base, vigente: oferta(4, oculto), fila: filaRegalada('PLAN_PRO', 10 * H) })).toMatchObject({
+      priceId: 'price_v2_pro_m',
+      firstChargeCents: 115884,
+    })
+    expect(opcionDeTuPlan({ ...base, vigente: oferta(4, definicionV2DePrueba()), fila: null })).toMatchObject({
+      priceId: 'price_v2_pro_m',
+      precioCents: 115884,
+      precioDe: 4,
+    })
+  })
 
   it('opcionDeTuPlan: prueba regalada de Pro a 73 h del fin con margen 72 h → trialEndsAt = fin y firstChargeCents 0; a 71 h → cobra hoy el precio de la vigente', () => {
     const fila73 = filaRegalada('PLAN_PRO', 73 * H)

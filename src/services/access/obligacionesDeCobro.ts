@@ -16,6 +16,12 @@ export type Proyeccion =
   /** Nadie lo reconoce. NUNCA equivale a «no hay obligación»: bloquea. */
   | { tipo: 'DESCONOCIDO'; productId: string | null }
 
+/**
+ * Planes libres (Codex código r1 #1): lo que ENTRA en una compra híbrida. Además de lo de arriba, la línea de un plan por su id (v2),
+ * que no tiene tier: cuenta como plan (a lo sumo uno, igual que con tier) y trae su composición congelada.
+ */
+export type ProyeccionDeCompra = Proyeccion | { tipo: 'PLAN'; tier: null; planId: string; featureCodes: string[] }
+
 export interface CatalogoDeCobro {
   /** `Feature.stripeProductId` → `Feature.code` (incluye `PLAN_PRO` / `PLAN_PREMIUM`). */
   productoAFuncion: Record<string, string>
@@ -71,7 +77,7 @@ export interface ObligacionViva {
 }
 
 export type Intencion =
-  | { tipo: 'HYBRID'; proyecciones: Proyeccion[]; reemplaza: string[] }
+  | { tipo: 'HYBRID'; proyecciones: ProyeccionDeCompra[]; reemplaza: string[] }
   | { tipo: 'PLAN'; tier: Tier }
   | { tipo: 'FUNCION'; featureCode: string }
   /** Sustituir el precio de UNA suscripción de plan identificada; no es añadir otro plan. */
@@ -165,7 +171,8 @@ export function evaluarCompatibilidad(
   const includesCurrent = (code: string) =>
     planes[0]?.featureCodes ? planes[0].featureCodes.includes(code) : !!planVivo && incluye(planVivo, code)
   // (En un cambio de plan lo que cuenta es el conjunto RESULTANTE, que se valida abajo con el tier destino.)
-  if (planVivo && intencion.tipo !== 'CAMBIO_DE_PLAN') {
+  // `planes[0]`, no su tier: la línea de un plan por su id no tiene tier y trae sus `featureCodes` (con la v1 es lo mismo).
+  if (planes[0] && intencion.tipo !== 'CAMBIO_DE_PLAN') {
     const solapadas = funciones.filter(x => includesCurrent(x.code))
     if (solapadas.length) return no('OBLIGACIONES_INCOMPATIBLES', solapadas)
   }

@@ -15,7 +15,8 @@
  *
  * Versiones y conteos se leen en UNA transacción `RepeatableRead`: publicar a media lectura no mezcla dos fotos (r3 #6).
  * Dinero: centavos SIN IVA (la forma de la oferta); el MCP los pasa a pesos. Una versión PASADA que no se puede leer sale con
- * `oferta: null` y sus conteos (la historia no tumba la tabla); sólo la vigente ilegible da el 503 de siempre.
+ * `oferta: null` y sus conteos (la historia no tumba la tabla); sólo la vigente ilegible da el 503 de siempre. Cada versión, v1 o v2,
+ * se lee por `aV2` (Planes libres, A4): su `oferta` es la de sus planes Gratis, Pro y Premium.
  */
 import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
@@ -24,7 +25,8 @@ import { utcTs, utcTsOrNull } from '../../utils/sqlDates'
 import { altaPendienteSql, concesionComercialSql, ventanaDeAccesoSql } from '../crm/clientFacts'
 import { REAL_VENUE_SQL } from '../crm/realVenueSql'
 import { registroContableSql } from '../superadmin/registrosDelAlta'
-import { numeroDeLaVigente, ofertaRota, planOfferDefinition, type PlanPagadoDeLaVersion } from './planOffer'
+import { leerDefinicionGuardada, numeroDeLaVigente, ofertaRota } from './planOffer'
+import { planDeLaOferta, planDePagoDe, type PlanDePagoDeLaVersion } from './planOfferV2'
 import { armarConteos, ventanasDeVersiones, type Conteo, type FilaDeConteo } from './planOfferVersionsReport.core'
 
 export const PAGE_SIZE = 10
@@ -112,9 +114,10 @@ export const PUBLICADAS = {
   publishedAt: { not: null },
 } satisfies Prisma.PlanOfferVersionWhereInput
 
-const planVisto = (p: PlanPagadoDeLaVersion): PlanVisto => ({
+/** `onSale`: sólo un plan EN_VENTA (uno oculto no está a la venta para todos; una v1 lo lee igual que antes por `aV2`). */
+const planVisto = (p: PlanDePagoDeLaVersion): PlanVisto => ({
   displayName: p.displayName,
-  onSale: p.onSale,
+  onSale: p.estado === 'EN_VENTA',
   requiresCard: p.requiresCard,
   trialDays: p.trialDays,
   monthlyNetCents: p.monthly.netCents,
@@ -177,15 +180,14 @@ export async function versionesConResultados(opts: { page: number; now?: Date })
       const ventana = new Map(ventanas.map(w => [w.number, w]))
 
       const versiones = delaPagina.map((f): VersionConResultados => {
-        const leida = planOfferDefinition.safeParse(f.definition)
-        const motivo = leida.success ? '' : leida.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ')
+        const leida = leerDefinicionGuardada(f.definition)
         // La vigente ilegible no se vende: el 503 de siempre. Una pasada sólo pierde su oferta en la tabla.
-        if (!leida.success && f.number === vigente) throw ofertaRota(f.id, motivo)
-        if (!leida.success) {
+        if (!leida.ok && f.number === vigente) throw ofertaRota(f.id, leida.motivo)
+        if (!leida.ok) {
           logger.error('🚨 planOffer: una versión pasada de la oferta guardada no es válida — sale sin su oferta en «Versiones»', {
             versionId: f.id,
             number: f.number,
-            motivo,
+            motivo: leida.motivo,
           })
         }
         const w = ventana.get(f.number)!
@@ -196,11 +198,11 @@ export async function versionesConResultados(opts: { page: number; now?: Date })
           hasta: w.hasta ? w.hasta.toISOString() : null,
           recortada: w.recortada,
           publicadaPor: f.publishedById ? (nombre.get(f.publishedById) ?? null) : null,
-          oferta: leida.success
+          oferta: leida.ok
             ? {
-                FREE: { displayName: leida.data.FREE.displayName },
-                PRO: planVisto(leida.data.PRO),
-                PREMIUM: planVisto(leida.data.PREMIUM),
+                FREE: { displayName: planDeLaOferta(leida.definicion, 'FREE').displayName },
+                PRO: planVisto(planDePagoDe(leida.definicion, 'PRO')),
+                PREMIUM: planVisto(planDePagoDe(leida.definicion, 'PREMIUM')),
               }
             : null,
           ...conteos.get(f.number)!,

@@ -1,4 +1,6 @@
 import type { McpScope } from '@/mcp/scope'
+import { prismaMock } from '@tests/__helpers__/setup'
+import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
 const getPlanState = jest.fn()
 jest.mock('@/services/dashboard/planState.service', () => ({ getPlanState: (...a: unknown[]) => getPlanState(...a) }))
@@ -103,5 +105,35 @@ describe('get_venue_plan_status', () => {
       discount: { gross: 811.19, percentOff: 30, duration: 'repeating', endsAt: '2027-02-05T17:00:00.000Z' },
     })
     expect(tools.get('get_venue_plan_status')!.desc).toMatch(/cup[oó]n/i)
+  })
+})
+
+describe('get_venue_plan_status · A7 (planes libres)', () => {
+  const base = {
+    hasPlan: true,
+    state: 'active',
+    planTier: 'PRO',
+    planName: 'Plan Avoqado Pro',
+    trialEndsAt: null,
+    grandfathered: false,
+    origin: null,
+  }
+  const pointer = prismaMock.planOfferPointer.findUnique as jest.Mock
+  afterEach(() => pointer.mockReset())
+
+  it('con una v2 vigente trae el plan por su id y con el nombre de la vigente', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[2].displayName = 'Pro Plus'
+    pointer.mockResolvedValue(punteroA('ver_v4', 4, d))
+    getPlanState.mockResolvedValue(base)
+    expect(parse(await call('v1'))).toMatchObject({ planTier: 'PRO', planId: 'PRO', planName: 'Pro Plus' })
+  })
+
+  it('con la v1 la respuesta no cambia: sin planId ni planName', async () => {
+    pointer.mockResolvedValue(null)
+    getPlanState.mockResolvedValue(base)
+    const r = parse(await call('v1'))
+    expect(r).not.toHaveProperty('planId')
+    expect(r).not.toHaveProperty('planName')
   })
 })

@@ -3,7 +3,7 @@ import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import AppError, { ConflictError } from '../../errors/AppError'
 import { priceTransaction } from '../launchCampaigns/hybridProduct'
-import { ofertaVigente, tomarCandadoDeLaOferta, type Periodicidad, type PlanPagado } from './planOffer'
+import { ofertaVigente, precioDeLaOferta, tomarCandadoDeLaOferta, type Periodicidad, type PlanPagado } from './planOffer'
 import { cuponDeIntroduccionExcluidoConVersion, SERVIDOR_LISTO_PARA_PLANES_EDITABLES } from './planesEditablesListos'
 
 /**
@@ -69,7 +69,8 @@ export async function requisitosFaltantes(db?: Prisma.TransactionClient): Promis
   let versionValida = false
   try {
     const vigente = await ofertaVigente(db ?? prisma)
-    versionValida = !vigente.respaldo && RANURAS.every(([tier, interval]) => Boolean(vigente.definition[tier][interval].stripePriceId))
+    versionValida =
+      !vigente.respaldo && RANURAS.every(([tier, interval]) => Boolean(precioDeLaOferta(vigente.definition, tier, interval).stripePriceId))
   } catch (e) {
     // Sólo una vigente rota (503) cuenta como «falta la v1»; un error de la base se propaga.
     if (!(e instanceof AppError && e.code === 'PLAN_NOT_CONFIGURED')) throw e
