@@ -174,7 +174,10 @@ sale REJECTED. Siguen pasando:
 
 Un camino nuevo que crea una `Order` después de cobrar DEBE declararlo (una vez por orden); uno que crea una venta antes de cobrar
 no declara nada. El cobro de un pedido que vendió otro sistema (Rappi con repartidor propio, POS externo) es dinero ya recibido:
-el POS lo registra aunque las ventas estén apagadas, con el mismo aviso (`payCashOrder`).
+el POS lo registra aunque las ventas estén apagadas, con el mismo aviso (`payCashOrder`). El cierre de la máquina de efectivo también
+(`venderLoQueCobroLaMaquina`: los billetes ya entraron) declara `dinero-capturado`. Un cobro a una cuenta que ya existe con algo que
+declara el propio sistema (efectivo de una venta de Avoqado, saldo de tarjeta de regalo) no inserta `Order`: lo frena
+`assertVenueSalesEnabled` en su servicio, después de la salida por llave (un cobro ya guardado se devuelve).
 Apagar las ventas (UPDATE de `salesEnabled` a `false`) espera a las ventas en curso de esa sucursal: no lo hagas dentro de una
 transacción larga ni junto con un cambio de slug. En READ COMMITTED, con el candado consultivo compartido/exclusivo; en REPEATABLE
 READ o SERIALIZABLE, con `FOR SHARE` sobre `VenueSalesSwitch`, la copia del interruptor en su propia fila que escribe SÓLO el

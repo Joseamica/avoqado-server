@@ -6,8 +6,9 @@ import prisma from '@/utils/prismaClient'
 /**
  * hz:ddfcd1d0:D5 (B): la base niega una `Order` nueva en una sucursal con las ventas apagadas (disparador
  * `ordenSoloEnSucursalQueVende`), salvo en la transacción que declara aquí que no es una venta nueva sino:
- *  - `dinero-capturado`: el procesador ya cobró (tarjeta aprobada, aviso de Stripe o Mercado Pago). Rechazarlo no devuelve el
- *    dinero, sólo lo deja sin registro: el aprobado manda (`.claude/rules/cobro-remoto-pos-a-tpv.md`). Pasa y se avisa.
+ *  - `dinero-capturado`: el procesador ya cobró (tarjeta aprobada, aviso de Stripe o Mercado Pago) o la máquina de efectivo ya
+ *    recibió los billetes (Codex r6 #1). Rechazarlo no devuelve el dinero, sólo lo deja sin registro: el aprobado manda
+ *    (`.claude/rules/cobro-remoto-pos-a-tpv.md`). Pasa y se avisa.
  *  - `devolucion`: una devolución siempre pasa.
  *
  * `set_config(…, true)` vale sólo para ESTA transacción: llámala dentro de `$transaction(async tx => …)`, justo antes del

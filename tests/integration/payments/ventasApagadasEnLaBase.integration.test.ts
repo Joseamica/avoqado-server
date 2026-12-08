@@ -17,7 +17,7 @@ import AppError from '@/errors/AppError'
 import { recordFastPayment, recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { processAngelPayWebhook } from '@/services/tpv/angelpay-webhook.service'
 import { createRefund } from '@/services/mobile/refund.mobile.service'
-import { payCashOrder } from '@/services/mobile/order.mobile.service'
+import { payCashOrder, venderLoQueCobroLaMaquina } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 import { withSerializableRetry } from '@/utils/serializableRetry'
@@ -482,6 +482,39 @@ describe('el efectivo de un pedido que vendió otro sistema se registra en el PO
     conCandadoDelCodigo()
     await negada(payCashOrder(f.venueId, cuenta.id, { amount: 10000, tip: 0, staffId: f.staffId, idempotencyKey: randomUUID() }))
     expect(await prisma.payment.count({ where: { venueId: f.venueId } })).toBe(0)
+  })
+})
+
+// Codex r6 #1: la máquina de efectivo del POS de WINDOWS ya recibió los billetes cuando sube su cierre (sin red cobra con el importe local).
+describe('la máquina de efectivo ya recibió los billetes: se registra con las ventas apagadas', () => {
+  it('con el candado del código prendido: nace su venta pagada y queda el aviso', async () => {
+    await ventasApagadas()
+    const guardia = jest.requireMock('@/services/venueSalesGuard').assertVenueSalesEnabled as jest.Mock
+    guardia.mockImplementation(candadoDelCodigo)
+    try {
+      const cobro = await venderLoQueCobroLaMaquina(f.venueId, {
+        venta: {
+          items: [{ name: 'Venta', quantity: 1, unitPrice: 10000 }],
+          orderType: 'TAKEOUT',
+          source: 'AVOQADO_ANDROID',
+          staffId: f.staffId,
+        } as never,
+        referenceCC: `AQ${randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`,
+        saleCents: 10000,
+        tipCents: 0,
+        procesadoPor: f.staffId,
+        horaDelCierre: null,
+        turno: { shiftIdDeLaVenta: null, porConciliar: true },
+        cerrarEnTx: async (_tx, c) => c,
+      })
+      expect(await prisma.order.findUnique({ where: { id: cobro.orderId }, select: { paymentStatus: true } })).toMatchObject({
+        paymentStatus: 'PAID',
+      })
+      expect(await prisma.payment.count({ where: { venueId: f.venueId, orderId: cobro.orderId } })).toBe(1)
+      expect(await esperarAviso()).toBe(true)
+    } finally {
+      guardia.mockResolvedValue(undefined)
+    }
   })
 })
 
