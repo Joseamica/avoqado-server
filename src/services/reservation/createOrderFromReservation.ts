@@ -60,6 +60,8 @@ export async function createOrderFromReservation(
     where: { id: reservationId, venueId },
     select: {
       id: true,
+      status: true,
+      changedToReservationId: true,
       productId: true,
       productIds: true,
       partySize: true,
@@ -77,6 +79,11 @@ export async function createOrderFromReservation(
     },
   })
   if (!reservation) return null
+  // hz:ea4f509b:D2 (Codex r4 #3): sólo una reserva que sigue LLEGADA abre cuenta. Si la llegada se deshizo y la reserva se cambió de clase
+  // (o se canceló) antes de esta transacción, la cuenta no nace en el folio viejo. Las dos llamadas corren en SERIALIZABLE: si el cambio
+  // pasa a la vez, una de las dos se repite y ve lo nuevo.
+  // Codex r5 #8: «Completar» puede llegar antes que esta apertura; ese folio sí llegó y su cuenta nace.
+  if ((reservation.status !== 'CHECKED_IN' && reservation.status !== 'COMPLETED') || reservation.changedToReservationId) return null
   if (reservation.tableId) await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [reservation.tableId] })
 
   // partySize drives line quantity so a family of 3 paying 1 charge sees the

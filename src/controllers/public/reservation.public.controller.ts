@@ -1820,6 +1820,8 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
       duration: reservation.duration,
       partySize: reservation.partySize,
       guestName: reservation.guestName,
+      // hz:ea4f509b:D2: se abrió la liga de una reserva que se cambió de clase; ésta es la vigente. La página avisa «Tu reserva se cambió…».
+      ...(reservation.abiertaConLigaDe ? { changedFrom: { confirmationCode: reservation.abiertaConLigaDe } } : {}),
       venue: reservation.venue
         ? {
             name: reservation.venue.name,
@@ -1839,6 +1841,8 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
       specialRequests: reservation.specialRequests,
       depositAmount: reservation.depositAmount,
       depositStatus: reservation.depositStatus,
+      // hz:ea4f509b:D2 (campo nuevo, opcional): la devolución del depósito, para decir «Devolución en proceso» y no «Pago recibido».
+      refundStatus: reservation.refundStatus ?? null,
       // hz:cf6cbc51:D1 (campo nuevo, opcional): lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar.
       aPagarEnLaCita: classSessionId ? null : enLaCitaAceptado(reservation.cobroAceptado, reservation.status),
       cancellation: (() => {
@@ -1890,6 +1894,8 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
       // la clienta), nunca re-buscados en el mapa vigente. Una cita no trae estos campos.
       ...(classSessionId
         ? {
+            // hz:ea4f509b:D2: la página no ofrece, al cambiarla, la clase en la que ya está.
+            classSessionId,
             className: reservation.product?.name ?? 'Clase',
             instructorName: instructorName(claseConCoach?.assignedStaff),
             spotIds: ((reservation as any).spotIds as string[] | undefined) ?? [],
@@ -1956,6 +1962,36 @@ export function computeCancelDecision(args: {
  * Mirrors the cancellation window + venue toggle + status gate. Throws on any
  * failure so callers stay flat.
  */
+/**
+ * hz:ea4f509b:D2 (Codex r6 #5, r7): una regla del negocio (plazo, estado) rechazó la reserva que se leyó. Se relee una vez:
+ *  - si mientras tanto RECEPCIÓN la cambió a otra clase, el rechazo habla de la de antes: 409 con la de hoy para que la página relea;
+ *  - si ya quedó cancelada, no hay regla que pedir: sigue al servicio, que contesta lo que quedó (cancelar: «Cancelada», 200);
+ *  - cualquier otro cambio (confirmada, llegó…) deja el rechazo real.
+ * Codex r11 #6: con `llaveDelCambio` (reagendar), una reserva ya cambiada la decide el servicio, que reconoce el MISMO cambio (misma
+ * llave y huella) antes que cualquier regla y contesta «listo»; otro cambio recibe ahí el mismo 409 con la de hoy.
+ */
+async function siLaReglaRechaza(
+  reservation: { id: string; venueId: string; status: string },
+  regla: () => void,
+  llaveDelCambio?: string,
+): Promise<void> {
+  try {
+    regla()
+  } catch (rechazo) {
+    const ahora = await (async () =>
+      prisma.reservation.findFirst({
+        where: { id: reservation.id, venueId: reservation.venueId },
+        select: { status: true, changedToReservationId: true },
+      }))().catch(() => null)
+    if (ahora?.changedToReservationId) {
+      if (llaveDelCambio) return
+      throw await reservationService.reservaCambiada(reservation.venueId, reservation.id)
+    }
+    if (ahora?.status === 'CANCELLED') return
+    throw rechazo
+  }
+}
+
 function assertCanReschedule(
   reservation: { status: string; startsAt: Date },
   settings: Awaited<ReturnType<typeof getReservationSettings>>,
@@ -2066,44 +2102,58 @@ export async function createRescheduleHold(req: Request, res: Response, next: Ne
  * POST /public/venues/:venueSlug/reservations/:cancelSecret/reschedule
  *
  * Branches on reservation kind:
- *   - class (`classSessionId` present): same-product session swap (existing).
+ *   - class (`classSessionId` present): cancel + rebook in another session of the same product (hz:ea4f509b:D2).
  *   - appointment: move to `{ startsAt, holdId }` of the same service (new).
  *
  * The cancellation window + venue toggle + status gate apply to both via
- * `assertCanReschedule`. Credit transactions / deposits are untouched.
+ * `assertCanReschedule`. A class change moves its credits and deposit to the new reservation; an appointment keeps them.
  */
 export async function rescheduleReservation(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueSlug, cancelSecret } = req.params
     const reservation = await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret)
     const settings = await getReservationSettings(reservation.venueId)
-    assertCanReschedule(reservation, settings)
 
-    // ── Class reschedule (existing behavior) ──────────────────────────────
-    if ((reservation as any).classSessionId) {
+    // ── Clase: cancelar y reservar en otra clase del mismo servicio (hz:ea4f509b:D2) ──
+    if (reservation.classSessionId) {
       const { classSessionId, spotIds } = req.body as { classSessionId?: string; spotIds?: string[] }
       if (!classSessionId) {
         throw new BadRequestError('classSessionId es requerido')
       }
-      const updated = await reservationService.rescheduleClassReservation({
+      const pedidos = Array.isArray(spotIds) ? spotIds : undefined
+      // Dirección del founder (7-dic): el cambio se pide sobre la reserva que la página VIO. Si ya no es la de hoy, el servicio decide:
+      // repetir el mismo cambio tras perder la respuesta es «listo»; cualquier otra cosa, 409 RESERVATION_CHANGED con la de hoy. Las
+      // reglas del negocio (ventana, permitir cambios) sólo se piden a un cambio nuevo sobre la de hoy; una cancelada la contesta el 409.
+      const vistaId = await reservationService.reservaVista(reservation, req.body?.expectedConfirmationCode)
+      const llaveDelCambio = typeof req.body?.changeKey === 'string' ? req.body.changeKey : undefined
+      if (vistaId === reservation.id && reservation.status !== 'CANCELLED') {
+        await siLaReglaRechaza(reservation, () => assertCanReschedule(reservation, settings), llaveDelCambio)
+      }
+      // Codex r5 #6: la hora de la clase que la página enseñó; si la movieron, 409 CLASS_TIME_CHANGED (lo revisa el servicio).
+      const horaVista = typeof req.body?.expectedStartsAt === 'string' ? new Date(req.body.expectedStartsAt) : undefined
+      const nueva = await reservationService.rescheduleClassReservation({
         venueId: reservation.venueId,
-        reservationId: reservation.id,
+        reservationId: vistaId,
         newClassSessionId: classSessionId,
-        newSpotIds: Array.isArray(spotIds) ? spotIds : undefined,
+        newSpotIds: pedidos,
         rescheduledBy: 'CUSTOMER',
         reason: req.body?.reason,
+        startsAtEsperado: horaVista,
+        llaveDelCambio,
       })
       return res.json({
-        confirmationCode: updated.confirmationCode,
-        status: updated.status,
-        startsAt: updated.startsAt,
-        endsAt: updated.endsAt,
-        partySize: updated.partySize,
-        spotIds: updated.spotIds,
+        confirmationCode: nueva.confirmationCode,
+        cancelSecret: nueva.cancelSecret,
+        status: nueva.status,
+        startsAt: nueva.startsAt,
+        endsAt: nueva.endsAt,
+        partySize: nueva.partySize,
+        spotIds: nueva.spotIds,
       })
     }
 
     // ── Appointment reschedule (new) ──────────────────────────────────────
+    assertCanReschedule(reservation, settings)
     const { startsAt: startsAtRaw, holdId } = req.body as { startsAt?: string; holdId?: string }
     if (!startsAtRaw) {
       throw new BadRequestError('startsAt es requerido')
@@ -2149,12 +2199,20 @@ function computeCancellationPreview(args: {
  * POST /public/venues/:venueSlug/reservations/:cancelSecret/cancel
  */
 /** La respuesta de cancelar cuando la reserva ya estaba cancelada: la misma forma, sin clases devueltas en esta llamada. */
-function respuestaDeYaCancelada(r: { confirmationCode: string; status: string; cancelledAt: Date | null; depositStatus: string | null }) {
+function respuestaDeYaCancelada(r: {
+  confirmationCode: string
+  status: string
+  cancelledAt: Date | null
+  depositStatus: string | null
+  refundStatus?: string | null
+}) {
   return {
     confirmationCode: r.confirmationCode,
     status: r.status,
     cancelledAt: r.cancelledAt,
     depositStatus: r.depositStatus,
+    // hz:ea4f509b:D2 (campo nuevo, opcional): la devolución del depósito (PENDING = en proceso, SUCCEEDED, FAILED).
+    refundStatus: r.refundStatus ?? null,
     creditsRefunded: 0,
     refundPolicy: null,
   }
@@ -2164,30 +2222,38 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
   try {
     const { venueSlug, cancelSecret } = req.params
     const reservation = await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret)
-
+    // hz:ea4f509b:D2 (Codex r4 #1): se cancela la reserva que la página VIO. La página de antes de un cambio de clase (liga vieja, sin el
+    // código de la de hoy) recibe 409 con la de hoy y no cancela la nueva.
+    const vistaId = await reservationService.reservaVista(reservation, req.body?.expectedConfirmationCode)
+    if (vistaId !== reservation.id) throw await reservationService.reservaCambiada(reservation.venueId, vistaId)
+    // Codex r5 #1: si la que vio quedó cancelada porque la CAMBIARON (carrera con recepción entre las dos lecturas), no es «cancelada»:
+    // 409 con la vigente, para que la página relea.
+    if (reservation.changedToReservationId) throw await reservationService.reservaCambiada(reservation.venueId, reservation.id)
     // hz:cf6cbc51:D1 (founder, 7-dic: «como Stripe»): cancelar desde la liga es idempotente. Si la respuesta de su cancelación se
     // perdió y la página la repite (o la canceló el negocio), se contesta «Cancelada» con lo que ya quedó, sin volver a cancelar,
-    // devolver ni mandar otro correo. Va ANTES de la decisión de plazo: una reserva cancelada ya no está «fuera de plazo».
-    if (reservation.status === 'CANCELLED') return res.json(respuestaDeYaCancelada(reservation))
-
-    // Enforcement boundary — SAME helper that powers `cancellation.allowed` in the
-    // GET response, so the UI never offers a cancel we reject here (and vice versa).
-    const settings = await getReservationSettings(reservation.venueId)
-    const decision = computeCancelDecision({
-      status: reservation.status,
-      startsAt: reservation.startsAt,
-      allowCustomerCancel: settings.cancellation.allowCustomerCancel,
-      minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
-    })
-    if (!decision.allowed) {
-      const minHours = settings.cancellation.minHoursBeforeStart
-      const message =
-        decision.reason === 'TOO_LATE' && minHours != null
-          ? `No se puede cancelar con menos de ${minHours} horas de anticipación. Contacta al negocio directamente.`
-          : decision.reason === 'NOT_CANCELLABLE_STATUS'
-            ? 'Esta reservación ya no se puede cancelar en línea. Contacta al negocio directamente.'
-            : 'La cancelación en línea no está permitida. Contacta al negocio directamente.'
-      throw new BadRequestError(message)
+    // devolver clases ni mandar otro correo. Una reserva cancelada ya no está «fuera de plazo»: se salta la decisión de plazo y va al
+    // servicio, que contesta «ya cancelada» con lo que hay (la devolución del depósito la termina su dueño, hz:ea4f509b:D2).
+    if (reservation.status !== 'CANCELLED') {
+      // Enforcement boundary — SAME helper that powers `cancellation.allowed` in the
+      // GET response, so the UI never offers a cancel we reject here (and vice versa).
+      const settings = await getReservationSettings(reservation.venueId)
+      const decision = computeCancelDecision({
+        status: reservation.status,
+        startsAt: reservation.startsAt,
+        allowCustomerCancel: settings.cancellation.allowCustomerCancel,
+        minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
+      })
+      await siLaReglaRechaza(reservation, () => {
+        if (decision.allowed) return
+        const minHours = settings.cancellation.minHoursBeforeStart
+        throw new BadRequestError(
+          decision.reason === 'TOO_LATE' && minHours != null
+            ? `No se puede cancelar con menos de ${minHours} horas de anticipación. Contacta al negocio directamente.`
+            : decision.reason === 'NOT_CANCELLABLE_STATUS'
+              ? 'Esta reservación ya no se puede cancelar en línea. Contacta al negocio directamente.'
+              : 'La cancelación en línea no está permitida. Contacta al negocio directamente.',
+        )
+      })
     }
 
     let cancelled: Awaited<ReturnType<typeof reservationService.cancelReservation>>
@@ -2197,9 +2263,16 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
       // Dos cancelaciones a la vez (la página repitió la suya con la primera todavía en camino): la que pierde la carrera contesta
       // lo que quedó en vez de «ya fue modificada por otro proceso».
       const ahora = await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret).catch(() => null)
+      // hz:ea4f509b:D2: si la que se intentó cancelar ya no es la vigente (RECEPCIÓN la cambió de clase en ese momento), no es
+      // «Cancelada»: la nueva sigue activa. 409 con la vigente, para que la página relea.
+      if (ahora && (ahora.id !== reservation.id || ahora.changedToReservationId)) {
+        throw await reservationService.reservaCambiada(reservation.venueId, reservation.id)
+      }
       if (ahora?.status === 'CANCELLED') return res.json(respuestaDeYaCancelada(ahora))
       throw err
     }
+    // La canceló otro a la vez (el servicio contesta «listo» con lo que quedó): sin otro correo.
+    if (cancelled.yaEstabaCancelada) return res.json(respuestaDeYaCancelada(cancelled))
 
     // Fire the cancellation email best-effort. Customer already has the API
     // response confirming the cancel succeeded — a mail failure shouldn't
@@ -2228,6 +2301,7 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
       status: cancelled.status,
       cancelledAt: cancelled.cancelledAt,
       depositStatus: cancelled.depositStatus,
+      refundStatus: cancelled.refundStatus ?? null,
       creditsRefunded: (cancelled as any).creditsRefunded ?? 0,
       refundPolicy: (cancelled as any).policyApplied ?? null,
     })

@@ -15753,6 +15753,19 @@ model Reservation {
   // D4: la corrección de un «No asistió» («Sí llegó»). A lo más una por reserva.
   noShowCorrection ReservationNoShowCorrection?
 
+  // hz:ea4f509b:D2: cambiar una reserva de CLASE a otra clase es cancelarla y reservar de nuevo en un solo paso; una reserva vive en
+  // una sola clase para siempre. La vieja queda cancelada apuntando a la nueva (repetir el cambio devuelve esa misma; su liga
+  // vieja enseña la nueva). null = no fue un cambio de clase.
+  changedToReservationId String?      @unique
+  changedTo              Reservation? @relation("ReservationClassChange", fields: [changedToReservationId], references: [id], onDelete: SetNull)
+  changedFrom            Reservation? @relation("ReservationClassChange")
+  // hz:ea4f509b:D2 (dirección B, 7-dic): la llave del cambio de clase que creó ESTA reserva. La pantalla manda una por cambio y la
+  // repite sólo al reintentar; repetir con la misma llave es «listo» con esta reserva. null = sin cambio, o pantalla sin llave.
+  changeRequestKey       String?
+  // Codex r9 #4–#6 (como Stripe): la huella de lo que se pidió con esa llave (la reserva vista, la clase, la hora que se vio y los
+  // lugares). La misma llave con otra huella es otro pedido: 409 CHANGE_KEY_REUSED.
+  changeRequestFingerprint String?
+
   // Tarjeta de sellos, fase 3 (hz:ca384958:D4): la llegada espera su sello. La marca se pone en el MISMO CAS que marca la
   // llegada; el barrido de lealtad la decide y la cierra. Sin plazo ni intentos: el barrido es una cola de Postgres.
   /// Desde cuándo espera su sello. Si el sello falla, el barrido la aparta 10 min (la pone en el futuro). null = no espera nada.
@@ -15764,6 +15777,7 @@ model Reservation {
   stampGeneration  Int       @default(0)
 
   @@unique([venueId, confirmationCode])
+  @@unique([venueId, changeRequestKey])
   @@index([venueId, status, startsAt])
   @@index([venueId, startsAt, endsAt])
   // Espejos de los dos índices de solapamiento, sobre el fin de BLOQUE. Sin

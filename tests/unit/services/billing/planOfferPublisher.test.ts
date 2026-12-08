@@ -20,6 +20,7 @@ const pausasDeCrear: Array<Promise<void>> = []
 const violaciones: string[] = []
 const stripeList = jest.fn()
 const stripeCreate = jest.fn()
+const stripeRetrieve = jest.fn()
 const mockEnsure = jest.fn()
 const mockRotas = jest.fn()
 const mockRegla = jest.fn()
@@ -33,7 +34,13 @@ class ErrorDeStripe extends Error {
 }
 
 jest.mock('@/services/stripe.service', () => ({
-  stripe: { prices: { list: (...a: unknown[]) => stripeList(...a), create: (...a: unknown[]) => stripeCreate(...a) } },
+  stripe: {
+    prices: {
+      list: (...a: unknown[]) => stripeList(...a),
+      create: (...a: unknown[]) => stripeCreate(...a),
+      retrieve: (...a: unknown[]) => stripeRetrieve(...a),
+    },
+  },
 }))
 jest.mock('@/services/launchCampaigns/hybridPrices', () => ({ ensureHybridPublicationPrices: (...a: unknown[]) => mockEnsure(...a) }))
 jest.mock('@/services/launchCampaigns/hybridPriceRule', () => ({
@@ -43,6 +50,9 @@ jest.mock('@/services/launchCampaigns/hybridPriceRule', () => ({
 // Task 7: las funciones editables, prendidas sólo en esta suite.
 const mockFuncionesListas = { FUNCIONES_EDITABLES_LISTAS: true }
 jest.mock('@/services/billing/funcionesListas', () => mockFuncionesListas)
+// Planes libres A6: el interruptor de código de las v2, prendido en esta suite salvo donde una prueba lo apaga.
+const mockPlanesLibres = { PLANES_LIBRES_LISTOS: true }
+jest.mock('@/services/billing/planesLibresListos', () => mockPlanesLibres)
 /** `cache`: lo que contesta la lectura con caché; `real`: la fila (lo que lee una transacción). */
 const interruptor = { cache: true, real: true }
 const lecturasDelInterruptor: Array<{ opciones: Record<string, unknown>; candados: string[] }> = []
@@ -73,7 +83,7 @@ jest.mock('@/services/billing/planOfferImpacto', () => ({
 }))
 
 import logger from '@/config/logger'
-import { ofertaVigente, repartoDeDefinicion, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
+import { ofertaVigente, repartoDeDefinicion, soloV1, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
 import {
   descartarPublicacion,
   estadoDeLaOferta,
@@ -88,7 +98,15 @@ import { TOPE_DE_VERSIONES } from '@/services/access/repartosDeLaOferta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { crearBaseDePrueba, pausa, vueltas, type BaseDePrueba } from '@tests/__helpers__/planOfferFakeDb'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
-import { definicionDeLaListaDelPlan, idsDeLaVersion, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { aV2 } from '@/services/billing/planOfferV2'
+import {
+  conCampo,
+  definicionDeLaListaDelPlan,
+  definicionV2DePrueba,
+  entradaV2Valida,
+  idsDeLaVersion,
+  versionUno,
+} from '@tests/__helpers__/planOfferFixtures'
 
 let base: BaseDePrueba
 const STAFF = 'staff_super'
@@ -124,7 +142,7 @@ const version = (id: string) => base.fila('planOfferVersion', id)!
 const puntero = () => base.fila('planOfferPointer', 'vigente')!
 const lista = (tier: 'PRO' | 'PREMIUM') => base.fila('hybridCampaign', tier === 'PRO' ? 'list_pro' : 'list_premium')!
 const pendienteId = () => puntero().pendingVersionId as string
-const llamadasAStripe = () => stripeList.mock.calls.length + stripeCreate.mock.calls.length
+const llamadasAStripe = () => stripeList.mock.calls.length + stripeCreate.mock.calls.length + stripeRetrieve.mock.calls.length
 /** Las escrituras de `preparacion.ultimoError`, en orden. */
 const notasDeUltimoError = () => base.historial.filter(h => h.columna === 'preparacion' && h.ruta[0] === 'ultimoError')
 const ultimaNota = () => notasDeUltimoError()[notasDeUltimoError().length - 1]
@@ -153,6 +171,8 @@ function sembrarHoy() {
       slug: `lista-plan-${sufijo}`,
       name: `Plan ${tier === 'PRO' ? 'Pro' : 'Premium'}`,
       status: 'ACTIVE',
+      // Como en la base: `createPendingIn` crea cada lista de un plan con `listed: true`.
+      listed: true,
       revision: 3,
       currentPublicationId: `pub_${sufijo}`,
       pendingPublicationId: null,
@@ -197,6 +217,7 @@ beforeEach(() => {
   sembrarHoy()
   interruptor.cache = true
   interruptor.real = true
+  mockPlanesLibres.PLANES_LIBRES_LISTOS = true
   lecturasDelInterruptor.length = 0
   precios.length = 0
   idem.clear()
@@ -226,9 +247,23 @@ beforeEach(() => {
       if (falla.guardar) idem.set(opciones.idempotencyKey, { ok: false, value: error })
       throw error
     }
-    const precio = { id: `price_n${precios.length + 1}`, object: 'price', active: true, ...params }
+    // Con `product_data` (un plan nuevo), Stripe crea el producto junto con el precio.
+    const n = precios.length + 1
+    const precio = {
+      id: `price_n${n}`,
+      object: 'price',
+      active: true,
+      ...params,
+      ...(params.product_data ? { product: `prod_n${n}` } : {}),
+    }
     precios.push(precio)
     idem.set(opciones.idempotencyKey, { ok: true, value: precio })
+    return precio
+  })
+  stripeRetrieve.mockReset().mockImplementation(async (id: string) => {
+    vigilar('prices.retrieve')
+    const precio = precios.find(p => p.id === id)
+    if (!precio) throw Object.assign(new ErrorDeStripe(404), { code: 'resource_missing' })
     return precio
   })
   mockEnsure.mockReset().mockImplementation(async (publicationId: string) => {
@@ -298,6 +333,35 @@ describe('el interruptor', () => {
 })
 
 describe('validar', () => {
+  it('Planes libres A6: con una v2 vigente el GET responde (con entradaV2) y sólo el cuerpo clásico rebota 409 EDITOR_DESACTUALIZADO, sin escribir', async () => {
+    base.sembrar('planOfferVersion', {
+      id: 'cv2',
+      number: 2,
+      status: 'PUBLISHED',
+      definition: definicionV2DePrueba(),
+      hybridPublicationIds: { PRO: 'pub_pro', PREMIUM: 'pub_premium' },
+      publishedAt: new Date('2026-12-01T12:00:00Z'),
+      publishedById: STAFF,
+    })
+    base.sembrar('planOfferPointer', { id: 'vigente', currentVersionId: 'cv2', pendingVersionId: null, revision: 2, nombresEnStripe: null })
+    const desactualizado = {
+      statusCode: 409,
+      code: 'EDITOR_DESACTUALIZADO',
+      message: 'La oferta ya tiene planes nuevos. Recarga la página para editarla',
+    }
+    await expect(vistaPreviaDeLaOferta(entrada({ PRO: PRO_MENSUAL_NUEVO }))).rejects.toMatchObject(desactualizado)
+    await expect(publicarVersion(entrada({ PRO: PRO_MENSUAL_NUEVO }), 2, STAFF)).rejects.toMatchObject(desactualizado)
+    expect(base.fila('planOfferPointer', 'vigente')).toMatchObject({ currentVersionId: 'cv2', pendingVersionId: null, revision: 2 })
+    expect(base.llamadasA('planOfferVersion', 'create')).toHaveLength(0)
+    // El GET (A6) sí responde: la definición v2, la entrada del editor nuevo (sin ligas) y el interruptor de las v2.
+    const estado = await estadoDeLaOferta()
+    expect(estado.vigente).toMatchObject({ number: 2, versionId: 'cv2', definition: definicionV2DePrueba(), ligasDeOcultos: {} })
+    expect(estado.vigente.entradaV2).toEqual(entradaV2Valida())
+    expect(estado.planesLibresListos).toBe(true)
+    // Los lectores de venta sí la leen.
+    expect(aV2((await ofertaVigente()).definition).planes.map(p => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
+  })
+
   it('publicarVersion y vistaPreviaDeLaOferta validan esquema y reglas (400 PLAN_OFFER_INVALID con details.issues); la vista previa no escribe', async () => {
     const enTexto = { ...entrada(), PRO: { ...entrada().PRO, monthlyNetCents: '79900' } }
     const pruebaCorta = entrada({ PRO: { trialDays: 5 } })
@@ -623,7 +687,7 @@ describe('preparar los precios', () => {
     expect(new Date(version(atorada).preparacion.ultimoError.at).toISOString()).toBe(version(atorada).preparacion.ultimoError.at)
     const vigente = await ofertaVigente()
     expect(vigente).toMatchObject({ number: 1, versionId: 'cv1' })
-    expect(vigente.definition.PRO.monthly.stripePriceId).toBe(idsDeLaVersion('v1')['PRO:monthly'])
+    expect(soloV1(vigente.definition).PRO.monthly.stripePriceId).toBe(idsDeLaVersion('v1')['PRO:monthly'])
     expect(lista('PRO')).toMatchObject({ currentPublicationId: 'pub_pro', pendingPublicationId: null })
   })
 
@@ -1189,7 +1253,12 @@ describe('estadoDeLaOferta', () => {
       destinatarios: [],
       funcionesEditables: expect.any(Array),
       funcionesEditablesListas: true,
+      planesLibresListos: true,
     })
+    // Codex código r1 #7: con la v1 (o sin versión del editor) la respuesta es la de siempre: sin los campos de planes libres
+    // (ni `undefined`, ni `{}`). Con una v2 vigente sí van (la prueba de A6, arriba).
+    expect(estado.vigente).not.toHaveProperty('entradaV2')
+    expect(estado.vigente).not.toHaveProperty('ligasDeOcultos')
   })
 
   it('funcionesEditablesListas copia la constante: false mientras no se prende, true cuando se prende', async () => {
@@ -1463,5 +1532,342 @@ describe('F2 Task 13: la vista previa de las funciones', () => {
     expect(vista.funciones?.basicoDejaDeVenderse).toEqual({ codes: ['RESERVATIONS'] })
     // Lo que entra a Gratis y el Básico no trae: sin aviso.
     expect((await vistaPreviaDeLaOferta(aGratis('GOOGLE_REVIEW_REDIRECT'))).funciones).not.toHaveProperty('basicoDejaDeVenderse')
+  })
+})
+
+describe('Planes libres A6: publicar una v2 (todo o nada) y la liga de un plan oculto', () => {
+  /** Las seis listas de Gratis + BASICO_2 + Pro + Premium (3 pagados × mensual y anual), en el orden de sus candados. */
+  const LLAVES = ['PLAN:BASICO_2', 'PLAN:BASICO_2:YEARLY', 'PLAN:PREMIUM', 'PLAN:PREMIUM:YEARLY', 'PLAN:PRO', 'PLAN:PRO:YEARLY']
+  const CLAVES = ['BASICO_2', 'BASICO_2:YEARLY', 'PREMIUM', 'PREMIUM:YEARLY', 'PRO', 'PRO:YEARLY']
+  const listaDe = (llave: string) => [...base.tablas.hybridCampaign.values()].find(c => c.listProductKey === llave)
+  const publicacion = (id: string) => base.fila('hybridOfferPublication', id)!
+  const accionesDeLaOferta = () => base.bitacora.map(l => l.action).filter(a => String(a).startsWith('PLAN_OFFER_'))
+  const planDeLaVersion = (versionId: string, id: string) => version(versionId).definition.planes.find((p: any) => p.id === id)
+  /** Los candados de la ÚLTIMA transacción que tomó `plan-offer-publish`. */
+  const candadosDelUltimoMovimiento = () => {
+    const tx = [...base.candados].reverse().find(c => c.llave === 'plan-offer-publish')!.tx
+    return base.candados.filter(c => c.tx === tx).map(c => c.llave)
+  }
+  /** Una v2 vigente (la de `definicionV2DePrueba`, o la que se pase) en lugar de la v1. */
+  function sembrarV2(definition: unknown = definicionV2DePrueba()) {
+    base.sembrar('planOfferVersion', { ...version('cv1'), status: 'SUPERSEDED' })
+    base.sembrar('planOfferVersion', {
+      id: 'cv2',
+      number: 2,
+      status: 'PUBLISHED',
+      definition,
+      hybridPublicationIds: { PRO: 'pub_pro', PREMIUM: 'pub_premium' },
+      publishedAt: new Date('2026-12-01T12:00:00Z'),
+      publishedById: STAFF,
+    })
+    base.sembrar('planOfferPointer', { id: 'vigente', currentVersionId: 'cv2', pendingVersionId: null, revision: 2, nombresEnStripe: null })
+  }
+  /** `prices.create` falla sin respuesta para esa ranura (`po_<v>_<plan>_<periodo>`), y sólo para ésa. */
+  function falla(sufijo: string) {
+    const crear = stripeCreate.getMockImplementation()!
+    stripeCreate.mockImplementation(async (params: PrecioDeStripe, opciones: { idempotencyKey: string }) => {
+      if (String(params.lookup_key).endsWith(sufijo)) throw new ErrorDeStripe(undefined)
+      return crear(params, opciones)
+    })
+    return () => stripeCreate.mockImplementation(crear)
+  }
+
+  describe('el interruptor de las v2 (PLANES_LIBRES_LISTOS)', () => {
+    it('🔴 apagado y sin v2 vigente: la PRIMERA v2 → 409 PLANES_LIBRES_APAGADO, sin versión ni Stripe', async () => {
+      mockPlanesLibres.PLANES_LIBRES_LISTOS = false
+      await expect(publicarVersion(entradaV2Valida(), 1, STAFF)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PLANES_LIBRES_APAGADO',
+      })
+      expect(base.llamadasA('planOfferVersion', 'create')).toHaveLength(0)
+      expect(llamadasAStripe()).toBe(0)
+      expect(puntero()).toMatchObject({ currentVersionId: 'cv1', pendingVersionId: null, revision: 1 })
+      // La v1 (cuerpo clásico) sigue igual con el interruptor apagado.
+      await expect(publicarVersion(entrada({ PRO: PRO_MENSUAL_NUEVO }), 1, STAFF)).resolves.toMatchObject({ number: 2 })
+    })
+
+    it('🔴 apagar con una v2 PREPARING (sin v2 vigente) y reintentar → 409 PLANES_LIBRES_APAGADO; no se mueve nada', async () => {
+      fallasDeCrear.push({ statusCode: undefined, guardar: false })
+      await expect(publicarVersion(entradaV2Valida(), 1, STAFF)).rejects.toMatchObject({ code: 'PLAN_OFFER_PREPARING' })
+      const atorada = pendienteId()
+      const antes = { version: version(atorada), puntero: puntero(), listas: base.tablas.hybridCampaign.size }
+      mockPlanesLibres.PLANES_LIBRES_LISTOS = false
+      stripeList.mockClear()
+      stripeCreate.mockClear()
+
+      await expect(reintentarPublicacion(atorada, STAFF)).rejects.toMatchObject({ statusCode: 409, code: 'PLANES_LIBRES_APAGADO' })
+      expect(llamadasAStripe()).toBe(0)
+      expect(version(atorada)).toEqual(antes.version)
+      expect(puntero()).toEqual(antes.puntero)
+      expect(base.tablas.hybridCampaign.size).toBe(antes.listas)
+      // Descartar sí funciona.
+      await descartarPublicacion(atorada, STAFF)
+      expect(version(atorada)).toMatchObject({ status: 'DISCARDED' })
+    })
+
+    it('🔴 apagar a media preparación de la PRIMERA v2: el movimiento lo relee bajo su candado y se niega; la versión sigue PREPARING', async () => {
+      let n = 0
+      const ensure = mockEnsure.getMockImplementation()!
+      mockEnsure.mockImplementation(async (id: string) => {
+        if (++n === 6) mockPlanesLibres.PLANES_LIBRES_LISTOS = false
+        return ensure(id)
+      })
+      await expect(publicarVersion(entradaV2Valida(), 1, STAFF)).rejects.toMatchObject({ statusCode: 409, code: 'PLANES_LIBRES_APAGADO' })
+      const atorada = pendienteId()
+      expect(version(atorada)).toMatchObject({ status: 'PREPARING', number: null })
+      expect(puntero()).toMatchObject({ currentVersionId: 'cv1', pendingVersionId: atorada })
+      expect(lista('PRO')).toMatchObject({
+        currentPublicationId: 'pub_pro',
+        pendingPublicationId: version(atorada).hybridPublicationIds.PRO,
+      })
+      expect(accionesDeLaOferta()).toEqual(['PLAN_OFFER_PUBLISH_STARTED'])
+    })
+
+    it('con una v2 YA vigente e interruptor apagado, publicar otra v2 sí activa (retirar u ocultar no se queda sin editor)', async () => {
+      sembrarV2()
+      mockPlanesLibres.PLANES_LIBRES_LISTOS = false
+      await expect(publicarVersion(conCampo('BASICO_2', 'estado', 'OCULTO'), 2, STAFF)).resolves.toMatchObject({ number: 3 })
+      expect(puntero()).toMatchObject({ pendingVersionId: null })
+      expect(version(puntero().currentVersionId)).toMatchObject({ status: 'PUBLISHED', number: 3 })
+      expect(planDeLaVersion(puntero().currentVersionId, 'BASICO_2')).toMatchObject({ estado: 'OCULTO', ligaToken: expect.any(String) })
+    })
+
+    it('🔴 una v2 que se vuelve vigente mientras un cuerpo CLÁSICO espera el candado → 409 EDITOR_DESACTUALIZADO bajo el candado, sin escribir', async () => {
+      const soltar = pausa()
+      // Otra publicación ya tomó plan-offer-publish y está por dejar vigente una v2.
+      const otra = prismaMock.$transaction(async (tx: any) => {
+        await tomarCandadoDeLaOferta(tx)
+        await soltar.promesa
+        sembrarV2()
+        base.sembrar('planOfferPointer', { ...puntero(), revision: 1 })
+      })
+      await vueltas()
+      const clasica = publicarVersion(entrada({ PRO: PRO_MENSUAL_NUEVO }), 1, STAFF).catch(e => e)
+      await vueltas()
+      expect(base.llamadasA('planOfferVersion', 'create')).toHaveLength(0)
+
+      soltar.soltar()
+      await otra
+      expect(await clasica).toMatchObject({
+        statusCode: 409,
+        code: 'EDITOR_DESACTUALIZADO',
+        message: 'La oferta ya tiene planes nuevos. Recarga la página para editarla',
+      })
+      expect(base.llamadasA('planOfferVersion', 'create')).toHaveLength(0)
+      expect(puntero()).toMatchObject({ currentVersionId: 'cv2', pendingVersionId: null })
+      expect(llamadasAStripe()).toBe(0)
+    })
+  })
+
+  it('🔴 prepara las 6 ranuras de FREE+BASICO_2+PRO+PREMIUM y mueve punteros y listas juntos, en UNA transacción', async () => {
+    const estado = await publicarVersion(entradaV2Valida(), 1, STAFF)
+    const v = puntero().currentVersionId
+
+    expect(estado).toMatchObject({ number: 2 })
+    expect(puntero()).toMatchObject({ currentVersionId: v, pendingVersionId: null })
+    expect(version(v)).toMatchObject({ status: 'PUBLISHED', number: 2 })
+    expect(version('cv1')).toMatchObject({ status: 'SUPERSEDED' })
+    // Precios: sólo BASICO_2 es nuevo (Pro y Premium conservan el de la v1). El producto nace con el primero y el anual lo reusa.
+    expect(stripeCreate.mock.calls.map(([p]) => p.lookup_key)).toEqual([`po_${v}_basico_2_monthly`, `po_${v}_basico_2_annual`])
+    expect(stripeCreate.mock.calls[0][0]).toMatchObject({
+      product_data: { name: 'Plan Avoqado Básico', metadata: { kind: 'PLAN_OFFER_PRODUCT', planId: 'BASICO_2' } },
+      unit_amount: 57884,
+      recurring: { interval: 'month', interval_count: 1 },
+    })
+    expect(stripeCreate.mock.calls[0][0]).not.toHaveProperty('product')
+    expect(stripeCreate.mock.calls[1][0]).toMatchObject({ product: 'prod_n1', unit_amount: 578840, recurring: { interval: 'year' } })
+    expect(planDeLaVersion(v, 'BASICO_2')).toMatchObject({ monthly: { stripePriceId: 'price_n1' }, annual: { stripePriceId: 'price_n2' } })
+    expect(planDeLaVersion(v, 'PRO')).toMatchObject({
+      monthly: { stripePriceId: 'price_v1_pro_m' },
+      annual: { stripePriceId: 'price_v1_pro_a' },
+    })
+    expect(Object.keys(version(v).preparacion.intentos).sort()).toEqual([
+      'BASICO_2_annual',
+      'BASICO_2_monthly',
+      'PREMIUM_annual',
+      'PREMIUM_monthly',
+      'PRO_annual',
+      'PRO_monthly',
+    ])
+    // Las seis listas, todas en venta con la publicación de ESTA versión, en el mismo movimiento.
+    const ids = version(v).hybridPublicationIds
+    expect(Object.keys(ids).sort()).toEqual([...CLAVES].sort())
+    LLAVES.forEach((llave, i) => {
+      expect(listaDe(llave)).toMatchObject({
+        currentPublicationId: ids[CLAVES[i]],
+        pendingPublicationId: null,
+        status: 'ACTIVE',
+        listed: true,
+      })
+    })
+    expect(LLAVES.map(l => [listaDe(l)!.code, listaDe(l)!.slug])).toEqual([
+      ['L_PLAN_BASICO_2', 'lista-plan-basico-2'],
+      ['LA_PLAN_BASICO_2', 'lista-anual-plan-basico-2'],
+      ['L_PLAN_PREMIUM', 'lista-plan-premium'],
+      ['LA_PLAN_PREMIUM', 'lista-anual-plan-premium'],
+      ['L_PLAN_PRO', 'lista-plan-pro'],
+      ['LA_PLAN_PRO', 'lista-anual-plan-pro'],
+    ])
+    expect(candadosDelUltimoMovimiento()).toEqual(['plan-offer-publish', ...LLAVES.map(l => `precio:${l}`)])
+    expect(accionesDeLaOferta()).toEqual(['PLAN_OFFER_PUBLISH_STARTED', 'PLAN_OFFER_PUBLISHED'])
+  })
+
+  it('🔴 la mensual de Pro por su id nace como publicación NUEVA; la clásica por tier se queda para lo ya aceptado', async () => {
+    await publicarVersion(entradaV2Valida(), 1, STAFF)
+    const ids = version(puntero().currentVersionId).hybridPublicationIds
+    expect(ids.PRO).not.toBe('pub_pro')
+    expect(publicacion(ids.PRO).definition).toMatchObject({
+      kind: 'PLAN',
+      planId: 'PRO',
+      usuarios: null,
+      terms: { interval: 'MONTHLY', price: 1158.84 },
+    })
+    expect(publicacion(ids.PRO).definition).not.toHaveProperty('planTier')
+    expect(publicacion(ids['PRO:YEARLY']).definition).toMatchObject({ planId: 'PRO', terms: { interval: 'YEARLY', price: 11588.4 } })
+    expect(publicacion(ids.BASICO_2).definition).toMatchObject({ planId: 'BASICO_2', usuarios: 3, terms: { price: 578.84 } })
+    expect(publicacion('pub_pro').definition).toMatchObject({ planTier: 'PRO' })
+  })
+
+  it('🔴 si la ranura 5 (la mensual de Pro) falla, la versión queda PREPARING con lo ya preparado y el puntero no se movió; reintentar termina', async () => {
+    const restaurar = falla('_pro_monthly')
+    await expect(publicarVersion(conCampo('PRO', 'monthlyNetCents', 79900), 1, STAFF)).rejects.toMatchObject({
+      code: 'PLAN_OFFER_PREPARING',
+    })
+    const atorada = pendienteId()
+    expect(version(atorada)).toMatchObject({ status: 'PREPARING', number: null })
+    expect(planDeLaVersion(atorada, 'BASICO_2')).toMatchObject({
+      monthly: { stripePriceId: 'price_n1' },
+      annual: { stripePriceId: 'price_n2' },
+    })
+    expect(planDeLaVersion(atorada, 'PRO').monthly.stripePriceId).toBeNull()
+    expect(version(atorada).preparacion.ultimoError).toMatchObject({ etapa: 'PRECIO', ranura: 'PRO:monthly' })
+    expect(puntero()).toMatchObject({ currentVersionId: 'cv1', pendingVersionId: atorada })
+    expect(lista('PRO')).toMatchObject({ currentPublicationId: 'pub_pro', pendingPublicationId: null })
+    expect(listaDe('PLAN:BASICO_2')).toBeUndefined()
+
+    restaurar()
+    await expect(reintentarPublicacion(atorada, STAFF)).resolves.toMatchObject({ number: 2 })
+    expect(puntero()).toMatchObject({ currentVersionId: atorada, pendingVersionId: null })
+    expect(planDeLaVersion(atorada, 'PRO').monthly.stripePriceId).toEqual(expect.stringMatching(/^price_n/))
+    LLAVES.forEach((llave, i) =>
+      expect(listaDe(llave)).toMatchObject({
+        currentPublicationId: version(atorada).hybridPublicationIds[CLAVES[i]],
+        pendingPublicationId: null,
+      }),
+    )
+  })
+
+  it('🔴 si el movimiento falla en la ÚLTIMA lista, no se mueve NINGUNA (ni el puntero): todo o nada', async () => {
+    mockRegla.mockImplementation(async (_tx: unknown, key: string) => {
+      if (key === 'PLAN:PRO:YEARLY' && base.candadoTomado('plan-offer-publish'))
+        throw Object.assign(new Error('rompe una promoción'), { statusCode: 409, code: 'HYBRID_LIST_BREAKS_PROMOTIONS' })
+    })
+    await expect(publicarVersion(entradaV2Valida(), 1, STAFF)).rejects.toMatchObject({ code: 'HYBRID_LIST_BREAKS_PROMOTIONS' })
+    const atorada = pendienteId()
+    const ids = version(atorada).hybridPublicationIds
+    expect(version(atorada)).toMatchObject({ status: 'PREPARING', number: null })
+    expect(puntero()).toMatchObject({ currentVersionId: 'cv1', pendingVersionId: atorada })
+    expect(lista('PRO')).toMatchObject({ currentPublicationId: 'pub_pro', pendingPublicationId: ids.PRO })
+    expect(listaDe('PLAN:BASICO_2')).toMatchObject({ currentPublicationId: null, pendingPublicationId: ids.BASICO_2 })
+    expect(LLAVES.map(l => listaDe(l)!.pendingPublicationId)).toEqual(CLAVES.map(c => ids[c]))
+    expect(accionesDeLaOferta()).toEqual(['PLAN_OFFER_PUBLISH_STARTED'])
+  })
+
+  it('🔴 descartar una v2 pendiente que ligó las 6 listas (también la anual de BASICO_2) suelta las 6', async () => {
+    let n = 0
+    const ensure = mockEnsure.getMockImplementation()!
+    mockEnsure.mockImplementation(async (id: string) => {
+      if (++n === 6) throw new Error('Stripe no contestó')
+      return ensure(id)
+    })
+    await expect(publicarVersion(entradaV2Valida(), 1, STAFF)).rejects.toMatchObject({ details: { etapa: 'LISTA' } })
+    const atorada = pendienteId()
+    const ligadas = version(atorada).hybridPublicationIds
+    expect(listaDe('PLAN:BASICO_2:YEARLY')!.pendingPublicationId).toBe(ligadas['BASICO_2:YEARLY'])
+    expect(CLAVES.every(c => typeof ligadas[c] === 'string')).toBe(true)
+    const candadosAntes = base.candados.length
+
+    await descartarPublicacion(atorada, STAFF)
+
+    expect(LLAVES.map(l => listaDe(l)!.pendingPublicationId)).toEqual([null, null, null, null, null, null])
+    expect(lista('PRO')).toMatchObject({ currentPublicationId: 'pub_pro' })
+    expect(base.candados.slice(candadosAntes).map(c => c.llave)).toEqual(['plan-offer-publish', ...LLAVES.map(l => `precio:${l}`)])
+    expect(base.bitacora[base.bitacora.length - 1]).toMatchObject({
+      action: 'PLAN_OFFER_DISCARDED',
+      data: { versionId: atorada, hybridPublicationIds: ligadas },
+    })
+  })
+
+  it('🔴 un plan OCULTO o RETIRADO sale del catálogo (listed: false) en el mismo movimiento; al volver a la venta regresa', async () => {
+    const oculta = conCampo('BASICO_2', 'estado', 'OCULTO')
+    oculta.planes = oculta.planes.map(p => (p.id === 'PRO' ? { ...p, estado: 'RETIRADO' as const } : p))
+    await publicarVersion(oculta, 1, STAFF)
+    expect(LLAVES.map(l => listaDe(l)!.listed)).toEqual([false, false, true, true, false, false])
+
+    const deVuelta = conCampo('BASICO_2', 'estado', 'OCULTO')
+    await publicarVersion(deVuelta, 3, STAFF)
+    expect(LLAVES.map(l => listaDe(l)!.listed)).toEqual([false, false, true, true, true, true])
+  })
+
+  it('un plan OCULTO nuevo recibe su liga; el que ya la tenía la conserva; va en ligasDeOcultos, nunca en entradaV2', async () => {
+    await publicarVersion(conCampo('BASICO_2', 'estado', 'OCULTO'), 1, STAFF)
+    const liga = planDeLaVersion(puntero().currentVersionId, 'BASICO_2').ligaToken
+    expect(liga).toEqual(expect.stringMatching(/^[A-Za-z0-9_-]{22}$/))
+
+    const otra = conCampo('BASICO_2', 'estado', 'OCULTO')
+    otra.planes = otra.planes.map(p => (p.id === 'BASICO_2' ? { ...p, usuarios: 5 } : p))
+    await publicarVersion(otra, 3, STAFF)
+    expect(planDeLaVersion(puntero().currentVersionId, 'BASICO_2')).toMatchObject({ usuarios: 5, ligaToken: liga })
+
+    const estado = await estadoDeLaOferta()
+    expect(estado.vigente.ligasDeOcultos).toEqual({ BASICO_2: liga })
+    expect(JSON.stringify(estado.vigente.entradaV2)).not.toContain('ligaToken')
+    // Con una v2 vigente, `entradaV2` siempre viaja (con la v1 no: Codex código r1 #7).
+    expect(estado.vigente.entradaV2!.planes.find(p => p.id === 'BASICO_2')).toMatchObject({ estado: 'OCULTO', usuarios: 5 })
+  })
+
+  it('una v2 cuyo único cambio es agregar BASICO_2 publica (sin PLAN_OFFER_UNCHANGED); también una que sólo sube el tope de usuarios', async () => {
+    const sinBasico = definicionV2DePrueba()
+    sinBasico.planes = sinBasico.planes.filter(p => p.id !== 'BASICO_2')
+    sembrarV2(sinBasico)
+    await expect(publicarVersion(entradaV2Valida(), 2, STAFF)).resolves.toMatchObject({ number: 3 })
+    expect(version(puntero().currentVersionId).definition.planes.map((p: any) => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
+
+    await expect(publicarVersion(entradaV2Valida(), 4, STAFF)).rejects.toMatchObject({ statusCode: 400, code: 'PLAN_OFFER_UNCHANGED' })
+    await expect(publicarVersion(conCampo('BASICO_2', 'usuarios', 4), 4, STAFF)).resolves.toMatchObject({ number: 4 })
+  })
+
+  it('validarEntrada: un error de forma de la v2 sale por el id del plan (planes.<id>.<campo>); con un id inválido, por su índice', async () => {
+    const enTexto = conCampo('BASICO_2', 'monthlyNetCents', '49900' as unknown as number)
+    await expect(publicarVersion(enTexto, 1, STAFF)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'PLAN_OFFER_INVALID',
+      details: { issues: [{ path: 'planes.BASICO_2.monthlyNetCents', message: expect.any(String) }] },
+    })
+    const sinId = conCampo('BASICO_2', 'id', 7 as unknown as string)
+    sinId.planes = sinId.planes.map(p => (p.rango === 1 ? { ...p, monthlyNetCents: '1' as unknown as number } : p))
+    const err = await publicarVersion(sinId, 1, STAFF).catch(e => e)
+    expect(err.details.issues.map((i: { path: string }) => i.path).sort()).toEqual(['planes.1.id', 'planes.1.monthlyNetCents'])
+    // Una regla de negocio ya sale por el id.
+    // Sin tarjeta, la prueba es de 1 a 90 días: 0 no vale.
+    await expect(publicarVersion(conCampo('BASICO_2', 'trialDays', 0), 1, STAFF)).rejects.toMatchObject({
+      details: { issues: [{ path: 'planes.BASICO_2.trialDays', message: expect.any(String) }] },
+    })
+    expect(base.llamadasA('planOfferVersion', 'create')).toHaveLength(0)
+  })
+
+  it('vista previa de una v2: compara todos los planes (agregados y quitados, estado, usuarios, precios) y no escribe', async () => {
+    const vista = await vistaPreviaDeLaOferta(entradaV2Valida())
+    expect(vista.cambios).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ plan: 'BASICO_2', campo: 'plan', antes: null }),
+        { plan: 'PRO', campo: 'rango', antes: 1, despues: 2 },
+        { plan: 'PREMIUM', campo: 'rango', antes: 2, despues: 3 },
+      ]),
+    )
+    expect(vista.preciosNuevos).toEqual(expect.arrayContaining(['BASICO_2:monthly', 'BASICO_2:annual']))
+    expect(vista.problemas).toEqual([])
+    expect(base.llamadasA('planOfferVersion', 'create')).toHaveLength(0)
+    expect(llamadasAStripe()).toBe(0)
   })
 })

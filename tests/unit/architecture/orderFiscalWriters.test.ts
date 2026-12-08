@@ -1018,6 +1018,12 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     class: 'METADATA',
     why: 'tableId only (residual: Table FOR UPDATE → Order vs split Order → child insert KEY SHARE Table)',
   },
+  // hz:ea4f509b:D2: al cambiar de clase, la cuenta de la reserva vieja pasa a la nueva; sólo se mueve el vínculo.
+  'src/services/dashboard/reservation.dashboard.service.ts#rescheduleClassReservation': {
+    class: 'METADATA',
+    why: 'reservationId only: the class change carries the old reservation account to the new one',
+    markers: ['tx.order.updateMany({ where: { reservationId, venueId }, data: { reservationId: creada.id } })'],
+  },
   'src/services/tpv/table.tpv.service.ts#assignOrderWaiterInTransaction': { class: 'METADATA', why: 'servedById only' },
   'src/services/tpv/table.tpv.service.ts#assignTable': {
     class: 'PRIVATE_CREATION',
