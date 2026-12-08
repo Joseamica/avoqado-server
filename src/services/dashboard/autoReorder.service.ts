@@ -68,11 +68,13 @@ export async function tarifasVigentes(tx: Prisma.TransactionClient, venueId: str
 }
 
 /**
- * El total con IVA de una orden con este subtotal, tal como lo guarda su columna (al centavo): el `totalAmount` de
- * `calcularTotalesDeOrden` sin comisión, redondeado. El tope y la orden usan ESTE número (D42).
+ * El total con IVA de una orden con este subtotal, como lo guarda la orden: subtotal al centavo + su IVA al centavo, la misma cuenta
+ * que `calcularTotalesDeOrden` sin comisión (D51: el total es la suma de lo que se ve, como el CFDI). El tope y la orden usan ESTE
+ * número (D42).
  */
 export function totalConIva(subtotal: Decimal): Decimal {
-  return subtotal.mul(IVA_DE_LA_ORDEN.add(1)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+  const base = subtotal.toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+  return base.add(base.mul(IVA_DE_LA_ORDEN).toDecimalPlaces(2, Decimal.ROUND_HALF_UP))
 }
 
 /**

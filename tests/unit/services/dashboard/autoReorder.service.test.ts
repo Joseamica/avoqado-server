@@ -292,10 +292,11 @@ describe('runAutoReorderForVenue', () => {
     expect(deps.createPurchaseOrdersFromSuggestions).toHaveBeenCalledWith(VENUE, ['c'], expect.anything())
   })
 
-  it('totalConIva redondea al centavo como la columna del total', () => {
-    expect(autoReorder.totalConIva(new Decimal('202.02')).toString()).toBe('234.34') // 234.3432
-    expect(autoReorder.totalConIva(new Decimal('0.0125')).toString()).toBe('0.01') // 0.0145
-    expect(autoReorder.totalConIva(new Decimal('0.03125')).toString()).toBe('0.04') // 0.03625 → mitad hacia arriba
+  it('totalConIva es la suma de lo que se ve: subtotal al centavo + su IVA al centavo (D51)', () => {
+    expect(autoReorder.totalConIva(new Decimal('202.02')).toString()).toBe('234.34') // 202.02 + 32.32
+    expect(autoReorder.totalConIva(new Decimal('0.0125')).toString()).toBe('0.01') // 0.01 + 0.00
+    expect(autoReorder.totalConIva(new Decimal('0.03125')).toString()).toBe('0.03') // 0.03 + 0.00, no 0.04 (0.03125 × 1.16 redondeado)
+    expect(autoReorder.totalConIva(new Decimal('10.013')).toString()).toBe('11.61') // 10.01 + 1.60, como el alta del panel
     expect(autoReorder.totalConIva(new Decimal(0)).toString()).toBe('0')
   })
 
