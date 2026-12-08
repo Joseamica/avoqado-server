@@ -456,6 +456,15 @@ export function repartosDeLaOrden(
   return calcular(renglones, filas, o).finales
 }
 
+/**
+ * D5 (hz:518a5782): los centavos que el reparto canónico le pone a `nueva`, una fila que todavía no existe y es la más reciente, con lo
+ * que la cuenta ya tiene y sin re-derivar nada (como la sincronización al aplicarla). Es el número que el recálculo le dará después
+ * (`importesDeLasFilas`, D1): el motor topa con esto un % de ámbito para no guardar más de lo que reparte.
+ */
+export function loQueLeCabe(renglones: RenglonParaReparto[], filas: FilaParaReparto[], nueva: FilaParaReparto): number {
+  return Object.values(calcular(renglones, [...filas, nueva], {}).finales.get(nueva.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
+}
+
 /** Lo que cada renglón todavía puede recibir después de todas las filas de la orden (P11 elige y topa el premio con esto). */
 export function capacidadRestante(renglones: RenglonParaReparto[], filas: FilaParaReparto[]): Map<string, number> {
   return calcular(renglones, filas, {}).capacidad
@@ -646,7 +655,7 @@ export function cuentaLlena(renglones: Array<{ total: unknown }>, filas: Array<{
 export function recorteDeFila(
   fila: FilaParaRecorte,
   renglones: RenglonQueCambia[],
-  contexto?: { vivos: RenglonParaReparto[]; cuentaLlena: boolean },
+  contexto?: { vivos: RenglonParaReparto[]; cuentaLlena: boolean; capacidad?: ReadonlyMap<string, number> },
 ): Recorte {
   const salen = new Map(renglones.map(r => [r.id, r] as const))
   const monto = aCentavos(fila.amount)
@@ -674,7 +683,11 @@ export function recorteDeFila(
     // importe sin tope, con los renglones de antes del cambio, es mayor que el guardado: no cupo, al crearlo o al recalcular) sobrevive
     // mientras le quede un renglón que valga algo: se recorta a $0 y el recálculo que siempre sigue lo vuelve a derivar. Antes,
     // `quita ≥ monto` lo borraba y al liberar lugar ya no volvía. Fuera de una cuenta llena, el recorte es exactamente el de siempre.
-    if (quita >= monto && contexto?.cuentaLlena && seRecalculaDentroDeSuAmbito(fila)) {
+    // D5 (hz:518a5782): desde D1 (6-dic) un % también se topa contra SU ámbito, así que «llena» vale también para su ámbito: todos sus
+    // renglones sin lugar (`capacidad`, medida antes del cambio). Así anular B no borra un 80 % de A y B que sigue valiendo para A.
+    const capacidad = contexto?.capacidad
+    const ambitoLleno = !!capacidad && destinos.filter(id => capacidad.has(id)).every(id => capacidad.get(id)! <= 0)
+    if (quita >= monto && (contexto?.cuentaLlena || ambitoLleno) && seRecalculaDentroDeSuAmbito(fila)) {
       const sinTope = importeSinTope(contexto.vivos, fila, regaladoPorRenglon(contexto.vivos, []))
       const porId = new Map(contexto.vivos.map(r => [r.id, r] as const))
       const quedaConValor = quedan.some(id => {

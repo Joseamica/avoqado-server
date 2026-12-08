@@ -14,6 +14,7 @@ import {
   importesDeLasFilas,
   impuestoQueSeLlevan,
   leerReparto,
+  loQueLeCabe,
   mismoReparto,
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
@@ -989,5 +990,93 @@ describe('recorteDeFila — B2c (P4, P5): qué pasa con una fila cuando salen re
     it('control — sin contexto (otro llamador) el recorte es el de develop', () => {
       expect(recorteDeFila(pctDeAmbito(0, { a: 0, b: 0 }), [sale('a')])).toEqual({ accion: 'RETIRAR', quitaCents: 0 })
     })
+
+    // D5 (hz:518a5782): desde D1 (6-dic) un % de ámbito también se topa contra SU ámbito, no sólo contra la cuenta. La decisión (ii) dice
+    // «topado» sin pedir que toda la cuenta esté llena: basta con que no le quepa más en sus renglones (todos sin lugar).
+    describe('🔴 D5: con su ÁMBITO lleno (todos sus renglones sin lugar) aunque la cuenta no lo esté, también sobrevive', () => {
+      const cienA = { productos: ['pa'], categorias: [] }
+      const d5 = () => {
+        const vivosD5 = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c1'), rp('c', 100, 'pc', 'c9')]
+        const cien = fila('cien', 100, { ...dirigido({ a: 10000 }), ambito: cienA }, { type: 'PERCENTAGE', value: 100 })
+        // El 80 % de A y B ($160) guardó lo que le cupo: nada en A (el 100 % la llenó) y $100 en B.
+        const ochenta = fila('cat', 100, { ...dirigido({ a: 0, b: 10000 }), ambito }, { type: 'PERCENTAGE', value: 80, createdAt: t(1) })
+        return { vivosD5, filasD5: [cien, ochenta], ochenta }
+      }
+
+      it('anular B (Codex r2 #1 de D4): el 80 % se recorta a $0 y no se retira; el recálculo lo vuelve a derivar sobre A', () => {
+        const { vivosD5, filasD5, ochenta } = d5()
+        expect(cuentaLlena(vivosD5, filasD5)).toBe(false)
+        expect(
+          recorteDeFila(ochenta, [sale('b')], { vivos: vivosD5, cuentaLlena: false, capacidad: capacidadRestante(vivosD5, filasD5) }),
+        ).toEqual({
+          accion: 'RECORTAR',
+          quitaCents: 10000,
+          amountCents: 0,
+          appliedToItemIds: [],
+          reparto: { ...dirigido({ a: 0 }), ambito },
+        })
+      })
+      it('control — Codex r7 #1 con la capacidad: A aún tiene lugar ($14.85), así que no está topado ⇒ se retira como develop', () => {
+        const vivosR7 = [
+          rp('a', 15, 'pa', 'c1'),
+          rp('b', 0.5, 'pb', 'c1'),
+          rp('c', 0.99, 'pc', 'c1', { isCortesia: true, discountAmount: 0.99 }),
+        ]
+        const uno = fila('cat', 0.15, { ...dirigido({ a: 15, b: 0 }), ambito }, { type: 'PERCENTAGE', value: 1 })
+        const filasR7 = [fila('esp', 0.99, dirigido({ c: 99 }, true)), uno]
+        const contexto = { vivos: vivosR7, cuentaLlena: false, capacidad: capacidadRestante(vivosR7, filasR7) }
+        expect(recorteDeFila(uno, [sale('a')], contexto)).toEqual({ accion: 'RETIRAR', quitaCents: 15 })
+      })
+      it('control — Codex r5 #2 con la capacidad: tope del catálogo $1 sobre A $1,000 (con lugar) ⇒ se retira como develop', () => {
+        const conTope = fila('cat', 1, { ...dirigido({ a: 100, b: 0 }), ambito, tope: 1 }, { type: 'PERCENTAGE', value: 10 })
+        const vivosR5 = [rp('a', 1000, 'pa', 'c1'), rp('b', 1, 'pb', 'c1')]
+        const contexto = { vivos: vivosR5, cuentaLlena: false, capacidad: capacidadRestante(vivosR5, [conTope]) }
+        expect(recorteDeFila(conTope, [sale('a')], contexto)).toEqual({ accion: 'RETIRAR', quitaCents: 100 })
+      })
+      it('control — con la capacidad pero sin topar (su importe sin tope = el guardado) ⇒ el recorte de siempre', () => {
+        const vivosX = [rp('a', 45, 'pa', 'c1'), rp('b', 45, 'pb', 'c1')]
+        const pct = pctDeAmbito(9, { a: 450, b: 450 })
+        expect(recorteDeFila(pct, [sale('a')], { vivos: vivosX, cuentaLlena: false, capacidad: capacidadRestante(vivosX, [pct]) })).toEqual(
+          {
+            accion: 'RECORTAR',
+            quitaCents: 450,
+            amountCents: 450,
+            appliedToItemIds: [],
+            reparto: { ...dirigido({ b: 450 }), ambito },
+          },
+        )
+      })
+    })
   })
+})
+
+describe('🔴 D5 (hz:518a5782) — loQueLeCabe: un % NUEVO de ámbito guarda lo que el reparto le puede poner, como el recálculo', () => {
+  const ambito = { productos: [], categorias: ['c1'] }
+  const ochentaA = (id: string, amount: number, s = 0) =>
+    fila(id, amount, nuevoRepartoDirigido(amount, { a: 100 }, { espejo: false, ambito }), {
+      type: 'PERCENTAGE',
+      value: 80,
+      createdAt: t(s),
+    })
+  const renglones = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c9')]
+
+  it('80 % sobre A que otro 80 % ya rebajó: le caben $20, no $80', () => {
+    expect(loQueLeCabe(renglones, [ochentaA('uno', 80)], ochentaA('nueva', 80, 1))).toBe(2000)
+  })
+  it('control — sin otro descuento en A le cabe todo ($80)', () => {
+    expect(loQueLeCabe(renglones, [], ochentaA('nueva', 80, 1))).toBe(8000)
+  })
+  it('A ya regalada por otro descuento: le cabe $0 (la fila nace en $0 y crece al liberar lugar)', () => {
+    expect(loQueLeCabe(renglones, [fila('cien', 100, dirigido100A())], ochentaA('nueva', 80, 1))).toBe(0)
+  })
+  it('el mismo número que el recálculo (`importesDeLasFilas`) le da a la fila', () => {
+    const uno = ochentaA('uno', 80)
+    const nueva = ochentaA('nueva', 80, 1)
+    const { montosRederivados } = importesDeLasFilas(renglones, [uno, nueva])
+    expect(aCentavos(montosRederivados.get('nueva'))).toBe(loQueLeCabe(renglones, [uno], nueva))
+  })
+
+  function dirigido100A() {
+    return nuevoRepartoDirigido(100, { a: 100 }, { espejo: false })
+  }
 })

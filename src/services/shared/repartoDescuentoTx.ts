@@ -9,6 +9,7 @@ import type { TxConReintento } from '@/utils/serializableRetry'
 import {
   aCentavos,
   comoJson,
+  capacidadRestante,
   cuentaLlena,
   impuestoQueSeLlevan,
   leerReparto,
@@ -320,7 +321,8 @@ export async function recortarDescuentosDeRenglones(
   // si le queda un renglón que valga algo.
   const vivos = await renglonesParaReparto(tx, orderId)
   const filas = await filasDeLaOrden(tx, orderId)
-  const contexto = { vivos, cuentaLlena: cuentaLlena(vivos, filas) }
+  // D5 (hz:518a5782): y el lugar que le queda a cada renglón, para saber si el ámbito de un % está lleno aunque la cuenta no.
+  const contexto = { vivos, cuentaLlena: cuentaLlena(vivos, filas), capacidad: capacidadRestante(vivos, filas) }
   const decisiones = filas
     .map(fila => ({ fila, recorte: recorteDeFila(fila, cambian, contexto) }))
     .filter(d => d.recorte.accion !== 'NADA')
