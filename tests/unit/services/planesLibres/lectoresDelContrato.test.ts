@@ -59,6 +59,8 @@ beforeEach(() => {
   prismaMock.hybridContract.findMany.mockResolvedValue([])
   prismaMock.staffVenue.groupBy.mockResolvedValue([] as never)
   prismaMock.invitation.groupBy.mockResolvedValue([] as never)
+  prismaMock.invitation.count.mockReset().mockResolvedValue(0 as never)
+  prismaMock.capabilityGrant.findFirst.mockReset().mockResolvedValue(null as never)
 })
 
 describe('tope de usuarios', () => {
@@ -105,6 +107,30 @@ describe('tope de usuarios', () => {
     conGanador(ganador())
     prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 3 } }] as never)
     await expect(assertCanAddSeatsBulk([], { reactivaciones: [V] })).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
+  })
+
+  it('reactivar en la sucursal PRINCIPAL: su propia invitación no se cuenta (off-by-one), otra pendiente sí', async () => {
+    conGanador(ganador())
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 2 } }] as never)
+    prismaMock.invitation.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 1 } }] as never) // la propia
+    prismaMock.invitation.count.mockResolvedValue(0 as never)
+    const opts = { primaryVenueId: V, excludeInvitationId: 'cinv-propia', reactivaciones: [V] }
+    await expect(assertCanAddSeatsBulk([], opts)).resolves.toBeUndefined()
+    expect(prismaMock.invitation.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({ venueId: V, id: { not: 'cinv-propia' } }),
+    })
+    prismaMock.invitation.count.mockResolvedValue(1 as never) // además, la de otra persona
+    await expect(assertCanAddSeatsBulk([], opts)).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
+  })
+
+  // M-4: fija la diferencia de HOY entre los dos lectores (no se unifica aquí). Un Pro híbrido CLÁSICO (contrato sin planId, con
+  // concesión viva), sin fila PLAN_PRO y sin contratos nuevos: el lector de un negocio lo ve Pro (sin límite) por la concesión;
+  // el de lote sólo mira filas PLAN_* y el Básico, así que le pone el tope de Gratis.
+  it('igual que antes: Pro híbrido clásico sin fila PLAN_PRO → getVenueSeatCap sin límite; assertCanAddSeatsBulk, tope de Gratis', async () => {
+    prismaMock.capabilityGrant.findFirst.mockResolvedValue({ contract: { planTier: 'PRO' } } as never)
+    expect(await getVenueSeatCap(V)).toBeNull()
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: FREE_TIER_SEAT_CAP } }] as never)
+    await expect(assertCanAddSeatsBulk([V])).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
   })
 
   it('igual que antes: reactivar en un negocio clásico (Gratis) lleno no se cuenta', async () => {

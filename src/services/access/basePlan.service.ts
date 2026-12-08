@@ -374,7 +374,7 @@ export async function getVenueGrantedFeatureCodes(venueId: string): Promise<stri
 }
 
 /**
- * `esperarTodasLasRamas` (sólo el snapshot del poll de la pantalla del cliente): las 5 ramas terminan antes de propagar un
+ * `esperarTodasLasRamas` (sólo el snapshot del poll de la pantalla del cliente): las 6 ramas terminan antes de propagar un
  * error, para que el lugar del poll no se suelte con consultas vivas (F0-B, Codex r2 #2). Sin la opción —el `/settings` del POS,
  * la TPV, el dashboard y el MCP—, el `Promise.all` de siempre: misma latencia y el mismo primer rechazo (Codex r3 N2).
  */

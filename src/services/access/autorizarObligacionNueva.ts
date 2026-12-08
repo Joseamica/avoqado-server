@@ -120,6 +120,8 @@ export async function autorizarObligacionNueva<T>(
           WHERE v.id = ${venueId} AND o."onboardingCompletedAt" IS NULL FOR UPDATE OF o`
       // Planes libres (B4, E10 · r4 #6): un Checkout o un cambio clásico no vende encima de una obligación local (prueba, prepago o
       // cortesía, vigente o futura), aunque una fila clásica de mayor rango gane hoy. La compra híbrida sí pasa: decide el camino nuevo.
+      // Todo lo que no es HYBRID se niega (por defecto): hoy las funciones sueltas se compran como HYBRID, así que esto no las frena;
+      // una intención nueva tiene que decidirlo aquí.
       else if (await hayObligacionLocal(venueId, new Date(), tx))
         return {
           rechazo: new AppError(

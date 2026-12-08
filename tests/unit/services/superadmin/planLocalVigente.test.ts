@@ -20,7 +20,12 @@ jest.mock('@/services/dashboard/planState.service', () => ({
 }))
 jest.mock('stripe')
 
-import { activateVenuePlan, deactivateVenuePlan, grantVenuePlanTrial } from '@/services/superadmin/subscription.service'
+import {
+  activateVenuePlan,
+  adjustVenuePlanEndDate,
+  deactivateVenuePlan,
+  grantVenuePlanTrial,
+} from '@/services/superadmin/subscription.service'
 import { assignCompPlan, enableFeatureForVenue, extendPlanTrial, grantTrialForVenue } from '@/services/dashboard/superadmin.service'
 
 const PRO = { id: 'feature-pro', code: 'PLAN_PRO', monthlyPrice: 1158.84 }
@@ -87,6 +92,27 @@ describe('lo que quita cobertura sigue pasando (r5 #6)', () => {
 
   it('«Asignar plan comp» Gratis (quita el clásico) no pregunta por contratos locales', async () => {
     await expect(assignCompPlan('cven1', 'FREE', 'sa-1')).resolves.toBeDefined()
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('«Ajustar vigencia» del Pro clásico con una obligación local (M-1)', () => {
+  const filaPro = { id: 'vf-pro', endDate: new Date(Date.now() + 10 * DIA), stripeSubscriptionId: null }
+
+  it('alargar (+días) da cobertura clásica → 409 PLAN_LOCAL_VIGENTE bajo el candado, sin escribir', async () => {
+    prismaMock.venueFeature.findFirst.mockResolvedValue(filaPro as never)
+    await expect(adjustVenuePlanEndDate('cven1', 15, 'sa-1')).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_LOCAL_VIGENTE' })
+    expect(prismaMock.venueFeature.updateMany).not.toHaveBeenCalled()
+    const candado = prismaMock.$queryRaw.mock.invocationCallOrder[0]
+    expect(prismaMock.contratoLocal.findMany.mock.invocationCallOrder[0]).toBeGreaterThan(candado)
+  })
+
+  it('acortar (−días) quita cobertura: sigue pasando y no pregunta por contratos locales', async () => {
+    prismaMock.venueFeature.findFirst.mockResolvedValue(filaPro as never)
+    await expect(adjustVenuePlanEndDate('cven1', -5, 'sa-1')).resolves.toBeDefined()
+    expect(prismaMock.venueFeature.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'vf-pro', stripeSubscriptionId: null } }),
+    )
     expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
   })
 })

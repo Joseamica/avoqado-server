@@ -430,6 +430,8 @@ export async function adjustVenuePlanEndDate(venueId: string, deltaDays: number,
   const vinculo = await vinculoDelPlan(venueId)
   await exigirSinObligacionViva(vinculo, 'ajustar la vigencia del plan')
   return runAuditedPlanMutation(venueId, actorId, 'SUPERADMIN_PLAN_ENDDATE_ADJUSTED', async tx => {
+    // B4 (M-1): alargar da cobertura clásica; encima de un plan local, no (bajo el candado de obligaciones). Acortar sí pasa.
+    if (deltaDays > 0) await exigirSinObligacionLocal(tx, venueId)
     const vf = await tx.venueFeature.findFirst({
       where: { venueId, feature: { code: PLAN_PRO_FEATURE_CODE } },
       select: { id: true, endDate: true, stripeSubscriptionId: true },
