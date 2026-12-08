@@ -125,7 +125,10 @@ function aplicar(
 const NO_LLEGA = { statusCode: 400, code: 'DESCUENTO_COMPRA_MINIMA', message: expect.stringContaining('compra mínima de $500.00') }
 const importe = (create: jest.Mock) => Number(create.mock.calls[0][0].data.amount)
 
-beforeEach(() => jest.mocked(apartarUsoDeMesaEnTx).mockClear())
+beforeEach(() => {
+  jest.mocked(apartarUsoDeMesaEnTx).mockClear()
+  jest.mocked(recalculateOrderTotals).mockClear()
+})
 
 describe('D16 · compra mínima del catálogo en Mesas', () => {
   it.each([
@@ -136,8 +139,25 @@ describe('D16 · compra mínima del catálogo en Mesas', () => {
   ])('🔴 %s con mínimo $500 en una cuenta de $200 ⇒ 400 (la transacción deshace la fila y el uso)', async (_n, extra) => {
     const { promesa } = aplicar(catalogo(extra), { renglones: [renglon(200)] })
     await expect(promesa).rejects.toMatchObject(NO_LLEGA)
-    // Se compara DESPUÉS del recálculo: con la cuenta que de verdad queda.
-    expect(recalculateOrderTotals).toHaveBeenCalled()
+    // Con fila: se compara DESPUÉS del recálculo, con la cuenta que de verdad queda. La cortesía sin tope (D13-B) no deja fila: se
+    // mide con la misma regla pero SIN recalcular antes de regalar (Codex r6 #1, abajo).
+    if ((extra as { type?: string }).type === 'COMP' && !('maxDiscountAmount' in extra))
+      expect(recalculateOrderTotals).not.toHaveBeenCalled()
+    else expect(recalculateOrderTotals).toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r6 #1: la cortesía sin tope mide el mínimo sin recalcular (no sincroniza los repartos antes de que la cortesía retire lo suyo)', async () => {
+    const { promesa, tx } = aplicar(catalogo({ type: 'COMP', value: new Prisma.Decimal(100) }), { renglones: [renglon(200)] })
+    await expect(promesa).rejects.toMatchObject(NO_LLEGA)
+    expect(recalculateOrderTotals).not.toHaveBeenCalled()
+    expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+  })
+
+  it('Codex r6 #3: cortesía sin tope sin platillos por regalar: no dice «compra mínima» (sigue el aviso de la cortesía)', async () => {
+    const { promesa } = aplicar(catalogo({ type: 'COMP', value: new Prisma.Decimal(100) }), {
+      renglones: [{ ...renglon(0), isCortesia: true }],
+    })
+    await expect(promesa).rejects.not.toMatchObject({ code: 'DESCUENTO_COMPRA_MINIMA' })
   })
 
   it('🔴 los descuentos ya puestos bajan la base: $500 con $300 de otro descuento ($200 por pagar) no llega a $500', async () => {

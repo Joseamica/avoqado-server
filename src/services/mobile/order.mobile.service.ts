@@ -4028,11 +4028,14 @@ export async function applyOrderDiscountInTransaction(
     if (!(await apartarUsoDeMesaEnTx(tx, { venueId, orderId, discountId, enLaCola: opciones.enLaCola, quien: staffId ?? null })))
       throw new NotFoundError('Descuento no encontrado')
     // D16: la compra mínima también vale aquí. Se mide antes de regalar, con la regla del recálculo (lo que queda de los productos
-    // menos los descuentos ya puestos); el rechazo deshace el uso y este recálculo en la misma transacción.
+    // menos los descuentos ya puestos) pero SIN recalcular (Codex r6 #1: sincronizar los repartos aquí desligaba un % por categoría
+    // que la cortesía tenía que retirar, y la ronda siguiente salía rebajada). Conservar el resto de la cabecera es lo primero que
+    // hace la cortesía de todos modos (idempotente). Sin platillos por regalar no se mide: sigue el aviso de la cortesía (r6 #3).
     if (!opciones.enLaCola && discount.minPurchaseAmount != null) {
       await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
-      const antes = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
-      rechazarSiNoLlegaAlMinimo(antes.subtotal, aCentavos(antes.discountAmount))
+      const { leerImportesDeLaCuenta } = await import('./comp-item.mobile.service')
+      const cuenta = await leerImportesDeLaCuenta(tx, orderId)
+      if (cuenta.items.some(i => !i.isCortesia)) rechazarSiNoLlegaAlMinimo(cuenta.newSubtotal, aCentavos(cuenta.descuento))
     }
     const { compWholeOrderInTransaction } = await import('./comp-item.mobile.service')
     const reason = discount.name.trim() || 'Cortesía'

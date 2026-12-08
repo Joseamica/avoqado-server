@@ -231,6 +231,22 @@ export async function compWholeOrder(params: { venueId: string; orderId: string;
 }
 
 /**
+ * Lo que el recálculo leería de la cuenta (renglones, filas y sus importes con la regla de `importesDeLasFilas`), SIN escribir nada.
+ * 🔴 MONEY (auditoría): las filas con appliedToItemIds son POR ARTÍCULO y se respetan; el valor es el DENORMALIZADO de la
+ * fila, y las líneas de promoción quedan FUERA de la base de un % de cuenta (el combo ya trae su precio: $20 → $39.80).
+ * B2: UNA regla para los recalculadores (`importesDeLasFilas`): % de cuenta sobre los renglones sin promoción, como
+ * hoy; % dirigido con ámbito dentro de su ámbito (P1, Codex r2 N1).
+ * D16 (Codex r6 #1): la compra mínima de la cortesía sin tope se mide con esto y no con `recalculateOrderTotals`, que sincroniza los
+ * repartos (deja en $0 y desliga un % por categoría que la cortesía todavía tenía que retirar).
+ */
+export async function leerImportesDeLaCuenta(db: Prisma.TransactionClient, orderId: string) {
+  const items = await db.orderItem.findMany({ where: { orderId }, select: RENGLON_PARA_REPARTO_SELECT })
+  const newSubtotal = items.reduce((sum, i) => sum + Number(i.total), 0)
+  const orderDiscounts = await db.orderDiscount.findMany({ where: { orderId } })
+  return { items, orderDiscounts, newSubtotal, ...importesDeLasFilas(items, orderDiscounts) }
+}
+
+/**
  * Recomputes subtotal/total from the CURRENT item rows (comped lines contribute
  * 0) and re-derives percentage discounts, mirroring addItemsToOrder's recalc so
  * both paths agree on the order's money.
@@ -252,14 +268,7 @@ export async function recalculateOrderTotals(
   db: Prisma.TransactionClient,
   propinaYaCobrada = 0,
 ) {
-  const items = await db.orderItem.findMany({ where: { orderId }, select: RENGLON_PARA_REPARTO_SELECT })
-  const newSubtotal = items.reduce((sum, i) => sum + Number(i.total), 0)
-  const orderDiscounts = await db.orderDiscount.findMany({ where: { orderId } })
-  // 🔴 MONEY (auditoría): las filas con appliedToItemIds son POR ARTÍCULO y se respetan; el valor es el DENORMALIZADO de la
-  // fila, y las líneas de promoción quedan FUERA de la base de un % de cuenta (el combo ya trae su precio: $20 → $39.80).
-  // B2: UNA regla para los recalculadores (`importesDeLasFilas`): % de cuenta sobre los renglones sin promoción, como
-  // hoy; % dirigido con ámbito dentro de su ámbito (P1, Codex r2 N1). Repartos sincronizados en esta misma tx.
-  const { montosRederivados, descuento } = importesDeLasFilas(items, orderDiscounts)
+  const { items, orderDiscounts, newSubtotal, montosRederivados, descuento } = await leerImportesDeLaCuenta(db, orderId)
   let newDiscountAmount = descuento
   await sincronizarRepartos(db, orderId, { renglones: items, filas: orderDiscounts, montosRederivados })
   if (orderDiscounts.length === 0 && fallbackDiscount > 0) {
