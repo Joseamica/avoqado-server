@@ -524,7 +524,8 @@ describe('el efectivo de un pedido que vendió otro sistema se registra en el PO
 
   // Codex r7 #2: el panel tampoco cobra una cuenta de una sucursal sin ventas (como el efectivo del POS).
   it('«Liquidar Orden» del panel: 403 y ningún pago (Codex r7 #2)', async () => {
-    const cuenta = await f.nuevaVenta(100)
+    // Una cuenta fiada con saldo: sin saldo, «Liquidar» sale antes con «no hay saldo» y no prueba nada.
+    const cuenta = await prisma.order.create({ data: datosDeVenta({ remainingBalance: new Prisma.Decimal(100) }) })
     await ventasApagadas()
     await negada(settleOrder(f.venueId, cuenta.id, undefined, f.staffId))
     expect(await prisma.payment.count({ where: { venueId: f.venueId } })).toBe(0)
