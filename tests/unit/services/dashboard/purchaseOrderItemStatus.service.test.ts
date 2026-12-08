@@ -430,6 +430,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           unitPrice: new Decimal(10),
           rawMaterial: {
             id: RM_ID,
+            venueId: VENUE_ID,
             name: 'Azafrán',
             unit: 'KILOGRAM',
             currentStock: new Decimal(0),
