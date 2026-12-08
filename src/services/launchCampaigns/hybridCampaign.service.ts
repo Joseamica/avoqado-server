@@ -13,6 +13,8 @@ import { BASIC_PLAN_KEY, lockProducts, priceTransaction, productKeyOf } from './
 import { tomarCandadoDeLaOferta, versionQueCobra } from '@/services/billing/planOffer'
 import { codigosDelPlan, repartoVigente, type Repartos } from '@/services/access/repartoDePlanes'
 import { repartoDeLaVigente, repartosPublicados } from '@/services/access/repartosDeLaOferta'
+import { utcTs } from '@/utils/sqlDates'
+import { planesQueNoSeVenden } from './hybridBestOffer'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Valor requerido o formato no válido' })
 export const hybridCampaignBody = z
@@ -164,7 +166,8 @@ export async function revisarComposicionAntesDeStripe(publications: Array<{ defi
 function planesDe(publications: Array<{ definition: unknown; includedFeatureCodes: string[] }>) {
   return publications.flatMap(publication => {
     const definition = hybridOfferDefinition.parse(publication.definition)
-    return definition.kind === 'PLAN' ? [{ tier: definition.planTier, codes: publication.includedFeatureCodes }] : []
+    // Un plan por su id (Planes libres) congela las listas de SU versión: no se mide contra el reparto vigente.
+    return definition.kind === 'PLAN' && definition.planTier ? [{ tier: definition.planTier, codes: publication.includedFeatureCodes }] : []
   })
 }
 
@@ -401,6 +404,7 @@ export async function getPublicHybridOffer(slug: string, conocido: { basicoRetir
   const parentKey = parentKeyOf(campaign, publication)
   const parentOnSale = !campaign.promotionGroupId || (parentKey !== null && (await parentListsOnSale([parentKey])).has(parentKey))
   const retirado = basic && (conocido.basicoRetirado ?? (await basicoRetiradoPorElEditor()))
+  const planSinVenta = await esPlanQueNoSeVende(publication.definition)
   return {
     schemaVersion: 1,
     id: publication.id,
@@ -417,8 +421,52 @@ export async function getPublicHybridOffer(slug: string, conocido: { basicoRetir
     audience: campaign.audience,
     // PROMOTION: CHECK guarantees non-null
     placesRemaining: basic ? null : campaign.capacity! - campaign.reservedCount - campaign.redeemedCount,
-    purchaseAvailable: process.env.HYBRID_BILLING_ENABLED === 'true' && parentOnSale && !retirado,
+    purchaseAvailable: process.env.HYBRID_BILLING_ENABLED === 'true' && parentOnSale && !retirado && !planSinVenta,
   }
+}
+
+/**
+ * Codex código r2 #2: con una v2 vigente, la ficha de una promoción de plan lee el mismo estado de venta que el catálogo de la compra
+ * (`planesQueNoSeVenden`): la de un plan que la v2 no vende, o la de un plan por su id (la compra híbrida no los vende en el bloque A),
+ * sale con `purchaseAvailable: false`. Una oferta que no es de plan no lee la oferta de los planes; con la v1, `false` (lo de hoy).
+ */
+async function esPlanQueNoSeVende(definition: unknown): Promise<boolean> {
+  const plan = definition as { kind?: unknown; planTier?: unknown; planId?: unknown } | null
+  if (plan?.kind !== 'PLAN') return false
+  const noSeVenden = await planesQueNoSeVenden()
+  if (!noSeVenden) return false
+  return typeof plan.planId === 'string' || (typeof plan.planTier === 'string' && noSeVenden.has(plan.planTier))
+}
+
+/** Codex código r3 #2: cuántos ids a excluir lee cada página de «Ver ofertas», como máximo. */
+const TOPE_DE_PROMOCIONES_FUERA = 500
+
+/**
+ * Codex código r2 #2: con una v2 vigente, las promociones de «Ver ofertas» que no se anuncian (la misma regla que la ficha), para
+ * quitarlas en la base antes de paginar (el total sigue exacto). Con la v1, o si la oferta no se puede leer, ninguna y sin consulta.
+ * Las promociones de plan vigentes y listadas son pocas (una por producto de plan a la vez); aun así la consulta lleva tope (r3 #2),
+ * las más nuevas primero, como el listado, y avisa si lo alcanza.
+ *
+ * ponytail: el cruce con una reactivación (el founder reactiva una promoción de un plan que ya no se vende entre esta lectura y el
+ * listado) se acepta: es extremadamente raro, esa promoción sale anunciada en esa página y la cotización la rechaza con
+ * `PLAN_FUERA_DE_VENTA`, así que no se cobra. Cerrarlo exigiría leer las dos cosas en una misma transacción.
+ */
+async function promocionesDePlanQueNoSeAnuncian(now: Date): Promise<string[]> {
+  const noSeVenden = await planesQueNoSeVenden()
+  if (!noSeVenden) return []
+  const filas = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT c.id FROM "HybridCampaign" c
+    JOIN "HybridOfferPublication" p ON p.id = c."currentPublicationId"
+    WHERE c.purpose = 'PROMOTION' AND c.status = 'ACTIVE' AND c.listed AND c."endsAt" > ${utcTs(now)}
+      AND p.definition->>'kind' = 'PLAN'
+      AND (p.definition->>'planId' IS NOT NULL OR p.definition->>'planTier' = ANY(${[...noSeVenden]}::text[]))
+    ORDER BY c."createdAt" DESC, c.id DESC
+    LIMIT ${TOPE_DE_PROMOCIONES_FUERA}`
+  if (filas.length >= TOPE_DE_PROMOCIONES_FUERA)
+    logger.warn('Ver ofertas: las promociones de plan que no se anuncian llegaron al tope; las más viejas pueden salir anunciadas', {
+      tope: TOPE_DE_PROMOCIONES_FUERA,
+    })
+  return filas.map(fila => fila.id)
 }
 
 import { assertHybridSalesOpen } from './hybridPurchase.service'
@@ -558,6 +606,7 @@ export async function listPublicHybridOffers(input: unknown) {
   // The Básico is item 0 of the whole list: page 1 gives up one slot, later pages shift back by one, the total counts it.
   const pinned = basic ? 1 : 0
   const offset = (page - 1) * pageSize
+  const fuera = await promocionesDePlanQueNoSeAnuncian(now)
   const where: Prisma.HybridCampaignWhereInput = {
     purpose: 'PROMOTION',
     status: 'ACTIVE',
@@ -566,6 +615,7 @@ export async function listPublicHybridOffers(input: unknown) {
     endsAt: { gt: now },
     audience: { in: ['ALL', 'NEW_ORGANIZATIONS'] },
     ...(q ? { name: { contains: q, mode: 'insensitive' } } : {}),
+    ...(fuera.length ? { id: { notIn: fuera } } : {}),
   }
   const [rows, total] = await Promise.all([
     prisma.hybridCampaign.findMany({

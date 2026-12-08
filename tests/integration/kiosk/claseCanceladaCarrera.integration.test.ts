@@ -2,8 +2,8 @@
  * hz:d46b99a0:D1 — contra Postgres de verdad (los candados cruzados no se prueban con dobles).
  *
  * El kiosco toma los candados en el MISMO orden que la cancelación de la clase (clase → reserva). Así, una cancelación y una
- * llegada a la vez nunca se bloquean cruzadas: gana una completa y la otra la ve. Si la reserva se mueve de clase mientras el
- * kiosco espera, el kiosco vuelve a empezar con la clase nueva.
+ * llegada a la vez nunca se bloquean cruzadas: gana una completa y la otra la ve. Una reserva ya no cambia de clase (hz:ea4f509b:D2:
+ * cambiar de clase cancela la reserva y crea otra), así que el kiosco no tiene que volver a empezar con otra clase.
  *
  * Para cruzarlas de verdad, un «bloqueador» (otro cliente) retiene la fila de una reserva: las operaciones se lanzan, se quedan
  * esperando en cadena (se ve en `pg_blocking_pids`) y sólo entonces se suelta.
@@ -233,25 +233,6 @@ describe('D1 · clase cancelada contra el kiosco, con dos transacciones reales',
     expect(c.error).toBeNull()
     expect(await estado(res)).toBe('CHECKED_IN')
     expect(await estadoDeLaClase(cs)).toBe('CANCELLED')
-  })
-
-  it('el kiosco tiene la clase A; recepción mueve la reserva a B y cancela B a la vez ⇒ sin abortos de Postgres; el kiosco reintenta, ve B cancelada y sale 409', async () => {
-    const a = await clase()
-    const bClase = await clase()
-    const res = await reservaEn(a)
-    // Recepción: mueve la reserva (y se queda con su fila); después cancela B.
-    const recepcion = await aMedias(
-      tx => tx.$executeRaw`UPDATE "Reservation" SET "classSessionId" = ${bClase} WHERE id = ${res}`,
-      tx => tx.$executeRaw`UPDATE "ClassSession" SET status = 'CANCELLED' WHERE id = ${bClase}`,
-    )
-    const llegada = resultado(kioskCheckInReservation({ venueId: venueId!, reservationId: res, now: new Date() }))
-    await recepcion.esperando(1)
-    recepcion.soltar()
-    await recepcion.fin
-    const l = await llegada
-    expect(esAbortoDePostgres(l.error)).toBe(false)
-    expect(l.error).toMatchObject({ statusCode: 409, message: CLASE_CANCELADA_MSG })
-    expect(await estado(res)).toBe('CONFIRMED')
   })
 
   it('cancelar la clase a la vez que se corrige «No asistió» desde el kiosco ⇒ la corrección sale 409, la reserva sigue NO_SHOW y el saldo no se mueve', async () => {

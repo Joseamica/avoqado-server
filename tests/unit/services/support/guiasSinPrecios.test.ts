@@ -10,7 +10,8 @@ import { SUPPORT_OVERVIEW_DIRECTORY, readLibrarySources } from '@/services/suppo
 
 const REMISION = 'El precio vigente de tu plan está en «Tu plan», en Facturación.'
 
-const PRECIO_DE_PLAN = /\$\s?(?:499|999|1,?699)\b|\b1699\b|30 días gratis|\$499 \+ IVA/
+// `(?!,\d)`: un monto con miles («$999,999.99», el tope del descuento manual) no es el precio de un plan.
+const PRECIO_DE_PLAN = /\$\s?(?:499|999|1,?699)\b(?!,\d)|\b1699\b|30 días gratis|\$499 \+ IVA/
 const TREINTA_JUNTO_A_UN_PLAN = /(?:plan\s+\p{L}+[^.\n]{0,40}30 días|30 días[^.\n]{0,40}(?:plan|Pro\b|Básico|Premium))/iu
 
 describe('ninguna guía escribe el precio de un plan', () => {
@@ -18,6 +19,11 @@ describe('ninguna guía escribe el precio de un plan', () => {
   const archivosDelMcp = fs
     .readdirSync(path.resolve(__dirname, '../../../../src/assets/mcp-knowledge'), { recursive: true, encoding: 'utf8' })
     .filter(f => f.endsWith('.md'))
+
+  it('un tope como «$999,999.99» no es precio de plan; «$999», «$999 + IVA» y «$1,699» sí', () => {
+    expect('El monto no puede ser mayor a $999,999.99').not.toMatch(PRECIO_DE_PLAN)
+    for (const precio of ['Pro cuesta $999', 'Pro $999 + IVA', 'Premium $1,699.', 'Básico $499.00']) expect(precio).toMatch(PRECIO_DE_PLAN)
+  })
 
   it('recorre las tres fuentes de readLibrarySources (ayuda, resúmenes y manual interno)', () => {
     expect(fuentes.some(s => s.internal)).toBe(true)

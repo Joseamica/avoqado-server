@@ -120,7 +120,12 @@ const req = (body: Record<string, unknown> = {}, params: Record<string, string> 
     body,
     authContext: { userId: 'user_1', orgId: 'org_1', venueId: 'pending', role: 'OWNER' },
   }) as unknown as Request
-const res = () => ({ status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis(), cookie: jest.fn().mockReturnThis() })
+const res = () => ({
+  status: jest.fn().mockReturnThis(),
+  json: jest.fn().mockReturnThis(),
+  cookie: jest.fn().mockReturnThis(),
+  set: jest.fn().mockReturnThis(),
+})
 const vaciar = async () => {
   for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r))
 }
@@ -366,6 +371,20 @@ describe('GET /progress (recarga y «Volver a comprobar»)', () => {
     expect(next).not.toHaveBeenCalled()
     expect(r.status).toHaveBeenCalledWith(200)
     expect(cuerpo(r).progress.planActivation).not.toHaveProperty('trialModality')
+  })
+
+  // Codex código r3 #5 (spec §3.6): con `?liga=` el progreso trae la cotización firmada de un plan oculto; la respuesta nunca se
+  // guarda en una caché, y como es el progreso de una organización, tampoco sin liga.
+  it.each([
+    ['sin liga', undefined],
+    ['con liga', 'liga_de_prueba_123456'],
+  ])('🔴 r3 #5: %s → Cache-Control: no-store', async (_caso, liga) => {
+    ;(onboardingProgressService.getOnboardingProgress as jest.Mock).mockResolvedValue(progreso)
+    const r = res()
+    const pedido = { ...req(), query: liga ? { liga } : {} } as unknown as Request
+    await getOnboardingProgress(pedido, r as unknown as Response, jest.fn())
+    expect(r.status).toHaveBeenCalledWith(200)
+    expect(r.set).toHaveBeenCalledWith('Cache-Control', 'no-store')
   })
 
   it('sin plan cobrado no consulta a Stripe', async () => {

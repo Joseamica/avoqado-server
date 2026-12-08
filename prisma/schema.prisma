@@ -510,6 +510,7 @@ model Venue {
   staffAssignments            StaffAssignment[]
   pricingPolicies             PricingPolicy[]
   wasteReports                InventoryWasteReport[]
+  productionRuns              InventoryProductionRun[]
   rawMaterialMovements        RawMaterialMovement[]
   lowStockAlerts              LowStockAlert[]
   stockBatches                StockBatch[] // FIFO batch tracking
@@ -582,6 +583,7 @@ model Venue {
   // ==========================================
   reservations           Reservation[]
   slotHolds              SlotHold[]
+  reservationCheckouts   ReservationCheckout[]
   classSessions          ClassSession[]
   waitlistEntries        ReservationWaitlistEntry[]
   reservationSettings    ReservationSettings?
@@ -2300,6 +2302,10 @@ model Product {
   gtin        String? // Global Trade Item Number (UPC/EAN barcode)
   name        String
   description String?
+  /// Marca del producto («Sabritas», «Peñafiel»; hz:5fad4f26:D18), opcional y sólo para reportes: no es el proveedor. Se guarda sin
+  /// espacios de sobra y reusando la forma que ya usa el negocio; el reporte junta las marcas sin mayúsculas, acentos ni espacios de
+  /// sobra. Ver src/services/menus/marcaDelProducto.ts.
+  brand       String?
 
   // Category relationship (flexible)
   categoryId String
@@ -2690,6 +2696,26 @@ model InventoryWasteReport {
   @@index([reportedByStaffId])
 }
 
+// Una corrida de «Registrar producción» (hz:ddfcd1d0:D4). Se inserta en la MISMA transacción que los lotes y los incrementos:
+// la misma clave con el mismo contenido devuelve `result` sin escribir nada, y nunca suma dos veces (no vence, a diferencia de
+// IdempotencyRequest, que guarda la respuesta después del commit).
+model InventoryProductionRun {
+  id             String   @id @default(cuid())
+  venueId        String
+  venue          Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  idempotencyKey String
+  requestHash    String
+  result         Json
+  createdById    String?
+  createdAt      DateTime @default(now())
+  // «Deshacer producción» (hz:ddfcd1d0:D4, founder 7-dic): la corrida no se borra; queda marcada con quién y cuándo, una sola vez.
+  undoneAt       DateTime?
+  undoneById     String?
+
+  @@unique([venueId, idempotencyKey])
+  @@index([venueId, createdAt])
+}
+
 model InventoryMovement {
   id          String    @id @default(cuid())
   inventoryId String
@@ -2888,6 +2914,12 @@ model RawMaterial {
 
   // Notifications
   notifyOnLowStock Boolean @default(true) // When false, low stock alerts still created but notifications are not sent
+
+  // «Lo hacemos aquí» (hz:ddfcd1d0:D4): sólo dice que aparece en «Registrar producción». No cambia venta, merma ni reembolso.
+  producedInHouse Boolean @default(false)
+  // La última corrida de «Registrar producción» de este insumo (hz:ddfcd1d0:D4, dirección A del 7-dic). Sólo la escribe esa corrida,
+  // bajo el candado del insumo; el panel manda la que vio y, si ya hay otra, el SERVIDOR no suma y pregunta «¿Es otra tanda?».
+  lastProductionRunId String?
 
   // Status
   active      Boolean   @default(true)
@@ -15774,6 +15806,19 @@ model Reservation {
   // D4: la corrección de un «No asistió» («Sí llegó»). A lo más una por reserva.
   noShowCorrection ReservationNoShowCorrection?
 
+  // hz:ea4f509b:D2: cambiar una reserva de CLASE a otra clase es cancelarla y reservar de nuevo en un solo paso; una reserva vive en
+  // una sola clase para siempre. La vieja queda cancelada apuntando a la nueva (repetir el cambio devuelve esa misma; su liga
+  // vieja enseña la nueva). null = no fue un cambio de clase.
+  changedToReservationId String?      @unique
+  changedTo              Reservation? @relation("ReservationClassChange", fields: [changedToReservationId], references: [id], onDelete: SetNull)
+  changedFrom            Reservation? @relation("ReservationClassChange")
+  // hz:ea4f509b:D2 (dirección B, 7-dic): la llave del cambio de clase que creó ESTA reserva. La pantalla manda una por cambio y la
+  // repite sólo al reintentar; repetir con la misma llave es «listo» con esta reserva. null = sin cambio, o pantalla sin llave.
+  changeRequestKey       String?
+  // Codex r9 #4–#6 (como Stripe): la huella de lo que se pidió con esa llave (la reserva vista, la clase, la hora que se vio y los
+  // lugares). La misma llave con otra huella es otro pedido: 409 CHANGE_KEY_REUSED.
+  changeRequestFingerprint String?
+
   // Tarjeta de sellos, fase 3 (hz:ca384958:D4): la llegada espera su sello. La marca se pone en el MISMO CAS que marca la
   // llegada; el barrido de lealtad la decide y la cierra. Sin plazo ni intentos: el barrido es una cola de Postgres.
   /// Desde cuándo espera su sello. Si el sello falla, el barrido la aparta 10 min (la pone en el futuro). null = no espera nada.
@@ -15785,6 +15830,7 @@ model Reservation {
   stampGeneration  Int       @default(0)
 
   @@unique([venueId, confirmationCode])
+  @@unique([venueId, changeRequestKey])
   @@index([venueId, status, startsAt])
   @@index([venueId, startsAt, endsAt])
   // Espejos de los dos índices de solapamiento, sobre el fin de BLOQUE. Sin
@@ -15955,6 +16001,8 @@ model SlotHold {
   staff                Staff?       @relation(fields: [staffId], references: [id], onDelete: Cascade)
   heldForReservationId String?
   heldForReservation   Reservation? @relation("ReservationRescheduleHolds", fields: [heldForReservationId], references: [id], onDelete: Cascade)
+  // hz:ea4f509b:D7: la cita por pagar que usa este apartado, si la hay.
+  reservationCheckout  ReservationCheckout?
   windowSemantics      String?
 
   partySize Int @default(1)
@@ -15977,6 +16025,54 @@ model SlotHold {
   @@index([venueId, staffId, startsAt])
   @@index([staffId, startsAt, endsAt])
   @@index([heldForReservationId, expiresAt])
+}
+
+// hz:ea4f509b:D7 — «Cita por pagar»: una cita de la página pública con anticipo en línea no existe como `Reservation` hasta que
+// Stripe confirma el pago. Mientras la clienta paga, esta fila guarda lo que aceptó (y la identidad que tendrá la cita) y su
+// apartado de horario (`SlotHold`) ocupa la agenda. Al llegar el pago, la cita se inserta UNA vez, ya pagada, con este mismo
+// `reservationId`/`confirmationCode`/`cancelSecret`; si ya no cabe, nace cancelada con su pago y se devuelve.
+enum ReservationCheckoutStatus {
+  ESPERANDO_PAGO
+  CREADA
+  VENCIDA
+  CANCELADA
+}
+
+model ReservationCheckout {
+  id      String                    @id @default(cuid())
+  venueId String
+  venue   Venue                     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  status  ReservationCheckoutStatus @default(ESPERANDO_PAGO)
+
+  // La identidad que tendrá la cita (la página ya la tiene desde el alta).
+  reservationId    String @unique
+  confirmationCode String
+  cancelSecret     String @unique
+
+  // Lo que la clienta aceptó: la entrada de `createReservation` y su contexto, y el bloque del ensayo (horario, preparación,
+  // profesionista, extras con su precio). La hora en que aceptó es `createdAt`.
+  solicitud      Json
+  bloqueAceptado Json
+
+  // El apartado de horario; un apartado tiene a lo más una cita por pagar.
+  holdId String?   @unique
+  hold   SlotHold? @relation(fields: [holdId], references: [id], onDelete: SetNull)
+
+  depositAmount       Decimal   @db.Decimal(10, 2)
+  ecommerceMerchantId String
+  checkoutSessionId   String?   @unique
+  // Vencimiento de la liga de Stripe.
+  expiresAt           DateTime
+  paymentIntentId     String?
+  paidAt              DateTime?
+  // Última vez que el GET de la clienta o el barrido le preguntaron a Stripe (turno del barrido).
+  lastStripeCheckAt   DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@unique([venueId, confirmationCode])
+  @@index([status, expiresAt])
+  @@index([venueId, createdAt])
 }
 
 enum ClassSessionStatus {

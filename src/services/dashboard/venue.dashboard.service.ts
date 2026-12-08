@@ -77,6 +77,7 @@ import {
   type Periodicidad,
   type PlanPagado,
 } from '../billing/planOffer'
+import { planDeLaOferta } from '../billing/planOfferV2'
 import {
   PLAN_ACCEPTANCE_TTL_MS,
   aceptacionSinUsar,
@@ -2269,7 +2270,7 @@ async function checkoutConLaOferta(args: {
         venueSlug: venue.slug,
         trialEnd,
         // B4 Task 2: la descripción de la suscripción en Stripe lleva el nombre de la versión citada.
-        planDisplayName: vigente.definition[tier].displayName,
+        planDisplayName: planDeLaOferta(vigente.definition, tier).displayName,
         // Task 9: entra con la versión que cotizó (la del comprobante); nunca se relee la vigente (Codex r3 #1).
         planFeaturesVersion: n,
         extraMetadata: { planOfferVersion: String(n), planOfferPrecioDe: String(n) },
@@ -2350,7 +2351,7 @@ async function checkoutDeLaAceptacion(args: {
         venueSlug: venue.slug,
         trialEnd,
         // B4 Task 2: la descripción de la suscripción en Stripe lleva el nombre de la versión aceptada.
-        planDisplayName: version.definition[tier].displayName,
+        planDisplayName: planDeLaOferta(version.definition, tier).displayName,
         // Task 9: entra con la versión ACEPTADA, aunque ya se haya publicado otra (Codex r3 #1).
         planFeaturesVersion: n,
         extraMetadata: { planOfferVersion: String(n), planOfferPrecioDe: String(n), planAcceptanceId: aceptacion.id },

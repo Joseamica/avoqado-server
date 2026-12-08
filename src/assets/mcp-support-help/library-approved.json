@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-07T14:37:30.166Z",
-  "approvedHash": "4c2b251ccccba105f6990217a22037bc8172c46c36399b758a28a5ee38b8a760",
+  "approvedAt": "2026-12-08T20:08:12.308Z",
+  "approvedHash": "1b8d0055a4fd23059c778adc38f76ae15eb08be60c0d45ee241281cb76089d34",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "9f6d58fbd5a70ce2ffded8b3be306410c4e90e92ea4f82a4cfeec90ec98eb1e9",
+      "sha256": "a832229b0309e61c8e359dd65c696304938dac29d78a978940168fe5db823602",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -274,7 +274,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "5dba6a0b538a3b85460ed69712f0f1bc439e688dbcd5edf0130ae28c8cf83f46",
+      "sha256": "7f742e6f76ea75a920922c6edc99204792fd1c0938ecd7aaa4ff1e737cc1e2dc",
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
@@ -333,7 +333,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "833cb924e0e21f05e9c0f0824ac8df45b905aa59f4116b0e8a492306828c9edf",
+      "sha256": "222ee555fc281cf0138451257ddf94b1e04eaa179ce2717fb48e05bf04bc17d4",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -342,7 +342,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "c1496022b6f63e1221b83f61981722c4d457e566abbe9a81d844cbe9df1192f0",
+      "sha256": "aba1649cf1a258232ec39feb11d4a3a9e7148c96b0a65391a44521623c6af791",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -350,7 +350,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "641c870ef224366baeadd3adad807d68214217bd1f5cc3ab3c58c23f596caef6",
+      "sha256": "9168d4bfb8596875eb457845e9c5044fdd7e34edd019d6ac29cf27704c052956",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -593,7 +593,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/configuracion/asignar-permisos-roles": {
-      "sha256": "55652853f675ed45956efe4b2ac171268801cd603c64bdaaa6262d3c50e8fc0f",
+      "sha256": "98799076d2cf55b994ba35268ec0c2541043897594ae74ae8754a4848719e739",
       "requiredPermissions": [
         "settings:manage"
       ]
@@ -785,6 +785,10 @@
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
     },
+    "dashboard/inventario/registrar-produccion": {
+      "sha256": "b3e6fe86a3fdf472bfe26ea67bf398c0c7b24db144b827ac971dd823d3a511ad",
+      "requiredPermissions": []
+    },
     "dashboard/inventario/ver-existencias-y-movimientos": {
       "sha256": "d66429b6bd352f7c007e77191636a6e28129bd83df138b93137704de58239651",
       "requiredPermissions": [
@@ -848,7 +852,7 @@
       ]
     },
     "dashboard/menu/crear-producto": {
-      "sha256": "198992d14e25ed5e9417c16c290c52efe34e8ca7a3f0e794df45e2dc24635dbe",
+      "sha256": "4772f2b978df99ca7f0ce61ab375484adcf82e68e5f470b692d1873a7be0ba9c",
       "requiredPermissions": [
         "menu:read",
         "menu:create",
@@ -1018,6 +1022,15 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reservaciones/cambiar-reserva-de-clase": {
+      "sha256": "629d2ba937ec46d74b28ae37d47aa4f9df66f97fec6faed1f81c620c213d5272",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:update"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
       "sha256": "bb8bd3acb54f620e73233f07552e18372b3b9bc79db2952a47573682a5c36d01",
       "requiredPermissions": [
@@ -1027,7 +1040,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "cf7d2a574f05cbb8028370a3581bfd2c3a1cc608e7ac7c4fafb133e2f66da7bf",
+      "sha256": "6ca6e0cc1f5d92bdd72c9ff4d192a7e8dfb862e3b063592eed3ddac5f1b7903e",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1089,6 +1102,14 @@
       "requiredPermissions": [
         "tpv:read"
       ]
+    },
+    "dashboard/terminales/menu-de-cada-aparato": {
+      "sha256": "4f42971eb21cdf91e35218a0b7a5c652276d0b34313a8247db8a4c9e5067d979",
+      "requiredPermissions": [
+        "tpv:update"
+      ],
+      "featureCode": "DEVICE_MENUS",
+      "gateKind": "FEATURE"
     },
     "dashboard/turnos/editar-o-eliminar-turno": {
       "sha256": "ee86dd4f7cfeb3d5a0935bd6513d28efa178ab480ceb6445cd5667182546ef95",
@@ -1183,7 +1204,7 @@
       "gateKind": "FEATURE"
     },
     "general/overview": {
-      "sha256": "551fee1092e685c8a55fe90223d906f68a7bf58a710073ca600c6ef36b1ad909",
+      "sha256": "6b5b9b801319cdfa8cf99ff3258495482345dc75d13eb859ba5b37db6e15adee",
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {
@@ -1518,7 +1539,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "1bc0bd73e1bc729e3561940e292b1c833c299fcff731bf55b02643b071f63f43",
+      "sha256": "71387520123a56773f324f3d71c68ba53edf7ee249131383a012587087eebd2a",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1680,7 +1701,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "cef73e929ad73a98a2ac9d364ad27be9468cbee08b8f7ad70e1dcf6f404b77a6",
+      "sha256": "55c8ded88c15dd5fe7b4c238bde51d57db0f2867394e47bda6d913abb461d6cb",
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {
@@ -1732,7 +1753,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "6ac58e6eef78366d8d5740cf50fdaab359027722309bd7815b7dc561ec752378",
+      "sha256": "5c9d0d68d8d5969017c8a1891d815e395d15260df2759a1817004db59d84933b",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1740,7 +1761,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "27a29676c92489b5ed7cc399dafadb1fe3b990292060123fbfab724513fc888a",
+      "sha256": "c5d61d3661015707b9ee12e1c6ccc313a9f0cce16fb4135f6c087ec3239590a5",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1748,7 +1769,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "dc0882c10c36108d422ea8d88d49a1b917ab29863ee58c22c1d26e81b4e69510",
+      "sha256": "f7e123d7484fec9b0eef89739e1ad85fc940fcdbea49890b1dcc184f9ae3454d",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",

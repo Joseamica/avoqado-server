@@ -4058,7 +4058,8 @@ router.get(
 router.put(
   '/venues/:venueId/purchase-orders/:poId/status',
   authenticateTokenMiddleware,
-  checkPermission('inventory:create'),
+  // D44 (hz:77bc0e80:D44): «editar», como el panel; con «crear» se aprobaba y se metían existencias.
+  checkPermission('inventory:update'),
   purchaseOrderMobileController.updateStatus,
 )
 
@@ -4070,7 +4071,8 @@ router.put(
 router.post(
   '/venues/:venueId/purchase-orders/:poId/receive',
   authenticateTokenMiddleware,
-  checkPermission('inventory:create'),
+  // D44 (hz:77bc0e80:D44): «editar», como el panel; con «crear» se aprobaba y se metían existencias.
+  checkPermission('inventory:update'),
   purchaseOrderMobileController.receiveStock,
 )
 

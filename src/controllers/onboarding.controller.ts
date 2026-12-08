@@ -47,6 +47,7 @@ import { toOfferRow } from '../services/launchCampaigns/launchCampaign.service'
 import { PLAN_ACTIVATION_STATUS } from '../services/launchCampaigns/launchCampaignEnums'
 import { standardPlanQuote } from '../services/access/planPricing.constants'
 import { MENSAJE_PLAN_NO_CONFIGURADO, versionQueCobra, type OfertaVigente } from '../services/billing/planOffer'
+import { ligaDeLaPeticion, planDePagoDe } from '../services/billing/planOfferV2'
 import { ofertaCambio } from '../services/billing/opcionesDeCompra'
 import { basicoDeLaBienvenida } from '../services/billing/avisosDelBasico'
 import { nombresDeLosPlanes } from '../services/billing/nombresDeLosPlanes'
@@ -261,24 +262,25 @@ function planQuoteDeHoy(quote: ReturnType<typeof standardPlanQuote>) {
 
 /** `planQuote` con la versión del editor: las llaves de siempre salen de la vigente y se suma `oferta`. */
 function planQuoteDeLaVersion(vigente: OfertaVigente, oferta: OfertaDelAlta) {
-  const d = vigente.definition
+  const pro = planDePagoDe(vigente.definition, 'PRO')
+  const premium = planDePagoDe(vigente.definition, 'PREMIUM')
   return {
     currency: 'MXN' as const,
     ivaIncluded: true as const,
-    trialDays: d.PRO.trialDays,
+    trialDays: pro.trialDays,
     tiers: {
       PRO: {
-        monthlyCents: d.PRO.monthly.grossCents,
-        annualCents: d.PRO.annual.grossCents,
-        monthlyNetCents: d.PRO.monthly.netCents,
-        annualNetCents: d.PRO.annual.netCents,
+        monthlyCents: pro.monthly.grossCents,
+        annualCents: pro.annual.grossCents,
+        monthlyNetCents: pro.monthly.netCents,
+        annualNetCents: pro.annual.netCents,
         intro: null,
       },
       PREMIUM: {
-        monthlyCents: d.PREMIUM.monthly.grossCents,
-        annualCents: d.PREMIUM.annual.grossCents,
-        monthlyNetCents: d.PREMIUM.monthly.netCents,
-        annualNetCents: d.PREMIUM.annual.netCents,
+        monthlyCents: premium.monthly.grossCents,
+        annualCents: premium.annual.grossCents,
+        monthlyNetCents: premium.monthly.netCents,
+        annualNetCents: premium.annual.netCents,
         intro: null,
       },
     },
@@ -347,7 +349,12 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
     let planQuote: ReturnType<typeof planQuoteDeHoy> | ReturnType<typeof planQuoteDeLaVersion> = planQuoteDeHoy(quote)
     try {
       const versionDelEditor = await versionQueCobra()
-      if (versionDelEditor) planQuote = planQuoteDeLaVersion(versionDelEditor, cotizarOferta(versionDelEditor, organizationId))
+      // A7: la `?liga=` de un plan OCULTO sólo viaja a la cotización (que la revisa y la firma en el comprobante); nunca al progreso.
+      if (versionDelEditor)
+        planQuote = planQuoteDeLaVersion(
+          versionDelEditor,
+          cotizarOferta(versionDelEditor, organizationId, new Date(), ligaDeLaPeticion(req.query?.liga)),
+        )
     } catch (error) {
       logger.warn('onboarding progress: no se pudo leer la oferta de planes; planQuote sale como hoy', {
         organizationId,
@@ -355,6 +362,9 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
       })
     }
 
+    // Codex código r3 #5 (spec §3.6): con `?liga=` la respuesta trae la cotización firmada de un plan oculto; es además el progreso
+    // de una organización: nunca en una caché, con o sin liga (como la oferta pública con liga).
+    res.set('Cache-Control', 'no-store')
     res.status(200).json({
       featureFlags: onboardingFeatureFlags(),
       progress: {

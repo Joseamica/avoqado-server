@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { existingId } from '../common/existingId.schema'
 import { MenuType, ProductType } from '@prisma/client'
 import { isNonInventoriable, NON_INVENTORIABLE_MESSAGE } from '../../services/dashboard/quantityInventoryRow'
+import { MARCA_MAX } from '../../services/menus/marcaDelProducto'
 
 // Common patterns and constants
 const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/ // HH:mm format
@@ -213,6 +214,9 @@ export const ProductBodyBase = z.object({
   gtin: z.string().max(GTIN_MAX_LENGTH).optional().nullable(),
   name: z.string().min(1, 'El nombre del producto es obligatorio').max(255),
   description: z.string().optional().nullable(),
+  // Marca (hz:5fad4f26:D18), sólo para reportes. Vacía o null = sin marca; el servicio la limpia y reusa la forma que ya usa el
+  // negocio (`resolverMarca`). Sin esta línea Zod haría strip del campo y la marca nunca se guardaría.
+  brand: z.string().trim().max(MARCA_MAX, `La marca no puede tener más de ${MARCA_MAX} caracteres`).optional().nullable(),
   categoryId: existingId('El ID de la categoría no es válido'),
   type: z.nativeEnum(ProductType).default(ProductType.FOOD), // Keep FOOD default for backwards compatibility
   price: z.number().positive('El precio debe ser mayor a cero').multipleOf(0.01),
@@ -744,6 +748,8 @@ export const ImportMenuSchema = z.object({
             price: z.number().nonnegative(),
             cost: z.number().nonnegative().optional(),
             description: z.string().optional(),
+            // Marca (hz:5fad4f26:D18). Ausente o vacía = la columna no se toca (re-importar sin la columna no borra marcas).
+            brand: z.string().trim().max(MARCA_MAX, `La marca no puede tener más de ${MARCA_MAX} caracteres`).optional(),
             type: z
               .enum([
                 // Legacy types (backwards compatibility - keep first)

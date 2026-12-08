@@ -1278,12 +1278,60 @@ describe('ClassSession Dashboard Service', () => {
       )
       expect(logActionMock).not.toHaveBeenCalled()
       expect(result.status).toBe('CANCELLED')
+      // hz:ea4f509b:D2 (Codex r12 #5): cada reserva cancelada suma al «Historial» el mismo evento que la cancelación de una sola.
+      const historial = prismaMock.$executeRaw.mock.calls.find(([t]: any[]) => (t as string[]).join('?').includes('"statusLog"'))
+      expect(historial).toBeDefined()
+      const [textosH, ...valoresH] = historial!
+      expect((textosH as string[]).join('?')).toMatch(/UPDATE "Reservation"[\s\S]*"statusLog"/)
+      expect(valoresH).toEqual(
+        expect.arrayContaining([
+          STAFF_ID,
+          'Sesión cancelada por el establecimiento',
+          expect.objectContaining({ values: ['res-a', 'res-b'] }),
+        ]),
+      )
+      // Codex r14 #3: el panel espera 35 s. La transacción, con su espera por conexión, termina (o se deshace) antes: nunca se guarda
+      // después de que RECEPCIÓN ya releyó la clase.
+      const opciones = prismaMock.$transaction.mock.calls[0][1] as { timeout: number; maxWait: number }
+      expect(opciones.maxWait).toBeGreaterThan(0)
+      expect(opciones.maxWait + opciones.timeout).toBeLessThan(35_000)
+      // Codex r13 #5: la hora del evento es la del momento de escribirlo (ya con los candados tomados), no la de antes de esperarlos:
+      // si otra persona confirmó a la asistente en esa espera, el «Historial» no puede quedar «Confirmada 10:00 → Cancelada 9:59».
+      expect((textosH as string[]).join('?')).toContain('clock_timestamp()')
+      expect(valoresH.filter((v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v))).toEqual([])
     })
 
-    it('si otra solicitud ya la canceló (el reclamo no toca filas): 409 y no toca reservas ni audita', async () => {
+    // hz:ea4f509b:D2 (Codex r6 #3, de raíz): la devolución del depósito ya pagado se pide DENTRO de la transacción que cancela la clase.
+    // Si el proceso muere antes de llegar a Stripe, la reserva queda con su devolución pedida y repetir «Cancelar» desde su liga la
+    // termina (el negocio canceló: nunca se retiene).
+    it('🔴 deja pedida la devolución de los depósitos ya pagados dentro de la misma transacción', async () => {
+      prismaMock.classSession.findFirst.mockResolvedValue(makeSession())
+      prismaMock.$executeRaw.mockResolvedValueOnce(1)
+      prismaMock.reservation.updateManyAndReturn.mockResolvedValue([
+        { id: 'res-a', depositStatus: null },
+        { id: 'res-b', depositStatus: 'PAID' },
+      ])
+      prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 })
+      prismaMock.creditTransaction.findMany.mockResolvedValue([])
+      prismaMock.classSession.findUniqueOrThrow.mockResolvedValue(makeSession({ status: 'CANCELLED' }))
+      prismaMock.activityLog.create.mockResolvedValue({ id: 'log-1' })
+      prismaMock.reservation.findFirst.mockResolvedValue(null)
+
+      await cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID)
+
+      expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['res-b'] }, venueId: VENUE_ID, depositStatus: 'PAID', depositProcessorRef: { not: null }, refundStatus: null },
+        data: expect.objectContaining({ refundStatus: 'PENDING', refundFailedReason: null }),
+      })
+    })
+
+    // Codex r8 A#8 (como D1 «B · Como Stripe»): repetir «Cancelar clase» tras perder la respuesta, o perder la carrera contra otra
+    // cancelación, contesta lo que hay (la clase cancelada), sin volver a tocar reservas ni auditar. Antes: 409 «ya está cancelada».
+    it('🔴 si otra solicitud ya la canceló (el reclamo no toca filas): contesta la clase cancelada, sin tocar reservas ni auditar', async () => {
       prismaMock.classSession.findFirst.mockResolvedValue(makeSession())
       prismaMock.$executeRaw.mockResolvedValueOnce(0)
-      await expect(cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID)).rejects.toThrow(ConflictError)
+      prismaMock.classSession.findUniqueOrThrow.mockResolvedValue(makeSession({ status: 'CANCELLED' }))
+      await expect(cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID)).resolves.toMatchObject({ status: 'CANCELLED' })
       expect(prismaMock.reservation.updateManyAndReturn).not.toHaveBeenCalled()
       expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
     })
@@ -1296,12 +1344,13 @@ describe('ClassSession Dashboard Service', () => {
       expect(prismaMock.$transaction).not.toHaveBeenCalled()
     })
 
-    it('should throw ConflictError when session is already CANCELLED', async () => {
+    it('🔴 repetir sobre una clase ya cancelada contesta la clase cancelada (éxito idempotente), sin abrir transacción', async () => {
       prismaMock.classSession.findFirst.mockResolvedValue(makeSession({ status: 'CANCELLED' }))
+      prismaMock.classSession.findUniqueOrThrow.mockResolvedValue(makeSession({ status: 'CANCELLED' }))
 
-      await expect(cancelClassSession(VENUE_ID, SESSION_ID)).rejects.toThrow(ConflictError)
-      await expect(cancelClassSession(VENUE_ID, SESSION_ID)).rejects.toThrow('La sesión ya está cancelada')
+      await expect(cancelClassSession(VENUE_ID, SESSION_ID)).resolves.toMatchObject({ status: 'CANCELLED' })
       expect(prismaMock.$transaction).not.toHaveBeenCalled()
+      expect(prismaMock.reservation.updateManyAndReturn).not.toHaveBeenCalled()
     })
   })
 
@@ -1495,8 +1544,11 @@ describe('ClassSession Dashboard Service', () => {
     function mockHelperHappyPath(opts: { partySize: number; price: number; orderId?: string } = { partySize: 1, price: 200 }) {
       const orderId = opts.orderId ?? 'order-walkin-001'
       prismaMock.order.findFirst.mockResolvedValueOnce(null) // no prior order — idempotent allow
+      // La reserva recién creada ya está «Llegó» (la cuenta sólo nace para una reserva que llegó; hz:ea4f509b:D2, Codex r4 #3).
       prismaMock.reservation.findFirst.mockResolvedValueOnce({
         id: RESERVATION_ID,
+        status: 'CHECKED_IN',
+        changedToReservationId: null,
         productId: PRODUCT_ID,
         productIds: [],
         partySize: opts.partySize,
@@ -1664,7 +1716,20 @@ describe('ClassSession Dashboard Service', () => {
       expect(cancelReservationMock).not.toHaveBeenCalled()
     })
 
-    it.each(['CANCELLED', 'COMPLETED', 'NO_SHOW'])('should throw BadRequestError when reservation is %s', async status => {
+    // hz:ea4f509b:D2 (Codex r5 #2 y #4): una «×» repetida o con la lista vieja ya no dice «ya no puede ser cancelada»: va por cancelar,
+    // que contesta «listo» si ya estaba cancelada o 409 con la de hoy si se cambió de clase.
+    it('🔴 ya cancelada (repetida o lista vieja) → va por cancelar, que decide «listo» o 409', async () => {
+      const cancelada = makeReservation({ status: 'CANCELLED' })
+      prismaMock.reservation.findFirst.mockResolvedValue(cancelada)
+      cancelReservationMock.mockResolvedValue({ ...cancelada, yaEstabaCancelada: true } as any)
+
+      const result = await removeAttendee(VENUE_ID, SESSION_ID, RESERVATION_ID, STAFF_ID)
+
+      expect(cancelReservationMock).toHaveBeenCalledWith(VENUE_ID, RESERVATION_ID, STAFF_ID, 'Quitado de la clase por el negocio')
+      expect(result).toMatchObject({ status: 'CANCELLED', yaEstabaCancelada: true })
+    })
+
+    it.each(['COMPLETED', 'NO_SHOW'])('should throw BadRequestError when reservation is %s', async status => {
       prismaMock.reservation.findFirst.mockResolvedValue(makeReservation({ status }))
 
       await expect(removeAttendee(VENUE_ID, SESSION_ID, RESERVATION_ID, STAFF_ID)).rejects.toThrow(BadRequestError)

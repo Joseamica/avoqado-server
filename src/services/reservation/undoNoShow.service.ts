@@ -12,6 +12,7 @@
  * idempotencia en la base, el rastro y el pendiente con «Marcar resuelto». No abre cuenta (decisión 2 del plan).
  * `VALID_TRANSITIONS` no cambia: NO_SHOW → CHECKED_IN sólo existe aquí.
  */
+import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import { Prisma, PrismaClient, ReservationCheckInMethod } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
@@ -23,7 +24,6 @@ import {
   bloquearClaseYReserva,
   checkInMethodFor,
   ClaseCanceladaError,
-  ReservaMovidaError,
   venueOrganizationId,
   type CheckInActor,
   type CheckInSource,
@@ -179,7 +179,10 @@ async function hasPaidOrder(client: Client, venueId: string, reservationId: stri
 }
 
 function notApplicable(status: string) {
-  return new ConflictError(`La reservacion esta en estado ${status}: «Sí llegó» solo corrige un «No asistió»`, NO_SHOW_UNDO_NOT_APPLICABLE)
+  return new ConflictError(
+    `«Sí llegó» sólo corrige una cita marcada como «No se presentó»: ${laCitaEsta(status)}.`,
+    NO_SHOW_UNDO_NOT_APPLICABLE,
+  )
 }
 async function assertNotPassBooking(client: Client, reservationId: string) {
   if (await client.aggregatorBooking.findUnique({ where: { reservationId }, select: { id: true } })) {
@@ -238,6 +241,8 @@ export interface UndoNoShowResult {
   reservation: unknown
   plan: UndoNoShowPlan
   correction: { id: string; pending: string[]; resolvedAt: Date | null }
+  /** Lugares que tenía y ya ocupa otra reserva de la clase: la corrección no se los regresa (el panel lo dice; Codex r2 #5). */
+  lugaresQuitados?: string[]
 }
 
 /**
@@ -261,15 +266,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
   // esperan y ya no escriben. Después, los saldos (en orden de id): el mismo orden que la devolución.
   // Antes la clase (como la cancelación) y nunca en una clase cancelada, venga de donde venga: hz:d46b99a0:D1 lo hizo en el
   // kiosco, y hz:a029cb6b:D17 en el panel, el POS y el MCP, que re-descontaban la clase del paquete de una clase cancelada.
-  try {
-    await bloquearClaseYReserva(tx, venueId, reservationId)
-  } catch (e) {
-    // El kiosco vuelve a empezar la transacción (`enTxDelKiosco`); los demás contestan 409, como el CAS de abajo.
-    if (e instanceof ReservaMovidaError && source !== 'KIOSK') {
-      throw new ConflictError('La reservacion cambio mientras se corregia', NO_SHOW_UNDO_NOT_APPLICABLE)
-    }
-    throw e
-  }
+  await bloquearClaseYReserva(tx, venueId, reservationId, { escribirClase: true })
 
   const current = await tx.reservation.findFirst({
     where: { id: reservationId, venueId },
@@ -294,6 +291,30 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
   const { creditTxs, rows, balances } = await readCredits(tx, venueId, reservationId, true)
   const paidOrder = await hasPaidOrder(tx, venueId, reservationId, current.classSessionId)
   const { plan, takes } = computePlan({ reservation: current, paidOrder, creditTxs, balances, now })
+
+  // hz:ea4f509b:D2 (Codex r1 #3): mientras estuvo «No asistió», su lugar quedó libre y otra reserva pudo tomarlo (una reserva nueva de
+  // la página, del panel o de un cambio de clase). La corrección no se lo vuelve a quitar: conserva sólo los lugares que nadie más tiene ahí (la clase va bloqueada).
+  let lugaresLibres: string[] | null = null
+  const previos = current.spotIds ?? []
+  if (current.classSessionId && previos.length > 0) {
+    // La clase va tomada en exclusiva desde arriba (`escribirClase`): otro «Sí llegó», un alta o un cambio de clase en ella esperan o
+    // se repiten, así que lo que se lee aquí ya no cambia antes de guardar (Codex r2 #4, r3 #2).
+    const ocupados = await tx.reservation.findMany({
+      where: {
+        venueId,
+        classSessionId: current.classSessionId,
+        id: { not: reservationId },
+        status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+        spotIds: { hasSome: previos },
+      },
+      select: { spotIds: true },
+      take: previos.length, // cada lugar lo tiene a lo más una reserva
+    })
+    if (ocupados.length > 0) {
+      const tomados = new Set(ocupados.flatMap(r => r.spotIds))
+      lugaresLibres = previos.filter(id => !tomados.has(id))
+    }
+  }
 
   const metodo = checkInMethodFor(cmd)
   const entries = Array.isArray(current.statusLog) ? (current.statusLog as Prisma.JsonArray) : []
@@ -327,6 +348,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
       statusLog,
       ...(plan.clearFee ? { noShowFeeAmount: null } : {}),
       ...(plan.restoreDeposit ? { depositStatus: 'PAID' as const } : {}),
+      ...(lugaresLibres ? { spotIds: lugaresLibres } : {}),
     },
   })
   if (cas.count === 0) throw new ConflictError('La reservacion cambio mientras se corregia', NO_SHOW_UNDO_NOT_APPLICABLE)
@@ -390,6 +412,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
         reason: cmd.reason ?? null,
         correctionId: correction.id,
         ...plan,
+        ...(lugaresLibres ? { lugaresQuitados: previos.filter(id => !lugaresLibres!.includes(id)) } : {}),
       },
     },
   })
@@ -405,6 +428,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
     reservation,
     plan,
     correction: { id: correction.id, pending: correction.pending, resolvedAt: correction.resolvedAt },
+    ...(lugaresLibres ? { lugaresQuitados: previos.filter(id => !lugaresLibres!.includes(id)) } : {}),
   }
 }
 

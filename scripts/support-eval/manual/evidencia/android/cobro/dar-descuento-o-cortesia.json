@@ -1,8 +1,8 @@
 {
   "pagina": "android/cobro/dar-descuento-o-cortesia",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "74db8a4004fa2f71e5de0059243d88fcc3786f56",
-  "version": "2.25.69 + D6 + D19 (ramas fix/d6-descuento-catalogo-con-permiso y fix/d19-compra-minima-cobrar; salen en la versión siguiente)",
+  "sourceRef": "eca4af751d05384cfc74870ed374c50e0f454827",
+  "version": "2.25.74 + D21 (rama fix/d21-pin-atado-a-la-venta; sale en la versión siguiente)",
   "pasos": [
     {
       "paso": 1,
@@ -43,13 +43,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 857,
+      "linea": 897,
       "cita": "label = { Text(if (isPercentage) \"Porcentaje\" else \"Monto\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 863,
+      "linea": 905,
       "cita": "text = \"Aplicar descuento\","
     },
     {
@@ -145,25 +145,25 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1267,
+      "linea": 1307,
       "cita": "text = \"Aplicar cortesia\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1324,
+      "linea": 1364,
       "cita": "title = \"Confirmar cortesía\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1329,
+      "linea": 1369,
       "cita": "text = \"Confirmar\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1335,
+      "linea": 1375,
       "cita": "value = 100.0,"
     }
   ],
@@ -204,7 +204,7 @@
     {
       "afirmacion": "Si aparece «Sin conexión: el PIN del gerente necesita internet…»: el cobro se detiene antes de crear la venta",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 490
+      "linea": 492
     },
     {
       "afirmacion": "Si aparece: sin red el PIN de cortesía no se pide y el toque se detiene (return true)",
@@ -219,12 +219,12 @@
     {
       "afirmacion": "La venta de la cola: el tope de usos no la rechaza; el uso cuenta",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2273
+      "linea": 2297
     },
     {
       "afirmacion": "Si aparece al tocar un descuento en Cobrar «Sin conexión: este descuento necesita internet para que lo autorice un gerente…», el descuento no se puso",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 640
+      "linea": 663
     },
     {
       "afirmacion": "Lo mismo al tocarlo en una cuenta de Mesas sin el permiso: sin red no hay PIN y no se encola",
@@ -234,24 +234,34 @@
     {
       "afirmacion": "Con el PIN ya escrito, el token viaja en la venta; una venta nueva de la cola entra aunque el PIN haya vencido y queda marcada",
       "archivo": "avoqado-server/src/middlewares/cortesiaPidePermiso.middleware.ts",
-      "linea": 161
+      "linea": 174
     },
     {
       "afirmacion": "El token del PIN viaja en el cuerpo de la venta (también la que se guarda sin red)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
       "linea": 9255
+    },
+    {
+      "afirmacion": "Si aparece «Sin conexión: este descuento o ajuste de precio necesita internet para que lo apruebe un gerente…»: el descuento con aprobación no se cobra sin red",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
+      "linea": 510
+    },
+    {
+      "afirmacion": "El descuento con aprobación sin red no entra ni a la cola (la venta no se guarda para después)",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 6755
     }
   ],
   "rutas": [
     {
       "ruta": "Problema: un solo descuento de la venta; elegir otro lo reemplaza",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 3694
+      "linea": 3742
     },
     {
       "ruta": "Problema: con renglones de vales (locked) no se aplica el descuento de la venta",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2415
+      "linea": 2447
     },
     {
       "ruta": "Problema: un renglón de promoción no abre su detalle (sin cortesía suelta)",
@@ -271,7 +281,7 @@
     {
       "ruta": "Si aparece «…Vuelve a cobrar para pedir el PIN de un gerente…» (403 orders:comp; nada se creó)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 501
+      "linea": 503
     },
     {
       "ruta": "Si aparece: el cobro revisa antes qué permiso falta y pide el PIN de un gerente (primeroElPinDeCortesia)",
@@ -281,7 +291,7 @@
     {
       "ruta": "Si aparece «…Esta cortesía la da un gerente con su sesión.»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 494
+      "linea": 496
     },
     {
       "ruta": "Si aparece el teclado del PIN de gerente para la cortesía (preautoriza orders:comp)",
@@ -386,22 +396,22 @@
     {
       "ruta": "Antes de empezar (D6): sin «Aplicar descuentos», al tocar un descuento de toda la venta sale el teclado del PIN con el descuento y su monto",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2477
+      "linea": 2516
     },
     {
       "ruta": "Antes de empezar (D6): un solo PIN; vale aunque después agregues productos (el PIN es de ese descuento, sin monto)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 282
+      "linea": 290
     },
     {
       "ruta": "Antes de empezar (D6): si cierras el teclado sin el PIN, el descuento no se pone",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2487
+      "linea": 2526
     },
     {
       "ruta": "Antes de empezar (D6): el cupón, el del cliente y el que pide aprobación no piden este PIN al tocarlos (el de aprobación lo sigue pidiendo al cobrar)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2453
+      "linea": 2485
     },
     {
       "ruta": "Antes de empezar (D6): en una cuenta de Mesas, sin el permiso, al tocar el descuento el SERVIDOR contesta 403 y sale el teclado de gerente",
@@ -411,32 +421,32 @@
     {
       "ruta": "Antes de empezar (D6): en una versión anterior del POS el teclado sale al cobrar: el SERVIDOR pide discounts:apply o el PIN del encabezado",
       "archivo": "avoqado-server/src/middlewares/cortesiaPidePermiso.middleware.ts",
-      "linea": 169
+      "linea": 182
     },
     {
       "ruta": "Problema (D6): «Tu puesto no puede aplicar descuentos…» (PIN apagado en el negocio o puesto sin Crear órdenes)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 644
+      "linea": 667
     },
     {
       "ruta": "Problema (D6): «Este descuento lo autoriza un gerente. Quítalo y vuelve a ponerlo para pedir su código.»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 648
+      "linea": 671
     },
     {
       "ruta": "Problema (D6): «El código del gerente para este descuento ya se usó en otra venta (también si se anuló)…»: el PIN vale para una sola venta, aunque se anule",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 1217
+      "linea": 1242
     },
     {
       "ruta": "Problema (publicar 6-dic): «El descuento «…» cambió mientras lo aplicabas: ya no se puede usar en toda la cuenta…»: el dueño le quitó «Toda la cuenta» con la venta abierta; se quita de la cuenta para cobrar",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 1225
+      "linea": 1250
     },
     {
       "ruta": "Problema (D6 B v2): «El gerente que autorizó este descuento ya no está activo…» o «El gerente que autorizó ya no está activo en el negocio…»: al gerente del PIN lo quitaron; otro gerente lo autoriza",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 1211
+      "linea": 1236
     },
     {
       "ruta": "Problema (D6 B v2): «El gerente que autorizó ya no está activo en el negocio. Pide el código de otro gerente.» (Mesas, o un descuento que pide aprobación): otro gerente lo autoriza",
@@ -446,7 +456,7 @@
     {
       "ruta": "Problema compra mínima en Cobrar (D19): un descuento de toda la venta con «Compra mínima» que la venta no alcanza sale en gris con «Compra mínima $… · faltan $…» y no se puede tocar",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 900
+      "linea": 940
     },
     {
       "ruta": "Problema compra mínima en Cobrar (D19): el texto «Compra mínima $… · faltan $…»",
@@ -456,7 +466,7 @@
     {
       "ruta": "Problema compra mínima en Cobrar (D19): puesto y bajo el mínimo no rebaja nada (orderDiscountCents = 0) y vuelve solo al llegar; el mínimo se mide tras cortesías y descuentos de producto",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 376
+      "linea": 399
     },
     {
       "ruta": "Problema compra mínima en Cobrar (D19): en Atajos dice «… · todavía no aplica»",
@@ -466,27 +476,72 @@
     {
       "ruta": "Problema compra mínima en Cobrar (D19): cobrada en partes, desde la primera el descuento queda como estaba, medido con el precio que se cobró: si rebajaba, lo que falta conserva su parte aunque ya no llegue al mínimo (como Square) (ajuste r7)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2862
+      "linea": 2906
     },
     {
       "ruta": "Problema compra mínima en Cobrar (D19): cobrada en partes, si el descuento no rebajaba en la primera, sale del carrito y lo que falta se cobra sin él (ronda 8)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 424
+      "linea": 447
     },
     {
       "ruta": "Problema compra mínima en Cobrar (D19): un mínimo que el dueño puso o cambió con la venta ya en la caja no la toca y cuenta desde la venta siguiente (D13); sólo una venta recuperada de la app de antes toma el mínimo del catálogo (ronda 8)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 404
+      "linea": 427
     },
     {
       "ruta": "Problema compra mínima en Cobrar (D19): si el dueño bajó los precios con la venta ya creada en el SERVIDOR, el descuento que viajó queda fijo y se cobra como lo mostraba la caja (D13, Codex r9 #2)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 373
+      "linea": 396
     },
     {
       "ruta": "Problema compra mínima en Cobrar (D19): si pasa con todas las ventas, el POS es de una versión anterior: desde esta versión el carrito lo duerme (rebaja $0) y el SERVIDOR no lo revisa (rumbo C, como Square)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 376
+      "linea": 399
+    },
+    {
+      "ruta": "Problema descuento manual (D21): «El porcentaje no puede ser mayor a 100» o «El monto no puede ser mayor a $999,999.99» debajo del número",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 812
+    },
+    {
+      "ruta": "Problema descuento manual (D21): con ese aviso, «Aplicar descuento» no hace nada (sólo aplica un número válido)",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 907
+    },
+    {
+      "ruta": "Problema descuento manual (D21): en una cuenta de Mesas el SERVIDOR topa igual el monto fijo en $999,999.99",
+      "archivo": "avoqado-server/src/schemas/mobile/manualOrderDiscount.mobile.schema.ts",
+      "linea": 43
+    },
+    {
+      "ruta": "Problema PIN en camino (D21): «La venta cambió mientras el gerente autorizaba…»: el texto",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 678
+    },
+    {
+      "ruta": "Problema PIN en camino (D21): si se cambió o quitó el cliente o se vació el carrito mientras el gerente escribía, el descuento no se pone",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 2530
+    },
+    {
+      "ruta": "Problema «Este descuento lo autoriza un gerente…» (D21): cambiar o quitar el cliente después del PIN lo borra (ponerle cliente a una venta sin él, no)",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 3378
+    },
+    {
+      "ruta": "Problema «Este descuento lo autoriza un gerente…» (D21): quitar todos los productos después del PIN lo borra",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 307
+    },
+    {
+      "ruta": "Problema al cobrar (D21): «El descuento cambió o es de otro carrito…»: el PIN vale sólo para ese carrito y ese valor; la venta no se registra",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 1229
+    },
+    {
+      "ruta": "Problema al cobrar con saldo de tarjeta (D21): la caja enseña ese mismo texto del SERVIDOR",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/data/CobroConSaldoCoordinator.kt",
+      "linea": 260
     }
   ],
   "aparato": {

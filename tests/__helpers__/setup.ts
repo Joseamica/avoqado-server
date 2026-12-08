@@ -524,6 +524,8 @@ const prismaMock: any = {
   reservationSettings: createMockModel(),
   // Slot holds (booking + reschedule countdown)
   slotHold: createMockModel(),
+  // hz:ea4f509b:D7: la cita por pagar (anticipo en línea) mientras la clienta paga.
+  reservationCheckout: createMockModel(),
   // Venue chat (WhatsApp relay) — venue-chat v1
   venueWhatsappActivation: createMockModel(),
   whatsappContactWindow: createMockModel(),

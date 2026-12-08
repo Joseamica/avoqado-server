@@ -26,7 +26,7 @@ import logger from '../../config/logger'
 import { NotFoundError } from '../../errors/AppError'
 import { planMasAltoWhere, venuesWithCommissionsAccess, venuesWithFeatureAccess } from '../access/basePlan.service'
 import { repartosPublicados } from '../access/repartosDeLaOferta'
-import type { PlanTier, RepartoDePlanes, Repartos } from '../access/repartoDePlanes'
+import { funcionesClasicas, type PlanTier, type RepartoDePlanes, type Repartos } from '../access/repartoDePlanes'
 import { suscripcionPuedeCobrar } from '../stripe.service'
 import { PRODUCTION_VENUE_STATUSES } from '../../lib/venueStatus.constants'
 
@@ -214,10 +214,10 @@ function resumen(listas: Array<Par & { negocios: NegocioQuePaga[] }>): PagadaApa
   })
 }
 
-/** `r` con `reparto` publicado ahora como la vigente: el «después» de la vista previa. No escribe nada. */
+/** `r` con `reparto` publicado ahora como la vigente: el «después» de la vista previa (el editor clásico: Gratis, Pro y Premium). No escribe nada. */
 function conLaNuevaVigente(r: Repartos, reparto: RepartoDePlanes): Repartos {
   const numero = Math.max(0, ...r.versiones.map(v => v.numero)) + 1
-  return { vigente: numero, versiones: [...r.versiones, { numero, publicadaEn: new Date(), reparto }] }
+  return { vigente: numero, versiones: [...r.versiones, { numero, publicadaEn: new Date(), ...funcionesClasicas(reparto) }] }
 }
 
 /**
