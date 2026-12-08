@@ -15,7 +15,7 @@ roles:
   - ADMIN
   - MANAGER
   - HOST
-lastVerified: 2026-11-26
+lastVerified: 2026-12-08
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-reservaciones
@@ -29,6 +29,10 @@ keywords:
   - la invitación llega con datos incorrectos
   - no encuentro un ajuste de reservaciones
   - dónde cambio el cobro de las clases
+  - cambié la hora de una clase con reservas
+  - la clienta canceló tarde y le regresó su clase
+  - les llega aviso cuando muevo una clase
+  - cancelé una clase y no sé si avisa
 ---
 
 ## Antes de empezar
@@ -54,6 +58,16 @@ Antes de activar comunicaciones o invitaciones, define tono, responsable y datos
 ## Problemas frecuentes
 
 Si una entrada avanzada no abre, puede seguir marcada como próximamente. Si los clientes no reciben mensajes, revisa primero datos de contacto, canal, consentimiento y estado de la reserva. Si no encuentras un ajuste, revisa las otras pestañas de **Reservaciones > Ajustes**: lo que aplica a clases y citas está en **General**, y lo que sólo usa un tipo, en **Clases** o en **Citas**. Si el widget no muestra horarios, revisa en **General** que las reservaciones en línea estén prendidas, el intervalo, la anticipación y el aviso mínimo, y en **Citas** la capacidad y los horarios de los profesionistas. Si una invitación llega con información incorrecta, revisa nombre del local, dirección y datos de contacto.
+
+## Si mueves o cancelas una clase que ya tiene reservas
+
+Una clase se cambia o se cancela en **Reservaciones > Calendario**: abre la clase y cambia su hora, o toca **Cancelar clase**.
+
+- **Cambias la hora de inicio de una clase que todavía no empieza:** cada clienta con reserva confirmada recibe un correo y un WhatsApp con la hora de antes, la nueva y la liga de su reserva. Desde ese momento y hasta que empiece la clase, cancelar o cambiarse a otra clase no le cuesta a la clienta, aunque tu regla de cancelación diga otra cosa: la clase regresa a su paquete y su depósito no se retiene, porque el cambio lo hiciste tú. Si no dejas que la clienta cancele o cambie desde su liga (**Ajustes > General**), el aviso le pide comunicarse con el negocio.
+- **Cambias sólo la hora de fin o el cupo, o corriges una clase que ya empezó o ya pasó:** no se manda aviso y sigue tu regla normal de cancelación.
+- **Cancelas la clase completa:** cada clienta recibe un correo de cancelación con un botón para reservar otro horario, y sus clases regresan a su paquete.
+- Las socias que reservaron con TotalPass o Wellhub no reciben estos avisos de Avoqado.
+- Si la clienta no cancela y no llega, aplica tu regla de No Show como siempre.
 
 ## Checklist antes de publicar
 
