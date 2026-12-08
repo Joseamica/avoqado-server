@@ -337,6 +337,56 @@ describe('D7 · GET de la liga de la clienta con una cita por pagar', () => {
       })
     })
 
+    // G3 (Codex r2 B2): los 6 s se cuentan desde que entra la petición, también lo que tarda armar la ficha pendiente. Antes el
+    // reloj arrancaba después de la ficha: con la base lenta, la página (que corta a los 10 s) veía un error y dejaba de consultar.
+    it('G3: la ficha pendiente tarda 4 s y Stripe no contesta → a los 6 s desde que entró, la ficha (no a los 10 s)', async () => {
+      jest.useFakeTimers()
+      getReservationSettings.mockImplementation(() => new Promise(r => setTimeout(() => r(ajustes()), 4_000)))
+      leerPagoDeLaCita.mockImplementation(nunca)
+      const { res, next, promesa } = llamar(publicController.getReservation)
+
+      await jest.advanceTimersByTimeAsync(5_999)
+      expect(res.json).not.toHaveBeenCalled()
+      await jest.advanceTimersByTimeAsync(1)
+      expect(res.json).toHaveBeenCalledTimes(1)
+      await promesa
+      expect(next).not.toHaveBeenCalled()
+      expect(res.json.mock.calls[0][0]).toMatchObject({
+        status: 'PENDING',
+        depositStatus: 'PENDING',
+        product: { id: 'servicio-1', name: 'Corte' },
+      })
+    })
+
+    it('G3: ni la ficha ni Stripe terminan → a los 6 s una ficha mínima con las mismas llaves, PENDING/PENDING (< 7 s)', async () => {
+      // La ficha completa, para comparar las llaves.
+      const completa = llamar(publicController.getReservation)
+      await completa.promesa
+      const deReferencia = completa.res.json.mock.calls[0][0]
+
+      jest.useFakeTimers()
+      getReservationSettings.mockImplementation(nunca)
+      leerPagoDeLaCita.mockImplementation(nunca)
+      const { res, next, promesa } = llamar(publicController.getReservation)
+
+      await jest.advanceTimersByTimeAsync(6_000)
+      expect(res.json).toHaveBeenCalledTimes(1)
+      await promesa
+      expect(next).not.toHaveBeenCalled()
+      const minima = res.json.mock.calls[0][0]
+      expect(Object.keys(minima).sort()).toEqual(Object.keys(deReferencia).sort())
+      expect(Object.keys(minima.cancellation).sort()).toEqual(Object.keys(deReferencia.cancellation).sort())
+      expect(minima).toMatchObject({
+        confirmationCode: 'RES-ABC123',
+        status: 'PENDING',
+        depositStatus: 'PENDING',
+        depositAmount: new Prisma.Decimal(250),
+        startsAt: INICIO,
+        endsAt: FIN,
+        cancellation: { allowed: true, reason: null },
+      })
+    })
+
     it('la creación que termina después del plazo no truena (nadie la espera)', async () => {
       let terminar!: () => void
       await contestaAlVencerElPlazo(() => {
