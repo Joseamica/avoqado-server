@@ -732,6 +732,18 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(await saldo(balanceId)).toBe(4)
     })
 
+    it('🔴 paquete normal vencido y la clase de origen se pospuso (su reserva guarda la hora vieja, ya pasada): sí se mueve', async () => {
+      const { balanceId, purchaseId, vieja } = await conPaqueteNormal(13)
+      // Codex D11 r3 #2: posponer la clase no mueve la hora de sus reservas; cuenta la hora de la CLASE, que es la vigente.
+      await prisma.reservation.update({ where: { id: vieja.id }, data: { startsAt: new Date(Date.now() - H) } })
+      await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { expiresAt: new Date(Date.now() - H / 2) } })
+
+      const nueva = await cambiar(vieja.id, await clase(14))
+
+      expect(await fila(vieja.id)).toMatchObject({ status: 'CANCELLED', changedToReservationId: nueva.id })
+      expect(await saldo(balanceId)).toBe(4)
+    })
+
     it('🔴 paquete normal vencido y el canje es de OTRA ficha que la reserva (dato viejo): no se mueve, nada cambia', async () => {
       const { balanceId, purchaseId, vieja } = await conPaqueteNormal(13)
       // Codex D11 r2 #2: reservas de antes de bbaccdacd quedaron en una ficha (teléfono) con el canje a nombre de otra (correo).
