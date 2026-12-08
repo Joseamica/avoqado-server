@@ -60,15 +60,17 @@ function lectoresSinFiltro(archivo: string, texto: string): string[] {
 
 /** Inventario de la lista blanca (marcas `ve-posteriores:` por archivo). Sólo cambia a propósito. */
 const LISTA_BLANCA: Record<string, number> = {
-  // conciliador: anti-joins y la sesión de la venta, por llave
-  'src/jobs/cash-drawer-reconciler.job.ts': 5,
+  // conciliador: anti-joins por llave (la caja ya no la decide él: v12 §3)
+  'src/jobs/cash-drawer-reconciler.job.ts': 3,
   // búsqueda por llave de la apertura
   'src/services/shared/paymentShiftClaim.ts': 1,
   'src/services/shared/turnoDeCaja.ts': 2,
-  // búsquedas por llave y anti-joins del cobro
-  'src/services/shared/cashDrawerPosting.ts': 5,
-  // «Sin caja»: el anti-join sí ve lo posterior
-  'src/services/mobile/end-of-day.mobile.service.ts': 1,
+  // búsquedas por llave y anti-joins del cobro; v12 §3: el otro componente ya anotado y la sesión que adoptó la venta del reembolso
+  'src/services/shared/cashDrawerPosting.ts': 7,
+  // «Efectivo sin corte» (y el «Sin caja» del Cierre del día, que usa el mismo filtro): el anti-join sí ve lo posterior
+  'src/services/shared/efectivoSinCorte.ts': 1,
+  // Cierre del día (v12 §7): el corte y, aparte, lo que llegó después de cada sesión; y lo de hoy en cortes de otro día
+  'src/services/mobile/end-of-day.mobile.service.ts': 2,
   // ecos por llave, duplicados y acuse de /sync; «Métodos de pago» (fuera de C, pendiente)
   'src/services/mobile/cash-drawer.mobile.service.ts': 9,
 }

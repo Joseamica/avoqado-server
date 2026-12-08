@@ -9113,6 +9113,13 @@ router.get(
   marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
   cashDrawerController.getDrawerSessions,
 )
+// hz:de3ca3e4:D1 (plan v12 §4): «Efectivo sin corte», la misma lista que el POS. Son cobros, no el esperado de una caja: `payments:read`.
+router.get(
+  '/venues/:venueId/cash-without-drawer',
+  authenticateTokenMiddleware,
+  checkPermission('payments:read'),
+  cashDrawerController.getEfectivoSinCorte,
+)
 
 // ── Máquina de efectivo · «Cobros de la máquina en duda» (fase 1a, R4-4) ────────────────────────────────────────────
 // La PC de la máquina perdió el cierre de una operación; un gerente la resuelve aquí con SU sesión (`cash-machine:resolve`).

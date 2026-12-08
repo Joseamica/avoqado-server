@@ -26,6 +26,7 @@ import { cashSaleDrawerLocalId } from '@/services/shared/cashDrawerPosting'
 import { abrirTurnoDeCaja } from '@/services/shared/turnoDeCaja'
 import { getCajaActual, getTenderBreakdown } from '@/services/mobile/cash-drawer.mobile.service'
 import { cajasDelDia, getEndOfDaySummary } from '@/services/mobile/end-of-day.mobile.service'
+import { listarEfectivoSinCorte } from '@/services/shared/efectivoSinCorte'
 
 jest.setTimeout(120_000)
 
@@ -471,17 +472,20 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
     expect(r.porCajaTotal).toEqual({ debeHaberCents: 69000, contadoCents: 0, diferenciaCents: null })
   })
 
-  it('🔴 cruza la medianoche: Barra abre a las 23:00, cobra después de las 0:00 y cierra a la 01:00 → su fila antes Y después de cerrarla; sus cobros no son «Sin caja»', async () => {
+  // hz:de3ca3e4:D1 (v12.1 B1): una sesión cuenta en UN solo día, el de su apertura. Antes salía en los dos y se sumaba dos veces.
+  it('🔴 cruza la medianoche: Barra abre a las 23:00, cobra después de las 0:00 y cierra a la 01:00 → su fila sólo en el día en que abrió; sus cobros no son «Sin caja»', async () => {
     const n = await negocio('Etc/GMT')
     const hoy = new Date()
     hoy.setUTCHours(0, 0, 0, 0)
     const medianoche = new Date(hoy.getTime() - 24 * 60 * 60_000) // la de ayer: todo queda en el pasado
     const referencia = new Date(medianoche.getTime() + 12 * 60 * 60_000)
+    const diaDeApertura = new Date(medianoche.getTime() - 12 * 60 * 60_000)
     const s = await n.sesion(n.barraId, new Date(medianoche.getTime() - 60 * 60_000), 100)
     const venta = await n.cobro(250, new Date(medianoche.getTime() + 30 * 60_000), n.barraId)
     await n.anotar(s.id, venta)
 
-    const abierta = await getEndOfDaySummary(n.venueId, referencia, true)
+    expect((await getEndOfDaySummary(n.venueId, referencia, true)).porCaja).toEqual([])
+    const abierta = await getEndOfDaySummary(n.venueId, diaDeApertura, true)
     expect(abierta.porCaja).toEqual([
       {
         cajaId: n.barraId,
@@ -493,13 +497,14 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
         enCursoCents: 35000,
       },
     ])
-    expect(abierta.sinCajaCents).toBe(0)
+    expect((await getEndOfDaySummary(n.venueId, referencia, true)).sinCajaCents).toBe(0)
 
     await prisma.cashDrawerSession.update({
       where: { id: s.id },
       data: { status: 'CLOSED', closedAt: new Date(medianoche.getTime() + 60 * 60_000), actualAmount: d(350), overShort: d(0) },
     })
-    const cerrada = await getEndOfDaySummary(n.venueId, referencia, true)
+    const cerrada = await getEndOfDaySummary(n.venueId, diaDeApertura, true)
+    expect((await getEndOfDaySummary(n.venueId, referencia, true)).porCaja).toEqual([])
     expect(cerrada.porCaja).toEqual([
       {
         cajaId: n.barraId,
@@ -511,6 +516,27 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
         enCursoCents: null,
       },
     ])
-    expect(cerrada.sinCajaCents).toBe(0)
+    expect((await getEndOfDaySummary(n.venueId, referencia, true)).sinCajaCents).toBe(0)
+  })
+
+  // hz:de3ca3e4:D1 (plan v12 §4, B6): la lista de «Efectivo sin corte» con la SQL real: anti-join por llave, total exacto, cursor.
+  it('🔴 «Efectivo sin corte»: lista lo que no entró a ninguna caja, con su total exacto y cursor; lo anotado (aunque tarde) no sale', async () => {
+    const n = await negocio()
+    const s = await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
+    const a = await n.cobro(10, hace(50), null)
+    const b = await n.cobro(20, hace(40), null)
+    const c = await n.cobro(30, hace(30), null)
+    const anotado = await n.cobro(99, hace(20), null)
+    await n.anotar(s.id, anotado)
+
+    const p1 = await listarEfectivoSinCorte(n.venueId, { limite: 2 })
+    expect(p1).toMatchObject({ totalCents: 6000, cuenta: 3 })
+    expect(p1.renglones.map(r => r.paymentId)).toEqual([c.id, b.id])
+    expect(p1.renglones[0]).toMatchObject({ tipo: 'VENTA', montoCents: 3000, cobradoPor: 'Caja Actual', llave: `srv-cash-sale:${c.id}` })
+    const p2 = await listarEfectivoSinCorte(n.venueId, { limite: 2, cursor: p1.siguiente! })
+    expect(p2.renglones.map(r => r.paymentId)).toEqual([a.id])
+    expect(p2.siguiente).toBeNull()
+    // Otro día no trae nada.
+    expect((await listarEfectivoSinCorte(n.venueId, { fecha: '2001-01-01' })).cuenta).toBe(0)
   })
 })

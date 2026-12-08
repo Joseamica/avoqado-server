@@ -3872,6 +3872,18 @@ router.get(
 )
 
 /**
+ * GET /api/v1/mobile/venues/:venueId/cash-without-drawer?fecha=&cursor=&limite=
+ * «Efectivo sin corte» (hz:de3ca3e4:D1, plan v12 §4): el efectivo del día que no entró a ninguna caja, renglón por renglón, con su
+ * total exacto. Mismo permiso que el Cierre del día, donde vive su total («Sin caja»).
+ */
+router.get(
+  '/venues/:venueId/cash-without-drawer',
+  authenticateTokenMiddleware,
+  checkPermission('payments:read'),
+  cashDrawerMobileController.getEfectivoSinCorte,
+)
+
+/**
  * GET /api/v1/mobile/venues/:venueId/cash-drawer/tender-breakdown?from=&to=
  * Payments grouped by method for the corte de caja Z-report (card + cash + other).
  */

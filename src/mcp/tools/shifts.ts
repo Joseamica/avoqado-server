@@ -12,6 +12,7 @@ import { describeDifference, normalizeCorrectionInput } from '@/services/dashboa
 import { getExpectedCashAmount, getCloseoutHistory } from '@/services/dashboard/cashCloseout.dashboard.service'
 import { getDrawerStatus, getDrawerSessions } from '@/services/dashboard/cashDrawer.dashboard.service'
 import { porCajaDeHoy } from '@/services/mobile/end-of-day.mobile.service'
+import { listarEfectivoSinCorte } from '@/services/shared/efectivoSinCorte'
 import logger from '@/config/logger'
 import { ventasSinTarjetasPorTurno } from '@/services/shared/ventasDelTurno'
 
@@ -191,6 +192,45 @@ export function registerShiftTools(server: McpServer, scope: McpScope) {
               ...(cajas.sinCajaCents !== undefined ? { sinCaja: cajas.sinCajaCents / 100 } : {}),
             }
           : {}),
+      })
+    },
+  )
+
+  server.tool(
+    'list_cash_without_drawer',
+    'Cash collected (or refunded) on one business day of a venue you can access that did NOT land in any cash drawer ("efectivo sin corte"): devices set to no drawer, cash taken with no drawer open, a terminal shift with no drawer linked. Each row: whether it is a sale or a refund, the signed amount in pesos (refunds negative), the time it was charged (device time when it sent one) and when it reached the server, the order, the device and who charged it. `total` and `count` are the exact totals for the whole day even when the list is paged. Answers "¿qué efectivo no entró a ninguna caja hoy?", "¿por qué no cuadra el cierre del día?". Pass venueId; `date` (YYYY-MM-DD, 4:00 to 4:00 in the venue time zone) defaults to today; page with `cursor` from `next`. Read-only.',
+    {
+      venueId: z.string().describe('Venue to read (must be in your scope)'),
+      date: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .optional()
+        .describe('Business day YYYY-MM-DD (default: today)'),
+      cursor: z.string().optional().describe('`next` from the previous page'),
+      limit: z.number().int().positive().max(100).optional().describe('Rows per page (default 50, max 100)'),
+    },
+    async ({ venueId, date, cursor, limit }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('payments:read', venueId) // same gate as the POS and dashboard lists
+      const r = await listarEfectivoSinCorte(venueId, { fecha: date, cursor, limite: limit })
+      return text({
+        venueId,
+        date: r.fecha,
+        from: r.desde,
+        to: r.hasta,
+        total: r.totalCents / 100,
+        count: r.cuenta,
+        rows: r.renglones.map(f => ({
+          paymentId: f.paymentId,
+          kind: f.tipo === 'DEVOLUCION' ? 'refund' : 'sale',
+          amount: f.montoCents / 100,
+          chargedAt: f.hora,
+          receivedAt: f.horaDeRegistro,
+          orderId: f.orderId,
+          device: f.aparato,
+          chargedBy: f.cobradoPor,
+        })),
+        next: r.siguiente,
       })
     },
   )

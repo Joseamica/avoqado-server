@@ -23,8 +23,7 @@ import { utcTs } from '../../utils/sqlDates'
 import { venueStartOfDay, venueEndOfDay, DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../../utils/diaDeNegocio'
 import { dondeHoraRealEntre, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
-import { SQL_ES_EFECTIVO } from '../shared/cashDrawerPosting'
-import { DEL_CORTE } from '../shared/eventosDelCorte'
+import { sqlSinCorte } from '../shared/efectivoSinCorte'
 import { valesSinCobrar, type ValesSinCobrar } from '../shared/valesSinCobrar'
 
 export interface EndOfDaySummary {
@@ -72,11 +71,22 @@ export interface EndOfDaySummary {
      * «incluye el turno abierto». Null también sin `cash-drawer:view-expected` (conteo ciego).
      */
     enCursoCents?: number | null
+    /**
+     * hz:de3ca3e4:D1 (plan v12 §7): lo que llegó después del corte a las sesiones de esta caja de ESTE día (con signo). No está en
+     * `debeHaberCents` (el corte firmado no cambia) pero sí en `porCajaTotal.debeHaberCents`. Sólo viaja si hay; null en conteo ciego.
+     */
+    llegoDespuesCents?: number | null
   }>
-  /** Las filas + «Sin caja» en «debe haber»; «contado» y «diferencia» sólo de las filas. */
+  /** Las filas + lo que llegó después + «Sin caja» en «debe haber»; «contado» y «diferencia» sólo de las filas. */
   porCajaTotal?: { debeHaberCents: number | null; contadoCents: number; diferenciaCents: number | null }
   /** El efectivo del día que no entró a ninguna caja (aparatos en «Ninguna», cobrado sin caja abierta…), con signo. */
   sinCajaCents?: number
+  /**
+   * hz:de3ca3e4:D1 (plan v12 §7): renglón INFORMATIVO, no suma. Cobros de este día que quedaron como «llegó después» en el corte de
+   * una sesión de OTRO día («$80 de un cobro de hoy quedaron en el corte del domingo 23:50»): ya cuentan en ese día. Una fila por
+   * sesión (las 20 más recientes). Sólo con `cash-drawer:view-expected`; ausente si no hay o si la lectura falló.
+   */
+  deHoyEnOtroCorte?: Array<{ sesionId: string; cajaNombre: string; cerradaEn: string | null; montoCents: number }>
   /**
    * Redondeo de efectivo del día (pesos con signo, aditivo): lo que las cajas cobraron de más o de menos para no dar centavos. Ya NO
    * está en `sales` (que siguen con la venta exacta). Sólo con `cash-drawer:view-expected`: con él y las ventas en efectivo se
@@ -138,7 +148,7 @@ export async function cajasDelDia(
         })
         await db.$executeRaw`ROLLBACK TO SAVEPOINT sin_caja`
         await entreLecturas?.()
-        const porCaja = await porCajaDelDia(db, sesiones, verEsperado)
+        const porCaja = await porCajaDelDia(db, abiertasEnElDia(sesiones, from, to), verEsperado)
         return { sesiones, porCaja, ...(sinCajaCents !== undefined ? { sinCajaCents } : {}) }
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -149,44 +159,76 @@ export async function cajasDelDia(
       // doble cuenta posible: «Sin caja» no se suma.
       logger.error('❌ [CIERRE DEL DÍA] falló la foto de cajas y «Sin caja»; viajan las cajas sin «Sin caja»', { venueId, error })
       const sesiones = await sesionesDelDia(prisma, venueId, from, to)
-      return { sesiones, porCaja: await porCajaDelDia(prisma, sesiones, verEsperado) }
+      return { sesiones, porCaja: await porCajaDelDia(prisma, abiertasEnElDia(sesiones, from, to), verEsperado) }
     })
 }
 
 /**
  * «Sin caja»: el efectivo del día (misma ventana que las ventas) sin su movimiento del servidor en ningún cajón, con signo (los
- * reembolsos restan). Misma definición de «efectivo del cajón» que el conciliador. Fuera, como allí, la venta tardía de un turno o una
- * caja ya cerrados (D4/S3): ya la contó SU cajón. Lo cobrado por cuenta de Rappi no cuenta (no es venta del negocio).
+ * reembolsos restan). Misma definición de «efectivo del cajón» que el conciliador. Lo cobrado por cuenta de Rappi no cuenta (no es venta del negocio).
  */
 async function efectivoSinCaja(db: Db, venueId: string, from: Date, to: Date, diaDeNegocio: boolean): Promise<number> {
   const ventana = diaDeNegocio
     ? sqlRangoHoraRealSql('p', from, to)
     : Prisma.sql`p."createdAt" >= ${utcTs(from)} AND p."createdAt" <= ${utcTs(to)}`
+  // plan v12 §4: el mismo filtro que la lista de «Efectivo sin corte» (`efectivoSinCorte.ts`): el total y la lista dicen lo mismo.
   const filas = await db.$queryRaw<Array<{ total: Prisma.Decimal | null }>>`
     SELECT SUM(p.amount + COALESCE(p."tipAmount", 0) + COALESCE(p."cashRoundingAmount", 0)) AS total
     FROM "Payment" p
-    WHERE p."venueId" = ${venueId}
-      AND p.status = 'COMPLETED'
-      AND p.type <> 'TEST'
-      AND ${ventana}
-      -- Sólo lo cobrado en Avoqado (SoftRestaurant lleva su propia caja), como el conciliador.
-      AND p."originSystem" = 'AVOQADO'
-      AND ${SQL_ES_EFECTIVO('p')}
-      AND p."posRawData" ->> 'ventaDeTurnoCerrado' IS NULL
-      AND p."posRawData" ->> 'cajaDeLaVentaCerrada' IS NULL
-      AND NOT EXISTS (
-        -- ve-posteriores: «Sin caja»: un cobro con su movimiento, aunque haya llegado después, no es «sin caja»
-        SELECT 1 FROM "CashDrawerEvent" e
-        WHERE e."venueId" = p."venueId" AND e."localId" IN ('srv-cash-sale:' || p.id, 'srv-refund:' || p.id)
-      )
+    WHERE ${sqlSinCorte(venueId, ventana)}
   `
   return toCents(filas?.[0]?.total ?? 0)
 }
 
-/** Las sesiones del día: las que se abrieron o se cerraron en él, y TODAS las abiertas (las de `openDrawers`, como hoy). */
+const MAX_OTROS_CORTES = 20
+
+/** v12 §7: lo de este día que llegó después a un corte de otro día (ver `deHoyEnOtroCorte`). */
+async function deHoyEnOtroCorte(venueId: string, from: Date, to: Date, diaDeNegocio: boolean) {
+  const ventana = diaDeNegocio
+    ? sqlRangoHoraRealSql('p', from, to)
+    : Prisma.sql`p."createdAt" >= ${utcTs(from)} AND p."createdAt" <= ${utcTs(to)}`
+  const filas = await prisma.$queryRaw<
+    Array<{ sesionId: string; nombre: string | null; closedAt: Date | null; monto: Prisma.Decimal | null }>
+  >`
+    SELECT e."sessionId" AS "sesionId", cr.name AS nombre, cs."closedAt",
+           SUM(CASE WHEN e.type = 'PAY_OUT' THEN -e.amount ELSE e.amount END) AS monto
+    FROM "Payment" p
+    -- ve-posteriores: Cierre del día: lo de hoy que quedó debajo del corte de otro día (informativo)
+    JOIN "CashDrawerEvent" e ON e."venueId" = p."venueId"
+      AND e."localId" IN ('srv-cash-sale:' || p.id, 'srv-refund:' || p.id, 'srv-third-party:' || p.id)
+    JOIN "CashDrawerSession" cs ON cs.id = e."sessionId"
+    LEFT JOIN "CashRegister" cr ON cr.id = cs."cashRegisterId"
+    WHERE p."venueId" = ${venueId}
+      AND p.status = 'COMPLETED'
+      AND ${ventana}
+      AND e."posteriorAlCierre" = true
+      AND NOT (cs."openedAt" >= ${utcTs(from)} AND cs."openedAt" <= ${utcTs(to)})
+    GROUP BY e."sessionId", cr.name, cs."closedAt"
+    ORDER BY cs."closedAt" DESC NULLS LAST, e."sessionId" DESC
+    LIMIT ${MAX_OTROS_CORTES}
+  `
+  return filas
+    .filter(f => typeof f.sesionId === 'string')
+    .map(f => ({
+      sesionId: f.sesionId,
+      cajaNombre: f.nombre ?? NOMBRE_DE_LA_PRINCIPAL,
+      cerradaEn: f.closedAt ? new Date(f.closedAt).toISOString() : null,
+      montoCents: toCents(f.monto ?? 0),
+    }))
+}
+
+/** B1: a la cuenta de cajas del día sólo entran las sesiones que se abrieron en él (una abierta de ayer cuenta ayer). */
+function abiertasEnElDia<T extends { openedAt: Date }>(sesiones: T[], from: Date, to: Date): T[] {
+  return sesiones.filter(s => s.openedAt >= from && s.openedAt <= to)
+}
+
+/**
+ * Las sesiones del día: las que se ABRIERON en él, y TODAS las abiertas (las de `openDrawers`, como hoy). hz:de3ca3e4:D1 (v12.1 B1):
+ * una sesión cuenta en UN solo día, el de su apertura; la que cruza el corte ya no se suma también en el día en que cerró.
+ */
 function sesionesDelDia(db: Db, venueId: string, from: Date, to: Date) {
   return db.cashDrawerSession.findMany({
-    where: { venueId, OR: [{ status: 'OPEN' }, { openedAt: { gte: from, lte: to } }, { closedAt: { gte: from, lte: to } }] },
+    where: { venueId, OR: [{ status: 'OPEN' }, { openedAt: { gte: from, lte: to } }] },
     select: {
       id: true,
       cashRegisterId: true,
@@ -218,7 +260,7 @@ export async function getEndOfDaySummary(
   const from = dia ? inicioDelDiaDeNegocio(dia, timezone) : venueStartOfDay(timezone, referenceDate)
   const to = dia ? finDelDiaDeNegocio(dia, timezone) : venueEndOfDay(timezone, referenceDate)
 
-  const [payments, openOrders, cajas, clockedIn, vales] = await Promise.all([
+  const [payments, openOrders, cajas, otrosCortes, clockedIn, vales] = await Promise.all([
     prisma.payment.findMany({
       where: dia
         ? dondeHoraRealEntre({ venueId, status: 'COMPLETED' as const }, from, to)
@@ -234,6 +276,13 @@ export async function getEndOfDaySummary(
       select: { total: true },
     }),
     cajasDelDia(venueId, from, to, !!dia, incluirRedondeo),
+    // v12 §7: informativo y opcional (conteo ciego: sólo con el esperado). Si falla, el cierre viaja sin él.
+    incluirRedondeo
+      ? deHoyEnOtroCorte(venueId, from, to, !!dia).catch((error: unknown) => {
+          logger.error('❌ [CIERRE DEL DÍA] no se pudo leer lo de hoy en cortes de otro día; viaja sin él', { venueId, error })
+          return undefined
+        })
+      : undefined,
     prisma.timeEntry.findMany({
       where: { venueId, status: { in: ['CLOCKED_IN', 'ON_BREAK'] } },
       select: {
@@ -255,7 +304,7 @@ export async function getEndOfDaySummary(
   const { sesiones, porCaja, sinCajaCents } = cajas
   const openDrawers = sesiones.filter(s => s.status === 'OPEN')
   const suma = (xs: Array<number | null>) => (xs.some(x => x !== null) ? xs.reduce<number>((t, x) => t + (x ?? 0), 0) : null)
-  const debeHaberFilas = suma(porCaja.map(f => f.debeHaberCents))
+  const debeHaberFilas = suma(porCaja.map(f => (f.debeHaberCents === null ? null : f.debeHaberCents + (f.llegoDespuesCents ?? 0))))
 
   // Sales by tender (amount + tip; refunds ride as negative COMPLETED rows).
   const byMethod = new Map<string, number>()
@@ -311,6 +360,7 @@ export async function getEndOfDaySummary(
       diferenciaCents: incluirRedondeo ? suma(porCaja.map(f => f.diferenciaCents)) : null,
     },
     ...(sinCajaCents !== undefined ? { sinCajaCents } : {}),
+    ...(otrosCortes && otrosCortes.length > 0 ? { deHoyEnOtroCorte: otrosCortes } : {}),
     ...(incluirRedondeo ? { cashRounding: roundingCents / 100 } : {}),
     ...(vales ? { unpaidAreaTickets: vales } : {}),
   }
@@ -350,16 +400,20 @@ export async function porCajaDeHoy(
 
 async function porCajaDelDia(db: Db, sesiones: SesionDelDia[], verEsperado: boolean): Promise<NonNullable<EndOfDaySummary['porCaja']>> {
   if (sesiones.length === 0) return []
+  // ve-posteriores: Cierre del día: el corte de cada sesión y, aparte, lo que llegó después (v12 §7: suma al total del día)
   const grupos = await db.cashDrawerEvent.groupBy({
-    by: ['sessionId', 'type'],
-    // hz:de3ca3e4:D1 (plan v11 C): el «Debe haber» de una caja es el de su corte; lo que llegó después no entra.
-    where: { sessionId: { in: sesiones.map(s => s.id) }, ...DEL_CORTE },
+    by: ['sessionId', 'type', 'posteriorAlCierre'],
+    where: { sessionId: { in: sesiones.map(s => s.id) } },
     _sum: { amount: true },
   })
+  // hz:de3ca3e4:D1 (plan v11 C): el «Debe haber» de una caja es el de su corte; lo que llegó después va en su propio renglón
+  // (`llegoDespuesCents`) y sí suma al total del día (v12 §7), para que un cobro que pasa de «sin corte» a «llegó después» no lo baje.
   const movimientos = new Map<string, number>()
+  const posteriores = new Map<string, number>()
   for (const g of grupos) {
     const signo = g.type === 'PAY_OUT' ? -1 : g.type === 'PAY_IN' || g.type === 'CASH_SALE' ? 1 : 0
-    movimientos.set(g.sessionId, (movimientos.get(g.sessionId) ?? 0) + signo * toCents(g._sum.amount ?? 0))
+    const destino = (g as { posteriorAlCierre?: boolean }).posteriorAlCierre ? posteriores : movimientos
+    destino.set(g.sessionId, (destino.get(g.sessionId) ?? 0) + signo * toCents(g._sum.amount ?? 0))
   }
   const filas = new Map<string, NonNullable<EndOfDaySummary['porCaja']>[number]>()
   for (const s of sesiones) {
@@ -382,7 +436,18 @@ async function porCajaDelDia(db: Db, sesiones: SesionDelDia[], verEsperado: bool
     }
     if (s.status !== 'OPEN' && s.actualAmount != null) fila.contadoCents = (fila.contadoCents ?? 0) + toCents(s.actualAmount)
     if (contada) fila.diferenciaCents = (fila.diferenciaCents ?? 0) + toCents(s.overShort)
+    if (posteriores.has(s.id)) fila.llegoDespuesCents = (fila.llegoDespuesCents ?? 0) + (posteriores.get(s.id) ?? 0)
     filas.set(llave, fila)
   }
-  return [...filas.values()].map(f => (verEsperado ? f : { ...f, debeHaberCents: null, diferenciaCents: null, enCursoCents: null }))
+  return [...filas.values()].map(f =>
+    verEsperado
+      ? f
+      : {
+          ...f,
+          debeHaberCents: null,
+          diferenciaCents: null,
+          enCursoCents: null,
+          ...(f.llegoDespuesCents !== undefined ? { llegoDespuesCents: null } : {}),
+        },
+  )
 }

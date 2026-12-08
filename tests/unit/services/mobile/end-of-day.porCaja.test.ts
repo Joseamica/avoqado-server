@@ -9,7 +9,8 @@ import { getEndOfDaySummary } from '@/services/mobile/end-of-day.mobile.service'
 
 const prismaMock = prisma as any
 
-const ABIERTA = new Date('2026-12-05T15:00:00Z')
+// B1: una sesión cuenta en el día en que se abrió; «ahora» siempre cae en el día de hoy.
+const ABIERTA = new Date()
 const sesion = (
   id: string,
   cashRegisterId: string | null,
@@ -82,22 +83,58 @@ describe('getEndOfDaySummary · por caja (decisión 15)', () => {
     ])
   })
 
-  it('🔴 las sesiones del día: las que se abrieron, se cerraron o siguen abiertas, con tope; los movimientos se agregan, sin traerlos', async () => {
+  it('🔴 B1: las sesiones del día son las que se ABRIERON en él (y las abiertas, para «openDrawers»), con tope; movimientos agregados', async () => {
     await getEndOfDaySummary('venue-1', undefined, true)
 
     const consulta = prismaMock.cashDrawerSession.findMany.mock.calls[0][0]
     expect(consulta.where.venueId).toBe('venue-1')
-    expect(consulta.where.OR).toEqual(
-      expect.arrayContaining([
-        { status: 'OPEN' },
-        { openedAt: expect.objectContaining({ gte: expect.any(Date), lte: expect.any(Date) }) },
-        { closedAt: expect.objectContaining({ gte: expect.any(Date), lte: expect.any(Date) }) },
-      ]),
-    )
+    expect(consulta.where.OR).toEqual([{ status: 'OPEN' }, { openedAt: { gte: expect.any(Date), lte: expect.any(Date) } }])
     expect(consulta.take).toBeGreaterThan(0)
     expect(prismaMock.cashDrawerEvent.groupBy).toHaveBeenCalledWith(
-      expect.objectContaining({ by: ['sessionId', 'type'], where: { sessionId: { in: ['s1', 's2', 's3'] }, posteriorAlCierre: false } }),
+      expect.objectContaining({ by: ['sessionId', 'type', 'posteriorAlCierre'], where: { sessionId: { in: ['s1', 's2', 's3'] } } }),
     )
+  })
+
+  it('🔴 B1: la sesión que cruzó el corte cuenta sólo el día en que se abrió; la abierta de ayer frena pero no suma hoy', async () => {
+    const ayer = new Date(Date.now() - 36 * 3_600_000)
+    prismaMock.cashDrawerSession.findMany.mockResolvedValue([
+      { ...sesion('vieja', null, 'CLOSED', 500, { contado: 800, diferencia: 0 }), openedAt: ayer },
+      { ...sesion('abierta-ayer', 'barra', 'OPEN', 1000), openedAt: ayer },
+    ])
+    prismaMock.cashDrawerEvent.groupBy.mockResolvedValue([])
+    const r: any = await getEndOfDaySummary('venue-1', undefined, true)
+    expect(r.porCaja).toEqual([])
+    expect(r.porCajaTotal.debeHaberCents).toBe(9000)
+    expect(r.openDrawers.map((d: any) => d.id)).toEqual(['abierta-ayer'])
+  })
+
+  it('🔴 v12 §7: lo que llegó después va en su propio renglón y suma al total del día; el «debe haber» firmado de la caja no cambia', async () => {
+    prismaMock.cashDrawerEvent.groupBy.mockResolvedValue([
+      ventas('s3', 'CASH_SALE', 900),
+      ventas('s3', 'PAY_OUT', 50),
+      { ...ventas('s2', 'CASH_SALE', 80), posteriorAlCierre: true },
+    ])
+    const r: any = await getEndOfDaySummary('venue-1', undefined, true)
+    expect(r.porCaja[0]).toMatchObject({ cajaId: null, debeHaberCents: 421000, llegoDespuesCents: 8000 })
+    expect(r.porCaja[1]).not.toHaveProperty('llegoDespuesCents')
+    expect(r.porCajaTotal.debeHaberCents).toBe(615000 + 8000)
+
+    const ciego: any = await getEndOfDaySummary('venue-1')
+    expect(ciego.porCaja[0].llegoDespuesCents).toBeNull()
+  })
+
+  it('v12 §7: un cobro de hoy que quedó en el corte de otro día sale como renglón informativo (no suma)', async () => {
+    prismaMock.$queryRaw.mockImplementation(async (...call: any[]) =>
+      String(call[0]).includes('srv-third-party:')
+        ? [{ sesionId: 'domingo', nombre: null, closedAt: new Date('2026-12-07T05:50:00Z'), monto: new Decimal(80) }]
+        : [{ total: new Decimal(90) }],
+    )
+    const r: any = await getEndOfDaySummary('venue-1', undefined, true)
+    expect(r.deHoyEnOtroCorte).toEqual([
+      { sesionId: 'domingo', cajaNombre: 'Caja principal', cerradaEn: '2026-12-07T05:50:00.000Z', montoCents: 8000 },
+    ])
+    expect(r.porCajaTotal.debeHaberCents).toBe(615000)
+    expect(((await getEndOfDaySummary('venue-1')) as any).deHoyEnOtroCorte).toBeUndefined()
   })
 
   it('🔴 conteo ciego: sin `cash-drawer:view-expected` no viajan «debe haber» ni «diferencia»; «contado» sí', async () => {

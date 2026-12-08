@@ -438,3 +438,23 @@ export const getEndOfDay = async (req: Request, res: Response, next: NextFunctio
     next(error)
   }
 }
+
+/**
+ * hz:de3ca3e4:D1 (plan v12 §4, B6): «Efectivo sin corte» de un día de negocio (`?fecha=AAAA-MM-DD`, default hoy), paginado con
+ * `?cursor=` y `?limite=` (máximo 100; lo de más se recorta).
+ */
+export const getEfectivoSinCorte = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { listarEfectivoSinCorte } = await import('../../services/shared/efectivoSinCorte')
+    const q = req.query
+    const texto = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+    const data = await listarEfectivoSinCorte(req.params.venueId, {
+      fecha: texto(q.fecha),
+      cursor: texto(q.cursor),
+      limite: texto(q.limite) ? Number(q.limite) : undefined,
+    })
+    return res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}

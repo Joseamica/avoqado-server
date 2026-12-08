@@ -217,6 +217,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   list_areas: 'read',
   list_asset_types: 'read',
   list_cash_drawer_sessions: 'read',
+  list_cash_without_drawer: 'read',
   list_catalog_items: 'read',
   list_class_sessions: 'read',
   list_commission_goals: 'read',
