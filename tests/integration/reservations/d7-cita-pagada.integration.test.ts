@@ -519,6 +519,43 @@ describe('D7 · F1: el pago de una cita por pagar nunca queda sin salida', () =>
     expect(await prisma.ecommerceMerchant.findUnique({ where: { id: comercioId } })).not.toBeNull()
   })
 
+  it('H2: un canal cuya única reserva es una clase con anticipo vencido sin pago → el panel sí lo puede borrar', async () => {
+    const proveedor = await prisma.paymentProvider.findUniqueOrThrow({ where: { code: 'STRIPE_CONNECT' } })
+    const otroCanal = await prisma.ecommerceMerchant.create({
+      data: {
+        venueId,
+        channelName: `${clave}-otro-canal`,
+        businessName: 'Otro canal de prueba',
+        contactEmail: `${clave}-otro@example.test`,
+        publicKey: `pk_test_${clave}_otro`,
+        secretKeyHash: `hash-${clave}-otro`,
+        providerId: proveedor.id,
+        providerCredentials: {},
+      },
+    })
+    const vencida = await prisma.reservation.create({
+      data: {
+        venueId,
+        confirmationCode: `RES-H2${process.pid % 10000}`,
+        status: 'CANCELLED',
+        channel: 'WEB',
+        startsAt: a(9, 15),
+        endsAt: a(9, 16),
+        blockedEndsAt: a(9, 16),
+        duration: 60,
+        partySize: 1,
+        depositAmount: new Prisma.Decimal('250.00'),
+        depositStatus: 'EXPIRED',
+        ecommerceMerchantId: otroCanal.id,
+      },
+    })
+
+    await expect(deleteEcommerceMerchant(otroCanal.id, venueId)).resolves.toEqual({ success: true, merchantId: otroCanal.id })
+    expect(await prisma.ecommerceMerchant.findUnique({ where: { id: otroCanal.id } })).toBeNull()
+    // La reserva sin dinero se queda, sin canal.
+    expect(await prisma.reservation.findUniqueOrThrow({ where: { id: vencida.id } })).toMatchObject({ ecommerceMerchantId: null })
+  })
+
   it('su comercio ya no existe y la liga venció hace más de 30 min → el barrido deja UNA alerta de dinero, también en la vuelta siguiente', async () => {
     const fila = await citaPorPagar({ startsAt: a(9, 14) })
     await prisma.reservationCheckout.update({

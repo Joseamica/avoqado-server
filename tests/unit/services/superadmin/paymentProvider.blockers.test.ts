@@ -10,7 +10,7 @@ const canal = (id: string) => ({
   id,
   providerMerchantId: `acct_${id}`,
   venue: { name: 'Negocio' },
-  _count: { checkoutSessions: 0, paymentLinks: 0, payments: 0, reservations: 0 },
+  _count: { checkoutSessions: 0, paymentLinks: 0, payments: 0 },
 })
 
 beforeEach(() => {
@@ -23,6 +23,7 @@ beforeEach(() => {
   prismaMock.merchantAccount.findMany.mockResolvedValue([])
   prismaMock.ecommerceMerchant.findMany.mockResolvedValue([canal('c1'), canal('c2')] as any)
   prismaMock.reservationCheckout.groupBy.mockResolvedValue([{ ecommerceMerchantId: 'c1', _count: { _all: 2 } }] as any)
+  prismaMock.reservation.groupBy.mockResolvedValue([])
 })
 
 it('G4: el canal con citas por pagar esperando su pago no se ofrece como «se puede quitar»; el otro sí', async () => {
@@ -36,5 +37,27 @@ it('G4: el canal con citas por pagar esperando su pago no se ofrece como «se pu
   expect(vista.ecommerceMerchants).toEqual([
     expect.objectContaining({ id: 'c1', removable: false, reason: '2 pago(s) en línea de reservas en curso' }),
     expect.objectContaining({ id: 'c2', removable: true, reason: undefined }),
+  ])
+})
+
+// H2: la misma regla que el borrado del canal: sólo las reservas con dinero lo atan.
+it('H2: cuenta sólo las reservas con dinero del canal (no un anticipo vencido sin pago)', async () => {
+  prismaMock.reservationCheckout.groupBy.mockResolvedValue([])
+  prismaMock.reservation.groupBy.mockResolvedValue([{ ecommerceMerchantId: 'c2', _count: { _all: 1 } }] as any)
+
+  const vista = await getPaymentProviderBlockers('p1')
+
+  expect(prismaMock.reservation.groupBy).toHaveBeenCalledWith({
+    by: ['ecommerceMerchantId'],
+    where: {
+      ecommerceMerchantId: { in: ['c1', 'c2'] },
+      OR: [{ depositStatus: { in: ['PAID', 'REFUNDED', 'FORFEITED', 'DISPUTED'] } }, { refundStatus: { in: ['PENDING', 'FAILED'] } }],
+    },
+    _count: { _all: true },
+  })
+  expect(prismaMock.ecommerceMerchant.findMany.mock.calls[0][0].select._count.select).not.toHaveProperty('reservations')
+  expect(vista.ecommerceMerchants).toEqual([
+    expect.objectContaining({ id: 'c1', removable: true }),
+    expect.objectContaining({ id: 'c2', removable: false, reason: '1 reservación(es)' }),
   ])
 })
