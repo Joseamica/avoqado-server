@@ -4903,8 +4903,10 @@ export async function recordOrderPayment(
       tipAmount: payment.tipAmount,
       staffId: payment.processedById,
       orderId: activeOrder.id,
-      ventaDeTurnoCerrado: esVentaDeTurnoCerrado(payment.posRawData),
-      // Codex vc-codigo-r1 #1: cobrado antes de que abriera la caja abierta de ahora ⇒ lo decide la regla 2, no la llegada.
+      // hz:de3ca3e4:D1 (plan v12 §3): las marcas del pago son su captura (turno cerrado → su gaveta ligada, B3); sin ellas, la regla de
+      // hoy por la llegada, y la hora del aparato sólo aparta (antes de abrir).
+      posRawData: payment.posRawData,
+      shiftId: payment.shiftId,
       horaDelCobro: payment.horaDelCobro,
       llegada: payment.createdAt,
     }),
@@ -6524,10 +6526,11 @@ export async function recordFastPayment(
       // Codex vc-codigo-r1 #1: cobrado sin red antes de que abriera la caja abierta de ahora ⇒ lo decide la regla 2, no la llegada.
       horaDelCobro: payment.horaDelCobro,
       llegada: payment.createdAt,
-      // S3: el replay con su caja capturada va a ESA caja, y sólo si sigue abierta o la cerró el sistema sin conteo (Codex r6 código #1).
-      ...(cajaDeLaCola ? { targetSessionId: cajaDeLaCola, exigirAbierta: true, admiteCerradaSinConteo: true } : {}),
-      // D4 y S3: la venta apartada (turno o caja ya cerrados) no entra a ninguna caja.
-      ventaDeTurnoCerrado: esVentaDeTurnoCerrado(payment.posRawData) || esVentaDeCajaCerrada(payment.posRawData),
+      // hz:de3ca3e4:D1 (plan v12 §3): el replay con su caja capturada va a ESA caja (abierta → normal; cerrada → «llegó después»), nunca
+      // a otra; las marcas del pago (turno o caja cerrados) son también captura (B3). Sin captura, la regla de hoy.
+      ...(cajaDeLaCola ? { targetSessionId: cajaDeLaCola } : {}),
+      posRawData: payment.posRawData,
+      shiftId: payment.shiftId,
     }),
   )
 

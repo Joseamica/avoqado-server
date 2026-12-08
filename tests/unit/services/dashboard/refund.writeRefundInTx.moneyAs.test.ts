@@ -264,6 +264,8 @@ describe('writeRefundInTx — semántica de dinero explícita y marca del cambio
         source: 'TPV',
         status: 'COMPLETED',
         type: PaymentType.REFUND,
+        // v12.1 B2: sin gaveta abierta al guardarlo, NINGUNA (= la regla de hoy, no «sin corte»).
+        posRawData: { cajaAlGuardar: 'NINGUNA' },
         processor: 'dashboard',
         processorData: {
           originalPaymentId: ORIGINAL,

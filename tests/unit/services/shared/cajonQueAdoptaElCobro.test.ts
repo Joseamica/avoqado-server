@@ -84,33 +84,9 @@ describe('cajonQueAdoptaElCobro · regla 2: lo cobrado antes de abrir', () => {
     expect(r).toEqual({ sesionId: 's350', antesDeAbrir: true })
   })
 
-  it('NINGUNA, ventaDeTurnoCerrado y cajaDeLaVentaCerrada → null', async () => {
+  it('NINGUNA → null (las marcas y el «Cambio» son captura: los decide destinoDelEfectivo, v12 §3)', async () => {
     const d = db([sesion('s10', '2026-12-05T10:06')])
     expect(await cajonQueAdoptaElCobro(d, pago('2026-12-05T09:11', '2026-12-05T09:11', { caja: { tipo: 'NINGUNA' } }))).toBeNull()
-    expect(
-      await cajonQueAdoptaElCobro(d, pago('2026-12-05T09:11', '2026-12-05T09:11', { marcas: { ventaDeTurnoCerrado: true } })),
-    ).toBeNull()
-    expect(
-      await cajonQueAdoptaElCobro(d, pago('2026-12-05T09:11', '2026-12-05T09:11', { marcas: { cajaDeLaVentaCerrada: true } })),
-    ).toBeNull()
-  })
-
-  it('«Cambio» hecho sin caja abierta o con una sesión que el SERVIDOR no conoce → como sin elección (ronda 6, regla 2)', async () => {
-    const d = db([sesion('s10', '2026-12-05T10:06')])
-    expect(await cajonQueAdoptaElCobro(d, pago('2026-12-05T09:11', '2026-12-05T09:11', { exchangeEleccion: null }))).toEqual({
-      sesionId: 's10',
-      antesDeAbrir: true,
-    })
-    expect(await cajonQueAdoptaElCobro(d, pago('2026-12-05T09:11', '2026-12-05T09:11', { exchangeEleccion: 'no-existe' }))).toEqual({
-      sesionId: 's10',
-      antesDeAbrir: true,
-    })
-    // Con una sesión conocida manda la elección.
-    const conOtra = db([sesion('s10', '2026-12-05T10:06')], { conocidas: ['elegida'] })
-    expect(await cajonQueAdoptaElCobro(conOtra, pago('2026-12-05T09:11', '2026-12-05T09:11', { exchangeEleccion: 'elegida' }))).toEqual({
-      sesionId: 'elegida',
-      antesDeAbrir: false,
-    })
   })
 
   it('la hora del aparato no elige sesión, sólo aparta: 3:58 que llega 4:10 con apertura 4:05 → null; sin hora → la de las 4:05', async () => {

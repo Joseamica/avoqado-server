@@ -530,7 +530,7 @@ describe('cajón · redondeo de efectivo en la sesión, el POS y el DASHBOARD', 
     const pendientes = await reconciliador.findUnpostedCashPayments(new Date(Date.now() - 86_400_000), new Date(), 200)
     const fila = pendientes.find(p => p.id === pago.id)
     expect(fila).toBeDefined()
-    expect(await reconciliador.postSale(fila!, n.caja, false)).toBe('POSTED')
+    expect(await reconciliador.postSale(fila!)).toBe('POSTED')
     expect((await ventasEnCaja(n)).map(cifras)).toEqual([['40.00', '0.08']])
   })
 

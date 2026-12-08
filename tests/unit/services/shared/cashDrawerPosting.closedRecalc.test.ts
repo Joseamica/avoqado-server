@@ -47,7 +47,9 @@ const closedDrawer = (over: Record<string, unknown> = {}) => ({
 })
 
 function world(options: { drawer?: ReturnType<typeof closedDrawer>; inserted?: number } = {}) {
-  const drawerUpdateMany = jest.fn().mockResolvedValue({ count: 1 })
+  // El candado sólo toma la fila si coincide con lo pedido (el camino de siempre la pide ABIERTA).
+  const estado = (options.drawer ?? closedDrawer()).status
+  const drawerUpdateMany = jest.fn(async ({ where }: any) => ({ count: where.status && where.status !== estado ? 0 : 1 }))
   const eventCreateMany = jest.fn().mockResolvedValue({ count: options.inserted ?? 1 })
   const tx = {
     cashDrawerSession: { updateMany: drawerUpdateMany, findFirst: jest.fn().mockResolvedValue(options.drawer ?? closedDrawer()) },
@@ -59,7 +61,7 @@ function world(options: { drawer?: ReturnType<typeof closedDrawer>; inserted?: n
     updateMany: jest.fn(),
     update: jest.fn(),
   }
-  ;(prismaMock as any).cashDrawerEvent = { createMany: jest.fn() }
+  ;(prismaMock as any).cashDrawerEvent = { createMany: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) }
   ;(prismaMock as any).shift = { findFirst: jest.fn(), updateMany: jest.fn() }
   ;(prismaMock as any).$transaction = jest.fn((callback: any) => callback(tx))
   return { tx, drawerUpdateMany, eventCreateMany }
@@ -74,9 +76,10 @@ describe('C1 · el cobro repuesto en una caja cerrada y contada no mueve su cort
     expect(await postCashSaleToDrawer(sale() as any)).toBe('POSTED')
 
     expect(w.eventCreateMany.mock.calls[0][0].data[0]).toMatchObject({ type: 'CASH_SALE', posteriorAlCierre: true })
-    // El único updateMany de la caja es el candado (`updatedAt`); ninguno escribe `overShort`.
-    expect(w.drawerUpdateMany).toHaveBeenCalledTimes(1)
-    expect(w.drawerUpdateMany.mock.calls[0][0].data).toEqual({ updatedAt: expect.any(Date) })
+    // Los únicos updateMany de la caja son el candado (`updatedAt`: abierta, y como no lo estaba, la fila sin exigir estado); ninguno
+    // escribe `overShort`.
+    expect(w.drawerUpdateMany).toHaveBeenCalledTimes(2)
+    for (const [arg] of w.drawerUpdateMany.mock.calls) expect(arg.data).toEqual({ updatedAt: expect.any(Date) })
     expect(w.tx.shift.updateMany).not.toHaveBeenCalled()
     expect((prismaMock as any).shift.updateMany).not.toHaveBeenCalled()
     expect((prismaMock as any).cashDrawerSession.update).not.toHaveBeenCalled()
@@ -111,7 +114,7 @@ describe('C1 · el cobro repuesto en una caja cerrada y contada no mueve su cort
     expect(await postCashSaleToDrawer(sale() as any)).toBe('POSTED')
 
     expect(w.eventCreateMany.mock.calls[0][0].data[0]).toMatchObject({ posteriorAlCierre: true })
-    expect(w.drawerUpdateMany).toHaveBeenCalledTimes(1)
+    expect(w.drawerUpdateMany).toHaveBeenCalledTimes(2)
     expect(w.tx.shift.updateMany).not.toHaveBeenCalled()
   })
 
@@ -120,7 +123,7 @@ describe('C1 · el cobro repuesto en una caja cerrada y contada no mueve su cort
 
     expect(await postCashSaleToDrawer(sale() as any)).toBe('ALREADY_POSTED')
 
-    expect(w.drawerUpdateMany).toHaveBeenCalledTimes(1)
+    expect(w.drawerUpdateMany).toHaveBeenCalledTimes(2)
     expect(w.tx.shift.updateMany).not.toHaveBeenCalled()
     expect(logAction).not.toHaveBeenCalled()
   })

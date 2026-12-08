@@ -436,6 +436,8 @@ describe('exchange difference without a terminal (RF2)', () => {
     expect(postCashRefundToDrawer).not.toHaveBeenCalled()
   })
 
+  // hz:de3ca3e4:D1 (plan v12 §3): el efectivo del Cambio va a la caja capturada al guardarlo; si ya cerró, entra a ESA como
+  // «llegó después» (el corte firmado no se mueve) y nunca a la que se abrió después.
   it('does not route COLLECT cash to a drawer opened after commit', async () => {
     const s = await seed()
     const real = jest.requireActual('@/services/shared/cashDrawerPosting').postCashSaleToDrawer
@@ -447,8 +449,9 @@ describe('exchange difference without a terminal (RF2)', () => {
       return real(posting)
     })
     await createExchange(s.input(await difference(s, 600)))
-    expect(postCashSaleToDrawer).toHaveBeenCalledWith(expect.objectContaining({ targetSessionId: s.drawer.id, exigirAbierta: true }))
-    expect(await eventsOf(s)).toEqual([])
+    expect(postCashSaleToDrawer).toHaveBeenCalledWith(expect.objectContaining({ exchange: { sesionId: s.drawer.id } }))
+    await new Promise(r => setImmediate(r))
+    expect((await eventsOf(s)).map(e => [e.type, e.sessionId, e.posteriorAlCierre])).toEqual([['CASH_SALE', s.drawer.id, true]])
   })
 
   it('rejects a foreign or closed drawer supplied for cash PAYOUT with no writes', async () => {

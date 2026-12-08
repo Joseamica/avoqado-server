@@ -309,6 +309,8 @@ describe('createRefund (móvil) — convención canónica de reembolso', () => {
       prismaMock.$transaction.mockImplementationOnce(async (callback: any) => {
         const staged = { orders: [...committed.orders], payments: [...committed.payments], audits: [...committed.audits] }
         const tx = {
+          // v12.1 B2: el reembolso lee la gaveta abierta de su caja al guardarse (`cajaAlGuardar`).
+          cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(null) },
           // Saldo a favor (S6): la transacción toma el candado «primer-sobre» y repite la comprobación de tarjetas activadas.
           $queryRaw: jest.fn().mockResolvedValue([]),
           giftCard: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -363,6 +365,8 @@ describe('createRefund (móvil) — convención canónica de reembolso', () => {
       prismaMock.$transaction.mockImplementationOnce(async (callback: any) => {
         const staged = { totalSales: committed.totalSales, orders: [...committed.orders], payments: [...committed.payments] }
         const tx = {
+          // v12.1 B2: el reembolso lee la gaveta abierta de su caja al guardarse (`cajaAlGuardar`).
+          cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(null) },
           // Saldo a favor (S6): la transacción toma el candado «primer-sobre» y repite la comprobación de tarjetas activadas.
           $queryRaw: jest.fn().mockResolvedValue([]),
           giftCard: { findFirst: jest.fn().mockResolvedValue(null) },

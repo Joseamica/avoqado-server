@@ -44,7 +44,8 @@ const drawer = (over: Record<string, unknown> = {}) => ({
 })
 
 function world(sesion: ReturnType<typeof drawer>) {
-  const lock = jest.fn().mockResolvedValue({ count: 1 })
+  // El candado sólo toma la fila si coincide con lo pedido (el camino de siempre la pide ABIERTA).
+  const lock = jest.fn(async ({ where }: any) => ({ count: where.status && where.status !== sesion.status ? 0 : 1 }))
   const findFirst = jest.fn().mockResolvedValue(sesion)
   const createMany = jest.fn().mockResolvedValue({ count: 1 })
   const tx = {
@@ -57,7 +58,7 @@ function world(sesion: ReturnType<typeof drawer>) {
     findFirst: jest.fn().mockResolvedValue({ id: SESSION }),
     updateMany: jest.fn(),
   }
-  ;(prismaMock as any).cashDrawerEvent = { createMany: jest.fn() }
+  ;(prismaMock as any).cashDrawerEvent = { createMany: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) }
   ;(prismaMock as any).$transaction = jest.fn((fn: any) => fn(tx))
   return { tx, lock, findFirst, createMany }
 }
@@ -81,17 +82,13 @@ describe('P2 · la marca nace al escribir sobre una caja cerrada', () => {
 
   it('🔴 la venta que entra a la caja que cerró el sistema sin conteo (S3) se marca', async () => {
     const w = world(drawer({ actualAmount: null, overShort: null }))
-    expect(await postCashSaleToDrawer(sale({ targetSessionId: SESSION, exigirAbierta: true, admiteCerradaSinConteo: true }) as any)).toBe(
-      'POSTED',
-    )
+    expect(await postCashSaleToDrawer(sale({ targetSessionId: SESSION }) as any)).toBe('POSTED')
     expect(filas(w.createMany)[0]).toMatchObject({ posteriorAlCierre: true })
   })
 
   it('con S3 pero la caja sigue ABIERTA bajo el candado: no se marca', async () => {
     const w = world(drawer({ status: 'OPEN', actualAmount: null, overShort: null }))
-    expect(await postCashSaleToDrawer(sale({ targetSessionId: SESSION, exigirAbierta: true, admiteCerradaSinConteo: true }) as any)).toBe(
-      'POSTED',
-    )
+    expect(await postCashSaleToDrawer(sale({ targetSessionId: SESSION }) as any)).toBe('POSTED')
     expect(filas(w.createMany)[0].posteriorAlCierre).toBeUndefined()
   })
 

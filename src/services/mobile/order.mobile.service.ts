@@ -6274,13 +6274,9 @@ export async function registrarAbonoEnTx(
       payload: { expectsSettlement: true },
     })
   }
-  // La caja ABIERTA al cobrar se fija aquí: el movimiento de efectivo va a ESA sesión y sólo si sigue abierta. Una caja
-  // abierta DESPUÉS del cobro (cierre + apertura a media transacción) no se lo queda: lo repone el conciliador.
-  // D4: el efectivo de una venta tardía ya lo contó el cajón de SU turno (cerrado): no entra a la caja abierta de hoy. S3: lo mismo si
-  // quedó aparte por su caja cerrada sin turno (veto de la rama TPV, que se conserva aunque la caja de la venta esté abierta).
-  // Codex r5 código #3: el replay con su caja capturada sólo anota en ESA caja; nunca en la que se abrió después. Codex r6 código #1: vale
-  // abierta o cerrada SOLA por el sistema (sin conteo: el billete está ahí y nadie firmó); contada, la repone el barrido en su ventana.
-  // Un cobro en línea, como antes.
+  // hz:de3ca3e4:D1 (plan v12 §3): la caja ABIERTA al cobrar se lee aquí y es la captura del cobro en línea (va a ESA gaveta: normal, o
+  // «llegó después» si la firman antes de anotarlo). Una gaveta abierta DESPUÉS del cobro no se lo queda. La venta de un turno o caja ya
+  // cerrados (D4/S3) y la de la cola con su caja ya traen su captura en las marcas del pago.
   // Varias cajas (Task 5): la abierta de la caja DEL COBRO (la que `prepararCajaDelCobro` le puso al pago); «Ninguna», ninguna.
   const cajaAlCobrar =
     shiftClaim.saleShiftId || shiftClaim.saleDrawerId || (!ventaDeLaCola.cajaId && cajaDelCobroPreparada.tipo === 'NINGUNA')
@@ -6883,51 +6879,29 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   //
   // Los retornos idempotentes de arriba (llave repetida, ganador de la carrera P2002)
   // NO llaman aquí a propósito: el movimiento lo creó la llamada que sí cobró.
-  // Sin caja abierta al cobrar no hay movimiento aquí: lo cobrado antes de abrir lo suma la apertura de esa caja el mismo día de negocio
-  // (Task 7, regla 2), o queda en «Sin caja». Un cobro de la cola hecho ANTES de que abriera la caja que lo ve llegar no entra por su
-  // llegada: la hora del aparato no elige sesión, sólo aparta (`cajonQueAdoptaElCobro`: con su nota, o a ninguna).
-  let cajonDelCobro = paymentResult.cajaAlCobrarId
-  let notaDelCobro: string | null = null
-  const horaDelAparato: Date | null = paymentResult.newPayment?.horaDelCobro ?? null
-  if (
-    cajonDelCobro &&
-    !paymentResult.cajaAlCobrarEsDeLaVenta &&
-    horaDelAparato &&
-    paymentResult.cajaAlCobrarAbrio &&
-    horaDelAparato < paymentResult.cajaAlCobrarAbrio
-  ) {
-    try {
-      const { cajonQueAdoptaElCobro, notaAntesDeAbrirDelNegocio } = await import('@/services/shared/cashDrawerPosting')
-      const decision = await cajonQueAdoptaElCobro(prisma, {
-        venueId,
-        caja: cajaDelPago(paymentResult.newPayment),
-        llegada: paymentResult.newPayment.createdAt,
-        horaDelCobro: horaDelAparato,
-        // Rappi 2b fuera de la regla 2, como la apertura y el conciliador (I-1).
-        porCuentaDeTercero: paymentResult.tercerosCents > 0,
-      })
-      cajonDelCobro = decision?.sesionId ?? null
-      if (decision?.antesDeAbrir) notaDelCobro = await notaAntesDeAbrirDelNegocio(venueId, horaDelAparato)
-    } catch (err) {
-      // Sin decisión no se anota: el conciliador lo decide en su siguiente pasada (nunca en una caja equivocada).
-      cajonDelCobro = null
-      logger.error('[ORDER.MOBILE] No se pudo decidir la caja de un cobro de antes de abrir (payment unaffected)', {
-        paymentId: payment.id,
-        error: err instanceof Error ? err.message : String(err),
-      })
-    }
-  }
-  if (cajonDelCobro)
+  // hz:de3ca3e4:D1 (plan v12 §3): la caja la decide `destinoDelEfectivo` dentro de `postCashSaleToDrawer`, igual que en el conciliador:
+  // con captura → esa, normal o «llegó después» (nunca otra). Captura: las marcas del pago (la caja que traía la cola, `cajaDeLaVenta`;
+  // la de un turno o caja ya cerrados) o la gaveta ABIERTA leída dentro de la transacción del cobro. Si el aparato dice que cobró antes
+  // de que esa gaveta abriera, no es captura: la hora del aparato sólo aparta y decide la regla de hoy. Sin destino → «sin corte».
+  {
+    const horaDelAparato: Date | null = paymentResult.newPayment?.horaDelCobro ?? null
+    const capturaDeLaTx =
+      paymentResult.cajaAlCobrarId &&
+      !paymentResult.cajaAlCobrarEsDeLaVenta &&
+      !(horaDelAparato && paymentResult.cajaAlCobrarAbrio && horaDelAparato < paymentResult.cajaAlCobrarAbrio)
+        ? paymentResult.cajaAlCobrarId
+        : null
     try {
       const { postCashSaleToDrawer } = await import('@/services/shared/cashDrawerPosting')
       await postCashSaleToDrawer({
         venueId,
         paymentId: payment.id,
         caja: cajaDelPago(paymentResult.newPayment),
-        targetSessionId: cajonDelCobro,
-        ...(notaDelCobro ? { nota: notaDelCobro } : {}),
-        exigirAbierta: true,
-        admiteCerradaSinConteo: paymentResult.cajaAlCobrarEsDeLaVenta,
+        ...(capturaDeLaTx ? { targetSessionId: capturaDeLaTx } : {}),
+        posRawData: paymentResult.newPayment.posRawData ?? null,
+        shiftId: paymentResult.newPayment.shiftId ?? null,
+        llegada: paymentResult.newPayment.createdAt,
+        horaDelCobro: paymentResult.newPayment.horaDelCobro ?? null,
         // El método REAL: un cobro declarado a mano (terminal ajena, transferencia)
         // o con un tender del catálogo viaja por este mismo servicio y NUNCA entró al
         // cajón — salvo que el tender diga explícitamente que sí (vale de despensa).
@@ -6953,6 +6927,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
         error: err instanceof Error ? err.message : String(err),
       })
     }
+  }
 
   // Inventory deduction on full payment (platform rule: stock deducts ONLY when
   // fully paid). This path historically skipped deduction entirely — cash sales

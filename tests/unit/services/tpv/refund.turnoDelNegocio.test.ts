@@ -40,6 +40,7 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/shared/cashDrawerPosting', () => ({
   postCashRefundToDrawer: jest.fn().mockResolvedValue('POSTED'),
+  marcaDeLaCajaAlGuardar: jest.fn().mockResolvedValue({ cajaAlGuardar: 'NINGUNA' }),
 }))
 jest.mock('@/services/dashboard/inventoryRestock.service', () => ({ restockOrderItems: jest.fn().mockResolvedValue({}) }))
 jest.mock('@/services/inventory/inventoryPosting.service', () => ({
@@ -426,7 +427,9 @@ describe('fase 2 — el reembolso se ata al turno del NEGOCIO, no al que manda l
       data: { amount: 200, reason: 'cliente', method: 'CASH', source: 'TPV' },
     })
     expect(prismaMock.inventoryPosting.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ payloadSnapshot: expect.objectContaining({ staffId: 'staff-autenticado' }) }) }),
+      expect.objectContaining({
+        data: expect.objectContaining({ payloadSnapshot: expect.objectContaining({ staffId: 'staff-autenticado' }) }),
+      }),
     )
     expect(applyCustomerReturnPosting).toHaveBeenCalledWith('posting-default', 'staff-autenticado')
   })

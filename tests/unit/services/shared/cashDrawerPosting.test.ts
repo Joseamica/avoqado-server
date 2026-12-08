@@ -46,8 +46,12 @@ describe('postCashSaleToDrawer — la venta en efectivo SUMA al cajón', () => {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn().mockResolvedValue({}),
       findFirst: jest.fn().mockResolvedValue({ id: 'session-1' }),
+      findMany: jest.fn().mockResolvedValue([]),
     }
-    ;(prismaMock as any).cashDrawerEvent = { createMany: jest.fn().mockResolvedValue({ count: 1 }) }
+    ;(prismaMock as any).cashDrawerEvent = {
+      createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findFirst: jest.fn().mockResolvedValue(null),
+    }
   })
 
   // ── LO NUEVO ────────────────────────────────────────────────────────────────
@@ -155,10 +159,13 @@ describe('postCashSaleToDrawer — la venta en efectivo SUMA al cajón', () => {
     await expect(postCashSaleToDrawer(pagoEnEfectivo({ type: 'TEST' }))).resolves.toBe('NOT_DRAWER_CASH')
   })
 
-  // «Cobrar sin red» (S5, D4): su efectivo ya lo contó el cajón de SU turno, cerrado. En la caja abierta de hoy sería un faltante falso.
-  it('🔴 una venta tardía de un turno cerrado no entra a ninguna caja, ni siquiera la abierta', async () => {
-    await expect(postCashSaleToDrawer(pagoEnEfectivo({ ventaDeTurnoCerrado: true }))).resolves.toBe('NOT_DRAWER_CASH')
-    expect((prismaMock as any).cashDrawerSession.findFirst).not.toHaveBeenCalled()
+  // «Cobrar sin red» (S5, D4) y v12.1 B3: la venta tardía de un turno cerrado va a la gaveta LIGADA a ese turno; sin gaveta ligada es
+  // «sin corte», aunque haya otra caja abierta (en la de hoy sería un faltante falso).
+  it('🔴 una venta tardía de un turno cerrado sin gaveta ligada no entra a la caja abierta de hoy («sin corte»)', async () => {
+    ;(prismaMock as any).cashDrawerSession.findFirst.mockImplementation(async ({ where }: any) =>
+      where.shiftId ? null : { id: 'session-1', status: 'OPEN' },
+    )
+    await expect(postCashSaleToDrawer(pagoEnEfectivo({ posRawData: { ventaDeTurnoCerrado: 'turno-A' } }))).resolves.toBe('NO_OPEN_DRAWER')
     expect((prismaMock as any).cashDrawerEvent.createMany).not.toHaveBeenCalled()
   })
 

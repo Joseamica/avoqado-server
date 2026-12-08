@@ -10,7 +10,7 @@ import {
   CardEntryMode,
   Prisma,
 } from '@prisma/client'
-import { cajaParaDevolverEnTx, postCashRefundToDrawer, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
+import { cajaParaDevolverEnTx, marcaDeLaCajaAlGuardar, postCashRefundToDrawer, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { cajaDelPago } from '../shared/cajaDelAparato'
 import { decidirDestinoDelReembolso, errorDeNoAdmitido, esTenderDeSaldo, type PermisoDeReembolso } from '../shared/destinoDelReembolso'
@@ -917,11 +917,14 @@ export async function recordRefund(
         const shiftId = shiftClaim.shiftId
 
         // Varias cajas (D-M4, D-M15): el reembolso sale de la caja del aparato que lo hace; sin aparato, de la del cobro original.
-        await prepararCajaDelCobro(tx, venueId, { pagoOriginalId: locked.id, clientCreatedAt: null })
+        const cajaDelReembolso = await prepararCajaDelCobro(tx, venueId, { pagoOriginalId: locked.id, clientCreatedAt: null })
+        // hz:de3ca3e4:D1 (v12.1 B2): la gaveta abierta de su caja AL GUARDAR, o NINGUNA (= regla de hoy, con su venta).
+        const cajaAlGuardar = await marcaDeLaCajaAlGuardar(tx, venueId, cajaDelReembolso)
         // Create new Payment record with type=REFUND
         const refundPayment = await tx.payment.create({
           data: {
             venueId,
+            posRawData: cajaAlGuardar,
             orderId: locked.orderId, // Link to the Order proven by this locked row
             shiftId: shiftId || undefined,
             processedById: userId,

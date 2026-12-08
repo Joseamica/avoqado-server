@@ -284,23 +284,26 @@ async function runExchangePostCommit(outcome: ExchangeTxOutcome, input: { venueI
   await bestEffort(exchangeId, 'returnInventory', async () => {
     if (p.returnPostingId) await applyCustomerReturnPosting(p.returnPostingId, actorStaffId)
   })
-  if (p.cashSale?.sessionId)
-    await bestEffort(exchangeId, 'cashSale', () =>
-      postCashSaleToDrawer({
-        ...p.cashSale!.money,
-        venueId,
-        paymentId: p.cashSale!.paymentId,
-        caja: cajaDelPago(p.cashSale!.money),
-        targetSessionId: p.cashSale!.sessionId,
-        exigirAbierta: true,
-        status: 'COMPLETED',
-        type: 'REGULAR',
-        amount: p.cashSale!.amountPesos,
-        tipAmount: 0,
-        staffId: actorStaffId,
-        orderId: p.newOrderId,
-      }),
+  // hz:de3ca3e4:D1 (plan v12 §3): la respuesta del Cambio no espera a la caja. El abono va a la gaveta que eligió el Cambio (normal, o
+  // «llegó después» si ya la firmaron); si esto falla o el proceso muere, el conciliador lo repone con la misma regla.
+  if (p.cashSale) {
+    const cashSale = p.cashSale
+    void postCashSaleToDrawer({
+      ...cashSale.money,
+      venueId,
+      paymentId: cashSale.paymentId,
+      caja: cajaDelPago(cashSale.money),
+      exchange: { sesionId: cashSale.sessionId ?? null },
+      status: 'COMPLETED',
+      type: 'REGULAR',
+      amount: cashSale.amountPesos,
+      tipAmount: 0,
+      staffId: actorStaffId,
+      orderId: p.newOrderId,
+    }).catch(error =>
+      logger.error('[EXCHANGE] el abono en efectivo no se anotó en la caja; lo repone el conciliador', { exchangeId, error }),
     )
+  }
   // El efectivo que sale (PAY_OUT) ya no va aquí: se escribe en la transacción del Cambio, bajo el candado de la gaveta (ronda 7,
   // Codex vc-codigo-r6 #2). Después del commit un cierre ya pudo firmarla.
   await exchangeReceipt(venueId, response, p.receiptPaymentId)

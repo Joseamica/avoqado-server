@@ -383,7 +383,7 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(await avisos(n.venueId)).toHaveLength(1)
   })
 
-  // Codex r1 (código) #1: el replay de la venta rápida con su caja todavía abierta va a ESA caja (`targetSessionId` + `exigirAbierta`).
+  // Codex r1 (código) #1: el replay de la venta rápida con su caja todavía abierta va a ESA caja (`targetSessionId`).
   it('venta rápida de la cola con la caja A todavía abierta ⇒ su turno y su efectivo en A', async () => {
     const n = await negocio()
     const a = await abrirCaja(n, 1000)

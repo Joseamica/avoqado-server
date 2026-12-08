@@ -44,7 +44,7 @@ import {
   bloquearSobresDelReembolsoEnTx,
 } from '../giftCards/giftCardCancel.service'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
-import { cajaParaDevolverEnTx, postCashRefundToDrawer, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
+import { cajaParaDevolverEnTx, marcaDeLaCajaAlGuardar, postCashRefundToDrawer, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
 import { reverseStampForOrder } from '../wallet/stampLedger.service'
 import { parteDeUnidades as getUnitRefundCents } from '../shared/parteDeUnidades'
 import { NO_SE_PUEDE_POR_ARTICULOS, leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
@@ -946,10 +946,13 @@ export async function writeRefundInTx(
   const mismoMedio = !dada && !devolverCon
   // Varias cajas (D-M4, D-M15): el reembolso sale de la caja del aparato que lo hace; sin aparato (el panel), de la del cobro original.
   const caja = await prepararCajaDelCobro(tx, input.venueId, { pagoOriginalId: original.id, clientCreatedAt: null })
+  // hz:de3ca3e4:D1 (v12.1 B2): la gaveta abierta de su caja AL GUARDAR, o NINGUNA (= regla de hoy, con su venta).
+  const cajaAlGuardar = await marcaDeLaCajaAlGuardar(tx, input.venueId, caja)
   const refundPayment = await tx.payment.create({
     data: {
       venueId: input.venueId,
       createdAt: input.createdAt,
+      posRawData: cajaAlGuardar,
       orderId: original.orderId,
       shiftId: shiftId || undefined,
       processedById: input.staffId || undefined,
