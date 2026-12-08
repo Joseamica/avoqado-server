@@ -59,6 +59,7 @@ import { porcentajeDeDevolucion } from '@/services/dashboard/creditPack.public.s
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
 import { leerRangoDelHorario, type MotivoDeRangoInvalido } from '@/services/reservation/rangoDelHorario'
 import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
+import { devolucionUsable } from '@/services/reservation/devolucionUsable'
 
 /** Los mensajes de siempre del horario (el widget ya los conoce); «mis reservas de clase» tiene los suyos, en español. */
 const MENSAJE_DE_RANGO_DEL_HORARIO: Record<MotivoDeRangoInvalido, string> = {
@@ -1848,6 +1849,26 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
   }
 }
 
+/**
+ * Cuántas clases del paquete se le devolverían si cancela con este porcentaje. Canje por canje, con la misma regla que la
+ * devolución (D679, N14): un Ilimitado regresa completo, salvo que su compra ya se haya reembolsado (Codex código r1 #7: ese saldo
+ * está anulado). Lo usan la vista previa de la liga y la confirmación (hz:6ecaa6e1:D2, Codex r5 #1).
+ */
+async function clasesQueSeDevolverian(reservation: { id: string; venueId: string }, refundPercent: number) {
+  const prisma = (await import('../../utils/prismaClient')).default
+  const redeems = await prisma.creditTransaction.findMany({
+    where: { venueId: reservation.venueId, reservationId: reservation.id, type: 'REDEEM' },
+    select: { quantity: true, creditItemBalance: { select: { unlimited: true } }, creditPackPurchase: { select: { status: true } } },
+    take: 100,
+  })
+  const creditsUsed = redeems.reduce((sum, t) => sum + Math.abs(t.quantity), 0)
+  const devolverian = redeems.reduce((sum, t) => {
+    if (!t.creditItemBalance.unlimited) return sum + Math.floor((Math.abs(t.quantity) * refundPercent) / 100)
+    return t.creditPackPurchase.status === 'REFUNDED' ? sum : sum + Math.abs(t.quantity)
+  }, 0)
+  return { redeems, creditsUsed, devolverian }
+}
+
 /** La respuesta del GET de la liga para una reserva que existe (la de siempre). */
 async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
   // Compute the cancellation/refund preview so the widget can show
@@ -1863,30 +1884,20 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
     ahora: momento,
   })
 
-  // Look up how many credits this reservation actually consumed (if any),
-  // so we can multiply the policy percent against a real number for the UI.
   const prisma = (await import('../../utils/prismaClient')).default
-  const redeems = await prisma.creditTransaction.findMany({
-    where: { venueId: reservation.venueId, reservationId: reservation.id, type: 'REDEEM' },
-    select: { quantity: true, creditItemBalance: { select: { unlimited: true } }, creditPackPurchase: { select: { status: true } } },
-  })
-  const creditsUsed = redeems.reduce((sum, t) => sum + Math.abs(t.quantity), 0)
-  // D679 (N14): canje por canje, con la misma regla que la devolución: un Ilimitado regresa completo, salvo que su compra ya se
-  // haya reembolsado (Codex código r1 #7: ese saldo está anulado, no hay nada que regresar).
+  const { redeems, creditsUsed, devolverian } = await clasesQueSeDevolverian(reservation, cancellationPreview.refundPercent)
   // Una reserva ya cancelada dice lo que DE VERDAD se le devolvió (sus devoluciones), no lo que la política de hoy daría: el negocio
   // pudo cambiarla después, o la cancelación se decidió un instante antes de lo que quedó guardado (hz:6ecaa6e1:D2, Codex r3 #1).
+  // Al momento en que se canceló: un paquete que venció después no le quita lo que sí se le devolvió.
   const creditsRefundable =
     reservation.status === 'CANCELLED'
       ? ((
           await prisma.creditTransaction.aggregate({
-            where: { venueId: reservation.venueId, reservationId: reservation.id, type: 'REFUND', quantity: { gt: 0 } },
+            where: { venueId: reservation.venueId, reservationId: reservation.id, ...devolucionUsable(momento) },
             _sum: { quantity: true },
           })
         )._sum.quantity ?? 0)
-      : redeems.reduce((sum, t) => {
-          if (!t.creditItemBalance.unlimited) return sum + Math.floor((Math.abs(t.quantity) * cancellationPreview.refundPercent) / 100)
-          return t.creditPackPurchase.status === 'REFUNDED' ? sum : sum + Math.abs(t.quantity)
-        }, 0)
+      : devolverian
   const todoIlimitado = redeems.length > 0 && redeems.every(t => t.creditItemBalance.unlimited)
 
   // Fetch modifiers if any were selected on the reservation
@@ -2444,6 +2455,26 @@ async function cancelarDesdeLaLiga(
             : 'La cancelación en línea no está permitida. Contacta al negocio directamente.',
       )
     })
+    // hz:6ecaa6e1:D2 (Codex r5 #1): se cancela con lo que la página prometió. Si mientras la clienta tenía el diálogo abierto empezó
+    // la clase o cruzó un plazo y ahora se devolverían menos clases, no se cancela: 409 con la cifra de hoy, para que la página relea.
+    const prometidas = req.body?.expectedCreditsRefunded
+    if (typeof prometidas === 'number' && prometidas > 0) {
+      const { refundPercent } = computeCancellationPreview({
+        startsAt: reservation.startsAt,
+        cancellationPolicy: politica,
+        ahora: decididaEn,
+      })
+      const { devolverian } = await clasesQueSeDevolverian(reservation, refundPercent)
+      if (devolverian < prometidas) {
+        throw new ConflictError(
+          devolverian === 0
+            ? 'Ya no se devuelven clases si cancelas ahora. Revisa y vuelve a intentarlo.'
+            : `Si cancelas ahora, te devolvemos ${devolverian} clase${devolverian === 1 ? '' : 's'}, no ${prometidas}. Revisa y vuelve a intentarlo.`,
+          'REFUND_CHANGED',
+          { creditsRefundable: devolverian },
+        )
+      }
+    }
   }
 
   let cancelled: Awaited<ReturnType<typeof reservationService.cancelReservation>>

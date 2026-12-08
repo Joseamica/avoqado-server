@@ -21,7 +21,7 @@ import prisma from '@/utils/prismaClient'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import { updateClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { cancelReservation } from '@/services/dashboard/reservation.dashboard.service'
-import { getReservation } from '@/controllers/public/reservation.public.controller'
+import { cancelReservation as cancelarDesdeLiga, getReservation } from '@/controllers/public/reservation.public.controller'
 import { avisarClaseMovida } from '@/services/reservation/avisosDeClase'
 
 const RUN = Date.now()
@@ -284,6 +284,61 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
 
     expect(r.creditsRefunded).toBe(0)
     expect(await saldo(balanceId)).toBe(4)
+  })
+
+  // Codex r5 #1: la clienta confirma con el diálogo que le prometía la clase, pero mientras tanto cruzó el plazo: no se cancela
+  // sin devolverla; 409 REFUND_CHANGED con la cifra de hoy y la reserva sigue igual.
+  const confirmarEnLaLiga = async (cancelSecret: string, body: Record<string, unknown>) => {
+    const res: any = { json: jest.fn() }
+    const next = jest.fn()
+    await cancelarDesdeLiga({ params: { venueSlug: slug, cancelSecret }, body } as any, res, next)
+    return { res, next }
+  }
+
+  it('🔴 si ya se devolverían menos clases de las que prometió la liga, no cancela: 409 con la cifra de hoy', async () => {
+    const { reservationId, balanceId, cancelSecret } = await inscrita(11.9) // pasó de 12 h: la política ya no devuelve
+    const { res, next } = await confirmarEnLaLiga(cancelSecret, { expectedCreditsRefunded: 1 })
+
+    expect(res.json).not.toHaveBeenCalled()
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({ statusCode: 409, code: 'REFUND_CHANGED', details: { creditsRefundable: 0 } }),
+    )
+    expect((await reserva(reservationId)).status).toBe('CONFIRMED')
+    expect(await saldo(balanceId)).toBe(4)
+  })
+
+  it('con lo prometido todavía vigente, cancela y devuelve la clase', async () => {
+    const { reservationId, balanceId, cancelSecret } = await inscrita(24)
+    const { res, next } = await confirmarEnLaLiga(cancelSecret, { expectedCreditsRefunded: 1 })
+
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ creditsRefunded: 1 }))
+    expect((await reserva(reservationId)).status).toBe('CANCELLED')
+    expect(await saldo(balanceId)).toBe(5)
+  })
+
+  it('regresión: una página que no dice qué prometió cancela como siempre (sin devolver, por la política)', async () => {
+    const { reservationId, balanceId, cancelSecret } = await inscrita(11.9)
+    const { next } = await confirmarEnLaLiga(cancelSecret, {})
+
+    expect(next).not.toHaveBeenCalled()
+    expect((await reserva(reservationId)).status).toBe('CANCELLED')
+    expect(await saldo(balanceId)).toBe(4)
+  })
+
+  // Codex r5 #4: la liga de la cancelada no dice «te devolvimos» si el paquete ya estaba reembolsado (ese crédito no sirve).
+  it('la liga de la cancelada no cuenta la clase devuelta a un paquete reembolsado', async () => {
+    const { reservationId, cancelSecret } = await movida()
+    const compra = await prisma.creditTransaction.findFirstOrThrow({
+      where: { reservationId, type: 'REDEEM' },
+      select: { creditPackPurchaseId: true },
+    })
+    await prisma.creditPackPurchase.update({ where: { id: compra.creditPackPurchaseId }, data: { status: 'REFUNDED' } })
+    await cancelReservation(venueId!, reservationId, 'CUSTOMER')
+
+    const res: any = { json: jest.fn() }
+    await getReservation({ params: { venueSlug: slug, cancelSecret } } as any, res, jest.fn())
+    expect(res.json.mock.calls[0][0].cancellation).toMatchObject({ creditsRefundable: 0 })
   })
 
   // Codex r2 #5: la liga de una reserva ya cancelada sigue diciendo lo que se le devolvió, aunque se abra después del inicio.

@@ -23,14 +23,14 @@ jest.mock('@/services/whatsapp.service', () => ({ sendReservationRescheduleWhats
 const mockAjustes = jest.fn()
 jest.mock('@/services/dashboard/reservationSettings.service', () => ({ getReservationSettings: (...a: unknown[]) => mockAjustes(...a) }))
 
-import { avisarClaseCancelada, avisarClaseMovida } from '@/services/reservation/avisosDeClase'
+import { avisarClaseCancelada, avisarClaseMovida, reiniciarFilaDeCorreos } from '@/services/reservation/avisosDeClase'
 
 const P = prismaMock
 const VENUE = { name: 'Estudio Uno', slug: 'estudio-uno', timezone: 'America/Mexico_City' }
-// 16:00Z = 10:00 y 18:00Z = 12:00 en Ciudad de México (lunes 14 de diciembre de 2026).
-const ANTES = new Date('2026-12-14T16:00:00Z')
-const AHORA = new Date('2026-12-14T18:00:00Z')
-const MARCA = new Date('2026-12-13T15:00:00Z')
+// 16:00Z = 10:00 y 18:00Z = 12:00 en Ciudad de México (domingo 14 de diciembre de 2036).
+const ANTES = new Date('2036-12-14T16:00:00Z')
+const AHORA = new Date('2036-12-14T18:00:00Z')
+const MARCA = new Date('2036-12-13T15:00:00Z')
 const DEJA_TODO = { cancellation: { allowCustomerCancel: true, allowCustomerReschedule: true } }
 
 const reserva = (over: Record<string, unknown> = {}) => ({
@@ -49,6 +49,7 @@ const reserva = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks()
+  reiniciarFilaDeCorreos()
   P.venue.findUnique.mockResolvedValue(VENUE as any)
   mockReagendada.mockResolvedValue(true)
   mockCancelada.mockResolvedValue(true)
@@ -88,7 +89,7 @@ describe('avisarClaseMovida', () => {
     P.reservation.findMany.mockResolvedValue([
       reserva({ id: 'r1', status: 'PENDING' }),
       reserva({ id: 'r2', status: 'CANCELLED' }),
-      reserva({ id: 'r3', startsAt: new Date('2026-12-14T20:00:00Z') }),
+      reserva({ id: 'r3', startsAt: new Date('2036-12-14T20:00:00Z') }),
     ] as any)
 
     await avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2', 'r3'], antes: ANTES, nueva: AHORA, marca: MARCA })
@@ -127,21 +128,61 @@ describe('avisarClaseMovida', () => {
   // Codex r1 #2: RECEPCIÓN la vuelve a mover mientras salen los avisos: el aviso de la edición anterior ya no sale.
   it('si otra edición la volvió a mover (otra marca), no sale', async () => {
     P.reservation.findMany.mockResolvedValue([reserva()] as any)
-    P.reservation.findFirst.mockResolvedValue({ status: 'CONFIRMED', classTimeChangedAt: new Date('2026-12-13T15:05:00Z') } as any)
+    P.reservation.findFirst.mockResolvedValue({ status: 'CONFIRMED', classTimeChangedAt: new Date('2036-12-13T15:05:00Z') } as any)
     await avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1'], antes: ANTES, nueva: AHORA, marca: MARCA })
     expect(mockReagendada).not.toHaveBeenCalled()
     expect(mockWhats).not.toHaveBeenCalled()
   })
 
-  it('relee antes de CADA envío: cancelada después del correo, el WhatsApp ya no sale', async () => {
+  it('relee antes de CADA envío: la que se canceló entre un envío y otro ya no recibe el segundo', async () => {
     P.reservation.findMany.mockResolvedValue([reserva()] as any)
+    // La primera relectura (sea del correo o del WhatsApp) la ve confirmada; la segunda, ya cancelada.
     P.reservation.findFirst
       .mockResolvedValueOnce({ status: 'CONFIRMED', classTimeChangedAt: MARCA } as any)
       .mockResolvedValueOnce({ status: 'CANCELLED', classTimeChangedAt: MARCA } as any)
     await avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1'], antes: ANTES, nueva: AHORA, marca: MARCA })
-    expect(mockReagendada).toHaveBeenCalledTimes(1)
-    expect(mockWhats).not.toHaveBeenCalled()
+    expect(mockReagendada.mock.calls.length + mockWhats.mock.calls.length).toBe(1)
+    expect(P.reservation.findFirst).toHaveBeenCalledTimes(2)
     expect(P.reservation.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'r1', venueId: 'v1' } }))
+  })
+
+  // Codex r5 #3: con la clase ya empezada, el aviso invitaría a cancelar cuando la liga ya no deja: no sale.
+  it('no manda el aviso si la hora nueva ya llegó', async () => {
+    P.reservation.findMany.mockResolvedValue([reserva({ startsAt: new Date(Date.now() - 1000) })] as any)
+    const yaEmpezo = new Date(Date.now() - 1000)
+    await avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1'], antes: ANTES, nueva: yaEmpezo, marca: MARCA })
+    expect(mockReagendada).not.toHaveBeenCalled()
+    expect(mockWhats).not.toHaveBeenCalled()
+  })
+
+  // Codex r5 #3: un WhatsApp lento no retrasa los correos (son dos filas aparte).
+  it('un WhatsApp lento no retrasa el correo de las demás', async () => {
+    P.reservation.findMany.mockResolvedValue(['r1', 'r2'].map(id => reserva({ id, guestEmail: `${id}@correo.mx` })) as any)
+    let soltarWhats: () => void = () => {}
+    mockWhats.mockImplementationOnce(() => new Promise<boolean>(r => (soltarWhats = () => r(true))))
+    const fin = avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2'], antes: ANTES, nueva: AHORA, marca: MARCA })
+    await new Promise(r => setTimeout(r, 600))
+    expect(mockReagendada).toHaveBeenCalledTimes(2)
+    soltarWhats()
+    await fin
+    expect(mockWhats).toHaveBeenCalledTimes(2)
+  })
+
+  // Codex r5 #5: los correos salen separados (Resend limita por segundo a toda la cuenta), también entre dos clases a la vez.
+  it('deja al menos 200 ms entre un correo y el siguiente, también entre clases distintas', async () => {
+    P.reservation.findMany.mockResolvedValue(['r1', 'r2'].map(id => reserva({ id, guestEmail: `${id}@correo.mx` })) as any)
+    const horas: number[] = []
+    mockReagendada.mockImplementation(async () => {
+      horas.push(Date.now())
+      return true
+    })
+    await Promise.all([
+      avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2'], antes: ANTES, nueva: AHORA, marca: MARCA }),
+      avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2'], antes: ANTES, nueva: AHORA, marca: MARCA }),
+    ])
+    horas.sort((x, y) => x - y)
+    expect(horas).toHaveLength(4)
+    for (let i = 1; i < horas.length; i++) expect(horas[i] - horas[i - 1]).toBeGreaterThanOrEqual(195)
   })
 
   // Codex r1 #3: a la socia de TotalPass o Wellhub le avisa su app (TotalPass reemplaza la reserva); nuestro aviso la contradiría.
@@ -177,12 +218,14 @@ describe('avisarClaseMovida', () => {
       reserva({ id: 'r1', guestEmail: 'a@correo.mx' }),
       reserva({ id: 'r2', guestEmail: 'b@correo.mx' }),
     ] as any)
-    P.reservation.findFirst
-      .mockRejectedValueOnce(new Error('conexión perdida'))
-      .mockResolvedValue({ status: 'CONFIRMED', classTimeChangedAt: MARCA } as any)
+    P.reservation.findFirst.mockImplementation((async (a: any) => {
+      if (a.where.id === 'r1') throw new Error('conexión perdida')
+      return { status: 'CONFIRMED', classTimeChangedAt: MARCA }
+    }) as any)
     await avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2'], antes: ANTES, nueva: AHORA, marca: MARCA })
+    expect(mockReagendada).toHaveBeenCalledTimes(1)
     expect(mockReagendada).toHaveBeenCalledWith('b@correo.mx', expect.anything())
-    expect(mockWhats).toHaveBeenCalledTimes(2)
+    expect(mockWhats).toHaveBeenCalledTimes(1)
   })
 
   // Codex r3 #4: un correo que se queda colgado no deja a las demás sin aviso hasta que empieza la clase.
@@ -264,6 +307,16 @@ describe('avisarClaseCancelada', () => {
     const motivo = (email: string) => mockCancelada.mock.calls.find(([e]) => e === email)?.[1].reason
     expect(motivo('ana@correo.mx')).toBe('Estudio Uno canceló la clase. Ya regresamos la clase a tu paquete.')
     expect(motivo('b@correo.mx')).toBe('Estudio Uno canceló la clase.')
+    // Codex r5 #4: cuenta sólo la devolución a un paquete que se puede usar (sin vencer y no reembolsado).
+    expect(P.creditTransaction.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          type: 'REFUND',
+          quantity: { gt: 0 },
+          creditPackPurchase: { status: { not: 'REFUNDED' }, OR: [{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) } }] },
+        }),
+      }),
+    )
   })
 
   it('no avisa a la socia de un pase', async () => {

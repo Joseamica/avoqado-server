@@ -12,6 +12,7 @@
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
 import prisma from '../../utils/prismaClient'
+import { devolucionUsable } from './devolucionUsable'
 import logger from '../../config/logger'
 import emailService from '../email.service'
 import { sendReservationRescheduleWhatsApp } from '../whatsapp.service'
@@ -32,6 +33,22 @@ const SELECT_DEL_AVISO = {
 } as const
 
 const ESPERA_POR_ENVIO_MS = 15_000
+/** Resend limita los correos por segundo de TODA la cuenta: estos avisos salen a lo más uno cada 200 ms (Codex r5 #5). */
+const ENTRE_CORREOS_MS = 200
+let siguienteCorreo = 0
+
+/** Aparta el turno del siguiente correo (de cualquier clase del proceso) y espera a que llegue. */
+async function turnoDeCorreo(): Promise<void> {
+  const ahora = Date.now()
+  const mio = Math.max(ahora, siguienteCorreo)
+  siguienteCorreo = mio + ENTRE_CORREOS_MS
+  if (mio > ahora) await new Promise(resolve => setTimeout(resolve, mio - ahora))
+}
+
+/** Sólo para pruebas: vacía la fila de correos (un reloj falso de otra prueba la dejaría en el futuro). */
+export function reiniciarFilaDeCorreos(): void {
+  siguienteCorreo = 0
+}
 
 /** Espera el envío hasta `ESPERA_POR_ENVIO_MS`; si no contesta, sigue sin él (el envío sigue solo). Un error sí se propaga. */
 async function sinColgarse<T>(envio: Promise<T>, que: string): Promise<T | 'SIN_RESPUESTA'> {
@@ -104,53 +121,70 @@ export async function avisarClaseMovida(args: {
     const largo = (d: Date) => formatInTimeZone(d, tz, "EEEE d 'de' MMMM 'de' yyyy, HH:mm", { locale: esLocale })
     const corto = (d: Date) => formatInTimeZone(d, tz, "EEE d 'de' MMM, HH:mm", { locale: esLocale })
     const fecha = formatInTimeZone(nueva, tz, "EEEE d 'de' MMMM", { locale: esLocale })
-    const avisarA = async (r: (typeof reservas)[number]) => {
-      // La PENDIENTE no recibe nada, como al reservar. La que ya tiene otra hora la dejó atrás otro movimiento: el vigente es ese.
-      if (r.status !== 'CONFIRMED' || r.startsAt.getTime() !== nueva.getTime()) return
+    // La PENDIENTE no recibe nada, como al reservar. La que ya tiene otra hora la dejó atrás otro movimiento: el vigente es ese.
+    const aAvisar = reservas.filter(r => r.status === 'CONFIRMED' && r.startsAt.getTime() === nueva.getTime())
+    const datos = (r: (typeof reservas)[number]) => ({
+      clase: r.product?.name ?? 'Clase',
+      manageUrl: ligaDeLaReserva(venue.slug, r.cancelSecret),
+      customerName: r.guestName ?? 'Cliente',
+    })
+    // Codex r5 #3: un aviso que llegaría ya empezada la clase invitaría a algo que la liga ya no deja hacer: ése ya no sale.
+    const aTiempo = () => Date.now() < nueva.getTime()
+    const correoA = async (r: (typeof reservas)[number]) => {
       const email = r.guestEmail || r.customer?.email
-      const phone = r.guestPhone || r.customer?.phone
-      const clase = r.product?.name ?? 'Clase'
-      const manageUrl = ligaDeLaReserva(venue.slug, r.cancelSecret)
-      const customerName = r.guestName ?? 'Cliente'
-      if (email && (await sigueVigente(venueId, r.id, marca))) {
-        try {
-          const enviado = await sinColgarse(
-            emailService.sendReservationRescheduledEmail(email, {
-              customerName,
-              venueName: venue.name,
-              serviceName: clase,
-              oldDateTime: largo(antes),
-              newDateTime: largo(nueva),
-              confirmationCode: r.confirmationCode,
-              manageUrl,
-              customMessage: `${venue.name} cambió la hora de tu clase. Si ya no puedes asistir, ${puede.correo}.`,
-            }),
-            `[CLASE MOVIDA] El correo de ${r.confirmationCode}`,
-          )
-          if (enviado === false) logger.warn(`[CLASE MOVIDA] El correo de ${r.confirmationCode} no salió`)
-        } catch (err) {
-          logger.warn(`[CLASE MOVIDA] Falló el correo de ${r.confirmationCode}: ${(err as Error).message}`)
-        }
-      }
-      if (phone && (await sigueVigente(venueId, r.id, marca))) {
-        try {
-          // Plantilla aprobada `reservation_reschedule` ({{5}} texto libre), la misma del cambio de clase.
-          await sinColgarse(
-            sendReservationRescheduleWhatsApp(phone, {
-              customerName,
-              venueName: venue.name,
-              date: fecha.charAt(0).toUpperCase() + fecha.slice(1),
-              time: formatInTimeZone(nueva, tz, 'HH:mm'),
-              message: `Antes: ${clase} ${corto(antes)}. Si ya no puedes, ${puede.whats}: ${manageUrl}`,
-            }),
-            `[CLASE MOVIDA] El WhatsApp de ${r.confirmationCode}`,
-          )
-        } catch (err) {
-          logger.warn(`[CLASE MOVIDA] Falló el WhatsApp de ${r.confirmationCode}: ${(err as Error).message}`)
-        }
+      if (!email) return
+      await turnoDeCorreo()
+      if (!aTiempo() || !(await sigueVigente(venueId, r.id, marca))) return
+      const { clase, manageUrl, customerName } = datos(r)
+      try {
+        const enviado = await sinColgarse(
+          emailService.sendReservationRescheduledEmail(email, {
+            customerName,
+            venueName: venue.name,
+            serviceName: clase,
+            oldDateTime: largo(antes),
+            newDateTime: largo(nueva),
+            confirmationCode: r.confirmationCode,
+            manageUrl,
+            customMessage: `${venue.name} cambió la hora de tu clase. Si ya no puedes asistir, ${puede.correo}.`,
+          }),
+          `[CLASE MOVIDA] El correo de ${r.confirmationCode}`,
+        )
+        if (enviado === false) logger.warn(`[CLASE MOVIDA] El correo de ${r.confirmationCode} no salió`)
+      } catch (err) {
+        logger.warn(`[CLASE MOVIDA] Falló el correo de ${r.confirmationCode}: ${(err as Error).message}`)
       }
     }
-    for (const r of reservas) await avisarA(r)
+    const whatsA = async (r: (typeof reservas)[number]) => {
+      const phone = r.guestPhone || r.customer?.phone
+      if (!phone || !aTiempo() || !(await sigueVigente(venueId, r.id, marca))) return
+      const { clase, manageUrl, customerName } = datos(r)
+      try {
+        // Plantilla aprobada `reservation_reschedule` ({{5}} texto libre), la misma del cambio de clase.
+        await sinColgarse(
+          sendReservationRescheduleWhatsApp(phone, {
+            customerName,
+            venueName: venue.name,
+            date: fecha.charAt(0).toUpperCase() + fecha.slice(1),
+            time: formatInTimeZone(nueva, tz, 'HH:mm'),
+            message: `Antes: ${clase} ${corto(antes)}. Si ya no puedes, ${puede.whats}: ${manageUrl}`,
+          }),
+          `[CLASE MOVIDA] El WhatsApp de ${r.confirmationCode}`,
+        )
+      } catch (err) {
+        logger.warn(`[CLASE MOVIDA] Falló el WhatsApp de ${r.confirmationCode}: ${(err as Error).message}`)
+      }
+    }
+    // Correos y WhatsApp van en dos filas aparte (proveedores distintos): un WhatsApp lento no retrasa los correos, ni al revés.
+    // Cada fila va de uno en uno, por los límites de cada proveedor (Codex r4 #3, r5 #5).
+    await Promise.all([
+      (async () => {
+        for (const r of aAvisar) await correoA(r)
+      })(),
+      (async () => {
+        for (const r of aAvisar) await whatsA(r)
+      })(),
+    ])
   } catch (err) {
     logger.error(`❌ [CLASE MOVIDA] No se pudieron mandar los avisos (venue ${venueId})`, err)
   }
@@ -164,11 +198,11 @@ export async function avisarClaseCancelada(args: { venueId: string; reservationI
     const { venue, reservas } = await leer(venueId, reservationIds)
     if (!venue) return
     const tz = venue.timezone || 'America/Mexico_City'
-    // Codex r4 #5: «te devolvimos tu clase» sólo a quien de verdad se le devolvió (un paquete ya reembolsado no la recupera).
+    // Codex r4 #5 y r5 #4: «te devolvimos tu clase» sólo a quien de verdad la puede volver a usar.
     const devueltas = new Set(
       (
         await prisma.creditTransaction.findMany({
-          where: { venueId, reservationId: { in: reservas.map(r => r.id) }, type: 'REFUND', quantity: { gt: 0 } },
+          where: { venueId, reservationId: { in: reservas.map(r => r.id) }, ...devolucionUsable(new Date()) },
           select: { reservationId: true },
           distinct: ['reservationId'],
           take: reservas.length,
@@ -181,6 +215,7 @@ export async function avisarClaseCancelada(args: { venueId: string; reservationI
       if (!email) continue
       const dia = formatInTimeZone(r.startsAt, tz, "EEEE d 'de' MMMM 'de' yyyy", { locale: esLocale })
       try {
+        await turnoDeCorreo()
         const enviado = await sinColgarse(
           emailService.sendReservationCancelledEmail(email, {
             customerName: r.guestName ?? 'Cliente',
