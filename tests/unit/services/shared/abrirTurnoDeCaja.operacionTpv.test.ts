@@ -78,7 +78,10 @@ beforeEach(() => {
 })
 
 /** El resultado de la primera apertura sin su número: el reintento devuelve lo de entonces, sin numerarlo (Codex a-plan r4). */
-const deEntonces = ({ versionDeLaOperacion: _numero, ...resto }: { versionDeLaOperacion?: string } & Record<string, unknown>) => resto
+const deEntonces = <T extends object>(r: T) => {
+  const { versionDeLaOperacion: _numero, ...resto } = r as T & { versionDeLaOperacion?: string }
+  return resto
+}
 
 describe('TPV opening operation: durable correspondence', () => {
   it('ADOPTED + lost response + A closed/B open recovers A and its actual OPEN key, without new money', async () => {

@@ -67,7 +67,7 @@ function harness(rows: SessionRow[], counts: number[] = []) {
       deleteMany: jest.fn(),
     },
     // hz:de3ca3e4:D1 (S1): el cierre y el número de las cajas van en una transacción interactiva.
-    $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(prisma)),
+    $transaction: jest.fn(async (cb: (tx: unknown) => unknown): Promise<unknown> => cb(prisma)),
   }
   const job = new CashDrawerAutoCloseJob({
     prisma: prisma as never,
