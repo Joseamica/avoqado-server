@@ -3,6 +3,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 
 const applyReceive = jest.fn()
 jest.mock('@/services/dashboard/purchaseOrder.service', () => ({
+  ...jest.requireActual('@/services/dashboard/purchaseOrder.service'),
   applyItemReceiveStatusInTx: (...args: unknown[]) => applyReceive(...args),
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))

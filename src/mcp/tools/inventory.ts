@@ -165,7 +165,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
             tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { slug: true } }),
             tx.purchaseOrder.findMany({
               where,
-              take,
+              take: take,
               skip: (page - 1) * take,
               orderBy: [{ orderDate: 'desc' }, { id: 'desc' }],
               select: { id: true, orderNumber: true, total: true, supplier: { select: { name: true } } },
