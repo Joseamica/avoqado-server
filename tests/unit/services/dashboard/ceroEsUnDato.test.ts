@@ -49,9 +49,9 @@ describe('el 0 es un dato (D10)', () => {
     // Regalado: margen 100 % ⇒ |100 − 100| = 0, fuera con el umbral de fábrica (10) y dentro con 0.
     prismaMock.recipe.findMany.mockResolvedValue([receta('Regalado', 0, 100), receta('Normal', 30, 100)] as any)
 
-    expect((await getRecipeCostVariances(VENUE, { minVariancePercentage: 0 })).map((v: any) => v.productName)).toEqual(['Normal', 'Regalado'])
-    expect((await getRecipeCostVariances(VENUE)).map((v: any) => v.productName)).toEqual(['Normal'])
-    expect((await getRecipeCostVariances(VENUE, { minVariancePercentage: NaN })).map((v: any) => v.productName)).toEqual(['Normal'])
+    expect((await getRecipeCostVariances(VENUE, { minVariancePercentage: 0 })).variances.map((v: any) => v.productName)).toEqual(['Normal', 'Regalado'])
+    expect((await getRecipeCostVariances(VENUE)).variances.map((v: any) => v.productName)).toEqual(['Normal'])
+    expect((await getRecipeCostVariances(VENUE, { minVariancePercentage: NaN })).variances.map((v: any) => v.productName)).toEqual(['Normal'])
   })
 
   it('una entrada con costo 0 guarda $0 en el movimiento y no pisa el costo del producto', async () => {
