@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Codex (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T18:29:47.545Z",
-  "approvedHash": "850175872125f39d48da2bf62d08caa5cad7c9f55d55f095b1ac3ba718f3983b",
+  "approvedAt": "2026-12-08T18:55:09.926Z",
+  "approvedHash": "10c9a23ca0e7b7e563f4162c35f046af27feef391ba9c8a78a487a023beda165",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -593,7 +593,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/configuracion/asignar-permisos-roles": {
-      "sha256": "dacc0a04235ae89a958430d3949abda0a47e070983b65874191506c350b90bca",
+      "sha256": "9077d6d2a654787479f30037eb227ff65c23adc48de721a87b00c8e42e662230",
       "requiredPermissions": [
         "settings:manage"
       ]
