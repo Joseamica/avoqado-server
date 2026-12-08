@@ -308,7 +308,7 @@ describe('hayObligacionLocal', () => {
 describe('candados del plan', () => {
   const tx = () => {
     const llamadas: string[] = []
-    const t = {
+    const t: { $queryRaw: jest.Mock; libre: boolean } = {
       $queryRaw: jest.fn((s: string[], ..._valores: unknown[]) => {
         llamadas.push(sqlDe([s]))
         return Promise.resolve(llamadas.at(-1)!.includes('pg_try_advisory_xact_lock') ? [{ tomado: t.libre }] : [])
