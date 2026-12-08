@@ -1,4 +1,12 @@
 import prisma from '@/utils/prismaClient'
+import socketManager from '@/communication/sockets'
+import type { BroadcastingService } from '@/communication/sockets'
+import { NightlyLowStockJob } from '@/jobs/nightly-low-stock.job'
+import { registerInventoryTools } from '@/mcp/tools/inventory'
+import type { McpScope } from '@/mcp/scope'
+import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import { listaExacta } from '../../__helpers__/listaExacta'
+import type { StaffRole } from '@prisma/client'
 import {
   correrReordenDeLaSucursal,
   createPurchaseOrdersFromSuggestions,
@@ -13,6 +21,7 @@ import {
   cancelPurchaseOrder,
   crearConNumeroDeOrden,
   receiveAllItems,
+  recalculatePurchaseOrderStatus,
   updatePurchaseOrder,
   updatePurchaseOrderItemStatus,
 } from '@/services/dashboard/purchaseOrder.service'
@@ -24,6 +33,22 @@ import {
   recordAutoReorderEmailEvent,
 } from '@/services/dashboard/autoReorderDispatch.service'
 import emailService from '@/services/email.service'
+const mockResendSend = jest.fn()
+jest.mock('resend', () => ({
+  Resend: class {
+    emails = { send: (...args: unknown[]) => mockResendSend(...args) }
+  },
+}))
+jest.mock('@/services/email.service', () => {
+  const previous = process.env.RESEND_API_KEY
+  process.env.RESEND_API_KEY = 'test-only'
+  try {
+    return jest.requireActual('@/services/email.service')
+  } finally {
+    if (previous === undefined) delete process.env.RESEND_API_KEY
+    else process.env.RESEND_API_KEY = previous
+  }
+})
 jest.mock('@/services/access/basePlan.service', () => ({
   ...jest.requireActual('@/services/access/basePlan.service'),
   venueHasFeatureAccess: jest.fn().mockResolvedValue(true),
@@ -32,6 +57,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
 jest.mock('@/utils/undeliverableEmail', () => ({
   ...jest.requireActual('@/utils/undeliverableEmail'),
   classifyUndeliverable: jest.fn().mockReturnValue(null),
+  isDeliverableRecipient: (to: string) => to.endsWith('@example.invalid'),
 }))
 
 // D42 (hz:77bc0e80:D42): el reorden automático elegía al proveedor y aprobaba el «Tope de gasto diario» con el precio YA rebajado por
@@ -60,6 +86,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
         timezone: 'America/Mexico_City',
         currency: 'MXN',
         address: 'Dirección de QA',
+        status: 'ACTIVE',
       },
     })
     venueIds.push(venue.id)
@@ -115,14 +142,16 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     return { venueId: venue.id, rawMaterialId, rawMaterialIds, supplierId: supplier.id, cantidad }
   }
 
-  async function crearGerente(venueId: string) {
+  async function crearPersonal(venueId: string, role?: StaffRole) {
     const staff = await prisma.staff.create({
       data: { email: `d42-${Math.random().toString(36).slice(2)}@example.invalid`, firstName: 'Gerente', lastName: 'QA' },
     })
     staffIds.push(staff.id)
-    await prisma.staffVenue.create({ data: { staffId: staff.id, venueId, role: 'MANAGER', active: true } })
-    return staff.id
+    if (role) await prisma.staffVenue.create({ data: { staffId: staff.id, venueId, role, active: true } })
+    return staff
   }
+
+  const crearGerente = async (venueId: string) => (await crearPersonal(venueId, 'MANAGER')).id
 
   const reordenPremium = {
     venueHasFeatureAccess: async () => true,
@@ -136,9 +165,12 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     return runAutoReorderForVenue(venueId, config, deps)
   }
 
+  const sendThroughResend = emailService.sendEmailWithResult.bind(emailService)
   const correo = jest.spyOn(emailService, 'sendEmailWithResult')
 
   beforeEach(() => {
+    jest.mocked(venueHasFeatureAccess).mockResolvedValue(true)
+    mockResendSend.mockReset()
     correo.mockReset().mockResolvedValue({ ok: true, resendId: 'qa-only', transient: false })
   })
 
@@ -275,6 +307,38 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     expect(conLugar.ordersCreated).toBe(1)
   })
 
+  it('counts only the received amount with VAT after a dispatched order is partially received and cancelled', async () => {
+    const n = await negocioConDescuentoPorVolumen({ insumos: 3 })
+    const [first, second, third] = n.rawMaterialIds
+    await prisma.rawMaterial.update({ where: { id: third }, data: { currentStock: 20 } })
+    const config = { enabled: true, dailyCapMxn: 3480, minUrgency: 'LOW' } as const
+    expect(await correr(n.venueId, config, reordenPremium)).toMatchObject({ ordersCreated: 1 })
+    const { id, reviewKey } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    await confirmAutoReorder(n.venueId, id, staffId, reviewKey)
+    await esperarEnviado(n.venueId, id)
+    const received = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: id, rawMaterialId: first } })
+    await updatePurchaseOrderItemStatus(n.venueId, id, received.id, { receiveStatus: 'RECEIVED', quantityReceived: 12 }, staffId)
+    expect(await getPurchaseOrderWithReview(n.venueId, id)).toMatchObject({ status: 'PARTIAL' })
+    await cancelPurchaseOrder(n.venueId, id, 'Cancel the rest', staffId)
+    expect(await prisma.purchaseOrderDispatch.findUnique({ where: { purchaseOrderId: id } })).toMatchObject({ sentAt: expect.any(Date) })
+    await prisma.rawMaterial.update({ where: { id: second }, data: { currentStock: 20 } })
+    await prisma.rawMaterial.update({ where: { id: third }, data: { currentStock: 0 } })
+
+    const cap = 696 + 1740
+    expect(await correr(n.venueId, { ...config, dailyCapMxn: cap - 0.01 }, reordenPremium)).toMatchObject({
+      ordersCreated: 0,
+      skippedCap: 1,
+    })
+    expect(await correr(n.venueId, { ...config, dailyCapMxn: cap }, reordenPremium)).toMatchObject({ ordersCreated: 1 })
+    const next = await ficha(n.venueId)
+    expect(await prisma.purchaseOrderItem.findMany({ where: { purchaseOrderId: next.id }, take: 2 })).toMatchObject([
+      { rawMaterialId: third },
+    ])
+    await confirmAutoReorder(n.venueId, next.id, staffId, next.reviewKey)
+    await esperarEnviado(n.venueId, next.id)
+  })
+
   it('una orden automática de OTRO día no cuenta para el tope de hoy', async () => {
     const n = await negocioConDescuentoPorVolumen()
     await ordenAutomaticaPrevia(n, { recibido: 100, ayer: true })
@@ -301,8 +365,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     expect(correo).toHaveBeenCalledTimes(1)
     expect(correo).toHaveBeenCalledWith(
       expect.objectContaining({
-        to: review.to,
-        text: expect.stringContaining('Total: $348.56 MXN'),
+        sealedRequest: expect.objectContaining({ to: review.to, text: expect.stringContaining('Total: $348.56 MXN') }),
         idempotencyKey: expect.stringContaining(`auto-reorder/${id}/`),
       }),
     )
@@ -389,6 +452,72 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     expect(correo).not.toHaveBeenCalled()
   })
 
+  it.each(['line edit', 'status recalculation'] as const)(
+    'serializes reopening a cancelled manual order via %s on the folio lock',
+    async method => {
+      const n = await negocioConDescuentoPorVolumen()
+      await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
+      const { id, reviewKey } = await ficha(n.venueId)
+      const staffId = await crearGerente(n.venueId)
+      const manual = await crearConNumeroDeOrden(n.venueId, (tx, orderNumber) =>
+        tx.purchaseOrder.create({
+          data: {
+            venueId: n.venueId,
+            supplierId: n.supplierId,
+            orderNumber,
+            orderDate: new Date(),
+            status: 'CANCELLED',
+            subtotal: 150,
+            taxAmount: 24,
+            total: 174,
+            items: {
+              create: ['RECEIVED', 'PENDING', 'PENDING'].map(receiveStatus => ({
+                rawMaterialId: n.rawMaterialId,
+                quantityOrdered: 1,
+                quantityReceived: receiveStatus === 'RECEIVED' ? 1 : 0,
+                unit: 'KILOGRAM',
+                unitPrice: 50,
+                total: 50,
+                receiveStatus: receiveStatus as 'RECEIVED' | 'PENDING',
+              })),
+            },
+          },
+          include: { items: true },
+        }),
+      )
+      let started!: () => void
+      let release!: () => void
+      const holding = new Promise<void>(resolve => (started = resolve))
+      const barrier = new Promise<void>(resolve => (release = resolve))
+      const folio = crearConNumeroDeOrden(n.venueId, async () => {
+        started()
+        await barrier
+      })
+      await holding
+      const edit =
+        method === 'line edit'
+          ? updatePurchaseOrderItemStatus(
+              n.venueId,
+              manual.id,
+              manual.items.find(item => item.receiveStatus === 'PENDING')!.id,
+              { receiveStatus: 'NOT_PROCESSED' },
+              staffId,
+            )
+          : recalculatePurchaseOrderStatus(n.venueId, manual.id, staffId)
+      let waited: boolean
+      try {
+        waited = await Promise.race([edit.then(() => false), new Promise<boolean>(resolve => setTimeout(() => resolve(true), 125))])
+      } finally {
+        release()
+        await Promise.all([folio, edit])
+      }
+      expect(waited).toBe(true)
+      expect(await prisma.purchaseOrder.findUnique({ where: { id: manual.id } })).toMatchObject({ status: 'PARTIAL' })
+      await expect(confirmAutoReorder(n.venueId, id, staffId, reviewKey)).rejects.toThrow('otra orden abierta')
+      expect(correo).not.toHaveBeenCalled()
+    },
+  )
+
   it('checks current urgency and a complete address before confirming a reviewed draft', async () => {
     const n = await negocioConDescuentoPorVolumen()
     await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
@@ -426,6 +555,144 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     expect(again).toEqual(first)
   })
 
+  it('seals the full Resend request before retrying under a different sender configuration', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
+    const { id, reviewKey } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    const originalSender = process.env.EMAIL_FROM
+    const firstSender = 'First <first@example.invalid>'
+    process.env.EMAIL_FROM = firstSender
+    try {
+      let started!: () => void
+      const contacted = new Promise<void>(resolve => (started = resolve))
+      mockResendSend
+        .mockImplementationOnce(async () => {
+          started()
+          throw new Error('Lost response')
+        })
+        .mockResolvedValueOnce({ data: { id: 'qa-only' }, error: null })
+      correo.mockImplementation(sendThroughResend)
+      await confirmAutoReorder(n.venueId, id, staffId, reviewKey)
+      await contacted
+      const dispatch = await prisma.purchaseOrderDispatch.findUniqueOrThrow({ where: { purchaseOrderId: id } })
+      process.env.EMAIL_FROM = 'Second <second@example.invalid>'
+      await prisma.purchaseOrderDispatch.update({ where: { purchaseOrderId: id }, data: { nextAttemptAt: new Date(0) } })
+      await deliverAutoReorder(n.venueId, id)
+      await esperarEnviado(n.venueId, id)
+      expect(mockResendSend).toHaveBeenCalledTimes(2)
+      expect(mockResendSend.mock.calls[1]).toEqual(mockResendSend.mock.calls[0])
+      expect(mockResendSend.mock.calls[0][0]).toMatchObject({ from: firstSender })
+      expect(dispatch.payload).toEqual({ sealedRequest: mockResendSend.mock.calls[0][0], ...mockResendSend.mock.calls[0][1] })
+    } finally {
+      if (originalSender === undefined) delete process.env.EMAIL_FROM
+      else process.env.EMAIL_FROM = originalSender
+    }
+  })
+
+  it('notifies eligible buyers in their chosen channels and preserves the stock-only audience', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
+    await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { notifyOnLowStock: true } })
+    const { organizationId } = await prisma.venue.findUniqueOrThrow({ where: { id: n.venueId }, select: { organizationId: true } })
+    const owner = await crearPersonal(n.venueId)
+    const cashier = await crearPersonal(n.venueId, 'CASHIER')
+    const manager = await crearPersonal(n.venueId, 'MANAGER')
+    const optedOut = await crearPersonal(n.venueId, 'CASHIER')
+    await prisma.staffOrganization.create({ data: { organizationId, staffId: owner.id, role: 'OWNER' } })
+    await prisma.venueRolePermission.createMany({
+      data: [
+        { venueId: n.venueId, role: 'CASHIER', modifiedBy: owner.id, ...listaExacta('CASHIER', ['inventory:read', 'inventory:update']) },
+        { venueId: n.venueId, role: 'MANAGER', modifiedBy: owner.id, ...listaExacta('MANAGER', [], ['inventory:update']) },
+      ],
+    })
+    await prisma.notificationPreference.createMany({
+      data: [
+        { venueId: n.venueId, staffId: owner.id, type: 'LOW_INVENTORY', channels: ['EMAIL'] },
+        { venueId: n.venueId, staffId: optedOut.id, type: 'LOW_INVENTORY', enabled: false },
+      ],
+    })
+    const digest = jest.spyOn(emailService, 'sendLowStockDigestEmail').mockResolvedValue(true)
+    try {
+      expect(await new NightlyLowStockJob().runNow(n.venueId)).toMatchObject({ errors: 0 })
+      const deliveries = new Map(digest.mock.calls)
+      expect(deliveries.get(owner.email)).toMatchObject({ items: [], pending: { count: 1 } })
+      expect(deliveries.get(cashier.email)).toMatchObject({ items: [], pending: { count: 1 } })
+      expect(deliveries.get(manager.email)).toMatchObject({ items: [{ id: n.rawMaterialId }] })
+      expect(deliveries.get(manager.email)?.pending).toBeUndefined()
+      expect(deliveries.has(optedOut.email)).toBe(false)
+      const notifications = await prisma.notification.findMany({ where: { venueId: n.venueId }, take: 5 })
+      expect(notifications).toHaveLength(2)
+      expect(notifications).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            recipientId: cashier.id,
+            actionLabel: 'Revisar y enviar',
+            metadata: expect.objectContaining({ itemCount: 0 }),
+          }),
+          expect.objectContaining({ recipientId: manager.id, actionLabel: 'Ver inventario' }),
+        ]),
+      )
+    } finally {
+      digest.mockRestore()
+    }
+  })
+
+  it('keeps the draft but suppresses purchase notices and gates the MCP when inventory access ends', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
+    const { id } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { notifyOnLowStock: false } })
+    jest.mocked(venueHasFeatureAccess).mockImplementation(async (_venueId, code) => code !== 'INVENTORY_TRACKING')
+    const digest = jest.spyOn(emailService, 'sendLowStockDigestEmail').mockResolvedValue(true)
+    type Tool = (args: { venueId: string; page: number }) => Promise<{ content: Array<{ text: string }> }>
+    const handlers = new Map<string, Tool>()
+    const { organizationId } = await prisma.venue.findUniqueOrThrow({ where: { id: n.venueId }, select: { organizationId: true } })
+    const scope: McpScope = {
+      staffId,
+      activeOrg: organizationId,
+      allowedVenueIds: [n.venueId],
+      perVenueAccess: new Map([
+        [
+          n.venueId,
+          {
+            userId: staffId,
+            organizationId,
+            venueId: n.venueId,
+            role: 'MANAGER',
+            corePermissions: ['inventory:read'],
+            whiteLabelEnabled: false,
+            enabledFeatures: [],
+            featureAccess: {},
+            featureMetadata: {},
+          },
+        ],
+      ]),
+    }
+    registerInventoryTools(
+      { tool: (name: string, _description: string, _schema: unknown, handler: Tool) => handlers.set(name, handler) } as never,
+      scope,
+    )
+    try {
+      expect(await new NightlyLowStockJob().runNow(n.venueId)).toMatchObject({ errors: 0 })
+      const result = await handlers.get('pending_auto_reorder_orders')!({ venueId: n.venueId, page: 1 })
+      expect({
+        emails: digest.mock.calls.length,
+        notifications: await prisma.notification.count({ where: { venueId: n.venueId } }),
+        tool: JSON.parse(result.content[0].text),
+        state: (await getPurchaseOrderWithReview(n.venueId, id))?.status,
+      }).toEqual({
+        emails: 0,
+        notifications: 0,
+        tool: { ok: false, planRequired: true, error: expect.stringContaining('INVENTORY_TRACKING') },
+        state: 'DRAFT',
+      })
+    } finally {
+      digest.mockRestore()
+    }
+  })
+
   it('reconciles an acceptance without the HTTP response and returns a suppressed order to review', async () => {
     const n = await negocioConDescuentoPorVolumen()
     await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
@@ -442,10 +709,20 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     await esperarEnviado(n.venueId, id)
     await recordAutoReorderEmailEvent({ type: 'email.bounced', data: { ...data, bounce: { type: 'Transient' } } })
     expect(await getAutoReorderReview(n.venueId, id)).toEqual({ state: 'SENT' })
-    await recordAutoReorderEmailEvent({ type: 'email.suppressed', data })
-    await recordAutoReorderEmailEvent({ type: 'email.sent', data })
-    expect(await getAutoReorderReview(n.venueId, id)).toMatchObject({ state: 'PENDING', previouslyRejected: true })
-    expect(await prisma.purchaseOrderDispatch.findUnique({ where: { purchaseOrderId: id } })).toBeNull()
+    const broadcastToVenue = jest.fn()
+    const broadcasting = jest
+      .spyOn(socketManager, 'getBroadcastingService')
+      .mockReturnValue({ broadcastToVenue } as unknown as BroadcastingService)
+    try {
+      await recordAutoReorderEmailEvent({ type: 'email.suppressed', data })
+      await recordAutoReorderEmailEvent({ type: 'email.sent', data })
+      expect(await getAutoReorderReview(n.venueId, id)).toMatchObject({ state: 'PENDING', previouslyRejected: true })
+      expect(await prisma.purchaseOrderDispatch.findUnique({ where: { purchaseOrderId: id } })).toBeNull()
+      expect(broadcastToVenue).toHaveBeenCalledTimes(1)
+      expect(broadcastToVenue).toHaveBeenCalledWith(n.venueId, 'auto_reorder_returned_to_review', {})
+    } finally {
+      broadcasting.mockRestore()
+    }
   })
 
   it.each(['monthly_quota_exceeded', 'invalid_api_key'])('returns a certified provider rejection (%s) to review', async errorCode => {

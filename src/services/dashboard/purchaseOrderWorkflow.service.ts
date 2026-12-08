@@ -166,7 +166,7 @@ export async function approvePurchaseOrder(venueId: string, purchaseOrderId: str
   }
 
   const updatedOrder = await prisma.purchaseOrder.update({
-    where: { id: purchaseOrderId },
+    where: { id: purchaseOrderId, venueId, status: order.status },
     data: {
       status: autoSend ? PurchaseOrderStatus.SENT : PurchaseOrderStatus.APPROVED,
       approvedBy: staffId,
@@ -253,7 +253,7 @@ export async function sendToSupplier(venueId: string, purchaseOrderId: string, p
   }
 
   const updated = await prisma.purchaseOrder.update({
-    where: { id: purchaseOrderId },
+    where: { id: purchaseOrderId, venueId, status: order.status },
     data: {
       status: PurchaseOrderStatus.SENT,
     },
@@ -293,7 +293,7 @@ export async function confirmBySupplier(venueId: string, purchaseOrderId: string
   }
 
   return prisma.purchaseOrder.update({
-    where: { id: purchaseOrderId },
+    where: { id: purchaseOrderId, venueId, status: order.status },
     data: {
       status: PurchaseOrderStatus.CONFIRMED,
     },
@@ -326,7 +326,7 @@ export async function markAsShipped(venueId: string, purchaseOrderId: string, tr
   }
 
   return prisma.purchaseOrder.update({
-    where: { id: purchaseOrderId },
+    where: { id: purchaseOrderId, venueId, status: order.status },
     data: updateData,
     include: includeOrdenConRenglones,
   })
@@ -393,10 +393,13 @@ export async function transitionToStatus(
     updateData.notes = order.notes ? `${order.notes}\n${metadata.notes}` : metadata.notes
   }
 
-  const result = await prisma.purchaseOrder.update({
-    where: { id: purchaseOrderId },
-    data: updateData,
-    include: includeOrdenConRenglones,
+  const result = await prisma.$transaction(async tx => {
+    if (order.status === PurchaseOrderStatus.REJECTED && newStatus !== PurchaseOrderStatus.CANCELLED) await apartarFolio(tx, venueId)
+    return tx.purchaseOrder.update({
+      where: { id: purchaseOrderId, venueId, status: order.status },
+      data: updateData,
+      include: includeOrdenConRenglones,
+    })
   })
 
   logAction({

@@ -51,7 +51,8 @@ Ten en cuenta que algunas pantallas son operativas y otras son de auditoría. Co
 1. Abre el correo del reorden y toca **Revisar y enviar**. También puedes abrir **Órdenes de compra > Por enviar** en el panel.
 2. Si el panel pide iniciar sesión, usa tu cuenta con permiso para gestionar el inventario de esa sucursal.
 3. Revisa el proveedor, su correo, la dirección de entrega, las cantidades y el **Total con IVA**. Toca **Enviar al proveedor** para confirmar.
-4. Si todavía está **Por enviar**, se recordará en el próximo correo nocturno. Si ya no necesitas la compra, abre la orden y toca **Cancelar pedido**.
+4. Si la orden sigue **Por enviar**, el aviso nocturno llega por los canales que tengas activados. Para recibirlo, necesitas acceso a inventario y permiso de compra en esa sucursal. Si ya no necesitas la compra, abre la orden y toca **Cancelar pedido**.
+5. Si el servicio de correo rechaza el envío, el folio vuelve a la lista **Por enviar** y el contador se actualiza. Abre el folio y revisa el correo del proveedor antes de enviarlo de nuevo.
 
 Si el panel indica que existe otra orden abierta o que se repuso el insumo, revisa el inventario y cancela el borrador que ya no corresponde. Si el total supera el tope diario, el panel conserva la orden para que la revises. Si ves **Envío por comprobar**, comparte el folio con soporte antes de hacer otro pedido de esos insumos.
 

@@ -91,6 +91,7 @@ export enum SocketEventType {
   // Plano de mesas publicado desde el dashboard (2026-10-08). Payload: { fingerprint }. Los POS lo
   // escucharán en su fase para volver a pedir el plano; hoy ningún cliente lo consume.
   FLOOR_PLAN_UPDATED = 'floor_plan_updated',
+  AUTO_REORDER_RETURNED_TO_REVIEW = 'auto_reorder_returned_to_review',
 
   // Business Events - Shifts
   SHIFT_OPENED = 'shift_opened',

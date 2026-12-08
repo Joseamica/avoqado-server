@@ -17,7 +17,8 @@ import { NotificationChannel, NotificationPriority, NotificationType, Prisma, St
 import { FRONTEND_URL, BASE_URL } from '../config/env'
 import { signUnsubscribeToken } from '../utils/unsubscribeToken'
 import { runAutoReorderForVenue, parseAutoReorderConfig } from '../services/dashboard/autoReorder.service'
-import { staffHasPermissionInVenue } from '../middlewares/checkPermission.middleware'
+import { venueStaffWithPermissions } from '../middlewares/checkPermission.middleware'
+import { venueHasFeatureAccess } from '../services/access/basePlan.service'
 import { pendingAutoReorder } from '../services/dashboard/autoReorderDispatch.service'
 import { venueStartOfDay } from '../utils/datetime'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
@@ -125,6 +126,7 @@ export class NightlyLowStockJob {
               slug: true,
               timezone: true,
               autoReorderConfig: true,
+              organizationId: true,
               staff: {
                 where: {
                   active: true,
@@ -162,7 +164,8 @@ export class NightlyLowStockJob {
           }
 
           const where = { venueId: venue.id, ...pendingAutoReorder }
-          const pendingCount = await prisma.purchaseOrder.count({ where })
+          const count = await prisma.purchaseOrder.count({ where })
+          const pendingCount = count && (await venueHasFeatureAccess(venue.id, 'INVENTORY_TRACKING')) ? count : 0
           const draftRows = pendingCount
             ? await prisma.purchaseOrder.findMany({
                 where,
@@ -192,11 +195,6 @@ export class NightlyLowStockJob {
             items: order.items.map(i => `${i.rawMaterial?.name ?? 'Insumo'} · ${i.quantityOrdered.toFixed()} ${i.unit}`),
             moreItems: order._count.items - order.items.length,
           }))
-          const maySeeOrders = async (staffId: string) =>
-            pendingOrders.length > 0 &&
-            (await staffHasPermissionInVenue({ staffId, venueId: venue.id, permission: 'inventory:read' })) &&
-            (await staffHasPermissionInVenue({ staffId, venueId: venue.id, permission: 'inventory:update' }))
-
           // Find raw materials below reorder point with notifications enabled
           const lowStockItems = await prisma.$queryRaw<
             Array<{
@@ -285,14 +283,16 @@ export class NightlyLowStockJob {
           })
           const noInAppIds = new Set(noInAppStaff.map(p => p.staffId))
 
-          const emailRecipients = venue.staff
-            .filter(sv => !optedOutIds.has(sv.staff.id) && !noEmailIds.has(sv.staff.id))
-            .map(sv => sv.staff)
-            .filter(s => s.email)
-
-          const inAppRecipients = venue.staff
-            .filter(sv => !optedOutIds.has(sv.staff.id) && !noInAppIds.has(sv.staff.id))
-            .map(sv => sv.staff)
+          const digestStaff = new Map(venue.staff.map(({ staff }) => [staff.id, staff]))
+          const buyers = pendingOrders.length
+            ? await venueStaffWithPermissions(venue.id, venue.organizationId, ['inventory:read', 'inventory:update'])
+            : []
+          const buyerIds = new Set(buyers.map(staff => staff.id))
+          const recipients = [...new Map([...digestStaff.values(), ...buyers].map(staff => [staff.id, staff])).values()].filter(
+            staff => !optedOutIds.has(staff.id),
+          )
+          const emailRecipients = recipients.filter(staff => staff.email && !noEmailIds.has(staff.id))
+          const inAppRecipients = recipients.filter(staff => !noInAppIds.has(staff.id))
 
           if (emailRecipients.length === 0 && inAppRecipients.length === 0) {
             logger.debug(`No recipients (email or in-app) for low stock digest in ${venue.name}`)
@@ -322,14 +322,15 @@ export class NightlyLowStockJob {
           // Send email to each recipient (with 500ms delay to respect Resend's 2/sec rate limit)
           for (const recipient of emailRecipients) {
             try {
-              const canSend = await maySeeOrders(recipient.id)
-              if (!canSend && emailItems.length === 0) continue
+              const canSend = buyerIds.has(recipient.id)
+              const items = digestStaff.has(recipient.id) ? emailItems : []
+              if (!canSend && items.length === 0) continue
               // Per-recipient signed token → one-click unsubscribe tied to THIS
               // staff+venue, regardless of which dashboard account they're in.
               const unsubToken = signUnsubscribeToken({ staffId: recipient.id, venueId: venue.id, category: 'INVENTORY' })
               const sent = await emailService.sendLowStockDigestEmail(recipient.email, {
                 venueName: venue.name,
-                items: emailItems,
+                items,
                 ...(canSend && {
                   pending: { count: pendingCount, orders: pendingOrders, url: `${FRONTEND_URL}${pendingPath}` },
                 }),
@@ -375,8 +376,9 @@ export class NightlyLowStockJob {
             const broadcastingService = socketManager.getBroadcastingService()
             for (const recipient of inAppRecipients) {
               try {
-                const canSend = await maySeeOrders(recipient.id)
-                if (!canSend && emailItems.length === 0) continue
+                const canSend = buyerIds.has(recipient.id)
+                const seesLowStock = digestStaff.has(recipient.id)
+                if (!canSend && (!seesLowStock || emailItems.length === 0)) continue
                 const notification = await prisma.notification.create({
                   data: {
                     recipientId: recipient.id,
@@ -389,12 +391,12 @@ export class NightlyLowStockJob {
                     entityType: 'LowStockDigest',
                     metadata: {
                       venueName: venue.name,
-                      itemCount: emailItems.length,
-                      outOfStockCount,
-                      lowStockCount,
-                      items: emailItems as unknown as Prisma.InputJsonValue,
+                      itemCount: seesLowStock ? emailItems.length : 0,
+                      outOfStockCount: seesLowStock ? outOfStockCount : 0,
+                      lowStockCount: seesLowStock ? lowStockCount : 0,
+                      items: (seesLowStock ? emailItems : []) as unknown as Prisma.InputJsonValue,
                     },
-                    priority,
+                    priority: seesLowStock ? priority : NotificationPriority.HIGH,
                     channels: [NotificationChannel.IN_APP],
                     sentAt: new Date(),
                   },

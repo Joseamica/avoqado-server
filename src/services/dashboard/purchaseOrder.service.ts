@@ -1117,7 +1117,7 @@ export async function approvePurchaseOrder(venueId: string, purchaseOrderId: str
   }
 
   const updatedOrder = await prisma.purchaseOrder.update({
-    where: { id: purchaseOrderId },
+    where: { id: purchaseOrderId, venueId, status: order.status },
     data: {
       status: PurchaseOrderStatus.APPROVED,
       approvedBy: staffId,
@@ -1692,6 +1692,8 @@ export async function updatePurchaseOrderItemStatus(
     async tx => {
       const asientos: LogActionParams[] = []
       const insumos = new Set<string>()
+      // This edit can put a cancelled order back among the open orders checked by automatic reorder.
+      await apartarFolio(tx, venueId)
       await applyItemReceiveStatusInTx(tx, venueId, purchaseOrderId, itemId, data, staffId, asientos, insumos)
       // El estado de la orden se recalcula DENTRO, con la orden todavía bloqueada (Codex r3 #3): calculado después del commit,
       // una «No recibido» que entraba en medio dejaba la orden «Recibida» con cero mercancía. El actor viaja para que la orden
@@ -2672,6 +2674,7 @@ export async function recalculatePurchaseOrderStatus(venueId: string, purchaseOr
   // Con la orden bloqueada, como todo escritor de sus renglones (Codex r4 #2, hz:a66e7173:D1): sin el candado, un renglón guardado
   // entre la lectura y la escritura quedaba con un estado calculado de antes.
   await prisma.$transaction(async tx => {
+    await apartarFolio(tx, venueId)
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
     await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
   })

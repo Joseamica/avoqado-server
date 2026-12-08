@@ -101,7 +101,7 @@ export function renglonesQueCabenEnElTope(candidatos: SugerenciaDeReorden[], top
   return { caben, fuera }
 }
 
-/** Confirmed messages count at their frozen amount even if the PO is later amended or cancelled. */
+/** Open or received dispatches count at the frozen amount; closed cancellations count only goods received. */
 export async function gastoAutomaticoDeHoy(
   db: Prisma.TransactionClient,
   venueId: string,
@@ -110,10 +110,10 @@ export async function gastoAutomaticoDeHoy(
 ): Promise<Decimal> {
   const [fila] = await db.$queryRaw<{ gasto: Prisma.Decimal }[]>(Prisma.sql`
     SELECT COALESCE(SUM(CASE
-      WHEN d."purchaseOrderId" IS NOT NULL THEN d."amount"
       WHEN po."status" IN ('CANCELLED', 'REJECTED') THEN
         ROUND(COALESCE((SELECT SUM(i."quantityReceived" * i."unitPrice") FROM "PurchaseOrderItem" i
           WHERE i."purchaseOrderId" = po."id"), 0) * (1 + po."taxRate"), 2)
+      WHEN d."purchaseOrderId" IS NOT NULL THEN d."amount"
       ELSE po."total" END), 0) AS gasto
     FROM "PurchaseOrder" po
     LEFT JOIN "PurchaseOrderDispatch" d ON d."purchaseOrderId" = po.id

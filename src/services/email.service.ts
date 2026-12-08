@@ -76,6 +76,18 @@ export interface EmailOptionsWithSender extends EmailOptions {
   tags?: Array<{ name: string; value: string }>
 }
 
+export type SealedEmailRequest = {
+  sealedRequest: {
+    from: string
+    to: string
+    subject: string
+    html: string
+    text: string
+    tags: NonNullable<EmailOptionsWithSender['tags']>
+  }
+  idempotencyKey: string
+}
+
 /**
  * Resultado de `sendEmailWithResult` (hermano de `sendEmail` que devuelve detalle en vez de
  * un booleano). El carril de campañas de correo necesita `resendId` para conciliar los
@@ -665,7 +677,9 @@ class EmailService {
    * fallo es TRANSITORIO (vale la pena reintentar con backoff) o TERMINAL (reintentarlo es
    * inútil — el correo nunca va a salir sin que alguien corrija el problema).
    */
-  async sendEmailWithResult(options: EmailOptionsWithSender): Promise<EmailSendResult> {
+  async sendEmailWithResult(
+    options: EmailOptionsWithSender | (SealedEmailRequest & Pick<EmailOptionsWithSender, 'logSeguro' | 'antesDeMandar'>),
+  ): Promise<EmailSendResult> {
     if (!resend || !this.isAvailable) {
       logger.warn('📧 Email service not available. Skipping email send.')
       // 🔴 transient:true — el motor de campañas reintenta de forma DURABLE en Postgres con
@@ -679,18 +693,19 @@ class EmailService {
       return { ok: false, transient: true, errorCode: 'EMAIL_SERVICE_UNAVAILABLE' }
     }
 
+    const message = 'sealedRequest' in options ? options.sealedRequest : options
     // Mismo filtro que `sendEmail`. Ver src/utils/undeliverableEmail.ts.
     if (
       !isDeliverableRecipient(
-        options.to,
+        message.to,
         'emailService.sendEmailWithResult',
-        options.logSeguro ? undefined : { subject: options.subject },
+        options.logSeguro ? undefined : { subject: message.subject },
         options.logSeguro,
       )
     ) {
       return { ok: false, transient: false, errorCode: 'UNDELIVERABLE_RECIPIENT' }
     }
-    const motivoDemo = await omitirPorDemo('correo', options.to)
+    const motivoDemo = await omitirPorDemo('correo', message.to)
     // `sin confirmar` (la base no contestó) se reintenta; un demo de verdad nunca se manda.
     if (motivoDemo) return { ok: false, transient: motivoDemo === 'sin confirmar', errorCode: 'NEGOCIO_DEMO' }
 
@@ -698,23 +713,26 @@ class EmailService {
       // Mismo payload que `sendEmail` — ver ahí el porqué de cada pieza. `from` y `tags` son
       // exclusivos de este método (ver `EmailOptionsWithSender`): sin ellos, el comportamiento
       // es idéntico a antes (FROM transaccional, sin tags).
-      const emailPayload: Parameters<typeof resend.emails.send>[0] = {
-        from: options.from || FROM_EMAIL,
-        to: options.to,
-        subject: options.subject,
-        html: options.html || undefined,
-        text: options.text || 'Please view this email in an HTML-compatible email client.',
-        ...(options.headers && { headers: options.headers }),
-        ...(options.replyTo && { replyTo: options.replyTo }),
-        ...(options.tags?.length && { tags: options.tags }),
-        ...(options.attachments?.length && {
-          attachments: options.attachments.map(a => ({
-            filename: a.filename,
-            content: a.content instanceof Buffer ? a.content : Buffer.from(a.content as string, 'utf-8'),
-            ...(a.contentType && { content_type: a.contentType }),
-          })),
-        }),
-      }
+      const emailPayload: Parameters<typeof resend.emails.send>[0] =
+        'sealedRequest' in options
+          ? options.sealedRequest
+          : {
+              from: options.from || FROM_EMAIL,
+              to: message.to,
+              subject: message.subject,
+              html: options.html || undefined,
+              text: options.text || 'Please view this email in an HTML-compatible email client.',
+              ...(options.headers && { headers: options.headers }),
+              ...(options.replyTo && { replyTo: options.replyTo }),
+              ...(options.tags?.length && { tags: options.tags }),
+              ...(options.attachments?.length && {
+                attachments: options.attachments.map(a => ({
+                  filename: a.filename,
+                  content: a.content instanceof Buffer ? a.content : Buffer.from(a.content as string, 'utf-8'),
+                  ...(a.contentType && { content_type: a.contentType }),
+                })),
+              }),
+            }
 
       const frenado = options.antesDeMandar?.()
       if (frenado) return { ok: false, transient: true, errorCode: frenado }
@@ -732,7 +750,7 @@ class EmailService {
 
       logger.info('📧 Email sent successfully (sendEmailWithResult):', {
         id: result.data?.id,
-        to: options.logSeguro ? correoParcial(options.to) : options.to,
+        to: options.logSeguro ? correoParcial(message.to) : message.to,
       })
       return { ok: true, resendId: result.data?.id, transient: false }
     } catch (error) {
@@ -3660,7 +3678,13 @@ Servicios Tecnologicos Avo S.A. de C.V.
       <p><img src="${logo}" width="24" height="24" alt="Avoqado"></p>
       <p style="font-size:12px;color:#666">${legal} · <a href="https://avoqado.io/privacy">Privacidad</a></p>
       </div></body></html>`
-    return { to: data.to, subject, html, text: [subject, ...details, legal, 'https://avoqado.io/privacy'].join('\n') }
+    return {
+      from: process.env.EMAIL_FROM || FROM_EMAIL,
+      to: data.to,
+      subject,
+      html,
+      text: [subject, ...details, legal, 'https://avoqado.io/privacy'].join('\n'),
+    }
   }
 
   /**

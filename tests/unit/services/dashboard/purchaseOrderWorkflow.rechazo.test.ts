@@ -12,7 +12,12 @@
 
 import { PurchaseOrderStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { rejectPurchaseOrder, submitForApproval, isValidTransition } from '@/services/dashboard/purchaseOrderWorkflow.service'
+import {
+  rejectPurchaseOrder,
+  submitForApproval,
+  isValidTransition,
+  transitionToStatus,
+} from '@/services/dashboard/purchaseOrderWorkflow.service'
 import AppError from '@/errors/AppError'
 
 jest.mock('@/utils/prismaClient', () => ({
@@ -30,6 +35,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 
 const mockedPrisma = prisma as unknown as {
   $transaction: jest.Mock
+  $executeRaw: jest.Mock
   purchaseOrder: { findFirst: jest.Mock; update: jest.Mock }
   purchaseOrderItem: { count: jest.Mock }
 }
@@ -143,6 +149,24 @@ describe('corregir y reenviar', () => {
     await expect(submitForApproval(VENUE, PO, COMPRADOR)).rejects.toThrow(AppError)
   })
 })
+
+it.each([PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.PENDING_APPROVAL])(
+  'takes the folio lock before reopening a rejected order as %s',
+  async status => {
+    mockedPrisma.purchaseOrder.findFirst.mockResolvedValue({ id: PO, status: PurchaseOrderStatus.REJECTED })
+
+    await transitionToStatus(VENUE, PO, status)
+
+    expect(mockedPrisma.$executeRaw).toHaveBeenCalledWith(expect.objectContaining({ values: [`purchase-order-number:${VENUE}`] }))
+    expect(mockedPrisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(mockedPrisma.purchaseOrder.update.mock.invocationCallOrder[0])
+    expect(mockedPrisma.purchaseOrder.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: PO, venueId: VENUE, status: PurchaseOrderStatus.REJECTED },
+        data: { status },
+      }),
+    )
+  },
+)
 
 describe('la tabla de transiciones acompaña el ciclo', () => {
   it('RECHAZADA puede volver a pendiente de autorización', () => {
