@@ -288,7 +288,7 @@ describe('/orders/:id/pay · redondeo de efectivo', () => {
   })
 
   // hz:de3ca3e4:D1 (plan v12 §8): el aviso de la venta apartada es «Efectivo sin corte», con el efectivo que entró (retenido).
-  it('venta apartada (su turno ya cerrado): el aviso nuevo lleva el efectivo retenido', async () => {
+  it('venta apartada (su turno ya cerrado): el aviso nuevo lleva el efectivo retenido y su ajuste', async () => {
     const n = await negocio()
     const o = await cuenta(n, 39.92)
     const r = await pagar(n, o.id, {
@@ -299,7 +299,7 @@ describe('/orders/:id/pay · redondeo de efectivo', () => {
       shiftIdDeLaVenta: n.turnoA,
     })
     expect(r.status).toBe(200)
-    expect((await avisoNuevoAlDueno(n)).message).toContain('en efectivo por $40.00')
+    expect((await avisoNuevoAlDueno(n)).message).toContain('en efectivo por $39.92 ($40.00 en efectivo, incluye redondeo +$0.08)')
   })
 })
 
@@ -487,11 +487,11 @@ describe('/mobile/…/fast · redondeo de efectivo', () => {
     expect(await pagoDeLaLlave(n, llave)).toHaveLength(0)
   })
 
-  it('venta apartada de la cola (su turno ya cerrado): el aviso nuevo de /fast lleva el efectivo retenido', async () => {
+  it('venta apartada de la cola (su turno ya cerrado): el aviso nuevo de /fast lleva el efectivo retenido y su ajuste', async () => {
     const n = await negocio()
     const r = await ventaRapida(n, { cashRoundingCents: 8, cashRoundingMode: 'UP', isOfflineReplay: true, shiftIdDeLaVenta: n.turnoA })
     expect(r.status).toBe(201)
-    expect((await avisoNuevoAlDueno(n)).message).toContain('en efectivo por $40.00')
+    expect((await avisoNuevoAlDueno(n)).message).toContain('en efectivo por $39.92 ($40.00 en efectivo, incluye redondeo +$0.08)')
   })
 
   it('la ruta de la TPV descarta el campo: el pago queda sin ajuste (su efectivo sigue exacto)', async () => {
@@ -594,7 +594,7 @@ describe('cajón · redondeo de efectivo en la sesión, el POS y el DASHBOARD', 
       // v12 §3/§8: entra debajo del corte de A («llegó después») con el efectivo retenido, y así lo avisa.
       const aviso = await avisoNuevoAlDueno(n)
       expect(aviso.title).toBe('Llegó un movimiento después de firmar el corte')
-      expect(aviso.message).toContain('por $40.00')
+      expect(aviso.message).toContain('por $39.92 ($40.00 en efectivo, incluye redondeo +$0.08)')
     },
   )
 })

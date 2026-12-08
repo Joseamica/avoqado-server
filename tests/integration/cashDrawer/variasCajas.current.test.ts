@@ -8,9 +8,11 @@
 import { randomUUID } from 'crypto'
 import { Prisma, StaffRole, type PaymentMethod } from '@prisma/client'
 
+const mockDifusion = { broadcastNewNotification: jest.fn() }
+const mockSocket = { conDifusion: false }
 jest.mock('@/communication/sockets', () => ({
   __esModule: true,
-  default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() },
+  default: { getBroadcastingService: jest.fn(() => (mockSocket.conDifusion ? mockDifusion : null)), broadcastToVenue: jest.fn() },
   broadcastTpvStatusUpdate: jest.fn(),
 }))
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
@@ -637,6 +639,63 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
       await avisarEfectivoSinCorte(p.createdAt, p.createdAt)
       expect(await buzon(n.venueId, p.id)).toEqual([])
       expect((await listarEfectivoSinCorte(n.venueId)).renglones.map(r => r.paymentId)).toContain(p.id)
+    })
+
+    it('🔴 un aparato en «Ninguna» (sin caja a propósito): su cobro sale en la lista de «sin corte», pero no avisa', async () => {
+      const n = await negocio()
+      await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
+      const p = await n.cobro(90, hace(30), null, { sinCaja: true })
+      await avisarEfectivoSinCorte(p.createdAt, p.createdAt)
+      expect(await buzon(n.venueId, p.id)).toEqual([])
+      expect((await listarEfectivoSinCorte(n.venueId)).renglones.map(r => r.paymentId)).toContain(p.id)
+    })
+
+    it('🔴 con redondeo, los dos avisos conservan la frase de siempre («incluye redondeo +$0.08»)', async () => {
+      const n = await negocio()
+      const s = await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
+      const conRedondeo = async () => {
+        const p = await n.cobro(39.92, hace(30), null)
+        return prisma.payment.update({ where: { id: p.id }, data: { cashRoundingAmount: d(0.08) } })
+      }
+      const sinCorte = await conRedondeo()
+      await avisarEfectivoSinCorte(sinCorte.createdAt, sinCorte.createdAt)
+      const frase = 'por $39.92 ($40.00 en efectivo, incluye redondeo +$0.08)'
+      const [a] = await prisma.notification.findMany({ where: { venueId: n.venueId, entityId: sinCorte.id }, select: { message: true } })
+      expect(a.message).toContain(frase)
+
+      const tarde = await conRedondeo()
+      const e = await prisma.cashDrawerEvent.create({
+        data: {
+          sessionId: s.id,
+          venueId: n.venueId,
+          type: 'CASH_SALE',
+          amount: d(40),
+          staffId: n.staffId,
+          staffName: 'Caja',
+          localId: cashSaleDrawerLocalId(tarde.id),
+          posteriorAlCierre: true,
+        },
+      })
+      await drenar()
+      const [b] = await prisma.notification.findMany({ where: { venueId: n.venueId, entityId: e.id }, select: { message: true } })
+      expect(b.message).toContain(frase)
+    })
+
+    it('🔴 después del commit, el aviso sale en vivo a la campana (socket), como `sendNotification`', async () => {
+      mockSocket.conDifusion = true
+      mockDifusion.broadcastNewNotification.mockClear()
+      try {
+        const n = await negocio()
+        await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
+        const p = await n.cobro(80, hace(30), null)
+        await avisarEfectivoSinCorte(p.createdAt, p.createdAt)
+        const [fila] = await prisma.notification.findMany({ where: { venueId: n.venueId, entityId: p.id }, select: { id: true } })
+        expect(mockDifusion.broadcastNewNotification).toHaveBeenCalledWith(
+          expect.objectContaining({ notificationId: fila.id, recipientId: n.staffId, venueId: n.venueId }),
+        )
+      } finally {
+        mockSocket.conDifusion = false
+      }
     })
   })
 })

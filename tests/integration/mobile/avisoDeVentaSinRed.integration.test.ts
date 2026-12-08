@@ -188,9 +188,9 @@ describe('aviso al gerente de una venta de la cola de la terminal — por HTTP y
     expect(bitacora[0]).toMatchObject({ entity: 'VentaSinRed', entityId: llave })
   })
 
-  // hz:de3ca3e4:D1 (plan v12 §8): el aviso viejo `AVISO_TURNO_CERRADO` ya no nace; lo reemplazan «llegó después» y «Efectivo sin corte»
-  // (pruebas en ventaTardiaDeLaCola y variasCajas). Este negocio nunca tuvo caja, así que tampoco hay «sin corte» (B6).
-  it('2. mobile: la venta de un turno ya cerrado ⇒ se registra sin turno y ya no nace el aviso TURNO_CERRADO', async () => {
+  // hz:de3ca3e4:D1 (A1): este negocio NUNCA tuvo caja, así que el aviso viejo de venta apartada sigue igual que siempre (texto y
+  // destinatarios); el aviso nuevo de «sin corte» no sale aquí (B6). Con alguna caja, ver ventaTardiaDeLaCola.
+  it('2. mobile: la venta de un turno ya cerrado ⇒ se registra sin turno y TURNO_CERRADO avisa con la llave de la venta', async () => {
     const n = await negocio()
     const llave = `venta-${randomUUID()}`
 
@@ -199,13 +199,15 @@ describe('aviso al gerente de una venta de la cola de la terminal — por HTTP y
     const pagada = await pagarEnMobile(n, n.terminal, creada.body.order.id, { idempotencyKey: llave, shiftIdDeLaVenta: n.turnoA })
     expect(pagada.status).toBe(200)
 
-    expect(await prisma.payment.findFirstOrThrow({ where: { venueId: n.venueId } })).toMatchObject({ shiftId: null })
-    expect(await avisosDe(n.venueId, `TURNO_CERRADO:${llave}`, 0)).toHaveLength(0)
-    expect(await prisma.paymentEffect.count({ where: { venueId: n.venueId, kind: 'AVISO_TURNO_CERRADO' } })).toBe(0)
-    expect(await bitacoraDe(n.venueId, 'VENTA_SIN_RED_TURNO_CERRADO')).toHaveLength(0)
+    const filas = await avisosDe(n.venueId, `TURNO_CERRADO:${llave}`, 2)
+    expect(filas).toHaveLength(2)
+    expect(filas[0].actionUrl).toBe(
+      `/venues/${(await prisma.venue.findUniqueOrThrow({ where: { id: n.venueId } })).slug}/orders/${creada.body.order.id}`,
+    )
+    expect(await bitacoraDe(n.venueId, 'VENTA_SIN_RED_TURNO_CERRADO')).toHaveLength(1)
   })
 
-  it('3. /tpv/fast: la venta de un turno ya cerrado ⇒ sin turno y sin el aviso viejo (v12 §8)', async () => {
+  it('3. /tpv/fast: la venta de un turno ya cerrado ⇒ TURNO_CERRADO', async () => {
     const n = await negocio()
     const llave = `cobro-${randomUUID()}`
 
@@ -226,14 +228,12 @@ describe('aviso al gerente de una venta de la cola de la terminal — por HTTP y
     })
     expect(subida.status).toBe(201)
 
-    expect(await prisma.payment.findFirstOrThrow({ where: { venueId: n.venueId, idempotencyKey: llave } })).toMatchObject({ shiftId: null })
-    expect(await avisosDe(n.venueId, `TURNO_CERRADO:${llave}`, 0)).toHaveLength(0)
-    expect(await prisma.paymentEffect.count({ where: { venueId: n.venueId, kind: 'AVISO_TURNO_CERRADO' } })).toBe(0)
+    expect(await avisosDe(n.venueId, `TURNO_CERRADO:${llave}`, 2)).toHaveLength(2)
   })
 
-  // Lo que sigue siendo sólo de la terminal: el aviso REINTENTANDO del 403 de la cajera dada de baja. La venta APARTADA ya no avisa
-  // por el efecto viejo (v12 §8): su aviso es «Efectivo sin corte» o «llegó después», si el negocio tiene caja.
-  it('4. Android (token sin serial): la venta de un turno cerrado ya no avisa TURNO_CERRADO (v12 §8); el 403 de la cajera dada de baja, tampoco', async () => {
+  // S3 (cambio A PROPÓSITO): la venta APARTADA del POS (sin serial) también avisa al gerente —«Un aparato…»—, por el efecto durable.
+  // Lo que sigue siendo sólo de la terminal: el aviso REINTENTANDO del 403 de la cajera dada de baja.
+  it('4. Android (token sin serial): la venta de un turno cerrado avisa TURNO_CERRADO («Un aparato»); el 403 de la cajera dada de baja, no', async () => {
     const n = await negocio()
     const llave = `venta-${randomUUID()}`
     const creada = await crearOrden(n, n.android, { externalId: llave, shiftIdDeLaVenta: n.turnoA })
@@ -245,11 +245,14 @@ describe('aviso al gerente de una venta de la cola de la terminal — por HTTP y
     expect((await crearOrden(n, n.android, { externalId: `venta-${randomUUID()}` })).status).toBe(403)
 
     await new Promise(resolve => setTimeout(resolve, 500))
-    expect(await avisosDe(n.venueId, `TURNO_CERRADO:${llave}`, 0)).toHaveLength(0)
-    expect(await prisma.notification.count({ where: { venueId: n.venueId, entityType: 'VentaSinRed' } })).toBe(0)
+    const turnoCerrado = await avisosDe(n.venueId, `TURNO_CERRADO:${llave}`, 2)
+    expect(turnoCerrado).toHaveLength(2)
+    // hz:de3ca3e4:D1: el texto nombra lo que consta cerrado al mandarlo (ya no dice «subió … sin conexión»).
+    expect(turnoCerrado[0].message).toMatch(/^Un aparato registró una venta .* después de que se cerró su turno/)
+    expect(await prisma.notification.count({ where: { venueId: n.venueId, entityType: 'VentaSinRed' } })).toBe(2)
   })
 
-  it('5. la cola de la terminal sube la MISMA venta dos veces (crear ×2 y pagar ×2, misma llave) ⇒ una orden y un pago con su terminal; conciliación una vez', async () => {
+  it('5. la cola de la terminal sube la MISMA venta dos veces (crear ×2 y pagar ×2, misma llave) ⇒ una orden y un pago con su terminal; conciliación y aviso una vez', async () => {
     const n = await negocio()
     // `serialNumber` es único en toda la base: uno propio, para que el token resuelva a una terminal de ESTE negocio.
     const serial = `AVQD-${randomUUID()}`
@@ -286,10 +289,11 @@ describe('aviso al gerente de una venta de la cola de la terminal — por HTTP y
     ])
     expect(await bitacoraDe(n.venueId, 'PAYMENT_WITHOUT_SHIFT')).toHaveLength(1)
 
-    // v12 §8: ya no nace el aviso viejo (ni una ni dos veces).
+    const filas = await avisosDe(n.venueId, `TURNO_CERRADO:${llave}`, 2)
+    expect(filas.map(f => f.recipientId).sort()).toEqual([n.adminId, n.ownerId].sort())
     await new Promise(resolve => setTimeout(resolve, 500))
-    expect(await avisosDe(n.venueId, `TURNO_CERRADO:${llave}`, 0)).toHaveLength(0)
-    expect(await prisma.paymentEffect.count({ where: { venueId: n.venueId, kind: 'AVISO_TURNO_CERRADO' } })).toBe(0)
+    expect(await prisma.notification.count({ where: { venueId: n.venueId, entityType: 'VentaSinRed' } })).toBe(2)
+    expect(await bitacoraDe(n.venueId, 'VENTA_SIN_RED_TURNO_CERRADO')).toHaveLength(1)
   })
 
   // 🔴 Codex servidor r1 #6 + S3 «Efectivo sin red en el turno correcto» (cambio A PROPÓSITO): el servidor murió DESPUÉS del commit del
@@ -297,8 +301,7 @@ describe('aviso al gerente de una venta de la cola de la terminal — por HTTP y
   // `AVISO_TURNO_CERRADO`) nació con el dinero y el trabajador de efectos la cumple UNA vez, aunque la cola reintente con la misma llave
   // (un solo efecto, dos notificaciones —dueño y admin—, nunca cuatro). El PRECIO_CAMBIADO, que sigue siendo directo, vuelve a avisar
   // desde lo guardado en el reintento idempotente, como antes.
-  // hz:de3ca3e4:D1 (plan v12 §8): el efecto TURNO_CERRADO ya no nace (ni en el primer envío ni en el reintento); PRECIO_CAMBIADO, igual.
-  it('6. reintento idempotente tras el commit ⇒ ningún efecto TURNO_CERRADO; PRECIO_CAMBIADO se repone (mobile, /tpv/fast y /tpv/orders/:o)', async () => {
+  it('6. aviso pendiente tras el commit ⇒ TURNO_CERRADO lo manda el trabajador una vez; el reintento idempotente no crea otro efecto (mobile, /tpv/fast y /tpv/orders/:o)', async () => {
     const n = await negocio()
     const efectosDe = (paymentId: string) =>
       prisma.paymentEffect.count({ where: { venueId: n.venueId, paymentId, kind: 'AVISO_TURNO_CERRADO' } })
@@ -330,25 +333,27 @@ describe('aviso al gerente de una venta de la cola de la terminal — por HTTP y
     // La respuesta se perdió y el trabajador todavía no corre: la cola reintenta con la MISMA llave.
     expect((await pagarEnMobile(n, n.terminal, creada.body.order.id, pago)).status).toBe(200)
     expect(await prisma.payment.count({ where: { venueId: n.venueId } })).toBe(1)
-    expect(await efectosDe(pagada.body.payment.paymentId)).toBe(0)
+    expect(await efectosDe(pagada.body.payment.paymentId)).toBe(1)
+    expect(await avisosDe(n.venueId, `TURNO_CERRADO:${llave}`, 2)).toHaveLength(2)
     expect(await avisosDe(n.venueId, `PRECIO_CAMBIADO:${llave}`, 2)).toHaveLength(2)
     // PRECIO_CAMBIADO (directo) perdido ⇒ el reintento idempotente lo repone; TURNO_CERRADO no se duplica.
     await prisma.notification.deleteMany({ where: { venueId: n.venueId, entityType: 'VentaSinRed', entityId: `PRECIO_CAMBIADO:${llave}` } })
     await prisma.activityLog.deleteMany({ where: { venueId: n.venueId, action: 'VENTA_SIN_RED_PRECIO_CAMBIADO' } })
     expect((await pagarEnMobile(n, n.terminal, creada.body.order.id, pago)).status).toBe(200)
     expect(await avisosDe(n.venueId, `PRECIO_CAMBIADO:${llave}`, 2)).toHaveLength(2)
-    expect(await cuantosDe(`TURNO_CERRADO:${llave}`)).toBe(0)
-    expect(await bitacoraDe(n.venueId, 'VENTA_SIN_RED_TURNO_CERRADO')).toHaveLength(0)
+    expect(await cuantosDe(`TURNO_CERRADO:${llave}`)).toBe(2)
+    expect(await bitacoraDe(n.venueId, 'VENTA_SIN_RED_TURNO_CERRADO')).toHaveLength(1)
     expect(await bitacoraDe(n.venueId, 'VENTA_SIN_RED_PRECIO_CAMBIADO')).toHaveLength(1)
 
-    // /tpv/fast: dos subidas con la misma llave ⇒ un pago, ningún efecto TURNO_CERRADO.
+    // /tpv/fast: dos subidas con la misma llave ⇒ un pago, un efecto, dos notificaciones.
     const rapida = `cobro-${randomUUID()}`
     expect((await request(app).post(`/api/v1/tpv/venues/${n.venueId}/fast`).set(n.terminal).send(deTerminal(rapida))).status).toBe(201)
     expect((await request(app).post(`/api/v1/tpv/venues/${n.venueId}/fast`).set(n.terminal).send(deTerminal(rapida))).status).toBe(201)
     const pagoRapido = await prisma.payment.findFirstOrThrow({ where: { venueId: n.venueId, idempotencyKey: rapida } })
-    expect(await efectosDe(pagoRapido.id)).toBe(0)
+    expect(await efectosDe(pagoRapido.id)).toBe(1)
+    expect(await avisosDe(n.venueId, `TURNO_CERRADO:${rapida}`, 2)).toHaveLength(2)
 
-    // /tpv/orders/:orderId: tres subidas con la misma llave ⇒ un pago, ningún efecto TURNO_CERRADO.
+    // /tpv/orders/:orderId: tres subidas con la misma llave ⇒ un efecto, dos notificaciones.
     const deOrden = `cobro-${randomUUID()}`
     const otraOrden = await crearOrden(n, n.terminal, { externalId: `venta-${randomUUID()}`, shiftIdDeLaVenta: n.turnoA })
     const ruta = `/api/v1/tpv/venues/${n.venueId}/orders/${otraOrden.body.order.id}`
@@ -363,9 +368,10 @@ describe('aviso al gerente de una venta de la cola de la terminal — por HTTP y
       ).toBe(201)
     }
     const pagoDeOrden = await prisma.payment.findFirstOrThrow({ where: { venueId: n.venueId, idempotencyKey: deOrden } })
-    expect(await efectosDe(pagoDeOrden.id)).toBe(0)
+    expect(await efectosDe(pagoDeOrden.id)).toBe(1)
+    expect(await avisosDe(n.venueId, `TURNO_CERRADO:${deOrden}`, 2)).toHaveLength(2)
     await correrElTrabajadorDeEfectos(n.venueId)
-    expect(await cuantosDe(`TURNO_CERRADO:${deOrden}`)).toBe(0)
+    expect(await cuantosDe(`TURNO_CERRADO:${deOrden}`)).toBe(2)
   })
 
   // 🔴 Codex servidor r2 (P2): la terminal vendió sin red con un extra que el dueño BORRÓ antes de que subiera la venta. Antes: TypeError

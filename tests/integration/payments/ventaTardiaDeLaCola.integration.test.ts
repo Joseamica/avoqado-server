@@ -283,7 +283,7 @@ const conciliaciones = (venueId: string) =>
   prisma.activityLog.findMany({ where: { venueId, action: 'PAYMENT_WITHOUT_SHIFT' }, orderBy: { createdAt: 'asc' }, take: 10 })
 // hz:de3ca3e4:D1 (plan v12 §8): el aviso de la venta apartada es el nuevo («llegó después» o «sin corte»), del barrido del conciliador.
 const avisos = avisosNuevosDeCaja
-/** Un `AVISO_TURNO_CERRADO` pendiente como los de antes del deploy (v12 §8: ya no nace para pagos nuevos). */
+/** Un `AVISO_TURNO_CERRADO` pendiente como los de antes del deploy (v12 §8 + A1: en un negocio con caja ya no nace). */
 const avisoViejoPendiente = (venueId: string, paymentId: string) =>
   prisma.paymentEffect.create({
     data: {

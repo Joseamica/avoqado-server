@@ -105,9 +105,10 @@ const MXN = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' 
 
 // S3: el POS (ANDROID/iOS) no tiene serial de terminal: su venta apartada también avisa, como «Un aparato».
 const deLaTerminal = (d: DatosDelAviso) => (d.terminalSerial ? `La terminal ${d.terminalSerial}` : 'Un aparato')
-const porMonto = (d: DatosDelAviso) => (typeof d.montoCents === 'number' ? ` por ${MXN.format(d.montoCents / 100)}` : '')
-/** Redondeo de efectivo: « ($40.00 en efectivo, incluye redondeo +$0.08)», sólo cuando hubo ajuste. */
-const conRedondeo = (d: DatosDelAviso) =>
+export const porMonto = (d: Pick<DatosDelAviso, 'montoCents'>) =>
+  typeof d.montoCents === 'number' ? ` por ${MXN.format(d.montoCents / 100)}` : ''
+/** Redondeo de efectivo: « ($40.00 en efectivo, incluye redondeo +$0.08)», sólo cuando hubo ajuste. Lo reusan los avisos de caja. */
+export const conRedondeo = (d: Pick<DatosDelAviso, 'cashRoundingCents' | 'cashRetainedCents'>) =>
   typeof d.cashRoundingCents === 'number' && d.cashRoundingCents !== 0 && typeof d.cashRetainedCents === 'number'
     ? ` (${MXN.format(d.cashRetainedCents / 100)} en efectivo, incluye redondeo ${d.cashRoundingCents > 0 ? '+' : '−'}${MXN.format(Math.abs(d.cashRoundingCents) / 100)})`
     : ''

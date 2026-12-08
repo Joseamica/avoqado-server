@@ -11,14 +11,18 @@
  * posterior de un cobro que ya avisó como «sin corte», su `avisadosA` arranca con quienes ya lo recibieron; el firmante, que no lo
  * recibió, sí lo recibe.
  *
- * ponytail: la fila del buzón se escribe directo (sin el socket de `sendNotification`, que no puede ir dentro de la transacción): la
- * campana la ve en su siguiente lectura. Si hace falta en vivo, emitir después del commit.
+ * La fila del buzón se escribe dentro de la transacción; la entrega (socket de la campana y los canales que la persona eligió para
+ * este tipo de aviso) sale DESPUÉS del commit, con la misma pieza que `sendNotification` (`entregarNotificacion`). Si la entrega
+ * falla, la fila ya está: la campana la ve en su siguiente lectura.
+ *
+ * A2: el cobro de un aparato en «Ninguna» (`Payment.sinCaja`, sin caja a propósito) sale en la lista de «sin corte» pero no avisa.
  */
 import { NotificationChannel, NotificationPriority, NotificationType, Prisma, StaffRole } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { utcTs } from '../../utils/sqlDates'
 import { sqlSinCorte } from './efectivoSinCorte'
+import { conRedondeo, porMonto } from '../mobile/avisoDeVentaSinRed'
 
 export const KIND_SIN_CORTE = 'CAJA_SIN_CORTE'
 const ENTIDAD_POSTERIOR = 'CajaLlegoDespues'
@@ -68,6 +72,51 @@ async function yaAvisadosSinCorte(tx: Tx, venueId: string, paymentId: string): P
   return filas.map(f => f.dedupeKey.split(':')[2]).filter(s => s && s !== SIN_DESTINATARIOS)
 }
 
+const aCentavos = (v: Prisma.Decimal | number) => Math.round(Math.abs(Number(v)) * 100)
+
+/**
+ * « por $40.00», o con redondeo de efectivo la frase del aviso viejo (A5): « por $39.92 ($40.00 en efectivo, incluye redondeo
+ * +$0.08)». `efectivo` = lo que entró (con propina y ajuste); `pago` = su cobro, si se conoce.
+ */
+function porElMonto(efectivo: Prisma.Decimal | number, pago: { amount: Prisma.Decimal; cashRoundingAmount: Prisma.Decimal | null } | null) {
+  const redondeo = pago?.cashRoundingAmount ? Math.round(Number(pago.cashRoundingAmount) * 100) : 0
+  if (!pago || redondeo === 0) return ` por ${MXN.format(aCentavos(efectivo) / 100)}`
+  return (
+    porMonto({ montoCents: aCentavos(pago.amount) }) + conRedondeo({ cashRoundingCents: redondeo, cashRetainedCents: aCentavos(efectivo) })
+  )
+}
+
+/**
+ * A4: después del commit, lo que `sendNotification` hace además de la fila: socket de la campana y los canales que la persona eligió
+ * para avisos (ALERT). Si la persona los apagó o está en su horario de silencio, sólo la campana (la fila ya existe). Nunca lanza.
+ */
+async function entregar(ids: string[]): Promise<void> {
+  if (!ids.length) return
+  try {
+    const { entregarNotificacion, getNotificationPreferences, isWithinQuietHours } = await import('../dashboard/notification.service')
+    const filas = await prisma.notification.findMany({
+      where: { id: { in: ids } },
+      include: { recipient: { select: { id: true, email: true, phone: true, firstName: true, lastName: true } } },
+      take: ids.length,
+    })
+    for (const fila of filas) {
+      const pref = await getNotificationPreferences(fila.recipientId, fila.venueId ?? '', NotificationType.ALERT)
+      const silencio = !pref.enabled || isWithinQuietHours(pref.quietStart, pref.quietEnd)
+      const canales = !silencio && pref.channels?.length ? pref.channels : [NotificationChannel.IN_APP]
+      await entregarNotificacion(fila, canales).catch(error =>
+        logger.error('[CAJA] no se pudo entregar un aviso de caja (la fila ya está en el buzón)', {
+          notificationId: fila.id,
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      )
+    }
+  } catch (error) {
+    logger.error('[CAJA] no se pudieron entregar avisos de caja (las filas ya están en el buzón)', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
 const aLas = (d: Date, zona: string) =>
   d.toLocaleString('es-MX', { timeZone: zona, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
@@ -106,21 +155,26 @@ export async function avisarLoQueLlegoDespues(limite = 50): Promise<number> {
             session: { select: { closedByStaffId: true, closedAt: true, actualAmount: true, cashRegister: { select: { name: true } } } },
           },
         })
-        if (!e) return false
+        if (!e) return null
         const venue = await tx.venue.findUnique({ where: { id: e.venueId }, select: { slug: true, timezone: true } })
         const ya = new Set([...e.avisadosA, ...(pago ? await yaAvisadosSinCorte(tx, e.venueId, pago) : [])])
         const faltan = (await destinatarios(tx, e.venueId, e.session.closedByStaffId)).filter(s => !ya.has(s))
+        let creadas: { id: string }[] = []
         if (faltan.length && venue) {
           const caja = e.session.cashRegister?.name ?? 'Caja principal'
           const cerrada = e.session.closedAt ? `, cerrada el ${aLas(e.session.closedAt, venue.timezone || 'America/Mexico_City')}` : ''
           const firmada = e.session.actualAmount != null
-          await tx.notification.createMany({
+          const cobro = pago
+            ? await tx.payment.findFirst({ where: { id: pago, venueId: e.venueId }, select: { amount: true, cashRoundingAmount: true } })
+            : null
+          creadas = await tx.notification.createManyAndReturn({
+            select: { id: true },
             data: faltan.map(recipientId => ({
               recipientId,
               venueId: e.venueId,
               type: NotificationType.ALERT,
               title: firmada ? 'Llegó un movimiento después de firmar el corte' : 'Llegó un movimiento después de cerrar la caja',
-              message: `A «${caja}»${cerrada} llegó ${QUE_LLEGO[e.type] ?? 'un movimiento'} por ${MXN.format(Math.abs(Number(e.amount)))}. El corte firmado no cambió: se ve debajo, en «Llegó después».`,
+              message: `A «${caja}»${cerrada} llegó ${QUE_LLEGO[e.type] ?? 'un movimiento'}${porElMonto(e.amount, cobro)}. El corte firmado no cambió: se ve debajo, en «Llegó después».`,
               ...(e.orderId ? { actionUrl: `/venues/${venue.slug}/orders/${e.orderId}`, actionLabel: 'Ver la orden' } : {}),
               entityType: ENTIDAD_POSTERIOR,
               entityId: e.id,
@@ -131,9 +185,12 @@ export async function avisarLoQueLlegoDespues(limite = 50): Promise<number> {
           })
         }
         await tx.cashDrawerEvent.update({ where: { id: e.id }, data: { avisadosA: [...ya, ...faltan], avisadoAt: new Date() } })
-        return true
+        return creadas.map(c => c.id)
       })
-      if (hecho) avisados++
+      if (hecho) {
+        avisados++
+        await entregar(hecho)
+      }
     } catch (error) {
       logger.error('[CAJA] no se pudo avisar un movimiento que llegó después; se reintenta en el siguiente barrido', {
         eventId: p.id,
@@ -151,6 +208,8 @@ export async function avisarEfectivoSinCorte(desde: Date, hasta: Date, limite = 
     FROM "Payment" p
     WHERE ${sqlSinCorte(null, Prisma.sql`p."createdAt" >= ${utcTs(desde)} AND p."createdAt" <= ${utcTs(hasta)}`)}
       AND EXISTS (SELECT 1 FROM "CashDrawerSession" s WHERE s."venueId" = p."venueId")
+      -- A2: un aparato en «Ninguna» no maneja caja a propósito: sale en la lista, pero un aviso por cobro sería ruido todo el día.
+      AND p."sinCaja" IS NOT TRUE
       AND NOT EXISTS (SELECT 1 FROM "PaymentEffect" f WHERE f."paymentId" = p.id AND f.kind = ${KIND_SIN_CORTE})
     ORDER BY p."createdAt", p.id
     LIMIT ${limite}
@@ -161,24 +220,35 @@ export async function avisarEfectivoSinCorte(desde: Date, hasta: Date, limite = 
       const hecho = await prisma.$transaction(async tx => {
         await candado(tx, `aviso-caja:pago:${c.id}`)
         // Bajo el candado: si ya entró a una caja (normal o «llegó después»), no es «sin corte».
-        const [p] = await tx.$queryRaw<Array<{ monto: Prisma.Decimal; type: string | null; createdAt: Date }>>`
-          SELECT (p.amount + COALESCE(p."tipAmount", 0) + COALESCE(p."cashRoundingAmount", 0)) AS monto, p.type::text AS type, p."createdAt"
+        const [p] = await tx.$queryRaw<
+          Array<{
+            monto: Prisma.Decimal
+            amount: Prisma.Decimal
+            cashRoundingAmount: Prisma.Decimal | null
+            type: string | null
+            createdAt: Date
+          }>
+        >`
+          SELECT (p.amount + COALESCE(p."tipAmount", 0) + COALESCE(p."cashRoundingAmount", 0)) AS monto, p.amount, p."cashRoundingAmount",
+                 p.type::text AS type, p."createdAt"
           FROM "Payment" p
           WHERE p.id = ${c.id} AND ${sqlSinCorte(c.venueId, Prisma.sql`TRUE`)}
         `
-        if (!p) return false
+        if (!p) return null
         const venue = await tx.venue.findUnique({ where: { id: c.venueId }, select: { slug: true, timezone: true } })
         const ya = new Set(await yaAvisadosSinCorte(tx, c.venueId, c.id))
         const faltan = (await destinatarios(tx, c.venueId, null)).filter(s => !ya.has(s))
+        let creadas: { id: string }[] = []
         if (faltan.length && venue) {
           const devolucion = p.type === 'REFUND'
-          await tx.notification.createMany({
+          creadas = await tx.notification.createManyAndReturn({
+            select: { id: true },
             data: faltan.map(recipientId => ({
               recipientId,
               venueId: c.venueId,
               type: NotificationType.ALERT,
               title: devolucion ? 'Una devolución en efectivo no quedó en ningún corte' : 'Un cobro en efectivo no quedó en ningún corte',
-              message: `${devolucion ? 'Una devolución' : 'Un cobro'} en efectivo por ${MXN.format(Math.abs(Number(p.monto)))} del ${aLas(p.createdAt, venue.timezone || 'America/Mexico_City')} no entró a ninguna caja. Revísalo en «Efectivo sin corte» del Cierre del día.`,
+              message: `${devolucion ? 'Una devolución' : 'Un cobro'} en efectivo${porElMonto(p.monto, p)} del ${aLas(p.createdAt, venue.timezone || 'America/Mexico_City')} no entró a ninguna caja. Revísalo en «Efectivo sin corte» del Cierre del día.`,
               ...(c.orderId ? { actionUrl: `/venues/${venue.slug}/orders/${c.orderId}`, actionLabel: 'Ver la orden' } : {}),
               entityType: ENTIDAD_SIN_CORTE,
               entityId: c.id,
@@ -206,9 +276,12 @@ export async function avisarEfectivoSinCorte(desde: Date, hasta: Date, limite = 
             skipDuplicates: true,
           })
         }
-        return faltan.length > 0
+        return creadas.map(n => n.id)
       })
-      if (hecho) avisados++
+      if (hecho?.length) {
+        avisados++
+        await entregar(hecho)
+      }
     } catch (error) {
       logger.error('[CAJA] no se pudo avisar un cobro sin corte; se reintenta en el siguiente barrido', {
         paymentId: c.id,
