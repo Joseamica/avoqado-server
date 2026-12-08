@@ -3216,6 +3216,7 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
           // Después del commit nunca se canjea un combo (`cobroDelMomento: false`): sólo un premio de una parte, como hoy.
           origenDeLaCaja(input, false),
           capturadaAntesDeLlegar(input, llegadaDeLaPeticion()),
+          generacionDelPremio(input),
         )
 
   // 🔴 Y si se aplicó, hay que RELEER. `order` es el objeto en memoria de antes del
@@ -3373,6 +3374,7 @@ async function responderConOrdenExistente(
       input.stampRewardExpectedDiscount,
       origenDelReintento(input, orden.stampRewardRequest),
       capturadaAntesDeLlegar(input, llegadaDeLaPeticion()),
+      generacionDelPremio(input),
     )
     // Si el reintento lo canjeó AHORA, `orden` se leyó antes del descuento: se relee (la caja cobra esta respuesta).
     const ordenReleida = stampReward.applied
@@ -8178,11 +8180,11 @@ async function saldoDeLaCuentaNuevaEnTx(tx: Prisma.TransactionClient, venueId: s
 
 /** D7 B: qué revisar al crear una venta con premio. `null` = como hoy (sin premio, sin el campo, o réplica de la cola sin red). */
 export function revisionDelTotal(
-  input: Pick<CreateOrderInput, 'stampRewardId' | 'stampRewardExpectedTotal' | 'stampRewardPartsAware'>,
+  input: Pick<CreateOrderInput, 'stampRewardId' | 'stampRewardExpectedTotal'>,
   esReplaySinRed: boolean,
-): { rewardId: string; esperadoCents: number; calculo: CalculoDelPremio } | null {
+): { rewardId: string; esperadoCents: number } | null {
   if (!input.stampRewardId || typeof input.stampRewardExpectedTotal !== 'number' || esReplaySinRed) return null
-  return { rewardId: input.stampRewardId, esperadoCents: input.stampRewardExpectedTotal, calculo: calculoDelPremio(input) }
+  return { rewardId: input.stampRewardId, esperadoCents: input.stampRewardExpectedTotal }
 }
 
 /** D7 B: lo que queda del canje revisado para después del commit y la respuesta. */
@@ -8254,7 +8256,7 @@ async function canjearYRevisarTotalEnTx(
   tx: TxConReintento,
   venueId: string,
   orderId: string,
-  revision: { rewardId: string; esperadoCents: number; calculo: CalculoDelPremio },
+  revision: { rewardId: string; esperadoCents: number },
   input: Pick<CreateOrderInput, 'items'>,
   venta: Pick<VentaCalculada, 'cambiosDePrecio' | 'renglonesDistintos' | 'descuentosDeRenglon'>,
   /** S4: quién canjea, la generación que escaneó la caja y, para un combo, el descuento que confirmó (otro ⇒ no gasta aunque el total empate). */
@@ -9629,10 +9631,17 @@ async function canjearEnVentaNueva(
   staffId: string | undefined,
   origen: OrigenDelCanje,
   descuentoEsperado: number | undefined,
+  /** S4: la generación que escaneó la caja (`stampRewardVersion`); también en el reintento, así un premio que cambió nunca se canjea. */
+  generacionEsperada: Date | undefined,
 ): Promise<StampRewardOnOrderResult> {
   try {
     const { redeemStampReward } = await import('../wallet/redeemStampReward.service')
-    const opciones = { staffId, origen, ...(descuentoEsperado !== undefined ? { descuentoEsperado } : {}) }
+    const opciones = {
+      staffId,
+      origen,
+      ...(descuentoEsperado !== undefined ? { descuentoEsperado } : {}),
+      ...(generacionEsperada !== undefined ? { generacionEsperada } : {}),
+    }
     const r = await redeemStampReward(venueId, orderId, stampRewardId, opciones)
     return { applied: true, discountAmount: r.discountAmount, rewardLabel: r.rewardLabel }
   } catch (error) {
@@ -9671,13 +9680,15 @@ export async function applyStampRewardToNewOrder(
   origen: OrigenDelCanje,
   /** Réplica de la cola sin red (`capturadaAntesDeLlegar`): ya ocurrió, no se le exige lo que cobró la caja. */
   esReplaySinRed = false,
+  /** S4: `generacionDelPremio(input)`. */
+  generacionEsperada?: Date,
 ): Promise<StampRewardOnOrderResult> {
   // El caso normal: la inmensa mayoría de las ventas no trae premio, y no puede costar
   // ni una consulta de más.
   if (!stampRewardId) return { applied: false }
 
   const esperado = descuentoEsperadoDelPremio(expectedDiscountCents, calculoDelOrigen(origen), esReplaySinRed)
-  const result = await canjearEnVentaNueva(venueId, orderId, stampRewardId, staffId, origen, esperado)
+  const result = await canjearEnVentaNueva(venueId, orderId, stampRewardId, staffId, origen, esperado, generacionEsperada)
 
   await traceStampRewardMismatch(venueId, orderId, stampRewardId, staffId, expectedDiscountCents, result)
   return result
@@ -9724,13 +9735,15 @@ export async function ensureStampRewardOnExistingOrder(
   origen: OrigenDelCanje,
   /** El reintento de una réplica de la cola sin red (`capturadaAntesDeLlegar`): no se le exige lo que cobró la caja. */
   esReplaySinRed = false,
+  /** S4: `generacionDelPremio(input)`: el primer intento la exigió; el reintento también (si no, un premio que cambió se canjearía aquí). */
+  generacionEsperada?: Date,
 ): Promise<StampRewardOnOrderResult> {
   const yaAplicado = await stampRewardOutcomeForExistingOrder(venueId, orderId)
   let result = yaAplicado
   if (!yaAplicado.applied) {
     // Sin rastro aquí: se decide con el resultado FINAL, abajo.
     const esperado = descuentoEsperadoDelPremio(expectedDiscountCents, calculoDelOrigen(origen), esReplaySinRed)
-    const intento = await canjearEnVentaNueva(venueId, orderId, stampRewardId, staffId, origen, esperado)
+    const intento = await canjearEnVentaNueva(venueId, orderId, stampRewardId, staffId, origen, esperado, generacionEsperada)
     if (intento.applied) {
       result = intento
     } else {

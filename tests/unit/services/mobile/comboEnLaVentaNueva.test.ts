@@ -106,7 +106,7 @@ describe('S4 · el combo se canjea en la transacción que crea la venta', () => 
   it('con D7, el combo va por la revisión del total: un «no» del canje es 409 ORDER_TOTAL_CHANGED y no queda venta', async () => {
     saldos(195)
     canjearPremioMock.mockRejectedValue(new ConflictError('El premio cambió: vuelve a leer la tarjeta', 'STAMP_REWARD_CHANGED'))
-    const revision = { rewardId: 'rw1', esperadoCents: 6000, calculo: 'PARTES' as const }
+    const revision = { rewardId: 'rw1', esperadoCents: 6000 }
 
     await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', revision, entrada(), VENTA)).rejects.toMatchObject({
       statusCode: 409,
@@ -117,7 +117,7 @@ describe('S4 · el combo se canjea en la transacción que crea la venta', () => 
 
   it('con D7, un total que empata pero con otro descuento del premio que el confirmado: no gasta (el canje recibe el esperado)', async () => {
     saldos(195, 60)
-    const revision = { rewardId: 'rw1', esperadoCents: 6000, calculo: 'PARTES' as const }
+    const revision = { rewardId: 'rw1', esperadoCents: 6000 }
 
     const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', revision, entrada({ stampRewardExpectedDiscount: 13500 }), VENTA)
 
@@ -136,7 +136,7 @@ describe('S4 · el combo se canjea en la transacción que crea la venta', () => 
     canjearPremioMock.mockRejectedValue(
       new BadRequestError('El premio necesita internet: quítalo o cóbralo con red', 'STAMP_REWARD_NEEDS_NETWORK'),
     )
-    const revision = { rewardId: 'rw1', esperadoCents: 6000, calculo: 'PARTES' as const }
+    const revision = { rewardId: 'rw1', esperadoCents: 6000 }
 
     const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', revision, entrada({ isOfflineReplay: true }), VENTA)
 
@@ -237,6 +237,64 @@ describe('S4 · la caja como origen', () => {
 
     expect(redeemMock.mock.calls[0][3].origen).toMatchObject({ cobroDelMomento: false })
     expect(r).toMatchObject({ applied: false, code: 'STAMP_REWARD_ONLY_AT_CHECKOUT' })
+  })
+})
+
+/**
+ * Revisión de S4 #1: la caja escaneó un combo (con su versión) y hoy el premio es de UNA parte (se reactivó con otra regla). El primer
+ * intento lo rechaza con «El premio cambió»; si la caja perdió la respuesta y reintenta con la misma llave, el reintento también exige la
+ * versión: nunca lo canjea como premio simple.
+ */
+describe('S4 · el reintento también exige la versión que leyó la caja', () => {
+  const quemados: string[] = []
+  // La regla del canje (probada en `redeemStampReward.combo.test.ts`): con versión y un premio que hoy no es combo, «El premio cambió».
+  const canjeConLaRegla = async (...a: any[]) => {
+    const opciones = a[a.length - 1]
+    if (opciones.generacionEsperada !== undefined)
+      throw new ConflictError('El premio cambió: vuelve a leer la tarjeta', 'STAMP_REWARD_CHANGED')
+    quemados.push(a[a.length - 2])
+    return { reward: premio, discountAmount: 45, rewardLabel: 'Café', renglonPremiadoId: 'oi-cafe' }
+  }
+
+  beforeEach(() => {
+    quemados.length = 0
+    prismaMock.stampReward.findFirst.mockResolvedValue(UNA_PARTE as any)
+    canjearPremioMock.mockImplementation(canjeConLaRegla)
+    redeemMock.mockImplementation(canjeConLaRegla)
+  })
+
+  it('primer intento «El premio cambió» → reintento con la misma llave, también «El premio cambió»; nada se quema', async () => {
+    const venta = entrada()
+
+    const primero = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, venta, VENTA)
+    expect(primero).toMatchObject({ comboRechazado: { applied: false, code: 'STAMP_REWARD_CHANGED' } })
+
+    prismaMock.$queryRaw.mockResolvedValue([]) // la venta existe sin premio canjeado
+    const reintento = await ensureStampRewardOnExistingOrder(
+      'v1',
+      'o1',
+      'rw1',
+      'staff9',
+      null,
+      origenDelReintento(venta, null),
+      false,
+      generacionDelPremio(venta),
+    )
+
+    expect(redeemMock.mock.calls[0][3].generacionEsperada).toEqual(new Date(GENERACION))
+    expect(reintento).toMatchObject({ applied: false, code: 'STAMP_REWARD_CHANGED' })
+    expect(quemados).toEqual([])
+  })
+
+  it('el código pasa la versión al reintento y a la venta de después del commit', () => {
+    const fuente = require('fs').readFileSync(
+      require('path').join(__dirname, '../../../../src/services/mobile/order.mobile.service.ts'),
+      'utf8',
+    )
+    const reintento = fuente.slice(fuente.indexOf('origenDelReintento(input, orden.stampRewardRequest)'), undefined).slice(0, 200)
+    expect(reintento).toMatch(/generacionDelPremio\(input\)/)
+    const despues = fuente.slice(fuente.indexOf('origenDeLaCaja(input, false),'), undefined).slice(0, 200)
+    expect(despues).toMatch(/generacionDelPremio\(input\)/)
   })
 })
 

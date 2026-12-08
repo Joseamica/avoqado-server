@@ -521,13 +521,10 @@ describe('D7 B · revisar el total de una venta con premio antes de crearla', ()
 
   it('sólo se revisa con premio, con el campo y fuera de la réplica sin red', async () => {
     const { revisionDelTotal } = await import('@/services/mobile/order.mobile.service')
+    // S4: el cálculo del premio ya no viaja aquí: lo decide el origen del canje (`origenDeLaCaja`).
     expect(revisionDelTotal({ stampRewardId: 'rw-1', stampRewardExpectedTotal: 5000 }, false)).toEqual({
       rewardId: 'rw-1',
       esperadoCents: 5000,
-      calculo: 'COMO_HOY',
-    })
-    expect(revisionDelTotal({ stampRewardId: 'rw-1', stampRewardExpectedTotal: 5000, stampRewardPartsAware: true }, false)).toMatchObject({
-      calculo: 'PARTES',
     })
     expect(revisionDelTotal({ stampRewardId: null, stampRewardExpectedTotal: 5000 }, false)).toBeNull()
     expect(revisionDelTotal({ stampRewardId: 'rw-1', stampRewardExpectedTotal: null }, false)).toBeNull()

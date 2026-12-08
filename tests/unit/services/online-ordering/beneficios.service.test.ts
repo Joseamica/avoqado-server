@@ -1323,6 +1323,55 @@ describe('S4 · la tienda y los premios combo', () => {
     expect((canjearPremioEnTx as jest.Mock).mock.calls[0][4]).toEqual({ origen: { tipo: 'TIENDA' } })
   })
 
+  /**
+   * El paso definitivo (crear el folio, estricto) con un combo: el canje real lo rechaza («Este premio se canjea en la caja al cobrar») y la
+   * tienda lo dice con el rechazo estricto de hoy, `BENEFIT_UNAVAILABLE` con `cual = PREMIO`. Es el mismo error que las dos puertas
+   * (pagar al recoger: `order.service.beneficios.test.ts` «premio perdido…»; tarjeta en línea: `confirm.service.beneficios.test.ts`,
+   * `BENEFIT_GONE`, que libera el apartado) ya recotizan, haya subido el total o no. También cubre el premio elegido de una parte que se
+   * reactivó como combo antes de confirmar: el canje lee el premio de HOY.
+   */
+  it.each([
+    ['un pedido que trae un combo', 'rw-combo'],
+    ['un premio elegido de una parte que se reactivó como combo antes de confirmar', 'rw-cafe'],
+  ])('%s: BENEFIT_UNAVAILABLE con cual = PREMIO y nada se quema', async (_caso, premioId) => {
+    ;(canjearPremioEnTx as jest.Mock).mockImplementation(
+      jest.requireActual('@/services/wallet/redeemStampReward.service').canjearPremioEnTx,
+    )
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'o-sim' }] as any)
+    prismaMock.payment.groupBy.mockResolvedValue([] as any) // sin abonos
+    prismaMock.order.findFirst.mockResolvedValue({
+      id: 'o-sim',
+      customerId: 'c1',
+      subtotal: D(135),
+      discountAmount: D(0),
+      paymentStatus: 'PENDING',
+      paidAmount: D(0),
+      originSystem: 'AVOQADO',
+      status: 'PENDING',
+    } as any)
+    prismaMock.stampReward.findFirst.mockResolvedValue({
+      id: premioId,
+      venueId: 'v1',
+      customerId: 'c1',
+      status: 'PENDING',
+      rewardType: 'FREE_PRODUCT',
+      rewardValue: null,
+      rewardProductId: null,
+      rewardLabel: 'Pan y café',
+      parts: COMBO,
+      expiresAt: null,
+      createdAt: new Date('2026-12-01T12:00:00Z'),
+      updatedAt: new Date('2026-12-01T12:00:00Z'),
+    } as any)
+
+    await expect(aplicarBeneficiosEnTx(tx, entrada({ premioId }), {})).rejects.toMatchObject({
+      code: 'BENEFIT_UNAVAILABLE',
+      message: 'Este premio se canjea en la caja al cobrar',
+      details: { cual: 'PREMIO' },
+    })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+  })
+
   it('un premio elegido de una parte (fuera de los 100) sigue entrando a la oferta (regresión)', async () => {
     prismaMock.stampReward.findMany.mockResolvedValue([] as any)
     prismaMock.stampReward.findFirst.mockImplementation((async (a: any) =>
