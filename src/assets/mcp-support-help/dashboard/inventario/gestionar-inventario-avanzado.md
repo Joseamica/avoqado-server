@@ -70,6 +70,7 @@ Ten en cuenta que algunas pantallas son operativas y otras son de auditoría. Co
    compra siga **Enviada** y sin recepción, en una sucursal real y con correo del proveedor.
    Si ves «No pudimos confirmar si el reenvío salió.», toca **Reintentar** en esa misma ventana. Si ese intento ya salió,
    el proveedor no recibirá otro correo por el reintento. Cerrar la ventana y confirmar de nuevo cuenta como otro reenvío.
+   Si ves «Esta orden no tiene un resumen de compra que se pueda reenviar», verifica el folio con el proveedor.
 
 Si el panel indica que cambió el nombre o el punto de reorden de un insumo, el proveedor todavía no recibe el correo. Toca
 **Cancelar pedido**, abre **Inventario > Re-orden automático** y toca **Ejecutar ahora** para preparar una orden con los datos vigentes.

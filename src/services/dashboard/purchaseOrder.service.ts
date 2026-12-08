@@ -399,7 +399,7 @@ export function totalDelRenglonEnElCorreo(item: { quantityOrdered: Prisma.Decima
  * unidad base del insumo: «2 L» en un renglón de 2 cajas hacía que el proveedor surtiera 2 litros (hz:7b93121d:D1).
  * Mismo criterio que `unidadDelRenglon` del DASHBOARD.
  */
-function unidadDelRenglon(item: { unit: Unit; presentationName?: string | null }): string {
+export function unidadDelRenglon(item: { unit: Unit; presentationName?: string | null }): string {
   return item.presentationName || getUnitAbbreviation(item.unit)
 }
 

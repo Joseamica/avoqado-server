@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { SocketEventType } from '@/communication/sockets/types'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { operationHash } from '@/utils/operationHash'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { PrismaClient, type Prisma } from '@prisma/client'
 import { createSupplierPricing } from '@/controllers/dashboard/inventory/supplier.controller'
@@ -54,7 +55,7 @@ import {
   recordAutoReorderEmailEvent,
   resendAutoReorderEmail,
 } from '@/services/dashboard/autoReorderDispatch.service'
-import emailService from '@/services/email.service'
+import emailService, { type SealedEmailRequest } from '@/services/email.service'
 const mockResendSend = jest.fn()
 jest.mock('resend', () => ({
   Resend: class {
@@ -94,7 +95,19 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
   // Un consumo de 72 en 90 días da 72 / 90 × 30 días × 1.25 = 30 de cantidad sugerida.
   const CANTIDAD = 30
 
-  async function negocioConDescuentoPorVolumen({ precio = '100', descuento = '0.5', insumos = 1, consumo = 72 } = {}) {
+  const unidadesDeCompra = [
+    { unit: 'CAN', unitType: 'COUNT', label: 'lata' },
+    { unit: 'LITER', unitType: 'VOLUME', label: 'L' },
+    { unit: 'KILOGRAM', unitType: 'WEIGHT', label: 'kg' },
+  ] as const
+
+  async function negocioConDescuentoPorVolumen({
+    precio = '100',
+    descuento = '0.5',
+    insumos = 1,
+    consumo = 72,
+    distintasUnidades = false,
+  } = {}) {
     const sufijo = `${Date.now()}-${Math.random().toString(36).slice(2)}`
     const org = await prisma.organization.create({
       data: { name: `D42 ${sufijo}`, email: `d42-${sufijo}@example.invalid`, phone: '5550000000', type: 'RESTAURANT' },
@@ -117,6 +130,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     })
     const rawMaterialIds: string[] = []
     for (let k = 0; k < insumos; k++) {
+      const { unit, unitType } = distintasUnidades ? unidadesDeCompra[k] : unidadesDeCompra[2]
       const rawMaterial = await prisma.rawMaterial.create({
         data: {
           venueId: venue.id,
@@ -124,8 +138,8 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
           sku: `D42-${k}-${sufijo}`.slice(0, 60),
           category: 'OTHER',
           currentStock: new Decimal(0),
-          unit: 'KILOGRAM',
-          unitType: 'WEIGHT',
+          unit,
+          unitType,
           minimumStock: new Decimal(0),
           reorderPoint: new Decimal(10),
           costPerUnit: new Decimal(100),
@@ -137,7 +151,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
           supplierId: supplier.id,
           rawMaterialId: rawMaterial.id,
           pricePerUnit: new Decimal(precio),
-          unit: 'KILOGRAM',
+          unit,
           minimumQuantity: new Decimal(1),
           bulkDiscount: new Decimal(descuento),
           effectiveFrom: new Date(Date.now() - 86_400_000),
@@ -150,7 +164,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
           rawMaterialId: rawMaterial.id,
           type: 'USAGE',
           quantity: new Decimal(-consumo),
-          unit: 'KILOGRAM',
+          unit,
           previousStock: new Decimal(consumo),
           newStock: new Decimal(0),
           createdAt: new Date(Date.now() - 5 * 86_400_000),
@@ -1918,6 +1932,91 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       background.mockRestore()
     }
   }
+
+  it.each(['primer envío', 'primer envío sellado antes del cambio', 'reenvío de un sello anterior'] as const)(
+    'r32-2: %s muestra lata, L y kg en HTML y texto',
+    async path => {
+      const n = await negocioConDescuentoPorVolumen({ insumos: unidadesDeCompra.length, distintasUnidades: true })
+      await correr(n.venueId, configR20, reordenPremium)
+      const { id, reviewKey, review } = await ficha(n.venueId)
+      const staffId = await crearGerente(n.venueId)
+      await confirmarSinPrimerEnvio(n.venueId, id, staffId, reviewKey)
+      if (path !== 'primer envío') {
+        const previous = await prisma.purchaseOrderDispatch.findUniqueOrThrow({ where: { purchaseOrderId: id } })
+        const { sealedRequest, idempotencyKey } = previous.payload as SealedEmailRequest
+        const legacy = emailService.renderConfirmedPurchaseOrder(review)
+        await prisma.purchaseOrderDispatch.update({
+          where: { purchaseOrderId: id },
+          data: {
+            payload: { review, sealedRequest: { ...sealedRequest, ...legacy }, idempotencyKey },
+            ...(path === 'reenvío de un sello anterior' && { emailStatus: 'SENT', emailId: 'old-email' }),
+          },
+        })
+      }
+      correo.mockImplementation(sendThroughResend)
+      mockResendSend.mockResolvedValue({ data: { id: 'qa-with-units' }, error: null })
+      if (path === 'reenvío de un sello anterior') {
+        await expect(resendAutoReorderEmail(n.venueId, id, staffId, randomUUID())).resolves.toEqual({ state: 'SENT' })
+      } else {
+        await deliverAutoReorder(n.venueId, id)
+      }
+
+      expect(mockResendSend).toHaveBeenCalledTimes(1)
+      const [[mail]] = mockResendSend.mock.calls
+      for (const { unit, label } of unidadesDeCompra) {
+        const item = review.items.find(item => item.unit === unit)!
+        for (const body of [mail.text, mail.html]) {
+          expect(body).toContain(`${item.name} · ${CANTIDAD} ${label} ·`)
+          expect(body).not.toContain(` ${unit} ·`)
+        }
+      }
+    },
+  )
+
+  it.each(['primer envío', 'reenvío'] as const)(
+    'r32-2: el reintento de %s conserva el contenido anterior ligado a su llave',
+    async path => {
+      const n = await negocioConDescuentoPorVolumen()
+      await correr(n.venueId, configR20, reordenPremium)
+      const { id, reviewKey, review } = await ficha(n.venueId)
+      const staffId = await crearGerente(n.venueId)
+      await confirmarSinPrimerEnvio(n.venueId, id, staffId, reviewKey)
+      const where = { purchaseOrderId: id }
+      const { payload } = await prisma.purchaseOrderDispatch.findUniqueOrThrow({ where })
+      const { sealedRequest, idempotencyKey } = payload as SealedEmailRequest
+      const legacy = { ...sealedRequest, ...emailService.renderConfirmedPurchaseOrder(review) }
+      const resend = path === 'reenvío'
+      const confirmationKey = resend ? randomUUID() : idempotencyKey
+      if (resend) {
+        await prisma.activityLog.create({
+          data: {
+            venueId: n.venueId,
+            staffId,
+            entity: 'PurchaseOrder',
+            entityId: id,
+            action: 'AUTO_REORDER_EMAIL_RESEND_REQUESTED',
+            data: { confirmationKey, requestHash: operationHash({ ...legacy, tags: [] }) },
+          },
+        })
+      }
+      await prisma.purchaseOrderDispatch.update({
+        where,
+        data: {
+          payload: { review, sealedRequest: legacy, idempotencyKey },
+          ...(resend ? { emailStatus: 'SENT', emailId: 'old-email' } : { uncertain: true, nextAttemptAt: new Date(0) }),
+        },
+      })
+      correo.mockImplementation(sendThroughResend)
+      mockResendSend.mockResolvedValue({ data: { id: 'qa-recovered' }, error: null })
+      if (resend) await resendAutoReorderEmail(n.venueId, id, staffId, confirmationKey)
+      else await deliverAutoReorder(n.venueId, id)
+
+      expect(mockResendSend).toHaveBeenCalledTimes(1)
+      expect(mockResendSend).toHaveBeenCalledWith(expect.objectContaining({ html: legacy.html, text: legacy.text }), {
+        idempotencyKey: confirmationKey,
+      })
+    },
+  )
 
   it.each(['original', 'job', 'resend'] as const)(
     'r24-1: the %s dispatch never sends a demo purchase to an external address',

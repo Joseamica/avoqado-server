@@ -20,6 +20,7 @@ import {
   purchaseOrderEmailSelect,
   purchaseOrderEmailView,
   totalDelRenglonEnElCorreo,
+  unidadDelRenglon,
 } from './purchaseOrder.service'
 import {
   URGENCY_RANK,
@@ -133,11 +134,23 @@ const RETRY_MS = 5 * 60_000
 const keyExpired = (startedAt: Date) => Date.now() - startedAt.getTime() >= 23 * 60 * 60_000
 type DispatchPayload = SealedEmailRequest & { review: Review }
 
+function renderSupplierEmail(review: Review) {
+  return emailService.renderConfirmedPurchaseOrder({
+    ...review,
+    items: review.items.map(item => ({ ...item, unit: unidadDelRenglon(item) })),
+  })
+}
+
+function withReadableUnits({ review, sealedRequest }: DispatchPayload): SealedEmailRequest['sealedRequest'] {
+  const { html, text } = renderSupplierEmail(review)
+  return { ...sealedRequest, html, text }
+}
+
 function sealEmail(id: string, review: Review, keyStartedAt: Date): SealedEmailRequest {
   const timestamp = String(keyStartedAt.getTime())
   return {
     sealedRequest: {
-      ...emailService.renderConfirmedPurchaseOrder(review),
+      ...renderSupplierEmail(review),
       tags: [
         { name: 'auto_reorder_order', value: id },
         { name: 'auto_reorder_confirmed', value: timestamp },
@@ -418,18 +431,24 @@ export async function resendAutoReorderEmail(
     const blocked = resendBlock(order)
     if (blocked) throw new ConflictError(resendBlockMessages[blocked], blocked)
 
-    const sealedRequest = { ...(order.dispatch!.payload as DispatchPayload).sealedRequest, to: order.supplier.email!.trim(), tags: [] }
-    const requestHash = operationHash(sealedRequest)
+    const payload = order.dispatch!.payload as DispatchPayload
+    const recipient = { to: order.supplier.email!.trim(), tags: [] }
+    const previousRequest = { ...payload.sealedRequest, ...recipient }
+    const readableRequest = { ...withReadableUnits(payload), ...recipient }
     const audit = { venueId, entity: 'PurchaseOrder', entityId: id, action: 'AUTO_REORDER_EMAIL_RESEND_REQUESTED' }
     const attempt = await tx.activityLog.findFirst({
       where: { ...audit, data: { path: ['confirmationKey'], equals: confirmationKey } },
       select: { createdAt: true, data: true },
     })
+    const previousHash = (attempt?.data as { requestHash?: string } | null)?.requestHash
+    // A retry must use the body already bound to its key, including a resend started before the label fix.
+    const sealedRequest = previousHash === operationHash(previousRequest) ? previousRequest : readableRequest
+    const requestHash = operationHash(sealedRequest)
     if (!attempt) {
       await tx.activityLog.create({ data: { ...audit, staffId, data: { ...provenance, confirmationKey, requestHash } } })
     } else if (keyExpired(attempt.createdAt)) {
       throw new ConflictError('Este reintento venció. Si decides enviar otro correo, abre una nueva confirmación.', 'RESEND_KEY_EXPIRED')
-    } else if ((attempt.data as { requestHash?: string } | null)?.requestHash !== requestHash) {
+    } else if (previousHash !== requestHash) {
       throw new ConflictError('Cambió el correo del proveedor. Si decides enviarlo, abre una nueva confirmación.', 'RESEND_REQUEST_CHANGED')
     }
     return { sealedRequest, idempotencyKey: confirmationKey, retrying: attempt !== null }
@@ -473,16 +492,21 @@ export async function deliverAutoReorder(venueId: string, id: string) {
 
     const claimUntil = new Date(now.getTime() + RETRY_MS)
     const expired = keyExpired(dispatch.keyStartedAt)
+    const payload = dispatch.payload as DispatchPayload
+    // Only an untouched first send can change its sealed body. Persist it before Resend can see the key.
+    const firstClaim =
+      !expired && !dispatch.uncertain && dispatch.nextAttemptAt.getTime() === dispatch.requestedAt.getTime() && !!payload.sealedRequest
+    const readablePayload = firstClaim ? { ...payload, sealedRequest: withReadableUnits(payload) } : undefined
     await tx.purchaseOrderDispatch.updateMany({
       where: due,
-      data: { nextAttemptAt: claimUntil, uncertain: dispatch.uncertain || !expired },
+      data: { nextAttemptAt: claimUntil, uncertain: dispatch.uncertain || !expired, ...(readablePayload && { payload: readablePayload }) },
     })
-    return { dispatch, claimUntil, expired }
+    return { dispatch, claimUntil, expired, payload: readablePayload ?? payload }
   })
   if (!claim) return
 
   const { dispatch, claimUntil, expired } = claim
-  const { sealedRequest, idempotencyKey } = dispatch.payload as DispatchPayload
+  const { sealedRequest, idempotencyKey } = claim.payload
   const result: EmailSendResult =
     expired || !sealedRequest || !idempotencyKey
       ? { ok: false, transient: false, notSent: true }
