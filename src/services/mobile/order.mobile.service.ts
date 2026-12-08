@@ -104,6 +104,7 @@ import {
   DESCUENTO_YA_APLICADO,
   envioYaHechoEnTx,
   firmaDelManual,
+  moverCortesiasDeMesaEnTx,
   type DescuentoManualDeMesa,
 } from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
@@ -3702,6 +3703,11 @@ export async function applyOrderDiscountInTransaction(
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
 
+  // D13-B (Codex de publicación r8 #1, r10 #1): en la COLA, la cortesía sin tope que ya regaló esta cuenta es «ya está» ANTES del
+  // candado, también si después cancelaron la cuenta o borraron el descuento. Sólo contesta «sí»: el «no» se vuelve a preguntar con
+  // el candado tomado, más abajo (el POST en línea puede estar terminando en ese instante).
+  if (opciones.enLaCola && typeof discountId === 'string' && (await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId)))
+    throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
   // 🔴 Candado de la orden (Plan3b) ANTES de leer: estado, subtotal, descuentos ya aplicados y la regla del catálogo
   // se leen bajo él, y la fila del descuento y los totales se escriben en la MISMA transacción.
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Order not found')
@@ -5004,6 +5010,9 @@ export async function mergeOrdersInTransaction(
       data: { rondaTardiaDeId: freshSource.rondaTardiaDeId, rondaTardiaAparato: freshSource.rondaTardiaAparato },
     })
   }
+
+  // D13-B (Codex r10 #4): la constancia de una cortesía sin tope sigue a sus platillos regalados, para los topes «por cliente».
+  await moverCortesiasDeMesaEnTx(tx, venueId, source.id, target.id)
 
   const removedSource = await tx.order.update({
     where: { id: source.id },

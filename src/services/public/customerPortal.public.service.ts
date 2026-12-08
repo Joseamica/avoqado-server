@@ -727,14 +727,15 @@ const susUsos = Prisma.sql`COALESCE((SELECT u.n FROM usos u WHERE u."discountId"
  *  - hz:b0c28cec:D17 v2: sus cuentas anuladas o borradas tampoco (anular sin cobrar no gasta), como el motor y el descuento asignado.
  *    Y cuenta CUENTAS, no filas (Codex r5 #3: etiqueta + cupón del mismo descuento en una cuenta = 1 uso).
  *  - D13-B (Codex de publicación r8 #3): la cortesía sin tope de Mesas no deja fila; su constancia (`llaveDelDescuentoDeMesa`) cuenta
- *    como una cuenta con ese descuento, como en el motor. Sólo se busca para las cortesías del negocio con «por cliente» (casi nunca
- *    hay alguna: sin ellas no cuesta nada).
+ *    como una cuenta con ese descuento, como en el motor. Se busca sólo para los descuentos del negocio con «por cliente» (pocos; sin
+ *    ellos no cuesta nada), sin mirar su tipo de hoy (Codex r10 #5: el DUEÑO pudo cambiarla a % después).
  *  - Sus usos (`usos`) se cuentan UNA vez y desde SUS órdenes (`Order(customerId)` → `OrderDiscount(orderId)`; el `OFFSET 0` impide
  *    que Postgres lo cambie por un recorrido de las aplicaciones del descuento, que son de todas las clientas). Es `MATERIALIZED` y
  *    sólo se lee dentro del `CASE`: si ningún candidato tiene límite por clienta, no se calcula (R5', medido en
  *    `miCuenta.integration.test.ts`).
  *    ponytail: recorre el historial de UNA clienta (10,000 órdenes medidas); si alguien pasa de ahí, índice
- *    `Order(venueId, customerId)` o un contador por (clienta, descuento).
+ *    `Order(venueId, customerId)` o un contador por (clienta, descuento). La constancia de la cortesía cuesta una búsqueda por índice
+ *    por cuenta × descuento con «por cliente» (sin medir con muchos; si pesa, el mismo contador lo resuelve).
  */
 function cteDeDescuentos(venueId: string, customerId: string, ahora: Date): Prisma.Sql {
   return Prisma.sql`
@@ -746,11 +747,10 @@ function cteDeDescuentos(venueId: string, customerId: string, ahora: Date): Pris
           AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true'
         UNION
         SELECT dc.id FROM "Discount" dc
-        WHERE dc."venueId" = ${venueId} AND dc.type = 'COMP' AND dc."maxUsesPerCustomer" IS NOT NULL
+        WHERE dc."venueId" = ${venueId} AND dc."maxUsesPerCustomer" IS NOT NULL
           AND EXISTS (
             SELECT 1 FROM "IdempotencyRequest" ir
-            WHERE ir."organizationId" = (SELECT v."organizationId" FROM "Venue" v WHERE v.id = ${venueId})
-              AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
+            WHERE ir."organizationId" = ${venueId} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
               AND ir.endpoint = 'POST /mobile/discounts/' || dc.id || '/cortesia-de-mesa' AND ir."idempotencyKey" = o.id
           )
         OFFSET 0

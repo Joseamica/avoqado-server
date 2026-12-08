@@ -193,7 +193,7 @@ export async function getEligibleDiscounts(
   const now = new Date()
   // La vigencia se evalúa en la hora del NEGOCIO. El server corre en UTC; leer
   // la hora del proceso corría cualquier happy hour 6 horas en México.
-  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true, organizationId: true } })
+  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   const timezone = venue?.timezone || DEFAULT_TIMEZONE
 
   // Get all active discounts for the venue
@@ -246,7 +246,7 @@ export async function getEligibleDiscounts(
           UNION
           SELECT o.id FROM "IdempotencyRequest" ir
           JOIN "Order" o ON o.id = ir."idempotencyKey"
-          WHERE ir."organizationId" = ${venue?.organizationId ?? ''} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
+          WHERE ir."organizationId" = ${venueId} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
             AND ir.endpoint = ${endpointDeLaCortesiaDeMesa(discount.id)} AND o."customerId" = ${customerId}
             AND o.status::text NOT IN ('CANCELLED', 'DELETED')
         ) o`
@@ -323,7 +323,7 @@ export async function getCustomerDiscounts(
   db: Prisma.TransactionClient = prisma,
 ): Promise<DiscountCandidate['discount'][]> {
   const now = new Date()
-  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true, organizationId: true } })
+  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   const timezone = venue?.timezone || DEFAULT_TIMEZONE
   // Instantes contra instantes (Prisma guarda UTC real), igual que `getEligibleDiscounts`.
   const vigenteAhora = () => ({
@@ -366,7 +366,7 @@ export async function getCustomerDiscounts(
         SELECT u.did FROM unnest(${conTope}::text[], ${conTope.map(endpointDeLaCortesiaDeMesa)}::text[]) AS u(did, ep)
         WHERE EXISTS (
           SELECT 1 FROM "IdempotencyRequest" ir
-          WHERE ir."organizationId" = ${venue?.organizationId ?? ''} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
+          WHERE ir."organizationId" = ${venueId} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
             AND ir.endpoint = u.ep AND ir."idempotencyKey" = o.id
         )
         OFFSET 0

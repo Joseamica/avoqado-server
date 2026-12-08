@@ -399,12 +399,12 @@ describe('Discount Engine Service', () => {
       const [sql, ...valores] = prismaMock.$queryRaw.mock.calls[0]
       // Una por venta y sin las anuladas: el conteo real lo prueba la integración contra PostgreSQL.
       expect(sql.join('?')).toMatch(/count\(DISTINCT o\.id\)[\s\S]*NOT IN \('CANCELLED', 'DELETED'\)/)
-      // D13-B (Codex de publicación r8 #3): también la constancia de la cortesía sin tope de Mesas (actor y texto por descuento).
+      // D13-B (Codex de publicación r8 #3): también la constancia de la cortesía sin tope de Mesas (negocio, actor y texto por descuento).
       expect(valores).toEqual([
         ['discount-1'],
         ['discount-1'],
         ['POST /mobile/discounts/discount-1/cortesia-de-mesa'],
-        '',
+        'venue-123',
         'pos-mesas',
         'customer-123',
         'venue-123',

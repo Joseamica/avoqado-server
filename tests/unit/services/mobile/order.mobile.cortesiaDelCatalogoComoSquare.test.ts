@@ -10,6 +10,7 @@ import { apartarUsoDeMesaEnTx, tomarDescuentoEnTx } from '@/services/shared/usoD
 import { compWholeOrderInTransaction } from '@/services/mobile/comp-item.mobile.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { DESCUENTO_YA_APLICADO } from '@/services/shared/llaveDelDescuentoDeMesa'
+import { bloquearCuentaParaEditar } from '@/services/shared/cuentaCancelada'
 
 jest.mock('@/services/shared/cuentaCancelada', () => ({
   ...jest.requireActual('@/services/shared/cuentaCancelada'),
@@ -48,6 +49,8 @@ jest.mock('@/utils/serializableRetry', () => ({
 const apartar = apartarUsoDeMesaEnTx as jest.Mock
 const tomarDescuento = tomarDescuentoEnTx as jest.Mock
 const regalarCuenta = compWholeOrderInTransaction as jest.Mock
+const bloquearCuenta = bloquearCuentaParaEditar as jest.Mock
+const cancelada = () => Object.assign(new Error('Esta cuenta está cancelada, abre una nueva'), { statusCode: 400 })
 
 const catalogo = (extra: Record<string, unknown> = {}) => ({
   id: 'desc-1',
@@ -360,8 +363,8 @@ describe('🔴 D13-B · Codex de publicación r8 #1: el reenvío de la cola de u
   it('🔴 regalar deja la constancia (descuento + cuenta, un año) en la misma transacción, después de regalar', async () => {
     const { tx, constancias } = cuenta(catalogo())
     await aplicar(tx)
-    expect([...constancias.keys()]).toEqual([`org-1|pos-mesas|${ENDPOINT}|o1`])
-    const vigencia = constancias.get(`org-1|pos-mesas|${ENDPOINT}|o1`).expiresAt.getTime() - Date.now()
+    expect([...constancias.keys()]).toEqual([`v1|pos-mesas|${ENDPOINT}|o1`])
+    const vigencia = constancias.get(`v1|pos-mesas|${ENDPOINT}|o1`).expiresAt.getTime() - Date.now()
     expect(vigencia).toBeGreaterThan(364 * 24 * 60 * 60 * 1000)
     expect(regalarCuenta.mock.invocationCallOrder[0]).toBeLessThan(tx.idempotencyRequest.upsert.mock.invocationCallOrder[0])
   })
@@ -405,9 +408,54 @@ describe('🔴 D13-B · Codex de publicación r8 #1: el reenvío de la cola de u
     ['con un abono', { paymentStatus: 'PARTIAL', abono: 20 }],
   ])('🔴 cuenta %s: el reenvío con constancia sale «ya está» (ACKED), no «ya pagada» ni «primero devuelve el pago»', async (_n, orden) => {
     const { tx, constancias } = cuenta(catalogo(), orden)
-    constancias.set(`org-1|pos-mesas|${ENDPOINT}|o1`, { expiresAt: new Date(Date.now() + 60_000) })
+    constancias.set(`v1|pos-mesas|${ENDPOINT}|o1`, { expiresAt: new Date(Date.now() + 60_000) })
     await expect(aplicar(tx, cola)).rejects.toMatchObject({ statusCode: 400, code: DESCUENTO_YA_APLICADO })
     expect(apartar).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r10 #1: el DUEÑO borró el descuento después; el reenvío con constancia sale «ya está» (no «Descuento no encontrado»)', async () => {
+    const { tx, constancias } = cuenta(catalogo())
+    constancias.set(`v1|pos-mesas|${ENDPOINT}|o1`, { expiresAt: new Date(Date.now() + 60_000) })
+    tx.discount.findFirst.mockResolvedValue(null)
+    await expect(aplicar(tx, cola)).rejects.toMatchObject({ statusCode: 400, code: DESCUENTO_YA_APLICADO })
+    expect(apartar).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r10 #1: la cuenta se canceló después; el reenvío con constancia sale «ya está» ANTES del candado de cancelada', async () => {
+    const { tx, constancias } = cuenta(catalogo())
+    constancias.set(`v1|pos-mesas|${ENDPOINT}|o1`, { expiresAt: new Date(Date.now() + 60_000) })
+    bloquearCuenta.mockRejectedValue(cancelada())
+    try {
+      await expect(aplicar(tx, cola)).rejects.toMatchObject({ code: DESCUENTO_YA_APLICADO })
+      expect(bloquearCuenta).not.toHaveBeenCalled()
+    } finally {
+      bloquearCuenta.mockResolvedValue(true)
+    }
+  })
+
+  it('cuenta cancelada SIN constancia: el rechazo de siempre', async () => {
+    const { tx } = cuenta(catalogo())
+    bloquearCuenta.mockRejectedValue(cancelada())
+    try {
+      await expect(aplicar(tx, cola)).rejects.toThrow('Esta cuenta está cancelada, abre una nueva')
+    } finally {
+      bloquearCuenta.mockResolvedValue(true)
+    }
+  })
+
+  it('🔴 Codex r10 #2: el DUEÑO cambió esa entrada a 10 %; un toque nuevo del 10 % se aplica, la constancia vieja no lo da por hecho', async () => {
+    const { tx, constancias, create } = cuenta(catalogo({ type: 'PERCENTAGE', value: new Prisma.Decimal(10) }))
+    constancias.set(`v1|pos-mesas|${ENDPOINT}|o1`, { expiresAt: new Date(Date.now() + 60_000) })
+    await aplicar(tx, cola)
+    expect(Number(create.mock.calls[0][0].data.amount)).toBe(50)
+    expect(regalarCuenta).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r10 #2: cambiada a cortesía CON tope, tampoco: descuenta hasta su tope', async () => {
+    const { tx, constancias, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(40) }))
+    constancias.set(`v1|pos-mesas|${ENDPOINT}|o1`, { expiresAt: new Date(Date.now() + 60_000) })
+    await aplicar(tx, cola)
+    expect(Number(create.mock.calls[0][0].data.amount)).toBe(40)
   })
 
   it('sin constancia, la cola sigue igual: regala (primer toque sin red)', async () => {
@@ -418,15 +466,15 @@ describe('🔴 D13-B · Codex de publicación r8 #1: el reenvío de la cola de u
 
   it('la constancia de OTRO descuento (o de otra cuenta) no cuenta', async () => {
     const { tx, constancias } = cuenta(catalogo())
-    constancias.set('org-1|pos-mesas|POST /mobile/discounts/otro/cortesia-de-mesa|o1', { expiresAt: new Date(Date.now() + 60_000) })
-    constancias.set(`org-1|pos-mesas|${ENDPOINT}|otra-cuenta`, { expiresAt: new Date(Date.now() + 60_000) })
+    constancias.set('v1|pos-mesas|POST /mobile/discounts/otro/cortesia-de-mesa|o1', { expiresAt: new Date(Date.now() + 60_000) })
+    constancias.set(`v1|pos-mesas|${ENDPOINT}|otra-cuenta`, { expiresAt: new Date(Date.now() + 60_000) })
     await aplicar(tx, cola)
     expect(regalarCuenta).toHaveBeenCalledTimes(1)
   })
 
   it('una constancia vencida no cuenta', async () => {
     const { tx, constancias } = cuenta(catalogo())
-    constancias.set(`org-1|pos-mesas|${ENDPOINT}|o1`, { expiresAt: new Date(Date.now() - 1) })
+    constancias.set(`v1|pos-mesas|${ENDPOINT}|o1`, { expiresAt: new Date(Date.now() - 1) })
     await aplicar(tx, cola)
     expect(regalarCuenta).toHaveBeenCalledTimes(1)
   })

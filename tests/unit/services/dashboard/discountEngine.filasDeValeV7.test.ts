@@ -83,7 +83,7 @@ describe('Filas de vales V7 (marcadas): fuera de los topes por cliente y de «ya
       expect(llamada.slice(1)).toEqual([
         'd1',
         'customer-123',
-        '',
+        'venue-123',
         'pos-mesas',
         'POST /mobile/discounts/d1/cortesia-de-mesa',
         'customer-123',

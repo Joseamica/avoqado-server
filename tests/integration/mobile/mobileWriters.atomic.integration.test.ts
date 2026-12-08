@@ -15,6 +15,7 @@ import { bloquearOrdenParaFacturar } from '@/services/fiscal/admisionIva'
 import {
   applyOrderDiscount,
   createOrderWithItems,
+  mergeOrders,
   payCashOrder,
   removeOrderDiscount,
   splitOrderBySeat,
@@ -821,6 +822,37 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
     expect(await usos()).toBe(antes + 2)
   })
 
+  it('🔴 Codex r10 #1: el POST entró y se perdió la respuesta; luego cancelan la cuenta o borran el descuento: el reenvío sale ACKED, no REJECTED', async () => {
+    const o = await newOrder()
+    await applyOrderDiscount(venueId, o.id, compId, staffId, true)
+    await prisma.order.update({ where: { id: o.id }, data: { status: 'CANCELLED' } })
+    expect((await replay(o.id))[0]).toMatchObject({ status: 'ACKED' })
+    const borrable = (
+      await prisma.discount.create({ data: { venueId, name: 'Cortesía de un día', type: 'COMP', value: 100, scope: 'ORDER' } })
+    ).id
+    const o2 = await newOrder()
+    await applyOrderDiscount(venueId, o2.id, borrable, staffId, true)
+    await prisma.discount.delete({ where: { id: borrable } })
+    expect((await replay(o2.id, randomUUID(), borrable))[0]).toMatchObject({ status: 'ACKED' })
+  })
+
+  it('🔴 Codex r10 #2: el DUEÑO cambió la cortesía a 10 %; un toque nuevo sin red del 10 % rebaja la ronda (la constancia vieja no cuenta)', async () => {
+    const editable = (
+      await prisma.discount.create({ data: { venueId, name: 'Cortesía editable', type: 'COMP', value: 100, scope: 'ORDER' } })
+    ).id
+    try {
+      const o = await newOrder()
+      await applyOrderDiscount(venueId, o.id, editable, staffId, true)
+      await prisma.discount.update({ where: { id: editable }, data: { type: 'PERCENTAGE', value: 10 } })
+      await ronda(o.id)
+      expect((await replay(o.id, randomUUID(), editable))[0]).toMatchObject({ status: 'ACKED' })
+      expect(await snapshot(o.id)).toMatchObject({ total: 63 })
+    } finally {
+      await prisma.orderDiscount.deleteMany({ where: { discountId: editable } })
+      await prisma.discount.deleteMany({ where: { id: editable } })
+    }
+  })
+
   it('🔴 Codex de publicación r8 #3: con «una por cliente», la cortesía sin tope ya dada a esta clienta cuenta como su uso', async () => {
     const unaPorCliente = (
       await prisma.discount.create({
@@ -845,6 +877,17 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
       expect(despues.elegibles).not.toContain(unaPorCliente)
       expect(despues.asignados).not.toContain(unaPorCliente)
       expect(despues.miCuenta).not.toContain('Cortesía de cumpleaños')
+      // Codex r10 #4: «Fusionar cuentas» deja el origen CANCELLED; la constancia viaja con los platillos y el uso sigue contando.
+      const destino = await newOrder()
+      await mergeOrders(venueId, destino.id, o.id, staffId)
+      expect(await constancias(o.id, unaPorCliente)).toBe(0)
+      expect(await constancias(destino.id, unaPorCliente)).toBe(1)
+      expect(await nombres()).toEqual(despues)
+      // Codex r10 #5: el DUEÑO la cambia a % sin quitar «una por cliente»: «Mi cuenta» y la caja siguen diciendo lo mismo (ya usada).
+      await prisma.discount.update({ where: { id: unaPorCliente }, data: { type: 'PERCENTAGE', value: 10 } })
+      const trasEditar = await nombres()
+      expect(trasEditar.elegibles).not.toContain(unaPorCliente)
+      expect(trasEditar.miCuenta).not.toContain('Cortesía de cumpleaños')
     } finally {
       await prisma.customerDiscount.deleteMany({ where: { discountId: unaPorCliente } })
       await prisma.discount.deleteMany({ where: { id: unaPorCliente } })

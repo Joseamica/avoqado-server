@@ -136,27 +136,38 @@ export const endpointDeLaCortesiaDeMesa = (discountId: string) => `POST /mobile/
 /** Con este actor y `endpointDeLaCortesiaDeMesa`, los conteos por clienta reconocen la constancia (cuentan CUENTAS, no filas). */
 export const ACTOR_DE_LA_CORTESIA = ACTOR
 
-/** ¿Esa cortesía sin tope ya regaló esta cuenta? Se pregunta con el candado de la cuenta tomado. */
+/**
+ * La llave de la constancia. Codex r10 #3: su espacio es el NEGOCIO (`venueId` en la columna `organizationId`, que esta tabla usa
+ * como espacio de nombres y no tiene llave foránea), no la organización: el SUPERADMIN puede trasladar una sucursal a otra
+ * organización y la constancia dejaría de verse. Nunca choca con la llave del manual (otro texto de `endpoint`).
+ */
+const llaveDeLaCortesia = (venueId: string, orderId: string, discountId: string) => ({
+  organizationId: venueId,
+  actorStaffId: ACTOR,
+  endpoint: endpointDeLaCortesiaDeMesa(discountId),
+  idempotencyKey: orderId,
+})
+
+/**
+ * ¿El reenvío de la cola de este descuento es el de una cortesía sin tope que YA regaló esta cuenta? Sí, si hay constancia vigente y
+ * el descuento sigue siendo una cortesía sin tope o ya no existe (Codex r10 #1: el DUEÑO lo borró después; el reenvío sale «ya
+ * está», no «Descuento no encontrado»). Codex r10 #2: si el DUEÑO lo cambió a %, fijo o con tope, la constancia no cuenta: un toque
+ * nuevo de ese descuento se aplica como hoy. El reenvío del toque viejo hecho justo en esa ventana se aplica con la regla nueva o se
+ * rechaza visible (extremadamente raro, estimado: editar el tipo entre la respuesta perdida y el reenvío).
+ */
 export async function cortesiaYaDadaEnTx(
   tx: Prisma.TransactionClient,
   venueId: string,
   orderId: string,
   discountId: string,
 ): Promise<boolean> {
-  const organizationId = await organizacionDelNegocio(tx, venueId)
-  if (!organizationId) return false
   const previa = await tx.idempotencyRequest.findUnique({
-    where: {
-      organizationId_actorStaffId_endpoint_idempotencyKey: {
-        organizationId,
-        actorStaffId: ACTOR,
-        endpoint: endpointDeLaCortesiaDeMesa(discountId),
-        idempotencyKey: orderId,
-      },
-    },
+    where: { organizationId_actorStaffId_endpoint_idempotencyKey: llaveDeLaCortesia(venueId, orderId, discountId) },
     select: { expiresAt: true },
   })
-  return previa != null && previa.expiresAt.getTime() > Date.now()
+  if (!previa || previa.expiresAt.getTime() <= Date.now()) return false
+  const ahora = await tx.discount.findFirst({ where: { id: discountId, venueId }, select: { type: true, maxDiscountAmount: true } })
+  return !ahora || (ahora.type === 'COMP' && ahora.maxDiscountAmount == null)
 }
 
 /**
@@ -169,23 +180,12 @@ export async function anotarCortesiaEnTx(
   orderId: string,
   discountId: string,
 ): Promise<void> {
-  const organizationId = await organizacionDelNegocio(tx, venueId)
-  if (!organizationId) return
+  const llave = llaveDeLaCortesia(venueId, orderId, discountId)
   const expiresAt = new Date(Date.now() + VIGENCIA_DE_LA_LLAVE_MS)
   await tx.idempotencyRequest.upsert({
-    where: {
-      organizationId_actorStaffId_endpoint_idempotencyKey: {
-        organizationId,
-        actorStaffId: ACTOR,
-        endpoint: endpointDeLaCortesiaDeMesa(discountId),
-        idempotencyKey: orderId,
-      },
-    },
+    where: { organizationId_actorStaffId_endpoint_idempotencyKey: llave },
     create: {
-      organizationId,
-      actorStaffId: ACTOR,
-      endpoint: endpointDeLaCortesiaDeMesa(discountId),
-      idempotencyKey: orderId,
+      ...llave,
       requestHash: hashDeLaFirma(JSON.stringify(['cortesia', discountId])),
       responseStatus: 200,
       responseBody: { discountId, orderId },
@@ -193,4 +193,42 @@ export async function anotarCortesiaEnTx(
     },
     update: { expiresAt },
   })
+}
+
+/**
+ * Codex r10 #4: «Fusionar cuentas» lleva los platillos regalados al destino y deja el origen `CANCELLED`, que los conteos por clienta
+ * no cuentan. Las constancias del origen pasan al destino (si el destino ya tiene la suya del mismo descuento, la del origen se borra:
+ * una cuenta, un uso). Corre en la transacción de la fusión, con las dos cuentas apartadas.
+ */
+export async function moverCortesiasDeMesaEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  deOrderId: string,
+  aOrderId: string,
+): Promise<void> {
+  const delOrigen = await tx.idempotencyRequest.findMany({
+    where: {
+      organizationId: venueId,
+      actorStaffId: ACTOR,
+      idempotencyKey: deOrderId,
+      endpoint: { startsWith: 'POST /mobile/discounts/', endsWith: '/cortesia-de-mesa' },
+    },
+    select: { id: true, endpoint: true },
+    take: 100, // una cuenta con más de 100 cortesías distintas del catálogo no existe; las que sobren quedan en el origen
+  })
+  for (const c of delOrigen) {
+    const yaEnDestino = await tx.idempotencyRequest.findUnique({
+      where: {
+        organizationId_actorStaffId_endpoint_idempotencyKey: {
+          organizationId: venueId,
+          actorStaffId: ACTOR,
+          endpoint: c.endpoint,
+          idempotencyKey: aOrderId,
+        },
+      },
+      select: { id: true },
+    })
+    if (yaEnDestino) await tx.idempotencyRequest.delete({ where: { id: c.id } })
+    else await tx.idempotencyRequest.update({ where: { id: c.id }, data: { idempotencyKey: aOrderId } })
+  }
 }

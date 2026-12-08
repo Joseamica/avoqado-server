@@ -300,6 +300,8 @@ const prismaMock: any = {
   // entry, `prisma.orderServiceCharge` is undefined and mergeOrders/split/
   // recalculateOrderTotals (which all read/write it) throw.
   orderServiceCharge: createMockModel(),
+  // D13-B (Codex r10 #4): «Fusionar cuentas» mueve la constancia de la cortesía sin tope (`moverCortesiasDeMesaEnTx`). MANUAL igual.
+  idempotencyRequest: createMockModel(),
   // Upsell "¿Algo más?" — este registro es MANUAL: sin la entrada aquí,
   // `prisma.upsellRule` es undefined y cualquier test que lo toque truena.
   upsellRule: createMockModel(),
