@@ -11,8 +11,10 @@ import {
   cuentaLlena,
   enAmbito,
   estaRegalado,
+  ambitoDeLosRenglones,
   importesDeLasFilas,
   impuestoQueSeLlevan,
+  loQueLeCabe,
   leerReparto,
   mismoReparto,
   nuevoRepartoDeCuenta,
@@ -1071,6 +1073,33 @@ describe('🔴 D4 (hz:518a5782) — el ámbito de un % dirigido se congela por r
     const sincronizada = { ...conDos, reparto: repartosDeLaOrden(ambos, [conDos]).get('cat') }
     const recortada = recorteDeFila(sincronizada, [{ id: 'a', discountAmount: 100, isCortesia: true }])
     expect(recortada).toMatchObject({ accion: 'RECORTAR', reparto: { renglones: { b: 8000 }, ambitoPorRenglon: { a: true, b: true } } })
+  })
+
+  it('🔴 Codex r1 #1: el mapa lo escribe quien aplica, con SU lectura; la sincronización no lo pisa aunque la categoría cambie entre las dos', () => {
+    const ambito = { productos: [], categorias: ['c1'] }
+    expect(
+      ambitoDeLosRenglones(
+        [{ id: 'a', productId: 'pa', categoryId: 'c1' }, { id: 'b', productId: 'pb', categoryId: 'c9' }, { id: 'x' }],
+        ambito,
+      ),
+    ).toEqual({
+      a: true,
+      b: false,
+    })
+    const escrita = nuevoRepartoDirigido(80, { a: 100 }, { espejo: false, ambito, ambitoPorRenglon: { a: true, b: false } })
+    expect(escrita.ambitoPorRenglon).toEqual({ a: true, b: false })
+    // El DUEÑO guardó el cambio de B entre la lectura del motor y la de la sincronización: B ya está en c1 para ésta.
+    const cat = pct('cat', 80, escrita, 80)
+    expect(repartosDeLaOrden(movido, [cat, fijo]).get('cat')!.ambitoPorRenglon).toEqual({ a: true, b: false })
+    // Y sin ámbito no se guarda mapa.
+    expect(nuevoRepartoDirigido(10, { a: 10 }, { espejo: false, ambitoPorRenglon: { a: true } })).not.toHaveProperty('ambitoPorRenglon')
+  })
+
+  it('🔴 Codex r1 #2: lo que le cabe a un % NUEVO dirigido a un renglón que otro % ya descuenta ($80 de $100 ⇒ $20, no $80)', () => {
+    const ambitoZ = { productos: [], categorias: ['cz'] }
+    const nueva = pct('nueva', 80, nuevoRepartoDirigido(80, { a: 100 }, { espejo: false, ambito: ambitoZ }), 80, 5)
+    expect(loQueLeCabe(movido, [aplicado()], nueva)).toBe(2000)
+    expect(loQueLeCabe(movido, [], nueva)).toBe(8000) // control: sin otro descuento le cabe todo
   })
 
   it('leerReparto la conserva; una mal formada o sin ámbito se ignora sin invalidar el reparto (la factura lee sin ella); mismoReparto la distingue', () => {

@@ -172,7 +172,14 @@ export function nuevoRepartoDeCuenta(o: { conPromociones: boolean; base?: string
 export function nuevoRepartoDirigido(
   montoPesos: unknown,
   pesosPorRenglon: Record<string, unknown>,
-  o: { espejo: boolean; ambito?: Ambito | null; tope?: number | null; deValeV7?: boolean; regalo?: boolean },
+  o: {
+    espejo: boolean
+    ambito?: Ambito | null
+    ambitoPorRenglon?: Record<string, boolean> | null
+    tope?: number | null
+    deValeV7?: boolean
+    regalo?: boolean
+  },
 ): RepartoDescuento {
   const ids = Object.keys(pesosPorRenglon)
     .filter(id => aCentavos(pesosPorRenglon[id]) > 0)
@@ -192,6 +199,7 @@ export function nuevoRepartoDirigido(
     espejo: o.espejo,
     renglones: Object.fromEntries(ids.map((id, i) => [id, partes[i] ?? 0] as const)),
     ...(o.ambito ? { ambito: o.ambito } : {}),
+    ...(o.ambito && o.ambitoPorRenglon ? { ambitoPorRenglon: { ...o.ambitoPorRenglon } } : {}),
     ...(o.tope != null ? { tope: o.tope } : {}),
     ...(o.deValeV7 ? { deValeV7: true } : {}),
     ...(o.regalo ? { regalo: true } : {}),
@@ -308,10 +316,19 @@ export function seRecalculaComoPorcentajeDeCuenta(fila: FilaParaReparto): boolea
 }
 
 /** ¿El producto o la categoría del renglón están en la lista, HOY? (sin mirar promoción: eso se decide en cada pasada). */
-const coincideHoy = (r: RenglonParaReparto, ambito: Ambito): boolean => {
-  if (!r.productId) return false
-  const categoria = r.product?.categoryId ?? null
-  return ambito.productos.includes(r.productId) || (categoria !== null && ambito.categorias.includes(categoria))
+const coincide = (productId: string | null | undefined, categoria: string | null | undefined, ambito: Ambito): boolean =>
+  !!productId && (ambito.productos.includes(productId) || (!!categoria && ambito.categorias.includes(categoria)))
+const coincideHoy = (r: RenglonParaReparto, ambito: Ambito): boolean => coincide(r.productId, r.product?.categoryId, ambito)
+
+/**
+ * D4 (Codex r1 #1): el mapa de quien ESCRIBE la fila, con la MISMA lectura de la que sacó sus pesos. Si la sincronización lo llenara con
+ * su propia lectura, un cambio de categoría guardado entre las dos congelaba un renglón que el % no tomó.
+ */
+export function ambitoDeLosRenglones(
+  renglones: Array<{ id: string; productId?: string | null; categoryId?: string | null }>,
+  ambito: Ambito,
+): Record<string, boolean> {
+  return Object.fromEntries(renglones.filter(x => x.productId).map(x => [x.id, coincide(x.productId, x.categoryId, ambito)] as const))
 }
 
 /** ¿El renglón está en el ámbito de un % dirigido? Con producto, sin promoción, y su producto o su categoría en la lista. */
@@ -504,6 +521,15 @@ export function repartosDeLaOrden(
   o: { rederivadas?: ReadonlySet<string> } = {},
 ): Map<string, RepartoDescuento> {
   return calcular(renglones, filas, o).finales
+}
+
+/**
+ * D4 (Codex r1 #2): los centavos que el reparto canónico le daría a `nueva`, una fila que todavía no existe y es la más reciente, con
+ * lo que la cuenta ya tiene (sin re-derivar nada, como la sincronización al aplicarla). El motor topa con esto el importe de un %
+ * dirigido: si guardara más de lo que reparte, la cuenta cambiaba en el siguiente recálculo y la factura veía un reparto incompleto.
+ */
+export function loQueLeCabe(renglones: RenglonParaReparto[], filas: FilaParaReparto[], nueva: FilaParaReparto): number {
+  return Object.values(calcular(renglones, [...filas, nueva], {}).finales.get(nueva.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
 }
 
 /** Lo que cada renglón todavía puede recibir después de todas las filas de la orden (P11 elige y topa el premio con esto). */

@@ -599,6 +599,33 @@ describe('🔴 D4 (hz:518a5782): el DUEÑO mueve un producto de categoría con l
     },
   )
 
+  it('🔴 Codex r1 #2: un 80 % NUEVO de la otra categoría sólo guarda lo que le cabe al producto que el primero ya descuenta ($20, no $80)', async () => {
+    const { orderId, fijo, pct, renglonA } = await cuentaDeLaFicha()
+    // Ahora el DUEÑO mueve A (que el primer 80 % ya descuenta) a una categoría con su propio 80 %.
+    const otra = await prisma.menuCategory.create({ data: { venueId, name: 'D4 otra', slug: `d4-otra-${randomUUID()}` } })
+    const a = await prisma.orderItem.findUniqueOrThrow({ where: { id: renglonA.id }, select: { productId: true } })
+    await prisma.product.update({ where: { id: a.productId! }, data: { categoryId: otra.id } })
+    await removeDiscountFromOrder(orderId, fijo.id, staffId, venueId) // recalcula: el primero conserva sus $80 en A
+    const segundo = await prisma.discount.create({
+      data: {
+        venueId,
+        name: `80 % D4 otra ${randomUUID()}`,
+        type: 'PERCENTAGE',
+        value: 80,
+        scope: 'CATEGORY',
+        targetCategoryIds: [otra.id],
+      },
+    })
+    expect(await applyDiscountToOrder(orderId, segundo.id, staffVenueId, undefined, venueId)).toMatchObject({ success: true, amount: 20 })
+    const fila = (await filas(orderId)).find(f => f.discountId === segundo.id)!
+    expect(fila.reparto).toMatchObject({ renglones: { [renglonA.id]: 2000 } })
+    expect(Number((await prisma.orderDiscount.findUniqueOrThrow({ where: { id: pct.id } })).amount)).toBe(80)
+    expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 100, total: 100, saldo: 100 })
+    // El siguiente recálculo (una ronda) no la mueve.
+    await addItemsToOrder(venueId, orderId, [{ productId: llaveroId, quantity: 1 }], await version(orderId))
+    expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 100, total: 200, saldo: 200 })
+  })
+
   it('🔴 antes/después: una ronda tras el cambio no infla el 80 % ($80 y la cuenta en $210; hoy $160 y $130)', async () => {
     const { orderId, pct, renglonA, renglonB } = await cuentaDeLaFicha()
     await addItemsToOrder(venueId, orderId, [{ productId: llaveroId, quantity: 1 }], await version(orderId))
