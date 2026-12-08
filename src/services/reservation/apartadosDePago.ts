@@ -19,6 +19,8 @@ export const noEsDeUnaCitaPorPagar: Prisma.SlotHoldWhereInput = { NOT: deUnaCita
  * ¿El bloque [startsAt, blockedEndsAt) de esta profesionista cruza el apartado vivo de una cita por pagar? Lo usa el choque final
  * de profesionista del alta y de la edición, junto al de las reservas. `excluirHoldId`: el apartado que consume esta misma alta.
  * `excluirCitaPorPagarId`: la finalización de esa cita por pagar nunca choca con su propio apartado, aunque lo intente sin él.
+ * G2: la agenda de la profesionista es una para toda la organización (`assertOrganizationStaffAvailability`): cuentan los apartados
+ * de pago de cualquier sucursal de la organización de `venueId`, no sólo los de ésta.
  */
 export async function choqueConApartadoDePago(
   tx: Prisma.TransactionClient,
@@ -34,7 +36,7 @@ export async function choqueConApartadoDePago(
 ): Promise<boolean> {
   const apartado = await tx.slotHold.findFirst({
     where: {
-      venueId: a.venueId,
+      venue: { organization: { venues: { some: { id: a.venueId } } } },
       staffId: a.staffId,
       expiresAt: { gt: a.ahora },
       startsAt: { lt: a.blockedEndsAt },

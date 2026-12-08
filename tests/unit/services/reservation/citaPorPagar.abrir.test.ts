@@ -389,7 +389,8 @@ describe('D7 · abrirCitaPorPagar', () => {
       await expect(abrirCitaPorPagar(entrada())).rejects.toMatchObject(horarioNoDisponible)
       expect(prismaMock.slotHold.findFirst).toHaveBeenCalledWith({
         where: expect.objectContaining({
-          venueId: NEGOCIO,
+          // G2: los apartados de pago de la profesionista en cualquier sucursal de la organización.
+          venue: { organization: { venues: { some: { id: NEGOCIO } } } },
           staffId: 'prof-1',
           startsAt: { lt: FIN_DEL_BLOQUE },
           endsAt: { gt: FIN },

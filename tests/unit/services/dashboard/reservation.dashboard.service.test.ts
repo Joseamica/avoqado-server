@@ -5237,7 +5237,7 @@ describe('rescheduleAppointmentReservation', () => {
 
     expect(prismaMock.slotHold.findFirst).toHaveBeenCalledWith({
       where: {
-        venueId: VENUE,
+        venue: { organization: { venues: { some: { id: VENUE } } } },
         staffId: 'staff-1',
         expiresAt: { gt: new Date('2026-08-01T10:00:00.000Z') },
         startsAt: { lt: new Date(newEnd.getTime() + 15 * 60_000) },
