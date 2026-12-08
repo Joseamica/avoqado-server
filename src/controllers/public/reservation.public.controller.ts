@@ -330,7 +330,8 @@ async function calcularCobroDeLaCita(
   for (const r of elegidos?.persistRows ?? [])
     extrasPorServicio[r.productId] = (extrasPorServicio[r.productId] ?? new Prisma.Decimal(0)).plus(r.price.mul(r.quantity))
   const hayQueCobrar =
-    prepagoDeLaCitaPorPersona(cita.ids, servicios, settings.payments ?? {}).gt(0) ||
+    // hz:fa9494ad:D4 (Codex r1 #3): con sus extras, también un servicio obligatorio de $0 con un extra de pago busca su canal.
+    prepagoDeLaCitaPorPersona(cita.ids, servicios, settings.payments ?? {}, extrasPorServicio).gt(0) ||
     (settings.deposits?.enabled === true && settings.deposits.mode !== 'none')
   const merchant = hayQueCobrar ? await resolveActiveStripeMerchant(venueId) : null
   const cobro = cobroDeLaCita({
