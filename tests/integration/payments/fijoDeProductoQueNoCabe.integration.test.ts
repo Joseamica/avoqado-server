@@ -1,7 +1,7 @@
 /**
- * hz:2a215c44:D1, contra PostgreSQL real: un descuento FIJO de producto o categoría del motor guarda lo que le cabe a sus productos
- * (como un %, D5) y se recalcula dentro de su ámbito hasta su valor: al liberar lugar vuelve a lo suyo. Antes guardaba su importe
- * aunque sus productos ya estuvieran rebajados: la cuenta se veía más baja y su reparto quedaba incompleto (la factura no cuadra).
+ * hz:2a215c44:D1, contra PostgreSQL real: un descuento FIJO de producto o categoría del motor guarda lo que el reparto le pone (lo que
+ * les cabe a sus productos), nunca más, y así se queda (no se re-deriva). Antes guardaba su importe aunque sus productos ya estuvieran
+ * rebajados: la cuenta se veía más baja y su reparto quedaba incompleto (la factura no cuadra).
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
@@ -107,7 +107,7 @@ const ronda = async (orderId: string, productId: string) =>
 const quitar = async (orderId: string, discountId: string) =>
   removeDiscountFromOrder(orderId, (await filaDe(orderId, discountId)).id, staffId, venueId)
 
-describe('🔴 hz:2a215c44:D1 — un fijo de producto guarda lo que le cabe y vuelve a lo suyo al liberar lugar', () => {
+describe('🔴 hz:2a215c44:D1 — un fijo de producto guarda lo que le cabe, nunca más', () => {
   it('la ficha: A y C de $100, 100 % a A y luego $50 fijo a A ⇒ se rechaza sin fila ni uso y la cuenta queda en $100 (hoy $50)', async () => {
     const orderId = await cuenta([aId, cId])
     const cien = await descuento('PERCENTAGE', 100, { producto: aId })
@@ -123,7 +123,7 @@ describe('🔴 hz:2a215c44:D1 — un fijo de producto guarda lo que le cabe y vu
     expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 100, total: 100 })
   })
 
-  it('cabe una parte: 70 % a A y $50 fijo a A ⇒ el fijo guarda $30 y lo reparte; una ronda no lo mueve; quitar el 70 % ⇒ vuelve a $50', async () => {
+  it('cabe una parte: 70 % a A y $50 fijo a A ⇒ el fijo guarda y reparte $30 (hoy $50); una ronda no lo mueve; quitar el 70 % no lo agranda', async () => {
     const orderId = await cuenta([aId, cId])
     const setenta = await descuento('PERCENTAGE', 70, { producto: aId })
     const fijo = await descuento('FIXED_AMOUNT', 50, { producto: aId })
@@ -132,46 +132,38 @@ describe('🔴 hz:2a215c44:D1 — un fijo de producto guarda lo que le cabe y vu
     expect(await aplicar(orderId, fijo.id)).toMatchObject({ success: true, amount: 30 })
     expect(await importe(orderId, fijo.id)).toBe(30)
     expect(await repartido(orderId, fijo.id)).toBe(30)
+    expect((await prisma.discount.findUniqueOrThrow({ where: { id: fijo.id } })).currentUses).toBe(1)
     expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 100, total: 100 })
 
     await ronda(orderId, dId)
     expect(await importe(orderId, fijo.id)).toBe(30)
     expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 100, total: 200 })
 
+    // Un fijo no se re-deriva: se queda en lo que le cupo (para los $50 la cajera lo quita y lo vuelve a poner).
     await quitar(orderId, setenta.id)
-    expect(await importe(orderId, fijo.id)).toBe(50)
-    expect(await repartido(orderId, fijo.id)).toBe(50)
-    expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 50, total: 250 })
+    expect(await importe(orderId, fijo.id)).toBe(30)
+    expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 30, total: 270 })
   })
 
-  it('control — un fijo que cabe entero guarda lo mismo que hoy, y otra pieza del producto no lo pasa de su valor', async () => {
+  it('control — un fijo que cabe entero guarda lo mismo que hoy, también tras otra ronda de su producto', async () => {
     const orderId = await cuenta([aId, cId])
     const fijo = await descuento('FIXED_AMOUNT', 150, { producto: aId })
-    // Una sola A de $100: un fijo de $150 rebaja $100 (como hoy). Con otra A llega a su valor, $150, nunca más.
+    // Una sola A de $100: un fijo de $150 rebaja $100, como hoy.
     expect(await aplicar(orderId, fijo.id)).toMatchObject({ success: true, amount: 100 })
     await ronda(orderId, aId)
-    expect(await importe(orderId, fijo.id)).toBe(150)
-    expect(await repartido(orderId, fijo.id)).toBe(150)
-    await ronda(orderId, aId)
-    expect(await importe(orderId, fijo.id)).toBe(150)
-    expect(await cabecera(orderId)).toEqual({ subtotal: 400, descuento: 150, total: 250 })
+    expect(await importe(orderId, fijo.id)).toBe(100)
+    expect(await repartido(orderId, fijo.id)).toBe(100)
+    expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 100, total: 200 })
   })
 
-  it('el tope del catálogo vale también al recalcular: fijo $150 con tope $120 en dos A ⇒ $120', async () => {
-    const orderId = await cuenta([aId, aId])
-    const fijo = await descuento('FIXED_AMOUNT', 150, { producto: aId }, { maxDiscountAmount: 120 })
-    expect(await aplicar(orderId, fijo.id)).toMatchObject({ success: true, amount: 120 })
-    await ronda(orderId, aId)
-    expect(await importe(orderId, fijo.id)).toBe(120)
-  })
-
-  it('de categoría y al anular: $50 fijo a X con 100 % a A; anular A no lo borra y queda sobre B', async () => {
+  it('de categoría y al anular: $150 fijo a X con 100 % a A ⇒ guarda los $100 de B (hoy $150); anular A no lo toca', async () => {
     const orderId = await cuenta([aId, bId, cId])
     const cien = await descuento('PERCENTAGE', 100, { producto: aId })
     const fijo = await descuento('FIXED_AMOUNT', 150, { categoria: categoriaX })
     await aplicar(orderId, cien.id)
     // A y B valen $200, pero A ya está regalada: sólo caben los $100 de B (hoy guardaba $150 y la cuenta se veía en $50).
     expect(await aplicar(orderId, fijo.id)).toMatchObject({ success: true, amount: 100 })
+    expect(await repartido(orderId, fijo.id)).toBe(100)
     expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 200, total: 100 })
 
     await voidItems(venueId, orderId, {
@@ -185,9 +177,8 @@ describe('🔴 hz:2a215c44:D1 — un fijo de producto guarda lo que le cabe y vu
     expect((await cabecera(orderId)).total).toBe(100)
   })
 
-  // Codex r1 #1: al anular B el fijo volvía a crecer sobre A y le quitaba el lugar al 2×1 (congelado, más nuevo): la cuenta quedaba en $150
-  // y la factura veía $50 sin renglón. Lo congelado se sirve primero; el fijo se acomoda en lo que queda.
-  it('Codex r1 #1: $100 fijo a X (A y B) y «compra C, A al 50 %»; anular B ⇒ el fijo baja a $50 y la cuenta queda en $200', async () => {
+  // Codex r1 #1 (contra el diseño que re-derivaba el fijo): anular B no debe dejar al 2×1 sin lugar. Con el fijo congelado, como hoy.
+  it('control — $100 fijo a X (A y B) y «compra C, A al 50 %»; anular B ⇒ fijo $50 y 2×1 $50, cuenta $200 (como hoy)', async () => {
     const orderId = await cuenta([aId, bId, cId, dId])
     const fijo = await descuento('FIXED_AMOUNT', 100, { categoria: categoriaX })
     const dosPorUno = await prisma.discount.create({
@@ -220,14 +211,9 @@ describe('🔴 hz:2a215c44:D1 — un fijo de producto guarda lo que le cabe y vu
     expect(await importe(orderId, fijo.id)).toBe(50)
     expect(await repartido(orderId, fijo.id)).toBe(50)
     expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 100, total: 200 })
-
-    // Sin el 2×1, el fijo vuelve a sus $100 sobre A.
-    await quitar(orderId, dosPorUno.id)
-    expect(await importe(orderId, fijo.id)).toBe(100)
-    expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 100, total: 200 })
   })
 
-  it('lote automático: 100 % a A y $50 fijo a A automáticos ⇒ el fijo nace en $0 (cuenta $100) y al quitar el 100 % vale $50', async () => {
+  it('lote automático: 100 % a A y $50 fijo a A automáticos ⇒ el fijo no se pone (no rebaja nada, sin uso) y la cuenta queda en $100', async () => {
     const orderId = await cuenta([aId, cId])
     const auto = { isAutomatic: true, isStackable: true }
     const cien = await descuento('PERCENTAGE', 100, { producto: aId }, { priority: 2, ...auto })
@@ -235,12 +221,9 @@ describe('🔴 hz:2a215c44:D1 — un fijo de producto guarda lo que le cabe y vu
     try {
       await applyAutomaticDiscounts(orderId, staffVenueId, venueId)
       expect(await importe(orderId, cien.id)).toBe(100)
-      expect(await importe(orderId, fijo.id)).toBe(0)
+      expect(await prisma.orderDiscount.count({ where: { orderId, discountId: fijo.id } })).toBe(0)
+      expect((await prisma.discount.findUniqueOrThrow({ where: { id: fijo.id } })).currentUses).toBe(0)
       expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 100, total: 100 })
-
-      await quitar(orderId, cien.id)
-      expect(await importe(orderId, fijo.id)).toBe(50)
-      expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 50, total: 150 })
     } finally {
       await prisma.discount.updateMany({ where: { id: { in: [cien.id, fijo.id] } }, data: { active: false } })
     }

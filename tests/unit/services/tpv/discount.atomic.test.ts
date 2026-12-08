@@ -220,6 +220,89 @@ describe('🔴 D5 (founder «A») — el rechazo a mano cuenta el descuento hist
   })
 })
 
+// hz:2a215c44:D1: un fijo de producto (no se re-deriva) guardaba lo evaluado aunque su producto ya estuviera rebajado: la cuenta se veía
+// más baja y la factura veía un reparto incompleto. Ahora guarda lo que el reparto le pone; si es $0, a mano se rechaza sin fila ni uso.
+describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el reparto le pone', () => {
+  const renglon = (id: string, productId: string, categoryId: string) => ({
+    id,
+    productId,
+    product: { id: productId, categoryId, taxRate: 0 },
+    quantity: 1,
+    unitPrice: 100,
+    total: 100,
+    taxAmount: 0,
+    orderPromotionId: null,
+    modifiers: [],
+  })
+  const deA = (pct: number) => ({
+    id: 'pct-a',
+    discountId: 'pct-a',
+    type: 'PERCENTAGE',
+    value: pct,
+    amount: pct,
+    taxReduction: 0,
+    appliedToItemIds: [],
+    createdAt: new Date(0),
+    reparto: {
+      v: 1,
+      alcance: 'DIRIGIDO',
+      conPromociones: null,
+      espejo: false,
+      renglones: { a: pct * 100 },
+      ambito: { productos: ['pa'], categorias: [] },
+    },
+  })
+  function cuentaConAyC(previa: ReturnType<typeof deA>) {
+    tx.order.findUnique.mockResolvedValue({
+      ...order(),
+      subtotal: 200,
+      discountAmount: previa.amount,
+      taxAmount: 0,
+      total: 200 - previa.amount,
+      orderDiscounts: [previa],
+      items: [renglon('a', 'pa', 'c1'), renglon('c', 'pc', 'c2')],
+    })
+    tx.orderItem.findMany.mockResolvedValue([
+      { id: 'a', total: 100, discountAmount: 0, orderPromotionId: null, taxAmount: 0, productId: 'pa', product: { categoryId: 'c1' } },
+      { id: 'c', total: 100, discountAmount: 0, orderPromotionId: null, taxAmount: 0, productId: 'pc', product: { categoryId: 'c2' } },
+    ])
+    const fijo = { ...discount, id: 'fijo', name: 'Fijo A', type: 'FIXED_AMOUNT', value: 50, scope: 'ITEM', targetItemIds: ['pa'] }
+    tx.discount.findFirst.mockResolvedValue(fijo)
+    tx.discount.findMany.mockResolvedValue([fijo])
+    const nuevas: any[] = []
+    tx.orderDiscount.create.mockImplementation(async ({ data }: any) => {
+      const fila = { id: `n${nuevas.length}`, createdAt: new Date(nuevas.length + 1), appliedToItemIds: [], ...data }
+      nuevas.push(fila)
+      return fila
+    })
+    tx.orderDiscount.findMany.mockImplementation(async () => [previa, ...nuevas])
+    return nuevas
+  }
+
+  it('la ficha: A y C de $100 con 100 % a A, y $50 fijo a A ⇒ se rechaza sin fila ni uso (antes guardaba $50 y repartía $0)', async () => {
+    const nuevas = cuentaConAyC(deA(100))
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({
+      success: false,
+      error: 'El descuento "Fijo A" no rebaja nada en esta cuenta, así que no se aplicó',
+    })
+    expect(nuevas).toEqual([])
+    expect(tx.discount.update).not.toHaveBeenCalled()
+  })
+
+  it('cabe una parte: con 70 % a A, el fijo de $50 guarda los $30 que le caben y la cuenta queda en $100', async () => {
+    const nuevas = cuentaConAyC(deA(70))
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({ success: true, amount: 30 })
+    expect(nuevas.map(f => [f.discountId, Number(f.amount)])).toEqual([['fijo', 30]])
+    expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ discountAmount: 100 }) }))
+  })
+
+  it('control — con lugar (10 % a A), el fijo guarda sus $50 como hoy', async () => {
+    const nuevas = cuentaConAyC(deA(10))
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({ success: true, amount: 50 })
+    expect(nuevas.map(f => [f.discountId, Number(f.amount)])).toEqual([['fijo', 50]])
+  })
+})
+
 describe('fresh discount mutations', () => {
   it.each(writers)('%s uses the canonical Order lock before any child/charge write', async (name, run) => {
     await run()

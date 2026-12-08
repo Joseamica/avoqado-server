@@ -32,6 +32,7 @@ import {
   porcentajeEnCentavos,
   reduccionDeImpuestoCobrado,
   regaladoPorRenglon,
+  repartosDeLaOrden,
   type AlcanceDeDescuento,
   type Ambito,
 } from '../shared/repartoDescuento'
@@ -155,9 +156,9 @@ interface DiscountCalculationResult {
   pesosPorRenglon?: Record<string, number>
   /** CUENTA con promociones en la orden: los renglones de la base exacta del evaluador (C1). Sin promociones, null. */
   idsBase?: string[] | null
-  /** Sólo un % o un fijo por artículo o categoría: sus productos o categorías (P1 acotado, Codex r2 N1; fijo: hz:2a215c44:D1). */
+  /** Sólo un % por artículo o categoría: sus productos o categorías (P1 acotado, Codex r2 N1). */
   ambito?: Ambito | null
-  /** R6: el `maxDiscountAmount` de un % o de un fijo con ámbito (todo tope no nulo, incluido 0 — Codex r1). */
+  /** R6: el `maxDiscountAmount` de un % (todo tope no nulo, incluido 0 — Codex r1). */
   tope?: number | null
   /** D16 (B2b): `applyBeforeTax` del catálogo — la fila participa en D16 aunque su reducción resulte 0. */
   reduceImpuesto?: boolean
@@ -511,25 +512,23 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
   applicableItems = applicableBase.itemIds
 
   // B2 (spec §4.1, D7): a qué renglones aplicó, para que el reparto use la MISMA base que el importe.
-  // P1 acotado (Codex r2 N1): un % por artículo o categoría guarda su ámbito (y el tope del catálogo); con él, un recálculo lo re-deriva
-  // DENTRO de su ámbito y una venta sana cobra igual que hoy. hz:2a215c44:D1: un FIJO por artículo o categoría también (hasta su valor),
-  // como Square: guarda lo que le cabe y vuelve a lo suyo al liberar lugar. Extras, 2×1 y cortesías no tienen ámbito: se congelan.
-  const conAmbito =
-    (discount.type === 'PERCENTAGE' || discount.type === 'FIXED_AMOUNT') && (discount.scope === 'ITEM' || discount.scope === 'CATEGORY')
   const reparto = {
     alcance: (ALCANCE_DE_CUENTA.has(discount.scope) ? 'CUENTA' : 'DIRIGIDO') as AlcanceDeDescuento,
     pesosPorRenglon: applicableBase.pesos,
     // C1 (Codex r1 #4): con promociones, la base del % fueron los renglones con producto y sin promoción; el reparto usa ESA.
     idsBase: ALCANCE_DE_CUENTA.has(discount.scope) && conPromociones ? context.items.map(i => i.id) : null,
-    ambito: conAmbito
-      ? {
-          productos: discount.scope === 'ITEM' ? [...discount.targetItemIds] : [],
-          categorias: discount.scope === 'CATEGORY' ? [...discount.targetCategoryIds] : [],
-        }
-      : null,
-    // R6 (founder, 2-oct): el tope del catálogo viaja con el % (o con el fijo que se re-deriva, D1) para que un recálculo no lo pase. Todo
-    // tope no nulo cuenta, incluido 0: al aplicar ya topaba en 0 (abajo, `!== null`); Codex r1 corrigió el ruling «0 = sin tope».
-    tope: (discount.type === 'PERCENTAGE' || conAmbito) && discount.maxDiscountAmount != null ? discount.maxDiscountAmount : null,
+    // P1 acotado (Codex r2 N1): un % por artículo o categoría guarda su ámbito (y el tope del catálogo); con él, un recálculo
+    // lo re-deriva DENTRO de su ámbito y una venta sana cobra igual que hoy. Extras y 2×1 no tienen ámbito: se congelan.
+    ambito:
+      discount.type === 'PERCENTAGE' && (discount.scope === 'ITEM' || discount.scope === 'CATEGORY')
+        ? {
+            productos: discount.scope === 'ITEM' ? [...discount.targetItemIds] : [],
+            categorias: discount.scope === 'CATEGORY' ? [...discount.targetCategoryIds] : [],
+          }
+        : null,
+    // R6 (founder, 2-oct): el tope del catálogo viaja con el % para que un recálculo no lo pase. Todo tope no nulo cuenta,
+    // incluido 0: al aplicar ya topaba en 0 (abajo, `!== null`); Codex r1 corrigió el ruling «0 = sin tope».
+    tope: discount.type === 'PERCENTAGE' && discount.maxDiscountAmount != null ? discount.maxDiscountAmount : null,
   }
 
   // Handle BOGO separately
@@ -1202,11 +1201,27 @@ async function applyEvaluatedDiscount(
     reparto: repartoNuevo,
     createdAt: new Date(),
   }
-  const enMemoria = recalcula
-    ? importesDeLasFilas(renglones, [...(await filasDeLaOrden(tx, orderId)), provisional]).montosRederivados.get(provisional.id)
-    : undefined
+  let enMemoria: number | undefined
+  // 🔴 hz:2a215c44:D1: un FIJO dirigido (de producto, categoría o extras) no se re-deriva, así que guarda lo que el reparto le pone como la
+  // fila más nueva, nunca más, y así se queda. Antes guardaba lo evaluado aunque sus renglones ya estuvieran rebajados (100 % a A y $50 fijo
+  // a A ⇒ $50 guardados, $0 repartidos, la cuenta $50 abajo y la factura con un reparto incompleto). El 2×1, las cortesías y el fijo de
+  // cuenta siguen como hoy (R10: un 2×1 cuenta lo regalado para armar el par; ver la deuda de D1).
+  const fijoDirigido = discount.type === 'FIXED_AMOUNT' && repartoNuevo.alcance === 'DIRIGIDO'
+  let guardar = pedido
+  if (recalcula) {
+    const conNueva = [...(await filasDeLaOrden(tx, orderId)), provisional]
+    const { montosRederivados: montos } = importesDeLasFilas(renglones, conNueva)
+    enMemoria = montos.get(provisional.id)
+    if (enMemoria === undefined && fijoDirigido) {
+      const conMontos = conNueva.map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f))
+      const reparto = repartosDeLaOrden(renglones, conMontos, { rederivadas: new Set(montos.keys()) }).get(provisional.id)
+      guardar = Math.min(pedido, Object.values(reparto?.renglones ?? {}).reduce((s, c) => s + c, 0) / 100)
+    }
+  }
   const enLote = deferredUses !== undefined // sólo el lote automático difiere sus contadores
-  if (enMemoria !== undefined && aCentavos(enMemoria) <= 0 && !enLote) {
+  // Un % que no rebaja nada nace en $0 en el lote (puede crecer, D5); un fijo nunca crecería: tampoco se pone en el lote.
+  const sinNada = enMemoria !== undefined ? aCentavos(enMemoria) <= 0 && !enLote : recalcula && fijoDirigido && aCentavos(guardar) <= 0
+  if (sinNada) {
     return {
       success: false,
       amount: 0,
@@ -1223,7 +1238,7 @@ async function applyEvaluatedDiscount(
       type: discount.type,
       name: discount.name,
       value: discount.value,
-      amount: pedido, // un % lo re-deriva el recálculo de abajo, en esta misma transacción
+      amount: guardar, // un % lo re-deriva el recálculo de abajo, en esta misma transacción; lo demás, lo que le cupo (D1)
       // D16: nace en 0 —la escribe la sincronización de abajo—; con la vista previa aquí, el tope de cabecera (impuesto +
       // Σ guardadas) se inflaba y el IVA se restaba dos veces.
       taxReduction: 0,
@@ -1238,11 +1253,11 @@ async function applyEvaluatedDiscount(
   const filas = await filasDeLaOrden(tx, orderId)
   const { montosRederivados, descuento } = recalcula
     ? importesDeLasFilas(renglones, filas)
-    : { montosRederivados: new Map<string, number>(), descuento: alreadyDiscounted + pedido }
+    : { montosRederivados: new Map<string, number>(), descuento: alreadyDiscounted + guardar }
   // ponytail: el lote automático recalcula la cuenta una vez por descuento (filas × descuentos escrituras); con decenas de automáticos
   // acumulables en una cuenta, recalcular una sola vez al final del lote.
   const sincronizado = await sincronizarRepartos(tx, orderId, { renglones, filas, montosRederivados })
-  const appliedAmount = montosRederivados.get(orderDiscount.id) ?? pedido
+  const appliedAmount = montosRederivados.get(orderDiscount.id) ?? guardar
   // D16 (spec §4.8; Codex r1 #1, #2, r3 V3): la reducción de la fila nueva la calcula y la escribe SÓLO la sincronización —con
   // el reparto FINAL, sobre el importe ya recortado, en Decimal, con un redondeo y topada al impuesto que la orden trae—, igual
   // que la de las filas anteriores, para CUENTA y DIRIGIDO. Aquí sólo se suma lo que movió: calcularla también aquí la restaba
