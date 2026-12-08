@@ -353,6 +353,7 @@ describe('candados de fila, lote 1 · las migraciones', () => {
       const migra = await conexion()
       const estorbo = await conexion()
       let corriendo: Promise<unknown> | undefined
+      let falloDelSaneo: unknown
       try {
         for (const n of DE_PAGOS) await quita('Payment', n)
         await quita('Customer', 'Customer_puntos_no_negativos')
@@ -423,14 +424,13 @@ describe('candados de fila, lote 1 · las migraciones', () => {
         // Primero se suelta el estorbo y se espera a la migración en vuelo, para que la restauración no compita con ella.
         await estorbo.query('ROLLBACK').catch(() => undefined)
         await corriendo?.catch(() => undefined)
-        // Se intenta restaurar aunque sanear la fila falle, y ese fallo no se traga: se lanza al final.
-        let fallo: unknown
-        await pone('pago', `"reopenedAmount" = NULL`).catch(e => (fallo = e))
+        // Se intenta restaurar aunque sanear la fila falle, y ese fallo no se traga: se lanza al salir.
+        await pone('pago', `"reopenedAmount" = NULL`).catch(e => (falloDelSaneo = e))
         const c = await conexion()
         await c.query(AGREGAR)
         await c.query(VALIDAR)
-        if (fallo) throw fallo
       }
+      if (falloDelSaneo) throw falloDelSaneo
     },
   )
 })
