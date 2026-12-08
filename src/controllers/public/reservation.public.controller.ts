@@ -1878,6 +1878,19 @@ async function clasesQueSeDevolverian(reservation: { id: string; venueId: string
   return { redeems, creditsUsed, devolverian }
 }
 
+/**
+ * Las clases que de verdad se le devolvieron y puede usar, al momento en que se canceló: lo dicen igual la liga de la cancelada y la
+ * confirmación de cancelar (hz:6ecaa6e1:D2, Codex r7 #2: la confirmación contaba también una clase devuelta a un paquete vencido).
+ */
+async function clasesDevueltas(reservation: { id: string; venueId: string }, momento: Date) {
+  const prisma = (await import('../../utils/prismaClient')).default
+  const r = await prisma.creditTransaction.aggregate({
+    where: { venueId: reservation.venueId, reservationId: reservation.id, ...devolucionUsable(momento) },
+    _sum: { quantity: true },
+  })
+  return r._sum.quantity ?? 0
+}
+
 /** La respuesta del GET de la liga para una reserva que existe (la de siempre). */
 async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
   // Compute the cancellation/refund preview so the widget can show
@@ -1898,15 +1911,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
   // Una reserva ya cancelada dice lo que DE VERDAD se le devolvió (sus devoluciones), no lo que la política de hoy daría: el negocio
   // pudo cambiarla después, o la cancelación se decidió un instante antes de lo que quedó guardado (hz:6ecaa6e1:D2, Codex r3 #1).
   // Al momento en que se canceló: un paquete que venció después no le quita lo que sí se le devolvió.
-  const creditsRefundable =
-    reservation.status === 'CANCELLED'
-      ? ((
-          await prisma.creditTransaction.aggregate({
-            where: { venueId: reservation.venueId, reservationId: reservation.id, ...devolucionUsable(momento) },
-            _sum: { quantity: true },
-          })
-        )._sum.quantity ?? 0)
-      : devolverian
+  const creditsRefundable = reservation.status === 'CANCELLED' ? await clasesDevueltas(reservation, momento) : devolverian
   const todoIlimitado = redeems.length > 0 && redeems.every(t => t.creditItemBalance.unlimited)
 
   // Fetch modifiers if any were selected on the reservation
@@ -2534,7 +2539,8 @@ async function cancelarDesdeLaLiga(
     cancelledAt: cancelled.cancelledAt,
     depositStatus: cancelled.depositStatus,
     refundStatus: cancelled.refundStatus ?? null,
-    creditsRefunded: (cancelled as any).creditsRefunded ?? 0,
+    // Lo que puede usar, contado como en la liga de la cancelada (Codex r7 #2), no cada movimiento de la devolución.
+    creditsRefunded: (cancelled as any).creditsRefunded ? await clasesDevueltas(reservation, cancelled.cancelledAt ?? decididaEn) : 0,
     refundPolicy: (cancelled as any).policyApplied ?? null,
   }
 }

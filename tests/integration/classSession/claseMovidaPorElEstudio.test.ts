@@ -354,9 +354,19 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
     await getReservation({ params: { venueSlug: slug, cancelSecret } } as any, res, jest.fn())
     expect(res.json.mock.calls[0][0].cancellation).toMatchObject({ creditsUsed: 1, creditsRefundable: 0 })
 
-    const { next } = await confirmarEnLaLiga(cancelSecret, { expectedCreditsRefunded: 0 })
+    const { res: resCancelar, next } = await confirmarEnLaLiga(cancelSecret, { expectedCreditsRefunded: 0 })
     expect(next).not.toHaveBeenCalled()
     expect((await reserva(reservationId)).status).toBe('CANCELLED')
+    // Codex r7 #2: la confirmación tampoco dice «Te devolvimos 1 crédito»: esa clase no se puede usar.
+    expect(resCancelar.json.mock.calls[0][0]).toMatchObject({ status: 'CANCELLED', creditsRefunded: 0 })
+  })
+
+  // Codex r7 #2: la confirmación cuenta lo devuelto igual que la liga de la cancelada (aquí sí se puede usar).
+  it('🔴 la confirmación de cancelar dice la clase devuelta a un paquete vigente', async () => {
+    const { cancelSecret } = await movida()
+    const { res, next } = await confirmarEnLaLiga(cancelSecret, { expectedCreditsRefunded: 1 })
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json.mock.calls[0][0]).toMatchObject({ status: 'CANCELLED', creditsRefunded: 1 })
   })
 
   // Codex r2 #5: la liga de una reserva ya cancelada sigue diciendo lo que se le devolvió, aunque se abra después del inicio.
