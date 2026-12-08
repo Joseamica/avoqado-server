@@ -2,7 +2,7 @@ import { createHash } from 'crypto'
 import { FEATURE_CATALOG, type FeatureCatalogEntry } from '@/config/featureCatalog'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { elPlanConcede, FREE_TIER_CODES, type BaseTier } from '@/services/access/basePlan.service'
-import { CODIGOS_EDITABLES, REPARTO_V1, type RepartoDePlanes } from '@/services/access/repartoDePlanes'
+import { CODIGOS_EDITABLES, REPARTO_V1, type RepartoDePlanes, type VersionPublicada } from '@/services/access/repartoDePlanes'
 import { listFeatureCatalog } from './featureCatalog.service'
 import { HYBRID_DEPENDENCIES as dependencies } from './hybridDependencies'
 import { hybridOfferDefinition, hybridOfferPreviewBody } from './hybridOffer.schema'
@@ -18,10 +18,31 @@ const catalogByCode = new Map(FEATURE_CATALOG.filter(entry => entry.featureCode)
  * Task 12c: an editable function comes with the plan when `reparto` (an offer version's lists) puts it in `tier`; the rest keep
  * the fixed rule. The default, the v1 snapshot, answers exactly like the fixed rule (`REPARTO_V1` mirrors it, by test).
  */
-export function planIncludes(tier: BaseTier, entry: FeatureCatalogEntry, reparto: RepartoDePlanes = REPARTO_V1): boolean {
+export function planIncludes(
+  plan: BaseTier | { planId: string },
+  entry: FeatureCatalogEntry,
+  funciones: FuncionesDeLaOferta = REPARTO_V1,
+): boolean {
+  // Planes libres (A5): un plan por su id trae EXACTAMENTE la lista de su versión (`porPlan`), que sólo admite funciones
+  // configurables; lo gratis llega a todos por el plan Gratis, no por esta lista.
+  if (typeof plan === 'object')
+    return entry.featureCode ? funcionesDelPlan(plan.planId, funciones).includes(entry.featureCode) : entry.minimumTier === 'FREE'
+  const reparto = repartoDe(funciones)
   if (entry.minimumTier === 'FREE') return true
   if (entry.offering !== 'CONFIGURABLE' || !entry.featureCode) return false
-  return CODIGOS_EDITABLES.includes(entry.featureCode) ? reparto[tier].includes(entry.featureCode) : elPlanConcede(tier, entry.featureCode)
+  return CODIGOS_EDITABLES.includes(entry.featureCode) ? reparto[plan].includes(entry.featureCode) : elPlanConcede(plan, entry.featureCode)
+}
+
+/** Las listas de una oferta: un reparto (Gratis, Pro y Premium, lo de hoy) o las de una versión publicada, cada plan por su id (A4). */
+export type FuncionesDeLaOferta = RepartoDePlanes | Pick<VersionPublicada, 'reparto' | 'porPlan'>
+
+const repartoDe = (f: FuncionesDeLaOferta): RepartoDePlanes => ('porPlan' in f ? f.reparto : f)
+
+/** 🔴 La lista de un plan por su id. Si la versión no lo trae, truena: una lista vacía publicaría un plan sin funciones. */
+function funcionesDelPlan(planId: string, f: FuncionesDeLaOferta): readonly string[] {
+  const lista = 'porPlan' in f && Object.prototype.hasOwnProperty.call(f.porPlan, planId) ? f.porPlan[planId] : undefined
+  if (!lista) throw new BadRequestError(`La versión de la oferta no trae el plan ${planId}.`, 'HYBRID_OFFER_PLAN_UNKNOWN')
+  return lista
 }
 type SelectionIssue = { code: string; message: string; featureCode?: string; requiredFeatureCode?: string }
 
@@ -35,15 +56,17 @@ function assertDistinct(codes: string[]) {
  * what `reparto` gives its tier (Task 12c): the plan lists pass their version's, a new plan promotion the vigente's. Without it, the
  * v1 snapshot (= the fixed rule): only for validating a draft, comparing hashes, or the plan lists before the offer had a version.
  */
-export function compileHybridPublication(input: unknown, reparto: RepartoDePlanes = REPARTO_V1) {
+export function compileHybridPublication(input: unknown, reparto: FuncionesDeLaOferta = REPARTO_V1) {
   const parsed = hybridOfferDefinition.safeParse(input)
   if (!parsed.success) throw new BadRequestError('La definición de la oferta no es válida.', 'HYBRID_OFFER_INVALID')
   const definition = parsed.data
-  const preview = previewHybridOffer({ offer: definition })
+  // Planes libres (A5): un plan por su id compone con las listas de su versión. Lo demás, como hoy: la vista previa sin listas.
+  const plan = definition.kind === 'PLAN' ? (definition.planId ? { planId: definition.planId } : definition.planTier!) : null
+  const preview = previewHybridOffer({ offer: definition }, typeof plan === 'object' && plan ? reparto : undefined)
   const includedFeatureCodes =
-    definition.kind === 'PLAN'
+    plan !== null
       ? [...catalogByCode.values()]
-          .filter(entry => planIncludes(definition.planTier, entry, reparto))
+          .filter(entry => planIncludes(plan, entry, reparto))
           .map(entry => entry.featureCode!)
           .sort()
       : definition.kind === 'FEATURES'
@@ -72,7 +95,8 @@ export function compileHybridPublication(input: unknown, reparto: RepartoDePlane
  * A reviewable draft contract, not a published offer, accepted quote, or authorization to charge/grant access. `reparto` (Task 14):
  * the lists the offer will be published with (the vigente's), for a PLAN offer's composition; without it, the v1 snapshot as before.
  */
-export function previewHybridOffer(input: unknown, reparto?: RepartoDePlanes) {
+export function previewHybridOffer(input: unknown, funciones?: FuncionesDeLaOferta) {
+  const reparto = funciones && repartoDe(funciones)
   const parsed = hybridOfferPreviewBody.safeParse(input)
   if (!parsed.success) {
     throw new BadRequestError(
@@ -169,7 +193,9 @@ export function previewHybridOffer(input: unknown, reparto?: RepartoDePlanes) {
   }
   const catalogIds =
     offer.kind === 'PLAN'
-      ? FEATURE_CATALOG.filter(entry => planIncludes(offer.planTier, entry, reparto)).map(entry => entry.id)
+      ? FEATURE_CATALOG.filter(entry => planIncludes(offer.planId ? { planId: offer.planId } : offer.planTier!, entry, funciones)).map(
+          entry => entry.id,
+        )
       : offeredCodes
   const page = listFeatureCatalog(catalog, catalogIds)
   return {

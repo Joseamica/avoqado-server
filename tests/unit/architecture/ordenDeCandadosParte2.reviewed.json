@@ -9,15 +9,7 @@
     "efectosRevisados: archivo#función#llamada → motivo (UNA función y UNA llamada; una entrada que no coincide con nada es un hallazgo). Una llamada cuyo nombre parece un efecto (emit…, mandar…, setTimeout) pero que sólo toca la base o es un plazo; se revisa en el código antes de listarla. Techo de la prueba: los parámetros-callback que recibe un cuerpo y que ella no puede seguir (`afterCas` y `dentroDeLaTx` de `transitions.service.ts`/`capture.service.ts`) se revisan a mano; sus llamadores pasan funciones que sólo escriben con el `tx` que reciben (paso 7). `denyTx` de `bookingIngestion` queda SIN envolver: no escribe ninguna tabla protegida."
   ],
   "corridaSobreSrc": true,
-  "padresConAccionReferencial": [
-    "Consumer",
-    "CustomerGroup",
-    "LoyaltyPromotion",
-    "Order",
-    "Staff",
-    "StaffVenue",
-    "Venue"
-  ],
+  "padresConAccionReferencial": ["Consumer", "CustomerGroup", "LoyaltyPromotion", "Order", "Staff", "StaffVenue", "Venue"],
   "openersGenericos": {
     "src/services/mobile/http-operation.mobile.service.ts#executeHttpOperation": {
       "cuerpo": 1,
@@ -33,7 +25,7 @@
     },
     "src/services/reservation/checkIn.service.ts#enTxDelKiosco": {
       "cuerpo": 1,
-      "motivo": "hz:d46b99a0: la transacción del kiosco abre withDeadlockRetry (y vuelve a empezar si la reserva se movió de clase) y recibe el cuerpo por parámetro; el código del kiosco bloquea la ficha Customer (bloquearParaElCodigo). Los envíos de WhatsApp y correo salen después, del retorno."
+      "motivo": "hz:d46b99a0: la transacción del kiosco abre withDeadlockRetry y recibe el cuerpo por parámetro; el código del kiosco bloquea la ficha Customer (bloquearParaElCodigo). Los envíos de WhatsApp y correo salen después, del retorno."
     }
   },
   "castsPermitidos": {
@@ -71,6 +63,7 @@
     "src/services/dashboard/commission/commission-calculation.service.ts#createCommissionForPayment": "Sólo abre `$transaction` si NO le dan `options.db` (:267). Todos los llamadores dentro de una transacción de la red (`freezePaymentCommissionInTx`, :1675) pasan `{ db: tx }`, así que la rama que abre no corre. (c) y (7) revisados; la exime ENTERA.",
     "src/services/dashboard/commission/commission-calculation.service.ts#createRefundCommission": "Igual: abre `$transaction` (:519) sólo sin `options.db`; su único llamador (`paymentEffects.service.ts:495`, dentro de la transacción del reembolso) pasa `{ db: tx }`.",
     "src/services/dashboard/commission/commission-calculation.service.ts#createSplitCommissionForPayment": "Igual: abre `$transaction` (:1438) sólo sin `options.db`; su llamador (`freezePaymentCommissionInTx`, :1674) pasa `{ db: tx, sink }`.",
+    "src/services/dashboard/creditPack.public.service.ts#refundCreditsForReservation": "Abre `$transaction` sólo sin su segundo parámetro `db` (`db ? aplicar(db) : prisma.$transaction(aplicar)`). Quien la llama dentro de una transacción de la red (el cambio de clase `rescheduleClassReservation`, hz:ea4f509b:D2; la cancelación de la reserva y la de la clase) le pasa su `tx`; sólo la devolución por «No asistió», fuera de toda transacción, la llama sin él.",
     "src/services/promotions/promotion.service.ts#applyPromotionToOrder": "Abre `$transaction` (:69) sólo cuando NO recibe `tx` (`if (tx) return applyPromotionInTransaction(tx, …)` va antes). Los llamadores que corren dentro de una transacción de la red (`crearVentaDeMostradorEnTx` y `createOrderWithItems` de la TPV, y la ronda de `addItemsToOrder`, también la de la cola sin red desde hz:5bda0b30:D3) le pasan su `tx`."
   },
   "escritores": {
@@ -391,7 +384,7 @@
     "src/services/online-ordering/beneficios.service.ts#aplicarBeneficiosEnTx": {
       "clase": "EN_TX",
       "etiqueta": "aplicarBeneficiosEnTx",
-      "nota": "S10 (P2-4): corre en la transacción de quien crea la cuenta (simularLaCadena; el folio, writeOnlineOrderInTx en S11): no abre otra. Estricto: asesor del cupón (bloquearDescuentoDelCupon) → motor con la pasada única de Discount → cupón → premio → Customer (puntos), con el KEY SHARE de Customer de la cuenta antes (R6). Tolerante (simulación, R9): sin asesor ni pasada de Discount; sólo filas nuevas y de la propia clienta. Nunca WalletPass. S11 (R7): en estricto devuelve la bitácora de cada canje, que el folio escribe con su tx."
+      "nota": "S10 (P2-4): corre en la transacción de quien crea la cuenta (simularLaCadena; el folio, writeOnlineOrderInTx en S11): no abre otra. Estricto: asesor del cupón (bloquearDescuentoDelCupon) → motor con la pasada única de Discount → cupón → premio → Customer (puntos), con el KEY SHARE de Customer de la cuenta antes (R6). Tolerante (simulación, R9): sin asesor ni pasada de Discount; sólo filas nuevas y de la propia clienta. Nunca WalletPass. S11 (R7): en estricto devuelve la bitácora de cada canje, que el folio escribe con su tx. D7 (hz:6d7988af): al final quita la rebaja del motor que el premio dejó en $0 y, en estricto, le devuelve su uso (devolverUsoDelDescuentoEnTx sobre una fila Discount que la pasada única ya tomó: sin candado nuevo)."
     },
     "src/services/online-ordering/folios.service.ts#cerrarFolioEnCeroEnTx": {
       "clase": "EN_TX",
@@ -471,6 +464,10 @@
       "clase": "EN_TX",
       "etiqueta": "abrirCartilla"
     },
+    "src/services/wallet/stampLedger.service.ts#asentarSellosEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "asentarSellosEnTx"
+    },
     "src/services/wallet/stampLedger.service.ts#adjustStamps": {
       "clase": "EN_TX",
       "etiqueta": "adjustStamps"
@@ -479,13 +476,9 @@
       "clase": "EN_TX",
       "etiqueta": "completarCartilla"
     },
-    "src/services/wallet/stampLedger.service.ts#grantStamp": {
+    "src/services/wallet/stampLedger.service.ts#quitarSellosEnTx": {
       "clase": "EN_TX",
-      "etiqueta": "grantStamp"
-    },
-    "src/services/wallet/stampLedger.service.ts#reverseStampForOrder": {
-      "clase": "EN_TX",
-      "etiqueta": "reverseStampForOrder"
+      "etiqueta": "quitarSellosEnTx"
     },
     "src/services/public/sesionDeCliente.service.ts#crearFichaConConsumer": {
       "clase": "EN_TX",
@@ -522,6 +515,10 @@
     "src/services/reservation/kioskCheckInCode.service.ts#bloquearParaElCodigo": {
       "clase": "EN_TX",
       "etiqueta": "bloquearParaElCodigo"
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#fichaSirve": {
+      "clase": "EN_TX",
+      "etiqueta": "fichaSirve"
     }
   },
   "aperturas": {
@@ -556,6 +553,11 @@
       "etiqueta": "generateCustomerCodeHandler",
       "cantidad": 1,
       "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+    },
+    "src/controllers/dashboard/reservation.dashboard.controller.ts#undoReservationCheckIn": {
+      "etiqueta": "undoCheckIn",
+      "cantidad": 1,
+      "nota": "hz:ca384958:D4 (sellos al llegar): deshacer la llegada quita su sello en la misma transacción; candado del cliente, fila de la reserva y núcleo de reversa, sin efectos de afuera."
     },
     "src/controllers/mobile/coupon.mobile.controller.ts#createCoupon": {
       "etiqueta": "createCoupon",
@@ -621,6 +623,11 @@
       "etiqueta": "registerCustomerTools",
       "cantidad": 2,
       "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+    },
+    "src/mcp/tools/reservations.ts#registerReservationTools": {
+      "etiqueta": "undoCheckIn",
+      "cantidad": 1,
+      "nota": "hz:ca384958:D4 (sellos al llegar): la tool undo_check_in, igual que el panel; el aviso de la tarjeta va por la bandeja."
     },
     "src/services/aggregators/core/bookingIngestion.service.ts#ingestBookingRequested": {
       "etiqueta": "ingestBookingRequested",
@@ -845,6 +852,11 @@
       "cantidad": 1,
       "serializable": true
     },
+    "src/services/dashboard/reservation.dashboard.service.ts#rescheduleClassReservation": {
+      "etiqueta": "rescheduleClassReservation",
+      "cantidad": 1,
+      "serializable": true
+    },
     "src/services/dashboard/team.dashboard.service.ts#hardDeleteTeamMember": {
       "etiqueta": "hardDeleteTeamMember",
       "cantidad": 1,
@@ -1039,8 +1051,8 @@
     },
     "src/services/mobile/order.mobile.service.ts#terminarVentaDeMostrador": {
       "etiqueta": "terminarVentaDeMostrador",
-      "cantidad": 1,
-      "nota": "D19 (encargo 5b78aa): la suma del uso de los descuentos de la venta, después del commit; su transacción sólo toma filas Discount ascendentes."
+      "cantidad": 2,
+      "nota": "D19 (encargo 5b78aa): la suma del uso de los descuentos de la venta, después del commit; su transacción sólo toma filas Discount ascendentes. hz:b0c28cec:D17: la segunda, después de todas las sumas, sólo pone el id del descuento en la fila del importe libre (OrderDiscount con SKIP LOCKED; la referencia toma KEY SHARE de Discount), sin efectos fuera de la base."
     },
     "src/services/onboarding/demoCleanup.service.ts#cleanDemoData": {
       "etiqueta": "cleanDemoData",
@@ -1082,6 +1094,26 @@
     "src/services/online-ordering/order.service.ts#createOnlineOrder": {
       "etiqueta": "createOnlineOrder",
       "cantidad": 1
+    },
+    "src/services/online-ordering/alLlegar/cancelar.service.ts#cancelarGuardado": {
+      "etiqueta": "cancelarGuardado",
+      "cantidad": 1,
+      "nota": "Pedir sin caja prendida (Task 5): cancelar un pedido guardado (caja, panel, MCP o la clienta) con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado), así un cancelar que cruza con «Ya llegó» espera la misma fila. El reloj se lee bajo el candado. Sólo el que gana escribe: status + cerradoAt y su ActivityLog con el mismo tx. Ninguna tabla protegida."
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#yaLlego": {
+      "etiqueta": "yaLlego",
+      "cantidad": 1,
+      "nota": "F12 4b: «Ya llegó» convierte el pedido guardado en el folio normal (llave guardado:<id> → admisión → FOR UPDATE del guardado) y canjea por crearCuentaEnTx, con los candados de la creación de la tienda. Lo de afuera (cierre en $0, Wallet) sale de su retorno, después del commit. 4c2: después del canje revisa la ficha (fichaSirve, FOR SHARE de Customer: Discount → Customer, como el escritor de hoy); si no sirve y no quedan beneficios elegidos, la misma apertura se repite una vez sin ficha."
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#cerrarSinConvertir": {
+      "etiqueta": "cerrarSinConvertir",
+      "cantidad": 1,
+      "nota": "Rumbo A (reemplaza a releerBajoCandado): «cóbralo como venta nueva» con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado). Si ya no espera, contesta lo que le pasó sin escribir; si sigue vivo, lo cierra (status CANCELADO, cerradoAt, desenlaceDeCierre) y escribe su ActivityLog con el mismo tx. Nada con el prisma global dentro. Ninguna tabla protegida."
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#cambioDeTotal": {
+      "etiqueta": "cambioDeTotal",
+      "cantidad": 1,
+      "nota": "F12 4c1: la prueba revertida de CAMBIO_DE_TOTAL. Cada vuelta (a lo más 4; con FICHA_INACTIVA, 5) es su propia transacción con los candados de «Ya llegó» (llave guardado:<id> → admisión → FOR UPDATE del guardado), corre crearCuentaEnTx sin R2 ni cierre en $0, revisa la ficha (FOR SHARE de Customer, después del canje) y se deshace siempre lanzando PruebaRevertida o FichaInactiva: nada queda escrito."
     },
     "src/services/online-ordering/transitions.service.ts#casTransition": {
       "etiqueta": "casTransition",
@@ -1178,6 +1210,15 @@
     },
     "src/services/wallet/redeemStampReward.service.ts#redeemStampReward": {
       "etiqueta": "redeemStampReward",
+      "cantidad": 1
+    },
+    "src/services/wallet/redeemStampReward.service.ts#vistaPreviaDelCanje": {
+      "etiqueta": "vistaPreviaDelCanje",
+      "cantidad": 1,
+      "nota": "D1 (dirección A): el MISMO canje en una transacción que siempre se deshace (SimulacroDelCanje); no escribe nada fuera de la base."
+    },
+    "src/services/wallet/selloDeLlegada.service.ts#sellarLlegada": {
+      "etiqueta": "sellarLlegada",
       "cantidad": 1
     },
     "src/services/wallet/stampLedger.service.ts#adjustStamps": {

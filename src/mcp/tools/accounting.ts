@@ -19,6 +19,13 @@ import { getIsrProvisional } from '@/services/fiscal/isr.service'
 import { setSalesRetention } from '@/services/fiscal/salesRetention.service'
 import { setFiscalLoss } from '@/services/fiscal/fiscalLoss.service'
 import {
+  getProfitCoefficient,
+  huellaDelCoeficiente,
+  setProfitCoefficient,
+  validarCoeficiente,
+} from '@/services/fiscal/profitCoefficient.service'
+import AppError from '@/errors/AppError'
+import {
   disposeFixedAsset,
   listAssetTypes,
   listFixedAssets,
@@ -698,6 +705,17 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
                   : ''),
             }
           : {}),
+        // D16: pedidos cancelados cuya anulación espera que se reactive una cuenta de su póliza original (se anula con las mismas).
+        ...(r.espejosPendientesPorCuentaInactiva
+          ? {
+              pedidosCanceladosSinAnular: r.espejosPendientesPorCuentaInactiva.pendientes,
+              cuentasPorReactivar: r.espejosPendientesPorCuentaInactiva.cuentas,
+              avisoCuentaInactiva:
+                `${r.espejosPendientesPorCuentaInactiva.pendientes} pedido(s) cancelado(s) siguen sin anular en el libro: su póliza usa una cuenta ` +
+                `que está inactiva (${r.espejosPendientesPorCuentaInactiva.cuentas.join(', ')}) y la anulación usa las mismas cuentas. ` +
+                'Pide a soporte de Avoqado que la reactive y vuelve a generar: la anulación se escribe sola.',
+            }
+          : {}),
         // Costo de ventas del periodo (inventario consumido → cuenta de costo de ventas), si hubo consumo.
         costoDeVentas: r.cogsCents != null ? pesos(r.cogsCents) : 0,
         nota: 'Idempotente: re-correr no duplica. Devoluciones y voids se postean como contracuenta (402.01). El costo de ventas se agrega una vez por periodo (conviene generar al cierre del mes). Las tarjetas de regalo (su venta y lo pagado con saldo) no generan póliza por ahora: quedan en pendientesDeRevision para que tu contador las registre a mano.',
@@ -1008,7 +1026,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'isr_provisional',
-    'Estimación del PAGO PROVISIONAL de ISR del periodo (persona física, Capa B, PREMIUM). regime="RESICO" (default): ingresos cobrados del mes × tasa fija por tramo (1%–2.5%), sin deducciones. regime="GENERAL": (ingresos − deducciones autorizadas) acumulado del ejercicio × tarifa art-96 acumulada − pagos provisionales previos. Responde "¿cuánto ISR debo este mes?". ⚠️ Es ESTIMACIÓN (el ingreso va sin IVA, con la tasa real de cada venta, e incluye lo exento; en GENERAL resta las pérdidas de ejercicios anteriores topadas a la utilidad y, en ambos regímenes, la retención de ISR en ventas que el contador capturó; no resta PTU; tarifa art-96 = 2024/2025 mientras el SAT no publique 2026). Lo valida el contador. El aviso de tarjetas de regalo (tarjetasDeRegalo.aviso) también puede hablar del saldo a favor de devoluciones, con los importes de tarjetas en 0. Pasa venueId, opcionalmente period (YYYY-MM) y regime.',
+    'Estimación del PAGO PROVISIONAL de ISR del periodo (Capa B, PREMIUM). regime="RESICO" (default): ingresos cobrados del mes × tasa fija por tramo (1%–2.5%), sin deducciones. regime="GENERAL", persona física (RFC de 13): (ingresos − deducciones autorizadas) acumulado del ejercicio × tarifa art-96 acumulada − pagos provisionales previos; la mercancía e insumos se restan por la compra PAGADA del Buzón de CFDIs (LISR 103-II). regime="GENERAL", sociedad (RFC de 12): ingresos acumulados × el coeficiente de utilidad que capturó el contador (set_profit_coefficient) − PTU pagada (octavos de mayo a diciembre) − pérdidas, × 30 % (LISR 14 y 9), menos lo pagado y la retención de ISR acumulada del ejercicio; responde qué coeficiente usó y desde qué mes. Si a la sociedad le falta el coeficiente de enero, responde ok:false con code FALTA_COEFICIENTE_DE_UTILIDAD y el periodo a capturar (no hay número). Responde "¿cuánto ISR debo este mes?". ⚠️ Es ESTIMACIÓN: el ingreso es lo cobrado en Avoqado sin IVA (con la tasa real de cada venta, e incluye lo exento); los pagos previos se estiman (suponen que pagaste lo que este cálculo decía); resta las pérdidas de ejercicios anteriores topadas y la retención de ISR que capturó el contador; la persona física no resta PTU; tarifa art-96 del año del periodo (2026: Anexo 8 de la RMF 2026). Lo valida el contador. El aviso de tarjetas de regalo (tarjetasDeRegalo.aviso) también puede hablar del saldo a favor de devoluciones y, en GENERAL de persona física, del costo de lo vendido que no se resta, con los importes de tarjetas en 0. Pasa venueId, opcionalmente period (YYYY-MM) y regime.',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
@@ -1024,7 +1042,20 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, 'CFDI', 'La estimación de ISR')
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
 
-      const r = await getIsrProvisional(venueId, period || currentPeriod(), regime === 'GENERAL' ? 'GENERAL' : 'RESICO')
+      let r: Awaited<ReturnType<typeof getIsrProvisional>>
+      try {
+        r = await getIsrProvisional(venueId, period || currentPeriod(), regime === 'GENERAL' ? 'GENERAL' : 'RESICO')
+      } catch (e) {
+        // D18b: la sociedad sin coeficiente de enero (o con el RFC en varias organizaciones) no tiene número: dato pendiente, con código.
+        if (e instanceof AppError && (e.code === 'FALTA_COEFICIENTE_DE_UTILIDAD' || e.code === 'RFC_EN_VARIAS_ORGANIZACIONES'))
+          return text({
+            ok: false,
+            code: e.code,
+            error: e.message,
+            ...(e.details ? { periodoSinCoeficiente: (e.details as { periodo?: string }).periodo } : {}),
+          })
+        throw e
+      }
       if (r.needsFiscalSetup) return text({ ok: true, needsFiscalSetup: true })
       return text({
         ok: true,
@@ -1035,16 +1066,33 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         ingresosAcumulados: pesos(r.ingresosAcumCents),
         ...(r.regime === 'RESICO'
           ? { tasaResico: r.tasaResico, excedeTopeResico: r.excedeTopeResico }
-          : {
-              deduccionesAcumuladas: pesos(r.deduccionesAcumCents),
-              costoDeVentasAcumulado: pesos(r.costoVentasAcumCents), // inventario consumido (FIFO), deducible en GENERAL
-              deduccionInversionesAcumulada: pesos(r.deduccionInversionesAcumCents), // depreciación de activos fijos
-              perdidasEjerciciosAnteriores: pesos(r.perdidasFiscalesAplicadaCents), // pérdida fiscal aplicada (topada)
-              utilidadFiscal: pesos(r.utilidadFiscalCents), // ingresos − deducciones − costo de ventas − depreciación − pérdidas
-              pagosProvisionalesPrevios: pesos(r.pagosProvisionalesPreviosCents),
-            }),
+          : r.personaMoral
+            ? {
+                // D18b · sociedad: coeficiente de utilidad (LISR 14), no deducciones. Los tres campos de deducciones se quedan en 0
+                // para quien ya los leía (Codex código r1 #10): la sociedad no resta deducciones en su pago provisional.
+                deduccionesAcumuladas: 0,
+                costoDeVentasAcumulado: 0,
+                deduccionInversionesAcumulada: 0,
+                coeficienteDeUtilidad: r.coeficienteDeUtilidad,
+                coeficienteDesde: r.coeficienteDesde,
+                ptuPagadaEnElEjercicio: pesos(r.ptuPagadaCents),
+                ptuAplicada: pesos(r.ptuAplicadaCents),
+                perdidasEjerciciosAnteriores: pesos(r.perdidasFiscalesAplicadaCents),
+                utilidadFiscal: pesos(r.utilidadFiscalCents), // ingresos × coeficiente − PTU − pérdidas
+                pagosProvisionalesPrevios: pesos(r.pagosProvisionalesPreviosCents), // estimados
+              }
+            : {
+                deduccionesAcumuladas: pesos(r.deduccionesAcumCents),
+                costoDeVentasAcumulado: pesos(r.costoVentasAcumCents), // siempre 0: la física deduce la compra pagada (D18)
+                deduccionInversionesAcumulada: pesos(r.deduccionInversionesAcumCents), // depreciación de activos fijos
+                perdidasEjerciciosAnteriores: pesos(r.perdidasFiscalesAplicadaCents), // pérdida fiscal aplicada (topada)
+                utilidadFiscal: pesos(r.utilidadFiscalCents), // ingresos − deducciones − depreciación − pérdidas
+                pagosProvisionalesPrevios: pesos(r.pagosProvisionalesPreviosCents),
+              }),
         isrCausado: pesos(r.isrCausadoCents),
-        retencionesIsrVentas: pesos(r.retencionesIsrCents), // capturada por el contador (set_sales_retention)
+        retencionesIsrVentas: pesos(r.retencionesIsrCents), // la del mes, como siempre (Codex código r2 #8)
+        // La sociedad acredita la acumulada del ejercicio: isrCausado − esto − previos = isrAPagarEstimado.
+        ...(r.retencionesIsrAcumCents !== undefined ? { retencionesIsrAcumuladasDelEjercicio: pesos(r.retencionesIsrAcumCents) } : {}),
         isrAPagarEstimado: pesos(r.isrAPagarCents),
         sinVentas: r.zeroActivity,
         // Tarjetas de regalo (B4 r1): la base no se recalcula en la fase 1; la diferencia va aparte y sólo cuando la hay.
@@ -1057,14 +1105,17 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
               },
             }
           : {}),
-        nota: 'ESTIMACIÓN — resta la retención de ISR en ventas que hayas capturado del periodo y, en régimen GENERAL, las pérdidas de ejercicios anteriores topadas a la utilidad; no resta PTU. La tarifa art-96 es la 2024/2025 (vigente en 2026 salvo publicación nueva). Confírmalo con tu contador.',
+        nota:
+          r.personaMoral && r.regime === 'GENERAL'
+            ? 'ESTIMACIÓN de sociedad (LISR 14): ingresos cobrados en Avoqado × coeficiente de utilidad − PTU pagada − pérdidas, × 30 %; resta lo pagado en los meses anteriores (estimado: supone que pagaste lo que este cálculo decía) y la retención de ISR acumulada del ejercicio. Confírmalo con tu contador.'
+            : 'ESTIMACIÓN — resta la retención de ISR que hayas capturado del periodo y, en régimen GENERAL, las pérdidas de ejercicios anteriores topadas a la utilidad; la persona física no resta PTU. La tarifa art-96 es la del año del periodo (2026: Anexo 8 de la RMF 2026). Confírmalo con tu contador.',
       })
     },
   )
 
   server.tool(
     'set_sales_retention',
-    'Captura la RETENCIÓN EN VENTAS del periodo (Capa B, PREMIUM, escritura): cuánto ISR e IVA te retuvieron tus clientes personas MORALES en el mes (p.ej. RESICO: 1.25% de ISR). Sin capturarlo, tu IVA en flujo y tu pago provisional de ISR quedan INFLADOS. Un solo renglón por (contribuyente, periodo); re-enviar lo actualiza. Montos en PESOS. Responde "captura que me retuvieron $X de ISR este mes". Pasa venueId, period (YYYY-MM) y los montos.',
+    'Captura la RETENCIÓN EN VENTAS del periodo (Capa B, PREMIUM, escritura): cuánto ISR e IVA te retuvieron tus clientes personas MORALES en el mes (p.ej. RESICO: 1.25% de ISR). Una SOCIEDAD (RFC de 12) en régimen general captura aquí el ISR que le retuvieron en el mes (p. ej. el banco por intereses, LISR art. 54); su pago provisional lo acredita acumulado desde enero. Sin capturarlo, tu IVA en flujo y tu pago provisional de ISR quedan INFLADOS. Un solo renglón por (contribuyente, periodo); re-enviar lo actualiza. Montos en PESOS. Responde "captura que me retuvieron $X de ISR este mes". Pasa venueId, period (YYYY-MM) y los montos.',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
@@ -1115,6 +1166,86 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         saldoPendiente: pesos(r.pendingCents),
         nota: 'Guardado. Se aplicará (topado a tu utilidad) en tu ISR provisional de régimen general.',
       })
+    },
+  )
+
+  server.tool(
+    'set_profit_coefficient',
+    'Captura el COEFICIENTE DE UTILIDAD de una SOCIEDAD (RFC de 12) para su pago provisional de ISR en régimen GENERAL (LISR art. 14; Capa B, PREMIUM, escritura). Se captura «desde» un mes (AAAA-MM) del ejercicio y aplica a ese mes y a los siguientes hasta que se capture otro: el de enero siempre hace falta, y otra vez cuando cambie (p. ej. al presentar la anual). Es el que el SAT precarga de la última declaración anual; 0 si ese mes no hay pago provisional (primer año de operaciones, o enero y febrero del segundo). Hasta 4 decimales. ptuPagada (opcional, en PESOS): la PTU pagada en el ejercicio, que se resta en octavos de mayo a diciembre; sin ella se conserva la que ya aplicaba. Por DEFAULT sólo muestra la VISTA PREVIA (lo que aplica hoy → lo nuevo): enséñala al usuario y, tras su OK, vuelve a llamar con confirm:true y los argumentos de confirmación que devuelve. Una persona física no lo usa.',
+    {
+      venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
+      desde: z
+        .string()
+        .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+        .describe('Mes AAAA-MM desde el que aplica'),
+      coeficiente: z.number().min(0).lt(10_000).describe('Coeficiente de utilidad, hasta 4 decimales (p. ej. 0.1234)'),
+      ptuPagada: z.number().min(0).optional().describe('PTU pagada en el ejercicio, en pesos (opcional)'),
+      expectedSourceFingerprint: z.string().max(128).optional().describe('Huella exacta que devolvió la vista previa'),
+      confirm: z.boolean().optional().describe('true para guardar; sin él sólo es la vista previa'),
+    },
+    async ({ venueId, desde, coeficiente, ptuPagada, expectedSourceFingerprint, confirm }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('accounting:manage', venueId) // escritura
+      const gate = await planGateMessage(venueId, 'CFDI', 'El coeficiente de utilidad')
+      if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
+      const actual = await getProfitCoefficient(venueId, desde)
+      if (actual.needsFiscalSetup) return text({ ok: true, needsFiscalSetup: true })
+      if (!actual.personaMoral)
+        return text({
+          ok: false,
+          code: 'NO_ES_SOCIEDAD',
+          error: 'El coeficiente de utilidad es sólo para una sociedad (RFC de 12 caracteres).',
+        })
+      if (actual.rfcEnVariasOrganizaciones)
+        return text({
+          ok: false,
+          code: 'RFC_EN_VARIAS_ORGANIZACIONES',
+          error:
+            'Este RFC está en más de una organización de Avoqado; escríbenos a soporte para dejarlo en una sola antes de capturar su coeficiente.',
+        })
+      // Pesos con hasta 2 decimales ANTES de pasarlos a centavos: 1.005 no se redondea en silencio a $1.00 (Codex código r2 #10).
+      if (ptuPagada !== undefined && !/^\d+(\.\d{1,2})?$/.test(String(ptuPagada)))
+        return text({ ok: false, code: 'CAPTURA_INVALIDA', error: 'La PTU pagada va en pesos, con hasta 2 decimales.' })
+      const ptuPagadaCents = ptuPagada === undefined ? undefined : Math.round(ptuPagada * 100)
+      // Se valida ANTES de la vista previa: nunca se ofrece confirmar algo que el guardado va a rechazar (Codex código r1 #6).
+      try {
+        validarCoeficiente(coeficiente, ptuPagadaCents)
+      } catch (e) {
+        if (e instanceof AppError) return text({ ok: false, code: 'CAPTURA_INVALIDA', error: e.message })
+        throw e
+      }
+      if (!confirm)
+        return text({
+          ok: false,
+          requiresConfirmation: true,
+          expectedSourceFingerprint: huellaDelCoeficiente(actual),
+          rfc: actual.rfc,
+          desde,
+          actual: { coeficiente: actual.coeficiente, desde: actual.desde, ptuPagadaEnElEjercicio: pesos(actual.ptuPagadaCents) },
+          nuevo: { coeficiente, desde, ptuPagadaEnElEjercicio: pesos(ptuPagadaCents ?? actual.ptuPagadaCents) },
+          message: `El ISR de la sociedad (RFC ${actual.rfc}) usará ${coeficiente} desde ${desde} (antes: ${actual.coeficiente ?? 'sin capturar'}). Confirma con el usuario; luego vuelve a llamar con confirm:true.`,
+        })
+      try {
+        const r = await setProfitCoefficient(
+          venueId,
+          desde,
+          { coeficiente, ptuPagadaCents },
+          scope.staffId,
+          'MCP',
+          expectedSourceFingerprint ?? '',
+        )
+        return text({
+          ok: true,
+          coeficiente: r.coeficiente,
+          desde: r.desde,
+          ptuPagadaEnElEjercicio: pesos(r.ptuPagadaCents),
+          nota: 'Guardado. Tu ISR provisional de régimen general lo usa desde ese mes.',
+        })
+      } catch (e) {
+        if (e instanceof AppError && (e.code === 'EL_COEFICIENTE_CAMBIO' || e.code === 'RFC_EN_VARIAS_ORGANIZACIONES'))
+          return text({ ok: false, code: e.code, error: e.message })
+        throw e
+      }
     },
   )
 

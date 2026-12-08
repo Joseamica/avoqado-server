@@ -868,7 +868,7 @@
       "nombre": "Aplicar {premio}",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:1569",
       "quienLaVe": "Quien ve Cobrar (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:56) cuando el cliente elegido tiene un premio de sellos listo (el botón dice «Aplicar <premio>»); se quita con «Quitar premio» (app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:1048).",
-      "paginas": ["windows/lealtad/aplicar-premio-de-sellos"]
+      "paginas": ["windows/lealtad/aplicar-premio-de-sellos", "windows/lealtad/premio-dice-agrega-producto"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/canjear-membresia",
@@ -1429,6 +1429,26 @@
       "quienLaVe": "Todos los que entran a Más › Ajustes, en «Este aparato», si el SERVIDOR ya lo manda (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:2057); sólo ADMIN para arriba lo cambia (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:296), los demás lo ven en gris. Tapada, cualquiera entra con su PIN (app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt:95). En WINDOWS la caja tapada es una ventana propia que ignora el teclado físico (desktop/pos/src/main/kotlin/com/avoqado/pos/bloqueo/VentanaDelCandado.kt:70). Rama feat/bloqueo-con-pin (1b72812d).",
       "paginas": [
         "windows/personal/bloqueo-de-pantalla"
+      ]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/ver-cierre-del-dia",
+      "tipo": "accion",
+      "nombre": "Cierre del día",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:706",
+      "quienLaVe": "Cajero, gerente, administrador y dueño (canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt), si el menú del aparato muestra Caja (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695).",
+      "paginas": [
+        "windows/reportes/dia-de-negocio"
+      ]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/ver-informes",
+      "tipo": "accion",
+      "nombre": "Informes",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:715",
+      "quienLaVe": "Quien tiene reports:read (canAccessReports, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt), si el menú del aparato muestra Informes (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:711).",
+      "paginas": [
+        "windows/reportes/dia-de-negocio"
       ]
     },
     {
@@ -2915,7 +2935,7 @@
       "nombre": "Pedidos en línea",
       "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:608",
       "quienLaVe": "Más, por `orders:read` y no por plan (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:600); sin plan ni pedidos abiertos sale con «Incluido en el Plan …» (:617); la bandeja pide `orders:read` (src/routes/mobile/onlineOrders.mobile.routes.ts:19).",
-      "paginas": ["windows/pedidos-en-linea/atender-pedidos-en-linea"]
+      "paginas": ["windows/pedidos-en-linea/atender-pedidos-en-linea", "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/reanudar-pedidos-en-linea",

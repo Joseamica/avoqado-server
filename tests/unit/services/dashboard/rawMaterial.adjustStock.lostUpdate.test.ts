@@ -103,4 +103,15 @@ describe('adjustStock — la adición usa incremento atómico, no asignación ab
     expect(Number(movement.data.previousStock)).toBe(1300)
     expect(Number(movement.data.newStock)).toBe(1800)
   })
+
+  // hz:a66e7173:D11 (ajeno de Codex r1): una entrada sin «Razón» salía «Manual addition (Batch: …)» en el Historial en español.
+  it('sin razón escrita, el motivo automático va en español con el lote', async () => {
+    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(mockCafe(1000))
+    ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(mockCafe(1500))
+
+    await adjustStock(VENUE_ID, RM_ID, { quantity: 500, type: RawMaterialMovementType.PURCHASE } as any, 'staff-1')
+
+    const movement = (prisma.rawMaterialMovement.create as jest.Mock).mock.calls[0][0]
+    expect(movement.data.reason).toBe('Entrada manual (lote BATCH-X)')
+  })
 })

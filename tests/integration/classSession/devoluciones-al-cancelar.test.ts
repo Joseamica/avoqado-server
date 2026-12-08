@@ -250,11 +250,16 @@ describe('D10, D13 y D14 · lo que regresa al cancelar un lugar en una clase (in
     expect((await reserva(reservationId)).status).toBe('CANCELLED')
   })
 
-  it('🔴 quitarla otra vez no devuelve dos veces', async () => {
+  // hz:ea4f509b:D2 (Codex r5 #4): la «×» repetida (respuesta perdida) contesta «listo» con lo que quedó, sin devolver otra vez.
+  it('🔴 quitarla otra vez no devuelve dos veces y contesta «listo»', async () => {
     const { sessionId, reservationId, balanceId } = await inscrita(48)
     await removeAttendee(venueId!, sessionId, reservationId, staffId!)
 
-    await expect(removeAttendee(venueId!, sessionId, reservationId, staffId!)).rejects.toThrow('Esta reservación ya no puede ser cancelada')
+    await expect(removeAttendee(venueId!, sessionId, reservationId, staffId!)).resolves.toMatchObject({
+      status: 'CANCELLED',
+      creditsRefunded: 0,
+      yaEstabaCancelada: true,
+    })
 
     expect(await saldo(balanceId)).toBe(5)
     expect(await devoluciones(reservationId)).toBe(1)
@@ -268,7 +273,9 @@ describe('D10, D13 y D14 · lo que regresa al cancelar un lugar en una clase (in
       removeAttendee(venueId!, sessionId, reservationId, staffId!),
     ])
 
-    expect(resultados.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+    // La que pierde contesta «listo» con lo que quedó (hz:ea4f509b:D2, Codex r5 #4): sólo una cancela y devuelve.
+    const hechas = resultados.map(r => (r.status === 'fulfilled' ? r.value.yaEstabaCancelada : 'error'))
+    expect(hechas.sort()).toEqual([false, true])
     expect(await saldo(balanceId)).toBe(5)
     expect(await devoluciones(reservationId)).toBe(1)
   })
@@ -379,6 +386,18 @@ describe('D10, D13 y D14 · lo que regresa al cancelar un lugar en una clase (in
       expect((await reserva(llego.reservationId)).status).toBe('CHECKED_IN')
       const log = await prisma.activityLog.findFirstOrThrow({ where: { action: 'CLASS_SESSION_CANCELLED', entityId: ana.sessionId } })
       expect(log.data).toMatchObject({ creditsRefunded: 2 })
+      // hz:ea4f509b:D2 (Codex r12 #5): el «Historial» de cada asistente dice que se canceló, por quién y por qué, como al cancelar una.
+      for (const id of [ana.reservationId, eva.reservationId]) {
+        const historial = (await prisma.reservation.findUniqueOrThrow({ where: { id }, select: { statusLog: true } })).statusLog as any[]
+        expect(historial).toHaveLength(2)
+        expect(historial[1]).toMatchObject({ status: 'CANCELLED', by: staffId, reason: 'Sesión cancelada por el establecimiento' })
+        // Codex r13 #5: la hora es la de escribirlo (`clock_timestamp()`), en el mismo ISO del resto del historial y nunca antes de su
+        // evento anterior.
+        expect(historial[1].at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+        expect(new Date(historial[1].at).getTime()).toBeGreaterThanOrEqual(new Date(historial[0].at).getTime())
+      }
+      const historialDeQuienLlego = (await prisma.reservation.findUniqueOrThrow({ where: { id: llego.reservationId } })).statusLog as any[]
+      expect(historialDeQuienLlego.some(e => e.status === 'CANCELLED')).toBe(false)
     })
 
     it('🔴 también si la política del negocio dice «nunca»: canceló el negocio, no la clienta', async () => {
@@ -396,7 +415,8 @@ describe('D10, D13 y D14 · lo que regresa al cancelar un lugar en una clase (in
       const { sessionId, reservationId, balanceId } = await inscrita(48)
       await cancelClassSession(venueId!, sessionId, staffId!)
 
-      await expect(cancelClassSession(venueId!, sessionId, staffId!)).rejects.toMatchObject({ statusCode: 409 })
+      // Codex r8 A#8 (hz:ea4f509b:D2): la segunda contesta la clase ya cancelada, sin tocar nada.
+      await expect(cancelClassSession(venueId!, sessionId, staffId!)).resolves.toMatchObject({ status: 'CANCELLED' })
 
       expect(await saldo(balanceId)).toBe(5)
       expect(await devoluciones(reservationId)).toBe(1)
@@ -441,7 +461,7 @@ describe('D10, D13 y D14 · lo que regresa al cancelar un lugar en una clase (in
 
       // Este negocio de prueba no tiene Stripe: se queda sin retener y con la devolución marcada como fallida, a la vista.
       expect(await reserva(reservationId)).toMatchObject({ status: 'CANCELLED', depositStatus: 'PAID', refundStatus: 'FAILED' })
-      expect((await reserva(reservationId)).refundFailedReason).toContain('Stripe Connect')
+      expect((await reserva(reservationId)).refundFailedReason).toContain('cuenta de Stripe')
     })
 
     it.each([

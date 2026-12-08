@@ -17,3 +17,32 @@ describe('createPermissionOverrideSchema.operationKey', () => {
     },
   )
 })
+
+describe('D21 · la llave del PIN del descuento de cuenta atada a ESE carrito y ESE valor', () => {
+  const ID = 'cmn3a6xr8000kn227eg8zeh50'
+  const CARRITO = '6f1c2a8e-1234-4abc-9def-0123456789ab'
+  const con = (operationKey: string) => base({ permission: 'discounts:apply', operationKey })
+
+  it.each([
+    `descuento-venta:${ID}:${CARRITO}:p100000`,
+    `descuento-venta:manual:${CARRITO}:m1500`,
+    `descuento-venta:${ID}:${CARRITO}:p123457`,
+  ])('acepta %s', k => {
+    expect(createPermissionOverrideSchema.parse(con(k)).body.operationKey).toBe(k)
+  })
+  it.each([
+    `descuento-venta:${ID}:${CARRITO}:p12345678`, // más de 100 %
+    `descuento-venta:${ID}:${CARRITO}:x100`,
+    `descuento-venta:${ID}:${CARRITO}`,
+    `descuento-venta:${ID}::p1000`,
+    `descuento-venta:${ID}:corto:p1000`,
+    `descuento-venta:${ID}:con espacio-1234:p1000`,
+    `descuento-venta:otro:${CARRITO}:p1000`,
+    `descuento-venta:renglon:${ID}:${CARRITO}:p1000`,
+  ])('rechaza %s', k => {
+    expect(createPermissionOverrideSchema.safeParse(con(k)).success).toBe(false)
+  })
+  it('la de las cajas de hoy (2.25.72) sigue valiendo', () => {
+    expect(createPermissionOverrideSchema.parse(con(`descuento-cuenta:${ID}`)).body.operationKey).toBe(`descuento-cuenta:${ID}`)
+  })
+})

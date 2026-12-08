@@ -1,0 +1,168 @@
+{
+  "pagina": "android/reportes/dia-de-negocio",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725",
+  "version": "2.25.69",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 57,
+      "cita": "label = \"Más\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 749,
+      "cita": "label = \"Informes\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/core/util/DiaDeNegocio.kt",
+      "linea": 19,
+      "cita": "const val LEYENDA = \"Días de 4:00 a. m. a 4:00 a. m. del día siguiente\""
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/reports/presentation/ReportsScreen.kt",
+      "linea": 440,
+      "cita": "text = com.avoqado.pos.core.util.DiaDeNegocio.LEYENDA,"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/core/util/DiaDeNegocio.kt",
+      "linea": 16,
+      "cita": "const val HORA_DE_CORTE = 4"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/reports/data/model/ReportModels.kt",
+      "linea": 9,
+      "cita": "TODAY(\"Hoy\", \"1D\"),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/reports/presentation/ReportsViewModel.kt",
+      "linea": 298,
+      "cita": "val primerDia = primerDiaDelPeriodo(period, DiaDeNegocio.de(ahora), WeekFields.of(Locale.getDefault()).firstDayOfWeek)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/reports/data/model/ReportModels.kt",
+      "linea": 13,
+      "cita": "THIS_YEAR(\"Este año\", \"1A\"),"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/reports/presentation/ReportsViewModel.kt",
+      "linea": 332,
+      "cita": "return DiaDeNegocio.inicio(fecha(desdeMillis), zona) to DiaDeNegocio.fin(fecha(hastaMillis), zona)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/reports/data/ReportsRepository.kt",
+      "linea": 133,
+      "cita": "private val DIA_DE_NEGOCIO = \"&diaDeNegocio=1\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 740,
+      "cita": "label = \"Cierre del día\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/EndOfDayScreen.kt",
+      "linea": 369,
+      "cita": "return if (esDiaDeNegocio) \"$fecha · de 4:00 a. m. a 4:00 a. m.\" else fecha"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 1180,
+      "cita": "private val CIERRE_POR_DIA_DE_NEGOCIO = \"?diaDeNegocio=1\""
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/mobile/end-of-day.mobile.service.ts",
+      "linea": 82,
+      "cita": "? dondeHoraRealEntre({ venueId, status: 'COMPLETED' as const }, from, to)"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3840
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Texto «Sin conexión» de Informes",
+      "archivo": "app/src/main/java/com/avoqado/pos/reports/presentation/EstadoDelInforme.kt",
+      "linea": 61
+    },
+    {
+      "afirmacion": "Texto «Los informes se calculan en el servidor. Se vuelven a pedir solos al volver la conexión.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reports/presentation/EstadoDelInforme.kt",
+      "linea": 62
+    },
+    {
+      "afirmacion": "Texto «No se pudo cargar el cierre del día»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/EndOfDayScreen.kt",
+      "linea": 157
+    },
+    {
+      "afirmacion": "La venta en efectivo sin red dice «Se sincronizará cuando haya conexión»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 264
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "«Informes» sale en Más con canAccessReports (permiso reports:read)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 246
+    },
+    {
+      "ruta": "«Cierre del día» sale en Más con canManageCashDrawer = cajero, gerente, administrador, dueño (y superadmin)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 381
+    },
+    {
+      "ruta": "La zona del negocio se toma al entrar",
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
+      "linea": 148
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "SAMSUNG del laboratorio del Alien (tableta Android, en horizontal)",
+    "version": "2.25.69-dev, copia de QA com.avoqado.pos.d12 compilada en 19f8accb6, contra un SERVIDOR local de prueba (rama fix/d12-dia-de-negocio-pos) con una base desechable",
+    "apkSha256": "83119428e00a724b32987129b5ca1b48b058e9316a4b1932e15e8abdf99b7c35",
+    "fecha": "2026-12-04",
+    "fotos": [
+      "docs/audit/2026-12-04-dia-de-negocio-pos/full-testing/01-cierre-del-dia-antes-de-la-venta.png",
+      "docs/audit/2026-12-04-dia-de-negocio-pos/full-testing/02-cierre-del-dia-con-la-venta-de-las-2-20.png",
+      "docs/audit/2026-12-04-dia-de-negocio-pos/full-testing/03-informes-semana.png",
+      "docs/audit/2026-12-04-dia-de-negocio-pos/full-testing/04-personalizado-4-al-4.png",
+      "docs/audit/2026-12-04-dia-de-negocio-pos/full-testing/05-cierre-red-lenta-cargando.png",
+      "docs/audit/2026-12-04-dia-de-negocio-pos/full-testing/06-informes-sin-red.png",
+      "docs/audit/2026-12-04-dia-de-negocio-pos/full-testing/07-cierre-sin-red.png",
+      "docs/audit/2026-12-04-dia-de-negocio-pos/full-testing/08-venta-sin-red-33.png",
+      "docs/audit/2026-12-04-dia-de-negocio-pos/full-testing/09-cierre-con-la-venta-sin-red.png",
+      "docs/audit/2026-12-04-dia-de-negocio-pos/full-testing/10-cierre-tijuana.png",
+      "docs/audit/2026-12-04-dia-de-negocio-pos/full-testing/11-personalizado-abre-en-dia-de-negocio.png"
+    ],
+    "filasCreadas": [
+      "Ventas de prueba sólo en la base desechable: una en efectivo a las 2:20 a. m. del negocio y una de $33 en efectivo sin red a las 2:42 a. m.; la base se borró al terminar"
+    ],
+    "nota": "Negocio de prueba Avoqado Full con la zona Asia/Tokyo (para estar en la madrugada del negocio en horario de la Mac) y luego America/Tijuana. Más → Cierre del día: «Viernes 4 de diciembre · de 4:00 a. m. a 4:00 a. m.»; la venta de las 2:20 a. m. del día 5 sumó al 4. Más → Informes: leyenda «Días de 4:00 a. m. a 4:00 a. m. del día siguiente»; 1D, 1S, 1M, 3M y Personalizado pidieron rangos de 4:00 a 4:00 (leído en el log del servidor) y dieron lo mismo que el panel. Red lenta (3 s ± 1 s con Toxiproxy): sin espera nueva. Sin red: Informes «Sin conexión», el cierre «No se pudo cargar el cierre del día»; la venta de $33 sin red sumó al día 4 al volver la red ($999.34, 5 transacciones). Tijuana: el cierre cortó a las 4:00 de Tijuana (12:00 UTC). Las fotos 01 a 10 son de la copia anterior (a4eb6ac7f, sha256 1bdab327…), igual salvo «Personalizado», que ahora abre en el día de negocio (foto 11, con esta copia)."
+  },
+  "codex": {
+    "lote": 2,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -20,8 +20,22 @@ import {
   ReceiveNoItemsDto,
 } from '../../schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
-import { bloquearLotesSinEsperar, crearLoteEnTx, leerSaldoConCandado, pagarDeudaAlEntrar } from './fifoBatch.service'
+import {
+  bloquearLotesSinEsperar,
+  costoAlRecibirCompraEnTx,
+  costoDeCompraPorUnidadDelInsumo,
+  crearLoteEnTx,
+  leerSaldoConCandado,
+  pagarDeudaAlEntrar,
+} from './fifoBatch.service'
+import { recalcularRecetasDeInsumosSinEsperar } from './costRecalculationTrigger.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
+import {
+  TEMPERATURA_NO_ES_CANTIDAD,
+  convierteEntreTemperaturas,
+  motivoDeRenglonDeCompraInvalido,
+  motivoDeUnidadDelRenglon,
+} from '../shared/renglonDeCompra'
 import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
 import logger from '@/config/logger'
@@ -138,7 +152,23 @@ export function calcularTotalesDeOrden(
  * en dos renglones respondía "Some raw materials not found" y mandaba al usuario a
  * buscar un insumo que sí existía. Ahora el mensaje nombra qué id no se encontró.
  */
-async function verificarRenglonesDelVenue(venueId: string, items: Array<{ rawMaterialId?: string; productId?: string }>): Promise<void> {
+async function verificarRenglonesDelVenue(
+  venueId: string,
+  items: Array<{
+    rawMaterialId?: string
+    productId?: string
+    unit?: Unit | string
+    unitPrice?: number | Decimal
+    quantityOrdered?: number | Decimal
+    presentationName?: string
+  }>,
+): Promise<void> {
+  // D41 · T0b: el chatbot crea por aquí sin pasar por el esquema del panel.
+  for (const item of items) {
+    const motivo = motivoDeRenglonDeCompraInvalido(item)
+    if (motivo) throw new AppError(motivo, 400)
+  }
+
   const rawMaterialIds = [...new Set(items.map(i => i.rawMaterialId).filter((v): v is string => !!v))]
   const productIds = [...new Set(items.map(i => i.productId).filter((v): v is string => !!v))]
 
@@ -173,11 +203,17 @@ async function verificarRenglonesDelVenue(venueId: string, items: Array<{ rawMat
   if (rawMaterialIds.length > 0) {
     const encontrados = await prisma.rawMaterial.findMany({
       where: { id: { in: rawMaterialIds }, venueId, deletedAt: null },
-      select: { id: true },
+      select: { id: true, unit: true },
     })
     const faltantes = rawMaterialIds.filter(id => !encontrados.some(e => e.id === id))
     if (faltantes.length > 0) {
       throw new AppError(`No se encontraron estos insumos en la sucursal: ${faltantes.join(', ')}`, 404)
+    }
+    // D41 · T0b: con presentación la unidad del renglón se vuelve la del insumo al guardar, así que no hay nada que comparar.
+    for (const item of items) {
+      if (!item.rawMaterialId || item.presentationName) continue
+      const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.rawMaterialId)?.unit)
+      if (motivo) throw new AppError(motivo, 400)
     }
   }
 
@@ -189,6 +225,11 @@ async function verificarRenglonesDelVenue(venueId: string, items: Array<{ rawMat
     const faltantes = productIds.filter(id => !encontrados.some(e => e.id === id))
     if (faltantes.length > 0) {
       throw new AppError(`No se encontraron estos productos en la sucursal: ${faltantes.join(', ')}`, 404)
+    }
+    for (const item of items) {
+      if (!item.productId) continue
+      const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.productId)?.unit)
+      if (motivo) throw new AppError(motivo, 400)
     }
 
     // Se valida AQUÍ, al ordenar, y no al recibir: descubrir que un producto no
@@ -242,7 +283,10 @@ function purchasedQuantityInBaseUnit(
     }
   }
 
-  // Camino legacy — byte-idéntico al comportamiento anterior.
+  // Camino legacy — byte-idéntico al comportamiento anterior, salvo D41 · T0b: nunca convierte entre °C y °F.
+  if (convierteEntreTemperaturas(orderItem.unit, baseUnit)) {
+    throw new AppError(`No se puede recibir ${rawMaterial.name}: ${TEMPERATURA_NO_ES_CANTIDAD}`, 400)
+  }
   if (orderItem.unit !== baseUnit && !areUnitsCompatible(orderItem.unit, baseUnit)) {
     throw new AppError(
       `Cannot receive ${rawMaterial.name}: PO unit ${orderItem.unit} is incompatible with raw material unit ${baseUnit}`,
@@ -665,7 +709,7 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
     return sum.add(new Decimal(item.unitPrice).mul(item.quantityOrdered))
   }, new Decimal(0))
 
-  const taxRate = data.taxRate || 0.16
+  const taxRate = data.taxRate ?? 0.16 // `??`: el 0 del IVA apagado es una tasa válida (hz:b269897f:D3)
   const commissionRate = data.commissionRate || 0
 
   // Misma fórmula que al editar y que al cambiar impuestos — un solo lugar.
@@ -1214,10 +1258,17 @@ export async function receivePurchaseOrder(
         // No basta con estar en una transacción: con el aislamiento por defecto de
         // PostgreSQL (READ COMMITTED) un leer-modificar-escribir sigue perdiendo
         // actualizaciones.
+        // El costo del insumo se mueve con la compra (hz:a66e7173:D10), con el saldo de ANTES de subirlo y el precio de la orden
+        // por unidad del insumo (no `batch.costPerUnit`, que ya va redondeado a los 8 decimales de la columna).
+        const costoDeCompra = costoDeCompraPorUnidadDelInsumo(orderItem, orderItemRawMaterial.unit)
+        const costo = costoDeCompra
+          ? await costoAlRecibirCompraEnTx(tx, venueId, orderItemRawMaterial.id, receivedInRmUnit, costoDeCompra)
+          : {}
         const updatedRm = await tx.rawMaterial.update({
           where: { id: orderItemRawMaterial.id },
           data: {
             currentStock: { increment: receivedInRmUnit },
+            ...costo,
           },
         })
 
@@ -1240,15 +1291,22 @@ export async function receivePurchaseOrder(
             unit: orderItemRawMaterial.unit,
             previousStock: previousStockAtomic,
             newStock: newStockAtomic,
-            // batch.costPerUnit is already per-RM-unit (crearLoteEnTx normalized it).
-            costImpact: batch.costPerUnit.mul(receivedInRmUnit),
-            reason: `Purchase order ${order.orderNumber} received (Batch: ${batch.batchNumber})`,
+            // El precio de la orden por unidad del insumo SIN redondear, como la corrección del renglón (`applyItemReceiveStatusInTx`):
+            // con el del lote (ya a 8 decimales) 3,600,000 mg a $100 la bolsa de 360 g entraban por $1,000.008 y se corregían por
+            // $1,000 (Codex D1 r1 #3). Sin precio convertible, el del lote (ya por unidad del insumo).
+            costImpact: (costoDeCompra ?? batch.costPerUnit).mul(receivedInRmUnit),
+            reason: `Orden de compra ${order.orderNumber} recibida (lote ${batch.batchNumber})`,
             reference: order.id,
             createdBy: staffId,
           },
         })
 
-        batches.push({ batch, rawMaterialId: orderItemRawMaterial.id, quantity: purchased.batch.quantity.toNumber() })
+        batches.push({
+          batch,
+          rawMaterialId: orderItemRawMaterial.id,
+          quantity: purchased.batch.quantity.toNumber(),
+          costoNuevo: Boolean(costo.costPerUnit),
+        })
       }
 
       // Update purchase order metadata
@@ -1267,6 +1325,12 @@ export async function receivePurchaseOrder(
       return batches
     },
     { etiqueta: 'receivePurchaseOrder' },
+  )
+
+  // Las recetas de los insumos cuyo costo se movió, después del commit (hz:a66e7173:D10).
+  recalcularRecetasDeInsumosSinEsperar(
+    venueId,
+    createdBatches.filter(b => b.costoNuevo).map(b => b.rawMaterialId),
   )
 
   // Audit AFTER commit (fire-and-forget): crearLoteEnTx has no internal
@@ -1522,19 +1586,21 @@ export async function updatePurchaseOrderItemStatus(
 ): Promise<void> {
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1); la bitácora, sólo la del
   // intento que se confirmó.
-  const asientos = await withDeadlockRetry(
+  const { asientos, insumos } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
-      await applyItemReceiveStatusInTx(tx, venueId, purchaseOrderId, itemId, data, staffId, asientos)
+      const insumos = new Set<string>()
+      await applyItemReceiveStatusInTx(tx, venueId, purchaseOrderId, itemId, data, staffId, asientos, insumos)
       // El estado de la orden se recalcula DENTRO, con la orden todavía bloqueada (Codex r3 #3): calculado después del commit,
       // una «No recibido» que entraba en medio dejaba la orden «Recibida» con cero mercancía. El actor viaja para que la orden
       // quede sellada con quién recibió, no sólo con el estado nuevo.
       await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
-      return asientos
+      return { asientos, insumos }
     },
     { etiqueta: 'updatePurchaseOrderItemStatus' },
   )
   asientos.forEach(asiento => void logAction(asiento))
+  recalcularRecetasDeInsumosSinEsperar(venueId, [...insumos])
 }
 
 /**
@@ -1766,6 +1832,8 @@ export async function applyItemReceiveStatusInTx(
   data: UpdatePurchaseOrderItemStatusDto,
   staffId: string | undefined,
   alConfirmar: LogActionParams[],
+  // Los insumos cuyo costo movió esta recepción: quien llama recalcula sus recetas DESPUÉS del commit (hz:a66e7173:D10).
+  insumosConCostoNuevo?: Set<string>,
 ): Promise<void> {
   // Load item scoped to PO + venue, with raw material and batches
   const loadItem = () =>
@@ -1821,6 +1889,11 @@ export async function applyItemReceiveStatusInTx(
   // A partir de aquí el renglón es de INSUMO. `rawMaterial` local para que
   // TypeScript no exija comprobar el nulo en cada uno de los ~30 usos de abajo.
   const rawMaterial = item.rawMaterial
+  // D41 · T0b (Codex t0b-r6 #1): una orden ligada a un insumo de OTRA sucursal (el móvil lo permitía hasta d96a403a2) no suma
+  // existencias allá ni deja lote o movimiento de este lado.
+  if (rawMaterial.venueId !== venueId) {
+    throw new AppError('No se puede recibir este renglón: su insumo es de otra sucursal. Quítalo de la orden.', 409)
+  }
 
   // ── Compute effective received quantity in PO unit ───────────────────────
   // Only RECEIVED contributes positive stock; DAMAGED / NOT_PROCESSED /
@@ -1840,6 +1913,11 @@ export async function applyItemReceiveStatusInTx(
   }
 
   // ── Unit compatibility (PO unit ↔ RawMaterial unit) ──────────────────────
+  // D41 · T0b: nunca se convierte entre °C y °F (desplazamiento: 10 °C = 50 °F, y «Dañado» bajaría a 0 °C = 32 °F). En la
+  // misma unidad no hay conversión y el renglón viejo se recibe o se cierra como siempre (Codex t0b-r1 #5, r2 #1).
+  if (convierteEntreTemperaturas(item.unit, rawMaterial.unit)) {
+    throw new AppError(`No se puede recibir ${rawMaterial.name}: ${TEMPERATURA_NO_ES_CANTIDAD}`, 400)
+  }
   if (item.unit !== rawMaterial.unit && !areUnitsCompatible(item.unit, rawMaterial.unit)) {
     throw new AppError(
       `La unidad ${item.unit} de la orden es incompatible con la unidad ${rawMaterial.unit} del insumo "${rawMaterial.name}".`,
@@ -1862,18 +1940,26 @@ export async function applyItemReceiveStatusInTx(
     return item.unit === rawMaterial.unit ? qInPoUnit : new Decimal(convertUnit(qInPoUnit.toNumber(), item.unit, rawMaterial.unit))
   }
 
-  const newQtyInRmUnit = toRmUnit(newQtyReceivedInPoUnit)
+  // Con los decimales que guarda la base (3): 1 oz son 28.3495 g, el lote guardó 28.350 y volver a guardar la misma onza no
+  // debe verse como una baja (Codex bloque 0 r1 #5).
+  const newQtyInRmUnit = toRmUnit(newQtyReceivedInPoUnit).toDecimalPlaces(3)
 
   // ── Aggregate existing batches for this item ─────────────────────────────
-  // ACTIVE batches still have remaining stock; QUARANTINED and EXPIRED
-  // batches are out of circulation and should NOT count toward the
-  // "currently received" total — otherwise reversing them would deduct
-  // currentStock that isn't there anymore.
+  // «Ya recibido» = la cantidad inicial de TODOS los lotes del renglón (familia 2a, bloque 0; hz:nube0000:nab22d0c). Antes sólo
+  // contaban los ACTIVE/DEPLETED: con el lote de 5 retenido o caducado, volver a guardar «Recibido 5» creaba OTRO lote de 5 y, al
+  // liberar el primero, el insumo quedaba con 10 por 5 que llegaron. Los lotes que una corrección dejó en 0 suman 0.
+  // Sólo lo que queda en los lotes ACTIVE se puede sacar: lo caducado ya salió como merma, igual que lo consumido, y lo retenido
+  // está fuera hasta que se libere. Por eso una baja sólo pasa si lo vivo la cubre (abajo).
+  // Los lotes se suman en su número guardado, como el resto del inventario (liberar, la presentación): convertir sólo aquí
+  // dejaba la recepción en otra escala que lo demás cuando el insumo cambió de unidad (Codex bloque 0 r1 #1 y #4).
   const huellaDe = (lotes: typeof item.batches) => {
     const vivos = lotes.filter(b => b.status === BatchStatus.ACTIVE || b.status === BatchStatus.DEPLETED)
-    const inicial = vivos.reduce((acc, b) => acc.add(b.initialQuantity), new Decimal(0))
+    const recibido = lotes.reduce((acc, b) => acc.add(b.initialQuantity), new Decimal(0))
     const restante = vivos.reduce((acc, b) => acc.add(b.remainingQuantity), new Decimal(0))
-    return { liveBatches: vivos, liveInitialTotal: inicial, liveRemainingTotal: restante }
+    const retenido = lotes
+      .filter(b => b.status === BatchStatus.QUARANTINED)
+      .reduce((acc, b) => acc.add(b.remainingQuantity), new Decimal(0))
+    return { liveBatches: vivos, receivedTotal: recibido, liveRemainingTotal: restante, retainedRemainingTotal: retenido }
   }
   let huella = huellaDe(item.batches)
   let saldoDelInsumo = rawMaterial.currentStock
@@ -1885,7 +1971,7 @@ export async function applyItemReceiveStatusInTx(
   // Al AMPLIAR (delta positivo) no se toca ningún lote viejo: sólo se crea uno nuevo, y la orden ya está bloqueada (Codex r3 #2:
   // tomarlos retenía los lotes de una compra larga mientras una venta con `NOWAIT` agotaba sus intentos). Sin movimiento (delta
   // 0) tampoco: «Recibir todo» o «No recibido» pasan por renglones sin cambio.
-  if (newQtyInRmUnit.minus(huella.liveInitialTotal).isNegative()) {
+  if (newQtyInRmUnit.minus(huella.receivedTotal).isNegative()) {
     await tx.$queryRaw(
       Prisma.sql`SELECT id FROM "StockBatch" WHERE "purchaseOrderItemId" = ${item.id} AND "venueId" = ${venueId} ORDER BY "receivedDate" ASC, id ASC FOR UPDATE`,
     )
@@ -1893,7 +1979,7 @@ export async function applyItemReceiveStatusInTx(
     if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
     huella = huellaDe(fresco.batches)
     saldoDelInsumo = fresco.rawMaterial.currentStock
-  } else if (newQtyInRmUnit.greaterThan(huella.liveInitialTotal)) {
+  } else if (newQtyInRmUnit.greaterThan(huella.receivedTotal)) {
     // Al AMPLIAR, el insumo se bloquea PRIMERO (orden de una entrada, D14) y los lotes del renglón se releen después (Codex r4
     // #1): quien libera o retiene un lote del renglón tiene el insumo, así que la relectura ya ve su cambio. Con la lectura de
     // antes del candado, una liberación confirmada en medio no contaba y la recepción metía otra vez lo que el lote ya traía.
@@ -1902,23 +1988,30 @@ export async function applyItemReceiveStatusInTx(
     if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
     huella = huellaDe(fresco.batches)
     // Si ya no amplía (lo liberado alcanza o rebasa lo nuevo), los lotes que habría que tocar no están bloqueados: se pide guardar otra vez.
-    if (newQtyInRmUnit.lessThan(huella.liveInitialTotal)) {
+    if (newQtyInRmUnit.lessThan(huella.receivedTotal)) {
       throw new AppError('Un lote de este artículo cambió mientras guardabas (se liberó o se retuvo). Vuelve a guardar la recepción.', 409)
     }
   }
-  const { liveBatches, liveInitialTotal, liveRemainingTotal } = huella
-  const consumedTotal = liveInitialTotal.minus(liveRemainingTotal)
+  const { liveBatches, receivedTotal, liveRemainingTotal, retainedRemainingTotal } = huella
+  // Lo que ya salió para siempre: consumido o caducado. Lo retenido no cuenta aquí: liberarlo lo devuelve a lo vivo.
+  const consumedTotal = receivedTotal.minus(liveRemainingTotal).minus(retainedRemainingTotal)
 
   // Cannot end up with less effective stock than what's already been consumed
   // by recipes/sales — that history is locked in.
   if (newQtyInRmUnit.lessThan(consumedTotal)) {
     throw new AppError(
-      `No se puede ajustar a ${newQtyReceivedInPoUnit.toString()} ${item.unit}: ya se consumieron ${consumedTotal.toString()} ${rawMaterial.unit} de este lote en ventas u otros movimientos. Haz un ajuste manual de inventario si es necesario.`,
+      `No se puede ajustar a ${newQtyReceivedInPoUnit.toString()} ${item.unit}: ya se consumieron o caducaron ${consumedTotal.toString()} ${rawMaterial.unit} de este artículo en ventas u otros movimientos. Haz un ajuste manual de inventario si es necesario.`,
       400,
     )
   }
 
-  const deltaInRmUnit = newQtyInRmUnit.minus(liveInitialTotal)
+  // Lo vivo no alcanza para la baja y el resto está retenido: lo retenido no se vacía desde aquí (al liberarlo regresaría lo que se
+  // dijo que no llegó). Liberarlo sí deja hacer la baja, porque ya no es lo consumido de arriba (Codex bloque 0 r1 #8).
+  if (newQtyInRmUnit.lessThan(receivedTotal.minus(liveRemainingTotal))) {
+    throw new AppError(`"${rawMaterial.name}" tiene un lote retenido: libéralo antes de bajar lo recibido a esa cantidad.`, 409)
+  }
+
+  const deltaInRmUnit = newQtyInRmUnit.minus(receivedTotal)
 
   // ── 1. Update the PurchaseOrderItem metadata always ──────────────────────
   await tx.purchaseOrderItem.update({
@@ -1963,6 +2056,8 @@ export async function applyItemReceiveStatusInTx(
   // Las dos ramas lo vuelven a leer con el insumo bloqueado (D14); en la que saca, DESPUÉS de los lotes de arriba (D1): lotes → insumo.
   let previousStock = saldoDelInsumo
   let newStock = previousStock.add(deltaInRmUnit)
+  // Sólo al AMPLIAR (compra que entra): el costo y el promedio del insumo (hz:a66e7173:D10). Bajar lo recibido no los toca.
+  let costoDelInsumo: Awaited<ReturnType<typeof costoAlRecibirCompraEnTx>> = {}
   const receivedDate = data.receivedDate ? new Date(data.receivedDate) : new Date()
 
   if (deltaInRmUnit.greaterThan(0)) {
@@ -1976,7 +2071,7 @@ export async function applyItemReceiveStatusInTx(
     // Forward: create new batch for the increment
     const deltaInPoUnit = presentationFactor
       ? deltaInRmUnit.div(presentationFactor)
-      : newQtyReceivedInPoUnit.minus(toPoUnitInverse(liveInitialTotal, item.unit, rawMaterial.unit))
+      : newQtyReceivedInPoUnit.minus(toPoUnitInverse(receivedTotal, item.unit, rawMaterial.unit))
 
     // Cost normalization: PO unitPrice is per PO unit. If RM unit differs,
     // costPerUnit on the batch must be expressed per RM unit so FIFO costing
@@ -1988,6 +2083,12 @@ export async function applyItemReceiveStatusInTx(
     // así que la comparación de unidades sola no basta para detectarlo.
     const costPerUnitInRmUnit =
       presentationFactor || item.unit !== rawMaterial.unit ? item.unitPrice.mul(deltaInPoUnit).div(deltaInRmUnit) : item.unitPrice
+
+    // El costo del INSUMO sale del precio de la orden convertido, no del de este lote (que pasa por el delta redondeado): así los
+    // dos caminos de recepción dan el mismo número (hz:a66e7173:D10).
+    const costoDeCompra = costoDeCompraPorUnidadDelInsumo(item, rawMaterial.unit)
+    if (costoDeCompra) costoDelInsumo = await costoAlRecibirCompraEnTx(tx, venueId, rawMaterial.id, deltaInRmUnit, costoDeCompra)
+    if (costoDelInsumo.costPerUnit) insumosConCostoNuevo?.add(rawMaterial.id)
 
     const batchNumber = await generateBatchNumberInTx(tx, venueId, rawMaterial.id)
 
@@ -2119,10 +2220,21 @@ export async function applyItemReceiveStatusInTx(
         unit: rawMaterial.unit,
         previousStock,
         newStock,
-        // Approximate cost impact using PO unitPrice converted to RM unit
-        costImpact: item.unitPrice.mul(
-          item.unit === rawMaterial.unit ? deltaInRmUnit : new Decimal(convertUnit(deltaInRmUnit.toNumber(), rawMaterial.unit, item.unit)),
-        ),
+        // El precio de la orden por unidad del insumo, como la entrada: con presentación el precio es POR CAJA y sin dividir entre el
+        // factor el Historial mostraba $360 el kilo (Codex r3 #8). Sin factor positivo, la aproximación de antes.
+        costImpact: (() => {
+          // Lo pagado por lo que baja EN LA ORDEN, como la entrada (lo pagado), si lo recibido en la orden cuadra con los lotes:
+          // 1 oz de $600 son 28.3495 g y el lote guardó 28.350; precio por gramo × 28.350 restaba $600.0106 (Codex D1 código r2 #2).
+          if (toRmUnit(item.quantityReceived).toDecimalPlaces(3).equals(receivedTotal))
+            return item.unitPrice.mul(newQtyReceivedInPoUnit.minus(item.quantityReceived))
+          const porUnidad = costoDeCompraPorUnidadDelInsumo(item, rawMaterial.unit)
+          if (porUnidad) return porUnidad.mul(deltaInRmUnit)
+          return item.unitPrice.mul(
+            item.unit === rawMaterial.unit
+              ? deltaInRmUnit
+              : new Decimal(convertUnit(deltaInRmUnit.toNumber(), rawMaterial.unit, item.unit)),
+          )
+        })(),
         reason: `${reasonByStatus[newReceiveStatus] ?? 'Ajuste de recepción'} — Orden ${item.purchaseOrder.orderNumber} (${rawMaterial.name})`,
         reference: item.purchaseOrder.id,
         createdBy: staffId,
@@ -2145,7 +2257,7 @@ export async function applyItemReceiveStatusInTx(
   // mercancía al mismo tiempo. Ver docs/DEMO-PITS-2026-08-BITACORA.md §2.
   await tx.rawMaterial.update({
     where: { id: rawMaterial.id },
-    data: { currentStock: { increment: deltaInRmUnit } },
+    data: { currentStock: { increment: deltaInRmUnit }, ...costoDelInsumo },
   })
   auditar()
 }
@@ -2192,9 +2304,10 @@ export async function receiveAllItems(
 
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en cada
   // intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
-  const asientos = await withDeadlockRetry(
+  const { asientos, insumos } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
+      const insumos = new Set<string>()
       // Conditional status claim — guards against two concurrent "receive all"
       // calls both passing the pre-check above and double-creating batches. Only
       // the transaction that flips the status proceeds; the loser sees count 0.
@@ -2227,13 +2340,15 @@ export async function receiveAllItems(
           } as UpdatePurchaseOrderItemStatusDto,
           staffId,
           asientos,
+          insumos,
         )
       }
-      return asientos
+      return { asientos, insumos }
     },
     { etiqueta: 'receiveAllItems' },
   )
   asientos.forEach(asiento => void logAction(asiento))
+  recalcularRecetasDeInsumosSinEsperar(venueId, [...insumos])
 
   // Return updated purchase order
   return await prisma.purchaseOrder.findUniqueOrThrow({
@@ -2597,7 +2712,8 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   let yPosition = tableTop + 25
 
   purchaseOrder.items.forEach(item => {
-    const itemTotal = item.quantityOrdered.toNumber() * item.unitPrice.toNumber()
+    // El importe guardado del renglón, no otra multiplicación en punto flotante: 4 × $12.50625 salía $50.02 y el renglón es $50.03 (Codex D1 código r13 #4).
+    const itemTotal = item.total.toNumber()
 
     // Check if we need a new page
     if (yPosition > 700) {

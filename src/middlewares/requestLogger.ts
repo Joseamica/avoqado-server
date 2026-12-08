@@ -22,6 +22,7 @@ const PARAMS_SENSIBLES = new Set([
   'hmac', // la firma del callback OAuth de Shopify: no es la llave, pero no tiene por qué quedar en el log
   'hub.verify_token', // 🔴 el secreto del handshake de WhatsApp: Meta lo manda en el query (GET /api/v1/webhooks/whatsapp)
   't', // 🔴 el token de la pestaña de una liga por prenda (`GET /public/payment-links/:code?t=`): recupera su apartado
+  'liga', // 🔴 la liga de un plan oculto (planes libres, `?liga=`): con ella se cotiza ese plan mientras siga vigente
 ])
 
 /**

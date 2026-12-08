@@ -47,6 +47,8 @@ export const settingsPatchBody = z
     requiresAcceptance: z.boolean(),
     // D661 (r2 #7): la tarjeta de «Nadie», su propio interruptor; se guarda en los dos modos (el servicio pide la caja al prenderlo).
     cardOnlineNadie: z.boolean(),
+    // Pedir sin caja prendida: su propio interruptor, apagado de fábrica; se guarda en los dos modos.
+    prepareOnArrival: z.boolean(),
     manualPause: z.boolean(),
     // ISO 8601 en UTC (`…Z`) o con desfase (`…-06:00`): el MCP (tarea 14) comparte este esquema y puede mandar hora local.
     pausedUntil: z.string().datetime({ offset: true, message: 'Fecha inválida' }).nullable(),
@@ -93,17 +95,32 @@ export const inboxSchema = z.object({
       path: ['cursor'],
     }),
 })
-/** Tienda híbrida (T12): `section` elige qué lista sigue; el cursor es el `nextCursors` de ESA sección, así que no viaja solo. */
+/** Pedir sin caja prendida (§3.6): la búsqueda de la sección de guardados (folio o nombre); vacía = no buscar. La usa también el MCP. */
+export const busquedaAlLlegar = z
+  .string({ invalid_type_error: 'La búsqueda debe ser texto' })
+  .trim()
+  .max(60, 'La búsqueda admite hasta 60 caracteres')
+  .optional()
+  .transform(v => v || undefined)
+/**
+ * Tienda híbrida (T12): `section` elige qué lista sigue; el cursor es el `nextCursors` de ESA sección, así que no viaja solo.
+ * Pedir sin caja prendida (§3.6): `alLlegar` y `q` (folio o nombre) son de la sección de pedidos guardados; un `q` vacío es no buscar.
+ */
 export const toPaySchema = z.object({
   params: venueParams,
   query: z
     .object({
-      section: z.enum(['toPay', 'toDeliver'], { errorMap: () => ({ message: 'Sección inválida' }) }).optional(),
+      section: z.enum(['toPay', 'toDeliver', 'alLlegar'], { errorMap: () => ({ message: 'Sección inválida' }) }).optional(),
       cursor: activeCursor.optional(),
+      q: busquedaAlLlegar,
     })
     .refine(q => q.cursor === undefined || q.section !== undefined, {
       message: 'El cursor necesita la sección (section) a la que sigue',
       path: ['cursor'],
+    })
+    .refine(q => q.q === undefined || q.section === undefined || q.section === 'alLlegar', {
+      message: 'La búsqueda (q) sólo aplica a la sección alLlegar',
+      path: ['q'],
     }),
 })
 export const orderActionSchema = z.object({ params: orderParams })
@@ -123,6 +140,29 @@ export const rejectSchema = z.object({
   }),
 })
 export const pauseSchema = z.object({ params: venueParams, body: z.object({ minutes: floorPauseMinutes }) })
+/**
+ * F12 4b: «Ya llegó». Sin cuerpo la primera vez; después de un `CAMBIO_DE_TOTAL`, el total que la caja confirmó (en PESOS; $0 vale) y
+ * los beneficios que confirmó quitar.
+ */
+export const yaLlegoSchema = z.object({
+  params: venueParams.extend({ guardadoId: safeId('Pedido guardado inválido') }),
+  body: z.object({
+    totalAceptado: z
+      .preprocess(
+        v => (typeof v === 'number' ? String(v) : v),
+        z
+          .string({ invalid_type_error: 'El total debe ser un número en pesos' })
+          .regex(/^\d{1,7}(\.\d{1,2})?$/, 'El total debe estar en pesos, con hasta dos decimales'),
+      )
+      .optional(),
+    quitarBeneficios: z
+      .array(z.enum(['CUPON', 'PREMIO', 'PUNTOS'], { errorMap: () => ({ message: 'Beneficio inválido: usa CUPON, PREMIO o PUNTOS' }) }))
+      .max(3, 'Máximo 3 beneficios por quitar')
+      .optional(),
+  }),
+})
+/** Pedir sin caja prendida: cancelar un pedido guardado desde la caja o el panel. Sin cuerpo. */
+export const cancelarGuardadoSchema = z.object({ params: venueParams.extend({ guardadoId: safeId('Pedido guardado inválido') }) })
 /** Fase 2 (T10): devolver a la tarjeta. El monto va en PESOS (como todo el panel), con hasta dos decimales. */
 /** La llave idempotente de «Devolver a la tarjeta»: en el encabezado `Idempotency-Key` (como la TPV) o, por compatibilidad, en el cuerpo. */
 export const cardRefundKey = z

@@ -37,6 +37,37 @@ describe('elegirPiezas', () => {
     expect(r.totalCents).toBe(4500)
   })
 
+  it('🔴 D1 · Codex r2 #3 (dirección A): entre las que califican gana la pieza que de verdad BAJA la cuenta (el latte ya va cubierto por un 100 % de artículo)', () => {
+    const r = elegirPiezas(
+      [cafes],
+      [
+        // El 100 % del latte se re-deriva: no resta capacidad (el premio va antes), pero hoy el latte no cobra nada.
+        renglon({ id: 'r1', productId: 'p-latte', categoryIdActual: 'c-cafes', unitPriceCents: 6000, capacidadCents: 6000, cobraCents: 0 }),
+        renglon({
+          id: 'r2',
+          productId: 'p-americano',
+          categoryIdActual: 'c-cafes',
+          unitPriceCents: 4500,
+          capacidadCents: 4500,
+          cobraCents: 4500,
+        }),
+      ],
+    )
+    // En 7975fe310 regalaba el latte y la simulación rechazaba el premio (la cuenta no bajaba); develop regalaba el americano.
+    expect(r.piezas).toEqual([{ parte: 0, renglonId: 'r2', centavos: 4500 }])
+  })
+
+  it('control — sin `cobraCents` (la caja) el orden es el de siempre: la pieza más cara', () => {
+    const r = elegirPiezas(
+      [cafes],
+      [
+        renglon({ id: 'r1', productId: 'p-latte', categoryIdActual: 'c-cafes', unitPriceCents: 6000 }),
+        renglon({ id: 'r2', productId: 'p-americano', categoryIdActual: 'c-cafes', unitPriceCents: 4500 }),
+      ],
+    )
+    expect(r.piezas).toEqual([{ parte: 0, renglonId: 'r1', centavos: 6000 }])
+  })
+
   it('una categoría regala la pieza más cara de esa categoría', () => {
     const r = elegirPiezas(
       [cafes],

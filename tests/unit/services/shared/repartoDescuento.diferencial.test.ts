@@ -4,7 +4,8 @@
  * - `recorteDeFila`: fuera de una cuenta LLENA (Σ filas < Σ renglones, antes del recorte) el recorte nuevo da EXACTAMENTE lo mismo que
  *   el de develop, en miles de cuentas generadas. Dentro de una llena sólo cambia un caso: un % de ámbito topado que conserva un
  *   renglón con valor se recorta en vez de retirarse.
- * - `importesDeLasFilas`: sin exceso (Σ filas re-derivadas ≤ Σ renglones) da lo mismo que develop, centavo a centavo.
+ * - `importesDeLasFilas`: sin exceso (Σ filas re-derivadas ≤ Σ renglones) da lo mismo que develop, centavo a centavo, salvo un %
+ *   dirigido que no cabe en SU ámbito (D1, Codex r3 #1): ése guarda sólo lo que de verdad se le reparte.
  *
  * Las dos funciones de develop están copiadas TAL CUAL como oráculo (sólo cambian sus nombres); las piezas que usan no cambiaron.
  */
@@ -19,6 +20,7 @@ import {
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
   recorteDeFila,
+  repartosDeLaOrden,
   seRecalculaComoPorcentajeDeCuenta,
   seRecalculaDentroDeSuAmbito,
   type FilaParaRecorte,
@@ -329,10 +331,11 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
     expect(exactas).toBeGreaterThan(1_000) // Codex r8: también cuentas EXACTAMENTE llenas, no sólo excedidas
   })
 
-  it(`importesDeLasFilas: en ${CASOS.toLocaleString('es-MX')} cuentas generadas SIN exceso, los importes y la cabecera = develop salvo el medio centavo de D2`, () => {
+  it(`importesDeLasFilas: en ${CASOS.toLocaleString('es-MX')} cuentas generadas SIN exceso, los importes y la cabecera = develop salvo el medio centavo de D2 y el tope del ámbito de D1`, () => {
     const azar = mulberry32(12112026)
     let sinExceso = 0
     let medioCentavo = 0
+    let topadas = 0
     for (let i = 0; i < CASOS; i++) {
       const { renglones, filas } = cuentaAlAzar(azar)
       const exacto = importesDeDevelopEnCentavos(renglones, filas)
@@ -341,11 +344,32 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
       if (suma > techo) continue
       sinExceso++
       const nuevo = importesDeLasFilas(renglones, filas)
-      expect({ caso: i, descuento: nuevo.descuento, montos: [...nuevo.montosRederivados] }).toEqual({
-        caso: i,
-        descuento: exacto.descuento,
-        montos: [...exacto.montosRederivados],
-      })
+      // D1 (Codex r3 #1): la ÚNICA otra diferencia permitida es un % dirigido que no cabe en SU ámbito (aunque la cuenta no se
+      // pase): se topa a lo que de verdad se le reparte. Develop guardaba de más y su reparto quedaba incompleto (el CFDI lo rechaza).
+      const rederivadas = new Set(exacto.montosRederivados.keys())
+      const colocado = (montos: Map<string, number>) => {
+        const finales = repartosDeLaOrden(
+          renglones,
+          filas.map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f)),
+          { rederivadas },
+        )
+        return (id: string) => Object.values(finales.get(id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
+      }
+      const colocadoConDevelop = colocado(exacto.montosRederivados)
+      const colocadoConNuevo = colocado(nuevo.montosRederivados)
+      let quitado = 0
+      for (const [id, monto] of exacto.montosRederivados) {
+        const ahora = nuevo.montosRederivados.get(id)!
+        if (aCentavos(ahora) === aCentavos(monto)) continue
+        topadas++
+        const fila = filas.find(f => f.id === id)!
+        expect({ caso: i, fila: id, deAmbito: seRecalculaDentroDeSuAmbito(fila) }).toEqual({ caso: i, fila: id, deAmbito: true })
+        expect(aCentavos(ahora)).toBeLessThan(aCentavos(monto))
+        expect(colocadoConDevelop(id)).toBeLessThan(aCentavos(monto)) // con develop de verdad no cabía
+        expect(colocadoConNuevo(id)).toBe(aCentavos(ahora)) // y ahora guarda exactamente lo que se reparte
+        quitado += aCentavos(monto) - aCentavos(ahora)
+      }
+      expect({ caso: i, descuento: aCentavos(nuevo.descuento) }).toEqual({ caso: i, descuento: aCentavos(exacto.descuento) - quitado })
       // D2: contra develop, lo único distinto es un centavo MÁS de rebaja (el medio centavo que los pesos flotantes tiraban abajo).
       const viejo = importesDeDevelop(renglones, filas)
       for (const [id, monto] of exacto.montosRederivados) {
@@ -357,5 +381,6 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
     }
     expect(sinExceso).toBeGreaterThan(1_000)
     expect(medioCentavo).toBeGreaterThan(0)
+    expect(topadas).toBeGreaterThan(0) // el generador de verdad ejercita el tope del ámbito
   })
 })

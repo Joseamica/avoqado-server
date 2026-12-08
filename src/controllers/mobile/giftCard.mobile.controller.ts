@@ -18,7 +18,13 @@ import {
   payGiftCardOnNewOrder,
   returnGiftBalanceAndCancelOrder,
 } from '@/services/mobile/order.mobile.service'
-import { autoridadDeLaVenta, leerVentaDeMostrador } from '@/controllers/mobile/order.mobile.controller'
+import {
+  autoridadDeLaVenta,
+  credencialDelDescuentoDeCuenta,
+  leerVentaDeMostrador,
+  puedePedirDescuentoDeCuenta,
+} from '@/controllers/mobile/order.mobile.controller'
+import { conPermisoDelDescuentoDeCuenta } from '@/middlewares/cortesiaPidePermiso.middleware'
 import { auditarReenvio, auditarTarjetas, registrarSalidaDelSecreto } from '@/services/giftCards/giftCardSurface.service'
 import {
   TEXTO_SIN_SECRETO,
@@ -154,16 +160,21 @@ export async function payNewOrder(req: Request, res: Response) {
   }
   // La autoridad de cortesía y la terminal son de la SESIÓN, como en `POST /orders` (unión con develop, S9 y S6).
   const deLaSesion = await autoridadDeLaVenta(req, lectura.input)
-  const data = await payGiftCardOnNewOrder(venueId, {
-    ...lectura.input,
-    ...deLaSesion,
-    idempotencyKey,
-    proof,
-    amount,
-    tip: tip ?? new Prisma.Decimal(0),
-    deviceId: aparatoDe(req),
-    procesadoPor: staffId,
-  })
+  // D6 · B: el descuento de cuenta lo juzga el escritor de la venta; sin permiso, el 403 con teclado de gerente y se repite entera.
+  const data = await conPermisoDelDescuentoDeCuenta(req, res, puedePedirDescuentoDeCuenta(lectura.input), cuenta =>
+    payGiftCardOnNewOrder(venueId, {
+      ...lectura.input,
+      ...deLaSesion,
+      ...credencialDelDescuentoDeCuenta(req, cuenta),
+      idempotencyKey,
+      proof,
+      amount,
+      tip: tip ?? new Prisma.Decimal(0),
+      deviceId: aparatoDe(req),
+      procesadoPor: staffId,
+    }),
+  )
+  if (data === undefined) return
   if (data.replay !== true)
     auditarTarjetas({
       venueId,

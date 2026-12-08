@@ -1,4 +1,5 @@
 import { OnlineOrderChargeStatus, OnlineOrderRejectReason, Prisma, ReservationStatus } from '@prisma/client'
+import { enLaCitaAceptado } from '../reservation/saldoEnLaCita'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { ServiceUnavailableError } from '@/errors/AppError'
@@ -244,11 +245,13 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
       })
 
       // Capture the row id BEFORE updating so we can fire the confirmation email after the tx commits. The write itself lives in
-      // `registrarCobroDelDeposito` (bajo el candado de la fila, de ESTA sesión y sólo desde PENDING; no-op si ya avanzó).
+      // `registrarCobroDelDeposito` (bajo el candado de la fila, de ESTA sesión; no-op si ya avanzó).
+      // Codex r8 A#3: también desde VENCIDO, igual que la app (D20): un pago real que llega tarde se registra con su dueño. Si la
+      // reserva sigue viva (venció sólo el plazo) se confirma; si una persona la canceló, queda pedida su devolución.
       const target = await tx.reservation.findFirst({
         where: {
           checkoutSessionId: session.id,
-          depositStatus: 'PENDING',
+          depositStatus: { in: ['PENDING', 'EXPIRED'] },
         },
         select: { id: true, venueId: true },
       })
@@ -259,7 +262,7 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
             checkoutSessionId: session.id,
             paymentIntentId,
             paidAt: new Date(),
-            desde: ['PENDING'],
+            desde: ['PENDING', 'EXPIRED'],
           })
         : 'SIN_CAMBIO'
 
@@ -344,10 +347,12 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
   // the row lock, and email failures NEVER roll back a paid booking.
   if (justConfirmedReservationId) {
     try {
-      const reservation = await prisma.reservation.findUnique({
+      const leida = await prisma.reservation.findUnique({
         where: { id: justConfirmedReservationId },
         select: {
           id: true,
+          status: true,
+          depositStatus: true,
           confirmationCode: true,
           cancelSecret: true,
           guestName: true,
@@ -357,9 +362,18 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
           productId: true,
           productIds: true,
           depositAmount: true,
+          cobroAceptado: true,
           venue: { select: { name: true, slug: true, timezone: true } },
         },
       })
+      // hz:cf6cbc51:D1 r5 #3: el aviso sale fuera de la transacción. Si en medio la cancelaron (y se devolvió el anticipo), no se le
+      // dice «Reservación confirmada» ni lo que pagaría en la cita. r6 #6: si RECEPCIÓN ya registró su llegada, la cita sigue pagada
+      // y el aviso sale. r7 #4 + r8 #3: confirmada, con llegada o ya completada (el correo es también el recibo de lo pagado); se
+      // calla si murió (cancelada, no-show) o volvió a «Pendiente» porque deshicieron la llegada.
+      const sigueVigente = leida != null && (leida.status === 'CONFIRMED' || leida.status === 'CHECKED_IN' || leida.status === 'COMPLETED')
+      const reservation = sigueVigente && leida.depositStatus === 'PAID' ? leida : null
+      if (leida && !reservation)
+        logger.info(`[STRIPE CONNECT] confirmation skipped for reservation ${leida.id}: now ${leida.status}/${leida.depositStatus}`)
       if (reservation?.guestEmail) {
         const productIds =
           reservation.productIds && reservation.productIds.length > 0
@@ -372,6 +386,7 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
             ? await prisma.product.findMany({
                 where: { id: { in: productIds } },
                 select: { id: true, name: true },
+                take: productIds.length,
               })
             : []
         const nameById = new Map(products.map(p => [p.id, p.name]))
@@ -407,7 +422,8 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
           services,
           // Deposit path: payment cleared this very webhook tick.
           depositPaidMxn: reservation.depositAmount ? Number(reservation.depositAmount) : null,
-          owedAtVenueMxn: null,
+          // hz:cf6cbc51:D1: lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar (antes `null`).
+          owedAtVenueMxn: enLaCitaAceptado(reservation.cobroAceptado, reservation.status),
         })
       }
       // WhatsApp confirmation (parallel to email, fire-and-forget). Routes to

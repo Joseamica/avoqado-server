@@ -211,6 +211,7 @@ const NUNCA_EN_DIRECTORIO = [
   'register_expense',
   'send_cfdi_email',
   'set_fiscal_loss',
+  'set_profit_coefficient',
   'settle_service_pay_difference',
   'adjust_service_pay_class',
   'set_sales_retention',
@@ -279,6 +280,7 @@ it('ninguna tanda del directorio incluye herramientas prohibidas, y todas están
   const escrituras = DIRECTORY_TIERS.find((t: { name: string }) => t.name === 'escrituras')
   const conEfectosExternos = [
     'reschedule_reservation',
+    'change_reservation_class',
     'cancel_reservation',
     'set_reservation_status',
     'create_reservation',

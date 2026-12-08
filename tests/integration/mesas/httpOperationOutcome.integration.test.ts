@@ -32,6 +32,7 @@ if (
 
 const { Prisma, PrismaClient } = require('@prisma/client') as typeof import('@prisma/client')
 const prisma = (require('@/utils/prismaClient') as typeof import('@/utils/prismaClient')).default
+const { listaExacta } = require('../../__helpers__/listaExacta') as typeof import('../../__helpers__/listaExacta')
 const { executeHttpOperation, resolveHttpOperation, serializeEnvelope, fingerprint, isReceiptKeyCollision } =
   require('@/services/mobile/http-operation.mobile.service') as typeof import('@/services/mobile/http-operation.mobile.service')
 const { removeServiceChargeInTransaction } =
@@ -64,7 +65,9 @@ beforeAll(async () => {
   }
   // Las pruebas de cortesía (Task3 comp*) actúan como el MESERO. Desde el 25-oct la cortesía pide `orders:comp`, que el mesero no trae
   // de fábrica: aquí el dueño se la da a su rol desde el panel (`tpv-orders:comp`), el mismo camino que usa un negocio real.
-  await prisma.venueRolePermission.create({ data: { venueId, role: 'WAITER', permissions: ['tpv-orders:comp'], modifiedBy: managerId } })
+  await prisma.venueRolePermission.create({
+    data: { venueId, role: 'WAITER', ...listaExacta('WAITER', ['tpv-orders:comp']), modifiedBy: managerId },
+  })
 })
 
 afterEach(() => jest.restoreAllMocks())
@@ -378,8 +381,8 @@ test('VenueRolePermission deniedPermissions removes default delegation', async (
   try {
     await prisma.venueRolePermission.upsert({
       where,
-      create: { venueId, role: 'MANAGER', permissions: [], deniedPermissions: ['tables:manage-all'], modifiedBy: managerId },
-      update: { permissions: [], deniedPermissions: ['tables:manage-all'], modifiedBy: managerId },
+      create: { venueId, role: 'MANAGER', ...listaExacta('MANAGER', [], ['tables:manage-all']), modifiedBy: managerId },
+      update: { ...listaExacta('MANAGER', [], ['tables:manage-all']), modifiedBy: managerId },
     })
     await expect(resolveHttpOperation({ ...input, actorId: managerId })).rejects.toMatchObject({ statusCode: 403 })
     expect(await stored(input)).toBeNull()
@@ -387,7 +390,13 @@ test('VenueRolePermission deniedPermissions removes default delegation', async (
     if (prior) {
       await prisma.venueRolePermission.update({
         where,
-        data: { permissions: prior.permissions, deniedPermissions: prior.deniedPermissions, modifiedBy: prior.modifiedBy },
+        data: {
+          permissions: prior.permissions,
+          deniedPermissions: prior.deniedPermissions,
+          exactPermissions: prior.exactPermissions,
+          exactSince: prior.exactSince,
+          modifiedBy: prior.modifiedBy,
+        },
       })
     } else {
       await prisma.venueRolePermission.delete({ where })
@@ -823,6 +832,190 @@ test('receiptWriteFailureRollsBack after DELETE and totals; DB error remains RET
       await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${fn}"()`)
     }
   }
+})
+
+// hz:6d7988af:D4 · Codex r7 #1 y r8 #1: el rechazo se guardaba en una SEGUNDA transacción y entre las dos la llave quedaba libre.
+describe('a business rejection is stored in the same transaction that holds the key', () => {
+  const { BadRequestError } = require('@/errors/AppError') as typeof import('@/errors/AppError')
+
+  test('🔴 a same-key attempt waiting on the key replays the REJECTED receipt and never applies', async () => {
+    const input = await fixture()
+    const before = await orderSnapshot(input.manifest.refs.orderId)
+    let rejectNow!: () => void
+    const mayReject = new Promise<void>(resolve => (rejectNow = resolve))
+    let firstPid: number | undefined
+    const first = executeHttpOperation(input, async tx => {
+      firstPid = (await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`)[0].pid
+      await mayReject
+      throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
+    })
+    void first.catch(() => undefined)
+    const holder = await eventually(async () => firstPid)
+    // Mismo toque (misma llave, aparato y cuenta): su dominio SÍ aplicaría, porque el cargo existe.
+    const second = remove(input)
+    void second.catch(() => undefined)
+    await eventually(async () => {
+      const rows = await prisma.$queryRaw<Array<{ pid: number }>>`
+        SELECT pid FROM pg_stat_activity WHERE ${holder}::int = ANY(pg_blocking_pids(pid))`
+      return rows[0]?.pid
+    })
+    rejectNow()
+    const [rejected, replayed] = await Promise.all([first, second])
+
+    expect(terminal(rejected)).toMatchObject({
+      outcome: 'REJECTED',
+      rejection: { status: 400, message: 'Ese cobro ya está aplicado a la cuenta' },
+    })
+    expect(terminal(replayed)).toEqual(terminal(rejected))
+    expect(await stored(input)).toMatchObject({ status: 'REJECTED', staffId: authorId })
+    expect(await prisma.orderServiceCharge.count({ where: { id: input.manifest.refs.orderServiceChargeId } })).toBe(1)
+    expect(await orderSnapshot(input.manifest.refs.orderId)).toEqual(before)
+  })
+
+  test('what the domain wrote before its rejection is undone and the REJECTED receipt survives', async () => {
+    const input = await fixture()
+    const before = await orderSnapshot(input.manifest.refs.orderId)
+    let changedInside = false
+    const reply = await executeHttpOperation(input, async tx => {
+      await removeDomain(tx, input)
+      changedInside = (await tx.orderServiceCharge.count({ where: { id: input.manifest.refs.orderServiceChargeId } })) === 0
+      throw new BadRequestError('No se puede modificar una orden ya pagada')
+    })
+
+    expect(changedInside).toBe(true)
+    expect(terminal(reply)).toMatchObject({ outcome: 'REJECTED', rejection: { status: 400 } })
+    expect(await stored(input)).toMatchObject({ status: 'REJECTED', errorCode: 'OPERATION_REJECTED', staffId: authorId })
+    expect(await prisma.orderServiceCharge.count({ where: { id: input.manifest.refs.orderServiceChargeId } })).toBe(1)
+    expect(await orderSnapshot(input.manifest.refs.orderId)).toEqual(before)
+    expect(terminal(await remove(input))).toEqual(terminal(reply))
+  })
+
+  test('if the rejection cannot be stored nothing is decided: RETRY, no receipt and the domain intact', async () => {
+    const input = await fixture()
+    const suffix = randomUUID().replace(/-/g, '')
+    const fn = `d4_rej_fail_${suffix}`
+    const trigger = `d4_rej_fail_trigger_${suffix}`
+    const before = await orderSnapshot(input.manifest.refs.orderId)
+    try {
+      await prisma.$executeRawUnsafe(`CREATE FUNCTION "${fn}"() RETURNS trigger LANGUAGE plpgsql AS $b$
+        BEGIN IF NEW."idempotencyKey"='http:v1:${input.operation.id}' AND NEW.type='HTTP_OP_V1' AND NEW.status='REJECTED'
+        THEN RAISE EXCEPTION 'D4 rejection fault' USING ERRCODE='23514'; END IF; RETURN NEW; END $b$`)
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER "${trigger}" BEFORE INSERT OR UPDATE ON "PosSyncIntent"
+        FOR EACH ROW EXECUTE FUNCTION "${fn}"()`)
+      const reply = await executeHttpOperation(input, async tx => {
+        await removeDomain(tx, input)
+        throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
+      })
+      expect(reply).toEqual({ kind: 'RETRY', code: 'OPERATION_OUTCOME_PENDING' })
+      expect(await stored(input)).toBeNull()
+      expect(await prisma.orderServiceCharge.count({ where: { id: input.manifest.refs.orderServiceChargeId } })).toBe(1)
+      expect(await orderSnapshot(input.manifest.refs.orderId)).toEqual(before)
+    } finally {
+      try {
+        await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${trigger}" ON "PosSyncIntent"`)
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${fn}"()`)
+      }
+    }
+  })
+
+  // Codex r9: la transacción única cae DESPUÉS de decidir por algo que no es negocio ni traba (p. ej. un disparador). Antes, el rechazo
+  // tenía una transacción nueva para guardarse; se conserva eso como respaldo, así ningún caso queda peor que antes.
+  test('if the single transaction falls after the decision, the same rejection is stored in a fresh one', async () => {
+    const input = await fixture()
+    const suffix = randomUUID().replace(/-/g, '')
+    const fn = `d4_rej_upd_${suffix}`
+    const trigger = `d4_rej_upd_trigger_${suffix}`
+    const before = await orderSnapshot(input.manifest.refs.orderId)
+    try {
+      await prisma.$executeRawUnsafe(`CREATE FUNCTION "${fn}"() RETURNS trigger LANGUAGE plpgsql AS $b$
+        BEGIN IF NEW."idempotencyKey"='http:v1:${input.operation.id}' AND NEW.type='HTTP_OP_V1' AND NEW.status='REJECTED'
+        THEN RAISE EXCEPTION 'D4 single transaction fault' USING ERRCODE='23514'; END IF; RETURN NEW; END $b$`)
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER "${trigger}" BEFORE UPDATE ON "PosSyncIntent"
+        FOR EACH ROW EXECUTE FUNCTION "${fn}"()`)
+      const reply = await executeHttpOperation(input, async tx => {
+        await removeDomain(tx, input)
+        throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
+      })
+      expect(terminal(reply)).toMatchObject({
+        outcome: 'REJECTED',
+        rejection: { status: 400, message: 'Ese cobro ya está aplicado a la cuenta' },
+      })
+      expect(await stored(input)).toMatchObject({ status: 'REJECTED', staffId: authorId })
+      expect(await prisma.orderServiceCharge.count({ where: { id: input.manifest.refs.orderServiceChargeId } })).toBe(1)
+      expect(await orderSnapshot(input.manifest.refs.orderId)).toEqual(before)
+      expect(terminal(await remove(input))).toEqual(terminal(reply))
+    } finally {
+      try {
+        await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${trigger}" ON "PosSyncIntent"`)
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${fn}"()`)
+      }
+    }
+  })
+})
+
+// hz:6d7988af:D4 · Codex r9–r12: dos relojes. La espera de la cuenta se corta a los 15 s (lock_timeout); la transacción del recibo tiene
+// una red de 45 s. Con un solo reloj de 15 s, una espera de ~13.5 s más un guardado lento vencía al confirmar: RETRY con la llave libre.
+describe('the wait for the Order does not eat the time to store the outcome', () => {
+  const { BadRequestError } = require('@/errors/AppError') as typeof import('@/errors/AppError')
+  const esperar = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+  async function conCuentaApartadaYGuardadoLento(
+    input: RemoveInput,
+    status: 'REJECTED' | 'ACKED',
+    mutate: (tx: PrismaTypes.TransactionClient) => Promise<DomainResult<'removeServiceCharge'>>,
+  ) {
+    const suffix = randomUUID().replace(/-/g, '')
+    const fn = `d4_relojes_${suffix}`
+    const trigger = `d4_relojes_trigger_${suffix}`
+    // El guardado del desenlace tarda 3 s; un guardado en OTRA transacción (create) se rechaza, para que sólo pase el de la misma.
+    await prisma.$executeRawUnsafe(`CREATE FUNCTION "${fn}"() RETURNS trigger LANGUAGE plpgsql AS $b$
+      BEGIN IF NEW."idempotencyKey"='http:v1:${input.operation.id}' AND NEW.status='${status}' THEN
+        IF TG_OP='UPDATE' THEN PERFORM pg_sleep(3); ELSE RAISE EXCEPTION 'D4 otra transaccion' USING ERRCODE='23514'; END IF;
+      END IF; RETURN NEW; END $b$`)
+    await prisma.$executeRawUnsafe(
+      `CREATE TRIGGER "${trigger}" BEFORE INSERT OR UPDATE ON "PosSyncIntent" FOR EACH ROW EXECUTE FUNCTION "${fn}"()`,
+    )
+    const hold = await task8HoldOrders([input.manifest.refs.orderId])
+    let pending: Promise<OperationReply> | undefined
+    try {
+      pending = executeHttpOperation(input, mutate)
+      void pending.catch(() => undefined)
+      await task8WaiterGraph(hold.pid, 1)
+      await esperar(13_500)
+      hold.release()
+      return await pending
+    } finally {
+      await hold.cleanup(pending ? [pending] : [])
+      try {
+        await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${trigger}" ON "PosSyncIntent"`)
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${fn}"()`)
+      }
+    }
+  }
+
+  test('🔴 a rejection decided after waiting ~13.5 s for the Order is stored in the same transaction', async () => {
+    const input = await fixture()
+    const before = await orderSnapshot(input.manifest.refs.orderId)
+    const reply = await conCuentaApartadaYGuardadoLento(input, 'REJECTED', async tx => {
+      await removeDomain(tx, input)
+      throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
+    })
+    expect(terminal(reply)).toMatchObject({ outcome: 'REJECTED', rejection: { status: 400 } })
+    expect(await stored(input)).toMatchObject({ status: 'REJECTED', staffId: authorId })
+    expect(await prisma.orderServiceCharge.count({ where: { id: input.manifest.refs.orderServiceChargeId } })).toBe(1)
+    expect(await orderSnapshot(input.manifest.refs.orderId)).toEqual(before)
+  })
+
+  test('an APPLIED that waited ~13.5 s for the Order and stores slowly still commits (Codex r12 #2)', async () => {
+    const input = await fixture()
+    const reply = await conCuentaApartadaYGuardadoLento(input, 'ACKED', tx => removeDomain(tx, input))
+    expect(terminal(reply)).toMatchObject({ outcome: 'APPLIED' })
+    expect(await stored(input)).toMatchObject({ status: 'ACKED', staffId: authorId })
+    expect(await prisma.orderServiceCharge.count({ where: { id: input.manifest.refs.orderServiceChargeId } })).toBe(0)
+  })
 })
 
 test('unrelated real P2002 rolls back domain and does not become replay or rejection', async () => {
@@ -1361,8 +1554,8 @@ test('HTTP resolve current VenueRolePermission denial blocks otherwise delegated
   try {
     await prisma.venueRolePermission.upsert({
       where,
-      create: { venueId, role: 'MANAGER', permissions: [], deniedPermissions: ['tables:manage-all'], modifiedBy: managerId },
-      update: { permissions: [], deniedPermissions: ['tables:manage-all'], modifiedBy: managerId },
+      create: { venueId, role: 'MANAGER', ...listaExacta('MANAGER', [], ['tables:manage-all']), modifiedBy: managerId },
+      update: { ...listaExacta('MANAGER', [], ['tables:manage-all']), modifiedBy: managerId },
     })
     const response = await request(httpApp).post(resolvePath(input)).set('x-test-actor', managerId).send(resolveBody(input))
     expect(response.status).toBe(403)
@@ -1372,7 +1565,13 @@ test('HTTP resolve current VenueRolePermission denial blocks otherwise delegated
     if (prior) {
       await prisma.venueRolePermission.update({
         where,
-        data: { permissions: prior.permissions, deniedPermissions: prior.deniedPermissions, modifiedBy: prior.modifiedBy },
+        data: {
+          permissions: prior.permissions,
+          deniedPermissions: prior.deniedPermissions,
+          exactPermissions: prior.exactPermissions,
+          exactSince: prior.exactSince,
+          modifiedBy: prior.modifiedBy,
+        },
       })
     } else {
       await prisma.venueRolePermission.delete({ where })
@@ -2578,7 +2777,14 @@ describe('Task3 receipt coverage', () => {
     await redeemStampReward(venueId, order.id, reward.id, { staffId: authorId })
     const discount = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId: order.id } })
     expect(Number(discount.amount)).toBe(60)
-    expect(discount.reparto).toEqual({ v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: false, renglones: { [item.id]: 6000 } })
+    expect(discount.reparto).toEqual({
+      v: 1,
+      alcance: 'DIRIGIDO',
+      conPromociones: null,
+      espejo: false,
+      regalo: true,
+      renglones: { [item.id]: 6000 },
+    })
     expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: reward.id } })).toMatchObject({
       status: 'REDEEMED',
       orderDiscountId: discount.id,
@@ -3324,7 +3530,7 @@ describe('Task4 receipt coverage', () => {
         },
         affectedRefs: [
           { kind: 'Order', id: m.refs.orderId },
-          { kind: 'OrderDiscount', id: r.row.id },
+          { kind: 'OrderDiscount', id: r.row.id as string },
         ],
       }
     }
@@ -5281,7 +5487,7 @@ test('Task8 two integrated moves to one target serialize the real Table claim an
   }
 })
 
-async function task8Reservation(tableId: string) {
+async function task8Reservation(tableId: string, status: 'CONFIRMED' | 'CHECKED_IN') {
   const category = await prisma.menuCategory.create({ data: { venueId, name: 'Task8 reservation', slug: randomUUID() } })
   const product = await prisma.product.create({
     data: { venueId, categoryId: category.id, sku: randomUUID(), name: 'Task8 service', price: 100, type: 'SERVICE' },
@@ -5296,7 +5502,7 @@ async function task8Reservation(tableId: string) {
       endsAt: new Date(Date.now() + 3600000),
       blockedEndsAt: new Date(Date.now() + 3600000),
       duration: 60,
-      status: 'CONFIRMED',
+      status,
       guestName: 'Task8',
     },
   })
@@ -5317,7 +5523,11 @@ test.each(['assign', 'free-cart', 'simple-tpv', 'mobile', 'reservation', 'check-
       paid = await plainOrder()
     await task8Bind(paid.id, table.id, 'PAID')
     if (creator === 'reopen') await prisma.order.update({ where: { id: paid.id }, data: { status: 'COMPLETED', paymentStatus: 'PENDING' } })
-    const reservation = creator === 'reservation' || creator === 'check-in' ? await task8Reservation(table.id) : null
+    // La cuenta de una reserva sólo nace cuando ya llegó (hz:ea4f509b:D2); «check-in» la marca él mismo.
+    const reservation =
+      creator === 'reservation' || creator === 'check-in'
+        ? await task8Reservation(table.id, creator === 'reservation' ? 'CHECKED_IN' : 'CONFIRMED')
+        : null
     const shift = await task8OpenShift()
     if (creator !== 'reopen') {
       await prisma.order.update({ where: { id: paid.id }, data: { paidAmount: 100, remainingBalance: 0 } })
@@ -5379,6 +5589,7 @@ test.each(['assign', 'free-cart', 'simple-tpv', 'mobile', 'reservation', 'check-
           return (await import('@/services/tpv/order.tpv.service')).createOrder(venueId, { tableId: table.id, waiterId: authorId })
         case 'mobile':
           return (await import('@/services/mobile/order.mobile.service')).createOrderWithItems(venueId, {
+            descuentoConPermisoPropio: true,
             tableId: table.id,
             staffId: authorId,
             externalId,

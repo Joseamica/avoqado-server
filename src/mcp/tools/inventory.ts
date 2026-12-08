@@ -21,6 +21,7 @@ import { canAccessFeature } from '@/services/access/access.service'
 import { venuesWithFeatureAccess } from '@/services/access/basePlan.service'
 import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
 import { BatchStatus, MovementType, RawMaterialMovementType, RawMaterialCategory, Unit } from '@prisma/client'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../../services/inventory/decimalesDelCosto'
 
 const MOVEMENT_TYPE = {
   adjustment: MovementType.ADJUSTMENT,
@@ -60,8 +61,9 @@ const rawMaterialCostInput = () =>
     .number()
     .finite('El costo debe ser finito')
     .positive('El costo debe ser positivo')
-    .max(999999.9999, 'El costo supera el rango permitido')
-    .refine(v => new Decimal(v).decimalPlaces() <= 4, 'El costo admite hasta 4 decimales')
+    // El tope de la columna (Decimal(14,8)) y el mismo texto que el panel (Codex D1 código r3 #7).
+    .max(999999.99999999, 'El costo por unidad debe ser menor a $1,000,000')
+    .refine(v => new Decimal(v).decimalPlaces() <= DECIMALES_DEL_COSTO_POR_UNIDAD, 'El costo admite hasta 8 decimales')
 
 export function registerInventoryTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -395,7 +397,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'update_raw_material',
-    'Edit the name, description, cost per BASE UNIT or reorder thresholds of ONE existing ingredient. Obtain its exact id with list_raw_materials. Cost changes recalculate related recipe costs through the shared inventory service. Does NOT change the unit or stock; use adjust_raw_material_stock for stock, and the dashboard for unit changes. Never create a duplicate to rename or change a cost. Show current → new values, then confirm with the returned arguments and token. Requires inventory:update, mcp:write and PREMIUM (INVENTORY_TRACKING). Costs are pesos per base unit, with at most 4 decimals; stock thresholds at most 3 decimals.',
+    'Edit the name, description, cost per BASE UNIT or reorder thresholds of ONE existing ingredient. Obtain its exact id with list_raw_materials. Cost changes recalculate related recipe costs through the shared inventory service. Does NOT change stock (use adjust_raw_material_stock) nor the unit: the unit is fixed when the ingredient is created; if it is wrong, create a new ingredient with the right unit and swap it in its recipes. Never create a duplicate to rename or change a cost. Show current → new values, then confirm with the returned arguments and token. Requires inventory:update, mcp:write and PREMIUM (INVENTORY_TRACKING). Costs are pesos per base unit, with at most 8 decimals; stock thresholds at most 3 decimals.',
     {
       venueId: z.string().min(1),
       rawMaterialId: z.string().min(1),

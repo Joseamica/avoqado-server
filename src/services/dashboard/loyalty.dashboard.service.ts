@@ -31,6 +31,7 @@ import { decidirPromoDeLaVentaEnTx, registrarUsoEnTx } from '../loyalty/promotio
 import { puntosConPromo } from '../loyalty/promotions/evaluarPromo'
 import { vencerPuntosDelNegocio } from '../loyalty/vencimientoDePuntos'
 import { delNegocio, productosDeCategorias } from '../loyalty/promotions/loyaltyPromotion.service'
+import { cajasQueNoAplicanLaTarjeta, type CajaQueNoAplica } from '../loyalty/cajasDeLaTarjetaDeSellos'
 
 /**
  * Get or create loyalty configuration for a venue
@@ -75,11 +76,16 @@ export async function getLoyaltyConfig(venueId: string) {
   // `GET /products/:id` uno por uno, hasta 201 al abrir. Un id que ya no existe no se pierde de la lista: sale «Ya no existe».
   const earnProductIds = config.stampEarnProductIds ?? []
   const earnCategoryIds = config.stampEarnCategoryIds ?? []
-  const { productos, categorias } = await nombresDelPrograma(
-    venueId,
-    [...earnProductIds, ...(config.stampRewardProductId ? [config.stampRewardProductId] : [])],
-    [...earnCategoryIds, ...(config.stampRewardCategoryId ? [config.stampRewardCategoryId] : [])],
-  )
+  const [{ productos, categorias }, stampRulesOutdatedDevices, paqueteActivo] = await Promise.all([
+    nombresDelPrograma(
+      venueId,
+      [...earnProductIds, ...(config.stampRewardProductId ? [config.stampRewardProductId] : [])],
+      [...earnCategoryIds, ...(config.stampRewardCategoryId ? [config.stampRewardCategoryId] : [])],
+    ),
+    cajasViejasOSinSaber(venueId),
+    // Fase 3 (hz:ca384958:D4): el panel dice bajo «¿Qué da sello?» que las clases con paquete suman al llegar, si vende paquetes.
+    prisma.creditPack.findFirst({ where: { venueId, active: true }, select: { id: true } }),
+  ])
   const ficha = (nombres: Map<string, NombreDelPrograma>, id: string) => ({
     id,
     ...(nombres.get(id) ?? { name: 'Ya no existe', archived: true }),
@@ -90,6 +96,19 @@ export async function getLoyaltyConfig(venueId: string) {
     stampEarnCategories: earnCategoryIds.map(id => ficha(categorias, id)),
     stampRewardProduct: config.stampRewardProductId ? ficha(productos, config.stampRewardProductId) : null,
     stampRewardCategory: config.stampRewardCategoryId ? ficha(categorias, config.stampRewardCategoryId) : null,
+    // D1b (hz:ca384958:D2): las cajas que todavía regalan lo más caro; el DASHBOARD las lista junto al selector. null = no se supo.
+    stampRulesOutdatedDevices,
+    sellsCreditPacks: Boolean(paqueteActivo),
+  }
+}
+
+/** La lista es un aviso: si su lectura falla, la configuración igual se abre y el panel dice el aviso general (sin lista). */
+async function cajasViejasOSinSaber(venueId: string): Promise<CajaQueNoAplica[] | null> {
+  try {
+    return await cajasQueNoAplicanLaTarjeta(venueId)
+  } catch (error) {
+    logger.warn('[loyalty] no se pudo leer qué cajas aplican la tarjeta de sellos', { venueId, error })
+    return null
   }
 }
 

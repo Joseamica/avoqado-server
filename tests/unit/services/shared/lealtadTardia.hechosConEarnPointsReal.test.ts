@@ -116,6 +116,8 @@ beforeEach(() => {
   prismaMock.payment.count.mockResolvedValue(0) // sin reembolsos
   prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
   prismaMock.stampEvent.count.mockResolvedValue(0)
+  // Fase 3 de sellos (S2): el tope cuenta también las llegadas (`visitasDelDia`); aquí no hay ninguna.
+  prismaMock.stampEvent.groupBy.mockResolvedValue([])
   prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1' })
   // La foto de UNA sentencia del envoltorio (H4/H5), sacada del mismo libro simulado.
   prismaMock.$queryRaw.mockImplementation(async () => [

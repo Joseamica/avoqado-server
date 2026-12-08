@@ -84,6 +84,12 @@ export interface GenerateResult {
   costoSinCalcular: number
   /** Costo de ventas del periodo posteado, en centavos (solo cuando se pasa `period` y hubo consumo). */
   cogsCents?: number
+  /**
+   * D16: pedidos cancelados cuya póliza espejo no se escribió porque una cuenta de su póliza original ya está inactiva (el espejo
+   * anula con las MISMAS cuentas). Sólo sale si hubo alguno. `cuentas` dice cuáles reactivar («205.06 Propinas»); al reactivarlas
+   * y volver a generar, el espejo se escribe.
+   */
+  espejosPendientesPorCuentaInactiva?: { pendientes: number; cuentas: string[] }
 }
 
 export type OrderItemRow = RenglonParaIva
@@ -235,8 +241,8 @@ export function esPendienteDeRevisionContable(p: {
 }
 
 /**
- * Genera (o completa) las pólizas automáticas de los pagos COMPLETED de un local.
- * Idempotente: re-correr no duplica. Si falta algún mapeo, no postea y lo reporta.
+ * Genera (o completa) las pólizas automáticas de los pagos COMPLETED de un local, y anula con su espejo las ya escritas
+ * de un pedido que se canceló después (D15). Idempotente: re-correr no duplica. Si falta algún mapeo, no postea y lo reporta.
  */
 export async function generatePoliciesForVenue(
   venueId: string,
@@ -443,13 +449,103 @@ export async function generatePoliciesForVenue(
   if (period) {
     try {
       const cogs = await generateCogsPolicyForVenue(venueId, period, opts.actorStaffId ?? null)
-      if (cogs.cogsCents > 0) base.cogsCents = cogs.cogsCents
+      if (cogs.cogsCents !== 0) base.cogsCents = cogs.cogsCents // negativo: sólo regresó mercancía (hz:fadcb147:D30)
       if (cogs.posted) base.posted++
     } catch (err) {
       // La pausa por IVA mixto no es un tropiezo del COGS: se propaga para que la corrida lo diga.
       if (esExclusionContable(err)) throw err
       logger.warn(`[autoPosting] COGS falló para venue ${venueId} periodo ${period}: ${err instanceof Error ? err.message : String(err)}`)
     }
+  }
+
+  // D15 (hz:7dc9092c:D15): un pedido que se CANCELA después de contabilizarlo (Uber o Rappi lo cancelan y el cobro se conserva)
+  // sale de la lectura de arriba, pero su póliza ya escrita seguía como ingreso. Cada póliza de venta o devolución de un pedido
+  // cancelado recibe su espejo: mismas líneas al revés, misma fecha (el mes de la venta, como el panel y el costo de D5) y llave
+  // `anula:<original>`. Espejo de lo ESCRITO, no recálculo: el neto por cuenta queda en 0 aunque después cambien mapeos o IVA.
+  // Un mes cerrado lo rechaza `postJournalEntry` («El periodo … está cerrado»), como a cualquier póliza nueva.
+  // Sólo cobros de la PLATAFORMA (`DELIVERY_PLATFORM`, y sus devoluciones, que heredan el origen): al cancelar, la plataforma no
+  // paga ese dinero. Una orden cancelada con dinero de la caja o la terminal (devolución sin venta en la papelera, «reembolsa y
+  // después cancela», efectivo de Rappi con repartidor propio que concilia una persona) sí movió dinero y no se anula (Codex r1 #2).
+  // Va DESPUÉS del costo de ventas: un espejo que no se puede escribir no le quita al mes su costo (Codex r1 #7).
+  // D16 (hz:117e7d39:D16): si una cuenta de la original ya está inactiva, `postJournalEntry` rechazaría el espejo y tumbaría la
+  // corrida en cada intento. Ese pedido se salta y se cuenta con la cuenta a reactivar; los demás siguen. No se cambia la cuenta
+  // por la asignada hoy: el espejo tiene que anular exactamente la original. Al reactivarla, la siguiente corrida lo escribe.
+  let corte = ''
+  while (true) {
+    const pendientes = await prisma.$queryRaw<Array<{ id: string; orderNumber: string | null }>>`
+      SELECT je.id, o."orderNumber"
+      FROM "JournalEntry" je
+      JOIN "Payment" p ON p.id = je."sourceId"
+      JOIN "Order" o ON o.id = p."orderId"
+      WHERE je."organizationId" = ${scope.organizationId}
+        AND je.rfc = ${scope.rfc}
+        AND je.source IN ('PAYMENT', 'REFUND')
+        AND je.status = 'POSTED'
+        AND p."venueId" = ${venueId}
+        AND p.source = 'DELIVERY_PLATFORM'
+        AND o.status = 'CANCELLED'
+        ${period ? Prisma.sql`AND je.period = ${period}` : Prisma.empty}
+        AND je.id > ${corte}
+        AND NOT EXISTS (
+          SELECT 1 FROM "JournalEntry" r
+          WHERE r."organizationId" = je."organizationId" AND r.rfc = je.rfc AND r."idempotencyKey" = 'anula:' || je."idempotencyKey"
+        )
+      ORDER BY je.id
+      LIMIT ${pageSize}`
+    if (pendientes.length === 0) break
+    const originales = await prisma.journalEntry.findMany({
+      where: { id: { in: pendientes.map(e => e.id) } },
+      select: {
+        id: true,
+        idempotencyKey: true,
+        sourceId: true,
+        date: true,
+        folio: true,
+        lines: {
+          select: {
+            ledgerAccountId: true,
+            debitCents: true,
+            creditCents: true,
+            description: true,
+            ledgerAccount: { select: { isActive: true, code: true, name: true } },
+          },
+          orderBy: { id: 'asc' },
+        },
+      },
+      orderBy: { id: 'asc' },
+      take: pendientes.length,
+    })
+    const pedidoDe = new Map(pendientes.map(e => [e.id, e.orderNumber]))
+    for (const e of originales) {
+      const inactivas = e.lines.filter(l => !l.ledgerAccount.isActive)
+      if (inactivas.length > 0) {
+        const pendiente = (base.espejosPendientesPorCuentaInactiva ??= { pendientes: 0, cuentas: [] })
+        pendiente.pendientes++
+        for (const { ledgerAccount: c } of inactivas) {
+          const cuenta = `${c.code} ${c.name}`
+          if (!pendiente.cuentas.includes(cuenta)) pendiente.cuentas.push(cuenta)
+        }
+        continue
+      }
+      const num = pedidoDe.get(e.id)
+      await postJournalEntry(
+        venueId,
+        {
+          date: e.date.toISOString().slice(0, 10), // la original se guardó a mediodía UTC: el día no se corre
+          type: JournalEntryType.DIARIO,
+          source: JournalEntrySource.ADJUSTMENT,
+          sourceId: e.sourceId,
+          idempotencyKey: `anula:${e.idempotencyKey}`,
+          concept: `Pedido cancelado ${num != null ? `#${num} ` : ''}· anula la póliza ${e.folio}`,
+          venueId,
+          lines: e.lines.map(({ ledgerAccount, ...l }) => ({ ...l, debitCents: l.creditCents, creditCents: l.debitCents })),
+        },
+        { staffId: opts.actorStaffId ?? null },
+      )
+      base.posted++
+    }
+    if (pendientes.length < pageSize) break
+    corte = pendientes[pendientes.length - 1].id
   }
 
   return base

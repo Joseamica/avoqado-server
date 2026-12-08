@@ -42,6 +42,7 @@ import {
   VenueType,
 } from '@prisma/client'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import { isValidIANATimezone } from '../../utils/sanitizeTimezone'
 import { PAID_PLAN_TIER_CODES } from '../access/basePlan.service'
 import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
@@ -76,6 +77,7 @@ import {
   type Periodicidad,
   type PlanPagado,
 } from '../billing/planOffer'
+import { planDeLaOferta } from '../billing/planOfferV2'
 import {
   PLAN_ACCEPTANCE_TTL_MS,
   aceptacionSinUsar,
@@ -272,6 +274,10 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
 
   // Exclude organizationId from updates (prevent accidental modification)
   const { organizationId: _, ...safeUpdateData } = updateData
+  // Una zona nueva que no es IANA («GMT-7») hace que el SERVIDOR y el POS corten el día distinto (hz:e9a05344:D2). La que ya
+  // tenía guardada pasa: altas viejas traen «GMT-6» y la pantalla de Ajustes la reenvía en cada guardado.
+  const zona = safeUpdateData.timezone
+  if (zona != null && zona !== existingVenue.timezone && !isValidIANATimezone(zona)) throw new BadRequestError('Zona horaria inválida')
   const resultingOperationalRole = safeUpdateData.operationalRole ?? existingVenue.operationalRole
   if (resultingOperationalRole === VenueOperationalRole.CEDIS) {
     safeUpdateData.type = VenueType.OTHER
@@ -2240,7 +2246,7 @@ async function checkoutConLaOferta(args: {
         venueSlug: venue.slug,
         trialEnd,
         // B4 Task 2: la descripción de la suscripción en Stripe lleva el nombre de la versión citada.
-        planDisplayName: vigente.definition[tier].displayName,
+        planDisplayName: planDeLaOferta(vigente.definition, tier).displayName,
         // Task 9: entra con la versión que cotizó (la del comprobante); nunca se relee la vigente (Codex r3 #1).
         planFeaturesVersion: n,
         extraMetadata: { planOfferVersion: String(n), planOfferPrecioDe: String(n) },
@@ -2321,7 +2327,7 @@ async function checkoutDeLaAceptacion(args: {
         venueSlug: venue.slug,
         trialEnd,
         // B4 Task 2: la descripción de la suscripción en Stripe lleva el nombre de la versión aceptada.
-        planDisplayName: version.definition[tier].displayName,
+        planDisplayName: planDeLaOferta(version.definition, tier).displayName,
         // Task 9: entra con la versión ACEPTADA, aunque ya se haya publicado otra (Codex r3 #1).
         planFeaturesVersion: n,
         extraMetadata: { planOfferVersion: String(n), planOfferPrecioDe: String(n), planAcceptanceId: aceptacion.id },

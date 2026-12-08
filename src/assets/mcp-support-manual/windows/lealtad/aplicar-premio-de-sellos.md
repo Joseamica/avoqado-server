@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.22.2
 sourceRepo: avoqado-android
-sourceRef: 1c3999b1bf9de45ea788cbcf57a3ab6f75847a47
+sourceRef: cbb8e3620ece246979440e4ddff1691358fb2e17
 deviceTested: 2026-11-25
 keywords:
   - aplicar premio de sellos
@@ -33,13 +33,13 @@ Es en *Cobrar*, con la venta en el carrito. El cliente enseña la tarjeta digita
 
 1. Escanea el código de la tarjeta digital del cliente con el lector de la computadora.
 2. Sale un aviso con su nombre y cuántos sellos tiene. Si dice «🎁 Tiene un premio por cobrar: …», toca *Aplicar …*.
-3. En el carrito sale «Premio: …» con el descuento, o «Se calcula al cobrar».
+3. En el carrito sale «Premio: …» con el descuento. Si dice «Agrega … para usar el premio», falta ese producto; si dice «Se calcula al cobrar», el monto se confirma al cobrar.
 4. Cobra la venta como siempre: el total ya trae el premio.
 5. Para no usarlo en esta venta, toca la X de ese renglón (*Quitar premio*) antes de cobrar.
 
 ## Problemas frecuentes
 
-- Si el aviso no trae premio, sólo dice su avance: toca *Listo*. Desde la versión 2.25.60, el aviso también dice si ESTA compra suma sello: «esta compra le suma otro», «ya recibió su sello de hoy» (el negocio limita los sellos por día y el cliente ya llegó a su tope), «la tarjeta de sellos está apagada» o «esta compra no suma sello». Si no pudo comprobarlo en 1 segundo, sólo enseña el avance, sin esa frase; y en una venta que ya se cobra por partes tampoco la lleva. En versiones anteriores a la 2.25.60 el aviso siempre dice «esta compra le suma otro» y no revisa el tope del día: si el cliente ya llegó a su tope, al cobrar no suma sello aunque el aviso lo prometa.
+- Si el aviso no trae premio, sólo dice su avance: toca *Listo*. Desde la versión 2.25.60 también dice si ESTA compra suma sello: «esta compra le suma otro», «ya recibió su sello de hoy» (el cliente ya llegó a su tope del día), «la tarjeta de sellos está apagada» o «esta compra no suma sello». Si no pudo comprobarlo en 1 segundo, o la venta ya se cobra por partes, sólo enseña el avance. Antes de la 2.25.60 siempre dice «esta compra le suma otro» y no revisa el tope del día: si el cliente ya llegó a su tope, al cobrar no suma sello aunque el aviso lo prometa.
 - Si el renglón dice «No aplica a esta venta», el premio no corresponde a lo que lleva el carrito.
 - Si dice «Esta venta ya se está cobrando por partes: su premio no se puede cambiar.», el premio ya no se cambia en esa venta.
 - Si al escanear sale «Tarjeta no encontrada» («Esa tarjeta no es de un cliente de este negocio. Puedes elegir al cliente a mano desde el carrito.»), la tarjeta es de otro negocio o ya no sirve: toca *Entendido* y elige al cliente desde el carrito (*Agregar cliente*, o *Cambiar cliente* si ya hay uno). Si sale «No se pudo leer la tarjeta», vuelve a escanearla o elígelo desde el carrito. Ninguno de los dos ofrece crear un producto: no des de alta el código de una tarjeta como producto.

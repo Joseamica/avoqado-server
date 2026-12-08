@@ -385,6 +385,27 @@ const fechaHoraDeReagendar = (requerido: string) =>
     .union([z.date(), z.string()], { required_error: requerido, invalid_type_error: requerido })
     .refine(esFechaHoraValida, { message: 'La fecha u hora no es válida' })
 
+// hz:ea4f509b:D2 (Codex r5 #6): la hora de la clase nueva que enseñó la pantalla al elegirla. Si la movieron, 409 CLASS_TIME_CHANGED.
+// Opcional: las pantallas ya publicadas no la mandan.
+const horaDeLaClaseVista = z.string().datetime({ offset: true, message: 'La hora de la clase no es válida' }).optional()
+
+// hz:ea4f509b:D2 (dirección B, 7-dic): la llave de ESTE cambio de clase. La pantalla manda una por cambio y la repite sólo al reintentar.
+// Opcional: las pantallas ya publicadas no la mandan.
+const llaveDelCambio = z
+  .string()
+  .min(8, 'La llave del cambio no es válida')
+  .max(100, 'La llave del cambio no es válida')
+  .regex(/^[A-Za-z0-9_-]+$/, 'La llave del cambio no es válida')
+  .optional()
+
+// hz:ea4f509b:D2: una reserva de CLASE se cambia a otra clase del mismo servicio (cancelar y reservar en un paso); con mapa, con sus lugares.
+export const rescheduleClassBodySchema = z.object({
+  classSessionId: z.string({ required_error: 'Elige la clase nueva' }).min(1, 'Elige la clase nueva').max(64),
+  spotIds: z.array(z.string().min(1).max(64)).max(100).optional(),
+  expectedStartsAt: horaDeLaClaseVista,
+  changeKey: llaveDelCambio,
+})
+
 export const rescheduleBodySchema = z
   .object({
     startsAt: fechaHoraDeReagendar('La nueva fecha de inicio es requerida'),
@@ -405,8 +426,13 @@ export const rescheduleBodySchema = z
     },
   )
 
+// hz:ea4f509b:D2 (7-dic): el código de la reserva que la página tiene en pantalla. Sin él, el SERVIDOR toma la reserva dueña de la liga
+// (página vieja). Si el validador lo tirara, una página al día recibiría 409 «tu reserva cambió» para siempre.
+const codigoVisto = z.string().min(1).max(64).optional()
+
 export const cancelBodySchema = z.object({
   reason: z.string().max(1000).optional(),
+  expectedConfirmationCode: codigoVisto,
 })
 
 // D4 — «Sí llegó» y «Marcar resuelto». `nullish`: un POS que manda `null` no debe quedarse sin poder corregir.
@@ -416,13 +442,16 @@ export const resolveNoShowCorrectionBodySchema = z.object({ note: textoCorto('La
 
 export const publicRescheduleBodySchema = z
   .object({
-    // Class reschedule (swap to another session of the same class).
+    // Clase: cancelar y reservar en otra clase del mismo servicio (hz:ea4f509b:D2).
     classSessionId: z.string().min(1).optional(),
     spotIds: z.array(z.string().min(1)).max(100).optional(),
+    expectedStartsAt: horaDeLaClaseVista,
+    changeKey: llaveDelCambio,
     reason: z.string().max(1000).optional(),
     // Appointment reschedule (move to a new slot of the same service).
     startsAt: z.string().min(1).optional(),
     holdId: z.string().min(1).optional(),
+    expectedConfirmationCode: codigoVisto,
   })
   .refine(d => Boolean(d.classSessionId) || Boolean(d.startsAt), {
     message: 'Debes proporcionar classSessionId (clase) o startsAt (cita)',
@@ -596,6 +625,14 @@ export const updateReservationSettingsBodySchema = z
 
 // ---- Public Booking ----
 
+/** hz:cf6cbc51:D1: lo que la página manda para saber cuánto paga la cita hoy y en la cita. */
+export const publicQuoteAppointmentBodySchema = z.object({
+  productId: bookedProductIdWireSchema.optional(),
+  productIds: bookedProductIdsWireSchema.optional(),
+  partySize: z.number().int().min(1).max(100).optional(),
+  modifierSelections: reservationModifierSelectionsSchema.optional(),
+})
+
 export const publicCreateReservationBodySchema = rejectBodyCustomerId(
   z
     .object({
@@ -630,6 +667,13 @@ export const publicCreateReservationBodySchema = rejectBodyCustomerId(
       // the server default instead of failing an otherwise valid reservation.
       successUrl: z.string().max(2048).optional(),
       cancelUrl: z.string().max(2048).optional(),
+      // hz:cf6cbc51:D1: el «A pagar hoy» que la clienta vio; si el SERVIDOR ya calcula otro, 409 APPOINTMENT_AMOUNT_CHANGED.
+      aPagarHoyEsperado: z.number({ invalid_type_error: 'aPagarHoyEsperado debe ser un número' }).min(0).max(10_000_000).optional(),
+      // r4 #9: sin tope: un grupo grande puede deber más de $10 millones en el local y la cotización ya lo devolvió así.
+      aPagarEnLaCitaEsperado: z.number({ invalid_type_error: 'aPagarEnLaCitaEsperado debe ser un número' }).min(0).optional(),
+      // Compatibilidad de D1 (r1 #1): la página nueva cobra por servicio aunque no haya podido cotizar. Sin esta marca ni los
+      // importes, es una página publicada antes de D1 y el prepago sigue la regla de antes (sólo el primer servicio).
+      cobroPorServicio: z.literal(true, { invalid_type_error: 'cobroPorServicio sólo puede ser true' }).optional(),
     })
     .superRefine((data, ctx) => {
       if (data.duration !== undefined && data.windowSemantics !== 'base' && data.duration < 5) {

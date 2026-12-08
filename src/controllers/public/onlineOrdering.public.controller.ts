@@ -8,16 +8,17 @@ import { ACCEPT_TIMEOUT_MINUTES } from '@/services/online-ordering/constants'
 import { closesAt } from '@/services/online-ordering/hours'
 import { getPublicMenu } from '@/services/online-ordering/menu.service'
 import { createCardOnlineDraft } from '@/services/online-ordering/card/draft.service'
-import { abandonCardPayment, createOnlineOrder, getTrackingByToken } from '@/services/online-ordering/order.service'
+import { abandonCardPayment, createOnlineOrder } from '@/services/online-ordering/order.service'
 import { clientaDeLaSesion } from '@/services/online-ordering/clientaDeLaSesion'
 import { getAcceptingStatus } from '@/services/online-ordering/presence.service'
+import { admisionAlLlegar } from '@/services/online-ordering/alLlegar/admision'
 import { cardOnlineAvailable } from '@/services/online-ordering/card/merchant'
 import { storeCreditAvailable } from '@/services/storeCredit/storeCreditTender'
 import { cuentaConBeneficios } from '@/services/online-ordering/cuentaConBeneficios'
 import { buildVenueContact } from '@/services/online-ordering/settings.service'
 import { toPublicQuote } from '@/services/online-ordering/quote.service'
 import { cotizarConBeneficios, type EleccionDeBeneficios } from '@/services/online-ordering/beneficios.service'
-import { cancelOnlineOrderByCustomer } from '@/services/online-ordering/transitions.service'
+import { cancelarDesdeSeguimiento, seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
 
 /** R8: de 32 a 64 caracteres. Una llave corta se adivina; la repetición además exige al mismo cliente (servicio). */
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{32,64}$/
@@ -52,8 +53,9 @@ function fail(res: Response, error: any, fallback: string) {
 export async function getInfo(req: Request, res: Response) {
   try {
     const venue = venueOf(req)
+    const now = new Date()
     const [state, row, conCuenta] = await Promise.all([
-      getAcceptingStatus(venue.id),
+      getAcceptingStatus(venue.id, now),
       prisma.venue.findUnique({
         where: { id: venue.id },
         select: {
@@ -85,6 +87,17 @@ export async function getInfo(req: Request, res: Response) {
     const noPaymentMode = state.status === 'OPEN' && !state.config.acceptsPayAtPickup && !cardOnline
     const status = noPaymentMode ? 'PAUSED' : state.status
     const reason = noPaymentMode ? 'NO_PAYMENT_MODE' : state.reason
+    // Pedir sin caja prendida (aditivo): `null` si la función no aplica a esta tienda (apagada, «Mi equipo» o sólo tarjeta); si aplica,
+    // si ahora se ofrece «al llegar» y con qué ventana. La tienda la devuelve tal cual al pedir (`abrimosVisto`, `valeHastaVisto`).
+    const admision = state.config.prepareOnArrival
+      ? await admisionAlLlegar(state, venue.id, row?.timezone || 'America/Mexico_City', now)
+      : null
+    const alLlegar =
+      !admision || (!admision.permitido && ['APAGADO', 'NO_NADIE', 'SIN_PAGO_EN_CAJA'].includes(admision.motivo))
+        ? null
+        : admision.permitido
+          ? { permitido: true, abrimos: admision.abrimos?.toISOString() ?? null, valeHasta: admision.valeHasta.toISOString() }
+          : { permitido: false, abrimos: null, valeHasta: null }
     return res.json({
       success: true,
       data: {
@@ -128,6 +141,7 @@ export async function getInfo(req: Request, res: Response) {
         privacyNoticePath: `/venues/${venue.id}/privacy-notice`,
         // D16 (aditivo): `false` = ninguna clienta tiene nada de cuenta aquí ⇒ la tienda no invita a «Entrar»; sin el campo, como antes.
         ...(conCuenta === undefined ? {} : { cuentaConBeneficios: conCuenta }),
+        alLlegar,
       },
     })
   } catch (error) {
@@ -181,6 +195,9 @@ export async function postOrder(req: Request, res: Response) {
       whatsappConsent?: boolean
       channel?: 'QR' | 'LINK'
       beneficios?: EleccionDeBeneficios
+      modalidad?: 'AL_LLEGAR' | 'AHORA'
+      abrimosVisto?: string | null
+      valeHastaVisto?: string
     }
     // P1-06: negocio operativo y plan sólo para un pedido NUEVO; su rechazo se decide después de buscar la repetición.
     const opts = { assertCanCreate: () => assertOperationalVenue(venue.id).then(() => assertOrderingPlan(venue.id)) }
@@ -188,7 +205,8 @@ export async function postOrder(req: Request, res: Response) {
     const auth = (req as any).customerAuth as CustomerAuthContext | null
 
     // Fase 2: con tarjeta no se pide OTP (la tarjeta apartada respalda el pedido): borrador + página de pago de Stripe.
-    if (body.paymentMode === 'CARD_ONLINE') {
+    // Pedir sin caja prendida: «al llegar» va a `createOnlineOrder` antes de bifurcar a tarjeta (el esquema ya rechaza AL_LLEGAR con tarjeta).
+    if (body.paymentMode === 'CARD_ONLINE' && body.modalidad !== 'AL_LLEGAR') {
       const draft = await createCardOnlineDraft(
         {
           venueId: venue.id,
@@ -206,6 +224,8 @@ export async function postOrder(req: Request, res: Response) {
           customerId: clientaDeLaSesion(auth),
           verifiedPhone: auth?.verifiedPhone ?? null,
           beneficios: body.beneficios ?? null,
+          // Codex C5: aquí sólo llega `AHORA` (o nada: la tienda vieja).
+          modalidad: body.modalidad === 'AHORA' ? 'AHORA' : undefined,
         },
         opts,
       )
@@ -229,6 +249,9 @@ export async function postOrder(req: Request, res: Response) {
         channel: body.channel ?? null,
         note: body.note ?? null,
         whatsappConsent: body.whatsappConsent === true,
+        modalidad: body.modalidad,
+        abrimosVisto: body.abrimosVisto,
+        valeHastaVisto: body.valeHastaVisto,
       },
       opts,
     )
@@ -241,12 +264,11 @@ export async function postOrder(req: Request, res: Response) {
 /** GET /orders/:trackingToken */
 export async function getOrder(req: Request, res: Response) {
   try {
-    const tracking = await getTrackingByToken(req.params.trackingToken)
-    // El token vale sólo dentro del venue de la URL; el venueId interno nunca sale.
-    if (!tracking || tracking.venueId !== venueOf(req).id) {
-      return res.status(404).json({ success: false, code: 'ORDER_NOT_FOUND', error: 'No encontramos ese pedido.' })
-    }
-    const { venueId: _venueId, ...publicData } = tracking
+    // El token vale sólo dentro del venue de la URL; el venueId interno nunca sale. Sin cuenta, el pedido guardado (pedir sin caja).
+    const seguimiento = await seguimientoPorToken(venueOf(req).id, req.params.trackingToken)
+    if (!seguimiento) return res.status(404).json({ success: false, code: 'ORDER_NOT_FOUND', error: 'No encontramos ese pedido.' })
+    if ('guardado' in seguimiento) return res.json({ success: true, data: { guardado: seguimiento.guardado } })
+    const { venueId: _venueId, ...publicData } = seguimiento.hoy
     return res.json({ success: true, data: publicData })
   } catch (error) {
     return fail(res, error, 'No se pudo consultar tu pedido')
@@ -268,7 +290,10 @@ export async function postAbandonPayment(req: Request, res: Response) {
 /** POST /orders/:trackingToken/cancel */
 export async function postCancel(req: Request, res: Response) {
   try {
-    const r = await cancelOnlineOrderByCustomer({ venueId: venueOf(req).id, trackingToken: req.params.trackingToken })
+    // Primero la cuenta (lo de hoy); sin cuenta, el pedido guardado. Un guardado responde su seguimiento con 200 (también vencido).
+    const c = await cancelarDesdeSeguimiento(venueOf(req).id, req.params.trackingToken)
+    if ('guardado' in c) return res.json({ success: true, data: { guardado: c.guardado } })
+    const r = c.hoy
     if (r.outcome === 'OK') return res.json({ success: true, data: { status: r.status } })
     if (r.outcome === 'STALE') {
       return res.status(409).json({

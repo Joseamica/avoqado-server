@@ -3,6 +3,17 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { isWithinHours } from '@/services/online-ordering/hours'
 import { cardOnlineAvailable } from '@/services/online-ordering/card/merchant'
+import { settingsPatchBody } from '@/schemas/online-ordering.schema'
+import { guardadoVivo, guardadoVivoWhere } from '@/services/online-ordering/alLlegar/vivo'
+import { cumpleWhere } from '@tests/__helpers__/baseEnMemoria'
+import {
+  AL_LLEGAR_CERRADOS_VISIBLES_MS,
+  AL_LLEGAR_SENAL_VENTANA_MS,
+  FOLIO_DEVICE_WINDOW_MS,
+  MAX_AL_LLEGAR_PER_PHONE,
+  MAX_AL_LLEGAR_PER_VENUE,
+  ONLINE_ORDERS_AL_LLEGAR_HEADER,
+} from '@/services/online-ordering/constants'
 import {
   buildVenueContact,
   DEFAULT_CONFIG,
@@ -814,5 +825,124 @@ describe('D662 parte 2 · autoPauseResumedAt: los ajustes nunca la mueven (sólo
     const tx = conTx(row(fila))
     await updateSettings('v1', patch as any, 's1')
     expect((tx.onlineOrderingSettings.upsert.mock.calls[0][0] as any).update).not.toHaveProperty('autoPauseResumedAt')
+  })
+})
+
+describe('pedir sin caja prendida: ajuste prepareOnArrival, constantes y «guardado vivo»', () => {
+  it('sin fila, el ajuste viene apagado (DEFAULT_CONFIG)', async () => {
+    prismaMock.onlineOrderingSettings.findUnique.mockResolvedValue(null)
+    expect(DEFAULT_CONFIG.prepareOnArrival).toBe(false)
+    await expect(getSettings('v1')).resolves.toMatchObject({ prepareOnArrival: false })
+  })
+
+  it('una fila anterior a la columna (sin prepareOnArrival) se lee como false', async () => {
+    prismaMock.onlineOrderingSettings.findUnique.mockResolvedValue(row() as any)
+    await expect(getSettings('v1')).resolves.toMatchObject({ prepareOnArrival: false })
+  })
+
+  it('una fila con la columna prendida se lee como true', async () => {
+    prismaMock.onlineOrderingSettings.findUnique.mockResolvedValue(row({ prepareOnArrival: true }) as any)
+    await expect(getSettings('v1')).resolves.toMatchObject({ prepareOnArrival: true })
+  })
+
+  /**
+   * La transacción del guardado, con la respuesta del candado de prender (Task 6a). Codex C6: «¿hay caja capaz?» es un EXISTS en SQL
+   * (sus reglas se prueban contra Postgres en `alLlegar.cajas.integration.test.ts`); aquí sólo su respuesta.
+   */
+  const conCajas = (existing: object, cajas: { hayCapaz?: boolean } = {}) => {
+    const tx: any = {
+      $executeRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([{ hay: cajas.hayCapaz === true }]),
+      onlineOrderingSettings: {
+        findUnique: jest.fn().mockResolvedValue(existing),
+        upsert: jest.fn().mockImplementation(async (a: any) => row({ ...(existing as any), ...a.update })),
+      },
+      reservationSettings: { findUnique: jest.fn().mockResolvedValue(null) },
+      venue: { findUnique: jest.fn().mockResolvedValue(VENUE_COMPLETO) },
+      privacyNoticeVersion: { findFirst: jest.fn().mockResolvedValue({ id: 'pnv1' }) },
+      activityLog: { create: jest.fn() },
+    }
+    ;(prismaMock.$transaction as jest.Mock).mockImplementationOnce(async (fn: any) => fn(tx))
+    return tx
+  }
+
+  it('updateSettings copia prepareOnArrival al guardar (con una caja capaz)', async () => {
+    const tx = conCajas(row({ prepareOnArrival: false }), { hayCapaz: true })
+    const out = await updateSettings('v1', { prepareOnArrival: true }, 's1')
+    expect((tx.onlineOrderingSettings.upsert.mock.calls[0][0] as any).update).toEqual({ prepareOnArrival: true })
+    expect(out.prepareOnArrival).toBe(true)
+    // Codex M3: la bitácora del ajuste trae su «de → a», como la tarjeta de «Nadie».
+    expect((logAction as jest.Mock).mock.calls.at(-1)[0].data.prepareOnArrival).toEqual({ de: false, a: true })
+  })
+
+  it('Codex M3: apagarlo también deja { de, a }; repetir el mismo valor no lo anota', async () => {
+    conCajas(row({ prepareOnArrival: true }))
+    await updateSettings('v1', { prepareOnArrival: false }, 's1')
+    expect((logAction as jest.Mock).mock.calls.at(-1)[0].data.prepareOnArrival).toEqual({ de: true, a: false })
+    conCajas(row({ prepareOnArrival: true }))
+    await updateSettings('v1', { prepareOnArrival: true }, 's1')
+    expect((logAction as jest.Mock).mock.calls.at(-1)[0].data).not.toHaveProperty('prepareOnArrival')
+  })
+
+  it('no se prende sin caja capaz: 409 NO_AL_LLEGAR_DEVICE y no escribe nada', async () => {
+    const tx = conCajas(row({ prepareOnArrival: false }))
+    await expect(updateSettings('v1', { prepareOnArrival: true }, 's1')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'NO_AL_LLEGAR_DEVICE',
+    })
+    expect(tx.onlineOrderingSettings.upsert).not.toHaveBeenCalled()
+    // Lee las cajas DENTRO de la transacción del guardado (bajo el candado).
+    expect(tx.$queryRaw).toHaveBeenCalledWith(expect.anything(), 'v1', expect.anything())
+  })
+
+  it('se prende con una capaz y una vieja en OTRO aparato: las viejas nunca bloquean', async () => {
+    const tx = conCajas(row({ prepareOnArrival: false }), { hayCapaz: true })
+    await expect(updateSettings('v1', { prepareOnArrival: true }, 's1')).resolves.toMatchObject({ prepareOnArrival: true })
+    expect(tx.onlineOrderingSettings.upsert).toHaveBeenCalled()
+  })
+
+  it('apagarlo, repetirlo prendido o cambiar otro campo no miran las cajas', async () => {
+    for (const [antes, patch] of [
+      [true, { prepareOnArrival: false }],
+      [true, { prepareOnArrival: true }],
+      [false, { minOrderAmount: 10 }],
+    ] as const) {
+      const tx = conCajas(row({ prepareOnArrival: antes }))
+      await updateSettings('v1', patch, 's1')
+      expect(tx.$queryRaw).not.toHaveBeenCalled()
+      expect(tx.onlineOrderingSettings.upsert).toHaveBeenCalled()
+    }
+  })
+
+  it('el esquema compartido (panel y MCP) acepta prepareOnArrival booleano y rechaza otra cosa', () => {
+    expect(settingsPatchBody.safeParse({ prepareOnArrival: true }).success).toBe(true)
+    expect(settingsPatchBody.safeParse({ prepareOnArrival: false }).success).toBe(true)
+    expect(settingsPatchBody.safeParse({ prepareOnArrival: 'si' }).success).toBe(false)
+  })
+
+  it('constantes de «al llegar» con los valores del plan', () => {
+    expect(MAX_AL_LLEGAR_PER_VENUE).toBe(60)
+    expect(MAX_AL_LLEGAR_PER_PHONE).toBe(3)
+    expect(ONLINE_ORDERS_AL_LLEGAR_HEADER).toBe('x-online-orders-al-llegar')
+    expect(AL_LLEGAR_CERRADOS_VISIBLES_MS).toBe(2 * 3_600_000)
+    expect(AL_LLEGAR_SENAL_VENTANA_MS).toBe(FOLIO_DEVICE_WINDOW_MS)
+    expect(AL_LLEGAR_SENAL_VENTANA_MS).toBe(7 * 24 * 3_600_000)
+  })
+
+  it('guardadoVivoWhere exige el negocio, estado GUARDADO y vale todavía (valeHasta > ahora)', () => {
+    const now = new Date('2026-12-03T18:00:00.000Z')
+    expect(guardadoVivoWhere('v1', now)).toEqual({ venueId: 'v1', status: 'GUARDADO', valeHasta: { gt: now } })
+  })
+
+  it('guardadoVivo (en memoria, «Ya llegó») dice lo mismo que guardadoVivoWhere, también en el instante en que vence', () => {
+    const now = new Date('2026-12-03T18:00:00.000Z')
+    const fila = (status: 'GUARDADO' | 'LLEGO' | 'CANCELADO' | 'CANCELADO_POR_CLIENTA', ms: number) => ({
+      venueId: 'v1',
+      status,
+      valeHasta: new Date(now.getTime() + ms),
+    })
+    const filas = [fila('GUARDADO', 1), fila('GUARDADO', 0), fila('GUARDADO', -1), fila('LLEGO', 60_000), fila('CANCELADO', 60_000)]
+    expect(filas.map(f => guardadoVivo(f, now))).toEqual([true, false, false, false, false])
+    expect(filas.map(f => guardadoVivo(f, now))).toEqual(filas.map(f => cumpleWhere(f, guardadoVivoWhere('v1', now))))
   })
 })

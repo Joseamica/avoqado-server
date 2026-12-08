@@ -12,7 +12,7 @@
  */
 
 import { randomUUID } from 'crypto'
-import { StaffRole } from '@prisma/client'
+import { Prisma, StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { evaluatePermissionList } from '@/lib/permissions'
@@ -104,6 +104,25 @@ async function staffVenueCan(params: {
   // 🔴 En una fila heredada, las DOS lecturas con AND (Codex, B3b código r2, N1): aplicar exclusiones re-resuelve
   // dependencias y podía HABILITAR un token que sin ellas se rechazaba. Ver `filaConcedeSinQueQuitarConceda`.
   return filaConcedeSinQueQuitarConceda(role, fila, requiredPermission)
+}
+
+/**
+ * ¿El gerente cuyo PIN ya se gastó en esta petición (`authContext.overrideAuthorizedBy`) tiene también `permission`? Misma
+ * evaluación que al crear un PIN: membresía activa de este negocio, de una persona activa, por su permissionSet o su rol.
+ * Lanza si la base falla (quien llama decide; nunca «sí»).
+ */
+export async function gerenteDelPinPuede(venueId: string, staffVenueId: string, permission: string): Promise<boolean> {
+  const gerente = await prisma.staffVenue.findFirst({
+    where: { id: staffVenueId, venueId, active: true, staff: { active: true } },
+    select: { role: true, permissionSetId: true, permissionSet: true },
+  })
+  if (!gerente) return false
+  return staffVenueCan({
+    venueId,
+    role: gerente.role,
+    permissionSet: gerente.permissionSetId ? (gerente.permissionSet as any) : null,
+    requiredPermission: permission,
+  })
 }
 
 export async function createPermissionOverride(params: {
@@ -339,6 +358,134 @@ export async function leerAutorizacionDelDescuentoConTope(
   const sufijo = fila?.operationKey?.slice(base.length)
   if (!fila || !sufijo || !/^\d{1,12}$/.test(sufijo)) return null
   return { autorizadoPor: fila.authorizedById, topeCents: Number(sufijo) }
+}
+
+/**
+ * D6 (hz:1d10e3f9:D6, «como Square»): la llave del PIN que un gerente da al TOCAR un descuento de cuenta quien no tiene
+ * `discounts:apply`: `descuento-cuenta:<id del descuento del catálogo | manual>`. Sin monto: el % se recalcula si la cuenta crece.
+ */
+export const llaveDelDescuentoDeCuenta = (etiqueta: string) => `descuento-cuenta:${etiqueta}`
+
+/** D21: el valor que vio el gerente: `p` = diezmilésimas de % (hacia arriba), `m` = centavos. */
+export type ValorDelPin = { tipo: 'p' | 'm'; n: number }
+
+/**
+ * D21 (hz:a3cf9914:D21): la llave del PIN de las cajas nuevas, atada al carrito y al valor:
+ * `descuento-venta:<etiqueta>:<carrito>:<p… | m…>`. null si no es de esta forma.
+ */
+export function leerLlaveDeVenta(llave: string): { etiqueta: string; venta: string; valor: ValorDelPin } | null {
+  const m = /^descuento-venta:([^:\s]+):([A-Za-z0-9-]{8,64}):(p|m)(\d{1,12})$/.exec(llave)
+  return m ? { etiqueta: m[1], venta: m[2], valor: { tipo: m[3] as 'p' | 'm', n: Number(m[4]) } } : null
+}
+
+/**
+ * 🔴 DINERO (D21). ¿El valor del PIN cubre el importe libre que mandó la caja? `m`: el importe no pasa del monto. `p`: no pasa del %
+ * sobre el subtotal BRUTO que mandó la caja, con un centavo de holgura: la caja calcula el % sobre lo que queda tras los descuentos de
+ * renglón (nunca más que el bruto), con su tope y al centavo, así que una venta honesta siempre cabe. Sin subtotal no se puede medir.
+ */
+export function cubreElImporte(valor: ValorDelPin, discountCents: number, subtotalCents: number | undefined): boolean {
+  if (valor.tipo === 'm') return discountCents <= valor.n
+  if (subtotalCents === undefined) return false
+  return discountCents <= Math.ceil((subtotalCents * valor.n) / 1_000_000) + 1
+}
+
+/** D21: lo que la venta dice de sí misma para juzgar una llave atada: su carrito y si el valor de la llave cubre lo que escribe. */
+export type VentaDelPin = { venta: string | null; cuadra: (valor: ValorDelPin) => boolean }
+
+/** D6 · B: lo que pasó al querer gastar el PIN del cuerpo para ESTA venta. `yaUsado`: es de ESE descuento y vigente, pero ya no sirve. */
+export type ReclamoDelPinDeCuenta =
+  | { reclamado: true; autorizadoPor: string; pidio: string | null }
+  /**
+   * `gerenteNoActivo` (B v2 código r1): el gerente que lo autorizó ya no está activo en el negocio; el PIN no se gasta. `noCuadra`
+   * (D21): es de ESE descuento pero de otro carrito o de otro valor; no se gasta.
+   */
+  | { reclamado: false; yaUsado: boolean; gerenteNoActivo?: true; noCuadra?: true }
+
+/**
+ * 🔴 DINERO (D6 · B, hz:1d10e3f9:D6, «el escritor es el único juez»). La venta gasta el PIN en SU transacción sólo si es de
+ * `discounts:apply`, de este negocio, de ESE descuento (`etiqueta` = el que la venta APLICA, no el que dice el cuerpo), vigente y
+ * libre: sirve a UNA venta (si la venta no nace, la reversión lo devuelve). No mira el interruptor del PIN (como toda llave atada:
+ * se autorizó con él prendido). Devuelve quién lo autorizó y quién lo pidió, cada uno sólo si su membresía sigue existiendo (un
+ * borrado definitivo no tumba la venta por la llave foránea, Codex r3 #8); si el gerente ya no está activo, `gerenteNoActivo`. El
+ * reintento de la misma venta (misma llave) devuelve la que ya existe antes de llegar aquí. Límite aceptado (Codex r4 #3): el PIN
+ * lo gana la primera venta que lo reclama.
+ *
+ * D21 (hz:a3cf9914:D21): la llave de las cajas nuevas (`descuento-venta:…`) además sólo sirve a SU carrito (`venta.venta`) y si su valor
+ * cubre lo que la venta escribe (`venta.cuadra`); si no, `noCuadra` sin gastarla. La de las cajas de hoy (`descuento-cuenta:…`), como B v2.
+ */
+export async function reclamarPinDeCuentaEnTx(
+  tx: Pick<Prisma.TransactionClient, 'permissionOverride' | 'staffVenue' | '$executeRaw'>,
+  venueId: string,
+  token: string,
+  etiqueta: string,
+  orderId: string,
+  ahora: Date = new Date(),
+  venta?: VentaDelPin,
+): Promise<ReclamoDelPinDeCuenta> {
+  const t = token.trim()
+  const vigente = { token: t, venueId, permission: 'discounts:apply', expiresAt: { gt: ahora } }
+  const llave = (await tx.permissionOverride.findFirst({ where: vigente, select: { operationKey: true } }))?.operationKey
+  if (!llave) return { reclamado: false, yaUsado: false }
+  if (llave !== llaveDelDescuentoDeCuenta(etiqueta)) {
+    const atada = leerLlaveDeVenta(llave)
+    // De OTRO descuento (o de otra operación): no es de éste, como si no lo trajera.
+    if (atada?.etiqueta !== etiqueta) return { reclamado: false, yaUsado: false }
+    if (!venta || atada.venta !== venta.venta || !venta.cuadra(atada.valor)) return { reclamado: false, yaUsado: false, noCuadra: true }
+  }
+  const reclamo = await tx.permissionOverride.updateMany({
+    where: { ...vigente, operationKey: llave, consumedAt: null },
+    data: { consumedAt: ahora, consumedRoute: `venta:${orderId}` },
+  })
+  // Es de ESE descuento y vigente (se acaba de leer): si no se pudo tomar, ya lo gastó otra venta.
+  if (reclamo.count !== 1) return { reclamado: false, yaUsado: true }
+  const fila = await tx.permissionOverride.findFirst({
+    where: { token: t, venueId },
+    select: { authorizedById: true, requestedById: true, expiresAt: true },
+  })
+  if (!fila) return { reclamado: false, yaUsado: true }
+  const vivas = await membresiasVivasEnTx(tx, venueId, [fila.authorizedById, ...(fila.requestedById ? [fila.requestedById] : [])])
+  // Codex B r1 #6 y B v2 código r1 #4: `ahora` se tomó ANTES de esperar los candados (el del UPDATE y el `FOR SHARE` del gerente);
+  // si venció mientras tanto, no sirve. Se mira DESPUÉS del último candado.
+  // Codex código r2 #3: lo que no autoriza no se gasta. En línea la reversión ya lo devolvía; de la cola la venta sí se guarda y el PIN
+  // quedaba «usado» por una venta que entró sin autorización.
+  const devolver = async (r: ReclamoDelPinDeCuenta) => {
+    await tx.permissionOverride.updateMany({
+      where: { token: t, venueId, consumedRoute: `venta:${orderId}` },
+      data: { consumedAt: null, consumedRoute: null },
+    })
+    return r
+  }
+  if (!(fila.expiresAt > new Date())) return devolver({ reclamado: false, yaUsado: false })
+  if (!vivas.has(fila.authorizedById)) return devolver({ reclamado: false, yaUsado: false, gerenteNoActivo: true })
+  return {
+    reclamado: true,
+    autorizadoPor: fila.authorizedById,
+    pidio: fila.requestedById && vivas.has(fila.requestedById) ? fila.requestedById : null,
+  }
+}
+
+/**
+ * D6 · B (Codex B r1 #5, B r2 #3): las membresías ACTIVAS de este negocio (persona activa), con su fila y la de la persona tomadas
+ * (`FOR SHARE`) hasta que la venta confirme: un borrado definitivo o una desactivación a la vez esperan, en vez de tumbar la venta por
+ * la llave foránea o dejar la firma de alguien que ya no está.
+ */
+export async function membresiasVivasEnTx(
+  tx: Pick<Prisma.TransactionClient, 'staffVenue' | '$executeRaw'>,
+  venueId: string,
+  ids: string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set()
+  // Codex B v2 plan r1 #4: `FOR SHARE` (no `FOR KEY SHARE`): también espera a quien la desactiva a la vez (el tope de personal, «Quitar»,
+  // la baja de la persona), no sólo al borrado; así lo que se lee activo sigue activo hasta que la venta confirme.
+  await tx.$executeRaw`SELECT 1 FROM "StaffVenue" sv JOIN "Staff" s ON s.id = sv."staffId" WHERE sv.id IN (${Prisma.join(ids)}) FOR SHARE OF sv, s`
+  // Codex B r2 #3: «Quitar» deja la membresía con `active: false`: un gerente quitado (o dado de baja) ya no autoriza, igual que al
+  // emitir el PIN (`createPermissionOverride`, las dos banderas).
+  const filas = await tx.staffVenue.findMany({
+    where: { venueId, id: { in: ids }, active: true, staff: { active: true } },
+    select: { id: true },
+    take: ids.length,
+  })
+  return new Set(filas.map(m => m.id))
 }
 
 /**

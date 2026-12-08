@@ -29,6 +29,7 @@ import { BadRequestError } from '@/errors/AppError'
 import { validateDiscountActive } from '@/services/shared/discount.service'
 import { devolverUsosDeCuentaQueSeBorraEnTx } from '@/services/shared/usoDelDescuento'
 import { devolverCanjesDeVentaAnuladaEnTx } from '@/services/shared/orderCancelGuard'
+import { nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
 import {
   applyOrderDiscount,
   createOrderWithItems,
@@ -70,7 +71,7 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
   const plano = (o: Fila) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, aNumero(v)]))
   const conRenglones = (o: Fila) => ({
     ...o,
-    items: renglones.filter(r => r.orderId === o.id).map(r => ({ ...r, product: null, modifiers: [] })),
+    items: renglones.filter(r => r.orderId === o.id).map(r => ({ ...r, product: r.product ?? null, modifiers: [] })),
     promotions: [],
   })
   const buscarOrden = async ({ where }: any) => {
@@ -98,6 +99,14 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
     // El candado del descuento y la pasada de filas `Discount` (VIGENTES: el catálogo en memoria, no la foto que leyó la caja).
     const sql = Array.isArray(strings) ? strings.join('?') : (strings as any).sql
     if (sql.includes('pg_advisory_xact_lock')) return [{}]
+    // D17 r5 #1: la fila del importe libre con SKIP LOCKED; `estado.filaOcupada` simula otra caja que la tiene tomada.
+    if (sql.includes('FROM "OrderDiscount"') && sql.includes('SKIP LOCKED')) {
+      if (estado.etiquetarTruena) throw new Error('Transaction already closed: timeout')
+      const [id, orderId] = valores
+      return estado.filaOcupada
+        ? []
+        : descuentos.filter(d => d.id === id && d.orderId === orderId && d.discountId == null).map(d => ({ id: d.id }))
+    }
     if (sql.includes('FROM "Discount"')) {
       const [venueId, ids] = valores
       return (ids as string[])
@@ -112,17 +121,25 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
   })
   prismaMock.orderItem.findMany.mockImplementation(async ({ where }: any) => renglones.filter(r => coincide(r, where)))
   prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
+  // D1 (hz:bfdfe409:D1): el descuento pregunta por el abono leyendo los cobros (`payment.groupBy`); aquí la cuenta no tiene ninguno.
+  prismaMock.payment.groupBy.mockResolvedValue([] as never)
   prismaMock.orderDiscount.findMany.mockImplementation(async ({ where }: any) => descuentos.filter(d => coincide(d, where)))
   prismaMock.orderDiscount.findFirst.mockImplementation(async ({ where }: any) => descuentos.find(d => coincide(d, where)) ?? null)
   prismaMock.orderDiscount.create.mockImplementation(async ({ data }: any) => {
     const fila = { id: nuevoId('od'), appliedToItemIds: [], discountId: null, usoContado: false, ...plano(data) }
     descuentos.push(fila)
-    return fila
+    // Codex r6 #2: como Postgres, el alta devuelve una COPIA; el recálculo cambia la fila guardada, no lo que recibió el servicio.
+    return { ...fila }
   })
   prismaMock.orderDiscount.update.mockImplementation(async ({ where, data }: any) => {
     const fila = descuentos.find(d => d.id === where.id)
     Object.assign(fila!, plano(data))
     return fila
+  })
+  prismaMock.orderDiscount.updateMany.mockImplementation(async ({ where, data }: any) => {
+    const filas = descuentos.filter(d => coincide(d, where))
+    for (const f of filas) Object.assign(f, plano(data))
+    return { count: filas.length }
   })
   prismaMock.orderDiscount.delete.mockImplementation(async ({ where }: any) => {
     const i = descuentos.findIndex(d => d.id === where.id)
@@ -159,10 +176,10 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
     else if (data.currentUses?.increment) d.currentUses += data.currentUses.increment
     return { ...d }
   })
-  const estado = { apartados: 0 }
+  const estado: { apartados: number; filaOcupada?: boolean; etiquetarTruena?: boolean } = { apartados: 0 }
   // Los usos que un cupón del mismo descuento apartó en una venta sin pagar.
   prismaMock.orderDiscount.count.mockImplementation(async () => estado.apartados)
-  return { descuentos, catalogo, estado }
+  return { descuentos, catalogo, estado, renglones, ordenes }
 }
 
 const descuento = (id: string, extra: Fila = {}): Fila => ({
@@ -180,8 +197,14 @@ const descuento = (id: string, extra: Fila = {}): Fila => ({
 })
 
 /** Una venta de $100 en un renglón «Otro importe». */
+// D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
 const venta = (extra: Fila = {}) =>
-  ({ staffId: 'staff-1', items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }], ...extra }) as any
+  ({
+    staffId: 'staff-1',
+    items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }],
+    descuentoConPermisoPropio: true,
+    ...extra,
+  }) as any
 
 async function cuentaAbierta(db: ReturnType<typeof baseEnMemoria>) {
   const creada = await createOrderWithItems(VENUE, venta())
@@ -267,7 +290,7 @@ describe('(1) quitarlo devuelve SÓLO el uso que sumó', () => {
 
     const r = await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
     expect(db.catalogo[PROMO].currentUses).toBe(100)
-    await removeOrderDiscount(VENUE, cuenta.id, r.orderDiscountId, 'sesion-1')
+    await removeOrderDiscount(VENUE, cuenta.id, r.orderDiscountId as string, 'sesion-1')
     expect(db.catalogo[PROMO].currentUses).toBe(99)
 
     await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
@@ -669,5 +692,455 @@ describe('🔴 hz:e82938e1:D24: ANULAR la cuenta sin cobrar devuelve el uso que 
     const canjes = consultas.findIndex(q => q.includes('FROM "OrderDiscount" od'))
     expect(discount).toBeGreaterThanOrEqual(0)
     expect(canjes).toBeGreaterThan(discount)
+  })
+})
+
+describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del catálogo que eligió la cajera', () => {
+  const filasDe = (db: ReturnType<typeof baseEnMemoria>, orderId: string) => db.descuentos.filter(d => d.orderId === orderId)
+  afterEach(() => prismaMock.$transaction.mockImplementation((cb: any) => cb(prismaMock)))
+  // Por si alguna escritura queda después de la respuesta: se deja asentar antes de leer la fila.
+  const asentar = () => new Promise(r => setTimeout(r, 0))
+
+  it('🔴 «Otro importe» con un descuento del catálogo: la fila dice su nombre y su id (no «Descuento de la cuenta» manual), y cuenta UN uso', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 10, currentUses: 2 }) })
+    const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
+    const filas = filasDe(db, orden.id)
+    expect(filas).toHaveLength(1)
+    expect(filas[0]).toEqual(
+      expect.objectContaining({ discountId: PROMO, name: 'Primeros 100', isManual: false, type: 'FIXED_AMOUNT', amount: 10 }),
+    )
+    expect(filas[0].isAutomatic).not.toBe(true)
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+
+  it('regresión: una etiqueta de otro negocio o que no existe sigue como «Descuento de la cuenta» manual, sin id y sin uso', async () => {
+    const db = baseEnMemoria({ ajeno: descuento('ajeno', { venueId: 'otro-negocio', currentUses: 0 }) })
+    for (const id of ['ajeno', 'no-existe']) {
+      const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: id }))
+      await asentar()
+      expect(filasDe(db, orden.id)).toEqual([
+        expect.objectContaining({ discountId: null, name: 'Descuento de la cuenta', isManual: true, amount: 10 }),
+      ])
+    }
+    expect(db.catalogo.ajeno.currentUses).toBe(0)
+  })
+
+  it('regresión: en línea, una etiqueta POR RENGLÓN no cuenta, así que tampoco etiqueta la fila (fila con id ⇔ uso contado)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { scope: 'ITEM', currentUses: 2 }) })
+    const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
+    expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: null, name: 'Descuento de la cuenta' })])
+    expect(db.catalogo[PROMO].currentUses).toBe(2)
+  })
+
+  it('🔴 de la cola sin red la etiqueta cuenta y la fila la lleva (aunque el dueño la haya pasado a POR RENGLÓN)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { scope: 'ITEM', currentUses: 2 }) })
+    const orden = await createOrderWithItems(
+      VENUE,
+      venta({ isOfflineReplay: true, createdAtLocal: Date.now(), performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }),
+    )
+    expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: PROMO, name: 'Primeros 100', isManual: false })])
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+
+  /**
+   * v2 (Codex r4 #1 y #2, founder «B»): el id se escribe en la MISMA transacción que suma el uso (después del commit), así que fila con
+   * id ⇔ uso contado. Este doble deshace las filas y el catálogo si la transacción truena, como Postgres, y deja intervenir justo antes
+   * de la transacción del uso (la segunda: la primera es la venta).
+   */
+  function conTransaccionesQueSeDeshacen(db: ReturnType<typeof baseEnMemoria>, antesDeLaSuma?: () => void) {
+    let llamadas = 0
+    prismaMock.$transaction.mockImplementation(async (cb: any) => {
+      if (++llamadas === 2) antesDeLaSuma?.()
+      const filas = db.descuentos.map(f => ({ ...f }))
+      const catalogo = Object.fromEntries(Object.entries(db.catalogo).map(([k, v]) => [k, { ...v }]))
+      try {
+        return await cb(prismaMock)
+      } catch (e) {
+        db.descuentos.splice(0, db.descuentos.length, ...filas)
+        for (const k of Object.keys(db.catalogo)) delete db.catalogo[k]
+        Object.assign(db.catalogo, catalogo)
+        throw e
+      }
+    })
+  }
+
+  it('🔴 v2 (Codex r4 #1): si la suma del uso truena, la fila queda con el nombre y SIN id (quitar en la TPV no resta lo que no se contó)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 10, currentUses: 2 }) })
+    conTransaccionesQueSeDeshacen(db)
+    prismaMock.discount.update.mockRejectedValue(new Error('se cayó la base'))
+    const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
+    expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: null, name: 'Primeros 100', amount: 10 })])
+    expect(filasDe(db, orden.id)[0].isManual).not.toBe(false)
+    expect(db.catalogo[PROMO].currentUses).toBe(2)
+  })
+
+  it('🔴 v2 (Codex r1 #1): el dueño lo borró antes de la suma: la fila queda con el nombre, sin id y sin uso; la venta nunca truena', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
+    conTransaccionesQueSeDeshacen(db, () => delete db.catalogo[PROMO])
+    const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
+    expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: null, name: 'Primeros 100', amount: 10 })])
+  })
+
+  it('🔴 r5 #1: otra caja tiene la fila tomada: la suma no la espera, cuenta el uso como develop y la fila queda sin id', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
+    db.estado.filaOcupada = true
+    const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
+    expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: null, name: 'Primeros 100' })])
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+
+  it('🔴 r8 #2: al responder la venta, la fila ya trae su id (el tope por clienta ya la cuenta)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
+    const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: PROMO, isManual: false })])
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+
+  it('🔴 r8 #1: el id se pone DESPUÉS de sumar todos los descuentos de la venta (no compite con la suma de otro)', async () => {
+    const db = baseEnMemoria({
+      [PROMO]: descuento(PROMO, { currentUses: 2 }),
+      [SIN_TOPE]: descuento(SIN_TOPE, { scope: 'ITEM', currentUses: 7 }),
+    })
+    await createOrderWithItems(
+      VENUE,
+      venta({
+        performedBy: 'sesion-1',
+        discount: 500,
+        descuentoDeCatalogoId: PROMO,
+        items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000, discountId: SIN_TOPE }],
+      }),
+    )
+    expect([db.catalogo[PROMO].currentUses, db.catalogo[SIN_TOPE].currentUses]).toEqual([3, 8])
+    const raw = prismaMock.$queryRaw as jest.Mock
+    const ponerId = raw.mock.calls.flatMap((c, i) =>
+      String((c[0] as any)?.join?.('?') ?? '').includes('SKIP LOCKED') ? [raw.mock.invocationCallOrder[i]] : [],
+    )
+    expect(ponerId).toHaveLength(1)
+    expect(Math.max(...(prismaMock.discount.update as jest.Mock).mock.invocationCallOrder)).toBeLessThan(ponerId[0])
+  })
+
+  it('🔴 r6 #1: si poner el id truena (la base tarda y vence), el uso ya quedó sumado como en develop y la fila queda sin id', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
+    conTransaccionesQueSeDeshacen(db)
+    db.estado.etiquetarTruena = true
+    const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
+    expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: null, name: 'Primeros 100' })])
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+
+  it('r5 #4: si la fila ya no está (la quitaron antes de la suma), el uso cuenta igual que en develop y no se crea ninguna fila', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
+    conTransaccionesQueSeDeshacen(db, () => db.descuentos.splice(0, db.descuentos.length))
+    const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
+    expect(filasDe(db, orden.id)).toEqual([])
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+
+  it('🔴 v2: la venta misma nunca escribe el id (lo escribe sólo la transacción del uso)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
+    const enLaVenta: any[] = []
+    prismaMock.orderDiscount.create.mockImplementation(async ({ data }: any) => {
+      enLaVenta.push({ ...data })
+      const fila = {
+        id: `od-${enLaVenta.length}`,
+        appliedToItemIds: [],
+        discountId: null,
+        usoContado: false,
+        ...data,
+        amount: Number(data.amount),
+      }
+      db.descuentos.push(fila)
+      return fila
+    })
+    await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
+    expect(enLaVenta).toEqual([expect.objectContaining({ name: 'Primeros 100' })])
+    expect(enLaVenta[0].discountId ?? null).toBeNull()
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+
+  it('🔴 Codex r1 #3: si un renglón ya trae ese mismo descuento, la etiqueta no da una segunda fila con su id (un uso, una fila)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { scope: 'ITEM', currentUses: 2 }) })
+    const orden = await createOrderWithItems(
+      VENUE,
+      venta({
+        isOfflineReplay: true,
+        createdAtLocal: Date.now(),
+        performedBy: 'sesion-1',
+        discount: 500,
+        descuentoDeCatalogoId: PROMO,
+        items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000, discountId: PROMO }],
+      }),
+    )
+    const conId = filasDe(db, orden.id).filter(f => f.discountId === PROMO)
+    expect(conId).toHaveLength(1)
+    expect(filasDe(db, orden.id)).toContainEqual(expect.objectContaining({ discountId: null, name: 'Descuento de la cuenta' }))
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+})
+
+describe('🔴 hz:a3cf9914:D17: el descuento que la mesa dio sin red se mide a la hora del toque, no a la de llegada', () => {
+  const haceMin = (min: number) => new Date(Date.now() - min * 60_000)
+
+  it('🔴 venció entre el toque y la reconexión: entra con su descuento y cuenta el uso', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { validUntil: haceMin(1), maxTotalUses: 100, currentUses: 2 }) })
+    const cuenta = await cuentaAbierta(db)
+
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true, horaDelToque: haceMin(10) })
+
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: PROMO, usoContado: true })])
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+
+  it('regresión: ya estaba vencido cuando la mesa lo tocó: se rechaza y no gasta uso', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { validUntil: haceMin(30), maxTotalUses: 100, currentUses: 2 }) })
+    const cuenta = await cuentaAbierta(db)
+
+    await expect(
+      applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true, horaDelToque: haceMin(10) }),
+    ).rejects.toThrow(/expired/)
+    expect(cuenta.filas()).toEqual([])
+    expect(db.catalogo[PROMO].currentUses).toBe(2)
+  })
+
+  it('regresión: EN LÍNEA la hora del toque no cuenta (sólo la cola la trae)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { validUntil: haceMin(1) }) })
+    const cuenta = await cuentaAbierta(db)
+    await expect(
+      applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { horaDelToque: haceMin(10) }),
+    ).rejects.toThrow(/expired/)
+  })
+
+  it('🔴 Codex r2 #2: no estaba vigente ni al tocarlo (empezó después) ni ahora (ya venció): se rechaza, como hoy', async () => {
+    const db = baseEnMemoria({
+      [PROMO]: descuento(PROMO, { validFrom: haceMin(8), validUntil: haceMin(2), maxTotalUses: 100, currentUses: 2 }),
+    })
+    const cuenta = await cuentaAbierta(db)
+
+    await expect(
+      applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true, horaDelToque: haceMin(10) }),
+    ).rejects.toThrow(/expired/)
+    expect(cuenta.filas()).toEqual([])
+    expect(db.catalogo[PROMO].currentUses).toBe(2)
+  })
+
+  it('regresión: empezó después del toque pero sigue vigente al llegar: entra, como hoy', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { validFrom: haceMin(5), maxTotalUses: 100, currentUses: 2 }) })
+    const cuenta = await cuentaAbierta(db)
+
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true, horaDelToque: haceMin(10) })
+
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+
+  it('regresión: de la cola SIN hora (app vieja) se mide a la llegada, como siempre', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { validUntil: haceMin(1) }) })
+    const cuenta = await cuentaAbierta(db)
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true })).rejects.toThrow(
+      /expired/,
+    )
+  })
+})
+
+describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de puros combos) no gasta el uso', () => {
+  /** Codex r7: el aviso no adivina la causa (cuatro rondas la adivinaron mal); la guía del soporte explica las posibles. */
+  const noRebaja = (nombre: string) => `El descuento "${nombre}" no rebaja nada en esta cuenta, así que no se aplicó`
+  /** Una cuenta abierta con un «Otro importe» de $100 y otro de $90 que se marca como renglón de combo. */
+  async function cuentaConCombo(db: ReturnType<typeof baseEnMemoria>, conPlatillo: boolean) {
+    const items = [
+      ...(conPlatillo ? [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }] : []),
+      { name: 'Combo', quantity: 1, unitPrice: 9000 },
+    ]
+    const creada = await createOrderWithItems(VENUE, venta({ items }))
+    for (const r of db.renglones) if (r.orderId === creada.id && Number(r.total) === 90) r.orderPromotionId = 'combo-1'
+    return { id: creada.id, filas: () => db.descuentos.filter(d => d.orderId === creada.id) }
+  }
+
+  /**
+   * Como Postgres: si la transacción truena, TODO vuelve a como estaba (el rechazo de D18 ocurre DENTRO de ella, después del
+   * recálculo): las filas, el contador, la cabecera de la cuenta (totales y `version`) y sus renglones (Codex r4 #3).
+   */
+  function deshacerSiTruena(db: ReturnType<typeof baseEnMemoria>) {
+    prismaMock.$transaction.mockImplementation(async (cb: any) => {
+      const filas = db.descuentos.map(f => ({ ...f }))
+      const catalogo = Object.fromEntries(Object.entries(db.catalogo).map(([k, v]) => [k, { ...v }]))
+      const ordenes = [...db.ordenes].map(([k, v]) => [k, { ...v }] as const)
+      const renglones = db.renglones.map(r => ({ ...r }))
+      try {
+        return await cb(prismaMock)
+      } catch (e) {
+        db.descuentos.splice(0, db.descuentos.length, ...filas)
+        Object.assign(db.catalogo, catalogo)
+        for (const [k, v] of ordenes) db.ordenes.set(k, v)
+        db.renglones.splice(0, db.renglones.length, ...renglones)
+        throw e
+      }
+    })
+  }
+  /** La cabecera de la cuenta tal como está (para comprobar que el rechazo la deja idéntica, `version` incluida). */
+  const cabecera = (db: ReturnType<typeof baseEnMemoria>, id: string) => ({ ...db.ordenes.get(id)! })
+
+  it('🔴 un 10 % sobre una cuenta de puro combo: rechazo con aviso claro, sin fila y el «primeros N» conserva su uso', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
+    deshacerSiTruena(db)
+    const cuenta = await cuentaConCombo(db, false)
+    const antes = cabecera(db, cuenta.id)
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(noRebaja('Primeros 100'))
+    expect(cuenta.filas()).toEqual([])
+    expect(db.catalogo[PROMO].currentUses).toBe(5)
+    expect(cabecera(db, cuenta.id)).toEqual(antes)
+  })
+
+  it('🔴 de la cola sin red tampoco gasta el uso (el importe es $0: no hay nada que honrar)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
+    deshacerSiTruena(db)
+    const cuenta = await cuentaConCombo(db, false)
+    const antes = cabecera(db, cuenta.id)
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true })).rejects.toThrow(
+      BadRequestError,
+    )
+    expect(cuenta.filas()).toEqual([])
+    expect(db.catalogo[PROMO].currentUses).toBe(5)
+    expect(cabecera(db, cuenta.id)).toEqual(antes)
+  })
+
+  it('regresión: con un platillo además del combo, el % rebaja sólo el platillo y cuenta un uso', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
+    const cuenta = await cuentaConCombo(db, true)
+
+    const r = await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+
+    expect(r.amount).toBe(10)
+    expect(db.catalogo[PROMO].currentUses).toBe(6)
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: PROMO, usoContado: true })])
+  })
+
+  it('🔴 Codex r2 #1: si el recálculo deja la fila en $0 (el dueño cambió el platillo a la mitad), se deshace todo y no gasta uso', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
+    deshacerSiTruena(db)
+    const cuenta = await cuentaConCombo(db, true)
+    // Al crear la fila, el platillo deja de llevar descuento de cuenta (lo que leerá el recálculo).
+    const crear = prismaMock.orderDiscount.create.getMockImplementation()!
+    prismaMock.orderDiscount.create.mockImplementation(async (args: any) => {
+      const fila = await crear(args)
+      for (const r of db.renglones) if (r.orderId === cuenta.id) r.orderPromotionId = 'combo-1'
+      return fila
+    })
+
+    const antes = cabecera(db, cuenta.id)
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(/no rebaja nada/)
+    expect(cuenta.filas()).toEqual([])
+    expect(db.catalogo[PROMO].currentUses).toBe(5)
+    expect(cabecera(db, cuenta.id)).toEqual(antes)
+  })
+
+  it('🔴 la cuenta ya no tiene nada por descontar (otro descuento la dejó en $0): rechazo y sin gastar uso', async () => {
+    const db = baseEnMemoria({
+      [SIN_TOPE]: descuento(SIN_TOPE, { type: 'FIXED_AMOUNT', value: 100 }),
+      [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }),
+    })
+    deshacerSiTruena(db)
+    const cuenta = await cuentaAbierta(db)
+    await applyOrderDiscount(VENUE, cuenta.id, SIN_TOPE, 'sesion-1')
+    const antes = cabecera(db, cuenta.id)
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(/nada por descontar/)
+    expect(db.catalogo[PROMO].currentUses).toBe(5)
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: SIN_TOPE })])
+    expect(cabecera(db, cuenta.id)).toEqual(antes)
+  })
+
+  it('🔴 Codex r4 #2 / r5 #3: el dueño mueve la bebida a la categoría que ya tenía descuento: el aviso dice que no queda nada, no culpa a los combos', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
+    deshacerSiTruena(db)
+    // Platillo de $90 (categoría A) y bebida de $10 (categoría B), con un 100 % del motor sólo para la categoría A ($90).
+    const items = [
+      { name: 'Platillo', quantity: 1, unitPrice: 9000 },
+      { name: 'Bebida', quantity: 1, unitPrice: 1000 },
+    ]
+    const creada = await createOrderWithItems(VENUE, venta({ items }))
+    const [platillo, bebida] = db.renglones.filter(r => r.orderId === creada.id)
+    Object.assign(platillo, { productId: 'p-platillo', product: { categoryId: 'cat-A' } })
+    Object.assign(bebida, { productId: 'p-bebida', product: { categoryId: 'cat-B' } })
+    db.descuentos.push({
+      id: 'od-categoria',
+      orderId: creada.id,
+      discountId: null,
+      type: 'PERCENTAGE',
+      value: 100,
+      amount: 90,
+      appliedToItemIds: [],
+      usoContado: false,
+      createdAt: new Date(Date.now() - 60_000),
+      reparto: nuevoRepartoDirigido(90, { [platillo.id]: 90 }, { espejo: false, ambito: { productos: [], categorias: ['cat-A'] } }),
+    })
+    Object.assign(db.ordenes.get(creada.id)!, { discountAmount: 90, total: 10, remainingBalance: 10 })
+    const antes = cabecera(db, creada.id)
+    // Mientras el 10 % se aplica, el DUEÑO pasa la bebida a la categoría A desde el panel: el recálculo extiende el 100 % a toda la
+    // cuenta y el 10 % queda en $0. Sin el cambio de categoría el 10 % rebajaría $10 (se calcula sobre platillo + bebida).
+    const crear = prismaMock.orderDiscount.create.getMockImplementation()!
+    prismaMock.orderDiscount.create.mockImplementation(async (args: any) => {
+      const fila = await crear(args)
+      // Como Postgres: la hora del alta, en la fila GUARDADA (el doble no la pone y devuelve una copia).
+      db.descuentos.find(d => d.id === fila.id)!.createdAt = new Date()
+      bebida.product = { categoryId: 'cat-A' }
+      return fila
+    })
+
+    await expect(applyOrderDiscount(VENUE, creada.id, PROMO, 'sesion-1')).rejects.toThrow('La cuenta ya no tiene nada por descontar')
+    expect(db.catalogo[PROMO].currentUses).toBe(5)
+    expect(db.descuentos.filter(d => d.orderId === creada.id).map(d => d.id)).toEqual(['od-categoria'])
+    expect(cabecera(db, creada.id)).toEqual(antes)
+  })
+
+  it('🔴 Codex r5 #2 / r7: un 0 % sin tope se rechaza sin afirmar una causa (ni el tope ni los combos) y no gasta el uso', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { value: 0, maxTotalUses: 100, currentUses: 5 }) })
+    deshacerSiTruena(db)
+    const cuenta = await cuentaAbierta(db)
+    const antes = cabecera(db, cuenta.id)
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(noRebaja('Primeros 100'))
+    expect(db.catalogo[PROMO].currentUses).toBe(5)
+    expect(cuenta.filas()).toEqual([])
+    expect(cabecera(db, cuenta.id)).toEqual(antes)
+  })
+
+  it('🔴 Codex r7 #1: un 0.004 % sobre puro combo no dice «vale 0 %» (no lo vale): el aviso no adivina la causa', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { value: 0.004, maxTotalUses: 100, currentUses: 5 }) })
+    deshacerSiTruena(db)
+    const cuenta = await cuentaConCombo(db, false)
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(noRebaja('Primeros 100'))
+    expect(db.catalogo[PROMO].currentUses).toBe(5)
+    expect(cuenta.filas()).toEqual([])
+  })
+})
+
+describe('Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo después del recálculo', () => {
+  it('🔴 otra caja ya dio un % que el recálculo ordena DESPUÉS (su fila quedó más nueva): la respuesta trae el importe guardado', async () => {
+    const B80 = 'desc-b80'
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { value: 50 }), [B80]: descuento(B80, { value: 80 }) })
+    // Como Postgres con `select`: `create` devuelve una COPIA, no la fila viva que luego cambia el recálculo.
+    const crear = prismaMock.orderDiscount.create.getMockImplementation()!
+    prismaMock.orderDiscount.create.mockImplementation(async (args: any) => ({ ...(await crear(args)) }))
+    const cuenta = await cuentaAbierta(db)
+    await applyOrderDiscount(VENUE, cuenta.id, B80, 'sesion-2')
+    // La fila de la otra caja quedó con un `createdAt` más nuevo que el de la nuestra (la hora de su alta; p. ej. por el reloj).
+    db.descuentos.find(d => d.discountId === B80)!.createdAt = new Date(Date.now() + 60_000)
+
+    const r = await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+
+    const guardada = db.descuentos.find(d => d.discountId === PROMO)!
+    expect(r.amount).toBe(Number(guardada.amount))
+    expect(r.amount).toBeGreaterThan(0)
   })
 })

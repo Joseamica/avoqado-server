@@ -158,9 +158,12 @@ import {
   checkCortesiaEnDescuento,
   checkCortesiaPermissionIfPresent,
   checkCuponPermissionIfPresent,
+  checkDescuentoDeMesa,
   checkDescuentoDelCliente,
+  esVentaNuevaDeLaCola,
+  exigirDescuentoDeCuenta,
+  recordarPinDeEditarOrden,
   traeDescuentoDelCliente,
-  traeDescuentoManual,
 } from '../middlewares/cortesiaPidePermiso.middleware'
 import { parseCourtesyReviewPublicInput } from '../services/mobile/cortesia-pendiente.public'
 
@@ -792,19 +795,22 @@ const checkPromotionGuardsIfPresent = (req: Request, res: Response, next: NextFu
   )
   const afterPromotion = () => (hasServiceCourse ? checkFeatureAccess('TABLE_SERVICE')(req, res, next) : next())
   const hasPromotion = items.some((item: any) => item?.promotionRef)
-  if (!hasPromotion && !(revisarDescuentoManual && traeDescuentoManual(req.body))) return afterPromotion()
+  // D6 · B (hz:1d10e3f9:D6): el descuento de CUENTA (libre o del catálogo) ya no se juzga aquí: lo juzga quien escribe la venta, con
+  // el que aplica de verdad (`conPermisoDelDescuentoDeCuenta` en el controlador). Aquí quedan la promoción y el descuento del cliente.
+  const traeDelCliente = revisarDescuentoManual && traeDescuentoDelCliente(req.body)
+  if (!hasPromotion && !traeDelCliente) return afterPromotion()
   const afterPermission = () => (hasPromotion ? checkFeatureAccess('PROMOTIONS')(req, res, afterPromotion) : afterPromotion())
+  // La promoción pide `discounts:apply`; lo que acredita (permiso propio o el gerente del PIN por encabezado) también cubre el
+  // descuento de cuenta de la venta: una sola ficha de gerente por petición. Una venta NUEVA de la cola nunca se rechaza por esto:
+  // el escritor la marca si no hay permiso (Codex r1 #8).
+  const promocion = () =>
+    hasPromotion && !esVentaNuevaDeLaCola(req) ? exigirDescuentoDeCuenta(req, res, afterPermission) : afterPermission()
   // Descuento del cliente (fase 2): su rebaja la autoriza el permiso propio o el PIN del cuerpo atado al monto (lo valida el
-  // servicio). Ese PIN no autoriza nada más: una promoción sigue pidiendo `discounts:apply` aquí mismo. Su 403 o el error de la base
-  // (500, reintentable) cortan la cadena: se pasan tal cual.
-  if (revisarDescuentoManual && traeDescuentoDelCliente(req.body)) {
-    return checkDescuentoDelCliente(req, res, (error?: unknown) => {
-      if (error) return next(error)
-      return hasPromotion ? checkPermission('discounts:apply')(req, res, afterPermission) : afterPermission()
-    })
+  // servicio). Ese PIN no autoriza nada más. Su 403 o el error de la base (500, reintentable) cortan la cadena: se pasan tal cual.
+  if (traeDelCliente) {
+    return checkDescuentoDelCliente(req, res, (error?: unknown) => (error ? next(error) : promocion()))
   }
-  // Promoción y rebaja manual comparten el permiso: una sola ficha de gerente por petición, sin consumirla dos veces.
-  return checkPermission('discounts:apply')(req, res, afterPermission)
+  return promocion()
 }
 
 router.post(
@@ -3705,12 +3711,17 @@ router.post(
 /**
  * POST /api/v1/mobile/venues/:venueId/cash-drawer/close
  * Close current cash drawer session.
- * Body: { actualAmount: number (cents), note?: string, staffName: string }
+ * Body: { actualAmount: number (pesos), note?: string, staffName: string, sessionId?: string, localId?: string }
+ * Con sessionId + localId (contrato v3, sin importes): reintento del mismo cierre → 200 { sessionId, status: 'CLOSED', closedAt,
+ * reintento: true }; caja ya cerrada por otro → 409 CAJA_YA_CERRADA { corte: { sessionId, closedAt, cierreAutomatico } }.
+ * El 200 de reintento sale aunque ya no tenga `payments:create` (hz:211a4ce9:D4); el 409 y todo lo demás siguen pidiéndolo.
  */
 router.post(
   '/venues/:venueId/cash-drawer/close',
   authenticateTokenMiddleware,
-  checkPermission('payments:create'),
+  // hz:211a4ce9:D4 — si el permiso dice «no», el reintento de un cierre ya guardado (misma llave y caja) pasa a confirmarse: quitárselo
+  // a la cajera entre el envío y el reintento no convierte en «rechazado» un cierre que existe. Con el permiso, todo igual.
+  checkPermission('payments:create', { reintentoYaAplicado: cashDrawerMobileController.esCierreYaGuardado }),
   cashDrawerMobileController.closeSession,
 )
 
@@ -3777,11 +3788,15 @@ router.post(
   httpOperationGuard(true),
   checkFeatureAccess('TABLE_SERVICE'),
   checkPermission('orders:update'),
+  // D6 (apps viejas): guarda al gerente del PIN de «Editar órdenes»; si tiene los demás permisos, cubre cortesía, aprobación y descuento.
+  recordarPinDeEditarOrden,
   checkTableOwnership('order'),
   // D1 (hz:f34960c5:D1): un descuento de cuenta tipo cortesía (COMP) pide `orders:comp`, con PIN de gerente.
   checkCortesiaEnDescuento,
   // D4 (hz:f34960c5:D4): un % o fijo con «Requiere aprobación» pide `tpv-orders:discount`, con PIN de gerente.
   checkAprobacionDelDescuento,
+  // D6 (hz:1d10e3f9:D6): `discounts:apply`, como su cola sin red y la TPV (salvo que la cortesía o la aprobación ya lo cubrieran).
+  checkDescuentoDeMesa,
   orderMobileController.applyOrderDiscount,
 )
 
@@ -4180,7 +4195,8 @@ router.get(
 router.put(
   '/venues/:venueId/purchase-orders/:poId/status',
   authenticateTokenMiddleware,
-  checkPermission('inventory:create'),
+  // D44 (hz:77bc0e80:D44): «editar», como el panel; con «crear» se aprobaba y se metían existencias.
+  checkPermission('inventory:update'),
   purchaseOrderMobileController.updateStatus,
 )
 
@@ -4192,7 +4208,8 @@ router.put(
 router.post(
   '/venues/:venueId/purchase-orders/:poId/receive',
   authenticateTokenMiddleware,
-  checkPermission('inventory:create'),
+  // D44 (hz:77bc0e80:D44): «editar», como el panel; con «crear» se aprobaba y se metían existencias.
+  checkPermission('inventory:update'),
   purchaseOrderMobileController.receiveStock,
 )
 

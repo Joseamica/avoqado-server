@@ -355,6 +355,20 @@ const WRITERS: Record<string, Writer> = {
       'automático de grupo $10 + cupón 10 % + premio $1 sobre $100 ⇒ $79, igual que el estricto',
     ),
   },
+  // D7 (hz:6d7988af, Codex compat r5 #1): al final de la cadena quita la rebaja del motor que el premio dejó en $0 (sin importe ni
+  // reducción de impuesto: no mueve cabecera ni IVA), sobre la cuenta que su llamador acaba de crear en esa misma transacción.
+  'src/services/online-ordering/beneficios.service.ts#aplicarBeneficiosEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/online-ordering/beneficios.service.ts#simularLaCadena',
+      'src/services/online-ordering/order.service.ts#writeOnlineOrderInTx',
+    ],
+    proof: proof(
+      'tests/integration/online-ordering/canjeEnElFolio.integration.test.ts',
+      'createOnlineOrder',
+      'la rebaja automática que el premio deja en $0 no se enseña, no se guarda ni gasta su último uso',
+    ),
+  },
   // IVA por producto B2: la ÚNICA escritura de repartos, con el tx de quien ya tiene el candado. Cada tarea suma sus llamadores.
   'src/services/shared/repartoDescuentoTx.ts#sincronizarRepartos': {
     class: 'CALLER_LOCKED',
@@ -799,6 +813,13 @@ const WRITERS: Record<string, Writer> = {
     residual:
       'with soltarMarca runs only inside devolverCanjesDeVentaAnuladaEnTx, under the Order lock of the cancelling writer (orderCancelWriters, PROTEGIDA); without it (the empty-order sweep) it writes no OrderDiscount row',
   },
+  // hz:b0c28cec:D17: la fila del importe libre recibe el id de su descuento del catálogo después de contar su uso.
+  'src/services/shared/usoDelDescuento.ts#etiquetarFilaDelImporteLibreEnTx': {
+    class: 'EXCLUDED',
+    reason:
+      'only sets discountId and isManual=false on the account discount row of «Otro importe» (its name was already written at creation): amount, taxReduction and reparto are untouched, so the documentary capture reads the same totals',
+    residual: 'runs only from terminarVentaDeMostrador right after the sale it just created, once its catalog use was counted',
+  },
   // D24 (Codex r1 #4a, r2 #5): la cuenta que se anula suelta la marca de las filas cuyo descuento ya no está en el catálogo.
   'src/services/shared/usoDelDescuento.ts#soltarMarcaDeFilasSinDescuentoEnTx': {
     class: 'EXCLUDED',
@@ -808,11 +829,12 @@ const WRITERS: Record<string, Writer> = {
       'runs only inside devolverCanjesDeVentaAnuladaEnTx, under the Order lock of the cancelling writer (orderCancelWriters, PROTEGIDA)',
   },
   // Tienda híbrida S11 (P2-4): el folio que un beneficio dejó en $0 se cierra pagado sin cobro, en la transacción de quien YA tiene la
-  // cuenta: la que la acaba de crear (createOnlineOrder) o la aceptación de «Mi equipo» (casTransition, tras casTransitionInTx).
+  // cuenta: la que la acaba de crear (crearCuentaEnTx, el cuerpo de createOnlineOrder que F12 comparte con «Ya llegó») o la aceptación
+  // de «Mi equipo» (casTransition, tras casTransitionInTx).
   'src/services/online-ordering/folios.service.ts#cerrarFolioEnCeroEnTx': {
     class: 'CALLER_LOCKED',
     callers: [
-      'src/services/online-ordering/order.service.ts#createOnlineOrder',
+      'src/services/online-ordering/order.service.ts#crearCuentaEnTx',
       'src/services/online-ordering/transitions.service.ts#acceptWithoutCapture',
     ],
     proof: proof(
@@ -925,8 +947,13 @@ const LOCK_HOLDERS: Record<string, string[]> = {
   // la fija «S10 · quien hereda la cuenta» (abajo).
   'src/services/dashboard/discountEngine.service.ts#aplicarDescuentosDelMotorEnTx': [],
   'src/services/online-ordering/beneficios.service.ts#aplicarBeneficiosEnTx': [],
-  // S11: el folio nace y se cierra en $0 en la MISMA transacción (la cuenta es nueva: nadie más la ve).
-  'src/services/online-ordering/order.service.ts#createOnlineOrder': ['writeOnlineOrderInTx(', 'cerrarFolioEnCeroEnTx('],
+  // D7: los dos que le pasan la cuenta a la cadena la acaban de crear en su misma transacción (nadie más la ve); «S10 · quien hereda
+  // la cuenta» fija además que la crean ANTES de llamarla.
+  'src/services/online-ordering/beneficios.service.ts#simularLaCadena': ['crearCuentaDelPedidoEnTx('],
+  'src/services/online-ordering/order.service.ts#writeOnlineOrderInTx': ['crearCuentaDelPedidoEnTx('],
+  // S11: el folio nace y se cierra en $0 en la MISMA transacción (la cuenta es nueva: nadie más la ve). F12: ese cuerpo es
+  // crearCuentaEnTx, en la transacción de quien llama (createOnlineOrder y «Ya llegó», yaLlego.service.ts).
+  'src/services/online-ordering/order.service.ts#crearCuentaEnTx': ['writeOnlineOrderInTx(', 'cerrarFolioEnCeroEnTx('],
   // S11 (R6): la aceptación de «Mi equipo» cierra el $0 en su afterCas, después de casTransitionInTx (candado de la orden).
   'src/services/online-ordering/transitions.service.ts#acceptWithoutCapture': ['casTransition(', 'cerrarFolioEnCeroEnTx('],
   'src/services/mobile/service-charge.mobile.service.ts#syncAutomaticServiceCharges': LOCK,
@@ -990,6 +1017,12 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
   'src/services/tpv/table.tpv.service.ts#moveOrderToTableInTransaction': {
     class: 'METADATA',
     why: 'tableId only (residual: Table FOR UPDATE → Order vs split Order → child insert KEY SHARE Table)',
+  },
+  // hz:ea4f509b:D2: al cambiar de clase, la cuenta de la reserva vieja pasa a la nueva; sólo se mueve el vínculo.
+  'src/services/dashboard/reservation.dashboard.service.ts#rescheduleClassReservation': {
+    class: 'METADATA',
+    why: 'reservationId only: the class change carries the old reservation account to the new one',
+    markers: ['tx.order.updateMany({ where: { reservationId, venueId }, data: { reservationId: creada.id } })'],
   },
   'src/services/tpv/table.tpv.service.ts#assignOrderWaiterInTransaction': { class: 'METADATA', why: 'servedById only' },
   'src/services/tpv/table.tpv.service.ts#assignTable': {
@@ -1436,6 +1469,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/promotions/promotion.service.ts#removePromotionFromOrder': 1,
   'src/services/mobile/loyalty.mobile.service.ts#redeemPointsToOrder': 1,
   'src/services/wallet/redeemStampReward.service.ts#redeemStampReward': 1,
+  // D1 (dirección A): la vista previa del MCP corre el MISMO canje en una transacción que siempre se deshace (ORDER_LOCK_WAIT_BUDGET).
+  'src/services/wallet/redeemStampReward.service.ts#vistaPreviaDelCanje': 1,
   // D36: «Cobrar» de la TPV retira la venta que se dejó antes de cobrar (cancelOrderInTransaction, ORDER_LOCK_WAIT_BUDGET).
   'src/services/tpv/ventaDeCobrarSinCobro.tpv.service.ts#anularVentaDeCobrarSinCobro': 1,
   // D36 «A con ensayo»: la limpieza que anula ventas de Cobrar abandonadas por TPV viejas (cancelOrderInTransaction, mismo presupuesto).
@@ -1505,6 +1540,10 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   // S11: crear el folio (y el pedido de tarjeta) canjea en la misma transacción: el premio bloquea la cuenta NUEVA
   // (bloquearCuentaParaEditar) y el $0 de «Nadie» pasa a «Por entregar» (casTransitionInTx), con el presupuesto único.
   'src/services/online-ordering/order.service.ts#createOnlineOrder': 1,
+  // F12 4b: «Ya llegó» crea el folio del pedido guardado con ese MISMO cuerpo (crearCuentaEnTx), en su propia transacción.
+  'src/services/online-ordering/alLlegar/yaLlego.service.ts#yaLlego': 1,
+  // F12 4c1: la prueba de CAMBIO_DE_TOTAL corre ese mismo cuerpo en su propia transacción (a lo más 4 vueltas) y la deshace siempre.
+  'src/services/online-ordering/alLlegar/yaLlego.service.ts#cambioDeTotal': 1,
   'src/services/online-ordering/card/confirm.service.ts#confirmCardAuthorization': 1,
   // D661 (3C): decide con el reloj real, bajo el candado de la cuenta, si un cobro en duda de «Nadie» se vuelve a mandar.
   'src/services/online-ordering/card/reconcile.service.ts#captureRetryStep': 1,
@@ -1618,7 +1657,7 @@ function orderLockHelpers(code: Map<string, string>, calls: Call[]): Set<string>
   const helpers = new Set(['lockExistingOrderForPayment', 'bloquearVentaParaLiga'])
   if (hasOrderedOrderClaim(code.get('src/services/shared/tableOrderLock.ts#lockOrdersForUpdate') ?? '')) helpers.add('lockOrdersForUpdate')
   if (hasOrderedOrderClaim(code.get('src/services/shared/tableOrderLock.ts#lockTableOrderScope') ?? '')) helpers.add('lockTableOrderScope')
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false
     for (const [key, body] of code) {
       const name = key.split('#')[1]

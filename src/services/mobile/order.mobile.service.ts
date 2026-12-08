@@ -30,14 +30,24 @@ import type { ContratoDePrecio, OrderStatus, OriginSystem, PaymentStatus, Paymen
 import socketManager from '../../communication/sockets'
 import { SocketEventType } from '../../communication/sockets/types'
 import logger from '../../config/logger'
-import AppError, { BadRequestError, ConflictError, ForbiddenError, NotFoundError, RegaloSinPermisoError } from '../../errors/AppError'
+import AppError, {
+  BadRequestError,
+  ConflictError,
+  DescuentoDeCuentaSinPermisoError,
+  ForbiddenError,
+  GerenteQueAutorizoNoActivoError,
+  NotFoundError,
+  RegaloSinPermisoError,
+} from '../../errors/AppError'
 import { operationHash } from '../../utils/operationHash'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
 import type { CustomerAttributionActor } from '../shared/customerAttributionPolicy'
 import { assertCustomerAttributionUnderLock } from '../shared/ligaDeClienteEnVenta'
+import { esSentenciaVencida } from '../shared/lockWait'
 import { validateStaffVenue } from '../../utils/staff-venue.util'
 import { anotarVendedorDeBajaEnTx, validarVendedor, type VendedorDeBaja } from '../shared/vendedorDadoDeBaja'
+import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { generateAndStoreReceipt } from '../dashboard/receipt.dashboard.service'
 import {
   resolveTenderForCharge,
@@ -81,12 +91,31 @@ import {
   validateDiscountActive,
   validateDiscountScopeForItem,
 } from '../shared/discount.service'
-import { apartarUsoDeMesaEnTx, devolverUsoDelDescuentoEnTx, sumarUsosDeVentaEnTx } from '../shared/usoDelDescuento'
-import { anotarEnvioEnTx, envioYaHechoEnTx, firmaDelManual, type DescuentoManualDeMesa } from '../shared/llaveDelDescuentoDeMesa'
+import {
+  apartarUsoDeMesaEnTx,
+  devolverUsoDelDescuentoEnTx,
+  etiquetarFilaDelImporteLibreEnTx,
+  sumarUsosDeVentaEnTx,
+  tomarDescuentoEnTx,
+} from '../shared/usoDelDescuento'
+import {
+  anotarCortesiaEnTx,
+  anotarEnvioEnTx,
+  cortesiaYaDadaEnTx,
+  DESCUENTO_YA_APLICADO,
+  envioYaHechoEnTx,
+  firmaDelManual,
+  type DescuentoManualDeMesa,
+} from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
 import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
-import { conservarDescuentoHistorico, revertirDescuentoDelRenglon, sincronizarRepartos } from '../shared/repartoDescuentoTx'
+import {
+  conservarDescuentoHistorico,
+  revertirDescuentoDelRenglon,
+  sincronizarRepartos,
+  type ResultadoDeRecorte,
+} from '../shared/repartoDescuentoTx'
 import { applyPromotionToOrder, type PromotionSelection } from '../promotions/promotion.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
@@ -109,7 +138,14 @@ import {
 } from '../shared/orderCancelGuard'
 import { combinarContratos } from '../fiscal/contratoDePrecio'
 import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../shared/descuentoDelCliente.service'
-import { leerAutorizacionDelDescuentoConTope } from './permission-override.mobile.service'
+import {
+  cubreElImporte,
+  leerAutorizacionDelDescuentoConTope,
+  membresiasVivasEnTx,
+  reclamarPinDeCuentaEnTx,
+  type ValorDelPin,
+} from './permission-override.mobile.service'
+import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
 import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
 import { exigirLugarEsperado, juzgarFalloDelCandado, type EsperadoDeAnular, type EsperadoDeUnir } from '../shared/lugarEsperado'
@@ -216,6 +252,13 @@ import {
   type CambioDePrecio,
 } from './precioQueVioElCliente'
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import {
+  CUENTA_CON_ABONO,
+  CUENTA_CON_ABONO_SIN_DESCUENTOS,
+  abonoDeLaCuentaEnTx,
+  rechazarSiHayCobroEnLaTerminal,
+  textoDeCuentaConAbono,
+} from '../shared/cuentaConAbono'
 
 /**
  * «Cobrar sin red» (S6): una venta de la cola de una TERMINAL que sube más de estos minutos después de cobrarse no manda comanda a
@@ -352,7 +395,10 @@ export interface CreateOrderInput {
    * `autorizacionDelDescuento` del cliente y el descuento con tope ≥ `montoCents`. Igual en línea y en la cola.
    */
   descuentoDelCliente?: { discountId: string; montoCents: number } | null
-  /** Server-owned: la sesión tiene `discounts:apply` (lo comprobó el guard de la ruta en ESTE request). Nunca del cuerpo. */
+  /**
+   * Server-owned: la SESIÓN tiene `discounts:apply` en este negocio (lo comprobó el controlador o el guard de ESTE request). Nunca del
+   * cuerpo. Lo leen el descuento del cliente y, D6 · B, el juez del descuento de cuenta del escritor (`juzgarDescuentoDeCuentaEnTx`).
+   */
   descuentoConPermisoPropio?: boolean
   /**
    * D4 (server-owned): la sesión puede aplicar un % o fijo con «Requiere aprobación»: tiene `tpv-orders:discount` (`{}`) o la
@@ -360,12 +406,24 @@ export interface CreateOrderInput {
    */
   aprobacionDelDescuento?: { porPin?: string }
   /**
+   * D6 (server-owned, nunca del cuerpo): la membresía del gerente cuyo PIN por encabezado (`X-Permission-Override`) dio
+   * `discounts:apply` en ESTE request (lo gastó `checkPermission` en la ruta o en `conPermisoDelDescuentoDeCuenta`).
+   */
+  descuentoDeCuentaAutorizadoPor?: string
+  /**
    * D4: la etiqueta del descuento de CUENTA del catálogo que la caja manda como importe libre (`discount`). No cambia el dinero:
    * sólo hace que se revise su aprobación y que la fila guarde quién la dio.
    */
   descuentoDeCatalogoId?: string | null
-  /** El token del PIN de gerente que autoriza un descuento, del CUERPO (no del `X-Permission-Override`). Se lee sin gastar. */
+  /**
+   * El token del PIN de gerente que autoriza un descuento, del CUERPO (no del `X-Permission-Override`). El del cliente se lee sin
+   * gastar (atado a su tope); el de un descuento de cuenta (D6) lo gasta la venta que lo aplica (`reclamarPinDeCuentaEnTx`).
+   */
   autorizacionDelDescuento?: string | null
+  /** D21: el carrito de la caja que pidió el PIN del descuento de cuenta (`descuento-venta:…:<carrito>:…`). Sólo lo mandan las cajas nuevas. */
+  ventaDelDescuento?: string
+  /** D21: el subtotal BRUTO que vio la caja (centavos, el `subtotal` del cuerpo). Sólo mide si el % del PIN cubre el importe libre. */
+  subtotalDeLaCaja?: number
   tip?: number // cents
   note?: string | null
   splitType?: string | null
@@ -1108,6 +1166,169 @@ async function anotarRegaloSinPermisoEnTx(
   })
 }
 
+/**
+ * D6: quién puso el descuento de cuenta (membresía), quién lo autorizó con su PIN y si entró de la cola sin permiso. `comboSinPermiso`
+ * (B v2, Codex B r2 #6): la venta de la cola trae combo sin permiso propio ni PIN por encabezado; el PIN del cuerpo cubre sólo la cuenta.
+ */
+type AutoridadDeLaCuenta = { aplico?: string | null; autorizadoPor?: string; sinPermiso?: true; comboSinPermiso?: true }
+
+/** D6: el PIN del cuerpo ya lo usó otra venta, o su gerente ya no existe. En línea es un 403: la venta no nace. */
+export const DESCUENTO_DE_CUENTA_SIN_AUTORIZACION = 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION'
+
+/**
+ * D6 · B: lo que la venta ESCRIBE y pide `discounts:apply`: `etiqueta` = la llave del PIN del descuento de cuenta que aplica de
+ * verdad (el id del catálogo o `manual`), o null si no hay o lo juzga otro candado aquí mismo; `combos` = aplica promociones.
+ */
+type LoQueSeJuzga = {
+  etiqueta: string | null
+  combos: boolean
+  cuadra?: (valor: ValorDelPin) => boolean
+  /**
+   * Publicar 6-dic (Codex compat r1 #1; la regla de D13, founder 6-dic «A»): en línea, el importe libre trae la etiqueta de un descuento
+   * que AHORA no es de toda la cuenta (el dueño lo cambió con el carrito abierto: a productos, categorías o grupo de clientes). Su nombre, para decirlo en vez del 403 con teclado que ningún
+   * PIN resuelve.
+   */
+  etiquetaQueCambioDeAlcance?: string | null
+}
+
+/**
+ * 🔴 DINERO (D6 · B, hz:1d10e3f9:D6, founder 5-dic: «el escritor es el único juez»). En la transacción de la venta, con el descuento de
+ * cuenta que la venta APLICA (nunca lo que diga el cuerpo, Codex r3 #3, r4 #1 #2 #4): pasa con el permiso de la sesión; o con el PIN
+ * del cuerpo de ESE descuento, vigente y libre, que la venta gasta para su orden (lo puso quien lo pidió, Codex r3 #7); o con el
+ * gerente de un PIN por encabezado de este request. Si no: de la cola entra marcada (ya se cobró, D4 r5); en línea, 403 — el
+ * específico si su PIN ya lo gastó otra venta, o `DescuentoDeCuentaSinPermisoError`, que el controlador convierte en el 403 canónico
+ * con teclado. Los combos en línea los juzga la ruta; de la cola, sin permiso, también entran marcados (Codex r1 #8).
+ */
+async function juzgarDescuentoDeCuentaEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  input: CreateOrderInput,
+  orderId: string,
+  enLaCola: boolean,
+  juzga: LoQueSeJuzga,
+): Promise<AutoridadDeLaCuenta> {
+  const comboDeLaCola = enLaCola && juzga.combos
+  if ((juzga.etiqueta === null && !comboDeLaCola) || input.descuentoConPermisoPropio === true) return {}
+  const sesion = () => membresiaDeLaSesion(tx, venueId, input.performedBy)
+  // Codex B r1 #2: el PIN por encabezado de este request (ya gastado por la ruta o el controlador) va PRIMERO: con él no se gasta
+  // además el del cuerpo. Su gerente, con la fila tomada (#5): si lo borraron, no autoriza.
+  const porEncabezado = input.descuentoDeCuentaAutorizadoPor
+  if (porEncabezado && (await membresiasVivasEnTx(tx, venueId, [porEncabezado])).has(porEncabezado)) {
+    return { aplico: await sesion(), autorizadoPor: porEncabezado }
+  }
+  // B v2 (Codex código r1 #3): sin descuento de cuenta que juzgar (no hay, o lo cubrió otro candado: D4, cortesía, cupón, el del
+  // cliente), lo único que entra sin permiso es el combo de la cola: su marca va aparte y la cuenta conserva su DISCOUNT_APPLIED.
+  if (juzga.etiqueta === null) return { aplico: await sesion(), comboSinPermiso: true }
+  const token = input.autorizacionDelDescuento?.trim()
+  let yaUsado = false
+  let gerenteNoActivo = false
+  let noCuadra = false
+  if (token) {
+    // D21: la llave atada de las cajas nuevas sólo sirve a su carrito y si su valor cubre lo que se escribe.
+    const pin = await reclamarPinDeCuentaEnTx(tx, venueId, token, juzga.etiqueta, orderId, undefined, {
+      venta: input.ventaDelDescuento ?? null,
+      cuadra: juzga.cuadra ?? (() => false),
+    })
+    if (pin.reclamado) {
+      // B v2 (Codex B r2 #6): el PIN de la cuenta no autoriza el combo: de la cola, sin permiso, el combo queda marcado.
+      const combo = enLaCola && juzga.combos ? { comboSinPermiso: true as const } : {}
+      return { aplico: pin.pidio ?? (await sesion()), autorizadoPor: pin.autorizadoPor, ...combo }
+    }
+    yaUsado = pin.yaUsado
+    gerenteNoActivo = pin.gerenteNoActivo === true
+    noCuadra = pin.noCuadra === true
+  }
+  if (enLaCola) return { aplico: await sesion(), sinPermiso: true }
+  // D21: el PIN es de ESE descuento, pero lo pidió otro carrito o el valor ya no es el que vio el gerente.
+  if (noCuadra) {
+    throw new ForbiddenError(
+      'El descuento cambió o es de otro carrito: el código del gerente no lo cubre. Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
+      DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
+    )
+  }
+  // B v2 (QA en API, 5-dic): el gerente dado de baja no es «ya se usó»; ANDROID #444 muestra este texto tal cual.
+  if (gerenteNoActivo) {
+    throw new ForbiddenError(
+      'El gerente que autorizó este descuento ya no está activo en el negocio. Quita el descuento y vuelve a ponerlo para que otro gerente lo autorice.',
+      DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
+    )
+  }
+  if (yaUsado) {
+    throw new ForbiddenError(
+      'El código del gerente para este descuento ya se usó en otra venta (también si se anuló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
+      DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
+    )
+  }
+  // Publicar 6-dic: el descuento cambió de alcance con el carrito abierto. Como D13 (Mesas): se rechaza con el porqué y la salida, nunca
+  // con el teclado del gerente (su PIN sería de la llave vieja). ANDROID muestra este texto tal cual (mismo código que el de arriba).
+  if (juzga.etiquetaQueCambioDeAlcance != null) {
+    throw new ForbiddenError(
+      `El descuento «${juzga.etiquetaQueCambioDeAlcance}» cambió mientras lo aplicabas: ya no se puede usar en toda la cuenta. Quítalo de la cuenta para cobrar.`,
+      DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
+    )
+  }
+  throw new DescuentoDeCuentaSinPermisoError()
+}
+
+/**
+ * D6: el rastro del descuento de cuenta (libre o del catálogo; no el cupón ni el del cliente, que tienen el suyo), en la MISMA
+ * transacción: `DISCOUNT_APPLIED` con quién lo puso y quién lo autorizó, como el de Mesas. Si entró de la cola sin permiso ni PIN,
+ * `DESCUENTO_SIN_PERMISO_SIN_RED` (también sin fila: una promoción).
+ */
+async function anotarDescuentoDeCuentaEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  input: CreateOrderInput,
+  orderId: string,
+  fila: Prisma.OrderDiscountUncheckedCreateInput | null,
+  autoridad: AutoridadDeLaCuenta,
+  /** La etiqueta del catálogo que la fila del importe libre lleva (su id se escribe después de confirmar el uso, D17 v2). */
+  etiquetaDeLaFila?: string,
+): Promise<void> {
+  if (!fila && !autoridad.sinPermiso && !autoridad.comboSinPermiso) return
+  // Codex r4 #8: en la bitácora, quien lo puso es quien lo hizo (la sesión o quien pidió el PIN), no el vendedor elegido de la fila.
+  const aplico = autoridad.aplico ?? (await membresiaDeLaSesion(tx, venueId, input.performedBy)) ?? fila?.appliedById ?? null
+  // B v2 (Codex B r2 #6, plan r1 #6): el combo sin permiso lleva SU marca, aparte de la cuenta que sí autorizó el PIN (la misma que
+  // deja una venta de la cola con puro combo).
+  if (autoridad.comboSinPermiso) {
+    await writeLegacyActivityAuditTx(tx, {
+      staffId: input.performedBy ?? null,
+      venueId,
+      action: 'DESCUENTO_SIN_PERMISO_SIN_RED',
+      entity: 'Order',
+      entityId: orderId,
+      data: {
+        orderId,
+        discountId: null,
+        nombre: null,
+        amount: 0,
+        aplicadoPor: aplico,
+        autorizadoPor: null,
+        externalId: input.externalId ?? null,
+      },
+    })
+  }
+  if (!fila && !autoridad.sinPermiso) return
+  await writeLegacyActivityAuditTx(tx, {
+    staffId: input.performedBy ?? null,
+    venueId,
+    action: autoridad.sinPermiso ? 'DESCUENTO_SIN_PERMISO_SIN_RED' : 'DISCOUNT_APPLIED',
+    entity: 'Order',
+    entityId: orderId,
+    data: {
+      orderId,
+      // B v2 (Codex código r1 #3): el descuento que la fila de verdad lleva; una fila manual no hereda el id que pidió el cuerpo.
+      discountId: fila ? (fila.discountId ?? etiquetaDeLaFila ?? null) : (input.descuentoDeCatalogoId ?? input.orderDiscountId ?? null),
+      nombre: fila?.name ?? null,
+      amount: fila ? Number(fila.amount) : 0,
+      aplicadoPor: aplico,
+      // Codex código r2 #4: quien firma la fila (el del regalo manda sobre el PIN de cuenta, `firmasDelDescuentoLibre`), el mismo aquí.
+      autorizadoPor: fila?.authorizedById ?? autoridad.autorizadoPor ?? null,
+      ...(autoridad.sinPermiso ? { externalId: input.externalId ?? null } : {}),
+    },
+  })
+}
+
 const AVISO_DESCUENTO_SIN_PERMISO = 'DESCUENTO_SIN_PERMISO' satisfies AvisoVentaSinRed
 const AVISO_PRECIO_CAMBIADO = 'PRECIO_CAMBIADO' satisfies AvisoVentaSinRed
 
@@ -1754,7 +1975,12 @@ export type VentaDeMostradorEnTx =
        * D19 (encargo 5b78aa): los descuentos de catálogo cuyo uso gasta esta venta y quién la subió. Se suman DESPUÉS del commit, en su
        * propia transacción corta (`terminarVentaDeMostrador`): la venta nunca toma la fila `Discount` (Codex r3 #3–#5, r4 #4–#6).
        */
-      usosPorSumar: { ids: string[]; quien: string | null }
+      usosPorSumar: {
+        ids: string[]
+        quien: string | null
+        /** hz:b0c28cec:D17 v2: la fila del importe libre que recibe el id de su etiqueta en la MISMA transacción que suma su uso. */
+        etiqueta?: { discountId: string; orderDiscountId: string }
+      }
     }
 /** La venta recién creada (no la de una llave que ya existía). */
 export type VentaDeMostradorCreada = Exclude<VentaDeMostradorEnTx, { existente: OrdenCreada }>
@@ -1960,8 +2186,13 @@ function firmasDelDescuentoLibre(
   appliedById: string | null,
   regalo: AutorizacionDelRegalo | null,
   delCliente: DescuentoDelClienteAutorizado | null,
+  /** D6: el gerente cuyo PIN autorizó el descuento de cuenta libre (`juzgarDescuentoDeCuentaEnTx`). El del regalo manda si lo hay. */
+  pinDeCuenta?: string,
 ): Pick<Parameters<typeof filaDeDescuentoDeCuenta>[0], 'appliedById' | 'authorizedById' | 'delCliente'> {
-  if (!delCliente) return { appliedById, ...autorizadorDelRegalo(regalo) }
+  if (!delCliente) {
+    const authorizedById = autorizadorDelRegalo(regalo).authorizedById ?? pinDeCuenta
+    return { appliedById, ...(authorizedById ? { authorizedById } : {}) }
+  }
   const authorizedById = delCliente.authorizedById ?? autorizadorDelRegalo(regalo).authorizedById
   return {
     appliedById: delCliente.appliedById,
@@ -2007,6 +2238,13 @@ export async function crearVentaDeMostradorEnTx(
     if (existente) return { existente }
     // D9: si el POS ya devolvió esta venta a «Carritos guardados» (cerró su llave), la cuenta no nace.
     await rechazarSiLaLlaveSeCerroEnTx(tx, venueId, externalId)
+  }
+  // 🔴 D6 · B v2 (Codex código r1 #1): el gerente del PIN de D4 aprueba sólo si sigue ACTIVO, y queda tomado hasta confirmar (como en
+  // Mesas). En línea, 403; de la cola nunca se rechaza: entra como «sin aprobación» (D4 r5), sin su firma.
+  const porPinDeD4 = input.aprobacionDelDescuento?.porPin
+  if (porPinDeD4 && !(await membresiasVivasEnTx(tx, venueId, [porPinDeD4])).has(porPinDeD4)) {
+    if (!enLaCola) throw new GerenteQueAutorizoNoActivoError()
+    input = { ...input, aprobacionDelDescuento: undefined }
   }
   // Una ficha de barra sólo se abre abriendo la mesa. Lo que llega por la cola sin red ya se vendió: no se rechaza por esto.
   if (!enLaCola) await rechazarSiEsFicha(tx, venueId, input.tableId, FICHA_SOLO_SE_ABRE)
@@ -2086,9 +2324,42 @@ export async function crearVentaDeMostradorEnTx(
   const idDeLaEtiqueta = input.descuentoDeCatalogoId ?? input.descuentoDelCliente?.discountId
   const etiquetaDeCuenta =
     !orderDiscount && idDeLaEtiqueta && (input.discount ?? 0) > 0
-      ? await tx.discount.findFirst({ where: { id: idDeLaEtiqueta, venueId }, select: { requiresApproval: true, type: true, scope: true } })
+      ? await tx.discount.findFirst({
+          where: { id: idDeLaEtiqueta, venueId },
+          select: { requiresApproval: true, type: true, scope: true, name: true },
+        })
       : null
   const cuentaPideAprobacion = pideAprobacionDeGerente(orderDiscount) || pideAprobacionDeGerente(etiquetaDeCuenta)
+  // 🔴 D6 · B: el descuento de cuenta que ESTA venta escribe de verdad y que juzga `juzgarDescuentoDeCuentaEnTx`: el del catálogo por
+  // id (manda sobre el libre), o el libre con su etiqueta. No entran los que ya juzga otro candado aquí mismo: el cupón, la cortesía
+  // (COMP: `canCompItems` arriba), el que pide aprobación cuando D4 pasó (`tpv-orders:discount` incluye `discounts:apply`; sólo el que
+  // de verdad la pide, Codex r2 #7) y el descuento del cliente (`autorizarDescuentoDelCliente`).
+  // Codex B r1 #3: la etiqueta del importe libre sólo la cubre D4 si es de CUENTA (una de renglón no se registra como la de la cuenta).
+  // 🔴 B v2 (founder 5-dic «a», Codex B r2 #1 y #2): la llave es lo que se ESCRIBE. Por id: sólo un descuento de CUENTA (uno de renglón
+  // aplicado a toda la cuenta no lo cubre ningún PIN de cuenta; D4 tampoco lo exime). El importe libre lleva la llave de su etiqueta
+  // sólo si ésta queda registrada en la fila (la regla de `etiquetaQueSuma`: un descuento de CUENTA del negocio; de la cola, cualquiera
+  // del negocio); si se borró o es de renglón, lo que se escribe es un importe libre «Descuento de la cuenta» y lo cubre el del manual.
+  const cubiertoPorD4 = (d: Parameters<typeof pideAprobacionDeGerente>[0] & { scope?: string | null }) =>
+    d?.scope === 'ORDER' && pideAprobacionDeGerente(d) && !!input.aprobacionDelDescuento
+  // Codex código r1 #2: la misma regla que `etiquetaPedida` (abajo): si un renglón ya trae ese descuento, la fila de la cuenta es manual.
+  const etiquetaRegistrada =
+    etiquetaDeCuenta != null &&
+    input.descuentoDeCatalogoId &&
+    (enLaCola || etiquetaDeCuenta.scope === 'ORDER') &&
+    !discounts.some(d => d.id === input.descuentoDeCatalogoId)
+      ? input.descuentoDeCatalogoId
+      : null
+  const etiquetaDelJuicio = cupon
+    ? null
+    : orderDiscount
+      ? orderDiscount.type === 'COMP' || cubiertoPorD4(orderDiscount)
+        ? null
+        : orderDiscount.scope === 'ORDER'
+          ? orderDiscount.id
+          : `renglon:${orderDiscount.id}` // ningún PIN de cuenta tiene esta llave (`createPermissionOverrideSchema`)
+      : (input.discount ?? 0) > 0 && !prep.descuentoDelCliente && !(etiquetaDeCuenta && cubiertoPorD4(etiquetaDeCuenta))
+        ? (etiquetaRegistrada ?? 'manual')
+        : null
   // D4 r5 (Codex, apps viejas): la venta de la cola ya se cobró; sin la acreditación entra igual (como antes de #423), sin aprobador.
   const sinAprobacionEnLaCola = enLaCola && !input.aprobacionDelDescuento
   if (cuentaPideAprobacion && !input.aprobacionDelDescuento && !sinAprobacionEnLaCola) throw sinAprobacionDelDescuento()
@@ -2190,24 +2461,37 @@ export async function crearVentaDeMostradorEnTx(
   // El del cliente cuenta con la misma condición de siempre; la etiqueta, sólo si su importe libre quedó registrado como descuento de la
   // cuenta (sin catálogo, cupón ni descuento del cliente que manden sobre él: una rebaja = un uso, Codex r4 #2). Un id ajeno al negocio
   // no cuenta nada (la suma filtra por `venueId`).
-  const usosDeLaVenta = (conDelCliente: boolean, importeLibreRegistrado: boolean): VentaDeMostradorCreada['usosPorSumar'] => ({
+  // Codex r5 #2: en línea, sólo una etiqueta de CUENTA del negocio (la que se leyó arriba); una de renglón no puede gastar su cupo
+  // con una rebaja de cuenta. Codex r6 #1: de la cola, cualquier etiqueta del negocio: la venta ya se cobró con ella y el dueño pudo
+  // cambiar el alcance antes de que sincronizara. hz:b0c28cec:D17 v2: la fila del importe libre lleva el NOMBRE de esta etiqueta desde
+  // aquí, y su id sólo se escribe después de confirmar su uso (`etiquetarFilaDelImporteLibreEnTx`): fila con id ⇒
+  // uso contado, así que «Quitar» en la TPV nunca devuelve un uso que no se sumó (Codex r4 #1), y la venta no toca la fila `Discount`
+  // (un borrado del dueño a la vez nunca la frena ni la tumba, Codex r1 #1 y r2 #1). Codex r1 #3: si un renglón ya trae ese mismo
+  // descuento, la etiqueta no da otra fila con su id (el uso ya cuenta una vez por el renglón).
+  const etiquetaQueSuma =
+    !orderDiscount &&
+    !cupon &&
+    !prep.descuentoDelCliente &&
+    input.descuentoDeCatalogoId &&
+    etiquetaDeCuenta != null &&
+    (enLaCola || etiquetaDeCuenta.scope === 'ORDER')
+      ? { discountId: input.descuentoDeCatalogoId, name: etiquetaDeCuenta.name }
+      : undefined
+  const etiquetaPedida = etiquetaQueSuma && !discounts.some(d => d.id === etiquetaQueSuma.discountId) ? etiquetaQueSuma : undefined
+  const usosDeLaVenta = (
+    conDelCliente: boolean,
+    importeLibreRegistrado: boolean,
+    filaDelImporteLibre?: { id: string; discountId: string | null } | null,
+  ): VentaDeMostradorCreada['usosPorSumar'] => ({
     ids: [
       ...venta.discounts.map(d => d.id),
       ...(conDelCliente && prep.descuentoDelCliente ? [prep.descuentoDelCliente.discountId] : []),
-      // Codex r5 #2: en línea, sólo una etiqueta de CUENTA del negocio (la que se leyó arriba); una de renglón no puede gastar su cupo
-      // con una rebaja de cuenta. Codex r6 #1: de la cola, cualquier etiqueta del negocio: la venta ya se cobró con ella y el dueño pudo
-      // cambiar el alcance antes de que sincronizara.
-      ...(importeLibreRegistrado &&
-      !orderDiscount &&
-      !cupon &&
-      !prep.descuentoDelCliente &&
-      input.descuentoDeCatalogoId &&
-      etiquetaDeCuenta != null &&
-      (enLaCola || etiquetaDeCuenta.scope === 'ORDER')
-        ? [input.descuentoDeCatalogoId]
-        : []),
+      ...(importeLibreRegistrado && etiquetaQueSuma ? [etiquetaQueSuma.discountId] : []),
     ],
     quien: input.performedBy ?? validatedStaffId ?? null,
+    ...(importeLibreRegistrado && etiquetaPedida && filaDelImporteLibre && filaDelImporteLibre.discountId == null
+      ? { etiqueta: { discountId: etiquetaPedida.discountId, orderDiscountId: filaDelImporteLibre.id } }
+      : {}),
   })
 
   if (input.tableId) await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [input.tableId] })
@@ -2302,6 +2586,30 @@ export async function crearVentaDeMostradorEnTx(
           select: { id: true },
         })
       : null
+  // D6 · B: el juicio del descuento de cuenta, con lo que la venta aplica. Con el PIN de un gerente o de la cola sin permiso, lo puso
+  // quien pidió el PIN (o la sesión), no el vendedor elegido (como D4); su autorizador queda en la fila.
+  const autoridadDeLaCuenta = await juzgarDescuentoDeCuentaEnTx(tx, venueId, input, createdOrder.id, enLaCola, {
+    etiqueta: etiquetaDelJuicio,
+    combos: promocionesUnicas.length > 0,
+    // 🔴 D21: por id, el importe lo calcula el SERVIDOR con el valor del catálogo de HOY, así que el de la llave debe ser ése; el
+    // importe libre es el de la caja y el PIN lo acota (`cubreElImporte`).
+    // El valor de la llave, como lo arma la caja (`valorDelPinDeCuenta`): % en diezmilésimas hacia arriba, monto en centavos half-up.
+    cuadra: orderDiscount
+      ? v => {
+          const valor = new Prisma.Decimal(orderDiscount.value.toString())
+          if (orderDiscount.type === 'PERCENTAGE')
+            return v.tipo === 'p' && valor.mul(10000).toDecimalPlaces(0, Prisma.Decimal.ROUND_CEIL).eq(v.n)
+          if (orderDiscount.type === 'FIXED_AMOUNT')
+            return v.tipo === 'm' && valor.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).eq(v.n)
+          return false
+        }
+      : v => cubreElImporte(v, input.discount ?? 0, input.subtotalDeLaCaja),
+    etiquetaQueCambioDeAlcance:
+      !enLaCola && etiquetaDelJuicio === 'manual' && input.descuentoDeCatalogoId && etiquetaDeCuenta && etiquetaDeCuenta.scope !== 'ORDER'
+        ? (etiquetaDeCuenta.name ?? 'del catálogo')
+        : null,
+  })
+  const aplicoLaCuenta = autoridadDeLaCuenta.aplico ?? appliedByStaffVenue?.id ?? null
   // D12: el renglón ajustado lleva el ajuste Y, si tiene, su descuento de catálogo; la fila del catálogo sólo explica lo suyo.
   const ajusteDelRenglon = new Map(ajustesDePrecio.map(a => [a.itemId, a.pesos]))
   // Encargo f998c8: el motivo del descuento de la cuenta (el de catálogo, el libre o el del cliente; la app sólo lo manda si lo pidió).
@@ -2401,14 +2709,15 @@ export async function crearVentaDeMostradorEnTx(
   if (promocionesUnicas.length === 0) {
     // B2 (founder, 27-sep): el descuento de CUENTA es su propia fila; la cabecera ya lo trae (`discountDecimal`). El de
     // catálogo, sobre los renglones sin cortesía (como `/tpv/with-items`).
+    let filaDeCuenta: { id: string; discountId: string | null } | null = null
+    let filaDeCuentaAnotada: Prisma.OrderDiscountUncheckedCreateInput | null = null
     if (orderLevelDiscountDecimal > 0) {
-      const appliedById = appliedByStaffVenue?.id ?? null
       const filaSinAprobador = orderDiscount
         ? filaDeDescuentoDeCatalogoEnCuenta({
             orderId: createdOrder.id,
             discount: orderDiscount,
             montoPesos: orderLevelDiscountDecimal,
-            appliedById,
+            appliedById: aplicoLaCuenta,
             renglonesSinCortesia: createdOrder.items.filter(item => !item.isCortesia).map(item => item.id),
             tope:
               cupon && orderDiscount.type === 'PERCENTAGE' && orderDiscount.maxDiscountAmount != null
@@ -2418,13 +2727,28 @@ export async function crearVentaDeMostradorEnTx(
         : filaDeDescuentoDeCuenta({
             orderId: createdOrder.id,
             montoPesos: orderLevelDiscountDecimal,
-            ...firmasDelDescuentoLibre(appliedById, regaloSinPromociones, prep.descuentoDelCliente),
+            ...firmasDelDescuentoLibre(aplicoLaCuenta, regaloSinPromociones, prep.descuentoDelCliente, autoridadDeLaCuenta.autorizadoPor),
+            delCatalogo: etiquetaPedida,
           })
-      const fila = conAprobador(filaSinAprobador, cuentaPideAprobacion)
+      // D6: el gerente del PIN autoriza el del catálogo igual que el libre (Codex r2 #10). Un descuento que cubrió D4 no trae PIN de D6.
+      const conAutorizador = autoridadDeLaCuenta.autorizadoPor
+        ? { ...filaSinAprobador, authorizedById: filaSinAprobador.authorizedById ?? autoridadDeLaCuenta.autorizadoPor }
+        : filaSinAprobador
+      const fila = conAprobador(conAutorizador, cuentaPideAprobacion)
       const conMotivo = { ...fila, ...motivoDeLaCuenta }
-      await tx.orderDiscount.create({ data: cupon ? ligarCupon(conMotivo, cupon) : conMotivo })
+      filaDeCuenta = await tx.orderDiscount.create({ data: cupon ? ligarCupon(conMotivo, cupon) : conMotivo })
       await anotarSiEntroSinAprobacion(fila, cuentaPideAprobacion)
+      if (!cupon && !prep.descuentoDelCliente) filaDeCuentaAnotada = fila
     }
+    await anotarDescuentoDeCuentaEnTx(
+      tx,
+      venueId,
+      input,
+      createdOrder.id,
+      filaDeCuentaAnotada,
+      autoridadDeLaCuenta,
+      etiquetaPedida?.discountId,
+    )
     if (orderLevelDiscountDecimal > 0) await sincronizarRepartos(tx, createdOrder.id)
     const registradoDelCliente =
       prep.descuentoDelCliente && orderLevelDiscountDecimal > 0
@@ -2435,7 +2759,7 @@ export async function crearVentaDeMostradorEnTx(
             },
           }
         : {}
-    const usosPorSumar = usosDeLaVenta(orderLevelDiscountDecimal > 0, orderLevelDiscountDecimal > 0)
+    const usosPorSumar = usosDeLaVenta(orderLevelDiscountDecimal > 0, orderLevelDiscountDecimal > 0, filaDeCuenta)
     if (regaloSinPromociones === 'SIN_PERMISO') {
       await anotarRegaloSinPermisoEnTx(tx, venueId, input, createdOrder.id, validatedStaffId || null, orderLevelDiscountDecimal)
       return {
@@ -2532,22 +2856,40 @@ export async function crearVentaDeMostradorEnTx(
   const totalFinal = Math.round((Math.max(0, subtotalConPromociones - descuentoFinal) + serviceChargeAmount + tipDecimal) * 100) / 100
   const remainingFinal = Math.round(Math.max(0, totalFinal - Number(recalculada.paidAmount ?? 0)) * 100) / 100
   // B2: la fila nace aquí, con el importe reafirmado contra el subtotal CON promociones, y se sincroniza sobre el combo.
+  let filaDeCuentaConCombos: { id: string; discountId: string | null } | null = null
+  let filaConCombosAnotada: Prisma.OrderDiscountUncheckedCreateInput | null = null
   if (descuentoDeOrdenFinal > 0) {
     const fila = conAprobador(
       filaDeDescuentoDeCuenta({
         orderId: createdOrder.id,
         montoPesos: descuentoDeOrdenFinal,
-        ...firmasDelDescuentoLibre(appliedByStaffVenue?.id ?? null, regaloConPromociones, cupon ? null : prep.descuentoDelCliente),
+        ...firmasDelDescuentoLibre(
+          aplicoLaCuenta,
+          regaloConPromociones,
+          cupon ? null : prep.descuentoDelCliente,
+          autoridadDeLaCuenta.autorizadoPor,
+        ),
+        delCatalogo: etiquetaPedida,
       }),
       cuentaPideAprobacion,
     )
     const conMotivo = { ...fila, ...motivoDeLaCuenta }
-    await tx.orderDiscount.create({
+    filaDeCuentaConCombos = await tx.orderDiscount.create({
       data: cupon ? { ...ligarCupon(conMotivo, cupon), type: fila.type, value: fila.value } : conMotivo,
     })
     await anotarSiEntroSinAprobacion(fila, cuentaPideAprobacion)
+    if (!cupon && !prep.descuentoDelCliente) filaConCombosAnotada = fila
     await sincronizarRepartos(tx, createdOrder.id)
   }
+  await anotarDescuentoDeCuentaEnTx(
+    tx,
+    venueId,
+    input,
+    createdOrder.id,
+    filaConCombosAnotada,
+    autoridadDeLaCuenta,
+    etiquetaPedida?.discountId,
+  )
   if (regaloConPromociones === 'SIN_PERMISO') {
     await anotarRegaloSinPermisoEnTx(tx, venueId, input, createdOrder.id, validatedStaffId || null, descuentoDeOrdenFinal)
   }
@@ -2565,7 +2907,7 @@ export async function crearVentaDeMostradorEnTx(
     order: reafirmada,
     promotionTotals: { subtotal: subtotalConPromociones, discount: descuentoFinal, total: totalFinal },
     venta,
-    usosPorSumar: usosDeLaVenta(!cupon && descuentoDeOrdenFinal > 0, descuentoDeOrdenFinal > 0),
+    usosPorSumar: usosDeLaVenta(!cupon && descuentoDeOrdenFinal > 0, descuentoDeOrdenFinal > 0, filaDeCuentaConCombos),
     ...(regaloConPromociones === 'SIN_PERMISO' ? { regaloSinPermisoPesos: descuentoDeOrdenFinal } : {}),
     ...(sinAprobacion.length > 0 ? { sinAprobacion } : {}),
     ...(prep.descuentoDelCliente && !cupon && descuentoDeOrdenFinal > 0
@@ -2622,9 +2964,10 @@ export async function terminarVentaDeMostrador(venueId: string, creada: VentaDeM
   // cuenta y el reintento con la misma llave tampoco lo suma.
   // Codex r5 #3 y #4: UN descuento por transacción. Nunca tiene dos filas `Discount` a la vez (no se cruza con la TPV, que toma las suyas
   // en otro orden) y, si falla el aviso de uno, los demás conservan su uso.
+  let etiquetaContada = false
   for (const discountId of [...new Set(creada.usosPorSumar.ids)].sort()) {
     try {
-      await withDeadlockRetry(
+      const contados = await withDeadlockRetry(
         tx =>
           sumarUsosDeVentaEnTx(tx, {
             venueId,
@@ -2635,10 +2978,30 @@ export async function terminarVentaDeMostrador(venueId: string, creada: VentaDeM
           }),
         { etiqueta: 'terminarVentaDeMostrador' },
       )
+      if (creada.usosPorSumar.etiqueta?.discountId === discountId && contados.includes(discountId)) etiquetaContada = true
     } catch (error) {
       logger.error('❌ [ORDER.MOBILE] No se pudo sumar el uso de un descuento de la venta', {
         orderId: order.id,
         discountId,
+        error: (error as Error).message,
+      })
+    }
+  }
+
+  // hz:b0c28cec:D17: el id de la etiqueta, sólo si su uso ya se confirmó arriba (fila con id ⇒ uso contado), en su propia transacción
+  // corta y DESPUÉS de todas las sumas (Codex r6: nunca deshace una suma; r8: no compite con la suma de otro descuento de la venta).
+  // Se espera antes de responder (r8 #2: al confirmar la venta, el tope por clienta ya la cuenta); cuesta lo que un descuento más.
+  // Si falla, la fila se queda con su nombre y sin id, como en develop.
+  const etiqueta = creada.usosPorSumar.etiqueta
+  if (etiqueta && etiquetaContada) {
+    try {
+      await withDeadlockRetry(tx => etiquetarFilaDelImporteLibreEnTx(tx, { orderId: order.id, ...etiqueta }), {
+        etiqueta: 'terminarVentaDeMostrador',
+      })
+    } catch (error) {
+      logger.error('❌ [ORDER.MOBILE] No se pudo poner el id del descuento en la fila del importe libre', {
+        orderId: order.id,
+        discountId: etiqueta.discountId,
         error: (error as Error).message,
       })
     }
@@ -3305,10 +3668,54 @@ export async function updateOrderDetails(
     tx => updateOrderDetailsInTransaction(tx, venueId, orderId, input, opciones),
     ORDER_LOCK_WAIT_BUDGET,
   )
+  // D2: los comensales pueden poner o quitar el cargo automático por personas (cambia el total). Sólo si cambió un cargo: el
+  // mismo cambio reenviado por la cola no avisa otra vez (Codex r4 #1).
+  if (result.affectedServiceChargeIds.length > 0) avisarQueCambioLaCuenta(venueId, orderId)
   return result.data
 }
 
 // MARK: - Table order discounts (check panel "Descuentos")
+
+const SOLO_DESCUENTOS_DE_ORDEN = 'Solo descuentos de orden aplican a la cuenta completa'
+
+type OpcionesDelDescuentoDeMesa = {
+  enLaCola?: boolean
+  autorizadoPor?: string
+  horaDelToque?: Date
+  sinAplicarDescuentos?: 'aprobacion' | 'cortesia'
+}
+
+/**
+ * hz:6d7988af:D3 y D5: ese descuento del catálogo ya REBAJA la cuenta: una fila con importe que no es sólo la marca de reporte de un
+ * cobro de vales V7. UNA sola lectura, una sola foto (Codex r8 #2, r9 #1 y #2): con dos conteos seguidos quedaba un hueco entre ellos,
+ * y una fila puede ganar o perder su `discountId` sin el candado de la cuenta. Sin tope de filas a propósito (Codex r6 #1). Se llama
+ * bajo el candado de la cuenta, dentro de la transacción del descuento.
+ */
+async function descuentoYaRebaja(tx: Prisma.TransactionClient, orderId: string, discountId: string): Promise<boolean> {
+  const [fila] = await tx.$queryRaw<{ rebaja: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM "OrderDiscount"
+      WHERE "orderId" = ${orderId} AND "discountId" = ${discountId} AND amount > 0
+        AND (reparto IS NULL OR NOT (reparto @> '{"deValeV7": true}'::jsonb))
+    ) AS rebaja`
+  return fila?.rebaja === true
+}
+
+/**
+ * hz:6d7988af:D5 (Codex r8 #3, r9 #3): en una cuenta con abono, `develop` rechazaba sin leer los descuentos; esta lectura no puede
+ * detener la cola. Tope de 200 ms (la tabla ocupada, p. ej. por una migración): si vence, contesta «no» y sale el rechazo de siempre.
+ * Sólo se usa donde lo que sigue es un rechazo, así que el tope y la transacción ya abortada no tocan nada más. Un vencimiento de la
+ * TRANSACCIÓN (P2028) no se atrapa: sigue siendo «reintentar».
+ */
+async function yaRebajaSinDetenerLaCola(tx: Prisma.TransactionClient, orderId: string, discountId: string): Promise<boolean> {
+  try {
+    await tx.$executeRaw`SET LOCAL statement_timeout = '200ms'`
+    return await descuentoYaRebaja(tx, orderId, discountId)
+  } catch (error) {
+    if (esSentenciaVencida(error)) return false
+    throw error
+  }
+}
 
 /**
  * TABLE_SERVICE — applies a catalog ORDER-scope discount to the open check
@@ -3333,14 +3740,33 @@ export async function applyOrderDiscountInTransaction(
   aprobacion?: { porPin?: string },
   /** Encargo f998c8: el motivo y comentario que eligió la caja (ya recortados con `motivoDelDescuento`). Sin él, «Sin motivo». */
   motivo: MotivoDeDescuento = {},
-  /** D19 (encargo 01765a): `enLaCola` = lo reproduce la cola sin red (APPLY_DISCOUNT): la mesa ya lo dio, el tope no lo rechaza. */
-  opciones: { enLaCola?: boolean } = {},
+  /**
+   * D19 (encargo 01765a): `enLaCola` = lo reproduce la cola sin red (APPLY_DISCOUNT): la mesa ya lo dio, el tope no lo rechaza.
+   * D6 (hz:1d10e3f9:D6): `autorizadoPor` = el gerente cuyo PIN dio `discounts:apply` a quien no lo tiene (queda como autorizador).
+   * D17 (hz:a3cf9914:D17): `horaDelToque` = cuándo lo dio la mesa sin red (sólo con `enLaCola`): el vencimiento se mide ahí, como Mostrador.
+   * D21 (Codex r3 #3): `sinAplicarDescuentos` = la guardia de la ruta no pidió `discounts:apply` porque ESE descuento pedía aprobación o
+   * regalaba (`mesaSinAplicarDescuentos`); aquí se vuelve a juzgar con lo leído bajo el candado.
+   */
+  opciones: OpcionesDelDescuentoDeMesa = {},
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
 
+  // D13-B (Codex de publicación r8 #1, r10 #1, r11 #2): en la COLA, si la cuenta ya está cancelada, la constancia de la cortesía sin
+  // tope que ya regaló esta cuenta contesta «ya está» (el POST entró y se perdió la respuesta), no un rechazo. Se pregunta DESPUÉS de
+  // esperar el candado: lo que el POST en línea confirmó mientras tanto ya se ve.
+  const yaDadaEnLaCola = async () =>
+    opciones.enLaCola && typeof discountId === 'string' && (await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId))
   // 🔴 Candado de la orden (Plan3b) ANTES de leer: estado, subtotal, descuentos ya aplicados y la regla del catálogo
   // se leen bajo él, y la fila del descuento y los totales se escriben en la MISMA transacción.
-  if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Order not found')
+  let existe: boolean
+  try {
+    existe = await bloquearCuentaParaEditar(tx, { venueId, orderId })
+  } catch (error) {
+    if ((error as { code?: string })?.code === 'ORDER_CANCELLED_NO_EDIT' && (await yaDadaEnLaCola()))
+      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
+    throw error
+  }
+  if (!existe) throw new NotFoundError('Order not found')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   const order = await tx.order.findFirst({
@@ -3352,13 +3778,9 @@ export async function applyOrderDiscountInTransaction(
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'descuentos')
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
-    throw new BadRequestError('No se puede descontar una orden ya pagada')
-  }
-
-  // Encargo 7133e3 (hz:0555ee15:D2): el descuento MANUAL de la caja, % o fijo, como el de MOSTRADOR. Va AQUÍ, con el candado y las
-  // guardas de arriba (importada, de tarjetas, pagada o con abono), y escribe su fila igual que el del catálogo (histórico, reparto,
-  // recálculo). No es una cortesía (`COMP` no entra: tiene su botón y su permiso) ni suma usos del catálogo (no tiene `discountId`).
+  // D1 (Codex r3 #6): el reenvío de un manual que YA quedó (la misma llave: respuesta perdida, reintento, cola) se contesta hecho ANTES
+  // del candado del abono, como la primera respuesta: un abono que entró entre los dos envíos no lo vuelve «rechazado».
+  let manualPreparado: { manual: DescuentoManualDeMesa; value: number; name: string; firma: string } | undefined
   if (typeof discountId !== 'string') {
     const manual = discountId
     if (manual.type !== 'PERCENTAGE' && manual.type !== 'FIXED_AMOUNT') throw new BadRequestError('Tipo de descuento manual inválido')
@@ -3396,6 +3818,38 @@ export async function applyOrderDiscountInTransaction(
         repetida: true as const,
       }
     }
+    manualPreparado = { manual, value, name, firma }
+  }
+
+  // D1 (Codex r3 #1, r4 #1): el abono se mide por los cobros registrados (`tieneAbonoEnTx`); con todo el abono devuelto vuelve a aceptar.
+  const conAbono = await abonoDeLaCuentaEnTx(tx, venueId, order)
+  if (order.paymentStatus === 'PAID' || conAbono) {
+    // hz:6d7988af:D5 (founder, 7-dic, «B»): en la COLA, el reenvío de un descuento del catálogo que ya rebaja esta cuenta (la TPV lo
+    // aplicó en línea, se perdió la respuesta y luego entró un abono) es «ya está», no «ya pagada»: la cola lo contesta hecho (D3). Se
+    // decide aquí, bajo el mismo candado y en esta transacción, sin consulta aparte. En línea y para lo que no está, como siempre.
+    // D13-B (Codex de publicación r8 #1): también la cortesía sin tope que ya regaló esta cuenta (su constancia), ANTES de la lectura
+    // con tope de 200 ms (que deja ese tope en el resto de la transacción).
+    if (
+      opciones.enLaCola &&
+      typeof discountId === 'string' &&
+      ((await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId)) || (await yaRebajaSinDetenerLaCola(tx, orderId, discountId)))
+    )
+      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
+    // D1 «como Square»: con un abono el texto dice qué hacer (antes de cobrar, o devolver el pago); pagada completa, como siempre.
+    if (order.paymentStatus === 'PAID') throw new BadRequestError('No se puede descontar una orden ya pagada')
+    if (conAbono) throw new BadRequestError(textoDeCuentaConAbono(conAbono, CUENTA_CON_ABONO_SIN_DESCUENTOS), CUENTA_CON_ABONO)
+  }
+
+  // Encargo 7133e3 (hz:0555ee15:D2): el descuento MANUAL de la caja, % o fijo, como el de MOSTRADOR. Va AQUÍ, con el candado y las
+  // guardas de arriba (importada, de tarjetas, pagada o con abono), y escribe su fila igual que el del catálogo (histórico, reparto,
+  // recálculo). No es una cortesía (`COMP` no entra: tiene su botón y su permiso) ni suma usos del catálogo (no tiene `discountId`).
+  // `manualPreparado` existe justo cuando `discountId` es el manual (si no, regresó arriba); la condición por tipo deja a TypeScript saber
+  // que, después de este bloque, sólo queda el descuento del catálogo.
+  if (typeof discountId !== 'string') {
+    const { manual, value, name, firma } = manualPreparado!
+    // D1 (Codex r3 #3, r4 #3): con un cobro de tarjeta en curso en la terminal, ningún descuento nuevo (como el canje de puntos, D39).
+    // Va DESPUÉS de reconocer el envío ya hecho (su llave, arriba): un reenvío de lo que ya quedó sale hecho aunque la terminal cobre.
+    await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId })
 
     // 🔴 MONEY: en centavos enteros y sólo lo que TODAVÍA no está descontado (el mismo recorte que el del catálogo).
     const subtotalCents = aCentavos(order.subtotal)
@@ -3403,16 +3857,9 @@ export async function applyOrderDiscountInTransaction(
     if (quedaCents <= 0) throw new BadRequestError('La cuenta ya no tiene nada por descontar')
     const brutoCents = manual.type === 'PERCENTAGE' ? porcentajeEnCentavos(subtotalCents, value) : Math.min(aCentavos(value), subtotalCents)
     const amountCents = Math.min(brutoCents, quedaCents)
-    // hz:e0b12f00:D1 (founder, 6-nov), igual que el manual de la TPV: un % o fijo que deja en $0 lo que queda de los productos es una
-    // cortesía (con ESTE importe, en centavos; la propina y el cargo por servicio no cuentan). Sin el permiso de cortesía, 403: la ruta
-    // pide el PIN y repite; la cola lo deja en cuarentena (sin red no hay PIN). `aprobacion.porPin` = el gerente de ESE regalo.
-    const regala = amountCents >= quedaCents
-    if (regala && !puedeRegalar) throw new RegaloSinPermisoError()
-
     const aplicoManual = staffId
       ? ((await tx.staffVenue.findFirst({ where: { venueId, staffId, active: true }, select: { id: true } }))?.id ?? null)
       : null
-    const autorizo = regala ? (aprobacion?.porPin ?? aplicoManual) : null
 
     await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
     const fila = await tx.orderDiscount.create({
@@ -3425,12 +3872,21 @@ export async function applyOrderDiscountInTransaction(
         isManual: true,
         reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: true, tope: null })),
         appliedById: aplicoManual,
-        ...(autorizo ? { authorizedById: autorizo } : {}),
         ...motivo,
       },
       select: { id: true, name: true, amount: true, authorizedById: true, reason: true },
     })
     const totalesManual = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
+    // hz:e0b12f00:D1 (founder, 6-nov), igual que el manual de la TPV: un % o fijo que deja en $0 lo que queda de los productos es una
+    // cortesía (la propina y el cargo por servicio no cuentan). Sin el permiso de cortesía, 403: la ruta pide el PIN y repite; la cola lo
+    // deja en cuarentena (sin red no hay PIN). `aprobacion.porPin` = el gerente de ESE regalo.
+    // 🔴 D1 (hz:6d7988af, dirección A, Codex r2 #4): se decide con el recálculo REAL, aquí dentro: ¿quedó en $0 la mercancía? Un % se
+    // re-deriva sin la pieza que regaló un premio y otro % (el cupón de la TPV) puede subir: cuenta el resultado, no una predicción. Si
+    // regala sin el permiso, el 403 deshace la transacción entera (la fila y el recálculo).
+    const regala = aCentavos(totalesManual.subtotal) - aCentavos(totalesManual.discountAmount) <= 0
+    if (regala && !puedeRegalar) throw new RegaloSinPermisoError()
+    const autorizo = regala ? (aprobacion?.porPin ?? aplicoManual) : null
+    if (autorizo) await tx.orderDiscount.update({ where: { id: fila.id }, data: { authorizedById: autorizo } })
     // El importe que quedó tras el recálculo (un % se re-deriva): es el que contesta la misma llave después.
     const final = await tx.orderDiscount.findFirst({ where: { id: fila.id, orderId }, select: { amount: true } })
     const amountFinal = final?.amount ?? fila.amount
@@ -3439,31 +3895,140 @@ export async function applyOrderDiscountInTransaction(
       name: fila.name,
       amount: Number(amountFinal),
     })
-    return { row: { ...fila, amount: amountFinal }, totals: totalesManual, repetida: false as const }
+    return { row: { ...fila, amount: amountFinal, authorizedById: autorizo }, totals: totalesManual, repetida: false as const }
   }
 
+  // 🔴 D6 · B v2 (Codex D13 r5 #2): los gerentes que pueden firmar (el PIN de D4 y el de #847) se toman ACTIVOS antes que la fila del
+  // descuento: el mismo orden que D6 y que la baja definitiva del gerente (membresía y luego el descuento que creó), sin cruce de candados.
+  const firmantesVivos = await membresiasVivasEnTx(
+    tx,
+    venueId,
+    [aprobacion?.porPin, opciones.autorizadoPor].filter((id): id is string => !!id),
+  )
+
+  // D13 (Codex código-b r3 #1): la fila del catálogo se toma ANTES de leerla: tipo, valor y tope (que eligen entre regalar la cuenta o
+  // descontar hasta un monto) salen de la misma versión aunque el DUEÑO la guarde en ese instante.
+  await tomarDescuentoEnTx(tx, venueId, discountId)
   const discount = await tx.discount.findFirst({ where: { id: discountId, venueId } })
   if (!discount) throw new NotFoundError('Descuento no encontrado')
-  validateDiscountActive(discount, { enLaCola: opciones.enLaCola })
+  // «Ya está»: lo que ya rebaja esta cuenta no se vuelve a escribir (D3). Sin límite de tiempo (corre en el camino que sí escribe).
+  const rechazarSiYaAplicado = async (id: string) => {
+    // D13-B (Codex de publicación r8 #1): la cortesía sin tope no deja fila; en la COLA su constancia es el «ya está» (el POST entró y se
+    // perdió la respuesta): ACKED, sin regalar la ronda que llegó después ni gastar otro uso. En línea, aplicarla otra vez regala lo
+    // nuevo (#857). Límite aceptado (extremadamente raro): ver `cortesiaYaDadaEnTx`.
+    if (opciones.enLaCola && (await cortesiaYaDadaEnTx(tx, venueId, orderId, id)))
+      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
+    const dup = await tx.orderDiscount.findFirst({ where: { orderId, discountId: id } })
+    // Tarjeta na24531d (Codex r6 #1, r7 #2): la fila marcada de un cobro de vales V7 es sólo reporte y no cuenta como «ya aplicado» (p. ej.
+    // el dueño cambió el alcance del descuento después de cobrar el vale). Si la primera que aparece es marcada, se cuenta exacto, bajo el
+    // candado de la cuenta: hay otra que sí cuenta si las del descuento son más que las marcadas.
+    const yaAplicado =
+      dup != null &&
+      (!esFilaDeValeV7(dup.reparto) ||
+        (await tx.orderDiscount.count({ where: { orderId, discountId: id } })) >
+          (await tx.orderDiscount.count({ where: { orderId, discountId: id, reparto: { path: ['deValeV7'], equals: true } } })))
+    if (yaAplicado) {
+      // hz:6d7988af:D3: con su código, la cola contesta ACKED el reenvío de lo que ya entró (en línea sigue el 400). Codex r1 #2: sólo si la
+      // fila de verdad rebaja; una de $0 (el recálculo la dejó sin nada que descontar) no cumple lo que pedía el toque: sigue el rechazo de
+      // siempre, sin código. Contado igual que arriba (la fila marcada de vales V7 no cuenta).
+      const rebaja = await descuentoYaRebaja(tx, orderId, id)
+      // D13-B (Codex r8 #1, deshace r7 #1): una fila positiva del mismo descuento basta, también con la cuenta debiendo. La TPV guarda
+      // una cortesía por producto (o sin un combo) como fila parcial y su reenvío es «ya está». Límite aceptado: una fila de OTRO toque
+      // (servidor anterior a D13-B, otra caja) también lo da por hecho; extremadamente raro (estimado). Se cierra con un recibo por toque.
+      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', rebaja ? DESCUENTO_YA_APLICADO : undefined)
+    }
+  }
+  // D1 (Codex r5 #3, r6 #5): en la COLA, «ya está» se pregunta ANTES de validar el catálogo: un descuento que el dueño desactivó después
+  // sigue rebajando la cuenta y su reenvío sale hecho, no «inactivo». En línea, el orden de siempre (más abajo).
+  if (opciones.enLaCola) await rechazarSiYaAplicado(discountId)
+  // D17 (hz:a3cf9914:D17): lo que la mesa dio sin red se mide a la hora del toque; vencer mientras subía ya no lo rechaza.
+  // D17 + Codex r2 #2: de la cola entra si estaba vigente al TOCARLO o si lo está ahora (lo que hoy entra sigue entrando). Si no estaba
+  // vigente al tocarlo (empezó después o ya había vencido), se mide todo a la hora de proceso, como siempre.
+  const toque = opciones.enLaCola ? opciones.horaDelToque : undefined
+  const vigenteAlTocar =
+    !!toque && (!discount.validFrom || discount.validFrom <= toque) && (!discount.validUntil || discount.validUntil >= toque)
+  validateDiscountActive(discount, { horaDeLaVenta: vigenteAlTocar ? toque : undefined, enLaCola: opciones.enLaCola })
   // D1 (hz:f34960c5:D1): el tipo se lee bajo el candado; regalar la cuenta pide el permiso de cortesía, como `/comp` y D14.
   if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
   // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
   const pideAprobacion = pideAprobacionDeGerente(discount)
   if (pideAprobacion && !aprobacion) throw sinAprobacionDelDescuento()
-  if (discount.scope !== 'ORDER') {
-    throw new BadRequestError('Solo descuentos de orden aplican a la cuenta completa')
+  // 🔴 D21 (Codex r3 #3): si el DUEÑO le quitó «Requiere aprobación» (o dejó de ser cortesía) después de que la ruta se saltó
+  // `discounts:apply` por eso, la fila no entra sin ese permiso ni su firma. Codex r4 #1: si lo que dejó pasar a la guardia fue el PIN de
+  // un GERENTE (D4 o la cortesía), ese gerente ya autorizó ESE descuento en ESTA cuenta: entra con su firma, como si el DUEÑO
+  // hubiera cambiado el descuento con la aprobación puesta. La caja no puede abrir el teclado dos veces en la misma petición. Con el permiso PROPIO de la sesión, 403 canónico
+  // (el controlador abre el teclado del gerente, el primero de esa petición).
+  const yaNoLoSalta =
+    (opciones.sinAplicarDescuentos === 'aprobacion' && !pideAprobacion) ||
+    (opciones.sinAplicarDescuentos === 'cortesia' && discount.type !== 'COMP')
+  const pinDelSalto = !yaNoLoSalta
+    ? undefined
+    : opciones.sinAplicarDescuentos === 'aprobacion'
+      ? aprobacion?.porPin
+      : opciones.autorizadoPor
+  if (yaNoLoSalta && !pinDelSalto) throw new DescuentoDeCuentaSinPermisoError()
+  // hz:6d7988af:D3 (Codex r1 #1, r2 #1): en la COLA, «ya está» se pregunta ANTES del alcance: la TPV aplica en línea descuentos por
+  // producto o categoría y, si se pierde la respuesta, su reenvío llega aquí; lo que ya entró se contesta como hecho. En línea, el orden
+  // de siempre: primero el alcance.
+  const fueraDeAlcance = discount.scope !== 'ORDER'
+  if (fueraDeAlcance && !opciones.enLaCola) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
+  if (!opciones.enLaCola) await rechazarSiYaAplicado(discountId)
+  if (fueraDeAlcance) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
+  // D1 (Codex r3 #3, r4 #3): el cerco de la terminal, DESPUÉS de reconocer lo que ya está (el «ya aplicado» de arriba sale hecho en la
+  // cola aunque la terminal cobre esa cuenta).
+  await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId })
+
+  // D4: quién lo aplicó (la membresía de la sesión) y, si pedía aprobación, quién la dio (el gerente del PIN o la propia sesión).
+  const aplico = staffId
+    ? ((await tx.staffVenue.findFirst({ where: { venueId, staffId, active: true }, select: { id: true } }))?.id ?? null)
+    : null
+  // El PIN del gerente (D4) firma si el descuento pide aprobación bajo el candado (founder, 6-dic, D13-B: se deshace el «el PIN siempre
+  // firma» de Codex r5 #1, que abría r6 #1). D21 (Codex r4 #1 y r5 #1): también el PIN que dejó pasar ESE descuento (`pinDelSalto`,
+  // atado a su id) si el DUEÑO le quitó la aprobación en medio, antes que `autorizadoPor` (la cortesía de la misma petición no firma lo
+  // que dejó pasar D4).
+  let aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? pinDelSalto ?? opciones.autorizadoPor ?? null
+  // 🔴 D6 · B v2 (Codex B r2 #3, plan r1 #4): un gerente quitado ya no autoriza. Quien firma la fila (el del PIN por encabezado, el de
+  // #847, el de la cortesía o el de D4) se leyó ACTIVO arriba y queda tomado hasta confirmar; la sesión ya se leyó activa. De la cola
+  // nunca se rechaza: entra sin esa firma.
+  if (aprobo && aprobo !== aplico && !firmantesVivos.has(aprobo)) {
+    if (!opciones.enLaCola) {
+      throw new GerenteQueAutorizoNoActivoError()
+    }
+    aprobo = null
   }
 
-  const dup = await tx.orderDiscount.findFirst({ where: { orderId, discountId } })
-  // Tarjeta na24531d (Codex r6 #1, r7 #2): la fila marcada de un cobro de vales V7 es sólo reporte y no cuenta como «ya aplicado» (p. ej.
-  // el dueño cambió el alcance del descuento después de cobrar el vale). Si la primera que aparece es marcada, se cuenta exacto, bajo el
-  // candado de la cuenta: hay otra que sí cuenta si las del descuento son más que las marcadas.
-  const yaAplicado =
-    dup != null &&
-    (!esFilaDeValeV7(dup.reparto) ||
-      (await tx.orderDiscount.count({ where: { orderId, discountId } })) >
-        (await tx.orderDiscount.count({ where: { orderId, discountId, reparto: { path: ['deValeV7'], equals: true } } })))
-  if (yaAplicado) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta')
+  // D13 (hz:a3cf9914:D13, founder 5-dic «b», como Square): una cortesía del catálogo SIN tope es «Cortesía en la cuenta»: regala los
+  // platillos que hay ahora con el nombre del descuento como motivo (el mismo camino que el botón, `COMP_ORDER` y el MCP); lo que llegue
+  // después se cobra. No deja fila de descuento. El uso del catálogo se gasta ANTES de regalar (el catálogo antes que la cuenta) y la
+  // misma transacción lo revierte si la cortesía se rechaza (cuenta sin platillos por regalar); si el dueño borró el descuento en ese
+  // instante, 404 y nada cambia. No regresa si después anulan los platillos (decisión del founder).
+  if (discount.type === 'COMP' && discount.maxDiscountAmount == null) {
+    if (!(await apartarUsoDeMesaEnTx(tx, { venueId, orderId, discountId, enLaCola: opciones.enLaCola, quien: staffId ?? null })))
+      throw new NotFoundError('Descuento no encontrado')
+    const { compWholeOrderInTransaction } = await import('./comp-item.mobile.service')
+    const reason = discount.name.trim() || 'Cortesía'
+    const r = await compWholeOrderInTransaction(tx, { venueId, orderId, reason, staffId, captureBenefits: true })
+    // La constancia de que esta cortesía ya regaló esta cuenta, en la misma transacción (Codex de publicación r8 #1).
+    await anotarCortesiaEnTx(tx, venueId, orderId, discountId)
+    return {
+      row: {
+        id: null,
+        name: discount.name,
+        amount: new Prisma.Decimal(r.compedAmount),
+        authorizedById: aprobo,
+        reason: motivo.reason ?? null,
+      },
+      totals: r.totals,
+      cortesia: {
+        itemsComped: r.items.length,
+        itemIds: r.items.map(i => i.id),
+        compedAmount: r.compedAmount,
+        reason,
+        orderNumber: r.order.orderNumber,
+        recorte: r.recorte,
+      },
+    }
+  }
 
   const subtotal = Number(order.subtotal)
   const value = Number(discount.value)
@@ -3484,8 +4049,13 @@ export async function applyOrderDiscountInTransaction(
   // discountEngine.service.ts.
   const remainingDiscountable = Math.max(0, subtotal - Number(order.discountAmount || 0))
   // D2 (12-nov): el % en centavos enteros, mitad hacia arriba (en pesos flotantes 10 % de $21.35 daba $2.13).
+  // D13: una cortesía CON tope descuenta lo que queda (hasta el tope, abajo), nunca su `value` guardado (100, o 0 si el panel lo esconde).
   const rawAmount =
-    discount.type === 'PERCENTAGE' ? porcentajeEnCentavos(aCentavos(subtotal), discount.value) / 100 : Math.min(value, subtotal)
+    discount.type === 'PERCENTAGE'
+      ? porcentajeEnCentavos(aCentavos(subtotal), discount.value) / 100
+      : discount.type === 'COMP'
+        ? remainingDiscountable
+        : Math.min(value, subtotal)
   // R6 (founder, 2-oct): el tope del catálogo vale al aplicar y, viajando en el reparto, al recalcular. Hoy el móvil lo
   // ignoraba. Un tope que no es nulo cuenta, incluido 0 (Codex r1), igual que el cupón y el motor.
   // Deuda 30-oct: el tope topa el importe de CUALQUIER tipo, como `calculateDiscountPesos` y el motor (un fijo de $30 con tope
@@ -3493,12 +4063,8 @@ export async function applyOrderDiscountInTransaction(
   const topeDelCatalogo = discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null
   const tope = discount.type === 'PERCENTAGE' ? topeDelCatalogo : null
   const amount = Math.min(rawAmount, topeDelCatalogo ?? Infinity, remainingDiscountable)
-
-  // D4: quién lo aplicó (la membresía de la sesión) y, si pedía aprobación, quién la dio (el gerente del PIN o la propia sesión).
-  const aplico = staffId
-    ? ((await tx.staffVenue.findFirst({ where: { venueId, staffId, active: true }, select: { id: true } }))?.id ?? null)
-    : null
-  const aprobo = pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null
+  // D13 (Codex plan-b r1 #7): una cortesía sobre una cuenta que ya no tiene nada por descontar no gasta un uso por $0.
+  if (discount.type === 'COMP' && amount <= 0) throw new BadRequestError('La cuenta ya no tiene nada por descontar')
 
   // 🔴 D19 (hz:e82938e1:D19, encargos 01765a y 5b78aa): el uso se GASTA aquí, en la misma transacción y antes de crear la fila. Antes el
   // POS revisaba el tope y nunca sumaba: un «primeros 100» aplicado en Mesas no se acababa. La cuenta ya está tomada; la fila `Discount`
@@ -3527,7 +4093,52 @@ export async function applyOrderDiscountInTransaction(
   })
 
   const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
-  return { row, totals }
+  // Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo tras el recálculo, como el manual (el recálculo ordena por
+  // `createdAt`, la hora del ALTA de cada fila —medido: no la del inicio de su transacción—, y recorta primero la más nueva).
+  const final = (await tx.orderDiscount.findFirst({ where: { id: row.id, orderId }, select: { amount: true } }))?.amount ?? row.amount
+  // 🔴 D18 (hz:a3cf9914:D18): un descuento que no rebaja nada no gasta el uso. Lo decide el recálculo REAL, en esta misma tx (un % de
+  // cuenta deja fuera los combos, las promociones y lo ya regalado): si la fila quedó en $0 se deshace TODO, también el uso, y la caja
+  // recibe el motivo. Antes la caja decía «Descuento aplicado», la cuenta seguía igual y un «primeros N» perdía un uso. Codex r3 #1:
+  // sin cálculo previo (una fila «virtual» no siempre cae en el lugar de la real y rechazaba descuentos que sí rebajaban).
+  // Codex r4 #2: el motivo también sale del recálculo real, no de lo leído antes (si el dueño movió un platillo a la mitad, otro
+  // descuento pudo cubrir lo que quedaba). Codex r4-r7: el aviso NO adivina la causa (cuatro rondas la adivinaron mal en algún caso:
+  // un % de 0.004, un tope de $0, un fijo que nace en $0). Dice sólo lo que siempre es cierto; las causas posibles
+  // (combos o promociones con un %, valor o tope en 0, otro descuento que ya cubre) las explica la guía del soporte.
+  if (aCentavos(final) <= 0) {
+    throw new BadRequestError(
+      aCentavos(totals.discountAmount) >= aCentavos(totals.subtotal)
+        ? 'La cuenta ya no tiene nada por descontar'
+        : `El descuento "${discount.name}" no rebaja nada en esta cuenta, así que no se aplicó`,
+      'DESCUENTO_SIN_IMPORTE',
+    )
+  }
+  return { row: { ...row, amount: final }, totals }
+}
+
+/** D13: lo que la bitácora (ORDER_COMPED) guarda de una cortesía del catálogo, igual en la ruta, la cola y el recibo HTTP. */
+export function datosDeCortesiaDelCatalogo(
+  r: {
+    row: { authorizedById: string | null; reason: string | null }
+    cortesia: {
+      itemsComped: number
+      compedAmount: number
+      reason: string
+      orderNumber: string
+      recorte: Pick<ResultadoDeRecorte, 'retiradas'>
+    }
+  },
+  discountId: string,
+) {
+  return {
+    reason: r.cortesia.reason,
+    items: r.cortesia.itemsComped,
+    amount: r.cortesia.compedAmount,
+    orderNumber: r.cortesia.orderNumber,
+    ...(r.cortesia.recorte.retiradas.length ? { descuentosRetirados: r.cortesia.recorte.retiradas } : {}),
+    discountId,
+    ...(r.row.authorizedById ? { aprobadoPor: r.row.authorizedById } : {}),
+    ...(r.row.reason ? { motivo: r.row.reason } : {}),
+  }
 }
 
 export async function applyOrderDiscount(
@@ -3538,7 +4149,7 @@ export async function applyOrderDiscount(
   puedeRegalar = false,
   aprobacion?: { porPin?: string },
   motivo: MotivoDeDescuento = {},
-  opciones: { enLaCola?: boolean } = {},
+  opciones: OpcionesDelDescuentoDeMesa = {},
 ) {
   const resultado = await withDeadlockRetry(
     tx => applyOrderDiscountInTransaction(tx, venueId, orderId, discountId, staffId, puedeRegalar, aprobacion, motivo, opciones),
@@ -3549,6 +4160,19 @@ export async function applyOrderDiscount(
   // 7133e3: la misma llave contestó la fila que ya existía; no se aplicó nada nuevo (su bitácora ya se escribió la primera vez).
   if ('repetida' in resultado && resultado.repetida) {
     return { orderDiscountId: row.id, name: row.name, amount: Number(row.amount), ...totals }
+  }
+  avisarQueCambioLaCuenta(venueId, orderId)
+  // D13: la cortesía del catálogo sin tope queda en la bitácora como la del botón (ORDER_COMPED), con su descuento y quién autorizó.
+  if (resultado.cortesia) {
+    void (await import('../dashboard/activity-log.service')).logAction({
+      action: 'ORDER_COMPED',
+      entity: 'Order',
+      entityId: orderId,
+      staffId,
+      venueId,
+      data: datosDeCortesiaDelCatalogo({ row, cortesia: resultado.cortesia }, discountId as string),
+    })
+    return { orderDiscountId: null, name: row.name, amount: Number(row.amount), ...totals }
   }
 
   void (await import('../dashboard/activity-log.service')).logAction({
@@ -3650,6 +4274,7 @@ export async function removeOrderDiscount(venueId: string, orderId: string, orde
     tx => removeOrderDiscountInTransaction(tx, venueId, orderId, orderDiscountId, staffId),
     { etiqueta: 'removeOrderDiscount', ...ORDER_LOCK_WAIT_BUDGET },
   )
+  avisarQueCambioLaCuenta(venueId, orderId)
 
   void (await import('../dashboard/activity-log.service')).logAction({
     action: 'ORDER_DISCOUNT_REMOVED',
@@ -4524,6 +5149,8 @@ export async function publishMergedOrders(
   staffId?: string,
 ): Promise<void> {
   const { source, target, itemsCount } = result
+  // D2 (Codex r4 #3): la cuenta destino cambió de total (productos y quizá el cargo por comensales); la de origen avisa abajo.
+  avisarQueCambioLaCuenta(venueId, target.id)
   const { onOrderCancelled } = await import('@/services/referrals/referralRefund.service')
   await onOrderCancelled({ orderId: source.id, venueId })
   await avisarOrdenCancelada(venueId, source.id, 'CANCELLED')
@@ -7299,11 +7926,6 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
   }
 }
 
-/** La cuenta de una venta de mostrador cobrada con saldo nace con la llave de su cobro (Q58): `giftpay:` + la llave. */
-function llaveDeLaCuentaConSaldo(idempotencyKey: string): string {
-  return `giftpay:${idempotencyKey}`
-}
-
 /** S2b (Q58): `POST …/gift-cards/pay-new-order` — la venta de mostrador (como `createOrderWithItems`) y su cobro con saldo. */
 export interface PayGiftCardOnNewOrderInput
   extends Omit<CreateOrderInput, 'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'> {
@@ -8395,6 +9017,8 @@ export async function cancelOrderInTransaction(
   // Spec § 5.1.8: una cuenta de tarjetas cancelada ANTES de cobrarse deja sus sobres DEACTIVATED sin activarse.
   // Para cualquier otra cuenta es una consulta que no encuentra sobres.
   await desactivarSobresPendientesDeCuentaEnTx(tx, { venueId, orderId, staffId: performedBy ?? null })
+  // 🔴 D6 · B v2 (Codex B r2 #4, founder 5-dic «a»): anular NUNCA devuelve el PIN del descuento de cuenta. Si la anulada revive al
+  // sincronizar, ya trae su PIN; la venta que se rehace lo pide otra vez (como Square).
   await dentroDeLaTx?.(tx, { orderId })
   const boundTable = scope.tables.find(table => table.currentOrderId === orderId)
   const { reconcileTableAfterOrderRemovedInTransaction } = await import('../tpv/table.tpv.service')

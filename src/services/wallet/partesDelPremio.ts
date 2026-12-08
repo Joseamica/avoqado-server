@@ -22,6 +22,13 @@ export interface RenglonParaPartes {
   cantidad: number
   /** Lo que el renglón TODAVÍA cobra, en total: un 2x1 o una cortesía la bajan, y un descuento ya aplicado también. */
   capacidadCents: number
+  /**
+   * D1 (dirección A, Codex r2 #3): lo que el renglón cobra HOY con TODO lo dirigido (también un % de artículo que se re-deriva). Sólo
+   * ordena: entre las piezas que califican gana la que de verdad baja la cuenta (una ya cubierta por un 100 % de artículo no baja
+   * nada), y 0 si tras TODAS las filas ya no cobra nada (Codex r3 #5). Las filas de cuenta no ordenan (Codex r4 #1). Ausente =
+   * `capacidadCents` (la caja: ahí no hay % que se re-derive y el orden es el de siempre).
+   */
+  cobraCents?: number
   /** Las líneas que se venden por peso no se regalan por pieza. */
   porPeso: boolean
 }
@@ -85,20 +92,23 @@ export function elegirPiezas(
       return r.categoryIdActual === parte.categoryId || (r.productId !== null && enLaFoto!.has(r.productId))
     }
 
-    let mejor: { renglon: RenglonParaPartes; centavos: number } | null = null
+    let mejor: { renglon: RenglonParaPartes; centavos: number; baja: number } | null = null
     for (const r of renglones) {
       if (r.porPeso || !coincide(r)) continue
       if (r.cantidad - (unidadesUsadas.get(r.id) ?? 0) < 1) continue
       const centavos = Math.min(r.unitPriceCents, r.capacidadCents - (centavosUsados.get(r.id) ?? 0))
       if (!(centavos > 0)) continue // también descarta NaN
+      const baja = Math.min(centavos, (r.cobraCents ?? r.capacidadCents) - (centavosUsados.get(r.id) ?? 0))
       if (
         mejor === null ||
-        centavos > mejor.centavos ||
-        (centavos === mejor.centavos &&
+        baja > mejor.baja ||
+        (baja === mejor.baja && centavos > mejor.centavos) ||
+        (baja === mejor.baja &&
+          centavos === mejor.centavos &&
           (r.unitPriceCents > mejor.renglon.unitPriceCents ||
             (r.unitPriceCents === mejor.renglon.unitPriceCents && r.id < mejor.renglon.id)))
       ) {
-        mejor = { renglon: r, centavos }
+        mejor = { renglon: r, centavos, baja }
       }
     }
 

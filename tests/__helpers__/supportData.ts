@@ -19,6 +19,7 @@ import {
 } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { aiInput } from '@tests/__helpers__/supportAiInput'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import logger from '@/config/logger'
 import { DEFAULT_PERMISSIONS, expandWildcards, resolvePermissions } from '@/lib/permissions'
 import { legacyPool } from '@/services/legacy/legacyPool'
@@ -259,7 +260,7 @@ export async function seedDataFixture(tag: string): Promise<DataFixture> {
           await prisma.staffVenue.update({ where: { staffId_venueId: { staffId, venueId } }, data: { permissionSetId: set.id } })
         } else {
           await prisma.venueRolePermission.create({
-            data: { venueId, role, permissions, deniedPermissions: deniedFor(role, permissions), modifiedBy: staffId },
+            data: { venueId, role, ...listaExacta(role, permissions, deniedFor(role, permissions)), modifiedBy: staffId },
           })
         }
       }

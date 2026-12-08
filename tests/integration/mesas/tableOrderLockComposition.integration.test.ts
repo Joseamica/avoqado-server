@@ -242,7 +242,11 @@ describe('Task6 native Shift and actual pointer promotion', () => {
     async creator => {
       const f = await fixture()
       const shift = await openShift(f)
-      const reservation = creator === 'reservation' || creator === 'check-in' ? await reservationFixture(f) : null
+      // La cuenta de una reserva sólo nace cuando ya llegó (hz:ea4f509b:D2); «check-in» la marca él mismo.
+      const reservation =
+        creator === 'reservation' || creator === 'check-in'
+          ? await reservationFixture(f, creator === 'reservation' ? 'CHECKED_IN' : 'CONFIRMED')
+          : null
       if (creator === 'pos') {
         await prisma.staffVenue.update({
           where: { staffId_venueId: { staffId: f.staffId, venueId: f.venueId } },
@@ -795,7 +799,7 @@ const { createOrderFromReservation } =
   require('@/services/reservation/createOrderFromReservation') as typeof import('@/services/reservation/createOrderFromReservation')
 const { checkInReservationAndOpenOrder } =
   require('@/services/reservation/checkIn.service') as typeof import('@/services/reservation/checkIn.service')
-async function reservationFixture(f: Awaited<ReturnType<typeof fixture>>) {
+async function reservationFixture(f: Awaited<ReturnType<typeof fixture>>, status: 'CONFIRMED' | 'CHECKED_IN') {
   const category = await prisma.menuCategory.create({ data: { venueId: f.venueId, name: 'Gate6', slug: randomUUID() } })
   const product = await prisma.product.create({
     data: { venueId: f.venueId, categoryId: category.id, sku: randomUUID(), name: 'Gate6 service', price: 100, type: 'SERVICE' },
@@ -810,7 +814,7 @@ async function reservationFixture(f: Awaited<ReturnType<typeof fixture>>) {
       endsAt: new Date(Date.now() + 3600000),
       blockedEndsAt: new Date(Date.now() + 3600000),
       duration: 60,
-      status: 'CONFIRMED',
+      status,
       guestName: 'Gate6',
     },
   })

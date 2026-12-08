@@ -3,8 +3,8 @@
  *
  * Tres cobros en la Ciudad de México: 23:50 del sábado 5, 1:30 y 4:10 del domingo 6 (más dos de la madrugada del 30-nov y del 1-dic
  * para las semanas y los meses). Con la marca `diaDeNegocio`, el de la 1:30 es del 5: «Por días» da 2 el 5 y 1 el 6, «Por día de la
- * semana» lo pone en sábado, y lo mismo las gráficas del Inicio. Sin la marca (un panel viejo, y siempre la ruta MÓVIL del POS) todo
- * queda como hoy, a medianoche (foco 5).
+ * semana» lo pone en sábado, y lo mismo las gráficas del Inicio. Sin la marca (un panel viejo, o un POS viejo por la ruta MÓVIL) todo
+ * queda como hoy, a medianoche (foco 5); la ruta MÓVIL con la marca del POS nuevo corta igual que el panel (D12).
  *
  * 🔴 El QR anterior (foco 2): el puente se siembra DE VERDAD (un esquema propio en la base desechable, con las tablas que lee el puente
  * y su SQL real), porque sin él la prueba saldría verde vacía. Un cobro nativo de la 1:30 y uno del QR anterior de las 23:50 del 5 son
@@ -310,26 +310,40 @@ describe('Ventas por artículo («Por días» y «Por día de la semana»)', () 
   })
 })
 
-describe('🔴 Ruta MÓVIL (POS «Reportes»): la semana de calendario da las mismas barras que hoy (foco 5)', () => {
-  it('aunque la petición trajera la marca, cada barra es un día de calendario', async () => {
-    const semana = { startDate: '2026-11-30T06:00:00.000Z', endDate: '2026-12-07T05:59:59.999Z' }
+describe('🔴 Ruta MÓVIL (POS «Reportes»): la app vieja sigue con medianoche; la nueva (D12) pide el día de negocio', () => {
+  async function movil(query: Record<string, string>) {
     let cuerpo: any
     const res = { json: (b: unknown) => (cuerpo = b), status: () => res } as unknown as Response
     const next = jest.fn()
-    await salesSummaryMovil(
-      { params: { venueId }, query: { ...semana, reportType: 'days', diaDeNegocio: '1' } } as unknown as Request,
-      res,
-      next,
-    )
+    await salesSummaryMovil({ params: { venueId }, query } as unknown as Request, res, next)
     expect(next).not.toHaveBeenCalled()
-    expect(porPeriodo(cuerpo.data)).toEqual({
+    return cuerpo.data
+  }
+
+  it('sin la marca (ANDROID e iOS de hoy): cada barra es un día de calendario, como siempre', async () => {
+    const semana = { startDate: '2026-11-30T06:00:00.000Z', endDate: '2026-12-07T05:59:59.999Z' }
+    const data = await movil({ ...semana, reportType: 'days' })
+    expect(porPeriodo(data)).toEqual({
       '2026-11-30T06:00:00.000Z': 7,
       '2026-12-01T06:00:00.000Z': 3,
       '2026-12-05T06:00:00.000Z': 100,
       '2026-12-06T06:00:00.000Z': 80,
     })
     const hoy = await resumen(venueId, { ...semana, groupBy: 'paymentMethod', reportType: 'days' })
-    expect(cuerpo.data.byPeriod).toEqual(hoy.byPeriod)
+    expect(data.byPeriod).toEqual(hoy.byPeriod)
+  })
+
+  it('🔴 con la marca y la semana que arma la app nueva (de 4:00 a 4:00): la 1:30 del 6 es del 5, como en el panel', async () => {
+    const semana = { startDate: '2026-11-30T10:00:00.000Z', endDate: '2026-12-07T09:59:59.999Z' }
+    const data = await movil({ ...semana, reportType: 'days', diaDeNegocio: '1' })
+    // La 1:30 del lunes 30 es del domingo 29 (fuera); la 1:30 del 1-dic, del 30; el 5 trae 23:50 + 1:30 y el 6, las 4:10.
+    expect(porPeriodo(data)).toEqual({
+      '2026-11-30T10:00:00.000Z': 3,
+      '2026-12-05T10:00:00.000Z': 150,
+      '2026-12-06T10:00:00.000Z': 30,
+    })
+    const panel = await resumen(venueId, { ...semana, groupBy: 'paymentMethod', reportType: 'days', diaDeNegocio: true })
+    expect(data.byPeriod).toEqual(panel.byPeriod)
   })
 })
 

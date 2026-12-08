@@ -6,10 +6,13 @@
  */
 
 import prisma from '../../utils/prismaClient'
-import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import { anotarRecepcionEnTx, firmaDeLaRecepcion, recepcionYaHechaEnTx } from '../shared/llaveDeLaRecepcion'
 import { logAction, type LogActionParams } from '../dashboard/activity-log.service'
 import { applyItemReceiveStatusInTx } from '../dashboard/purchaseOrder.service'
+import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../shared/renglonDeCompra'
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -135,6 +138,23 @@ interface CreatePOParams {
  * Create a new purchase order.
  * Finds or creates the supplier by name.
  */
+/**
+ * Busca y, si no está, crea. Si otra petición lo creó en el mismo instante (choque de llave única), usa el suyo, como el
+ * `create_or_find_by` de Rails o un `INSERT … ON CONFLICT` (D41 · T0b, Codex t0b-r8 #1).
+ */
+async function crearOReusar<T>(buscar: () => Promise<T | null>, crear: () => Promise<T>): Promise<T> {
+  const ya = await buscar()
+  if (ya) return ya
+  try {
+    return await crear()
+  } catch (e) {
+    if ((e as { code?: string })?.code !== 'P2002') throw e
+    const otro = await buscar()
+    if (!otro) throw e
+    return otro
+  }
+}
+
 export async function createPurchaseOrder(params: CreatePOParams) {
   const { venueId, staffId, supplierName, items, notes, expectedDate } = params
 
@@ -146,65 +166,31 @@ export async function createPurchaseOrder(params: CreatePOParams) {
     throw new BadRequestError('Se requiere al menos un producto')
   }
 
-  // Find or create supplier
-  let supplier = await prisma.supplier.findFirst({
-    where: { venueId, name: supplierName.trim(), deletedAt: null },
-  })
-
-  if (!supplier) {
-    supplier = await prisma.supplier.create({
-      data: {
-        venueId,
-        name: supplierName.trim(),
-      },
-    })
+  // D41 · T0b: esta ruta no pasa por el esquema del panel. Antes de crear proveedor, insumo u orden, con sus mismos textos.
+  for (const item of items) {
+    const motivo = motivoDeRenglonDeCompraInvalido(item)
+    if (motivo) throw new BadRequestError(motivo)
   }
 
-  // Generate order number
-  const orderNumber = `PO-${Date.now()}`
-
-  // Resolve rawMaterialIds: if a product ID is provided, find or create a RawMaterial
-  const resolvedItems = await Promise.all(
+  // Resolve rawMaterialIds: if a product ID is provided, find (or, below, create) its RawMaterial.
+  // D41 · T0b: se resuelve SIN escribir nada, se revisa todo y sólo después se crean proveedor, insumos y orden, para que una
+  // orden rechazada no deje altas sueltas (Codex t0b-r6 #4). Sólo artículos de ESTA sucursal (r5 #4): un id de otra se ligaba
+  // a la orden y, al recibir, sumaba existencias allá.
+  const resueltos = await Promise.all(
     items.map(async item => {
-      let rmId = item.rawMaterialId
-
-      // Check if the provided ID is a valid RawMaterial
-      if (rmId) {
-        const existing = await prisma.rawMaterial.findUnique({ where: { id: rmId } })
-        if (!existing) {
-          // It might be a Product ID — look up the product and find/create a RawMaterial
-          const product = await prisma.product.findUnique({
-            where: { id: rmId },
-            select: { id: true, name: true, sku: true },
-          })
-          if (product) {
-            let rm = await prisma.rawMaterial.findFirst({
-              where: { venueId, sku: product.sku || `PROD-${product.id.slice(-6)}`, deletedAt: null },
-            })
-            if (!rm) {
-              rm = await prisma.rawMaterial.create({
-                data: {
-                  venueId,
-                  name: product.name,
-                  sku: product.sku || `PROD-${product.id.slice(-6)}`,
-                  category: 'OTHER',
-                  currentStock: 0,
-                  minimumStock: 0,
-                  reorderPoint: 0,
-                  reservedStock: 0,
-                  costPerUnit: 0,
-                  avgCostPerUnit: 0,
-                  unit: 'PIECE',
-                  unitType: 'COUNT',
-                },
-              })
-            }
-            rmId = rm.id
-          }
-        }
-      }
-
-      return { ...item, rawMaterialId: rmId }
+      // Un id que no es texto sería un filtro de Prisma (Codex t0b-r7 #4): no se busca y da el 400 de «sin destino».
+      if (!item.rawMaterialId || typeof item.rawMaterialId !== 'string') return { item, insumo: null, producto: null }
+      const insumo = await prisma.rawMaterial.findFirst({ where: { id: item.rawMaterialId, venueId }, select: { id: true, unit: true } })
+      if (insumo) return { item, insumo, producto: null }
+      // It might be a Product ID — look up the product and its RawMaterial by SKU
+      const producto = await prisma.product.findFirst({
+        where: { id: item.rawMaterialId, venueId },
+        select: { id: true, name: true, sku: true },
+      })
+      if (!producto) return { item, insumo: null, producto: null }
+      const sku = producto.sku || `PROD-${producto.id.slice(-6)}`
+      const delSku = await prisma.rawMaterial.findFirst({ where: { venueId, sku, deletedAt: null }, select: { id: true, unit: true } })
+      return delSku ? { item, insumo: delSku, producto: null } : { item, insumo: null, producto: { name: producto.name, sku } }
     }),
   )
 
@@ -218,13 +204,58 @@ export async function createPurchaseOrder(params: CreatePOParams) {
   //
   // Hoy el CHECK de la base también lo impide, pero ahí el usuario recibiría un 500
   // de Postgres. Esto le dice qué renglón está mal y por qué.
-  const sinDestino = resolvedItems.filter(item => !item.rawMaterialId)
+  const sinDestino = resueltos.filter(r => !r.insumo && !r.producto)
   if (sinDestino.length > 0) {
     throw new BadRequestError(
       `${sinDestino.length} renglón(es) de la orden no corresponden a ningún insumo ni producto de esta sucursal. ` +
         `Revisa que los artículos existan antes de crear la orden.`,
     )
   }
+
+  // En grados, sólo si el insumo YA resuelto está en esos mismos grados: sin conversión (r6 #3). Uno que se crea aquí nace en piezas.
+  for (const r of resueltos) {
+    const motivo = motivoDeUnidadDelRenglon(r.item.unit, r.insumo?.unit ?? 'PIECE')
+    if (motivo) throw new BadRequestError(motivo)
+  }
+
+  // D41 · T0b (Codex t0b-r8 #1 y #3): sin transacción, como en develop: una larga hacía esperar el alta de otra orden
+  // simultánea y vencía a los 5 s. Lo que falta se crea con «crearOReusar»: si otra orden lo creó en ese instante, se usa el suyo.
+  const supplier = await crearOReusar(
+    () => prisma.supplier.findFirst({ where: { venueId, name: supplierName.trim(), deletedAt: null } }),
+    () => prisma.supplier.create({ data: { venueId, name: supplierName.trim() } }),
+  )
+
+  // Generate order number
+  const orderNumber = `PO-${Date.now()}`
+
+  const resolvedItems = await Promise.all(
+    resueltos.map(async ({ item, insumo, producto }) => {
+      if (insumo) return { ...item, rawMaterialId: insumo.id }
+      // Se vuelve a buscar justo antes de crearlo: otra orden del mismo producto pudo crearlo mientras tanto (Codex t0b-r7 #1).
+      const rm = await crearOReusar(
+        () => prisma.rawMaterial.findFirst({ where: { venueId, sku: producto!.sku, deletedAt: null }, select: { id: true } }),
+        () =>
+          prisma.rawMaterial.create({
+            data: {
+              venueId,
+              name: producto!.name,
+              sku: producto!.sku,
+              category: 'OTHER',
+              currentStock: 0,
+              minimumStock: 0,
+              reorderPoint: 0,
+              reservedStock: 0,
+              costPerUnit: 0,
+              avgCostPerUnit: 0,
+              unit: 'PIECE',
+              unitType: 'COUNT',
+            },
+            select: { id: true },
+          }),
+      )
+      return { ...item, rawMaterialId: rm.id }
+    }),
+  )
 
   // Calculate totals
   let subtotal = 0
@@ -383,7 +414,14 @@ interface ReceiveItem {
  * movement commit atomically, and over-receiving beyond quantityOrdered is
  * rejected.
  */
-export async function receiveStock(poId: string, venueId: string, items: ReceiveItem[], staffId: string) {
+export async function receiveStock(
+  poId: string,
+  venueId: string,
+  items: ReceiveItem[],
+  staffId: string,
+  llave?: string,
+  opciones: { permitirBorrador?: boolean } = {},
+) {
   const po = await prisma.purchaseOrder.findFirst({
     where: { id: poId, venueId },
     include: {
@@ -401,7 +439,11 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
   }
 
   const validStatuses: string[] = ['SENT', 'CONFIRMED', 'SHIPPED', 'PARTIAL', 'APPROVED']
-  if (!validStatuses.includes(po.status)) {
+  // El panel recibe también sobre un borrador, como siempre lo hizo con su PUT (hz:a66e7173:D14, Codex r4 #4); la tablet no.
+  if (opciones.permitirBorrador) validStatuses.push('DRAFT')
+  // Con número de envío el estado se revisa DESPUÉS de la constancia, con la orden bloqueada: un reintento de algo que ya entró
+  // contesta «ya entró» aunque la orden ya diga «Recibida» (2a v11).
+  if (!llave && !validStatuses.includes(po.status)) {
     throw new BadRequestError(`No se puede recibir stock en estado ${po.status}`)
   }
 
@@ -409,30 +451,65 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
   // state-machine takes the ABSOLUTE accumulated target, so convert first.
   // Repite sola la transacción entera si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en
   // cada intento y sale en su retorno: se escribe sólo la del intento que se confirmó entero (Codex D14 r6).
-  const asientos = await withDeadlockRetry(
+  // Con número de envío sólo cuentan los renglones con id y cantidad > 0 (los demás se saltan, como hoy), y un renglón repetido se
+  // rechaza: su meta no se puede comparar con lo recibido bajo el candado (Codex código r1 #2 y #4).
+  const enviados = llave ? items.filter(i => typeof i.itemId === 'string' && i.itemId && i.receivedQuantity > 0).map(i => i.itemId) : []
+  const repetido = new Set(enviados).size !== enviados.length
+  // Con número de envío, a lo más 3 decimales EXACTOS (los de «Ya recibidos»): así cada cantidad que mueve inventario también sube
+  // «Ya recibidos» y «subió» se decide sólo con eso (Codex código r1-r5: la familia de las fracciones). Se cuentan con Decimal, no con
+  // una tolerancia de flotante (r5 #4). La tablet manda enteros; el panel, kilos. Sin número, todo como hoy.
+  if (llave && items.some(i => i.receivedQuantity > 0 && new Prisma.Decimal(i.receivedQuantity).decimalPlaces() > 3)) {
+    throw new BadRequestError('La cantidad recibida lleva a lo más 3 decimales.')
+  }
+  const firma = llave ? firmaDeLaRecepcion(items) : ''
+  const { asientos, insumos, yaRegistrada } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
+      const insumos = new Set<string>()
       // 🔴 La orden se bloquea y su estado se revisa otra vez (hz:a66e7173:D1): si «No recibido» la canceló mientras este escaneo
       // esperaba, la mercancía no se mete sobre una orden cancelada. La meta (lo de antes + este escaneo) sigue saliendo de la
-      // lectura de arriba A PROPÓSITO: el escaneo viaja sin identificador, así que el servidor no puede distinguir un envío
-      // repetido de dos entregas reales; con la lectura de antes, un envío repetido no suma dos veces (pendiente de decidir,
-      // ver la tarjeta de dirección de D1).
+      // lectura de arriba A PROPÓSITO (2a v11, r6 #1): leerla bajo el candado sumaría dos veces las mismas cajas de dos tablets.
+      // El reintento de UNA tablet lo frena el número de envío (`Idempotency-Key`); sin número, todo queda como hoy.
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${poId} AND "venueId" = ${venueId} FOR UPDATE`)
+      if (llave && (await recepcionYaHechaEnTx(tx, venueId, poId, llave, firma))) {
+        return { asientos, insumos, yaRegistrada: true }
+      }
+      // El renglón repetido se rechaza DESPUÉS de la constancia: si el número ya entró, su firma es otra y contesta 409 (r3 #2).
+      if (repetido) throw new BadRequestError('Un renglón viene repetido en la recepción. Vuelve a abrir la orden.')
       const vigente = await tx.purchaseOrder.findFirst({ where: { id: poId, venueId }, select: { status: true } })
       if (!vigente || !validStatuses.includes(vigente.status)) {
         throw new BadRequestError(`No se puede recibir stock en estado ${vigente?.status ?? 'desconocido'}`)
+      }
+      // Con número de envío, lo recibido de cada renglón se lee bajo el candado: un renglón que ya no es de la orden detiene todo
+      // (sin constancia), y ningún renglón baja (2a v11, r8 #3: la meta sale de la lectura de antes y otra recepción pudo subirlo).
+      const bajoCandado = new Map<string, Prisma.Decimal>()
+      if (llave) {
+        const filas = await tx.purchaseOrderItem.findMany({
+          where: { purchaseOrderId: poId, id: { in: enviados } },
+          select: { id: true, quantityReceived: true },
+          take: enviados.length,
+        })
+        filas.forEach(f => bajoCandado.set(f.id, new Prisma.Decimal(f.quantityReceived)))
+        if (enviados.some(id => !bajoCandado.has(id) || !po.items.some(i => i.id === id))) {
+          throw new ConflictError('La orden cambió. Vuelve a abrirla.', 'RECEIVE_ORDER_CHANGED')
+        }
       }
       for (const receiveItem of items) {
         const poItem = po.items.find(i => i.id === receiveItem.itemId)
         if (!poItem) continue
         if (!(receiveItem.receivedQuantity > 0)) continue
 
-        const targetQty = Number(poItem.quantityReceived) + receiveItem.receivedQuantity
-        if (targetQty > Number(poItem.quantityOrdered)) {
+        // Con Decimal (hz:a66e7173:D14, Codex r3 #3): en flotante 0.6 + 1.1 = 1.7000000000000002 y completar un renglón de 1.7 se rechazaba.
+        const meta = new Prisma.Decimal(poItem.quantityReceived).plus(receiveItem.receivedQuantity)
+        const targetQty = meta.toNumber()
+        if (meta.greaterThan(poItem.quantityOrdered)) {
           throw new BadRequestError(
             `No se puede recibir ${receiveItem.receivedQuantity} ${poItem.unit} de "${poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el artículo'}": ` +
               `excede la cantidad ordenada (${Number(poItem.quantityOrdered)} ${poItem.unit}).`,
           )
+        }
+        if (llave) {
+          if (meta.lessThanOrEqualTo(bajoCandado.get(poItem.id)!)) continue
         }
 
         await applyItemReceiveStatusInTx(
@@ -446,6 +523,7 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
           } as UpdatePurchaseOrderItemStatusDto,
           staffId,
           asientos,
+          insumos,
         )
       }
 
@@ -457,7 +535,13 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
       })
 
       if (updatedPO) {
-        const allReceived = updatedPO.items.every(item => Number(item.quantityReceived) >= Number(item.quantityOrdered))
+        // Un renglón marcado «Dañado» o «No se tramitará» ya está resuelto (hz:a66e7173:D14, Codex r4 #1): sin esto, recibir el
+        // resto de la orden la dejaba «Recibida parcialmente» para siempre.
+        const resuelto = (item: (typeof updatedPO.items)[number]) =>
+          item.receiveStatus === PurchaseOrderItemStatus.DAMAGED ||
+          item.receiveStatus === PurchaseOrderItemStatus.NOT_PROCESSED ||
+          Number(item.quantityReceived) >= Number(item.quantityOrdered)
+        const allReceived = updatedPO.items.every(resuelto)
         const someReceived = updatedPO.items.some(item => Number(item.quantityReceived) > 0)
 
         let newStatus: PurchaseOrderStatus = updatedPO.status
@@ -467,22 +551,40 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
           newStatus = 'PARTIAL'
         }
 
-        if (newStatus !== updatedPO.status) {
+        // Quién recibió: la PRIMERA recepción, como el PUT del panel; quien completa días después no la borra (hz:a66e7173:D14,
+        // Codex r5 #8). Antes sólo se sellaba al completar, y con el nombre de quien completaba.
+        const sello =
+          (newStatus === 'RECEIVED' || newStatus === 'PARTIAL') && !updatedPO.receivedBy && staffId
+            ? { receivedBy: staffId, receivedDate: updatedPO.receivedDate ?? new Date() }
+            : {}
+        if (newStatus !== updatedPO.status || Object.keys(sello).length) {
           await tx.purchaseOrder.update({
             where: { id: poId },
-            data: {
-              status: newStatus,
-              receivedDate: allReceived ? new Date() : null,
-              receivedBy: allReceived ? staffId : null,
-            },
+            data: { status: newStatus, ...sello },
           })
         }
       }
-      return asientos
+      // La constancia sólo si algún renglón subió (r7 #1, r8 #4): si nada se movió, su reintento se porta como hoy.
+      // «Subió» lo dice la base, no un cálculo aparte (Codex código r1 #1, r2 #1 y #2: el núcleo redondea a 3 decimales y
+      // convierte unidades): se relee lo recibido de los renglones enviados y se compara con lo leído bajo el candado.
+      if (llave) {
+        const despues = await tx.purchaseOrderItem.findMany({
+          where: { purchaseOrderId: poId, id: { in: enviados } },
+          select: { id: true, quantityReceived: true },
+          take: enviados.length,
+        })
+        if (despues.some(f => bajoCandado.has(f.id) && new Prisma.Decimal(f.quantityReceived).greaterThan(bajoCandado.get(f.id)!))) {
+          await anotarRecepcionEnTx(tx, venueId, poId, llave, firma)
+        }
+      }
+      return { asientos, insumos, yaRegistrada: false }
     },
     { etiqueta: 'receiveStock' },
   )
+  if (yaRegistrada) return { ...(await getPurchaseOrder(poId, venueId)), recepcionYaRegistrada: true }
   asientos.forEach(asiento => void logAction(asiento))
+  // Las recetas de los insumos cuyo costo movió la recepción, después del commit (hz:a66e7173:D10).
+  recalcularRecetasDeInsumosSinEsperar(venueId, [...insumos])
 
   logAction({
     staffId,

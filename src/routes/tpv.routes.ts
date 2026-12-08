@@ -47,7 +47,7 @@ import campoTpvRouter from './campo.tpv.routes'
 import AppError from '../errors/AppError'
 import { getPromoterCashOut, withdrawAsPromoter } from '../services/dashboard/cash-out/cash-out.promoter.service'
 import { expandWildcards, resolvePermissions } from '../lib/permissions'
-import { resolveStaffVenuePermissions } from '../lib/resolveEffectivePermissions'
+import { listaDeLaTpv } from '../lib/permisosDelRol'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware'
 import * as kioskCheckInController from '../controllers/kiosk/kioskCheckIn.controller'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
@@ -2932,9 +2932,7 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
         })
       }
       const customPermsSinMembresia = await rolePermissionService.getRolePermissions(venueId, rolSinMembresia)
-      const permissionsSinMembresia = expandWildcards(
-        resolveStaffVenuePermissions({ role: rolSinMembresia }, customPermsSinMembresia),
-      ).filter(p => p !== NO_INSTRUMENT_PERMISSION)
+      const permissionsSinMembresia = listaDeLaTpv(rolSinMembresia, customPermsSinMembresia).filter(p => p !== NO_INSTRUMENT_PERMISSION)
       logger.info(
         `[TPV] Permissions fetched for ${staffId} WITHOUT venue membership (${rolSinMembresia}): ${permissionsSinMembresia.length}`,
       )
@@ -2963,7 +2961,8 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
       // y el respaldo SIN RED de «no se presentó tarjeta» —que no pasa por el servidor— depende de esta lista para decidir
       // quién puede declarar: un permiso negado en el dashboard tenía que seguir negado sin conexión.
       const customPerms = await rolePermissionService.getRolePermissions(venueId, role)
-      expandedPermissions = expandWildcards(resolveStaffVenuePermissions({ role }, customPerms))
+      // Nombres literales: en una fila de lista exacta también se abren los `*:acción` (`listaDeLaTpv`, Task 8).
+      expandedPermissions = listaDeLaTpv(role, customPerms)
     }
 
     logger.info(`[TPV] Permissions fetched for staff ${staffId} (${role}): ${expandedPermissions.length} permissions`)
@@ -3113,7 +3112,8 @@ router.post(
   authenticateTokenMiddleware,
   // S7: la venta de la cola de la terminal que se rechaza (también el 403 del permiso) avisa al gerente.
   avisarSiLaVentaDeLaColaFalla,
-  checkPermission('payments:create'),
+  // D8: sin «Cobrar», una tarjeta que el banco YA aprobó se registra igual (y se avisa al dueño); lo demás sigue en 403.
+  checkPermission('payments:create', { tarjetaYaCobrada: true }),
   validateRequest(recordPaymentParamsSchema),
   validateRequest(recordPaymentBodySchema),
   paymentController.recordPayment,
@@ -3240,7 +3240,8 @@ router.post(
   authenticateTokenMiddleware,
   // S7: la venta de la cola de la terminal que se rechaza (también el 403 del permiso) avisa al gerente.
   avisarSiLaVentaDeLaColaFalla,
-  checkPermission('payments:create'),
+  // D8: sin «Cobrar», una tarjeta que el banco YA aprobó se registra igual (y se avisa al dueño); lo demás sigue en 403.
+  checkPermission('payments:create', { tarjetaYaCobrada: true }),
   validateRequest(recordFastPaymentParamsSchema),
   validateRequest(recordPaymentBodySchema),
   paymentController.recordFastPayment,

@@ -1,9 +1,11 @@
 import { DiscountType } from '@prisma/client'
 import { NextFunction, Request, Response } from 'express'
-import { ForbiddenError, RegaloSinPermisoError } from '../errors/AppError'
+import { DescuentoDeCuentaSinPermisoError, ForbiddenError, RegaloSinPermisoError } from '../errors/AppError'
 import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../services/shared/descuentoDelCliente.service'
 import prisma from '../utils/prismaClient'
+import { gerenteDelPinPuede } from '../services/mobile/permission-override.mobile.service'
 import { checkPermission } from './checkPermission.middleware'
+import { noCuentaComoIntentoFallido } from './gift-card-lookup-rate-limit.middleware'
 import { tienePermisoEnVenue } from './permissionFlag.middleware'
 
 /** D5: en línea el servidor valida el cupón y calcula el monto. En una venta de la cola se ignora: ahí `discount` sí es libre. */
@@ -62,6 +64,145 @@ export const checkDescuentoDelCliente = async (req: Request, _res: Response, nex
   return rechazo ? next(rechazo) : next()
 }
 
+// ─── D6 · B (hz:1d10e3f9:D6, «el escritor es el único juez»): el descuento de CUENTA sin «Aplicar descuentos» ─────────────
+
+/**
+ * Lo que ESTE request acreditó para el descuento de cuenta: que la SESIÓN tiene `discounts:apply`, o el gerente cuyo PIN por
+ * encabezado lo dio. No dice qué descuento: eso lo sabe y lo juzga el escritor (la venta o la mesa), con lo que aplica de verdad, y
+ * es también quien gasta el PIN del cuerpo (`autorizacionDelDescuento`).
+ */
+export type DescuentoDeCuentaDelRequest = { conPermisoPropio?: true; autorizadoPor?: string }
+const descuentosDeCuenta = new WeakMap<Request, DescuentoDeCuentaDelRequest & { venueId: string; userId: string }>()
+
+/** D6: lo que se acreditó en ESTE request, negocio y sesión. `undefined` si nada. */
+export function descuentoDeCuentaDelRequest(req: Request): DescuentoDeCuentaDelRequest | undefined {
+  const marca = descuentosDeCuenta.get(req)
+  if (!marca || marca.venueId !== req.params?.venueId || marca.userId !== req.authContext?.userId) return undefined
+  const { venueId: _v, userId: _u, ...lo } = marca
+  return lo
+}
+
+function acreditarDescuentoDeCuenta(req: Request, porPin: string | undefined): DescuentoDeCuentaDelRequest | undefined {
+  const venueId = req.params?.venueId
+  const userId = req.authContext?.userId
+  if (!venueId || !userId) return undefined
+  const lo: DescuentoDeCuentaDelRequest = porPin ? { autorizadoPor: porPin } : { conPermisoPropio: true }
+  descuentosDeCuenta.set(req, { venueId, userId, ...lo })
+  return lo
+}
+
+/** Pasa por `checkPermission('discounts:apply')` (PIN por encabezado y `overridable` incluidos) y, si pasa, acredita ESTE request. */
+export const exigirDescuentoDeCuenta = (req: Request, res: Response, next: NextFunction) =>
+  exigirConPin(req, res, next, 'discounts:apply', porPin => {
+    acreditarDescuentoDeCuenta(req, porPin)
+  })
+
+/** Una venta NUEVA de la cola sin red (`isOfflineReplay`, sin `:orderId`): lo cobrado ya ocurrió (D4 r5, D2). */
+export const esVentaNuevaDeLaCola = (req: Request): boolean => req.body?.isOfflineReplay === true && !req.params.orderId
+
+/**
+ * 🔴 DINERO (D6 · B, founder 5-dic: «el escritor es el único juez»). El escritor (venta de `/orders`, cobro con saldo, descuento del
+ * catálogo de una mesa) juzga en SU transacción el descuento de cuenta que aplica; aquí sólo se le da lo que sabe la SESIÓN. Primera
+ * vuelta: lo ya acreditado (la promoción de la ruta) o, si la operación `posible`mente aplica uno, el permiso propio (la misma
+ * evaluación de `checkPermission`, sin responder). Si el escritor lanza `DescuentoDeCuentaSinPermisoError` sin acreditación, se pide
+ * `discounts:apply` como en cualquier ruta: `checkPermission` gasta el `X-Permission-Override` o contesta el 403 canónico con
+ * `overridable` (el teclado del gerente). Si pasa, la operación corre OTRA VEZ entera (la primera ya se revirtió). Devuelve
+ * `undefined` si ya se respondió el 403. Mismo patrón que `conCortesiaSiRegala`.
+ */
+export async function conPermisoDelDescuentoDeCuenta<T>(
+  req: Request,
+  res: Response,
+  posible: boolean,
+  operacion: (cuenta: DescuentoDeCuentaDelRequest) => Promise<T>,
+): Promise<T | undefined> {
+  let ya = descuentoDeCuentaDelRequest(req)
+  if (!ya && posible && (await tienePermisoEnVenue(req, 'discounts:apply'))) ya = acreditarDescuentoDeCuenta(req, undefined)
+  // B v2 (Codex código r1 #5): el 403 del PIN de la cuenta («ya se usó», «el gerente ya no está activo» o el que pide el PIN) no es un
+  // intento fallido del cobro con saldo.
+  const sinContarSiEsDelPin = (error: unknown) => {
+    if (error instanceof DescuentoDeCuentaSinPermisoError || (error as { code?: string })?.code === 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION')
+      noCuentaComoIntentoFallido(res)
+    return error
+  }
+  try {
+    return await operacion(ya ?? {})
+  } catch (error) {
+    if (!(error instanceof DescuentoDeCuentaSinPermisoError) || ya) throw sinContarSiEsDelPin(error)
+  }
+  let paso = false
+  let fallo: unknown
+  // B v2 (Codex B r2 #5 y código r2 #6): sólo el 403 canónico que pide ESTE permiso (el del teclado del gerente) no cuenta como intento
+  // fallido del cobro con saldo; «No access to this venue», el 500 de `checkPermission` y lo que siga cuentan como siempre.
+  const json = res.json.bind(res)
+  res.json = (cuerpo?: { required?: unknown }) => {
+    if (res.statusCode === 403 && cuerpo?.required === 'discounts:apply') noCuentaComoIntentoFallido(res)
+    return json(cuerpo)
+  }
+  try {
+    await exigirDescuentoDeCuenta(req, res, (error?: unknown) => {
+      if (error) fallo = error
+      else paso = true
+    })
+  } finally {
+    res.json = json
+  }
+  if (fallo) throw fallo
+  const cuenta = descuentoDeCuentaDelRequest(req)
+  if (!paso || !cuenta) return undefined
+  try {
+    return await operacion(cuenta)
+  } catch (error) {
+    throw sinContarSiEsDelPin(error)
+  }
+}
+
+/** Por qué `checkDescuentoDeMesa` no pidió `discounts:apply`: ESE descuento pedía aprobación (D4) o regalaba (cortesía). */
+export type SaltoDeMesa = 'aprobacion' | 'cortesia'
+const saltosDeMesa = new WeakMap<Request, { venueId: string; userId: string; por: SaltoDeMesa }>()
+
+/**
+ * Codex D21 r3 #3: la guardia lo decide con lo que lee al llegar la petición; si el DUEÑO cambia ESE descuento antes de que la
+ * transacción lo lea, la fila entraría sin el permiso. El escritor recibe el motivo y lo vuelve a juzgar con lo que lee bajo su candado.
+ */
+export function mesaSinAplicarDescuentos(req: Request): SaltoDeMesa | undefined {
+  const s = saltosDeMesa.get(req)
+  return s && s.venueId === req.params?.venueId && s.userId === req.authContext?.userId ? s.por : undefined
+}
+
+/**
+ * D6: el descuento del catálogo de una MESA (`POST /mobile/.../orders/:orderId/discounts`) pide `discounts:apply`, como su cola sin
+ * red (`APPLY_DISCOUNT`), la TPV y el manual de Mesas. Si ESE mismo descuento ya pasó por la cortesía (`orders:comp`) o por la
+ * aprobación (`tpv-orders:discount`, que incluye `discounts:apply`), no se pide un segundo PIN. Se resuelve al llegar la petición
+ * (la prueba de cableado prohíbe un `checkPermission('discounts:apply')` fijo en este router).
+ */
+export const checkDescuentoDeMesa = Object.assign(
+  async (req: Request, res: Response, next: NextFunction) => {
+    descuentosDeCuenta.delete(req)
+    saltosDeMesa.delete(req)
+    const venueId = req.params.venueId
+    const userId = req.authContext?.userId
+    const saltar = (por: SaltoDeMesa) => {
+      if (venueId && userId) saltosDeMesa.set(req, { venueId, userId, por })
+      return next()
+    }
+    // Codex D21 r5 #3: se decide con lo que leyó CADA guardia, sin volver a leer el catálogo (si el DUEÑO lo cambia en medio, la caja ya
+    // gastó su único teclado). Lo que cambie después lo juzga el escritor bajo su candado.
+    const discountId = req.body?.discountId
+    const conId = typeof discountId === 'string' && discountId.length > 0
+    // D21 (Codex D13 r6 #1, r5 #1): D4 sólo cubre éste si ESE era el único descuento que miró y pedía aprobación.
+    if (conId && aprobacionDeEseDescuento(req, discountId)) return saltar('aprobacion')
+    // Codex r4 #4: la cortesía sólo cubre lo que de verdad regala: el del catálogo por id si SU guardia lo vio COMP (el escritor aplica
+    // el del id aunque el cuerpo diga `type: COMP`); sin id, el manual `type: COMP`.
+    const regala = conId ? cortesiaPorElCatalogo.get(req) === discountId : req.body?.type === DiscountType.COMP
+    if (regala && tieneCortesiaAutorizada(req)) return saltar('cortesia')
+    // Codex r1 #12: el gerente del PIN queda como autorizador de la fila (`descuentoDeCuentaDelRequest`).
+    return exigirConPin(req, res, next, 'discounts:apply', porPin => {
+      if (porPin && venueId && userId) descuentosDeCuenta.set(req, { venueId, userId, autorizadoPor: porPin })
+    })
+  },
+  { requiredPermission: 'discounts:apply' },
+)
+
 /** El nombre del 403, con la misma prioridad que la venta: el que manda la caja o el del cliente del negocio. */
 async function nombreDelCliente(venueId: string | undefined, body: any): Promise<string | null> {
   if (typeof body?.customerName === 'string' && body.customerName.trim()) return body.customerName
@@ -74,6 +215,8 @@ async function nombreDelCliente(venueId: string | undefined, body: any): Promise
 }
 
 const cortesiasAutorizadas = new WeakMap<Request, { venueId: string; userId: string; porPin?: string }>()
+/** Codex D21 r5 #3: el `discountId` que `checkCortesiaEnDescuento` leyó como cortesía del catálogo (Mesas no lo vuelve a leer). */
+const cortesiaPorElCatalogo = new WeakMap<Request, string>()
 
 /** Sólo acredita orders:comp comprobado por este middleware, en este request, negocio y sesión. */
 export function tieneCortesiaAutorizada(req: Request): boolean {
@@ -135,9 +278,12 @@ export const checkCortesiaPermissionIfPresent = async (req: Request, res: Respon
 export const checkCortesiaEnDescuento = async (req: Request, res: Response, next: NextFunction) => {
   try {
     cortesiasAutorizadas.delete(req)
-    const regala =
-      req.body?.type === DiscountType.COMP ||
+    cortesiaPorElCatalogo.delete(req)
+    const porElCatalogo =
+      req.body?.type !== DiscountType.COMP &&
       (await traeDescuentoDeCortesia(req.params.venueId, { orderDiscountId: req.body?.discountId }, []))
+    if (porElCatalogo) cortesiaPorElCatalogo.set(req, req.body.discountId)
+    const regala = req.body?.type === DiscountType.COMP || porElCatalogo
     return regala ? exigirCortesia(req, res, next) : next()
   } catch (error) {
     return next(error)
@@ -153,12 +299,53 @@ function exigirCortesia(req: Request, res: Response, next: NextFunction) {
   })
 }
 
+const pinesDeEditarOrden = new WeakMap<Request, { venueId: string; userId: string; porPin: string }>()
+
+/**
+ * Apps viejas en Mesas (D6, 5-dic): va JUSTO después de `checkPermission('orders:update')` y guarda al gerente cuyo PIN gastó ESE
+ * check (nada antes gasta PIN). Así `exigirConPin` sabe que el PIN es el de «Editar órdenes» de esta petición, y no el de la cortesía
+ * o la aprobación que se gasten después (Codex un-pin r1 #1).
+ */
+export const recordarPinDeEditarOrden = (req: Request, _res: Response, next: NextFunction) => {
+  pinesDeEditarOrden.delete(req)
+  const porPin = (req as any).authContext?.overrideAuthorizedBy as string | undefined
+  const venueId = req.params.venueId
+  const userId = req.authContext?.userId
+  if (porPin && venueId && userId) pinesDeEditarOrden.set(req, { venueId, userId, porPin })
+  next()
+}
+
+function pinDeEditarOrden(req: Request): string | undefined {
+  const guardado = pinesDeEditarOrden.get(req)
+  return guardado && guardado.venueId === req.params.venueId && guardado.userId === req.authContext?.userId ? guardado.porPin : undefined
+}
+
 /**
  * `checkPermission(permiso)` y, si pasa, `alPasar` con el gerente cuyo PIN gastó ESTE check (`undefined` = el permiso es propio).
  * D4 (Codex r2 #3): antes se comparaba `overrideAuthorizedBy` con el de antes; si el MISMO gerente autorizaba cortesía y descuento,
  * el segundo check no veía su PIN. Ahora se vacía antes del check y, si éste no gastó ninguno, se deja el de antes.
  */
-function exigirConPin(req: Request, res: Response, next: NextFunction, permiso: string, alPasar: (porPin: string | undefined) => void) {
+async function exigirConPin(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+  permiso: string,
+  alPasar: (porPin: string | undefined) => void,
+) {
+  // Apps viejas en Mesas (D6, 5-dic): ANDROID ≤ 2.25.70, WINDOWS e iOS 1.15.12 piden UN PIN, el de «Editar órdenes», y reintentan
+  // una sola vez. Si el gerente de ESE PIN (guardado por `recordarPinDeEditarOrden`) también tiene `permiso`, lo cubre. Sólo sin el
+  // permiso propio: con él no hay autorizador que anotar. Nunca el PIN de otra guardia (Codex un-pin r1 #1).
+  const pinDeEditar = pinDeEditarOrden(req)
+  if (pinDeEditar) {
+    try {
+      if (!(await tienePermisoEnVenue(req, permiso)) && (await gerenteDelPinPuede(req.params.venueId, pinDeEditar, permiso))) {
+        alPasar(pinDeEditar)
+        return next()
+      }
+    } catch (error) {
+      return next(error)
+    }
+  }
   const auth = (req as any).authContext as { overrideAuthorizedBy?: string } | undefined
   const pinAntes = auth?.overrideAuthorizedBy
   if (auth) auth.overrideAuthorizedBy = undefined
@@ -222,13 +409,21 @@ export async function conCortesiaSiRegala<T>(
 /** El permiso que aprueba un % o fijo con «Requiere aprobación» (en las apps, «Aplicar descuentos en TPV»). Una COMP la cubre `orders:comp`. */
 export const PERMISO_QUE_APRUEBA_DESCUENTOS = 'tpv-orders:discount'
 
-const aprobacionesDelRequest = new WeakMap<Request, { venueId: string; userId: string; porPin?: string }>()
+const aprobacionesDelRequest = new WeakMap<Request, { venueId: string; userId: string; porPin?: string; soloElDescuento?: string }>()
 
 /** D4: la acreditación de ESTE request, negocio y sesión (`porPin` = el gerente cuyo PIN la dio). `undefined` si no la hay. */
 export function aprobacionDelDescuento(req: Request): { porPin?: string } | undefined {
   const a = aprobacionesDelRequest.get(req)
   if (!a || a.venueId !== req.params.venueId || a.userId !== req.authContext?.userId) return undefined
   return a.porPin ? { porPin: a.porPin } : {}
+}
+
+/**
+ * Codex D21 r5 #1: la acreditación de D4 sólo si ESE descuento fue lo único que miró la guardia (sin otro id, cupón ni ajuste de
+ * precio): así se sabe que el gerente aprobó ESE y no otro del cuerpo. La caja de Mesas sólo manda `discountId`.
+ */
+export function aprobacionDeEseDescuento(req: Request, discountId: string): { porPin?: string } | undefined {
+  return aprobacionesDelRequest.get(req)?.soloElDescuento === discountId ? aprobacionDelDescuento(req) : undefined
 }
 
 const idValido = (id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= 64
@@ -326,9 +521,11 @@ export const checkAprobacionDelDescuento = async (req: Request, res: Response, n
       if (userId && (await aprobacionPorPermisoPropio(req, true))) aprobacionesDelRequest.set(req, { venueId, userId })
       return next()
     }
+    const soloElDescuento = ids.length === 1 && !cupon && !traeAjusteDePrecio(items) ? ids[0] : undefined
     // Sólo cuenta el PIN que gastó ESTE check (el token es de un solo uso y de un solo permiso).
     return exigirConPin(req, res, next, PERMISO_QUE_APRUEBA_DESCUENTOS, porPin => {
-      if (userId) aprobacionesDelRequest.set(req, { venueId, userId, ...(porPin ? { porPin } : {}) })
+      if (userId)
+        aprobacionesDelRequest.set(req, { venueId, userId, ...(porPin ? { porPin } : {}), ...(soloElDescuento ? { soloElDescuento } : {}) })
     })
   } catch (error) {
     return next(error)

@@ -25,6 +25,8 @@ import {
   redeemPointsToOrderInTransaction,
 } from '@/services/mobile/loyalty.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
+import { cobrosDeLaCuenta } from '../../../__helpers__/cobrosDeLaCuenta'
+import { CUENTA_CON_DEVOLUCION_SIN_REABRIR } from '@/services/shared/cuentaConAbono'
 
 const cfg = (o: Partial<{ redemptionRate: number; minPointsRedeem: number; active: boolean }> = {}) => ({
   active: true,
@@ -41,6 +43,7 @@ function vista(saldo: number, orden: object | null, c = cfg()) {
   prismaMock.customer.findFirst.mockResolvedValue({ id: 'c1', firstName: 'Ana', lastName: null, loyaltyPoints: saldo })
   // D650: la clienta (`c1`) es la de la cuenta.
   prismaMock.order.findFirst.mockResolvedValue(orden && { customerId: 'c1', ...orden })
+  prismaMock.payment.groupBy.mockResolvedValue(cobrosDeLaCuenta(orden as any) as any)
   return getCustomerLoyalty('v1', 'c1', 'o1')
 }
 
@@ -48,6 +51,7 @@ function vista(saldo: number, orden: object | null, c = cfg()) {
 function txFalso(saldo: number, orden: object) {
   return {
     order: { findFirst: jest.fn().mockResolvedValue({ id: 'o1', paidAmount: 0, originSystem: null, customerId: 'c1', ...orden }) },
+    payment: { groupBy: jest.fn().mockResolvedValue(cobrosDeLaCuenta(orden as any)) },
     customer: {
       findFirst: jest.fn().mockResolvedValue({ id: 'c1', loyaltyPoints: saldo }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -198,6 +202,18 @@ describe('redeemPointsToOrderInTransaction con la regla B', () => {
     await expect(redeemPointsToOrderInTransaction(tx, 'v1', 'o1', 'c1', 950, undefined, config as any)).rejects.toThrow(
       'Se requieren al menos 1000 puntos para canjear',
     )
+  })
+
+  it('D1 (Codex r8 #2): todo lo cobrado se devolvió por artículos: rechazo con el texto que no dice «ya pagada», sin quemar', async () => {
+    const tx = txFalso(2000, CUENTA_95)
+    tx.payment.groupBy.mockResolvedValue([
+      { type: 'REGULAR', _sum: { amount: 40, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
+      { type: 'REFUND', _sum: { amount: -40, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
+    ])
+    await expect(redeemPointsToOrderInTransaction(tx, 'v1', 'o1', 'c1', 950, undefined, config as any)).rejects.toThrow(
+      CUENTA_CON_DEVOLUCION_SIN_REABRIR,
+    )
+    expect(tx.customer.updateMany).not.toHaveBeenCalled()
   })
 
   it('la petición vieja de 1,045 (antes se ofrecían con el servicio) sigue igual: quema 950 por $95', async () => {

@@ -5,10 +5,12 @@ import { deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.ser
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
 import { logAction } from './activity-log.service'
+import { resolverMarca } from '../menus/marcaDelProducto'
 import { rearmCustomerReturnPostingsInTx } from '../inventory/inventoryPosting.service'
 import {
   ensureQuantityInventoryRow,
   inventoryMethodForNewProduct,
+  costoViejoNoAplica,
   isNonInventoriable,
   NON_INVENTORIABLE_MESSAGE,
 } from './quantityInventoryRow'
@@ -35,6 +37,8 @@ import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
 export interface CreateProductDto {
   name: string
   description?: string
+  /** Marca (hz:5fad4f26:D18), sólo para reportes. Vacía o null = sin marca; se guarda con `resolverMarca`. */
+  brand?: string | null
   price: number
   type: ProductType
   imageUrl?: string
@@ -73,6 +77,7 @@ export interface CreateProductDto {
   // Credit Packs
   allowCreditRedemption?: boolean
   requireCreditForBooking?: boolean
+  upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional'
 
   // General-purpose duration
   durationMinutes?: number
@@ -102,6 +107,8 @@ export interface UpdateProductDto {
   expectedUpdatedAt?: string
   name?: string
   description?: string
+  /** Marca (hz:5fad4f26:D18), sólo para reportes. Vacía o null = sin marca; se guarda con `resolverMarca`. */
+  brand?: string | null
   price?: number
   type?: ProductType
   imageUrl?: string | null
@@ -123,6 +130,7 @@ export interface UpdateProductDto {
   duration?: number | null
   bufferAfterMin?: number | null
   soldByWeight?: boolean // Venta por peso: al activarlo, price = precio POR KG y unit se fuerza a KILOGRAM
+  cost?: number | null // Costo por unidad de venta (pieza, o kilo si se vende por peso). hz:fadcb147:D29
   unit?: string | null // Unidad de medida (forzada a KILOGRAM cuando soldByWeight pasa a true)
 
   // Event fields
@@ -145,6 +153,7 @@ export interface UpdateProductDto {
   // Credit Packs
   allowCreditRedemption?: boolean
   requireCreditForBooking?: boolean
+  upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional'
 
   // General-purpose duration
   durationMinutes?: number | null
@@ -655,6 +664,10 @@ export async function createProduct(venueId: string, productData: CreateProductD
 
         const displayOrder = (maxOrder?.displayOrder || 0) + 1
 
+        // Marca (hz:5fad4f26:D18): bajo la guardia del catálogo (ya tomó el negocio), reusando la forma que ya usa el negocio.
+        // Sin marca no viaja nada: el alta queda idéntica a la de siempre.
+        const marca = productFields.brand != null ? await resolverMarca(tx, venueId, productFields.brand) : null
+
         // IVA por producto: sólo se escribe `ivaTratamiento` (nunca `taxRate`/`objetoImp`
         // directo) — el trigger de Product deriva la tupla. `actual = null` porque el
         // producto todavía no existe.
@@ -672,6 +685,7 @@ export async function createProduct(venueId: string, productData: CreateProductD
               imageUrl: productFields.imageUrl,
               sku: productFields.sku,
               gtin: productFields.gtin,
+              ...(marca !== null ? { brand: marca } : {}),
               categoryId: productFields.categoryId,
               printStationId: productFields.printStationId ?? null,
               venueId,
@@ -719,6 +733,7 @@ export async function createProduct(venueId: string, productData: CreateProductD
               // Credit Packs
               allowCreditRedemption: productFields.allowCreditRedemption ?? true,
               requireCreditForBooking: productFields.requireCreditForBooking ?? false,
+              upfrontPolicy: productFields.upfrontPolicy,
 
               // General-purpose duration
               durationMinutes: productFields.durationMinutes,
@@ -928,6 +943,8 @@ export async function updateProduct(
   delete updateData.taxRate
   delete updateData.objetoImp
   delete updateData.ivaTratamiento
+  // Marca (hz:5fad4f26:D18): tampoco se copia tal cual; se resuelve dentro de la transacción (`resolverMarca`).
+  delete updateData.brand
 
   // ✅ WORLD-CLASS: If trackInventory is set to false, clear inventoryMethod
   if (productData.trackInventory === false) {
@@ -995,6 +1012,8 @@ export async function updateProduct(
   // El precio vigente BAJO el candado del catálogo (Codex 15-oct): `existingProduct` se leyó antes y otra edición pudo
   // cambiarlo en medio; la bitácora no debe atribuirle a esta persona un cambio de precio ajeno.
   let precioBajoCandado: Prisma.Decimal | undefined
+  let costoVaciadoDe: number | null = null // hz:fadcb147:D29: para la bitácora
+  let marcaAntes: string | null = null // hz:5fad4f26:D18: para la bitácora
   const product = await prisma.$transaction(async tx => {
     // Plan 6b (D10): encender toma la admisión exclusiva ANTES de la organización; sin encendido, el orden de siempre (plan 4).
     if (plan) await encenderBajoCandados(tx, { venueId, productId, plan, staffId, origen })
@@ -1048,9 +1067,14 @@ export async function updateProduct(
     // directo) — el trigger de Product deriva la tupla desde ese único valor.
     const actual = await tx.product.findFirstOrThrow({
       where: { id: productId, venueId },
-      select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true },
+      select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true, soldByWeight: true, cost: true, brand: true },
     })
     precioBajoCandado = actual.price
+    // Marca (hz:5fad4f26:D18): limpia, y si el negocio ya tiene una equivalente en OTRO producto, ésa (bajo la guardia del catálogo).
+    if (productFields.brand !== undefined) {
+      marcaAntes = actual.brand ?? null
+      updateData.brand = await resolverMarca(tx, venueId, productFields.brand, productId)
+    }
     const encendido = (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
     Object.assign(
       updateData,
@@ -1061,6 +1085,7 @@ export async function updateProduct(
       ),
     )
 
+    const incluir = { category: true, modifierGroups: { include: { group: true } } } satisfies Prisma.ProductInclude
     let updated
     try {
       updated = await tx.product.update({
@@ -1071,14 +1096,7 @@ export async function updateProduct(
           ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}),
         },
         data: updateData,
-        include: {
-          category: true,
-          modifierGroups: {
-            include: {
-              group: true,
-            },
-          },
-        },
+        include: incluir,
       })
     } catch (e) {
       if (expectedState && (e as { code?: string }).code === 'P2025')
@@ -1091,6 +1109,9 @@ export async function updateProduct(
     }
     // Con el estado FINAL (el PATCH parcial puede no traer `type`): una cita o un evento no se inventaría. Revierte todo.
     if (isNonInventoriable(updated.type, updated.trackInventory)) throw new AppError(NON_INVENTORIABLE_MESSAGE, 400)
+    // hz:fadcb147:D29: pieza ↔ peso sin el costo nuevo ⇒ el costo viejo se vacía aquí mismo (nunca queda el de la pieza como el del kilo).
+    costoVaciadoDe = costoViejoNoAplica(actual, updated, productData.cost !== undefined) ? Number(actual.cost) : null
+    if (costoVaciadoDe != null) updated = await tx.product.update({ where: { id: productId }, data: { cost: null }, include: incluir })
     // P1-2 (Shopify): pasar a kilo, a receta o sin control de existencias suspende la pareja; volver a pieza pide el
     // cuadre. Después del Product y ANTES de Inventory (orden de candados del conector).
     await ajustarParejaAlProducto(tx, updated)
@@ -1206,6 +1227,11 @@ export async function updateProduct(
       // Sólo si ESTA petición cambió el precio, y desde el precio vigente bajo el candado.
       ...(productData.price !== undefined && precioBajoCandado != null && Number(precioBajoCandado) !== Number(product.price)
         ? { price: { from: Number(precioBajoCandado), to: Number(product.price) } }
+        : {}),
+      ...(costoVaciadoDe != null ? { costCleared: { from: costoVaciadoDe, reason: 'SOLD_BY_WEIGHT_CHANGED' } } : {}),
+      // Marca (hz:5fad4f26:D18): de cuál a cuál, sólo si ESTA petición la cambió.
+      ...(productData.brand !== undefined && marcaAntes !== ((product as { brand?: string | null }).brand ?? null)
+        ? { brand: { from: marcaAntes, to: (product as { brand?: string | null }).brand ?? null } }
         : {}),
       ...(actor.type === 'SERVICE' ? { servicePrincipalId: actor.servicePrincipalId } : actor.impersonating ? { impersonating: true } : {}),
     },

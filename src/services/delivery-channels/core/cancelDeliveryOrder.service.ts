@@ -12,6 +12,7 @@ import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
+import { tomarCandadoDeComandas } from '@/services/kds/kitchenTicketAuthoring.service'
 import { findLiveTerminalCharge } from '@/services/shared/orderCancelGuard'
 import { notificarConciliacionDeReparto } from '@/services/shared/avisoDeRappiEfectivo'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
@@ -24,8 +25,14 @@ export interface CancelResult {
 /**
  * @param externalOrderId  El id del pedido EN EL PROVEEDOR (sin el prefijo del namespace).
  * @param provider         Con qué prefijo buscarlo: dos marketplaces pueden repetir folio.
+ * @param staffId          Quién canceló, si fue alguien del negocio (la cocina): va a la bitácora de la decisión de inventario.
  */
-export async function cancelDeliveryOrder(externalOrderId: string, provider: DeliveryProvider, motivo?: string): Promise<CancelResult> {
+export async function cancelDeliveryOrder(
+  externalOrderId: string,
+  provider: DeliveryProvider,
+  motivo?: string,
+  staffId?: string | null,
+): Promise<CancelResult> {
   const externalId = `${provider}:${externalOrderId}`
   const order = await prisma.order.findFirst({
     where: { externalId },
@@ -54,6 +61,8 @@ export async function cancelDeliveryOrder(externalOrderId: string, provider: Del
   // dinero, y DENTRO de él se mira si quedaba un cobro de terminal sin desenlace acreditado: ese dinero puede aterrizar
   // sobre una orden CANCELLED y alguien tiene que conciliarlo. No se oculta: 🚨 en el log y rastro en ActivityLog.
   const bajoCandado = await prisma.$transaction(async tx => {
+    // Comandas → orden: el orden del armado de comandas y de la preparación por producto (hz:a66e7173:D1, 2b).
+    await tomarCandadoDeComandas(tx, order.id)
     await lockExistingOrderForPayment(tx, { venueId: order.venueId, orderId: order.id })
     // 🔴 Se RELEE el estado con el candado en la mano: el `status` de arriba se leyó sin él. Dos cancelaciones a la vez (el
     // aviso y su reintento, o la cancelación y el procesador que la encuentra tras registrar) leían las dos «viva» y las dos
@@ -104,6 +113,8 @@ export async function cancelDeliveryOrder(externalOrderId: string, provider: Del
     // READY/COMPLETED), y marcarla COMPLETED sería mentir — "completada" y "cancelada" no
     // son lo mismo para nadie que lea ese tablero. Se borra; la verdad auditable vive en la
     // Order, en el ActivityLog y en el payload crudo del evento.
+    // 🔴 Antes de borrarla, la pantalla de cocina decide si los insumos regresan (hz:a66e7173:D1, familia 2b).
+    await decidirConLaCocina(tx, order, provider, externalId, motivo, staffId ?? null)
     await tx.kdsOrderItem.deleteMany({ where: { kdsOrder: { orderId: order.id } } })
     await tx.kdsOrder.deleteMany({ where: { orderId: order.id } })
     return { yaCancelada: false as const, cobroVivo, cobradoEnCaja: cobradoEnCaja._count._all > 0 }
@@ -199,4 +210,107 @@ async function devolverElStock(
       error: error instanceof Error ? error.message : String(error),
     })
   }
+}
+
+/** El vale CANCELLATION SKIPPED que recuerda «la cocina ya lo había empezado»: lo ya descontado se queda como consumo. */
+export const PREPARADO_ANTES_DE_CANCELAR = 'PREPARADO_ANTES_DE_CANCELAR'
+
+/**
+ * La pantalla de cocina decide si los insumos de un pedido de reparto cancelado regresan (hz:a66e7173:D1, familia 2b; founder
+ * 3-dic «decide la pantalla de cocina» y 4-dic «lo empezado es consumo normal»). Corre bajo los candados de comandas y de la
+ * orden, con las comandas y sus renglones `FOR UPDATE`: el avance viejo (`PUT …/status`, «Terminar», «Deshacer») no toma
+ * candado, así que si llegó antes, aquí se lee lo que guardó; si llega después, ya no encuentra la fila.
+ *
+ * «Empezó» = alguna comanda con estado distinto de NEW o con `startedAt` (lo pone Preparando), o algún renglón por producto con
+ * unidades en PREPARING, READY o DELIVERED. «Deshacer» corrige un «Listo» por error: la comanda que vuelve a NEW sin haber
+ * pasado por Preparando cuenta como no empezada (Codex r9 #1). Sin comanda (impresa o sin pantalla) regresa, como hoy. Si empezó y hay vale de venta, deja el
+ * vale CANCELLATION SKIPPED (`reverseSalePosting` lo respeta, también en avisos repetidos) y una línea en la bitácora.
+ * ponytail: una comanda por producto que la cocina regresó con REOPEN pierde la señal y regresa; los pedidos de reparto nacen
+ * con comanda de un solo «Listo» (v0), no por producto.
+ */
+async function decidirConLaCocina(
+  tx: Prisma.TransactionClient,
+  order: { id: string; venueId: string; orderNumber: string },
+  provider: DeliveryProvider,
+  externalId: string,
+  motivo: string | undefined,
+  staffId: string | null,
+): Promise<void> {
+  const comandas = await tx.$queryRaw<Array<{ id: string; status: string; startedAt: Date | null; preparationVersion: number }>>`
+    SELECT id, status::text AS status, "startedAt", "preparationVersion"
+      FROM "KdsOrder"
+     WHERE "venueId" = ${order.venueId} AND "orderId" = ${order.id}
+     ORDER BY id
+       FOR UPDATE
+  `
+  if (comandas.length === 0) return
+  const renglones = await tx.$queryRaw<Array<{ kdsOrderId: string; preparation: Prisma.JsonValue }>>`
+    SELECT "kdsOrderId", preparation
+      FROM "KdsOrderItem"
+     WHERE "kdsOrderId" IN (${Prisma.join(comandas.map(c => c.id))})
+     ORDER BY id
+       FOR UPDATE
+  `
+  const avance = (p: Prisma.JsonValue) => {
+    const c = (p ?? {}) as Record<string, unknown>
+    return ['PREPARING', 'READY', 'DELIVERED'].reduce((n, k) => n + (Number(c[k]) || 0), 0)
+  }
+  const evidencia = comandas.map(c => {
+    const enCurso =
+      c.preparationVersion === 1 ? renglones.filter(r => r.kdsOrderId === c.id).reduce((n, r) => n + avance(r.preparation), 0) : 0
+    const empezo = c.preparationVersion === 1 ? enCurso > 0 || c.startedAt !== null : c.status !== 'NEW' || c.startedAt !== null
+    return {
+      kdsOrderId: c.id,
+      status: c.status,
+      startedAt: c.startedAt?.toISOString() ?? null,
+      version: c.preparationVersion,
+      enCurso,
+      empezo,
+    }
+  })
+  if (!evidencia.some(e => e.empezo)) return
+
+  const venta = await tx.inventoryPosting.findUnique({
+    where: {
+      venueId_sourceKind_sourceId_effectKind: { venueId: order.venueId, sourceKind: 'ORDER', sourceId: order.id, effectKind: 'SALE' },
+    },
+    select: { status: true },
+  })
+  // Sólo una venta que YA descontó deja la decisión: si no había terminado, `reverseSalePosting` la cierra como hoy y no hay
+  // nada que conservar (Codex r9 #2: un segundo vale taparía al de venta en el MCP).
+  if (venta?.status !== 'APPLIED') return
+
+  const { count } = await tx.inventoryPosting.createMany({
+    data: [
+      {
+        venueId: order.venueId,
+        sourceKind: 'ORDER',
+        sourceId: order.id,
+        effectKind: 'CANCELLATION',
+        orderId: order.id,
+        status: 'SKIPPED',
+        skipReason: PREPARADO_ANTES_DE_CANCELAR,
+        payloadSnapshot: { comandas: evidencia },
+      },
+    ],
+    skipDuplicates: true,
+  })
+  if (count === 0) return
+  await tx.activityLog.create({
+    data: {
+      venueId: order.venueId,
+      staffId,
+      action: 'DELIVERY_CANCELLED_ALREADY_PREPARED',
+      entity: 'Order',
+      entityId: order.id,
+      data: {
+        provider,
+        externalId,
+        orderNumber: order.orderNumber,
+        motivo: motivo ?? null,
+        comandas: evidencia,
+        mensaje: 'El pedido se canceló con la cocina ya trabajando: sus insumos no regresan',
+      },
+    },
+  })
 }
