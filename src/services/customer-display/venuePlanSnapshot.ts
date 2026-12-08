@@ -83,6 +83,11 @@ export function planFingerprintPart(s: VenuePlanSnapshot): {
   commercialPlanTier: string | null
   planFeatureTiers: Record<string, string> | null
   planNames: Record<string, string> | null
+  /** A7: sólo con una v2 vigente; con la v1 van `undefined`, que la huella ignora (la de hoy no cambia). */
+  planId?: string
+  planName?: string
+  planLadder?: { id: string; nombre: string; rango: number }[]
+  planFeaturePlans?: Record<string, string>
   grants: PlanGrants
 } {
   const p = s.planInfo
@@ -98,6 +103,14 @@ export function planFingerprintPart(s: VenuePlanSnapshot): {
       ? Object.fromEntries(Object.entries(p.planFeatureTiers).sort(([a], [b]) => (a < b ? -1 : 1)))
       : null,
     planNames: p.planNames ? { FREE: p.planNames.FREE, PRO: p.planNames.PRO, PREMIUM: p.planNames.PREMIUM } : null,
+    // A7 (planes libres): cambian lo que el aparato muestra (nombre, escalera, plan de cada función). Con la v1 son `undefined` y
+    // `canonicalJson` los omite: la huella de hoy queda idéntica.
+    planId: p.planId,
+    planName: p.planName,
+    planLadder: p.planLadder?.map(({ id, nombre, rango }) => ({ id, nombre, rango })),
+    planFeaturePlans: p.planFeaturePlans
+      ? Object.fromEntries(Object.entries(p.planFeaturePlans).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : undefined,
   } satisfies Record<Exclude<keyof VenuePlanInfo, 'accessObservedAt'>, unknown>
   return { ...estable, grants: s.grants }
 }

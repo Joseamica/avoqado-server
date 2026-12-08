@@ -5,6 +5,7 @@ import { FREE_TIER_CODES } from '@/services/access/basePlan.service'
 import { CODIGOS_EDITABLES, type RepartoDePlanes } from '@/services/access/repartoDePlanes'
 import { repartoDeLaVigente } from '@/services/access/repartosDeLaOferta'
 import { repartoDeDefinicion, versionQueCobra, type OfertaVigente } from '@/services/billing/planOffer'
+import { planDePagoDe } from '@/services/billing/planOfferV2'
 import { planPagadoPublico, type PrecioPublico } from '@/services/billing/planesPublicos'
 import prisma from '@/utils/prismaClient'
 import { HYBRID_DEPENDENCIES } from './hybridDependencies'
@@ -176,8 +177,8 @@ async function planesDeLaVersion(vigente: OfertaVigente): Promise<PlanesDeLaList
   const plans: PublicPlan[] = []
   const composition = new Map<PlanTier, Set<string>>()
   for (const tier of TIERS) {
-    const plan = vigente.definition[tier]
-    if (!plan.onSale) continue
+    const plan = planDePagoDe(vigente.definition, tier)
+    if (plan.estado !== 'EN_VENTA') continue
     const id = idDe(tier)
     const incluidas = id ? codes.get(id) : undefined
     if (!incluidas) {
