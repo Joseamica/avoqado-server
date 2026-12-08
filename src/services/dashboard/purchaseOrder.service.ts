@@ -303,9 +303,9 @@ function purchasedQuantityInBaseUnit(
   }
 }
 
-async function getStaffSummary(staffId?: string | null) {
+async function getStaffSummary(staffId?: string | null, db: Prisma.TransactionClient = prisma) {
   if (!staffId) return null
-  const staff = await prisma.staff.findUnique({
+  const staff = await db.staff.findUnique({
     where: { id: staffId },
     select: {
       id: true,
@@ -653,8 +653,12 @@ export async function countPurchaseOrdersForExport(
 /**
  * Get a single purchase order by ID
  */
-export async function getPurchaseOrder(venueId: string, purchaseOrderId: string): Promise<PurchaseOrder | null> {
-  const purchaseOrder = await prisma.purchaseOrder.findFirst({
+export async function getPurchaseOrder(
+  venueId: string,
+  purchaseOrderId: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<PurchaseOrder | null> {
+  const purchaseOrder = await db.purchaseOrder.findFirst({
     where: {
       id: purchaseOrderId,
       venueId,
@@ -672,7 +676,7 @@ export async function getPurchaseOrder(venueId: string, purchaseOrderId: string)
 
   if (!purchaseOrder) return null
 
-  const createdBy = await getStaffSummary(purchaseOrder.createdBy)
+  const createdBy = await getStaffSummary(purchaseOrder.createdBy, db)
 
   return {
     ...purchaseOrder,

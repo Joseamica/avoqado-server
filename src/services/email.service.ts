@@ -680,7 +680,14 @@ class EmailService {
     }
 
     // Mismo filtro que `sendEmail`. Ver src/utils/undeliverableEmail.ts.
-    if (!isDeliverableRecipient(options.to, 'emailService.sendEmailWithResult', { subject: options.subject })) {
+    if (
+      !isDeliverableRecipient(
+        options.to,
+        'emailService.sendEmailWithResult',
+        options.logSeguro ? undefined : { subject: options.subject },
+        options.logSeguro,
+      )
+    ) {
       return { ok: false, transient: false, errorCode: 'UNDELIVERABLE_RECIPIENT' }
     }
     const motivoDemo = await omitirPorDemo('correo', options.to)
@@ -714,7 +721,8 @@ class EmailService {
       const result = await resend.emails.send(emailPayload, options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : undefined)
 
       if (result.error) {
-        logger.error('📧 Failed to send email (sendEmailWithResult):', result.error)
+        if (options.logSeguro) logger.error('📧 Failed to send email (sendEmailWithResult)', { error: result.error.name })
+        else logger.error('📧 Failed to send email (sendEmailWithResult):', result.error)
         return {
           ok: false,
           errorCode: result.error.name,
@@ -722,12 +730,16 @@ class EmailService {
         }
       }
 
-      logger.info('📧 Email sent successfully (sendEmailWithResult):', { id: result.data?.id, to: options.to })
+      logger.info('📧 Email sent successfully (sendEmailWithResult):', {
+        id: result.data?.id,
+        to: options.logSeguro ? correoParcial(options.to) : options.to,
+      })
       return { ok: true, resendId: result.data?.id, transient: false }
     } catch (error) {
       // No hubo respuesta HTTP en absoluto (red caída, DNS, timeout de socket antes de que
       // Resend respondiera) — el carril de campañas SIEMPRE lo trata como reintentable.
-      logger.error('📧 Failed to send email (sendEmailWithResult):', error)
+      if (options.logSeguro) logger.error('📧 Failed to send email (sendEmailWithResult)', { error: (error as Error)?.name })
+      else logger.error('📧 Failed to send email (sendEmailWithResult):', error)
       return { ok: false, transient: true }
     }
   }

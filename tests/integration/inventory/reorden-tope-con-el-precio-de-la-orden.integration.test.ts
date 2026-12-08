@@ -19,6 +19,7 @@ import {
 import {
   confirmAutoReorder,
   getAutoReorderReview,
+  getPurchaseOrderWithReview,
   deliverAutoReorder,
   recordAutoReorderEmailEvent,
 } from '@/services/dashboard/autoReorderDispatch.service'
@@ -293,6 +294,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     const [first, second] = await Promise.all([crearGerente(n.venueId), crearGerente(n.venueId)])
     await Promise.all([confirmAutoReorder(n.venueId, id, first, reviewKey), confirmAutoReorder(n.venueId, id, second, reviewKey)])
     await esperarEnviado(n.venueId, id)
+    expect(await getPurchaseOrderWithReview(n.venueId, id)).toMatchObject({ status: 'SENT', autoReorderReview: { state: 'SENT' } })
     await expect(cancelPurchaseOrder(n.venueId, id, 'Cancelación desde ficha anterior', second, true)).rejects.toMatchObject({
       statusCode: 409,
     })
@@ -458,6 +460,42 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     }
     expect(await getAutoReorderReview(n.venueId, id)).toMatchObject({ state: 'PENDING', previouslyRejected: true })
     expect(await prisma.purchaseOrderDispatch.count({ where: { purchaseOrderId: id } })).toBe(0)
+  })
+
+  it('ignores a first rejection after the next attempt has claimed the same email', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
+    const { id, reviewKey } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    let firstStarted!: () => void
+    let rejectFirst!: () => void
+    const firstInFlight = new Promise<void>(resolve => (firstStarted = resolve))
+    correo.mockImplementationOnce(async () => {
+      firstStarted()
+      await new Promise<void>(resolve => (rejectFirst = resolve))
+      return { ok: false, transient: true, errorCode: 'rate_limit_exceeded' }
+    })
+
+    await confirmAutoReorder(n.venueId, id, staffId, reviewKey)
+    await firstInFlight
+    await prisma.purchaseOrderDispatch.update({
+      where: { purchaseOrderId: id },
+      data: { nextAttemptAt: new Date(Date.now() - 60_000) },
+    })
+
+    correo.mockImplementationOnce(async () => {
+      rejectFirst()
+      for (let i = 0; i < 12; i++) {
+        await new Promise(resolve => setTimeout(resolve, 20))
+        if ((await getAutoReorderReview(n.venueId, id))?.state === 'PENDING') break
+      }
+      return { ok: true, transient: false, resendId: 'qa-provider-accepted' }
+    })
+    await deliverAutoReorder(n.venueId, id)
+
+    expect(await getAutoReorderReview(n.venueId, id)).toEqual({ state: 'SENT' })
+    expect(correo).toHaveBeenCalledTimes(2)
+    expect(correo.mock.calls[0][0].idempotencyKey).toBe(correo.mock.calls[1][0].idempotencyKey)
   })
 
   it('shows a permanent delivery failure after confirming receipt without reversing the receipt', async () => {
