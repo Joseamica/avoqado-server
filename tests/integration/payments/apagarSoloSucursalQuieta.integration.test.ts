@@ -237,4 +237,52 @@ describe('Apagar las ventas sólo en una sucursal quieta', () => {
     // El aviso rápido de antes no vio el cobro (no estaba confirmado): el «no» y el deshacer son de la revisión dentro de la transacción.
     expect(await sucursal()).toMatchObject({ salesEnabled: true, name: f.fixture })
   })
+
+  /**
+   * Codex r13 #4: dos guardados cruzados. `otroGuardado` toma la fila de la sucursal, deja que `updateVenue` arranque con lo de antes
+   * (ya leyó la sucursal fuera del candado) y escribe lo suyo como si fuera el otro DUEÑO; al confirmar, `updateVenue` sigue.
+   */
+  const cruzado = async (enVuelo: () => Promise<unknown>, otroGuardado: Prisma.VenueUncheckedUpdateInput) => {
+    const tomada = senal()
+    const soltar = senal()
+    const otro = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${f.venueId} FOR UPDATE`
+        tomada.dar()
+        await soltar.llega
+        await tx.venue.update({ where: { id: f.venueId }, data: otroGuardado })
+      },
+      { timeout: 20_000 },
+    )
+    await tomada.llega
+    const resultado = enVuelo().then(
+      () => null,
+      (e: unknown) => e,
+    )
+    await pausa(600)
+    soltar.dar()
+    await otro
+    return resultado
+  }
+
+  it('r13 #4: prender las ventas mientras otro DUEÑO la vuelve almacén deja un almacén apagado (no un CEDIS vendiendo)', async () => {
+    await quieta()
+    await prisma.venue.update({ where: { id: f.venueId }, data: { salesEnabled: false } })
+    const error = await cruzado(() => updateVenue(orgId, f.venueId, { salesEnabled: true }), {
+      operationalRole: 'CEDIS',
+      type: 'OTHER',
+      salesEnabled: false,
+    })
+    expect(error).toBeNull()
+    expect(await sucursal()).toMatchObject({ operationalRole: 'CEDIS', salesEnabled: false, type: 'OTHER' })
+  })
+
+  it('r13 #4: volverla almacén mientras otro DUEÑO prende las ventas revisa con lo vigente (sigue vendiendo → 409, nada cambia)', async () => {
+    await quieta()
+    await venta()
+    await prisma.venue.update({ where: { id: f.venueId }, data: { salesEnabled: false } })
+    const error = await cruzado(() => updateVenue(orgId, f.venueId, { operationalRole: 'CEDIS' }), { salesEnabled: true })
+    expect(error).toMatchObject({ statusCode: 409, code: 'VENUE_STILL_SELLING' })
+    expect(await sucursal()).toMatchObject({ operationalRole: 'STORE', salesEnabled: true })
+  })
 })

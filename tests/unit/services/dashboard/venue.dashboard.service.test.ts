@@ -30,13 +30,21 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
 jest.mock('../../../../src/services/venueSalesGuard', () => ({
   ...jest.requireActual('../../../../src/services/venueSalesGuard'),
   exigirSucursalQuieta: jest.fn().mockResolvedValue(undefined),
-  apagarVentasSoloSiQuieta: jest.fn((_venueId: string, escribir: (tx: unknown) => Promise<unknown>) =>
-    escribir(jest.requireMock('../../../../src/utils/prismaClient').default),
+  apagarVentasSoloSiQuieta: jest.fn((_venueId: string, escribir: (tx: unknown, antes: unknown) => Promise<unknown>) =>
+    escribir(jest.requireMock('../../../../src/utils/prismaClient').default, { salesEnabled: true, operationalRole: 'STORE' }),
   ),
+}))
+
+// Codex r13 #5: el logo viejo se borra de Firebase sólo después de confirmar el guardado.
+jest.mock('../../../../src/services/storage.service', () => ({
+  ...jest.requireActual('../../../../src/services/storage.service'),
+  deleteFileFromStorage: jest.fn().mockResolvedValue(undefined),
 }))
 
 import prisma from '../../../../src/utils/prismaClient'
 import { apagarVentasSoloSiQuieta, exigirSucursalQuieta } from '../../../../src/services/venueSalesGuard'
+import { deleteFileFromStorage } from '../../../../src/services/storage.service'
+import { ConflictError } from '../../../../src/errors/AppError'
 
 describe('Venue Dashboard Service', () => {
   const mockPrismaVenueFindFirst = prisma.venue.findFirst as jest.Mock
@@ -79,14 +87,29 @@ describe('Venue Dashboard Service', () => {
       expect(apagarVentasSoloSiQuieta).toHaveBeenCalledTimes(2)
     })
 
-    it('hz:ddfcd1d0:D5 (rumbo tras r12): prender o guardar otro campo no pasa por la sucursal quieta', async () => {
+    it('hz:ddfcd1d0:D5 (rumbo tras r12 y r13 #4): prender no pide sucursal quieta y otro campo ni toma la fila de la sucursal', async () => {
       mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'STORE', salesEnabled: false })
       mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, salesEnabled: true })
       await updateVenue(orgId, venueId, { salesEnabled: true })
+      expect(apagarVentasSoloSiQuieta).toHaveBeenCalledTimes(1) // relee el papel con la fila tomada (r13 #4)
       await updateVenue(orgId, venueId, { name: 'Otro' })
+      expect(apagarVentasSoloSiQuieta).toHaveBeenCalledTimes(1)
       expect(exigirSucursalQuieta).not.toHaveBeenCalled()
-      expect(apagarVentasSoloSiQuieta).not.toHaveBeenCalled()
       expect(mockPrismaVenueUpdate).toHaveBeenCalledTimes(2)
+    })
+
+    it('hz:ddfcd1d0:D5 (Codex r13 #5): un 409 al apagar no borra el logo viejo; un guardado confirmado sí', async () => {
+      const logoViejo = 'https://firebasestorage.googleapis.com/v0/b/x/o/dev%2Fvenues%2Fmi-negocio%2Flogos%2Fviejo.png'
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, slug: 'mi-negocio', logo: logoViejo, operationalRole: 'STORE' })
+      ;(apagarVentasSoloSiQuieta as jest.Mock).mockRejectedValueOnce(new ConflictError('sigue vendiendo', 'VENUE_STILL_SELLING'))
+      await expect(updateVenue(orgId, venueId, { logo: 'https://otro/nuevo.png', salesEnabled: false })).rejects.toMatchObject({
+        statusCode: 409,
+      })
+      expect(deleteFileFromStorage).not.toHaveBeenCalled()
+
+      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, logo: 'https://otro/nuevo.png' })
+      await updateVenue(orgId, venueId, { logo: 'https://otro/nuevo.png' })
+      expect(deleteFileFromStorage).toHaveBeenCalledWith(logoViejo)
     })
 
     it('hz:ddfcd1d0:D5: un valor que no es sí/no en «Ventas habilitadas» o un papel desconocido se rechazan (400) sin escribir', async () => {

@@ -293,59 +293,9 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
     safeUpdateData.type = VenueType.OTHER
     safeUpdateData.salesEnabled = false
   }
-  // hz:ddfcd1d0:D5 (rumbo tras r12): apagar sólo una sucursal quieta. Esta revisión es un aviso rápido, antes de borrar el logo viejo;
-  // la que manda va dentro de la transacción del UPDATE (`apagarVentasSoloSiQuieta`).
+  // hz:ddfcd1d0:D5 (rumbo tras r12): apagar sólo una sucursal quieta. Esta revisión es un aviso rápido; la que manda va dentro de la
+  // transacción del UPDATE (`apagarVentasSoloSiQuieta`).
   if (safeUpdateData.salesEnabled === false && existingVenue.salesEnabled !== false) await exigirSucursalQuieta(prisma, venueId)
-
-  // 🗑️ AUTO-CLEANUP: Delete old logo from Firebase Storage if it's being changed/removed
-  if (safeUpdateData.logo !== undefined) {
-    // Logo field is being updated
-    const oldLogo = existingVenue.logo
-    const newLogo = safeUpdateData.logo || null // Treat empty string as null
-
-    // If logo is changing and there was an old logo, delete it from storage
-    // Sólo un archivo de la carpeta de este negocio: la URL del logo la escribe quien edita y puede ser de otro negocio.
-    if (oldLogo && oldLogo !== newLogo && estaEnLaCarpetaDelNegocio(oldLogo, existingVenue.slug)) {
-      logger.info(`🗑️  Auto-cleanup: Deleting old logo from Firebase Storage`, {
-        venueId,
-        oldLogo,
-        newLogo: newLogo || '(removed)',
-      })
-
-      await deleteFileFromStorage(oldLogo).catch(error => {
-        logger.error(`❌ Failed to auto-delete old logo from storage (non-blocking)`, {
-          venueId,
-          oldLogo,
-          error: error.message,
-        })
-        // Don't throw - continue with update even if storage cleanup fails
-        // This prevents blocking venue updates if Firebase Storage has issues
-      })
-    }
-  }
-
-  // 🗑️ AUTO-CLEANUP: Delete old full logo from Firebase Storage if it's being changed/removed
-  if (safeUpdateData.logoFull !== undefined) {
-    const oldLogoFull = existingVenue.logoFull
-    const newLogoFull = safeUpdateData.logoFull || null // Treat empty string as null
-
-    if (oldLogoFull && oldLogoFull !== newLogoFull && estaEnLaCarpetaDelNegocio(oldLogoFull, existingVenue.slug)) {
-      logger.info(`🗑️  Auto-cleanup: Deleting old full logo from Firebase Storage`, {
-        venueId,
-        oldLogoFull,
-        newLogoFull: newLogoFull || '(removed)',
-      })
-
-      await deleteFileFromStorage(oldLogoFull).catch(error => {
-        logger.error(`❌ Failed to auto-delete old full logo from storage (non-blocking)`, {
-          venueId,
-          oldLogoFull,
-          error: error.message,
-        })
-        // Don't throw - continue with update even if storage cleanup fails
-      })
-    }
-  }
 
   // Prepare the update data
   const venueUpdateData: any = {
@@ -417,7 +367,69 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
         features: true,
       },
     })
-  const updatedVenue = venueUpdateData.salesEnabled === false ? await apagarVentasSoloSiQuieta(venueId, escribir) : await escribir(prisma)
+  // hz:ddfcd1d0:D5 (Codex r13 #4): todo guardado que toque las ventas o el papel decide con lo releído con la fila tomada; si el papel
+  // vigente es CEDIS, las ventas quedan apagadas aunque este guardado sólo quisiera prenderlas.
+  const updatedVenue =
+    venueUpdateData.salesEnabled !== undefined || venueUpdateData.operationalRole !== undefined
+      ? await apagarVentasSoloSiQuieta(venueId, (tx, antes) => {
+          if ((venueUpdateData.operationalRole ?? antes.operationalRole) === VenueOperationalRole.CEDIS) {
+            venueUpdateData.type = VenueType.OTHER
+            venueUpdateData.salesEnabled = false
+          }
+          return escribir(tx)
+        })
+      : await escribir(prisma)
+
+  // hz:ddfcd1d0:D5 (Codex r13 #5): los logos viejos se borran de Firebase sólo después de confirmar el guardado; un 409 deja el anterior.
+  // 🗑️ AUTO-CLEANUP: Delete old logo from Firebase Storage if it's being changed/removed
+  if (safeUpdateData.logo !== undefined) {
+    // Logo field is being updated
+    const oldLogo = existingVenue.logo
+    const newLogo = safeUpdateData.logo || null // Treat empty string as null
+
+    // If logo is changing and there was an old logo, delete it from storage
+    // Sólo un archivo de la carpeta de este negocio: la URL del logo la escribe quien edita y puede ser de otro negocio.
+    if (oldLogo && oldLogo !== newLogo && estaEnLaCarpetaDelNegocio(oldLogo, existingVenue.slug)) {
+      logger.info(`🗑️  Auto-cleanup: Deleting old logo from Firebase Storage`, {
+        venueId,
+        oldLogo,
+        newLogo: newLogo || '(removed)',
+      })
+
+      await deleteFileFromStorage(oldLogo).catch(error => {
+        logger.error(`❌ Failed to auto-delete old logo from storage (non-blocking)`, {
+          venueId,
+          oldLogo,
+          error: error.message,
+        })
+        // Don't throw - continue with update even if storage cleanup fails
+        // This prevents blocking venue updates if Firebase Storage has issues
+      })
+    }
+  }
+
+  // 🗑️ AUTO-CLEANUP: Delete old full logo from Firebase Storage if it's being changed/removed
+  if (safeUpdateData.logoFull !== undefined) {
+    const oldLogoFull = existingVenue.logoFull
+    const newLogoFull = safeUpdateData.logoFull || null // Treat empty string as null
+
+    if (oldLogoFull && oldLogoFull !== newLogoFull && estaEnLaCarpetaDelNegocio(oldLogoFull, existingVenue.slug)) {
+      logger.info(`🗑️  Auto-cleanup: Deleting old full logo from Firebase Storage`, {
+        venueId,
+        oldLogoFull,
+        newLogoFull: newLogoFull || '(removed)',
+      })
+
+      await deleteFileFromStorage(oldLogoFull).catch(error => {
+        logger.error(`❌ Failed to auto-delete old full logo from storage (non-blocking)`, {
+          venueId,
+          oldLogoFull,
+          error: error.message,
+        })
+        // Don't throw - continue with update even if storage cleanup fails
+      })
+    }
+  }
 
   logAction({
     venueId,

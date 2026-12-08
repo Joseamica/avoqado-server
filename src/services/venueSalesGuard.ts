@@ -79,18 +79,28 @@ export async function exigirSucursalQuieta(client: LectorDeLaSucursal, venueId: 
   )
 }
 
+/** Las ventas y el papel de la sucursal tal como están, leídos con su fila tomada. */
+export type VentasDeLaSucursal = { salesEnabled: boolean; operationalRole: string }
+
 /**
- * El único camino que apaga las ventas de una sucursal que vendía. En UNA transacción: bloquea la fila de la sucursal (el mismo orden de
- * candados que un UPDATE), escribe (su disparador toma el candado exclusivo y espera a las ventas en curso) y, si pasaba de prendida a
- * apagada, revisa con lo ya confirmado que esté quieta. Si no lo está, el 409 deshace todo, también los otros campos del mismo guardado.
+ * El único camino que cambia las ventas o el papel de una sucursal. En UNA transacción: bloquea la fila de la sucursal (el mismo orden de
+ * candados que un UPDATE) y le da a `escribir` las ventas y el papel releídos con ella tomada, para que decida con lo vigente (Codex r13
+ * #4: prender ventas y «→ CEDIS» a la vez dejaban un CEDIS vendiendo). Si el guardado las pasa de prendidas a apagadas (su disparador
+ * toma el candado exclusivo y espera a las ventas en curso), revisa con lo ya confirmado que la sucursal esté quieta; si no, el 409 deshace
+ * todo, también los otros campos del mismo guardado.
  */
-export async function apagarVentasSoloSiQuieta<T>(venueId: string, escribir: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+export async function apagarVentasSoloSiQuieta<T>(
+  venueId: string,
+  escribir: (tx: Prisma.TransactionClient, antes: VentasDeLaSucursal) => Promise<T>,
+): Promise<T> {
   return prisma.$transaction(
     async tx => {
-      const [antes] = await tx.$queryRaw<{ salesEnabled: boolean }[]>`
-        SELECT "salesEnabled" FROM "Venue" WHERE id = ${venueId} FOR NO KEY UPDATE`
-      const resultado = await escribir(tx)
-      if (antes?.salesEnabled !== false) await exigirSucursalQuieta(tx, venueId)
+      const [antes] = await tx.$queryRaw<VentasDeLaSucursal[]>`
+        SELECT "salesEnabled", "operationalRole"::text AS "operationalRole" FROM "Venue" WHERE id = ${venueId} FOR NO KEY UPDATE`
+      if (!antes) throw new AppError('Sucursal no encontrada', 404)
+      const resultado = await escribir(tx, antes)
+      const [despues] = await tx.$queryRaw<{ salesEnabled: boolean }[]>`SELECT "salesEnabled" FROM "Venue" WHERE id = ${venueId}`
+      if (antes.salesEnabled !== false && despues?.salesEnabled === false) await exigirSucursalQuieta(tx, venueId)
       return resultado
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 15_000 },
