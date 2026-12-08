@@ -3472,6 +3472,9 @@ router.get(
 /**
  * GET /api/v1/mobile/venues/:venueId/cash-drawer/current
  * Get current open cash drawer session with events.
+ * `aparatosSinConectar?: Array<{ nombre: string; ultimaVez: string (ISO) }>` (aditivo, plan v12 §9): las otras cajas POS de la sucursal
+ * calladas hace más de 60 s y menos de 12 h (sin la que pide ni las retiradas; ≤ 50, la más reciente primero). Sin el campo si su
+ * lectura falla.
  */
 router.get(
   '/venues/:venueId/cash-drawer/current',

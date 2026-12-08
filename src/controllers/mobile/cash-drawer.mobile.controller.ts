@@ -40,7 +40,11 @@ export const getCurrent = async (req: Request, res: Response, next: NextFunction
   try {
     const { venueId } = req.params
     const pedida = typeof req.query.caja === 'string' && req.query.caja ? req.query.caja : undefined
-    const r = await cashDrawerService.getCajaActual(venueId, (req as any).puedeVerEsperado === true, pedida)
+    const [r, aparatosSinConectar] = await Promise.all([
+      cashDrawerService.getCajaActual(venueId, (req as any).puedeVerEsperado === true, pedida),
+      // hz:de3ca3e4:D1 (plan v12 §9, aditivo): las otras cajas POS calladas (60 s – 12 h). Si su lectura falla, sale sin el campo.
+      cashDrawerService.aparatosSinConectar(venueId),
+    ])
 
     // Varias cajas (Task 8): `data` sigue siendo la sesión abierta o null (lo que leen las apps viejas); lo nuevo viaja al lado.
     return res.json({
@@ -51,6 +55,7 @@ export const getCurrent = async (req: Request, res: Response, next: NextFunction
       ultimaCerradaId: r.ultimaCerradaId,
       // S3: la foto de la caja de la MISMA lectura que `data` (nunca se contradicen).
       fotoDeLaCaja: r.fotoDeLaCaja,
+      ...(aparatosSinConectar ? { aparatosSinConectar } : {}),
     })
   } catch (error) {
     next(error)

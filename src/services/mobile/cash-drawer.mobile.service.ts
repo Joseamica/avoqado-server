@@ -184,6 +184,49 @@ async function armarCajaActual(
   }
 }
 
+/** Ventana de «se calló»: más de 60 s sin latido (ya no está viva) y menos de 12 h (si no, está apagada o abandonada). */
+const CALLADA_DESDE_MS = 60_000
+const CALLADA_HASTA_MS = 12 * 60 * 60_000
+const TOPE_SIN_CONECTAR = 50
+
+/**
+ * hz:de3ca3e4:D1 (plan v12 §9): las OTRAS cajas POS de la sucursal (ANDROID, iOS, WINDOWS) que se callaron hace más de 60 s y menos de
+ * 12 h, sin las retiradas ni el aparato que pide (por su serial o su `X-Device-ID`; sin aparato conocido, no se excluye ninguno). La hoja
+ * de «Cerrar caja» las enseña como «Última actividad de Barra: 20:45»: lo que cobraron sin red puede llegar después del corte.
+ * Informativo: si la lectura falla, `undefined` (la respuesta sale sin el campo) y nunca tumba `/current`.
+ */
+export async function aparatosSinConectar(
+  venueId: string,
+  ahora: Date = new Date(),
+): Promise<Array<{ nombre: string; ultimaVez: string }> | undefined> {
+  try {
+    const ctx = getContext()
+    const filas = await prisma.terminal.findMany({
+      where: {
+        venueId,
+        type: { in: ['POS_ANDROID', 'POS_IOS', 'POS_DESKTOP'] },
+        status: { not: 'RETIRED' },
+        lastHeartbeat: { lt: new Date(ahora.getTime() - CALLADA_DESDE_MS), gt: new Date(ahora.getTime() - CALLADA_HASTA_MS) },
+      },
+      select: { name: true, lastHeartbeat: true, serialNumber: true, deviceUid: true },
+      orderBy: [{ lastHeartbeat: 'desc' }, { id: 'asc' }],
+      take: TOPE_SIN_CONECTAR + 1, // +1: el propio aparato puede venir en la lista
+    })
+    const esElQuePide = (t: { serialNumber: string | null; deviceUid: string | null }) =>
+      (!!ctx?.terminalSerial && t.serialNumber === ctx.terminalSerial) || (!!ctx?.aparatoDelPos && t.deviceUid === ctx.aparatoDelPos)
+    return filas
+      .filter(t => !esElQuePide(t))
+      .slice(0, TOPE_SIN_CONECTAR)
+      .map(t => ({ nombre: t.name, ultimaVez: t.lastHeartbeat!.toISOString() }))
+  } catch (error) {
+    logger.error('[caja] /current: no se pudieron leer los aparatos sin conectar; la respuesta sale sin ellos', {
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return undefined
+  }
+}
+
 // ============================================================================
 // OPEN SESSION
 // ============================================================================
