@@ -585,6 +585,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   ReservationWaitlistEntry: 'Reservations & Booking',
   ReservationGoogleEventMapping: 'Reservations & Booking',
   SlotHold: 'Reservations & Booking',
+  ReservationCheckout: 'Reservations & Booking',
   ClassSession: 'Reservations & Booking',
   StaffSchedule: 'Reservations & Booking',
   StaffScheduleException: 'Reservations & Booking',
