@@ -130,7 +130,7 @@ export async function conCandadoDelReorden<T>(
 ): Promise<T> {
   return prisma.$transaction(
     async tx => {
-      if (lockTimeoutMs !== undefined) await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${lockTimeoutMs}ms`}, true)`
+      if (lockTimeoutMs !== undefined) await tx.$executeRaw`SELECT set_config('lock_timeout', ${`${lockTimeoutMs}ms`}, true)`
       await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(${llaveDelReorden(venueId)})`)
       return trabajo(tx)
     },
