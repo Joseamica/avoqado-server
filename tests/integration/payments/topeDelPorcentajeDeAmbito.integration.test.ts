@@ -227,6 +227,31 @@ describe('🔴 D5: un % de ámbito guarda lo que le cabe a sus renglones', () =>
     expect((await cabecera(o.id)).total).toBe(Math.round((antes.total + 100) * 100) / 100)
   })
 
+  // D4 r3 (pedido de «518a5782»): con el ámbito congelado de D4, el primer 80 % conserva a A aunque el DUEÑO la mueva de categoría; el
+  // segundo 80 % (de la categoría nueva) nace con lo que le cabe ($20) y la cuenta se ve en $100 desde el primer toque (antes $40).
+  it('D4 r3: 80 % de X a A + fijo $10; el DUEÑO mueve A a Z; quitar el fijo y aplicar 80 % de Z ⇒ el segundo guarda $20 y la cuenta $100', async () => {
+    const z = (await prisma.menuCategory.create({ data: { venueId, name: 'Z', slug: `z-${venueId}` } })).id
+    const a2 = (await prisma.product.create({ data: { venueId, categoryId: categoriaX, name: 'D4-A', sku: 'D4-A', price: 100 } })).id
+    const orderId = await cuenta([a2, cId])
+    const ochentaX = await porcentaje(80, { categoria: categoriaX })
+    const fijo = await prisma.discount.create({
+      data: { venueId, name: 'Fijo $10', type: 'FIXED_AMOUNT', value: 10, scope: 'ORDER', isStackable: true },
+    })
+    expect(await aplicar(orderId, ochentaX.id)).toMatchObject({ success: true, amount: 80 })
+    expect(await aplicar(orderId, fijo.id)).toMatchObject({ success: true, amount: 10 })
+    expect((await cabecera(orderId)).total).toBe(110)
+
+    await prisma.product.update({ where: { id: a2 }, data: { categoryId: z } }) // el DUEÑO la mueve en el panel
+    await removeDiscountFromOrder(orderId, (await filaDe(orderId, fijo.id)).id, staffId, venueId)
+    expect(Number((await filaDe(orderId, ochentaX.id)).amount)).toBe(80) // D4: conserva su ámbito
+    const ochentaZ = await porcentaje(80, { categoria: z })
+    expect(await aplicar(orderId, ochentaZ.id)).toMatchObject({ success: true, amount: 20 })
+    expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 100, total: 100 })
+
+    await ronda(orderId, dId) // y la ronda no la mueve
+    expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 100, total: 200 })
+  })
+
   it('control — un % de ámbito con lugar de sobra guarda lo suyo, como hoy', async () => {
     const orderId = await cuenta([aId, bId, cId])
     const diez = await porcentaje(10, { categoria: categoriaX })

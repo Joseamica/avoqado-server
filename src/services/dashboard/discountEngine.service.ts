@@ -26,6 +26,7 @@ import {
   comoJson,
   esFilaDeValeV7,
   estaRegalado,
+  ambitoDeLosRenglones,
   importesDeLasFilas,
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
@@ -158,6 +159,8 @@ interface DiscountCalculationResult {
   idsBase?: string[] | null
   /** Sólo un % por artículo o categoría: sus productos o categorías (P1 acotado, Codex r2 N1). */
   ambito?: Ambito | null
+  /** D4: con `ambito`, si cada renglón de la cuenta coincidía con él en ESTA lectura (la de los pesos). */
+  ambitoPorRenglon?: Record<string, boolean> | null
   /** R6: el `maxDiscountAmount` de un % (todo tope no nulo, incluido 0 — Codex r1). */
   tope?: number | null
   /** D16 (B2b): `applyBeforeTax` del catálogo — la fila participa en D16 aunque su reducción resulte 0. */
@@ -493,6 +496,7 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
   // Sólo se reconstruye el contexto cuando SÍ hay líneas de promoción: una
   // orden sin promos conserva su subtotal tal cual (que no siempre es la suma
   // de las líneas — órdenes legacy y contextos parciales dependen de eso).
+  const renglonesDeLaCuenta = context.items // D4: el ámbito se anota sobre todos, también las líneas de promoción
   const conPromociones = context.items.some(i => i.orderPromotionId)
   if (conPromociones) {
     const elegibles = context.items.filter(i => !i.orderPromotionId)
@@ -513,21 +517,24 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
   amount = applicableBase.amount
   applicableItems = applicableBase.itemIds
 
+  // P1 acotado (Codex r2 N1): un % por artículo o categoría guarda su ámbito (y el tope del catálogo); con él, un recálculo
+  // lo re-deriva DENTRO de su ámbito y una venta sana cobra igual que hoy. Extras y 2×1 no tienen ámbito: se congelan.
+  const ambito: Ambito | null =
+    discount.type === 'PERCENTAGE' && (discount.scope === 'ITEM' || discount.scope === 'CATEGORY')
+      ? {
+          productos: discount.scope === 'ITEM' ? [...discount.targetItemIds] : [],
+          categorias: discount.scope === 'CATEGORY' ? [...discount.targetCategoryIds] : [],
+        }
+      : null
   // B2 (spec §4.1, D7): a qué renglones aplicó, para que el reparto use la MISMA base que el importe.
   const reparto = {
     alcance: (ALCANCE_DE_CUENTA.has(discount.scope) ? 'CUENTA' : 'DIRIGIDO') as AlcanceDeDescuento,
     pesosPorRenglon: applicableBase.pesos,
     // C1 (Codex r1 #4): con promociones, la base del % fueron los renglones con producto y sin promoción; el reparto usa ESA.
     idsBase: ALCANCE_DE_CUENTA.has(discount.scope) && conPromociones ? context.items.map(i => i.id) : null,
-    // P1 acotado (Codex r2 N1): un % por artículo o categoría guarda su ámbito (y el tope del catálogo); con él, un recálculo
-    // lo re-deriva DENTRO de su ámbito y una venta sana cobra igual que hoy. Extras y 2×1 no tienen ámbito: se congelan.
-    ambito:
-      discount.type === 'PERCENTAGE' && (discount.scope === 'ITEM' || discount.scope === 'CATEGORY')
-        ? {
-            productos: discount.scope === 'ITEM' ? [...discount.targetItemIds] : [],
-            categorias: discount.scope === 'CATEGORY' ? [...discount.targetCategoryIds] : [],
-          }
-        : null,
+    ambito,
+    // D4 (hz:518a5782; Codex r1 #1): qué renglón entraba a su ámbito, con ESTA lectura (la de los pesos); el recálculo lo conserva.
+    ambitoPorRenglon: ambito ? ambitoDeLosRenglones(renglonesDeLaCuenta, ambito) : null,
     // R6 (founder, 2-oct): el tope del catálogo viaja con el % para que un recálculo no lo pase. Todo tope no nulo cuenta,
     // incluido 0: al aplicar ya topaba en 0 (abajo, `!== null`); Codex r1 corrigió el ruling «0 = sin tope».
     tope: discount.type === 'PERCENTAGE' && discount.maxDiscountAmount != null ? discount.maxDiscountAmount : null,
@@ -1174,6 +1181,7 @@ async function applyEvaluatedDiscount(
       ? nuevoRepartoDirigido(pedido, discount.pesosPorRenglon ?? {}, {
           espejo: false,
           ambito: discount.ambito ?? null,
+          ambitoPorRenglon: discount.ambitoPorRenglon ?? null,
           tope: discount.tope ?? null,
         })
       : nuevoRepartoDeCuenta({ conPromociones: false, base: discount.idsBase ?? null, tope: discount.tope ?? null })),
@@ -1204,7 +1212,9 @@ async function applyEvaluatedDiscount(
     reparto: repartoNuevo,
     createdAt: new Date(),
   }
-  let enMemoria: number | undefined
+  // Lo que la fila nueva REPARTIRÍA tras el recálculo (no sólo su importe): un % de cuenta cuyos renglones ya están cubiertos guarda su
+  // importe pero no rebaja ningún producto (Codex r8 #2 de D5). Sólo para lo que se re-deriva (un %).
+  let reparteEnMemoria: number | undefined
   // 🔴 hz:2a215c44:D1: un FIJO dirigido (de producto, categoría o extras) no se re-deriva, así que guarda lo que el reparto le pone como la
   // fila más nueva, nunca más, y así se queda. Antes guardaba lo evaluado aunque sus renglones ya estuvieran rebajados (100 % a A y $50 fijo
   // a A ⇒ $50 guardados, $0 repartidos, la cuenta $50 abajo y la factura con un reparto incompleto). El 2×1 (también el de «Monto fijo»),
@@ -1213,20 +1223,25 @@ async function applyEvaluatedDiscount(
   let guardar = pedido
   if (recalcula) {
     const previas = await filasDeLaOrden(tx, orderId)
-    enMemoria = importesDeLasFilas(renglones, [...previas, provisional]).montosRederivados.get(provisional.id)
-    if (enMemoria === undefined && fijoDirigido) {
-      // Codex r3 #1, r4 #1: lo que le cabe se mide con las demás filas como quedan SIN el fijo (con su importe, el tope de exceso recortaba
-      // otro % y le abría un lugar que desaparecía al guardar menos). Guardar eso siempre cabe: con más importe en el fijo, las demás filas
-      // sólo pueden achicarse (más exceso), y las que se sirven antes que él no dependen de él.
-      const { montosRederivados: montos } = importesDeLasFilas(renglones, [...previas, { ...provisional, amount: 0 }])
-      const conMontos = [...previas.map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f)), provisional]
-      const reparto = repartosDeLaOrden(renglones, conMontos, { rederivadas: new Set(montos.keys()) }).get(provisional.id)
-      guardar = Math.min(pedido, Object.values(reparto?.renglones ?? {}).reduce((s, c) => s + c, 0) / 100)
+    const enMemoria = [...previas, provisional]
+    const { montosRederivados: montos } = importesDeLasFilas(renglones, enMemoria)
+    if (montos.has(provisional.id)) {
+      const conMontos = enMemoria.map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f))
+      const final = repartosDeLaOrden(renglones, conMontos, { rederivadas: new Set(montos.keys()) }).get(provisional.id)
+      reparteEnMemoria = Object.values(final?.renglones ?? {}).reduce((suma, c) => suma + c, 0)
+    } else if (fijoDirigido) {
+      // D1 (Codex r3 #1, r4 #1): lo que le cabe se mide con las demás filas como quedan SIN el fijo (con su importe, el tope de exceso
+      // recortaba otro % y le abría un lugar que desaparecía al guardar menos). Guardar eso siempre cabe: con más importe en el fijo, las
+      // demás filas sólo pueden achicarse (más exceso), y las que se sirven antes que él no dependen de él.
+      const { montosRederivados: sinEl } = importesDeLasFilas(renglones, [...previas, { ...provisional, amount: 0 }])
+      const conMontos = [...previas.map(f => (sinEl.has(f.id) ? { ...f, amount: sinEl.get(f.id)! } : f)), provisional]
+      const final = repartosDeLaOrden(renglones, conMontos, { rederivadas: new Set(sinEl.keys()) }).get(provisional.id)
+      guardar = Math.min(pedido, Object.values(final?.renglones ?? {}).reduce((suma, c) => suma + c, 0) / 100)
     }
   }
   const enLote = deferredUses !== undefined // sólo el lote automático difiere sus contadores
-  // Un % que no rebaja nada nace en $0 en el lote (puede crecer, D5); un fijo nunca crecería: tampoco se pone en el lote.
-  const sinNada = enMemoria !== undefined ? aCentavos(enMemoria) <= 0 && !enLote : recalcula && fijoDirigido && aCentavos(guardar) <= 0
+  // Un % que no reparte nada nace en $0 en el lote (puede crecer, D5); un fijo nunca crecería: tampoco se pone en el lote (D1).
+  const sinNada = reparteEnMemoria !== undefined ? reparteEnMemoria <= 0 && !enLote : recalcula && fijoDirigido && aCentavos(guardar) <= 0
   if (sinNada) {
     return {
       success: false,

@@ -220,6 +220,74 @@ describe('🔴 D5 (founder «A») — el rechazo a mano cuenta el descuento hist
   })
 })
 
+// Codex r8 #2 de D5: un % de cuenta cuyos renglones ya están cubiertos guarda su importe pero no rebaja ningún producto (el combo de
+// promoción queda fuera): a mano se rechaza como «no rebaja nada», sin fila ni uso.
+describe('🔴 D5 (founder «A») — el rechazo a mano mira lo que la fila nueva reparte, no sólo su importe', () => {
+  it('combo $100 de promoción + artículo $100 al 100 %: un 10 % de cuenta no reparte nada ⇒ se rechaza sin fila ni uso', async () => {
+    const renglon = (id: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      productId: `p-${id}`,
+      product: { id: `p-${id}`, categoryId: 'c1', taxRate: 0 },
+      quantity: 1,
+      unitPrice: 100,
+      total: 100,
+      taxAmount: 0,
+      orderPromotionId: null,
+      modifiers: [],
+      ...extra,
+    })
+    tx.order.findUnique.mockResolvedValue({
+      ...order(),
+      subtotal: 200,
+      discountAmount: 100,
+      total: 100,
+      items: [renglon('art'), renglon('combo', { orderPromotionId: 'op' })],
+    })
+    tx.orderItem.findMany.mockResolvedValue([
+      { id: 'art', total: 100, discountAmount: 0, orderPromotionId: null, taxAmount: 0, productId: 'p-art', product: { categoryId: 'c1' } },
+      {
+        id: 'combo',
+        total: 100,
+        discountAmount: 0,
+        orderPromotionId: 'op',
+        taxAmount: 0,
+        productId: 'p-combo',
+        product: { categoryId: 'c1' },
+      },
+    ])
+    const cienArt = {
+      id: 'cien',
+      type: 'PERCENTAGE',
+      value: 100,
+      amount: 100,
+      appliedToItemIds: [],
+      createdAt: new Date(0),
+      reparto: {
+        v: 1,
+        alcance: 'DIRIGIDO',
+        conPromociones: null,
+        espejo: false,
+        ambito: { productos: ['p-art'], categorias: [] },
+        renglones: { art: 10000 },
+      },
+    }
+    const nuevas: any[] = []
+    tx.orderDiscount.create.mockImplementation(async ({ data }: any) => {
+      const fila = { id: `n${nuevas.length}`, createdAt: new Date(nuevas.length + 1), appliedToItemIds: [], ...data }
+      nuevas.push(fila)
+      return fila
+    })
+    tx.orderDiscount.findMany.mockImplementation(async () => [cienArt, ...nuevas])
+
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'discount', 'staff')).toMatchObject({
+      success: false,
+      error: 'El descuento "Ten" no rebaja nada en esta cuenta, así que no se aplicó',
+    })
+    expect(nuevas).toEqual([])
+    expect(tx.discount.update).not.toHaveBeenCalled()
+  })
+})
+
 // hz:2a215c44:D1: un fijo de producto (no se re-deriva) guardaba lo evaluado aunque su producto ya estuviera rebajado: la cuenta se veía
 // más baja y la factura veía un reparto incompleto. Ahora guarda lo que el reparto le pone; si es $0, a mano se rechaza sin fila ni uso.
 describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el reparto le pone', () => {

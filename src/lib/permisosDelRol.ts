@@ -1,4 +1,4 @@
-import { type Prisma, StaffRole } from '@prisma/client'
+import { type Prisma, type PrismaClient, StaffRole } from '@prisma/client'
 import { loQueNecesita, losQueLoNecesitan } from './dependenciasDelEditor'
 import {
   DEFAULT_PERMISSIONS,
@@ -144,6 +144,20 @@ export function efectivosDeFila(role: StaffRole, fila: FilaDeRol | null | undefi
  */
 export async function candadoDelPuesto(tx: Prisma.TransactionClient, venueId: string, role: StaffRole): Promise<void> {
   await candadosDePuestos(tx, [venueId], role)
+}
+
+/**
+ * Una lectura que espera a los guardados de los puestos que YA están escribiendo (Codex r19 #6): toma y suelta el candado compartido
+ * de cada puesto en su propia transacción, antes de la foto. Así «Recargar» tras una respuesta perdida no enseña lo de antes mientras
+ * ese guardado sigue en curso. No estorba a otras lecturas; sólo espera a un escritor que ya tiene el candado.
+ */
+export async function esperarEscritoresDePuestos(cliente: Pick<PrismaClient, '$transaction'>, venueId: string): Promise<void> {
+  const llaves = Object.values(StaffRole)
+    .map(r => `puesto:${venueId}:${r}`)
+    .sort()
+  await cliente.$transaction(
+    tx => tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext(llave)) FROM unnest(${llaves}::text[]) AS llave ORDER BY llave`,
+  )
 }
 
 /** Los candados de varios puestos en UNA consulta y en orden estable (para no trabarse con otro escritor ni con el reloj). */
