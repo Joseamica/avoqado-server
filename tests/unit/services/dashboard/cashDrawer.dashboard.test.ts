@@ -67,6 +67,7 @@ beforeEach(() => {
   // hz:de3ca3e4:D1 (plan v11 C): el historial lee «Llegó después» de las cerradas; aquí no llegó nada después.
   ;(prismaMock as any).cashDrawerEvent.findMany.mockResolvedValue([])
   ;(prismaMock as any).cashDrawerEvent.groupBy.mockResolvedValue([])
+  ;(prismaMock as any).$queryRaw.mockResolvedValue([])
 })
 
 describe('getDrawerStatus — la caja de ahora', () => {

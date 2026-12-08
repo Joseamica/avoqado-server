@@ -1,14 +1,16 @@
 /**
- * hz:de3ca3e4:D1 (plan v12 §4 + B6): «Efectivo sin corte», la lista. El total sale de la base aparte de la página; la página tiene tope
- * del servidor y cursor `(hora, llave)`; la fecha es un día de negocio.
+ * hz:de3ca3e4:D1 (plan v12 §4 + B6): «Efectivo sin corte», la lista. El total y la página salen de UNA consulta (Codex v12 r1 #11: la
+ * misma foto); la página tiene tope del servidor y cursor `(hora, llave)`; la fecha es un día de negocio. Cada renglón es un componente
+ * (#2: la parte de Rappi, aparte). Lo que de verdad filtra la base lo prueba `variasCajas.current` (integración).
  */
-import { listarEfectivoSinCorte, SIN_CORTE_MAXIMO, sqlSinCorte } from '@/services/shared/efectivoSinCorte'
+import { DESDE_LOS_COMPONENTES, listarEfectivoSinCorte, SIN_CORTE_MAXIMO, sqlSinCorte } from '@/services/shared/efectivoSinCorte'
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '../../../__helpers__/setup'
 
 const VENUE = 'venue-1'
 const fila = (i: number, over: Record<string, unknown> = {}) => ({
   id: `p${i}`,
+  tercero: false,
   llave: `srv-cash-sale:p${i}`,
   type: 'REGULAR',
   monto: new Prisma.Decimal('100.50'),
@@ -35,9 +37,11 @@ describe('listarEfectivoSinCorte', () => {
     ;(prismaMock as any).$queryRaw = raw
   })
 
+  /** La consulta única: cada renglón trae el total y la cuenta del día; sin renglones, uno solo con `id` null. */
   const responder = (filas: any[], total = '0', cuenta = 0) =>
-    raw.mockImplementation(async (...call: any[]) => {
-      return sqlDe(call).includes('COUNT(*)') ? [{ total: new Prisma.Decimal(total), cuenta: BigInt(cuenta) }] : filas
+    raw.mockImplementation(async () => {
+      const t = { total: new Prisma.Decimal(total), cuenta: BigInt(cuenta) }
+      return filas.length ? filas.map(f => ({ ...t, ...f })) : [{ ...t, id: null }]
     })
 
   it('el total y la cuenta son los del día entero, aunque la página traiga menos', async () => {
@@ -58,7 +62,9 @@ describe('listarEfectivoSinCorte', () => {
   it('🔴 el tope lo pone el servidor: un limite de 10,000 pide 101 filas (100 + 1 para saber si hay más)', async () => {
     responder([])
     await listarEfectivoSinCorte(VENUE, { fecha: '2026-12-08', limite: 10_000 })
-    const lista = raw.mock.calls.find(c => !sqlDe(c).includes('COUNT(*)'))!
+    expect(raw).toHaveBeenCalledTimes(1)
+    const lista = raw.mock.calls[0]
+    expect(sqlDe(lista)).toContain('COUNT(*)')
     expect(valoresDe(lista)).toContain(SIN_CORTE_MAXIMO + 1)
     expect(sqlDe(lista)).toMatch(/ORDER BY .* DESC, .* DESC/s)
   })
@@ -73,7 +79,7 @@ describe('listarEfectivoSinCorte', () => {
     responder([fila(3)])
     const r2 = await listarEfectivoSinCorte(VENUE, { fecha: '2026-12-08', limite: 2, cursor: r.siguiente! })
     expect(r2.siguiente).toBeNull()
-    const lista = raw.mock.calls.find(c => !sqlDe(c).includes('COUNT(*)'))!
+    const lista = raw.mock.calls[0]
     expect(valoresDe(lista)).toContain('srv-cash-sale:p2')
   })
 
@@ -89,10 +95,18 @@ describe('listarEfectivoSinCorte', () => {
     expect(raw).not.toHaveBeenCalled()
   })
 
-  it('el filtro es un anti-join por la llave del componente (cualquier sucursal: no pregunta si tuvo caja)', () => {
+  it('el filtro es un anti-join por la llave de CADA componente (cualquier sucursal: no pregunta si tuvo caja)', () => {
     const sql = sqlSinCorte(VENUE, Prisma.sql`TRUE`).sql
-    expect(sql).toContain(`'srv-cash-sale:' || p.id, 'srv-refund:' || p.id`)
+    expect(sql).toContain('e."localId" = c.llave')
     expect(sql).toContain('NOT EXISTS')
     expect(sql).not.toContain('CashDrawerSession')
+    expect(DESDE_LOS_COMPONENTES.sql).toContain(`'srv-third-party:' || p.id`)
+  })
+
+  it('#2: el renglón de lo cobrado por cuenta de Rappi lleva `porCuentaDeTercero`; los demás, no', async () => {
+    responder([fila(1), fila(1, { llave: 'srv-third-party:p1', tercero: true, monto: new Prisma.Decimal('20') })], '120.50', 2)
+    const r = await listarEfectivoSinCorte(VENUE, { fecha: '2026-12-08' })
+    expect(r.renglones[0]).not.toHaveProperty('porCuentaDeTercero')
+    expect(r.renglones[1]).toMatchObject({ llave: 'srv-third-party:p1', tipo: 'VENTA', montoCents: 2000, porCuentaDeTercero: true })
   })
 })

@@ -21,15 +21,18 @@ import { NotificationChannel, NotificationPriority, NotificationType, Prisma, St
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { utcTs } from '../../utils/sqlDates'
-import { sqlSinCorte } from './efectivoSinCorte'
+import { DESDE_LOS_COMPONENTES, sqlSinCorte } from './efectivoSinCorte'
+import { llaveDelCandadoDelPago } from './eventosDelCorte'
+import { conNegocio } from '../demo/candadoDemo'
 import { conRedondeo, porMonto } from '../mobile/avisoDeVentaSinRed'
 
 export const KIND_SIN_CORTE = 'CAJA_SIN_CORTE'
 const ENTIDAD_POSTERIOR = 'CajaLlegoDespues'
 const ENTIDAD_SIN_CORTE = 'EfectivoSinCorte'
-/** ponytail: tope de destinatarios por negocio (OWNER + ADMIN activos); un negocio con más sería un dato roto, no una sucursal real. */
-const MAX_DESTINATARIOS = 200
-const SIN_DESTINATARIOS = 'ninguno'
+/** Destinatarios por página (Codex v12 r1 #10: se recorren todas; nunca un tope callado). */
+const TANDA_DE_DESTINATARIOS = 200
+/** Codex v12 r1 #13b: cuánto puede durar un barrido de «sin corte» antes de dejar el resto para el siguiente (y decirlo en el log). */
+export const PRESUPUESTO_DEL_BARRIDO_MS = 60_000
 const PREFIJOS_DE_PAGO = ['srv-cash-sale:', 'srv-refund:', 'srv-third-party:']
 const MXN = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
 
@@ -47,29 +50,41 @@ async function candado(tx: Tx, llave: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${llave}))`
 }
 
-/** OWNER y ADMIN activos del negocio, más `extra` (quien cerró) si sigue activo en él. */
-async function destinatarios(tx: Tx, venueId: string, extra: string | null): Promise<string[]> {
-  const filas = await tx.staffVenue.findMany({
-    where: {
-      venueId,
-      active: true,
-      OR: [{ role: { in: [StaffRole.OWNER, StaffRole.ADMIN] } }, ...(extra ? [{ staffId: extra }] : [])],
-    },
-    select: { staffId: true },
-    orderBy: { id: 'asc' },
-    take: MAX_DESTINATARIOS,
-  })
-  return [...new Set(filas.map(f => f.staffId))]
+/** OWNER y ADMIN activos del negocio, más `extra` (quien cerró) si sigue activo en él. Todos, por páginas (Codex v12 r1 #10). */
+async function destinatarios(tx: Pick<Tx, 'staffVenue'>, venueId: string, extra: string | null): Promise<string[]> {
+  const todos = new Set<string>()
+  let cursor: string | undefined
+  for (;;) {
+    const tanda = await tx.staffVenue.findMany({
+      where: {
+        venueId,
+        active: true,
+        OR: [{ role: { in: [StaffRole.OWNER, StaffRole.ADMIN] } }, ...(extra ? [{ staffId: extra }] : [])],
+        ...(cursor ? { id: { gt: cursor } } : {}),
+      },
+      select: { id: true, staffId: true },
+      orderBy: { id: 'asc' },
+      take: TANDA_DE_DESTINATARIOS,
+    })
+    for (const f of tanda) todos.add(f.staffId)
+    if (tanda.length < TANDA_DE_DESTINATARIOS) return [...todos]
+    cursor = tanda[tanda.length - 1].id
+  }
 }
 
-/** Quiénes ya recibieron el aviso de «sin corte» de este pago (sus constancias). */
-async function yaAvisadosSinCorte(tx: Tx, venueId: string, paymentId: string): Promise<string[]> {
-  const filas = await tx.paymentEffect.findMany({
-    where: { venueId, paymentId, kind: KIND_SIN_CORTE },
-    select: { dedupeKey: true },
-    take: MAX_DESTINATARIOS + 1,
-  })
-  return filas.map(f => f.dedupeKey.split(':')[2]).filter(s => s && s !== SIN_DESTINATARIOS)
+/** De `quienes`, los que ya recibieron el aviso de «sin corte» de este pago (su constancia con SU id; una de «ninguno» o ajena no cuenta). */
+async function yaAvisadosSinCorte(tx: Pick<Tx, 'paymentEffect'>, venueId: string, paymentId: string, quienes: string[]): Promise<string[]> {
+  const ya: string[] = []
+  for (let i = 0; i < quienes.length; i += TANDA_DE_DESTINATARIOS) {
+    const tanda = quienes.slice(i, i + TANDA_DE_DESTINATARIOS)
+    const filas = await tx.paymentEffect.findMany({
+      where: { venueId, paymentId, kind: KIND_SIN_CORTE, dedupeKey: { in: tanda.map(s => constanciaSinCorte(paymentId, s)) } },
+      select: { dedupeKey: true },
+      take: tanda.length,
+    })
+    ya.push(...filas.map(f => f.dedupeKey.split(':')[2]))
+  }
+  return ya
 }
 
 const aCentavos = (v: Prisma.Decimal | number) => Math.round(Math.abs(Number(v)) * 100)
@@ -103,7 +118,8 @@ async function entregar(ids: string[]): Promise<void> {
       const pref = await getNotificationPreferences(fila.recipientId, fila.venueId ?? '', NotificationType.ALERT)
       const silencio = !pref.enabled || isWithinQuietHours(pref.quietStart, pref.quietEnd)
       const canales = !silencio && pref.channels?.length ? pref.channels : [NotificationChannel.IN_APP]
-      await entregarNotificacion(fila, canales).catch(error =>
+      // Candado demo (capa 2): cada aviso sale con el negocio de SU fila en el contexto, como los demás jobs que mandan mensajes.
+      await conNegocio(fila.venueId, () => entregarNotificacion(fila, canales)).catch(error =>
         logger.error('[CAJA] no se pudo entregar un aviso de caja (la fila ya está en el buzón)', {
           notificationId: fila.id,
           error: error instanceof Error ? error.message : String(error),
@@ -141,7 +157,7 @@ export async function avisarLoQueLlegoDespues(limite = 50): Promise<number> {
     const pago = pagoDelMovimiento(p.localId)
     try {
       const hecho = await prisma.$transaction(async tx => {
-        await candado(tx, pago ? `aviso-caja:pago:${pago}` : `aviso-caja:evento:${p.id}`)
+        await candado(tx, pago ? llaveDelCandadoDelPago(pago) : `aviso-caja:evento:${p.id}`)
         // ve-posteriores: relectura bajo el candado del mismo movimiento posterior
         const e = await tx.cashDrawerEvent.findFirst({
           where: { id: p.id, posteriorAlCierre: true, avisadoAt: null },
@@ -157,8 +173,9 @@ export async function avisarLoQueLlegoDespues(limite = 50): Promise<number> {
         })
         if (!e) return null
         const venue = await tx.venue.findUnique({ where: { id: e.venueId }, select: { slug: true, timezone: true } })
-        const ya = new Set([...e.avisadosA, ...(pago ? await yaAvisadosSinCorte(tx, e.venueId, pago) : [])])
-        const faltan = (await destinatarios(tx, e.venueId, e.session.closedByStaffId)).filter(s => !ya.has(s))
+        const todos = await destinatarios(tx, e.venueId, e.session.closedByStaffId)
+        const ya = new Set([...e.avisadosA, ...(pago ? await yaAvisadosSinCorte(tx, e.venueId, pago, todos) : [])])
+        const faltan = todos.filter(s => !ya.has(s))
         let creadas: { id: string }[] = []
         if (faltan.length && venue) {
           const caja = e.session.cashRegister?.name ?? 'Caja principal'
@@ -201,110 +218,156 @@ export async function avisarLoQueLlegoDespues(limite = 50): Promise<number> {
   return avisados
 }
 
-/** Un barrido de los cobros en efectivo «sin corte» de la ventana que todavía no avisan. Sólo sucursales que alguna vez tuvieron caja. */
-export async function avisarEfectivoSinCorte(desde: Date, hasta: Date, limite = 50): Promise<number> {
-  const candidatos = await prisma.$queryRaw<Array<{ id: string; venueId: string; orderId: string | null }>>`
-    SELECT p.id, p."venueId", p."orderId"
-    FROM "Payment" p
-    WHERE ${sqlSinCorte(null, Prisma.sql`p."createdAt" >= ${utcTs(desde)} AND p."createdAt" <= ${utcTs(hasta)}`)}
-      AND EXISTS (SELECT 1 FROM "CashDrawerSession" s WHERE s."venueId" = p."venueId")
-      -- A2: un aparato en «Ninguna» no maneja caja a propósito: sale en la lista, pero un aviso por cobro sería ruido todo el día.
-      AND p."sinCaja" IS NOT TRUE
-      AND NOT EXISTS (SELECT 1 FROM "PaymentEffect" f WHERE f."paymentId" = p.id AND f.kind = ${KIND_SIN_CORTE})
-    ORDER BY p."createdAt", p.id
-    LIMIT ${limite}
-  `
+/**
+ * Los barridos de los cobros en efectivo «sin corte» de la ventana que todavía no avisan a TODOS sus destinatarios de hoy (#10). Sólo
+ * sucursales que alguna vez tuvieron caja. Por componente (#2): basta uno sin su movimiento (la venta o la parte de Rappi); el aviso dice
+ * lo que falta. Codex v12 r1 #13b: lotes del más viejo al más nuevo, hasta acabar o hasta gastar `presupuestoMs`; si queda algo, lo dice
+ * el log (el siguiente barrido sigue). Devuelve cuántos pagos avisó. Nunca lanza por uno: sigue con el resto.
+ */
+export async function avisarEfectivoSinCorte(
+  desde: Date,
+  hasta: Date,
+  limite = 50,
+  presupuestoMs = PRESUPUESTO_DEL_BARRIDO_MS,
+): Promise<number> {
+  const fin = Date.now() + presupuestoMs
+  let despues: { createdAt: Date; id: string } | null = null
   let avisados = 0
-  for (const c of candidatos) {
-    try {
-      const hecho = await prisma.$transaction(async tx => {
-        await candado(tx, `aviso-caja:pago:${c.id}`)
-        // Bajo el candado: si ya entró a una caja (normal o «llegó después»), no es «sin corte».
-        const [p] = await tx.$queryRaw<
-          Array<{
-            monto: Prisma.Decimal
-            amount: Prisma.Decimal
-            cashRoundingAmount: Prisma.Decimal | null
-            type: string | null
-            createdAt: Date
-          }>
-        >`
-          SELECT (p.amount + COALESCE(p."tipAmount", 0) + COALESCE(p."cashRoundingAmount", 0)) AS monto, p.amount, p."cashRoundingAmount",
-                 p.type::text AS type, p."createdAt"
-          FROM "Payment" p
-          WHERE p.id = ${c.id} AND ${sqlSinCorte(c.venueId, Prisma.sql`TRUE`)}
-        `
-        if (!p) return null
-        const venue = await tx.venue.findUnique({ where: { id: c.venueId }, select: { slug: true, timezone: true } })
-        const ya = new Set(await yaAvisadosSinCorte(tx, c.venueId, c.id))
-        const faltan = (await destinatarios(tx, c.venueId, null)).filter(s => !ya.has(s))
-        let creadas: { id: string }[] = []
-        if (faltan.length && venue) {
-          const devolucion = p.type === 'REFUND'
-          creadas = await tx.notification.createManyAndReturn({
-            select: { id: true },
-            data: faltan.map(recipientId => ({
-              recipientId,
-              venueId: c.venueId,
-              type: NotificationType.ALERT,
-              title: devolucion ? 'Una devolución en efectivo no quedó en ningún corte' : 'Un cobro en efectivo no quedó en ningún corte',
-              message: `${devolucion ? 'Una devolución' : 'Un cobro'} en efectivo${porElMonto(p.monto, p)} del ${aLas(p.createdAt, venue.timezone || 'America/Mexico_City')} no entró a ninguna caja. Revísalo en «Efectivo sin corte» del Cierre del día.`,
-              ...(c.orderId ? { actionUrl: `/venues/${venue.slug}/orders/${c.orderId}`, actionLabel: 'Ver la orden' } : {}),
-              entityType: ENTIDAD_SIN_CORTE,
-              entityId: c.id,
-              priority: NotificationPriority.HIGH,
-              channels: [NotificationChannel.IN_APP],
-              sentAt: new Date(),
-            })),
-          })
-        }
-        // La constancia por persona; sin nadie a quien avisar, una sola marca para no volver a tomarlo en cada barrido.
-        const quienes = faltan.length ? faltan : ya.size ? [] : [SIN_DESTINATARIOS]
-        if (quienes.length) {
-          const ahora = new Date()
-          await tx.paymentEffect.createMany({
-            data: quienes.map(staffId => ({
-              venueId: c.venueId,
-              paymentId: c.id,
-              orderId: c.orderId,
-              kind: KIND_SIN_CORTE,
-              dedupeKey: constanciaSinCorte(c.id, staffId),
-              payload: { staffId },
-              status: 'DONE',
-              completedAt: ahora,
-            })),
-            skipDuplicates: true,
-          })
-        }
-        return creadas.map(n => n.id)
+  for (;;) {
+    const candidatos = await prisma.$queryRaw<Array<{ id: string; venueId: string; orderId: string | null; createdAt: Date }>>`
+      SELECT DISTINCT p.id, p."venueId", p."orderId", p."createdAt"
+      FROM ${DESDE_LOS_COMPONENTES}
+      WHERE ${sqlSinCorte(null, Prisma.sql`p."createdAt" >= ${utcTs(desde)} AND p."createdAt" <= ${utcTs(hasta)}`)}
+        AND EXISTS (SELECT 1 FROM "CashDrawerSession" s WHERE s."venueId" = p."venueId")
+        -- A2: un aparato en «Ninguna» no maneja caja a propósito: sale en la lista, pero un aviso por cobro sería ruido todo el día.
+        AND p."sinCaja" IS NOT TRUE
+        -- #10: sale del barrido sólo cuando TODOS los destinatarios de hoy tienen SU constancia.
+        AND EXISTS (
+          SELECT 1 FROM "StaffVenue" sv
+          WHERE sv."venueId" = p."venueId" AND sv.active = true AND sv.role::text IN ('OWNER', 'ADMIN')
+            AND NOT EXISTS (
+              SELECT 1 FROM "PaymentEffect" f
+              WHERE f."paymentId" = p.id AND f.kind = ${KIND_SIN_CORTE}
+                AND f."dedupeKey" = ${KIND_SIN_CORTE} || ':' || p.id || ':' || sv."staffId"
+            )
+        )
+        ${despues ? Prisma.sql`AND (p."createdAt", p.id) > (${utcTs(despues.createdAt)}, ${despues.id})` : Prisma.empty}
+      ORDER BY p."createdAt", p.id
+      LIMIT ${limite}
+    `
+    for (const c of candidatos) if (await avisarUnoSinCorte(c)) avisados++
+    if (candidatos.length < limite) return avisados
+    const ultimo = candidatos[candidatos.length - 1]
+    despues = { createdAt: new Date(ultimo.createdAt), id: ultimo.id }
+    if (Date.now() >= fin) {
+      logger.warn('[CAJA] el barrido de «sin corte» gastó su tiempo y dejó pagos pendientes; sigue en el siguiente barrido', {
+        avisados,
+        desdeElPago: ultimo.id,
+        desdeLaHora: despues.createdAt.toISOString(),
       })
-      if (hecho?.length) {
-        avisados++
-        await entregar(hecho)
-      }
-    } catch (error) {
-      logger.error('[CAJA] no se pudo avisar un cobro sin corte; se reintenta en el siguiente barrido', {
-        paymentId: c.id,
-        error: error instanceof Error ? error.message : String(error),
-      })
+      return avisados
     }
   }
-  return avisados
+}
+
+/** El aviso de UN pago, bajo su candado: relee qué componentes siguen sin corte y avisa a quien falte. ¿Avisó a alguien? */
+async function avisarUnoSinCorte(c: { id: string; venueId: string; orderId: string | null }): Promise<boolean> {
+  try {
+    const hecho = await prisma.$transaction(async tx => {
+      await candado(tx, llaveDelCandadoDelPago(c.id))
+      // Bajo el candado (el mismo que toma quien anota su movimiento, #9): si ya entró a una caja (normal o «llegó después»), no es
+      // «sin corte». Lo que falta: la suma de sus componentes sin movimiento.
+      const [p] = await tx.$queryRaw<
+        Array<{
+          monto: Prisma.Decimal
+          amount: Prisma.Decimal
+          cashRoundingAmount: Prisma.Decimal | null
+          type: string | null
+          createdAt: Date
+          componentes: bigint | number
+          faltaTercero: boolean
+        }>
+      >`
+        SELECT SUM(c.monto) AS monto, p.amount, p."cashRoundingAmount", p.type::text AS type, p."createdAt", COUNT(*) AS componentes,
+               bool_or(c.tercero) AS "faltaTercero"
+        FROM ${DESDE_LOS_COMPONENTES}
+        WHERE p.id = ${c.id} AND ${sqlSinCorte(c.venueId, Prisma.sql`TRUE`)}
+        GROUP BY p.id, p.amount, p."cashRoundingAmount", p.type, p."createdAt"
+      `
+      if (!p) return null
+      const venue = await tx.venue.findUnique({ where: { id: c.venueId }, select: { slug: true, timezone: true } })
+      const todos = await destinatarios(tx, c.venueId, null)
+      const ya = new Set(await yaAvisadosSinCorte(tx, c.venueId, c.id, todos))
+      const faltan = todos.filter(s => !ya.has(s))
+      if (!faltan.length || !venue) return []
+      const devolucion = p.type === 'REFUND'
+      // El redondeo se dice sólo cuando lo que falta es la venta sola (la frase del aviso viejo).
+      const conSuRedondeo = Number(p.componentes) === 1 && !p.faltaTercero ? p : null
+      const creadas = await tx.notification.createManyAndReturn({
+        select: { id: true },
+        data: faltan.map(recipientId => ({
+          recipientId,
+          venueId: c.venueId,
+          type: NotificationType.ALERT,
+          title: devolucion ? 'Una devolución en efectivo no quedó en ningún corte' : 'Un cobro en efectivo no quedó en ningún corte',
+          message: `${devolucion ? 'Una devolución' : 'Un cobro'} en efectivo${porElMonto(p.monto, conSuRedondeo)} del ${aLas(p.createdAt, venue.timezone || 'America/Mexico_City')} no entró a ninguna caja. Revísalo en «Efectivo sin corte» del Cierre del día.`,
+          ...(c.orderId ? { actionUrl: `/venues/${venue.slug}/orders/${c.orderId}`, actionLabel: 'Ver la orden' } : {}),
+          entityType: ENTIDAD_SIN_CORTE,
+          entityId: c.id,
+          priority: NotificationPriority.HIGH,
+          channels: [NotificationChannel.IN_APP],
+          sentAt: new Date(),
+        })),
+      })
+      // La constancia por persona, en la misma transacción que su fila del buzón.
+      const ahora = new Date()
+      await tx.paymentEffect.createMany({
+        data: faltan.map(staffId => ({
+          venueId: c.venueId,
+          paymentId: c.id,
+          orderId: c.orderId,
+          kind: KIND_SIN_CORTE,
+          dedupeKey: constanciaSinCorte(c.id, staffId),
+          payload: { staffId },
+          status: 'DONE',
+          completedAt: ahora,
+        })),
+        skipDuplicates: true,
+      })
+      return creadas.map(n => n.id)
+    })
+    if (!hecho?.length) return false
+    await entregar(hecho)
+    return true
+  } catch (error) {
+    logger.error('[CAJA] no se pudo avisar un cobro sin corte; se reintenta en el siguiente barrido', {
+      paymentId: c.id,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return false
+  }
 }
 
 /**
- * B4: ¿el pago ya tiene el aviso nuevo («sin corte» o «llegó después»)? Con él, un `AVISO_TURNO_CERRADO` viejo pendiente se resuelve
- * sin enviar; sin él, se envía como siempre.
+ * B4 + Codex v12 r1 #10: ¿el aviso nuevo («sin corte» o «llegó después») de este pago ya llegó a TODOS los destinatarios del viejo (OWNER y
+ * ADMIN activos de hoy)? Sólo así un `AVISO_TURNO_CERRADO` pendiente se resuelve sin enviar; si falta alguien, se envía como siempre.
+ * Una constancia de «ninguno» o de alguien que ya no es destinatario no cuenta.
  */
-export async function tieneElAvisoNuevo(db: Pick<Tx, 'paymentEffect' | 'cashDrawerEvent'>, venueId: string, paymentId: string) {
-  const [sinCorte, posterior] = await Promise.all([
-    db.paymentEffect.count({ where: { venueId, paymentId, kind: KIND_SIN_CORTE } }),
-    // ve-posteriores: ¿el movimiento posterior de este pago ya avisó?
-    db.cashDrawerEvent.count({
-      where: { venueId, localId: { in: PREFIJOS_DE_PAGO.map(p => p + paymentId) }, posteriorAlCierre: true, avisadoAt: { not: null } },
-    }),
-  ])
-  return sinCorte + posterior > 0
+export async function tieneElAvisoNuevo(
+  db: Pick<Tx, 'paymentEffect' | 'cashDrawerEvent' | 'staffVenue'>,
+  venueId: string,
+  paymentId: string,
+) {
+  const todos = await destinatarios(db, venueId, null)
+  if (todos.length === 0) return false
+  // ve-posteriores: ¿a quiénes ya avisó el movimiento posterior de este pago?
+  const posteriores = await db.cashDrawerEvent.findMany({
+    where: { venueId, localId: { in: PREFIJOS_DE_PAGO.map(p => p + paymentId) }, posteriorAlCierre: true },
+    select: { avisadosA: true },
+    take: PREFIJOS_DE_PAGO.length,
+  })
+  const ya = new Set([...posteriores.flatMap(e => e.avisadosA), ...(await yaAvisadosSinCorte(db, venueId, paymentId, todos))])
+  return todos.every(s => ya.has(s))
 }
 
 /** Los dos barridos, en orden: primero lo que llegó después (así un cobro que ya tiene su movimiento nunca avisa como «sin corte»). */

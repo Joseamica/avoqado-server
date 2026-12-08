@@ -23,7 +23,7 @@ import { utcTs } from '../../utils/sqlDates'
 import { venueStartOfDay, venueEndOfDay, DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../../utils/diaDeNegocio'
 import { dondeHoraRealEntre, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
-import { sqlSinCorte } from '../shared/efectivoSinCorte'
+import { DESDE_LOS_COMPONENTES, sqlSinCorte } from '../shared/efectivoSinCorte'
 import { valesSinCobrar, type ValesSinCobrar } from '../shared/valesSinCobrar'
 
 export interface EndOfDaySummary {
@@ -165,7 +165,8 @@ export async function cajasDelDia(
 
 /**
  * «Sin caja»: el efectivo del día (misma ventana que las ventas) sin su movimiento del servidor en ningún cajón, con signo (los
- * reembolsos restan). Misma definición de «efectivo del cajón» que el conciliador. Lo cobrado por cuenta de Rappi no cuenta (no es venta del negocio).
+ * reembolsos restan). Misma definición de «efectivo del cajón» que el conciliador. Por componente: lo cobrado por cuenta de Rappi sin su
+ * movimiento también es efectivo sin corte (Codex v12 r1 #2).
  */
 async function efectivoSinCaja(db: Db, venueId: string, from: Date, to: Date, diaDeNegocio: boolean): Promise<number> {
   const ventana = diaDeNegocio
@@ -173,8 +174,8 @@ async function efectivoSinCaja(db: Db, venueId: string, from: Date, to: Date, di
     : Prisma.sql`p."createdAt" >= ${utcTs(from)} AND p."createdAt" <= ${utcTs(to)}`
   // plan v12 §4: el mismo filtro que la lista de «Efectivo sin corte» (`efectivoSinCorte.ts`): el total y la lista dicen lo mismo.
   const filas = await db.$queryRaw<Array<{ total: Prisma.Decimal | null }>>`
-    SELECT SUM(p.amount + COALESCE(p."tipAmount", 0) + COALESCE(p."cashRoundingAmount", 0)) AS total
-    FROM "Payment" p
+    SELECT SUM(c.monto) AS total
+    FROM ${DESDE_LOS_COMPONENTES}
     WHERE ${sqlSinCorte(venueId, ventana)}
   `
   return toCents(filas?.[0]?.total ?? 0)
@@ -226,8 +227,8 @@ function abiertasEnElDia<T extends { openedAt: Date }>(sesiones: T[], from: Date
  * Las sesiones del día: las que se ABRIERON en él, y TODAS las abiertas (las de `openDrawers`, como hoy). hz:de3ca3e4:D1 (v12.1 B1):
  * una sesión cuenta en UN solo día, el de su apertura; la que cruza el corte ya no se suma también en el día en que cerró.
  */
-function sesionesDelDia(db: Db, venueId: string, from: Date, to: Date) {
-  return db.cashDrawerSession.findMany({
+async function sesionesDelDia(db: Db, venueId: string, from: Date, to: Date) {
+  const sesiones = await db.cashDrawerSession.findMany({
     where: { venueId, OR: [{ status: 'OPEN' }, { openedAt: { gte: from, lte: to } }] },
     select: {
       id: true,
@@ -243,6 +244,14 @@ function sesionesDelDia(db: Db, venueId: string, from: Date, to: Date) {
     orderBy: [{ openedAt: 'asc' }, { id: 'asc' }],
     take: MAX_SESIONES_DEL_DIA,
   })
+  // ponytail (Codex v12 r1 #12): tope de 200 sesiones por día; con una caja por sucursal no se toca. Si se toca, que se vea en el log.
+  if (sesiones.length >= MAX_SESIONES_DEL_DIA)
+    logger.warn('[CIERRE DEL DÍA] el día llegó al tope de sesiones de caja: las de más no entran a «Por caja»', {
+      venueId,
+      tope: MAX_SESIONES_DEL_DIA,
+      desde: from.toISOString(),
+    })
+  return sesiones
 }
 
 export async function getEndOfDaySummary(

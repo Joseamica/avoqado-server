@@ -49,6 +49,8 @@ function world(sesion: ReturnType<typeof drawer>) {
   const findFirst = jest.fn().mockResolvedValue(sesion)
   const createMany = jest.fn().mockResolvedValue({ count: 1 })
   const tx = {
+    // Codex v12 r1 #9: el candado por pago que comparte con el barrido de avisos.
+    $executeRaw: jest.fn().mockResolvedValue(0),
     cashDrawerSession: { updateMany: lock, findFirst },
     cashDrawerEvent: { createMany, findMany: jest.fn().mockResolvedValue([]) },
     shift: { findFirst: jest.fn().mockResolvedValue(null), updateMany: jest.fn() },
@@ -72,6 +74,11 @@ describe('P2 · la marca nace al escribir sobre una caja cerrada', () => {
     const w = world(drawer())
     expect(await postCashSaleToDrawer(sale({ targetSessionId: SESSION }) as any)).toBe('POSTED')
     expect(filas(w.createMany)[0]).toMatchObject({ type: 'CASH_SALE', posteriorAlCierre: true })
+    // #9: antes de escribir, el mismo candado por pago que toma el barrido de avisos.
+    const [cadenas, ...valores] = w.tx.$executeRaw.mock.calls[0]
+    expect(cadenas.join('?')).toMatch(/pg_advisory_xact_lock\(hashtext\(\?\)\)/)
+    expect(valores).toEqual([expect.stringMatching(/^aviso-caja:pago:/)])
+    expect(w.tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(w.createMany.mock.invocationCallOrder[0])
   })
 
   it('🔴 también sobre una caja CERRADA sin conteo (cierre automático): «Llegó después del cierre»', async () => {

@@ -106,145 +106,116 @@ describe('armarLlegoDespues', () => {
 
 describe('llegoDespuesDe', () => {
   /**
-   * Base falsa que SÍ aplica lo que pide la consulta (sesión, tipos, cursor, orden, tope): así las pruebas de página miden el código y no
-   * lo que el mock devuelve.
+   * Codex v12 r1 #11/#13a: una sola consulta (`$queryRaw`) trae el total y la página de cada sesión. La página por sesión (row_number,
+   * cursor) la hace Postgres: la prueban `tests/integration/cashDrawer/llegoDespues.integration.test.ts`. Aquí, cómo se arma el bloque.
    */
-  function baseFalsa(eventos: any[], pagos: any[] = []) {
-    const pasa = (e: any, w: any) =>
-      e.venueId === w.venueId &&
-      e.posteriorAlCierre !== false &&
-      (typeof w.sessionId === 'string' ? e.sessionId === w.sessionId : w.sessionId.in.includes(e.sessionId)) &&
-      (!w.type || w.type.in.includes(e.type)) &&
-      (!w.OR ||
-        w.OR.some((o: any) =>
-          o.createdAt.gt ? e.createdAt > o.createdAt.gt : e.createdAt.getTime() === o.createdAt.getTime() && e.id > o.id.gt,
-        ))
-    const orden = (a: any, b: any) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-    return {
-      cashDrawerEvent: {
-        findMany: jest.fn(async (a: any) =>
-          eventos
-            .filter(e => pasa(e, a.where))
-            .sort(orden)
-            .slice(0, a.take),
-        ),
-        groupBy: jest.fn(async (a: any) => {
-          const g = new Map<string, any>()
-          for (const e of eventos.filter(x => pasa(x, a.where))) {
-            const k = `${e.sessionId}|${e.type}`
-            const prev = g.get(k) ?? { sessionId: e.sessionId, type: e.type, _sum: { amount: new Prisma.Decimal(0) } }
-            prev._sum.amount = prev._sum.amount.plus(e.amount)
-            g.set(k, prev)
-          }
-          return [...g.values()]
-        }),
-      },
-      payment: { findMany: jest.fn(async (a: any) => pagos.filter(p => a.where.id.in.includes(p.id))) },
-    }
-  }
-  /** n ventas tardías de $1 en una sesión, un minuto aparte. */
+  const fila = (over: Record<string, unknown> = {}) => ({
+    sessionId: 's-1',
+    total: D('80'),
+    id: 'e-t1',
+    type: 'CASH_SALE',
+    amount: D('80'),
+    createdAt: HORA,
+    localId: 'srv-cash-sale:pay-1',
+    aparato: null as string | null,
+    horaDelCobro: null as Date | null,
+    ...over,
+  })
+  const base = (filas: any[]) => ({ $queryRaw: jest.fn(async () => filas) })
+  /** n ventas tardías de $1 en una sesión, un minuto aparte (la consulta trae a lo más 201: LISTA_POR_SESION + 1). */
   const muchos = (n: number, sessionId = 's-1') =>
     Array.from({ length: n }, (_, i) =>
-      tardio({
-        id: `${sessionId}-e${String(i).padStart(4, '0')}`,
+      fila({
         sessionId,
+        total: D(String(n)),
+        id: `${sessionId}-e${String(i).padStart(4, '0')}`,
         amount: D('1'),
         localId: `uuid-${sessionId}-${i}`,
         createdAt: new Date(HORA.getTime() + i * 60_000),
       }),
     )
   const cerrada = (id: string) => ({ id, status: 'CLOSED', overShort: D('0') })
+  const sqlDe = (d: { $queryRaw: jest.Mock }) => {
+    const [cadenas, ...valores] = d.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]]
+    const q = Prisma.sql(cadenas, ...valores)
+    return { texto: q.sql, valores: q.values }
+  }
 
   it('sesiones abiertas: no lee nada', async () => {
-    const d = baseFalsa([])
+    const d = base([])
     expect((await llegoDespuesDe(d as any, 'v-1', [{ id: 's-1', status: 'OPEN', overShort: null }])).size).toBe(0)
-    expect(d.cashDrawerEvent.findMany).not.toHaveBeenCalled()
+    expect(d.$queryRaw).not.toHaveBeenCalled()
   })
 
-  it('lee sólo lo marcado, acotado al negocio y a las cerradas; el total sale de la suma de la base y el aparato del cobro', async () => {
-    const d = baseFalsa(
-      [tardio(), tardio({ id: 'e-t2', type: 'PAY_OUT', amount: D('30'), localId: 'uuid-2' })],
-      [{ id: 'pay-1', createdByDeviceUid: 'tablet-1', clientCreatedAt: null, createdAt: HORA }],
-    )
+  it('🔴 #13a: UNA consulta para todas las sesiones (sin N+1), acotada al negocio y a lo posterior; el total sale de la base', async () => {
+    const d = base([
+      fila({ total: D('50'), aparato: 'Caja de la barra' }),
+      fila({ total: D('50'), id: 'e-t2', type: 'PAY_OUT', amount: D('30'), localId: 'uuid-2', createdAt: new Date(HORA.getTime() + 1) }),
+    ])
     const r = await llegoDespuesDe(d as any, 'v-1', [
       { id: 's-1', status: 'CLOSED', overShort: D('80') },
       { id: 's-2', status: 'CLOSED', overShort: null },
       { id: 's-3', status: 'OPEN', overShort: null },
     ])
-    expect(d.cashDrawerEvent.groupBy.mock.calls[0][0].where).toEqual({
-      venueId: 'v-1',
-      sessionId: { in: ['s-1', 's-2'] },
-      posteriorAlCierre: true,
-    })
-    // Sólo la sesión que tiene algo posterior se lista (s-2 no tiene nada: no se consulta).
-    expect(d.cashDrawerEvent.findMany).toHaveBeenCalledTimes(1)
-    expect(d.cashDrawerEvent.findMany.mock.calls[0][0].where).toMatchObject({ venueId: 'v-1', sessionId: 's-1', posteriorAlCierre: true })
-    expect(d.payment.findMany.mock.calls[0][0].where).toEqual({ venueId: 'v-1', id: { in: ['pay-1'] } })
-    // +80 − 30 = 50; diferencia 80 − 50 = 30.
+    expect(d.$queryRaw).toHaveBeenCalledTimes(1)
+    const { texto, valores } = sqlDe(d)
+    expect(texto).toMatch(/"posteriorAlCierre" = true/)
+    expect(texto).toMatch(/row_number\(\) OVER \(PARTITION BY ev."sessionId"/)
+    expect(valores).toEqual(expect.arrayContaining(['v-1', 's-1', 's-2', 201]))
+    expect(valores).not.toContain('s-3')
+    // +80 − 30 = 50 (la suma de la base); diferencia 80 − 50 = 30.
     expect(r.get('s-1')).toMatchObject({ totalLlegoDespues: 50, diferenciaConLoQueLlego: 30, llegoDespuesSiguiente: null })
-    expect(r.get('s-1')!.llegoDespues[0].aparato).toBe('tablet-1')
+    expect(r.get('s-1')!.llegoDespues.map(m => m.monto)).toEqual([80, -30])
+    expect(r.get('s-1')!.llegoDespues[0].aparato).toBe('Caja de la barra')
     expect(r.get('s-2')).toEqual({ llegoDespues: [], llegoDespuesSiguiente: null, totalLlegoDespues: 0, diferenciaConLoQueLlego: null })
     expect(r.has('s-3')).toBe(false)
   })
 
-  it('🔴 B9: una sesión con 201 tardíos trae 200 y un cursor; con el cursor, la siguiente página trae el 201º y ya no hay más', async () => {
-    const eventos = muchos(201)
-    const d = baseFalsa(eventos)
+  it('🔴 B9: con 201 renglones de una sesión trae 200 y un cursor; el total es exacto', async () => {
+    const d = base(muchos(201))
     const p1 = (await llegoDespuesDe(d as any, 'v-1', [cerrada('s-1')])).get('s-1')!
     expect(p1.llegoDespues).toHaveLength(200)
     expect(p1.llegoDespuesSiguiente).toEqual(expect.any(String))
-    // El total es exacto aunque la lista venga acortada.
     expect(p1.totalLlegoDespues).toBe(201)
     expect(p1.diferenciaConLoQueLlego).toBe(-201)
-
-    const p2 = (await llegoDespuesDe(d as any, 'v-1', [cerrada('s-1')], { sesionId: 's-1', cursor: p1.llegoDespuesSiguiente! })).get('s-1')!
-    expect(p2.llegoDespues).toHaveLength(1)
-    expect(p2.llegoDespues[0].llave).toBe(eventos[200].localId)
-    expect(p2.llegoDespuesSiguiente).toBeNull()
-    expect(p2.totalLlegoDespues).toBe(201)
   })
 
-  it('🔴 B9: dos sesiones no se roban el tope: cada una trae su propia primera página', async () => {
-    const d = baseFalsa([...muchos(201, 's-1'), ...muchos(3, 's-2')])
-    const r = await llegoDespuesDe(d as any, 'v-1', [cerrada('s-1'), cerrada('s-2')])
-    expect(r.get('s-1')!.llegoDespues).toHaveLength(200)
-    expect(r.get('s-2')!.llegoDespues).toHaveLength(3)
-    expect(r.get('s-2')!.llegoDespuesSiguiente).toBeNull()
-    for (const [a] of d.cashDrawerEvent.findMany.mock.calls) expect(a.take).toBe(201)
-  })
-
-  it('el cursor sólo mueve la página de SU sesión; las demás traen su primera página', async () => {
-    const d = baseFalsa([...muchos(201, 's-1'), ...muchos(2, 's-2')])
-    const p1 = (await llegoDespuesDe(d as any, 'v-1', [cerrada('s-1')])).get('s-1')!
-    const r = await llegoDespuesDe(d as any, 'v-1', [cerrada('s-1'), cerrada('s-2')], { sesionId: 's-1', cursor: p1.llegoDespuesSiguiente! })
+  it('B9: el cursor sólo mueve la página de SU sesión (va en la consulta con su sesión)', async () => {
+    const p1 = (await llegoDespuesDe(base(muchos(201)) as any, 'v-1', [cerrada('s-1')])).get('s-1')!
+    const d = base([...muchos(201).slice(200), ...muchos(2, 's-2')])
+    const r = await llegoDespuesDe(d as any, 'v-1', [cerrada('s-1'), cerrada('s-2')], {
+      sesionId: 's-1',
+      cursor: p1.llegoDespuesSiguiente!,
+    })
+    const { texto, valores } = sqlDe(d)
+    expect(texto).toMatch(/ev."sessionId" <> .* OR \(ev."createdAt", ev.id\) >/)
+    expect(valores).toEqual(expect.arrayContaining(['s-1', 's-1-e0199']))
     expect(r.get('s-1')!.llegoDespues).toHaveLength(1)
+    expect(r.get('s-1')!.llegoDespuesSiguiente).toBeNull()
     expect(r.get('s-2')!.llegoDespues).toHaveLength(2)
   })
 
-  it('🔴 B9: hora del cobro (la del aparato, si no la del pago) y la de registro aparte', async () => {
+  it('una sesión cuya página quedó vacía (cursor al final) conserva su total', async () => {
+    const d = base([fila({ total: D('201'), id: null, type: null, amount: null, createdAt: null, localId: null })])
+    const r = (await llegoDespuesDe(d as any, 'v-1', [cerrada('s-1')])).get('s-1')!
+    expect(r).toMatchObject({ llegoDespues: [], totalLlegoDespues: 201, llegoDespuesSiguiente: null })
+  })
+
+  it('🔴 B9: hora del cobro (la del aparato, si no la del pago, ya resuelta en la consulta) y la de registro aparte', async () => {
     const AP = new Date('2026-12-08T15:00:00.000Z')
-    const PAGO = new Date('2026-12-08T16:00:00.000Z')
-    const d = baseFalsa(
-      [
-        tardio({ id: 'e-1', localId: 'srv-cash-sale:p-sin-red' }),
-        tardio({ id: 'e-2', localId: 'srv-cash-sale:p-en-linea' }),
-        tardio({ id: 'e-3', type: 'PAY_IN', localId: 'uuid-x', createdByDeviceUid: 'tablet-9' }),
-      ],
-      [
-        { id: 'p-sin-red', createdByDeviceUid: 'tablet-1', clientCreatedAt: AP, createdAt: PAGO },
-        { id: 'p-en-linea', createdByDeviceUid: null, clientCreatedAt: null, createdAt: PAGO },
-      ],
-    )
+    const d = base([
+      fila({ id: 'e-1', localId: 'srv-cash-sale:p-sin-red', horaDelCobro: AP }),
+      fila({ id: 'e-3', type: 'PAY_IN', localId: 'uuid-x', aparato: 'tablet-9', createdAt: new Date(HORA.getTime() + 1) }),
+    ])
     const l = (await llegoDespuesDe(d as any, 'v-1', [cerrada('s-1')])).get('s-1')!.llegoDespues
-    expect(l.map(m => [m.hora, m.horaDeRegistro])).toEqual([
-      [AP.toISOString(), HORA.toISOString()],
-      [PAGO.toISOString(), HORA.toISOString()],
-      [HORA.toISOString(), HORA.toISOString()],
+    expect(l.map(m => [m.hora, m.horaDeRegistro, m.aparato])).toEqual([
+      [AP.toISOString(), HORA.toISOString(), null],
+      [new Date(HORA.getTime() + 1).toISOString(), new Date(HORA.getTime() + 1).toISOString(), 'tablet-9'],
     ])
   })
 
   it('un cursor ilegible o sin su sesión es 400, nunca un 500', async () => {
-    const d = baseFalsa(muchos(2))
+    const d = base([])
     await expect(llegoDespuesDe(d as any, 'v-1', [cerrada('s-1')], { sesionId: 's-1', cursor: 'basura' })).rejects.toMatchObject({
       statusCode: 400,
     })
@@ -287,12 +258,14 @@ const sesionCerrada = () => ({
   ],
 })
 
+const valoresDe = ([cadenas, ...valores]: any[]) => Prisma.sql(cadenas, ...valores).values
+
 function mundoDeLectura() {
   prismaMock.cashDrawerSession.findMany.mockResolvedValue([sesionCerrada()] as any)
   prismaMock.cashDrawerSession.count.mockResolvedValue(1)
-  ;(prismaMock.cashDrawerEvent.findMany as jest.Mock).mockResolvedValue([tardio()])
-  ;(prismaMock.cashDrawerEvent.groupBy as jest.Mock).mockResolvedValue([{ sessionId: 's-1', type: 'CASH_SALE', _sum: { amount: D('80') } }])
-  prismaMock.payment.findMany.mockResolvedValue([{ id: 'pay-1', createdByDeviceUid: 'tablet-1', clientCreatedAt: null, createdAt: HORA }] as any)
+  ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValue([
+    { sessionId: 's-1', total: D('80'), ...tardio(), aparato: 'tablet-1', horaDelCobro: HORA },
+  ])
 }
 
 describe('las lecturas de la caja usan el lector del corte y enseñan «Llegó después»', () => {
@@ -322,12 +295,12 @@ describe('las lecturas de la caja usan el lector del corte y enseñan «Llegó d
     const cursor = Buffer.from(JSON.stringify([HORA.toISOString(), 'e-t0'])).toString('base64url')
     await getHistory('v-1', 1, 20, { sesionId: 's-1', llegoDespuesCursor: cursor })
     expect(prismaMock.cashDrawerSession.findMany.mock.calls[0][0].where).toMatchObject({ venueId: 'v-1', id: 's-1' })
-    expect((prismaMock.cashDrawerEvent.findMany as jest.Mock).mock.calls[0][0].where.OR).toBeDefined()
+    expect(valoresDe((prismaMock.$queryRaw as jest.Mock).mock.calls[0])).toContain('e-t0')
     jest.clearAllMocks()
     mundoDeLectura()
     await getDrawerSessions('v-1', { page: 1, pageSize: 20, sesionId: 's-1', llegoDespuesCursor: cursor }, true)
     expect(prismaMock.cashDrawerSession.findMany.mock.calls[0][0].where).toMatchObject({ venueId: 'v-1', id: 's-1' })
-    expect((prismaMock.cashDrawerEvent.findMany as jest.Mock).mock.calls[0][0].where.OR).toBeDefined()
+    expect(valoresDe((prismaMock.$queryRaw as jest.Mock).mock.calls[0])).toContain('e-t0')
   })
 
   it('regresión: una sesión ABIERTA del panel no trae los campos de «Llegó después»', async () => {
@@ -336,6 +309,6 @@ describe('las lecturas de la caja usan el lector del corte y enseñan «Llegó d
     ] as any)
     const r = await getDrawerSessions('v-1', { page: 1, pageSize: 20 }, true)
     expect(r.sessions[0]).not.toHaveProperty('llegoDespues')
-    expect(prismaMock.cashDrawerEvent.findMany).not.toHaveBeenCalled()
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
   })
 })

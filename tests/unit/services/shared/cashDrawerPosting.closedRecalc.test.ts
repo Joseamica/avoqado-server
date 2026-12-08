@@ -52,6 +52,7 @@ function world(options: { drawer?: ReturnType<typeof closedDrawer>; inserted?: n
   const drawerUpdateMany = jest.fn(async ({ where }: any) => ({ count: where.status && where.status !== estado ? 0 : 1 }))
   const eventCreateMany = jest.fn().mockResolvedValue({ count: options.inserted ?? 1 })
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     cashDrawerSession: { updateMany: drawerUpdateMany, findFirst: jest.fn().mockResolvedValue(options.drawer ?? closedDrawer()) },
     cashDrawerEvent: { createMany: eventCreateMany, findMany: jest.fn().mockResolvedValue([]) },
     shift: { findFirst: jest.fn(), updateMany: jest.fn() },

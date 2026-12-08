@@ -106,6 +106,7 @@ beforeEach(() => {
 /** hz:de3ca3e4:D1 (plan v11 C): el historial lee «Llegó después» de las cerradas; aquí no llegó nada después. */
 function nadaLlegoDespues() {
   ;(prismaMock as any).cashDrawerEvent = { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) }
+  ;(prismaMock as any).$queryRaw = jest.fn().mockResolvedValue([])
 }
 
 describe('D23 · la venta del servidor trae la llave del cobro', () => {

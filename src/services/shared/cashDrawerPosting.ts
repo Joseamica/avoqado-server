@@ -63,6 +63,7 @@ import { type Caja, cajaKey, sesionAbiertaWhere } from './cajaDelAparato'
 import { businessDayStart } from './cashDrawerAutoClose'
 import { DEFAULT_TIMEZONE, formatInVenueTimezone, isValidTimezone } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
+import { candadosDeLosPagos } from './eventosDelCorte'
 
 /**
  * Prefijo de la llave de idempotencia de los eventos que crea el SERVIDOR.
@@ -427,6 +428,8 @@ export interface CashRefundDrawerPosting extends TenderSemanticsPayment {
   ventaId?: string | null
   /** Devolución de un «Cambio»: la gaveta que eligió (null = sin gaveta: «sin corte»). */
   exchange?: { sesionId: string | null }
+  /** `Payment.shiftId` del reembolso: desempata entre gavetas encimadas, como en la venta (Codex v12 r1 #3). Sin él, se lee de la fila. */
+  shiftId?: string | null
 }
 
 export type CashRefundDrawerOutcome = CashSaleDrawerOutcome
@@ -476,7 +479,7 @@ export async function postCashRefundToDrawer(posting: CashRefundDrawerPosting): 
       ? null
       : await prisma.payment.findFirst({
           where: { id: posting.refundPaymentId, venueId: posting.venueId },
-          select: { createdAt: true, posRawData: true, processorData: true },
+          select: { createdAt: true, posRawData: true, processorData: true, shiftId: true },
         })
     const marcas = capturaDeLasMarcas(posting.posRawData ?? fila?.posRawData)
     const destino = await destinoDelEfectivo(prisma, {
@@ -484,6 +487,7 @@ export async function postCashRefundToDrawer(posting: CashRefundDrawerPosting): 
       caja: posting.caja,
       llegada: posting.llegada ?? fila?.createdAt ?? new Date(),
       horaDelCobro: null,
+      shiftId: posting.shiftId ?? fila?.shiftId ?? null,
       captura: { sesionId: posting.targetSessionId ?? marcas.sesionId },
       devolucion: { ventaId: posting.ventaId ?? textoDe(fila?.processorData, 'originalPaymentId') },
       ...(posting.exchange ? { exchange: posting.exchange } : {}),
@@ -628,6 +632,7 @@ export async function salidaDelReembolsoEnTx(
     reason?: string | null
   },
 ): Promise<void> {
+  await candadosDeLosPagos(tx, [cashRefundDrawerLocalId(i.refundPaymentId)])
   await tx.cashDrawerEvent.create({
     data: {
       sessionId: i.sessionId,
@@ -695,6 +700,10 @@ async function createEventUnderSessionLock(
     const filas = pedidas.filter(f => !f.localId || !yaEstan.has(f.localId)).map(f => (cerrada ? { ...f, posteriorAlCierre: true } : f))
     if (filas.length === 0) return { result: { count: 0 } }
     const data = filas[0]
+    await candadosDeLosPagos(
+      tx,
+      filas.map(f => f.localId),
+    )
     const result = await tx.cashDrawerEvent.createMany({ data: filas, skipDuplicates: true })
     // hz:de3ca3e4:D1 (plan v11 C, C1): el corte firmado no se mueve. Lo que entra a una caja ya cerrada nace marcado
     // `posteriorAlCierre` y NO toca `overShort` ni `Shift.cashDifference`: se enseña debajo del corte como «Llegó después».
@@ -824,6 +833,9 @@ function decidir(pago: PagoParaElCajon, sesiones: Sesion[], tz: string): { sesio
   const ligada = pago.shiftId ? cubren.find(s => s.shiftId === pago.shiftId) : undefined
   if (cubren.length > 1 && !ligada) return null
   const cubre = ligada ?? cubren[0]
+  // Codex v12 r1 #3 (como el conciliador de develop): la única que cubre, ligada a OTRO turno que el del cobro, es una contradicción,
+  // no «la única candidata»: no se adivina.
+  if (cubre && !ligada && pago.shiftId && cubre.shiftId && cubre.shiftId !== pago.shiftId) return null
   if (cubre && (hora == null || hora >= cubre.openedAt.getTime())) return { sesionId: cubre.id, antesDeAbrir: false }
 
   if (hora == null) return null
@@ -1218,7 +1230,13 @@ export async function adoptarLoDeAntesDeAbrir(
         localId: cashRefundDrawerLocalId(f.id),
       })
     }
-    if (filas.length > 0) escritos += (await tx.cashDrawerEvent.createMany({ data: filas, skipDuplicates: true })).count
+    if (filas.length > 0) {
+      await candadosDeLosPagos(
+        tx,
+        filas.map(f => f.localId),
+      )
+      escritos += (await tx.cashDrawerEvent.createMany({ data: filas, skipDuplicates: true })).count
+    }
     if (!lote.siguiente) break
     despuesDe = lote.siguiente
   }
@@ -1331,28 +1349,53 @@ async function adoptarLoGuardadoParaLaGaveta(
   sesion: { id: string; openedAt: Date; createdAt: Date; shiftId: string | null },
 ): Promise<number> {
   // Codex a-codigo-r1 #1: también el cobro con efectivo por cuenta de un tercero (Rappi 2b), con sus DOS filas, como las escribe el cobro.
-  const filas = await tx.$queryRaw<Array<FilaAntesDeAbrir & { thirdPartyCashAmount: Prisma.Decimal | null; orderNumber: string | null }>>`
+  // Codex v12 r1 #1: y las devoluciones guardadas con `cajaAlGuardar` = esta gaveta. #2: por componente: si sólo falta uno, se escribe ése
+  // (en esta gaveta, y sólo si el otro, si existe, también está aquí: nunca se parte un cobro entre dos cortes).
+  const filas = await tx.$queryRaw<
+    Array<
+      FilaAntesDeAbrir & {
+        type: string | null
+        thirdPartyCashAmount: Prisma.Decimal | null
+        orderNumber: string | null
+        tieneVenta: boolean
+        tieneTercero: boolean
+      }
+    >
+  >`
     SELECT p.id, p."orderId", p.amount, p."tipAmount", p."cashRoundingAmount", p."horaDelCobro", p."processedById",
-           p.method, p."fundsFlow", p."tenderTypeId", p."tenderCountsAsCash", p."thirdPartyCashAmount", o."orderNumber"
+           p.method, p."fundsFlow", p."tenderTypeId", p."tenderCountsAsCash", p."thirdPartyCashAmount", o."orderNumber",
+           p.type::text AS type, a."tieneVenta", a."tieneTercero"
     FROM "Payment" p
     LEFT JOIN "Order" o ON o.id = p."orderId" AND o."venueId" = p."venueId"
+    CROSS JOIN LATERAL (
+      SELECT bool_or(e."localId" IN (${SERVER_CASH_SALE_LOCAL_ID_PREFIX} || p.id, ${SERVER_REFUND_LOCAL_ID_PREFIX} || p.id)) IS TRUE AS "tieneVenta",
+             bool_or(e."localId" = ${SERVER_THIRD_PARTY_LOCAL_ID_PREFIX} || p.id) IS TRUE AS "tieneTercero",
+             bool_or(e."sessionId" <> ${sesion.id}) IS TRUE AS "enOtra"
+      -- ve-posteriores: anti-join por llave, por componente: qué movimientos del cobro ya existen y en qué gaveta
+      FROM "CashDrawerEvent" e
+      WHERE e."venueId" = p."venueId"
+        AND e."localId" IN (${SERVER_CASH_SALE_LOCAL_ID_PREFIX} || p.id, ${SERVER_THIRD_PARTY_LOCAL_ID_PREFIX} || p.id,
+                            ${SERVER_REFUND_LOCAL_ID_PREFIX} || p.id)
+    ) a
     WHERE p."venueId" = ${venueId}
       -- El cobro nace después de su gaveta: acota la lectura al índice (venueId, createdAt).
       AND p."createdAt" >= ${utcTs(sesion.createdAt)}
-      -- plan v12 §3: su captura es ESTA gaveta (la del POS, la cerrada que quedó aparte, o la ligada al turno de la TPV, B3).
-      AND (p."posRawData" ->> 'cajaDeLaVenta' = ${sesion.id} OR p."posRawData" ->> 'cajaDeLaVentaCerrada' = ${sesion.id}
-        ${sesion.shiftId ? Prisma.sql`OR p."posRawData" ->> 'ventaDeTurnoCerrado' = ${sesion.shiftId}` : Prisma.empty})
       AND p.status = 'COMPLETED'
-      AND p.type NOT IN ('REFUND', 'TEST')
       AND p."originSystem" = 'AVOQADO'
       AND ${SQL_ES_EFECTIVO('p')}
-      -- El cobro escribe sus dos filas en UNA transacción: con cualquiera de las dos, ya se anotó.
-      AND NOT EXISTS (
-        -- ve-posteriores: anti-join por llave: el cobro ya se anotó
-        SELECT 1 FROM "CashDrawerEvent" e
-        WHERE e."venueId" = p."venueId"
-          AND e."localId" IN (${SERVER_CASH_SALE_LOCAL_ID_PREFIX} || p.id, ${SERVER_THIRD_PARTY_LOCAL_ID_PREFIX} || p.id)
+      AND (
+        -- plan v12 §3: su captura es ESTA gaveta (la del POS o la del cobro en línea, la cerrada que quedó aparte, o la ligada al turno de la TPV, B3).
+        (p.type NOT IN ('REFUND', 'TEST')
+          AND (p."posRawData" ->> 'cajaDeLaVenta' = ${sesion.id} OR p."posRawData" ->> 'cajaDeLaVentaCerrada' = ${sesion.id}
+            ${sesion.shiftId ? Prisma.sql`OR p."posRawData" ->> 'ventaDeTurnoCerrado' = ${sesion.shiftId}` : Prisma.empty}))
+        OR (p.type = 'REFUND' AND p."posRawData" ->> 'cajaAlGuardar' = ${sesion.id})
+        -- Codex v12 r1 #1: el abono en efectivo de un Cambio, cuya gaveta guarda el propio Cambio (se anota después del commit).
+        OR (p.type NOT IN ('REFUND', 'TEST') AND EXISTS (
+          SELECT 1 FROM "Exchange" x
+          WHERE x."venueId" = p."venueId" AND x."newOrderId" = p."orderId" AND x."cashDrawerSessionId" = ${sesion.id}))
       )
+      AND NOT a."enOtra"
+      AND (NOT a."tieneVenta" OR (COALESCE(p."thirdPartyCashAmount", 0) > 0 AND NOT a."tieneTercero"))
     ORDER BY p."createdAt" ASC, p.id ASC
     LIMIT ${LOTE_ANTES_DE_ABRIR}
   `
@@ -1361,12 +1404,31 @@ async function adoptarLoGuardadoParaLaGaveta(
   const tz = await zonaDe(tx, venueId)
   const data: Prisma.CashDrawerEventCreateManyInput[] = []
   for (const f of efectivo) {
+    const staffId = f.processedById || 'SYSTEM'
+    if (f.type === 'REFUND') {
+      // Como `postCashRefundToDrawer`: el reembolso es negativo; sale del cajón con su propina.
+      const salida = new Decimal(String(f.amount ?? 0)).plus(new Decimal(String(f.tipAmount ?? 0))).abs()
+      if (f.tieneVenta || salida.lessThanOrEqualTo(0)) continue
+      data.push({
+        sessionId: sesion.id,
+        venueId,
+        type: 'PAY_OUT',
+        amount: salida,
+        staffId,
+        staffName: await resolveStaffName(f.processedById, tx),
+        orderId: f.orderId,
+        note: DRAWER_REFUND_NOTE_PREFIX,
+        localId: cashRefundDrawerLocalId(f.id),
+      })
+      continue
+    }
     const { total, ajuste } = totalDeLaVenta(f)
     const terceros = new Decimal(String(f.thirdPartyCashAmount ?? 0))
-    if (total.lessThanOrEqualTo(0) && !terceros.greaterThan(0)) continue
-    const staffId = f.processedById || 'SYSTEM'
+    const faltaTercero = terceros.greaterThan(0) && !f.tieneTercero
+    const faltaVenta = total.greaterThan(0) && !f.tieneVenta
+    if (!faltaTercero && !faltaVenta) continue
     const staffName = await resolveStaffName(f.processedById, tx)
-    if (terceros.greaterThan(0)) {
+    if (faltaTercero) {
       data.push({
         sessionId: sesion.id,
         venueId,
@@ -1379,7 +1441,7 @@ async function adoptarLoGuardadoParaLaGaveta(
         localId: cashThirdPartyDrawerLocalId(f.id),
       })
     }
-    if (total.greaterThan(0)) {
+    if (faltaVenta) {
       data.push({
         sessionId: sesion.id,
         venueId,
@@ -1396,6 +1458,10 @@ async function adoptarLoGuardadoParaLaGaveta(
     }
   }
   if (data.length === 0) return 0
+  await candadosDeLosPagos(
+    tx,
+    data.map(f => f.localId),
+  )
   const { count } = await tx.cashDrawerEvent.createMany({ data, skipDuplicates: true })
   if (count > 0)
     logger.info('💵 [CASH-DRAWER] Cobro ya guardado para la caja anotado antes de firmar', { venueId, sessionId: sesion.id, count })

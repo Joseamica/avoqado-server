@@ -2,8 +2,8 @@
  * hz:de3ca3e4:D1 (plan v12 §4 + v12.1 B6): «Efectivo sin corte».
  *
  * El efectivo cobrado (o devuelto) en un día que NO tiene su movimiento en ninguna caja: aparatos en «Ninguna», cobros sin caja
- * abierta, el turno de la TPV que no lleva a una gaveta (B3)… Se calcula con un anti-join sobre el `Payment` por la llave del
- * componente (`srv-cash-sale:<id>` / `srv-refund:<id>`), así que no depende de que el conciliador haya corrido. Sirve en cualquier
+ * abierta, el turno de la TPV que no lleva a una gaveta (B3)… Se calcula con un anti-join sobre el `Payment` por la llave de CADA
+ * componente (`srv-cash-sale:<id>` / `srv-refund:<id>` / `srv-third-party:<id>`), así que no depende de que el conciliador haya corrido. Sirve en cualquier
  * sucursal, haya tenido caja o no (B6); el AVISO es otra cosa (§8).
  *
  * Un solo filtro (`sqlSinCorte`) lo comparten la lista, su total y el «Sin caja» del Cierre del día: los tres dicen lo mismo.
@@ -22,13 +22,22 @@ export const SIN_CORTE_POR_PAGINA = 50
 export const SIN_CORTE_MAXIMO = 100
 
 const HORA = Prisma.raw(sqlHoraReal('p'))
-const LLAVE = Prisma.sql`(CASE WHEN p.type = 'REFUND' THEN 'srv-refund:' ELSE 'srv-cash-sale:' END || p.id)`
-const MONTO = Prisma.sql`(p.amount + COALESCE(p."tipAmount", 0) + COALESCE(p."cashRoundingAmount", 0))`
 
 /**
- * El filtro de «sin corte» para el alias `p` de `Payment`: efectivo COMPLETED de Avoqado, del negocio, en la ventana, sin su
- * movimiento en ninguna caja (lo que llegó después de un corte SÍ tiene movimiento: no es «sin corte»). Lo cobrado por cuenta de
- * Rappi no cuenta: no es venta del negocio. `venueId` null = todas las sucursales (el barrido de avisos, §8).
+ * Los componentes de efectivo de cada pago, por su llave (alias `c`): la venta (o la devolución, con signo) y, aparte, lo cobrado por
+ * cuenta de Rappi (`srv-third-party:`, su PAY_IN). Codex v12 r1 #2: cada componente es su propio renglón: si la venta quedó en un corte y
+ * la parte de Rappi no (o al revés), sólo el que falta es «sin corte». Se usa como `FROM ${DESDE_LOS_COMPONENTES}`.
+ */
+export const DESDE_LOS_COMPONENTES = Prisma.sql`"Payment" p CROSS JOIN LATERAL (VALUES
+    ((CASE WHEN p.type = 'REFUND' THEN 'srv-refund:' ELSE 'srv-cash-sale:' END) || p.id,
+     p.amount + COALESCE(p."tipAmount", 0) + COALESCE(p."cashRoundingAmount", 0), false),
+    ('srv-third-party:' || p.id, CASE WHEN p.type = 'REFUND' THEN 0 ELSE COALESCE(p."thirdPartyCashAmount", 0) END, true)
+  ) AS c(llave, monto, tercero)`
+
+/**
+ * El filtro de «sin corte» para `DESDE_LOS_COMPONENTES` (alias `p` y `c`): efectivo COMPLETED de Avoqado, del negocio, en la ventana, cuyo
+ * componente no tiene su movimiento en ninguna caja (lo que llegó después de un corte SÍ tiene movimiento: no es «sin corte»). Un
+ * componente en $0 no movió efectivo. `venueId` null = todas las sucursales (el barrido de avisos, §8).
  */
 export function sqlSinCorte(venueId: string | null, ventana: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`${venueId === null ? Prisma.sql`TRUE` : Prisma.sql`p."venueId" = ${venueId}`}
@@ -38,18 +47,20 @@ export function sqlSinCorte(venueId: string | null, ventana: Prisma.Sql): Prisma
       -- Sólo lo cobrado en Avoqado (SoftRestaurant lleva su propia caja), como el conciliador.
       AND p."originSystem" = 'AVOQADO'
       AND ${SQL_ES_EFECTIVO('p')}
+      AND c.monto <> 0
       AND NOT EXISTS (
-        -- ve-posteriores: «sin corte»: un cobro con su movimiento, aunque haya llegado después, no es «sin corte»
-        SELECT 1 FROM "CashDrawerEvent" e
-        WHERE e."venueId" = p."venueId" AND e."localId" IN ('srv-cash-sale:' || p.id, 'srv-refund:' || p.id)
+        -- ve-posteriores: «sin corte»: un componente con su movimiento, aunque haya llegado después, no es «sin corte»
+        SELECT 1 FROM "CashDrawerEvent" e WHERE e."venueId" = p."venueId" AND e."localId" = c.llave
       )`
 }
 
 export interface RenglonSinCorte {
   paymentId: string
-  /** La llave del componente que falta (`srv-cash-sale:<id>` o `srv-refund:<id>`). */
+  /** La llave del componente que falta (`srv-cash-sale:<id>`, `srv-refund:<id>` o `srv-third-party:<id>`). */
   llave: string
   tipo: 'VENTA' | 'DEVOLUCION'
+  /** Aditivo (Codex v12 r1 #2): `true` en el renglón de lo cobrado por cuenta de Rappi (llave `srv-third-party:`); ausente en los demás. */
+  porCuentaDeTercero?: true
   /** Con signo: la devolución resta. */
   montoCents: number
   /** La hora del cobro (la del aparato si la mandó; si no, la de llegada). */
@@ -57,7 +68,7 @@ export interface RenglonSinCorte {
   /** La hora en que llegó al servidor. */
   horaDeRegistro: string
   orderId: string | null
-  /** Nombre del aparato que cobró; `null` = «Aparato no disponible». */
+  /** Nombre del aparato que cobró (su terminal o el aparato del POS; sin nombre registrado, su identificador); `null` = «Aparato no disponible». */
   aparato: string | null
   cobradoPor: string | null
 }
@@ -116,37 +127,48 @@ export async function listarEfectivoSinCorte(
   }
   const donde = sqlSinCorte(venueId, sqlRangoHoraRealSql('p', desde, hasta))
   const despuesDelCursor = desdeCursor
-    ? Prisma.sql`AND (${HORA}, ${LLAVE}) < (${utcTs(desdeCursor.hora)}, ${desdeCursor.llave})`
+    ? Prisma.sql`AND (comp.hora, comp.llave) < (${utcTs(desdeCursor.hora)}, ${desdeCursor.llave})`
     : Prisma.empty
 
-  const [totales, filas] = await Promise.all([
-    prisma.$queryRaw<Array<{ total: Prisma.Decimal | null; cuenta: bigint | number }>>`
-      SELECT SUM(${MONTO}) AS total, COUNT(*) AS cuenta FROM "Payment" p WHERE ${donde}
-    `,
-    prisma.$queryRaw<
-      Array<{
-        id: string
-        llave: string
-        type: string | null
-        monto: Prisma.Decimal
-        hora: Date
-        createdAt: Date
-        orderId: string | null
-        aparato: string | null
-        nombre: string | null
-        apellido: string | null
-      }>
-    >`
-      SELECT p.id, ${LLAVE} AS llave, p.type::text AS type, ${MONTO} AS monto, ${HORA} AS hora, p."createdAt", p."orderId",
-             t.name AS aparato, s."firstName" AS nombre, s."lastName" AS apellido
-      FROM "Payment" p
-      LEFT JOIN "Terminal" t ON t.id = p."terminalId"
-      LEFT JOIN "Staff" s ON s.id = p."processedById"
-      WHERE ${donde} ${despuesDelCursor}
-      ORDER BY ${HORA} DESC, ${LLAVE} DESC
-      LIMIT ${limite + 1}
-    `,
-  ])
+  // Codex v12 r1 #11: UNA consulta (una sola foto de la base): el total del día y la página nunca cuentan cosas distintas.
+  const todas = await prisma.$queryRaw<
+    Array<{
+      total: Prisma.Decimal | null
+      cuenta: bigint | number
+      id: string | null
+      llave: string
+      tercero: boolean
+      type: string | null
+      monto: Prisma.Decimal
+      hora: Date
+      createdAt: Date
+      orderId: string | null
+      aparato: string | null
+      nombre: string | null
+      apellido: string | null
+    }>
+  >`
+    WITH comp AS (
+      SELECT p.id, p."venueId", c.llave, c.tercero, p.type::text AS type, c.monto, ${HORA} AS hora, p."createdAt", p."orderId",
+             p."terminalId", p."createdByDeviceUid", p."processedById"
+      FROM ${DESDE_LOS_COMPONENTES}
+      WHERE ${donde}
+    ),
+    t AS (SELECT SUM(monto) AS total, COUNT(*) AS cuenta FROM comp)
+    SELECT t.total, t.cuenta, f.id, f.llave, f.tercero, f.type, f.monto, f.hora, f."createdAt", f."orderId",
+           -- Codex v12 r1 #8: la terminal del cobro (TPV) o el aparato del POS que lo mandó; sin nombre registrado, su identificador.
+           COALESCE(tt.name, tu.name, f."createdByDeviceUid") AS aparato, s."firstName" AS nombre, s."lastName" AS apellido
+    FROM t
+    LEFT JOIN LATERAL (
+      SELECT * FROM comp WHERE TRUE ${despuesDelCursor} ORDER BY comp.hora DESC, comp.llave DESC LIMIT ${limite + 1}
+    ) f ON TRUE
+    LEFT JOIN "Terminal" tt ON tt.id = f."terminalId"
+    LEFT JOIN "Terminal" tu ON tu."venueId" = f."venueId" AND tu."deviceUid" = f."createdByDeviceUid"
+    LEFT JOIN "Staff" s ON s.id = f."processedById"
+    ORDER BY f.hora DESC, f.llave DESC
+  `
+  const totales = todas.slice(0, 1)
+  const filas = todas.filter(f => f.id !== null)
   const hayMas = filas.length > limite
   const pagina = filas.slice(0, limite)
   return {
@@ -159,6 +181,7 @@ export async function listarEfectivoSinCorte(
       paymentId: f.id,
       llave: f.llave,
       tipo: f.type === 'REFUND' ? 'DEVOLUCION' : 'VENTA',
+      ...(f.tercero ? { porCuentaDeTercero: true as const } : {}),
       montoCents: Math.round(Number(f.monto) * 100),
       hora: new Date(f.hora).toISOString(),
       horaDeRegistro: new Date(f.createdAt).toISOString(),

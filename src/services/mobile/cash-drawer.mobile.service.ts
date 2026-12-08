@@ -1314,10 +1314,11 @@ async function alcanceDelDesglose(
   })
   if (!sesion) throw new NotFoundError('Esa sesión de caja no existe en este negocio', 'SESION_NO_EXISTE')
   const prefijoReembolso = cashRefundDrawerLocalId('')
-  // ve-posteriores: pendiente: «Métodos de pago» queda fuera de C (plan v11.5); sólo lee llaves de cobros adoptados
+  // Codex v12 r1 #6: sólo los del corte; un reembolso que llegó después de firmar no entra a «Métodos de pago» de un corte sin foto.
   const movimientos = await prisma.cashDrawerEvent.findMany({
     where: {
       sessionId: sesion.id,
+      ...DEL_CORTE,
       OR: [{ note: { startsWith: NOTA_ANTES_DE_ABRIR } }, { localId: { startsWith: prefijoReembolso } }],
     },
     select: { localId: true },

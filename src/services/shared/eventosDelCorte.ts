@@ -12,6 +12,7 @@
 import { CashDrawerEventType, Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { BadRequestError } from '../../errors/AppError'
+import { utcTs } from '../../utils/sqlDates'
 
 /** El filtro del corte: sólo lo que entró antes de firmar. */
 export const DEL_CORTE = { posteriorAlCierre: false } as const
@@ -58,6 +59,22 @@ export function paymentIdDeLaLlave(llave: string | null | undefined): string | n
   if (!llave) return null
   const prefijo = PREFIJOS_DEL_COBRO.find(p => llave.startsWith(p))
   return prefijo ? llave.slice(prefijo.length) || null : null
+}
+
+/**
+ * Codex v12 r1 #9: el candado por pago que comparten TODOS los que anotan un movimiento de un cobro (`srv-…`) y el barrido de avisos de
+ * caja (`avisosDeCaja.ts`). Así el aviso «no entró a ninguna caja» nunca se guarda en medio de que su movimiento se escribe.
+ * Varios pagos: en orden, para que dos escritores con pagos en común no se esperen en cruz. Orden de candados de quien anota: primero
+ * la sesión (fila o `FOR UPDATE`), luego éstos; el barrido sólo toma éste y no espera a ninguna sesión: sin ciclo.
+ */
+export const llaveDelCandadoDelPago = (paymentId: string) => `aviso-caja:pago:${paymentId}`
+
+export async function candadosDeLosPagos(
+  tx: Pick<Prisma.TransactionClient, '$executeRaw'>,
+  localIds: Array<string | null | undefined>,
+): Promise<void> {
+  const pagos = [...new Set(localIds.map(paymentIdDeLaLlave).filter((id): id is string => !!id))].sort()
+  for (const id of pagos) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${llaveDelCandadoDelPago(id)}))`
 }
 
 interface EventoTardio {
@@ -128,7 +145,7 @@ function leerCursor(cursor: string): { createdAt: Date; id: string } {
   throw new BadRequestError('llegoDespuesCursor no es válido', 'LLEGO_DESPUES_CURSOR_INVALIDO')
 }
 
-type Lector = Pick<Prisma.TransactionClient, 'cashDrawerEvent' | 'payment'>
+type Lector = Pick<Prisma.TransactionClient, '$queryRaw'>
 
 /** Qué página pedir: la siguiente de UNA sesión (`cursor` de su `llegoDespuesSiguiente`). Sin cursor, la primera de cada sesión. */
 export interface PaginaDeLlegoDespues {
@@ -136,11 +153,25 @@ export interface PaginaDeLlegoDespues {
   cursor?: string
 }
 
+/** Un renglón de la lectura única: el total de su sesión y, si hay, un movimiento de su página (con su cobro y su aparato ya resueltos). */
+interface FilaTardia {
+  sessionId: string
+  total: Prisma.Decimal | number | string | null
+  id: string | null
+  type: CashDrawerEventType | null
+  amount: Prisma.Decimal | number | string | null
+  createdAt: Date | null
+  localId: string | null
+  aparato: string | null
+  horaDelCobro: Date | null
+}
+
 /**
  * «Llegó después» de varias sesiones CERRADAS. Las sesiones abiertas no tienen movimientos posteriores: se les contesta vacío sin leer.
  *
- * Lecturas: una suma por sesión y tipo (el total exacto y quién tiene algo), una página por cada sesión que SÍ tiene algo posterior
- * (cada una con su propio tope: nunca se comparten entre cortes) y una de los cobros (aparato y hora).
+ * Codex v12 r1 #11 y #13a: UNA sola consulta (una sola foto de la base): el total exacto de cada sesión y su página (`row_number` por
+ * sesión, `LISTA_POR_SESION` + 1 para saber si hay más), con la hora del cobro y el nombre del aparato (#8: el que lo subió o el del
+ * cobro, por `createdByDeviceUid` o por la terminal del pago; sin nombre registrado, su identificador). Nunca una consulta por sesión.
  */
 export async function llegoDespuesDe(
   db: Lector,
@@ -154,57 +185,65 @@ export async function llegoDespuesDe(
   const resultado = new Map<string, LoQueLlegoDespues>()
   if (cerradas.length === 0) return resultado
   const ids = cerradas.map(s => s.id)
-  const sumas = await db.cashDrawerEvent.groupBy({
-    by: ['sessionId', 'type'],
-    where: { venueId, sessionId: { in: ids }, posteriorAlCierre: true },
-    _sum: { amount: true },
-    orderBy: [{ sessionId: 'asc' }, { type: 'asc' }],
-    take: ids.length * Object.keys(CashDrawerEventType).length,
-  })
-  const conAlgo = [...new Set(sumas.map(g => g.sessionId))]
-  // ponytail: una consulta por sesión CON algo posterior (casi siempre 0 o 1 por página; a lo más el tamaño de la página, ≤ 100).
-  // Si un historial llegara a traer muchas, un `ROW_NUMBER() OVER (PARTITION BY "sessionId")` las junta en una.
-  const paginas = await Promise.all(
-    conAlgo.map(sessionId =>
-      db.cashDrawerEvent.findMany({
-        where: {
-          venueId,
-          sessionId,
-          posteriorAlCierre: true,
-          type: { in: TIPOS_CON_SIGNO },
-          ...(desde && sessionId === pagina.sesionId
-            ? { OR: [{ createdAt: { gt: desde.createdAt } }, { createdAt: desde.createdAt, id: { gt: desde.id } }] }
-            : {}),
-        },
-        select: { id: true, sessionId: true, type: true, amount: true, createdAt: true, localId: true, createdByDeviceUid: true },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        take: LISTA_POR_SESION + 1,
-      }),
+  const despuesDelCursor =
+    desde && pagina.sesionId
+      ? Prisma.sql`AND (ev."sessionId" <> ${pagina.sesionId} OR (ev."createdAt", ev.id) > (${utcTs(desde.createdAt)}, ${desde.id}))`
+      : Prisma.empty
+  const filas = await db.$queryRaw<FilaTardia[]>`
+    WITH ev AS (
+      SELECT e.id, e."sessionId", e.type, e.amount, e."createdAt", e."localId", e."createdByDeviceUid"
+      -- ve-posteriores: «Llegó después»: SÓLO lo posterior, aparte y debajo del corte
+      FROM "CashDrawerEvent" e
+      WHERE e."venueId" = ${venueId} AND e."sessionId" IN (${Prisma.join(ids)}) AND e."posteriorAlCierre" = true
+        AND e.type::text IN (${Prisma.join(TIPOS_CON_SIGNO)})
     ),
-  )
-  const porSesion = new Map(conAlgo.map((id, i) => [id, paginas[i]]))
-  const paymentIds = [...new Set(paginas.flat().map(e => paymentIdDeLaLlave(e.localId)))].filter((id): id is string => !!id)
-  const pagos =
-    paymentIds.length > 0
-      ? await db.payment.findMany({
-          where: { venueId, id: { in: paymentIds } },
-          select: { id: true, createdByDeviceUid: true, clientCreatedAt: true, createdAt: true },
-          take: paymentIds.length,
-        })
-      : []
-  const cobros = new Map<string, DatosDelCobro>(
-    pagos.map(p => [p.id, { aparato: p.createdByDeviceUid, hora: p.clientCreatedAt ?? p.createdAt }]),
-  )
+    tot AS (
+      SELECT "sessionId", SUM(CASE WHEN type::text = 'PAY_OUT' THEN -amount ELSE amount END) AS total FROM ev GROUP BY "sessionId"
+    ),
+    pag AS (
+      SELECT ev.*, row_number() OVER (PARTITION BY ev."sessionId" ORDER BY ev."createdAt", ev.id) AS rn
+      FROM ev WHERE TRUE ${despuesDelCursor}
+    )
+    SELECT t."sessionId", t.total, f.id, f.type, f.amount, f."createdAt", f."localId",
+           COALESCE(tu.name, tt.name, f."createdByDeviceUid", pay."createdByDeviceUid") AS aparato,
+           COALESCE(pay."clientCreatedAt", pay."createdAt") AS "horaDelCobro"
+    FROM tot t
+    LEFT JOIN pag f ON f."sessionId" = t."sessionId" AND f.rn <= ${LISTA_POR_SESION + 1}
+    LEFT JOIN "Payment" pay ON pay."venueId" = ${venueId}
+      AND pay.id = substring(f."localId" from '^srv-(?:cash-sale|refund|third-party):(.+)$')
+    LEFT JOIN "Terminal" tu ON tu."venueId" = ${venueId} AND tu."deviceUid" = COALESCE(f."createdByDeviceUid", pay."createdByDeviceUid")
+    LEFT JOIN "Terminal" tt ON tt.id = pay."terminalId"
+    ORDER BY t."sessionId", f."createdAt", f.id
+  `
+  const porSesion = new Map<string, { total: Decimal; lista: FilaTardia[] }>()
+  for (const f of filas) {
+    const s = porSesion.get(f.sessionId) ?? { total: new Decimal((f.total ?? 0).toString()), lista: [] }
+    if (f.id) s.lista.push(f)
+    porSesion.set(f.sessionId, s)
+  }
   for (const s of cerradas) {
-    const filas = porSesion.get(s.id) ?? []
-    const hayMas = filas.length > LISTA_POR_SESION
-    const lista = hayMas ? filas.slice(0, LISTA_POR_SESION) : filas
-    const bloque = armarLlegoDespues(s.overShort, lista, cobros)
-    bloque.llegoDespuesSiguiente = hayMas ? cursorDe(lista[lista.length - 1]) : null
+    const datos = porSesion.get(s.id)
+    const filasDeLaSesion = datos?.lista ?? []
+    const hayMas = filasDeLaSesion.length > LISTA_POR_SESION
+    const lista = hayMas ? filasDeLaSesion.slice(0, LISTA_POR_SESION) : filasDeLaSesion
+    const cobros = new Map<string, DatosDelCobro>()
+    const eventos = lista.map(f => {
+      const paymentId = paymentIdDeLaLlave(f.localId)
+      if (paymentId && f.horaDelCobro) cobros.set(paymentId, { aparato: null, hora: new Date(f.horaDelCobro) })
+      // El aparato ya viene resuelto (nombre, o su identificador): va como el del movimiento.
+      return {
+        id: f.id!,
+        type: f.type!,
+        amount: f.amount ?? 0,
+        createdAt: new Date(f.createdAt!),
+        localId: f.localId,
+        createdByDeviceUid: f.aparato,
+      }
+    })
+    const bloque = armarLlegoDespues(s.overShort, eventos, cobros)
+    bloque.llegoDespuesSiguiente = hayMas ? cursorDe(eventos[eventos.length - 1]) : null
     // El total exacto, aunque la lista venga en páginas.
-    const total = sumas
-      .filter(g => g.sessionId === s.id)
-      .reduce((t, g) => t.plus(new Decimal((g._sum?.amount ?? 0).toString()).times(CON_SIGNO[g.type] ?? 0)), new Decimal(0))
+    const total = datos?.total ?? new Decimal(0)
     bloque.totalLlegoDespues = total.toDecimalPlaces(2).toNumber()
     bloque.diferenciaConLoQueLlego =
       s.overShort == null ? null : new Decimal(s.overShort.toString()).minus(total).toDecimalPlaces(2).toNumber()

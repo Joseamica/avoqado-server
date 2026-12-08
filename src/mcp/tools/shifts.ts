@@ -113,20 +113,29 @@ export function registerShiftTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'list_cash_drawer_sessions',
-    'History of PHYSICAL cash drawer sessions (arqueos de caja) for a venue you can access, newest first, open and closed alike. Each session: who opened/closed it and when, device, starting cash, cash sales, pay-ins, pay-outs, the expected cash (open drawers: only with `cash-drawer:view-expected`), whether the cashier actually COUNTED at close (`counted`), the counted amount and the over/short (positive = sobrante, negative = faltante). A session with counted=false was closed WITHOUT counting — never treat it as reconciled. `shiftId` links the drawer to its shift (turno de caja) when both were opened by the same gesture; null for older sessions. Answers "¿hubo faltante ayer? ¿quién cerró la caja el martes? ¿cuántas veces cerraron sin contar?". Pass venueId. Read-only.',
+    'History of PHYSICAL cash drawer sessions (arqueos de caja) for a venue you can access, newest first, open and closed alike. Each session: who opened/closed it and when, device, starting cash, cash sales, pay-ins, pay-outs, the expected cash (open drawers: only with `cash-drawer:view-expected`), whether the cashier actually COUNTED at close (`counted`), the counted amount and the over/short (positive = sobrante, negative = faltante). Cash that arrived AFTER a session was signed is listed apart in `llegoDespues` (never inside the signed figures), with its exact total `totalLlegoDespues`; when `llegoDespuesSiguiente` is not null, call again with sessionId and llegoDespuesCursor for the next page. A session with counted=false was closed WITHOUT counting — never treat it as reconciled. `shiftId` links the drawer to its shift (turno de caja) when both were opened by the same gesture; null for older sessions. Answers "¿hubo faltante ayer? ¿quién cerró la caja el martes? ¿cuántas veces cerraron sin contar?". Pass venueId. Read-only.',
     {
       venueId: z.string().describe('Venue whose drawer sessions to read (must be in your scope)'),
       page: z.number().int().positive().optional().describe('Page (default 1)'),
       pageSize: z.number().int().positive().max(50).optional().describe('Sessions per page (default 20, max 50)'),
+      sessionId: z.string().optional().describe('Only this session (required with llegoDespuesCursor)'),
+      llegoDespuesCursor: z
+        .string()
+        .optional()
+        .describe("Next page of that session's «llegó después» list: pass its `llegoDespuesSiguiente` value, with sessionId"),
     },
-    async ({ venueId, page, pageSize }) => {
+    async ({ venueId, page, pageSize, sessionId, llegoDespuesCursor }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('shifts:read', venueId)
       const puedeVerEsperado = guard.tienePermiso('cash-drawer:view-expected', venueId)
-      return text({
-        venueId,
-        ...(await getDrawerSessions(venueId, { page: page ?? 1, pageSize: pageSize ?? 20 }, puedeVerEsperado)),
-      })
+      // Codex v12 r1 #7: la página siguiente de «Llegó después» de UNA sesión, con el mismo cursor que el DASHBOARD.
+      const pagina = {
+        page: page ?? 1,
+        pageSize: pageSize ?? 20,
+        ...(sessionId ? { sesionId: sessionId } : {}),
+        ...(llegoDespuesCursor ? { llegoDespuesCursor } : {}),
+      }
+      return text({ venueId, ...(await getDrawerSessions(venueId, pagina, puedeVerEsperado)) })
     },
   )
 

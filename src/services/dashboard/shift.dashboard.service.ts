@@ -1501,6 +1501,15 @@ export async function updateShift(
     const cajaLigada = await prisma.cashDrawerSession.findFirst({ where: { venueId, shiftId }, select: { id: true } })
     if (cajaLigada) throw new ConflictError('Para corregir el conteo usa «Corregir conteo»', 'CASH_COUNT_USE_CORRECTION')
   }
+  // hz:de3ca3e4:D1 (Codex v12 r1, ajeno): el fondo de un corte FIRMADO (caja ligada, cerrada con conteo) tampoco se reescribe aquí;
+  // igual que `cashDifference`. Mandar el mismo valor (la pantalla manda el turno entero) sigue pasando.
+  if (data.startingCash !== undefined && Number(data.startingCash) !== Number(existingShift.startingCash)) {
+    const firmada = await prisma.cashDrawerSession.findFirst({
+      where: { venueId, shiftId, status: 'CLOSED', actualAmount: { not: null } },
+      select: { id: true },
+    })
+    if (firmada) throw new ConflictError('El fondo de un corte firmado ya no se cambia', 'CORTE_FIRMADO')
+  }
 
   // Build update data object, only including provided fields
   const updateData: any = {}

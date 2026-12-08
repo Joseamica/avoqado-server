@@ -94,6 +94,7 @@ function mundo(sesiones: S[], pagos: Array<Record<string, unknown>> = [], evento
     }),
   }
   const db = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     venue: { findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }) },
     cashRegister: { findFirst: jest.fn().mockResolvedValue({ archivedAt: null }) },
     cashDrawerSession,
@@ -320,5 +321,23 @@ describe('🔴 invariante: cada componente queda en UNO de normal · posterior �
     const w2 = mundo([A_CERRADA], [{ id: 'r2', createdAt: mx('15:00'), posRawData: { cajaAlGuardar: 'NINGUNA' }, processorData: {} }])
     await postCashRefundToDrawer({ venueId: V, refundPaymentId: 'r2', caja: PRINCIPAL, method: 'CASH', amount: 50 } as any)
     expect(lugar(w2.eventos, 'srv-refund:r2')).toBe('SIN_CORTE')
+  })
+})
+
+describe('Codex v12 r1 #3: la devolución sin captura desempata por su turno (como el conciliador de develop)', () => {
+  const C: S = { id: 'C', venueId: V, cashRegisterId: null, status: 'CLOSED', openedAt: mx('12:00'), closedAt: mx('16:00'), shiftId: 'tC' }
+  const devolucion = (id: string, shiftId: string) =>
+    postCashRefundToDrawer({ venueId: V, refundPaymentId: id, caja: PRINCIPAL, method: 'CASH', amount: 50, shiftId } as any)
+
+  it('dos gavetas cerradas cubren su llegada: con su turno va a la ligada (llegó después)', async () => {
+    const w = mundo([A_CERRADA, C], [{ id: 'r1', createdAt: mx('13:00'), posRawData: { cajaAlGuardar: 'NINGUNA' }, processorData: {} }])
+    await devolucion('r1', 'tC')
+    expect(w.eventos.find(e => e.localId === 'srv-refund:r1')).toMatchObject({ sessionId: 'C', posteriorAlCierre: true })
+  })
+
+  it('una sola gaveta la cubre, pero ligada a OTRO turno → no se acepta («sin corte»)', async () => {
+    const w = mundo([C], [{ id: 'r2', createdAt: mx('13:00'), posRawData: { cajaAlGuardar: 'NINGUNA' }, processorData: {} }])
+    await devolucion('r2', 'tOtro')
+    expect(lugar(w.eventos, 'srv-refund:r2')).toBe('SIN_CORTE')
   })
 })

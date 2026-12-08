@@ -75,8 +75,8 @@ const LISTA_BLANCA: Record<string, number> = {
   'src/services/shared/desgloseAlFirmar.ts': 1,
   // Cierre del día (v12 §7): el corte y, aparte, lo que llegó después de cada sesión; y lo de hoy en cortes de otro día
   'src/services/mobile/end-of-day.mobile.service.ts': 2,
-  // ecos por llave, duplicados y acuse de /sync; «Métodos de pago» (fuera de C, pendiente)
-  'src/services/mobile/cash-drawer.mobile.service.ts': 9,
+  // ecos por llave, duplicados y acuse de /sync («Métodos de pago» sin foto ya usa el filtro del corte: Codex v12 r1 #6)
+  'src/services/mobile/cash-drawer.mobile.service.ts': 8,
 }
 
 const FUENTES = archivos('src')

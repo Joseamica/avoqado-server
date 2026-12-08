@@ -698,6 +698,27 @@ describe('🔴 la puerta vieja: un corte con caja ligada ya no cambia su conteo 
     await updateShift(VENUE, TURNO, { totalSales: 1900 }, DUENO)
     expect(escrito).toMatchObject({ totalSales: 1900 })
   })
+
+  // hz:de3ca3e4:D1 (Codex v12 r1, ajeno → plan v12 §1): el fondo de un corte firmado tampoco se cambia por el editor general.
+  it('🔴 startingCash distinto con la caja ligada FIRMADA ⇒ 409 CORTE_FIRMADO y no escribe; el mismo valor pasa', async () => {
+    const turno = mundo({ cajaLigadaParaGuarda: true })
+    await expect(updateShift(VENUE, TURNO, { startingCash: Number(turno.startingCash) + 100 }, DUENO)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CORTE_FIRMADO',
+    })
+    expect(escrito).toBeUndefined()
+    const guarda = prismaMock.cashDrawerSession.findFirst.mock.calls.find((c: any[]) => c[0]?.where?.actualAmount)![0] as any
+    expect(guarda.where).toMatchObject({ venueId: VENUE, shiftId: TURNO, status: 'CLOSED', actualAmount: { not: null } })
+    mundo({ cajaLigadaParaGuarda: true })
+    await updateShift(VENUE, TURNO, { startingCash: Number(turno.startingCash), totalSales: 1900 }, DUENO)
+    expect(escrito).toMatchObject({ totalSales: 1900 })
+  })
+
+  it('startingCash sin caja firmada se sigue corrigiendo', async () => {
+    const turno = mundo()
+    await updateShift(VENUE, TURNO, { startingCash: Number(turno.startingCash) + 100 }, DUENO)
+    expect(escrito).toMatchObject({ startingCash: Number(turno.startingCash) })
+  })
 })
 
 /**

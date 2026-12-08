@@ -30,6 +30,8 @@ import { closeSession, getCajaActual, getTenderBreakdown } from '@/services/mobi
 import { cajasDelDia, getEndOfDaySummary } from '@/services/mobile/end-of-day.mobile.service'
 import { listarEfectivoSinCorte } from '@/services/shared/efectivoSinCorte'
 import { avisarEfectivoSinCorte, avisarLoQueLlegoDespues } from '@/services/shared/avisosDeCaja'
+import { candadosDeLosPagos, llegoDespuesDe } from '@/services/shared/eventosDelCorte'
+import { calcularFotoDelDesglose } from '@/services/shared/desgloseAlFirmar'
 
 jest.setTimeout(120_000)
 
@@ -582,6 +584,187 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
     ])
   })
 
+  // Codex v12 r1 #6: un corte viejo SIN foto arma «Métodos de pago» en vivo; un reembolso que llegó después (posterior) no entra.
+  it('🔴 corte sin foto: el reembolso que llegó después de firmar no entra a «Métodos de pago»', async () => {
+    const n = await negocio()
+    const s = await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 150, diferencia: 0 })
+    const venta = await n.cobro(50, hace(250), null)
+    await n.anotar(s.id, venta)
+    const devuelto = await n.cobro(30, hace(10), null)
+    await prisma.payment.update({ where: { id: devuelto.id }, data: { type: 'REFUND', amount: d(-30) } })
+    await prisma.cashDrawerEvent.create({
+      data: {
+        sessionId: s.id,
+        venueId: n.venueId,
+        type: 'PAY_OUT',
+        amount: d(30),
+        staffId: n.staffId,
+        staffName: 'Caja',
+        localId: `srv-refund:${devuelto.id}`,
+        posteriorAlCierre: true,
+      },
+    })
+    const r: any = await getTenderBreakdown(n.venueId, hace(400), new Date(), s.id)
+    expect(r.tenderBreakdown).toEqual([{ method: 'CASH', total: 50, tips: 0 }])
+  })
+
+  // Codex v12 r1 #1 y #2: lo que ya se guardó PARA esta gaveta entra NORMAL al firmar: la devolución con `cajaAlGuardar`, el abono del
+  // Cambio (su gaveta la guarda el Cambio) y la parte de Rappi que falta aunque la venta ya esté anotada.
+  it('🔴 al firmar entran normales: devolución con cajaAlGuardar, abono del Cambio y la parte de Rappi que faltaba', async () => {
+    const n = await negocio()
+    const s = await n.sesion(null, hace(300), 100)
+    // El barrido de la firma lee desde que nació la fila de la gaveta: que sea de antes de los cobros.
+    await prisma.cashDrawerSession.update({ where: { id: s.id }, data: { createdAt: hace(300) } })
+    const devolucion = await n.cobro(30, hace(20), null)
+    await prisma.payment.update({
+      where: { id: devolucion.id },
+      data: { type: 'REFUND', amount: d(-30), posRawData: { cajaAlGuardar: s.id } },
+    })
+    const rappi = await n.cobro(100, hace(19), null)
+    await prisma.payment.update({ where: { id: rappi.id }, data: { thirdPartyCashAmount: d(20), posRawData: { cajaDeLaVenta: s.id } } })
+    await n.anotar(s.id, rappi)
+    const abono = await n.cobro(40, hace(18), null)
+    await prisma.exchange.create({
+      data: {
+        venueId: n.venueId,
+        idempotencyKey: randomUUID().slice(0, 32),
+        requestHash: 'prueba',
+        status: 'COMPLETED',
+        originalOrderId: randomUUID(),
+        originalPaymentId: randomUUID(),
+        newOrderId: abono.orderId!,
+        returnedAmount: d(60),
+        takenAmount: d(100),
+        differenceAmount: d(40),
+        settlementKind: 'COLLECT',
+        lines: [],
+        staffId: n.staffId,
+        cashDrawerSessionId: s.id,
+      },
+    })
+
+    // Debe haber: 100 de fondo − 30 + 100 + 20 + 40 = 230.
+    await closeSession({ venueId: n.venueId, staffId: n.staffId, staffName: 'Caja', actualAmount: 230, sessionId: s.id })
+
+    const eventos = await prisma.cashDrawerEvent.findMany({
+      where: { venueId: n.venueId },
+      select: { sessionId: true, type: true, amount: true, posteriorAlCierre: true, localId: true },
+    })
+    const de = (llave: string) => eventos.filter(e => e.localId === llave).map(e => ({ ...e, amount: Number(e.amount) }))
+    expect(de(`srv-refund:${devolucion.id}`)).toEqual([
+      expect.objectContaining({ sessionId: s.id, type: 'PAY_OUT', amount: 30, posteriorAlCierre: false }),
+    ])
+    expect(de(`srv-third-party:${rappi.id}`)).toEqual([
+      expect.objectContaining({ sessionId: s.id, type: 'PAY_IN', amount: 20, posteriorAlCierre: false }),
+    ])
+    expect(de(`srv-cash-sale:${rappi.id}`)).toHaveLength(1)
+    expect(de(`srv-cash-sale:${abono.id}`)).toEqual([
+      expect.objectContaining({ sessionId: s.id, type: 'CASH_SALE', amount: 40, posteriorAlCierre: false }),
+    ])
+    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).overShort)).toBe(0)
+  })
+
+  // Codex v12 r1 #2: «Efectivo sin corte» por componente: la parte de Rappi es su propio renglón, con su llave.
+  it('🔴 «Efectivo sin corte» con Rappi: venta y parte de Rappi aparte; si sólo falta la de Rappi, sólo ésa', async () => {
+    const n = await negocio()
+    const s = await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
+    const p = await n.cobro(100, hace(30), null)
+    await prisma.payment.update({ where: { id: p.id }, data: { thirdPartyCashAmount: d(20) } })
+
+    const antes = await listarEfectivoSinCorte(n.venueId)
+    expect(antes).toMatchObject({ totalCents: 12000, cuenta: 2 })
+    expect(antes.renglones.map(r => [r.llave, r.montoCents, r.porCuentaDeTercero ?? false]).sort()).toEqual(
+      [
+        [`srv-cash-sale:${p.id}`, 10000, false],
+        [`srv-third-party:${p.id}`, 2000, true],
+      ].sort(),
+    )
+
+    await n.anotar(s.id, p)
+    const despues = await listarEfectivoSinCorte(n.venueId)
+    expect(despues).toMatchObject({ totalCents: 2000, cuenta: 1 })
+    expect(despues.renglones).toEqual([expect.objectContaining({ llave: `srv-third-party:${p.id}`, porCuentaDeTercero: true })])
+    // El aviso dice lo que falta: los $20.
+    await avisarEfectivoSinCorte(p.createdAt, p.createdAt)
+    const [aviso] = await prisma.notification.findMany({ where: { venueId: n.venueId, entityId: p.id }, select: { message: true } })
+    expect(aviso.message).toContain('$20.00')
+  })
+
+  // Codex v12 r1 #8: el aparato sale con su nombre, sea la terminal del cobro (TPV) o el aparato del POS que lo mandó.
+  it('🔴 aparato: la terminal del cobro (TPV) o el aparato del POS, con su nombre, en «Sin corte» y en «Llegó después»', async () => {
+    const n = await negocio()
+    const s = await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
+    const tpv = await n.aparato('TPV_ANDROID', 'PRINCIPAL')
+    const pos = await n.aparato('POS_ANDROID', 'PRINCIPAL')
+    const terminal = await prisma.terminal.findFirstOrThrow({ where: { serialNumber: tpv.serialNumber } })
+    const deTpv = await n.cobro(10, hace(30), null)
+    await prisma.payment.update({ where: { id: deTpv.id }, data: { terminalId: terminal.id } })
+    const dePos = await n.cobro(20, hace(29), null)
+    await prisma.payment.update({ where: { id: dePos.id }, data: { createdByDeviceUid: pos.deviceUid } })
+
+    const sinCorte = await listarEfectivoSinCorte(n.venueId)
+    const nombre = (id: string) => sinCorte.renglones.find(r => r.paymentId === id)?.aparato
+    expect(nombre(deTpv.id)).toBe('TPV_ANDROID PRINCIPAL')
+    expect(nombre(dePos.id)).toBe('POS_ANDROID PRINCIPAL')
+
+    for (const pago of [deTpv, dePos])
+      await prisma.cashDrawerEvent.create({
+        data: {
+          sessionId: s.id,
+          venueId: n.venueId,
+          type: 'CASH_SALE',
+          amount: pago.amount,
+          staffId: n.staffId,
+          staffName: 'Caja',
+          localId: cashSaleDrawerLocalId(pago.id),
+          posteriorAlCierre: true,
+        },
+      })
+    const tardio = (await llegoDespuesDe(prisma, n.venueId, [{ id: s.id, status: 'CLOSED', overShort: 0 }])).get(s.id)!
+    expect(tardio.llegoDespues.map(m => m.aparato)).toEqual(['TPV_ANDROID PRINCIPAL', 'POS_ANDROID PRINCIPAL'])
+  })
+
+  // Codex v12 r1 #13a y #11: «Llegó después» de varias sesiones en UNA lectura: total exacto y páginas de 200 con cursor.
+  it('🔴 «Llegó después» con 201 movimientos: 200 + cursor, la página 2 trae el último, el total es de los 201', async () => {
+    const n = await negocio()
+    const s = await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
+    const otra = await n.sesion(n.barraId, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
+    await prisma.cashDrawerEvent.createMany({
+      data: Array.from({ length: 201 }, (_, i) => ({
+        sessionId: s.id,
+        venueId: n.venueId,
+        type: 'PAY_IN' as const,
+        amount: d(1),
+        staffId: n.staffId,
+        staffName: 'Caja',
+        posteriorAlCierre: true,
+        createdAt: new Date(Date.now() - 100_000 + i * 10),
+      })),
+    })
+    const sesiones = [
+      { id: s.id, status: 'CLOSED', overShort: 0 },
+      { id: otra.id, status: 'CLOSED', overShort: 0 },
+    ]
+    const p1 = await llegoDespuesDe(prisma, n.venueId, sesiones)
+    expect(p1.get(s.id)).toMatchObject({ totalLlegoDespues: 201, diferenciaConLoQueLlego: -201 })
+    expect(p1.get(s.id)!.llegoDespues).toHaveLength(200)
+    expect(p1.get(s.id)!.llegoDespuesSiguiente).toEqual(expect.any(String))
+    expect(p1.get(otra.id)).toBeUndefined()
+    const p2 = await llegoDespuesDe(prisma, n.venueId, sesiones, { sesionId: s.id, cursor: p1.get(s.id)!.llegoDespuesSiguiente! })
+    expect(p2.get(s.id)).toMatchObject({ totalLlegoDespues: 201, llegoDespuesSiguiente: null })
+    expect(p2.get(s.id)!.llegoDespues).toHaveLength(1)
+  })
+
+  // Codex v12 r1 #5 (no se arregla: muy raro): un QR que se confirma después de la firma no entra a la foto de la SIGUIENTE gaveta.
+  it('#5: un QR de la ventana de la gaveta anterior, confirmado tarde, no entra al corte siguiente', async () => {
+    const n = await negocio()
+    await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
+    await n.cobro(70, hace(250), null, { method: 'CRYPTOCURRENCY' })
+    const siguiente = await n.sesion(null, hace(100), 100)
+    const foto = await calcularFotoDelDesglose(prisma, n.venueId, siguiente.id, new Date())
+    expect(foto!.metodos.filter(m => m.method === 'CRYPTOCURRENCY')).toEqual([])
+  })
+
   // hz:de3ca3e4:D1 (plan v12 §8, B4): avisos con constancia por persona, con la base real (transacción + candado).
   describe('avisos de caja', () => {
     const drenar = async () => {
@@ -679,6 +862,89 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
       await drenar()
       const [b] = await prisma.notification.findMany({ where: { venueId: n.venueId, entityId: e.id }, select: { message: true } })
       expect(b.message).toContain(frase)
+    })
+
+    // Codex v12 r1 #9: quien anota el movimiento de un pago toma el MISMO candado que el aviso. Si el movimiento entra mientras el barrido
+    // espera, el barrido relee bajo el candado y ya no avisa «no entró a ninguna caja».
+    it('🔴 #9: el barrido espera al que anota el movimiento y, al releer, ya no avisa', async () => {
+      const n = await negocio()
+      const s = await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
+      const p = await n.cobro(80, hace(30), null)
+      let tomado = false
+      let soltar!: () => void
+      const espera = new Promise<void>(r => (soltar = r))
+      const escritor = prisma.$transaction(
+        async tx => {
+          await candadosDeLosPagos(tx, [cashSaleDrawerLocalId(p.id)])
+          tomado = true
+          await espera
+          await tx.cashDrawerEvent.create({
+            data: {
+              sessionId: s.id,
+              venueId: n.venueId,
+              type: 'CASH_SALE',
+              amount: p.amount,
+              staffId: n.staffId,
+              staffName: 'Caja',
+              localId: cashSaleDrawerLocalId(p.id),
+              posteriorAlCierre: true,
+            },
+          })
+        },
+        { timeout: 30_000 },
+      )
+      while (!tomado) await new Promise(r => setTimeout(r, 20))
+      const barrido = avisarEfectivoSinCorte(p.createdAt, p.createdAt)
+      await new Promise(r => setTimeout(r, 500))
+      soltar()
+      await escritor
+      expect(await barrido).toBe(0)
+      expect(await buzon(n.venueId, p.id)).toEqual([])
+    })
+
+    // Codex v12 r1 #10: un pago sale del barrido sólo cuando TODOS los destinatarios de hoy tienen su constancia; «ninguno» no cuenta.
+    it('🔴 #10: una constancia de «ninguno» o de otra persona no da por avisado el pago; quien falta sí lo recibe', async () => {
+      const n = await negocio()
+      await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
+      const p = await n.cobro(80, hace(30), null)
+      await prisma.paymentEffect.create({
+        data: {
+          venueId: n.venueId,
+          paymentId: p.id,
+          kind: 'CAJA_SIN_CORTE',
+          dedupeKey: `CAJA_SIN_CORTE:${p.id}:ninguno`,
+          payload: {},
+          status: 'DONE',
+          completedAt: new Date(),
+        },
+      })
+      await avisarEfectivoSinCorte(p.createdAt, p.createdAt)
+      expect(await buzon(n.venueId, p.id)).toEqual([{ recipientId: n.staffId }])
+
+      // Llega otra ADMIN: el siguiente barrido le avisa sólo a ella.
+      const admin = (
+        await prisma.staff.create({ data: { email: `admin-${randomUUID()}@staff.test`, firstName: 'Ad', lastName: 'Min', active: true } })
+      ).id
+      await prisma.staffVenue.create({ data: { venueId: n.venueId, staffId: admin, role: StaffRole.ADMIN } })
+      await avisarEfectivoSinCorte(p.createdAt, p.createdAt)
+      expect((await buzon(n.venueId, p.id)).map(b => b.recipientId).sort()).toEqual([n.staffId, admin].sort())
+      await avisarEfectivoSinCorte(p.createdAt, p.createdAt)
+      expect(await buzon(n.venueId, p.id)).toHaveLength(2)
+    })
+
+    // Codex v12 r1 #13b: lotes del más viejo al más nuevo hasta acabar; con el tiempo gastado, lo que queda lo sigue el próximo barrido.
+    it('🔴 #13b: más pagos que el lote ⇒ el mismo barrido los avisa todos; con el presupuesto gastado, deja el resto', async () => {
+      const n = await negocio()
+      await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
+      // Una ventana propia (hace ~2 semanas, al azar): el barrido es de toda la base y no debe ver los pagos de otras pruebas.
+      const base = 20_000 + Math.floor(Math.random() * 5_000)
+      const pagos = []
+      for (let i = 0; i < 5; i++) pagos.push(await n.cobro(10 + i, hace(base - i), null))
+      const desde = pagos[0].createdAt
+      const hasta = pagos[4].createdAt
+      expect(await avisarEfectivoSinCorte(desde, hasta, 2, 0)).toBe(2)
+      expect(await avisarEfectivoSinCorte(desde, hasta, 2)).toBe(3)
+      for (const p of pagos) expect(await buzon(n.venueId, p.id)).toHaveLength(1)
     })
 
     it('🔴 después del commit, el aviso sale en vivo a la campana (socket), como `sendNotification`', async () => {

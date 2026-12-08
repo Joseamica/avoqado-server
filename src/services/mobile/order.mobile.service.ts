@@ -6622,6 +6622,19 @@ export async function registrarAbonoEnTx(
             : { ...sesionAbiertaWhere(venueId, cajaDelCobroPreparada), openedAt: { lte: newPayment.createdAt } },
           select: { id: true, openedAt: true },
         })
+  // Codex v12 r1 #1: esa caja se GUARDA en el pago (la marca `cajaDeLaVenta`, como la de la cola), en esta misma transacción. Así, si
+  // alguien firma antes de que se anote el movimiento, el barrido de la firma lo encuentra y entra NORMAL a ese corte. Mismas condiciones
+  // que la captura de después del commit: no la venta de la cola (ya trae su marca) ni lo cobrado, según el aparato, antes de que abriera.
+  if (
+    countsAsDrawerCash &&
+    cajaAlCobrar &&
+    !ventaDeLaCola.cajaId &&
+    !(newPayment.horaDelCobro && newPayment.horaDelCobro < cajaAlCobrar.openedAt)
+  ) {
+    await tx.$executeRaw`
+      UPDATE "Payment" SET "posRawData" = COALESCE("posRawData", '{}'::jsonb) || ${JSON.stringify(marcaDeCajaDeLaVenta(cajaAlCobrar.id))}::jsonb
+      WHERE id = ${newPayment.id} AND ("posRawData" IS NULL OR jsonb_typeof("posRawData") = 'object')`
+  }
   await input.dentroDeLaTx?.(tx, { orderId, paymentId: newPayment.id })
 
   return {

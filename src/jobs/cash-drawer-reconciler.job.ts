@@ -298,6 +298,8 @@ export const defaults: Dependencies = {
       posRawData: p.posRawData ?? null,
       llegada: p.createdAt,
       ventaId: p.ventaId ?? null,
+      // Codex v12 r1 #3: su turno desempata entre gavetas encimadas, como en develop.
+      shiftId: p.shiftId ?? null,
       ...delCambio(p),
     }),
   marcarRevisados: async (ids, at) => {
