@@ -26,6 +26,9 @@ keywords:
   - rentabilidad
   - la orden de compra no sube el stock
   - el conteo no coincide
+  - la orden cambió mientras la editabas
+  - no se pudo confirmar si se guardó
+  - escríbelo sin comas
 ---
 
 ## Antes de empezar
@@ -47,6 +50,8 @@ Ten en cuenta que algunas pantallas son operativas y otras son de auditoría. Co
 ## Problemas frecuentes
 
 Si una orden de compra no actualiza stock, revisa si fue recibida o sigue pendiente. Si un conteo no coincide, revisa fecha, usuario y movimientos posteriores. Si una transferencia no aparece, confirma sucursal y rango de fechas. Si rentabilidad muestra margen bajo, valida receta, costo de ingrediente y precio de venta antes de cambiar el producto.
+
+Si al guardar una orden de compra ves **Escríbelo sin comas y con punto decimal**, escribe cantidades, precios e impuestos sin comas de miles y con punto decimal (1500 o 1.5). Si ves **La orden cambió mientras la editabas; ábrela de nuevo.**, otra persona o la factura del proveedor la modificó: ábrela otra vez y repite tu cambio sobre lo nuevo. Si ves **No se pudo confirmar si se guardó**, no la captures de nuevo: abre la orden y revisa si tu cambio ya aparece.
 
 ## Cómo investigar diferencias
 
