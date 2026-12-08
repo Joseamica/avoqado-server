@@ -161,13 +161,14 @@ export async function cortesiaYaDadaEnTx(
   orderId: string,
   discountId: string,
 ): Promise<boolean> {
+  // Primero el tipo de hoy (una lectura por id): un % o un fijo ni siquiera busca constancia.
+  const ahora = await tx.discount.findFirst({ where: { id: discountId, venueId }, select: { type: true, maxDiscountAmount: true } })
+  if (ahora && !(ahora.type === 'COMP' && ahora.maxDiscountAmount == null)) return false
   const previa = await tx.idempotencyRequest.findUnique({
     where: { organizationId_actorStaffId_endpoint_idempotencyKey: llaveDeLaCortesia(venueId, orderId, discountId) },
     select: { expiresAt: true },
   })
-  if (!previa || previa.expiresAt.getTime() <= Date.now()) return false
-  const ahora = await tx.discount.findFirst({ where: { id: discountId, venueId }, select: { type: true, maxDiscountAmount: true } })
-  return !ahora || (ahora.type === 'COMP' && ahora.maxDiscountAmount == null)
+  return previa != null && previa.expiresAt.getTime() > Date.now()
 }
 
 /**

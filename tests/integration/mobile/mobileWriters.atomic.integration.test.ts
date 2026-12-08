@@ -822,6 +822,19 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
     expect(await usos()).toBe(antes + 2)
   })
 
+  it('🔴 hz:a3cf9914:D18 (publicación, apps viejas #2): un 10 % sin red sobre una cuenta de puros combos sale ACKED al reproducirse, sin fila ni uso; en línea, el 400 de siempre', async () => {
+    const o = await newOrder('promotion')
+    await prisma.orderItem.deleteMany({ where: { orderId: o.id, orderPromotionId: null } })
+    await prisma.$transaction(tx => recalculateOrderTotals(o.id, 0, 0, tx))
+    const antes = await usos(discountId)
+    const totalAntes = (await snapshot(o.id)).total
+    await expect(applyOrderDiscount(venueId, o.id, discountId, staffId)).rejects.toMatchObject({ code: 'DESCUENTO_SIN_IMPORTE' })
+    expect((await replay(o.id, randomUUID(), discountId))[0]).toMatchObject({ status: 'ACKED' })
+    expect(await prisma.orderDiscount.count({ where: { orderId: o.id, discountId } })).toBe(0)
+    expect(await usos(discountId)).toBe(antes)
+    expect((await snapshot(o.id)).total).toBe(totalAntes)
+  })
+
   it('🔴 Codex r10 #1: el POST entró y se perdió la respuesta; luego cancelan la cuenta o borran el descuento: el reenvío sale ACKED, no REJECTED', async () => {
     const o = await newOrder()
     await applyOrderDiscount(venueId, o.id, compId, staffId, true)

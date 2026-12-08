@@ -2325,7 +2325,11 @@ async function applyOrderMutation(
       } catch (error) {
         // 🔴 hz:6d7988af:D3: ese descuento ya está en la cuenta (casi siempre: el POST entró y se perdió la respuesta). Lo que pedía el
         // intent ya es cierto y la transacción no escribió nada (ni fila ni uso): ACKED, sin la falsa «operación por revisar».
-        if ((error as { code?: unknown })?.code !== DESCUENTO_YA_APLICADO) throw error
+        // 🔴 hz:a3cf9914:D18 (publicación, apps viejas #2): al reproducirse no había nada que descontar (un % sobre puros combos). Es un
+        // desenlace, no un error: el servicio ya deshizo su transacción (sin fila ni uso) y la app relee la cuenta con el ACK. REJECTED
+        // trababa «Pagar» en ANDROID 2.25.32+, WINDOWS 2.25.39+ e iOS 1.15.12. En línea sigue el 400 con su texto.
+        const code = (error as { code?: unknown })?.code
+        if (code !== DESCUENTO_YA_APLICADO && code !== 'DESCUENTO_SIN_IMPORTE') throw error
       }
       break
     }
