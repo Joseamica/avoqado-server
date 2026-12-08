@@ -51,7 +51,12 @@ it('H2: cuenta sólo las reservas con dinero del canal (no un anticipo vencido s
     by: ['ecommerceMerchantId'],
     where: {
       ecommerceMerchantId: { in: ['c1', 'c2'] },
-      OR: [{ depositStatus: { in: ['PAID', 'REFUNDED', 'FORFEITED', 'DISPUTED'] } }, { refundStatus: { in: ['PENDING', 'FAILED'] } }],
+      OR: [
+        { depositStatus: { in: ['PAID', 'REFUNDED', 'FORFEITED', 'DISPUTED'] } },
+        { refundStatus: { in: ['PENDING', 'FAILED'] } },
+        // I1: anticipo pendiente con su liga instalada: todavía se puede pagar (y luego devolver) con este canal.
+        { depositStatus: 'PENDING', checkoutSessionId: { not: null } },
+      ],
     },
     _count: { _all: true },
   })

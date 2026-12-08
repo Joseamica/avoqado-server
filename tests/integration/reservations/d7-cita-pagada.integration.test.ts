@@ -39,6 +39,7 @@ import { solicitudAJson } from '@/services/reservation/citaPorPagar.tipos'
 import { CATEGORIA_COBRO_EN_CANCELADA } from '@/services/payments/cobroDelDeposito'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { deleteEcommerceMerchant, updateEcommerceMerchant } from '@/services/dashboard/ecommerceMerchant.service'
+import { deleteEcommerceMerchant as borrarCanalDelSuperadmin } from '@/controllers/superadmin/ecommerceMerchants.superadmin.controller'
 
 const clave = `d7-pagada-${process.pid}-${Date.now()}`
 const todoElDia = Object.fromEntries(
@@ -546,6 +547,8 @@ describe('D7 · F1: el pago de una cita por pagar nunca queda sin salida', () =>
         partySize: 1,
         depositAmount: new Prisma.Decimal('250.00'),
         depositStatus: 'EXPIRED',
+        // Vencido aunque tuvo liga: ya no se puede pagar.
+        checkoutSessionId: `cs_${clave}_vencida`,
         ecommerceMerchantId: otroCanal.id,
       },
     })
@@ -554,6 +557,50 @@ describe('D7 · F1: el pago de una cita por pagar nunca queda sin salida', () =>
     expect(await prisma.ecommerceMerchant.findUnique({ where: { id: otroCanal.id } })).toBeNull()
     // La reserva sin dinero se queda, sin canal.
     expect(await prisma.reservation.findUniqueOrThrow({ where: { id: vencida.id } })).toMatchObject({ ecommerceMerchantId: null })
+  })
+
+  it('I1: una reserva cancelada (como una clase del flujo viejo) con anticipo PENDING y su liga abierta → ni el panel ni el SUPERADMIN borran el canal', async () => {
+    const proveedor = await prisma.paymentProvider.findUniqueOrThrow({ where: { code: 'STRIPE_CONNECT' } })
+    const canal = await prisma.ecommerceMerchant.create({
+      data: {
+        venueId,
+        channelName: `${clave}-canal-i1`,
+        businessName: 'Canal I1 de prueba',
+        contactEmail: `${clave}-i1@example.test`,
+        publicKey: `pk_test_${clave}_i1`,
+        secretKeyHash: `hash-${clave}-i1`,
+        providerId: proveedor.id,
+        providerCredentials: {},
+      },
+    })
+    await prisma.reservation.create({
+      data: {
+        venueId,
+        confirmationCode: `RES-I1${process.pid % 10000}`,
+        status: 'CANCELLED',
+        channel: 'WEB',
+        startsAt: a(9, 18),
+        endsAt: a(9, 19),
+        blockedEndsAt: a(9, 19),
+        duration: 60,
+        partySize: 1,
+        depositAmount: new Prisma.Decimal('250.00'),
+        depositStatus: 'PENDING',
+        checkoutSessionId: `cs_${clave}_abierta`,
+        ecommerceMerchantId: canal.id,
+      },
+    })
+
+    await expect(deleteEcommerceMerchant(canal.id, venueId)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'ECOMMERCE_MERCHANT_HAS_RESERVATIONS',
+    })
+    const res: any = { status: jest.fn(), json: jest.fn() }
+    res.status.mockReturnValue(res)
+    await borrarCanalDelSuperadmin({ params: { id: canal.id }, headers: {} } as any, res)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: false, error: expect.stringContaining('1 reservación(es)') }))
+    expect(await prisma.ecommerceMerchant.findUnique({ where: { id: canal.id } })).not.toBeNull()
   })
 
   it('su comercio ya no existe y la liga venció hace más de 30 min → el barrido deja UNA alerta de dinero, también en la vuelta siguiente', async () => {

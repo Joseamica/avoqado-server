@@ -417,11 +417,17 @@ export async function assertSinPagosDeReservasEnCurso(merchantId: string, accion
 }
 
 /**
- * hz:ea4f509b:D7 H2: una reserva «con dinero» en su canal: su anticipo se cobró (y quizá se devolvió, se retuvo o está en disputa) o
- * su devolución sigue viva. Un anticipo vencido o nunca pagado no ata el canal (al borrarlo, esa reserva sólo se queda sin canal).
+ * hz:ea4f509b:D7 H2/I1: una reserva «con dinero» en su canal: su anticipo se cobró (y quizá se devolvió, se retuvo o está en
+ * disputa), su devolución sigue viva, o su anticipo sigue PENDING con la liga instalada (todavía se puede pagar aunque la reserva
+ * ya esté cancelada, y ese pago se devuelve con este canal). Un anticipo vencido o sin liga no ata el canal (al borrarlo, esa
+ * reserva sólo se queda sin canal).
  */
 export const RESERVA_CON_DINERO: Prisma.ReservationWhereInput = {
-  OR: [{ depositStatus: { in: ['PAID', 'REFUNDED', 'FORFEITED', 'DISPUTED'] } }, { refundStatus: { in: ['PENDING', 'FAILED'] } }],
+  OR: [
+    { depositStatus: { in: ['PAID', 'REFUNDED', 'FORFEITED', 'DISPUTED'] } },
+    { refundStatus: { in: ['PENDING', 'FAILED'] } },
+    { depositStatus: 'PENDING', checkoutSessionId: { not: null } },
+  ],
 }
 
 /**
