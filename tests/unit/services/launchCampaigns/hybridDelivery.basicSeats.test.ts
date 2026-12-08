@@ -259,6 +259,29 @@ describe('revertidoAt: la evidencia de un periodo revertido (planes libres B1)',
     )
   })
 
+  it('un periodo sellado cuyo veredicto vuelve a ser válido sin disputa (el reembolso falló) restaura sus concesiones', async () => {
+    pagada()
+    prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue({ ...period, revertidoAt: new Date('2026-01-01T00:00:00Z') })
+    await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect(escritura().update.revertidoAt).toBeNull()
+    expect(prismaMock.capabilityGrant.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ paymentPeriodId: 'period', revokedAt: { not: null } }),
+        data: { revokedAt: null },
+      }),
+    )
+  })
+
+  it('regresión: un periodo válido sin sello ni disputa no restaura nada', async () => {
+    pagada()
+    prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue({ ...period, revertidoAt: null })
+    prismaMock.capabilityGrant.updateMany.mockClear()
+    await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
+    expect(prismaMock.capabilityGrant.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ revokedAt: { not: null } }) }),
+    )
+  })
+
   it('regresión: un periodo pagado y válido nace y sigue sin sello', async () => {
     pagada()
     // La composición sale del periodo (primera lectura); dentro de la transacción la fila todavía no existe (segunda).

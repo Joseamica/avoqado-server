@@ -41,11 +41,11 @@ CREATE UNIQUE INDEX "ContratoLocal_venueId_clientKey_key" ON "ContratoLocal"("ve
 CREATE UNIQUE INDEX "ContratoLocal_una_prueba_por_negocio" ON "ContratoLocal"("venueId") WHERE "tipo" = 'PRUEBA';
 ALTER TABLE "ContratoLocal" ADD CONSTRAINT "ContratoLocal_venueId_fkey" FOREIGN KEY ("venueId") REFERENCES "Venue"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
--- CapabilityGrant: el origen local. Nunca junto al híbrido (contractId); el par contractId/paymentPeriodId sigue igual.
+-- CapabilityGrant: el origen local. Nunca junto al híbrido (ni contractId ni paymentPeriodId); el par pagado sigue igual.
 ALTER TABLE "CapabilityGrant" ADD COLUMN "localContractId" TEXT;
 CREATE INDEX "CapabilityGrant_localContractId_idx" ON "CapabilityGrant"("localContractId");
 ALTER TABLE "CapabilityGrant" ADD CONSTRAINT "CapabilityGrant_localContractId_fkey" FOREIGN KEY ("localContractId") REFERENCES "ContratoLocal"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-ALTER TABLE "CapabilityGrant" ADD CONSTRAINT "CapabilityGrant_local_o_hibrido" CHECK (NOT ("localContractId" IS NOT NULL AND "contractId" IS NOT NULL));
+ALTER TABLE "CapabilityGrant" ADD CONSTRAINT "CapabilityGrant_local_o_hibrido" CHECK ("localContractId" IS NULL OR ("contractId" IS NULL AND "paymentPeriodId" IS NULL));
 
 -- Reemplaza la función de 20260927170000 (única definición previa): la regla del origen pagado queda igual y se suma la del
 -- origen local (su contrato es del mismo negocio). El trigger ya apunta a esta función por nombre.

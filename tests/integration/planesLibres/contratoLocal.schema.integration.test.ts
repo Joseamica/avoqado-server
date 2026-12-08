@@ -32,7 +32,7 @@ const contrato = (venueId: string, tipo: string, extra: { prorrogaDe?: string } 
     },
   })
 
-const concesion = (venueId: string, data: { localContractId?: string; contractId?: string }) =>
+const concesion = (venueId: string, data: { localContractId?: string; contractId?: string; paymentPeriodId?: string }) =>
   prisma.capabilityGrant.create({
     data: {
       venueId,
@@ -94,12 +94,14 @@ describe('ContratoLocal y el origen local de las concesiones (B1)', () => {
   it('una concesión no puede tener origen local e híbrido a la vez', async () => {
     const venueId = await negocio()
     const local = await contrato(venueId, 'PREPAGO')
-    // El trigger (BEFORE) corre antes que los CHECK y ya rechaza un contractId sin su periodo; por eso, además del rechazo,
-    // se comprueba que el CHECK exista con su regla, que es lo que ataja el caso aunque el origen pagado fuera válido.
+    // Con contractId, el trigger (BEFORE) rechaza antes que cualquier CHECK: basta con que falle.
     await expect(concesion(venueId, { localContractId: local.id, contractId: 'cualquiera' })).rejects.toThrow()
-    const [check] = await prisma.$queryRaw<Array<{ def: string }>>`
-      SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'CapabilityGrant_local_o_hibrido'`
-    expect(check?.def).toMatch(/NOT \(\("localContractId" IS NOT NULL\) AND \("contractId" IS NOT NULL\)\)/)
+    // Con sólo el periodo, el trigger pasa (no hay contractId y el contrato local es del negocio) y los CHECK se prueban
+    // en orden alfabético: CapabilityGrant_local_o_hibrido va antes que CapabilityGrant_paid_origin_pair, así que es el
+    // que lo rechaza (la FK del periodo, que no existe, se revisaría después).
+    await expect(concesion(venueId, { localContractId: local.id, paymentPeriodId: 'cualquiera' })).rejects.toThrow(
+      /CapabilityGrant_local_o_hibrido/,
+    )
   })
 
   it('una concesión con el contrato local de OTRO negocio falla (trigger), también al moverla', async () => {

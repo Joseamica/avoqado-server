@@ -294,7 +294,8 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
       skipDuplicates: true,
     })
     const restored =
-      before && (before.disputed || before.fundedAmount.lt(expected))
+      // Un periodo sellado (revertidoAt) que vuelve a ser válido también restaura: «válido» y «restaurado» van juntos.
+      before && (before.disputed || before.fundedAmount.lt(expected) || before.revertidoAt)
         ? await tx.capabilityGrant.updateMany({
             where: {
               venueId,
