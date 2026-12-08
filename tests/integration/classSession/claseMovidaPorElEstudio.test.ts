@@ -178,7 +178,13 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
     const movida = await reserva(reservationId)
     expect(movida.startsAt.getTime()).toBe(nueva.getTime())
     expect(movida.classTimeChangedAt).not.toBeNull()
-    expect(avisarClaseMovida).toHaveBeenCalledWith({ venueId, reservationIds: [reservationId], antes: startsAt, nueva })
+    expect(avisarClaseMovida).toHaveBeenCalledWith({
+      venueId,
+      reservationIds: [reservationId],
+      antes: startsAt,
+      nueva,
+      marca: movida.classTimeChangedAt,
+    })
 
     const r = await cancelReservation(venueId!, reservationId, 'CUSTOMER')
 

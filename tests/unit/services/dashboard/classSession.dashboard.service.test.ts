@@ -905,7 +905,10 @@ describe('ClassSession Dashboard Service', () => {
             select: { id: true },
           }),
         )
-        expect(movidaMock).toHaveBeenCalledWith({ venueId: VENUE_ID, reservationIds: ['res-a', 'res-b'], antes, nueva })
+        // El aviso lleva la marca que esta edición puso en las reservas (Codex r1 #2).
+        const marca = prismaMock.reservation.updateManyAndReturn.mock.calls[0][0].data.classTimeChangedAt
+        expect(marca).toBeInstanceOf(Date)
+        expect(movidaMock).toHaveBeenCalledWith({ venueId: VENUE_ID, reservationIds: ['res-a', 'res-b'], antes, nueva, marca })
       })
 
       it('cambiar sólo el fin, la capacidad o corregir una clase que ya pasó no avisa', async () => {
@@ -923,6 +926,9 @@ describe('ClassSession Dashboard Service', () => {
         await updateClassSession(VENUE_ID, SESSION_ID, { startsAt: '2026-03-01T10:30:00Z' } as any)
 
         expect(movidaMock).not.toHaveBeenCalled()
+        // Ninguna de las dos marca las reservas: cancelar después sigue con la política del negocio (Codex r1 #4).
+        for (const [args] of prismaMock.reservation.updateManyAndReturn.mock.calls)
+          expect(args.data).not.toHaveProperty('classTimeChangedAt')
       })
 
       it('si el guardado falla no avisa', async () => {

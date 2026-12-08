@@ -512,7 +512,7 @@ interface LockedClassSessionRow {
 const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateClassSession' } as const
 
 export async function updateClassSession(venueId: string, sessionId: string, data: UpdateClassSessionDto, actorStaffId?: string) {
-  const { updated, pushRowIds, antes, movidas, checkedAt } = await withSerializableRetry(async tx => {
+  const { updated, pushRowIds, antes, movidas, checkedAt, seMovioUnaClaseFutura } = await withSerializableRetry(async tx => {
     const sessions = await tx.$queryRaw<LockedClassSessionRow[]>(Prisma.sql`
       SELECT id, "startsAt", "endsAt", status, "assignedStaffId", "originalStaffId"
       FROM "ClassSession"
@@ -613,6 +613,8 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
     // D1 (hz:6ecaa6e1:D1): las reservas de una clase copian su hora al nacer. Si la clase se mueve, se mueven con ella; si no, la
     // liga («Cambiar horario» y su plazo), los recordatorios y el «No Show» automático usarían la hora vieja.
     let movidas: { id: string }[] = []
+    const seMovioUnaClaseFutura =
+      updated.startsAt.getTime() !== session.startsAt.getTime() && updated.startsAt.getTime() > checkedAt.getTime()
     if (updated.startsAt.getTime() !== session.startsAt.getTime() || updated.endsAt.getTime() !== session.endsAt.getTime()) {
       try {
         movidas = await tx.reservation.updateManyAndReturn({
@@ -624,8 +626,9 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
             blockedEndsAt: updated.endsAt,
             duration: updated.duration,
             // hz:6ecaa6e1:D2: el ESTUDIO cambió la hora de inicio de una clase ya reservada: cancelarla o cambiarla ya no le cuesta
-            // a la clienta hasta que empiece (`politicaDeCancelacionDeLaReserva`). Cambiar sólo el fin no cuenta.
-            ...(updated.startsAt.getTime() !== session.startsAt.getTime() ? { classTimeChangedAt: checkedAt } : {}),
+            // a la clienta hasta que empiece (`politicaDeCancelacionDeLaReserva`). Cambiar sólo el fin no cuenta, ni corregir la
+            // hora de una clase que ya pasó (Codex r1 #4).
+            ...(seMovioUnaClaseFutura ? { classTimeChangedAt: checkedAt } : {}),
           },
           select: { id: true },
         })
@@ -673,13 +676,14 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
         : []
     await enqueuePassSessionSync(tx, venueId, updated.id)
 
-    return { updated, pushRowIds, antes: session.startsAt, movidas, checkedAt }
+    return { updated, pushRowIds, antes: session.startsAt, movidas, checkedAt, seMovioUnaClaseFutura }
   }, SI_SE_TRABA_SE_REPITE)
 
   // hz:6ecaa6e1:D2: si el estudio cambió la HORA de inicio de una clase que todavía no empieza, cada clienta confirmada recibe el
   // aviso (correo y WhatsApp) con la hora de antes y la nueva. Ya guardado y sin esperarlo: un aviso que falla no deshace el cambio.
-  if (updated.startsAt.getTime() !== antes.getTime() && updated.startsAt.getTime() > checkedAt.getTime()) {
-    void avisarClaseMovida({ venueId, reservationIds: movidas.map(r => r.id), antes, nueva: updated.startsAt })
+  // Lleva la marca de ESTA edición: si otra la vuelve a mover, este aviso ya no sale (Codex r1 #2).
+  if (seMovioUnaClaseFutura) {
+    void avisarClaseMovida({ venueId, reservationIds: movidas.map(r => r.id), antes, nueva: updated.startsAt, marca: checkedAt })
   }
 
   if (pushRowIds.length > 0) {
@@ -840,6 +844,10 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
     { timeout: 30_000, maxWait: 2_000 },
   )
 
+  // hz:6ecaa6e1:D2: cada clienta cuya reserva se canceló con la clase recibe el correo «canceló tu reservación». Ya guardado y
+  // sin esperarlo: un aviso que falla no deshace la cancelación, y no espera detrás de las devoluciones a Stripe (Codex r1 #1).
+  void avisarClaseCancelada({ venueId, reservationIds: canceladasIds })
+
   // El depósito pasa por Stripe y no cabe en la transacción: la clase YA se canceló, un fallo aquí no puede contestar que no.
   for (const reserva of conDeposito) {
     try {
@@ -848,10 +856,6 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
       logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${reserva.id} of cancelled class ${sessionId}`, err)
     }
   }
-
-  // hz:6ecaa6e1:D2: cada clienta cuya reserva se canceló con la clase recibe el correo «canceló tu reservación». Ya guardado y
-  // sin esperarlo: un aviso que falla no deshace la cancelación.
-  void avisarClaseCancelada({ venueId, reservationIds: canceladasIds })
 
   if (pushRowIds.length > 0) {
     publishPushNotification(pushRowIds).catch(err =>
