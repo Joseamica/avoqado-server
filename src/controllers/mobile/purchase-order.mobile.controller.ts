@@ -100,7 +100,8 @@ export const createPurchaseOrder = async (req: Request, res: Response, next: Nex
         rawMaterialId,
         quantity,
         unitPrice,
-        unit: item.unit || 'PIECE',
+        // Sin unidad (ANDROID no la manda) el servicio usa la del insumo; antes PIECE guardaba en piezas un insumo en cajas.
+        unit: item.unit || undefined,
         notes: item.notes || null,
       }
     })

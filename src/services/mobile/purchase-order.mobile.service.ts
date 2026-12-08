@@ -233,8 +233,9 @@ export async function createPurchaseOrder(params: CreatePOParams) {
       // hz:7b93121d:D2: una unidad que no se podría recibir (o ninguna, que antes era PIECE) se guarda como la del insumo.
       if (insumo) return { ...item, rawMaterialId: insumo.id, unit: unidadDelRenglonAGuardar(item.unit, insumo.unit, false) }
       // Se vuelve a buscar justo antes de crearlo: otra orden del mismo producto pudo crearlo mientras tanto (Codex t0b-r7 #1).
+      // Con su unidad: si otra alta lo creó en ese instante, puede no estar en piezas (Codex D2 r1 #1).
       const rm = await crearOReusar(
-        () => prisma.rawMaterial.findFirst({ where: { venueId, sku: producto!.sku, deletedAt: null }, select: { id: true } }),
+        () => prisma.rawMaterial.findFirst({ where: { venueId, sku: producto!.sku, deletedAt: null }, select: { id: true, unit: true } }),
         () =>
           prisma.rawMaterial.create({
             data: {
@@ -251,10 +252,10 @@ export async function createPurchaseOrder(params: CreatePOParams) {
               unit: 'PIECE',
               unitType: 'COUNT',
             },
-            select: { id: true },
+            select: { id: true, unit: true },
           }),
       )
-      return { ...item, rawMaterialId: rm.id, unit: unidadDelRenglonAGuardar(item.unit, 'PIECE', false) }
+      return { ...item, rawMaterialId: rm.id, unit: unidadDelRenglonAGuardar(item.unit, rm.unit, false) }
     }),
   )
 

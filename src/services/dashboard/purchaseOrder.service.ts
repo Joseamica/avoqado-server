@@ -35,7 +35,9 @@ import {
   convierteEntreTemperaturas,
   motivoDeRenglonDeCompraInvalido,
   motivoDeUnidadDelRenglon,
+  type SiLaUnidadNoCuadra,
   unidadDelRenglonAGuardar,
+  unidadNoSirve,
 } from '../shared/renglonDeCompra'
 import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
@@ -154,7 +156,9 @@ export function calcularTotalesDeOrden(
  * buscar un insumo que sí existía. Ahora el mensaje nombra qué id no se encontró.
  *
  * Devuelve, por renglón, la unidad con que se guarda si no lleva presentación (hz:7b93121d:D2, `unidadDelRenglonAGuardar`):
- * reúsa las unidades que ya leyó aquí, sin otra consulta. `yaGuardadas` (artículo → unidad) sólo al editar.
+ * reúsa las unidades que ya leyó aquí, sin otra consulta. `yaGuardadas` (artículo → unidades con que ya está en la orden) sólo
+ * al editar. Con `siLaUnidadNoCuadra: 'rechazar'` (el asistente, donde la unidad la dijo una persona) una unidad que habría que
+ * cambiar da 400 en vez de cambiarse.
  */
 async function verificarRenglonesDelVenue(
   venueId: string,
@@ -166,7 +170,7 @@ async function verificarRenglonesDelVenue(
     quantityOrdered?: number | Decimal
     presentationName?: string
   }>,
-  yaGuardadas?: Map<string, Unit>,
+  opciones: { yaGuardadas?: Map<string, Set<Unit>>; siLaUnidadNoCuadra?: SiLaUnidadNoCuadra } = {},
 ): Promise<Unit[]> {
   // D41 · T0b: el chatbot crea por aquí sin pasar por el esquema del panel.
   for (const item of items) {
@@ -197,6 +201,7 @@ async function verificarRenglonesDelVenue(
   }
   const articulosRepetidos = [...repetidos(items.map(i => i.rawMaterialId)), ...repetidos(items.map(i => i.productId))]
   const unidadDelArticulo = new Map<string, Unit | null>()
+  const nombreDelArticulo = new Map<string, string>()
 
   if (articulosRepetidos.length > 0) {
     throw new AppError(
@@ -209,13 +214,16 @@ async function verificarRenglonesDelVenue(
   if (rawMaterialIds.length > 0) {
     const encontrados = await prisma.rawMaterial.findMany({
       where: { id: { in: rawMaterialIds }, venueId, deletedAt: null },
-      select: { id: true, unit: true },
+      select: { id: true, name: true, unit: true },
     })
     const faltantes = rawMaterialIds.filter(id => !encontrados.some(e => e.id === id))
     if (faltantes.length > 0) {
       throw new AppError(`No se encontraron estos insumos en la sucursal: ${faltantes.join(', ')}`, 404)
     }
-    for (const e of encontrados) unidadDelArticulo.set(e.id, e.unit)
+    for (const e of encontrados) {
+      unidadDelArticulo.set(e.id, e.unit)
+      nombreDelArticulo.set(e.id, e.name)
+    }
     // D41 · T0b: con presentación la unidad del renglón se vuelve la del insumo al guardar, así que no hay nada que comparar.
     for (const item of items) {
       if (!item.rawMaterialId || item.presentationName) continue
@@ -233,7 +241,10 @@ async function verificarRenglonesDelVenue(
     if (faltantes.length > 0) {
       throw new AppError(`No se encontraron estos productos en la sucursal: ${faltantes.join(', ')}`, 404)
     }
-    for (const e of encontrados) unidadDelArticulo.set(e.id, e.unit)
+    for (const e of encontrados) {
+      unidadDelArticulo.set(e.id, e.unit)
+      nombreDelArticulo.set(e.id, e.name)
+    }
     for (const item of items) {
       if (!item.productId) continue
       const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.productId)?.unit)
@@ -253,12 +264,12 @@ async function verificarRenglonesDelVenue(
 
   return items.map(item => {
     const id = item.rawMaterialId ?? item.productId
-    return unidadDelRenglonAGuardar(
-      item.unit,
-      id ? unidadDelArticulo.get(id) : null,
-      !item.rawMaterialId,
-      id ? yaGuardadas?.get(id) : undefined,
-    )
+    const articulo = id ? unidadDelArticulo.get(id) : null
+    const unidad = unidadDelRenglonAGuardar(item.unit, articulo, !item.rawMaterialId, id ? opciones.yaGuardadas?.get(id) : undefined)
+    if (opciones.siLaUnidadNoCuadra === 'rechazar' && item.unit && !item.presentationName && unidad !== item.unit) {
+      throw new AppError(unidadNoSirve(item.unit, id ? nombreDelArticulo.get(id) : null, unidad), 400)
+    }
+    return unidad
   })
 }
 
@@ -698,7 +709,13 @@ async function resolvePresentationSnapshots(
   return snapshots
 }
 
-export async function createPurchaseOrder(venueId: string, data: CreatePurchaseOrderDto, staffId?: string): Promise<PurchaseOrder> {
+export async function createPurchaseOrder(
+  venueId: string,
+  data: CreatePurchaseOrderDto,
+  staffId?: string,
+  // hz:7b93121d:D2: el asistente pasa 'rechazar' (la unidad la dijo una persona); panel y API, la del artículo.
+  opciones: { siLaUnidadNoCuadra?: SiLaUnidadNoCuadra } = {},
+): Promise<PurchaseOrder> {
   // Verify supplier exists and belongs to venue
   const supplier = await prisma.supplier.findFirst({
     where: {
@@ -720,7 +737,7 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
     throw new AppError(`El proveedor "${supplier.name}" está dado de baja. Reactívalo en Proveedores si quieres volver a comprarle.`, 400)
   }
 
-  const unidadesAGuardar = await verificarRenglonesDelVenue(venueId, data.items)
+  const unidadesAGuardar = await verificarRenglonesDelVenue(venueId, data.items, opciones)
 
   // Calculate totals
   const subtotal = data.items.reduce((sum, item) => {
@@ -878,12 +895,13 @@ export async function updatePurchaseOrder(
 
     // Misma verificación que al crear: sin esto, editar podía conectar el insumo o el
     // producto de OTRO local. Lo que ya estaba guardado con su unidad no se toca (hz:7b93121d:D2).
-    const yaGuardadas = new Map<string, Unit>()
+    // Un conjunto por artículo: un borrador viejo puede traer el mismo artículo en dos renglones (Codex D2 r1 #2).
+    const yaGuardadas = new Map<string, Set<Unit>>()
     for (const i of existingOrder.items) {
       const id = i.rawMaterialId ?? i.productId
-      if (id) yaGuardadas.set(id, i.unit)
+      if (id) yaGuardadas.set(id, (yaGuardadas.get(id) ?? new Set<Unit>()).add(i.unit))
     }
-    unidadesAGuardar = await verificarRenglonesDelVenue(venueId, data.items, yaGuardadas)
+    unidadesAGuardar = await verificarRenglonesDelVenue(venueId, data.items, { yaGuardadas })
 
     const subtotal = data.items.reduce((sum, item) => {
       return sum.add(new Decimal(item.unitPrice).mul(item.quantityOrdered))

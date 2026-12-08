@@ -10,6 +10,8 @@
 import { prismaMock } from '../../../__helpers__/setup'
 import { createPurchaseOrder, updatePurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
 import { createPurchaseOrder as createPurchaseOrderMovil } from '@/services/mobile/purchase-order.mobile.service'
+import { createPurchaseOrder as createPurchaseOrderMovilHttp } from '@/controllers/mobile/purchase-order.mobile.controller'
+import { purchaseOrderActions } from '@/services/dashboard/chatbot-actions/definitions/purchase-order.actions'
 import { TEMPERATURA_NO_ES_CANTIDAD, unidadDelRenglonAGuardar } from '@/services/shared/renglonDeCompra'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
@@ -41,6 +43,12 @@ describe('unidadDelRenglonAGuardar', () => {
 
   it('sin unidad del artículo para comparar, deja la del renglón como antes', () => {
     expect(unidadDelRenglonAGuardar('KILOGRAM', undefined, false)).toBe('KILOGRAM')
+  })
+
+  it('al editar, conserva cualquiera de las unidades con que el artículo ya estaba en la orden (Codex D2 r1 #2)', () => {
+    const yaGuardadas = new Set(['LITER', 'KILOGRAM'] as const)
+    expect(unidadDelRenglonAGuardar('KILOGRAM', 'LITER', false, yaGuardadas)).toBe('KILOGRAM')
+    expect(unidadDelRenglonAGuardar('PIECE', 'LITER', false, yaGuardadas)).toBe('LITER')
   })
 })
 
@@ -154,6 +162,17 @@ describe('panel: editar', () => {
     expect(renglonGuardado(prismaMock.purchaseOrder.update).unit).toBe('KILOGRAM')
   })
 
+  // Codex D2 r1 #2: un borrador viejo con el mismo insumo en dos renglones (kilos y litros); se quita el de litros y se reenvía
+  // el de kilos tal cual. Con un mapa «el último gana» se volvía litros.
+  it.each([[['KILOGRAM', 'LITER']], [['LITER', 'KILOGRAM']]])(
+    '🔴 borrador viejo con el insumo dos veces (%p): el renglón que conserva sus kilos no se toca',
+    async unidades => {
+      ordenGuardada(unidades.map(unit => ({ rawMaterialId: RM, unit })))
+      await editar({ rawMaterialId: RM, unit: 'KILOGRAM' })
+      expect(renglonGuardado(prismaMock.purchaseOrder.update).unit).toBe('KILOGRAM')
+    },
+  )
+
   it('regresión: gramos de un insumo en kilos que ya estaban se respetan', async () => {
     ordenGuardada([{ rawMaterialId: RM, unit: 'GRAM' }])
     prismaMock.rawMaterial.findMany.mockResolvedValue([{ id: RM, unit: 'KILOGRAM' }])
@@ -208,8 +227,88 @@ describe('POS (móvil)', () => {
   it('el insumo que nace del producto (en piezas) pedido en KILOGRAM se guarda en PIECE', async () => {
     prismaMock.rawMaterial.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(null)
     prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Refresco', sku: 'REF-1' })
-    prismaMock.rawMaterial.create.mockResolvedValue({ id: 'clrawmaterialnuevo0000001' })
+    prismaMock.rawMaterial.create.mockResolvedValue({ id: 'clrawmaterialnuevo0000001', unit: 'PIECE' })
     await crearMovil({ unit: 'KILOGRAM' })
     expect(renglonGuardado(prismaMock.purchaseOrder.create).unit).toBe('PIECE')
+  })
+
+  // Codex D2 r1 #1: otra persona da de alta el insumo del mismo SKU (en litros) mientras llega la orden; la segunda búsqueda lo
+  // encuentra. Se usa SU unidad, no «piezas».
+  it('🔴 el insumo que otra alta creó en ese instante (en LITROS) pedido en LITER se guarda en LITER', async () => {
+    prismaMock.rawMaterial.findFirst
+      .mockResolvedValueOnce(null) // por id
+      .mockResolvedValueOnce(null) // por el SKU del producto, al resolver
+      .mockResolvedValueOnce({ id: 'clrawmaterialajeno0000001', unit: 'LITER' }) // ya existe al crear
+    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Aceite', sku: 'ACE-1' })
+    await crearMovil({ unit: 'LITER' })
+    expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
+    expect(renglonGuardado(prismaMock.purchaseOrder.create).unit).toBe('LITER')
+  })
+
+  // ANDROID (origin/main) no manda `unit`: el controlador ponía PIECE y un insumo en CASE se guardaba en piezas (2 piezas
+  // entraban como 0.083 cajas). Sin unidad, el servicio usa la del insumo. La respuesta no cambia de forma.
+  it('ANDROID sin unidad: un insumo en CASE se guarda en CASE y la respuesta conserva su forma', async () => {
+    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'CASE' })
+    const next = jest.fn()
+    const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn() }
+    await createPurchaseOrderMovilHttp(
+      {
+        params: { venueId: VENUE },
+        authContext: { userId: 'clstaff000000000000000001' },
+        body: { supplierName: 'Proveedor', items: [{ productId: RM, orderedQuantity: 2, unitCost: 10 }] },
+      } as any,
+      res,
+      next,
+    )
+    expect(next).not.toHaveBeenCalled()
+    expect(renglonGuardado(prismaMock.purchaseOrder.create).unit).toBe('CASE')
+    expect(res.status).toHaveBeenCalledWith(201)
+    expect(Object.keys(res.json.mock.calls[0][0])).toEqual(['success', 'data'])
+  })
+
+  it('regresión: ANDROID con unidad compatible (PIECE de un insumo en CASE) la respeta, como antes', async () => {
+    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'CASE' })
+    await crearMovil({ unit: 'PIECE' })
+    expect(renglonGuardado(prismaMock.purchaseOrder.create).unit).toBe('PIECE')
+  })
+})
+
+/**
+ * Codex D2 r1 #3: en el asistente la unidad la DIJO una persona («2 kg a $50 el kilo»): no se corrige sola. Si no sirve para el
+ * artículo, el servidor lo rechaza con un 400 claro para que el asistente pregunte. Panel y POS sí usan la del artículo: su
+ * unidad es de relleno (el panel viejo mandaba KILOGRAM; ANDROID no manda unidad).
+ */
+describe('asistente del panel (chatbot): la unidad que dijo la persona', () => {
+  const accion = purchaseOrderActions.find(a => a.actionType === 'inventory.purchaseOrder.create')!
+  const contexto = { venueId: VENUE, userId: 'clstaff000000000000000001' } as never
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.supplier.findFirst.mockResolvedValue({ id: SUPPLIER, name: 'Proveedor', minimumOrder: null, active: true, deletedAt: null })
+    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, costPerUnit: 50 })
+    prismaMock.rawMaterial.findMany.mockResolvedValue([{ id: RM, name: 'Mayonesa', unit: 'LITER' }])
+    prismaMock.$queryRaw.mockResolvedValue([])
+    prismaMock.purchaseOrder.count.mockResolvedValue(0)
+    prismaMock.purchaseOrder.create.mockResolvedValue({ id: 'po-1', orderNumber: 'OC-001', supplierId: SUPPLIER, items: [] })
+  })
+
+  const pedir = (unit: string) =>
+    accion.serviceAdapter!(
+      { supplierName: 'Proveedor', items: [{ rawMaterialName: 'Mayonesa', quantity: 2, unit, unitPrice: 50 }] },
+      contexto,
+    )
+
+  it('🔴 2 KILOGRAM de mayonesa (en litros) da 400 «no sirve» y no crea la orden', async () => {
+    await expect(pedir('KILOGRAM')).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'La unidad KILOGRAM no sirve para Mayonesa: se lleva en LITER',
+    })
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
+  it('regresión: en la unidad del insumo, o en una compatible (MILLILITER), se crea tal cual', async () => {
+    await pedir('LITER')
+    await pedir('MILLILITER')
+    expect(prismaMock.purchaseOrder.create.mock.calls.map((c: any) => c[0].data.items.create[0].unit)).toEqual(['LITER', 'MILLILITER'])
   })
 })
