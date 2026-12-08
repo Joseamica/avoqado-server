@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T13:37:56.469Z",
-  "approvedHash": "c870c31852b73c3ddddcc99a66484ca2c3b0c3f0c0956c94666077e821f0690b",
+  "approvedAt": "2026-12-08T15:50:42.531Z",
+  "approvedHash": "941db90004745800566c8db19a16737155ea84adcf30a60a230b2dcb8452ac8c",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -788,6 +788,10 @@
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
+    },
+    "dashboard/inventario/registrar-produccion": {
+      "sha256": "b3e6fe86a3fdf472bfe26ea67bf398c0c7b24db144b827ac971dd823d3a511ad",
+      "requiredPermissions": []
     },
     "dashboard/inventario/ver-existencias-y-movimientos": {
       "sha256": "d66429b6bd352f7c007e77191636a6e28129bd83df138b93137704de58239651",

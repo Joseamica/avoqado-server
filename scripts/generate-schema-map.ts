@@ -281,6 +281,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   Inventory: 'Inventory & Stock',
   InventoryMovement: 'Inventory & Stock',
   InventoryWasteReport: 'Inventory & Stock',
+  InventoryProductionRun: 'Inventory & Stock',
   InventoryPosting: 'Inventory & Stock',
   InventoryPostingLine: 'Inventory & Stock',
   InventoryTransfer: 'Inventory & Stock',
