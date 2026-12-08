@@ -156,6 +156,18 @@ Receta completa (consulta de pendientes, checksum, `CONCURRENTLY` de un statemen
 Una base con heredadas (la local, una copia vieja) se convierte antes con `scripts/permisos-f3-migrar-a-lista-exacta.ts`, o su
 `…_agregar` falla sin cambiar nada (se repite tras `prisma migrate resolve --rolled-back <esa migración>`).
 
+🔴 **Candados de fila en dinero e inventario (hz:46220f3c:D1, lote 1).** La base rechaza por sí sola (CHECK), como respaldo de
+lo que el código ya valida: un `Payment` con importe o propina negativos que no sea `REFUND` ($0 sí vale),
+`reopenedAmount`/`reopenedTipAmount` fuera de 0…lo devuelto o en un pago que no es `REFUND`, `StockBatch.remainingQuantity`
+negativo, saldo negativo en `CreditItemBalance`, fondo o conteo negativo en `CashDrawerSession`, `Customer.loyaltyPoints`
+negativos, un `StampEvent` `EARN` ≤ 0 o `REVERSAL` > 0, un `RawMaterialMovement` `TRANSFER_OUT` ≥ 0 o `TRANSFER_IN` < 0, un
+`JournalLine` que no sea sólo cargo o sólo abono y un `JournalEntry` que no cuadre. Si una función nueva necesita escribir algo
+así (p. ej. un pago de ajuste en negativo), primero se cambia el candado con su migración; no se rodea. Y el servicio lo dice
+antes en llano (400): un CHECK que truena sale como 500. Lista, razones y lo que a propósito NO lleva candado (devolución en
+positivo, restante mayor que la entrada, existencias negativas, total de la cuenta):
+`prisma/migrations/20261208130000_candados_de_fila_lote_1_agregar`. Pruebas:
+`tests/integration/esquema/candadosDeFilaLote1.integration.test.ts`.
+
 ## Schema Map — MANDATORY on EVERY `prisma/schema.prisma` edit
 
 **ANY edit to `prisma/schema.prisma` — fields, enums, indexes, not just new models — MUST end with `npm run schema:map`, and the regenerated
