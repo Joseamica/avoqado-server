@@ -12,7 +12,7 @@ import { logAction, type LogActionParams } from '../dashboard/activity-log.servi
 import { applyItemReceiveStatusInTx } from '../dashboard/purchaseOrder.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../shared/renglonDeCompra'
+import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon, unidadDelRenglonAGuardar } from '../shared/renglonDeCompra'
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -230,7 +230,8 @@ export async function createPurchaseOrder(params: CreatePOParams) {
 
   const resolvedItems = await Promise.all(
     resueltos.map(async ({ item, insumo, producto }) => {
-      if (insumo) return { ...item, rawMaterialId: insumo.id }
+      // hz:7b93121d:D2: una unidad que no se podría recibir (o ninguna, que antes era PIECE) se guarda como la del insumo.
+      if (insumo) return { ...item, rawMaterialId: insumo.id, unit: unidadDelRenglonAGuardar(item.unit, insumo.unit, false) }
       // Se vuelve a buscar justo antes de crearlo: otra orden del mismo producto pudo crearlo mientras tanto (Codex t0b-r7 #1).
       const rm = await crearOReusar(
         () => prisma.rawMaterial.findFirst({ where: { venueId, sku: producto!.sku, deletedAt: null }, select: { id: true } }),
@@ -253,7 +254,7 @@ export async function createPurchaseOrder(params: CreatePOParams) {
             select: { id: true },
           }),
       )
-      return { ...item, rawMaterialId: rm.id }
+      return { ...item, rawMaterialId: rm.id, unit: unidadDelRenglonAGuardar(item.unit, 'PIECE', false) }
     }),
   )
 

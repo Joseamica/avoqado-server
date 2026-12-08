@@ -76,6 +76,32 @@ export const motivoDeUnidadDelRenglon = (
 ): string | null => (esUnidadDeTemperatura(unidadDelRenglon) && unidadDelRenglon !== unidadDelArticulo ? TEMPERATURA_NO_ES_CANTIDAD : null)
 
 /**
+ * hz:7b93121d:D2: la unidad con que se GUARDA un renglón SIN presentación (con presentación se guarda la base del insumo).
+ *
+ * Recibir exige que la unidad del renglón sea del mismo tipo que la del insumo (kilos con gramos, no kilos con litros) o IGUAL a
+ * la del producto. Una que no cumple dejaba la orden imposible de recibir: el asistente del panel mandaba siempre KILOGRAM, y el
+ * POS sin unidad guardaba PIECE. En el panel la cantidad se teclea junto a la unidad del artículo, así que eso quiso decir quien
+ * compra: se guarda la del artículo. Una compatible pero distinta (gramos de un insumo en kilos) se respeta. Las temperaturas las
+ * rechaza antes `motivoDeUnidadDelRenglon`.
+ *
+ * `unidadYaGuardada` (sólo al EDITAR): la unidad con que este artículo ya estaba en la orden. Si el renglón la conserva, no se
+ * toca: no se distingue un renglón viejo mal guardado de un artículo que cambió de unidad DESPUÉS de la orden (un producto que
+ * pasó de pieza a «por peso»), y normalizar ese volvería «2 piezas» en «2 kg» sin avisar. Recibir lo sigue frenando con su aviso.
+ */
+export function unidadDelRenglonAGuardar(
+  unidadDelRenglon: Unit | string | null | undefined,
+  unidadDelArticulo: Unit | null | undefined,
+  esProducto: boolean,
+  unidadYaGuardada?: Unit,
+): Unit {
+  if (!unidadDelArticulo || unidadDelRenglon === unidadDelArticulo) return unidadDelRenglon as Unit
+  if (unidadYaGuardada && unidadDelRenglon === unidadYaGuardada) return unidadYaGuardada
+  const tipo = UNIT_METADATA[unidadDelRenglon as Unit]?.type
+  const seRecibe = !esProducto && tipo !== undefined && tipo === UNIT_METADATA[unidadDelArticulo]?.type
+  return seRecibe ? (unidadDelRenglon as Unit) : unidadDelArticulo
+}
+
+/**
  * Lo único peligroso al RECIBIR: convertir entre °C y °F, que lleva desplazamiento (10 °C = 50 °F, 0 °C = 32 °F) y rompe
  * «cantidad × costo». En la misma unidad (o con presentación, que multiplica por un factor) no hay conversión: un renglón viejo
  * de un insumo o producto viejo en °C se recibe como siempre (Codex t0b-r2 #1 y #2; hay 0 en producción, medido el 6-dic).

@@ -35,6 +35,7 @@ import {
   convierteEntreTemperaturas,
   motivoDeRenglonDeCompraInvalido,
   motivoDeUnidadDelRenglon,
+  unidadDelRenglonAGuardar,
 } from '../shared/renglonDeCompra'
 import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
@@ -151,6 +152,9 @@ export function calcularTotalesDeOrden(
  * comparaba `findMany().length` contra `items.length`, así que repetir el mismo insumo
  * en dos renglones respondía "Some raw materials not found" y mandaba al usuario a
  * buscar un insumo que sí existía. Ahora el mensaje nombra qué id no se encontró.
+ *
+ * Devuelve, por renglón, la unidad con que se guarda si no lleva presentación (hz:7b93121d:D2, `unidadDelRenglonAGuardar`):
+ * reúsa las unidades que ya leyó aquí, sin otra consulta. `yaGuardadas` (artículo → unidad) sólo al editar.
  */
 async function verificarRenglonesDelVenue(
   venueId: string,
@@ -162,7 +166,8 @@ async function verificarRenglonesDelVenue(
     quantityOrdered?: number | Decimal
     presentationName?: string
   }>,
-): Promise<void> {
+  yaGuardadas?: Map<string, Unit>,
+): Promise<Unit[]> {
   // D41 · T0b: el chatbot crea por aquí sin pasar por el esquema del panel.
   for (const item of items) {
     const motivo = motivoDeRenglonDeCompraInvalido(item)
@@ -191,6 +196,7 @@ async function verificarRenglonesDelVenue(
     return [...veces.entries()].filter(([, n]) => n > 1).map(([id]) => id)
   }
   const articulosRepetidos = [...repetidos(items.map(i => i.rawMaterialId)), ...repetidos(items.map(i => i.productId))]
+  const unidadDelArticulo = new Map<string, Unit | null>()
 
   if (articulosRepetidos.length > 0) {
     throw new AppError(
@@ -209,6 +215,7 @@ async function verificarRenglonesDelVenue(
     if (faltantes.length > 0) {
       throw new AppError(`No se encontraron estos insumos en la sucursal: ${faltantes.join(', ')}`, 404)
     }
+    for (const e of encontrados) unidadDelArticulo.set(e.id, e.unit)
     // D41 · T0b: con presentación la unidad del renglón se vuelve la del insumo al guardar, así que no hay nada que comparar.
     for (const item of items) {
       if (!item.rawMaterialId || item.presentationName) continue
@@ -226,6 +233,7 @@ async function verificarRenglonesDelVenue(
     if (faltantes.length > 0) {
       throw new AppError(`No se encontraron estos productos en la sucursal: ${faltantes.join(', ')}`, 404)
     }
+    for (const e of encontrados) unidadDelArticulo.set(e.id, e.unit)
     for (const item of items) {
       if (!item.productId) continue
       const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.productId)?.unit)
@@ -242,6 +250,16 @@ async function verificarRenglonesDelVenue(
       )
     }
   }
+
+  return items.map(item => {
+    const id = item.rawMaterialId ?? item.productId
+    return unidadDelRenglonAGuardar(
+      item.unit,
+      id ? unidadDelArticulo.get(id) : null,
+      !item.rawMaterialId,
+      id ? yaGuardadas?.get(id) : undefined,
+    )
+  })
 }
 
 /**
@@ -702,7 +720,7 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
     throw new AppError(`El proveedor "${supplier.name}" está dado de baja. Reactívalo en Proveedores si quieres volver a comprarle.`, 400)
   }
 
-  await verificarRenglonesDelVenue(venueId, data.items)
+  const unidadesAGuardar = await verificarRenglonesDelVenue(venueId, data.items)
 
   // Calculate totals
   const subtotal = data.items.reduce((sum, item) => {
@@ -760,7 +778,7 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
               quantityOrdered: item.quantityOrdered,
               // Con presentación, la unidad del renglón es la BASE del insumo: el
               // enum no puede decir "caja", eso lo dice `presentationName`.
-              unit: presentation ? presentation.baseUnit : (item.unit as Unit),
+              unit: presentation ? presentation.baseUnit : unidadesAGuardar[index],
               unitPrice: item.unitPrice,
               total: itemTotal,
               quantityReceived: 0,
@@ -838,6 +856,7 @@ export async function updatePurchaseOrder(
   }
 
   let updatedPresentationSnapshots = new Map<number, { name: string; factor: Decimal; baseUnit: Unit }>()
+  let unidadesAGuardar: Unit[] = []
 
   // If items are being updated, recalculate totals
   if (data.items) {
@@ -858,8 +877,13 @@ export async function updatePurchaseOrder(
     }
 
     // Misma verificación que al crear: sin esto, editar podía conectar el insumo o el
-    // producto de OTRO local.
-    await verificarRenglonesDelVenue(venueId, data.items)
+    // producto de OTRO local. Lo que ya estaba guardado con su unidad no se toca (hz:7b93121d:D2).
+    const yaGuardadas = new Map<string, Unit>()
+    for (const i of existingOrder.items) {
+      const id = i.rawMaterialId ?? i.productId
+      if (id) yaGuardadas.set(id, i.unit)
+    }
+    unidadesAGuardar = await verificarRenglonesDelVenue(venueId, data.items, yaGuardadas)
 
     const subtotal = data.items.reduce((sum, item) => {
       return sum.add(new Decimal(item.unitPrice).mul(item.quantityOrdered))
@@ -924,7 +948,7 @@ export async function updatePurchaseOrder(
                   ...(item.rawMaterialId ? { rawMaterial: { connect: { id: item.rawMaterialId } } } : {}),
                   ...(item.productId ? { product: { connect: { id: item.productId } } } : {}),
                   quantityOrdered: item.quantityOrdered,
-                  unit: presentation ? presentation.baseUnit : (item.unit as Unit),
+                  unit: presentation ? presentation.baseUnit : unidadesAGuardar[index],
                   unitPrice: item.unitPrice,
                   total: itemTotal,
                   quantityReceived: 0,
