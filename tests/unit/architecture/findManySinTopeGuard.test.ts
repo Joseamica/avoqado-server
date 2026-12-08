@@ -168,7 +168,6 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/attendanceLiveAlert.ts': 2,
   'src/services/dashboard/attendancePayroll.service.ts': 1,
   'src/services/dashboard/auth.service.ts': 1,
-  'src/services/dashboard/autoReorder.service.ts': 3,
   'src/services/dashboard/availableBalance.dashboard.service.ts': 2,
   'src/services/dashboard/badReviewNotification.service.ts': 1,
   // 2026-09-01: availableBalance bajó de 8 → 0. Calendar, byCardType, projection y

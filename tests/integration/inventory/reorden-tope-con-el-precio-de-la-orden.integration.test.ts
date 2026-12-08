@@ -218,6 +218,15 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     }
   }
 
+  function interceptQuery(db: Prisma.TransactionClient, fragment: string, around: (read: () => Promise<unknown>) => Promise<unknown>) {
+    const queryRaw = db.$queryRaw.bind(db)
+    return jest.spyOn(db, '$queryRaw').mockImplementation((async (query: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) => {
+      const read = () => queryRaw(query, ...values)
+      const text = 'sql' in query ? query.sql : query.join('')
+      return text.includes(fragment) ? around(read) : read()
+    }) as never)
+  }
+
   const configR20 = { enabled: true, dailyCapMxn: null, minUrgency: 'LOW' } as const
 
   it('r20-1: urgency and consumption belong to the same side of a sale', async () => {
@@ -227,11 +236,10 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     const config = { ...configR20, minUrgency: 'HIGH' } as const
     let saleCommitted = false
     const result = await duranteLectura(
-      db => {
-        const read = db.rawMaterialMovement.findMany.bind(db.rawMaterialMovement)
-        return jest.spyOn(db.rawMaterialMovement, 'findMany').mockImplementation((async (args: Prisma.RawMaterialMovementFindManyArgs) => {
-          const rows = await read(args)
-          if (!saleCommitted && args.where?.rawMaterialId === n.rawMaterialId) {
+      db =>
+        interceptQuery(db, 'FROM "RawMaterialMovement"', async read => {
+          const rows = await read()
+          if (!saleCommitted) {
             saleCommitted = true
             await prisma.$transaction(async tx => {
               await tx.rawMaterial.update({ where, data: { currentStock: 3 } })
@@ -249,8 +257,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
             })
           }
           return rows
-        }) as never)
-      },
+        }),
       () => correr(n.venueId, config, reordenPremium),
     )
     expect(saleCommitted).toBe(true)
@@ -263,11 +270,10 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     const n = await negocioConDescuentoPorVolumen({ precio: '10', descuento: '0' })
     let replaced = false
     const result = await duranteLectura(
-      db => {
-        const read = db.supplier.findMany.bind(db.supplier)
-        return jest.spyOn(db.supplier, 'findMany').mockImplementation((async (args: Prisma.SupplierFindManyArgs) => {
-          const rows = await read(args)
-          if (!replaced && args.where?.venueId === n.venueId) {
+      db =>
+        interceptQuery(db, 'FROM "SupplierPricing"', async read => {
+          const rows = await read()
+          if (!replaced) {
             replaced = true
             const where = { supplierId: n.supplierId, rawMaterialId: n.rawMaterialId, active: true }
             const previous = await prisma.supplierPricing.findFirstOrThrow({ where })
@@ -285,8 +291,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
             })
           }
           return rows
-        }) as never)
-      },
+        }),
       () => correr(n.venueId, configR20, reordenPremium),
     )
     expect(replaced).toBe(true)
@@ -294,7 +299,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     expect((await ficha(n.venueId)).review.items[0].unitPrice).toBe('10.00')
   })
 
-  it('r20-3: two materials use the same supplier lead time even if it changes between their reads', async () => {
+  it('r20-3: two materials use the same supplier lead time even if it changes after the rate read', async () => {
     const n = await negocioConDescuentoPorVolumen({ precio: '10', descuento: '0', insumos: 2 })
     await prisma.supplier.update({ where: { id: n.supplierId }, data: { leadTimeDays: 1 } })
     const slower = await prisma.supplier.create({ data: { venueId: n.venueId, name: 'Proveedor alterno', leadTimeDays: 2 } })
@@ -308,25 +313,18 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
         effectiveFrom: new Date(Date.now() - 86400000),
       })),
     })
-    let edited: Promise<unknown> | undefined
+    let edited = false
     const result = await duranteLectura(
-      db => {
-        const read = db.supplier.findMany.bind(db.supplier)
-        return jest.spyOn(db.supplier, 'findMany').mockImplementation((async (args: Prisma.SupplierFindManyArgs) => {
-          if (args.where?.venueId !== n.venueId) return read(args)
-          if (edited) {
-            await edited
-            return read(args)
-          }
-          const before = read(args)
-          edited = before.then(() => prisma.supplier.update({ where: { id: n.supplierId }, data: { leadTimeDays: 3 } }))
-          await edited
+      db =>
+        interceptQuery(db, 'FROM "SupplierPricing"', async read => {
+          const before = await read()
+          await prisma.supplier.update({ where: { id: n.supplierId }, data: { leadTimeDays: 3 } })
+          edited = true
           return before
-        }) as never)
-      },
+        }),
       () => correr(n.venueId, configR20, reordenPremium),
     )
-    expect(edited).toBeDefined()
+    expect(edited).toBe(true)
     expect(result).toMatchObject({ ordersCreated: 1, itemsOrdered: 2 })
     expect(await prisma.purchaseOrder.findFirst({ where: { venueId: n.venueId } })).toMatchObject({ supplierId: n.supplierId })
   })
@@ -532,6 +530,61 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       expect(await limited.purchaseOrder.findMany({ where: { venueId: n.venueId }, select: { orderNumber: true }, take: 2 })).toEqual([
         { orderNumber: expect.stringMatching(/^PO\d{8}-001$/) },
       ])
+    } finally {
+      transactions.mockRestore()
+      await limited.$disconnect()
+    }
+  })
+
+  it('r22-1: the nightly job prepares from a new snapshot after the purchase folio is held for two seconds', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await prisma.venue.update({ where: { id: n.venueId }, data: { autoReorderConfig: configR20 } })
+    let folioLocked!: () => void
+    const ready = new Promise<void>(resolve => (folioLocked = resolve))
+    const holding = prisma.$transaction(async tx => {
+      await apartarFolio(tx, n.venueId)
+      await tx.supplierPricing.updateMany({
+        where: { rawMaterialId: n.rawMaterialId, supplierId: n.supplierId },
+        data: { pricePerUnit: 50 },
+      })
+      folioLocked()
+      await tx.$executeRaw`SELECT pg_sleep(2)`
+    })
+    try {
+      await aTiempo(Promise.race([ready, holding]), 3_000, 'purchase folio held')
+      expect(await new NightlyLowStockJob().runNow(n.venueId)).toMatchObject({ errors: 0 })
+      expect((await ficha(n.venueId)).review.items[0].unitPrice).toBe('25.00')
+    } finally {
+      await holding
+    }
+  })
+
+  it('r22-3: one and 200 shortages use the same number of reads and prepare within ten seconds', async () => {
+    const venues = await Promise.all([negocioConDescuentoPorVolumen(), negocioConDescuentoPorVolumen({ insumos: 200 })])
+    const url = new URL(process.env.TEST_DATABASE_URL!)
+    url.searchParams.set('connection_limit', '1')
+    const limited = new PrismaClient({ datasources: { db: { url: url.href } }, log: [{ emit: 'event', level: 'query' }] })
+    let reads = 0
+    limited.$on('query', event => {
+      if (/^\s*SELECT\b/i.test(event.query)) reads++
+    })
+    const transactions = jest.spyOn(prisma, '$transaction').mockImplementation(limited.$transaction.bind(limited))
+    try {
+      const samples = []
+      for (const venue of venues) {
+        reads = 0
+        const start = performance.now()
+        const result = await correr(venue.venueId, configR20, reordenPremium)
+        samples.push({ reads, ms: Math.round(performance.now() - start) })
+        expect(result).toMatchObject({ ordersCreated: 1, itemsOrdered: venue.rawMaterialIds.length })
+      }
+      console.info('Reorder reads and elapsed time for 1 and 200 shortages', samples)
+      expect(samples[0].reads).toBeGreaterThan(0)
+      expect(samples[1].reads).toBe(samples[0].reads)
+      expect(samples[1].ms).toBeLessThan(10_000)
+      expect(await prisma.purchaseOrderItem.count({ where: { purchaseOrder: { venueId: venues[1].venueId, autoGenerated: true } } })).toBe(
+        200,
+      )
     } finally {
       transactions.mockRestore()
       await limited.$disconnect()
@@ -1190,14 +1243,17 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
         options: unknown,
       ) =>
         (original as any)(async (tx: Prisma.TransactionClient) => {
-          const findMany = tx.purchaseOrderItem.findMany.bind(tx.purchaseOrderItem)
-          jest.spyOn(tx.purchaseOrderItem, 'findMany').mockImplementationOnce((async (args: Prisma.PurchaseOrderItemFindManyArgs) => {
-            const before = timing === 'after' ? await findMany(args) : undefined
+          const query = interceptQuery(tx, 'FROM "PurchaseOrderItem" i', async read => {
+            const before = timing === 'after' ? await read() : undefined
             parked.soltar()
             await receiving
-            return before ?? findMany(args)
-          }) as never)
-          return work(tx)
+            return before ?? read()
+          })
+          try {
+            return await work(tx)
+          } finally {
+            query.mockRestore()
+          }
         }, options)) as never)
       try {
         const result = await correr(n.venueId, { enabled: true, dailyCapMxn: null, minUrgency: 'LOW' }, reordenPremium)

@@ -2,7 +2,7 @@ import prisma from '../../utils/prismaClient'
 import { Decimal } from '@prisma/client/runtime/library'
 import { Unit, RawMaterialCategory, Prisma, PurchaseOrderStatus } from '@prisma/client'
 import AppError, { ConflictError } from '../../errors/AppError'
-import { getSupplierRecommendations } from './supplier.service'
+import { getReorderSupplierOffers, rankSupplierOffers } from './supplier.service'
 import { logAction } from './activity-log.service'
 import { venueHasFeatureAccess, getVenueBaseTier } from '../access/basePlan.service'
 import { hasCapabilityGrant } from '../access/capabilityGrants.service'
@@ -12,6 +12,7 @@ import { utcTs } from '../../utils/sqlDates'
 import { ConcurrencyLimiter } from '../../utils/concurrencyLimiter'
 import { retry } from '../../utils/retry'
 import { isSerializationFailure } from '../../utils/serializableRetry'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 /**
  * Auto-Reorder Suggestion System
@@ -246,53 +247,6 @@ export interface AutoReorderDeps {
   gastoAutomaticoDeHoy: typeof gastoAutomaticoDeHoy
 }
 
-/**
- * Get suggested quantity based on historical usage
- * Uses exponential moving average for demand forecasting
- */
-async function calculateSuggestedQuantity(
-  db: Prisma.TransactionClient,
-  venueId: string,
-  rawMaterialId: string,
-  endDate: Date,
-): Promise<number> {
-  const daysToForecast = 30
-  const startDate = new Date(endDate)
-  startDate.setDate(startDate.getDate() - 90) // Last 90 days of data
-
-  // Get usage movements
-  const movements = await db.rawMaterialMovement.findMany({
-    where: {
-      venueId,
-      rawMaterialId,
-      createdAt: {
-        gte: startDate,
-        lte: endDate,
-      },
-      type: 'USAGE',
-    },
-    orderBy: {
-      createdAt: 'asc',
-    },
-  })
-
-  if (movements.length === 0) {
-    return 0 // No historical data, cannot forecast
-  }
-
-  // Calculate daily average usage
-  const totalUsage = movements.reduce((sum, m) => sum.add(m.quantity.abs()), new Decimal(0))
-  const daysWithData = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24))
-  const avgDailyUsage = totalUsage.div(daysWithData)
-
-  // Forecast for specified days + safety stock (25%)
-  const forecastedUsage = avgDailyUsage.mul(daysToForecast)
-  const safetyStock = forecastedUsage.mul(0.25)
-  const suggestedQuantity = forecastedUsage.add(safetyStock)
-
-  return Math.ceil(suggestedQuantity.toNumber())
-}
-
 /** Urgencia por la existencia contra el punto de reorden: la misma regla para la sugerencia y para la corrida (D42, Codex r4 #2). */
 /** Existencia como fracción del punto de reorden (1 = justo en el punto). */
 export function nivelDeExistencia(currentStock: Decimal, reorderPoint: Decimal): Decimal {
@@ -325,8 +279,10 @@ export async function getReorderSuggestions(
       venueId,
       active: true,
       deletedAt: null,
+      ...(!options && { currentStock: { lte: db.rawMaterial.fields.reorderPoint } }),
       ...(options?.category && { category: options.category as RawMaterialCategory }),
     },
+    select: { id: true, name: true, sku: true, category: true, unit: true, currentStock: true, reorderPoint: true },
     ...(options?.limit && { take: options.limit }),
     ...(options?.offset && { skip: options.offset }),
   })
@@ -340,80 +296,97 @@ export async function getReorderSuggestions(
     return rm.currentStock.lessThanOrEqualTo(rm.reorderPoint)
   })
 
-  // Generate suggestions for each material
-  const suggestions = await Promise.all(
-    materialsNeedingReorder.map(async rm => {
-      // Calculate suggested order quantity
-      const suggestedQuantity = await calculateSuggestedQuantity(db, venueId, rm.id, asOf)
+  const materialIds = materialsNeedingReorder.map(rm => rm.id)
+  const start90 = new Date(asOf)
+  const start30 = new Date(asOf)
+  start90.setDate(start90.getDate() - 90)
+  start30.setDate(start30.getDate() - 30)
+  const daysFrom = (start: Date) => Math.ceil((asOf.getTime() - start.getTime()) / 86_400_000)
+  const days90 = daysFrom(start90)
+  const days30 = Math.max(1, daysFrom(start30))
+  const usage = materialIds.length
+    ? await db.$queryRaw<{ rawMaterialId: string; used90: Decimal; used30: Decimal | null }[]>`
+        SELECT "rawMaterialId", SUM(ABS(quantity)) AS "used90",
+          SUM(ABS(quantity)) FILTER (WHERE "createdAt" >= ${utcTs(start30)}) AS "used30"
+        FROM "RawMaterialMovement"
+        WHERE "venueId" = ${venueId} AND type = 'USAGE' AND "rawMaterialId" = ANY(${materialIds}::text[])
+          AND "createdAt" BETWEEN ${utcTs(start90)} AND ${utcTs(asOf)}
+        GROUP BY "rawMaterialId"
+      `
+    : []
+  const usageByMaterial = new Map(usage.map(row => [row.rawMaterialId, row]))
+  const offers = materialIds.length ? await getReorderSupplierOffers(db, venueId, materialIds, asOf) : null
 
-      // Get supplier recommendations
-      const suppliers = await getSupplierRecommendations(venueId, rm.id, suggestedQuantity, undefined, asOf, db)
+  const suggestions = materialsNeedingReorder.map(rm => {
+    const history = usageByMaterial.get(rm.id)
+    const forecastedUsage = history?.used90.div(days90).mul(30)
+    const suggestedQuantity = forecastedUsage ? Math.ceil(forecastedUsage.add(forecastedUsage.mul(0.25)).toNumber()) : 0
+    const suppliers = rankSupplierOffers(offers?.get(rm.id) ?? [], suggestedQuantity)
 
-      // Get best supplier (highest score)
-      const bestSupplier = suppliers.length > 0 ? suppliers[0] : null
+    // Get best supplier (highest score)
+    const bestSupplier = suppliers.length > 0 ? suppliers[0] : null
 
-      const urgency = urgenciaDelInsumo(rm.currentStock, rm.reorderPoint)
+    const urgency = urgenciaDelInsumo(rm.currentStock, rm.reorderPoint)
 
-      // Calculate estimated cost
-      const estimatedCost = bestSupplier ? bestSupplier.analysis.totalCost : null
+    // Calculate estimated cost
+    const estimatedCost = bestSupplier ? bestSupplier.analysis.totalCost : null
 
-      // Calculate days until stockout based on usage rate
-      const avgDailyUsage = await calculateAverageDailyUsage(db, venueId, rm.id, asOf)
-      const daysUntilStockout = avgDailyUsage > 0 ? Math.floor(rm.currentStock.toNumber() / avgDailyUsage) : null
+    // Calculate days until stockout based on usage rate
+    const avgDailyUsage = history?.used30?.div(days30).toNumber() ?? 0
+    const daysUntilStockout = avgDailyUsage > 0 ? Math.floor(rm.currentStock.toNumber() / avgDailyUsage) : null
 
-      return {
-        rawMaterial: {
-          id: rm.id,
-          name: rm.name,
-          sku: rm.sku,
-          category: rm.category,
-          unit: rm.unit,
-          currentStock: rm.currentStock.toNumber(),
-          reorderPoint: rm.reorderPoint.toNumber(),
-          stockLevel: nivelDeExistencia(rm.currentStock, rm.reorderPoint).toNumber(),
-        },
-        suggestion: {
-          urgency,
-          suggestedQuantity,
-          estimatedCost,
-          daysUntilStockout,
-          recommendedSupplier: bestSupplier
-            ? {
-                id: bestSupplier.supplier.id,
-                name: bestSupplier.supplier.name,
-                leadTimeDays: bestSupplier.supplier.leadTimeDays,
-                pricePerUnit: bestSupplier.pricing.pricePerUnit,
-                // D42: el precio por ESTA cantidad, con el descuento por volumen; es el que lleva la orden.
-                effectivePrice: bestSupplier.pricing.effectivePrice,
-                // D42: la unidad de la tarifa; el reorden automático no manda una orden si no es la del insumo.
-                unit: bestSupplier.pricing.unit,
-                // Identifica la tarifa de la sugerencia.
-                pricingId: bestSupplier.pricing.id,
-                totalCost: bestSupplier.analysis.totalCost,
-                estimatedDeliveryDate: new Date(asOf.getTime() + bestSupplier.supplier.leadTimeDays * 24 * 60 * 60 * 1000),
-                meetsMinimumOrder: bestSupplier.analysis.meetsMinimumOrder,
-              }
-            : null,
-          alternativeSuppliers: suppliers.slice(1, 4).map(s => ({
-            id: s.supplier.id,
-            name: s.supplier.name,
-            pricePerUnit: s.pricing.pricePerUnit,
-            totalCost: s.analysis.totalCost,
-            leadTimeDays: s.supplier.leadTimeDays,
-            score: s.analysis.scores.totalScore,
-          })),
-        },
-        analysis: {
-          hasSuppliers: suppliers.length > 0,
-          supplierCount: suppliers.length,
-          avgDailyUsage,
-          forecastPeriodDays: 30,
-          includesSafetyStock: true,
-          safetyStockPercentage: 25,
-        },
-      }
-    }),
-  )
+    return {
+      rawMaterial: {
+        id: rm.id,
+        name: rm.name,
+        sku: rm.sku,
+        category: rm.category,
+        unit: rm.unit,
+        currentStock: rm.currentStock.toNumber(),
+        reorderPoint: rm.reorderPoint.toNumber(),
+        stockLevel: nivelDeExistencia(rm.currentStock, rm.reorderPoint).toNumber(),
+      },
+      suggestion: {
+        urgency,
+        suggestedQuantity,
+        estimatedCost,
+        daysUntilStockout,
+        recommendedSupplier: bestSupplier
+          ? {
+              id: bestSupplier.supplier.id,
+              name: bestSupplier.supplier.name,
+              leadTimeDays: bestSupplier.supplier.leadTimeDays,
+              pricePerUnit: bestSupplier.pricing.pricePerUnit,
+              // D42: el precio por ESTA cantidad, con el descuento por volumen; es el que lleva la orden.
+              effectivePrice: bestSupplier.pricing.effectivePrice,
+              // D42: la unidad de la tarifa; el reorden automático no manda una orden si no es la del insumo.
+              unit: bestSupplier.pricing.unit,
+              // Identifica la tarifa de la sugerencia.
+              pricingId: bestSupplier.pricing.id,
+              totalCost: bestSupplier.analysis.totalCost,
+              estimatedDeliveryDate: new Date(asOf.getTime() + bestSupplier.supplier.leadTimeDays * 24 * 60 * 60 * 1000),
+              meetsMinimumOrder: bestSupplier.analysis.meetsMinimumOrder,
+            }
+          : null,
+        alternativeSuppliers: suppliers.slice(1, 4).map(s => ({
+          id: s.supplier.id,
+          name: s.supplier.name,
+          pricePerUnit: s.pricing.pricePerUnit,
+          totalCost: s.analysis.totalCost,
+          leadTimeDays: s.supplier.leadTimeDays,
+          score: s.analysis.scores.totalScore,
+        })),
+      },
+      analysis: {
+        hasSuppliers: suppliers.length > 0,
+        supplierCount: suppliers.length,
+        avgDailyUsage,
+        forecastPeriodDays: 30,
+        includesSafetyStock: true,
+        safetyStockPercentage: 25,
+      },
+    }
+  })
 
   // Sort by urgency (CRITICAL first, then by days until stockout)
   const urgencyOrder = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 }
@@ -443,38 +416,6 @@ export async function getReorderSuggestions(
 }
 
 /**
- * Calculate average daily usage for a raw material
- */
-async function calculateAverageDailyUsage(
-  db: Prisma.TransactionClient,
-  venueId: string,
-  rawMaterialId: string,
-  endDate: Date,
-): Promise<number> {
-  const startDate = new Date(endDate)
-  startDate.setDate(startDate.getDate() - 30) // Last 30 days
-
-  const usageData = await db.rawMaterialMovement.findMany({
-    where: {
-      venueId,
-      rawMaterialId,
-      createdAt: {
-        gte: startDate,
-        lte: endDate,
-      },
-      type: 'USAGE',
-    },
-  })
-
-  if (usageData.length === 0) return 0
-
-  const totalUsage = usageData.reduce((sum, m) => sum.add(m.quantity.abs()), new Decimal(0))
-  const days = Math.max(1, Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)))
-
-  return totalUsage.div(days).toNumber()
-}
-
-/**
  * Create purchase orders from reorder suggestions
  * Automatically generates POs for materials with supplier recommendations
  */
@@ -498,7 +439,8 @@ export async function createPurchaseOrdersFromSuggestions(
   }
 
   const suggestions = options?.sugerencias ?? (await getReorderSuggestions(venueId)).suggestions
-  const relevantSuggestions = suggestions.filter(s => rawMaterialIds.includes(s.rawMaterial.id))
+  const requestedIds = new Set(rawMaterialIds)
+  const relevantSuggestions = suggestions.filter(s => requestedIds.has(s.rawMaterial.id))
 
   if (relevantSuggestions.length === 0) {
     throw new AppError('No valid suggestions found for the specified materials', 404)
@@ -563,16 +505,16 @@ export async function createPurchaseOrdersFromSuggestions(
             approvedAt: new Date(),
           }),
           items: {
-            create: items.map(item => ({
-              rawMaterial: {
-                connect: { id: item.rawMaterialId },
-              },
-              quantityOrdered: item.quantity,
-              unit: item.unit as Unit,
-              unitPrice: item.pricePerUnit,
-              total: new Decimal(item.quantity).mul(item.pricePerUnit),
-              quantityReceived: 0,
-            })),
+            createMany: {
+              data: items.map(item => ({
+                rawMaterialId: item.rawMaterialId,
+                quantityOrdered: item.quantity,
+                unit: item.unit as Unit,
+                unitPrice: item.pricePerUnit,
+                total: new Decimal(item.quantity).mul(item.pricePerUnit),
+                quantityReceived: 0,
+              })),
+            },
           },
         },
         include: {
@@ -623,6 +565,21 @@ export async function createPurchaseOrdersFromSuggestions(
 const preparacionesEnParalelo = new ConcurrencyLimiter(2)
 const corridasPorSucursal = new Map<string, { cola: Promise<void>; esperando: Promise<AutoReorderRunResult> | null }>()
 
+async function retryWhileReorderBusy<T>(attempt: () => Promise<T>, waitMs: number): Promise<T> {
+  const deadline = performance.now() + waitMs
+  let delay = 40
+  for (;;) {
+    try {
+      return await attempt()
+    } catch (error) {
+      const remaining = deadline - performance.now()
+      if (!(error instanceof ConflictError) || error.code !== 'AUTO_REORDER_BUSY' || remaining <= 0) throw error
+      await sleep(Math.min(remaining, delay * (0.8 + Math.random() * 0.4)))
+      delay = Math.min(delay * 2, 2_000)
+    }
+  }
+}
+
 /**
  * Corre el reorden automático de una sucursal: la noche, «Ejecutar ahora» y cada cobro que lo dispara pasan por aquí. Dos llamadas a la
  * vez nunca corren juntas; la segunda corre en cuanto la primera termina y la tercera se junta con la segunda.
@@ -631,7 +588,12 @@ export function runAutoReorderForVenue(
   venueId: string,
   prefetchedConfig?: AutoReorderConfig,
   deps?: Partial<AutoReorderDeps>,
+  source?: 'manual' | 'nightly',
 ): Promise<AutoReorderRunResult> {
+  if (source) {
+    // Let other callers use the venue queue during the longer wait for a purchase to finish.
+    return retryWhileReorderBusy(() => runAutoReorderForVenue(venueId, prefetchedConfig, deps), source === 'nightly' ? 60_000 : 3_000)
+  }
   let fila = corridasPorSucursal.get(venueId)
   if (!fila) {
     fila = { cola: Promise.resolve(), esperando: null }
@@ -688,111 +650,114 @@ export async function correrReordenDeLaSucursal(
   const accessIssue = await autoReorderAccessIssue(venueId, d)
   if (accessIssue) return { ...ZERO_RESULT, reason: accessIssue }
 
-  const corrida = await retry(
-    () =>
-      preparacionesEnParalelo.run(() =>
-        prisma.$transaction(
-          async foto => {
-            // The first statement fixes the snapshot. If either lock is busy, release it and retry with a fresh snapshot.
-            const [{ ahora, libre }] = await foto.$queryRaw<{ ahora: Date; libre: boolean }[]>`
+  const prepare = () =>
+    retry(
+      () =>
+        preparacionesEnParalelo.run(() =>
+          prisma.$transaction(
+            async foto => {
+              // The first statement fixes the snapshot. If either lock is busy, release it and retry with a fresh snapshot.
+              const [{ ahora, libre }] = await foto.$queryRaw<{ ahora: Date; libre: boolean }[]>`
             SELECT clock_timestamp() AS ahora,
               CASE WHEN pg_try_advisory_xact_lock(${llaveDelReorden(venueId)})
                 THEN pg_try_advisory_xact_lock(${llaveDelFolio(venueId)})
                 ELSE false END AS libre
           `
-            if (!libre) throw new ConflictError('Hay una corrida o un guardado en curso. Intenta de nuevo.', 'AUTO_REORDER_BUSY')
-            const venue = await foto.venue.findUnique({ where: { id: venueId }, select: { autoReorderConfig: true, timezone: true } })
-            const vigente = parseAutoReorderConfig(venue?.autoReorderConfig ?? null)
-            if (!vigente.enabled) return { apagado: true as const }
+              if (!libre) return { ocupado: true as const }
+              const venue = await foto.venue.findUnique({ where: { id: venueId }, select: { autoReorderConfig: true, timezone: true } })
+              const vigente = parseAutoReorderConfig(venue?.autoReorderConfig ?? null)
+              if (!vigente.enabled) return { apagado: true as const }
 
-            const { suggestions } = await d.getReorderSuggestions(venueId, undefined, foto, ahora)
-            const result: AutoReorderRunResult = { ...ZERO_RESULT, ran: true }
-            if (suggestions.length === 0) {
-              result.reason = 'nothing_low'
-              return { result, finalIds: [], creadas: null }
-            }
-            let candidatos = suggestions.filter(s => {
-              if (!s.suggestion.recommendedSupplier) {
-                result.skippedNoSupplier++
-                return false
+              const { suggestions } = await d.getReorderSuggestions(venueId, undefined, foto, ahora)
+              const result: AutoReorderRunResult = { ...ZERO_RESULT, ran: true }
+              if (suggestions.length === 0) {
+                result.reason = 'nothing_low'
+                return { result, finalIds: [], creadas: null }
               }
-              if (s.suggestion.suggestedQuantity <= 0) return false
-              if (tarifaUsable(s)) return true
-              result.skippedTarifaNoUsable++
-              return false
-            })
-            if (candidatos.length === 0) return { result, finalIds: [], creadas: null }
+              let candidatos = suggestions.filter(s => {
+                if (!s.suggestion.recommendedSupplier) {
+                  result.skippedNoSupplier++
+                  return false
+                }
+                if (s.suggestion.suggestedQuantity <= 0) return false
+                if (tarifaUsable(s)) return true
+                result.skippedTarifaNoUsable++
+                return false
+              })
+              if (candidatos.length === 0) return { result, finalIds: [], creadas: null }
 
-            const gasto =
-              vigente.dailyCapMxn === null
-                ? null
-                : await d.gastoAutomaticoDeHoy(foto, venueId, venueStartOfDay(venue?.timezone || undefined, ahora))
-            const cortePorRechazo = new Date(ahora.getTime() - DIAS_QUE_UNA_RECHAZADA_FRENA_LA_RECOMPRA * 24 * 60 * 60 * 1000)
-            const openItems = await foto.purchaseOrderItem.findMany({
-              where: {
-                rawMaterialId: { in: candidatos.map(s => s.rawMaterial.id) },
-                purchaseOrder: {
-                  venueId,
-                  OR: [
-                    { status: { in: OPEN_PO_STATUSES } },
-                    { status: PurchaseOrderStatus.REJECTED, rejectedAt: { gte: cortePorRechazo } },
-                  ],
-                },
-              },
-              select: { rawMaterialId: true, purchaseOrder: { select: { status: true } } },
-            })
-            const abiertas = new Set(openItems.map(i => i.rawMaterialId))
-            result.skippedRejectedPo = new Set(
-              openItems.filter(i => i.purchaseOrder.status === PurchaseOrderStatus.REJECTED).map(i => i.rawMaterialId),
-            ).size
-            candidatos = candidatos.filter(s => {
-              if (abiertas.has(s.rawMaterial.id)) {
-                result.skippedOpenPo++
-                return false
-              }
-              if (URGENCY_RANK[s.suggestion.urgency] < URGENCY_RANK[vigente.minUrgency]) {
-                result.skippedLowUrgency++
-                return false
-              }
-              return true
-            })
-            candidatos.sort((a, b) => URGENCY_RANK[b.suggestion.urgency] - URGENCY_RANK[a.suggestion.urgency])
+              const gasto =
+                vigente.dailyCapMxn === null
+                  ? null
+                  : await d.gastoAutomaticoDeHoy(foto, venueId, venueStartOfDay(venue?.timezone || undefined, ahora))
+              const cortePorRechazo = new Date(ahora.getTime() - DIAS_QUE_UNA_RECHAZADA_FRENA_LA_RECOMPRA * 24 * 60 * 60 * 1000)
+              const materialIds = candidatos.map(s => s.rawMaterial.id)
+              const openItems = await foto.$queryRaw<{ rawMaterialId: string; rejected: boolean }[]>`
+              SELECT i."rawMaterialId", BOOL_OR(po.status = 'REJECTED') AS rejected
+              FROM "PurchaseOrderItem" i
+              JOIN "PurchaseOrder" po ON po.id = i."purchaseOrderId"
+              WHERE po."venueId" = ${venueId} AND i."rawMaterialId" = ANY(${materialIds}::text[])
+                AND (po.status = ANY(${OPEN_PO_STATUSES}::"PurchaseOrderStatus"[])
+                  OR (po.status = 'REJECTED' AND po."rejectedAt" >= ${utcTs(cortePorRechazo)}))
+              GROUP BY i."rawMaterialId"
+            `
+              const abiertas = new Set(openItems.map(i => i.rawMaterialId))
+              result.skippedRejectedPo = openItems.filter(i => i.rejected).length
+              candidatos = candidatos.filter(s => {
+                if (abiertas.has(s.rawMaterial.id)) {
+                  result.skippedOpenPo++
+                  return false
+                }
+                if (URGENCY_RANK[s.suggestion.urgency] < URGENCY_RANK[vigente.minUrgency]) {
+                  result.skippedLowUrgency++
+                  return false
+                }
+                return true
+              })
+              candidatos.sort((a, b) => URGENCY_RANK[b.suggestion.urgency] - URGENCY_RANK[a.suggestion.urgency])
 
-            let finalIds = candidatos.map(s => s.rawMaterial.id)
-            if (vigente.dailyCapMxn !== null && gasto !== null) {
-              const { caben, fuera } = renglonesQueCabenEnElTope(candidatos, new Decimal(vigente.dailyCapMxn), gasto)
-              result.skippedCap = fuera
-              finalIds = caben
-            }
-            const creadas = finalIds.length
-              ? await d.createPurchaseOrdersFromSuggestions(venueId, finalIds, {
-                  autoApprove: false,
-                  autoGenerated: true,
-                  sugerencias: candidatos,
-                  tx: foto,
-                  orderDate: ahora,
-                })
-              : null
-            return { result, finalIds, creadas }
-          },
-          { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 10_000, maxWait: 5_000 },
+              let finalIds = candidatos.map(s => s.rawMaterial.id)
+              if (vigente.dailyCapMxn !== null && gasto !== null) {
+                const { caben, fuera } = renglonesQueCabenEnElTope(candidatos, new Decimal(vigente.dailyCapMxn), gasto)
+                result.skippedCap = fuera
+                finalIds = caben
+              }
+              const creadas = finalIds.length
+                ? await d.createPurchaseOrdersFromSuggestions(venueId, finalIds, {
+                    autoApprove: false,
+                    autoGenerated: true,
+                    sugerencias: candidatos,
+                    tx: foto,
+                    orderDate: ahora,
+                  })
+                : null
+              return { result, finalIds, creadas }
+            },
+            { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 10_000, maxWait: 5_000 },
+          ),
         ),
-      ),
-    {
-      retries: 4,
-      initialDelay: 40,
-      maxDelay: 200,
-      shouldRetry: (error: unknown) => {
-        if (error instanceof ConflictError) return error.code === 'AUTO_REORDER_BUSY'
-        if (isSerializationFailure(error)) return true
-        // A folio committed just as the first statement started may be outside the snapshot.
-        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false
-        const target = error.meta?.target
-        return Array.isArray(target) && target.length === 2 && target.includes('venueId') && target.includes('orderNumber')
+      {
+        retries: 4,
+        initialDelay: 40,
+        maxDelay: 200,
+        shouldRetry: (error: unknown) => {
+          if (isSerializationFailure(error)) return true
+          // A folio committed just as the first statement started may be outside the snapshot.
+          if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false
+          const target = error.meta?.target
+          return Array.isArray(target) && target.length === 2 && target.includes('venueId') && target.includes('orderNumber')
+        },
+        context: 'auto-reorder.prepare',
       },
-      context: 'auto-reorder.prepare',
-    },
-  )
+    )
+
+  const corrida = await retryWhileReorderBusy(async () => {
+    const prepared = await prepare()
+    if ('ocupado' in prepared) {
+      throw new ConflictError('Hay una corrida o un guardado en curso. Intenta de nuevo.', 'AUTO_REORDER_BUSY')
+    }
+    return prepared
+  }, 550)
 
   alTerminarDeCrear?.()
   if ('apagado' in corrida) return { ...ZERO_RESULT, reason: 'disabled' }

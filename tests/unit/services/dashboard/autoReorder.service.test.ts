@@ -1,4 +1,4 @@
-import { Prisma, PurchaseOrderStatus } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
@@ -6,7 +6,6 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
     venue: { findUnique: jest.fn() },
-    purchaseOrderItem: { findMany: jest.fn() },
   },
 }))
 jest.mock('../../../../src/services/dashboard/activity-log.service', () => ({
@@ -14,7 +13,8 @@ jest.mock('../../../../src/services/dashboard/activity-log.service', () => ({
 }))
 // supplier.service is imported by the SUT module at load — stub it so import doesn't pull real deps.
 jest.mock('../../../../src/services/dashboard/supplier.service', () => ({
-  getSupplierRecommendations: jest.fn(),
+  getReorderSupplierOffers: jest.fn(),
+  rankSupplierOffers: jest.fn(),
 }))
 // basePlan + purchaseOrder are imported at module load; stub to keep import graph light (real impls
 // are overridden per-call via injected deps anyway).
@@ -29,6 +29,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import * as autoReorder from '../../../../src/services/dashboard/autoReorder.service'
 
 const VENUE = 'venue_1'
+const openOrders = jest.fn()
 
 function suggestion(id: string, urgency: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW', estimatedCost: number, hasSupplier = true) {
   return {
@@ -90,8 +91,10 @@ describe('runAutoReorderForVenue', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     ;(prisma.$transaction as jest.Mock).mockImplementation((work: (tx: Prisma.TransactionClient) => Promise<unknown>) => work(prisma))
-    ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([{ ahora: new Date(), libre: true }])
-    ;(prisma.purchaseOrderItem.findMany as jest.Mock).mockResolvedValue([])
+    ;(prisma.$queryRaw as jest.Mock).mockImplementation((sql: TemplateStringsArray, ...values: unknown[]) =>
+      sql.join('').includes('BOOL_OR') ? openOrders(...values) : Promise.resolve([{ ahora: new Date(), libre: true }]),
+    )
+    openOrders.mockResolvedValue([])
   })
 
   it('creates a draft for review without emailing the supplier', async () => {
@@ -116,9 +119,7 @@ describe('runAutoReorderForVenue', () => {
   it('skips an item that already has an open PO (dedupe)', async () => {
     // La consulta ahora trae también el estado de la orden padre, para distinguir un
     // insumo frenado por una orden EN CURSO de uno frenado porque alguien la rechazó.
-    ;(prisma.purchaseOrderItem.findMany as jest.Mock).mockResolvedValue([
-      { rawMaterialId: 'a', purchaseOrder: { status: PurchaseOrderStatus.SENT } },
-    ])
+    openOrders.mockResolvedValue([{ rawMaterialId: 'a', rejected: false }])
     const deps = makeDeps({
       getReorderSuggestions: jest
         .fn()
@@ -140,9 +141,7 @@ describe('runAutoReorderForVenue', () => {
     // Antes REJECTED no contaba como "orden abierta", así que el cron volvía a pedir
     // esa misma noche lo que el gerente acababa de frenar. A la mañana siguiente había
     // otra orden idéntica esperando: el gerente rechaza, el sistema insiste.
-    ;(prisma.purchaseOrderItem.findMany as jest.Mock).mockResolvedValue([
-      { rawMaterialId: 'a', purchaseOrder: { status: PurchaseOrderStatus.REJECTED } },
-    ])
+    openOrders.mockResolvedValue([{ rawMaterialId: 'a', rejected: true }])
     const deps = makeDeps({
       getReorderSuggestions: jest
         .fn()
@@ -169,10 +168,9 @@ describe('runAutoReorderForVenue', () => {
     const deps = makeDeps({ getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [suggestion('a', 'HIGH', 10)] }) as any })
     await correr(ENABLED, deps)
 
-    const where = (prisma.purchaseOrderItem.findMany as jest.Mock).mock.calls[0][0].where
-    const ramaRechazo = where.purchaseOrder.OR.find((r: any) => r.status === PurchaseOrderStatus.REJECTED)
-    expect(ramaRechazo.rejectedAt.gte).toBeInstanceOf(Date)
-    const diasAtras = (Date.now() - ramaRechazo.rejectedAt.gte.getTime()) / (1000 * 60 * 60 * 24)
+    const [, , , cutoff] = openOrders.mock.calls[0]
+    expect(cutoff.values[0]).toBeInstanceOf(Date)
+    const diasAtras = (Date.now() - cutoff.values[0].getTime()) / (1000 * 60 * 60 * 24)
     expect(Math.round(diasAtras)).toBe(14)
   })
 

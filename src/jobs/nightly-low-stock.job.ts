@@ -28,6 +28,7 @@ import { pendingPurchaseOrderWhere } from '../services/dashboard/purchaseOrder.s
 import { venueStartOfDay } from '../utils/datetime'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
+import { ConflictError } from '../errors/AppError'
 
 async function purchaseNoticeCandidates(venueId: string, organizationId: string) {
   const candidates: { id: string; email: string }[] = []
@@ -252,10 +253,14 @@ export class NightlyLowStockJob {
         try {
           const arConfig = parseAutoReorderConfig(venue.autoReorderConfig)
           try {
-            if (arConfig.enabled) await runAutoReorderForVenue(venue.id, arConfig)
+            if (arConfig.enabled) await runAutoReorderForVenue(venue.id, arConfig, undefined, 'nightly')
           } catch (error) {
             errors++
-            logger.error('Nightly auto-reorder failed', { error, venueId: venue.id })
+            if (error instanceof ConflictError && error.code === 'AUTO_REORDER_BUSY') {
+              logger.warn('Nightly auto-reorder deferred: purchase locks are still busy', { venueId: venue.id, venueName: venue.name })
+            } else {
+              logger.error('Nightly auto-reorder failed', { error, venueId: venue.id })
+            }
           }
 
           const where = { venueId: venue.id, ...pendingPurchaseOrderWhere() }

@@ -75,7 +75,7 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
 export async function runNow(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId } = req.params
-    const result = await runAutoReorderForVenue(venueId)
+    const result = await runAutoReorderForVenue(venueId, undefined, undefined, 'manual')
     res.json({ result })
   } catch (error) {
     next(error)
