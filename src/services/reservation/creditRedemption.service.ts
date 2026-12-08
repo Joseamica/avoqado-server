@@ -201,8 +201,8 @@ export async function redeemCreditsForReservation(
     /** Sólo elige los textos. Default `CITA`. */
     contexto?: ContextoDeCanje
     /**
-     * hz:ea4f509b:D11: el recanje de un CAMBIO de clase (lo que ya se canjeó cuando el paquete era vigente). Un paquete normal
-     * vencido después de reservar no lo frena: la clase ya estaba pagada. Un Ilimitado sigue con sus reglas (su vigencia es un
+     * hz:ea4f509b:D11: el recanje de un CAMBIO de clase que todavía no empieza (lo que ya se canjeó cuando el paquete era vigente).
+     * Un paquete normal vencido después de reservar no lo frena: la clase ya estaba pagada. Un Ilimitado sigue con sus reglas (su vigencia es un
      * periodo) y una compra reembolsada o de otra clienta se rechaza igual.
      */
     recanjeDeUnCambio?: boolean

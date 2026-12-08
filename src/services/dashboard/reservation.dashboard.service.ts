@@ -3038,6 +3038,11 @@ export async function rescheduleClassReservation(args: {
       // 4) Lo que regresó se vuelve a canjear en la nueva, saldo por saldo (Ilimitado incluido, con sus reglas). Un paquete normal
       // vencido después de reservar sí pasa: la clase ya estaba pagada (hz:ea4f509b:D11). Si ya no se puede (reembolsado, Ilimitado
       // fuera de su periodo), el error deshace todo el paso.
+      // Codex D11 r1 #1: sólo una clase que todavía no empieza. Una que ya pasó (la tomó y nadie marcó su llegada) no paga otra con el
+      // paquete vencido. Cuenta la hora más temprana entre la clase y la reserva (editar la clase no mueve la de sus reservas).
+      const origen = await tx.classSession.findUnique({ where: { id: reservation.classSessionId }, select: { startsAt: true } })
+      const empiezaOrigen = Math.min(reservation.startsAt.getTime(), origen?.startsAt.getTime() ?? Infinity)
+      const origenSinEmpezar = empiezaOrigen > Date.now()
       const porSaldo = new Map<string, { customerId: string; cantidad: number }>()
       for (const canje of canjes) {
         if (!canje.creditItemBalanceId) continue
@@ -3055,7 +3060,7 @@ export async function rescheduleClassReservation(args: {
           customerId,
           expectedProductIds: [newSession.productId],
           contexto: 'CLASE',
-          recanjeDeUnCambio: true,
+          recanjeDeUnCambio: origenSinEmpezar,
         })
       }
 
