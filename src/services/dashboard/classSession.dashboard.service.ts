@@ -613,8 +613,12 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
     // D1 (hz:6ecaa6e1:D1): las reservas de una clase copian su hora al nacer. Si la clase se mueve, se mueven con ella; si no, la
     // liga («Cambiar horario» y su plazo), los recordatorios y el «No Show» automático usarían la hora vieja.
     let movidas: { id: string }[] = []
+    // Las dos horas, la de antes y la nueva, todavía por venir: correr una clase que ya empezó no da derecho a cancelar gratis
+    // (Codex r2 #2).
     const seMovioUnaClaseFutura =
-      updated.startsAt.getTime() !== session.startsAt.getTime() && updated.startsAt.getTime() > checkedAt.getTime()
+      updated.startsAt.getTime() !== session.startsAt.getTime() &&
+      session.startsAt.getTime() > checkedAt.getTime() &&
+      updated.startsAt.getTime() > checkedAt.getTime()
     if (updated.startsAt.getTime() !== session.startsAt.getTime() || updated.endsAt.getTime() !== session.endsAt.getTime()) {
       try {
         movidas = await tx.reservation.updateManyAndReturn({

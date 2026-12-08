@@ -55,7 +55,7 @@ describe('cancelar desde la liga de la clienta es idempotente', () => {
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({ confirmationCode: 'ABC123', status: 'CANCELLED', cancelledAt: cancelada.cancelledAt, creditsRefunded: 0 }),
     )
-    expect(cancelar).toHaveBeenCalledWith('venue-1', 'res-1', 'CUSTOMER', undefined)
+    expect(cancelar).toHaveBeenCalledWith('venue-1', 'res-1', 'CUSTOMER', undefined, { decididaEn: expect.any(Date) })
     expect(emailService.sendReservationCancelledEmail).not.toHaveBeenCalled()
   })
 
@@ -128,7 +128,10 @@ describe('cancelar desde la liga de la clienta es idempotente', () => {
       const { res, next, correr } = llamar()
       await correr()
       expect(next).not.toHaveBeenCalled()
-      expect(cancelar).toHaveBeenCalledWith('venue-1', 'res-1', 'CUSTOMER', undefined)
+      // Codex r2 #1: el servicio decide la devolución con el MISMO momento con que la liga admitió la cancelación (antes del inicio).
+      const { decididaEn } = cancelar.mock.calls[0][4] as { decididaEn: Date }
+      expect(cancelar).toHaveBeenCalledWith('venue-1', 'res-1', 'CUSTOMER', undefined, { decididaEn })
+      expect(decididaEn.getTime()).toBeLessThan(enMediaHora.startsAt.getTime())
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'CANCELLED', creditsRefunded: 1 }))
     })
   })

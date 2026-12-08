@@ -925,6 +925,12 @@ describe('ClassSession Dashboard Service', () => {
         prismaMock.classSession.update.mockResolvedValue(makeSession({ startsAt: new Date('2026-03-01T10:30:00Z') }))
         await updateClassSession(VENUE_ID, SESSION_ID, { startsAt: '2026-03-01T10:30:00Z' } as any)
 
+        // Codex r2 #2: una clase que ya empezó, corrida a más tarde, tampoco.
+        const empezo = futuro(-0.5)
+        prismaMock.$queryRaw.mockResolvedValue([makeLockedSession({ startsAt: empezo, endsAt: futuro(0.5) })])
+        prismaMock.classSession.update.mockResolvedValue(makeSession({ startsAt: futuro(1), endsAt: futuro(2) }))
+        await updateClassSession(VENUE_ID, SESSION_ID, { startsAt: futuro(1).toISOString(), endsAt: futuro(2).toISOString() } as any)
+
         expect(movidaMock).not.toHaveBeenCalled()
         // Ninguna de las dos marca las reservas: cancelar después sigue con la política del negocio (Codex r1 #4).
         for (const [args] of prismaMock.reservation.updateManyAndReturn.mock.calls)

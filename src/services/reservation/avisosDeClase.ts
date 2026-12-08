@@ -39,10 +39,18 @@ async function leer(venueId: string, reservationIds: string[]) {
   return { venue, reservas: reservas.filter(r => !r.aggregatorBooking) }
 }
 
-/** ¿Este aviso de clase movida sigue siendo el vigente? Se pregunta justo antes de cada envío. */
+/**
+ * ¿Este aviso de clase movida sigue siendo el vigente? Se pregunta justo antes de cada envío. Si no se puede leer, ese envío se
+ * salta y el ciclo sigue con las demás (Codex r2 #4): nunca corta los avisos de toda la clase.
+ */
 async function sigueVigente(venueId: string, id: string, marca: Date): Promise<boolean> {
-  const r = await prisma.reservation.findFirst({ where: { id, venueId }, select: { status: true, classTimeChangedAt: true } })
-  return r?.status === 'CONFIRMED' && r.classTimeChangedAt?.getTime() === marca.getTime()
+  try {
+    const r = await prisma.reservation.findFirst({ where: { id, venueId }, select: { status: true, classTimeChangedAt: true } })
+    return r?.status === 'CONFIRMED' && r.classTimeChangedAt?.getTime() === marca.getTime()
+  } catch (err) {
+    logger.warn(`[CLASE MOVIDA] No se pudo releer la reserva ${id}; se salta su aviso: ${(err as Error).message}`)
+    return false
+  }
 }
 
 /** Qué le decimos que puede hacer: sólo lo que el negocio deja hacer en línea (Codex r1 #7). */
@@ -146,6 +154,8 @@ export async function avisarClaseCancelada(args: { venueId: string; reservationI
           time: formatInTimeZone(r.startsAt, tz, 'HH:mm'),
           reason: `${venue.name} canceló la clase. Si la reservaste con un paquete, ya te devolvimos tu clase.`,
           cancelledBy: 'STAFF',
+          // «Reservar nuevo horario» va a la página del estudio, que enseña sus clases (la de citas las esconde; Codex r2 #6).
+          bookAgainUrl: `${process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'}/${venue.slug}`,
         })
         if (enviado === false) logger.warn(`[CLASE CANCELADA] El correo de ${r.confirmationCode} no salió`)
       } catch (err) {

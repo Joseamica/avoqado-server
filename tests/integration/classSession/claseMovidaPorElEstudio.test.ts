@@ -21,6 +21,7 @@ import prisma from '@/utils/prismaClient'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import { updateClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { cancelReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { getReservation } from '@/controllers/public/reservation.public.controller'
 import { avisarClaseMovida } from '@/services/reservation/avisosDeClase'
 
 const RUN = Date.now()
@@ -32,6 +33,7 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
   let clienta: { id: string }
   let yoga: { id: string }
   let pack: { id: string }
+  let slug: string
   let n = 0
 
   /** Clase dentro de `horas`, con una reserva confirmada pagada con 1 de 5 clases (saldo 4). */
@@ -68,6 +70,7 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
         customerId: clienta.id,
         productId: yoga.id,
         statusLog: [{ status: 'CONFIRMED', at: new Date().toISOString(), by: null }],
+        cancelSecret: `secreto-movida-${RUN}-${n}`,
         ...extra,
       },
       select: { id: true },
@@ -82,7 +85,7 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
         customerId: clienta.id,
       }),
     )
-    return { sessionId: clase.id, reservationId: reserva.id, balanceId, startsAt }
+    return { sessionId: clase.id, reservationId: reserva.id, balanceId, startsAt, cancelSecret: `secreto-movida-${RUN}-${n}` }
   }
 
   const saldo = async (balanceId: string) =>
@@ -98,10 +101,11 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
       data: { name: 'ITEST Clase movida', email: `itest-movida-${RUN}@test.com`, phone: '5550000000' },
     })
     orgId = org.id
+    slug = `itest-movida-${RUN}`
     const venue = await prisma.venue.create({
       data: {
         name: 'ITEST Clase movida',
-        slug: `itest-movida-${RUN}`,
+        slug,
         organizationId: orgId,
         address: 'X',
         city: 'X',
@@ -227,5 +231,71 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
 
     // Este negocio de prueba no tiene Stripe: no se retiene y la devolución queda marcada como fallida, a la vista.
     expect(await reserva(reservationId)).toMatchObject({ status: 'CANCELLED', depositStatus: 'PAID', refundStatus: 'FAILED' })
+  })
+
+  /** La adelanta de 24 h a 6 h: queda marcada. */
+  const movida = async () => {
+    const r = await inscrita(24)
+    const nueva = new Date(Date.now() + 6 * H)
+    await updateClassSession(venueId!, r.sessionId, {
+      startsAt: nueva.toISOString(),
+      endsAt: new Date(nueva.getTime() + H).toISOString(),
+    } as any)
+    return r
+  }
+  /** Como si ya hubiera pasado la hora de inicio (la reserva conserva su marca). */
+  const yaEmpezo = (reservationId: string) =>
+    prisma.reservation.update({ where: { id: reservationId }, data: { startsAt: new Date(Date.now() - 60_000) } })
+
+  // Codex r2 #1: la cancelación se admitió antes del inicio; si se escribe un instante después, conserva lo que se le prometió.
+  it('🔴 cancelación admitida antes de empezar: devuelve la clase aunque se escriba ya empezada', async () => {
+    const { reservationId, balanceId } = await movida()
+    await yaEmpezo(reservationId)
+
+    const r = await cancelReservation(venueId!, reservationId, 'CUSTOMER', undefined, { decididaEn: new Date(Date.now() - 120_000) })
+
+    expect(r.creditsRefunded).toBe(1)
+    expect(await saldo(balanceId)).toBe(5)
+  })
+
+  it('regresión: cancelar ya empezada la clase movida sigue la política del negocio (no devuelve)', async () => {
+    const { reservationId, balanceId } = await movida()
+    await yaEmpezo(reservationId)
+
+    const r = await cancelReservation(venueId!, reservationId, 'staff-de-prueba', 'No llegó')
+
+    expect(r.creditsRefunded).toBe(0)
+    expect(await saldo(balanceId)).toBe(4)
+  })
+
+  // Codex r2 #5: la liga de una reserva ya cancelada sigue diciendo lo que se le devolvió, aunque se abra después del inicio.
+  it('🔴 la liga de la cancelada sigue diciendo «Te devolvimos 1 crédito» después del inicio', async () => {
+    const { reservationId, cancelSecret } = await movida()
+    await cancelReservation(venueId!, reservationId, 'CUSTOMER')
+    await yaEmpezo(reservationId)
+
+    const res: any = { json: jest.fn() }
+    const next = jest.fn()
+    await getReservation({ params: { venueSlug: slug, cancelSecret } } as any, res, next)
+
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json.mock.calls[0][0].cancellation).toMatchObject({ creditsUsed: 1, creditsRefundable: 1 })
+  })
+
+  // Codex r2 #2: una clase que ya empezó y RECEPCIÓN corre a más tarde no le da a nadie derecho a cancelar gratis.
+  it('mover a más tarde una clase que ya empezó no la marca ni avisa', async () => {
+    const { sessionId, reservationId } = await inscrita(24)
+    const empezo = new Date(Date.now() - 30 * 60_000)
+    await prisma.classSession.update({ where: { id: sessionId }, data: { startsAt: empezo, endsAt: new Date(empezo.getTime() + H) } })
+    await prisma.reservation.update({ where: { id: reservationId }, data: { startsAt: empezo, endsAt: new Date(empezo.getTime() + H) } })
+    const nueva = new Date(Date.now() + H)
+
+    await updateClassSession(venueId!, sessionId, {
+      startsAt: nueva.toISOString(),
+      endsAt: new Date(nueva.getTime() + H).toISOString(),
+    } as any)
+
+    expect((await reserva(reservationId)).classTimeChangedAt).toBeNull()
+    expect(avisarClaseMovida).not.toHaveBeenCalled()
   })
 })

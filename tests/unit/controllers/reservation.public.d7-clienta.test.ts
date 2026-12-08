@@ -428,7 +428,7 @@ describe('D7 · cancelar desde la liga a medio pago', () => {
 
     expect(next).not.toHaveBeenCalled()
     expect(crearCitaPagada).toHaveBeenCalledWith(CITA, lecturaPagada, { sinConfirmacion: true })
-    expect(cancelarLaReserva).toHaveBeenCalledWith(NEGOCIO, RESERVA, 'CUSTOMER', undefined)
+    expect(cancelarLaReserva).toHaveBeenCalledWith(NEGOCIO, RESERVA, 'CUSTOMER', undefined, { decididaEn: expect.any(Date) })
     expect(emailService.sendReservationCancelledEmail).toHaveBeenCalledTimes(1)
     expect(avisarCitaConfirmada).not.toHaveBeenCalled()
     const cuerpo = res.json.mock.calls[0][0]

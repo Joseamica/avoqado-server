@@ -1452,7 +1452,11 @@ export async function cancelReservation(
   reservationId: string,
   cancelledBy: string, // Staff ID, "CUSTOMER", or "SYSTEM"
   reason?: string,
+  // hz:6ecaa6e1:D2 (Codex r2 #1): el momento en que se admitió la cancelación (la liga lo manda); con él se decide si la clase movida
+  // por el estudio todavía no empezaba. Así una cancelación aceptada antes del inicio no pierde lo prometido si se escribe después.
+  opciones: { decididaEn?: Date } = {},
 ) {
+  const decididaEn = opciones.decididaEn ?? new Date()
   // La clase del paquete se devuelve en la MISMA transacción que la cancelación (D13, 2-nov-2026): si falla, la reserva sigue
   // viva y se puede reintentar. Antes iba después: un fallo la dejaba cancelada, sin su clase y sin forma de repetirlo.
   let refundResult: { creditsRefunded: number; policyApplied: string } = {
@@ -1475,7 +1479,7 @@ export async function cancelReservation(
       async (tx, cancelada) => {
         const settings = await getReservationSettings(venueId, tx)
         // hz:6ecaa6e1:D2: si el estudio movió la clase después de que ella reservó, cancelar no le cuesta (créditos y depósito).
-        const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, cancelada)
+        const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, cancelada, decididaEn)
         refundResult = await creditPackService.refundCreditsForReservation(
           {
             venueId,

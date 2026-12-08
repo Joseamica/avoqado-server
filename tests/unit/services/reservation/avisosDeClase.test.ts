@@ -170,6 +170,20 @@ describe('avisarClaseMovida', () => {
     expect(mockWhats.mock.calls[0][1].message).toContain('cancela aquí')
   })
 
+  // Codex r2 #4: un fallo de la base al releer a UNA clienta no deja sin aviso a las demás.
+  it('si releer a una falla, se salta esa y sigue con las demás', async () => {
+    P.reservation.findMany.mockResolvedValue([
+      reserva({ id: 'r1', guestEmail: 'a@correo.mx' }),
+      reserva({ id: 'r2', guestEmail: 'b@correo.mx' }),
+    ] as any)
+    P.reservation.findFirst
+      .mockRejectedValueOnce(new Error('conexión perdida'))
+      .mockResolvedValue({ status: 'CONFIRMED', classTimeChangedAt: MARCA } as any)
+    await avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2'], antes: ANTES, nueva: AHORA, marca: MARCA })
+    expect(mockReagendada).toHaveBeenCalledWith('b@correo.mx', expect.anything())
+    expect(mockWhats).toHaveBeenCalledTimes(2)
+  })
+
   it('sin reservas no lee nada', async () => {
     await avisarClaseMovida({ venueId: 'v1', reservationIds: [], antes: ANTES, nueva: AHORA, marca: MARCA })
     expect(P.reservation.findMany).not.toHaveBeenCalled()
@@ -195,6 +209,8 @@ describe('avisarClaseCancelada', () => {
         time: '10:00',
         cancelledBy: 'STAFF',
         reason: expect.stringContaining('canceló la clase'),
+        // Codex r2 #6: «Reservar nuevo horario» lleva a la página del estudio (con sus clases), no a «Citas».
+        bookAgainUrl: expect.stringMatching(/\/estudio-uno$/),
       }),
     )
   })

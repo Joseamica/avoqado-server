@@ -655,7 +655,7 @@ describe('reservation availability controller boundaries', () => {
       )
 
       expect(next).not.toHaveBeenCalled()
-      expect(cancel).toHaveBeenCalledWith('venue-1', 'reservation-1', 'CUSTOMER', undefined)
+      expect(cancel).toHaveBeenCalledWith('venue-1', 'reservation-1', 'CUSTOMER', undefined, { decididaEn: expect.any(Date) })
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-1', status: 'CANCELLED' }))
     })
 
@@ -676,7 +676,7 @@ describe('reservation availability controller boundaries', () => {
       const { res, next } = await cancelar({ ...viva, status: 'CANCELLED', cancelledAt, guestEmail: 'clienta@example.com' })
 
       expect(next).not.toHaveBeenCalled()
-      expect(cancel).toHaveBeenCalledWith('venue-1', 'reservation-1', 'CUSTOMER', undefined)
+      expect(cancel).toHaveBeenCalledWith('venue-1', 'reservation-1', 'CUSTOMER', undefined, { decididaEn: expect.any(Date) })
       expect(correo).not.toHaveBeenCalled()
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-1', status: 'CANCELLED', cancelledAt }))
     })

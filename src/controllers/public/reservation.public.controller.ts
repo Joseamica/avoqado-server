@@ -1854,10 +1854,13 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
   // "if you cancel now, you'll get N credits back" before confirming.
   const settings = await getReservationSettings(reservation.venueId)
   // hz:6ecaa6e1:D2: si el estudio movió la clase después de que ella reservó, cancelar o cambiarla no le cuesta hasta que empiece.
-  const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation)
+  // Una reserva ya cancelada enseña lo que se le devolvió: se calcula al momento en que se canceló, no hoy (Codex r2 #5).
+  const momento = reservation.status === 'CANCELLED' && reservation.cancelledAt ? reservation.cancelledAt : new Date()
+  const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation, momento)
   const cancellationPreview = computeCancellationPreview({
     startsAt: reservation.startsAt,
     cancellationPolicy: politica,
+    ahora: momento,
   })
 
   // Look up how many credits this reservation actually consumed (if any),
@@ -2315,9 +2318,10 @@ function computeCancellationPreview(args: {
     creditFreeRefundHoursBefore: number
     creditLateRefundPercent: number
   }
+  ahora: Date
 }): { refundPercent: number; label: string } {
   // D679: la misma cuenta que la devolución (`porcentajeDeDevolucion`); la etiqueta, la de siempre.
-  const { percent, tardia } = porcentajeDeDevolucion(args.cancellationPolicy, args.startsAt, new Date())
+  const { percent, tardia } = porcentajeDeDevolucion(args.cancellationPolicy, args.startsAt, args.ahora)
   const mode = args.cancellationPolicy.creditRefundMode
   return { refundPercent: percent, label: mode === 'TIME_BASED' ? (tardia ? 'TIME_BASED:late' : 'TIME_BASED:free') : mode }
 }
@@ -2385,6 +2389,8 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
 
 /** La cancelación de siempre de una reserva que existe; devuelve la respuesta. */
 async function cancelarDesdeLaLiga(req: Request, venueSlug: string, cancelSecret: string, reservation: ReservaDeLaLiga) {
+  // hz:6ecaa6e1:D2 (Codex r2 #1): el guardia y la devolución deciden con el MISMO momento, el de la petición.
+  const decididaEn = new Date()
   // hz:ea4f509b:D2 (Codex r4 #1): se cancela la reserva que la página VIO. La página de antes de un cambio de clase (liga vieja, sin el
   // código de la de hoy) recibe 409 con la de hoy y no cancela la nueva.
   const vistaId = await reservationService.reservaVista(reservation, req.body?.expectedConfirmationCode)
@@ -2400,7 +2406,7 @@ async function cancelarDesdeLaLiga(req: Request, venueSlug: string, cancelSecret
     // Enforcement boundary — SAME helper that powers `cancellation.allowed` in the
     // GET response, so the UI never offers a cancel we reject here (and vice versa).
     const settings = await getReservationSettings(reservation.venueId)
-    const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation) // hz:6ecaa6e1:D2
+    const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation, decididaEn) // hz:6ecaa6e1:D2
     const decision = computeCancelDecision({
       status: reservation.status,
       startsAt: reservation.startsAt,
@@ -2422,7 +2428,9 @@ async function cancelarDesdeLaLiga(req: Request, venueSlug: string, cancelSecret
 
   let cancelled: Awaited<ReturnType<typeof reservationService.cancelReservation>>
   try {
-    cancelled = await reservationService.cancelReservation(reservation.venueId, reservation.id, 'CUSTOMER', req.body?.reason)
+    cancelled = await reservationService.cancelReservation(reservation.venueId, reservation.id, 'CUSTOMER', req.body?.reason, {
+      decididaEn,
+    })
   } catch (err) {
     // Dos cancelaciones a la vez (la página repitió la suya con la primera todavía en camino): la que pierde la carrera contesta
     // lo que quedó en vez de «ya fue modificada por otro proceso».
