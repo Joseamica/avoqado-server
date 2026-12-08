@@ -786,6 +786,7 @@ async function checkDuplicatePurchaseOrder(
   venueId: string,
   supplierId: string,
   items: Prisma.PurchaseOrderItemCreateWithoutPurchaseOrderInput[],
+  allowDuplicateOf: string[] = [],
 ) {
   const lines = JSON.stringify(
     items.map(item => ({
@@ -812,6 +813,7 @@ async function checkDuplicatePurchaseOrder(
     FROM "PurchaseOrder" po CROSS JOIN requested
     WHERE po."venueId" = ${venueId} AND po."supplierId" = ${supplierId}
       AND po."createdInDashboard"
+      ${allowDuplicateOf.length ? Prisma.sql`AND po.id NOT IN (${Prisma.join(allowDuplicateOf)})` : Prisma.empty}
       AND po."createdAt" >= ${utcTs(since)}
       AND po.status <> 'CANCELLED'
       AND requested.lines = (
@@ -844,6 +846,7 @@ export async function createPurchaseOrder(
   if (data.expectedStaffId && data.expectedStaffId !== staffId) {
     throw new ConflictError('Cambió la cuenta. Vuelve a entrar con la cuenta que inició la orden.', 'PURCHASE_ORDER_ACTOR_CHANGED')
   }
+  const confirmedFromDashboard = origin === 'dashboard' && data.status === PurchaseOrderStatus.CONFIRMED && !!data.operationId
   const prepare = async (db: Prisma.TransactionClient = prisma) => {
     // Verify supplier exists and belongs to venue
     const supplier = await db.supplier.findFirst({
@@ -918,9 +921,9 @@ export async function createPurchaseOrder(
         }
       })
       const expectedDeliveryDate = data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined
-      if (origin === 'dashboard') {
+      if (confirmedFromDashboard) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`purchase-order-confirm:${venueId}:${data.supplierId}`}, 0))`
-        if (data.allowDuplicate !== true) await checkDuplicatePurchaseOrder(tx, venueId, data.supplierId, items)
+        await checkDuplicatePurchaseOrder(tx, venueId, data.supplierId, items, data.allowDuplicateOf)
       }
       const orderNumber = await lockAndGenerateOrderNumber(tx, venueId)
       const order = await tx.purchaseOrder.create({
@@ -939,7 +942,7 @@ export async function createPurchaseOrder(
           total: totalAmount,
           notes: data.notes,
           createdBy: staffId,
-          createdInDashboard: origin === 'dashboard',
+          createdInDashboard: confirmedFromDashboard,
           // Shipping address fields
           shippingAddressType: data.shippingAddressType || 'VENUE',
           shippingAddress: data.shippingAddress,
@@ -1032,14 +1035,22 @@ export async function updatePurchaseOrder(
       (data.items.length !== existingOrder.items.length || data.items.some((item, index) => purchaseLineKey(item) !== savedLineKeys[index]))
         ? data.items
         : undefined
-    const savedLines = new Map(savedLineKeys.map((key, index) => [key, existingOrder.items[index]]))
-    const unchangedLines = replaceItems?.map(item => savedLines.get(purchaseLineKey(item)))
+    const presentationKey = (rawMaterialId: string | null | undefined, name: string | null | undefined) =>
+      JSON.stringify([rawMaterialId, name?.trim()])
+    const savedPresentations = new Map(
+      existingOrder.items
+        .filter(item => item.presentationName && item.presentationFactor)
+        .map(item => [presentationKey(item.rawMaterialId, item.presentationName), item]),
+    )
+    const retainedPresentations = replaceItems?.map(item =>
+      savedPresentations.get(presentationKey(item.rawMaterialId, item.presentationName)),
+    )
     let updatedPresentationSnapshots: Awaited<ReturnType<typeof resolvePresentationSnapshots>> | undefined
     if (replaceItems) {
       await verificarRenglonesDelVenue(venueId, replaceItems, tx)
       updatedPresentationSnapshots = await resolvePresentationSnapshots(
         venueId,
-        replaceItems.map((item, index) => (unchangedLines?.[index] ? {} : item)),
+        replaceItems.map((item, index) => (retainedPresentations?.[index] ? {} : item)),
         tx,
       )
 
@@ -1093,7 +1104,7 @@ export async function updatePurchaseOrder(
                 // El update BORRA y recrea los renglones: sin esto se perdería el
                 // snapshot y la orden se recibiría con la conversión apagada.
                 const presentation = updatedPresentationSnapshots?.get(index)
-                const saved = unchangedLines?.[index]
+                const saved = retainedPresentations?.[index]
                 return {
                   // Insumo de cocina O producto de reventa, igual que al crear. Antes
                   // esto conectaba SIEMPRE `rawMaterial`, así que editar una orden de

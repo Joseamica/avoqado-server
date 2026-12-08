@@ -510,7 +510,12 @@ export const CreatePurchaseOrderSchema = z.object({
   body: z
     .object({
       operationId: purchaseOrderOperationId,
-      allowDuplicate: z.boolean({ invalid_type_error: 'Indica si quieres crear otra orden igual' }).optional(),
+      allowDuplicateOf: z
+        .array(z.string().cuid('El folio de la orden revisada no es válido'), {
+          invalid_type_error: 'Indica los folios de las órdenes revisadas',
+        })
+        .max(100, 'Puedes confirmar hasta 100 folios revisados')
+        .optional(),
       expectedStaffId: z.string().cuid('La cuenta de la captura no es válida').optional(),
       status: z
         .enum([PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.CONFIRMED], {

@@ -72,15 +72,20 @@ Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado. 
 Si ves **No pudimos confirmar el guardado** y la captura sigue abierta, toca **Reintentar**. El panel repite el mismo envío. Si ya cerraste
 la captura, **Inventario > Pedidos** se actualiza. Busca ahí el folio en la misma sucursal antes de volver a capturar la compra.
 
-Si ves **Hace … min se creó OC-… con los mismos artículos de este proveedor. ¿Es la misma compra?**, el panel encontró una orden de esa
-sucursal en los últimos 30 minutos con el mismo proveedor y los mismos artículos, cantidades, unidades, presentaciones y precios.
-Toca **Ver orden** para revisar el folio. Puedes seguir editando la captura o tocar **Sí, crear otra** si se trata de un segundo pedido.
+Al tocar **Crear Orden**, puedes ver **Hace … min se creó OC-… con los mismos artículos de este proveedor. ¿Es la misma compra?**. El panel
+encontró una orden de esa sucursal en los últimos 30 minutos con el mismo proveedor y los mismos artículos, cantidades, unidades,
+presentaciones y precios. Toca **Ver orden** para revisar el folio. Si es otra compra, toca **Sí, crear otra**. Si apareció otra
+coincidencia, el panel te muestra ese folio para que lo revises. Al editar la captura, el aviso anterior desaparece. **Guardar como
+Borrador** se puede usar sin ese aviso.
 
-Si compraste en kilos un insumo que almacenas en gramos, **Editar** y **Duplicar** muestran kilos en la cantidad. Al cambiar el artículo,
-la cantidad usa la unidad del artículo nuevo. Si la orden ya tenía dos cajas de 12, editar otro renglón conserva esas dos cajas de 12.
+Si compraste en kilos un insumo que almacenas en gramos, **Editar** y **Duplicar** muestran kilos en la cantidad. Al cambiar el artículo, la
+cantidad usa la unidad del artículo nuevo. Si la orden ya tenía dos cajas de 12, **Editar** conserva 12 por caja al corregir cantidad o
+precio. Si cambias de artículo o de presentación, se usa la equivalencia vigente. Al **Duplicar**, la compra nueva usa la equivalencia
+vigente de cada presentación.
 
 Si dice **La orden que guardaste se eliminó después. Revisa la lista.**, vuelve a **Pedidos** y revisa las órdenes que quedan. Si el
-servidor rechazó la captura, el mensaje indica qué corregir, por ejemplo una unidad incompatible o un importe que supera el máximo.
+servidor rechazó la captura, el mensaje indica qué corregir. Si ves **No se encontraron estos insumos en la sucursal**, revisa que los
+insumos de la captura sigan disponibles en esa sucursal.
 
 Si **Editar** y **Editar tarifas** están apagados y aparece **No pudimos actualizar la orden.**, toca **Reintentar** en el detalle antes de
 editar.
