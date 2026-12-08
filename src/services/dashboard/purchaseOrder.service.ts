@@ -40,6 +40,8 @@ import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
 import logger from '@/config/logger'
 import PDFDocument from 'pdfkit'
+import * as fs from 'fs'
+import * as path from 'path'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
@@ -357,6 +359,37 @@ export async function crearConNumeroDeOrden<T>(
 }
 
 /**
+ * La unidad en que se COMPRÓ el renglón, para lo que lee el proveedor (correo y PDF): la presentación («Caja de 12»)
+ * si la tiene, porque cantidad y precio están en cajas; si no, la unidad base abreviada («L», «kg»). `unit` sola es la
+ * unidad base del insumo: «2 L» en un renglón de 2 cajas hacía que el proveedor surtiera 2 litros (hz:7b93121d:D1).
+ * Mismo criterio que `unidadDelRenglon` del DASHBOARD.
+ */
+function unidadDelRenglon(item: { unit: Unit; presentationName?: string | null }): string {
+  return item.presentationName || getUnitAbbreviation(item.unit)
+}
+
+/**
+ * Las fuentes del PDF de la orden. Helvetica de PDFKit sólo pinta Windows-1252: «⅓» salía «!S» y «ℓ» «!» (Codex D1
+ * r1), y cambiar el texto inventaba medidas («1⅓ L» → «11/3 L», r2). Inter, la que ya viaja en `src/assets/fonts`
+ * (`npm run build` la copia a `dist/src/assets/fonts`, junto al servicio compilado), los pinta tal cual. Se busca como
+ * la busca `referralCard.service`; si el archivo no está, el PDF sale con Helvetica en vez de tronar.
+ */
+function fuentesDelPdf(doc: InstanceType<typeof PDFDocument>): { normal: string; negrita: string } {
+  const ruta = (archivo: string) =>
+    [
+      path.join(__dirname, '../../assets/fonts', archivo),
+      path.join(process.cwd(), 'src/assets/fonts', archivo),
+      path.join(process.cwd(), 'dist/src/assets/fonts', archivo),
+    ].find(candidato => fs.existsSync(candidato))
+  const normal = ruta('Inter-Regular.ttf')
+  const negrita = ruta('Inter-Bold.ttf')
+  if (!normal || !negrita) return { normal: 'Helvetica', negrita: 'Helvetica-Bold' }
+  doc.registerFont('Inter', normal)
+  doc.registerFont('Inter-Bold', negrita)
+  return { normal: 'Inter', negrita: 'Inter-Bold' }
+}
+
+/**
  * Helper function to send Purchase Order email (async, non-blocking)
  */
 export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrderId: string, staffId?: string): Promise<boolean> {
@@ -431,7 +464,7 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
     const formattedItems = po.items.map((item: any) => ({
       name: resolveLineTarget(item).name,
       quantity: item.quantityOrdered.toNumber(),
-      unit: item.unit,
+      unit: unidadDelRenglon(item),
       unitPrice: item.unitPrice.toFixed(2),
       total: item.total.toFixed(2),
     }))
@@ -2645,15 +2678,17 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
     margin: 50,
   })
 
+  const fuente = fuentesDelPdf(doc)
+
   const chunks: Buffer[] = []
   doc.on('data', (chunk: Buffer) => chunks.push(chunk))
 
   // Header
-  doc.fontSize(20).font('Helvetica-Bold').text('ORDEN DE COMPRA', { align: 'center' })
+  doc.fontSize(20).font(fuente.negrita).text('ORDEN DE COMPRA', { align: 'center' })
   doc.moveDown(0.5)
 
   // Order number and date
-  doc.fontSize(10).font('Helvetica')
+  doc.fontSize(10).font(fuente.normal)
   doc.text(`Orden #: ${purchaseOrder.orderNumber}`, { align: 'right' })
   doc.text(`Fecha: ${new Date(purchaseOrder.orderDate).toLocaleDateString('es-MX')}`, { align: 'right' })
   if (purchaseOrder.expectedDeliveryDate) {
@@ -2668,8 +2703,8 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   const rightX = 320
 
   // Venue info (left column)
-  doc.fontSize(12).font('Helvetica-Bold').text('DE:', leftX, doc.y)
-  doc.fontSize(10).font('Helvetica')
+  doc.fontSize(12).font(fuente.negrita).text('DE:', leftX, doc.y)
+  doc.fontSize(10).font(fuente.normal)
   doc.text(purchaseOrder.venue.name, leftX, doc.y)
   if (purchaseOrder.venue.address) doc.text(purchaseOrder.venue.address, leftX, doc.y)
   if (purchaseOrder.venue.city && purchaseOrder.venue.state) {
@@ -2679,8 +2714,8 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // Supplier info (right column)
   const supplierY = 200
-  doc.fontSize(12).font('Helvetica-Bold').text('PARA:', rightX, supplierY)
-  doc.fontSize(10).font('Helvetica')
+  doc.fontSize(12).font(fuente.negrita).text('PARA:', rightX, supplierY)
+  doc.fontSize(10).font(fuente.normal)
   doc.text(purchaseOrder.supplier.name, rightX, doc.y)
   if (purchaseOrder.supplier.contactName) doc.text(`Contacto: ${purchaseOrder.supplier.contactName}`, rightX, doc.y)
   if (purchaseOrder.supplier.email) doc.text(`Email: ${purchaseOrder.supplier.email}`, rightX, doc.y)
@@ -2696,7 +2731,7 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   const colX = [50, 300, 380, 470]
 
   // Table header
-  doc.fontSize(10).font('Helvetica-Bold')
+  doc.fontSize(10).font(fuente.negrita)
   tableHeaders.forEach((header, i) => {
     doc.text(header, colX[i], tableTop, { width: colWidths[i], align: i === 0 ? 'left' : 'right' })
   })
@@ -2708,30 +2743,49 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
     .stroke()
 
   // Table rows
-  doc.font('Helvetica')
+  doc.font(fuente.normal)
   let yPosition = tableTop + 25
 
   purchaseOrder.items.forEach(item => {
     // El importe guardado del renglón, no otra multiplicación en punto flotante: 4 × $12.50625 salía $50.02 y el renglón es $50.03 (Codex D1 código r13 #4).
     const itemTotal = item.total.toNumber()
 
-    // Check if we need a new page
-    if (yPosition > 700) {
+    // El PDF que ve el proveedor lista igual insumos de cocina y mercancía de tienda.
+    const nombre = resolveLineTarget(item).name
+    const cantidad = `${item.quantityOrdered} ${unidadDelRenglon(item)}`
+
+    // Una presentación larga («Bulto de 25 kg») no cabe en su columna y baja a otro renglón. Se mide ANTES de pintar:
+    // si la fila no cabe en lo que queda de la página, empieza en la siguiente, con sus cuatro columnas juntas (si se
+    // pintaba primero, la cantidad cruzaba el pie y el precio caía solo en la página nueva, Codex D1 r1). 712 = el
+    // «> 700» de antes para una fila de una línea (12 pt).
+    const alto = Math.max(doc.heightOfString(nombre, { width: colWidths[0] }), doc.heightOfString(cantidad, { width: colWidths[1] }))
+    if (yPosition + alto > 712) {
       doc.addPage()
       yPosition = 50
     }
 
-    // El PDF que ve el proveedor lista igual insumos de cocina y mercancía de tienda.
-    doc.text(resolveLineTarget(item).name, colX[0], yPosition, { width: colWidths[0] })
-    doc.text(`${item.quantityOrdered} ${getUnitAbbreviation(item.unit)}`, colX[1], yPosition, {
+    doc.text(nombre, colX[0], yPosition, { width: colWidths[0] })
+    doc.text(cantidad, colX[1], yPosition, {
       width: colWidths[1],
       align: 'right',
     })
     doc.text(`$${item.unitPrice.toFixed(2)}`, colX[2], yPosition, { width: colWidths[2], align: 'right' })
     doc.text(`$${itemTotal.toFixed(2)}`, colX[3], yPosition, { width: colWidths[3], align: 'right' })
 
-    yPosition += 20
+    // El siguiente artículo empieza debajo de lo más alto de esta fila, no encima.
+    yPosition += Math.max(20, alto + 8)
   })
+
+  // El bloque de totales (raya, subtotal, IVA, comisión y TOTAL) va completo en una página y arriba del pie fijo
+  // (y=720): se mide ANTES de pintarlo. Si no, «TOTAL:» y su importe podían caer en páginas distintas (Codex D1 r2).
+  const renglonesDeTotales =
+    2 +
+    (purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0 ? 1 : 0) +
+    (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0 ? 1 : 0)
+  if (yPosition + 20 + 15 + renglonesDeTotales * 20 > 712) {
+    doc.addPage()
+    yPosition = 50
+  }
 
   // Summary section
   yPosition += 20
@@ -2742,7 +2796,7 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   yPosition += 15
 
   // Subtotal
-  doc.font('Helvetica')
+  doc.font(fuente.normal)
   doc.text('Subtotal:', 380, yPosition)
   doc.text(`$${purchaseOrder.subtotal.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
   yPosition += 20
@@ -2762,7 +2816,7 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   }
 
   // Total
-  doc.fontSize(12).font('Helvetica-Bold')
+  doc.fontSize(12).font(fuente.negrita)
   doc.text('TOTAL:', 380, yPosition)
   doc.text(`$${purchaseOrder.total.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
 
@@ -2774,14 +2828,16 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
       yPosition = 50
     }
 
-    doc.fontSize(10).font('Helvetica-Bold').text('NOTAS:', 50, yPosition)
+    doc.fontSize(10).font(fuente.negrita).text('NOTAS:', 50, yPosition)
     yPosition += 15
-    doc.fontSize(9).font('Helvetica').text(purchaseOrder.notes, 50, yPosition, { width: 500 })
+    doc.fontSize(9).font(fuente.normal).text(purchaseOrder.notes, 50, yPosition, { width: 500 })
   }
 
-  // Footer
+  // Footer. Va fijo en y=720: si lo último que se pintó (unas notas largas) ya bajó hasta ahí, va en otra página para no
+  // encimarse.
+  if (doc.y > 712) doc.addPage()
   const footerY = 720
-  doc.fontSize(8).font('Helvetica').text('Generado por Avoqado', 50, footerY, { align: 'center', width: 500 })
+  doc.fontSize(8).font(fuente.normal).text('Generado por Avoqado', 50, footerY, { align: 'center', width: 500 })
   doc.text(`Fecha de generación: ${new Date().toLocaleDateString('es-MX')}`, 50, footerY + 10, {
     align: 'center',
     width: 500,
