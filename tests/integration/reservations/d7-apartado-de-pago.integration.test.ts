@@ -69,8 +69,6 @@ async function apartado(args: { startsAt: Date; endsAt: Date; conCitaPorPagar: b
       holdId: hold.id,
       depositAmount: new Prisma.Decimal('250.00'),
       ecommerceMerchantId: 'comercio-de-prueba',
-      successUrl: 'https://reservas.example.test/ok',
-      cancelUrl: 'https://reservas.example.test/cancelar',
       expiresAt: new Date(Date.now() + 45 * 60_000),
     },
   })
