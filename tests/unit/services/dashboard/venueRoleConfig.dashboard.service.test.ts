@@ -31,7 +31,15 @@ const createMockRoleConfig = (overrides: Record<string, any> = {}) => ({
 describe('VenueRoleConfig Dashboard Service', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    // Las escrituras van en una transacción interactiva bajo el candado del puesto (D12, Codex r18 #2).
+    prismaMock.$transaction.mockImplementation((cb: any) => cb(prismaMock))
   })
+
+  /** Las llaves de `pg_advisory_xact_lock` que se tomaron, en orden. */
+  const llavesTomadas = () =>
+    (prismaMock.$executeRaw as jest.Mock).mock.calls
+      .filter(c => String(c[0]?.join?.('') ?? '').includes('pg_advisory_xact_lock'))
+      .map(c => c[1])
 
   describe('getVenueRoleConfigs', () => {
     it('should return all roles with custom configs merged with defaults', async () => {
@@ -111,7 +119,6 @@ describe('VenueRoleConfig Dashboard Service', () => {
       ]
 
       prismaMock.venue.findUnique.mockResolvedValue(mockVenue as any)
-      prismaMock.$transaction.mockResolvedValue([])
       prismaMock.venueRoleConfig.findMany.mockResolvedValue([
         createMockRoleConfig({ role: StaffRole.CASHIER, displayName: 'Promotor' }),
       ] as any)
@@ -120,6 +127,9 @@ describe('VenueRoleConfig Dashboard Service', () => {
 
       // Should call $transaction for upserts
       expect(prismaMock.$transaction).toHaveBeenCalled()
+      expect(prismaMock.venueRoleConfig.upsert).toHaveBeenCalledTimes(2)
+      // 🔴 Bajo el candado de CADA puesto, en orden estable (el guardado único del editor toma el mismo; Codex r18 #2).
+      expect(llavesTomadas()).toEqual([['puesto:venue-123:CASHIER'], ['puesto:venue-123:WAITER']])
       // Should return updated configs
       expect(result).toBeDefined()
     })
@@ -140,7 +150,6 @@ describe('VenueRoleConfig Dashboard Service', () => {
       ]
 
       prismaMock.venue.findUnique.mockResolvedValue(mockVenue as any)
-      prismaMock.$transaction.mockResolvedValue([])
       prismaMock.venueRoleConfig.findMany.mockResolvedValue([])
 
       await updateVenueRoleConfigs('venue-123', inputConfigs)
@@ -195,6 +204,8 @@ describe('VenueRoleConfig Dashboard Service', () => {
           role: StaffRole.CASHIER,
         },
       })
+      // 🔴 Bajo el candado del puesto (Codex r18 #2): no se cuela entre la lectura y la escritura del guardado único.
+      expect(llavesTomadas()).toEqual([['puesto:venue-123:CASHIER']])
     })
   })
 
@@ -207,6 +218,7 @@ describe('VenueRoleConfig Dashboard Service', () => {
       expect(prismaMock.venueRoleConfig.deleteMany).toHaveBeenCalledWith({
         where: { venueId: 'venue-123' },
       })
+      expect(llavesTomadas()).toHaveLength(Object.values(StaffRole).length)
     })
   })
 
