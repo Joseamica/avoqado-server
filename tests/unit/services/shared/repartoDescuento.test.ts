@@ -177,7 +177,12 @@ describe('el predicado del recálculo (la regla de HOY, con P1)', () => {
     expect(seRecalculaDentroDeSuAmbito(pct({ reparto: deCategoria(5, { a: 5 }) }))).toBe(true)
     expect(seRecalculaDentroDeSuAmbito(pct({ reparto: nuevoRepartoDirigido(5, { a: 5 }, { espejo: false }) }))).toBe(false)
     expect(seRecalculaDentroDeSuAmbito(pct({ reparto: deCategoria(5, { a: 5 }), appliedToItemIds: ['a'] }))).toBe(false)
-    expect(seRecalculaDentroDeSuAmbito(pct({ reparto: deCategoria(5, { a: 5 }), type: 'FIXED_AMOUNT' }))).toBe(false)
+    // hz:2a215c44:D1: un FIJO con ámbito (el del motor por artículo o categoría) también; una cortesía con ámbito no (no lo lleva).
+    expect(seRecalculaDentroDeSuAmbito(pct({ reparto: deCategoria(5, { a: 5 }), type: 'FIXED_AMOUNT' }))).toBe(true)
+    expect(seRecalculaDentroDeSuAmbito(pct({ reparto: nuevoRepartoDirigido(5, { a: 5 }, { espejo: false }), type: 'FIXED_AMOUNT' }))).toBe(
+      false,
+    )
+    expect(seRecalculaDentroDeSuAmbito(pct({ reparto: deCategoria(5, { a: 5 }), type: 'COMP' }))).toBe(false)
   })
   it('enAmbito: con producto, sin promoción, y su producto o su categoría en la lista', () => {
     const ambito = { productos: ['pa'], categorias: ['c1'] }
@@ -263,6 +268,71 @@ describe('importesDeLasFilas — la regla única de los recalculadores; P1 acota
     )
     expect(res.montosRederivados.size).toBe(0)
     expect(res.descuento).toBe(14)
+  })
+})
+
+describe('🔴 hz:2a215c44:D1 — un FIJO de artículo o categoría se recalcula dentro de su ámbito, hasta su valor', () => {
+  const deArticulo = (amount: number, renglones: Record<string, number>, tope?: number) =>
+    nuevoRepartoDirigido(amount, renglones, { espejo: false, ambito: { productos: ['pa'], categorias: [] }, tope })
+  const pct = (id: string, value: number, amount: number, s: number) =>
+    fila(id, amount, deArticulo(amount, { a: amount }), { type: 'PERCENTAGE', value, createdAt: t(s) })
+  const fijo = (id: string, value: number, amount: number, s: number, renglones: Record<string, number> = { a: amount }, tope?: number) =>
+    fila(id, amount, deArticulo(amount, renglones, tope), { value, createdAt: t(s) })
+  const ac = [rp('a', 100, 'pa', 'c1'), rp('c', 100, 'pc', 'c9')]
+
+  it('la ficha: 100 % a A y luego $50 fijo a A ⇒ el fijo vale $0 y la cuenta resta $100 (hoy guardaba $50 y restaba $150)', () => {
+    const res = importesDeLasFilas(ac, [pct('cien', 100, 100, 0), fijo('f', 50, 50, 1)])
+    expect(res.montosRederivados.get('f')).toBe(0)
+    expect(res.descuento).toBe(100)
+  })
+  it('control — sin el otro descuento vuelve a su valor ($50); y el fijo que entró ANTES que el 100 % lo conserva ($50 + $50)', () => {
+    expect(importesDeLasFilas(ac, [fijo('f', 50, 0, 1)]).montosRederivados.get('f')).toBe(50)
+    const res = importesDeLasFilas(ac, [fijo('f', 50, 50, 0), pct('cien', 100, 100, 1)])
+    expect(res.montosRederivados.get('f')).toBe(50)
+    expect(res.montosRederivados.get('cien')).toBe(50)
+    expect(res.descuento).toBe(100)
+  })
+  it('cabe una parte: 70 % a A y $50 fijo a A ⇒ el fijo vale $30', () => {
+    const res = importesDeLasFilas(ac, [pct('setenta', 70, 70, 0), fijo('f', 50, 50, 1)])
+    expect(res.montosRederivados.get('f')).toBe(30)
+    expect(res.descuento).toBe(100)
+  })
+  it('nunca pasa de su valor ni de lo que valen sus productos; el tope del catálogo también vale', () => {
+    expect(importesDeLasFilas(ac, [fijo('f', 150, 100, 0)]).montosRederivados.get('f')).toBe(100)
+    const dosA = [rp('a', 100, 'pa', 'c1'), rp('a2', 100, 'pa', 'c1')]
+    expect(importesDeLasFilas(dosA, [fijo('f', 150, 100, 0)]).montosRederivados.get('f')).toBe(150)
+    expect(importesDeLasFilas(dosA, [fijo('f', 150, 120, 0, { a: 120 }, 120)]).montosRederivados.get('f')).toBe(120)
+  })
+  // Codex r1 #1: al recalcular, el fijo (más viejo) crecía en A y le quitaba el lugar a un 2×1 congelado más nuevo: la cuenta restaba de
+  // más ($150 en vez de $100) y la factura veía $50 sin renglón. Lo que no se re-deriva se sirve antes que lo que sí, con o sin premio.
+  it('🔴 Codex r1 #1: fijo de X (A y B) y luego un 2×1 congelado de $50 en A; anulada B ⇒ el fijo se topa a $50 y el 2×1 conserva su lugar', () => {
+    const fijoX = fila('f', 50, nuevoRepartoDirigido(50, { a: 50 }, { espejo: false, ambito: { productos: [], categorias: ['c1'] } }), {
+      value: 100,
+      createdAt: t(0),
+    })
+    const dosPorUno = fila('bogo', 50, nuevoRepartoDirigido(50, { a: 50 }, { espejo: false }), {
+      type: 'PERCENTAGE',
+      value: 50,
+      createdAt: t(1),
+    })
+    const renglones = [rp('a', 100, 'pa', 'c1'), rp('c', 100, 'pc', 'c9'), rp('d', 100, 'pd', 'c9')]
+    const res = importesDeLasFilas(renglones, [fijoX, dosPorUno])
+    expect(res.montosRederivados.get('f')).toBe(50)
+    expect(res.descuento).toBe(100)
+    const m = repartosDeLaOrden(renglones, [{ ...fijoX, amount: 50 }, dosPorUno], { rederivadas: new Set(['f']) })
+    expect(renglonesDe(m, 'f')).toEqual({ a: 5000 })
+    expect(renglonesDe(m, 'bogo')).toEqual({ a: 5000 })
+    // Sin el 2×1, el fijo vuelve a su valor sobre A.
+    expect(importesDeLasFilas(renglones, [fijoX]).montosRederivados.get('f')).toBe(100)
+  })
+  // Una cuenta ya abierta con el fijo viejo (sin ámbito, guardado de más antes de D1): conserva su importe y, como se sirve antes que lo
+  // que se re-deriva (Codex r1 #1), el 100 % se topa a lo que queda: la cuenta resta $100, no $150 (antes de D1).
+  it('control — un fijo SIN ámbito (el de antes, extras, 2×1) conserva su importe guardado; el % que sí se re-deriva se acomoda', () => {
+    const sinAmbito = fila('f', 50, nuevoRepartoDirigido(50, { a: 50 }, { espejo: false }), { createdAt: t(1) })
+    const res = importesDeLasFilas(ac, [pct('cien', 100, 100, 0), sinAmbito])
+    expect(res.montosRederivados.has('f')).toBe(false)
+    expect(res.montosRederivados.get('cien')).toBe(50)
+    expect(res.descuento).toBe(100)
   })
 })
 

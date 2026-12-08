@@ -31,9 +31,9 @@ export type RepartoDescuento = {
    * B2c lo usa para retirarla si ese renglón se borra o se regala).
    */
   renglones: Record<string, number>
-  /** Sólo DIRIGIDO: el ámbito de un % del motor por artículo o categoría; con él, un recálculo lo re-deriva dentro (P1). */
+  /** Sólo DIRIGIDO: el ámbito de un % o un fijo del motor por artículo o categoría; con él, un recálculo lo re-deriva dentro (P1, D1). */
   ambito?: Ambito | null
-  /** R6: el tope del catálogo (`maxDiscountAmount`) de un % que se re-deriva, de cuenta o dirigido. Ausente = sin tope. */
+  /** R6: el tope del catálogo (`maxDiscountAmount`) de un % o fijo que se re-deriva, de cuenta o dirigido. Ausente = sin tope. */
   tope?: number
   /** La fila participa en D16 (la escribe el motor en B2b, aunque su reducción resulte 0). Ausente = no. */
   reduceImpuesto?: boolean
@@ -49,7 +49,7 @@ export type RepartoDescuento = {
   regalo?: boolean
 }
 
-/** El ámbito de un % dirigido del motor: sus productos o categorías. */
+/** El ámbito de un % o un fijo dirigido del motor: sus productos o categorías. */
 export type Ambito = { productos: string[]; categorias: string[] }
 
 export type RenglonParaReparto = {
@@ -297,14 +297,15 @@ export function enAmbito(r: RenglonParaReparto, ambito: Ambito): boolean {
 /**
  * P1 acotado (Codex r2 N1): un % DIRIGIDO con ámbito (artículo o categoría) se re-deriva DENTRO de su ámbito — una venta sana,
  * con todo dentro del ámbito, cobra igual que hoy. Sin ámbito (extras, 2×1) se congela: hoy se re-derivaba como % de la
- * cuenta entera, que en esos casos siempre era erróneo.
+ * cuenta entera, que en esos casos siempre era erróneo. hz:2a215c44:D1: un FIJO con ámbito también, hasta su valor (como Square: guarda
+ * lo que le cabe y vuelve a lo suyo al liberar lugar). Los fijos guardados antes no traen ámbito y siguen congelados.
  */
 export function seRecalculaDentroDeSuAmbito(fila: FilaParaReparto): boolean {
   const valor = Number(fila.value ?? 0)
   const r = leerReparto(fila.reparto)
   return (
     (fila.appliedToItemIds?.length ?? 0) === 0 &&
-    fila.type === 'PERCENTAGE' &&
+    (fila.type === 'PERCENTAGE' || fila.type === 'FIXED_AMOUNT') &&
     Number.isFinite(valor) &&
     valor > 0 &&
     r?.alcance === 'DIRIGIDO' &&
@@ -359,7 +360,8 @@ const aPesosRedondeados = (x: number) => Math.round(x * 100) / 100
 
 /**
  * Lo que la regla de los recalculadores le da a una fila SIN el tope de la cuenta: un % de cuenta, sobre los renglones sin promoción;
- * un % dirigido con ámbito, sobre los de su ámbito (P1); en los dos sin lo ya regalado (R8) y con el tope del catálogo (R6). `null` =
+ * un % dirigido con ámbito, sobre los de su ámbito (P1); un fijo con ámbito, su valor hasta lo que valen los de su ámbito (D1); todos sin
+ * lo ya regalado (R8) y con el tope del catálogo (R6). `null` =
  * la fila no se re-deriva (conserva su importe).
  */
 function importeSinTope(renglones: RenglonParaReparto[], fila: FilaParaReparto, fuera: ReadonlyMap<string, number>): number | null {
@@ -375,7 +377,9 @@ function importeSinTope(renglones: RenglonParaReparto[], fila: FilaParaReparto, 
   if (base === null) return null
   // R6 (founder, 2-oct): el tope del catálogo vale también al recalcular, sea de cuenta o dirigido.
   const tope = leerReparto(fila.reparto)?.tope ?? null
-  const calculado = porcentajeEnCentavos(base, fila.value) / 100
+  // hz:2a215c44:D1: un fijo (sólo llega aquí con ámbito) vale su importe del catálogo, nunca más de lo que valen sus renglones.
+  const calculado =
+    fila.type === 'FIXED_AMOUNT' ? Math.min(aCentavos(fila.value), Math.max(0, base)) / 100 : porcentajeEnCentavos(base, fila.value) / 100
   return tope === null ? calculado : Math.min(calculado, tope)
 }
 
@@ -513,11 +517,12 @@ function calcular(
     const renglones = r.alcance === 'DIRIGIDO' ? Object.fromEntries(ids.map((id, i) => [id, partes[i]] as const)) : aObjeto(ids, partes)
     finales.set(fila.id, { ...r, renglones })
   }
-  // D1 (dirección A): el premio de sellos va primero; las demás dirigidas, por fecha como siempre (sin premio, nada cambia). Con premio,
-  // los fijos dirigidos van antes que los % que se re-derivan en su ámbito (Codex r4 #3): el % se topa a lo que deja el fijo, sea cual
-  // sea el orden en que se aplicaron; si no, el fijo guardaba menos de lo que resta la cuenta y quedaban centavos sin repartir.
-  const conRegalo = dirigidas.some(([f]) => esRegalo(f))
-  const rederivada = (f: FilaParaReparto) => Number(conRegalo && seRecalculaDentroDeSuAmbito(f))
+  // D1 (dirección A): el premio de sellos va primero; después las dirigidas que NO se re-derivan (2×1, extras, cortesías, fijos viejos) y
+  // al final las que sí (un % o un fijo con ámbito), cada grupo por fecha. Lo congelado no puede achicarse; lo que se re-deriva sí (el tope
+  // de `importesDeLasFilas` lo deja en lo que cabe), sea cual sea el orden en que se aplicaron (Codex r4 #3 de D1, con premio). Desde
+  // hz:2a215c44:D1 también sin premio (Codex r1 #1): un fijo con ámbito que vuelve a crecer (al anular, al quitar otro) le quitaba el lugar a
+  // un 2×1 más nuevo y la cuenta restaba lo que nadie repartía. Sólo cambia algo cuando lo congelado no cabía: con lugar, da lo mismo.
+  const rederivada = (f: FilaParaReparto) => Number(seRecalculaDentroDeSuAmbito(f))
   for (const [fila, r] of dirigidas.sort(
     ([a], [b]) => Number(esRegalo(b)) - Number(esRegalo(a)) || rederivada(a) - rederivada(b) || cronologico(a, b),
   )) {

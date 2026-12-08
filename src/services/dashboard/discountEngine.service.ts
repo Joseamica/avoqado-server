@@ -155,9 +155,9 @@ interface DiscountCalculationResult {
   pesosPorRenglon?: Record<string, number>
   /** CUENTA con promociones en la orden: los renglones de la base exacta del evaluador (C1). Sin promociones, null. */
   idsBase?: string[] | null
-  /** Sólo un % por artículo o categoría: sus productos o categorías (P1 acotado, Codex r2 N1). */
+  /** Sólo un % o un fijo por artículo o categoría: sus productos o categorías (P1 acotado, Codex r2 N1; fijo: hz:2a215c44:D1). */
   ambito?: Ambito | null
-  /** R6: el `maxDiscountAmount` de un % (todo tope no nulo, incluido 0 — Codex r1). */
+  /** R6: el `maxDiscountAmount` de un % o de un fijo con ámbito (todo tope no nulo, incluido 0 — Codex r1). */
   tope?: number | null
   /** D16 (B2b): `applyBeforeTax` del catálogo — la fila participa en D16 aunque su reducción resulte 0. */
   reduceImpuesto?: boolean
@@ -511,23 +511,25 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
   applicableItems = applicableBase.itemIds
 
   // B2 (spec §4.1, D7): a qué renglones aplicó, para que el reparto use la MISMA base que el importe.
+  // P1 acotado (Codex r2 N1): un % por artículo o categoría guarda su ámbito (y el tope del catálogo); con él, un recálculo lo re-deriva
+  // DENTRO de su ámbito y una venta sana cobra igual que hoy. hz:2a215c44:D1: un FIJO por artículo o categoría también (hasta su valor),
+  // como Square: guarda lo que le cabe y vuelve a lo suyo al liberar lugar. Extras, 2×1 y cortesías no tienen ámbito: se congelan.
+  const conAmbito =
+    (discount.type === 'PERCENTAGE' || discount.type === 'FIXED_AMOUNT') && (discount.scope === 'ITEM' || discount.scope === 'CATEGORY')
   const reparto = {
     alcance: (ALCANCE_DE_CUENTA.has(discount.scope) ? 'CUENTA' : 'DIRIGIDO') as AlcanceDeDescuento,
     pesosPorRenglon: applicableBase.pesos,
     // C1 (Codex r1 #4): con promociones, la base del % fueron los renglones con producto y sin promoción; el reparto usa ESA.
     idsBase: ALCANCE_DE_CUENTA.has(discount.scope) && conPromociones ? context.items.map(i => i.id) : null,
-    // P1 acotado (Codex r2 N1): un % por artículo o categoría guarda su ámbito (y el tope del catálogo); con él, un recálculo
-    // lo re-deriva DENTRO de su ámbito y una venta sana cobra igual que hoy. Extras y 2×1 no tienen ámbito: se congelan.
-    ambito:
-      discount.type === 'PERCENTAGE' && (discount.scope === 'ITEM' || discount.scope === 'CATEGORY')
-        ? {
-            productos: discount.scope === 'ITEM' ? [...discount.targetItemIds] : [],
-            categorias: discount.scope === 'CATEGORY' ? [...discount.targetCategoryIds] : [],
-          }
-        : null,
-    // R6 (founder, 2-oct): el tope del catálogo viaja con el % para que un recálculo no lo pase. Todo tope no nulo cuenta,
-    // incluido 0: al aplicar ya topaba en 0 (abajo, `!== null`); Codex r1 corrigió el ruling «0 = sin tope».
-    tope: discount.type === 'PERCENTAGE' && discount.maxDiscountAmount != null ? discount.maxDiscountAmount : null,
+    ambito: conAmbito
+      ? {
+          productos: discount.scope === 'ITEM' ? [...discount.targetItemIds] : [],
+          categorias: discount.scope === 'CATEGORY' ? [...discount.targetCategoryIds] : [],
+        }
+      : null,
+    // R6 (founder, 2-oct): el tope del catálogo viaja con el % (o con el fijo que se re-deriva, D1) para que un recálculo no lo pase. Todo
+    // tope no nulo cuenta, incluido 0: al aplicar ya topaba en 0 (abajo, `!== null`); Codex r1 corrigió el ruling «0 = sin tope».
+    tope: (discount.type === 'PERCENTAGE' || conAmbito) && discount.maxDiscountAmount != null ? discount.maxDiscountAmount : null,
   }
 
   // Handle BOGO separately

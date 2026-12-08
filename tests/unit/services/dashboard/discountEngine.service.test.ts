@@ -973,7 +973,7 @@ describe('Discount Engine Service', () => {
       expect(result.amount).toBe(5)
       expect(result.pesosPorRenglon).toEqual({ 'item-1': 50, 'item-3': 30 })
     })
-    it('artículo %: su ámbito son los productos; un fijo, un 2×1 o un % de extras no llevan ámbito', () => {
+    it('artículo %: su ámbito son los productos; un 2×1, una cortesía o un % de extras no llevan ámbito', () => {
       expect(
         calculateDiscountAmount(
           createMockEngineDiscount({ scope: 'ITEM', targetItemIds: ['product-1'], value: 10, maxDiscountAmount: 3 }),
@@ -986,7 +986,7 @@ describe('Discount Engine Service', () => {
       ).toBe(12)
       expect(
         calculateDiscountAmount(
-          createMockEngineDiscount({ scope: 'CATEGORY', targetCategoryIds: ['category-1'], type: 'FIXED_AMOUNT', value: 5 }),
+          createMockEngineDiscount({ scope: 'CATEGORY', targetCategoryIds: ['category-1'], type: 'COMP', value: 100 }),
           createMockOrderContext(),
         ).ambito,
       ).toBeNull()
@@ -996,6 +996,33 @@ describe('Discount Engine Service', () => {
           createMockOrderContext(),
         ).ambito,
       ).toBeNull()
+    })
+    // hz:2a215c44:D1: un FIJO de artículo o categoría lleva su ámbito y su tope, como un %: el recálculo lo topa a lo que le cabe y lo
+    // devuelve a su valor al liberar lugar. Un fijo de cuenta no (no se re-deriva).
+    it('🔴 D1: un fijo de artículo o categoría lleva su ámbito y el tope del catálogo; uno de cuenta no', () => {
+      expect(
+        calculateDiscountAmount(
+          createMockEngineDiscount({ scope: 'CATEGORY', targetCategoryIds: ['category-1'], type: 'FIXED_AMOUNT', value: 5 }),
+          createMockOrderContext(),
+        ),
+      ).toMatchObject({ amount: 5, alcance: 'DIRIGIDO', ambito: { productos: [], categorias: ['category-1'] }, tope: null })
+      expect(
+        calculateDiscountAmount(
+          createMockEngineDiscount({
+            scope: 'ITEM',
+            targetItemIds: ['product-1'],
+            type: 'FIXED_AMOUNT',
+            value: 5,
+            maxDiscountAmount: 3,
+          }),
+          createMockOrderContext(),
+        ),
+      ).toMatchObject({ amount: 3, ambito: { productos: ['product-1'], categorias: [] }, tope: 3 })
+      const deCuenta = calculateDiscountAmount(
+        createMockEngineDiscount({ scope: 'ORDER', type: 'FIXED_AMOUNT', value: 5, maxDiscountAmount: 3 }),
+        createMockOrderContext(),
+      )
+      expect({ ambito: deCuenta.ambito, tope: deCuenta.tope }).toEqual({ ambito: null, tope: null })
     })
     it('orden sin promociones: CUENTA sin base (toda la cuenta)', () => {
       expect(calculateDiscountAmount(createMockEngineDiscount({ scope: 'ORDER', value: 10 }), createMockOrderContext())).toMatchObject({
