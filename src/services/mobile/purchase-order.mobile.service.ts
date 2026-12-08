@@ -7,7 +7,13 @@
 
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
-import { anotarRecepcionEnTx, firmaDeLaRecepcion, ordenCambio, recepcionYaHechaEnTx } from '../shared/llaveDeLaRecepcion'
+import {
+  anotarRecepcionEnTx,
+  firmaDeLaRecepcion,
+  ordenCambio,
+  recepcionYaHechaEnTx,
+  renglonCerradoSinMercancia,
+} from '../shared/llaveDeLaRecepcion'
 import { logAction, type LogActionParams } from '../dashboard/activity-log.service'
 import { applyItemReceiveStatusInTx, updatePurchaseOrderStatusBasedOnItems, yaEntroMercanciaEnTx } from '../dashboard/purchaseOrder.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
@@ -488,19 +494,29 @@ export async function receiveStock(
       if (repetido) throw new BadRequestError('Un renglón viene repetido en la recepción. Vuelve a abrir la orden.')
       // Con número de envío o con lo que vio, lo recibido de cada renglón se lee bajo el candado.
       const bajoCandado = new Map<string, Prisma.Decimal>()
+      const cerrados = new Set<string>()
       if (conPrecondicion) {
         const filas = await tx.purchaseOrderItem.findMany({
           where: { purchaseOrderId: poId, id: { in: enviados } },
-          select: { id: true, quantityReceived: true },
+          select: { id: true, quantityReceived: true, receiveStatus: true },
           take: enviados.length,
         })
-        filas.forEach(f => bajoCandado.set(f.id, new Prisma.Decimal(f.quantityReceived)))
+        filas.forEach(f => {
+          bajoCandado.set(f.id, new Prisma.Decimal(f.quantityReceived))
+          if (renglonCerradoSinMercancia(f)) cerrados.add(f.id)
+        })
       }
       // Sólo «vi» decide un cruce (dirección 1, como `changeFromQuantity` de Shopify): si otra recepción movió un renglón desde que
       // quien captura vio «Ya recibidos», «La orden cambió» sin escribir nada y sin constancia (una copia atrasada trae el mismo «vi»
       // y vuelve a chocar sola). Va antes que el estado: si la otra recepción cerró la orden, también es «La orden cambió» (Codex r1
       // #4). Un renglón sin «vi» se porta como `develop` (Codex r5 #1).
-      if ([...loQueVio].some(([id, vio]) => !po.items.some(i => i.id === id) || !bajoCandado.get(id)?.equals(new Prisma.Decimal(vio)))) {
+      // Un renglón «Dañado» / «No se tramitará» sin mercancía no se recibe con «vi»: ninguna pantalla lo ofrece, así que quien lo manda lo
+      // vio abierto y otra persona lo cerró (Codex r14 #3 y #4: un «Dañado» que regresa el renglón al número visto ya no lo reabre).
+      if (
+        [...loQueVio].some(
+          ([id, vio]) => !po.items.some(i => i.id === id) || cerrados.has(id) || !bajoCandado.get(id)?.equals(new Prisma.Decimal(vio)),
+        )
+      ) {
         throw ordenCambio()
       }
       const vigente = await tx.purchaseOrder.findFirst({ where: { id: poId, venueId }, select: { status: true } })

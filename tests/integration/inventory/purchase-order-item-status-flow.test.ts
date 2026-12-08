@@ -451,6 +451,51 @@ describe('Purchase order item status inventory flow', () => {
       expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.RECEIVED)
     })
 
+    // Codex r14 #3 y #4: un renglón que otra persona cerró como «Dañado» o «No se tramitará» (sin mercancía) no se reabre con una
+    // captura que lo vio en 0: la tablet proponía recibirlo y un «Dañado» que regresa el renglón a 0 dejaba pasar el «vi 0».
+    it.each([PurchaseOrderItemStatus.DAMAGED, PurchaseOrderItemStatus.NOT_PROCESSED])(
+      '💰 con «vi 0», un renglón %s sin mercancía contesta 409 «La orden cambió» y no escribe nada (tablet, panel y POST)',
+      async cierre => {
+        const seed = await seedPurchaseOrder()
+        const cerrado = await otroRenglon(seed)
+        await recibirPorPost(seed, 4)
+        await updatePurchaseOrderItemStatus(
+          seed.venue.id,
+          seed.purchaseOrder.id,
+          cerrado.id,
+          { receiveStatus: cierre, quantityReceived: 0 },
+          seed.staff.id,
+        )
+        const antes = await huella(seed.venue.id)
+
+        await expect(
+          receiveStock(
+            seed.purchaseOrder.id,
+            seed.venue.id,
+            [{ itemId: cerrado.id, receivedQuantity: 4, quantityReceivedBefore: 0 }],
+            seed.staff.id,
+            'panel-cerrado',
+          ),
+        ).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+        await expect(
+          receivePurchaseOrder(
+            seed.venue.id,
+            seed.purchaseOrder.id,
+            {
+              receivedDate: new Date().toISOString(),
+              items: [{ purchaseOrderItemId: cerrado.id, quantityReceived: 4, quantityReceivedBefore: 0 }],
+            },
+            seed.staff.id,
+          ),
+        ).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+
+        expect(await huella(seed.venue.id)).toEqual(antes)
+        expect((await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: cerrado.id } })).receiveStatus).toBe(cierre)
+        // Sin «vi» (una app vieja) se porta como develop.
+        expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+      },
+    )
+
     it('💰 con «vi», reintentar la misma entrega contesta 409 «La orden cambió» y no escribe nada ni guarda constancia', async () => {
       const seed = await seedPurchaseOrder()
 

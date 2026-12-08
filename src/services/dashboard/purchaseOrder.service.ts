@@ -44,7 +44,7 @@ import PDFDocument from 'pdfkit'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { ordenCambio } from '../shared/llaveDeLaRecepcion'
+import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
 
 /**
  * Un renglón de orden de compra apunta a UN insumo de cocina O a UN producto de
@@ -1206,13 +1206,14 @@ export async function receivePurchaseOrder(
       if (conLoQueVio.length > 0) {
         const bajoCandado = await tx.purchaseOrderItem.findMany({
           where: { purchaseOrderId, id: { in: conLoQueVio.map(v => v.orderItem.id) } },
-          select: { id: true, quantityReceived: true },
+          select: { id: true, quantityReceived: true, receiveStatus: true },
           take: conLoQueVio.length,
         })
         if (
           conLoQueVio.some(({ receivedItem: r, orderItem: v }) => {
             const ahora = bajoCandado.find(f => f.id === v.id)
-            return !ahora || !ahora.quantityReceived.equals(new Decimal(r.quantityReceivedBefore!))
+            // Cerrado como «Dañado» / «No se tramitará» sin mercancía: otra persona lo cerró (Codex r14 #4).
+            return !ahora || renglonCerradoSinMercancia(ahora) || !ahora.quantityReceived.equals(new Decimal(r.quantityReceivedBefore!))
           })
         )
           throw ordenCambio()

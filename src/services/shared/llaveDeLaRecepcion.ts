@@ -45,6 +45,13 @@ export const MENSAJE_LO_QUE_VIO = 'Lo recibido que viste no es válido'
 /** «La orden cambió»: otra recepción movió un renglón desde que este envío leyó la orden (hz:b269897f:D1). */
 export const ordenCambio = () => new ConflictError('La orden cambió. Vuelve a abrirla.', 'RECEIVE_ORDER_CHANGED')
 
+/**
+ * Un renglón cerrado como «Dañado» o «No se tramitará» sin mercancía: el panel enseña su estado sin «Recibir» y la tablet no lo propone,
+ * así que una recepción con «lo que vio» que lo trae lo capturó abierto antes de que otra persona lo cerrara (hz:b269897f:D1, Codex r14).
+ */
+export const renglonCerradoSinMercancia = (r: { receiveStatus: string; quantityReceived: Prisma.Decimal }) =>
+  (r.receiveStatus === 'DAMAGED' || r.receiveStatus === 'NOT_PROCESSED') && r.quantityReceived.isZero()
+
 async function organizacion(tx: Prisma.TransactionClient, venueId: string) {
   return (await tx.venue.findUnique({ where: { id: venueId }, select: { organizationId: true } }))?.organizationId ?? null
 }
