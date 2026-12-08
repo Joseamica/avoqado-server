@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { SocketEventType } from '@/communication/sockets/types'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import type { Prisma } from '@prisma/client'
+import { PrismaClient, type Prisma } from '@prisma/client'
 import { createSupplierPricing } from '@/controllers/dashboard/inventory/supplier.controller'
 import { receiveStock } from '@/services/mobile/purchase-order.mobile.service'
 import prisma from '@/utils/prismaClient'
@@ -516,6 +516,26 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     expect(a.ordersCreated + b.ordersCreated).toBe(1)
     expect(a.skippedOpenPo + b.skippedOpenPo).toBe(1)
     expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
+  })
+
+  it('r21-2: prepares and saves a folio with a one-connection pool, even with concurrent runs', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    const config = configR20
+    const url = new URL(process.env.TEST_DATABASE_URL!)
+    url.searchParams.set('connection_limit', '1')
+    const limited = new PrismaClient({ datasources: { db: { url: url.href } } })
+    const transactions = jest.spyOn(prisma, '$transaction').mockImplementation(limited.$transaction.bind(limited))
+    try {
+      const results = await Promise.allSettled([correr(n.venueId, config, reordenPremium), correr(n.venueId, config, reordenPremium)])
+      for (const result of results) if (result.status === 'rejected') throw result.reason
+      expect(results.map(result => result.status === 'fulfilled' && result.value.ordersCreated).sort()).toEqual([0, 1])
+      expect(await limited.purchaseOrder.findMany({ where: { venueId: n.venueId }, select: { orderNumber: true }, take: 2 })).toEqual([
+        { orderNumber: expect.stringMatching(/^PO\d{8}-001$/) },
+      ])
+    } finally {
+      transactions.mockRestore()
+      await limited.$disconnect()
+    }
   })
 
   it('🔴 Codex r1 #3: una orden automática de HOY cancelada con parte recibida sigue contando lo que llegó', async () => {
@@ -1210,14 +1230,13 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     }
     await prisma.rawMaterial.update({ where: { id: y }, data: { currentStock: 9 } })
 
-    let crossed = false
+    const snapshots: string[] = []
     const result = await correr(n.venueId, config, {
       ...reordenPremium,
       gastoAutomaticoDeHoy: async (...args) => {
         const gasto = await gastoAutomaticoDeHoy(...args)
-        if (!crossed) {
-          crossed = true
-          expect(gasto.toFixed(2)).toBe(receiving ? '116.00' : '132.00')
+        snapshots.push(gasto.toFixed(2))
+        if (snapshots.length === 1) {
           if (receiving) await receiveAllItems(n.venueId, id, {}, staffId)
           else await cancelPurchaseOrder(n.venueId, id)
         }
@@ -1225,15 +1244,16 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       },
     })
 
-    expect(crossed).toBe(true)
     const drafts = await prisma.purchaseOrder.findMany({
       where: { venueId: n.venueId, status: 'DRAFT' },
       include: { items: true },
       take: 5,
     })
-    // The receipt and cancellation commit after the photo. The old spend and candidates still go together.
-    expect(drafts.flatMap(po => po.items.map(item => item.rawMaterialId))).toEqual(receiving ? [x] : [y])
-    expect(result.ordersCreated).toBe(1)
+    // A receipt updates the ingredient referenced by the draft. PostgreSQL aborts that write,
+    // so the entire preparation retries and sees the committed receipt and its spend together.
+    expect(snapshots).toEqual(receiving ? ['116.00', '140.00'] : ['132.00'])
+    expect(drafts.flatMap(po => po.items.map(item => item.rawMaterialId))).toEqual(receiving ? [] : [y])
+    expect(result.ordersCreated).toBe(receiving ? 0 : 1)
   })
 
   it('r19-1: a failed snapshot read rejects the run and can be retried', async () => {

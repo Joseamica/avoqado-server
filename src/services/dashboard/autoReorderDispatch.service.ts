@@ -295,15 +295,19 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
       })
     ) {
       throw new ConflictError(
-        'Cambió el nombre o el punto de reorden de un insumo. Cancela esta orden y vuelve a ejecutar el reorden.',
+        'Cambió el nombre o el punto de reorden de un insumo. Cancela este pedido y toca «Ejecutar ahora» en «Re-orden automático».',
         'AUTO_REORDER_MATERIAL_CHANGED',
       )
     }
     if (order.items.some(i => stockById.get(i.rawMaterialId!)?.unit !== i.unit) || stock.some(i => i.currentStock.gt(i.reorderPoint))) {
-      throw new ConflictError('Cambió la existencia o la unidad de un insumo. Cancela esta orden y vuelve a ejecutar el reorden.')
+      throw new ConflictError(
+        'Cambió la existencia o la unidad de un insumo. Cancela este pedido y toca «Ejecutar ahora» en «Re-orden automático».',
+      )
     }
     if (stock.some(item => URGENCY_RANK[urgenciaDelInsumo(item.currentStock, item.reorderPoint)] < URGENCY_RANK[config.minUrgency])) {
-      throw new ConflictError('Un insumo ya no alcanza la urgencia mínima. Cancela esta orden para volver a calcular el reorden.')
+      throw new ConflictError(
+        'Un insumo ya no alcanza la urgencia mínima. Cancela este pedido y toca «Ejecutar ahora» en «Re-orden automático».',
+      )
     }
 
     const duplicate = await tx.purchaseOrderItem.findFirst({
@@ -313,7 +317,7 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
       },
       select: { id: true },
     })
-    if (duplicate) throw new ConflictError('Ya hay otra orden abierta por uno de estos insumos. Revisa las órdenes de compra.')
+    if (duplicate) throw new ConflictError('Ya hay otra orden abierta por uno de estos insumos. Revisa Inventario > Pedidos.')
 
     const now = new Date()
     // Supplier prices are replaced atomically. A locking read could skip the deactivated row
@@ -344,7 +348,7 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
         return !price || price.unit !== item.unit || !item.unitPrice.eq(precioPorEstaCantidad(price, item.quantityOrdered.toNumber()))
       })
     ) {
-      throw new ConflictError('Cambió la tarifa del proveedor. Cancela esta orden y vuelve a ejecutar el reorden.')
+      throw new ConflictError('Cambió la tarifa del proveedor. Cancela este pedido y toca «Ejecutar ahora» en «Re-orden automático».')
     }
     if (config.dailyCapMxn !== null) {
       const spent = await gastoAutomaticoDeHoy(tx, venueId, venueStartOfDay(order.venue.timezone || undefined, now), 'confirm')

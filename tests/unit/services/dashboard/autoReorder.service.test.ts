@@ -19,7 +19,10 @@ jest.mock('../../../../src/services/dashboard/supplier.service', () => ({
 // basePlan + purchaseOrder are imported at module load; stub to keep import graph light (real impls
 // are overridden per-call via injected deps anyway).
 jest.mock('../../../../src/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn(), getVenueBaseTier: jest.fn() }))
-jest.mock('../../../../src/services/dashboard/purchaseOrder.service', () => ({ sendPurchaseOrderEmailAsync: jest.fn() }))
+jest.mock('../../../../src/services/dashboard/purchaseOrder.service', () => ({
+  llaveDelFolio: (venueId: string) => `purchase-order-number:${venueId}`,
+  sendPurchaseOrderEmailAsync: jest.fn(),
+}))
 
 import prisma from '../../../../src/utils/prismaClient'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -71,9 +74,6 @@ function makeDeps(overrides: Partial<autoReorder.AutoReorderDeps> = {}): Partial
     getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [] }),
     createPurchaseOrdersFromSuggestions: jest.fn().mockResolvedValue({ success: true, ordersCreated: 0, orders: [] }),
     gastoAutomaticoDeHoy: jest.fn().mockResolvedValue(new Decimal(0)),
-    // El candado corre el trabajo con «la transacción»; aquí es el mismo doble de prisma.
-    conCandadoDelReorden: jest.fn((_venueId: string, trabajo: (tx: any) => Promise<unknown>) => trabajo(prisma)),
-    apartarFolio: jest.fn().mockResolvedValue(undefined),
     ...overrides,
   } as Partial<autoReorder.AutoReorderDeps>
 }
@@ -90,7 +90,7 @@ describe('runAutoReorderForVenue', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     ;(prisma.$transaction as jest.Mock).mockImplementation((work: (tx: Prisma.TransactionClient) => Promise<unknown>) => work(prisma))
-    ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([{ ahora: new Date() }])
+    ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([{ ahora: new Date(), libre: true }])
     ;(prisma.purchaseOrderItem.findMany as jest.Mock).mockResolvedValue([])
   })
 
@@ -234,14 +234,14 @@ describe('runAutoReorderForVenue', () => {
 
   it('🔴 D42 · Codex r1 #1: todo (configuración, órdenes abiertas, gasto y alta) pasa DENTRO del candado,', async () => {
     const pasos: string[] = []
+    ;(prisma.$transaction as jest.Mock).mockImplementationOnce(async (trabajo: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
+      pasos.push('candado')
+      const r = await trabajo(prisma)
+      pasos.push('suelta')
+      return r
+    })
     const deps = makeDeps({
       getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [suggestion('a', 'CRITICAL', 50)] }) as any,
-      conCandadoDelReorden: jest.fn(async (_v: string, trabajo: (tx: any) => Promise<unknown>) => {
-        pasos.push('candado')
-        const r = await trabajo(prisma)
-        pasos.push('suelta')
-        return r
-      }) as any,
       gastoAutomaticoDeHoy: jest.fn(async () => (pasos.push('gasto'), new Decimal(0))) as any,
       createPurchaseOrdersFromSuggestions: jest.fn(
         async () => (pasos.push('alta'), { success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }),
@@ -400,17 +400,36 @@ describe('runAutoReorderForVenue', () => {
     )
   })
 
-  it('aparta el folio antes de abrir la foto de preparación', async () => {
+  it('intenta ambos candados en la primera sentencia y usa una sola transacción', async () => {
     const deps = makeDeps({
       getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [suggestion('a', 'HIGH', 10)] }) as any,
       createPurchaseOrdersFromSuggestions: jest.fn().mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }),
     })
     await correr(ENABLED, deps)
-    const folio = (deps.apartarFolio as jest.Mock).mock.invocationCallOrder[0]
-    const foto = (prisma.$transaction as jest.Mock).mock.invocationCallOrder[0]
-    expect(folio).toBeLessThan(foto)
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1)
     expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({ isolationLevel: 'RepeatableRead' }))
-    expect(deps.apartarFolio).toHaveBeenCalledWith(prisma, VENUE)
+    const [sql] = (prisma.$queryRaw as jest.Mock).mock.calls[0]
+    expect(sql.join('')).toContain('THEN pg_try_advisory_xact_lock')
+    expect((prisma.$queryRaw as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+      (prisma.venue.findUnique as jest.Mock).mock.invocationCallOrder[0],
+    )
+  })
+
+  it('vuelve a abrir la foto si el folio acaba de guardarse en otra transacción', async () => {
+    const collision = new Prisma.PrismaClientKnownRequestError('Folio repetido', {
+      code: 'P2002',
+      clientVersion: 'test',
+      meta: { target: ['venueId', 'orderNumber'] },
+    })
+    const create = jest.fn().mockRejectedValueOnce(collision).mockResolvedValue({ success: true, ordersCreated: 1, orders: [] })
+    const deps = makeDeps({
+      getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [suggestion('a', 'HIGH', 10)] }),
+      createPurchaseOrdersFromSuggestions: create,
+    })
+    ;(prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([{ ahora: new Date(), libre: false }])
+    expect(await correr(ENABLED, deps)).toMatchObject({ ordersCreated: 1 })
+    expect(prisma.$transaction).toHaveBeenCalledTimes(3)
+    expect(create).toHaveBeenCalledTimes(2)
   })
 
   it('skips items with no recommended supplier', async () => {

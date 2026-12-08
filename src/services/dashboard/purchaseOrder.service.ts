@@ -365,8 +365,10 @@ export async function numerarEnTx<T>(
  * reorden automático lo toma antes de revisar qué insumos ya tienen orden abierta, así una orden hecha a mano en ese momento ya se ve
  * o espera a que la automática quede guardada (D42, Codex r4 #3). Volver a tomarlo en la misma transacción no espera.
  */
+export const llaveDelFolio = (venueId: string) => Prisma.sql`hashtextextended(${`purchase-order-number:${venueId}`}, 0)`
+
 export async function apartarFolio(tx: Prisma.TransactionClient, venueId: string): Promise<void> {
-  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`purchase-order-number:${venueId}`}, 0))`)
+  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(${llaveDelFolio(venueId)})`)
 }
 
 /**

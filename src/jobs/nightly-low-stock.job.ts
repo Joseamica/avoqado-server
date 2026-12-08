@@ -420,7 +420,7 @@ export class NightlyLowStockJob {
                   venueId: venue.id,
                   type: NotificationType.LOW_INVENTORY,
                   title: pendingCount ? pendingTitle : title,
-                  message: pendingCount ? 'Revisa las órdenes de compra pendientes del reorden automático.' : message,
+                  message: pendingCount ? 'Revisa el reorden automático en Inventario > Pedidos > Por enviar.' : message,
                   actionUrl: pendingCount
                     ? pendingPurchasePath(purchaseUrl, pendingCount, pending?._min.id)
                     : `/venues/${venue.slug}/inventory/raw-materials`,

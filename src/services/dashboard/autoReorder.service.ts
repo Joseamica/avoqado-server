@@ -1,15 +1,17 @@
 import prisma from '../../utils/prismaClient'
 import { Decimal } from '@prisma/client/runtime/library'
 import { Unit, RawMaterialCategory, Prisma, PurchaseOrderStatus } from '@prisma/client'
-import AppError from '../../errors/AppError'
+import AppError, { ConflictError } from '../../errors/AppError'
 import { getSupplierRecommendations } from './supplier.service'
 import { logAction } from './activity-log.service'
 import { venueHasFeatureAccess, getVenueBaseTier } from '../access/basePlan.service'
 import { hasCapabilityGrant } from '../access/capabilityGrants.service'
-import { apartarFolio, crearConNumeroDeOrden, numerarEnTx } from './purchaseOrder.service'
+import { crearConNumeroDeOrden, llaveDelFolio, numerarEnTx } from './purchaseOrder.service'
 import { venueStartOfDay } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
 import { ConcurrencyLimiter } from '../../utils/concurrencyLimiter'
+import { retry } from '../../utils/retry'
+import { isSerializationFailure } from '../../utils/serializableRetry'
 
 /**
  * Auto-Reorder Suggestion System
@@ -146,6 +148,8 @@ export async function gastoAutomaticoDeHoy(
   return new Decimal(fila?.gasto ?? 0)
 }
 
+const llaveDelReorden = (venueId: string) => Prisma.sql`hashtextextended(${`auto-reorder:${venueId}`}, 0)`
+
 /**
  * Corre `trabajo` con el candado del reorden de la sucursal, en una transacción: dos corridas a la vez (un cobro que lo dispara,
  * «Ejecutar ahora», la noche) se forman, y la segunda ve la configuración, las órdenes y el gasto que dejó la primera (D42, Codex r1
@@ -159,7 +163,7 @@ export async function conCandadoDelReorden<T>(
   return prisma.$transaction(
     async tx => {
       if (lockTimeoutMs !== undefined) await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${lockTimeoutMs}ms`}, true)`
-      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`auto-reorder:${venueId}`}, 0))`)
+      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(${llaveDelReorden(venueId)})`)
       return trabajo(tx)
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 20_000, maxWait: 5_000 },
@@ -240,8 +244,6 @@ export interface AutoReorderDeps {
   getVenueBaseTier: typeof getVenueBaseTier
   hasCapabilityGrant: typeof hasCapabilityGrant
   gastoAutomaticoDeHoy: typeof gastoAutomaticoDeHoy
-  conCandadoDelReorden: typeof conCandadoDelReorden
-  apartarFolio: typeof apartarFolio
 }
 
 /**
@@ -618,7 +620,6 @@ export async function createPurchaseOrdersFromSuggestions(
  * del servidor (una publicación que se encima unos segundos con la anterior).
  * ponytail: en memoria del proceso; sirve porque producción corre UNA instancia (sin Redis). Con varias, la fila pasaría a una tabla.
  */
-// Cada preparación usa una conexión para el candado y otra para la foto.
 const preparacionesEnParalelo = new ConcurrencyLimiter(2)
 const corridasPorSucursal = new Map<string, { cola: Promise<void>; esperando: Promise<AutoReorderRunResult> | null }>()
 
@@ -672,8 +673,6 @@ export async function correrReordenDeLaSucursal(
     getVenueBaseTier,
     hasCapabilityGrant,
     gastoAutomaticoDeHoy,
-    conCandadoDelReorden,
-    apartarFolio,
     ...deps,
   }
 
@@ -689,89 +688,110 @@ export async function correrReordenDeLaSucursal(
   const accessIssue = await autoReorderAccessIssue(venueId, d)
   if (accessIssue) return { ...ZERO_RESULT, reason: accessIssue }
 
-  const corrida = await preparacionesEnParalelo.run(() =>
-    d.conCandadoDelReorden(venueId, async tx => {
-      // El primer SELECT de REPEATABLE READ fija la foto. Toma ambos candados antes de abrirla.
-      await d.apartarFolio(tx, venueId)
-      const preparacion = await prisma.$transaction(
-        async foto => {
-          const [{ ahora }] = await foto.$queryRaw<{ ahora: Date }[]>`SELECT clock_timestamp() AS ahora`
-          const venue = await foto.venue.findUnique({ where: { id: venueId }, select: { autoReorderConfig: true, timezone: true } })
-          const vigente = parseAutoReorderConfig(venue?.autoReorderConfig ?? null)
-          if (!vigente.enabled) return null
+  const corrida = await retry(
+    () =>
+      preparacionesEnParalelo.run(() =>
+        prisma.$transaction(
+          async foto => {
+            // The first statement fixes the snapshot. If either lock is busy, release it and retry with a fresh snapshot.
+            const [{ ahora, libre }] = await foto.$queryRaw<{ ahora: Date; libre: boolean }[]>`
+            SELECT clock_timestamp() AS ahora,
+              CASE WHEN pg_try_advisory_xact_lock(${llaveDelReorden(venueId)})
+                THEN pg_try_advisory_xact_lock(${llaveDelFolio(venueId)})
+                ELSE false END AS libre
+          `
+            if (!libre) throw new ConflictError('Hay una corrida o un guardado en curso. Intenta de nuevo.', 'AUTO_REORDER_BUSY')
+            const venue = await foto.venue.findUnique({ where: { id: venueId }, select: { autoReorderConfig: true, timezone: true } })
+            const vigente = parseAutoReorderConfig(venue?.autoReorderConfig ?? null)
+            if (!vigente.enabled) return { apagado: true as const }
 
-          const { suggestions } = await d.getReorderSuggestions(venueId, undefined, foto, ahora)
-          const result: AutoReorderRunResult = { ...ZERO_RESULT, ran: true }
-          if (suggestions.length === 0) {
-            result.reason = 'nothing_low'
-            return { result, ahora, candidatos: [], finalIds: [] }
-          }
-          let candidatos = suggestions.filter(s => {
-            if (!s.suggestion.recommendedSupplier) {
-              result.skippedNoSupplier++
-              return false
+            const { suggestions } = await d.getReorderSuggestions(venueId, undefined, foto, ahora)
+            const result: AutoReorderRunResult = { ...ZERO_RESULT, ran: true }
+            if (suggestions.length === 0) {
+              result.reason = 'nothing_low'
+              return { result, finalIds: [], creadas: null }
             }
-            if (s.suggestion.suggestedQuantity <= 0) return false
-            if (tarifaUsable(s)) return true
-            result.skippedTarifaNoUsable++
-            return false
-          })
-          if (candidatos.length === 0) return { result, ahora, candidatos, finalIds: [] }
+            let candidatos = suggestions.filter(s => {
+              if (!s.suggestion.recommendedSupplier) {
+                result.skippedNoSupplier++
+                return false
+              }
+              if (s.suggestion.suggestedQuantity <= 0) return false
+              if (tarifaUsable(s)) return true
+              result.skippedTarifaNoUsable++
+              return false
+            })
+            if (candidatos.length === 0) return { result, finalIds: [], creadas: null }
 
-          const gasto =
-            vigente.dailyCapMxn === null
-              ? null
-              : await d.gastoAutomaticoDeHoy(foto, venueId, venueStartOfDay(venue?.timezone || undefined, ahora))
-          const cortePorRechazo = new Date(ahora.getTime() - DIAS_QUE_UNA_RECHAZADA_FRENA_LA_RECOMPRA * 24 * 60 * 60 * 1000)
-          const openItems = await foto.purchaseOrderItem.findMany({
-            where: {
-              rawMaterialId: { in: candidatos.map(s => s.rawMaterial.id) },
-              purchaseOrder: {
-                venueId,
-                OR: [{ status: { in: OPEN_PO_STATUSES } }, { status: PurchaseOrderStatus.REJECTED, rejectedAt: { gte: cortePorRechazo } }],
+            const gasto =
+              vigente.dailyCapMxn === null
+                ? null
+                : await d.gastoAutomaticoDeHoy(foto, venueId, venueStartOfDay(venue?.timezone || undefined, ahora))
+            const cortePorRechazo = new Date(ahora.getTime() - DIAS_QUE_UNA_RECHAZADA_FRENA_LA_RECOMPRA * 24 * 60 * 60 * 1000)
+            const openItems = await foto.purchaseOrderItem.findMany({
+              where: {
+                rawMaterialId: { in: candidatos.map(s => s.rawMaterial.id) },
+                purchaseOrder: {
+                  venueId,
+                  OR: [
+                    { status: { in: OPEN_PO_STATUSES } },
+                    { status: PurchaseOrderStatus.REJECTED, rejectedAt: { gte: cortePorRechazo } },
+                  ],
+                },
               },
-            },
-            select: { rawMaterialId: true, purchaseOrder: { select: { status: true } } },
-          })
-          const abiertas = new Set(openItems.map(i => i.rawMaterialId))
-          result.skippedRejectedPo = new Set(
-            openItems.filter(i => i.purchaseOrder.status === PurchaseOrderStatus.REJECTED).map(i => i.rawMaterialId),
-          ).size
-          candidatos = candidatos.filter(s => {
-            if (abiertas.has(s.rawMaterial.id)) {
-              result.skippedOpenPo++
-              return false
-            }
-            if (URGENCY_RANK[s.suggestion.urgency] < URGENCY_RANK[vigente.minUrgency]) {
-              result.skippedLowUrgency++
-              return false
-            }
-            return true
-          })
-          candidatos.sort((a, b) => URGENCY_RANK[b.suggestion.urgency] - URGENCY_RANK[a.suggestion.urgency])
+              select: { rawMaterialId: true, purchaseOrder: { select: { status: true } } },
+            })
+            const abiertas = new Set(openItems.map(i => i.rawMaterialId))
+            result.skippedRejectedPo = new Set(
+              openItems.filter(i => i.purchaseOrder.status === PurchaseOrderStatus.REJECTED).map(i => i.rawMaterialId),
+            ).size
+            candidatos = candidatos.filter(s => {
+              if (abiertas.has(s.rawMaterial.id)) {
+                result.skippedOpenPo++
+                return false
+              }
+              if (URGENCY_RANK[s.suggestion.urgency] < URGENCY_RANK[vigente.minUrgency]) {
+                result.skippedLowUrgency++
+                return false
+              }
+              return true
+            })
+            candidatos.sort((a, b) => URGENCY_RANK[b.suggestion.urgency] - URGENCY_RANK[a.suggestion.urgency])
 
-          if (vigente.dailyCapMxn === null || gasto === null) {
-            return { result, ahora, candidatos, finalIds: candidatos.map(s => s.rawMaterial.id) }
-          }
-          const { caben, fuera } = renglonesQueCabenEnElTope(candidatos, new Decimal(vigente.dailyCapMxn), gasto)
-          result.skippedCap = fuera
-          return { result, ahora, candidatos, finalIds: caben }
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 10_000 },
-      )
-      if (!preparacion) return { apagado: true as const }
-      const { result, ahora, candidatos, finalIds } = preparacion
-      const creadas = finalIds.length
-        ? await d.createPurchaseOrdersFromSuggestions(venueId, finalIds, {
-            autoApprove: false,
-            autoGenerated: true,
-            sugerencias: candidatos,
-            tx,
-            orderDate: ahora,
-          })
-        : null
-      return { result, finalIds, creadas }
-    }),
+            let finalIds = candidatos.map(s => s.rawMaterial.id)
+            if (vigente.dailyCapMxn !== null && gasto !== null) {
+              const { caben, fuera } = renglonesQueCabenEnElTope(candidatos, new Decimal(vigente.dailyCapMxn), gasto)
+              result.skippedCap = fuera
+              finalIds = caben
+            }
+            const creadas = finalIds.length
+              ? await d.createPurchaseOrdersFromSuggestions(venueId, finalIds, {
+                  autoApprove: false,
+                  autoGenerated: true,
+                  sugerencias: candidatos,
+                  tx: foto,
+                  orderDate: ahora,
+                })
+              : null
+            return { result, finalIds, creadas }
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 10_000, maxWait: 5_000 },
+        ),
+      ),
+    {
+      retries: 4,
+      initialDelay: 40,
+      maxDelay: 200,
+      shouldRetry: (error: unknown) => {
+        if (error instanceof ConflictError) return error.code === 'AUTO_REORDER_BUSY'
+        if (isSerializationFailure(error)) return true
+        // A folio committed just as the first statement started may be outside the snapshot.
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false
+        const target = error.meta?.target
+        return Array.isArray(target) && target.length === 2 && target.includes('venueId') && target.includes('orderNumber')
+      },
+      context: 'auto-reorder.prepare',
+    },
   )
 
   alTerminarDeCrear?.()

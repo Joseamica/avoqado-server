@@ -68,6 +68,6 @@ describe('sendLowStockDigestEmail — one-click unsubscribe wiring', () => {
     const { text } = sendSpy.mock.calls[0][0] as { text: string }
     expect(text).not.toContain('\\n')
     expect(text).toContain(`Revisar y enviar: ${overdueUrl}\n\nÓrdenes nuevas\n`)
-    expect(text).toContain(`Revisar y enviar: ${newUrl}\n\nVer órdenes pendientes: ${pendingUrl}\n`)
+    expect(text).toContain(`Revisar y enviar: ${newUrl}\n\nVer pedidos por enviar: ${pendingUrl}\n`)
   })
 })

@@ -3818,11 +3818,7 @@ Servicios Tecnologicos Avo S.A. de C.V.
     </p>
 
     ${pendingHtml}
-    ${
-      data.pending && data.pending.count > data.pending.orders.length
-        ? `<p>${cta(data.pending.url, 'Ver todas las órdenes pendientes')}</p>`
-        : ''
-    }
+    ${data.pending && data.pending.count > data.pending.orders.length ? `<p>${cta(data.pending.url, 'Ver pedidos por enviar')}</p>` : ''}
     ${
       data.items.length > 0
         ? `
@@ -3884,7 +3880,7 @@ Servicios Tecnologicos Avo S.A. de C.V.
 
     const text = `${subject}
 ${dateCapitalized}
-${pendingText ? `\n${pendingText}\n\nVer órdenes pendientes: ${data.pending?.url}\n` : ''}
+${pendingText ? `\n${pendingText}\n\nVer pedidos por enviar: ${data.pending?.url}\n` : ''}
 ${
   data.items.length
     ? `\n${data.items.length} ingrediente(s) requieren tu atención.\n
