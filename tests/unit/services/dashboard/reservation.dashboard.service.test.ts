@@ -4708,6 +4708,20 @@ describe('Reservation Dashboard Service', () => {
       expect(result.noShowRate).toBe(20) // 5/25 * 100
     })
 
+    it('hz:ea4f509b:D2: el folio que se cambió de clase no cuenta; cada alumna cuenta una vez', async () => {
+      prismaMock.$transaction.mockResolvedValue([0, [], []])
+
+      await getReservationStats(VENUE_ID, new Date('2026-03-01'), new Date('2026-03-31'))
+
+      for (const llamada of [
+        prismaMock.reservation.count.mock.calls[0][0],
+        ...prismaMock.reservation.groupBy.mock.calls.map((c: unknown[]) => c[0]),
+      ]) {
+        expect((llamada as any).where).toMatchObject({ venueId: VENUE_ID, changedToReservationId: null })
+      }
+      expect(prismaMock.reservation.groupBy).toHaveBeenCalledTimes(2)
+    })
+
     it('should handle zero reservations gracefully', async () => {
       prismaMock.$transaction.mockResolvedValue([0, [], []])
 
