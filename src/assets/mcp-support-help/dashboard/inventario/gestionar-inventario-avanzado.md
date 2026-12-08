@@ -52,7 +52,11 @@ Ten en cuenta que algunas pantallas son operativas y otras son de auditoría. Co
 2. Si el panel pide iniciar sesión, usa tu cuenta con permiso para gestionar el inventario de esa sucursal.
 3. Revisa el proveedor, su correo, la dirección de entrega, las cantidades y el **Total con IVA**. Toca **Enviar al proveedor** para confirmar.
 4. Si la orden sigue **Por enviar**, el aviso nocturno llega por los canales que tengas activados. Para recibirlo, necesitas acceso a inventario y permiso de compra en esa sucursal. Si ya no necesitas la compra, abre la orden y toca **Cancelar pedido**.
-5. Si el servicio de correo rechaza el envío, el folio vuelve a la lista **Por enviar** y el contador se actualiza. Abre el folio y revisa el correo del proveedor antes de enviarlo de nuevo.
+5. Si el servicio de correo rechaza el envío mientras la orden sigue **Enviada**, el folio vuelve a **Por enviar**. Abre el folio y revisa
+   el correo en **Proveedores** antes de tocar **Enviar al proveedor**. Si ya tocaste **Marcar como Confirmada** antes del rechazo, la orden
+   sigue **Confirmada**. Busca el folio en **Órdenes de compra** y abre la ficha. Si aparece «El correo quedó sin confirmación. Pide a
+   soporte que compruebe este folio antes de volver a pedir la mercancía.», comparte el folio con soporte y espera su confirmación antes de
+   hacer otro pedido.
 
 Si el panel indica que existe otra orden abierta o que se repuso el insumo, revisa el inventario y cancela el borrador que ya no corresponde. Si el total supera el tope diario, el panel conserva la orden para que la revises. Si ves **Envío por comprobar**, comparte el folio con soporte antes de hacer otro pedido de esos insumos. Si cancelas en el panel una orden que ya se envió al proveedor, avísale directamente. El pedido sigue contando para el tope de ese día por el mayor importe entre lo confirmado al proveedor y lo recibido, con IVA. El importe también sigue contado mientras el envío esté por comprobar.
 
