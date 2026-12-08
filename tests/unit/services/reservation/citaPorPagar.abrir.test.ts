@@ -180,16 +180,19 @@ describe('D7 · abrirCitaPorPagar', () => {
       depositAmount: new Prisma.Decimal(250),
       ecommerceMerchantId: 'comercio-d7',
     })
-    // Las URLs de regreso se guardan ANTES de Stripe y llevan el id que tendrá la cita.
-    expect(fila.successUrl).toContain(`reservationId=${abierta.checkout.reservationId}`)
-    expect(fila.cancelUrl).toContain(`reservationId=${abierta.checkout.reservationId}`)
+    // F6: las URLs de regreso no se guardan (nadie las relee); van a Stripe con el id que tendrá la cita.
+    expect(fila).not.toHaveProperty('successUrl')
+    expect(fila).not.toHaveProperty('cancelUrl')
+    const ligas = createCheckoutSession.mock.calls[0][1]
+    expect(ligas.successUrl).toContain(`reservationId=${abierta.checkout.reservationId}`)
+    expect(ligas.cancelUrl).toContain(`reservationId=${abierta.checkout.reservationId}`)
 
     expect(createCheckoutSession).toHaveBeenCalledWith(comercio, {
       amount: 25_000,
       currency: 'mxn',
       applicationFeeAmount: calculateApplicationFeeWithVAT(25_000, 500, 1600),
-      successUrl: fila.successUrl,
-      cancelUrl: fila.cancelUrl,
+      successUrl: ligas.successUrl,
+      cancelUrl: ligas.cancelUrl,
       expiresAt: fila.expiresAt,
       customerEmail: 'ana@ejemplo.mx',
       metadata: {

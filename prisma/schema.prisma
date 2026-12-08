@@ -16008,14 +16008,11 @@ model ReservationCheckout {
 
   depositAmount       Decimal   @db.Decimal(10, 2)
   ecommerceMerchantId String
-  successUrl          String
-  cancelUrl           String
   checkoutSessionId   String?   @unique
   // Vencimiento de la liga de Stripe.
   expiresAt           DateTime
   paymentIntentId     String?
   paidAt              DateTime?
-  failureReason       String?
   // Última vez que el GET de la clienta o el barrido le preguntaron a Stripe (turno del barrido).
   lastStripeCheckAt   DateTime?
   createdAt           DateTime  @default(now())

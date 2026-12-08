@@ -124,8 +124,6 @@ async function citaPorPagar(args: { startsAt: Date; staffId?: string | null; con
       holdId: hold?.id ?? null,
       depositAmount: new Prisma.Decimal('250.00'),
       ecommerceMerchantId: comercioId,
-      successUrl: 'https://reservas.example.test/ok',
-      cancelUrl: 'https://reservas.example.test/cancelar',
       checkoutSessionId: `cs_${clave}_${consecutivo}`,
       expiresAt: new Date(Date.now() + 45 * 60_000),
     },

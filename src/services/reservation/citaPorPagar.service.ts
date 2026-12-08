@@ -224,8 +224,6 @@ async function guardarCitaPorPagar(a: AbrirCitaPorPagar, holdId: string) {
           holdId,
           depositAmount: a.depositAmount,
           ecommerceMerchantId: a.merchant.id,
-          successUrl,
-          cancelUrl,
           expiresAt: ligaVence,
         },
         select: { id: true, reservationId: true, confirmationCode: true, cancelSecret: true },
