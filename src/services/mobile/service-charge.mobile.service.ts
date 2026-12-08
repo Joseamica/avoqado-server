@@ -32,6 +32,7 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { esOrdenImportada, esPedidoDePlataforma, rechazarSiEsImportada } from '../shared/ordenImportada'
 import { esCuentaDeTarjetasEnTx, rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
+import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { DomainRejected, executeHttpOperation, type HttpOperation, type OperationReply } from './http-operation.mobile.service'
 
 /** Resuelve StaffVenue.id: appliedById NO acepta un Staff.id (P2003). */
@@ -152,6 +153,7 @@ export async function applyServiceCharge(venueId: string, orderId: string, servi
       if ((err as { code?: string }).code === 'P2002') throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
       throw err
     })
+  avisarQueCambioLaCuenta(venueId, orderId)
 
   void (await import('../dashboard/activity-log.service')).logAction({
     action: 'ORDER_SERVICE_CHARGE_APPLIED',
@@ -224,6 +226,7 @@ export async function aplicarCargoConRecibo(p: {
     }
   })
   if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow && reply.audit) {
+    avisarQueCambioLaCuenta(venueId, orderId) // D2: sólo si este toque puso el cargo (el ya puesto de la cola no escribe ni avisa)
     void (await import('../dashboard/activity-log.service')).logAction({
       action: 'ORDER_SERVICE_CHARGE_APPLIED',
       entity: 'Order',
@@ -280,6 +283,7 @@ export async function removeServiceCharge(venueId: string, orderId: string, orde
     tx => removeServiceChargeInTransaction(tx, venueId, orderId, orderServiceChargeId),
     ORDER_LOCK_WAIT_BUDGET,
   )
+  avisarQueCambioLaCuenta(venueId, orderId)
 
   void (await import('../dashboard/activity-log.service')).logAction({
     action: 'ORDER_SERVICE_CHARGE_REMOVED',
@@ -304,10 +308,13 @@ export async function syncAutomaticServiceCharges(venueId: string, orderId: stri
   // A supplied tx already owns the Order lock (covers/merge). Standalone
   // controller calls are a separate atomic operation from prior addItems.
   if (tx) return syncAutomaticServiceChargesInTransaction(tx, venueId, orderId)
-  return prisma.$transaction(async db => {
+  const totals = await prisma.$transaction(async db => {
     if (!(await bloquearCuentaParaEditar(db, { venueId, orderId }))) return null
     return syncAutomaticServiceChargesInTransaction(db, venueId, orderId)
   }, ORDER_LOCK_WAIT_BUDGET)
+  // D2 (Codex r4 #2): la ronda o la mesa ya avisaron ANTES de este guardado; si puso o quitó el cargo, se avisa otra vez.
+  if (totals) avisarQueCambioLaCuenta(venueId, orderId)
+  return totals
 }
 
 export type AutomaticServiceChargeCapture = { createdIds: string[]; deletedIds: string[]; recalculatedIds: string[] }

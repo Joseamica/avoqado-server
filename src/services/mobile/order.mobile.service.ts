@@ -47,6 +47,7 @@ import { assertCustomerAttributionUnderLock } from '../shared/ligaDeClienteEnVen
 import { esSentenciaVencida } from '../shared/lockWait'
 import { validateStaffVenue } from '../../utils/staff-venue.util'
 import { anotarVendedorDeBajaEnTx, validarVendedor, type VendedorDeBaja } from '../shared/vendedorDadoDeBaja'
+import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { generateAndStoreReceipt } from '../dashboard/receipt.dashboard.service'
 import {
   resolveTenderForCharge,
@@ -3635,6 +3636,9 @@ export async function updateOrderDetails(
     tx => updateOrderDetailsInTransaction(tx, venueId, orderId, input, opciones),
     ORDER_LOCK_WAIT_BUDGET,
   )
+  // D2: los comensales pueden poner o quitar el cargo automático por personas (cambia el total). Sólo si cambió un cargo: el
+  // mismo cambio reenviado por la cola no avisa otra vez (Codex r4 #1).
+  if (result.affectedServiceChargeIds.length > 0) avisarQueCambioLaCuenta(venueId, orderId)
   return result.data
 }
 
@@ -4079,6 +4083,7 @@ export async function applyOrderDiscount(
   if ('repetida' in resultado && resultado.repetida) {
     return { orderDiscountId: row.id, name: row.name, amount: Number(row.amount), ...totals }
   }
+  avisarQueCambioLaCuenta(venueId, orderId)
   // D13: la cortesía del catálogo sin tope queda en la bitácora como la del botón (ORDER_COMPED), con su descuento y quién autorizó.
   if (resultado.cortesia) {
     void (await import('../dashboard/activity-log.service')).logAction({
@@ -4191,6 +4196,7 @@ export async function removeOrderDiscount(venueId: string, orderId: string, orde
     tx => removeOrderDiscountInTransaction(tx, venueId, orderId, orderDiscountId, staffId),
     { etiqueta: 'removeOrderDiscount', ...ORDER_LOCK_WAIT_BUDGET },
   )
+  avisarQueCambioLaCuenta(venueId, orderId)
 
   void (await import('../dashboard/activity-log.service')).logAction({
     action: 'ORDER_DISCOUNT_REMOVED',
@@ -5074,6 +5080,8 @@ export async function publishMergedOrders(
   staffId?: string,
 ): Promise<void> {
   const { source, target, itemsCount } = result
+  // D2 (Codex r4 #3): la cuenta destino cambió de total (productos y quizá el cargo por comensales); la de origen avisa abajo.
+  avisarQueCambioLaCuenta(venueId, target.id)
   const { onOrderCancelled } = await import('@/services/referrals/referralRefund.service')
   await onOrderCancelled({ orderId: source.id, venueId })
   await avisarOrdenCancelada(venueId, source.id, 'CANCELLED')
