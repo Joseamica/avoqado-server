@@ -249,135 +249,7 @@ export type CashSaleDrawerOutcome =
  */
 export async function postCashSaleToDrawer(posting: CashSaleDrawerPosting): Promise<CashSaleDrawerOutcome> {
   try {
-    if (posting.status !== 'COMPLETED') return 'NOT_COMPLETED'
-
-    // Un REEMBOLSO no pasa por aquí: `refund.*.service` ya crea su propio PAY_OUT, y
-    // el Payment del reembolso viaja con monto NEGATIVO + status COMPLETED. Tomarlo
-    // aquí restaría el reembolso DOS veces. Un pago de prueba (demo en vivo) no es
-    // dinero real.
-    if (posting.type === 'REFUND' || posting.type === 'TEST') return 'NOT_DRAWER_CASH'
-    // D4: el de una venta tardía ya está en el cajón de su turno cerrado; ningún otro lo vuelve a contar.
-    if (posting.ventaDeTurnoCerrado) return 'NOT_DRAWER_CASH'
-    // Varias cajas: el aparato «Ninguna» no maneja efectivo; su cobro no entra a ningún cajón.
-    if (posting.caja.tipo === 'NINGUNA') return 'NOT_DRAWER_CASH'
-
-    // 🔴 La ÚNICA respuesta válida a "¿este dinero está en el cajón?".
-    if (!paymentCountsAsDrawerCash(posting)) return 'NOT_DRAWER_CASH'
-
-    const venta = new Decimal(String(posting.amount ?? 0)).plus(new Decimal(String(posting.tipAmount ?? 0)))
-    // Redondeo de efectivo: venta + propina + ajuste, topado en 0 (recorte por sobrepago); el evento guarda el ajuste que quedó.
-    const ajustePedido = new Decimal(String(posting.cashRoundingAmount ?? 0))
-    const ajuste = venta.plus(ajustePedido).isNegative() ? venta.negated() : ajustePedido
-    const total = venta.plus(ajuste)
-    // Rappi 2b: un cobro que sólo cubrió la tarifa de Rappi (venta y propina en $0) SÍ movió efectivo.
-    const terceros = new Decimal(String(posting.thirdPartyCashAmount ?? 0))
-    // Un cobro en $0 (cuenta cortesiada al 100%) es una venta legítima que NO movió
-    // efectivo: un movimiento de caja en cero sólo ensucia el listado del corte.
-    if (total.plus(terceros.isNegative() ? 0 : terceros).lessThanOrEqualTo(0)) return 'NOT_DRAWER_CASH'
-
-    let nota = posting.nota ?? null
-    let session = posting.targetSessionId
-      ? await prisma.cashDrawerSession.findFirst({
-          where: { id: posting.targetSessionId, venueId: posting.venueId },
-          select: { id: true },
-        })
-      : await prisma.cashDrawerSession.findFirst({
-          where: sesionAbiertaWhere(posting.venueId, posting.caja),
-          select: { id: true, openedAt: true },
-        })
-    // Codex vc-codigo-r1 #1: la regla 1 es la LLEGADA salvo que el aparato diga que cobró antes de que abriera esa caja.
-    const abrio = session && 'openedAt' in session ? (session.openedAt as Date | null) : null
-    if (session && abrio && posting.horaDelCobro && posting.horaDelCobro < abrio) {
-      const decision = await cajonQueAdoptaElCobro(prisma, {
-        venueId: posting.venueId,
-        caja: posting.caja,
-        llegada: posting.llegada ?? new Date(),
-        horaDelCobro: posting.horaDelCobro,
-        porCuentaDeTercero: new Decimal(String(posting.thirdPartyCashAmount ?? 0)).greaterThan(0),
-      })
-      session = decision ? { id: decision.sesionId } : null
-      if (decision?.antesDeAbrir) nota = await notaAntesDeAbrirDelNegocio(posting.venueId, posting.horaDelCobro)
-    }
-    // 🔴 FAIL-OPEN: sin caja abierta no pasa nada y el cobro sigue. La caja PREVIENE
-    // descuadres, no autoriza ventas.
-    if (!session) return 'NO_OPEN_DRAWER'
-
-    // El nombre del cajero se ve en el listado de movimientos del corte. Los servicios
-    // de cobro sólo tienen el id a la mano, así que se resuelve aquí — y sólo aquí,
-    // cuando ya sabemos que hay caja abierta y que el dinero sí entró: es la rama menos
-    // frecuente, no una consulta extra en cada venta.
-    const staffName = posting.staffName || (await resolveStaffName(posting.staffId))
-
-    const requireOpen = posting.exigirAbierta ?? !posting.targetSessionId
-    // Rappi 2b: la entrada de lo cobrado por cuenta de Rappi, en la MISMA sesión que la venta (idempotente por su llave). La venta y
-    // esa entrada van en UNA transacción bajo el candado de la sesión (Codex código de apps r3): nadie lee una sin la otra (un iPad
-    // que cuadra en medio contaría $10 de más) y la caja no puede cerrarse entre las dos.
-    const filas: Prisma.CashDrawerEventCreateManyInput[] = []
-    if (terceros.greaterThan(0)) {
-      filas.push({
-        sessionId: session.id,
-        venueId: posting.venueId,
-        type: 'PAY_IN',
-        amount: terceros,
-        staffId: posting.staffId || 'SYSTEM',
-        staffName,
-        orderId: posting.orderId || null,
-        note: notaDeCobroPorCuentaDeRappi(
-          posting.orderNumber ??
-            (posting.orderId
-              ? (
-                  await prisma.order.findFirst({
-                    where: { id: posting.orderId, venueId: posting.venueId },
-                    select: { orderNumber: true },
-                  })
-                )?.orderNumber
-              : null),
-        ),
-        localId: cashThirdPartyDrawerLocalId(posting.paymentId),
-      })
-    }
-    // `createMany` + `skipDuplicates` en vez de `create`: con `create`, el replay de un
-    // intent del outbox chocaría con el índice único y lanzaría P2002 DESPUÉS de que el
-    // cobro ya está commiteado — un error en la respuesta de una venta que sí ocurrió.
-    if (total.greaterThan(0)) {
-      filas.push({
-        sessionId: session.id,
-        venueId: posting.venueId,
-        type: 'CASH_SALE',
-        amount: total,
-        cashRoundingAmount: ajuste,
-        staffId: posting.staffId || 'SYSTEM',
-        staffName,
-        orderId: posting.orderId || null,
-        note: nota,
-        localId: cashSaleDrawerLocalId(posting.paymentId),
-      })
-    }
-    if (filas.length === 0) return 'DRAWER_CLOSED'
-    const result = await createEventUnderSessionLock(session.id, requireOpen, filas, posting.admiteCerradaSinConteo === true)
-    if (!result) {
-      logger.info('💵 [CASH-DRAWER] La caja se cerró mientras se registraba el movimiento — no entra a una caja cerrada', {
-        venueId: posting.venueId,
-        sessionId: session.id,
-      })
-      return 'DRAWER_CLOSED'
-    }
-
-    if (result.count === 0) {
-      logger.info('💵 [CASH-DRAWER] Venta en efectivo ya registrada en el cajón (replay) — no se duplica', {
-        venueId: posting.venueId,
-        paymentId: posting.paymentId,
-      })
-      return 'ALREADY_POSTED'
-    }
-
-    logger.info('💵 [CASH-DRAWER] Venta en efectivo sumada al cajón', {
-      venueId: posting.venueId,
-      paymentId: posting.paymentId,
-      sessionId: session.id,
-      amount: total.toFixed(2),
-    })
-    return 'POSTED'
+    return await registrarVenta(prisma, null, posting)
   } catch (error) {
     // 🔴 El cobro YA está commiteado cuando se llega aquí. Propagar convertiría una
     // venta exitosa en una pantalla de Error y el cajero volvería a cobrar.
@@ -388,6 +260,159 @@ export async function postCashSaleToDrawer(posting: CashSaleDrawerPosting): Prom
     })
     return 'FAILED'
   }
+}
+
+/**
+ * D1 v9.1 · un solo escritor por caja (U1): la venta en efectivo se escribe DENTRO de la transacción que guarda el pago, con su `tx`
+ * (que ya tomó el candado de la caja como primera sentencia). Nunca abre otra transacción y NO se traga el error: si el movimiento
+ * no se puede escribir, el cobro entero se revierte y el aparato repite con su llave. Nunca queda un pago sin su movimiento.
+ * La reposición en una caja ya cerrada (`targetSessionId`, el conciliador) sigue por `postCashSaleToDrawer`.
+ */
+export async function postCashSaleToDrawerEnTx(
+  tx: Prisma.TransactionClient,
+  posting: CashSaleDrawerPosting,
+): Promise<CashSaleDrawerOutcome> {
+  if (posting.targetSessionId) throw new Error('La reposición en una caja cerrada va por postCashSaleToDrawer, no dentro del cobro')
+  return registrarVenta(tx, tx, posting)
+}
+
+/** `tx` = la transacción del cobro (escribe bajo el candado de la gaveta en ella), o null (abre la suya, como siempre). */
+async function registrarVenta(
+  db: Prisma.TransactionClient,
+  tx: Prisma.TransactionClient | null,
+  posting: CashSaleDrawerPosting,
+): Promise<CashSaleDrawerOutcome> {
+  if (posting.status !== 'COMPLETED') return 'NOT_COMPLETED'
+
+  // Un REEMBOLSO no pasa por aquí: `refund.*.service` ya crea su propio PAY_OUT, y
+  // el Payment del reembolso viaja con monto NEGATIVO + status COMPLETED. Tomarlo
+  // aquí restaría el reembolso DOS veces. Un pago de prueba (demo en vivo) no es
+  // dinero real.
+  if (posting.type === 'REFUND' || posting.type === 'TEST') return 'NOT_DRAWER_CASH'
+  // D4: el de una venta tardía ya está en el cajón de su turno cerrado; ningún otro lo vuelve a contar.
+  if (posting.ventaDeTurnoCerrado) return 'NOT_DRAWER_CASH'
+  // Varias cajas: el aparato «Ninguna» no maneja efectivo; su cobro no entra a ningún cajón.
+  if (posting.caja.tipo === 'NINGUNA') return 'NOT_DRAWER_CASH'
+
+  // 🔴 La ÚNICA respuesta válida a "¿este dinero está en el cajón?".
+  if (!paymentCountsAsDrawerCash(posting)) return 'NOT_DRAWER_CASH'
+
+  const venta = new Decimal(String(posting.amount ?? 0)).plus(new Decimal(String(posting.tipAmount ?? 0)))
+  // Redondeo de efectivo: venta + propina + ajuste, topado en 0 (recorte por sobrepago); el evento guarda el ajuste que quedó.
+  const ajustePedido = new Decimal(String(posting.cashRoundingAmount ?? 0))
+  const ajuste = venta.plus(ajustePedido).isNegative() ? venta.negated() : ajustePedido
+  const total = venta.plus(ajuste)
+  // Rappi 2b: un cobro que sólo cubrió la tarifa de Rappi (venta y propina en $0) SÍ movió efectivo.
+  const terceros = new Decimal(String(posting.thirdPartyCashAmount ?? 0))
+  // Un cobro en $0 (cuenta cortesiada al 100%) es una venta legítima que NO movió
+  // efectivo: un movimiento de caja en cero sólo ensucia el listado del corte.
+  if (total.plus(terceros.isNegative() ? 0 : terceros).lessThanOrEqualTo(0)) return 'NOT_DRAWER_CASH'
+
+  let nota = posting.nota ?? null
+  let session = posting.targetSessionId
+    ? await db.cashDrawerSession.findFirst({
+        where: { id: posting.targetSessionId, venueId: posting.venueId },
+        select: { id: true },
+      })
+    : await db.cashDrawerSession.findFirst({
+        where: sesionAbiertaWhere(posting.venueId, posting.caja),
+        select: { id: true, openedAt: true },
+      })
+  // Codex vc-codigo-r1 #1: la regla 1 es la LLEGADA salvo que el aparato diga que cobró antes de que abriera esa caja.
+  const abrio = session && 'openedAt' in session ? (session.openedAt as Date | null) : null
+  if (session && abrio && posting.horaDelCobro && posting.horaDelCobro < abrio) {
+    const decision = await cajonQueAdoptaElCobro(db, {
+      venueId: posting.venueId,
+      caja: posting.caja,
+      llegada: posting.llegada ?? new Date(),
+      horaDelCobro: posting.horaDelCobro,
+      porCuentaDeTercero: new Decimal(String(posting.thirdPartyCashAmount ?? 0)).greaterThan(0),
+    })
+    session = decision ? { id: decision.sesionId } : null
+    if (decision?.antesDeAbrir) nota = await notaAntesDeAbrirDelNegocio(posting.venueId, posting.horaDelCobro, db)
+  }
+  // 🔴 FAIL-OPEN: sin caja abierta no pasa nada y el cobro sigue. La caja PREVIENE
+  // descuadres, no autoriza ventas.
+  if (!session) return 'NO_OPEN_DRAWER'
+
+  // El nombre del cajero se ve en el listado de movimientos del corte. Los servicios
+  // de cobro sólo tienen el id a la mano, así que se resuelve aquí — y sólo aquí,
+  // cuando ya sabemos que hay caja abierta y que el dinero sí entró: es la rama menos
+  // frecuente, no una consulta extra en cada venta.
+  const staffName = posting.staffName || (await resolveStaffName(posting.staffId, db))
+
+  const requireOpen = posting.exigirAbierta ?? !posting.targetSessionId
+  // Rappi 2b: la entrada de lo cobrado por cuenta de Rappi, en la MISMA sesión que la venta (idempotente por su llave). La venta y
+  // esa entrada van en UNA transacción bajo el candado de la sesión (Codex código de apps r3): nadie lee una sin la otra (un iPad
+  // que cuadra en medio contaría $10 de más) y la caja no puede cerrarse entre las dos.
+  const filas: Prisma.CashDrawerEventCreateManyInput[] = []
+  if (terceros.greaterThan(0)) {
+    filas.push({
+      sessionId: session.id,
+      venueId: posting.venueId,
+      type: 'PAY_IN',
+      amount: terceros,
+      staffId: posting.staffId || 'SYSTEM',
+      staffName,
+      orderId: posting.orderId || null,
+      note: notaDeCobroPorCuentaDeRappi(
+        posting.orderNumber ??
+          (posting.orderId
+            ? (
+                await db.order.findFirst({
+                  where: { id: posting.orderId, venueId: posting.venueId },
+                  select: { orderNumber: true },
+                })
+              )?.orderNumber
+            : null),
+      ),
+      localId: cashThirdPartyDrawerLocalId(posting.paymentId),
+    })
+  }
+  // `createMany` + `skipDuplicates` en vez de `create`: con `create`, el replay de un
+  // intent del outbox chocaría con el índice único y lanzaría P2002 DESPUÉS de que el
+  // cobro ya está commiteado — un error en la respuesta de una venta que sí ocurrió.
+  if (total.greaterThan(0)) {
+    filas.push({
+      sessionId: session.id,
+      venueId: posting.venueId,
+      type: 'CASH_SALE',
+      amount: total,
+      cashRoundingAmount: ajuste,
+      staffId: posting.staffId || 'SYSTEM',
+      staffName,
+      orderId: posting.orderId || null,
+      note: nota,
+      localId: cashSaleDrawerLocalId(posting.paymentId),
+    })
+  }
+  if (filas.length === 0) return 'DRAWER_CLOSED'
+  const result = tx
+    ? ((await escribirBajoElCandado(tx, session.id, requireOpen, filas, posting.admiteCerradaSinConteo === true))?.result ?? null)
+    : await createEventUnderSessionLock(session.id, requireOpen, filas, posting.admiteCerradaSinConteo === true)
+  if (!result) {
+    logger.info('💵 [CASH-DRAWER] La caja se cerró mientras se registraba el movimiento — no entra a una caja cerrada', {
+      venueId: posting.venueId,
+      sessionId: session.id,
+    })
+    return 'DRAWER_CLOSED'
+  }
+
+  if (result.count === 0) {
+    logger.info('💵 [CASH-DRAWER] Venta en efectivo ya registrada en el cajón (replay) — no se duplica', {
+      venueId: posting.venueId,
+      paymentId: posting.paymentId,
+    })
+    return 'ALREADY_POSTED'
+  }
+
+  logger.info('💵 [CASH-DRAWER] Venta en efectivo sumada al cajón', {
+    venueId: posting.venueId,
+    paymentId: posting.paymentId,
+    sessionId: session.id,
+    amount: total.toFixed(2),
+  })
+  return 'POSTED'
 }
 
 // ============================================================================
@@ -476,72 +501,7 @@ export type CashRefundDrawerOutcome = CashSaleDrawerOutcome
  */
 export async function postCashRefundToDrawer(posting: CashRefundDrawerPosting): Promise<CashRefundDrawerOutcome> {
   try {
-    // 🔴 La ÚNICA respuesta válida a "¿este dinero salió del cajón?" — evaluada sobre la
-    // semántica del pago REAL (fundsFlow → snapshot del tender → legacy), nunca sobre un
-    // `method === 'CASH'` que venga del cuerpo del cliente. Ese check frágil es lo que
-    // tenía el gemelo de mobile: un cliente que omitiera `method` saltaba el movimiento
-    // EN SILENCIO (comprobado con curl), y un vale que cuenta como efectivo físico
-    // (`tenderCountsAsCash`) se quedaba fuera del arqueo.
-    if (!paymentCountsAsDrawerCash(posting)) return 'NOT_DRAWER_CASH'
-    if (posting.caja.tipo === 'NINGUNA') return 'NOT_DRAWER_CASH'
-
-    // El Payment del reembolso es negativo; el PAY_OUT siempre es positivo.
-    const total = new Decimal(String(posting.amount ?? 0)).abs()
-    if (total.lessThanOrEqualTo(0)) return 'NOT_DRAWER_CASH'
-
-    const session = posting.targetSessionId
-      ? await prisma.cashDrawerSession.findFirst({
-          where: { id: posting.targetSessionId, venueId: posting.venueId },
-          select: { id: true },
-        })
-      : await prisma.cashDrawerSession.findFirst({
-          where: sesionAbiertaWhere(posting.venueId, posting.caja),
-          select: { id: true },
-        })
-    // 🔴 FAIL-OPEN: sin caja abierta no pasa nada y el reembolso sigue su curso. La caja
-    // jamás puede impedir devolverle su dinero a un cliente.
-    if (!session) return 'NO_OPEN_DRAWER'
-
-    const staffName = posting.staffName || (await resolveStaffName(posting.staffId))
-    const note = posting.reason ? `${DRAWER_REFUND_NOTE_PREFIX} ${posting.reason}` : DRAWER_REFUND_NOTE_PREFIX
-
-    // `createMany` + `skipDuplicates`: el reembolso YA está commiteado cuando se llega
-    // aquí, así que un P2002 de un reintento sería un error en la respuesta de una
-    // devolución que sí ocurrió. El índice `@@unique([venueId, localId])` es el candado.
-    const result = await createEventUnderSessionLock(session.id, !posting.targetSessionId, {
-      sessionId: session.id,
-      venueId: posting.venueId,
-      type: 'PAY_OUT',
-      amount: total,
-      staffId: posting.staffId || 'SYSTEM',
-      staffName,
-      orderId: posting.orderId || null,
-      note,
-      localId: cashRefundDrawerLocalId(posting.refundPaymentId),
-    })
-    if (!result) {
-      logger.info('💵 [CASH-DRAWER] La caja se cerró mientras se registraba el movimiento — no entra a una caja cerrada', {
-        venueId: posting.venueId,
-        sessionId: session.id,
-      })
-      return 'DRAWER_CLOSED'
-    }
-
-    if (result.count === 0) {
-      logger.info('💸 [CASH-DRAWER] Reembolso en efectivo ya registrado en el cajón (reintento) — no se resta dos veces', {
-        venueId: posting.venueId,
-        refundPaymentId: posting.refundPaymentId,
-      })
-      return 'ALREADY_POSTED'
-    }
-
-    logger.info('💸 [CASH-DRAWER] Reembolso en efectivo restado del cajón', {
-      venueId: posting.venueId,
-      refundPaymentId: posting.refundPaymentId,
-      sessionId: session.id,
-      amount: total.toFixed(2),
-    })
-    return 'POSTED'
+    return await registrarReembolso(prisma, null, posting)
   } catch (error) {
     // 🔴 El reembolso YA está commiteado. Propagar convertiría una devolución exitosa en
     // una pantalla de Error y el cajero devolvería el dinero otra vez.
@@ -552,6 +512,92 @@ export async function postCashRefundToDrawer(posting: CashRefundDrawerPosting): 
     })
     return 'FAILED'
   }
+}
+
+/** D1 v9.1 (U2): el reembolso en efectivo DENTRO de la transacción de la devolución, igual que `postCashSaleToDrawerEnTx`. */
+export async function postCashRefundToDrawerEnTx(
+  tx: Prisma.TransactionClient,
+  posting: CashRefundDrawerPosting,
+): Promise<CashRefundDrawerOutcome> {
+  if (posting.targetSessionId)
+    throw new Error('La reposición en una caja cerrada va por postCashRefundToDrawer, no dentro de la devolución')
+  return registrarReembolso(tx, tx, posting)
+}
+
+async function registrarReembolso(
+  db: Prisma.TransactionClient,
+  tx: Prisma.TransactionClient | null,
+  posting: CashRefundDrawerPosting,
+): Promise<CashRefundDrawerOutcome> {
+  // 🔴 La ÚNICA respuesta válida a "¿este dinero salió del cajón?" — evaluada sobre la
+  // semántica del pago REAL (fundsFlow → snapshot del tender → legacy), nunca sobre un
+  // `method === 'CASH'` que venga del cuerpo del cliente. Ese check frágil es lo que
+  // tenía el gemelo de mobile: un cliente que omitiera `method` saltaba el movimiento
+  // EN SILENCIO (comprobado con curl), y un vale que cuenta como efectivo físico
+  // (`tenderCountsAsCash`) se quedaba fuera del arqueo.
+  if (!paymentCountsAsDrawerCash(posting)) return 'NOT_DRAWER_CASH'
+  if (posting.caja.tipo === 'NINGUNA') return 'NOT_DRAWER_CASH'
+
+  // El Payment del reembolso es negativo; el PAY_OUT siempre es positivo.
+  const total = new Decimal(String(posting.amount ?? 0)).abs()
+  if (total.lessThanOrEqualTo(0)) return 'NOT_DRAWER_CASH'
+
+  const session = posting.targetSessionId
+    ? await db.cashDrawerSession.findFirst({
+        where: { id: posting.targetSessionId, venueId: posting.venueId },
+        select: { id: true },
+      })
+    : await db.cashDrawerSession.findFirst({
+        where: sesionAbiertaWhere(posting.venueId, posting.caja),
+        select: { id: true },
+      })
+  // 🔴 FAIL-OPEN: sin caja abierta no pasa nada y el reembolso sigue su curso. La caja
+  // jamás puede impedir devolverle su dinero a un cliente.
+  if (!session) return 'NO_OPEN_DRAWER'
+
+  const staffName = posting.staffName || (await resolveStaffName(posting.staffId, db))
+  const note = posting.reason ? `${DRAWER_REFUND_NOTE_PREFIX} ${posting.reason}` : DRAWER_REFUND_NOTE_PREFIX
+
+  // `createMany` + `skipDuplicates`: el reembolso YA está commiteado cuando se llega
+  // aquí, así que un P2002 de un reintento sería un error en la respuesta de una
+  // devolución que sí ocurrió. El índice `@@unique([venueId, localId])` es el candado.
+  const movimiento: Prisma.CashDrawerEventCreateManyInput = {
+    sessionId: session.id,
+    venueId: posting.venueId,
+    type: 'PAY_OUT',
+    amount: total,
+    staffId: posting.staffId || 'SYSTEM',
+    staffName,
+    orderId: posting.orderId || null,
+    note,
+    localId: cashRefundDrawerLocalId(posting.refundPaymentId),
+  }
+  const result = tx
+    ? ((await escribirBajoElCandado(tx, session.id, !posting.targetSessionId, [movimiento], false))?.result ?? null)
+    : await createEventUnderSessionLock(session.id, !posting.targetSessionId, movimiento)
+  if (!result) {
+    logger.info('💵 [CASH-DRAWER] La caja se cerró mientras se registraba el movimiento — no entra a una caja cerrada', {
+      venueId: posting.venueId,
+      sessionId: session.id,
+    })
+    return 'DRAWER_CLOSED'
+  }
+
+  if (result.count === 0) {
+    logger.info('💸 [CASH-DRAWER] Reembolso en efectivo ya registrado en el cajón (reintento) — no se resta dos veces', {
+      venueId: posting.venueId,
+      refundPaymentId: posting.refundPaymentId,
+    })
+    return 'ALREADY_POSTED'
+  }
+
+  logger.info('💸 [CASH-DRAWER] Reembolso en efectivo restado del cajón', {
+    venueId: posting.venueId,
+    refundPaymentId: posting.refundPaymentId,
+    sessionId: session.id,
+    amount: total.toFixed(2),
+  })
+  return 'POSTED'
 }
 
 /**
@@ -655,6 +701,46 @@ export async function salidaDelReembolsoEnTx(
 
 /** Nombre legible del cajero para el listado de movimientos. Nunca lanza. */
 /**
+ * El candado de fila de la gaveta (UPDATE con `status='OPEN'`) y la escritura, con el `tx` que se recibe: el de
+ * `createEventUnderSessionLock` o, desde D1 v9.1, el del propio cobro (`postCashSaleToDrawerEnTx`). `null` = la gaveta ya no admite
+ * movimientos. Varios del mismo cobro (Rappi 2b) entran juntos; un repetido no truena (`skipDuplicates` por `localId`).
+ */
+async function escribirBajoElCandado(
+  tx: Prisma.TransactionClient,
+  sessionId: string,
+  requireOpen: boolean,
+  pedidas: Prisma.CashDrawerEventCreateManyInput[],
+  admiteCerradaSinConteo: boolean,
+): Promise<{ result: { count: number }; filas: Prisma.CashDrawerEventCreateManyInput[] } | null> {
+  const abierta: Prisma.CashDrawerSessionWhereInput = admiteCerradaSinConteo
+    ? { OR: [{ status: 'OPEN' }, { status: 'CLOSED', actualAmount: null, closedByStaffId: null }] }
+    : { status: 'OPEN' }
+  const lock = await tx.cashDrawerSession.updateMany({
+    where: requireOpen ? { id: sessionId, venueId: pedidas[0].venueId, ...abierta } : { id: sessionId, venueId: pedidas[0].venueId },
+    data: { updatedAt: new Date() },
+  })
+  if (!lock || lock.count === 0) return null
+  // Varios del mismo cobro (Rappi 2b): sólo los que FALTAN (un replay parcial ya dejó uno), para que el aviso del barrido diga
+  // lo que de verdad se agregó (Codex código de apps r4). Uno solo: como siempre, sin consulta extra.
+  const yaEstan =
+    pedidas.length > 1
+      ? new Set(
+          (
+            await tx.cashDrawerEvent.findMany({
+              where: { venueId: pedidas[0].venueId, localId: { in: pedidas.map(f => f.localId).filter((l): l is string => !!l) } },
+              select: { localId: true },
+              take: pedidas.length,
+            })
+          ).map(e => e.localId),
+        )
+      : new Set<string | null>()
+  const filas = pedidas.filter(f => !f.localId || !yaEstan.has(f.localId))
+  if (filas.length === 0) return { result: { count: 0 }, filas }
+  const result = await tx.cashDrawerEvent.createMany({ data: filas, skipDuplicates: true })
+  return { result, filas }
+}
+
+/**
  * P1 de la auditoría de Codex (27-ago): la venta tardía entraba a una caja YA CERRADA.
  *
  * El cierre (`closeSession`) toma su CAS a CLOSED y luego lee los eventos. Un movimiento que hubiera
@@ -676,32 +762,11 @@ async function createEventUnderSessionLock(
 ): Promise<{ count: number } | null> {
   const pedidas = Array.isArray(movimientos) ? movimientos : [movimientos]
   const transactionResult = await prisma.$transaction(async (tx): Promise<LateEventTransactionResult | null> => {
-    const abierta: Prisma.CashDrawerSessionWhereInput = admiteCerradaSinConteo
-      ? { OR: [{ status: 'OPEN' }, { status: 'CLOSED', actualAmount: null, closedByStaffId: null }] }
-      : { status: 'OPEN' }
-    const lock = await tx.cashDrawerSession.updateMany({
-      where: requireOpen ? { id: sessionId, venueId: pedidas[0].venueId, ...abierta } : { id: sessionId, venueId: pedidas[0].venueId },
-      data: { updatedAt: new Date() },
-    })
-    if (!lock || lock.count === 0) return null
-    // Varios del mismo cobro (Rappi 2b): sólo los que FALTAN (un replay parcial ya dejó uno), para que el aviso del barrido diga
-    // lo que de verdad se agregó (Codex código de apps r4). Uno solo: como siempre, sin consulta extra.
-    const yaEstan =
-      pedidas.length > 1
-        ? new Set(
-            (
-              await tx.cashDrawerEvent.findMany({
-                where: { venueId: pedidas[0].venueId, localId: { in: pedidas.map(f => f.localId).filter((l): l is string => !!l) } },
-                select: { localId: true },
-                take: pedidas.length,
-              })
-            ).map(e => e.localId),
-          )
-        : new Set<string | null>()
-    const filas = pedidas.filter(f => !f.localId || !yaEstan.has(f.localId))
-    if (filas.length === 0) return { result: { count: 0 } }
+    const escrito = await escribirBajoElCandado(tx, sessionId, requireOpen, pedidas, admiteCerradaSinConteo)
+    if (!escrito) return null
+    const { result, filas } = escrito
+    if (filas.length === 0) return { result }
     const data = filas[0]
-    const result = await tx.cashDrawerEvent.createMany({ data: filas, skipDuplicates: true })
     // 🔴 P1 (Codex, 2ª auditoría): el barrido (fase 3) repone dentro de una caja YA CERRADA y contada.
     // Sin esto el esperado subía y el `overShort` firmado se quedaba viejo: "esperado 1,100 / contado
     // 1,000 / diferencia 0". Se recalcula con la MISMA fórmula del cierre, bajo el mismo candado.
