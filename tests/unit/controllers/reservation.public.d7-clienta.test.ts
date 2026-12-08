@@ -1,8 +1,8 @@
 /**
  * hz:ea4f509b:D7 — La página de la clienta con una cita por pagar. La cita con anticipo en línea sólo nace pagada: mientras paga, su
  * liga (`cancelSecret`) apunta a la cita por pagar. El GET, cancelar, cambiar horario y soltar el apartado la entienden sin cambiar la
- * página publicada: misma forma de respuesta, el GET nunca contesta un error por Stripe y siempre antes de 6 s (A9), y cancelar a medio
- * pago vence la liga o, si ya se pagó, crea la cita sin confirmación y la cancela con la política de siempre (A10).
+ * página publicada: misma forma de respuesta; el GET sólo lee (nunca consulta Stripe ni crea la cita: lo hacen el aviso y el barrido,
+ * H1), y cancelar a medio pago vence la liga o, si ya se pagó, crea la cita sin confirmación y la cancela con la política de siempre (A10).
  */
 import { prismaMock } from '@tests/__helpers__/setup'
 import { Prisma } from '@prisma/client'
@@ -153,7 +153,6 @@ const ajustes = (cancelacion: Record<string, unknown> = {}) => ({
 })
 
 const noExiste = () => new NotFoundError('Reservacion no encontrada')
-const nunca = () => new Promise(() => {})
 
 function llamar(
   handler: (req: any, res: any, next: any) => Promise<unknown>,
@@ -263,159 +262,37 @@ describe('D7 · GET de la liga de la clienta con una cita por pagar', () => {
     expect(crearCitaPagada).not.toHaveBeenCalled()
   })
 
-  it('GET: Stripe dice pagada → contesta la reserva real CONFIRMED/PAID', async () => {
+  // H1: el GET sólo lee. La cita pagada la crean el aviso de Stripe y el barrido de 5 min: el GET nunca le pregunta a Stripe, nunca
+  // crea la cita ni marca la consulta, y no tiene plazo propio que vencer (la página lo vuelve a pedir mientras siga PENDING).
+  it('H1: el GET de una cita por pagar nunca llama a Stripe ni crea la cita, aunque ya esté pagada: contesta la ficha pendiente', async () => {
     leerPagoDeLaCita.mockResolvedValue(lecturaPagada)
-    leerLaReserva.mockRejectedValueOnce(noExiste()).mockResolvedValue(reservaReal())
 
     const { res, next, promesa } = llamar(publicController.getReservation)
     await promesa
 
     expect(next).not.toHaveBeenCalled()
-    // Una sola consulta por liga cada 3 s (CAS sobre la marca de la última consulta).
-    const [cas] = prismaMock.reservationCheckout.updateMany.mock.calls[0]
-    expect(cas.where).toMatchObject({ id: CITA, venueId: NEGOCIO, status: 'ESPERANDO_PAGO' })
-    expect(cas.where.OR[0]).toEqual({ lastStripeCheckAt: null })
-    expect(Date.now() - cas.where.OR[1].lastStripeCheckAt.lte.getTime()).toBeGreaterThanOrEqual(3_000)
-    expect(cas.data.lastStripeCheckAt).toBeInstanceOf(Date)
-    // La crea el GET con su confirmación (no es una cancelación).
-    expect(crearCitaPagada).toHaveBeenCalledWith(CITA, lecturaPagada)
-    expect(res.json.mock.calls[0][0]).toMatchObject({ status: 'CONFIRMED', depositStatus: 'PAID', confirmationCode: 'RES-ABC123' })
-    expect(res.json.mock.calls[0][0].reschedule).toBeDefined()
-  })
-
-  it('GET: Stripe consultado hace menos de 3 s → no se vuelve a consultar; ficha pendiente', async () => {
-    prismaMock.reservationCheckout.updateMany.mockResolvedValue({ count: 0 })
-
-    const { res, promesa } = llamar(publicController.getReservation)
-    await promesa
-
     expect(leerPagoDeLaCita).not.toHaveBeenCalled()
-    expect(res.json.mock.calls[0][0]).toMatchObject({ status: 'PENDING', depositStatus: 'PENDING' })
-  })
-
-  it('GET sin liga de Stripe instalada → ficha pendiente sin consultar a Stripe', async () => {
-    prismaMock.reservationCheckout.findFirst.mockResolvedValue(citaPorPagar({ checkoutSessionId: null }))
-
-    const { res, promesa } = llamar(publicController.getReservation)
-    await promesa
-
+    expect(crearCitaPagada).not.toHaveBeenCalled()
+    expect(expireAuthorizationCheckout).not.toHaveBeenCalled()
     expect(prismaMock.reservationCheckout.updateMany).not.toHaveBeenCalled()
-    expect(leerPagoDeLaCita).not.toHaveBeenCalled()
-    expect(res.json.mock.calls[0][0]).toMatchObject({ status: 'PENDING' })
-  })
-
-  describe('el plazo de 6 s cubre leer Stripe, crear, releer y armar la respuesta real (A9)', () => {
-    async function contestaAlVencerElPlazo(preparar: () => void) {
-      jest.useFakeTimers()
-      preparar()
-      const { res, next, promesa } = llamar(publicController.getReservation)
-      await jest.advanceTimersByTimeAsync(5_999)
-      expect(res.json).not.toHaveBeenCalled()
-      await jest.advanceTimersByTimeAsync(1)
-      await promesa
-      expect(next).not.toHaveBeenCalled()
-      expect(res.json).toHaveBeenCalledTimes(1)
-      expect(res.json.mock.calls[0][0]).toMatchObject({ status: 'PENDING', depositStatus: 'PENDING' })
-    }
-
-    it('GET: Stripe tarda más de 6 s → ficha pendiente en menos de 7 s', async () => {
-      await contestaAlVencerElPlazo(() => leerPagoDeLaCita.mockImplementation(nunca))
-    })
-
-    it('Stripe rápido y creación lenta → ficha pendiente a los 6 s; la creación sigue sola', async () => {
-      await contestaAlVencerElPlazo(() => {
-        leerPagoDeLaCita.mockResolvedValue(lecturaPagada)
-        crearCitaPagada.mockImplementation(nunca)
-      })
-      expect(crearCitaPagada).toHaveBeenCalledWith(CITA, lecturaPagada)
-    })
-
-    it('Stripe rápido y relectura lenta → ficha pendiente a los 6 s', async () => {
-      await contestaAlVencerElPlazo(() => {
-        leerPagoDeLaCita.mockResolvedValue(lecturaPagada)
-        leerLaReserva.mockRejectedValueOnce(noExiste()).mockImplementation(nunca)
-      })
-    })
-
-    // G3 (Codex r2 B2): los 6 s se cuentan desde que entra la petición, también lo que tarda armar la ficha pendiente. Antes el
-    // reloj arrancaba después de la ficha: con la base lenta, la página (que corta a los 10 s) veía un error y dejaba de consultar.
-    it('G3: la ficha pendiente tarda 4 s y Stripe no contesta → a los 6 s desde que entró, la ficha (no a los 10 s)', async () => {
-      jest.useFakeTimers()
-      getReservationSettings.mockImplementation(() => new Promise(r => setTimeout(() => r(ajustes()), 4_000)))
-      leerPagoDeLaCita.mockImplementation(nunca)
-      const { res, next, promesa } = llamar(publicController.getReservation)
-
-      await jest.advanceTimersByTimeAsync(5_999)
-      expect(res.json).not.toHaveBeenCalled()
-      await jest.advanceTimersByTimeAsync(1)
-      expect(res.json).toHaveBeenCalledTimes(1)
-      await promesa
-      expect(next).not.toHaveBeenCalled()
-      expect(res.json.mock.calls[0][0]).toMatchObject({
-        status: 'PENDING',
-        depositStatus: 'PENDING',
-        product: { id: 'servicio-1', name: 'Corte' },
-      })
-    })
-
-    it('G3: ni la ficha ni Stripe terminan → a los 6 s una ficha mínima con las mismas llaves, PENDING/PENDING (< 7 s)', async () => {
-      // La ficha completa, para comparar las llaves.
-      const completa = llamar(publicController.getReservation)
-      await completa.promesa
-      const deReferencia = completa.res.json.mock.calls[0][0]
-
-      jest.useFakeTimers()
-      getReservationSettings.mockImplementation(nunca)
-      leerPagoDeLaCita.mockImplementation(nunca)
-      const { res, next, promesa } = llamar(publicController.getReservation)
-
-      await jest.advanceTimersByTimeAsync(6_000)
-      expect(res.json).toHaveBeenCalledTimes(1)
-      await promesa
-      expect(next).not.toHaveBeenCalled()
-      const minima = res.json.mock.calls[0][0]
-      expect(Object.keys(minima).sort()).toEqual(Object.keys(deReferencia).sort())
-      expect(Object.keys(minima.cancellation).sort()).toEqual(Object.keys(deReferencia.cancellation).sort())
-      expect(minima).toMatchObject({
-        confirmationCode: 'RES-ABC123',
-        status: 'PENDING',
-        depositStatus: 'PENDING',
-        depositAmount: new Prisma.Decimal(250),
-        startsAt: INICIO,
-        endsAt: FIN,
-        cancellation: { allowed: true, reason: null },
-      })
-    })
-
-    it('la creación que termina después del plazo no truena (nadie la espera)', async () => {
-      let terminar!: () => void
-      await contestaAlVencerElPlazo(() => {
-        leerPagoDeLaCita.mockResolvedValue(lecturaPagada)
-        crearCitaPagada.mockImplementation(() => new Promise((_, rechazar) => (terminar = () => rechazar(new Error('tarde')))))
-      })
-      terminar()
-      await jest.advanceTimersByTimeAsync(0)
+    expect(res.json.mock.calls[0][0]).toMatchObject({
+      status: 'PENDING',
+      depositStatus: 'PENDING',
+      product: { id: 'servicio-1', name: 'Corte' },
     })
   })
 
-  it.each([
-    ['Stripe lanza', () => leerPagoDeLaCita.mockRejectedValue(new Error('Stripe no contesta'))],
-    [
-      'la creación lanza',
-      () => {
-        leerPagoDeLaCita.mockResolvedValue(lecturaPagada)
-        crearCitaPagada.mockRejectedValue(new Error('se cayó la base'))
-      },
-    ],
-    ['la marca de la consulta lanza', () => prismaMock.reservationCheckout.updateMany.mockRejectedValue(new Error('base lenta'))],
-  ])('GET: %s → ficha pendiente, nunca 5xx', async (_caso, preparar) => {
-    preparar()
-
+  it('H1: la ficha tarda (base lenta) → el GET la espera completa, sin plazo propio ni ficha mínima', async () => {
+    jest.useFakeTimers()
+    getReservationSettings.mockImplementation(() => new Promise(r => setTimeout(() => r(ajustes()), 8_000)))
     const { res, next, promesa } = llamar(publicController.getReservation)
-    await promesa
 
+    await jest.advanceTimersByTimeAsync(7_999)
+    expect(res.json).not.toHaveBeenCalled()
+    await jest.advanceTimersByTimeAsync(1)
+    await promesa
     expect(next).not.toHaveBeenCalled()
-    expect(res.json.mock.calls[0][0]).toMatchObject({ status: 'PENDING', depositStatus: 'PENDING' })
+    expect(res.json.mock.calls[0][0]).toMatchObject({ status: 'PENDING', product: { id: 'servicio-1', name: 'Corte' } })
   })
 
   it('GET de una fila CREADA → la reserva real', async () => {

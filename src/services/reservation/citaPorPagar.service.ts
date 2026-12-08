@@ -417,69 +417,6 @@ export async function fichaPendiente(
 }
 
 /**
- * G3: la ficha que contesta el GET cuando vence su plazo antes de que la completa esté lista (base lenta). Las MISMAS llaves que
- * `fichaPendiente`, sólo con lo que la fila ya trae (sin leer la base): servicios, profesionista y política quedan vacíos o neutros;
- * la página sigue consultando y la siguiente lectura trae la completa.
- */
-export function fichaMinima(c: ReservationCheckout, venue: { name: string; slug: string; timezone: string }): Record<string, unknown> {
-  const { data, contexto } = solicitudDeJson(c.solicitud)
-  const bloque = bloqueDeJson(c.bloqueAceptado)
-  const espera = c.status === 'ESPERANDO_PAGO'
-  const status = espera ? 'PENDING' : 'CANCELLED'
-  return {
-    confirmationCode: c.confirmationCode,
-    status,
-    startsAt: data.startsAt,
-    endsAt: new Date(bloque.finalEndsAt),
-    duration: bloque.duration,
-    partySize: data.partySize ?? 1,
-    guestName: data.guestName ?? null,
-    venue: { name: venue.name, slug: venue.slug, timezone: venue.timezone },
-    product: null,
-    services: [],
-    assignedStaff: null,
-    table: null,
-    specialRequests: data.specialRequests ?? null,
-    depositAmount: c.depositAmount,
-    depositStatus: espera ? 'PENDING' : 'EXPIRED',
-    refundStatus: null,
-    aPagarEnLaCita: enLaCitaAceptado(contexto.cobroAceptado, status),
-    cancellation: {
-      allowed: espera,
-      reason: espera ? null : 'NOT_CANCELLABLE_STATUS',
-      allowCustomerCancel: true,
-      minHoursBeforeStart: null,
-      creditsUsed: 0,
-      creditsRefundable: 0,
-      refundPercent: 0,
-      policyLabel: '',
-    },
-    modifiers: bloque.extras.map(e => ({
-      id: e.modifierId,
-      productId: e.productId,
-      name: e.name,
-      quantity: e.quantity,
-      price: Number(e.price),
-    })),
-  }
-}
-
-/** A9: el GET de la liga consulta Stripe a lo más cada 3 s (CAS sobre la marca de la última consulta). */
-export async function tocaConsultarStripe(c: { id: string; venueId: string }): Promise<boolean> {
-  const ahora = new Date()
-  const { count } = await prisma.reservationCheckout.updateMany({
-    where: {
-      id: c.id,
-      venueId: c.venueId,
-      status: 'ESPERANDO_PAGO',
-      OR: [{ lastStripeCheckAt: null }, { lastStripeCheckAt: { lte: new Date(ahora.getTime() - 3_000) } }],
-    },
-    data: { lastStripeCheckAt: ahora },
-  })
-  return count === 1
-}
-
-/**
  * A1: cierra la cita por pagar que sigue esperando el pago, con la MISMA condición con que se eligió (sin liga → `checkoutSessionId:
  * null`; por Stripe → esa liga), y sólo si ganó la transición borra su apartado, en la misma transacción. Candados: la agenda del
  * negocio primero, luego las filas (el orden de las demás escrituras de la cita por pagar).
