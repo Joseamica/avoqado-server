@@ -22,6 +22,11 @@ keywords:
   - devolución en proceso
   - la devolución está tardando
   - no supimos si el cambio quedó
+  - la cita no aparece
+  - ya reservó por la página y no veo su cita
+  - el horario sale ocupado pero no hay cita
+  - pago obligatorio al reservar
+  - cita pendiente esperando pago
 ---
 
 ## Antes de empezar
@@ -43,3 +48,4 @@ Reservaciones es para los negocios que tienen incluida esa función. Para confir
 - Si se va el internet al tocar *Confirmar Cancelación*, la ventana se cierra, la reservación se vuelve a cargar y sale «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.». Espera unos segundos y vuelve a abrir la reservación: si dice *Cancelada*, sí quedó. Si sigue igual, vuelve a cancelarla: no se devuelve ni se descuenta nada dos veces.
 - Si sale otro error, la ventana sigue abierta con su mensaje. Si no se resuelve, pide que lo revise una persona del equipo de Avoqado.
 - Si el depósito ya estaba pagado y se devuelve, en la reservación, en *Depósito*, sale *Devolución*: «En proceso: se termina sola» quiere decir que la devolución ya se pidió y se termina sola; no hace falta hacer nada. Si dice «No se pudo devolver», debajo sale el motivo: pide que lo revise una persona del equipo de Avoqado. Si al dueño le llega el aviso «La devolución del depósito de … está tardando», Avoqado la sigue intentando sola y la reservación dirá «Reembolsado» en cuanto quede: no la devuelvas por otro lado; si en un par de días sigue igual, pide que lo revise una persona del equipo de Avoqado. Si las reglas de *Cancelación* lo retienen, en *Estado* sale «Retenido».
+- Si el servicio tiene *Pago obligatorio al reservar*, la cita de la página pública NO aparece en *Reservaciones* hasta que la clienta termina de pagar: mientras paga, el horario sale ocupado (35 minutos si no configuraste otra ventana). Al llegar el pago, la cita aparece sola *Confirmada* y con el depósito pagado; si lo deja a medias, no se agenda nada y el horario se libera solo. Si pagó y el horario ya no estaba, la cita sale *Cancelada* y su depósito se le devuelve solo.
