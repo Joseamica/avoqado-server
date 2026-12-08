@@ -77,6 +77,32 @@ describe('posting de caja dentro de la transacción del cobro (D1 v9.1)', () => 
     expect(tx.cashDrawerEvent.createMany).not.toHaveBeenCalled()
   })
 
+  it('la gaveta que el cobro ya decidió (exigirAbierta) se respeta dentro: esa y sólo si sigue abierta (Codex v9-plan r3 #6)', async () => {
+    expect(await postCashSaleToDrawerEnTx(tx, venta({ targetSessionId: 's-A', exigirAbierta: true }))).toBe('POSTED')
+    expect(tx.cashDrawerSession.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 's-A', venueId: VENUE } }))
+    expect(tx.cashDrawerSession.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 's-1', venueId: VENUE, status: 'OPEN' } }),
+    )
+    expect((prismaMock as any).$transaction).not.toHaveBeenCalled()
+  })
+
+  it('la gaveta de la cola cerrada por el sistema sin conteo se admite dentro (S3)', async () => {
+    await postCashSaleToDrawerEnTx(tx, venta({ targetSessionId: 's-A', exigirAbierta: true, admiteCerradaSinConteo: true }))
+    expect(tx.cashDrawerSession.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: 's-1',
+          venueId: VENUE,
+          OR: [{ status: 'OPEN' }, { status: 'CLOSED', actualAmount: null, closedByStaffId: null }],
+        },
+      }),
+    )
+  })
+
+  it('reponer en una caja ya firmada (sin exigirAbierta) no va dentro del cobro', async () => {
+    await expect(postCashSaleToDrawerEnTx(tx, venta({ targetSessionId: 's-A' }))).rejects.toThrow(/caja cerrada/)
+  })
+
   it('la devolución escribe con el tx que recibe y su error también sube', async () => {
     expect(await postCashRefundToDrawerEnTx(tx, devolucion())).toBe('POSTED')
     expect((prismaMock as any).$transaction).not.toHaveBeenCalled()

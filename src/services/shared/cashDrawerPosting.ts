@@ -266,13 +266,16 @@ export async function postCashSaleToDrawer(posting: CashSaleDrawerPosting): Prom
  * D1 v9.1 · un solo escritor por caja (U1): la venta en efectivo se escribe DENTRO de la transacción que guarda el pago, con su `tx`
  * (que ya tomó el candado de la caja como primera sentencia). Nunca abre otra transacción y NO se traga el error: si el movimiento
  * no se puede escribir, el cobro entero se revierte y el aparato repite con su llave. Nunca queda un pago sin su movimiento.
- * La reposición en una caja ya cerrada (`targetSessionId`, el conciliador) sigue por `postCashSaleToDrawer`.
+ * La gaveta que el cobro ya decidió (`targetSessionId` con `exigirAbierta`, también la cerrada sin conteo de S3) se respeta aquí (Codex
+ * v9-plan r3 #6). La reposición en una caja ya firmada (`targetSessionId` sin `exigirAbierta`, el conciliador) recalcula su corte y sigue
+ * por `postCashSaleToDrawer`.
  */
 export async function postCashSaleToDrawerEnTx(
   tx: Prisma.TransactionClient,
   posting: CashSaleDrawerPosting,
 ): Promise<CashSaleDrawerOutcome> {
-  if (posting.targetSessionId) throw new Error('La reposición en una caja cerrada va por postCashSaleToDrawer, no dentro del cobro')
+  if (posting.targetSessionId && posting.exigirAbierta !== true)
+    throw new Error('La reposición en una caja cerrada va por postCashSaleToDrawer, no dentro del cobro')
   return registrarVenta(tx, tx, posting)
 }
 
