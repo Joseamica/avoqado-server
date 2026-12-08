@@ -76,8 +76,6 @@ describe('createPurchaseOrder — snapshot de la presentación de compra', () =>
 
   it('REGRESIÓN: sin presentación, el renglón queda con factor null y su unidad original', async () => {
     prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([])
-    // Un insumo en kilos: KILOGRAM en el huevo (en piezas) no se podría recibir y se guardaría en PIECE (hz:7b93121d:D2).
-    prismaMock.rawMaterial.findMany.mockResolvedValue([{ id: RM, unit: 'KILOGRAM' }])
 
     await createPurchaseOrder(
       VENUE,

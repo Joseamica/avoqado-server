@@ -1,12 +1,15 @@
 import prisma from '@/utils/prismaClient'
-import { createPurchaseOrder, updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
+import { updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
 import { PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 
 /**
- * hz:7b93121d:D2: una orden de un insumo en LITROS a la que el panel le mandaba KILOGRAM nacía imposible de recibir
- * («La unidad KILOGRAM de la orden es incompatible con la unidad LITER del insumo…»). Ahora el servidor guarda la unidad del
- * insumo y se recibe. Y la consulta de conteo y la corrección propuestas para lo ya guardado se prueban aquí contra una base real.
+ * hz:7b93121d:D2: el asistente del panel mandaba siempre KILOGRAM, así que una orden de un insumo en LITROS sin caja quedó
+ * imposible de recibir («La unidad KILOGRAM de la orden es incompatible con la unidad LITER del insumo…»). El panel ya manda la
+ * unidad del artículo y el SERVIDOR no corrige unidades (decisión A del founder, 8-dic). Para lo que ya quedó guardado, aquí se
+ * prueban contra una base real la consulta de conteo y la corrección propuesta: sólo renglones de INSUMO en KILOGRAM o PIECE
+ * (lo que ponían solos el panel y el POS), sin nada recibido. Los de producto se revisan a mano: si el producto cambió de unidad
+ * después de la orden, corregirlos cambiaría lo pedido.
  */
 
 /** Renglones sin presentación, no recibidos del todo, con unidad que no se puede recibir (la del reporte, acotada a un negocio). */
@@ -98,28 +101,9 @@ describe('Unidad del renglón de compra (hz:7b93121d:D2)', () => {
     await prisma.$disconnect()
   })
 
-  it('🔴 una orden de mayonesa (en litros) pedida en KILOGRAM se guarda en LITER y se recibe sin 400', async () => {
-    const n = await negocio()
-
-    const orden = await createPurchaseOrder(n.venueId, {
-      supplierId: n.supplierId,
-      orderDate: new Date().toISOString(),
-      taxRate: 0.16,
-      commissionRate: 0,
-      shippingAddressType: 'VENUE',
-      items: [{ rawMaterialId: n.mayonesaId, quantityOrdered: 2, unit: 'KILOGRAM', unitPrice: 50 }],
-    })
-
-    const renglon = (orden as any).items[0]
-    expect(renglon.unit).toBe('LITER')
-    await expect(recibir(n.venueId, orden.id, renglon.id)).resolves.toBeUndefined()
-    const mayonesa = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: n.mayonesaId } })
-    expect(mayonesa.currentStock.toString()).toBe('2')
-  })
-
   it('lo ya guardado mal: la consulta de conteo lo encuentra y la corrección propuesta lo deja recibir', async () => {
     const n = await negocio()
-    // Una orden vieja, guardada antes del arreglo: KILOGRAM en un insumo en litros.
+    // Una orden que el asistente del panel guardó antes de su arreglo (PR #532 del DASHBOARD): KILOGRAM en un insumo en litros.
     const vieja = await prisma.purchaseOrder.create({
       data: {
         venueId: n.venueId,
@@ -149,12 +133,13 @@ describe('Unidad del renglón de compra (hz:7b93121d:D2)', () => {
     )
     expect(Number(conteo[0].renglones)).toBe(1)
 
-    // La corrección propuesta: la unidad del artículo, sólo en renglones sin nada recibido.
+    // La corrección propuesta: la unidad del insumo, sólo en renglones de insumo en KILOGRAM o PIECE sin nada recibido.
     const corregidos = await prisma.$executeRawUnsafe(
       `${RENGLONES_MALOS}
        UPDATE "PurchaseOrderItem" poi
-       SET unit = COALESCE((SELECT unit FROM "RawMaterial" WHERE id = poi."rawMaterialId"), (SELECT unit FROM "Product" WHERE id = poi."productId"))
-       WHERE poi.id IN (SELECT item_id FROM malos) AND poi."quantityReceived" = 0`,
+       SET unit = (SELECT unit FROM "RawMaterial" WHERE id = poi."rawMaterialId")
+       WHERE poi.id IN (SELECT item_id FROM malos)
+         AND poi."rawMaterialId" IS NOT NULL AND poi.unit IN ('KILOGRAM', 'PIECE') AND poi."quantityReceived" = 0`,
       n.venueId,
     )
     expect(corregidos).toBe(1)

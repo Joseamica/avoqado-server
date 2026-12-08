@@ -100,7 +100,6 @@ export const createPurchaseOrder = async (req: Request, res: Response, next: Nex
         rawMaterialId,
         quantity,
         unitPrice,
-        // ANDROID no manda unidad y quien compra piensa en piezas; el servicio sólo corrige lo incompatible (Codex D2 r2 #1).
         unit: item.unit || 'PIECE',
         notes: item.notes || null,
       }

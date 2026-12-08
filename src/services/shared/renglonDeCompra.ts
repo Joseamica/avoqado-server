@@ -76,43 +76,21 @@ export const motivoDeUnidadDelRenglon = (
 ): string | null => (esUnidadDeTemperatura(unidadDelRenglon) && unidadDelRenglon !== unidadDelArticulo ? TEMPERATURA_NO_ES_CANTIDAD : null)
 
 /**
- * hz:7b93121d:D2: la unidad con que se GUARDA un renglón SIN presentación (con presentación se guarda la base del insumo).
- *
- * Recibir exige que la unidad del renglón sea del mismo tipo que la del insumo (kilos con gramos, no kilos con litros) o IGUAL a
- * la del producto. Una que no cumple dejaba la orden imposible de recibir: el asistente del panel mandaba siempre KILOGRAM, y el
- * POS sin unidad guardaba PIECE. En el panel la cantidad se teclea junto a la unidad del artículo, así que eso quiso decir quien
- * compra: se guarda la del artículo. Una compatible pero distinta (gramos de un insumo en kilos) se respeta. Las temperaturas las
- * rechaza antes `motivoDeUnidadDelRenglon`.
- *
- * `unidadesYaGuardadas` (sólo al EDITAR): las unidades con que este artículo ya estaba en la orden (un borrador viejo puede
- * traerlo en dos renglones). Si el renglón conserva cualquiera, no se toca: no se distingue un renglón viejo mal guardado de un
- * artículo que cambió de unidad DESPUÉS de la orden (un producto que pasó de pieza a «por peso»), y normalizar ese volvería
- * «2 piezas» en «2 kg» sin avisar. Recibir lo sigue frenando con su aviso.
- *
- * Esto es para una unidad «de relleno» (el panel viejo mandaba KILOGRAM; ANDROID no manda unidad). Si la unidad la DIJO una
- * persona (el asistente), no se corrige: quien llama rechaza con `unidadNoSirve` cuando esto la cambiaría.
+ * hz:7b93121d:D2: en el asistente la unidad la DICE una persona («2 kg de mayonesa»). Si no se podría recibir (insumo: otro tipo
+ * de unidad; producto: otra unidad), se rechaza para que el asistente pregunte. El SERVIDOR no corrige unidades a propósito
+ * (decisión A del founder, 8-dic): cambiarla sin avisar cambia lo que se le pide al proveedor. Las temperaturas siguen con
+ * `motivoDeUnidadDelRenglon`, que corre antes.
  */
-export function unidadDelRenglonAGuardar(
+export function motivoDeUnidadQueNoCuadra(
   unidadDelRenglon: Unit | string | null | undefined,
-  unidadDelArticulo: Unit | null | undefined,
+  articulo: { name: string; unit: Unit | null },
   esProducto: boolean,
-  unidadesYaGuardadas?: ReadonlySet<Unit | string>,
-): Unit {
-  // Nunca HACIA grados: «2 piezas» se volverían 2 °C en el inventario. Queda como llegó y recibir lo frena (Codex D2 r2 #2).
-  if (!unidadDelArticulo || unidadDelRenglon === unidadDelArticulo || esUnidadDeTemperatura(unidadDelArticulo)) {
-    return unidadDelRenglon as Unit
-  }
-  if (unidadDelRenglon && unidadesYaGuardadas?.has(unidadDelRenglon)) return unidadDelRenglon as Unit
+): string | null {
+  if (!unidadDelRenglon || !articulo.unit || unidadDelRenglon === articulo.unit) return null
   const tipo = UNIT_METADATA[unidadDelRenglon as Unit]?.type
-  const seRecibe = !esProducto && tipo !== undefined && tipo === UNIT_METADATA[unidadDelArticulo]?.type
-  return seRecibe ? (unidadDelRenglon as Unit) : unidadDelArticulo
+  const cuadra = !esProducto && tipo !== undefined && tipo === UNIT_METADATA[articulo.unit]?.type
+  return cuadra ? null : `La unidad ${unidadDelRenglon} no sirve para ${articulo.name}: se lleva en ${articulo.unit}`
 }
-
-/** Qué hacer si la unidad del renglón no se podría recibir: la de relleno se cambia por la del artículo; la que dijo una persona se rechaza. */
-export type SiLaUnidadNoCuadra = 'usarLaDelArticulo' | 'rechazar'
-
-export const unidadNoSirve = (unidad: string, articulo: string | null | undefined, unidadDelArticulo: string): string =>
-  `La unidad ${unidad} no sirve para ${articulo ?? 'este artículo'}: se lleva en ${unidadDelArticulo}`
 
 /**
  * Lo único peligroso al RECIBIR: convertir entre °C y °F, que lleva desplazamiento (10 °C = 50 °F, 0 °C = 32 °F) y rompe

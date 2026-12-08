@@ -35,9 +35,7 @@ import {
   convierteEntreTemperaturas,
   motivoDeRenglonDeCompraInvalido,
   motivoDeUnidadDelRenglon,
-  type SiLaUnidadNoCuadra,
-  unidadDelRenglonAGuardar,
-  unidadNoSirve,
+  motivoDeUnidadQueNoCuadra,
 } from '../shared/renglonDeCompra'
 import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
@@ -154,11 +152,6 @@ export function calcularTotalesDeOrden(
  * comparaba `findMany().length` contra `items.length`, así que repetir el mismo insumo
  * en dos renglones respondía "Some raw materials not found" y mandaba al usuario a
  * buscar un insumo que sí existía. Ahora el mensaje nombra qué id no se encontró.
- *
- * Devuelve, por renglón, la unidad con que se guarda si no lleva presentación (hz:7b93121d:D2, `unidadDelRenglonAGuardar`):
- * reúsa las unidades que ya leyó aquí, sin otra consulta. `yaGuardadas` (artículo → unidades con que ya está en la orden) sólo
- * al editar. Con `siLaUnidadNoCuadra: 'rechazar'` (el asistente, donde la unidad la dijo una persona) una unidad que habría que
- * cambiar da 400 en vez de cambiarse.
  */
 async function verificarRenglonesDelVenue(
   venueId: string,
@@ -170,8 +163,9 @@ async function verificarRenglonesDelVenue(
     quantityOrdered?: number | Decimal
     presentationName?: string
   }>,
-  opciones: { yaGuardadas?: Map<string, Set<Unit>>; siLaUnidadNoCuadra?: SiLaUnidadNoCuadra } = {},
-): Promise<Unit[]> {
+  // hz:7b93121d:D2: sólo el asistente, donde la unidad la dijo una persona. Los demás caminos guardan la unidad que llega.
+  opciones: { rechazarUnidadIncompatible?: boolean } = {},
+): Promise<void> {
   // D41 · T0b: el chatbot crea por aquí sin pasar por el esquema del panel.
   for (const item of items) {
     const motivo = motivoDeRenglonDeCompraInvalido(item)
@@ -200,8 +194,6 @@ async function verificarRenglonesDelVenue(
     return [...veces.entries()].filter(([, n]) => n > 1).map(([id]) => id)
   }
   const articulosRepetidos = [...repetidos(items.map(i => i.rawMaterialId)), ...repetidos(items.map(i => i.productId))]
-  const unidadDelArticulo = new Map<string, Unit | null>()
-  const nombreDelArticulo = new Map<string, string>()
 
   if (articulosRepetidos.length > 0) {
     throw new AppError(
@@ -220,15 +212,14 @@ async function verificarRenglonesDelVenue(
     if (faltantes.length > 0) {
       throw new AppError(`No se encontraron estos insumos en la sucursal: ${faltantes.join(', ')}`, 404)
     }
-    for (const e of encontrados) {
-      unidadDelArticulo.set(e.id, e.unit)
-      nombreDelArticulo.set(e.id, e.name)
-    }
     // D41 · T0b: con presentación la unidad del renglón se vuelve la del insumo al guardar, así que no hay nada que comparar.
     for (const item of items) {
       if (!item.rawMaterialId || item.presentationName) continue
-      const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.rawMaterialId)?.unit)
+      const insumo = encontrados.find(e => e.id === item.rawMaterialId)
+      const motivo = motivoDeUnidadDelRenglon(item.unit, insumo?.unit)
       if (motivo) throw new AppError(motivo, 400)
+      const noCuadra = opciones.rechazarUnidadIncompatible && insumo ? motivoDeUnidadQueNoCuadra(item.unit, insumo, false) : null
+      if (noCuadra) throw new AppError(noCuadra, 400)
     }
   }
 
@@ -241,14 +232,13 @@ async function verificarRenglonesDelVenue(
     if (faltantes.length > 0) {
       throw new AppError(`No se encontraron estos productos en la sucursal: ${faltantes.join(', ')}`, 404)
     }
-    for (const e of encontrados) {
-      unidadDelArticulo.set(e.id, e.unit)
-      nombreDelArticulo.set(e.id, e.name)
-    }
     for (const item of items) {
       if (!item.productId) continue
-      const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.productId)?.unit)
+      const producto = encontrados.find(e => e.id === item.productId)
+      const motivo = motivoDeUnidadDelRenglon(item.unit, producto?.unit)
       if (motivo) throw new AppError(motivo, 400)
+      const noCuadra = opciones.rechazarUnidadIncompatible && producto ? motivoDeUnidadQueNoCuadra(item.unit, producto, true) : null
+      if (noCuadra) throw new AppError(noCuadra, 400)
     }
 
     // Se valida AQUÍ, al ordenar, y no al recibir: descubrir que un producto no
@@ -261,16 +251,6 @@ async function verificarRenglonesDelVenue(
       )
     }
   }
-
-  return items.map(item => {
-    const id = item.rawMaterialId ?? item.productId
-    const articulo = id ? unidadDelArticulo.get(id) : null
-    const unidad = unidadDelRenglonAGuardar(item.unit, articulo, !item.rawMaterialId, id ? opciones.yaGuardadas?.get(id) : undefined)
-    if (opciones.siLaUnidadNoCuadra === 'rechazar' && item.unit && !item.presentationName && unidad !== item.unit) {
-      throw new AppError(unidadNoSirve(item.unit, id ? nombreDelArticulo.get(id) : null, unidad), 400)
-    }
-    return unidad
-  })
 }
 
 /**
@@ -713,8 +693,8 @@ export async function createPurchaseOrder(
   venueId: string,
   data: CreatePurchaseOrderDto,
   staffId?: string,
-  // hz:7b93121d:D2: el asistente pasa 'rechazar' (la unidad la dijo una persona); panel y API, la del artículo.
-  opciones: { siLaUnidadNoCuadra?: SiLaUnidadNoCuadra } = {},
+  // hz:7b93121d:D2: el asistente pide rechazar una unidad que no cuadra con el artículo; el panel y la API guardan la que llega.
+  opciones: { rechazarUnidadIncompatible?: boolean } = {},
 ): Promise<PurchaseOrder> {
   // Verify supplier exists and belongs to venue
   const supplier = await prisma.supplier.findFirst({
@@ -737,7 +717,7 @@ export async function createPurchaseOrder(
     throw new AppError(`El proveedor "${supplier.name}" está dado de baja. Reactívalo en Proveedores si quieres volver a comprarle.`, 400)
   }
 
-  const unidadesAGuardar = await verificarRenglonesDelVenue(venueId, data.items, opciones)
+  await verificarRenglonesDelVenue(venueId, data.items, opciones)
 
   // Calculate totals
   const subtotal = data.items.reduce((sum, item) => {
@@ -795,7 +775,7 @@ export async function createPurchaseOrder(
               quantityOrdered: item.quantityOrdered,
               // Con presentación, la unidad del renglón es la BASE del insumo: el
               // enum no puede decir "caja", eso lo dice `presentationName`.
-              unit: presentation ? presentation.baseUnit : unidadesAGuardar[index],
+              unit: presentation ? presentation.baseUnit : (item.unit as Unit),
               unitPrice: item.unitPrice,
               total: itemTotal,
               quantityReceived: 0,
@@ -873,7 +853,6 @@ export async function updatePurchaseOrder(
   }
 
   let updatedPresentationSnapshots = new Map<number, { name: string; factor: Decimal; baseUnit: Unit }>()
-  let unidadesAGuardar: Unit[] = []
 
   // If items are being updated, recalculate totals
   if (data.items) {
@@ -894,14 +873,8 @@ export async function updatePurchaseOrder(
     }
 
     // Misma verificación que al crear: sin esto, editar podía conectar el insumo o el
-    // producto de OTRO local. Lo que ya estaba guardado con su unidad no se toca (hz:7b93121d:D2).
-    // Un conjunto por artículo: un borrador viejo puede traer el mismo artículo en dos renglones (Codex D2 r1 #2).
-    const yaGuardadas = new Map<string, Set<Unit>>()
-    for (const i of existingOrder.items) {
-      const id = i.rawMaterialId ?? i.productId
-      if (id) yaGuardadas.set(id, (yaGuardadas.get(id) ?? new Set<Unit>()).add(i.unit))
-    }
-    unidadesAGuardar = await verificarRenglonesDelVenue(venueId, data.items, { yaGuardadas })
+    // producto de OTRO local.
+    await verificarRenglonesDelVenue(venueId, data.items)
 
     const subtotal = data.items.reduce((sum, item) => {
       return sum.add(new Decimal(item.unitPrice).mul(item.quantityOrdered))
@@ -966,7 +939,7 @@ export async function updatePurchaseOrder(
                   ...(item.rawMaterialId ? { rawMaterial: { connect: { id: item.rawMaterialId } } } : {}),
                   ...(item.productId ? { product: { connect: { id: item.productId } } } : {}),
                   quantityOrdered: item.quantityOrdered,
-                  unit: presentation ? presentation.baseUnit : unidadesAGuardar[index],
+                  unit: presentation ? presentation.baseUnit : (item.unit as Unit),
                   unitPrice: item.unitPrice,
                   total: itemTotal,
                   quantityReceived: 0,
