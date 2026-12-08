@@ -479,6 +479,19 @@ describe('settleOrder — crea el vale de deducción', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     prismaMock.$transaction.mockImplementation(async (cb: any) => cb(prismaMock))
+    // Las consultas crudas de liquidar: los candados de la venta y, ya con ellos, la revisión de ventas bajo su candado (hz:ddfcd1d0:D5,
+    // Codex r7 #2; la sucursal vende).
+    prismaMock.$queryRaw.mockImplementation(async (query: unknown) => {
+      const sql = (Array.isArray(query) ? query : ((query as { strings?: string[] }).strings ?? [])).join(' ')
+      if (sql.includes('transaction_isolation')) return [{ nivel: 'read committed' }]
+      if (sql.includes('pg_advisory_xact_lock_shared')) return [{}]
+      if (sql.includes('AS vende')) return [{ vende: true }]
+      if (sql.includes('ancestors(id) AS')) return [{ id: 'order-1' }]
+      if (sql.includes('"KdsOrderItem"')) return []
+      if (sql.includes('FROM "Venue"')) return [{ id: 'venue-1' }]
+      if (sql.includes('FROM "Order"')) return [{ id: 'order-1' }]
+      throw new Error(`SQL inesperado al liquidar: ${sql}`)
+    })
     createSalePostingSettleMock.mockResolvedValue({ id: 'posting-settle-1' })
     prismaMock.orderItem.findMany.mockResolvedValue([
       { id: 'oi-1', productId: 'p1', quantity: 2, weightQuantity: null, modifiers: [] },

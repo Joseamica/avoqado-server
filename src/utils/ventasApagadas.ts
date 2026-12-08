@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import AppError from '../errors/AppError'
 
 /**
@@ -47,3 +48,22 @@ export const extensionVentasApagadas = {
     order: { create: traducir, createMany: traducir, createManyAndReturn: traducir, upsert: traducir },
   },
 } as const
+
+/**
+ * hz:ddfcd1d0:D5 (Codex r7 #5): la misma revisión que el disparador de `Order` (migración 20261207200000), para un cobro sobre una cuenta
+ * que YA existe: no inserta `Order`, así que el disparador no lo ve. Va dentro de la transacción que escribe el cobro y con el mismo
+ * candado, así que o el cobro termina antes de que se apaguen las ventas (apagar lo espera), o ya las lee apagadas.
+ */
+export async function assertVenueSalesEnabledInTx(tx: Pick<Prisma.TransactionClient, '$queryRaw'>, venueId: string): Promise<void> {
+  const nivel = (await tx.$queryRaw<{ nivel: string }[]>`SELECT current_setting('transaction_isolation') AS nivel`)?.[0]?.nivel
+  const filas =
+    nivel === 'read committed'
+      ? (await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${'ventas-de-la-sucursal:' + venueId}, 0))::text`,
+        await tx.$queryRaw<{ vende: boolean }[]>`SELECT "salesEnabled" AS vende FROM "Venue" WHERE id = ${venueId}`)
+      : await tx.$queryRaw<
+          { vende: boolean }[]
+        >`SELECT "salesEnabled" AS vende FROM "VenueSalesSwitch" WHERE "venueId" = ${venueId} FOR SHARE`
+  if (filas?.[0]?.vende === false) {
+    throw new AppError('Esta sucursal no está habilitada para registrar ventas', 403, true, VENUE_SALES_DISABLED)
+  }
+}

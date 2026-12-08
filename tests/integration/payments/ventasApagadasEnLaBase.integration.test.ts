@@ -20,6 +20,8 @@ import { createRefund } from '@/services/mobile/refund.mobile.service'
 import { payCashOrder, venderLoQueCobroLaMaquina } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
+import { settleOrder } from '@/services/dashboard/order.dashboard.service'
+import { createManualPayment } from '@/services/dashboard/manualPayment.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { globalErrorHandler } from '@/app'
 import { api, startApiServer } from '../../__helpers__/apiServer'
@@ -482,6 +484,71 @@ describe('el efectivo de un pedido que vendió otro sistema se registra en el PO
     conCandadoDelCodigo()
     await negada(payCashOrder(f.venueId, cuenta.id, { amount: 10000, tip: 0, staffId: f.staffId, idempotencyKey: randomUUID() }))
     expect(await prisma.payment.count({ where: { venueId: f.venueId } })).toBe(0)
+  })
+
+  // Codex r7 #5: la revisión de afuera puede ser de antes del apagado (aquí, el candado del código apagado la deja pasar). El cobro
+  // vuelve a leer dentro de su transacción, bajo el candado de las ventas.
+  it('la revisión de afuera leyó «vende»: el cobro vuelve a leer bajo el candado y se niega (Codex r7 #5)', async () => {
+    const cuenta = await f.nuevaVenta(100)
+    await ventasApagadas()
+    await negada(payCashOrder(f.venueId, cuenta.id, { amount: 10000, tip: 0, staffId: f.staffId, idempotencyKey: randomUUID() }))
+    expect(await prisma.payment.count({ where: { venueId: f.venueId } })).toBe(0)
+  })
+
+  it('el efectivo de una cuenta que llega mientras se apagan las ventas espera y, ya apagadas, se niega (Codex r7 #5)', async () => {
+    const cuenta = await f.nuevaVenta(100)
+    const soltar = senal()
+    const apagando = senal()
+    const apagado = vigilar(
+      prisma.$transaction(
+        async tx => {
+          await tx.venue.update({ where: { id: f.venueId }, data: { salesEnabled: false } })
+          apagando.dar()
+          await soltar.llega
+        },
+        { timeout: 20_000 },
+      ),
+    )
+    await apagando.llega
+    const cobro = vigilar(payCashOrder(f.venueId, cuenta.id, { amount: 10000, tip: 0, staffId: f.staffId, idempotencyKey: randomUUID() }))
+    await pausa(600)
+    expect(cobro.estado.termino).toBe(false)
+
+    soltar.dar()
+    await apagado.hecho
+    await cobro.hecho
+    expect(apagado.estado.error).toBeNull()
+    expect(cobro.estado.error).toMatchObject({ statusCode: 403, code: 'VENUE_SALES_DISABLED' })
+    expect(await prisma.payment.count({ where: { venueId: f.venueId } })).toBe(0)
+  })
+
+  // Codex r7 #2: el panel tampoco cobra una cuenta de una sucursal sin ventas (como el efectivo del POS).
+  it('«Liquidar Orden» del panel: 403 y ningún pago (Codex r7 #2)', async () => {
+    const cuenta = await f.nuevaVenta(100)
+    await ventasApagadas()
+    await negada(settleOrder(f.venueId, cuenta.id, undefined, f.staffId))
+    expect(await prisma.payment.count({ where: { venueId: f.venueId } })).toBe(0)
+  })
+
+  it('pago manual sobre una cuenta: 403 y ningún pago (Codex r7 #2)', async () => {
+    const cuenta = await f.nuevaVenta(100)
+    await ventasApagadas()
+    await negada(
+      createManualPayment(f.venueId, f.staffId, {
+        orderId: cuenta.id,
+        amount: '100.00',
+        tipAmount: '0',
+        method: 'CASH',
+        source: 'OTHER',
+      } as any),
+    )
+    expect(await prisma.payment.count({ where: { venueId: f.venueId } })).toBe(0)
+  })
+
+  it('con las ventas prendidas, el efectivo de una cuenta se registra como siempre', async () => {
+    const cuenta = await f.nuevaVenta(100)
+    await payCashOrder(f.venueId, cuenta.id, { amount: 10000, tip: 0, staffId: f.staffId, idempotencyKey: randomUUID() })
+    expect(await prisma.payment.count({ where: { venueId: f.venueId, orderId: cuenta.id } })).toBe(1)
   })
 })
 

@@ -118,6 +118,7 @@ import {
 } from '../shared/repartoDescuentoTx'
 import { applyPromotionToOrder, type PromotionSelection } from '../promotions/promotion.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
+import { assertVenueSalesEnabledInTx } from '../../utils/ventasApagadas'
 import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '../shared/dineroYaRecibido'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
 import { esChoqueDelUnico, turnoAbiertoDelNegocio, type UnicoParcial } from '../shared/turnoDeCaja'
@@ -5685,6 +5686,12 @@ export interface AbonoEnTxContexto {
    * cobro, no un 400 porque desactivaron al cajero entre los dos. `null` si el personal es válido (o el llamador ya rechazó fuera).
    */
   rechazoDelPersonal: BadRequestError | null
+  /**
+   * hz:ddfcd1d0:D5 (Codex r7 #5): este cobro no se admite en una sucursal con las ventas apagadas (efectivo de una cuenta propia, saldo).
+   * Se vuelve a revisar bajo el candado de las ventas: la revisión de afuera puede ser de antes del apagado. Sin él (dinero que ya
+   * recibió la máquina, el pedido de otro sistema), pasa como siempre.
+   */
+  exigeSucursalQueVende?: boolean
 }
 
 export interface AbonoEnTxEntrada {
@@ -5871,6 +5878,7 @@ export async function registrarAbonoEnTx(
   // Pedidos en línea fase 2: un pedido pagado con tarjeta en línea no se cobra en caja (efectivo, registro manual, saldo, ni la cola
   // sin red: su 409 la deja REJECTED). Bajo el candado de la Order, antes de escribir nada. Pagar al recoger no cambia.
   await assertNotCardOnlineOrderInTx(tx, { venueId, orderId })
+  if (ctx.exigeSucursalQueVende) await assertVenueSalesEnabledInTx(tx, venueId)
 
   // 🔴 R13-1 (Codex r17 #1): el medio se resuelve ANTES de la sesión de vales (sólo lee; ningún candado), para que ella sepa si
   // el dinero ya se capturó. También va antes del saldo: decide si un exceso es cambio (una tarjeta o transferencia externa ya
@@ -6913,6 +6921,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
               marcarCocina,
               conSesionDeVales: !!order.areaTicketCheckoutSession,
               rechazoDelPersonal,
+              exigeSucursalQueVende: !efectivoDeUnPedidoExterno,
             },
             {
               amountCents: amount,
@@ -7738,6 +7747,7 @@ export async function prepararAbonoConSaldoEnTx(
       conSesionDeVales: false,
       // El personal ya se validó arriba y su rechazo salió como siempre (el cobro con saldo no difiere ese 400).
       rechazoDelPersonal: null,
+      exigeSucursalQueVende: true,
     },
     entrada: {
       amountCents: pesosToCents(monto.toNumber()),

@@ -1,5 +1,10 @@
 import AppError from '@/errors/AppError'
-import { comoErrorDeVentasApagadas, esVentasApagadasDeLaBase, extensionVentasApagadas } from '@/utils/ventasApagadas'
+import {
+  assertVenueSalesEnabledInTx,
+  comoErrorDeVentasApagadas,
+  esVentasApagadasDeLaBase,
+  extensionVentasApagadas,
+} from '@/utils/ventasApagadas'
 
 /** hz:ddfcd1d0:D5 (B): el rechazo del disparador de ventas apagadas se vuelve el 403 de siempre; lo demás pasa intacto. */
 const deModelo = () =>
@@ -61,5 +66,39 @@ describe('extensionVentasApagadas', () => {
     })
     const otro = new Error('deadlock')
     await expect(crear({ args: {}, query: jest.fn().mockRejectedValue(otro) })).rejects.toBe(otro)
+  })
+})
+
+// hz:ddfcd1d0:D5 (Codex r7 #5): la misma lectura que el disparador de `Order`, dentro de la transacción del cobro.
+describe('assertVenueSalesEnabledInTx', () => {
+  const txQue = (nivel: string, vende: boolean) => {
+    const $queryRaw = jest.fn().mockResolvedValueOnce([{ nivel }])
+    if (nivel === 'read committed') $queryRaw.mockResolvedValueOnce([{}])
+    $queryRaw.mockResolvedValueOnce([{ vende }])
+    return { $queryRaw } as any
+  }
+  const sql = (tx: any, i: number) => (tx.$queryRaw.mock.calls[i][0] as TemplateStringsArray).join('?')
+
+  it('READ COMMITTED: toma el candado compartido de las ventas de la sucursal y DESPUÉS lee', async () => {
+    const tx = txQue('read committed', true)
+    await expect(assertVenueSalesEnabledInTx(tx, 'v1')).resolves.toBeUndefined()
+    expect(sql(tx, 1)).toContain('pg_advisory_xact_lock_shared')
+    expect(tx.$queryRaw.mock.calls[1][1]).toBe('ventas-de-la-sucursal:v1')
+    expect(sql(tx, 2)).toContain('FROM "Venue"')
+  })
+
+  it('REPEATABLE READ/SERIALIZABLE: lee la copia del interruptor FOR SHARE, sin el candado', async () => {
+    const tx = txQue('serializable', true)
+    await assertVenueSalesEnabledInTx(tx, 'v1')
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2)
+    expect(sql(tx, 1)).toContain('"VenueSalesSwitch"')
+    expect(sql(tx, 1)).toContain('FOR SHARE')
+  })
+
+  it('apagadas: 403 VENUE_SALES_DISABLED', async () => {
+    await expect(assertVenueSalesEnabledInTx(txQue('read committed', false), 'v1')).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'VENUE_SALES_DISABLED',
+    })
   })
 })
