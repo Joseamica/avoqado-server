@@ -201,6 +201,7 @@ model Venue {
   onlineOrderCajaSignals OnlineOrderingCajaSignal[]
   documentRequestLinks   DocumentRequestVenueLink[]
   capabilityGrants       CapabilityGrant[]
+  contratosLocales       ContratoLocal[]
   hybridPurchases        HybridPurchase[]
   hybridContracts        HybridContract[]
   hybridPaymentPeriods   HybridPaymentPeriod[]
@@ -5785,6 +5786,9 @@ model CapabilityGrant {
   contract        HybridContract?      @relation(fields: [contractId], references: [id], onDelete: Restrict)
   paymentPeriodId String?
   paymentPeriod   HybridPaymentPeriod? @relation(fields: [paymentPeriodId], references: [id], onDelete: Restrict)
+  /// Origen local (prueba, prepago, cortesía o prórroga): nunca junto a `contractId` y del mismo negocio (trigger SQL).
+  localContractId String?
+  localContract   ContratoLocal?       @relation(fields: [localContractId], references: [id], onDelete: Restrict)
   startsAt        DateTime
   endsAt          DateTime
   revokedAt       DateTime?
@@ -5796,6 +5800,38 @@ model CapabilityGrant {
   @@index([sourceId])
   @@index([contractId])
   @@index([paymentPeriodId])
+  @@index([localContractId])
+}
+
+/// Contrato de un plan que no pasa por Stripe: prueba, prepago, cortesía o prórroga. Sólo da acceso, nunca cobertura pagada.
+/// SQL: CHECK de `tipo`, PRORROGA ⇔ `prorrogaDe`, `endsAt > startsAt` y una sola PRUEBA por negocio (índice parcial).
+model ContratoLocal {
+  id           String            @id @default(cuid())
+  venueId      String
+  venue        Venue             @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  tipo         String
+  /// PRORROGA: el contrato (local o híbrido) cuyo corte espera.
+  prorrogaDe   String?
+  planId       String
+  /// Versión de la oferta cuyo plan congela.
+  ofertaNumero Int
+  featureCodes String[]
+  /// null = sin límite.
+  seatCap      Int?
+  startsAt     DateTime
+  /// Fin de la cobertura; las concesiones duran endsAt + GRACIA_DIAS.
+  endsAt       DateTime
+  endedAt      DateTime?
+  clientKey    String?
+  /// Staff, sin FK (como HybridPurchase.quotedById).
+  creadoPorId  String?
+  revision     Int               @default(1)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  grants       CapabilityGrant[]
+
+  @@unique([venueId, clientKey])
+  @@index([venueId, endedAt, endsAt])
 }
 
 /// Configuration shared by all supported hybrid onboarding flows. Publishing freezes a version.
@@ -5988,6 +6024,10 @@ model HybridContract {
   stripeItemId         String                 @unique
   featureCodes         String[]
   planTier             String?
+  /// Identidad comercial v2, congelada al aprovisionar; null en los contratos clásicos. `seatCap` null con `planId` = sin límite.
+  planId               String?
+  ofertaNumero         Int?
+  seatCap              Int?
   startsAt             DateTime
   paidThrough          DateTime?
   endedAt              DateTime?
@@ -6065,6 +6105,8 @@ model HybridPaymentPeriod {
   refundedAmount       Decimal           @default(0) @db.Decimal(12, 2)
   disputed             Boolean           @default(false)
   composition          Json
+  /// Último veredicto de la entrega, en la misma transacción que revoca o restaura: inválido = primera fecha; válido otra vez = null.
+  revertidoAt          DateTime?
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
   grants               CapabilityGrant[]

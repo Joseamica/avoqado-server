@@ -234,6 +234,10 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     const current = await tx.hybridPurchase.findUniqueOrThrow({ where: { id: purchaseId, venueId } })
     if (['CANCELLED', 'EXPIRED'].includes(current.status)) throw mismatch()
     const before = await tx.hybridPaymentPeriod.findUnique({ where: { stripeInvoiceId: invoiceId } })
+    // Planes libres B1: el último veredicto del periodo, en la misma escritura y transacción que revoca o restaura sus
+    // concesiones (aunque tenga cero). Inválido = sellado con la PRIMERA fecha; válido otra vez (disputa ganada) = null.
+    // Es lo único que el lector de la cobertura mira.
+    const revertido = { revertidoAt: invalid ? (before?.revertidoAt ?? new Date()) : null }
     const period = await tx.hybridPaymentPeriod.upsert({
       where: { stripeInvoiceId: invoiceId },
       create: {
@@ -246,8 +250,9 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
         refundedAmount: funding.refunded,
         disputed,
         composition: composition as Prisma.InputJsonValue,
+        ...revertido,
       },
-      update: { fundedAmount: funding.funded, refundedAmount: funding.refunded, disputed },
+      update: { fundedAmount: funding.funded, refundedAmount: funding.refunded, disputed, ...revertido },
     })
     if (invalid) {
       const revoked = await tx.capabilityGrant.updateMany({
