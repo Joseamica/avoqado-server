@@ -20,6 +20,7 @@
  *     olvidada hace semanas tiene que aparecer.
  */
 
+import { leerFotoDelDesglose, type FotoDelDesglose } from '../shared/desgloseAlFirmar'
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import { calculateExpectedAmount } from '@/services/mobile/cash-drawer.mobile.service'
@@ -79,6 +80,11 @@ export interface DrawerSessionView {
   llegoDespuesSiguiente?: string | null
   totalLlegoDespues?: number
   diferenciaConLoQueLlego?: number | null
+  /**
+   * hz:de3ca3e4:D1 (plan v12 §6, B8, aditivo): «Métodos de pago» tal como quedaron al firmar (pesos, por método y destino: gaveta,
+   * máquina u otro). Ausente en los cortes de antes de la foto: ahí se lee con la consulta de siempre.
+   */
+  desgloseAlFirmar?: FotoDelDesglose
 }
 
 export interface DrawerAnomaly {
@@ -135,6 +141,9 @@ function toView(session: any, incluirEsperado = false, tardios?: LoQueLlegoDespu
     closingNote: session.closingNote ?? null,
     eventCount: events.length,
     ...(session.status === 'CLOSED' && tardios ? tardios : {}),
+    ...(session.status === 'CLOSED' && leerFotoDelDesglose(session.desgloseAlFirmar)
+      ? { desgloseAlFirmar: leerFotoDelDesglose(session.desgloseAlFirmar)! }
+      : {}),
   }
 }
 

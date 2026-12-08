@@ -15,6 +15,7 @@ import { olvidarCajasAbiertas } from './cajasAbiertasEnMemoria'
 import { subirVersionDeCajas } from './versionDeCajas'
 import { DEL_CORTE, eventosDelCorte } from './eventosDelCorte'
 import { aparatoDeLaPeticion } from '../../utils/aparatoDelPos'
+import { guardarFotoDelDesglose } from './desgloseAlFirmar'
 
 /** La caja de siempre (`cashRegisterId = null`). */
 const CAJA_PRINCIPAL: Caja = { tipo: 'PRINCIPAL' }
@@ -1829,6 +1830,8 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
     // centavos antes de persistir, y la columna sigue siendo `Decimal`.
     const overShort = Number((Number(Number(conteo).toFixed(2)) - esperado).toFixed(2))
     await tx.cashDrawerSession.update({ where: { id: gaveta.id }, data: { overShort: new Prisma.Decimal(overShort.toFixed(2)) } })
+    // hz:de3ca3e4:D1 (plan v12 §6, B8): la foto de «Métodos de pago», en la transacción que firma (también la de la reparación).
+    await guardarFotoDelDesglose(tx, venueId, gaveta.id, cerradaEn)
     await tx.cashDrawerEvent.create({
       data: {
         sessionId: gaveta.id,

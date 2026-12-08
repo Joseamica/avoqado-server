@@ -1,4 +1,5 @@
 import { calculateExpectedAmount } from '../mobile/cash-drawer.mobile.service'
+import { leerFotoDelDesglose } from '../shared/desgloseAlFirmar'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { Prisma } from '@prisma/client'
@@ -320,6 +321,10 @@ export async function resolveShiftCashDrawer(
     overShort: counted && session.overShort != null ? money(session.overShort) : null,
     // Sólo la caja ligada por `shiftId` permite corregir el conteo; la de la ventana de tiempo no.
     linkedToShift: !!shiftId && session.shiftId === shiftId,
+    // hz:de3ca3e4:D1 (plan v12 §6, B8, aditivo): «Métodos de pago» tal como quedaron al firmar; ausente en cortes de antes.
+    ...(session.status === 'CLOSED' && leerFotoDelDesglose(session.desgloseAlFirmar)
+      ? { desgloseAlFirmar: leerFotoDelDesglose(session.desgloseAlFirmar)! }
+      : {}),
   }
 }
 

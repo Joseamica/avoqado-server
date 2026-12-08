@@ -43,6 +43,7 @@ import {
 import { getContext } from '@/observability/executionContext'
 import { Decimal } from '@prisma/client/runtime/library'
 import { CashDrawerEventType, Prisma } from '@prisma/client'
+import { desgloseDeLaFoto, guardarFotoDelDesglose, leerFotoDelDesglose } from '../shared/desgloseAlFirmar'
 
 /**
  * Largo máximo de la llave de idempotencia que un cliente puede mandar.
@@ -1113,6 +1114,8 @@ export async function closeSession(params: CloseSessionParams) {
       const expected = calculateExpectedAmount({ startingAmount, events })
       const diff = Number(actualDecimal) - expected
       await tx.cashDrawerSession.update({ where: { id: session.id }, data: { overShort: new Decimal(diff.toFixed(2)) } })
+      // hz:de3ca3e4:D1 (plan v12 §6, B8): «Métodos de pago» del corte, en la MISMA transacción que firma.
+      await guardarFotoDelDesglose(tx, venueId, session.id, closedAt)
       await tx.cashDrawerEvent
         .create({
           data: { sessionId: session.id, venueId, type: 'CLOSE', amount: actualDecimal, staffId, staffName, note: note || null, localId },
@@ -1348,6 +1351,24 @@ export async function getTenderBreakdown(venueId: string, from: Date, to: Date, 
     }
     if (to.getTime() - from.getTime() > TENDER_BREAKDOWN_MAX_DIAS * 24 * 60 * 60 * 1000) {
       throw new BadRequestError(`El desglose por método cubre como máximo ${TENDER_BREAKDOWN_MAX_DIAS} días por consulta`)
+    }
+  }
+  // hz:de3ca3e4:D1 (plan v12 §6, B8): un corte firmado con su foto se lee de ella (no cambia aunque llegue algo después).
+  if (sesionId) {
+    const firmada = await prisma.cashDrawerSession.findFirst({
+      where: { id: sesionId, venueId, status: 'CLOSED' },
+      select: { desgloseAlFirmar: true, openedAt: true, closedAt: true },
+    })
+    const foto = leerFotoDelDesglose(firmada?.desgloseAlFirmar)
+    if (firmada && foto) {
+      const tenderBreakdown = desgloseDeLaFoto(foto)
+      return {
+        tenderBreakdown,
+        totalTips: Number(tenderBreakdown.reduce((sum, t) => sum + t.tips, 0).toFixed(2)),
+        from: firmada.openedAt.toISOString(),
+        to: (firmada.closedAt ?? new Date(foto.firmadoEn)).toISOString(),
+        desgloseAlFirmar: foto,
+      }
     }
   }
   const alcance = await alcanceDelDesglose(venueId, from, to, sesionId)

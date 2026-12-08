@@ -17216,6 +17216,10 @@ model CashDrawerSession {
   /// caja extra.
   cashRegisterId  String?
   cashRegister    CashRegister?     @relation(fields: [cashRegisterId], references: [id], onDelete: Restrict)
+  /// hz:de3ca3e4:D1 (plan v12 §6, B8): «Métodos de pago» del corte, foto tomada en la MISMA transacción que firma con conteo
+  /// (efectivo de la gaveta, «Efectivo · máquina» y los demás métodos). Null = corte de antes de la foto: se lee con la consulta de hoy.
+  /// Los totales del turno que lee la TPV no salen de aquí.
+  desgloseAlFirmar Json?
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 
@@ -17256,6 +17260,9 @@ model CashDrawerEvent {
   /// Cuándo constó el aviso al gerente de este movimiento posterior. Null con `posteriorAlCierre` = aviso pendiente (índice parcial
   /// `CashDrawerEvent_posteriorAlCierre_pendiente_idx`, escrito a mano en su migración: Prisma no lo puede expresar).
   avisadoAt          DateTime?
+  /// hz:de3ca3e4:D1 (plan v12 §8, B4): a quiénes (staffId) ya les llegó el aviso de este movimiento posterior. Se escribe en la misma
+  /// transacción que su fila del buzón; cuando constan todos, `avisadoAt`. Arranca con quienes ya recibieron el aviso de «sin corte».
+  avisadosA          String[]            @default([])
   /// El aparato del POS (ANDROID/WINDOWS) que subió el ingreso o retiro (`/pay-in`, `/pay-out`, `/sync`): su `X-Device-ID`, como
   /// `Order.createdByDeviceUid`. Null si no se conoce (app vieja, panel, TPV).
   createdByDeviceUid String?

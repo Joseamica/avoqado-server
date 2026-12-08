@@ -32,6 +32,11 @@ jest.mock('@/services/shared/cashDrawerPosting', () => ({
   adoptarLoDeAntesDeAbrir: jest.fn().mockResolvedValue(0),
   adoptarAntesDeFirmar: jest.fn().mockResolvedValue(0),
 }))
+// hz:de3ca3e4:D1 (plan v12 §6): la foto de «Métodos de pago» tiene su propia prueba (desgloseAlFirmar.test.ts); aquí sólo se cuenta.
+jest.mock('@/services/shared/desgloseAlFirmar', () => ({
+  ...jest.requireActual('@/services/shared/desgloseAlFirmar'),
+  guardarFotoDelDesglose: jest.fn().mockResolvedValue(undefined),
+}))
 import { closeSession, getCurrentSession, getHistory, openSession } from '@/services/mobile/cash-drawer.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
