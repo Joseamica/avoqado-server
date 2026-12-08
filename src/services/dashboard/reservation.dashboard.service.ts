@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCancelar'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
@@ -1525,6 +1526,9 @@ export async function cancelReservation(
       logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${updated.confirmationCode}`, err)
     }
   }
+
+  // hz:fa9494ad:D1: el anticipo que seguía por pagar ya no se puede pagar: su liga se vence (sin esperar a Stripe).
+  vencerLigasAlCancelar([updated])
 
   return Object.assign(updated, refundResult, { yaEstabaCancelada: false as const })
 }
