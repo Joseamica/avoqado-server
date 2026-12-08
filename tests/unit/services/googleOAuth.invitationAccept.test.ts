@@ -234,10 +234,11 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       const created = txStaffVenueCreateMany.mock.calls[0][0].data
       expect(created.map((r: any) => r.venueId).sort()).toEqual(['venue-1', 'venue-2', 'venue-3'])
       // Seat cap is checked for the whole set, excluding this invite's own pending row.
-      expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-1', 'venue-2', 'venue-3'], {
-        primaryVenueId: 'venue-1',
-        excludeInvitationId: 'inv-1',
-      })
+      expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(
+        ['venue-1', 'venue-2', 'venue-3'],
+        { primaryVenueId: 'venue-1', excludeInvitationId: 'inv-1' },
+        expect.anything(), // the accept tx (I-2)
+      )
     })
 
     it('🔴 counts the seats inside the accept tx: its invitation row, then the venue seat-cap lock (final review #8)', async () => {

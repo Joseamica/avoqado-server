@@ -2,12 +2,14 @@
  * Planes libres (B2): el ÚNICO lector de «qué plan manda» en un negocio, de «hasta cuándo está pagado» y de los candados del plan.
  * Diseño: «Planes libres» §3.2 (gracia, `pagadoHasta`), R24/R39 (un prepago pegado alarga la cobertura), Codex plan b1b r4 #3/#5/#6/#9.
  *
- * Candidatos (gana el rango más alto; a igual rango, el que termina después; lo clásico no termina):
+ * Candidatos (gana el rango más alto; a igual rango, el que termina después; lo clásico no termina). El rango de TODOS se mide en
+ * UNA escala, la de la vigente (I-1): un contrato se ubica por su `planId` en la vigente, o por su `baseTier` si la vigente no lo trae;
+ * sus funciones, su tope y su nombre de respaldo siguen siendo los de su versión (congelados):
  *   - LOCAL: `ContratoLocal` sin `endedAt` con `startsAt <= ahora < endsAt + GRACIA` (PRORROGA: `< endsAt`, sin gracia);
  *   - HIBRIDO: `HybridContract` con `planId`, sin `endedAt`, con un periodo válido (`revertidoAt` nulo, su `composition` lo nombra)
  *     tal que `startsAt <= ahora < endsAt + GRACIA` — por el periodo, nunca por `paidThrough` ni por concesiones;
  *   - CLASICO: filas PLAN_PRO/PLAN_PREMIUM en ventana de acceso y contratos híbridos sin `planId` de Pro/Premium con concesión viva.
- * Todo con el `db` y el `ahora` de quien llama (una transacción ve lo suyo). Nada de hoy lo llama todavía (B4).
+ * Todo con el `db` y el `ahora` de quien llama (una transacción ve lo suyo). Lo leen el tope de usuarios, /plan-tier y «Tu plan» (B4).
  */
 import type { Prisma, PrismaClient } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
@@ -84,15 +86,23 @@ interface Leido {
   clasico: 'PRO' | 'PREMIUM' | null
 }
 
-/** Los contratos que pueden contar ahora o alargar la cobertura (su fin + gracia es posterior a `ahora`). */
-async function leer(venueId: string, ahora: Date, db: Db, conClasico: boolean): Promise<Leido> {
+/**
+ * Los contratos que pueden contar ahora o alargar la cobertura (su fin + gracia es posterior a `ahora`), de un lote de negocios:
+ * UNA consulta por tabla con `venueId IN (...)`, sin importar cuántos (I-2). Un negocio sin nada sale con listas vacías.
+ */
+async function leerLote(venueIds: string[], ahora: Date, db: Db, conClasico: boolean): Promise<Map<string, Leido>> {
+  const ids = [...new Set(venueIds)]
+  const porNegocio = new Map<string, Leido>(ids.map(id => [id, { locales: [], hibridos: [], clasico: null }]))
+  if (!ids.length) return porNegocio
   const desde = new Date(ahora.getTime() - GRACIA_MS)
-  // ponytail: tope de 50 locales y 20 híbridos vivos por negocio (hoy a lo más 2-3); si alguno lo pasa, paginar.
+  const n = ids.length
+  // ponytail: tope de 50 locales, 20 híbridos y 100 periodos vivos por negocio del lote (hoy a lo más 2-3); si alguno lo pasa, paginar.
   const locales = (
     await db.contratoLocal.findMany({
-      where: { venueId, endedAt: null, endsAt: { gt: desde } },
+      where: { venueId: { in: ids }, endedAt: null, endsAt: { gt: desde } },
       select: {
         id: true,
+        venueId: true,
         tipo: true,
         planId: true,
         ofertaNumero: true,
@@ -103,7 +113,7 @@ async function leer(venueId: string, ahora: Date, db: Db, conClasico: boolean): 
         endedAt: true,
       },
       orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
-      take: 50,
+      take: 50 * n,
     })
   ).filter(c => !c.endedAt)
 
@@ -111,12 +121,13 @@ async function leer(venueId: string, ahora: Date, db: Db, conClasico: boolean): 
   const contratos = (
     await db.hybridContract.findMany({
       where: {
-        venueId,
+        venueId: { in: ids },
         endedAt: null,
         OR: [{ planId: { not: null } }, ...(conClasico ? [{ planId: null, planTier: { in: ['PRO', 'PREMIUM'] } }] : [])],
       },
       select: {
         id: true,
+        venueId: true,
         stripeSubscriptionId: true,
         planId: true,
         ofertaNumero: true,
@@ -128,10 +139,11 @@ async function leer(venueId: string, ahora: Date, db: Db, conClasico: boolean): 
       },
       // Los más nuevos sobreviven al tope.
       orderBy: { id: 'desc' },
-      take: 20,
+      take: 20 * n,
     })
   ).filter(c => !c.endedAt) as Array<{
     id: string
+    venueId: string
     stripeSubscriptionId: string
     planId: string | null
     ofertaNumero: number | null
@@ -146,49 +158,49 @@ async function leer(venueId: string, ahora: Date, db: Db, conClasico: boolean): 
     ? (
         await db.hybridPaymentPeriod.findMany({
           where: {
-            venueId,
+            venueId: { in: [...new Set(v2.map(c => c.venueId))] },
             stripeSubscriptionId: { in: [...new Set(v2.map(c => c.stripeSubscriptionId))] },
             revertidoAt: null,
             endsAt: { gt: desde },
           },
-          select: { stripeSubscriptionId: true, startsAt: true, endsAt: true, composition: true, revertidoAt: true },
+          select: { venueId: true, stripeSubscriptionId: true, startsAt: true, endsAt: true, composition: true, revertidoAt: true },
           orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
-          take: 100,
+          take: 100 * n,
         })
       ).filter(p => !p.revertidoAt)
     : []
   const nombra = (composition: unknown, contractId: string) =>
     Array.isArray(composition) && composition.some(l => (l as { contractId?: unknown } | null)?.contractId === contractId)
 
-  let clasico: Leido['clasico'] = null
-  if (conClasico) {
-    const tiers = [
-      ...contratos.filter(c => c.planId === null && c.grants?.length).map(c => c.planTier),
-      ...(
-        await db.venueFeature.findMany({
-          where: { venueId, ...ventanaDeAccesoWhere(ahora), feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
-          select: { feature: { select: { code: true } } },
-          take: 2,
-        })
-      ).map(f => (f.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO')),
-    ]
-    clasico = tiers.includes('PREMIUM') ? 'PREMIUM' : tiers.includes('PRO') ? 'PRO' : null
-  }
-
-  return {
-    locales: locales as Local[],
-    hibridos: v2.map(c => ({
+  for (const c of locales) porNegocio.get(c.venueId)?.locales.push(c as Local)
+  for (const c of v2)
+    porNegocio.get(c.venueId)?.hibridos.push({
       id: c.id,
       planId: c.planId as string,
       ofertaNumero: c.ofertaNumero,
       featureCodes: c.featureCodes,
       seatCap: c.seatCap,
       periodos: periodos
-        .filter(p => p.stripeSubscriptionId === c.stripeSubscriptionId && nombra(p.composition, c.id))
+        .filter(p => p.venueId === c.venueId && p.stripeSubscriptionId === c.stripeSubscriptionId && nombra(p.composition, c.id))
         .map(p => ({ startsAt: p.startsAt, endsAt: p.endsAt })),
-    })),
-    clasico,
+    })
+
+  if (conClasico) {
+    const tiers = new Map<string, string[]>()
+    const agrega = (venueId: string, tier: string | null) => tier && tiers.set(venueId, [...(tiers.get(venueId) ?? []), tier])
+    for (const c of contratos) if (c.planId === null && c.grants?.length) agrega(c.venueId, c.planTier)
+    const filas = await db.venueFeature.findMany({
+      where: { venueId: { in: ids }, ...ventanaDeAccesoWhere(ahora), feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
+      select: { venueId: true, feature: { select: { code: true } } },
+      take: 2 * n,
+    })
+    for (const f of filas) agrega(f.venueId, f.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO')
+    for (const [venueId, t] of tiers) {
+      const l = porNegocio.get(venueId)
+      if (l) l.clasico = t.includes('PREMIUM') ? 'PREMIUM' : t.includes('PRO') ? 'PRO' : null
+    }
   }
+  return porNegocio
 }
 
 /** El fin de la cadena continua que contiene `ahora`; si ninguna, el de la más reciente que sigue en su gracia; si no, null. */
@@ -262,10 +274,22 @@ interface Candidato {
   fin: number
 }
 
-async function resolver(venueId: string, ahora: Date, db: Db, cache: Versiones): Promise<PlanQueManda> {
-  const l = await leer(venueId, ahora, db, true)
+/**
+ * El núcleo puro: decide con lo ya leído (`l`), la vigente y las versiones de los contratos. Lo usan `planQueManda` (un negocio) y
+ * `contratosNuevosQueMandan` (un lote): una sola regla.
+ *
+ * I-1: UNA escala de rango, la de la vigente. El rango de cada candidato se lee en la vigente por su `planId` (los ids nunca se
+ * borran ni se reusan); si la vigente no lo trae (p. ej. el respaldo v1 con un plan nuevo), el de su `baseTier` en la vigente.
+ * Funciones, tope, `baseTier` y nombre de respaldo siguen siendo los de la versión del contrato (congelados).
+ */
+function decidir(
+  venueId: string,
+  l: Leido,
+  ahora: Date,
+  vigente: PlanOfferDefinitionV2,
+  versiones: Map<number, PlanOfferDefinitionV2 | null>,
+): PlanQueManda {
   const finDeCobertura = coberturaDe(l, ahora)
-  const vigente = await vigenteV2(db, cache)
 
   type Nuevo = Omit<Candidato, 'nombreDeSuVersion' | 'rango' | 'baseTier'> & { ofertaNumero: number | null }
   const nuevos: Nuevo[] = [
@@ -302,7 +326,7 @@ async function resolver(venueId: string, ahora: Date, db: Db, cache: Versiones):
 
   const candidatos: Candidato[] = []
   for (const c of nuevos) {
-    const version = c.ofertaNumero === null ? null : await versionV2(c.ofertaNumero, db, cache)
+    const version = c.ofertaNumero === null ? null : (versiones.get(c.ofertaNumero) ?? null)
     const plan = version && planDe(version, c.planId)
     if (!version || !plan) {
       // 🚨 a propósito: un contrato que nombra un plan que su versión no trae es un error nuestro; no se inventa su plan.
@@ -314,7 +338,9 @@ async function resolver(venueId: string, ahora: Date, db: Db, cache: Versiones):
       })
       continue
     }
-    candidatos.push({ ...c, nombreDeSuVersion: plan.displayName, rango: plan.rango, baseTier: baseTierDelPlan(plan, version.planes) })
+    const baseTier = baseTierDelPlan(plan, version.planes)
+    const rango = (planDe(vigente, c.planId) ?? planDeLaOferta(vigente, baseTier)).rango
+    candidatos.push({ ...c, nombreDeSuVersion: plan.displayName, rango, baseTier })
   }
   if (l.clasico) {
     const plan = planDeLaOferta(vigente, l.clasico)
@@ -366,12 +392,25 @@ async function resolver(venueId: string, ahora: Date, db: Db, cache: Versiones):
   }
 }
 
+/** Lee el lote (consultas fijas), la vigente y las versiones que nombran sus contratos (una por número), y decide en memoria. */
+async function resolverLote(venueIds: string[], ahora: Date, db: Db): Promise<Map<string, PlanQueManda>> {
+  const cache = nuevasVersiones()
+  const leidos = await leerLote(venueIds, ahora, db, true)
+  const vigente = await vigenteV2(db, cache)
+  const versiones = new Map<number, PlanOfferDefinitionV2 | null>()
+  for (const l of leidos.values())
+    for (const c of [...l.locales, ...l.hibridos])
+      if (c.ofertaNumero !== null && !versiones.has(c.ofertaNumero))
+        versiones.set(c.ofertaNumero, await versionV2(c.ofertaNumero, db, cache))
+  return new Map([...leidos].map(([id, l]) => [id, decidir(id, l, ahora, vigente, versiones)]))
+}
+
 export async function planQueManda(venueId: string, ahora: Date, db: Db = prisma): Promise<PlanQueManda> {
-  return resolver(venueId, ahora, db, nuevasVersiones())
+  return (await resolverLote([venueId], ahora, db)).get(venueId) as PlanQueManda
 }
 
 export async function finDeCobertura(venueId: string, ahora: Date, db: Db = prisma): Promise<Date | null> {
-  return coberturaDe(await leer(venueId, ahora, db, false), ahora)
+  return coberturaDe((await leerLote([venueId], ahora, db, false)).get(venueId) as Leido, ahora)
 }
 
 export async function sigueEnSuPlan(venueId: string, ahora: Date, db: Db = prisma): Promise<boolean> {
@@ -380,9 +419,9 @@ export async function sigueEnSuPlan(venueId: string, ahora: Date, db: Db = prism
 }
 
 /**
- * Por lote (r4 #3): lo que leen los topes de usuarios. Sólo aparecen los negocios donde manda un contrato local o híbrido v2; con
- * ninguno, UNA consulta y el mapa vacío (el lector de hoy decide igual que antes).
- * ponytail: los que sí tienen contrato se resuelven uno por uno (a lo más los del lote); si un lote grande los trae, agruparlos.
+ * Por lote (r4 #3, I-2): lo que leen los topes de usuarios. Sólo aparecen los negocios donde manda un contrato local o híbrido v2.
+ * Con ninguno, UNA consulta y el mapa vacío (el lector de hoy decide igual que antes). Con alguno, un número fijo de consultas sin
+ * importar cuántos negocios traiga el lote: una por tabla (`leerLote`), la vigente y una por cada versión distinta que se nombre.
  */
 export async function contratosNuevosQueMandan(venueIds: string[], ahora: Date, db: Db = prisma): Promise<Map<string, PlanQueManda>> {
   const mapa = new Map<string, PlanQueManda>()
@@ -401,11 +440,13 @@ export async function contratosNuevosQueMandan(venueIds: string[], ahora: Date, 
     orderBy: { id: 'asc' },
     take: ids.length,
   })
-  const cache = nuevasVersiones()
-  for (const { id } of conContratos) {
-    const plan = await resolver(id, ahora, db, cache)
+  if (!conContratos.length) return mapa
+  for (const [id, plan] of await resolverLote(
+    conContratos.map(v => v.id),
+    ahora,
+    db,
+  ))
     if (plan.fuente === 'LOCAL' || plan.fuente === 'HIBRIDO') mapa.set(id, plan)
-  }
   return mapa
 }
 

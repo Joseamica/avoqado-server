@@ -365,7 +365,7 @@ export async function loginWithGoogle(
         if (canAutoAccept) {
           await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "id" = ${invitation.id} AND "status" = 'PENDING' FOR UPDATE`
           await lockSeatCap(tx, venueIdsToAssign)
-          await assertCanAddSeatsBulk(venueIdsToAssign, { primaryVenueId, excludeInvitationId: invitation.id })
+          await assertCanAddSeatsBulk(venueIdsToAssign, { primaryVenueId, excludeInvitationId: invitation.id }, tx)
         }
         const created = await tx.staff.create({
           data: {

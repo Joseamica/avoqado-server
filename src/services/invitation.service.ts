@@ -444,11 +444,15 @@ export async function acceptInvitation(
         if (newVenueIds.length > 0 || reactivaciones.length > 0) {
           // The seat-cap lock shared with restoring seats and creating invitations (final review #8), before counting.
           await lockSeatCap(tx, [...newVenueIds, ...reactivaciones])
-          await assertCanAddSeatsBulk(newVenueIds, {
-            primaryVenueId: invitation.venueId,
-            excludeInvitationId: invitation.id,
-            ...(reactivaciones.length > 0 ? { reactivaciones } : {}),
-          })
+          await assertCanAddSeatsBulk(
+            newVenueIds,
+            {
+              primaryVenueId: invitation.venueId,
+              excludeInvitationId: invitation.id,
+              ...(reactivaciones.length > 0 ? { reactivaciones } : {}),
+            },
+            tx,
+          )
         }
 
         // Create / update StaffVenue for each venue (writes only — all reads/cap checks done above).

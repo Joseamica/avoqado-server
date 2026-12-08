@@ -213,7 +213,9 @@ export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions =
  * and paid (PLAN_PRO / PLAN_PREMIUM) venues, and for Free venues still under the cap.
  *
  * Mirrors {@link getVenueSeatCap} + {@link canAddSeat} semantics EXACTLY, but resolves the whole
- * set in a small CONSTANT number of queries (≤5 regardless of N) instead of ~4 per venue. This is
+ * set in a CONSTANT number of queries regardless of N, instead of ~4 per venue: the exemption read, then — only for venues with
+ * new contracts — `contratosNuevosQueMandan` (one per table, the vigente and one per distinct version they name; one query when
+ * there are none), then the paid rows, the Básico read, two grouped counts and, at most, the primary venue's count. This is
  * what lets an OWNER `inviteToAllVenues` fan-out across a large org (PlayTelecom, 40 venues) run
  * its accept transaction in O(1) round-trips instead of ~4N — the per-venue sequential reads blew
  * Prisma's interactive-transaction timeout and threw P2028 (prod incident 2026-06-30).
@@ -229,10 +231,12 @@ export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions =
  * (`contratosNuevosQueMandan`): si en una sucursal manda un contrato nuevo, cuenta SU tope y la lógica clásica no se consulta.
  * `reactivaciones`: las sucursales donde aceptar vuelve activa una asignación inactiva; cuentan como un lugar nuevo SÓLO donde el
  * tope sale de un contrato nuevo. En lo clásico, reactivar sigue sin contarse, como hoy (deuda anotada).
+ * `db`: la transacción de quien acepta (I-2): todas las lecturas van por ella, bajo su `lockSeatCap`.
  */
 export async function assertCanAddSeatsBulk(
   venueIds: string[],
   opts: { primaryVenueId?: string; excludeInvitationId?: string; reactivaciones?: string[] } = {},
+  db: Db = prisma,
 ): Promise<void> {
   const ids = [...new Set(venueIds)]
   const reactivadas = [...new Set(opts.reactivaciones ?? [])].filter(id => !ids.includes(id))
@@ -243,7 +247,7 @@ export async function assertCanAddSeatsBulk(
   // 1. Exempt (grandfathered by their own flag OR their org's) → unlimited (cap null).
   //    Unknown venues → fail open (no cap),
   //    same as getVenueSeatCap. Candidates that could still be capped: known AND not exempt.
-  const venues = await prisma.venue.findMany({
+  const venues = await db.venue.findMany({
     where: { id: { in: [...ids, ...reactivadas] } },
     select: { id: true, ...GRANDFATHER_SELECT },
   })
@@ -256,13 +260,13 @@ export async function assertCanAddSeatsBulk(
   // 1b. Planes libres (B4): donde manda un contrato nuevo, su tope (null = sin límite) y nada clásico. Sin contratos nuevos, UNA
   //     consulta y el mapa vacío. Una reactivación sólo cuenta aquí.
   const conTope = new Map<string, { cap: number; plan?: string }>()
-  const nuevos = await contratosNuevosQueMandan([...capped, ...reactivables], now)
+  const nuevos = await contratosNuevosQueMandan([...capped, ...reactivables], now, db)
   for (const [id, p] of nuevos) if (p.seatCap !== null) conTope.set(id, { cap: p.seatCap, plan: p.planName })
   capped = capped.filter(id => !nuevos.has(id))
 
   if (capped.length > 0) {
     // 2. Paid base plan (PLAN_PRO / PLAN_PREMIUM in the active window) → unlimited. Drop from candidates.
-    const paidRows = await prisma.venueFeature.findMany({
+    const paidRows = await db.venueFeature.findMany({
       where: { venueId: { in: capped }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } }, ...activeWindow },
       select: { venueId: true },
     })
@@ -271,7 +275,7 @@ export async function assertCanAddSeatsBulk(
   }
   if (capped.length > 0) {
     // 3. Plan Básico vigente → its own cap (null = unlimited, dropped here). Same precedence as getVenueSeatCap.
-    const basicCaps = await activeBasicSeatCaps(capped, now)
+    const basicCaps = await activeBasicSeatCaps(capped, now, db)
     for (const id of capped) {
       const basic = basicCaps.get(id)
       if (basic !== null) conTope.set(id, { cap: basic ?? FREE_TIER_SEAT_CAP })
@@ -284,12 +288,12 @@ export async function assertCanAddSeatsBulk(
   //    getPendingInvitationCount), then enforce.
   const contar = [...ids, ...reactivables].filter(id => conTope.has(id))
   const [activeRows, pendingRows] = await Promise.all([
-    prisma.staffVenue.groupBy({
+    db.staffVenue.groupBy({
       by: ['venueId'],
       where: { venueId: { in: contar }, active: true, role: { not: StaffRole.SUPERADMIN } },
       _count: { _all: true },
     }),
-    prisma.invitation.groupBy({
+    db.invitation.groupBy({
       by: ['venueId'],
       where: { venueId: { in: contar }, status: InvitationStatus.PENDING, expiresAt: { gt: now }, role: { not: StaffRole.SUPERADMIN } },
       _count: { _all: true },
@@ -304,7 +308,7 @@ export async function assertCanAddSeatsBulk(
   if (opts.primaryVenueId && opts.excludeInvitationId && conTope.has(opts.primaryVenueId)) {
     pendingByVenue.set(
       opts.primaryVenueId,
-      await prisma.invitation.count({
+      await db.invitation.count({
         where: {
           venueId: opts.primaryVenueId,
           status: InvitationStatus.PENDING,

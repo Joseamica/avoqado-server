@@ -53,7 +53,6 @@ const ids = {
   staff: [] as string[],
   oferta: '',
   features: [] as string[],
-  versiones: [] as string[],
 }
 
 beforeAll(async () => {
@@ -77,7 +76,7 @@ afterAll(async () => {
   await prisma.venue.deleteMany({ where: { id: { in: ids.venues } } })
   await prisma.organization.deleteMany({ where: { id: { in: ids.orgs } } })
   await prisma.staff.deleteMany({ where: { id: { in: staff } } })
-  await prisma.planOfferVersion.deleteMany({ where: { id: { in: [ids.oferta, ...ids.versiones] } } })
+  await prisma.planOfferVersion.deleteMany({ where: { id: ids.oferta } })
   await prisma.feature.deleteMany({ where: { id: { in: ids.features } } })
   await prisma.$disconnect()
 })
@@ -215,26 +214,13 @@ describe('igual que antes: una fila clásica PLAN_PRO gana a una cortesía nueva
     await prisma.venueFeature.create({
       data: { venueId, featureId: pro.id, active: true, monthlyPrice: 0, startDate: new Date(Date.now() - DIA) },
     })
-    // El rango del Pro clásico sale de la oferta vigente de esta base (con la v1, 1; con una v2, el suyo): la cortesía nombra un
-    // plan de ESE mismo rango en su propia versión, para probar el empate (a igual rango gana lo clásico, que no termina).
-    const clasico = await planQueManda(venueId, new Date())
-    expect(clasico).toMatchObject({ fuente: 'CLASICO', planId: 'PRO' })
-    const def = definicionV2DePrueba()
-    const mismoRango = {
-      ...def,
-      planes: def.planes
-        .filter(p => p.id === 'FREE' || p.id === 'PRO' || p.id === 'PREMIUM')
-        .map(p => (p.id === 'PRO' ? { ...p, rango: clasico.rango } : p.id === 'PREMIUM' ? { ...p, rango: clasico.rango + 1 } : p)),
-    }
-    const numero = OFERTA + 1
-    const version = await prisma.planOfferVersion.create({
-      data: { status: 'SUPERSEDED', number: numero, definition: mismoRango as object, createdById: 'b4-test' },
-    })
-    ids.versiones.push(version.id)
+    // Una sola escala (I-1): la cortesía PRO de su versión se mide en la vigente de esta base (v1 o v2) por su planId, igual que
+    // la fila clásica: empatan, y a igual rango gana lo clásico, que no termina. Sin forzar rangos a mano.
+    expect(await planQueManda(venueId, new Date())).toMatchObject({ fuente: 'CLASICO', planId: 'PRO' })
     await crear(
       contrato(venueId, {
         tipo: 'CORTESIA',
-        ofertaNumero: numero,
+        ofertaNumero: OFERTA,
         planId: 'PRO',
         featureCodes: REPARTO_V1.PRO.slice(1),
         seatCap: 3,
