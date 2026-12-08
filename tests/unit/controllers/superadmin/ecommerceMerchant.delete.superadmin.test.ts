@@ -71,8 +71,8 @@ it('G1: cuenta las reservaciones del canal con la misma función que el panel �
       OR: [
         { depositStatus: { in: ['PAID', 'REFUNDED', 'FORFEITED', 'DISPUTED'] } },
         { refundStatus: { in: ['PENDING', 'FAILED'] } },
-        // I1: anticipo pendiente con su liga instalada: todavía se puede pagar (y luego devolver) con este canal.
-        { depositStatus: 'PENDING', checkoutSessionId: { not: null } },
+        // J1: toda reserva a la que se le emitió liga, en cualquier estado (un vencimiento local no le pregunta a Stripe).
+        { checkoutSessionId: { not: null } },
       ],
     },
   })

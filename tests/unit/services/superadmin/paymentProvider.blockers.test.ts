@@ -40,8 +40,8 @@ it('G4: el canal con citas por pagar esperando su pago no se ofrece como «se pu
   ])
 })
 
-// H2: la misma regla que el borrado del canal: sólo las reservas con dinero lo atan.
-it('H2: cuenta sólo las reservas con dinero del canal (no un anticipo vencido sin pago)', async () => {
+// H2/J1: la misma regla que el borrado del canal: sólo lo atan las reservas con dinero o a las que se les emitió liga.
+it('H2/J1: cuenta sólo las reservas que atan el canal (con dinero o con liga emitida)', async () => {
   prismaMock.reservationCheckout.groupBy.mockResolvedValue([])
   prismaMock.reservation.groupBy.mockResolvedValue([{ ecommerceMerchantId: 'c2', _count: { _all: 1 } }] as any)
 
@@ -54,8 +54,8 @@ it('H2: cuenta sólo las reservas con dinero del canal (no un anticipo vencido s
       OR: [
         { depositStatus: { in: ['PAID', 'REFUNDED', 'FORFEITED', 'DISPUTED'] } },
         { refundStatus: { in: ['PENDING', 'FAILED'] } },
-        // I1: anticipo pendiente con su liga instalada: todavía se puede pagar (y luego devolver) con este canal.
-        { depositStatus: 'PENDING', checkoutSessionId: { not: null } },
+        // J1: toda reserva a la que se le emitió liga, en cualquier estado (un vencimiento local no le pregunta a Stripe).
+        { checkoutSessionId: { not: null } },
       ],
     },
     _count: { _all: true },

@@ -520,43 +520,53 @@ describe('D7 · F1: el pago de una cita por pagar nunca queda sin salida', () =>
     expect(await prisma.ecommerceMerchant.findUnique({ where: { id: comercioId } })).not.toBeNull()
   })
 
-  it('H2: un canal cuya única reserva es una clase con anticipo vencido sin pago → el panel sí lo puede borrar', async () => {
+  it('J1: anticipo EXPIRED que tuvo liga → el panel NO borra el canal (pudo cobrarse); uno vencido que nunca tuvo liga → sí', async () => {
     const proveedor = await prisma.paymentProvider.findUniqueOrThrow({ where: { code: 'STRIPE_CONNECT' } })
-    const otroCanal = await prisma.ecommerceMerchant.create({
-      data: {
-        venueId,
-        channelName: `${clave}-otro-canal`,
-        businessName: 'Otro canal de prueba',
-        contactEmail: `${clave}-otro@example.test`,
-        publicKey: `pk_test_${clave}_otro`,
-        secretKeyHash: `hash-${clave}-otro`,
-        providerId: proveedor.id,
-        providerCredentials: {},
-      },
-    })
-    const vencida = await prisma.reservation.create({
-      data: {
-        venueId,
-        confirmationCode: `RES-H2${process.pid % 10000}`,
-        status: 'CANCELLED',
-        channel: 'WEB',
-        startsAt: a(9, 15),
-        endsAt: a(9, 16),
-        blockedEndsAt: a(9, 16),
-        duration: 60,
-        partySize: 1,
-        depositAmount: new Prisma.Decimal('250.00'),
-        depositStatus: 'EXPIRED',
-        // Vencido aunque tuvo liga: ya no se puede pagar.
-        checkoutSessionId: `cs_${clave}_vencida`,
-        ecommerceMerchantId: otroCanal.id,
-      },
-    })
+    const canalYReserva = async (sufijo: string, checkoutSessionId: string | null) => {
+      const canal = await prisma.ecommerceMerchant.create({
+        data: {
+          venueId,
+          channelName: `${clave}-canal-${sufijo}`,
+          businessName: `Canal ${sufijo} de prueba`,
+          contactEmail: `${clave}-${sufijo}@example.test`,
+          publicKey: `pk_test_${clave}_${sufijo}`,
+          secretKeyHash: `hash-${clave}-${sufijo}`,
+          providerId: proveedor.id,
+          providerCredentials: {},
+        },
+      })
+      const reserva = await prisma.reservation.create({
+        data: {
+          venueId,
+          confirmationCode: `RES-${sufijo.toUpperCase()}${process.pid % 10000}`,
+          status: 'CANCELLED',
+          channel: 'WEB',
+          startsAt: a(9, 15),
+          endsAt: a(9, 16),
+          blockedEndsAt: a(9, 16),
+          duration: 60,
+          partySize: 1,
+          depositAmount: new Prisma.Decimal('250.00'),
+          depositStatus: 'EXPIRED',
+          checkoutSessionId,
+          ecommerceMerchantId: canal.id,
+        },
+      })
+      return { canal, reserva }
+    }
 
-    await expect(deleteEcommerceMerchant(otroCanal.id, venueId)).resolves.toEqual({ success: true, merchantId: otroCanal.id })
-    expect(await prisma.ecommerceMerchant.findUnique({ where: { id: otroCanal.id } })).toBeNull()
-    // La reserva sin dinero se queda, sin canal.
-    expect(await prisma.reservation.findUniqueOrThrow({ where: { id: vencida.id } })).toMatchObject({ ecommerceMerchantId: null })
+    // Vencida por el barrido local, sin preguntarle a Stripe: su liga pudo cobrarse y ese cobro se devuelve con este canal.
+    const conLiga = await canalYReserva('j1a', `cs_${clave}_vencida`)
+    await expect(deleteEcommerceMerchant(conLiga.canal.id, venueId)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'ECOMMERCE_MERCHANT_HAS_RESERVATIONS',
+    })
+    expect(await prisma.ecommerceMerchant.findUnique({ where: { id: conLiga.canal.id } })).not.toBeNull()
+
+    // Nunca tuvo liga ni dinero: no ata el canal; la reserva sólo se queda sin canal.
+    const sinLiga = await canalYReserva('j1b', null)
+    await expect(deleteEcommerceMerchant(sinLiga.canal.id, venueId)).resolves.toEqual({ success: true, merchantId: sinLiga.canal.id })
+    expect(await prisma.reservation.findUniqueOrThrow({ where: { id: sinLiga.reserva.id } })).toMatchObject({ ecommerceMerchantId: null })
   })
 
   it('I1: una reserva cancelada (como una clase del flujo viejo) con anticipo PENDING y su liga abierta → ni el panel ni el SUPERADMIN borran el canal', async () => {
