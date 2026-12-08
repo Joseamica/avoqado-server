@@ -704,6 +704,11 @@ prismaMock.capabilityGrant.findFirst.mockResolvedValue(null)
 // Tope de usuarios (Task 3 del Plan Básico): getVenueSeatCap / assertCanAddSeatsBulk preguntan por un Básico vigente con
 // hybridContract.findMany. Por default ninguno (= tope de Gratis), igual que venueFeature.findMany arriba.
 prismaMock.hybridContract.findMany.mockResolvedValue([])
+// Planes libres (B4): el tope, `/plan-tier`, «Tu plan» y la regla común preguntan si manda un contrato nuevo
+// (`contratosNuevosQueMandan` → venue.findMany) o si hay una obligación local (`hayObligacionLocal` → contratoLocal.findMany).
+// Por default ninguno: un negocio de hoy, que contesta igual que antes.
+prismaMock.venue.findMany.mockResolvedValue([])
+prismaMock.contratoLocal.findMany.mockResolvedValue([])
 // Planes editables F2 (Task 10): `planDelNegocio` lee en cada portón los contratos de plan con concesión vigente
 // (`hybridContract.groupBy`). Por default ninguno, igual que venueFeature.findMany arriba.
 prismaMock.hybridContract.groupBy.mockResolvedValue([])

@@ -8,6 +8,11 @@
  *   - basePlan.service is mocked so we can drive the venue's tier per test without
  *     wiring up venueFeature rows.
  */
+// Planes libres (B4): sin contratos nuevos, el lector de hoy (el mock de prisma de este archivo no trae sus tablas).
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  contratosNuevosQueMandan: jest.fn(async () => new Map()),
+}))
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {

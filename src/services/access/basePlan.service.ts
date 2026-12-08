@@ -8,7 +8,8 @@ import { esperarTodas } from '@/services/customer-display/pollWork' // PURO y si
 import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from './ventanaDeAcceso'
 import { repartosPublicados } from './repartosDeLaOferta'
 import { nombresYVigenteV2 } from '@/services/billing/nombresDeLosPlanes'
-import { vistaDelPlanV2 } from '@/services/billing/planOfferV2'
+import { tierParaAppsViejas, vistaDelPlanV2 } from '@/services/billing/planOfferV2'
+import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
 import {
   PAID_PLAN_TIER_CODES,
   FREE_TIER_CODES,
@@ -409,7 +410,11 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
       ...[...LEGACY_PLAN_CODES, ...CODIGOS_EDITABLES, ...FREE_TIER_CODES].filter(code => elPlanIncluye(plan, code, repartos)),
     ]),
   ].sort()
-  const tier = legacyTier === 'PREMIUM' || commercialTier === 'PREMIUM' ? 'PREMIUM' : (legacyTier ?? commercialTier ?? 'FREE')
+  // Planes libres (B4): fuera de las exenciones de hoy, si manda un contrato nuevo (local o híbrido v2), el `tier` de las apps viejas
+  // sale de SUS funciones (r4 #1: nunca el máximo con el de hoy) y el plan es el suyo. Con lo clásico o nada, igual que hoy.
+  const nuevo = exempt ? undefined : (await contratosNuevosQueMandan([venueId], new Date())).get(venueId)
+  const tierDeHoy = legacyTier === 'PREMIUM' || commercialTier === 'PREMIUM' ? 'PREMIUM' : (legacyTier ?? commercialTier ?? 'FREE')
+  const tier = nuevo?.featureCodes ? tierParaAppsViejas(nuevo.featureCodes) : tierDeHoy
   const commercialPlanTier = billingPlan?.planTier === 'PRO' || billingPlan?.planTier === 'PREMIUM' ? billingPlan.planTier : null
   const vigente = repartoVigente(repartos)
   const planFeatureTiers = planMinimoDeCadaEditable(vigente)
@@ -423,8 +428,9 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
     commercialPlanTier,
     planFeatureTiers,
     planNames,
-    // A7: sólo con una v2 vigente. Hasta el bloque B el plan del negocio es su tier clásico.
-    ...(v2 ? vistaDelPlanV2(v2.definition, tier, CODIGOS_EDITABLES) : {}),
+    // A7: sólo con una v2 vigente; el plan del negocio es su tier clásico. B4: con un contrato nuevo, su plan y el nombre de SU versión.
+    ...(v2 ? vistaDelPlanV2(v2.definition, nuevo ? nuevo.planId : tier, CODIGOS_EDITABLES) : {}),
+    ...(nuevo ? { planId: nuevo.planId, planName: nuevo.planName } : {}),
   }
 }
 

@@ -6,6 +6,11 @@
  * stays O(1) round-trips (prod P2028, 2026-06-30). We assert: exempt/paid short-circuits, the
  * Free-tier cap math (active + pending), and the primary-venue off-by-one exclusion.
  */
+// Planes libres (B4): sin contratos nuevos, el lector de hoy (el mock de prisma de este archivo no trae sus tablas).
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  contratosNuevosQueMandan: jest.fn(async () => new Map()),
+}))
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {

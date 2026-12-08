@@ -1,0 +1,186 @@
+/**
+ * Planes libres B4: el tope de usuarios, `/plan-tier` (`getVenuePlanInfo`) y «Tu plan» (`getPlanState`) leen el contrato que
+ * manda. Aquí `contratosNuevosQueMandan` se simula (su decisión se prueba en planQueManda.test.ts y en la integración): sólo
+ * importa qué hace cada lector con un ganador LOCAL o HIBRIDO, y que sin ganador contesta exactamente igual que antes.
+ */
+import { prismaMock } from '@tests/__helpers__/setup'
+
+const mockNuevos = jest.fn()
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  contratosNuevosQueMandan: (...a: unknown[]) => mockNuevos(...a),
+}))
+jest.mock('@/services/stripe.service')
+
+import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
+import {
+  assertCanAddSeatsBulk,
+  FREE_TIER_SEAT_CAP,
+  getVenueSeatCap,
+  SEAT_CAP_REACHED_CODE,
+  topeDeUsuarios,
+} from '@/services/access/seatCap.service'
+import { getVenuePlanInfo } from '@/services/access/basePlan.service'
+import { getPlanState } from '@/services/dashboard/planState.service'
+import { conElPlanDeLaV2 } from '@/services/billing/planOfferV2'
+import { definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
+import type { PlanQueManda } from '@/services/planesLibres/planQueManda'
+
+const V = 'cvenue000000000000000000a'
+const DIC_31 = new Date('2026-12-31T06:00:00.000Z')
+const ENE_3 = new Date('2027-01-03T06:00:00.000Z')
+
+const ganador = (o: Partial<PlanQueManda> = {}): PlanQueManda =>
+  ({
+    fuente: 'LOCAL',
+    tipo: 'PRUEBA',
+    contratoId: 'clocal00000000000000prueba',
+    planId: 'BASICO_2',
+    planName: 'Básico',
+    rango: 1,
+    baseTier: null,
+    featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'],
+    seatCap: 3,
+    finDeCobertura: DIC_31,
+    finDeGracia: ENE_3,
+    ...o,
+  }) as PlanQueManda
+const conGanador = (p: PlanQueManda | null) =>
+  mockNuevos.mockImplementation(async (ids: string[]) => new Map(p ? ids.filter(id => id === V).map(id => [id, p]) : []))
+
+const noExento = { id: V, seatCapExempt: false, organization: { seatCapExempt: false }, status: 'ACTIVE' }
+
+beforeEach(() => {
+  mockNuevos.mockReset()
+  conGanador(null)
+  prismaMock.venue.findUnique.mockResolvedValue(noExento as never)
+  prismaMock.venue.findMany.mockResolvedValue([noExento] as never)
+  prismaMock.venueFeature.findMany.mockResolvedValue([])
+  prismaMock.hybridContract.findMany.mockResolvedValue([])
+  prismaMock.staffVenue.groupBy.mockResolvedValue([] as never)
+  prismaMock.invitation.groupBy.mockResolvedValue([] as never)
+})
+
+describe('tope de usuarios', () => {
+  it('PRUEBA del Básico (3 usuarios) → 3; topeDeUsuarios es el mismo lector', async () => {
+    conGanador(ganador())
+    expect(await getVenueSeatCap(V)).toBe(3)
+    expect(await topeDeUsuarios(V, new Date())).toBe(3)
+  })
+
+  it('un contrato nuevo sin límite (seatCap null) → sin límite, sin leer lo clásico', async () => {
+    conGanador(ganador({ seatCap: null, planId: 'PRO', planName: 'Pro' }))
+    expect(await getVenueSeatCap(V)).toBeNull()
+    expect(prismaMock.venueFeature.findMany).not.toHaveBeenCalled()
+  })
+
+  it('negocio exento con una prueba local: sigue sin límite y no pregunta por contratos nuevos', async () => {
+    conGanador(ganador())
+    prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, seatCapExempt: true } as never)
+    expect(await getVenueSeatCap(V)).toBeNull()
+    expect(mockNuevos).not.toHaveBeenCalled()
+  })
+
+  it('igual que antes: sin contrato nuevo, Gratis', async () => {
+    expect(await getVenueSeatCap(V)).toBe(FREE_TIER_SEAT_CAP)
+  })
+
+  it('en lote: con 2 activos + 1 invitación pendiente el 4º no entra, y el aviso nombra el plan', async () => {
+    conGanador(ganador())
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 2 } }] as never)
+    prismaMock.invitation.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 1 } }] as never)
+    await expect(assertCanAddSeatsBulk([V])).rejects.toMatchObject({
+      code: SEAT_CAP_REACHED_CODE,
+      message: expect.stringContaining('3 usuarios de tu plan Básico'),
+    })
+  })
+
+  it('en lote: con 2 activos el 3º entra', async () => {
+    conGanador(ganador())
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 2 } }] as never)
+    await expect(assertCanAddSeatsBulk([V])).resolves.toBeUndefined()
+  })
+
+  it('reactivar una asignación inactiva en un negocio lleno con tope de contrato nuevo → SEAT_CAP_REACHED', async () => {
+    conGanador(ganador())
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 3 } }] as never)
+    await expect(assertCanAddSeatsBulk([], { reactivaciones: [V] })).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
+  })
+
+  it('igual que antes: reactivar en un negocio clásico (Gratis) lleno no se cuenta', async () => {
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 5 } }] as never)
+    await expect(assertCanAddSeatsBulk([], { reactivaciones: [V] })).resolves.toBeUndefined()
+    expect(prismaMock.staffVenue.groupBy).not.toHaveBeenCalled()
+  })
+})
+
+describe('/plan-tier (getVenuePlanInfo): el tier de las apps viejas sale del contrato que manda', () => {
+  it('PRUEBA del Básico (funciones de Gratis) → FREE, con su plan', async () => {
+    conGanador(ganador())
+    const info = await getVenuePlanInfo(V)
+    expect(info.tier).toBe('FREE')
+    expect(info).toMatchObject({ planId: 'BASICO_2', planName: 'Básico' })
+  })
+
+  it('PREPAGO con todas las funciones de Pro → PRO', async () => {
+    conGanador(ganador({ tipo: 'PREPAGO', planId: 'PRO', planName: 'Pro', featureCodes: [...REPARTO_V1.PRO], seatCap: null }))
+    expect((await getVenuePlanInfo(V)).tier).toBe('PRO')
+  })
+
+  it('CORTESIA del Pro a la que le falta una función de Pro → FREE (nunca el máximo con la fila de hoy)', async () => {
+    conGanador(ganador({ tipo: 'CORTESIA', planId: 'PRO', planName: 'Pro', featureCodes: REPARTO_V1.PRO.slice(1) }))
+    expect((await getVenuePlanInfo(V)).tier).toBe('FREE')
+  })
+
+  it('exento (demo) con una prueba local: el de hoy, sin leer contratos nuevos ni planId', async () => {
+    conGanador(ganador())
+    prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, status: 'LIVE_DEMO' } as never)
+    const info = await getVenuePlanInfo(V)
+    expect(mockNuevos).not.toHaveBeenCalled()
+    expect(info.tier).toBe('FREE')
+    expect(info).not.toHaveProperty('planId')
+  })
+
+  it('igual que antes: sin contrato nuevo, FREE y sin planId (oferta v1)', async () => {
+    const info = await getVenuePlanInfo(V)
+    expect(info.tier).toBe('FREE')
+    expect(info).not.toHaveProperty('planId')
+  })
+})
+
+describe('«Tu plan» (getPlanState + conElPlanDeLaV2)', () => {
+  it('PRUEBA local del Básico → planId BASICO_2, su nombre, pagado hasta, gracia y planLocal', async () => {
+    conGanador(ganador())
+    prismaMock.contratoLocal.findUnique.mockResolvedValue({ endsAt: DIC_31 } as never)
+    const estado = await getPlanState(V, { skipPauseOffer: true })
+    expect(estado).toMatchObject({
+      planId: 'BASICO_2',
+      planName: 'Básico',
+      pagadoHasta: DIC_31.toISOString(),
+      finDeGracia: ENE_3.toISOString(),
+      planLocal: { tipo: 'PRUEBA', planId: 'BASICO_2', planName: 'Básico', hasta: DIC_31.toISOString() },
+    })
+    // El controlador y el MCP pasan por conElPlanDeLaV2 con la v2 vigente: respeta el plan del contrato.
+    expect(conElPlanDeLaV2(estado, { definition: definicionV2DePrueba() })).toMatchObject({ planId: 'BASICO_2', planName: 'Básico' })
+  })
+
+  it('un contrato HÍBRIDO que manda → su plan, planLocal null', async () => {
+    conGanador(ganador({ fuente: 'HIBRIDO', tipo: null, contratoId: 'chybrid0000000000000000001' }))
+    const estado = await getPlanState(V, { skipPauseOffer: true })
+    expect(estado).toMatchObject({ planId: 'BASICO_2', planLocal: null })
+    expect(prismaMock.contratoLocal.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('igual que antes: sin contrato nuevo el estado no trae la llave planId', async () => {
+    const estado = await getPlanState(V, { skipPauseOffer: true })
+    for (const k of ['planId', 'pagadoHasta', 'finDeGracia', 'planLocal']) expect(estado).not.toHaveProperty(k)
+  })
+
+  it('grandfathered: el de hoy, sin leer contratos nuevos', async () => {
+    conGanador(ganador())
+    prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, seatCapExempt: true } as never)
+    const estado = await getPlanState(V, { skipPauseOffer: true })
+    expect(mockNuevos).not.toHaveBeenCalled()
+    expect(estado).not.toHaveProperty('planId')
+  })
+})

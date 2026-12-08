@@ -38,6 +38,7 @@ import { activeGrantWhere } from '@/services/access/capabilityGrants.service'
 import { numeroDeLaVigente } from '../billing/planOffer'
 import { nombresDeLosPlanes, type NombresDeLosPlanes } from '../billing/nombresDeLosPlanes'
 import { exigirCompraNuevaPermitida } from '../billing/cotizacionDeLaOferta'
+import { contratosNuevosQueMandan, type PlanQueManda } from '@/services/planesLibres/planQueManda'
 
 /** Win-back coupon offered in the cancellation confirmation email (see scripts/seed-retention-coupon.ts). */
 const CANCELLATION_WINBACK_COUPON = 'WINBACK_30_1M'
@@ -161,8 +162,16 @@ export interface PlanState {
    * `origin.kind: 'NONE'`, Codex código r3 #3). Con una v2,
    * `planName` es además el nombre de ese plan en la vigente. Con la v1 el campo no existe y `planName` es el de hoy. Lo pone quien
    * ya leyó la oferta (`conElPlanDeLaV2`: «Tu plan» y el MCP), nunca `getPlanState`.
+   * B4: con un contrato nuevo que manda (local o híbrido v2), lo pone `getPlanState` (el plan del contrato) y `conElPlanDeLaV2` lo
+   * respeta. Sin contrato nuevo la llave sigue AUSENTE.
    */
   planId?: string | null
+  /** B4, sólo con un contrato nuevo que manda: «pagado hasta» (fin de la cobertura continua, sin la gracia), ISO. */
+  pagadoHasta?: string | null
+  /** B4, sólo con un contrato nuevo que manda: `pagadoHasta` + 3 días de gracia, ISO. */
+  finDeGracia?: string | null
+  /** B4, sólo con un contrato nuevo que manda: el contrato LOCAL que gana (prueba, prepago, cortesía o prórroga); `null` con uno híbrido. */
+  planLocal?: { tipo: string; planId: string; planName: string; hasta: string } | null
 }
 
 /** Where "Tu plan" comes from: ONE obligation, with its own tier, price and dates (spec §4.2). */
@@ -474,6 +483,36 @@ export async function getPlanState(
  * `planState` es exactamente el de `getPlanState`.
  */
 export async function getPlanStateYSuscripcion(
+  venueId: string,
+  options: { skipPauseOffer?: boolean; stripeTimeoutMs?: number; conTarjeta?: boolean; conVersionDelEditor?: boolean } = {},
+): Promise<{ planState: PlanState; suscripcion: ResumenDeLaSuscripcionDelPlan | null }> {
+  const deHoy = await estadoClasico(venueId, options)
+  // B4: un negocio grandfathered se queda como hoy (la exención va antes de leer contratos nuevos). Sin contrato nuevo, UNA consulta.
+  if (deHoy.planState.grandfathered) return deHoy
+  const nuevo = (await contratosNuevosQueMandan([venueId], new Date())).get(venueId)
+  if (!nuevo) return deHoy
+  return { ...deHoy, planState: { ...deHoy.planState, ...(await delContratoNuevo(nuevo)) } }
+}
+
+/** B4: lo que «Tu plan» dice de un contrato nuevo que manda: su plan (el nombre de SU versión si se retiró) y hasta cuándo. */
+async function delContratoNuevo(
+  p: PlanQueManda,
+): Promise<Pick<PlanState, 'planId' | 'planName' | 'pagadoHasta' | 'finDeGracia' | 'planLocal'>> {
+  const local =
+    p.fuente === 'LOCAL' && p.contratoId
+      ? await prisma.contratoLocal.findUnique({ where: { id: p.contratoId }, select: { endsAt: true } })
+      : null
+  return {
+    planId: p.planId,
+    planName: p.planName,
+    pagadoHasta: p.finDeCobertura?.toISOString() ?? null,
+    finDeGracia: p.finDeGracia?.toISOString() ?? null,
+    planLocal: local && p.tipo ? { tipo: p.tipo, planId: p.planId, planName: p.planName, hasta: local.endsAt.toISOString() } : null,
+  }
+}
+
+/** El estado de hoy (sin contratos nuevos): lo que `getPlanStateYSuscripcion` devolvía antes de B4. */
+async function estadoClasico(
   venueId: string,
   /**
    * `conTarjeta` (fix round 1): con una prueba SIN tarjeta, leer también qué tarjeta cobraría Stripe (`origin.faltaTarjeta`). Sólo

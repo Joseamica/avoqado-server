@@ -51,35 +51,41 @@ export const SEAT_CAP_REACHED_CODE = 'SEAT_CAP_REACHED'
  * block on a missing/ambiguous venue; the upstream flow will surface its own not-found.
  */
 export async function getVenueSeatCap(venueId: string, db: Db = prisma, ahora: Date = new Date()): Promise<number | null> {
+  return (await leerTope(venueId, db, ahora)).cap
+}
+
+/** {@link getVenueSeatCap} y, si el tope sale de un contrato nuevo, el nombre de su plan (para el mensaje de «llegaste al límite»). */
+async function leerTope(venueId: string, db: Db, ahora: Date): Promise<{ cap: number | null; plan?: string }> {
   const venue = await db.venue.findUnique({
     where: { id: venueId },
     select: { ...GRANDFATHER_SELECT },
   })
 
   // Unknown venue: don't manufacture a cap. Fail open.
-  if (!venue) return null
+  if (!venue) return { cap: null }
 
   // Grandfathered — by the venue's own flag OR its organization's: exempt forever.
-  if (resolveGrandfathered(venue)) return null
+  if (resolveGrandfathered(venue)) return { cap: null }
+
+  // Planes libres (B4): si manda un contrato nuevo (local o híbrido v2), SU tope (null = sin límite) y lo clásico no se consulta.
+  // Sin contratos nuevos, una consulta y la regla de hoy.
+  const nuevo = (await contratosNuevosQueMandan([venueId], ahora, db)).get(venueId)
+  if (nuevo) return { cap: nuevo.seatCap, plan: nuevo.planName }
 
   // Otherwise the entitled base tier decides. A paid tier → unlimited; no paid tier → Free.
   // Every read goes through `db` (planes libres B3, I-2): inside a transaction, no second connection and no stale answer.
   const tier = await getVenueBaseTier(venueId, { db })
-  if (tier === 'PRO' || tier === 'PREMIUM') return null
+  if (tier === 'PRO' || tier === 'PREMIUM') return { cap: null }
   const basic = (await activeBasicSeatCaps([venueId], ahora, db)).get(venueId)
-  return basic === undefined ? FREE_TIER_SEAT_CAP : basic
+  return { cap: basic === undefined ? FREE_TIER_SEAT_CAP : basic }
 }
 
 /**
- * Planes libres (B3; B4 lo reusa en los demás lectores): el tope que leen restaurar, recortar y, después, invitar y aceptar.
- * Exento → null; si manda un contrato nuevo (local o híbrido v2), SU `seatCap` (null = sin límite); si no, la regla de hoy
- * ({@link getVenueSeatCap}). Con el `db` de quien llama: dentro de una transacción ve lo que ella ya escribió.
+ * Planes libres (B3): el tope que leen restaurar, recortar e invitar. Desde B4 es {@link getVenueSeatCap}, que ya lee el contrato
+ * nuevo después de las exenciones: un solo lugar, el paso no se aplica dos veces. Con el `db` de quien llama.
  */
-export async function topeDeUsuarios(venueId: string, ahora: Date, db: Db = prisma): Promise<number | null> {
-  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { ...GRANDFATHER_SELECT } })
-  if (!venue || resolveGrandfathered(venue)) return null
-  const nuevo = (await contratosNuevosQueMandan([venueId], ahora, db)).get(venueId)
-  return nuevo ? nuevo.seatCap : getVenueSeatCap(venueId, db, ahora)
+export function topeDeUsuarios(venueId: string, ahora: Date, db: Db = prisma): Promise<number | null> {
+  return getVenueSeatCap(venueId, db, ahora)
 }
 
 /**
@@ -93,12 +99,16 @@ export async function lockSeatCap(tx: Prisma.TransactionClient, venueIds: string
 }
 
 /**
- * User-facing Spanish message when the cap is reached. A finite cap other than Free's can only come from a Plan Básico.
+ * User-facing Spanish message when the cap is reached. Sin `plan` (lo clásico), a finite cap other than Free's can only come
+ * from a Plan Básico. Con `plan` (B4: el tope de un contrato nuevo), el nombre de ese plan.
  * ponytail: a Básico whose seatCap is exactly 2 reads «plan Gratis»; pass the source if that ever matters.
  */
-function seatCapReachedMessage(cap: number | null): string {
-  const plan = cap === FREE_TIER_SEAT_CAP ? 'del plan Gratis' : 'de tu Plan Básico'
-  return `Llegaste al límite de ${cap} usuarios ${plan} (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.`
+function seatCapReachedMessage(cap: number | null, plan?: string): string {
+  if (plan) {
+    return `Llegaste al límite de ${cap} usuarios de tu plan ${plan} (incluye invitaciones pendientes). Mejora tu plan para agregar más usuarios.`
+  }
+  const deDonde = cap === FREE_TIER_SEAT_CAP ? 'del plan Gratis' : 'de tu Plan Básico'
+  return `Llegaste al límite de ${cap} usuarios ${deDonde} (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.`
 }
 
 /**
@@ -165,8 +175,8 @@ export interface SeatCheckOptions {
 export async function canAddSeat(
   venueId: string,
   opts: SeatCheckOptions = {},
-): Promise<{ allowed: boolean; cap: number | null; current: number; active: number; pending: number }> {
-  const cap = await getVenueSeatCap(venueId)
+): Promise<{ allowed: boolean; cap: number | null; current: number; active: number; pending: number; plan?: string }> {
+  const { cap, plan } = await leerTope(venueId, prisma, new Date())
   const [active, pending] = await Promise.all([
     getActiveSeatCount(venueId),
     getPendingInvitationCount(venueId, { excludeInvitationId: opts.excludeInvitationId }),
@@ -176,7 +186,7 @@ export async function canAddSeat(
     // Unlimited: always allowed (but still report the breakdown for callers that want it).
     return { allowed: true, cap: null, current, active, pending }
   }
-  return { allowed: current < cap, cap, current, active, pending }
+  return { allowed: current < cap, cap, current, active, pending, ...(plan ? { plan } : {}) }
 }
 
 /**
@@ -191,9 +201,9 @@ export async function canAddSeat(
  * The message is user-facing Spanish (it surfaces raw to the dashboard).
  */
 export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions = {}): Promise<void> {
-  const { allowed, cap } = await canAddSeat(venueId, opts)
+  const { allowed, cap, plan } = await canAddSeat(venueId, opts)
   if (allowed) return
-  throw new ForbiddenError(seatCapReachedMessage(cap), SEAT_CAP_REACHED_CODE)
+  throw new ForbiddenError(seatCapReachedMessage(cap, plan), SEAT_CAP_REACHED_CODE)
 }
 
 /**
@@ -214,51 +224,74 @@ export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions =
  * being accepted is still PENDING and reserves a seat ONLY on its own (primary) venue, so for THAT
  * venue its own pending row is excluded from the count (it's about to BECOME the active seat).
  * The other fan-out venues carry no pending row for this invite, so no exclusion applies there.
+ *
+ * Planes libres (B4, r4 #3 y r5 #2): después de las exenciones, el MISMO paso que {@link getVenueSeatCap} y por lote
+ * (`contratosNuevosQueMandan`): si en una sucursal manda un contrato nuevo, cuenta SU tope y la lógica clásica no se consulta.
+ * `reactivaciones`: las sucursales donde aceptar vuelve activa una asignación inactiva; cuentan como un lugar nuevo SÓLO donde el
+ * tope sale de un contrato nuevo. En lo clásico, reactivar sigue sin contarse, como hoy (deuda anotada).
  */
 export async function assertCanAddSeatsBulk(
   venueIds: string[],
-  opts: { primaryVenueId?: string; excludeInvitationId?: string } = {},
+  opts: { primaryVenueId?: string; excludeInvitationId?: string; reactivaciones?: string[] } = {},
 ): Promise<void> {
-  if (venueIds.length === 0) return
   const ids = [...new Set(venueIds)]
+  const reactivadas = [...new Set(opts.reactivaciones ?? [])].filter(id => !ids.includes(id))
+  if (ids.length === 0 && reactivadas.length === 0) return
   const now = new Date()
   const activeWindow = ventanaDeAccesoWhere(now) // la regla única (D4 + D6): la gracia de cobranza cuenta
 
   // 1. Exempt (grandfathered by their own flag OR their org's) → unlimited (cap null).
   //    Unknown venues → fail open (no cap),
   //    same as getVenueSeatCap. Candidates that could still be capped: known AND not exempt.
-  const venues = await prisma.venue.findMany({ where: { id: { in: ids } }, select: { id: true, ...GRANDFATHER_SELECT } })
-  const known = new Map(venues.map(v => [v.id, v]))
-  let capped = ids.filter(id => known.has(id) && !resolveGrandfathered(known.get(id)))
-  if (capped.length === 0) return // all exempt/unknown → nothing to enforce (the PlayTelecom short-circuit)
-
-  // 2. Paid base plan (PLAN_PRO / PLAN_PREMIUM in the active window) → unlimited. Drop from candidates.
-  const paidRows = await prisma.venueFeature.findMany({
-    where: { venueId: { in: capped }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } }, ...activeWindow },
-    select: { venueId: true },
+  const venues = await prisma.venue.findMany({
+    where: { id: { in: [...ids, ...reactivadas] } },
+    select: { id: true, ...GRANDFATHER_SELECT },
   })
-  const paid = new Set(paidRows.map(r => r.venueId))
-  capped = capped.filter(id => !paid.has(id))
-  if (capped.length === 0) return // every remaining candidate has a paid plan → unlimited
+  const known = new Map(venues.map(v => [v.id, v]))
+  const noExentas = (xs: string[]) => xs.filter(id => known.has(id) && !resolveGrandfathered(known.get(id)))
+  let capped = noExentas(ids)
+  const reactivables = noExentas(reactivadas)
+  if (capped.length === 0 && reactivables.length === 0) return // all exempt/unknown → nothing to enforce (the PlayTelecom short-circuit)
 
-  // 3. Plan Básico vigente → its own cap (null = unlimited, dropped here). Same precedence as getVenueSeatCap.
-  const basicCaps = await activeBasicSeatCaps(capped, now)
-  capped = capped.filter(id => basicCaps.get(id) !== null)
-  if (capped.length === 0) return
-  const capOf = (id: string) => basicCaps.get(id) ?? FREE_TIER_SEAT_CAP
+  // 1b. Planes libres (B4): donde manda un contrato nuevo, su tope (null = sin límite) y nada clásico. Sin contratos nuevos, UNA
+  //     consulta y el mapa vacío. Una reactivación sólo cuenta aquí.
+  const conTope = new Map<string, { cap: number; plan?: string }>()
+  const nuevos = await contratosNuevosQueMandan([...capped, ...reactivables], now)
+  for (const [id, p] of nuevos) if (p.seatCap !== null) conTope.set(id, { cap: p.seatCap, plan: p.planName })
+  capped = capped.filter(id => !nuevos.has(id))
 
-  // 4. Remaining candidates have a finite cap (the Básico's, or FREE_TIER_SEAT_CAP). Count active seats + pending
-  //    invites per venue in two grouped queries (same predicates as getActiveSeatCount /
+  if (capped.length > 0) {
+    // 2. Paid base plan (PLAN_PRO / PLAN_PREMIUM in the active window) → unlimited. Drop from candidates.
+    const paidRows = await prisma.venueFeature.findMany({
+      where: { venueId: { in: capped }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } }, ...activeWindow },
+      select: { venueId: true },
+    })
+    const paid = new Set(paidRows.map(r => r.venueId))
+    capped = capped.filter(id => !paid.has(id))
+  }
+  if (capped.length > 0) {
+    // 3. Plan Básico vigente → its own cap (null = unlimited, dropped here). Same precedence as getVenueSeatCap.
+    const basicCaps = await activeBasicSeatCaps(capped, now)
+    for (const id of capped) {
+      const basic = basicCaps.get(id)
+      if (basic !== null) conTope.set(id, { cap: basic ?? FREE_TIER_SEAT_CAP })
+    }
+  }
+  if (conTope.size === 0) return
+
+  // 4. Remaining candidates have a finite cap (a new contract's, the Básico's, or FREE_TIER_SEAT_CAP). Count active seats +
+  //    pending invites per venue in two grouped queries (same predicates as getActiveSeatCount /
   //    getPendingInvitationCount), then enforce.
+  const contar = [...ids, ...reactivables].filter(id => conTope.has(id))
   const [activeRows, pendingRows] = await Promise.all([
     prisma.staffVenue.groupBy({
       by: ['venueId'],
-      where: { venueId: { in: capped }, active: true, role: { not: StaffRole.SUPERADMIN } },
+      where: { venueId: { in: contar }, active: true, role: { not: StaffRole.SUPERADMIN } },
       _count: { _all: true },
     }),
     prisma.invitation.groupBy({
       by: ['venueId'],
-      where: { venueId: { in: capped }, status: InvitationStatus.PENDING, expiresAt: { gt: now }, role: { not: StaffRole.SUPERADMIN } },
+      where: { venueId: { in: contar }, status: InvitationStatus.PENDING, expiresAt: { gt: now }, role: { not: StaffRole.SUPERADMIN } },
       _count: { _all: true },
     }),
   ])
@@ -268,7 +301,7 @@ export async function assertCanAddSeatsBulk(
   // Off-by-one: exclude the invite being accepted from its primary venue's pending count (only
   // that venue carries this invite's pending row). One extra count, ONLY when the primary venue
   // is itself a capped candidate (rare — owner fan-outs are usually paid/exempt orgs).
-  if (opts.primaryVenueId && opts.excludeInvitationId && capped.includes(opts.primaryVenueId)) {
+  if (opts.primaryVenueId && opts.excludeInvitationId && conTope.has(opts.primaryVenueId)) {
     pendingByVenue.set(
       opts.primaryVenueId,
       await prisma.invitation.count({
@@ -283,10 +316,11 @@ export async function assertCanAddSeatsBulk(
     )
   }
 
-  for (const id of capped) {
+  for (const id of contar) {
+    const { cap, plan } = conTope.get(id)!
     const current = (activeByVenue.get(id) ?? 0) + (pendingByVenue.get(id) ?? 0)
-    if (current >= capOf(id)) {
-      throw new ForbiddenError(seatCapReachedMessage(capOf(id)), SEAT_CAP_REACHED_CODE)
+    if (current >= cap) {
+      throw new ForbiddenError(seatCapReachedMessage(cap, plan), SEAT_CAP_REACHED_CODE)
     }
   }
 }

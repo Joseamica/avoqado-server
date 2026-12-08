@@ -438,10 +438,17 @@ export async function acceptInvitation(
         // legitimate accept (off-by-one). For an inviteToAllVenues fan-out only the invitation's
         // own venue carries that pending row, so the exclusion applies there only.
         const newVenueIds = venueIds.filter(id => !existingByVenue.has(id))
-        if (newVenueIds.length > 0) {
+        // Planes libres (B4, r5 #2): volver activa una asignación inactiva también ocupa un lugar donde el tope sale de un contrato
+        // nuevo (`assertCanAddSeatsBulk` sólo la cuenta ahí); en lo clásico sigue sin contarse, como hoy.
+        const reactivaciones = venueIds.filter(id => existingByVenue.get(id)?.active === false)
+        if (newVenueIds.length > 0 || reactivaciones.length > 0) {
           // The seat-cap lock shared with restoring seats and creating invitations (final review #8), before counting.
-          await lockSeatCap(tx, newVenueIds)
-          await assertCanAddSeatsBulk(newVenueIds, { primaryVenueId: invitation.venueId, excludeInvitationId: invitation.id })
+          await lockSeatCap(tx, [...newVenueIds, ...reactivaciones])
+          await assertCanAddSeatsBulk(newVenueIds, {
+            primaryVenueId: invitation.venueId,
+            excludeInvitationId: invitation.id,
+            ...(reactivaciones.length > 0 ? { reactivaciones } : {}),
+          })
         }
 
         // Create / update StaffVenue for each venue (writes only — all reads/cap checks done above).

@@ -6,6 +6,11 @@
  * catálogo comercial, o si `grantedFeatureCodes` empieza a heredarlo por exención, prueba (TRIAL) o demo (LIVE_DEMO): cualquiera
  * de esas puertas prendería el piloto en negocios que Avoqado no eligió (rulings-r5.md, R5-2 y R5-3).
  */
+// Planes libres (B4): sin contratos nuevos, el lector de hoy (el mock de prisma de este archivo no trae sus tablas).
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  contratosNuevosQueMandan: jest.fn(async () => new Map()),
+}))
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
