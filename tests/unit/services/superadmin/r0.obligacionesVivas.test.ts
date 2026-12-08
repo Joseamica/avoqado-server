@@ -12,6 +12,11 @@ import { prismaMock } from '../../../__helpers__/setup'
 
 const mockExigir = jest.fn()
 const mockBorrarCarpeta = jest.fn()
+// Planes libres (B4): sin obligaciones locales (el guardia 409 PLAN_LOCAL_VIGENTE se prueba en planLocalVigente.test.ts).
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  exigirSinObligacionLocal: jest.fn(async () => undefined),
+}))
 jest.mock('@/services/storage.service', () => ({
   ...jest.requireActual('@/services/storage.service'),
   deleteVenueFolder: (...a: unknown[]) => mockBorrarCarpeta(...a),

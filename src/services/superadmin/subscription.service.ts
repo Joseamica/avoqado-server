@@ -11,6 +11,7 @@ import { exigirSinObligacionViva } from '@/services/stripe.service'
 import { PAID_PLAN_TIER_CODES, derivePlanState } from '@/services/access/basePlan.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
+import { exigirSinObligacionLocal } from '@/services/planesLibres/planQueManda'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -231,6 +232,12 @@ async function requirePlanFeatureTx(tx: Prisma.TransactionClient, venueId: strin
 
 type PlanMutationResult = { auditData: Prisma.InputJsonObject }
 
+/**
+ * B4 (E10, r5 #6): las acciones que DAN o ACTIVAN cobertura clásica no pasan encima de una obligación local (409
+ * `PLAN_LOCAL_VIGENTE`). Las que la quitan o la ajustan (desactivar, mover el fin) siguen como hoy.
+ */
+const DAN_COBERTURA = new Set(['SUPERADMIN_PLAN_ACTIVATED', 'SUPERADMIN_PLAN_TRIAL_GRANTED'])
+
 async function runAuditedPlanMutation(
   venueId: string,
   actorId: string,
@@ -243,6 +250,7 @@ async function runAuditedPlanMutation(
     // uno que la entrega acababa de retirar. El CAS no protege una fila AUSENTE.
     await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`}))::text`
+    if (DAN_COBERTURA.has(action)) await exigirSinObligacionLocal(tx, venueId)
     const feature = await requirePlanFeatureTx(tx, venueId)
     const { auditData } = await mutate(tx, feature)
 

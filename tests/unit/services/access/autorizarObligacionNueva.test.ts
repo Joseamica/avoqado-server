@@ -442,3 +442,37 @@ describe('hybrid durable admission alongside legacy checkout', () => {
     })
   })
 })
+
+describe('Planes libres B4 (E10): nada clásico se vende encima de una obligación local', () => {
+  const DIA = 86_400_000
+  const prueba = { tipo: 'PRUEBA', endsAt: new Date(Date.now() + 20 * DIA), endedAt: null }
+  afterEach(() => prismaMock.contratoLocal.findMany.mockReset().mockResolvedValue([] as never))
+
+  it('Checkout clásico de plan con una PRUEBA local → 409 PLAN_LOCAL_VIGENTE, sin tocar Stripe', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
+    await expect(correr()).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_LOCAL_VIGENTE' })
+    expect(mockListSessions).not.toHaveBeenCalled()
+    expect(mockInventario).not.toHaveBeenCalled()
+    expect(crear).not.toHaveBeenCalled()
+  })
+
+  it('PREPAGO local + un cambio de plan clásico (aunque una fila PLAN_PREMIUM gane hoy) → 409; se lee bajo el candado', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([{ ...prueba, tipo: 'PREPAGO' }] as never)
+    await expect(correr({ tipo: 'CAMBIO_DE_PLAN', subscriptionId: 'sub_1', tierDestino: 'PREMIUM' })).rejects.toMatchObject({
+      code: 'PLAN_LOCAL_VIGENTE',
+    })
+    expect(prismaMock.contratoLocal.findMany.mock.invocationCallOrder[0]).toBeGreaterThan(prismaMock.$queryRaw.mock.invocationCallOrder[0])
+    expect(prismaMock.contratoLocal.findMany.mock.calls[0][0]).toMatchObject({ where: { venueId: 'cven1' } })
+  })
+
+  it('una compra HÍBRIDA con una PRUEBA local sí pasa (decide el camino nuevo, no pregunta por contratos locales)', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
+    await expect(correr({ tipo: 'HYBRID', proyecciones: [], reemplaza: [] })).resolves.toBe('https://checkout.stripe.com/c/pay/cs_nueva')
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  })
+
+  it('sin contratos locales, el Checkout clásico crea igual que antes', async () => {
+    await expect(correr()).resolves.toBe('https://checkout.stripe.com/c/pay/cs_nueva')
+    expect(crear).toHaveBeenCalledTimes(1)
+  })
+})

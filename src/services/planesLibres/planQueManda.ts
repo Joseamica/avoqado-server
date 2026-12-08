@@ -12,6 +12,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
+import AppError from '@/errors/AppError'
 import { ofertaDeRespaldo, ofertaPorNumero, ofertaVigente } from '@/services/billing/planOffer'
 import { aV2, baseTierDelPlan, planDe, planDeLaOferta, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
@@ -418,6 +419,19 @@ export async function hayObligacionLocal(venueId: string, ahora: Date, db: Db = 
     take: 1,
   })
   return filas.some(f => !f.endedAt && obligaciones.includes(f.tipo) && ahora < masGracia(f.endsAt))
+}
+
+/** E10 (B4): el código del 409 cuando un camino clásico quiere vender o dar un plan encima de una obligación local. */
+export const PLAN_LOCAL_VIGENTE = 'PLAN_LOCAL_VIGENTE'
+export const MENSAJE_PLAN_LOCAL_EN_EL_SUPERADMIN =
+  'Este negocio tiene un plan nuevo vigente. Termínalo o espera a que venza antes de activar un plan clásico.'
+
+/**
+ * B4 (r4 #6, r5 #6): las acciones del SUPERADMIN que DAN o ACTIVAN cobertura clásica la llaman dentro de SU transacción, con el
+ * candado de obligaciones ya tomado. Por existencia ({@link hayObligacionLocal}), no por quién gana. Las que la quitan no la llaman.
+ */
+export async function exigirSinObligacionLocal(tx: Prisma.TransactionClient, venueId: string, ahora: Date = new Date()): Promise<void> {
+  if (await hayObligacionLocal(venueId, ahora, tx)) throw new AppError(MENSAJE_PLAN_LOCAL_EN_EL_SUPERADMIN, 409, true, PLAN_LOCAL_VIGENTE)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

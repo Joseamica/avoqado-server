@@ -20,6 +20,7 @@ import { ofertaRota } from '@/services/billing/planOffer'
 import { avisarConflictoCreado, registrarConflictoDeObligacion } from './conflictosDeObligacion.service'
 import { inventarioDeObligaciones, type InventarioDeObligaciones } from './inventarioDeObligaciones'
 import { evaluarCompatibilidad, type CodigoDeIncompatibilidad, type Intencion } from './obligacionesDeCobro'
+import { hayObligacionLocal, PLAN_LOCAL_VIGENTE } from '@/services/planesLibres/planQueManda'
 
 const STRIPE = STRIPE_DENTRO_DEL_CANDADO
 
@@ -117,6 +118,18 @@ export async function autorizarObligacionNueva<T>(
         await tx.$queryRaw`
           SELECT o.id FROM "Organization" o JOIN "Venue" v ON v."organizationId" = o.id
           WHERE v.id = ${venueId} AND o."onboardingCompletedAt" IS NULL FOR UPDATE OF o`
+      // Planes libres (B4, E10 · r4 #6): un Checkout o un cambio clásico no vende encima de una obligación local (prueba, prepago o
+      // cortesía, vigente o futura), aunque una fila clásica de mayor rango gane hoy. La compra híbrida sí pasa: decide el camino nuevo.
+      else if (await hayObligacionLocal(venueId, new Date(), tx))
+        return {
+          rechazo: new AppError(
+            'Este negocio ya tiene un plan vigente. Para cambiarlo, espera a que termine o escríbenos.',
+            409,
+            true,
+            PLAN_LOCAL_VIGENTE,
+          ),
+          auditar: [],
+        }
 
       const pendingHybrid = await tx.hybridPurchase.findFirst({
         where: { venueId, status: { notIn: ['QUOTED', 'COMPLETED', 'EXPIRED', 'CANCELLED'] } },

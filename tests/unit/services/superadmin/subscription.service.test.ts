@@ -13,6 +13,11 @@ import {
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 
 // Stripe is mocked module-wide; resolve subs/prices deterministically.
+// Planes libres (B4): sin obligaciones locales (el guardia 409 PLAN_LOCAL_VIGENTE se prueba en planLocalVigente.test.ts).
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  exigirSinObligacionLocal: jest.fn(async () => undefined),
+}))
 jest.mock('stripe')
 
 describe('monthlyMrrFromPrice', () => {
