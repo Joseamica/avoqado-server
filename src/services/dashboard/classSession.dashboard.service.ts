@@ -595,6 +595,15 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
       include: SESSION_INCLUDE,
     })
 
+    // D11 (Codex r4): las reservas de una clase copian su hora al nacer. Si la clase se mueve, se mueven con ella; si no, la liga
+    // («Cambiar horario» y su plazo), los recordatorios y el barrido de faltas usarían la hora vieja.
+    if (updated.startsAt.getTime() !== session.startsAt.getTime() || updated.endsAt.getTime() !== session.endsAt.getTime()) {
+      await tx.reservation.updateMany({
+        where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] } },
+        data: { startsAt: updated.startsAt, endsAt: updated.endsAt, blockedEndsAt: updated.endsAt },
+      })
+    }
+
     await writeLegacyActivityAuditTx(tx, {
       staffId: actorStaffId ?? null,
       venueId,
