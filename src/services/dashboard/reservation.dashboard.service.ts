@@ -25,6 +25,7 @@ import { withSerializableRetry } from '@/utils/serializableRetry'
 import {
   applyBufferToEndsAt,
   assertLegacyAppointmentDurationFloor,
+  resolveAppointmentBaseDurationIfAllAppointments,
   resolveBufferAfterMin,
   normalizeBookedProductIds,
   reservationBookedProductIds,
@@ -477,7 +478,15 @@ export async function createReservation(
         modifierRows = modifiers.persistRows
         modifierDelta = modifiers.totalDelta
 
-        finalDuration = data.duration + modifiers.totalDurationDelta
+        // hz:fa9494ad:D6: la página de reservas y la app de la clienta (sin `windowSemantics: base`) mandan el horario que les ofreció
+        // la disponibilidad, que YA trae los minutos de los extras. Para ellas la cita dura lo del catálogo + los extras, una vez;
+        // sumárselos a su ventana la alargaba otra vez (servicio de 30 + extra de 5 quedaba de 40).
+        const baseDelCatalogo =
+          isAppointment && esDelCliente && modifiers.totalDurationDelta !== 0
+            ? await resolveAppointmentBaseDurationIfAllAppointments(tx, { venueId, productIds: bookedProductIds, settings })
+            : null
+
+        finalDuration = (baseDelCatalogo ?? data.duration) + modifiers.totalDurationDelta
         if (!Number.isInteger(finalDuration) || finalDuration < 1 || finalDuration > 1_440) {
           throw new BadRequestError('La duración final debe estar entre 1 y 1440 minutos')
         }
@@ -494,7 +503,9 @@ export async function createReservation(
         // RES-PY45XU). La ventana sólo se ESTIRA: si recepción apartó a
         // propósito más calendario del que dura el servicio, se respeta.
         const rawEndsAtWithModifiers =
-          modifiers.totalDurationDelta === 0 ? data.endsAt : new Date(data.endsAt.getTime() + modifiers.totalDurationDelta * 60_000)
+          modifiers.totalDurationDelta === 0 || baseDelCatalogo !== null
+            ? data.endsAt
+            : new Date(data.endsAt.getTime() + modifiers.totalDurationDelta * 60_000)
         const minimumEndsAt = new Date(data.startsAt.getTime() + finalDuration * 60_000)
         finalEndsAt = minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
@@ -1477,7 +1488,9 @@ export async function cancelReservation(
         // hz:ea4f509b:D2 (dirección A, 7-dic): lo del depósito ya pagado se decide AQUÍ, con la cancelación: se retiene o queda la
         // devolución pedida. La hace un solo dueño (`devolucionDelDeposito.ts`): el intento de abajo y, si no llega, el reintento.
         if (cancelada.depositStatus === 'PAID' && cancelada.depositProcessorRef && cancelada.refundStatus == null) {
-          const deposito = retieneElDeposito(settings.cancellation, cancelada.startsAt) ? { depositStatus: 'FORFEITED' as const } : devolucionPedida()
+          const deposito = retieneElDeposito(settings.cancellation, cancelada.startsAt)
+            ? { depositStatus: 'FORFEITED' as const }
+            : devolucionPedida()
           await tx.reservation.update({ where: { id: cancelada.id }, data: deposito })
           // La respuesta sale de esta copia: si la lectura final falla, ya dice lo decidido y no «Pago recibido» (Codex r8 A#7).
           Object.assign(cancelada, deposito)
@@ -2767,7 +2780,12 @@ export async function rescheduleClassReservation(args: {
 }) {
   const { venueId, reservationId, newClassSessionId, rescheduledBy, reason, audiencia } = args
   const requestedSpotIds = args.newSpotIds ?? []
-  const huella = huellaDelCambio({ reservationId, classSessionId: newClassSessionId, startsAt: args.startsAtEsperado, spotIds: requestedSpotIds })
+  const huella = huellaDelCambio({
+    reservationId,
+    classSessionId: newClassSessionId,
+    startsAt: args.startsAtEsperado,
+    spotIds: requestedSpotIds,
+  })
   const esClienta = rescheduledBy === 'CUSTOMER'
   const creditPackService = await import('./creditPack.public.service')
   // Codex r6 #6: lo que necesita el aviso se lee ANTES de guardar. Si falla, no se guarda nada y el reintento lo hace completo, con su
