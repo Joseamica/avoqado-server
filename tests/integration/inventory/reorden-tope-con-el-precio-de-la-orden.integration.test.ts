@@ -8,6 +8,7 @@ import { registerInventoryTools } from '@/mcp/tools/inventory'
 import type { McpScope } from '@/mcp/scope'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { listaExacta } from '../../__helpers__/listaExacta'
+import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
 import type { StaffRole } from '@prisma/client'
 import type { Request, Response } from 'express'
 import {
@@ -184,6 +185,21 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     const data = await getAutoReorderReview(venueId, po.id)
     if (data?.state !== 'PENDING') throw new Error('Expected the pending order review')
     return { ...data, id: po.id }
+  }
+
+  async function prepararDosBorradores() {
+    const { venueId, rawMaterialIds } = await negocioConDescuentoPorVolumen({ precio: '50', descuento: '0', insumos: 2, consumo: 4 })
+    const config = { enabled: true, dailyCapMxn: 232, minUrgency: 'LOW' } as const
+    await prisma.rawMaterial.update({ where: { id: rawMaterialIds[1] }, data: { currentStock: 20 } })
+    expect(await correr(venueId, config, reordenPremium)).toMatchObject({ ordersCreated: 1 })
+    const first = await ficha(venueId)
+    await prisma.rawMaterial.update({ where: { id: rawMaterialIds[1] }, data: { currentStock: 0 } })
+    expect(await correr(venueId, config, reordenPremium)).toMatchObject({ ordersCreated: 1 })
+    const second = await prisma.purchaseOrder.findFirstOrThrow({ where: { venueId, id: { not: first.id }, status: 'DRAFT' } })
+    const review = await getAutoReorderReview(venueId, second.id)
+    if (review?.state !== 'PENDING') throw new Error('Expected the second order review')
+    expect([first.review.total, review.review.total]).toEqual(['116.00', '116.00'])
+    return { venueId, rawMaterialIds, first, second: { ...review, id: second.id } }
   }
 
   async function esperarEnviado(venueId: string, id: string) {
@@ -402,6 +418,70 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       expect({ sent: sent.toFixed(2), received: received.toFixed(2) }).toEqual({ sent: sentTotal, received: receivedTotal })
     },
   )
+
+  it('r14-1: waits for the VAT edit and rejects $236 against a $232 cap', async () => {
+    const { venueId, first, second } = await prepararDosBorradores()
+    const staffId = await crearGerente(venueId)
+    await confirmAutoReorder(venueId, first.id, staffId, first.reviewKey)
+    await esperarEnviado(venueId, first.id)
+    correo.mockClear()
+
+    const writer = aparcarLaSiguienteTransaccion(prisma)
+    const edit = prisma.$transaction(async tx => {
+      // The same row and values written by Edit fees, held until confirmation reaches the cap check.
+      await tx.purchaseOrder.update({ where: { id: first.id, venueId }, data: { taxRate: 0.2, taxAmount: 20, total: 120 } })
+    })
+    const waitForEdit = aTiempo(writer.pid, 5_000, 'VAT edit in its transaction')
+    try {
+      const pid = await waitForEdit
+      const confirmation = confirmAutoReorder(venueId, second.id, staffId, second.reviewKey).then(
+        () => null,
+        error => error,
+      )
+      const blocked = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"PurchaseOrder"/, ms: 3_000 })
+      writer.soltar()
+      await edit
+
+      const result = await confirmation
+      if (result === null) await esperarEnviado(venueId, second.id)
+      expect(result).toMatchObject({
+        statusCode: 409,
+        message: 'Esta orden supera el tope de gasto diario con IVA. Revísala antes de enviarla.',
+      })
+      expect(blocked).not.toBeNull()
+      expect(await getAutoReorderReview(venueId, second.id)).toMatchObject({ state: 'PENDING' })
+      expect(correo).not.toHaveBeenCalled()
+    } finally {
+      writer.soltar()
+      writer.restaurar()
+      await edit
+    }
+  })
+
+  it('r14-1: lets Edit fees save $120 after the other automatic order is confirmed', async () => {
+    const { venueId, first, second } = await prepararDosBorradores()
+    const staffId = await crearGerente(venueId)
+    await confirmAutoReorder(venueId, first.id, staffId, first.reviewKey)
+    await esperarEnviado(venueId, first.id)
+
+    const parked = aparcarLaSiguienteTransaccion(prisma)
+    const confirmation = confirmAutoReorder(venueId, second.id, staffId, second.reviewKey)
+    try {
+      const pid = await aTiempo(parked.pid, 5_000, 'confirmation before commit')
+      const edit = updatePurchaseOrderFees(venueId, first.id, { taxRate: 0.2 })
+      const blocked = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /UPDATE .*"PurchaseOrder"/s, ms: 3_000 })
+      parked.soltar()
+
+      const updated = await edit
+      expect(blocked).not.toBeNull()
+      expect(updated.total.toFixed(2)).toBe('120.00')
+    } finally {
+      parked.soltar()
+      parked.restaurar()
+      await confirmation
+      await esperarEnviado(venueId, second.id)
+    }
+  })
 
   it('una orden automática de OTRO día no cuenta para el tope de hoy', async () => {
     const n = await negocioConDescuentoPorVolumen()
@@ -782,6 +862,65 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       })
       expect(deliveries.get(owner.email)?.pending?.count).toBe(1)
       expect(bellRecipients).toContain(owner.id)
+    } finally {
+      digest.mockRestore()
+    }
+  })
+
+  it('r14-3: suppresses both notices when the last pending order is cancelled before delivery', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
+    const { id } = await ficha(n.venueId)
+    await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { notifyOnLowStock: false } })
+    const manager = await crearGerente(n.venueId)
+    let inventoryChecks = 0
+    jest.mocked(venueHasFeatureAccess).mockImplementation(async (venueId, code) => {
+      if (venueId === n.venueId && code === 'INVENTORY_TRACKING' && ++inventoryChecks === 2) {
+        await cancelPurchaseOrder(n.venueId, id, 'No longer needed', manager, true)
+      }
+      return true
+    })
+    const digest = jest.spyOn(emailService, 'sendLowStockDigestEmail').mockResolvedValue(true)
+    try {
+      expect(await new NightlyLowStockJob().runNow(n.venueId)).toMatchObject({ errors: 0 })
+      expect(await prisma.purchaseOrder.findUnique({ where: { id } })).toMatchObject({ status: 'CANCELLED' })
+      expect(digest).not.toHaveBeenCalled()
+      expect(await prisma.notification.count({ where: { venueId: n.venueId } })).toBe(0)
+    } finally {
+      digest.mockRestore()
+    }
+  })
+
+  it('r14-3: later emails and bells show only the order still pending after one is sent', async () => {
+    const { venueId, rawMaterialIds, first, second } = await prepararDosBorradores()
+    await prisma.rawMaterial.updateMany({ where: { venueId, id: { in: rawMaterialIds } }, data: { notifyOnLowStock: false } })
+    const manager = await crearGerente(venueId)
+    await crearGerente(venueId)
+    const remaining = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: second.id, venueId }, include: { venue: true } })
+    const path = `/venues/${remaining.venue.slug}/inventory/purchase-orders/${second.id}`
+    const digest = jest
+      .spyOn(emailService, 'sendLowStockDigestEmail')
+      .mockImplementationOnce(async () => {
+        await confirmAutoReorder(venueId, first.id, manager, first.reviewKey)
+        await esperarEnviado(venueId, first.id)
+        return true
+      })
+      .mockResolvedValue(true)
+    try {
+      expect(await new NightlyLowStockJob().runNow(venueId)).toMatchObject({ errors: 0, emailsSent: 2, inAppNotificationsCreated: 2 })
+      const [, firstEmail] = digest.mock.calls[0]
+      const [, laterEmail] = digest.mock.calls[1]
+      expect(firstEmail.pending).toMatchObject({ count: 2, url: expect.stringMatching(/\?pendientes=1$/) })
+      expect(laterEmail.pending).toMatchObject({
+        count: 1,
+        url: expect.stringContaining(path),
+        orders: [{ orderNumber: remaining.orderNumber }],
+      })
+      const bells = await prisma.notification.findMany({ where: { venueId }, take: 3 })
+      expect(bells).toHaveLength(2)
+      for (const bell of bells) {
+        expect(bell).toMatchObject({ title: 'Tienes 1 orden lista para enviar', actionUrl: path })
+      }
     } finally {
       digest.mockRestore()
     }

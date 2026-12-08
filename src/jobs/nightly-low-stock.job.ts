@@ -19,7 +19,7 @@ import { signUnsubscribeToken } from '../utils/unsubscribeToken'
 import { runAutoReorderForVenue, parseAutoReorderConfig } from '../services/dashboard/autoReorder.service'
 import { staffHasPermissionInVenue } from '../middlewares/checkPermission.middleware'
 import { venueHasFeatureAccess } from '../services/access/basePlan.service'
-import { pendingAutoReorder } from '../services/dashboard/autoReorderDispatch.service'
+import { pendingPurchaseOrderWhere } from '../services/dashboard/purchaseOrder.service'
 import { venueStartOfDay } from '../utils/datetime'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
@@ -60,6 +60,50 @@ async function canReceivePurchaseNotice(venueId: string, staffId: string) {
     (await venueHasFeatureAccess(venueId, 'INVENTORY_TRACKING')) &&
     staffHasPermissionInVenue({ venueId, staffId, permission: ['inventory:read', 'inventory:update'] })
   )
+}
+
+function pendingPurchasePath(purchaseUrl: string, count: number, id?: string | null) {
+  return count === 1 && id ? `${purchaseUrl}/${id}` : `${purchaseUrl}?pendientes=1`
+}
+
+async function readPendingOrdersForEmail(where: Prisma.PurchaseOrderWhereInput, purchaseUrl: string, startOfToday: Date) {
+  // Count, folios and line details must describe the same snapshot.
+  const [count, rows] = await prisma.$transaction(
+    [
+      prisma.purchaseOrder.count({ where }),
+      prisma.purchaseOrder.findMany({
+        where,
+        orderBy: [{ orderDate: 'asc' }, { id: 'asc' }],
+        take: 20,
+        select: {
+          id: true,
+          orderNumber: true,
+          orderDate: true,
+          total: true,
+          items: {
+            orderBy: { id: 'asc' },
+            take: 30,
+            select: { quantityOrdered: true, unit: true, rawMaterial: { select: { name: true } } },
+          },
+          _count: { select: { items: true } },
+        },
+      }),
+    ],
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
+  if (!count) return undefined
+  return {
+    count,
+    url: `${FRONTEND_URL}${pendingPurchasePath(purchaseUrl, count, rows[0]?.id)}`,
+    orders: rows.map(order => ({
+      url: `${FRONTEND_URL}${purchaseUrl}/${order.id}`,
+      orderNumber: order.orderNumber,
+      total: order.total.toFixed(2),
+      overdue: order.orderDate < startOfToday,
+      items: order.items.map(i => `${i.rawMaterial?.name ?? 'Insumo'} · ${i.quantityOrdered.toFixed()} ${i.unit}`),
+      moreItems: order._count.items - order.items.length,
+    })),
+  }
 }
 
 // ============================================================
@@ -201,38 +245,10 @@ export class NightlyLowStockJob {
             logger.error('Nightly auto-reorder failed', { error, venueId: venue.id })
           }
 
-          const where = { venueId: venue.id, ...pendingAutoReorder }
-          const count = await prisma.purchaseOrder.count({ where })
-          const pendingCount = count && (await venueHasFeatureAccess(venue.id, 'INVENTORY_TRACKING')) ? count : 0
-          const draftRows = pendingCount
-            ? await prisma.purchaseOrder.findMany({
-                where,
-                orderBy: [{ orderDate: 'asc' }, { id: 'asc' }],
-                take: 20,
-                select: {
-                  id: true,
-                  orderNumber: true,
-                  orderDate: true,
-                  total: true,
-                  items: {
-                    orderBy: { id: 'asc' },
-                    take: 30,
-                    select: { quantityOrdered: true, unit: true, rawMaterial: { select: { name: true } } },
-                  },
-                  _count: { select: { items: true } },
-                },
-              })
-            : []
-          const purchaseUrl = `/venues/${encodeURIComponent(venue.slug)}/inventory/purchase-orders`
-          const startOfToday = venueStartOfDay(venue.timezone || undefined)
-          const pendingOrders = draftRows.map(order => ({
-            url: `${FRONTEND_URL}${purchaseUrl}/${order.id}`,
-            orderNumber: order.orderNumber,
-            total: order.total.toFixed(2),
-            overdue: order.orderDate < startOfToday,
-            items: order.items.map(i => `${i.rawMaterial?.name ?? 'Insumo'} · ${i.quantityOrdered.toFixed()} ${i.unit}`),
-            moreItems: order._count.items - order.items.length,
-          }))
+          const where = { venueId: venue.id, ...pendingPurchaseOrderWhere() }
+          const hasPending =
+            !!(await prisma.purchaseOrder.findFirst({ where, select: { id: true } })) &&
+            (await venueHasFeatureAccess(venue.id, 'INVENTORY_TRACKING'))
           // Find raw materials below reorder point with notifications enabled
           const lowStockItems = await prisma.$queryRaw<
             Array<{
@@ -261,7 +277,7 @@ export class NightlyLowStockJob {
               (rm."currentStock" / NULLIF(rm."reorderPoint", 0)) ASC
           `
 
-          if (lowStockItems.length === 0 && pendingOrders.length === 0) continue
+          if (lowStockItems.length === 0 && !hasPending) continue
 
           totalItemsDetected += lowStockItems.length
 
@@ -281,13 +297,13 @@ export class NightlyLowStockJob {
           // Filter to only items not notified in the last 24h
           const itemsToNotify = lowStockItems.filter(item => !recentlyNotifiedIds.has(item.id))
 
-          if (itemsToNotify.length === 0 && pendingOrders.length === 0) {
+          if (itemsToNotify.length === 0 && !hasPending) {
             logger.debug(`All low stock items already notified for ${venue.name}, skipping`)
             continue
           }
 
           const digestStaff = new Map(venue.staff.map(({ staff }) => [staff.id, staff]))
-          const candidates = pendingOrders.length ? await purchaseNoticeCandidates(venue.id, venue.organizationId) : []
+          const candidates = hasPending ? await purchaseNoticeCandidates(venue.id, venue.organizationId) : []
           const recipients = [...new Map([...digestStaff.values(), ...candidates].map(staff => [staff.id, staff])).values()]
 
           if (recipients.length === 0) {
@@ -307,9 +323,9 @@ export class NightlyLowStockJob {
             isOutOfStock: item.currentStock <= 0,
           }))
 
-          const pendingTitle = pendingCount === 1 ? 'Tienes 1 orden lista para enviar' : `Tienes ${pendingCount} órdenes listas para enviar`
-          const pendingPath = pendingCount === 1 && draftRows[0] ? `${purchaseUrl}/${draftRows[0].id}` : `${purchaseUrl}?pendientes=1`
+          const purchaseUrl = `/venues/${encodeURIComponent(venue.slug)}/inventory/purchase-orders`
           const dashboardUrl = `${FRONTEND_URL}/venues/${venue.slug}/inventory/raw-materials`
+          const startOfToday = venueStartOfDay(venue.timezone || undefined)
 
           // Backend base URL for the login-free unsubscribe link (falls back to
           // local dev). Prod sets BASE_URL to the api host.
@@ -320,9 +336,12 @@ export class NightlyLowStockJob {
           for (const recipient of recipients) {
             try {
               if (!recipient.email || !(await acceptsChannel(venue.id, recipient.id, NotificationChannel.EMAIL))) continue
-              const canSend = pendingOrders.length > 0 && (await canReceivePurchaseNotice(venue.id, recipient.id))
+              const pending =
+                hasPending && (await canReceivePurchaseNotice(venue.id, recipient.id))
+                  ? await readPendingOrdersForEmail(where, purchaseUrl, startOfToday)
+                  : undefined
               const items = digestStaff.has(recipient.id) ? emailItems : []
-              if (!canSend && items.length === 0) continue
+              if (!pending && items.length === 0) continue
               stockDigestAttempted ||= items.length > 0
               // Per-recipient signed token → one-click unsubscribe tied to THIS
               // staff+venue, regardless of which dashboard account they're in.
@@ -330,9 +349,7 @@ export class NightlyLowStockJob {
               const sent = await emailService.sendLowStockDigestEmail(recipient.email, {
                 venueName: venue.name,
                 items,
-                ...(canSend && {
-                  pending: { count: pendingCount, orders: pendingOrders, url: `${FRONTEND_URL}${pendingPath}` },
-                }),
+                ...(pending && { pending }),
                 dashboardUrl,
                 preferencesUrl: `${FRONTEND_URL}/venues/${venue.slug}/notifications/preferences`,
                 unsubscribeUrl: `${apiBaseUrl}/api/v1/public/unsubscribe?token=${unsubToken}`,
@@ -375,19 +392,27 @@ export class NightlyLowStockJob {
           for (const recipient of recipients) {
             try {
               if (!(await acceptsChannel(venue.id, recipient.id, NotificationChannel.IN_APP))) continue
-              const canSend = pendingOrders.length > 0 && (await canReceivePurchaseNotice(venue.id, recipient.id))
+              const pending =
+                hasPending && (await canReceivePurchaseNotice(venue.id, recipient.id))
+                  ? await prisma.purchaseOrder.aggregate({ where, _count: { _all: true }, _min: { id: true } })
+                  : undefined
+              const pendingCount = pending?._count._all ?? 0
+              const pendingTitle =
+                pendingCount === 1 ? 'Tienes 1 orden lista para enviar' : `Tienes ${pendingCount} órdenes listas para enviar`
               const seesLowStock = digestStaff.has(recipient.id)
-              if (!canSend && (!seesLowStock || emailItems.length === 0)) continue
+              if (!pendingCount && (!seesLowStock || emailItems.length === 0)) continue
               stockDigestAttempted ||= seesLowStock && emailItems.length > 0
               const notification = await prisma.notification.create({
                 data: {
                   recipientId: recipient.id,
                   venueId: venue.id,
                   type: NotificationType.LOW_INVENTORY,
-                  title: canSend ? pendingTitle : title,
-                  message: canSend ? 'Revisa las órdenes de compra pendientes del reorden automático.' : message,
-                  actionUrl: canSend ? pendingPath : `/venues/${venue.slug}/inventory/raw-materials`,
-                  actionLabel: canSend ? 'Revisar y enviar' : 'Ver inventario',
+                  title: pendingCount ? pendingTitle : title,
+                  message: pendingCount ? 'Revisa las órdenes de compra pendientes del reorden automático.' : message,
+                  actionUrl: pendingCount
+                    ? pendingPurchasePath(purchaseUrl, pendingCount, pending?._min.id)
+                    : `/venues/${venue.slug}/inventory/raw-materials`,
+                  actionLabel: pendingCount ? 'Revisar y enviar' : 'Ver inventario',
                   entityType: 'LowStockDigest',
                   metadata: {
                     venueName: venue.name,
