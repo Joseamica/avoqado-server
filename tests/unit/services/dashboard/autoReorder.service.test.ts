@@ -3,6 +3,8 @@ import { Prisma, PurchaseOrderStatus } from '@prisma/client'
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
     venue: { findUnique: jest.fn() },
     purchaseOrderItem: { findMany: jest.fn() },
   },
@@ -71,15 +73,7 @@ function makeDeps(overrides: Partial<autoReorder.AutoReorderDeps> = {}): Partial
     gastoAutomaticoDeHoy: jest.fn().mockResolvedValue(new Decimal(0)),
     // El candado corre el trabajo con «la transacción»; aquí es el mismo doble de prisma.
     conCandadoDelReorden: jest.fn((_venueId: string, trabajo: (tx: any) => Promise<unknown>) => trabajo(prisma)),
-    // Todas las tarifas siguen vigentes bajo el candado, salvo que la prueba diga otra cosa.
-    tarifasVigentes: jest.fn(async (_tx: unknown, _venueId: string, ids: string[]) => new Set(ids)),
-    // Bajo el candado, cada insumo sigue bajo su punto de reorden (1 de 5: urgencia alta), salvo que la prueba diga otra cosa.
-    existenciasParaReorden: jest.fn(
-      async (_tx: unknown, _venueId: string, ids: string[]) =>
-        new Map(ids.map(id => [id, { currentStock: new Decimal(1), reorderPoint: new Decimal(5) }])),
-    ),
     apartarFolio: jest.fn().mockResolvedValue(undefined),
-    comprobarFoto: jest.fn().mockResolvedValue({ coincide: true, cambioTarifa: false }),
     ...overrides,
   } as Partial<autoReorder.AutoReorderDeps>
 }
@@ -95,6 +89,8 @@ function correr(config: autoReorder.AutoReorderConfig, deps: Partial<autoReorder
 describe('runAutoReorderForVenue', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    ;(prisma.$transaction as jest.Mock).mockImplementation((work: (tx: Prisma.TransactionClient) => Promise<unknown>) => work(prisma))
+    ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([{ ahora: new Date() }])
     ;(prisma.purchaseOrderItem.findMany as jest.Mock).mockResolvedValue([])
   })
 
@@ -322,20 +318,6 @@ describe('runAutoReorderForVenue', () => {
     expect(r).toEqual({ caben: ['a', 'b'], fuera: 0 })
   })
 
-  it('🔴 D42 · Codex r2 #3: una tarifa que dejó de estar vigente mientras se calculaba no se compra', async () => {
-    const deps = makeDeps({
-      getReorderSuggestions: jest
-        .fn()
-        .mockResolvedValue({ suggestions: [suggestion('a', 'HIGH', 10), suggestion('b', 'HIGH', 10)] }) as any,
-      tarifasVigentes: jest.fn(async () => new Set(['sp_b'])),
-      createPurchaseOrdersFromSuggestions: jest.fn().mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }),
-    })
-    const res = await correr(ENABLED, deps)
-    expect(deps.tarifasVigentes).toHaveBeenCalledWith(prisma, VENUE, ['sp_a', 'sp_b'])
-    expect(res.skippedTarifaNoUsable).toBe(1)
-    expect(deps.createPurchaseOrdersFromSuggestions).toHaveBeenCalledWith(VENUE, ['b'], expect.anything())
-  })
-
   it('🔴 D42 · Codex r2 #5: corridas de la misma sucursal de a una; la tercera llamada se junta con la que ya espera', async () => {
     let enCurso = 0
     let maximo = 0
@@ -388,25 +370,6 @@ describe('runAutoReorderForVenue', () => {
     await expect(segunda).resolves.toMatchObject({ reason: 'nothing_low' })
   })
 
-  it('🔴 Codex r3 #2: un insumo que ya no está bajo su punto de reorden al revisarlo bajo el candado no se pide', async () => {
-    const deps = makeDeps({
-      existenciasParaReorden: jest.fn(
-        async () =>
-          new Map([
-            ['a', { currentStock: new Decimal(40), reorderPoint: new Decimal(10) }],
-            ['b', { currentStock: new Decimal(10), reorderPoint: new Decimal(10) }],
-          ]),
-      ),
-      getReorderSuggestions: jest
-        .fn()
-        .mockResolvedValue({ suggestions: [suggestion('a', 'HIGH', 10), suggestion('b', 'HIGH', 10)] }) as any,
-      createPurchaseOrdersFromSuggestions: jest.fn().mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }),
-    })
-    const res = await correr(ENABLED, deps)
-    expect(res.skippedYaRepuesto).toBe(1)
-    expect(deps.createPurchaseOrdersFromSuggestions).toHaveBeenCalledWith(VENUE, ['b'], expect.anything())
-  })
-
   it('D42 · con proveedores distintos cada orden redondea su IVA, y lo ya gastado hoy cuenta', () => {
     const otro = suggestion('b', 'HIGH', 50)
     ;(otro.suggestion.recommendedSupplier as any).id = 'sup_2'
@@ -424,13 +387,6 @@ describe('runAutoReorderForVenue', () => {
       getReorderSuggestions: jest
         .fn()
         .mockResolvedValue({ suggestions: [suggestion('a', 'LOW', 10), suggestion('b', 'CRITICAL', 10)] }) as any,
-      existenciasParaReorden: jest.fn(
-        async () =>
-          new Map([
-            ['a', { currentStock: new Decimal(4.5), reorderPoint: new Decimal(5) }],
-            ['b', { currentStock: new Decimal(0), reorderPoint: new Decimal(5) }],
-          ]),
-      ),
       createPurchaseOrdersFromSuggestions: jest
         .fn()
         .mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }) as any,
@@ -444,48 +400,16 @@ describe('runAutoReorderForVenue', () => {
     )
   })
 
-  it('🔴 Codex r4 #2: la «Urgencia mínima» se mide con la existencia de ahora, en los dos sentidos', async () => {
-    // «a» se calculó crítica (0 de 10) y alguien repuso 9: ahora es baja. «b» se calculó baja y se vendió todo: ahora es crítica.
-    const deps = makeDeps({
-      getReorderSuggestions: jest
-        .fn()
-        .mockResolvedValue({ suggestions: [suggestion('a', 'CRITICAL', 10), suggestion('b', 'LOW', 10)] }) as any,
-      existenciasParaReorden: jest.fn(
-        async () =>
-          new Map([
-            ['a', { currentStock: new Decimal(9), reorderPoint: new Decimal(10) }],
-            ['b', { currentStock: new Decimal(0), reorderPoint: new Decimal(10) }],
-          ]),
-      ),
-      createPurchaseOrdersFromSuggestions: jest.fn().mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }),
-    })
-    const res = await correr({ enabled: true, dailyCapMxn: null, minUrgency: 'CRITICAL' }, deps)
-    expect(res.skippedLowUrgency).toBe(1)
-    expect(deps.createPurchaseOrdersFromSuggestions).toHaveBeenCalledWith(VENUE, ['b'], expect.anything())
-  })
-
-  it('🔴 Codex r4 #1: un insumo que otra operación está moviendo en ese instante (no vuelve en la lectura) no se pide', async () => {
-    const deps = makeDeps({
-      getReorderSuggestions: jest
-        .fn()
-        .mockResolvedValue({ suggestions: [suggestion('a', 'HIGH', 10), suggestion('b', 'HIGH', 10)] }) as any,
-      existenciasParaReorden: jest.fn(async () => new Map([['b', { currentStock: new Decimal(1), reorderPoint: new Decimal(5) }]])),
-      createPurchaseOrdersFromSuggestions: jest.fn().mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }),
-    })
-    const res = await correr(ENABLED, deps)
-    expect(res.skippedYaRepuesto).toBe(1)
-    expect(deps.createPurchaseOrdersFromSuggestions).toHaveBeenCalledWith(VENUE, ['b'], expect.anything())
-  })
-
-  it('🔴 Codex r4 #3: el folio se aparta ANTES de revisar qué insumos ya tienen orden abierta', async () => {
+  it('aparta el folio antes de abrir la foto de preparación', async () => {
     const deps = makeDeps({
       getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [suggestion('a', 'HIGH', 10)] }) as any,
       createPurchaseOrdersFromSuggestions: jest.fn().mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }),
     })
     await correr(ENABLED, deps)
     const folio = (deps.apartarFolio as jest.Mock).mock.invocationCallOrder[0]
-    const abiertas = (prisma.purchaseOrderItem.findMany as jest.Mock).mock.invocationCallOrder[0]
-    expect(folio).toBeLessThan(abiertas)
+    const foto = (prisma.$transaction as jest.Mock).mock.invocationCallOrder[0]
+    expect(folio).toBeLessThan(foto)
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({ isolationLevel: 'RepeatableRead' }))
     expect(deps.apartarFolio).toHaveBeenCalledWith(prisma, VENUE)
   })
 

@@ -62,6 +62,9 @@ Ten en cuenta que algunas pantallas son operativas y otras son de auditoría. Co
    soporte que compruebe este folio antes de volver a pedir la mercancía.», comparte el folio con soporte y espera su confirmación antes de
    hacer otro pedido.
 
+Si el panel indica que cambió el nombre o el punto de reorden de un insumo, el proveedor todavía no recibe el correo. Toca
+**Cancelar pedido**, abre **Ajustes de inventario** y toca **Ejecutar ahora** para preparar una orden con los datos vigentes.
+Si ves «No se pudo ejecutar el reorden», vuelve a tocar **Ejecutar ahora**.
 Si el panel indica que existe otra orden abierta o que se repuso el insumo, revisa el inventario y cancela el borrador que ya no corresponde. Si el total supera el tope diario, el panel conserva la orden para que la revises. Si ves **Envío por comprobar**, comparte el folio con soporte antes de hacer otro pedido de esos insumos. Si cancelas en el panel una orden que ya se envió al proveedor, avísale directamente. El pedido sigue contando para el tope de ese día por el mayor importe entre lo confirmado al proveedor y lo recibido, con IVA. El importe también sigue contado mientras el envío esté por comprobar.
 
 ## Problemas frecuentes

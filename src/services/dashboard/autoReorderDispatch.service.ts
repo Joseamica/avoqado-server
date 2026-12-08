@@ -29,7 +29,7 @@ async function loadOrder(db: Prisma.TransactionClient, venueId: string, id: stri
     include: {
       venue: { select: { name: true, address: true, city: true, state: true, zipCode: true, timezone: true, autoReorderConfig: true } },
       supplier: { select: { name: true, email: true, active: true, deletedAt: true } },
-      items: { orderBy: { id: 'asc' }, include: { rawMaterial: { select: { name: true } } } },
+      items: { orderBy: { id: 'asc' }, include: { rawMaterial: { select: { name: true, reorderPoint: true } } } },
       dispatch: { select: { sentAt: true, needsReviewAt: true, reviewKey: true, emailId: true } },
     },
   })
@@ -57,9 +57,10 @@ function snapshotOf(order: NonNullable<Awaited<ReturnType<typeof loadOrder>>>) {
 }
 
 type Review = ReturnType<typeof snapshotOf>
-const reviewKey = (id: string, review: Review, rejections: number) =>
+type LoadedOrder = NonNullable<Awaited<ReturnType<typeof loadOrder>>>
+const reviewKey = (order: LoadedOrder, review: Review, rejections: number) =>
   createHash('sha256')
-    .update(JSON.stringify([id, review, rejections]))
+    .update(JSON.stringify([order.id, review, rejections, order.items.map(i => [i.rawMaterialId, i.rawMaterial?.reorderPoint.toFixed()])]))
     .digest('hex')
 
 function countRejectedDispatches(db: Prisma.TransactionClient, venueId: string, id: string) {
@@ -96,7 +97,7 @@ async function readAutoReorderReview(db: Prisma.TransactionClient, venueId: stri
   return {
     state: 'PENDING' as const,
     review,
-    reviewKey: reviewKey(id, review, rejections),
+    reviewKey: reviewKey(order, review, rejections),
     previouslyRejected: rejections > 0,
     ...(!config.enabled && { sendBlockedReason: 'DISABLED' as const }),
   }
@@ -258,8 +259,11 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
 
     const review = snapshotOf(order)
     const rejections = await countRejectedDispatches(tx, venueId, id)
-    if (reviewKey(id, review, rejections) !== seenKey)
-      throw new ConflictError('La orden cambió. Revisa el resumen actualizado antes de enviarla.')
+    if (reviewKey(order, review, rejections) !== seenKey)
+      throw new ConflictError(
+        'La orden cambió. Revisa el resumen actualizado y los puntos de reorden antes de enviarla.',
+        'AUTO_REORDER_REVIEW_CHANGED',
+      )
     if (!order.supplier.active || order.supplier.deletedAt || classifyUndeliverable(review.to)) {
       throw new ConflictError('El proveedor necesita un correo válido y debe estar activo. Revisa su ficha antes de enviar.')
     }
@@ -267,6 +271,41 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
       throw new ConflictError('Falta el domicilio de entrega o la orden ya no tiene insumos válidos.')
     }
     const materials = order.items.map(i => i.rawMaterialId!)
+    // Fija el insumo antes de consultar tarifa, compras y tope para que una venta no vuelva válido un envío con la tarifa anterior.
+    const stock = await tx
+      .$queryRaw<{ id: string; name: string; unit: string; currentStock: Prisma.Decimal; reorderPoint: Prisma.Decimal }[]>(
+        Prisma.sql`
+    SELECT id, name, unit::text, "currentStock", "reorderPoint" FROM "RawMaterial"
+    WHERE "venueId" = ${venueId} AND id IN (${Prisma.join(materials)}) AND active
+      AND "deletedAt" IS NULL
+    ORDER BY id FOR SHARE NOWAIT`,
+      )
+      .catch(error => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.meta?.code === '55P03') {
+          throw new ConflictError('Las existencias se están actualizando. Vuelve a intentar en unos segundos.')
+        }
+        throw error
+      })
+    const stockById = new Map(stock.map(i => [i.id, i]))
+    // El resumen se leyó antes del candado del insumo. Compáralo con la fila que queda protegida hasta sellar el gasto.
+    if (
+      order.items.some(i => {
+        const current = stockById.get(i.rawMaterialId!)
+        return current && (!i.rawMaterial || current.name !== i.rawMaterial.name || !current.reorderPoint.eq(i.rawMaterial.reorderPoint))
+      })
+    ) {
+      throw new ConflictError(
+        'Cambió el nombre o el punto de reorden de un insumo. Cancela esta orden y vuelve a ejecutar el reorden.',
+        'AUTO_REORDER_MATERIAL_CHANGED',
+      )
+    }
+    if (order.items.some(i => stockById.get(i.rawMaterialId!)?.unit !== i.unit) || stock.some(i => i.currentStock.gt(i.reorderPoint))) {
+      throw new ConflictError('Cambió la existencia o la unidad de un insumo. Cancela esta orden y vuelve a ejecutar el reorden.')
+    }
+    if (stock.some(item => URGENCY_RANK[urgenciaDelInsumo(item.currentStock, item.reorderPoint)] < URGENCY_RANK[config.minUrgency])) {
+      throw new ConflictError('Un insumo ya no alcanza la urgencia mínima. Cancela esta orden para volver a calcular el reorden.')
+    }
+
     const duplicate = await tx.purchaseOrderItem.findFirst({
       where: {
         rawMaterialId: { in: materials },
@@ -312,28 +351,6 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
       if (spent.add(order.total).gt(config.dailyCapMxn)) {
         throw new ConflictError('Esta orden supera el tope de gasto diario con IVA. Revísala antes de enviarla.')
       }
-    }
-
-    const stock = await tx
-      .$queryRaw<{ id: string; unit: string; currentStock: Prisma.Decimal; reorderPoint: Prisma.Decimal }[]>(
-        Prisma.sql`
-    SELECT id, unit::text, "currentStock", "reorderPoint" FROM "RawMaterial"
-    WHERE "venueId" = ${venueId} AND id IN (${Prisma.join(materials)}) AND active
-      AND "deletedAt" IS NULL AND "currentStock" <= "reorderPoint"
-    ORDER BY id FOR SHARE NOWAIT`,
-      )
-      .catch(error => {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.meta?.code === '55P03') {
-          throw new ConflictError('Las existencias se están actualizando. Vuelve a intentar en unos segundos.')
-        }
-        throw error
-      })
-    const units = new Map(stock.map(i => [i.id, i.unit]))
-    if (order.items.some(i => units.get(i.rawMaterialId!) !== i.unit)) {
-      throw new ConflictError('Cambió la existencia o la unidad de un insumo. Cancela esta orden y vuelve a ejecutar el reorden.')
-    }
-    if (stock.some(item => URGENCY_RANK[urgenciaDelInsumo(item.currentStock, item.reorderPoint)] < URGENCY_RANK[config.minUrgency])) {
-      throw new ConflictError('Un insumo ya no alcanza la urgencia mínima. Cancela esta orden para volver a calcular el reorden.')
     }
 
     await tx.purchaseOrderDispatch.create({

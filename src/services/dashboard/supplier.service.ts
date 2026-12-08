@@ -386,11 +386,12 @@ export async function getSupplierRecommendations(
     reliabilityWeight?: number
   },
   asOf?: Date,
+  db: Prisma.TransactionClient = prisma,
 ) {
   const { priceWeight = 0.5, leadTimeWeight = 0.2, reliabilityWeight = 0.3 } = weights || {}
 
   // Verify raw material exists
-  const rawMaterial = await prisma.rawMaterial.findFirst({
+  const rawMaterial = await db.rawMaterial.findFirst({
     where: {
       id: rawMaterialId,
       venueId,
@@ -409,7 +410,7 @@ export async function getSupplierRecommendations(
   } satisfies Prisma.SupplierPricingWhereInput
 
   // Get all active suppliers with pricing for this material
-  const suppliers = await prisma.supplier.findMany({
+  const suppliers = await db.supplier.findMany({
     where: {
       venueId,
       active: true,
