@@ -2,7 +2,8 @@
 -- sólo vivía el código. Cada uno revisa la fila que ya se está escribiendo: no toma candados de otras filas. No reemplazan el
 -- aviso del código (la validación de entrada sigue contestando en llano); frenan lo que un error nuevo intentara guardar.
 --
---   Payment_negativo_solo_en_devolucion  un importe o una propina negativos sólo existen en una devolución (`REFUND`)
+--   Payment_negativo_solo_en_devolucion  un importe o una propina negativos sólo existen en una devolución (`REFUND`),
+--                                        y nunca son NaN (en ningún tipo: el tope del saldo reabierto se mide contra ellos)
 --   Payment_saldo_reabierto_acotado      lo que un reembolso vuelve a poner por cobrar está entre 0 y lo devuelto
 --   StockBatch_restante_no_negativo      el restante de un lote no baja de 0
 --   CreditItemBalance_saldo_no_negativo  el saldo de un paquete no baja de 0
@@ -27,15 +28,16 @@
 -- Por tabla, y sólo si le falta algún candado (repetir tras un despliegue cortado no toma nada), en un intento:
 --   1. Aparta la tabla en SHARE: frena a los escritores y deja pasar las lecturas. Bajo ese candado nadie puede guardar una
 --      fila que viole la regla entre la revisión y el CHECK (Codex r1 #3).
---   2. Que ninguna fila viole ninguno de los candados que le faltan. Si una lo viola, falla diciendo cuál y la tabla queda
---      intacta: o quedan todos los suyos o ninguno (un CHECK sin validar también revisa cada UPDATE: una fila vieja que lo
---      viola ya no se podría editar).
+--   2. Que ninguna fila viole ninguno de los candados que le faltan, en UN solo recorrido de la tabla. Si una lo viola,
+--      falla diciendo cuál y la tabla queda intacta: o quedan todos los suyos o ninguno (un CHECK sin validar también revisa
+--      cada UPDATE: una fila vieja que lo viola ya no se podría editar).
 --   3. Los CHECK NOT VALID: suben a ACCESS EXCLUSIVE un instante y no recorren la tabla. La validación de lo que ya existe va
 --      en la migración siguiente, con un candado que no frena lecturas ni escrituras.
--- Los candados se piden en 20 intentos de 200 ms con medio segundo entre uno y otro (como `with_lock_retries` de GitLab):
--- lo que llega mientras un intento espera se forma detrás a lo más esos 200 ms, y un intento fallido revierte su
--- subtransacción y suelta todo. Con la tabla apartada, los escritores esperan lo que tarda recorrerla (milisegundos: la más
--- grande tiene decenas de miles de filas).
+-- Cada candado se pide con `lock_timeout` de 100 ms, en hasta 40 intentos con medio segundo entre uno y otro (como
+-- `with_lock_retries` de GitLab); un intento fallido revierte su subtransacción y suelta todo. Lo más que una escritura puede
+-- quedar formada detrás de UN intento (Codex r2 #1): 100 ms del SHARE + un recorrido de la tabla + 100 ms del exclusivo. El
+-- recorrido de la tabla más grande (pagos, 75 mil filas, las dos reglas juntas) tardó 64 ms en producción el 8-dic: en total,
+-- menos de 0.3 s por intento, y sólo durante el despliegue.
 -- En cualquier fallo: `prisma migrate resolve --rolled-back 20261208130000_candados_de_fila_lote_1_agregar`, corregir y repetir
 -- el despliegue (las tablas que ya quedaron se saltan).
 --
@@ -46,8 +48,8 @@ DECLARE
                          'RawMaterialMovement', 'JournalLine', 'JournalEntry'];
   reglas text[][] := ARRAY[
     ['Payment', 'Payment_negativo_solo_en_devolucion',
-     $r$"type" IS NOT DISTINCT FROM 'REFUND'
-        OR ("amount" >= 0 AND "tipAmount" >= 0 AND "amount" <> 'NaN'::numeric AND "tipAmount" <> 'NaN'::numeric)$r$],
+     $r$"amount" <> 'NaN'::numeric AND "tipAmount" <> 'NaN'::numeric
+        AND ("type" IS NOT DISTINCT FROM 'REFUND' OR ("amount" >= 0 AND "tipAmount" >= 0))$r$],
     ['Payment', 'Payment_saldo_reabierto_acotado',
      $r$("reopenedAmount" IS NULL OR ("type" IS NOT DISTINCT FROM 'REFUND' AND "reopenedAmount" <> 'NaN'::numeric
             AND "reopenedAmount" BETWEEN 0 AND abs("amount")))
@@ -71,6 +73,7 @@ DECLARE
   ];
   tabla text;
   faltan integer[];
+  todas text;
   i integer;
   intento integer;
   hay boolean;
@@ -81,24 +84,29 @@ BEGIN
     WHERE reglas[n][1] = tabla
       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = reglas[n][2] AND conrelid = format('%I', tabla)::regclass);
     CONTINUE WHEN faltan IS NULL;
-    FOR intento IN 1..20 LOOP
+    SELECT string_agg(format('(%s)', reglas[n][3]), ' AND ' ORDER BY n) INTO todas FROM unnest(faltan) AS n;
+    FOR intento IN 1..40 LOOP
       BEGIN
-        PERFORM set_config('lock_timeout', '200ms', true);
+        PERFORM set_config('lock_timeout', '100ms', true);
         EXECUTE format('LOCK TABLE %I IN SHARE MODE', tabla);
-        FOREACH i IN ARRAY faltan LOOP
-          EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I WHERE NOT (%s))', tabla, reglas[i][3]) INTO hay;
-          IF hay THEN
-            RAISE EXCEPTION 'Hay filas en "%" que violan %. Esa tabla no se cambió: corrígelas y repite el despliegue tras prisma migrate resolve --rolled-back 20261208130000_candados_de_fila_lote_1_agregar.', tabla, reglas[i][2]
-              USING ERRCODE = 'check_violation';
-          END IF;
-        END LOOP;
+        EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I WHERE NOT (%s))', tabla, todas) INTO hay;
+        IF hay THEN
+          -- Sólo en el camino de error: cuál de las reglas es, para decirlo.
+          FOREACH i IN ARRAY faltan LOOP
+            EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I WHERE NOT (%s))', tabla, reglas[i][3]) INTO hay;
+            IF hay THEN
+              RAISE EXCEPTION 'Hay filas en "%" que violan %. Esa tabla no se cambió: corrígelas y repite el despliegue tras prisma migrate resolve --rolled-back 20261208130000_candados_de_fila_lote_1_agregar.', tabla, reglas[i][2]
+                USING ERRCODE = 'check_violation';
+            END IF;
+          END LOOP;
+        END IF;
         FOREACH i IN ARRAY faltan LOOP
           EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s) NOT VALID', tabla, reglas[i][2], reglas[i][3]);
         END LOOP;
         EXIT;
       EXCEPTION WHEN lock_not_available THEN
-        IF intento = 20 THEN
-          RAISE EXCEPTION 'No se pudo apartar "%" en 20 intentos (una transacción larga la tiene). Esa tabla no se cambió: repite el despliegue tras prisma migrate resolve --rolled-back 20261208130000_candados_de_fila_lote_1_agregar.', tabla
+        IF intento = 40 THEN
+          RAISE EXCEPTION 'No se pudo apartar "%" en 40 intentos (una transacción larga la tiene). Esa tabla no se cambió: repite el despliegue tras prisma migrate resolve --rolled-back 20261208130000_candados_de_fila_lote_1_agregar.', tabla
             USING ERRCODE = 'lock_not_available';
         END IF;
         PERFORM pg_sleep(0.5);

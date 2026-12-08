@@ -244,6 +244,8 @@ describe('candados de fila, lote 1 · la base rechaza la fila imposible', () => 
     ['Payment_negativo_solo_en_devolucion', 'pago', `"type" = NULL, "amount" = -1`],
     ['Payment_negativo_solo_en_devolucion', 'pago', `"type" = 'ADJUSTMENT', "amount" = -1`],
     ['Payment_negativo_solo_en_devolucion', 'pago', `"amount" = 'NaN'`],
+    ['Payment_negativo_solo_en_devolucion', 'reembolso', `"amount" = 'NaN'`],
+    ['Payment_negativo_solo_en_devolucion', 'reembolso', `"tipAmount" = 'NaN', "reopenedTipAmount" = 5`],
     ['Payment_negativo_solo_en_devolucion', 'reembolso', `"type" = 'REGULAR'`],
     ['Payment_saldo_reabierto_acotado', 'pago', `"reopenedAmount" = 0`],
     ['Payment_saldo_reabierto_acotado', 'reembolso', `"reopenedAmount" = 100.01`],
@@ -307,6 +309,7 @@ describe('candados de fila, lote 1 · las migraciones', () => {
   async function conexion(): Promise<Client> {
     const c = new Client({ connectionString: process.env.TEST_DATABASE_URL, connectionTimeoutMillis: 5000 })
     await c.connect()
+    await c.query(`SET lock_timeout = '5s'`) // como el despliegue acotado: nada de aquí espera un candado sin tope
     clientes.push(c)
     return c
   }
@@ -346,37 +349,43 @@ describe('candados de fila, lote 1 · las migraciones', () => {
         await expect(migra.query(AGREGAR)).rejects.toThrow(/Hay filas en "Payment" que violan Payment_saldo_reabierto_acotado/)
         expect(await estadoDe(TRES)).toEqual(Object.fromEntries(TRES.map(n => [n, null])))
 
-        // Corregida la fila, con otra transacción leyendo la tabla de clientes: la migración espera en intentos cortos…
+        // Corregida la fila, con otra transacción ocupando la tabla de clientes. Dos estorbos, uno por cada candado que pide
+        // la migración: una ESCRITURA abierta la detiene en el SHARE, y una LECTURA abierta, al subir al exclusivo.
         await pone('pago', `"reopenedAmount" = NULL`)
         const pid = (await migra.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid
-        await estorbo.query('BEGIN')
-        await estorbo.query('LOCK TABLE "Customer" IN ACCESS SHARE MODE')
-        corriendo = migra.query(AGREGAR)
-        const limite = Date.now() + 5000
-        for (;;) {
-          const [fila] = await prisma.$queryRaw<Array<{ esperando: boolean }>>`
-          SELECT wait_event_type = 'Lock' AS esperando FROM pg_stat_activity WHERE pid = ${pid}`
-          if (fila?.esperando) break
-          if (Date.now() > limite) throw new Error('la migración nunca se puso a esperar la tabla de clientes')
-          await new Promise(r => setTimeout(r, 20))
-        }
-        // …y como son cortos, una escritura de negocio en esa tabla NO se queda formada detrás de la migración: pasa entre dos
-        // intentos (aquí el estorbo sigue ahí; sin los intentos cortos esperaría hasta que el estorbo terminara).
-        const escribio = await Promise.race([
-          pone('cliente', `"loyaltyPoints" = 30`).then(() => true),
-          new Promise<false>(r => setTimeout(() => r(false), 3000)),
-        ])
-        expect(escribio).toBe(true)
-        // …y mientras espera, los candados de pagos ya están confirmados y la migración no retiene nada de esa tabla.
-        expect(await estadoDe(TRES)).toEqual({ ...Object.fromEntries(DE_PAGOS.map(n => [n, false])), Customer_puntos_no_negativos: null })
-        const [{ retenidos }] = await prisma.$queryRaw<Array<{ retenidos: number }>>`
-        SELECT count(*)::int AS retenidos FROM pg_locks
-        WHERE pid = ${pid} AND granted AND locktype = 'relation' AND relation = '"Payment"'::regclass`
-        expect(retenidos).toBe(0)
+        for (const modo of ['ROW EXCLUSIVE', 'ACCESS SHARE']) {
+          await quita('Customer', 'Customer_puntos_no_negativos')
+          await estorbo.query('BEGIN')
+          await estorbo.query(`LOCK TABLE "Customer" IN ${modo} MODE`)
+          corriendo = migra.query(AGREGAR)
+          const limite = Date.now() + 5000
+          for (;;) {
+            const [fila] = await prisma.$queryRaw<Array<{ esperando: boolean }>>`
+              SELECT wait_event_type = 'Lock' AS esperando FROM pg_stat_activity WHERE pid = ${pid}`
+            if (fila?.esperando) break
+            if (Date.now() > limite) throw new Error(`la migración nunca se puso a esperar la tabla de clientes (${modo})`)
+            await new Promise(r => setTimeout(r, 20))
+          }
+          // Como los intentos son cortos (100 ms por candado), una escritura de negocio en esa tabla NO se queda formada
+          // detrás de la migración: pasa en cuanto vence el intento, con el estorbo todavía ahí. Sin intentos cortos
+          // esperaría hasta que el estorbo terminara, y aquí no termina hasta después. El margen cubre un CI cargado.
+          const desde = Date.now()
+          const escribio = await Promise.race([
+            pone('cliente', `"loyaltyPoints" = 30`).then(() => true),
+            new Promise<false>(r => setTimeout(() => r(false), 1500)),
+          ])
+          expect({ modo, escribio, ms: escribio ? Date.now() - desde : null }).toMatchObject({ modo, escribio: true })
+          // Mientras espera, los candados de pagos ya están confirmados y la migración no retiene nada de esa tabla.
+          expect(await estadoDe(TRES)).toEqual({ ...Object.fromEntries(DE_PAGOS.map(n => [n, false])), Customer_puntos_no_negativos: null })
+          const [{ retenidos }] = await prisma.$queryRaw<Array<{ retenidos: number }>>`
+            SELECT count(*)::int AS retenidos FROM pg_locks
+            WHERE pid = ${pid} AND granted AND locktype = 'relation' AND relation = '"Payment"'::regclass`
+          expect(retenidos).toBe(0)
 
-        await estorbo.query('COMMIT')
-        await corriendo
-        expect(await estadoDe(TRES)).toEqual(Object.fromEntries(TRES.map(n => [n, false])))
+          await estorbo.query('COMMIT')
+          await corriendo
+          expect(await estadoDe(TRES)).toEqual(Object.fromEntries(TRES.map(n => [n, false])))
+        }
         await migra.query(VALIDAR)
         expect(await estadoDe()).toEqual(Object.fromEntries(CANDADOS.map(n => [n, true])))
       } finally {
@@ -384,7 +393,8 @@ describe('candados de fila, lote 1 · las migraciones', () => {
         // Primero se suelta el estorbo y se espera a la migración en vuelo, para que la restauración no compita con ella.
         await estorbo.query('ROLLBACK').catch(() => undefined)
         await corriendo?.catch(() => undefined)
-        await pone('pago', `"reopenedAmount" = NULL`).catch(() => undefined)
+        // Sin tragarse el error: si la fila no se pudo sanear, que se vea aquí y no en el archivo que sigue.
+        await pone('pago', `"reopenedAmount" = NULL`)
         const c = await conexion()
         await c.query(AGREGAR)
         await c.query(VALIDAR)
