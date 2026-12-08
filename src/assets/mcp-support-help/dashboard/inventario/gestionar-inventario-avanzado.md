@@ -79,8 +79,9 @@ volver a capturar y recarga la página. Abre **Crear Orden** o vuelve a abrir **
 
 Para dar de alta a un proveedor desde **Crear Orden**, busca su nombre y toca **Crear «nombre»**. Se abre la ventana **Detalles del Nuevo
 Proveedor** sobre la orden. Toca **Guardar Proveedor**. Mientras ves **Guardando proveedor…**, los campos y la orden quedan bloqueados.
-Al terminar, la ventana se cierra y aparece el nombre del proveedor elegido. Si hay un error, la ventana muestra el motivo y conserva lo que
-escribiste. Mientras la orden dice **Guardando la orden…**, espera a que termine para cambiar datos.
+Al terminar, la ventana se cierra y aparece el nombre del proveedor elegido. Si ves **Ese proveedor ya existe. Elígelo de la lista.**,
+toca **Elegir** seguido de su nombre en esa misma ventana. El proveedor queda seleccionado en la orden. Para otros errores, la ventana
+muestra el motivo y conserva lo que escribiste. Mientras la orden dice **Guardando la orden…**, espera a que termine para cambiar datos.
 
 Si ves **No pudimos confirmar el guardado** y la captura sigue abierta, toca **Reintentar**. El panel repite el mismo envío aunque el
 proveedor ya no aparezca en la lista. Si cerraste la captura, busca el folio en **Inventario > Pedidos** de la misma sucursal antes de

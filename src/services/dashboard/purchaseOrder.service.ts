@@ -815,7 +815,7 @@ async function checkDuplicatePurchaseOrder(
       AND po."createdInDashboard"
       ${allowDuplicateOf.length ? Prisma.sql`AND po.id NOT IN (${Prisma.join(allowDuplicateOf)})` : Prisma.empty}
       AND po."createdAt" >= ${utcTs(since)}
-      AND po.status <> 'CANCELLED'
+      AND po.status IN ('CONFIRMED', 'SHIPPED', 'PARTIAL', 'RECEIVED')
       AND requested.lines = (
         SELECT jsonb_agg(line ORDER BY line)
         FROM "PurchaseOrderItem" item
@@ -846,7 +846,7 @@ export async function createPurchaseOrder(
   if (data.expectedStaffId && data.expectedStaffId !== staffId) {
     throw new ConflictError('Cambió la cuenta. Vuelve a entrar con la cuenta que inició la orden.', 'PURCHASE_ORDER_ACTOR_CHANGED')
   }
-  const confirmedFromDashboard = origin === 'dashboard' && data.status === PurchaseOrderStatus.CONFIRMED
+  const fromDashboard = origin === 'dashboard'
   const prepare = async (db: Prisma.TransactionClient = prisma) => {
     // Verify supplier exists and belongs to venue
     const supplier = await db.supplier.findFirst({
@@ -921,7 +921,7 @@ export async function createPurchaseOrder(
         }
       })
       const expectedDeliveryDate = data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined
-      if (confirmedFromDashboard) {
+      if (fromDashboard && data.status === PurchaseOrderStatus.CONFIRMED && data.operationId) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`purchase-order-confirm:${venueId}:${data.supplierId}`}, 0))`
         await checkDuplicatePurchaseOrder(tx, venueId, data.supplierId, items, data.allowDuplicateOf)
       }
@@ -942,7 +942,7 @@ export async function createPurchaseOrder(
           total: totalAmount,
           notes: data.notes,
           createdBy: staffId,
-          createdInDashboard: confirmedFromDashboard,
+          createdInDashboard: fromDashboard,
           // Shipping address fields
           shippingAddressType: data.shippingAddressType || 'VENUE',
           shippingAddress: data.shippingAddress,

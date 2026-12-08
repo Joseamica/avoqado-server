@@ -200,7 +200,7 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
       inventoryRouter,
     )
     const errorHandler: ErrorRequestHandler = (err: AppError, _req, res, _next) => {
-      res.status(err.statusCode ?? 500).json({ message: err.message, code: err.code })
+      res.status(err.statusCode ?? 500).json({ message: err.message, code: err.code, details: err.details })
     }
     app.use(errorHandler)
     return { http: request(app), path: `/venues/${n.venueId}/inventory/purchase-orders` }
@@ -278,7 +278,7 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     expect(nCorreos()).toBe(1)
   })
 
-  it('b13: una confirmación del panel nuevo compara duplicados aun cuando no envía llave de guardado', async () => {
+  it('r13-1: una alta confirmada sin llave no activa el aviso del panel', async () => {
     const n = await negocio()
     const { http, path } = comprasDelPanel(n)
     const payload = { ...datosConLlave(n), operationId: undefined }
@@ -289,10 +289,48 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
       .post(path)
       .set(contractHeader, '2')
       .send({ ...payload, status: 'CONFIRMED' })
-    expect(duplicate).toMatchObject({ status: 409, body: { code: 'PURCHASE_ORDER_DUPLICATE' } })
-    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId, status: 'CONFIRMED' } })).toBe(1)
+    expect(duplicate).toMatchObject({ status: 201, body: { data: { status: 'CONFIRMED' } } })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId, status: 'CONFIRMED' } })).toBe(2)
     expect((await leer(anterior.id)).orderNumber).toMatch(/-001$/)
   })
+
+  it('r13-1: otra alta directa advierte del borrador del panel después de confirmarlo', async () => {
+    const n = await negocio()
+    const buyerB = await prisma.staff.create({
+      data: { email: `buyer-b-${n.venueId}@example.invalid`, firstName: 'Comprador', lastName: 'B' },
+    })
+    staffIds.push(buyerB.id)
+    const buyerA = comprasDelPanel(n)
+    const { http, path } = comprasDelPanel({ ...n, staffId: buyerB.id })
+    const draft = await buyerA.http.post(path).set(contractHeader, '2').send(datosConLlave(n))
+    expect(draft).toMatchObject({ status: 201, body: { data: { status: 'DRAFT' } } })
+    const { id, orderNumber } = draft.body.data
+    const payload = { ...datosConLlave(n), status: 'CONFIRMED', expectedStaffId: buyerB.id }
+
+    expect(await buyerA.http.put(`${path}/${id}`).send({ status: 'CONFIRMED' })).toMatchObject({ status: 200 })
+    expect(await http.post(path).set(contractHeader, '2').send(payload)).toMatchObject({
+      status: 409,
+      body: { code: 'PURCHASE_ORDER_DUPLICATE', details: { id, orderNumber } },
+    })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
+    expect(
+      await http
+        .post(path)
+        .set(contractHeader, '2')
+        .send({ ...payload, allowDuplicateOf: [id] }),
+    ).toMatchObject({ status: 201 })
+  })
+
+  it.each(['DRAFT', 'PENDING_APPROVAL', 'REJECTED', 'APPROVED', 'SENT'] as const)(
+    'r13-1: una compra del panel en %s no activa el aviso',
+    async status => {
+      const n = await negocio()
+      const draft = await confirmar(n, { status: 'DRAFT' })
+      expect(draft).toMatchObject({ status: 'DRAFT', createdInDashboard: true })
+      await prisma.purchaseOrder.update({ where: { id: draft.id }, data: { status } })
+      await expect(confirmar(n)).resolves.toMatchObject({ status: 'CONFIRMED' })
+    },
+  )
 
   it('b13: un renglón sin id toma la equivalencia vigente aunque coincida con el que reemplaza', async () => {
     const n = await negocio()
@@ -321,21 +359,24 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
   })
 
-  it('r8-1: fecha prevista, notas, tasas y estado no ocultan la compra parecida', async () => {
-    const n = await negocio()
-    const tomorrow = new Date(Date.now() + 86_400_000)
-    const later = new Date(Date.now() + 2 * 86_400_000)
-    const original = await confirmar(n, { expectedDeliveryDate: tomorrow.toISOString(), notes: 'Entregar a las 8' })
-    await prisma.purchaseOrder.update({ where: { id: original.id }, data: { status: 'APPROVED' } })
-    await expect(
-      confirmar(n, { expectedDeliveryDate: later.toISOString(), notes: 'Entregar a las 16', taxRate: 0.16 }),
-    ).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'PURCHASE_ORDER_DUPLICATE',
-      details: { id: original.id, orderNumber: original.orderNumber, createdAt: expect.any(Date) },
-    })
-    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
-  })
+  it.each(['SHIPPED', 'PARTIAL', 'RECEIVED'] as const)(
+    'r8-1: fecha prevista, notas, tasas y estado %s no ocultan la compra parecida',
+    async status => {
+      const n = await negocio()
+      const tomorrow = new Date(Date.now() + 86_400_000)
+      const later = new Date(Date.now() + 2 * 86_400_000)
+      const original = await confirmar(n, { expectedDeliveryDate: tomorrow.toISOString(), notes: 'Entregar a las 8' })
+      await prisma.purchaseOrder.update({ where: { id: original.id }, data: { status } })
+      await expect(
+        confirmar(n, { expectedDeliveryDate: later.toISOString(), notes: 'Entregar a las 16', taxRate: 0.16 }),
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PURCHASE_ORDER_DUPLICATE',
+        details: { id: original.id, orderNumber: original.orderNumber, createdAt: expect.any(Date) },
+      })
+      expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
+    },
+  )
 
   it.each([
     { shippingAddressType: 'VENUE' },
