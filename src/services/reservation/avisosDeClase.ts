@@ -5,7 +5,8 @@
  * demora el guardado de RECEPCIÓN, y uno que falla no detiene a los demás. Releen la reserva justo antes de CADA envío: si mientras
  * tanto se canceló o la clase se volvió a mover (otra marca), ese aviso ya no es el vigente y no sale (Codex r1 #2).
  * Son de mejor esfuerzo, como el resto de los avisos de reservas: no hay reintento si el proceso muere a medio envío (Codex r1 #1,
- * muy raro); la clienta conserva su liga con la hora vigente.
+ * muy raro); la clienta conserva su liga con la hora vigente. Salen UNO POR UNO (Resend limita los envíos por segundo de toda la
+ * cuenta; Codex r4 #3) y ninguno se espera más de `ESPERA_POR_ENVIO_MS`: uno que no contesta no frena a los demás (Codex r3 #4).
  * La socia de un pase (TotalPass, Wellhub) no los recibe: el cambio se lo comunica su app (Codex r1 #3).
  */
 import { formatInTimeZone } from 'date-fns-tz'
@@ -29,6 +30,23 @@ const SELECT_DEL_AVISO = {
   product: { select: { name: true } },
   aggregatorBooking: { select: { id: true } },
 } as const
+
+const ESPERA_POR_ENVIO_MS = 15_000
+
+/** Espera el envío hasta `ESPERA_POR_ENVIO_MS`; si no contesta, sigue sin él (el envío sigue solo). Un error sí se propaga. */
+async function sinColgarse<T>(envio: Promise<T>, que: string): Promise<T | 'SIN_RESPUESTA'> {
+  let reloj: NodeJS.Timeout | undefined
+  const limite = new Promise<'SIN_RESPUESTA'>(resolve => {
+    reloj = setTimeout(() => resolve('SIN_RESPUESTA'), ESPERA_POR_ENVIO_MS)
+  })
+  try {
+    const r = await Promise.race([envio, limite])
+    if (r === 'SIN_RESPUESTA') logger.warn(`${que} no contestó en ${ESPERA_POR_ENVIO_MS / 1000} s; sigo con las demás`)
+    return r
+  } finally {
+    clearTimeout(reloj)
+  }
+}
 
 async function leer(venueId: string, reservationIds: string[]) {
   const [venue, reservas] = await Promise.all([
@@ -86,8 +104,6 @@ export async function avisarClaseMovida(args: {
     const largo = (d: Date) => formatInTimeZone(d, tz, "EEEE d 'de' MMMM 'de' yyyy, HH:mm", { locale: esLocale })
     const corto = (d: Date) => formatInTimeZone(d, tz, "EEE d 'de' MMM, HH:mm", { locale: esLocale })
     const fecha = formatInTimeZone(nueva, tz, "EEEE d 'de' MMMM", { locale: esLocale })
-    // Cada clienta por su lado (Codex r3 #4): un envío que se queda colgado no deja a las demás sin aviso hasta que empieza la clase.
-    // ponytail: sin tope de envíos a la vez; lo acota el cupo de la clase.
     const avisarA = async (r: (typeof reservas)[number]) => {
       // La PENDIENTE no recibe nada, como al reservar. La que ya tiene otra hora la dejó atrás otro movimiento: el vigente es ese.
       if (r.status !== 'CONFIRMED' || r.startsAt.getTime() !== nueva.getTime()) return
@@ -98,16 +114,19 @@ export async function avisarClaseMovida(args: {
       const customerName = r.guestName ?? 'Cliente'
       if (email && (await sigueVigente(venueId, r.id, marca))) {
         try {
-          const enviado = await emailService.sendReservationRescheduledEmail(email, {
-            customerName,
-            venueName: venue.name,
-            serviceName: clase,
-            oldDateTime: largo(antes),
-            newDateTime: largo(nueva),
-            confirmationCode: r.confirmationCode,
-            manageUrl,
-            customMessage: `${venue.name} cambió la hora de tu clase. Si ya no puedes asistir, ${puede.correo}.`,
-          })
+          const enviado = await sinColgarse(
+            emailService.sendReservationRescheduledEmail(email, {
+              customerName,
+              venueName: venue.name,
+              serviceName: clase,
+              oldDateTime: largo(antes),
+              newDateTime: largo(nueva),
+              confirmationCode: r.confirmationCode,
+              manageUrl,
+              customMessage: `${venue.name} cambió la hora de tu clase. Si ya no puedes asistir, ${puede.correo}.`,
+            }),
+            `[CLASE MOVIDA] El correo de ${r.confirmationCode}`,
+          )
           if (enviado === false) logger.warn(`[CLASE MOVIDA] El correo de ${r.confirmationCode} no salió`)
         } catch (err) {
           logger.warn(`[CLASE MOVIDA] Falló el correo de ${r.confirmationCode}: ${(err as Error).message}`)
@@ -116,19 +135,22 @@ export async function avisarClaseMovida(args: {
       if (phone && (await sigueVigente(venueId, r.id, marca))) {
         try {
           // Plantilla aprobada `reservation_reschedule` ({{5}} texto libre), la misma del cambio de clase.
-          await sendReservationRescheduleWhatsApp(phone, {
-            customerName,
-            venueName: venue.name,
-            date: fecha.charAt(0).toUpperCase() + fecha.slice(1),
-            time: formatInTimeZone(nueva, tz, 'HH:mm'),
-            message: `Antes: ${clase} ${corto(antes)}. Si ya no puedes, ${puede.whats}: ${manageUrl}`,
-          })
+          await sinColgarse(
+            sendReservationRescheduleWhatsApp(phone, {
+              customerName,
+              venueName: venue.name,
+              date: fecha.charAt(0).toUpperCase() + fecha.slice(1),
+              time: formatInTimeZone(nueva, tz, 'HH:mm'),
+              message: `Antes: ${clase} ${corto(antes)}. Si ya no puedes, ${puede.whats}: ${manageUrl}`,
+            }),
+            `[CLASE MOVIDA] El WhatsApp de ${r.confirmationCode}`,
+          )
         } catch (err) {
           logger.warn(`[CLASE MOVIDA] Falló el WhatsApp de ${r.confirmationCode}: ${(err as Error).message}`)
         }
       }
     }
-    await Promise.allSettled(reservas.map(avisarA))
+    for (const r of reservas) await avisarA(r)
   } catch (err) {
     logger.error(`❌ [CLASE MOVIDA] No se pudieron mandar los avisos (venue ${venueId})`, err)
   }
@@ -142,24 +164,40 @@ export async function avisarClaseCancelada(args: { venueId: string; reservationI
     const { venue, reservas } = await leer(venueId, reservationIds)
     if (!venue) return
     const tz = venue.timezone || 'America/Mexico_City'
+    // Codex r4 #5: «te devolvimos tu clase» sólo a quien de verdad se le devolvió (un paquete ya reembolsado no la recupera).
+    const devueltas = new Set(
+      (
+        await prisma.creditTransaction.findMany({
+          where: { venueId, reservationId: { in: reservas.map(r => r.id) }, type: 'REFUND', quantity: { gt: 0 } },
+          select: { reservationId: true },
+          distinct: ['reservationId'],
+          take: reservas.length,
+        })
+      ).map(t => t.reservationId),
+    )
     for (const r of reservas) {
       if (r.status !== 'CANCELLED') continue
       const email = r.guestEmail || r.customer?.email
       if (!email) continue
       const dia = formatInTimeZone(r.startsAt, tz, "EEEE d 'de' MMMM 'de' yyyy", { locale: esLocale })
       try {
-        const enviado = await emailService.sendReservationCancelledEmail(email, {
-          customerName: r.guestName ?? 'Cliente',
-          venueName: venue.name,
-          venueSlug: venue.slug,
-          confirmationCode: r.confirmationCode,
-          dateLong: dia.charAt(0).toUpperCase() + dia.slice(1),
-          time: formatInTimeZone(r.startsAt, tz, 'HH:mm'),
-          reason: `${venue.name} canceló la clase. Si la reservaste con un paquete, ya te devolvimos tu clase.`,
-          cancelledBy: 'STAFF',
-          // «Reservar nuevo horario» va a la página del estudio, que enseña sus clases (la de citas las esconde; Codex r2 #6).
-          bookAgainUrl: `${process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'}/${venue.slug}`,
-        })
+        const enviado = await sinColgarse(
+          emailService.sendReservationCancelledEmail(email, {
+            customerName: r.guestName ?? 'Cliente',
+            venueName: venue.name,
+            venueSlug: venue.slug,
+            confirmationCode: r.confirmationCode,
+            dateLong: dia.charAt(0).toUpperCase() + dia.slice(1),
+            time: formatInTimeZone(r.startsAt, tz, 'HH:mm'),
+            reason: devueltas.has(r.id)
+              ? `${venue.name} canceló la clase. Ya regresamos la clase a tu paquete.`
+              : `${venue.name} canceló la clase.`,
+            cancelledBy: 'STAFF',
+            // «Reservar nuevo horario» va a la página del estudio, que enseña sus clases (la de citas las esconde; Codex r2 #6).
+            bookAgainUrl: `${process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'}/${venue.slug}`,
+          }),
+          `[CLASE CANCELADA] El correo de ${r.confirmationCode}`,
+        )
         if (enviado === false) logger.warn(`[CLASE CANCELADA] El correo de ${r.confirmationCode} no salió`)
       } catch (err) {
         logger.warn(`[CLASE CANCELADA] Falló el correo de ${r.confirmationCode}: ${(err as Error).message}`)

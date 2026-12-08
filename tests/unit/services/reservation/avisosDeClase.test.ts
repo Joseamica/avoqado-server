@@ -55,6 +55,7 @@ beforeEach(() => {
   mockWhats.mockResolvedValue(true)
   mockAjustes.mockResolvedValue(DEJA_TODO)
   P.reservation.findFirst.mockResolvedValue({ status: 'CONFIRMED', classTimeChangedAt: MARCA } as any)
+  P.creditTransaction.findMany.mockResolvedValue([])
 })
 
 describe('avisarClaseMovida', () => {
@@ -185,16 +186,38 @@ describe('avisarClaseMovida', () => {
   })
 
   // Codex r3 #4: un correo que se queda colgado no deja a las demás sin aviso hasta que empieza la clase.
-  it('un envío que no contesta no detiene el aviso de las demás', async () => {
-    P.reservation.findMany.mockResolvedValue([
-      reserva({ id: 'r1', guestEmail: 'lenta@correo.mx' }),
-      reserva({ id: 'r2', guestEmail: 'b@correo.mx' }),
-    ] as any)
-    mockReagendada.mockImplementation((email: string) => (email === 'lenta@correo.mx' ? new Promise(() => {}) : Promise.resolve(true)))
-    void avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2'], antes: ANTES, nueva: AHORA, marca: MARCA })
-    await new Promise(r => setTimeout(r, 20))
-    expect(mockReagendada).toHaveBeenCalledWith('b@correo.mx', expect.anything())
-    expect(mockWhats).toHaveBeenCalledTimes(1)
+  it('un envío que no contesta en 15 s no detiene el aviso de las demás', async () => {
+    jest.useFakeTimers()
+    try {
+      P.reservation.findMany.mockResolvedValue([
+        reserva({ id: 'r1', guestEmail: 'lenta@correo.mx' }),
+        reserva({ id: 'r2', guestEmail: 'b@correo.mx' }),
+      ] as any)
+      mockReagendada.mockImplementation((email: string) => (email === 'lenta@correo.mx' ? new Promise(() => {}) : Promise.resolve(true)))
+      const fin = avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2'], antes: ANTES, nueva: AHORA, marca: MARCA })
+      await jest.advanceTimersByTimeAsync(15_000)
+      await fin
+      expect(mockReagendada).toHaveBeenCalledWith('b@correo.mx', expect.anything())
+      expect(mockWhats).toHaveBeenCalledTimes(2)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  // Codex r4 #3: Resend limita los envíos por segundo de toda la cuenta: una clase llena no los manda todos juntos.
+  it('manda los avisos uno por uno', async () => {
+    P.reservation.findMany.mockResolvedValue(['r1', 'r2', 'r3'].map(id => reserva({ id, guestEmail: `${id}@correo.mx` })) as any)
+    let enCurso = 0
+    let maximo = 0
+    mockReagendada.mockImplementation(async () => {
+      maximo = Math.max(maximo, ++enCurso)
+      await new Promise(r => setTimeout(r, 5))
+      enCurso--
+      return true
+    })
+    await avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2', 'r3'], antes: ANTES, nueva: AHORA, marca: MARCA })
+    expect(mockReagendada).toHaveBeenCalledTimes(3)
+    expect(maximo).toBe(1)
   })
 
   it('sin reservas no lee nada', async () => {
@@ -226,6 +249,21 @@ describe('avisarClaseCancelada', () => {
         bookAgainUrl: expect.stringMatching(/\/estudio-uno$/),
       }),
     )
+  })
+
+  // Codex r4 #5: el correo dice que se devolvió la clase sólo si de verdad se devolvió (un paquete ya reembolsado no la recupera).
+  it('dice «Ya regresamos la clase a tu paquete» sólo a quien se le devolvió', async () => {
+    P.reservation.findMany.mockResolvedValue([
+      reserva({ status: 'CANCELLED' }),
+      reserva({ id: 'r2', status: 'CANCELLED', guestEmail: 'b@correo.mx' }),
+    ] as any)
+    P.creditTransaction.findMany.mockResolvedValue([{ reservationId: 'r1' }] as any)
+
+    await avisarClaseCancelada({ venueId: 'v1', reservationIds: ['r1', 'r2'] })
+
+    const motivo = (email: string) => mockCancelada.mock.calls.find(([e]) => e === email)?.[1].reason
+    expect(motivo('ana@correo.mx')).toBe('Estudio Uno canceló la clase. Ya regresamos la clase a tu paquete.')
+    expect(motivo('b@correo.mx')).toBe('Estudio Uno canceló la clase.')
   })
 
   it('no avisa a la socia de un pase', async () => {

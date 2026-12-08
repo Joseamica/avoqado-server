@@ -613,12 +613,12 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
     // D1 (hz:6ecaa6e1:D1): las reservas de una clase copian su hora al nacer. Si la clase se mueve, se mueven con ella; si no, la
     // liga («Cambiar horario» y su plazo), los recordatorios y el «No Show» automático usarían la hora vieja.
     let movidas: { id: string }[] = []
-    // Las dos horas, la de antes y la nueva, todavía por venir: correr una clase que ya empezó no da derecho a cancelar gratis
-    // (Codex r2 #2).
+    // Decisión A del founder (8-dic): CUALQUIER cambio de la hora de inicio que deje la clase por venir cuenta, aunque ya hubiera
+    // empezado (RECEPCIÓN la corrió porque la coach no llegó): la clienta se entera y cancelar no le cuesta hasta la hora nueva.
+    // Antes también se exigía que la hora vieja fuera futura (Codex r2 #2); eso abría carreras con una cancelación en curso y
+    // con dos ediciones seguidas (Codex r4 #2 y #4).
     const seMovioUnaClaseFutura =
-      updated.startsAt.getTime() !== session.startsAt.getTime() &&
-      session.startsAt.getTime() > checkedAt.getTime() &&
-      updated.startsAt.getTime() > checkedAt.getTime()
+      updated.startsAt.getTime() !== session.startsAt.getTime() && updated.startsAt.getTime() > checkedAt.getTime()
     if (updated.startsAt.getTime() !== session.startsAt.getTime() || updated.endsAt.getTime() !== session.endsAt.getTime()) {
       try {
         movidas = await tx.reservation.updateManyAndReturn({
@@ -630,9 +630,8 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
             blockedEndsAt: updated.endsAt,
             duration: updated.duration,
             // hz:6ecaa6e1:D2: el ESTUDIO cambió la hora de inicio de una clase ya reservada: cancelarla o cambiarla ya no le cuesta
-            // a la clienta hasta que empiece (`politicaDeCancelacionDeLaReserva`). Cambiar sólo el fin no cuenta, ni corregir la
-            // hora de una clase que ya pasó (Codex r1 #4). Mover el inicio de una clase que ya empezó BORRA la marca de una edición
-            // anterior: ni la cancelación gratis ni su aviso pendiente siguen valiendo (Codex r3 #3).
+            // a la clienta hasta que empiece (`politicaDeCancelacionDeLaReserva`). Cambiar sólo el fin no cuenta, ni pasar la
+            // hora a una que ya pasó (Codex r1 #4): eso BORRA la marca anterior y su aviso pendiente ya no sale.
             ...(seMovioUnaClaseFutura
               ? { classTimeChangedAt: checkedAt }
               : updated.startsAt.getTime() !== session.startsAt.getTime()

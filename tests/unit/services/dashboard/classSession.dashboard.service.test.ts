@@ -925,18 +925,26 @@ describe('ClassSession Dashboard Service', () => {
         prismaMock.classSession.update.mockResolvedValue(makeSession({ startsAt: new Date('2026-03-01T10:30:00Z') }))
         await updateClassSession(VENUE_ID, SESSION_ID, { startsAt: '2026-03-01T10:30:00Z' } as any)
 
-        // Codex r2 #2: una clase que ya empezó, corrida a más tarde, tampoco.
+        expect(movidaMock).not.toHaveBeenCalled()
+        // Ninguna marca las reservas: cancelar después sigue con la política del negocio (Codex r1 #4). Pasar el inicio a una hora
+        // que ya pasó BORRA la marca de una edición anterior.
+        const datos = prismaMock.reservation.updateManyAndReturn.mock.calls.map(([args]) => args.data)
+        expect(datos[0]).not.toHaveProperty('classTimeChangedAt')
+        expect(datos[1].classTimeChangedAt).toBeNull()
+      })
+
+      // Decisión A del founder (8-dic): correr a más tarde una clase que ya empezó SÍ cuenta (Codex r4 #2 y #4).
+      it('correr a más tarde una clase que ya empezó la marca y avisa', async () => {
         const empezo = futuro(-0.5)
         prismaMock.$queryRaw.mockResolvedValue([makeLockedSession({ startsAt: empezo, endsAt: futuro(0.5) })])
         prismaMock.classSession.update.mockResolvedValue(makeSession({ startsAt: futuro(1), endsAt: futuro(2) }))
+        prismaMock.reservation.updateManyAndReturn.mockResolvedValue([{ id: 'res-a' }] as any)
+
         await updateClassSession(VENUE_ID, SESSION_ID, { startsAt: futuro(1).toISOString(), endsAt: futuro(2).toISOString() } as any)
 
-        expect(movidaMock).not.toHaveBeenCalled()
-        // Ninguna marca las reservas: cancelar después sigue con la política del negocio (Codex r1 #4). Mover el inicio de una clase
-        // que ya empezó BORRA la marca de una edición anterior (Codex r3 #3).
-        const datos = prismaMock.reservation.updateManyAndReturn.mock.calls.map(([args]) => args.data)
-        expect(datos[0]).not.toHaveProperty('classTimeChangedAt')
-        expect(datos.slice(1).map(d => d.classTimeChangedAt)).toEqual([null, null])
+        const marca = prismaMock.reservation.updateManyAndReturn.mock.calls[0][0].data.classTimeChangedAt
+        expect(marca).toBeInstanceOf(Date)
+        expect(movidaMock).toHaveBeenCalledWith(expect.objectContaining({ reservationIds: ['res-a'], antes: empezo, marca }))
       })
 
       it('si el guardado falla no avisa', async () => {

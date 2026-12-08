@@ -1485,6 +1485,9 @@ export async function cancelReservation(
             venueId,
             reservationId: cancelada.id,
             startsAt: cancelada.startsAt,
+            // Codex r4 #1: el plazo se mide con el MISMO instante con que la liga admitió la cancelación, no con el reloj de la
+            // escritura: si no, una cancelación aceptada antes del corte se escribía después y perdía lo prometido.
+            ahora: decididaEn,
             policy: {
               creditRefundMode: politica.creditRefundMode,
               creditFreeRefundHoursBefore: politica.creditFreeRefundHoursBefore,
@@ -1497,7 +1500,9 @@ export async function cancelReservation(
         // hz:ea4f509b:D2 (dirección A, 7-dic): lo del depósito ya pagado se decide AQUÍ, con la cancelación: se retiene o queda la
         // devolución pedida. La hace un solo dueño (`devolucionDelDeposito.ts`): el intento de abajo y, si no llega, el reintento.
         if (cancelada.depositStatus === 'PAID' && cancelada.depositProcessorRef && cancelada.refundStatus == null) {
-          const deposito = retieneElDeposito(politica, cancelada.startsAt) ? { depositStatus: 'FORFEITED' as const } : devolucionPedida()
+          const deposito = retieneElDeposito(politica, cancelada.startsAt, decididaEn)
+            ? { depositStatus: 'FORFEITED' as const }
+            : devolucionPedida()
           await tx.reservation.update({ where: { id: cancelada.id }, data: deposito })
           // La respuesta sale de esta copia: si la lectura final falla, ya dice lo decidido y no «Pago recibido» (Codex r8 A#7).
           Object.assign(cancelada, deposito)
@@ -1545,8 +1550,12 @@ const LECTURA_DEL_DEPOSITO = {
 } as const
 
 /** Cancelar tarde con «retener el depósito» prendido: el negocio se queda con él (una clase entera cancelada nunca pasa por aquí). */
-function retieneElDeposito(cancelacion: { forfeitDeposit: boolean; minHoursBeforeStart: number | null }, startsAt: Date): boolean {
-  const horasQueFaltan = (startsAt.getTime() - Date.now()) / 3_600_000
+function retieneElDeposito(
+  cancelacion: { forfeitDeposit: boolean; minHoursBeforeStart: number | null },
+  startsAt: Date,
+  decididaEn: Date,
+): boolean {
+  const horasQueFaltan = (startsAt.getTime() - decididaEn.getTime()) / 3_600_000
   return cancelacion.forfeitDeposit && horasQueFaltan < (cancelacion.minHoursBeforeStart ?? 0)
 }
 

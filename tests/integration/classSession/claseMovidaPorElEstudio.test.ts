@@ -258,6 +258,24 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
     expect(await saldo(balanceId)).toBe(5)
   })
 
+  // Codex r4 #1: sin clase movida, la liga admitió a 12 h 6 min del inicio (clase completa y depósito de vuelta) y se escribe a
+  // 11 h 54 min; y admitió a 2 h 6 min (sin retener el depósito) y se escribe a 1 h 54 min. Se mide con el instante admitido.
+  it('🔴 cancelación admitida antes del corte: devuelve la clase y no retiene el depósito aunque se escriba después', async () => {
+    const clase = await inscrita(11.9)
+    const deposito = await inscrita(1.9, {
+      depositAmount: new Prisma.Decimal(100),
+      depositStatus: 'PAID',
+      depositProcessorRef: `pi_corte_${RUN}`,
+    })
+    const decididaEn = new Date(Date.now() - 0.2 * H)
+
+    expect((await cancelReservation(venueId!, clase.reservationId, 'CUSTOMER', undefined, { decididaEn })).creditsRefunded).toBe(1)
+    await cancelReservation(venueId!, deposito.reservationId, 'CUSTOMER', undefined, { decididaEn })
+
+    expect(await saldo(clase.balanceId)).toBe(5)
+    expect((await reserva(deposito.reservationId)).depositStatus).not.toBe('FORFEITED')
+  })
+
   it('regresión: cancelar ya empezada la clase movida sigue la política del negocio (no devuelve)', async () => {
     const { reservationId, balanceId } = await movida()
     await yaEmpezo(reservationId)
@@ -299,9 +317,30 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
     }
   })
 
-  // Codex r2 #2 y r3 #3: una clase que ya empezó y RECEPCIÓN corre a más tarde no le da a nadie derecho a cancelar gratis, ni
-  // con la marca de una edición anterior.
-  it('mover a más tarde una clase que ya empezó no la marca, borra la marca anterior y no avisa', async () => {
+  // Decisión A del founder (8-dic): RECEPCIÓN corre a más tarde una clase que ya empezó (la coach no llegó): cuenta como cambio,
+  // se avisa y cancelar no cuesta hasta la hora nueva (Codex r4 #2 y #4: borrar la marca abría carreras).
+  it('🔴 correr a más tarde una clase que ya empezó la marca, avisa y cancelar devuelve la clase', async () => {
+    const { sessionId, reservationId, balanceId } = await inscrita(24)
+    const empezo = new Date(Date.now() - 30 * 60_000)
+    await prisma.classSession.update({ where: { id: sessionId }, data: { startsAt: empezo, endsAt: new Date(empezo.getTime() + H) } })
+    await prisma.reservation.update({ where: { id: reservationId }, data: { startsAt: empezo, endsAt: new Date(empezo.getTime() + H) } })
+    const nueva = new Date(Date.now() + H)
+
+    await updateClassSession(venueId!, sessionId, {
+      startsAt: nueva.toISOString(),
+      endsAt: new Date(nueva.getTime() + H).toISOString(),
+    } as any)
+
+    const movida = await reserva(reservationId)
+    expect(movida.classTimeChangedAt).not.toBeNull()
+    expect(avisarClaseMovida).toHaveBeenCalledWith(
+      expect.objectContaining({ reservationIds: [reservationId], marca: movida.classTimeChangedAt }),
+    )
+    expect((await cancelReservation(venueId!, reservationId, 'CUSTOMER')).creditsRefunded).toBe(1)
+    expect(await saldo(balanceId)).toBe(5)
+  })
+
+  it('pasar el inicio a una hora que ya pasó borra la marca anterior y no avisa', async () => {
     const { sessionId, reservationId } = await inscrita(24)
     const empezo = new Date(Date.now() - 30 * 60_000)
     await prisma.classSession.update({ where: { id: sessionId }, data: { startsAt: empezo, endsAt: new Date(empezo.getTime() + H) } })
@@ -309,7 +348,7 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
       where: { id: reservationId },
       data: { startsAt: empezo, endsAt: new Date(empezo.getTime() + H), classTimeChangedAt: new Date(Date.now() - 2 * H) },
     })
-    const nueva = new Date(Date.now() + H)
+    const nueva = new Date(Date.now() - H)
 
     await updateClassSession(venueId!, sessionId, {
       startsAt: nueva.toISOString(),
