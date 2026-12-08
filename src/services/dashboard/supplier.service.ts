@@ -1,6 +1,6 @@
 import { Supplier, SupplierPricing, Prisma, Unit } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import AppError from '../../errors/AppError'
+import AppError, { BadRequestError } from '../../errors/AppError'
 import { CreateSupplierDto, UpdateSupplierDto } from '../../schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
 import { logAction } from './activity-log.service'
@@ -170,8 +170,16 @@ export async function createSupplierInTx(tx: Prisma.TransactionClient, venueId: 
   const name = data.name.trim()
   // Serialize equal normalized names, including simultaneous MCP/dashboard/XML requests.
   await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`supplier:create:${venueId}:${name.toLowerCase()}`}, 0))`)
-  const existing = await tx.supplier.findFirst({ where: { venueId, name: { equals: name, mode: 'insensitive' } } })
-  if (existing) throw new AppError(`Ya existe un proveedor llamado "${name}". Consulta list_suppliers antes de volver a crearlo.`, 400)
+  const select = { id: true, name: true, email: true, active: true, deletedAt: true } as const
+  const existing =
+    (await tx.supplier.findUnique({ where: { venueId_name: { venueId, name } }, select })) ??
+    (await tx.supplier.findFirst({ where: { venueId, name: { equals: name, mode: 'insensitive' } }, orderBy: { id: 'asc' }, select }))
+  if (existing) {
+    const { deletedAt, ...supplier } = existing
+    throw new BadRequestError(`Ya existe un proveedor llamado "${supplier.name}".`, 'SUPPLIER_NAME_ALREADY_EXISTS', {
+      supplier: { ...supplier, archived: deletedAt !== null },
+    })
+  }
   return tx.supplier.create({ data: { ...data, name, venueId } })
 }
 

@@ -200,6 +200,65 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     return { http: request(app), path: `/venues/${n.venueId}/inventory/purchase-orders` }
   }
 
+  it('r17-1: el PUT parcial conserva el tope y responde la configuración completa', async () => {
+    const n = await negocio()
+    const { http } = comprasDelPanel(n)
+    const path = `/venues/${n.venueId}/inventory/auto-reorder`
+    const inicial = { enabled: false, dailyCapMxn: 500, minUrgency: 'LOW' }
+    expect(await http.put(path).send(inicial)).toMatchObject({ status: 200, body: { config: inicial } })
+    expect(await http.put(path).send({ minUrgency: 'HIGH' })).toMatchObject({
+      status: 200,
+      body: { config: { enabled: false, dailyCapMxn: 500, minUrgency: 'HIGH' } },
+    })
+    const estado = await prisma.venue.findUniqueOrThrow({ where: { id: n.venueId }, select: { autoReorderConfig: true } })
+    expect(estado.autoReorderConfig).toEqual({ enabled: false, dailyCapMxn: 500, minUrgency: 'HIGH' })
+    const bitacora = await prisma.activityLog.findMany({
+      where: { venueId: n.venueId, action: 'AUTO_REORDER_CONFIG_UPDATED' },
+      orderBy: { createdAt: 'asc' },
+      select: { data: true },
+    })
+    expect(bitacora.map(fila => fila.data)).toEqual([{ dailyCapMxn: 500 }, { minUrgency: 'HIGH' }])
+  })
+
+  it('reorden: dos gerentes guardan campos distintos y sigue vigente la regla de dirección', async () => {
+    const n = await negocio()
+    const { http } = comprasDelPanel(n)
+    const path = `/venues/${n.venueId}/inventory/auto-reorder`
+    const responses = await Promise.all([http.put(path).send({ dailyCapMxn: 500 }), http.put(path).send({ minUrgency: 'HIGH' })])
+    expect(responses.map(response => response.status)).toEqual([200, 200])
+    expect((await http.get(path)).body.config).toEqual({ enabled: false, dailyCapMxn: 500, minUrgency: 'HIGH' })
+    expect((await http.put(path).send({ enabled: true })).status).toBe(400)
+    await prisma.venue.update({ where: { id: n.venueId }, data: { address: 'Calle de pruebas' } })
+    expect((await http.put(path).send({ enabled: true, dailyCapMxn: null })).body.config).toEqual({
+      enabled: true,
+      dailyCapMxn: null,
+      minUrgency: 'HIGH',
+    })
+  })
+
+  it.each([false, true])('r17-2: el 400 identifica al proveedor exacto inactivo (borrado: %s)', async archived => {
+    const n = await negocio()
+    const { http } = comprasDelPanel(n)
+    await prisma.supplier.create({ data: { venueId: n.venueId, name: 'CAFE NORTE', email: 'otro@example.invalid' } })
+    const original = await prisma.supplier.create({
+      data: {
+        venueId: n.venueId,
+        name: 'Cafe Norte',
+        email: 'compras@example.invalid',
+        active: false,
+        deletedAt: archived ? new Date() : null,
+      },
+    })
+    expect(await http.post(`/venues/${n.venueId}/inventory/suppliers`).send({ name: 'Cafe Norte' })).toMatchObject({
+      status: 400,
+      body: {
+        code: 'SUPPLIER_NAME_ALREADY_EXISTS',
+        message: 'Ya existe un proveedor llamado "Cafe Norte".',
+        details: { supplier: { id: original.id, name: 'Cafe Norte', email: 'compras@example.invalid', active: false, archived } },
+      },
+    })
+  })
+
   it.each([
     ['es', { quantityOrdered: 0.0004, unitPrice: 100_000 }, 'Máximo 3 decimales'],
     ['en', { unitPrice: 1.123456789 }, 'At most 8 decimal places'],

@@ -1,7 +1,7 @@
 import prisma from '../../utils/prismaClient'
 import { Decimal } from '@prisma/client/runtime/library'
 import { Unit, RawMaterialCategory, Prisma, PurchaseOrderStatus } from '@prisma/client'
-import AppError from '../../errors/AppError'
+import AppError, { NotFoundError } from '../../errors/AppError'
 import { getSupplierRecommendations } from './supplier.service'
 import { logAction } from './activity-log.service'
 import { venueHasFeatureAccess, getVenueBaseTier } from '../access/basePlan.service'
@@ -624,24 +624,51 @@ export async function getAutoReorderConfig(venueId: string): Promise<AutoReorder
  * supplier with the venue as ship-to; without an address that PO would say "N/A", so enabling
  * auto-reorder requires an address.
  */
+function hasDeliveryAddress(address: string | null | undefined): boolean {
+  return !!address?.trim()
+}
+
 export async function venueHasDeliveryAddress(venueId: string): Promise<boolean> {
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { address: true } })
-  return !!venue?.address && venue.address.trim().length > 0
+  return hasDeliveryAddress(venue?.address)
 }
 
 /** Message shown when trying to enable auto-reorder without a venue delivery address. */
 export const AUTO_REORDER_NO_ADDRESS_MSG =
   'Para activar el re-orden automático, primero agrega la dirección de tu sucursal — es a dónde tus proveedores entregarán los pedidos.'
 
-/** Persist a new auto-reorder config (full overwrite of the JSON singleton). */
-export async function setAutoReorderConfig(venueId: string, config: AutoReorderConfig): Promise<AutoReorderConfig> {
-  // Block enabling without a delivery address — the supplier PO email needs a ship-to address.
-  if (config.enabled && !(await venueHasDeliveryAddress(venueId))) {
-    throw new AppError(AUTO_REORDER_NO_ADDRESS_MSG, 400)
-  }
-  await prisma.venue.update({
-    where: { id: venueId },
-    data: { autoReorderConfig: config as unknown as Prisma.InputJsonValue },
+/** Apply only the submitted settings to the current configuration under the venue lock. */
+export async function setAutoReorderConfig(
+  venueId: string,
+  patch: Partial<AutoReorderConfig>,
+  actor?: { staffId: string; provenance?: Record<string, string> },
+): Promise<AutoReorderConfig> {
+  const { config, changes } = await prisma.$transaction(async tx => {
+    const [venue] = await tx.$queryRaw<{ autoReorderConfig: Prisma.JsonValue | null; address: string | null }[]>`
+      SELECT "autoReorderConfig", "address" FROM "Venue" WHERE "id" = ${venueId} FOR UPDATE
+    `
+    if (!venue) throw new NotFoundError('Sucursal no encontrada.')
+    const current = parseAutoReorderConfig(venue.autoReorderConfig)
+    const { enabled, dailyCapMxn, minUrgency } = patch
+    const changes = {
+      ...(enabled !== undefined && enabled !== current.enabled && { enabled }),
+      ...(dailyCapMxn !== undefined && dailyCapMxn !== current.dailyCapMxn && { dailyCapMxn }),
+      ...(minUrgency !== undefined && minUrgency !== current.minUrgency && { minUrgency }),
+    }
+    const config = { ...current, ...changes }
+    if (config.enabled && !hasDeliveryAddress(venue.address)) throw new AppError(AUTO_REORDER_NO_ADDRESS_MSG, 400)
+    if (Object.keys(changes).length) await tx.venue.update({ where: { id: venueId }, data: { autoReorderConfig: config } })
+    return { config, changes }
   })
+  if (Object.keys(changes).length) {
+    await logAction({
+      staffId: actor?.staffId,
+      venueId,
+      action: 'AUTO_REORDER_CONFIG_UPDATED',
+      entity: 'Venue',
+      entityId: venueId,
+      data: { ...changes, ...actor?.provenance },
+    })
+  }
   return config
 }
