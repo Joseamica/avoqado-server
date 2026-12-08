@@ -34,6 +34,7 @@ keywords:
   - la clienta canceló tarde y le regresó su clase
   - les llega aviso cuando muevo una clase
   - cancelé una clase y no sé si avisa
+  - a mi clienta le salió cambió lo que te devolvemos
 ---
 
 ## Antes de empezar
@@ -69,6 +70,7 @@ Una clase se cambia o se cancela en **Reservaciones > Calendario**: abre la clas
 - **Cancelas la clase completa:** cada clienta recibe un correo de cancelación con un botón para reservar otro horario, y sus clases regresan a su paquete.
 - Las socias que reservaron con TotalPass o Wellhub no reciben estos avisos de Avoqado.
 - Si la clienta no cancela y no llega, aplica tu regla de No Show como siempre.
+- Si la clienta abre «Cancelar Reservación» en su liga y, antes de confirmar, empieza la clase o pasa tu plazo de devolución, no se cancela con menos de lo que le prometía: le sale «Cambió lo que te devolvemos si cancelas ahora… Revisa y vuelve a intentarlo.» y su liga le enseña lo que se devolvería ahora. Si vuelve a confirmar, se cancela con eso.
 
 ## Checklist antes de publicar
 
