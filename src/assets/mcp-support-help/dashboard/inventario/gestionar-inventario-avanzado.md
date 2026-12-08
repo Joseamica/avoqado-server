@@ -50,7 +50,7 @@ Ten en cuenta que algunas pantallas son operativas y otras son de auditoría. Co
 ## Enviar una orden del reorden automático
 
 1. Abre el correo del reorden y toca **Revisar y enviar**. También puedes abrir **Inventario > Pedidos > Por enviar** en el panel.
-   **Por enviar** sigue disponible si falla la lista general de pedidos. Si falta su contador, toca **Reintentar** junto a **Por enviar**.
+   Si falla la lista general de pedidos, el panel carga **Por enviar** por separado. Si falla también esa carga, toca **Reintentar**.
 2. Si el panel pide iniciar sesión, usa tu cuenta con permiso para gestionar el inventario de esa sucursal.
 3. Revisa el proveedor, su correo, la dirección de entrega, las cantidades y el **Total con IVA**. Toca **Enviar al proveedor** para confirmar.
    Si el botón está apagado y ves «El reorden automático está apagado», actívalo en **Inventario > Re-orden automático**. Si el aviso
@@ -71,7 +71,12 @@ Si ves «Se rechazó un pedido de uno de estos insumos en los últimos 14 días�
 Para rehacerlo, toca **Cancelar pedido** y después **Ejecutar ahora** en **Inventario > Re-orden automático**. El sistema omite los
 insumos con un rechazo vigente.
 Si ves «No se pudo ejecutar el reorden» o «Hay una corrida o un guardado en curso», vuelve a tocar **Ejecutar ahora** en esa pantalla.
-Si el panel indica que existe otra orden abierta o que se repuso el insumo, revisa el inventario y cancela el borrador que ya no corresponde. Si el total supera el tope diario, el panel conserva la orden para que la revises. Si ves **Envío por comprobar**, comparte el folio con soporte antes de hacer otro pedido de esos insumos. Si cancelas en el panel una orden que ya se envió al proveedor, avísale directamente. El pedido sigue contando para el tope de ese día por el mayor importe entre lo confirmado al proveedor y lo recibido, con IVA. El importe también sigue contado mientras el envío esté por comprobar.
+Si el panel indica que existe otra orden abierta o que se repuso el insumo, revisa el inventario y cancela el borrador que ya no corresponde. Si el total supera el tope diario, el panel conserva la orden para que la revises. Si ves «El servicio de correo rechazó el acceso», el folio vuelve a **Por enviar**. Contacta a soporte antes de volver a enviarlo.
+
+Si ves **Envío por comprobar**, comprueba el folio con el proveedor antes de volver a pedir. Si quieres cerrar esa orden, abre la ficha y
+toca **Cancelar pedido**. El importe reservado se libera del tope diario. Si el proveedor recibió el correo, avísale directamente para
+cancelar la compra. Un pedido cuyo envío ya se confirmó sigue contando para el tope de ese día aunque lo canceles en el panel, por el
+mayor importe entre lo confirmado al proveedor y lo recibido, con IVA.
 
 ## Problemas frecuentes
 

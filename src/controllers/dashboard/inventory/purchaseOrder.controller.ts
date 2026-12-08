@@ -248,7 +248,7 @@ export async function cancelPurchaseOrder(req: Request, res: Response, next: Nex
       purchaseOrderId,
       reason,
       staffId,
-      req.body.onlyPendingAutoReorder === true,
+      req.body.onlyUnconfirmedAutoReorder === true ? 'NEEDS_REVIEW' : req.body.onlyPendingAutoReorder === true,
     )
 
     res.json({

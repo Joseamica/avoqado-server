@@ -98,6 +98,8 @@ export interface EmailSendResult {
   resendId?: string
   errorCode?: string
   transient: boolean
+  statusCode?: number
+  notSent?: true
 }
 
 /**
@@ -108,9 +110,9 @@ export interface EmailSendResult {
  * error de VALIDACIÓN que reintentar no arregla — el correo nunca va a salir sin que alguien
  * corrija el problema primero.
  */
-function isTransientResendStatus(statusCode: number | null | undefined): boolean {
+function isTransientResendStatus(statusCode: number | null | undefined, code: string): boolean {
   if (statusCode == null) return true
-  if (statusCode === 408 || statusCode === 429) return true
+  if (statusCode === 408 || statusCode === 429 || (statusCode === 409 && code === 'concurrent_idempotent_requests')) return true
   return statusCode >= 500
 }
 
@@ -692,7 +694,7 @@ class EmailService {
       // por una falla que ya no existe. El destinatario NO entregable de abajo SÍ es terminal
       // a propósito — ese problema es del destinatario, no del sistema, y no lo arregla nadie
       // con el tiempo.
-      return { ok: false, transient: true, errorCode: 'EMAIL_SERVICE_UNAVAILABLE' }
+      return { ok: false, transient: true, errorCode: 'EMAIL_SERVICE_UNAVAILABLE', notSent: true }
     }
 
     const message = 'sealedRequest' in options ? options.sealedRequest : options
@@ -705,11 +707,11 @@ class EmailService {
         options.logSeguro,
       )
     ) {
-      return { ok: false, transient: false, errorCode: 'UNDELIVERABLE_RECIPIENT' }
+      return { ok: false, transient: false, errorCode: 'UNDELIVERABLE_RECIPIENT', notSent: true }
     }
     const motivoDemo = await omitirPorDemo('correo', message.to)
     // `sin confirmar` (la base no contestó) se reintenta; un demo de verdad nunca se manda.
-    if (motivoDemo) return { ok: false, transient: motivoDemo === 'sin confirmar', errorCode: 'NEGOCIO_DEMO' }
+    if (motivoDemo) return { ok: false, transient: motivoDemo === 'sin confirmar', errorCode: 'NEGOCIO_DEMO', notSent: true }
 
     try {
       // Mismo payload que `sendEmail` — ver ahí el porqué de cada pieza. `from` y `tags` son
@@ -737,7 +739,7 @@ class EmailService {
             }
 
       const frenado = options.antesDeMandar?.()
-      if (frenado) return { ok: false, transient: true, errorCode: frenado }
+      if (frenado) return { ok: false, transient: true, errorCode: frenado, notSent: true }
       const result = await resend.emails.send(emailPayload, options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : undefined)
 
       if (result.error) {
@@ -746,7 +748,8 @@ class EmailService {
         return {
           ok: false,
           errorCode: result.error.name,
-          transient: isTransientResendStatus(result.error.statusCode),
+          transient: isTransientResendStatus(result.error.statusCode, result.error.name),
+          ...(result.error.statusCode != null && { statusCode: result.error.statusCode }),
         }
       }
 
