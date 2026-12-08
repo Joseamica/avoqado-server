@@ -788,17 +788,6 @@ describe('qué da sello y la parte del premio', () => {
       ])
     })
 
-    it('cambiar el combo después no toca un premio ya nacido (nace con su foto y no se vuelve a escribir)', async () => {
-      // El premio pendiente es una fila con `parts` congeladas: la configuración nueva sólo se lee al nacer o reactivarse.
-      mockConfig({ stampRewardType: 'FREE_PRODUCT', stampRewardParts: combo })
-      llenarCartilla()
-      prismaMock.product.findMany.mockResolvedValue([] as any)
-      prismaMock.menuCategory.findMany.mockResolvedValue([] as any)
-      await grantStamp('v1', 'c1', 'o1')
-      expect(prismaMock.stampReward.update).not.toHaveBeenCalled()
-      expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
-    })
-
     it('la reactivación de un premio cancelado congela el combo de hoy', async () => {
       mockConfig({ stampRewardType: 'FREE_PRODUCT', stampRewardParts: combo })
       llenarCartilla()

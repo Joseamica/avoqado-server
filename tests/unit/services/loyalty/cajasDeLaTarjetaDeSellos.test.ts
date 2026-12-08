@@ -123,6 +123,7 @@ describe('combo: cajas que no lo aplican (hz:ca384958:D3)', () => {
       { type: 'POS_ANDROID', version: '2.26.1', _count: { _all: 3 } },
       { type: 'POS_IOS', version: '1.15.12', _count: { _all: 1 } },
     ] as never)
+    prismaMock.terminal.findMany.mockResolvedValue([{ name: 'iPad', type: 'POS_IOS', version: '1.15.12' }] as never)
     await expect(hayCajaQueNoAplicaElCombo('v1')).resolves.toBe(true)
   })
 

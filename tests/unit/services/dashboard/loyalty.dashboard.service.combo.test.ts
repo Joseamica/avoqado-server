@@ -114,7 +114,7 @@ describe('combo en la configuración', () => {
     it('con un combo guardado, una edición con stampRewardProductId y sin stampRewardParts (el MCP certificado) quita el combo, también en la vista previa', async () => {
       prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampRewardParts: COMBO }))
       await updateLoyaltyConfig('v1', { stampRewardProductId: 'p-nuevo' }, 'staff-1')
-      expect(datosEscritos()).toEqual({ stampRewardProductId: 'p-nuevo', stampRewardParts: Prisma.JsonNull })
+      expect(datosEscritos()).toEqual({ stampRewardProductId: 'p-nuevo', stampRewardParts: Prisma.DbNull })
 
       // La vista previa del MCP llama al mismo validador y lee de su resultado qué va a pasar con el combo.
       const previa = await validarProgramaDeSellos(
@@ -136,10 +136,10 @@ describe('combo en la configuración', () => {
     it('cambiar a FIXED_AMOUNT o PERCENTAGE quita el combo', async () => {
       prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampRewardParts: COMBO }))
       await updateLoyaltyConfig('v1', { stampRewardType: 'FIXED_AMOUNT' as any, stampRewardValue: 20 })
-      expect(datosEscritos()).toMatchObject({ stampRewardParts: Prisma.JsonNull })
+      expect(datosEscritos()).toMatchObject({ stampRewardParts: Prisma.DbNull })
       prismaMock.loyaltyConfig.update.mockClear()
       await updateLoyaltyConfig('v1', { stampRewardType: 'PERCENTAGE' as any, stampRewardValue: 10 })
-      expect(datosEscritos()).toMatchObject({ stampRewardParts: Prisma.JsonNull })
+      expect(datosEscritos()).toMatchObject({ stampRewardParts: Prisma.DbNull })
     })
 
     it('una edición que no toca el premio conserva el combo y no pasa por el candado de encendido', async () => {
@@ -249,6 +249,22 @@ describe('combo en la configuración', () => {
       })
     })
 
+    it('cambiar el combo después no toca un premio ya nacido', async () => {
+      const congeladas = [{ tipo: 'PRODUCTO', productId: 'p-pan', nombre: 'Pan' }]
+      const premio = { id: 'rw1', status: 'PENDING', parts: congeladas }
+      prismaMock.stampReward.findUnique.mockResolvedValue(premio as never)
+      prismaMock.stampReward.findFirst.mockResolvedValue(premio as never)
+      prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampRewardParts: COMBO }))
+      const otro = [PAN, { tipo: 'PRODUCTO', productId: 'p-nuevo' }]
+
+      await updateLoyaltyConfig('v1', { stampRewardParts: otro as any }, 'staff-1')
+
+      expect(datosEscritos()).toEqual({ stampRewardParts: otro })
+      expect(prismaMock.stampReward.update).not.toHaveBeenCalled()
+      expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+      expect(premio.parts).toBe(congeladas)
+    })
+
     it('guardar el combo deja ActivityLog con staffId y las partes antes y después', async () => {
       await updateLoyaltyConfig('v1', { stampRewardParts: COMBO as any }, 'staff-1')
       expect(logAction).toHaveBeenCalledWith(
@@ -263,7 +279,7 @@ describe('combo en la configuración', () => {
       prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampRewardParts: COMBO }))
       prismaMock.terminal.groupBy.mockResolvedValue([{ type: 'POS_IOS', version: '1.0', _count: { _all: 1 } }] as never)
       await updateLoyaltyConfig('v1', { stampRewardParts: null }, 'staff-1')
-      expect(datosEscritos()).toEqual({ stampRewardParts: Prisma.JsonNull })
+      expect(datosEscritos()).toEqual({ stampRewardParts: Prisma.DbNull })
       expect(prismaMock.terminal.groupBy).not.toHaveBeenCalled()
       expect(logAction).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ stampRewardParts: { antes: COMBO, despues: null } }) }),

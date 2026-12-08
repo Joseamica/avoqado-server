@@ -5,7 +5,7 @@
  *
  * `null` = esa app todavía no lo aplica (iOS va después): se fija al publicar su versión con este cambio, en el MISMO commit.
  */
-import type { TerminalType } from '@prisma/client'
+import type { Prisma, TerminalType } from '@prisma/client'
 
 import { versionAlMenos } from '@/services/dashboard/receiptLayout/readiness.service'
 import prisma from '@/utils/prismaClient'
@@ -62,13 +62,17 @@ const cajasActivas = (venueId: string, ahora: Date) => ({
  * y sólo después lista con nombre las incompatibles, por los pares que marcó el `groupBy`: así una caja vieja nunca se queda fuera de
  * la lista por el tope de 200. `total` es cuántas son (la lista puede traer menos).
  */
-export async function cajasQueNoAplicanElCombo(venueId: string, ahora = new Date()): Promise<{ cajas: CajaQueNoAplica[]; total: number }> {
+export async function cajasQueNoAplicanElCombo(
+  venueId: string,
+  ahora = new Date(),
+  db: Pick<Prisma.TransactionClient, 'terminal'> = prisma,
+): Promise<{ cajas: CajaQueNoAplica[]; total: number }> {
   const where = cajasActivas(venueId, ahora)
-  const grupos = await prisma.terminal.groupBy({ by: ['type', 'version'], where, _count: { _all: true } })
+  const grupos = await db.terminal.groupBy({ by: ['type', 'version'], where, _count: { _all: true } })
   const viejos = grupos.filter(g => !cajaAplicaElCombo(g.type, g.version))
   const total = viejos.reduce((suma, g) => suma + g._count._all, 0)
   if (viejos.length === 0) return { cajas: [], total: 0 }
-  const cajas = await prisma.terminal.findMany({
+  const cajas = await db.terminal.findMany({
     where: { ...where, OR: viejos.map(g => ({ type: g.type, version: g.version })) },
     select: { name: true, type: true, version: true },
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
@@ -80,10 +84,9 @@ export async function cajasQueNoAplicanElCombo(venueId: string, ahora = new Date
   }
 }
 
-/** ¿Hay al menos una caja activa que no aplica el combo? (`groupBy` sobre todas, sin tope de lista). */
+/** ¿Hay al menos una caja activa que no aplica el combo? */
 export async function hayCajaQueNoAplicaElCombo(venueId: string, ahora = new Date()): Promise<boolean> {
-  const grupos = await prisma.terminal.groupBy({ by: ['type', 'version'], where: cajasActivas(venueId, ahora), _count: { _all: true } })
-  return grupos.some(g => !cajaAplicaElCombo(g.type, g.version))
+  return (await cajasQueNoAplicanElCombo(venueId, ahora)).total > 0
 }
 
 export async function cajasQueNoAplicanLaTarjeta(venueId: string, ahora = new Date()): Promise<CajaQueNoAplica[]> {

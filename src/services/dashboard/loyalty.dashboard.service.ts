@@ -453,11 +453,11 @@ async function leerConfigBloqueada(tx: Prisma.TransactionClient, venueId: string
  * versión con el combo) el combo no existe, haya o no cajas. Después, si alguna caja activa del negocio no lo aplica (también una iOS,
  * que no tiene mínima), se rechaza con la lista de cajas y la versión que necesitan.
  */
-async function exigirCajasAlDiaParaElCombo(venueId: string): Promise<void> {
+async function exigirCajasAlDiaParaElCombo(venueId: string, db: Prisma.TransactionClient = prisma): Promise<void> {
   if (COMBO_MIN_APP_VERSION.POS_ANDROID === null || COMBO_MIN_APP_VERSION.POS_DESKTOP === null) {
     throw new BadRequestError('Los combos todavía no están disponibles', 'STAMP_COMBO_NOT_AVAILABLE')
   }
-  const { cajas, total } = await cajasQueNoAplicanElCombo(venueId)
+  const { cajas, total } = await cajasQueNoAplicanElCombo(venueId, new Date(), db)
   if (total === 0) return
   const nombres = cajas.map(c => c.name).join(', ')
   const faltan = total > cajas.length ? ` y ${total - cajas.length} más` : ''
@@ -528,18 +528,18 @@ export async function updateLoyaltyConfig(
       if (partesFinal) {
         const cambian = JSON.stringify(partesFinal) !== JSON.stringify(partesAntes)
         const seEnciende = !antes.stampsEnabled && (data.stampsEnabled ?? antes.stampsEnabled)
-        if (cambian || seEnciende) await exigirCajasAlDiaParaElCombo(venueId)
+        if (cambian || seEnciende) await exigirCajasAlDiaParaElCombo(venueId, tx)
       }
 
       // La foto de los productos que HOY están en esas categorías: una venta sin red de un producto que cambió de categoría antes de
       // sincronizar sigue calificando (la misma idea y el mismo tope de 5,000 que las promociones de lealtad).
       const fotoDeCategorias =
         categoriasQueDanSello !== undefined ? await productosDeCategorias(tx, venueId, categoriasQueDanSello) : undefined
-      // El combo se escribe aparte (JSON): `null` en el cuerpo es «quitarlo» y se guarda como `JsonNull`.
+      // El combo se escribe aparte (JSON): `null` en el cuerpo es «quitarlo» y se guarda como NULL de SQL (`DbNull`, la única forma de «sin combo»).
       const { stampRewardParts: _comboDelCuerpo, ...datosSinCombo } = data
       const aGuardar = {
         ...datosSinCombo,
-        ...(stampRewardParts !== undefined ? { stampRewardParts: stampRewardParts ?? Prisma.JsonNull } : {}),
+        ...(stampRewardParts !== undefined ? { stampRewardParts: stampRewardParts ?? Prisma.DbNull } : {}),
         // Excluyente: un combo nuevo limpia el producto o la categoría sueltos que hubiera guardados.
         ...(stampRewardParts && antes.stampRewardProductId && data.stampRewardProductId === undefined
           ? { stampRewardProductId: null }

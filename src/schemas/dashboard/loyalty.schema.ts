@@ -76,7 +76,8 @@ export const UpdateLoyaltyConfigSchema = z.object({
           z.object({ tipo: z.literal('CATEGORIA'), categoryId: z.string().min(1, 'La parte del combo no es válida') }),
         ]),
       )
-      .max(50, 'Un combo lleva de 2 a 5 partes')
+      .min(2, 'Un combo lleva de 2 a 5 partes')
+      .max(5, 'Un combo lleva de 2 a 5 partes')
       .nullable()
       .optional(),
     stampRewardLabel: z.string().min(1).max(60, 'La etiqueta del premio no cabe en la tarjeta').optional(),
