@@ -13,6 +13,7 @@
 
 import { Decimal } from '@prisma/client/runtime/library'
 import { calcularTotalesDeOrden, importeDelRenglon } from '@/services/dashboard/purchaseOrder.service'
+import { subtotalDeRenglones } from '@/services/shared/purchaseOrderAmounts'
 
 describe('calcularTotalesDeOrden', () => {
   it('🔴 REGRESIÓN: la comisión SÍ entra en el total', () => {
@@ -73,6 +74,32 @@ describe('calcularTotalesDeOrden', () => {
     expect(commission.toString()).toBe('0')
     expect(totalAmount.toString()).toBe('0')
   })
+
+  it('r14-1: conserva los 88 totales del panel con tasas de cuatro decimales dentro del rango de la base', () => {
+    let casos = 0
+    for (const base of [1000, 1001, 9999999, 99999999999]) {
+      for (const tasa of [1, 125, 1600, 1587, 2000, 5000, 10000]) {
+        for (const tasaComision of [0, 125, 2000, 10000]) {
+          const impuesto = Math.floor((base * tasa + 5000) / 10000)
+          const comision = Math.floor((base * tasaComision + 5000) / 10000)
+          if (impuesto >= 10_000_000_000 || comision >= 10_000_000_000) continue
+          const { subtotal, taxAmount, commission, totalAmount } = calcularTotalesDeOrden(
+            new Decimal(base).div(100),
+            tasa / 10000,
+            tasaComision / 10000,
+          )
+          expect([subtotal, taxAmount, commission, totalAmount].map(importe => importe.mul(100).toNumber())).toEqual([
+            base,
+            impuesto,
+            comision,
+            base + impuesto + comision,
+          ])
+          casos++
+        }
+      }
+    }
+    expect(casos).toBe(88)
+  })
 })
 
 describe('importeDelRenglon', () => {
@@ -84,14 +111,10 @@ describe('importeDelRenglon', () => {
     expect(importeDelRenglon({ unitPrice: 2.01, quantityOrdered: 0.5 }).toFixed()).toBe('1.01')
   })
 
-  it('🔴 dos renglones de $1.005 suman $2.02, lo que se ve en cada uno, y no $2.01 (D51 r4 #4)', () => {
-    const renglones = [1, 2].map(() => importeDelRenglon({ unitPrice: 2.01, quantityOrdered: 0.5 }))
-    const { subtotal } = calcularTotalesDeOrden(
-      renglones.reduce((s, r) => s.add(r), new Decimal(0)),
-      0,
-      0,
-    )
-    expect(subtotal.toFixed(2)).toBe('2.02')
+  it('dos renglones de $1.005 dan $2.02 + $0.32 de impuesto + $0.08 de comisión (r14-1)', () => {
+    const renglon = { unitPrice: 2.01, quantityOrdered: 0.5 }
+    const { subtotal, taxAmount, commission, totalAmount } = calcularTotalesDeOrden(subtotalDeRenglones([renglon, renglon]), 0.16, 0.04)
+    expect([subtotal, taxAmount, commission, totalAmount].map(importe => importe.toFixed(2))).toEqual(['2.02', '0.32', '0.08', '2.42'])
   })
 
   it('medio centavo exacto sube: 1.001 kg × $5 = $5.01, sin errores de flotante (D51 r4 #3)', () => {

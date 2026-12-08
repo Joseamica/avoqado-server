@@ -37,6 +37,7 @@ keywords:
   - guardando proveedor
   - crear orden está apagado mientras guardo el proveedor
   - escríbelo sin comas
+  - no se pudo guardar la configuración del re-orden automático
 ---
 
 ## Antes de empezar
@@ -99,6 +100,9 @@ insumos de la captura sigan disponibles en esa sucursal.
 
 Si **Editar** y **Editar tarifas** están apagados y aparece **No pudimos actualizar la orden.**, toca **Reintentar** en el detalle antes de
 editar.
+
+Si pierdes internet antes de tocar **Guardar** en **Inventario > Re-orden automático**, verás **No se pudo guardar la configuración**.
+Lo que escribiste sigue en la pantalla y puedes editarlo. Cuando vuelva la conexión, toca **Guardar** de nuevo.
 
 ## Cómo investigar diferencias
 
