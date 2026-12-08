@@ -1,8 +1,8 @@
 {
   "pagina": "windows/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb",
-  "version": "2.25.41-escritorio",
+  "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147",
+  "version": "2.25.76-escritorio",
   "pasos": [
     {
       "paso": 1,
@@ -13,14 +13,14 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 170,
+      "linea": 178,
       "cita": "onReservationClick = { onOpenReservation(it.id) },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 210,
-      "cita": "ActionPill(\"Confirmar\", state.isAllowed(ReservationAction.CONFIRM)"
+      "linea": 208,
+      "cita": "ActionPill(\"Confirmar\", libre && state.isAllowed(ReservationAction.CONFIRM), pending == ReservationAction.CONFIRM, onConfirm, Modifier.weight(1f))"
     },
     {
       "paso": 2,
@@ -31,8 +31,8 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 211,
-      "cita": "ActionPill(\"Check-in\", state.isAllowed(ReservationAction.CHECK_IN)"
+      "linea": 209,
+      "cita": "ActionPill(\"Check-in\", libre && state.isAllowed(ReservationAction.CHECK_IN), pending == ReservationAction.CHECK_IN, onCheckIn, Modifier.weight(1f))"
     },
     {
       "paso": 3,
@@ -43,8 +43,8 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 212,
-      "cita": "ActionPill(\"Completar\", state.isAllowed(ReservationAction.COMPLETE)"
+      "linea": 210,
+      "cita": "ActionPill(\"Completar\", libre && state.isAllowed(ReservationAction.COMPLETE), pending == ReservationAction.COMPLETE, onComplete, Modifier.weight(1f))"
     },
     {
       "paso": 4,
@@ -55,8 +55,8 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 213,
-      "cita": "ActionPill(\"No se presentó\", state.isAllowed(ReservationAction.NO_SHOW)"
+      "linea": 211,
+      "cita": "ActionPill(\"No se presentó\", libre && state.isAllowed(ReservationAction.NO_SHOW), pending == ReservationAction.NO_SHOW, onNoShow, Modifier.weight(1f))"
     },
     {
       "paso": 5,
@@ -69,7 +69,7 @@
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 196
+      "linea": 201
     }
   ],
   "plan": [
@@ -81,91 +81,86 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4695
+      "linea": 4737
     }
   ],
   "sinInternet": [
     {
-      "afirmacion": "Sin red la acción se guarda en la cola del aparato",
+      "afirmacion": "Desde la 2.25.76 necesitan internet: sin red no se manda ni se guarda nada en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 108
+      "linea": 216
     },
     {
-      "afirmacion": "WINDOWS: la base Room vive en la carpeta de datos de la computadora (BundledSQLiteDriver)",
-      "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/core/di/DatabaseModule.kt",
-      "linea": 46
+      "afirmacion": "Sale «Sin conexión: para … necesitas internet. Inténtalo cuando regrese.», según la acción",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 416
     },
     {
-      "afirmacion": "WINDOWS: la base de escritorio trae la cola de acciones de reservas",
-      "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/core/di/DatabaseModule.kt",
-      "linea": 85
-    },
-    {
-      "afirmacion": "WINDOWS: al arrancar, la app de escritorio prende el reintentador de reservas (espejo de AvoqadoApp.onCreate)",
-      "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Arranque.kt",
-      "linea": 74
-    },
-    {
-      "afirmacion": "Si aparece «Sin conexión: … al volver el internet»: el aviso de la acción encolada",
+      "afirmacion": "Mientras espera, el botón dice «Guardando…» y los demás salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 70
+      "linea": 248
     },
     {
-      "afirmacion": "Si aparece el aviso: texto del check-in encolado",
+      "afirmacion": "No se repite solo: un solo envío con su tope",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 274
+      "linea": 202
     },
     {
-      "afirmacion": "Si aparece el aviso: el reintentador sólo se despierta cuando cambia la red física (isOnlineFlow), y al arrancar",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationActionsRetrier.kt",
-      "linea": 52
-    },
-    {
-      "afirmacion": "Si aparece el aviso: isOnlineFlow es sólo la red física (isConnected), no si el servidor contesta",
-      "archivo": "app/src/main/java/com/avoqado/pos/core/util/ConnectivityMonitor.kt",
-      "linea": 74
-    },
-    {
-      "afirmacion": "Si aparece el aviso: que el servidor vuelva a contestar es otra señal, que el reintentador no escucha",
-      "archivo": "app/src/main/java/com/avoqado/pos/core/util/ConnectivityMonitor.kt",
-      "linea": 65
-    },
-    {
-      "afirmacion": "Si aparece el aviso: WINDOWS: la red física es «hay una tarjeta de red arriba con dirección»; si sólo se cae el internet, no cambia",
-      "archivo": "desktop/plataforma/src/main/java/android/net/ConnectivityManager.java",
-      "linea": 173
-    },
-    {
-      "afirmacion": "Si aparece el aviso: la app no pinta lo encolado como hecho: la cita se ve como la tiene el SERVIDOR",
+      "afirmacion": "Cada toque lleva su llave: el mismo toque sin respuesta lleva la misma, y Avoqado lo aplica una sola vez",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 263
+      "linea": 180
     },
     {
-      "afirmacion": "Si aparece el aviso: el Calendario se lee del SERVIDOR",
+      "afirmacion": "Si la conexión falla a media espera: «Sin conexión: no sabemos si se guardó. Revisa la reserva.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 98
+      "linea": 393
     },
     {
-      "afirmacion": "Si aparece el aviso: abrir la cita la lee del SERVIDOR",
+      "afirmacion": "Versión anterior: lo guardado sin internet ya no se manda solo y sale en Operaciones por revisar con su motivo",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 403
+    },
+    {
+      "afirmacion": "Versión anterior: si se intentó sin respuesta final, «Pudo haber llegado al servidor…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
+      "linea": 578
+    },
+    {
+      "afirmacion": "Sin respuesta al marcar la llegada, agrega «Si ya dice «En curso», puede que su comanda no haya salido…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 395
+    },
+    {
+      "afirmacion": "«Ya estaba así: no se cambió nada.» sólo cuando el SERVIDOR dice que la llegada ya estaba",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 210
+    },
+    {
+      "afirmacion": "La comanda de la llegada sale una sola vez: sólo si la llegada se aplicó, con la cita abierta y de la sucursal abierta",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
-      "linea": 81
+      "linea": 212
     },
     {
-      "afirmacion": "Si aparece el aviso: el Calendario enseña pendientes, confirmadas y con llegada: una cita cancelada, completada o no presentada sale de la vista",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarUiState.kt",
-      "linea": 18
+      "afirmacion": "Una cita de otra sucursal no imprime en las impresoras de la abierta",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
+      "linea": 213
+    },
+    {
+      "afirmacion": "«Se registró la llegada, pero no se abrió su cuenta. Revisa la cita antes de cobrarla.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
+      "linea": 334
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: el interruptor de reservas es de ESTA computadora (sus preferencias), no del negocio",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsViewModel.kt",
-      "linea": 71
+      "linea": 76
     },
     {
       "ruta": "Antes: el interruptor se lee de las preferencias seguras del equipo",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
-      "linea": 141
+      "linea": 183
     },
     {
       "ruta": "Antes WINDOWS: las preferencias seguras son un archivo de la carpeta de datos de esta computadora",
@@ -180,12 +175,12 @@
     {
       "ruta": "Antes: sin activar, «Más» ofrece «Reservaciones»",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 677
+      "linea": 711
     },
     {
       "ruta": "Antes: el botón «Activar reservas»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsScreen.kt",
-      "linea": 98
+      "linea": 99
     },
     {
       "ruta": "Antes: interruptor local Y plan",
@@ -195,7 +190,7 @@
     {
       "ruta": "Problema: sin reservations:update los botones salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
-      "linea": 40
+      "linea": 43
     }
   ],
   "aparato": {

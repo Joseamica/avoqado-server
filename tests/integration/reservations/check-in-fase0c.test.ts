@@ -124,7 +124,7 @@ describe('Fase 0.C — check-in (integration, real DB)', () => {
     expect(await prisma.order.count({ where: { reservationId: r.id, status: { notIn: ['CANCELLED', 'DELETED'] } } })).toBe(1)
   })
 
-  it('test 10: orden CANCELLED previa ⇒ el check-in crea un REEMPLAZO (el índice parcial lo permite; la cancelada no bloquea)', async () => {
+  it('test 10: orden CANCELLED previa ⇒ la segunda llegada NO reabre la cuenta (hz:ea4f509b:D6: reabrirla cobraría lo que el negocio anuló)', async () => {
     const r = await mkReservation('CONFIRMED')
     const first = await checkInReservationAndOpenOrder({
       reservationId: r.id,
@@ -136,7 +136,8 @@ describe('Fase 0.C — check-in (integration, real DB)', () => {
     expect(first.orderCreated).toBe(true)
     await prisma.order.update({ where: { id: first.orderId! }, data: { status: 'CANCELLED' } })
 
-    // Re-check-in: idempotente en estado (ALREADY), pero la orden viva ya no existe ⇒ reemplazo.
+    // Re-check-in: idempotente en estado (ALREADY). La cuenta ya existió y el negocio la canceló: no se abre otra (D6 · B);
+    // si de verdad hay que cobrar, se cobra desde «Cobrar».
     const second = await checkInReservationAndOpenOrder({
       reservationId: r.id,
       venueId: venueId!,
@@ -145,10 +146,11 @@ describe('Fase 0.C — check-in (integration, real DB)', () => {
       now: new Date(),
     })
     expect(second.status).toBe('CHECKED_IN')
-    expect(second.orderCreated).toBe(true)
-    expect(second.orderId).not.toBe(first.orderId)
-    expect(await prisma.order.count({ where: { reservationId: r.id } })).toBe(2)
-    expect(await prisma.order.count({ where: { reservationId: r.id, status: { notIn: ['CANCELLED', 'DELETED'] } } })).toBe(1)
+    expect(second.outcome).toBe('already')
+    expect(second.orderCreated).toBe(false)
+    expect(second.orderId).toBeNull()
+    expect(await prisma.order.count({ where: { reservationId: r.id } })).toBe(1)
+    expect(await prisma.order.count({ where: { reservationId: r.id, status: { notIn: ['CANCELLED', 'DELETED'] } } })).toBe(0)
     // y sin segundo ActivityLog de check-in (idempotente)
     expect(await prisma.activityLog.count({ where: { entityId: r.id, action: 'RESERVATION_CHECKED_IN' } })).toBe(1)
   })
