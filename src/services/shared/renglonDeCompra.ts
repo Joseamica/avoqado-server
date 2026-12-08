@@ -98,7 +98,10 @@ export function unidadDelRenglonAGuardar(
   esProducto: boolean,
   unidadesYaGuardadas?: ReadonlySet<Unit | string>,
 ): Unit {
-  if (!unidadDelArticulo || unidadDelRenglon === unidadDelArticulo) return unidadDelRenglon as Unit
+  // Nunca HACIA grados: «2 piezas» se volverían 2 °C en el inventario. Queda como llegó y recibir lo frena (Codex D2 r2 #2).
+  if (!unidadDelArticulo || unidadDelRenglon === unidadDelArticulo || esUnidadDeTemperatura(unidadDelArticulo)) {
+    return unidadDelRenglon as Unit
+  }
   if (unidadDelRenglon && unidadesYaGuardadas?.has(unidadDelRenglon)) return unidadDelRenglon as Unit
   const tipo = UNIT_METADATA[unidadDelRenglon as Unit]?.type
   const seRecibe = !esProducto && tipo !== undefined && tipo === UNIT_METADATA[unidadDelArticulo]?.type

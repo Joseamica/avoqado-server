@@ -45,6 +45,17 @@ describe('unidadDelRenglonAGuardar', () => {
     expect(unidadDelRenglonAGuardar('KILOGRAM', undefined, false)).toBe('KILOGRAM')
   })
 
+  // Codex D2 r2 #2: nunca HACIA grados. «2 piezas» de un artículo en °C se guardaban como 2 °C y entraban al inventario.
+  it.each([
+    ['PIECE', 'CELSIUS', true],
+    ['KILOGRAM', 'FAHRENHEIT', false],
+  ])(
+    'renglón %p de un artículo en %p (producto: %p) se queda como llegó: recibir lo frena con su aviso',
+    (renglon, articulo, esProducto) => {
+      expect(unidadDelRenglonAGuardar(renglon as never, articulo as never, esProducto as boolean)).toBe(renglon)
+    },
+  )
+
   it('al editar, conserva cualquiera de las unidades con que el artículo ya estaba en la orden (Codex D2 r1 #2)', () => {
     const yaGuardadas = new Set(['LITER', 'KILOGRAM'] as const)
     expect(unidadDelRenglonAGuardar('KILOGRAM', 'LITER', false, yaGuardadas)).toBe('KILOGRAM')
@@ -91,6 +102,12 @@ describe('panel (y chatbot): crear', () => {
   it('el chatbot sin unidad guarda la del insumo', async () => {
     await createPurchaseOrder(VENUE, orden({ rawMaterialId: RM }) as never)
     expect(renglonGuardado(prismaMock.purchaseOrder.create).unit).toBe('LITER')
+  })
+
+  it('🔴 un producto en CELSIUS pedido en PIECE se guarda en PIECE, no en grados (Codex D2 r2 #2)', async () => {
+    prismaMock.product.findMany.mockResolvedValue([{ id: PROD, name: 'Termómetro', trackInventory: true, unit: 'CELSIUS' }])
+    await createPurchaseOrder(VENUE, orden({ productId: PROD, unit: 'PIECE' }) as never)
+    expect(renglonGuardado(prismaMock.purchaseOrder.create).unit).toBe('PIECE')
   })
 
   it('regresión: °C de un insumo en litros sigue dando 400 sin crear la orden', async () => {
@@ -245,10 +262,9 @@ describe('POS (móvil)', () => {
     expect(renglonGuardado(prismaMock.purchaseOrder.create).unit).toBe('LITER')
   })
 
-  // ANDROID (origin/main) no manda `unit`: el controlador ponía PIECE y un insumo en CASE se guardaba en piezas (2 piezas
-  // entraban como 0.083 cajas). Sin unidad, el servicio usa la del insumo. La respuesta no cambia de forma.
-  it('ANDROID sin unidad: un insumo en CASE se guarda en CASE y la respuesta conserva su forma', async () => {
-    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'CASE' })
+  // ANDROID (2.25.75) no manda `unit` y quien compra piensa en piezas: el controlador pone PIECE, como en develop (Codex D2 r2
+  // #1: con «sin unidad» un insumo en CASE guardaba «2» como 2 cajas). El servicio sólo corrige lo incompatible.
+  const crearDesdeAndroid = async () => {
     const next = jest.fn()
     const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn() }
     await createPurchaseOrderMovilHttp(
@@ -261,9 +277,20 @@ describe('POS (móvil)', () => {
       next,
     )
     expect(next).not.toHaveBeenCalled()
-    expect(renglonGuardado(prismaMock.purchaseOrder.create).unit).toBe('CASE')
     expect(res.status).toHaveBeenCalledWith(201)
     expect(Object.keys(res.json.mock.calls[0][0])).toEqual(['success', 'data'])
+  }
+
+  it('🔴 ANDROID sin unidad, insumo en CASE: se guarda en PIECE (2 piezas, no 2 cajas), como en develop', async () => {
+    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'CASE' })
+    await crearDesdeAndroid()
+    expect(renglonGuardado(prismaMock.purchaseOrder.create).unit).toBe('PIECE')
+  })
+
+  it('ANDROID sin unidad, insumo en KILOGRAM: PIECE no se podría recibir y se guarda en KILOGRAM', async () => {
+    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'KILOGRAM' })
+    await crearDesdeAndroid()
+    expect(renglonGuardado(prismaMock.purchaseOrder.create).unit).toBe('KILOGRAM')
   })
 
   it('regresión: ANDROID con unidad compatible (PIECE de un insumo en CASE) la respeta, como antes', async () => {
