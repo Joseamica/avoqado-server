@@ -254,7 +254,7 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
       body: {
         code: 'SUPPLIER_NAME_ALREADY_EXISTS',
         message: 'Ya existe un proveedor llamado "Cafe Norte".',
-        details: { supplier: { id: original.id, name: 'Cafe Norte', email: 'compras@example.invalid', active: false, archived } },
+        details: { supplierId: original.id },
       },
     })
   })

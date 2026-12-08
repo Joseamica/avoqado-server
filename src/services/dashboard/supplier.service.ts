@@ -170,14 +170,14 @@ export async function createSupplierInTx(tx: Prisma.TransactionClient, venueId: 
   const name = data.name.trim()
   // Serialize equal normalized names, including simultaneous MCP/dashboard/XML requests.
   await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`supplier:create:${venueId}:${name.toLowerCase()}`}, 0))`)
-  const select = { id: true, name: true, email: true, active: true, deletedAt: true } as const
+  // El rechazo sólo dice CUÁL ficha es (su id). Correo y estado se leen de la lista de proveedores, que pide su propio permiso.
+  const select = { id: true, name: true } as const
   const existing =
     (await tx.supplier.findUnique({ where: { venueId_name: { venueId, name } }, select })) ??
     (await tx.supplier.findFirst({ where: { venueId, name: { equals: name, mode: 'insensitive' } }, orderBy: { id: 'asc' }, select }))
   if (existing) {
-    const { deletedAt, ...supplier } = existing
-    throw new BadRequestError(`Ya existe un proveedor llamado "${supplier.name}".`, 'SUPPLIER_NAME_ALREADY_EXISTS', {
-      supplier: { ...supplier, archived: deletedAt !== null },
+    throw new BadRequestError(`Ya existe un proveedor llamado "${existing.name}".`, 'SUPPLIER_NAME_ALREADY_EXISTS', {
+      supplierId: existing.id,
     })
   }
   return tx.supplier.create({ data: { ...data, name, venueId } })
