@@ -1011,6 +1011,7 @@ router.get(
 // la validación de cuid lo rechazaba y este endpoint era INALCANZABLE — devolvía 400
 // para todo el mundo. Cualquier ruta ESTÁTICA de este grupo tiene que quedar arriba.
 router.get('/purchase-orders/stats', checkPermission('inventory:read'), purchaseOrderController.getPurchaseOrderStats)
+router.get('/purchase-orders/pending', checkPermission('inventory:read'), purchaseOrderController.getPendingPurchaseOrders)
 
 /**
  * @openapi

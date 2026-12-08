@@ -12,7 +12,7 @@ export const purchaseOrderDispatchJob = scheduleJob(
       const pending = await retry(
         () =>
           prisma.purchaseOrderDispatch.findMany({
-            where: { emailStatus: 'SENDING', nextAttemptAt: { lte: new Date() }, purchaseOrder: { status: { not: 'CANCELLED' } } },
+            where: { emailStatus: 'SENDING', nextAttemptAt: { lte: new Date() }, purchaseOrder: { status: 'SENT' } },
             orderBy: [{ nextAttemptAt: 'asc' }, { purchaseOrderId: 'asc' }],
             take: 25,
             select: { purchaseOrderId: true, purchaseOrder: { select: { venueId: true } } },

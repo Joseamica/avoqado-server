@@ -75,7 +75,7 @@ const reviewKey = (order: LoadedOrder, review: Review) =>
 async function readAutoReorderReview(db: Prisma.TransactionClient, venueId: string, id: string) {
   const order = await loadOrder(db, venueId, id)
   if (!order || order.status === 'CANCELLED') return null
-  if (order.dispatch) return purchaseOrderEmailView(order.dispatch)
+  if (order.dispatch) return purchaseOrderEmailView(order.dispatch, order.status)
   if (order.status !== 'DRAFT') return null
 
   const review = snapshotOf(order)
@@ -116,7 +116,7 @@ export async function getPurchaseOrderWithReview(venueId: string, id: string) {
 const RETRY_MS = 5 * 60_000
 // Keep a margin inside Resend's 24h idempotency guarantee. This only stops the email worker.
 const keyExpired = (startedAt: Date) => Date.now() - startedAt.getTime() >= 23 * 60 * 60_000
-type DispatchPayload = SealedEmailRequest & { review: Review; confirmedCost: { taxRate: string; unitPrices: Record<string, string> } }
+type DispatchPayload = SealedEmailRequest & { review: Review }
 
 function sealEmail(id: string, review: Review, keyStartedAt: Date): SealedEmailRequest {
   const timestamp = String(keyStartedAt.getTime())
@@ -169,10 +169,10 @@ export async function recordAutoReorderEmailEvent(event: {
 
   const changedVenue = await prisma.$transaction(async tx => {
     const [order] = await dispatchOrderLock(tx, id)
-    if (!order || order.status === 'CANCELLED') return
+    if (!order || order.status !== 'SENT') return
     const where = { purchaseOrderId: id, keyStartedAt: new Date(Number(timestamp)), purchaseOrder: { venueId: order.venueId } }
     const dispatch = await tx.purchaseOrderDispatch.findFirst({ where })
-    if (!dispatch || (dispatch.emailId && dispatch.emailId !== emailId)) return
+    if (!dispatch || dispatch.emailStatus === 'STOPPED' || (dispatch.emailId && dispatch.emailId !== emailId)) return
     // An acceptance may arrive after a lost reply. A plain "sent" webhook cannot undo a delivery or a bounce.
     if (dispatch.emailStatus === 'FAILED' && dispatch.emailId) return
     if (!failed && !delivered && dispatch.emailStatus !== 'SENDING' && !dispatch.uncertain) return
@@ -322,11 +322,6 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
       data: {
         purchaseOrderId: id,
         payload: {
-          confirmedCost: {
-            taxRate: order.taxRate.toFixed(),
-            // Editing an order can recreate its rows, so match the confirmed price by material and unit.
-            unitPrices: Object.fromEntries(order.items.map(item => [`${item.rawMaterialId}:${item.unit}`, item.unitPrice.toFixed()])),
-          },
           review,
           ...sealEmail(id, review, now),
         },
@@ -374,9 +369,10 @@ export async function resendAutoReorderEmail(
       throw new ForbiddenError('Necesitas permiso para editar órdenes de compra.')
     }
     if (!order) throw new NotFoundError('No encontramos esta orden de compra.')
+    if (order.status !== 'SENT') throw new ConflictError('Sólo puedes reenviar el correo de un pedido que sigue Enviado.')
     const where = { purchaseOrderId: id, purchaseOrder: { venueId } }
     const dispatch = await tx.purchaseOrderDispatch.findFirst({ where })
-    if (!dispatch || order.status === 'CANCELLED') throw new ConflictError('Esta orden no tiene un correo que se pueda reenviar.')
+    if (!dispatch || dispatch.emailStatus === 'STOPPED') throw new ConflictError('Esta orden no tiene un correo que se pueda reenviar.')
     if (dispatch.revision !== revision) return false
     if (!canResendPurchaseOrderEmail(dispatch)) throw new ConflictError('El correo todavía se está enviando o ya se envió.')
 
@@ -412,13 +408,13 @@ export async function resendAutoReorderEmail(
 
 export async function deliverAutoReorder(venueId: string, id: string) {
   const now = new Date()
-  const where = { purchaseOrderId: id, purchaseOrder: { venueId, status: { not: 'CANCELLED' as const } } }
+  const where = { purchaseOrderId: id, purchaseOrder: { venueId, status: 'SENT' as const } }
   const due = { ...where, emailStatus: 'SENDING' as const, nextAttemptAt: { lte: now } }
   if (!(await prisma.purchaseOrderDispatch.findFirst({ where: due, select: { purchaseOrderId: true } }))) return
 
   const claim = await prisma.$transaction(async tx => {
     const [order] = await dispatchOrderLock(tx, id, venueId)
-    if (!order || order.status === 'CANCELLED') return
+    if (!order || order.status !== 'SENT') return
     const dispatch = await tx.purchaseOrderDispatch.findFirst({ where: due })
     if (!dispatch) return
 
@@ -467,7 +463,7 @@ export async function deliverAutoReorder(venueId: string, id: string) {
   const retry = !emailId && result.transient && !keyExpired(dispatch.keyStartedAt)
   const change = await prisma.$transaction(async tx => {
     const [order] = await dispatchOrderLock(tx, id, venueId)
-    if (!order || order.status === 'CANCELLED') return false
+    if (!order || order.status !== 'SENT') return false
     // A late acceptance is valid for this provider key even after a recovered claim or deliberate retry.
     const activeAttempt = emailId
       ? { OR: [{ emailStatus: 'SENDING' as const }, { emailStatus: 'FAILED' as const, uncertain: true }] }

@@ -50,7 +50,7 @@ Ten en cuenta que algunas pantallas son operativas y otras son de auditoría. Co
 ## Enviar una orden del reorden automático
 
 1. Abre el correo del reorden y toca **Revisar y enviar**. También puedes abrir **Inventario > Pedidos > Por enviar** en el panel.
-   Si la lista no carga y todavía no aparece **Por enviar**, toca **Reintentar** o abre el folio desde el aviso del reorden.
+   Si **Por enviar** no carga, toca **Reintentar** en esa lista o abre el folio desde el aviso del reorden.
 2. Si el panel pide iniciar sesión, usa tu cuenta con permiso para gestionar el inventario de esa sucursal.
 3. Revisa el proveedor, su correo, la dirección de entrega, las cantidades y el **Total con IVA**. Toca **Enviar al proveedor** para confirmar.
    Si el botón está apagado y ves «El reorden automático está apagado», actívalo en **Inventario > Re-orden automático**. Si el aviso
@@ -60,10 +60,11 @@ Ten en cuenta que algunas pantallas son operativas y otras son de auditoría. Co
    canales que tengas activados. Para recibirlo, necesitas acceso a inventario y permiso de compra en esa sucursal. Si ya no necesitas
    la compra, abre la orden y toca **Cancelar pedido**.
 5. Al confirmar, la orden queda **Enviada** y su **Total con IVA** cuenta para el tope del día. En la ficha verás **Enviando correo…**
-   y después **Correo enviado** o un aviso de que el correo no salió. Si la dirección del proveedor no es válida, corrígela en
-   **Proveedores** y vuelve a la ficha para tocar **Reenviar correo**. Si ves «No pudimos mandar el correo. Intenta más tarde o avísale al
-   proveedor», puedes avisarle directamente. **Reenviar correo** usa el resumen con el que confirmaste el pedido y también aparece si el
-   envío tarda mucho y tienes permiso para editar pedidos.
+   y después **Correo enviado** o un aviso del correo. Si ves «No pudimos confirmar si el correo salió. Pregúntale al proveedor antes de reenviar.»,
+   consulta al proveedor primero. Si la dirección del proveedor fue rechazada, corrígela en **Proveedores** y vuelve a la ficha.
+   Si ves «No pudimos mandar el correo. Intenta más tarde o avísale al proveedor», puedes avisarle directamente. **Reenviar correo**
+   usa el resumen con el que confirmaste el pedido y está disponible mientras la orden siga **Enviada**, si puedes editar pedidos.
+   Al registrar una recepción, el sistema deja de intentar el envío y quita el botón de reenvío.
 
 Si el panel indica que cambió el nombre o el punto de reorden de un insumo, el proveedor todavía no recibe el correo. Toca
 **Cancelar pedido**, abre **Inventario > Re-orden automático** y toca **Ejecutar ahora** para preparar una orden con los datos vigentes.
@@ -75,8 +76,8 @@ Si el panel indica que existe otra orden abierta o que se repuso el insumo, revi
 corresponde. Si el total supera el tope diario, el panel conserva la orden para que la revises.
 
 El resultado del correo sólo cambia el aviso del correo. Para cancelar la compra, abre el pedido y toca **Cancelar pedido**.
-El tope libera el importe de la mercancía pendiente y conserva lo que ya recibiste. Si el proveedor ya recibió el pedido, avísale
-directamente de la cancelación.
+Si cancelas una automática confirmada hoy, el panel te recuerda «Su importe sigue contando para el tope de hoy.» El tope empieza
+de nuevo mañana y puedes hacer una compra manual hoy. Si el correo salió o está en curso, el diálogo indica «El proveedor ya tiene este pedido: avísale que lo cancelaste.»
 
 ## Problemas frecuentes
 

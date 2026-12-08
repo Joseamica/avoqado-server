@@ -558,20 +558,26 @@ export const purchaseOrderEmailSelect = {
   failureReason: true,
   requestedAt: true,
   revision: true,
+  uncertain: true,
 } satisfies Prisma.PurchaseOrderDispatchSelect
 
 export function canResendPurchaseOrderEmail(dispatch: { emailStatus: string; requestedAt: Date }) {
   return dispatch.emailStatus === 'FAILED' || (dispatch.emailStatus === 'SENDING' && Date.now() - dispatch.requestedAt.getTime() >= 600_000)
 }
 
-export function purchaseOrderEmailView(dispatch: Prisma.PurchaseOrderDispatchGetPayload<{ select: typeof purchaseOrderEmailSelect }>) {
-  const { emailStatus, failureReason, revision } = dispatch
+export function purchaseOrderEmailView(
+  dispatch: Prisma.PurchaseOrderDispatchGetPayload<{ select: typeof purchaseOrderEmailSelect }>,
+  status: PurchaseOrderStatus,
+) {
+  const { emailStatus, failureReason, revision, uncertain } = dispatch
+  if (status === 'CANCELLED') return null
   if (emailStatus === 'SENT' || emailStatus === 'DELIVERED') {
     return { state: 'SENT' as const, ...(emailStatus === 'DELIVERED' && { delivered: true as const }) }
   }
+  if (status !== 'SENT' || emailStatus === 'STOPPED') return null
   if (emailStatus === 'SENDING') return { state: 'SENDING' as const, revision, canResend: canResendPurchaseOrderEmail(dispatch) }
   const reason = failureReason === 'RECIPIENT' ? 'RECIPIENT' : 'SERVICE'
-  return { state: 'FAILED' as const, revision, reason }
+  return { state: 'FAILED' as const, revision, reason, uncertain }
 }
 
 export async function getPurchaseOrders(
@@ -639,10 +645,10 @@ export async function getPurchaseOrders(
       },
     },
   })
-  return orders.map(({ dispatch, ...order }) => ({
-    ...order,
-    ...(dispatch && order.status !== PurchaseOrderStatus.CANCELLED && { autoReorderReview: purchaseOrderEmailView(dispatch) }),
-  }))
+  return orders.map(({ dispatch, ...order }) => {
+    const email = dispatch && purchaseOrderEmailView(dispatch, order.status)
+    return email ? { ...order, autoReorderReview: email } : order
+  })
 }
 
 /**

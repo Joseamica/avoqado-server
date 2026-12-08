@@ -16,12 +16,6 @@ import AppError from '../../../errors/AppError'
 export async function getPurchaseOrders(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId } = req.params
-    const pendingWhere = purchaseOrderService.pendingPurchaseOrderWhere()
-    const countPending = (db: Prisma.TransactionClient = prisma) => db.purchaseOrder.count({ where: { venueId, ...pendingWhere } })
-    if (req.query.pendingCountOnly === 'true') {
-      res.json({ success: true, pendingCount: await countPending() })
-      return
-    }
     const { status, supplierId, startDate, endDate } = req.query
 
     // Handle status as array (from query string like status[]=SENT&status[]=CONFIRMED)
@@ -34,31 +28,38 @@ export async function getPurchaseOrders(req: Request, res: Response, next: NextF
       endDate: endDate ? new Date(endDate as string) : undefined,
     }
 
-    const pendingOnly = req.query.pendingOnly === 'true'
+    res.json({ success: true, data: await purchaseOrderService.getPurchaseOrders(venueId, filters) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function getPendingPurchaseOrders(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { venueId } = req.params
+    const countPending = (db: Prisma.TransactionClient) =>
+      db.purchaseOrder.count({ where: { venueId, ...purchaseOrderService.pendingPurchaseOrderWhere() } })
+    if (req.query.countOnly === 'true') {
+      res.json({ success: true, pendingCount: await countPending(prisma) })
+      return
+    }
+
     const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : undefined
-    const requestedPage = Number(req.query.pendingPage)
+    const requestedPage = Number(req.query.page)
     const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage < 100_000 ? requestedPage : 1
     const take = 20
-    const [purchaseOrders, pendingCount, matchingCount] = pendingOnly
-      ? await prisma.$transaction(
-          async tx => {
-            await tx.$executeRaw`SET TRANSACTION READ ONLY`
-            return Promise.all([
-              purchaseOrderService.getPurchaseOrders(venueId, { pending: { skip: (page - 1) * take, take, search } }, tx),
-              countPending(tx),
-              search ? tx.purchaseOrder.count({ where: { venueId, ...purchaseOrderService.pendingPurchaseOrderWhere(search) } }) : null,
-            ])
-          },
-          { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-        )
-      : await Promise.all([purchaseOrderService.getPurchaseOrders(venueId, filters), countPending(), null])
-
-    res.json({
-      success: true,
-      data: purchaseOrders,
-      pendingCount,
-      ...(pendingOnly && { pagination: { page, pageSize: take, total: matchingCount ?? pendingCount } }),
-    })
+    const [data, pendingCount, matchingCount] = await prisma.$transaction(
+      async tx => {
+        await tx.$executeRaw`SET TRANSACTION READ ONLY`
+        return Promise.all([
+          purchaseOrderService.getPurchaseOrders(venueId, { pending: { skip: (page - 1) * take, take, search } }, tx),
+          countPending(tx),
+          search ? tx.purchaseOrder.count({ where: { venueId, ...purchaseOrderService.pendingPurchaseOrderWhere(search) } }) : null,
+        ])
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    )
+    res.json({ success: true, data, pendingCount, pagination: { page, pageSize: take, total: matchingCount ?? pendingCount } })
   } catch (error) {
     next(error)
   }

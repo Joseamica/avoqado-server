@@ -3192,6 +3192,7 @@ enum PurchaseOrderEmailStatus {
   SENT
   DELIVERED
   FAILED
+  STOPPED
 }
 
 // The confirmation and its spend are immutable. Only the email request can be retried.
