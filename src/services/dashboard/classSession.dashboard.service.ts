@@ -824,6 +824,10 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
     { timeout: 30_000, maxWait: 2_000 },
   )
 
+  // hz:fa9494ad:D1: el anticipo que seguía por pagar ya no se puede pagar: su liga se vence (sin esperar a Stripe), ANTES de esperar
+  // las devoluciones de abajo (Codex r1 #1).
+  vencerLigasAlCancelar(porPagar)
+
   // El depósito pasa por Stripe y no cabe en la transacción: la clase YA se canceló, un fallo aquí no puede contestar que no.
   for (const reserva of conDeposito) {
     try {
@@ -832,9 +836,6 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
       logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${reserva.id} of cancelled class ${sessionId}`, err)
     }
   }
-
-  // hz:fa9494ad:D1: el anticipo que seguía por pagar ya no se puede pagar: su liga se vence (sin esperar a Stripe).
-  vencerLigasAlCancelar(porPagar)
 
   if (pushRowIds.length > 0) {
     publishPushNotification(pushRowIds).catch(err =>

@@ -56,7 +56,7 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
       },
     })
 
-  const mkClase = async (precio: number) => {
+  const mkClase = async (precio: number, capacidad = 10) => {
     const producto = await prisma.product.create({
       data: {
         venueId: venueId!,
@@ -75,7 +75,7 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
         startsAt: new Date(Date.now() + 48 * HORA),
         endsAt: new Date(Date.now() + 49 * HORA),
         duration: 60,
-        capacity: 10,
+        capacity: capacidad,
       },
     })
   }
@@ -200,6 +200,40 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
     await new Promise(res => setTimeout(res, 200))
     expect(provider.expireAuthorizationCheckout).toHaveBeenCalledTimes(1)
     expect(provider.expireAuthorizationCheckout.mock.calls[0][1]).toBe(porPagar.checkoutSessionId)
+  })
+
+  it('cancelar la clase vence las ligas por pagar aunque la devolución de otra alumna tarde (Codex r1 #1)', async () => {
+    let soltar!: () => void
+    provider.refund.mockImplementation(
+      () => new Promise(res => (soltar = () => res({ status: 'SUCCEEDED', refundId: 're_lenta' }))) as never,
+    )
+    const clase = await mkClase(200)
+    const porPagar = await mkReservation({ classSessionId: clase.id })
+    await mkReservation({ classSessionId: clase.id, status: 'CONFIRMED', depositStatus: 'PAID', depositProcessorRef: 'pi_d1_lenta' })
+
+    const cancelando = cancelClassSession(venueId!, clase.id, 'staff-d1')
+
+    // La liga se vence mientras la devolución sigue esperando a Stripe.
+    await hasta(() => provider.expireAuthorizationCheckout.mock.calls.length === 1)
+    expect(provider.expireAuthorizationCheckout.mock.calls[0][1]).toBe(porPagar.checkoutSessionId)
+    await hasta(() => !!soltar)
+    soltar()
+    await cancelando
+  })
+
+  it('«clase llena» sale antes que el aviso del monto, para que la página recargue el horario (Codex r1 #2)', async () => {
+    const clase = await mkClase(5, 1)
+    await mkReservation({
+      classSessionId: clase.id,
+      status: 'CONFIRMED',
+      depositStatus: null,
+      depositAmount: null,
+      checkoutSessionId: null,
+    })
+
+    await expect(
+      createClassReservation(venueId!, { classSessionId: clase.id, guestName: 'Eva', guestPhone: '5512345678' }, {}, true),
+    ).rejects.toMatchObject({ code: 'CLASS_FULL' })
   })
 
   it('una clase con un monto que Stripe no puede cobrar se rechaza sin apartar el lugar', async () => {

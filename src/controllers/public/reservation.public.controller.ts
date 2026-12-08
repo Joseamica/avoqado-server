@@ -2588,14 +2588,6 @@ export async function createClassReservation(
       // held, you owe $X at the venue" rather than 400'ing the customer.
       const requiresUpfrontCash = policyDemandsUpfrontCash && hasStripeMerchant
       const owesAtVenue = policyDemandsUpfrontCash && !hasStripeMerchant
-      // hz:fa9494ad:D1: un monto que Stripe no puede cobrar se rechaza ANTES de apartar el lugar, con el mismo mensaje de siempre.
-      // Antes se revisaba después de guardar la reserva y cada intento dejaba un lugar tomado sin liga ni vencimiento.
-      if (requiresUpfrontCash) {
-        const centavos = toStripeAmount(new Prisma.Decimal(cashPrice * requestedPartySize))
-        const limites = getStripeChargeBounds()
-        if (centavos < limites.min) throw new BadRequestError('El monto es menor al minimo permitido por Stripe')
-        if (centavos > limites.max) throw new BadRequestError('El monto excede el maximo permitido por transaccion')
-      }
       if (owesAtVenue) {
         logger.warn(
           `⚠️ [CLASS BOOKING] upfrontPolicy=required but venue ${venueId} has no Stripe merchant — falling back to pay-at-venue (owes ${cashPrice * requestedPartySize})`,
@@ -2641,6 +2633,16 @@ export async function createClassReservation(
             takenSpotIds: [...new Set(takenIds)],
           })
         }
+      }
+
+      // hz:fa9494ad:D1: un monto que Stripe no puede cobrar se rechaza ANTES de apartar el lugar, con el mismo mensaje de siempre, y
+      // DESPUÉS de los demás rechazos (clase llena, lugar tomado: Codex r1 #2), para que la página siga recargando el horario. Antes se
+      // revisaba después de guardar la reserva y cada intento dejaba un lugar tomado sin liga ni vencimiento.
+      if (requiresUpfrontCash) {
+        const centavos = toStripeAmount(new Prisma.Decimal(cashPrice * requestedPartySize))
+        const limites = getStripeChargeBounds()
+        if (centavos < limites.min) throw new BadRequestError('El monto es menor al minimo permitido por Stripe')
+        if (centavos > limites.max) throw new BadRequestError('El monto excede el maximo permitido por transaccion')
       }
 
       const confirmationCode = reservationService.generateConfirmationCode()
