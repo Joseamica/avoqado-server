@@ -244,7 +244,9 @@ import {
 } from './precioQueVioElCliente'
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import {
+  COMENSALES_CON_COBRO_EN_LA_TERMINAL,
   CUENTA_CON_ABONO,
+  SEPARAR_CON_COBRO_EN_LA_TERMINAL,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
   abonoDeLaCuentaEnTx,
   rechazarSiHayCobroEnLaTerminal,
@@ -3536,7 +3538,7 @@ export async function updateOrderDetailsInTransaction(
   const charges: AutomaticServiceChargeCapture = { createdIds: [], deletedIds: [], recalculatedIds: [] }
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
-    select: { id: true, status: true, customerName: true },
+    select: { id: true, status: true, customerName: true, covers: true },
   })
   if (!order) throw new NotFoundError('Order not found')
   if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status)) {
@@ -3564,6 +3566,11 @@ export async function updateOrderDetailsInTransaction(
   if (input.notes !== undefined && input.notes !== null) data.specialRequests = input.notes.trim() || null
   if (input.covers !== undefined && input.covers !== null) {
     if (input.covers < 1 || input.covers > 200) throw new BadRequestError('covers inválido')
+    // D3 (Codex r4 #4): con la terminal cobrando, el cargo automático no se mueve (ni pone ni quita); guardar los comensales sin él
+    // dejaba el cargo viejo para el siguiente cobro si la tarjeta rebotaba. Se rechaza y no se guarda nada; el reenvío igual pasa.
+    if (input.covers !== order.covers) {
+      await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId }, COMENSALES_CON_COBRO_EN_LA_TERMINAL)
+    }
     data.covers = input.covers
   }
   if (input.orderType !== undefined && input.orderType !== null && input.orderType !== '') {
@@ -4321,9 +4328,12 @@ export async function splitOrderItemsInTransaction(
   if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(source.status)) {
     throw new BadRequestError('La cuenta ya está cerrada')
   }
-  if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL') {
+  // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja (cripto con el cierre fallido, vales).
+  if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, source))) {
     throw new BadRequestError('No se puede separar una cuenta ya pagada')
   }
+  // D3 (Codex r5 #1): con la terminal cobrando esta cuenta, separarla la dejaría debajo de lo que la terminal va a cobrar.
+  await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId }, SEPARAR_CON_COBRO_EN_LA_TERMINAL)
   // 🔴 R14-1 (founder, 17-oct): una cuenta con vales de mostrador no se separa; se paga con abonos en la misma cuenta.
   rechazarSiLaCuentaTieneVales(source)
   // 🔴 MONEY (auditoría): mismos guards que fusionar — un descuento/canje/cargo
@@ -4532,9 +4542,12 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(source.status)) {
     throw new BadRequestError('La cuenta ya está cerrada')
   }
-  if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL') {
+  // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja.
+  if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, source))) {
     throw new BadRequestError('No se puede dividir una cuenta ya pagada')
   }
+  // D3 (Codex r5 #1): igual que separar.
+  await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId }, SEPARAR_CON_COBRO_EN_LA_TERMINAL)
   // 🔴 R14-1: una cuenta con vales de mostrador no se divide por puesto (mismo guarda que separar).
   rechazarSiLaCuentaTieneVales(source)
   // 🔴 MONEY (auditoría): mismos guards que fusionar — descuentos/canjes/cargos
@@ -4759,9 +4772,12 @@ export async function mergeOrdersInTransaction(
     if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status)) {
       throw new BadRequestError(`La cuenta ${label} ya está cerrada`)
     }
-    if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
+    // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja (las dos, bajo el candado de arriba).
+    if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, order))) {
       throw new BadRequestError(`La cuenta ${label} ya tiene pagos; no se puede fusionar`)
     }
+    // D3 (Codex r5 #1): las dos cuentas; fusionar recalcula la que queda y desaparece la otra.
+    await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId: order.id }, SEPARAR_CON_COBRO_EN_LA_TERMINAL)
   }
   // 🔴 R14-1 (founder, 17-oct): ni la venta de vales se junta en otra (su sesión quedaba huérfana y sus renglones fuera de su vale) ni
   // otra cuenta se junta en ella (decisión de esta ronda: la sesión y su saldo lo soportarían, pero la cuenta con vales no se junta).

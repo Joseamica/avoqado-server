@@ -41,12 +41,21 @@ export async function abonoDeLaCuentaEnTx(
   venueId: string,
   order: { id: string },
 ): Promise<'ABONO' | 'DEVUELTO_SIN_REABRIR' | null> {
+  return (await cobroDeLaCuentaEnTx(tx, venueId, order)).abono
+}
+
+/** La misma lectura, con lo cobrado SIN propina (lo que cubre los productos; la propina no es del total de la cuenta). */
+async function cobroDeLaCuentaEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  order: { id: string },
+): Promise<{ abono: 'ABONO' | 'DEVUELTO_SIN_REABRIR' | null; sinPropina: Prisma.Decimal }> {
   const porTipo = await tx.payment.groupBy({
     by: ['type'],
     where: { venueId, orderId: order.id, status: 'COMPLETED' },
     _sum: { amount: true, tipAmount: true, reopenedAmount: true, reopenedTipAmount: true },
   })
-  const { netPaidAmount, refundState } = summarizeRefunds(
+  const { netPaidAmount, netTipAmount, refundState } = summarizeRefunds(
     porTipo.map(g => ({
       type: g.type,
       amount: g._sum.amount,
@@ -55,8 +64,9 @@ export async function abonoDeLaCuentaEnTx(
       reopenedTipAmount: g._sum.reopenedTipAmount,
     })),
   )
-  if (!netPaidAmount.greaterThan(0)) return null
-  return refundState === 'FULL' ? 'DEVUELTO_SIN_REABRIR' : 'ABONO'
+  const sinPropina = netPaidAmount.minus(netTipAmount)
+  if (!netPaidAmount.greaterThan(0)) return { abono: null, sinPropina }
+  return { abono: refundState === 'FULL' ? 'DEVUELTO_SIN_REABRIR' : 'ABONO', sinPropina }
 }
 
 /**
@@ -135,6 +145,45 @@ export const QUITAR_CARGO_CON_COBRO_EN_LA_TERMINAL =
   'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para quitar el cargo por servicio.'
 export const QUITAR_CON_COBRO_EN_LA_TERMINAL =
   'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para quitar o regalar productos.'
+/**
+ * D3 «B» (founder, 7-dic, tras Codex r5): la red final del carrito y de las rondas protege el DINERO: con un abono, ningún recálculo
+ * (un descuento por categoría que ahora alcanza a más renglones, lo que no se vio) deja la cuenta por DEBAJO de lo ya cobrado sin
+ * propina. Antes (r4) comparaba con el total de antes, que tras un cobro con propina la incluye: rechazaba rondas legítimas (Codex r5
+ * #4). Que un recálculo baje la cuenta sin pasar de lo cobrado es del motor de descuentos y pasa igual sin abono (AJENO, r5 #2). Con la
+ * terminal cobrando, nada que baje el total entra: cobraría de más. Bajo el candado de la cuenta; si nada baja, ni consulta.
+ */
+export const CUENTA_DEBAJO_DE_LO_COBRADO =
+  'Esta cuenta ya tiene un pago y este cambio la dejaría por debajo de lo cobrado: primero devuelve el pago.'
+export const TOTAL_BAJARIA_CON_COBRO_EN_LA_TERMINAL =
+  'Hay un cobro con tarjeta en curso en la terminal para esta cuenta y este cambio bajaría su total: espera a que termine.'
+
+export async function rechazarSiQuedaDebajoDeLoCobradoEnTx(
+  tx: Prisma.TransactionClient,
+  input: {
+    venueId: string
+    orderId: string
+    cabecera: { paymentStatus: string | null; paidAmount: Prisma.Decimal | number | null }
+    totalAntes: Prisma.Decimal | number
+    totalNuevo: Prisma.Decimal | number
+  },
+): Promise<void> {
+  const nuevo = new Prisma.Decimal(input.totalNuevo)
+  if (!nuevo.lessThan(input.totalAntes)) return
+  const { abono, sinPropina } = await cobroDeLaCuentaEnTx(tx, input.venueId, { id: input.orderId })
+  // Una cuenta vieja con el pago sólo en la cabecera (Codex r3 #5) cuenta con lo que dice la cabecera.
+  const cobrado = abono ? sinPropina : cabeceraConPago(input.cabecera) ? new Prisma.Decimal(input.cabecera.paidAmount ?? 0) : null
+  if (cobrado && nuevo.lessThan(cobrado)) {
+    throw new BadRequestError(abono === 'DEVUELTO_SIN_REABRIR' ? CUENTA_DEVUELTA_SIN_QUITAR : CUENTA_DEBAJO_DE_LO_COBRADO, CUENTA_CON_ABONO)
+  }
+  await rechazarSiHayCobroEnLaTerminal(tx, input, TOTAL_BAJARIA_CON_COBRO_EN_LA_TERMINAL)
+}
+
+/** D3 (Codex r5 #1): separar, dividir por puesto o juntar una cuenta que la terminal está cobrando cambia lo que va a cobrar. */
+export const SEPARAR_CON_COBRO_EN_LA_TERMINAL =
+  'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para separar o juntar cuentas.'
+/** D3 (Codex r4 #4): los comensales mueven el cargo automático; con la terminal cobrando no se cambian. */
+export const COMENSALES_CON_COBRO_EN_LA_TERMINAL =
+  'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para cambiar los comensales.'
 
 export async function rechazarQuitarConAbonoEnTx(tx: Prisma.TransactionClient, input: { venueId: string; orderId: string }): Promise<void> {
   const abono = await abonoDeLaCuentaEnTx(tx, input.venueId, { id: input.orderId })

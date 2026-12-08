@@ -10,6 +10,7 @@ import socketManager from '@/communication/sockets/managers/socketManager'
 import { addItemsToOrder, compItems, removeOrderItem, voidItems } from '@/services/tpv/order.tpv.service'
 import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
 import { removeServiceCharge, syncAutomaticServiceCharges } from '@/services/mobile/service-charge.mobile.service'
+import { mergeOrders, splitOrderBySeat, splitOrderItems, updateOrderDetails } from '@/services/mobile/order.mobile.service'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
@@ -503,9 +504,239 @@ describe('D3: el carrito completo de la TPV (PATCH) con un abono', () => {
     expect((await foto(o.id)).total).toBe(150)
   })
 
+  /**
+   * Un % de cuenta guardado con un importe que el recálculo del carrito va a subir: simula el caso de Codex r4 #2 (un descuento por
+   * categoría que, tras mover un producto a esa categoría, alcanza a más renglones). Lo que importa es que el recálculo BAJA el total.
+   */
+  async function descuentoQueVaASubir(orderId: string) {
+    await prisma.orderDiscount.create({
+      data: { orderId, type: 'PERCENTAGE', name: 'Prueba 50 %', value: new Prisma.Decimal(50), amount: new Prisma.Decimal(0) },
+    })
+  }
+
+  it('#2 (Codex r4, «B»): con un abono, un reenvío cuyo recálculo dejaría la cuenta debajo de lo cobrado se rechaza y nada cambia', async () => {
+    const o = await cuentaConPanes()
+    await descuentoQueVaASubir(o.id)
+    await abonar(o.id, 80)
+    const antes = await foto(o.id)
+    await expect(carrito(o, 2)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'CUENTA_CON_ABONO',
+      message: 'Esta cuenta ya tiene un pago y este cambio la dejaría por debajo de lo cobrado: primero devuelve el pago.',
+    })
+    expect(await foto(o.id)).toEqual(antes)
+  })
+
+  it('#2 (Codex r4, «B»): con un abono, una RONDA nueva cuyo recálculo dejaría la cuenta debajo de lo cobrado también se rechaza', async () => {
+    const o = await cuentaConPanes()
+    await descuentoQueVaASubir(o.id)
+    await abonar(o.id, 80)
+    const antes = await foto(o.id)
+    const { version } = await prisma.order.findUniqueOrThrow({ where: { id: o.id }, select: { version: true } })
+    await expect(
+      addItemsToOrder(venueId, o.id, [{ productId: panId, quantity: 1, externalId: `d3-${randomUUID()}` }], version, true),
+    ).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO' })
+    expect(await foto(o.id)).toEqual(antes)
+  })
+
+  it('«B»: con un abono, un recálculo que baja la cuenta sin pasar de lo cobrado entra (es del motor de descuentos, Codex r5 #2)', async () => {
+    const o = await cuentaConPanes()
+    await descuentoQueVaASubir(o.id)
+    await abonar(o.id, 30)
+    await expect(carrito(o, 2)).resolves.toBeDefined()
+    expect((await foto(o.id)).total).toBe(50)
+  })
+
+  it('#4 (Codex r5): con un abono que trajo propina (el cobro guarda el total con ella), reenviar el mismo carrito entra', async () => {
+    const o = await cuentaConPanes()
+    await abonar(o.id, 30, { tipAmount: new Prisma.Decimal(20) })
+    await prisma.order.update({ where: { id: o.id }, data: { total: new Prisma.Decimal(120) } })
+    await expect(carrito(o, 2)).resolves.toBeDefined()
+    expect((await foto(o.id)).total).toBe(100)
+  })
+
+  it('regresión: sin abono, el mismo recálculo baja el total como hoy', async () => {
+    const o = await cuentaConPanes()
+    await descuentoQueVaASubir(o.id)
+    await expect(carrito(o, 2)).resolves.toBeDefined()
+    expect((await foto(o.id)).total).toBe(50)
+  })
+
+  it('#3 (Codex r4): la pesada que sube con el precio rebajado cobra los gramos de más al precio de hoy', async () => {
+    const orden = await prisma.order.create({
+      data: {
+        venueId,
+        orderNumber: `${fixture}-${randomUUID().slice(0, 8)}`,
+        subtotal: new Prisma.Decimal(0),
+        taxAmount: new Prisma.Decimal(0),
+        total: new Prisma.Decimal(0),
+        remainingBalance: new Prisma.Decimal(0),
+      } as Prisma.OrderUncheckedCreateInput,
+    })
+    const llave = `d3-${randomUUID()}`
+    await addItemsToOrder(venueId, orden.id, [{ productId: quesoId, quantity: 1, weightQuantity: 1, externalId: llave }], orden.version)
+    await abonar(orden.id, 90)
+    await prisma.product.update({ where: { id: quesoId }, data: { price: 80 } })
+    try {
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orden.id }, select: { version: true } })
+      await addItemsToOrder(venueId, orden.id, [{ productId: quesoId, quantity: 1, weightQuantity: 1.1, externalId: llave }], version)
+      const despues = await foto(orden.id)
+      expect(despues.total).toBe(108)
+      expect(despues.renglones[0]).toMatchObject({ peso: 1.1, total: 108 })
+    } finally {
+      await prisma.product.update({ where: { id: quesoId }, data: { price: 100 } })
+    }
+  })
+
+  it('#6 (Codex r5): una pesada guardada un centavo abajo por otro camino, al subir con el mismo precio, queda en precio × peso', async () => {
+    const orden = await prisma.order.create({
+      data: {
+        venueId,
+        orderNumber: `${fixture}-${randomUUID().slice(0, 8)}`,
+        subtotal: new Prisma.Decimal(0),
+        taxAmount: new Prisma.Decimal(0),
+        total: new Prisma.Decimal(0),
+        remainingBalance: new Prisma.Decimal(0),
+      } as Prisma.OrderUncheckedCreateInput,
+    })
+    const llave = `d3-${randomUUID()}`
+    await prisma.product.update({ where: { id: quesoId }, data: { price: 100.5 } })
+    try {
+      await addItemsToOrder(
+        venueId,
+        orden.id,
+        [{ productId: quesoId, quantity: 1, weightQuantity: 0.57, externalId: llave }],
+        orden.version,
+      )
+      // Como lo deja el servicio móvil: el mismo renglón, un centavo abajo del redondeo de la TPV.
+      const renglon = await prisma.orderItem.findFirstOrThrow({ where: { orderId: orden.id } })
+      await prisma.orderItem.update({ where: { id: renglon.id }, data: { total: new Prisma.Decimal(57.28) } })
+      await prisma.order.update({
+        where: { id: orden.id },
+        data: { subtotal: new Prisma.Decimal(57.28), total: new Prisma.Decimal(57.28) },
+      })
+      await abonar(orden.id, 20)
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orden.id }, select: { version: true } })
+      await addItemsToOrder(venueId, orden.id, [{ productId: quesoId, quantity: 1, weightQuantity: 1, externalId: llave }], version)
+      expect((await foto(orden.id)).renglones[0]).toMatchObject({ peso: 1, total: 100.5 })
+    } finally {
+      await prisma.product.update({ where: { id: quesoId }, data: { price: 100 } })
+    }
+  })
+
   it('regresión: sin abono, bajar de 2 a 1 sigue como hoy', async () => {
     const o = await cuentaConPanes()
     await carrito(o, 1)
     expect((await foto(o.id)).total).toBe(50)
+  })
+})
+
+describe('D3 (Codex r4): separar, fusionar y comensales', () => {
+  /** Un cobro registrado que la cabecera todavía no refleja (cripto con el cierre fallido, vales): la cuenta sigue en PENDING. */
+  async function cobroSinCabecera(orderId: string, monto = 60) {
+    await prisma.payment.create({
+      data: {
+        venueId,
+        orderId,
+        amount: new Prisma.Decimal(monto),
+        method: 'CASH',
+        status: 'COMPLETED',
+        feePercentage: new Prisma.Decimal(0),
+        feeAmount: new Prisma.Decimal(0),
+        netAmount: new Prisma.Decimal(monto),
+      } as Prisma.PaymentUncheckedCreateInput,
+    })
+  }
+  async function terminalCobrando(orderId: string) {
+    await prisma.terminalPaymentRequest.create({
+      data: {
+        requestId: randomUUID(),
+        venueId,
+        terminalId: `${fixture}-t-${randomUUID().slice(0, 8)}`,
+        orderId,
+        amountCents: 12000,
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() + 60_000),
+        deliveryProvenance: { deliveries: [] },
+      },
+    })
+  }
+
+  it('#1 «Separar cuenta» con un cobro registrado y la cabecera en PENDING se rechaza y nada cambia', async () => {
+    const o = await cuenta()
+    await cobroSinCabecera(o.id)
+    const antes = await foto(o.id)
+    await expect(splitOrderItems(venueId, o.id, [o.itemIds[0]], staffId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'No se puede separar una cuenta ya pagada',
+    })
+    expect(await foto(o.id)).toEqual(antes)
+  })
+
+  it('#1 «Dividir por puesto» con un cobro registrado y la cabecera en PENDING se rechaza', async () => {
+    const o = await cuenta()
+    await cobroSinCabecera(o.id)
+    await expect(splitOrderBySeat(venueId, o.id, staffId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'No se puede dividir una cuenta ya pagada',
+    })
+  })
+
+  it('#1 «Fusionar» con un cobro registrado en la cuenta origen (cabecera en PENDING) se rechaza y nada cambia', async () => {
+    const destino = await cuenta()
+    const origen = await cuenta()
+    await cobroSinCabecera(origen.id)
+    const [antesDestino, antesOrigen] = [await foto(destino.id), await foto(origen.id)]
+    await expect(mergeOrders(venueId, destino.id, origen.id, staffId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'La cuenta origen ya tiene pagos; no se puede fusionar',
+    })
+    expect(await foto(destino.id)).toEqual(antesDestino)
+    expect(await foto(origen.id)).toEqual(antesOrigen)
+  })
+
+  it('#1 (Codex r5) «Separar cuenta» con la terminal cobrando la cuenta espera (409) y nada cambia', async () => {
+    const o = await cuenta()
+    await terminalCobrando(o.id)
+    const antes = await foto(o.id)
+    await expect(splitOrderItems(venueId, o.id, [o.itemIds[0]], staffId)).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para separar o juntar cuentas.',
+    })
+    expect(await foto(o.id)).toEqual(antes)
+  })
+
+  it('#1 (Codex r5) «Fusionar» con la terminal cobrando la cuenta que se QUEDA espera (409) y nada cambia', async () => {
+    const destino = await cuenta()
+    const origen = await cuenta()
+    await terminalCobrando(destino.id)
+    const [antesDestino, antesOrigen] = [await foto(destino.id), await foto(origen.id)]
+    await expect(mergeOrders(venueId, destino.id, origen.id, staffId)).rejects.toMatchObject({ statusCode: 409 })
+    expect(await foto(destino.id)).toEqual(antesDestino)
+    expect(await foto(origen.id)).toEqual(antesOrigen)
+  })
+
+  it('#4 cambiar «Comensales» con la terminal cobrando la cuenta se rechaza y no se guarda', async () => {
+    const o = await cuenta()
+    await prisma.order.update({ where: { id: o.id }, data: { covers: 4 } })
+    await terminalCobrando(o.id)
+    await expect(updateOrderDetails(venueId, o.id, { covers: 3 })).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para cambiar los comensales.',
+    })
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).covers).toBe(4)
+  })
+
+  it('#4 reenviar los mismos comensales con la terminal cobrando pasa (un reenvío no mueve el cargo)', async () => {
+    const o = await cuenta()
+    await prisma.order.update({ where: { id: o.id }, data: { covers: 4 } })
+    await terminalCobrando(o.id)
+    await expect(updateOrderDetails(venueId, o.id, { covers: 4, name: 'Mesa de prueba' })).resolves.toMatchObject({ covers: 4 })
+  })
+
+  it('regresión: sin terminal cobrando, cambiar «Comensales» sigue como hoy', async () => {
+    const o = await cuenta()
+    await prisma.order.update({ where: { id: o.id }, data: { covers: 4 } })
+    await expect(updateOrderDetails(venueId, o.id, { covers: 3 })).resolves.toMatchObject({ covers: 3 })
   })
 })

@@ -1175,7 +1175,16 @@ async function applyIntent(ctx: {
  * ANDROID hasta que un gerente la resolvía. Tope: un RETRY pausa el carril entero del aparato, así que si la solicitud que frena
  * lleva 5 min o más (la alarma de «aprobado, por registrar»), cuarentena como antes. Si no se puede medir, también.
  */
-const TIPOS_QUE_ESPERAN_A_LA_TERMINAL: ReadonlySet<string> = new Set(['APPLY_DISCOUNT', 'COMP_ORDER'])
+// D3 (Codex r5 #5): también la ronda, los comensales, separar y juntar, que desde D3 contestan el mismo 409 con la terminal cobrando.
+const TIPOS_QUE_ESPERAN_A_LA_TERMINAL: ReadonlySet<string> = new Set([
+  'APPLY_DISCOUNT',
+  'COMP_ORDER',
+  'ADD_ITEMS',
+  'UPDATE_DETAILS',
+  'SPLIT_ORDER',
+  'SPLIT_BY_SEAT',
+  'MERGE_ORDERS',
+])
 const ESPERA_MAXIMA_A_LA_TERMINAL_MS = 5 * 60_000
 
 async function esperaAlCobroDeLaTerminal(tipo: string, venueId: string, error: unknown): Promise<boolean> {

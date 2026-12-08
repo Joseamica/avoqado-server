@@ -1642,6 +1642,17 @@ describe('sync.mobile.service processIntents', () => {
         payload: { orderId: 'order-12', discountId: 'disc-1' },
       },
       { type: 'COMP_ORDER', escritor: () => compItemService.compWholeOrder as jest.Mock, payload: { orderId: 'order-12', reason: 'x' } },
+      // D3 (Codex r5 #5): la ronda y los comensales también esperan.
+      {
+        type: 'ADD_ITEMS',
+        escritor: () => orderTpvService.addItemsToOrder as jest.Mock,
+        payload: { orderId: 'order-12', items: [{ quantity: 1, customName: 'Prueba', customUnitPriceCents: 100 }] },
+      },
+      {
+        type: 'UPDATE_DETAILS',
+        escritor: () => orderMobileService.updateOrderDetails as jest.Mock,
+        payload: { orderId: 'order-12', covers: 3 },
+      },
     ]
     beforeEach(() => {
       ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2, tableId: 't1', servedById: STAFF })
