@@ -12,6 +12,12 @@ import AppError from '../../../errors/AppError'
 export async function getPurchaseOrders(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId } = req.params
+    const pendingWhere = purchaseOrderService.pendingPurchaseOrderWhere()
+    const countPending = () => prisma.purchaseOrder.count({ where: { venueId, ...pendingWhere } })
+    if (req.query.pendingCountOnly === 'true') {
+      res.json({ success: true, pendingCount: await countPending() })
+      return
+    }
     const { status, supplierId, startDate, endDate } = req.query
 
     // Handle status as array (from query string like status[]=SENT&status[]=CONFIRMED)
@@ -29,10 +35,9 @@ export async function getPurchaseOrders(req: Request, res: Response, next: NextF
     const requestedPage = Number(req.query.pendingPage)
     const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage < 100_000 ? requestedPage : 1
     const take = 20
-    const pendingWhere = purchaseOrderService.pendingPurchaseOrderWhere()
     const [purchaseOrders, pendingCount, matchingCount] = await Promise.all([
       purchaseOrderService.getPurchaseOrders(venueId, pendingOnly ? { pending: { skip: (page - 1) * take, take, search } } : filters),
-      prisma.purchaseOrder.count({ where: { venueId, ...pendingWhere } }),
+      countPending(),
       pendingOnly && search
         ? prisma.purchaseOrder.count({ where: { venueId, ...purchaseOrderService.pendingPurchaseOrderWhere(search) } })
         : null,

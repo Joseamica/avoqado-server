@@ -298,6 +298,11 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
       data: {
         purchaseOrderId: id,
         payload: {
+          confirmedCost: {
+            taxRate: order.taxRate.toFixed(),
+            // Editing an order can recreate its rows, so match the confirmed price by material and unit.
+            unitPrices: Object.fromEntries(order.items.map(item => [`${item.rawMaterialId}:${item.unit}`, item.unitPrice.toFixed()])),
+          },
           sealedRequest: {
             ...emailService.renderConfirmedPurchaseOrder(review),
             tags: [
@@ -359,7 +364,8 @@ export async function deliverAutoReorder(venueId: string, id: string) {
   }
   if (sealed && !expired()) {
     const result = await emailService.sendEmailWithResult({
-      ...payload,
+      sealedRequest: payload.sealedRequest,
+      idempotencyKey: payload.idempotencyKey,
       logSeguro: true,
       antesDeMandar: () => (expired() ? 'PURCHASE_ORDER_EMAIL_WINDOW_EXPIRED' : null),
     })

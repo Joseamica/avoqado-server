@@ -101,7 +101,7 @@ const INVENTARIO: Record<string, number> = {
   'src/jobs/mercadopago-token-refresh.job.ts': 1,
   'src/jobs/monitorPosConnections.ts': 1,
   'src/jobs/monthly-overage-billing.job.ts': 1,
-  'src/jobs/nightly-low-stock.job.ts': 5,
+  'src/jobs/nightly-low-stock.job.ts': 2,
   'src/jobs/nightly-sales-summary.job.ts': 2,
   'src/jobs/nightly-upsell-rules.job.ts': 4,
   'src/jobs/plan-renewal-reminder.job.ts': 1,

@@ -2,14 +2,18 @@ import prisma from '@/utils/prismaClient'
 import socketManager from '@/communication/sockets'
 import type { BroadcastingService } from '@/communication/sockets'
 import { NightlyLowStockJob } from '@/jobs/nightly-low-stock.job'
+import { getPurchaseOrders } from '@/controllers/dashboard/inventory/purchaseOrder.controller'
+import { checkPermission, staffHasPermissionInVenue } from '@/middlewares/checkPermission.middleware'
 import { registerInventoryTools } from '@/mcp/tools/inventory'
 import type { McpScope } from '@/mcp/scope'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { listaExacta } from '../../__helpers__/listaExacta'
 import type { StaffRole } from '@prisma/client'
+import type { Request, Response } from 'express'
 import {
   correrReordenDeLaSucursal,
   createPurchaseOrdersFromSuggestions,
+  gastoAutomaticoDeHoy,
   getReorderSuggestions,
   runAutoReorderForVenue,
   setAutoReorderConfig,
@@ -23,6 +27,7 @@ import {
   receiveAllItems,
   recalculatePurchaseOrderStatus,
   updatePurchaseOrder,
+  updatePurchaseOrderFees,
   updatePurchaseOrderItemStatus,
 } from '@/services/dashboard/purchaseOrder.service'
 import {
@@ -72,7 +77,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
   // Un consumo de 72 en 90 días da 72 / 90 × 30 días × 1.25 = 30 de cantidad sugerida.
   const CANTIDAD = 30
 
-  async function negocioConDescuentoPorVolumen({ precio = '100', descuento = '0.5', insumos = 1 } = {}) {
+  async function negocioConDescuentoPorVolumen({ precio = '100', descuento = '0.5', insumos = 1, consumo = 72 } = {}) {
     const sufijo = `${Date.now()}-${Math.random().toString(36).slice(2)}`
     const org = await prisma.organization.create({
       data: { name: `D42 ${sufijo}`, email: `d42-${sufijo}@example.invalid`, phone: '5550000000', type: 'RESTAURANT' },
@@ -127,9 +132,9 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
           venueId: venue.id,
           rawMaterialId: rawMaterial.id,
           type: 'USAGE',
-          quantity: new Decimal(-72),
+          quantity: new Decimal(-consumo),
           unit: 'KILOGRAM',
-          previousStock: new Decimal(72),
+          previousStock: new Decimal(consumo),
           newStock: new Decimal(0),
           createdAt: new Date(Date.now() - 5 * 86_400_000),
         },
@@ -338,6 +343,65 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     await confirmAutoReorder(n.venueId, next.id, staffId, next.reviewKey)
     await esperarEnviado(n.venueId, next.id)
   })
+
+  it('r13-2: rounds the received subtotal and its VAT before adding them to the cap', async () => {
+    const n = await negocioConDescuentoPorVolumen({ precio: '10.035', descuento: '0', insumos: 3, consumo: 4 })
+    const [first, second, third] = n.rawMaterialIds
+    await prisma.supplierPricing.updateMany({ where: { supplierId: n.supplierId, rawMaterialId: second }, data: { pricePerUnit: 10 } })
+    await prisma.supplierPricing.updateMany({ where: { supplierId: n.supplierId, rawMaterialId: third }, data: { pricePerUnit: 1 } })
+    await prisma.rawMaterial.update({ where: { id: second }, data: { currentStock: 20 } })
+    const config = { enabled: true, dailyCapMxn: 34.84, minUrgency: 'LOW' } as const
+    expect(await correr(n.venueId, config, reordenPremium)).toMatchObject({ ordersCreated: 1 })
+    const { id, reviewKey } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    await confirmAutoReorder(n.venueId, id, staffId, reviewKey)
+    await esperarEnviado(n.venueId, id)
+    const item = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: id, rawMaterialId: first } })
+    expect(item.quantityOrdered.toNumber()).toBe(2)
+    await updatePurchaseOrderItemStatus(n.venueId, id, item.id, { receiveStatus: 'RECEIVED', quantityReceived: 1 }, staffId)
+    await cancelPurchaseOrder(n.venueId, id, 'Cancel the rest', staffId)
+    await prisma.rawMaterial.updateMany({ where: { id: { in: [first, third] } }, data: { currentStock: 20 } })
+    await prisma.rawMaterial.update({ where: { id: second }, data: { currentStock: 0 } })
+
+    const spent = await gastoAutomaticoDeHoy(prisma, n.venueId, new Date(Date.now() - 60_000))
+    const next = await correr(n.venueId, config, reordenPremium)
+    expect({ spent: spent.toFixed(2), ...next }).toMatchObject({ spent: '11.65', ordersCreated: 0, skippedCap: 1 })
+    expect(await correr(n.venueId, { ...config, dailyCapMxn: 34.85 }, reordenPremium)).toMatchObject({ ordersCreated: 1 })
+    expect((await ficha(n.venueId)).review.total).toBe('23.20')
+  })
+
+  it.each([
+    { taxRate: 0, revisedPrice: null, sentTotal: '116.00', receivedTotal: '58.00' },
+    { taxRate: 0.25, revisedPrice: null, sentTotal: '125.00', receivedTotal: '62.50' },
+    { taxRate: 0, revisedPrice: 15, sentTotal: '116.00', receivedTotal: '58.00' },
+  ])(
+    'r13-3: preserves the higher total with VAT $taxRate and revised price $revisedPrice',
+    async ({ taxRate, revisedPrice, sentTotal, receivedTotal }) => {
+      const n = await negocioConDescuentoPorVolumen({ precio: '25', descuento: '0', insumos: 2, consumo: 4 })
+      const config = { enabled: true, dailyCapMxn: 116, minUrgency: 'LOW' } as const
+      expect(await correr(n.venueId, config, reordenPremium)).toMatchObject({ ordersCreated: 1 })
+      const { id, reviewKey, review } = await ficha(n.venueId)
+      expect(review.total).toBe('116.00')
+      const staffId = await crearGerente(n.venueId)
+      await confirmAutoReorder(n.venueId, id, staffId, reviewKey)
+      await esperarEnviado(n.venueId, id)
+      await updatePurchaseOrderFees(n.venueId, id, { taxRate })
+      if (revisedPrice !== null) {
+        await updatePurchaseOrder(n.venueId, id, {
+          items: n.rawMaterialIds.map(rawMaterialId => ({ rawMaterialId, quantityOrdered: 2, unit: 'KILOGRAM', unitPrice: revisedPrice })),
+        })
+      }
+      const desde = new Date(Date.now() - 60_000)
+      const sent = await gastoAutomaticoDeHoy(prisma, n.venueId, desde)
+      const item = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: id } })
+      await updatePurchaseOrderItemStatus(n.venueId, id, item.id, { receiveStatus: 'RECEIVED', quantityReceived: 2 }, staffId)
+      expect(await getPurchaseOrderWithReview(n.venueId, id)).toMatchObject({ status: 'PARTIAL' })
+      await cancelPurchaseOrder(n.venueId, id, 'Cancel the rest', staffId)
+      const received = await gastoAutomaticoDeHoy(prisma, n.venueId, desde)
+
+      expect({ sent: sent.toFixed(2), received: received.toFixed(2) }).toEqual({ sent: sentTotal, received: receivedTotal })
+    },
+  )
 
   it('una orden automática de OTRO día no cuenta para el tope de hoy', async () => {
     const n = await negocioConDescuentoPorVolumen()
@@ -583,7 +647,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       expect(mockResendSend).toHaveBeenCalledTimes(2)
       expect(mockResendSend.mock.calls[1]).toEqual(mockResendSend.mock.calls[0])
       expect(mockResendSend.mock.calls[0][0]).toMatchObject({ from: firstSender })
-      expect(dispatch.payload).toEqual({ sealedRequest: mockResendSend.mock.calls[0][0], ...mockResendSend.mock.calls[0][1] })
+      expect(dispatch.payload).toMatchObject({ sealedRequest: mockResendSend.mock.calls[0][0], ...mockResendSend.mock.calls[0][1] })
     } finally {
       if (originalSender === undefined) delete process.env.EMAIL_FROM
       else process.env.EMAIL_FROM = originalSender
@@ -636,6 +700,116 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     } finally {
       digest.mockRestore()
     }
+  })
+
+  it.each([true, false])(
+    'r13-1: an organization owner retains a read-only permission set with venue membership active=%s',
+    async active => {
+      const n = await negocioConDescuentoPorVolumen()
+      await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
+      await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { notifyOnLowStock: false } })
+      const { organizationId } = await prisma.venue.findUniqueOrThrow({ where: { id: n.venueId }, select: { organizationId: true } })
+      const owner = await crearPersonal(n.venueId)
+      const permissionSet = await prisma.permissionSet.create({
+        data: { venueId: n.venueId, name: 'Read only', permissions: ['inventory:read'] },
+      })
+      await prisma.staffOrganization.create({ data: { organizationId, staffId: owner.id, role: 'OWNER' } })
+      await prisma.staffVenue.create({
+        data: { venueId: n.venueId, staffId: owner.id, role: 'CASHIER', active, permissionSetId: permissionSet.id },
+      })
+      const digest = jest.spyOn(emailService, 'sendLowStockDigestEmail').mockResolvedValue(true)
+      try {
+        for (const [permission, allowed] of [
+          ['inventory:read', true],
+          ['inventory:create', false],
+          ['inventory:update', false],
+        ] as const) {
+          expect(await staffHasPermissionInVenue({ venueId: n.venueId, staffId: owner.id, permission })).toBe(allowed)
+          const req = {
+            params: { venueId: n.venueId },
+            authContext: { userId: owner.id, orgId: organizationId, venueId: n.venueId, role: 'OWNER' },
+            method: allowed ? 'GET' : 'POST',
+          } as unknown as Request
+          const status = jest.fn().mockReturnValue({ json: jest.fn() })
+          const next = jest.fn()
+          await checkPermission(permission)(req, { status } as unknown as Response, next)
+          if (allowed) expect(next).toHaveBeenCalledWith()
+          else {
+            expect(status).toHaveBeenCalledWith(403)
+            expect(next).not.toHaveBeenCalled()
+          }
+        }
+        expect(await new NightlyLowStockJob().runNow(n.venueId)).toMatchObject({ errors: 0 })
+        expect(digest).not.toHaveBeenCalled()
+        expect(await prisma.notification.count({ where: { venueId: n.venueId } })).toBe(0)
+      } finally {
+        digest.mockRestore()
+      }
+    },
+  )
+
+  it.each(['before email', 'between email and bell'])('r13-4: rechecks purchase permission per channel when revoked %s', async when => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
+    await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { notifyOnLowStock: false } })
+    const manager = await crearPersonal(n.venueId, 'MANAGER')
+    const cashier = await crearPersonal(n.venueId, 'CASHIER')
+    const { organizationId } = await prisma.venue.findUniqueOrThrow({ where: { id: n.venueId }, select: { organizationId: true } })
+    const owner = await crearPersonal(n.venueId)
+    await prisma.staffOrganization.create({ data: { staffId: owner.id, organizationId, role: 'OWNER' } })
+    const grant = await prisma.venueRolePermission.create({
+      data: {
+        venueId: n.venueId,
+        role: 'CASHIER',
+        modifiedBy: owner.id,
+        ...listaExacta('CASHIER', ['inventory:read', 'inventory:update']),
+      },
+    })
+    const digest = jest.spyOn(emailService, 'sendLowStockDigestEmail').mockImplementation(async email => {
+      if (email === (when === 'before email' ? manager.email : cashier.email)) {
+        await prisma.venueRolePermission.update({ where: { id: grant.id }, data: listaExacta('CASHIER', ['inventory:read']) })
+      }
+      return true
+    })
+    try {
+      expect(await new NightlyLowStockJob().runNow(n.venueId)).toMatchObject({ errors: 0 })
+      const deliveries = new Map(digest.mock.calls)
+      const notifications = await prisma.notification.findMany({ where: { venueId: n.venueId, actionLabel: 'Revisar y enviar' }, take: 4 })
+      const bellRecipients = notifications.map(notification => notification.recipientId)
+      expect({ emailed: deliveries.has(cashier.email), inBell: bellRecipients.includes(cashier.id) }).toEqual({
+        emailed: when === 'between email and bell',
+        inBell: false,
+      })
+      expect(deliveries.get(owner.email)?.pending?.count).toBe(1)
+      expect(bellRecipients).toContain(owner.id)
+    } finally {
+      digest.mockRestore()
+    }
+  })
+
+  it('r13-5: serves only the exact venue pending count, independently of list filters', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    const other = await negocioConDescuentoPorVolumen()
+    const config = { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' } as const
+    await correr(n.venueId, config, reordenPremium)
+    await correr(other.venueId, config, reordenPremium)
+    const req = { params: { venueId: n.venueId }, query: { pendingCountOnly: 'true', search: 'no match' } } as unknown as Request
+    const json = jest.fn()
+    const next = jest.fn()
+    await getPurchaseOrders(req, { json } as unknown as Response, next)
+    expect(next).not.toHaveBeenCalled()
+    expect(json).toHaveBeenCalledWith({ success: true, pendingCount: 1 })
+  })
+
+  it('does not mark a low-stock alert as notified when everyone opts out', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { notifyOnLowStock: true } })
+    const staffId = await crearGerente(n.venueId)
+    await prisma.notificationPreference.create({
+      data: { venueId: n.venueId, staffId, type: 'LOW_INVENTORY', enabled: false },
+    })
+    expect(await new NightlyLowStockJob().runNow(n.venueId)).toMatchObject({ errors: 0, emailsSent: 0, inAppNotificationsCreated: 0 })
+    expect(await prisma.lowStockAlert.count({ where: { venueId: n.venueId, lastNotifiedAt: { not: null } } })).toBe(0)
   })
 
   it('keeps the draft but suppresses purchase notices and gates the MCP when inventory access ends', async () => {
