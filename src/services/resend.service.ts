@@ -1586,6 +1586,7 @@ interface PurchaseOrderEmailData {
   items: Array<{
     name: string
     quantity: number
+    /** La unidad en que se compró el renglón: su presentación («Caja de 12») o la unidad base abreviada («L»). */
     unit: string
     unitPrice: string
     total: string
@@ -1629,7 +1630,7 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
       .map(
         item => `
         <tr style="border-bottom: 1px solid #f0f0f0;">
-          <td style="padding: 14px 0; font-size: 15px; color: #000;">${item.quantity} × ${item.name}</td>
+          <td style="padding: 14px 0; font-size: 15px; color: #000;">${item.quantity} ${item.unit} · ${item.name}</td>
           <td style="padding: 14px 0; font-size: 14px; color: #666; text-align: center;">$${item.unitPrice}</td>
           <td style="padding: 14px 0; font-size: 15px; color: #000; text-align: right; font-weight: 600;">$${item.total}</td>
         </tr>
@@ -1638,7 +1639,7 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
       .join('')
 
     const itemRowsText = data.items
-      .map(item => `${item.quantity} × ${item.name} (${item.unit}) @ $${item.unitPrice} = $${item.total}`)
+      .map(item => `${item.quantity} ${item.unit} · ${item.name} @ $${item.unitPrice} = $${item.total}`)
       .join('\n')
 
     const logoUrl = 'https://avoqado.io/isotipo.svg'

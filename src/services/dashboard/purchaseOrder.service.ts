@@ -357,6 +357,16 @@ export async function crearConNumeroDeOrden<T>(
 }
 
 /**
+ * La unidad en que se COMPRÓ el renglón, para lo que lee el proveedor (correo y PDF): la presentación («Caja de 12»)
+ * si la tiene, porque cantidad y precio están en cajas; si no, la unidad base abreviada («L», «kg»). `unit` sola es la
+ * unidad base del insumo: «2 L» en un renglón de 2 cajas hacía que el proveedor surtiera 2 litros (hz:7b93121d:D1).
+ * Mismo criterio que `unidadDelRenglon` del DASHBOARD.
+ */
+function unidadDelRenglon(item: { unit: Unit; presentationName?: string | null }): string {
+  return item.presentationName || getUnitAbbreviation(item.unit)
+}
+
+/**
  * Helper function to send Purchase Order email (async, non-blocking)
  */
 export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrderId: string, staffId?: string): Promise<boolean> {
@@ -431,7 +441,7 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
     const formattedItems = po.items.map((item: any) => ({
       name: resolveLineTarget(item).name,
       quantity: item.quantityOrdered.toNumber(),
-      unit: item.unit,
+      unit: unidadDelRenglon(item),
       unitPrice: item.unitPrice.toFixed(2),
       total: item.total.toFixed(2),
     }))
@@ -2722,15 +2732,20 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
     }
 
     // El PDF que ve el proveedor lista igual insumos de cocina y mercancía de tienda.
-    doc.text(resolveLineTarget(item).name, colX[0], yPosition, { width: colWidths[0] })
-    doc.text(`${item.quantityOrdered} ${getUnitAbbreviation(item.unit)}`, colX[1], yPosition, {
+    const nombre = resolveLineTarget(item).name
+    const cantidad = `${item.quantityOrdered} ${unidadDelRenglon(item)}`
+    doc.text(nombre, colX[0], yPosition, { width: colWidths[0] })
+    doc.text(cantidad, colX[1], yPosition, {
       width: colWidths[1],
       align: 'right',
     })
     doc.text(`$${item.unitPrice.toFixed(2)}`, colX[2], yPosition, { width: colWidths[2], align: 'right' })
     doc.text(`$${itemTotal.toFixed(2)}`, colX[3], yPosition, { width: colWidths[3], align: 'right' })
 
-    yPosition += 20
+    // Una presentación larga («Bulto de 25 kg») no cabe en la columna y baja a otro renglón: el siguiente artículo
+    // empieza debajo de lo más alto del renglón, no encima.
+    const alto = Math.max(doc.heightOfString(nombre, { width: colWidths[0] }), doc.heightOfString(cantidad, { width: colWidths[1] }))
+    yPosition += Math.max(20, alto + 8)
   })
 
   // Summary section
