@@ -37,6 +37,7 @@ import {
   convierteEntreTemperaturas,
   motivoDeRenglonDeCompraInvalido,
   motivoDeUnidadDelRenglon,
+  motivoDeUnidadQueNoCuadra,
 } from '../shared/renglonDeCompra'
 import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
@@ -167,6 +168,8 @@ async function verificarRenglonesDelVenue(
     quantityOrdered?: number | Decimal
     presentationName?: string
   }>,
+  // hz:7b93121d:D2: sólo el asistente, donde la unidad la dijo una persona. Los demás caminos guardan la unidad que llega.
+  opciones: { rechazarUnidadIncompatible?: boolean } = {},
 ): Promise<void> {
   // D41 · T0b: el chatbot crea por aquí sin pasar por el esquema del panel.
   for (const item of items) {
@@ -208,7 +211,7 @@ async function verificarRenglonesDelVenue(
   if (rawMaterialIds.length > 0) {
     const encontrados = await prisma.rawMaterial.findMany({
       where: { id: { in: rawMaterialIds }, venueId, deletedAt: null },
-      select: { id: true, unit: true },
+      select: { id: true, name: true, unit: true },
     })
     const faltantes = rawMaterialIds.filter(id => !encontrados.some(e => e.id === id))
     if (faltantes.length > 0) {
@@ -217,8 +220,11 @@ async function verificarRenglonesDelVenue(
     // D41 · T0b: con presentación la unidad del renglón se vuelve la del insumo al guardar, así que no hay nada que comparar.
     for (const item of items) {
       if (!item.rawMaterialId || item.presentationName) continue
-      const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.rawMaterialId)?.unit)
+      const insumo = encontrados.find(e => e.id === item.rawMaterialId)
+      const motivo = motivoDeUnidadDelRenglon(item.unit, insumo?.unit)
       if (motivo) throw new AppError(motivo, 400)
+      const noCuadra = opciones.rechazarUnidadIncompatible && insumo ? motivoDeUnidadQueNoCuadra(item.unit, insumo, false) : null
+      if (noCuadra) throw new AppError(noCuadra, 400)
     }
   }
 
@@ -233,8 +239,11 @@ async function verificarRenglonesDelVenue(
     }
     for (const item of items) {
       if (!item.productId) continue
-      const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.productId)?.unit)
+      const producto = encontrados.find(e => e.id === item.productId)
+      const motivo = motivoDeUnidadDelRenglon(item.unit, producto?.unit)
       if (motivo) throw new AppError(motivo, 400)
+      const noCuadra = opciones.rechazarUnidadIncompatible && producto ? motivoDeUnidadQueNoCuadra(item.unit, producto, true) : null
+      if (noCuadra) throw new AppError(noCuadra, 400)
     }
 
     // Se valida AQUÍ, al ordenar, y no al recibir: descubrir que un producto no
@@ -810,7 +819,13 @@ async function resolvePresentationSnapshots(
   return snapshots
 }
 
-export async function createPurchaseOrder(venueId: string, data: CreatePurchaseOrderDto, staffId?: string): Promise<PurchaseOrder> {
+export async function createPurchaseOrder(
+  venueId: string,
+  data: CreatePurchaseOrderDto,
+  staffId?: string,
+  // hz:7b93121d:D2: el asistente pide rechazar una unidad que no cuadra con el artículo; el panel y la API guardan la que llega.
+  opciones: { rechazarUnidadIncompatible?: boolean } = {},
+): Promise<PurchaseOrder> {
   // Verify supplier exists and belongs to venue
   const supplier = await prisma.supplier.findFirst({
     where: {
@@ -832,7 +847,7 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
     throw new AppError(`El proveedor "${supplier.name}" está dado de baja. Reactívalo en Proveedores si quieres volver a comprarle.`, 400)
   }
 
-  await verificarRenglonesDelVenue(venueId, data.items)
+  await verificarRenglonesDelVenue(venueId, data.items, opciones)
 
   // Calculate totals
   const subtotal = data.items.reduce((sum, item) => {
