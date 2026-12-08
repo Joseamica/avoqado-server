@@ -1,5 +1,4 @@
 import { OnlineOrderChargeStatus, OnlineOrderRejectReason, Prisma, ReservationStatus } from '@prisma/client'
-import { enLaCitaAceptado } from '../reservation/saldoEnLaCita'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { ServiceUnavailableError } from '@/errors/AppError'
@@ -18,10 +17,7 @@ import {
   resolverAlertaSiYaSeDevolvio,
 } from '@/services/payments/cobroDelDeposito'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import emailService from '@/services/email.service'
-import { sendReservationConfirmationWhatsApp, formatModifiersForWhatsApp } from '@/services/whatsapp.service'
-import { formatInTimeZone } from 'date-fns-tz'
-import { es as esLocale } from 'date-fns/locale'
+import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
 
 type CheckoutSessionLike = {
   id: string
@@ -342,132 +338,9 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
     return
   }
 
-  // After the status flip commits, fire the booking confirmation email. We
-  // do this OUTSIDE the transaction so a slow Resend round-trip doesn't hold
-  // the row lock, and email failures NEVER roll back a paid booking.
-  if (justConfirmedReservationId) {
-    try {
-      const leida = await prisma.reservation.findUnique({
-        where: { id: justConfirmedReservationId },
-        select: {
-          id: true,
-          status: true,
-          depositStatus: true,
-          confirmationCode: true,
-          cancelSecret: true,
-          guestName: true,
-          guestEmail: true,
-          guestPhone: true,
-          startsAt: true,
-          productId: true,
-          productIds: true,
-          depositAmount: true,
-          cobroAceptado: true,
-          venue: { select: { name: true, slug: true, timezone: true } },
-        },
-      })
-      // hz:cf6cbc51:D1 r5 #3: el aviso sale fuera de la transacción. Si en medio la cancelaron (y se devolvió el anticipo), no se le
-      // dice «Reservación confirmada» ni lo que pagaría en la cita. r6 #6: si RECEPCIÓN ya registró su llegada, la cita sigue pagada
-      // y el aviso sale. r7 #4 + r8 #3: confirmada, con llegada o ya completada (el correo es también el recibo de lo pagado); se
-      // calla si murió (cancelada, no-show) o volvió a «Pendiente» porque deshicieron la llegada.
-      const sigueVigente = leida != null && (leida.status === 'CONFIRMED' || leida.status === 'CHECKED_IN' || leida.status === 'COMPLETED')
-      const reservation = sigueVigente && leida.depositStatus === 'PAID' ? leida : null
-      if (leida && !reservation)
-        logger.info(`[STRIPE CONNECT] confirmation skipped for reservation ${leida.id}: now ${leida.status}/${leida.depositStatus}`)
-      if (reservation?.guestEmail) {
-        const productIds =
-          reservation.productIds && reservation.productIds.length > 0
-            ? reservation.productIds
-            : reservation.productId
-              ? [reservation.productId]
-              : []
-        const products =
-          productIds.length > 0
-            ? await prisma.product.findMany({
-                where: { id: { in: productIds } },
-                select: { id: true, name: true },
-                take: productIds.length,
-              })
-            : []
-        const nameById = new Map(products.map(p => [p.id, p.name]))
-        // Fetch picked modifiers so the email shows the full breakdown.
-        const modifierRows = await prisma.reservationModifier.findMany({
-          where: { reservationId: reservation.id },
-          select: { productId: true, name: true, quantity: true, price: true },
-          orderBy: { createdAt: 'asc' },
-        })
-        const modifiersByProduct = new Map<string, Array<{ name: string; quantity: number; price: number }>>()
-        for (const m of modifierRows) {
-          if (!m.name) continue
-          if (!modifiersByProduct.has(m.productId)) modifiersByProduct.set(m.productId, [])
-          modifiersByProduct.get(m.productId)!.push({ name: m.name, quantity: m.quantity, price: Number(m.price) })
-        }
-        const services = productIds
-          .map(id => {
-            const name = nameById.get(id)
-            if (!name) return null
-            return { name, modifiers: modifiersByProduct.get(id) ?? [] }
-          })
-          .filter((s): s is { name: string; modifiers: Array<{ name: string; quantity: number; price: number }> } => !!s)
-        const tz = reservation.venue.timezone || 'America/Mexico_City'
-        const dateLongRaw = formatInTimeZone(reservation.startsAt, tz, "EEEE d 'de' MMMM 'de' yyyy", { locale: esLocale })
-        await emailService.sendReservationConfirmedEmail(reservation.guestEmail, {
-          customerName: reservation.guestName ?? 'Cliente',
-          venueName: reservation.venue.name,
-          venueSlug: reservation.venue.slug,
-          confirmationCode: reservation.confirmationCode,
-          cancelSecret: reservation.cancelSecret,
-          dateLong: dateLongRaw.charAt(0).toUpperCase() + dateLongRaw.slice(1),
-          time: formatInTimeZone(reservation.startsAt, tz, 'HH:mm'),
-          services,
-          // Deposit path: payment cleared this very webhook tick.
-          depositPaidMxn: reservation.depositAmount ? Number(reservation.depositAmount) : null,
-          // hz:cf6cbc51:D1: lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar (antes `null`).
-          owedAtVenueMxn: enLaCitaAceptado(reservation.cobroAceptado, reservation.status),
-        })
-      }
-      // WhatsApp confirmation (parallel to email, fire-and-forget). Routes to
-      // `reservation_confirmation_with_extras` when modifiers are present.
-      if (reservation?.guestPhone) {
-        try {
-          const productIdsForWa =
-            reservation.productIds && reservation.productIds.length > 0
-              ? reservation.productIds
-              : reservation.productId
-                ? [reservation.productId]
-                : []
-          const waModifierRows = await prisma.reservationModifier.findMany({
-            where: { reservationId: reservation.id },
-            select: { name: true, quantity: true, price: true },
-            orderBy: { createdAt: 'asc' },
-          })
-          const tz = reservation.venue.timezone || 'America/Mexico_City'
-          const waDateRaw = formatInTimeZone(reservation.startsAt, tz, "EEEE d 'de' MMMM 'de' yyyy", { locale: esLocale })
-          await sendReservationConfirmationWhatsApp(reservation.guestPhone, {
-            customerName: reservation.guestName ?? 'Cliente',
-            venueName: reservation.venue.name,
-            date: waDateRaw.charAt(0).toUpperCase() + waDateRaw.slice(1),
-            time: formatInTimeZone(reservation.startsAt, tz, 'HH:mm'),
-            extras:
-              productIdsForWa.length > 0
-                ? formatModifiersForWhatsApp(waModifierRows.map(m => ({ name: m.name, quantity: m.quantity, price: Number(m.price) })))
-                : '',
-            // Feeds the optional "Gestionar mi cita" WhatsApp button.
-            venueSlug: reservation.venue.slug,
-            cancelSecret: reservation.cancelSecret,
-          })
-        } catch (waError) {
-          logger.warn(
-            `[STRIPE CONNECT] confirmation whatsapp failed for reservation ${justConfirmedReservationId}: ${(waError as Error).message}`,
-          )
-        }
-      }
-    } catch (mailError) {
-      logger.warn(
-        `[STRIPE CONNECT] confirmation email failed for reservation ${justConfirmedReservationId}: ${(mailError as Error).message}`,
-      )
-    }
-  }
+  // After the status flip commits, fire the booking confirmation email OUTSIDE the transaction: a slow Resend round-trip
+  // doesn't hold the row lock, and email failures NEVER roll back a paid booking.
+  if (justConfirmedReservationId) await avisarCitaConfirmada(justConfirmedReservationId)
 }
 
 async function processCheckoutExpired(event: VerifiedWebhookEvent) {
