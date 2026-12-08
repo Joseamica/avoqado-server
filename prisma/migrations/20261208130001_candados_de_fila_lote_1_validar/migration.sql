@@ -1,6 +1,7 @@
 -- Valida los diez CHECK que 20261208130000 puso NOT VALID (hz:46220f3c:D1). VALIDATE toma SHARE UPDATE EXCLUSIVE: recorre cada
--- tabla sin frenar lecturas ni escrituras (sólo choca con otro DDL o un VACUUM). La migración anterior comprobó, con los
--- escritores frenados, que ninguna fila los violaba, y desde su CHECK no entra otra: esto no puede fallar por una fila.
+-- tabla sin frenar lecturas ni escrituras (sólo choca con otro DDL o un VACUUM). La migración anterior comprobó que ninguna
+-- fila los violaba y desde su CHECK no entra otra. Sólo fallaría por una fila guardada en los milisegundos entre esa revisión
+-- y su CHECK (extremadamente raro): se corrige esa fila y se repite.
 -- 🔴 UNA sola sentencia, como la anterior: confirma después de cada candado y no retiene una tabla mientras recorre otra.
 -- Si fallara por el candado (otro DDL sobre la tabla más de 5 s), los ya validados quedan y los CHECK siguen revisando toda
 -- fila nueva; se repite con `prisma migrate resolve --rolled-back 20261208130001_candados_de_fila_lote_1_validar`.

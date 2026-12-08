@@ -326,6 +326,17 @@ describe('candados de fila, lote 1 · las migraciones', () => {
     expect(await estadoDe()).toEqual(Object.fromEntries(CANDADOS.map(n => [n, true])))
   })
 
+  it('con el exclusivo tomado no recorre nada, y lo pide de a 100 ms', () => {
+    // El tope de lo que una escritura espera detrás de la migración sale de aquí, no del reloj de una prueba: ningún
+    // candado explícito de tabla, ninguna consulta dentro del intento y 100 ms de espera por intento.
+    const cuerpo = AGREGAR.slice(AGREGAR.indexOf('DO $$'))
+    expect(cuerpo).not.toMatch(/LOCK\s+TABLE/i)
+    const intento = cuerpo.slice(cuerpo.indexOf('FOR intento IN'), cuerpo.indexOf('EXCEPTION WHEN lock_not_available'))
+    expect(intento).toContain(`set_config('lock_timeout', '100ms', true)`)
+    expect(intento).not.toMatch(/SELECT/i)
+    expect(cuerpo).not.toMatch(/lock_timeout', '(?!100ms)/)
+  })
+
   if (!BASE_PROPIA)
     console.warn('⏭️  candadosDeFilaLote1: la parte que quita candados se SALTA sin una base propia del proceso (CI_DB_POR_PROCESO=1).')
   const conBasePropia = BASE_PROPIA ? it : it.skip
@@ -349,8 +360,8 @@ describe('candados de fila, lote 1 · las migraciones', () => {
         await expect(migra.query(AGREGAR)).rejects.toThrow(/Hay filas en "Payment" que violan Payment_saldo_reabierto_acotado/)
         expect(await estadoDe(TRES)).toEqual(Object.fromEntries(TRES.map(n => [n, null])))
 
-        // Corregida la fila, con otra transacción ocupando la tabla de clientes. Dos estorbos, uno por cada candado que pide
-        // la migración: una ESCRITURA abierta la detiene en el SHARE, y una LECTURA abierta, al subir al exclusivo.
+        // Corregida la fila, con otra transacción ocupando la tabla de clientes: una ESCRITURA abierta y una LECTURA abierta
+        // detienen por igual el exclusivo que pide la migración.
         await pone('pago', `"reopenedAmount" = NULL`)
         const pid = (await migra.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid
         for (const modo of ['ROW EXCLUSIVE', 'ACCESS SHARE']) {
@@ -366,9 +377,10 @@ describe('candados de fila, lote 1 · las migraciones', () => {
             if (Date.now() > limite) throw new Error(`la migración nunca se puso a esperar la tabla de clientes (${modo})`)
             await new Promise(r => setTimeout(r, 20))
           }
-          // Como los intentos son cortos (100 ms por candado), una escritura de negocio en esa tabla NO se queda formada
-          // detrás de la migración: pasa en cuanto vence el intento, con el estorbo todavía ahí. Sin intentos cortos
-          // esperaría hasta que el estorbo terminara, y aquí no termina hasta después. El margen cubre un CI cargado.
+          // Como los intentos son cortos (100 ms), una escritura de negocio en esa tabla NO se queda formada detrás de la
+          // migración: pasa en cuanto vence el intento, con el estorbo todavía ahí. Sin intentos cortos esperaría hasta que
+          // el estorbo terminara, y aquí no termina hasta después. El margen cubre un CI cargado; el tope exacto lo fija la
+          // prueba de arriba sobre el texto de la migración.
           const desde = Date.now()
           const escribio = await Promise.race([
             pone('cliente', `"loyaltyPoints" = 30`).then(() => true),
@@ -393,11 +405,13 @@ describe('candados de fila, lote 1 · las migraciones', () => {
         // Primero se suelta el estorbo y se espera a la migración en vuelo, para que la restauración no compita con ella.
         await estorbo.query('ROLLBACK').catch(() => undefined)
         await corriendo?.catch(() => undefined)
-        // Sin tragarse el error: si la fila no se pudo sanear, que se vea aquí y no en el archivo que sigue.
-        await pone('pago', `"reopenedAmount" = NULL`)
+        // Se intenta restaurar aunque sanear la fila falle, y ese fallo no se traga: se lanza al final.
+        let fallo: unknown
+        await pone('pago', `"reopenedAmount" = NULL`).catch(e => (fallo = e))
         const c = await conexion()
         await c.query(AGREGAR)
         await c.query(VALIDAR)
+        if (fallo) throw fallo
       }
     },
   )

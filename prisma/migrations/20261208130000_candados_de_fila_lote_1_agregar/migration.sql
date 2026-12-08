@@ -25,19 +25,21 @@
 -- (COMMIT) después de cada tabla. La migración nunca retiene una tabla mientras espera otra. Con una segunda sentencia
 -- Postgres lo rechaza entero («invalid transaction termination») sin cambiar nada.
 --
--- Por tabla, y sólo si le falta algún candado (repetir tras un despliegue cortado no toma nada), en un intento:
---   1. Aparta la tabla en SHARE: frena a los escritores y deja pasar las lecturas. Bajo ese candado nadie puede guardar una
---      fila que viole la regla entre la revisión y el CHECK (Codex r1 #3).
---   2. Que ninguna fila viole ninguno de los candados que le faltan, en UN solo recorrido de la tabla. Si una lo viola,
---      falla diciendo cuál y la tabla queda intacta: o quedan todos los suyos o ninguno (un CHECK sin validar también revisa
---      cada UPDATE: una fila vieja que lo viola ya no se podría editar).
---   3. Los CHECK NOT VALID: suben a ACCESS EXCLUSIVE un instante y no recorren la tabla. La validación de lo que ya existe va
---      en la migración siguiente, con un candado que no frena lecturas ni escrituras.
--- Cada candado se pide con `lock_timeout` de 100 ms, en hasta 40 intentos con medio segundo entre uno y otro (como
--- `with_lock_retries` de GitLab); un intento fallido revierte su subtransacción y suelta todo. Lo más que una escritura puede
--- quedar formada detrás de UN intento (Codex r2 #1): 100 ms del SHARE + un recorrido de la tabla + 100 ms del exclusivo. El
--- recorrido de la tabla más grande (pagos, 75 mil filas, las dos reglas juntas) tardó 64 ms en producción el 8-dic: en total,
--- menos de 0.3 s por intento, y sólo durante el despliegue.
+-- Por tabla, y sólo si le falta algún candado (repetir tras un despliegue cortado no toma nada). Es el patrón de GitLab y de
+-- strong_migrations: revisar sin candado, poner el CHECK sin validar y validar aparte.
+--   1. Sin frenar a nadie, UN recorrido: que ninguna fila viole ninguno de los candados que le faltan. Si una lo viola, falla
+--      diciendo cuál y la tabla queda intacta: o quedan todos los suyos o ninguno (un CHECK sin validar también revisa cada
+--      UPDATE: una fila vieja que lo viola ya no se podría editar).
+--   2. Los CHECK NOT VALID: ACCESS EXCLUSIVE un instante, sin recorrer la tabla. La validación de lo que ya existe va en la
+--      migración siguiente, con un candado que no frena lecturas ni escrituras.
+-- El exclusivo se pide con `lock_timeout` de 100 ms, en hasta 40 intentos con medio segundo entre uno y otro (como
+-- `with_lock_retries` de GitLab); un intento fallido revierte su subtransacción y no deja nada. Con el exclusivo tomado NO se
+-- recorre nada: sólo se anota el CHECK en el catálogo y se confirma, igual que cualquier ALTER de las demás migraciones del
+-- repo, pero esperando 100 ms en vez de los 5 s del despliegue (tres rondas de auditoría pidieron acotar esto: una versión
+-- anterior apartaba la tabla en SHARE para revisarla y frenaba a los escritores durante el recorrido).
+-- Hueco aceptado (extremadamente raro): una fila que viole la regla guardada en los milisegundos entre el paso 1 y el 2. La
+-- validación siguiente falla diciéndolo, el despliegue se detiene y esa fila no se puede editar hasta corregirla. Haría
+-- falta un escritor que hoy guarde filas así: en todo el histórico de producción hay 0.
 -- En cualquier fallo: `prisma migrate resolve --rolled-back 20261208130000_candados_de_fila_lote_1_agregar`, corregir y repetir
 -- el despliegue (las tablas que ya quedaron se saltan).
 --
@@ -85,21 +87,20 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = reglas[n][2] AND conrelid = format('%I', tabla)::regclass);
     CONTINUE WHEN faltan IS NULL;
     SELECT string_agg(format('(%s)', reglas[n][3]), ' AND ' ORDER BY n) INTO todas FROM unnest(faltan) AS n;
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I WHERE NOT (%s))', tabla, todas) INTO hay;
+    IF hay THEN
+      -- Sólo en el camino de error: cuál de las reglas es, para decirlo.
+      FOREACH i IN ARRAY faltan LOOP
+        EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I WHERE NOT (%s))', tabla, reglas[i][3]) INTO hay;
+        IF hay THEN
+          RAISE EXCEPTION 'Hay filas en "%" que violan %. Esa tabla no se cambió: corrígelas y repite el despliegue tras prisma migrate resolve --rolled-back 20261208130000_candados_de_fila_lote_1_agregar.', tabla, reglas[i][2]
+            USING ERRCODE = 'check_violation';
+        END IF;
+      END LOOP;
+    END IF;
     FOR intento IN 1..40 LOOP
       BEGIN
         PERFORM set_config('lock_timeout', '100ms', true);
-        EXECUTE format('LOCK TABLE %I IN SHARE MODE', tabla);
-        EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I WHERE NOT (%s))', tabla, todas) INTO hay;
-        IF hay THEN
-          -- Sólo en el camino de error: cuál de las reglas es, para decirlo.
-          FOREACH i IN ARRAY faltan LOOP
-            EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I WHERE NOT (%s))', tabla, reglas[i][3]) INTO hay;
-            IF hay THEN
-              RAISE EXCEPTION 'Hay filas en "%" que violan %. Esa tabla no se cambió: corrígelas y repite el despliegue tras prisma migrate resolve --rolled-back 20261208130000_candados_de_fila_lote_1_agregar.', tabla, reglas[i][2]
-                USING ERRCODE = 'check_violation';
-            END IF;
-          END LOOP;
-        END IF;
         FOREACH i IN ARRAY faltan LOOP
           EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s) NOT VALID', tabla, reglas[i][2], reglas[i][3]);
         END LOOP;
