@@ -233,6 +233,45 @@ describe('createReservation PostgreSQL contract', () => {
     expect(stored.modifiers[0].price.toString()).toBe('25')
   })
 
+  // hz:fa9494ad:D6: la página publicada (sin `windowSemantics: base`) manda el horario que le ofreció la disponibilidad, que YA trae
+  // los minutos del extra; el SERVIDOR no los vuelve a sumar (antes: servicio de 60 + extra de 15 quedaba de 90).
+  it('D6: la cita de la página publicada dura servicio + extra, sin sumar el extra dos veces', async () => {
+    const extra = [{ productId: productA, modifierId, quantity: 1 }]
+    // Con lista de servicios, el controlador ya puso `duration` = el catálogo (60).
+    const conLista = nextWindow(75)
+    const a = await createReservation(
+      venueId,
+      { ...conLista, duration: 60, productId: productA, productIds: [productA], modifierSelections: extra, guestName: 'D6' },
+      { writeOrigin: 'PUBLIC' },
+    )
+    // Sin lista (página vieja), `duration` es lo que sumó la página: servicio + extra (75).
+    const sinLista = nextWindow(75)
+    const b = await createReservation(
+      venueId,
+      { ...sinLista, duration: 75, productId: productA, modifierSelections: extra, guestName: 'D6' },
+      { writeOrigin: 'PUBLIC' },
+    )
+
+    const rows = await inspector.reservation.findMany({
+      where: { id: { in: [a.id, b.id] } },
+      select: { id: true, duration: true, endsAt: true },
+    })
+    const byId = new Map(rows.map(row => [row.id, row]))
+    expect(byId.get(a.id)).toMatchObject({ duration: 75, endsAt: new Date(conLista.startsAt.getTime() + 75 * 60_000) })
+    expect(byId.get(b.id)).toMatchObject({ duration: 75, endsAt: new Date(sinLista.startsAt.getTime() + 75 * 60_000) })
+  })
+
+  it('D6: el panel sigue mandando la ventana del servicio y el SERVIDOR le suma el extra, como siempre', async () => {
+    const window = nextWindow(60)
+    const created = await createReservation(
+      venueId,
+      { ...window, duration: 60, productId: productA, modifierSelections: [{ productId: productA, modifierId, quantity: 1 }] },
+      { writeOrigin: 'DASHBOARD' },
+    )
+    const stored = await inspector.reservation.findUniqueOrThrow({ where: { id: created.id }, select: { duration: true, endsAt: true } })
+    expect(stored).toEqual({ duration: 75, endsAt: new Date(window.startsAt.getTime() + 75 * 60_000) })
+  })
+
   it('rolls back a foreign second product before Reservation, modifier, or outbox writes', async () => {
     const window = nextWindow(90)
 

@@ -2,7 +2,7 @@
   "pagina": "windows/reservas/crear-cita",
   "sourceRepo": "avoqado-android",
   "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147",
-  "version": "2.25.75-escritorio",
+  "version": "2.25.76-escritorio",
   "pasos": [
     {
       "paso": 1,
@@ -123,7 +123,7 @@
   ],
   "sinInternet": [
     {
-      "afirmacion": "Desde la 2.25.75 crear necesita internet: sin red no se guarda nada en el aparato",
+      "afirmacion": "Desde la 2.25.76 crear necesita internet: sin red no se guarda nada en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
       "linea": 216
     },
