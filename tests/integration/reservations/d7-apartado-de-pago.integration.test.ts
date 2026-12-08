@@ -15,7 +15,8 @@ import crypto from 'crypto'
 import cuid from 'cuid'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { createReservation, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { createReservation, rescheduleAppointmentReservation, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { mintRescheduleAppointmentHold } from '@/services/reservation/appointmentSlotHold.service'
 import { choqueConApartadoDePago, noEsDeUnaCitaPorPagar } from '@/services/reservation/apartadosDePago'
 import { validateHoldForReservation } from '@/controllers/public/reservation.public.controller'
 
@@ -206,6 +207,50 @@ describe('D7 · el apartado de una cita por pagar en el choque final de profesio
 
     expect(await prisma.reservation.count({ where: { venueId } })).toBe(1)
     expect((await prisma.reservation.findUniqueOrThrow({ where: { id: existente.id } })).startsAt).toEqual(a(3, 7))
+  })
+
+  it('F5: la CLIENTA no puede pasar su cita (con «Cambiar horario») a un horario cuya preparación cruza un apartado de pago', async () => {
+    await prisma.reservationSettings.update({
+      where: { venueId },
+      data: { allowCustomerReschedule: true, minHoursBeforeCancel: null },
+    })
+    // Otra clienta paga la cita de las 11:00 (apartado hasta las 12:30). Esta cita se quiere pasar a las 10:00: su servicio
+    // termina a las 11:00 (el apartado para reagendar sí se da), pero su preparación llega a las 11:30.
+    await apartado({ startsAt: a(10, 11), endsAt: a(10, 12, 30), conCitaPorPagar: true })
+    const existente = await citaExistente(a(10, 7))
+    const paraReagendar = await mintRescheduleAppointmentHold({ venueId, reservationId: existente.id, requestedStartsAt: a(10, 10) })
+
+    await expect(
+      rescheduleAppointmentReservation({
+        venueId,
+        reservationId: existente.id,
+        newStartsAt: a(10, 10),
+        holdId: paraReagendar.id,
+        rescheduledBy: 'CUSTOMER',
+        writeOrigin: 'PUBLIC',
+      }),
+    ).rejects.toMatchObject({ statusCode: 409, message: 'El profesionista no está disponible en ese horario' })
+
+    expect((await prisma.reservation.findUniqueOrThrow({ where: { id: existente.id } })).startsAt).toEqual(a(10, 7))
+
+    // Sin el apartado de pago (ya venció), el mismo cambio sí pasa con su bloque completo.
+    await prisma.slotHold.updateMany({
+      where: { venueId, reservationCheckout: { isNot: null } },
+      data: { expiresAt: new Date(Date.now() - 60_000) },
+    })
+    const otro = await mintRescheduleAppointmentHold({ venueId, reservationId: existente.id, requestedStartsAt: a(10, 10) })
+    await rescheduleAppointmentReservation({
+      venueId,
+      reservationId: existente.id,
+      newStartsAt: a(10, 10),
+      holdId: otro.id,
+      rescheduledBy: 'CUSTOMER',
+      writeOrigin: 'PUBLIC',
+    })
+    expect(await prisma.reservation.findUniqueOrThrow({ where: { id: existente.id } })).toMatchObject({
+      startsAt: a(10, 10),
+      blockedEndsAt: a(10, 11, 30),
+    })
   })
 
   it('un apartado normal (sin cita por pagar) no bloquea el choque final, como hoy', async () => {
