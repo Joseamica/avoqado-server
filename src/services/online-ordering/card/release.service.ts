@@ -17,6 +17,7 @@ import { fromStripeAmount } from '@/services/payments/providers/money'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { CAPTURED_OUTSIDE } from '../constants'
 import { cardPaymentData } from './capturedPayment'
+import { declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 import { chargeMerchant } from './merchant'
 
 /** `lastError` del cargo cuyo dinero ya cobró el negocio a mano en Stripe (C3 y r2 R1: misma familia, misma anomalía). */
@@ -144,6 +145,8 @@ async function recordCapturedOutsideOnRelease(charge: ReleasableCharge, state: A
           onlineOrder: { select: { venueId: true, status: true } },
         },
       })
+      // hz:ddfcd1d0:D5 (B del cobro): Stripe ya cobró; la base no niega este cobro aunque la sucursal haya apagado sus ventas.
+      await declararSinVentaNuevaEnTx(tx, charge.venueId, orderId, 'dinero-capturado')
       const payment = await tx.payment.create({
         data: cardPaymentData(charge, state, orderId, capturedAmount),
         select: { id: true, processedById: true },

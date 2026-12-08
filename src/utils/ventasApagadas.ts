@@ -2,9 +2,9 @@ import type { Prisma } from '@prisma/client'
 import AppError from '../errors/AppError'
 
 /**
- * hz:ddfcd1d0:D5 (B): la base no guarda una venta nueva (`Order` con `originSystem = AVOQADO`) en una sucursal con las ventas
- * apagadas (`Venue.salesEnabled = false`): el disparador `ordenSoloEnSucursalQueVende` (migración 20261207200000) la niega con
- * P0001 «VENUE_SALES_DISABLED». Este módulo la traduce al mismo 403 que da el candado del código (`assertVenueSalesEnabled`).
+ * hz:ddfcd1d0:D5 (B): la base no guarda una venta nueva (`Order` con `originSystem = AVOQADO`) ni un cobro nuevo (`Payment`) en una
+ * sucursal con las ventas apagadas (`Venue.salesEnabled = false`): los disparadores `ordenSoloEnSucursalQueVende` (migración
+ * 20261207200000) y `cobroSoloEnSucursalQueVende` (20261208120000) los niegan con P0001 «VENUE_SALES_DISABLED». Este módulo la traduce al mismo 403 que da el candado del código (`assertVenueSalesEnabled`).
  *
  * Sin dependencias en ejecución salvo `AppError`: lo carga el cliente de Prisma compartido (`prismaExtensionChainGuard`).
  */
@@ -38,7 +38,7 @@ const traducir = ({ args, query }: Escritura) =>
   })
 
 /**
- * Traduce el rechazo en cada escritura que puede insertar una `Order`. Va ANTES de `extensionCancellableTransactions` en
+ * Traduce el rechazo en cada escritura que puede insertar una `Order` o un `Payment`. Va ANTES de `extensionCancellableTransactions` en
  * `prismaClient.ts`, para que el `tx` de una transacción interactiva también traduzca. No lanza consultas propias: sólo envuelve
  * la promesa de `query(args)` (freno del MCP, `prismaExtensionChainGuard`).
  */
@@ -46,6 +46,8 @@ export const extensionVentasApagadas = {
   name: 'ventasApagadas',
   query: {
     order: { create: traducir, createMany: traducir, createManyAndReturn: traducir, upsert: traducir },
+    // B del cobro (8-dic): el disparador `cobroSoloEnSucursalQueVende` (migración 20261208120000) niega también el cobro nuevo.
+    payment: { create: traducir, createMany: traducir, createManyAndReturn: traducir, upsert: traducir },
   },
 } as const
 

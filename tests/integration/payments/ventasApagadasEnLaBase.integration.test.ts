@@ -651,3 +651,146 @@ describe('el «no» de la base llega como el del código', () => {
     expect(await ordenes()).toBe(0)
   })
 })
+
+// hz:ddfcd1d0:D5 (B del cobro, 8-dic): la base también niega un COBRO nuevo (`Payment`), venga del camino que venga, igual que la orden.
+// Cada «no» de aquí lo da el disparador `cobroSoloEnSucursalQueVende`: se escribe el cobro directo, sin ningún candado del código.
+describe('B del cobro: la base niega un cobro nuevo en una sucursal con las ventas apagadas', () => {
+  /** Una cuenta que ya existía (nació con las ventas prendidas). */
+  const cuentaQueYaExistia = (over: Partial<Prisma.OrderUncheckedCreateInput> = {}) =>
+    prisma.order.create({ data: datosDeVenta(over), select: { id: true } })
+  const datosDeCobro = (orderId: string, over: Partial<Prisma.PaymentUncheckedCreateInput> = {}): Prisma.PaymentUncheckedCreateInput => ({
+    venueId: f.venueId,
+    orderId,
+    amount: new Prisma.Decimal(100),
+    tipAmount: new Prisma.Decimal(0),
+    method: 'CASH',
+    source: 'POS',
+    status: 'COMPLETED',
+    feePercentage: new Prisma.Decimal(0),
+    feeAmount: new Prisma.Decimal(0),
+    netAmount: new Prisma.Decimal(100),
+    ...over,
+  })
+  const cobros = () => prisma.payment.count({ where: { venueId: f.venueId } })
+
+  it('un cobro directo sobre una cuenta de Avoqado: 403 VENUE_SALES_DISABLED y ningún pago', async () => {
+    const { id } = await cuentaQueYaExistia()
+    await ventasApagadas()
+    await negada(prisma.payment.create({ data: datosDeCobro(id) }))
+    expect(await cobros()).toBe(0)
+  })
+
+  it('dentro de una transacción: 403 y se revierte todo lo de la transacción', async () => {
+    const { id } = await cuentaQueYaExistia()
+    await ventasApagadas()
+    await negada(
+      prisma.$transaction(async tx => {
+        await tx.order.update({ where: { id }, data: { paymentStatus: 'PAID' } })
+        await tx.payment.create({ data: datosDeCobro(id) })
+      }),
+    )
+    expect(await cobros()).toBe(0)
+    expect(await prisma.order.findUnique({ where: { id }, select: { paymentStatus: true } })).toMatchObject({ paymentStatus: 'PENDING' })
+  })
+
+  it('SERIALIZABLE (pago manual, folios): también se niega', async () => {
+    const { id } = await cuentaQueYaExistia()
+    await ventasApagadas()
+    await negada(withSerializableRetry(tx => tx.payment.create({ data: datosDeCobro(id) })))
+    expect(await cobros()).toBe(0)
+  })
+
+  it('la devolución pasa (tipo REFUND y monto negativo)', async () => {
+    const { id } = await cuentaQueYaExistia()
+    await ventasApagadas()
+    await prisma.payment.create({ data: datosDeCobro(id, { type: 'REFUND', amount: new Prisma.Decimal(-100), netAmount: new Prisma.Decimal(-100) }) })
+    expect(await cobros()).toBe(1)
+  })
+
+  it('la devolución sólo de propina (monto 0, tipo REFUND) también pasa', async () => {
+    const { id } = await cuentaQueYaExistia()
+    await ventasApagadas()
+    await prisma.payment.create({ data: datosDeCobro(id, { type: 'REFUND', amount: new Prisma.Decimal(0), tipAmount: new Prisma.Decimal(-10) }) })
+    expect(await cobros()).toBe(1)
+  })
+
+  it('sólo es devolución lo que no mete dinero: un REFUND positivo o un cobro normal con monto negativo y propina se niegan (Codex b-plan #7)', async () => {
+    const { id } = await cuentaQueYaExistia()
+    await ventasApagadas()
+    await negada(prisma.payment.create({ data: datosDeCobro(id, { type: 'REFUND', amount: new Prisma.Decimal(50) }) }))
+    await negada(prisma.payment.create({ data: datosDeCobro(id, { type: 'REFUND', amount: new Prisma.Decimal(-10), tipAmount: new Prisma.Decimal(30) }) }))
+    await negada(prisma.payment.create({ data: datosDeCobro(id, { amount: new Prisma.Decimal(-10), tipAmount: new Prisma.Decimal(30) }) }))
+    expect(await cobros()).toBe(0)
+  })
+
+  it('lo que cobró otro sistema (POS externo) se copia igual', async () => {
+    const { id } = await cuentaQueYaExistia({ originSystem: 'POS_SOFTRESTAURANT' })
+    await ventasApagadas()
+    await prisma.payment.create({ data: datosDeCobro(id, { originSystem: 'POS_SOFTRESTAURANT' }) })
+    expect(await cobros()).toBe(1)
+  })
+
+  it('el efectivo de un pedido que vendió otro sistema (delivery) se registra aunque el cobro sea de Avoqado', async () => {
+    const { id } = await cuentaQueYaExistia({ originSystem: 'DELIVERY_PLATFORM' })
+    await ventasApagadas()
+    await prisma.payment.create({ data: datosDeCobro(id) })
+    expect(await cobros()).toBe(1)
+  })
+
+  it('la cuenta declarada (dinero que el banco ya cobró) recibe su cobro', async () => {
+    const { id } = await cuentaQueYaExistia()
+    await ventasApagadas()
+    await prisma.$transaction(async tx => {
+      await declararSinVentaNuevaEnTx(tx, f.venueId, id, 'dinero-capturado')
+      await tx.payment.create({ data: datosDeCobro(id, { method: 'CREDIT_CARD' }) })
+    })
+    expect(await cobros()).toBe(1)
+  })
+
+  it('la declaración de OTRA cuenta no deja pasar un cobro de ésta', async () => {
+    const otra = await cuentaQueYaExistia()
+    const esta = await cuentaQueYaExistia()
+    await ventasApagadas()
+    await negada(
+      prisma.$transaction(async tx => {
+        await declararSinVentaNuevaEnTx(tx, f.venueId, otra.id, 'dinero-capturado')
+        await tx.payment.create({ data: datosDeCobro(esta.id) })
+      }),
+    )
+    expect(await cobros()).toBe(0)
+  })
+
+  it('con las ventas prendidas, un cobro directo se guarda como siempre', async () => {
+    const { id } = await cuentaQueYaExistia()
+    await prisma.payment.create({ data: datosDeCobro(id) })
+    expect(await cobros()).toBe(1)
+  })
+
+  it('apagar espera al cobro que ya se está guardando; el siguiente se niega', async () => {
+    const { id } = await cuentaQueYaExistia()
+    const soltar = senal()
+    const insertado = senal()
+    const cobro = vigilar(
+      prisma.$transaction(
+        async tx => {
+          await tx.payment.create({ data: datosDeCobro(id) })
+          insertado.dar()
+          await soltar.llega
+        },
+        { timeout: 20_000 },
+      ),
+    )
+    await insertado.llega
+    const apagado = vigilar(ventasApagadas())
+    await pausa(600)
+    expect(apagado.estado.termino).toBe(false)
+
+    soltar.dar()
+    await cobro.hecho
+    await apagado.hecho
+    expect(cobro.estado.error).toBeNull()
+    expect(apagado.estado.error).toBeNull()
+    expect(await cobros()).toBe(1)
+    await negada(prisma.payment.create({ data: datosDeCobro(id) }))
+  })
+})

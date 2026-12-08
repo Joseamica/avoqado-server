@@ -27,6 +27,8 @@ import { getProvider } from '@/services/payments/provider-registry'
 import type { AuthorizationState, ProviderRequestLimits } from '@/services/payments/providers/provider.interface'
 import { fromStripeAmount, toStripeAmount } from '@/services/payments/providers/money'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
+import { declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
+import { assertVenueSalesEnabledInTx } from '@/utils/ventasApagadas'
 import {
   acceptWithoutCapture,
   announceAccepted,
@@ -117,6 +119,8 @@ export async function acceptCardOnlineOrder(i: AcceptInput): Promise<TransitionR
       return { do: 'REJECT_PAYMENT_FAILED' }
     }
 
+    // hz:ddfcd1d0:D5: una sucursal con las ventas apagadas no cobra la tarjeta apartada (403); el pedido vence solo y la suelta.
+    await assertVenueSalesEnabledInTx(tx, i.venueId)
     const won = await tx.onlineOrderCharge.updateMany({
       where: { id: charge.id, status: OnlineOrderChargeStatus.AUTHORIZED },
       data: { status: OnlineOrderChargeStatus.CAPTURING, attempts: { increment: 1 } },
@@ -316,6 +320,8 @@ export async function finishCapture(
         // el negocio devuelva uno.
         const yaCobrado = new Prisma.Decimal(order.paidAmount)
         const cobroDoble = yaCobrado.gt(0)
+        // hz:ddfcd1d0:D5 (B del cobro): Stripe ya cobró; la base no niega este cobro aunque la sucursal haya apagado sus ventas.
+        await declararSinVentaNuevaEnTx(tx, venueId, orderId, 'dinero-capturado')
         const payment = await tx.payment.create({
           data: paymentData,
           select: { id: true },

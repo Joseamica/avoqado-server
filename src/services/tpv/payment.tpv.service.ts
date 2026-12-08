@@ -686,6 +686,9 @@ async function crearEvidenciaDeSegundaCaptura(
   },
 ) {
   const { paymentData, arbitraje } = args
+  // hz:ddfcd1d0:D5 (B del cobro): la evidencia es de un cobro que el banco YA capturó (nunca COMPLETED): se guarda aunque la sucursal
+  // tenga las ventas apagadas. Sale de la transacción justo después: la declaración no alcanza a nada más.
+  await declararSinVentaNuevaEnTx(tx, args.venueId, args.orderId, 'dinero-capturado')
   return tx.payment.create({
     data: {
       venueId: args.venueId,
@@ -826,6 +829,9 @@ async function crearEvidenciaDeColisionDeReferencia(
   },
 ) {
   const { paymentData, colision } = args
+  // hz:ddfcd1d0:D5 (B del cobro): la evidencia es de un cobro que el banco YA capturó (nunca COMPLETED): se guarda aunque la sucursal
+  // tenga las ventas apagadas. Sale de la transacción justo después: la declaración no alcanza a nada más.
+  await declararSinVentaNuevaEnTx(tx, args.venueId, args.orderId, 'dinero-capturado')
   return tx.payment.create({
     data: {
       venueId: args.venueId,
@@ -4380,6 +4386,10 @@ export async function recordOrderPayment(
           orderId: activeOrder.id,
           expectedShiftId: paymentData.isOfflineReplay === true ? paymentData.shiftIdDeLaVenta : null,
         })
+
+        // hz:ddfcd1d0:D5 (B del cobro): la base niega un cobro nuevo en una sucursal con las ventas apagadas. La tarjeta que el banco
+        // YA cobró se registra igual (el aprobado manda): se declara ESTA cuenta, sólo en esta transacción.
+        if (dineroCapturadoEnLaCuenta) await declararSinVentaNuevaEnTx(tx, venueId, activeOrder.id, 'dinero-capturado')
 
         // Create the payment record
         const newPayment = await tx.payment.create({
