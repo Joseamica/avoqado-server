@@ -1,5 +1,5 @@
 {
-  "nota": "Casos dorados de elegirPiezas (tarjeta de sellos, premio combo, hz:ca384958:D3). El SERVIDOR (partesDelPremio.test.ts) y la caja de ANDROID los cargan tal cual. Dinero en centavos enteros; ids como texto. Cada caso se repite con los ids de los renglones en orden inverso: faltantes y totalCents deben salir iguales. piezas sólo se compara con los ids originales.",
+  "nota": "Casos dorados de elegirPiezas (tarjeta de sellos, premio combo, hz:ca384958:D3). El SERVIDOR (partesDelPremio.test.ts) y la caja de ANDROID los cargan tal cual. Dinero en centavos enteros; ids como texto. Cada caso se repite con los ids de los renglones en orden inverso: faltantes y totalCents deben salir iguales. piezas sólo se compara con los ids originales. Los renglones no traen cobraCents a propósito: es sólo del SERVIDOR (lo que el renglón cobra con lo dirigido) y la caja no lo tiene; sin él, lo que baja cada pieza es igual a sus centavos y el orden es por total.",
   "casos": [
     {
       "nombre": "una_parte_igual_que_hoy",

@@ -204,6 +204,60 @@ describe('elegirPiezas', () => {
   })
 })
 
+describe('elegirPiezas · combo con `cobraCents` (sólo el SERVIDOR; la caja no lo tiene)', () => {
+  const cafesC: ParteDelPremio = { tipo: 'CATEGORIA', categoryId: 'c-cafes', nombre: 'Cafés', productIds: ['p-latte', 'p-americano'] }
+  const especiales: ParteDelPremio = {
+    tipo: 'CATEGORIA',
+    categoryId: 'c-especiales',
+    nombre: 'Especiales',
+    productIds: ['p-latte', 'p-mocha'],
+  }
+
+  it('entre dos repartos completos gana el que más BAJA la cuenta, no el de mayor total', () => {
+    // El latte ya va cubierto por un 100 % de artículo (no baja nada). Americano + latte suma 10000 pero baja 4000;
+    // americano + mocha suma 7000 y baja 7000: gana éste.
+    const r = elegirPiezas(
+      [cafesC, especiales],
+      [
+        renglon({ id: 'r1', productId: 'p-latte', categoryIdActual: 'c-cafes', unitPriceCents: 6000, cobraCents: 0 }),
+        renglon({ id: 'r2', productId: 'p-americano', categoryIdActual: 'c-cafes', unitPriceCents: 4000 }),
+        renglon({ id: 'r3', productId: 'p-mocha', categoryIdActual: 'c-especiales', unitPriceCents: 3000 }),
+      ],
+    )
+    expect(r.faltantes).toEqual([])
+    expect(r.piezas).toEqual([
+      { parte: 0, renglonId: 'r2', centavos: 4000 },
+      { parte: 1, renglonId: 'r3', centavos: 3000 },
+    ])
+    expect(r.totalCents).toBe(7000)
+  })
+
+  it('lo que baja una 2.ª unidad nunca cuenta negativo', () => {
+    // r1: 2 lattes de $45 que hoy sólo cobran $20. La 2.ª unidad baja min(4500, 2000 − 4500) → 0, no −2500: con el negativo, latte +
+    // americano (baja 2000, total 5500) le ganaría a latte + latte (baja 2000, total 9000).
+    const r = elegirPiezas(
+      [cafesC, cafesC],
+      [
+        renglon({
+          id: 'r1',
+          productId: 'p-latte',
+          categoryIdActual: 'c-cafes',
+          unitPriceCents: 4500,
+          cantidad: 2,
+          capacidadCents: 9000,
+          cobraCents: 2000,
+        }),
+        renglon({ id: 'r2', productId: 'p-americano', categoryIdActual: 'c-cafes', unitPriceCents: 1000, cobraCents: 0 }),
+      ],
+    )
+    expect(r.piezas).toEqual([
+      { parte: 0, renglonId: 'r1', centavos: 4500 },
+      { parte: 1, renglonId: 'r1', centavos: 4500 },
+    ])
+    expect(r.totalCents).toBe(9000)
+  })
+})
+
 describe('leerPartes', () => {
   it('lee un producto y una categoría bien formados', () => {
     expect(leerPartes([cafe])).toEqual([cafe])

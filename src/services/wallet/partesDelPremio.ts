@@ -127,6 +127,7 @@ export function elegirPiezas(
       .filter(r => !r.porPeso && coincide(r) && !(r.cantidad < 1))
       .map(r => {
         const centavos = Math.min(r.unitPriceCents, r.capacidadCents)
+        // Sin el `Math.max(0, …)` del recorrido: sólo diferiría con un `cobraCents` negativo, que no existe.
         return { r, centavos, baja: Math.min(centavos, r.cobraCents ?? r.capacidadCents) }
       })
       .filter(c => c.centavos > 0) // también descarta NaN
