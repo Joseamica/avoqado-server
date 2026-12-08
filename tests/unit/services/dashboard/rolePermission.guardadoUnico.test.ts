@@ -13,7 +13,7 @@ jest.mock('@/services/access/access.service', () => ({
 import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { getAllRolePermissions, guardarCambiosDelPuesto } from '@/services/dashboard/rolePermission.service'
+import { deleteRolePermissions, getAllRolePermissions, guardarCambiosDelPuesto } from '@/services/dashboard/rolePermission.service'
 import { getEffectiveRolePermissions } from '@/lib/permissions'
 import type { FilaDeRol } from '@/lib/permisosDelRol'
 
@@ -238,7 +238,75 @@ describe('getAllRolePermissions trae la Apariencia de cada puesto (rumbo C)', ()
     expect(cajero.versionApariencia).toBe(new Date(reloj).toISOString())
     const mesero = lista.find(r => r.role === StaffRole.WAITER)!
     expect(mesero.versionApariencia).toBe('fabrica')
-    expect(mesero.apariencia.displayName.length).toBeGreaterThan(0)
+    expect(mesero.apariencia!.displayName.length).toBeGreaterThan(0)
     expect(mesero.apariencia).toMatchObject({ description: null, color: null, showAsSeller: true })
+  })
+
+  it('🔴 casillas y Apariencia se leen en UNA foto de la base (Codex r18 #10): misma transacción, lectura repetible', async () => {
+    prismaMock.venueRolePermission.findMany.mockResolvedValue([])
+    prismaMock.staffVenue.groupBy.mockResolvedValue([])
+    prismaMock.venueRoleConfig.findMany.mockResolvedValue([])
+    prismaMock.$transaction.mockClear()
+    await getAllRolePermissions(VENUE_ID)
+    const opciones = prismaMock.$transaction.mock.calls.map(c => c[1])
+    expect(opciones).toContainEqual({ isolationLevel: 'RepeatableRead' })
+  })
+
+  it('🔴 sin permiso de leer la Apariencia (Codex r18 #4): no la enseña, sólo su versión', async () => {
+    prismaMock.venueRolePermission.findMany.mockResolvedValue([])
+    prismaMock.staffVenue.groupBy.mockResolvedValue([])
+    prismaMock.venueRoleConfig.findMany.mockResolvedValue([config(StaffRole.CASHIER, { description: 'Turno de noche' })])
+    const lista = await getAllRolePermissions(VENUE_ID, { verApariencia: false })
+    const cajero = lista.find(r => r.role === StaffRole.CASHIER)!
+    expect(cajero).not.toHaveProperty('apariencia')
+    expect(cajero.versionApariencia).toBe(new Date(reloj).toISOString())
+  })
+})
+
+describe('la versión de la Apariencia también frena lo que no la cambia (Codex r18 #1)', () => {
+  it('🔴 guardar SÓLO casillas con la versión de Apariencia que leyó: si otra persona renombró el puesto, 409 y nada se escribe', async () => {
+    filas.CASHIER = exacta(['orders:read'])
+    configs.CASHIER = config(StaffRole.CASHIER)
+    const leida = versionApariencia(StaffRole.CASHIER)
+    reloj += 5000
+    configs.CASHIER = config(StaffRole.CASHIER, { displayName: 'Encargada', updatedAt: new Date(reloj) })
+    await expect(
+      guardarCambiosDelPuesto({
+        venueId: VENUE_ID,
+        role: StaffRole.CASHIER,
+        cambios: { marcar: ['tpv:read'], desmarcar: [] },
+        version: version(StaffRole.CASHIER),
+        versionApariencia: leida,
+        modifiedById: 'quien-edita',
+        modifierRole: StaffRole.OWNER,
+      }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'EDITOR_DESACTUALIZADO' })
+    expect(escritosDePermisos()).toBe(0)
+    expect(escritosDeApariencia()).toBe(0)
+  })
+
+  it('guardar SÓLO casillas con la versión de Apariencia al día: guarda las casillas y no toca la Apariencia', async () => {
+    filas.CASHIER = exacta(['orders:read'])
+    const r = await guardarCambiosDelPuesto({
+      venueId: VENUE_ID,
+      role: StaffRole.CASHIER,
+      cambios: { marcar: ['tpv:read'], desmarcar: [] },
+      version: version(StaffRole.CASHIER),
+      versionApariencia: 'fabrica',
+      modifiedById: 'quien-edita',
+      modifierRole: StaffRole.OWNER,
+    })
+    expect(r).toMatchObject({ cambio: true })
+    expect(r).not.toHaveProperty('apariencia')
+    expect(escritosDeApariencia()).toBe(0)
+  })
+
+  it('🔴 «Restablecer» con la versión de Apariencia que leyó: si otra persona renombró el puesto, 409', async () => {
+    filas.CASHIER = exacta(['orders:read'])
+    configs.CASHIER = config(StaffRole.CASHIER, { updatedAt: new Date(reloj + 9000) })
+    await expect(
+      deleteRolePermissions(VENUE_ID, StaffRole.CASHIER, StaffRole.OWNER, 'quien-edita', version(StaffRole.CASHIER), 'fabrica'),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'EDITOR_DESACTUALIZADO' })
+    expect(escritosDePermisos()).toBe(0)
   })
 })

@@ -8,15 +8,23 @@
 const borrar = jest.fn()
 const actualizar = jest.fn()
 const guardarCambios = jest.fn()
+const leerTodo = jest.fn()
+const getUserAccess = jest.fn()
+jest.mock('../../../../src/services/access/access.service', () => ({
+  ...jest.requireActual('../../../../src/services/access/access.service'),
+  getUserAccess: (...a: unknown[]) => getUserAccess(...a),
+}))
 jest.mock('../../../../src/services/dashboard/rolePermission.service', () => ({
   ...jest.requireActual('../../../../src/services/dashboard/rolePermission.service'),
   deleteRolePermissions: (...a: unknown[]) => borrar(...a),
   updateRolePermissions: (...a: unknown[]) => actualizar(...a),
   guardarCambiosDelPuesto: (...a: unknown[]) => guardarCambios(...a),
+  getAllRolePermissions: (...a: unknown[]) => leerTodo(...a),
 }))
 
 import {
   deleteRolePermissions,
+  getAllRolePermissions,
   getRoleHierarchyInfo,
   updateRolePermissions,
 } from '../../../../src/controllers/dashboard/rolePermission.controller'
@@ -40,7 +48,7 @@ it('🔴 borrar usa el rol resuelto en el venue (MANAGER), no el del token (OWNE
   } as any
   await deleteRolePermissions(req, res(), jest.fn())
   // El 4º argumento es el autor del asiento de bitácora (hallazgo del /full-testing del 25-sep); el 5º, la versión (sin ella, como hoy).
-  expect(borrar).toHaveBeenCalledWith('venue-B', 'ADMIN', 'MANAGER', 'u1', undefined)
+  expect(borrar).toHaveBeenCalledWith('venue-B', 'ADMIN', 'MANAGER', 'u1', undefined, undefined)
 })
 
 it('🔴 sin rol resuelto se rechaza: nunca cae al rol del token', async () => {
@@ -146,9 +154,9 @@ it('borrar con ?version= se la pasa al servicio; sin ella, como hoy', async () =
   const req = (query: Record<string, unknown>) =>
     ({ params: { venueId: 'venue-B', role: 'WAITER' }, query, authContext: { userId: 'u1' }, resolvedRole: 'OWNER' }) as any
   await deleteRolePermissions(req({ version: '2026-12-04T10:00:00.000Z' }), res(), jest.fn())
-  expect(borrar).toHaveBeenLastCalledWith('venue-B', 'WAITER', 'OWNER', 'u1', '2026-12-04T10:00:00.000Z')
+  expect(borrar).toHaveBeenLastCalledWith('venue-B', 'WAITER', 'OWNER', 'u1', '2026-12-04T10:00:00.000Z', undefined)
   await deleteRolePermissions(req({}), res(), jest.fn())
-  expect(borrar).toHaveBeenLastCalledWith('venue-B', 'WAITER', 'OWNER', 'u1', undefined)
+  expect(borrar).toHaveBeenLastCalledWith('venue-B', 'WAITER', 'OWNER', 'u1', undefined, undefined)
 })
 
 it('borrar con una versión que no es texto (repetida o vacía) responde 400 y no llama al servicio', async () => {
@@ -204,4 +212,27 @@ describe('D12 rumbo C: la Apariencia viaja en el mismo PUT', () => {
     expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'CAMBIOS_INVALIDOS' }))
     expect(guardarCambios).not.toHaveBeenCalled()
   })
+})
+
+it('🔴 el GET enseña la Apariencia sólo a quien tiene «role-config:read» (Codex r18 #4)', async () => {
+  leerTodo.mockResolvedValue([])
+  const req = { params: { venueId: 'venue-B' }, authContext: { userId: 'u1' } } as any
+  getUserAccess.mockResolvedValue({ role: 'ADMIN', corePermissions: ['settings:manage'] })
+  await getAllRolePermissions(req, res(), jest.fn())
+  expect(leerTodo).toHaveBeenLastCalledWith('venue-B', { verApariencia: false })
+  getUserAccess.mockResolvedValue({ role: 'ADMIN', corePermissions: ['settings:manage', 'role-config:read'] })
+  await getAllRolePermissions(req, res(), jest.fn())
+  expect(leerTodo).toHaveBeenLastCalledWith('venue-B', { verApariencia: true })
+})
+
+it('borrar con ?versionApariencia= se la pasa al servicio (Codex r18 #1); vacía es 400', async () => {
+  const req = (query: Record<string, unknown>) =>
+    ({ params: { venueId: 'venue-B', role: 'WAITER' }, query, authContext: { userId: 'u1' }, resolvedRole: 'OWNER' }) as any
+  await deleteRolePermissions(req({ version: 'v1', versionApariencia: 'fabrica' }), res(), jest.fn())
+  expect(borrar).toHaveBeenLastCalledWith('venue-B', 'WAITER', 'OWNER', 'u1', 'v1', 'fabrica')
+  const r = res()
+  borrar.mockClear()
+  await deleteRolePermissions(req({ version: 'v1', versionApariencia: '' }), r, jest.fn())
+  expect(r.status).toHaveBeenCalledWith(400)
+  expect(borrar).not.toHaveBeenCalled()
 })

@@ -1,6 +1,6 @@
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
-import { type Prisma, StaffRole } from '@prisma/client'
+import { Prisma, StaffRole } from '@prisma/client'
 import {
   DEFAULT_PERMISSIONS,
   canModifyRole,
@@ -161,7 +161,10 @@ export async function getRolePermissionsParaElEditor(venueId: string, role: Staf
  * Get all role permissions for a venue
  * Returns both custom and default permissions for each role
  */
-export async function getAllRolePermissions(venueId: string) {
+export async function getAllRolePermissions(venueId: string, opciones: { verApariencia?: boolean } = {}) {
+  // Sin `role-config:read` no se enseña la Apariencia (Codex r18 #4): sólo su versión, que no revela nada y que el editor manda
+  // de regreso para que un guardado de casillas reciba 409 si otra persona cambió el puesto.
+  const verApariencia = opciones.verApariencia !== false
   // Verify venue exists
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
@@ -176,28 +179,36 @@ export async function getAllRolePermissions(venueId: string) {
   const admiteCambios = await escrituraAbierta(prisma)
 
   // Get custom permissions and staff counts per role in parallel
-  const [customPermissions, staffCounts, apariencias] = await Promise.all([
-    prisma.venueRolePermission.findMany({
-      where: { venueId },
-      take: 50, // una fila por puesto: a lo más 9
-      include: {
-        modifier: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-          },
-        },
-      },
-    }),
+  // Casillas y Apariencia en UNA foto de la base (Codex r18 #10): sin ella, un guardado que confirma entre las dos lecturas
+  // enseñaba la Apariencia nueva con las casillas viejas.
+  const [[customPermissions, apariencias], staffCounts] = await Promise.all([
+    prisma.$transaction(
+      tx =>
+        Promise.all([
+          tx.venueRolePermission.findMany({
+            where: { venueId },
+            take: 50, // una fila por puesto: a lo más 9
+            include: {
+              modifier: {
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  email: true,
+                },
+              },
+            },
+          }),
+          // D12, rumbo C: la Apariencia viaja en la MISMA lectura que las casillas (una fila por puesto: a lo más 9).
+          tx.venueRoleConfig.findMany({ where: { venueId }, select: { role: true, ...SELECT_APARIENCIA }, take: 50 }),
+        ]),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    ),
     prisma.staffVenue.groupBy({
       by: ['role'],
       where: { venueId, active: true },
       _count: { role: true },
     }),
-    // D12, rumbo C: la Apariencia viaja en la MISMA lectura que las casillas (una fila por puesto: a lo más 9).
-    prisma.venueRoleConfig.findMany({ where: { venueId }, select: { role: true, ...SELECT_APARIENCIA }, take: 50 }),
   ])
 
   // Build a map of role -> count
@@ -238,11 +249,15 @@ export async function getAllRolePermissions(venueId: string) {
       /** Lo que el editor manda de regreso para saber si otra persona cambió el puesto mientras lo editaba. */
       version: custom ? custom.updatedAt.toISOString() : 'fabrica',
       // D12, rumbo C (campos nuevos y opcionales): la Apariencia del puesto y su versión, que el guardado único manda de regreso.
-      apariencia: aparienciaDeFila(
-        role,
-        apariencias.find(a => a.role === role),
-        venue.type,
-      ),
+      ...(verApariencia
+        ? {
+            apariencia: aparienciaDeFila(
+              role,
+              apariencias.find(a => a.role === role),
+              venue.type,
+            ),
+          }
+        : {}),
       versionApariencia: versionDeFila(apariencias.find(a => a.role === role) ?? null),
     }
   })
@@ -339,11 +354,14 @@ export async function guardarCambiosDelPuesto(p: {
     })
     if (versionDeFila(fila) !== version) throw editorDesactualizado()
     // La Apariencia se lee bajo el MISMO candado y con su propia versión: si otra persona la cambió, 409 y nada se escribe.
+    // También sin Apariencia que guardar (Codex r18 #1): si el editor manda la versión que leyó, un cambio ajeno del nombre da 409.
     let filaApariencia: FilaDeApariencia | null = null
     let venueType: string | null | undefined
-    if (pedidoDeApariencia) {
+    if (p.versionApariencia !== undefined) {
       filaApariencia = await tx.venueRoleConfig.findUnique({ where: { venueId_role: { venueId, role } }, select: SELECT_APARIENCIA })
       if (versionDeFila(filaApariencia) !== p.versionApariencia) throw editorDesactualizado()
+    }
+    if (pedidoDeApariencia) {
       if (!filaApariencia) venueType = (await tx.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type
     }
 
@@ -761,6 +779,8 @@ export async function deleteRolePermissions(
   modifierRole: StaffRole,
   performedBy?: string,
   version?: string,
+  /** D12, rumbo C (Codex r18 #1): la versión de la Apariencia que leyó el editor; si otra persona la cambió, 409. */
+  versionApariencia?: string,
 ) {
   // Check hierarchy
   if (!canModifyRole(modifierRole, role)) {
@@ -780,6 +800,13 @@ export async function deleteRolePermissions(
       select: { ...SELECT_FILA_DE_ROL, updatedAt: true },
     })
     if (version !== undefined && versionDeFila(fila) !== version) throw editorDesactualizado()
+    if (versionApariencia !== undefined) {
+      const filaApariencia = await tx.venueRoleConfig.findUnique({
+        where: { venueId_role: { venueId, role } },
+        select: { updatedAt: true },
+      })
+      if (versionDeFila(filaApariencia) !== versionApariencia) throw editorDesactualizado()
+    }
 
     if (!abierta) {
       // Antes del script, como hoy. Nunca borra una lista exacta (otra persona la guardó con el editor nuevo; Codex v6-r1 C1).

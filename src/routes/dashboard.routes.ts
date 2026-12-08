@@ -10199,7 +10199,7 @@ router.get(
  *                   showAsSeller: { type: boolean }
  *               versionApariencia:
  *                 type: string
- *                 description: La `versionApariencia` del GET (`updatedAt` de su fila o `fabrica`). Si cambió, 409 EDITOR_DESACTUALIZADO y no se escribe nada.
+ *                 description: La `versionApariencia` del GET (`updatedAt` de su fila o `fabrica`). Si cambió, 409 EDITOR_DESACTUALIZADO y no se escribe nada. También sin `apariencia` (sólo casillas): un cambio ajeno del nombre da 409.
  *     responses:
  *       200:
  *         description: Permissions updated successfully
@@ -10235,6 +10235,12 @@ router.put(
  *         required: true
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: versionApariencia
+ *         required: false
+ *         schema:
+ *           type: string
+ *         description: D12 (opcional). La `versionApariencia` que leyó el editor; si otra persona cambió la Apariencia, 409 EDITOR_DESACTUALIZADO.
  *     responses:
  *       200:
  *         description: Reverted to default permissions
