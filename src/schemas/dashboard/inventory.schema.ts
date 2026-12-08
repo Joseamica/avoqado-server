@@ -14,6 +14,13 @@ import {
 import { Decimal } from '@prisma/client/runtime/library'
 import { WASTE_REASON_CODES } from '../../services/shared/wasteReasons'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../../services/inventory/decimalesDelCosto'
+import {
+  calcularTotalesDeOrden,
+  importeDelRenglon,
+  purchaseOrderAmountOverflow,
+  purchaseOrderHeaderOverflow,
+  subtotalDeRenglones,
+} from '../../services/shared/purchaseOrderAmounts'
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
 import { ClassLayoutConfigSchema, ProductBodyBase } from './menu.schema'
 
@@ -463,6 +470,9 @@ const renglonOrdenDeCompra = z
     presentationName: z.string().trim().min(1).max(40).optional(),
   })
   .superRefine((item, ctx) => {
+    const overflow = purchaseOrderAmountOverflow('importe del renglón', importeDelRenglon(item))
+    if (overflow) ctx.addIssue({ code: z.ZodIssueCode.custom, message: overflow, path: ['unitPrice'] })
+
     const insumo = !!item.rawMaterialId
     const producto = !!item.productId
 
@@ -497,29 +507,34 @@ const purchaseOrderCommissionRate = purchaseOrderRate('La comisión debe estar e
 const purchaseOrderOperationId = z.string().uuid('La llave del guardado no es válida').optional()
 
 export const CreatePurchaseOrderSchema = z.object({
-  body: z.object({
-    operationId: purchaseOrderOperationId,
-    allowDuplicate: z.boolean({ invalid_type_error: 'Indica si quieres crear otra orden igual' }).optional(),
-    expectedStaffId: z.string().cuid('La cuenta de la captura no es válida').optional(),
-    status: z
-      .enum([PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.CONFIRMED], {
-        errorMap: () => ({ message: 'El alta sólo puede confirmarse o guardarse como borrador' }),
-      })
-      .optional(),
-    supplierId: z.string().cuid(),
-    orderDate: z.string().datetime(),
-    expectedDeliveryDate: z.string().datetime().optional(),
-    taxRate: purchaseOrderTaxRate.default(0.16),
-    commissionRate: purchaseOrderCommissionRate.default(0),
-    notes: z.string().optional(),
-    // Shipping address (optional custom delivery location)
-    shippingAddressType: z.enum(['VENUE', 'CUSTOM']).default('VENUE'),
-    shippingAddress: z.string().optional(),
-    shippingCity: z.string().optional(),
-    shippingState: z.string().optional(),
-    shippingZipCode: z.string().optional(),
-    items: z.array(renglonOrdenDeCompra).min(1, 'La orden de compra necesita al menos un renglón'),
-  }),
+  body: z
+    .object({
+      operationId: purchaseOrderOperationId,
+      allowDuplicate: z.boolean({ invalid_type_error: 'Indica si quieres crear otra orden igual' }).optional(),
+      expectedStaffId: z.string().cuid('La cuenta de la captura no es válida').optional(),
+      status: z
+        .enum([PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.CONFIRMED], {
+          errorMap: () => ({ message: 'El alta sólo puede confirmarse o guardarse como borrador' }),
+        })
+        .optional(),
+      supplierId: z.string().cuid(),
+      orderDate: z.string().datetime(),
+      expectedDeliveryDate: z.string().datetime().optional(),
+      taxRate: purchaseOrderTaxRate.default(0.16),
+      commissionRate: purchaseOrderCommissionRate.default(0),
+      notes: z.string().optional(),
+      // Shipping address (optional custom delivery location)
+      shippingAddressType: z.enum(['VENUE', 'CUSTOM']).default('VENUE'),
+      shippingAddress: z.string().optional(),
+      shippingCity: z.string().optional(),
+      shippingState: z.string().optional(),
+      shippingZipCode: z.string().optional(),
+      items: z.array(renglonOrdenDeCompra).min(1, 'La orden de compra necesita al menos un renglón'),
+    })
+    .superRefine(({ items, taxRate, commissionRate }, ctx) => {
+      const overflow = purchaseOrderHeaderOverflow(calcularTotalesDeOrden(subtotalDeRenglones(items), taxRate, commissionRate))
+      if (overflow) ctx.addIssue({ code: z.ZodIssueCode.custom, message: overflow, path: ['items'] })
+    }),
 })
 
 export const UpdatePurchaseOrderSchema = z.object({
@@ -527,17 +542,23 @@ export const UpdatePurchaseOrderSchema = z.object({
     venueId: z.string().cuid(),
     purchaseOrderId: z.string().cuid(),
   }),
-  body: z.object({
-    operationId: purchaseOrderOperationId,
-    status: z.nativeEnum(PurchaseOrderStatus).optional(),
-    expectedDeliveryDate: z.string().datetime().optional(),
-    notes: z.string().optional(),
-    // MISMA definición que al crear: editar borra y recrea los renglones, así que
-    // cualquier campo que este esquema no conozca se pierde en la edición.
-    items: z.array(renglonOrdenDeCompra).min(1, 'La orden de compra necesita al menos un renglón').optional(),
-    // D51: el `updatedAt` con que se abrió la orden. Si cambió desde entonces, 409 sin escribir nada.
-    version: z.string().datetime({ message: 'La versión de la orden no es válida' }).optional(),
-  }),
+  body: z
+    .object({
+      operationId: purchaseOrderOperationId,
+      status: z.nativeEnum(PurchaseOrderStatus).optional(),
+      expectedDeliveryDate: z.string().datetime().optional(),
+      notes: z.string().optional(),
+      // MISMA definición que al crear: editar borra y recrea los renglones, así que
+      // cualquier campo que este esquema no conozca se pierde en la edición.
+      items: z.array(renglonOrdenDeCompra).min(1, 'La orden de compra necesita al menos un renglón').optional(),
+      // D51: el `updatedAt` con que se abrió la orden. Si cambió desde entonces, 409 sin escribir nada.
+      version: z.string().datetime({ message: 'La versión de la orden no es válida' }).optional(),
+    })
+    .superRefine(({ items }, ctx) => {
+      if (!items) return
+      const overflow = purchaseOrderAmountOverflow('subtotal', subtotalDeRenglones(items))
+      if (overflow) ctx.addIssue({ code: z.ZodIssueCode.custom, message: overflow, path: ['items'] })
+    }),
 })
 
 export const ReceivePurchaseOrderSchema = z.object({

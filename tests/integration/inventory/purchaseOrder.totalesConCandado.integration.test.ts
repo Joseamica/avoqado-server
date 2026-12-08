@@ -4,6 +4,7 @@ import {
   createPurchaseOrder,
   deletePurchaseOrder,
   recalculatePurchaseOrderStatus,
+  receiveAllItems,
   updatePurchaseOrder,
   updatePurchaseOrderFees,
   updatePurchaseOrderItemStatus,
@@ -174,6 +175,93 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
       details: { id: original.id, orderNumber: original.orderNumber },
     })
     expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
+  })
+
+  it('r7-1: los mismos renglones con otra fecha prevista son otra entrega', async () => {
+    const n = await negocio()
+    const tomorrow = new Date(Date.now() + 86_400_000)
+    const later = new Date(Date.now() + 2 * 86_400_000)
+    const original = await confirmar(n, { expectedDeliveryDate: tomorrow.toISOString() })
+    const other = await confirmar(n, { expectedDeliveryDate: later.toISOString() })
+    expect(other.id).not.toBe(original.id)
+    await expect(confirmar(n, { expectedDeliveryDate: later.toISOString() })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PURCHASE_ORDER_DUPLICATE',
+      details: { id: other.id },
+    })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(2)
+  })
+
+  it.each([
+    { shippingAddressType: 'VENUE' },
+    { shippingAddress: 'Calle 2' },
+    { shippingCity: 'Otra ciudad' },
+    { shippingState: 'Otro estado' },
+    { shippingZipCode: '12346' },
+  ] as const)('r7-1: otra parte del domicilio %j permite otra entrega y cada entrega detecta su igual', async change => {
+    const n = await negocio()
+    const shipping = {
+      shippingAddressType: 'CUSTOM' as const,
+      shippingAddress: 'Calle 1',
+      shippingCity: 'Ciudad',
+      shippingState: 'Estado',
+      shippingZipCode: '12345',
+    }
+    const original = await confirmar(n, shipping)
+    const other = await confirmar(n, { ...shipping, ...change })
+    expect(other.id).not.toBe(original.id)
+    await expect(confirmar(n, shipping)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PURCHASE_ORDER_DUPLICATE',
+      details: { id: original.id, orderNumber: original.orderNumber },
+    })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(2)
+  })
+
+  it('r7-6: guarda 500 g y al recibir entran 500 g', async () => {
+    const n = await negocio()
+    await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { unit: 'GRAM' } })
+    const order = await confirmar(n, { items: [{ ...renglones(n, 1)[0], unit: 'GRAM', quantityOrdered: 500 }] })
+    const item = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: order.id } })
+    expect(item.unit).toBe('GRAM')
+    expect(item.quantityOrdered.toNumber()).toBe(500)
+    await receiveAllItems(n.venueId, order.id, {}, n.staffId)
+    const updated = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: n.rawMaterialId } })
+    expect(updated.currentStock.toNumber()).toBe(500)
+  })
+
+  it('r7-6: rechaza comprar en litros un insumo en gramos', async () => {
+    const n = await negocio()
+    await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { unit: 'GRAM' } })
+    await expect(confirmar(n, { items: [{ ...renglones(n, 1)[0], unit: 'LITER', quantityOrdered: 500 }] })).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringMatching(/unidad.*incompatible/i),
+    })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(0)
+  })
+
+  it('r7-8: al editar renglones valida el impuesto con la tasa guardada', async () => {
+    const n = await negocio()
+    const original = await crear(n, 100, 1)
+    await expect(
+      updatePurchaseOrder(n.venueId, original.id, {
+        items: [{ ...renglones(n, 10_000)[0], quantityOrdered: 10_000 }],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/impuesto/) })
+    expect((await leer(original.id)).total.toNumber()).toBe(200)
+  })
+
+  it('r7-8: al subir una tarifa valida el impuesto con el subtotal guardado', async () => {
+    const n = await negocio()
+    const original = await createPurchaseOrder(n.venueId, {
+      ...datosConLlave(n),
+      items: [{ ...renglones(n, 10_000)[0], quantityOrdered: 10_000 }],
+    })
+    await expect(updatePurchaseOrderFees(n.venueId, original.id, { taxRate: 1 })).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringMatching(/impuesto/),
+    })
+    expect((await leer(original.id)).total.toNumber()).toBe(100_000_000)
   })
 
   it('r6-1: dos confirmaciones iguales simultáneas crean una sola orden', async () => {

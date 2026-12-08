@@ -74,7 +74,8 @@ describe('createPurchaseOrder — snapshot de la presentación de compra', () =>
     expect(createdItems()[0].unit).toBe('PIECE')
   })
 
-  it('REGRESIÓN: sin presentación, el renglón queda con factor null y su unidad original', async () => {
+  it('REGRESIÓN: sin presentación, el renglón queda con factor null y su unidad original compatible', async () => {
+    prismaMock.rawMaterial.findMany.mockResolvedValue([{ id: RM, unit: 'GRAM' }])
     prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([])
 
     await createPurchaseOrder(
@@ -92,7 +93,7 @@ describe('createPurchaseOrder — snapshot de la presentación de compra', () =>
   it('no consulta presentaciones si ningún renglón las usa', async () => {
     await createPurchaseOrder(
       VENUE,
-      { ...baseData, items: [{ rawMaterialId: RM, quantityOrdered: 8, unit: 'KILOGRAM', unitPrice: 25 }] },
+      { ...baseData, items: [{ rawMaterialId: RM, quantityOrdered: 8, unit: 'PIECE', unitPrice: 25 }] },
       'staff-1',
     )
     expect(prismaMock.rawMaterialPresentation.findMany).not.toHaveBeenCalled()

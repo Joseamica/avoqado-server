@@ -45,7 +45,18 @@ import PDFDocument from 'pdfkit'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { utcTs } from '../../utils/sqlDates'
+import { utcTs, utcTsOrNull } from '../../utils/sqlDates'
+import {
+  calcularTotalesDeOrden,
+  importeDelRenglon,
+  importeDeTasa,
+  purchaseOrderAmountOverflow,
+  purchaseOrderHeaderOverflow,
+  subtotalDeRenglones,
+  tasaComoSeGuarda,
+} from '../shared/purchaseOrderAmounts'
+
+export { calcularTotalesDeOrden, importeDelRenglon } from '../shared/purchaseOrderAmounts'
 
 /**
  * Un renglón de orden de compra apunta a UN insumo de cocina O a UN producto de
@@ -122,68 +133,6 @@ export function resolveLineTarget(line: ResolvableLine): LineTarget {
 }
 
 /**
- * Los totales de una orden de compra, calculados en UN SOLO lugar.
- *
- * Existía por triplicado —al crear, al editar y al cambiar impuestos— y los tres
- * divergieron: el de editar se saltaba la comisión, así que editar los renglones de
- * una orden con comisión le borraba ese dinero del total sin avisar. Una fórmula de
- * dinero repetida en tres sitios acaba discrepando siempre; la pregunta es cuándo.
- *
- * Todo en PESOS, 1:1, con Decimal. Nunca float.
- */
-export function calcularTotalesDeOrden(
-  subtotal: Decimal,
-  taxRate: Decimal | number,
-  commissionRate: Decimal | number | null | undefined,
-): { subtotal: Decimal; taxAmount: Decimal; commission: Decimal; totalAmount: Decimal } {
-  // 🔴 Cada parte al centavo y el total es su SUMA, como el CFDI (Total = SubTotal + impuestos, todos a 2 decimales): lo que se ve
-  // en la orden suma lo que se cobra. Antes el total salía del subtotal sin redondear ($10.013 al 16 % = $11.62) y la orden
-  // mostraba $10.01 + $1.60 (D51, Codex r3).
-  const base = new Decimal(subtotal).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
-  const taxAmount = importeDeTasa(base, taxRate)
-  const commission = importeDeTasa(base, commissionRate)
-  return { subtotal: base, taxAmount, commission, totalAmount: base.add(taxAmount).add(commission) }
-}
-
-/** Lo que da una tasa (como la guarda su columna) sobre un subtotal ya al centavo, al centavo. */
-function importeDeTasa(base: Decimal, tasa: Decimal | number | string | null | undefined): Decimal {
-  return base.mul(tasaComoSeGuarda(tasa)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
-}
-
-/**
- * Σ de los importes de los renglones (cada uno ya al centavo), con cada factor como lo guarda su columna (cantidad a 3
- * decimales, precio a 8). Crear y editar la usan igual: con la cantidad tal como llegó (0.9996 kg), crear calculaba un subtotal
- * que la orden guardada ya no daba (guarda 1.000) (D51, Codex r1 #1). Sumar lo exacto y redondear al final daba $2.01 con dos
- * renglones que la orden mostraba de $1.01 (D51 r4 #4).
- */
-function subtotalDeRenglones(items: Array<{ unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string }>): Decimal {
-  return items.reduce((sum, item) => sum.add(importeDelRenglon(item)), new Decimal(0))
-}
-
-/**
- * Precio × cantidad de UN renglón, con cada factor como lo guarda su columna, AL CENTAVO (como el importe de un concepto del
- * CFDI). El importe del renglón y el subtotal salen de aquí: con la cantidad tal como llegó (1.00049 kg × $500) el renglón decía
- * $500.25 y el subtotal $500.00 (D51, Codex r2 #2); y el subtotal es la suma de lo que se ve en cada renglón (D51 r4 #4).
- */
-// Quantity and price can have 12 + 14 significant digits before rounding to cents.
-const LineDecimal = Decimal.clone({ precision: 26 })
-
-export function importeDelRenglon(item: { unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string }): Decimal {
-  return new LineDecimal(item.unitPrice)
-    .toDecimalPlaces(8, Decimal.ROUND_HALF_UP)
-    .mul(new LineDecimal(item.quantityOrdered).toDecimalPlaces(3, Decimal.ROUND_HALF_UP))
-    .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
-}
-
-/**
- * Una tasa a los 4 decimales de su columna (`Decimal(5,4)`). Se calcula con la tasa que se GUARDA: con 0.160049 por API el total
- * salía con la tasa larga y la orden mostraba 16 % con un total que el 16 % no daba (D51, Codex r2 #4).
- */
-function tasaComoSeGuarda(tasa: Decimal | number | string | null | undefined): Decimal {
-  return new Decimal(tasa ?? 0).toDecimalPlaces(4, Decimal.ROUND_HALF_UP)
-}
-
-/**
  * Bloquea la orden y la relee (D51, hz:77bc0e80:D51). Es el mismo candado con que entra toda recepción (orden → renglón).
  * Todo lo que decide los totales —estado, tasas, renglones y lo ya recibido— se lee AQUÍ, con la orden bloqueada: leído
  * antes, otra persona podía cambiar las tasas o los renglones en medio y el total se guardaba con lo viejo.
@@ -237,6 +186,16 @@ async function verificarRenglonesDelVenue(
   for (const item of items) {
     const motivo = motivoDeRenglonDeCompraInvalido(item)
     if (motivo) throw new AppError(motivo, 400)
+    if (item.quantityOrdered != null && item.unitPrice != null) {
+      const overflow = purchaseOrderAmountOverflow(
+        'importe del renglón',
+        importeDelRenglon({
+          quantityOrdered: item.quantityOrdered,
+          unitPrice: item.unitPrice,
+        }),
+      )
+      if (overflow) throw new AppError(overflow, 400)
+    }
   }
 
   const rawMaterialIds = [...new Set(items.map(i => i.rawMaterialId).filter((v): v is string => !!v))]
@@ -282,8 +241,17 @@ async function verificarRenglonesDelVenue(
     // D41 · T0b: con presentación la unidad del renglón se vuelve la del insumo al guardar, así que no hay nada que comparar.
     for (const item of items) {
       if (!item.rawMaterialId || item.presentationName) continue
-      const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.rawMaterialId)?.unit)
+      const baseUnit = encontrados.find(e => e.id === item.rawMaterialId)?.unit
+      const motivo = motivoDeUnidadDelRenglon(item.unit, baseUnit)
       if (motivo) throw new AppError(motivo, 400)
+      if (
+        baseUnit &&
+        item.unit &&
+        item.unit !== baseUnit &&
+        (convierteEntreTemperaturas(item.unit, baseUnit) || !areUnitsCompatible(item.unit as Unit, baseUnit))
+      ) {
+        throw new AppError(`La unidad del renglón es incompatible con la unidad del insumo (${baseUnit}).`, 400)
+      }
     }
   }
 
@@ -816,7 +784,8 @@ async function resolvePresentationSnapshots(
 async function checkDuplicatePurchaseOrder(
   tx: Prisma.TransactionClient,
   venueId: string,
-  supplierId: string,
+  data: CreatePurchaseOrderDto,
+  expectedDeliveryDate: Date | undefined,
   total: Decimal,
   items: Prisma.PurchaseOrderItemCreateWithoutPurchaseOrderInput[],
 ) {
@@ -844,7 +813,13 @@ async function checkDuplicatePurchaseOrder(
     )
     SELECT po.id, po."orderNumber"
     FROM "PurchaseOrder" po CROSS JOIN requested
-    WHERE po."venueId" = ${venueId} AND po."supplierId" = ${supplierId}
+    WHERE po."venueId" = ${venueId} AND po."supplierId" = ${data.supplierId}
+      AND po."expectedDeliveryDate" IS NOT DISTINCT FROM ${utcTsOrNull(expectedDeliveryDate)}
+      AND po."shippingAddressType" = ${data.shippingAddressType || 'VENUE'}::"ShippingAddressType"
+      AND po."shippingAddress" IS NOT DISTINCT FROM ${data.shippingAddress ?? null}::text
+      AND po."shippingCity" IS NOT DISTINCT FROM ${data.shippingCity ?? null}::text
+      AND po."shippingState" IS NOT DISTINCT FROM ${data.shippingState ?? null}::text
+      AND po."shippingZipCode" IS NOT DISTINCT FROM ${data.shippingZipCode ?? null}::text
       AND po."createdAt" >= ${utcTs(since)}
       AND po.status <> 'CANCELLED' AND po.total = ${total}
       AND requested.lines = (
@@ -899,7 +874,10 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
     const commissionRate = tasaComoSeGuarda(data.commissionRate || 0)
 
     // Misma fórmula que al editar y que al cambiar impuestos — un solo lugar.
-    const { subtotal: subtotalAlCentavo, taxAmount, commission, totalAmount } = calcularTotalesDeOrden(subtotal, taxRate, commissionRate)
+    const totales = calcularTotalesDeOrden(subtotal, taxRate, commissionRate)
+    const overflow = purchaseOrderHeaderOverflow(totales)
+    if (overflow) throw new AppError(overflow, 400)
+    const { subtotal: subtotalAlCentavo, taxAmount, commission, totalAmount } = totales
 
     // Check minimum order requirement
     if (supplier.minimumOrder && totalAmount.lessThan(supplier.minimumOrder)) {
@@ -938,9 +916,10 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
           presentationFactor: presentation?.factor ?? null,
         }
       })
+      const expectedDeliveryDate = data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined
       if (data.status === PurchaseOrderStatus.CONFIRMED) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`purchase-order-confirm:${venueId}:${data.supplierId}`}, 0))`
-        if (data.allowDuplicate !== true) await checkDuplicatePurchaseOrder(tx, venueId, data.supplierId, totalAmount, items)
+        if (data.allowDuplicate !== true) await checkDuplicatePurchaseOrder(tx, venueId, data, expectedDeliveryDate, totalAmount, items)
       }
       const orderNumber = await lockAndGenerateOrderNumber(tx, venueId)
       const order = await tx.purchaseOrder.create({
@@ -949,7 +928,7 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
           supplierId: data.supplierId,
           orderNumber,
           orderDate: new Date(data.orderDate),
-          expectedDeliveryDate: data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined,
+          expectedDeliveryDate,
           status: data.status ?? PurchaseOrderStatus.DRAFT,
           subtotal: subtotalAlCentavo,
           taxRate,
@@ -1073,6 +1052,8 @@ export async function updatePurchaseOrder(
       // Al crear sí se sumaba (ver `createPurchaseOrder`); que los dos caminos
       // calcularan distinto es la causa raíz, por eso ahora se calcula igual.
       const totales = calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
+      const overflow = purchaseOrderHeaderOverflow(totales)
+      if (overflow) throw new AppError(overflow, 400)
 
       updateData = {
         ...updateData,
@@ -1693,6 +1674,8 @@ export async function updatePurchaseOrderFees(
       ? new Decimal(existingOrder.commission)
       : importeDeTasa(subtotal, newCommissionRate)
     const total = subtotal.add(taxAmount).add(commission)
+    const overflow = purchaseOrderHeaderOverflow({ subtotal, taxAmount, commission, totalAmount: total })
+    if (overflow) throw new AppError(overflow, 400)
 
     const actualizada = await tx.purchaseOrder.update({
       where: { id: purchaseOrderId },

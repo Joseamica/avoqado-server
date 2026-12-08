@@ -29,9 +29,9 @@ keywords:
   - la orden cambió mientras la editabas
   - no pudimos confirmar el guardado
   - reintentar guardar orden de compra
-  - tienes una orden sin confirmar
   - cerré la pantalla y no sé si se creó la orden
-  - ya existe una orden igual
+  - me salió que ya existe una orden igual
+  - se duplicó mi pedido
   - orden de compra duplicada
   - escríbelo sin comas
 ---
@@ -69,13 +69,12 @@ captura ya se guardó con otros datos. Ábrela de nuevo.**, abre la orden de nue
 Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado. **Guardar como Borrador** la deja en **Borrador**. Si ves
 **Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.**, aún puedes guardar el borrador.
 
-Si ves **No pudimos confirmar el guardado**, toca **Reintentar**. El panel repite ese mismo guardado y muestra el folio si la orden sigue en
-la lista. Si cerraste o recargaste después de pulsar **Crear Orden**, vuelve a **Crear Orden de Compra** en la misma sucursal, con el mismo
-usuario y navegador. Durante 24 horas puede aparecer **Tienes una orden sin confirmar**. **Reintentar** recupera el folio si ya se guardó.
-**Descartar** quita el intento del navegador y deja intacta cualquier orden que ya se haya creado.
+Si ves **No pudimos confirmar el guardado** y la captura sigue abierta, toca **Reintentar**. El panel repite el mismo envío. Si ya cerraste
+la captura, revisa **Inventario > Pedidos** en la misma sucursal antes de volver a capturarla.
 
-Si ves **Ya existe una orden igual: OC-…**, se encontró una compra de las últimas 24 horas en esa sucursal, con el mismo proveedor,
-renglones y total. **Ver orden** abre el folio existente. Toca **Crear otra de todos modos** sólo si necesitas un segundo pedido igual.
+Si ves **Ya existe una orden igual: OC-…**, se encontró una compra de las últimas 24 horas en esa sucursal con el mismo proveedor,
+renglones, total, fecha prevista y domicilio de entrega. **Ver orden** abre el folio existente. Toca **Crear otra de todos modos** sólo si
+necesitas un segundo pedido igual.
 
 Si dice **La orden que guardaste se eliminó después. Revisa la lista.**, vuelve a **Pedidos** y revisa las órdenes que quedan. Si el
 servidor rechazó la captura, puedes corregir los datos en el formulario.
