@@ -3702,9 +3702,9 @@ export async function applyOrderDiscountInTransaction(
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
 
-  // D13-B (Codex de publicación r8 #1, r10 #1, r11 #2): en la COLA, si la cuenta ya está cancelada o el descuento ya no existe, la
-  // constancia de la cortesía sin tope que ya regaló esta cuenta contesta «ya está» (el POST entró y se perdió la respuesta), no un
-  // rechazo. Se pregunta DESPUÉS de esperar el candado: lo que el POST en línea confirmó mientras tanto ya se ve.
+  // D13-B (Codex de publicación r8 #1, r10 #1, r11 #2): en la COLA, si la cuenta ya está cancelada, la constancia de la cortesía sin
+  // tope que ya regaló esta cuenta contesta «ya está» (el POST entró y se perdió la respuesta), no un rechazo. Se pregunta DESPUÉS de
+  // esperar el candado: lo que el POST en línea confirmó mientras tanto ya se ve.
   const yaDadaEnLaCola = async () =>
     opciones.enLaCola && typeof discountId === 'string' && (await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId))
   // 🔴 Candado de la orden (Plan3b) ANTES de leer: estado, subtotal, descuentos ya aplicados y la regla del catálogo
@@ -3861,10 +3861,7 @@ export async function applyOrderDiscountInTransaction(
   // descontar hasta un monto) salen de la misma versión aunque el DUEÑO la guarde en ese instante.
   await tomarDescuentoEnTx(tx, venueId, discountId)
   const discount = await tx.discount.findFirst({ where: { id: discountId, venueId } })
-  if (!discount) {
-    if (await yaDadaEnLaCola()) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
-    throw new NotFoundError('Descuento no encontrado')
-  }
+  if (!discount) throw new NotFoundError('Descuento no encontrado')
   // «Ya está»: lo que ya rebaja esta cuenta no se vuelve a escribir (D3). Sin límite de tiempo (corre en el camino que sí escribe).
   const rechazarSiYaAplicado = async (id: string) => {
     // D13-B (Codex de publicación r8 #1): la cortesía sin tope no deja fila; en la COLA su constancia es el «ya está» (el POST entró y se

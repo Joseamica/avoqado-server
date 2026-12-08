@@ -150,8 +150,7 @@ const llaveDeLaCortesia = (venueId: string, orderId: string, discountId: string)
 
 /**
  * ¿El reenvío de la cola de este descuento es el de una cortesía sin tope que YA regaló esta cuenta? Sí, si hay constancia vigente y
- * el descuento sigue siendo una cortesía sin tope o ya no existe (Codex r10 #1: el DUEÑO lo borró después; el reenvío sale «ya
- * está», no «Descuento no encontrado»). Codex r10 #2: si el DUEÑO lo cambió a %, fijo o con tope, la constancia no cuenta: un toque
+ * el descuento sigue siendo una cortesía sin tope (si lo borraron, «Descuento no encontrado» como antes: Codex r12 #1). Codex r10 #2: si el DUEÑO lo cambió a %, fijo o con tope, la constancia no cuenta: un toque
  * nuevo de ese descuento se aplica como hoy. El reenvío del toque viejo hecho justo en esa ventana se aplica con la regla nueva o se
  * rechaza visible (extremadamente raro, estimado: editar el tipo entre la respuesta perdida y el reenvío).
  */
@@ -161,9 +160,11 @@ export async function cortesiaYaDadaEnTx(
   orderId: string,
   discountId: string,
 ): Promise<boolean> {
-  // Primero el tipo de hoy (una lectura por id): un % o un fijo ni siquiera busca constancia.
+  // Primero el tipo de hoy (una lectura por id): un % o un fijo ni siquiera busca constancia. Codex r12 #1: un descuento BORRADO
+  // tampoco cuenta: no se sabe si el toque encolado era la cortesía o lo que el DUEÑO puso después; mejor «por revisar» (visible)
+  // que un «ya está» falso que cobra la ronda completa.
   const ahora = await tx.discount.findFirst({ where: { id: discountId, venueId }, select: { type: true, maxDiscountAmount: true } })
-  if (ahora && !(ahora.type === 'COMP' && ahora.maxDiscountAmount == null)) return false
+  if (!ahora || !(ahora.type === 'COMP' && ahora.maxDiscountAmount == null)) return false
   const previa = await tx.idempotencyRequest.findUnique({
     where: { organizationId_actorStaffId_endpoint_idempotencyKey: llaveDeLaCortesia(venueId, orderId, discountId) },
     select: { expiresAt: true },

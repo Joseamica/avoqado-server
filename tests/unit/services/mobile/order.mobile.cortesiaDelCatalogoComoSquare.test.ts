@@ -414,11 +414,11 @@ describe('🔴 D13-B · Codex de publicación r8 #1: el reenvío de la cola de u
     expect(apartar).not.toHaveBeenCalled()
   })
 
-  it('🔴 Codex r10 #1: el DUEÑO borró el descuento después; el reenvío con constancia sale «ya está» (no «Descuento no encontrado»)', async () => {
+  it('🔴 Codex r12 #1: el DUEÑO borró el descuento; aun con constancia sale «Descuento no encontrado» (visible): el toque pudo ser otro', async () => {
     const { tx, constancias } = cuenta(catalogo())
     constancias.set(`v1|pos-mesas|${ENDPOINT}|o1`, { expiresAt: new Date(Date.now() + 60_000) })
     tx.discount.findFirst.mockResolvedValue(null)
-    await expect(aplicar(tx, cola)).rejects.toMatchObject({ statusCode: 400, code: DESCUENTO_YA_APLICADO })
+    await expect(aplicar(tx, cola)).rejects.toThrow('Descuento no encontrado')
     expect(apartar).not.toHaveBeenCalled()
   })
 

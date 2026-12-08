@@ -835,7 +835,7 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
     expect((await snapshot(o.id)).total).toBe(totalAntes)
   })
 
-  it('🔴 Codex r10 #1: el POST entró y se perdió la respuesta; luego cancelan la cuenta o borran el descuento: el reenvío sale ACKED, no REJECTED', async () => {
+  it('🔴 Codex r10 #1 / r12 #1: el POST entró y se perdió la respuesta; si cancelan la cuenta el reenvío sale ACKED; si borran el descuento, REJECTED visible', async () => {
     const o = await newOrder()
     await applyOrderDiscount(venueId, o.id, compId, staffId, true)
     await prisma.order.update({ where: { id: o.id }, data: { status: 'CANCELLED' } })
@@ -846,7 +846,8 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
     const o2 = await newOrder()
     await applyOrderDiscount(venueId, o2.id, borrable, staffId, true)
     await prisma.discount.delete({ where: { id: borrable } })
-    expect((await replay(o2.id, randomUUID(), borrable))[0]).toMatchObject({ status: 'ACKED' })
+    // Codex r12 #1: borrado ⇒ no se sabe qué era el toque encolado: «por revisar» visible, no un «ya está» falso.
+    expect((await replay(o2.id, randomUUID(), borrable))[0]).toMatchObject({ status: 'REJECTED' })
   })
 
   it('🔴 Codex r10 #2: el DUEÑO cambió la cortesía a 10 %; un toque nuevo sin red del 10 % rebaja la ronda (la constancia vieja no cuenta)', async () => {
