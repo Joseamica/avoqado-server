@@ -4218,7 +4218,9 @@
       "nombre": "Qué muestra cada aparato",
       "origen": "src/pages/Tpv/components/DeviceMenusTab.tsx:39",
       "quienLaVe": "Pestaña de Dispositivos (src/pages/Tpv/Tpvs.tsx:870) con plan DEVICE_MENUS (<FeatureGate>, src/pages/Tpv/components/DeviceMenusTab.tsx:41). Se guarda al elegir (src/pages/Tpv/components/DeviceMenusEditor.tsx:99); incluye «Nuevo menú» (src/pages/Tpv/components/DeviceMenusTab.tsx:88).",
-      "paginas": []
+      "paginas": [
+        "dashboard/terminales/menu-de-cada-aparato"
+      ]
     },
     {
       "id": "accion:ruta:venue/devices/eliminar-dispositivo",
