@@ -5935,7 +5935,6 @@ export async function recordFastPayment(
     t.mark('turnoMerchantYTerminal')
     const result = await timing.time('financial_commit', () =>
       prisma.$transaction(async tx => {
-        sucursalSinVentas = undefined
         // Codex R14-1: PRIMERA sentencia — el candado del intento (ver la ruta de orden). Orden: intento → referencia →
         // TerminalPaymentRequest → Payment → Shift.
         if (llaveDelIntento) await candadoDeIntento(tx, llaveDelIntento)
