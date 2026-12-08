@@ -32,6 +32,7 @@ import {
   porcentajeEnCentavos,
   reduccionDeImpuestoCobrado,
   regaladoPorRenglon,
+  repartosDeLaOrden,
   type AlcanceDeDescuento,
   type Ambito,
 } from '../shared/repartoDescuento'
@@ -1200,11 +1201,20 @@ async function applyEvaluatedDiscount(
     reparto: repartoNuevo,
     createdAt: new Date(),
   }
-  const enMemoria = recalcula
-    ? importesDeLasFilas(renglones, [...(await filasDeLaOrden(tx, orderId)), provisional]).montosRederivados.get(provisional.id)
-    : undefined
+  // Lo que la fila nueva REPARTIRÍA tras el recálculo (no sólo su importe): un % de cuenta cuyos renglones ya están cubiertos guarda su
+  // importe pero no rebaja ningún producto (Codex r8 #2). Sólo para lo que se re-deriva (un %); el fijo es hz:2a215c44:D1.
+  let reparteEnMemoria: number | undefined
+  if (recalcula) {
+    const enMemoria = [...(await filasDeLaOrden(tx, orderId)), provisional]
+    const { montosRederivados: montos } = importesDeLasFilas(renglones, enMemoria)
+    if (montos.has(provisional.id)) {
+      const conMontos = enMemoria.map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f))
+      const final = repartosDeLaOrden(renglones, conMontos, { rederivadas: new Set(montos.keys()) }).get(provisional.id)
+      reparteEnMemoria = Object.values(final?.renglones ?? {}).reduce((suma, c) => suma + c, 0)
+    }
+  }
   const enLote = deferredUses !== undefined // sólo el lote automático difiere sus contadores
-  if (enMemoria !== undefined && aCentavos(enMemoria) <= 0 && !enLote) {
+  if (reparteEnMemoria !== undefined && reparteEnMemoria <= 0 && !enLote) {
     return {
       success: false,
       amount: 0,
