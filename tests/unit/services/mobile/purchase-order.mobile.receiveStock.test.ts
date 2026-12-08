@@ -21,8 +21,8 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    purchaseOrder: { findFirst: jest.fn(), update: jest.fn() },
-    purchaseOrderItem: { findFirst: jest.fn(), update: jest.fn() },
+    purchaseOrder: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+    purchaseOrderItem: { findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn() },
     rawMaterial: { findFirst: jest.fn(), update: jest.fn() },
     stockBatch: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
@@ -117,6 +117,11 @@ beforeEach(() => {
   mockedPrisma.purchaseOrder.update.mockResolvedValue({})
   mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
   mockedPrisma.purchaseOrderItem.update.mockResolvedValue({})
+  // Bajo el candado se relee lo recibido de cada renglón (hz:b269897f:D1); sin cruce, es lo mismo que la lectura de antes.
+  mockedPrisma.purchaseOrderItem.findMany.mockImplementation(async ({ where }: any) => {
+    const po = await mockedPrisma.purchaseOrder.findFirst.mock.results[0].value
+    return po.items.filter((i: any) => where.id.in.includes(i.id)).map((i: any) => ({ id: i.id, quantityReceived: i.quantityReceived }))
+  })
   mockedPrisma.rawMaterial.findFirst.mockResolvedValue(item.rawMaterial)
   mockedPrisma.rawMaterial.update.mockResolvedValue({})
   mockedPrisma.rawMaterialMovement.create.mockResolvedValue({})
@@ -208,10 +213,10 @@ describe('receiveStock (mobile) — invariante FIFO y conversión de unidades', 
     // La orden de la transacción es otro doble: lo que se escribe ahí queda bajo el candado; lo que se escribe con `prisma` va
     // después del commit, donde un «Dañado» guardado en medio quedaba pisado con «Recibida».
     const ordenEnLaTx = {
-      findFirst: jest
+      findFirst: jest.fn().mockResolvedValueOnce({ status: 'CONFIRMED' }),
+      findUnique: jest
         .fn()
-        .mockResolvedValueOnce({ status: 'CONFIRMED' })
-        .mockResolvedValueOnce(makePo([makeItem({ quantityReceived: new Decimal(5) })])),
+        .mockResolvedValueOnce(makePo([makeItem({ quantityReceived: new Decimal(5), receiveStatus: PurchaseOrderItemStatus.RECEIVED })])),
       update: jest.fn().mockResolvedValue({}),
     }
     wireTransaction({ purchaseOrder: ordenEnLaTx })
@@ -220,6 +225,151 @@ describe('receiveStock (mobile) — invariante FIFO y conversión de unidades', 
 
     expect(ordenEnLaTx.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'RECEIVED' }) }))
     expect(mockedPrisma.purchaseOrder.update).not.toHaveBeenCalled()
+  })
+
+  // hz:b269897f:D1, dirección 1 (como `changeFromQuantity` de Shopify): cada renglón dice cuántos «Ya recibidos» vio quien capturó y
+  // el SERVIDOR lo compara con la orden bloqueada. Un cruce no deja constancia: una copia atrasada vuelve a chocar sola.
+  describe('lo que vio quien recibe (quantityReceivedBefore)', () => {
+    const conConstancia = () => {
+      const create = jest.fn().mockResolvedValue({})
+      wireTransaction({
+        venue: { findUnique: jest.fn().mockResolvedValue({ organizationId: 'org-1' }) },
+        idempotencyRequest: { findUnique: jest.fn().mockResolvedValue(null), create },
+      })
+      return create
+    }
+
+    // Codex r7 #3: la tablet ya no olvida un envío en duda; si la orden se cerró (cancelada, «No recibido») mientras tanto, el 400 la
+    // dejaba con «Confirmar» para siempre. Con número es «La orden cambió»: la tablet lo suelta y recarga.
+    it('🔴 con número y la orden cerrada bajo el candado, sin cruce: 409 «La orden cambió» sin escribir ni constancia', async () => {
+      const create = conConstancia()
+      mockedPrisma.purchaseOrder.findFirst.mockResolvedValueOnce(makePo([makeItem()])).mockResolvedValueOnce({ status: 'CANCELLED' })
+      mockedPrisma.purchaseOrderItem.findMany.mockResolvedValue([{ id: ITEM_ID, quantityReceived: new Decimal(0) }])
+
+      const error = await receiveStock(
+        PO_ID,
+        VENUE_ID,
+        [{ itemId: ITEM_ID, receivedQuantity: 1, quantityReceivedBefore: 0 }],
+        'staff-1',
+        'k1',
+      ).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+      expect(create).not.toHaveBeenCalled()
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+    })
+
+    it('🔴 con número, un cruce contesta 409 sin escribir y SIN guardar constancia', async () => {
+      const create = conConstancia()
+      mockedPrisma.purchaseOrderItem.findMany.mockResolvedValue([{ id: ITEM_ID, quantityReceived: new Decimal(2) }])
+
+      const error = await receiveStock(
+        PO_ID,
+        VENUE_ID,
+        [{ itemId: ITEM_ID, receivedQuantity: 1, quantityReceivedBefore: 0 }],
+        'staff-1',
+        'k1',
+      ).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+      expect(create).not.toHaveBeenCalled()
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+    })
+
+    it('🔴 compara con lo que vio y no con la lectura de antes: vio 2 y bajo el candado hay 2 ⇒ entra aunque antes se leyera 0', async () => {
+      mockedPrisma.purchaseOrderItem.findMany.mockResolvedValue([{ id: ITEM_ID, quantityReceived: new Decimal(2) }])
+
+      await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 1, quantityReceivedBefore: 2 }], 'staff-1')
+
+      expect(mockedPrisma.stockBatch.create).toHaveBeenCalledTimes(1)
+    })
+
+    it('🔴 vio 1 y bajo el candado hay 0 (alguien lo bajó): 409 aunque la lectura de antes también diga 0', async () => {
+      const error = await receiveStock(
+        PO_ID,
+        VENUE_ID,
+        [{ itemId: ITEM_ID, receivedQuantity: 1, quantityReceivedBefore: 1 }],
+        'staff-1',
+      ).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+    })
+
+    it('🔴 con lo que vio y la orden ya cerrada por otra recepción: 409 «La orden cambió», no el 400 del estado de antes', async () => {
+      mockedPrisma.purchaseOrder.findFirst.mockResolvedValue(makePo([makeItem({ quantityReceived: new Decimal(5) })], 'RECEIVED'))
+      mockedPrisma.purchaseOrderItem.findMany.mockResolvedValue([{ id: ITEM_ID, quantityReceived: new Decimal(5) }])
+
+      const error = await receiveStock(
+        PO_ID,
+        VENUE_ID,
+        [{ itemId: ITEM_ID, receivedQuantity: 1, quantityReceivedBefore: 0 }],
+        'staff-1',
+      ).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    })
+
+    it('🔴 con lo que vio y sin número, más de 3 decimales se rechaza (400) sin escribir nada (Codex r7 #8)', async () => {
+      const error = await receiveStock(
+        PO_ID,
+        VENUE_ID,
+        [{ itemId: ITEM_ID, receivedQuantity: 0.0004, quantityReceivedBefore: 0 }],
+        'staff-1',
+      ).catch(e => e)
+
+      expect(error).toBeInstanceOf(BadRequestError)
+      expect(error.message).toBe('La cantidad recibida lleva a lo más 3 decimales.')
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+    })
+
+    it('🔴 con lo que vio, un renglón repetido se rechaza (400) aunque no traiga número', async () => {
+      const error = await receiveStock(
+        PO_ID,
+        VENUE_ID,
+        [
+          { itemId: ITEM_ID, receivedQuantity: 1, quantityReceivedBefore: 0 },
+          { itemId: ITEM_ID, receivedQuantity: 2, quantityReceivedBefore: 0 },
+        ],
+        'staff-1',
+      ).catch(e => e)
+
+      expect(error).toBeInstanceOf(BadRequestError)
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+    })
+
+    // Codex r5 #1: un renglón SIN «vi» (tablet vieja, iOS) se porta exactamente como `develop`: la meta sale de la lectura de antes
+    // del candado y sólo «vi» decide un cruce. Otra recepción ya metió 1 kg (bajo el candado hay 1) y esta tablet manda 1 sobre lo
+    // que leyó (0): la meta es 1, que ya está, y no entra nada ni se sella la orden.
+    describe('cliente viejo sin «vi», otra recepción entró antes', () => {
+      beforeEach(() => {
+        const yaRecibido = makeItem({
+          quantityReceived: new Decimal(1),
+          batches: [{ status: 'ACTIVE', initialQuantity: new Decimal(1000), remainingQuantity: new Decimal(1000) }],
+        })
+        mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(yaRecibido)
+        mockedPrisma.purchaseOrderItem.findMany.mockResolvedValue([{ id: ITEM_ID, quantityReceived: new Decimal(1) }])
+        mockedPrisma.purchaseOrder.findUnique.mockResolvedValue({ ...makePo([yaRecibido], 'PARTIAL'), receivedBy: null })
+      })
+
+      it('🔴 sin número: 200 sin sumar otra vez ni sellar la orden (como develop)', async () => {
+        await expect(receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 1 }], 'staff-1')).resolves.toBeDefined()
+
+        expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+        expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+        expect(mockedPrisma.purchaseOrder.update).not.toHaveBeenCalled()
+      })
+
+      it('🔴 con número: 200 sin sumar otra vez y sin constancia (como develop)', async () => {
+        const create = conConstancia()
+
+        await expect(receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 1 }], 'staff-1', 'k1')).resolves.toBeDefined()
+
+        expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+        expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+        expect(create).not.toHaveBeenCalled()
+      })
+    })
   })
 
   it('procesa la recepción dentro de una transacción (batch + stock + movimiento atómicos)', async () => {
