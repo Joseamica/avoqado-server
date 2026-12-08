@@ -504,6 +504,7 @@ model Venue {
   rawMaterials                RawMaterial[]
   suppliers                   Supplier[]
   purchaseOrders              PurchaseOrder[]
+  purchaseOrderOperations     PurchaseOrderOperation[]
   purchaseOrderInvoices       PurchaseOrderInvoice[]
   staffDocuments              StaffDocument[]
   staffPositions              StaffPosition[]
@@ -3156,6 +3157,17 @@ model PurchaseOrder {
   @@index([supplierId])
   @@index([status])
   @@index([orderDate])
+}
+
+/// First successful response for one dashboard save. It survives deletion of the order.
+model PurchaseOrderOperation {
+  venueId     String
+  operationId String @db.Uuid
+  venue       Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  requestHash String
+  result      Json
+
+  @@id([venueId, operationId])
 }
 
 // Individual items in a purchase order

@@ -481,8 +481,16 @@ const renglonOrdenDeCompra = z
     }
   })
 
+const purchaseOrderOperationId = z.string().uuid('La llave del guardado no es válida').optional()
+
 export const CreatePurchaseOrderSchema = z.object({
   body: z.object({
+    operationId: purchaseOrderOperationId,
+    status: z
+      .enum([PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.CONFIRMED], {
+        errorMap: () => ({ message: 'El alta sólo puede confirmarse o guardarse como borrador' }),
+      })
+      .optional(),
     supplierId: z.string().cuid(),
     orderDate: z.string().datetime(),
     expectedDeliveryDate: z.string().datetime().optional(),
@@ -505,6 +513,7 @@ export const UpdatePurchaseOrderSchema = z.object({
     purchaseOrderId: z.string().cuid(),
   }),
   body: z.object({
+    operationId: purchaseOrderOperationId,
     status: z.nativeEnum(PurchaseOrderStatus).optional(),
     expectedDeliveryDate: z.string().datetime().optional(),
     notes: z.string().optional(),
@@ -590,6 +599,7 @@ export const UpdatePurchaseOrderFeesSchema = z.object({
     purchaseOrderId: z.string().cuid(),
   }),
   body: z.object({
+    operationId: purchaseOrderOperationId,
     taxRate: z.number().min(0).max(1).optional(),
     commissionRate: z.number().min(0).max(1).optional(),
     // D51: el `updatedAt` con que se abrió la orden. Si cambió desde entonces, 409 sin escribir nada.

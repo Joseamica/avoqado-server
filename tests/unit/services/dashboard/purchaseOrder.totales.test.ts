@@ -76,6 +76,10 @@ describe('calcularTotalesDeOrden', () => {
 })
 
 describe('importeDelRenglon', () => {
+  it('r5-3: conserva el producto exacto justo debajo de medio centavo', () => {
+    expect(importeDelRenglon({ unitPrice: '514.99999999', quantityOrdered: '2000000.001' }).toFixed(2)).toBe('1030000000.49')
+  })
+
   it('🔴 cada renglón va al centavo, como el importe de un concepto del CFDI: 0.5 kg × $2.01 = $1.01 (D51 r4 #4)', () => {
     expect(importeDelRenglon({ unitPrice: 2.01, quantityOrdered: 0.5 }).toFixed()).toBe('1.01')
   })

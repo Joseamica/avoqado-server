@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import prisma from '@/utils/prismaClient'
 import {
   createPurchaseOrder,
@@ -8,6 +9,9 @@ import {
   updatePurchaseOrderItemStatus,
 } from '@/services/dashboard/purchaseOrder.service'
 import { createPurchaseOrder as createPurchaseOrderDelPos } from '@/services/mobile/purchase-order.mobile.service'
+import { previewSupplierInvoiceInventory, confirmSupplierInvoiceInventory } from '@/services/dashboard/supplierInvoiceInventory.service'
+import { rejectPurchaseOrder } from '@/services/dashboard/purchaseOrderWorkflow.service'
+import { CreatePurchaseOrderDto } from '@/schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
 import { Prisma } from '@prisma/client'
 
@@ -66,6 +70,134 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
   const renglones = (n: Negocio, unitPrice: number) => [{ rawMaterialId: n.rawMaterialId, quantityOrdered: 1, unit: 'KILOGRAM', unitPrice }]
 
   const leer = (id: string) => prisma.purchaseOrder.findUniqueOrThrow({ where: { id } })
+
+  it('r5-4: editar sólo la nota de una compra rechazada del XML conserva sus dos conceptos y $20,201.01', async () => {
+    const n = await negocio()
+    const base = await prisma.rawMaterial.update({
+      where: { id: n.rawMaterialId },
+      data: { unit: 'GRAM' },
+      select: { venueId: true, unit: true, unitType: true, reorderPoint: true, costPerUnit: true, avgCostPerUnit: true },
+    })
+    const second = await prisma.rawMaterial.create({
+      data: { ...base, name: 'Otro insumo', sku: 'OTRO', currentStock: 0, minimumStock: 0 },
+    })
+    await prisma.supplier.update({ where: { id: n.supplierId }, data: { taxId: 'AAA010101AAA' } })
+    const invoice = await prisma.purchaseOrderInvoice.create({
+      data: {
+        venueId: n.venueId,
+        supplierId: n.supplierId,
+        uuid: randomUUID(),
+        emisorRfc: 'AAA010101AAA',
+        emisorNombre: 'Proveedor',
+        fechaEmision: new Date(),
+        currency: 'MXN',
+        cfdiType: 'I',
+        subtotalCents: 2020101,
+        descuentoCents: 0,
+        ivaCents: 0,
+        totalCents: 2020101,
+        matchStatus: 'NO_ORDER',
+        lines: {
+          create: [1010050, 1010051].map((importeCents, index) => ({
+            rawMaterialId: index === 0 ? n.rawMaterialId : second.id,
+            cantidad: 1010000,
+            claveUnidad: 'GRM',
+            purchaseUnit: 'GRAM',
+            supplierItemCode: `H-${index}`,
+            descripcion: 'Harina',
+            valorUnitarioCents: 1,
+            importeCents,
+            descuentoCents: 0,
+          })),
+        },
+      },
+    })
+    const preview = await previewSupplierInvoiceInventory(n.venueId, invoice.id)
+    const { purchaseOrderId } = await confirmSupplierInvoiceInventory(n.venueId, invoice.id, preview.confirmationToken, n.staffId)
+    try {
+      await rejectPurchaseOrder(n.venueId, purchaseOrderId, 'Cambiar la nota', n.staffId)
+      const before = await prisma.purchaseOrder.findUniqueOrThrow({
+        where: { id: purchaseOrderId },
+        include: { items: { orderBy: { id: 'asc' } } },
+      })
+      expect(before.total.toFixed(2)).toBe('20201.01')
+      expect(before.items.map(item => item.unitPrice.toFixed(8))).toEqual(['0.01000050', '0.01000050'])
+      await updatePurchaseOrder(n.venueId, purchaseOrderId, {
+        notes: 'Nota nueva',
+        items: before.items.map(item => ({
+          rawMaterialId: item.rawMaterialId!,
+          unit: item.unit,
+          quantityOrdered: item.quantityOrdered.toNumber(),
+          unitPrice: item.unitPrice.toNumber(),
+        })),
+      })
+      const after = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: purchaseOrderId }, include: { items: true } })
+      expect(after.notes).toBe('Nota nueva')
+      expect(after.total.toFixed(2)).toBe('20201.01')
+      expect(after.items.map(item => [item.id, item.total.toFixed(2)]).sort()).toEqual(
+        before.items.map(item => [item.id, item.total.toFixed(2)]).sort(),
+      )
+    } finally {
+      await prisma.purchaseOrderInvoice.delete({ where: { id: invoice.id } })
+      await prisma.supplierItemCode.deleteMany({ where: { venueId: n.venueId } })
+    }
+  })
+
+  function datosConLlave(n: Negocio) {
+    return {
+      operationId: randomUUID(),
+      supplierId: n.supplierId,
+      orderDate: new Date().toISOString(),
+      taxRate: 0,
+      commissionRate: 0,
+      shippingAddressType: 'VENUE',
+      items: renglones(n, 100),
+    } satisfies CreatePurchaseOrderDto & { operationId: string }
+  }
+
+  it('crea confirmada de una vez y dos altas simultáneas con la misma llave devuelven el mismo folio y dos asientos', async () => {
+    const n = await negocio()
+    const datos = { ...datosConLlave(n), status: 'CONFIRMED' as const }
+    const [a, b] = await Promise.all([1, 2].map(() => createPurchaseOrder(n.venueId, datos, n.staffId)))
+    expect(a.status).toBe('CONFIRMED')
+    expect(JSON.parse(JSON.stringify(b))).toEqual(JSON.parse(JSON.stringify(a)))
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
+    const asientos = await prisma.activityLog.findMany({ where: { venueId: n.venueId, entityId: a.id } })
+    expect(asientos.map(a => a.action).sort()).toEqual(['PURCHASE_ORDER_CREATED', 'PURCHASE_ORDER_UPDATED'])
+    expect(asientos.find(a => a.action === 'PURCHASE_ORDER_UPDATED')?.data).toMatchObject({
+      estadoAnterior: 'DRAFT',
+      estadoNuevo: 'CONFIRMED',
+      renglonesReemplazados: false,
+    })
+    await expect(createPurchaseOrder(n.venueId, { ...datos, notes: 'Otros datos' }, n.staffId)).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'Esta captura ya se guardó con otros datos. Ábrela de nuevo.',
+    })
+  })
+
+  it.each(['editar', 'tarifas'] as const)(
+    '%s: reconoce el reintento antes de comparar la versión y devuelve la primera respuesta',
+    async modo => {
+      const n = await negocio()
+      const original = await crear(n, 100)
+      const datos = { operationId: randomUUID(), version: original.updatedAt.toISOString() }
+      const enviar =
+        modo === 'editar'
+          ? (valor: number) => updatePurchaseOrder(n.venueId, original.id, { ...datos, notes: String(valor) }, n.staffId)
+          : (valor: number) => updatePurchaseOrderFees(n.venueId, original.id, { ...datos, taxRate: valor }, n.staffId)
+      const a = await enviar(0.08)
+      await updatePurchaseOrder(n.venueId, original.id, { notes: 'Cambio posterior' }, n.staffId)
+      expect(JSON.parse(JSON.stringify(await enviar(0.08)))).toEqual(JSON.parse(JSON.stringify(a)))
+      await expect(enviar(0.1)).rejects.toMatchObject({
+        statusCode: 409,
+        message: 'Esta captura ya se guardó con otros datos. Ábrela de nuevo.',
+      })
+      const accion = modo === 'editar' ? 'PURCHASE_ORDER_UPDATED' : 'PURCHASE_ORDER_FEES_UPDATED'
+      expect(await prisma.activityLog.count({ where: { venueId: n.venueId, entityId: original.id, action: accion } })).toBe(
+        modo === 'editar' ? 2 : 1,
+      )
+    },
+  )
 
   /**
    * El total que corresponde a lo guardado (D51, Codex r3: como el CFDI, Total = SubTotal + impuestos): el subtotal de los renglones
