@@ -10,6 +10,7 @@
  *    (#2) y la sucursal tomada antes que la persona al guardar (#11);
  *  · Codex código r2 #1: la sesión que se cierra (contraseña cambiada, salir) con el reparto o el guardar esperando.
  *  · Codex código r3 #5: «Sacar aparato» terminado mientras quitar desde la caja esperaba: la huella no se quita.
+ *  · Codex windows r1 #6: le quitan `teams:update` a quien autorizó mientras el guardar espera: no se guarda.
  */
 import '../../__helpers__/integration-setup'
 import crypto from 'crypto'
@@ -214,6 +215,46 @@ it('🔴 llave que vence mientras espera el candado de la sucursal ⇒ HUELLA_LL
   } finally {
     aparcada.soltar()
     aparcada.restaurar()
+  }
+  expect(await prisma.plantillaDactilar.findUnique({ where: { staffVenueId: p.staffVenueId } })).toBeNull()
+  expect(await version()).toBe(v)
+})
+
+it('🔴 le quitan teams:update a quien autorizó mientras el guardar espera la sucursal (Codex windows r1 #6) ⇒ HUELLA_AUTORIZO, no guarda', async () => {
+  const p = await persona()
+  const v = await version()
+  const { llave } = await empezar(p)
+  await prisma.dactilarDeLaSucursal.upsert({ where: { venueId: venueId! }, create: { venueId: venueId! }, update: {} })
+  const duenoQueQuita = (await prisma.staffVenue.findUniqueOrThrow({ where: { id: gerente }, select: { staffId: true } })).staffId
+
+  // Otra escritura de la sucursal tiene su fila tomada: el guardar se queda en «Guardando…».
+  const aparcada = aparcarLaSiguienteTransaccion(prisma)
+  try {
+    const ocupada = prisma.$transaction(
+      async tx => tx.$queryRaw`SELECT 1 FROM "DactilarDeLaSucursal" WHERE "venueId" = ${venueId} FOR UPDATE`,
+    )
+    const pid = await aTiempo(aparcada.pid, 10_000, 'la escritura de la sucursal no tomó su candado')
+    const guardando = guardar(llave, v)
+    expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /DactilarDeLaSucursal/ })).not.toBeNull()
+    // Mientras espera, el DUEÑO guarda el puesto de gerente sin «Editar equipo» (lista exacta, como el editor de «Roles y permisos»).
+    await prisma.venueRolePermission.create({
+      data: {
+        venueId: venueId!,
+        role: 'MANAGER',
+        permissions: [],
+        exactPermissions: ['teams:read'],
+        exactSince: new Date(),
+        modifiedBy: duenoQueQuita,
+      },
+    })
+    aparcada.soltar()
+    await ocupada
+
+    await expect(guardando).rejects.toMatchObject({ code: 'HUELLA_AUTORIZO' })
+  } finally {
+    aparcada.soltar()
+    aparcada.restaurar()
+    await prisma.venueRolePermission.deleteMany({ where: { venueId: venueId!, role: 'MANAGER' } })
   }
   expect(await prisma.plantillaDactilar.findUnique({ where: { staffVenueId: p.staffVenueId } })).toBeNull()
   expect(await version()).toBe(v)

@@ -348,6 +348,8 @@ export async function empezarAlta(p: {
  * Guardar el alta con la llave. Reintentar con la misma llave es seguro: si su alta sigue vigente contesta lo guardado (sin
  * escribir); si alguien la quitó o la registró otra vez, HUELLA_CAMBIO. Si la lista de la sucursal cambió desde la que la caja
  * comparó, HUELLA_LISTA_VIEJA (la caja baja la lista, compara sola y reintenta).
+ * 🔴 El permiso de quien autorizó se decide DENTRO de la transacción, ya con todos sus candados (Codex windows r1 #6): quitado
+ * mientras el guardado esperaba ⇒ HUELLA_AUTORIZO.
  */
 export async function guardarAlta(p: {
   venueId: string
@@ -368,18 +370,6 @@ export async function guardarAlta(p: {
     throw errorDeHuella('HUELLA_FORMATO') // cada toma es un mapa CBOR (primer byte 0xA0–0xBF)
   }
   const plantillasCifradas = cifrador.encrypt(JSON.stringify(p.plantillas))
-
-  // Quien autorizó, FUERA de la transacción (sin candados tomados ni una segunda conexión del pool); se aplica en su paso.
-  const autorizo = await prisma.staffVenue.findUnique({
-    where: { id: llave.autorizoStaffVenueId },
-    select: { staffId: true, venueId: true, active: true, staff: { select: { active: true, firstName: true, lastName: true } } },
-  })
-  const autorizoPuede =
-    !!autorizo &&
-    autorizo.venueId === p.venueId &&
-    autorizo.active &&
-    autorizo.staff.active &&
-    (await staffHasPermissionInVenue({ staffId: autorizo.staffId, venueId: p.venueId, permission: 'teams:update' }))
 
   const r = await reintentableComo503(() =>
     prisma.$transaction(async tx => {
@@ -418,7 +408,22 @@ export async function guardarAlta(p: {
       if (Date.now() >= llave.venceAt) throw errorDeHuella('HUELLA_LLAVE') // venció mientras esperaba el candado
       if ((fila?.cambio ?? 0) !== llave.cambioAlEmpezar) throw errorDeHuella('HUELLA_CAMBIO', nombre)
       if (version !== p.versionComparada) throw errorDeHuella('HUELLA_LISTA_VIEJA')
-      if (!autorizoPuede) throw errorDeHuella('HUELLA_AUTORIZO')
+      // Quien autorizó, DESPUÉS de todos los candados y con la conexión de esta transacción (Codex windows r1 #6): si el DUEÑO le
+      // quitó `teams:update` (o lo dieron de baja) mientras el guardado esperaba su turno, aquí ya se ve y no se guarda. Son
+      // lecturas sin candado (no cambian el orden único); de aquí al commit ya no se espera a nadie.
+      const autorizo = await tx.staffVenue.findUnique({
+        where: { id: llave.autorizoStaffVenueId },
+        select: { staffId: true, venueId: true, active: true, staff: { select: { active: true, firstName: true, lastName: true } } },
+      })
+      if (
+        !autorizo ||
+        autorizo.venueId !== p.venueId ||
+        !autorizo.active ||
+        !autorizo.staff.active ||
+        !(await staffHasPermissionInVenue({ staffId: autorizo.staffId, venueId: p.venueId, permission: 'teams:update', db: tx }))
+      ) {
+        throw errorDeHuella('HUELLA_AUTORIZO')
+      }
       const otras = await tx.plantillaDactilar.count({
         where: { venueId: p.venueId, quitadaAt: null, staffVenueId: { not: llave.staffVenueId } },
       })
@@ -431,7 +436,7 @@ export async function guardarAlta(p: {
         plantillasCifradas,
         registradaAt: new Date(),
         registradaPorStaffVenueId: llave.autorizoStaffVenueId,
-        registradaPorNombre: autorizo ? nombreCompleto(autorizo.staff) : null,
+        registradaPorNombre: nombreCompleto(autorizo.staff),
         consentimientoVersion: llave.consentimientoVersion,
         consentimientoSha256: llave.consentimientoSha256,
         consentimientoTexto: llave.consentimientoTexto,

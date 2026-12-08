@@ -765,15 +765,42 @@ describe('guardar el alta', () => {
       code: 'HUELLA_AUTORIZO',
       message: 'Quien autorizó ya no puede registrar huellas. Pide otra autorización.',
     })
-    expect(staffHasPermissionInVenue).toHaveBeenCalledWith({
-      staffId: 'cstgerente000000000000000',
-      venueId: VENUE,
-      permission: 'teams:update',
-    })
+    expect(staffHasPermissionInVenue).toHaveBeenCalledWith(
+      expect.objectContaining({ staffId: 'cstgerente000000000000000', venueId: VENUE, permission: 'teams:update' }),
+    )
     ;(staffHasPermissionInVenue as jest.Mock).mockResolvedValue(true)
     db.fichas.find(f => f.id === GERENTE)!.active = false
     expect(await codigo(guardar(llave))).toBe('HUELLA_AUTORIZO')
     expect(fila(ANA)).toBeUndefined()
+  })
+
+  it('🔴 quien autorizó se revisa DENTRO, después de los candados (Codex windows r1 #6): quitado o dado de baja mientras esperaba ⇒ HUELLA_AUTORIZO', async () => {
+    // GERENTE autorizó, EMPLEADA terminó las tomas y ve «Guardando…»; mientras el guardado espera la versión de la sucursal, el
+    // DUEÑO le quita `teams:update` al gerente.
+    const { llave } = await empezar(ANA)
+    alTomarCandado = sql => {
+      if (sql.includes('FROM "DactilarDeLaSucursal"')) (staffHasPermissionInVenue as jest.Mock).mockResolvedValue(false)
+    }
+    expect(await codigo(guardar(llave))).toBe('HUELLA_AUTORIZO')
+    expect(fila(ANA)).toBeUndefined()
+    expect(db.sucursales[VENUE]).toBeUndefined()
+    expect(registradas()).toHaveLength(0)
+
+    // Lo mismo si lo dan de baja (su ficha o su persona) mientras espera.
+    ;(staffHasPermissionInVenue as jest.Mock).mockResolvedValue(true)
+    alTomarCandado = sql => {
+      if (sql.includes('FROM "DactilarDeLaSucursal"')) db.fichas.find(f => f.id === GERENTE)!.active = false
+    }
+    expect(await codigo(guardar(llave))).toBe('HUELLA_AUTORIZO')
+    alTomarCandado = sql => {
+      if (sql.includes('FROM "DactilarDeLaSucursal"')) db.fichas.find(f => f.id === GERENTE)!.staff.active = false
+    }
+    expect(await codigo(guardar(llave))).toBe('HUELLA_AUTORIZO')
+    expect(fila(ANA)).toBeUndefined()
+
+    // Sin cruce, la misma llave guarda.
+    alTomarCandado = null
+    expect((await guardar(llave)).cambio).toBe(1)
   })
 
   it('dueña de la organización con fila menor en la sucursal puede guardar (manda el cálculo de checkPermission)', async () => {
