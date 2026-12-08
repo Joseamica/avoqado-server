@@ -48,6 +48,7 @@ import { checkInByIdentifier } from '@/services/reservation/kioskCheckIn.service
 import { undoNoShow } from '@/services/reservation/undoNoShow.service'
 import { updateProfile } from '@/services/public/customerPortal.public.service'
 import { getCustomerPurchases, redeemItemManually, refundPurchase } from '@/services/dashboard/creditPack.dashboard.service'
+import { updateClassSession } from '@/services/dashboard/classSession.dashboard.service'
 
 // Valores de prueba armados por una función, para que ningún escáner los tome por secretos.
 const fijo = (n: string) => `Fijo-${n}-1!`
@@ -730,6 +731,42 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
 
       expect(await fila(vieja.id)).toMatchObject({ status: 'CONFIRMED', changedToReservationId: null })
       expect(await saldo(balanceId)).toBe(4)
+    })
+
+    // D1 (hz:6ecaa6e1:D1): posponer una clase mueve la hora de sus reservas; si no, la liga, los recordatorios y el «No Show»
+    // automático usan la vieja.
+    const horaDe = (id: string) =>
+      prisma.reservation.findUniqueOrThrow({
+        where: { id },
+        select: { startsAt: true, endsAt: true, blockedEndsAt: true, duration: true, classSessionId: true },
+      })
+
+    it('🔴 posponer la clase (y cambiar su duración) mueve hora, fin y duración de sus reservas', async () => {
+      const { vieja } = await conPaqueteNormal(13)
+      const { classSessionId } = await horaDe(vieja.id)
+      const inicio = new Date(Date.now() + 37 * H)
+      const fin = new Date(inicio.getTime() + 40 * 60_000)
+      await updateClassSession(venue!.id, classSessionId!, { startsAt: inicio.toISOString(), endsAt: fin.toISOString() })
+
+      expect(await horaDe(vieja.id)).toMatchObject({ startsAt: inicio, endsAt: fin, blockedEndsAt: fin, duration: 40 })
+    })
+
+    it('🔴 posponer la clase choca con el staff asignado a UNA reserva: 409 claro y no se mueve nada', async () => {
+      const { vieja: a } = await conPaqueteNormal(13)
+      const { vieja: b } = await conPaqueteNormal(40)
+      await prisma.reservation.updateMany({ where: { id: { in: [a.id, b.id] } }, data: { assignedStaffId: staffId! } })
+      const antesA = await horaDe(a.id)
+      const otra = await horaDe(b.id)
+      const claseA = await prisma.classSession.findUniqueOrThrow({ where: { id: antesA.classSessionId! }, select: { startsAt: true } })
+
+      await expect(
+        updateClassSession(venue!.id, antesA.classSessionId!, { startsAt: otra.startsAt.toISOString(), endsAt: otra.endsAt.toISOString() }),
+      ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('ya tiene otra cita') })
+
+      expect(await horaDe(a.id)).toEqual(antesA)
+      expect(
+        (await prisma.classSession.findUniqueOrThrow({ where: { id: antesA.classSessionId! }, select: { startsAt: true } })).startsAt,
+      ).toEqual(claseA.startsAt)
     })
 
     it('🔴 paquete normal vencido y la clase de origen se pospuso (su reserva guarda la hora vieja, ya pasada): sí se mueve', async () => {
