@@ -321,9 +321,11 @@ export async function getPaymentProviderBlockers(id: string): Promise<ProviderBl
       select: {
         id: true,
         providerMerchantId: true,
+        chargesEnabled: true,
         venue: { select: { name: true } },
         _count: {
-          select: { checkoutSessions: true, paymentLinks: true, payments: true },
+          // hz:fa9494ad:D3: también lo que frena `deleteEcommerceMerchant` (cobros de pedidos en línea; cuenta de Stripe activa).
+          select: { checkoutSessions: true, paymentLinks: true, payments: true, onlineOrderCharges: true },
         },
       },
     }),
@@ -359,6 +361,8 @@ export async function getPaymentProviderBlockers(id: string): Promise<ProviderBl
       if (h.payments > 0) parts.push(`${h.payments} pago(s)`)
       if (h.checkoutSessions > 0) parts.push(`${h.checkoutSessions} sesión(es)`)
       if (h.paymentLinks > 0) parts.push(`${h.paymentLinks} link(s)`)
+      if (h.onlineOrderCharges > 0) parts.push(`${h.onlineOrderCharges} cobro(s) de pedidos en línea`)
+      if (provider.code === 'STRIPE_CONNECT' && e.chargesEnabled) parts.push('cuenta de Stripe activa (usa «Desactivar»)')
       const reservas = reservasPorCanal.get(e.id) ?? 0
       if (reservas > 0) parts.push(`${reservas} reservación(es)`)
       const enCurso = pagosEnCurso.get(e.id) ?? 0
