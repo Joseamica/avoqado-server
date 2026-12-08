@@ -2,6 +2,9 @@
  * Tarjeta de sellos, fase 1: la parte congelada del premio (`StampReward.parts`) y la pieza que se regala.
  * Módulo puro: sin base de datos, sin reloj.
  */
+import { readFileSync } from 'fs'
+import { join } from 'path'
+
 import {
   elegirPiezas,
   esCombo,
@@ -9,8 +12,64 @@ import {
   leerPartesDeConfig,
   textoDeFaltantes,
   type ParteDelPremio,
+  type PiezaDelPremio,
   type RenglonParaPartes,
 } from '../../../../src/services/wallet/partesDelPremio'
+
+interface CasoDorado {
+  nombre: string
+  partes: ParteDelPremio[]
+  renglones: RenglonParaPartes[]
+  esperado: { faltantes: number[]; totalCents: number; piezas?: PiezaDelPremio[] }
+}
+
+/** Casos dorados del combo (hz:ca384958:D3): ANDROID copia este JSON tal cual. */
+const { casos } = JSON.parse(readFileSync(join(__dirname, 'partesDelPremio.casos.json'), 'utf8')) as { casos: CasoDorado[] }
+
+/** Los mismos renglones con los ids en orden inverso (el menor pasa a ser el mayor) y en el otro orden en el arreglo. */
+const conIdsAlReves = (renglones: RenglonParaPartes[]): RenglonParaPartes[] => {
+  const ids = renglones.map(r => r.id).sort()
+  const nuevo = new Map(ids.map((id, i) => [id, ids[ids.length - 1 - i]]))
+  return renglones.map(r => ({ ...r, id: nuevo.get(r.id)! })).reverse()
+}
+
+describe('elegirPiezas · casos dorados (los mismos en la caja de ANDROID)', () => {
+  it('trae todos los casos del plan', () => {
+    expect(casos.map(c => c.nombre)).toEqual(
+      expect.arrayContaining([
+        'una_parte_igual_que_hoy',
+        'combo_completo',
+        'combo_falta_una',
+        'encimadas',
+        'empate_de_ids',
+        'empate_cambia_faltantes',
+        'una_unidad_con_extras',
+        'dos_de_la_misma_en_un_renglon',
+        'dos_en_un_renglon_2x1',
+        'dos_con_descuento_de_linea',
+        'dos_con_descuento_de_linea_partes_invertidas',
+        'parcial_cubre_mas_partes',
+        'primera_unidad_en_cero_no_cuenta',
+        'cortesia_y_peso_no_cuentan',
+      ]),
+    )
+  })
+
+  it.each(casos.map(c => [c.nombre, c] as const))('%s', (_nombre, caso) => {
+    const r = elegirPiezas(caso.partes, caso.renglones)
+    expect(r.faltantes).toEqual(caso.esperado.faltantes)
+    expect(r.totalCents).toBe(caso.esperado.totalCents)
+    if (caso.esperado.piezas) expect(r.piezas).toEqual(caso.esperado.piezas)
+    // Las piezas y las faltantes se reparten las partes, y el total es la suma de las piezas.
+    expect([...r.piezas.map(p => p.parte), ...r.faltantes].sort()).toEqual(caso.partes.map((_, i) => i))
+    expect(r.piezas.reduce((s, p) => s + p.centavos, 0)).toBe(r.totalCents)
+
+    // El desempate no depende de los ids: mismas faltantes y mismo total con los ids al revés.
+    const alReves = elegirPiezas(caso.partes, conIdsAlReves(caso.renglones))
+    expect(alReves.faltantes).toEqual(caso.esperado.faltantes)
+    expect(alReves.totalCents).toBe(caso.esperado.totalCents)
+  })
+})
 
 const renglon = (o: Partial<RenglonParaPartes> & { id: string }): RenglonParaPartes => ({
   productId: null,
