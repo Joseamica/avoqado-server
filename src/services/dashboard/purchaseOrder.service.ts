@@ -148,23 +148,25 @@ function importeDeTasa(base: Decimal, tasa: Decimal | number | string | null | u
 }
 
 /**
- * Σ precio × cantidad de los renglones, sin redondear el producto, con cada factor como lo guarda su columna (cantidad a 3
- * decimales, precio a 8). Crear, editar y «Editar tarifas» la usan igual: con la cantidad tal como llegó (0.9996 kg), crear
- * calculaba un subtotal que la orden guardada ya no daba (guarda 1.000) y «Editar tarifas» movía el total un centavo (D51,
- * Codex r1 #1).
+ * Σ de los importes de los renglones (cada uno ya al centavo), con cada factor como lo guarda su columna (cantidad a 3
+ * decimales, precio a 8). Crear y editar la usan igual: con la cantidad tal como llegó (0.9996 kg), crear calculaba un subtotal
+ * que la orden guardada ya no daba (guarda 1.000) (D51, Codex r1 #1). Sumar lo exacto y redondear al final daba $2.01 con dos
+ * renglones que la orden mostraba de $1.01 (D51 r4 #4).
  */
 function subtotalDeRenglones(items: Array<{ unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string }>): Decimal {
   return items.reduce((sum, item) => sum.add(importeDelRenglon(item)), new Decimal(0))
 }
 
 /**
- * Precio × cantidad de UN renglón, con cada factor como lo guarda su columna. El importe del renglón y el subtotal salen de aquí:
- * con la cantidad tal como llegó (1.00049 kg × $500) el renglón decía $500.25 y el subtotal $500.00 (D51, Codex r2 #2).
+ * Precio × cantidad de UN renglón, con cada factor como lo guarda su columna, AL CENTAVO (como el importe de un concepto del
+ * CFDI). El importe del renglón y el subtotal salen de aquí: con la cantidad tal como llegó (1.00049 kg × $500) el renglón decía
+ * $500.25 y el subtotal $500.00 (D51, Codex r2 #2); y el subtotal es la suma de lo que se ve en cada renglón (D51 r4 #4).
  */
 export function importeDelRenglon(item: { unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string }): Decimal {
   return new Decimal(item.unitPrice)
     .toDecimalPlaces(8, Decimal.ROUND_HALF_UP)
     .mul(new Decimal(item.quantityOrdered).toDecimalPlaces(3, Decimal.ROUND_HALF_UP))
+    .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
 }
 
 /**

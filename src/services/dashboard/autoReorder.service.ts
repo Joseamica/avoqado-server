@@ -6,7 +6,7 @@ import { getSupplierRecommendations } from './supplier.service'
 import { logAction } from './activity-log.service'
 import { venueHasFeatureAccess, getVenueBaseTier } from '../access/basePlan.service'
 import { hasCapabilityGrant } from '../access/capabilityGrants.service'
-import { crearConNumeroDeOrden, sendPurchaseOrderEmailAsync } from './purchaseOrder.service'
+import { calcularTotalesDeOrden, crearConNumeroDeOrden, importeDelRenglon, sendPurchaseOrderEmailAsync } from './purchaseOrder.service'
 
 /**
  * Auto-Reorder Suggestion System
@@ -331,6 +331,21 @@ async function calculateAverageDailyUsage(venueId: string, rawMaterialId: string
  * Create purchase orders from reorder suggestions
  * Automatically generates POs for materials with supplier recommendations
  */
+/**
+ * Totales de una orden del reorden con la MISMA cuenta que el alta manual (`calcularTotalesDeOrden`): cada renglón al centavo,
+ * el subtotal es su suma y el IVA del 16 % va al centavo, así que el correo al proveedor muestra un total que suma lo que se ve.
+ * Antes el reorden guardaba el subtotal sin redondear: $10.013 daba $11.62 contra $11.61 del alta manual (D51 r4 #8).
+ */
+export function totalesDelReorden(items: Array<{ quantity: Decimal | number | string; pricePerUnit: Decimal | number | string }>) {
+  const taxRate = new Decimal('0.16')
+  const suma = items.reduce(
+    (s, item) => s.add(importeDelRenglon({ unitPrice: item.pricePerUnit, quantityOrdered: item.quantity })),
+    new Decimal(0),
+  )
+  const { subtotal, taxAmount, totalAmount } = calcularTotalesDeOrden(suma, taxRate, null)
+  return { subtotal, taxRate, taxAmount, total: totalAmount }
+}
+
 export async function createPurchaseOrdersFromSuggestions(
   venueId: string,
   rawMaterialIds: string[],
@@ -381,12 +396,7 @@ export async function createPurchaseOrdersFromSuggestions(
   // Create purchase orders (one per supplier)
   const createdOrders = []
   for (const [supplierId, items] of supplierGroups.entries()) {
-    // Compute IVA like the manual createPurchaseOrder flow (net subtotal + 16% IVA) so the
-    // supplier PO email shows a coherent tax line (not "(16%) $0.00") and matches manual POs.
-    const subtotal = items.reduce((sum, item) => sum.add(new Decimal(item.quantity).mul(item.pricePerUnit)), new Decimal(0))
-    const taxRate = new Decimal('0.16')
-    const taxAmount = subtotal.mul(taxRate)
-    const total = subtotal.add(taxAmount)
+    const { subtotal, taxRate, taxAmount, total } = totalesDelReorden(items)
 
     const order = await crearConNumeroDeOrden(venueId, (tx, orderNumber) =>
       tx.purchaseOrder.create({
@@ -414,7 +424,7 @@ export async function createPurchaseOrdersFromSuggestions(
               quantityOrdered: item.quantity,
               unit: item.unit as Unit,
               unitPrice: item.pricePerUnit,
-              total: new Decimal(item.quantity).mul(item.pricePerUnit),
+              total: importeDelRenglon({ unitPrice: item.pricePerUnit, quantityOrdered: item.quantity }),
               quantityReceived: 0,
             })),
           },

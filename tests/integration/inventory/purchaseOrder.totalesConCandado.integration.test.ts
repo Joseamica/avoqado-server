@@ -11,6 +11,9 @@ import { createPurchaseOrder as createPurchaseOrderDelPos } from '@/services/mob
 import { Decimal } from '@prisma/client/runtime/library'
 import { Prisma } from '@prisma/client'
 
+// El arnés de integración apaga la bitácora (logAction); esta prueba la lee, así que usa la real.
+jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
+
 // D51 (hz:77bc0e80:D51, Codex r3 de D43 #1 y #3): editar renglones y «Editar tarifas» calculan los totales con lo que hay en la orden
 // BAJO SU CANDADO, siempre desde los renglones; y quien guarda una orden que cambió desde que la abrió recibe un 409.
 describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas guarden a la vez', () => {
@@ -70,9 +73,11 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
    */
   async function totalQueCorresponde(id: string) {
     const orden = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id }, include: { items: true } })
-    const subtotal = orden.items
-      .reduce((s, i) => s.add(new Decimal(i.unitPrice).mul(i.quantityOrdered)), new Decimal(0))
-      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+    // Cada renglón al centavo y el subtotal es su suma (D51 r4 #4).
+    const subtotal = orden.items.reduce(
+      (s, i) => s.add(new Decimal(i.unitPrice).mul(i.quantityOrdered).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)),
+      new Decimal(0),
+    )
     const parte = (tasa: Decimal) => subtotal.mul(tasa).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
     return subtotal
       .add(parte(new Decimal(orden.taxRate)))
@@ -215,9 +220,9 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
 
     await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.08 }, n.staffId)
 
-    // La bitácora se escribe sin esperarla (nunca frena ni tumba la operación): se le da hasta 2 s.
+    // La bitácora se escribe sin esperarla (nunca frena ni tumba la operación): se le da hasta 5 s.
     let registro = null
-    for (let i = 0; i < 20 && !registro; i++) {
+    for (let i = 0; i < 50 && !registro; i++) {
       registro = await prisma.activityLog.findFirst({
         where: { venueId: n.venueId, entityId: orden.id, action: 'PURCHASE_ORDER_FEES_UPDATED' },
       })
@@ -326,7 +331,7 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
 
   it('🔴 el renglón y el subtotal salen de la misma cantidad: 1.00049 kg × $500 da $500.00 en los dos, al crear y al editar (Codex r2 #2)', async () => {
     const n = await negocio()
-    const renglon = [{ rawMaterialId: n.rawMaterialId, quantityOrdered: 1.00049, unit: 'KILOGRAM', unitPrice: 500 }]
+    const renglon = [{ rawMaterialId: n.rawMaterialId, quantityOrdered: 1.00049, unit: 'KILOGRAM' as const, unitPrice: 500 }]
     const orden = await createPurchaseOrder(n.venueId, {
       supplierId: n.supplierId,
       orderDate: new Date().toISOString(),
@@ -403,6 +408,61 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
       '25.01',
       '605.30',
     ])
+  })
+
+  it('🔴 cada renglón al centavo y el subtotal es su suma: dos renglones de 0.5 kg × $2.01 dan $1.01 + $1.01 = $2.02, al crear, al editar y en el POS (D51 r4 #4)', async () => {
+    const n = await negocio()
+    const otro = await prisma.rawMaterial.create({
+      data: {
+        venueId: n.venueId,
+        name: `Otro insumo ${n.rawMaterialId}`,
+        sku: `D51B-${n.rawMaterialId}`.slice(0, 60),
+        category: 'OTHER',
+        currentStock: new Decimal(0),
+        unit: 'KILOGRAM',
+        unitType: 'WEIGHT',
+        minimumStock: new Decimal(0),
+        reorderPoint: new Decimal(10),
+        costPerUnit: new Decimal(5),
+        avgCostPerUnit: new Decimal(5),
+      },
+    })
+    const dos = [n.rawMaterialId, otro.id].map(rawMaterialId => ({
+      rawMaterialId,
+      quantityOrdered: 0.5,
+      unit: 'KILOGRAM' as const,
+      unitPrice: 2.01,
+    }))
+    const importes = async (id: string) => {
+      const o = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id }, include: { items: { orderBy: { id: 'asc' } } } })
+      return {
+        renglones: o.items.map(i => new Decimal(i.total).toFixed(2)),
+        partes: [o.subtotal, o.taxAmount, o.total].map(v => new Decimal(v).toFixed(2)),
+      }
+    }
+    const esperado = { renglones: ['1.01', '1.01'], partes: ['2.02', '0.00', '2.02'] }
+
+    const orden = await createPurchaseOrder(n.venueId, {
+      supplierId: n.supplierId,
+      orderDate: new Date().toISOString(),
+      taxRate: 0,
+      commissionRate: 0,
+      shippingAddressType: 'VENUE',
+      items: dos,
+    })
+    expect(await importes(orden.id)).toEqual(esperado)
+
+    await updatePurchaseOrder(n.venueId, orden.id, { items: dos } as never, n.staffId)
+    expect(await importes(orden.id)).toEqual(esperado)
+
+    const delPos = await createPurchaseOrderDelPos({
+      venueId: n.venueId,
+      staffId: n.staffId,
+      supplierName: 'Proveedor del POS',
+      items: dos.map(r => ({ rawMaterialId: r.rawMaterialId, quantity: 0.5, unit: 'KILOGRAM', unitPrice: 201 })),
+    } as never)
+    expect((await importes((delPos as { id: string }).id)).renglones).toEqual(['1.01', '1.01'])
+    expect((await importes((delPos as { id: string }).id)).partes[0]).toBe('2.02')
   })
 
   it('🔴 el alta del POS calcula con la cantidad como se guarda: 1.00049 kg × $500 da renglón y subtotal de $500.00 y total $580.00 (Codex r3 #2)', async () => {

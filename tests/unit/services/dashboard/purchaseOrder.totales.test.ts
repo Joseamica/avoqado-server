@@ -12,7 +12,7 @@
  */
 
 import { Decimal } from '@prisma/client/runtime/library'
-import { calcularTotalesDeOrden } from '@/services/dashboard/purchaseOrder.service'
+import { calcularTotalesDeOrden, importeDelRenglon } from '@/services/dashboard/purchaseOrder.service'
 
 describe('calcularTotalesDeOrden', () => {
   it('🔴 REGRESIÓN: la comisión SÍ entra en el total', () => {
@@ -72,5 +72,25 @@ describe('calcularTotalesDeOrden', () => {
     expect(taxAmount.toString()).toBe('0')
     expect(commission.toString()).toBe('0')
     expect(totalAmount.toString()).toBe('0')
+  })
+})
+
+describe('importeDelRenglon', () => {
+  it('🔴 cada renglón va al centavo, como el importe de un concepto del CFDI: 0.5 kg × $2.01 = $1.01 (D51 r4 #4)', () => {
+    expect(importeDelRenglon({ unitPrice: 2.01, quantityOrdered: 0.5 }).toFixed()).toBe('1.01')
+  })
+
+  it('🔴 dos renglones de $1.005 suman $2.02, lo que se ve en cada uno, y no $2.01 (D51 r4 #4)', () => {
+    const renglones = [1, 2].map(() => importeDelRenglon({ unitPrice: 2.01, quantityOrdered: 0.5 }))
+    const { subtotal } = calcularTotalesDeOrden(
+      renglones.reduce((s, r) => s.add(r), new Decimal(0)),
+      0,
+      0,
+    )
+    expect(subtotal.toFixed(2)).toBe('2.02')
+  })
+
+  it('medio centavo exacto sube: 1.001 kg × $5 = $5.01, sin errores de flotante (D51 r4 #3)', () => {
+    expect(importeDelRenglon({ unitPrice: 5, quantityOrdered: 1.001 }).toFixed()).toBe('5.01')
   })
 })
