@@ -16,7 +16,7 @@ import Stripe from 'stripe'
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   __esModule: true,
   executeSeatReconciliation: jest.fn().mockResolvedValue(0),
-  reactivateSeatCapDeactivated: jest.fn().mockResolvedValue(0),
+  restaurarLugares: jest.fn().mockResolvedValue(0),
 }))
 
 // Mock the Stripe service module to avoid SDK init at import time.
@@ -68,11 +68,11 @@ jest.mock('@/config/logger', () => ({
 
 import prisma from '@/utils/prismaClient'
 import { fulfillPlanCheckout } from '@/services/stripe.service'
-import { executeSeatReconciliation, reactivateSeatCapDeactivated } from '@/services/dashboard/seatReconciliation.service'
+import { executeSeatReconciliation, restaurarLugares } from '@/services/dashboard/seatReconciliation.service'
 import { handleSubscriptionUpdated, handleSubscriptionDeleted, handleStripeWebhookEvent } from '@/services/stripe.webhook.service'
 
 const execMock = executeSeatReconciliation as jest.Mock
-const reactivateMock = reactivateSeatCapDeactivated as jest.Mock
+const reactivateMock = restaurarLugares as jest.Mock
 const fulfillMock = fulfillPlanCheckout as jest.Mock
 
 function baseplanFeature(overrides: Record<string, unknown> = {}) {
@@ -219,7 +219,7 @@ describe('the origin of a hybrid replacement: its delivery settles the team, not
 })
 
 describe('stripe webhook → seat REACTIVATION hook (re-upgrade to paid plan)', () => {
-  it('runs reactivateSeatCapDeactivated on a base-plan Free→paid transition (status=active)', async () => {
+  it('runs restaurarLugares (re-reads the cap) on a base-plan Free→paid transition (status=active)', async () => {
     ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(baseplanFeature())
     ;(require('@/services/stripe.service').estadoDeLaSuscripcion as jest.Mock).mockResolvedValue('active')
 
@@ -251,7 +251,7 @@ describe('stripe webhook → seat REACTIVATION hook (re-upgrade to paid plan)', 
     expect(reactivateMock).toHaveBeenCalledWith('venue_1')
   })
 
-  it('runs reactivateSeatCapDeactivated on fulfillPlanCheckout (base-plan checkout.session.completed)', async () => {
+  it('runs restaurarLugares on fulfillPlanCheckout (base-plan checkout.session.completed)', async () => {
     ;(prisma.webhookEvent.create as jest.Mock).mockResolvedValue({ id: 'whe_1' })
     ;(prisma.webhookEvent.update as jest.Mock).mockResolvedValue({})
     ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({ id: 'venue_1' })

@@ -34,7 +34,9 @@ import {
   getActiveSeatCount,
   getPendingInvitationCount,
   lockSeatCap,
+  topeDeUsuarios,
 } from '@/services/access/seatCap.service'
+import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import { cancelPlan, type CancelPlanInput, type PlanState } from './planState.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
@@ -139,9 +141,14 @@ export async function getDowngradePreview(venueId: string): Promise<DowngradePre
   }
 }
 
-/** Why this "who stays" selection can't be used on Free, or null when it can. Messages surface raw to the owner. */
-function keepSelectionError(keep: string[], validIds: Set<string>, ownerId: string | null): string | null {
-  if (keep.length > DOWNGRADE_CAP) return `Solo puedes conservar ${DOWNGRADE_CAP} usuarios en el plan Gratis.`
+/**
+ * Why this "who stays" selection can't be used, or null when it can — against the DESTINATION's cap (planes libres B3: a
+ * plan of 3 accepts 3 even though Free is 2). Messages surface raw to the owner.
+ * ponytail: a non-Free destination whose cap is exactly 2 reads «plan Gratis»; pass the plan's name if that ever matters.
+ */
+export function errorDeSeleccion(keep: string[], cap: number, validIds: Set<string>, ownerId: string | null): string | null {
+  if (keep.length > cap)
+    return `Solo puedes conservar ${cap} usuarios en ${cap === FREE_TIER_SEAT_CAP ? 'el plan Gratis' : 'tu nuevo plan'}.`
   if (keep.some(id => !validIds.has(id))) return 'Uno de los usuarios seleccionados no pertenece a este venue o no está activo.'
   if (!ownerId) return 'Este venue no tiene un propietario activo. Contacta a soporte.'
   if (!keep.includes(ownerId)) return 'El propietario debe conservar su acceso. Inclúyelo en la selección.'
@@ -152,7 +159,7 @@ function keepSelectionError(keep: string[], validIds: Set<string>, ownerId: stri
 export async function assertKeepSelection(venueId: string, keepStaffVenueIds: string[]): Promise<void> {
   const keep = Array.from(new Set(keepStaffVenueIds))
   const [rows, owner] = await Promise.all([getCapCountingStaffVenues(venueId), findOwnerStaffVenue(venueId)])
-  const error = keepSelectionError(keep, new Set(rows.map(r => r.id)), owner?.id ?? null)
+  const error = errorDeSeleccion(keep, DOWNGRADE_CAP, new Set(rows.map(r => r.id)), owner?.id ?? null)
   if (error) throw new BadRequestError(error)
 }
 
@@ -192,7 +199,7 @@ export async function scheduleDowngradeToFree(
     if (keep.length === 0) {
       throw new BadRequestError(`Debes elegir hasta ${DOWNGRADE_CAP} usuarios que conservarán su acceso.`)
     }
-    const error = keepSelectionError(keep, validIds, owner?.id ?? null)
+    const error = errorDeSeleccion(keep, DOWNGRADE_CAP, validIds, owner?.id ?? null)
     if (error) throw new BadRequestError(error)
   }
 
@@ -259,13 +266,7 @@ export async function scheduleDowngradeToFree(
  * @returns the number of seats deactivated.
  */
 export async function executeSeatReconciliation(venueId: string, options: { keepStaffVenueIds?: string[] } = {}): Promise<number> {
-  // Still unlimited (another paid plan covers it, or grandfathered): nothing to enforce. The pending selection is left
-  // alone: a late webhook of an OLDER subscription must not wipe the owner's choice for a later downgrade.
-  const cap = await getVenueSeatCap(venueId)
-  if (cap === null) return 0
-  // A paid Plan Básico covers the venue (final review #4): a late Pro→Free webhook trims to the Básico's cap, and the
-  // selection the owner made for THAT downgrade (fewer people) no longer applies. It is still cleared below.
-  const basicCovers = (await activeBasicSeatCaps([venueId], new Date())).has(venueId)
+  const now = new Date()
 
   // All or nothing, audit row included: separate writes used to leave people deactivated with no audit row, and the
   // retry then had nothing left to record. A failure propagates, so the webhook event stays FAILED and the cron replays it.
@@ -274,84 +275,125 @@ export async function executeSeatReconciliation(venueId: string, options: { keep
     // this point (its new seat shows up in the read below) or waits for this transaction and then finds its invitation
     // no longer PENDING. Reading the team first let an accept slip in between, uncounted (Codex, 28-sep).
     await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
+    // Then the seat-cap lock, and only then the cap (planes libres B3, r5 #4): a plan change that commits while this waits
+    // (an unlimited courtesy, say) is read here, never a cap read before it.
+    await lockSeatCap(tx, [venueId])
+    // Still unlimited (another paid plan covers it, or grandfathered): nothing to enforce. The pending selection is left
+    // alone: a late webhook of an OLDER subscription must not wipe the owner's choice for a later downgrade.
+    const cap = await topeDeUsuarios(venueId, now, tx)
+    if (cap === null) return null
 
     const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } })
     const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
-    const rows = await getCapCountingStaffVenues(venueId, tx)
+    // The pending choice belongs to the Pro→Free downgrade: with a paid Plan Básico (final review #4) or a new contract
+    // governing, a late Pro→Free webhook trims to THAT cap and the owner's selection (fewer people) no longer applies. It
+    // is still cleared below. Read in the same transaction, after the cap: an unlimited venue never gets here.
+    const anotherPlanGoverns =
+      (await activeBasicSeatCaps([venueId], now, tx)).has(venueId) || (await contratosNuevosQueMandan([venueId], now, tx)).has(venueId)
     // An explicit choice (the one a hybrid checkout carried) wins over the pending one; empty means "none given".
     const keep = options.keepStaffVenueIds?.length
       ? options.keepStaffVenueIds
-      : !basicCovers && Array.isArray(pending?.keepStaffVenueIds)
+      : !anotherPlanGoverns && Array.isArray(pending?.keepStaffVenueIds)
         ? pending.keepStaffVenueIds
         : []
-    const owners = rows.filter(r => r.role === StaffRole.OWNER)
-    const others = rows.filter(r => r.role !== StaffRole.OWNER)
-    const outsideSelection = keep.length > 0 ? others.filter(r => !keep.includes(r.id)) : []
-    const candidates = keep.length > 0 ? others.filter(r => keep.includes(r.id)) : others
-    // Most recently active first, never-logged-in last; the id breaks ties so the outcome never depends on row order.
-    const lastSeen = (r: (typeof rows)[number]) => r.staff.lastLoginAt?.getTime() ?? -Infinity
-    const ranked = [...candidates].sort((a, b) => lastSeen(b) - lastSeen(a) || a.id.localeCompare(b.id))
-    const room = Math.max(0, cap - owners.length)
-    const toDeactivate = [...outsideSelection, ...ranked.slice(room)].map(r => r.id)
-
-    let deactivated = 0
-    if (toDeactivate.length > 0) {
-      const result = await tx.staffVenue.updateMany({
-        where: { venueId, active: true, id: { in: toDeactivate }, role: { notIn: [StaffRole.SUPERADMIN, StaffRole.OWNER] } },
-        // Mark these rows as "the seat cap turned this off" so a later RE-UPGRADE to Pro/Premium
-        // can auto-reactivate EXACTLY them (reactivateSeatCapDeactivated) — never people who were
-        // fired/quit (those rows keep deactivatedBySeatCap=false).
-        // DELIBERATE: pin is KEPT here (every baja path clears it instead) — these people
-        // didn't leave; on re-upgrade they come back and must keep their TPV PIN. If the
-        // venue reassigns the PIN meanwhile, the grant path frees it from this inactive row.
-        // (Allowlisted in tests/unit/services/staffvenue-baja-libera-pin.test.ts.)
-        data: { active: false, endDate: new Date(), deactivatedBySeatCap: true },
-      })
-      deactivated = result.count
-    }
-
-    // Pending invitations lose their seat first: the oldest keep whatever room the active team left, the rest are revoked.
-    const seatsLeft = room - Math.min(room, ranked.length)
-    const pendingInvites = {
-      venueId,
-      status: InvitationStatus.PENDING,
-      expiresAt: { gt: new Date() },
-      role: { not: StaffRole.SUPERADMIN },
-    }
-    const stillFit =
-      seatsLeft > 0
-        ? await tx.invitation.findMany({
-            where: pendingInvites,
-            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-            take: seatsLeft,
-            select: { id: true },
-          })
-        : []
-    const revoked = await tx.invitation.updateMany({
-      where: stillFit.length > 0 ? { ...pendingInvites, id: { notIn: stillFit.map(i => i.id) } } : pendingInvites,
-      data: { status: InvitationStatus.REVOKED },
-    })
+    const result = await ajustar(tx, venueId, cap, keep)
 
     // Cleared once handled, so a re-delivered webhook (or a manual re-run) is a safe no-op.
     if (pending) await tx.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: null as unknown as object } })
-
-    if (deactivated > 0 || revoked.count > 0) {
-      await writeLegacyActivityAuditTx(tx, {
-        venueId,
-        action: 'SEAT_CAP_ENFORCED',
-        entity: 'Venue',
-        entityId: venueId,
-        data: { cap, deactivatedStaffVenueIds: toDeactivate, revokedInvitations: revoked.count, explicitSelection: keep.length > 0 },
-      })
-    }
-    return { deactivated, revokedInvitations: revoked.count, explicitSelection: keep.length > 0 }
+    return { cap, ...result }
   })
 
-  if (outcome.deactivated > 0 || outcome.revokedInvitations > 0) {
-    logger.info('🪑 Free seat cap enforced on the paid→Free transition', { venueId, cap, ...outcome })
+  if (outcome && (outcome.deactivated > 0 || outcome.revokedInvitations > 0)) {
+    logger.info('🪑 Free seat cap enforced on the paid→Free transition', { venueId, ...outcome })
   }
 
-  return outcome.deactivated
+  return outcome?.deactivated ?? 0
+}
+
+/**
+ * «Who stays» inside the caller's transaction (planes libres B3, r6): the caller already holds the pending invitations
+ * FOR UPDATE and `lockSeatCap`, and passes the cap it just re-read. Uses ONLY the selection it receives (this change's),
+ * never another change's `pendingSeatReconciliation`; without one, today's automatic rule (owner, then the most recent).
+ * `cap` null = unlimited: nobody is touched. Audits inside the transaction. Returns how many were deactivated.
+ */
+export async function ajustarEquipoEn(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  o: { cap: number | null; keepStaffVenueIds?: string[] },
+): Promise<number> {
+  if (o.cap === null) return 0
+  return (await ajustar(tx, venueId, o.cap, o.keepStaffVenueIds ?? [])).deactivated
+}
+
+/**
+ * The rule (founder, 2026-09-27 — Shopify's model): whoever doesn't fit is deactivated automatically, in a fixed order.
+ *   1. An explicit selection goes first: anyone outside it is deactivated.
+ *   2. The OWNER always stays (ownership can move after choosing; a locked-out owner can't even re-upgrade).
+ *      SUPERADMIN never counts.
+ *   3. Pending invitations lose their seat first (most recent first), then the users inactive the longest
+ *      (never logged in first).
+ * Deactivated = active:false + deactivatedBySeatCap, so a re-upgrade brings exactly them back. Nothing is deleted.
+ */
+async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: number, keep: string[]) {
+  const rows = await getCapCountingStaffVenues(venueId, tx)
+  const owners = rows.filter(r => r.role === StaffRole.OWNER)
+  const others = rows.filter(r => r.role !== StaffRole.OWNER)
+  const outsideSelection = keep.length > 0 ? others.filter(r => !keep.includes(r.id)) : []
+  const candidates = keep.length > 0 ? others.filter(r => keep.includes(r.id)) : others
+  // Most recently active first, never-logged-in last; the id breaks ties so the outcome never depends on row order.
+  const lastSeen = (r: (typeof rows)[number]) => r.staff.lastLoginAt?.getTime() ?? -Infinity
+  const ranked = [...candidates].sort((a, b) => lastSeen(b) - lastSeen(a) || a.id.localeCompare(b.id))
+  const room = Math.max(0, cap - owners.length)
+  const toDeactivate = [...outsideSelection, ...ranked.slice(room)].map(r => r.id)
+
+  let deactivated = 0
+  if (toDeactivate.length > 0) {
+    const result = await tx.staffVenue.updateMany({
+      where: { venueId, active: true, id: { in: toDeactivate }, role: { notIn: [StaffRole.SUPERADMIN, StaffRole.OWNER] } },
+      // Mark these rows as "the seat cap turned this off" so a later RE-UPGRADE to Pro/Premium
+      // can auto-reactivate EXACTLY them (reactivateSeatCapDeactivated) — never people who were
+      // fired/quit (those rows keep deactivatedBySeatCap=false).
+      // DELIBERATE: pin is KEPT here (every baja path clears it instead) — these people
+      // didn't leave; on re-upgrade they come back and must keep their TPV PIN. If the
+      // venue reassigns the PIN meanwhile, the grant path frees it from this inactive row.
+      // (Allowlisted in tests/unit/services/staffvenue-baja-libera-pin.test.ts.)
+      data: { active: false, endDate: new Date(), deactivatedBySeatCap: true },
+    })
+    deactivated = result.count
+  }
+
+  // Pending invitations lose their seat first: the oldest keep whatever room the active team left, the rest are revoked.
+  const seatsLeft = room - Math.min(room, ranked.length)
+  const pendingInvites = {
+    venueId,
+    status: InvitationStatus.PENDING,
+    expiresAt: { gt: new Date() },
+    role: { not: StaffRole.SUPERADMIN },
+  }
+  const stillFit =
+    seatsLeft > 0
+      ? await tx.invitation.findMany({
+          where: pendingInvites,
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: seatsLeft,
+          select: { id: true },
+        })
+      : []
+  const revoked = await tx.invitation.updateMany({
+    where: stillFit.length > 0 ? { ...pendingInvites, id: { notIn: stillFit.map(i => i.id) } } : pendingInvites,
+    data: { status: InvitationStatus.REVOKED },
+  })
+
+  if (deactivated > 0 || revoked.count > 0) {
+    await writeLegacyActivityAuditTx(tx, {
+      venueId,
+      action: 'SEAT_CAP_ENFORCED',
+      entity: 'Venue',
+      entityId: venueId,
+      data: { cap, deactivatedStaffVenueIds: toDeactivate, revokedInvitations: revoked.count, explicitSelection: keep.length > 0 },
+    })
+  }
+  return { deactivated, revokedInvitations: revoked.count, explicitSelection: keep.length > 0 }
 }
 
 /**
@@ -411,29 +453,7 @@ export async function reactivateSeatCapDeactivatedUpTo(venueId: string, cap: num
     // last seat.
     await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
     await lockSeatCap(tx, [venueId])
-    // Seats = active + outstanding invitations, the same count canAddSeat enforces (getPendingInvitationCount's predicate):
-    // bringing someone back must never strand an invite the owner already sent.
-    const [active, pending] = await Promise.all([
-      tx.staffVenue.count({ where: { venueId, active: true, role: { not: StaffRole.SUPERADMIN } } }),
-      tx.invitation.count({
-        where: { venueId, status: InvitationStatus.PENDING, expiresAt: { gt: new Date() }, role: { not: StaffRole.SUPERADMIN } },
-      }),
-    ])
-    const room = cap - active - pending
-    if (room <= 0) return []
-    const back = await tx.staffVenue.findMany({
-      where: { venueId, deactivatedBySeatCap: true },
-      orderBy: [{ endDate: 'desc' }, { id: 'asc' }],
-      take: room,
-      select: { id: true },
-    })
-    if (back.length === 0) return []
-    const restored = await tx.staffVenue.updateManyAndReturn({
-      where: { venueId, deactivatedBySeatCap: true, id: { in: back.map(r => r.id) } },
-      data: { active: true, endDate: null, deactivatedBySeatCap: false },
-      select: { id: true },
-    })
-    return restored.map(row => row.id)
+    return reactivarEn(tx, venueId, cap)
   })
 
   // Only the Plan Básico restores up to a finite cap: audited after the commit, never failing the delivery.
@@ -444,13 +464,69 @@ export async function reactivateSeatCapDeactivatedUpTo(venueId: string, cap: num
 }
 
 /**
+ * Planes libres B3 (r4 #4, r5 #4): THE restorer. In its own transaction: pending invitations FOR UPDATE → `lockSeatCap` →
+ * re-reads the cap with `topeDeUsuarios` (never receives it: the one its caller saved may be stale if another plan change
+ * landed in between). Unlimited → everyone the cap turned off comes back; a number → up to it (the count of
+ * {@link reactivateSeatCapDeactivatedUpTo}). Without new contracts it answers as before (paid Pro → all; old Básico → up to
+ * its cap). Audited after the commit, best-effort (`SEAT_CAP_RESTORED`, with `reason` when the caller gives one).
+ *
+ * @returns the number of seats reactivated.
+ */
+export async function restaurarLugares(venueId: string, o: { motivo?: 'BASIC_PLAN' } = {}): Promise<number> {
+  const { cap, restored } = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
+    await lockSeatCap(tx, [venueId])
+    const cap = await topeDeUsuarios(venueId, new Date(), tx)
+    return { cap, restored: await reactivarEn(tx, venueId, cap) }
+  })
+  await auditSeatsRestored(venueId, restored, cap, o.motivo)
+  if (restored.length > 0) logger.info('🪑 Seat-cap-deactivated seats restored', { venueId, cap, reactivated: restored.length })
+  return restored.length
+}
+
+/**
+ * Inside a transaction that already holds the invitations and `lockSeatCap`: brings back ONLY people the seat cap turned
+ * off, most recently deactivated first, until active non-SUPERADMIN seats PLUS outstanding invitations reach `cap` (the count
+ * every seat gate uses: bringing someone back must never strand an invite the owner already sent). `cap` null = all of them.
+ */
+async function reactivarEn(tx: Prisma.TransactionClient, venueId: string, cap: number | null): Promise<string[]> {
+  const data = { active: true, endDate: null, deactivatedBySeatCap: false }
+  if (cap === null)
+    return (await tx.staffVenue.updateManyAndReturn({ where: { venueId, deactivatedBySeatCap: true }, data, select: { id: true } })).map(
+      r => r.id,
+    )
+  const [active, pending] = await Promise.all([
+    tx.staffVenue.count({ where: { venueId, active: true, role: { not: StaffRole.SUPERADMIN } } }),
+    tx.invitation.count({
+      where: { venueId, status: InvitationStatus.PENDING, expiresAt: { gt: new Date() }, role: { not: StaffRole.SUPERADMIN } },
+    }),
+  ])
+  const room = cap - active - pending
+  if (room <= 0) return []
+  const back = await tx.staffVenue.findMany({
+    where: { venueId, deactivatedBySeatCap: true },
+    orderBy: [{ endDate: 'desc' }, { id: 'asc' }],
+    take: room,
+    select: { id: true },
+  })
+  if (back.length === 0) return []
+  const restored = await tx.staffVenue.updateManyAndReturn({
+    where: { venueId, deactivatedBySeatCap: true, id: { in: back.map(r => r.id) } },
+    data,
+    select: { id: true },
+  })
+  return restored.map(row => row.id)
+}
+
+/**
  * Final review #9: bringing people back changes who can enter the venue, so it leaves its ActivityLog. Outside the
  * transaction and best-effort (`logAction` never throws): a failed audit never undoes nor fails the restore.
  */
-async function auditSeatsRestored(venueId: string, restored: string[], cap: number | null, reason: 'BASIC_PLAN') {
+async function auditSeatsRestored(venueId: string, restored: string[], cap: number | null, reason?: 'BASIC_PLAN') {
   if (restored.length === 0) return
   try {
-    await logAction({ venueId, action: 'SEAT_CAP_RESTORED', entity: 'Venue', entityId: venueId, data: { restored, cap, reason } })
+    const data = reason ? { restored, cap, reason } : { restored, cap }
+    await logAction({ venueId, action: 'SEAT_CAP_RESTORED', entity: 'Venue', entityId: venueId, data })
   } catch (error) {
     logger.warn('🪑 SEAT_CAP_RESTORED audit failed; the restore stands', { venueId, error })
   }
@@ -516,6 +592,8 @@ export default {
   executeSeatReconciliation,
   reactivateSeatCapDeactivated,
   reactivateSeatCapDeactivatedUpTo,
+  restaurarLugares,
+  ajustarEquipoEn,
   clearPendingReconciliation,
   getVenueSeatStatus,
   assertKeepSelection,

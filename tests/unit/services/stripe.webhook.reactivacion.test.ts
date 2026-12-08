@@ -40,6 +40,13 @@ jest.mock('@/services/stripe.service', () => ({
   entregarSuscripcionDePlan: jest.fn().mockResolvedValue(null),
   suscripcionVigente: jest.fn(),
 }))
+// Planes libres B3: the seat cap is now read INSIDE executeSeatReconciliation's transaction, which this minimal prisma mock
+// lacks. The reconciliation's own behavior is covered by seatReconciliation.service.test.ts (as in the sibling webhook tests).
+jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
+  __esModule: true,
+  executeSeatReconciliation: jest.fn().mockResolvedValue(0),
+  restaurarLugares: jest.fn().mockResolvedValue(0),
+}))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {

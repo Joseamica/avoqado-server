@@ -22,8 +22,17 @@ jest.mock('@/services/dashboard/planState.service', () => ({
 jest.mock('@/services/access/seatCap.service', () => {
   const actual = jest.requireActual('@/services/access/seatCap.service')
   // getVenueSeatCap stays REAL by default (getVenueSeatStatus tests need it); the execute tests drive it.
-  return { __esModule: true, ...actual, getActiveSeatCount: jest.fn(), getVenueSeatCap: jest.fn(actual.getVenueSeatCap) }
+  const getVenueSeatCap = jest.fn(actual.getVenueSeatCap)
+  // Planes libres B3: the cap is now re-read INSIDE the transaction by topeDeUsuarios; with no new contracts it answers
+  // getVenueSeatCap, so it delegates to the same driven mock (call shape changed, behavior did not).
+  const topeDeUsuarios = jest.fn((venueId: string) => getVenueSeatCap(venueId))
+  return { __esModule: true, ...actual, getActiveSeatCount: jest.fn(), getVenueSeatCap, topeDeUsuarios }
 })
+// Planes libres B3: no new contracts in these tests.
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  contratosNuevosQueMandan: jest.fn().mockResolvedValue(new Map()),
+}))
 jest.mock('@/services/stripe.service', () => ({
   __esModule: true,
   retrievePlanSubscription: jest.fn(),

@@ -6,7 +6,7 @@ import {
   clearPendingReconciliation,
   executeSeatReconciliation,
   reactivateSeatCapDeactivated,
-  reactivateSeatCapDeactivatedUpTo,
+  restaurarLugares,
 } from '@/services/dashboard/seatReconciliation.service'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { hybridHash } from './hybridProvider'
@@ -117,9 +117,10 @@ export async function endLapsedHybridContracts(venueId: string, purchaseId: stri
 /**
  * A paid Plan Básico period was delivered (every invoice, not only the first): the team follows its cap again. Checks
  * FIRST that a Básico grant covers now, so a replayed old invoice brings nobody back. The effective cap decides (a paid
- * plan or grandfathering above the Básico stays unlimited): unlimited → everyone the cap turned off comes back; finite →
- * trim to the cap if over it, then bring people back up to it. A pending downgrade selection is dropped first. All steps
- * are idempotent.
+ * plan or grandfathering above the Básico stays unlimited): trim to it if over it (a no-op when unlimited), then
+ * `restaurarLugares` brings people back up to it — both re-read the cap under the seat-cap lock (planes libres B3), so a
+ * plan change landing in between is never undone with a stale cap. A pending downgrade selection is dropped first. All
+ * steps are idempotent.
  *
  * @returns the number of seats reactivated.
  */
@@ -128,10 +129,8 @@ export async function restoreBasicSeats(venueId: string): Promise<number> {
   // The «who stays» choice of an earlier Pro→Free downgrade belongs to THAT downgrade, not to this paid Básico (final
   // review #4): a late Pro webhook must not apply it over the Básico's cap.
   await clearPendingReconciliation(venueId)
-  const cap = await getVenueSeatCap(venueId)
-  if (cap === null) return reactivateSeatCapDeactivated(venueId, { reason: 'BASIC_PLAN' })
   await executeSeatReconciliation(venueId)
-  return reactivateSeatCapDeactivatedUpTo(venueId, cap)
+  return restaurarLugares(venueId, { motivo: 'BASIC_PLAN' })
 }
 
 const LAPSE_WINDOW_MS = 7 * 24 * 3600 * 1000

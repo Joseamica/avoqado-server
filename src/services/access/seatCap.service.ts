@@ -1,4 +1,4 @@
-import { InvitationStatus, StaffRole, type Prisma } from '@prisma/client'
+import { InvitationStatus, StaffRole, type Prisma, type PrismaClient } from '@prisma/client'
 import { ventanaDeAccesoWhere } from './ventanaDeAcceso'
 import prisma from '@/utils/prismaClient'
 import { ForbiddenError } from '@/errors/AppError'
@@ -7,6 +7,9 @@ import { getVenueBaseTier, PAID_PLAN_TIER_CODES } from './basePlan.service'
 // basePlan wholesale, and going through it would leave the resolver undefined inside the gate.
 import { GRANDFATHER_SELECT, resolveGrandfathered } from './grandfather'
 import { activeBasicSeatCaps } from '@/services/launchCampaigns/basicPlanAccess'
+import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
+
+type Db = Prisma.TransactionClient | PrismaClient
 
 /**
  * Free-plan seat cap.
@@ -47,8 +50,8 @@ export const SEAT_CAP_REACHED_CODE = 'SEAT_CAP_REACHED'
  * Returns null (fail-open) when the venue can't be found — enforcement should never
  * block on a missing/ambiguous venue; the upstream flow will surface its own not-found.
  */
-export async function getVenueSeatCap(venueId: string): Promise<number | null> {
-  const venue = await prisma.venue.findUnique({
+export async function getVenueSeatCap(venueId: string, db: Db = prisma): Promise<number | null> {
+  const venue = await db.venue.findUnique({
     where: { id: venueId },
     select: { ...GRANDFATHER_SELECT },
   })
@@ -64,6 +67,18 @@ export async function getVenueSeatCap(venueId: string): Promise<number | null> {
   if (tier === 'PRO' || tier === 'PREMIUM') return null
   const basic = (await activeBasicSeatCaps([venueId], new Date())).get(venueId)
   return basic === undefined ? FREE_TIER_SEAT_CAP : basic
+}
+
+/**
+ * Planes libres (B3; B4 lo reusa en los demás lectores): el tope que leen restaurar, recortar y, después, invitar y aceptar.
+ * Exento → null; si manda un contrato nuevo (local o híbrido v2), SU `seatCap` (null = sin límite); si no, la regla de hoy
+ * ({@link getVenueSeatCap}). Con el `db` de quien llama: dentro de una transacción ve lo que ella ya escribió.
+ */
+export async function topeDeUsuarios(venueId: string, ahora: Date, db: Db = prisma): Promise<number | null> {
+  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { ...GRANDFATHER_SELECT } })
+  if (!venue || resolveGrandfathered(venue)) return null
+  const nuevo = (await contratosNuevosQueMandan([venueId], ahora, db)).get(venueId)
+  return nuevo ? nuevo.seatCap : getVenueSeatCap(venueId, db)
 }
 
 /**

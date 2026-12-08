@@ -119,6 +119,8 @@ beforeEach(() => {
     a.where.id.in.includes(VENUE) ? [{ id: VENUE, seatCapExempt: exempt.venue, organization: { seatCapExempt: exempt.org } }] : [],
   )
   prismaMock.venueFeature.findMany.mockResolvedValue([])
+  // Planes libres B3: the cap is re-read by topeDeUsuarios, which first asks for new contracts — there are none here.
+  prismaMock.contratoLocal.findMany.mockResolvedValue([])
   prismaMock.staffVenue.count.mockImplementation(async (a: any) => seats.filter(s => matches(s, a.where)).length)
   prismaMock.staffVenue.findMany.mockImplementation(async (a: any) =>
     sortBy(
