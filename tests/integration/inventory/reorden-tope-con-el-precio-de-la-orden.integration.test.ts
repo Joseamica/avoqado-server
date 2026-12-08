@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { SocketEventType } from '@/communication/sockets/types'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import type { Prisma } from '@prisma/client'
 import { createSupplierPricing } from '@/controllers/dashboard/inventory/supplier.controller'
 import { receiveStock } from '@/services/mobile/purchase-order.mobile.service'
@@ -19,6 +21,7 @@ import {
   correrReordenDeLaSucursal,
   createPurchaseOrdersFromSuggestions,
   gastoAutomaticoDeHoy,
+  existenciasParaReorden,
   getReorderSuggestions,
   runAutoReorderForVenue,
   setAutoReorderConfig,
@@ -930,65 +933,146 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     }
   })
 
-  it('r16-1: receiving the final delivery between the reads never prepares a duplicate', async () => {
-    const n = await negocioConDescuentoPorVolumen()
+  it.each(['before', 'after'] as const)(
+    'r16-1/r19-1: a final delivery %s the open-order read does not prepare a duplicate',
+    async timing => {
+      const n = await negocioConDescuentoPorVolumen()
+      const staffId = await crearGerente(n.venueId)
+      const order = await prisma.purchaseOrder.create({
+        data: {
+          venueId: n.venueId,
+          supplierId: n.supplierId,
+          orderNumber: 'QA-RECEIVE',
+          orderDate: new Date(),
+          status: 'SENT',
+          subtotal: 1500,
+          total: 1740,
+          items: { create: { rawMaterialId: n.rawMaterialId, quantityOrdered: 30, unit: 'KILOGRAM', unitPrice: 50, total: 1500 } },
+        },
+        include: { items: true },
+      })
+      const parked = aparcarLaSiguienteTransaccion(prisma)
+      const receiving = receiveStock(order.id, n.venueId, [{ itemId: order.items[0].id, receivedQuantity: 30 }], staffId, randomUUID())
+      try {
+        await aTiempo(
+          Promise.race([
+            parked.pid,
+            receiving.then(() => {
+              throw new Error('Expected a parked receipt')
+            }),
+          ]),
+          5_000,
+          'receipt before commit',
+        )
+      } catch (error) {
+        parked.soltar()
+        await receiving.catch(() => undefined)
+        throw error
+      } finally {
+        parked.restaurar()
+      }
+      const original = prisma.$transaction.bind(prisma)
+      const transaction = jest.spyOn(prisma, '$transaction').mockImplementation(((
+        work: (tx: Prisma.TransactionClient) => Promise<unknown>,
+        options: unknown,
+      ) =>
+        (original as any)(async (tx: Prisma.TransactionClient) => {
+          const findMany = tx.purchaseOrderItem.findMany.bind(tx.purchaseOrderItem)
+          jest.spyOn(tx.purchaseOrderItem, 'findMany').mockImplementationOnce((async (args: Prisma.PurchaseOrderItemFindManyArgs) => {
+            const before = timing === 'after' ? await findMany(args) : undefined
+            parked.soltar()
+            await receiving
+            return before ?? findMany(args)
+          }) as never)
+          return work(tx)
+        }, options)) as never)
+      try {
+        const result = await correr(n.venueId, { enabled: true, dailyCapMxn: null, minUrgency: 'LOW' }, reordenPremium)
+        expect(await prisma.purchaseOrder.findUnique({ where: { id: order.id } })).toMatchObject({ status: 'RECEIVED' })
+        expect(result).toMatchObject({ ordersCreated: 0, skippedYaRepuesto: 1 })
+      } finally {
+        transaction.mockRestore()
+        parked.soltar()
+        await receiving
+      }
+    },
+  )
+
+  it.each(['receipt', 'cancellation'] as const)('r19-1: a %s after the spend read gives a sequential result', async change => {
+    const receiving = change === 'receipt'
+    const n = await negocioConDescuentoPorVolumen({ precio: '50', descuento: '0', insumos: 2, consumo: 4 })
+    const [x, y] = n.rawMaterialIds
     const staffId = await crearGerente(n.venueId)
-    const order = await prisma.purchaseOrder.create({
-      data: {
-        venueId: n.venueId,
-        supplierId: n.supplierId,
-        orderNumber: 'QA-RECEIVE',
-        orderDate: new Date(),
-        status: 'SENT',
-        subtotal: 1500,
-        total: 1740,
-        items: { create: { rawMaterialId: n.rawMaterialId, quantityOrdered: 30, unit: 'KILOGRAM', unitPrice: 50, total: 1500 } },
+    const config = { enabled: true, dailyCapMxn: receiving ? 176 : 348, minUrgency: 'LOW' } as const
+    await prisma.rawMaterial.update({ where: { id: y }, data: { currentStock: 20 } })
+    await correr(n.venueId, config, reordenPremium)
+    const { id, reviewKey } = await ficha(n.venueId)
+    await confirmAutoReorder(n.venueId, id, staffId, reviewKey)
+    await esperarEnviado(n.venueId, id)
+    await updatePurchaseOrderFees(n.venueId, id, { taxRate: receiving ? 0.4 : 0.32 })
+    if (receiving) {
+      await cancelPurchaseOrder(n.venueId, id)
+      await prisma.supplierPricing.updateMany({ where: { supplierId: n.supplierId }, data: { pricePerUnit: 25 } })
+      await prisma.rawMaterial.update({ where: { id: x }, data: { currentStock: 2, reorderPoint: 3 } })
+    }
+    await prisma.rawMaterial.update({ where: { id: y }, data: { currentStock: 9 } })
+
+    let crossed = false
+    const result = await correr(n.venueId, config, {
+      ...reordenPremium,
+      gastoAutomaticoDeHoy: async (...args) => {
+        const gasto = await gastoAutomaticoDeHoy(...args)
+        if (!crossed) {
+          crossed = true
+          expect(gasto.toFixed(2)).toBe(receiving ? '116.00' : '132.00')
+          if (receiving) await receiveAllItems(n.venueId, id, {}, staffId)
+          else await cancelPurchaseOrder(n.venueId, id)
+        }
+        return gasto
       },
-      include: { items: true },
     })
-    const parked = aparcarLaSiguienteTransaccion(prisma)
-    const receiving = receiveStock(order.id, n.venueId, [{ itemId: order.items[0].id, receivedQuantity: 30 }], staffId, randomUUID())
-    try {
-      await aTiempo(
-        Promise.race([
-          parked.pid,
-          receiving.then(() => {
-            throw new Error('Expected a parked receipt')
-          }),
-        ]),
-        5_000,
-        'receipt before commit',
-      )
-    } catch (error) {
-      parked.soltar()
-      await receiving.catch(() => undefined)
-      throw error
-    } finally {
-      parked.restaurar()
-    }
-    const original = prisma.$transaction.bind(prisma)
-    const transaction = jest.spyOn(prisma, '$transaction').mockImplementation(((
-      work: (tx: Prisma.TransactionClient) => Promise<unknown>,
-      options: unknown,
-    ) =>
-      (original as any)(async (tx: Prisma.TransactionClient) => {
-        const findMany = tx.purchaseOrderItem.findMany.bind(tx.purchaseOrderItem)
-        jest.spyOn(tx.purchaseOrderItem, 'findMany').mockImplementationOnce((async (args: Prisma.PurchaseOrderItemFindManyArgs) => {
-          parked.soltar()
-          await receiving
-          return findMany(args)
-        }) as never)
-        return work(tx)
-      }, options)) as never)
-    try {
-      const result = await correr(n.venueId, { enabled: true, dailyCapMxn: null, minUrgency: 'LOW' }, reordenPremium)
-      expect(await prisma.purchaseOrder.findUnique({ where: { id: order.id } })).toMatchObject({ status: 'RECEIVED' })
-      expect(result).toMatchObject({ ordersCreated: 0, skippedYaRepuesto: 1 })
-    } finally {
-      transaction.mockRestore()
-      parked.soltar()
-      await receiving
-    }
+
+    expect(crossed).toBe(true)
+    const drafts = await prisma.purchaseOrder.findMany({
+      where: { venueId: n.venueId, status: 'DRAFT' },
+      include: { items: true },
+      take: 5,
+    })
+    // Receipt first leaves $36 for Y (cost $58). Cancellation first leaves $232 for X and Y (cost $116 each).
+    expect(drafts.flatMap(po => po.items.map(item => item.rawMaterialId)).sort()).toEqual(receiving ? [] : [x, y].sort())
+    expect(result.ordersCreated).toBe(receiving ? 0 : 1)
+  })
+
+  it('r19-1: gives up after three changing reads and records a normal zero-order run', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    let attempt = 0
+    const result = await correr(
+      n.venueId,
+      { enabled: true, dailyCapMxn: 5800, minUrgency: 'LOW' },
+      {
+        ...reordenPremium,
+        gastoAutomaticoDeHoy: async (...args) => {
+          const gasto = await gastoAutomaticoDeHoy(...args)
+          await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { currentStock: ++attempt } })
+          return gasto
+        },
+        existenciasParaReorden: async (...args) => {
+          const stock = await existenciasParaReorden(...args)
+          await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { currentStock: 0 } })
+          return stock
+        },
+      },
+    )
+    expect(attempt).toBe(3)
+    expect(result).toMatchObject({ ran: true, ordersCreated: 0 })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(0)
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        venueId: n.venueId,
+        action: 'AUTO_REORDER_RUN',
+        data: expect.objectContaining({ reason: 'inputs_changed' }),
+      }),
+    )
   })
 
   it('r16-2: sending $116 then cancelling does not free the $116 cap to prepare another order', async () => {
@@ -1349,6 +1433,35 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     return handlers
   }
 
+  it.each(['DISABLED', 'PLAN_REQUIRED'] as const)(
+    'r19-4: keeps the draft, explains %s, and only announces low stock',
+    async sendBlockedReason => {
+      const n = await negocioConDescuentoPorVolumen()
+      const config = { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' } as const
+      await correr(n.venueId, config, reordenPremium)
+      const { id } = await ficha(n.venueId)
+      await crearGerente(n.venueId)
+      await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { notifyOnLowStock: true } })
+      if (sendBlockedReason === 'DISABLED') await setAutoReorderConfig(n.venueId, { ...config, enabled: false })
+      else jest.mocked(venueHasFeatureAccess).mockImplementation(async (_venueId, code) => code !== 'AUTO_REORDER')
+      const digest = jest.spyOn(emailService, 'sendLowStockDigestEmail').mockResolvedValue(true)
+      try {
+        expect(await new NightlyLowStockJob().runNow(n.venueId)).toMatchObject({ errors: 0 })
+        expect(digest).toHaveBeenCalledTimes(1)
+        expect(digest.mock.calls[0][1]).toMatchObject({ items: [{ id: n.rawMaterialId }] })
+        expect(digest.mock.calls[0][1].pending).toBeUndefined()
+        const notifications = await prisma.notification.findMany({ where: { venueId: n.venueId }, take: 5 })
+        expect(notifications).toMatchObject([{ actionLabel: 'Ver inventario' }])
+        expect(await getPurchaseOrderWithReview(n.venueId, id)).toMatchObject({
+          status: 'DRAFT',
+          autoReorderReview: { state: 'PENDING', sendBlockedReason },
+        })
+      } finally {
+        digest.mockRestore()
+      }
+    },
+  )
+
   it('keeps the draft but suppresses purchase notices and gates the MCP when inventory access ends', async () => {
     const n = await negocioConDescuentoPorVolumen()
     await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
@@ -1457,6 +1570,59 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     expect(await getAutoReorderReview(n.venueId, id)).toEqual({ state: 'SENT' })
     expect(correo).toHaveBeenCalledTimes(2)
     expect(correo.mock.calls[0][0].idempotencyKey).toBe(correo.mock.calls[1][0].idempotencyKey)
+  })
+
+  it('r19-2: records delivery separately from the email provider accepting the send', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
+    const { id, reviewKey } = await ficha(n.venueId)
+    await confirmAutoReorder(n.venueId, id, await crearGerente(n.venueId), reviewKey)
+    await esperarEnviado(n.venueId, id)
+    const dispatch = await prisma.purchaseOrderDispatch.findUniqueOrThrow({ where: { purchaseOrderId: id } })
+    const data = {
+      email_id: dispatch.emailId!,
+      tags: { auto_reorder_order: id, auto_reorder_confirmed: String(dispatch.confirmedAt.getTime()) },
+    }
+    await recordAutoReorderEmailEvent({ type: 'email.sent', data })
+    expect(await getAutoReorderReview(n.venueId, id)).toEqual({ state: 'SENT' })
+    await recordAutoReorderEmailEvent({ type: 'email.delivered', data })
+    await recordAutoReorderEmailEvent({ type: 'email.delivered', data })
+    expect(await getAutoReorderReview(n.venueId, id)).toEqual({ state: 'SENT', delivered: true })
+    expect(await prisma.activityLog.count({ where: { venueId: n.venueId, entityId: id, action: 'AUTO_REORDER_EMAIL_DELIVERED' } })).toBe(1)
+  })
+
+  it('r19-2: broadcasts a permanent bounce on a confirmed order once and keeps it confirmed', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
+    const { id, reviewKey } = await ficha(n.venueId)
+    await confirmAutoReorder(n.venueId, id, await crearGerente(n.venueId), reviewKey)
+    await esperarEnviado(n.venueId, id)
+    await prisma.purchaseOrder.update({ where: { id }, data: { status: 'CONFIRMED' } })
+    const dispatch = await prisma.purchaseOrderDispatch.findUniqueOrThrow({ where: { purchaseOrderId: id } })
+    const event = {
+      type: 'email.bounced',
+      data: {
+        email_id: dispatch.emailId!,
+        tags: { auto_reorder_order: id, auto_reorder_confirmed: String(dispatch.confirmedAt.getTime()) },
+        bounce: { type: 'Permanent' },
+      },
+    }
+    const broadcastToVenue = jest.fn()
+    const broadcast = jest
+      .spyOn(socketManager, 'getBroadcastingService')
+      .mockReturnValue({ broadcastToVenue } as unknown as BroadcastingService)
+    try {
+      await recordAutoReorderEmailEvent(event)
+      await recordAutoReorderEmailEvent(event)
+      expect(await getPurchaseOrderWithReview(n.venueId, id)).toMatchObject({
+        status: 'CONFIRMED',
+        autoReorderReview: { state: 'NEEDS_REVIEW' },
+      })
+      expect(broadcastToVenue).toHaveBeenCalledWith(n.venueId, SocketEventType.AUTO_REORDER_RETURNED_TO_REVIEW, {})
+      expect(broadcastToVenue).toHaveBeenCalledTimes(1)
+    } finally {
+      broadcast.mockRestore()
+    }
   })
 
   it('shows a permanent delivery failure after confirming receipt without reversing the receipt', async () => {

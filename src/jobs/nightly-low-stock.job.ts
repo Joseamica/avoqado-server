@@ -16,7 +16,12 @@ import socketManager from '../communication/sockets'
 import { NotificationChannel, NotificationPriority, NotificationType, OrgRole, Prisma, StaffRole, VenueStatus } from '@prisma/client'
 import { FRONTEND_URL, BASE_URL } from '../config/env'
 import { signUnsubscribeToken } from '../utils/unsubscribeToken'
-import { runAutoReorderForVenue, parseAutoReorderConfig } from '../services/dashboard/autoReorder.service'
+import {
+  autoReorderAccessIssue,
+  getAutoReorderConfig,
+  runAutoReorderForVenue,
+  parseAutoReorderConfig,
+} from '../services/dashboard/autoReorder.service'
 import { staffHasPermissionInVenue } from '../middlewares/checkPermission.middleware'
 import { venueHasFeatureAccess } from '../services/access/basePlan.service'
 import { pendingPurchaseOrderWhere } from '../services/dashboard/purchaseOrder.service'
@@ -55,9 +60,17 @@ async function acceptsChannel(venueId: string, staffId: string, channel: Notific
   return !preference || (preference.enabled && preference.channels.includes(channel))
 }
 
+async function canAnnouncePendingPurchases(venueId: string) {
+  return (
+    (await getAutoReorderConfig(venueId)).enabled &&
+    (await autoReorderAccessIssue(venueId)) === null &&
+    (await venueHasFeatureAccess(venueId, 'INVENTORY_TRACKING'))
+  )
+}
+
 async function canReceivePurchaseNotice(venueId: string, staffId: string) {
   return (
-    (await venueHasFeatureAccess(venueId, 'INVENTORY_TRACKING')) &&
+    (await canAnnouncePendingPurchases(venueId)) &&
     staffHasPermissionInVenue({ venueId, staffId, permission: ['inventory:read', 'inventory:update'] })
   )
 }
@@ -247,8 +260,7 @@ export class NightlyLowStockJob {
 
           const where = { venueId: venue.id, ...pendingPurchaseOrderWhere() }
           const hasPending =
-            !!(await prisma.purchaseOrder.findFirst({ where, select: { id: true } })) &&
-            (await venueHasFeatureAccess(venue.id, 'INVENTORY_TRACKING'))
+            !!(await prisma.purchaseOrder.findFirst({ where, select: { id: true } })) && (await canAnnouncePendingPurchases(venue.id))
           // Find raw materials below reorder point with notifications enabled
           const lowStockItems = await prisma.$queryRaw<
             Array<{

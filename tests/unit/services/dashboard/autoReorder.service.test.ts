@@ -79,6 +79,7 @@ function makeDeps(overrides: Partial<autoReorder.AutoReorderDeps> = {}): Partial
         new Map(ids.map(id => [id, { currentStock: new Decimal(1), reorderPoint: new Decimal(5) }])),
     ),
     apartarFolio: jest.fn().mockResolvedValue(undefined),
+    comprobarFoto: jest.fn().mockResolvedValue({ coincide: true, cambioTarifa: false }),
     ...overrides,
   } as Partial<autoReorder.AutoReorderDeps>
 }
@@ -217,7 +218,7 @@ describe('runAutoReorderForVenue', () => {
   })
 
   it('D42 · justo en el tope sí sale, y la orden recibe las MISMAS sugerencias con que se aprobó el tope', async () => {
-    const sugerencias = [suggestion('a', 'CRITICAL', 50)]
+    const sugerencias = [suggestion('a', 'HIGH', 50)]
     const deps = makeDeps({
       getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: sugerencias }) as any,
       createPurchaseOrdersFromSuggestions: jest

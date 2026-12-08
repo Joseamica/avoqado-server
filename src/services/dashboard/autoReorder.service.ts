@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import prisma from '../../utils/prismaClient'
 import { Decimal } from '@prisma/client/runtime/library'
 import { Unit, RawMaterialCategory, Prisma, PurchaseOrderStatus } from '@prisma/client'
@@ -50,12 +51,8 @@ export function seOrdenariaSola(s: SugerenciaDeReorden): boolean {
   return s.suggestion.suggestedQuantity > 0 && tarifaUsable(s)
 }
 
-/** Revalida las condiciones de la sugerencia y aparta la tarifa vigente y su proveedor hasta guardar el borrador. */
-export async function tarifasVigentes(tx: Prisma.TransactionClient, venueId: string, pricingIds: string[]): Promise<Set<string>> {
-  if (pricingIds.length === 0) return new Set()
-  const leer = (ids: string[]) => {
-    const now = utcTs(new Date())
-    return tx.$queryRaw<{ id: string; active: boolean }[]>(Prisma.sql`
+function sqlTarifasVigentes(venueId: string, pricingIds: string[], ahora: Date) {
+  return Prisma.sql`
       SELECT sugerida.id, vigente.active
       FROM "SupplierPricing" sugerida
       JOIN "Supplier" s ON s.id = sugerida."supplierId"
@@ -63,16 +60,21 @@ export async function tarifasVigentes(tx: Prisma.TransactionClient, venueId: str
         SELECT p.id FROM "SupplierPricing" p
         WHERE p."supplierId" = sugerida."supplierId" AND p."rawMaterialId" = sugerida."rawMaterialId"
           AND p.active AND p."pricePerUnit" >= 0
-          AND p."effectiveFrom" <= ${now} AND (p."effectiveTo" IS NULL OR p."effectiveTo" > ${now})
+          AND p."effectiveFrom" <= ${utcTs(ahora)} AND (p."effectiveTo" IS NULL OR p."effectiveTo" > ${utcTs(ahora)})
         ORDER BY p."effectiveFrom" DESC, p.id DESC LIMIT 1
       ) actual ON true
       JOIN "SupplierPricing" vigente ON vigente.id = actual.id
-      WHERE sugerida.id IN (${Prisma.join(ids)}) AND s."venueId" = ${venueId} AND s.active AND s."deletedAt" IS NULL
+      WHERE sugerida.id IN (${Prisma.join(pricingIds)}) AND s."venueId" = ${venueId} AND s.active AND s."deletedAt" IS NULL
         AND vigente.unit = sugerida.unit AND vigente."pricePerUnit" = sugerida."pricePerUnit"
         AND vigente."minimumQuantity" = sugerida."minimumQuantity"
-        AND vigente."bulkDiscount" IS NOT DISTINCT FROM sugerida."bulkDiscount"
-      FOR SHARE OF vigente, s`)
-  }
+        AND vigente."bulkDiscount" IS NOT DISTINCT FROM sugerida."bulkDiscount"`
+}
+
+/** Revalida las condiciones de la sugerencia y aparta la tarifa vigente y su proveedor hasta guardar el borrador. */
+export async function tarifasVigentes(tx: Prisma.TransactionClient, venueId: string, pricingIds: string[]): Promise<Set<string>> {
+  if (pricingIds.length === 0) return new Set()
+  const leer = (ids: string[]) =>
+    tx.$queryRaw<{ id: string; active: boolean }[]>(Prisma.sql`${sqlTarifasVigentes(venueId, ids, new Date())} FOR SHARE OF vigente, s`)
   const filas = await leer(pricingIds)
   // Si el reemplazo se confirmó mientras esperábamos la fila, el nuevo ID sólo se ve en otra lectura.
   const reemplazadas = filas.filter(f => !f.active).map(f => f.id)
@@ -119,12 +121,7 @@ export function renglonesQueCabenEnElTope(candidatos: SugerenciaDeReorden[], top
 /** Count the higher of the current cost and the commitment sent to the supplier.
  * If received lines cannot be matched to an older dispatch, preserve its full commitment.
  */
-export async function gastoAutomaticoDeHoy(
-  db: Prisma.TransactionClient,
-  venueId: string,
-  desde: Date,
-  mode: 'prepare' | 'confirm' = 'prepare',
-): Promise<Decimal> {
+function sqlGastoAutomaticoDeHoy(venueId: string, desde: Date, mode: 'prepare' | 'confirm') {
   const orders = Prisma.sql`
     FROM "PurchaseOrder" po
     LEFT JOIN "PurchaseOrderDispatch" d ON d."purchaseOrderId" = po.id`
@@ -138,7 +135,7 @@ export async function gastoAutomaticoDeHoy(
   // D42 r15: sin FOR SHARE de las otras órdenes a propósito. El tope frena los envíos automáticos con lo guardado en este
   // instante; lo que una persona cambie al mismo tiempo en otra orden queda igual que «enviar y luego editar» (válido), y
   // esperar sus filas tumbaba el envío tras una recepción ajena. Los procesos automáticos se ordenan con el candado del reorden.
-  const [fila] = await db.$queryRaw<{ gasto: Prisma.Decimal }[]>(Prisma.sql`
+  return Prisma.sql`
     SELECT COALESCE(SUM(CASE
       WHEN po."status" IN ('CANCELLED', 'REJECTED') THEN
         GREATEST(
@@ -167,7 +164,16 @@ export async function gastoAutomaticoDeHoy(
       ) line
       WHERE i."purchaseOrderId" = po.id AND i."quantityReceived" > 0 AND po."status" IN ('CANCELLED', 'REJECTED')
     ) received ON true
-    ${spendingScope}`)
+    ${spendingScope}`
+}
+
+export async function gastoAutomaticoDeHoy(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  desde: Date,
+  mode: 'prepare' | 'confirm' = 'prepare',
+): Promise<Decimal> {
+  const [fila] = await db.$queryRaw<{ gasto: Prisma.Decimal }[]>(sqlGastoAutomaticoDeHoy(venueId, desde, mode))
   return new Decimal(fila?.gasto ?? 0)
 }
 
@@ -269,6 +275,7 @@ export interface AutoReorderDeps {
   tarifasVigentes: typeof tarifasVigentes
   existenciasParaReorden: typeof existenciasParaReorden
   apartarFolio: typeof apartarFolio
+  comprobarFoto: typeof comprobarFoto
 }
 
 /**
@@ -327,17 +334,79 @@ export function urgenciaDelInsumo(currentStock: Decimal, reorderPoint: Decimal):
   return 'LOW' // cerca del punto de reorden
 }
 
-export async function existenciasParaReorden(
-  tx: Prisma.TransactionClient,
-  venueId: string,
-  ids: string[],
-): Promise<Map<string, { currentStock: Decimal; reorderPoint: Decimal }>> {
-  if (ids.length === 0) return new Map()
-  const filas = await tx.$queryRaw<{ id: string; currentStock: Prisma.Decimal; reorderPoint: Prisma.Decimal }[]>(Prisma.sql`
+function sqlExistenciasParaReorden(venueId: string, ids: string[]) {
+  return Prisma.sql`
     SELECT "id", "currentStock", "reorderPoint" FROM "RawMaterial"
     WHERE "id" IN (${Prisma.join(ids)}) AND "venueId" = ${venueId} AND "active" = true AND "deletedAt" IS NULL
-    ORDER BY "id"`)
+    ORDER BY "id"`
+}
+
+type Existencias = Map<string, { currentStock: Decimal; reorderPoint: Decimal }>
+
+export async function existenciasParaReorden(tx: Prisma.TransactionClient, venueId: string, ids: string[]): Promise<Existencias> {
+  if (ids.length === 0) return new Map()
+  const filas = await tx.$queryRaw<{ id: string; currentStock: Prisma.Decimal; reorderPoint: Prisma.Decimal }[]>(
+    sqlExistenciasParaReorden(venueId, ids),
+  )
   return new Map(filas.map(f => [f.id, { currentStock: new Decimal(f.currentStock), reorderPoint: new Decimal(f.reorderPoint) }]))
+}
+
+type FotoDePreparacion = {
+  gastoDesde: Date | null
+  gasto: Decimal | null
+  pricingIds: string[]
+  tarifas: Set<string>
+  idsCompras: string[]
+  cortePorRechazo: Date
+  abiertas: Set<string | null>
+  rechazadas: Set<string | null>
+  idsExistencias: string[]
+  existencias: Existencias
+}
+
+/** Una sentencia Read Committed: todos los datos de la comprobación salen de la misma foto posterior al candado. */
+async function comprobarFoto(tx: Prisma.TransactionClient, venueId: string, foto: FotoDePreparacion) {
+  const gasto = foto.gastoDesde ? Prisma.sql`(${sqlGastoAutomaticoDeHoy(venueId, foto.gastoDesde, 'prepare')})` : Prisma.sql`NULL`
+  const tarifas = foto.pricingIds.length
+    ? Prisma.sql`ARRAY(SELECT id FROM (${sqlTarifasVigentes(venueId, foto.pricingIds, new Date())}) t WHERE active)`
+    : Prisma.sql`ARRAY[]::text[]`
+  const compras = foto.idsCompras.length
+    ? Prisma.sql`SELECT i."rawMaterialId", po.status = 'REJECTED' AS rechazada
+      FROM "PurchaseOrderItem" i JOIN "PurchaseOrder" po ON po.id = i."purchaseOrderId"
+      WHERE po."venueId" = ${venueId} AND i."rawMaterialId" IN (${Prisma.join(foto.idsCompras)})
+        AND (po.status IN (${Prisma.join(OPEN_PO_STATUSES.map(estado => Prisma.sql`${estado}::"PurchaseOrderStatus"`))})
+          OR (po.status = 'REJECTED' AND po."rejectedAt" >= ${utcTs(foto.cortePorRechazo)}))`
+    : Prisma.sql`SELECT NULL::text AS "rawMaterialId", false AS rechazada WHERE false`
+  const existencias = foto.idsExistencias.length
+    ? Prisma.sql`(SELECT jsonb_object_agg(id, ARRAY["currentStock"::text, "reorderPoint"::text])
+         FROM (${sqlExistenciasParaReorden(venueId, foto.idsExistencias)}) e)`
+    : Prisma.sql`NULL`
+
+  const [actual] = await tx.$queryRaw<
+    {
+      gasto: Prisma.Decimal | null
+      tarifas: string[]
+      abiertas: string[]
+      rechazadas: string[]
+      existencias: Record<string, [string, string]> | null
+    }[]
+  >(Prisma.sql`WITH compras AS (${compras})
+    SELECT ${gasto} AS gasto, ${tarifas} AS tarifas, ${existencias} AS existencias,
+      ARRAY(SELECT DISTINCT "rawMaterialId" FROM compras) AS abiertas,
+      ARRAY(SELECT DISTINCT "rawMaterialId" FROM compras WHERE rechazada) AS rechazadas`)
+  const stock = Object.entries(actual.existencias ?? {})
+  const cambioTarifa = !isDeepStrictEqual(foto.tarifas, new Set(actual.tarifas))
+  const coincide =
+    !cambioTarifa &&
+    (foto.gasto === null ? actual.gasto === null : actual.gasto !== null && foto.gasto.eq(actual.gasto)) &&
+    isDeepStrictEqual(foto.abiertas, new Set(actual.abiertas)) &&
+    isDeepStrictEqual(foto.rechazadas, new Set(actual.rechazadas)) &&
+    foto.existencias.size === stock.length &&
+    stock.every(([id, [saldo, punto]]) => {
+      const antes = foto.existencias.get(id)
+      return antes?.currentStock.eq(saldo) && antes.reorderPoint.eq(punto)
+    })
+  return { coincide, cambioTarifa }
 }
 
 /**
@@ -723,6 +792,7 @@ export async function correrReordenDeLaSucursal(
     conCandadoDelReorden,
     tarifasVigentes,
     existenciasParaReorden,
+    comprobarFoto,
     apartarFolio,
     ...deps,
   }
@@ -736,38 +806,12 @@ export async function correrReordenDeLaSucursal(
   if (!config.enabled) return { ...ZERO_RESULT, reason: 'disabled' }
 
   // 2. Feature gate (PREMIUM)
-  const entitled = await d.venueHasFeatureAccess(venueId, 'AUTO_REORDER')
-  if (!entitled) return { ...ZERO_RESULT, reason: 'no_feature' }
-
-  // Demo/grandfather bypass alone does not grant automatic purchasing.
-  const tier = await d.getVenueBaseTier(venueId)
-  if (tier !== 'PREMIUM' && !(await d.hasCapabilityGrant(venueId, 'AUTO_REORDER'))) return { ...ZERO_RESULT, reason: 'not_premium' }
+  const accessIssue = await autoReorderAccessIssue(venueId, d)
+  if (accessIssue) return { ...ZERO_RESULT, reason: accessIssue }
 
   // 3. Suggestions
   const { suggestions } = await d.getReorderSuggestions(venueId)
   if (suggestions.length === 0) return { ...ZERO_RESULT, ran: true, reason: 'nothing_low' }
-
-  const result: AutoReorderRunResult = { ...ZERO_RESULT, ran: true }
-
-  // 4. Drop items with no recommended supplier
-  let candidates = suggestions.filter(s => {
-    if (!s.suggestion.recommendedSupplier) {
-      result.skippedNoSupplier++
-      return false
-    }
-    return true
-  })
-
-  // Drop items we can't actually order a quantity for (no usage history → suggestedQuantity 0)
-  candidates = candidates.filter(s => s.suggestion.suggestedQuantity > 0)
-
-  // D42 (Codex r1 #7 y #9): la orden sale con el precio de la tarifa EN LA UNIDAD DEL INSUMO. Una tarifa en otra unidad (la API lo
-  // deja) o en $0 no se puede mandar sola al proveedor.
-  candidates = candidates.filter(s => {
-    if (tarifaUsable(s)) return true
-    result.skippedTarifaNoUsable++
-    return false
-  })
 
   // 5–8, bajo el candado del reorden de la sucursal: la configuración vigente, las órdenes abiertas, el gasto de hoy y las órdenes
   // nuevas se leen y escriben en la misma fila de espera, así dos corridas no gastan dos veces el mismo tope (D42, Codex r1 #1 y #2).
@@ -776,116 +820,118 @@ export async function correrReordenDeLaSucursal(
     const vigente = parseAutoReorderConfig(venue?.autoReorderConfig ?? null)
     if (!vigente.enabled) return { apagado: true as const }
 
-    const ahora = new Date()
     // Serializa las altas, incluidas las órdenes manuales, antes de leer compras abiertas.
     await d.apartarFolio(tx, venueId)
-
-    // 5. Importe comprometido y borradores preparados hoy. Sólo si hay tope.
-    const yaGastado =
-      vigente.dailyCapMxn != null ? await d.gastoAutomaticoDeHoy(tx, venueId, venueStartOfDay(venue?.timezone || undefined, ahora)) : null
-
-    let candidatos = candidates
-    // 5a. La tarifa con que se calculó cada sugerencia sigue vigente, y queda apartada hasta que la orden se cree (Codex r2 #3: una
-    // sugerencia calculada antes del candado podía comprarle a un proveedor recién borrado o con una tarifa ya sustituida).
-    if (candidatos.length > 0) {
-      const vigentes = await d.tarifasVigentes(
-        tx,
-        venueId,
-        candidatos.map(s => s.suggestion.recommendedSupplier!.pricingId),
-      )
-      candidatos = candidatos.filter(s => {
-        if (vigentes.has(s.suggestion.recommendedSupplier!.pricingId)) return true
+    let sugerencias = suggestions
+    for (let intento = 1; intento <= 3; intento++) {
+      const ahora = new Date()
+      const result: AutoReorderRunResult = { ...ZERO_RESULT, ran: true }
+      const candidates = sugerencias.filter(s => {
+        if (!s.suggestion.recommendedSupplier) {
+          result.skippedNoSupplier++
+          return false
+        }
+        if (s.suggestion.suggestedQuantity <= 0) return false
+        if (tarifaUsable(s)) return true
         result.skippedTarifaNoUsable++
         return false
       })
-    }
+      if (candidates.length === 0) return { result, finalIds: [], creadas: null }
 
-    // 6. Dedupe — drop items already on an open PO
-    if (candidatos.length > 0) {
-      const ids = candidatos.map(s => s.rawMaterial.id)
-      // Se descarta un insumo si ya está en una orden ABIERTA o en una RECHAZADA
-      // reciente. Lo segundo es lo que impide que el cron vuelva a pedir esta misma
-      // noche lo que un gerente acaba de frenar — ver el porqué en la constante de
-      // arriba. La rechazada deja de frenar a los 14 días para no causar desabasto.
-      const cortePorRechazo = new Date(Date.now() - DIAS_QUE_UNA_RECHAZADA_FRENA_LA_RECOMPRA * 24 * 60 * 60 * 1000)
-      const openItems = await tx.purchaseOrderItem.findMany({
-        where: {
-          rawMaterialId: { in: ids },
-          purchaseOrder: {
-            venueId,
-            OR: [{ status: { in: OPEN_PO_STATUSES } }, { status: PurchaseOrderStatus.REJECTED, rejectedAt: { gte: cortePorRechazo } }],
-          },
-        },
-        select: { rawMaterialId: true, purchaseOrder: { select: { status: true } } },
-      })
-      const alreadyOpen = new Set(openItems.map(i => i.rawMaterialId))
-      // Se cuentan aparte para que el resumen del cron distinga "ya lo pedí" de
-      // "alguien lo rechazó": son dos situaciones que se atienden distinto.
-      const frenadosPorRechazo = new Set(
-        openItems.filter(i => i.purchaseOrder.status === PurchaseOrderStatus.REJECTED).map(i => i.rawMaterialId),
-      )
-      if (frenadosPorRechazo.size > 0) {
-        result.skippedRejectedPo = frenadosPorRechazo.size
-      }
-      candidatos = candidatos.filter(s => {
-        if (alreadyOpen.has(s.rawMaterial.id)) {
-          result.skippedOpenPo++
-          return false
-        }
-        return true
-      })
-    }
+      const gastoDesde = vigente.dailyCapMxn != null ? venueStartOfDay(venue?.timezone || undefined, ahora) : null
+      const gasto = gastoDesde ? await d.gastoAutomaticoDeHoy(tx, venueId, gastoDesde) : null
 
-    // Read stock after open orders: a receipt atomically closes the order and replenishes stock.
-    // Drafts do not lock stock movements. Confirmation checks stock again.
-    const minRank = URGENCY_RANK[vigente.minUrgency]
-    if (candidatos.length > 0) {
-      const existencias = await d.existenciasParaReorden(
-        tx,
-        venueId,
-        candidatos.map(s => s.rawMaterial.id),
-      )
+      // Aparta las tarifas válidas y sus proveedores hasta guardar los borradores.
+      const pricingIds = candidates.map(s => s.suggestion.recommendedSupplier!.pricingId)
+      const tarifas = await d.tarifasVigentes(tx, venueId, pricingIds)
+      let candidatos = candidates.filter(s => {
+        if (tarifas.has(s.suggestion.recommendedSupplier!.pricingId)) return true
+        result.skippedTarifaNoUsable++
+        return false
+      })
+
+      const idsCompras = candidatos.map(s => s.rawMaterial.id)
+      const cortePorRechazo = new Date(ahora.getTime() - DIAS_QUE_UNA_RECHAZADA_FRENA_LA_RECOMPRA * 24 * 60 * 60 * 1000)
+      const openItems = idsCompras.length
+        ? await tx.purchaseOrderItem.findMany({
+            where: {
+              rawMaterialId: { in: idsCompras },
+              purchaseOrder: {
+                venueId,
+                OR: [{ status: { in: OPEN_PO_STATUSES } }, { status: PurchaseOrderStatus.REJECTED, rejectedAt: { gte: cortePorRechazo } }],
+              },
+            },
+            select: { rawMaterialId: true, purchaseOrder: { select: { status: true } } },
+          })
+        : []
+      const abiertas = new Set(openItems.map(i => i.rawMaterialId))
+      const rechazadas = new Set(openItems.filter(i => i.purchaseOrder.status === PurchaseOrderStatus.REJECTED).map(i => i.rawMaterialId))
+      result.skippedRejectedPo = rechazadas.size
       candidatos = candidatos.filter(s => {
+        if (!abiertas.has(s.rawMaterial.id)) return true
+        result.skippedOpenPo++
+        return false
+      })
+
+      // La existencia se vuelve a leer también al confirmar el envío. Preparar no aparta stock.
+      const idsExistencias = candidatos.map(s => s.rawMaterial.id)
+      const existencias = idsExistencias.length ? await d.existenciasParaReorden(tx, venueId, idsExistencias) : new Map()
+      const minRank = URGENCY_RANK[vigente.minUrgency]
+      candidatos = candidatos.flatMap(s => {
         const e = existencias.get(s.rawMaterial.id)
         if (!e || e.currentStock.greaterThan(e.reorderPoint)) {
           result.skippedYaRepuesto++
-          return false
+          return []
         }
-        const urgencia = urgenciaDelInsumo(e.currentStock, e.reorderPoint)
-        if (URGENCY_RANK[urgencia] < minRank) {
+        const urgency = urgenciaDelInsumo(e.currentStock, e.reorderPoint)
+        if (URGENCY_RANK[urgency] < minRank) {
           result.skippedLowUrgency++
-          return false
+          return []
         }
-        s.suggestion.urgency = urgencia
-        return true
+        return [{ ...s, suggestion: { ...s.suggestion, urgency } }]
       })
       candidatos.sort((a, b) => URGENCY_RANK[b.suggestion.urgency] - URGENCY_RANK[a.suggestion.urgency])
-    }
 
-    // 7. Daily cap guardrail (candidatos ya van del más urgente al menos). D42: cada orden como saldrá (por proveedor, con IVA) y
-    // encima de lo que el reorden ya ordenó hoy. `ahora` es el reloj del día del tope y la fecha de las órdenes nuevas.
-    let finalIds = candidatos.map(s => s.rawMaterial.id)
-    if (vigente.dailyCapMxn != null && yaGastado) {
-      const { caben, fuera } = renglonesQueCabenEnElTope(candidatos, new Decimal(vigente.dailyCapMxn), yaGastado)
-      result.skippedCap += fuera
-      finalIds = caben
-    }
-    if (finalIds.length === 0) return { finalIds, creadas: null }
+      let finalIds = candidatos.map(s => s.rawMaterial.id)
+      if (vigente.dailyCapMxn != null && gasto) {
+        const { caben, fuera } = renglonesQueCabenEnElTope(candidatos, new Decimal(vigente.dailyCapMxn), gasto)
+        result.skippedCap = fuera
+        finalIds = caben
+      }
 
-    // 8. Create drafts for the manager to review.
-    const creadas = await d.createPurchaseOrdersFromSuggestions(venueId, finalIds, {
-      autoApprove: false,
-      autoGenerated: true,
-      sugerencias: candidatos,
-      tx,
-      orderDate: ahora,
-    })
-    return { finalIds, creadas }
+      const comprobacion = await d.comprobarFoto(tx, venueId, {
+        gasto,
+        gastoDesde,
+        pricingIds,
+        tarifas,
+        idsCompras,
+        cortePorRechazo,
+        abiertas,
+        rechazadas,
+        idsExistencias,
+        existencias,
+      })
+      if (!comprobacion.coincide) {
+        if (comprobacion.cambioTarifa && intento < 3) sugerencias = (await d.getReorderSuggestions(venueId)).suggestions
+        continue
+      }
+      if (finalIds.length === 0) return { result, finalIds, creadas: null }
+      const creadas = await d.createPurchaseOrdersFromSuggestions(venueId, finalIds, {
+        autoApprove: false,
+        autoGenerated: true,
+        sugerencias: candidatos,
+        tx,
+        orderDate: ahora,
+      })
+      return { result, finalIds, creadas }
+    }
+    const result: AutoReorderRunResult = { ...ZERO_RESULT, ran: true, reason: 'inputs_changed' }
+    return { result, finalIds: [], creadas: null }
   })
 
   alTerminarDeCrear?.()
   if ('apagado' in corrida) return { ...ZERO_RESULT, reason: 'disabled' }
-  const { finalIds, creadas } = corrida
+  const { result, finalIds, creadas } = corrida
   if (!creadas) {
     await logAction({ venueId, action: 'AUTO_REORDER_RUN', entity: 'PurchaseOrder', data: { ...result, ordersCreated: 0 } })
     return result
@@ -919,6 +965,22 @@ export async function correrReordenDeLaSucursal(
   })
 
   return result
+}
+
+export async function autoReorderAccessIssue(
+  venueId: string,
+  access: Pick<AutoReorderDeps, 'venueHasFeatureAccess' | 'getVenueBaseTier' | 'hasCapabilityGrant'> = {
+    venueHasFeatureAccess,
+    getVenueBaseTier,
+    hasCapabilityGrant,
+  },
+): Promise<'no_feature' | 'not_premium' | null> {
+  if (!(await access.venueHasFeatureAccess(venueId, 'AUTO_REORDER'))) return 'no_feature'
+  // Demo/grandfather bypass alone does not grant automatic purchasing.
+  if ((await access.getVenueBaseTier(venueId)) !== 'PREMIUM' && !(await access.hasCapabilityGrant(venueId, 'AUTO_REORDER'))) {
+    return 'not_premium'
+  }
+  return null
 }
 
 /** Read the venue's parsed auto-reorder config. */

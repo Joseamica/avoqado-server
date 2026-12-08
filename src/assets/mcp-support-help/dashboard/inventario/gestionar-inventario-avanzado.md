@@ -51,7 +51,11 @@ Ten en cuenta que algunas pantallas son operativas y otras son de auditoría. Co
 1. Abre el correo del reorden y toca **Revisar y enviar**. También puedes abrir **Órdenes de compra > Por enviar** en el panel.
 2. Si el panel pide iniciar sesión, usa tu cuenta con permiso para gestionar el inventario de esa sucursal.
 3. Revisa el proveedor, su correo, la dirección de entrega, las cantidades y el **Total con IVA**. Toca **Enviar al proveedor** para confirmar.
-4. Si la orden sigue **Por enviar**, el aviso nocturno llega por los canales que tengas activados. Para recibirlo, necesitas acceso a inventario y permiso de compra en esa sucursal. Si ya no necesitas la compra, abre la orden y toca **Cancelar pedido**.
+   Si el botón está apagado y ves «El reorden automático está apagado», actívalo en **Ajustes de inventario**. Si el aviso dice que el
+   reorden automático no está incluido en tu plan actual, revisa **Tu plan**.
+4. Si la orden sigue **Por enviar** y el reorden automático está activo en tu plan y en esa sucursal, el aviso nocturno llega por los
+   canales que tengas activados. Para recibirlo, necesitas acceso a inventario y permiso de compra en esa sucursal. Si ya no necesitas
+   la compra, abre la orden y toca **Cancelar pedido**.
 5. Si el servicio de correo rechaza el envío mientras la orden sigue **Enviada**, el folio vuelve a **Por enviar**. Abre el folio y revisa
    el correo en **Proveedores** antes de tocar **Enviar al proveedor**. Si ya tocaste **Marcar como Confirmada** antes del rechazo, la orden
    sigue **Confirmada**. Busca el folio en **Órdenes de compra** y abre la ficha. Si aparece «El correo quedó sin confirmación. Pide a
