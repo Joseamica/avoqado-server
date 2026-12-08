@@ -47,7 +47,7 @@ import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { MOTIVO_BENEFICIO_REGRESADO } from '../online-ordering/cortesiaDeFolio'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
-import { devolverUsoDelDescuentoEnTx } from '../shared/usoDelDescuento'
+import { devolverUsoDelDescuentoEnTx, usosOcupadosDelTope } from '../shared/usoDelDescuento'
 import { cobroDeTerminalEnCurso, rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx, tieneAbonoEnTx } from '../shared/cuentaConAbono'
 import { ACTOR_DE_LA_CORTESIA, endpointDeLaCortesiaDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 
@@ -176,6 +176,19 @@ interface ApplyDiscountResult {
 // ==========================================
 
 /**
+ * hz:6d7988af:D9: ¿ya no queda uso del tope? Con lo que `usosOcupadosDelTope` leyó en un solo instante (usos + apartados por cupón y el tope
+ * de ese momento); si no lo leyó (ya estaba lleno en el catálogo, o sin tope), con la fila del catálogo.
+ */
+function agotado(
+  ocupados: Map<string, { ocupados: number; tope: number | null }>,
+  d: { id: string; currentUses: number; maxTotalUses: number | null },
+): boolean {
+  const leido = ocupados.get(d.id)
+  if (leido) return leido.tope !== null && leido.ocupados >= leido.tope
+  return d.maxTotalUses !== null && d.currentUses >= d.maxTotalUses
+}
+
+/**
  * Get all discounts that could potentially apply to an order
  * Filters by venue, active status, time validity, and basic eligibility
  *
@@ -207,6 +220,14 @@ export async function getEligibleDiscounts(
     orderBy: [{ priority: 'desc' }, { stackPriority: 'desc' }],
   })
 
+  // hz:6d7988af:D9: el tope cuenta también los usos que un cupón de ese descuento ya apartó en una venta sin pagar, como el cupón y
+  // Mesas; si no, un automático daba el último uso que ya tenía un pedido con cupón y al pagarlo quedaban dos con tope 1.
+  const ocupados = await usosOcupadosDelTope(
+    db,
+    venueId,
+    discounts.filter(d => d.maxTotalUses !== null && d.currentUses < d.maxTotalUses).map(d => d.id),
+  )
+
   // Filter by additional criteria
   const eligibleDiscounts: DiscountCandidate['discount'][] = []
 
@@ -217,10 +238,8 @@ export async function getEligibleDiscounts(
       continue
     }
 
-    // Check usage limits
-    if (discount.maxTotalUses !== null && discount.currentUses >= discount.maxTotalUses) {
-      continue
-    }
+    // Check usage limits (con los apartados por cupón, hz:6d7988af:D9)
+    if (agotado(ocupados, discount)) continue
 
     // Check minimum purchase amount
     if (discount.minPurchaseAmount !== null && orderTotal !== undefined) {
@@ -380,13 +399,19 @@ export async function getCustomerDiscounts(
       GROUP BY o."discountId"`
     for (const f of filas) usos.set(f.discountId, f.ventas)
   }
+  // hz:6d7988af:D9 (Codex r1 #1): el asignado cuenta los apartados por cupón igual que el automático; si no, volvía a entrar por aquí.
+  const ocupados = await usosOcupadosDelTope(
+    db,
+    venueId,
+    customerDiscounts
+      .filter(cd => cd.discount.maxTotalUses !== null && cd.discount.currentUses < cd.discount.maxTotalUses)
+      .map(cd => cd.discountId),
+  )
 
   return customerDiscounts
     .filter(cd => {
-      // D3 (2): agotado entre todas las clientas.
-      if (cd.discount.maxTotalUses !== null && cd.discount.currentUses >= cd.discount.maxTotalUses) {
-        return false
-      }
+      // D3 (2): agotado entre todas las clientas (con los apartados por cupón, D9).
+      if (agotado(ocupados, cd.discount)) return false
       const tope = topeDe(cd)
       if (tope !== null && Math.max(cd.usageCount, usos.get(cd.discountId) ?? 0) >= tope) {
         return false
