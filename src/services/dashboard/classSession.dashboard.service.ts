@@ -19,6 +19,7 @@ import { logAction } from './activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { buildSyncKey, collapseSupersededOps, enqueuePush, resolveClassSessionPushTargets } from '@/services/google-calendar/outbox.service'
 import { publishPushNotification } from '@/communication/rabbitmq/gcal-push-consumer'
+import { avisarClaseCancelada, avisarClaseMovida } from '@/services/reservation/avisosDeClase'
 import logger from '../../config/logger'
 import { assertOrganizationStaffAvailability } from './appointmentStaffAssignment.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
@@ -511,7 +512,7 @@ interface LockedClassSessionRow {
 const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateClassSession' } as const
 
 export async function updateClassSession(venueId: string, sessionId: string, data: UpdateClassSessionDto, actorStaffId?: string) {
-  const { updated, pushRowIds } = await withSerializableRetry(async tx => {
+  const { updated, pushRowIds, antes, movidas, checkedAt } = await withSerializableRetry(async tx => {
     const sessions = await tx.$queryRaw<LockedClassSessionRow[]>(Prisma.sql`
       SELECT id, "startsAt", "endsAt", status, "assignedStaffId", "originalStaffId"
       FROM "ClassSession"
@@ -611,12 +612,14 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
 
     // D1 (hz:6ecaa6e1:D1): las reservas de una clase copian su hora al nacer. Si la clase se mueve, se mueven con ella; si no, la
     // liga («Cambiar horario» y su plazo), los recordatorios y el «No Show» automático usarían la hora vieja.
+    let movidas: { id: string }[] = []
     if (updated.startsAt.getTime() !== session.startsAt.getTime() || updated.endsAt.getTime() !== session.endsAt.getTime()) {
       try {
-        await tx.reservation.updateMany({
+        movidas = await tx.reservation.updateManyAndReturn({
           // Sólo las vivas: la cancelada, la «No Show» y la completada conservan su hora (su historial y los reportes por día).
           where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] } },
           data: { startsAt: updated.startsAt, endsAt: updated.endsAt, blockedEndsAt: updated.endsAt, duration: updated.duration },
+          select: { id: true },
         })
       } catch (e) {
         // Una reserva con staff o mesa asignados que a esa hora ya tienen otra cita: el EXCLUDE de Reservation (23P01) es un 409
@@ -662,8 +665,14 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
         : []
     await enqueuePassSessionSync(tx, venueId, updated.id)
 
-    return { updated, pushRowIds }
+    return { updated, pushRowIds, antes: session.startsAt, movidas, checkedAt }
   }, SI_SE_TRABA_SE_REPITE)
+
+  // hz:6ecaa6e1:D2: si el estudio cambió la HORA de inicio de una clase que todavía no empieza, cada clienta confirmada recibe el
+  // aviso (correo y WhatsApp) con la hora de antes y la nueva. Ya guardado y sin esperarlo: un aviso que falla no deshace el cambio.
+  if (updated.startsAt.getTime() !== antes.getTime() && updated.startsAt.getTime() > checkedAt.getTime()) {
+    void avisarClaseMovida({ venueId, reservationIds: movidas.map(r => r.id), antes, nueva: updated.startsAt })
+  }
 
   if (pushRowIds.length > 0) {
     publishPushNotification(pushRowIds).catch(err =>
@@ -688,7 +697,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
   if (session.status === 'CANCELLED') return yaCancelada()
 
   const { refundCreditsForReservation } = await import('./creditPack.public.service')
-  const { cancelled, pushRowIds, conDeposito } = await prisma.$transaction(
+  const { cancelled, pushRowIds, conDeposito, canceladasIds } = await prisma.$transaction(
     async tx => {
       // Reclamar la transición (spec fase 3 §7.2): sólo UNA solicitud pasa la clase a CANCELLED y su instante es el que queda.
       // Otra que llegó a la vez espera el candado de la fila, ya no cumple la condición y contesta la clase cancelada sin tocar nada.
@@ -702,6 +711,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
           cancelled: await tx.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE }),
           pushRowIds: [] as string[],
           conDeposito: [] as { id: string; depositStatus: string | null }[],
+          canceladasIds: [] as string[],
         }
       }
 
@@ -810,7 +820,12 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         data: { cancelledAt: now.toISOString(), creditsRefunded },
       })
 
-      return { cancelled, pushRowIds, conDeposito: canceladas.filter(r => r.depositStatus === 'PAID') }
+      return {
+        cancelled,
+        pushRowIds,
+        conDeposito: canceladas.filter(r => r.depositStatus === 'PAID'),
+        canceladasIds: canceladas.map(r => r.id),
+      }
     },
     // hz:ea4f509b:D2 (Codex r14 #3): un solo intento, y con la espera por conexión cabe en 32 s, menos que los 35 s que espera el panel:
     // nunca se guarda después de que RECEPCIÓN ya releyó la clase.
@@ -825,6 +840,10 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
       logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${reserva.id} of cancelled class ${sessionId}`, err)
     }
   }
+
+  // hz:6ecaa6e1:D2: cada clienta cuya reserva se canceló con la clase recibe el correo «canceló tu reservación». Ya guardado y
+  // sin esperarlo: un aviso que falla no deshace la cancelación.
+  void avisarClaseCancelada({ venueId, reservationIds: canceladasIds })
 
   if (pushRowIds.length > 0) {
     publishPushNotification(pushRowIds).catch(err =>
