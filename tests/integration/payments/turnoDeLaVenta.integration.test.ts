@@ -372,7 +372,8 @@ describe('turno de la venta (shiftIdDeLaVenta) — por HTTP y contra Postgres', 
       expect(pagada.status).toBe(200)
       const pago = await prisma.payment.findUniqueOrThrow({ where: { id: pagada.body.payment.paymentId } })
       expect(pago.shiftId).toBe(n.turnoB)
-      expect(pago.posRawData).toBeNull()
+      // Sin marcas del turno pedido; sólo la caja abierta que el cobro leyó (Codex v12 r1 #1: la captura queda guardada en el pago).
+      expect(pago.posRawData).toEqual({ cajaDeLaVenta: cajaB.id })
 
       const rapido = cobroDeTerminal(n, { isOfflineReplay: true, shiftIdDeLaVenta: pedido })
       expect((await request(app).post(`/api/v1/tpv/venues/${n.venueId}/fast`).set(n.como).send(rapido)).status).toBe(201)

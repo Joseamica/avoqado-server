@@ -749,7 +749,8 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
     expect(p1.get(s.id)).toMatchObject({ totalLlegoDespues: 201, diferenciaConLoQueLlego: -201 })
     expect(p1.get(s.id)!.llegoDespues).toHaveLength(200)
     expect(p1.get(s.id)!.llegoDespuesSiguiente).toEqual(expect.any(String))
-    expect(p1.get(otra.id)).toBeUndefined()
+    // Como siempre: toda sesión cerrada trae su bloque, vacío si nada llegó después.
+    expect(p1.get(otra.id)).toEqual({ llegoDespues: [], llegoDespuesSiguiente: null, totalLlegoDespues: 0, diferenciaConLoQueLlego: 0 })
     const p2 = await llegoDespuesDe(prisma, n.venueId, sesiones, { sesionId: s.id, cursor: p1.get(s.id)!.llegoDespuesSiguiente! })
     expect(p2.get(s.id)).toMatchObject({ totalLlegoDespues: 201, llegoDespuesSiguiente: null })
     expect(p2.get(s.id)!.llegoDespues).toHaveLength(1)
