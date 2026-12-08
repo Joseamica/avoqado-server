@@ -471,7 +471,7 @@ export async function getCustomerDiscounts(
 // ==========================================
 
 /** B2 (spec §4.1, D7): los alcances que se reparten sobre la cuenta; los demás van DIRIGIDOS a sus renglones. */
-const ALCANCE_DE_CUENTA = new Set<DiscountScope>(['ORDER', 'CUSTOMER_GROUP'])
+export const ALCANCE_DE_CUENTA: ReadonlySet<DiscountScope> = new Set<DiscountScope>(['ORDER', 'CUSTOMER_GROUP'])
 // D18: lo lee la cajera tal cual; ninguna app lo compara (grep del 9-nov en android, ios, tpv y dashboard).
 const CUENTA_PAGADA_SIN_DESCUENTOS = 'Esta cuenta ya está pagada y ya no admite descuentos. Si cobraste de más, reembolsa la diferencia.'
 
@@ -1487,8 +1487,8 @@ export async function bloquearDescuentosEnOrdenEnTx(
  * ONE transaction and ONE Order lock for the whole batch: the eligible list is evaluated from the locked Order, each
  * application reads the totals the previous one left, and a failure rolls back every child, charge and total.
  *
- * ⚠️ Known limitation (preserved on purpose): `total` adds each rule's evaluated amount even when the stored
- * amount was capped against the remaining base; the persisted discounts are the capped ones.
+ * `applied[].amount` and `total` are what each rule actually STORED (capped against the remaining base and, D5, against what fits
+ * in its rows), not its evaluated amount (Codex r3 #1 of D5: the API announced savings the order never got).
  *
  * @param orderId - Order ID
  * @param appliedById - Staff ID applying the discounts
@@ -1557,7 +1557,7 @@ export async function aplicarDescuentosDelMotorEnTx(
     const outcome = await applyEvaluatedDiscount(tx, current, discount, audits, o.appliedById, undefined, usedDiscountIds)
 
     if (outcome.success) {
-      applied.push(discount)
+      applied.push({ ...discount, amount: outcome.amount })
     }
   }
 

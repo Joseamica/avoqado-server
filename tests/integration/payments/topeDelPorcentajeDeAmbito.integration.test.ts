@@ -172,7 +172,8 @@ describe('🔴 D5: un % de ámbito guarda lo que le cabe a sus renglones', () =>
     const ochenta = await porcentaje(80, { categoria: categoriaX }, { priority: 2, ...auto })
     const cinco = await porcentaje(5, { producto: aId }, { priority: 1, ...auto })
     try {
-      await applyAutomaticDiscounts(orderId, staffVenueId, venueId)
+      // Codex r3 #1: lo que el lote dice que ahorró es lo que guardó ($180), no lo evaluado ($185).
+      expect((await applyAutomaticDiscounts(orderId, staffVenueId, venueId)).total).toBe(180)
       expect(Number((await filaDe(orderId, fijo.id)).amount)).toBe(20)
       expect(Number((await filaDe(orderId, ochenta.id)).amount)).toBe(160)
       expect(Number((await filaDe(orderId, cinco.id)).amount)).toBe(0)
@@ -195,7 +196,7 @@ describe('🔴 D5: un % de ámbito guarda lo que le cabe a sus renglones', () =>
 })
 
 describe('🔴 D6: un cupón de producto o categoría por la API de la TPV se rechaza como en la venta nueva', () => {
-  const cupon = async (scope: 'CATEGORY' | 'ORDER') => {
+  const cupon = async (scope: 'CATEGORY' | 'ORDER' | 'CUSTOMER_GROUP') => {
     const d = await prisma.discount.create({
       data: {
         venueId,
@@ -221,9 +222,9 @@ describe('🔴 D6: un cupón de producto o categoría por la API de la TPV se re
     expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 0, total: 200 })
   })
 
-  it('control — un cupón de toda la cuenta sigue igual', async () => {
+  it.each(['ORDER', 'CUSTOMER_GROUP'] as const)('control — un cupón de alcance de cuenta (%s) sigue igual (Codex r3 #2)', async scope => {
     const orderId = await cuenta([aId, cId])
-    expect(await applyCouponCode(venueId, orderId, await cupon('ORDER'), staffVenueId)).toMatchObject({ success: true, amount: 160 })
+    expect(await applyCouponCode(venueId, orderId, await cupon(scope), staffVenueId)).toMatchObject({ success: true, amount: 160 })
     expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 160, total: 40 })
   })
 })

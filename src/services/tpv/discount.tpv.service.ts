@@ -418,9 +418,10 @@ export async function applyCouponCode(
       const { coupon } = validation
       const { discount } = coupon
 
-      // D6 (hz:518a5782): la misma regla que la venta nueva y la tienda (`cuponDeLaVenta`). Antes un cupón de categoría se calculaba
-      // sobre toda la cuenta y se guardaba como descuento de cuenta ($40 en vez de $120). Antes de apartarlo: nada se mueve.
-      if (discount.scope !== 'ORDER') {
+      // D6 (hz:518a5782): un cupón de producto o categoría se calculaba sobre toda la cuenta y se guardaba como descuento de cuenta ($40
+      // en vez de $120). Se rechaza con el texto de la venta nueva y la tienda, antes de apartarlo: nada se mueve. Los de alcance de
+      // cuenta (orden y grupo de clientes, como los trata el motor) siguen como hoy (Codex r3 #2).
+      if (!discountEngine.ALCANCE_DE_CUENTA.has(discount.scope)) {
         return { success: false, discountName: discount.name, amount: 0, newOrderTotal: Number(order.total), error: CUPON_DIRIGIDO_EN_CAJA }
       }
 
