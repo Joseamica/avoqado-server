@@ -45,7 +45,7 @@ import PDFDocument from 'pdfkit'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { utcTs, utcTsOrNull } from '../../utils/sqlDates'
+import { utcTs } from '../../utils/sqlDates'
 import {
   calcularTotalesDeOrden,
   importeDelRenglon,
@@ -784,9 +784,7 @@ async function resolvePresentationSnapshots(
 async function checkDuplicatePurchaseOrder(
   tx: Prisma.TransactionClient,
   venueId: string,
-  data: CreatePurchaseOrderDto,
-  expectedDeliveryDate: Date | undefined,
-  total: Decimal,
+  supplierId: string,
   items: Prisma.PurchaseOrderItemCreateWithoutPurchaseOrderInput[],
 ) {
   const lines = JSON.stringify(
@@ -797,37 +795,31 @@ async function checkDuplicatePurchaseOrder(
       unit: item.unit,
       price: item.unitPrice,
       presentation: item.presentationName,
-      factor: item.presentationFactor,
     })),
   )
-  const since = new Date(Date.now() - 24 * 60 * 60 * 1000)
+  const since = new Date(Date.now() - 30 * 60 * 1000)
   // Compare the full multiset in Postgres using the same precision as the stored lines.
-  const [existing] = await tx.$queryRaw<Pick<PurchaseOrder, 'id' | 'orderNumber'>[]>`
+  const [existing] = await tx.$queryRaw<Pick<PurchaseOrder, 'id' | 'orderNumber' | 'createdAt'>[]>`
     WITH requested AS (
       SELECT jsonb_agg(line ORDER BY line) AS lines
       FROM jsonb_to_recordset(${lines}::jsonb) AS item (
         material text, product text, quantity numeric(12,3), unit text, price numeric(14,8),
-        presentation text, factor numeric(14,6)
+        presentation text
       )
-      CROSS JOIN LATERAL (SELECT jsonb_build_array(material, product, quantity, unit, price, presentation, factor) AS line) row
+      CROSS JOIN LATERAL (SELECT jsonb_build_array(material, product, quantity, unit, price, presentation) AS line) row
     )
-    SELECT po.id, po."orderNumber"
+    SELECT po.id, po."orderNumber", po."createdAt"
     FROM "PurchaseOrder" po CROSS JOIN requested
-    WHERE po."venueId" = ${venueId} AND po."supplierId" = ${data.supplierId}
-      AND po."expectedDeliveryDate" IS NOT DISTINCT FROM ${utcTsOrNull(expectedDeliveryDate)}
-      AND po."shippingAddressType" = ${data.shippingAddressType || 'VENUE'}::"ShippingAddressType"
-      AND po."shippingAddress" IS NOT DISTINCT FROM ${data.shippingAddress ?? null}::text
-      AND po."shippingCity" IS NOT DISTINCT FROM ${data.shippingCity ?? null}::text
-      AND po."shippingState" IS NOT DISTINCT FROM ${data.shippingState ?? null}::text
-      AND po."shippingZipCode" IS NOT DISTINCT FROM ${data.shippingZipCode ?? null}::text
+    WHERE po."venueId" = ${venueId} AND po."supplierId" = ${supplierId}
+      AND po."createdInDashboard"
       AND po."createdAt" >= ${utcTs(since)}
-      AND po.status <> 'CANCELLED' AND po.total = ${total}
+      AND po.status <> 'CANCELLED'
       AND requested.lines = (
         SELECT jsonb_agg(line ORDER BY line)
         FROM "PurchaseOrderItem" item
         CROSS JOIN LATERAL (
           SELECT jsonb_build_array(item."rawMaterialId", item."productId", item."quantityOrdered", item.unit,
-            item."unitPrice", item."presentationName", item."presentationFactor") AS line
+            item."unitPrice", item."presentationName") AS line
         ) row
         WHERE item."purchaseOrderId" = po.id
       )
@@ -835,11 +827,20 @@ async function checkDuplicatePurchaseOrder(
     LIMIT 1
   `
   if (existing) {
-    throw new ConflictError(`Ya existe una orden igual: ${existing.orderNumber}`, 'PURCHASE_ORDER_DUPLICATE', existing)
+    throw new ConflictError(
+      `La orden ${existing.orderNumber} tiene los mismos artículos de este proveedor.`,
+      'PURCHASE_ORDER_DUPLICATE',
+      existing,
+    )
   }
 }
 
-export async function createPurchaseOrder(venueId: string, data: CreatePurchaseOrderDto, staffId?: string): Promise<PurchaseOrder> {
+export async function createPurchaseOrder(
+  venueId: string,
+  data: CreatePurchaseOrderDto,
+  staffId?: string,
+  origin: 'dashboard' | 'internal' = 'internal',
+): Promise<PurchaseOrder> {
   if (data.expectedStaffId && data.expectedStaffId !== staffId) {
     throw new ConflictError('Cambió la cuenta. Vuelve a entrar con la cuenta que inició la orden.', 'PURCHASE_ORDER_ACTOR_CHANGED')
   }
@@ -917,9 +918,9 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
         }
       })
       const expectedDeliveryDate = data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined
-      if (data.status === PurchaseOrderStatus.CONFIRMED) {
+      if (origin === 'dashboard') {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`purchase-order-confirm:${venueId}:${data.supplierId}`}, 0))`
-        if (data.allowDuplicate !== true) await checkDuplicatePurchaseOrder(tx, venueId, data, expectedDeliveryDate, totalAmount, items)
+        if (data.allowDuplicate !== true) await checkDuplicatePurchaseOrder(tx, venueId, data.supplierId, items)
       }
       const orderNumber = await lockAndGenerateOrderNumber(tx, venueId)
       const order = await tx.purchaseOrder.create({
@@ -938,6 +939,7 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
           total: totalAmount,
           notes: data.notes,
           createdBy: staffId,
+          createdInDashboard: origin === 'dashboard',
           // Shipping address fields
           shippingAddressType: data.shippingAddressType || 'VENUE',
           shippingAddress: data.shippingAddress,
@@ -980,6 +982,24 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
   )
 }
 
+function purchaseLineKey(item: {
+  rawMaterialId?: string | null
+  productId?: string | null
+  quantityOrdered: number | Decimal
+  unit: string
+  unitPrice: number | Decimal
+  presentationName?: string | null
+}): string {
+  return JSON.stringify([
+    item.rawMaterialId ?? null,
+    item.productId ?? null,
+    new Decimal(item.quantityOrdered).toFixed(3, Decimal.ROUND_HALF_UP),
+    item.unit,
+    new Decimal(item.unitPrice).toFixed(8, Decimal.ROUND_HALF_UP),
+    item.presentationName ?? null,
+  ])
+}
+
 /**
  * Update a purchase order
  */
@@ -1006,26 +1026,22 @@ export async function updatePurchaseOrder(
       notes: data.notes,
     }
 
+    const savedLineKeys = existingOrder.items.map(purchaseLineKey)
     const replaceItems =
       data.items &&
-      (data.items.length !== existingOrder.items.length ||
-        data.items.some((item, index) => {
-          const saved = existingOrder.items[index]
-          return (
-            (item.rawMaterialId ?? null) !== saved.rawMaterialId ||
-            (item.productId ?? null) !== saved.productId ||
-            item.unit !== saved.unit ||
-            (item.presentationName ?? null) !== saved.presentationName ||
-            !new Decimal(saved.quantityOrdered).equals(new Decimal(item.quantityOrdered).toDecimalPlaces(3, Decimal.ROUND_HALF_UP)) ||
-            !new Decimal(saved.unitPrice).equals(new Decimal(item.unitPrice).toDecimalPlaces(8, Decimal.ROUND_HALF_UP))
-          )
-        }))
+      (data.items.length !== existingOrder.items.length || data.items.some((item, index) => purchaseLineKey(item) !== savedLineKeys[index]))
         ? data.items
         : undefined
+    const savedLines = new Map(savedLineKeys.map((key, index) => [key, existingOrder.items[index]]))
+    const unchangedLines = replaceItems?.map(item => savedLines.get(purchaseLineKey(item)))
     let updatedPresentationSnapshots: Awaited<ReturnType<typeof resolvePresentationSnapshots>> | undefined
     if (replaceItems) {
       await verificarRenglonesDelVenue(venueId, replaceItems, tx)
-      updatedPresentationSnapshots = await resolvePresentationSnapshots(venueId, replaceItems, tx)
+      updatedPresentationSnapshots = await resolvePresentationSnapshots(
+        venueId,
+        replaceItems.map((item, index) => (unchangedLines?.[index] ? {} : item)),
+        tx,
+      )
 
       // 🔴 Reemplazar los renglones los BORRA y los recrea con ids nuevos, y eso corta
       // en silencio la liga con lo que ya entró a la bodega: los `StockBatch` de los
@@ -1077,6 +1093,7 @@ export async function updatePurchaseOrder(
                 // El update BORRA y recrea los renglones: sin esto se perdería el
                 // snapshot y la orden se recibiría con la conversión apagada.
                 const presentation = updatedPresentationSnapshots?.get(index)
+                const saved = unchangedLines?.[index]
                 return {
                   // Insumo de cocina O producto de reventa, igual que al crear. Antes
                   // esto conectaba SIEMPRE `rawMaterial`, así que editar una orden de
@@ -1084,12 +1101,12 @@ export async function updatePurchaseOrder(
                   ...(item.rawMaterialId ? { rawMaterial: { connect: { id: item.rawMaterialId } } } : {}),
                   ...(item.productId ? { product: { connect: { id: item.productId } } } : {}),
                   quantityOrdered: item.quantityOrdered,
-                  unit: presentation ? presentation.baseUnit : (item.unit as Unit),
+                  unit: saved?.unit ?? presentation?.baseUnit ?? (item.unit as Unit),
                   unitPrice: item.unitPrice,
                   total: itemTotal,
                   quantityReceived: 0,
-                  presentationName: presentation?.name ?? null,
-                  presentationFactor: presentation?.factor ?? null,
+                  presentationName: saved?.presentationName ?? presentation?.name ?? null,
+                  presentationFactor: saved?.presentationFactor ?? presentation?.factor ?? null,
                 }
               }),
             },

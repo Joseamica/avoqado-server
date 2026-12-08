@@ -64,7 +64,7 @@ export async function createPurchaseOrder(req: Request, res: Response, next: Nex
     const data = req.body
     const staffId = req.authContext?.userId
 
-    const purchaseOrder = await purchaseOrderService.createPurchaseOrder(venueId, data, staffId)
+    const purchaseOrder = await purchaseOrderService.createPurchaseOrder(venueId, data, staffId, 'dashboard')
 
     res.status(201).json({
       success: true,

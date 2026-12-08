@@ -70,14 +70,17 @@ Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado. 
 **Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.**, aún puedes guardar el borrador.
 
 Si ves **No pudimos confirmar el guardado** y la captura sigue abierta, toca **Reintentar**. El panel repite el mismo envío. Si ya cerraste
-la captura, revisa **Inventario > Pedidos** en la misma sucursal antes de volver a capturarla.
+la captura, **Inventario > Pedidos** se actualiza. Busca ahí el folio en la misma sucursal antes de volver a capturar la compra.
 
-Si ves **Ya existe una orden igual: OC-…**, se encontró una compra de las últimas 24 horas en esa sucursal con el mismo proveedor,
-renglones, total, fecha prevista y domicilio de entrega. **Ver orden** abre el folio existente. Toca **Crear otra de todos modos** sólo si
-necesitas un segundo pedido igual.
+Si ves **Hace … min se creó OC-… con los mismos artículos de este proveedor. ¿Es la misma compra?**, el panel encontró una orden de esa
+sucursal en los últimos 30 minutos con el mismo proveedor y los mismos artículos, cantidades, unidades, presentaciones y precios.
+Toca **Ver orden** para revisar el folio. Puedes seguir editando la captura o tocar **Sí, crear otra** si se trata de un segundo pedido.
+
+Si compraste en kilos un insumo que almacenas en gramos, **Editar** y **Duplicar** muestran kilos en la cantidad. Al cambiar el artículo,
+la cantidad usa la unidad del artículo nuevo. Si la orden ya tenía dos cajas de 12, editar otro renglón conserva esas dos cajas de 12.
 
 Si dice **La orden que guardaste se eliminó después. Revisa la lista.**, vuelve a **Pedidos** y revisa las órdenes que quedan. Si el
-servidor rechazó la captura, puedes corregir los datos en el formulario.
+servidor rechazó la captura, el mensaje indica qué corregir, por ejemplo una unidad incompatible o un importe que supera el máximo.
 
 Si **Editar** y **Editar tarifas** están apagados y aparece **No pudimos actualizar la orden.**, toca **Reintentar** en el detalle antes de
 editar.
