@@ -116,3 +116,83 @@ export async function anotarEnvioEnTx(
     },
   })
 }
+
+/**
+ * D13-B (Codex de publicación r8 #1): la cortesía del catálogo SIN tope regala los platillos y no deja fila de descuento, así que el
+ * «ya está» de la cola no tenía qué encontrar. Si el POST entró y se perdió la respuesta, el reenvío de `APPLY_DISCOUNT` salía
+ * REJECTED («La cuenta no tiene artículos por dar de cortesía») y trababa «Pagar», o regalaba la ronda que otra caja agregó y gastaba
+ * otro uso. Esta constancia (una por descuento y cuenta, en la misma tabla y con el mismo actor que la llave del manual) dice que esa
+ * cortesía ya regaló esta cuenta; la cola la lee y contesta «ya está» (ACKED).
+ *
+ * 🔴 Límite aceptado: ningún POS manda una llave por toque en el POST de un descuento del catálogo (ANDROID y WINDOWS 2.25.58 a
+ * `develop`, TPV, iOS); el intent de la cola nace DESPUÉS del intento en línea. Por eso la constancia es por descuento + cuenta: si el
+ * GERENTE da la misma cortesía sin tope dos veces en una cuenta (llega una ronda en medio) y la SEGUNDA vez no hay red, ese segundo
+ * toque sale ACKED sin regalar la ronda nueva; la ronda se ve cobrada en la cuenta y se puede volver a dar con red. Extremadamente raro
+ * (estimado: la misma cortesía sin tope dos veces en una cuenta y la segunda justo sin red); el mismo límite que tenía la fila de
+ * descuento antes de #857. Lo cierra el recibo por toque (hz:a3cf9914:D23).
+ */
+// 🔴 `customerPortal.public.service.ts` (`cteDeDescuentos`) arma este mismo texto en SQL: si cambia aquí, cambia allá.
+export const endpointDeLaCortesiaDeMesa = (discountId: string) => `POST /mobile/discounts/${discountId}/cortesia-de-mesa`
+/** Con este actor y `endpointDeLaCortesiaDeMesa`, los conteos por clienta reconocen la constancia (cuentan CUENTAS, no filas). */
+export const ACTOR_DE_LA_CORTESIA = ACTOR
+
+/**
+ * La llave de la constancia. Codex r10 #3: su espacio es el NEGOCIO (`venueId` en la columna `organizationId`, que esta tabla usa
+ * como espacio de nombres y no tiene llave foránea), no la organización: el SUPERADMIN puede trasladar una sucursal a otra
+ * organización y la constancia dejaría de verse. Nunca choca con la llave del manual (otro texto de `endpoint`).
+ */
+const llaveDeLaCortesia = (venueId: string, orderId: string, discountId: string) => ({
+  organizationId: venueId,
+  actorStaffId: ACTOR,
+  endpoint: endpointDeLaCortesiaDeMesa(discountId),
+  idempotencyKey: orderId,
+})
+
+/**
+ * ¿El reenvío de la cola de este descuento es el de una cortesía sin tope que YA regaló esta cuenta? Sí, si hay constancia vigente y
+ * el descuento sigue siendo una cortesía sin tope (si lo borraron, «Descuento no encontrado» como antes: Codex r12 #1). Codex r10 #2: si el DUEÑO lo cambió a %, fijo o con tope, la constancia no cuenta: un toque
+ * nuevo de ese descuento se aplica como hoy. El reenvío del toque viejo hecho justo en esa ventana se aplica con la regla nueva o se
+ * rechaza visible (extremadamente raro, estimado: editar el tipo entre la respuesta perdida y el reenvío).
+ */
+export async function cortesiaYaDadaEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  orderId: string,
+  discountId: string,
+): Promise<boolean> {
+  // Primero el tipo de hoy (una lectura por id): un % o un fijo ni siquiera busca constancia. Codex r12 #1: un descuento BORRADO
+  // tampoco cuenta: no se sabe si el toque encolado era la cortesía o lo que el DUEÑO puso después; mejor «por revisar» (visible)
+  // que un «ya está» falso que cobra la ronda completa.
+  const ahora = await tx.discount.findFirst({ where: { id: discountId, venueId }, select: { type: true, maxDiscountAmount: true } })
+  if (!ahora || !(ahora.type === 'COMP' && ahora.maxDiscountAmount == null)) return false
+  const previa = await tx.idempotencyRequest.findUnique({
+    where: { organizationId_actorStaffId_endpoint_idempotencyKey: llaveDeLaCortesia(venueId, orderId, discountId) },
+    select: { expiresAt: true },
+  })
+  return previa != null && previa.expiresAt.getTime() > Date.now()
+}
+
+/**
+ * Deja la constancia en la MISMA transacción que regala. Una segunda cortesía EN LÍNEA de la misma cuenta (regala lo nuevo, como
+ * dejó #857) sólo renueva la vigencia: nunca truena con la llave única.
+ */
+export async function anotarCortesiaEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  orderId: string,
+  discountId: string,
+): Promise<void> {
+  const llave = llaveDeLaCortesia(venueId, orderId, discountId)
+  const expiresAt = new Date(Date.now() + VIGENCIA_DE_LA_LLAVE_MS)
+  await tx.idempotencyRequest.upsert({
+    where: { organizationId_actorStaffId_endpoint_idempotencyKey: llave },
+    create: {
+      ...llave,
+      requestHash: hashDeLaFirma(JSON.stringify(['cortesia', discountId])),
+      responseStatus: 200,
+      responseBody: { discountId, orderId },
+      expiresAt,
+    },
+    update: { expiresAt },
+  })
+}

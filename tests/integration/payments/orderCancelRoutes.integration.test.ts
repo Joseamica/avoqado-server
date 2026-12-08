@@ -692,9 +692,13 @@ describe('Fusión de cuentas (mergeOrders)', () => {
     expect(mergeAudits[0][0]).toMatchObject({ entityId: b.id, data: { sourceOrderId: a.id, items: 1 } })
     const auditCalls = (logAction as jest.Mock).mock.calls.length
     const publicationCalls = (socketManager.getBroadcastingService as jest.Mock).mock.calls.length
-    // One ORDER_UPDATED from avisarOrdenCancelada; the second service acquisition checks the empty Table set.
-    expect(publicationCalls - publicationBaseline).toBe(2)
-    expect(broadcast.mock.calls).toEqual([[venueId, SocketEventType.ORDER_UPDATED, { orderId: a.id, status: 'CANCELLED' }]])
+    // D2: one ORDER_UPDATED for the surviving target (its total changed); one from avisarOrdenCancelada for the source; the third
+    // service acquisition checks the empty Table set.
+    expect(publicationCalls - publicationBaseline).toBe(3)
+    expect(broadcast.mock.calls).toEqual([
+      [venueId, SocketEventType.ORDER_UPDATED, { orderId: b.id }],
+      [venueId, SocketEventType.ORDER_UPDATED, { orderId: a.id, status: 'CANCELLED' }],
+    ])
     const stable = await resultadoDe(mergeOrders(venueId, a.id, b.id))
     expect(stable.ok).toBe(false)
     expect((stable as { e: unknown }).e).toBeInstanceOf(BadRequestError)
@@ -707,7 +711,8 @@ describe('Fusión de cuentas (mergeOrders)', () => {
     expect(referrals).toHaveBeenCalledTimes(1)
     expect((logAction as jest.Mock).mock.calls).toHaveLength(auditCalls)
     expect((socketManager.getBroadcastingService as jest.Mock).mock.calls).toHaveLength(publicationCalls)
-    expect(broadcast).toHaveBeenCalledTimes(1)
+    // La fusión rechazada no publica nada más: siguen los dos avisos de la fusión ganadora (D2: destino + origen).
+    expect(broadcast).toHaveBeenCalledTimes(2)
   })
 })
 

@@ -98,7 +98,13 @@ import {
 import { standardPlanQuote } from '@/services/access/planPricing.constants'
 import { standardFirstChargeCents } from '@/services/launchCampaigns/launchOfferMath'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { comprobanteDePrueba, definicionDePrueba, idsDeLaVersion, punteroA } from '@tests/__helpers__/planOfferFixtures'
+import {
+  comprobanteDePrueba,
+  definicionDePrueba,
+  definicionV2DePrueba,
+  idsDeLaVersion,
+  punteroA,
+} from '@tests/__helpers__/planOfferFixtures'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import logger from '@/config/logger'
 import { inspect } from 'util'
@@ -410,6 +416,30 @@ describe('camino feliz con campaña', () => {
     })
     await activatePlan({ ...BASE, offer: OFERTA_LAUNCH })
     expect(mockSubCreate.mock.calls[0][0].description).toMatch(/^Plan Avoqado Plus/)
+  })
+
+  it('Planes libres (A1): con una v2 vigente, la campaña lleva el nombre de Pro de la v2 («Plan Avoqado Pro Max»)', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[2].displayName = 'Pro Max'
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv4', 4, d) as never)
+    prismaMock.feature.findFirst.mockResolvedValue({
+      id: 'feat-pro',
+      code: 'PLAN_PRO',
+      monthlyPrice: 999,
+      stripeProductId: 'prod_pro',
+    } as never)
+    mockPriceRetrieve.mockResolvedValue({
+      id: 'price_v2_pro_m',
+      active: true,
+      currency: 'mxn',
+      unit_amount: LISTA,
+      tax_behavior: 'inclusive',
+      product: 'prod_pro',
+      recurring: { interval: 'month' },
+    })
+    await activatePlan({ ...BASE, offer: OFERTA_LAUNCH })
+    expect(mockSubCreate.mock.calls[0][0]).toMatchObject({ items: [{ price: 'price_v2_pro_m' }] })
+    expect(mockSubCreate.mock.calls[0][0].description).toMatch(/^Plan Avoqado Pro Max/)
   })
 
   it('sin versión, la campaña deja la descripción de hoy («Plan Avoqado Pro»)', async () => {

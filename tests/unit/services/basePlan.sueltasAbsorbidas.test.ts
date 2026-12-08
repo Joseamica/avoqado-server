@@ -7,7 +7,7 @@
  * ejecución no puedan contestar distinto.
  */
 import { sueltasAbsorbidasPorElPlan } from '../../../src/services/access/basePlan.service'
-import { REPARTOS_V1, REPARTO_V1, type Repartos } from '../../../src/services/access/repartoDePlanes'
+import { funcionesClasicas, REPARTOS_V1, REPARTO_V1, type Repartos } from '../../../src/services/access/repartoDePlanes'
 
 describe('sueltasAbsorbidasPorElPlan', () => {
   it('PREMIUM absorbe inventario, que es su diferenciador', () => {
@@ -48,15 +48,15 @@ describe('sueltasAbsorbidasPorElPlan', () => {
     const V3: Repartos = {
       vigente: 3,
       versiones: [
-        { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+        { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
         {
           numero: 3,
           publicadaEn: new Date(),
-          reparto: {
+          ...funcionesClasicas({
             FREE: [],
             PRO: [...REPARTO_V1.PRO.filter(c => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'],
             PREMIUM: REPARTO_V1.PREMIUM,
-          },
+          }),
         },
       ],
     }

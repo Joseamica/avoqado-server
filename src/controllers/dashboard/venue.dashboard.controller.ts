@@ -26,6 +26,7 @@ import * as venueDashboardService from '../../services/dashboard/venue.dashboard
 import * as planStateService from '../../services/dashboard/planState.service'
 import { cotizacionDeTuPlanSinRomper, versionDeTuPlanSinRomper } from '../../services/billing/cotizacionDeLaOferta'
 import { LECTURA_ACOTADA } from '../../services/billing/tarjetaQueCobraria'
+import { conElPlanDeLaV2 } from '../../services/billing/planOfferV2'
 import { getVenuePlanInfo } from '../../services/access/basePlan.service'
 import * as seatReconciliationService from '../../services/dashboard/seatReconciliation.service'
 import type { CancellationInput } from '@/services/shared/cancellationReason'
@@ -548,7 +549,9 @@ export async function getVenuePlan(req: Request<{ venueId: string }>, res: Respo
             { conVersionDelEditor: false },
     )
     const cotizacion = vigente ? await cotizacionDeTuPlanSinRomper(vigente, venueId, planState, suscripcion) : null
-    res.status(200).json({ success: true, data: cotizacion ? { ...planState, cotizacion } : planState })
+    // A7: con una v2 vigente, el plan por su id y con el nombre de la vigente (de la MISMA lectura de la oferta).
+    const estado = conElPlanDeLaV2(planState, vigente)
+    res.status(200).json({ success: true, data: cotizacion ? { ...estado, cotizacion } : estado })
   } catch (error) {
     logger.error('Error getting venue plan state', {
       error: error instanceof Error ? error.message : 'Unknown error',
