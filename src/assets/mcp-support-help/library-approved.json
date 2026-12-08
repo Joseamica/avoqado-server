@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T21:25:53.352Z",
-  "approvedHash": "67f1620c1e3e071e8e540b9b25f755405c8ce49b880a5ed673ee5600764798ab",
+  "approvedAt": "2026-12-08T23:48:12.875Z",
+  "approvedHash": "936aa18f65b3ebc6fb157f760617e50201bc9a2b766da574ef53fcb53528919c",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -354,7 +354,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "9168d4bfb8596875eb457845e9c5044fdd7e34edd019d6ac29cf27704c052956",
+      "sha256": "4e8aba9ca8f11828ef555888fd3ff15f76cd9db77dafbc8af1081029405cd56d",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -1773,7 +1773,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "f7e123d7484fec9b0eef89739e1ad85fc940fcdbea49890b1dcc184f9ae3454d",
+      "sha256": "d7d2017d3a8c03df6451fd9c72725b14b89d0146406cf7ad29c4ae9999e48178",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",
