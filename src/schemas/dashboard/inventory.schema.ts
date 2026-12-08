@@ -569,7 +569,7 @@ export const UpdatePurchaseOrderSchema = z.object({
       expectedDeliveryDate: z.string().datetime().optional(),
       notes: z.string().optional(),
       items: z
-        .array(renglonOrdenDeCompra.and(z.object({ id: z.string().cuid('El id del renglón no es válido').optional() })))
+        .array(renglonOrdenDeCompra.and(z.object({ id: z.string().cuid('El id del renglón no es válido').nullish() })))
         .min(1, 'La orden de compra necesita al menos un renglón')
         .optional(),
       // D51: el `updatedAt` con que se abrió la orden. Si cambió desde entonces, 409 sin escribir nada.

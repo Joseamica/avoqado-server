@@ -71,8 +71,9 @@ captura ya se guardó con otros datos. Ábrela de nuevo.**, abre la orden de nue
 Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado. **Guardar como Borrador** la deja en **Borrador**. Si ves
 **Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.**, aún puedes guardar el borrador.
 
-Mientras ves **Guardando la orden…**, espera para cambiar de proveedor o tocar **Guardar Proveedor**. Si estás guardando un proveedor nuevo,
-**Crear Orden** se habilita cuando termina ese guardado.
+Mientras ves **Guardando la orden…**, espera para cambiar de proveedor o tocar **Guardar Proveedor**. Si eliges otro proveedor mientras se
+guarda el nuevo, se conserva tu elección. Si ves **Proveedor aún no disponible**, espera a que aparezca su nombre o elige otro proveedor de
+la lista. **Crear Orden** se habilita cuando el proveedor elegido aparece por su nombre.
 
 Si ves **No pudimos confirmar el guardado** y la captura sigue abierta, toca **Reintentar**. El panel repite el mismo envío. Si ya cerraste
 la captura, **Inventario > Pedidos** se actualiza. Busca ahí el folio en la misma sucursal antes de volver a capturar la compra.
