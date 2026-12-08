@@ -523,15 +523,6 @@ export function repartosDeLaOrden(
   return calcular(renglones, filas, o).finales
 }
 
-/**
- * D4 (Codex r1 #2): los centavos que el reparto canónico le daría a `nueva`, una fila que todavía no existe y es la más reciente, con
- * lo que la cuenta ya tiene (sin re-derivar nada, como la sincronización al aplicarla). El motor topa con esto el importe de un %
- * dirigido: si guardara más de lo que reparte, la cuenta cambiaba en el siguiente recálculo y la factura veía un reparto incompleto.
- */
-export function loQueLeCabe(renglones: RenglonParaReparto[], filas: FilaParaReparto[], nueva: FilaParaReparto): number {
-  return Object.values(calcular(renglones, [...filas, nueva], {}).finales.get(nueva.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
-}
-
 /** Lo que cada renglón todavía puede recibir después de todas las filas de la orden (P11 elige y topa el premio con esto). */
 export function capacidadRestante(renglones: RenglonParaReparto[], filas: FilaParaReparto[]): Map<string, number> {
   return calcular(renglones, filas, {}).capacidad

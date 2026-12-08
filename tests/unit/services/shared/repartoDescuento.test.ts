@@ -14,7 +14,6 @@ import {
   ambitoDeLosRenglones,
   importesDeLasFilas,
   impuestoQueSeLlevan,
-  loQueLeCabe,
   leerReparto,
   mismoReparto,
   nuevoRepartoDeCuenta,
@@ -1093,13 +1092,6 @@ describe('🔴 D4 (hz:518a5782) — el ámbito de un % dirigido se congela por r
     expect(repartosDeLaOrden(movido, [cat, fijo]).get('cat')!.ambitoPorRenglon).toEqual({ a: true, b: false })
     // Y sin ámbito no se guarda mapa.
     expect(nuevoRepartoDirigido(10, { a: 10 }, { espejo: false, ambitoPorRenglon: { a: true } })).not.toHaveProperty('ambitoPorRenglon')
-  })
-
-  it('🔴 Codex r1 #2: lo que le cabe a un % NUEVO dirigido a un renglón que otro % ya descuenta ($80 de $100 ⇒ $20, no $80)', () => {
-    const ambitoZ = { productos: [], categorias: ['cz'] }
-    const nueva = pct('nueva', 80, nuevoRepartoDirigido(80, { a: 100 }, { espejo: false, ambito: ambitoZ }), 80, 5)
-    expect(loQueLeCabe(movido, [aplicado()], nueva)).toBe(2000)
-    expect(loQueLeCabe(movido, [], nueva)).toBe(8000) // control: sin otro descuento le cabe todo
   })
 
   it('leerReparto la conserva; una mal formada o sin ámbito se ignora sin invalidar el reparto (la factura lee sin ella); mismoReparto la distingue', () => {

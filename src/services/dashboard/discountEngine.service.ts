@@ -28,7 +28,6 @@ import {
   estaRegalado,
   ambitoDeLosRenglones,
   importesDeLasFilas,
-  loQueLeCabe,
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
   porcentajeEnCentavos,
@@ -1170,31 +1169,7 @@ async function applyEvaluatedDiscount(
     }
   }
 
-  let appliedAmount = Math.min(discount.amount, remainingDiscountable)
-  // D4 (Codex r1 #2): un % con ámbito no guarda más de lo que el reparto le puede poner en SUS renglones después de lo dirigido que
-  // la cuenta ya tiene (p. ej. otro % que conservó un producto que el DUEÑO cambió de categoría): la misma regla que el recálculo
-  // (`importesDeLasFilas`, D1 Codex r3 #1). Sin esto guardaba $80, repartía $20 y la cuenta cambiaba en el siguiente recálculo.
-  if (discount.alcance === 'DIRIGIDO' && discount.ambito) {
-    const nueva = {
-      id: '~nueva',
-      type: discount.type,
-      value: discount.value,
-      amount: appliedAmount,
-      appliedToItemIds: [],
-      reparto: nuevoRepartoDirigido(appliedAmount, discount.pesosPorRenglon ?? {}, { espejo: false, ambito: discount.ambito }),
-      createdAt: new Date(),
-    }
-    const cabe = loQueLeCabe(await renglonesParaReparto(tx, orderId), await filasDeLaOrden(tx, orderId), nueva)
-    appliedAmount = Math.min(appliedAmount, cabe / 100)
-    if (appliedAmount <= 0) {
-      return {
-        success: false,
-        amount: 0,
-        newOrderTotal: Number(order.total),
-        error: 'Los productos de este descuento ya están completamente descontados; no se puede aplicar otro descuento.',
-      }
-    }
-  }
+  const appliedAmount = Math.min(discount.amount, remainingDiscountable)
 
   // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
