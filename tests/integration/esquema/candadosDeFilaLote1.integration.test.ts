@@ -1,11 +1,12 @@
 /**
  * Candados de la base, lote 1 (hz:46220f3c:D1) · lo que la BASE garantiza por sí sola, contra Postgres real:
  *  - cada uno de los diez CHECK rechaza la fila imposible y deja pasar los caminos legítimos que se le parecen (devolución sólo
- *    de propina, cortesía de $0, lote agotado o devuelto entero, cierre de caja sin conteo, reversa de sello en 0, traslado que
- *    entra en 0, ajuste en los dos sentidos);
+ *    de propina, cortesía de $0, devolución vieja en positivo, lote agotado o pasado de su entrada por milésimas, cierre de
+ *    caja sin conteo, reversa de sello en 0, traslado que entra en 0, ajuste en los dos sentidos);
  *  - las dos migraciones se pueden repetir (despliegue cortado después del COMMIT) y dejan los diez validados;
- *  - `…_agregar` no pone un candado sobre una tabla que ya tiene una fila que lo viola, y nunca retiene una tabla mientras
- *    espera otra (confirma después de cada una).
+ *  - `…_agregar` deja intacta una tabla que tiene una fila que viola alguno de sus candados (todos los suyos o ninguno), nunca
+ *    retiene una tabla mientras espera otra (confirma después de cada una) y, mientras espera una tabla ocupada, deja pasar
+ *    las escrituras de negocio entre un intento y otro.
  *
  * Las filas se escriben con SQL directo a propósito: lo que se prueba es la base, no los servicios (que ya validan antes).
  * La parte que quita y devuelve candados exige una base propia del proceso (como el CI y la nube); en otra base se salta.
@@ -24,9 +25,9 @@ const AGREGAR = migracion('20261208130000_candados_de_fila_lote_1_agregar')
 const VALIDAR = migracion('20261208130001_candados_de_fila_lote_1_validar')
 
 const CANDADOS = [
-  'Payment_signo_por_tipo',
+  'Payment_negativo_solo_en_devolucion',
   'Payment_saldo_reabierto_acotado',
-  'StockBatch_restante_dentro_del_lote',
+  'StockBatch_restante_no_negativo',
   'CreditItemBalance_saldo_no_negativo',
   'CashDrawerSession_importes_fisicos',
   'Customer_puntos_no_negativos',
@@ -67,13 +68,18 @@ async function estadoDe(nombres: readonly string[] = CANDADOS) {
 
 beforeAll(async () => {
   const org = await prisma.organization.create({ data: { name: SUF, email: `${SUF}@example.test`, phone: '5500000000' } })
+  id.org = org.id
   const venue = await prisma.venue.create({ data: { organizationId: org.id, name: SUF, slug: SUF } })
+  id.venue = venue.id
   const venueId = venue.id
   const staff = await prisma.staff.create({ data: { email: `${SUF}-staff@example.test`, firstName: 'Caja', lastName: 'Prueba' } })
+  id.staff = staff.id
   const cliente = await prisma.customer.create({ data: { venueId, loyaltyPoints: 30 } })
+  id.cliente = cliente.id
   const orden = await prisma.order.create({
     data: { venueId, orderNumber: `${SUF}-o1`, subtotal: D(100), taxAmount: D(0), total: D(100) },
   })
+  id.orden = orden.id
   const pago = (amount: number, tipAmount: number, type: 'REGULAR' | 'REFUND') =>
     prisma.payment.create({
       data: {
@@ -102,6 +108,7 @@ beforeAll(async () => {
       avgCostPerUnit: D(1),
     },
   })
+  id.insumo = insumo.id
   const movimiento = (type: 'TRANSFER_OUT' | 'TRANSFER_IN', quantity: number) =>
     prisma.rawMaterialMovement.create({
       data: {
@@ -115,8 +122,11 @@ beforeAll(async () => {
       },
     })
   const categoria = await prisma.menuCategory.create({ data: { venueId, name: SUF, slug: SUF } })
+  id.categoria = categoria.id
   const producto = await prisma.product.create({ data: { venueId, sku: SUF, name: SUF, categoryId: categoria.id, price: D(100) } })
+  id.producto = producto.id
   const paquete = await prisma.creditPack.create({ data: { venueId, name: SUF, price: D(500) } })
+  id.paquete = paquete.id
   const compra = await prisma.creditPackPurchase.create({
     data: {
       venueId,
@@ -127,7 +137,10 @@ beforeAll(async () => {
     },
     select: { id: true, itemBalances: { select: { id: true } } },
   })
+  id.compra = compra.id
+  id.saldo = compra.itemBalances[0].id
   const tarjeta = await prisma.stampCard.create({ data: { customerId: cliente.id, venueId, stampsRequired: 10 } })
+  id.tarjeta = tarjeta.id
   const sello = (type: 'EARN' | 'REVERSAL', quantity: number) =>
     prisma.stampEvent.create({ data: { stampCardId: tarjeta.id, venueId, type, quantity } })
   const cuenta = await prisma.ledgerAccount.create({
@@ -141,6 +154,7 @@ beforeAll(async () => {
       nature: 'DEUDORA',
     },
   })
+  id.cuenta = cuenta.id
   const poliza = await prisma.journalEntry.create({
     data: {
       organizationId: org.id,
@@ -155,49 +169,35 @@ beforeAll(async () => {
     },
     select: { id: true, lines: { select: { id: true } } },
   })
+  id.poliza = poliza.id
+  id.renglon = poliza.lines[0].id
 
-  Object.assign(id, {
-    org: org.id,
-    venue: venueId,
-    staff: staff.id,
-    cliente: cliente.id,
-    orden: orden.id,
-    pago: (await pago(100, 10, 'REGULAR')).id,
-    reembolso: (await pago(-100, -10, 'REFUND')).id,
-    insumo: insumo.id,
-    lote: (
-      await prisma.stockBatch.create({
-        data: {
-          rawMaterialId: insumo.id,
-          venueId,
-          batchNumber: SUF,
-          initialQuantity: D(10),
-          remainingQuantity: D(4),
-          unit: 'KILOGRAM',
-          costPerUnit: D(1),
-          receivedDate: new Date(),
-        },
-      })
-    ).id,
-    sale: (await movimiento('TRANSFER_OUT', -2)).id,
-    entra: (await movimiento('TRANSFER_IN', 2)).id,
-    caja: (
-      await prisma.cashDrawerSession.create({
-        data: { venueId, openedByStaffId: staff.id, openedByName: 'Caja Prueba', startingAmount: D(500) },
-      })
-    ).id,
-    categoria: categoria.id,
-    producto: producto.id,
-    paquete: paquete.id,
-    compra: compra.id,
-    saldo: compra.itemBalances[0].id,
-    tarjeta: tarjeta.id,
-    selloGanado: (await sello('EARN', 1)).id,
-    selloReversa: (await sello('REVERSAL', -1)).id,
-    cuenta: cuenta.id,
-    poliza: poliza.id,
-    renglon: poliza.lines[0].id,
-  })
+  // Cada id se anota en cuanto existe su fila: si la siembra truena a la mitad, la limpieza alcanza lo ya creado.
+  id.pago = (await pago(100, 10, 'REGULAR')).id
+  id.reembolso = (await pago(-100, -10, 'REFUND')).id
+  id.lote = (
+    await prisma.stockBatch.create({
+      data: {
+        rawMaterialId: insumo.id,
+        venueId,
+        batchNumber: SUF,
+        initialQuantity: D(10),
+        remainingQuantity: D(4),
+        unit: 'KILOGRAM',
+        costPerUnit: D(1),
+        receivedDate: new Date(),
+      },
+    })
+  ).id
+  id.sale = (await movimiento('TRANSFER_OUT', -2)).id
+  id.entra = (await movimiento('TRANSFER_IN', 2)).id
+  id.caja = (
+    await prisma.cashDrawerSession.create({
+      data: { venueId, openedByStaffId: staff.id, openedByName: 'Caja Prueba', startingAmount: D(500) },
+    })
+  ).id
+  id.selloGanado = (await sello('EARN', 1)).id
+  id.selloReversa = (await sello('REVERSAL', -1)).id
 })
 
 afterEach(async () => {
@@ -239,23 +239,19 @@ describe('candados de fila, lote 1 · la base rechaza la fila imposible', () => 
 
   // [candado, fila, SET imposible]
   it.each([
-    ['Payment_signo_por_tipo', 'pago', `"amount" = -1`],
-    ['Payment_signo_por_tipo', 'pago', `"tipAmount" = -0.01`],
-    ['Payment_signo_por_tipo', 'pago', `"type" = NULL, "amount" = -1`],
-    ['Payment_signo_por_tipo', 'pago', `"type" = 'ADJUSTMENT', "amount" = -1`],
-    ['Payment_signo_por_tipo', 'pago', `"type" = 'REFUND'`],
-    ['Payment_signo_por_tipo', 'pago', `"amount" = 'NaN'`],
-    ['Payment_signo_por_tipo', 'reembolso', `"amount" = 1`],
-    ['Payment_signo_por_tipo', 'reembolso', `"tipAmount" = 0.01`],
-    ['Payment_signo_por_tipo', 'reembolso', `"type" = 'REGULAR'`],
+    ['Payment_negativo_solo_en_devolucion', 'pago', `"amount" = -1`],
+    ['Payment_negativo_solo_en_devolucion', 'pago', `"tipAmount" = -0.01`],
+    ['Payment_negativo_solo_en_devolucion', 'pago', `"type" = NULL, "amount" = -1`],
+    ['Payment_negativo_solo_en_devolucion', 'pago', `"type" = 'ADJUSTMENT', "amount" = -1`],
+    ['Payment_negativo_solo_en_devolucion', 'pago', `"amount" = 'NaN'`],
+    ['Payment_negativo_solo_en_devolucion', 'reembolso', `"type" = 'REGULAR'`],
     ['Payment_saldo_reabierto_acotado', 'pago', `"reopenedAmount" = 0`],
     ['Payment_saldo_reabierto_acotado', 'reembolso', `"reopenedAmount" = 100.01`],
     ['Payment_saldo_reabierto_acotado', 'reembolso', `"reopenedAmount" = -0.01`],
     ['Payment_saldo_reabierto_acotado', 'reembolso', `"reopenedTipAmount" = 10.01`],
     ['Payment_saldo_reabierto_acotado', 'reembolso', `"reopenedAmount" = 'NaN'`],
-    ['StockBatch_restante_dentro_del_lote', 'lote', `"remainingQuantity" = -0.001`],
-    ['StockBatch_restante_dentro_del_lote', 'lote', `"remainingQuantity" = 10.001`],
-    ['StockBatch_restante_dentro_del_lote', 'lote', `"initialQuantity" = 'NaN', "remainingQuantity" = 'NaN'`],
+    ['StockBatch_restante_no_negativo', 'lote', `"remainingQuantity" = -0.001`],
+    ['StockBatch_restante_no_negativo', 'lote', `"remainingQuantity" = 'NaN'`],
     ['CreditItemBalance_saldo_no_negativo', 'saldo', `"remainingQuantity" = -1`],
     ['CashDrawerSession_importes_fisicos', 'caja', `"startingAmount" = -0.01`],
     ['CashDrawerSession_importes_fisicos', 'caja', `"actualAmount" = -0.01`],
@@ -285,7 +281,9 @@ describe('candados de fila, lote 1 · la base rechaza la fila imposible', () => 
     ['reembolso', `"amount" = -100, "tipAmount" = 0`, 'devolución sin propina'],
     ['reembolso', `"reopenedAmount" = 100, "reopenedTipAmount" = 10`, 'el reembolso vuelve a poner por cobrar todo lo devuelto'],
     ['reembolso', `"reopenedAmount" = 0, "reopenedTipAmount" = 0`, 'el reembolso no reabre nada'],
+    ['reembolso', `"amount" = 10, "tipAmount" = 0`, 'una devolución vieja guardada en positivo: sin candado en este lote'],
     ['lote', `"remainingQuantity" = 0`, 'lote agotado'],
+    ['lote', `"remainingQuantity" = 10.001`, 'regresar una salida anotada con el redondeo viejo pasa la entrada por milésimas'],
     ['lote', `"remainingQuantity" = 10`, 'devolución que regresa el lote entero'],
     ['saldo', `"remainingQuantity" = 0`, 'paquete usado completo'],
     ['caja', `"startingAmount" = 0, "actualAmount" = 0`, 'caja sin fondo y contada en $0'],
@@ -329,53 +327,68 @@ describe('candados de fila, lote 1 · las migraciones', () => {
     console.warn('⏭️  candadosDeFilaLote1: la parte que quita candados se SALTA sin una base propia del proceso (CI_DB_POR_PROCESO=1).')
   const conBasePropia = BASE_PROPIA ? it : it.skip
 
-  conBasePropia('no pone el candado sobre una tabla con una fila que lo viola, y no retiene una tabla mientras espera otra', async () => {
-    const DOS = ['Payment_signo_por_tipo', 'Customer_puntos_no_negativos']
-    const migra = await conexion()
-    const estorbo = await conexion()
-    try {
-      await prisma.$executeRawUnsafe(`ALTER TABLE "Payment" DROP CONSTRAINT "Payment_signo_por_tipo"`)
-      await prisma.$executeRawUnsafe(`ALTER TABLE "Customer" DROP CONSTRAINT "Customer_puntos_no_negativos"`)
-      await pone('cliente', `"loyaltyPoints" = -5`)
+  conBasePropia(
+    'una tabla con una fila que viola un candado queda intacta, y la migración no retiene una tabla mientras espera otra',
+    async () => {
+      const DE_PAGOS = ['Payment_negativo_solo_en_devolucion', 'Payment_saldo_reabierto_acotado']
+      const TRES = [...DE_PAGOS, 'Customer_puntos_no_negativos']
+      const quita = (tabla: string, nombre: string) =>
+        prisma.$executeRawUnsafe(`ALTER TABLE "${tabla}" DROP CONSTRAINT IF EXISTS "${nombre}"`)
+      const migra = await conexion()
+      const estorbo = await conexion()
+      let corriendo: Promise<unknown> | undefined
+      try {
+        for (const n of DE_PAGOS) await quita('Payment', n)
+        await quita('Customer', 'Customer_puntos_no_negativos')
+        await pone('pago', `"reopenedAmount" = 0`) // viola el SEGUNDO candado de pagos; el primero está sano
 
-      // Con una fila que lo viola: falla diciendo cuál, sin poner ESE candado. El de pagos, que va antes y está sano, ya quedó.
-      await expect(migra.query(AGREGAR)).rejects.toThrow(/Hay filas en "Customer" que violan Customer_puntos_no_negativos/)
-      expect(await estadoDe(DOS)).toEqual({ Payment_signo_por_tipo: false, Customer_puntos_no_negativos: null })
+        // Falla diciendo cuál, y la tabla queda intacta: ni el candado sano de pagos se pone (todos los suyos o ninguno).
+        await expect(migra.query(AGREGAR)).rejects.toThrow(/Hay filas en "Payment" que violan Payment_saldo_reabierto_acotado/)
+        expect(await estadoDe(TRES)).toEqual(Object.fromEntries(TRES.map(n => [n, null])))
 
-      // Corregida la fila, con otra transacción que tiene la tabla de clientes: la migración espera en intentos cortos…
-      await pone('cliente', `"loyaltyPoints" = 30`)
-      await prisma.$executeRawUnsafe(`ALTER TABLE "Payment" DROP CONSTRAINT "Payment_signo_por_tipo"`)
-      const pid = (await migra.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid
-      await estorbo.query('BEGIN')
-      await estorbo.query('LOCK TABLE "Customer" IN ACCESS SHARE MODE')
-      const corriendo = migra.query(AGREGAR)
-      const limite = Date.now() + 5000
-      for (;;) {
-        const [fila] = await prisma.$queryRaw<Array<{ esperando: boolean }>>`
+        // Corregida la fila, con otra transacción leyendo la tabla de clientes: la migración espera en intentos cortos…
+        await pone('pago', `"reopenedAmount" = NULL`)
+        const pid = (await migra.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid
+        await estorbo.query('BEGIN')
+        await estorbo.query('LOCK TABLE "Customer" IN ACCESS SHARE MODE')
+        corriendo = migra.query(AGREGAR)
+        const limite = Date.now() + 5000
+        for (;;) {
+          const [fila] = await prisma.$queryRaw<Array<{ esperando: boolean }>>`
           SELECT wait_event_type = 'Lock' AS esperando FROM pg_stat_activity WHERE pid = ${pid}`
-        if (fila?.esperando) break
-        if (Date.now() > limite) throw new Error('la migración nunca se puso a esperar la tabla de clientes')
-        await new Promise(r => setTimeout(r, 20))
-      }
-      // …y mientras espera, el candado de pagos ya está confirmado y la migración no retiene ninguna tabla.
-      expect(await estadoDe(DOS)).toEqual({ Payment_signo_por_tipo: false, Customer_puntos_no_negativos: null })
-      const [{ retenidas }] = await prisma.$queryRaw<Array<{ retenidas: number }>>`
-        SELECT count(*)::int AS retenidas FROM pg_locks
-        WHERE pid = ${pid} AND granted AND locktype = 'relation' AND mode = 'AccessExclusiveLock'`
-      expect(retenidas).toBe(0)
+          if (fila?.esperando) break
+          if (Date.now() > limite) throw new Error('la migración nunca se puso a esperar la tabla de clientes')
+          await new Promise(r => setTimeout(r, 20))
+        }
+        // …y como son cortos, una escritura de negocio en esa tabla NO se queda formada detrás de la migración: pasa entre dos
+        // intentos (aquí el estorbo sigue ahí; sin los intentos cortos esperaría hasta que el estorbo terminara).
+        const escribio = await Promise.race([
+          pone('cliente', `"loyaltyPoints" = 30`).then(() => true),
+          new Promise<false>(r => setTimeout(() => r(false), 3000)),
+        ])
+        expect(escribio).toBe(true)
+        // …y mientras espera, los candados de pagos ya están confirmados y la migración no retiene nada de esa tabla.
+        expect(await estadoDe(TRES)).toEqual({ ...Object.fromEntries(DE_PAGOS.map(n => [n, false])), Customer_puntos_no_negativos: null })
+        const [{ retenidos }] = await prisma.$queryRaw<Array<{ retenidos: number }>>`
+        SELECT count(*)::int AS retenidos FROM pg_locks
+        WHERE pid = ${pid} AND granted AND locktype = 'relation' AND relation = '"Payment"'::regclass`
+        expect(retenidos).toBe(0)
 
-      await estorbo.query('COMMIT')
-      await corriendo
-      expect(await estadoDe(DOS)).toEqual({ Payment_signo_por_tipo: false, Customer_puntos_no_negativos: false })
-      await migra.query(VALIDAR)
-      expect(await estadoDe()).toEqual(Object.fromEntries(CANDADOS.map(n => [n, true])))
-    } finally {
-      // El piso de los archivos que siguen en esta base: la fila sana y los diez candados validados, pase lo que pase arriba.
-      await estorbo.query('ROLLBACK').catch(() => undefined)
-      await pone('cliente', `"loyaltyPoints" = 30`).catch(() => undefined)
-      const c = await conexion()
-      await c.query(AGREGAR)
-      await c.query(VALIDAR)
-    }
-  })
+        await estorbo.query('COMMIT')
+        await corriendo
+        expect(await estadoDe(TRES)).toEqual(Object.fromEntries(TRES.map(n => [n, false])))
+        await migra.query(VALIDAR)
+        expect(await estadoDe()).toEqual(Object.fromEntries(CANDADOS.map(n => [n, true])))
+      } finally {
+        // El piso de los archivos que siguen en esta base: la fila sana y los diez candados validados, pase lo que pase arriba.
+        // Primero se suelta el estorbo y se espera a la migración en vuelo, para que la restauración no compita con ella.
+        await estorbo.query('ROLLBACK').catch(() => undefined)
+        await corriendo?.catch(() => undefined)
+        await pone('pago', `"reopenedAmount" = NULL`).catch(() => undefined)
+        const c = await conexion()
+        await c.query(AGREGAR)
+        await c.query(VALIDAR)
+      }
+    },
+  )
 })
