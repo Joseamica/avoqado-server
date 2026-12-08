@@ -42,6 +42,7 @@ const cfdi = (over: { emisor?: string; total?: string; tipo?: string; uuid?: str
 const order = (over: Partial<any> = {}) => ({
   id: ORDER_ID,
   total: 1160,
+  updatedAt: new Date(0),
   supplierId: 'sup-1',
   supplier: { id: 'sup-1', name: 'Café del Centro', taxId: SUPPLIER_RFC },
   items: [{ id: 'item-cafe', total: 1160, quantityOrdered: 10 }],
@@ -155,5 +156,35 @@ describe('attachInvoiceToPurchaseOrder', () => {
     expect(mockLogAction).toHaveBeenCalledWith(
       expect.objectContaining({ venueId: VENUE_ID, action: 'PURCHASE_INVOICE_MATCHED', entity: 'PurchaseOrderInvoice' }),
     )
+  })
+})
+
+describe('attachInvoiceToPurchaseOrder · versión de la orden (D51, Codex r1 #3)', () => {
+  beforeEach(() => {
+    mockResolveScope.mockReset().mockResolvedValue({ organizationId: 'org-1', rfc: OUR_RFC })
+    prismaMock.purchaseOrderInvoice.findFirst.mockReset().mockResolvedValue(null)
+    prismaMock.supplierItemCode.findMany.mockReset().mockResolvedValue([])
+    prismaMock.supplierItemCode.upsert.mockReset().mockResolvedValue({} as any)
+    prismaMock.purchaseOrderInvoice.aggregate.mockReset().mockResolvedValue({ _sum: { totalCents: null } } as any)
+    prismaMock.purchaseOrderInvoice.create.mockReset().mockResolvedValue({ id: 'inv-1', uuid: 'u', lines: [] } as any)
+    prismaMock.purchaseOrder.update.mockReset().mockResolvedValue({} as any)
+    mockLogAction.mockReset()
+  })
+
+  it('al conciliar sube la versión de la orden, con la orden bloqueada', async () => {
+    prismaMock.purchaseOrder.findFirst.mockReset().mockResolvedValue(order() as any)
+    await run()
+    expect(prismaMock.purchaseOrderInvoice.create).toHaveBeenCalledTimes(1)
+    expect(prismaMock.purchaseOrder.update).toHaveBeenCalledWith({ where: { id: ORDER_ID }, data: { updatedAt: expect.any(Date) } })
+  })
+
+  it('🔴 si la orden cambió mientras se revisaba la factura, contesta 409 y no guarda la factura', async () => {
+    prismaMock.purchaseOrder.findFirst
+      .mockReset()
+      .mockResolvedValueOnce(order() as any) // lo que se leyó para conciliar
+      .mockResolvedValueOnce({ updatedAt: new Date(1000) } as any) // lo vigente, ya con la orden bloqueada
+    await expect(run()).rejects.toMatchObject({ statusCode: 409, code: 'PURCHASE_ORDER_CHANGED' })
+    expect(prismaMock.purchaseOrderInvoice.create).not.toHaveBeenCalled()
+    expect(prismaMock.purchaseOrder.update).not.toHaveBeenCalled()
   })
 })

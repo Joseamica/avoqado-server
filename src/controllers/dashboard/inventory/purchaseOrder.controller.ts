@@ -251,7 +251,9 @@ export async function updatePurchaseOrderFees(req: Request, res: Response, next:
     const { venueId, purchaseOrderId } = req.params
     const data = req.body
 
-    const purchaseOrder = await purchaseOrderService.updatePurchaseOrderFees(venueId, purchaseOrderId, data)
+    const staffId = req.authContext?.userId
+
+    const purchaseOrder = await purchaseOrderService.updatePurchaseOrderFees(venueId, purchaseOrderId, data, staffId)
 
     res.json({
       success: true,

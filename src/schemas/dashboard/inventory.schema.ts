@@ -511,6 +511,8 @@ export const UpdatePurchaseOrderSchema = z.object({
     // MISMA definición que al crear: editar borra y recrea los renglones, así que
     // cualquier campo que este esquema no conozca se pierde en la edición.
     items: z.array(renglonOrdenDeCompra).min(1, 'La orden de compra necesita al menos un renglón').optional(),
+    // D51: el `updatedAt` con que se abrió la orden. Si cambió desde entonces, 409 sin escribir nada.
+    version: z.string().datetime({ message: 'La versión de la orden no es válida' }).optional(),
   }),
 })
 
@@ -590,6 +592,8 @@ export const UpdatePurchaseOrderFeesSchema = z.object({
   body: z.object({
     taxRate: z.number().min(0).max(1).optional(),
     commissionRate: z.number().min(0).max(1).optional(),
+    // D51: el `updatedAt` con que se abrió la orden. Si cambió desde entonces, 409 sin escribir nada.
+    version: z.string().datetime({ message: 'La versión de la orden no es válida' }).optional(),
   }),
 })
 

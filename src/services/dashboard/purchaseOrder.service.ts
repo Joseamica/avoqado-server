@@ -139,6 +139,44 @@ export function calcularTotalesDeOrden(
 }
 
 /**
+ * Σ precio × cantidad de los renglones, sin redondear el producto, con cada factor como lo guarda su columna (cantidad a 3
+ * decimales, precio a 8). Crear, editar y «Editar tarifas» la usan igual: con la cantidad tal como llegó (0.9996 kg), crear
+ * calculaba un subtotal que la orden guardada ya no daba (guarda 1.000) y «Editar tarifas» movía el total un centavo (D51,
+ * Codex r1 #1).
+ */
+function subtotalDeRenglones(items: Array<{ unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string }>): Decimal {
+  return items.reduce(
+    (sum, item) =>
+      sum.add(
+        new Decimal(item.unitPrice)
+          .toDecimalPlaces(8, Decimal.ROUND_HALF_UP)
+          .mul(new Decimal(item.quantityOrdered).toDecimalPlaces(3, Decimal.ROUND_HALF_UP)),
+      ),
+    new Decimal(0),
+  )
+}
+
+/**
+ * Bloquea la orden y la relee (D51, hz:77bc0e80:D51). Es el mismo candado con que entra toda recepción (orden → renglón).
+ * Todo lo que decide los totales —estado, tasas, renglones y lo ya recibido— se lee AQUÍ, con la orden bloqueada: leído
+ * antes, otra persona podía cambiar las tasas o los renglones en medio y el total se guardaba con lo viejo.
+ *
+ * `version` es el `updatedAt` con que quien guarda abrió la orden (opcional: las pantallas viejas no lo mandan). Si la
+ * orden cambió desde entonces, se contesta 409 sin escribir nada: guardar encima pisaría un cambio que no vio.
+ */
+async function bloquearOrden(tx: Prisma.TransactionClient, venueId: string, purchaseOrderId: string, version?: string) {
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
+  const orden = await tx.purchaseOrder.findFirst({ where: { id: purchaseOrderId, venueId }, include: { items: true } })
+  if (!orden) {
+    throw new AppError(`Purchase order with ID ${purchaseOrderId} not found`, 404)
+  }
+  if (version !== undefined && new Date(version).getTime() !== orden.updatedAt.getTime()) {
+    throw new AppError('La orden cambió mientras la editabas; ábrela de nuevo.', 409, true, 'PURCHASE_ORDER_CHANGED')
+  }
+  return orden
+}
+
+/**
  * Verifica que cada renglón apunte a un insumo o producto que EXISTE y pertenece a
  * ESTE venue, y que un producto de reventa sea comprable.
  *
@@ -704,10 +742,8 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
 
   await verificarRenglonesDelVenue(venueId, data.items)
 
-  // Calculate totals
-  const subtotal = data.items.reduce((sum, item) => {
-    return sum.add(new Decimal(item.unitPrice).mul(item.quantityOrdered))
-  }, new Decimal(0))
+  // Calculate totals (con cada renglón como se guarda: D51)
+  const subtotal = subtotalDeRenglones(data.items)
 
   const taxRate = data.taxRate ?? 0.16 // `??`: el 0 del IVA apagado es una tasa válida (hz:b269897f:D3)
   const commissionRate = data.commissionRate || 0
@@ -809,104 +845,72 @@ export async function updatePurchaseOrder(
   data: UpdatePurchaseOrderDto,
   staffId?: string,
 ): Promise<PurchaseOrder> {
-  const existingOrder = await prisma.purchaseOrder.findFirst({
-    where: {
-      id: purchaseOrderId,
-      venueId,
-    },
-    include: {
-      items: true,
-    },
-  })
-
-  if (!existingOrder) {
-    throw new AppError(`Purchase order with ID ${purchaseOrderId} not found`, 404)
-  }
-
-  // Prevent editing received orders (except for undoing receive: RECEIVED → SHIPPED)
-  if (existingOrder.status === PurchaseOrderStatus.RECEIVED) {
-    // Allow RECEIVED → SHIPPED transition (undo receive)
-    if (data.status !== PurchaseOrderStatus.SHIPPED) {
-      throw new AppError(`Cannot edit purchase order with status ${existingOrder.status}`, 400)
-    }
-  }
-
-  let updateData: Prisma.PurchaseOrderUpdateInput = {
-    status: data.status,
-    expectedDeliveryDate: data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined,
-    notes: data.notes,
-  }
-
   let updatedPresentationSnapshots = new Map<number, { name: string; factor: Decimal; baseUnit: Unit }>()
 
-  // If items are being updated, recalculate totals
+  // Lo que sólo depende del venue se revisa antes del candado: no decide totales.
   if (data.items) {
-    // 🔴 Reemplazar los renglones los BORRA y los recrea con ids nuevos, y eso corta
-    // en silencio la liga con lo que ya entró a la bodega: los `StockBatch` de los
-    // insumos y los `InventoryMovement` de la mercancía quedan con su
-    // `purchaseOrderItemId` en NULL, mientras `quantityReceived` vuelve a 0. La orden
-    // queda diciendo "no he recibido nada" con la mercancía ya en el almacén, así que
-    // volver a recibirla la cuenta DOS VECES. Editar cantidades y precios de lo que ya
-    // llegó tampoco tiene sentido de negocio: lo que llegó, llegó.
-    const conRecepciones = existingOrder.items.filter(i => new Decimal(i.quantityReceived).greaterThan(0))
-    if (conRecepciones.length > 0) {
-      throw new AppError(
-        `Esta orden ya tiene ${conRecepciones.length} renglón(es) con mercancía recibida y sus renglones no se pueden reemplazar. ` +
-          `Ajusta la cantidad recibida desde la recepción del renglón, o cancela la orden y crea una nueva.`,
-        400,
-      )
-    }
-
     // Misma verificación que al crear: sin esto, editar podía conectar el insumo o el
     // producto de OTRO local.
     await verificarRenglonesDelVenue(venueId, data.items)
 
-    const subtotal = data.items.reduce((sum, item) => {
-      return sum.add(new Decimal(item.unitPrice).mul(item.quantityOrdered))
-    }, new Decimal(0))
-
-    // 🔴 La COMISIÓN también entra en el total. Aquí se calculaba
-    // `subtotal + impuesto` a secas, así que editar los renglones de una orden con
-    // comisión le BORRABA la comisión del total en silencio: el documento dejaba de
-    // cuadrar consigo mismo y el proveedor recibía un total menor al pactado.
-    // Al crear sí se sumaba (ver `createPurchaseOrder`); que los dos caminos
-    // calcularan distinto es la causa raíz, por eso ahora se calcula igual.
-    const { taxAmount, totalAmount } = calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
-
-    updateData = {
-      ...updateData,
-      subtotal,
-      taxAmount,
-      commission: subtotal.mul(existingOrder.commissionRate ?? 0),
-      total: totalAmount,
-    }
-
     // Resolver ANTES de borrar: si la presentación no existe, la orden se queda
     // como estaba en vez de perder sus renglones.
-    updatedPresentationSnapshots = await resolvePresentationSnapshots(existingOrder.venueId, data.items)
+    updatedPresentationSnapshots = await resolvePresentationSnapshots(venueId, data.items)
   }
 
   // Borrar y recrear van en UNA transacción: sueltos, si la recreación falla (una FK
   // inválida, un timeout), el `deleteMany` ya se confirmó y la orden se queda con CERO
   // renglones y con sus totales intactos — una orden fantasma que cuadra a nada.
-  const purchaseOrder = await prisma.$transaction(async tx => {
+  const { purchaseOrder, estadoAnterior } = await prisma.$transaction(async tx => {
+    // 🔴 La orden se bloquea ANTES de leer lo que decide los totales y de borrar sus renglones (hz:a66e7173:D1 y D51): es
+    // el mismo candado con que entra toda recepción (orden → renglón). Al revés (renglones → orden) una recepción a la vez
+    // se trababa con esta edición (40P01). Y leídas sin candado, las tasas que otra persona cambiaba en medio se perdían.
+    const existingOrder = await bloquearOrden(tx, venueId, purchaseOrderId, data.version)
+
+    // Prevent editing received orders (except for undoing receive: RECEIVED → SHIPPED)
+    if (existingOrder.status === PurchaseOrderStatus.RECEIVED && data.status !== PurchaseOrderStatus.SHIPPED) {
+      throw new AppError(`Cannot edit purchase order with status ${existingOrder.status}`, 400)
+    }
+
+    let updateData: Prisma.PurchaseOrderUpdateInput = {
+      status: data.status,
+      expectedDeliveryDate: data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined,
+      notes: data.notes,
+    }
+
     if (data.items) {
-      // 🔴 La orden se bloquea ANTES de borrar sus renglones (hz:a66e7173:D1): es el mismo candado con que entra toda
-      // recepción (orden → renglón). Al revés (renglones → orden) una recepción a la vez se trababa con esta edición (40P01).
-      // Y lo recibido se revisa otra vez ya bloqueada: la revisión de arriba no tenía candado y una recepción podía entrar en medio.
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
-      const recibidosAhora = await tx.purchaseOrderItem.count({ where: { purchaseOrderId, quantityReceived: { gt: 0 } } })
-      if (recibidosAhora > 0) {
+      // 🔴 Reemplazar los renglones los BORRA y los recrea con ids nuevos, y eso corta
+      // en silencio la liga con lo que ya entró a la bodega: los `StockBatch` de los
+      // insumos y los `InventoryMovement` de la mercancía quedan con su
+      // `purchaseOrderItemId` en NULL, mientras `quantityReceived` vuelve a 0. La orden
+      // queda diciendo "no he recibido nada" con la mercancía ya en el almacén, así que
+      // volver a recibirla la cuenta DOS VECES. Editar cantidades y precios de lo que ya
+      // llegó tampoco tiene sentido de negocio: lo que llegó, llegó.
+      const conRecepciones = existingOrder.items.filter(i => new Decimal(i.quantityReceived).greaterThan(0))
+      if (conRecepciones.length > 0) {
         throw new AppError(
-          `Esta orden ya tiene ${recibidosAhora} renglón(es) con mercancía recibida y sus renglones no se pueden reemplazar. ` +
+          `Esta orden ya tiene ${conRecepciones.length} renglón(es) con mercancía recibida y sus renglones no se pueden reemplazar. ` +
             `Ajusta la cantidad recibida desde la recepción del renglón, o cancela la orden y crea una nueva.`,
           400,
         )
       }
+
+      const subtotal = subtotalDeRenglones(data.items)
+
+      // 🔴 La COMISIÓN también entra en el total. Aquí se calculaba
+      // `subtotal + impuesto` a secas, así que editar los renglones de una orden con
+      // comisión le BORRABA la comisión del total en silencio: el documento dejaba de
+      // cuadrar consigo mismo y el proveedor recibía un total menor al pactado.
+      // Al crear sí se sumaba (ver `createPurchaseOrder`); que los dos caminos
+      // calcularan distinto es la causa raíz, por eso ahora se calcula igual.
+      const { taxAmount, commission, totalAmount } = calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
+
+      updateData = { ...updateData, subtotal, taxAmount, commission, total: totalAmount }
+
       await tx.purchaseOrderItem.deleteMany({ where: { purchaseOrderId } })
     }
 
-    return tx.purchaseOrder.update({
+    const actualizada = await tx.purchaseOrder.update({
       where: { id: purchaseOrderId },
       data: data.items
         ? {
@@ -945,6 +949,7 @@ export async function updatePurchaseOrder(
         },
       },
     })
+    return { purchaseOrder: actualizada, estadoAnterior: existingOrder.status }
   })
 
   // El actor SÍ llega hasta aquí y no se estaba usando: la bitácora del dueño
@@ -960,7 +965,7 @@ export async function updatePurchaseOrder(
     entityId: purchaseOrder.id,
     data: {
       orderNumber: purchaseOrder.orderNumber,
-      estadoAnterior: existingOrder.status,
+      estadoAnterior,
       estadoNuevo: purchaseOrder.status,
       renglonesReemplazados: !!data.items,
     },
@@ -973,29 +978,18 @@ export async function updatePurchaseOrder(
  * Delete a purchase order (DRAFT only)
  */
 export async function deletePurchaseOrder(venueId: string, purchaseOrderId: string): Promise<PurchaseOrder> {
-  const existingOrder = await prisma.purchaseOrder.findFirst({
-    where: {
-      id: purchaseOrderId,
-      venueId,
-    },
-    include: {
-      supplier: true,
-      items: true,
-    },
+  // D51 (Codex r1 #4): la orden primero y después sus renglones, como editar y recibir. Al revés (renglones → orden), «Eliminar»
+  // y «Guardar» sobre el mismo borrador se esperaban uno al otro y Postgres abortaba uno (40P01). Y el estado se revisa ya con
+  // la orden bloqueada: leído antes, una orden que alguien acababa de enviar se borraba como borrador.
+  const existingOrder = await prisma.$transaction(async tx => {
+    const orden = await bloquearOrden(tx, venueId, purchaseOrderId)
+    if (orden.status !== PurchaseOrderStatus.DRAFT) {
+      throw new AppError('Only DRAFT purchase orders can be deleted', 400)
+    }
+    await tx.purchaseOrderItem.deleteMany({ where: { purchaseOrderId } })
+    await tx.purchaseOrder.delete({ where: { id: purchaseOrderId } })
+    return orden
   })
-
-  if (!existingOrder) {
-    throw new AppError(`Purchase order with ID ${purchaseOrderId} not found`, 404)
-  }
-
-  if (existingOrder.status !== PurchaseOrderStatus.DRAFT) {
-    throw new AppError('Only DRAFT purchase orders can be deleted', 400)
-  }
-
-  await prisma.$transaction([
-    prisma.purchaseOrderItem.deleteMany({ where: { purchaseOrderId } }),
-    prisma.purchaseOrder.delete({ where: { id: purchaseOrderId } }),
-  ])
 
   logAction({
     venueId,
@@ -1481,50 +1475,101 @@ export async function updatePurchaseOrderFees(
   venueId: string,
   purchaseOrderId: string,
   data: UpdatePurchaseOrderFeesDto,
+  staffId?: string,
 ): Promise<PurchaseOrder> {
-  // Fetch current purchase order with items
-  const existingOrder = await prisma.purchaseOrder.findUnique({
-    where: { id: purchaseOrderId, venueId },
-    include: { items: true },
-  })
+  const { antes, updatedOrder, sinCambios } = await prisma.$transaction(async tx => {
+    // D51: con la orden bloqueada (la misma que toman editar renglones y recibir), y leyendo sus renglones ahí. Sin
+    // candado, si otra persona cambiaba los renglones a la vez, el total quedaba calculado con el subtotal viejo.
+    const existingOrder = await bloquearOrden(tx, venueId, purchaseOrderId, data.version)
 
-  if (!existingOrder) {
-    throw new AppError('Purchase order not found', 404)
-  }
+    // Only allow updates on DRAFT or SENT orders
+    const allowedStatuses: PurchaseOrderStatus[] = [PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.SENT]
+    if (!allowedStatuses.includes(existingOrder.status)) {
+      throw new AppError('Cannot update fees on orders that are already confirmed or received', 400)
+    }
 
-  // Only allow updates on DRAFT or SENT orders
-  const allowedStatuses: PurchaseOrderStatus[] = [PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.SENT]
-  if (!allowedStatuses.includes(existingOrder.status)) {
-    throw new AppError('Cannot update fees on orders that are already confirmed or received', 400)
-  }
+    // Use existing rates if not provided in update
+    const newTaxRate = data.taxRate !== undefined ? new Decimal(data.taxRate) : existingOrder.taxRate
+    const newCommissionRate = data.commissionRate !== undefined ? new Decimal(data.commissionRate) : existingOrder.commissionRate
 
-  // Use existing rates if not provided in update
-  const newTaxRate = data.taxRate !== undefined ? new Decimal(data.taxRate) : existingOrder.taxRate
-  const newCommissionRate = data.commissionRate !== undefined ? new Decimal(data.commissionRate) : existingOrder.commissionRate
-
-  // Recalculate totals
-  const subtotal = existingOrder.subtotal
-  // Misma fórmula que al crear y al editar renglones — un solo lugar.
-  const { taxAmount, commission, totalAmount: total } = calcularTotalesDeOrden(subtotal, newTaxRate, newCommissionRate)
-
-  // Update purchase order
-  const updatedOrder = await prisma.purchaseOrder.update({
-    where: { id: purchaseOrderId },
-    data: {
-      taxRate: newTaxRate,
-      taxAmount,
-      commissionRate: newCommissionRate,
-      commission,
-      total,
-    },
-    include: {
-      supplier: true,
-      items: {
+    // 🔴 Guardar las MISMAS tasas no cambia nada (D51, Codex r1 #5): ni el total ni la versión. Recalcular aquí bajaba una
+    // compra preparada desde la factura del proveedor de $116 a $100 (su IVA viene del XML con la tasa en 0 %), y subir la
+    // versión de balde le daba un «cambió mientras la editabas» falso a quien tuviera la orden abierta.
+    if (newTaxRate.equals(existingOrder.taxRate) && newCommissionRate.equals(existingOrder.commissionRate)) {
+      const igual = await tx.purchaseOrder.findFirstOrThrow({
+        where: { id: purchaseOrderId, venueId },
         include: {
-          rawMaterial: true,
-          product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+          supplier: true,
+          items: {
+            include: {
+              rawMaterial: true,
+              product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+            },
+          },
+        },
+      })
+      return { antes: existingOrder, updatedOrder: igual, sinCambios: true }
+    }
+
+    // 🔴 El subtotal exacto de los renglones, como al crear: partir del guardado (ya redondeado al centavo) cambiaba el
+    // total (1 × $10.013 al 16 %: $11.62 al crear, $11.61 tras «Editar tarifas»). Si el guardado no es ése —una orden que
+    // nació de la factura del proveedor, con sus descuentos—, se respeta el de la factura.
+    const exacto = subtotalDeRenglones(existingOrder.items)
+    const subtotal = exacto.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).equals(existingOrder.subtotal)
+      ? exacto
+      : new Decimal(existingOrder.subtotal)
+    // Misma fórmula que al crear y al editar renglones — un solo lugar.
+    const formula = calcularTotalesDeOrden(subtotal, newTaxRate, newCommissionRate)
+    // Un importe que no salió de su tasa (el IVA y el IEPS de la factura, con la tasa en 0 %) se respeta mientras su tasa no
+    // cambie: cambiar sólo la comisión de esa compra no le borra su IVA.
+    const noSalioDeSuTasa = (guardado: Decimal, tasa: Decimal, nueva: Decimal) =>
+      nueva.equals(tasa) && !subtotal.mul(tasa).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).equals(guardado)
+    const taxAmount = noSalioDeSuTasa(existingOrder.taxAmount, existingOrder.taxRate, newTaxRate)
+      ? existingOrder.taxAmount
+      : formula.taxAmount
+    const commission = noSalioDeSuTasa(existingOrder.commission, existingOrder.commissionRate, newCommissionRate)
+      ? existingOrder.commission
+      : formula.commission
+    const total = subtotal.add(taxAmount).add(commission)
+
+    const actualizada = await tx.purchaseOrder.update({
+      where: { id: purchaseOrderId },
+      data: {
+        taxRate: newTaxRate,
+        taxAmount,
+        commissionRate: newCommissionRate,
+        commission,
+        total,
+      },
+      include: {
+        supplier: true,
+        items: {
+          include: {
+            rawMaterial: true,
+            product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+          },
         },
       },
+    })
+    return { antes: existingOrder, updatedOrder: actualizada, sinCambios: false }
+  })
+  if (sinCambios) return updatedOrder // nada cambió: sin asiento en la bitácora
+
+  // Cambiar las tasas cambia lo que se le debe al proveedor: queda quién lo hizo y de qué a qué.
+  logAction({
+    staffId,
+    venueId,
+    action: 'PURCHASE_ORDER_FEES_UPDATED',
+    entity: 'PurchaseOrder',
+    entityId: updatedOrder.id,
+    data: {
+      orderNumber: updatedOrder.orderNumber,
+      taxRateAnterior: new Decimal(antes.taxRate).toString(),
+      taxRateNuevo: new Decimal(updatedOrder.taxRate).toString(),
+      commissionRateAnterior: new Decimal(antes.commissionRate).toString(),
+      commissionRateNuevo: new Decimal(updatedOrder.commissionRate).toString(),
+      totalAnterior: new Decimal(antes.total).toString(),
+      totalNuevo: new Decimal(updatedOrder.total).toString(),
     },
   })
 
@@ -2519,13 +2564,13 @@ async function updatePurchaseOrderStatusBasedOnItems(
       ? { receivedBy: staffId, receivedDate: purchaseOrder.receivedDate ?? new Date() }
       : {}
 
-  // Update status if changed
-  if (newStatus !== purchaseOrder.status || Object.keys(selloDeRecepcion).length > 0) {
-    await client.purchaseOrder.update({
-      where: { id: purchaseOrderId },
-      data: { status: newStatus, ...selloDeRecepcion },
-    })
-  }
+  // Siempre, aunque el estado no cambie (D51, Codex r1 #3): todo escritor de un renglón pasa por aquí con la orden bloqueada, y
+  // subir la versión es lo que hace que una edición abierta antes reciba «La orden cambió mientras la editabas» en vez de
+  // recrear los renglones encima de lo que se acaba de guardar (una nota, un «Dañado»).
+  await client.purchaseOrder.update({
+    where: { id: purchaseOrderId },
+    data: { status: newStatus, ...selloDeRecepcion, updatedAt: new Date() },
+  })
 }
 
 /**

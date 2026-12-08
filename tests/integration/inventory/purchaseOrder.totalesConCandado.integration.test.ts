@@ -1,0 +1,299 @@
+import prisma from '@/utils/prismaClient'
+import {
+  createPurchaseOrder,
+  deletePurchaseOrder,
+  recalculatePurchaseOrderStatus,
+  updatePurchaseOrder,
+  updatePurchaseOrderFees,
+} from '@/services/dashboard/purchaseOrder.service'
+import { Decimal } from '@prisma/client/runtime/library'
+import { Prisma } from '@prisma/client'
+
+// D51 (hz:77bc0e80:D51, Codex r3 de D43 #1 y #3): editar renglones y «Editar tarifas» calculan los totales con lo que hay en la orden
+// BAJO SU CANDADO, siempre desde los renglones; y quien guarda una orden que cambió desde que la abrió recibe un 409.
+describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas guarden a la vez', () => {
+  const venueIds: string[] = []
+  const orgIds: string[] = []
+  const staffIds: string[] = []
+
+  async function negocio() {
+    const sufijo = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    const org = await prisma.organization.create({
+      data: { name: `D51 ${sufijo}`, email: `d51-${sufijo}@avoqado.test`, phone: '5550000000', type: 'RESTAURANT' },
+    })
+    orgIds.push(org.id)
+    const venue = await prisma.venue.create({
+      data: { organizationId: org.id, name: `D51 ${sufijo}`, slug: `d51-${sufijo}`, timezone: 'America/Mexico_City', currency: 'MXN' },
+    })
+    venueIds.push(venue.id)
+    const staff = await prisma.staff.create({ data: { email: `d51-${sufijo}@example.invalid`, firstName: 'Dueño', lastName: 'D51' } })
+    staffIds.push(staff.id)
+    const supplier = await prisma.supplier.create({ data: { venueId: venue.id, name: `Proveedor ${sufijo}` } })
+    const rawMaterial = await prisma.rawMaterial.create({
+      data: {
+        venueId: venue.id,
+        name: `Insumo ${sufijo}`,
+        sku: `D51-${sufijo}`.slice(0, 60),
+        category: 'OTHER',
+        currentStock: new Decimal(0),
+        unit: 'KILOGRAM',
+        unitType: 'WEIGHT',
+        minimumStock: new Decimal(0),
+        reorderPoint: new Decimal(10),
+        costPerUnit: new Decimal(5),
+        avgCostPerUnit: new Decimal(5),
+      },
+    })
+    return { venueId: venue.id, supplierId: supplier.id, rawMaterialId: rawMaterial.id, staffId: staff.id }
+  }
+  type Negocio = Awaited<ReturnType<typeof negocio>>
+
+  const crear = (n: Negocio, unitPrice: number, taxRate = 0.16, commissionRate = 0) =>
+    createPurchaseOrder(n.venueId, {
+      supplierId: n.supplierId,
+      orderDate: new Date().toISOString(),
+      taxRate,
+      commissionRate,
+      shippingAddressType: 'VENUE',
+      items: [{ rawMaterialId: n.rawMaterialId, quantityOrdered: 1, unit: 'KILOGRAM', unitPrice }],
+    })
+
+  const renglones = (n: Negocio, unitPrice: number) => [{ rawMaterialId: n.rawMaterialId, quantityOrdered: 1, unit: 'KILOGRAM', unitPrice }]
+
+  const leer = (id: string) => prisma.purchaseOrder.findUniqueOrThrow({ where: { id } })
+
+  /** El total que corresponde a lo guardado: Σ precio × cantidad × (1 + IVA + comisión), al centavo como la columna. */
+  async function totalQueCorresponde(id: string) {
+    const orden = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id }, include: { items: true } })
+    const subtotal = orden.items.reduce((s, i) => s.add(new Decimal(i.unitPrice).mul(i.quantityOrdered)), new Decimal(0))
+    return subtotal.mul(new Decimal(1).add(orden.taxRate).add(orden.commissionRate)).toDecimalPlaces(2).toFixed(2)
+  }
+
+  /** Otra persona tiene la orden bloqueada: corre `mientras` con el candado puesto y suelta cuando se le pide. */
+  function otraPersonaConLaOrden(venueId: string, id: string, mientras: (tx: Prisma.TransactionClient) => Promise<unknown>) {
+    let soltar!: () => void
+    const suelta = new Promise<void>(r => (soltar = r))
+    let avisar!: () => void
+    const tieneElCandado = new Promise<void>(r => (avisar = r))
+    const termino = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`)
+        avisar()
+        await suelta
+        await mientras(tx)
+      },
+      { timeout: 20_000, maxWait: 5_000 },
+    )
+    return { tieneElCandado, soltar, termino }
+  }
+
+  const esperar = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+  afterEach(async () => {
+    if (venueIds.length > 0) {
+      await prisma.purchaseOrderItem.deleteMany({ where: { purchaseOrder: { venueId: { in: venueIds } } } })
+      await prisma.purchaseOrder.deleteMany({ where: { venueId: { in: venueIds } } })
+      await prisma.supplier.deleteMany({ where: { venueId: { in: venueIds } } })
+      await prisma.rawMaterial.deleteMany({ where: { venueId: { in: venueIds } } })
+      await prisma.activityLog.deleteMany({ where: { venueId: { in: venueIds } } })
+      await prisma.venue.deleteMany({ where: { id: { in: venueIds } } })
+    }
+    if (staffIds.length > 0) await prisma.staff.deleteMany({ where: { id: { in: staffIds } } })
+    if (orgIds.length > 0) await prisma.organization.deleteMany({ where: { id: { in: orgIds } } })
+    venueIds.length = 0
+    orgIds.length = 0
+    staffIds.length = 0
+  })
+
+  afterAll(async () => {
+    await prisma.$disconnect()
+  })
+
+  it('🔴 «Editar tarifas» con las mismas tasas no cambia el total: $10.013 al 16 % sigue en $11.62 (Codex r3 #3)', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 10.013)
+    expect(new Decimal((await leer(orden.id)).total).toFixed(2)).toBe('11.62')
+
+    await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.16, commissionRate: 0 })
+
+    expect(new Decimal((await leer(orden.id)).total).toFixed(2)).toBe('11.62')
+  })
+
+  it('🔴 el COMPRADOR cambia renglones mientras el DUEÑO cambia las tasas: el total cuadra con las tasas guardadas ($236, no $242)', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 100, 0.16, 0.05)
+
+    const dueno = otraPersonaConLaOrden(n.venueId, orden.id, tx =>
+      tx.purchaseOrder.update({ where: { id: orden.id }, data: { taxRate: new Decimal('0.08'), commissionRate: new Decimal('0.10') } }),
+    )
+    await dueno.tieneElCandado
+    const comprador = updatePurchaseOrder(n.venueId, orden.id, { items: renglones(n, 200) } as never, n.staffId)
+    await esperar(400) // el comprador ya leyó lo que lee sin candado y espera el de la orden
+    dueno.soltar()
+    await dueno.termino
+    await comprador
+
+    const guardada = await leer(orden.id)
+    expect(new Decimal(guardada.taxRate).toString()).toBe('0.08')
+    expect(new Decimal(guardada.total).toFixed(2)).toBe('236.00')
+    expect(new Decimal(guardada.total).toFixed(2)).toBe(await totalQueCorresponde(orden.id))
+  })
+
+  it('🔴 el DUEÑO guarda «Editar tarifas» mientras el COMPRADOR cambia renglones: el total cuadra con los renglones ($236, no $118)', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 100, 0.16, 0.05)
+    const [renglon] = await prisma.purchaseOrderItem.findMany({ where: { purchaseOrderId: orden.id }, take: 1 })
+
+    // Como guarda la edición real: renglón y totales de la orden juntos, con las tasas de ese momento (16 % + 5 % = $242).
+    const comprador = otraPersonaConLaOrden(n.venueId, orden.id, async tx => {
+      await tx.purchaseOrderItem.update({ where: { id: renglon.id }, data: { unitPrice: new Decimal(200), total: new Decimal(200) } })
+      await tx.purchaseOrder.update({
+        where: { id: orden.id },
+        data: { subtotal: new Decimal(200), taxAmount: new Decimal(32), commission: new Decimal(10), total: new Decimal(242) },
+      })
+    })
+    await comprador.tieneElCandado
+    const dueno = updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.08, commissionRate: 0.1 })
+    await esperar(400)
+    comprador.soltar()
+    await comprador.termino
+    await dueno
+
+    const guardada = await leer(orden.id)
+    expect(new Decimal(guardada.total).toFixed(2)).toBe('236.00')
+    expect(new Decimal(guardada.subtotal).toFixed(2)).toBe('200.00')
+    expect(new Decimal(guardada.total).toFixed(2)).toBe(await totalQueCorresponde(orden.id))
+  })
+
+  it('🔴 guardar con la versión con que se abrió, si la orden cambió, contesta 409 y no escribe nada', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 100)
+    const abiertaCon = (await leer(orden.id)).updatedAt.toISOString()
+    await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.08 })
+    const antes = await leer(orden.id)
+
+    await expect(
+      updatePurchaseOrder(n.venueId, orden.id, { items: renglones(n, 300), version: abiertaCon } as never, n.staffId),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'PURCHASE_ORDER_CHANGED' })
+    await expect(updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.16, version: abiertaCon } as never)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PURCHASE_ORDER_CHANGED',
+    })
+
+    const despues = await leer(orden.id)
+    expect(new Decimal(despues.total).toFixed(2)).toBe(new Decimal(antes.total).toFixed(2))
+    expect(despues.updatedAt.getTime()).toBe(antes.updatedAt.getTime())
+  })
+
+  it('con la versión vigente sí guarda, y sin versión (pantallas viejas) guarda como antes', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 100)
+    const vigente = (await leer(orden.id)).updatedAt.toISOString()
+
+    await updatePurchaseOrder(n.venueId, orden.id, { items: renglones(n, 150), version: vigente } as never, n.staffId)
+    expect(new Decimal((await leer(orden.id)).total).toFixed(2)).toBe('174.00')
+
+    await updatePurchaseOrder(n.venueId, orden.id, { items: renglones(n, 200) } as never, n.staffId)
+    expect(new Decimal((await leer(orden.id)).total).toFixed(2)).toBe('232.00')
+  })
+
+  it('«Editar tarifas» queda en la bitácora del dueño con quién la cambió y de qué a qué', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 100)
+
+    await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.08 }, n.staffId)
+
+    // La bitácora se escribe sin esperarla (nunca frena ni tumba la operación): se le da hasta 2 s.
+    let registro = null
+    for (let i = 0; i < 20 && !registro; i++) {
+      registro = await prisma.activityLog.findFirst({
+        where: { venueId: n.venueId, entityId: orden.id, action: 'PURCHASE_ORDER_FEES_UPDATED' },
+      })
+      if (!registro) await esperar(100)
+    }
+    expect(registro).toMatchObject({ staffId: n.staffId, entity: 'PurchaseOrder' })
+    expect(registro?.data).toMatchObject({ taxRateAnterior: '0.16', taxRateNuevo: '0.08', totalAnterior: '116', totalNuevo: '108' })
+  })
+
+  // ── Ronda 1 de Codex ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  it('🔴 una cantidad con más de 3 decimales se calcula como se guarda: 0.9996 kg × $10.014 al 16 % da $11.62 (Codex r1 #1)', async () => {
+    const n = await negocio()
+    const orden = await createPurchaseOrder(n.venueId, {
+      supplierId: n.supplierId,
+      orderDate: new Date().toISOString(),
+      taxRate: 0.16,
+      commissionRate: 0,
+      shippingAddressType: 'VENUE',
+      items: [{ rawMaterialId: n.rawMaterialId, quantityOrdered: 0.9996, unit: 'KILOGRAM', unitPrice: 10.014 }],
+    })
+    const guardada = await leer(orden.id)
+    expect(new Decimal(guardada.total).toFixed(2)).toBe('11.62')
+    expect(new Decimal(guardada.total).toFixed(2)).toBe(await totalQueCorresponde(orden.id))
+  })
+
+  it('🔴 «Editar tarifas» con las mismas tasas no escribe nada: ni total, ni versión, ni bitácora (Codex r1 #5)', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 100, 0.16, 0.05)
+    const antes = await leer(orden.id)
+
+    await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.16, commissionRate: 0.05 }, n.staffId)
+
+    const despues = await leer(orden.id)
+    expect(despues.updatedAt.getTime()).toBe(antes.updatedAt.getTime())
+    expect(new Decimal(despues.total).toFixed(2)).toBe('121.00')
+    await esperar(300) // la bitácora se escribe sin esperarla
+    expect(await prisma.activityLog.count({ where: { venueId: n.venueId, action: 'PURCHASE_ORDER_FEES_UPDATED' } })).toBe(0)
+  })
+
+  it('🔴 una compra preparada desde la factura (IVA del XML con la tasa en 0 %) conserva su IVA en «Editar tarifas» (Codex r1 #5)', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 100, 0, 0)
+    // Como la deja la factura del proveedor: subtotal $100 y $16 de impuestos del XML, con la tasa en 0 %.
+    await prisma.purchaseOrder.update({ where: { id: orden.id }, data: { taxAmount: new Decimal(16), total: new Decimal(116) } })
+
+    await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0, commissionRate: 0 })
+    expect(new Decimal((await leer(orden.id)).total).toFixed(2)).toBe('116.00')
+
+    await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0, commissionRate: 0.05 })
+    const guardada = await leer(orden.id)
+    expect(new Decimal(guardada.taxAmount).toFixed(2)).toBe('16.00')
+    expect(new Decimal(guardada.commission).toFixed(2)).toBe('5.00')
+    expect(new Decimal(guardada.total).toFixed(2)).toBe('121.00')
+  })
+
+  it('🔴 «Eliminar» espera el candado de la orden y no borra una que otra persona acaba de enviar (Codex r1 #4)', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 100)
+
+    const otra = otraPersonaConLaOrden(n.venueId, orden.id, tx =>
+      tx.purchaseOrder.update({ where: { id: orden.id }, data: { status: 'SENT' } }),
+    )
+    await otra.tieneElCandado
+    const borrar = deletePurchaseOrder(n.venueId, orden.id)
+    const resultado = borrar.then(
+      () => 'borrada',
+      (e: { statusCode?: number }) => e.statusCode,
+    )
+    await esperar(400)
+    otra.soltar()
+    await otra.termino
+
+    expect(await resultado).toBe(400)
+    expect(await prisma.purchaseOrder.count({ where: { id: orden.id } })).toBe(1)
+    expect(await prisma.purchaseOrderItem.count({ where: { purchaseOrderId: orden.id } })).toBe(1)
+  })
+
+  it('🔴 un escritor de renglones sube la versión aunque el estado no cambie: la edición abierta antes recibe 409 (Codex r1 #3)', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 100)
+    const abiertaCon = (await leer(orden.id)).updatedAt.toISOString()
+    await esperar(5)
+
+    await recalculatePurchaseOrderStatus(n.venueId, orden.id, n.staffId)
+
+    await expect(
+      updatePurchaseOrder(n.venueId, orden.id, { items: renglones(n, 300), version: abiertaCon } as never, n.staffId),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'PURCHASE_ORDER_CHANGED' })
+  })
+})
