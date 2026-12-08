@@ -233,6 +233,7 @@ const prismaMock: any = {
   // `fields`: el aviso de la prueba regalada compara columna contra columna (`freeTrialNoticeFor` ≠ `endDate`).
   venueFeature: Object.assign(createMockModel(), { fields: { endDate: { name: 'endDate' } } }),
   capabilityGrant: createMockModel(),
+  contratoLocal: createMockModel(),
   hybridCampaign: createMockModel(),
   hybridPurchase: createMockModel(),
   hybridContract: createMockModel(),
