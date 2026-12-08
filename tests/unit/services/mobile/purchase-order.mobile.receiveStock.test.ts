@@ -239,6 +239,26 @@ describe('receiveStock (mobile) — invariante FIFO y conversión de unidades', 
       return create
     }
 
+    // Codex r7 #3: la tablet ya no olvida un envío en duda; si la orden se cerró (cancelada, «No recibido») mientras tanto, el 400 la
+    // dejaba con «Confirmar» para siempre. Con número es «La orden cambió»: la tablet lo suelta y recarga.
+    it('🔴 con número y la orden cerrada bajo el candado, sin cruce: 409 «La orden cambió» sin escribir ni constancia', async () => {
+      const create = conConstancia()
+      mockedPrisma.purchaseOrder.findFirst.mockResolvedValueOnce(makePo([makeItem()])).mockResolvedValueOnce({ status: 'CANCELLED' })
+      mockedPrisma.purchaseOrderItem.findMany.mockResolvedValue([{ id: ITEM_ID, quantityReceived: new Decimal(0) }])
+
+      const error = await receiveStock(
+        PO_ID,
+        VENUE_ID,
+        [{ itemId: ITEM_ID, receivedQuantity: 1, quantityReceivedBefore: 0 }],
+        'staff-1',
+        'k1',
+      ).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+      expect(create).not.toHaveBeenCalled()
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+    })
+
     it('🔴 con número, un cruce contesta 409 sin escribir y SIN guardar constancia', async () => {
       const create = conConstancia()
       mockedPrisma.purchaseOrderItem.findMany.mockResolvedValue([{ id: ITEM_ID, quantityReceived: new Decimal(2) }])

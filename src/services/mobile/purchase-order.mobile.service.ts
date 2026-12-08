@@ -504,7 +504,11 @@ export async function receiveStock(
         throw ordenCambio()
       }
       const vigente = await tx.purchaseOrder.findFirst({ where: { id: poId, venueId }, select: { status: true } })
+      // Con número y «vi» (la tablet de hoy), la orden que se cerró desde que se capturó también es «La orden cambió»: la tablet
+      // suelta el envío en duda y recarga. Con el 400 se quedaba con «Confirmar» para siempre en una orden cancelada (Codex r7 #3).
+      // Sin «vi» (app vieja), el 400 como `develop` (Codex r5 #1).
       if (!vigente || !validStatuses.includes(vigente.status)) {
+        if (llave && loQueVio.size > 0) throw ordenCambio()
         throw new BadRequestError(`No se puede recibir stock en estado ${vigente?.status ?? 'desconocido'}`)
       }
       // Con número de envío, un renglón que ya no es de la orden detiene todo (sin constancia), como `develop`.
