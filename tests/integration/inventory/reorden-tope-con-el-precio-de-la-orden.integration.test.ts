@@ -1942,7 +1942,10 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
           }
         } else {
           await deliverAutoReorder(n.venueId, id)
-          await expect(resendAutoReorderEmail(n.venueId, id, staffId)).rejects.toMatchObject({ statusCode: 409, code: 'DEMO' })
+          await expect(resendAutoReorderEmail(n.venueId, id, staffId, randomUUID())).rejects.toMatchObject({
+            statusCode: 409,
+            code: 'DEMO',
+          })
         }
       } else {
         await conNegocio(n.venueId, () => confirmAutoReorder(n.venueId, id, staffId, reviewKey))
@@ -2014,7 +2017,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
 
     await deliverAutoReorder(n.venueId, id)
     expect(correo).not.toHaveBeenCalled()
-    await expect(resendAutoReorderEmail(n.venueId, id, staffId)).rejects.toMatchObject({ statusCode: 409 })
+    await expect(resendAutoReorderEmail(n.venueId, id, staffId, randomUUID())).rejects.toMatchObject({ statusCode: 409 })
     expect(await getPurchaseOrderWithReview(n.venueId, id)).toMatchObject({ status })
     expect(await getPurchaseOrderWithReview(n.venueId, id)).not.toHaveProperty('autoReorderReview')
     expect(await prisma.purchaseOrderDispatch.findUniqueOrThrow({ where: { purchaseOrderId: id } })).toMatchObject({
@@ -2133,12 +2136,15 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       mockResendSend.mockResolvedValue({ data: { id: 'qa-resent' }, error: null })
 
       const send = (key: string) => resendAutoReorderEmail(n.venueId, id, staffId, key)
-      await expect(resendAutoReorderEmail(n.venueId, id, 'viewer')).rejects.toMatchObject({ statusCode: 403 })
+      await expect(resendAutoReorderEmail(n.venueId, id, 'viewer', randomUUID())).rejects.toMatchObject({ statusCode: 403 })
       const key = randomUUID()
-      await Promise.all([send(key), send(key), send(randomUUID())])
+      const otherKey = randomUUID()
+      await send(key)
+      await send(otherKey)
       expect(mockResendSend).toHaveBeenCalledTimes(2)
       const [[mail, options], [otherMail, otherOptions]] = mockResendSend.mock.calls
-      expect(options).not.toEqual(otherOptions)
+      expect(options).toEqual({ idempotencyKey: key })
+      expect(otherOptions).toEqual({ idempotencyKey: otherKey })
       expect(mail).toEqual(otherMail)
       expect(mail).toMatchObject({ to: 'nuevo@example.invalid', text: expect.stringContaining('Total: $1740.00 MXN') })
       expect(mail.subject).toContain(orderBefore.orderNumber)
@@ -2158,6 +2164,86 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     },
   )
 
+  it.each(['lost response', 'before contacting Resend', 'double click'] as const)(
+    'r31-1: the same confirmation recovers the provider result after %s',
+    async scenario => {
+      const n = await negocioConDescuentoPorVolumen()
+      await correr(n.venueId, configR20, reordenPremium)
+      const { id, reviewKey } = await ficha(n.venueId)
+      const staffId = await crearGerente(n.venueId)
+      await confirmarSinPrimerEnvio(n.venueId, id, staffId, reviewKey)
+      const key = randomUUID()
+      const accepted = new Map<string, unknown>()
+      mockResendSend.mockImplementation(async (mail, { idempotencyKey }) => {
+        if (accepted.has(idempotencyKey)) {
+          expect(mail).toEqual(accepted.get(idempotencyKey))
+        } else {
+          accepted.set(idempotencyKey, mail)
+          if (scenario === 'lost response') throw new Error('Resend accepted, response lost')
+        }
+        return { data: { id: 'qa-resent' }, error: null }
+      })
+      correo.mockImplementation(sendThroughResend)
+      const send = () => resendAutoReorderEmail(n.venueId, id, staffId, key)
+      if (scenario === 'before contacting Resend') {
+        correo.mockRejectedValueOnce(new Error('Stopped before Resend'))
+        await expect(send()).rejects.toThrow('Stopped before Resend')
+        expect(mockResendSend).not.toHaveBeenCalled()
+      } else if (scenario === 'lost response') {
+        await expect(send()).resolves.toMatchObject({ state: 'FAILED', uncertain: true })
+        correo.mockResolvedValueOnce({ ok: false, transient: true, notSent: true, errorCode: 'EMAIL_SERVICE_UNAVAILABLE' })
+        // An attempt that cannot contact Resend does not settle the earlier lost response.
+        await expect(send()).resolves.toMatchObject({ state: 'FAILED', uncertain: true })
+        expect(mockResendSend).toHaveBeenCalledTimes(1)
+      } else {
+        await expect(Promise.all([send(), send()])).resolves.toEqual([{ state: 'SENT' }, { state: 'SENT' }])
+      }
+      await expect(send()).resolves.toEqual({ state: 'SENT' })
+      expect([...accepted.keys()]).toEqual([key])
+      expect(mockResendSend).toHaveBeenCalledTimes(scenario === 'double click' ? 3 : scenario === 'lost response' ? 2 : 1)
+      expect(
+        await prisma.activityLog.count({
+          where: { venueId: n.venueId, staffId, entityId: id, action: 'AUTO_REORDER_EMAIL_RESEND_REQUESTED' },
+        }),
+      ).toBe(1)
+    },
+  )
+
+  it.each(['expired key', 'changed address'] as const)('r31-1: protects a prior attempt from %s', async change => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, configR20, reordenPremium)
+    const { id, reviewKey } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    await confirmarSinPrimerEnvio(n.venueId, id, staffId, reviewKey)
+    const key = randomUUID()
+    const send = () => resendAutoReorderEmail(n.venueId, id, staffId, key)
+    await expect(send()).resolves.toEqual({ state: 'SENT' })
+    if (change === 'expired key') {
+      await prisma.activityLog.updateMany({
+        where: { venueId: n.venueId, entityId: id, action: 'AUTO_REORDER_EMAIL_RESEND_REQUESTED' },
+        data: { createdAt: new Date(Date.now() - 24 * 60 * 60_000) },
+      })
+    } else {
+      await prisma.supplier.update({ where: { id: n.supplierId }, data: { email: 'otro@example.invalid' } })
+    }
+    await expect(send()).rejects.toMatchObject({ code: change === 'expired key' ? 'RESEND_KEY_EXPIRED' : 'RESEND_REQUEST_CHANGED' })
+    expect(correo).toHaveBeenCalledTimes(1)
+  })
+
+  it('r31: refuses resend if the order says SENT but already has a received quantity', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, configR20, reordenPremium)
+    const { id, reviewKey } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    await confirmarSinPrimerEnvio(n.venueId, id, staffId, reviewKey)
+    await prisma.purchaseOrderItem.updateMany({ where: { purchaseOrderId: id }, data: { quantityReceived: 1 } })
+    await expect(getPurchaseOrderWithReview(n.venueId, id)).resolves.toMatchObject({
+      autoReorderResend: { blockedReason: 'ORDER_NOT_SENT' },
+    })
+    await expect(resendAutoReorderEmail(n.venueId, id, staffId, randomUUID())).rejects.toMatchObject({ code: 'ORDER_NOT_SENT' })
+    expect(correo).not.toHaveBeenCalled()
+  })
+
   it('b22: stops resend when the supplier has no email or the order was cancelled', async () => {
     const n = await negocioConDescuentoPorVolumen()
     await correr(n.venueId, configR20, reordenPremium)
@@ -2165,9 +2251,9 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     const staffId = await crearGerente(n.venueId)
     await confirmarSinPrimerEnvio(n.venueId, id, staffId, reviewKey)
     await prisma.supplier.update({ where: { id: n.supplierId }, data: { email: null } })
-    await expect(resendAutoReorderEmail(n.venueId, id, staffId)).rejects.toMatchObject({ code: 'NO_EMAIL' })
+    await expect(resendAutoReorderEmail(n.venueId, id, staffId, randomUUID())).rejects.toMatchObject({ code: 'NO_EMAIL' })
     await cancelPurchaseOrder(n.venueId, id, 'Cancelación de prueba', staffId)
-    await expect(resendAutoReorderEmail(n.venueId, id, staffId)).rejects.toMatchObject({ code: 'ORDER_NOT_SENT' })
+    await expect(resendAutoReorderEmail(n.venueId, id, staffId, randomUUID())).rejects.toMatchObject({ code: 'ORDER_NOT_SENT' })
     expect(correo).not.toHaveBeenCalled()
   })
 

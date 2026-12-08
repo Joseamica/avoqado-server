@@ -38,7 +38,7 @@ jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...a: unknown[]) => mockP
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
     venueFilter: (v?: string) => {
-      if (v && v !== 'v1') throw new Error('ScopeError: venue out of scope')
+      if (v && !['v1', 'v2'].includes(v)) throw new Error('ScopeError: venue out of scope')
       return { venueId: { in: ['v1'] } }
     },
     requirePermission: jest.fn(),
@@ -295,9 +295,15 @@ it.each(['SENDING', 'SENT', 'FAILED'])('previews and confirms a deliberate resen
     preview: 'OC-123 · ¿Reenviar el pedido a Proveedor? Si ya lo recibió, le llegará otra vez.',
   })
   expect(mockResend).not.toHaveBeenCalled()
-  mockResend.mockResolvedValueOnce({ state: 'SENT' })
-  const result = parse(await call('resend_purchase_order_email', { ...args, confirm: true, confirmationKey: preview.confirmationKey }))
-  expect(result).toMatchObject({ ok: true, emailState: 'SENT' })
+  mockResend.mockResolvedValueOnce({ state: 'FAILED', uncertain: true }).mockResolvedValueOnce({ state: 'SENT' })
+  const confirmation = { ...args, confirm: true, confirmationKey: preview.confirmationKey, confirmationToken: preview.confirmationToken }
+  expect(parse(await call('resend_purchase_order_email', confirmation))).toMatchObject({
+    ok: false,
+    emailState: 'FAILED',
+    uncertain: true,
+  })
+  expect(parse(await call('resend_purchase_order_email', confirmation))).toMatchObject({ ok: true, emailState: 'SENT' })
+  expect(mockResend).toHaveBeenCalledTimes(2)
   expect(mockResend).toHaveBeenCalledWith('v1', 'po1', 's1', preview.confirmationKey, { source: 'customer-mcp' })
 })
 
@@ -307,5 +313,26 @@ it('shows why a cancelled order cannot be resent', async () => {
     ok: false,
     error: 'La orden debe seguir Enviada.',
   })
+  expect(mockResend).not.toHaveBeenCalled()
+})
+
+it.each([
+  { venueId: 'v1', purchaseOrderId: 'po2' },
+  { venueId: 'v2', purchaseOrderId: 'po1' },
+])('r31-3: refuses to execute a confirmation for another destination %j', async other => {
+  mockEmailReview.mockResolvedValueOnce({
+    orderNumber: 'OC-A',
+    autoReorderResend: { blockedReason: null, supplierName: 'Proveedor' },
+  })
+  const preview = parse(await call('resend_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
+  const result = parse(
+    await call('resend_purchase_order_email', {
+      ...other,
+      confirm: true,
+      confirmationKey: preview.confirmationKey,
+      confirmationToken: preview.confirmationToken,
+    }),
+  )
+  expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/confirmación.*folio.*sucursal/i) })
   expect(mockResend).not.toHaveBeenCalled()
 })

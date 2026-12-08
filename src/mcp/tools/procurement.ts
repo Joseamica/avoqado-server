@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { issueConfirmation, validConfirmation } from '../confirmation'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { createSupplier, getSuppliersPage } from '@/services/dashboard/supplier.service'
@@ -329,33 +330,45 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'resend_purchase_order_email',
-    'Check or request a new email for one confirmed automatic purchase order. Requires the operator to confirm the resend. The order and its spend stay as recorded.',
+    'Check or request a new email for one confirmed automatic purchase order. Preview first, then send only after the operator approves. Pass confirm:true with the confirmationKey and confirmationToken from that preview. If the result is uncertain, repeat with the same confirmation arguments. The order and its spend stay as recorded.',
     {
       venueId: z.string().cuid(),
       purchaseOrderId: z.string().cuid(),
       confirmationKey: z.string().uuid().optional(),
+      confirmationToken: z.string().optional(),
       confirm: z.boolean().optional(),
     },
-    async ({ venueId, purchaseOrderId, confirmationKey, confirm }) => {
+    async ({ venueId, purchaseOrderId, confirmationKey, confirmationToken, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory:update', venueId)
       guard.requirePermission('mcp:write', venueId)
       const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
-      if (confirm && confirmationKey) {
+      const tool = 'resend_purchase_order_email'
+      if (confirm && (confirmationKey || confirmationToken)) {
+        if (!confirmationKey || !validConfirmation(confirmationToken, scope, tool, { venueId, purchaseOrderId, confirmationKey })) {
+          return text({ ok: false, error: 'La confirmación no corresponde a este folio y sucursal o ya venció. Solicita la vista previa.' })
+        }
         const result = await resendAutoReorderEmail(venueId, purchaseOrderId, scope.staffId, confirmationKey, await mcpProvenance(scope))
-        return text({ ok: result?.state !== 'FAILED', purchaseOrderId, emailState: result?.state ?? null, uncertain: result?.uncertain })
+        return text({
+          ok: result.state === 'SENT',
+          purchaseOrderId,
+          emailState: result.state,
+          uncertain: 'uncertain' in result ? result.uncertain : undefined,
+        })
       }
       const order = await getPurchaseOrderWithReview(venueId, purchaseOrderId)
       const resend = order?.autoReorderResend
       if (!order || !resend) return text({ ok: false, error: resendBlockMessages.NO_SUMMARY })
       if (resend.blockedReason) return text({ ok: false, error: resendBlockMessages[resend.blockedReason] })
+      const key = randomUUID()
       return text({
         ok: false,
         requiresConfirmation: true,
         purchaseOrderId,
-        confirmationKey: randomUUID(),
+        confirmationKey: key,
+        confirmationToken: issueConfirmation(scope, tool, { venueId, purchaseOrderId, confirmationKey: key }),
         preview: `${order.orderNumber} · ¿Reenviar el pedido a ${resend.supplierName}? Si ya lo recibió, le llegará otra vez.`,
       })
     },

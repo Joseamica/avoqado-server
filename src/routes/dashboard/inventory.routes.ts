@@ -1113,6 +1113,11 @@ router.post(
         venueId: z.string().cuid('Sucursal inválida'),
         purchaseOrderId: z.string().cuid('Orden de compra inválida'),
       }),
+      body: z.object({
+        confirmationKey: z
+          .string()
+          .regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i, 'La confirmación del reenvío no es válida'),
+      }),
     }),
   ),
   purchaseOrderController.resendAutoReorder,
