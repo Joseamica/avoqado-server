@@ -469,6 +469,7 @@ describe('motor', () => {
       espejo: false,
       ambito: { productos: [], categorias: [categoriaCafeId] },
       renglones: { [cafe.id]: 1000, [pan.id]: 500 },
+      ambitoPorRenglon: { [cafe.id]: true, [pan.id]: true }, // D4: anotados al aplicarlo y en la ronda
     })
     expect(await cabecera(orderId)).toEqual({ subtotal: 150, descuento: 15, total: 135, saldo: 135 })
   })
@@ -530,7 +531,7 @@ describe('motor', () => {
     } as any)
     const { applyDiscountToOrder } = await import('@/services/dashboard/discountEngine.service')
     expect(await applyDiscountToOrder(o.id, cat.id, staffVenueId, undefined, venueId)).toMatchObject({ success: true, amount: 15 })
-    const [cafe, pan] = [await renglonDe(o.id, cafeId), await renglonDe(o.id, panId)]
+    const [cafe, pan, llavero] = [await renglonDe(o.id, cafeId), await renglonDe(o.id, panId), await renglonDe(o.id, llaveroId)]
     const { version } = await prisma.order.findUniqueOrThrow({ where: { id: o.id }, select: { version: true } })
 
     await removeOrderItem(venueId, o.id, pan.id, version)
@@ -544,8 +545,72 @@ describe('motor', () => {
       espejo: false,
       ambito: { productos: [], categorias: [categoriaCafeId] },
       renglones: { [cafe.id]: 1000 },
+      // D4: lo anotado al aplicarlo se queda (el del pan, ya borrado, no estorba).
+      ambitoPorRenglon: { [cafe.id]: true, [pan.id]: true, [llavero.id]: false },
     })
     expect(await cabecera(o.id)).toEqual({ subtotal: 200, descuento: 10, total: 190, saldo: 190 })
+  })
+})
+
+/**
+ * D4 (hz:518a5782): un % de categoría ya aplicado conserva qué productos abarcaba al aplicarlo (Square, visto: la cuenta abierta
+ * conserva el descuento como estaba). Si el DUEÑO cambia un producto de categoría en el panel, lo aplicado no se mueve.
+ */
+describe('🔴 D4 (hz:518a5782): el DUEÑO mueve un producto de categoría con la cuenta abierta', () => {
+  /** La cuenta de la ficha: A y B de $100, el 80 % a la categoría de A y un fijo de $10 ⇒ $110; luego B pasa a la categoría de A. */
+  async function cuentaDeLaFicha() {
+    const dentro = await prisma.menuCategory.create({ data: { venueId, name: 'D4 dentro', slug: `d4-dentro-${randomUUID()}` } })
+    const fuera = await prisma.menuCategory.create({ data: { venueId, name: 'D4 fuera', slug: `d4-fuera-${randomUUID()}` } })
+    const producto = (nombre: string, categoryId: string) =>
+      prisma.product.create({ data: { venueId, categoryId, name: nombre, sku: `D4-${randomUUID()}`, price: 100 } })
+    const [a, b] = [await producto('D4 A', dentro.id), await producto('D4 B', fuera.id)]
+    const ochenta = await prisma.discount.create({
+      data: { venueId, name: `80 % D4 ${randomUUID()}`, type: 'PERCENTAGE', value: 80, scope: 'CATEGORY', targetCategoryIds: [dentro.id] },
+    })
+    const o = await crearEnTerminal(venueId, {
+      items: [
+        { productId: a.id, quantity: 1, unitPrice: 100 },
+        { productId: b.id, quantity: 1, unitPrice: 100 },
+      ],
+      staffId,
+      taxAmount: 0,
+      subtotal: 200,
+      total: 200,
+      tip: 0,
+    } as any)
+    expect(await applyDiscountToOrder(o.id, ochenta.id, staffVenueId, undefined, venueId)).toMatchObject({ success: true, amount: 80 })
+    await applyManualDiscount(o.id, 'FIXED_AMOUNT', 10, 'Fijo $10', staffVenueId, undefined, undefined, venueId)
+    expect(await cabecera(o.id)).toEqual({ subtotal: 200, descuento: 90, total: 110, saldo: 110 })
+    const [renglonA, renglonB] = [await renglonDe(o.id, a.id), await renglonDe(o.id, b.id)]
+    const pct = (await filas(o.id)).find(f => f.discountId === ochenta.id)!
+    await prisma.product.update({ where: { id: b.id }, data: { categoryId: dentro.id } }) // el DUEÑO, en el panel
+    const fijo = (await filas(o.id)).find(f => f.discountId === null)!
+    return { orderId: o.id, fijo, pct, renglonA, renglonB }
+  }
+
+  it.each(['terminal', 'móvil'] as const)(
+    '🔴 antes/después: el GERENTE quita el fijo de $10 (%s) ⇒ la cuenta sube a $120 (hoy bajaba a $40)',
+    async camino => {
+      const { orderId, fijo, pct } = await cuentaDeLaFicha()
+      if (camino === 'terminal') await removeDiscountFromOrder(orderId, fijo.id, staffId, venueId)
+      else await removeOrderDiscount(venueId, orderId, fijo.id, staffId)
+      expect(Number((await prisma.orderDiscount.findUniqueOrThrow({ where: { id: pct.id } })).amount)).toBe(80)
+      expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 80, total: 120, saldo: 120 })
+    },
+  )
+
+  it('🔴 antes/después: una ronda tras el cambio no infla el 80 % ($80 y la cuenta en $210; hoy $160 y $130)', async () => {
+    const { orderId, pct, renglonA, renglonB } = await cuentaDeLaFicha()
+    await addItemsToOrder(venueId, orderId, [{ productId: llaveroId, quantity: 1 }], await version(orderId))
+    const despues = await prisma.orderDiscount.findUniqueOrThrow({ where: { id: pct.id } })
+    expect(Number(despues.amount)).toBe(80)
+    expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 90, total: 210, saldo: 210 })
+    // Lo anotado al aplicarlo (A dentro, B fuera) manda sobre la categoría de hoy; el llavero nuevo, con la de hoy (fuera).
+    const llavero = await renglonDe(orderId, llaveroId)
+    expect(despues.reparto).toMatchObject({
+      renglones: { [renglonA.id]: 8000 },
+      ambitoPorRenglon: { [renglonA.id]: true, [renglonB.id]: false, [llavero.id]: false },
+    })
   })
 })
 
