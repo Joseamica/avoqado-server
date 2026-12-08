@@ -68,6 +68,8 @@ describe('reservation availability controller boundaries', () => {
     jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue(settings)
     // resetAllMocks borra el default del setup: sin conexiones de pases, el gancho de sincronización no escribe nada.
     prismaMock.aggregatorConnection.findMany.mockResolvedValue([])
+    // hz:6ecaa6e1:D2: «ya cancelada» contesta las clases devueltas que puede usar (como su liga); aquí, ninguna.
+    prismaMock.creditTransaction.aggregate.mockResolvedValue({ _sum: { quantity: null } } as any)
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'UTC' })
     prismaMock.venue.findFirst.mockResolvedValue({
       id: 'venue-1',

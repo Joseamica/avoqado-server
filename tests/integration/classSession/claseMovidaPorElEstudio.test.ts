@@ -369,6 +369,17 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
     expect(res.json.mock.calls[0][0]).toMatchObject({ status: 'CANCELLED', creditsRefunded: 1 })
   })
 
+  // Full-testing (8-dic): se perdió la respuesta y la página repite la MISMA cancelación. La segunda respuesta dice la clase que ya se
+  // le devolvió (no 0), sin devolver otra: el aviso «Te devolvimos 1 crédito» no desaparece.
+  it('🔴 repetir la cancelación (respuesta perdida) contesta la misma clase devuelta, sin devolver otra', async () => {
+    const { balanceId, cancelSecret } = await movida()
+    await confirmarEnLaLiga(cancelSecret, { expectedCreditsRefunded: 1 })
+    const { res, next } = await confirmarEnLaLiga(cancelSecret, { expectedCreditsRefunded: 1 })
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json.mock.calls[0][0]).toMatchObject({ status: 'CANCELLED', creditsRefunded: 1 })
+    expect(await saldo(balanceId)).toBe(5)
+  })
+
   // Codex r2 #5: la liga de una reserva ya cancelada sigue diciendo lo que se le devolvió, aunque se abra después del inicio.
   it('🔴 la liga de la cancelada sigue diciendo «Te devolvimos 1 crédito» después del inicio', async () => {
     const { reservationId, cancelSecret } = await movida()

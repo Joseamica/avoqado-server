@@ -2367,14 +2367,20 @@ function computeCancellationPreview(args: {
 /**
  * POST /public/venues/:venueSlug/reservations/:cancelSecret/cancel
  */
-/** La respuesta de cancelar cuando la reserva ya estaba cancelada: la misma forma, sin clases devueltas en esta llamada. */
-function respuestaDeYaCancelada(r: {
-  confirmationCode: string
-  status: string
-  cancelledAt: Date | null
-  depositStatus: string | null
-  refundStatus?: string | null
-}) {
+/**
+ * La respuesta de cancelar cuando la reserva ya estaba cancelada: la misma forma. `creditsRefunded` son las clases que ya se le
+ * devolvieron y puede usar, como dice su liga (hz:6ecaa6e1:D2): si se perdió la respuesta y la página repite, no dice «0».
+ */
+function respuestaDeYaCancelada(
+  r: {
+    confirmationCode: string
+    status: string
+    cancelledAt: Date | null
+    depositStatus: string | null
+    refundStatus?: string | null
+  },
+  creditsRefunded = 0,
+) {
   return {
     confirmationCode: r.confirmationCode,
     status: r.status,
@@ -2382,7 +2388,7 @@ function respuestaDeYaCancelada(r: {
     depositStatus: r.depositStatus,
     // hz:ea4f509b:D2 (campo nuevo, opcional): la devolución del depósito (PENDING = en proceso, SUCCEEDED, FAILED).
     refundStatus: r.refundStatus ?? null,
-    creditsRefunded: 0,
+    creditsRefunded,
     refundPolicy: null,
   }
 }
@@ -2505,11 +2511,15 @@ async function cancelarDesdeLaLiga(
     if (ahora && (ahora.id !== reservation.id || ahora.changedToReservationId)) {
       throw await reservationService.reservaCambiada(reservation.venueId, reservation.id)
     }
-    if (ahora?.status === 'CANCELLED') return respuestaDeYaCancelada(ahora)
+    if (ahora?.status === 'CANCELLED') {
+      return respuestaDeYaCancelada(ahora, await clasesDevueltas(ahora, ahora.cancelledAt ?? decididaEn))
+    }
     throw err
   }
   // La canceló otro a la vez (el servicio contesta «listo» con lo que quedó): sin otro correo.
-  if (cancelled.yaEstabaCancelada) return respuestaDeYaCancelada(cancelled)
+  if (cancelled.yaEstabaCancelada) {
+    return respuestaDeYaCancelada(cancelled, await clasesDevueltas(reservation, cancelled.cancelledAt ?? decididaEn))
+  }
 
   // Fire the cancellation email best-effort. Customer already has the API
   // response confirming the cancel succeeded — a mail failure shouldn't
