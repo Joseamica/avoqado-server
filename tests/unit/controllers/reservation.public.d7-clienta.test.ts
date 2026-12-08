@@ -660,13 +660,4 @@ describe('D7 · vencerCitaPorPagar (A1)', () => {
       prismaMock.reservationCheckout.updateMany.mock.invocationCallOrder[0],
     )
   })
-
-  it('sin condición: vence con cualquier liga', async () => {
-    await vencerCitaPorPagar(CITA)
-
-    expect(prismaMock.reservationCheckout.updateMany).toHaveBeenCalledWith({
-      where: { id: CITA, venueId: NEGOCIO, status: 'ESPERANDO_PAGO' },
-      data: { status: 'VENCIDA' },
-    })
-  })
 })

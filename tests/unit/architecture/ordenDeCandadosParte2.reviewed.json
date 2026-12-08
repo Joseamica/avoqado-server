@@ -1154,6 +1154,12 @@
       "cantidad": 1,
       "serializable": true
     },
+    "src/services/reservation/citaPorPagar.service.ts#guardarCitaPorPagar": {
+      "etiqueta": "abrirCitaPorPagar",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:ea4f509b:D7: el orden del alta de una cita: lockAppointmentVenue → SlotHold FOR UPDATE → actualiza el apartado e inserta la cita por pagar. No toca tablas protegidas; la etiqueta es la de la operación pública (abrirCitaPorPagar)."
+    },
     "src/services/shared/cuponDeLaVenta.ts#finalizeCouponsForOrder": {
       "etiqueta": "finalizeCouponsForOrder",
       "cantidad": 1
