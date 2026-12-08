@@ -510,6 +510,7 @@ model Venue {
   staffAssignments            StaffAssignment[]
   pricingPolicies             PricingPolicy[]
   wasteReports                InventoryWasteReport[]
+  productionRuns              InventoryProductionRun[]
   rawMaterialMovements        RawMaterialMovement[]
   lowStockAlerts              LowStockAlert[]
   stockBatches                StockBatch[] // FIFO batch tracking
@@ -2690,6 +2691,26 @@ model InventoryWasteReport {
   @@index([reportedByStaffId])
 }
 
+// Una corrida de «Registrar producción» (hz:ddfcd1d0:D4). Se inserta en la MISMA transacción que los lotes y los incrementos:
+// la misma clave con el mismo contenido devuelve `result` sin escribir nada, y nunca suma dos veces (no vence, a diferencia de
+// IdempotencyRequest, que guarda la respuesta después del commit).
+model InventoryProductionRun {
+  id             String   @id @default(cuid())
+  venueId        String
+  venue          Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  idempotencyKey String
+  requestHash    String
+  result         Json
+  createdById    String?
+  createdAt      DateTime @default(now())
+  // «Deshacer producción» (hz:ddfcd1d0:D4, founder 7-dic): la corrida no se borra; queda marcada con quién y cuándo, una sola vez.
+  undoneAt       DateTime?
+  undoneById     String?
+
+  @@unique([venueId, idempotencyKey])
+  @@index([venueId, createdAt])
+}
+
 model InventoryMovement {
   id          String    @id @default(cuid())
   inventoryId String
@@ -2888,6 +2909,12 @@ model RawMaterial {
 
   // Notifications
   notifyOnLowStock Boolean @default(true) // When false, low stock alerts still created but notifications are not sent
+
+  // «Lo hacemos aquí» (hz:ddfcd1d0:D4): sólo dice que aparece en «Registrar producción». No cambia venta, merma ni reembolso.
+  producedInHouse Boolean @default(false)
+  // La última corrida de «Registrar producción» de este insumo (hz:ddfcd1d0:D4, dirección A del 7-dic). Sólo la escribe esa corrida,
+  // bajo el candado del insumo; el panel manda la que vio y, si ya hay otra, el SERVIDOR no suma y pregunta «¿Es otra tanda?».
+  lastProductionRunId String?
 
   // Status
   active      Boolean   @default(true)
