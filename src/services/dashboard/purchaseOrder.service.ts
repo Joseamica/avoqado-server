@@ -1255,6 +1255,14 @@ export async function receivePurchaseOrder(
         // convierte AQUÍ, en el borde, y todo lo de abajo (batch, stock,
         // movimiento) sigue viendo la unidad base como siempre.
         const purchased = purchasedQuantityInBaseUnit(orderItem, receivedItem.quantityReceived, orderItemRawMaterial)
+        // Lo que al convertir a la unidad del insumo queda en 0 (0.4 g de un insumo en kilos: el inventario guarda 3 decimales) no se
+        // guarda: diría «Recibido» sin lote ni saldo y podía cerrar la orden. Igual que la corrección del renglón (Codex r6 #3 y r8 #6).
+        if (new Prisma.Decimal(receivedItem.quantityReceived).greaterThan(0) && purchased.baseQuantity.toDecimalPlaces(3).isZero()) {
+          throw new AppError(
+            `${receivedItem.quantityReceived} ${orderItem.unit} de "${orderItemRawMaterial.name}" es menos de lo que el inventario registra en ${orderItemRawMaterial.unit} (3 decimales). Recibe una cantidad mayor o cambia la unidad del renglón.`,
+            400,
+          )
+        }
 
         // Update order item quantity received and set receiveStatus. Va ANTES del lote: `crearLoteEnTx` toma el candado del
         // insumo (D14, para pagar la deuda de un saldo negativo con el saldo de verdad), y la re-recepción por renglón

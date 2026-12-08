@@ -406,6 +406,26 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
     expect(new Decimal(entrada.costImpact).toString()).toBe('5.49')
   })
 
+  // Codex r8 #6 (hz:b269897f:D1): el POST escribía «Recibido 0.4 g» sin lote ni saldo (0.0004 kg se redondea a 0.000) y podía cerrar
+  // la orden. Igual que la corrección del renglón (r6 #3): una entrega que al convertir queda en 0 no se guarda.
+  it('🔴 POST /receive: 0.4 g de un insumo en kilos queda en 0 kg al convertir ⇒ 400 sin escribir nada', async () => {
+    const orden = mockOrder()
+    orden.items[0].rawMaterial = { ...mockRawMaterial(), unit: 'KILOGRAM' } as any
+    prismaMock.purchaseOrder.findFirst.mockResolvedValue(orden)
+
+    const error = await receivePurchaseOrder(
+      VENUE_ID,
+      PO_ID,
+      { receivedDate: '2026-10-30T18:00:00.000Z', items: [{ purchaseOrderItemId: 'poi-1', quantityReceived: 0.4 }] } as any,
+      STAFF_ID,
+    ).catch(e => e)
+
+    expect(error).toMatchObject({ statusCode: 400 })
+    expect(error.message).toContain('es menos de lo que el inventario registra')
+    expect(crearLoteEnTx).not.toHaveBeenCalled()
+    expect(prismaMock.purchaseOrderItem.update).not.toHaveBeenCalled()
+  })
+
   // Codex D1 código r2 #2: 1 onza son 28.3495 g y el lote guarda 28.350 g (3 decimales). La entrada vale lo pagado ($600), no precio
   // por gramo × 28.350 ($600.0106); la corrección del renglón resta también lo pagado (purchaseOrderItemStatus.service.test.ts).
   it('POST /receive valora la entrada de 1 oz a $600 en gramos por lo pagado, $600', async () => {
