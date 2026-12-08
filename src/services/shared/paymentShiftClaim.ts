@@ -216,6 +216,7 @@ export async function gavetaDeLaLlave(
   idOLlave: string | null | undefined,
 ): Promise<string | null> {
   if (!idOLlave) return null
+  // ve-posteriores: búsqueda por llave de la apertura
   const apertura = await tx.cashDrawerEvent.findFirst({
     where: { venueId, localId: idOLlave, type: 'OPEN' },
     select: { sessionId: true },

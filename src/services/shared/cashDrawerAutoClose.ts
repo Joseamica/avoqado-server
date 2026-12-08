@@ -67,6 +67,7 @@ import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 import defaultPrisma from '../../utils/prismaClient'
 import { olvidarCajasAbiertas } from './cajasAbiertasEnMemoria'
 import { subirVersionDeCajas } from './versionDeCajas'
+import { eventosDelCorte } from './eventosDelCorte'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 
 // ============================================================================
@@ -217,7 +218,7 @@ export async function autoCloseStaleDrawerSessions(options: AutoCloseOptions = {
           deviceName: true,
           venue: { select: { name: true, timezone: true } },
           // El último movimiento es lo que dice si la caja SIGUE en uso.
-          events: { select: { createdAt: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+          events: eventosDelCorte({ select: { createdAt: true }, orderBy: { createdAt: 'desc' }, take: 1 }),
         },
         orderBy: [{ openedAt: 'asc' }, { id: 'asc' }],
         take: maxSessions,

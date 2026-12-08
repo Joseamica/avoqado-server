@@ -188,8 +188,14 @@ async function negocio() {
 }
 
 const eventos = (sessionId: string) => prisma.cashDrawerEvent.findMany({ where: { sessionId }, orderBy: { createdAt: 'asc' }, take: 1000 })
+/** El esperado del CORTE: lo que llegó después de firmar (`posteriorAlCierre`) no entra (hz:de3ca3e4:D1, plan v11 C). */
 const esperado = async (sessionId: string) =>
-  calculateExpectedAmount(await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: sessionId }, include: { events: true } }))
+  calculateExpectedAmount(
+    await prisma.cashDrawerSession.findUniqueOrThrow({
+      where: { id: sessionId },
+      include: { events: { where: { posteriorAlCierre: false } } },
+    }),
+  )
 const sesionAbierta = (venueId: string, cashRegisterId: string | null) =>
   prisma.cashDrawerSession.findFirstOrThrow({ where: { venueId, cashRegisterId, status: 'OPEN' } })
 /** Lo que la regla 2 anotó en la sesión, en centavos: ventas − reembolsos (sin la apertura). */
@@ -443,8 +449,9 @@ describe('varias cajas · barrido antes de cada firma', () => {
 
   // Codex vc-codigo-r1 #2: la ruta real de la TPV (`shift.tpv.service`) pasa el esperado que ya firmó el turno ($500). El cobro que entra
   // entre esa foto y el cierre de la gaveta no se barre al cerrar (la gaveta firmaría $500 con el movimiento adentro y el conciliador ya no
-  // lo vería): lo repone el conciliador en la cerrada y recalcula las DOS firmas, gaveta y turno, con registro.
-  it('TPV: un cobro de antes de abrir que entra entre el esperado del turno y el cierre de la gaveta lo corrige el conciliador en las dos firmas', async () => {
+  // lo vería): lo repone el conciliador en la cerrada. hz:de3ca3e4:D1 (plan v11 C, C1): entra marcado «llegó después» y las DOS firmas
+  // (gaveta y turno) se quedan como se firmaron.
+  it('TPV: un cobro de antes de abrir que entra entre el esperado del turno y el cierre de la gaveta lo repone el conciliador marcado, sin mover las dos firmas', async () => {
     const n = await negocio()
     await n.abrir(n.barra, 500)
     const s = await sesionAbierta(n.venueId, n.barraId)
@@ -472,9 +479,10 @@ describe('varias cajas · barrido antes de cada firma', () => {
     await new CashDrawerReconcilerJob({ cron: { start: () => undefined, stop: () => undefined }, now: () => hace(-10) }).runNow()
 
     const cerrada = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })
-    expect(Number(cerrada.overShort)).toBe(0)
-    expect(Number((await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId! } })).cashDifference)).toBe(0)
-    expect((await eventos(s.id)).find(e => e.type === 'CASH_SALE')?.note).toBe(notaAntesDeAbrir(hora, n.timezone))
+    expect(Number(cerrada.overShort)).toBe(80)
+    expect(Number((await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId! } })).cashDifference)).toBe(80)
+    const venta = (await eventos(s.id)).find(e => e.type === 'CASH_SALE')
+    expect([venta?.note, venta?.posteriorAlCierre]).toEqual([notaAntesDeAbrir(hora, n.timezone), true])
   })
 })
 
@@ -857,7 +865,9 @@ describe('varias cajas · la TPV y el POS cierran la misma caja: sólo firma el 
     expect(await cerrarEnElPos(450, llaveDelPos)).toMatchObject({ sessionId: s.id, status: 'CLOSED', reintento: true })
   })
 
-  it('POS primero (Codex r5 #1): $500 − $50; la CAJERA cierra $530 y un cobro de $80 sin su movimiento (llegó antes del cierre, se guardó después del barrido) deja la gaveta en +$80; el conciliador lo repone mientras el turno se cierra desde la gaveta → $0 en las dos, nunca «sobrante $80»', async () => {
+  // hz:de3ca3e4:D1 (plan v11 C, C1): antes el conciliador recalculaba las dos firmas a $0; ahora el corte firmado (+$80) no se mueve y
+  // el cobro queda debajo, «llegó después» (+$80 → diferencia con lo que llegó $0).
+  it('POS primero (Codex r5 #1): $500 − $50; la CAJERA cierra $530 y un cobro de $80 sin su movimiento (llegó antes del cierre, se guardó después del barrido) deja la gaveta en +$80; el conciliador lo repone marcado mientras el turno se cierra desde la gaveta → las dos firmas dicen +$80', async () => {
     const { n, s, cerrarEnLaTpv, cerrarEnElPos } = await conRetiro()
     let primera: Awaited<ReturnType<typeof cerrarEnLaTpv>> | undefined
     let repuesto: Awaited<ReturnType<ReturnType<typeof conciliador>['runNow']>> | undefined
@@ -882,10 +892,11 @@ describe('varias cajas · la TPV y el POS cierran la misma caja: sólo firma el 
 
     expect(alEntregar).toBe('80.00')
     expect(repuesto).toMatchObject({ reposted: 1, errors: 0 })
-    expect(await esperado(s.id)).toBe(530)
+    expect(await esperado(s.id)).toBe(450)
+    expect((await eventos(s.id)).find(e => e.type === 'CASH_SALE')?.posteriorAlCierre).toBe(true)
     expect(await lasDosFirmas(s.id, s.shiftId!)).toEqual({
-      gaveta: { status: 'CLOSED', contado: '530.00', diferencia: '0.00', quien: n.staffId },
-      turno: { status: 'CLOSED', contado: '530.00', diferencia: '0.00', quien: n.staffId },
+      gaveta: { status: 'CLOSED', contado: '530.00', diferencia: '80.00', quien: n.staffId },
+      turno: { status: 'CLOSED', contado: '530.00', diferencia: '80.00', quien: n.staffId },
     })
     expect(primera?.operation).toMatchObject({ state: 'CONFLICT', countApplied: false })
   })
@@ -918,14 +929,16 @@ describe('varias cajas · devolución que se cruza con la apertura (Codex vc-cod
     expect(await esperado(s.id)).toBe(726)
   })
 
-  it('si la caja ya cerró con $726 contados (−$100), el conciliador la repone en ESA sesión y la diferencia queda en 0', async () => {
+  it('si la caja ya cerró con $726 contados (−$100), el conciliador la repone en ESA sesión, marcada, y el corte firmado se queda en −$100 (C1)', async () => {
     const { n, s } = await aperturaQueAdoptoLaVenta()
     await closeSession({ venueId: n.venueId, staffId: n.staffId, staffName: 'Caja', actualAmount: 726, sessionId: s.id })
     expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).overShort)).toBe(-100)
 
     await conciliador().runNow()
 
-    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).overShort)).toBe(0)
+    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).overShort)).toBe(-100)
+    const salida = (await eventos(s.id)).find(e => e.type === 'PAY_OUT')
+    expect([salida && Number(salida.amount), salida?.posteriorAlCierre]).toEqual([100, true])
   })
 
   it('una devolución de esa venta hecha DESPUÉS de cerrar (sin caja abierta) no entra a la sesión cerrada', async () => {
@@ -971,7 +984,7 @@ describe('varias cajas · el conciliador y el cobro que llega después de abrir'
     expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).overShort)).toBe(0)
   })
 
-  it('pago guardado antes del cierre pero sin su movimiento (ventana del cierre) → el conciliador lo anota en la cerrada y recalcula', async () => {
+  it('pago guardado antes del cierre pero sin su movimiento (ventana del cierre) → el conciliador lo anota en la cerrada, marcado, sin recalcular (C1)', async () => {
     const n = await negocio()
     await n.abrir(n.barra, 500)
     const s = await sesionAbierta(n.venueId, n.barraId)
@@ -984,11 +997,12 @@ describe('varias cajas · el conciliador y el cobro que llega después de abrir'
 
     await conciliador().runNow()
     const despues = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })
-    expect(Number(despues.overShort)).toBe(0)
-    expect((await eventos(s.id)).find(e => e.type === 'CASH_SALE')?.note).toBe(notaAntesDeAbrir(hora, n.timezone))
+    expect(Number(despues.overShort)).toBe(70)
+    const venta = (await eventos(s.id)).find(e => e.type === 'CASH_SALE')
+    expect([venta?.note, venta?.posteriorAlCierre]).toEqual([notaAntesDeAbrir(hora, n.timezone), true])
     // `logAction` está simulado en la integración: se comprueba la llamada.
     expect(logAction).toHaveBeenCalledWith(
-      expect.objectContaining({ venueId: n.venueId, action: 'CASH_DRAWER_ADJUSTED_AFTER_CLOSE', entityId: s.id }),
+      expect.objectContaining({ venueId: n.venueId, action: 'CASH_DRAWER_EVENT_AFTER_CLOSE', entityId: s.id }),
     )
   })
 
@@ -1015,10 +1029,11 @@ describe('varias cajas · el conciliador y el cobro que llega después de abrir'
     await n.cobro(70, hora, minutos(cerrada.closedAt!, -1 / 60))
 
     await conciliador().runNow()
-    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).overShort)).toBe(0)
-    expect((await eventos(s.id)).find(e => e.type === 'CASH_SALE')?.note).toBe(notaAntesDeAbrir(hora, n.timezone))
+    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).overShort)).toBe(70)
+    const venta = (await eventos(s.id)).find(e => e.type === 'CASH_SALE')
+    expect([venta?.note, venta?.posteriorAlCierre]).toEqual([notaAntesDeAbrir(hora, n.timezone), true])
     expect(logAction).toHaveBeenCalledWith(
-      expect.objectContaining({ venueId: n.venueId, action: 'CASH_DRAWER_ADJUSTED_AFTER_CLOSE', entityId: s.id }),
+      expect.objectContaining({ venueId: n.venueId, action: 'CASH_DRAWER_EVENT_AFTER_CLOSE', entityId: s.id }),
     )
   })
 

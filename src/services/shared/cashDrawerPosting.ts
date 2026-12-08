@@ -83,32 +83,14 @@ const SERVER_REFUND_LOCAL_ID_PREFIX = 'srv-refund:'
  */
 const SERVER_THIRD_PARTY_LOCAL_ID_PREFIX = 'srv-third-party:'
 
-/** `Shift.cashDifference` is Decimal(10,2); the drawer itself has the wider Decimal(12,2). */
-const SHIFT_CASH_DIFFERENCE_MAX = new Decimal('99999999.99')
-
-type LateShiftPendingReason =
-  | 'MISSING_SHIFT_RELATION'
-  | 'SHIFT_NOT_FOUND_OR_CROSS_VENUE'
-  | 'SHIFT_NOT_CLOSED'
-  | 'SHIFT_MISSING_CASH_DECLARED'
-  | 'SHIFT_COUNT_MISMATCH'
-  | 'SHIFT_DIFFERENCE_OVERFLOW'
-  | 'SHIFT_CONCURRENT_WRITE_LOST'
-
+/** Un movimiento que entró a una caja ya cerrada (marcado `posteriorAlCierre`): su bitácora «llegó después», sin cifras nuevas. */
 interface LateClosedDrawerAudit {
   staffId?: string
   venueId: string
   sessionId: string
-  linkedShiftId: string | null
   cause: string
   localId: string | null
   amountPesos: string
-  expectedAfterPesos: string
-  overShortBeforePesos: string | null
-  overShortAfterPesos: string
-  shiftReconciliationStatus: 'APPLIED' | 'PENDING'
-  pendingReason?: LateShiftPendingReason
-  shiftDifferenceBeforePesos?: string | null
 }
 
 interface LateEventTransactionResult {
@@ -565,6 +547,7 @@ export async function postPayOutInTx(
   tx: Prisma.TransactionClient,
   i: { venueId: string; caja: Caja; amount: Decimal; reason: string; idempotencyKey: string; staffId: string; orderId?: string | null },
 ): Promise<string> {
+  // ve-posteriores: búsqueda por llave (¿este cobro ya tiene su movimiento?)
   const previo = await tx.cashDrawerEvent.findFirst({
     where: { venueId: i.venueId, localId: i.idempotencyKey },
     select: { id: true },
@@ -689,6 +672,7 @@ async function createEventUnderSessionLock(
     const yaEstan =
       pedidas.length > 1
         ? new Set(
+            // ve-posteriores: búsqueda por llave: lo que ya está no se reescribe (marcado o no)
             (
               await tx.cashDrawerEvent.findMany({
                 where: { venueId: pedidas[0].venueId, localId: { in: pedidas.map(f => f.localId).filter((l): l is string => !!l) } },
@@ -708,162 +692,32 @@ async function createEventUnderSessionLock(
     if (filas.length === 0) return { result: { count: 0 } }
     const data = filas[0]
     const result = await tx.cashDrawerEvent.createMany({ data: filas, skipDuplicates: true })
-    // 🔴 P1 (Codex, 2ª auditoría): el barrido (fase 3) repone dentro de una caja YA CERRADA y contada.
-    // Sin esto el esperado subía y el `overShort` firmado se quedaba viejo: "esperado 1,100 / contado
-    // 1,000 / diferencia 0". Se recalcula con la MISMA fórmula del cierre, bajo el mismo candado.
-    if (!requireOpen && result.count > 0) {
-      const session = await tx.cashDrawerSession.findFirst({
-        where: { id: sessionId, venueId: data.venueId },
-        select: {
-          venueId: true,
-          status: true,
-          shiftId: true,
-          actualAmount: true,
-          overShort: true,
-          startingAmount: true,
-          events: { select: { type: true, amount: true } },
-        },
-      })
-      if (session && session.status === 'CLOSED' && session.actualAmount !== null) {
-        const { calculateExpectedAmount } = await import('../mobile/cash-drawer.mobile.service')
-        const expected = calculateExpectedAmount({ startingAmount: session.startingAmount, events: session.events })
-        // `calculateExpectedAmount` is the drawer's existing authority and returns a number. The
-        // signed difference itself is calculated and rounded with Decimal, then the SAME Decimal is
-        // offered to both records; no provider centavos or JS subtraction can split their values.
-        const expectedDecimal = new Decimal(expected.toString())
-        const overShort = new Decimal(session.actualAmount.toString()).minus(expectedDecimal).toDecimalPlaces(2)
-        await tx.cashDrawerSession.updateMany({ where: { id: sessionId, venueId: session.venueId }, data: { overShort } })
-
-        let pendingReason: LateShiftPendingReason | undefined
-        let shiftDifferenceBeforePesos: string | null | undefined
-
-        if (!session.shiftId) {
-          pendingReason = 'MISSING_SHIFT_RELATION'
-        } else {
-          // The explicit 1:1 relation is the only authority. A clock/window inference could attach
-          // yesterday's physical count to another person's shift, so a missing same-tenant row is
-          // deliberately one visible pending state.
-          const shift = await tx.shift.findFirst({
-            where: { id: session.shiftId, venueId: session.venueId },
-            select: { id: true, venueId: true, status: true, cashDeclared: true, cashDifference: true },
-          })
-
-          if (!shift) {
-            pendingReason = 'SHIFT_NOT_FOUND_OR_CROSS_VENUE'
-          } else if (shift.status !== 'CLOSED') {
-            pendingReason = 'SHIFT_NOT_CLOSED'
-          } else if (shift.cashDeclared === null) {
-            pendingReason = 'SHIFT_MISSING_CASH_DECLARED'
-          } else if (!new Decimal(shift.cashDeclared.toString()).equals(new Decimal(session.actualAmount.toString()))) {
-            pendingReason = 'SHIFT_COUNT_MISMATCH'
-          } else if (overShort.absoluteValue().greaterThan(SHIFT_CASH_DIFFERENCE_MAX)) {
-            pendingReason = 'SHIFT_DIFFERENCE_OVERFLOW'
-          } else {
-            shiftDifferenceBeforePesos = shift.cashDifference?.toFixed(2) ?? null
-            // Tenant + state + physical count + prior signed value form the CAS. If an owner edits
-            // the counted shift after our read, the stale late-posting repair cannot overwrite it.
-            const shifted = await tx.shift.updateMany({
-              where: {
-                id: shift.id,
-                venueId: session.venueId,
-                status: 'CLOSED',
-                cashDeclared: shift.cashDeclared,
-                cashDifference: shift.cashDifference,
-              },
-              data: { cashDifference: overShort },
-            })
-            if (shifted.count !== 1) pendingReason = 'SHIFT_CONCURRENT_WRITE_LOST'
-          }
-        }
-
-        const audit: LateClosedDrawerAudit = {
-          staffId: data.staffId && data.staffId !== 'SYSTEM' ? data.staffId : undefined,
-          venueId: session.venueId,
-          sessionId,
-          linkedShiftId: session.shiftId,
-          cause: filas.map(f => f.type).join('+'),
-          localId: data.localId ?? null,
-          amountPesos: filas.reduce((s, f) => s.plus(new Decimal(f.amount.toString())), new Decimal(0)).toFixed(2),
-          expectedAfterPesos: expectedDecimal.toFixed(2),
-          overShortBeforePesos: session.overShort?.toFixed(2) ?? null,
-          overShortAfterPesos: overShort.toFixed(2),
-          shiftReconciliationStatus: pendingReason ? 'PENDING' : 'APPLIED',
-          ...(pendingReason ? { pendingReason } : {}),
-          ...(shiftDifferenceBeforePesos !== undefined ? { shiftDifferenceBeforePesos } : {}),
-        }
-
-        return { result, audit }
-      }
+    // hz:de3ca3e4:D1 (plan v11 C, C1): el corte firmado no se mueve. Lo que entra a una caja ya cerrada nace marcado
+    // `posteriorAlCierre` y NO toca `overShort` ni `Shift.cashDifference`: se enseña debajo del corte como «Llegó después».
+    if (!cerrada || result.count === 0) return { result }
+    const audit: LateClosedDrawerAudit = {
+      staffId: data.staffId && data.staffId !== 'SYSTEM' ? data.staffId : undefined,
+      venueId: data.venueId,
+      sessionId,
+      cause: filas.map(f => f.type).join('+'),
+      localId: data.localId ?? null,
+      amountPesos: filas.reduce((s, f) => s.plus(new Decimal(f.amount.toString())), new Decimal(0)).toFixed(2),
     }
-    return { result }
+    return { result, audit }
   })
-
   if (!transactionResult) return null
   if (!transactionResult.audit) return transactionResult.result
 
   const audit = transactionResult.audit
-  logger.info('💵 [CASH-DRAWER] Movimiento repuesto en una caja cerrada: overShort recalculado', {
-    sessionId,
-    expected: audit.expectedAfterPesos,
-    overShort: audit.overShortAfterPesos,
-  })
-
-  if (audit.pendingReason) {
-    // Stable token for alerts/searches; the structured reason says why no Shift value was invented.
-    logger.error('❌ [CASH-DRAWER] LATE_SHIFT_RECONCILIATION_PENDING', {
-      venueId: audit.venueId,
-      sessionId: audit.sessionId,
-      linkedShiftId: audit.linkedShiftId,
-      reason: audit.pendingReason,
-    })
-  }
-
-  // Audit attempts happen only after the money transaction commits. `logAction` is best-effort and
-  // never throws, so an audit outage cannot undo a valid late event or its signed drawer repair.
+  // Después del commit: `logAction` es best-effort y nunca lanza, así que su falla no deshace un movimiento válido.
   await logAction({
     staffId: audit.staffId,
     venueId: audit.venueId,
-    action: 'CASH_DRAWER_ADJUSTED_AFTER_CLOSE',
+    action: 'CASH_DRAWER_EVENT_AFTER_CLOSE',
     entity: 'CashDrawerSession',
     entityId: audit.sessionId,
-    data: {
-      cause: audit.cause,
-      localId: audit.localId,
-      source: 'RECONCILER',
-      // Preserve the original numeric audit contract while adding explicit Decimal-safe peso
-      // strings for the linked correction. Existing audit consumers keep working unchanged.
-      amount: Number(audit.amountPesos),
-      overShortBefore: audit.overShortBeforePesos === null ? null : Number(audit.overShortBeforePesos),
-      overShortAfter: Number(audit.overShortAfterPesos),
-      expectedAfter: Number(audit.expectedAfterPesos),
-      amountPesos: audit.amountPesos,
-      expectedAfterPesos: audit.expectedAfterPesos,
-      overShortBeforePesos: audit.overShortBeforePesos,
-      overShortAfterPesos: audit.overShortAfterPesos,
-      linkedShiftId: audit.linkedShiftId,
-      shiftReconciliationStatus: audit.shiftReconciliationStatus,
-      ...(audit.pendingReason ? { shiftReconciliationPendingReason: audit.pendingReason } : {}),
-    },
+    data: { cause: audit.cause, localId: audit.localId, source: 'RECONCILER', amountPesos: audit.amountPesos },
   })
-
-  if (audit.shiftReconciliationStatus === 'APPLIED' && audit.linkedShiftId) {
-    await logAction({
-      staffId: audit.staffId,
-      venueId: audit.venueId,
-      action: 'SHIFT_UPDATED',
-      entity: 'Shift',
-      entityId: audit.linkedShiftId,
-      data: {
-        cause: audit.cause,
-        localId: audit.localId,
-        source: 'RECONCILER',
-        amountPesos: audit.amountPesos,
-        cashDifferenceBeforePesos: audit.shiftDifferenceBeforePesos ?? null,
-        cashDifferenceAfterPesos: audit.overShortAfterPesos,
-        cashDrawerSessionId: audit.sessionId,
-      },
-    })
-  }
 
   return transactionResult.result
 }
@@ -1142,6 +996,7 @@ function sqlVentasAntesDeAbrir(v: Ventana): Prisma.Sql {
       AND p."posRawData" ->> 'cajaDeLaVentaCerrada' IS NULL
       AND p."posRawData" ->> 'cajaDeLaVenta' IS NULL
       AND NOT EXISTS (
+        -- ve-posteriores: anti-join por llave: un cobro con su movimiento (aunque llegó después) ya se anotó
         SELECT 1 FROM "CashDrawerEvent" e WHERE e."venueId" = p."venueId" AND e."localId" = ${SERVER_CASH_SALE_LOCAL_ID_PREFIX} || p.id
       )
       -- Un abono de Cambio va a la caja que eligió el Cambio. Ronda 6 (regla 2): hecho sin caja abierta (o con una que el servidor no
@@ -1168,6 +1023,7 @@ function sqlReembolsosAntesDeAbrir(v: Ventana, ventas: Prisma.Sql): Prisma.Sql {
       AND r."horaDelCobro" < ${utcTs(v.openedAt)}
       AND ${SQL_ES_EFECTIVO('r')}
       AND NOT EXISTS (
+        -- ve-posteriores: anti-join por llave: un reembolso con su movimiento ya se anotó
         SELECT 1 FROM "CashDrawerEvent" e WHERE e."venueId" = r."venueId" AND e."localId" = ${SERVER_REFUND_LOCAL_ID_PREFIX} || r.id
       )`
 }
@@ -1361,6 +1217,7 @@ async function adoptarLoGuardadoParaLaGaveta(
       AND p."posRawData" ->> 'cajaDeLaVentaCerrada' IS NULL
       -- El cobro escribe sus dos filas en UNA transacción: con cualquiera de las dos, ya se anotó.
       AND NOT EXISTS (
+        -- ve-posteriores: anti-join por llave: el cobro ya se anotó
         SELECT 1 FROM "CashDrawerEvent" e
         WHERE e."venueId" = p."venueId"
           AND e."localId" IN (${SERVER_CASH_SALE_LOCAL_ID_PREFIX} || p.id, ${SERVER_THIRD_PARTY_LOCAL_ID_PREFIX} || p.id)

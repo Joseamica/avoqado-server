@@ -24,6 +24,7 @@ import { venueStartOfDay, venueEndOfDay, DEFAULT_TIMEZONE } from '../../utils/da
 import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../../utils/diaDeNegocio'
 import { dondeHoraRealEntre, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { SQL_ES_EFECTIVO } from '../shared/cashDrawerPosting'
+import { DEL_CORTE } from '../shared/eventosDelCorte'
 import { valesSinCobrar, type ValesSinCobrar } from '../shared/valesSinCobrar'
 
 export interface EndOfDaySummary {
@@ -174,6 +175,7 @@ async function efectivoSinCaja(db: Db, venueId: string, from: Date, to: Date, di
       AND p."posRawData" ->> 'ventaDeTurnoCerrado' IS NULL
       AND p."posRawData" ->> 'cajaDeLaVentaCerrada' IS NULL
       AND NOT EXISTS (
+        -- ve-posteriores: «Sin caja»: un cobro con su movimiento, aunque haya llegado después, no es «sin caja»
         SELECT 1 FROM "CashDrawerEvent" e
         WHERE e."venueId" = p."venueId" AND e."localId" IN ('srv-cash-sale:' || p.id, 'srv-refund:' || p.id)
       )
@@ -350,7 +352,8 @@ async function porCajaDelDia(db: Db, sesiones: SesionDelDia[], verEsperado: bool
   if (sesiones.length === 0) return []
   const grupos = await db.cashDrawerEvent.groupBy({
     by: ['sessionId', 'type'],
-    where: { sessionId: { in: sesiones.map(s => s.id) } },
+    // hz:de3ca3e4:D1 (plan v11 C): el «Debe haber» de una caja es el de su corte; lo que llegó después no entra.
+    where: { sessionId: { in: sesiones.map(s => s.id) }, ...DEL_CORTE },
     _sum: { amount: true },
   })
   const movimientos = new Map<string, number>()

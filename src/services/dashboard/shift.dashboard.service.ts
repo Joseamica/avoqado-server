@@ -14,6 +14,7 @@ import { tieneRenglonDeTarjeta } from '../giftCards/cuentaDeTarjetas'
 import { ventasDelTurnoSinTarjetas, ventasSinTarjetasPorTurno } from '../shared/ventasDelTurno'
 import { efectivoFisicoDeCobros } from '../shared/efectivoFisico'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
+import { eventosDelCorte } from '../shared/eventosDelCorte'
 
 interface ShiftFilters {
   staffId?: string
@@ -233,7 +234,8 @@ export async function resolveShiftCashDrawer(
   // Varias cajas (Task 5): la caja del turno; una gaveta sin liga sólo es candidata si es de ESA caja (null = la principal).
   cashRegisterId: string | null = null,
 ) {
-  const include = { events: { orderBy: { createdAt: 'asc' as const } } }
+  // hz:de3ca3e4:D1 (plan v11 C): el esperado de la gaveta del turno es el de su corte; lo que llegó después no entra.
+  const include = { events: eventosDelCorte({ orderBy: { createdAt: 'asc' as const } }) }
 
   // Identidad durable: no compite con una fila legacy más nueva ni depende de que la ventana
   // histórica esté completa. `venueId` conserva el aislamiento aun cuando `shiftId` es único.
@@ -1381,6 +1383,8 @@ export interface EsperadoDelTurno {
   esperado: number | null
   sessionId: string | null
   fuente: FuenteDelEsperado
+  /** hz:de3ca3e4:D1 (plan v11 C): la gaveta está CERRADA CON CONTEO, o sea su corte está firmado y no se reescribe. */
+  firmada?: boolean
 }
 
 /**
@@ -1427,7 +1431,7 @@ export async function esperadoDeLaGavetaDelTurno(
     // Hay gaveta, pero su esperado viene oculto por el conteo ciego: se sabe que la fórmula del
     // turno NO es la autoridad, así que tampoco se usa.
     if (typeof esperado !== 'number') return { esperado: null, sessionId: cashDrawer.sessionId, fuente: 'DESCONOCIDO' }
-    return { esperado, sessionId: cashDrawer.sessionId, fuente: 'CAJON' }
+    return { esperado, sessionId: cashDrawer.sessionId, fuente: 'CAJON', firmada: cashDrawer.status === 'CLOSED' && cashDrawer.counted }
   } catch (error) {
     logger.warn('[Shift Update] No se pudo resolver la gaveta del turno; el descuadre guardado no se toca', {
       venueId,
@@ -1625,8 +1629,10 @@ export async function updateShift(
   const expectedCash =
     gaveta == null || gaveta.fuente === 'DESCONOCIDO' ? null : (gaveta.esperado ?? effectiveStartingCash + cashInDrawerConTerceros)
 
+  // hz:de3ca3e4:D1 (plan v11 C): con la gaveta FIRMADA (cerrada con conteo) el editor no reescribe la diferencia: el corte firmado no
+  // se mueve, y lo que llegó después ya no está en su esperado. Corregir el conteo va por «Corregir conteo».
   const difference =
-    gaveta == null || gaveta.fuente === 'DESCONOCIDO'
+    gaveta == null || gaveta.fuente === 'DESCONOCIDO' || gaveta.firmada
       ? null
       : computeCashDifference({
           countedCash,

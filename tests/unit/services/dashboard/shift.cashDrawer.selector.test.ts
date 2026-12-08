@@ -101,7 +101,7 @@ describe('resolveShiftCashDrawer · selector inequívoco', () => {
 
     const result = await esperadoDeLaGavetaDelTurno(VENUE, { id: SHIFT, startTime: START, endTime: END }, true)
 
-    expect(result).toEqual({ esperado: 1300, sessionId: 'ligada-durante-scans', fuente: 'CAJON' })
+    expect(result).toEqual({ esperado: 1300, sessionId: 'ligada-durante-scans', fuente: 'CAJON', firmada: true })
     expect(findMany).toHaveBeenCalledTimes(2)
     const exactQueries = findFirst.mock.calls.filter(([args]: any[]) => args?.where?.shiftId === SHIFT)
     expect(exactQueries).toHaveLength(2)
@@ -142,7 +142,8 @@ describe('resolveShiftCashDrawer · selector inequívoco', () => {
     expect(hydration).toEqual(
       expect.objectContaining({
         where: { id: 'ancla-unica', venueId: VENUE, shiftId: null },
-        include: { events: { orderBy: { createdAt: 'asc' } } },
+        // Lector único del corte (plan v11 C): sólo los movimientos de antes de firmar.
+        include: { events: { orderBy: { createdAt: 'asc' }, where: { posteriorAlCierre: false } } },
       }),
     )
   })

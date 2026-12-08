@@ -98,6 +98,11 @@ beforeEach(() => {
   ;(prismaMock as any).$transaction = jest.fn().mockImplementation(async (fn: any) => fn(prismaMock))
 })
 
+/** hz:de3ca3e4:D1 (plan v11 C): el historial lee «Llegó después» de las cerradas; aquí no llegó nada después. */
+function nadaLlegoDespues() {
+  ;(prismaMock as any).cashDrawerEvent = { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) }
+}
+
 describe('D23 · la venta del servidor trae la llave del cobro', () => {
   it('🔴 /current: cada venta que escribió el servidor sale con la llave de SU pago', async () => {
     ;(prismaMock as any).cashDrawerSession = { findFirst: jest.fn().mockResolvedValue(sesion()) }
@@ -227,6 +232,7 @@ describe('D23 · la venta del servidor trae la llave del cobro', () => {
       count: jest.fn().mockResolvedValue(2),
     }
     const findMany = sembrarPagos(jest.fn().mockResolvedValue([...PAGOS, { id: 'pay-ayer', idempotencyKey: 'K-ayer' }]))
+    nadaLlegoDespues()
 
     const h = await getHistory(VENUE, 1, 20)
 
@@ -255,6 +261,7 @@ describe('varias cajas · la sesión trae su cashRegisterId', () => {
         ]),
       count: jest.fn().mockResolvedValue(2),
     }
+    nadaLlegoDespues()
     const h = await getHistory(VENUE, 1, 20)
     expect(h.sessions.map(s => [s.id, s.cashRegisterId])).toEqual([
       ['session-barra', 'cbarra'],

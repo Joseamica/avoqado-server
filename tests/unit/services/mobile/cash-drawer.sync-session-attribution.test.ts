@@ -23,19 +23,6 @@ const OPENED_B = new Date('2026-09-02T08:00:00.000Z')
 
 type Drawer = ReturnType<typeof drawer>
 
-/**
- * El `overShort` que se escribió en la gaveta.
- *
- * `find` devuelve `T | undefined` y los tres sitios lo indexaban directo: TypeScript lo
- * marca, y en ejecución habría reventado con un `TypeError` ilegible. Aquí falla diciendo
- * lo que faltó. No cambia qué comprueba la prueba, sólo cómo se queja cuando no se cumple.
- */
-function overShortEscrito(calls: any[][]): any {
-  const call = calls.find((c: any) => c[0].data?.overShort !== undefined)
-  if (!call) throw new Error('se esperaba una escritura con `overShort` en la gaveta, y no hubo ninguna')
-  return call[0].data.overShort
-}
-
 function drawer(over: Record<string, unknown> = {}) {
   return {
     id: 'drawer-a',
@@ -288,42 +275,20 @@ describe('syncEvents — durable drawer identity', () => {
     for (const [args] of w.lockUpdateMany.mock.calls) expect(args.where.venueId).toBe(VENUE)
   })
 
-  it('bulk-rereads changed closed drawers, event totals, and linked Shifts with explicit bounds', async () => {
+  it('🔴 C1: a batch into counted CLOSED drawers rereads no totals or Shifts and rewrites no signed difference', async () => {
     const a = drawer({
       id: 'drawer-a',
       shiftId: 'shift-a',
       actualAmount: new Prisma.Decimal('950.00'),
-      events: [
-        { type: 'PAY_OUT', amount: new Prisma.Decimal('50.00') },
-        { type: 'PAY_OUT', amount: new Prisma.Decimal('50.00') },
-      ],
+      overShort: new Prisma.Decimal('0.00'),
     })
     const b = drawer({
       id: 'drawer-b',
       shiftId: 'shift-b',
       actualAmount: new Prisma.Decimal('490.00'),
-      startingAmount: new Prisma.Decimal('500.00'),
-      events: [{ type: 'PAY_OUT', amount: new Prisma.Decimal('10.00') }],
+      overShort: new Prisma.Decimal('0.00'),
     })
-    const w = world({
-      explicit: [b, a],
-      shifts: {
-        'shift-a': {
-          id: 'shift-a',
-          venueId: VENUE,
-          status: 'CLOSED',
-          cashDeclared: new Prisma.Decimal('950.00'),
-          cashDifference: new Prisma.Decimal('0.00'),
-        },
-        'shift-b': {
-          id: 'shift-b',
-          venueId: VENUE,
-          status: 'CLOSED',
-          cashDeclared: new Prisma.Decimal('490.00'),
-          cashDifference: new Prisma.Decimal('0.00'),
-        },
-      },
-    })
+    const w = world({ explicit: [b, a] })
 
     await syncEvents(
       VENUE,
@@ -332,31 +297,21 @@ describe('syncEvents — durable drawer identity', () => {
       STAFF,
     )
 
-    expect(w.transactionSessionFindMany).toHaveBeenCalledTimes(1)
-    expect(w.transactionSessionFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { venueId: VENUE, id: { in: ['drawer-a', 'drawer-b'] }, status: 'CLOSED', actualAmount: { not: null } },
-        take: 2,
-      }),
-    )
-    expect(w.transactionEventGroupBy).toHaveBeenCalledTimes(1)
-    expect(w.transactionEventGroupBy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        by: ['sessionId', 'type'],
-        where: {
-          venueId: VENUE,
-          sessionId: { in: ['drawer-a', 'drawer-b'] },
-          type: { in: ['PAY_IN', 'PAY_OUT', 'CASH_SALE'] },
-        },
-        take: 6,
-      }),
-    )
-    expect(w.shiftFindMany).toHaveBeenCalledTimes(1)
-    expect(w.shiftFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { venueId: VENUE, id: { in: ['shift-a', 'shift-b'] } }, take: 2 }),
-    )
-    expect(w.sessionFindFirst).not.toHaveBeenCalled()
-    expect(w.shiftFindFirst).not.toHaveBeenCalled()
+    expect(w.createManyAndReturn.mock.calls[0][0].data.every((row: any) => row.posteriorAlCierre === true)).toBe(true)
+    expect(w.transactionEventGroupBy).not.toHaveBeenCalled()
+    expect(w.shiftFindMany).not.toHaveBeenCalled()
+    expect(w.shiftUpdateMany).not.toHaveBeenCalled()
+    expect(w.lockUpdateMany.mock.calls.some((c: any) => c[0].data?.overShort !== undefined)).toBe(false)
+    for (const id of ['drawer-a', 'drawer-b'])
+      expect(logAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'CASH_DRAWER_EVENT_AFTER_CLOSE',
+          entityId: id,
+          data: expect.objectContaining({ source: 'MOBILE_SYNC' }),
+        }),
+      )
+    expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'CASH_DRAWER_ADJUSTED_AFTER_CLOSE' }))
+    expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'SHIFT_UPDATED' }))
   })
 
   it('a keyed duplicate is echoed but does not recalculate or emit another audit', async () => {
@@ -397,7 +352,7 @@ describe('syncEvents — durable drawer identity', () => {
 
     expect(logAction).toHaveBeenCalledWith(
       expect.objectContaining({
-        action: 'CASH_DRAWER_ADJUSTED_AFTER_CLOSE',
+        action: 'CASH_DRAWER_EVENT_AFTER_CLOSE',
         entityId: 'drawer-a',
         data: expect.objectContaining({ insertedCount: 1, localIds: ['new-b'] }),
       }),
@@ -424,17 +379,12 @@ describe('syncEvents — durable drawer identity', () => {
     expect(w.rootEventFindMany).toHaveBeenCalledTimes(1)
   })
 
-  it('repairs a counted CLOSED drawer and its eligible linked Shift with the exact same Decimal', async () => {
+  it('🔴 C1: a counted CLOSED drawer with an eligible linked Shift keeps both signed differences (no repair, no pending)', async () => {
     const a = drawer({
       id: 'drawer-a',
       shiftId: 'shift-a',
       actualAmount: new Prisma.Decimal('950.00'),
       overShort: new Prisma.Decimal('0.00'),
-      // Transaction reread is post-insert: prior PAY_OUT 50 + this PAY_OUT 50.
-      events: [
-        { type: 'PAY_OUT', amount: new Prisma.Decimal('50.00') },
-        { type: 'PAY_OUT', amount: new Prisma.Decimal('50.00') },
-      ],
     })
     const shift = {
       id: 'shift-a',
@@ -445,139 +395,27 @@ describe('syncEvents — durable drawer identity', () => {
     }
     const w = world({ explicit: [a], shifts: { 'shift-a': shift } })
 
-    await syncEvents(VENUE, [event()] as any, null, STAFF)
+    expect((await syncEvents(VENUE, [event()] as any, null, STAFF)).syncedCount).toBe(1)
 
-    const drawerRepair = overShortEscrito(w.lockUpdateMany.mock.calls)
-    const shiftRepair = w.shiftUpdateMany.mock.calls[0][0].data.cashDifference
-    expect(drawerRepair).toBeInstanceOf(Prisma.Decimal)
-    expect(drawerRepair.toFixed(2)).toBe('50.00')
-    expect(shiftRepair.toFixed(2)).toBe(drawerRepair.toFixed(2))
-    expect(w.shiftUpdateMany.mock.calls[0][0].where).toEqual(
-      expect.objectContaining({
-        id: 'shift-a',
-        venueId: VENUE,
-        status: 'CLOSED',
-        cashDeclared: shift.cashDeclared,
-        cashDifference: shift.cashDifference,
-      }),
-    )
+    expect(w.lockUpdateMany.mock.calls.some((c: any) => c[0].data?.overShort !== undefined)).toBe(false)
+    expect(w.shiftUpdateMany).not.toHaveBeenCalled()
+    expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining('LATE_SHIFT_RECONCILIATION_PENDING'), expect.anything())
     expect(logAction).toHaveBeenCalledWith(
       expect.objectContaining({
-        action: 'CASH_DRAWER_ADJUSTED_AFTER_CLOSE',
+        action: 'CASH_DRAWER_EVENT_AFTER_CLOSE',
         entityId: 'drawer-a',
-        data: expect.objectContaining({
-          source: 'MOBILE_SYNC',
-          insertedCount: 1,
-          localIds: ['local-1'],
-          expectedAfterPesos: '900.00',
-          overShortBeforePesos: '0.00',
-          overShortAfterPesos: '50.00',
-        }),
-      }),
-    )
-    expect(logAction).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'SHIFT_UPDATED',
-        entityId: 'shift-a',
-        data: expect.objectContaining({ cashDifferenceAfterPesos: '50.00' }),
+        data: { cause: 'OFFLINE_BATCH', source: 'MOBILE_SYNC', insertedCount: 1, localIds: ['local-1'] },
       }),
     )
   })
 
-  it('keeps the valid event/drawer repair but marks a mismatched linked Shift pending', async () => {
-    const a = drawer({
-      shiftId: 'shift-a',
-      actualAmount: new Prisma.Decimal('950.00'),
-      overShort: new Prisma.Decimal('50.00'),
-      events: [{ type: 'PAY_OUT', amount: new Prisma.Decimal('50.00') }],
-    })
-    const w = world({
-      explicit: [a],
-      shifts: {
-        'shift-a': {
-          id: 'shift-a',
-          venueId: VENUE,
-          status: 'CLOSED',
-          cashDeclared: new Prisma.Decimal('951.00'),
-          cashDifference: new Prisma.Decimal('50.00'),
-        },
-      },
-    })
+  it('regresión: a batch into an OPEN drawer leaves no «llegó después» audit', async () => {
+    const z = drawer({ id: 'drawer-z', status: 'OPEN', openedAt: OPENED_B, closedAt: null })
+    world({ explicit: [z] })
 
-    expect((await syncEvents(VENUE, [event()] as any, null, STAFF)).syncedCount).toBe(1)
+    await syncEvents(VENUE, [event({ sessionId: 'drawer-z' })] as any, null, STAFF)
 
-    expect(w.shiftUpdateMany).not.toHaveBeenCalled()
-    expect(w.lockUpdateMany.mock.calls.some((c: any) => c[0].data?.overShort !== undefined)).toBe(true)
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('LATE_SHIFT_RECONCILIATION_PENDING'),
-      expect.objectContaining({ reason: 'SHIFT_COUNT_MISMATCH' }),
-    )
-  })
-
-  it('keeps the drawer repair when the linked Shift CAS loses a concurrent owner edit', async () => {
-    const a = drawer({
-      shiftId: 'shift-a',
-      actualAmount: new Prisma.Decimal('950.00'),
-      overShort: new Prisma.Decimal('0.00'),
-      events: [
-        { type: 'PAY_OUT', amount: new Prisma.Decimal('50.00') },
-        { type: 'PAY_OUT', amount: new Prisma.Decimal('50.00') },
-      ],
-    })
-    const w = world({
-      explicit: [a],
-      shifts: {
-        'shift-a': {
-          id: 'shift-a',
-          venueId: VENUE,
-          status: 'CLOSED',
-          cashDeclared: new Prisma.Decimal('950.00'),
-          cashDifference: new Prisma.Decimal('0.00'),
-        },
-      },
-      shiftUpdateCount: 0,
-    })
-
-    expect((await syncEvents(VENUE, [event()] as any, null, STAFF)).syncedCount).toBe(1)
-
-    expect(overShortEscrito(w.lockUpdateMany.mock.calls).toFixed(2)).toBe('50.00')
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('LATE_SHIFT_RECONCILIATION_PENDING'),
-      expect.objectContaining({ reason: 'SHIFT_CONCURRENT_WRITE_LOST' }),
-    )
-    expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'SHIFT_UPDATED' }))
-  })
-
-  it('keeps the drawer repair but refuses a Shift difference wider than Decimal(10,2)', async () => {
-    const maxCount = new Prisma.Decimal('99999999.99')
-    const a = drawer({
-      shiftId: 'shift-a',
-      startingAmount: new Prisma.Decimal('0.00'),
-      actualAmount: maxCount,
-      overShort: new Prisma.Decimal('99999999.99'),
-      events: [{ type: 'PAY_OUT', amount: new Prisma.Decimal('0.01') }],
-    })
-    const w = world({
-      explicit: [a],
-      shifts: {
-        'shift-a': {
-          id: 'shift-a',
-          venueId: VENUE,
-          status: 'CLOSED',
-          cashDeclared: maxCount,
-          cashDifference: new Prisma.Decimal('99999999.99'),
-        },
-      },
-    })
-
-    await syncEvents(VENUE, [event({ amount: 0.01 })] as any, null, STAFF)
-
-    expect(overShortEscrito(w.lockUpdateMany.mock.calls).toFixed(2)).toBe('100000000.00')
-    expect(w.shiftUpdateMany).not.toHaveBeenCalled()
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('LATE_SHIFT_RECONCILIATION_PENDING'),
-      expect.objectContaining({ reason: 'SHIFT_DIFFERENCE_OVERFLOW' }),
-    )
+    expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'CASH_DRAWER_EVENT_AFTER_CLOSE' }))
   })
 
   it('returns success for an all-dropped CASH_SALE/invalid batch without looking for any drawer', async () => {

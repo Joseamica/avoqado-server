@@ -96,7 +96,7 @@ describe('getEndOfDaySummary · por caja (decisión 15)', () => {
     )
     expect(consulta.take).toBeGreaterThan(0)
     expect(prismaMock.cashDrawerEvent.groupBy).toHaveBeenCalledWith(
-      expect.objectContaining({ by: ['sessionId', 'type'], where: { sessionId: { in: ['s1', 's2', 's3'] } } }),
+      expect.objectContaining({ by: ['sessionId', 'type'], where: { sessionId: { in: ['s1', 's2', 's3'] }, posteriorAlCierre: false } }),
     )
   })
 

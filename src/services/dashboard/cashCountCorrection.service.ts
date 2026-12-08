@@ -2,7 +2,6 @@ import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { ConflictError, NotFoundError } from '../../errors/AppError'
 import { lockShiftLifecycleForVenue } from '../shared/shiftLifecycleLock'
-import { calculateExpectedAmount } from '../mobile/cash-drawer.mobile.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import {
   DecimalLike,
@@ -68,7 +67,6 @@ const DRAWER_FACTS = {
   actualAmount: true,
   overShort: true,
   startingAmount: true,
-  events: { select: { type: true, amount: true } },
 } as const
 
 /**
@@ -105,9 +103,12 @@ type Corte = Awaited<ReturnType<typeof readCorte>>
 export const countCashCountCorrections = (db: Prisma.TransactionClient, venueId: string, shiftId: string) =>
   db.activityLog.count({ where: { venueId, entity: 'Shift', entityId: shiftId, action: 'CASH_COUNT_CORRECTED' } })
 
-/** Paso 8: el esperado sale de los movimientos de la caja; la diferencia, de `computeCountCorrection` (Decimal a 2 decimales). */
+/**
+ * Paso 8: el esperado es el que se FIRMÓ (`actualAmount − overShort`), no uno recalculado con los movimientos: corregir el conteo sólo
+ * cambia lo contado (hz:de3ca3e4:D1, plan v11 C; lo que llegó después de firmar no entra). La diferencia, de `computeCountCorrection`.
+ */
 function compute(corte: Corte, countedAfter: Prisma.Decimal) {
-  const expectedAmount = calculateExpectedAmount({ startingAmount: corte.drawer.startingAmount, events: corte.drawer.events })
+  const expectedAmount = dec(corte.drawer.actualAmount!).minus(dec(corte.drawer.overShort!)).toDecimalPlaces(2).toNumber()
   const { differenceAfter } = computeCountCorrection({ countedBefore: corte.countedBefore, countedAfter, expectedAmount })
   return { expectedAmount, differenceAfter }
 }

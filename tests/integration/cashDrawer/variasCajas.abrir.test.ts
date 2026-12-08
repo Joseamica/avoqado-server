@@ -339,11 +339,13 @@ describe('varias cajas · ingreso tardío (D-M17)', () => {
 
     expect(r.created).toBe(true)
     expect(r.event.sessionId).toBe(barra.gaveta)
-    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: barra.gaveta! } })).overShort)).toBe(0)
+    // hz:de3ca3e4:D1 (plan v11 C, C1): entra marcado y el corte firmado (+100) NO se mueve.
+    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: barra.gaveta! } })).overShort)).toBe(100)
+    expect((await prisma.cashDrawerEvent.findUniqueOrThrow({ where: { id: r.event.id } })).posteriorAlCierre).toBe(true)
     expect(await prisma.cashDrawerEvent.count({ where: { sessionId: hoy.gaveta!, type: 'PAY_IN' } })).toBe(0)
     expect(
       await prisma.activityLog.count({
-        where: { venueId: n.venueId, action: 'CASH_DRAWER_ADJUSTED_AFTER_CLOSE', entityId: barra.gaveta! },
+        where: { venueId: n.venueId, action: 'CASH_DRAWER_EVENT_AFTER_CLOSE', entityId: barra.gaveta! },
       }),
     ).toBe(1)
   })

@@ -221,9 +221,12 @@ describe('cerrar la caja desde la tablet cierra el turno del negocio', () => {
         'closedByStaffId',
         'closingNote',
         'deviceName',
+        // Aditivos (plan v11 C, hz:de3ca3e4:D1): «Llegó después» de una sesión CERRADA; al cerrar llega vacío.
+        'diferenciaConLoQueLlego',
         'events',
         'expectedAmount',
         'id',
+        'llegoDespues',
         'openedAt',
         'openedByName',
         'openedByStaffId',
@@ -231,6 +234,7 @@ describe('cerrar la caja desde la tablet cierra el turno del negocio', () => {
         'shiftId',
         'startingAmount',
         'status',
+        'totalLlegoDespues',
         'venueId',
         // Aditivo (salida A, hz:de3ca3e4:D1): el n.º de cajas de la sucursal tras este cierre; las apps viejas lo ignoran.
         'versionDeLaOperacion',

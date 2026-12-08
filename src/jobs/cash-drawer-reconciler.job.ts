@@ -252,6 +252,7 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
       AND (
         (
           NOT EXISTS (
+            -- ve-posteriores: conciliador: anti-join por llave (lo que llegó después ya está anotado)
             SELECT 1 FROM "CashDrawerEvent" e
             WHERE e."venueId" = p."venueId" AND e."localId" = 'srv-cash-sale:' || p.id
           )
@@ -262,6 +263,7 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
         OR (
           COALESCE(p."thirdPartyCashAmount", 0) > 0
           AND NOT EXISTS (
+            -- ve-posteriores: conciliador: anti-join por llave (lo que llegó después ya está anotado)
             SELECT 1 FROM "CashDrawerEvent" t
             WHERE t."venueId" = p."venueId" AND t."localId" = 'srv-third-party:' || p.id
           )
@@ -404,6 +406,7 @@ async function findUnpostedCashRefundsDb(since: Date, until: Date, limit: number
     -- Uno de después de esa apertura sigue la regla de siempre (su llegada). A lo más una fila: índice único (venueId, localId).
     LEFT JOIN LATERAL (
       SELECT e."sessionId"
+      -- ve-posteriores: conciliador: la sesión que adoptó la venta, por su llave
       FROM "CashDrawerEvent" e
       JOIN "CashDrawerSession" s ON s.id = e."sessionId" AND s."venueId" = e."venueId"
       WHERE e."venueId" = p."venueId"
@@ -423,6 +426,7 @@ async function findUnpostedCashRefundsDb(since: Date, until: Date, limit: number
         OR (p."fundsFlow" IS NULL AND (p.method = 'CASH' OR p."tenderCountsAsCash" = true))
       )
       AND NOT EXISTS (
+        -- ve-posteriores: conciliador: anti-join por llave (lo que llegó después ya está anotado)
         SELECT 1 FROM "CashDrawerEvent" e
         WHERE e."venueId" = p."venueId" AND e."localId" = ${refundLocalIdPrefix} || p.id
       )
@@ -497,6 +501,7 @@ export const defaults: Dependencies = {
   findUnpostedCashRefunds: findUnpostedCashRefundsDb,
   findSessionsCovering: findSessionsCoveringDb,
   findCashSaleSession: async (venueId, paymentId) =>
+    // ve-posteriores: conciliador: la sesión de la venta, por su llave
     (await prisma.cashDrawerEvent.findFirst({ where: { venueId, localId: cashSaleDrawerLocalId(paymentId) }, select: { sessionId: true } }))
       ?.sessionId ?? null,
   adoptaElCobro: p => cajonQueAdoptaElCobro(prisma, pagoParaElCajon(p)),

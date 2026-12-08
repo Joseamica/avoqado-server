@@ -24,6 +24,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import { calculateExpectedAmount } from '@/services/mobile/cash-drawer.mobile.service'
 import { NOMBRE_DE_LA_PRINCIPAL } from '@/services/shared/cajaDelAparato'
+import { eventosDelCorte, llegoDespuesDe, type LoQueLlegoDespues } from '@/services/shared/eventosDelCorte'
 
 const money = (v: unknown): number => Number(Number(v).toFixed(2))
 
@@ -69,6 +70,13 @@ export interface DrawerSessionView {
   overShort: number | null
   closingNote: string | null
   eventCount: number
+  /**
+   * hz:de3ca3e4:D1 (plan v11 C, aditivo, sólo en una sesión CERRADA): lo que entró a la caja después de firmarla. No entra a ningún número
+   * de arriba (el corte firmado no se mueve); se enseña debajo. `diferenciaConLoQueLlego` = `overShort − totalLlegoDespues` (null sin conteo).
+   */
+  llegoDespues?: LoQueLlegoDespues['llegoDespues']
+  totalLlegoDespues?: number
+  diferenciaConLoQueLlego?: number | null
 }
 
 export interface DrawerAnomaly {
@@ -92,7 +100,7 @@ function sumByType(events: Array<{ type: string; amount: unknown }>, type: strin
  * esperado y sus sumandos MIENTRAS la caja está abierta. Una vez cerrada el resultado ya
  * está firmado y se revela: eso es justamente el diseño del conteo ciego.
  */
-function toView(session: any, incluirEsperado = false): DrawerSessionView {
+function toView(session: any, incluirEsperado = false, tardios?: LoQueLlegoDespues): DrawerSessionView {
   const events: Array<{ type: string; amount: unknown; cashRoundingAmount?: unknown }> = session.events ?? []
   const counted = session.actualAmount !== null && session.actualAmount !== undefined
   const revelar = incluirEsperado || session.status !== 'OPEN'
@@ -124,10 +132,12 @@ function toView(session: any, incluirEsperado = false): DrawerSessionView {
     overShort: counted && session.overShort !== null && session.overShort !== undefined ? money(session.overShort) : null,
     closingNote: session.closingNote ?? null,
     eventCount: events.length,
+    ...(session.status === 'CLOSED' && tardios ? tardios : {}),
   }
 }
 
-const EVENTS_INCLUDE = { events: { orderBy: { createdAt: 'asc' as const } }, cashRegister: { select: { name: true } } }
+// hz:de3ca3e4:D1 (plan v11 C): sólo los movimientos del corte; lo que llegó después de firmar va aparte (`llegoDespues`).
+const EVENTS_INCLUDE = { events: eventosDelCorte({ orderBy: { createdAt: 'asc' as const } }), cashRegister: { select: { name: true } } }
 
 /** La caja de AHORA: la sesión abierta (si hay) y las anomalías que el dueño debe saber. */
 export async function getDrawerStatus(venueId: string, incluirEsperado = false): Promise<DrawerStatus> {
@@ -171,8 +181,9 @@ export async function getDrawerSessions(venueId: string, { page, pageSize }: Dra
     prisma.cashDrawerSession.count({ where }),
   ])
 
+  const tardios = await llegoDespuesDe(prisma, venueId, rows)
   return {
-    sessions: rows.map(r => toView(r, incluirEsperado)),
+    sessions: rows.map(r => toView(r, incluirEsperado, tardios.get(r.id))),
     pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
   }
 }

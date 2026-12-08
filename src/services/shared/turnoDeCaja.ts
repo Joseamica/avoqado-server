@@ -13,6 +13,7 @@ import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from './caja
 import { adoptarAntesDeFirmar, adoptarLoDeAntesDeAbrir } from './cashDrawerPosting'
 import { olvidarCajasAbiertas } from './cajasAbiertasEnMemoria'
 import { subirVersionDeCajas } from './versionDeCajas'
+import { DEL_CORTE, eventosDelCorte } from './eventosDelCorte'
 import { aparatoDeLaPeticion } from '../../utils/aparatoDelPos'
 
 /** La caja de siempre (`cashRegisterId = null`). */
@@ -821,6 +822,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     //
     // Va bajo el candado y ANTES de sanar nada: un reintento no toca el estado del negocio.
     if (localId) {
+      // ve-posteriores: búsqueda por llave de la apertura
       const previa = await tx.cashDrawerEvent.findFirst({
         where: { venueId, localId, type: 'OPEN' },
         select: { sessionId: true, session: { select: { id: true, shiftId: true, startingAmount: true, cashRegisterId: true } } },
@@ -1297,7 +1299,8 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
 
     const actualOpening =
       tpvOperation && !cajaCreada
-        ? await tx.cashDrawerEvent.findFirst({
+        ? // ve-posteriores: búsqueda por llave de la apertura
+          await tx.cashDrawerEvent.findFirst({
             where: { venueId, sessionId: cashDrawerSessionId, type: 'OPEN' },
             select: { localId: true },
           })
@@ -1704,7 +1707,7 @@ export async function esperadoDelCajonAbierto(
     await adoptarAntesDeFirmar(tx, venueId, gaveta.id)
     const bajoCandado = await tx.cashDrawerSession.findFirst({
       where: { id: gaveta.id, venueId },
-      select: { status: true, actualAmount: true, startingAmount: true, events: { select: { type: true, amount: true } } },
+      select: { status: true, actualAmount: true, startingAmount: true, events: eventosDelCorte({ select: { type: true, amount: true } }) },
     })
     if (!bajoCandado) return null
     if (bajoCandado.status === 'OPEN') {
@@ -1817,7 +1820,7 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
         ? Number(Number(p.esperadoDelCajon).toFixed(2))
         : calculateExpectedAmount({
             startingAmount: gaveta.startingAmount,
-            events: await tx.cashDrawerEvent.findMany({ where: { sessionId: gaveta.id }, orderBy: { createdAt: 'asc' } }),
+            events: await tx.cashDrawerEvent.findMany({ where: { sessionId: gaveta.id, ...DEL_CORTE }, orderBy: { createdAt: 'asc' } }),
           })
     // ⚠️ EXCEPCIÓN CONSCIENTE a «dinero nunca en float»: `calculateExpectedAmount` devuelve `number`
     // y `closeSession` calcula su `overShort` así desde siempre. Hacerlo aquí con `Decimal` podría
