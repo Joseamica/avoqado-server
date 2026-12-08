@@ -2,11 +2,11 @@
  * hz:fa9494ad:D9 · «Puede que esta cita ya exista». Antes de crear una cita desde el POS nuevo (`checkDuplicates`), se busca una cita
  * ACTIVA de la misma persona, a la misma hora (al minuto: el POS la ve al minuto; una del MCP puede traer segundos) y con los mismos
  * servicios (comparados ya normalizados: el escalar viejo `productId` y la lista `[A]` son lo mismo; `A` y `A + B` no). La misma
- * persona = el mismo cliente, o el mismo teléfono comparado completo (`phonesMatch`; los últimos 10 dígitos sólo filtran en SQL).
+ * persona = el mismo cliente, o el mismo teléfono comparado completo (`phonesMatch`), aunque se haya escrito con espacios o guiones.
  * Sin cliente ni teléfono no se puede saber: no se avisa. Sólo citas de servicio: las clases tienen su propio flujo.
  */
 import type { Prisma } from '@prisma/client'
-import { phoneLast10, phonesMatch } from '@/utils/phone'
+import { phonesMatch } from '@/utils/phone'
 import { reservationBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
 
 export const POSSIBLE_DUPLICATE_RESERVATION = 'POSSIBLE_DUPLICATE_RESERVATION'
@@ -24,6 +24,12 @@ const ACTIVAS = ['PENDING', 'CONFIRMED', 'CHECKED_IN'] as const
 
 const mismosServicios = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|')
 
+/** Páginas de la búsqueda: todas las citas activas de ESE minuto en la sucursal, por partes. */
+const PAGINA = 100
+// ponytail: tope de 10 páginas (1,000 citas activas en el mismo minuto de una sucursal); más allá no se avisa. Subirlo si algún
+// negocio llega a eso.
+const PAGINAS_MAXIMAS = 10
+
 export async function buscarCitaIgual(
   tx: Prisma.TransactionClient,
   venueId: string,
@@ -33,59 +39,59 @@ export async function buscarCitaIgual(
     ? ((await tx.customer.findFirst({ where: { id: pedido.customerId, venueId }, select: { phone: true } }))?.phone ?? null)
     : null
   const telefonos = [pedido.guestPhone, telefonoDelCliente].filter((t): t is string => !!t && t.trim().length > 0)
-  const ultimos10 = [...new Set(telefonos.map(phoneLast10).filter((t): t is string => !!t))]
-  if (!pedido.customerId && ultimos10.length === 0) return null
+  if (!pedido.customerId && telefonos.length === 0) return null
 
   const minuto = new Date(pedido.startsAt)
   minuto.setUTCSeconds(0, 0)
-  const quien: Prisma.ReservationWhereInput[] = []
-  if (pedido.customerId) quien.push({ customerId: pedido.customerId })
-  for (const u of ultimos10) {
-    quien.push({ guestPhone: { endsWith: u } }, { customer: { phone: { endsWith: u } } })
-  }
-
-  const candidatas = await tx.reservation.findMany({
-    where: {
-      venueId,
-      classSessionId: null,
-      status: { in: [...ACTIVAS] },
-      startsAt: { gte: minuto, lt: new Date(minuto.getTime() + 60_000) },
-      OR: quien,
-    },
-    select: {
-      id: true,
-      confirmationCode: true,
-      startsAt: true,
-      productId: true,
-      productIds: true,
-      customerId: true,
-      guestName: true,
-      guestPhone: true,
-      customer: { select: { firstName: true, lastName: true, phone: true } },
-    },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    take: 20,
-  })
-
-  for (const c of candidatas) {
-    let servicios: string[]
-    try {
-      servicios = reservationBookedProductIds(c)
-    } catch {
-      continue
+  // Codex r2 #1 y #2: la persona y los servicios se comparan aquí, no en SQL. El teléfono se guarda como se escribió («55 8765 4321»)
+  // y un filtro por texto lo dejaba fuera; y un tope antes de comparar podía esconder la cita que sí coincide. Las citas activas de
+  // una sucursal en UN minuto son pocas (su cupo), y se leen por páginas con el índice de sucursal, hora y estado.
+  let cursor: string | undefined
+  for (let pagina = 0; pagina < PAGINAS_MAXIMAS; pagina++) {
+    const candidatas = await tx.reservation.findMany({
+      where: {
+        venueId,
+        classSessionId: null,
+        status: { in: [...ACTIVAS] },
+        startsAt: { gte: minuto, lt: new Date(minuto.getTime() + 60_000) },
+      },
+      select: {
+        id: true,
+        confirmationCode: true,
+        startsAt: true,
+        productId: true,
+        productIds: true,
+        customerId: true,
+        guestName: true,
+        guestPhone: true,
+        customer: { select: { firstName: true, lastName: true, phone: true } },
+      },
+      orderBy: { id: 'asc' },
+      take: PAGINA,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    })
+    for (const c of candidatas) {
+      const mismaPersona =
+        (!!pedido.customerId && c.customerId === pedido.customerId) ||
+        telefonos.some(t => phonesMatch(t, c.guestPhone) || phonesMatch(t, c.customer?.phone))
+      if (!mismaPersona) continue
+      let servicios: string[]
+      try {
+        servicios = reservationBookedProductIds(c)
+      } catch {
+        continue
+      }
+      if (!mismosServicios(servicios, pedido.productIds)) continue
+      const nombreDelCliente = [c.customer?.firstName, c.customer?.lastName].filter(Boolean).join(' ').trim()
+      return {
+        id: c.id,
+        confirmationCode: c.confirmationCode,
+        startsAt: c.startsAt.toISOString(),
+        nombre: nombreDelCliente || c.guestName || null,
+      }
     }
-    if (!mismosServicios(servicios, pedido.productIds)) continue
-    const mismaPersona =
-      (!!pedido.customerId && c.customerId === pedido.customerId) ||
-      telefonos.some(t => phonesMatch(t, c.guestPhone) || phonesMatch(t, c.customer?.phone))
-    if (!mismaPersona) continue
-    const nombreDelCliente = [c.customer?.firstName, c.customer?.lastName].filter(Boolean).join(' ').trim()
-    return {
-      id: c.id,
-      confirmationCode: c.confirmationCode,
-      startsAt: c.startsAt.toISOString(),
-      nombre: nombreDelCliente || c.guestName || null,
-    }
+    if (candidatas.length < PAGINA) return null
+    cursor = candidatas[candidatas.length - 1].id
   }
   return null
 }

@@ -155,6 +155,42 @@ describe('D9 · Puede que esta cita ya exista', () => {
     expect(e).toMatchObject({ statusCode: 409, code: POSSIBLE_DUPLICATE_RESERVATION })
   })
 
+  it('el teléfono guardado con espacios y escrito junto es la misma persona (Codex r2 #1)', async () => {
+    const w = nextWindow()
+    await createReservation(venueId, { ...w, duration: 60, productId: productA, guestName: 'Eva', guestPhone: '55 2468 1357' }, conBandera)
+    const e = await errorDe(
+      createReservation(venueId, { ...w, duration: 60, productId: productA, guestName: 'Eva', guestPhone: '5524681357' }, conBandera),
+    )
+    expect(e).toMatchObject({ code: POSSIBLE_DUPLICATE_RESERVATION })
+  })
+
+  it('con más de una página de citas en el mismo minuto, encuentra la que coincide (Codex r2 #2)', async () => {
+    const w = nextWindow()
+    const base = await createReservation(
+      venueId,
+      { ...w, duration: 60, productId: productA, guestName: 'Otra', guestPhone: '5500000000' },
+      { writeOrigin: 'DASHBOARD' },
+    )
+    const fila = await inspector.reservation.findUniqueOrThrow({ where: { id: base.id } })
+    // Copias de una cita de OTRA persona, sin sus campos únicos.
+    const resto: Record<string, unknown> = { ...fila }
+    for (const campo of ['id', 'confirmationCode', 'cancelSecret', 'idempotencyKey', 'changeRequestKey', 'changedToReservationId']) {
+      delete resto[campo]
+    }
+    await inspector.reservation.createMany({
+      data: Array.from({ length: 120 }, (_, i) => ({
+        ...(resto as any),
+        confirmationCode: `D9P${process.pid}${i}`.slice(0, 20),
+        guestPhone: `55${String(10000000 + i)}`,
+      })),
+    })
+    const buscada = await createReservation(venueId, { ...w, duration: 60, productId: productA, customerId }, { writeOrigin: 'DASHBOARD' })
+
+    const e = await errorDe(createReservation(venueId, { ...w, duration: 60, productId: productA, customerId }, conBandera))
+    expect(e).toMatchObject({ code: POSSIBLE_DUPLICATE_RESERVATION })
+    expect(e.details?.existing?.id).toBe(buscada.id)
+  })
+
   it('un invitado con el teléfono del cliente registrado también es la misma persona', async () => {
     const w = nextWindow()
     await createReservation(venueId, { ...w, duration: 60, productId: productA, customerId }, conBandera)
