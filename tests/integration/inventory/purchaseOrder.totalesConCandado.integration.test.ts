@@ -503,14 +503,18 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     expect(updated.currentStock.toNumber()).toBe(500)
   })
 
-  it('r7-6: rechaza comprar en litros un insumo en gramos', async () => {
+  // hz:7b93121d:D2 (decisión ya en develop): el panel guarda la unidad que llega; sólo el asistente rechaza la que no cuadra.
+  // Lo que protege la existencia es la recepción, que no convierte entre tipos de unidad.
+  it('unión con D2: litros para un insumo en gramos se guarda como llega y la recepción no mueve la existencia', async () => {
     const n = await negocio()
     await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { unit: 'GRAM' } })
-    await expect(confirmar(n, { items: [{ ...renglones(n, 1)[0], unit: 'LITER', quantityOrdered: 500 }] })).rejects.toMatchObject({
-      statusCode: 400,
-      message: expect.stringMatching(/unidad.*incompatible/i),
-    })
-    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(0)
+    const order = await confirmar(n, { items: [{ ...renglones(n, 1)[0], unit: 'LITER', quantityOrdered: 500 }] })
+    const item = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: order.id } })
+    expect(item.unit).toBe('LITER')
+    const antes = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: n.rawMaterialId } })
+    await expect(receiveAllItems(n.venueId, order.id, {}, n.staffId)).rejects.toMatchObject({ statusCode: 400 })
+    const despues = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: n.rawMaterialId } })
+    expect(despues.currentStock.toNumber()).toBe(antes.currentStock.toNumber())
   })
 
   it('r7-8: al editar renglones valida el impuesto con la tasa guardada', async () => {
