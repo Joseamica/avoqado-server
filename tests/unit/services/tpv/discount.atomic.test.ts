@@ -170,6 +170,56 @@ describe('descuento histórico de cabecera (Codex r1 P1)', () => {
   })
 })
 
+// Codex r7 #2 de D5: la fila del resto de cabecera entra al recálculo; si deja la nueva en $0, el rechazo a mano tiene que verlo ANTES de
+// escribir (antes la cuenta en memoria no la veía: la fila nacía en $0, respondía éxito y gastaba un uso).
+describe('🔴 D5 (founder «A») — el rechazo a mano cuenta el descuento histórico de cabecera', () => {
+  it('cuenta de $100 con $50 sólo en la cabecera y un 50 % en $25: el 10 % nuevo no rebaja nada ⇒ se rechaza sin fila ni uso', async () => {
+    tx.order.findUnique.mockResolvedValue({
+      ...order(),
+      subtotal: 100,
+      discountAmount: 75,
+      total: 25,
+      items: [
+        {
+          id: 'i1',
+          productId: 'p1',
+          product: { id: 'p1', categoryId: 'c1', taxRate: 0 },
+          quantity: 1,
+          unitPrice: 100,
+          total: 100,
+          taxAmount: 0,
+          orderPromotionId: null,
+          modifiers: [],
+        },
+      ],
+    })
+    tx.orderItem.findMany.mockResolvedValue([{ id: 'i1', total: 100, discountAmount: 0, orderPromotionId: null, taxAmount: 0 }])
+    const cupon = {
+      id: 'cupon',
+      type: 'PERCENTAGE',
+      value: 50,
+      amount: 25,
+      appliedToItemIds: [],
+      createdAt: new Date(0),
+      reparto: { v: 1, alcance: 'CUENTA', conPromociones: false, espejo: false, renglones: { i1: 2500 } },
+    }
+    const nuevas: any[] = []
+    tx.orderDiscount.create.mockImplementation(async ({ data }: any) => {
+      const fila = { id: `n${nuevas.length}`, createdAt: new Date(nuevas.length + 1), appliedToItemIds: [], ...data }
+      nuevas.push(fila)
+      return fila
+    })
+    tx.orderDiscount.findMany.mockImplementation(async () => [cupon, ...nuevas])
+
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'discount', 'staff')).toMatchObject({
+      success: false,
+      error: 'El descuento "Ten" no rebaja nada en esta cuenta, así que no se aplicó',
+    })
+    expect(nuevas.map(f => f.discountId ?? null)).toEqual([null]) // sólo la fila congelada de los $50 históricos
+    expect(tx.discount.update).not.toHaveBeenCalled() // ningún uso
+  })
+})
+
 describe('fresh discount mutations', () => {
   it.each(writers)('%s uses the canonical Order lock before any child/charge write', async (name, run) => {
     await run()

@@ -1184,6 +1184,10 @@ async function applyEvaluatedDiscount(
   // que se ve al aplicar es lo que deja la ronda. Si la fila nueva no rebaja nada: a mano se rechaza antes de escribir (sin fila ni uso),
   // como el POS (D18, hz:a3cf9914); el lote automático la guarda en $0 para que un premio le haga lugar (la tienda la quita al final si
   // sigue en $0, D7; Mesas la conserva).
+  // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta. Va ANTES de la
+  // cuenta en memoria (Codex r7 #2 de D5): esa fila entra al recálculo y puede dejar la nueva en $0. Si se rechaza, queda congelada (no
+  // cambia la cabecera), como al quitar.
+  await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
   const renglones = await renglonesParaReparto(tx, orderId)
   // Una cuenta sin renglones (anterior a B2, un cobro sin productos) no tiene de dónde re-derivar: guarda lo evaluado, como antes.
   const recalcula = renglones.length > 0
@@ -1209,8 +1213,6 @@ async function applyEvaluatedDiscount(
     }
   }
 
-  // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta.
-  await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
   // Create order discount record
   const orderDiscount = await tx.orderDiscount.create({
     data: {
@@ -1235,6 +1237,8 @@ async function applyEvaluatedDiscount(
   const { montosRederivados, descuento } = recalcula
     ? importesDeLasFilas(renglones, filas)
     : { montosRederivados: new Map<string, number>(), descuento: alreadyDiscounted + pedido }
+  // ponytail: el lote automático recalcula la cuenta una vez por descuento (filas × descuentos escrituras); con decenas de automáticos
+  // acumulables en una cuenta, recalcular una sola vez al final del lote.
   const sincronizado = await sincronizarRepartos(tx, orderId, { renglones, filas, montosRederivados })
   const appliedAmount = montosRederivados.get(orderDiscount.id) ?? pedido
   // D16 (spec §4.8; Codex r1 #1, #2, r3 V3): la reducción de la fila nueva la calcula y la escribe SÓLO la sincronización —con
