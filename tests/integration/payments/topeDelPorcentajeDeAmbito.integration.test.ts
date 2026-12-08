@@ -123,18 +123,20 @@ describe('🔴 D5: un % de ámbito guarda lo que le cabe a sus renglones', () =>
     expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 100, total: 200 })
   })
 
-  it('cabe $0: 100 % a A y luego 80 % a A ⇒ el 80 % queda en $0 (la cuenta no baja) y al quitar el 100 % vuelve a $80', async () => {
+  // Codex r1 #2: una fila de $0 nacida a mano, con la respuesta perdida, salía «rechazada» en la cola aunque había gastado su uso.
+  it('a mano, cabe $0: 100 % a A y luego 80 % a A ⇒ se rechaza como en el POS (D18), sin fila ni uso; la cuenta no cambia', async () => {
     const orderId = await cuenta([aId, cId])
     const cien = await porcentaje(100, { producto: aId })
     const ochenta = await porcentaje(80, { producto: aId })
     await aplicar(orderId, cien.id)
 
-    expect(await aplicar(orderId, ochenta.id)).toMatchObject({ success: true, amount: 0 })
+    expect(await aplicar(orderId, ochenta.id)).toMatchObject({
+      success: false,
+      error: `El descuento "${ochenta.name}" no rebaja nada en esta cuenta, así que no se aplicó`,
+    })
+    expect(await prisma.orderDiscount.count({ where: { orderId, discountId: ochenta.id } })).toBe(0)
+    expect((await prisma.discount.findUniqueOrThrow({ where: { id: ochenta.id } })).currentUses).toBe(0)
     expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 100, total: 100 })
-
-    await removeDiscountFromOrder(orderId, (await filaDe(orderId, cien.id)).id, staffId, venueId)
-    expect(Number((await filaDe(orderId, ochenta.id)).amount)).toBe(80)
-    expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 80, total: 120 })
   })
 
   // Codex r2 #1 de D4: con el tope, anular B borraba el 80 % entero aunque seguía valiendo para A.

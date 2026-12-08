@@ -1165,12 +1165,11 @@ async function applyEvaluatedDiscount(
 
   let appliedAmount = Math.min(discount.amount, remainingDiscountable)
 
-  // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta.
-  await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
   // D5 (hz:518a5782): un % de ámbito guarda lo que el reparto le puede poner en SUS renglones después de lo que la cuenta ya tiene, la
   // misma regla que el recálculo (`importesDeLasFilas`, D1). Antes topaba sólo contra la cuenta: 80 % + 80 % sobre A guardaba $80,
-  // repartía $20 y la cuenta se veía $60 abajo hasta la siguiente ronda. Si cabe $0 se guarda en $0 (no se descarta): crece sola
-  // cuando otro descuento libera lugar (al quitarlo, un premio), como ya pasaba tras una ronda.
+  // repartía $20 y la cuenta se veía $60 abajo hasta la siguiente ronda. Si no cabe nada: a mano se rechaza sin gastar el uso, como el
+  // POS (D18, hz:a3cf9914); en el lote automático nace en $0 para que un premio le haga lugar después (la tienda la quita al final si
+  // sigue en $0, D7; Mesas la conserva). Se mide antes de escribir nada.
   if (discount.alcance === 'DIRIGIDO' && discount.ambito) {
     const nueva = {
       id: '~nueva',
@@ -1183,7 +1182,19 @@ async function applyEvaluatedDiscount(
     }
     const cabe = loQueLeCabe(await renglonesParaReparto(tx, orderId), await filasDeLaOrden(tx, orderId), nueva)
     appliedAmount = Math.min(appliedAmount, cabe / 100)
+    const enLote = deferredUses !== undefined // sólo el lote automático difiere sus contadores
+    if (appliedAmount <= 0 && !enLote) {
+      return {
+        success: false,
+        amount: 0,
+        newOrderTotal: Number(order.total),
+        error: `El descuento "${discount.name}" no rebaja nada en esta cuenta, así que no se aplicó`,
+      }
+    }
   }
+
+  // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta.
+  await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
   // Create order discount record
   const orderDiscount = await tx.orderDiscount.create({
     data: {

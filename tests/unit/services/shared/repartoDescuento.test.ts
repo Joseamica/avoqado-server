@@ -1016,6 +1016,18 @@ describe('recorteDeFila — B2c (P4, P5): qué pasa con una fila cuando salen re
           reparto: { ...dirigido({ a: 0 }), ambito },
         })
       })
+      // Codex r1 #1 de D5: lo mismo que Codex r2 #7 de D1 (6-dic) con la cuenta llena: el renglón que regala el premio sigue valiendo (el
+      // premio se puede devolver), así que el % sobrevive en $0 y vuelve si el premio regresa. Antes, sin la cuenta llena, se retiraba.
+      it('🔴 premio en A, 100 % de A y B ($100 en B); sale B ⇒ sobrevive en $0 (vuelve al devolver el premio), igual que con la cuenta llena', () => {
+        const vivosP = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c1'), rp('c', 100, 'pc', 'c9')]
+        const premioA = fila('premio', 100, nuevoRepartoDirigido(100, { a: 100 }, { espejo: false, regalo: true }))
+        const cien = fila('cat', 100, { ...dirigido({ a: 0, b: 10000 }), ambito }, { type: 'PERCENTAGE', value: 100, createdAt: t(1) })
+        const filasP = [premioA, cien]
+        expect(cuentaLlena(vivosP, filasP)).toBe(false)
+        expect(
+          recorteDeFila(cien, [sale('b')], { vivos: vivosP, cuentaLlena: false, capacidad: capacidadRestante(vivosP, filasP) }),
+        ).toMatchObject({ accion: 'RECORTAR', amountCents: 0, reparto: { ...dirigido({ a: 0 }), ambito } })
+      })
       it('control — Codex r7 #1 con la capacidad: A aún tiene lugar ($14.85), así que no está topado ⇒ se retira como develop', () => {
         const vivosR7 = [
           rp('a', 15, 'pa', 'c1'),
@@ -1066,7 +1078,7 @@ describe('🔴 D5 (hz:518a5782) — loQueLeCabe: un % NUEVO de ámbito guarda lo
   it('control — sin otro descuento en A le cabe todo ($80)', () => {
     expect(loQueLeCabe(renglones, [], ochentaA('nueva', 80, 1))).toBe(8000)
   })
-  it('A ya regalada por otro descuento: le cabe $0 (la fila nace en $0 y crece al liberar lugar)', () => {
+  it('A ya regalada por otro descuento: le cabe $0 (a mano se rechaza; en el lote nace en $0 y crece al liberar lugar)', () => {
     expect(loQueLeCabe(renglones, [fila('cien', 100, dirigido100A())], ochentaA('nueva', 80, 1))).toBe(0)
   })
   it('el mismo número que el recálculo (`importesDeLasFilas`) le da a la fila', () => {
