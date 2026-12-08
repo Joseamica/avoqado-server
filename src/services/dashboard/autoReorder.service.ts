@@ -122,10 +122,9 @@ export async function gastoAutomaticoDeHoy(
           d."confirmedAt" >= ${utcTs(desde)} - interval '24 hours')))
         OR (d."purchaseOrderId" IS NULL AND po."orderDate" >= ${utcTs(desde)}
           AND (${mode === 'prepare'} OR po."status" <> 'DRAFT')))`
-  if (mode === 'confirm') {
-    // Lock after the order being confirmed and before stock. A separate READ COMMITTED statement sees writers we waited for.
-    await db.$queryRaw(Prisma.sql`SELECT po.id ${orders} ${spendingScope} ORDER BY po.id FOR SHARE OF po`)
-  }
+  // D42 r15: sin FOR SHARE de las otras órdenes a propósito. El tope frena los envíos automáticos con lo guardado en este
+  // instante; lo que una persona cambie al mismo tiempo en otra orden queda igual que «enviar y luego editar» (válido), y
+  // esperar sus filas tumbaba el envío tras una recepción ajena. Los procesos automáticos se ordenan con el candado del reorden.
   const [fila] = await db.$queryRaw<{ gasto: Prisma.Decimal }[]>(Prisma.sql`
     SELECT COALESCE(SUM(CASE
       WHEN po."status" IN ('CANCELLED', 'REJECTED') THEN

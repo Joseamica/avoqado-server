@@ -8,7 +8,7 @@ import { registerInventoryTools } from '@/mcp/tools/inventory'
 import type { McpScope } from '@/mcp/scope'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { listaExacta } from '../../__helpers__/listaExacta'
-import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
+import { aTiempo, aparcarLaSiguienteTransaccion } from '../../__helpers__/candadosDePostgres'
 import type { StaffRole } from '@prisma/client'
 import type { Request, Response } from 'express'
 import {
@@ -419,46 +419,44 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     },
   )
 
-  it('r14-1: waits for the VAT edit and rejects $236 against a $232 cap', async () => {
+  // D42 r15 (parada): un cruce con una persona sólo es hueco si su resultado NO se puede obtener haciendo las dos cosas una
+  // tras otra. Enviar y luego subir el IVA de la otra orden es válido (la persona no tiene tope), así que el envío lee lo
+  // guardado y NO espera a quien tiene abierta otra orden automática: esperar la fila tumbaba el envío tras una recepción
+  // (Codex r15 #2, regresión del FOR SHARE de r14-1).
+  it('r15-2: «Enviar al proveedor» no espera a quien tiene abierta otra orden automática y queda igual que «enviar y luego editar»', async () => {
     const { venueId, first, second } = await prepararDosBorradores()
     const staffId = await crearGerente(venueId)
     await confirmAutoReorder(venueId, first.id, staffId, first.reviewKey)
     await esperarEnviado(venueId, first.id)
     correo.mockClear()
 
+    // Una transacción abierta sobre la orden ya enviada, con su fila tomada (como «Editar tarifas» o una recepción).
     const writer = aparcarLaSiguienteTransaccion(prisma)
     const edit = prisma.$transaction(async tx => {
-      // The same row and values written by Edit fees, held until confirmation reaches the cap check.
       await tx.purchaseOrder.update({ where: { id: first.id, venueId }, data: { taxRate: 0.2, taxAmount: 20, total: 120 } })
     })
-    const waitForEdit = aTiempo(writer.pid, 5_000, 'VAT edit in its transaction')
+    let confirmation: Promise<unknown> = Promise.resolve(null)
     try {
-      const pid = await waitForEdit
-      const confirmation = confirmAutoReorder(venueId, second.id, staffId, second.reviewKey).then(
+      await aTiempo(writer.pid, 5_000, 'edición abierta')
+      confirmation = confirmAutoReorder(venueId, second.id, staffId, second.reviewKey).then(
         () => null,
         error => error,
       )
-      const blocked = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"PurchaseOrder"/, ms: 3_000 })
+      expect(await aTiempo(confirmation, 5_000, 'el envío no espera a la otra orden')).toBeNull()
+      await esperarEnviado(venueId, second.id)
       writer.soltar()
       await edit
-
-      const result = await confirmation
-      if (result === null) await esperarEnviado(venueId, second.id)
-      expect(result).toMatchObject({
-        statusCode: 409,
-        message: 'Esta orden supera el tope de gasto diario con IVA. Revísala antes de enviarla.',
-      })
-      expect(blocked).not.toBeNull()
-      expect(await getAutoReorderReview(venueId, second.id)).toMatchObject({ state: 'PENDING' })
-      expect(correo).not.toHaveBeenCalled()
+      const otra = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: first.id }, select: { total: true } })
+      expect(otra.total.toFixed(2)).toBe('120.00')
     } finally {
       writer.soltar()
       writer.restaurar()
       await edit
+      await confirmation
     }
   })
 
-  it('r14-1: lets Edit fees save $120 after the other automatic order is confirmed', async () => {
+  it('r15-2: «Editar tarifas» de otra automática no espera a un envío en curso y guarda $120', async () => {
     const { venueId, first, second } = await prepararDosBorradores()
     const staffId = await crearGerente(venueId)
     await confirmAutoReorder(venueId, first.id, staffId, first.reviewKey)
@@ -467,13 +465,8 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     const parked = aparcarLaSiguienteTransaccion(prisma)
     const confirmation = confirmAutoReorder(venueId, second.id, staffId, second.reviewKey)
     try {
-      const pid = await aTiempo(parked.pid, 5_000, 'confirmation before commit')
-      const edit = updatePurchaseOrderFees(venueId, first.id, { taxRate: 0.2 })
-      const blocked = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /UPDATE .*"PurchaseOrder"/s, ms: 3_000 })
-      parked.soltar()
-
-      const updated = await edit
-      expect(blocked).not.toBeNull()
+      await aTiempo(parked.pid, 5_000, 'envío antes del commit')
+      const updated = await aTiempo(updatePurchaseOrderFees(venueId, first.id, { taxRate: 0.2 }), 5_000, 'editar sin esperar')
       expect(updated.total.toFixed(2)).toBe('120.00')
     } finally {
       parked.soltar()
