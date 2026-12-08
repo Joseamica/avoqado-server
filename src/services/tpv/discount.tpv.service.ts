@@ -16,7 +16,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { DiscountType, Prisma } from '@prisma/client'
 import * as discountEngine from '@/services/dashboard/discountEngine.service'
 import * as couponService from '@/services/dashboard/coupon.dashboard.service'
-import { apartarCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
+import { CUPON_DIRIGIDO_EN_CAJA, apartarCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
 import { computeStoredOrderTotal } from '@/services/shared/orderBalance'
 import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
@@ -417,6 +417,12 @@ export async function applyCouponCode(
 
       const { coupon } = validation
       const { discount } = coupon
+
+      // D6 (hz:518a5782): la misma regla que la venta nueva y la tienda (`cuponDeLaVenta`). Antes un cupón de categoría se calculaba
+      // sobre toda la cuenta y se guardaba como descuento de cuenta ($40 en vez de $120). Antes de apartarlo: nada se mueve.
+      if (discount.scope !== 'ORDER') {
+        return { success: false, discountName: discount.name, amount: 0, newOrderTotal: Number(order.total), error: CUPON_DIRIGIDO_EN_CAJA }
+      }
 
       // Check if this coupon's discount is already applied
       const existingCouponDiscount = order.orderDiscounts.find(od => od.couponCodeId === coupon.id)
