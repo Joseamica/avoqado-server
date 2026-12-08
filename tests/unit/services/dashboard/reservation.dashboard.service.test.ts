@@ -4713,7 +4713,10 @@ describe('Reservation Dashboard Service', () => {
 
       await getReservationStats(VENUE_ID, new Date('2026-03-01'), new Date('2026-03-31'))
 
-      for (const llamada of [prismaMock.reservation.count.mock.calls[0][0], ...prismaMock.reservation.groupBy.mock.calls.map(c => c[0])]) {
+      for (const llamada of [
+        prismaMock.reservation.count.mock.calls[0][0],
+        ...prismaMock.reservation.groupBy.mock.calls.map((c: unknown[]) => c[0]),
+      ]) {
         expect((llamada as any).where).toMatchObject({ venueId: VENUE_ID, changedToReservationId: null })
       }
       expect(prismaMock.reservation.groupBy).toHaveBeenCalledTimes(2)
