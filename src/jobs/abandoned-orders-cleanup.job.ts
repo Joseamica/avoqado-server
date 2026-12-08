@@ -16,6 +16,7 @@ import { premioEsComboSql } from '../services/wallet/ventaConCombo'
 import {
   aprobadoVinculadoDeLaFilaSql,
   evidenciaDeConciliacionDeLaFilaSql,
+  hayDineroDeSusIntentosDeLaFilaSql,
   pagoLigadoDeLaFilaSql,
 } from '../services/tpv/evidenciaPositivaSql'
 import type { TxConReintento } from '../utils/serializableRetry'
@@ -64,138 +65,6 @@ interface Candidata {
   type: string
   createdAt: Date
   tableNumber: string | null
-}
-
-/* ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- * S3 (hz:ca384958:D3): la venta con combo que nadie cobra.
- *
- * Una venta viva con la fila de un premio combo, sin ningún pago que cuente, de más de $0 o pedida con tarjeta, sin ningún cobro de
- * terminal en duda ni vetado, y 10 min sin intentos: su último cobro de terminal quedó «no se cobró» hace más de 10 min, o no tiene
- * ninguno, es de tarjeta y nació hace más de 10 min. Se cancela (el premio vuelve) en su propia vuelta, cada 5 min.
- * La regla se evalúa dos veces: al elegir y otra vez bajo el candado de la venta, con su versión.
- * ──────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
-
-/** Minutos sin intentos de cobro antes de soltar el combo. */
-export const PLAZO_SIN_INTENTOS_MS = 10 * 60_000
-/** Tope de cada vuelta: lo que no alcance, lo sigue la siguiente desde el cursor. */
-const PRESUPUESTO_DE_LA_VUELTA_MS = 60_000
-
-export interface CandidataCombo {
-  id: string
-  venueId: string
-  orderNumber: string
-  version: number
-  createdAt: Date
-  rewardId: string
-  causa: 'NOT_CHARGED' | 'SIN_COBRO_10_MIN'
-}
-
-export type DesenlaceDelCombo = 'cancelada' | 'seQueda'
-
-/** Bajo el candado la venta ya no cumple la regla (cambió, la cobraron, alguien intentó otra vez): se queda como está. */
-class SeQueda extends Error {}
-
-/** Lo común de elegir y releer: la venta, su premio combo y su último cobro de terminal (sin lápidas). */
-async function consultaDelCombo(umbral: Date, filtro: Prisma.Sql): Promise<Prisma.Sql> {
-  // Import dinámico: el servicio de terminal arrastra sockets y el registro de terminales.
-  const { sinAfirmacionDeLaTerminalSql, unresolvedFinancialOutcomeSql } = await import('../services/terminal-payment.service')
-  const noLapida = (r: string) =>
-    Prisma.raw(`NOT (${r}.status = 'FAILED' AND ${r}."failureCode" IS NOT NULL AND left(${r}."failureCode", 9) = 'REJECTED_')`)
-  return Prisma.sql`
-    SELECT o.id, o."venueId", o."orderNumber", o.version, o."createdAt", sr.id AS "rewardId",
-           CASE WHEN u.id IS NULL THEN 'SIN_COBRO_10_MIN' ELSE 'NOT_CHARGED' END AS causa
-    FROM "StampReward" sr
-    JOIN "OrderDiscount" d ON d.id = sr."orderDiscountId"
-    JOIN "Order" o ON o.id = d."orderId" AND o."venueId" = sr."venueId"
-    LEFT JOIN LATERAL (
-      SELECT r.id, r.status, r."updatedAt", r."noResponseAt" FROM "TerminalPaymentRequest" r
-      WHERE r."venueId" = o."venueId" AND r."orderId" = o.id AND ${noLapida('r')}
-      ORDER BY r."createdAt" DESC, r.id DESC LIMIT 1) u ON true
-    WHERE sr."orderDiscountId" IS NOT NULL AND ${premioEsComboSql('sr')}
-      AND o.status NOT IN ('CANCELLED', 'DELETED')
-      AND NOT EXISTS (
-        SELECT 1 FROM "Payment" p WHERE p."venueId" = o."venueId" AND p."orderId" = o.id AND p.status = 'COMPLETED'
-          AND (p.type IS NULL OR p.type <> 'REFUND'))
-      AND (o.total > 0 OR o."stampRewardRequest"->>'metodo' = 'CARD')
-      AND NOT EXISTS (
-        SELECT 1 FROM "TerminalPaymentRequest" r
-        WHERE r."venueId" = o."venueId" AND r."orderId" = o.id AND ${noLapida('r')}
-          AND (${unresolvedFinancialOutcomeSql('r')}
-            OR NOT ${sinAfirmacionDeLaTerminalSql(Prisma.raw('r."resultJson"'))}
-            OR EXISTS (${aprobadoVinculadoDeLaFilaSql('r')})
-            OR EXISTS (${pagoLigadoDeLaFilaSql('r')})
-            OR EXISTS (${evidenciaDeConciliacionDeLaFilaSql('r')})))
-      AND (
-        (u.id IS NOT NULL AND u.status::text <> 'COMPLETED'
-          AND GREATEST(u."updatedAt", coalesce(u."noResponseAt", u."updatedAt")) < ${utcTs(umbral)})
-        OR (u.id IS NULL AND o."stampRewardRequest"->>'metodo' = 'CARD' AND o."createdAt" < ${utcTs(umbral)}))
-      ${filtro}`
-  // ponytail: la contradicción de procedencia de `sinVetoDeDineroSql` no tiene forma correlacionada; aquí no filtra, y la decide
-  // `aprobacionPorRegistrarDeLaOrdenEnTx` bajo el candado (una vetada así da 409 y se queda).
-}
-
-/** Cancela UNA candidata si bajo el candado sigue cumpliendo la regla. Cada candidata con sus propios topes de tiempo. */
-export async function liberarComboNoCobrado(c: CandidataCombo, umbral: Date): Promise<DesenlaceDelCombo> {
-  const { cancelOrderInTransaction, publishCancelledOrder } = await import('../services/mobile/order.mobile.service')
-  const sigueSql = await consultaDelCombo(
-    umbral,
-    Prisma.sql`AND o.id = ${c.id} AND o."venueId" = ${c.venueId} AND o.version = ${c.version} AND sr.id = ${c.rewardId}`,
-  )
-  let result: Awaited<ReturnType<typeof cancelOrderInTransaction>>
-  try {
-    result = await withDeadlockRetry(
-      async tx => {
-        await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '5s'`)
-        return cancelOrderInTransaction(
-          tx,
-          c.venueId,
-          c.id,
-          MOTIVO_COMBO_NO_COBRADO,
-          undefined,
-          async (dentro: TxConReintento) => {
-            const data = { orderId: c.id, rewardId: c.rewardId, causa: c.causa, orderNumber: c.orderNumber }
-            await dentro.activityLog.create({
-              data: {
-                action: 'ORDER_CANCELLED',
-                entity: 'Order',
-                entityId: c.id,
-                staffId: null,
-                venueId: c.venueId,
-                data: { ...data, reason: MOTIVO_COMBO_NO_COBRADO },
-              },
-            })
-            await dentro.activityLog.create({
-              data: { action: 'STAMP_COMBO_SALE_RELEASED', entity: 'Order', entityId: c.id, staffId: null, venueId: c.venueId, data },
-            })
-          },
-          {
-            contarPagosRegistrados: true,
-            rechazarYaCancelada: true,
-            comprobarBajoElCandado: async bajo => {
-              if ((await bajo.$queryRaw<unknown[]>(sigueSql)).length === 0) throw new SeQueda()
-            },
-          },
-        )
-      },
-      { etiqueta: 'liberarComboNoCobrado', timeout: 5_000 },
-    )
-  } catch (error) {
-    if (error instanceof SeQueda) return 'seQueda'
-    const status = (error as { statusCode?: number } | null)?.statusCode
-    if (status === 400 || status === 404 || status === 409) return 'seQueda'
-    throw error
-  }
-  await publishCancelledOrder(c.venueId, result, undefined, MOTIVO_COMBO_NO_COBRADO, undefined, { bitacoraEnLaTx: true })
-  return 'cancelada'
-}
-
-const MOTIVO_COMBO_NO_COBRADO = 'Premio combo sin cobrar tras 10 min'
-
-export interface ResultadoDelCombo {
-  revisadas: number
-  canceladas: number
-  seQuedan: number
-  fallaron: number
 }
 
 /**
@@ -460,6 +329,148 @@ export class AbandonedOrdersCleanupJob {
       nextRun: this.job?.nextDate()?.toISO() || null,
     }
   }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ * S3 (hz:ca384958:D3): la venta con combo que nadie cobra.
+ *
+ * Una venta viva con la fila de un premio combo, sin ningún pago que cuente, de más de $0 o pedida con tarjeta, sin ningún cobro de
+ * terminal en duda ni vetado, y 10 min sin intentos: su último cobro de terminal quedó «no se cobró» hace más de 10 min, o no tiene
+ * ninguno, es de tarjeta y nació hace más de 10 min. Se cancela (el premio vuelve) en su propia vuelta, cada 5 min.
+ * La regla se evalúa dos veces: al elegir y otra vez bajo el candado de la venta, con su versión.
+ * ──────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+/** Minutos sin intentos de cobro antes de soltar el combo. */
+export const PLAZO_SIN_INTENTOS_MS = 10 * 60_000
+/** Tope de cada vuelta: lo que no alcance, lo sigue la siguiente desde el cursor. */
+const PRESUPUESTO_DE_LA_VUELTA_MS = 60_000
+/**
+ * Sólo ventas de los últimos 7 días: una venta con combo es candidata minutos después de nacer, y así la consulta recorre un rango de
+ * `Order_createdAt_idx` (luego `OrderDiscount_orderId_idx` y `StampReward_orderDiscountId_key`) en vez de todos los premios canjeados.
+ * Límite declarado: una que siga vetada más de 7 días ya no la suelta la limpieza; la cancela la caja.
+ */
+const VENTANA_DEL_COMBO_MS = 7 * 24 * 60 * 60_000
+
+export interface CandidataCombo {
+  id: string
+  venueId: string
+  orderNumber: string
+  version: number
+  createdAt: Date
+  rewardId: string
+  causa: 'NOT_CHARGED' | 'SIN_COBRO_10_MIN'
+}
+
+export type DesenlaceDelCombo = 'cancelada' | 'seQueda'
+
+/** Bajo el candado la venta ya no cumple la regla (cambió, la cobraron, alguien intentó otra vez): se queda como está. */
+class SeQueda extends Error {}
+
+/** Lo común de elegir y releer: la venta, su premio combo y su último cobro de terminal (sin lápidas). */
+async function consultaDelCombo(umbral: Date, filtro: Prisma.Sql): Promise<Prisma.Sql> {
+  // Import dinámico: el servicio de terminal arrastra sockets y el registro de terminales.
+  const {
+    noEsLapidaSql: noLapida,
+    sinAfirmacionDeLaTerminalSql,
+    unresolvedFinancialOutcomeSql,
+  } = await import('../services/terminal-payment.service')
+  return Prisma.sql`
+    SELECT o.id, o."venueId", o."orderNumber", o.version, o."createdAt", sr.id AS "rewardId",
+           CASE WHEN u.id IS NULL THEN 'SIN_COBRO_10_MIN' ELSE 'NOT_CHARGED' END AS causa
+    FROM "StampReward" sr
+    JOIN "OrderDiscount" d ON d.id = sr."orderDiscountId"
+    JOIN "Order" o ON o.id = d."orderId" AND o."venueId" = sr."venueId"
+    LEFT JOIN LATERAL (
+      SELECT r.id, r.status, r."updatedAt", r."noResponseAt" FROM "TerminalPaymentRequest" r
+      WHERE r."venueId" = o."venueId" AND r."orderId" = o.id AND ${noLapida('r')}
+      ORDER BY r."createdAt" DESC, r.id DESC LIMIT 1) u ON true
+    WHERE o."createdAt" >= ${utcTs(new Date(umbral.getTime() - VENTANA_DEL_COMBO_MS))}
+      AND sr.status = 'REDEEMED' AND sr."orderDiscountId" IS NOT NULL AND ${premioEsComboSql('sr')}
+      AND o.status NOT IN ('CANCELLED', 'DELETED')
+      AND NOT EXISTS (
+        SELECT 1 FROM "Payment" p WHERE p."venueId" = o."venueId" AND p."orderId" = o.id AND p.status = 'COMPLETED'
+          AND (p.type IS NULL OR p.type <> 'REFUND'))
+      AND (o.total > 0 OR o."stampRewardRequest"->>'metodo' = 'CARD')
+      AND NOT EXISTS (
+        SELECT 1 FROM "TerminalPaymentRequest" r
+        WHERE r."venueId" = o."venueId" AND r."orderId" = o.id AND ${noLapida('r')}
+          AND (${unresolvedFinancialOutcomeSql('r')}
+            OR NOT ${sinAfirmacionDeLaTerminalSql(Prisma.raw('r."resultJson"'))}
+            OR EXISTS (${aprobadoVinculadoDeLaFilaSql('r')})
+            OR EXISTS (${pagoLigadoDeLaFilaSql('r')})
+            OR EXISTS (${evidenciaDeConciliacionDeLaFilaSql('r')})
+            OR ${hayDineroDeSusIntentosDeLaFilaSql('r')}))
+      AND (
+        (u.id IS NOT NULL AND u.status::text <> 'COMPLETED'
+          AND GREATEST(u."updatedAt", coalesce(u."noResponseAt", u."updatedAt")) < ${utcTs(umbral)})
+        OR (u.id IS NULL AND o."stampRewardRequest"->>'metodo' = 'CARD' AND o."createdAt" < ${utcTs(umbral)}))
+      ${filtro}`
+  // La contradicción de procedencia de `sinVetoDeDineroSql` (`contradiccionDeProcedenciaSql`) no tiene forma correlacionada: aquí
+  // no filtra, y la revisa `aprobacionPorRegistrarDeLaOrdenEnTx` bajo el candado (una vetada así da 409 y se queda).
+}
+
+/** Cancela UNA candidata si bajo el candado sigue cumpliendo la regla. Cada candidata con sus propios topes de tiempo. */
+export async function liberarComboNoCobrado(c: CandidataCombo, umbral: Date): Promise<DesenlaceDelCombo> {
+  const { cancelOrderInTransaction, publishCancelledOrder } = await import('../services/mobile/order.mobile.service')
+  const sigueSql = await consultaDelCombo(
+    umbral,
+    Prisma.sql`AND o.id = ${c.id} AND o."venueId" = ${c.venueId} AND o.version = ${c.version} AND sr.id = ${c.rewardId}`,
+  )
+  let result: Awaited<ReturnType<typeof cancelOrderInTransaction>>
+  try {
+    result = await withDeadlockRetry(
+      async tx => {
+        await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '5s'`)
+        return cancelOrderInTransaction(
+          tx,
+          c.venueId,
+          c.id,
+          MOTIVO_COMBO_NO_COBRADO,
+          undefined,
+          async (dentro: TxConReintento) => {
+            const data = { orderId: c.id, rewardId: c.rewardId, causa: c.causa, orderNumber: c.orderNumber }
+            await dentro.activityLog.create({
+              data: {
+                action: 'ORDER_CANCELLED',
+                entity: 'Order',
+                entityId: c.id,
+                staffId: null,
+                venueId: c.venueId,
+                data: { ...data, reason: MOTIVO_COMBO_NO_COBRADO },
+              },
+            })
+            await dentro.activityLog.create({
+              data: { action: 'STAMP_COMBO_SALE_RELEASED', entity: 'Order', entityId: c.id, staffId: null, venueId: c.venueId, data },
+            })
+          },
+          {
+            contarPagosRegistrados: true,
+            rechazarYaCancelada: true,
+            comprobarBajoElCandado: async bajo => {
+              if ((await bajo.$queryRaw<unknown[]>(sigueSql)).length === 0) throw new SeQueda()
+            },
+          },
+        )
+      },
+      { etiqueta: 'liberarComboNoCobrado', timeout: 5_000, maxWait: 5_000 },
+    )
+  } catch (error) {
+    if (error instanceof SeQueda) return 'seQueda'
+    const status = (error as { statusCode?: number } | null)?.statusCode
+    if (status === 400 || status === 404 || status === 409) return 'seQueda'
+    throw error
+  }
+  await publishCancelledOrder(c.venueId, result, undefined, MOTIVO_COMBO_NO_COBRADO, undefined, { bitacoraEnLaTx: true })
+  return 'cancelada'
+}
+
+const MOTIVO_COMBO_NO_COBRADO = 'Premio combo sin cobrar tras 10 min'
+
+export interface ResultadoDelCombo {
+  revisadas: number
+  canceladas: number
+  seQuedan: number
+  fallaron: number
 }
 
 // Export singleton instance

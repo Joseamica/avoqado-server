@@ -4474,6 +4474,11 @@ class TerminalPaymentService {
     return !!tr && typeof tr === 'object' && typeof tr.status === 'string'
   }
 
+  /** S3 (hz:ca384958:D3): el MISMO veto bancario, de sólo lectura, para la comprobación antes de cancelar (`aprobacionPorRegistrarDeLaOrdenEnTx`). */
+  aprobacionBancariaConocidaEnTx(db: Pick<Prisma.TransactionClient, '$queryRaw'>, venueId: string, attemptIds: string[]) {
+    return this.aprobacionBancariaConocida(db, venueId, attemptIds)
+  }
+
   /**
    * Veto de la ventana (Codex, Task 0, P3): un webhook APROBADO de cualquier intento vinculado a la solicitud —aunque el
    * registrador no haya creado el Payment (falló, importe distinto, PENDING)— ya es EVIDENCIA de cobro, no ausencia de señal.
@@ -9077,6 +9082,14 @@ export const terminalPaymentService = new TerminalPaymentService()
 const PAGINA_DE_SOLICITUDES = 50
 const TOPE_DE_SOLICITUDES_POR_ORDEN = 1000
 
+/** S3 (hz:ca384958:D3): «esta fila de solicitud (`alias`) NO es una lápida de admisión» (FAILED con `PREFIJO_LAPIDA`, comparado literal). */
+export function noEsLapidaSql(alias: string): Prisma.Sql {
+  if (!/^[a-z][a-z0-9_]*$/.test(alias)) throw new Error(`Alias de tabla inválido: ${alias}`)
+  const col = (nombre: string) => Prisma.raw(`${alias}."${nombre}"`)
+  return Prisma.sql`NOT (${col('status')} = 'FAILED' AND ${col('failureCode')} IS NOT NULL
+    AND left(${col('failureCode')}, ${Prisma.raw(String(PREFIJO_LAPIDA.length))}) = ${PREFIJO_LAPIDA})`
+}
+
 /**
  * S3 (hz:ca384958:D3): antes de cancelar una venta con combo sin pagar, ¿alguna solicitud de cobro de la orden NO es «no se cobró»?
  * Devuelve la primera (en orden de creación) o null. SOLO LEE: no escribe nada y no espera candados.
@@ -9091,8 +9104,7 @@ export async function aprobacionPorRegistrarDeLaOrdenEnTx(
   tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
   { venueId, orderId }: { venueId: string; orderId: string },
 ): Promise<{ requestId: string; ocupada: boolean } | null> {
-  const noLapida = Prisma.sql`NOT (r."status" = 'FAILED' AND r."failureCode" IS NOT NULL
-    AND left(r."failureCode", ${Prisma.raw(String(PREFIJO_LAPIDA.length))}) = ${PREFIJO_LAPIDA})`
+  const noLapida = noEsLapidaSql('r')
   const [{ n }] = await tx.$queryRaw<{ n: number }[]>`
     SELECT count(*)::int AS n FROM (
       SELECT 1 FROM "TerminalPaymentRequest" r
@@ -9150,9 +9162,9 @@ export async function aprobacionPorRegistrarDeLaOrdenEnTx(
 
     // El veto bancario, una vez por página; si aparece, se busca de qué solicitud es (camino raro).
     const todos = [...new Set(vinculos.map(v => v.attemptId))].sort()
-    if (await terminalPaymentService['aprobacionBancariaConocida'](tx, venueId, todos)) {
+    if (await terminalPaymentService.aprobacionBancariaConocidaEnTx(tx, venueId, todos)) {
       for (const f of pagina) {
-        if (await terminalPaymentService['aprobacionBancariaConocida'](tx, venueId, intentos.get(f.requestId) ?? [])) {
+        if (await terminalPaymentService.aprobacionBancariaConocidaEnTx(tx, venueId, intentos.get(f.requestId) ?? [])) {
           return { requestId: f.requestId, ocupada: false }
         }
       }

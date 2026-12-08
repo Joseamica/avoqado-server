@@ -1580,6 +1580,11 @@ const OWN_BUDGET: Record<string, { options: string; reason: string }> = {
     reason:
       "S10 (R5''): the quote simulation only locks its own NEW Order (created in the same transaction) and the customer's own rows; it yields instead of waiting: { maxWait: 300, timeout: 800 } plus SET LOCAL lock_timeout 200ms / statement_timeout 500ms, and degrades to calculados:false",
   },
+  'src/jobs/abandoned-orders-cleanup.job.ts#liberarComboNoCobrado': {
+    options: "{ etiqueta: 'liberarComboNoCobrado', timeout: 5_000, maxWait: 5_000 }",
+    reason:
+      'S3 (hz:ca384958:D3): the combo-release sweep cancels ONE candidate per transaction with its own 5 s cap (plus SET LOCAL statement_timeout 5s); it never waits on the money locks (SKIP LOCKED / pg_try) and a candidate that runs out of time rolls back, warns and the cursor moves on, so it yields instead of holding the Order lock for the 15 s budget',
+  },
   'src/services/tpv/payment.tpv.service.ts#recordOrderPayment': {
     options: 'OPCIONES_DE_TRANSACCION_DEL_INTENTO',
     reason:
@@ -1657,7 +1662,7 @@ function orderLockHelpers(code: Map<string, string>, calls: Call[]): Set<string>
   const helpers = new Set(['lockExistingOrderForPayment', 'bloquearVentaParaLiga'])
   if (hasOrderedOrderClaim(code.get('src/services/shared/tableOrderLock.ts#lockOrdersForUpdate') ?? '')) helpers.add('lockOrdersForUpdate')
   if (hasOrderedOrderClaim(code.get('src/services/shared/tableOrderLock.ts#lockTableOrderScope') ?? '')) helpers.add('lockTableOrderScope')
-  for (let grew = true; grew;) {
+  for (let grew = true; grew; ) {
     grew = false
     for (const [key, body] of code) {
       const name = key.split('#')[1]

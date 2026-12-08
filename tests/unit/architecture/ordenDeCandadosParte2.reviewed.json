@@ -808,6 +808,10 @@
       "etiqueta": "anularVentaDeCobrarAbandonada",
       "cantidad": 1
     },
+    "src/jobs/abandoned-orders-cleanup.job.ts#liberarComboNoCobrado": {
+      "etiqueta": "liberarComboNoCobrado",
+      "cantidad": 1
+    },
     "src/services/dashboard/order.dashboard.service.ts#deleteOrder": {
       "etiqueta": "deleteOrder",
       "cantidad": 1,

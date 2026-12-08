@@ -16,6 +16,7 @@ import { AbandonedOrdersCleanupJob, liberarComboNoCobrado } from '@/jobs/abandon
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { aprobacionPorRegistrarDeLaOrdenEnTx, terminalPaymentService } from '@/services/terminal-payment.service'
 import { cancelOrder } from '@/services/mobile/order.mobile.service'
+import { cancelarCuentaSinCobrar } from '@/services/dashboard/order.dashboard.service'
 import { NS_CANDADO_INTENTO } from '@/services/tpv/candadoDeIntento'
 import { utcTs } from '@/utils/sqlDates'
 
@@ -163,6 +164,21 @@ const estado = async (orderId: string) =>
   (await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } })).status
 const premio = async (rewardId: string) =>
   prisma.stampReward.findUniqueOrThrow({ where: { id: rewardId }, select: { status: true, orderDiscountId: true, createdAt: true } })
+
+const candidata = async (v: { orderId: string; rewardId: string }, version?: number) => ({
+  id: v.orderId,
+  venueId,
+  orderNumber: 'x',
+  version: version ?? (await prisma.order.findUniqueOrThrow({ where: { id: v.orderId } })).version,
+  createdAt: hace(11),
+  rewardId: v.rewardId,
+  causa: 'NOT_CHARGED' as const,
+})
+const es409 = (requestId: string) => ({
+  statusCode: 409,
+  code: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
+  details: expect.objectContaining({ requestId }),
+})
 
 /** Una vuelta de la limpieza, sólo sobre las ventas de esta prueba (el cursor empieza de cero en cada instancia). */
 const vuelta = () => new AbandonedOrdersCleanupJob().liberarCombosNoCobrados()
@@ -340,6 +356,80 @@ describe('la vuelta propia de la limpieza', () => {
     expect(await estado(v.orderId)).not.toBe('CANCELLED')
   })
 
+  it('de tarjeta rechazada y bajada a $0 después por un descuento, sin pago, con 11 min: la cancela', async () => {
+    const v = await venta()
+    await solicitud(v.orderId, { minutos: 11 })
+    await prisma.$executeRaw`UPDATE "Order" SET total = 0, "remainingBalance" = 0 WHERE id = ${v.orderId}`
+    await vuelta()
+    expect(await estado(v.orderId)).toBe('CANCELLED')
+    expect((await premio(v.rewardId)).status).toBe('PENDING')
+  })
+
+  it('una venta de hace más de 7 días ya no la recorre (la consulta se acota a ventas recientes)', async () => {
+    const v = await venta({ minutos: 8 * 24 * 60 })
+    await vuelta()
+    expect(await estado(v.orderId)).not.toBe('CANCELLED')
+  })
+
+  it('una página llena de ventas vetadas seguida de una cancelable: cancela la cancelable en la misma vuelta', async () => {
+    const vetadas = []
+    for (let i = 0; i < 4; i++) {
+      const v = await venta({ minutos: 40 + i })
+      if (i === 0) await solicitud(v.orderId, { resultJson: { claimedSuccess: { authCode: '1' } }, minutos: 40 })
+      else {
+        const a = `att-${randomUUID()}`
+        await solicitud(v.orderId, { intento: a, minutos: 40 })
+        await aprobado(a)
+      }
+      vetadas.push(v)
+    }
+    const libre = await venta({ minutos: 11 })
+    await solicitud(libre.orderId)
+    await new AbandonedOrdersCleanupJob({ lote: 2 }).liberarCombosNoCobrados()
+    for (const v of vetadas) expect(await estado(v.orderId)).not.toBe('CANCELLED')
+    expect(await estado(libre.orderId)).toBe('CANCELLED')
+  })
+
+  it('una venta que cambió entre la consulta y el candado se conserva', async () => {
+    const v = await venta()
+    await solicitud(v.orderId)
+    const leida = await candidata(v)
+    await prisma.order.update({ where: { id: v.orderId }, data: { version: { increment: 1 } } })
+    expect(await liberarComboNoCobrado(leida, hace(10))).toBe('seQueda')
+    expect(await estado(v.orderId)).not.toBe('CANCELLED')
+    expect((await premio(v.rewardId)).status).toBe('REDEEMED')
+  })
+
+  it('una candidata que pasa de 5 s (candado ocupado) y otra detrás: la primera se revierte, el cursor avanza y la segunda se cancela', async () => {
+    const lenta = await venta({ minutos: 50 })
+    await solicitud(lenta.orderId, { minutos: 50 })
+    const detras = await venta({ minutos: 49 })
+    await solicitud(detras.orderId, { minutos: 49 })
+    let soltar!: () => void
+    const espera = new Promise<void>(r => (soltar = r))
+    let tomada!: () => void
+    const yaTomada = new Promise<void>(r => (tomada = r))
+    const ocupa = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${lenta.orderId} FOR UPDATE`
+        tomada()
+        await espera
+      },
+      { timeout: 40_000 },
+    )
+    await yaTomada
+    const inicio = Date.now()
+    const r = await vuelta()
+    const tardo = Date.now() - inicio
+    soltar()
+    await ocupa
+    expect(r.fallaron).toBeGreaterThanOrEqual(1)
+    expect(tardo).toBeLessThan(20_000)
+    expect(await estado(lenta.orderId)).not.toBe('CANCELLED')
+    expect((await premio(lenta.rewardId)).status).toBe('REDEEMED')
+    expect(await estado(detras.orderId)).toBe('CANCELLED')
+  })
+
   it('la caja cancela al mismo tiempo que la limpieza: una sola cancelación y el premio regresa una vez', async () => {
     const v = await venta()
     await solicitud(v.orderId)
@@ -349,7 +439,7 @@ describe('la vuelta propia de la limpieza', () => {
     const devoluciones = await prisma.activityLog.count({
       where: { venueId, action: 'ORDER_CANCEL_LOYALTY_RETURNED', entityId: v.orderId },
     })
-    expect(devoluciones).toBeLessThanOrEqual(1)
+    expect(devoluciones).toBe(1)
   })
 })
 
@@ -451,5 +541,60 @@ describe('la comprobación de Cobro simple en toda puerta', () => {
     await expect(registrador).resolves.toBe('registrado')
     expect(await estado(v.orderId)).not.toBe('CANCELLED')
     void s
+  })
+
+  it('el panel («Cancelar orden» de Cuentas por cobrar): 409 con la aprobación conocida; sin ella, la cancela y el premio vuelve', async () => {
+    const vetada = await venta()
+    const a = `att-${randomUUID()}`
+    const s = await solicitud(vetada.orderId, { intento: a })
+    await aprobado(a)
+    await expect(cancelarCuentaSinCobrar(venueId, vetada.orderId, 'x', staffId)).rejects.toMatchObject(es409(s.requestId))
+    expect((await premio(vetada.rewardId)).status).toBe('REDEEMED')
+
+    const libre = await venta()
+    await solicitud(libre.orderId)
+    await cancelarCuentaSinCobrar(venueId, libre.orderId, 'x', staffId)
+    expect(await estado(libre.orderId)).toBe('CANCELLED')
+    expect((await premio(libre.rewardId)).status).toBe('PENDING')
+  })
+
+  it('60 lápidas y una solicitud con aprobación conocida: 409 con su requestId por la caja, y la limpieza no la cancela', async () => {
+    const v = await venta()
+    for (let i = 0; i < 60; i++) await solicitud(v.orderId, { failureCode: 'REJECTED_TERMINAL_BUSY', minutos: 1 })
+    const a = `att-${randomUUID()}`
+    const s = await solicitud(v.orderId, { intento: a, minutos: 11 })
+    await aprobado(a)
+    await expect(cancelOrder(venueId, v.orderId, 'x', staffId)).rejects.toMatchObject(es409(s.requestId))
+    expect(await liberarComboNoCobrado(await candidata(v), hace(10))).toBe('seQueda')
+    await vuelta()
+    expect(await estado(v.orderId)).not.toBe('CANCELLED')
+    expect((await premio(v.rewardId)).status).toBe('REDEEMED')
+  })
+
+  it('con la re-retención de Cobro simple corriendo a la vez: ninguna se interbloquea y gana una sola', async () => {
+    const v = await venta()
+    const a = `att-${randomUUID()}`
+    const s = await solicitud(v.orderId, { intento: a })
+    const evento = await aprobado(a)
+    const inicio = Date.now()
+    const [reten, cancela] = await Promise.allSettled([
+      terminalPaymentService.retenerSolicitudLiberadaPorAprobacion({
+        requestId: s.requestId,
+        venueId,
+        attemptId: a,
+        eventLogId: evento.id,
+        motivo: 'PROCESSING_ERROR',
+      }),
+      cancelOrder(venueId, v.orderId, 'x', staffId),
+    ])
+    expect(Date.now() - inicio).toBeLessThan(20_000)
+    for (const r of [reten, cancela]) {
+      if (r.status === 'rejected') expect(JSON.stringify(r.reason)).not.toMatch(/40P01|deadlock/i)
+    }
+    // Gana la re-retención: con la aprobación conocida la cancelación da 409 y la venta y su premio siguen.
+    expect(reten.status).toBe('fulfilled')
+    expect(cancela).toMatchObject({ status: 'rejected', reason: es409(s.requestId) })
+    expect(await estado(v.orderId)).not.toBe('CANCELLED')
+    expect((await premio(v.rewardId)).status).toBe('REDEEMED')
   })
 })

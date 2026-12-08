@@ -53,3 +53,39 @@ describe('ventaConComboSinPagarEnTx', () => {
     expect(STAMP_COMBO_ONE_PAYMENT).toEqual({ code: 'STAMP_COMBO_ONE_PAYMENT', message: 'El premio combo se cobra en un solo pago' })
   })
 })
+
+/**
+ * Sin cambio de contrato (decisión A, r8 #6): la comprobación del combo vive SÓLO en la guarda de cancelar. Quitar un descuento en la
+ * TPV de un pedido con tarjeta en línea (`assertCardOrderMoneyFrozenInTx`, `removeDiscountFromOrder`), un cargo por servicio
+ * (`assertNotCardOnlineOrderInTx`), anular en la TPV y un abono de otra caja siguen como hoy: ninguno la llama.
+ */
+describe('decisión A · la comprobación del combo sólo la llama la guarda de cancelar', () => {
+  const fs = require('fs') as typeof import('fs')
+  const path = require('path') as typeof import('path')
+
+  const SRC = path.join(__dirname, '../../../../src')
+  const archivos = (dir: string): string[] =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+      const p = path.join(dir, e.name)
+      return e.isDirectory() ? archivos(p) : p.endsWith('.ts') ? [p] : []
+    })
+  const quienes = (patron: RegExp) =>
+    archivos(SRC)
+      .filter(f => patron.test(fs.readFileSync(f, 'utf8')))
+      .map(f => path.relative(SRC, f))
+      .sort()
+
+  it('ventaConComboSinPagarEnTx y aprobacionPorRegistrarDeLaOrdenEnTx: sólo la guarda (y quien las define)', () => {
+    expect(quienes(/ventaConComboSinPagarEnTx\(/)).toEqual(['services/shared/orderCancelGuard.ts', 'services/wallet/ventaConCombo.ts'])
+    expect(quienes(/aprobacionPorRegistrarDeLaOrdenEnTx\(/)).toEqual([
+      'services/shared/orderCancelGuard.ts',
+      'services/terminal-payment.service.ts',
+    ])
+  })
+
+  it('los candados del pedido con tarjeta en línea y quitar un descuento no la miran', () => {
+    for (const f of ['services/online-ordering/card/guards.ts', 'services/dashboard/discountEngine.service.ts']) {
+      expect(fs.readFileSync(path.join(SRC, f), 'utf8')).not.toMatch(/ventaConCombo|aprobacionPorRegistrar/)
+    }
+  })
+})
