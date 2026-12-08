@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Codex (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T15:09:05.962Z",
-  "approvedHash": "c77f56f6b9cedadd78227d90ace971bd59a5ac8c7ef7d30b2363438a99e72345",
+  "approvedAt": "2026-12-08T15:32:13.801Z",
+  "approvedHash": "ebc06fbf35c6e2d258ebf783016d865e6d97f6fe5757f6b1b3eb953d0389d40d",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "13f68e44f795951e623051a60bdecd465d7edd3b3b6f73e2c8345e6705179dbc",
+      "sha256": "a832229b0309e61c8e359dd65c696304938dac29d78a978940168fe5db823602",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -761,7 +761,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "c6b484cc51a9e917ca54d689ffb1166e280e8b8cb691cdad741600604d39594d",
+      "sha256": "dafbe26764d84e35cd2cb56436d87daf4e2c1f7d3094fbb7b8b814e6be93353e",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -784,6 +784,10 @@
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
+    },
+    "dashboard/inventario/registrar-produccion": {
+      "sha256": "b3e6fe86a3fdf472bfe26ea67bf398c0c7b24db144b827ac971dd823d3a511ad",
+      "requiredPermissions": []
     },
     "dashboard/inventario/ver-existencias-y-movimientos": {
       "sha256": "d66429b6bd352f7c007e77191636a6e28129bd83df138b93137704de58239651",
@@ -1036,7 +1040,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "688167a82af596f5d1eb6b556bc3548eeecc794ecfe88d065c22f9fa5aedc7ae",
+      "sha256": "6ca6e0cc1f5d92bdd72c9ff4d192a7e8dfb862e3b063592eed3ddac5f1b7903e",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1531,7 +1535,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "8b1f3375fa8d140298595970548aa4c1e2c7952d5c8a1643ca79561438c4ea72",
+      "sha256": "71387520123a56773f324f3d71c68ba53edf7ee249131383a012587087eebd2a",
       "requiredPermissions": [
         "discounts:apply"
       ]

@@ -6,6 +6,7 @@ category: inventario
 featureCode: AVOQADO_INVENTORY
 dashboardRoutes:
   - inventory/purchase-orders
+  - inventory/auto-reorder
   - inventory/stock-counts
   - inventory/transfers
   - inventory/restocks
@@ -48,23 +49,24 @@ Ten en cuenta que algunas pantallas son operativas y otras son de auditoría. Co
 
 ## Enviar una orden del reorden automático
 
-1. Abre el correo del reorden y toca **Revisar y enviar**. También puedes abrir **Órdenes de compra > Por enviar** en el panel.
+1. Abre el correo del reorden y toca **Revisar y enviar**. También puedes abrir **Inventario > Pedidos > Por enviar** en el panel.
 2. Si el panel pide iniciar sesión, usa tu cuenta con permiso para gestionar el inventario de esa sucursal.
 3. Revisa el proveedor, su correo, la dirección de entrega, las cantidades y el **Total con IVA**. Toca **Enviar al proveedor** para confirmar.
-   Si el botón está apagado y ves «El reorden automático está apagado», actívalo en **Ajustes de inventario**. Si el aviso dice que el
-   reorden automático no está incluido en tu plan actual, revisa **Tu plan**.
+   Si el botón está apagado y ves «El reorden automático está apagado», actívalo en **Inventario > Re-orden automático**. Si el aviso
+   dice que el reorden automático no está incluido en tu plan actual, revisa **Tu plan**. Si el panel avisa que no pudo actualizar
+   la lista, toca **Reintentar** para revisar los datos vigentes antes de enviar.
 4. Si la orden sigue **Por enviar** y el reorden automático está activo en tu plan y en esa sucursal, el aviso nocturno llega por los
    canales que tengas activados. Para recibirlo, necesitas acceso a inventario y permiso de compra en esa sucursal. Si ya no necesitas
    la compra, abre la orden y toca **Cancelar pedido**.
 5. Si el servicio de correo rechaza el envío mientras la orden sigue **Enviada**, el folio vuelve a **Por enviar**. Abre el folio y revisa
    el correo en **Proveedores** antes de tocar **Enviar al proveedor**. Si ya tocaste **Marcar como Confirmada** antes del rechazo, la orden
-   sigue **Confirmada**. Busca el folio en **Órdenes de compra** y abre la ficha. Si aparece «El correo quedó sin confirmación. Pide a
+   sigue **Confirmada**. Busca el folio en **Inventario > Pedidos** y abre la ficha. Si aparece «El correo quedó sin confirmación. Pide a
    soporte que compruebe este folio antes de volver a pedir la mercancía.», comparte el folio con soporte y espera su confirmación antes de
    hacer otro pedido.
 
 Si el panel indica que cambió el nombre o el punto de reorden de un insumo, el proveedor todavía no recibe el correo. Toca
-**Cancelar pedido**, abre **Ajustes de inventario** y toca **Ejecutar ahora** para preparar una orden con los datos vigentes.
-Si ves «No se pudo ejecutar el reorden», vuelve a tocar **Ejecutar ahora**.
+**Cancelar pedido**, abre **Inventario > Re-orden automático** y toca **Ejecutar ahora** para preparar una orden con los datos vigentes.
+Si ves «No se pudo ejecutar el reorden» o «Hay una corrida o un guardado en curso», vuelve a tocar **Ejecutar ahora** en esa pantalla.
 Si el panel indica que existe otra orden abierta o que se repuso el insumo, revisa el inventario y cancela el borrador que ya no corresponde. Si el total supera el tope diario, el panel conserva la orden para que la revises. Si ves **Envío por comprobar**, comparte el folio con soporte antes de hacer otro pedido de esos insumos. Si cancelas en el panel una orden que ya se envió al proveedor, avísale directamente. El pedido sigue contando para el tope de ese día por el mayor importe entre lo confirmado al proveedor y lo recibido, con IVA. El importe también sigue contado mientras el envío esté por comprobar.
 
 ## Problemas frecuentes

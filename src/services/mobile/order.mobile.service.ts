@@ -99,7 +99,9 @@ import {
   tomarDescuentoEnTx,
 } from '../shared/usoDelDescuento'
 import {
+  anotarCortesiaEnTx,
   anotarEnvioEnTx,
+  cortesiaYaDadaEnTx,
   DESCUENTO_YA_APLICADO,
   envioYaHechoEnTx,
   firmaDelManual,
@@ -3749,9 +3751,22 @@ export async function applyOrderDiscountInTransaction(
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
 
+  // D13-B (Codex de publicación r8 #1, r10 #1, r11 #2): en la COLA, si la cuenta ya está cancelada, la constancia de la cortesía sin
+  // tope que ya regaló esta cuenta contesta «ya está» (el POST entró y se perdió la respuesta), no un rechazo. Se pregunta DESPUÉS de
+  // esperar el candado: lo que el POST en línea confirmó mientras tanto ya se ve.
+  const yaDadaEnLaCola = async () =>
+    opciones.enLaCola && typeof discountId === 'string' && (await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId))
   // 🔴 Candado de la orden (Plan3b) ANTES de leer: estado, subtotal, descuentos ya aplicados y la regla del catálogo
   // se leen bajo él, y la fila del descuento y los totales se escriben en la MISMA transacción.
-  if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Order not found')
+  let existe: boolean
+  try {
+    existe = await bloquearCuentaParaEditar(tx, { venueId, orderId })
+  } catch (error) {
+    if ((error as { code?: string })?.code === 'ORDER_CANCELLED_NO_EDIT' && (await yaDadaEnLaCola()))
+      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
+    throw error
+  }
+  if (!existe) throw new NotFoundError('Order not found')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   const order = await tx.order.findFirst({
@@ -3812,7 +3827,13 @@ export async function applyOrderDiscountInTransaction(
     // hz:6d7988af:D5 (founder, 7-dic, «B»): en la COLA, el reenvío de un descuento del catálogo que ya rebaja esta cuenta (la TPV lo
     // aplicó en línea, se perdió la respuesta y luego entró un abono) es «ya está», no «ya pagada»: la cola lo contesta hecho (D3). Se
     // decide aquí, bajo el mismo candado y en esta transacción, sin consulta aparte. En línea y para lo que no está, como siempre.
-    if (opciones.enLaCola && typeof discountId === 'string' && (await yaRebajaSinDetenerLaCola(tx, orderId, discountId)))
+    // D13-B (Codex de publicación r8 #1): también la cortesía sin tope que ya regaló esta cuenta (su constancia), ANTES de la lectura
+    // con tope de 200 ms (que deja ese tope en el resto de la transacción).
+    if (
+      opciones.enLaCola &&
+      typeof discountId === 'string' &&
+      ((await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId)) || (await yaRebajaSinDetenerLaCola(tx, orderId, discountId)))
+    )
       throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
     // D1 «como Square»: con un abono el texto dice qué hacer (antes de cobrar, o devolver el pago); pagada completa, como siempre.
     if (order.paymentStatus === 'PAID') throw new BadRequestError('No se puede descontar una orden ya pagada')
@@ -3892,6 +3913,11 @@ export async function applyOrderDiscountInTransaction(
   if (!discount) throw new NotFoundError('Descuento no encontrado')
   // «Ya está»: lo que ya rebaja esta cuenta no se vuelve a escribir (D3). Sin límite de tiempo (corre en el camino que sí escribe).
   const rechazarSiYaAplicado = async (id: string) => {
+    // D13-B (Codex de publicación r8 #1): la cortesía sin tope no deja fila; en la COLA su constancia es el «ya está» (el POST entró y se
+    // perdió la respuesta): ACKED, sin regalar la ronda que llegó después ni gastar otro uso. En línea, aplicarla otra vez regala lo
+    // nuevo (#857). Límite aceptado (extremadamente raro): ver `cortesiaYaDadaEnTx`.
+    if (opciones.enLaCola && (await cortesiaYaDadaEnTx(tx, venueId, orderId, id)))
+      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
     const dup = await tx.orderDiscount.findFirst({ where: { orderId, discountId: id } })
     // Tarjeta na24531d (Codex r6 #1, r7 #2): la fila marcada de un cobro de vales V7 es sólo reporte y no cuenta como «ya aplicado» (p. ej.
     // el dueño cambió el alcance del descuento después de cobrar el vale). Si la primera que aparece es marcada, se cuenta exacto, bajo el
@@ -3982,6 +4008,8 @@ export async function applyOrderDiscountInTransaction(
     const { compWholeOrderInTransaction } = await import('./comp-item.mobile.service')
     const reason = discount.name.trim() || 'Cortesía'
     const r = await compWholeOrderInTransaction(tx, { venueId, orderId, reason, staffId, captureBenefits: true })
+    // La constancia de que esta cortesía ya regaló esta cuenta, en la misma transacción (Codex de publicación r8 #1).
+    await anotarCortesiaEnTx(tx, venueId, orderId, discountId)
     return {
       row: {
         id: null,

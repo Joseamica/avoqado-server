@@ -115,8 +115,8 @@ async function claseCancelada(tx: Prisma.TransactionClient, classSessionId: stri
   return c?.status === 'CANCELLED'
 }
 
-/** Una alerta por sesión de Stripe: el aviso y la app pueden pasar los dos por aquí. */
-const llaveDeLaAlerta = (checkoutSessionId: string) => `deposito:${checkoutSessionId}`
+/** Una alerta por sesión de Stripe: el aviso, la app y la cita que nace pagada (D7) pueden pasar por aquí. */
+export const llaveDeLaAlerta = (checkoutSessionId: string) => `deposito:${checkoutSessionId}`
 
 /**
  * Después de confirmar la transacción del cobro: el depósito de una reserva ya cancelada se devuelve, sin retención (la cancelación

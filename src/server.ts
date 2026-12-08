@@ -49,6 +49,7 @@ import { onlineOrderCardReconcilerJob } from './jobs/online-order-card-reconcile
 import { terminalPaymentWatchdogJob } from './jobs/terminal-payment-watchdog.job'
 import { exchangeCardSettlementJob } from './jobs/exchange-card-settlement.job'
 import { reservationDepositReconciliationJob } from './jobs/reservation-deposit-reconciliation.job'
+import { reservationCheckoutSweepJob } from './jobs/reservation-checkout-sweep.job'
 import { reservationReminderJob } from './jobs/reservation-reminder.job'
 import { reservationAutoNoShowJob } from './jobs/reservation-auto-no-show.job'
 import { commissionAggregationJob } from './jobs/commission-aggregation.job'
@@ -286,6 +287,9 @@ const gracefulShutdown = async (signal: string) => {
 
       logger.info('Stopping reservation deposit reconciliation job...')
       reservationDepositReconciliationJob.stop()
+
+      logger.info('Stopping reservation checkout sweep job...')
+      reservationCheckoutSweepJob.stop()
 
       logger.info('Stopping reservation reminder job...')
       reservationReminderJob.stop()
@@ -666,6 +670,9 @@ const startApplication = async (retries = 3) => {
 
       // Start Stripe reservation deposit reconciliation job
       reservationDepositReconciliationJob.start()
+
+      // hz:ea4f509b:D7: citas por pagar (cada 5 min): rescata las pagadas sin aviso y suelta el horario de las abandonadas
+      reservationCheckoutSweepJob.start()
 
       // Start reservation reminder + auto-no-show workers
       reservationReminderJob.start()

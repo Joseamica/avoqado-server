@@ -1,5 +1,5 @@
 import crypto from 'crypto'
-import { Prisma, ReservationStatus, ReservationChannel } from '@prisma/client'
+import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
@@ -47,6 +47,7 @@ import {
   lockReservationForReschedule,
   lockTaggedRescheduleSiblings,
 } from '@/services/reservation/appointmentSlotHold.service'
+import { choqueConApartadoDePago } from '@/services/reservation/apartadosDePago'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { resolveServicesMany, type ServiceResolvable } from '@/services/reservation/reservation-services.resolver'
 import { assertCustomerCanCreateReservation } from '@/services/public/customerBookingAccess.service'
@@ -113,7 +114,7 @@ type StatusLogEntry = {
   reason?: string
 }
 
-function appendStatusLog(
+export function appendStatusLog(
   currentLog: Prisma.JsonValue | null,
   status: ReservationStatus,
   by: string | null,
@@ -139,6 +140,16 @@ interface DepositConfig {
   percentageOfTotal: number | null
   fixedAmount: number | null
   requiredForPartySizeGte: number | null
+}
+
+/**
+ * Minutos que tiene la clienta para pagar el anticipo en línea: `paymentWindowHrs` (en MINUTOS, a pesar del nombre), entre 35 y
+ * 1,440. Piso de 35 min (hz:cf6cbc51:D1 r3 #4): la liga de Stripe vence a esta misma hora y Stripe la rechaza si vence a menos de
+ * 30 min de crearla; los 5 de más cubren el guardado y la petición. La ventana de 30 a 34 min del negocio queda en 35. Una regla para
+ * la cita con anticipo y la cita por pagar (hz:ea4f509b:D7).
+ */
+export function minutosParaPagarElAnticipo(deposits: { paymentWindowHrs?: number | null }): number {
+  return Math.min(Math.max(deposits.paymentWindowHrs ?? 30, 35), 1440)
 }
 
 export function calculateDepositAmount(
@@ -313,7 +324,37 @@ export interface ReservationWriteContext {
    * sus créditos, como ya lo hace la clase. Si falla, la cita no se crea, y no existe un instante con la cita guardada y sin
    * cobrar que recepción pudiera editar. Puede correr más de una vez si la transacción se reintenta.
    */
-  enLaMismaTransaccion?: (tx: Prisma.TransactionClient, reserva: { id: string; confirmationCode: string }) => Promise<void>
+  enLaMismaTransaccion?: (tx: Prisma.TransactionClient, reserva: Reservation, extras: ResolvedModifierRow[]) => Promise<void>
+  /** hz:ea4f509b:D7: la cita nace con la identidad que ya tiene la página (la de su cita por pagar). */
+  identidad?: { id: string; confirmationCode: string; cancelSecret: string }
+  /**
+   * hz:ea4f509b:D7: la cita se inserta ya CONFIRMED con su anticipo PAID. La ventana (aviso mínimo, días máximos) no se vuelve a
+   * revisar: se decidió en el ensayo, cuando la clienta aceptó. Tampoco se calcula depósito: es lo que pagó.
+   */
+  nacePagada?: {
+    monto: Prisma.Decimal
+    paymentIntentId: string | null
+    checkoutSessionId: string
+    ecommerceMerchantId: string
+    pagadaEn: Date
+  }
+  /**
+   * hz:ea4f509b:D7: lo que el ensayo dejó (horario final, bloque con preparación, duración, profesionista y extras con su precio) se
+   * usa tal cual: un extra desactivado o con otro precio mientras la clienta paga no cambia la cita que compró. La profesionista se
+   * valida (que haga el servicio y esté libre) sin selector público ni reasignación (A5).
+   */
+  bloqueAceptado?: BloqueAceptado
+  /** hz:ea4f509b:D7 (A4): esta alta es la finalización de ESA cita por pagar; sólo ella consume su apartado de pago. */
+  apartadoDePago?: { checkoutId: string }
+}
+
+/** hz:ea4f509b:D7: el bloque que guardó el ensayo, en JSON (`ReservationCheckout.bloqueAceptado`). */
+export interface BloqueAceptado {
+  finalEndsAt: string
+  blockedEndsAt: string
+  duration: number
+  assignedStaffId: string | null
+  extras: Array<{ productId: string; modifierId: string; name: string; quantity: number; price: string }>
 }
 
 /**
@@ -346,7 +387,8 @@ export async function createReservation(
     throw new BadRequestError('La duración debe estar entre 1 y 480 minutos')
   }
 
-  const confirmationCode = generateConfirmationCode()
+  const confirmationCode = context.identidad?.confirmationCode ?? generateConfirmationCode()
+  const { bloqueAceptado: bloque, nacePagada } = context
   const requestedPartySize = data.partySize ?? 1
   const depositIdempotencyKey = `reservation:${crypto.randomUUID()}:deposit:v1`
 
@@ -373,7 +415,7 @@ export async function createReservation(
       // D110: la ventana (aviso mínimo y máximo de días) es regla de las reservas EN LÍNEA, como en Square; el personal
       // (panel o MCP) agenda cuando el negocio lo decide.
       const esDelCliente = context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER'
-      if (data.channel !== 'WALK_IN' && esDelCliente) {
+      if (data.channel !== 'WALK_IN' && esDelCliente && !nacePagada) {
         enforceBookingWindow(data.startsAt, settings.scheduling)
       }
 
@@ -400,7 +442,13 @@ export async function createReservation(
       // sigue siendo la hora del cliente; esta es la que aparta calendario.
       let blockedEndsAt: Date
 
-      if (context.windowSemantics === 'base') {
+      if (bloque) {
+        modifierRows = bloque.extras.map(extra => ({ ...extra, price: new Prisma.Decimal(extra.price) }))
+        modifierDelta = modifierRows.reduce((total, extra) => total.add(extra.price.mul(extra.quantity)), new Prisma.Decimal(0))
+        finalEndsAt = new Date(bloque.finalEndsAt)
+        finalDuration = bloque.duration
+        blockedEndsAt = new Date(bloque.blockedEndsAt)
+      } else if (context.windowSemantics === 'base') {
         const resolvedWindow = await resolveAppointmentWindow(tx, {
           venueId,
           productIds: bookedProductIds,
@@ -452,7 +500,7 @@ export async function createReservation(
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
       }
 
-      let effectiveAssignedStaffId = data.assignedStaffId ?? null
+      let effectiveAssignedStaffId = bloque ? bloque.assignedStaffId : (data.assignedStaffId ?? null)
       let overCapacity = false
       const selfServiceStaffSelection = context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER'
       let consumedAppointmentHoldId: string | null = null
@@ -463,7 +511,8 @@ export async function createReservation(
         // the same venue-scoped advisory lock and post-lock clock.
         await lockAppointmentVenue(tx, venueId)
         const staffAware = isStaffAware(settings)
-        const requestedStaffWasProvided = data.assignedStaffId !== undefined
+        // Con el bloque aceptado, la profesionista del apartado tiene que ser la del bloque.
+        const requestedStaffWasProvided = bloque !== undefined || data.assignedStaffId !== undefined
         const lockedHold = context.appointmentHoldId
           ? await lockAndValidateNormalAppointmentHold(tx, {
               venueId,
@@ -472,22 +521,53 @@ export async function createReservation(
               rawEndsAt: data.endsAt,
               finalEndsAt,
               productIds: bookedProductIds,
-              requestedStaffId: data.assignedStaffId,
+              requestedStaffId: bloque ? (bloque.assignedStaffId ?? undefined) : data.assignedStaffId,
               requestedStaffWasProvided,
               windowSemantics: context.windowSemantics,
+              ...(context.apartadoDePago && { apartadoDePago: { checkoutId: context.apartadoDePago.checkoutId, blockedEndsAt } }),
             })
           : null
         const checkedAt = lockedHold?.checkedAt ?? new Date()
         if (lockedHold) {
           consumedAppointmentHoldId = lockedHold.id
-          effectiveAssignedStaffId = requestedStaffWasProvided ? (data.assignedStaffId ?? null) : lockedHold.staffId
+          if (!bloque) effectiveAssignedStaffId = requestedStaffWasProvided ? (data.assignedStaffId ?? null) : lockedHold.staffId
         }
 
-        if (selfServiceStaffSelection && effectiveAssignedStaffId && settings.publicBooking.showStaffPicker !== true && !lockedHold) {
+        if (
+          !bloque &&
+          selfServiceStaffSelection &&
+          effectiveAssignedStaffId &&
+          settings.publicBooking.showStaffPicker !== true &&
+          !lockedHold
+        ) {
           throw new BadRequestError('La selección de profesionista no está habilitada para este negocio')
         }
 
-        if (lockedHold && (staffAware || lockedHold.staffId !== null)) {
+        if (bloque) {
+          // A5: la profesionista del bloque se valida tal cual (hace el servicio aceptado y está libre); no se reasigna.
+          if (effectiveAssignedStaffId && (staffAware || (lockedHold?.staffId ?? null) !== null)) {
+            await assertStaffEligibleForPersistedProducts(tx, {
+              venueId,
+              staffId: effectiveAssignedStaffId,
+              productIds: bookedProductIds,
+              startsAt: data.startsAt,
+              endsAt: finalEndsAt,
+              checkedAt,
+              settings,
+              excludeHoldId: lockedHold?.id,
+            })
+          } else if (effectiveAssignedStaffId) {
+            const membership = await validateLegacyStaffMembership(tx, venueId, effectiveAssignedStaffId)
+            await assertOrganizationStaffAvailability(tx, {
+              organizationId: membership.organizationId,
+              staffId: effectiveAssignedStaffId,
+              startsAt: data.startsAt,
+              endsAt: finalEndsAt,
+              checkedAt,
+              excludeHoldId: lockedHold?.id,
+            })
+          }
+        } else if (lockedHold && (staffAware || lockedHold.staffId !== null)) {
           if (!effectiveAssignedStaffId) {
             throw new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
           }
@@ -570,7 +650,10 @@ export async function createReservation(
       let depositAmount: Prisma.Decimal | null = null
       let depositStatus: string | null = null
       let depositExpiresAt: Date | null = null
-      if (settings.deposits) {
+      if (nacePagada) {
+        depositAmount = nacePagada.monto
+        depositStatus = 'PAID'
+      } else if (settings.deposits) {
         const deposit = calculateDepositAmount(
           settings.deposits,
           requestedPartySize,
@@ -579,14 +662,10 @@ export async function createReservation(
         if (deposit.required && deposit.amount) {
           depositAmount = deposit.amount
           depositStatus = 'PENDING'
-          const requestedWindowMin = settings.deposits.paymentWindowHrs ?? 30
-          // Piso de 35 min (hz:cf6cbc51:D1 r3 #4): la liga de Stripe vence a esta misma hora y Stripe la rechaza si vence a menos de
-          // 30 min de crearla; los 5 de más cubren el guardado y la petición. La ventana de 30 a 34 min del negocio queda en 35.
-          const effectiveWindowMin = Math.min(Math.max(requestedWindowMin, 35), 1440)
-          depositExpiresAt = new Date(Date.now() + effectiveWindowMin * 60_000)
+          depositExpiresAt = new Date(Date.now() + minutosParaPagarElAnticipo(settings.deposits) * 60_000)
         }
       }
-      const initialStatus: ReservationStatus = depositAmount ? 'PENDING' : autoConfirm ? 'CONFIRMED' : 'PENDING'
+      const initialStatus: ReservationStatus = nacePagada ? 'CONFIRMED' : depositAmount ? 'PENDING' : autoConfirm ? 'CONFIRMED' : 'PENDING'
 
       // Layer 0: External calendar busy-block check (Google Calendar et al.).
       // Runs BEFORE table/staff overlap checks so a Google event blocking the
@@ -627,7 +706,17 @@ export async function createReservation(
         AND "assignedStaffId" = ${effectiveAssignedStaffId}
         FOR UPDATE NOWAIT
       `
-        if (staffConflicts.length > 0) {
+        // hz:ea4f509b:D7: el apartado de una cita por pagar ocupa a la profesionista como la cita pendiente que hoy existiría.
+        const conApartadoDePago = await choqueConApartadoDePago(tx, {
+          venueId,
+          staffId: effectiveAssignedStaffId,
+          startsAt: data.startsAt,
+          blockedEndsAt,
+          excluirHoldId: consumedAppointmentHoldId,
+          excluirCitaPorPagarId: context.apartadoDePago?.checkoutId,
+          ahora: new Date(),
+        })
+        if (staffConflicts.length > 0 || conApartadoDePago) {
           throw new ConflictError('Este horario ya esta reservado para este miembro del equipo')
         }
       }
@@ -667,6 +756,7 @@ export async function createReservation(
 
       const reservation = await tx.reservation.create({
         data: {
+          ...(context.identidad && { id: context.identidad.id, cancelSecret: context.identidad.cancelSecret }),
           venueId,
           confirmationCode: finalCode,
           status: initialStatus,
@@ -687,7 +777,13 @@ export async function createReservation(
           depositAmount,
           depositStatus: depositStatus as any,
           depositExpiresAt,
-          idempotencyKey: depositAmount ? depositIdempotencyKey : undefined,
+          idempotencyKey: depositAmount && !nacePagada ? depositIdempotencyKey : undefined,
+          ...(nacePagada && {
+            depositPaidAt: nacePagada.pagadaEn,
+            depositProcessorRef: nacePagada.paymentIntentId,
+            checkoutSessionId: nacePagada.checkoutSessionId,
+            ecommerceMerchantId: nacePagada.ecommerceMerchantId,
+          }),
           ...(context.writeOrigin === 'PUBLIC' && context.cobroAceptado !== undefined && { cobroAceptado: context.cobroAceptado }),
           createdById,
           confirmedAt: initialStatus === 'CONFIRMED' ? new Date() : null,
@@ -740,7 +836,7 @@ export async function createReservation(
         await tx.slotHold.deleteMany({ where: { id: consumedAppointmentHoldId, venueId } })
       }
 
-      if (context.enLaMismaTransaccion) await context.enLaMismaTransaccion(tx, reservation)
+      if (context.enLaMismaTransaccion) await context.enLaMismaTransaccion(tx, reservation, modifierRows)
 
       return { reservation, pushRowIds, overCapacity }
     },
@@ -1056,21 +1152,22 @@ export async function reservaVista(liga: { venueId: string; idDeLaLiga: string }
 // ---- Stats ----
 
 export async function getReservationStats(venueId: string, dateFrom: Date, dateTo: Date) {
+  // hz:ea4f509b:D2: un cambio de clase deja el folio de antes ligado al nuevo (`changedToReservationId`); sólo cuenta el vigente,
+  // así una alumna movida dentro del mismo día cuenta una vez (y no baja la «Tasa No Show»).
+  const where = { venueId, startsAt: { gte: dateFrom, lte: dateTo }, changedToReservationId: null }
   const [total, byStatus, byChannel] = await prisma.$transaction([
-    prisma.reservation.count({
-      where: { venueId, startsAt: { gte: dateFrom, lte: dateTo } },
-    }),
+    prisma.reservation.count({ where }),
     prisma.reservation.groupBy({
       by: ['status'],
       _count: { _all: true },
       orderBy: { status: 'asc' },
-      where: { venueId, startsAt: { gte: dateFrom, lte: dateTo } },
+      where,
     }),
     prisma.reservation.groupBy({
       by: ['channel'],
       _count: { _all: true },
       orderBy: { channel: 'asc' },
-      where: { venueId, startsAt: { gte: dateFrom, lte: dateTo } },
+      where,
     }),
   ])
 
@@ -1939,6 +2036,18 @@ export async function updateReservation(
       if (staffConflicts.length > 0) {
         throw new ConflictError(`Staff tiene conflicto con reservacion ${staffConflicts[0].confirmationCode}`)
       }
+      // hz:ea4f509b:D7: mover una cita (con su preparación) sobre el apartado de una cita por pagar se rechaza como contra una cita.
+      if (
+        await choqueConApartadoDePago(tx, {
+          venueId,
+          staffId: newStaffId,
+          startsAt: newStartsAt,
+          blockedEndsAt: effectiveBlockedEndsAt,
+          ahora: checkedAt,
+        })
+      ) {
+        throw new ConflictError('Este horario está apartado para este miembro del equipo: una clienta lo está pagando en línea.')
+      }
     }
 
     if (!isAppointmentReservation && newProductId && product?.eventCapacity) {
@@ -2353,6 +2462,22 @@ async function rescheduleAppointmentWithHold(args: {
       lockedHold.endsAt,
       await resolveBufferAfterMin(tx, { venueId, productIds: reservationBookedProductIds(reservation) }),
     )
+
+    // hz:ea4f509b:D7 F5: el bloque COMPLETO (con preparación) contra los apartados de pago de su profesionista. Las revisiones de
+    // arriba sólo llegan al fin del servicio: la preparación invadía la cita que otra clienta está pagando. El apartado propio es
+    // de reagendar, no de pago: no se excluye nada.
+    if (
+      reservation.assignedStaffId &&
+      (await choqueConApartadoDePago(tx, {
+        venueId,
+        staffId: reservation.assignedStaffId,
+        startsAt: newStartsAt,
+        blockedEndsAt: rescheduledBlockedEndsAt,
+        ahora: lockedHold.checkedAt,
+      }))
+    ) {
+      throw new ConflictError('El profesionista no está disponible en ese horario')
+    }
 
     if (reservation.tableId) {
       const tableConflicts = await tx.$queryRaw<{ id: string; confirmationCode: string }[]>`

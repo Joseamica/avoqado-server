@@ -270,6 +270,51 @@
       "ruta": "Problema: con otro error, la ventana sigue abierta y sale el texto del SERVIDOR",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
       "linea": 113
+    },
+    {
+      "ruta": "Problema (D7, rama fix/d7-cita-nace-pagada @87d374b78): la cita con pago obligatorio nace ya CONFIRMED y con el depósito PAID, no PENDING",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 668
+    },
+    {
+      "ruta": "Problema (D7): la liga de pago dura el mínimo de 35 min si el negocio no configuró otra ventana",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 151
+    },
+    {
+      "ruta": "Problema (D7): la liga vence con esa ventana, mientras no hay cita sólo existe la cita por pagar",
+      "archivo": "avoqado-server/src/services/reservation/citaPorPagar.service.ts",
+      "linea": 178
+    },
+    {
+      "ruta": "Problema (D7): mientras paga, su apartado deja el horario ocupado",
+      "archivo": "avoqado-server/src/services/reservation/citaPorPagar.service.ts",
+      "linea": 215
+    },
+    {
+      "ruta": "Problema (D7): si abandona o cancela desde su liga, la cita por pagar se cancela y no se agenda nada",
+      "archivo": "avoqado-server/src/services/reservation/citaPorPagar.service.ts",
+      "linea": 506
+    },
+    {
+      "ruta": "Problema (D7): la cita se crea al llegar el pago",
+      "archivo": "avoqado-server/src/services/reservation/citaPagada.service.ts",
+      "linea": 126
+    },
+    {
+      "ruta": "Problema (D7): si el horario ya no está, la cita nace CANCELLED con el pago guardado",
+      "archivo": "avoqado-server/src/services/reservation/citaPagada.service.ts",
+      "linea": 296
+    },
+    {
+      "ruta": "Problema (D7): y su depósito se devuelve solo",
+      "archivo": "avoqado-server/src/services/reservation/citaPagada.service.ts",
+      "linea": 373
+    },
+    {
+      "ruta": "Problema (D7): el barrido que rescata pagos perdidos y suelta lo abandonado corre cada 5 min",
+      "archivo": "avoqado-server/src/jobs/reservation-checkout-sweep.job.ts",
+      "linea": 38
     }
   ],
   "aparato": {
