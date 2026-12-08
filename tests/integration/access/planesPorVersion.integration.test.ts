@@ -10,7 +10,7 @@
 //     --runTestsByPath tests/integration/access/planesPorVersion.integration.test.ts
 import prisma from '@/utils/prismaClient'
 import { organizationHasFeatureAccess, venueHasFeatureAccess, venuesWithFeatureAccess } from '@/services/access/basePlan.service'
-import { REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
+import { funcionesClasicas, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 
 let mockRepartos: Repartos | null = null
 jest.mock('@/services/access/repartosDeLaOferta', () => ({
@@ -25,19 +25,19 @@ const PUBLICADA_V4 = new Date('2026-09-01T00:00:00Z')
 const conVigente = (vigente: 3 | 4): Repartos => ({
   vigente,
   versiones: [
-    { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
-    { numero: 2, publicadaEn: new Date('2026-03-01T00:00:00Z'), reparto: REPARTO_V1 },
+    { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+    { numero: 2, publicadaEn: new Date('2026-03-01T00:00:00Z'), ...funcionesClasicas(REPARTO_V1) },
     {
       numero: 3,
       publicadaEn: PUBLICADA_V3,
-      reparto: { FREE: ['RESERVATIONS'], PRO: [...REPARTO_V1.PRO, 'CFDI'], PREMIUM: REPARTO_V1.PREMIUM },
+      ...funcionesClasicas({ FREE: ['RESERVATIONS'], PRO: [...REPARTO_V1.PRO, 'CFDI'], PREMIUM: REPARTO_V1.PREMIUM }),
     },
     ...(vigente === 4
       ? [
           {
             numero: 4,
             publicadaEn: PUBLICADA_V4,
-            reparto: { FREE: [], PRO: sin(REPARTO_V1.PRO, 'PROMOTIONS'), PREMIUM: sin(REPARTO_V1.PREMIUM, 'PROMOTIONS') },
+            ...funcionesClasicas({ FREE: [], PRO: sin(REPARTO_V1.PRO, 'PROMOTIONS'), PREMIUM: sin(REPARTO_V1.PREMIUM, 'PROMOTIONS') }),
           },
         ]
       : []),

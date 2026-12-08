@@ -16,6 +16,7 @@ import {
   type Periodicidad,
   type PlanPagado,
 } from './planOffer'
+import { MENSAJE_PLAN_FUERA_DE_VENTA, planDePagoDe, planDisponibleParaVender } from './planOfferV2'
 
 export const DIA_MS = 86_400_000
 
@@ -36,6 +37,11 @@ export function planFueraDeVenta(tier: PlanPagado | 'BASICO', displayName: strin
   return new ConflictError(`El plan ${displayName} ya no está a la venta. Elige otro plan. No se te cobró nada.`, 'PLAN_NOT_ON_SALE', {
     tier,
   })
+}
+
+/** A7, con una v2 vigente: el plan no se vende (OCULTO sin su liga, RETIRADO o un id que la vigente no trae). Sin cobrar nada. */
+export function planNoDisponible(planId: string): ConflictError {
+  return new ConflictError(MENSAJE_PLAN_FUERA_DE_VENTA, 'PLAN_FUERA_DE_VENTA', { planId })
 }
 
 export interface OpcionDeCompra {
@@ -61,10 +67,19 @@ function sinPrecio(vigente: OfertaVigente, tier: PlanPagado, interval: Periodici
   return new AppError(MENSAJE_PLAN_NO_CONFIGURADO, 503, true, 'PLAN_NOT_CONFIGURED', { tierCode: codigoDelPlan(tier) })
 }
 
-/** La compra del alta: `null` si el plan no está en venta; con `trialDays > 0` el primer cobro es $0 y la prueba termina al cumplirse. */
-export function opcionDelAlta(vigente: OfertaVigente, tier: PlanPagado, interval: Periodicidad, ahora: Date): OpcionDeCompra | null {
-  const plan = vigente.definition[tier]
-  if (!plan.onSale) return null
+/**
+ * La compra del alta: `null` si el plan no está en venta; con `trialDays > 0` el primer cobro es $0 y la prueba termina al cumplirse.
+ * A7: decide `planDisponibleParaVender` (un plan OCULTO sólo con su `ligaToken`); con la v1 es lo de siempre (`onSale`).
+ */
+export function opcionDelAlta(
+  vigente: OfertaVigente,
+  tier: PlanPagado,
+  interval: Periodicidad,
+  ahora: Date,
+  ligaToken?: string,
+): OpcionDeCompra | null {
+  const plan = planDePagoDe(vigente.definition, tier)
+  if (!planDisponibleParaVender(vigente, tier, ligaToken).ok) return null
   const precio = precioDeLaOferta(vigente.definition, tier, interval)
   if (!precio.stripePriceId) throw sinPrecio(vigente, tier, interval)
   const conPrueba = plan.trialDays > 0
@@ -107,7 +122,7 @@ export function opcionDeTuPlan(args: {
 }): OpcionDeCompra | null {
   const { vigente, fila, enPruebaDeStripe, tier, interval, ahoraMs, margenMs } = args
   const regalada = esPruebaRegaladaVigente(fila, tier, ahoraMs)
-  if (!vigente.definition[tier].onSale && !regalada && enPruebaDeStripe !== tier) return null
+  if (planDePagoDe(vigente.definition, tier).estado !== 'EN_VENTA' && !regalada && enPruebaDeStripe !== tier) return null
   const precio = precioDeLaOferta(vigente.definition, tier, interval)
   if (!precio.stripePriceId) throw sinPrecio(vigente, tier, interval)
   const fin = finDePruebaDiferible(fila, codigoDelPlan(tier), ahoraMs, margenMs)
@@ -132,7 +147,8 @@ export interface OpcionCotizada {
 /** Firma la opción (con `issuedAt = ahora`) y la devuelve como la ve el cliente. */
 export function cotizarOpcion(
   opcion: { precioCents: number; netCents: number; firstChargeCents: number; trialEndsAt: Date | null },
-  firma: { versionNumber: number; tier: PlanPagado; interval: Periodicidad; alcance: string },
+  /** `ligaToken` (A7): sólo con un plan OCULTO cotizado con su liga; se firma para que la activación lo vuelva a revisar. */
+  firma: { versionNumber: number; tier: PlanPagado; interval: Periodicidad; alcance: string; ligaToken?: string },
   ahora: Date,
 ): OpcionCotizada {
   const quoteToken = firmarCotizacion(
@@ -154,7 +170,8 @@ const MARGEN_DEL_FIN_DE_PRUEBA_MS = 10 * 60_000
 /**
  * Revisa el comprobante de una petición. 🔴 Nunca lanza: devuelve el rechazo para que quien llama lo lance donde le toque.
  * Sin token → `QUOTE_REQUIRED`; un valor que no es texto → `QUOTE_INVALID`; firma, forma, alcance o vencimiento → el error de
- * B1; otro número de versión → `VERSION`; otro plan o periodicidad → `QUOTE_MISMATCH`.
+ * B1; `revisarVenta`, si quien llama la pasa, su rechazo; otro número de versión → `VERSION`; otro plan o periodicidad →
+ * `QUOTE_MISMATCH`.
  */
 export function revisarComprobante(args: {
   token: unknown
@@ -163,8 +180,14 @@ export function revisarComprobante(args: {
   interval: Periodicidad
   versionNumber: number
   ahora: Date
+  /**
+   * Planes libres (Codex código r1 #6): ¿se vende el plan con este comprobante YA verificado (firma, alcance, vencimiento)? Corre antes
+   * de comparar la versión: una liga rotada o un plan retirado en otra versión dicen «no disponible», no «la oferta cambió». Sólo el
+   * alta con una v2 vigente la pasa; sin ella, todo como antes.
+   */
+  revisarVenta?: (comprobante: CotizacionFirmada) => AppError | null
 }): { comprobante: CotizacionFirmada; rechazo: null } | { comprobante: null; rechazo: AppError } {
-  const { token, alcance, tier, interval, versionNumber, ahora } = args
+  const { token, alcance, tier, interval, versionNumber, ahora, revisarVenta } = args
   if (token === undefined || token === null) return { comprobante: null, rechazo: ofertaCambio('QUOTE_REQUIRED', versionNumber) }
   let comprobante: CotizacionFirmada
   try {
@@ -173,6 +196,8 @@ export function revisarComprobante(args: {
     if (error instanceof AppError) return { comprobante: null, rechazo: error }
     throw error
   }
+  const fueraDeVenta = revisarVenta?.(comprobante) ?? null
+  if (fueraDeVenta) return { comprobante: null, rechazo: fueraDeVenta }
   if (comprobante.versionNumber !== versionNumber) return { comprobante: null, rechazo: ofertaCambio('VERSION', versionNumber) }
   if (comprobante.tier !== tier || comprobante.interval !== interval) {
     return { comprobante: null, rechazo: ofertaCambio('QUOTE_MISMATCH', versionNumber) }

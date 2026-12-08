@@ -206,6 +206,12 @@ afterAll(async () => {
 describe('productKeySql is the SQL twin of productKeyOf', () => {
   it.each([
     ['a plan', plan('PREMIUM', 999)],
+    // Planes libres (A6): a plan by its id, monthly (PLAN:<id>) and yearly (PLAN:<id>:YEARLY).
+    ['a plan by planId, monthly', { schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: 3, terms: terms(499) }],
+    [
+      'a plan by planId, yearly',
+      { schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: null, terms: { ...terms(4990), interval: 'YEARLY' } },
+    ],
     ['a single function', feature(AUDIT, 99)],
     ['several functions', { ...feature(AUDIT, 99), featureCodes: [AUDIT, NO_LIST] }],
     [

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-07T15:08:48.162Z",
-  "approvedHash": "67dff5dd484d484862bc42aa4bff8f0781d3a442c21fa70da79979eac2df7738",
+  "approvedAt": "2026-12-08T04:25:07.229Z",
+  "approvedHash": "3c092fd60b1a3c3cebcd30a4a09dec483c76e3abbe57522cee094a4a4e9865b7",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "9240edfae652dc3281cd379dd172bc39654d4fcac8d975b114e7be4ea123ec6e",
+      "sha256": "a832229b0309e61c8e359dd65c696304938dac29d78a978940168fe5db823602",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -274,7 +274,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "5dba6a0b538a3b85460ed69712f0f1bc439e688dbcd5edf0130ae28c8cf83f46",
+      "sha256": "7f742e6f76ea75a920922c6edc99204792fd1c0938ecd7aaa4ff1e737cc1e2dc",
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
@@ -1018,6 +1018,15 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reservaciones/cambiar-reserva-de-clase": {
+      "sha256": "629d2ba937ec46d74b28ae37d47aa4f9df66f97fec6faed1f81c620c213d5272",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:update"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
       "sha256": "bb8bd3acb54f620e73233f07552e18372b3b9bc79db2952a47573682a5c36d01",
       "requiredPermissions": [
@@ -1027,7 +1036,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "cf7d2a574f05cbb8028370a3581bfd2c3a1cc608e7ac7c4fafb133e2f66da7bf",
+      "sha256": "688167a82af596f5d1eb6b556bc3548eeecc794ecfe88d065c22f9fa5aedc7ae",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1085,6 +1094,14 @@
       "requiredPermissions": [
         "tpv:read"
       ]
+    },
+    "dashboard/terminales/menu-de-cada-aparato": {
+      "sha256": "4f42971eb21cdf91e35218a0b7a5c652276d0b34313a8247db8a4c9e5067d979",
+      "requiredPermissions": [
+        "tpv:update"
+      ],
+      "featureCode": "DEVICE_MENUS",
+      "gateKind": "FEATURE"
     },
     "dashboard/turnos/editar-o-eliminar-turno": {
       "sha256": "ee86dd4f7cfeb3d5a0935bd6513d28efa178ab480ceb6445cd5667182546ef95",
@@ -1179,7 +1196,7 @@
       "gateKind": "FEATURE"
     },
     "general/overview": {
-      "sha256": "551fee1092e685c8a55fe90223d906f68a7bf58a710073ca600c6ef36b1ad909",
+      "sha256": "6b5b9b801319cdfa8cf99ff3258495482345dc75d13eb859ba5b37db6e15adee",
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {
@@ -1514,7 +1531,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "d0a30c4e8f8059ed3f459467436194163132939f50246026cf6e6380dc8bbcf6",
+      "sha256": "71387520123a56773f324f3d71c68ba53edf7ee249131383a012587087eebd2a",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1676,7 +1693,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "cef73e929ad73a98a2ac9d364ad27be9468cbee08b8f7ad70e1dcf6f404b77a6",
+      "sha256": "55c8ded88c15dd5fe7b4c238bde51d57db0f2867394e47bda6d913abb461d6cb",
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {

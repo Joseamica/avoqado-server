@@ -303,6 +303,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
     // El PIN del cuerpo del descuento manual de la cuenta: vigente y libre; su gerente sigue activo.
     prismaMock.permissionOverride.updateMany.mockResolvedValue({ count: 1 })
     prismaMock.permissionOverride.findFirst.mockResolvedValue({
+      // D21: el reclamo lee primero la llave del PIN (la de una caja de antes: sin carrito ni valor).
+      operationKey: 'descuento-cuenta:manual',
       authorizedById: 'sv-gerente',
       requestedById: null,
       expiresAt: new Date(Date.now() + 60_000),

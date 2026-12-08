@@ -117,7 +117,7 @@ function db() {
     activityLog: { create: jest.fn(async () => ({})) },
     orderCustomer: { deleteMany: jest.fn(async () => ({ count: 0 })) },
     terminalPaymentRequest: { findFirst: jest.fn(async () => null) },
-    payment: { aggregate: jest.fn(async () => ({ _sum: { amount: 0, tipAmount: 0 } })) },
+    payment: { aggregate: jest.fn(async () => ({ _sum: { amount: 0, tipAmount: 0 } })), groupBy: jest.fn(async () => []) },
     serializedItem: { findFirst: jest.fn(async () => null), findUnique: jest.fn(async () => null), create: jest.fn() },
     venue: { findUnique: jest.fn(async () => ({ organizationId: 'org' })) },
     // KDS etapa 3: anular TODOS los renglones retira de la pantalla de cocina las comandas de la cuenta.
@@ -173,6 +173,16 @@ const rechazoPorCuentaPagada: Record<(typeof writers)[number][0], string> = {
 }
 
 describe('new atomic writers', () => {
+  // D1 «como Square» (hz:bfdfe409:D1): la ruta de integraciones tampoco pone un descuento nuevo sobre una cuenta con abono.
+  it('🔴 D1: discount rechaza una cuenta con abono (PARTIAL) leída en el tx, sin escribir', async () => {
+    const run = writers.find(([name]) => name === 'discount')![1]
+    tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(50) })
+    tx.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } }])
+    await expect(run()).rejects.toMatchObject({
+      message: 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+    })
+    expect(tx.order.update).not.toHaveBeenCalled()
+  })
   it.each(writers)('%s rejects PAID from the transaction even when the global snapshot is still pending', async (name, run) => {
     tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PAID' })
     await expect(run()).rejects.toMatchObject({ message: rechazoPorCuentaPagada[name] })

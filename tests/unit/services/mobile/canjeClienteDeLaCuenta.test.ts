@@ -20,6 +20,7 @@ jest.mock('@/services/shared/orderCancelGuard', () => ({
 import { getOrCreateLoyaltyConfig } from '@/services/dashboard/loyalty.dashboard.service'
 import { getCustomerLoyalty, previaDelCanjeEnCuenta, redeemPointsToOrderInTransaction } from '@/services/mobile/loyalty.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
+import { cobrosDeLaCuenta } from '../../../__helpers__/cobrosDeLaCuenta'
 
 const NO_ESTA = 'Este cliente no está en esta cuenta: agrégalo a la cuenta antes de canjear sus puntos.'
 const config = { active: true, pointsPerDollar: 1, redemptionRate: 0.1, minPointsRedeem: 100 }
@@ -36,6 +37,7 @@ const cuenta = (customerId: string | null) => ({
 function txFalso(orden: object, ligaDeAna: boolean) {
   return {
     order: { findFirst: jest.fn().mockResolvedValue({ id: 'o1', paidAmount: 0, originSystem: null, ...orden }) },
+    payment: { groupBy: jest.fn().mockResolvedValue(cobrosDeLaCuenta(orden as any)) },
     orderCustomer: { findUnique: jest.fn().mockResolvedValue(ligaDeAna ? { id: 'oc1' } : null) },
     customer: {
       findFirst: jest.fn().mockResolvedValue({ id: 'c1', loyaltyPoints: 500 }),
@@ -53,6 +55,7 @@ function vista(orden: object | null, ligaDeAna: boolean) {
   prismaMock.customer.findFirst.mockResolvedValue({ id: 'c1', firstName: 'Ana', lastName: null, loyaltyPoints: 500 } as any)
   prismaMock.order.findFirst.mockResolvedValue(orden as any)
   prismaMock.orderCustomer.findUnique.mockResolvedValue((ligaDeAna ? { id: 'oc1' } : null) as any)
+  prismaMock.payment.groupBy.mockResolvedValue(cobrosDeLaCuenta(orden as any) as any)
 }
 
 describe('D650 · el canje sólo usa los puntos de un cliente de la cuenta', () => {

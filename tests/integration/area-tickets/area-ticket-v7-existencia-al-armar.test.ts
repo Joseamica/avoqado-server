@@ -137,6 +137,7 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
     await prisma.areaTicketPaymentAttempt.deleteMany({ where: { checkoutSession: { venueId } } })
     await prisma.paymentAllocation.deleteMany({ where: { payment: { venueId } } })
     await prisma.payment.deleteMany({ where: { venueId } })
+    await prisma.activityLog.deleteMany({ where: { venueId } })
     await prisma.inventoryPosting.deleteMany({ where: { venueId } })
     await prisma.inventoryMovement.deleteMany({ where: { inventory: { venueId } } })
     await prisma.rawMaterialMovement.deleteMany({ where: { venueId } })
@@ -192,62 +193,61 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
     })
   const stockDePapas = async () => (await prisma.inventory.findUniqueOrThrow({ where: { id: papasInventoryId } })).currentStock.toFixed(3)
 
-  it('🔴 un suelto sin existencia ⇒ el 409 de la liquidación AL ARMAR: sin orden, la sesión abierta y su vale en la caja', async () => {
+  it('🔴 D16 (hz:ddfcd1d0:D16): un suelto por piezas sin existencia ⇒ se arma, se cobra en efectivo y queda en negativo', async () => {
+    // Papas: 1 en existencia y la venta pide 2. Antes: 409 «No hay existencia libre suficiente» al armar (y, con tarjeta, el cargo
+    // quedaba y la venta iba a conciliación). Desde D16 se cobra y la existencia queda en −1, como una venta normal desde el 12-ago.
     const { vale, caja } = await valeEnCaja('papas', jamonId)
-    const reservasAntes = await prisma.areaTicketInventoryReservation.findMany({
-      where: { areaTicketId: vale.id },
-      select: { status: true, quantityBaseUnits: true },
-    })
-
-    await expect(armar(caja.id, 'papas', papasId, 2)).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'AREA_TICKET_INSUFFICIENT_STOCK',
-      message: 'No hay existencia libre suficiente de "Papas". Disponible: 1.000; requerida: 2.000.',
-    })
-
-    // Nada se armó: ni orden (no hay qué mandar a la terminal), ni movimientos; la sesión sigue abierta con su vale apartado.
-    expect(await prisma.order.count({ where: { venueId } })).toBe(0)
-    expect(
-      await prisma.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: caja.id }, select: { status: true, orderId: true } }),
-    ).toEqual({
-      status: 'OPEN',
-      orderId: null,
-    })
-    expect((await prisma.areaTicket.findUniqueOrThrow({ where: { id: vale.id } })).status).toBe(AreaTicketStatus.CLAIMED)
-    expect(
-      await prisma.areaTicketInventoryReservation.findMany({
-        where: { areaTicketId: vale.id },
-        select: { status: true, quantityBaseUnits: true },
-      }),
-    ).toEqual(reservasAntes)
-    expect(await stockDePapas()).toBe('1.000')
-
-    // Con existencia, la MISMA llave arma (el 409 no dejó nada guardado) y el efectivo cobra y descuenta como siempre.
-    await prisma.inventory.update({ where: { id: papasInventoryId }, data: { currentStock: new Prisma.Decimal('5.000') } })
     const armada = await armar(caja.id, 'papas', papasId, 2)
     expect(armada.order?.total).toBe('200.00')
     const pago = await payCashOrder(venueId, armada.order!.id, { amount: 20000, tip: 0, staffId, idempotencyKey: `papas-pago-${suffix}` })
     expect(pago.status).toBe('COMPLETED')
-    expect(await stockDePapas()).toBe('3.000')
+    expect(await stockDePapas()).toBe('-1.000')
+    const salida = await prisma.inventoryMovement.findFirstOrThrow({
+      where: { inventoryId: papasInventoryId, reference: armada.order!.id },
+    })
+    expect([salida.type, salida.quantity.toFixed(3), salida.previousStock.toFixed(3), salida.newStock.toFixed(3)]).toEqual([
+      'SALE',
+      '-2.000',
+      '1.000',
+      '-1.000',
+    ])
     expect((await prisma.areaTicketInventoryReservation.findFirstOrThrow({ where: { areaTicketId: vale.id } })).status).toBe(
       AreaTicketInventoryReservationStatus.CONSUMED,
     )
+    // Codex compat r6 #2 (publicar servidor 6-dic): como la venta normal, cruzar a negativo deja su línea en la bitácora del dueño.
+    const aviso = await prisma.activityLog.findFirstOrThrow({
+      where: { venueId, action: 'STOCK_WENT_NEGATIVE', entityId: papasId },
+      select: { entity: true, staffId: true, data: true },
+    })
+    expect(aviso.entity).toBe('Inventory')
+    expect(aviso.staffId).toBe(staffId)
+    expect(aviso.data).toMatchObject({ orderId: armada.order!.id, previousStock: 1, newStock: -1, quantitySold: 2 })
   })
 
-  it('lo que cambie DESPUÉS de armar lo sigue frenando la liquidación, con el mismo texto (la red de hoy)', async () => {
+  it('Codex compat r6 #2: si la existencia alcanza, la venta con vales NO deja aviso de negativo', async () => {
+    await prisma.inventory.update({ where: { id: papasInventoryId }, data: { currentStock: new Prisma.Decimal('5.000') } })
+    const { caja } = await valeEnCaja('alcanza', jamonId)
+    const armada = await armar(caja.id, 'alcanza', papasId, 2)
+    const pago = await payCashOrder(venueId, armada.order!.id, { amount: 20000, tip: 0, staffId, idempotencyKey: `alcanza-pago-${suffix}` })
+    expect(pago.status).toBe('COMPLETED')
+    expect(await stockDePapas()).toBe('3.000')
+    const avisos = await prisma.activityLog.findMany({
+      where: { venueId, action: 'STOCK_WENT_NEGATIVE', data: { path: ['orderId'], equals: armada.order!.id } },
+      take: 5,
+    })
+    expect(avisos).toHaveLength(0)
+  })
+
+  it('D16: lo que cambie DESPUÉS de armar tampoco frena la liquidación: se cobra y queda en negativo', async () => {
     await prisma.inventory.update({ where: { id: papasInventoryId }, data: { currentStock: new Prisma.Decimal('2.000') } })
     const { caja } = await valeEnCaja('despues', jamonId)
     const armada = await armar(caja.id, 'despues', papasId, 2)
+    // Otra caja vende una bolsa entre armar y cobrar (el caso de Codex D14 r5 #1).
     await prisma.inventory.update({ where: { id: papasInventoryId }, data: { currentStock: new Prisma.Decimal('1.000') } })
 
-    await expect(
-      payCashOrder(venueId, armada.order!.id, { amount: 20000, tip: 0, staffId, idempotencyKey: `despues-pago-${suffix}` }),
-    ).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'AREA_TICKET_INSUFFICIENT_STOCK',
-      message: 'No hay existencia libre suficiente de "Papas". Disponible: 1.000; requerida: 2.000.',
-    })
-    expect(await stockDePapas()).toBe('1.000')
+    const pago = await payCashOrder(venueId, armada.order!.id, { amount: 20000, tip: 0, staffId, idempotencyKey: `despues-pago-${suffix}` })
+    expect(pago.status).toBe('COMPLETED')
+    expect(await stockDePapas()).toBe('-1.000')
   })
 
   it('🔴 D14: receta con lotes que no alcanzan ⇒ se arma y se cobra; lo que los lotes no cubren sale sin lote (Codex D14 r4 #2)', async () => {
@@ -271,8 +271,9 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
     )
   })
 
-  it('negocio SIN apartado (NONE): lo del propio vale tampoco está apartado ⇒ la misma revisión al armar, aunque no haya sueltos', async () => {
-    // La liquidación de hoy ya lo revisaba (efectivo 409, tarjeta → conciliación); ahora sale antes de cobrar. Papas: 1 en existencia.
+  it('🔴 D16: negocio SIN apartado (NONE): el vale de 2 papas con 1 en existencia se arma y se cobra; queda en negativo', async () => {
+    // Es el caso de hoy en producción (un solo negocio con vales, en NONE). Antes: 409 al armar. Papas: 1 en existencia.
+    await prisma.inventory.update({ where: { id: papasInventoryId }, data: { currentStock: new Prisma.Decimal('1.000') } })
     await prisma.venueAreaTicketSettings.update({
       where: { venueId },
       data: { inventoryReservationMode: AreaTicketInventoryReservationMode.NONE },
@@ -290,19 +291,21 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
         deviceUid: checkoutDeviceUid,
         staffId,
       })
-      await expect(
-        materializeAreaTicketCheckout(venueId, caja.id, {
-          idempotencyKey: `none-armar-${suffix}`,
-          deviceUid: checkoutDeviceUid,
-          staffId,
-          source: 'AVOQADO_ANDROID',
-        }),
-      ).rejects.toMatchObject({
-        statusCode: 409,
-        code: 'AREA_TICKET_INSUFFICIENT_STOCK',
-        message: 'No hay existencia libre suficiente de "Papas". Disponible: 1.000; requerida: 2.000.',
+      const armada = await materializeAreaTicketCheckout(venueId, caja.id, {
+        idempotencyKey: `none-armar-${suffix}`,
+        deviceUid: checkoutDeviceUid,
+        staffId,
+        source: 'AVOQADO_ANDROID',
       })
-      expect((await prisma.areaTicket.findUniqueOrThrow({ where: { id: vale.id } })).status).toBe(AreaTicketStatus.CLAIMED)
+      const pago = await payCashOrder(venueId, armada.order!.id, {
+        amount: Math.round(Number(armada.order!.total) * 100),
+        tip: 0,
+        staffId,
+        idempotencyKey: `none-pago-${suffix}`,
+      })
+      expect(pago.status).toBe('COMPLETED')
+      expect(await stockDePapas()).toBe('-1.000')
+      expect((await prisma.areaTicket.findUniqueOrThrow({ where: { id: vale.id } })).status).toBe(AreaTicketStatus.PAID)
     } finally {
       await prisma.venueAreaTicketSettings.update({
         where: { venueId },

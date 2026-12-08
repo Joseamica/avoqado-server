@@ -8,7 +8,7 @@ import { getReservationSettings, isStaffAware, type ReservationConfig } from './
 import { countAppointmentOccupancy, effectiveAppointmentPacing } from './reservationAvailability.service'
 import { sendReservationRescheduleWhatsApp } from '../whatsapp.service'
 import emailService from '../email.service'
-import { getProvider } from '../payments/provider-registry'
+import { devolucionPedida, devolverDepositoPedido } from '../payments/devolucionDelDeposito'
 import { checkExternalBusyBlock } from '../reservation/external-busy-block.service'
 import { resolveModifierSelections, type ResolvedModifierRow } from '@/services/reservation/resolveModifierSelections'
 import {
@@ -51,7 +51,11 @@ import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { resolveServicesMany, type ServiceResolvable } from '@/services/reservation/reservation-services.resolver'
 import { assertCustomerCanCreateReservation } from '@/services/public/customerBookingAccess.service'
 import { fechaHoraDelNegocio, horaQueNoExiste } from '@/utils/fechaHoraDelNegocio'
-import { pasesDeLaReserva, revisarPase, zonaDelNegocio } from '@/services/reservation/creditRedemption.service'
+import { pasesDeLaReserva, redeemCreditsForReservation, revisarPase, zonaDelNegocio } from '@/services/reservation/creditRedemption.service'
+import { huellaDelCambio, lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { formatInTimeZone } from 'date-fns-tz'
+import { es as esLocale } from 'date-fns/locale'
 import { type Audiencia, errorIlimitado } from '@/services/credits/ilimitado'
 import { phonesMatch } from '@/utils/phone'
 
@@ -951,41 +955,123 @@ export async function getReservationById(venueId: string, reservationId: string)
 }
 
 export async function getReservationByCancelSecret(venueId: string, cancelSecret: string) {
-  const reservation = await prisma.reservation.findFirst({
+  const include = {
+    table: { select: { id: true, number: true } },
+    product: { select: { id: true, name: true, price: true } },
+    assignedStaff: { select: { id: true, firstName: true, lastName: true } },
+    venue: { select: { name: true, slug: true, timezone: true } },
+    modifiers: {
+      select: { id: true, productId: true, name: true, quantity: true, price: true, createdAt: true },
+      orderBy: { createdAt: 'asc' as const },
+    },
+  }
+  const abierta = await prisma.reservation.findFirst({
     where: { cancelSecret, venue: { slug: venueId } }, // venueId here is actually venueSlug for public routes
-    include: {
-      table: { select: { id: true, number: true } },
-      product: { select: { id: true, name: true, price: true } },
-      assignedStaff: { select: { id: true, firstName: true, lastName: true } },
-      venue: { select: { name: true, slug: true, timezone: true } },
-      modifiers: {
-        select: { id: true, productId: true, name: true, quantity: true, price: true, createdAt: true },
-        orderBy: { createdAt: 'asc' },
-      },
+    include,
+  })
+  if (!abierta) throw new NotFoundError('Reservacion no encontrada')
+  // hz:ea4f509b:D2: la liga de una reserva que se cambió de clase abre la reserva VIGENTE (la vieja quedó cancelada apuntándole, y la
+  // nueva pudo cambiarse otra vez). Así la liga del correo viejo y la página de reservas ya publicada siguen en su reserva de hoy.
+  let reservation = abierta
+  if (abierta.changedToReservationId) {
+    const cadena = await cadenaDeCambios(prisma, abierta.venueId, abierta.id)
+    reservation =
+      (await prisma.reservation.findFirst({ where: { id: cadena[cadena.length - 1], venueId: abierta.venueId }, include })) ?? abierta
+  }
+  return Object.assign(reservation, {
+    /** Código de la reserva cuya liga se abrió, si fue una que se cambió de clase; null si es la liga de esta misma. */
+    abiertaConLigaDe: abierta.changedToReservationId ? abierta.confirmationCode : null,
+    /** La reserva dueña de la liga (la que vio quien la abrió con una página sin `expectedConfirmationCode`). */
+    idDeLaLiga: abierta.id,
+  })
+}
+
+/**
+ * hz:ea4f509b:D2: la cadena de cambios de clase que sale de una reserva, en orden: [ella, la que la reemplazó, …, la de hoy]. Una sola
+ * consulta y sin tope práctico (Codex r4 #7): cada cambio apunta a una reserva recién creada, así que no hay ciclos; el límite de 1,000
+ * sólo protege de un dato roto.
+ */
+async function cadenaDeCambios(db: Pick<Prisma.TransactionClient, '$queryRaw'>, venueId: string, desdeId: string): Promise<string[]> {
+  const filas = await db.$queryRaw<{ id: string }[]>`
+    WITH RECURSIVE cadena AS (
+      SELECT id, "changedToReservationId", 0 AS n FROM "Reservation" WHERE id = ${desdeId} AND "venueId" = ${venueId}
+      UNION ALL
+      SELECT r.id, r."changedToReservationId", c.n + 1
+      FROM "Reservation" r JOIN cadena c ON r.id = c."changedToReservationId"
+      WHERE r."venueId" = ${venueId} AND c.n < 1000
+    )
+    SELECT id FROM cadena ORDER BY n`
+  return filas.length > 0 ? filas.map(f => f.id) : [desdeId]
+}
+
+/**
+ * hz:ea4f509b:D2 (dirección del founder, 7-dic: «avisar que cambió», como el `version` de Square): la reserva que alguien VIO ya no es la
+ * de hoy (se cambió de clase o se canceló). Se contesta 409 con la de hoy para que la pantalla la vuelva a leer; no se toca nada.
+ */
+export async function reservaCambiada(venueId: string, vistaId: string, db: Prisma.TransactionClient = prisma): Promise<ConflictError> {
+  const cadena = await cadenaDeCambios(db, venueId, vistaId)
+  const hoy = await db.reservation.findFirst({
+    where: { id: cadena[cadena.length - 1], venueId },
+    select: {
+      id: true,
+      confirmationCode: true,
+      status: true,
+      startsAt: true,
+      product: { select: { name: true } },
+      venue: { select: { timezone: true } },
     },
   })
-  if (!reservation) throw new NotFoundError('Reservacion no encontrada')
-  return reservation
+  if (!hoy) return new ConflictError('La reserva cambió. Revisa y vuelve a intentarlo.', 'RESERVATION_CHANGED')
+  const className = hoy.product?.name ?? null
+  const cuando = formatInTimeZone(hoy.startsAt, hoy.venue?.timezone || 'America/Mexico_City', "EEE d 'de' MMM, HH:mm", { locale: esLocale })
+  const ahora =
+    hoy.status === 'CANCELLED'
+      ? 'La reserva cambió: ahora está cancelada.'
+      : `La reserva cambió: ahora es ${className ?? 'otra clase'} ${cuando} (${hoy.confirmationCode}). Revisa y vuelve a intentarlo.`
+  return new ConflictError(ahora, 'RESERVATION_CHANGED', {
+    reservationId: hoy.id,
+    confirmationCode: hoy.confirmationCode,
+    status: hoy.status,
+    startsAt: hoy.startsAt,
+    className,
+  })
+}
+
+/**
+ * hz:ea4f509b:D2: la reserva que vio quien abrió una liga. La página manda el código que tenía en pantalla (`expectedConfirmationCode`);
+ * una página vieja no lo manda y cuenta la reserva dueña de la liga, nunca la vigente: así una pantalla que enseña la clase de las 9 no
+ * cancela ni cambia la de las 10 que puso RECEPCIÓN. Un código que no es de la cadena de esa liga no se usa: 409 con la de hoy.
+ */
+export async function reservaVista(liga: { venueId: string; idDeLaLiga: string }, codigoVisto: unknown): Promise<string> {
+  if (typeof codigoVisto !== 'string' || codigoVisto.length === 0) return liga.idDeLaLiga
+  const cadena = await cadenaDeCambios(prisma, liga.venueId, liga.idDeLaLiga)
+  const vista = await prisma.reservation.findFirst({
+    where: { venueId: liga.venueId, confirmationCode: codigoVisto, id: { in: cadena } },
+    select: { id: true },
+  })
+  if (!vista) throw await reservaCambiada(liga.venueId, liga.idDeLaLiga)
+  return vista.id
 }
 
 // ---- Stats ----
 
 export async function getReservationStats(venueId: string, dateFrom: Date, dateTo: Date) {
+  // hz:ea4f509b:D2: un cambio de clase deja el folio de antes ligado al nuevo (`changedToReservationId`); sólo cuenta el vigente,
+  // así una alumna movida dentro del mismo día cuenta una vez (y no baja la «Tasa No Show»).
+  const where = { venueId, startsAt: { gte: dateFrom, lte: dateTo }, changedToReservationId: null }
   const [total, byStatus, byChannel] = await prisma.$transaction([
-    prisma.reservation.count({
-      where: { venueId, startsAt: { gte: dateFrom, lte: dateTo } },
-    }),
+    prisma.reservation.count({ where }),
     prisma.reservation.groupBy({
       by: ['status'],
       _count: { _all: true },
       orderBy: { status: 'asc' },
-      where: { venueId, startsAt: { gte: dateFrom, lte: dateTo } },
+      where,
     }),
     prisma.reservation.groupBy({
       by: ['channel'],
       _count: { _all: true },
       orderBy: { channel: 'asc' },
-      where: { venueId, startsAt: { gte: dateFrom, lte: dateTo } },
+      where,
     }),
   ])
 
@@ -1010,12 +1096,19 @@ async function transitionReservation(
   reason?: string,
   extraData?: Partial<Prisma.ReservationUpdateInput>,
   /** Corre en la MISMA transacción que el cambio de estado: si falla, la reserva no cambia y se puede reintentar. */
-  enLaMismaTransaccion?: (tx: Prisma.TransactionClient, updated: { id: string; startsAt: Date }) => Promise<void>,
+  enLaMismaTransaccion?: (
+    tx: Prisma.TransactionClient,
+    updated: Pick<Prisma.ReservationGetPayload<object>, 'id' | 'startsAt' | 'depositStatus' | 'depositProcessorRef' | 'refundStatus'>,
+  ) => Promise<void>,
+  /** Cierre automático de faltas: la hora con la que el job calculó la tolerancia. */
+  startsAtVisto?: Date,
 ) {
   const reservation = await prisma.reservation.findFirst({
     where: { id: reservationId, venueId },
   })
   if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+  // hz:ea4f509b:D2 (Codex r4 #1): quien la ve todavía enseña la reserva de antes de un cambio de clase.
+  if (reservation.changedToReservationId) throw await reservaCambiada(venueId, reservationId)
 
   validateTransition(reservation.status, targetStatus)
 
@@ -1044,7 +1137,16 @@ async function transitionReservation(
     // puede confirmarse (si no, el check-in posterior da 409 y la visita no se cobra). Bajo el MISMO candado de fila que toma
     // la ingesta de visitas (`visit.service.ts` ingestCheckin): o la visita ya existe y se ve aquí, o la ingesta espera.
     if (targetStatus === 'NO_SHOW' && by === 'SYSTEM') {
-      await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} FOR UPDATE`
+      const filas = await tx.$queryRaw<{ id: string; startsAt: Date }[]>`
+        SELECT id, "startsAt" FROM "Reservation" WHERE id = ${reservationId} FOR UPDATE`
+      // hz:ea4f509b:D2 (Codex r1 #8, r2 #3): si reagendaron la CITA entre la lista del cierre automático y este candado (la misma
+      // reserva, otra hora), la tolerancia se calculó con la hora vieja: no se marca y el siguiente tick la evalúa con la nueva. Una
+      // clase nunca cambia de hora: cambiarla de clase cancela la vieja y la transición ya no aplica.
+      const inicio = filas?.[0]?.startsAt
+      const cambio = startsAtVisto ? inicio?.getTime() !== startsAtVisto.getTime() : !!inicio && inicio.getTime() > Date.now()
+      if (inicio && cambio) {
+        throw new ConflictError('La reserva cambió de horario: todavía no le toca «No asistió».', 'NO_SHOW_NOT_DUE')
+      }
       const llegadaPorConfirmar = await tx.aggregatorVisit.count({
         where: { reservationId, status: 'PENDING', deadlineAt: { gt: new Date() } },
       })
@@ -1195,8 +1297,17 @@ export async function completeReservation(venueId: string, reservationId: string
 /** La devolución de la clase de un «No asistió» empieza con esto; «Sí llegó» (`undoNoShow.service.ts`) la busca por aquí. */
 export const NO_SHOW_REFUND_REASON_PREFIX = 'No-show refund'
 
-export async function markNoShow(venueId: string, reservationId: string, markedBy: string) {
-  const updated = await transitionReservation(venueId, reservationId, 'NO_SHOW', markedBy)
+export async function markNoShow(venueId: string, reservationId: string, markedBy: string, opts: { startsAtVisto?: Date } = {}) {
+  const updated = await transitionReservation(
+    venueId,
+    reservationId,
+    'NO_SHOW',
+    markedBy,
+    undefined,
+    undefined,
+    undefined,
+    opts.startsAtVisto,
+  )
 
   // Deposit forfeit (Escenario A) — when the venue keeps deposits on no-show
   // (`forfeitDeposit`), keep the already-captured deposit instead of leaving it
@@ -1239,190 +1350,88 @@ export async function cancelReservation(
     policyApplied: 'no-credits-used',
   }
   const creditPackService = await import('./creditPack.public.service')
-  const updated = await transitionReservation(
-    venueId,
-    reservationId,
-    'CANCELLED',
-    cancelledBy,
-    reason,
-    {
+  let updated: Awaited<ReturnType<typeof transitionReservation>>
+  try {
+    updated = await transitionReservation(
+      venueId,
+      reservationId,
+      'CANCELLED',
       cancelledBy,
-      cancellationReason: reason,
-    },
-    async (tx, cancelada) => {
-      const settings = await getReservationSettings(venueId, tx)
-      refundResult = await creditPackService.refundCreditsForReservation(
-        {
-          venueId,
-          reservationId: cancelada.id,
-          startsAt: cancelada.startsAt,
-          policy: {
-            creditRefundMode: settings.cancellation.creditRefundMode,
-            creditFreeRefundHoursBefore: settings.cancellation.creditFreeRefundHoursBefore,
-            creditLateRefundPercent: settings.cancellation.creditLateRefundPercent,
+      reason,
+      {
+        cancelledBy,
+        cancellationReason: reason,
+      },
+      async (tx, cancelada) => {
+        const settings = await getReservationSettings(venueId, tx)
+        refundResult = await creditPackService.refundCreditsForReservation(
+          {
+            venueId,
+            reservationId: cancelada.id,
+            startsAt: cancelada.startsAt,
+            policy: {
+              creditRefundMode: settings.cancellation.creditRefundMode,
+              creditFreeRefundHoursBefore: settings.cancellation.creditFreeRefundHoursBefore,
+              creditLateRefundPercent: settings.cancellation.creditLateRefundPercent,
+            },
+            reasonPrefix: cancelledBy === 'CUSTOMER' ? 'Customer cancellation' : 'Staff cancellation',
           },
-          reasonPrefix: cancelledBy === 'CUSTOMER' ? 'Customer cancellation' : 'Staff cancellation',
-        },
-        tx,
-      )
-    },
-  )
+          tx,
+        )
+        // hz:ea4f509b:D2 (dirección A, 7-dic): lo del depósito ya pagado se decide AQUÍ, con la cancelación: se retiene o queda la
+        // devolución pedida. La hace un solo dueño (`devolucionDelDeposito.ts`): el intento de abajo y, si no llega, el reintento.
+        if (cancelada.depositStatus === 'PAID' && cancelada.depositProcessorRef && cancelada.refundStatus == null) {
+          const deposito = retieneElDeposito(settings.cancellation, cancelada.startsAt) ? { depositStatus: 'FORFEITED' as const } : devolucionPedida()
+          await tx.reservation.update({ where: { id: cancelada.id }, data: deposito })
+          // La respuesta sale de esta copia: si la lectura final falla, ya dice lo decidido y no «Pago recibido» (Codex r8 A#7).
+          Object.assign(cancelada, deposito)
+        }
+      },
+    )
+  } catch (err) {
+    if ((err as { code?: string })?.code === 'RESERVATION_CHANGED') throw err
+    // hz:ea4f509b:D2 (Codex r5 #2 y #4, founder 7-dic «como D1»): repetir «Cancelar» tras perder la respuesta, o perder la carrera
+    // contra otra cancelación, es «listo» con lo que quedó: sin cancelar, devolver ni avisar otra vez. Si la perdió contra un cambio
+    // de clase, 409 con la de hoy para que la pantalla relea (antes: «ya fue modificada… Recarga»).
+    const ahora = await prisma.reservation
+      .findFirst({ where: { id: reservationId, venueId }, include: RESERVATION_INCLUDE })
+      .catch(() => null)
+    if (ahora?.changedToReservationId) throw await reservaCambiada(venueId, reservationId)
+    if (ahora?.status === 'CANCELLED') {
+      // Dirección A: repetir «Cancelar» no llama a Stripe; contesta lo que hay. La devolución pedida la termina su dueño (el reintento).
+      return Object.assign(ahora, { creditsRefunded: 0, policyApplied: 'already-cancelled', yaEstabaCancelada: true as const })
+    }
+    throw err
+  }
 
-  // El depósito pasa por Stripe y no cabe en la transacción: la reserva YA se canceló, un fallo aquí no puede contestar que no.
-  // Sólo el que ya estaba pagado AL CANCELAR (`updated` se leyó con la fila tomada): el que se cobra después lo devuelve completo,
-  // sin retener, el camino del cobro (`cobroDelDeposito.ts`); si esta cancelación lo leyera, su retención le ganaría o lo pisaría.
+  // El depósito pasa por Stripe y no cabe en la transacción: la reserva YA se canceló, un fallo aquí no puede contestar que no. Se
+  // intenta una vez (si no llega, lo termina el reintento) y la respuesta dice lo que quedó, leído al final.
   if (updated.depositStatus === 'PAID') {
     try {
-      await handleReservationDepositCancellation(updated.id, venueId)
+      await devolverDepositoPedido(updated.id, venueId)
+      const deposito = await prisma.reservation.findFirst({ where: { id: updated.id, venueId }, select: LECTURA_DEL_DEPOSITO })
+      if (deposito) Object.assign(updated, deposito)
     } catch (err) {
       logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${updated.confirmationCode}`, err)
     }
   }
 
-  return Object.assign(updated, refundResult)
+  return Object.assign(updated, refundResult, { yaEstabaCancelada: false as const })
 }
 
-/** `sinRetener`: lo canceló el negocio, no la clienta (una clase entera), así que nunca se queda con su depósito. */
-export async function handleReservationDepositCancellation(
-  reservationId: string,
-  venueId: string,
-  opciones: { sinRetener?: boolean } = {},
-): Promise<void> {
-  const reservation = await prisma.reservation.findFirst({
-    where: { id: reservationId, venueId },
-    select: {
-      id: true,
-      confirmationCode: true,
-      startsAt: true,
-      depositStatus: true,
-      depositProcessorRef: true,
-      refundStatus: true,
-      ecommerceMerchantId: true,
-    },
-  })
-  if (
-    !reservation ||
-    reservation.depositStatus !== 'PAID' ||
-    !reservation.depositProcessorRef ||
-    reservation.refundStatus === 'SUCCEEDED'
-  ) {
-    return
-  }
+/** Lo del depósito que la respuesta de «Cancelar» lee al final, después del intento de devolución. */
+const LECTURA_DEL_DEPOSITO = {
+  depositStatus: true,
+  depositRefundedAt: true,
+  refundStatus: true,
+  refundFailedReason: true,
+  refundProcessorRef: true,
+} as const
 
-  const settings = await getReservationSettings(venueId)
-  const minHoursBeforeStart = settings.cancellation.minHoursBeforeStart ?? 0
-  const hoursUntilStart = (reservation.startsAt.getTime() - Date.now()) / 3_600_000
-  const shouldForfeit = !opciones.sinRetener && settings.cancellation.forfeitDeposit && hoursUntilStart < minHoursBeforeStart
-
-  if (shouldForfeit) {
-    // CAS sobre lo que se leyó: nunca pisa una devolución que terminó o empezó después de la lectura.
-    const { count } = await prisma.reservation.updateMany({
-      where: { id: reservation.id, depositStatus: 'PAID', refundStatus: reservation.refundStatus },
-      data: { depositStatus: 'FORFEITED' },
-    })
-    logger.info(
-      count > 0
-        ? `💰 [RESERVATION DEPOSIT] Forfeited deposit for ${reservation.confirmationCode}`
-        : `💰 [RESERVATION DEPOSIT] ${reservation.confirmationCode} changed before forfeiting (refund in progress or done) — nothing to forfeit`,
-    )
-    return
-  }
-
-  // Refunds MUST originate from the SAME connected account that captured the
-  // charge — Stripe rejects refunds routed through a different account with
-  // "the source has already been charged" errors. Use the merchant pinned on
-  // the reservation row at checkout-mint time. Legacy rows (pre-migration)
-  // lack the pin, so fall back to the "newest active" merchant + log so ops
-  // can spot venues that need backfilling.
-  let merchant = reservation.ecommerceMerchantId
-    ? await prisma.ecommerceMerchant.findFirst({
-        where: { id: reservation.ecommerceMerchantId, provider: { code: 'STRIPE_CONNECT' } },
-        include: { provider: true },
-      })
-    : null
-  if (!merchant) {
-    if (reservation.ecommerceMerchantId) {
-      logger.warn(
-        `⚠️ [RESERVATION DEPOSIT] Pinned merchant ${reservation.ecommerceMerchantId} not found for ${reservation.confirmationCode}; falling back to latest active`,
-      )
-    } else {
-      logger.warn(
-        `⚠️ [RESERVATION DEPOSIT] No pinned merchant on ${reservation.confirmationCode} (legacy row); falling back to latest active`,
-      )
-    }
-    merchant = await prisma.ecommerceMerchant.findFirst({
-      where: {
-        venueId,
-        active: true,
-        provider: { code: 'STRIPE_CONNECT', active: true },
-      },
-      include: { provider: true },
-      orderBy: { createdAt: 'desc' },
-    })
-  }
-
-  if (!merchant) {
-    await prisma.reservation.update({
-      where: { id: reservation.id },
-      data: {
-        refundStatus: 'FAILED',
-        refundRequestedAt: new Date(),
-        refundFailedReason: 'No active Stripe Connect merchant found for reservation deposit refund',
-      },
-    })
-    logger.error(`❌ [RESERVATION DEPOSIT] Refund failed for ${reservation.confirmationCode}: missing Stripe merchant`)
-    return
-  }
-
-  await prisma.reservation.update({
-    where: { id: reservation.id },
-    data: {
-      refundStatus: 'PENDING',
-      refundRequestedAt: new Date(),
-      refundFailedReason: null,
-    },
-  })
-
-  try {
-    const provider = getProvider(merchant)
-    const refund = await provider.refund(merchant, {
-      paymentIntentId: reservation.depositProcessorRef,
-      refundApplicationFee: true,
-      reason: 'requested_by_customer',
-      idempotencyKey: `reservation-deposit-refund:${reservation.id}:v1`,
-      metadata: {
-        type: 'reservation_deposit_refund',
-        reservationId: reservation.id,
-        venueId,
-        confirmationCode: reservation.confirmationCode,
-      },
-    })
-
-    await prisma.reservation.update({
-      where: { id: reservation.id },
-      data: {
-        refundStatus: refund.status,
-        refundProcessorRef: refund.refundId,
-        refundFailedReason: null,
-        ...(refund.status === 'SUCCEEDED'
-          ? {
-              depositStatus: 'REFUNDED',
-              depositRefundedAt: new Date(),
-            }
-          : {}),
-      },
-    })
-  } catch (error: any) {
-    await prisma.reservation.update({
-      where: { id: reservation.id },
-      data: {
-        refundStatus: 'FAILED',
-        refundFailedReason: error?.message ?? 'Stripe refund failed',
-        refundRetryCount: { increment: 1 },
-      },
-    })
-    logger.error(`❌ [RESERVATION DEPOSIT] Refund failed for ${reservation.confirmationCode}`, error)
-  }
+/** Cancelar tarde con «retener el depósito» prendido: el negocio se queda con él (una clase entera cancelada nunca pasa por aquí). */
+function retieneElDeposito(cancelacion: { forfeitDeposit: boolean; minHoursBeforeStart: number | null }, startsAt: Date): boolean {
+  const horasQueFaltan = (startsAt.getTime() - Date.now()) / 3_600_000
+  return cancelacion.forfeitDeposit && horasQueFaltan < (cancelacion.minHoursBeforeStart ?? 0)
 }
 
 /**
@@ -1611,6 +1620,26 @@ export async function updateReservation(
       throw new BadRequestError(`No se puede modificar una reservacion con estado ${reservation.status}`)
     }
 
+    // hz:ea4f509b:D2: una reserva de CLASE no cambia de hora sola: se mueve a otra clase (rescheduleClassReservation). Aquí la hora
+    // cambiaba y la reserva seguía en la clase vieja (en su lista y con sus lugares). Vale para el panel, el POS y el MCP.
+    const cambiaLaHora =
+      (data.startsAt !== undefined && data.startsAt.getTime() !== reservation.startsAt.getTime()) ||
+      (data.endsAt !== undefined && data.endsAt.getTime() !== reservation.endsAt.getTime()) ||
+      (data.duration !== undefined && data.duration !== reservation.duration)
+    if (reservation.classSessionId && cambiaLaHora) {
+      throw new BadRequestError(
+        'Esta reserva es de una clase: para cambiarle el horario, muévela a otra clase.',
+        'CLASS_RESERVATION_RESCHEDULE_BY_SESSION',
+      )
+    }
+    // Ni de servicio (Codex r1 #2): la clase seguiría siendo la de otro servicio y su cambio de clase buscaría en el equivocado.
+    if (reservation.classSessionId && data.productId !== undefined && data.productId !== reservation.productId) {
+      throw new BadRequestError(
+        'Esta reserva es de una clase: su servicio es el de la clase. Para otra clase, cancélala y reserva de nuevo.',
+        'CLASS_RESERVATION_PRODUCT_FIXED',
+      )
+    }
+
     const newStartsAt = data.startsAt ?? reservation.startsAt
     const newTableId = data.tableId !== undefined ? data.tableId : reservation.tableId
     const newStaffId = data.assignedStaffId !== undefined ? data.assignedStaffId : reservation.assignedStaffId
@@ -1619,6 +1648,21 @@ export async function updateReservation(
     const newProductIds = productIdentity.productIds
     const newPartySize = data.partySize ?? reservation.partySize
     const cambiaLoAceptado = productIdentity.changed || newPartySize !== reservation.partySize
+    // Codex r1 #2: con lugares elegidos en su clase y el mapa prendido, otras personas dejarían lugares ≠ personas (la edición no
+    // elige lugares). Con el mapa apagado los lugares viejos no cuentan y la edición sigue (Codex r2 #6).
+    if (reservation.classSessionId && newPartySize !== reservation.partySize) {
+      const conLugares = await tx.reservation.findUnique({
+        where: { id: reservationId },
+        select: { spotIds: true, product: { select: { layoutConfig: true } } },
+      })
+      const mapa = conLugares?.product?.layoutConfig as { spots?: { enabled: boolean }[] } | null
+      if ((conLugares?.spotIds ?? []).length > 0 && (mapa?.spots ?? []).some(x => x.enabled)) {
+        throw new BadRequestError(
+          'Esta reserva tiene lugares elegidos en su clase: para cambiar las personas, cancélala y reserva de nuevo con sus lugares.',
+          'CLASS_RESERVATION_SPOTS_FIXED',
+        )
+      }
+    }
 
     // D679 (C5, C6): una reserva pagada con un Ilimitado es de su titular, de 1 persona y dentro de la vigencia de cada pase.
     const pases = await pasesDeLaReserva(tx, venueId, reservationId)
@@ -2547,25 +2591,37 @@ export async function rescheduleAppointmentReservation(args: {
   }
 }
 
-// ---- Class Reservation Reschedule (public-facing) ----
+// ---- Cambiar una reserva de CLASE a otra clase (panel y página de reservas) ----
 
-/**
- * Move a class reservation to a different ClassSession of the SAME product.
- *
- * "Same product only" by design (v1):
- *   - No credit refund/redeem — the same N credits stay attached to the same product.
- *   - No price diff to settle.
- *   - Mirrors the Mindbody/ClassPass default behaviour.
- *
- * Atomic via serializable transaction + capacity check + the same race-guarded updateMany
- * we use for cancel transitions, so two simultaneous reschedule requests can't double-book.
- *
- * Spot collision: if the product has a layout and `newSpotIds` is provided, we validate
- * against the layout AND against currently active reservations on the new session.
- */
 /** Nombre del agregador de pases como lo ve el socio. */
 const PASS_PROVIDER_NAMES: Record<string, string> = { TOTALPASS: 'TotalPass', WELLHUB: 'Wellhub' }
 
+/** Motivo con el que queda cancelada la reserva vieja de un cambio de clase (hz:ea4f509b:D2). */
+export const CAMBIO_DE_CLASE = 'Cambio a otra clase'
+
+/** El depósito viaja con la reserva: sale de la vieja y entra igual a la nueva (ni se devuelve ni se cobra otra vez). */
+const CAMPOS_DEL_DEPOSITO = [
+  'depositAmount',
+  'depositStatus',
+  'depositProcessorRef',
+  'depositPaidAt',
+  'depositExpiresAt',
+  'checkoutSessionId',
+  'ecommerceMerchantId',
+] as const
+
+/**
+ * Cambia una reserva de clase a otra clase del MISMO servicio: la cancela y reserva de nuevo en UN solo paso (dirección del founder,
+ * 6-dic-2026, hz:ea4f509b:D2; como Mindbody). Una reserva vive en una sola clase para siempre.
+ *
+ * - Misma clienta, mismas personas y los lugares elegidos (o los de antes, si siguen libres ahí). Mismo cupo, lugares, Ilimitado y
+ *   reglas de lugares que el alta; la clienta, además, con la anticipación y el cupo en línea del negocio.
+ * - Cambiar no cuesta: la clase del paquete regresa completa (como cuando el negocio cancela la clase) y se vuelve a canjear en la
+ *   nueva; el depósito pasa tal cual. Si la nueva no cabe o no se puede pagar, la transacción entera se deshace: no se cancela nada.
+ * - La vieja queda cancelada con el motivo del cambio y apuntando a la nueva. Repetir el MISMO cambio (respuesta perdida) devuelve esa
+ *   nueva; la misma llave con otros datos, 409 `CHANGE_KEY_REUSED`; otro cambio sobre la vieja, 409 `RESERVATION_CHANGED`.
+ * - Bitácora dentro del paso; la confirmación de la nueva sale después (si falla, el cambio sigue hecho).
+ */
 export async function rescheduleClassReservation(args: {
   venueId: string
   reservationId: string
@@ -2573,210 +2629,475 @@ export async function rescheduleClassReservation(args: {
   newSpotIds?: string[]
   rescheduledBy: string // 'CUSTOMER' or staff id
   reason?: string
+  /** D687: a quién le habla el aviso del Ilimitado. El panel manda 'PERSONAL'. */
+  audiencia?: Audiencia
+  /** De dónde vino (el MCP manda su `source` y su app): va en la MISMA entrada de bitácora, que es una sola. */
+  procedencia?: Record<string, string>
+  /** La hora de la clase nueva que vio quien confirmó (el MCP): si cambió antes del candado, no se mueve a otra hora (Codex r4 #5). */
+  startsAtEsperado?: Date
+  /**
+   * hz:ea4f509b:D2 (dirección B): la llave de ESTE cambio. La pantalla manda una por cambio y la repite sólo al reintentar; el MCP usa la
+   * de su confirmación. Sin llave (pantallas ya publicadas), el primer cambio funciona y una repetición recibe 409 con la de hoy.
+   */
+  llaveDelCambio?: string
 }) {
-  const { venueId, reservationId, newClassSessionId, rescheduledBy, reason } = args
+  const { venueId, reservationId, newClassSessionId, rescheduledBy, reason, audiencia } = args
   const requestedSpotIds = args.newSpotIds ?? []
+  const huella = huellaDelCambio({ reservationId, classSessionId: newClassSessionId, startsAt: args.startsAtEsperado, spotIds: requestedSpotIds })
+  const esClienta = rescheduledBy === 'CUSTOMER'
+  const creditPackService = await import('./creditPack.public.service')
+  // Codex r6 #6: lo que necesita el aviso se lee ANTES de guardar. Si falla, no se guarda nada y el reintento lo hace completo, con su
+  // aviso; después de guardar ya no queda nada que leer y pueda dejar a la clienta sin correo ni WhatsApp.
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { name: true, slug: true, timezone: true } })
+  if (!venue) throw new NotFoundError('Negocio no encontrado')
 
-  return withSerializableRetry(async tx => {
-    // 1. Load + validate the existing reservation
-    const reservation = await tx.reservation.findFirst({
-      where: { id: reservationId, venueId },
-    })
-    if (!reservation) throw new NotFoundError('Reservacion no encontrada')
-    if (!reservation.classSessionId) {
-      throw new BadRequestError('Solo puedes cambiar el horario de una reserva de clase')
-    }
-    if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
-      throw new BadRequestError(`No puedes cambiar el horario de una reserva ${reservation.status}`)
-    }
-    // Un socio de pase (TotalPass, Wellhub) tiene su lugar en la app del agregador: moverlo aquí dejaría allá la clase
-    // vieja (dos horarios distintos). Como en el resto del mercado, la cambia él desde esa app.
-    const passBooking = await tx.aggregatorBooking.findFirst({ where: { reservationId, venueId }, select: { provider: true } })
-    if (passBooking) {
-      const name = PASS_PROVIDER_NAMES[passBooking.provider] ?? passBooking.provider
-      throw new ConflictError(
-        `Esta reserva llegó por ${name}: el socio la cambia desde la app de ${name}.`,
-        'PASS_RESERVATION_NOT_RESCHEDULABLE',
-      )
-    }
+  const { nueva, vieja, repetido } = await withSerializableRetry(
+    async tx => {
+      // Candados en el orden del alta y de la cancelación de una clase: primero la clase, luego la reserva. Dos cambios de la misma
+      // reserva se forman en la fila y el segundo ve al primero.
+      const newSession = await lockClassSession(tx, venueId, newClassSessionId, 'La nueva sesion no existe')
+      await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
+      const reservation = await tx.reservation.findFirst({ where: { id: reservationId, venueId } })
+      if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+      if (!reservation.classSessionId) {
+        throw new BadRequestError('Solo puedes cambiar de clase una reserva de clase')
+      }
 
-    // 2. No-op: same session — return as-is
-    if (reservation.classSessionId === newClassSessionId) {
-      return tx.reservation.findUniqueOrThrow({
-        where: { id: reservationId },
-        include: RESERVATION_INCLUDE,
-      })
-    }
+      // hz:ea4f509b:D2 (dirección del founder, 7-dic): `reservationId` es la reserva que la persona VIO. Si ya se cambió, sólo es
+      // «listo» repetir EL MISMO cambio (su llave, dirección B) con su nueva todavía viva (la respuesta se perdió); cualquier otra cosa
+      // → 409 con la de hoy, sin tocar nada: una pantalla vieja nunca deshace un cambio posterior (Codex r4 #2).
+      if (reservation.changedToReservationId) {
+        const yaHecha = await tx.reservation.findUniqueOrThrow({
+          where: { id: reservation.changedToReservationId },
+          include: RESERVATION_INCLUDE,
+        })
+        // Codex r5 #5: «viva» incluye la nueva ya con su llegada (RECEPCIÓN la marcó antes del reenvío): sigue siendo el mismo cambio.
+        const viva = ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED'].includes(yaHecha.status) && !yaHecha.changedToReservationId
+        // La llave sólo repite ESE pedido: la misma llave con otra huella (otra clase, hora o lugares) es otro pedido y se rechaza, como
+        // Stripe con otros parámetros (Codex r9 #5 y #6). Va antes que la hora: el repetido ya se hizo a la hora que vio.
+        if (args.llaveDelCambio && yaHecha.changeRequestKey === args.llaveDelCambio) {
+          if (yaHecha.changeRequestFingerprint !== huella) throw llaveUsada()
+          if (viva) return { nueva: yaHecha, vieja: reservation, repetido: true }
+        }
+        throw await reservaCambiada(venueId, reservationId, tx)
+      }
+      // Codex r4 #5 y r5 #6: la hora de la clase que vio quien confirmó (panel, página o MCP), bajo el candado de la clase. Va después
+      // de reconocer el repetido: ese cambio ya se hizo a la hora que vio.
+      if (args.startsAtEsperado && newSession.startsAt.getTime() !== args.startsAtEsperado.getTime()) {
+        throw new ConflictError('La clase cambió de hora: revisa el horario y vuelve a intentarlo.', 'CLASS_TIME_CHANGED')
+      }
+      if (reservation.status === 'CANCELLED') throw await reservaCambiada(venueId, reservationId, tx)
+      if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
+        throw new BadRequestError(`No puedes cambiar de clase una reserva ${reservation.status}`)
+      }
+      if (reservation.classSessionId === newClassSessionId) {
+        throw new BadRequestError('La reserva ya está en esa clase.', 'ALREADY_IN_CLASS')
+      }
+      // Un socio de pase (TotalPass, Wellhub) tiene su lugar en la app del agregador: cambiarlo aquí dejaría allá la clase vieja
+      // (dos horarios distintos). Como en el resto del mercado, la cambia él desde esa app.
+      const passBooking = await tx.aggregatorBooking.findFirst({ where: { reservationId, venueId }, select: { provider: true } })
+      if (passBooking) {
+        const name = PASS_PROVIDER_NAMES[passBooking.provider] ?? passBooking.provider
+        throw new ConflictError(
+          `Esta reserva llegó por ${name}: el socio la cambia desde la app de ${name}.`,
+          'PASS_RESERVATION_NOT_RESCHEDULABLE',
+        )
+      }
+      // Un pago en camino o en disputa no se puede pasar a otra reserva: Stripe lo resolvería contra la vieja.
+      if (reservation.depositStatus === 'PENDING' || reservation.depositStatus === 'DISPUTED') {
+        throw new ConflictError(
+          reservation.depositStatus === 'PENDING'
+            ? 'Esta reserva todavía espera su pago en línea: cámbiala de clase cuando esté pagada.'
+            : 'El pago de esta reserva está en disputa: no se puede cambiar de clase.',
+          'DEPOSIT_NOT_SETTLED',
+        )
+      }
 
-    // 3. Lock the NEW session row so capacity math is consistent under contention
-    const newSessions = await tx.$queryRaw<
-      { id: string; productId: string; startsAt: Date; endsAt: Date; duration: number; capacity: number; status: string }[]
-    >`
-      SELECT id, "productId", "startsAt", "endsAt", duration, capacity, status
-      FROM "ClassSession"
-      WHERE id = ${newClassSessionId} AND "venueId" = ${venueId}
-      FOR UPDATE
-    `
-    if (newSessions.length === 0) throw new NotFoundError('La nueva sesion no existe')
-    const newSession = newSessions[0]
-    if (newSession.status !== 'SCHEDULED') {
-      throw new BadRequestError('Esta sesion ya no acepta reservaciones')
-    }
+      if (newSession.status !== 'SCHEDULED') {
+        throw new BadRequestError('Esta sesion ya no acepta reservaciones')
+      }
+      // Mismo servicio: mismo precio, mismo depósito y los mismos créditos sirven.
+      if (newSession.productId !== reservation.productId) {
+        throw new BadRequestError('Solo puedes cambiar a otra clase del mismo servicio. Para otro servicio, cancela y reserva de nuevo.')
+      }
 
-    // 4. v1: same product only. Cross-class swap would require credit refund/redeem.
-    if (newSession.productId !== reservation.productId) {
-      throw new BadRequestError('Solo puedes cambiar a otro horario de la misma clase. Para cambiar de clase, cancela y reserva de nuevo.')
-    }
+      // Cupo: la clienta, como al reservar en línea (anticipación y cupo en línea del negocio); recepción, el cupo completo.
+      let capacidad = newSession.capacity
+      if (esClienta) {
+        // Lo mismo que pide su alta en línea (Codex r3 #5): aprobación de clientas y el bloqueo del calendario externo.
+        await assertCustomerCanCreateReservation(tx, { customerId: reservation.customerId, venueId })
+        const bloqueo = await checkExternalBusyBlock(tx, {
+          venueId,
+          staffId: null,
+          startsAt: newSession.startsAt,
+          endsAt: newSession.endsAt,
+        })
+        if (bloqueo) throw new ConflictError('Este horario fue bloqueado por un evento de calendario externo')
+        const settings = await getReservationSettings(venueId, tx)
+        enforceBookingWindow(newSession.startsAt, settings.scheduling)
+        capacidad = Math.floor((newSession.capacity * (settings.scheduling.onlineCapacityPercent ?? 100)) / 100)
+      }
+      const ocupados = await sumOccupiedSeats(tx, newClassSessionId)
+      if (ocupados + reservation.partySize > capacidad) {
+        const available = Math.max(0, capacidad - ocupados)
+        throw new ConflictError(
+          `No hay cupo en la nueva clase. Disponibles: ${available}, necesitas: ${reservation.partySize}`,
+          'CLASS_FULL',
+          { available },
+        )
+      }
 
-    // 5. Capacity in the new session must accommodate this party — and we must NOT count
-    //    our own reservation if it had previously been reserved in the same target session
-    //    (defensive: technically we'd return at step 2, but kept for safety).
-    const enrolledResult = await tx.$queryRaw<{ total: bigint }[]>`
-      SELECT COALESCE(SUM("partySize"), 0) AS total
-      FROM "Reservation"
-      WHERE "classSessionId" = ${newClassSessionId}
-        AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
-        AND id <> ${reservationId}
-    `
-    const enrolled = Number(enrolledResult[0].total)
-    if (enrolled + reservation.partySize > newSession.capacity) {
-      throw new ConflictError(
-        `No hay cupo en el nuevo horario. Disponibles: ${newSession.capacity - enrolled}, necesitas: ${reservation.partySize}`,
-      )
-    }
-
-    // 6. Spot validation if the product has a layout and the user picked specific spots. Los lugares CONSERVADOS (sin lugares
-    // nuevos) no se revisan aquí: con el mapa apagado o recién prendido chocaban con casos viejos (Codex r3 #3/#4); esa familia va
-    // en su propia tarjeta (hz:ea4f509b:D2).
-    if (requestedSpotIds.length > 0) {
-      const product = await tx.product.findFirst({
-        where: { id: reservation.productId!, venueId },
-        select: { layoutConfig: true },
-      })
-      const layout = product?.layoutConfig as { spots?: { id: string; enabled: boolean }[] } | null
-      if (layout?.spots) {
-        const validSpotIds = new Set(layout.spots.filter(s => s.enabled).map(s => s.id))
+      // Lugares. Mapa prendido = el servicio tiene al menos un lugar prendido; con el mapa apagado no hay lugares y lo que llegue de
+      // una pantalla vieja no se guarda (Codex r1 #4).
+      const enabledSpotIds = await lugaresPrendidos(tx, venueId, reservation.productId)
+      const conMapa = enabledSpotIds.size > 0
+      const tomadosEnLaNueva = async (ids: string[]) =>
+        (
+          await tx.reservation.findMany({
+            where: { classSessionId: newClassSessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] }, spotIds: { hasSome: ids } },
+            select: { spotIds: true },
+            take: ids.length, // cada lugar lo tiene a lo más una reserva
+          })
+        )
+          .flatMap(r => r.spotIds)
+          .filter(id => ids.includes(id))
+      if (requestedSpotIds.length > 0 && conMapa) {
         for (const spotId of requestedSpotIds) {
-          if (!validSpotIds.has(spotId)) {
-            throw new BadRequestError(`Lugar "${spotId}" no es valido`)
-          }
+          if (!enabledSpotIds.has(spotId)) throw new BadRequestError(`Lugar "${spotId}" no es valido`)
+        }
+        const tomados = await tomadosEnLaNueva(requestedSpotIds)
+        if (tomados.length > 0) {
+          throw new ConflictError(`Los lugares ${[...new Set(tomados)].join(', ')} ya estan reservados`, 'SPOTS_TAKEN', {
+            takenSpotIds: [...new Set(tomados)],
+          })
         }
       }
-      const taken = await tx.reservation.findMany({
-        where: {
-          classSessionId: newClassSessionId,
-          status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
-          id: { not: reservationId },
-          spotIds: { hasSome: requestedSpotIds },
-        },
-        select: { spotIds: true },
-      })
-      if (taken.length > 0) {
-        const conflicts = taken.flatMap(r => r.spotIds).filter(id => requestedSpotIds.includes(id))
-        throw new ConflictError(`Los lugares ${conflicts.join(', ')} ya estan reservados`)
-      }
-    }
 
-    // D679 (C4): con un Ilimitado, la clase nueva cumple las reglas del pase: 1 lugar, vigente y sin otro lugar suyo ahí.
-    const pases = await pasesDeLaReserva(tx, venueId, reservationId)
-    if (pases.length > 0) {
-      if (requestedSpotIds.length > 1) throw errorIlimitado('CREDIT_UNLIMITED_ONE_SEAT')
-      const timezone = await zonaDelNegocio(tx, venueId)
-      for (const pase of pases) {
-        await revisarPase(tx, {
+      // D679 (C4): con un Ilimitado, la clase nueva cumple las reglas del pase (1 lugar, vigente, sin otro lugar suyo ahí). Va antes de
+      // las reglas de lugares para que su aviso gane (Codex r4 #3); el canje de abajo las vuelve a revisar.
+      const pases = await pasesDeLaReserva(tx, venueId, reservationId)
+      if (pases.length > 0) {
+        if (requestedSpotIds.length > 1) throw errorIlimitado('CREDIT_UNLIMITED_ONE_SEAT', audiencia)
+        const timezone = await zonaDelNegocio(tx, venueId)
+        for (const pase of pases) {
+          await revisarPase(tx, {
+            venueId,
+            customerId: pase.customerId,
+            expiresAt: pase.expiresAt,
+            timezone,
+            startsAt: newSession.startsAt,
+            classSessionId: newClassSessionId,
+            personas: reservation.partySize,
+            excludeReservationId: reservationId,
+            audiencia,
+          })
+        }
+      }
+
+      // hz:cf6cbc51:D2 (Codex r1 #2): las personas SON los lugares elegidos, sin repetir.
+      if (new Set(requestedSpotIds).size !== requestedSpotIds.length) {
+        throw new BadRequestError('Elegiste el mismo lugar dos veces: elige un lugar distinto por persona.', 'SPOT_REPEATED')
+      }
+      if (requestedSpotIds.length > 0 && requestedSpotIds.length !== reservation.partySize) {
+        const n = reservation.partySize
+        throw new BadRequestError(
+          `Elige ${n} ${n === 1 ? 'lugar' : 'lugares'}: la reserva es para ${n} ${n === 1 ? 'persona' : 'personas'}.`,
+          'SPOT_COUNT_MISMATCH',
+        )
+      }
+
+      // Sin lugares nuevos, los de antes sólo pasan si el mapa los sigue ofreciendo, alcanzan para las personas y nadie los tiene ahí;
+      // si no, se pide elegirlos (como Arketa: en una clase con mapa, quien la cambia elige el lugar).
+      let spotIds: string[] = conMapa ? requestedSpotIds : []
+      if (requestedSpotIds.length === 0 && conMapa) {
+        const kept = reservation.spotIds
+        const usable =
+          kept.length === reservation.partySize && new Set(kept).size === kept.length && kept.every(id => enabledSpotIds.has(id))
+        if (!usable || (await tomadosEnLaNueva(kept)).length > 0) {
+          const n = reservation.partySize
+          throw new BadRequestError(`Elige ${n} ${n === 1 ? 'lugar' : 'lugares'} en la nueva clase.`, 'SPOT_SELECTION_REQUIRED')
+        }
+        spotIds = kept
+      }
+
+      // 1) La vieja se cancela UNA vez (condicionada a su estado): por quien la cambió, sin multa, y su depósito sale con ella.
+      const deposito = Object.fromEntries(CAMPOS_DEL_DEPOSITO.map(campo => [campo, reservation[campo]]))
+      const guarded = await tx.reservation.updateMany({
+        where: { id: reservationId, status: reservation.status },
+        data: {
+          status: 'CANCELLED',
+          cancelledAt: new Date(),
+          cancelledBy: rescheduledBy,
+          cancellationReason: CAMBIO_DE_CLASE,
+          statusLog: appendStatusLog(reservation.statusLog, 'CANCELLED', rescheduledBy, reason ?? CAMBIO_DE_CLASE) as any,
+          ...Object.fromEntries(CAMPOS_DEL_DEPOSITO.map(campo => [campo, null])),
+        },
+      })
+      if (guarded.count === 0) {
+        throw new BadRequestError('La reservacion ya fue modificada por otro proceso. Recarga e intenta de nuevo.')
+      }
+
+      // 2) Su clase del paquete regresa completa, como cuando el negocio cancela la clase: cambiar no es cancelar tarde.
+      const canjes = await tx.creditTransaction.findMany({
+        where: { venueId, reservationId, type: 'REDEEM' },
+        select: { creditItemBalanceId: true, customerId: true, quantity: true },
+        take: 50, // una reserva tiene pocos canjes; el tope sólo cuida la consulta
+      })
+      await creditPackService.refundCreditsForReservation(
+        {
           venueId,
-          customerId: pase.customerId,
-          expiresAt: pase.expiresAt,
-          timezone,
-          startsAt: newSession.startsAt,
+          reservationId,
+          startsAt: reservation.startsAt,
+          policy: { creditRefundMode: 'ALWAYS', creditFreeRefundHoursBefore: 0, creditLateRefundPercent: 100 },
+          reasonPrefix: 'Class change',
+        },
+        tx,
+      )
+
+      // 3) La nueva: misma clienta, mismas personas, la clase elegida y el depósito de la vieja.
+      // La llave es de UN cambio: si ya la trae otra reserva (pantalla con un error), no es este cambio; se dice en vez de un 500.
+      if (
+        args.llaveDelCambio &&
+        (await tx.reservation.findUnique({
+          where: { venueId_changeRequestKey: { venueId, changeRequestKey: args.llaveDelCambio } },
+          select: { id: true },
+        }))
+      ) {
+        throw llaveUsada()
+      }
+      let confirmationCode = generateConfirmationCode()
+      const repetida = await tx.reservation.findUnique({
+        where: { venueId_confirmationCode: { venueId, confirmationCode } },
+        select: { id: true },
+      })
+      if (repetida) confirmationCode = generateConfirmationCode()
+      const creada = await tx.reservation.create({
+        data: {
+          venueId,
+          confirmationCode,
           classSessionId: newClassSessionId,
-          personas: reservation.partySize,
-          excludeReservationId: reservationId,
+          productId: newSession.productId,
+          productIds: reservation.productIds,
+          startsAt: newSession.startsAt,
+          endsAt: newSession.endsAt,
+          // Clase: sin buffer post-servicio, el bloque coincide con la sesión.
+          blockedEndsAt: newSession.endsAt,
+          duration: newSession.duration,
+          status: reservation.status,
+          channel: reservation.channel,
+          confirmedAt: reservation.confirmedAt,
+          customerId: reservation.customerId,
+          guestName: reservation.guestName,
+          guestPhone: reservation.guestPhone,
+          guestEmail: reservation.guestEmail,
+          contactEditedByStaffAt: reservation.contactEditedByStaffAt,
+          partySize: reservation.partySize,
+          spotIds,
+          specialRequests: reservation.specialRequests,
+          internalNotes: reservation.internalNotes,
+          tags: reservation.tags,
+          createdById: reservation.createdById,
+          ...deposito,
+          changeRequestKey: args.llaveDelCambio ?? null,
+          changeRequestFingerprint: args.llaveDelCambio ? huella : null,
+          statusLog: appendStatusLog(null, reservation.status, rescheduledBy, `Cambio desde ${reservation.confirmationCode}`) as any,
+        },
+      })
+
+      // 4) Lo que regresó se vuelve a canjear en la nueva, saldo por saldo (Ilimitado incluido, con sus reglas). Si ya no se puede
+      // (paquete vencido o reembolsado), el error deshace todo el paso.
+      const porSaldo = new Map<string, { customerId: string; cantidad: number }>()
+      for (const canje of canjes) {
+        if (!canje.creditItemBalanceId) continue
+        const previo = porSaldo.get(canje.creditItemBalanceId) ?? { customerId: canje.customerId, cantidad: 0 }
+        previo.cantidad += Math.abs(canje.quantity)
+        porSaldo.set(canje.creditItemBalanceId, previo)
+      }
+      for (const [balanceId, { customerId, cantidad }] of porSaldo) {
+        await redeemCreditsForReservation(tx, {
+          venueId,
+          reservationId: creada.id,
+          confirmationCode: creada.confirmationCode,
+          balanceIds: [balanceId],
+          creditsPerBalance: cantidad,
+          customerId,
+          expectedProductIds: [newSession.productId],
+          contexto: 'CLASE',
         })
       }
-    }
 
-    // hz:cf6cbc51:D2 (Codex r1 #2): al reservar, las personas SON los lugares elegidos; al cambiar de horario tampoco puede
-    // quedar un lugar de menos o de más (la clase contaría N personas y N créditos con otro número de lugares apartados).
-    // Va después del Ilimitado para que su aviso propio siga ganando (también el de «lugar repetido», Codex r4 #3).
-    if (new Set(requestedSpotIds).size !== requestedSpotIds.length) {
-      throw new BadRequestError('Elegiste el mismo lugar dos veces: elige un lugar distinto por persona.', 'SPOT_REPEATED')
-    }
-    if (requestedSpotIds.length > 0 && requestedSpotIds.length !== reservation.partySize) {
-      const n = reservation.partySize
-      throw new BadRequestError(
-        `Elige ${n} ${n === 1 ? 'lugar' : 'lugares'}: la reserva es para ${n} ${n === 1 ? 'persona' : 'personas'}.`,
-        'SPOT_COUNT_MISMATCH',
-      )
-    }
+      // 5) La marca del cambio: la vieja apunta a la nueva. Los extras que pidió al reservar van con ella, como el depósito.
+      await tx.reservation.update({ where: { id: reservationId }, data: { changedToReservationId: creada.id } })
+      await tx.reservationModifier.updateMany({ where: { reservationId }, data: { reservationId: creada.id } })
+      // Su cuenta también (Codex r3 #1): si recepción marcó la llegada y la deshizo, la cuenta que abrió sigue siendo de esta reserva;
+      // al llegar a la nueva clase se usa ésa y no se abre otra.
+      await tx.order.updateMany({ where: { reservationId, venueId }, data: { reservationId: creada.id } })
 
-    const newDuration = Math.round((newSession.endsAt.getTime() - newSession.startsAt.getTime()) / 60000)
-    const statusLog = appendStatusLog(reservation.statusLog, reservation.status, rescheduledBy, reason ?? 'Reservation rescheduled')
+      // Google Calendar: cambian las listas de las DOS clases (debounce de 30 s para que el worker las junte).
+      for (const classSessionId of [reservation.classSessionId, newClassSessionId]) {
+        await enqueuePassSessionSync(tx, venueId, classSessionId)
+        const cs = await tx.classSession.findUnique({ where: { id: classSessionId }, select: { assignedStaffId: true } })
+        if (!cs) continue
+        const classTargets = await resolveClassSessionPushTargets(tx, { venueId, assignedStaffId: cs.assignedStaffId ?? null })
+        if (classTargets.length === 0) continue
+        await enqueuePush(tx, {
+          source: { kind: 'class', classSessionId },
+          venueId,
+          operation: 'UPDATE_ROSTER',
+          targetConnectionIds: classTargets.map(t => t.id),
+          debounceUntil: new Date(Date.now() + 30_000),
+        })
+      }
 
-    // 7. Race-guarded update: only proceed if status hasn't changed under us.
-    const guarded = await tx.reservation.updateMany({
-      where: { id: reservationId, status: reservation.status, classSessionId: reservation.classSessionId },
-      data: {
-        classSessionId: newClassSessionId,
-        startsAt: newSession.startsAt,
-        endsAt: newSession.endsAt,
-        duration: newDuration,
-        spotIds: requestedSpotIds.length > 0 ? requestedSpotIds : reservation.spotIds,
-        statusLog,
-      },
-    })
-    if (guarded.count === 0) {
-      throw new BadRequestError('La reservacion ya fue modificada por otro proceso. Recarga e intenta de nuevo.')
-    }
+      // Con quién lo cambió y dentro del paso: un cambio nunca queda sin su rastro.
+      await writeLegacyActivityAuditTx(tx, {
+        staffId: rescheduledBy,
+        venueId,
+        action: 'RESERVATION_RESCHEDULED',
+        entity: 'Reservation',
+        entityId: creada.id,
+        data: {
+          confirmationCode: creada.confirmationCode,
+          fromReservationId: reservationId,
+          fromConfirmationCode: reservation.confirmationCode,
+          from: reservation.classSessionId,
+          to: newClassSessionId,
+          spotIds,
+          creditsMoved: [...porSaldo.values()].reduce((suma, s) => suma + s.cantidad, 0),
+          deposit: reservation.depositStatus ?? null,
+          by: rescheduledBy,
+          ...args.procedencia,
+        },
+      })
 
-    const updated = await tx.reservation.findUniqueOrThrow({
-      where: { id: reservationId },
+      const nueva = await tx.reservation.findUniqueOrThrow({ where: { id: creada.id }, include: RESERVATION_INCLUDE })
+      return { nueva, vieja: reservation, repetido: false }
+    },
+    // hz:ea4f509b:D2 (Codex r14 #3): el panel y la página esperan 15 s y luego releen. Todos los reintentos juntos caben en 10 s: el
+    // cambio nunca se guarda después de esa relectura; si se acaba el tope, sale el 409 de siempre y no se guardó nada.
+    { reintentarInterbloqueo: true, etiqueta: 'rescheduleClassReservation', topeTotalMs: 10_000 },
+  ).catch(err => llaveQueChoco(err, venueId, reservationId, huella, args.llaveDelCambio))
+
+  if (!repetido) {
+    logger.info(
+      `🔄 [CLASS CHANGE] ${vieja.confirmationCode} → ${nueva.confirmationCode} (${vieja.classSessionId} → ${newClassSessionId}) by=${rescheduledBy}`,
+    )
+    // Codex r5 #9: el cambio ya está guardado; preparar o mandar el aviso nunca lo convierte en error.
+    await avisarCambioDeClase(venueId, venue, vieja, nueva).catch(err =>
+      logger.error(`[CLASS CHANGE] Change notice failed for ${nueva.confirmationCode}: ${(err as Error)?.message}`),
+    )
+  }
+  return Object.assign(nueva, { previousReservationId: vieja.id })
+}
+
+const llaveUsada = () =>
+  new ConflictError('Ese cambio ya se mandó con otros datos. Vuelve a elegir la clase y confirma.', 'CHANGE_KEY_REUSED')
+
+/**
+ * Codex r8 B#11: dos peticiones con la misma llave pasan la lectura previa y el índice único deja guardar sólo a una; la otra recibe
+ * P2002. Nunca un 500: si quien tiene la llave es la nueva de ESTE pedido (la misma huella, viva y enlazada desde la original), es
+ * «listo» como un repetido; si no, la llave se usó en otro pedido → 409.
+ */
+async function llaveQueChoco(err: unknown, venueId: string, reservationId: string, huella: string, llave?: string) {
+  const choque = err as { code?: string; meta?: unknown }
+  if (!llave || choque?.code !== 'P2002' || !JSON.stringify(choque.meta ?? {}).includes('changeRequestKey')) throw err
+  const [duena, vista] = await Promise.all([
+    prisma.reservation.findUnique({
+      where: { venueId_changeRequestKey: { venueId, changeRequestKey: llave } },
       include: RESERVATION_INCLUDE,
-    })
+    }),
+    prisma.reservation.findFirst({ where: { id: reservationId, venueId } }),
+  ])
+  const viva = duena && ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED'].includes(duena.status) && !duena.changedToReservationId
+  if (viva && vista?.changedToReservationId === duena.id && duena.changeRequestFingerprint === huella) {
+    return { nueva: duena, vieja: vista, repetido: true }
+  }
+  throw llaveUsada()
+}
 
-    logger.info(`🔄 [RESCHEDULE] ${updated.confirmationCode} ${reservation.classSessionId} → ${newClassSessionId} by=${rescheduledBy}`)
+/** Los lugares que el mapa del servicio ofrece hoy (vacío = mapa apagado). */
+async function lugaresPrendidos(tx: Prisma.TransactionClient, venueId: string, productId: string | null): Promise<Set<string>> {
+  if (!productId) return new Set()
+  const product = await tx.product.findFirst({ where: { id: productId, venueId }, select: { layoutConfig: true } })
+  const layout = product?.layoutConfig as { spots?: { id: string; enabled: boolean }[] } | null
+  return new Set((layout?.spots ?? []).filter(s => s.enabled).map(s => s.id))
+}
 
-    // ---- Google Calendar push outbox (Phase 2) ----
-    // Both the OLD class (attendee removed) and the NEW class (attendee added)
-    // need their roster events bumped. Debounce 30s so the worker coalesces.
-    for (const classSessionId of [reservation.classSessionId, newClassSessionId]) {
-      if (!classSessionId) continue
-      await enqueuePassSessionSync(tx, venueId, classSessionId)
-      const cs = await tx.classSession.findUnique({
-        where: { id: classSessionId },
-        select: { assignedStaffId: true },
+/**
+ * hz:ea4f509b:D2 (founder, 7-dic): a la clienta le llega un aviso de CAMBIO, por correo y por WhatsApp, lo haga quien lo haga: de qué
+ * clase y hora a cuál, con el código y la liga NUEVOS (la vieja queda cancelada). Una reserva PENDIENTE (el negocio confirma a mano) no
+ * recibe nada, como al reservar: le llega al confirmarla. Si un aviso falla, el cambio sigue hecho.
+ */
+async function avisarCambioDeClase(
+  venueId: string,
+  venue: { name: string; slug: string; timezone: string | null },
+  vieja: { startsAt: Date },
+  nueva: {
+    id: string
+    status: ReservationStatus
+    startsAt: Date
+    confirmationCode: string
+    cancelSecret: string
+    guestName: string | null
+    guestPhone: string | null
+    guestEmail: string | null
+    product?: { name: string } | null
+    customer?: { email: string | null; phone: string | null } | null
+  },
+) {
+  const email = nueva.guestEmail || nueva.customer?.email
+  const phone = nueva.guestPhone || nueva.customer?.phone
+  if (nueva.status !== 'CONFIRMED' || (!email && !phone)) return
+  // Codex r5 #9a: si otro cambio (o una cancelación) ya la dejó atrás, su código ya no sirve: el aviso vigente es el del otro. Si no se
+  // puede leer, se manda (lo común es que siga vigente).
+  const sigueVigente = async () => {
+    try {
+      const r = await prisma.reservation.findFirst({
+        where: { id: nueva.id, venueId },
+        select: { status: true, changedToReservationId: true },
       })
-      if (!cs) continue
-      const classTargets = await resolveClassSessionPushTargets(tx, {
-        venueId,
-        assignedStaffId: cs.assignedStaffId ?? null,
-      })
-      if (classTargets.length === 0) continue
-      await enqueuePush(tx, {
-        source: { kind: 'class', classSessionId },
-        venueId,
-        operation: 'UPDATE_ROSTER',
-        targetConnectionIds: classTargets.map(t => t.id),
-        debounceUntil: new Date(Date.now() + 30_000),
-      })
+      return !!r && r.status !== 'CANCELLED' && !r.changedToReservationId
+    } catch {
+      return true
     }
-
-    logAction({
-      staffId: rescheduledBy === 'CUSTOMER' ? undefined : rescheduledBy,
-      venueId,
-      action: 'RESERVATION_RESCHEDULED',
-      entity: 'Reservation',
-      entityId: updated.id,
-      data: {
-        confirmationCode: updated.confirmationCode,
-        from: reservation.classSessionId,
-        to: newClassSessionId,
-        by: rescheduledBy,
-      },
-    })
-
-    return updated
-  })
+  }
+  const tz = venue.timezone || 'America/Mexico_City'
+  const clase = nueva.product?.name ?? 'Clase'
+  const largo = (d: Date) => formatInTimeZone(d, tz, "EEEE d 'de' MMMM 'de' yyyy, HH:mm", { locale: esLocale })
+  const corto = (d: Date) => formatInTimeZone(d, tz, "EEE d 'de' MMM, HH:mm", { locale: esLocale })
+  const fecha = formatInTimeZone(nueva.startsAt, tz, "EEEE d 'de' MMMM", { locale: esLocale })
+  const manageUrl = `${process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'}/${venue.slug}?manage=${encodeURIComponent(nueva.cancelSecret)}`
+  const customerName = nueva.guestName ?? 'Cliente'
+  if (email && (await sigueVigente())) {
+    try {
+      await emailService.sendReservationRescheduledEmail(email, {
+        customerName,
+        venueName: venue.name,
+        serviceName: clase,
+        oldDateTime: largo(vieja.startsAt),
+        newDateTime: largo(nueva.startsAt),
+        confirmationCode: nueva.confirmationCode,
+        manageUrl,
+      })
+    } catch (err) {
+      logger.warn(`[CLASS CHANGE] Change email failed for ${nueva.confirmationCode}: ${(err as Error).message}`)
+    }
+  }
+  if (phone && (await sigueVigente())) {
+    try {
+      // Plantilla aprobada `reservation_reschedule` ({{3}} fecha, {{4}} hora, {{5}} texto libre): lo de antes, el código y la liga van
+      // en {{5}} mientras Meta no apruebe una plantilla propia del cambio de clase.
+      await sendReservationRescheduleWhatsApp(phone, {
+        customerName,
+        venueName: venue.name,
+        date: fecha.charAt(0).toUpperCase() + fecha.slice(1),
+        time: formatInTimeZone(nueva.startsAt, tz, 'HH:mm'),
+        message: `Antes: ${clase} ${corto(vieja.startsAt)}. Código nuevo: ${nueva.confirmationCode}. Tu reserva: ${manageUrl}`,
+      })
+    } catch (err) {
+      logger.warn(`[CLASS CHANGE] Change WhatsApp failed for ${nueva.confirmationCode}: ${(err as Error).message}`)
+    }
+  }
 }
 
 // ---- Calendar View ----

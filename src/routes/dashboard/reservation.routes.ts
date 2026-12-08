@@ -15,6 +15,7 @@ import {
   createReservationBodySchema,
   updateReservationBodySchema,
   rescheduleBodySchema,
+  rescheduleClassBodySchema,
   updateReservationSettingsBodySchema,
   addToWaitlistBodySchema,
   promoteWaitlistBodySchema,
@@ -224,6 +225,13 @@ router.post(
   validateRequest(z.object({ body: rescheduleBodySchema })),
   conClave,
   controller.rescheduleReservation,
+)
+
+router.post(
+  '/:id/reschedule-class',
+  checkPermission('reservations:update'),
+  validateRequest(z.object({ body: rescheduleClassBodySchema })),
+  controller.rescheduleClassReservation,
 )
 
 export default router

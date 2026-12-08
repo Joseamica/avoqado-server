@@ -4218,7 +4218,9 @@
       "nombre": "Qué muestra cada aparato",
       "origen": "src/pages/Tpv/components/DeviceMenusTab.tsx:39",
       "quienLaVe": "Pestaña de Dispositivos (src/pages/Tpv/Tpvs.tsx:870) con plan DEVICE_MENUS (<FeatureGate>, src/pages/Tpv/components/DeviceMenusTab.tsx:41). Se guarda al elegir (src/pages/Tpv/components/DeviceMenusEditor.tsx:99); incluye «Nuevo menú» (src/pages/Tpv/components/DeviceMenusTab.tsx:88).",
-      "paginas": []
+      "paginas": [
+        "dashboard/terminales/menu-de-cada-aparato"
+      ]
     },
     {
       "id": "accion:ruta:venue/devices/eliminar-dispositivo",
@@ -6729,7 +6731,7 @@
       "nombre": "Reagendar",
       "origen": "src/pages/Reservations/ReservationDetail.tsx:263",
       "quienLaVe": "Todos los que abren la reservación: sin candado propio; se confirma con «Confirmar Reagenda» (src/pages/Reservations/ReservationDetail.tsx:601).",
-      "paginas": []
+      "paginas": ["dashboard/reservaciones/cambiar-reserva-de-clase"]
     },
     {
       "id": "accion:ruta:venue/reservations/:reservationId/si-llego",

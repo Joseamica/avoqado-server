@@ -20,6 +20,7 @@ import { bloquearCuentaParaEditar } from '@/services/shared/cuentaCancelada'
 import { assertNoLiveTerminalCharge } from '@/services/shared/orderCancelGuard'
 import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 import { ConflictError } from '@/errors/AppError'
+import { cobrosDeLaCuenta } from '../../../__helpers__/cobrosDeLaCuenta'
 import {
   minimoParaCanjear,
   puntosQueCaben,
@@ -43,6 +44,7 @@ const cuenta = (subtotal: number, discountAmount = 0) => ({
 function txFalso(orden: object, puntos = 500) {
   return {
     order: { findFirst: jest.fn().mockResolvedValue({ id: 'o1', paidAmount: 0, originSystem: null, ...orden }) },
+    payment: { groupBy: jest.fn().mockResolvedValue(cobrosDeLaCuenta(orden as any)) },
     orderCustomer: { findUnique: jest.fn().mockResolvedValue(null) },
     customer: {
       findFirst: jest.fn().mockResolvedValue({ id: 'c1', loyaltyPoints: puntos }),
