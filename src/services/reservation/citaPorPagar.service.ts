@@ -441,7 +441,7 @@ export async function tocaConsultarStripe(c: { id: string; venueId: string }): P
 async function cerrarCitaPorPagar(
   checkoutId: string,
   estado: 'VENCIDA' | 'CANCELADA',
-  condicion?: { checkoutSessionId: string | null },
+  condicion: { checkoutSessionId: string | null },
 ): Promise<boolean> {
   const fila = await prisma.reservationCheckout.findUnique({ where: { id: checkoutId }, select: { venueId: true, holdId: true } })
   if (!fila) return false
@@ -460,8 +460,11 @@ async function cerrarCitaPorPagar(
   )
 }
 
-/** La liga venció: ESPERANDO_PAGO → VENCIDA y se suelta su apartado. El barrido pasa la condición con que la eligió (A1). */
-export async function vencerCitaPorPagar(checkoutId: string, condicion?: { checkoutSessionId: string | null }): Promise<boolean> {
+/**
+ * La liga venció: ESPERANDO_PAGO → VENCIDA y se suelta su apartado. Quien llama pasa SIEMPRE la condición con que la eligió (A1): sin
+ * liga → `checkoutSessionId: null`; por Stripe → esa liga exacta. Nunca «con cualquier liga».
+ */
+export async function vencerCitaPorPagar(checkoutId: string, condicion: { checkoutSessionId: string | null }): Promise<boolean> {
   return cerrarCitaPorPagar(checkoutId, 'VENCIDA', condicion)
 }
 
