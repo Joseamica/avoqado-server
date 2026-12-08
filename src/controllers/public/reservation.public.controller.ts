@@ -330,6 +330,10 @@ async function calcularCobroDeLaCita(
   return { cobro, merchant, encontrados: servicios, extras }
 }
 
+/** El 503 que la página publicada enseña como error sin soltar el horario: la cita no se guardó y puede volver a intentarlo. */
+const ocupadoAlGuardar = () =>
+  new ServiceUnavailableError('Había mucho movimiento al guardar tu cita y no se guardó. Inténtalo de nuevo.', 'APPOINTMENT_BUSY_RETRY')
+
 /** El 409 de «lo que pagas hoy cambió», con la cotización nueva para que la página vuelva a preguntar (r2 #6; hz:ea4f509b:D7 A12). */
 function importeCambiado(cobro: CobroDeLaCita): ConflictError {
   return new ConflictError(
@@ -1476,40 +1480,60 @@ export async function createReservation(req: Request, res: Response, next: NextF
         !canjeDeLaCita &&
         cobroCita.encontrados.every(servicio => servicio.type === 'APPOINTMENTS_SERVICE')
       ) {
-        const abierta = await abrirCitaPorPagar({
-          venue: { id: venue.id, slug: venue.slug, website: venue.website },
-          data: datosDeLaCita,
-          contexto: {
-            paymentPolicyOverride,
-            cobroAceptado: cobroAceptadoDe(cobroCita.cobro) as unknown as Prisma.InputJsonValue,
-            ...(req.body.windowSemantics === 'base' ? { windowSemantics: 'base' as const } : {}),
-          },
-          holdId: normalAppointmentHold?.id ?? null,
-          customerId: req.body.customerId,
-          fingerprint: null,
-          merchant: stripeMerchant,
-          depositAmount: cobroCita.cobro.hoy,
-          extrasCotizados: cobroCita.extras,
-          requestedSuccessUrl: req.body.successUrl,
-          requestedCancelUrl: req.body.cancelUrl,
-          customerEmail: req.body.guestEmail,
-          description: `Reserva ${venue.name}`,
-        })
-        // La MISMA forma de hoy (el WIDGET publicado no nota nada). Sin correo ni WhatsApp: el aviso lo manda el pago.
-        return res.status(201).json({
-          confirmationCode: abierta.checkout.confirmationCode,
-          cancelSecret: abierta.checkout.cancelSecret,
-          startsAt: datosDeLaCita.startsAt,
-          endsAt: new Date(abierta.bloque.finalEndsAt),
-          status: 'PENDING',
-          depositRequired: true,
-          depositAmount: cobroCita.cobro.hoy,
-          creditRedeemed: false,
-          creditsUsed: 0,
-          checkoutUrl: abierta.checkoutUrl,
-          owesAtVenue: false,
-          cobro: cobroParaLaPagina(cobroCita.cobro),
-        })
+        const abrir = async (cotizada: NonNullable<typeof cobroCita>, comercio: NonNullable<typeof stripeMerchant>) => {
+          const abierta = await abrirCitaPorPagar({
+            venue: { id: venue.id, slug: venue.slug, website: venue.website },
+            data: datosDeLaCita,
+            contexto: {
+              paymentPolicyOverride: { deposits: cotizada.cobro.depositos },
+              cobroAceptado: cobroAceptadoDe(cotizada.cobro) as unknown as Prisma.InputJsonValue,
+              ...(req.body.windowSemantics === 'base' ? { windowSemantics: 'base' as const } : {}),
+            },
+            holdId: normalAppointmentHold?.id ?? null,
+            customerId: req.body.customerId,
+            fingerprint: null,
+            merchant: comercio,
+            depositAmount: cotizada.cobro.hoy,
+            extrasCotizados: cotizada.extras,
+            requestedSuccessUrl: req.body.successUrl,
+            requestedCancelUrl: req.body.cancelUrl,
+            customerEmail: req.body.guestEmail,
+            description: `Reserva ${venue.name}`,
+          })
+          // La MISMA forma de hoy (el WIDGET publicado no nota nada). Sin correo ni WhatsApp: el aviso lo manda el pago.
+          return res.status(201).json({
+            confirmationCode: abierta.checkout.confirmationCode,
+            cancelSecret: abierta.checkout.cancelSecret,
+            startsAt: datosDeLaCita.startsAt,
+            endsAt: new Date(abierta.bloque.finalEndsAt),
+            status: 'PENDING',
+            depositRequired: true,
+            depositAmount: cotizada.cobro.hoy,
+            creditRedeemed: false,
+            creditsUsed: 0,
+            checkoutUrl: abierta.checkoutUrl,
+            owesAtVenue: false,
+            cobro: cobroParaLaPagina(cotizada.cobro),
+          })
+        }
+        try {
+          return await abrir(cobroCita, stripeMerchant)
+        } catch (error) {
+          if (!(error instanceof ExtrasCambiaron)) throw error
+          // A12: un extra cambió de precio entre la cotización y el ensayo. La página nueva manda lo que vio y sabe volver a
+          // preguntar con el 409. La publicada no lo manda y lee todo 409 como «horario ocupado» (suelta el horario): a ella se le
+          // vuelve a cotizar y se abre una vez más; si vuelve a cambiar, el 503 que conserva su formulario (F3).
+          const recotizada = await calcularCobroDeLaCita(venue.id, settings, citaACobrar)
+          const mandoLoQueVio = typeof req.body.aPagarHoyEsperado === 'number' || typeof req.body.aPagarEnLaCitaEsperado === 'number'
+          if (mandoLoQueVio) throw importeCambiado(recotizada.cobro)
+          if (recotizada.cobro.forma !== 'EN_LINEA' || !recotizada.merchant) throw ocupadoAlGuardar()
+          try {
+            return await abrir(recotizada, recotizada.merchant)
+          } catch (otraVez) {
+            if (otraVez instanceof ExtrasCambiaron) throw ocupadoAlGuardar()
+            throw otraVez
+          }
+        }
       }
       reservation = await reservationService.createReservation(venue.id, datosDeLaCita, {
         writeOrigin: 'PUBLIC',
@@ -1521,15 +1545,9 @@ export async function createReservation(req: Request, res: Response, next: NextF
         ...(canjeDeLaCita ? { enLaMismaTransaccion: canjeDeLaCita } : {}),
       })
     } catch (error) {
-      if (error instanceof ExtrasCambiaron) throw importeCambiado((await calcularCobroDeLaCita(venue.id, settings, citaACobrar)).cobro)
-      if (esConflictoPersistente(error)) {
-        // 503 y no 409 (Codex D2 r6 #1): la página vieja lee todo 409 de cita como «horario ocupado» y suelta el apartado; un 503
-        // lo enseña como error y deja el formulario. La página nueva lo reconoce por el código.
-        throw new ServiceUnavailableError(
-          'Había mucho movimiento al guardar tu cita y no se guardó. Inténtalo de nuevo.',
-          'APPOINTMENT_BUSY_RETRY',
-        )
-      }
+      // 503 y no 409 (Codex D2 r6 #1): la página vieja lee todo 409 de cita como «horario ocupado» y suelta el apartado; un 503
+      // lo enseña como error y deja el formulario. La página nueva lo reconoce por el código.
+      if (esConflictoPersistente(error)) throw ocupadoAlGuardar()
       throw error
     }
 
@@ -2993,12 +3011,16 @@ export async function cancelHold(req: Request, res: Response, next: NextFunction
 
     // hz:ea4f509b:D7 (A4): soltar no libera el apartado de una cita por pagar (vence con su liga). Se decide bajo el candado del
     // apartado: si el alta guardó su cita por pagar mientras esto esperaba, la siguiente sentencia ya la ve (READ COMMITTED).
-    await prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM "SlotHold" WHERE id = ${holdId} AND "venueId" = ${venue.id} FOR UPDATE`
-      await tx.slotHold.deleteMany({
-        where: { id: holdId, venueId: venue.id, ...noEsDeUnaCitaPorPagar },
-      })
-    })
+    // F4: con plazos amplios; con los de Prisma (2 s por una conexión), una base ocupada contestaba 500 a la página.
+    await prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT id FROM "SlotHold" WHERE id = ${holdId} AND "venueId" = ${venue.id} FOR UPDATE`
+        await tx.slotHold.deleteMany({
+          where: { id: holdId, venueId: venue.id, ...noEsDeUnaCitaPorPagar },
+        })
+      },
+      { maxWait: 10_000, timeout: 15_000 },
+    )
     res.status(204).end()
   } catch (error) {
     next(error)
