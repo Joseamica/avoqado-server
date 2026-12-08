@@ -5,6 +5,7 @@ import {
   recalculatePurchaseOrderStatus,
   updatePurchaseOrder,
   updatePurchaseOrderFees,
+  updatePurchaseOrderItemStatus,
 } from '@/services/dashboard/purchaseOrder.service'
 import { Decimal } from '@prisma/client/runtime/library'
 import { Prisma } from '@prisma/client'
@@ -290,10 +291,81 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     const abiertaCon = (await leer(orden.id)).updatedAt.toISOString()
     await esperar(5)
 
-    await recalculatePurchaseOrderStatus(n.venueId, orden.id, n.staffId)
+    // Una nota en el renglón, sin cambiar su estado ni el de la orden.
+    const renglon = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: orden.id } })
+    await updatePurchaseOrderItemStatus(n.venueId, orden.id, renglon.id, { receiveStatus: 'PENDING', notes: 'Faltó la caja' }, n.staffId)
 
     await expect(
       updatePurchaseOrder(n.venueId, orden.id, { items: renglones(n, 300), version: abiertaCon } as never, n.staffId),
     ).rejects.toMatchObject({ statusCode: 409, code: 'PURCHASE_ORDER_CHANGED' })
+  })
+
+  it('🔴 «Recalcular estado» sin cambios no sube la versión: la edición abierta antes sí guarda (Codex r2 #1)', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 100)
+    const antes = await leer(orden.id)
+    await esperar(5)
+
+    await recalculatePurchaseOrderStatus(n.venueId, orden.id, n.staffId)
+    expect((await leer(orden.id)).updatedAt.getTime()).toBe(antes.updatedAt.getTime())
+
+    await updatePurchaseOrder(n.venueId, orden.id, { items: renglones(n, 300), version: antes.updatedAt.toISOString() } as never, n.staffId)
+    expect(new Decimal((await leer(orden.id)).total).toFixed(2)).toBe('348.00')
+  })
+
+  it('🔴 el renglón y el subtotal salen de la misma cantidad: 1.00049 kg × $500 da $500.00 en los dos, al crear y al editar (Codex r2 #2)', async () => {
+    const n = await negocio()
+    const renglon = [{ rawMaterialId: n.rawMaterialId, quantityOrdered: 1.00049, unit: 'KILOGRAM', unitPrice: 500 }]
+    const orden = await createPurchaseOrder(n.venueId, {
+      supplierId: n.supplierId,
+      orderDate: new Date().toISOString(),
+      taxRate: 0,
+      commissionRate: 0,
+      shippingAddressType: 'VENUE',
+      items: renglon,
+    })
+    const importes = async () => {
+      const o = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: orden.id }, include: { items: true } })
+      return { renglon: new Decimal(o.items[0].total).toFixed(2), subtotal: new Decimal(o.subtotal).toFixed(2) }
+    }
+    expect(await importes()).toEqual({ renglon: '500.00', subtotal: '500.00' })
+
+    await updatePurchaseOrder(n.venueId, orden.id, { items: renglon } as never, n.staffId)
+    expect(await importes()).toEqual({ renglon: '500.00', subtotal: '500.00' })
+  })
+
+  it('🔴 una orden vieja con el IVA corrido un centavo lo corrige al cambiar la comisión: $0.24 y $1.78, no $0.23 y $1.77 (Codex r2 #3)', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 1.469, 0.16, 0)
+    // Como la dejó el cálculo viejo (0.9996 kg guardados como 1.000): IVA $0.23 y total $1.70 con la tasa en 16 %.
+    await prisma.purchaseOrder.update({ where: { id: orden.id }, data: { taxAmount: new Decimal('0.23'), total: new Decimal('1.70') } })
+
+    await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.16, commissionRate: 0.05 }, n.staffId)
+
+    const guardada = await leer(orden.id)
+    expect(new Decimal(guardada.taxAmount).toFixed(2)).toBe('0.24')
+    expect(new Decimal(guardada.commission).toFixed(2)).toBe('0.07')
+    expect(new Decimal(guardada.total).toFixed(2)).toBe('1.78')
+  })
+
+  it('🔴 la tasa se calcula como se guarda: 0.160049 sobre $10,000 queda en 16 % y $11,600.00, al crear y en «Editar tarifas» (Codex r2 #4)', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 10000, 0.160049, 0)
+    let guardada = await leer(orden.id)
+    expect(new Decimal(guardada.taxRate).toFixed(4)).toBe('0.1600')
+    expect(new Decimal(guardada.total).toFixed(2)).toBe('11600.00')
+
+    await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.08, commissionRate: 0 }, n.staffId)
+    await updatePurchaseOrderFees(n.venueId, orden.id, { taxRate: 0.160049, commissionRate: 0 }, n.staffId)
+    guardada = await leer(orden.id)
+    expect(new Decimal(guardada.taxRate).toFixed(4)).toBe('0.1600')
+    expect(new Decimal(guardada.total).toFixed(2)).toBe('11600.00')
+  })
+
+  it('«Eliminar» devuelve la orden con su proveedor, como antes (Codex r2 #7)', async () => {
+    const n = await negocio()
+    const orden = await crear(n, 100)
+    const borrada = (await deletePurchaseOrder(n.venueId, orden.id)) as { supplier?: { id: string } }
+    expect(borrada.supplier?.id).toBe(n.supplierId)
   })
 })

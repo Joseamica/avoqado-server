@@ -54,6 +54,13 @@ describe('calcularTotalesDeOrden', () => {
     expect(totalAmount.toString()).toBe('0.3')
   })
 
+  it('🔴 calcula con la tasa como la guarda su columna (4 decimales): 0.160049 sobre $10,000 da $11,600, no $11,600.49 (D51, Codex r2 #4)', () => {
+    const { taxAmount, commission, totalAmount } = calcularTotalesDeOrden(new Decimal(10000), 0.160049, 0.050049)
+    expect(taxAmount.toString()).toBe('1600')
+    expect(commission.toString()).toBe('500')
+    expect(totalAmount.toString()).toBe('12100')
+  })
+
   it('un subtotal en cero no inventa impuesto ni comisión', () => {
     const { taxAmount, commission, totalAmount } = calcularTotalesDeOrden(new Decimal(0), 0.16, 0.05)
     expect(taxAmount.toString()).toBe('0')

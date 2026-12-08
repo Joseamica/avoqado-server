@@ -133,8 +133,8 @@ export function calcularTotalesDeOrden(
   taxRate: Decimal | number,
   commissionRate: Decimal | number | null | undefined,
 ): { taxAmount: Decimal; commission: Decimal; totalAmount: Decimal } {
-  const taxAmount = subtotal.mul(taxRate)
-  const commission = subtotal.mul(commissionRate ?? 0)
+  const taxAmount = subtotal.mul(tasaComoSeGuarda(taxRate))
+  const commission = subtotal.mul(tasaComoSeGuarda(commissionRate))
   return { taxAmount, commission, totalAmount: subtotal.add(taxAmount).add(commission) }
 }
 
@@ -145,15 +145,25 @@ export function calcularTotalesDeOrden(
  * Codex r1 #1).
  */
 function subtotalDeRenglones(items: Array<{ unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string }>): Decimal {
-  return items.reduce(
-    (sum, item) =>
-      sum.add(
-        new Decimal(item.unitPrice)
-          .toDecimalPlaces(8, Decimal.ROUND_HALF_UP)
-          .mul(new Decimal(item.quantityOrdered).toDecimalPlaces(3, Decimal.ROUND_HALF_UP)),
-      ),
-    new Decimal(0),
-  )
+  return items.reduce((sum, item) => sum.add(importeDelRenglon(item)), new Decimal(0))
+}
+
+/**
+ * Precio × cantidad de UN renglón, con cada factor como lo guarda su columna. El importe del renglón y el subtotal salen de aquí:
+ * con la cantidad tal como llegó (1.00049 kg × $500) el renglón decía $500.25 y el subtotal $500.00 (D51, Codex r2 #2).
+ */
+function importeDelRenglon(item: { unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string }): Decimal {
+  return new Decimal(item.unitPrice)
+    .toDecimalPlaces(8, Decimal.ROUND_HALF_UP)
+    .mul(new Decimal(item.quantityOrdered).toDecimalPlaces(3, Decimal.ROUND_HALF_UP))
+}
+
+/**
+ * Una tasa a los 4 decimales de su columna (`Decimal(5,4)`). Se calcula con la tasa que se GUARDA: con 0.160049 por API el total
+ * salía con la tasa larga y la orden mostraba 16 % con un total que el 16 % no daba (D51, Codex r2 #4).
+ */
+function tasaComoSeGuarda(tasa: Decimal | number | string | null | undefined): Decimal {
+  return new Decimal(tasa ?? 0).toDecimalPlaces(4, Decimal.ROUND_HALF_UP)
 }
 
 /**
@@ -166,7 +176,8 @@ function subtotalDeRenglones(items: Array<{ unitPrice: Decimal | number | string
  */
 async function bloquearOrden(tx: Prisma.TransactionClient, venueId: string, purchaseOrderId: string, version?: string) {
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
-  const orden = await tx.purchaseOrder.findFirst({ where: { id: purchaseOrderId, venueId }, include: { items: true } })
+  // Con el proveedor: «Eliminar» devuelve esta lectura y antes traía `supplier` (D51, Codex r2 #7).
+  const orden = await tx.purchaseOrder.findFirst({ where: { id: purchaseOrderId, venueId }, include: { items: true, supplier: true } })
   if (!orden) {
     throw new AppError(`Purchase order with ID ${purchaseOrderId} not found`, 404)
   }
@@ -745,8 +756,8 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
   // Calculate totals (con cada renglón como se guarda: D51)
   const subtotal = subtotalDeRenglones(data.items)
 
-  const taxRate = data.taxRate ?? 0.16 // `??`: el 0 del IVA apagado es una tasa válida (hz:b269897f:D3)
-  const commissionRate = data.commissionRate || 0
+  const taxRate = tasaComoSeGuarda(data.taxRate ?? 0.16) // `??`: el 0 del IVA apagado es una tasa válida (hz:b269897f:D3)
+  const commissionRate = tasaComoSeGuarda(data.commissionRate || 0)
 
   // Misma fórmula que al editar y que al cambiar impuestos — un solo lugar.
   const { taxAmount, commission, totalAmount } = calcularTotalesDeOrden(subtotal, taxRate, commissionRate)
@@ -786,7 +797,7 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
         shippingZipCode: data.shippingZipCode,
         items: {
           create: data.items.map((item, index) => {
-            const itemTotal = new Decimal(item.unitPrice).mul(item.quantityOrdered)
+            const itemTotal = importeDelRenglon(item)
             const presentation = presentationSnapshots.get(index)
             return {
               // Insumo de cocina O producto de reventa, nunca los dos: la exclusividad
@@ -917,7 +928,7 @@ export async function updatePurchaseOrder(
             ...updateData,
             items: {
               create: data.items.map((item, index) => {
-                const itemTotal = new Decimal(item.unitPrice).mul(item.quantityOrdered)
+                const itemTotal = importeDelRenglon(item)
                 // El update BORRA y recrea los renglones: sin esto se perdería el
                 // snapshot y la orden se recibiría con la conversión apagada.
                 const presentation = updatedPresentationSnapshots.get(index)
@@ -1489,8 +1500,8 @@ export async function updatePurchaseOrderFees(
     }
 
     // Use existing rates if not provided in update
-    const newTaxRate = data.taxRate !== undefined ? new Decimal(data.taxRate) : existingOrder.taxRate
-    const newCommissionRate = data.commissionRate !== undefined ? new Decimal(data.commissionRate) : existingOrder.commissionRate
+    const newTaxRate = data.taxRate !== undefined ? tasaComoSeGuarda(data.taxRate) : existingOrder.taxRate
+    const newCommissionRate = data.commissionRate !== undefined ? tasaComoSeGuarda(data.commissionRate) : existingOrder.commissionRate
 
     // 🔴 Guardar las MISMAS tasas no cambia nada (D51, Codex r1 #5): ni el total ni la versión. Recalcular aquí bajaba una
     // compra preparada desde la factura del proveedor de $116 a $100 (su IVA viene del XML con la tasa en 0 %), y subir la
@@ -1520,10 +1531,11 @@ export async function updatePurchaseOrderFees(
       : new Decimal(existingOrder.subtotal)
     // Misma fórmula que al crear y al editar renglones — un solo lugar.
     const formula = calcularTotalesDeOrden(subtotal, newTaxRate, newCommissionRate)
-    // Un importe que no salió de su tasa (el IVA y el IEPS de la factura, con la tasa en 0 %) se respeta mientras su tasa no
-    // cambie: cambiar sólo la comisión de esa compra no le borra su IVA.
+    // El importe de la factura (IVA e IEPS del XML, guardados con la tasa en 0 %) se respeta mientras su tasa siga en 0: cambiar
+    // sólo la comisión de esa compra no le borra su IVA. Con una tasa distinta de 0 el importe sale siempre de la tasa: una orden
+    // vieja cuyo IVA quedó un centavo corrido por el redondeo se corrige, no se conserva (D51, Codex r2 #3).
     const noSalioDeSuTasa = (guardado: Decimal, tasa: Decimal, nueva: Decimal) =>
-      nueva.equals(tasa) && !subtotal.mul(tasa).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).equals(guardado)
+      nueva.equals(tasa) && new Decimal(tasa).isZero() && !new Decimal(guardado).isZero()
     const taxAmount = noSalioDeSuTasa(existingOrder.taxAmount, existingOrder.taxRate, newTaxRate)
       ? existingOrder.taxAmount
       : formula.taxAmount
@@ -2524,6 +2536,7 @@ async function updatePurchaseOrderStatusBasedOnItems(
   purchaseOrderId: string,
   staffId?: string,
   client: Prisma.TransactionClient | typeof prisma = prisma,
+  subirVersionSiempre = true,
 ): Promise<void> {
   const purchaseOrder = await client.purchaseOrder.findUnique({
     where: { id: purchaseOrderId },
@@ -2566,7 +2579,9 @@ async function updatePurchaseOrderStatusBasedOnItems(
 
   // Siempre, aunque el estado no cambie (D51, Codex r1 #3): todo escritor de un renglón pasa por aquí con la orden bloqueada, y
   // subir la versión es lo que hace que una edición abierta antes reciba «La orden cambió mientras la editabas» en vez de
-  // recrear los renglones encima de lo que se acaba de guardar (una nota, un «Dañado»).
+  // recrear los renglones encima de lo que se acaba de guardar (una nota, un «Dañado»). El recálculo suelto no escribe
+  // renglones: sin cambio de estado ni sello, no sube la versión (D51, Codex r2 #1).
+  if (!subirVersionSiempre && newStatus === purchaseOrder.status && !('receivedBy' in selloDeRecepcion)) return
   await client.purchaseOrder.update({
     where: { id: purchaseOrderId },
     data: { status: newStatus, ...selloDeRecepcion, updatedAt: new Date() },
@@ -2592,7 +2607,7 @@ export async function recalculatePurchaseOrderStatus(venueId: string, purchaseOr
   // entre la lectura y la escritura quedaba con un estado calculado de antes.
   await prisma.$transaction(async tx => {
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
-    await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
+    await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx, false)
   })
 }
 
