@@ -414,6 +414,52 @@ describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el 
     expect(nuevas).toEqual([])
   })
 
+  // Codex r5 #1: medido sin él, al fijo de C le cabían $5.00; al guardarlo, el tope de exceso bajaba un centavo el 60 % de X, que por
+  // redondeo le ponía $5.01 a C y dejaba $4.99 al fijo. El fijo se queda con lo que de verdad repartió y la cabecera baja lo mismo.
+  it('Codex r5 #1: un centavo de redondeo tras el tope de exceso ⇒ el fijo guarda exactamente lo que reparte', async () => {
+    const items: Renglon[] = [
+      ['a', 'pa', 'c1', 50],
+      ['b', 'pb', 'c1', 30],
+      ['c', 'pc', 'c1', 10],
+    ]
+    const cuenta444 = {
+      id: 'cuenta',
+      discountId: 'cuenta',
+      type: 'PERCENTAGE',
+      value: 44.4,
+      amount: 39.96,
+      taxReduction: 0,
+      appliedToItemIds: [],
+      createdAt: new Date(-2),
+      reparto: { v: 1, alcance: 'CUENTA', conPromociones: false, espejo: false, renglones: {} },
+    }
+    const sesentaX = {
+      ...previaDe(60, { productos: [], categorias: ['c1'] }, { b: 1800 }),
+      id: 'sesenta',
+      discountId: 'sesenta',
+      createdAt: new Date(-1), // antes que la fila nueva (que nace en 1)
+    }
+    ;(sesentaX.reparto as Record<string, unknown>).tope = 45.05
+    const nuevas = cuentaConAyC(sesentaX, items, { ...fijoDeA, value: 6, targetItemIds: ['pc'] })
+    tx.order.findUnique.mockResolvedValue({
+      ...(await tx.order.findUnique()),
+      discountAmount: 57.96,
+      total: 32.04,
+      orderDiscounts: [cuenta444, sesentaX],
+    })
+    tx.orderDiscount.findMany.mockImplementation(async () => [cuenta444, sesentaX, ...nuevas])
+
+    const res = await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')
+    expect(res.success).toBe(true)
+    const nueva = nuevas.find(f => f.discountId === 'fijo')!
+    const cambios = tx.orderDiscount.update.mock.calls.map((c: any) => c[0]).filter((c: any) => c.where.id === nueva.id)
+    const importe = [nueva.amount, ...cambios.map((c: any) => c.data.amount)].filter(x => x !== undefined).pop()
+    const reparto = [nueva.reparto, ...cambios.map((c: any) => c.data.reparto)].filter(x => x !== undefined).pop()
+    const repartido = Object.values(reparto.renglones as Record<string, number>).reduce((s, c) => s + c, 0)
+    expect(Math.round(Number(importe) * 100)).toBe(repartido)
+    expect(res.amount * 100).toBeCloseTo(repartido, 6)
+  })
+
   // Codex r3 #2: un 2×1 («compra B y lleva A al 50 %») guardado como «Monto fijo» no es un fijo de producto: sigue como hoy.
   it('control — Codex r3 #2: un 2×1 de «Monto fijo» sobre A ya regalada se guarda como hoy ($50)', async () => {
     const nuevas = cuentaConAyC(
