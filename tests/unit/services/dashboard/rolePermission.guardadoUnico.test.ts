@@ -248,7 +248,7 @@ describe('getAllRolePermissions trae la Apariencia de cada puesto (rumbo C)', ()
     prismaMock.venueRoleConfig.findMany.mockResolvedValue([])
     prismaMock.$transaction.mockClear()
     await getAllRolePermissions(VENUE_ID)
-    const opciones = prismaMock.$transaction.mock.calls.map(c => c[1])
+    const opciones = prismaMock.$transaction.mock.calls.map((c: any[]) => c[1])
     expect(opciones).toContainEqual({ isolationLevel: 'RepeatableRead' })
   })
 
@@ -269,7 +269,7 @@ describe('getAllRolePermissions trae la Apariencia de cada puesto (rumbo C)', ()
     await getAllRolePermissions(VENUE_ID)
     expect(orden[0]).toBe('candado')
     expect(orden).toContain('lectura')
-    const llamada = prismaMock.$executeRaw.mock.calls.find(c => String((c[0] as any).join('')).includes('pg_advisory_xact_lock_shared'))!
+    const llamada = prismaMock.$executeRaw.mock.calls.find((c: any[]) => String(c[0].join('')).includes('pg_advisory_xact_lock_shared'))!
     expect(llamada.slice(1).flat()).toEqual(expect.arrayContaining([`puesto:${VENUE_ID}:${StaffRole.WAITER}`]))
   })
 
