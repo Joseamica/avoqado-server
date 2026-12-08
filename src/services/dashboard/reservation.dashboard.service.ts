@@ -2463,6 +2463,22 @@ async function rescheduleAppointmentWithHold(args: {
       await resolveBufferAfterMin(tx, { venueId, productIds: reservationBookedProductIds(reservation) }),
     )
 
+    // hz:ea4f509b:D7 F5: el bloque COMPLETO (con preparación) contra los apartados de pago de su profesionista. Las revisiones de
+    // arriba sólo llegan al fin del servicio: la preparación invadía la cita que otra clienta está pagando. El apartado propio es
+    // de reagendar, no de pago: no se excluye nada.
+    if (
+      reservation.assignedStaffId &&
+      (await choqueConApartadoDePago(tx, {
+        venueId,
+        staffId: reservation.assignedStaffId,
+        startsAt: newStartsAt,
+        blockedEndsAt: rescheduledBlockedEndsAt,
+        ahora: lockedHold.checkedAt,
+      }))
+    ) {
+      throw new ConflictError('El profesionista no está disponible en ese horario')
+    }
+
     if (reservation.tableId) {
       const tableConflicts = await tx.$queryRaw<{ id: string; confirmationCode: string }[]>`
         SELECT id, "confirmationCode"

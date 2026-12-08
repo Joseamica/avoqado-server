@@ -5178,7 +5178,8 @@ describe('rescheduleAppointmentReservation', () => {
     )
     expect(capacity).not.toHaveBeenCalled()
     expect(prismaMock.reservation.findFirst).not.toHaveBeenCalled()
-    expect(prismaMock.slotHold.findFirst).not.toHaveBeenCalled()
+    // hz:ea4f509b:D7 F5: la única lectura de apartados es la de los apartados de pago (sin recontar el cupo).
+    expect(prismaMock.slotHold.findFirst).toHaveBeenCalledTimes(1)
     expect(prismaMock.reservation.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ startsAt: newStart, endsAt: newEnd, duration: 60 }) }),
     )
@@ -5215,6 +5216,56 @@ describe('rescheduleAppointmentReservation', () => {
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
     expect(prismaMock.reservation.update).not.toHaveBeenCalled()
     expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
+  })
+
+  // hz:ea4f509b:D7 F5 (T2 m3): otra clienta paga su cita de las 16:00 con la misma profesionista (apartado de pago hasta su fin con
+  // preparación). Mover esta cita a 15:00–16:00 con 15 min de preparación invade ese apartado: su bloque completo termina a las 16:15.
+  it('F5: el bloque completo (con preparación) cruza el apartado de pago de otra cita por pagar → 409 sin mover la cita', async () => {
+    prismaMock.product.findMany.mockResolvedValue([{ bufferAfterMin: 15 }] as any)
+    prismaMock.slotHold.findFirst.mockResolvedValue({ id: 'apartado-de-pago' } as any)
+
+    await expect(
+      rescheduleAppointmentReservation({
+        venueId: VENUE,
+        reservationId: 'res-appt-1',
+        newStartsAt: newStart,
+        holdId: 'h1',
+        rescheduledBy: 'CUSTOMER',
+        writeOrigin: 'PUBLIC',
+      }),
+    ).rejects.toMatchObject({ statusCode: 409, message: 'El profesionista no está disponible en ese horario' })
+
+    expect(prismaMock.slotHold.findFirst).toHaveBeenCalledWith({
+      where: {
+        venueId: VENUE,
+        staffId: 'staff-1',
+        expiresAt: { gt: new Date('2026-08-01T10:00:00.000Z') },
+        startsAt: { lt: new Date(newEnd.getTime() + 15 * 60_000) },
+        endsAt: { gt: newStart },
+        reservationCheckout: { is: { status: 'ESPERANDO_PAGO' } },
+      },
+      select: { id: true },
+    })
+    expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+    expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
+  })
+
+  it('F5 regresión: sin apartado de pago en el bloque → se mueve como siempre', async () => {
+    prismaMock.product.findMany.mockResolvedValue([{ bufferAfterMin: 15 }] as any)
+    prismaMock.slotHold.findFirst.mockResolvedValue(null)
+
+    await rescheduleAppointmentReservation({
+      venueId: VENUE,
+      reservationId: 'res-appt-1',
+      newStartsAt: newStart,
+      holdId: 'h1',
+      rescheduledBy: 'CUSTOMER',
+      writeOrigin: 'PUBLIC',
+    })
+
+    expect(prismaMock.reservation.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ blockedEndsAt: new Date(newEnd.getTime() + 15 * 60_000) }) }),
+    )
   })
 
   it('rejects Feature downgrade before the transaction and leaves R/H untouched for later reactivation', async () => {
