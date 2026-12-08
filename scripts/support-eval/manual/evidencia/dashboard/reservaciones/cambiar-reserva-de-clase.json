@@ -1,0 +1,263 @@
+{
+  "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "a724a82c13715068b5370f16a46dd11a1fdd2df9",
+  "version": "develop (rama fix/reagendar-clase, sin publicar; hz:ea4f509b:D2)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1215,
+      "cita": "title: t('sidebar:routes.reservations'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 179,
+      "cita": "\"reservations\": \"Reservaciones\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 249,
+      "cita": "\"overview\": \"Resumen\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Reservations/Reservations.tsx",
+      "linea": 354,
+      "cita": "clickableRow={row => ({ to: row.id })}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 661,
+      "cita": "{ path: ':reservationId', element: <ReservationDetail /> },"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 332,
+      "cita": "const canReschedule = ['PENDING', 'CONFIRMED'].includes(reservation.status)"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 398,
+      "cita": "if (reservation.classSessionId) {"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 409,
+      "cita": "{t('actions.reschedule')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 79,
+      "cita": "\"reschedule\": \"Reagendar\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
+      "linea": 206,
+      "cita": "title={t('detail.changeClass.title')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 181,
+      "cita": "\"title\": \"Cambiar a otra clase\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
+      "linea": 216,
+      "cita": "<h3 className=\"font-semibold\">{t('detail.changeClass.pickClass')}</h3>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 183,
+      "cita": "\"pickClass\": \"Elige la clase\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
+      "linea": 274,
+      "cita": "<h3 className=\"font-semibold\">{t('detail.changeClass.pickSpots', { count: personas })}</h3>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 195,
+      "cita": "\"spotsHint\": \"Los lugares en gris ya están ocupados.\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
+      "linea": 210,
+      "cita": "{mutation.isPending ? t('detail.changeClass.saving') : t('detail.changeClass.confirm')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 182,
+      "cita": "\"confirm\": \"Cambiar de clase\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
+      "linea": 134,
+      "cita": "toast({ title: t('detail.changeClass.success') })"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 197,
+      "cita": "\"success\": \"Listo: la reserva quedó en la nueva clase\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
+      "linea": 158,
+      "cita": "navigate(`${fullBasePath}/reservations/${nueva.id}`, { replace: true })"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 643
+    },
+    {
+      "permiso": "reservations:update",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 226
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1220
+    },
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4737
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Un solo envío con plazo de 15 s, sin reenvío automático",
+      "archivo": "src/lib/respuestaDudosa.ts",
+      "linea": 12
+    },
+    {
+      "afirmacion": "Sin respuesta (sin internet, plazo vencido, 5xx) cuenta como duda",
+      "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
+      "linea": 161
+    },
+    {
+      "afirmacion": "La ventana se cierra y la reservación se vuelve a cargar desde cero",
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 180
+    },
+    {
+      "afirmacion": "Sale «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.» arriba de la reservación",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 179
+    },
+    {
+      "afirmacion": "Si el cambio sí quedó, la reservación dice «Esta reserva se cambió a otra clase.»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 198
+    },
+    {
+      "afirmacion": "Y ofrece «Ver la reserva nueva»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 199
+    },
+    {
+      "afirmacion": "Repetirlo después de que quedó nunca cambia dos veces: el SERVIDOR contesta «La reserva cambió…»",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1031
+    },
+    {
+      "afirmacion": "El mismo envío repetido con otros datos: «Ese cambio ya se mandó con otros datos. Vuelve a elegir la clase y confirma.»",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 2993
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Paso 4: cambiar de clase llama a POST reservations/:id/reschedule-class",
+      "archivo": "src/services/reservation.service.ts",
+      "linea": 150
+    },
+    {
+      "ruta": "Problema: la de antes queda cancelada con aviso y liga a la nueva",
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 450
+    },
+    {
+      "ruta": "Problema: sin multa; paquete y depósito pasan; aviso por WhatsApp y correo",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 196
+    },
+    {
+      "ruta": "Problema: el aviso de cambio sólo sale a una reserva confirmada con correo o teléfono",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 3049
+    },
+    {
+      "ruta": "Problema: la liga de antes abre la reserva vigente",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 975
+    },
+    {
+      "ruta": "Problema: «La reserva cambió…» (409 RESERVATION_CHANGED) sin tocar nada",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1031
+    },
+    {
+      "ruta": "Problema: el panel abre la reservación vigente tras el 409",
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 121
+    },
+    {
+      "ruta": "Problema: sin clases en 30 días",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 189
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR de la rama fix/reagendar-clase (d86e74117; lo que cambió después es sólo el MCP, sus pruebas y estas guías) en http://localhost:3006 sobre una base desechable; panel de la rama (a724a82c) con Vite en el 5911",
+    "fecha": "2026-12-07",
+    "fotos": [
+      "docs/audit/2026-12-06-reagendar-clase/full-testing/r16/fotos/p1b-tras-la-duda.png",
+      "docs/audit/2026-12-06-reagendar-clase/full-testing/r16/fotos/p1c-releida-con-aviso.png",
+      "docs/audit/2026-12-06-reagendar-clase/full-testing/r16/fotos/p1d-reserva-nueva-sin-aviso.png",
+      "docs/audit/2026-12-06-reagendar-clase/full-testing/r16/fotos/p2b-atrasada-con-aviso.png",
+      "docs/audit/2026-12-06-reagendar-clase/full-testing/r16/fotos/p2d-frenado-y-vigente.png"
+    ],
+    "filasCreadas": [
+      "Reservas de prueba de clase (clientas ficticias con teléfono 55000000xx y correo @example.com) cambiadas de clase desde el panel con la respuesta perdida y repetidas, en la base desechable"
+    ],
+    "nota": "Con red lenta (3 s): RECEPCIÓN toca «Cambiar de clase» y la respuesta se pierde (el SERVIDOR sí la cambió): la ventana se cierra, la reservación se vuelve a cargar con «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.» y luego dice «Esta reserva se cambió a otra clase.» con «Ver la reserva nueva»; nunca «Listo». Con la ficha releída todavía atrasada, repetirlo lo frena el SERVIDOR («La reserva cambió: ahora es …») y abre la vigente: una sola reserva nueva."
+  },
+  "codex": {
+    "lote": 15,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

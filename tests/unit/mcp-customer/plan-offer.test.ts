@@ -3,6 +3,8 @@
  * `resolve_pending_plan_offer` y, desde B3, `plan_offer_versions` y `signups_left_unfinished`). Sólo SUPERADMIN, sólo en el modo libre. Dinero que se LEE en pesos; la `entrada` que se publica
  * es la del editor (centavos SIN IVA) y el token de confirmación la ata junto con `expectedRevision`.
  */
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -13,8 +15,10 @@ import { registerAllTools } from '@/mcp/server'
 import { registerPlanOfferTools } from '@/mcp/tools/planOffer'
 import type { McpScope } from '@/mcp/scope'
 import { auditMcpWrite } from '@/mcp/audit'
+import { text } from '@/mcp/respond'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { planOfferInput } from '@/services/billing/planOffer'
+import { definicionV2DePrueba, entradaV2Valida } from '@tests/__helpers__/planOfferFixtures'
 import {
   descartarPublicacion,
   estadoDeLaOferta,
@@ -265,6 +269,15 @@ describe('publish_plan_offer', () => {
     ;(publicarVersion as jest.Mock).mockRejectedValue(new ConflictError('Hay campañas.', 'PLAN_PRICE_BLOCKED_BY_CAMPAIGNS', detalles))
     const r = read(await call('publish_plan_offer', { entrada: entradaNueva, expectedRevision: 4, confirm: true }))
     expect(r).toMatchObject({ ok: false, codigo: 'PLAN_PRICE_BLOCKED_BY_CAMPAIGNS', detalles })
+  })
+
+  it('con el interruptor de planes libres apagado, una v2 con confirm regresa PLANES_LIBRES_APAGADO como dato, sin lanzar', async () => {
+    ;(publicarVersion as jest.Mock).mockRejectedValue(
+      new ConflictError('Los planes nuevos todavía no están listos para publicarse.', 'PLANES_LIBRES_APAGADO'),
+    )
+    const r = read(await call('publish_plan_offer', { entrada: entradaNueva, expectedRevision: 4, confirm: true }))
+    expect(r).toMatchObject({ ok: false, codigo: 'PLANES_LIBRES_APAGADO' })
+    expect(auditMcpWrite).not.toHaveBeenCalled()
   })
 
   it('un error desconocido se lanza', async () => {
@@ -784,5 +797,294 @@ describe('las funciones de cada plan (F2 Task 14)', () => {
     expect(r.ok).toBe(true)
     expect(r.avisos).toBeUndefined()
     expect(r.pagadasAparte).toBeUndefined()
+  })
+})
+
+describe('A7: el MCP lee y publica una oferta v2 (planes libres)', () => {
+  const LIGA = 'liga_del_basico_aaaaaa'
+  const estadoV2 = () => {
+    const d = definicionV2DePrueba()
+    d.planes[1].estado = 'OCULTO'
+    d.planes[1].ligaToken = LIGA
+    const entradaV2 = entradaV2Valida()
+    entradaV2.planes[1].estado = 'OCULTO'
+    return estado({ vigente: { ...estado().vigente, definition: d, entradaV2, ligasDeOcultos: { BASICO_2: LIGA } } })
+  }
+  /** La v2 que se quiere publicar: Básico de vuelta a la venta a $599 + IVA y un plan nuevo «Plus» de $1,199 + IVA. */
+  const nuevaV2 = () => {
+    const e = entradaV2Valida()
+    e.planes[1].monthlyNetCents = 59900
+    e.planes.push({
+      id: 'PLUS_1',
+      displayName: 'Plus',
+      rango: 4,
+      estado: 'EN_VENTA',
+      features: [],
+      usuarios: 10,
+      monthlyNetCents: 119900,
+      annualNetCents: 1199000,
+      requiresCard: true,
+      trialDays: 14,
+    })
+    return e
+  }
+  beforeEach(() => (estadoDeLaOferta as jest.Mock).mockResolvedValue(estadoV2()))
+
+  it('get_plan_offer trae la entradaV2 (centavos sin IVA, lo que acepta publish_plan_offer) y la liga de cada plan oculto', async () => {
+    const r = read(await call('get_plan_offer', {}))
+    expect(r.entradaV2.schemaVersion).toBe(2)
+    expect(r.entradaV2.planes.map((p: { id: string }) => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
+    expect(r.ligasDeOcultos).toEqual({ BASICO_2: LIGA })
+    expect(r.vigente.planes.BASICO_2).toMatchObject({ estado: 'OCULTO', usuarios: 3, mensual: { sinIva: 499, conIva: 578.84 } })
+  })
+
+  it('publish_plan_offer con una v2 sin confirm: vista previa con precio actual → nuevo por plan (uno nuevo sin actual) y no escribe', async () => {
+    const entrada = nuevaV2()
+    const r = read(await call('publish_plan_offer', { entrada, expectedRevision: 4 }))
+    expect(r.requiresConfirmation).toBe(true)
+    expect(vistaPreviaDeLaOferta).toHaveBeenCalledWith(entrada)
+    expect(r.preview.precios).toEqual(
+      expect.arrayContaining([
+        { plan: 'BASICO_2', periodo: 'mensual', actual: { sinIva: 499, conIva: 578.84 }, nuevo: { sinIva: 599, conIva: 694.84 } },
+        { plan: 'PLUS_1', periodo: 'mensual', actual: null, nuevo: { sinIva: 1199, conIva: 1390.84 } },
+      ]),
+    )
+    expect(r.mensaje).toMatch(/BASICO_2 mensual/)
+    expect(r.mensaje).toMatch(/PLUS_1 mensual: nuevo/)
+    expect(publicarVersion).not.toHaveBeenCalled()
+  })
+
+  it('con confirm publica exactamente la v2 y la revisión, y audita', async () => {
+    const entrada = nuevaV2()
+    const r = read(await call('publish_plan_offer', { entrada, expectedRevision: 4, confirm: true }))
+    expect(publicarVersion).toHaveBeenCalledWith(entrada, 4, 'staff-1')
+    expect(r).toMatchObject({ ok: true, publicada: { number: 3 } })
+    expect(auditMcpWrite).toHaveBeenCalledWith(superadmin, expect.objectContaining({ action: 'MCP_PLAN_OFFER_PUBLISHED' }))
+  })
+
+  it('un cuerpo clásico sobre una v2 regresa EDITOR_DESACTUALIZADO como dato', async () => {
+    ;(vistaPreviaDeLaOferta as jest.Mock).mockRejectedValue(
+      new ConflictError('La oferta ya tiene planes nuevos. Recarga la página para editarla', 'EDITOR_DESACTUALIZADO'),
+    )
+    const r = read(await call('publish_plan_offer', { entrada: entradaNueva, expectedRevision: 4 }))
+    expect(r).toMatchObject({ ok: false, codigo: 'EDITOR_DESACTUALIZADO' })
+    expect(publicarVersion).not.toHaveBeenCalled()
+  })
+
+  it('🔴 por el servidor MCP real: el token ata la v2 de la vista previa; confirmar con otra v2 no publica', async () => {
+    const { server, client } = await conectar(superadmin, s => registerPlanOfferTools(s, superadmin))
+    try {
+      const llamar = async (args: Record<string, unknown>) =>
+        JSON.parse(((await client.callTool({ name: 'publish_plan_offer', arguments: args })).content as Array<{ text: string }>)[0].text)
+      const vista = await llamar({ entrada: nuevaV2(), expectedRevision: 4 })
+      expect(vista.requiresConfirmation).toBe(true)
+      const otra = nuevaV2()
+      otra.planes[4].monthlyNetCents = 1
+      const a = await llamar({ ...vista.confirmationArguments, entrada: otra, confirm: true, confirmationToken: vista.confirmationToken })
+      expect(a).toMatchObject({ ok: false, needsInput: true, field: 'confirmationToken' })
+      expect(publicarVersion).not.toHaveBeenCalled()
+      const b = await llamar({ ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
+      expect(b).toMatchObject({ ok: true })
+      expect(publicarVersion).toHaveBeenCalledWith(nuevaV2(), 4, 'staff-1')
+    } finally {
+      await client.close()
+      await server.close()
+    }
+  })
+})
+
+// ---- Codex r5 (Planes libres, bloque A) ----
+// El esquema `entrada` de la base (eb0aec4ce), copiado tal cual (`git show eb0aec4ce:src/mcp/tools/planOffer.ts`).
+const CENTAVOS_DE_LA_BASE = 'en centavos SIN IVA (p. ej. 79900 = $799.00)'
+const FUNCIONES_DE_LA_BASE =
+  'Códigos de las funciones que trae el plan (get_plan_offer dice cuáles se pueden mover). Si falta, el plan conserva las de la vigente.'
+const entradaDelPlanDeLaBase = z
+  .object({
+    displayName: z.string().describe('Nombre del plan que verá el cliente'),
+    onSale: z.boolean().describe('Si el plan se vende'),
+    requiresCard: z.boolean().describe('Si la prueba pide tarjeta'),
+    trialDays: z.number().int().describe('Días de prueba'),
+    monthlyNetCents: z.number().int().describe(`Precio mensual ${CENTAVOS_DE_LA_BASE}`),
+    annualNetCents: z.number().int().describe(`Precio anual ${CENTAVOS_DE_LA_BASE}`),
+    features: z.array(z.string()).optional().describe(FUNCIONES_DE_LA_BASE),
+  })
+  .strict()
+const entradaDeLaBase = z
+  .object({
+    FREE: z
+      .object({
+        displayName: z.string().describe('Nombre del plan gratis'),
+        features: z.array(z.string()).optional().describe(FUNCIONES_DE_LA_BASE),
+      })
+      .strict(),
+    PRO: entradaDelPlanDeLaBase,
+    PREMIUM: entradaDelPlanDeLaBase,
+  })
+  .strict()
+  .describe(`La oferta completa que se quiere publicar. Todo precio va ${CENTAVOS_DE_LA_BASE}: no pesos, no con IVA.`)
+// La `entradaV2` de hoy (f8c1bd895), copiada tal cual: una v2 se valida sólo con ella.
+const entradaDelPlanV2DeHoy = z
+  .object({
+    id: z.string().describe('Id del plan: FREE, PRO y PREMIUM, o uno nuevo en MAYÚSCULAS (un id nunca se reusa)'),
+    displayName: z.string().describe('Nombre del plan que verá el cliente'),
+    rango: z.number().int().describe('Orden del plan: 0 es Gratis; más alto, más arriba'),
+    estado: z
+      .enum(['EN_VENTA', 'OCULTO', 'RETIRADO'])
+      .describe('EN_VENTA se vende; OCULTO sólo con su liga (la genera el servidor); RETIRADO ya no se vende y quien lo tiene lo conserva'),
+    features: z.array(z.string()).describe('Códigos de las funciones que trae el plan'),
+    usuarios: z.number().int().nullable().describe('Tope de usuarios del plan; null = sin tope'),
+    monthlyNetCents: z.number().int().optional().describe(`Precio mensual ${CENTAVOS_DE_LA_BASE}; Gratis no lleva`),
+    annualNetCents: z.number().int().optional().describe(`Precio anual ${CENTAVOS_DE_LA_BASE}; Gratis no lleva`),
+    requiresCard: z.boolean().optional().describe('Si la prueba pide tarjeta; Gratis no lleva'),
+    trialDays: z.number().int().optional().describe('Días de prueba; Gratis no lleva'),
+  })
+  .strict()
+const entradaV2DeHoy = z
+  .object({ schemaVersion: z.literal(2), planes: z.array(entradaDelPlanV2DeHoy).describe('Todos los planes, también los retirados') })
+  .strict()
+  .describe(`La oferta de planes libres completa (la entradaV2 de get_plan_offer). Todo precio va ${CENTAVOS_DE_LA_BASE}.`)
+/** `publish_plan_offer` de la base (sus otros campos son los de hoy), con la entrada que se le pase: mismo catálogo y mismo SDK. */
+const laDeLaBaseCon = (entradaDeLaHerramienta: z.ZodTypeAny) => (s: McpServer) =>
+  s.tool(
+    'publish_plan_offer',
+    'La de la base',
+    {
+      entrada: entradaDeLaHerramienta,
+      expectedRevision: z.number().int().min(0).describe('La revisión vigente según get_plan_offer'),
+      confirm: z.boolean().optional().describe('true sólo después de revisar y aceptar la vista previa'),
+    },
+    async () => text({ ok: true }),
+  )
+
+describe('Codex r5 · publish_plan_offer: una entrada clásica se valida como en la base; una v2, sólo con entradaV2', () => {
+  const deLaHerramienta = () => toolsFor().shapes.get('publish_plan_offer')!.entrada as z.ZodTypeAny
+  const resultado = (schema: z.ZodTypeAny, input: unknown) => {
+    const r = schema.safeParse(input)
+    return r.success ? { ok: true, data: r.data } : { ok: false, issues: r.error.issues }
+  }
+  const resultadoAsync = async (schema: z.ZodTypeAny, input: unknown) => {
+    const r = await schema.safeParseAsync(input)
+    return r.success ? { ok: true, data: r.data } : { ok: false, issues: r.error.issues }
+  }
+  /** Mismo dato o mismos errores, y en el mismo orden de llaves (el SDK los responde con JSON.stringify). */
+  const igual = (hoy: unknown, base: unknown) => {
+    expect(hoy).toEqual(base)
+    expect(JSON.stringify(hoy)).toBe(JSON.stringify(base))
+  }
+  const sin = (tier: 'PRO' | 'PREMIUM', campo: string) => {
+    const { [campo]: _quitado, ...resto } = entradaVigente[tier] as Record<string, unknown>
+    return { ...entradaVigente, [tier]: resto }
+  }
+  const conPro = (campos: Record<string, unknown>) => ({ ...entradaVigente, PRO: { ...entradaVigente.PRO, ...campos } })
+
+  const CLASICAS: Array<[string, unknown]> = [
+    ['la vigente', entradaVigente],
+    ['con funciones', conPro({ features: ['PROMOTIONS'] })],
+    ['un precio negativo (la forma lo admite; lo revisa el servicio)', conPro({ monthlyNetCents: -1 })],
+    ['sin PRO.onSale (el caso de la auditoría)', sin('PRO', 'onSale')],
+    ['sin PREMIUM.monthlyNetCents', sin('PREMIUM', 'monthlyNetCents')],
+    ['sin PREMIUM', { FREE: entradaVigente.FREE, PRO: entradaVigente.PRO }],
+    ['días de prueba con decimales', conPro({ trialDays: 1.5 })],
+    ['un precio como texto', conPro({ monthlyNetCents: '79900' })],
+    ['PRO en null', { ...entradaVigente, PRO: null }],
+    ['una llave de más en PRO', conPro({ extra: 1 })],
+    ['una llave de más arriba', { ...entradaVigente, BASICO: { displayName: 'Básico' } }],
+    ['schemaVersion 1', { ...entradaVigente, schemaVersion: 1 }],
+    ['schemaVersion "2" como texto', { ...entradaVigente, schemaVersion: '2' }],
+    ['vacía', {}],
+    ['null', null],
+    ['un texto', 'entrada'],
+    ['un arreglo', [entradaVigente]],
+    ['undefined', undefined],
+  ]
+
+  it.each(CLASICAS)('%s: el mismo dato o los mismos errores que la base (código, ruta, mensaje y orden)', (_caso, entrada) => {
+    igual(resultado(deLaHerramienta(), entrada), resultado(entradaDeLaBase, entrada))
+  })
+
+  it.each(CLASICAS)('%s: igual en asíncrono, como valida el SDK', async (_caso, entrada) => {
+    igual(await resultadoAsync(deLaHerramienta(), entrada), await resultadoAsync(entradaDeLaBase, entrada))
+  })
+
+  it('una v2 válida pasa con el mismo dato', async () => {
+    const v2 = entradaV2Valida()
+    igual(resultado(deLaHerramienta(), v2), { ok: true, data: v2 })
+    igual(await resultadoAsync(deLaHerramienta(), v2), { ok: true, data: v2 })
+  })
+
+  it.each<[string, unknown]>([
+    ['sin planes', { schemaVersion: 2 }],
+    ['un plan incompleto', { schemaVersion: 2, planes: [{ id: 'PRO' }] }],
+    ['planes como texto', { schemaVersion: 2, planes: 'PRO' }],
+    ['una llave de más', { ...entradaV2Valida(), extra: 1 }],
+    ['las llaves de la clásica', { ...entradaVigente, schemaVersion: 2 }],
+  ])('una v2 inválida (%s) da los errores de entradaV2, sin invalid_union', async (_caso, entrada) => {
+    igual(resultado(deLaHerramienta(), entrada), resultado(entradaV2DeHoy, entrada))
+    igual(await resultadoAsync(deLaHerramienta(), entrada), await resultadoAsync(entradaV2DeHoy, entrada))
+    expect(JSON.stringify(resultado(deLaHerramienta(), entrada))).not.toContain('invalid_union')
+  })
+
+  describe('por tools/call real: el texto que recibe el cliente', () => {
+    const PREFIJO = 'MCP error -32602: Input validation error: Invalid arguments for tool publish_plan_offer: '
+    const deHoy = (s: McpServer) => registerPlanOfferTools(s, superadmin)
+    const respuesta = async (registrar: (s: McpServer) => void, args: Record<string, unknown>) => {
+      const { server, client } = await conectar(superadmin, registrar)
+      try {
+        const r = await client.callTool({ name: 'publish_plan_offer', arguments: args })
+        return { isError: r.isError, text: (r.content as Array<{ text: string }>)[0].text }
+      } finally {
+        await client.close()
+        await server.close()
+      }
+    }
+
+    it('🔴 el caso de la auditoría: sin PRO.onSale nombra entrada.PRO.onSale, sin invalid_union, con el texto de la base', async () => {
+      const args = { entrada: sin('PRO', 'onSale'), expectedRevision: 4 }
+      const hoy = await respuesta(deHoy, args)
+      expect(hoy.isError).toBe(true)
+      expect(hoy.text.startsWith(PREFIJO)).toBe(true)
+      expect(hoy.text).not.toContain('invalid_union')
+      expect(JSON.parse(hoy.text.slice(PREFIJO.length))).toEqual([
+        {
+          code: 'invalid_type',
+          expected: 'boolean',
+          received: 'undefined',
+          path: ['entrada', 'PRO', 'onSale'],
+          message: 'Falta el dato «onSale»',
+        },
+      ])
+      expect(hoy).toEqual(await respuesta(laDeLaBaseCon(entradaDeLaBase), args))
+    })
+
+    it.each<[string, Record<string, unknown>]>([
+      ['sin la revisión', { entrada: sin('PRO', 'onSale') }],
+      ['una entrada que no es objeto y la revisión negativa', { entrada: 'oferta', expectedRevision: -1 }],
+      [
+        'una llave de más, la revisión con decimales y confirm como texto',
+        { entrada: conPro({ extra: 1 }), expectedRevision: 4.5, confirm: 'sí' },
+      ],
+      ['sin entrada', { expectedRevision: 4 }],
+    ])('con otro campo mal (%s): los mismos errores, en el mismo orden, que la base', async (_caso, args) => {
+      expect(await respuesta(deHoy, args)).toEqual(await respuesta(laDeLaBaseCon(entradaDeLaBase), args))
+    })
+
+    it('una v2 inválida y sin la revisión: los errores de entradaV2, en el mismo orden', async () => {
+      const args = { entrada: { schemaVersion: 2, planes: [{ id: 'PRO' }] } }
+      const hoy = await respuesta(deHoy, args)
+      expect(hoy.text).not.toContain('invalid_union')
+      expect(hoy).toEqual(await respuesta(laDeLaBaseCon(entradaV2DeHoy), args))
+    })
+
+    it('el JSON Schema que anuncia en tools/list es el de f8c1bd895, byte a byte', async () => {
+      const { server, client } = await conectar(superadmin, deHoy)
+      try {
+        const tool = (await client.listTools()).tools.find(t => t.name === 'publish_plan_offer')!
+        const fijado = JSON.parse(readFileSync(join(__dirname, '../../fixtures/mcp/publish_plan_offer.inputSchema.json'), 'utf8'))
+        expect(JSON.stringify(tool.inputSchema)).toBe(JSON.stringify(fijado))
+      } finally {
+        await client.close()
+        await server.close()
+      }
+    })
   })
 })

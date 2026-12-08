@@ -15,7 +15,7 @@ import {
 } from '@/services/access/repartoDePlanes'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { inventarioDeObligaciones, type InventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
-import { evaluarCompatibilidad, type Proyeccion } from '@/services/access/obligacionesDeCobro'
+import { evaluarCompatibilidad, type ProyeccionDeCompra } from '@/services/access/obligacionesDeCobro'
 import { getOrCreateStripeCustomer, stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { autorizarObligacionNueva } from '@/services/access/autorizarObligacionNueva'
 import { fromStripeAmount } from '@/services/payments/providers/money'
@@ -79,13 +79,15 @@ export function assertHybridSalesOpen() {
 /**
  * The purchase as obligations. A plan line sells its frozen composition AND what the vigente of its plan brings (rule 6, Task 12):
  * a loose function that keeps charging and that the incoming plan brings by the vigente is a double charge (`evaluarCompatibilidad`).
+ * 🔴 Codex código r1 #1: la línea de un plan por su id (v2, `planTier: null`) también es PLAN; como PAQUETE, un negocio que ya paga
+ * Pro abría un segundo cobro de plan. Con la v1 nunca hay `planId`: igual que antes.
  */
-export function hybridProjections(lines: ReturnType<typeof buildHybridQuote>['lines'], r: Repartos): Proyeccion[] {
-  return lines.map(line =>
-    line.planTier
-      ? { tipo: 'PLAN', tier: line.planTier, featureCodes: loQueTraeLaLinea(line, r) }
-      : { tipo: 'PAQUETE', featureCodes: line.featureCodes },
-  )
+export function hybridProjections(lines: ReturnType<typeof buildHybridQuote>['lines'], r: Repartos): ProyeccionDeCompra[] {
+  return lines.map((line): ProyeccionDeCompra => {
+    if (line.planTier) return { tipo: 'PLAN', tier: line.planTier, featureCodes: loQueTraeLaLinea(line, r) }
+    if (line.planId) return { tipo: 'PLAN', tier: null, planId: line.planId, featureCodes: loQueTraeLaLinea(line, r) }
+    return { tipo: 'PAQUETE', featureCodes: line.featureCodes }
+  })
 }
 
 const accessUnverified = () => new ConflictError('No pudimos revisar todos los accesos del negocio.', 'HYBRID_ACCESS_UNVERIFIED')
@@ -383,7 +385,8 @@ export async function observeHybridQuote(venueId: string, body: z.output<typeof 
     const definition = hybridOfferDefinition.parse(publication.definition)
     await exigirCompraNuevaPermitida(prisma, {
       venueId,
-      tier: definition.kind === 'PLAN' ? definition.planTier : null,
+      tier: definition.kind === 'PLAN' ? (definition.planTier ?? null) : null,
+      planId: definition.kind === 'PLAN' ? (definition.planId ?? null) : null,
       basico: isBasicPlanDefinition(publication.definition),
     })
   }
@@ -592,8 +595,14 @@ export async function acceptHybridQuote(venueId: string, staffId: string, quoteI
       // Planes editables (B2, Task 10): con la tx y bajo los candados, ANTES del claim, la misma revisión de venta. La versión ya se
       // comparó arriba, bajo el candado de la oferta (Task 12), para todo carrito: una cotización tomada con la v1 se niega desde la
       // primera publicación del editor aunque la v2 haya reusado la misma publicación híbrida (b2-r2 #9). Lo ya aceptado no pasa por aquí.
-      const lineaDePlan = saved.lines.find(line => line.planTier !== null)
-      await exigirCompraNuevaPermitida(tx, { venueId, tier: lineaDePlan?.planTier ?? null, basico })
+      // A7: una línea de plan por su id (v2) también: con una v2 vigente la decide `planDisponibleParaVender`.
+      const lineaDePlan = saved.lines.find(line => line.planTier !== null || line.planId)
+      await exigirCompraNuevaPermitida(tx, {
+        venueId,
+        tier: lineaDePlan?.planTier ?? null,
+        planId: lineaDePlan?.planId ?? null,
+        basico,
+      })
       // Task 12: TODO carrito, con la vigente leída bajo el candado de la oferta (arriba); un plan que salió de venta ya lo dijo arriba.
       if ((saved.offerVersion ?? 1) !== repartos.vigente) throw offerChanged()
       const claimed = await tx.hybridPurchase.updateMany({

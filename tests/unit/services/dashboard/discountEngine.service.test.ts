@@ -216,6 +216,32 @@ describe('Discount Engine Service', () => {
       expect(result).toHaveLength(0)
     })
 
+    // hz:6d7988af:D9: el tope cuenta los usos que un cupón del mismo descuento apartó en una venta sin pagar, leídos en UNA consulta.
+    it('D9: deja fuera el automático cuyo último uso ya apartó un cupón; con el uso libre, lo deja', async () => {
+      prismaMock.discount.findMany.mockResolvedValue([
+        createMockDbDiscount({ id: 'd1', maxTotalUses: 1, currentUses: 0 }),
+        createMockDbDiscount({ id: 'd2', maxTotalUses: 2, currentUses: 0 }),
+      ])
+      prismaMock.$queryRaw.mockResolvedValueOnce([
+        { id: 'd1', ocupados: 1, tope: 1 },
+        { id: 'd2', ocupados: 1, tope: 2 },
+      ])
+
+      expect((await getEligibleDiscounts('venue-123')).map(d => d.id)).toEqual(['d2'])
+      expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
+      const [sql, ...valores] = prismaMock.$queryRaw.mock.calls[0]
+      expect((sql as unknown as string[]).join('?')).toMatch(/"CouponRedemption"/)
+      expect(valores).toContainEqual(['d1', 'd2'])
+    })
+
+    it('D9 (Codex r3 #2): compara contra el tope del mismo instante en que contó, no contra el del catálogo leído antes', async () => {
+      prismaMock.discount.findMany.mockResolvedValue([createMockDbDiscount({ id: 'd1', maxTotalUses: 1, currentUses: 0 })])
+      // El dueño subió el tope a 2 y otra venta apartó uno: 1 ocupado de 2 ⇒ queda uno.
+      prismaMock.$queryRaw.mockResolvedValueOnce([{ id: 'd1', ocupados: 1, tope: 2 }])
+
+      expect((await getEligibleDiscounts('venue-123')).map(d => d.id)).toEqual(['d1'])
+    })
+
     it('should filter by customer usage limit', async () => {
       const mockDiscounts = [
         createMockDbDiscount({
@@ -399,7 +425,18 @@ describe('Discount Engine Service', () => {
       const [sql, ...valores] = prismaMock.$queryRaw.mock.calls[0]
       // Una por venta y sin las anuladas: el conteo real lo prueba la integración contra PostgreSQL.
       expect(sql.join('?')).toMatch(/count\(DISTINCT o\.id\)[\s\S]*NOT IN \('CANCELLED', 'DELETED'\)/)
-      expect(valores).toEqual([['discount-1'], 'customer-123', 'venue-123'])
+      // D13-B (Codex de publicación r8 #3): también la constancia de la cortesía sin tope de Mesas (negocio, actor y texto por descuento).
+      // Codex r12 / CI R5': la constancia se busca desde las del negocio (una lista de textos), no una por cuenta × descuento.
+      expect(valores).toEqual([
+        ['discount-1'],
+        'customer-123',
+        'venue-123',
+        'venue-123',
+        'pos-mesas',
+        ['POST /mobile/discounts/discount-1/cortesia-de-mesa'],
+        'customer-123',
+        'venue-123',
+      ])
     })
 
     it('D3: el tope propio de la asignación se cumple con sus usos reales (usageCount nunca sube) y manda sobre el catálogo', async () => {
@@ -419,7 +456,15 @@ describe('Discount Engine Service', () => {
       prismaMock.customerDiscount.findMany.mockResolvedValue([asignacion({ maxTotalUses: 5, currentUses: 4 })])
 
       expect(await getCustomerDiscounts('venue-123', 'customer-123')).toHaveLength(1)
-      expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+      // Sin tope por clienta no cuenta sus ventas; sólo lee los usos ocupados del tope global (D9).
+      for (const [sql] of prismaMock.$queryRaw.mock.calls) expect((sql as unknown as string[]).join('?')).not.toMatch(/ventas/)
+    })
+
+    it('D9: el asignado queda fuera si su último uso global ya lo apartó un cupón', async () => {
+      prismaMock.customerDiscount.findMany.mockResolvedValue([asignacion({ maxTotalUses: 1, currentUses: 0 })])
+      prismaMock.$queryRaw.mockResolvedValueOnce([{ id: 'discount-1', ocupados: 1, tope: 1 }])
+
+      expect(await getCustomerDiscounts('venue-123', 'customer-123')).toHaveLength(0)
     })
 
     // hz:a3cf9914:D22: el asignado respeta la «Compra mínima» igual que el mismo descuento sin asignar (`getEligibleDiscounts`).

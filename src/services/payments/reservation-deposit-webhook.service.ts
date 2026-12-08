@@ -1,5 +1,4 @@
 import { OnlineOrderChargeStatus, OnlineOrderRejectReason, Prisma, ReservationStatus } from '@prisma/client'
-import { enLaCitaAceptado } from '../reservation/saldoEnLaCita'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { ServiceUnavailableError } from '@/errors/AppError'
@@ -18,10 +17,15 @@ import {
   resolverAlertaSiYaSeDevolvio,
 } from '@/services/payments/cobroDelDeposito'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import emailService from '@/services/email.service'
-import { sendReservationConfirmationWhatsApp, formatModifiersForWhatsApp } from '@/services/whatsapp.service'
-import { formatInTimeZone } from 'date-fns-tz'
-import { es as esLocale } from 'date-fns/locale'
+import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
+import {
+  alertarCitaPorPagar,
+  CATEGORIA_PAGO_SOBRE_CITA_POR_PAGAR_CERRADA,
+  crearCitaPagada,
+  leerPagoDeLaCita,
+} from '@/services/reservation/citaPagada.service'
+import { vencerCitaPorPagar } from '@/services/reservation/citaPorPagar.service'
+import { conNegocio } from '@/services/demo/candadoDemo'
 
 type CheckoutSessionLike = {
   id: string
@@ -177,6 +181,12 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
     return
   }
 
+  // hz:ea4f509b:D7: la cita por pagar no confía en el objeto del evento (A3): decide la lectura de Stripe, como el GET y el barrido.
+  if (session.metadata?.type === 'reservation_checkout') {
+    await avisoDePagoDeCitaPorPagar(event, session)
+    return
+  }
+
   if (session.payment_status !== 'paid') {
     logger.warn('⚠️ [STRIPE CONNECT] Checkout completed but payment_status is not paid', {
       eventId: event.id,
@@ -245,11 +255,13 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
       })
 
       // Capture the row id BEFORE updating so we can fire the confirmation email after the tx commits. The write itself lives in
-      // `registrarCobroDelDeposito` (bajo el candado de la fila, de ESTA sesión y sólo desde PENDING; no-op si ya avanzó).
+      // `registrarCobroDelDeposito` (bajo el candado de la fila, de ESTA sesión; no-op si ya avanzó).
+      // Codex r8 A#3: también desde VENCIDO, igual que la app (D20): un pago real que llega tarde se registra con su dueño. Si la
+      // reserva sigue viva (venció sólo el plazo) se confirma; si una persona la canceló, queda pedida su devolución.
       const target = await tx.reservation.findFirst({
         where: {
           checkoutSessionId: session.id,
-          depositStatus: 'PENDING',
+          depositStatus: { in: ['PENDING', 'EXPIRED'] },
         },
         select: { id: true, venueId: true },
       })
@@ -260,7 +272,7 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
             checkoutSessionId: session.id,
             paymentIntentId,
             paidAt: new Date(),
-            desde: ['PENDING'],
+            desde: ['PENDING', 'EXPIRED'],
           })
         : 'SIN_CAMBIO'
 
@@ -340,138 +352,89 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
     return
   }
 
-  // After the status flip commits, fire the booking confirmation email. We
-  // do this OUTSIDE the transaction so a slow Resend round-trip doesn't hold
-  // the row lock, and email failures NEVER roll back a paid booking.
-  if (justConfirmedReservationId) {
-    try {
-      const leida = await prisma.reservation.findUnique({
-        where: { id: justConfirmedReservationId },
-        select: {
-          id: true,
-          status: true,
-          depositStatus: true,
-          confirmationCode: true,
-          cancelSecret: true,
-          guestName: true,
-          guestEmail: true,
-          guestPhone: true,
-          startsAt: true,
-          productId: true,
-          productIds: true,
-          depositAmount: true,
-          cobroAceptado: true,
-          venue: { select: { name: true, slug: true, timezone: true } },
-        },
+  // After the status flip commits, fire the booking confirmation email OUTSIDE the transaction: a slow Resend round-trip
+  // doesn't hold the row lock, and email failures NEVER roll back a paid booking.
+  if (justConfirmedReservationId) await avisarCitaConfirmada(justConfirmedReservationId)
+}
+
+/**
+ * hz:ea4f509b:D7 — La clienta pagó la liga de su cita por pagar. Con el evento reclamado, UNA lectura de Stripe (la misma del GET y
+ * del barrido, A3) y, sólo si es un pago, la cita nace (`crearCitaPagada`, idempotente: gana un solo camino). Si la lectura no es un
+ * pago (Stripe no contestó), se contesta un error para que Stripe vuelva a avisar. Una cita por pagar que no existe aquí (otro
+ * ambiente con la misma cuenta de Stripe) se contesta 2xx.
+ */
+async function avisoDePagoDeCitaPorPagar(event: VerifiedWebhookEvent, session: CheckoutSessionLike) {
+  const checkoutId = session.metadata?.reservationCheckoutId
+  const venueId = session.metadata?.venueId
+  const fila =
+    checkoutId && venueId
+      ? await prisma.reservationCheckout.findFirst({
+          where: { id: checkoutId, venueId },
+          select: { id: true, venueId: true, status: true, reservationId: true },
+        })
+      : null
+  if (!fila) {
+    logger.warn('⚠️ [CITA POR PAGAR] Aviso de pago de una cita por pagar que no existe aquí', {
+      eventId: event.id,
+      sessionId: session.id,
+      venueId,
+    })
+    return
+  }
+  // Ya la resolvió el GET, el barrido o una entrega anterior.
+  if (fila.status !== 'ESPERANDO_PAGO') {
+    // Una liga sólo se cierra vencida en Stripe o sin pago (A1): un pago sobre una cerrada no debería existir; si llega, que se vea.
+    if (fila.status !== 'CREADA' && session.payment_status === 'paid') {
+      logger.error('🚨 [CITA POR PAGAR] Stripe avisa un pago de una cita por pagar ya cerrada: revisar el cobro', {
+        venueId: fila.venueId,
+        checkoutId: fila.id,
+        status: fila.status,
+        sessionId: session.id,
       })
-      // hz:cf6cbc51:D1 r5 #3: el aviso sale fuera de la transacción. Si en medio la cancelaron (y se devolvió el anticipo), no se le
-      // dice «Reservación confirmada» ni lo que pagaría en la cita. r6 #6: si RECEPCIÓN ya registró su llegada, la cita sigue pagada
-      // y el aviso sale. r7 #4 + r8 #3: confirmada, con llegada o ya completada (el correo es también el recibo de lo pagado); se
-      // calla si murió (cancelada, no-show) o volvió a «Pendiente» porque deshicieron la llegada.
-      const sigueVigente = leida != null && (leida.status === 'CONFIRMED' || leida.status === 'CHECKED_IN' || leida.status === 'COMPLETED')
-      const reservation = sigueVigente && leida.depositStatus === 'PAID' ? leida : null
-      if (leida && !reservation)
-        logger.info(`[STRIPE CONNECT] confirmation skipped for reservation ${leida.id}: now ${leida.status}/${leida.depositStatus}`)
-      if (reservation?.guestEmail) {
-        const productIds =
-          reservation.productIds && reservation.productIds.length > 0
-            ? reservation.productIds
-            : reservation.productId
-              ? [reservation.productId]
-              : []
-        const products =
-          productIds.length > 0
-            ? await prisma.product.findMany({
-                where: { id: { in: productIds } },
-                select: { id: true, name: true },
-                take: productIds.length,
-              })
-            : []
-        const nameById = new Map(products.map(p => [p.id, p.name]))
-        // Fetch picked modifiers so the email shows the full breakdown.
-        const modifierRows = await prisma.reservationModifier.findMany({
-          where: { reservationId: reservation.id },
-          select: { productId: true, name: true, quantity: true, price: true },
-          orderBy: { createdAt: 'asc' },
-        })
-        const modifiersByProduct = new Map<string, Array<{ name: string; quantity: number; price: number }>>()
-        for (const m of modifierRows) {
-          if (!m.name) continue
-          if (!modifiersByProduct.has(m.productId)) modifiersByProduct.set(m.productId, [])
-          modifiersByProduct.get(m.productId)!.push({ name: m.name, quantity: m.quantity, price: Number(m.price) })
-        }
-        const services = productIds
-          .map(id => {
-            const name = nameById.get(id)
-            if (!name) return null
-            return { name, modifiers: modifiersByProduct.get(id) ?? [] }
-          })
-          .filter((s): s is { name: string; modifiers: Array<{ name: string; quantity: number; price: number }> } => !!s)
-        const tz = reservation.venue.timezone || 'America/Mexico_City'
-        const dateLongRaw = formatInTimeZone(reservation.startsAt, tz, "EEEE d 'de' MMMM 'de' yyyy", { locale: esLocale })
-        await emailService.sendReservationConfirmedEmail(reservation.guestEmail, {
-          customerName: reservation.guestName ?? 'Cliente',
-          venueName: reservation.venue.name,
-          venueSlug: reservation.venue.slug,
-          confirmationCode: reservation.confirmationCode,
-          cancelSecret: reservation.cancelSecret,
-          dateLong: dateLongRaw.charAt(0).toUpperCase() + dateLongRaw.slice(1),
-          time: formatInTimeZone(reservation.startsAt, tz, 'HH:mm'),
-          services,
-          // Deposit path: payment cleared this very webhook tick.
-          depositPaidMxn: reservation.depositAmount ? Number(reservation.depositAmount) : null,
-          // hz:cf6cbc51:D1: lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar (antes `null`).
-          owedAtVenueMxn: enLaCitaAceptado(reservation.cobroAceptado, reservation.status),
-        })
-      }
-      // WhatsApp confirmation (parallel to email, fire-and-forget). Routes to
-      // `reservation_confirmation_with_extras` when modifiers are present.
-      if (reservation?.guestPhone) {
-        try {
-          const productIdsForWa =
-            reservation.productIds && reservation.productIds.length > 0
-              ? reservation.productIds
-              : reservation.productId
-                ? [reservation.productId]
-                : []
-          const waModifierRows = await prisma.reservationModifier.findMany({
-            where: { reservationId: reservation.id },
-            select: { name: true, quantity: true, price: true },
-            orderBy: { createdAt: 'asc' },
-          })
-          const tz = reservation.venue.timezone || 'America/Mexico_City'
-          const waDateRaw = formatInTimeZone(reservation.startsAt, tz, "EEEE d 'de' MMMM 'de' yyyy", { locale: esLocale })
-          await sendReservationConfirmationWhatsApp(reservation.guestPhone, {
-            customerName: reservation.guestName ?? 'Cliente',
-            venueName: reservation.venue.name,
-            date: waDateRaw.charAt(0).toUpperCase() + waDateRaw.slice(1),
-            time: formatInTimeZone(reservation.startsAt, tz, 'HH:mm'),
-            extras:
-              productIdsForWa.length > 0
-                ? formatModifiersForWhatsApp(waModifierRows.map(m => ({ name: m.name, quantity: m.quantity, price: Number(m.price) })))
-                : '',
-            // Feeds the optional "Gestionar mi cita" WhatsApp button.
-            venueSlug: reservation.venue.slug,
-            cancelSecret: reservation.cancelSecret,
-          })
-        } catch (waError) {
-          logger.warn(
-            `[STRIPE CONNECT] confirmation whatsapp failed for reservation ${justConfirmedReservationId}: ${(waError as Error).message}`,
+      // F1 (T7 m2): el log solo se pierde; la alerta queda hasta que alguien la resuelva. Una por cita por pagar.
+      await alertarCitaPorPagar(fila, CATEGORIA_PAGO_SOBRE_CITA_POR_PAGAR_CERRADA, {
+        expectedState: { status: 'ESPERANDO_PAGO o CREADA' },
+        observedState: { status: fila.status, venueId: fila.venueId, checkoutSessionId: session.id, eventId: event.id },
+      })
+    }
+    return
+  }
+  // Con el negocio en el contexto en cuanto se conoce: el log lo nombra y el candado demo ve sus avisos.
+  await conNegocio(fila.venueId, () =>
+    withClaimedEvent(
+      event,
+      'reservation-checkout',
+      async () => {
+        const lectura = await leerPagoDeLaCita(fila.id)
+        if (typeof lectura === 'string') {
+          throw new ServiceUnavailableError(
+            `La cita por pagar ${fila.id} todavía no se ve pagada en Stripe (${lectura})`,
+            'RESERVATION_CHECKOUT_NOT_PAID_YET',
           )
         }
-      }
-    } catch (mailError) {
-      logger.warn(
-        `[STRIPE CONNECT] confirmation email failed for reservation ${justConfirmedReservationId}: ${(mailError as Error).message}`,
-      )
-    }
-  }
+        await crearCitaPagada(fila.id, lectura)
+      },
+      // Materializado = la cita por pagar ya no espera (CREADA o, si otro camino la resolvió, la que quedó).
+      async () =>
+        (await prisma.reservationCheckout.findUnique({ where: { id: fila.id }, select: { status: true } }))?.status !== 'ESPERANDO_PAGO',
+    ),
+  )
 }
 
 async function processCheckoutExpired(event: VerifiedWebhookEvent) {
   const session = event.data as CheckoutSessionLike
   if (!session.id) {
     logger.warn('⚠️ [STRIPE CONNECT] checkout.session.expired without session id', { eventId: event.id })
+    return
+  }
+
+  // hz:ea4f509b:D7: la liga de una cita por pagar venció. Se cierra sólo si sigue esperando con ESA liga (A1) y se suelta su apartado.
+  // Es un CAS: repetir el aviso no cambia nada.
+  if (session.metadata?.type === 'reservation_checkout') {
+    const checkoutId = session.metadata.reservationCheckoutId
+    if (checkoutId && (await vencerCitaPorPagar(checkoutId, { checkoutSessionId: session.id }))) {
+      logger.info('⌛ [CITA POR PAGAR] La liga venció sin pago: se soltó el horario', { venueId: session.metadata.venueId, checkoutId })
+    }
     return
   }
 

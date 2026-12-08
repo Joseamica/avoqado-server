@@ -53,6 +53,10 @@ import {
   CreateRawMaterialSchema,
   UpdateRawMaterialSchema,
   AdjustStockSchema,
+  RegisterProductionSchema,
+  ListProductionRunsSchema,
+  UndoProductionSchema,
+  ListProducedInHouseSchema,
   GetRawMaterialsQuerySchema,
   RawMaterialIdParamsSchema,
   SetRawMaterialPresentationsSchema,
@@ -455,6 +459,72 @@ router.post(
   checkPermission('inventory:adjust'),
   validateRequest(AdjustStockSchema),
   rawMaterialController.adjustStock,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/inventory/production:
+ *   post:
+ *     tags: [Inventory - Raw Materials]
+ *     summary: Register in-house production («Registrar producción», hz:ddfcd1d0:D4)
+ *     description: >-
+ *       Adds stock to raw materials marked «Lo hacemos aquí» (`producedInHouse`), one batch per item at the raw
+ *       material's cost, in ONE transaction that also stores the run with its `idempotencyKey`. Same key + same items returns the
+ *       stored result (200, `replayed: true`) without adding again; same key + other items → 409 `PRODUCTION_KEY_REUSED`.
+ *       Each item carries `lastSeenProductionRunId` (the last production the screen showed); if the raw material has a newer
+ *       one, nothing is added and it answers 409 `PRODUCTION_NEWER_EXISTS` with the productions it had not seen.
+ *       Same permission (`inventory:adjust`) and plan (INVENTORY_TRACKING) as a manual stock entry.
+ */
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/inventory/production/raw-materials:
+ *   get:
+ *     tags: [Inventory - Raw Materials]
+ *     summary: Raw materials marked «Lo hacemos aquí» for the production dialog (hz:ddfcd1d0:D4)
+ *     description: >-
+ *       Active, in-house raw materials only, each with its `lastProduction`. Server-side `search`, pages of 50 (max 100)
+ *       by name, with `total`, `hasMore` and `nextOffset`.
+ */
+router.get(
+  '/production/raw-materials',
+  checkPermission('inventory:adjust'),
+  validateRequest(ListProducedInHouseSchema),
+  rawMaterialController.listProducedInHouse,
+)
+router.post(
+  '/production',
+  checkPermission('inventory:adjust'),
+  validateRequest(RegisterProductionSchema),
+  rawMaterialController.registerProduction,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/inventory/production/runs:
+ *   get:
+ *     tags: [Inventory - Raw Materials]
+ *     summary: Latest production runs, newest first, with who registered and who undid each (hz:ddfcd1d0:D4)
+ *     description: Pages of 20 (max 50) with `total`, `hasMore` and `nextOffset`.
+ * /api/v1/dashboard/venues/{venueId}/inventory/production/{runId}/undo:
+ *   post:
+ *     tags: [Inventory - Raw Materials]
+ *     summary: Undo a production run («Deshacer producción», hz:ddfcd1d0:D4)
+ *     description: >-
+ *       Takes out what the run added (its own batch first, then FIFO; what was already sold leaves the stock
+ *       negative, at the cost it entered with). The run is kept and marked undone with who and when. Idempotent:
+ *       an undone run returns `alreadyUndone: true` without writing. 409 `PRODUCTION_BATCH_QUARANTINED` if its batch is on hold.
+ */
+router.get(
+  '/production/runs',
+  checkPermission('inventory:adjust'),
+  validateRequest(ListProductionRunsSchema),
+  rawMaterialController.listProductionRuns,
+)
+router.post(
+  '/production/:runId/undo',
+  checkPermission('inventory:adjust'),
+  validateRequest(UndoProductionSchema),
+  rawMaterialController.undoProduction,
 )
 
 /**

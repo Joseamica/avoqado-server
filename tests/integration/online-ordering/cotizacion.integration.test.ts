@@ -572,6 +572,60 @@ describe('D8 · en qué renglón del carrito cae el premio de producto gratis (c
     expect(PESOS(cuenta.discountAmount)).toBe('147.00')
     expect(PESOS(filas._sum.amount!)).toBe('147.00')
   })
+
+  it('🔴 hz:6d7988af:D8: con centavos sobrantes el cupón queda en $0; la cotización anuncia la pieza y el total que guardará el folio', async () => {
+    // Cafés de $10 y un té de $20, casi todo rebajado por el motor, cupón del 50 % y producto gratis que admite los dos. El cupón nace
+    // sobre unos centavos y, con el premio, queda en $0: la tienda lo descarta y ya no lo manda. Lo cotizado tiene que ser lo que guarda
+    // el folio con lo que la tienda sí manda. Varias formas del carrito y del sobrante, porque el renglón depende de cómo caen los centavos.
+    const categoria = await prisma.menuCategory.findFirstOrThrow({ where: { venueId }, select: { id: true } })
+    const producto = async (name: string, price: number) =>
+      (
+        await prisma.product.create({
+          data: { venueId, categoryId: categoria.id, name, sku: `D8-${name}-${RUN}`, price, availableOnline: true },
+        })
+      ).id
+    const cafe10 = await producto('Cafe10', 10)
+    const te20 = await producto('Te20', 20)
+    const carros = [
+      [
+        { productId: cafe10, quantity: 3 },
+        { productId: te20, quantity: 1 },
+      ],
+      [1, 2, 3].map(() => ({ productId: cafe10, quantity: 1 })).concat([{ productId: te20, quantity: 1 }]),
+      [
+        { productId: te20, quantity: 1 },
+        { productId: cafe10, quantity: 3 },
+      ],
+    ]
+    let cuponEnCeroConPremio = 0
+    for (const carro of carros) {
+      for (const motor of [49.95, 49.96, 49.97, 49.98]) {
+        const e = await cafeGratis()
+        await prisma.discount.update({ where: { id: e.automaticoId }, data: { value: motor } })
+        await prisma.discount.update({ where: { id: e.cuponId }, data: { value: 50 } })
+        const q = await cotizarConBeneficios(venueId, carro, {
+          customerId: e.clientaId,
+          eleccion: { cupon: e.codigo, premioId: e.premioId },
+        })
+        // Lo que la tienda manda al confirmar: lo elegido menos lo descartado.
+        const manda: EleccionDeBeneficios = {
+          ...(q.descartados!.includes('CUPON') ? {} : { cupon: e.codigo }),
+          ...(q.descartados!.includes('PREMIO') ? {} : { premioId: e.premioId }),
+        }
+        if (q.descartados!.includes('CUPON') && manda.premioId) cuponEnCeroConPremio++
+        const real = await estrictoCon(carro, e.clientaId, manda)
+        const caso = { carro: carro.length, motor }
+        expect({ caso, total: PESOS(q.totalConBeneficios!), renglon: premioDe(q.aplicados!)?.lineIndex }).toEqual({
+          caso,
+          total: PESOS(real.total),
+          renglon: premioDe(real.aplicados)?.lineIndex,
+        })
+        expect({ caso, filas: montos(q.aplicados!) }).toEqual({ caso, filas: montos(real.aplicados) })
+      }
+    }
+    // La prueba de verdad pasa por el caso (cupón descartado con el premio puesto), no sólo por los de alrededor.
+    expect(cuponEnCeroConPremio).toBeGreaterThan(0)
+  })
 })
 
 describe('S10 · r5 #2: el desglose no se trunca en silencio', () => {

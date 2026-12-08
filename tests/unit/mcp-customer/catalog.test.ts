@@ -280,6 +280,7 @@ it('ninguna tanda del directorio incluye herramientas prohibidas, y todas están
   const escrituras = DIRECTORY_TIERS.find((t: { name: string }) => t.name === 'escrituras')
   const conEfectosExternos = [
     'reschedule_reservation',
+    'change_reservation_class',
     'cancel_reservation',
     'set_reservation_status',
     'create_reservation',

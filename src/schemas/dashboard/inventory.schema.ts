@@ -66,6 +66,8 @@ const recipeLineQuantity = () =>
 // RAW MATERIAL SCHEMAS
 // ==========================================
 
+export const COSTO_MAYOR_A_CERO =
+  'El costo por unidad debe ser mayor a cero. Si lo hacen ustedes y su costo ya va en la receta, marca «Lo hacemos aquí».'
 // El costo por unidad (y el precio del proveedor) se guarda con 8 decimales (hz:ca369b5a:D1): un costo positivo más chico se guardaba
 // en $0 con un «creado» de confirmación (Codex D1 código r2 #5). El negativo o el cero los rechaza `.positive()` con su texto.
 const seGuardaMayorACero = (v: number) => v <= 0 || new Decimal(v).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).gt(0)
@@ -76,6 +78,10 @@ const COSTO_MUY_GRANDE = 'El costo por unidad debe ser menor a $1,000,000'
 /** Un costo o precio por unidad que se guarda tal cual en una columna de 8 decimales (los seis de hz:ca369b5a:D1). */
 const costoQueSeGuarda = (mayorACero: string) =>
   z.number().positive(mayorACero).refine(seGuardaMayorACero, COSTO_NO_CABE).refine(cabeEnLaColumna, COSTO_MUY_GRANDE)
+/** Como `costoQueSeGuarda`, pero admite $0: un insumo «Lo hacemos aquí» (hz:ddfcd1d0:D4). El $0 sin la casilla lo rechazan el refine
+ *  del alta y `updateRawMaterial`, que ven lo guardado. */
+const costoQueSeGuardaOCero = (negativo: string) =>
+  z.number().min(0, negativo).refine(seGuardaMayorACero, COSTO_NO_CABE).refine(cabeEnLaColumna, COSTO_MUY_GRANDE)
 
 export const CreateRawMaterialSchema = z.object({
   body: z
@@ -90,11 +96,21 @@ export const CreateRawMaterialSchema = z.object({
       minimumStock: z.number().min(0, 'El stock mínimo no puede ser negativo'),
       reorderPoint: z.number().min(0, 'El punto de reorden no puede ser negativo'),
       maximumStock: z.number().min(0).nullish(), // Accept null, undefined, or number
-      costPerUnit: costoQueSeGuarda('El costo por unidad debe ser mayor a cero'),
-      avgCostPerUnit: costoQueSeGuarda('El costo promedio debe ser mayor a cero').nullish(), // Accept null, undefined, or number
+      costPerUnit: costoQueSeGuardaOCero('El costo por unidad no puede ser negativo'),
+      // Codex código r1 #1 (hz:ddfcd1d0:D4): ≥ 0, no > 0. El panel manda el costo promedio igual al costo, y un insumo «Lo hacemos
+      // aquí» se da de alta a $0; con «positive» el alta desde el panel fallaba siempre. El costo en sí lo cuida el refine de abajo.
+      avgCostPerUnit: costoQueSeGuardaOCero('El costo promedio no puede ser negativo').nullish(),
       perishable: z.boolean().default(false),
       shelfLifeDays: z.number().int().positive().nullish(), // Accept null, undefined, or number
       notifyOnLowStock: z.boolean().optional(),
+      // «Lo hacemos aquí» (hz:ddfcd1d0:D4): aparece en «Registrar producción».
+      producedInHouse: z.boolean().optional(),
+    })
+    // Costo $0 sólo para lo que se hace aquí: su costo ya va en la receta del producto que lo vende (la pieza horneada dentro de
+    // la receta de la concha). Un insumo comprado sigue pidiendo su costo.
+    .refine(data => data.costPerUnit > 0 || data.producedInHouse === true, {
+      message: COSTO_MAYOR_A_CERO,
+      path: ['costPerUnit'],
     })
     .refine(data => data.minimumStock <= data.reorderPoint, {
       message: 'El stock mínimo debe ser menor o igual al punto de reorden',
@@ -160,11 +176,13 @@ export const UpdateRawMaterialSchema = z.object({
       minimumStock: z.number().min(0).optional(),
       reorderPoint: z.number().min(0).optional(),
       maximumStock: z.number().min(0).nullish(), // Accept null, undefined, or number
-      costPerUnit: costoQueSeGuarda('El costo por unidad debe ser mayor a cero').optional(),
+      // Un $0 sólo vale con «Lo hacemos aquí»; como depende de lo guardado, lo decide `updateRawMaterial` (hz:ddfcd1d0:D4).
+      costPerUnit: costoQueSeGuardaOCero('El costo por unidad no puede ser negativo').optional(),
       perishable: z.boolean().optional(),
       shelfLifeDays: z.number().int().positive().nullish(), // Accept null, undefined, or number
       active: z.boolean().optional(),
       notifyOnLowStock: z.boolean().optional(),
+      producedInHouse: z.boolean().optional(),
     })
     .refine(
       data => {
@@ -1310,3 +1328,75 @@ export type ProductWizardStep2Dto = z.infer<typeof ProductWizardStep2Schema>['bo
 export type ProductWizardStep3SimpleStockDto = z.infer<typeof ProductWizardStep3SimpleStockSchema>['body']
 export type ProductWizardStep3RecipeDto = z.infer<typeof ProductWizardStep3RecipeSchema>['body']
 export type CreateProductWithInventoryDto = z.infer<typeof CreateProductWithInventorySchema>['body']
+
+// ==========================================
+// «REGISTRAR PRODUCCIÓN» (hz:ddfcd1d0:D4)
+// ==========================================
+
+// Codex código r2 #6: exacto, como el MCP. La tolerancia de antes dejaba pasar 1.0000000001 y el costo se calculaba con ella.
+const conTresDecimales = (n: number) => new Decimal(n).decimalPlaces() <= 3
+
+export const RegisterProductionSchema = z.object({
+  params: z.object({
+    venueId: z.string().cuid(),
+  }),
+  body: z.object({
+    idempotencyKey: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{8,100}$/, 'La clave del registro no es válida. Cierra la ventana y vuelve a intentar.'),
+    items: z
+      .array(
+        z.object({
+          rawMaterialId: cuidLikeId(),
+          quantity: z
+            .number({ invalid_type_error: 'La cantidad debe ser un número' })
+            .finite('La cantidad debe ser un número finito')
+            // Codex código r1 #8: 0.001, no «> 0». La tolerancia de 3 decimales dejaba pasar 0.0000000001, que se guarda como 0.
+            .min(0.001, 'La cantidad mínima es 0.001')
+            .max(999_999, 'La cantidad es demasiado grande')
+            .refine(conTresDecimales, 'La cantidad admite a lo más 3 decimales'),
+          // Dirección A (7-dic): la última producción de este insumo que enseñaba el panel (`null`: ninguna). Obligatoria: un
+          // panel que no la manda no puede saber si está repitiendo una tanda que ya entró.
+          lastSeenProductionRunId: z
+            .string({ required_error: 'Recarga la página para registrar la producción.' })
+            .regex(/^[A-Za-z0-9_-]{1,100}$/, 'La última producción vista no es válida')
+            .nullable(),
+        }),
+      )
+      .min(1, 'Agrega al menos un insumo')
+      // Con código: el panel deja la captura abierta y lo dice (Codex r2 #5 / r5 #4).
+      .refine(items => items.length <= 100, {
+        message: 'Registra a lo más 100 insumos a la vez',
+        params: { code: 'PRODUCTION_TOO_MANY_ITEMS' },
+      })
+      .refine(items => new Set(items.map(i => i.rawMaterialId)).size === items.length, {
+        message: 'Cada insumo va una sola vez en el registro',
+        params: { code: 'PRODUCTION_DUPLICATE_ITEM' },
+      }),
+  }),
+})
+
+export type RegisterProductionDto = z.infer<typeof RegisterProductionSchema>['body']
+
+/** «Últimas producciones» (historial con «Deshacer»). */
+export const ListProductionRunsSchema = z.object({
+  params: z.object({ venueId: z.string().cuid() }),
+  query: z.object({
+    offset: z.coerce.number().int('La página no es válida').min(0, 'La página no es válida').optional(),
+    limit: z.coerce.number().int('El tamaño de página no es válido').min(1, 'El tamaño de página no es válido').optional(),
+  }),
+})
+
+/** «Deshacer producción» (founder, 7-dic). */
+export const UndoProductionSchema = z.object({
+  params: z.object({ venueId: z.string().cuid(), runId: cuidLikeId() }),
+})
+
+export const ListProducedInHouseSchema = z.object({
+  params: z.object({ venueId: z.string().cuid() }),
+  query: z.object({
+    search: z.string().max(100, 'La búsqueda es demasiado larga').optional(),
+    offset: z.coerce.number().int('La página no es válida').min(0, 'La página no es válida').optional(),
+    limit: z.coerce.number().int('El tamaño de página no es válido').min(1, 'El tamaño de página no es válido').optional(),
+  }),
+})

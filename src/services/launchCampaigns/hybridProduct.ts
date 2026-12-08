@@ -6,11 +6,37 @@ import type { HybridOfferDefinition } from './hybridOffer.schema'
 /** The Plan Básico is a FEATURES offer marked `basicPlan`; its key is not a tier and never gets a list price. */
 export const BASIC_PLAN_KEY = 'PLAN:BASICO' as const
 
-export type ProductKey = `FEATURE:${string}` | 'PLAN:PRO' | 'PLAN:PREMIUM' | typeof BASIC_PLAN_KEY
+/** Planes libres (A5): a plan by its id (`PLAN:<id>`), and its yearly list (`PLAN:<id>:YEARLY`). */
+export type ProductKey = `FEATURE:${string}` | 'PLAN:PRO' | 'PLAN:PREMIUM' | typeof BASIC_PLAN_KEY | `PLAN:${string}`
+
+export type IntervaloDelPlan = 'MONTHLY' | 'YEARLY'
+
+/**
+ * The key of a plan's list: `PLAN:<id>` monthly, `PLAN:<id>:YEARLY` yearly (two lists per plan). The monthly list of Pro and
+ * Premium by their id is today's `PLAN:PRO` / `PLAN:PREMIUM`. Locks over several lists go in the ascending order of this key
+ * (`lockProducts` sorts it).
+ */
+export function llaveDeLaListaDelPlan(planId: string, interval: IntervaloDelPlan): ProductKey {
+  return interval === 'YEARLY' ? `PLAN:${planId}:YEARLY` : `PLAN:${planId}`
+}
+
+/**
+ * The three identities of a plan's list, all unique in Postgres. The monthly one is today's (`L_PLAN_PRO`, `lista-plan-pro`). The
+ * yearly one carries its mark at the FRONT (`LA_PLAN_<id>`, `lista-anual-plan-<id>`): a plan id may contain `_` and the slug turns
+ * it into `-`, so any mark at the end (`PLAN_PRO_A`) is also the monthly list of the plan `PRO_A`. With the mark in front, no
+ * yearly code or slug can equal a monthly one, and `LA_PLAN_` + a 24-character id still fits the 32 of a campaign code.
+ */
+export function identidadDeLaListaDelPlan(planId: string, interval: IntervaloDelPlan): { key: ProductKey; code: string; slug: string } {
+  const tail = `PLAN_${planId}`
+  const slugTail = tail.toLowerCase().replace(/_/g, '-')
+  return interval === 'YEARLY'
+    ? { key: llaveDeLaListaDelPlan(planId, interval), code: `LA_${tail}`, slug: `lista-anual-${slugTail}` }
+    : { key: llaveDeLaListaDelPlan(planId, interval), code: `L_${tail}`, slug: `lista-${slugTail}` }
+}
 
 /** The single product an offer prices, or null for bundles/choice (they never enter the list-price rule). */
 export function productKeyOf(definition: HybridOfferDefinition): ProductKey | null {
-  if (definition.kind === 'PLAN') return `PLAN:${definition.planTier}`
+  if (definition.kind === 'PLAN') return llaveDeLaListaDelPlan((definition.planId ?? definition.planTier)!, definition.terms.interval)
   if (definition.kind === 'FEATURES' && definition.basicPlan === true) return BASIC_PLAN_KEY
   if (definition.kind === 'FEATURES' && definition.featureCodes.length === 1) return `FEATURE:${definition.featureCodes[0]}`
   return null
@@ -23,7 +49,7 @@ export function productKeyOf(definition: HybridOfferDefinition): ProductKey | nu
 export function productKeySql(alias: string): Prisma.Sql {
   if (!/^[a-z_]+$/.test(alias)) throw new Error(`Invalid SQL alias: ${alias}`)
   const d = Prisma.raw(`${alias}.definition`)
-  return Prisma.sql`(CASE WHEN ${d}->>'kind' = 'PLAN' THEN 'PLAN:' || (${d}->>'planTier') WHEN ${d}->>'kind' = 'FEATURES' AND ${d}->>'basicPlan' = 'true' THEN 'PLAN:BASICO' WHEN ${d}->>'kind' = 'FEATURES' AND jsonb_array_length(${d}->'featureCodes') = 1 THEN 'FEATURE:' || (${d}->'featureCodes'->>0) END)`
+  return Prisma.sql`(CASE WHEN ${d}->>'kind' = 'PLAN' THEN 'PLAN:' || COALESCE(${d}->>'planId', ${d}->>'planTier') || (CASE WHEN ${d}->'terms'->>'interval' = 'YEARLY' THEN ':YEARLY' ELSE '' END) WHEN ${d}->>'kind' = 'FEATURES' AND ${d}->>'basicPlan' = 'true' THEN 'PLAN:BASICO' WHEN ${d}->>'kind' = 'FEATURES' AND jsonb_array_length(${d}->'featureCodes') = 1 THEN 'FEATURE:' || (${d}->'featureCodes'->>0) END)`
 }
 
 /** Catalog price writes queue on the product locks behind each other (list saves, groups, the editor): room to wait. */

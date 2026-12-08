@@ -18,7 +18,7 @@ jest.mock('@/services/billing/funcionesListas', () => mockInterruptor)
 const mockRepartos = jest.fn()
 jest.mock('@/services/access/repartosDeLaOferta', () => ({ repartosPublicados: (...a: unknown[]) => mockRepartos(...a) }))
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
-import { REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
+import { funcionesClasicas, REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 const pub = { id: 'pub', definitionHash: 'pub-hash', stripePriceId: 'price_test', stripeProductId: 'prod_test' }
 const purchase = {
   id: 'purchase',
@@ -102,7 +102,7 @@ describe('provisioning the accepted intent', () => {
     const version = (numero: number, pro: readonly string[] = REPARTO_V1.PRO) => ({
       numero,
       publicadaEn: new Date(2026, 10, numero),
-      reparto: { ...REPARTO_V1, PRO: pro },
+      ...funcionesClasicas({ ...REPARTO_V1, PRO: pro }),
     })
     /** v3 mete CFDI a Pro y v4 lo saca: la vigente vuelve a ser igual a la aceptada, pero una intermedia cambió el plan. */
     const metioYSaco: Repartos = { vigente: 4, versiones: [version(1), version(2), version(3, [...REPARTO_V1.PRO, 'X_NUEVA']), version(4)] }
