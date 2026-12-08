@@ -1,7 +1,7 @@
 import { prismaMock } from '../../../__helpers__/setup'
 import { activeWindowWhere, organizationHasFeatureAccess } from '@/services/access/basePlan.service'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
-import { REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
+import { funcionesClasicas, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 
 // Repartos simulados: el portón lee las versiones publicadas (`repartosPublicados`); sin simulación, la v1 de verdad.
 let mockRepartos: Repartos | null = null
@@ -12,8 +12,8 @@ jest.mock('@/services/access/repartosDeLaOferta', () => {
 const conGratis = (code: string): Repartos => ({
   vigente: 2,
   versiones: [
-    { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
-    { numero: 2, publicadaEn: new Date('2026-12-01'), reparto: { ...REPARTO_V1, FREE: [code] } },
+    { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+    { numero: 2, publicadaEn: new Date('2026-12-01'), ...funcionesClasicas({ ...REPARTO_V1, FREE: [code] }) },
   ],
 })
 afterEach(() => {
@@ -98,9 +98,13 @@ describe('the organization gate reads the same plan rule as one branch (condicio
       mockRepartos = {
         vigente: 4,
         versiones: [
-          { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
-          { numero: 3, publicadaEn: new Date('2026-06-01T00:00:00Z'), reparto: { ...REPARTO_V1, PRO: [...REPARTO_V1.PRO, 'CFDI'] } },
-          { numero: 4, publicadaEn: v4, reparto: REPARTO_V1 },
+          { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+          {
+            numero: 3,
+            publicadaEn: new Date('2026-06-01T00:00:00Z'),
+            ...funcionesClasicas({ ...REPARTO_V1, PRO: [...REPARTO_V1.PRO, 'CFDI'] }),
+          },
+          { numero: 4, publicadaEn: v4, ...funcionesClasicas(REPARTO_V1) },
         ],
       }
       prismaMock.venue.findFirst.mockResolvedValue(null)
