@@ -191,15 +191,6 @@ describe('D9 · Puede que esta cita ya exista', () => {
     expect(e.details?.existing?.id).toBe(buscada.id)
   })
 
-  it('el formato histórico «+5524681357» empata con «+55 2468 1357» (Codex r3 #3)', async () => {
-    const w = nextWindow()
-    await createReservation(venueId, { ...w, duration: 60, productId: productA, guestName: 'Iris', guestPhone: '+5524681399' }, conBandera)
-    const e = await errorDe(
-      createReservation(venueId, { ...w, duration: 60, productId: productA, guestName: 'Iris', guestPhone: '+55 2468 1399' }, conBandera),
-    )
-    expect(e).toMatchObject({ code: POSSIBLE_DUPLICATE_RESERVATION })
-  })
-
   it('un servicio del tipo viejo SERVICE también avisa (Codex r3 #2)', async () => {
     const viejo = await prisma.product.update({ where: { id: productB }, data: { type: 'SERVICE' } })
     try {

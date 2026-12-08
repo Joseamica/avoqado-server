@@ -27,9 +27,6 @@ const mismosServicios = (a: string[], b: string[]) => a.length === b.length && [
 /** Páginas de la búsqueda: todas las citas activas de ESE minuto en la sucursal, por partes (Codex r3 #6: sin tope que esconda). */
 const PAGINA = 100
 
-/** Codex r3 #3: sin espacios ni signos antes de comparar, para que «+55 2468 1357» se lea como el «+5524681357» histórico. */
-const sinFormato = (t: string | null | undefined) => (t ? t.replace(/[\s\-().]/g, '') : t)
-
 export async function buscarCitaIgual(
   tx: Prisma.TransactionClient,
   venueId: string,
@@ -38,7 +35,9 @@ export async function buscarCitaIgual(
   const telefonoDelCliente = pedido.customerId
     ? ((await tx.customer.findFirst({ where: { id: pedido.customerId, venueId }, select: { phone: true } }))?.phone ?? null)
     : null
-  const telefonos = [pedido.guestPhone, telefonoDelCliente].map(sinFormato).filter((t): t is string => !!t && t.length > 0)
+  // «El mismo teléfono» es la regla de toda la plataforma (`phonesMatch`), no una propia de D9 (Codex r4 #2 y #3: cada limpieza
+  // extra abría otro caso; los formatos exóticos quedan en docs/audit/huecos-extremadamente-raros.md del workspace).
+  const telefonos = [pedido.guestPhone, telefonoDelCliente].filter((t): t is string => !!t && t.trim().length > 0)
   if (!pedido.customerId && telefonos.length === 0) return null
 
   const minuto = new Date(pedido.startsAt)
@@ -73,7 +72,7 @@ export async function buscarCitaIgual(
     for (const c of candidatas) {
       const mismaPersona =
         (!!pedido.customerId && c.customerId === pedido.customerId) ||
-        telefonos.some(t => phonesMatch(t, sinFormato(c.guestPhone)) || phonesMatch(t, sinFormato(c.customer?.phone)))
+        telefonos.some(t => phonesMatch(t, c.guestPhone) || phonesMatch(t, c.customer?.phone))
       if (!mismaPersona) continue
       let servicios: string[]
       try {
