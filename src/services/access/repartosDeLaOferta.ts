@@ -2,8 +2,9 @@
  * Planes editables F2 (Task 8): los repartos de las versiones PUBLICADAS de la oferta, para el acceso y para vender.
  *
  * Lee las versiones con número (`PUBLISHED` o `SUPERSEDED`, en orden) y el puntero `vigente` en UNA sola sentencia SQL, que en
- * Postgres ve una sola foto (Task 10: sin abrir otra transacción, ver `leer`). El reparto de cada una sale de su definición
- * (`repartoDeDefinicion`: sin listas, las de la v1).
+ * Postgres ve una sola foto (Task 10: sin abrir otra transacción, ver `leer`). Las funciones de cada una salen de su definición,
+ * v1 o v2, leída por `aV2` (Planes libres, A4): `porPlan`, cada plan por su id, y de ahí `reparto` (Gratis, Pro y Premium; una v1
+ * sin listas trae las de `REPARTO_V1`).
  *
  * 🔴 Una definición que no pasa el esquema:
  * - para el ACCESO hereda el reparto de la versión anterior (o el de la v1) y lo dice con `logger.error` y su número. Con el
@@ -14,8 +15,17 @@
 import type { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { ofertaRota, planOfferDefinition, repartoDeDefinicion } from '../billing/planOffer'
-import { REPARTO_V1, REPARTOS_V1, repartoVigente, type RepartoDePlanes, type Repartos, type VersionPublicada } from './repartoDePlanes'
+import { leerDefinicionGuardada, ofertaRota } from '../billing/planOffer'
+import { aV2, type CualquierDefinicion } from '../billing/planOfferV2'
+import {
+  funcionesClasicas,
+  REPARTO_V1,
+  REPARTOS_V1,
+  repartoVigente,
+  type RepartoDePlanes,
+  type Repartos,
+  type VersionPublicada,
+} from './repartoDePlanes'
 
 const TTL_MS = 30_000
 /** Las versiones se publican una por una a mano: pasar de aquí es un error, no una página más. El publicador no deja pasarlo (b23 #8). */
@@ -37,8 +47,13 @@ export function olvidarRepartos(): void {
   generacion++
 }
 
-const congelar = (r: RepartoDePlanes): RepartoDePlanes =>
-  Object.freeze({ FREE: Object.freeze([...r.FREE]), PRO: Object.freeze([...r.PRO]), PREMIUM: Object.freeze([...r.PREMIUM]) })
+type FuncionesDeLaVersion = Pick<VersionPublicada, 'reparto' | 'porPlan'>
+
+/** Las funciones de cada plan de `def`, congeladas: `porPlan` por id y `reparto` con esas mismas listas de Gratis, Pro y Premium. */
+export function funcionesDeLaDefinicion(def: CualquierDefinicion): FuncionesDeLaVersion {
+  const porPlan = Object.freeze(Object.fromEntries(aV2(def).planes.map(p => [p.id, Object.freeze([...p.features])])))
+  return { porPlan, reparto: Object.freeze({ FREE: porPlan.FREE, PRO: porPlan.PRO, PREMIUM: porPlan.PREMIUM }) }
+}
 
 export async function repartosPublicados(
   /**
@@ -103,13 +118,13 @@ async function leer(db: Prisma.TransactionClient = prisma): Promise<Lectura> {
   const puntero = filas[0].currentVersionId
 
   let rota: { versionId: string; motivo: string } | null = null
-  let anterior: RepartoDePlanes = REPARTO_V1
+  let anterior: FuncionesDeLaVersion = funcionesClasicas(REPARTO_V1)
   const versiones: VersionPublicada[] = []
   for (const f of filas) {
-    const r = planOfferDefinition.safeParse(f.definition)
-    if (r.success) anterior = congelar(repartoDeDefinicion(r.data))
+    const leida = leerDefinicionGuardada(f.definition)
+    if (leida.ok) anterior = funcionesDeLaDefinicion(leida.definicion)
     else {
-      const motivo = r.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ')
+      const { motivo } = leida
       logger.error('🚨 repartosPublicados: una versión publicada no pasa el esquema; el acceso usa el reparto de la anterior', {
         number: f.number,
         versionId: f.id,
@@ -117,7 +132,7 @@ async function leer(db: Prisma.TransactionClient = prisma): Promise<Lectura> {
       })
       if (f.id === puntero) rota = { versionId: f.id, motivo }
     }
-    versiones.push(Object.freeze({ numero: f.number, publicadaEn: f.publishedAt, reparto: anterior }))
+    versiones.push(Object.freeze({ numero: f.number, publicadaEn: f.publishedAt, ...anterior }))
   }
 
   const actual = filas.find(f => f.id === puntero)

@@ -31,12 +31,9 @@ jest.mock('@/services/reservation/noShowNotices.service', () => ({
 import { prismaMock } from '@tests/__helpers__/setup'
 import {
   abrirOrdenTrasLlegada,
-  bloquearClaseYReserva,
   checkInReservation,
   checkInReservationAndOpenOrder,
   CLASE_CANCELADA_MSG,
-  enTxDelKiosco,
-  ReservaMovidaError,
   RESERVATION_NOT_CHECKINABLE,
 } from '@/services/reservation/checkIn.service'
 import { previewUndoNoShow, undoNoShow } from '@/services/reservation/undoNoShow.service'
@@ -44,8 +41,8 @@ import { checkInByIdentifier } from '@/services/reservation/kioskCheckIn.service
 
 /**
  * hz:d46b99a0:D1 — el kiosco no registra llegadas ni corrige «No asistió» en una clase cancelada, y toma los candados en el
- * orden de la cancelación (clase `FOR SHARE` → reserva `FOR UPDATE`). Si la reserva se movió de clase a media transacción,
- * vuelve a empezar (hasta 3 veces más) y después 409.
+ * orden de la cancelación (clase → reserva `FOR UPDATE`). Una reserva nunca cambia de clase (cambiar es cancelar y reservar
+ * otra, hz:ea4f509b:D2): ya no hay «se movió a media transacción».
  */
 const NOW = new Date('2026-11-28T18:00:00.000Z')
 const KIOSK = { type: 'SERVICE' as const, servicePrincipalId: 'kiosk' }
@@ -92,7 +89,7 @@ beforeEach(() => {
   ;(prismaMock.$queryRaw as jest.Mock).mockImplementation(async (sql: TemplateStringsArray, ...vals: unknown[]) => {
     const text = sql.join('?')
     sqls.push({ sql: text, vals })
-    if (text.includes('FROM "ClassSession"')) return [{ status: clases[vals[0] as string] }]
+    if (text.includes('FROM "ClassSession"') || text.includes('UPDATE "ClassSession"')) return [{ status: clases[vals[0] as string] }]
     if (text.includes('FOR UPDATE OF r')) return [{ guestPhone: null, customerPhone: '+525512345678' }]
     if (text.includes('pg_advisory_xact_lock')) return [{}]
     if (text.includes('FROM "Reservation"') && text.includes('FOR UPDATE'))
@@ -125,6 +122,8 @@ beforeEach(() => {
 /** Posición del primer SQL que cumple `pred`. */
 const pos = (pred: (s: string) => boolean) => sqls.findIndex(q => pred(q.sql))
 const claseShare = (s: string) => s.includes('FROM "ClassSession"') && s.includes('FOR SHARE')
+/** «Sí llegó» toma la clase en exclusiva y la escribe (hz:ea4f509b:D2, Codex r3 #2); el orden clase → reserva es el mismo. */
+const claseEscrita = (s: string) => s.includes('UPDATE "ClassSession"') && s.includes('RETURNING status')
 const reservaUpdate = (s: string) => s.includes('FROM "Reservation"') && s.includes('FOR UPDATE')
 const kioskCmd = { reservationId: 'res-1', venueId: 'v1', actor: KIOSK, source: 'KIOSK' as const, now: NOW }
 
@@ -176,8 +175,8 @@ describe('D1 · clase cancelada en el kiosco', () => {
     sqls = []
     estado = 'NO_SHOW'
     await undoNoShow(prismaMock as any, kioskCmd)
-    expect(pos(claseShare)).toBeGreaterThanOrEqual(0)
-    expect(pos(claseShare)).toBeLessThan(pos(reservaUpdate))
+    expect(pos(claseEscrita)).toBeGreaterThanOrEqual(0)
+    expect(pos(claseEscrita)).toBeLessThan(pos(reservaUpdate))
 
     sqls = []
     estado = 'CONFIRMED'
@@ -197,34 +196,24 @@ describe('D1 · clase cancelada en el kiosco', () => {
     expect(pos(claseShare)).toBeLessThan(pos(s => s.includes('pg_advisory_xact_lock')))
   })
 
-  it('la reserva cambió de clase entre la lectura y el candado ⇒ ReservaMovidaError; enTxDelKiosco reintenta y la 2.ª vuelta bloquea la clase nueva', async () => {
-    leidas = ['cs-1', 'cs-2']
-    bloqueadas = ['cs-2']
-    await expect(bloquearClaseYReserva(prismaMock as any, 'v1', 'res-1')).rejects.toBeInstanceOf(ReservaMovidaError)
-
-    leidas = ['cs-1', 'cs-2']
-    bloqueadas = ['cs-2']
-    sqls = []
-    const out = await enTxDelKiosco(tx => checkInReservation(tx, kioskCmd))
-    expect(out.outcome).toBe('CHECKED_IN')
-    expect(sqls.filter(q => claseShare(q.sql)).map(q => q.vals[0])).toEqual(['cs-1', 'cs-2'])
-    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
-  })
-
-  it('enTxDelKiosco: 4 vueltas movidas ⇒ 409', async () => {
-    const fn = jest.fn(async () => {
-      throw new ReservaMovidaError()
+  // hz:ea4f509b:D2 (Codex r4 #6): la cola por teléfono que corrige un «No asistió» toma la clase en exclusiva DESDE EL PRINCIPIO. Antes
+  // la pedía compartida y luego `undoNoShow` la pedía en exclusiva: dos kioscos a la vez sobre la misma clase se esperaban uno al otro.
+  it('KIOSK: la cola por teléfono sobre un «No asistió» pide la clase en exclusiva primero, no compartida y luego exclusiva', async () => {
+    estado = 'NO_SHOW'
+    prismaMock.reservation.findMany.mockResolvedValue([fila()] as any) // la búsqueda por teléfono ya la ve «No asistió»
+    await checkInByIdentifier({
+      venueId: 'v1',
+      terminalId: null,
+      stationKey: 'B',
+      identifier: '55 1234 5678',
+      now: NOW,
+      occurredAt: new Date(NOW.getTime() - 1000),
+      opId: 'op-ns',
     })
-    await expect(enTxDelKiosco(fn)).rejects.toMatchObject({ statusCode: 409, code: RESERVATION_NOT_CHECKINABLE })
-    expect(fn).toHaveBeenCalledTimes(4)
-
-    // 3 movidas y la 4.ª sale: no hay 409.
-    let n = 0
-    const casi = jest.fn(async () => {
-      if (++n < 4) throw new ReservaMovidaError()
-      return 'ok'
-    })
-    await expect(enTxDelKiosco(casi)).resolves.toBe('ok')
+    // El primer candado de la clase es el exclusivo (un FOR SHARE después ya no espera: el candado es suyo).
+    expect(pos(s => s.includes('"ClassSession"'))).toBe(pos(claseEscrita))
+    expect(pos(claseEscrita)).toBeGreaterThanOrEqual(0)
+    expect(pos(claseEscrita)).toBeLessThan(pos(s => s.includes('FOR UPDATE OF r')))
   })
 
   // Tarjeta de sellos, fase 3 (hz:ca384958:D4, S4, r4 #2): el panel, el POS y el asistente ya no registran una llegada NUEVA en
@@ -259,16 +248,6 @@ describe('D1 · clase cancelada en el kiosco', () => {
       await checkInReservation(prismaMock as any, { ...kioskCmd, source: 'DASHBOARD', actor: humano })
       expect(pos(claseShare)).toBeGreaterThanOrEqual(0)
       expect(pos(claseShare)).toBeLessThan(pos(reservaUpdate))
-    })
-
-    it('la reserva cambió de clase a media transacción ⇒ 409 RESERVATION_NOT_CHECKINABLE (sin reintento fuera del kiosco), nunca un 500', async () => {
-      leidas = ['cs-1']
-      bloqueadas = ['cs-2']
-      await expect(checkInReservation(prismaMock as any, { ...kioskCmd, source: 'DASHBOARD', actor: humano })).rejects.toMatchObject({
-        statusCode: 409,
-        code: RESERVATION_NOT_CHECKINABLE,
-      })
-      expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
     })
 
     it('en una clase vigente el panel sigue registrando la llegada', async () => {
@@ -317,11 +296,11 @@ describe('D1 · clase cancelada en el kiosco', () => {
       },
     )
 
-    it('el candado de la clase (FOR SHARE) va antes que el de la reserva, como la cancelación', async () => {
+    it('el candado de la clase (exclusivo, escrito) va antes que el de la reserva, como la cancelación', async () => {
       estado = 'NO_SHOW'
       await undoNoShow(prismaMock as any, { ...kioskCmd, source: 'DASHBOARD', actor: humano })
-      expect(pos(claseShare)).toBeGreaterThanOrEqual(0)
-      expect(pos(claseShare)).toBeLessThan(pos(reservaUpdate))
+      expect(pos(claseEscrita)).toBeGreaterThanOrEqual(0)
+      expect(pos(claseEscrita)).toBeLessThan(pos(reservaUpdate))
     })
 
     it('reintento de una corrección ya hecha en una clase que después se canceló ⇒ ALREADY_UNDONE, no 409', async () => {
@@ -335,17 +314,6 @@ describe('D1 · clase cancelada en el kiosco', () => {
       } as any)
       const out = await undoNoShow(prismaMock as any, { ...kioskCmd, source: 'DASHBOARD', actor: humano })
       expect(out.outcome).toBe('ALREADY_UNDONE')
-      expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
-    })
-
-    it('la reserva cambió de clase a media corrección ⇒ 409 (sin reintento fuera del kiosco), nunca un 500', async () => {
-      estado = 'NO_SHOW'
-      leidas = ['cs-1']
-      bloqueadas = ['cs-2']
-      await expect(undoNoShow(prismaMock as any, { ...kioskCmd, source: 'DASHBOARD', actor: humano })).rejects.toMatchObject({
-        statusCode: 409,
-        code: 'NO_SHOW_UNDO_NOT_APPLICABLE',
-      })
       expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
     })
 

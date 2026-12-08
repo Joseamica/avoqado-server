@@ -2,8 +2,9 @@
  * Planes editables (B4, Task 1): UNA lectura pública de los planes pagados. Sólo campos públicos (sin `stripePriceId` ni
  * nombre de producto de Stripe) y `offerVersion` sólo si la vigente la publicó el editor (número 2 o más).
  */
+import { createHash } from 'crypto'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { planesPublicos } from '@/services/billing/planesPublicos'
 
@@ -66,6 +67,27 @@ describe('planesPublicos', () => {
     expect(json).not.toContain('Avoqado Plus')
   })
 
+  it('Planes libres: con una v2 publicada, FREE/PRO/PREMIUM salen con la misma forma y el plan nuevo no aparece', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[3].estado = 'OCULTO'
+    pointer.mockResolvedValue(punteroA('ver_v4', 4, d))
+    const r = await planesPublicos()
+    expect(r.offerVersion).toBe(4)
+    expect(r.FREE).toEqual({ displayName: 'Gratis', features: [] })
+    expect(r.PRO).toEqual({
+      features: [...REPARTO_V1.PRO],
+      displayName: 'Pro',
+      onSale: true,
+      requiresCard: true,
+      trialDays: 30,
+      monthly: { netCents: 99900, grossCents: 115884 },
+      annual: { netCents: 999000, grossCents: 1158840 },
+    })
+    expect(r.PREMIUM.onSale).toBe(false)
+    expect(Object.keys(r)).not.toContain('BASICO_2')
+    expect(JSON.stringify(r)).not.toContain('price_v2')
+  })
+
   it('con la vigente dañada: rechaza con PLAN_NOT_CONFIGURED', async () => {
     pointer.mockResolvedValue(punteroA('ver_v1', 1, { schemaVersion: 1 }))
     await expect(planesPublicos()).rejects.toMatchObject({ code: 'PLAN_NOT_CONFIGURED' })
@@ -97,5 +119,77 @@ describe('planesPublicos', () => {
       const r = await planesPublicos()
       expect(r.offerVersion).toBeNull()
     })
+  })
+})
+
+describe('A7: planes libres en la respuesta pública', () => {
+  // La huella (sha256) del JSON de hoy, tomada con el código de antes de A7: con la v1 la respuesta no cambia ni un byte.
+  const huella = (x: unknown) => createHash('sha256').update(JSON.stringify(x)).digest('hex')
+  const HUELLA_DEL_RESPALDO = 'e40b5a229c52c7fb235be86cd29b4b6115f4915089c503241ffc09e2465e4046'
+  const HUELLA_DE_LA_V1_DEL_EDITOR = 'fda30bc220a49d92689a0da3c81b08caf878f5cb11a05af5812a81a8a941421c'
+
+  it('🔴 con la v1 (o sin versiones) la respuesta es idéntica byte a byte a la de hoy, y no trae `planes`', async () => {
+    const respaldo = await planesPublicos()
+    expect(huella(respaldo)).toBe(HUELLA_DEL_RESPALDO)
+    expect(respaldo).not.toHaveProperty('planes')
+    pointer.mockResolvedValue(punteroA('ver_v1', 1, versionUno()))
+    expect(huella(await planesPublicos())).toBe(HUELLA_DEL_RESPALDO)
+    // Con liga y la v1: nada cambia (no hay planes ocultos).
+    expect(huella(await planesPublicos(undefined, { liga: 'cualquier_liga_000000' }))).toBe(HUELLA_DEL_RESPALDO)
+    // Una versión del editor en forma v1 (número 2, Pro a otro precio): su respuesta de hoy, sin `planes`.
+    pointer.mockResolvedValue(punteroA('ver_v2', 2, definicionDePrueba({ ids: idsDeLaVersion('v2'), netos: { 'PRO:monthly': 79900 } })))
+    const v1DelEditor = await planesPublicos()
+    expect(huella(v1DelEditor)).toBe(HUELLA_DE_LA_V1_DEL_EDITOR)
+    expect(v1DelEditor).not.toHaveProperty('planes')
+  })
+
+  it('con una v2: FREE/PRO/PREMIUM idénticos a los de hoy y `planes` en orden de rango, con BASICO_2 entre FREE y PRO', async () => {
+    const hoy = await planesPublicos()
+    pointer.mockResolvedValue(punteroA('ver_v4', 4, definicionV2DePrueba()))
+    const r = await planesPublicos()
+    expect({ FREE: r.FREE, PRO: r.PRO, PREMIUM: r.PREMIUM }).toEqual({ FREE: hoy.FREE, PRO: hoy.PRO, PREMIUM: hoy.PREMIUM })
+    expect(r.planes?.map(p => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
+    expect(r.planes?.[0]).toEqual({
+      id: 'FREE',
+      displayName: 'Gratis',
+      rango: 0,
+      features: [],
+      usuarios: 2,
+      monthly: null,
+      annual: null,
+      requiresCard: false,
+      trialDays: null,
+    })
+    expect(r.planes?.[1]).toEqual({
+      id: 'BASICO_2',
+      displayName: 'Básico',
+      rango: 1,
+      features: ['LOYALTY_PROGRAM', 'RESERVATIONS'],
+      usuarios: 3,
+      monthly: { netCents: 49900, grossCents: 57884 },
+      annual: { netCents: 499000, grossCents: 578840 },
+      requiresCard: false,
+      trialDays: 30,
+    })
+    const json = JSON.stringify(r)
+    expect(json).not.toContain('stripePriceId')
+    expect(json).not.toContain('price_v2')
+    expect(json).not.toContain('stripeProductName')
+    expect(json).not.toContain('ligaToken')
+  })
+
+  it('un plan OCULTO sale sólo con SU liga (una rotada no); uno RETIRADO nunca', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[1].estado = 'OCULTO'
+    d.planes[1].ligaToken = 'liga_del_basico_aaaaaa'
+    d.planes[3].estado = 'RETIRADO'
+    pointer.mockResolvedValue(punteroA('ver_v5', 5, d))
+    expect((await planesPublicos()).planes?.map(p => p.id)).toEqual(['FREE', 'PRO'])
+    expect((await planesPublicos(undefined, { liga: 'liga_rotada_0000000000' })).planes?.map(p => p.id)).toEqual(['FREE', 'PRO'])
+    const conLiga = await planesPublicos(undefined, { liga: 'liga_del_basico_aaaaaa' })
+    expect(conLiga.planes?.map(p => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO'])
+    expect(JSON.stringify(conLiga)).not.toContain('liga_del_basico_aaaaaa')
+    // PREMIUM retirado sigue en su llave de siempre (onSale false): las apps de hoy la exigen.
+    expect(conLiga.PREMIUM.onSale).toBe(false)
   })
 })

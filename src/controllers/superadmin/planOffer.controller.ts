@@ -30,17 +30,25 @@ import { versionesConResultados } from '@/services/billing/planOfferVersionsRepo
 const errorMap: z.ZodErrorMap = () => ({ message: 'Falta este dato o no tiene el formato esperado.' })
 const NO_ADMITIDO = 'Trae un campo que no se conoce.'
 
-const cuerpoDeLaVistaPrevia = z.object({ entrada: planOfferInput }, { errorMap }).strict(NO_ADMITIDO)
-const cuerpoDePublicar = z
-  .object(
-    {
-      entrada: planOfferInput,
-      // La revisión del puntero que vio quien confirmó (0 = todavía sin versiones).
-      expectedRevision: z.number({ errorMap }).int('La revisión debe ser un número entero.').min(0, 'La revisión no puede ser negativa.'),
-    },
-    { errorMap },
-  )
-  .strict(NO_ADMITIDO)
+// Planes libres (A6): una entrada con `schemaVersion: 2` (todos los planes). Aquí sólo que sea un objeto; su forma completa, con las
+// rutas por id del plan (`planes.<id>.<campo>`), la revisa el servicio (`validarEntradaV2`), con el mismo 400 `PLAN_OFFER_INVALID`.
+const entradaV2 = z.object({ schemaVersion: z.literal(2) }, { errorMap }).passthrough()
+/** La forma de la `entrada` según lo que dice ser: la de planes libres o la clásica (sin `schemaVersion`), como siempre. */
+const entradaDe = (body: unknown) =>
+  (body as { entrada?: { schemaVersion?: unknown } | null } | null)?.entrada?.schemaVersion === 2 ? entradaV2 : planOfferInput
+
+const cuerpoDeLaVistaPrevia = (body: unknown) => z.object({ entrada: entradaDe(body) }, { errorMap }).strict(NO_ADMITIDO)
+const cuerpoDePublicar = (body: unknown) =>
+  z
+    .object(
+      {
+        entrada: entradaDe(body),
+        // La revisión del puntero que vio quien confirmó (0 = todavía sin versiones).
+        expectedRevision: z.number({ errorMap }).int('La revisión debe ser un número entero.').min(0, 'La revisión no puede ser negativa.'),
+      },
+      { errorMap },
+    )
+    .strict(NO_ADMITIDO)
 const cuerpoVacio = z.object({}, { errorMap }).strict(NO_ADMITIDO)
 const cuerpoDelInterruptor = z.object({ prendido: z.boolean({ errorMap }) }, { errorMap }).strict(NO_ADMITIDO)
 // Sólo la forma (y un techo para no recorrer una lista enorme): recortar, minúsculas, repetidos, el tope de 10 y que cada uno sea un
@@ -91,7 +99,7 @@ export const versiones = asyncHandler(async (req, res) => {
 
 /** `POST /preview` — lo que publicar haría con esta `entrada`. No escribe. */
 export const vistaPrevia = asyncHandler(async (req, res) => {
-  const { entrada } = parse(cuerpoDeLaVistaPrevia, req.body)
+  const { entrada } = parse(cuerpoDeLaVistaPrevia(req.body), req.body)
   res.json({ success: true, data: await vistaPreviaDeLaOferta(entrada) })
 })
 
@@ -111,7 +119,7 @@ async function respuestaDePublicacion(publicada: RespuestaDePublicacion['publica
 
 /** `POST /publish` — publica exactamente esta `entrada` sobre `expectedRevision` (no hay borrador en el SERVIDOR). */
 export const publicar = asyncHandler(async (req, res) => {
-  const { entrada, expectedRevision } = parse(cuerpoDePublicar, req.body)
+  const { entrada, expectedRevision } = parse(cuerpoDePublicar(req.body), req.body)
   const publicada = await publicarVersion(entrada, expectedRevision, req.authContext!.userId)
   res.json({ success: true, data: await respuestaDePublicacion(publicada, 'se publicó la versión') })
 })

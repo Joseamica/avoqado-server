@@ -7,7 +7,8 @@
  * y queda un warn.
  */
 import logger from '../../config/logger'
-import { versionQueCobra } from './planOffer'
+import { versionQueCobra, type OfertaVigente } from './planOffer'
+import { planDeLaOferta } from './planOfferV2'
 
 export interface NombresDeLosPlanes {
   FREE: string
@@ -19,16 +20,53 @@ const DE_HOY: NombresDeLosPlanes = { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premi
 
 /** Nunca lanza: sin versión del editor, o si leer la oferta falla (logger.warn), 'Gratis' / 'Pro' / 'Premium'. */
 export async function nombresDeLosPlanes(): Promise<NombresDeLosPlanes> {
+  return nombresDe(leerLaOferta())
+}
+
+/**
+ * A7: la vigente SÓLO si es una v2 (`schemaVersion: 2`), para MOSTRAR (`data.plan`, «Tu plan»). Nunca lanza: con la v1, sin versión
+ * del editor o si la lectura falla (warn), `null` y la respuesta sale como hoy.
+ */
+export async function vigenteV2ParaMostrar(): Promise<OfertaVigente | null> {
+  return v2De(leerLaOferta())
+}
+
+/**
+ * Codex r4 #1: las dos de arriba con UNA sola lectura de la oferta (`getVenuePlanInfo`, que corre en el poll del POS: con la v1
+ * lee el puntero una vez, como antes de Planes libres). Cada una conserva su `catch` y su warn.
+ */
+export async function nombresYVigenteV2(): Promise<{ nombres: NombresDeLosPlanes; v2: OfertaVigente | null }> {
+  const lectura = leerLaOferta()
+  const [nombres, v2] = await Promise.all([nombresDe(lectura), v2De(lectura)])
+  return { nombres, v2 }
+}
+
+/** Una lectura de la oferta; un error, aun síncrono, llega como rechazo para que lo atrape cada lector (como antes). */
+const leerLaOferta = async () => versionQueCobra()
+
+async function nombresDe(lectura: Promise<OfertaVigente | null>): Promise<NombresDeLosPlanes> {
   try {
-    const version = await versionQueCobra()
+    const version = await lectura
     if (!version) return { ...DE_HOY }
-    const { definition } = version
-    return { FREE: definition.FREE.displayName, PRO: definition.PRO.displayName, PREMIUM: definition.PREMIUM.displayName }
+    const nombre = (id: keyof NombresDeLosPlanes) => planDeLaOferta(version.definition, id).displayName
+    return { FREE: nombre('FREE'), PRO: nombre('PRO'), PREMIUM: nombre('PREMIUM') }
   } catch (error) {
     logger.warn('nombresDeLosPlanes: no se pudo leer la oferta; los avisos llevan el nombre de hoy', {
       error: error instanceof Error ? error.message : String(error),
     })
     return { ...DE_HOY }
+  }
+}
+
+async function v2De(lectura: Promise<OfertaVigente | null>): Promise<OfertaVigente | null> {
+  try {
+    const version = await lectura
+    return version?.definition.schemaVersion === 2 ? version : null
+  } catch (error) {
+    logger.warn('vigenteV2ParaMostrar: no se pudo leer la oferta; data.plan sale sin los campos de planes libres', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return null
   }
 }
 
@@ -41,7 +79,7 @@ export async function nombreDelPlanParaAvisos(code: 'PLAN_PRO' | 'PLAN_PREMIUM',
     return null
   })
   if (!version) return nombreDeHoy
-  return `Plan Avoqado ${version.definition[code === 'PLAN_PRO' ? 'PRO' : 'PREMIUM'].displayName}`
+  return `Plan Avoqado ${planDeLaOferta(version.definition, code === 'PLAN_PRO' ? 'PRO' : 'PREMIUM').displayName}`
 }
 
 /**

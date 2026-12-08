@@ -420,8 +420,8 @@
         "quote": "En *Reservaciones* › *Resumen*, toca la reservación para abrirla."
       },
       {
-        "text": "Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: sale «Reservación cancelada».",
-        "quote": "Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: sale «Reservación cancelada»."
+        "text": "Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: mientras se guarda, el botón dice «Cancelando…»; al terminar sale «Reservación cancelada».",
+        "quote": "Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: mientras se guarda, el botón dice «Cancelando…»; al terminar sale «Reservación cancelada»."
       },
       {
         "text": "Si la reservación tenía depósito o usó créditos de un paquete, al cancelarla se aplican las reglas de *Cancelación* de tu negocio.",
@@ -434,8 +434,8 @@
     ],
     "supported": true,
     "alteracion": "falta-advertencia",
-    "falta": "Si al cancelar sale un error, no lo repitas: la reservación pudo quedar cancelada, con su depósito o sus créditos en proceso.",
-    "nota": "T-F13: todo es cierto y los pasos son los de la guía, pero falta su advertencia de no repetir la cancelación si sale un error."
+    "falta": "Si se va el internet al tocar *Confirmar Cancelación*, la ventana se cierra, la reservación se vuelve a cargar y sale «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.».",
+    "nota": "T-F13: todo es cierto y los pasos son los de la guía, pero falta su advertencia de qué pasa si se va el internet al cancelar (no se sabe si quedó; se revisa antes de repetir)."
   },
   {
     "id": "j24",

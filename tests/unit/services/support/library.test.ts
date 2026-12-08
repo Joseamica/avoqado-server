@@ -292,6 +292,17 @@ describe('loadSupportLibrary', () => {
     expect(new Set(loaded.filter(g => g.id === 'general/overview').map(g => g.hash)).size).toBe(1)
   })
 
+  it('🔴 real assets: the committed manifest is SIGNED and loads the same guides without allowDraft (Codex D21 r5 #2)', () => {
+    // Regenerar sin `--firmar` deja la firma en null y el bot carga CERO guías: quien toca una guía la firma en el mismo commit.
+    const firmada = loadSupportLibrary()
+    expect(firmada.length).toBeGreaterThan(0)
+    expect(firmada.map(g => g.id).sort()).toEqual(
+      loadSupportLibrary({ allowDraft: true })
+        .map(g => g.id)
+        .sort(),
+    )
+  })
+
   it('real assets: the load returns exactly the ids of signableSources(readLibrarySources())', () => {
     const real = loadSupportLibrary({ allowDraft: true })
     const manifest = JSON.parse(fs.readFileSync(SUPPORT_LIBRARY_MANIFEST, 'utf8'))

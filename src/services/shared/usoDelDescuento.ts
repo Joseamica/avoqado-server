@@ -30,6 +30,43 @@ import { descuentoSinUsos } from './discount.service'
 /** Lo que un cupón ya apartó del mismo descuento: una venta con cupón sin pagar (el canje sube el contador al cobrar). */
 const APARTADO_DEL_CUPON = { status: { notIn: ['CANCELLED', 'DELETED'] }, couponRedemption: { is: null } } satisfies Prisma.OrderWhereInput
 
+/**
+ * Los usos del tope del catálogo que los cupones de ESE descuento ya apartaron en ventas vivas sin canje. Lo suman a `currentUses` el
+ * cupón (`apartarCupon`) y Mesas (abajo); el motor de automáticos usa `usosOcupadosDelTope`, que lee varios a la vez.
+ */
+export function usosApartadosPorCupones(db: Pick<Prisma.TransactionClient, 'orderDiscount'>, venueId: string, discountId: string) {
+  return db.orderDiscount.count({ where: { couponCode: { discountId }, order: { venueId, ...APARTADO_DEL_CUPON } } })
+}
+
+/**
+ * hz:6d7988af:D9: los usos ocupados del tope (`currentUses` + los apartados por cupones sin canje) de varios descuentos, en UNA consulta
+ * que cuenta en la base. Una sola sentencia ve un solo instante (Codex D9 r2 #1): el canje pasa un uso de apartado a contador en una
+ * transacción, así que se cuenta exactamente una vez, ni cero (daría el uso dos veces) ni dos (negaría una promoción con cupo). Y regresa
+ * un número por descuento, sin importar cuántos códigos tenga (r1 #4 y r2 #2). Sin el candado del cupón, como Mesas (Codex r3 #4 de este
+ * archivo): lo que se aparta en ese mismo instante lo absorbe la regla «A». Regresa también el tope de ESE instante (Codex r3 #2: si el
+ * dueño lo cambia entre la lectura del catálogo y ésta, se compara contra el mismo momento).
+ */
+export async function usosOcupadosDelTope(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  venueId: string,
+  ids: string[],
+): Promise<Map<string, { ocupados: number; tope: number | null }>> {
+  if (ids.length === 0) return new Map()
+  const filas = await db.$queryRaw<Array<{ id: string; ocupados: number; tope: number | null }>>`
+    SELECT d.id, (d."currentUses" + a.n)::int AS ocupados, d."maxTotalUses" AS tope
+    FROM "Discount" d
+    CROSS JOIN LATERAL (
+      SELECT count(*)::int AS n
+      FROM "CouponCode" cc
+      JOIN "OrderDiscount" od ON od."couponCodeId" = cc.id
+      JOIN "Order" o ON o.id = od."orderId"
+      WHERE cc."discountId" = d.id AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+        AND NOT EXISTS (SELECT 1 FROM "CouponRedemption" cr WHERE cr."orderId" = o.id)
+    ) a
+    WHERE d."venueId" = ${venueId} AND d.id = ANY(${ids}::text[])`
+  return new Map((filas ?? []).map(f => [f.id, { ocupados: f.ocupados, tope: f.tope }]))
+}
+
 type FilaDelContador = { id: string; name: string; currentUses: number; maxTotalUses: number | null }
 type Camino = 'mesa' | 'mostrador'
 
@@ -113,9 +150,7 @@ export async function apartarUsoDeMesaEnTx(
   // El dueño lo borró del catálogo mientras tanto: no hay uso que contar (quien llama ya lo leyó y decide; D13: `false`).
   if (!d) return false
   if (!enLaCola && d.maxTotalUses != null) {
-    const apartados = await tx.orderDiscount.count({
-      where: { couponCode: { discountId: d.id }, order: { venueId: v.venueId, ...APARTADO_DEL_CUPON } },
-    })
+    const apartados = await usosApartadosPorCupones(tx, v.venueId, d.id)
     if (d.currentUses + apartados >= d.maxTotalUses) throw descuentoSinUsos(d.name)
   }
   await tx.discount.update({ where: { id: d.id }, data: { currentUses: { increment: 1 } } })
@@ -216,7 +251,7 @@ async function devolverUsosMarcadosEnTx(
 ): Promise<Map<string, number>> {
   const marcadas = { orderId, order: { venueId }, usoContado: true, discountId: { not: null } } satisfies Prisma.OrderDiscountWhereInput
   const usos = new Map<string, number>()
-  for (let despues: string | null = null; ; ) {
+  for (let despues: string | null = null; ;) {
     const pagina: Array<{ id: string; discountId: string | null }> = await tx.orderDiscount.findMany({
       where: { ...marcadas, ...(despues ? { id: { gt: despues } } : {}) },
       select: { id: true, discountId: true },

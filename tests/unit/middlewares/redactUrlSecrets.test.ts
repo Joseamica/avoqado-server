@@ -35,6 +35,14 @@ describe('redactUrlSecrets', () => {
     expect(r).toContain('intent=%5Bredactado%5D')
   })
 
+  it('🔴 Planes libres (Codex código r1 #4): redacta la `liga` de un plan oculto; el resto de la consulta queda legible', () => {
+    const r = redactUrlSecrets('/api/v1/onboarding/organizations/org_1/progress?liga=ligaDePlanOculto_12345&step=plan')
+    expect(r).not.toContain('ligaDePlanOculto_12345')
+    expect(r).toContain('liga=%5Bredactado%5D')
+    expect(r).toContain('step=plan')
+    expect(redactUrlSecrets('/api/v1/public/plan-offer?LIGA=otraLiga_000000000001')).not.toContain('otraLiga_000000000001')
+  })
+
   it('🔴 redacta el `hmac` del callback de Shopify; el resto de la consulta queda legible', () => {
     const hmac = '700e2dadb827fcc8609e9d5ce208b2e9cdaab9df07390d2cbca10d7c328fc4bf'
     const r = redactUrlSecrets(`/api/v1/shopify/oauth/callback?code=c1&hmac=${hmac}&shop=t.myshopify.com&state=s&timestamp=1`)

@@ -8,6 +8,8 @@ import * as appointmentWindowService from '@/services/reservation/resolveAppoint
 import * as appointmentSlotHoldService from '@/services/reservation/appointmentSlotHold.service'
 import * as ecommerceCapability from '@/services/payments/ecommerceCapability'
 import * as basePlanService from '@/services/access/basePlan.service'
+import * as citaPorPagarService from '@/services/reservation/citaPorPagar.service'
+import * as creditRedemptionService from '@/services/reservation/creditRedemption.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { Prisma } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
@@ -209,9 +211,9 @@ describe('reservation availability controller boundaries', () => {
     )
   })
 
-  // nuevo — Codex F6: el enlace público del recordatorio no puede mover a un socio de pase a otra clase (su lugar en
+  // nuevo — Codex F6: el enlace público del recordatorio no puede cambiar a un socio de pase a otra clase (su lugar en
   // TotalPass se quedaría en la vieja); la cambia él desde la app del agregador.
-  it('public class reschedule of a pass member ⇒ 409 PASS_RESERVATION_NOT_RESCHEDULABLE and nothing moves', async () => {
+  it('public class reschedule of a pass member ⇒ 409 PASS_RESERVATION_NOT_RESCHEDULABLE and nothing changes', async () => {
     const classReservation = {
       id: 'reservation-1',
       venueId: 'venue-1',
@@ -221,6 +223,8 @@ describe('reservation availability controller boundaries', () => {
     } as any
     jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue(classReservation)
     prismaMock.$transaction.mockImplementation((cb: any) => cb(prismaMock))
+    // El cambio bloquea primero la clase nueva (y luego la reserva): la clase existe.
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'new-session', productId: 'class-product', status: 'SCHEDULED', capacity: 10 }])
     prismaMock.reservation.findFirst.mockResolvedValueOnce(classReservation)
     prismaMock.aggregatorBooking.findFirst.mockResolvedValueOnce({ provider: 'TOTALPASS' })
     const req: any = { params: { venueSlug: 'venue', cancelSecret: fijo('secret') }, body: { classSessionId: 'new-session' } }
@@ -238,32 +242,579 @@ describe('reservation availability controller boundaries', () => {
     expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
   })
 
-  // regresión — una reserva de clase normal se sigue cambiando desde el enlace público
-  it('public class reschedule of a regular reservation still moves it', async () => {
+  // hz:ea4f509b:D2 — cambiar de clase desde la liga es cancelar y reservar: la página recibe la liga NUEVA y se queda en ella.
+  it('public class change answers with the NEW reservation and its new link', async () => {
     jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
       id: 'reservation-1',
       venueId: 'venue-1',
+      confirmationCode: 'RES-1',
       status: 'CONFIRMED',
       startsAt: new Date(Date.now() + 48 * 60 * 60_000),
       classSessionId: 'old-session',
+      spotIds: [],
+      abiertaConLigaDe: null,
+      idDeLaLiga: 'reservation-1',
     } as any)
-    const move = jest.spyOn(reservationService, 'rescheduleClassReservation').mockResolvedValue({
-      confirmationCode: 'RES-1',
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'reservation-1' }])
+    prismaMock.reservation.findFirst.mockResolvedValue({ id: 'reservation-1' })
+    const change = jest.spyOn(reservationService, 'rescheduleClassReservation').mockResolvedValue({
+      id: 'reservation-2',
+      confirmationCode: 'RES-2',
+      cancelSecret: fijo('nuevo'),
       status: 'CONFIRMED',
       startsAt,
       endsAt,
       partySize: 1,
-      spotIds: [],
+      spotIds: ['1-1'],
+      previousReservationId: 'reservation-1',
     } as any)
-    const req: any = { params: { venueSlug: 'venue', cancelSecret: fijo('secret') }, body: { classSessionId: 'new-session' } }
+    const req: any = {
+      params: { venueSlug: 'venue', cancelSecret: fijo('secret') },
+      body: { classSessionId: 'new-session', expectedConfirmationCode: 'RES-1' },
+    }
     const res = responseMock()
     const next = jest.fn()
 
     await publicController.rescheduleReservation(req, res, next)
 
     expect(next).not.toHaveBeenCalled()
-    expect(move).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'reservation-1', newClassSessionId: 'new-session' }))
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-1', startsAt }))
+    expect(change).toHaveBeenCalledWith(
+      expect.objectContaining({ reservationId: 'reservation-1', newClassSessionId: 'new-session', rescheduledBy: 'CUSTOMER' }),
+    )
+    expect(res.json).toHaveBeenCalledWith({
+      confirmationCode: 'RES-2',
+      cancelSecret: fijo('nuevo'),
+      status: 'CONFIRMED',
+      startsAt,
+      endsAt,
+      partySize: 1,
+      spotIds: ['1-1'],
+    })
+  })
+
+  // hz:ea4f509b:D2 (dirección del founder, 7-dic): el cambio se pide sobre la reserva que la página VIO. Con la liga vieja y la página de
+  // antes del cambio (la respuesta se perdió), es la vieja: el servicio decide si es repetir (listo) o 409 con la de hoy.
+  const vigenteConLigaVieja = {
+    id: 'reservation-2',
+    venueId: 'venue-1',
+    confirmationCode: 'RES-2',
+    cancelSecret: fijo('nuevo'),
+    status: 'CONFIRMED',
+    startsAt: new Date(Date.now() + 30 * 60_000), // ya dentro de la ventana: repetir no vuelve a pedirla
+    endsAt,
+    partySize: 1,
+    spotIds: ['7'],
+    classSessionId: 'new-session',
+    abiertaConLigaDe: 'RES-1',
+    idDeLaLiga: 'reservation-1',
+  }
+
+  it.each([
+    ['con el código que vio (RES-1)', 'RES-1'],
+    ['una página ya publicada (sin código): cuenta la de su liga', undefined],
+  ])('public class change through the old link acts on the reservation the page saw — %s', async (_caso, codigo) => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue(vigenteConLigaVieja as any)
+    jest
+      .spyOn(settingsService, 'getReservationSettings')
+      .mockResolvedValue({ ...settings, cancellation: { ...settings.cancellation, allowCustomerReschedule: true, minHoursBeforeStart: 2 } })
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'reservation-1' }, { id: 'reservation-2' }])
+    prismaMock.reservation.findFirst.mockResolvedValue({ id: 'reservation-1' })
+    const change = jest
+      .spyOn(reservationService, 'rescheduleClassReservation')
+      .mockResolvedValue({ ...vigenteConLigaVieja, previousReservationId: 'reservation-1' } as any)
+    const req: any = {
+      params: { venueSlug: 'venue', cancelSecret: fijo('secret') },
+      body: { classSessionId: 'new-session', spotIds: ['7'], ...(codigo ? { expectedConfirmationCode: codigo } : {}) },
+    }
+    const res = responseMock()
+    const next = jest.fn()
+
+    await publicController.rescheduleReservation(req, res, next)
+
+    expect(next).not.toHaveBeenCalled()
+    expect(change).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'reservation-1', newSpotIds: ['7'] }))
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-2', cancelSecret: fijo('nuevo') }))
+  })
+
+  it('🔴 a code that is not of that link ⇒ 409 RESERVATION_CHANGED and nothing changes', async () => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue(vigenteConLigaVieja as any)
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'reservation-1' }, { id: 'reservation-2' }])
+    prismaMock.reservation.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      id: 'reservation-2',
+      confirmationCode: 'RES-2',
+      status: 'CONFIRMED',
+      startsAt,
+      product: { name: 'Yoga' },
+      venue: { timezone: 'UTC' },
+    })
+    const change = jest.spyOn(reservationService, 'rescheduleClassReservation')
+    const next = jest.fn()
+
+    await publicController.rescheduleReservation(
+      {
+        params: { venueSlug: 'venue', cancelSecret: fijo('secret') },
+        body: { classSessionId: 'x', expectedConfirmationCode: 'RES-OTRA' },
+      } as any,
+      responseMock(),
+      next,
+    )
+
+    expect(change).not.toHaveBeenCalled()
+    expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 409, code: 'RESERVATION_CHANGED', details: { confirmationCode: 'RES-2' } })
+  })
+
+  it('a reservation cancelled meanwhile goes to the service, which answers 409 «ahora está cancelada» (not the policy text)', async () => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+      id: 'reservation-1',
+      venueId: 'venue-1',
+      confirmationCode: 'RES-1',
+      status: 'CANCELLED',
+      startsAt: new Date(Date.now() + 48 * 60 * 60_000),
+      classSessionId: 'old-session',
+      spotIds: [],
+      abiertaConLigaDe: null,
+      idDeLaLiga: 'reservation-1',
+    } as any)
+    const change = jest
+      .spyOn(reservationService, 'rescheduleClassReservation')
+      .mockRejectedValue(new ConflictError('La reserva cambió: ahora está cancelada.', 'RESERVATION_CHANGED'))
+    const next = jest.fn()
+
+    await publicController.rescheduleReservation(
+      { params: { venueSlug: 'venue', cancelSecret: fijo('secret') }, body: { classSessionId: 'new-session' } } as any,
+      responseMock(),
+      next,
+    )
+
+    expect(change).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'reservation-1' }))
+    expect(next.mock.calls[0][0]).toMatchObject({ code: 'RESERVATION_CHANGED' })
+  })
+
+  it('a checked-in reservation still hits the status gate', async () => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+      id: 'reservation-1',
+      venueId: 'venue-1',
+      confirmationCode: 'RES-1',
+      status: 'CHECKED_IN',
+      startsAt: new Date(Date.now() + 48 * 60 * 60_000),
+      classSessionId: 'old-session',
+      spotIds: [],
+      abiertaConLigaDe: null,
+      idDeLaLiga: 'reservation-1',
+    } as any)
+    const change = jest.spyOn(reservationService, 'rescheduleClassReservation')
+    const next = jest.fn()
+
+    await publicController.rescheduleReservation(
+      { params: { venueSlug: 'venue', cancelSecret: fijo('secret') }, body: { classSessionId: 'new-session' } } as any,
+      responseMock(),
+      next,
+    )
+
+    expect(change).not.toHaveBeenCalled()
+    expect(next.mock.calls[0][0]).toMatchObject({ message: 'Esta reservación ya no se puede cambiar.' })
+  })
+
+  // Codex r5 #6: el panel manda la hora de la clase que enseñó al elegirla; el SERVIDOR la compara bajo el candado de la clase.
+  it('dashboard class change passes the class time the panel showed (expectedStartsAt)', async () => {
+    const change = jest.spyOn(reservationService, 'rescheduleClassReservation').mockResolvedValue({ id: 'reservation-2' } as any)
+    const next = jest.fn()
+
+    await dashboardController.rescheduleClassReservation(
+      {
+        params: { venueId: 'venue-1', id: 'reservation-1' },
+        body: { classSessionId: 'new-session', spotIds: ['1-1'], expectedStartsAt: startsAt.toISOString() },
+        authContext: { userId: 'staff-1' },
+      } as any,
+      responseMock(),
+      next,
+    )
+
+    expect(next).not.toHaveBeenCalled()
+    expect(change).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reservationId: 'reservation-1',
+        newSpotIds: ['1-1'],
+        rescheduledBy: 'staff-1',
+        startsAtEsperado: startsAt,
+      }),
+    )
+  })
+
+  // Codex r5 #6: la página manda la hora de la clase que enseñó; el SERVIDOR la compara bajo el candado de la clase.
+  it('public class change passes the class time the page showed (expectedStartsAt)', async () => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+      id: 'reservation-1',
+      venueId: 'venue-1',
+      confirmationCode: 'RES-1',
+      status: 'CONFIRMED',
+      startsAt: new Date(Date.now() + 48 * 60 * 60_000),
+      classSessionId: 'old-session',
+      spotIds: [],
+      abiertaConLigaDe: null,
+      idDeLaLiga: 'reservation-1',
+    } as any)
+    const change = jest.spyOn(reservationService, 'rescheduleClassReservation').mockResolvedValue({ id: 'reservation-2' } as any)
+    const next = jest.fn()
+
+    await publicController.rescheduleReservation(
+      {
+        params: { venueSlug: 'venue', cancelSecret: fijo('secret') },
+        body: { classSessionId: 'new-session', expectedStartsAt: startsAt.toISOString(), changeKey: 'llave-del-cambio-1' },
+      } as any,
+      responseMock(),
+      next,
+    )
+
+    expect(next).not.toHaveBeenCalled()
+    // hz:ea4f509b:D2 (dirección B): la llave del cambio llega al servicio.
+    expect(change).toHaveBeenCalledWith(expect.objectContaining({ startsAtEsperado: startsAt, llaveDelCambio: 'llave-del-cambio-1' }))
+  })
+
+  // Codex r6 #5: RECEPCIÓN cambió la reserva mientras el SERVIDOR leía la política del negocio. El plazo de la clase de antes no es el
+  // aviso correcto: 409 con la de hoy, para que la página relea.
+  describe('una regla del negocio rechaza lo que se leyó, pero la reserva ya cambió', () => {
+    const casiYa = {
+      id: 'reservation-1',
+      venueId: 'venue-1',
+      confirmationCode: 'RES-1',
+      status: 'CONFIRMED',
+      startsAt: new Date(Date.now() + 30 * 60_000),
+      classSessionId: 'old-session',
+      spotIds: [],
+      guestEmail: null,
+      abiertaConLigaDe: null,
+      idDeLaLiga: 'reservation-1',
+      venue: { name: 'Venue', slug: 'venue', timezone: 'UTC' },
+    }
+    const conPlazo = { ...settings, cancellation: { ...settings.cancellation, allowCustomerCancel: true, minHoursBeforeStart: 2 } }
+    const vigente = {
+      id: 'reservation-2',
+      confirmationCode: 'RES-2',
+      status: 'CONFIRMED',
+      startsAt,
+      product: { name: 'Yoga' },
+      venue: { timezone: 'UTC' },
+    }
+    const preparar = (relectura: Record<string, unknown> | null) => {
+      jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue(casiYa as any)
+      jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue(conPlazo)
+      prismaMock.reservation.findFirst.mockResolvedValueOnce(relectura).mockResolvedValueOnce(vigente)
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'reservation-1' }, { id: 'reservation-2' }])
+    }
+    const llamar = async (accion: 'cancelReservation' | 'rescheduleReservation') => {
+      const next = jest.fn()
+      const res = responseMock()
+      await publicController[accion](
+        { params: { venueSlug: 'venue', cancelSecret: fijo('secret') }, body: { classSessionId: 'new-session' } } as any,
+        res,
+        next,
+      )
+      return { res, next }
+    }
+
+    it.each(['cancelReservation', 'rescheduleReservation'] as const)(
+      '🔴 %s: ya la cambiaron de clase → 409 con la de hoy',
+      async accion => {
+        preparar({ status: 'CANCELLED', changedToReservationId: 'reservation-2' })
+        const cancelar = jest.spyOn(reservationService, 'cancelReservation')
+        const cambiar = jest.spyOn(reservationService, 'rescheduleClassReservation')
+
+        const { res, next } = await llamar(accion)
+
+        expect(res.json).not.toHaveBeenCalled()
+        expect(cancelar).not.toHaveBeenCalled()
+        expect(cambiar).not.toHaveBeenCalled()
+        expect(next.mock.calls[0][0]).toMatchObject({
+          statusCode: 409,
+          code: 'RESERVATION_CHANGED',
+          details: { confirmationCode: 'RES-2' },
+        })
+      },
+    )
+
+    // Codex r11 #6: el reenvío de la página (misma llave) llegó junto con su primer envío y el plazo venció entre los dos. La regla no
+    // puede contestar antes que la llave: decide el servicio, que reconoce el mismo cambio (misma llave y huella) y contesta «listo».
+    it('🔴 rescheduleReservation: ya la cambiaron y la página manda su llave → decide el servicio (el mismo cambio es «listo»)', async () => {
+      preparar({ status: 'CANCELLED', changedToReservationId: 'reservation-2' })
+      const cambiar = jest
+        .spyOn(reservationService, 'rescheduleClassReservation')
+        .mockResolvedValue({ ...vigente, cancelSecret: fijo('nuevo'), endsAt, partySize: 1, spotIds: [] } as any)
+      const next = jest.fn()
+      const res = responseMock()
+
+      await publicController.rescheduleReservation(
+        {
+          params: { venueSlug: 'venue', cancelSecret: fijo('secret') },
+          body: { classSessionId: 'new-session', changeKey: 'llave-1' },
+        } as any,
+        res,
+        next,
+      )
+
+      expect(next).not.toHaveBeenCalled()
+      expect(cambiar).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'reservation-1', llaveDelCambio: 'llave-1' }))
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-2' }))
+    })
+
+    it.each([
+      ['cancelReservation', 'No se puede cancelar con menos de 2 horas de anticipación. Contacta al negocio directamente.'],
+      ['rescheduleReservation', 'No puedes cambiar el horario con menos de 2 horas de anticipación.'],
+    ] as const)('%s: no cambió nada → el rechazo de siempre', async (accion, mensaje) => {
+      preparar({ status: 'CONFIRMED', changedToReservationId: null })
+
+      const { next } = await llamar(accion)
+
+      expect(next.mock.calls[0][0]).toMatchObject({ message: mensaje })
+    })
+
+    // Codex r7 (C): sólo un cambio a OTRA reserva vuelve 409 el rechazo; otro cambio de estado deja el rechazo real.
+    it.each([
+      ['cancelReservation', 'No se puede cancelar con menos de 2 horas de anticipación. Contacta al negocio directamente.'],
+      ['rescheduleReservation', 'No puedes cambiar el horario con menos de 2 horas de anticipación.'],
+    ] as const)('🔴 %s: recepción sólo marcó la llegada → el rechazo real, no 409', async (accion, mensaje) => {
+      preparar({ status: 'CHECKED_IN', changedToReservationId: null })
+
+      const { next } = await llamar(accion)
+
+      expect(next.mock.calls[0][0]).toMatchObject({ message: mensaje })
+    })
+
+    it('🔴 cancelReservation: ya la cancelaron (el negocio, u otra pestaña) → «Cancelada» con lo que quedó, sin el rechazo del plazo', async () => {
+      preparar({ status: 'CANCELLED', changedToReservationId: null })
+      const cancelar = jest.spyOn(reservationService, 'cancelReservation').mockResolvedValue({
+        ...casiYa,
+        status: 'CANCELLED',
+        cancelledAt: new Date(),
+        depositStatus: 'PAID',
+        refundStatus: 'PENDING',
+        yaEstabaCancelada: true,
+      } as any)
+
+      const { res, next } = await llamar('cancelReservation')
+
+      expect(next).not.toHaveBeenCalled()
+      expect(cancelar).toHaveBeenCalledTimes(1)
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'CANCELLED', refundStatus: 'PENDING' }))
+    })
+  })
+
+  describe('cancelar desde la liga (hz:ea4f509b:D2: la reserva que la página vio)', () => {
+    const viva = {
+      id: 'reservation-1',
+      venueId: 'venue-1',
+      confirmationCode: 'RES-1',
+      status: 'CONFIRMED',
+      startsAt: new Date(Date.now() + 48 * 60 * 60_000),
+      classSessionId: 'old-session',
+      guestEmail: null,
+      abiertaConLigaDe: null,
+      idDeLaLiga: 'reservation-1',
+      venue: { name: 'Venue', slug: 'venue', timezone: 'UTC' },
+    }
+    const cancelar = async (reserva: Record<string, unknown>, body: Record<string, unknown> = {}) => {
+      jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue(reserva as any)
+      jest
+        .spyOn(settingsService, 'getReservationSettings')
+        .mockResolvedValue({ ...settings, cancellation: { ...settings.cancellation, allowCustomerCancel: true } })
+      const res = responseMock()
+      const next = jest.fn()
+      await publicController.cancelReservation({ params: { venueSlug: 'venue', cancelSecret: fijo('secret') }, body } as any, res, next)
+      return { res, next }
+    }
+
+    it('🔴 Codex r4 #1: la página de antes de un cambio (liga vieja, sin código) → 409 con la de hoy y no cancela la nueva', async () => {
+      const cancel = jest.spyOn(reservationService, 'cancelReservation')
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'reservation-0' }, { id: 'reservation-1' }])
+      prismaMock.reservation.findFirst.mockResolvedValue({
+        id: 'reservation-1',
+        confirmationCode: 'RES-1',
+        status: 'CONFIRMED',
+        startsAt,
+        product: { name: 'Yoga' },
+        venue: { timezone: 'UTC' },
+      })
+
+      const { res, next } = await cancelar({ ...viva, abiertaConLigaDe: 'RES-0', idDeLaLiga: 'reservation-0' })
+
+      expect(cancel).not.toHaveBeenCalled()
+      expect(res.json).not.toHaveBeenCalled()
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 409, code: 'RESERVATION_CHANGED', details: { confirmationCode: 'RES-1' } })
+    })
+
+    it('con el código de la de hoy, cancela la de hoy', async () => {
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'reservation-0' }, { id: 'reservation-1' }])
+      prismaMock.reservation.findFirst.mockResolvedValue({ id: 'reservation-1' })
+      const cancel = jest
+        .spyOn(reservationService, 'cancelReservation')
+        .mockResolvedValue({ confirmationCode: 'RES-1', status: 'CANCELLED', cancelledAt: new Date(), depositStatus: null } as any)
+
+      const { res, next } = await cancelar(
+        { ...viva, abiertaConLigaDe: 'RES-0', idDeLaLiga: 'reservation-0' },
+        { expectedConfirmationCode: 'RES-1' },
+      )
+
+      expect(next).not.toHaveBeenCalled()
+      expect(cancel).toHaveBeenCalledWith('venue-1', 'reservation-1', 'CUSTOMER', undefined)
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-1', status: 'CANCELLED' }))
+    })
+
+    // Codex r6 #3: «ya cancelada» pasa por el servicio, que no vuelve a cancelar pero termina la devolución del depósito que haya quedado
+    // pedida (se perdió el acuse antes de llegar a Stripe).
+    it('repetir la cancelación tras perder la respuesta: «cancelada» por el servicio, sin otro correo', async () => {
+      const cancelledAt = new Date('2026-12-07T10:00:00Z')
+      const cancel = jest.spyOn(reservationService, 'cancelReservation').mockResolvedValue({
+        confirmationCode: 'RES-1',
+        status: 'CANCELLED',
+        cancelledAt,
+        depositStatus: 'PAID',
+        creditsRefunded: 0,
+        yaEstabaCancelada: true,
+      } as any)
+      const correo = jest.spyOn(emailService, 'sendReservationCancelledEmail')
+
+      const { res, next } = await cancelar({ ...viva, status: 'CANCELLED', cancelledAt, guestEmail: 'clienta@example.com' })
+
+      expect(next).not.toHaveBeenCalled()
+      expect(cancel).toHaveBeenCalledWith('venue-1', 'reservation-1', 'CUSTOMER', undefined)
+      expect(correo).not.toHaveBeenCalled()
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-1', status: 'CANCELLED', cancelledAt }))
+    })
+
+    it('🔴 Codex r5 #1: la que vio se canceló porque la CAMBIARON (carrera con recepción) → 409 con la vigente, nunca «cancelada»', async () => {
+      const cancel = jest.spyOn(reservationService, 'cancelReservation')
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'reservation-1' }, { id: 'reservation-2' }])
+      prismaMock.reservation.findFirst.mockResolvedValue({
+        id: 'reservation-2',
+        confirmationCode: 'RES-2',
+        status: 'CONFIRMED',
+        startsAt,
+        product: { name: 'Yoga' },
+        venue: { timezone: 'UTC' },
+      })
+
+      const { res, next } = await cancelar({
+        ...viva,
+        status: 'CANCELLED',
+        cancelledAt: new Date(),
+        changedToReservationId: 'reservation-2',
+      })
+
+      expect(cancel).not.toHaveBeenCalled()
+      expect(res.json).not.toHaveBeenCalled()
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 409, code: 'RESERVATION_CHANGED', details: { confirmationCode: 'RES-2' } })
+    })
+    // Codex r5 #4: el servicio ya contesta «listo» si la cancela otro a la vez; la página no manda un segundo correo.
+    it('🔴 el servicio dice que ya estaba cancelada → «Cancelada» sin otro correo', async () => {
+      const correo = jest.spyOn(emailService, 'sendReservationCancelledEmail')
+      jest.spyOn(reservationService, 'cancelReservation').mockResolvedValue({
+        confirmationCode: 'RES-1',
+        status: 'CANCELLED',
+        cancelledAt: new Date(),
+        depositStatus: null,
+        creditsRefunded: 0,
+        yaEstabaCancelada: true,
+      } as any)
+
+      const { res, next } = await cancelar({ ...viva, guestEmail: 'clienta@example.com', guestName: 'Clienta' })
+
+      expect(next).not.toHaveBeenCalled()
+      expect(correo).not.toHaveBeenCalled()
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-1', status: 'CANCELLED', creditsRefunded: 0 }))
+    })
+
+    // Integración con hz:cf6cbc51:D1: si cancelar falla y al releer la reserva ya no es la que se intentó cancelar (RECEPCIÓN la cambió
+    // de clase en ese momento), no es «Cancelada»: 409 con la vigente. La CLIENTA no debe creer que canceló cuando la nueva sigue activa.
+    describe('cancelar falla porque RECEPCIÓN la cambió en ese momento', () => {
+      const vigente = {
+        id: 'reservation-2',
+        confirmationCode: 'RES-2',
+        status: 'CONFIRMED',
+        startsAt,
+        product: { name: 'Yoga' },
+        venue: { timezone: 'UTC' },
+      }
+      const correr = async (relectura: Record<string, unknown>) => {
+        jest
+          .spyOn(reservationService, 'getReservationByCancelSecret')
+          .mockResolvedValueOnce(viva as any)
+          .mockResolvedValueOnce(relectura as any)
+        jest
+          .spyOn(settingsService, 'getReservationSettings')
+          .mockResolvedValue({ ...settings, cancellation: { ...settings.cancellation, allowCustomerCancel: true } })
+        jest
+          .spyOn(reservationService, 'cancelReservation')
+          .mockRejectedValue(new Error('La reservacion ya fue modificada por otro proceso. Recarga e intenta de nuevo.'))
+        prismaMock.$queryRaw.mockResolvedValue([{ id: 'reservation-1' }, { id: 'reservation-2' }])
+        prismaMock.reservation.findFirst.mockResolvedValue(vigente)
+        const res = responseMock()
+        const next = jest.fn()
+        await publicController.cancelReservation(
+          { params: { venueSlug: 'venue', cancelSecret: fijo('secret') }, body: {} } as any,
+          res,
+          next,
+        )
+        return { res, next }
+      }
+
+      it('🔴 la relectura cae en la de la liga ya CANCELADA por el cambio → 409 con la vigente, nunca «Cancelada»', async () => {
+        const { res, next } = await correr({
+          ...viva,
+          status: 'CANCELLED',
+          cancelledAt: new Date(),
+          changedToReservationId: 'reservation-2',
+        })
+
+        expect(res.json).not.toHaveBeenCalled()
+        expect(next.mock.calls[0][0]).toMatchObject({
+          statusCode: 409,
+          code: 'RESERVATION_CHANGED',
+          details: { confirmationCode: 'RES-2' },
+        })
+      })
+
+      it('🔴 la relectura ya es la nueva (otra reserva) → 409 con la vigente, no «ya fue modificada… Recarga»', async () => {
+        const { res, next } = await correr({ ...vigente, venueId: 'venue-1', idDeLaLiga: 'reservation-1', abiertaConLigaDe: 'RES-1' })
+
+        expect(res.json).not.toHaveBeenCalled()
+        expect(next.mock.calls[0][0]).toMatchObject({
+          statusCode: 409,
+          code: 'RESERVATION_CHANGED',
+          details: { confirmationCode: 'RES-2' },
+        })
+      })
+    })
+  })
+
+  // hz:ea4f509b:D2 — la liga vieja abre la vigente y dice de cuál vino (la página avisa «Tu reserva se cambió…»).
+  it('public detail opened with the old link is the current reservation and says which link it came from (changedFrom)', async () => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+      id: 'reservation-3',
+      venueId: 'venue-1',
+      confirmationCode: 'RES-3',
+      status: 'CONFIRMED',
+      startsAt,
+      endsAt,
+      duration: 60,
+      partySize: 1,
+      guestName: 'Clienta',
+      productIds: [],
+      productId: null,
+      classSessionId: null,
+      abiertaConLigaDe: 'RES-1',
+      venue: { name: 'Venue', slug: 'venue', timezone: 'UTC' },
+    } as any)
+    prismaMock.creditTransaction.findMany.mockResolvedValue([])
+    prismaMock.reservationModifier.findMany.mockResolvedValue([])
+    const res = responseMock()
+    const next = jest.fn()
+
+    await publicController.getReservation({ params: { venueSlug: 'venue', cancelSecret: fijo('secret') } } as any, res, next)
+
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ confirmationCode: 'RES-3', status: 'CONFIRMED', changedFrom: { confirmationCode: 'RES-1' } }),
+    )
   })
 
   it('public appointment reschedule declares PUBLIC origin', async () => {
@@ -568,7 +1119,12 @@ describe('reservation availability controller boundaries', () => {
 
       expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409 }))
       expect(prismaMock.slotHold.findFirst).toHaveBeenCalledWith({
-        where: { id: holdId, venueId: 'venue-1', expiresAt: { gt: expect.any(Date) } },
+        where: {
+          id: holdId,
+          venueId: 'venue-1',
+          expiresAt: { gt: expect.any(Date) },
+          NOT: { reservationCheckout: { is: { status: 'ESPERANDO_PAGO' } } },
+        },
         select: { id: true, startsAt: true, endsAt: true },
       })
       expect(createSpy).not.toHaveBeenCalled()
@@ -702,6 +1258,23 @@ describe('reservation availability controller boundaries', () => {
     expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
   })
 
+  // hz:ea4f509b:D7 (A4): el apartado de una cita por pagar es de ella; soltarlo desde la página no lo borra.
+  it('soltar un apartado no borra el de una cita por pagar', async () => {
+    const res = responseMock()
+    res.end = jest.fn()
+    const next = jest.fn()
+    // Se decide bajo el candado del apartado, en una transacción (Task 6).
+    prismaMock.$transaction.mockImplementation(async (callback: any) => callback(prismaMock))
+
+    await publicController.cancelHold({ params: { venueSlug: 'venue', holdId: 'hold-1' } } as any, res, next)
+
+    expect(next).not.toHaveBeenCalled()
+    expect(prismaMock.slotHold.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'hold-1', venueId: 'venue-1', NOT: { reservationCheckout: { is: { status: 'ESPERANDO_PAGO' } } } },
+    })
+    expect(res.status).toHaveBeenCalledWith(204)
+  })
+
   it('preserves legacy class hold validation and post-commit cleanup', async () => {
     const classSession = {
       id: 'class-session-1',
@@ -760,10 +1333,17 @@ describe('reservation availability controller boundaries', () => {
 
     expect(next).not.toHaveBeenCalled()
     expect(prismaMock.slotHold.findFirst).toHaveBeenCalledWith({
-      where: { id: 'class-hold', venueId: 'venue-1', expiresAt: { gt: expect.any(Date) } },
+      where: {
+        id: 'class-hold',
+        venueId: 'venue-1',
+        expiresAt: { gt: expect.any(Date) },
+        NOT: { reservationCheckout: { is: { status: 'ESPERANDO_PAGO' } } },
+      },
       select: { id: true, startsAt: true, endsAt: true },
     })
-    expect(prismaMock.slotHold.deleteMany).toHaveBeenCalledWith({ where: { id: 'class-hold', venueId: 'venue-1' } })
+    expect(prismaMock.slotHold.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'class-hold', venueId: 'venue-1', NOT: { reservationCheckout: { is: { status: 'ESPERANDO_PAGO' } } } },
+    })
     expect(prismaMock.reservation.create.mock.invocationCallOrder[0]).toBeLessThan(
       prismaMock.slotHold.deleteMany.mock.invocationCallOrder[0],
     )
@@ -1013,6 +1593,13 @@ describe('reservation availability controller boundaries', () => {
         guestPhone: null,
         productId: 'corte',
       }) as any
+    // hz:ea4f509b:D7: con anticipo en línea la cita ya no se inserta al reservar: se abre su cita por pagar y la crea el pago.
+    const abrirCita = () =>
+      jest.spyOn(citaPorPagarService, 'abrirCitaPorPagar').mockResolvedValue({
+        checkout: { id: 'cita-por-pagar-1', reservationId: 'reservation-1', confirmationCode: 'RES-1', cancelSecret: fijo('secret') },
+        checkoutUrl: 'https://pagar/cs_1',
+        bloque: { finalEndsAt: endsAt.toISOString(), blockedEndsAt: endsAt.toISOString(), duration: 60, assignedStaffId: null, extras: [] },
+      })
 
     beforeEach(() => {
       jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({
@@ -1030,7 +1617,7 @@ describe('reservation availability controller boundaries', () => {
         { id: 'corte', type: 'APPOINTMENTS_SERVICE', duration: 30, price: new Prisma.Decimal(250), upfrontPolicy: 'at_venue' },
         { id: 'trat', type: 'APPOINTMENTS_SERVICE', duration: 30, price: new Prisma.Decimal(400), upfrontPolicy: 'required' },
       ] as any)
-      const createSpy = jest.spyOn(reservationService, 'createReservation').mockResolvedValue(reservaCreada('PENDING'))
+      const abrir = abrirCita()
       const req: any = {
         params: { venueSlug: 'venue' },
         headers: {},
@@ -1051,12 +1638,16 @@ describe('reservation availability controller boundaries', () => {
       await publicController.createReservation(req, responseMock(), next)
 
       expect(next).not.toHaveBeenCalled()
-      expect(createSpy).toHaveBeenCalledWith('venue-1', expect.anything(), {
-        writeOrigin: 'PUBLIC',
-        paymentPolicyOverride: { deposits: expect.objectContaining({ enabled: true, mode: 'prepaid', fixedAmount: 400 }) },
-        // «Guardar lo aceptado»: la cita guarda lo que la clienta vio, en la misma escritura.
-        cobroAceptado: { v: 1, total: '650.00', hoy: '400.00', enLaCita: '250.00', precioVariable: false },
-      })
+      expect(abrir).toHaveBeenCalledWith(
+        expect.objectContaining({
+          contexto: {
+            paymentPolicyOverride: { deposits: expect.objectContaining({ enabled: true, mode: 'prepaid', fixedAmount: 400 }) },
+            // «Guardar lo aceptado»: la cita guarda lo que la clienta vio (hz:ea4f509b:D7: en su solicitud, y al pagar en la cita).
+            cobroAceptado: { v: 1, total: '650.00', hoy: '400.00', enLaCita: '250.00', precioVariable: false },
+          },
+          depositAmount: new Prisma.Decimal(400),
+        }),
+      )
     })
 
     it('servicio de $5 «obligatorio» con Stripe → se reserva y se paga en el local (antes: «El deposito es menor al minimo…»)', async () => {
@@ -1130,7 +1721,8 @@ describe('reservation availability controller boundaries', () => {
     })
 
     // r5 #1: si el barrido venció la cita mientras Stripe contestaba, la liga recién hecha no se instala ni se le da a la clienta.
-    describe('r5 #1 · la liga sólo se instala si la cita sigue esperando su anticipo', () => {
+    // hz:ea4f509b:D7: una CITA con anticipo en línea ya no pasa por aquí (nace al pagar); esta liga sigue para una mesa con depósito.
+    describe('r5 #1 · la liga sólo se instala si la reserva sigue esperando su anticipo (mesa con depósito)', () => {
       let provider: { createCheckoutSession: jest.Mock; expireAuthorizationCheckout: jest.Mock }
       const conAnticipo = () => ({
         ...reservaCreada('PENDING'),
@@ -1139,12 +1731,14 @@ describe('reservation availability controller boundaries', () => {
         idempotencyKey: 'llave-1',
       })
       const alta = async () => {
+        jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({
+          ...settings,
+          deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 400 },
+          payments: { appointmentUpfrontDefault: 'at_venue', classUpfrontDefault: 'required' },
+        } as any)
         jest
           .spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant')
           .mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
-        prismaMock.product.findMany.mockResolvedValue([
-          { id: 'corte', type: 'APPOINTMENTS_SERVICE', duration: 30, price: new Prisma.Decimal(400), upfrontPolicy: 'required' },
-        ] as any)
         jest.spyOn(reservationService, 'createReservation').mockResolvedValue(conAnticipo())
         const res = responseMock()
         const next = jest.fn()
@@ -1152,7 +1746,7 @@ describe('reservation availability controller boundaries', () => {
           {
             params: { venueSlug: 'venue' },
             headers: {},
-            body: { startsAt, endsAt, duration: 60, partySize: 1, productId: 'corte' },
+            body: { startsAt, endsAt, duration: 60, partySize: 1 },
           } as any,
           res,
           next,
@@ -1329,7 +1923,7 @@ describe('reservation availability controller boundaries', () => {
         { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(250), upfrontPolicy: 'at_venue' },
         { id: 'trat', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(400), upfrontPolicy: 'required' },
       ] as any)
-      const createSpy = jest.spyOn(reservationService, 'createReservation').mockResolvedValue(reservaCreada('PENDING'))
+      const abrir = abrirCita()
 
       await publicController.createReservation(
         pedido({ partySize: 1, productId: 'corte', productIds: ['corte', 'trat'], cobroPorServicio: true }),
@@ -1337,10 +1931,10 @@ describe('reservation availability controller boundaries', () => {
         jest.fn(),
       )
 
-      expect(createSpy).toHaveBeenCalledWith(
-        'venue-1',
-        expect.anything(),
-        expect.objectContaining({ cobroAceptado: expect.objectContaining({ hoy: '400.00', enLaCita: '250.00' }) }),
+      expect(abrir).toHaveBeenCalledWith(
+        expect.objectContaining({
+          contexto: expect.objectContaining({ cobroAceptado: expect.objectContaining({ hoy: '400.00', enLaCita: '250.00' }) }),
+        }),
       )
     })
 
@@ -1350,7 +1944,7 @@ describe('reservation availability controller boundaries', () => {
         { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(250), upfrontPolicy: 'at_venue' },
         { id: 'trat', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(400), upfrontPolicy: 'required' },
       ] as any)
-      jest.spyOn(reservationService, 'createReservation').mockResolvedValue(reservaCreada('PENDING'))
+      abrirCita()
       const res = responseMock()
       const next = jest.fn()
 
@@ -1635,6 +2229,294 @@ describe('reservation availability controller boundaries', () => {
 
   // hz:cf6cbc51:D2 r5: el canje va dentro del alta; si un saldo ocupado agota los reintentos, la página no debe leer «horario
   // ocupado» (soltaba un horario libre). Un 409 de horario de verdad sigue igual.
+  describe('D7 · alta pública: la cita con anticipo en línea nace al pagar (hz:ea4f509b:D7)', () => {
+    const comercio = { id: 'merchant-1', platformFeeBps: 500 }
+    const FIN_DE_LA_CITA = new Date(endsAt.getTime() + 15 * 60_000)
+    const abierta = {
+      checkout: { id: 'cita-por-pagar-1', reservationId: 'cita-1', confirmationCode: 'RES-D7ABCD', cancelSecret: fijo('d7') },
+      checkoutUrl: 'https://pagar/cs_d7',
+      bloque: {
+        finalEndsAt: FIN_DE_LA_CITA.toISOString(),
+        blockedEndsAt: FIN_DE_LA_CITA.toISOString(),
+        duration: 75,
+        assignedStaffId: null,
+        extras: [],
+      },
+    }
+    const servicio = (o: Record<string, unknown> = {}) => ({
+      id: 'trat',
+      type: 'APPOINTMENTS_SERVICE',
+      duration: 60,
+      price: new Prisma.Decimal(400),
+      upfrontPolicy: 'required',
+      ...o,
+    })
+    const reservaDeHoy = (o: Record<string, unknown> = {}) =>
+      ({
+        id: 'reservation-1',
+        confirmationCode: 'RES-1',
+        cancelSecret: fijo('secret'),
+        startsAt,
+        endsAt,
+        status: 'CONFIRMED',
+        depositAmount: null,
+        guestEmail: null,
+        guestPhone: null,
+        productId: 'trat',
+        ...o,
+      }) as any
+    const pedido = (body: Record<string, unknown> = {}): any => ({
+      params: { venueSlug: 'venue' },
+      headers: {},
+      body: { startsAt, endsAt, duration: 60, partySize: 1, productId: 'trat', guestName: 'Ana', guestEmail: 'ana@ejemplo.mx', ...body },
+    })
+    let abrir: jest.SpyInstance
+    let createSpy: jest.SpyInstance
+
+    beforeEach(() => {
+      jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({
+        ...settings,
+        deposits: {
+          enabled: false,
+          mode: 'none',
+          fixedAmount: null,
+          percentageOfTotal: null,
+          requiredForPartySizeGte: null,
+          paymentWindowHrs: 60,
+        },
+        payments: { appointmentUpfrontDefault: 'at_venue', classUpfrontDefault: 'required' },
+      } as any)
+      prismaMock.product.findFirst.mockResolvedValue({ type: 'APPOINTMENTS_SERVICE' } as any)
+      prismaMock.product.findMany.mockResolvedValue([servicio()] as any)
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue(comercio as any)
+      abrir = jest.spyOn(citaPorPagarService, 'abrirCitaPorPagar').mockResolvedValue(abierta)
+      createSpy = jest.spyOn(reservationService, 'createReservation').mockResolvedValue(reservaDeHoy())
+    })
+
+    it('con anticipo en línea no se crea Reservation: se abre la cita por pagar y se responde la forma de hoy con su cancelSecret', async () => {
+      const correo = jest.spyOn(emailService, 'sendReservationConfirmedEmail').mockResolvedValue(true as any)
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.createReservation(
+        pedido({ successUrl: 'https://reservas.ejemplo/ok', cancelUrl: 'https://reservas.ejemplo/no' }),
+        res,
+        next,
+      )
+
+      expect(next).not.toHaveBeenCalled()
+      expect(createSpy).not.toHaveBeenCalled()
+      expect(abrir).toHaveBeenCalledWith({
+        venue: { id: 'venue-1', slug: 'venue', website: undefined },
+        data: {
+          startsAt,
+          endsAt,
+          duration: 60,
+          channel: 'WEB',
+          guestName: 'Ana',
+          guestEmail: 'ana@ejemplo.mx',
+          partySize: 1,
+          productId: 'trat',
+        },
+        contexto: {
+          paymentPolicyOverride: { deposits: expect.objectContaining({ enabled: true, mode: 'prepaid', fixedAmount: 400 }) },
+          cobroAceptado: { v: 1, total: '400.00', hoy: '400.00', enLaCita: '0.00', precioVariable: false },
+        },
+        holdId: null,
+        customerId: undefined,
+        fingerprint: null,
+        merchant: comercio,
+        depositAmount: new Prisma.Decimal(400),
+        extrasCotizados: new Prisma.Decimal(0),
+        requestedSuccessUrl: 'https://reservas.ejemplo/ok',
+        requestedCancelUrl: 'https://reservas.ejemplo/no',
+        customerEmail: 'ana@ejemplo.mx',
+        description: 'Reserva Venue',
+      })
+      expect(res.status).toHaveBeenCalledWith(201)
+      const cuerpo = res.json.mock.calls[0][0]
+      // Las MISMAS llaves de hoy, en el mismo orden: el WIDGET publicado no nota nada.
+      expect(Object.keys(cuerpo)).toEqual([
+        'confirmationCode',
+        'cancelSecret',
+        'startsAt',
+        'endsAt',
+        'status',
+        'depositRequired',
+        'depositAmount',
+        'creditRedeemed',
+        'creditsUsed',
+        'checkoutUrl',
+        'owesAtVenue',
+        'cobro',
+      ])
+      expect(cuerpo).toEqual({
+        confirmationCode: 'RES-D7ABCD',
+        cancelSecret: fijo('d7'),
+        startsAt,
+        endsAt: FIN_DE_LA_CITA,
+        status: 'PENDING',
+        depositRequired: true,
+        depositAmount: new Prisma.Decimal(400),
+        creditRedeemed: false,
+        creditsUsed: 0,
+        checkoutUrl: 'https://pagar/cs_d7',
+        owesAtVenue: false,
+        cobro: { aPagarHoy: 400, aPagarEnLaCita: 0, total: 400, precioVariable: false, forma: 'EN_LINEA' },
+      })
+      // En el cable, el anticipo viaja como hoy (el Decimal de la cita salía como texto).
+      expect(JSON.parse(JSON.stringify(cuerpo)).depositAmount).toBe('400')
+      // Sin «Reservación confirmada»: el aviso lo manda el pago.
+      expect(correo).not.toHaveBeenCalled()
+    })
+
+    it('con el apartado de la página → la cita por pagar usa ése', async () => {
+      prismaMock.slotHold.findFirst.mockResolvedValue({ id: 'apartado-1', expiresAt: new Date(Date.now() + 5 * 60_000) } as any)
+
+      await publicController.createReservation(pedido({ holdId: 'apartado-1' }), responseMock(), jest.fn())
+
+      expect(abrir).toHaveBeenCalledWith(expect.objectContaining({ holdId: 'apartado-1' }))
+    })
+
+    it('A12: un extra cambió de precio entre el cobro y el ensayo, con la página nueva (manda lo que vio) → el 409 APPOINTMENT_AMOUNT_CHANGED con la cotización nueva', async () => {
+      abrir.mockRejectedValue(new citaPorPagarService.ExtrasCambiaron())
+      // La segunda cotización lee los precios de ese momento.
+      prismaMock.product.findMany
+        .mockResolvedValueOnce([servicio()] as any)
+        .mockResolvedValueOnce([servicio({ price: new Prisma.Decimal(450) })] as any)
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.createReservation(pedido({ aPagarHoyEsperado: 400, aPagarEnLaCitaEsperado: 0 }), res, next)
+
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({
+          statusCode: 409,
+          code: 'APPOINTMENT_AMOUNT_CHANGED',
+          details: { cobro: expect.objectContaining({ aPagarHoy: 450 }) },
+        }),
+      )
+      expect(abrir).toHaveBeenCalledTimes(1)
+      expect(res.json).not.toHaveBeenCalled()
+    })
+
+    it('F3: lo mismo con la página publicada (no manda lo que vio, lee todo 409 como «horario ocupado») → se vuelve a cotizar y se abre otra vez, con la cotización nueva', async () => {
+      abrir.mockRejectedValueOnce(new citaPorPagarService.ExtrasCambiaron())
+      prismaMock.product.findMany
+        .mockResolvedValueOnce([servicio()] as any)
+        .mockResolvedValueOnce([servicio({ price: new Prisma.Decimal(450) })] as any)
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.createReservation(pedido(), res, next)
+
+      expect(next).not.toHaveBeenCalled()
+      expect(abrir).toHaveBeenCalledTimes(2)
+      expect(abrir.mock.calls[1][0]).toMatchObject({
+        depositAmount: new Prisma.Decimal(450),
+        extrasCotizados: new Prisma.Decimal(0),
+        merchant: comercio,
+        contexto: {
+          paymentPolicyOverride: { deposits: expect.objectContaining({ fixedAmount: 450 }) },
+          cobroAceptado: expect.objectContaining({ hoy: '450.00' }),
+        },
+      })
+      expect(res.status).toHaveBeenCalledWith(201)
+      expect(res.json.mock.calls[0][0]).toMatchObject({
+        depositAmount: new Prisma.Decimal(450),
+        checkoutUrl: 'https://pagar/cs_d7',
+        cobro: expect.objectContaining({ aPagarHoy: 450 }),
+      })
+    })
+
+    it('F3: la página publicada y vuelve a cambiar en el segundo intento → 503 APPOINTMENT_BUSY_RETRY (la página conserva el formulario y el horario)', async () => {
+      abrir.mockRejectedValue(new citaPorPagarService.ExtrasCambiaron())
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.createReservation(pedido(), res, next)
+
+      expect(abrir).toHaveBeenCalledTimes(2)
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({
+          statusCode: 503,
+          code: 'APPOINTMENT_BUSY_RETRY',
+          message: 'Había mucho movimiento al guardar tu cita y no se guardó. Inténtalo de nuevo.',
+        }),
+      )
+      expect(next.mock.calls[0][0]).not.toMatchObject({ statusCode: 409 })
+      expect(res.json).not.toHaveBeenCalled()
+    })
+
+    it('reintentos agotados al abrirla → 503 APPOINTMENT_BUSY_RETRY, como el alta de hoy', async () => {
+      abrir.mockRejectedValue(new ConflictError('Conflicto de concurrencia persistente, por favor intente de nuevo'))
+      const next = jest.fn()
+
+      await publicController.createReservation(pedido(), responseMock(), next)
+
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 503, code: 'APPOINTMENT_BUSY_RETRY' }))
+    })
+
+    it('el 409 de un apartado inválido (segundo POST con el mismo holdId) sale tal cual', async () => {
+      const apartadoInvalido = new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
+      abrir.mockRejectedValue(apartadoInvalido)
+      const next = jest.fn()
+
+      await publicController.createReservation(pedido(), responseMock(), next)
+
+      expect(next).toHaveBeenCalledWith(apartadoInvalido)
+    })
+
+    it('A11: un servicio de otro tipo con cobro en línea → el alta de hoy', async () => {
+      prismaMock.product.findFirst.mockResolvedValue({ type: 'REGULAR' } as any)
+      prismaMock.product.findMany.mockResolvedValue([servicio({ type: 'REGULAR' })] as any)
+      createSpy.mockResolvedValue(reservaDeHoy({ status: 'PENDING' }))
+
+      await publicController.createReservation(pedido(), responseMock(), jest.fn())
+
+      expect(abrir).not.toHaveBeenCalled()
+      expect(createSpy).toHaveBeenCalledWith(
+        'venue-1',
+        expect.anything(),
+        expect.objectContaining({ writeOrigin: 'PUBLIC', paymentPolicyOverride: expect.anything() }),
+      )
+    })
+
+    it.each([
+      ['sin Stripe', () => jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue(null as any), 400],
+      [
+        'fuera de los límites de Stripe',
+        () => prismaMock.product.findMany.mockResolvedValue([servicio({ price: new Prisma.Decimal(5) })] as any),
+        5,
+      ],
+    ])('regresión: %s (se paga en el local) → el alta de hoy (CONFIRMED, owesAtVenue)', async (_caso, preparar, debe) => {
+      preparar()
+      prismaMock.reservation.update.mockResolvedValue(reservaDeHoy({ depositAmount: new Prisma.Decimal(debe) }))
+      const res = responseMock()
+
+      await publicController.createReservation(pedido(), res, jest.fn())
+
+      expect(abrir).not.toHaveBeenCalled()
+      expect(createSpy).toHaveBeenCalledTimes(1)
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'CONFIRMED', owesAtVenue: true, checkoutUrl: null }))
+    })
+
+    it('regresión: con créditos → el alta de hoy (el canje va dentro de su transacción)', async () => {
+      jest.spyOn(creditRedemptionService, 'titularDelPase').mockResolvedValue(null)
+      const req = pedido({ creditItemBalanceId: 'saldo-1' })
+      req.customerAuth = { customerId: 'cliente-1', venueId: 'venue-1' }
+
+      await publicController.createReservation(req, responseMock(), jest.fn())
+
+      expect(abrir).not.toHaveBeenCalled()
+      expect(createSpy).toHaveBeenCalledWith(
+        'venue-1',
+        expect.anything(),
+        expect.objectContaining({ enLaMismaTransaccion: expect.any(Function) }),
+      )
+    })
+  })
+
   describe('D2 r5 · se agotan los reintentos del alta de la cita', () => {
     const preparar = () => {
       jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({
@@ -2400,7 +3282,12 @@ describe('reservation availability controller boundaries', () => {
 
       expect(next).not.toHaveBeenCalled()
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ className: 'Lagree', instructorName: 'Fer Gómez', spotIds: ['A1', 'Z7'] }),
+        expect.objectContaining({
+          classSessionId: 'class-session-1',
+          className: 'Lagree',
+          instructorName: 'Fer Gómez',
+          spotIds: ['A1', 'Z7'],
+        }),
       )
     })
 
