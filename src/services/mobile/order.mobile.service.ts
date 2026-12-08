@@ -112,7 +112,6 @@ import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEn
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
 import {
   conservarDescuentoHistorico,
-  medirCuentaSinEscribir,
   revertirDescuentoDelRenglon,
   sincronizarRepartos,
   type ResultadoDeRecorte,
@@ -4034,6 +4033,7 @@ export async function applyOrderDiscountInTransaction(
     // hace la cortesía de todos modos (idempotente). Sin platillos por regalar no se mide: sigue el aviso de la cortesía (r6 #3).
     if (!opciones.enLaCola && discount.minPurchaseAmount != null) {
       await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
+      const { medirCuentaSinEscribir } = await import('../shared/repartoDescuentoTx')
       const cuenta = await medirCuentaSinEscribir(tx, orderId)
       if (cuenta.renglones.some(r => !r.isCortesia)) rechazarSiNoLlegaAlMinimo(cuenta.subtotal, aCentavos(cuenta.descuento))
     }
