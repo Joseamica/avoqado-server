@@ -327,6 +327,16 @@ export async function getPaymentProviderBlockers(id: string): Promise<ProviderBl
       },
     }),
   ])
+  // hz:ea4f509b:D7 G4: lo mismo que revisa el borrado del canal: con una clienta pagando su cita por ese canal, no se puede quitar.
+  const pagosEnCurso = new Map(
+    (
+      await prisma.reservationCheckout.groupBy({
+        by: ['ecommerceMerchantId'],
+        where: { ecommerceMerchantId: { in: ecommerce.map(e => e.id) }, status: 'ESPERANDO_PAGO' },
+        _count: { _all: true },
+      })
+    ).map(g => [g.ecommerceMerchantId, g._count._all]),
+  )
   const c = provider._count
   const canDelete = c.merchants === 0 && c.ecommerceMerchants === 0 && c.webhooks === 0 && c.eventLogs === 0 && c.costStructures === 0
   return {
@@ -343,6 +353,8 @@ export async function getPaymentProviderBlockers(id: string): Promise<ProviderBl
       if (h.checkoutSessions > 0) parts.push(`${h.checkoutSessions} sesión(es)`)
       if (h.paymentLinks > 0) parts.push(`${h.paymentLinks} link(s)`)
       if (h.reservations > 0) parts.push(`${h.reservations} reservación(es)`)
+      const enCurso = pagosEnCurso.get(e.id) ?? 0
+      if (enCurso > 0) parts.push(`${enCurso} pago(s) en línea de reservas en curso`)
       const removable = parts.length === 0
       return {
         id: e.id,
