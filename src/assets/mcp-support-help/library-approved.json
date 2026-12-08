@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Codex (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T20:34:19.823Z",
-  "approvedHash": "4783f320f8115fc0d2de8aa41838c74f23eef219c71c9a15ac57a10d8f3f428b",
+  "approvedAt": "2026-12-08T21:21:10.509Z",
+  "approvedHash": "39d628c9ca8e0a3bdc780e8f6b70814410795bee7a4847d439d473906976f6b0",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -1040,7 +1040,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "6ca6e0cc1f5d92bdd72c9ff4d192a7e8dfb862e3b063592eed3ddac5f1b7903e",
+      "sha256": "487cdcaf8e70e61c0932b18e34045ab08d656c9d39f58336348eff2378794950",
       "requiredPermissions": [
         "reservations:read"
       ],
