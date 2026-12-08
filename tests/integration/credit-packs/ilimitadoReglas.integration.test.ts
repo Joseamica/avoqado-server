@@ -751,21 +751,31 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(await horaDe(vieja.id)).toMatchObject({ startsAt: inicio, endsAt: fin, blockedEndsAt: fin, duration: 40 })
     })
 
-    it('🔴 posponer la clase también mueve la reserva cancelada o en «No Show» (puede revivir: pago tardío, «Sí llegó»); la completada no', async () => {
+    it('🔴 posponer la clase NO mueve la reserva cancelada, en «No Show» ni completada: su historial y los reportes conservan el día', async () => {
       const inicio = new Date(Date.now() + 37 * H)
       const fin = new Date(inicio.getTime() + H)
-      const moverCon = async (status: 'CANCELLED' | 'NO_SHOW' | 'COMPLETED') => {
+      for (const status of ['CANCELLED', 'NO_SHOW', 'COMPLETED'] as const) {
         const { vieja } = await conPaqueteNormal(13)
         await prisma.reservation.update({ where: { id: vieja.id }, data: { status } })
         const antes = await horaDe(vieja.id)
         await updateClassSession(venue!.id, antes.classSessionId!, { startsAt: inicio.toISOString(), endsAt: fin.toISOString() })
-        return { antes, despues: await horaDe(vieja.id) }
+        expect(await horaDe(vieja.id)).toEqual(antes)
       }
+    })
 
-      expect((await moverCon('CANCELLED')).despues).toMatchObject({ startsAt: inicio, endsAt: fin })
-      expect((await moverCon('NO_SHOW')).despues).toMatchObject({ startsAt: inicio, endsAt: fin })
-      const dada = await moverCon('COMPLETED')
-      expect(dada.despues).toEqual(dada.antes)
+    it('🔴 una clase que aún no empieza, con reservas vivas, no se puede mover a una hora que ya pasó (fecha equivocada → «No Show» en cadena)', async () => {
+      const { vieja } = await conPaqueteNormal(13)
+      const antes = await horaDe(vieja.id)
+      const ayer = new Date(Date.now() - 24 * H)
+
+      await expect(
+        updateClassSession(venue!.id, antes.classSessionId!, {
+          startsAt: ayer.toISOString(),
+          endsAt: new Date(ayer.getTime() + H).toISOString(),
+        }),
+      ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('ya pasó') })
+
+      expect(await horaDe(vieja.id)).toEqual(antes)
     })
 
     it('🔴 posponer la clase choca con el staff asignado a UNA reserva: 409 claro y no se mueve nada', async () => {

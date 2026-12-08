@@ -546,6 +546,16 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
       throw new BadRequestError('La hora de inicio debe ser anterior a la hora de fin')
     }
 
+    // D1: una clase que aún no empieza no se manda al pasado con reservas vivas (una fecha mal capturada): sus reservas se irían
+    // con ella y el «No Show» automático las marcaría. Corregir la hora de una clase que ya empezó sí se puede.
+    if (
+      session.startsAt.getTime() > checkedAt.getTime() &&
+      effectiveStartsAt.getTime() <= checkedAt.getTime() &&
+      (await tx.reservation.count({ where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED'] } } })) > 0
+    ) {
+      throw new BadRequestError('Esa fecha y hora ya pasó: una clase con reservas no se puede mover al pasado. Revisa la fecha.')
+    }
+
     const hasStaffUpdate = 'assignedStaffId' in data
     const effectiveStaffId = hasStaffUpdate ? (data.assignedStaffId ?? null) : session.assignedStaffId
     const commitmentChanged =
@@ -604,9 +614,8 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
     if (updated.startsAt.getTime() !== session.startsAt.getTime() || updated.endsAt.getTime() !== session.endsAt.getTime()) {
       try {
         await tx.reservation.updateMany({
-          // También la cancelada o en «No Show»: puede revivir (un pago tardío, «Sí llegó») y no debe hacerlo con la hora vieja. La
-          // completada no: esa clase ya se dio.
-          where: { venueId, classSessionId: sessionId, status: { not: 'COMPLETED' } },
+          // Sólo las vivas: la cancelada, la «No Show» y la completada conservan su hora (su historial y los reportes por día).
+          where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] } },
           data: { startsAt: updated.startsAt, endsAt: updated.endsAt, blockedEndsAt: updated.endsAt, duration: updated.duration },
         })
       } catch (e) {
