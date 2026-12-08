@@ -1,6 +1,5 @@
 import { Router, type RequestHandler } from 'express'
 import { MovementType } from '@prisma/client'
-import { ConflictError } from '../../errors/AppError'
 import { validateRequest } from '../../middlewares/validation'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { checkFeatureAccess, requestIsSuperAdmin } from '../../middlewares/checkFeatureAccess.middleware'
@@ -1039,22 +1038,6 @@ router.get(
   purchaseOrderController.getPurchaseOrder,
 )
 
-const requirePurchaseOrderContract: RequestHandler = (req, _res, next) => {
-  // The same PUT also serves the status buttons in already open tabs.
-  const statusOnly =
-    req.method === 'PUT' &&
-    typeof req.body?.status === 'string' &&
-    Object.keys(req.body).every(key => key === 'status' || key === 'version' || key === 'operationId')
-  const contract = req.get('X-Purchase-Order-Contract') ?? ''
-  if (statusOnly || (/^\d+$/.test(contract) && Number.isSafeInteger(Number(contract)) && Number(contract) >= 2)) return next()
-
-  const message =
-    req.acceptsLanguages('es', 'en') === 'en'
-      ? 'A new version of the dashboard is available. Reload the page to save.'
-      : 'Hay una versión nueva del panel. Recarga la página para guardar.'
-  return next(new ConflictError(message, 'CLIENT_UPDATE_REQUIRED'))
-}
-
 /**
  * @openapi
  * /api/v1/dashboard/venues/{venueId}/inventory/purchase-orders:
@@ -1065,7 +1048,6 @@ const requirePurchaseOrderContract: RequestHandler = (req, _res, next) => {
 router.post(
   '/purchase-orders',
   checkPermission('inventory:create'),
-  requirePurchaseOrderContract,
   validateRequest(CreatePurchaseOrderSchema),
   (req, res, next) => (req.body.status === 'CONFIRMED' ? checkPermission('inventory:update')(req, res, next) : next()),
   purchaseOrderController.createPurchaseOrder,
@@ -1081,7 +1063,6 @@ router.post(
 router.put(
   '/purchase-orders/:purchaseOrderId',
   checkPermission('inventory:update'),
-  requirePurchaseOrderContract,
   validateRequest(UpdatePurchaseOrderSchema),
   purchaseOrderController.updatePurchaseOrder,
 )

@@ -153,7 +153,6 @@ export const getCorsConfig = (env: Environment): CorsOptions => {
       // this header. Browser blocks the real request in preflight if not
       // whitelisted here.
       'Idempotency-Key',
-      'X-Purchase-Order-Contract',
       // TPV/Android sends X-App-Version-Code for staged-rollout gating (plan §1.5).
       'X-App-Version-Code',
       // Correlation ID for request tracing (used across sim-custody logs + others).

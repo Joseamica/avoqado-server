@@ -35,8 +35,6 @@ keywords:
   - orden de compra duplicada
   - guardando la orden
   - guardando proveedor
-  - hay una versión nueva del panel
-  - recarga la página para guardar
   - crear orden está apagado mientras guardo el proveedor
   - escríbelo sin comas
 ---
@@ -73,9 +71,6 @@ captura ya se guardó con otros datos. Ábrela de nuevo.**, abre la orden de nue
 
 Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado. **Guardar como Borrador** la deja en **Borrador**. Si ves
 **Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.**, aún puedes guardar el borrador.
-
-Si ves **Hay una versión nueva del panel. Recarga la página para guardar.**, el panel rechazó ese guardado. Copia los datos que quieras
-volver a capturar y recarga la página. Abre **Crear Orden** o vuelve a abrir **Editar** para guardar desde la versión nueva.
 
 Para dar de alta a un proveedor desde **Crear Orden**, busca su nombre y toca **Crear «nombre»**. Se abre la ventana **Detalles del Nuevo
 Proveedor** sobre la orden. Toca **Guardar Proveedor**. Mientras ves **Guardando proveedor…**, los campos y la orden quedan bloqueados.

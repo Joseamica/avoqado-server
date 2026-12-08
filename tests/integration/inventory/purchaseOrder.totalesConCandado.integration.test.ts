@@ -1,12 +1,9 @@
-import cors from 'cors'
 import express, { type ErrorRequestHandler } from 'express'
 import request from 'supertest'
-import { getCorsConfig } from '@/config/corsOptions'
 import inventoryRouter from '@/routes/dashboard/inventory.routes'
 import type AppError from '@/errors/AppError'
 import { randomUUID } from 'node:crypto'
 import prisma from '@/utils/prismaClient'
-import { sendPurchaseOrderEmail } from '@/services/resend.service'
 import {
   createPurchaseOrder,
   deletePurchaseOrder,
@@ -185,12 +182,9 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
       'dashboard',
     )
 
-  const contractHeader = 'X-Purchase-Order-Contract'
-  const updateRequired = 'Hay una versión nueva del panel. Recarga la página para guardar.'
-
   function comprasDelPanel(n: Negocio) {
     const app = express()
-    app.use(cors(getCorsConfig('development')), express.json())
+    app.use(express.json())
     app.use(
       '/venues/:venueId/inventory',
       (req, _res, next) => {
@@ -206,76 +200,85 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     return { http: request(app), path: `/venues/${n.venueId}/inventory/purchase-orders` }
   }
 
-  it('b13: el preflight del panel permite la marca de contrato de compras', async () => {
+  it('b15: el panel anterior crea y confirma la orden en dos pasos', async () => {
     const n = await negocio()
     const { http, path } = comprasDelPanel(n)
-    const res = await http
-      .options(path)
-      .set('Origin', 'http://localhost:5173')
-      .set('Access-Control-Request-Method', 'POST')
-      .set('Access-Control-Request-Headers', contractHeader.toLowerCase())
-    expect(res.status).toBe(200)
-    expect(res.get('Access-Control-Allow-Headers')?.toLowerCase().split(',')).toContain(contractHeader.toLowerCase())
+    const payload = { ...datosConLlave(n), operationId: undefined }
+    const draft = await http.post(path).send(payload)
+    expect(draft).toMatchObject({ status: 201, body: { data: { status: 'DRAFT' } } })
+    const { id, orderNumber } = draft.body.data
+
+    expect(await http.put(`${path}/${id}`).send({ status: 'CONFIRMED' })).toMatchObject({
+      status: 200,
+      body: { data: { id, orderNumber, status: 'CONFIRMED' } },
+    })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
   })
 
-  it('b13: rechaza ambos pasos de escritura del panel viejo sin folio, operación, bitácora ni correo', async () => {
+  it('b15: el panel anterior edita los renglones sin enviar sus ids', async () => {
     const n = await negocio()
+    const original = await confirmar(n, { status: 'DRAFT' })
     const { http, path } = comprasDelPanel(n)
-    const email = 'proveedor-b13@compras-prueba.com'
-    await prisma.supplier.update({ where: { id: n.supplierId }, data: { email } })
-    const nCorreos = () => jest.mocked(sendPurchaseOrderEmail).mock.calls.filter(([mail]) => mail.supplierEmail === email).length
-    const where = { venueId: n.venueId }
-    const payload = datosConLlave(n)
-    const altaVieja = await http.post(path).send(payload)
-    expect(altaVieja).toMatchObject({ status: 409, body: { code: 'CLIENT_UPDATE_REQUIRED', message: updateRequired } })
-    const enIngles = await http.post(path).set(contractHeader, '1').set('Accept-Language', 'en-US,en;q=0.9').send(payload)
-    expect(enIngles).toMatchObject({
-      status: 409,
-      body: { code: 'CLIENT_UPDATE_REQUIRED', message: 'A new version of the dashboard is available. Reload the page to save.' },
-    })
-    expect(await prisma.purchaseOrder.count({ where })).toBe(0)
-    expect(await prisma.purchaseOrderOperation.count({ where })).toBe(0)
-    expect(await prisma.activityLog.count({ where })).toBe(0)
-    expect(nCorreos()).toBe(0)
-
-    const creada = await http.post(path).set(contractHeader, '2').send(payload)
-    expect(creada.status).toBe(201)
-    const { id, orderNumber } = creada.body.data
-    expect(orderNumber).toMatch(/-001$/)
-    const detalle = `${path}/${id}`
-    const antes = await leer(id)
-    const editOperationId = randomUUID()
-    const edicion = { status: 'CONFIRMED', items: renglones(n, 200), notes: 'Edición', operationId: editOperationId }
-    for (const body of [
-      edicion,
-      { items: edicion.items },
-      { notes: 'Sólo una nota' },
-      { expectedDeliveryDate: new Date().toISOString() },
-    ]) {
-      const res = await http.put(detalle).send(body)
-      expect(res).toMatchObject({ status: 409, body: { code: 'CLIENT_UPDATE_REQUIRED', message: updateRequired } })
-    }
-    expect(await leer(id)).toEqual(antes)
-    expect(await prisma.purchaseOrderOperation.count({ where })).toBe(1)
-    expect(await prisma.activityLog.count({ where: { ...where, action: 'PURCHASE_ORDER_UPDATED' } })).toBe(0)
-
-    expect(await http.patch(`${detalle}/fees`).send({ taxRate: 0.16 })).toMatchObject({ status: 200 })
-    expect(await http.put(detalle).send({ status: 'CONFIRMED' })).toMatchObject({ status: 200, body: { data: { status: 'CONFIRMED' } } })
-    expect(await http.get(detalle)).toMatchObject({ status: 200, body: { data: { id } } })
-    expect(await http.put(detalle).set(contractHeader, '2').send(edicion)).toMatchObject({
+    expect(await http.put(`${path}/${original.id}`).send({ items: renglones(n, 200), notes: 'Edición' })).toMatchObject({
       status: 200,
-      body: { data: { notes: 'Edición', total: '232' } },
+      body: { data: { notes: 'Edición', total: '200' } },
     })
-    expect(await prisma.purchaseOrder.count({ where })).toBe(1)
-    expect(await prisma.purchaseOrderOperation.count({ where })).toBe(2)
-    for (let i = 0; i < 100 && nCorreos() === 0; i++) await esperar(10)
-    expect(nCorreos()).toBe(1)
+  })
 
-    await prisma.supplier.update({ where: { id: n.supplierId }, data: { active: false } })
-    const replay = await http.post(path).set(contractHeader, '2').send(payload)
-    expect(replay).toMatchObject({ status: 201, body: { data: { id, orderNumber } } })
-    expect(await prisma.purchaseOrder.count({ where })).toBe(1)
-    expect(nCorreos()).toBe(1)
+  it('b15: el primer paso del alta anterior espera el candado de comparación del proveedor', async () => {
+    const n = await negocio()
+    const supplierKey = `purchase-order-confirm:${n.venueId}:${n.supplierId}`
+    let alta: ReturnType<typeof confirmar> | undefined
+    try {
+      await prisma.$transaction(async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${supplierKey}, 0))`
+        alta = confirmar(n, { operationId: undefined, status: undefined })
+        let guardada = false
+        void alta.then(
+          () => {
+            guardada = true
+          },
+          () => {
+            guardada = true
+          },
+        )
+        const hasta = Date.now() + 5_000
+        let enEspera = false
+        while (!guardada && !enEspera && Date.now() < hasta) {
+          const [lock] = await tx.$queryRaw<{ enEspera: boolean }[]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_locks
+              WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                AND NOT granted AND objsubid = 1
+                AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(${supplierKey}, 0)
+            ) AS "enEspera"
+          `
+          enEspera = lock.enEspera
+          if (!enEspera) await esperar(10)
+        }
+        expect(enEspera).toBe(true)
+      })
+    } finally {
+      await alta
+    }
+    expect(await alta).toMatchObject({ status: 'DRAFT' })
+  })
+
+  it('b15: editar el precio sin id conserva 12 piezas por caja al recibir', async () => {
+    const n = await negocio()
+    await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { unit: 'PIECE', unitType: 'COUNT' } })
+    const presentacion = await prisma.rawMaterialPresentation.create({
+      data: { venueId: n.venueId, rawMaterialId: n.rawMaterialId, name: 'Caja', factorToBase: 12 },
+    })
+    const caja = { ...renglones(n, 100)[0], unit: 'PIECE' as const, presentationName: 'Caja', quantityOrdered: 2 }
+    const original = await confirmar(n, { items: [caja], status: 'DRAFT' })
+    await prisma.rawMaterialPresentation.update({ where: { id: presentacion.id }, data: { factorToBase: 24 } })
+
+    await updatePurchaseOrder(n.venueId, original.id, { items: [{ ...caja, unitPrice: 110 }] })
+    await updatePurchaseOrder(n.venueId, original.id, { status: 'CONFIRMED' })
+    await receiveAllItems(n.venueId, original.id, {}, n.staffId)
+    const stock = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: n.rawMaterialId } })
+    expect(stock.currentStock.toNumber()).toBe(24)
   })
 
   it('r13-1: una alta confirmada sin llave no activa el aviso del panel', async () => {
@@ -283,12 +286,9 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     const { http, path } = comprasDelPanel(n)
     const payload = { ...datosConLlave(n), operationId: undefined }
     const anterior = await confirmar(n)
-    const draft = await http.post(path).set(contractHeader, '2').send(payload)
+    const draft = await http.post(path).send(payload)
     expect(draft).toMatchObject({ status: 201, body: { data: { status: 'DRAFT' } } })
-    const duplicate = await http
-      .post(path)
-      .set(contractHeader, '2')
-      .send({ ...payload, status: 'CONFIRMED' })
+    const duplicate = await http.post(path).send({ ...payload, status: 'CONFIRMED' })
     expect(duplicate).toMatchObject({ status: 201, body: { data: { status: 'CONFIRMED' } } })
     expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId, status: 'CONFIRMED' } })).toBe(2)
     expect((await leer(anterior.id)).orderNumber).toMatch(/-001$/)
@@ -302,23 +302,18 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     staffIds.push(buyerB.id)
     const buyerA = comprasDelPanel(n)
     const { http, path } = comprasDelPanel({ ...n, staffId: buyerB.id })
-    const draft = await buyerA.http.post(path).set(contractHeader, '2').send(datosConLlave(n))
+    const draft = await buyerA.http.post(path).send(datosConLlave(n))
     expect(draft).toMatchObject({ status: 201, body: { data: { status: 'DRAFT' } } })
     const { id, orderNumber } = draft.body.data
     const payload = { ...datosConLlave(n), status: 'CONFIRMED', expectedStaffId: buyerB.id }
 
     expect(await buyerA.http.put(`${path}/${id}`).send({ status: 'CONFIRMED' })).toMatchObject({ status: 200 })
-    expect(await http.post(path).set(contractHeader, '2').send(payload)).toMatchObject({
+    expect(await http.post(path).send(payload)).toMatchObject({
       status: 409,
       body: { code: 'PURCHASE_ORDER_DUPLICATE', details: { id, orderNumber } },
     })
     expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
-    expect(
-      await http
-        .post(path)
-        .set(contractHeader, '2')
-        .send({ ...payload, allowDuplicateOf: [id] }),
-    ).toMatchObject({ status: 201 })
+    expect(await http.post(path).send({ ...payload, allowDuplicateOf: [id] })).toMatchObject({ status: 201 })
   })
 
   it.each(['DRAFT', 'PENDING_APPROVAL', 'REJECTED', 'APPROVED', 'SENT'] as const)(
@@ -332,7 +327,7 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     },
   )
 
-  it('b13: un renglón sin id toma la equivalencia vigente aunque coincida con el que reemplaza', async () => {
+  it('un renglón nuevo con id null toma la equivalencia vigente aunque coincida con el que reemplaza', async () => {
     const n = await negocio()
     const presentation = await prisma.rawMaterialPresentation.create({
       data: { venueId: n.venueId, rawMaterialId: n.rawMaterialId, name: 'Caja', factorToBase: 12 },
@@ -341,10 +336,7 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     const original = await confirmar(n, { items: [caja], status: 'DRAFT' })
     await prisma.rawMaterialPresentation.update({ where: { id: presentation.id }, data: { factorToBase: 24 } })
     const { http, path } = comprasDelPanel(n)
-    const res = await http
-      .put(`${path}/${original.id}`)
-      .set(contractHeader, '2')
-      .send({ items: [caja] })
+    const res = await http.put(`${path}/${original.id}`).send({ items: [{ ...caja, id: null }] })
     expect(res).toMatchObject({ status: 200, body: { data: { items: [{ presentationFactor: '24' }] } } })
   })
 

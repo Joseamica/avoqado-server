@@ -921,9 +921,12 @@ export async function createPurchaseOrder(
         }
       })
       const expectedDeliveryDate = data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined
-      if (fromDashboard && data.status === PurchaseOrderStatus.CONFIRMED && data.operationId) {
+      if (fromDashboard) {
+        // Los borradores del panel anterior también deben terminar de guardar antes de que otra alta busque iguales.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`purchase-order-confirm:${venueId}:${data.supplierId}`}, 0))`
-        await checkDuplicatePurchaseOrder(tx, venueId, data.supplierId, items, data.allowDuplicateOf)
+        if (data.status === PurchaseOrderStatus.CONFIRMED && data.operationId) {
+          await checkDuplicatePurchaseOrder(tx, venueId, data.supplierId, items, data.allowDuplicateOf)
+        }
       }
       const orderNumber = await lockAndGenerateOrderNumber(tx, venueId)
       const order = await tx.purchaseOrder.create({
@@ -1029,18 +1032,31 @@ export async function updatePurchaseOrder(
       notes: data.notes,
     }
 
+    // El panel nuevo manda null para un renglón nuevo; el anterior omite el campo en todos.
+    const legacyEdit = data.items?.every(item => item.id === undefined)
     const replaceItems =
       data.items &&
       (data.items.length !== existingOrder.items.length ||
         data.items.some((item, index) => {
           const saved = existingOrder.items[index]
-          return item.id !== saved.id || purchaseLineKey(item) !== purchaseLineKey(saved)
+          const sameLine = legacyEdit || item.id === saved.id
+          return !sameLine || purchaseLineKey(item) !== purchaseLineKey(saved)
         }))
         ? data.items
         : undefined
     const savedById = new Map(existingOrder.items.map(item => [item.id, item]))
+    const presentationKey = (materialId: string | null | undefined, name: string | null | undefined) =>
+      JSON.stringify([materialId, name?.trim()])
+    const legacyPresentations =
+      legacyEdit && replaceItems
+        ? new Map(
+            existingOrder.items
+              .filter(item => item.rawMaterialId && item.presentationName && item.presentationFactor)
+              .map(item => [presentationKey(item.rawMaterialId, item.presentationName), item]),
+          )
+        : undefined
     const retainedPresentations = replaceItems?.map(item => {
-      if (!item.id) return
+      if (!item.id) return legacyPresentations?.get(presentationKey(item.rawMaterialId, item.presentationName))
       const saved = savedById.get(item.id)
       if (!saved) throw new AppError('El renglón está repetido o no pertenece a esta orden.', 400)
       savedById.delete(item.id)
