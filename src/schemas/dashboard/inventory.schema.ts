@@ -463,10 +463,7 @@ const renglonOrdenDeCompra = z
     // convierten a la unidad base al recibir. Si NO viene, el renglón se
     // comporta byte-idéntico a como se comportaba antes de existir esto.
     //
-    // En EDITAR es igual de obligatorio conservarlo: el update borra y recrea los
-    // renglones, así que si Zod tira este campo el snapshot se pierde en silencio y
-    // la orden se recibe con la conversión apagada (stock ÷ factor, costo ×factor).
-    // Editar una orden no puede cambiar cómo se valúa.
+    // En EDITAR, el id del renglón permite conservar el factor de la presentación guardada.
     presentationName: z.string().trim().min(1).max(40).optional(),
   })
   .superRefine((item, ctx) => {
@@ -553,9 +550,10 @@ export const UpdatePurchaseOrderSchema = z.object({
       status: z.nativeEnum(PurchaseOrderStatus).optional(),
       expectedDeliveryDate: z.string().datetime().optional(),
       notes: z.string().optional(),
-      // MISMA definición que al crear: editar borra y recrea los renglones, así que
-      // cualquier campo que este esquema no conozca se pierde en la edición.
-      items: z.array(renglonOrdenDeCompra).min(1, 'La orden de compra necesita al menos un renglón').optional(),
+      items: z
+        .array(renglonOrdenDeCompra.and(z.object({ id: z.string().cuid('El id del renglón no es válido').optional() })))
+        .min(1, 'La orden de compra necesita al menos un renglón')
+        .optional(),
       // D51: el `updatedAt` con que se abrió la orden. Si cambió desde entonces, 409 sin escribir nada.
       version: z.string().datetime({ message: 'La versión de la orden no es válida' }).optional(),
     })

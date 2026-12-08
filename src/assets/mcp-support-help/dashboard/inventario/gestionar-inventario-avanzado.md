@@ -33,6 +33,8 @@ keywords:
   - me salió que ya existe una orden igual
   - se duplicó mi pedido
   - orden de compra duplicada
+  - guardando la orden
+  - crear orden está apagado mientras guardo el proveedor
   - escríbelo sin comas
 ---
 
@@ -69,19 +71,22 @@ captura ya se guardó con otros datos. Ábrela de nuevo.**, abre la orden de nue
 Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado. **Guardar como Borrador** la deja en **Borrador**. Si ves
 **Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.**, aún puedes guardar el borrador.
 
+Mientras ves **Guardando la orden…**, espera para cambiar de proveedor o tocar **Guardar Proveedor**. Si estás guardando un proveedor nuevo,
+**Crear Orden** se habilita cuando termina ese guardado.
+
 Si ves **No pudimos confirmar el guardado** y la captura sigue abierta, toca **Reintentar**. El panel repite el mismo envío. Si ya cerraste
 la captura, **Inventario > Pedidos** se actualiza. Busca ahí el folio en la misma sucursal antes de volver a capturar la compra.
 
 Al tocar **Crear Orden**, puedes ver **Hace … min se creó OC-… con los mismos artículos de este proveedor. ¿Es la misma compra?**. El panel
 encontró una orden de esa sucursal en los últimos 30 minutos con el mismo proveedor y los mismos artículos, cantidades, unidades,
-presentaciones y precios. Toca **Ver orden** para revisar el folio. Si es otra compra, toca **Sí, crear otra**. Si apareció otra
-coincidencia, el panel te muestra ese folio para que lo revises. Al editar la captura, el aviso anterior desaparece. **Guardar como
-Borrador** se puede usar sin ese aviso.
+presentaciones y precios. Toca **Ver orden** para revisar el folio en otra pestaña. Vuelve a la pestaña de la captura y, si es otra compra,
+toca **Sí, crear otra**. Si apareció otra coincidencia, el panel te muestra ese folio para que lo revises. Al editar la captura, el aviso
+anterior desaparece. **Guardar como Borrador** se puede usar sin ese aviso.
 
 Si compraste en kilos un insumo que almacenas en gramos, **Editar** y **Duplicar** muestran kilos en la cantidad. Al cambiar el artículo, la
 cantidad usa la unidad del artículo nuevo. Si la orden ya tenía dos cajas de 12, **Editar** conserva 12 por caja al corregir cantidad o
-precio. Si cambias de artículo o de presentación, se usa la equivalencia vigente. Al **Duplicar**, la compra nueva usa la equivalencia
-vigente de cada presentación.
+precio. Si cambias de artículo o de presentación, o quitas el renglón y agregas otro, se usa la equivalencia vigente. Al **Duplicar**, la
+compra nueva usa la equivalencia vigente de cada presentación.
 
 Si dice **La orden que guardaste se eliminó después. Revisa la lista.**, vuelve a **Pedidos** y revisa las órdenes que quedan. Si el
 servidor rechazó la captura, el mensaje indica qué corregir. Si ves **No se encontraron estos insumos en la sucursal**, revisa que los

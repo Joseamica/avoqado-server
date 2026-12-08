@@ -12,7 +12,7 @@ import {
 import { createPurchaseOrder as createPurchaseOrderDelPos } from '@/services/mobile/purchase-order.mobile.service'
 import { previewSupplierInvoiceInventory, confirmSupplierInvoiceInventory } from '@/services/dashboard/supplierInvoiceInventory.service'
 import { rejectPurchaseOrder } from '@/services/dashboard/purchaseOrderWorkflow.service'
-import { CreatePurchaseOrderSchema, CreatePurchaseOrderDto } from '@/schemas/dashboard/inventory.schema'
+import { CreatePurchaseOrderSchema, CreatePurchaseOrderDto, UpdatePurchaseOrderSchema } from '@/schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
 import { Prisma } from '@prisma/client'
 
@@ -311,6 +311,17 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     })
   })
 
+  it.each([false, true])('r10-1: una orden del panel antiguo con llave=%s aparece al recapturarla', async withKey => {
+    const n = await negocio()
+    const draft = await confirmar(n, { operationId: withKey ? randomUUID() : undefined, status: undefined })
+    await updatePurchaseOrder(n.venueId, draft.id, { status: 'CONFIRMED' }, n.staffId)
+    await expect(confirmar(n)).rejects.toMatchObject({
+      code: 'PURCHASE_ORDER_DUPLICATE',
+      details: { id: draft.id, orderNumber: draft.orderNumber },
+    })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
+  })
+
   it('r9-4: editar precio y cantidad conserva la caja histórica; duplicar o elegir otra presentación usa el catálogo vigente', async () => {
     const n = await negocio()
     await prisma.rawMaterialPresentation.createMany({
@@ -325,21 +336,45 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
       where: { venueId: n.venueId, name: 'Caja' },
       data: { factorToBase: 24 },
     })
-    const factor = async (orderId: string) =>
-      (await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: orderId } })).presentationFactor?.toNumber()
+    const line = (orderId: string) => prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: orderId } })
+    const factor = async (orderId: string) => (await line(orderId)).presentationFactor?.toNumber()
     const duplicate = await confirmar(n, { items: [{ ...caja, quantityOrdered: 4 }], status: 'DRAFT' })
     expect(await factor(duplicate.id)).toBe(24)
 
-    await updatePurchaseOrder(n.venueId, original.id, { items: [{ ...caja, unitPrice: 110 }] })
+    const id = (await line(original.id)).id
+    const update = UpdatePurchaseOrderSchema.parse({
+      params: { venueId: n.venueId, purchaseOrderId: original.id },
+      body: { items: [{ ...caja, id, unitPrice: 110 }] },
+    })
+    expect(update.body.items?.[0]).toHaveProperty('id', id)
+    await updatePurchaseOrder(n.venueId, original.id, update.body)
     expect(await factor(original.id)).toBe(12)
-    await updatePurchaseOrder(n.venueId, original.id, { items: [{ ...caja, unitPrice: 110, quantityOrdered: 3 }] })
+    const corrected = { ...caja, id: (await line(original.id)).id, unitPrice: 110, quantityOrdered: 3 }
+    await updatePurchaseOrder(n.venueId, original.id, { items: [corrected] })
     expect(await factor(original.id)).toBe(12)
-    await updatePurchaseOrder(n.venueId, duplicate.id, { items: [{ ...caja, presentationName: 'Paquete' }] })
+    const changedPresentation = { ...caja, id: (await line(duplicate.id)).id, presentationName: 'Paquete' }
+    await updatePurchaseOrder(n.venueId, duplicate.id, { items: [changedPresentation] })
     expect(await factor(duplicate.id)).toBe(6)
     await updatePurchaseOrder(n.venueId, original.id, { status: 'CONFIRMED' })
     await receiveAllItems(n.venueId, original.id, {}, n.staffId)
     const stock = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: n.rawMaterialId } })
     expect(stock.currentStock.toNumber()).toBe(36)
+  })
+
+  it.each([2, 3])('r10-3: quitar la caja de 12 y agregar %i cajas sin id usa la caja vigente de 24', async quantityOrdered => {
+    const n = await negocio()
+    const presentation = await prisma.rawMaterialPresentation.create({
+      data: { venueId: n.venueId, rawMaterialId: n.rawMaterialId, name: 'Caja', factorToBase: 12 },
+    })
+    const caja = { ...renglones(n, 100)[0], presentationName: 'Caja', quantityOrdered: 2 }
+    const original = await confirmar(n, { items: [caja], status: 'DRAFT' })
+    await prisma.rawMaterialPresentation.update({ where: { id: presentation.id }, data: { factorToBase: 24 } })
+
+    await updatePurchaseOrder(n.venueId, original.id, { items: [{ ...caja, quantityOrdered }] })
+    await updatePurchaseOrder(n.venueId, original.id, { status: 'CONFIRMED' })
+    await receiveAllItems(n.venueId, original.id, {}, n.staffId)
+    const stock = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: n.rawMaterialId } })
+    expect(stock.currentStock.toNumber()).toBe(quantityOrdered * 24)
   })
 
   it('r6-1: una captura de otra cuenta no se confirma con el usuario actual', async () => {
@@ -423,7 +458,7 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     await expect(confirmar(n)).resolves.toMatchObject({ status: 'CONFIRMED' })
   })
 
-  it('r8-5: reordenar y cambiar el precio de otra caja conserva ambos factores', async () => {
+  it.each([false, true])('r8-5: al reordenar, el renglón intacto conserva su factor y el reemplazado=%s usa el suyo', async replaced => {
     const n = await negocio()
     const second = await prisma.rawMaterial.create({
       data: {
@@ -447,12 +482,19 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     const otraCaja = { ...caja, rawMaterialId: second.id, quantityOrdered: 1 }
     const original = await confirmar(n, { items: [caja, otraCaja], status: 'DRAFT' })
     await prisma.rawMaterialPresentation.updateMany({ where: { venueId: n.venueId }, data: { factorToBase: 24 } })
+    const lines = await prisma.purchaseOrderItem.findMany({ where: { purchaseOrderId: original.id } })
+    const cajaId = lines.find(item => item.quantityOrdered.equals(2))!.id
+    const otraCajaId = lines.find(item => item.quantityOrdered.equals(1))!.id
+    const editedItems = [
+      { ...otraCaja, id: replaced ? undefined : otraCajaId, unitPrice: 110 },
+      { ...caja, id: cajaId },
+    ]
     await updatePurchaseOrder(n.venueId, original.id, {
-      items: [{ ...otraCaja, unitPrice: 110 }, caja],
+      items: editedItems,
     })
     const items = await prisma.purchaseOrderItem.findMany({ where: { purchaseOrderId: original.id, presentationName: 'Caja' } })
     expect(items.find(item => item.quantityOrdered.equals(2))?.presentationFactor?.toNumber()).toBe(12)
-    expect(items.find(item => item.quantityOrdered.equals(1))?.presentationFactor?.toNumber()).toBe(12)
+    expect(items.find(item => item.quantityOrdered.equals(1))?.presentationFactor?.toNumber()).toBe(replaced ? 24 : 12)
     await updatePurchaseOrder(n.venueId, original.id, { status: 'CONFIRMED' })
     await receiveAllItems(n.venueId, original.id, {}, n.staffId)
     const stock = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: n.rawMaterialId } })

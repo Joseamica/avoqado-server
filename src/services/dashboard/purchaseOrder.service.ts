@@ -942,7 +942,7 @@ export async function createPurchaseOrder(
           total: totalAmount,
           notes: data.notes,
           createdBy: staffId,
-          createdInDashboard: confirmedFromDashboard,
+          createdInDashboard: origin === 'dashboard',
           // Shipping address fields
           shippingAddressType: data.shippingAddressType || 'VENUE',
           shippingAddress: data.shippingAddress,
@@ -1029,22 +1029,31 @@ export async function updatePurchaseOrder(
       notes: data.notes,
     }
 
-    const savedLineKeys = existingOrder.items.map(purchaseLineKey)
     const replaceItems =
       data.items &&
-      (data.items.length !== existingOrder.items.length || data.items.some((item, index) => purchaseLineKey(item) !== savedLineKeys[index]))
+      (data.items.length !== existingOrder.items.length ||
+        data.items.some((item, index) => {
+          const saved = existingOrder.items[index]
+          // Old clients can still save unchanged rows in base units without providing ids.
+          const sameLine = item.id ? item.id === saved.id : !item.presentationName
+          return !sameLine || purchaseLineKey(item) !== purchaseLineKey(saved)
+        }))
         ? data.items
         : undefined
-    const presentationKey = (rawMaterialId: string | null | undefined, name: string | null | undefined) =>
-      JSON.stringify([rawMaterialId, name?.trim()])
-    const savedPresentations = new Map(
-      existingOrder.items
-        .filter(item => item.presentationName && item.presentationFactor)
-        .map(item => [presentationKey(item.rawMaterialId, item.presentationName), item]),
-    )
-    const retainedPresentations = replaceItems?.map(item =>
-      savedPresentations.get(presentationKey(item.rawMaterialId, item.presentationName)),
-    )
+    const savedById = new Map(existingOrder.items.map(item => [item.id, item]))
+    const retainedPresentations = replaceItems?.map(item => {
+      if (!item.id) return
+      const saved = savedById.get(item.id)
+      if (!saved) throw new AppError('El renglón está repetido o no pertenece a esta orden.', 400)
+      savedById.delete(item.id)
+      if (
+        saved.presentationFactor &&
+        saved.rawMaterialId === item.rawMaterialId &&
+        saved.presentationName === item.presentationName?.trim()
+      ) {
+        return saved
+      }
+    })
     let updatedPresentationSnapshots: Awaited<ReturnType<typeof resolvePresentationSnapshots>> | undefined
     if (replaceItems) {
       await verificarRenglonesDelVenue(venueId, replaceItems, tx)
