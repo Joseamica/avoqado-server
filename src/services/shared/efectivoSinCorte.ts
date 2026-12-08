@@ -68,7 +68,9 @@ export interface RenglonSinCorte {
   /** La hora en que llegó al servidor. */
   horaDeRegistro: string
   orderId: string | null
-  /** Nombre del aparato que cobró (su terminal o el aparato del POS; sin nombre registrado, su identificador); `null` = «Aparato no disponible». */
+  /** Aditivo: el número de la orden del cobro, si tiene. */
+  folio?: string
+  /** Nombre de la Terminal que cobró (la del cobro o la del aparato del POS); `null` = «Aparato no disponible» (nunca el identificador). */
   aparato: string | null
   cobradoPor: string | null
 }
@@ -146,6 +148,7 @@ export async function listarEfectivoSinCorte(
       aparato: string | null
       nombre: string | null
       apellido: string | null
+      folio: string | null
     }>
   >`
     WITH comp AS (
@@ -156,8 +159,8 @@ export async function listarEfectivoSinCorte(
     ),
     t AS (SELECT SUM(monto) AS total, COUNT(*) AS cuenta FROM comp)
     SELECT t.total, t.cuenta, f.id, f.llave, f.tercero, f.type, f.monto, f.hora, f."createdAt", f."orderId",
-           -- Codex v12 r1 #8: la terminal del cobro (TPV) o el aparato del POS que lo mandó; sin nombre registrado, su identificador.
-           COALESCE(tt.name, tu.name, f."createdByDeviceUid") AS aparato, s."firstName" AS nombre, s."lastName" AS apellido
+           -- Codex v12 r1 #8: el nombre de la terminal del cobro (TPV) o del aparato del POS que lo mandó; sin Terminal, null.
+           COALESCE(tt.name, tu.name) AS aparato, s."firstName" AS nombre, s."lastName" AS apellido, o."orderNumber" AS folio
     FROM t
     LEFT JOIN LATERAL (
       SELECT * FROM comp WHERE TRUE ${despuesDelCursor} ORDER BY comp.hora DESC, comp.llave DESC LIMIT ${limite + 1}
@@ -165,6 +168,7 @@ export async function listarEfectivoSinCorte(
     LEFT JOIN "Terminal" tt ON tt.id = f."terminalId"
     LEFT JOIN "Terminal" tu ON tu."venueId" = f."venueId" AND tu."deviceUid" = f."createdByDeviceUid"
     LEFT JOIN "Staff" s ON s.id = f."processedById"
+    LEFT JOIN "Order" o ON o.id = f."orderId"
     ORDER BY f.hora DESC, f.llave DESC
   `
   const totales = todas.slice(0, 1)
@@ -186,6 +190,7 @@ export async function listarEfectivoSinCorte(
       hora: new Date(f.hora).toISOString(),
       horaDeRegistro: new Date(f.createdAt).toISOString(),
       orderId: f.orderId,
+      ...(f.folio ? { folio: f.folio } : {}),
       aparato: f.aparato,
       cobradoPor: [f.nombre, f.apellido].filter(Boolean).join(' ').trim() || null,
     })),

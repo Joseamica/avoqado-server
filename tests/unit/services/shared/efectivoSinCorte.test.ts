@@ -18,6 +18,7 @@ const fila = (i: number, over: Record<string, unknown> = {}) => ({
   createdAt: new Date(Date.UTC(2026, 11, 8, 21)),
   orderId: `o${i}`,
   aparato: 'Barra',
+  folio: 'A-1',
   nombre: 'Ana',
   apellido: null,
   ...over,
@@ -49,7 +50,15 @@ describe('listarEfectivoSinCorte', () => {
     const r = await listarEfectivoSinCorte(VENUE, { fecha: '2026-12-08' })
     expect(r).toMatchObject({ fecha: '2026-12-08', totalCents: -25000, cuenta: 7, siguiente: null })
     expect(r.renglones).toEqual([
-      expect.objectContaining({ paymentId: 'p1', tipo: 'VENTA', montoCents: 10050, aparato: 'Barra', cobradoPor: 'Ana', orderId: 'o1' }),
+      expect.objectContaining({
+        paymentId: 'p1',
+        tipo: 'VENTA',
+        montoCents: 10050,
+        aparato: 'Barra',
+        folio: 'A-1',
+        cobradoPor: 'Ana',
+        orderId: 'o1',
+      }),
     ])
   })
 

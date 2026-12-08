@@ -35,7 +35,7 @@ export interface MovimientoQueLlegoDespues {
   /** Cuándo se registró el movimiento en la caja (`createdAt`), ISO. */
   horaDeRegistro: string
   llave: string | null
-  /** El aparato que lo subió, o el del cobro si lo escribió el servidor; `null` si no se sabe. */
+  /** Nombre de la Terminal que lo subió, o la del cobro si lo escribió el servidor; `null` si no se sabe («Aparato no disponible»). */
   aparato: string | null
 }
 
@@ -171,7 +171,7 @@ interface FilaTardia {
  *
  * Codex v12 r1 #11 y #13a: UNA sola consulta (una sola foto de la base): el total exacto de cada sesión y su página (`row_number` por
  * sesión, `LISTA_POR_SESION` + 1 para saber si hay más), con la hora del cobro y el nombre del aparato (#8: el que lo subió o el del
- * cobro, por `createdByDeviceUid` o por la terminal del pago; sin nombre registrado, su identificador). Nunca una consulta por sesión.
+ * cobro, por `createdByDeviceUid` o por la terminal del pago; sin Terminal con nombre, `null`: nunca el identificador). Nunca una consulta por sesión.
  */
 export async function llegoDespuesDe(
   db: Lector,
@@ -205,7 +205,7 @@ export async function llegoDespuesDe(
       FROM ev WHERE TRUE ${despuesDelCursor}
     )
     SELECT t."sessionId", t.total, f.id, f.type, f.amount, f."createdAt", f."localId",
-           COALESCE(tu.name, tt.name, f."createdByDeviceUid", pay."createdByDeviceUid") AS aparato,
+           COALESCE(tu.name, tt.name) AS aparato,
            COALESCE(pay."clientCreatedAt", pay."createdAt") AS "horaDelCobro"
     FROM tot t
     LEFT JOIN pag f ON f."sessionId" = t."sessionId" AND f.rn <= ${LISTA_POR_SESION + 1}
@@ -230,7 +230,7 @@ export async function llegoDespuesDe(
     const eventos = lista.map(f => {
       const paymentId = paymentIdDeLaLlave(f.localId)
       if (paymentId && f.horaDelCobro) cobros.set(paymentId, { aparato: null, hora: new Date(f.horaDelCobro) })
-      // El aparato ya viene resuelto (nombre, o su identificador): va como el del movimiento.
+      // El aparato ya viene resuelto (el nombre de su Terminal, o null): va como el del movimiento.
       return {
         id: f.id!,
         type: f.type!,

@@ -24,6 +24,7 @@ import { utcTs } from '../../utils/sqlDates'
 import { DESDE_LOS_COMPONENTES, sqlSinCorte } from './efectivoSinCorte'
 import { llaveDelCandadoDelPago } from './eventosDelCorte'
 import { conNegocio } from '../demo/candadoDemo'
+import { diaDeNegocioDe } from '../../utils/diaDeNegocio'
 import { conRedondeo, porMonto } from '../mobile/avisoDeVentaSinRed'
 
 export const KIND_SIN_CORTE = 'CAJA_SIN_CORTE'
@@ -167,6 +168,7 @@ export async function avisarLoQueLlegoDespues(limite = 50): Promise<number> {
             type: true,
             amount: true,
             orderId: true,
+            sessionId: true,
             avisadosA: true,
             session: { select: { closedByStaffId: true, closedAt: true, actualAmount: true, cashRegister: { select: { name: true } } } },
           },
@@ -192,7 +194,10 @@ export async function avisarLoQueLlegoDespues(limite = 50): Promise<number> {
               type: NotificationType.ALERT,
               title: firmada ? 'Llegó un movimiento después de firmar el corte' : 'Llegó un movimiento después de cerrar la caja',
               message: `A «${caja}»${cerrada} llegó ${QUE_LLEGO[e.type] ?? 'un movimiento'}${porElMonto(e.amount, cobro)}. El corte firmado no cambió: se ve debajo, en «Llegó después».`,
-              ...(e.orderId ? { actionUrl: `/venues/${venue.slug}/orders/${e.orderId}`, actionLabel: 'Ver la orden' } : {}),
+              // El aviso es de la caja: la campana abre la sesión en Turnos. La orden, si hay, va en los datos.
+              actionUrl: `/venues/${venue.slug}/shifts?sesion=${e.sessionId}`,
+              actionLabel: 'Ver el corte',
+              ...(e.orderId ? { metadata: { orderId: e.orderId } } : {}),
               entityType: ENTIDAD_POSTERIOR,
               entityId: e.id,
               priority: NotificationPriority.HIGH,
@@ -284,15 +289,17 @@ async function avisarUnoSinCorte(c: { id: string; venueId: string; orderId: stri
           cashRoundingAmount: Prisma.Decimal | null
           type: string | null
           createdAt: Date
+          hora: Date
           componentes: bigint | number
           faltaTercero: boolean
         }>
       >`
-        SELECT SUM(c.monto) AS monto, p.amount, p."cashRoundingAmount", p.type::text AS type, p."createdAt", COUNT(*) AS componentes,
+        SELECT SUM(c.monto) AS monto, p.amount, p."cashRoundingAmount", p.type::text AS type, p."createdAt",
+               COALESCE(p."clientCreatedAt", p."createdAt") AS hora, COUNT(*) AS componentes,
                bool_or(c.tercero) AS "faltaTercero"
         FROM ${DESDE_LOS_COMPONENTES}
         WHERE p.id = ${c.id} AND ${sqlSinCorte(c.venueId, Prisma.sql`TRUE`)}
-        GROUP BY p.id, p.amount, p."cashRoundingAmount", p.type, p."createdAt"
+        GROUP BY p.id, p.amount, p."cashRoundingAmount", p.type, p."createdAt", p."clientCreatedAt"
       `
       if (!p) return null
       const venue = await tx.venue.findUnique({ where: { id: c.venueId }, select: { slug: true, timezone: true } })
@@ -311,7 +318,10 @@ async function avisarUnoSinCorte(c: { id: string; venueId: string; orderId: stri
           type: NotificationType.ALERT,
           title: devolucion ? 'Una devolución en efectivo no quedó en ningún corte' : 'Un cobro en efectivo no quedó en ningún corte',
           message: `${devolucion ? 'Una devolución' : 'Un cobro'} en efectivo${porElMonto(p.monto, conSuRedondeo)} del ${aLas(p.createdAt, venue.timezone || 'America/Mexico_City')} no entró a ninguna caja. Revísalo en «Efectivo sin corte» del Cierre del día.`,
-          ...(c.orderId ? { actionUrl: `/venues/${venue.slug}/orders/${c.orderId}`, actionLabel: 'Ver la orden' } : {}),
+          // El aviso es de la caja: la campana abre «Efectivo sin corte» del día de negocio del cobro (el mismo día en que lo lista).
+          actionUrl: `/venues/${venue.slug}/shifts?fecha=${diaDeNegocioDe(new Date(p.hora), venue.timezone || 'America/Mexico_City')}`,
+          actionLabel: 'Ver el efectivo sin corte',
+          ...(c.orderId ? { metadata: { orderId: c.orderId } } : {}),
           entityType: ENTIDAD_SIN_CORTE,
           entityId: c.id,
           priority: NotificationPriority.HIGH,

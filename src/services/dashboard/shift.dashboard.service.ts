@@ -1,5 +1,5 @@
 import { calculateExpectedAmount } from '../mobile/cash-drawer.mobile.service'
-import { leerFotoDelDesglose } from '../shared/desgloseAlFirmar'
+import { leerFotoDelDesglose, type FotoDelDesglose } from '../shared/desgloseAlFirmar'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { Prisma } from '@prisma/client'
@@ -516,6 +516,12 @@ export async function getShiftById(
           shiftId,
           error: err instanceof Error ? err.message : String(err),
         })
+      }
+      // hz:de3ca3e4:D1 (plan v12 §6): con su gaveta ligada ya firmada con foto, el efectivo de gaveta y máquina es el de la foto.
+      if (cashDrawer?.linkedToShift && cashDrawer.desgloseAlFirmar) {
+        const lugares = efectivoPorLugar ?? (await efectivoPorLugarDelTurno(venueId, leido.id, tx, true))
+        if (lugares)
+          desglose.paymentMethodBreakdown = conElEfectivoDeLaFoto(desglose.paymentMethodBreakdown, cashDrawer.desgloseAlFirmar, lugares)
       }
       return { shift: leido, desglose, cobradas, respaldo, cashDrawer, cashDrawerReadFailed }
     },
@@ -1198,6 +1204,8 @@ export async function efectivoPorLugarDelTurno(
   venueId: string,
   shiftId: string,
   db: Pick<Prisma.TransactionClient, 'payment'> = prisma,
+  /** hz:de3ca3e4:D1 (plan v12 §6): también sin ventas de la máquina, para saber qué parte de Efectivo es de la gaveta. */
+  siempre = false,
 ): Promise<Map<string, TotalesDelLugar> | null> {
   const where = { venueId, shiftId, status: 'COMPLETED' as const, method: 'CASH' as const }
   const [maquina, resto] = await Promise.all([
@@ -1213,7 +1221,7 @@ export async function efectivoPorLugarDelTurno(
       _count: { _all: true },
     }),
   ])
-  if (!maquina?._count?._all) return null
+  if (!maquina?._count?._all && !siempre) return null
   const lugares = new Map<string, TotalesDelLugar>()
   const sumar = (lugar: string, total: unknown, tips: unknown, count: number) => {
     const e = lugares.get(lugar) ?? { total: 0, tips: 0, count: 0 }
@@ -1233,6 +1241,59 @@ export async function efectivoPorLugarDelTurno(
     sumar(enElCajon ? 'Gaveta' : g.tenderLabel || g.externalSource || 'Efectivo', g._sum.amount, g._sum.tipAmount, g._count._all)
   }
   return lugares
+}
+
+const LUGARES_DE_LA_FOTO = { GAVETA: 'Gaveta', MAQUINA: 'Efectivo · máquina' } as const
+
+/**
+ * hz:de3ca3e4:D1 (plan v12 §6): un turno cuya gaveta ligada ya se firmó con foto enseña el efectivo de «Gaveta» y de «Efectivo · máquina»
+ * como quedó al firmar (lo que llegó después no lo mueve). Misma forma de respuesta: sólo cambian `total` y `tips` del renglón Efectivo
+ * (= lo vivo que no es gaveta ni máquina + lo de la foto) y de esos dos hijos si ya estaban. Los demás métodos, los conteos y los
+ * porcentajes siguen vivos. `lugares` = el desglose vivo de Efectivo por lugar (`efectivoPorLugarDelTurno(…, siempre)`).
+ */
+export function conElEfectivoDeLaFoto(
+  filas: PaymentMethodBreakdownRow[],
+  foto: FotoDelDesglose,
+  lugares: Map<string, TotalesDelLugar>,
+): PaymentMethodBreakdownRow[] {
+  const deLaFoto = (destino: keyof typeof LUGARES_DE_LA_FOTO) => {
+    const xs = foto.metodos.filter(m => m.method === 'CASH' && m.destino === destino)
+    const tips = xs.reduce((a, m) => a + m.tips, 0)
+    // En la foto `total` ya trae la propina; en el desglose va aparte.
+    return { total: xs.reduce((a, m) => a + m.total, 0) - tips, tips }
+  }
+  const enLaFoto = new Map([
+    [LUGARES_DE_LA_FOTO.GAVETA as string, deLaFoto('GAVETA')],
+    [LUGARES_DE_LA_FOTO.MAQUINA as string, deLaFoto('MAQUINA')],
+  ])
+  const r2 = (n: number) => Number(n.toFixed(2))
+  return filas
+    .map(fila => {
+      if (fila.method !== 'CASH') return fila
+      let total = fila.total
+      let tips = fila.tips
+      for (const [lugar, f] of enLaFoto) {
+        const vivo = lugares.get(lugar) ?? { total: 0, tips: 0, count: 0 }
+        total += f.total - vivo.total
+        tips += f.tips - vivo.tips
+      }
+      return {
+        ...fila,
+        total: r2(total),
+        tips: r2(tips),
+        ...(fila.children
+          ? {
+              children: fila.children
+                .map(h => {
+                  const f = enLaFoto.get(h.label)
+                  return f ? { ...h, total: r2(f.total), tips: r2(f.tips) } : h
+                })
+                .sort((a, b) => b.total - a.total),
+            }
+          : {}),
+      }
+    })
+    .sort((a, b) => b.total - a.total)
 }
 
 export function buildPaymentBreakdown(

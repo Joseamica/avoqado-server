@@ -32,6 +32,7 @@ import { listarEfectivoSinCorte } from '@/services/shared/efectivoSinCorte'
 import { avisarEfectivoSinCorte, avisarLoQueLlegoDespues } from '@/services/shared/avisosDeCaja'
 import { candadosDeLosPagos, llegoDespuesDe } from '@/services/shared/eventosDelCorte'
 import { calcularFotoDelDesglose } from '@/services/shared/desgloseAlFirmar'
+import { diaDeNegocioDe } from '@/utils/diaDeNegocio'
 
 jest.setTimeout(120_000)
 
@@ -701,13 +702,20 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
     await prisma.payment.update({ where: { id: deTpv.id }, data: { terminalId: terminal.id } })
     const dePos = await n.cobro(20, hace(29), null)
     await prisma.payment.update({ where: { id: dePos.id }, data: { createdByDeviceUid: pos.deviceUid } })
+    // Un aparato que no es una Terminal de la sucursal: null («Aparato no disponible»), nunca su identificador.
+    const deNadie = await n.cobro(30, hace(28), null)
+    await prisma.payment.update({ where: { id: deNadie.id }, data: { createdByDeviceUid: 'UID-sin-terminal' } })
 
     const sinCorte = await listarEfectivoSinCorte(n.venueId)
     const nombre = (id: string) => sinCorte.renglones.find(r => r.paymentId === id)?.aparato
     expect(nombre(deTpv.id)).toBe('TPV_ANDROID PRINCIPAL')
     expect(nombre(dePos.id)).toBe('POS_ANDROID PRINCIPAL')
+    expect(nombre(deNadie.id)).toBeNull()
+    // Aditivo: el folio de la orden del cobro.
+    const orden = await prisma.order.findUniqueOrThrow({ where: { id: deTpv.orderId! }, select: { orderNumber: true } })
+    expect(sinCorte.renglones.find(r => r.paymentId === deTpv.id)?.folio).toBe(orden.orderNumber)
 
-    for (const pago of [deTpv, dePos])
+    for (const pago of [deTpv, dePos, deNadie])
       await prisma.cashDrawerEvent.create({
         data: {
           sessionId: s.id,
@@ -721,7 +729,7 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
         },
       })
     const tardio = (await llegoDespuesDe(prisma, n.venueId, [{ id: s.id, status: 'CLOSED', overShort: 0 }])).get(s.id)!
-    expect(tardio.llegoDespues.map(m => m.aparato)).toEqual(['TPV_ANDROID PRINCIPAL', 'POS_ANDROID PRINCIPAL'])
+    expect(tardio.llegoDespues.map(m => m.aparato)).toEqual(['TPV_ANDROID PRINCIPAL', 'POS_ANDROID PRINCIPAL', null])
   })
 
   // Codex v12 r1 #13a y #11: «Llegó después» de varias sesiones en UNA lectura: total exacto y páginas de 200 con cursor.
@@ -844,8 +852,15 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
       const sinCorte = await conRedondeo()
       await avisarEfectivoSinCorte(sinCorte.createdAt, sinCorte.createdAt)
       const frase = 'por $39.92 ($40.00 en efectivo, incluye redondeo +$0.08)'
-      const [a] = await prisma.notification.findMany({ where: { venueId: n.venueId, entityId: sinCorte.id }, select: { message: true } })
+      const [a] = await prisma.notification.findMany({
+        where: { venueId: n.venueId, entityId: sinCorte.id },
+        select: { message: true, actionUrl: true, metadata: true },
+      })
       expect(a.message).toContain(frase)
+      // La campana abre Turnos en el día de negocio del cobro (no la orden); la orden queda en los datos del aviso.
+      const { slug } = await prisma.venue.findUniqueOrThrow({ where: { id: n.venueId }, select: { slug: true } })
+      expect(a.actionUrl).toBe(`/venues/${slug}/shifts?fecha=${diaDeNegocioDe(sinCorte.clientCreatedAt ?? sinCorte.createdAt, n.timezone)}`)
+      expect(a.metadata).toEqual({ orderId: sinCorte.orderId })
 
       const tarde = await conRedondeo()
       const e = await prisma.cashDrawerEvent.create({
@@ -857,12 +872,18 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
           staffId: n.staffId,
           staffName: 'Caja',
           localId: cashSaleDrawerLocalId(tarde.id),
+          orderId: tarde.orderId,
           posteriorAlCierre: true,
         },
       })
       await drenar()
-      const [b] = await prisma.notification.findMany({ where: { venueId: n.venueId, entityId: e.id }, select: { message: true } })
+      const [b] = await prisma.notification.findMany({
+        where: { venueId: n.venueId, entityId: e.id },
+        select: { message: true, actionUrl: true, metadata: true },
+      })
       expect(b.message).toContain(frase)
+      expect(b.actionUrl).toBe(`/venues/${slug}/shifts?sesion=${s.id}`)
+      expect(b.metadata).toEqual({ orderId: tarde.orderId })
     })
 
     // Codex v12 r1 #9: quien anota el movimiento de un pago toma el MISMO candado que el aviso. Si el movimiento entra mientras el barrido
