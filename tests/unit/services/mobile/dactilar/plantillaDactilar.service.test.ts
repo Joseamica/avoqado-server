@@ -318,16 +318,16 @@ describe('la caja', () => {
     expect(await codigo(activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: GERENTE }))).toBe('HUELLA_APARATO')
   })
 
-  it('sin sesión, sesión cerrada o sesión sin aparato: HUELLA_APARATO; manda el aparato GUARDADO en la sesión', async () => {
+  it('sin sesión, sesión cerrada o sesión sin aparato: HUELLA_APARATO; sesión de otra sucursal: HUELLA_SESION; manda el aparato GUARDADO en la sesión', async () => {
     expect(await codigo(cajaDeLaSucursal({ venueId: VENUE, sesionId: null, secreto: SECRETO }))).toBe('HUELLA_APARATO')
     db.sesiones[SESION].revokedAt = new Date()
     expect(await codigo(cajaDeLaSucursal({ venueId: VENUE, sesionId: SESION, secreto: SECRETO }))).toBe('HUELLA_APARATO')
     db.sesiones[SESION].revokedAt = null
     db.sesiones[SESION].deviceId = null
     expect(await codigo(cajaDeLaSucursal({ venueId: VENUE, sesionId: SESION, secreto: SECRETO }))).toBe('HUELLA_APARATO')
-    // La misma sesión en otra sucursal: su aparato no es una caja de ahí.
+    // La misma sesión pidiendo por otra sucursal: lo que falla es la sesión, no la caja (Codex windows r2 #3).
     db.sesiones[SESION].deviceId = 'uid-caja-1'
-    expect(await codigo(cajaDeLaSucursal({ venueId: OTRA, sesionId: SESION, secreto: SECRETO }))).toBe('HUELLA_APARATO')
+    expect(await codigo(cajaDeLaSucursal({ venueId: OTRA, sesionId: SESION, secreto: SECRETO }))).toBe('HUELLA_SESION')
     expect(await cajaDeLaSucursal({ venueId: VENUE, sesionId: SESION, secreto: SECRETO })).toEqual({ terminalId: CAJA })
   })
 
@@ -380,15 +380,54 @@ describe('la caja', () => {
     expect(db.terminales[0].dactilarActivadaAt).toBeNull()
   })
 
-  it('🔴 una sesión que entró por PIN en OTRA sucursal no usa la caja de ésta; con la llave de esta sucursal, sí', async () => {
-    // La caja `uid-caja-1` tiene el lector activado AQUÍ, pero la sesión es de la otra sucursal (como el relevo por PIN).
+  it('🔴 una sesión de OTRA sucursal no usa la caja de ésta y contesta HUELLA_SESION, no HUELLA_APARATO (Codex windows r2 #3); con la llave de esta sucursal, sí', async () => {
+    // La caja `uid-caja-1` tiene el lector activado AQUÍ, pero la sesión es de la otra sucursal (la DUEÑA se cambió sin internet y
+    // la red volvió antes de renovar la sesión). La activación de la caja sigue siendo válida: WINDOWS no debe borrar su secreto.
+    huellaGuardada(ANA)
+    const { llave } = await empezar(BETO)
     db.sesiones[SESION].venueId = OTRA
-    expect(await codigo(cajaDeLaSucursal({ venueId: VENUE, sesionId: SESION, secreto: SECRETO }))).toBe('HUELLA_APARATO')
-    expect(await codigo(huellasParaLaCaja({ venueId: VENUE, sesionId: SESION, secreto: SECRETO }))).toBe('HUELLA_APARATO')
-    expect(await codigo(personasParaRegistrar({ venueId: VENUE, sesionId: SESION, secreto: SECRETO }))).toBe('HUELLA_APARATO')
-    expect(await codigo(activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: GERENTE }))).toBe('HUELLA_APARATO')
-    expect(await codigo(empezar(ANA))).toBe('HUELLA_APARATO')
+    const caja = { ...db.terminales[0] }
+    const sesion = async (p: Promise<unknown>) => {
+      const e: any = await p.then(
+        () => null,
+        (x: unknown) => x,
+      )
+      return { statusCode: e?.statusCode, code: e?.code, message: e?.message }
+    }
+    const HUELLA_SESION = {
+      statusCode: 422,
+      code: 'HUELLA_SESION',
+      message: 'Tu sesión todavía es de otra sucursal. Intenta en un momento.',
+    }
+    expect(await sesion(cajaDeLaSucursal({ venueId: VENUE, sesionId: SESION, secreto: SECRETO }))).toEqual(HUELLA_SESION)
+    expect(await sesion(huellasParaLaCaja({ venueId: VENUE, sesionId: SESION, secreto: SECRETO }))).toEqual(HUELLA_SESION)
+    expect(await sesion(personasParaRegistrar({ venueId: VENUE, sesionId: SESION, secreto: SECRETO }))).toEqual(HUELLA_SESION)
+    expect(
+      await sesion(
+        permisoParaLaCaja({ venueId: VENUE, sesionId: SESION, secreto: SECRETO, staffVenueId: ANA, version: VERSION_VIGENTE_DEL_PERMISO }),
+      ),
+    ).toEqual(HUELLA_SESION)
+    expect(await sesion(activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: GERENTE }))).toEqual(HUELLA_SESION)
+    expect(await sesion(revisar(ANA))).toEqual(HUELLA_SESION)
+    expect(await sesion(empezar(ANA))).toEqual(HUELLA_SESION)
+    expect(await sesion(guardar(llave))).toEqual(HUELLA_SESION)
+    expect(
+      await sesion(
+        quitarPlantillaDactilar({
+          venueId: VENUE,
+          staffVenueId: ANA,
+          revision: `crev${ANA}`,
+          quitadaPorStaffVenueId: GERENTE,
+          por: 'pos',
+          caja: { sesionId: SESION, secreto: SECRETO },
+        }),
+      ),
+    ).toEqual(HUELLA_SESION)
     expect(prismaMock.plantillaDactilar.findMany).not.toHaveBeenCalled()
+    // Nada se escribió: la caja conserva su activación y su secreto, BETO no quedó guardado y ANA no se quitó.
+    expect(db.terminales[0]).toEqual(caja)
+    expect(fila(BETO)).toBeUndefined()
+    expect(fila(ANA)!.quitadaAt).toBeNull()
 
     // La sesión se cambió a esta sucursal (`venuesConLlave`, la misma regla del relevo): ya es su caja.
     db.sesiones[SESION].venuesConLlave = [VENUE]
@@ -472,11 +511,9 @@ describe('🔴 activar revisa a quien autorizó (Codex código r2 #4)', () => {
   it('quien autorizó ya no tiene teams:update efectivo ⇒ HUELLA_AUTORIZO, sin activar ni bitácora', async () => {
     ;(staffHasPermissionInVenue as jest.Mock).mockResolvedValue(false)
     expect(await codigo(activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: GERENTE }))).toBe('HUELLA_AUTORIZO')
-    expect(staffHasPermissionInVenue).toHaveBeenCalledWith({
-      staffId: 'cstgerente000000000000000',
-      venueId: VENUE,
-      permission: 'teams:update',
-    })
+    expect(staffHasPermissionInVenue).toHaveBeenCalledWith(
+      expect.objectContaining({ staffId: 'cstgerente000000000000000', venueId: VENUE, permission: 'teams:update' }),
+    )
     expect(db.terminales[0]).toMatchObject({ dactilarActivadaAt: null, dactilarSecretoHash: null })
     expect((logAction as jest.Mock).mock.calls.filter(([a]) => a.action === 'DACTILAR_CAJA_ACTIVADA')).toHaveLength(0)
   })
@@ -500,13 +537,47 @@ describe('🔴 activar revisa a quien autorizó (Codex código r2 #4)', () => {
 
   it('sin autorización ni ficha aquí (dueña de la organización por su sesión): se revisa a la persona de la sesión', async () => {
     expect((await activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: null })).secreto).toBeTruthy()
-    expect(staffHasPermissionInVenue).toHaveBeenCalledWith({
-      staffId: 'cstcajera00000000000000000',
-      venueId: VENUE,
-      permission: 'teams:update',
-    })
+    expect(staffHasPermissionInVenue).toHaveBeenCalledWith(
+      expect.objectContaining({ staffId: 'cstcajera00000000000000000', venueId: VENUE, permission: 'teams:update' }),
+    )
     ;(staffHasPermissionInVenue as jest.Mock).mockResolvedValue(false)
     expect(await codigo(activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: null }))).toBe('HUELLA_AUTORIZO')
+  })
+
+  it('🔴 con su transacción abierta, activar no pide otra conexión (Codex windows r2 #9): la ficha y el permiso de quien autorizó se leen con la de la transacción', async () => {
+    // Una sola conexión en el pool: la tiene la transacción de activar (con el candado del aparato y las filas de la sesión y la
+    // caja). Cualquier lectura por fuera se queda esperando hasta vencer (P2024) y la caja vería «Sin conexión».
+    const sinConexion = () => Object.assign(new Error('Timed out fetching a new connection from the connection pool'), { code: 'P2024' })
+    const leerFicha = prismaMock.staffVenue.findUnique.getMockImplementation()!
+    const fichaPorLaTransaccion = jest.fn(leerFicha)
+    const tx = new Proxy(prismaMock, {
+      get: (t, k) => (k === 'staffVenue' ? { findUnique: fichaPorLaTransaccion } : (t as any)[k]),
+    })
+    let abierta = false
+    prismaMock.$transaction.mockImplementation(async (fn: any) => {
+      abierta = true
+      try {
+        return await fn(tx)
+      } finally {
+        abierta = false
+      }
+    })
+    prismaMock.staffVenue.findUnique.mockImplementation(async (a: any) => {
+      if (abierta) throw sinConexion()
+      return leerFicha(a)
+    })
+    ;(staffHasPermissionInVenue as jest.Mock).mockImplementation(async ({ db }: { db?: unknown }) => {
+      if (abierta && db !== tx) throw sinConexion()
+      return true
+    })
+
+    const r = await activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: GERENTE })
+    expect(r.secreto).toBeTruthy()
+    expect(db.terminales[0].dactilarSecretoHash).toBe(hashDe(r.secreto))
+    expect(fichaPorLaTransaccion).toHaveBeenCalledWith(expect.objectContaining({ where: { id: GERENTE } }))
+    expect(staffHasPermissionInVenue).toHaveBeenCalledWith(
+      expect.objectContaining({ staffId: 'cstgerente000000000000000', venueId: VENUE, permission: 'teams:update', db: tx }),
+    )
   })
 })
 

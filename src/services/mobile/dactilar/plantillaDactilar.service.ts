@@ -15,8 +15,9 @@
  *    escribe la sesión y, si toca la caja, después (`revokeSessionsForDevice`: sesión y luego el lector).
  *    Activar la caja va con el candado del aparato (el de «Sacar aparato», `tomarCandadoDelAparato`) y después la caja.
  * 🔴 Sólo las cajas activadas, de esa sucursal y no retiradas reciben huellas o registran (el aparato GUARDADO en la sesión,
- *    nunca el encabezado `X-Device-Id`, que lo escribe el cliente), sólo con una sesión de ESA sucursal, y sólo si la caja manda
- *    el secreto que recibió al activarse (`X-Dactilar-Caja`; la base guarda su sha256 y se compara en tiempo constante). Guardar
+ *    nunca el encabezado `X-Device-Id`, que lo escribe el cliente), sólo con una sesión de ESA sucursal (si no, HUELLA_SESION y
+ *    no HUELLA_APARATO, Codex windows r2 #3: falla la sesión, no la caja, y la caja no debe borrar su secreto), y sólo si la caja
+ *    manda el secreto que recibió al activarse (`X-Dactilar-Caja`; la base guarda su sha256 y se compara en tiempo constante). Guardar
  *    y repartir lo vuelven a comprobar DENTRO de su transacción, con la sesión y la fila de la caja tomadas (Codex código r1 #1 y
  *    #2, r2 #1); activar, con el candado del aparato.
  * 🔴 El secreto de la caja nunca va a un log, a ActivityLog ni a la base: sólo sale en la respuesta de activar.
@@ -45,6 +46,7 @@ const POR_PAGINA = 50
 export const TEXTOS_DE_HUELLA = {
   HUELLA_NO_DISPONIBLE: 'Por ahora no se pueden registrar huellas. Usa tu PIN.',
   HUELLA_APARATO: 'Esta caja no tiene activado el lector de huellas.',
+  HUELLA_SESION: 'Tu sesión todavía es de otra sucursal. Intenta en un momento.',
   HUELLA_TU_MISMO: 'Pide a otro gerente que registre tu huella.',
   HUELLA_SIN_PIN: 'Esta persona no tiene PIN. Asígnale uno en el panel antes de registrar su huella.',
   HUELLA_PIN_DE_LA_PERSONA: 'Ese no es el PIN de {nombre}.',
@@ -106,8 +108,10 @@ async function leerCaja(venueId: string, sesionId: string | null, secreto: strin
     : null
   if (!sesion || sesion.revokedAt || !sesion.deviceId) throw errorDeHuella('HUELLA_APARATO')
   // Una sesión de ESTA sucursal (Codex código r1 #3): la misma regla del relevo por PIN (`switchUserByPin`). Una sesión que entró
-  // por PIN en otra sucursal no recibe ni registra huellas de ésta aunque su aparato sea una caja activada aquí.
-  if (sesion.venueId !== venueId && !sesion.venuesConLlave.includes(venueId)) throw errorDeHuella('HUELLA_APARATO')
+  // por PIN en otra sucursal no recibe ni registra huellas de ésta aunque su aparato sea una caja activada aquí. Es HUELLA_SESION,
+  // no HUELLA_APARATO (Codex windows r2 #3): la caja de ésta puede seguir activada y con su secreto (se cambió de sucursal sin
+  // internet y la red volvió antes de renovar la sesión); WINDOWS lo toma como «ahora no» y no lo borra.
+  if (sesion.venueId !== venueId && !sesion.venuesConLlave.includes(venueId)) throw errorDeHuella('HUELLA_SESION')
   const terminal = await cajaDelAparato(prisma, venueId, sesion.deviceId, exigirActivada ? { secreto } : null)
   return { terminalId: terminal.id, activadaAt: terminal.dactilarActivadaAt, sesionStaffId: sesion.staffId, deviceId: sesion.deviceId }
 }
@@ -140,6 +144,8 @@ async function cajaDelAparato(
  * La sesión y la caja DENTRO de la transacción, en el orden único (Codex código r1 #2, r2 #1): la fila de la sesión `FOR SHARE`
  * (hasta el commit nadie la cierra: cambiar la contraseña, salir, «Sacar aparato») y luego la de la caja (nadie la retira, la
  * muda, le apaga el lector ni la reactiva con otro secreto). Si alguien lo hizo mientras la petición esperaba, aquí se ve.
+ * La regla de la sucursal (HUELLA_SESION) no se repite aquí: `Session.venueId` nunca cambia y `venuesConLlave` sólo crece, así que
+ * lo que `leerCaja` ya comprobó sigue valiendo.
  */
 async function cajaBajoCandado(
   tx: Prisma.TransactionClient,
@@ -155,7 +161,10 @@ async function cajaBajoCandado(
   return cajaDelAparato(tx, venueId, deviceUid, activada)
 }
 
-/** La caja de esta sucursal donde corre la sesión: no retirada, con el lector activado y su secreto. Si no, HUELLA_APARATO. */
+/**
+ * La caja de esta sucursal donde corre la sesión: no retirada, con el lector activado y su secreto. Si no, HUELLA_APARATO; con una
+ * sesión de otra sucursal, HUELLA_SESION.
+ */
 export async function cajaDeLaSucursal(p: {
   venueId: string
   sesionId: string | null
@@ -169,18 +178,19 @@ export async function cajaDeLaSucursal(p: {
  * ¿Quien autoriza (su ficha, de esta sucursal y activa) puede registrar huellas? Con `teams:update` EFECTIVO, el mismo cálculo de
  * `checkPermission` (también la dueña de la organización con una fila menor aquí). Sin ficha (`null`: la dueña de la organización
  * por su propia sesión), se revisa a la persona de la sesión.
+ * 🔴 Con el cliente de la transacción de activar (Codex windows r2 #9): dentro de ella, otra conexión del pool podía no llegar.
  */
-async function puedeAutorizar(venueId: string, autorizoStaffVenueId: string | null, sesionStaffId: string) {
+async function puedeAutorizar(db: Prisma.TransactionClient, venueId: string, autorizoStaffVenueId: string | null, sesionStaffId: string) {
   let staffId = sesionStaffId
   if (autorizoStaffVenueId) {
-    const autorizo = await prisma.staffVenue.findUnique({
+    const autorizo = await db.staffVenue.findUnique({
       where: { id: autorizoStaffVenueId },
       select: { staffId: true, venueId: true, active: true, staff: { select: { active: true } } },
     })
     if (!autorizo || autorizo.venueId !== venueId || !autorizo.active || !autorizo.staff.active) return false
     staffId = autorizo.staffId
   }
-  return staffHasPermissionInVenue({ staffId, venueId, permission: 'teams:update' })
+  return staffHasPermissionInVenue({ staffId, venueId, permission: 'teams:update', db })
 }
 
 /** Quién autoriza: el gerente de la autorización por PIN, o quien tiene la sesión (su ficha activa en esta sucursal). */
@@ -238,8 +248,9 @@ export async function activarCaja(p: {
       await tomarCandadoDelAparato(tx, leida.deviceId)
       const terminal = await cajaBajoCandado(tx, p.venueId, p.sesionId!, leida.deviceId, null)
       // El permiso de quien autorizó se revisa DESPUÉS de la espera (Codex código r3 #2): si se lo quitaron mientras esta
-      // activación esperaba el candado, no se escribe nada ni se entrega un secreto. Son lecturas sin candado (no cambian el orden).
-      if (!(await puedeAutorizar(p.venueId, p.autorizoStaffVenueId, leida.sesionStaffId))) throw errorDeHuella('HUELLA_AUTORIZO')
+      // activación esperaba el candado, no se escribe nada ni se entrega un secreto. Son lecturas sin candado (no cambian el orden)
+      // y van con la conexión de esta transacción (Codex windows r2 #9): no se espera otra del pool con los candados tomados.
+      if (!(await puedeAutorizar(tx, p.venueId, p.autorizoStaffVenueId, leida.sesionStaffId))) throw errorDeHuella('HUELLA_AUTORIZO')
       const otraVez = !!terminal.dactilarActivadaAt
       const activadaAt = terminal.dactilarActivadaAt ?? new Date()
       await tx.terminal.update({

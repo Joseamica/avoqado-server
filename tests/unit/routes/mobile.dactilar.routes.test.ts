@@ -29,6 +29,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import mobileRouter from '@/routes/mobile.routes'
 import { pinAltaDactilarRateLimiter, pinSwitchUserRateLimiter } from '@/middlewares/pin-login-rate-limit.middleware'
 import { VERSION_VIGENTE_DEL_PERMISO, textoDelPermiso } from '@/services/mobile/dactilar/textosDelPermiso'
+import { sellarLlave } from '@/services/mobile/dactilar/llaveDeAlta'
 
 const VENUE = 'cvenue000000000000000000a'
 const ANA = 'csvana0000000000000000000'
@@ -382,6 +383,64 @@ it('🔴 sin el encabezado X-Dactilar-Caja, o con otro secreto ⇒ HUELLA_APARAT
   }
   expect(mockConsume).not.toHaveBeenCalled()
   expect(mockEmpezar).not.toHaveBeenCalled()
+})
+
+it('🔴 una sesión de OTRA sucursal ⇒ 422 HUELLA_SESION en las siete rutas, nunca HUELLA_APARATO (Codex windows r2 #3), y empezar no gasta la autorización', async () => {
+  // La DUEÑA se cambió a esta sucursal sin internet; volvió la red antes de renovar su sesión, que sigue siendo de la otra.
+  // La caja SÍ está activada aquí: con HUELLA_APARATO, WINDOWS borraba su secreto válido. Los servicios van de verdad.
+  const real = jest.requireActual('@/services/mobile/dactilar/plantillaDactilar.service')
+  mockActivar.mockImplementation(real.activarCaja)
+  mockEmpezar.mockImplementation(real.empezarAlta)
+  mockGuardar.mockImplementation(real.guardarAlta)
+  mockQuitar.mockImplementation(real.quitarPlantillaDactilar)
+  prismaMock.session.findUnique.mockResolvedValue({
+    deviceId: 'uid-caja-1',
+    revokedAt: null,
+    staffId: 'cstcajera00000000000000000',
+    venueId: 'cvenue000000000000000000b',
+    venuesConLlave: [],
+  })
+  const { texto } = await textoDelPermiso(VENUE, VERSION_VIGENTE_DEL_PERMISO)
+  const llave = sellarLlave({
+    tipo: 'alta-dactilar',
+    venueId: VENUE,
+    terminalId: 'cterminal000000000000000a',
+    cajaActivadaAt: Date.now(),
+    staffVenueId: ANA,
+    revision: 'crevision0000000000000000',
+    cambioAlEmpezar: 0,
+    autorizoStaffVenueId: GERENTE,
+    consentimientoVersion: VERSION_VIGENTE_DEL_PERMISO,
+    consentimientoSha256: shaDelAviso,
+    consentimientoTexto: texto,
+    venceAt: Date.now() + 60_000,
+  })
+  const opciones: Record<string, object> = {
+    '/venues/:venueId/dactilar/altas': { body: cuerpoDelAlta(), token: 'alta' },
+    '/venues/:venueId/dactilar/altas/guardar': {
+      body: { llave, formato: 'sourceafis-3.18.1-cbor', plantillas: ['oQEC'], versionComparada: 0 },
+    },
+    '/venues/:venueId/dactilar/permiso': { query: { staffVenueId: ANA } },
+    '/venues/:venueId/dactilar/:staffVenueId': {
+      params: { staffVenueId: ANA },
+      query: { revision: 'crevision0000000000000000' },
+      token: 'quitar',
+    },
+    '/venues/:venueId/dactilar/caja': { token: 'activar', secreto: null },
+  }
+  for (const t of ['alta', 'quitar', 'activar']) tokens.add(t)
+  for (const [ruta, metodo] of RUTAS) {
+    const out = await correr(ruta, metodo, opciones[ruta] ?? {})
+    expect({ ruta, statusCode: out.error?.statusCode, code: out.error?.code, message: out.error?.message }).toEqual({
+      ruta,
+      statusCode: 422,
+      code: 'HUELLA_SESION',
+      message: 'Tu sesión todavía es de otra sucursal. Intenta en un momento.',
+    })
+  }
+  // Empezar revisa la caja ANTES de gastar la autorización del gerente: sigue viva para cuando la sesión se renueve.
+  expect(tokens.has('alta')).toBe(true)
+  expect(prismaMock.terminal.update).not.toHaveBeenCalled()
 })
 
 it('quitar y guardar desde la caja llevan el secreto al servicio (que lo revisa dentro de su transacción); sin él, quitar lleva null', async () => {

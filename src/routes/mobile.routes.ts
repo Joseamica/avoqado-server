@@ -1455,7 +1455,8 @@ router.post(
 // HUELLA EN LUGAR DEL PIN (hz:45c542ef:D1) — el lector de huellas de la caja (POS de WINDOWS en fase 1)
 // Todas: JWT → membresía → sin `DACTILAR_PLANTILLA_KEY`, 422 HUELLA_NO_DISPONIBLE antes de todo. Sólo una caja activada de la
 // sucursal, no retirada y con el secreto que recibió al activarse (encabezado `X-Dactilar-Caja`), recibe huellas o registra
-// (HUELLA_APARATO). Activar no lo pide: lo entrega. Registrar y quitar piden internet; nada se encola.
+// (HUELLA_APARATO). Una sesión de otra sucursal contesta HUELLA_SESION en todas (Codex windows r2 #3): falla la sesión, no la
+// caja, y la caja no debe borrar su secreto. Activar no lo pide: lo entrega. Registrar y quitar piden internet; nada se encola.
 // ============================================================================
 const dactilar = [authenticateTokenMiddleware, requireVenueMembership, dactilarMobileController.exigirDactilar]
 
@@ -1469,7 +1470,7 @@ const dactilar = [authenticateTokenMiddleware, requireVenueMembership, dactilarM
  *     security: [{ bearerAuth: [] }]
  *     responses:
  *       200: { description: "{ activadaAt, secreto }" }
- *       422: { description: "HUELLA_NO_DISPONIBLE, HUELLA_APARATO o HUELLA_AUTORIZO (quien autorizó ya no tiene teams:update)" }
+ *       422: { description: "HUELLA_NO_DISPONIBLE, HUELLA_APARATO, HUELLA_SESION (la sesión es de otra sucursal: la caja no borra su secreto) o HUELLA_AUTORIZO (quien autorizó ya no tiene teams:update)" }
  *       503: { description: "HUELLA_REINTENTA" }
  */
 router.post('/venues/:venueId/dactilar/caja', ...dactilar, checkPermission('teams:update'), dactilarMobileController.activarCaja)
@@ -1502,7 +1503,7 @@ router.post('/venues/:venueId/dactilar/caja', ...dactilar, checkPermission('team
  *       201: { description: "{ llave, revision, venceAt, version }" }
  *       403: { description: "Sin teams:update ni autorización" }
  *       404: { description: "La persona no es de esta sucursal o está dada de baja" }
- *       422: { description: "HUELLA_APARATO, HUELLA_PERMISO_CAMBIO (el aviso cambió: mostrarlo otra vez), HUELLA_SIN_PIN, HUELLA_PIN_DE_LA_PERSONA, HUELLA_TU_MISMO" }
+ *       422: { description: "HUELLA_APARATO, HUELLA_SESION (la sesión es de otra sucursal), HUELLA_PERMISO_CAMBIO (el aviso cambió: mostrarlo otra vez), HUELLA_SIN_PIN, HUELLA_PIN_DE_LA_PERSONA, HUELLA_TU_MISMO" }
  *       429: { description: "Demasiados intentos" }
  */
 router.post(
@@ -1528,7 +1529,7 @@ router.post(
  *     responses:
  *       200: { description: "Ya estaba guardada con esta llave" }
  *       201: { description: "{ staffVenueId, staffId, revision, cambio, version }" }
- *       422: { description: "HUELLA_APARATO (también si la sesión se cerró o el secreto ya no es el de la caja), HUELLA_LLAVE (también si la caja se reactivó), HUELLA_CAMBIO, HUELLA_LISTA_VIEJA, HUELLA_TOPE, HUELLA_FORMATO, HUELLA_AUTORIZO" }
+ *       422: { description: "HUELLA_APARATO (también si la sesión se cerró o el secreto ya no es el de la caja), HUELLA_SESION (la sesión es de otra sucursal), HUELLA_LLAVE (también si la caja se reactivó), HUELLA_CAMBIO, HUELLA_LISTA_VIEJA, HUELLA_TOPE, HUELLA_FORMATO, HUELLA_AUTORIZO" }
  *       503: { description: "HUELLA_REINTENTA" }
  */
 router.post(
@@ -1548,6 +1549,7 @@ router.post(
  *     security: [{ bearerAuth: [] }]
  *     responses:
  *       200: { description: "{ personas, total, pagina }" }
+ *       422: { description: "HUELLA_APARATO o HUELLA_SESION (la sesión es de otra sucursal)" }
  */
 router.get('/venues/:venueId/dactilar/personas', ...dactilar, validateRequest(personasSchema), dactilarMobileController.personas)
 
@@ -1561,6 +1563,7 @@ router.get('/venues/:venueId/dactilar/personas', ...dactilar, validateRequest(pe
  *     security: [{ bearerAuth: [] }]
  *     responses:
  *       200: { description: "{ version, texto, sha256 }" }
+ *       422: { description: "HUELLA_APARATO o HUELLA_SESION (la sesión es de otra sucursal)" }
  */
 router.get('/venues/:venueId/dactilar/permiso', ...dactilar, validateRequest(permisoSchema), dactilarMobileController.permiso)
 
@@ -1574,7 +1577,7 @@ router.get('/venues/:venueId/dactilar/permiso', ...dactilar, validateRequest(per
  *     security: [{ bearerAuth: [] }]
  *     responses:
  *       200: { description: "La lista o «sin cambios»" }
- *       422: { description: "HUELLA_APARATO" }
+ *       422: { description: "HUELLA_APARATO (de la caja: sin activar, retirada, con otro secreto, o la sesión se cerró) o HUELLA_SESION (la sesión es de otra sucursal: ahora no; la caja conserva su secreto)" }
  *       503: { description: "HUELLA_REINTENTA" }
  */
 router.get('/venues/:venueId/dactilar', ...dactilar, validateRequest(huellasSchema), dactilarMobileController.huellas)
@@ -1589,6 +1592,7 @@ router.get('/venues/:venueId/dactilar', ...dactilar, validateRequest(huellasSche
  *     security: [{ bearerAuth: [] }]
  *     responses:
  *       200: { description: "{ quitada: true } o { quitada: false, motivo: 'ya-no-estaba' | 'cambio' }" }
+ *       422: { description: "HUELLA_APARATO o HUELLA_SESION (la sesión es de otra sucursal)" }
  *       503: { description: "HUELLA_REINTENTA" }
  */
 router.delete(

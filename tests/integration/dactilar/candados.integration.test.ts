@@ -11,6 +11,7 @@
  *  · Codex código r2 #1: la sesión que se cierra (contraseña cambiada, salir) con el reparto o el guardar esperando.
  *  · Codex código r3 #5: «Sacar aparato» terminado mientras quitar desde la caja esperaba: la huella no se quita.
  *  · Codex windows r1 #6: le quitan `teams:update` a quien autorizó mientras el guardar espera: no se guarda.
+ *  · Codex windows r2 #3: una sesión de otra sucursal en una caja activada aquí contesta HUELLA_SESION y no toca la activación.
  */
 import '../../__helpers__/integration-setup'
 import crypto from 'crypto'
@@ -571,4 +572,38 @@ describe('🔴 la sesión cerrada a media petición (Codex código r2 #1): la tr
     expect(await prisma.plantillaDactilar.findUnique({ where: { staffVenueId: p.staffVenueId } })).toBeNull()
     expect(await version()).toBe(v)
   })
+})
+
+it('🔴 una sesión de OTRA sucursal en una caja activada aquí ⇒ HUELLA_SESION (no HUELLA_APARATO) y la activación sigue intacta (Codex windows r2 #3)', async () => {
+  // La DUEÑA entró en la otra sucursal y se cambió a ésta sin internet: su sesión sigue siendo de la otra cuando vuelve la red.
+  const caja = await cajaPropia(true)
+  const staffId = (await prisma.staffVenue.findUniqueOrThrow({ where: { id: gerente }, select: { staffId: true } })).staffId
+  const deLaOtra = (
+    await prisma.session.create({
+      data: { staffId, venueId: otraSucursal!, deviceId: caja.deviceUid, authMethod: 'PASSWORD' },
+      select: { id: true },
+    })
+  ).id
+  const antes = await prisma.terminal.findUniqueOrThrow({
+    where: { id: caja.terminalId },
+    select: { dactilarActivadaAt: true, dactilarSecretoHash: true },
+  })
+
+  await expect(huellasParaLaCaja({ venueId: venueId!, sesionId: deLaOtra, secreto: caja.secreto })).rejects.toMatchObject({
+    statusCode: 422,
+    code: 'HUELLA_SESION',
+  })
+  await expect(activarCaja({ venueId: venueId!, sesionId: deLaOtra, autorizoStaffVenueId: gerente })).rejects.toMatchObject({
+    code: 'HUELLA_SESION',
+  })
+  expect(
+    await prisma.terminal.findUniqueOrThrow({
+      where: { id: caja.terminalId },
+      select: { dactilarActivadaAt: true, dactilarSecretoHash: true },
+    }),
+  ).toEqual(antes)
+
+  // Al renovarse para esta sucursal (`venuesConLlave`), la misma sesión con el mismo secreto recibe la lista.
+  await prisma.session.update({ where: { id: deLaOtra }, data: { venuesConLlave: { push: venueId! } } })
+  await expect(huellasParaLaCaja({ venueId: venueId!, sesionId: deLaOtra, secreto: caja.secreto })).resolves.toHaveProperty('version')
 })
