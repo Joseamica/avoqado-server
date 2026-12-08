@@ -494,8 +494,9 @@ export async function receiveStock(
       if (repetido) throw new BadRequestError('Un renglón viene repetido en la recepción. Vuelve a abrir la orden.')
       // Con número de envío o con lo que vio, lo recibido de cada renglón se lee bajo el candado.
       const bajoCandado = new Map<string, Prisma.Decimal>()
-      const cerrados = new Set<string>()
-      if (conPrecondicion) {
+      const cerrados = new Map<string, string>()
+      // También sin precondición: una tablet publicada (sin «vi») que propone un renglón «No se tramitará» se detiene abajo (Codex r15 #3).
+      if (enviados.length) {
         const filas = await tx.purchaseOrderItem.findMany({
           where: { purchaseOrderId: poId, id: { in: enviados } },
           select: { id: true, quantityReceived: true, receiveStatus: true },
@@ -503,7 +504,7 @@ export async function receiveStock(
         })
         filas.forEach(f => {
           bajoCandado.set(f.id, new Prisma.Decimal(f.quantityReceived))
-          if (renglonCerradoSinMercancia(f)) cerrados.add(f.id)
+          if (renglonCerradoSinMercancia(f)) cerrados.set(f.id, f.receiveStatus)
         })
       }
       // Sólo «vi» decide un cruce (dirección 1, como `changeFromQuantity` de Shopify): si otra recepción movió un renglón desde que
@@ -541,6 +542,16 @@ export async function receiveStock(
         // 1.7000000000000002 y completar un renglón de 1.7 se rechazaba). Lo recibido es lo que vio quien capturó (ya comprobado
         // igual bajo el candado) o, sin ese dato, la lectura de antes del candado A PROPÓSITO, como `develop` (2a v11, r6 #1).
         const vio = loQueVio.get(poItem.id)
+        // Sin «vi» (la tablet publicada) un renglón «Dañado» / «No se tramitará» sin mercancía se reabría y recibía. Se rechaza nombrándolo,
+        // para que quien recibe lo deje en 0 o lo regrese a pendiente en el panel (Codex r15 #3).
+        const cerrado = vio === undefined ? cerrados.get(poItem.id) : undefined
+        if (cerrado) {
+          const nombre = poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el artículo'
+          const estado = cerrado === 'DAMAGED' ? 'Dañado' : 'No se tramitará'
+          throw new BadRequestError(
+            `"${nombre}" se marcó «${estado}» en el panel: déjalo en 0, o regrésalo a pendiente en el panel para recibirlo.`,
+          )
+        }
         const meta = new Prisma.Decimal(vio ?? poItem.quantityReceived).plus(receiveItem.receivedQuantity)
         const targetQty = meta.toNumber()
         if (meta.greaterThan(poItem.quantityOrdered)) {

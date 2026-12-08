@@ -496,6 +496,34 @@ describe('Purchase order item status inventory flow', () => {
       },
     )
 
+    it.each([PurchaseOrderItemStatus.DAMAGED, PurchaseOrderItemStatus.NOT_PROCESSED])(
+      '💰 sin «vi» (tablet publicada), recibir un renglón %s sin mercancía contesta 400 con su nombre y no lo reabre (Codex r15 #3)',
+      async cierre => {
+        const seed = await seedPurchaseOrder()
+        const cerrado = await otroRenglon(seed)
+        await recibirPorPost(seed, 4)
+        await updatePurchaseOrderItemStatus(
+          seed.venue.id,
+          seed.purchaseOrder.id,
+          cerrado.id,
+          { receiveStatus: cierre, quantityReceived: 0 },
+          seed.staff.id,
+        )
+        const antes = await huella(seed.venue.id)
+
+        await expect(
+          receiveStock(seed.purchaseOrder.id, seed.venue.id, [{ itemId: cerrado.id, receivedQuantity: 4 }], seed.staff.id),
+        ).rejects.toMatchObject({
+          statusCode: 400,
+          message: expect.stringContaining(cierre === 'DAMAGED' ? '«Dañado»' : '«No se tramitará»'),
+        })
+
+        expect(await huella(seed.venue.id)).toEqual(antes)
+        expect((await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: cerrado.id } })).receiveStatus).toBe(cierre)
+        expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+      },
+    )
+
     it('💰 con «vi», reintentar la misma entrega contesta 409 «La orden cambió» y no escribe nada ni guarda constancia', async () => {
       const seed = await seedPurchaseOrder()
 
