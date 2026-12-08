@@ -51,7 +51,8 @@ describe('cobroDeLaCita', () => {
   const sinDeposito = { enabled: false, mode: 'none', fixedAmount: null, percentageOfTotal: null, requiredForPartySizeGte: null }
   const payments = { appointmentUpfrontDefault: 'at_venue', classUpfrontDefault: 'required' }
   const limitesCentavos = { min: 1000, max: 5_000_000 }
-  const servicio = (id: string, precio: number | null, upfrontPolicy = 'at_venue') => ({
+  // Por omisión «hereda» (con el negocio en «en el local»): así el depósito general aplica, como antes de D5.
+  const servicio = (id: string, precio: number | null, upfrontPolicy = 'inherit') => ({
     id,
     type: 'APPOINTMENTS_SERVICE',
     price: precio === null ? null : D(precio),
@@ -135,6 +136,26 @@ describe('cobroDeLaCita', () => {
 
   it('sin reglas de cobro ni depósito → nada hoy, todo en la cita', () => {
     expect(num(cotizar({ servicios: [servicio('a', 250)] }))).toEqual({ hoy: 0, enLaCita: 250, total: 250, forma: 'SIN_COBRO' })
+  })
+
+  // hz:fa9494ad:D5: manda lo que el negocio eligió para ese servicio. «Pagar en el local» explícito no cobra el depósito general
+  // (antes la página decía «hoy $0» y Stripe pedía $200); el depósito general sólo aplica al servicio que «hereda» (como Square:
+  // el depósito es para todos los servicios o sólo los elegidos).
+  it('D5 · servicio con «Pagar en el local» y depósito general de $200 → hoy $0, todo en la cita', () => {
+    const c = cotizar({
+      servicios: [servicio('a', 800, 'at_venue')],
+      ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 200 } },
+    })
+    expect(num(c)).toEqual({ hoy: 0, enLaCita: 800, total: 800, forma: 'SIN_COBRO' })
+    expect(c.depositos).toEqual(expect.objectContaining({ enabled: false }))
+  })
+
+  it('D5 · el servicio que hereda sigue pagando el depósito general', () => {
+    const c = cotizar({
+      servicios: [servicio('a', 800, 'inherit')],
+      ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 200 } },
+    })
+    expect(num(c)).toEqual({ hoy: 200, enLaCita: 600, total: 800, forma: 'EN_LINEA' })
   })
 
   it('depósito general del 50 % → sobre el primer servicio con sus extras, igual que lo guarda el alta', () => {
