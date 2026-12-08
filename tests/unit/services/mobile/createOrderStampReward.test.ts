@@ -195,7 +195,7 @@ describe('el premio al REINTENTAR la creación (misma externalId)', () => {
       'utf8',
     )
     for (const marca of ['Duplicate createOrderWithItems detected', 'Concurrent duplicate blocked by unique index']) {
-      const tramo = fuente.slice(fuente.indexOf(marca), fuente.indexOf(marca) + 1400)
+      const tramo = fuente.slice(fuente.indexOf(marca), fuente.indexOf(marca) + 2000)
       expect(tramo).toMatch(/ensureStampRewardOnExistingOrder\([\s\S]*stampReward\.applied[\s\S]*prisma\.order\.findUnique\(/)
       expect(tramo).toMatch(/toCreatedOrderResponse\(ordenReleida\)/)
     }

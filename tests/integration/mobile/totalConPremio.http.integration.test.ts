@@ -762,6 +762,44 @@ describe('D7 v13 · caja = SERVIDOR y el precio que sube', () => {
     expect(res.body.code).toBe('ORDER_PRICE_CHANGED')
   })
 
+  it('B15c. (código r1 #2) el descuento de dos renglones cambió y la suma cuadra, pero cada renglón no ⇒ 409 ORDER_TOTAL_CHANGED, nada nace', async () => {
+    const encargada = (await prisma.staff.create({ data: { email: `encargada-r15c-${suffix}@staff.test`, firstName: 'Encargada', lastName: 'D7', active: true } }))
+      .id
+    const set = await prisma.permissionSet.create({
+      data: { venueId, name: `D7 encargada r15c ${suffix}`, permissions: ['orders:create', 'discounts:apply', 'tpv-orders:discount'] },
+    })
+    await prisma.staffVenue.create({ data: { venueId, staffId: encargada, role: 'MANAGER', active: true, permissionSetId: set.id } })
+    const diez = (await prisma.discount.create({ data: { venueId, name: `10 % r15c ${suffix}`, type: 'PERCENTAGE', value: D(10), scope: 'ITEM' } })).id
+    const premio = await premioDe({ rewardType: 'FIXED_AMOUNT', rewardValue: 5, rewardLabel: '$5' })
+    const llave = cuid()
+    const catalogAt = new Date().toISOString()
+    const res = await crear(
+      {
+        staffId: encargada,
+        customerId: clienteId,
+        source: 'AVOQADO_ANDROID',
+        orderType: 'TAKEOUT',
+        externalId: llave,
+        items: [
+          // Hoy: café $45 − 10 % = $40.50 y pan $60 − 10 % = $54.00 (suma $94.50). La caja vio $39.75 y $54.75: la misma suma.
+          { productId: cafeId, quantity: 1, externalId: 'linea-cafe', discountId: diez, displayedUnitPrice: 4500, catalogAt, displayedLineTotal: 3975 },
+          { productId: panId, quantity: 1, externalId: 'linea-pan', discountId: diez, displayedUnitPrice: 6000, catalogAt, displayedLineTotal: 5475 },
+        ],
+        stampRewardId: premio,
+        stampRewardAware: true,
+        stampRewardPartsAware: true,
+        stampRewardExpectedDiscount: 500,
+        stampRewardExpectedTotal: 8950,
+      },
+      encargada,
+    )
+
+    expect(res.status).toBe(409)
+    expect(res.body.code).toBe('ORDER_TOTAL_CHANGED')
+    expect(res.body.details).toMatchObject({ amountDue: 89.5, expectedTotal: 89.5 })
+    await nadaSeCreo(llave, premio)
+  })
+
   it('B16. (r18) por peso con ajuste y 10 %, dos piezas con dos extras y 10 %, «Otro importe» al 10 %: los centavos de la caja ⇒ 201 y cada neto guardado', async () => {
     // El ajuste de precio pide «Aplicar descuentos en TPV»: lo cobra una encargada.
     const encargada = (

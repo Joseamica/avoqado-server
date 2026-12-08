@@ -165,7 +165,6 @@ import {
   computeOrderBalance,
   saldoDeCobroDeReparto,
   saldoPorCobrar,
-  PAGO_PARA_SALDO_SELECT,
   esVentaCerrada,
   estadoDeCobroAlRecibirDinero,
   estadoParaCalcular,
@@ -316,6 +315,12 @@ export interface CreateOrderItemInput {
    * que `displayedUnitPrice`) o un ajuste que no baja el precio decidido por el servidor ⇒ se ignora, nunca un 400.
    */
   adjustedUnitPrice?: number | null
+  /**
+   * 🔴 D7 v16 (hz:ca384958:D7): lo que el cliente vio que cuesta ESTE renglón ya con su descuento (centavos enteros, sin el premio ni el
+   * descuento de cuenta). Sólo cuenta junto con `stampRewardExpectedTotal` (venta con premio que se revisa): un renglón que el SERVIDOR
+   * valora distinto rechaza la venta con el 409 `ORDER_TOTAL_CHANGED` aunque la suma cuadre. Basura ⇒ se ignora, nunca un 400.
+   */
+  displayedLineTotal?: number | null
   /**
    * Encargo f998c8: el motivo que eligió la caja para el descuento de ESTE renglón (el de catálogo y/o su «Ajuste de precio»), y un
    * comentario libre. Opcionales; se recortan y se copian como texto a la fila del descuento. Nunca rechazan una venta.
@@ -775,49 +780,6 @@ function cobrosConSaldoVivos(
 
 // MARK: - Service Functions
 
-/**
- * D7 (hz:ca384958:D7): lo que falta cobrar de una venta con premio, en PESOS y SIN propina (la de este cobro la suma la caja).
- * La caja cobra este número y, si es mayor que el suyo, lo pregunta antes de cobrar. No se lee `Order.total`: tras el canje sale
- * sin propina y sin el canje sale con ella. `saldoPorCobrar` es la regla única (la de la mesa y la del cobro) y resta los abonos
- * que ya tenga: un reintento con la misma llave después de un abono del panel no lo vuelve a pedir. Se relee de la base porque la
- * orden en memoria es de antes de lo que la creación escribe después.
- */
-export async function faltaDeLaVenta(venueId: string, orderId: string): Promise<number | undefined> {
-  // Codex r4 #8: la venta YA se creó (y el premio se canjeó). Si esta lectura falla, la respuesta sale sin el número y con su folio:
-  // la caja nueva cobra como hoy, igual que con un SERVIDOR viejo. Nunca un error que deje a la caja sin saber que la venta existe.
-  try {
-    return await leerFaltaDeLaVenta(venueId, orderId)
-  } catch (error) {
-    logger.warn('D7: no se pudo leer lo que falta de una venta con premio; la respuesta sale sin amountDue', {
-      venueId,
-      orderId,
-      error: error instanceof Error ? error.message : String(error),
-    })
-    return undefined
-  }
-}
-
-async function leerFaltaDeLaVenta(venueId: string, orderId: string): Promise<number | undefined> {
-  const orden = await prisma.order.findFirst({
-    where: { id: orderId, venueId },
-    select: {
-      subtotal: true,
-      discountAmount: true,
-      serviceChargeAmount: true,
-      contratoDePrecio: true,
-      taxAmount: true,
-      status: true,
-      paymentStatus: true,
-      thirdPartyCashDue: true,
-      cashTipDue: true,
-      // Una venta recién creada tiene un puñado de cobros (normalmente ninguno): la misma lectura que hace cada cobro.
-      payments: { where: { venueId, status: 'COMPLETED' }, select: { ...PAGO_PARA_SALDO_SELECT, thirdPartyCashAmount: true } },
-    },
-  })
-  return orden ? saldoPorCobrar(orden, orden.payments).toDecimalPlaces(2).toNumber() : undefined
-}
-
-/** D12: la ÚNICA cuenta del saldo por cobrar (centavos, ≥ 0); la usan `getOrder` y `listOrders`. */
 function saldoPorCobrarCents(orden: any, completados: any[]): number {
   // D4: la misma respuesta que lee la terminal (`amount_left` de la mesa), de un solo lugar.
   return Math.max(0, pesosToCents(saldoPorCobrar(orden, completados).toNumber()))
@@ -1430,7 +1392,7 @@ export async function buildOrderItemsData(
   venueId: string,
   items: CreateOrderItemInput[],
   fulfillmentAreaId?: string | null,
-  precioMostrado?: { horaDeLaVenta: Date; llegada?: Date; rechazarSiNoSeReconoce: boolean },
+  precioMostrado?: { horaDeLaVenta: Date; llegada?: Date; rechazarSiNoSeReconoce: boolean; revisaPorRenglon?: boolean },
   db?: Prisma.TransactionClient,
   compAuthority?: Pick<CreateOrderInput, 'canCompItems' | 'performedBy' | 'aprobacionDelDescuento' | 'isOfflineReplay'>,
   /** D11: en una venta con vales no entra un descuento con tope de usos (`descuentoConTopeEnVales.ts`); `VALE` = área, `CAJA` = suelto. */
@@ -1459,6 +1421,8 @@ export async function buildOrderItemsData(
   ajustesDePrecio: Array<{ itemId: string; pesos: number }>
   /** Encargo f998c8: el motivo de cada renglón con descuento o ajuste que lo trajo (su `id` ya viaja en `itemsData`). */
   motivosPorRenglon: Map<string, MotivoDeDescuento>
+  /** D7 v16: los renglones que el cliente vio a otro importe (sólo con `precioMostrado.revisaPorRenglon`). Vacío = todos cuadran. */
+  renglonesDistintos: RenglonDistinto[]
 }> {
   // Validate items array
   if (!items || items.length === 0) {
@@ -1472,6 +1436,14 @@ export async function buildOrderItemsData(
   let itemDiscountTotal = 0
   const ajustesDePrecio: Array<{ itemId: string; pesos: number }> = []
   const motivosPorRenglon = new Map<string, MotivoDeDescuento>()
+  const renglonesDistintos: RenglonDistinto[] = []
+  // D7 v16 (r17 #2): el importe del renglón ya con su descuento contra el que vio el cliente; la cortesía se valora después (fuera).
+  const compararRenglon = (item: CreateOrderItemInput, total: number, descuento: number) => {
+    const vistoCents = precioMostrado?.revisaPorRenglon && !item.isCortesia ? precioMostradoValido(item.displayedLineTotal) : null
+    const valoradoCents = Math.round((total - descuento) * 100)
+    if (vistoCents !== null && vistoCents !== valoradoCents)
+      renglonesDistintos.push({ externalId: typeof item.externalId === 'string' ? item.externalId : null, vistoCents, valoradoCents })
+  }
 
   const productInputs = items.filter(
     (item): item is CreateOrderItemInput & { productId: string } => typeof item.productId === 'string' && item.productId.length > 0,
@@ -1783,6 +1755,7 @@ export async function buildOrderItemsData(
     }
     const discountAmount = ajuste > 0 ? roundPesos(ajuste + lineDiscount) : lineDiscount
     itemDiscountTotal += discountAmount
+    compararRenglon(item, itemTotal, discountAmount)
     // Encargo f998c8: un renglón con descuento o ajuste y motivo lleva id propio, para que su fila de descuento lo copie.
     const motivo = appliedDiscount || ajuste > 0 ? motivoDelDescuento(item.discountReason, item.discountReasonComment) : {}
     const tieneMotivo = Object.keys(motivo).length > 0
@@ -1838,6 +1811,7 @@ export async function buildOrderItemsData(
     if (appliedDiscount) calculateDiscountPesos(appliedDiscount, itemTotal)
     const lineDiscount = appliedDiscount ? calculateDiscountCents(appliedDiscount, Math.round(itemTotal * 100)) / 100 : 0
     itemDiscountTotal += lineDiscount
+    compararRenglon(item, itemTotal, lineDiscount)
     // Tarjeta na24531d (Codex r6 #3): el «Otro importe» con descuento y motivo también lleva id propio, como el renglón de producto,
     // para que su fila de descuento copie el motivo (antes salía «Sin motivo» aunque llegara).
     const motivo = appliedDiscount ? motivoDelDescuento(item.discountReason, item.discountReasonComment) : {}
@@ -1884,7 +1858,15 @@ export async function buildOrderItemsData(
     preciosRespetados,
     ajustesDePrecio,
     motivosPorRenglon,
+    renglonesDistintos,
   }
+}
+
+/** D7 v16: un renglón que el cliente vio a un importe y el SERVIDOR valoró a otro (centavos, ya con su descuento). */
+export interface RenglonDistinto {
+  externalId: string | null
+  vistoCents: number
+  valoradoCents: number
 }
 
 function roundPesos(value: number): number {
@@ -1923,7 +1905,7 @@ function validarOrigenYTipoDeVenta(input: Pick<CreateOrderInput, 'source' | 'ord
 
 /** Lo que la venta de mostrador resuelve ANTES de su transacción. Sólo LEE, con `prisma` (una transacción no pide otra conexión). */
 export interface PreparacionDeVenta {
-  precioMostrado: { horaDeLaVenta: Date; llegada: Date | undefined; rechazarSiNoSeReconoce: boolean }
+  precioMostrado: { horaDeLaVenta: Date; llegada: Date | undefined; rechazarSiNoSeReconoce: boolean; revisaPorRenglon: boolean }
   enLaCola: boolean
   externalId: string | null
   validatedStaffId: string | undefined
@@ -1966,6 +1948,10 @@ export interface VentaCalculada {
   total: number
   discounts: Array<{ id: string; [key: string]: any }>
   cambiosDePrecio: CambioDePrecio[]
+  /** D7 v16: los renglones que el cliente vio a otro importe (`buildOrderItemsData`). */
+  renglonesDistintos: RenglonDistinto[]
+  /** D7 v16 (r17 #4): las definiciones de los descuentos de renglón con que se valoró la venta (la MISMA lectura). */
+  descuentosDeRenglon: Array<{ id: string; [key: string]: any }>
 }
 export interface TotalesDePromocion {
   subtotal: number
@@ -2012,9 +1998,8 @@ export async function prepararVentaDeMostrador(
   input: CreateOrderInput,
   llegada: Date = new Date(),
   /**
-   * D7 (r16 #3): la venta con premio que se revisa por su total no se rechaza aquí por un precio que no se reconoce. Se cobra al
-   * precio de hoy y la revisión del total (en la transacción) contesta el 409 `ORDER_TOTAL_CHANGED` con ese precio: un solo rechazo,
-   * que regresa al CARRITO, en vez del de precio, que se quedaba en el cobro.
+   * D7: la venta con premio que se revisa por su total también compara cada renglón con lo que vio el cliente (`revisaPorRenglon`). Un
+   * precio que no se reconoce se rechaza aquí como en `develop` (v34, r35 #2): la caja regresa ese 409 al CARRITO con sus precios.
    */
   revisaElTotal = false,
 ): Promise<PreparacionDeVenta> {
@@ -2024,7 +2009,9 @@ export async function prepararVentaDeMostrador(
   const precioMostrado = {
     horaDeLaVenta: horaDeLaVenta(input, llegada),
     llegada: enLaCola ? llegada : undefined,
-    rechazarSiNoSeReconoce: !enLaCola && !revisaElTotal,
+    rechazarSiNoSeReconoce: !enLaCola,
+    // D7 v16 (r17 #2): la venta que se revisa por su total también compara cada renglón con lo que vio el cliente.
+    revisaPorRenglon: !enLaCola && revisaElTotal,
   }
 
   // Una venta tiene que traer ALGO. Lo exigía buildOrderItemsData, que a partir
@@ -2287,6 +2274,7 @@ export async function crearVentaDeMostradorEnTx(
     preciosRespetados,
     ajustesDePrecio,
     motivosPorRenglon,
+    renglonesDistintos,
   } = itemsNormales.length > 0
     ? await buildOrderItemsData(venueId, itemsNormales, undefined, precioMostrado, tx, input, { revisarExtras: true })
     : {
@@ -2299,6 +2287,7 @@ export async function crearVentaDeMostradorEnTx(
         preciosRespetados: [] as PrecioRespetado[],
         ajustesDePrecio: [] as Array<{ itemId: string; pesos: number }>,
         motivosPorRenglon: new Map<string, MotivoDeDescuento>(),
+        renglonesDistintos: [] as RenglonDistinto[],
       }
 
   // El helper también crea vales: sólo ESTE flujo aplica cortesías, sobre el bruto ya calculado con peso y extras.
@@ -2477,6 +2466,8 @@ export async function crearVentaDeMostradorEnTx(
     // El cupón sube sus contadores al canjearse (`finalizeCouponsForOrder`): aquí contaría dos veces.
     discounts: orderDiscount && !cupon ? [...discounts, orderDiscount] : discounts,
     cambiosDePrecio,
+    renglonesDistintos,
+    descuentosDeRenglon: discounts,
   }
   // 🔴 D19 (hz:e82938e1:D19, encargos 01765a y 5b78aa; Codex r3 #1): el uso de cada descuento de catálogo de la venta — por renglón, el
   // de la cuenta, el del cliente y la ETIQUETA del importe libre que manda ANDROID (`descuentoDeCatalogoId`), que antes nunca contaba —
@@ -3094,7 +3085,7 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
         if (!revision) return venta
         return {
           ...venta,
-          revisado: await canjearYRevisarTotalEnTx(tx, venueId, venta.order.id, revision, input, venta.venta.cambiosDePrecio),
+          revisado: await canjearYRevisarTotalEnTx(tx, venueId, venta.order.id, revision, input, venta.venta),
         }
       },
       {
@@ -3183,10 +3174,7 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
   // Flatten and return response
   return {
     ...toCreatedOrderResponse(orderFinal as typeof order),
-    // D7 B · Codex r5 #3: el saldo se relee DESPUÉS del commit (un abono en medio cuenta); si esa lectura falla, el de la revisión.
-    ...(input.stampRewardId
-      ? { stampReward: { ...stampReward, amountDue: (await faltaDeLaVenta(venueId, order.id)) ?? created.revisado?.falta } }
-      : {}),
+    ...(input.stampRewardId ? { stampReward } : {}),
     ...(cambiosDePrecio.length ? { priceChanges: cambiosDePrecio } : {}),
   }
 }
@@ -3309,10 +3297,12 @@ async function responderConOrdenExistente(
     const ordenReleida = stampReward.applied
       ? ((await prisma.order.findUnique({ where: { id: orden.id }, include: createdOrderInclude })) ?? orden)
       : orden
-    respuesta = {
-      ...toCreatedOrderResponse(ordenReleida),
-      stampReward: { ...stampReward, amountDue: await faltaDeLaVenta(venueId, orden.id) },
-    }
+    // D7 v30: el reintento de un alta revisada también lo dice (`totalRevisado`), si la venta sigue valiendo lo que vio el cliente.
+    const revisada =
+      stampReward.applied &&
+      revisionDelTotal(input, capturadaAntesDeLlegar(input, llegadaDeLaPeticion())) !== null &&
+      Math.round(Number(ordenReleida.total) * 100) === input.stampRewardExpectedTotal
+    respuesta = { ...toCreatedOrderResponse(ordenReleida), stampReward: revisada ? { ...stampReward, totalRevisado: true } : stampReward }
   } else respuesta = toCreatedOrderResponse(orden)
   // Y con qué precio quedó cada línea: comparado con lo GUARDADO, por `externalId` de línea (nunca por producto). Las
   // líneas se ven como las vio la creación (llaves repetidas quitadas), para no responder dos veces la misma.
@@ -7948,21 +7938,47 @@ export function revisionDelTotal(
   return { rewardId: input.stampRewardId, esperadoCents: input.stampRewardExpectedTotal, calculo: calculoDelPremio(input) }
 }
 
-/** D7 B: lo que queda del canje revisado para después del commit y la respuesta. `falta` en pesos, sin propina. */
+/** D7 B: lo que queda del canje revisado para después del commit y la respuesta. */
 export interface TotalRevisado {
   reward: Pick<StampRewardCanjeado, 'customerId' | 'rewardType' | 'rewardLabel'>
   discountAmount: number
-  falta: number
 }
 
 export const CODIGO_TOTAL_CAMBIADO = 'ORDER_TOTAL_CHANGED'
+
+/**
+ * D7 v16-v18 (r17 #4, r19 #1): de los descuentos con que se valoró la venta, los de sus renglones (sin el de la cuenta), en pesos, para los
+ * 409 de total y de precio: la MISMA lectura que calculó, nunca otra (el dueño pudo cambiarlos entre una y otra). PURA.
+ */
+export function descuentosDeLosRenglones(
+  leidos: Array<{ id: string; [key: string]: any }>,
+  items: Array<Pick<CreateOrderItemInput, 'discountId'>>,
+): Array<{ id: string; name: string | null; type: string; value: number; maxDiscountAmount: number | null }> {
+  const ids = new Set(items.map(i => i.discountId).filter((id): id is string => !!id))
+  const vistos = new Set<string>()
+  return leidos
+    .filter(d => ids.has(d.id) && !vistos.has(d.id) && vistos.add(d.id))
+    .map(d => ({
+      id: d.id,
+      name: d.name ?? null,
+      type: d.type,
+      value: Number(d.value),
+      maxDiscountAmount: d.maxDiscountAmount == null ? null : Number(d.maxDiscountAmount),
+    }))
+}
 
 /** D7 B: los `details` del 409 `ORDER_TOTAL_CHANGED`, en pesos como todo el dinero de esta API. PURA. */
 export function detallesDelTotalCambiado(d: {
   falta: Prisma.Decimal
   esperadoCents: number
   stampReward: { applied: true; discount: number } | { applied: false; reason: string; code?: string }
-  descuentos: Array<{ id: string; name: string | null; type: string; value: Prisma.Decimal; maxDiscountAmount: Prisma.Decimal | null }>
+  descuentos: Array<{
+    id: string
+    name: string | null
+    type: string
+    value: Prisma.Decimal | number
+    maxDiscountAmount: Prisma.Decimal | number | null
+  }>
   cambiosDePrecio: CambioDePrecio[]
 }) {
   return {
@@ -7993,20 +8009,22 @@ async function canjearYRevisarTotalEnTx(
   orderId: string,
   revision: { rewardId: string; esperadoCents: number; calculo: CalculoDelPremio },
   input: Pick<CreateOrderInput, 'items'>,
-  cambiosDePrecio: CambioDePrecio[],
+  venta: Pick<VentaCalculada, 'cambiosDePrecio' | 'renglonesDistintos' | 'descuentosDeRenglon'>,
 ): Promise<TotalRevisado> {
+  const { cambiosDePrecio, renglonesDistintos } = venta
   const { canjearPremioEnTx } = await import('../wallet/redeemStampReward.service')
   // ANTES del canje: si dice que no, este número no depende de nada que haya alcanzado a escribir.
   const sinPremio = await saldoDeLaCuentaNuevaEnTx(tx, venueId, orderId)
-  const totalCambiado = async (falta: Prisma.Decimal, stampReward: Parameters<typeof detallesDelTotalCambiado>[0]['stampReward']) => {
-    const ids = [...new Set(input.items.map(i => i.discountId).filter((id): id is string => !!id))]
-    const descuentos = ids.length
-      ? await tx.discount.findMany({
-          where: { id: { in: ids }, venueId },
-          select: { id: true, name: true, type: true, value: true, maxDiscountAmount: true },
-          take: ids.length,
-        })
-      : []
+  // D7 v16 (r17 #4): las definiciones con que se valoró la venta, sin otra lectura (el dueño pudo cambiarlas entre una y otra).
+  const descuentos = descuentosDeLosRenglones(venta.descuentosDeRenglon, input.items)
+  const totalCambiado = (falta: Prisma.Decimal, stampReward: Parameters<typeof detallesDelTotalCambiado>[0]['stampReward']) => {
+    logger.warn('D7: total de la venta con premio distinto al que vio el cliente (409, no se crea)', {
+      venueId,
+      esperadoCents: revision.esperadoCents,
+      faltaCents: Math.round(Number(falta) * 100),
+      renglonesDistintos,
+      premioAplicado: stampReward.applied,
+    })
     return new ConflictError(
       'El total de la venta cambió. Revisa el total antes de cobrar.',
       CODIGO_TOTAL_CAMBIADO,
@@ -8018,13 +8036,14 @@ async function canjearYRevisarTotalEnTx(
     canje = await canjearPremioEnTx(tx, venueId, orderId, revision.rewardId, { calculo: revision.calculo })
   } catch (error) {
     if (!(error instanceof AppError) || error.statusCode >= 500) throw error
-    throw await totalCambiado(sinPremio, { applied: false, reason: error.message, ...(error.code ? { code: error.code } : {}) })
+    throw totalCambiado(sinPremio, { applied: false, reason: error.message, ...(error.code ? { code: error.code } : {}) })
   }
   const falta = await saldoDeLaCuentaNuevaEnTx(tx, venueId, orderId)
-  if (Math.round(Number(falta) * 100) !== revision.esperadoCents) {
-    throw await totalCambiado(falta, { applied: true, discount: canje.discountAmount })
+  // D7 v16 (r17 #2): también si la suma cuadra pero un renglón no (dos cambios que se compensan reparten distinto en «Por producto»).
+  if (Math.round(Number(falta) * 100) !== revision.esperadoCents || renglonesDistintos.length > 0) {
+    throw totalCambiado(falta, { applied: true, discount: canje.discountAmount })
   }
-  return { reward: canje.reward, discountAmount: canje.discountAmount, falta: Math.round(Number(falta) * 100) / 100 }
+  return { reward: canje.reward, discountAmount: canje.discountAmount }
 }
 
 /** D7 B: lo de después del commit de un canje que ya se hizo en la transacción de crear: bitácora, tarjeta del cliente y la traza. */
@@ -8042,6 +8061,7 @@ async function terminarCanjeRevisado(
     applied: true,
     discountAmount: revisado.discountAmount,
     rewardLabel: revisado.reward.rewardLabel,
+    totalRevisado: true,
   }
   await traceStampRewardMismatch(venueId, orderId, input.stampRewardId!, staffId, input.stampRewardExpectedDiscount, result)
   return result
@@ -9143,10 +9163,11 @@ export interface StampRewardOnOrderResult {
   code?: 'STAMP_REWARD_AMOUNT_CHANGED'
   discount?: number
   /**
-   * D7 (aditivo; hz:ca384958:D7): lo que falta cobrar de la venta, en pesos y SIN propina, con el premio aplicado o no. Sólo en la
-   * respuesta de crear la venta (y de su reintento con la misma llave). La caja nueva lo cobra más su propina; la vieja lo ignora.
+   * D7 (aditivo; hz:ca384958:D7): sólo en el 201 de un alta cuyo total que vio el cliente (`stampRewardExpectedTotal`) se revisó y se
+   * registró tal cual, y en su reintento con la misma llave si la venta sigue valiendo eso (v30). La caja de D7 cobra ese total sólo con
+   * esta marca; un SERVIDOR anterior no la manda y la caja sale como hoy.
    */
-  amountDue?: number
+  totalRevisado?: true
 }
 
 /** Tarjeta de sellos fase 1: la caja que declara `stampRewardPartsAware` estima con la parte; la vieja, «lo más caro» (spec §5.4). */
