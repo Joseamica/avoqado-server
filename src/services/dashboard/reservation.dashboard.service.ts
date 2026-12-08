@@ -1,4 +1,6 @@
 import crypto from 'crypto'
+import { laCitaEsta } from '@/services/reservation/estadoDeCita'
+import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
@@ -717,7 +719,7 @@ export async function createReservation(
           ahora: new Date(),
         })
         if (staffConflicts.length > 0 || conApartadoDePago) {
-          throw new ConflictError('Este horario ya esta reservado para este miembro del equipo')
+          throw new ConflictError(MENSAJE_CHOQUE_DE_ESPECIALISTA, CHOQUE_DE_ESPECIALISTA)
         }
       }
 
@@ -1715,7 +1717,7 @@ export async function updateReservation(
 
     // Only allow updates on PENDING or CONFIRMED reservations
     if (!['PENDING', 'CONFIRMED'].includes(reservation.status)) {
-      throw new BadRequestError(`No se puede modificar una reservacion con estado ${reservation.status}`)
+      throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
     }
 
     // hz:ea4f509b:D2: una reserva de CLASE no cambia de hora sola: se mueve a otra clase (rescheduleClassReservation). Aquí la hora
