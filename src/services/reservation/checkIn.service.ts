@@ -15,6 +15,7 @@
  * Antes (reservation.dashboard.service.ts checkInReservation): sólo CONFIRMED→CHECKED_IN,
  * no idempotente, la orden se creaba en otra tx y el error se tragaba sin rastro.
  */
+import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import { Prisma, ReservationCheckInMethod, ReservationStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
@@ -247,7 +248,7 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   if (current.changedToReservationId) throw await reservaCambiada(cmd.venueId, cmd.reservationId, tx)
   const decision = decideCheckIn(current.status)
   if (decision === 'NOT_CHECKINABLE') {
-    throw new ConflictError(`La reservacion esta en estado ${current.status} y ya no admite check-in`, RESERVATION_NOT_CHECKINABLE)
+    throw new ConflictError(`No se puede marcar la llegada: ${laCitaEsta(current.status)}.`, RESERVATION_NOT_CHECKINABLE)
   }
   if (decision === 'ALREADY') {
     return finish(tx, cmd, 'ALREADY_CHECKED_IN')
@@ -526,10 +527,7 @@ export async function undoCheckIn(tx: Prisma.TransactionClient, cmd: UndoCheckIn
       const reservation = await tx.reservation.findUniqueOrThrow({ where: { id: cmd.reservationId }, include: RESERVATION_INCLUDE })
       return { outcome: 'ALREADY_UNDONE', reservation }
     }
-    throw new ConflictError(
-      `La reservacion esta en estado ${current.status}: deshacer el check-in ya no aplica`,
-      CHECK_IN_UNDO_NOT_APPLICABLE,
-    )
+    throw new ConflictError(`No se puede deshacer la llegada: ${laCitaEsta(current.status)}.`, CHECK_IN_UNDO_NOT_APPLICABLE)
   }
 
   // 🔴 D4: una llegada que corrigió un «No asistió» ya re-descontó la clase. Si volviera a CONFIRMED, una cancelación o

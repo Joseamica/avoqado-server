@@ -1,4 +1,6 @@
 import crypto from 'crypto'
+import { laCitaEsta } from '@/services/reservation/estadoDeCita'
+import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
@@ -25,6 +27,7 @@ import { withSerializableRetry } from '@/utils/serializableRetry'
 import {
   applyBufferToEndsAt,
   assertLegacyAppointmentDurationFloor,
+  resolveAppointmentBaseDurationIfAllAppointments,
   resolveBufferAfterMin,
   normalizeBookedProductIds,
   reservationBookedProductIds,
@@ -477,7 +480,16 @@ export async function createReservation(
         modifierRows = modifiers.persistRows
         modifierDelta = modifiers.totalDelta
 
-        finalDuration = data.duration + modifiers.totalDurationDelta
+        // hz:fa9494ad:D6: la página de reservas (sin `windowSemantics: base`) manda el horario que le ofreció la disponibilidad, que
+        // YA trae los minutos de los extras. Para ella la cita dura lo del catálogo + los extras, una vez, y su ventana es ésa;
+        // sumárselos a su ventana la alargaba otra vez (servicio de 30 + extra de 5 quedaba de 40). La app de la clienta (legacy)
+        // sigue como estaba: con su propia duración por omisión, la ventana y la duración se separarían (Codex r1 #4).
+        const baseDelCatalogo =
+          isAppointment && context.writeOrigin === 'PUBLIC' && modifiers.totalDurationDelta !== 0
+            ? await resolveAppointmentBaseDurationIfAllAppointments(tx, { venueId, productIds: bookedProductIds, settings })
+            : null
+
+        finalDuration = (baseDelCatalogo ?? data.duration) + modifiers.totalDurationDelta
         if (!Number.isInteger(finalDuration) || finalDuration < 1 || finalDuration > 1_440) {
           throw new BadRequestError('La duración final debe estar entre 1 y 1440 minutos')
         }
@@ -496,7 +508,7 @@ export async function createReservation(
         const rawEndsAtWithModifiers =
           modifiers.totalDurationDelta === 0 ? data.endsAt : new Date(data.endsAt.getTime() + modifiers.totalDurationDelta * 60_000)
         const minimumEndsAt = new Date(data.startsAt.getTime() + finalDuration * 60_000)
-        finalEndsAt = minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
+        finalEndsAt = baseDelCatalogo !== null || minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
       }
 
@@ -717,7 +729,7 @@ export async function createReservation(
           ahora: new Date(),
         })
         if (staffConflicts.length > 0 || conApartadoDePago) {
-          throw new ConflictError('Este horario ya esta reservado para este miembro del equipo')
+          throw new ConflictError(MENSAJE_CHOQUE_DE_ESPECIALISTA, CHOQUE_DE_ESPECIALISTA)
         }
       }
 
@@ -1715,7 +1727,7 @@ export async function updateReservation(
 
     // Only allow updates on PENDING or CONFIRMED reservations
     if (!['PENDING', 'CONFIRMED'].includes(reservation.status)) {
-      throw new BadRequestError(`No se puede modificar una reservacion con estado ${reservation.status}`)
+      throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
     }
 
     // hz:ea4f509b:D2: una reserva de CLASE no cambia de hora sola: se mueve a otra clase (rescheduleClassReservation). Aquí la hora
