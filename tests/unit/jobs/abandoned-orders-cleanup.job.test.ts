@@ -1,0 +1,133 @@
+/**
+ * S3 (hz:ca384958:D3): la vuelta propia de la limpieza para la venta con combo que nadie cobra (cada 5 min, aparte de la de cuentas
+ * vacías). Aquí el recorrido: páginas con cursor guardado entre vueltas, el presupuesto de 60 s, una candidata que falla no frena a
+ * las de después. La regla (quién es candidata) y la anulación real, contra Postgres: tests/integration/jobs/liberar-combos-no-cobrados.
+ */
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: jest.fn(() => null) },
+}))
+jest.mock('@/communication/sockets/managers/socketManager', () => ({
+  __esModule: true,
+  default: { getServer: jest.fn() },
+  socketManager: { getServer: jest.fn() },
+}))
+jest.mock('@/communication/sockets/terminal-registry', () => ({
+  normalizeTerminalId: (id: string) => id,
+  terminalRegistry: { getTerminal: jest.fn(), getAllTerminalIds: jest.fn(() => []) },
+}))
+const programados: Array<{ nombre: string; patron: string; tick: () => unknown; start: jest.Mock; stop: jest.Mock }> = []
+jest.mock('@/observability/jobContext', () => ({
+  scheduleJob: (nombre: string, patron: string, tick: () => unknown) => {
+    const job = { nombre, patron, tick, start: jest.fn(), stop: jest.fn(), nextDate: jest.fn(() => null) }
+    programados.push(job)
+    return job
+  },
+}))
+
+import { Prisma } from '@prisma/client'
+import { prismaMock } from '@tests/__helpers__/setup'
+import logger from '@/config/logger'
+import { AbandonedOrdersCleanupJob, type CandidataCombo } from '@/jobs/abandoned-orders-cleanup.job'
+
+const candidata = (n: number): CandidataCombo => ({
+  id: `o-${String(n).padStart(3, '0')}`,
+  venueId: 'v1',
+  orderNumber: `N-${n}`,
+  version: 1,
+  createdAt: new Date(Date.UTC(2026, 11, 8, 10, 0, n)),
+  rewardId: `rw-${n}`,
+  causa: 'NOT_CHARGED',
+})
+
+/** Las candidatas «en la base»: cada consulta devuelve la página que sigue al cursor que trae. */
+function enLaBase(todas: CandidataCombo[], consultas: string[] = []) {
+  prismaMock.$queryRaw.mockImplementation((async (strings: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) => {
+    // La vuelta manda la consulta ya armada (`Prisma.Sql`); una plantilla también sirve.
+    const sql = Array.isArray(strings) ? Prisma.sql(strings as TemplateStringsArray, ...values) : (strings as Prisma.Sql)
+    consultas.push(sql.text)
+    const desde = sql.values.find(v => typeof v === 'string' && v.startsWith('o-')) as string | undefined
+    const lote = sql.values[sql.values.length - 1] as number
+    return todas.filter(c => !desde || c.id > desde).slice(0, lote)
+  }) as any)
+  return consultas
+}
+
+beforeEach(() => {
+  jest.clearAllMocks()
+})
+
+describe('limpieza · la vuelta propia del combo no cobrado', () => {
+  it('se programa aparte, cada 5 min, y start/stop prenden y apagan las dos vueltas', () => {
+    programados.length = 0
+    const job = new AbandonedOrdersCleanupJob()
+    expect(programados.map(p => [p.nombre, p.patron])).toEqual([
+      ['abandoned-orders-cleanup', '*/15 * * * *'],
+      ['stamp-combo-release', '*/5 * * * *'],
+    ])
+    job.start()
+    job.stop()
+    for (const p of programados) {
+      expect(p.start).toHaveBeenCalledTimes(1)
+      expect(p.stop).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('corre su vuelta aunque no haya cuentas vacías (no depende de runOnce)', async () => {
+    enLaBase([candidata(1)])
+    const liberar = jest.fn().mockResolvedValue('cancelada')
+    const job = new AbandonedOrdersCleanupJob({ liberarCombo: liberar })
+    const r = await job.liberarCombosNoCobrados()
+    expect(r).toMatchObject({ canceladas: 1 })
+    expect(liberar).toHaveBeenCalledWith(candidata(1), expect.any(Date))
+  })
+
+  it('con más candidatas que una página: sigue con el cursor hasta vaciarlas y la siguiente vuelta empieza de nuevo', async () => {
+    const consultas = enLaBase([1, 2, 3, 4, 5].map(candidata))
+    const liberar = jest.fn().mockResolvedValue('seQueda')
+    const job = new AbandonedOrdersCleanupJob({ lote: 2, liberarCombo: liberar })
+    await job.liberarCombosNoCobrados()
+    expect(liberar.mock.calls.map(c => c[0].id)).toEqual(['o-001', 'o-002', 'o-003', 'o-004', 'o-005'])
+    // 2 + 2 + 1: la última página, incompleta, es el final y el cursor vuelve al principio.
+    expect(consultas).toHaveLength(3)
+    liberar.mockClear()
+    await job.liberarCombosNoCobrados()
+    expect(liberar.mock.calls[0][0].id).toBe('o-001')
+  })
+
+  it('dos vueltas en las que las primeras gastan el presupuesto: la segunda sigue desde el cursor y llega a la de después', async () => {
+    enLaBase([1, 2, 3, 4].map(candidata))
+    let reloj = 0
+    // Cada candidata gasta 25 s: con 60 s de presupuesto caben 3 por vuelta.
+    const liberar = jest.fn(async () => {
+      reloj += 25_000
+      return 'seQueda' as const
+    })
+    const job = new AbandonedOrdersCleanupJob({ lote: 10, liberarCombo: liberar, ahora: () => reloj })
+    await job.liberarCombosNoCobrados()
+    expect(liberar.mock.calls.map(c => (c as any)[0].id)).toEqual(['o-001', 'o-002', 'o-003'])
+    liberar.mockClear()
+    await job.liberarCombosNoCobrados()
+    expect((liberar.mock.calls[0] as any)[0].id).toBe('o-004')
+  })
+
+  it('una candidata que falla (su transacción se agotó): logger.warn, el cursor avanza y la de atrás se cancela', async () => {
+    enLaBase([1, 2].map(candidata))
+    const liberar = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('canceling statement due to statement timeout'))
+      .mockResolvedValueOnce('cancelada')
+    const job = new AbandonedOrdersCleanupJob({ liberarCombo: liberar })
+    const r = await job.liberarCombosNoCobrados()
+    expect(r).toMatchObject({ canceladas: 1, fallaron: 1 })
+    expect(logger.warn).toHaveBeenCalled()
+    expect(liberar.mock.calls.map(c => c[0].id)).toEqual(['o-001', 'o-002'])
+  })
+
+  it('la lectura de candidatas va de la más vieja a la más nueva, con desempate por id', async () => {
+    const consultas = enLaBase([])
+    const job = new AbandonedOrdersCleanupJob({ liberarCombo: jest.fn() })
+    await job.liberarCombosNoCobrados()
+    expect(consultas[0]).toMatch(/ORDER BY o\."createdAt" ASC, o\.id ASC/)
+  })
+})

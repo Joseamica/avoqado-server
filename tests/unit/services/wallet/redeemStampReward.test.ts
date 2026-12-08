@@ -480,6 +480,60 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
     expect(repartoCreado()).toMatchObject({ alcance: 'DIRIGIDO', renglones: { 'oi-cafe': 4500 } })
   })
 
+  describe('S3 (hz:ca384958:D3) · la fila del combo', () => {
+    const PAN = { tipo: 'PRODUCTO', productId: 'p-pan', nombre: 'Pan' }
+
+    it('el combo crea UNA fila dirigida a sus renglones', async () => {
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([PAN, CAFE]) as any)
+
+      const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+
+      expect(r.discountAmount).toBe(135)
+      expect(prismaMock.orderDiscount.create).toHaveBeenCalledTimes(1)
+      expect(repartoCreado()).toEqual(
+        expect.objectContaining({ alcance: 'DIRIGIDO', espejo: false, regalo: true, renglones: { 'oi-cafe': 4500, 'oi-pan': 9000 } }),
+      )
+      // Sin campos nuevos: la forma de siempre (el reembolso y el Cambio la leen igual).
+      expect(repartoCreado()).not.toHaveProperty('unidades')
+    })
+
+    it('con un descuento de cuenta que deja la base corta, el monto se topa y se reparte proporcional', async () => {
+      prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 195, total: 95, discountAmount: 100 } as any)
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([PAN, CAFE]) as any)
+
+      const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+
+      expect(r.discountAmount).toBe(95)
+      // La cabecera traía $100 fuera de toda fila: primero se conserva en la suya; la del premio es la ÚLTIMA que se crea.
+      const calls = prismaMock.orderDiscount.create.mock.calls
+      const { renglones } = (calls[calls.length - 1][0] as any).data.reparto
+      expect(renglones['oi-pan'] + renglones['oi-cafe']).toBe(9500)
+      // En proporción al regalo de cada renglón: pan $90, café $45 (2 a 1).
+      expect(renglones['oi-pan']).toBe(6333)
+      expect(renglones['oi-cafe']).toBe(3167)
+    })
+
+    it('dos piezas del combo en el mismo renglón suman su regalo en ESE renglón', async () => {
+      prismaMock.orderItem.findMany.mockResolvedValue([renglon('oi-cafes', 'p-cafe', 'c-cafes', 45, { quantity: 3, total: 135 })] as any)
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE, CAFE]) as any)
+
+      const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+
+      expect(r.discountAmount).toBe(90)
+      expect(repartoCreado()).toMatchObject({ alcance: 'DIRIGIDO', renglones: { 'oi-cafes': 9000 } })
+    })
+
+    it('un premio de una parte crea la fila de hoy (regresión)', async () => {
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
+
+      await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+
+      expect(repartoCreado()).toEqual(
+        expect.objectContaining({ alcance: 'DIRIGIDO', espejo: false, regalo: true, renglones: { 'oi-cafe': 4500 } }),
+      )
+    })
+  })
+
   it('🔴 D1 (hz:6d7988af): la fila del producto gratis se marca `regalo` (la base de un % ya no cuenta esa pieza); la de un % no', async () => {
     prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
     await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')

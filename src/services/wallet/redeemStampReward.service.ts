@@ -25,7 +25,7 @@ import {
 import { RENGLON_PARA_REPARTO_SELECT, conservarDescuentoHistorico, filasDeLaOrden } from '../shared/repartoDescuentoTx'
 import { calculateDiscountCents } from '../shared/discount.service'
 import logger from '../../config/logger'
-import { elegirPiezas, leerPartes, textoDeFaltantes } from './partesDelPremio'
+import { elegirPiezas, esCombo, leerPartes, textoDeFaltantes } from './partesDelPremio'
 import { rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx } from '../shared/cuentaConAbono'
 
 const PREMIO_CON_ABONO =
@@ -59,7 +59,14 @@ function money(n: number): number {
 export type CalculoDelPremio = 'PARTES' | 'COMO_HOY'
 
 /** Lo que baja la cuenta, o por qué no se puede canjear (sin la pieza de la parte; partes ilegibles). */
-type Descuento = { monto: number; renglonPremiadoId: string | null } | { faltante: string } | { ilegible: true }
+/**
+ * `pesos` sólo en un combo (S3, hz:ca384958:D3): el regalo de cada renglón, en pesos, para que su UNA fila dirigida reparta el monto ya
+ * topado en proporción a lo que regala cada uno. Sin `pesos`, todo cae en `renglonPremiadoId` (la fila de siempre).
+ */
+type Descuento =
+  | { monto: number; renglonPremiadoId: string | null; pesos?: Record<string, number> }
+  | { faltante: string }
+  | { ilegible: true }
 
 /**
  * Cuánto baja la cuenta este premio.
@@ -196,8 +203,11 @@ function descuentoDelPremio(
       if (faltantes.length > 0) return { faltante: textoDeFaltantes(partes, faltantes) }
       // D1 (Codex r3 #5): la pieza está, pero otra rebaja ya la deja en $0: no baja la cuenta, así que no se ofrece ni se quema.
       if (piezas.every(p => (quedan.get(p.renglonId) ?? 0) <= 0)) return { monto: 0, renglonPremiadoId: null }
-      // ponytail: UNA parte (fase 1), así que todo el monto cae en su renglón; el combo (fase 2) tiene que dirigir por pieza.
-      return { monto: totalCents / 100, renglonPremiadoId: piezas[0]?.renglonId ?? null }
+      // Una parte: todo el monto cae en su renglón (la fila de hoy). Un combo dirige a TODOS sus renglones, cada uno con su regalo.
+      if (!esCombo(partes)) return { monto: totalCents / 100, renglonPremiadoId: piezas[0]?.renglonId ?? null }
+      const pesos: Record<string, number> = {}
+      for (const p of piezas) pesos[p.renglonId] = ((pesos[p.renglonId] ?? 0) * 100 + p.centavos) / 100
+      return { monto: totalCents / 100, renglonPremiadoId: piezas[0]?.renglonId ?? null, pesos }
     }
 
     // D1 (Codex r3 #2 y r4 #1): como `elegirPiezas`, gana la pieza que más BAJA la cuenta (lo que cobra con lo dirigido: un café cubierto
@@ -306,7 +316,7 @@ export async function canjearPremioEnTx(
 
   const { descuento: calculo, base } = await calcularDescuento(tx, venueId, order, reward, opciones.calculo ?? 'PARTES')
   if ('ilegible' in calculo) logger.error('Premio de sellos con partes ilegibles: no se canjea', { venueId, rewardId })
-  const { discountAmount, renglonPremiadoId } = montoDelCanje(calculo, base)
+  const { discountAmount, renglonPremiadoId, pesos } = montoDelCanje(calculo, base)
   // 🔴 Codex código r1 · H2: quien canjea ya cobró (o enseñó) un monto. Si la cuenta cambió entre su cálculo y este canje, el premio
   // NO se quema por otro número: la caja confirmaría un saldo que ya no cuadra y la cuenta quedaría debiendo la diferencia. Va antes
   // de escribir nada; la caja relee `discount` y vuelve a pedir el cobro.
@@ -364,7 +374,8 @@ export async function canjearPremioEnTx(
       // la base de un % de cuenta ya no la cuenta (antes un 10 % sobre $100 regalados + $100 rebajaba $20).
       reparto: comoJson(
         renglonPremiadoId
-          ? nuevoRepartoDirigido(discountAmount, { [renglonPremiadoId]: discountAmount }, { espejo: false, regalo: true })
+          ? // S3: el combo, UNA fila a todos sus renglones; `discountAmount` ya viene topado por la base y se reparte en proporción.
+            nuevoRepartoDirigido(discountAmount, pesos ?? { [renglonPremiadoId]: discountAmount }, { espejo: false, regalo: true })
           : nuevoRepartoDeCuenta({ conPromociones: true }),
       ),
     },
@@ -447,7 +458,10 @@ function revisarPremio(reward: StampReward | null): asserts reward is StampRewar
  * Lo que de verdad baja la cuenta (canje y vista previa), o por qué no. Sin la pieza de la parte, o con partes ilegibles, no se quema
  * nada: el premio sigue por cobrar.
  */
-function montoDelCanje(calculo: Descuento, base: number): { discountAmount: number; renglonPremiadoId: string | null } {
+function montoDelCanje(
+  calculo: Descuento,
+  base: number,
+): { discountAmount: number; renglonPremiadoId: string | null; pesos?: Record<string, number> } {
   if ('ilegible' in calculo) throw new BadRequestError('No se pudo leer el premio; avisa a soporte', 'STAMP_REWARD_PARTS_UNREADABLE')
   if ('faltante' in calculo) throw new BadRequestError(calculo.faltante, 'STAMP_REWARD_MISSING_PARTS')
   // 🔴 Tope contra la BASE. Sin él, un premio de $500 sobre una cuenta de $250 deja
@@ -459,7 +473,7 @@ function montoDelCanje(calculo: Descuento, base: number): { discountAmount: numb
   if (discountAmount <= 0) {
     throw new BadRequestError('Esta cuenta no tiene nada sobre lo que aplicar el premio.')
   }
-  return { discountAmount, renglonPremiadoId: calculo.renglonPremiadoId }
+  return { discountAmount, renglonPremiadoId: calculo.renglonPremiadoId, ...(calculo.pesos ? { pesos: calculo.pesos } : {}) }
 }
 
 /**

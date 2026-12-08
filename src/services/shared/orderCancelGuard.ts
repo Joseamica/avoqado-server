@@ -12,6 +12,7 @@ import {
   sellarToqueDePersonaAlAnularEnTx,
 } from '../online-ordering/cortesiaDeFolio'
 import { devolverUsosDeCuentaAnuladaEnTx, soltarMarcaDeFilasSinDescuentoEnTx } from './usoDelDescuento'
+import { ventaConComboSinPagarEnTx } from '../wallet/ventaConCombo'
 import type { TxConReintento } from '@/utils/serializableRetry'
 
 /**
@@ -200,6 +201,16 @@ export async function assertOrderCancellableUnderLock(
   }
 
   await assertNoLiveTerminalCharge(tx, input)
+
+  // S3 (hz:ca384958:D3): la venta con combo sin pagar cruza la comprobación de Cobro simple antes de cancelarse (toda puerta pasa
+  // por aquí). Una solicitud que no es «no se cobró», o una ocupada, la detiene con el 409 de siempre. No espera candados.
+  if (await ventaConComboSinPagarEnTx(tx, input)) {
+    const { aprobacionPorRegistrarDeLaOrdenEnTx } = await import('../terminal-payment.service')
+    const pendiente = await aprobacionPorRegistrarDeLaOrdenEnTx(tx, input)
+    if (pendiente) {
+      throw new ConflictError(MENSAJE_COBRO_VIVO, ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE, { requestId: pendiente.requestId })
+    }
+  }
 
   // Pedidos en línea fase 2 (Codex r1 #1): mientras el banco cobra la tarjeta, nadie cancela; con la tarjeta apartada, la
   // cancelación la suelta en esta MISMA transacción (`RELEASING`) y el conciliador la libera con Stripe.
