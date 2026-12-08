@@ -928,7 +928,7 @@ describe('ClassSession Dashboard Service', () => {
         expect(movidaMock).not.toHaveBeenCalled()
         // Ninguna marca las reservas: cancelar después sigue con la política del negocio (Codex r1 #4). Pasar el inicio a una hora
         // que ya pasó BORRA la marca de una edición anterior.
-        const datos = prismaMock.reservation.updateManyAndReturn.mock.calls.map(([args]) => args.data)
+        const datos = prismaMock.reservation.updateManyAndReturn.mock.calls.map(([args]: any[]) => args.data)
         expect(datos[0]).not.toHaveProperty('classTimeChangedAt')
         expect(datos[1].classTimeChangedAt).toBeNull()
       })

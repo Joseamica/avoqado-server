@@ -75,7 +75,7 @@ const INVENTARIO: Record<string, number> = {
   'src/controllers/mobile/staff.mobile.controller.ts': 1,
   'src/controllers/mobile/supplier.mobile.controller.ts': 1,
   'src/controllers/mobile/tpvSettings.mobile.controller.ts': 1,
-  'src/controllers/public/reservation.public.controller.ts': 11,
+  'src/controllers/public/reservation.public.controller.ts': 10,
   'src/controllers/sdk/session-dashboard.sdk.controller.ts': 1,
   'src/controllers/superadmin/angelpayUserAccount.controller.ts': 2,
   'src/controllers/superadmin/appUpdate.controller.ts': 1,
