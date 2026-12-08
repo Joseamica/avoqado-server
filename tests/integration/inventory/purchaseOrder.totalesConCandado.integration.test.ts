@@ -200,6 +200,40 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     return { http: request(app), path: `/venues/${n.venueId}/inventory/purchase-orders` }
   }
 
+  it.each([
+    ['es', { quantityOrdered: 0.0004, unitPrice: 100_000 }, 'Máximo 3 decimales'],
+    ['en', { unitPrice: 1.123456789 }, 'At most 8 decimal places'],
+  ] as const)('r15-1: rechaza el redondeo en alta y edición (%s)', async (language, valores, message) => {
+    const n = await negocio()
+    const { http, path } = comprasDelPanel(n)
+    const payload = datosConLlave(n)
+    const items = [{ ...payload.items[0], ...valores }]
+    expect(
+      await http
+        .post(path)
+        .set('Accept-Language', language)
+        .send({ ...payload, items }),
+    ).toMatchObject({
+      status: 400,
+      body: { message },
+    })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(0)
+
+    const valid = [{ ...payload.items[0], quantityOrdered: 0.123, unitPrice: 1.12345678 }]
+    const { body } = await http
+      .post(path)
+      .send({ ...payload, items: valid })
+      .expect(201)
+    const id = body.data.id
+    expect(await http.put(`${path}/${id}`).set('Accept-Language', language).send({ items })).toMatchObject({
+      status: 400,
+      body: { message },
+    })
+    const saved = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: id } })
+    expect(saved.quantityOrdered.toString()).toBe('0.123')
+    expect(saved.unitPrice.toString()).toBe('1.12345678')
+  })
+
   it('b15: el panel anterior crea y confirma la orden en dos pasos', async () => {
     const n = await negocio()
     const { http, path } = comprasDelPanel(n)

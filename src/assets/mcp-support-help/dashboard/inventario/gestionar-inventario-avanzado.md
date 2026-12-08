@@ -91,8 +91,9 @@ anterior desaparece. **Guardar como Borrador** se puede usar sin ese aviso.
 
 Si compraste en kilos un insumo que almacenas en gramos, **Editar** y **Duplicar** muestran kilos en la cantidad. Al cambiar el artículo, la
 cantidad usa la unidad del artículo nuevo. Si la orden ya tenía dos cajas de 12, **Editar** conserva 12 por caja al corregir cantidad o
-precio. Si vuelves a elegir el artículo o la presentación, aunque sea la misma «Caja», o quitas el renglón y agregas otro, se usa la
-equivalencia vigente. Al **Duplicar**, la compra nueva usa la equivalencia vigente de cada presentación.
+precio o al volver a elegir la misma «Caja». Para tomar la equivalencia vigente del catálogo, quita ese renglón y agrega de nuevo el
+artículo y su presentación. Si es el único renglón, agrega el nuevo primero y después quita el anterior. Al **Duplicar**, la compra nueva
+usa la equivalencia vigente de cada presentación.
 
 Si dice **La orden que guardaste se eliminó después. Revisa la lista.**, vuelve a **Pedidos** y revisa las órdenes que quedan. Si el
 servidor rechazó la captura, el mensaje indica qué corregir. Si ves **No se encontraron estos insumos en la sucursal**, revisa que los

@@ -37,8 +37,10 @@ export const validateRequest = (schema: AnyZodObject) => async (req: Request, re
       // Fase 0.B: un schema puede marcar un issue con `params.code` para que el 400 salga
       // con ese código (hoy: CUSTOMER_ID_NOT_ALLOWED). El primero que aparezca gana.
       const codedIssue = parsedResult.error.errors.find(e => e.code === 'custom' && (e as any).params?.code)
-      if (codedIssue) {
-        return next(new BadRequestError(codedIssue.message, (codedIssue as any).params.code))
+      if (codedIssue?.code === 'custom') {
+        const { code, messageEn } = codedIssue.params!
+        const message = typeof messageEn === 'string' && req.acceptsLanguages('es', 'en') === 'en' ? messageEn : codedIssue.message
+        return next(new BadRequestError(message, code))
       }
       return next(new BadRequestError(`Error de validación: ${motivosDeZod(parsedResult.error.issues)}`))
     }

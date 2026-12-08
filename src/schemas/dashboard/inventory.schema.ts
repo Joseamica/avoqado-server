@@ -446,6 +446,11 @@ export const GetSupplierRecommendationsSchema = z.object({
 // PURCHASE ORDER SCHEMAS
 // ==========================================
 
+const precisionDelRenglon = (decimales: number) => ({
+  message: `Máximo ${decimales} decimales`,
+  params: { code: 'PURCHASE_ORDER_ITEM_PRECISION', messageEn: `At most ${decimales} decimal places` },
+})
+
 /**
  * Renglón de orden de compra: insumo de cocina O producto de reventa, nunca los dos.
  *
@@ -472,10 +477,18 @@ const renglonOrdenDeCompra = z
       .refine(
         value => new Decimal(value).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).lt(1_000_000_000),
         'La cantidad debe guardarse por debajo de 1,000,000,000 (se redondea a 3 decimales)',
-      ),
+      )
+      .pipe(z.number().refine(value => new Decimal(value).decimalPlaces() <= 3, precisionDelRenglon(3))),
     // D41 · T0b: la regla de °C/°F (sólo en los mismos grados que su insumo) la aplica el servicio, que conoce el insumo.
     unit: z.nativeEnum(Unit),
-    unitPrice: costoQueSeGuarda('El precio unitario debe ser mayor a cero'),
+    unitPrice: costoQueSeGuarda('El precio unitario debe ser mayor a cero').pipe(
+      z
+        .number()
+        .refine(
+          value => new Decimal(value).decimalPlaces() <= DECIMALES_DEL_COSTO_POR_UNIDAD,
+          precisionDelRenglon(DECIMALES_DEL_COSTO_POR_UNIDAD),
+        ),
+    ),
     // Presentación de compra del insumo ("caja"). Si viene, `quantityOrdered`
     // y `unitPrice` están EN ESA presentación (50 cajas a $360 la caja) y se
     // convierten a la unidad base al recibir. Si NO viene, el renglón se
