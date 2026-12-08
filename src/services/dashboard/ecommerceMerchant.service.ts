@@ -401,6 +401,25 @@ export async function getEcommerceMerchantById(merchantId: string, venueId?: str
 }
 
 /**
+ * hz:ea4f509b:D7 F1: mientras una clienta paga el anticipo de su cita (cita por pagar ESPERANDO_PAGO), su pago sólo se puede leer y
+ * registrar con ESTE canal y su cuenta de Stripe. Borrarlo o cambiarle la cuenta dejaría el cobro sin cita y sin devolución.
+ * ponytail: contar y luego escribir no es atómico; una liga que se abre en ese instante queda a la alerta del barrido (F1 b).
+ */
+export async function assertSinPagosDeReservasEnCurso(merchantId: string, accion: string): Promise<void> {
+  const enCurso = await prisma.reservationCheckout.count({ where: { ecommerceMerchantId: merchantId, status: 'ESPERANDO_PAGO' } })
+  if (enCurso > 0) {
+    throw new BadRequestError(
+      `No se puede ${accion}. Tiene ${enCurso} pago${enCurso === 1 ? '' : 's'} en línea de reservas en curso: espera a que ${
+        enCurso === 1 ? 'se pague o venza su liga' : 'se paguen o venzan sus ligas'
+      } e inténtalo de nuevo.`,
+    )
+  }
+}
+
+/** La cuenta de Stripe de un canal (la que leen el cobro y la devolución). */
+const cuentaDeStripe = (credenciales: unknown) => (credenciales as { connectAccountId?: string } | null)?.connectAccountId ?? null
+
+/**
  * Updates an e-commerce merchant
  *
  * @param merchantId - E-commerce merchant ID
@@ -412,7 +431,7 @@ export async function updateEcommerceMerchant(merchantId: string, data: UpdateEc
   // 1. Verify merchant exists
   const existing = await prisma.ecommerceMerchant.findUnique({
     where: { id: merchantId },
-    select: { id: true, venueId: true, channelName: true },
+    select: { id: true, venueId: true, channelName: true, providerId: true, providerCredentials: true },
   })
 
   if (!existing) {
@@ -423,6 +442,12 @@ export async function updateEcommerceMerchant(merchantId: string, data: UpdateEc
   if (venueId && existing.venueId !== venueId) {
     throw new UnauthorizedError('Unauthorized access to this e-commerce merchant')
   }
+
+  // D7 F1: cambiar de proveedor o de cuenta de Stripe con citas por pagar abiertas las dejaría sin cómo leer su pago.
+  const cambiaDeCuenta =
+    (data.providerId !== undefined && data.providerId !== existing.providerId) ||
+    (data.providerCredentials !== undefined && cuentaDeStripe(data.providerCredentials) !== cuentaDeStripe(existing.providerCredentials))
+  if (cambiaDeCuenta) await assertSinPagosDeReservasEnCurso(merchantId, 'cambiar la cuenta de cobro de este canal')
 
   // 3. If changing channelName, check uniqueness
   if (data.channelName && data.channelName !== existing.channelName) {
@@ -720,6 +745,8 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
       'ECOMMERCE_MERCHANT_HAS_ONLINE_ORDER_CHARGES',
     )
   }
+
+  await assertSinPagosDeReservasEnCurso(merchantId, 'eliminar este canal')
 
   // 3. Delete merchant (cascade will delete remaining non-active checkout sessions)
   await prisma.ecommerceMerchant.delete({

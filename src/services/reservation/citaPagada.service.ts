@@ -44,6 +44,27 @@ export type DesenlaceDeLaCitaPagada = 'CREADA' | 'CANCELADA_CON_SU_PAGO' | 'YA_R
 /** El motivo de la cancelada con su pago, tal cual lo lee la clienta. */
 export const MOTIVO_PAGO_SIN_HORARIO = 'El pago llegó cuando el horario ya no estaba disponible'
 
+/** F1: la liga venció hace más de 30 min y la cita por pagar sigue esperando: nadie pudo leer ni cerrar su pago (comercio sin acceso). */
+export const CATEGORIA_CITA_POR_PAGAR_ATORADA = 'RESERVATION_CHECKOUT_STUCK'
+/** F1 (T7 m2): Stripe avisa un pago de una cita por pagar que ya se cerró sin cita (vencida o cancelada). */
+export const CATEGORIA_PAGO_SOBRE_CITA_POR_PAGAR_CERRADA = 'RESERVATION_CHECKOUT_PAID_AFTER_CLOSE'
+
+/**
+ * Una alerta de dinero por cita por pagar y categoría, con llave estable (`cita-por-pagar:<id>`): repetirla no crea otra ni la
+ * cambia (INSERT … ON CONFLICT DO NOTHING). `true` sólo la primera vez, para que el 🚨 del log tampoco se repita.
+ */
+export async function alertarCitaPorPagar(
+  fila: { id: string; reservationId: string },
+  category: string,
+  estados: { expectedState: Prisma.InputJsonValue; observedState: Prisma.InputJsonValue },
+): Promise<boolean> {
+  const { count } = await prisma.moneyAnomaly.createMany({
+    data: [{ category, stripeEventId: `cita-por-pagar:${fila.id}`, reservationId: fila.reservationId, ...estados }],
+    skipDuplicates: true,
+  })
+  return count === 1
+}
+
 /** El CAS de la cita por pagar no aplicó: otro camino ya la resolvió. Se lanza DENTRO de la transacción para deshacerla. */
 class YaResuelta extends Error {}
 
@@ -72,7 +93,7 @@ export async function leerPagoDeLaCita(
 async function leerEnStripe(checkoutId: string): Promise<LecturaDelPago | 'ABIERTA' | 'VENCIDA'> {
   const fila = await prisma.reservationCheckout.findUnique({
     where: { id: checkoutId },
-    select: { venueId: true, checkoutSessionId: true, ecommerceMerchantId: true },
+    select: { venueId: true, checkoutSessionId: true, ecommerceMerchantId: true, expiresAt: true },
   })
   if (!fila) throw new NotFoundError('La cita por pagar no existe')
   if (!fila.checkoutSessionId) return 'ABIERTA'
@@ -88,7 +109,8 @@ async function leerEnStripe(checkoutId: string): Promise<LecturaDelPago | 'ABIER
       pagado: true,
       montoPagado: new Prisma.Decimal(estado.amountPaid ?? 0),
       paymentIntentId: estado.paymentIntentId ?? null,
-      pagadoEn: estado.pagadoEn ?? new Date(),
+      // Sin la hora del cargo: ahora, pero nunca después de que venció la liga (ya no se podía pagar).
+      pagadoEn: estado.pagadoEn ?? new Date(Math.min(Date.now(), fila.expiresAt.getTime())),
     }
   }
   return estado.status === 'EXPIRED' ? 'VENCIDA' : 'ABIERTA'
@@ -123,6 +145,9 @@ export async function crearCitaPagada(
     causa = `Se pagaron ${lectura.montoPagado.toFixed(2)} y el anticipo era ${new Prisma.Decimal(fila.depositAmount).toFixed(2)}`
   } else if (lectura.pagadoEn >= new Date(bloque.finalEndsAt)) {
     causa = 'El pago llegó después de que terminó la cita'
+  } else if (await cuentaDesactivada(fila.venueId, solicitud.data.customerId)) {
+    // F2: el alta sólo la revisa con la aprobación de clientes prendida; una cuenta desactivada no estrena cita, nunca.
+    causa = 'Esta cuenta está desactivada'
   } else {
     const viva = await intentarViva(fila, solicitud, bloque, lectura, yaNoEspera)
     if (viva === 'YA_RESUELTA') return yaResuelta
@@ -149,6 +174,13 @@ export async function crearCitaPagada(
     causa = viva.causa
   }
   return citaCanceladaConSuPago(fila, solicitud, bloque, lectura, causa, yaNoEspera)
+}
+
+/** ¿La cuenta de la clienta está desactivada en este negocio? Una invitada (sin cuenta) o una ficha borrada no cuentan. */
+async function cuentaDesactivada(venueId: string, customerId: string | null | undefined): Promise<boolean> {
+  if (!customerId) return false
+  const cuenta = await prisma.customer.findFirst({ where: { id: customerId, venueId }, select: { active: true } })
+  return cuenta?.active === false
 }
 
 /** Un error del alta que es regla de negocio (horario tomado, profesionista ocupada, servicio borrado, cliente bloqueado…). */

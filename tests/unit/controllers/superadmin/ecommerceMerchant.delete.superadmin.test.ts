@@ -18,7 +18,10 @@ const merchant = (onlineOrderCharges: number) => ({
   _count: { checkoutSessions: 0, paymentLinks: 0, payments: 0, reservations: 0, onlineOrderCharges },
 })
 
-beforeEach(() => jest.clearAllMocks())
+beforeEach(() => {
+  jest.clearAllMocks()
+  prismaMock.reservationCheckout.count.mockResolvedValue(0 as any)
+})
 
 it('con cobros de pedidos en línea → rechazo claro que los nombra, sin borrar', async () => {
   prismaMock.ecommerceMerchant.findUnique.mockResolvedValue(merchant(3) as any)
@@ -37,4 +40,19 @@ it('sin historial se borra', async () => {
   const r = res()
   await deleteEcommerceMerchant({ params: { id: 'm1' }, headers: {} } as any, r)
   expect(prismaMock.ecommerceMerchant.delete).toHaveBeenCalledWith({ where: { id: 'm1' } })
+})
+
+// hz:ea4f509b:D7 F1: mientras una clienta paga su cita (cita por pagar ESPERANDO_PAGO), el pago sólo se puede leer y registrar con
+// este canal. Borrarlo dejaría el cobro sin cita y sin devolución automática.
+it('F1: con pagos en línea de reservas en curso → 400 que dice por qué, sin borrar', async () => {
+  prismaMock.ecommerceMerchant.findUnique.mockResolvedValue(merchant(0) as any)
+  prismaMock.reservationCheckout.count.mockResolvedValue(2 as any)
+  const r = res()
+  await deleteEcommerceMerchant({ params: { id: 'm1' }, headers: {} } as any, r)
+  expect(prismaMock.reservationCheckout.count).toHaveBeenCalledWith({ where: { ecommerceMerchantId: 'm1', status: 'ESPERANDO_PAGO' } })
+  expect(r.status).toHaveBeenCalledWith(400)
+  expect(r.json).toHaveBeenCalledWith(
+    expect.objectContaining({ success: false, error: expect.stringContaining('Tiene 2 pagos en línea de reservas en curso') }),
+  )
+  expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
 })

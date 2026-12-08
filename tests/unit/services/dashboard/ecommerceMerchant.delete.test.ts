@@ -1,7 +1,7 @@
 // M1 (revisión final, pedidos en línea fase 2): `OnlineOrderCharge.ecommerceMerchantId` es Restrict. Borrar un comercio con cargos de
 // pedidos en línea debe contestar un 409 claro (como con las ligas de pago), nunca un 500 de la llave foránea.
 import { prismaMock } from '@tests/__helpers__/setup'
-import { deleteEcommerceMerchant } from '@/services/dashboard/ecommerceMerchant.service'
+import { deleteEcommerceMerchant, updateEcommerceMerchant } from '@/services/dashboard/ecommerceMerchant.service'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ __esModule: true, logAction: jest.fn() }))
 
@@ -18,6 +18,7 @@ beforeEach(() => {
   prismaMock.checkoutSession.count.mockResolvedValue(0 as any)
   prismaMock.paymentLink.count.mockResolvedValue(0 as any)
   prismaMock.onlineOrderCharge.count.mockResolvedValue(0 as any)
+  prismaMock.reservationCheckout.count.mockResolvedValue(0 as any)
 })
 
 describe('deleteEcommerceMerchant — cargos de pedidos en línea', () => {
@@ -35,5 +36,66 @@ describe('deleteEcommerceMerchant — cargos de pedidos en línea', () => {
   it('sin cargos se borra como siempre', async () => {
     await expect(deleteEcommerceMerchant('m1', 'v1')).resolves.toEqual({ success: true, merchantId: 'm1' })
     expect(prismaMock.ecommerceMerchant.delete).toHaveBeenCalledWith({ where: { id: 'm1' } })
+  })
+})
+
+// hz:ea4f509b:D7 F1: mientras una clienta paga su cita (cita por pagar ESPERANDO_PAGO), su pago sólo se lee y se registra con la cuenta
+// de Stripe de este canal. Ni borrarlo ni cambiarle la cuenta.
+describe('F1 · canal con pagos en línea de reservas en curso', () => {
+  const existente = {
+    id: 'm1',
+    venueId: 'v1',
+    channelName: 'Tienda',
+    providerId: 'p1',
+    providerCredentials: { connectAccountId: 'acct_1' },
+  }
+  beforeEach(() => {
+    prismaMock.reservationCheckout.count.mockResolvedValue(1 as any)
+    prismaMock.ecommerceMerchant.update.mockResolvedValue({ id: 'm1' } as any)
+  })
+
+  it('borrar → 400 que dice por qué, sin borrar', async () => {
+    await expect(deleteEcommerceMerchant('m1', 'v1')).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining('Tiene 1 pago en línea de reservas en curso'),
+    })
+    expect(prismaMock.reservationCheckout.count).toHaveBeenCalledWith({ where: { ecommerceMerchantId: 'm1', status: 'ESPERANDO_PAGO' } })
+    expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
+  })
+
+  it('cambiar a otra cuenta de Stripe → 400, sin tocar el canal', async () => {
+    prismaMock.ecommerceMerchant.findUnique.mockResolvedValue(existente as any)
+
+    await expect(updateEcommerceMerchant('m1', { providerCredentials: { connectAccountId: 'acct_2' } } as any, 'v1')).rejects.toMatchObject(
+      { statusCode: 400, message: expect.stringContaining('pago en línea de reservas en curso') },
+    )
+    expect(prismaMock.ecommerceMerchant.update).not.toHaveBeenCalled()
+  })
+
+  it('cambiar de proveedor → 400, sin tocar el canal', async () => {
+    prismaMock.ecommerceMerchant.findUnique.mockResolvedValue(existente as any)
+
+    await expect(updateEcommerceMerchant('m1', { providerId: 'p2' } as any, 'v1')).rejects.toMatchObject({ statusCode: 400 })
+    expect(prismaMock.ecommerceMerchant.update).not.toHaveBeenCalled()
+  })
+
+  it('regresión: cambiar el nombre o mandar la misma cuenta → se guarda', async () => {
+    prismaMock.ecommerceMerchant.findUnique.mockResolvedValue(existente as any)
+    prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(null)
+
+    await updateEcommerceMerchant(
+      'm1',
+      { channelName: 'Tienda 2', providerId: 'p1', providerCredentials: { connectAccountId: 'acct_1' } } as any,
+      'v1',
+    )
+    expect(prismaMock.ecommerceMerchant.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('regresión: sin citas por pagar → se puede cambiar de cuenta', async () => {
+    prismaMock.ecommerceMerchant.findUnique.mockResolvedValue(existente as any)
+    prismaMock.reservationCheckout.count.mockResolvedValue(0 as any)
+
+    await updateEcommerceMerchant('m1', { providerCredentials: { connectAccountId: 'acct_2' } } as any, 'v1')
+    expect(prismaMock.ecommerceMerchant.update).toHaveBeenCalledTimes(1)
   })
 })
