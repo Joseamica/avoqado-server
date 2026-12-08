@@ -43,6 +43,7 @@ import {
 } from '@prisma/client'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { isValidIANATimezone } from '../../utils/sanitizeTimezone'
+import { apagarVentasSoloSiQuieta, exigirSucursalQuieta } from '../venueSalesGuard'
 import { PAID_PLAN_TIER_CODES } from '../access/basePlan.service'
 import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
@@ -292,6 +293,9 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
     safeUpdateData.type = VenueType.OTHER
     safeUpdateData.salesEnabled = false
   }
+  // hz:ddfcd1d0:D5 (rumbo tras r12): apagar sólo una sucursal quieta. Esta revisión es un aviso rápido, antes de borrar el logo viejo;
+  // la que manda va dentro de la transacción del UPDATE (`apagarVentasSoloSiQuieta`).
+  if (safeUpdateData.salesEnabled === false && existingVenue.salesEnabled !== false) await exigirSucursalQuieta(prisma, venueId)
 
   // 🗑️ AUTO-CLEANUP: Delete old logo from Firebase Storage if it's being changed/removed
   if (safeUpdateData.logo !== undefined) {
@@ -405,13 +409,15 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
     }
   })
 
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: venueUpdateData,
-    include: {
-      features: true,
-    },
-  })
+  const escribir = (client: Prisma.TransactionClient) =>
+    client.venue.update({
+      where: { id: venueId },
+      data: venueUpdateData,
+      include: {
+        features: true,
+      },
+    })
+  const updatedVenue = venueUpdateData.salesEnabled === false ? await apagarVentasSoloSiQuieta(venueId, escribir) : await escribir(prisma)
 
   logAction({
     venueId,

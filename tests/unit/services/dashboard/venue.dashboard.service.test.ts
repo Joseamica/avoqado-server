@@ -26,7 +26,17 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
   },
 }))
 
+// La sucursal quieta (rumbo tras r12) se prueba contra Postgres en `apagarSoloSucursalQuieta.integration.test.ts`; aquí, que se use.
+jest.mock('../../../../src/services/venueSalesGuard', () => ({
+  ...jest.requireActual('../../../../src/services/venueSalesGuard'),
+  exigirSucursalQuieta: jest.fn().mockResolvedValue(undefined),
+  apagarVentasSoloSiQuieta: jest.fn((_venueId: string, escribir: (tx: unknown) => Promise<unknown>) =>
+    escribir(jest.requireMock('../../../../src/utils/prismaClient').default),
+  ),
+}))
+
 import prisma from '../../../../src/utils/prismaClient'
+import { apagarVentasSoloSiQuieta, exigirSucursalQuieta } from '../../../../src/services/venueSalesGuard'
 
 describe('Venue Dashboard Service', () => {
   const mockPrismaVenueFindFirst = prisma.venue.findFirst as jest.Mock
@@ -64,6 +74,19 @@ describe('Venue Dashboard Service', () => {
       expect(mockPrismaVenueUpdate).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ salesEnabled: false, operationalRole: 'CEDIS', type: 'OTHER' }) }),
       )
+      // Los dos apagan: pasan por la sucursal quieta (aviso rápido y la revisión dentro de la transacción).
+      expect(exigirSucursalQuieta).toHaveBeenCalledTimes(2)
+      expect(apagarVentasSoloSiQuieta).toHaveBeenCalledTimes(2)
+    })
+
+    it('hz:ddfcd1d0:D5 (rumbo tras r12): prender o guardar otro campo no pasa por la sucursal quieta', async () => {
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'STORE', salesEnabled: false })
+      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, salesEnabled: true })
+      await updateVenue(orgId, venueId, { salesEnabled: true })
+      await updateVenue(orgId, venueId, { name: 'Otro' })
+      expect(exigirSucursalQuieta).not.toHaveBeenCalled()
+      expect(apagarVentasSoloSiQuieta).not.toHaveBeenCalled()
+      expect(mockPrismaVenueUpdate).toHaveBeenCalledTimes(2)
     })
 
     it('hz:ddfcd1d0:D5: un valor que no es sí/no en «Ventas habilitadas» o un papel desconocido se rechazan (400) sin escribir', async () => {

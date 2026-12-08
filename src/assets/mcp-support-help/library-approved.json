@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T20:18:23.507Z",
-  "approvedHash": "e003547eeced882453fc9e5d161a135784f897ab71fffd10eb667856cae875f2",
+  "approvedAt": "2026-12-08T21:20:28.117Z",
+  "approvedHash": "ae364917e39a1073816afac698b27b177b14f5598c40b1660f8509f5eab212f4",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -127,7 +127,7 @@
       ]
     },
     "android/cobro/sucursal-que-no-vende": {
-      "sha256": "ad5ef3cc1ab8d3385924e93bafd42f176b067acaa0e95e28a48f052b69bda423",
+      "sha256": "6a92ffaea0f59d00dcf8a44fa96680212ac0a230fbc8d929bf491011eb12cf89",
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
@@ -1424,7 +1424,7 @@
       ]
     },
     "tpv/sesion/entrar-y-cambiar-usuario": {
-      "sha256": "cad741cc19e9abaac9d5b415a82fc4c6af7bd348d38955969278907277ff110d",
+      "sha256": "8f61904b5569fdc5548cd98747137a6833ac7fec007aea60426420ad52ccb5cd",
       "requiredPermissions": []
     },
     "tpv/sesion/pin-incorrecto": {
@@ -1557,7 +1557,7 @@
       ]
     },
     "windows/cobro/sucursal-que-no-vende": {
-      "sha256": "9bc08fabf43c6da432dfcf144970d4a7e849200c194639859679f9c489325ca0",
+      "sha256": "ddcc2b4d69a7c6dfee973889db60aa31f92c953d60fbda5565327c9153bfbbe3",
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {

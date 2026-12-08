@@ -32,12 +32,12 @@ describe('CEDIS fase 0 · los escritores de venta que faltaban', () => {
     expect(prismaMock.creditPackPurchase.create).not.toHaveBeenCalled()
   })
 
-  it('hz:ddfcd1d0:D5 (Codex r11 #3): la ENTREGA de un paquete ya cobrado en una orden (con llave) no se frena por el apagado', async () => {
-    // La orden y su cobro ya pasaron el candado de la base; lo que falta es acreditar las clases que la clienta pagó.
-    prismaMock.creditPack.findUnique.mockResolvedValue(null)
+  it('hz:ddfcd1d0:D5 (Codex r12 #1): «cobrado en orden» no salta el candado: el SERVIDOR no puede comprobar esa orden', async () => {
+    // Antes (r11 #3) con llave y `cobradoEnOrden` pasaba sin candado, y el POS lo manda también por un efectivo sin red rechazado.
     await expect(
       sellPackInPerson('v-cedis', 'pack-1', 'cli-1', 'sv-1', { deliveryKey: 'k-1', cobradoEnOrden: true }),
-    ).rejects.toMatchObject({ statusCode: 404 }) // pasó el candado y siguió (aquí el paquete simulado no existe)
+    ).rejects.toMatchObject({ statusCode: 403, code: 'VENUE_SALES_DISABLED' })
+    expect(prismaMock.creditPackPurchase.create).not.toHaveBeenCalled()
     await expect(sellPackInPerson('v-cedis', 'pack-1', 'cli-1', 'sv-1', { cobradoEnOrden: true })).rejects.toMatchObject({
       statusCode: 403,
       code: 'VENUE_SALES_DISABLED',

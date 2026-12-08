@@ -33,6 +33,7 @@ Esto pasa cuando el dueño marcó la sucursal como almacén, o le apagó las ven
 
 - Si trabajas en varias sucursales, revisa en *Más* cuál está elegida: una tienda normal cobra como siempre.
 - Ninguna venta se guarda en el aparato en esa sucursal, ni en efectivo: no hay nada pendiente por subir.
+- Si el dueño quiere apagar las ventas o volverla almacén y el panel no lo deja, es porque la sucursal todavía vende: el panel dice qué falta (cerrar la caja, cobrar o cancelar las cuentas abiertas, que pasen 24 horas sin cobros o que soporte de Avoqado retire la terminal de cobro).
 
 ## Sin internet
 
