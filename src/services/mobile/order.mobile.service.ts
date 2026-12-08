@@ -179,6 +179,7 @@ import { faltasDeLosExtrasDeLaVenta, marcarExtrasFueraDeReglaEnTx } from '../men
 import {
   claseDeEstado,
   computeOrderBalance,
+  PAGO_PARA_SALDO_SELECT,
   saldoDeCobroDeReparto,
   saldoPorCobrar,
   esVentaCerrada,
@@ -224,7 +225,8 @@ import { RECIBO_CANONICO } from '../shared/reciboCanonico'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import type { SaleStampOutcome } from '../shared/loyaltyOnLateCustomer'
 import type { CalculoDelPremio, OrigenDelCanje, StampRewardCanjeado } from '../wallet/redeemStampReward.service'
-import { tieneVariasPartes } from '../wallet/partesDelPremio'
+import { tieneVariasPartes, type ParteSinUsar } from '../wallet/partesDelPremio'
+import { STAMP_COMBO_ONE_PAYMENT } from '../wallet/ventaConCombo'
 import {
   CobroYaRegistrado,
   MesaAjenaSoloRecuperacion,
@@ -497,6 +499,11 @@ export interface CreateOrderInput {
    * `T` = lo que se debe + la propina, 409 `STAMP_COMBO_CASH_SHORT` y la venta no nace. Sin el campo, el combo no se canjea en efectivo.
    */
   stampRewardCash?: { receivedCents: number; tipCents: number; roundingMode?: CashRoundingModeTS | null }
+  /**
+   * S5 (hz:ca384958:D3, «Usar sin …»): las partes del combo que la clienta deja. `'INVALIDA'`: la caja mandó una forma mala (lo decide
+   * `leerVentaDeMostrador`); el premio no se aplica y la venta sigue. Sin el campo, el combo completo.
+   */
+  stampRewardSkipParts?: ParteSinUsar[] | 'INVALIDA'
   /** Cola sin red / reserva del efectivo: «la venta ya ocurrió». Nunca recibe el 409 de precio cambiado. */
   isOfflineReplay?: boolean
   /**
@@ -2040,6 +2047,8 @@ export type VentaDeMostradorEnTx =
       revisadoSinTotal?: true
       /** S4: el combo se rechazó en la transacción (savepoint): la venta nace sin él y la caja recibe este resultado. */
       comboRechazado?: StampRewardOnOrderResult
+      /** S5: con un combo canjeado, lo que falta cobrar (centavos, sin propina), leído en la transacción que crea la venta. */
+      amountDueCents?: number
       /**
        * D19 (encargo 5b78aa): los descuentos de catálogo cuyo uso gasta esta venta y quién la subió. Se suman DESPUÉS del commit, en su
        * propia transacción corta (`terminarVentaDeMostrador`): la venta nunca toma la fila `Discount` (Codex r3 #3–#5, r4 #4–#6).
@@ -3203,8 +3212,14 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
   // D13: con el vendedor de baja, el canje va a nombre de quien quedó la venta (la sesión).
   const staffDelCanje = prep.vendedorDeBaja ? prep.validatedStaffId : input.staffId
   // D7 B: si ya se canjeó dentro de la transacción (la caja nueva), aquí sólo va lo de después del commit.
-  const stampReward = created.revisado
+  const canjeRevisado = created.revisado
     ? await terminarCanjeRevisado(venueId, order.id, input, created.revisado, staffDelCanje, created.revisadoSinTotal !== true)
+    : null
+  // S5: el combo canjeado en la transacción lo dice, con lo que falta cobrar leído AHÍ (la caja cobra eso, aunque falle la relectura).
+  const stampReward = canjeRevisado
+    ? created.amountDueCents !== undefined
+      ? { ...canjeRevisado, combo: true as const, cobrable: true, amountDueCents: created.amountDueCents }
+      : canjeRevisado
     : created.comboRechazado
       ? await terminarComboRechazado(venueId, order.id, input, created.comboRechazado, staffDelCanje)
       : await applyStampRewardToNewOrder(
@@ -3222,9 +3237,17 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
   // 🔴 Y si se aplicó, hay que RELEER. `order` es el objeto en memoria de antes del
   // descuento; devolverlo tal cual haría que el aparato cobre el total sin descontar
   // — el premio quemado y el cliente pagando completo, que es la peor combinación.
-  const orderFinal = stampReward.applied
-    ? ((await prisma.order.findUnique({ where: { id: order.id }, include: createdOrderInclude })) ?? order)
-    : order
+  let releida: typeof order | null = null
+  if (stampReward.applied) {
+    try {
+      releida = await prisma.order.findUnique({ where: { id: order.id }, include: createdOrderInclude })
+    } catch (error) {
+      // S5: con el combo, la caja cobra `amountDueCents` (leído en la transacción): una relectura fallida no le quita la respuesta.
+      if (created.amountDueCents === undefined) throw error
+      logger.warn('S5: no se pudo releer la venta con combo', { venueId, orderId: order.id, error: String(error) })
+    }
+  }
+  const orderFinal = releida ?? order
 
   // Emit Socket.IO event for real-time order creation
   const broadcastingService = socketManager.getBroadcastingService()
@@ -3358,14 +3381,17 @@ async function responderConOrdenExistente(
   carrera = false,
 ): Promise<CreatedOrderResponse> {
   const llave = normalizeExternalId(input.externalId)
+  // S5: con la petición guardada de su combo, responde con ella y nunca vuelve a canjear (aunque el cuerpo ya no traiga el premio).
+  const guardada = leerPeticionGuardada(orden.stampRewardRequest)
   if (carrera) logger.warn(`🛡️ [ORDER.MOBILE] Concurrent duplicate blocked by unique index (externalId=${llave}) — returning winner`)
   else logger.warn(`🔄 [ORDER.MOBILE] Duplicate createOrderWithItems detected (externalId=${llave}) — returning existing order`)
   // 🔴 La caja que reintenta (perdió la respuesta, o perdió la carrera) tiene que saber qué pasó con el premio en el PRIMER
   // intento: sin esto lo leería como «no aplicado» y cobraría el precio completo con el premio ya quemado.
   let respuesta: CreatedOrderResponse
-  if (input.stampRewardId) {
-    // S4: el reintento decide «cobro del momento» con el método que guardó la venta (`stampRewardRequest.metodo`, S5), nunca con el
-    // cuerpo que llega ahora; sin método guardado, no lo es y un combo no se canjea aquí.
+  if (guardada)
+    respuesta = { ...toCreatedOrderResponse(orden), stampReward: await respuestaGuardadaDelCombo(venueId, orden.id, guardada, input) }
+  else if (input.stampRewardId) {
+    // S4: «cobro del momento» con el método guardado (`stampRewardRequest.metodo`), nunca con el cuerpo de ahora.
     const stampReward = await ensureStampRewardOnExistingOrder(
       venueId,
       orden.id,
@@ -8069,6 +8095,8 @@ function huellaDeVentaConSaldo(venta: CreateOrderInput, giftCardId: string, mont
     // S4: sólo cuando vienen, así la huella de un cuerpo viejo es la de siempre.
     ...(venta.stampRewardComboAware === true ? { stampRewardComboAware: true } : {}),
     ...(venta.stampRewardVersion ? { stampRewardVersion: venta.stampRewardVersion } : {}),
+    // S5: la elección («Usar sin …») sólo cuando viene: otra elección con la misma llave es otro cuerpo.
+    ...(venta.stampRewardSkipParts !== undefined ? { stampRewardSkipParts: venta.stampRewardSkipParts } : {}),
     giftCardId,
     amount: monto.toFixed(2),
     tip: propina.toFixed(2),
@@ -8162,6 +8190,32 @@ async function montoDeLaVentaNuevaEnTx(
   if (!cambiosDePrecio.some(c => c.unitPriceCents < c.displayedUnitPriceCents)) return monto
   const pendiente = await saldoDeLaCuentaNuevaEnTx(tx, venueId, orderId)
   return monto.greaterThan(pendiente) && pendiente.greaterThan(0) ? pendiente : monto
+}
+
+/**
+ * 🔴 DINERO. S5 (r6 #10, r7 #8; hz:ca384958:D3): lo que `pay-new-order` debita. Primero el ajuste de precio de siempre
+ * (`montoDeLaVentaNuevaEnTx`). Con un combo, UN solo pago: lo debitado tiene que ser lo que la venta debe tras el premio (sin propina) y
+ * con el importe que la cajera confirmó; otro monto (abono a mano, tarjeta que no alcanza, precio que subió) o «Se calcula al cobrar»
+ * ⇒ 409 `STAMP_COMBO_ONE_PAYMENT` y la transacción se deshace: ni débito ni canje. La venta guarda su petición (`PAY_NEW_ORDER`). Un premio
+ * de una parte y una venta sin premio siguen con el abono de hoy.
+ */
+export async function montoDelCobroConSaldoEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  orderId: string,
+  monto: Prisma.Decimal,
+  cambiosDePrecio: CambioDePrecio[],
+  venta: CreateOrderInput,
+  premio: { reward: { parts: unknown } } | null,
+): Promise<Prisma.Decimal> {
+  const montoACobrar = await montoDeLaVentaNuevaEnTx(tx, venueId, orderId, monto, cambiosDePrecio)
+  if (!premio || !tieneVariasPartes(premio.reward.parts)) return montoACobrar
+  const debe = await saldoDeLaCuentaNuevaEnTx(tx, venueId, orderId)
+  if (typeof venta.stampRewardExpectedDiscount !== 'number' || !montoACobrar.equals(debe)) {
+    throw new ConflictError(STAMP_COMBO_ONE_PAYMENT.message, STAMP_COMBO_ONE_PAYMENT.code)
+  }
+  await guardarPeticionDelComboEnTx(tx, venueId, orderId, venta, 'PAY_NEW_ORDER')
+  return montoACobrar
 }
 
 /**
@@ -8345,7 +8399,9 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
   revision: ReturnType<typeof revisionDelTotal>,
   input: CreateOrderInput,
   venta: VentaCalculada,
-): Promise<{ revisado: TotalRevisado; revisadoSinTotal?: true } | { comboRechazado: StampRewardOnOrderResult } | null> {
+): Promise<
+  { revisado: TotalRevisado; revisadoSinTotal?: true; amountDueCents?: number } | { comboRechazado: StampRewardOnOrderResult } | null
+> {
   const rewardId = input.stampRewardId!
   const leido = await tx.stampReward.findFirst({ where: { id: rewardId, venueId }, select: { parts: true } })
   const combo = tieneVariasPartes(leido?.parts)
@@ -8365,7 +8421,8 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
       ...(descuentoEsperado !== undefined ? { descuentoEsperado } : {}),
     })
     await comboEnEfectivo()
-    return { revisado }
+    if (!combo) return { revisado }
+    return { revisado, amountDueCents: await guardarPeticionDelComboEnTx(tx, venueId, orderId, input, input.metodoDePago ?? null) }
   }
   if (!combo && generacionEsperada === undefined) return null
 
@@ -8384,11 +8441,155 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
     await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT canje_del_combo')
     await tx.$executeRawUnsafe('RELEASE SAVEPOINT canje_del_combo')
     logger.warn('No se pudo aplicar el premio combo a una venta nueva', { venueId, orderId, stampRewardId: rewardId, code: error.code })
-    return { comboRechazado: resultadoDelRechazo(error) }
+    const rechazo = resultadoDelRechazo(error)
+    if (!combo) return { comboRechazado: rechazo }
+    // S5: la venta nace SIN el combo y lo guarda así; la caja cobra el saldo definitivo sin el premio (también en el reintento).
+    const amountDueCents = await guardarPeticionDelComboEnTx(tx, venueId, orderId, input, input.metodoDePago ?? null, {
+      codigo: error.code ?? null,
+      motivo: error.message,
+    })
+    return { comboRechazado: { ...rechazo, amountDueCents } }
   }
   await tx.$executeRawUnsafe('RELEASE SAVEPOINT canje_del_combo')
   await comboEnEfectivo()
-  return { revisado: { reward: canje.reward, discountAmount: canje.discountAmount }, revisadoSinTotal: true }
+  const revisado = { reward: canje.reward, discountAmount: canje.discountAmount }
+  if (!combo) return { revisado, revisadoSinTotal: true }
+  const amountDueCents = await guardarPeticionDelComboEnTx(tx, venueId, orderId, input, input.metodoDePago ?? null)
+  return { revisado, revisadoSinTotal: true, amountDueCents }
+}
+
+/**
+ * S5 (hz:ca384958:D3): la petición del combo que guarda la venta (`Order.stampRewardRequest`): lo que pidió la caja y cómo terminó. Va en
+ * la MISMA transacción que el canje (o su rechazo) y decide todo reintento con la misma llave (`respuestaGuardadaDelCombo`).
+ */
+export interface PeticionDelCombo {
+  rewardId: string
+  version: string | null
+  sinPartes: ParteSinUsar[] | 'INVALIDA'
+  /** Lo que la cajera vio y confirmó (centavos); `null`: «Se calcula al cobrar» (sólo el combo completo). */
+  montoCents: number | null
+  metodo: 'CASH' | 'CARD' | 'PAY_NEW_ORDER' | null
+  resultado: 'CANJEADO' | 'RECHAZADO'
+  codigo?: string | null
+  motivo?: string
+}
+
+/** S5: la petición de la caja tal como se guarda y se compara (PURA). */
+function peticionDeLaCaja(input: CreateOrderInput): Pick<PeticionDelCombo, 'rewardId' | 'version' | 'sinPartes' | 'montoCents'> {
+  return {
+    rewardId: input.stampRewardId ?? '',
+    version: typeof input.stampRewardVersion === 'string' && input.stampRewardVersion !== '' ? input.stampRewardVersion : null,
+    sinPartes: input.stampRewardSkipParts ?? [],
+    montoCents: typeof input.stampRewardExpectedDiscount === 'number' ? input.stampRewardExpectedDiscount : null,
+  }
+}
+
+/** S5: escribe la petición del combo y devuelve lo que la venta debe ahora (centavos enteros, sin propina), en la misma transacción. */
+async function guardarPeticionDelComboEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  orderId: string,
+  input: CreateOrderInput,
+  metodo: PeticionDelCombo['metodo'],
+  rechazo?: { codigo: string | null; motivo: string },
+): Promise<number> {
+  const peticion: PeticionDelCombo = {
+    ...peticionDeLaCaja(input),
+    metodo,
+    ...(rechazo ? { resultado: 'RECHAZADO' as const, codigo: rechazo.codigo, motivo: rechazo.motivo } : { resultado: 'CANJEADO' as const }),
+  }
+  await tx.order.updateMany({ where: { id: orderId, venueId }, data: { stampRewardRequest: peticion as unknown as Prisma.InputJsonValue } })
+  return Math.round(Number(await saldoDeLaCuentaNuevaEnTx(tx, venueId, orderId)) * 100)
+}
+
+/** S5: la petición guardada por una venta con combo, o `null` (una venta sin ella, o con la forma vieja de S3: sólo `metodo`). */
+/** S5: las partes que la caja dejó, como argumento extra de la bitácora del canje (sin ellas, la llamada de siempre). */
+function partesSinUsarDeLaVenta(venta: Pick<CreateOrderInput, 'stampRewardSkipParts'>): [ParteSinUsar[]] | [] {
+  return Array.isArray(venta.stampRewardSkipParts) && venta.stampRewardSkipParts.length ? [venta.stampRewardSkipParts] : []
+}
+
+export function leerPeticionGuardada(valor: Prisma.JsonValue | null | undefined): PeticionDelCombo | null {
+  if (!valor || typeof valor !== 'object' || Array.isArray(valor)) return null
+  const p = valor as Record<string, unknown>
+  if (typeof p.rewardId !== 'string' || (p.resultado !== 'CANJEADO' && p.resultado !== 'RECHAZADO')) return null
+  return p as unknown as PeticionDelCombo
+}
+
+/** S5: ¿el reintento pide lo mismo que se guardó? Premio, versión, elección y el MISMO importe (`null` sólo empata con `null`). */
+function esLaMismaPeticion(guardada: PeticionDelCombo, input: CreateOrderInput): boolean {
+  const ahora = peticionDeLaCaja(input)
+  return (
+    ahora.rewardId === guardada.rewardId &&
+    ahora.version === (guardada.version ?? null) &&
+    JSON.stringify(ahora.sinPartes) === JSON.stringify(guardada.sinPartes ?? []) &&
+    ahora.montoCents === (guardada.montoCents ?? null)
+  )
+}
+
+/**
+ * 🔴 DINERO. S5 (r8 #11, r9 #7, r10 #6, r11 #2, r12 #2): el reintento con la misma llave de una venta que guardó la petición de su combo.
+ * NUNCA canjea: el canje ya pasó (o ya se rechazó) en la transacción que creó la venta. Bajo el candado de la venta (Venue → Order):
+ * 1. el cuerpo ya no trae el premio ⇒ el resultado guardado;
+ * 2. trae lo mismo ⇒ el resultado guardado, leído por ESE premio;
+ * 3. trae otra cosa ⇒ lo que la venta tiene, con `cobrable: false` (nunca «no aplicado» sobre una venta con el combo).
+ * Con la venta cancelada o la fila del combo borrada: `cobrable: false` y `amountDueCents: null`.
+ */
+export async function respuestaGuardadaDelCombo(
+  venueId: string,
+  orderId: string,
+  guardada: PeticionDelCombo,
+  input: CreateOrderInput,
+): Promise<StampRewardOnOrderResult> {
+  const otraPeticion = !!input.stampRewardId && !esLaMismaPeticion(guardada, input)
+  const leido = await withDeadlockRetry(
+    async tx => {
+      if (!(await lockExistingOrderForPayment(tx, { venueId, orderId }))) return null
+      const orden = await tx.order.findUnique({
+        where: { id: orderId, venueId },
+        select: {
+          status: true,
+          paymentStatus: true,
+          subtotal: true,
+          discountAmount: true,
+          serviceChargeAmount: true,
+          contratoDePrecio: true,
+          taxAmount: true,
+        },
+      })
+      if (!orden) return null
+      const pagos = await tx.payment.findMany({
+        where: { orderId, venueId, status: 'COMPLETED' },
+        select: PAGO_PARA_SALDO_SELECT,
+        // ponytail: una venta de mostrador con combo se cobra en un solo pago; 500 es holgura, no un límite real.
+        take: 500,
+      })
+      const premio =
+        guardada.resultado === 'CANJEADO' ? await stampRewardOutcomeForExistingOrder(venueId, orderId, guardada.rewardId, tx) : null
+      return { orden, pagos, premio }
+    },
+    { etiqueta: 'respuestaGuardadaDelCombo', ...ORDER_LOCK_WAIT_BUDGET },
+  )
+  const viva = !!leido && claseDeEstado(leido.orden.status) === 'VIVA'
+  const debe = viva ? Math.round(Number(computeOrderBalance(leido!.orden, leido!.pagos).remainingBalance) * 100) : null
+  if (guardada.resultado === 'RECHAZADO') {
+    const code =
+      guardada.codigo && CODIGOS_DEL_PREMIO_NO_APLICADO.has(guardada.codigo) ? (guardada.codigo as CodigoDelPremioNoAplicado) : undefined
+    return {
+      applied: false,
+      reason: guardada.motivo ?? 'El premio no quedó aplicado a esta venta.',
+      ...(code ? { code } : {}),
+      amountDueCents: debe,
+    }
+  }
+  const premio = leido?.premio
+  const conCombo = viva && !!premio?.applied
+  const sinPagar = !!leido && leido.orden.paymentStatus !== 'PAID' && !leido.pagos.some(p => p.type !== 'REFUND')
+  return {
+    ...(conCombo ? premio! : { applied: false, reason: 'El premio ya no está en esta venta.' }),
+    combo: true,
+    cobrable: conCombo && sinPagar && !otraPeticion,
+    amountDueCents: conCombo ? debe : null,
+  }
 }
 
 /** S4: lo de después del commit de un combo que la transacción rechazó: la traza de lo que la caja cobró y el porqué. */
@@ -8407,14 +8608,22 @@ async function terminarComboRechazado(
 async function terminarCanjeRevisado(
   venueId: string,
   orderId: string,
-  input: Pick<CreateOrderInput, 'stampRewardId' | 'stampRewardExpectedDiscount'>,
+  input: Pick<CreateOrderInput, 'stampRewardId' | 'stampRewardExpectedDiscount' | 'stampRewardSkipParts'>,
   revisado: TotalRevisado,
   staffId: string | undefined,
   /** S4: `false` para el combo canjeado en la transacción sin el total de D7: no se dice `totalRevisado`. */
   conTotal = true,
 ): Promise<StampRewardOnOrderResult> {
   const { avisarPremioCanjeado } = await import('../wallet/redeemStampReward.service')
-  avisarPremioCanjeado(venueId, orderId, input.stampRewardId!, revisado.reward, revisado.discountAmount, staffId)
+  avisarPremioCanjeado(
+    venueId,
+    orderId,
+    input.stampRewardId!,
+    revisado.reward,
+    revisado.discountAmount,
+    staffId,
+    ...partesSinUsarDeLaVenta(input),
+  )
   // La misma forma que el canje de hoy (`canjearEnVentaNueva`).
   const result: StampRewardOnOrderResult = {
     applied: true,
@@ -8542,7 +8751,7 @@ export async function payGiftCardOnNewOrder(
           })
           // Arreglo tras S8: si un precio BAJÓ, la app sumó `amount` con la lista vieja; se cobra lo que la venta debe. La huella
           // sigue siendo la del cuerpo enviado (con su `amount`), así el reintento con la misma llave reconoce este cobro.
-          const montoACobrar = await montoDeLaVentaNuevaEnTx(tx, venueId, orderId, monto, creada.venta.cambiosDePrecio)
+          const montoACobrar = await montoDelCobroConSaldoEnTx(tx, venueId, orderId, monto, creada.venta.cambiosDePrecio, venta, premio)
           const ctx: ContextoDeCobroConSaldo = {
             venueId,
             orderId,
@@ -8600,7 +8809,15 @@ export async function payGiftCardOnNewOrder(
   await terminarVentaDeMostrador(venueId, creada, prep)
   if (premio && venta.stampRewardId) {
     const { avisarPremioCanjeado } = await import('../wallet/redeemStampReward.service')
-    avisarPremioCanjeado(venueId, ctx.orderId, venta.stampRewardId, premio.reward, premio.discountAmount, venta.staffId)
+    avisarPremioCanjeado(
+      venueId,
+      ctx.orderId,
+      venta.stampRewardId,
+      premio.reward,
+      premio.discountAmount,
+      venta.staffId,
+      ...partesSinUsarDeLaVenta(venta),
+    )
     await traceStampRewardMismatch(venueId, ctx.orderId, venta.stampRewardId, venta.staffId, venta.stampRewardExpectedDiscount, {
       applied: true,
       discountAmount: premio.discountAmount,
@@ -9529,6 +9746,15 @@ export interface StampRewardOnOrderResult {
    * esta marca; un SERVIDOR anterior no la manda y la caja sale como hoy.
    */
   totalRevisado?: true
+  /**
+   * S5 (aditivos; sólo de una venta que guardó la petición de su combo, `Order.stampRewardRequest`). `combo`: la venta tiene el combo
+   * canjeado (la caja prende «venta con combo» sólo con esto). `cobrable`: sin pagar, no cancelada y el reintento pidió lo mismo.
+   * `amountDueCents`: lo que falta cobrar (centavos enteros, sin propina), leído en la transacción o bajo el candado; `null` con la venta
+   * cancelada o el combo ya fuera. Con el combo rechazado: el saldo definitivo SIN el premio, sin `combo` ni `cobrable`.
+   */
+  combo?: true
+  cobrable?: boolean
+  amountDueCents?: number | null
 }
 
 /** Los rechazos del premio que la caja recibe con su código (aditivo; los demás, sólo con `reason`). */
@@ -9563,7 +9789,10 @@ function resultadoDelRechazo(error: unknown): StampRewardOnOrderResult {
  * combo en efectivo: cuenta como una caja que no lo declara (`STAMP_REWARD_UPDATE_APP`).
  */
 export function origenDeLaCaja(
-  venta: Pick<CreateOrderInput, 'stampRewardPartsAware' | 'stampRewardComboAware' | 'isOfflineReplay' | 'metodoDePago' | 'stampRewardCash'>,
+  venta: Pick<
+    CreateOrderInput,
+    'stampRewardPartsAware' | 'stampRewardComboAware' | 'isOfflineReplay' | 'metodoDePago' | 'stampRewardCash' | 'stampRewardSkipParts'
+  >,
   cobroDelMomento: boolean,
 ): Extract<OrigenDelCanje, { tipo: 'CAJA' }> {
   const efectivoSinDeclarar = cobroDelMomento && venta.metodoDePago === 'CASH' && !venta.stampRewardCash
@@ -9573,6 +9802,8 @@ export function origenDeLaCaja(
     comboAware: venta.stampRewardComboAware === true && !efectivoSinDeclarar,
     replica: venta.isOfflineReplay === true,
     cobroDelMomento,
+    // S5: «Usar sin …»; el canje decide si vale (sólo combo, caja que lo entiende e importe confirmado).
+    ...(venta.stampRewardSkipParts !== undefined ? { sinPartes: venta.stampRewardSkipParts } : {}),
   }
 }
 
@@ -9760,13 +9991,19 @@ export async function ensureStampRewardOnExistingOrder(
  * Qué pasó con el premio de una orden que YA existía (la caja reintentó la creación con la
  * misma `externalId`). Se lee de la base, no se vuelve a canjear.
  */
-export async function stampRewardOutcomeForExistingOrder(venueId: string, orderId: string): Promise<StampRewardOnOrderResult> {
+export async function stampRewardOutcomeForExistingOrder(
+  venueId: string,
+  orderId: string,
+  /** S5: el premio de la petición guardada; sin él, el primero de la orden (como hoy). */
+  rewardId?: string,
+  db: Pick<Prisma.TransactionClient, '$queryRaw'> = prisma,
+): Promise<StampRewardOnOrderResult> {
   // JOIN directo por la orden: listar sus descuentos con tope podía dejar el premio fuera.
-  const filas = await prisma.$queryRaw<{ rewardLabel: string; amount: Prisma.Decimal | number }[]>`
+  const filas = await db.$queryRaw<{ rewardLabel: string; amount: Prisma.Decimal | number }[]>`
     SELECT sr."rewardLabel", od."amount"
     FROM "StampReward" sr
     JOIN "OrderDiscount" od ON od."id" = sr."orderDiscountId"
-    WHERE od."orderId" = ${orderId} AND sr."venueId" = ${venueId}
+    WHERE od."orderId" = ${orderId} AND sr."venueId" = ${venueId} ${rewardId ? Prisma.sql`AND sr."id" = ${rewardId}` : Prisma.empty}
     LIMIT 1`
   const premio = filas[0]
   if (!premio) {

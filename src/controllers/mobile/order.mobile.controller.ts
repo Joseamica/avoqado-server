@@ -177,6 +177,29 @@ function efectivoDelComboDelCuerpo(
 }
 
 /**
+ * S5 (hz:ca384958:D3, «Usar sin …»): `stampRewardSkipParts` del cuerpo. Ausente, null o `[]` ⇒ sin valor (el combo completo). Un arreglo
+ * de 1 a 4 objetos con exactamente uno de `productId`/`categoryId` (texto no vacío) ⇒ el valor normalizado. Cualquier otra forma ⇒
+ * `'INVALIDA'`: NO tumba la venta; el canje no aplica el premio (`STAMP_REWARD_SKIP_INVALID`) y la venta sigue.
+ */
+export function partesSinUsarDelCuerpo(crudo: unknown): orderMobileService.CreateOrderInput['stampRewardSkipParts'] {
+  if (crudo === undefined || crudo === null) return undefined
+  if (!Array.isArray(crudo)) return 'INVALIDA'
+  if (crudo.length === 0) return undefined
+  if (crudo.length > 4) return 'INVALIDA'
+  const partes: Array<{ productId: string } | { categoryId: string }> = []
+  for (const e of crudo) {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return 'INVALIDA'
+    const llaves = Object.keys(e)
+    const valor = (e as Record<string, unknown>)[llaves[0]]
+    if (llaves.length !== 1 || typeof valor !== 'string' || valor.trim() === '') return 'INVALIDA'
+    if (llaves[0] === 'productId') partes.push({ productId: valor })
+    else if (llaves[0] === 'categoryId') partes.push({ categoryId: valor })
+    else return 'INVALIDA'
+  }
+  return partes
+}
+
+/**
  * La validación y el armado de `CreateOrderInput` de una venta de mostrador (antes, el cuerpo de `createOrder`; extraído sin
  * cambiarlo, S2b). La usan `createOrder` (`conPropinaDeOrden: true`, como siempre) y `pay-new-order` (`false`: ahí `tip` es la
  * propina DEL COBRO en pesos y la lee esa ruta aparte). `usuario` es el de la sesión: el vendedor por omisión (Q76).
@@ -209,6 +232,7 @@ export function leerVentaDeMostrador(
     stampRewardComboAware,
     stampRewardVersion,
     stampRewardCash,
+    stampRewardSkipParts,
     stampRewardExpectedDiscount,
     stampRewardExpectedTotal,
     isOfflineReplay,
@@ -222,6 +246,7 @@ export function leerVentaDeMostrador(
   if (!cajaDeLaVenta.valido) return { error: CAJA_DE_LA_VENTA_INVALIDA }
   // S4 (hz:ca384958:D3): con un combo en efectivo, lo que recibió la caja. Uno mal formado es 400 sin crear la venta.
   const efectivoDelCombo = efectivoDelComboDelCuerpo(stampRewardCash)
+  const partesSinUsar = partesSinUsarDelCuerpo(stampRewardSkipParts)
   if (!efectivoDelCombo.valido) return { error: EFECTIVO_DEL_COMBO_INVALIDO }
   if (
     stampRewardVersion !== undefined &&
@@ -427,6 +452,8 @@ export function leerVentaDeMostrador(
       ...(typeof stampRewardVersion === 'string' && stampRewardVersion !== '' ? { stampRewardVersion } : {}),
       metodoDePago: metodoNormalizado(paymentMethod),
       ...(efectivoDelCombo.valor ? { stampRewardCash: efectivoDelCombo.valor } : {}),
+      // S5: la elección «Usar sin …», sólo cuando viene (la huella de un cuerpo viejo no cambia).
+      ...(partesSinUsar !== undefined ? { stampRewardSkipParts: partesSinUsar } : {}),
       // «Se cobra el precio que vio el cliente»: la cola sin red («la venta ya ocurrió») nunca recibe el 409 de precio
       // cambiado. Sólo el `true` literal cuenta. La hora de captura la interpreta el servicio; los campos de línea, también.
       isOfflineReplay: isOfflineReplay === true,

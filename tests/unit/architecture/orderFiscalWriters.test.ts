@@ -1130,6 +1130,11 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     why: 'provider status marks',
   },
   'src/services/mobile/order.mobile.service.ts#cancelOrderInTransaction': CANCEL('assertOrderCancellableUnderLock'),
+  // S5 (hz:ca384958:D3): guarda la petición del combo (`stampRewardRequest`) en la transacción que crea la venta; sin columnas de dinero.
+  'src/services/mobile/order.mobile.service.ts#guardarPeticionDelComboEnTx': {
+    class: 'METADATA',
+    why: 'stamp-reward combo request and outcome (stampRewardRequest), written in the creating transaction',
+  },
   // Tarjetas de regalo (A8): cancela bajo el candado de topología después de regresar el saldo; sin columnas de dinero.
   'src/services/mobile/order.mobile.service.ts#returnGiftBalanceAndCancelOrder': CANCEL('assertNoLiveTerminalCharge'),
   // Tarjetas de regalo (B1 r1, clasificada en B2): el reembolso que deja en $0 una venta de tarjetas SIN pagar la cancela dentro de
@@ -1463,6 +1468,7 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/mobile/order.mobile.service.ts#updateOrderDetails': 1,
   'src/services/mobile/order.mobile.service.ts#applyOrderDiscount': 1,
   'src/services/mobile/order.mobile.service.ts#removeOrderDiscount': 1,
+  'src/services/mobile/order.mobile.service.ts#respuestaGuardadaDelCombo': 1,
   'src/services/mobile/order.mobile.service.ts#splitOrderItems': 1,
   'src/services/mobile/order.mobile.service.ts#splitOrderBySeat': 1,
   'src/services/promotions/promotion.service.ts#applyPromotionToOrder': 1,

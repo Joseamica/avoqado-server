@@ -10,6 +10,7 @@ import {
   esCombo,
   leerPartes,
   leerPartesDeConfig,
+  quitarPartes,
   textoDeFaltantes,
   type ParteDelPremio,
   type PiezaDelPremio,
@@ -334,5 +335,31 @@ describe('combo (hz:ca384958:D3): partes de configuración', () => {
     expect(esCombo(null)).toBe(false)
     expect(esCombo([cafe])).toBe(false)
     expect(esCombo([cafe, cafes])).toBe(true)
+  })
+})
+
+/** S5 (hz:ca384958:D3, «Usar sin …»): las partes que quedan cuando la clienta deja unas. */
+describe('S5 · quitarPartes', () => {
+  const gel: ParteDelPremio = { tipo: 'PRODUCTO', productId: 'p-gel', nombre: 'Gel' }
+  const limonada: ParteDelPremio = { tipo: 'PRODUCTO', productId: 'p-limonada', nombre: 'Limonada' }
+  const cafes: ParteDelPremio = { tipo: 'CATEGORIA', categoryId: 'c-cafes', nombre: 'Cafés', productIds: ['p-latte'] }
+
+  it('quitarPartes quita por identidad', () => {
+    expect(quitarPartes([gel, limonada], [{ productId: 'p-limonada' }])).toEqual({ restantes: [0] })
+    expect(quitarPartes([gel, cafes], [{ categoryId: 'c-cafes' }])).toEqual({ restantes: [0] })
+    // Un productId no quita una parte de categoría aunque el producto esté en su foto.
+    expect(quitarPartes([gel, cafes], [{ productId: 'p-latte' }])).toEqual({ cambio: true })
+    expect(quitarPartes([gel, limonada], [])).toEqual({ restantes: [0, 1] })
+  })
+
+  it('con dos partes iguales quita una por entrada', () => {
+    expect(quitarPartes([cafes, gel, cafes], [{ categoryId: 'c-cafes' }])).toEqual({ restantes: [1, 2] })
+    expect(quitarPartes([cafes, gel, cafes], [{ categoryId: 'c-cafes' }, { categoryId: 'c-cafes' }])).toEqual({ restantes: [1] })
+  })
+
+  it('una entrada que sobra o una parte que ya no está da cambio', () => {
+    expect(quitarPartes([gel, limonada], [{ productId: 'p-limonada' }, { productId: 'p-limonada' }])).toEqual({ cambio: true })
+    expect(quitarPartes([gel, limonada], [{ productId: 'p-pan' }])).toEqual({ cambio: true })
+    expect(quitarPartes([gel, limonada], [{ categoryId: 'p-gel' }])).toEqual({ cambio: true })
   })
 })

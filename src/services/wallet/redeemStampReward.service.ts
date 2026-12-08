@@ -25,7 +25,7 @@ import {
 import { RENGLON_PARA_REPARTO_SELECT, conservarDescuentoHistorico, filasDeLaOrden } from '../shared/repartoDescuentoTx'
 import { calculateDiscountCents } from '../shared/discount.service'
 import logger from '../../config/logger'
-import { elegirPiezas, esCombo, leerPartes, textoDeFaltantes, tieneVariasPartes, type ParteSinUsar } from './partesDelPremio'
+import { elegirPiezas, esCombo, leerPartes, quitarPartes, textoDeFaltantes, tieneVariasPartes, type ParteSinUsar } from './partesDelPremio'
 import { rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx } from '../shared/cuentaConAbono'
 
 const PREMIO_CON_ABONO =
@@ -82,10 +82,11 @@ async function calcularDescuento(
   order: CuentaParaLaBase,
   reward: PremioParaCalcular,
   calculo: CalculoDelPremio,
+  restantes?: number[],
 ): Promise<{ descuento: Descuento; base: number }> {
   const cuenta = reward.rewardType === StampRewardType.FREE_PRODUCT ? await leerCuentaDelPremio(db, order.id) : null
   const base = baseDelCanje(order, reward, cuenta)
-  return { descuento: descuentoDelPremio(base, reward, calculo, cuenta), base }
+  return { descuento: descuentoDelPremio(base, reward, calculo, cuenta, restantes), base }
 }
 
 type CuentaParaLaBase = { id: string; subtotal: Prisma.Decimal | number; discountAmount: Prisma.Decimal | number | null }
@@ -155,6 +156,8 @@ function descuentoDelPremio(
   reward: PremioParaCalcular,
   calculo: CalculoDelPremio,
   cuenta: CuentaDelPremio | null,
+  /** S5 («Usar sin …»): los índices de las partes que quedan; sin él, todas. */
+  restantes?: number[],
 ): Descuento {
   if (reward.rewardType === StampRewardType.PERCENTAGE) {
     // 🔴 El porcentaje se aplica a la cuenta. Tratar el 20 como pesos cobra de menos
@@ -186,9 +189,11 @@ function descuentoDelPremio(
     const ordena = (id: string) => ((quedan.get(id) ?? 0) > 0 ? (cobra.get(id) ?? 0) : 0)
 
     if (partes) {
+      // S5: con «Usar sin …» se elige sobre las partes que quedan y cada pieza conserva el índice de SU parte en el premio.
+      const indices = restantes ?? partes.map((_, i) => i)
       // La misma regla para todo canje (`elegirPiezas`): entre los renglones de la parte, el que más regala; sin pieza, no se canjea.
-      const { piezas, faltantes, totalCents } = elegirPiezas(
-        partes,
+      const elegidas = elegirPiezas(
+        indices.map(i => partes[i]),
         renglones.map(r => ({
           id: r.id,
           productId: r.productId,
@@ -200,6 +205,9 @@ function descuentoDelPremio(
           porPeso: r.weightQuantity != null,
         })),
       )
+      const piezas = elegidas.piezas.map(p => ({ ...p, parte: indices[p.parte] }))
+      const faltantes = elegidas.faltantes.map(i => indices[i])
+      const { totalCents } = elegidas
       if (faltantes.length > 0) return { faltante: textoDeFaltantes(partes, faltantes) }
       // D1 (Codex r3 #5): la pieza está, pero otra rebaja ya la deja en $0: no baja la cuenta, así que no se ofrece ni se quema.
       if (piezas.every(p => (quedan.get(p.renglonId) ?? 0) <= 0)) return { monto: 0, renglonPremiadoId: null }
@@ -242,8 +250,8 @@ export type OrigenDelCanje =
       replica: boolean
       /** Se crea la venta con un método inmediato (CASH/CARD) o por `pay-new-order`. */
       cobroDelMomento: boolean
-      /** Partes del combo que la clienta deja (S5). */
-      sinPartes?: ParteSinUsar[]
+      /** Partes del combo que la clienta deja (S5). `'INVALIDA'`: la caja mandó una forma mala; el premio no se aplica. */
+      sinPartes?: ParteSinUsar[] | typeof SIN_PARTES_INVALIDA
     }
   | { tipo: 'PANEL' }
   | { tipo: 'MCP' }
@@ -278,6 +286,48 @@ export interface RedeemStampRewardOptions extends OpcionesDelCanje {
 }
 
 export const MENSAJE_PREMIO_CAMBIO = 'El premio cambió: vuelve a leer la tarjeta'
+/** S5: la forma mala de `stampRewardSkipParts` (la lee el controlador): el premio no se aplica y la venta sigue. */
+export const SIN_PARTES_INVALIDA = 'INVALIDA' as const
+export const MENSAJE_SIN_PARTES_INVALIDA = 'Este premio no se puede usar sin una parte'
+
+/**
+ * S5 («Usar sin …»): las partes que quedan, o por qué no. Sólo la caja que entiende combos, en un combo y con el importe que la cajera
+ * confirmó (`descuentoEsperado`). Lo que no cuadra no quema: lanza antes de tocar el premio. Sin `sinPartes`, `undefined` (todas).
+ */
+function partesQueQuedan(reward: Pick<StampReward, 'parts'>, combo: boolean, opciones: OpcionesDelCanje): number[] | undefined {
+  const sinPartes = (opciones.origen as { sinPartes?: ParteSinUsar[] | typeof SIN_PARTES_INVALIDA }).sinPartes
+  if (sinPartes === undefined || (Array.isArray(sinPartes) && sinPartes.length === 0)) return undefined
+  const invalida = () => new BadRequestError(MENSAJE_SIN_PARTES_INVALIDA, 'STAMP_REWARD_SKIP_INVALID')
+  const partes = leerPartes(reward.parts)
+  if (
+    sinPartes === SIN_PARTES_INVALIDA ||
+    opciones.origen.tipo !== 'CAJA' ||
+    !opciones.origen.comboAware ||
+    !combo ||
+    !partes ||
+    opciones.descuentoEsperado === undefined
+  ) {
+    throw invalida()
+  }
+  const quitadas = quitarPartes(partes, sinPartes)
+  if ('cambio' in quitadas) throw new ConflictError(MENSAJE_PREMIO_CAMBIO, 'STAMP_REWARD_CHANGED')
+  if (quitadas.restantes.length === 0) throw invalida()
+  return quitadas.restantes
+}
+
+/** S5: las partes que la caja dejó, para la bitácora (sólo una lista válida). */
+export function partesSinUsarDe(origen: OrigenDelCanje): ParteSinUsar[] | undefined {
+  return origen.tipo === 'CAJA' && Array.isArray(origen.sinPartes) && origen.sinPartes.length > 0 ? origen.sinPartes : undefined
+}
+
+/** «Pan y café (sin Café)»: el nombre de la fila con las partes que la clienta dejó. */
+function nombreDeLaFila(rewardLabel: string, parts: unknown, restantes: number[] | undefined): string {
+  if (!restantes) return rewardLabel
+  const partes = leerPartes(parts) ?? []
+  const nombres = partes.filter((_, i) => !restantes.includes(i)).map(p => p.nombre)
+  const lista = nombres.length <= 1 ? nombres.join('') : `${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]}`
+  return `${rewardLabel} (sin ${lista})`
+}
 export const MENSAJE_SOLO_EN_LA_CAJA = 'Este premio se canjea en la caja al cobrar'
 
 /**
@@ -366,10 +416,11 @@ export async function canjearPremioEnTx(
   }
   const combo = tieneVariasPartes(reward.parts)
   revisarOrigenDelCanje(reward, combo, opciones)
+  const restantes = partesQueQuedan(reward, combo, opciones)
 
   // COMO_HOY sólo para la caja que no declara partes, en un premio de una parte (un combo ya se rechazó arriba).
   const modo: CalculoDelPremio = opciones.origen.tipo === 'CAJA' && !opciones.origen.partesAware && !combo ? 'COMO_HOY' : 'PARTES'
-  const { descuento: calculo, base } = await calcularDescuento(tx, venueId, order, reward, modo)
+  const { descuento: calculo, base } = await calcularDescuento(tx, venueId, order, reward, modo, restantes)
   if ('ilegible' in calculo) logger.error('Premio de sellos con partes ilegibles: no se canjea', { venueId, rewardId })
   const { discountAmount, renglonPremiadoId, pesos } = montoDelCanje(calculo, base)
   // 🔴 Codex código r1 · H2: quien canjea ya cobró (o enseñó) un monto. Si la cuenta cambió entre su cálculo y este canje, el premio
@@ -420,7 +471,7 @@ export async function canjearPremioEnTx(
       id: descuentoId,
       orderId: order.id,
       type: 'FIXED_AMOUNT',
-      name: reward.rewardLabel,
+      name: nombreDeLaFila(reward.rewardLabel, reward.parts, restantes),
       value: new Prisma.Decimal(discountAmount),
       amount: new Prisma.Decimal(discountAmount),
       isManual: true,
@@ -702,6 +753,8 @@ export function avisarPremioCanjeado(
   reward: Pick<StampRewardCanjeado, 'customerId' | 'rewardType' | 'rewardLabel'>,
   discountAmount: number,
   staffId?: string,
+  /** S5: las partes que la clienta dejó («Usar sin …»), para la bitácora. */
+  partesSinUsar?: ParteSinUsar[],
 ): void {
   // Un premio es producto que sale sin cobrarse. Sin registro no hay forma de
   // revisar por qué el inventario no cuadra al cierre. Fire-and-forget: un fallo de
@@ -718,6 +771,7 @@ export function avisarPremioCanjeado(
       rewardType: reward.rewardType,
       rewardLabel: reward.rewardLabel,
       discountAmount,
+      ...(partesSinUsar?.length ? { partesSinUsar } : {}),
     },
   })
 
@@ -751,7 +805,7 @@ export async function redeemStampReward(
     },
   )
 
-  avisarPremioCanjeado(venueId, orderId, rewardId, reward, discountAmount, options.staffId)
+  avisarPremioCanjeado(venueId, orderId, rewardId, reward, discountAmount, options.staffId, partesSinUsarDe(options.origen))
 
   return { discountAmount, rewardLabel: reward.rewardLabel, order: totals }
 }

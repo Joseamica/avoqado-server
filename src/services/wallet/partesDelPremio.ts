@@ -101,8 +101,27 @@ export function tieneVariasPartes(valor: unknown): boolean {
   return Array.isArray(valor) && valor.length > 1
 }
 
-/** Una parte del combo que la clienta decidió dejar (la llena S5). */
+/** Una parte del combo que la clienta decidió dejar («Usar sin …», S5). */
 export type ParteSinUsar = { productId: string } | { categoryId: string }
+
+/**
+ * S5: las partes que quedan tras quitar las que la clienta deja. Cada entrada quita la PRIMERA parte aún no quitada con su mismo
+ * `productId` (PRODUCTO) o `categoryId` (CATEGORIA): «2 de Cafés» son dos entradas. Una entrada sin parte (sobra, o el premio cambió)
+ * ⇒ `{ cambio: true }`. Devuelve los índices de las partes que quedan, en su orden.
+ */
+export function quitarPartes(partes: ParteDelPremio[], sinPartes: ParteSinUsar[]): { restantes: number[] } | { cambio: true } {
+  const quitadas = new Set<number>()
+  for (const s of sinPartes) {
+    const i = partes.findIndex(
+      (p, j) =>
+        !quitadas.has(j) &&
+        ('productId' in s ? p.tipo === 'PRODUCTO' && p.productId === s.productId : p.tipo === 'CATEGORIA' && p.categoryId === s.categoryId),
+    )
+    if (i < 0) return { cambio: true }
+    quitadas.add(i)
+  }
+  return { restantes: partes.map((_, i) => i).filter(i => !quitadas.has(i)) }
+}
 
 /**
  * Elige UNA pieza de la cuenta por parte: entre todas las asignaciones posibles, la que cubre más partes y vale más (combo,

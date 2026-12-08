@@ -66,6 +66,16 @@ beforeEach(() => {
   prismaMock.$executeRawUnsafe.mockResolvedValue(0 as never)
   prismaMock.stampReward.findFirst.mockResolvedValue(COMBO as any)
   canjearPremioMock.mockResolvedValue({ reward: premio, discountAmount: 135, renglonPremiadoId: 'oi-pan' })
+  // S5: la venta con combo guarda su petición y lee lo que falta cobrar ($60 por omisión, después de los `saldos` de cada prueba).
+  prismaMock.order.updateMany.mockResolvedValue({ count: 1 } as any)
+  prismaMock.order.findUnique.mockResolvedValue({
+    subtotal: 60,
+    discountAmount: 0,
+    serviceChargeAmount: 0,
+    contratoDePrecio: null,
+    taxAmount: 0,
+    status: 'PENDING',
+  } as any)
 })
 
 const savepoints = () => prismaMock.$executeRawUnsafe.mock.calls.map((c: unknown[]) => c[0])
@@ -74,7 +84,8 @@ describe('S4 · el combo se canjea en la transacción que crea la venta', () => 
   it('crear venta con un combo (sin el total de D7) lo canjea antes del commit, bajo un savepoint', async () => {
     const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada(), VENTA)
 
-    expect(r).toEqual({ revisado: { reward: premio, discountAmount: 135 }, revisadoSinTotal: true })
+    // S5: y con lo que falta cobrar, leído en la misma transacción.
+    expect(r).toEqual({ revisado: { reward: premio, discountAmount: 135 }, revisadoSinTotal: true, amountDueCents: 6000 })
     expect(canjearPremioMock).toHaveBeenCalledWith(tx, 'v1', 'o1', 'rw1', {
       origen: { tipo: 'CAJA', partesAware: true, comboAware: true, replica: false, cobroDelMomento: true },
       generacionEsperada: new Date(GENERACION),
@@ -88,7 +99,12 @@ describe('S4 · el combo se canjea en la transacción que crea la venta', () => 
     const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada({ stampRewardComboAware: false }), VENTA)
 
     expect(r).toEqual({
-      comboRechazado: { applied: false, reason: 'Actualiza la app para canjear este premio', code: 'STAMP_REWARD_UPDATE_APP' },
+      comboRechazado: {
+        applied: false,
+        reason: 'Actualiza la app para canjear este premio',
+        code: 'STAMP_REWARD_UPDATE_APP',
+        amountDueCents: 6000,
+      },
     })
     expect(savepoints()).toEqual([
       'SAVEPOINT canje_del_combo',
@@ -121,7 +137,7 @@ describe('S4 · el combo se canjea en la transacción que crea la venta', () => 
 
     const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', revision, entrada({ stampRewardExpectedDiscount: 13500 }), VENTA)
 
-    expect(r).toEqual({ revisado: { reward: premio, discountAmount: 135 } })
+    expect(r).toEqual({ revisado: { reward: premio, discountAmount: 135 }, amountDueCents: 6000 })
     expect(canjearPremioMock.mock.calls[0][4]).toMatchObject({ descuentoEsperado: 135 })
   })
 
@@ -167,7 +183,8 @@ describe('S4 · efectivo del combo', () => {
   it('con tarjeta, stampRewardCash no cuenta', async () => {
     const input = entrada({ metodoDePago: 'CARD', stampRewardCash: { receivedCents: 0, tipCents: 0, roundingMode: 'OFF' } })
     await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, input, VENTA)).resolves.toMatchObject({ revisadoSinTotal: true })
-    expect(prismaMock.order.findUnique).not.toHaveBeenCalled()
+    // Con tarjeta no se lee el saldo para el efectivo: la única lectura es la de la petición guardada (S5).
+    expect(prismaMock.order.findUnique).toHaveBeenCalledTimes(1)
   })
 
   it('combo en efectivo sin stampRewardCash: la caja cuenta como sin comboAware (STAMP_REWARD_UPDATE_APP)', () => {

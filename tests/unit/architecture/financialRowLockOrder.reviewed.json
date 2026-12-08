@@ -1167,6 +1167,11 @@
       "loops": 0,
       "reason": "Saldo a favor (S8a, panel): su propia transacción, que sólo aparta UN sobre (GiftCard) por id, sin Order ni Payment antes ni después: no forma ciclo con los cobros (Order → sobre)."
     },
+    "src/services/mobile/order.mobile.service.ts#respuestaGuardadaDelCombo#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "S5: el reintento de una venta con combo aparta su venta (y ascendencia) en su propia transacción y sólo lee; no toca Payment ni GiftCard."
+    },
     "src/services/mobile/order.mobile.service.ts#saldoDeLaCuentaNuevaEnTx#lockExistingOrderForPayment": {
       "count": 1,
       "loops": 0,
