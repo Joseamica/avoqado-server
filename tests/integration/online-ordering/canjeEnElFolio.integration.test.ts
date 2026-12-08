@@ -619,6 +619,42 @@ describe('S11 · el folio en $0 (E5, R6, R8)', () => {
     })
   })
 
+  it('🔴 D7 (Codex compat r5 #1): la rebaja automática que el premio deja en $0 no se enseña, no se guarda ni gasta su último uso', async () => {
+    const c = await clienta(nadie)
+    await prisma.stampReward.update({ where: { id: c.premioId }, data: { rewardType: 'FREE_PRODUCT', rewardValue: null } })
+    const diez = await prisma.discount.create({
+      data: {
+        venueId: nadie.venueId,
+        name: `Diez automático ${++n}`,
+        type: 'PERCENTAGE',
+        value: 10,
+        scope: 'ORDER',
+        customerGroupId: c.grupoId,
+        isAutomatic: true,
+        isStackable: true,
+        active: true,
+        maxTotalUses: 1,
+      },
+    })
+    const eleccion = { premioId: c.premioId }
+    // El premio regala el único producto: el 10 % automático ya no tiene base. La tienda enseña sólo el premio.
+    const q = await cotizar(nadie, c, eleccion)
+    expect(q.aplicados!.map(a => [a.tipo, PESOS(a.monto)])).toEqual([['PREMIO', '100.00']])
+    expect(PESOS(q.totalConBeneficios!)).toBe('0.00')
+    // Al pedir: el folio nace en $0 sin la fila de $0, sin su bitácora y con el único uso del 10 % todavía libre.
+    const r = await pedir(nadie, { c, beneficios: eleccion, expectedTotal: '0.00' })
+    expect(r).toMatchObject({ total: '0.00' })
+    expect(await prisma.orderDiscount.count({ where: { discountId: diez.id } })).toBe(0)
+    expect(await prisma.discount.findUniqueOrThrow({ where: { id: diez.id } })).toMatchObject({ currentUses: 0 })
+    const bitacora = await prisma.activityLog.count({
+      where: { venueId: nadie.venueId, action: 'DISCOUNT_APPLIED', data: { path: ['discountId'], equals: diez.id } },
+    })
+    expect(bitacora).toBe(0)
+    // Ese uso sí lo toma el siguiente pedido, que no trae premio: $100 − 10 % = $90, y ahora sí cuenta.
+    await expect(pedir(nadie, { c, expectedTotal: '90.00' })).resolves.toMatchObject({ total: '90.00' })
+    expect(await prisma.discount.findUniqueOrThrow({ where: { id: diez.id } })).toMatchObject({ currentUses: 1 })
+  })
+
   it('«Mi equipo» en $0 espera a una persona; aceptarlo lo cierra pagado en esa transacción; si se rechaza, su premio regresa (S9)', async () => {
     const c = await clienta(equipo, { premio: 100 })
     const r = await pedir(equipo, { c, sesion: 'telefono', beneficios: { premioId: c.premioId }, expectedTotal: '0.00' })

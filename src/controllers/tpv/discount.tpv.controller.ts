@@ -15,6 +15,7 @@ import logger from '@/config/logger'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { conPlazo } from '@/utils/conPlazo'
 import { conCortesiaSiRegala, pinDeLaCortesia, tieneCortesiaAutorizada } from '@/middlewares/cortesiaPidePermiso.middleware'
+import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 
 /** D3: la sesión de la TPV no trae `staffVenueId`; `appliedById` es la membresía de quien llama (sin ella, sin autor). */
 const membresiaDe = (req: Request) => discountTpvService.membresiaDeQuienLlama(req.params.venueId, req.authContext?.userId)
@@ -76,6 +77,7 @@ export async function applyAutomaticDiscounts(req: Request, res: Response, next:
     const staffVenueId = await membresiaDe(req)
 
     const result = await discountTpvService.applyAutomaticDiscounts(venueId, orderId, staffVenueId)
+    if (result.applied > 0) avisarQueCambioLaCuenta(venueId, orderId)
 
     res.status(200).json({
       success: true,
@@ -112,6 +114,7 @@ export async function applyPredefinedDiscount(req: Request, res: Response, next:
     )
 
     if (result.success) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       res.status(200).json({
         success: true,
         data: {
@@ -170,6 +173,7 @@ export async function applyManualDiscount(req: Request, res: Response, next: Nex
     if (!result) return
 
     if (result.success) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       res.status(200).json({
         success: true,
         data: {
@@ -216,6 +220,7 @@ export async function applyCouponCode(req: Request, res: Response, next: NextFun
     )
 
     if (result.success) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       res.status(200).json({
         success: true,
         data: {
@@ -298,6 +303,7 @@ export async function removeDiscount(req: Request, res: Response, next: NextFunc
     const result = await discountTpvService.removeDiscount(venueId, orderId, discountId, staffId)
 
     if (result.success) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       res.status(200).json({
         success: true,
         data: {

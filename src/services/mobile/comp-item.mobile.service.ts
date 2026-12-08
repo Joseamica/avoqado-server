@@ -19,6 +19,7 @@ import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
+import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { impuestoQueSeCobraAparte } from '../shared/orderBalance'
@@ -118,6 +119,7 @@ export async function compOrderItem(params: { venueId: string; orderId: string; 
     etiqueta: 'compOrderItem',
     ...ORDER_LOCK_WAIT_BUDGET,
   })
+  avisarQueCambioLaCuenta(venueId, orderId)
 
   void logAction({
     action: 'ORDER_ITEM_COMPED',
@@ -208,6 +210,7 @@ export async function compWholeOrder(params: { venueId: string; orderId: string;
     etiqueta: 'compWholeOrder',
     ...ORDER_LOCK_WAIT_BUDGET,
   })
+  avisarQueCambioLaCuenta(venueId, orderId)
 
   void logAction({
     action: 'ORDER_COMPED',

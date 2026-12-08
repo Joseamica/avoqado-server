@@ -137,6 +137,7 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
     await prisma.areaTicketPaymentAttempt.deleteMany({ where: { checkoutSession: { venueId } } })
     await prisma.paymentAllocation.deleteMany({ where: { payment: { venueId } } })
     await prisma.payment.deleteMany({ where: { venueId } })
+    await prisma.activityLog.deleteMany({ where: { venueId } })
     await prisma.inventoryPosting.deleteMany({ where: { venueId } })
     await prisma.inventoryMovement.deleteMany({ where: { inventory: { venueId } } })
     await prisma.rawMaterialMovement.deleteMany({ where: { venueId } })
@@ -213,6 +214,28 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
     expect((await prisma.areaTicketInventoryReservation.findFirstOrThrow({ where: { areaTicketId: vale.id } })).status).toBe(
       AreaTicketInventoryReservationStatus.CONSUMED,
     )
+    // Codex compat r6 #2 (publicar servidor 6-dic): como la venta normal, cruzar a negativo deja su línea en la bitácora del dueño.
+    const aviso = await prisma.activityLog.findFirstOrThrow({
+      where: { venueId, action: 'STOCK_WENT_NEGATIVE', entityId: papasId },
+      select: { entity: true, staffId: true, data: true },
+    })
+    expect(aviso.entity).toBe('Inventory')
+    expect(aviso.staffId).toBe(staffId)
+    expect(aviso.data).toMatchObject({ orderId: armada.order!.id, previousStock: 1, newStock: -1, quantitySold: 2 })
+  })
+
+  it('Codex compat r6 #2: si la existencia alcanza, la venta con vales NO deja aviso de negativo', async () => {
+    await prisma.inventory.update({ where: { id: papasInventoryId }, data: { currentStock: new Prisma.Decimal('5.000') } })
+    const { caja } = await valeEnCaja('alcanza', jamonId)
+    const armada = await armar(caja.id, 'alcanza', papasId, 2)
+    const pago = await payCashOrder(venueId, armada.order!.id, { amount: 20000, tip: 0, staffId, idempotencyKey: `alcanza-pago-${suffix}` })
+    expect(pago.status).toBe('COMPLETED')
+    expect(await stockDePapas()).toBe('3.000')
+    const avisos = await prisma.activityLog.findMany({
+      where: { venueId, action: 'STOCK_WENT_NEGATIVE', data: { path: ['orderId'], equals: armada.order!.id } },
+      take: 5,
+    })
+    expect(avisos).toHaveLength(0)
   })
 
   it('D16: lo que cambie DESPUÉS de armar tampoco frena la liquidación: se cobra y queda en negativo', async () => {

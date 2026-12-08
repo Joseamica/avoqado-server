@@ -1,0 +1,381 @@
+/**
+ * hz:a3cf9914:D13 · rumbo B (founder, 5-dic, «b», como Square): en MESAS, una cortesía del CATÁLOGO (`Discount.type = COMP`) SIN tope
+ * hace lo mismo que «Cortesía en la cuenta» (`compWholeOrderInTransaction`): regala los platillos que hay, con el nombre del descuento
+ * como motivo, y gasta un uso del catálogo ANTES de regalar (catálogo antes que la cuenta). CON tope es un descuento de cuenta de
+ * mín(tope, lo que queda), nunca su `value` guardado (100, o 0 si el panel lo esconde).
+ */
+import { Prisma } from '@prisma/client'
+import { applyOrderDiscount, applyOrderDiscountInTransaction } from '@/services/mobile/order.mobile.service'
+import { apartarUsoDeMesaEnTx, tomarDescuentoEnTx } from '@/services/shared/usoDelDescuento'
+import { compWholeOrderInTransaction } from '@/services/mobile/comp-item.mobile.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
+import { DESCUENTO_YA_APLICADO } from '@/services/shared/llaveDelDescuentoDeMesa'
+
+jest.mock('@/services/shared/cuentaCancelada', () => ({
+  ...jest.requireActual('@/services/shared/cuentaCancelada'),
+  bloquearCuentaParaEditar: jest.fn().mockResolvedValue(true),
+}))
+jest.mock('@/services/online-ordering/card/guards', () => ({
+  ...jest.requireActual('@/services/online-ordering/card/guards'),
+  assertCardOrderMoneyFrozenInTx: jest.fn().mockResolvedValue(undefined),
+}))
+jest.mock('@/services/giftCards/cuentaDeTarjetas', () => ({
+  ...jest.requireActual('@/services/giftCards/cuentaDeTarjetas'),
+  rechazarSiEsCuentaDeTarjetas: jest.fn().mockResolvedValue(undefined),
+}))
+jest.mock('@/services/shared/usoDelDescuento', () => ({
+  ...jest.requireActual('@/services/shared/usoDelDescuento'),
+  apartarUsoDeMesaEnTx: jest.fn(),
+  tomarDescuentoEnTx: jest.fn(),
+}))
+jest.mock('@/services/shared/repartoDescuentoTx', () => ({
+  ...jest.requireActual('@/services/shared/repartoDescuentoTx'),
+  conservarDescuentoHistorico: jest.fn().mockResolvedValue(undefined),
+}))
+const TOTALES = { subtotal: 0, discountAmount: 0, serviceChargeAmount: 0, total: 0, version: 7 }
+jest.mock('@/services/mobile/comp-item.mobile.service', () => ({
+  ...jest.requireActual('@/services/mobile/comp-item.mobile.service'),
+  recalculateOrderTotals: jest.fn().mockResolvedValue({ subtotal: 500, discountAmount: 0, serviceChargeAmount: 0, total: 500, version: 2 }),
+  compWholeOrderInTransaction: jest.fn(),
+}))
+jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+let txActual: any
+jest.mock('@/utils/serializableRetry', () => ({
+  ...jest.requireActual('@/utils/serializableRetry'),
+  withDeadlockRetry: jest.fn((fn: (tx: unknown) => unknown) => fn(txActual)),
+}))
+
+const apartar = apartarUsoDeMesaEnTx as jest.Mock
+const tomarDescuento = tomarDescuentoEnTx as jest.Mock
+const regalarCuenta = compWholeOrderInTransaction as jest.Mock
+
+const catalogo = (extra: Record<string, unknown> = {}) => ({
+  id: 'desc-1',
+  venueId: 'v1',
+  name: 'Cortesía de la casa',
+  type: 'COMP',
+  value: new Prisma.Decimal(100),
+  scope: 'ORDER',
+  active: true,
+  compReason: null,
+  maxDiscountAmount: null,
+  requiresApproval: false,
+  ...extra,
+})
+
+const RECORTE = { recortadoPesos: 0, impuestoDevuelto: new Prisma.Decimal(0), retiradas: [], benefits: [] }
+
+function cuenta(
+  descuento: Record<string, unknown>,
+  orden: { subtotal?: number; discountAmount?: number; paymentStatus?: string; abono?: number } = {},
+) {
+  const create = jest.fn(async ({ data }: any) => ({
+    id: 'od-1',
+    name: data.name,
+    amount: data.amount,
+    authorizedById: null,
+    reason: null,
+  }))
+  txActual = {
+    order: {
+      findFirst: jest.fn().mockResolvedValue({
+        id: 'o1',
+        paymentStatus: orden.paymentStatus ?? 'PENDING',
+        discountAmount: orden.discountAmount ?? 0,
+        paidAmount: 0,
+        subtotal: orden.subtotal ?? 500,
+        originSystem: 'AVOQADO',
+      }),
+    },
+    discount: { findFirst: jest.fn().mockResolvedValue(descuento) },
+    orderDiscount: { findFirst: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(0), create },
+    // D6 · B v2: el gerente que firma se lee ACTIVO (`membresiasVivasEnTx`): FOR SHARE y luego las membresías vivas.
+    staffVenue: {
+      findFirst: jest.fn().mockResolvedValue({ id: 'sv-1' }),
+      findMany: jest.fn(async ({ where }: any) => (where.id.in as string[]).filter(id => id !== 'sv-quitado').map(id => ({ id }))),
+    },
+    $executeRaw: jest.fn().mockResolvedValue(1),
+    // D5 (develop): «¿ese descuento ya rebaja la cuenta?» es una sola lectura (`descuentoYaRebaja`).
+    $queryRaw: jest.fn().mockResolvedValue([{ rebaja: false }]),
+    // D1 (develop, «como Square»): el abono se mide por los cobros registrados, no por `paymentStatus`; y el cerco de la terminal.
+    payment: {
+      groupBy: jest.fn().mockResolvedValue(orden.abono ? [{ type: 'REGULAR', _sum: { amount: orden.abono, tipAmount: 0 } }] : []),
+    },
+    terminalPaymentRequest: { findFirst: jest.fn().mockResolvedValue(null) },
+  }
+  return { tx: txActual, create }
+}
+
+const aplicar = (
+  tx: any,
+  o: {
+    puedeRegalar?: boolean
+    aprobacion?: { porPin?: string }
+    opciones?: { enLaCola?: boolean; autorizadoPor?: string; soloCortesia?: boolean }
+  } = {},
+) => applyOrderDiscountInTransaction(tx, 'v1', 'o1', 'desc-1', 'staff-1', o.puedeRegalar ?? true, o.aprobacion, {}, o.opciones ?? {})
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  apartar.mockResolvedValue(true)
+  regalarCuenta.mockResolvedValue({
+    order: { orderNumber: 'ORD-9' },
+    items: [
+      { id: 'a', total: 300 },
+      { id: 'b', total: 200 },
+    ],
+    compedAmount: 500,
+    totals: TOTALES,
+    recorte: RECORTE,
+  })
+})
+
+describe('D13-B · cortesía del catálogo SIN tope = «Cortesía en la cuenta»', () => {
+  it.each([
+    ['valor guardado 100', 100],
+    ['valor guardado 0 (el panel esconde el campo)', 0],
+  ])('🔴 %s: regala los platillos con el nombre del descuento, sin fila de descuento', async (_n, valor) => {
+    const { tx, create } = cuenta(catalogo({ value: new Prisma.Decimal(valor) }))
+    const r: any = await aplicar(tx)
+    expect(regalarCuenta).toHaveBeenCalledWith(tx, {
+      venueId: 'v1',
+      orderId: 'o1',
+      reason: 'Cortesía de la casa',
+      staffId: 'staff-1',
+      captureBenefits: true,
+    })
+    expect(create).not.toHaveBeenCalled()
+    expect(r.row).toMatchObject({ id: null, name: 'Cortesía de la casa' })
+    expect(Number(r.row.amount)).toBe(500)
+    expect(r.totals).toEqual(TOTALES)
+    expect(r.cortesia).toMatchObject({ itemsComped: 2, compedAmount: 500, reason: 'Cortesía de la casa', orderNumber: 'ORD-9' })
+  })
+
+  it('🔴 gasta UN uso del catálogo ANTES de regalar (catálogo antes que la cuenta), también desde la cola', async () => {
+    const { tx } = cuenta(catalogo())
+    await aplicar(tx, { opciones: { enLaCola: true } })
+    expect(apartar).toHaveBeenCalledTimes(1)
+    expect(apartar).toHaveBeenCalledWith(tx, { venueId: 'v1', orderId: 'o1', discountId: 'desc-1', enLaCola: true, quien: 'staff-1' })
+    expect(apartar.mock.invocationCallOrder[0]).toBeLessThan(regalarCuenta.mock.invocationCallOrder[0])
+  })
+
+  it.each([
+    ['cortesía sin tope', catalogo()],
+    ['cortesía con tope', catalogo({ maxDiscountAmount: new Prisma.Decimal(40) })],
+    ['porcentaje', catalogo({ type: 'PERCENTAGE', value: new Prisma.Decimal(10) })],
+  ])('🔴 Codex código-b r3 #1 (%s): toma la fila del catálogo ANTES de leerla ⇒ tipo, valor y tope de la misma versión', async (_n, d) => {
+    const { tx } = cuenta(d)
+    await aplicar(tx)
+    expect(tomarDescuento).toHaveBeenCalledWith(tx, 'v1', 'desc-1')
+    expect(tomarDescuento.mock.invocationCallOrder[0]).toBeLessThan((tx.discount.findFirst as jest.Mock).mock.invocationCallOrder[0])
+  })
+
+  it('🔴 Codex código-b r4 #1: la ruta lo dejó pasar SÓLO por el permiso de cortesía y bajo el candado ya es un 30 % ⇒ 403, nada cambia', async () => {
+    const { tx, create } = cuenta(catalogo({ type: 'PERCENTAGE', value: new Prisma.Decimal(30) }))
+    await expect(aplicar(tx, { opciones: { soloCortesia: true } })).rejects.toMatchObject({ statusCode: 403, code: 'PERMISSION_DENIED' })
+    expect(create).not.toHaveBeenCalled()
+    expect(apartar).not.toHaveBeenCalled()
+  })
+
+  it('Codex código-b r4 #1: pasó sólo por la cortesía y sigue siendo cortesía ⇒ se regala', async () => {
+    const { tx } = cuenta(catalogo())
+    await aplicar(tx, { opciones: { soloCortesia: true } })
+    expect(regalarCuenta).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 el descuento ya no existe al tomar el contador (lo borraron en ese instante) ⇒ 404 y no se regala nada', async () => {
+    apartar.mockResolvedValue(false)
+    const { tx } = cuenta(catalogo())
+    await expect(aplicar(tx)).rejects.toMatchObject({ statusCode: 404 })
+    expect(regalarCuenta).not.toHaveBeenCalled()
+  })
+
+  it('el rechazo de «Cortesía en la cuenta» (cuenta sin platillos por regalar) sale tal cual: la transacción revierte el uso', async () => {
+    const { BadRequestError } = jest.requireActual('@/errors/AppError')
+    regalarCuenta.mockRejectedValue(new BadRequestError('La cuenta no tiene artículos por dar de cortesía'))
+    const { tx } = cuenta(catalogo())
+    await expect(aplicar(tx)).rejects.toMatchObject({ statusCode: 400, message: 'La cuenta no tiene artículos por dar de cortesía' })
+  })
+
+  it('🔴 sin permiso de cortesía ⇒ 403, ni uso ni regalo', async () => {
+    const { tx } = cuenta(catalogo())
+    await expect(aplicar(tx, { puedeRegalar: false })).rejects.toMatchObject({
+      statusCode: 403,
+      message: 'No tienes permiso para dar cortesías',
+    })
+    expect(apartar).not.toHaveBeenCalled()
+    expect(regalarCuenta).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['PAID', { paymentStatus: 'PAID' }],
+    ['con un abono registrado', { paymentStatus: 'PARTIAL', abono: 20 }],
+  ])('🔴 cuenta %s ⇒ 400, ni uso ni regalo', async (_n, orden) => {
+    const { tx } = cuenta(catalogo(), orden)
+    await expect(aplicar(tx)).rejects.toMatchObject({ statusCode: 400 })
+    expect(apartar).not.toHaveBeenCalled()
+    expect(regalarCuenta).not.toHaveBeenCalled()
+  })
+
+  it('🔴 D6 (#847): el gerente del PIN queda como quien autorizó', async () => {
+    const { tx } = cuenta(catalogo())
+    const r: any = await aplicar(tx, { opciones: { autorizadoPor: 'sv-gerente' } })
+    expect(r.row.authorizedById).toBe('sv-gerente')
+  })
+
+  it('🔴 D6 · B v2: un gerente ya quitado no autoriza la cortesía sin tope (no regala ni gasta el uso); de la cola entra sin su firma', async () => {
+    const { tx } = cuenta(catalogo())
+    await expect(aplicar(tx, { opciones: { autorizadoPor: 'sv-quitado' } })).rejects.toMatchObject({ statusCode: 403 })
+    expect(apartar).not.toHaveBeenCalled()
+    expect(regalarCuenta).not.toHaveBeenCalled()
+
+    const r: any = await aplicar(cuenta(catalogo()).tx, { opciones: { autorizadoPor: 'sv-quitado', enLaCola: true } })
+    expect(regalarCuenta).toHaveBeenCalledTimes(1)
+    expect(r.row.authorizedById).toBeNull()
+  })
+
+  it('«Requiere aprobación» en una cortesía no pide otra acreditación: la cubre el permiso de cortesía (D4)', async () => {
+    const { tx } = cuenta(catalogo({ requiresApproval: true }))
+    const r: any = await aplicar(tx)
+    expect(regalarCuenta).toHaveBeenCalledTimes(1)
+    expect(r.row.authorizedById).toBeNull()
+  })
+
+  it('🔴 el envoltorio deja ORDER_COMPED (con el descuento, quién autorizó y lo regalado) y contesta sin id de fila', async () => {
+    cuenta(catalogo())
+    const r = await applyOrderDiscount(
+      'v1',
+      'o1',
+      'desc-1',
+      'staff-1',
+      true,
+      undefined,
+      { reason: 'Queja' },
+      { autorizadoPor: 'sv-gerente' },
+    )
+    expect(r).toEqual({ orderDiscountId: null, name: 'Cortesía de la casa', amount: 500, ...TOTALES })
+    expect(logAction).toHaveBeenCalledTimes(1)
+    expect(logAction).toHaveBeenCalledWith({
+      action: 'ORDER_COMPED',
+      entity: 'Order',
+      entityId: 'o1',
+      staffId: 'staff-1',
+      venueId: 'v1',
+      data: {
+        reason: 'Cortesía de la casa',
+        items: 2,
+        amount: 500,
+        orderNumber: 'ORD-9',
+        discountId: 'desc-1',
+        aprobadoPor: 'sv-gerente',
+        motivo: 'Queja',
+      },
+    })
+  })
+})
+
+describe('D13-B · cortesía del catálogo CON tope = descuento de lo que queda, hasta el tope', () => {
+  it.each([
+    ['tope $150 sobre $500', { tope: 150 }, 150],
+    ['tope $800 sobre $500', { tope: 800 }, 500],
+    ['tope $800 con $120 ya descontados', { tope: 800, previo: 120 }, 380],
+    ['tope $150 con valor guardado 0', { tope: 150, valor: 0 }, 150],
+  ])('🔴 %s ⇒ fila de cuenta por el monto correcto', async (_n, c: { tope: number; previo?: number; valor?: number }, esperado) => {
+    const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(c.tope), value: new Prisma.Decimal(c.valor ?? 100) }), {
+      discountAmount: c.previo ?? 0,
+    })
+    await aplicar(tx)
+    expect(regalarCuenta).not.toHaveBeenCalled()
+    expect(Number(create.mock.calls[0][0].data.amount)).toBe(esperado)
+    expect(apartar).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 sin nada por descontar ⇒ 400 y no gasta uso', async () => {
+    const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }), { discountAmount: 500 })
+    await expect(aplicar(tx)).rejects.toMatchObject({ statusCode: 400, message: 'La cuenta ya no tiene nada por descontar' })
+    expect(apartar).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+  })
+})
+
+describe('🔴 Codex r8 #1 (deshace r7 #1): una fila positiva del mismo descuento es «ya está» en la cola', () => {
+  // La TPV guarda una cortesía sin tope por producto (o sin un combo de promoción) como fila PARCIAL: su reenvío por la cola es el
+  // mismo toque y no debe ir a revisión. Límite aceptado: una fila de otro toque también lo da por hecho (se cierra con un recibo).
+  const filaVieja = (tx: any, amount: number) => {
+    tx.orderDiscount.findFirst.mockResolvedValue({ id: 'od-viejo', amount: new Prisma.Decimal(amount), reparto: null })
+    tx.orderDiscount.count.mockImplementation(async ({ where }: any) => (where.reparto ? 0 : 1))
+    tx.$queryRaw.mockResolvedValue([{ rebaja: amount > 0 }])
+  }
+
+  it('🔴 sin tope, con su fila parcial de $100 y la cuenta debiendo $400 ⇒ DESCUENTO_YA_APLICADO, ni regala ni gasta otro uso', async () => {
+    const { tx } = cuenta(catalogo(), { subtotal: 500, discountAmount: 100 })
+    filaVieja(tx, 100)
+    const e: any = await aplicar(tx, { opciones: { enLaCola: true } }).catch(x => x)
+    expect(e).toMatchObject({ statusCode: 400, message: 'Ese descuento ya está aplicado a la cuenta' })
+    expect(e.code).toBe(DESCUENTO_YA_APLICADO)
+    expect(regalarCuenta).not.toHaveBeenCalled()
+    expect(apartar).not.toHaveBeenCalled()
+  })
+
+  it('sin tope, con su fila y la cuenta ya en $0 (lo pedido ya es cierto) ⇒ DESCUENTO_YA_APLICADO (la cola lo da por hecho)', async () => {
+    const { tx } = cuenta(catalogo(), { subtotal: 500, discountAmount: 500 })
+    filaVieja(tx, 500)
+    await expect(aplicar(tx, { opciones: { enLaCola: true } })).rejects.toMatchObject({ code: DESCUENTO_YA_APLICADO })
+  })
+
+  it('regresión: CON tope, su fila de $150 ⇒ DESCUENTO_YA_APLICADO aunque la cuenta deba (es el reenvío del mismo toque)', async () => {
+    const { tx } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }), { subtotal: 500, discountAmount: 150 })
+    filaVieja(tx, 150)
+    await expect(aplicar(tx, { opciones: { enLaCola: true } })).rejects.toMatchObject({ code: DESCUENTO_YA_APLICADO })
+  })
+})
+
+describe('regresión: % y fijo del catálogo no cambian', () => {
+  it('un PORCENTAJE 10 % de $500 ⇒ $50, sin regalar', async () => {
+    const { tx, create } = cuenta(catalogo({ type: 'PERCENTAGE', value: new Prisma.Decimal(10) }))
+    await aplicar(tx)
+    expect(Number(create.mock.calls[0][0].data.amount)).toBe(50)
+    expect(regalarCuenta).not.toHaveBeenCalled()
+  })
+  it('🔴 founder 6-dic (deshace Codex r5 #1): el PIN de D4 firma sólo si bajo el candado el descuento pide aprobación', async () => {
+    const pct = (requiresApproval: boolean) => catalogo({ type: 'PERCENTAGE', value: new Prisma.Decimal(10), requiresApproval })
+
+    // Pide aprobación: firma el gerente del PIN; uno quitado no autoriza (403, sin gastar el uso ni crear la fila).
+    const vivo = cuenta(pct(true))
+    await aplicar(vivo.tx, { aprobacion: { porPin: 'sv-gerente' } })
+    expect(vivo.create.mock.calls[0][0].data.authorizedById).toBe('sv-gerente')
+    apartar.mockClear()
+    const quitado = cuenta(pct(true))
+    await expect(aplicar(quitado.tx, { aprobacion: { porPin: 'sv-quitado' } })).rejects.toMatchObject({ statusCode: 403 })
+    expect(apartar).not.toHaveBeenCalled()
+    expect(quitado.create).not.toHaveBeenCalled()
+
+    // Ya no pide aprobación (el DUEÑO la quitó en ese instante): el PIN no firma ni frena; se aplica sin firma (D21 ata el PIN a la venta).
+    for (const porPin of ['sv-gerente', 'sv-quitado']) {
+      const sinAprobacion = cuenta(pct(false))
+      await aplicar(sinAprobacion.tx, { aprobacion: { porPin } })
+      expect(sinAprobacion.create.mock.calls[0][0].data.authorizedById ?? null).toBeNull()
+    }
+  })
+
+  it('🔴 Codex r6 #1: la cortesía sin tope no queda firmada por el PIN de OTRO descuento', async () => {
+    const { tx } = cuenta(catalogo())
+    const r: any = await aplicar(tx, { aprobacion: { porPin: 'sv-gerente' } })
+    expect(regalarCuenta).toHaveBeenCalledTimes(1)
+    expect(r.row.authorizedById).toBeNull()
+  })
+
+  it('🔴 Codex r5 #2: los gerentes que firman se toman ANTES que la fila del descuento (el orden de D6 y de la baja definitiva)', async () => {
+    const { tx } = cuenta(catalogo())
+    await aplicar(tx, { aprobacion: { porPin: 'sv-gerente' } })
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1)
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(tomarDescuento.mock.invocationCallOrder[0])
+  })
+
+  it('un FIJO de $100 ⇒ $100, sin regalar', async () => {
+    const { tx, create } = cuenta(catalogo({ type: 'FIXED_AMOUNT', value: new Prisma.Decimal(100) }))
+    await aplicar(tx)
+    expect(Number(create.mock.calls[0][0].data.amount)).toBe(100)
+    expect(regalarCuenta).not.toHaveBeenCalled()
+  })
+})

@@ -31,6 +31,7 @@ import { comoJson, nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuen
 import { conservarDescuentoHistorico, sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
 import { baseDeCargos, recalcularCargosPorServicio } from '@/services/shared/serviceCharges'
 import { computeStoredOrderTotal } from '@/services/shared/orderBalance'
+import { devolverUsoDelDescuentoEnTx } from '@/services/shared/usoDelDescuento'
 import type { LogActionParams } from '@/services/dashboard/activity-log.service'
 import { crearCuentaDelPedidoEnTx, toQuoteSnapshot } from './order.service'
 import { quoteCart, type CartItemInput, type QuoteResult } from './quote.service'
@@ -432,6 +433,33 @@ export async function aplicarBeneficiosEnTx(
       auditorias.push(auditoria('LOYALTY_POINTS_REDEEMED', 'Order', orderId, data))
     }
   }
+
+  // 🔴 D7 (hz:6d7988af:D7, Codex compat r5 #1 y D7 r1 #1): una rebaja AUTOMÁTICA (del motor) que al terminar la cadena quedó en $0 —el
+  // premio regaló su pieza, o los puntos y el tope por producto la dejaron sin base— no rebajó nada: se quita y, en estricto, devuelve
+  // el uso que el motor ya le contó (si no, una promoción de «primeros N» pierde un lugar con alguien que no la recibió; la misma regla
+  // que el cupón en $0 de abajo). El contador de esa fila ya está tomado por esta transacción: no abre candados nuevos. La simulación
+  // se deshace entera, así que al cotizar basta con no enseñarla. Una fila en $0 y sin reducción de impuesto no mueve la cabecera ni el
+  // IVA: los totales quedan igual. Mesas la conserva a propósito (quitar el premio la revive); el folio, una vez creado, no la revive.
+  const delMotor = [...new Set(motor.applied.map(d => d.discountId))]
+  const sinImporte = delMotor.length
+    ? await tx.orderDiscount.findMany({
+        where: { orderId, discountId: { in: delMotor }, couponCodeId: null, amount: { lte: 0 }, taxReduction: 0 },
+        select: { id: true, discountId: true },
+        take: delMotor.length,
+      })
+    : []
+  const quitados = new Set<string>()
+  for (const f of sinImporte) {
+    await tx.orderDiscount.delete({ where: { id: f.id } })
+    if (!simulacion) await devolverUsoDelDescuentoEnTx(tx, venueId, f.discountId!)
+    quitados.add(f.discountId!)
+  }
+  // Su «DISCOUNT_APPLIED» del motor tampoco va a la bitácora: esa rebaja no quedó en el folio.
+  const delMotorQuitado = (a: LogActionParams) => {
+    const d = a.data as { discountId?: string; source?: string } | undefined
+    return a.action === 'DISCOUNT_APPLIED' && d?.source === 'catalog' && quitados.has(d.discountId ?? '')
+  }
+  if (quitados.size) auditorias.splice(0, auditorias.length, ...auditorias.filter(a => !delMotorQuitado(a)))
 
   // 🔴 D1 dirección A (hz:6d7988af:D1, Codex r3 #4): el % del cupón ya no cuenta la pieza que regala el premio, así que puede terminar en
   // $0. Como la guarda DESCUENTO_SIN_IMPORTE de D18, decide el importe FINAL (al terminar la cadena): un cupón que no rebaja nada no se
