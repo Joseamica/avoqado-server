@@ -8675,6 +8675,12 @@
         "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/jobs/reservation-checkout-sweep.job.ts": [
+      {
+        "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
+        "sourceRef": "a724a82c13715068b5370f16a46dd11a1fdd2df9"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/lib/permissions.ts": [
       {
         "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
@@ -9319,6 +9325,18 @@
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/citaPagada.service.ts": [
+      {
+        "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
+        "sourceRef": "a724a82c13715068b5370f16a46dd11a1fdd2df9"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/citaPorPagar.service.ts": [
+      {
+        "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
+        "sourceRef": "a724a82c13715068b5370f16a46dd11a1fdd2df9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/shared/customerSearch.ts": [

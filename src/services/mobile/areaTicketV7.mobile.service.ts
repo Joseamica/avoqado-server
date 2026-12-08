@@ -63,6 +63,7 @@ import { buildItemDiscountRow, calculateDiscountCents } from '../shared/discount
 import { comoJson, nuevoRepartoDirigido } from '../shared/repartoDescuento'
 import { motivoDelDescuento, type MotivoDeDescuento } from '../shared/motivoDelDescuento'
 import { externalRouteBlockers } from './areaTicketExternalCodes'
+import { textoDelValeNoDisponible } from './areaTicketTextos'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import {
   apartarActorDeLaAnulacion,
@@ -1564,7 +1565,7 @@ export async function addTicketToCheckout(venueId: string, sessionId: string, ti
       })
     }
     if (ticket.status !== AreaTicketStatus.ISSUED || ticket.checkoutSessionId) {
-      throw domainError(409, 'AREA_TICKET_NOT_ISSUED', `Este vale está en estado ${ticket.status}.`)
+      throw domainError(409, 'AREA_TICKET_NOT_ISSUED', textoDelValeNoDisponible(ticket.status, Boolean(ticket.checkoutSessionId)))
     }
 
     const claimExpiresAt = new Date(Math.min(current.expiresAt.getTime(), now.getTime() + settings.claimTtlSeconds * 1000))
