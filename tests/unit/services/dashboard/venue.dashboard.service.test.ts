@@ -50,6 +50,30 @@ describe('Venue Dashboard Service', () => {
       phone: 'Original Phone',
     }
 
+    it('hz:ddfcd1d0:D5 (Codex r10 #4): «Ventas habilitadas» y el papel de la sucursal sí se guardan al editar', async () => {
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'STORE' })
+      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, salesEnabled: false })
+
+      await updateVenue(orgId, venueId, { salesEnabled: false, operationalRole: 'STORE' })
+      expect(mockPrismaVenueUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ salesEnabled: false, operationalRole: 'STORE' }) }),
+      )
+
+      mockPrismaVenueUpdate.mockClear()
+      await updateVenue(orgId, venueId, { operationalRole: 'CEDIS', salesEnabled: true })
+      expect(mockPrismaVenueUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ salesEnabled: false, operationalRole: 'CEDIS', type: 'OTHER' }) }),
+      )
+    })
+
+    it('hz:ddfcd1d0:D5: un valor que no es sí/no en «Ventas habilitadas» o un papel desconocido se rechazan (400) sin escribir', async () => {
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'STORE' })
+      mockPrismaVenueUpdate.mockClear()
+      await expect(updateVenue(orgId, venueId, { salesEnabled: 'false' })).rejects.toMatchObject({ statusCode: 400 })
+      await expect(updateVenue(orgId, venueId, { operationalRole: 'BODEGA' })).rejects.toMatchObject({ statusCode: 400 })
+      expect(mockPrismaVenueUpdate).not.toHaveBeenCalled()
+    })
+
     it('should update timezone field correctly (bug fix)', async () => {
       // Arrange
       const newTimezone = 'America/Los_Angeles'

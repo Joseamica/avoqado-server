@@ -278,6 +278,15 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
   // tenía guardada pasa: altas viejas traen «GMT-6» y la pantalla de Ajustes la reenvía en cada guardado.
   const zona = safeUpdateData.timezone
   if (zona != null && zona !== existingVenue.timezone && !isValidIANATimezone(zona)) throw new BadRequestError('Zona horaria inválida')
+  // hz:ddfcd1d0:D5 (Codex r10 #4): «Ventas habilitadas» y el papel de la sucursal llegan del formulario de Editar; antes se
+  // descartaban al armar el UPDATE y el panel decía «actualizado» con la sucursal vendiendo igual.
+  if (safeUpdateData.salesEnabled !== undefined && typeof safeUpdateData.salesEnabled !== 'boolean')
+    throw new BadRequestError('salesEnabled debe ser booleano.')
+  if (
+    safeUpdateData.operationalRole !== undefined &&
+    !Object.values(VenueOperationalRole).includes(safeUpdateData.operationalRole as VenueOperationalRole)
+  )
+    throw new BadRequestError('Papel de la sucursal inválido.')
   const resultingOperationalRole = safeUpdateData.operationalRole ?? existingVenue.operationalRole
   if (resultingOperationalRole === VenueOperationalRole.CEDIS) {
     safeUpdateData.type = VenueType.OTHER
@@ -374,6 +383,8 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
     stripeAccountId: safeUpdateData.stripeAccountId,
     specialPayment: safeUpdateData.specialPayment,
     specialPaymentRef: safeUpdateData.specialPaymentRef,
+    operationalRole: safeUpdateData.operationalRole,
+    salesEnabled: safeUpdateData.salesEnabled,
   }
 
   // Handle feature updates if provided
