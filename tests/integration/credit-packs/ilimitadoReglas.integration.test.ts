@@ -732,6 +732,19 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(await saldo(balanceId)).toBe(4)
     })
 
+    it('🔴 paquete normal vencido y el canje es de OTRA ficha que la reserva (dato viejo): no se mueve, nada cambia', async () => {
+      const { balanceId, purchaseId, vieja } = await conPaqueteNormal(13)
+      // Codex D11 r2 #2: reservas de antes de bbaccdacd quedaron en una ficha (teléfono) con el canje a nombre de otra (correo).
+      const otraFicha = await prisma.customer.create({ data: { venueId: venue!.id, firstName: 'Irma', email: `irma-${RUN}@test.com` } })
+      await prisma.reservation.update({ where: { id: vieja.id }, data: { customerId: otraFicha.id } })
+      await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { expiresAt: new Date(Date.now() - H / 2) } })
+
+      await expect(cambiar(vieja.id, await clase(14))).rejects.toMatchObject({ message: 'Los creditos han expirado' })
+
+      expect(await fila(vieja.id)).toMatchObject({ status: 'CONFIRMED', changedToReservationId: null })
+      expect(await saldo(balanceId)).toBe(4)
+    })
+
     it('🔴 el paquete ya no sirve (reembolsado después de reservar): la devolución y el canje se deshacen juntos, nada cambia', async () => {
       const { balanceId, purchaseId, vieja } = await conPaqueteNormal(13)
       await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { status: CreditPurchaseStatus.REFUNDED } })

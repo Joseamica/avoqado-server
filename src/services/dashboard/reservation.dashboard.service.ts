@@ -3060,7 +3060,8 @@ export async function rescheduleClassReservation(args: {
           customerId,
           expectedProductIds: [newSession.productId],
           contexto: 'CLASE',
-          recanjeDeUnCambio: origenSinEmpezar,
+          // Codex D11 r2 #2: y sólo con un canje de la misma ficha que la reserva (datos viejos los separaron).
+          recanjeDeUnCambio: origenSinEmpezar && customerId === reservation.customerId,
         })
       }
 
