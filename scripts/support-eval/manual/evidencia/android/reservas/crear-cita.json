@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/crear-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "7bd757f3f1f8416a68b4db06ea711cf7052ad9c8",
+  "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147",
   "version": "2.25.75",
   "pasos": [
     {
@@ -135,12 +135,12 @@
     {
       "afirmacion": "Desde la 2.25.75 crear necesita internet: sin red no se guarda nada en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 212
+      "linea": 216
     },
     {
       "afirmacion": "«Sin conexión: para crear una reserva necesitas internet. Inténtalo cuando regrese.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 409
+      "linea": 413
     },
     {
       "afirmacion": "Lo escrito sigue ahí: el aviso no cierra el formulario",
@@ -155,7 +155,7 @@
     {
       "afirmacion": "No se repite solo: un solo envío con su tope",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 198
+      "linea": 202
     },
     {
       "afirmacion": "Si sigue sin respuesta: «No sabemos si se creó»",
@@ -165,7 +165,7 @@
     {
       "afirmacion": "«Sin conexión: no sabemos si se creó. Toca «Crear» otra vez cuando regrese el internet: no se duplica.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 396
+      "linea": 400
     },
     {
       "afirmacion": "El segundo «Crear» del mismo formulario lleva la misma llave",
@@ -180,12 +180,12 @@
     {
       "afirmacion": "«Ya se había mandado con otros datos: revisa la agenda antes de crearla otra vez.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 397
+      "linea": 401
     },
     {
       "afirmacion": "Versión anterior: lo guardado sin internet sale en Operaciones por revisar con su motivo",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 399
+      "linea": 403
     },
     {
       "afirmacion": "Versión anterior, cita nueva: «Pudo haberse creado: búscala en la agenda…»",
@@ -195,7 +195,7 @@
     {
       "afirmacion": "Versión anterior, cita nueva: «Era para <nombre> · <día/mes hora>»",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
-      "linea": 600
+      "linea": 602
     }
   ],
   "rutas": [

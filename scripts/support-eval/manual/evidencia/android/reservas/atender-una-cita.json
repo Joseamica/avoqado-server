@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "7bd757f3f1f8416a68b4db06ea711cf7052ad9c8",
+  "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147",
   "version": "2.25.75",
   "pasos": [
     {
@@ -98,12 +98,12 @@
     {
       "afirmacion": "Desde la 2.25.75 necesitan internet: sin red no se manda ni se guarda nada en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 212
+      "linea": 216
     },
     {
       "afirmacion": "Sale «Sin conexión: para … necesitas internet. Inténtalo cuando regrese.», según la acción",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 412
+      "linea": 416
     },
     {
       "afirmacion": "Mientras espera, el botón dice «Guardando…» y los demás salen apagados",
@@ -113,37 +113,37 @@
     {
       "afirmacion": "No se repite solo: un solo envío con su tope",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 198
+      "linea": 202
     },
     {
       "afirmacion": "Cada toque lleva su llave: el mismo toque sin respuesta lleva la misma, y Avoqado lo aplica una sola vez",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 176
+      "linea": 180
     },
     {
       "afirmacion": "Si la conexión falla a media espera: «Sin conexión: no sabemos si se guardó. Revisa la reserva.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 389
+      "linea": 393
     },
     {
       "afirmacion": "Versión anterior: lo guardado sin internet ya no se manda solo y sale en Operaciones por revisar con su motivo",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 399
+      "linea": 403
     },
     {
       "afirmacion": "Versión anterior: si se intentó sin respuesta final, «Pudo haber llegado al servidor…»",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
-      "linea": 576
+      "linea": 578
     },
     {
       "afirmacion": "Sin respuesta al marcar la llegada, agrega «Si ya dice «En curso», puede que su comanda no haya salido…»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 391
+      "linea": 395
     },
     {
       "afirmacion": "«Ya estaba así: no se cambió nada.» sólo cuando el SERVIDOR dice que la llegada ya estaba",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 206
+      "linea": 210
     },
     {
       "afirmacion": "La comanda de la llegada sale una sola vez: sólo si la llegada se aplicó, con la cita abierta y de la sucursal abierta",

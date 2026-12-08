@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T15:22:10.140Z",
-  "approvedHash": "5e873cb2e58c7190e2fcd41adddc39a4393c48a8164b78c3b2612748844a1079",
+  "approvedAt": "2026-12-08T15:46:05.994Z",
+  "approvedHash": "bcff36a36455af577039a92d0ad53a7ec0e55e2b21ab73f233c7f105f7ba2a5b",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -333,7 +333,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "868e4d8a8c15dfc6541592cf52e2e7fa1f05ea4e944de600bc398b890c728000",
+      "sha256": "f8b397afc60b8075de4e0689853154ae32e52676e39e2687cbd57e0a48b2397d",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -342,7 +342,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "e55cb2b77911df9bce3b923e80ec8f7e38d2d2966abfe37e6ff07ef8f1c0b83a",
+      "sha256": "c28be10867e6a22bef73358884b1627a85081675bc0ba118f9419abfa80ec240",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -350,7 +350,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "2e33d6e05a7a0ff27f49a75c7ea86c8d1a342c1ccd24efd9c258af8929db507b",
+      "sha256": "023f58c9998eb1d26e6d447d0ae89c42a1d8b84ccb9bdd808caaa370128cd0bd",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -1745,7 +1745,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "d78f653ab840fd24b1a37c660218047135ed2f12ce75d7435feb8300de95ef45",
+      "sha256": "01a3d6916d83414538edcff0fa46bdf42738bf0b4c1ec3042de2e746535be2e5",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1753,7 +1753,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "6aa9d3798680cadeda661ebc10b102581768d41171d14e4c2f839ef71675a9d2",
+      "sha256": "fc276f519a8125bf89bb12ce43da7f2b350715cc723e4c4cc3cddb0449e7c5df",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1761,7 +1761,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "cf8c9d268fae7e07e4879947de76025fb821ae4f9c32445592243553a0a4d591",
+      "sha256": "f52a480b8c8d26f1cb877cb8a20c49988bfe36f18d55e503a118701f7a179827",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",
