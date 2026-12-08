@@ -176,6 +176,7 @@ afterAll(async () => {
   await prisma.orderDiscount.deleteMany({ where: { order: { venueId } } })
   await prisma.orderServiceCharge.deleteMany({ where: { order: { venueId } } })
   await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
+  await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.order.deleteMany({ where: { venueId } })
   await prisma.couponCode.deleteMany({ where: { discount: { venueId } } })
   await prisma.discount.deleteMany({ where: { venueId } })
@@ -931,16 +932,41 @@ describe('existing discount policies', () => {
     })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
-  it('PARTIAL remains allowed, caps the remaining base, and preserves paid balance', async () => {
+  // D1 «como Square» (founder, 7-dic, hz:bfdfe409:D1): antes «PARTIAL remains allowed» (el descuento entraba sobre la cuenta con abono y
+  // podía dejarla debajo de lo cobrado). Ahora ningún descuento nuevo entra con abono, por ninguno de los cuatro caminos de la TPV, y la
+  // cuenta queda intacta; los automáticos no ponen nada y no truenan.
+  it('🔴 D1: PARTIAL rechaza el manual, el del catálogo y el cupón, y los automáticos no ponen nada; la cuenta queda intacta', async () => {
     const o = await newOrder()
-    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PARTIAL', discountAmount: 95, paidAmount: 5 } })
-    // hz:e0b12f00:D1: el tope deja en $0 los últimos $5 de los productos, así que es una cortesía y va con su permiso (`{}`).
-    expect(await tpv.applyManualDiscount(venueId, o.id, 'FIXED_AMOUNT', 20, 'Cap', staffVenueId, undefined, {})).toMatchObject({
-      success: true,
-      amount: 5,
-      newOrderTotal: 16,
+    // Deciden los cobros registrados, no la cabecera (Codex r7): el abono de $5 es un Payment COMPLETED de verdad.
+    await prisma.payment.create({
+      data: {
+        venueId,
+        orderId: o.id,
+        amount: new Prisma.Decimal(5),
+        method: 'CASH',
+        status: 'COMPLETED',
+        feePercentage: new Prisma.Decimal(0),
+        feeAmount: new Prisma.Decimal(0),
+        netAmount: new Prisma.Decimal(5),
+      } as Prisma.PaymentUncheckedCreateInput,
     })
-    expect((await snapshot(o.id)).remaining).toBe(11)
+    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PARTIAL', discountAmount: 95, paidAmount: 5 } })
+    const antes = await snapshot(o.id)
+    const texto = 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.'
+    await expect(tpv.applyManualDiscount(venueId, o.id, 'FIXED_AMOUNT', 20, 'Cap', staffVenueId, undefined, {})).rejects.toMatchObject({
+      statusCode: 400,
+      message: texto,
+    })
+    await expect(tpv.applyPredefinedDiscount(venueId, o.id, discountId, staffVenueId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: texto,
+    })
+    expect(await tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId)).toMatchObject({
+      success: false,
+      error: 'Esta cuenta ya tiene un pago: el cupón se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+    })
+    expect(await tpv.applyAutomaticDiscounts(venueId, o.id, staffVenueId)).toMatchObject({ applied: 0, totalSavings: 0 })
+    expect(await snapshot(o.id)).toEqual(antes)
   })
   // Characterization (settled ruling): the response still adds each rule's requested amount while
   // persistence caps the stacked rule against the remaining base. Passes before and after Task 3.

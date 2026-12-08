@@ -26,6 +26,7 @@ import {
   priceIdVigente,
   problemasDeLaOferta,
   ranurasQueCambian,
+  soloV1,
   tomarCandadoDeLaOferta,
   versionQueCobra,
   type PlanOfferInput,
@@ -96,7 +97,7 @@ describe('ofertaVigente', () => {
     prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv1aaaaaaaaaaaaaaaaaaaaaa', 1, versionUno()) as never)
     const r = await ofertaVigente()
     expect(r).toMatchObject({ number: 1, versionId: 'cv1aaaaaaaaaaaaaaaaaaaaaa', respaldo: false })
-    expect(r.definition.PRO.monthly.stripePriceId).toBe('price_v1_pro_m')
+    expect(soloV1(r.definition).PRO.monthly.stripePriceId).toBe('price_v1_pro_m')
     // Una sola lectura (sin caché): el puntero y su versión vigente juntos.
     expect(prismaMock.planOfferPointer.findUnique).toHaveBeenCalledTimes(1)
     expect(prismaMock.planOfferPointer.findUnique.mock.calls[0][0].where).toEqual({ id: 'vigente' })

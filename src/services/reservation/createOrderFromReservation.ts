@@ -2,7 +2,7 @@ import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { Prisma, OrderType, OrderSource, OrderStatus } from '@prisma/client'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { turnoAbiertoDelNegocio } from '@/services/shared/turnoDeCaja'
-import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, tramosPorCreditos } from './loYaPagadoDeLaReserva'
+import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
 
 /** Statuses that do NOT count as "the reservation already has an order". Mirrors the partial unique index. */
 export const ALIVE_ORDER_EXCLUDED_STATUSES: OrderStatus[] = ['CANCELLED', 'DELETED']
@@ -60,6 +60,8 @@ export async function createOrderFromReservation(
     where: { id: reservationId, venueId },
     select: {
       id: true,
+      status: true,
+      changedToReservationId: true,
       productId: true,
       productIds: true,
       partySize: true,
@@ -77,6 +79,11 @@ export async function createOrderFromReservation(
     },
   })
   if (!reservation) return null
+  // hz:ea4f509b:D2 (Codex r4 #3): sólo una reserva que sigue LLEGADA abre cuenta. Si la llegada se deshizo y la reserva se cambió de clase
+  // (o se canceló) antes de esta transacción, la cuenta no nace en el folio viejo. Las dos llamadas corren en SERIALIZABLE: si el cambio
+  // pasa a la vez, una de las dos se repite y ve lo nuevo.
+  // Codex r5 #8: «Completar» puede llegar antes que esta apertura; ese folio sí llegó y su cuenta nace.
+  if ((reservation.status !== 'CHECKED_IN' && reservation.status !== 'COMPLETED') || reservation.changedToReservationId) return null
   if (reservation.tableId) await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [reservation.tableId] })
 
   // partySize drives line quantity so a family of 3 paying 1 charge sees the
@@ -85,12 +92,7 @@ export async function createOrderFromReservation(
   const seatCount = reservation.partySize ?? 1
 
   // Resolve productId list: multi-service array if present, else single id.
-  const productIds =
-    reservation.productIds && reservation.productIds.length > 0
-      ? reservation.productIds
-      : reservation.productId
-        ? [reservation.productId]
-        : []
+  const productIds = productIdsDeLaReserva(reservation)
   if (productIds.length === 0) return null // class-only or product-less booking
 
   const products = await tx.product.findMany({

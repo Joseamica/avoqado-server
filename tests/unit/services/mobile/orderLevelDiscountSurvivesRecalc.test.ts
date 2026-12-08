@@ -130,6 +130,8 @@ function baseEnMemoria() {
 
   prismaMock.orderItem.findMany.mockImplementation(async ({ where }: any) => renglones.filter(r => coincide(r, where)))
   prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
+  // D1 (hz:bfdfe409:D1): el descuento pregunta por el abono leyendo los cobros (`payment.groupBy`); aquí la cuenta no tiene ninguno.
+  prismaMock.payment.groupBy.mockResolvedValue([] as never)
 
   prismaMock.orderDiscount.findMany.mockImplementation(async ({ where }: any) => descuentos.filter(d => coincide(d, where)))
   prismaMock.orderDiscount.findFirst.mockImplementation(async ({ where }: any) => descuentos.find(d => coincide(d, where)) ?? null)
@@ -194,6 +196,8 @@ const venta = (extra: Fila = {}) =>
     staffId: 'staff-1',
     items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }],
     tip: 500,
+    // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
+    descuentoConPermisoPropio: true,
     ...extra,
   }) as any
 

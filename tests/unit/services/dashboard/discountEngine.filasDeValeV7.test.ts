@@ -16,6 +16,11 @@ import {
 import { sqlDeDescuentos } from '../../../../src/services/public/customerPortal.public.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
+// D1 (hz:bfdfe409:D1): el motor pregunta por el abono leyendo los cobros (`payment.groupBy`); en estas pruebas la cuenta no tiene ninguno.
+beforeEach(() => {
+  prismaMock.payment.groupBy.mockResolvedValue([] as any)
+})
+
 const MARCADA = { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, renglones: { 'oi-1': 1000 }, deValeV7: true }
 const EXCLUYE_LA_MARCA = /reparto"?\s*->>\s*'deValeV7'\)?\s+IS DISTINCT FROM 'true'/
 
@@ -74,7 +79,15 @@ describe('Filas de vales V7 (marcadas): fuera de los topes por cliente y de «ya
 
       const [llamada] = prismaMock.$queryRaw.mock.calls
       expect(sqlDe(llamada)).toMatch(EXCLUYE_LA_MARCA)
-      expect(llamada.slice(1)).toEqual(['d1', 'customer-123'])
+      // D13-B (Codex de publicación r8 #3): y la constancia de la cortesía sin tope de Mesas (organización, actor, texto por descuento).
+      expect(llamada.slice(1)).toEqual([
+        'd1',
+        'customer-123',
+        'venue-123',
+        'pos-mesas',
+        'POST /mobile/discounts/d1/cortesia-de-mesa',
+        'customer-123',
+      ])
     })
 
     it('regresión: con sus usos (sin marca) en el tope, el descuento ya no se ofrece', async () => {

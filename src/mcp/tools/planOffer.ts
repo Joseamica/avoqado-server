@@ -26,18 +26,15 @@ import {
   vistaPreviaDeLaOferta,
   type EstadoDeLaOferta,
 } from '@/services/billing/planOfferPublisher'
-import {
-  brutoDeNeto,
-  repartoDeDefinicion,
-  type PlanOfferDefinition,
-  type PlanOfferInput,
-  type PlanPagado,
-} from '@/services/billing/planOffer'
+import { brutoDeNeto, precioDeLaOferta, repartoDeDefinicion, type PlanOfferInput, type PlanPagado } from '@/services/billing/planOffer'
+import { aV2, type CualquierDefinicion } from '@/services/billing/planOfferV2'
+import type { PlanOfferInputV2 } from '@/services/billing/problemasDeLaOfertaV2'
 import { versionesConResultados, type PlanVisto, type VersionConResultados } from '@/services/billing/planOfferVersionsReport'
 import { pagadasAparteDeLaVersion, pagadasAparteTrasPublicar } from '@/services/billing/planOfferImpacto'
 import { conNombre } from '../funcionesDelPlan'
 import { altasAMediasDelDia } from '@/services/superadmin/altasAMedias.service'
 import { addDays, todayInMexico } from '@/services/superadmin/platform-charges/schedule'
+import { segunLaEntrada } from '@/utils/segunLaEntrada'
 
 const SOLO_AVOQADO = 'Solo Avoqado puede ver o cambiar la oferta de los planes.'
 const confirm = z.boolean().optional().describe('true sólo después de revisar y aceptar la vista previa')
@@ -71,9 +68,36 @@ const entrada = z
 const _formaIgual: z.ZodType<PlanOfferInput> = entrada
 void _formaIgual
 
+/** A7: la entrada de planes libres (la `entradaV2` de get_plan_offer). Las reglas las revisa el servidor, igual que en la pantalla. */
+const entradaDelPlanV2 = z
+  .object({
+    id: z.string().describe('Id del plan: FREE, PRO y PREMIUM, o uno nuevo en MAYÚSCULAS (un id nunca se reusa)'),
+    displayName: z.string().describe('Nombre del plan que verá el cliente'),
+    rango: z.number().int().describe('Orden del plan: 0 es Gratis; más alto, más arriba'),
+    estado: z
+      .enum(['EN_VENTA', 'OCULTO', 'RETIRADO'])
+      .describe('EN_VENTA se vende; OCULTO sólo con su liga (la genera el servidor); RETIRADO ya no se vende y quien lo tiene lo conserva'),
+    features: z.array(z.string()).describe('Códigos de las funciones que trae el plan'),
+    usuarios: z.number().int().nullable().describe('Tope de usuarios del plan; null = sin tope'),
+    monthlyNetCents: z.number().int().optional().describe(`Precio mensual ${CENTAVOS}; Gratis no lleva`),
+    annualNetCents: z.number().int().optional().describe(`Precio anual ${CENTAVOS}; Gratis no lleva`),
+    requiresCard: z.boolean().optional().describe('Si la prueba pide tarjeta; Gratis no lleva'),
+    trialDays: z.number().int().optional().describe('Días de prueba; Gratis no lleva'),
+  })
+  .strict()
+const entradaV2 = z
+  .object({ schemaVersion: z.literal(2), planes: z.array(entradaDelPlanV2).describe('Todos los planes, también los retirados') })
+  .strict()
+  .describe(`La oferta de planes libres completa (la entradaV2 de get_plan_offer). Todo precio va ${CENTAVOS}.`)
+const _formaIgualV2: z.ZodType<PlanOfferInputV2> = entradaV2
+void _formaIgualV2
+/** La regla de la ruta REST (`entradaDe` en planOffer.controller.ts): `schemaVersion: 2` es planes libres; todo lo demás, la clásica. */
+const esV2 = (o: unknown): o is PlanOfferInputV2 => (o as { schemaVersion?: unknown } | null)?.schemaVersion === 2
+
 const pesos = (cents: number) => cents / 100
 const dinero = (netCents: number, grossCents: number) => ({ sinIva: pesos(netCents), conIva: pesos(grossCents) })
-const texto = (value: { sinIva: number; conIva: number }) => `$${value.sinIva.toFixed(2)} sin IVA ($${value.conIva.toFixed(2)} con IVA)`
+const texto = (value: { sinIva: number; conIva: number } | null) =>
+  value ? `$${value.sinIva.toFixed(2)} sin IVA ($${value.conIva.toFixed(2)} con IVA)` : 'nuevo'
 const NOMBRE_DEL_PLAN: Record<PlanPagado, string> = { PRO: 'Pro', PREMIUM: 'Premium' }
 const CAMPOS_EN_CENTAVOS: Record<string, string> = { monthlyNetCents: 'mensual sin IVA', annualNetCents: 'anual sin IVA' }
 
@@ -112,35 +136,80 @@ const PLANES: readonly PlanPagado[] = ['PRO', 'PREMIUM']
 
 const PDF_DE_LA_PRESENTACION = 'Falta regenerar el PDF de la presentación de ventas: las funciones de algún plan cambiaron.'
 
-/** ¿La entrada trae, en algún plan, otras funciones que la vigente? Sin lista en la entrada, el plan conserva la suya. */
-async function funcionesCambian(oferta: PlanOfferInput): Promise<boolean> {
+const listasDistintas = (nueva: readonly string[], actual: ReadonlySet<string>) =>
+  nueva.length !== actual.size || new Set(nueva).size !== actual.size || nueva.some(c => !actual.has(c))
+
+/**
+ * ¿La entrada trae, en algún plan, otras funciones que la vigente? Sin lista en la entrada clásica, el plan conserva la suya. Con una
+ * v2 (A7) se compara plan por plan por su id; un plan nuevo con funciones también cuenta.
+ */
+async function funcionesCambian(oferta: PlanOfferInput | PlanOfferInputV2): Promise<boolean> {
   try {
-    const reparto = repartoDeDefinicion((await estadoDeLaOferta()).vigente.definition)
+    const vigente = (await estadoDeLaOferta()).vigente.definition
+    if (esV2(oferta)) {
+      const actuales = aV2(vigente).planes
+      return oferta.planes.some(p => listasDistintas(p.features, new Set(actuales.find(a => a.id === p.id)?.features ?? [])))
+    }
+    const reparto = repartoDeDefinicion(vigente)
     return (['FREE', 'PRO', 'PREMIUM'] as const).some(tier => {
       const nueva = oferta[tier].features
-      if (!nueva) return false
-      const actual = new Set(reparto[tier])
-      return nueva.length !== actual.size || new Set(nueva).size !== actual.size || nueva.some(c => !actual.has(c))
+      return nueva ? listasDistintas(nueva, new Set(reparto[tier])) : false
     })
   } catch {
     return true
   }
 }
 
-function planesEnPesos(definition: PlanOfferDefinition) {
-  const reparto = repartoDeDefinicion(definition)
-  const planes: Record<string, unknown> = { FREE: { nombre: definition.FREE.displayName, funciones: conNombre(reparto.FREE) } }
-  for (const tier of PLANES) {
-    const p = definition[tier]
-    planes[tier] = {
-      nombre: p.displayName,
-      enVenta: p.onSale,
-      pideTarjeta: p.requiresCard,
-      diasDePrueba: p.trialDays,
-      mensual: dinero(p.monthly.netCents, p.monthly.grossCents),
-      anual: dinero(p.annual.netCents, p.annual.grossCents),
-      funciones: conNombre(reparto[tier]),
-    }
+/** El precio actual → nuevo de cada ranura a la que la entrada pone precio (pesos, sin y con IVA). Un plan nuevo no tiene actual. */
+function preciosDeLaVistaPrevia(definicion: CualquierDefinicion, oferta: PlanOfferInput | PlanOfferInputV2) {
+  const fila = (plan: string, periodo: 'monthly' | 'annual', actual: { netCents: number; grossCents: number } | null, neto: number) => ({
+    plan,
+    periodo: periodo === 'monthly' ? 'mensual' : 'anual',
+    actual: actual ? dinero(actual.netCents, actual.grossCents) : null,
+    nuevo: dinero(neto, brutoDeNeto(neto)),
+  })
+  if (esV2(oferta)) {
+    const actuales = aV2(definicion).planes
+    return oferta.planes.flatMap(p =>
+      (['monthly', 'annual'] as const).flatMap(periodo => {
+        const neto = p[periodo === 'monthly' ? 'monthlyNetCents' : 'annualNetCents']
+        return neto === undefined ? [] : [fila(p.id, periodo, actuales.find(a => a.id === p.id)?.[periodo] ?? null, neto)]
+      }),
+    )
+  }
+  return PLANES.flatMap(tier =>
+    (['monthly', 'annual'] as const).map(periodo =>
+      fila(
+        tier,
+        periodo,
+        precioDeLaOferta(definicion, tier, periodo),
+        oferta[tier][periodo === 'monthly' ? 'monthlyNetCents' : 'annualNetCents'],
+      ),
+    ),
+  )
+}
+
+/**
+ * Cada plan en pesos. La v1, como siempre (Gratis, Pro y Premium). Una v2 (Planes libres, A6) trae todos sus planes, cada uno con su
+ * estado y su tope de usuarios; desde A7 este MCP también la publica (con la `entradaV2`).
+ */
+function planesEnPesos(definition: CualquierDefinicion) {
+  const planes: Record<string, unknown> = {}
+  for (const p of aV2(definition).planes) {
+    const extra = definition.schemaVersion === 2 ? { estado: p.estado, usuarios: p.usuarios } : {}
+    planes[p.id] =
+      p.id === 'FREE' || !p.monthly || !p.annual
+        ? { nombre: p.displayName, funciones: conNombre(p.features), ...extra }
+        : {
+            nombre: p.displayName,
+            enVenta: p.estado === 'EN_VENTA',
+            pideTarjeta: p.requiresCard,
+            diasDePrueba: p.trialDays,
+            mensual: dinero(p.monthly.netCents, p.monthly.grossCents),
+            anual: dinero(p.annual.netCents, p.annual.grossCents),
+            funciones: conNombre(p.features),
+            ...extra,
+          }
   }
   return planes
 }
@@ -177,6 +246,10 @@ const RECHAZOS = new Set([
   'HYBRID_LIST_BREAKS_PROMOTIONS',
   'PLAN_OFFER_INVALID',
   'PLAN_OFFER_UNCHANGED',
+  // A7: un cuerpo clásico con una v2 vigente (hay que mandar la entradaV2).
+  'EDITOR_DESACTUALIZADO',
+  // A6: el interruptor de planes libres apagado con un cuerpo v2 (la descripción de la tool promete el motivo como dato).
+  'PLANES_LIBRES_APAGADO',
 ])
 
 /** Los rechazos con motivos (campañas que lo bloquean, promociones que rompe, problemas de la entrada) regresan como datos. */
@@ -201,6 +274,9 @@ function estadoEnPesos(estado: EstadoDeLaOferta) {
       planes: planesEnPesos(estado.vigente.definition),
     },
     entrada: estado.vigente.entrada,
+    // A7: lo que acepta publish_plan_offer para planes libres (centavos sin IVA) y la liga de cada plan oculto, por su id.
+    ...(estado.vigente.entradaV2 ? { entradaV2: estado.vigente.entradaV2 } : {}),
+    ...(estado.vigente.ligasDeOcultos ? { ligasDeOcultos: estado.vigente.ligasDeOcultos } : {}),
     reparto: estado.vigente.reparto,
     funcionesEditables: estado.funcionesEditables,
     funcionesEditablesListas: estado.funcionesEditablesListas,
@@ -225,7 +301,7 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
 
   server.tool(
     'get_plan_offer',
-    'Lee la oferta de los planes: por plan, nombre, si está en venta, si la prueba pide tarjeta, días de prueba y precio mensual y anual sin y con IVA, en pesos MXN, y las funciones que trae (código y nombre). Trae la revisión vigente (hay que pasarla al publicar), la entrada con la forma que acepta publish_plan_offer (esa sí en centavos sin IVA), la versión pendiente con su motivo si una publicación quedó a medias, el estado del interruptor con lo que le falta para prenderse y el renombre pendiente en Stripe y las funciones que el editor puede mover (funcionesEditables). Sólo lectura. Sólo para Avoqado.',
+    'Lee la oferta de los planes: por plan, nombre, si está en venta, si la prueba pide tarjeta, días de prueba y precio mensual y anual sin y con IVA, en pesos MXN, y las funciones que trae (código y nombre). Trae la revisión vigente (hay que pasarla al publicar), la entrada con la forma que acepta publish_plan_offer (esa sí en centavos sin IVA), la versión pendiente con su motivo si una publicación quedó a medias, el estado del interruptor con lo que le falta para prenderse y el renombre pendiente en Stripe y las funciones que el editor puede mover (funcionesEditables). Con planes libres trae también entradaV2 (todos los planes, la forma que acepta publish_plan_offer, en centavos sin IVA) y la liga de cada plan oculto (ligasDeOcultos). Sólo lectura. Sólo para Avoqado.',
     {},
     async () => {
       if (!scope.isSuperAdmin) return forbidden()
@@ -288,9 +364,12 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
 
   server.tool(
     'publish_plan_offer',
-    'Publica una versión nueva de la oferta de los planes (nombres, en venta, tarjeta, prueba y precios de Pro y Premium). Quien ya paga conserva su precio; el nuevo se crea en Stripe y sólo se vende cuando está listo. Sin confirm devuelve, por plan, el precio actual y el nuevo en pesos (sin y con IVA) y lo que se bloquea, sin escribir; con confirm:true publica exactamente esa entrada sobre la revisión que dio get_plan_offer. Si la oferta cambió, hay otra versión pendiente, el interruptor está apagado o una campaña o promoción lo impide, regresa el motivo como dato. En la entrada todo precio va en centavos SIN IVA (79900 = $799.00); cada plan puede traer features (códigos de funciones; si falta, conserva las de la vigente). La vista previa dice qué negocios conservan y cuáles pierden cada función; al publicar, trae quiénes ya pagan aparte lo que entró a su plan. Sólo para Avoqado.',
+    'Publica una versión nueva de la oferta de los planes (nombres, en venta, tarjeta, prueba y precios de Pro y Premium; o, con planes libres, la lista completa de planes con su estado, rango y tope de usuarios, tal como la entradaV2 de get_plan_offer). Quien ya paga conserva su precio; el nuevo se crea en Stripe y sólo se vende cuando está listo. Sin confirm devuelve, por plan, el precio actual y el nuevo en pesos (sin y con IVA) y lo que se bloquea, sin escribir; con confirm:true publica exactamente esa entrada sobre la revisión que dio get_plan_offer. Si la oferta cambió, hay otra versión pendiente, el interruptor está apagado o una campaña o promoción lo impide, regresa el motivo como dato. En la entrada todo precio va en centavos SIN IVA (79900 = $799.00); cada plan puede traer features (códigos de funciones; si falta, conserva las de la vigente). La vista previa dice qué negocios conservan y cuáles pierden cada función; al publicar, trae quiénes ya pagan aparte lo que entró a su plan. Sólo para Avoqado.',
     {
-      entrada,
+      // Anuncia las dos formas (R2 #6) y valida sólo con la que toca: una clásica se rechaza como antes de planes libres (Codex r5).
+      entrada: segunLaEntrada(z.union([entrada, entradaV2]), oferta => (esV2(oferta) ? entradaV2 : entrada)).describe(
+        `La oferta completa que se quiere publicar: la clásica (FREE, PRO y PREMIUM, la «entrada» de get_plan_offer) o la de planes libres (schemaVersion 2, la «entradaV2»). Todo precio va ${CENTAVOS}.`,
+      ),
       expectedRevision: z.number().int().min(0).describe('La revisión vigente según get_plan_offer'),
       confirm,
     },
@@ -300,23 +379,11 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
       try {
         if (!approved) {
           const [vista, estado] = await Promise.all([vistaPreviaDeLaOferta(oferta), estadoDeLaOferta()])
-          const definicion = estado.vigente.definition
-          const precios = PLANES.flatMap(tier =>
-            (['monthly', 'annual'] as const).map(periodo => {
-              const actual = definicion[tier][periodo]
-              const neto = oferta[tier][periodo === 'monthly' ? 'monthlyNetCents' : 'annualNetCents']
-              return {
-                plan: tier,
-                periodo: periodo === 'monthly' ? 'mensual' : 'anual',
-                actual: dinero(actual.netCents, actual.grossCents),
-                nuevo: dinero(neto, brutoDeNeto(neto)),
-              }
-            }),
-          )
+          const precios = preciosDeLaVistaPrevia(estado.vigente.definition, oferta)
           const avisoDeRevision =
             estado.revision !== expectedRevision ? 'La oferta cambió desde que la leíste; vuelve a leerla antes de confirmar.' : null
           const lineas = precios
-            .filter(p => p.actual.sinIva !== p.nuevo.sinIva)
+            .filter(p => p.actual?.sinIva !== p.nuevo.sinIva)
             .map(p => `${p.plan} ${p.periodo}: ${texto(p.actual)} → ${texto(p.nuevo)}`)
           return text({
             ok: false,

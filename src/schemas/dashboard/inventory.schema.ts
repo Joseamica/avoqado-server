@@ -13,6 +13,7 @@ import {
 } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { WASTE_REASON_CODES } from '../../services/shared/wasteReasons'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../../services/inventory/decimalesDelCosto'
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
 import { ClassLayoutConfigSchema, ProductBodyBase } from './menu.schema'
 
@@ -58,6 +59,17 @@ const recipeLineQuantity = () =>
 // RAW MATERIAL SCHEMAS
 // ==========================================
 
+// El costo por unidad (y el precio del proveedor) se guarda con 8 decimales (hz:ca369b5a:D1): un costo positivo más chico se guardaba
+// en $0 con un «creado» de confirmación (Codex D1 código r2 #5). El negativo o el cero los rechaza `.positive()` con su texto.
+const seGuardaMayorACero = (v: number) => v <= 0 || new Decimal(v).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).gt(0)
+const COSTO_NO_CABE = 'El costo es tan chico que se guardaría en $0 (admite hasta 8 decimales): usa una unidad más grande'
+// La columna (Decimal(14,8)) guarda menos de un millón: más grande, la base contestaba con un error de servidor (Codex D1 código r3 #7).
+const cabeEnLaColumna = (v: number) => new Decimal(v).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).lt(1_000_000)
+const COSTO_MUY_GRANDE = 'El costo por unidad debe ser menor a $1,000,000'
+/** Un costo o precio por unidad que se guarda tal cual en una columna de 8 decimales (los seis de hz:ca369b5a:D1). */
+const costoQueSeGuarda = (mayorACero: string) =>
+  z.number().positive(mayorACero).refine(seGuardaMayorACero, COSTO_NO_CABE).refine(cabeEnLaColumna, COSTO_MUY_GRANDE)
+
 export const CreateRawMaterialSchema = z.object({
   body: z
     .object({
@@ -71,8 +83,8 @@ export const CreateRawMaterialSchema = z.object({
       minimumStock: z.number().min(0, 'El stock mínimo no puede ser negativo'),
       reorderPoint: z.number().min(0, 'El punto de reorden no puede ser negativo'),
       maximumStock: z.number().min(0).nullish(), // Accept null, undefined, or number
-      costPerUnit: z.number().positive('El costo por unidad debe ser mayor a cero'),
-      avgCostPerUnit: z.number().positive().nullish(), // Accept null, undefined, or number
+      costPerUnit: costoQueSeGuarda('El costo por unidad debe ser mayor a cero'),
+      avgCostPerUnit: costoQueSeGuarda('El costo promedio debe ser mayor a cero').nullish(), // Accept null, undefined, or number
       perishable: z.boolean().default(false),
       shelfLifeDays: z.number().int().positive().nullish(), // Accept null, undefined, or number
       notifyOnLowStock: z.boolean().optional(),
@@ -141,7 +153,7 @@ export const UpdateRawMaterialSchema = z.object({
       minimumStock: z.number().min(0).optional(),
       reorderPoint: z.number().min(0).optional(),
       maximumStock: z.number().min(0).nullish(), // Accept null, undefined, or number
-      costPerUnit: z.number().positive('El costo por unidad debe ser mayor a cero').optional(),
+      costPerUnit: costoQueSeGuarda('El costo por unidad debe ser mayor a cero').optional(),
       perishable: z.boolean().optional(),
       shelfLifeDays: z.number().int().positive().nullish(), // Accept null, undefined, or number
       active: z.boolean().optional(),
@@ -373,7 +385,7 @@ export const CreateSupplierPricingSchema = z.object({
   body: z
     .object({
       rawMaterialId: cuidLikeId(),
-      pricePerUnit: z.number().positive(),
+      pricePerUnit: costoQueSeGuarda('El precio por unidad debe ser mayor a cero'),
       unit: z.nativeEnum(Unit),
       minimumQuantity: z.number().positive().default(1),
       bulkDiscount: z.number().min(0).max(1).optional(),
@@ -428,8 +440,9 @@ const renglonOrdenDeCompra = z
     rawMaterialId: cuidLikeId().optional(),
     productId: cuidLikeId().optional(),
     quantityOrdered: z.number().positive(),
+    // D41 · T0b: la regla de °C/°F (sólo en los mismos grados que su insumo) la aplica el servicio, que conoce el insumo.
     unit: z.nativeEnum(Unit),
-    unitPrice: z.number().positive(),
+    unitPrice: costoQueSeGuarda('El precio unitario debe ser mayor a cero'),
     // Presentación de compra del insumo ("caja"). Si viene, `quantityOrdered`
     // y `unitPrice` están EN ESA presentación (50 cajas a $360 la caja) y se
     // convierten a la unidad base al recibir. Si NO viene, el renglón se
@@ -850,6 +863,8 @@ export const ProductWizardStep1Schema = z.object({
     // GTIN optional — Global Trade Item Number (UPC/EAN barcode).
     sku: z.string().max(64).optional(),
     gtin: z.string().max(32).optional(),
+    // Marca (hz:5fad4f26:D18): con la regla del alta normal.
+    ...ProductBodyBase.pick({ brand: true }).shape,
     // Estación de impresión (ruteo de comandas)
     printStationId: z.string().min(1, 'La estación es requerida').nullable().optional(),
   }),
@@ -939,7 +954,19 @@ export const CreateProductWithInventorySchema = z.object({
       sku: z.string().max(64).optional(),
       gtin: z.string().max(32).optional(),
       // Lo demás que el asistente manda al crear, con las reglas del alta normal: antes también se tiraba.
-      ...ProductBodyBase.pick({ modifierGroupIds: true, soldByWeight: true, satProductKey: true, satUnitKey: true, objetoImp: true }).shape,
+      ...ProductBodyBase.pick({
+        modifierGroupIds: true,
+        soldByWeight: true,
+        satProductKey: true,
+        satUnitKey: true,
+        objetoImp: true,
+        // «Acepta paquetes», «Requiere crédito» y pago anticipado del servicio: sin declararlos se guardaban los de siempre (hz:cf6cbc51:D6).
+        allowCreditRedemption: true,
+        requireCreditForBooking: true,
+        upfrontPolicy: true,
+      }).shape,
+      // Marca (hz:5fad4f26:D18): con la regla del alta normal. Sin declararla zod la tiraría.
+      ...ProductBodyBase.pick({ brand: true }).shape,
       type: z
         .enum([
           'FOOD',
@@ -1017,10 +1044,11 @@ export const PreviewCostChangeSchema = z.object({
     rawMaterialId: cuidLikeId(),
   }),
   query: z.object({
+    // Lo mismo que acepta guardar (Codex D1 código r12 #3): si no, la vista previa enseñaba $0 de algo que guardar rechaza.
     proposedNewCost: z
       .string()
       .transform(val => Number(val))
-      .pipe(z.number().positive()),
+      .pipe(costoQueSeGuarda('El costo propuesto debe ser mayor a cero')),
   }),
 })
 

@@ -19,6 +19,8 @@ export interface CotizacionFirmable {
   precioCents: number
   trialEndsAt: Date | null
   alcance: string
+  /** A7: la liga del plan OCULTO con que se cotizó. Sólo viaja si la hubo: sin ella el cuerpo firmado es el de siempre. */
+  ligaToken?: string
 }
 
 export interface CotizacionFirmada extends CotizacionFirmable {
@@ -29,6 +31,8 @@ export const VIGENCIA_DE_LA_COTIZACION_MS = 86_400_000
 /** Cuánto en el futuro puede venir la emisión (desfase de relojes entre procesos). */
 const TOLERANCIA_DE_RELOJ_MS = 5 * 60_000
 const MAX_LARGO = 2048
+/** La liga la genera el SERVIDOR (16 bytes en base64url = 22); el tope sólo cierra la puerta a un cuerpo raro. */
+const MAX_LARGO_DE_LIGA = 64
 const KEY_LABEL = 'avoqado-plan-quote-v1'
 
 interface Cuerpo {
@@ -42,12 +46,15 @@ interface Cuerpo {
   e: number | null
   s: number
   a: string
+  l?: string
 }
 
 const sign = (b64Body: string): string => {
   const key = crypto.createHmac('sha256', ACCESS_TOKEN_SECRET).update(KEY_LABEL).digest()
   return crypto.createHmac('sha256', key).update(b64Body).digest('base64url')
 }
+
+const ligaValida = (l: unknown): l is string => typeof l === 'string' && l.length > 0 && l.length <= MAX_LARGO_DE_LIGA
 
 const invalido = () => new BadRequestError('El comprobante de la cotización no es válido. Vuelve a cotizar.', 'QUOTE_INVALID')
 
@@ -63,6 +70,7 @@ export function firmarCotizacion(c: CotizacionFirmable, now: Date = new Date()):
     e: c.trialEndsAt ? c.trialEndsAt.getTime() : null,
     s: now.getTime(),
     a: c.alcance,
+    ...(c.ligaToken !== undefined ? { l: c.ligaToken } : {}),
   }
   // Errores de programación (no del usuario): nunca se firma algo que `verificarCotizacion` no podría leer.
   const dinero = (v: number, min: number) => Number.isSafeInteger(v) && v >= min
@@ -73,6 +81,7 @@ export function firmarCotizacion(c: CotizacionFirmable, now: Date = new Date()):
     throw new Error('firmarCotizacion: la versión, el primer cobro y el precio deben ser enteros válidos')
   }
   if (!c.alcance) throw new Error('firmarCotizacion: falta el alcance')
+  if (c.ligaToken !== undefined && !ligaValida(c.ligaToken)) throw new Error('firmarCotizacion: la liga no es válida')
   const b64 = Buffer.from(JSON.stringify(cuerpo)).toString('base64url')
   const token = `${b64}.${sign(b64)}`
   if (token.length > MAX_LARGO) throw new Error('firmarCotizacion: el comprobante excede el largo permitido')
@@ -108,7 +117,8 @@ export function verificarCotizacion(token: unknown, alcance: string, now: Date =
     !(p.e === null || entero(p.e, 0)) ||
     !entero(p.s, 0) ||
     typeof p.a !== 'string' ||
-    !p.a
+    !p.a ||
+    (p.l !== undefined && !ligaValida(p.l))
   ) {
     throw invalido()
   }
@@ -126,6 +136,7 @@ export function verificarCotizacion(token: unknown, alcance: string, now: Date =
     precioCents: p.m,
     trialEndsAt: p.e === null ? null : new Date(p.e),
     alcance: p.a,
+    ...(p.l !== undefined ? { ligaToken: p.l } : {}),
     issuedAt: new Date(p.s),
   }
 }

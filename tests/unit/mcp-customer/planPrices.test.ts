@@ -9,7 +9,7 @@ import { configureToolCatalog, TOOL_EFFECTS } from '@/mcp/catalog'
 import { registerAllTools } from '@/mcp/server'
 import type { McpScope } from '@/mcp/scope'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { definicionDePrueba, idsDeLaVersion, punteroA } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
 const pointer = prismaMock.planOfferPointer.findUnique as jest.Mock
 const scope = {
@@ -114,5 +114,46 @@ describe('plan_prices', () => {
       await client.close()
       await server.close()
     }
+  })
+})
+
+describe('plan_prices · A7 (planes libres)', () => {
+  const llamar = async () => {
+    const { client, server } = await conectar()
+    try {
+      return JSON.parse(((await client.callTool({ name: 'plan_prices', arguments: {} })).content as Array<{ text: string }>)[0].text)
+    } finally {
+      await client.close()
+      await server.close()
+    }
+  }
+
+  it('con la v1 no trae `planes`', async () => {
+    expect(await llamar()).not.toHaveProperty('planes')
+  })
+
+  it('con una v2: `planes` a la venta por rango, en PESOS, sin precios de Stripe ni ligas; `plans` sigue igual', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[3].estado = 'OCULTO'
+    d.planes[3].ligaToken = 'liga_de_premium_aaaaa'
+    pointer.mockResolvedValue(punteroA('ver_v4', 4, d))
+    const out = await llamar()
+    expect(out.plans.map((p: { tier: string }) => p.tier)).toEqual(['FREE', 'PRO', 'PREMIUM'])
+    expect(out.planes.map((p: { id: string }) => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO'])
+    expect(out.planes[1]).toMatchObject({
+      id: 'BASICO_2',
+      name: 'Básico',
+      usuarios: 3,
+      requiresCard: false,
+      trialDays: 30,
+      monthly: { priceWithoutTax: 499, priceWithTax: 578.84 },
+      annual: { priceWithoutTax: 4990, priceWithTax: 5788.4 },
+      funciones: [expect.objectContaining({ code: 'LOYALTY_PROGRAM' }), expect.objectContaining({ code: 'RESERVATIONS' })],
+    })
+    expect(out.planes[0]).toMatchObject({ id: 'FREE', monthly: null, annual: null })
+    const json = JSON.stringify(out)
+    expect(json).not.toContain('price_v2')
+    expect(json).not.toContain('liga_de_premium')
+    expect(json).not.toContain('Cents')
   })
 })

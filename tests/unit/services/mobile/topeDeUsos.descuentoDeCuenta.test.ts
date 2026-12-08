@@ -121,6 +121,8 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
   })
   prismaMock.orderItem.findMany.mockImplementation(async ({ where }: any) => renglones.filter(r => coincide(r, where)))
   prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
+  // D1 (hz:bfdfe409:D1): el descuento pregunta por el abono leyendo los cobros (`payment.groupBy`); aquí la cuenta no tiene ninguno.
+  prismaMock.payment.groupBy.mockResolvedValue([] as never)
   prismaMock.orderDiscount.findMany.mockImplementation(async ({ where }: any) => descuentos.filter(d => coincide(d, where)))
   prismaMock.orderDiscount.findFirst.mockImplementation(async ({ where }: any) => descuentos.find(d => coincide(d, where)) ?? null)
   prismaMock.orderDiscount.create.mockImplementation(async ({ data }: any) => {
@@ -195,8 +197,14 @@ const descuento = (id: string, extra: Fila = {}): Fila => ({
 })
 
 /** Una venta de $100 en un renglón «Otro importe». */
+// D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
 const venta = (extra: Fila = {}) =>
-  ({ staffId: 'staff-1', items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }], ...extra }) as any
+  ({
+    staffId: 'staff-1',
+    items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }],
+    descuentoConPermisoPropio: true,
+    ...extra,
+  }) as any
 
 async function cuentaAbierta(db: ReturnType<typeof baseEnMemoria>) {
   const creada = await createOrderWithItems(VENUE, venta())
@@ -282,7 +290,7 @@ describe('(1) quitarlo devuelve SÓLO el uso que sumó', () => {
 
     const r = await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
     expect(db.catalogo[PROMO].currentUses).toBe(100)
-    await removeOrderDiscount(VENUE, cuenta.id, r.orderDiscountId, 'sesion-1')
+    await removeOrderDiscount(VENUE, cuenta.id, r.orderDiscountId as string, 'sesion-1')
     expect(db.catalogo[PROMO].currentUses).toBe(99)
 
     await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')

@@ -105,7 +105,12 @@ function aplicar(
       count: jest.fn().mockResolvedValue(0),
       create,
     },
-    staffVenue: { findFirst: jest.fn().mockResolvedValue({ id: 'sv-1' }) },
+    staffVenue: { findFirst: jest.fn().mockResolvedValue({ id: 'sv-1' }), findMany: jest.fn().mockResolvedValue([]) },
+    // develop (D6, D3, D1): candados de los firmantes, «¿ya rebaja?», el abono por cobros y el cerco de la terminal.
+    $executeRaw: jest.fn().mockResolvedValue(1),
+    $queryRaw: jest.fn().mockResolvedValue([{ rebaja: true }]),
+    payment: { groupBy: jest.fn().mockResolvedValue([]) },
+    terminalPaymentRequest: { findFirst: jest.fn().mockResolvedValue(null) },
   }
   // El recálculo «guarda» la cuenta: los productos y lo ya puesto (re-derivado) más la fila nueva.
   jest.mocked(recalculateOrderTotals).mockImplementation(async () => {

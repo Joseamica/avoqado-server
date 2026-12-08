@@ -30,6 +30,12 @@ import {
 } from './fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from './costRecalculationTrigger.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
+import {
+  TEMPERATURA_NO_ES_CANTIDAD,
+  convierteEntreTemperaturas,
+  motivoDeRenglonDeCompraInvalido,
+  motivoDeUnidadDelRenglon,
+} from '../shared/renglonDeCompra'
 import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
 import logger from '@/config/logger'
@@ -146,7 +152,23 @@ export function calcularTotalesDeOrden(
  * en dos renglones respondía "Some raw materials not found" y mandaba al usuario a
  * buscar un insumo que sí existía. Ahora el mensaje nombra qué id no se encontró.
  */
-async function verificarRenglonesDelVenue(venueId: string, items: Array<{ rawMaterialId?: string; productId?: string }>): Promise<void> {
+async function verificarRenglonesDelVenue(
+  venueId: string,
+  items: Array<{
+    rawMaterialId?: string
+    productId?: string
+    unit?: Unit | string
+    unitPrice?: number | Decimal
+    quantityOrdered?: number | Decimal
+    presentationName?: string
+  }>,
+): Promise<void> {
+  // D41 · T0b: el chatbot crea por aquí sin pasar por el esquema del panel.
+  for (const item of items) {
+    const motivo = motivoDeRenglonDeCompraInvalido(item)
+    if (motivo) throw new AppError(motivo, 400)
+  }
+
   const rawMaterialIds = [...new Set(items.map(i => i.rawMaterialId).filter((v): v is string => !!v))]
   const productIds = [...new Set(items.map(i => i.productId).filter((v): v is string => !!v))]
 
@@ -181,11 +203,17 @@ async function verificarRenglonesDelVenue(venueId: string, items: Array<{ rawMat
   if (rawMaterialIds.length > 0) {
     const encontrados = await prisma.rawMaterial.findMany({
       where: { id: { in: rawMaterialIds }, venueId, deletedAt: null },
-      select: { id: true },
+      select: { id: true, unit: true },
     })
     const faltantes = rawMaterialIds.filter(id => !encontrados.some(e => e.id === id))
     if (faltantes.length > 0) {
       throw new AppError(`No se encontraron estos insumos en la sucursal: ${faltantes.join(', ')}`, 404)
+    }
+    // D41 · T0b: con presentación la unidad del renglón se vuelve la del insumo al guardar, así que no hay nada que comparar.
+    for (const item of items) {
+      if (!item.rawMaterialId || item.presentationName) continue
+      const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.rawMaterialId)?.unit)
+      if (motivo) throw new AppError(motivo, 400)
     }
   }
 
@@ -197,6 +225,11 @@ async function verificarRenglonesDelVenue(venueId: string, items: Array<{ rawMat
     const faltantes = productIds.filter(id => !encontrados.some(e => e.id === id))
     if (faltantes.length > 0) {
       throw new AppError(`No se encontraron estos productos en la sucursal: ${faltantes.join(', ')}`, 404)
+    }
+    for (const item of items) {
+      if (!item.productId) continue
+      const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.productId)?.unit)
+      if (motivo) throw new AppError(motivo, 400)
     }
 
     // Se valida AQUÍ, al ordenar, y no al recibir: descubrir que un producto no
@@ -250,7 +283,10 @@ function purchasedQuantityInBaseUnit(
     }
   }
 
-  // Camino legacy — byte-idéntico al comportamiento anterior.
+  // Camino legacy — byte-idéntico al comportamiento anterior, salvo D41 · T0b: nunca convierte entre °C y °F.
+  if (convierteEntreTemperaturas(orderItem.unit, baseUnit)) {
+    throw new AppError(`No se puede recibir ${rawMaterial.name}: ${TEMPERATURA_NO_ES_CANTIDAD}`, 400)
+  }
   if (orderItem.unit !== baseUnit && !areUnitsCompatible(orderItem.unit, baseUnit)) {
     throw new AppError(
       `Cannot receive ${rawMaterial.name}: PO unit ${orderItem.unit} is incompatible with raw material unit ${baseUnit}`,
@@ -673,7 +709,7 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
     return sum.add(new Decimal(item.unitPrice).mul(item.quantityOrdered))
   }, new Decimal(0))
 
-  const taxRate = data.taxRate || 0.16
+  const taxRate = data.taxRate ?? 0.16 // `??`: el 0 del IVA apagado es una tasa válida (hz:b269897f:D3)
   const commissionRate = data.commissionRate || 0
 
   // Misma fórmula que al editar y que al cambiar impuestos — un solo lugar.
@@ -1223,7 +1259,7 @@ export async function receivePurchaseOrder(
         // PostgreSQL (READ COMMITTED) un leer-modificar-escribir sigue perdiendo
         // actualizaciones.
         // El costo del insumo se mueve con la compra (hz:a66e7173:D10), con el saldo de ANTES de subirlo y el precio de la orden
-        // por unidad del insumo (no `batch.costPerUnit`, que ya va redondeado a 4 decimales).
+        // por unidad del insumo (no `batch.costPerUnit`, que ya va redondeado a los 8 decimales de la columna).
         const costoDeCompra = costoDeCompraPorUnidadDelInsumo(orderItem, orderItemRawMaterial.unit)
         const costo = costoDeCompra
           ? await costoAlRecibirCompraEnTx(tx, venueId, orderItemRawMaterial.id, receivedInRmUnit, costoDeCompra)
@@ -1255,8 +1291,10 @@ export async function receivePurchaseOrder(
             unit: orderItemRawMaterial.unit,
             previousStock: previousStockAtomic,
             newStock: newStockAtomic,
-            // batch.costPerUnit is already per-RM-unit (crearLoteEnTx normalized it).
-            costImpact: batch.costPerUnit.mul(receivedInRmUnit),
+            // El precio de la orden por unidad del insumo SIN redondear, como la corrección del renglón (`applyItemReceiveStatusInTx`):
+            // con el del lote (ya a 8 decimales) 3,600,000 mg a $100 la bolsa de 360 g entraban por $1,000.008 y se corregían por
+            // $1,000 (Codex D1 r1 #3). Sin precio convertible, el del lote (ya por unidad del insumo).
+            costImpact: (costoDeCompra ?? batch.costPerUnit).mul(receivedInRmUnit),
             reason: `Orden de compra ${order.orderNumber} recibida (lote ${batch.batchNumber})`,
             reference: order.id,
             createdBy: staffId,
@@ -1851,6 +1889,11 @@ export async function applyItemReceiveStatusInTx(
   // A partir de aquí el renglón es de INSUMO. `rawMaterial` local para que
   // TypeScript no exija comprobar el nulo en cada uno de los ~30 usos de abajo.
   const rawMaterial = item.rawMaterial
+  // D41 · T0b (Codex t0b-r6 #1): una orden ligada a un insumo de OTRA sucursal (el móvil lo permitía hasta d96a403a2) no suma
+  // existencias allá ni deja lote o movimiento de este lado.
+  if (rawMaterial.venueId !== venueId) {
+    throw new AppError('No se puede recibir este renglón: su insumo es de otra sucursal. Quítalo de la orden.', 409)
+  }
 
   // ── Compute effective received quantity in PO unit ───────────────────────
   // Only RECEIVED contributes positive stock; DAMAGED / NOT_PROCESSED /
@@ -1870,6 +1913,11 @@ export async function applyItemReceiveStatusInTx(
   }
 
   // ── Unit compatibility (PO unit ↔ RawMaterial unit) ──────────────────────
+  // D41 · T0b: nunca se convierte entre °C y °F (desplazamiento: 10 °C = 50 °F, y «Dañado» bajaría a 0 °C = 32 °F). En la
+  // misma unidad no hay conversión y el renglón viejo se recibe o se cierra como siempre (Codex t0b-r1 #5, r2 #1).
+  if (convierteEntreTemperaturas(item.unit, rawMaterial.unit)) {
+    throw new AppError(`No se puede recibir ${rawMaterial.name}: ${TEMPERATURA_NO_ES_CANTIDAD}`, 400)
+  }
   if (item.unit !== rawMaterial.unit && !areUnitsCompatible(item.unit, rawMaterial.unit)) {
     throw new AppError(
       `La unidad ${item.unit} de la orden es incompatible con la unidad ${rawMaterial.unit} del insumo "${rawMaterial.name}".`,
@@ -2175,6 +2223,10 @@ export async function applyItemReceiveStatusInTx(
         // El precio de la orden por unidad del insumo, como la entrada: con presentación el precio es POR CAJA y sin dividir entre el
         // factor el Historial mostraba $360 el kilo (Codex r3 #8). Sin factor positivo, la aproximación de antes.
         costImpact: (() => {
+          // Lo pagado por lo que baja EN LA ORDEN, como la entrada (lo pagado), si lo recibido en la orden cuadra con los lotes:
+          // 1 oz de $600 son 28.3495 g y el lote guardó 28.350; precio por gramo × 28.350 restaba $600.0106 (Codex D1 código r2 #2).
+          if (toRmUnit(item.quantityReceived).toDecimalPlaces(3).equals(receivedTotal))
+            return item.unitPrice.mul(newQtyReceivedInPoUnit.minus(item.quantityReceived))
           const porUnidad = costoDeCompraPorUnidadDelInsumo(item, rawMaterial.unit)
           if (porUnidad) return porUnidad.mul(deltaInRmUnit)
           return item.unitPrice.mul(
@@ -2660,7 +2712,8 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   let yPosition = tableTop + 25
 
   purchaseOrder.items.forEach(item => {
-    const itemTotal = item.quantityOrdered.toNumber() * item.unitPrice.toNumber()
+    // El importe guardado del renglón, no otra multiplicación en punto flotante: 4 × $12.50625 salía $50.02 y el renglón es $50.03 (Codex D1 código r13 #4).
+    const itemTotal = item.total.toNumber()
 
     // Check if we need a new page
     if (yPosition > 700) {

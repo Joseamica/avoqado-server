@@ -3,6 +3,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { utcTs } from '@/utils/sqlDates'
+import { ofertaVigente } from '@/services/billing/planOffer'
 import { hybridOfferDefinition, type HybridOfferDefinition } from './hybridOffer.schema'
 import { productKeySql, type ProductKey } from './hybridProduct'
 import type { FeatureGridOffer } from './hybridFeatureGrid.service'
@@ -63,7 +64,12 @@ function offerView(row: OfferRow, definition: HybridOfferDefinition, listPrice: 
     campaignId: row.campaignId,
     name: row.name,
     kind: definition.kind === 'PLAN' ? 'PLAN' : 'FEATURES',
-    planTier: definition.kind === 'PLAN' ? definition.planTier : null,
+    // Planes libres (A6): la lista de Pro o Premium que una v2 publica por su id sigue diciendo su tier (lo que pinta hoy el DASHBOARD);
+    // un plan nuevo no tiene tier.
+    planTier:
+      definition.kind === 'PLAN'
+        ? (definition.planTier ?? (definition.planId === 'PRO' || definition.planId === 'PREMIUM' ? definition.planId : null))
+        : null,
     price: definition.terms.price,
     listPrice,
     renewal: definition.terms.renewal.kind,
@@ -98,12 +104,46 @@ export async function bestOffersByProduct(organization: { id: string; createdAt:
   const eligible = eligibleOffersSql(organization, now)
   const columns = Prisma.sql`c.id AS "campaignId", p.id AS "publicationId", p.name, p.definition, p."includedFeatureCodes",
     ${productKeySql('p')} AS "productKey"`
+  const noSeVenden = await planesQueNoSeVenden()
+  // Codex código r2 #1: con una v2, ninguna oferta de un plan por su id (la compra híbrida no los vende en el bloque A: los vende E2).
+  // Se quita en la consulta, antes de DISTINCT ON, para que no esconda la promoción clásica del mismo producto. Con la v1, la de hoy.
+  const sinPlanesPorId = noSeVenden ? Prisma.sql`AND p.definition->>'planId' IS NULL` : Prisma.empty
   const [bestRows, listRows] = await Promise.all([
     prisma.$queryRaw<OfferRow[]>`
-      SELECT DISTINCT ON ("productKey") ${columns} ${eligible}
+      SELECT DISTINCT ON ("productKey") ${columns} ${eligible} ${sinPlanesPorId}
       ORDER BY "productKey", (p.definition->'terms'->>'price')::numeric, (c.purpose = 'LIST') DESC, c."createdAt" DESC, c.id DESC`,
     prisma.$queryRaw<OfferRow[]>`SELECT ${columns} ${eligible} AND c.purpose = 'LIST'`,
   ])
-  const list = views(listRows, (_key, price) => price)
-  return { best: views(bestRows, key => list.get(key)?.price ?? null), list }
+  // A7: se quita TODA oferta (lista o promoción) de un plan que la v2 no vende. Si un plan no se vende, ninguna oferta suya cuenta, así
+  // que quitar la elegida por DISTINCT ON no esconde otra mejor del mismo producto.
+  const seVende = (row: OfferRow) => !row.productKey.startsWith('PLAN:') || !noSeVenden?.has(row.productKey.split(':')[1])
+  const precios = views(listRows.filter(seVende), (_key, price) => price)
+  // La lista de Pro que la v2 republicó por su id no se ofrece, pero su precio sigue siendo el de lista de la promoción clásica.
+  const porId = (row: OfferRow) => typeof (row.definition as { planId?: unknown } | null)?.planId === 'string'
+  const list = noSeVenden
+    ? views(
+        listRows.filter(row => seVende(row) && !porId(row)),
+        (_key, price) => price,
+      )
+    : precios
+  return { best: views(bestRows.filter(seVende), key => precios.get(key)?.price ?? null), list }
+}
+
+/**
+ * A7: los planes de la v2 vigente que no están EN_VENTA (el mismo estado que lee la compra). Con la v1, `null`: no se filtra nada. Lo
+ * leen el catálogo y «Ver ofertas» (Codex código r2 #2), que sólo MUESTRAN (la cotización es la guarda), así que si la oferta no se
+ * puede leer no se filtra (`null`) y queda un warn. Mostrar un oculto a quien trae su liga, o un retirado a quien tiene su prueba, es
+ * de E2.
+ */
+export async function planesQueNoSeVenden(): Promise<Set<string> | null> {
+  try {
+    const { definition } = await ofertaVigente()
+    if (definition.schemaVersion !== 2) return null
+    return new Set(definition.planes.filter(p => p.estado !== 'EN_VENTA').map(p => p.id))
+  } catch (error) {
+    logger.warn('best-offer: no se pudo leer la oferta vigente; no se filtran los planes fuera de venta', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return null
+  }
 }

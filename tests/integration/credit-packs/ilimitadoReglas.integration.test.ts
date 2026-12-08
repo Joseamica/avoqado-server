@@ -34,7 +34,6 @@ import { Prisma, CreditPurchaseStatus } from '@prisma/client'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
-import { redeemCreditsWithCompensation } from '@/controllers/public/reservation.public.controller'
 import { createReservationForConsumer } from '@/services/consumer/reservation.consumer.service'
 import {
   cancelReservation,
@@ -410,7 +409,9 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
   // ---------- un lugar ----------
 
   describe('un lugar por clase', () => {
-    it('cita de 2 personas con 1 lugar elegido → ONE_SEAT y la cita queda cancelada por la compensación', async () => {
+    // hz:cf6cbc51:D2: el alta de la cita y el canje van en UNA transacción; si el canje falla, la cita no se crea (antes se
+    // creaba y una compensación la cancelaba).
+    it('cita de 2 personas con 1 lugar elegido → ONE_SEAT y la cita no se crea', async () => {
       const { balanceId } = await comprar({ productId: masaje })
       const res = await reservarCita(100, { creditItemBalanceId: balanceId, partySize: 2, spotIds: ['A1'] })
       expect(res.status).toBe(400)
@@ -418,12 +419,7 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
         code: 'CREDIT_UNLIMITED_ONE_SEAT',
         message: 'Tu Ilimitado es personal: cubre 1 lugar por clase a tu nombre. Los demás lugares se pagan aparte.',
       })
-      const canceladas = await prisma.reservation.findMany({
-        where: { venueId: venue!.id, cancellationReason: 'CREDIT_REDEEM_FAILED', partySize: 2 },
-        select: { status: true },
-        take: 5,
-      })
-      expect(canceladas.map(r => r.status)).toEqual(['CANCELLED'])
+      expect(await prisma.reservation.count({ where: { venueId: venue!.id, startsAt: enPunto(100) } })).toBe(0)
       expect(await saldo(balanceId)).toBe(99999)
     })
 
@@ -583,18 +579,310 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
     })
   })
 
+  // ---------- hz:cf6cbc51:D2 · la cita se guarda y se cobra en un solo paso ----------
+
+  // ---------- hz:ea4f509b:D2: cambiar de clase = cancelar y reservar en un paso ----------
+
+  describe('cambiar de clase: cancelar y reservar en un paso', () => {
+    const conPaqueteNormal = async (horas: number) => {
+      const compra = await comprar({ unlimited: false, cantidad: 5 })
+      const res = await reservar({ classSessionId: await clase(horas), creditItemBalanceId: compra.balanceId })
+      expect(res.status).toBe(201)
+      const vieja = await prisma.reservation.findFirstOrThrow({
+        where: { venueId: venue!.id, confirmationCode: res.body.confirmationCode },
+        select: { id: true, cancelSecret: true, confirmationCode: true },
+      })
+      expect(await saldo(compra.balanceId)).toBe(4)
+      return { ...compra, vieja }
+    }
+    const cambiar = (reservationId: string, newClassSessionId: string, rescheduledBy = staffId!, llaveDelCambio?: string) =>
+      rescheduleClassReservation({
+        venueId: venue!.id,
+        reservationId,
+        newClassSessionId,
+        rescheduledBy,
+        audiencia: 'PERSONAL',
+        llaveDelCambio,
+      })
+    const fila = (id: string) =>
+      prisma.reservation.findUniqueOrThrow({
+        where: { id },
+        select: {
+          status: true,
+          classSessionId: true,
+          changedToReservationId: true,
+          cancellationReason: true,
+          customerId: true,
+          depositStatus: true,
+          depositAmount: true,
+        },
+      })
+
+    it('🔴 dentro de la ventana tardía (paquete normal, 0 % tarde): sin multa; la vieja cancelada apunta a la nueva y el saldo no se mueve', async () => {
+      const { balanceId, vieja } = await conPaqueteNormal(5) // la política del negocio: 12 h gratis, 0 % después
+      const destino = await clase(7)
+
+      const nueva = await cambiar(vieja.id, destino)
+
+      expect(nueva).toMatchObject({ classSessionId: destino, status: 'CONFIRMED', customerId: ana.id, previousReservationId: vieja.id })
+      expect(nueva.confirmationCode).not.toBe(vieja.confirmationCode)
+      expect(await fila(vieja.id)).toMatchObject({
+        status: 'CANCELLED',
+        changedToReservationId: nueva.id,
+        cancellationReason: 'Cambio a otra clase',
+      })
+      expect(await saldo(balanceId)).toBe(4)
+      const canjesNueva = await prisma.creditTransaction.findMany({
+        where: { reservationId: nueva.id, type: 'REDEEM' },
+        select: { quantity: true },
+      })
+      expect(canjesNueva.map(t => t.quantity)).toEqual([-1])
+      const bitacora = await prisma.activityLog.findFirst({
+        where: { venueId: venue!.id, action: 'RESERVATION_RESCHEDULED', entityId: nueva.id },
+        select: { staffId: true, data: true },
+      })
+      expect(bitacora).toMatchObject({ staffId, data: expect.objectContaining({ fromReservationId: vieja.id, to: destino }) })
+    })
+
+    // hz:ea4f509b:D2 (dirección B): el mismo cambio se reconoce por su llave.
+    it('🔴 repetir el mismo cambio (su llave) devuelve la misma nueva: ni otra reserva ni otro canje', async () => {
+      const { balanceId, vieja } = await conPaqueteNormal(8)
+      const destino = await clase(9)
+      const llave = `llave-${RUN}-repetir`
+      const primera = await cambiar(vieja.id, destino, staffId!, llave)
+
+      const otraVez = await cambiar(vieja.id, destino, staffId!, llave)
+
+      expect(otraVez.id).toBe(primera.id)
+      expect(await prisma.reservation.count({ where: { classSessionId: destino } })).toBe(1)
+      expect(await saldo(balanceId)).toBe(4)
+      // Sin llave (pantalla ya publicada) o con otra, repetir es 409 con la de hoy, aunque sea a la misma clase.
+      for (const otra of [undefined, `llave-${RUN}-otra`]) {
+        await expect(cambiar(vieja.id, destino, staffId!, otra)).rejects.toMatchObject({
+          code: 'RESERVATION_CHANGED',
+          details: { reservationId: primera.id },
+        })
+      }
+      // La MISMA llave hacia otra clase es otro pedido (Codex r9, como Stripe con otros parámetros): 409 CHANGE_KEY_REUSED.
+      await expect(cambiar(vieja.id, await clase(10), staffId!, llave)).rejects.toMatchObject({ code: 'CHANGE_KEY_REUSED' })
+      expect(await prisma.reservation.count({ where: { classSessionId: destino } })).toBe(1)
+    })
+
+    it('🔴 la nueva sin cupo: no se cancela nada y el saldo queda igual', async () => {
+      const { balanceId, vieja } = await conPaqueteNormal(11)
+      const llena = await clase(12)
+      await prisma.classSession.update({ where: { id: llena }, data: { capacity: 1 } })
+      await prisma.reservation.create({
+        data: {
+          venueId: venue!.id,
+          confirmationCode: `ILI-${RUN}-llena`,
+          classSessionId: llena,
+          productId: lagree,
+          startsAt: new Date(Date.now() + 12 * H),
+          endsAt: new Date(Date.now() + 13 * H),
+          blockedEndsAt: new Date(Date.now() + 13 * H),
+          duration: 60,
+          status: 'CONFIRMED',
+          customerId: carla.id,
+          partySize: 1,
+        },
+      })
+
+      await expect(cambiar(vieja.id, llena)).rejects.toMatchObject({ code: 'CLASS_FULL' })
+
+      expect(await fila(vieja.id)).toMatchObject({ status: 'CONFIRMED', changedToReservationId: null })
+      expect(await saldo(balanceId)).toBe(4)
+    })
+
+    it('🔴 el paquete ya no sirve (vencido después de reservar): la devolución y el canje se deshacen juntos, nada cambia', async () => {
+      const { balanceId, purchaseId, vieja } = await conPaqueteNormal(13)
+      await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { expiresAt: new Date(Date.now() - H) } })
+
+      await expect(cambiar(vieja.id, await clase(14))).rejects.toBeTruthy()
+
+      expect(await fila(vieja.id)).toMatchObject({ status: 'CONFIRMED', changedToReservationId: null })
+      expect(await saldo(balanceId)).toBe(4)
+      expect(await prisma.creditTransaction.count({ where: { reservationId: vieja.id, type: 'REFUND' } })).toBe(0)
+    })
+
+    it('🔴 depósito pagado: pasa a la nueva sin devolverlo ni cobrarlo otra vez', async () => {
+      const origen = await clase(15)
+      const pagada = await prisma.reservation.create({
+        data: {
+          venueId: venue!.id,
+          confirmationCode: `ILI-${RUN}-dep`,
+          classSessionId: origen,
+          productId: lagree,
+          startsAt: new Date(Date.now() + 15 * H),
+          endsAt: new Date(Date.now() + 16 * H),
+          blockedEndsAt: new Date(Date.now() + 16 * H),
+          duration: 60,
+          status: 'CONFIRMED',
+          customerId: carla.id,
+          partySize: 1,
+          depositAmount: new Prisma.Decimal(300),
+          depositStatus: 'PAID',
+          depositPaidAt: new Date(),
+        },
+        select: { id: true },
+      })
+
+      const nueva = await cambiar(pagada.id, await clase(16))
+
+      expect(await fila(nueva.id)).toMatchObject({ depositStatus: 'PAID' })
+      expect(Number((await fila(nueva.id)).depositAmount)).toBe(300)
+      expect(await fila(pagada.id)).toMatchObject({ status: 'CANCELLED', depositStatus: null, depositAmount: null })
+    })
+
+    it('la clienta desde su liga: la liga vieja abre la vigente (y lo dice), repetir con ella no duplica, y otro cambio con ella mueve la vigente', async () => {
+      const { vieja } = await conPaqueteNormal(17)
+      const destino = await clase(18)
+      const liga = (secreto: string) => `${P}/venues/${venue!.slug}/reservations/${secreto}`
+
+      const llave = `llave-${RUN}-liga`
+      const res = await request(app)
+        .post(`${liga(vieja.cancelSecret)}/reschedule`)
+        .set('cf-connecting-ip', visitante())
+        .send({ classSessionId: destino, changeKey: llave })
+      expect(res.status).toBe(200)
+      expect(res.body.cancelSecret).toBeTruthy()
+      expect(res.body.cancelSecret).not.toBe(vieja.cancelSecret)
+
+      // La liga vieja (la del correo de antes, o la de un widget ya publicado) abre la VIGENTE y dice de cuál vino.
+      const detalleViejo = await request(app).get(liga(vieja.cancelSecret)).set('cf-connecting-ip', visitante())
+      expect(detalleViejo.body).toMatchObject({
+        confirmationCode: res.body.confirmationCode,
+        status: 'CONFIRMED',
+        changedFrom: { confirmationCode: vieja.confirmationCode },
+      })
+      const detalleNuevo = await request(app).get(liga(res.body.cancelSecret)).set('cf-connecting-ip', visitante())
+      expect(detalleNuevo.body.changedFrom).toBeUndefined()
+
+      // La respuesta se perdió y la página repite con la liga vieja y la MISMA llave: la misma nueva, sin otra reserva.
+      const repetida = await request(app)
+        .post(`${liga(vieja.cancelSecret)}/reschedule`)
+        .set('cf-connecting-ip', visitante())
+        .send({ classSessionId: destino, changeKey: llave })
+      expect(repetida.status).toBe(200)
+      expect(repetida.body.confirmationCode).toBe(res.body.confirmationCode)
+      expect(await prisma.reservation.count({ where: { classSessionId: destino } })).toBe(1)
+      // La llave no sale en la respuesta pública.
+      expect(repetida.body.changeRequestKey).toBeUndefined()
+
+      // Otro cambio con la liga vieja: la página de ANTES (sin el código de la de hoy) recibe 409 con la de hoy y no cambia nada
+      // (dirección del founder, 7-dic); la página que ya enseña la de hoy manda su código y cambia la VIGENTE: queda una cadena
+      // vieja → nueva → otra y las dos ligas abren la última.
+      const otra = await clase(19)
+      const deAntes = await request(app)
+        .post(`${liga(vieja.cancelSecret)}/reschedule`)
+        .set('cf-connecting-ip', visitante())
+        .send({ classSessionId: otra })
+      expect(deAntes.status).toBe(409)
+      expect(deAntes.body).toMatchObject({ code: 'RESERVATION_CHANGED', details: { confirmationCode: res.body.confirmationCode } })
+      expect(await prisma.reservation.count({ where: { classSessionId: otra } })).toBe(0)
+      const segunda = await request(app)
+        .post(`${liga(vieja.cancelSecret)}/reschedule`)
+        .set('cf-connecting-ip', visitante())
+        .send({ classSessionId: otra, expectedConfirmationCode: res.body.confirmationCode })
+      expect(segunda.status).toBe(200)
+      const nuevaId = (await prisma.reservation.findFirstOrThrow({ where: { cancelSecret: res.body.cancelSecret }, select: { id: true } }))
+        .id
+      expect(await fila(nuevaId)).toMatchObject({ status: 'CANCELLED', classSessionId: destino })
+      const ultima = await request(app).get(liga(vieja.cancelSecret)).set('cf-connecting-ip', visitante())
+      expect(ultima.body).toMatchObject({ confirmationCode: segunda.body.confirmationCode, status: 'CONFIRMED' })
+      expect(await prisma.reservation.count({ where: { classSessionId: otra, status: 'CONFIRMED' } })).toBe(1)
+    })
+
+    // hz:ea4f509b:D2 (dirección del founder, 7-dic · Codex r4 #1, #2 y #7): cada acción lleva la reserva que la persona VIO.
+    it('🔴 cadena X → Y → Z: la liga de X abre Z; repetir el cambio X → Y ya no deshace el de Y → Z; cancelar con la página de antes no cancela Z', async () => {
+      const { vieja: x } = await conPaqueteNormal(20)
+      const claseY = await clase(21)
+      const claseZ = await clase(22)
+      const y = await cambiar(x.id, claseY)
+      const z = await cambiar(y.id, claseZ)
+      const liga = (secreto: string) => `${P}/venues/${venue!.slug}/reservations/${secreto}`
+
+      // La cadena se sigue en la base (una consulta), sin tope de cambios.
+      const abierta = await request(app).get(liga(x.cancelSecret)).set('cf-connecting-ip', visitante())
+      expect(abierta.body).toMatchObject({ confirmationCode: z.confirmationCode, status: 'CONFIRMED' })
+
+      // La respuesta de X → Y se perdió y la página repite: Y ya se cambió a Z ⇒ 409 con Z, y Z sigue donde está.
+      await expect(cambiar(x.id, claseY)).rejects.toMatchObject({
+        code: 'RESERVATION_CHANGED',
+        details: { reservationId: z.id, confirmationCode: z.confirmationCode, status: 'CONFIRMED' },
+      })
+      expect(await fila(z.id)).toMatchObject({ status: 'CONFIRMED', classSessionId: claseZ })
+      expect(await prisma.reservation.count({ where: { classSessionId: claseY, status: 'CONFIRMED' } })).toBe(0)
+
+      // RECEPCIÓN, con el panel abierto en Y, intenta cancelarla: 409, no cancela Z.
+      await expect(cancelReservation(venue!.id, y.id, staffId!)).rejects.toMatchObject({ code: 'RESERVATION_CHANGED' })
+
+      // La página de antes (liga de X, sin código) tampoco cancela Z.
+      const sinCodigo = await request(app)
+        .post(`${liga(x.cancelSecret)}/cancel`)
+        .set('cf-connecting-ip', visitante())
+        .send({})
+      expect(sinCodigo.status).toBe(409)
+      expect(sinCodigo.body).toMatchObject({ code: 'RESERVATION_CHANGED', details: { confirmationCode: z.confirmationCode } })
+      expect(await fila(z.id)).toMatchObject({ status: 'CONFIRMED' })
+
+      // Con el código de Z, sí; y repetirla tras perder la respuesta es «cancelada», no un error.
+      for (let vez = 0; vez < 2; vez++) {
+        const conCodigo = await request(app)
+          .post(`${liga(x.cancelSecret)}/cancel`)
+          .set('cf-connecting-ip', visitante())
+          .send({ expectedConfirmationCode: z.confirmationCode })
+        expect(conCodigo.status).toBe(200)
+        expect(conCodigo.body).toMatchObject({ confirmationCode: z.confirmationCode, status: 'CANCELLED' })
+      }
+      expect(await fila(z.id)).toMatchObject({ status: 'CANCELLED', changedToReservationId: null })
+    })
+  })
+
+  describe('D2 · alta y canje de la cita en una sola transacción', () => {
+    it('paquete normal que no alcanza → 400 con el texto de la cita, la cita no se crea y el saldo no baja', async () => {
+      const { balanceId } = await comprar({ productId: masaje, unlimited: false, cantidad: 1 })
+      const res = await reservarCita(160, { creditItemBalanceIds: [balanceId], partySize: 2 })
+      expect(res.status).toBe(400)
+      expect(res.body.message).toBe('No tienes suficientes creditos. Disponibles: 1, necesarios: 2.')
+      expect(await prisma.reservation.count({ where: { venueId: venue!.id, startsAt: enPunto(160) } })).toBe(0)
+      expect(await saldo(balanceId)).toBe(1)
+    })
+
+    it('paquete normal que alcanza → la cita y su canje quedan juntos; cambiarle las personas desde el panel se frena', async () => {
+      const { balanceId } = await comprar({ productId: masaje, unlimited: false, cantidad: 5 })
+      const res = await reservarCita(161, { creditItemBalanceIds: [balanceId], partySize: 2 })
+      expect(res.status).toBe(201)
+      const { id } = await reserva(res.body.confirmationCode)
+      const canjes = await prisma.creditTransaction.findMany({
+        where: { reservationId: id },
+        select: { type: true, quantity: true },
+        take: 5,
+      })
+      expect(canjes).toEqual([{ type: 'REDEEM', quantity: -2 }])
+      expect(await saldo(balanceId)).toBe(3)
+
+      await expect(updateReservation(venue!.id, id, { partySize: 3 }, { writeOrigin: 'DASHBOARD' }, staffId!)).rejects.toMatchObject({
+        code: 'CREDIT_PACK_PARTY_SIZE_LOCKED',
+      })
+    })
+  })
+
   // ---------- la reserva tiene que estar viva ----------
 
   describe('canjear sobre una reserva que ya no está viva', () => {
+    // El canje directo, en su propia transacción (la compensación de la cita se quitó con hz:cf6cbc51:D2).
     const canjearConCompensacion = (reservationId: string, confirmationCode: string, balanceId: string) =>
-      redeemCreditsWithCompensation({
-        venueId: venue!.id,
-        reservationId,
-        confirmationCode,
-        balanceIds: [balanceId],
-        creditsPerBalance: 1,
-        customerId: ana.id,
-      })
+      prisma.$transaction(tx =>
+        redeemCreditsForReservation(tx, {
+          venueId: venue!.id,
+          reservationId,
+          confirmationCode,
+          balanceIds: [balanceId],
+          creditsPerBalance: 1,
+          customerId: ana.id,
+        }),
+      )
 
     it('Ilimitado sobre una cita cancelada: CREDIT_RESERVATION_NOT_ALIVE, el saldo no baja y no hay MoneyAnomaly', async () => {
       const { balanceId } = await comprar({ productId: masaje })

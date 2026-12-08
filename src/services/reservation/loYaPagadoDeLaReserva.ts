@@ -63,3 +63,17 @@ export function tramosPorCreditos(productIds: string[], lugares: number, credito
     return tramos
   })
 }
+
+/** Los servicios de la reserva, en su orden: la lista de varios servicios o, si no hay, el servicio suelto. */
+export function productIdsDeLaReserva(r: { productIds: string[] | null; productId: string | null }): string[] {
+  return r.productIds && r.productIds.length > 0 ? r.productIds : r.productId ? [r.productId] : []
+}
+
+/**
+ * Tarjeta de sellos, fase 3 (hz:ca384958:D4): los servicios de la reserva con al menos un lugar pagado por un crédito (un tramo
+ * `pagado`), con la MISMA regla que la cuenta del check-in. Un crédito de un servicio que ya no está en la reserva no cuenta.
+ */
+export function productosPagadosConPaquete(productIds: string[], lugares: number, creditos: Map<string, number>): string[] {
+  const tramos = tramosPorCreditos(productIds, lugares, creditos)
+  return productIds.filter((_, i) => tramos[i].some(t => t.pagado))
+}

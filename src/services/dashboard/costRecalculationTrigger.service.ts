@@ -7,6 +7,7 @@ import { calculateRecipeCostV1, RecipeCostCalculationError } from './recipe-cost
 import logger from '@/config/logger'
 import { retry } from '@/utils/retry'
 import { esErrorTransitorio } from '@/services/shared/erroresTransitorios'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
 
 /**
  * Cost Recalculation Trigger Service
@@ -317,10 +318,10 @@ export async function previewCostChange(rawMaterialId: string, proposedNewCost: 
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
 
-  // WHY (D17, Codex r2): RawMaterial.costPerUnit is Decimal(10,4). A proposal with more decimals would be
-  // rounded when saved, so the preview uses that same stored value (HALF_UP, like recipe costs) to never
-  // show an increase that saving would not produce.
-  const proposedCostDecimal = new Decimal(proposedNewCost.toString()).toDecimalPlaces(4, Decimal.ROUND_HALF_UP)
+  // WHY (D17, Codex r2): RawMaterial.costPerUnit keeps DECIMALES_DEL_COSTO_POR_UNIDAD decimals (8 since hz:ca369b5a:D1). A
+  // proposal with more decimals would be rounded when saved, so the preview uses that same stored value (HALF_UP, like
+  // recipe costs) to never show an increase that saving would not produce.
+  const proposedCostDecimal = new Decimal(proposedNewCost.toString()).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD, Decimal.ROUND_HALF_UP)
   const proposedStoredCost = proposedCostDecimal.toNumber()
   const currentCost = rawMaterial.costPerUnit.toNumber()
   const costChange = proposedStoredCost - currentCost
