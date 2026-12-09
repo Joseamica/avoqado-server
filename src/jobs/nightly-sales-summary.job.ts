@@ -32,6 +32,7 @@ import { HORA_DE_CORTE, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio 
 import { addCivilDays } from '../utils/venueDateKeys'
 import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
+import { SIN_ALMACENES } from '../services/venueSalesGuard'
 
 // ============================================================
 // Types
@@ -197,6 +198,8 @@ export class NightlySalesSummaryJob {
               status: {
                 in: [VenueStatus.ACTIVE, VenueStatus.TRIAL],
               },
+              // hz:ddfcd1d0:D5: un almacén no vende; no se le escribe «hoy vendiste $0».
+              ...SIN_ALMACENES,
             },
             select: {
               id: true,
