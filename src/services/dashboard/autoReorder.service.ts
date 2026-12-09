@@ -92,8 +92,8 @@ export function renglonesQueCabenEnElTope(candidatos: SugerenciaDeReorden[], top
 }
 
 /**
- * D46 (hz:77bc0e80:D46): los proveedores cuyo pedido, con ESTOS renglones, queda bajo su «pedido mínimo». La cuenta es la de la compra
- * manual, que ya rechaza esa orden: el total con IVA contra el mínimo, sobre el pedido completo del proveedor y no insumo por insumo.
+ * D46 (hz:77bc0e80:D46): los proveedores cuyo pedido, con ESTOS renglones, queda bajo su «orden mínima»: el total con IVA que la orden
+ * guardaría (el mismo que gasta el tope: una prueba los amarra al centavo), sobre el pedido completo y no insumo por insumo.
  */
 export function proveedoresBajoElMinimo(renglones: SugerenciaDeReorden[]) {
   const pedidos = new Map<string, { supplier: string; minimumOrder: number; subtotal: Decimal }>()
@@ -115,32 +115,30 @@ export function proveedoresBajoElMinimo(renglones: SugerenciaDeReorden[]) {
 }
 
 /**
- * Lo que la corrida sí pide: lo que cabe en el tope (si lo hay) y junta el mínimo de su proveedor. Nunca devuelve un pedido bajo su
- * mínimo ni arriba del tope. En dos pasos (Codex r1 #1: quitar de golpe a todos los cortos tiraba a uno que sí cabía completo):
- * 1. Quien SOLO no junta su mínimo (con su pedido completo o, si hay tope, con lo que el tope le deja) no se pide hoy y no le quita
- *    lugar a nadie.
- * 2. Se reparte el tope por urgencia entre los demás. Si alguno queda corto es porque no caben todos: sale el menos urgente de los
- *    cortos (el que aparece al último) y se reparte de nuevo. El que sale espera a la siguiente corrida.
- * `fuera` cuenta lo que dejó el tope; `bajoElMinimo`, los insumos de los proveedores que no juntaron su mínimo.
+ * Lo que la corrida sí pide. Nunca devuelve un pedido bajo su mínimo ni arriba del tope (Codex r1 #1 y r2 #1, #2: repartir el tope
+ * renglón por renglón y después quitar a los cortos dejaba fuera pedidos que sí cabían):
+ * 1. El proveedor cuyo pedido COMPLETO no junta su mínimo no se pide hoy, haya tope o no, y no ocupa tope (`bajoElMinimo`).
+ * 2. Con tope, por urgencia: un proveedor SIN mínimo entra renglón por renglón, como antes de D46; uno CON mínimo entra con su pedido
+ *    completo, en el turno de su insumo más urgente, o no entra hoy. Lo que el tope deja fuera va en `fuera` y espera a otra corrida.
  */
 export function renglonesQueSePiden(candidatos: SugerenciaDeReorden[], tope: Decimal | null, yaGastado: Decimal | null) {
   const proveedorDe = (s: SugerenciaDeReorden) => s.suggestion.recommendedSupplier!.id
-  const reparte = (renglones: SugerenciaDeReorden[]) => {
-    const { caben, fuera } =
-      tope && yaGastado ? renglonesQueCabenEnElTope(renglones, tope, yaGastado) : { caben: renglones.map(s => s.rawMaterial.id), fuera: 0 }
-    const dentro = new Set(caben)
-    return { caben, fuera, cortos: proveedoresBajoElMinimo(renglones.filter(s => dentro.has(s.rawMaterial.id))) }
-  }
+  const cortos = proveedoresBajoElMinimo(candidatos)
+  const alcanzan = candidatos.filter(s => !cortos.has(proveedorDe(s)))
+  const bajoElMinimo = candidatos.length - alcanzan.length
+  if (!tope || !yaGastado) return { caben: alcanzan.map(s => s.rawMaterial.id), fuera: 0, bajoElMinimo }
 
-  const proveedores = [...new Set(candidatos.map(proveedorDe))]
-  const nuncaHoy = new Set(proveedores.filter(id => reparte(candidatos.filter(s => proveedorDe(s) === id)).cortos.size))
-  let quedan = candidatos.filter(s => !nuncaHoy.has(proveedorDe(s)))
-  for (;;) {
-    const { caben, fuera, cortos } = reparte(quedan)
-    if (!cortos.size) return { caben, fuera, bajoElMinimo: candidatos.length - quedan.length }
-    const sale = proveedores.filter(id => cortos.has(id)).pop()
-    quedan = quedan.filter(s => proveedorDe(s) !== sale)
+  // ponytail: cada intento vuelve a sumar lo ya elegido (O(n²), con n = insumos bajos de una sucursal); llevar el acumulado si crece.
+  let elegidos: SugerenciaDeReorden[] = []
+  const yaDecididos = new Set<string>()
+  for (const s of alcanzan) {
+    const completo = !!s.suggestion.recommendedSupplier!.minimumOrder
+    if (completo && yaDecididos.has(proveedorDe(s))) continue
+    yaDecididos.add(proveedorDe(s))
+    const intento = [...elegidos, ...(completo ? alcanzan.filter(o => proveedorDe(o) === proveedorDe(s)) : [s])]
+    if (renglonesQueCabenEnElTope(intento, tope, yaGastado).fuera === 0) elegidos = intento
   }
+  return { caben: elegidos.map(s => s.rawMaterial.id), fuera: alcanzan.length - elegidos.length, bajoElMinimo }
 }
 
 /**

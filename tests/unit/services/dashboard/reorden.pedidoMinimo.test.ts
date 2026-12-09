@@ -1,11 +1,17 @@
 /**
- * D46 (hz:77bc0e80:D46): el reorden automático no prepara la orden de un proveedor cuyo pedido queda bajo su «pedido mínimo», y lo
- * que el mínimo deja fuera no ocupa el tope del día. La cuenta es la de la compra manual: total con IVA contra el mínimo.
+ * D46 (hz:77bc0e80:D46): el reorden automático no prepara la orden de un proveedor cuyo pedido queda bajo su «orden mínima», y lo
+ * que el mínimo deja fuera no ocupa el tope del día. La cuenta es el total con IVA que la orden guarda. Con tope, un proveedor con
+ * mínimo entra con su pedido COMPLETO o no entra (Codex r2).
  */
 jest.mock('../../../../src/utils/prismaClient', () => ({ __esModule: true, default: {} }))
 
 import { Decimal } from '@prisma/client/runtime/library'
-import { proveedoresBajoElMinimo, renglonesQueSePiden, vistaPreviaDelPedido } from '../../../../src/services/dashboard/autoReorder.service'
+import {
+  proveedoresBajoElMinimo,
+  renglonesQueCabenEnElTope,
+  renglonesQueSePiden,
+  vistaPreviaDelPedido,
+} from '../../../../src/services/dashboard/autoReorder.service'
 
 type Renglon = Parameters<typeof proveedoresBajoElMinimo>[0][number]
 
@@ -64,15 +70,22 @@ describe('renglonesQueSePiden', () => {
     expect(renglonesQueSePiden(todos, new Decimal(200), new Decimal(0))).toEqual({ caben: ['a'], fuera: 1, bajoElMinimo: 0 })
   })
 
-  it('🔴 si el tope deja a un proveedor bajo su mínimo, no se pide nada suyo y su tope lo usa otro (antes nadie lo usaba)', () => {
-    // Tope $1,000. X (mínimo $500): a = $348 con IVA. Y: b = $580. X: c = $348 ya no cabe (1,276). Z: d = $348 tampoco (1,276).
-    // Con sólo `a`, X queda en $348 < $500: se va todo X, y entonces `d` sí cabe ($580 + $348 = $928).
+  it('🔴 con tope, un proveedor con mínimo entra con su pedido COMPLETO en el turno de su insumo más urgente', () => {
+    // Tope $1,000. X (mínimo $500): a + c = $696 con IVA, entra completo al llegar a `a`. Y: b = $580 ya no cabe; Z: d = $348 tampoco.
     const r = renglonesQueSePiden(
       [renglon('a', 'X', 30, 10, 500), renglon('b', 'Y', 50, 10), renglon('c', 'X', 30, 10, 500), renglon('d', 'Z', 30, 10)],
       new Decimal(1000),
       new Decimal(0),
     )
-    expect(r).toEqual({ caben: ['b', 'd'], fuera: 0, bajoElMinimo: 2 })
+    expect(r).toEqual({ caben: ['a', 'c'], fuera: 2, bajoElMinimo: 0 })
+  })
+
+  it('🔴 el total que se compara con el mínimo es el mismo que gasta el tope, al centavo (Codex r2 #3)', () => {
+    // Diez insumos de 1 × $10.0049: si las dos cuentas redondearan distinto, este tope exacto dejaría a alguno fuera o cabría de más.
+    const diez = Array.from({ length: 10 }, (_, i) => renglon(`r${i}`, 'X', 1, 10.0049, 500))
+    const total = proveedoresBajoElMinimo(diez).get('X')!.orderTotal
+    expect(renglonesQueCabenEnElTope(diez, new Decimal(total), new Decimal(0)).fuera).toBe(0)
+    expect(renglonesQueCabenEnElTope(diez, new Decimal(total).sub(0.01), new Decimal(0)).fuera).toBeGreaterThan(0)
   })
 
   it('cuenta lo ya gastado hoy y deja fuera del tope lo que no cabe, sin tocar a quien sí junta su mínimo', () => {
@@ -86,7 +99,7 @@ describe('renglonesQueSePiden', () => {
   })
 })
 
-describe('renglonesQueSePiden · tope y mínimo juntos (Codex r1 #1)', () => {
+describe('renglonesQueSePiden · tope y mínimo juntos (Codex r1 #1 y r2 #1, #2)', () => {
   const conTope = (renglones: Renglon[], tope: number) => renglonesQueSePiden(renglones, new Decimal(tope), new Decimal(0))
 
   it('🔴 quien ni con su pedido completo junta su mínimo sale ANTES de repartir el tope: no tumba a quien sí cabe completo', () => {
@@ -98,13 +111,13 @@ describe('renglonesQueSePiden · tope y mínimo juntos (Codex r1 #1)', () => {
     expect(r).toEqual({ caben: ['b1', 'b2'], fuera: 0, bajoElMinimo: 2 })
   })
 
-  it('🔴 quien solo, con lo que el tope le deja, no junta su mínimo, tampoco le quita lugar a otro', () => {
-    // Tope $100. X pide $100 y su pedido completo ($127.60) no cabe: con lo que cabe ($69.60) no alcanza. Y ($69.60, pide $50) sí.
+  it('🔴 un pedido con mínimo que no cabe COMPLETO en el tope no se parte: queda fuera por el tope y no le quita lugar a otro', () => {
+    // Tope $100. X pide $100 y su pedido completo ($127.60) no cabe. Y ($69.60, pide $50) sí.
     const r = conTope(
       [renglon('x1', 'X', 6, 10, 100), renglon('y1', 'Y', 3, 10, 50), renglon('x2', 'X', 5, 10, 100), renglon('y2', 'Y', 3, 10, 50)],
       100,
     )
-    expect(r).toEqual({ caben: ['y1', 'y2'], fuera: 0, bajoElMinimo: 2 })
+    expect(r).toEqual({ caben: ['y1', 'y2'], fuera: 2, bajoElMinimo: 0 })
   })
 
   it('si dos proveedores caben solos pero no juntos, entra el más urgente (el primero) y el otro espera a la siguiente corrida', () => {
@@ -113,10 +126,38 @@ describe('renglonesQueSePiden · tope y mínimo juntos (Codex r1 #1)', () => {
       [renglon('p1', 'P', 4, 10, 60), renglon('q1', 'Q', 4, 10, 60), renglon('p2', 'P', 4, 10, 60), renglon('q2', 'Q', 4, 10, 60)],
       100,
     )
-    expect(r).toEqual({ caben: ['p1', 'p2'], fuera: 0, bajoElMinimo: 2 })
+    expect(r).toEqual({ caben: ['p1', 'p2'], fuera: 2, bajoElMinimo: 0 })
   })
 
-  it('nunca devuelve un pedido bajo su mínimo ni arriba del tope, con cualquier mezcla', () => {
+  it('🔴 Codex r2 #1: el pedido que no cabe completo no le quita lugar al que sí cabe', () => {
+    // Tope $116. T (pide $81.20) junta $34.80: corto. A $46.40 entra. B (pide $92.80) junta $104.40: no cabe con A. C (pide $46.40)
+    // junta $58: sí cabe con A ($104.40). Antes B ocupaba parte del tope, tumbaba a C y al final tampoco se pedía.
+    const r = conTope(
+      [
+        renglon('t', 'T', 3, 10, 81.2),
+        renglon('a', 'A', 4, 10, 11.6),
+        renglon('b1', 'B', 3, 10, 92.8),
+        renglon('c1', 'C', 1, 10, 46.4),
+        renglon('b2', 'B', 6, 10, 92.8),
+        renglon('c2', 'C', 4, 10, 46.4),
+      ],
+      116,
+    )
+    expect(r).toEqual({ caben: ['a', 'c1', 'c2'], fuera: 2, bajoElMinimo: 1 })
+  })
+
+  it('🔴 Codex r2 #2: un pedido completo bajo su mínimo se cuenta por el mínimo aunque tampoco quepa en el tope', () => {
+    // Tope $100. X pide $150 y su único insumo suma $116: la vista previa dice «faltan $34» y la corrida cuenta lo mismo.
+    expect(conTope([renglon('x', 'X', 10, 10, 150)], 100)).toEqual({ caben: [], fuera: 0, bajoElMinimo: 1 })
+  })
+
+  it('un proveedor SIN mínimo sigue entrando renglón por renglón, como antes de D46', () => {
+    // Tope $150. S sin mínimo: s1 $116 entra, s2 $58 no cabe, s3 $23.20 sí.
+    const r = conTope([renglon('s1', 'S', 10, 10), renglon('s2', 'S', 5, 10), renglon('s3', 'S', 2, 10)], 150)
+    expect(r).toEqual({ caben: ['s1', 's3'], fuera: 1, bajoElMinimo: 0 })
+  })
+
+  it('nunca devuelve un pedido bajo su mínimo, arriba del tope ni partido si tiene mínimo, con cualquier mezcla', () => {
     for (let semilla = 1; semilla <= 300; semilla++) {
       let n = semilla
       const azar = (max: number) => ((n = (n * 1103515245 + 12345) % 2147483648), n % max)
@@ -129,7 +170,13 @@ describe('renglonesQueSePiden · tope y mínimo juntos (Codex r1 #1)', () => {
       const { caben } = conTope(renglones, tope)
       const pedidos = renglones.filter(r => caben.includes(r.rawMaterial.id))
       expect(proveedoresBajoElMinimo(pedidos).size).toBe(0)
-      expect(renglonesQueSePiden(pedidos, new Decimal(tope), new Decimal(0)).fuera).toBe(0)
+      expect(renglonesQueCabenEnElTope(pedidos, new Decimal(tope), new Decimal(0)).fuera).toBe(0)
+      // Con mínimo: el pedido completo o nada.
+      for (const r of renglones.filter(r => r.suggestion.recommendedSupplier!.minimumOrder)) {
+        const suyos = renglones.filter(o => o.suggestion.recommendedSupplier!.id === r.suggestion.recommendedSupplier!.id)
+        const dentro = suyos.filter(o => caben.includes(o.rawMaterial.id)).length
+        expect([0, suyos.length]).toContain(dentro)
+      }
     }
   })
 })
