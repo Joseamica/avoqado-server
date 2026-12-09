@@ -523,8 +523,10 @@ describe('Anular artículos en la TPV (voidItems)', () => {
     expect(await prisma.orderItem.count({ where: { orderId: orden.id } })).toBe(2)
   })
 
-  it('control: anular UNA parte de una orden PARTIAL sin cobro vivo sigue permitido', async () => {
-    const orden = await nuevaOrdenConArticulos(2, { paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(40) })
+  // D3 (Codex r8 #1, hz:bfdfe409:D3): con lo cobrado anotado en el resumen ($40) ya no se anula una parte; el control es la cuenta
+  // PARTIAL que ya no tiene dinero (abono devuelto y reabierto: pagado $0).
+  it('control: anular UNA parte de una orden PARTIAL sin dinero cobrado (pagado $0) sigue permitido', async () => {
+    const orden = await nuevaOrdenConArticulos(2, { paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(0) })
     await voidItems(venueId, orden.id, { itemIds: [orden.itemIds[0]], reason: 'prueba', staffId, expectedVersion: orden.version })
     expect(await prisma.orderItem.count({ where: { orderId: orden.id } })).toBe(1)
     expect((await estado(orden.id)).paymentStatus).toBe('PARTIAL')
