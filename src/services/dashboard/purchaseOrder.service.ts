@@ -3082,7 +3082,8 @@ export async function receiveNoItems(
           { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED, notes: data.reason || 'Items not processed' },
           staffId,
           asientos,
-          undefined,
+          // Nueva en cada intento, como en los demás llamadores (el cuerpo se repite entero): «No recibido» sólo baja y nadie la lee.
+          new Set<string>(),
           lotesConImporte,
         )
       }

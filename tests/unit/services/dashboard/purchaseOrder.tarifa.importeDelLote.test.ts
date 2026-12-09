@@ -217,7 +217,7 @@ describe('corrección del renglón (E9) · applyItemReceiveStatusInTx', () => {
     expect(datosDelRenglon()).not.toHaveProperty('valuedAtLineRate')
     expect(new Decimal(movimiento().costImpact).toFixed(4)).toBe('100.0000')
     // la marca ni se lee: sólo la lectura del renglón (y su relectura al ampliar)
-    expect(prismaMock.purchaseOrderItem.findFirst.mock.calls.every(c => !(c[0] as any).select)).toBe(true)
+    expect(prismaMock.purchaseOrderItem.findFirst.mock.calls.every((c: unknown[]) => !(c[0] as any).select)).toBe(true)
   })
 
   it('prendido, primera entrega: marca el renglón, el lote nace con el importe de la tarifa y el movimiento lo lleva', async () => {
