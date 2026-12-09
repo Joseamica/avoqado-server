@@ -58,8 +58,15 @@ import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { utcTs } from '../../utils/sqlDates'
 import { centavos, conTarifa, interruptorDeLotes, tomarDelLote, valorDeLaEntrega } from '../inventory/importeDelLote'
 import { cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
+import { ivaDeCompraDelProducto } from '../shared/ivaDeCompra'
 import {
   calcularTotalesDeOrden,
+  calcularTotalesPorRenglon,
+  desgloseDeLaOrden,
+  ordenPorRenglon,
+  IVAS_DE_COMPRA,
+  esIvaCompra,
+  type IvaCompra,
   importeDelRenglon,
   importeDeTasa,
   purchaseOrderAmountOverflow,
@@ -684,7 +691,8 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       staffEmail,
       items: formattedItems,
       subtotal: po.subtotal.toFixed(2),
-      taxRate: po.taxRate.toNumber(),
+      // null = orden por renglón: no hay una tasa única que imprimir y el correo dice «IVA estimado» (D8, spec §5.1).
+      taxRate: ordenPorRenglon(po) ? null : po.taxRate.toNumber(),
       taxAmount: po.taxAmount.toFixed(2),
       commission:
         po.commission && po.commission.toNumber() > 0 ? { rate: po.commissionRate.toNumber(), amount: po.commission.toFixed(2) } : null,
@@ -888,6 +896,20 @@ export async function getPurchaseOrder(
 
   return {
     ...purchaseOrder,
+    // D8 (spec §5.1 «Al leer»): el desglose por tasa se calcula al leer, con el mismo juez que el PDF y el correo. Tasa a 4
+    // decimales (como su columna) y dinero a 2, en texto: nada de float.
+    ivaPorRenglon: ordenPorRenglon(purchaseOrder),
+    ivaPorTasa: desgloseDeLaOrden(purchaseOrder).map(fila => ({
+      tasa: fila.tasa.toFixed(4),
+      base: fila.base.toFixed(2),
+      importe: fila.importe.toFixed(2),
+    })),
+    // El IVA VIGENTE del artículo (aunque esté inactivo) para editar y «Duplicar»: el del insumo ya viene en `rawMaterial.ivaCompra`;
+    // el del producto se traduce de su IVA de ventas.
+    items: purchaseOrder.items.map(item => ({
+      ...item,
+      product: item.product && { ...item.product, ivaCompraTraducido: ivaDeCompraDelProducto(item.product.ivaTratamiento) },
+    })),
     createdById: purchaseOrder.createdById || purchaseOrder.createdBy || null,
     createdBy,
   } as any
@@ -1013,6 +1035,23 @@ async function checkDuplicatePurchaseOrder(
   }
 }
 
+/**
+ * D8: ¿la petición va por renglón? Todos los renglones traen `ivaCompra` (por renglón) o ninguno (cabecera, como D51).
+ * El servicio no confía en que el esquema del panel haya corrido (el asistente del chat y otras rutas internas no pasan por él):
+ * una mezcla o un valor fuera de IVA_16, IVA_0 y EXENTO se rechaza con 400 antes de escribir. Alta y edición lo usan igual.
+ */
+function ivaPorRenglonDeLaPeticion(items: Array<{ ivaCompra?: string | null }>): boolean {
+  const conIva = items.filter(item => item.ivaCompra)
+  if (conIva.length > 0 && conIva.length < items.length) {
+    throw new AppError('Todos los renglones deben traer su IVA de compra, o ninguno.', 400)
+  }
+  const invalido = conIva.find(item => !esIvaCompra(item.ivaCompra))
+  if (invalido) {
+    throw new AppError(`El IVA de compra «${invalido.ivaCompra}» no es válido. Usa ${IVAS_DE_COMPRA.join(', ')}.`, 400)
+  }
+  return conIva.length > 0
+}
+
 export async function createPurchaseOrder(
   venueId: string,
   data: CreatePurchaseOrderDto,
@@ -1025,6 +1064,7 @@ export async function createPurchaseOrder(
     throw new ConflictError('Cambió la cuenta. Vuelve a entrar con la cuenta que inició la orden.', 'PURCHASE_ORDER_ACTOR_CHANGED')
   }
   const fromDashboard = origin === 'dashboard'
+  const porRenglon = ivaPorRenglonDeLaPeticion(data.items)
   const prepare = async (db: Prisma.TransactionClient = prisma) => {
     // Verify supplier exists and belongs to venue
     const supplier = await db.supplier.findFirst({
@@ -1049,14 +1089,20 @@ export async function createPurchaseOrder(
 
     await verificarRenglonesDelVenue(venueId, data.items, db, opciones)
 
-    // Calculate totals (con cada renglón como se guarda: D51)
-    const subtotal = subtotalDeRenglones(data.items)
-
-    const taxRate = tasaComoSeGuarda(data.taxRate ?? 0.16) // `??`: el 0 del IVA apagado es una tasa válida (hz:b269897f:D3)
     const commissionRate = tasaComoSeGuarda(data.commissionRate || 0)
 
-    // Misma fórmula que al editar y que al cambiar impuestos — un solo lugar.
-    const totales = calcularTotalesDeOrden(subtotal, taxRate, commissionRate)
+    // D8: el modo lo dice la petición. Todos los renglones con `ivaCompra` → por renglón (se ignora `data.taxRate`; la cabecera
+    // guarda la tasa derivada para los lectores viejos); ninguno → D51 tal cual, con la tasa de cabecera.
+    const tasaDeCabecera = tasaComoSeGuarda(data.taxRate ?? 0.16) // `??`: el 0 del IVA apagado es una tasa válida (hz:b269897f:D3)
+    const porLinea = porRenglon
+      ? calcularTotalesPorRenglon(
+          data.items.map(item => ({ ...item, ivaCompra: item.ivaCompra as IvaCompra })),
+          commissionRate,
+        )
+      : undefined
+    // Calculate totals (con cada renglón como se guarda: D51). Misma fórmula que al editar y que al cambiar impuestos.
+    const totales = porLinea ?? calcularTotalesDeOrden(subtotalDeRenglones(data.items), tasaDeCabecera, commissionRate)
+    const taxRate = porLinea?.taxRate ?? tasaDeCabecera
     const overflow = purchaseOrderHeaderOverflow(totales)
     if (overflow) throw new AppError(overflow, 400)
     const { subtotal: subtotalAlCentavo, taxAmount, commission, totalAmount } = totales
@@ -1096,6 +1142,8 @@ export async function createPurchaseOrder(
           quantityReceived: 0,
           presentationName: presentation?.name ?? null,
           presentationFactor: presentation?.factor ?? null,
+          // D8: sólo por renglón; en cabecera el campo no viaja (queda NULL) y la orden es idéntica a la de D51.
+          ...(porRenglon ? { ivaCompra: item.ivaCompra } : {}),
         }
       })
       const expectedDeliveryDate = data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined
@@ -1194,6 +1242,8 @@ export async function updatePurchaseOrder(
   data: UpdatePurchaseOrderDto,
   staffId?: string,
 ): Promise<PurchaseOrder> {
+  // D8: el modo (por renglón o cabecera) lo dice la petición; una mezcla o un IVA inválido se rechaza antes de escribir.
+  const porRenglon = data.items ? ivaPorRenglonDeLaPeticion(data.items) : false
   return savePurchaseOrder({ venueId, kind: 'edit', orderId: purchaseOrderId }, data, async tx => {
     // Reorder confirmation reads open lines under the same lock.
     if (data.items || data.status) await apartarFolio(tx, venueId)
@@ -1233,7 +1283,10 @@ export async function updatePurchaseOrder(
         data.items.some((item, index) => {
           const saved = existingOrder.items[index]
           const sameLine = legacyEdit || item.id === saved.id
-          return !sameLine || purchaseLineKey(item) !== purchaseLineKey(saved)
+          // D8: el mismo renglón también en su IVA. Sin `ivaCompra` (pestaña anterior) no se compara: una edición vieja que no
+          // cambió nada no toca los renglones; con él, un valor distinto del guardado (o un NULL de cabecera) es un cambio.
+          const mismoIva = !item.ivaCompra || item.ivaCompra === saved.ivaCompra
+          return !sameLine || purchaseLineKey(item) !== purchaseLineKey(saved) || !mismoIva
         }))
         ? data.items
         : undefined
@@ -1277,10 +1330,14 @@ export async function updatePurchaseOrder(
       // queda diciendo "no he recibido nada" con la mercancía ya en el almacén, así que
       // volver a recibirla la cuenta DOS VECES. Editar cantidades y precios de lo que ya
       // llegó tampoco tiene sentido de negocio: lo que llegó, llegó.
-      const conRecepciones = existingOrder.items.filter(i => new Decimal(i.quantityReceived).greaterThan(0))
+      // D8: también cuenta un renglón ya marcado (Dañado, No procesado…) aunque no haya recibido nada: cambiar su IVA (o cualquier
+      // renglón) lo recrearía en PENDIENTE y borraría esa decisión de la recepción.
+      const conRecepciones = existingOrder.items.filter(
+        i => new Decimal(i.quantityReceived).greaterThan(0) || i.receiveStatus !== PurchaseOrderItemStatus.PENDING,
+      )
       if (conRecepciones.length > 0) {
         throw new AppError(
-          `Esta orden ya tiene ${conRecepciones.length} renglón(es) con mercancía recibida y sus renglones no se pueden reemplazar. ` +
+          `Esta orden ya tiene ${conRecepciones.length} renglón(es) con recepción registrada y sus renglones no se pueden reemplazar. ` +
             `Ajusta la cantidad recibida desde la recepción del renglón, o cancela la orden y crea una nueva.`,
           400,
         )
@@ -1294,12 +1351,21 @@ export async function updatePurchaseOrder(
       // cuadrar consigo mismo y el proveedor recibía un total menor al pactado.
       // Al crear sí se sumaba (ver `createPurchaseOrder`); que los dos caminos
       // calcularan distinto es la causa raíz, por eso ahora se calcula igual.
-      const totales = calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
+      // D8: por renglón (todos con `ivaCompra`) la cuenta sale de cada renglón y la cabecera guarda la tasa derivada para los
+      // lectores viejos; sin `ivaCompra`, D51 tal cual con la tasa de la orden.
+      const porLinea = porRenglon
+        ? calcularTotalesPorRenglon(
+            replaceItems.map(item => ({ ...item, ivaCompra: item.ivaCompra as IvaCompra })),
+            existingOrder.commissionRate,
+          )
+        : undefined
+      const totales = porLinea ?? calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
       const overflow = purchaseOrderHeaderOverflow(totales)
       if (overflow) throw new AppError(overflow, 400)
 
       updateData = {
         ...updateData,
+        ...(porLinea ? { taxRate: porLinea.taxRate } : {}),
         subtotal: totales.subtotal,
         taxAmount: totales.taxAmount,
         commission: totales.commission,
@@ -1334,6 +1400,8 @@ export async function updatePurchaseOrder(
                   quantityReceived: 0,
                   presentationName: saved?.presentationName ?? presentation?.name ?? null,
                   presentationFactor: saved?.presentationFactor ?? presentation?.factor ?? null,
+                  // D8: el renglón recreado lleva su IVA sólo en una orden por renglón; en cabecera, NULL explícito (D51).
+                  ivaCompra: porRenglon ? item.ivaCompra : null,
                 }
               }),
             },
@@ -2039,6 +2107,12 @@ export async function updatePurchaseOrderFees(
     const total = subtotal.add(taxAmount).add(commission)
     const overflow = purchaseOrderHeaderOverflow({ subtotal, taxAmount, commission, totalAmount: total })
     if (overflow) throw new AppError(overflow, 400)
+
+    // D8 (spec §5.1): otra tasa de IVA vuelve la orden de cabecera, y en cabecera ningún renglón guarda `ivaCompra`. Si sólo cambió
+    // la comisión, el IVA por renglón se queda como está (la tasa guardada es la derivada y no se toca).
+    if (!newTaxRate.equals(existingOrder.taxRate)) {
+      await tx.purchaseOrderItem.updateMany({ where: { purchaseOrderId }, data: { ivaCompra: null } })
+    }
 
     const actualizada = await tx.purchaseOrder.update({
       where: { id: purchaseOrderId },
@@ -3311,6 +3385,34 @@ export async function generateLabels(
   return renderLabelsPdf(labelItems, config)
 }
 
+/** Lo que dice la celda «IVA» del PDF de una orden por renglón, según el `ivaCompra` de ESE renglón. */
+function etiquetaDelIvaDelRenglon(ivaCompra: string | null): string {
+  if (ivaCompra === 'IVA_16') return '16 %'
+  if (ivaCompra === 'IVA_0') return 'Tasa 0 %'
+  return 'Exento'
+}
+
+/**
+ * S1 (hz:b269897f:D8, diseño §102): el desglose por tasa del PDF, con 2 o más tasas, en las mismas palabras que el detalle del
+ * panel. La fila de tasa 0 junta «Tasa 0 %» y «Exento» (comparten tasa): su nombre sale de los renglones de ese grupo.
+ */
+function lineasDelDesglosePorTasa(order: Parameters<typeof desgloseDeLaOrden>[0]): string[] {
+  const filas = desgloseDeLaOrden(order)
+  if (filas.length < 2) return []
+  const deTasaCero = order.items.map(item => item.ivaCompra).filter(iva => iva !== 'IVA_16')
+  const etiquetaTasaCero =
+    deTasaCero.includes('IVA_0') && deTasaCero.includes('EXENTO')
+      ? 'Tasa 0 % y exento'
+      : deTasaCero.includes('EXENTO')
+        ? 'Exento'
+        : 'Tasa 0 %'
+  return filas.map(fila =>
+    fila.tasa.gt(0)
+      ? `IVA ${fila.tasa.mul(100).toDecimalPlaces(2).toString()} % sobre $${conMiles(fila.base.toFixed(2))}: $${conMiles(fila.importe.toFixed(2))}`
+      : `${etiquetaTasaCero} sobre $${conMiles(fila.base.toFixed(2))}`,
+  )
+}
+
 /**
  * Un monto pegado al borde derecho de su columna, SIN ancho fijo: con `width`, PDFKit parte la línea cuando el texto no cabe (aun con
  * `lineBreak: false`) y el último dígito caía en el renglón de abajo. Así nunca se parte; un importe de diez cifras se recorre a la
@@ -3399,9 +3501,15 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // Items table
   const tableTop = doc.y + 20
-  const tableHeaders = ['Artículo', 'Cantidad', 'Precio Unit.', 'Total']
-  const colWidths = [250, 80, 90, 90]
-  const colX = [50, 300, 380, 470]
+  // D8: una orden por renglón lleva una columna «IVA» por renglón. Su ancho sale del de «Artículo»: la tabla sigue de x = 50 a 560 y
+  // cantidad, precio y total no se mueven. Una orden en cabecera (D51) queda con sus cuatro columnas de siempre.
+  const porRenglon = ordenPorRenglon(purchaseOrder)
+  const tableHeaders = porRenglon
+    ? ['Artículo', 'IVA', 'Cantidad', 'Precio Unit.', 'Total']
+    : ['Artículo', 'Cantidad', 'Precio Unit.', 'Total']
+  const colWidths = porRenglon ? [185, 60, 80, 90, 90] : [250, 80, 90, 90]
+  const colX = porRenglon ? [50, 235, 300, 380, 470] : [50, 300, 380, 470]
+  const [colNombre, colIva, colCantidad, colPrecio, colTotal] = porRenglon ? [0, 1, 2, 3, 4] : [0, -1, 1, 2, 3]
 
   // Table header
   doc.fontSize(10).font(fuente.negrita)
@@ -3431,19 +3539,25 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
     // si la fila no cabe en lo que queda de la página, empieza en la siguiente, con sus cuatro columnas juntas (si se
     // pintaba primero, la cantidad cruzaba el pie y el precio caía solo en la página nueva, Codex D1 r1). 712 = el
     // «> 700» de antes para una fila de una línea (12 pt).
-    const alto = Math.max(doc.heightOfString(nombre, { width: colWidths[0] }), doc.heightOfString(cantidad, { width: colWidths[1] }))
+    const alto = Math.max(
+      doc.heightOfString(nombre, { width: colWidths[colNombre] }),
+      doc.heightOfString(cantidad, { width: colWidths[colCantidad] }),
+    )
     if (yPosition + alto > 712) {
       doc.addPage()
       yPosition = 50
     }
 
-    doc.text(nombre, colX[0], yPosition, { width: colWidths[0] })
-    doc.text(cantidad, colX[1], yPosition, {
-      width: colWidths[1],
+    doc.text(nombre, colX[colNombre], yPosition, { width: colWidths[colNombre] })
+    if (porRenglon) {
+      doc.text(etiquetaDelIvaDelRenglon(item.ivaCompra), colX[colIva], yPosition, { width: colWidths[colIva], align: 'right' })
+    }
+    doc.text(cantidad, colX[colCantidad], yPosition, {
+      width: colWidths[colCantidad],
       align: 'right',
     })
-    montoAlaDerecha(doc, `$${conMiles(item.unitPrice.toFixed(2))}`, colX[2] + colWidths[2], yPosition)
-    montoAlaDerecha(doc, `$${conMiles(itemTotal.toFixed(2))}`, colX[3] + colWidths[3], yPosition)
+    montoAlaDerecha(doc, `$${conMiles(item.unitPrice.toFixed(2))}`, colX[colPrecio] + colWidths[colPrecio], yPosition)
+    montoAlaDerecha(doc, `$${conMiles(itemTotal.toFixed(2))}`, colX[colTotal] + colWidths[colTotal], yPosition)
 
     // El siguiente artículo empieza debajo de lo más alto de esta fila, no encima.
     yPosition += Math.max(20, alto + 8)
@@ -3451,11 +3565,13 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // El bloque de totales (raya, subtotal, IVA, comisión y TOTAL) va completo en una página y arriba del pie fijo
   // (y=720): se mide ANTES de pintarlo. Si no, «TOTAL:» y su importe podían caer en páginas distintas (Codex D1 r2).
-  const renglonesDeTotales =
-    2 +
-    (purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0 ? 1 : 0) +
-    (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0 ? 1 : 0)
-  if (yPosition + 20 + 15 + renglonesDeTotales * 20 > 712) {
+  // Las líneas por tasa (sólo por renglón y con 2 o más tasas) van debajo del IVA, 14 pt cada una más 6 al final, en la misma página.
+  const lineasPorTasa = porRenglon ? lineasDelDesglosePorTasa(purchaseOrder) : []
+  // Con desglose, el IVA se imprime aunque sea $0.00, como en el detalle (Codex r2, R2-1); sin él, un IVA de $0 no se imprime.
+  const conIva = lineasPorTasa.length > 0 || (!!purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0)
+  const renglonesDeTotales = 2 + (conIva ? 1 : 0) + (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0 ? 1 : 0)
+  const altoDelDesglose = lineasPorTasa.length > 0 ? lineasPorTasa.length * 14 + 6 : 0
+  if (yPosition + 20 + 15 + renglonesDeTotales * 20 + altoDelDesglose > 712) {
     doc.addPage()
     yPosition = 50
   }
@@ -3475,10 +3591,22 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   yPosition += 20
 
   // Tax
-  if (purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0) {
-    doc.text(`${conTasa('IVA', purchaseOrder.taxRate.toNumber(), purchaseOrder.taxAmount.toNumber())}:`, 380, yPosition)
+  if (conIva) {
+    // Por renglón no hay una tasa única: «IVA estimado», sin porcentaje (el de cada renglón va en su columna).
+    const etiquetaIva = porRenglon ? 'IVA estimado' : conTasa('IVA', purchaseOrder.taxRate.toNumber(), purchaseOrder.taxAmount.toNumber())
+    doc.text(`${etiquetaIva}:`, 380, yPosition)
     montoAlaDerecha(doc, `$${conMiles(purchaseOrder.taxAmount.toFixed(2))}`, 560, yPosition)
     yPosition += 20
+    // De 300 a 560, pegadas a la derecha: un importe de millones cabe en una sola línea.
+    if (lineasPorTasa.length > 0) {
+      doc.fontSize(8)
+      for (const linea of lineasPorTasa) {
+        doc.text(linea, 300, yPosition - 6, { width: 260, align: 'right' })
+        yPosition += 14
+      }
+      doc.fontSize(10)
+      yPosition += 6
+    }
   }
 
   // Commission

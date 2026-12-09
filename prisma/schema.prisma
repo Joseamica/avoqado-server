@@ -2917,6 +2917,9 @@ model RawMaterial {
   // Costing
   costPerUnit    Decimal @db.Decimal(14, 8) // Current purchase price
   avgCostPerUnit Decimal @db.Decimal(14, 8) // Weighted average cost
+  /// IVA con que se COMPRA este insumo (hz:b269897f:D8). Aparte del IVA de venta de los productos. Sólo IVA_16, IVA_0 o EXENTO
+  /// (CHECK `RawMaterial_ivaCompra_ofrecido`, que Prisma no declara pero respeta: no lo quites).
+  ivaCompra IvaTratamiento @default(IVA_16)
 
   // Perishability
   perishable    Boolean @default(false)
@@ -3277,6 +3280,10 @@ model PurchaseOrderItem {
   rawMaterial   RawMaterial? @relation(fields: [rawMaterialId], references: [id], onDelete: Restrict)
   productId     String?
   product       Product?     @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  /// Tasa de IVA que usó ESTE renglón (hz:b269897f:D8). NULL = renglón en modo cabecera: su IVA sale de `PurchaseOrder.taxRate`.
+  /// CHECK `PurchaseOrderItem_ivaCompra_ofrecido`: NULL, IVA_16, IVA_0 o EXENTO.
+  ivaCompra IvaTratamiento?
 
   // Quantities
   quantityOrdered  Decimal @db.Decimal(12, 3)
