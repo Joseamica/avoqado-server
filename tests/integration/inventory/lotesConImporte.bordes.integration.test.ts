@@ -160,6 +160,19 @@ describe('lotes con importe · los bordes (T10)', () => {
       movimientos,
     }
   }
+  /** Codex r1 #5 (A4): lo que manda un panel que calcula en JS. Pasa la validación como 0.100 (15 dígitos), pero es otro número. */
+  const UN_DECIMO_EN_JS = 1 - 0.9
+  /** El importe del único lote del insumo y la suma de sus movimientos (I1), o null si el lote nació sin importe (apagado). */
+  async function importeDelLote(rm: string) {
+    const [l] = await prisma.stockBatch.findMany({
+      where: { rawMaterialId: rm },
+      select: { remainingQuantity: true, remainingValue: true },
+      orderBy: { createdAt: 'desc' },
+      take: 1,
+    })
+    const movs = await prisma.rawMaterialMovement.findMany({ where: { rawMaterialId: rm }, select: { costImpact: true }, take: 10 })
+    return { cantidad: txt(l.remainingQuantity), valor: txt(l.remainingValue), movimientos: movs.map(m => txt(m.costImpact)) }
+  }
   const saldo = async (rm: string) => txt((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rm } })).currentStock)
 
   const twins: Array<[string, boolean]> = [
@@ -262,6 +275,70 @@ describe('lotes con importe · los bordes (T10)', () => {
     })
   })
 
+  // ── Codex r1 #5 (A4): prendido, la diferencia se calcula y se guarda con la cantidad de 3 decimales (I4) ─────────────────────
+
+  it('prendido: 0.200 kg despachados por $100.01; diferencia 0.09999999999999998 y recibir 0.100 ⇒ Σ = $100.01 exacto', async () => {
+    fijarInterruptorDeLotes(new Date())
+    const origen = await insumo(origenVenue, '0.2', '500.05')
+    await prisma.stockBatch.create({
+      data: {
+        rawMaterialId: origen,
+        venueId: origenVenue,
+        batchNumber: `L-${tag()}`,
+        initialQuantity: N('0.2'),
+        remainingQuantity: N('0.2'),
+        remainingValue: N('100.01'),
+        unit: Unit.KILOGRAM,
+        costPerUnit: N('500.05'),
+        receivedDate: new Date(Date.now() - DIA),
+        status: BatchStatus.ACTIVE,
+      },
+    })
+    const destino = await insumo(venueId, '0', '500.05')
+    const t = await createInterVenueTransfer(
+      origenVenue,
+      {
+        mode: InterVenueTransferMode.PUSH,
+        sourceVenueId: origenVenue,
+        destinationVenueId: venueId,
+        items: [{ sourceRawMaterialId: origen, destinationRawMaterialId: destino, quantity: '0.2' }],
+      },
+      staffId,
+    )
+    const itemId = t.items[0].id
+    await dispatchInterVenueTransfer(origenVenue, t.id, { idempotencyKey: randomUUID(), items: [{ itemId, quantity: '0.2' }] }, staffId)
+    // Lo que manda un panel que calcula en JS: pasa la validación como 0.100 (15 dígitos), pero es otro número.
+    const diferencia = 1 - 0.9
+    expect(diferencia).toBe(0.09999999999999998)
+    await resolveInterVenueTransferVariance(
+      venueId,
+      t.id,
+      {
+        idempotencyKey: randomUUID(),
+        items: [{ itemId, quantity: diferencia, reason: InterVenueTransferVarianceReason.LOST_IN_TRANSIT }],
+      },
+      staffId,
+    )
+    await receiveInterVenueTransfer(venueId, t.id, { idempotencyKey: randomUUID(), items: [{ itemId, quantity: '0.1' }] }, staffId)
+
+    const [linea] = await prisma.interVenueTransferVarianceLine.findMany({ where: { itemId }, take: 5 })
+    const entro = await prisma.rawMaterialMovement.findMany({
+      where: { rawMaterialId: destino, type: RawMaterialMovementType.TRANSFER_IN },
+      select: { costImpact: true },
+      take: 5,
+    })
+    const salio = await prisma.rawMaterialMovement.findMany({
+      where: { rawMaterialId: origen, type: RawMaterialMovementType.TRANSFER_OUT },
+      select: { costImpact: true },
+      take: 5,
+    })
+    const sumaEntro = entro.reduce((acc, m) => acc.add(m.costImpact ?? 0), N(0))
+    const sumaSalio = salio.reduce((acc, m) => acc.add(m.costImpact ?? 0), N(0)).neg()
+    expect(txt(linea.quantity)).toBe('0.1')
+    expect([N(linea.costImpact!).toFixed(2), sumaEntro.toFixed(2), sumaSalio.toFixed(2)]).toEqual(['50.01', '50.00', '100.01'])
+    expect(N(linea.costImpact!).add(sumaEntro).toFixed(2)).toBe('100.01')
+  })
+
   // ── Codex r1 #8 (A5): la repetición de lo que se registró apagado no rebota por precisión ──────────────────────────────────
 
   describe('el traslado · repetir con la misma llave algo registrado apagado, ya prendido', () => {
@@ -358,6 +435,15 @@ describe('lotes con importe · los bordes (T10)', () => {
       }
     })
 
+    it('Codex r1 #5: agregar 1 − 0.9 kg a $500.05 — prendido el lote vale $50.01 (0.100 kg); apagado sin importe, como hoy', async () => {
+      const rm = await insumo(venueId, '0', '500.05')
+      expect(await errorDe(ajustar(rm, UN_DECIMO_EN_JS))).toBeNull()
+      // Apagado el movimiento lleva lo de hoy: 500.05 × 0.09999999999999998 a 4 decimales.
+      expect(await importeDelLote(rm)).toEqual(
+        prendido ? { cantidad: '0.1', valor: '50.01', movimientos: ['50.01'] } : { cantidad: '0.1', valor: null, movimientos: ['50.005'] },
+      )
+    })
+
     it(
       prendido ? 'tope: +$999,999.99 pasa y $999,999.995 se rechaza' : 'tope: $999,999.995 pasa y $1,000,000 se rechaza (hoy)',
       async () => {
@@ -404,6 +490,14 @@ describe('lotes con importe · los bordes (T10)', () => {
         expect(e).toBeNull()
         expect(txt((await creado(sku))!.currentStock)).toBe('1')
       }
+    })
+
+    it('Codex r1 #5: 1 − 0.9 kg a $500.05 — prendido el lote vale $50.01 (0.100 kg); apagado sin importe, como hoy', async () => {
+      const sku = `ALTA-${tag()}`
+      expect(await errorDe(alta(sku, UN_DECIMO_EN_JS, 500.05))).toBeNull()
+      expect(await importeDelLote((await creado(sku))!.id)).toEqual(
+        prendido ? { cantidad: '0.1', valor: '50.01', movimientos: ['50.01'] } : { cantidad: '0.1', valor: null, movimientos: [null] },
+      )
     })
 
     it('R12: una existencia que vale $999,999.995 — apagado se crea como hoy; prendido 400 y no se crea', async () => {
@@ -472,8 +566,8 @@ describe('lotes con importe · los bordes (T10)', () => {
   describe.each(twins)('la recepción de compra · %s', (_n, prendido) => {
     beforeEach(() => fijarInterruptorDeLotes(prendido ? new Date() : null))
 
-    async function orden() {
-      const rm = await insumo(venueId, '0', '10')
+    async function orden(precio = '10') {
+      const rm = await insumo(venueId, '0', precio)
       const supplier = await prisma.supplier.create({ data: { venueId, name: `Proveedor ${tag()}` } })
       const po = await prisma.purchaseOrder.create({
         data: {
@@ -495,8 +589,8 @@ describe('lotes con importe · los bordes (T10)', () => {
           quantityReceived: N(0),
           receiveStatus: PurchaseOrderItemStatus.PENDING,
           unit: Unit.KILOGRAM,
-          unitPrice: N(10),
-          total: N(100),
+          unitPrice: N(precio),
+          total: N(precio).mul(10),
         },
       })
       return { rm, poId: po.id, itemId: item.id }
@@ -504,25 +598,30 @@ describe('lotes con importe · los bordes (T10)', () => {
     const recibido = async (itemId: string) =>
       txt((await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: itemId } })).quantityReceived)
 
-    const caminos: Array<[string, (o: Awaited<ReturnType<typeof orden>>) => Promise<unknown>]> = [
+    // Cada camino recibe la entrega (`delta`) y lo recibido en total (`total`): el renglón del panel manda el total.
+    type Camino = (o: Awaited<ReturnType<typeof orden>>, delta?: number, total?: number) => Promise<unknown>
+    const caminos: Array<[string, Camino]> = [
       [
         'POST /receive',
-        o =>
+        (o, delta = 1.0004) =>
           receivePurchaseOrder(
             venueId,
             o.poId,
-            { receivedDate: new Date().toISOString(), items: [{ purchaseOrderItemId: o.itemId, quantityReceived: 1.0004 }] },
+            { receivedDate: new Date().toISOString(), items: [{ purchaseOrderItemId: o.itemId, quantityReceived: delta }] },
             staffId,
           ),
       ],
       [
         '«Recibir» del renglón',
-        o => {
-          const data: UpdatePurchaseOrderItemStatusDto = { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 1.0004 }
+        (o, _delta, total = 1.0004) => {
+          const data: UpdatePurchaseOrderItemStatusDto = { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: total }
           return updatePurchaseOrderItemStatus(venueId, o.poId, o.itemId, data, staffId)
         },
       ],
-      ['móvil sin número de envío', o => receiveStock(o.poId, venueId, [{ itemId: o.itemId, receivedQuantity: 1.0004 }], staffId)],
+      [
+        'móvil sin número de envío',
+        (o, delta = 1.0004) => receiveStock(o.poId, venueId, [{ itemId: o.itemId, receivedQuantity: delta }], staffId),
+      ],
     ]
 
     it.each(caminos)('%s con 1.0004 kg — apagado entra 1.000; prendido 400 sin escribir', async (_c, recibir) => {
@@ -539,5 +638,20 @@ describe('lotes con importe · los bordes (T10)', () => {
         expect(await recibido(o.itemId)).toBe('1')
       }
     })
+
+    // Codex r1 #5 (A4): un renglón que ya recibió apagado no lleva la tarifa (T6) y el importe sale de la cantidad recibida.
+    it.each(caminos)(
+      '%s, Codex r1 #5: tras 1 kg apagado, otra entrega de 1 − 0.9 kg a $500.05 — prendido el lote nuevo vale $50.01',
+      async (_c, recibir) => {
+        const o = await orden('500.05')
+        fijarInterruptorDeLotes(null)
+        expect(await errorDe(recibir(o, 1, 1))).toBeNull()
+        fijarInterruptorDeLotes(prendido ? new Date() : null)
+        expect(await errorDe(recibir(o, UN_DECIMO_EN_JS, 1.2 - 0.1))).toBeNull()
+        const { cantidad, valor } = await importeDelLote(o.rm)
+        expect([cantidad, valor]).toEqual(prendido ? ['0.1', '50.01'] : ['0.1', null])
+        expect(await recibido(o.itemId)).toBe('1.1')
+      },
+    )
   })
 })

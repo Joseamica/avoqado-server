@@ -989,7 +989,9 @@ export async function resolveInterVenueTransferVariance(
       inputIds.add(varianceItem.itemId)
       const item = transfer.items.find(candidate => candidate.id === varianceItem.itemId)
       if (!item) throw new AppError('La resolución contiene un insumo ajeno al traslado', 400)
-      const quantity = new Decimal(varianceItem.quantity)
+      // Prendido, la de 3 decimales (Codex r1 #5): `0.09999999999999998` pasó la validación como 0.100 y con ella se calcula y se
+      // guarda, como la recepción. Apagado, la de hoy.
+      const quantity = prendido ? new Decimal(varianceItem.quantity).toDecimalPlaces(3) : new Decimal(varianceItem.quantity)
       const nextResolved = new Decimal(item.quantityVarianceResolved).add(quantity)
       assertTransferQuantities({
         requested: item.quantityRequested,

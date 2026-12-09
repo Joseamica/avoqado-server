@@ -45,6 +45,15 @@ export function rechazarSiExcedeLaPrecision(prendido: boolean, cantidad: unknown
 }
 
 /**
+ * Prendido, después de `rechazarSiExcedeLaPrecision`: la cantidad con que se CALCULA y se GUARDA, a 3 decimales (Codex r1 #5). El panel
+ * manda `1 - 0.9` = 0.09999999999999998, que pasa como 0.100 y entra como 0.100, pero a $500.05 valía $50.00 en vez de $50.01.
+ * Apagado, la misma cantidad: lo de hoy.
+ */
+export function cantidadDelInventario(prendido: boolean, cantidad: number): number {
+  return prendido ? new Decimal(cantidad).toDecimalPlaces(3).toNumber() : cantidad
+}
+
+/**
  * El tope de un importe que nace a centavos (spec §8, R12): `RawMaterialMovement.costImpact` es `Decimal(10,4)` y llega hasta
  * 999,999.9999, pero a centavos 999,999.995 ya es 1,000,000.00. Prendido el tope es éste; apagado, el de hoy (1,000,000).
  */

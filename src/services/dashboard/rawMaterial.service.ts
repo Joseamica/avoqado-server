@@ -30,7 +30,7 @@ import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUp
 import type { PostingFence } from '../inventory/postingFence'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import { centavos, interruptorDeLotes } from '../inventory/importeDelLote'
-import { TOPE_DEL_IMPORTE_A_CENTAVOS, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
+import { TOPE_DEL_IMPORTE_A_CENTAVOS, cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { claseDeLaVenta, creditoDeVentaNueva, guardarCreditoDelRegreso, ventaDelReembolso } from '../inventory/regresoConImporte'
 
 function calculateRawMaterialRecipeCostV1(
@@ -281,6 +281,7 @@ export async function createRawMaterial(
     // T10, prendido: la existencia inicial con más de 3 decimales, o que vale desde $999,999.995 (R12: a centavos ya es
     // $1,000,000.00), se rechaza antes de crear nada. Apagado, lo de hoy.
     rechazarSiExcedeLaPrecision(prendido, data.currentStock, data.name)
+    data = { ...data, currentStock: cantidadDelInventario(prendido, data.currentStock) }
     if (prendido) {
       const valor = new Decimal(data.currentStock).mul(data.costPerUnit || 0).abs()
       if (valor.greaterThanOrEqualTo(TOPE_DEL_IMPORTE_A_CENTAVOS)) throw new AppError(textoDelTopeDelImporte(data.currentStock, valor), 400)
@@ -739,6 +740,7 @@ export async function adjustStock(
   }
   // T10, prendido: más de 3 decimales se rechaza antes de escribir (la existencia guarda 3 y redondearía en silencio).
   rechazarSiExcedeLaPrecision(prendido, data.quantity, rawMaterial.name)
+  data = { ...data, quantity: cantidadDelInventario(prendido, data.quantity) }
 
   const previousStock = rawMaterial.currentStock
   const newStock = previousStock.add(data.quantity)
