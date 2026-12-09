@@ -81,6 +81,13 @@ describe('D8 · alta por renglón', () => {
     expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
   })
 
+  it('un IVA fuera de IVA_16, IVA_0 y EXENTO (llamada interna) es 400, no un error 500', async () => {
+    const items = renglones(true)
+    ;(items[1] as { ivaCompra?: string }).ivaCompra = 'IVA_8'
+    await expect(crear(orden(items))).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('IVA_8') })
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
   it('mezclados (unos con IVA y otros sin) se rechaza sin escribir nada', async () => {
     const items = renglones(true)
     delete (items[1] as { ivaCompra?: string }).ivaCompra

@@ -57,6 +57,7 @@ import { utcTs } from '../../utils/sqlDates'
 import {
   calcularTotalesDeOrden,
   calcularTotalesPorRenglon,
+  IVAS_DE_COMPRA,
   type IvaCompra,
   importeDelRenglon,
   importeDeTasa,
@@ -973,6 +974,23 @@ async function checkDuplicatePurchaseOrder(
   }
 }
 
+/**
+ * D8: ¿la petición va por renglón? Todos los renglones traen `ivaCompra` (por renglón) o ninguno (cabecera, como D51).
+ * El servicio no confía en que el esquema del panel haya corrido (el asistente del chat y otras rutas internas no pasan por él):
+ * una mezcla o un valor fuera de IVA_16, IVA_0 y EXENTO se rechaza con 400 antes de escribir. Alta y edición lo usan igual.
+ */
+function ivaPorRenglonDeLaPeticion(items: Array<{ ivaCompra?: string | null }>): boolean {
+  const conIva = items.filter(item => item.ivaCompra)
+  if (conIva.length > 0 && conIva.length < items.length) {
+    throw new AppError('Todos los renglones deben traer su IVA de compra, o ninguno.', 400)
+  }
+  const invalido = conIva.find(item => !(IVAS_DE_COMPRA as readonly string[]).includes(item.ivaCompra as string))
+  if (invalido) {
+    throw new AppError(`El IVA de compra «${invalido.ivaCompra}» no es válido. Usa ${IVAS_DE_COMPRA.join(', ')}.`, 400)
+  }
+  return conIva.length > 0
+}
+
 export async function createPurchaseOrder(
   venueId: string,
   data: CreatePurchaseOrderDto,
@@ -985,13 +1003,7 @@ export async function createPurchaseOrder(
     throw new ConflictError('Cambió la cuenta. Vuelve a entrar con la cuenta que inició la orden.', 'PURCHASE_ORDER_ACTOR_CHANGED')
   }
   const fromDashboard = origin === 'dashboard'
-  // D8: todos con IVA de compra o ninguno. El servicio no confía en que el esquema del panel haya corrido (el asistente del chat
-  // y otras rutas internas no pasan por él): una mezcla se rechaza antes de escribir.
-  const conIva = data.items.filter(item => item.ivaCompra).length
-  if (conIva > 0 && conIva < data.items.length) {
-    throw new AppError('Todos los renglones deben traer su IVA de compra, o ninguno.', 400)
-  }
-  const porRenglon = conIva > 0
+  const porRenglon = ivaPorRenglonDeLaPeticion(data.items)
   const prepare = async (db: Prisma.TransactionClient = prisma) => {
     // Verify supplier exists and belongs to venue
     const supplier = await db.supplier.findFirst({
@@ -1169,6 +1181,8 @@ export async function updatePurchaseOrder(
   data: UpdatePurchaseOrderDto,
   staffId?: string,
 ): Promise<PurchaseOrder> {
+  // D8: el modo (por renglón o cabecera) lo dice la petición; una mezcla o un IVA inválido se rechaza antes de escribir.
+  const porRenglon = data.items ? ivaPorRenglonDeLaPeticion(data.items) : false
   return savePurchaseOrder({ venueId, kind: 'edit', orderId: purchaseOrderId }, data, async tx => {
     // Reorder confirmation reads open lines under the same lock.
     if (data.items || data.status) await apartarFolio(tx, venueId)
@@ -1208,7 +1222,10 @@ export async function updatePurchaseOrder(
         data.items.some((item, index) => {
           const saved = existingOrder.items[index]
           const sameLine = legacyEdit || item.id === saved.id
-          return !sameLine || purchaseLineKey(item) !== purchaseLineKey(saved)
+          // D8: el mismo renglón también en su IVA. Sin `ivaCompra` (pestaña anterior) no se compara: una edición vieja que no
+          // cambió nada no toca los renglones; con él, un valor distinto del guardado (o un NULL de cabecera) es un cambio.
+          const mismoIva = !item.ivaCompra || item.ivaCompra === saved.ivaCompra
+          return !sameLine || purchaseLineKey(item) !== purchaseLineKey(saved) || !mismoIva
         }))
         ? data.items
         : undefined
@@ -1252,10 +1269,14 @@ export async function updatePurchaseOrder(
       // queda diciendo "no he recibido nada" con la mercancía ya en el almacén, así que
       // volver a recibirla la cuenta DOS VECES. Editar cantidades y precios de lo que ya
       // llegó tampoco tiene sentido de negocio: lo que llegó, llegó.
-      const conRecepciones = existingOrder.items.filter(i => new Decimal(i.quantityReceived).greaterThan(0))
+      // D8: también cuenta un renglón ya marcado (Dañado, No procesado…) aunque no haya recibido nada: cambiar su IVA (o cualquier
+      // renglón) lo recrearía en PENDIENTE y borraría esa decisión de la recepción.
+      const conRecepciones = existingOrder.items.filter(
+        i => new Decimal(i.quantityReceived).greaterThan(0) || i.receiveStatus !== PurchaseOrderItemStatus.PENDING,
+      )
       if (conRecepciones.length > 0) {
         throw new AppError(
-          `Esta orden ya tiene ${conRecepciones.length} renglón(es) con mercancía recibida y sus renglones no se pueden reemplazar. ` +
+          `Esta orden ya tiene ${conRecepciones.length} renglón(es) con recepción registrada y sus renglones no se pueden reemplazar. ` +
             `Ajusta la cantidad recibida desde la recepción del renglón, o cancela la orden y crea una nueva.`,
           400,
         )
@@ -1269,12 +1290,21 @@ export async function updatePurchaseOrder(
       // cuadrar consigo mismo y el proveedor recibía un total menor al pactado.
       // Al crear sí se sumaba (ver `createPurchaseOrder`); que los dos caminos
       // calcularan distinto es la causa raíz, por eso ahora se calcula igual.
-      const totales = calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
+      // D8: por renglón (todos con `ivaCompra`) la cuenta sale de cada renglón y la cabecera guarda la tasa derivada para los
+      // lectores viejos; sin `ivaCompra`, D51 tal cual con la tasa de la orden.
+      const porLinea = porRenglon
+        ? calcularTotalesPorRenglon(
+            replaceItems.map(item => ({ ...item, ivaCompra: item.ivaCompra as IvaCompra })),
+            existingOrder.commissionRate,
+          )
+        : undefined
+      const totales = porLinea ?? calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
       const overflow = purchaseOrderHeaderOverflow(totales)
       if (overflow) throw new AppError(overflow, 400)
 
       updateData = {
         ...updateData,
+        ...(porLinea ? { taxRate: porLinea.taxRate } : {}),
         subtotal: totales.subtotal,
         taxAmount: totales.taxAmount,
         commission: totales.commission,
@@ -1309,6 +1339,8 @@ export async function updatePurchaseOrder(
                   quantityReceived: 0,
                   presentationName: saved?.presentationName ?? presentation?.name ?? null,
                   presentationFactor: saved?.presentationFactor ?? presentation?.factor ?? null,
+                  // D8: el renglón recreado lleva su IVA sólo en una orden por renglón; en cabecera, NULL explícito (D51).
+                  ivaCompra: porRenglon ? item.ivaCompra : null,
                 }
               }),
             },

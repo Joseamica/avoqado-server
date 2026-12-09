@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import prisma from '@/utils/prismaClient'
-import { createPurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
+import { createPurchaseOrder, updatePurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
 import { ivaDeCompraDelProducto } from '@/services/shared/ivaDeCompra'
 import type { CreatePurchaseOrderDto } from '@/schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -233,5 +233,207 @@ describe('D8 · alta de una orden de compra por renglón', () => {
 
     expect(b.id).toBe(a.id)
     expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(1)
+  })
+
+  // ---------------------------------------------------------------------------------------------------------------------
+  // Tarea 6 · edición de renglones (spec §5.1 y §5.4)
+  // ---------------------------------------------------------------------------------------------------------------------
+  describe('edición de renglones', () => {
+    // Orden por renglón de $216 (tortilla IVA_0 + queso IVA_16), borrador.
+    const ordenPorRenglon = async (n: Negocio) => (await createPurchaseOrder(n.venueId, peticion(n, renglonesMixtos(n)), n.staffId)).id
+    // Orden vieja (D51, en cabecera): los dos renglones sin ivaCompra, 16 % a todo = $232.
+    const ordenEnCabecera = async (n: Negocio) =>
+      (
+        await createPurchaseOrder(
+          n.venueId,
+          peticion(
+            n,
+            renglonesMixtos(n).map(({ ivaCompra: _iva, ...r }) => r),
+          ),
+          n.staffId,
+        )
+      ).id
+
+    // Lo que manda el panel nuevo: cada renglón guardado con su id y su IVA.
+    const comoLoMandaElPanel = (orden: Awaited<ReturnType<typeof leer>>) =>
+      orden.items.map(i => ({
+        id: i.id,
+        rawMaterialId: i.rawMaterialId!,
+        quantityOrdered: Number(i.quantityOrdered),
+        unit: i.unit,
+        unitPrice: Number(i.unitPrice),
+        ...(i.ivaCompra ? { ivaCompra: i.ivaCompra } : {}),
+      }))
+    // Lo que manda una pestaña anterior: sin id y sin ivaCompra.
+    const comoLoMandaLaPestanaVieja = (orden: Awaited<ReturnType<typeof leer>>) =>
+      comoLoMandaElPanel(orden).map(({ id: _id, ivaCompra: _iva, ...r }) => r)
+
+    const servilletas = async (n: Negocio, ivaCompra?: 'IVA_16') => {
+      const insumo = await prisma.rawMaterial.create({
+        data: {
+          venueId: n.venueId,
+          name: `Servilletas ${randomUUID()}`,
+          sku: `D8-SERV-${randomUUID()}`.slice(0, 60),
+          category: 'OTHER',
+          currentStock: new Decimal(0),
+          unit: 'KILOGRAM',
+          unitType: 'WEIGHT',
+          minimumStock: new Decimal(0),
+          reorderPoint: new Decimal(10),
+          costPerUnit: new Decimal(10),
+          avgCostPerUnit: new Decimal(10),
+        },
+      })
+      return {
+        rawMaterialId: insumo.id,
+        quantityOrdered: 10,
+        unit: 'KILOGRAM' as const,
+        unitPrice: 10,
+        ...(ivaCompra ? { ivaCompra } : {}),
+      }
+    }
+
+    it('pestaña vieja que sólo cambia la nota: renglones, importes y ivaCompra intactos', async () => {
+      const n = await negocio()
+      const id = await ordenPorRenglon(n)
+      const antes = await leer(id)
+
+      await updatePurchaseOrder(n.venueId, id, { notes: 'sólo la nota', items: comoLoMandaLaPestanaVieja(antes) } as never, n.staffId)
+
+      const despues = await leer(id)
+      expect(despues.notes).toBe('sólo la nota')
+      expect(importes(despues)).toEqual(['200.00', '16.00', '216.00'])
+      expect(despues.taxRate.toFixed(4)).toBe('0.0800')
+      expect(despues.items.map(i => [i.id, i.ivaCompra])).toEqual(antes.items.map(i => [i.id, i.ivaCompra]))
+    })
+
+    it('pestaña vieja que agrega un tercer artículo sin ivaCompra: cabecera al 8 % (D51) y todos los renglones en NULL', async () => {
+      const n = await negocio()
+      const id = await ordenPorRenglon(n)
+      const antes = await leer(id)
+      const items = [...comoLoMandaLaPestanaVieja(antes), await servilletas(n)]
+
+      await updatePurchaseOrder(n.venueId, id, { items } as never, n.staffId)
+
+      const despues = await leer(id)
+      expect(despues.taxRate.toFixed(4)).toBe('0.0800')
+      expect(importes(despues)).toEqual(['300.00', '24.00', '324.00'])
+      expect(despues.items).toHaveLength(3)
+      expect(despues.items.map(i => i.ivaCompra)).toEqual([null, null, null])
+    })
+
+    it('panel nuevo que agrega un tercer artículo con ivaCompra: sigue por renglón ($300 + $32 = $332)', async () => {
+      const n = await negocio()
+      const id = await ordenPorRenglon(n)
+      const antes = await leer(id)
+      const items = [...comoLoMandaElPanel(antes), await servilletas(n, 'IVA_16')]
+
+      await updatePurchaseOrder(n.venueId, id, { items } as never, n.staffId)
+
+      const despues = await leer(id)
+      expect(importes(despues)).toEqual(['300.00', '32.00', '332.00'])
+      expect(despues.items.map(i => i.ivaCompra).sort()).toEqual(['IVA_0', 'IVA_16', 'IVA_16'])
+      // 32 / 300 = 0.10666… → la tasa de cabecera, a 4 decimales
+      expect(despues.taxRate.toFixed(4)).toBe('0.1067')
+    })
+
+    it('🔴 con un renglón «Dañado» (0 recibido, orden PARTIAL): cambiar el IVA de un renglón se rechaza con 400 y no escribe; sólo la nota sí se guarda', async () => {
+      const n = await negocio()
+      const id = await ordenPorRenglon(n)
+      const antes = await leer(id)
+      await prisma.purchaseOrderItem.update({ where: { id: antes.items[1].id }, data: { receiveStatus: 'DAMAGED' } })
+      await prisma.purchaseOrder.update({ where: { id }, data: { status: 'PARTIAL' } })
+      const conDano = await leer(id)
+
+      const cambiaElIva = comoLoMandaElPanel(conDano).map(i => (i.rawMaterialId === n.tortillaId ? { ...i, ivaCompra: 'IVA_16' } : i))
+      await expect(updatePurchaseOrder(n.venueId, id, { items: cambiaElIva } as never, n.staffId)).rejects.toMatchObject({
+        statusCode: 400,
+        message: expect.stringContaining('con recepción registrada'),
+      })
+      const intacta = await leer(id)
+      expect(importes(intacta)).toEqual(['200.00', '16.00', '216.00'])
+      expect(intacta.items.map(i => [i.id, i.ivaCompra, i.receiveStatus])).toEqual(
+        conDano.items.map(i => [i.id, i.ivaCompra, i.receiveStatus]),
+      )
+
+      // Los mismos renglones sin ivaCompra (una pestaña anterior que sólo cambia la nota): no se reemplaza nada.
+      await updatePurchaseOrder(n.venueId, id, { notes: 'la nota sí', items: comoLoMandaLaPestanaVieja(conDano) } as never, n.staffId)
+      const conNota = await leer(id)
+      expect(conNota.notes).toBe('la nota sí')
+      expect(conNota.items.map(i => [i.id, i.ivaCompra, i.receiveStatus])).toEqual(
+        conDano.items.map(i => [i.id, i.ivaCompra, i.receiveStatus]),
+      )
+    })
+
+    it('orden vieja en cabecera + panel nuevo sin ivaCompra: como D51 (16 % de la orden, renglones en NULL)', async () => {
+      const n = await negocio()
+      const id = await ordenEnCabecera(n)
+      const antes = await leer(id)
+      const items = [...comoLoMandaElPanel(antes), await servilletas(n)] // el panel nuevo, sin ivaCompra en ninguno
+
+      await updatePurchaseOrder(n.venueId, id, { items } as never, n.staffId)
+
+      const despues = await leer(id)
+      expect(despues.taxRate.toFixed(4)).toBe('0.1600')
+      expect(importes(despues)).toEqual(['300.00', '48.00', '348.00'])
+      expect(despues.items.map(i => i.ivaCompra)).toEqual([null, null, null])
+    })
+
+    it('orden vieja en cabecera + panel nuevo con ivaCompra en todos: pasa a por renglón', async () => {
+      const n = await negocio()
+      const id = await ordenEnCabecera(n)
+      const antes = await leer(id)
+      const items = comoLoMandaElPanel(antes).map(i => ({ ...i, ivaCompra: i.rawMaterialId === n.tortillaId ? 'IVA_0' : 'IVA_16' }))
+
+      await updatePurchaseOrder(n.venueId, id, { items } as never, n.staffId)
+
+      const despues = await leer(id)
+      expect(importes(despues)).toEqual(['200.00', '16.00', '216.00'])
+      expect(despues.taxRate.toFixed(4)).toBe('0.0800')
+    })
+
+    it('el mismo JSON viejo de edición da la misma huella de reintento que antes de D8 y el reintento devuelve la misma respuesta', async () => {
+      const n = await negocio()
+      const id = await ordenEnCabecera(n)
+      const antes = await leer(id)
+      const operationId = randomUUID()
+      const viejo = { operationId, notes: 'reintento', items: comoLoMandaLaPestanaVieja(antes) }
+
+      const a = await updatePurchaseOrder(n.venueId, id, viejo as never, n.staffId)
+      const b = await updatePurchaseOrder(n.venueId, id, viejo as never, n.staffId)
+      expect(b).toEqual(JSON.parse(JSON.stringify(a))) // la respuesta guardada, tal como se serializó
+
+      // La huella de antes de D8: sha256 del JSON canónico (llaves ordenadas) de {kind, orderId, venueId, payload} sin `ivaCompra`.
+      const ordenar = (_k: string, v: unknown) =>
+        v && typeof v === 'object' && !Array.isArray(v)
+          ? Object.fromEntries(
+              Object.keys(v)
+                .sort()
+                .map(k => [k, (v as Record<string, unknown>)[k]]),
+            )
+          : v
+      const { operationId: _op, ...payload } = viejo
+      const huellaDeAntes = createHash('sha256')
+        .update(JSON.stringify({ venueId: n.venueId, kind: 'edit', orderId: id, payload }, ordenar))
+        .digest('hex')
+      const guardada = await prisma.purchaseOrderOperation.findFirstOrThrow({ where: { venueId: n.venueId, operationId } })
+      expect(guardada.requestHash).toBe(huellaDeAntes)
+    })
+
+    it('renglones mezclados (unos con IVA y otros sin): 400 y no escribe', async () => {
+      const n = await negocio()
+      const id = await ordenPorRenglon(n)
+      const antes = await leer(id)
+      const items = comoLoMandaElPanel(antes)
+      delete (items[1] as { ivaCompra?: string }).ivaCompra
+
+      await expect(updatePurchaseOrder(n.venueId, id, { notes: 'no debe guardarse', items } as never, n.staffId)).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'Todos los renglones deben traer su IVA de compra, o ninguno.',
+      })
+      const despues = await leer(id)
+      expect(despues.notes).toBeNull()
+      expect(importes(despues)).toEqual(['200.00', '16.00', '216.00'])
+    })
   })
 })
