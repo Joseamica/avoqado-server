@@ -25,7 +25,10 @@ import { PrismaClient, BatchStatus, Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { areUnitsCompatible, convertUnit } from '../src/utils/unitConversion'
 
-const prisma = new PrismaClient()
+// «Lotes con importe» (hz:77bc0e80:D41): este cliente no trae el omit global de src/utils/prismaClient.ts; sin el suyo, cada
+// SELECT/RETURNING de lotes pediría la columna nueva del importe (también en --dry-run, y apagado). Mismas llaves que el global
+// (lo vigila tests/unit/architecture/clientesPropiosSinElImporte.test.ts).
+const prisma = new PrismaClient({ omit: { stockBatch: { remainingValue: true } } })
 
 const DEFAULT_VENUE_ID = 'cmisvi38o001fhr2828ygmxi2' // Mindform
 
