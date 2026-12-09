@@ -8,6 +8,7 @@
  * Pedir = dos partes. Bajo candado (clase → reserva → ficha → fila del código) se revalida todo y se CUENTA la entrega; fuera
  * de la transacción se manda una sola vez por canal, sin reintentos ni estado por canal. Una entrega incierta cuenta igual.
  */
+import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import { createHmac } from 'crypto'
 import { Prisma } from '@prisma/client'
 
@@ -166,7 +167,7 @@ export function contactoEditadoTrasLaReserva(reserva: ReservaDelCodigo, ficha: F
 /** Lanza el 409 / 422 del kiosco si la reserva ya no admite llegada o la ventana está cerrada (CHECKED_IN no lanza). */
 export async function validarVentanaDelCodigo(tx: Prisma.TransactionClient, venueId: string, reserva: ReservaDelCodigo, now: Date) {
   if (decideCheckIn(reserva.status) === 'NOT_CHECKINABLE') {
-    throw new ConflictError(`La reservacion esta en estado ${reserva.status} y ya no admite check-in`, RESERVATION_NOT_CHECKINABLE)
+    throw new ConflictError(`No se puede marcar la llegada: ${laCitaEsta(reserva.status)}.`, RESERVATION_NOT_CHECKINABLE)
   }
   const noShowGraceMin = (await getReservationSettings(venueId, tx)).scheduling.noShowGraceMin
   if (!evaluateKioskWindow({ startsAt: reserva.startsAt, now, noShowGraceMin })) {

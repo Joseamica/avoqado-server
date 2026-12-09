@@ -1,4 +1,8 @@
 import crypto from 'crypto'
+import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCancelar'
+import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
+import { laCitaEsta } from '@/services/reservation/estadoDeCita'
+import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
@@ -25,6 +29,7 @@ import { withSerializableRetry } from '@/utils/serializableRetry'
 import {
   applyBufferToEndsAt,
   assertLegacyAppointmentDurationFloor,
+  resolveAppointmentBaseDurationIfAllAppointments,
   resolveBufferAfterMin,
   normalizeBookedProductIds,
   reservationBookedProductIds,
@@ -297,6 +302,13 @@ const audienciaDelIlimitado = (writeOrigin: WriteOrigin): Audiencia =>
 export interface ReservationWriteContext {
   writeOrigin: WriteOrigin
   allowOverCapacity?: boolean
+  /**
+   * hz:fa9494ad:D9: el POS nuevo pide revisar si ya hay una cita activa de la misma persona, a la misma hora y con los mismos
+   * servicios (409 POSSIBLE_DUPLICATE_RESERVATION). Sin la bandera, nada cambia (panel, POS viejo, iOS, MCP, página, kiosco).
+   */
+  checkDuplicates?: boolean
+  /** hz:fa9494ad:D9: «Crear otra»: la persona ya vio la cita que existe y quiere otra igual. */
+  allowDuplicate?: boolean
   windowSemantics?: 'base'
   /** Tenant/live-preflighted candidate token; all identity and authorization is repeated under row lock. */
   appointmentHoldId?: string
@@ -434,6 +446,23 @@ export async function createReservation(
         throw new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
       }
 
+      // hz:fa9494ad:D9: ANTES de los rechazos de agenda (cupo, profesionista ocupada): con la misma cita ya creada, lo primero que
+      // ve RECEPCIÓN es su folio, no «el horario está lleno» (Codex p1 #1).
+      // Codex r3 #2: también el tipo viejo `SERVICE`, que el POS sigue ofreciendo; nunca las clases.
+      const esDeServicio =
+        bookedProductIds.length > 0 &&
+        products.length === bookedProductIds.length &&
+        products.every(selected => selected.type === 'APPOINTMENTS_SERVICE' || selected.type === 'SERVICE')
+      if (context.checkDuplicates && !context.allowDuplicate && esDeServicio) {
+        const existing = await buscarCitaIgual(tx, venueId, {
+          startsAt: data.startsAt,
+          productIds: bookedProductIds,
+          customerId: data.customerId,
+          guestPhone: data.guestPhone,
+        })
+        if (existing) throw new ConflictError(MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION, { existing })
+      }
+
       let modifierRows: ResolvedModifierRow[]
       let modifierDelta: Prisma.Decimal
       let finalEndsAt: Date
@@ -477,7 +506,16 @@ export async function createReservation(
         modifierRows = modifiers.persistRows
         modifierDelta = modifiers.totalDelta
 
-        finalDuration = data.duration + modifiers.totalDurationDelta
+        // hz:fa9494ad:D6: la página de reservas (sin `windowSemantics: base`) manda el horario que le ofreció la disponibilidad, que
+        // YA trae los minutos de los extras. Para ella la cita dura lo del catálogo + los extras, una vez, y su ventana es ésa;
+        // sumárselos a su ventana la alargaba otra vez (servicio de 30 + extra de 5 quedaba de 40). La app de la clienta (legacy)
+        // sigue como estaba: con su propia duración por omisión, la ventana y la duración se separarían (Codex r1 #4).
+        const baseDelCatalogo =
+          isAppointment && context.writeOrigin === 'PUBLIC' && modifiers.totalDurationDelta !== 0
+            ? await resolveAppointmentBaseDurationIfAllAppointments(tx, { venueId, productIds: bookedProductIds, settings })
+            : null
+
+        finalDuration = (baseDelCatalogo ?? data.duration) + modifiers.totalDurationDelta
         if (!Number.isInteger(finalDuration) || finalDuration < 1 || finalDuration > 1_440) {
           throw new BadRequestError('La duración final debe estar entre 1 y 1440 minutos')
         }
@@ -496,7 +534,7 @@ export async function createReservation(
         const rawEndsAtWithModifiers =
           modifiers.totalDurationDelta === 0 ? data.endsAt : new Date(data.endsAt.getTime() + modifiers.totalDurationDelta * 60_000)
         const minimumEndsAt = new Date(data.startsAt.getTime() + finalDuration * 60_000)
-        finalEndsAt = minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
+        finalEndsAt = baseDelCatalogo !== null || minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
       }
 
@@ -717,7 +755,7 @@ export async function createReservation(
           ahora: new Date(),
         })
         if (staffConflicts.length > 0 || conApartadoDePago) {
-          throw new ConflictError('Este horario ya esta reservado para este miembro del equipo')
+          throw new ConflictError(MENSAJE_CHOQUE_DE_ESPECIALISTA, CHOQUE_DE_ESPECIALISTA)
         }
       }
 
@@ -1514,6 +1552,9 @@ export async function cancelReservation(
     }
   }
 
+  // hz:fa9494ad:D1: el anticipo que seguía por pagar ya no se puede pagar: su liga se vence (sin esperar a Stripe).
+  vencerLigasAlCancelar([updated])
+
   return Object.assign(updated, refundResult, { yaEstabaCancelada: false as const })
 }
 
@@ -1715,7 +1756,7 @@ export async function updateReservation(
 
     // Only allow updates on PENDING or CONFIRMED reservations
     if (!['PENDING', 'CONFIRMED'].includes(reservation.status)) {
-      throw new BadRequestError(`No se puede modificar una reservacion con estado ${reservation.status}`)
+      throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
     }
 
     // hz:ea4f509b:D2: una reserva de CLASE no cambia de hora sola: se mueve a otra clase (rescheduleClassReservation). Aquí la hora

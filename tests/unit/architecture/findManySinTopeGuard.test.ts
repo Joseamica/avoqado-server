@@ -267,7 +267,6 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/reservationSettings.service.ts': 3,
   'src/services/dashboard/reservationWaitlist.service.ts': 1,
   'src/services/dashboard/review.dashboard.service.ts': 1,
-  'src/services/dashboard/rolePermission.service.ts': 1,
   'src/services/dashboard/sale-verification.dashboard.service.ts': 3,
   'src/services/dashboard/sale-verification.org.dashboard.service.ts': 3,
   'src/services/dashboard/sales-summary.dashboard.service.ts': 2,
