@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T14:07:47.077Z",
-  "approvedHash": "8b7d522ad08a6725ecda8ed6c8223df721b7f4d8d53d6a0d91e987a80683758d",
+  "approvedAt": "2026-12-09T15:02:15.533Z",
+  "approvedHash": "d76c63da5a347720bac9872b520f7a9310ab4ace75225718c5b79c2066bf28fd",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -151,6 +151,15 @@
         "inventory:create",
         "inventory:update",
         "inventory:adjust"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "android/inventario/recibir-mercancia": {
+      "sha256": "e4759fc1f609e7ffd10b7569b203e52c36e3f0649cbbd79150a561d15e149c47",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -776,6 +785,15 @@
       "sha256": "64e7dd3cadbff0d37b98947816d593101ff97ef37c856f9e5c2bfdb19c757dc9",
       "requiredPermissions": [
         "menu:read"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/inventario/recibir-mercancia": {
+      "sha256": "ce74c0f74203a8ac0e4280be21beef66fced8c044861c823336ecad9f144e3d6",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -1581,6 +1599,15 @@
         "inventory:create",
         "inventory:update",
         "inventory:adjust"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "windows/inventario/recibir-mercancia": {
+      "sha256": "422495af66575cfa7929a22553c0e81d8e792c4edbe7713636e9de66a9c09042",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
