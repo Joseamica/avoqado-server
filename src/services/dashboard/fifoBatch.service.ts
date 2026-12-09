@@ -1343,16 +1343,22 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
   // Un cruce residual (40P01) repite la transacción completa (hz:a66e7173:D1, «A»): sólo escribe en la base; el registro va después.
   const { updated, estadoResultante, regresoAlInventario } = await withDeadlockRetry(
     async tx => {
-      // Candado del INSUMO primero (Codex D14 r2 #1 y r3 #1), en el mismo orden que la reversa de una venta, el traslado y los
-      // vales (insumo → lote). La venta normal no toca un lote retenido, así que no se cruza con ella. Con el candado:
+      // Candado del INSUMO primero (Codex D14 r2 #1 y r3 #1). Ojo: quienes le suman a un lote retenido van al revés, lote → insumo
+      // (la reversa de una venta, `reverseSalePosting.service.ts`, y la recepción de un traslado, `interVenueTransfer.service.ts`);
+      // si se cruzan con esto, Postgres corta a uno (40P01) y `withDeadlockRetry` lo repite completo. La venta normal no toca un
+      // lote retenido, así que no se cruza con ella. Con el candado:
       //   - el saldo es el de verdad: una venta sin lote que entró antes ya está en él y ninguna entra hasta que esto termine;
       //   - dos liberaciones del mismo lote esperan una a la otra y la segunda lo ve ya liberado (409), sin sumar dos veces.
       // No se bloquea el lote con FOR UPDATE: chocaba con la llave foránea del movimiento de una reversa (40P01, Codex D14 r3 #1).
       const saldoBajoCandado = await leerSaldoConCandado(tx, venueId, batch.rawMaterialId)
       if (saldoBajoCandado === null) throw new AppError('No encontramos el insumo de ese lote.', 404)
       // Re-read inside the tx: anything could have happened between the read above and here. Prendido, la misma relectura trae
-      // el importe guardado y el costo del lote: quien le suma a un lote retenido (traslado, cancelación) también toma antes el
-      // insumo, así que bajo este candado el importe es el de verdad.
+      // el importe guardado y el costo del lote. Esta lectura NO bloquea el lote, así que puede ser vieja: la salva que liberar
+      // SIEMPRE escribe el lote (`update` de abajo) y que todo escritor que le suma a un lote retenido toma también este insumo en
+      // la MISMA transacción, en cualquier orden (hoy lote → insumo). Si ya tomó el lote, nuestro `update` lo espera, él espera
+      // nuestro insumo, Postgres corta a uno (40P01) y `withDeadlockRetry` repite completo al que perdió: si somos nosotros, se
+      // relee; si es él, se deshace y lo leído es lo de verdad. Un escritor que sume a un lote retenido SIN tomar el insumo
+      // rompería esto: nuestro `update` esperaría a que confirme y la entrada llevaría el importe viejo.
       const fresh = prendido
         ? await tx.stockBatch.findUnique({
             where: { id: batchId },

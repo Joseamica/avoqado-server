@@ -221,6 +221,8 @@ describe('lotes con importe · caducar, retener y liberar (T4)', () => {
 
     await quarantineBatch(venueId, batchId, 'Empaque roto')
     expect(txt((await elLote(batchId)).remainingValue)).toBe('10')
+    // I1 desde que guarda su importe: el inicial es el que tomó al retenerlo, centavos(3 × 3.3333) = $10.00.
+    expect(await pagoDeDeuda(batchId, '10.00')).toBe('0.00')
 
     await releaseBatchFromQuarantine(venueId, batchId, 'Certificado recibido')
 
@@ -229,5 +231,37 @@ describe('lotes con importe · caducar, retener y liberar (T4)', () => {
       [RawMaterialMovementType.ADJUSTMENT, '10'],
     ])
     expect(txt((await elLote(batchId)).remainingValue)).toBe('10')
+    expect(await pagoDeDeuda(batchId, '10.00')).toBe('0.00')
+  })
+
+  it('prendido: caducar un lote sin importe guarda su importe inicial y la merma lo lleva completo', async () => {
+    const { rm, batchId } = await insumoConLote({ prendido: false, caduca: new Date(Date.now() - DIA) })
+    fijarInterruptorDeLotes(new Date())
+
+    await markExpiredBatches(venueId)
+
+    expect(await costos(batchId)).toEqual([[RawMaterialMovementType.SPOILAGE, '-10']])
+    expect(await elLote(batchId)).toEqual({ remainingQuantity: N(3), remainingValue: N('10'), status: BatchStatus.EXPIRED })
+    expect(await saldo(rm)).toBe('0')
+    expect(await pagoDeDeuda(batchId, '10.00')).toBe('0.00')
+  })
+
+  it('prendido: liberar con una deuda que se come todo el lote lo deja agotado con $0 y todo el importe paga la deuda', async () => {
+    const { rm, batchId } = await insumoConLote({ prendido: true })
+    fijarInterruptorDeLotes(new Date())
+    await quarantineBatch(venueId, batchId, 'Empaque roto')
+    // Mientras estaba retenido se vendieron 5 kg sin lote: el saldo quedó en −5 (D14) y los 3 kg liberados no alcanzan.
+    await prisma.rawMaterial.update({ where: { id: rm }, data: { currentStock: N(-5) } })
+
+    await releaseBatchFromQuarantine(venueId, batchId, 'Certificado recibido')
+
+    expect(await costos(batchId)).toEqual([
+      [RawMaterialMovementType.SPOILAGE, '-10'],
+      [RawMaterialMovementType.ADJUSTMENT, '10'],
+    ])
+    expect(await elLote(batchId)).toEqual({ remainingQuantity: N(0), remainingValue: N(0), status: BatchStatus.DEPLETED })
+    expect(await saldo(rm)).toBe('-2')
+    // I1: los $10.00 que entraron se fueron completos a la deuda (R2 con pagado = cantidad).
+    expect(await pagoDeDeuda(batchId, '10.00')).toBe('10.00')
   })
 })
