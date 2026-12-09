@@ -928,7 +928,7 @@ async function checkDuplicatePurchaseOrder(
   )
   const since = new Date(Date.now() - 30 * 60 * 1000)
   // Compare the full multiset in Postgres using the same precision as the stored lines.
-  const [existing] = await tx.$queryRaw<Pick<PurchaseOrder, 'id' | 'orderNumber' | 'createdAt'>[]>`
+  const matches = await tx.$queryRaw<Pick<PurchaseOrder, 'id' | 'orderNumber' | 'createdAt'>[]>`
     WITH requested AS (
       SELECT jsonb_agg(line ORDER BY line) AS lines
       FROM jsonb_to_recordset(${lines}::jsonb) AS item (
@@ -954,14 +954,15 @@ async function checkDuplicatePurchaseOrder(
         WHERE item."purchaseOrderId" = po.id
       )
     ORDER BY po."createdAt" DESC, po.id DESC
-    LIMIT 1
+    LIMIT 100
   `
+  const [existing] = matches
   if (existing) {
-    throw new ConflictError(
-      `La orden ${existing.orderNumber} tiene los mismos artículos de este proveedor.`,
-      'PURCHASE_ORDER_DUPLICATE',
-      existing,
-    )
+    // One confirmation covers every identical order seen here (100 = what `allowDuplicateOf` accepts).
+    throw new ConflictError(`La orden ${existing.orderNumber} tiene los mismos artículos de este proveedor.`, 'PURCHASE_ORDER_DUPLICATE', {
+      ...existing,
+      matchingIds: matches.map(order => order.id),
+    })
   }
 }
 
