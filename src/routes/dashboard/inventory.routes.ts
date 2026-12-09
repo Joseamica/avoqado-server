@@ -1051,6 +1051,7 @@ router.post(
   '/purchase-orders',
   checkPermission('inventory:create'),
   validateRequest(CreatePurchaseOrderSchema),
+  (req, res, next) => (req.body.status === 'CONFIRMED' ? checkPermission('inventory:update')(req, res, next) : next()),
   purchaseOrderController.createPurchaseOrder,
 )
 
@@ -1187,6 +1188,12 @@ router.post('/purchase-orders/:purchaseOrderId/cancel', checkPermission('invento
  *     summary: Update purchase order fees (tax and/or commission rates)
  */
 router.put(
+  '/purchase-orders/:purchaseOrderId/fees',
+  checkPermission('inventory:update'),
+  validateRequest(UpdatePurchaseOrderFeesSchema),
+  purchaseOrderController.updatePurchaseOrderFees,
+)
+router.patch(
   '/purchase-orders/:purchaseOrderId/fees',
   checkPermission('inventory:update'),
   validateRequest(UpdatePurchaseOrderFeesSchema),

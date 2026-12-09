@@ -71,6 +71,8 @@ describe('inventory.routes — permisos por endpoint', () => {
     ['post', '/suppliers', 'inventory:create'],
     ['post', '/purchase-orders', 'inventory:create'],
     ['put', '/purchase-orders/:purchaseOrderId', 'inventory:update'],
+    ['put', '/purchase-orders/:purchaseOrderId/fees', 'inventory:update'],
+    ['patch', '/purchase-orders/:purchaseOrderId/fees', 'inventory:update'],
     ['delete', '/purchase-orders/:purchaseOrderId', 'inventory:delete'],
     ['post', '/purchase-orders/:purchaseOrderId/approve', 'inventory:update'],
     ['post', '/purchase-orders/:purchaseOrderId/cancel', 'inventory:update'],

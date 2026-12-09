@@ -305,6 +305,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   Supplier: 'Inventory & Stock',
   SupplierPricing: 'Inventory & Stock',
   PurchaseOrder: 'Inventory & Stock',
+  PurchaseOrderOperation: 'Inventory & Stock',
   PurchaseOrderDispatch: 'Inventory & Stock',
   PurchaseOrderItem: 'Inventory & Stock',
   PurchaseOrderInvoice: 'Inventory & Stock',
