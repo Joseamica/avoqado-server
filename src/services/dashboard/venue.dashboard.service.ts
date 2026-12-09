@@ -79,9 +79,8 @@ import {
   type PlanPagado,
 } from '../billing/planOffer'
 import { planDeLaOferta } from '../billing/planOfferV2'
-import { escribirPruebaLocal, puedeEmpezarPruebaLocal } from '../planesLibres/pruebaLocal.service'
+import { escribirPruebaLocal, puedeEmpezarPruebaLocal, restaurarLugaresSinTumbar } from '../planesLibres/pruebaLocal.service'
 import { tomarCandadoDeObligaciones } from '../planesLibres/planQueManda'
-import { restaurarLugares } from '../planesLibres/contratoLocal.service'
 import {
   PLAN_ACCEPTANCE_TTL_MS,
   aceptacionSinUsar,
@@ -1428,7 +1427,7 @@ async function revisarPlanDeLaConversion(vigente: OfertaVigente, venueId: string
  * Planes libres B5 (E3): la conversión con la prueba local sin tarjeta. En UNA transacción: el candado de obligaciones del negocio
  * (esperando, el mismo orden que el alta y la aceptación híbrida), el CAS `TRIAL` → `PENDING_ACTIVATION` (otra pestaña ganó → 409
  * VENUE_ALREADY_CONVERTED) y la PRUEBA (`escribirPruebaLocal` vuelve a leer la vigente: si cambió, 409 y la demo sigue igual). Nada más
- * se toma adentro: el tope de usuarios lo restaura `restaurarLugares` después del commit. La auditoría la escribe `crearContratoLocal`.
+ * se toma adentro: el tope de usuarios lo restaura `restaurarLugaresSinTumbar` después del commit (de mejor esfuerzo). La auditoría la escribe `crearContratoLocal`.
  */
 async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInput>(
   venueId: string,
@@ -1450,7 +1449,7 @@ async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInpu
     },
     { timeout: TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS },
   )
-  if (!resultado.prueba.yaExistia) await restaurarLugares(venueId)
+  if (!resultado.prueba.yaExistia) await restaurarLugaresSinTumbar(venueId)
   return resultado
 }
 

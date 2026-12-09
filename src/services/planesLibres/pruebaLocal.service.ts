@@ -10,6 +10,7 @@
  */
 import type { ContratoLocal, Prisma } from '@prisma/client'
 import { Prisma as P } from '@prisma/client'
+import logger from '@/config/logger'
 import { ConflictError } from '@/errors/AppError'
 import { ofertaVigente, type OfertaVigente } from '@/services/billing/planOffer'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
@@ -89,6 +90,24 @@ export async function escribirPruebaLocal(
   return { contrato, yaExistia: false }
 }
 
+/**
+ * `restaurarLugares` DESPUÉS del commit, de mejor esfuerzo: la prueba (y la conversión) ya quedaron guardadas, así que un fallo aquí
+ * no puede volverse un 500 (el reintento de la demo contestaría «ya no es demo»). Se grita y se sigue; el tope lo vuelve a poner el
+ * siguiente cambio de plan o de equipo.
+ */
+export async function restaurarLugaresSinTumbar(venueId: string): Promise<void> {
+  try {
+    await restaurarLugares(venueId)
+  } catch (error) {
+    logger.error('🚨 [planes-libres] la prueba local quedó guardada pero no se restauraron los lugares', {
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
+export const MENSAJE_CLAVE_EN_USO = 'No pudimos empezar tu prueba. Intenta de nuevo.'
+
 const esChoqueUnico = (e: unknown) => e instanceof P.PrismaClientKnownRequestError && e.code === 'P2002'
 
 /**
@@ -97,7 +116,11 @@ const esChoqueUnico = (e: unknown) => e instanceof P.PrismaClientKnownRequestErr
  *
  * `yaExistia: true` devuelve la PRUEBA que el negocio ya tenía SIN tocarla, aunque ya haya terminado (R2: la prueba se usa una vez):
  * una repetición con otra llave, otro navegador o con el alta ya terminada por esta misma vía contesta lo mismo. El índice único
- * resuelve dos llamadas a la vez: la segunda contesta la que quedó, nunca un 500.
+ * resuelve dos llamadas a la vez: la segunda contesta la que quedó, nunca un 500. Si el choque es de la llave de la petición
+ * (`[venueId, clientKey]`, ya usada por otro contrato del negocio que no es su PRUEBA), 409 `CLAVE_EN_USO`.
+ *
+ * 🔴 El orden es a propósito: PRIMERO se lee la prueba previa y DESPUÉS la regla. Así es idempotente: una respuesta perdida que se
+ * reintenta con el interruptor ya apagado (o con el plan ya retirado) contesta la MISMA prueba, no un 409.
  */
 export async function empezarPruebaLocal(
   organizationId: string,
@@ -125,14 +148,15 @@ export async function empezarPruebaLocal(
     })
   } catch (e) {
     if (!esChoqueUnico(e)) throw e
+    // Una PRUEBA del negocio (la otra llamada, o esta misma llave): la suya. Si no hay, la llave la usa otro contrato: 409.
     const ganadora = await pruebaDe(prisma, venue.id)
-    if (!ganadora) throw e
+    if (!ganadora) throw new ConflictError(MENSAJE_CLAVE_EN_USO, 'CLAVE_EN_USO')
     return { contrato: ganadora, yaExistia: true }
   }
 
   const hecha = escrita.valor
   if (r.estado === 'TERMINADA' && hecha) {
-    if (!hecha.yaExistia) await restaurarLugares(hecha.contrato.venueId)
+    if (!hecha.yaExistia) await restaurarLugaresSinTumbar(hecha.contrato.venueId)
     return hecha
   }
   if (r.estado !== 'NADA') {

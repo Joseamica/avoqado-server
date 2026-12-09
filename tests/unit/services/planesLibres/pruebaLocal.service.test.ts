@@ -3,6 +3,7 @@
  * `empezarPruebaLocal`, que cierra el alta con la prueba dentro de la misma transacción (`terminarAltaCobrada`, simulado aquí: tiene
  * su suite y su prueba contra Postgres). La oferta vigente, el escritor del contrato y el restaurador se simulan.
  */
+import logger from '@/config/logger'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 let mockListos = true
@@ -224,6 +225,27 @@ describe('empezarPruebaLocal — el alta con la prueba (E1)', () => {
     ;(terminarAltaCobrada as jest.Mock).mockRejectedValue(choque)
     prismaMock.contratoLocal.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(ganadora)
     expect(await empezarPruebaLocal(ORG, STAFF, entrada)).toEqual({ contrato: ganadora, yaExistia: true })
+  })
+
+  it('🔴 el choque es de la llave de la petición (otro contrato del negocio ya la usa, sin PRUEBA) → 409 CLAVE_EN_USO, nunca 500', async () => {
+    const choque = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: 'x' })
+    ;(terminarAltaCobrada as jest.Mock).mockRejectedValue(choque)
+    prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
+    await expect(empezarPruebaLocal(ORG, STAFF, entrada)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CLAVE_EN_USO',
+      message: 'No pudimos empezar tu prueba. Intenta de nuevo.',
+    })
+  })
+
+  it('🔴 restaurar los lugares falla DESPUÉS del commit → la respuesta sigue siendo el éxito con la prueba, y se grita', async () => {
+    cierreQueCorre()
+    ;(restaurarLugares as jest.Mock).mockRejectedValueOnce(new Error('seat-cap ocupado'))
+    expect(await empezarPruebaLocal(ORG, STAFF, entrada)).toEqual({ contrato, yaExistia: false })
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('🚨'),
+      expect.objectContaining({ venueId: VENUE, error: 'seat-cap ocupado' }),
+    )
   })
 
   it('el alta ya terminó por otro camino (sin PRUEBA) → 409 ONBOARDING_ALREADY_COMPLETED', async () => {

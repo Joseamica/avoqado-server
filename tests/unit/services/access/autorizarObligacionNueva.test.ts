@@ -95,6 +95,19 @@ describe('autorizarObligacionNueva', () => {
     await expect(attempt).rejects.toMatchObject({ code: 'ONBOARDING_BILLING_IN_PROGRESS' })
     expect(crear).not.toHaveBeenCalled()
   })
+  it('🔴 HYBRID: el candado «stripe-obligaciones» va ANTES que el FOR UPDATE de la organización (el orden que la prueba local de B5 copia)', async () => {
+    await correr({ tipo: 'HYBRID', proyecciones: [{ tipo: 'FUNCION', featureCode: 'CFDI' }], reemplaza: [] }).catch(() => undefined)
+    const sentencias = (prismaMock.$queryRaw.mock.calls as unknown[][]).map(c => ({
+      sql: (c[0] as string[]).join('?'),
+      valores: c.slice(1),
+    }))
+    const candado = sentencias.findIndex(x => /pg_try_advisory_xact_lock/.test(x.sql) && x.valores.includes('stripe-obligaciones:cven1'))
+    const organizacion = sentencias.findIndex(x => /"Organization"[\s\S]*FOR UPDATE OF o/.test(x.sql))
+    // Si cambia, cámbialo también en `tests/integration/onboarding/pruebaLocal.integration.test.ts` (aceptacionHibrida) y revisa el
+    // orden de candados de `empezarPruebaLocal` (obligaciones → organización): al revés habría deadlock.
+    expect(candado).toBe(0)
+    expect(organizacion).toBe(1)
+  })
   it('blocks legacy checkouts too when a transferred customer balance has been reversed', async () => {
     prismaMock.hybridCreditAllocation.findFirst.mockResolvedValue({ id: 'credit' } as never)
     mockBalanceGuard.mockRejectedValue(Object.assign(new Error('Transferred credit reversed'), { code: 'HYBRID_TRANSFER_REVERSED' }))

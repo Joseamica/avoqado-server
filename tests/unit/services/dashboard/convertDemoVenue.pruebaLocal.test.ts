@@ -12,7 +12,11 @@ jest.mock('@/services/onboarding/demoCleanup.service', () => ({
 jest.mock('@/services/superadmin/kycReview.service', () => ({ notifySuperadminsNewKycSubmission: jest.fn().mockResolvedValue(undefined) }))
 jest.mock('stripe', () => jest.fn().mockImplementation(() => ({})))
 jest.mock('@/services/billing/planOffer', () => ({ ...jest.requireActual('@/services/billing/planOffer'), ofertaVigente: jest.fn() }))
-jest.mock('@/services/planesLibres/pruebaLocal.service', () => ({ puedeEmpezarPruebaLocal: jest.fn(), escribirPruebaLocal: jest.fn() }))
+jest.mock('@/services/planesLibres/pruebaLocal.service', () => ({
+  ...jest.requireActual('@/services/planesLibres/pruebaLocal.service'),
+  puedeEmpezarPruebaLocal: jest.fn(),
+  escribirPruebaLocal: jest.fn(),
+}))
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   tomarCandadoDeObligaciones: jest.fn(),
@@ -23,6 +27,7 @@ jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
 }))
 
 import { VenueStatus } from '@prisma/client'
+import logger from '@/config/logger'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { convertDemoVenue } from '@/services/dashboard/venue.dashboard.service'
 import { escribirPruebaLocal, puedeEmpezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
@@ -93,6 +98,17 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     expect(restaurarLugares).toHaveBeenCalledWith(VENUE_ID)
     expect(prismaMock.venue.update).not.toHaveBeenCalled()
     expect(r).toMatchObject({ id: VENUE_ID, pruebaLocal: { id: contrato.id, planId: 'BASICO_2', yaExistia: false } })
+  })
+
+  it('🔴 restaurar los lugares falla DESPUÉS del commit → la respuesta sigue siendo el éxito con la prueba, y se grita', async () => {
+    transaccion()
+    ;(restaurarLugares as jest.Mock).mockRejectedValueOnce(new Error('seat-cap ocupado'))
+    const r = await convertir({ planId: 'BASICO_2' })
+    expect(r).toMatchObject({ id: VENUE_ID, pruebaLocal: { id: contrato.id, yaExistia: false } })
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('🚨'),
+      expect.objectContaining({ venueId: VENUE_ID, error: 'seat-cap ocupado' }),
+    )
   })
 
   it('🔴 un plan que no pasa la regla → 409 con su código y la demo queda igual (ni limpieza ni transacción)', async () => {
