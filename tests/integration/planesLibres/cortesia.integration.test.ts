@@ -1,0 +1,217 @@
+// Planes libres, B6 (E9): cortesía, extender prueba y corregir un fin contra Postgres de verdad — quién manda después, el tope, las
+// concesiones que se mueven o se revocan, la auditoría en la misma transacción (si falla, no queda nada) y que una cortesía con
+// AUTO_REORDER sí corre el autorreorden (la concesión local es real), mientras que un negocio sólo exento sigue en `not_premium`.
+// La vigente y el interruptor se simulan (no se toca el puntero compartido); la versión existe de verdad con su número.
+import { StaffRole } from '@prisma/client'
+import prisma from '@/utils/prismaClient'
+import { topeDeUsuarios } from '@/services/access/seatCap.service'
+import * as auditoria from '@/services/activityAudit.service'
+import { ofertaVigente } from '@/services/billing/planOffer'
+import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
+import { runAutoReorderForVenue } from '@/services/dashboard/autoReorder.service'
+import { crearContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import { corregirFin, darCortesia, extenderPrueba } from '@/services/planesLibres/cortesia.service'
+import { planQueManda } from '@/services/planesLibres/planQueManda'
+import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
+
+let mockListos = true
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+jest.mock('@/services/billing/planOffer', () => ({
+  ...jest.requireActual('@/services/billing/planOffer'),
+  ofertaVigente: jest.fn(),
+}))
+
+const stamp = `${Date.now()}${process.pid}`
+const MIN = 60_000
+const DIA = 86_400_000
+const OFERTA = 800_000 + (Date.now() % 90_000)
+let n = 0
+const unico = (p: string) => `${p}-b6${stamp}-${++n}`
+const ids = { orgs: [] as string[], venues: [] as string[], staff: [] as string[], oferta: '', duena: '' }
+
+function definicion(): PlanOfferDefinitionV2 {
+  const d = definicionV2DePrueba()
+  const basico = d.planes.find(p => p.id === 'BASICO_2')!
+  const regalo = { ...basico, id: 'REGALO_B6', displayName: 'Regalo', estado: 'OCULTO' as const, features: ['AUTO_REORDER'], usuarios: 5 }
+  return { schemaVersion: 2, planes: [...d.planes, regalo].map((p, rango) => ({ ...p, rango })) }
+}
+
+beforeAll(async () => {
+  const v = await prisma.planOfferVersion.create({
+    data: { status: 'SUPERSEDED', number: OFERTA, definition: definicion() as object, createdById: 'b6-test' },
+  })
+  ids.oferta = v.id
+  const s = await prisma.staff.create({ data: { email: `${unico('su')}@test.mx`, firstName: 'Su', lastName: 'Per' } })
+  ids.staff.push(s.id)
+  ids.duena = s.id
+})
+
+beforeEach(() => {
+  mockListos = true
+  ;(ofertaVigente as jest.Mock).mockResolvedValue({ number: OFERTA, versionId: ids.oferta, definition: definicion(), respaldo: false })
+})
+
+afterEach(() => jest.restoreAllMocks())
+
+afterAll(async () => {
+  await prisma.activityLog.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.invitation.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.staffVenue.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.capabilityGrant.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.contratoLocal.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.venue.deleteMany({ where: { id: { in: ids.venues } } })
+  await prisma.organization.deleteMany({ where: { id: { in: ids.orgs } } })
+  await prisma.staff.deleteMany({ where: { id: { in: ids.staff } } })
+  await prisma.planOfferVersion.delete({ where: { id: ids.oferta } })
+  await prisma.$disconnect()
+})
+
+async function negocio(o: { seatCapExempt?: boolean } = {}) {
+  const id = unico('neg')
+  const org = await prisma.organization.create({ data: { name: `Org ${id}`, email: `${id}@example.test`, phone: '5550000000' } })
+  const venue = await prisma.venue.create({
+    data: { organizationId: org.id, name: `Negocio ${id}`, slug: id, seatCapExempt: o.seatCapExempt ?? false },
+  })
+  ids.orgs.push(org.id)
+  ids.venues.push(venue.id)
+  return venue.id
+}
+
+async function persona(venueId: string, role: StaffRole, o: { active?: boolean; deactivatedBySeatCap?: boolean } = {}) {
+  const s = await prisma.staff.create({
+    data: { email: `${unico('p')}@test.mx`, firstName: 'P', lastName: 'X', lastLoginAt: new Date(Date.now() - MIN) },
+  })
+  ids.staff.push(s.id)
+  return prisma.staffVenue.create({
+    data: { staffId: s.id, venueId, role, active: o.active ?? true, deactivatedBySeatCap: o.deactivatedBySeatCap ?? false },
+  })
+}
+
+const contrato = (venueId: string, o: Partial<NuevoContratoLocal> = {}): NuevoContratoLocal => ({
+  venueId,
+  tipo: 'PRUEBA',
+  planId: 'BASICO_2',
+  ofertaNumero: OFERTA,
+  featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'],
+  seatCap: 3,
+  startsAt: new Date(Date.now() - MIN),
+  endsAt: new Date(Date.now() + 30 * DIA),
+  ...o,
+})
+const crear = (c: NuevoContratoLocal) => prisma.$transaction(tx => crearContratoLocal(tx, c))
+const logs = (venueId: string, action: string) => prisma.activityLog.findMany({ where: { venueId, action }, take: 10 })
+
+describe('darCortesia', () => {
+  it('una cortesía PRO de 30 días manda sobre una PRUEBA BASICO_2, sube el tope a sin límite y regresa a quien el tope apagó', async () => {
+    const venueId = await negocio()
+    await crear(contrato(venueId))
+    await persona(venueId, StaffRole.OWNER)
+    const apagada = await persona(venueId, StaffRole.WAITER, { active: false, deactivatedBySeatCap: true })
+    expect(await topeDeUsuarios(venueId, new Date())).toBe(3)
+
+    const c = await darCortesia(venueId, ids.duena, { planId: 'PRO', hasta: new Date(Date.now() + 30 * DIA) })
+
+    const manda = await planQueManda(venueId, new Date())
+    expect(manda).toMatchObject({ fuente: 'LOCAL', tipo: 'CORTESIA', planId: 'PRO', contratoId: c.id })
+    expect(await topeDeUsuarios(venueId, new Date())).toBeNull()
+    expect((await prisma.staffVenue.findUnique({ where: { id: apagada.id } }))!.active).toBe(true)
+    const [a] = await logs(venueId, 'PLAN_LOCAL_CORTESIA')
+    expect(a).toMatchObject({ staffId: ids.duena, entityId: c.id })
+    expect(a.data).toMatchObject({ antes: { planId: 'BASICO_2', tope: 3 }, despues: { planId: 'PRO', tope: null } })
+    expect(await logs(venueId, 'PLAN_LOCAL_CREADO')).toHaveLength(2)
+    expect((await prisma.venue.findUnique({ where: { id: venueId } }))!.planTier).toBe('PRO')
+  })
+
+  it('si su auditoría falla, no queda ni el contrato ni sus concesiones ni la auditoría de B3', async () => {
+    const venueId = await negocio()
+    const real = auditoria.writeLegacyActivityAuditTx
+    jest.spyOn(auditoria, 'writeLegacyActivityAuditTx').mockImplementation(async (tx, input) => {
+      if (input.action === 'PLAN_LOCAL_CORTESIA') throw new Error('la auditoría no se pudo escribir')
+      return real(tx, input)
+    })
+    await expect(darCortesia(venueId, ids.duena, { planId: 'PRO', hasta: new Date(Date.now() + 30 * DIA) })).rejects.toThrow(
+      'la auditoría no se pudo escribir',
+    )
+    expect(await prisma.contratoLocal.count({ where: { venueId } })).toBe(0)
+    expect(await prisma.capabilityGrant.count({ where: { venueId } })).toBe(0)
+    expect(await prisma.activityLog.count({ where: { venueId } })).toBe(0)
+  })
+
+  it('con el interruptor apagado → 409 PLANES_LIBRES_APAGADO y no escribe nada', async () => {
+    const venueId = await negocio()
+    mockListos = false
+    await expect(darCortesia(venueId, ids.duena, { planId: 'PRO', hasta: new Date(Date.now() + DIA) })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLANES_LIBRES_APAGADO',
+    })
+    expect(await prisma.contratoLocal.count({ where: { venueId } })).toBe(0)
+  })
+})
+
+describe('extenderPrueba', () => {
+  it('extender 10 días mueve el fin del contrato y de sus concesiones (fin + gracia), con su auditoría', async () => {
+    const venueId = await negocio()
+    const p = await crear(contrato(venueId))
+    mockListos = false // opera lo que ya existe: el interruptor no importa
+
+    const c = await extenderPrueba(venueId, ids.duena, { dias: 10 })
+
+    const fin = p.endsAt.getTime() + 10 * DIA
+    expect(c.endsAt.getTime()).toBe(fin)
+    expect(c.revision).toBe(p.revision + 1)
+    const concesiones = await prisma.capabilityGrant.findMany({ where: { localContractId: p.id }, take: 10 })
+    expect(concesiones).toHaveLength(2)
+    expect(concesiones.every(g => g.endsAt.getTime() === fin + 3 * DIA)).toBe(true)
+    const [a] = await logs(venueId, 'PLAN_LOCAL_PRUEBA_EXTENDIDA')
+    expect(a.data).toMatchObject({ dias: 10, antes: { endsAt: p.endsAt.toISOString() } })
+  })
+})
+
+describe('corregirFin', () => {
+  it('con una revisión vieja → 409 CONTRATO_CAMBIO y no cambia nada', async () => {
+    const venueId = await negocio()
+    const p = await crear(contrato(venueId, { tipo: 'CORTESIA', planId: 'PRO', seatCap: null }))
+    await corregirFin(p.id, ids.duena, { hasta: new Date(Date.now() + 40 * DIA), revision: p.revision, motivo: 'primera' })
+
+    await expect(
+      corregirFin(p.id, ids.duena, { hasta: new Date(Date.now() + 50 * DIA), revision: p.revision, motivo: 'vieja' }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'CONTRATO_CAMBIO' })
+    expect(await logs(venueId, 'PLAN_LOCAL_FIN_CORREGIDO')).toHaveLength(1)
+  })
+
+  it('con el interruptor apagado corre; un PREPAGO futuro corregido a antes de su inicio se termina y revoca sus concesiones', async () => {
+    const venueId = await negocio()
+    const inicio = new Date(Date.now() + 10 * DIA)
+    const p = await crear(contrato(venueId, { tipo: 'PREPAGO', startsAt: inicio, endsAt: new Date(inicio.getTime() + 30 * DIA) }))
+    mockListos = false
+
+    const c = await corregirFin(p.id, ids.duena, { hasta: new Date(inicio.getTime() - DIA), revision: p.revision, motivo: 'se canceló' })
+
+    expect(c.endedAt).not.toBeNull()
+    const concesiones = await prisma.capabilityGrant.findMany({ where: { localContractId: p.id }, take: 10 })
+    expect(concesiones.length).toBeGreaterThan(0)
+    expect(concesiones.every(g => g.revokedAt !== null)).toBe(true)
+    const [a] = await logs(venueId, 'PLAN_LOCAL_FIN_CORREGIDO')
+    expect(a.data).toMatchObject({ motivo: 'se canceló', tipo: 'PREPAGO', despues: { terminado: true } })
+    expect(await logs(venueId, 'PLAN_LOCAL_TERMINADO')).toHaveLength(1)
+  })
+})
+
+describe('autorreorden con una cortesía que trae AUTO_REORDER (sin cambiar autoReorder.service)', () => {
+  const config = { enabled: true, dailyCapMxn: null, minUrgency: 'LOW' as const }
+  const sinSugerencias = { getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [] }) } as never
+
+  it('un negocio GRATIS con la cortesía pasa los dos candados (llega a buscar sugerencias); uno sólo exento sigue en not_premium', async () => {
+    const conCortesia = await negocio()
+    expect(await runAutoReorderForVenue(conCortesia, config, sinSugerencias)).toMatchObject({ ran: false })
+    await darCortesia(conCortesia, ids.duena, { planId: 'REGALO_B6', hasta: new Date(Date.now() + 30 * DIA) })
+    expect(await runAutoReorderForVenue(conCortesia, config, sinSugerencias)).toMatchObject({ ran: true, reason: 'nothing_low' })
+
+    const exento = await negocio({ seatCapExempt: true })
+    expect(await runAutoReorderForVenue(exento, config, sinSugerencias)).toMatchObject({ ran: false, reason: 'not_premium' })
+  })
+})

@@ -28,14 +28,21 @@ export type PuedeEmpezar =
   | { ok: false; codigo: 'PLANES_LIBRES_APAGADO' | 'PLAN_FUERA_DE_VENTA' | 'PLAN_SIN_PRUEBA_LOCAL'; mensaje: string }
 
 /**
+ * ¿Se puede crear cobertura NUEVA de un plan v2? El interruptor prendido y una v2 publicada como vigente (nunca el respaldo ni una
+ * v1). La usan la prueba local y la cortesía del SUPERADMIN (B6): una sola regla.
+ */
+export function planesLibresAbiertos(vigente: OfertaVigente): boolean {
+  return PLANES_LIBRES_LISTOS && !vigente.respaldo && vigente.definition.schemaVersion === 2
+}
+
+/**
  * ¿Se puede empezar la prueba local de `planId` con la vigente? Pura, y la MISMA para el alta y la demo. En orden: el interruptor; una
  * v2 publicada (nunca sobre el respaldo ni una v1); el plan a la venta (OCULTO sólo con su liga: el mismo 409 para una liga equivocada
  * que para un plan escondido, así no se sabe si una liga existe); y que el plan tenga prueba sin tarjeta (ni Gratis, ni `requiresCard`,
  * ni menos de un día).
  */
 export function puedeEmpezarPruebaLocal(vigente: OfertaVigente, planId: string, ligaToken?: string): PuedeEmpezar {
-  if (!PLANES_LIBRES_LISTOS || vigente.respaldo || vigente.definition.schemaVersion !== 2)
-    return { ok: false, codigo: 'PLANES_LIBRES_APAGADO', mensaje: MENSAJE_PLANES_LIBRES_APAGADO }
+  if (!planesLibresAbiertos(vigente)) return { ok: false, codigo: 'PLANES_LIBRES_APAGADO', mensaje: MENSAJE_PLANES_LIBRES_APAGADO }
   const venta = planDisponibleParaVender(vigente, planId, ligaToken)
   if (!venta.ok) return venta
   const plan = planDe(aV2(vigente.definition), planId)
@@ -99,7 +106,7 @@ export async function restaurarLugaresSinTumbar(venueId: string): Promise<void> 
   try {
     await restaurarLugares(venueId)
   } catch (error) {
-    logger.error('🚨 [planes-libres] la prueba local quedó guardada pero no se restauraron los lugares', {
+    logger.error('🚨 [planes-libres] el plan local quedó guardado pero no se restauraron los lugares', {
       venueId,
       error: error instanceof Error ? error.message : String(error),
     })

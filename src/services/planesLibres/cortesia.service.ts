@@ -1,0 +1,173 @@
+/**
+ * Planes libres, B6 (E9): las tres correcciones a mano del SUPERADMIN sobre los contratos locales — dar una cortesía, extender la
+ * prueba y corregir un fin (también hacia atrás: la «cortesía negativa» de §7).
+ *
+ * Crear contra operar (Codex plan b1b r4 #8): `darCortesia` crea cobertura NUEVA y pide lo mismo que la prueba local
+ * (`planesLibresAbiertos`: interruptor y una v2 vigente); `extenderPrueba` y `corregirFin` operan lo que ya existe y corren con el
+ * interruptor como esté.
+ *
+ * Cada una, en UNA transacción: `tomarCandadosDelPlan` (obligaciones → invitaciones → seat-cap) → el tope de antes → el escritor de B3
+ * (que ya deja su propia auditoría y reescribe `Venue.planTier`) → la auditoría de esta acción con antes y después → el tope de
+ * después. Si el tope baja, se recorta dentro con `ajustarEquipoEn`; si sube, `restaurarLugares` después del commit, de mejor
+ * esfuerzo (lo guardado nunca se vuelve un 500).
+ */
+import type { ContratoLocal, Prisma } from '@prisma/client'
+import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { topeDeUsuarios } from '@/services/access/seatCap.service'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { ofertaVigente } from '@/services/billing/planOffer'
+import { aV2, planDe } from '@/services/billing/planOfferV2'
+import prisma from '@/utils/prismaClient'
+import { ajustarEquipoEn, crearContratoLocal, moverFinDelContratoLocal } from './contratoLocal.service'
+import { planQueManda, tomarCandadosDelPlan } from './planQueManda'
+import { planesLibresAbiertos, restaurarLugaresSinTumbar } from './pruebaLocal.service'
+
+const DIA_MS = 86_400_000
+const CORREGIBLES = ['PRUEBA', 'PREPAGO', 'CORTESIA']
+
+export const MENSAJE_CORTESIA_APAGADA =
+  'Los planes nuevos todavía no están prendidos. Publica una versión de planes libres antes de dar una cortesía.'
+
+type Tope = number | null
+const baja = (antes: Tope, despues: Tope) => despues !== null && (antes === null || despues < antes)
+const sube = (antes: Tope, despues: Tope) => antes !== null && (despues === null || despues > antes)
+
+/**
+ * La transacción común: candados → tope de antes → `escribir` (contrato + auditoría) → tope de después y recorte si bajó; después
+ * del commit, restaurar si subió.
+ */
+async function cambiarElPlan(
+  venueId: string,
+  escribir: (
+    tx: Prisma.TransactionClient,
+    ahora: Date,
+    topeAntes: Tope,
+  ) => Promise<{ contrato: ContratoLocal; auditar: (topeDespues: Tope) => Promise<void> }>,
+): Promise<ContratoLocal> {
+  const r = await prisma.$transaction(async tx => {
+    await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+    const ahora = new Date()
+    const topeAntes = await topeDeUsuarios(venueId, ahora, tx)
+    const { contrato, auditar } = await escribir(tx, ahora, topeAntes)
+    const topeDespues = await topeDeUsuarios(venueId, new Date(), tx)
+    await auditar(topeDespues)
+    if (baja(topeAntes, topeDespues)) await ajustarEquipoEn(tx, venueId, { cap: topeDespues })
+    return { contrato, subio: sube(topeAntes, topeDespues) }
+  })
+  if (r.subio) await restaurarLugaresSinTumbar(venueId)
+  return r.contrato
+}
+
+/** Una CORTESIA de `planId` (de la vigente, en cualquier estado: también un plan oculto) desde ahora hasta `hasta`. */
+export async function darCortesia(venueId: string, staffId: string, i: { planId: string; hasta: Date }): Promise<ContratoLocal> {
+  if (!(i.hasta.getTime() > Date.now()))
+    throw new BadRequestError('La fecha de fin de la cortesía debe ser en el futuro.', 'FECHA_INVALIDA')
+  return cambiarElPlan(venueId, async (tx, ahora, topeAntes) => {
+    const vigente = await ofertaVigente(tx)
+    if (!planesLibresAbiertos(vigente)) throw new ConflictError(MENSAJE_CORTESIA_APAGADA, 'PLANES_LIBRES_APAGADO')
+    const plan = planDe(aV2(vigente.definition), i.planId)
+    if (!plan) throw new NotFoundError('Ese plan no está en la oferta vigente. Elige otro.', 'PLAN_NO_ENCONTRADO')
+    if (plan.id === 'FREE') throw new BadRequestError('La cortesía es de un plan de pago. Elige otro plan.', 'PLAN_GRATIS')
+    if (!(await tx.venue.findUnique({ where: { id: venueId }, select: { id: true } })))
+      throw new NotFoundError('No encontramos ese negocio.', 'VENUE_NOT_FOUND')
+    const viva = await tx.contratoLocal.findFirst({
+      where: { venueId, tipo: 'CORTESIA', planId: plan.id, endedAt: null, endsAt: { gt: ahora } },
+      select: { id: true },
+    })
+    if (viva) throw new ConflictError('Este negocio ya tiene una cortesía de ese plan. Corrige su fecha de fin.', 'CORTESIA_VIGENTE')
+
+    const ganador = await planQueManda(venueId, ahora, tx)
+    const contrato = await crearContratoLocal(tx, {
+      venueId,
+      tipo: 'CORTESIA',
+      planId: plan.id,
+      ofertaNumero: vigente.number,
+      featureCodes: plan.features,
+      seatCap: plan.usuarios,
+      startsAt: ahora,
+      endsAt: i.hasta,
+      creadoPorId: staffId,
+    })
+    const auditar = (topeDespues: Tope) =>
+      writeLegacyActivityAuditTx(tx, {
+        staffId,
+        venueId,
+        action: 'PLAN_LOCAL_CORTESIA',
+        entity: 'ContratoLocal',
+        entityId: contrato.id,
+        data: {
+          antes: { planId: ganador.planId, fuente: ganador.fuente, tope: topeAntes },
+          despues: { planId: plan.id, hasta: i.hasta.toISOString(), tope: topeDespues },
+        },
+      })
+    return { contrato, auditar }
+  })
+}
+
+/** Mueve el fin de la PRUEBA del negocio `dias` (1..365) desde SU fin, aunque ya haya pasado. */
+export async function extenderPrueba(venueId: string, staffId: string, i: { dias: number }): Promise<ContratoLocal> {
+  if (!(Number.isInteger(i.dias) && i.dias >= 1 && i.dias <= 365))
+    throw new BadRequestError('Los días a extender deben ser un número entero de 1 a 365.', 'DIAS_INVALIDOS')
+  return cambiarElPlan(venueId, async tx => {
+    const prueba = await tx.contratoLocal.findFirst({ where: { venueId, tipo: 'PRUEBA' } })
+    if (!prueba) throw new NotFoundError('Este negocio no tiene una prueba que extender.', 'SIN_PRUEBA')
+    if (prueba.endedAt) throw new ConflictError('Esta prueba ya terminó. No se puede extender.', 'CONTRATO_TERMINADO')
+    const hasta = new Date(prueba.endsAt.getTime() + i.dias * DIA_MS)
+    const contrato = await moverFinDelContratoLocal(tx, prueba.id, hasta, prueba.revision, staffId)
+    const auditar = async (topeDespues: Tope) =>
+      writeLegacyActivityAuditTx(tx, {
+        staffId,
+        venueId,
+        action: 'PLAN_LOCAL_PRUEBA_EXTENDIDA',
+        entity: 'ContratoLocal',
+        entityId: prueba.id,
+        data: {
+          dias: i.dias,
+          antes: { endsAt: prueba.endsAt.toISOString(), revision: prueba.revision },
+          despues: { endsAt: contrato.endsAt.toISOString(), revision: contrato.revision, tope: topeDespues },
+        },
+      })
+    return { contrato, auditar }
+  })
+}
+
+/**
+ * Corrige el fin de una PRUEBA, un PREPAGO o una CORTESIA con CAS por `revision` (409 `CONTRATO_CAMBIO`). Hacia atrás también; en o
+ * antes de su inicio, lo termina (B3).
+ */
+export async function corregirFin(
+  contratoId: string,
+  staffId: string,
+  i: { hasta: Date; revision: number; motivo: string },
+): Promise<ContratoLocal> {
+  // `venueId` no cambia nunca: se lee antes para saber qué candados tomar; lo demás se vuelve a leer dentro.
+  const fuera = await prisma.contratoLocal.findUnique({ where: { id: contratoId }, select: { venueId: true } })
+  if (!fuera) throw new NotFoundError('No encontramos ese plan.', 'CONTRATO_NO_ENCONTRADO')
+  return cambiarElPlan(fuera.venueId, async (tx, _ahora, topeAntes) => {
+    const antes = await tx.contratoLocal.findUnique({ where: { id: contratoId } })
+    if (!antes) throw new NotFoundError('No encontramos ese plan.', 'CONTRATO_NO_ENCONTRADO')
+    if (!CORREGIBLES.includes(antes.tipo))
+      throw new BadRequestError('Sólo se corrige el fin de una prueba, un prepago o una cortesía.', 'CONTRATO_NO_CORREGIBLE')
+    const contrato = await moverFinDelContratoLocal(tx, contratoId, i.hasta, i.revision, staffId)
+    const auditar = async (topeDespues: Tope) =>
+      writeLegacyActivityAuditTx(tx, {
+        staffId,
+        venueId: antes.venueId,
+        action: 'PLAN_LOCAL_FIN_CORREGIDO',
+        entity: 'ContratoLocal',
+        entityId: contratoId,
+        data: {
+          motivo: i.motivo,
+          tipo: antes.tipo,
+          antes: { endsAt: antes.endsAt.toISOString(), revision: i.revision, tope: topeAntes },
+          despues: {
+            endsAt: contrato.endsAt.toISOString(),
+            revision: contrato.revision,
+            terminado: !!contrato.endedAt,
+            tope: topeDespues,
+          },
+        },
+      })
+    return { contrato, auditar }
+  })
+}

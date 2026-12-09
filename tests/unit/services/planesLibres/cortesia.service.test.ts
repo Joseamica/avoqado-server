@@ -1,0 +1,314 @@
+/**
+ * Planes libres, B6 (E9): las tres correcciones a mano del SUPERADMIN sobre los contratos locales — dar una cortesía, extender la
+ * prueba y corregir un fin. Aquí se mide la orquestación (candados primero, la auditoría propia en la misma transacción, el tope
+ * antes y después, el interruptor sólo para crear); lo que hacen las concesiones de verdad se prueba contra Postgres en
+ * `tests/integration/planesLibres/cortesia.integration.test.ts`. El escritor de B3, los candados y el tope se simulan.
+ */
+import { prismaMock } from '@tests/__helpers__/setup'
+
+let mockListos = true
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+jest.mock('@/services/billing/planOffer', () => ({
+  ...jest.requireActual('@/services/billing/planOffer'),
+  ofertaVigente: jest.fn(),
+}))
+jest.mock('@/services/onboarding/terminarAltaCobrada', () => ({ terminarAltaCobrada: jest.fn() }))
+jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
+  crearContratoLocal: jest.fn(),
+  moverFinDelContratoLocal: jest.fn(),
+  ajustarEquipoEn: jest.fn().mockResolvedValue(0),
+  restaurarLugares: jest.fn().mockResolvedValue(0),
+}))
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  tomarCandadosDelPlan: jest.fn().mockResolvedValue(true),
+  planQueManda: jest.fn(),
+}))
+jest.mock('@/services/access/seatCap.service', () => ({ topeDeUsuarios: jest.fn() }))
+jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: jest.fn().mockResolvedValue(undefined) }))
+
+import logger from '@/config/logger'
+import { topeDeUsuarios } from '@/services/access/seatCap.service'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { ofertaVigente, type OfertaVigente } from '@/services/billing/planOffer'
+import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
+import {
+  ajustarEquipoEn,
+  crearContratoLocal,
+  moverFinDelContratoLocal,
+  restaurarLugares,
+} from '@/services/planesLibres/contratoLocal.service'
+import { corregirFin, darCortesia, extenderPrueba } from '@/services/planesLibres/cortesia.service'
+import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
+import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
+
+const VENUE = 'cvenue000000000000000000a'
+const STAFF = 'cstaff000000000000000000a'
+const CONTRATO = 'ccontrato0000000000000001'
+const DIA = 86_400_000
+
+function conOculto(): PlanOfferDefinitionV2 {
+  const d = definicionV2DePrueba()
+  const basico = d.planes.find(p => p.id === 'BASICO_2')!
+  const oculto = { ...basico, id: 'REGALO_B6', displayName: 'Regalo', estado: 'OCULTO' as const, features: ['AUTO_REORDER'], usuarios: 5 }
+  const planes = [...d.planes, oculto].map((p, rango) => ({ ...p, rango }))
+  return { schemaVersion: 2, planes }
+}
+const v2 = (): OfertaVigente => ({ number: 7, versionId: 'cver', definition: conOculto(), respaldo: false })
+const respaldo = (): OfertaVigente => ({ number: 1, versionId: null, definition: definicionDePrueba(), respaldo: true })
+
+const contratoLocal = (o: Record<string, unknown> = {}) => ({
+  id: CONTRATO,
+  venueId: VENUE,
+  tipo: 'PRUEBA',
+  planId: 'BASICO_2',
+  ofertaNumero: 7,
+  featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'],
+  seatCap: 3,
+  startsAt: new Date(Date.now() - 5 * DIA),
+  endsAt: new Date(Date.now() + 25 * DIA),
+  endedAt: null,
+  revision: 4,
+  ...o,
+})
+
+/** El orden en que pasaron las cosas, para comprobar que los candados van primero. */
+let orden: string[] = []
+const tx = prismaMock
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockListos = true
+  orden = []
+  ;(ofertaVigente as jest.Mock).mockResolvedValue(v2())
+  ;(tomarCandadosDelPlan as jest.Mock).mockImplementation(async () => {
+    orden.push('candados')
+    return true
+  })
+  ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'LOCAL', planId: 'BASICO_2', seatCap: 3 })
+  ;(topeDeUsuarios as jest.Mock).mockResolvedValueOnce(3).mockResolvedValueOnce(3)
+  ;(crearContratoLocal as jest.Mock).mockImplementation(async (_tx, c) => {
+    orden.push('escribe')
+    return { id: 'cnueva', revision: 0, endedAt: null, ...c }
+  })
+  ;(moverFinDelContratoLocal as jest.Mock).mockImplementation(async (_tx, id, endsAt, revision) => {
+    orden.push('escribe')
+    return contratoLocal({ id, endsAt, revision: revision + 1 })
+  })
+  ;(writeLegacyActivityAuditTx as jest.Mock).mockImplementation(async () => {
+    orden.push('auditoria')
+  })
+  prismaMock.venue.findUnique.mockResolvedValue({ id: VENUE } as never)
+  prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
+  prismaMock.contratoLocal.findUnique.mockResolvedValue(contratoLocal() as never)
+})
+
+const auditoria = (action: string) =>
+  (writeLegacyActivityAuditTx as jest.Mock).mock.calls.find(([, a]) => a.action === action)?.[1] as Record<string, any> | undefined
+
+describe('darCortesia — crea cobertura nueva: pide el interruptor y una v2 vigente', () => {
+  const hasta = () => new Date(Date.now() + 30 * DIA)
+
+  it('una cortesía de 30 días: candados → escribe CORTESIA desde ahora con lo del plan → su auditoría con antes y después', async () => {
+    const h = hasta()
+    const antes = Date.now()
+    const c = await darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: h })
+
+    expect(tomarCandadosDelPlan).toHaveBeenCalledWith(tx, VENUE, { esperar: true })
+    const nuevo = (crearContratoLocal as jest.Mock).mock.calls[0][1]
+    const pro = conOculto().planes.find(p => p.id === 'PRO')!
+    expect(nuevo).toMatchObject({
+      venueId: VENUE,
+      tipo: 'CORTESIA',
+      planId: 'PRO',
+      ofertaNumero: 7,
+      featureCodes: pro.features,
+      seatCap: null,
+      endsAt: h,
+      creadoPorId: STAFF,
+    })
+    expect(nuevo.startsAt.getTime()).toBeGreaterThanOrEqual(antes)
+    expect(orden).toEqual(['candados', 'escribe', 'auditoria'])
+    const a = auditoria('PLAN_LOCAL_CORTESIA')!
+    expect(a).toMatchObject({ staffId: STAFF, venueId: VENUE, entity: 'ContratoLocal', entityId: 'cnueva' })
+    expect(a.data).toMatchObject({
+      antes: { planId: 'BASICO_2', fuente: 'LOCAL', tope: 3 },
+      despues: { planId: 'PRO', hasta: h.toISOString() },
+    })
+    expect(c).toMatchObject({ id: 'cnueva', tipo: 'CORTESIA' })
+  })
+
+  it('el tope sube (3 → sin límite): no recorta dentro y restaura los lugares DESPUÉS del commit', async () => {
+    ;(topeDeUsuarios as jest.Mock).mockReset().mockResolvedValueOnce(3).mockResolvedValueOnce(null)
+    await darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })
+    expect(ajustarEquipoEn).not.toHaveBeenCalled()
+    expect(restaurarLugares).toHaveBeenCalledWith(VENUE)
+    expect(auditoria('PLAN_LOCAL_CORTESIA')!.data).toMatchObject({ antes: { tope: 3 }, despues: { tope: null } })
+  })
+
+  it('si restaurar falla, la cortesía ya quedó: no se vuelve un error (se grita en el log)', async () => {
+    ;(topeDeUsuarios as jest.Mock).mockReset().mockResolvedValueOnce(2).mockResolvedValueOnce(null)
+    ;(restaurarLugares as jest.Mock).mockRejectedValueOnce(new Error('conexión'))
+    await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })).resolves.toMatchObject({ id: 'cnueva' })
+    expect(logger.error).toHaveBeenCalled()
+  })
+
+  it('un plan OCULTO de la vigente también se puede regalar', async () => {
+    await darCortesia(VENUE, STAFF, { planId: 'REGALO_B6', hasta: hasta() })
+    expect((crearContratoLocal as jest.Mock).mock.calls[0][1]).toMatchObject({
+      planId: 'REGALO_B6',
+      featureCodes: ['AUTO_REORDER'],
+      seatCap: 5,
+    })
+  })
+
+  it.each([
+    ['el interruptor apagado', () => (mockListos = false)],
+    ['sin v2 (el respaldo)', () => (ofertaVigente as jest.Mock).mockResolvedValue(respaldo())],
+    ['una v1 publicada', () => (ofertaVigente as jest.Mock).mockResolvedValue({ ...respaldo(), respaldo: false, number: 3 })],
+  ])('con %s → 409 PLANES_LIBRES_APAGADO y no escribe', async (_n, preparar) => {
+    preparar()
+    await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLANES_LIBRES_APAGADO',
+    })
+    expect(crearContratoLocal).not.toHaveBeenCalled()
+    expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+  })
+
+  it('un plan que la vigente no trae → 404 PLAN_NO_ENCONTRADO; Gratis → 400', async () => {
+    await expect(darCortesia(VENUE, STAFF, { planId: 'NO_EXISTE', hasta: hasta() })).rejects.toMatchObject({
+      statusCode: 404,
+      code: 'PLAN_NO_ENCONTRADO',
+    })
+    await expect(darCortesia(VENUE, STAFF, { planId: 'FREE', hasta: hasta() })).rejects.toMatchObject({ statusCode: 400 })
+    expect(crearContratoLocal).not.toHaveBeenCalled()
+  })
+
+  it('`hasta` en el pasado o ahora → 400 y ni siquiera toma candados', async () => {
+    await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: new Date(Date.now() - 1000) })).rejects.toMatchObject({
+      statusCode: 400,
+    })
+    expect(tomarCandadosDelPlan).not.toHaveBeenCalled()
+  })
+
+  it('un negocio que no existe → 404', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue(null)
+    await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })).rejects.toMatchObject({ statusCode: 404 })
+    expect(crearContratoLocal).not.toHaveBeenCalled()
+  })
+
+  it('ya tiene una cortesía viva del MISMO plan → 409 CORTESIA_VIGENTE; de OTRO plan sí crea otra', async () => {
+    prismaMock.contratoLocal.findFirst.mockResolvedValueOnce(contratoLocal({ tipo: 'CORTESIA', planId: 'PRO' }) as never)
+    await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CORTESIA_VIGENTE',
+      message: 'Este negocio ya tiene una cortesía de ese plan. Corrige su fecha de fin.',
+    })
+    const filtro = prismaMock.contratoLocal.findFirst.mock.calls[0][0] as any
+    expect(filtro.where).toMatchObject({ venueId: VENUE, tipo: 'CORTESIA', planId: 'PRO', endedAt: null })
+    expect(crearContratoLocal).not.toHaveBeenCalled()
+
+    prismaMock.contratoLocal.findFirst.mockResolvedValueOnce(null)
+    await darCortesia(VENUE, STAFF, { planId: 'PREMIUM', hasta: hasta() })
+    expect(crearContratoLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('si la auditoría falla, el error sale (la transacción revierte el contrato) y no restaura nada', async () => {
+    ;(writeLegacyActivityAuditTx as jest.Mock).mockRejectedValueOnce(new Error('audit'))
+    await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })).rejects.toThrow('audit')
+    expect(restaurarLugares).not.toHaveBeenCalled()
+  })
+})
+
+describe('extenderPrueba — opera lo que ya existe: corre con el interruptor como esté', () => {
+  it('con el interruptor apagado mueve el fin de la PRUEBA `dias` desde su fin, con la revisión leída dentro del candado', async () => {
+    mockListos = false
+    const p = contratoLocal()
+    prismaMock.contratoLocal.findFirst.mockResolvedValue(p as never)
+
+    const c = await extenderPrueba(VENUE, STAFF, { dias: 10 })
+
+    expect(prismaMock.contratoLocal.findFirst.mock.calls[0][0]).toMatchObject({ where: { venueId: VENUE, tipo: 'PRUEBA' } })
+    expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, new Date(p.endsAt.getTime() + 10 * DIA), 4, STAFF)
+    expect(orden).toEqual(['candados', 'escribe', 'auditoria'])
+    expect(auditoria('PLAN_LOCAL_PRUEBA_EXTENDIDA')).toMatchObject({
+      staffId: STAFF,
+      venueId: VENUE,
+      entityId: CONTRATO,
+      data: { dias: 10, antes: { endsAt: p.endsAt.toISOString(), revision: 4 }, despues: { revision: 5 } },
+    })
+    expect(c.revision).toBe(5)
+  })
+
+  it('una prueba cuyo fin ya pasó (sin terminar) se extiende desde SU fin, no desde ahora', async () => {
+    const p = contratoLocal({ startsAt: new Date(Date.now() - 40 * DIA), endsAt: new Date(Date.now() - 10 * DIA) })
+    prismaMock.contratoLocal.findFirst.mockResolvedValue(p as never)
+    await extenderPrueba(VENUE, STAFF, { dias: 5 })
+    expect((moverFinDelContratoLocal as jest.Mock).mock.calls[0][2]).toEqual(new Date(p.endsAt.getTime() + 5 * DIA))
+  })
+
+  it('sin prueba → 404 SIN_PRUEBA; una prueba terminada → 409 CONTRATO_TERMINADO', async () => {
+    await expect(extenderPrueba(VENUE, STAFF, { dias: 10 })).rejects.toMatchObject({
+      statusCode: 404,
+      code: 'SIN_PRUEBA',
+      message: 'Este negocio no tiene una prueba que extender.',
+    })
+    prismaMock.contratoLocal.findFirst.mockResolvedValue(contratoLocal({ endedAt: new Date() }) as never)
+    await expect(extenderPrueba(VENUE, STAFF, { dias: 10 })).rejects.toMatchObject({ statusCode: 409, code: 'CONTRATO_TERMINADO' })
+    expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
+  })
+
+  it.each([0, 366, 1.5])('dias = %p → 400', async dias => {
+    await expect(extenderPrueba(VENUE, STAFF, { dias })).rejects.toMatchObject({ statusCode: 400 })
+  })
+})
+
+describe('corregirFin — PRUEBA, PREPAGO o CORTESIA; también hacia atrás', () => {
+  const hasta = new Date(Date.now() + 3 * DIA)
+
+  it('con el interruptor apagado corre: candados del negocio del contrato → mueve con la revisión que mandó → su auditoría', async () => {
+    mockListos = false
+    const c = await corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'Se acordó otra fecha' })
+    expect(tomarCandadosDelPlan).toHaveBeenCalledWith(tx, VENUE, { esperar: true })
+    expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, hasta, 4, STAFF)
+    expect(orden).toEqual(['candados', 'escribe', 'auditoria'])
+    expect(auditoria('PLAN_LOCAL_FIN_CORREGIDO')).toMatchObject({
+      staffId: STAFF,
+      venueId: VENUE,
+      entityId: CONTRATO,
+      data: { motivo: 'Se acordó otra fecha', antes: { revision: 4 }, despues: { endsAt: hasta.toISOString(), revision: 5 } },
+    })
+    expect(c.endsAt).toEqual(hasta)
+  })
+
+  it('el tope baja (cortesía sin límite corregida hacia atrás): recorta DENTRO de la transacción con el tope nuevo', async () => {
+    ;(topeDeUsuarios as jest.Mock).mockReset().mockResolvedValueOnce(null).mockResolvedValueOnce(2)
+    await corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'cortesía negativa' })
+    expect(ajustarEquipoEn).toHaveBeenCalledWith(tx, VENUE, { cap: 2 })
+    expect(restaurarLugares).not.toHaveBeenCalled()
+  })
+
+  it('revisión vieja → el 409 CONTRATO_CAMBIO del escritor sale tal cual y no audita', async () => {
+    const { ConflictError } = jest.requireActual('@/errors/AppError')
+    ;(moverFinDelContratoLocal as jest.Mock).mockRejectedValueOnce(
+      new ConflictError('El plan cambió mientras tanto. Vuelve a cargarlo.', 'CONTRATO_CAMBIO'),
+    )
+    await expect(corregirFin(CONTRATO, STAFF, { hasta, revision: 1, motivo: 'otra' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CONTRATO_CAMBIO',
+    })
+    expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+  })
+
+  it('un contrato que no existe → 404; una PRORROGA → 400 (se corrige su contrato de origen)', async () => {
+    prismaMock.contratoLocal.findUnique.mockResolvedValueOnce(null)
+    await expect(corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'otra' })).rejects.toMatchObject({ statusCode: 404 })
+    prismaMock.contratoLocal.findUnique.mockResolvedValue(contratoLocal({ tipo: 'PRORROGA' }) as never)
+    await expect(corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'otra' })).rejects.toMatchObject({ statusCode: 400 })
+    expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
+  })
+})
