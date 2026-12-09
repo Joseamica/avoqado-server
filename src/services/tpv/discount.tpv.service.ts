@@ -107,14 +107,7 @@ export async function getAvailableDiscounts(venueId: string, orderId: string, cu
   // Get order for context
   const order = await prisma.order.findUnique({
     where: { id: orderId, venueId },
-    include: {
-      items: {
-        include: {
-          product: { select: { id: true, categoryId: true } },
-        },
-      },
-      orderDiscounts: true,
-    },
+    include: discountEngine.ORDER_EVALUATION_INCLUDE,
   })
 
   if (!order) {
@@ -142,26 +135,17 @@ export async function getAvailableDiscounts(venueId: string, orderId: string, cu
     .filter(od => !esFilaDeValeV7(od.reparto))
     .map(od => od.discountId)
     .filter(Boolean)
-  const availableDiscounts = uniqueDiscounts.filter(d => !appliedDiscountIds.includes(d.id))
+  // hz:2a215c44:D4: el que tiene cupón sólo se da con su código, salvo el asignado que la clienta puede usar hoy (su lista, arriba).
+  const conCupon = await discountEngine.conCuponActivo(
+    prisma,
+    uniqueDiscounts.map(d => d.id),
+  )
+  const suyos = new Set(customerDiscounts.map(d => d.id))
+  const availableDiscounts = uniqueDiscounts.filter(d => !appliedDiscountIds.includes(d.id) && (!conCupon.has(d.id) || suyos.has(d.id)))
 
-  // Calculate estimated savings for each discount
+  const cuantoBaja = discountEngine.cotizarLaLista(order, eligibleDiscounts, order.customerId ? customerDiscounts : [])
+
   const result: AvailableDiscount[] = availableDiscounts.map(discount => {
-    let estimatedSavings = 0
-
-    // Simple estimation based on order total
-    if (discount.type === 'PERCENTAGE') {
-      estimatedSavings = porcentajeEnCentavos(aCentavos(orderTotal), discount.value) / 100 // D2: lo mismo que se aplica
-    } else if (discount.type === 'FIXED_AMOUNT') {
-      estimatedSavings = Math.min(discount.value, orderTotal)
-    } else if (discount.type === 'COMP') {
-      estimatedSavings = orderTotal
-    }
-
-    // Apply max discount cap
-    if (discount.maxDiscountAmount !== null) {
-      estimatedSavings = Math.min(estimatedSavings, discount.maxDiscountAmount)
-    }
-
     return {
       id: discount.id,
       name: discount.name,
@@ -171,7 +155,7 @@ export async function getAvailableDiscounts(venueId: string, orderId: string, cu
       description: null, // Could fetch from database if needed
       isAutomatic: discount.isAutomatic,
       requiresApproval: discount.requiresApproval,
-      estimatedSavings: Math.round(estimatedSavings * 100) / 100,
+      estimatedSavings: cuantoBaja(discount.id), // D3: lo que va a bajar la cuenta
     }
   })
 
