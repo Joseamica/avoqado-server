@@ -61,7 +61,7 @@ import { FOLIO_VALIDO } from '../kds/kitchenTicketPlanning'
 import { applyKitchenPreparation, preparationActionSchema, preparationCommandSchema } from '../kds/kitchenPreparation.service'
 import { preparationPermissions } from '../kds/kitchenPreparation'
 import { motivoDelDescuento } from '../shared/motivoDelDescuento'
-import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
+import { DESCUENTO_YA_APLICADO, type DescuentoManualDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
@@ -728,7 +728,11 @@ export async function processIntents(params: {
     } else {
       const requiredPermissions = permisosParaReproducir(intent, authorizeIntent)
       const missingPermission = requiredPermissions.find(permission => !authorizeIntent(intent, permission))
-      if (missingPermission) {
+      // hz:a3cf9914:D26: un descuento que YA entró (con el PIN del gerente; se perdió la respuesta) sale hecho, sin pedir otra vez el permiso.
+      const yaEntro = missingPermission ? await descuentoQueYaEntro(venueId, intent, localRefMap) : null
+      if (yaEntro) {
+        ack = yaEntro
+      } else if (missingPermission) {
         ack = {
           id: intent.id,
           status: 'REJECTED',
@@ -820,6 +824,39 @@ export async function processIntents(params: {
   const rejected = acks.filter(a => a.status === 'REJECTED').length
   logger.info(`🔁 [POS SYNC] Batch listo: ${acks.length - rejected} ACKED, ${rejected} REJECTED`)
   return acks
+}
+
+/**
+ * 🔴 hz:a3cf9914:D26: el `APPLY_DISCOUNT` que YA entró responde ACKED aunque quien lo encoló no tenga el permiso. El MESERO lo dio con
+ * el PIN del GERENTE, la respuesta se perdió y la cola lo reenvía sin PIN (ya se gastó): rechazarlo por permiso trababa «Pagar». No
+ * escribe nada. Si no entró (o no se puede saber), `null` y el permiso se revisa como siempre: ningún candado se afloja. La cuenta se
+ * busca en ESTE negocio y el descuento se arma igual que en su reproducción (`applyOrderMutation`).
+ */
+async function descuentoQueYaEntro(
+  venueId: string,
+  intent: SyncIntentInput,
+  localRefMap: Map<string, string>,
+): Promise<SyncIntentAck | null> {
+  if (intent.type !== 'APPLY_DISCOUNT') return null
+  try {
+    const p = intent.payload
+    const orderId = await resolveOrderId(venueId, p, localRefMap)
+    if (!orderId) return null
+    let descuento: string | DescuentoManualDeMesa
+    if (p.manual !== undefined) {
+      const manual = descuentoManualDeMesaSchema.safeParse(p.manual)
+      if (!manual.success) return null
+      descuento = { type: manual.data.type, value: manual.data.value, name: manual.data.name ?? '', llave: manual.data.llave }
+    } else if (typeof p.discountId === 'string' && p.discountId) descuento = p.discountId
+    else return null
+    const motivo = motivoDelDescuento(p.reason, p.reasonComment)
+    if (!(await orderMobileService.descuentoDeLaColaYaEntro(venueId, orderId, descuento, motivo))) return null
+    const current = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true } })
+    return { id: intent.id, status: 'ACKED', result: { orderId, version: current?.version ?? undefined } }
+  } catch (error) {
+    logger.warn(`⚠️ [POS SYNC] D26: no se pudo saber si ${intent.id} ya entró; se revisa el permiso como siempre`, error)
+    return null
+  }
 }
 
 // ─── Retoma de una reserva huérfana ─────────────────────────────────────────

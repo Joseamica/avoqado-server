@@ -3781,6 +3781,44 @@ async function yaRebajaSinDetenerLaCola(tx: Prisma.TransactionClient, orderId: s
   }
 }
 
+/** El valor (2 decimales), el nombre y la firma con que se guarda un manual: los mismos al aplicarlo y al reconocer su reenvío (D26). */
+function manualNormalizado(manual: DescuentoManualDeMesa, motivo: MotivoDeDescuento) {
+  const value = new Prisma.Decimal(manual.value).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toNumber()
+  const name = manual.name.trim() || 'Descuento manual'
+  return { value, name, firma: firmaDelManual({ ...manual, value, name }, motivo) }
+}
+
+/**
+ * 🔴 hz:a3cf9914:D26: ¿el `APPLY_DISCOUNT` de la cola YA entró en esta cuenta? Lo pregunta la cola ANTES de rechazarlo por permiso: si el
+ * MESERO sin «Aplicar descuentos» lo dio con el PIN del GERENTE y se perdió la respuesta, su reenvío no trae el PIN (ya se gastó) y el
+ * rechazo trababa «Pagar». Sólo LEE, con el candado de la cuenta (lo que un POST en vuelo confirme ya se ve), y reconoce lo mismo que
+ * el «ya está» de la cola en `applyOrderDiscountInTransaction`: la constancia de la cortesía sin tope (D13-B; en una cuenta cancelada,
+ * sólo ésta), la fila positiva de ESE descuento (D3) o, para el manual, la constancia de ESA llave con la MISMA firma (7133e3). Si no
+ * entró, o algo falla, `false`: la cola rechaza por permiso como siempre (falla cerrado).
+ */
+export async function descuentoDeLaColaYaEntro(
+  venueId: string,
+  orderId: string,
+  descuento: string | DescuentoManualDeMesa,
+  motivo: MotivoDeDescuento = {},
+): Promise<boolean> {
+  try {
+    return await prisma.$transaction(async tx => {
+      try {
+        if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) return false
+      } catch (error) {
+        const cancelada = (error as { code?: string })?.code === 'ORDER_CANCELLED_NO_EDIT'
+        return cancelada && typeof descuento === 'string' && (await cortesiaYaDadaEnTx(tx, venueId, orderId, descuento))
+      }
+      if (typeof descuento !== 'string')
+        return (await envioYaHechoEnTx(tx, venueId, orderId, descuento.llave, manualNormalizado(descuento, motivo).firma)) != null
+      return (await cortesiaYaDadaEnTx(tx, venueId, orderId, descuento)) || (await descuentoYaRebaja(tx, orderId, descuento))
+    })
+  } catch {
+    return false
+  }
+}
+
 /**
  * TABLE_SERVICE — applies a catalog ORDER-scope discount to the open check
  * and recomputes totals (same recalc the comp path uses, so % discounts
@@ -3850,11 +3888,9 @@ export async function applyOrderDiscountInTransaction(
     if (manual.type !== 'PERCENTAGE' && manual.type !== 'FIXED_AMOUNT') throw new BadRequestError('Tipo de descuento manual inválido')
     // Codex r2 #1: el valor se normaliza a 2 decimales ANTES de calcular y de decidir si regala; es el mismo que se guarda y el que
     // re-deriva el recálculo (sin eso, $1.005 o 99.99996 % se comparaban de un modo y se guardaban de otro).
-    const value = new Prisma.Decimal(manual.value).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toNumber()
+    const { value, name, firma } = manualNormalizado(manual, motivo)
     if (!Number.isFinite(value) || value <= 0) throw new BadRequestError('El descuento debe ser mayor a cero')
     if (manual.type === 'PERCENTAGE' && value > 100) throw new BadRequestError('El porcentaje no puede ser mayor a 100')
-    const name = manual.name.trim() || 'Descuento manual'
-    const firma = firmaDelManual({ ...manual, value, name }, motivo)
 
     // La llave del envío contesta la fila ya hecha (respuesta perdida, reintento, cola): nunca dos filas por un toque.
     const yaHecho = await envioYaHechoEnTx(tx, venueId, orderId, manual.llave, firma)

@@ -20,6 +20,7 @@ import * as promotionService from '@/services/promotions/promotion.service'
 import * as featureAccess from '@/middlewares/checkFeatureAccess.middleware'
 import * as tableOwnership from '@/middlewares/checkTableOwnership.middleware'
 import * as kitchenPreparation from '@/services/kds/kitchenPreparation.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -63,6 +64,7 @@ jest.mock('@/services/tpv/order.tpv.service', () => ({
 jest.mock('@/services/mobile/order.mobile.service', () => ({
   payCashOrder: jest.fn(),
   applyOrderDiscount: jest.fn(),
+  descuentoDeLaColaYaEntro: jest.fn(),
   updateOrderDetails: jest.fn(),
   cancelOrder: jest.fn(),
   splitOrderItems: jest.fn(),
@@ -1184,6 +1186,82 @@ describe('sync.mobile.service processIntents', () => {
       baseParams([{ id: 'i12-d3', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }]),
     )
     expect(acks[0]).toEqual({ id: 'i12-d3', status: 'ACKED', result: { orderId: 'order-10', version: 5 } })
+  })
+
+  describe('🔴 hz:a3cf9914:D26: el «ya entró» se lee ANTES de pedir el permiso otra vez', () => {
+    const sinDescuentos = (_intent: any, permiso: string) => permiso !== 'discounts:apply'
+
+    it('mesero sin «Aplicar descuentos», la cortesía ya entró con el PIN del gerente → ACKED sin aplicar ni bitácora de rechazo', async () => {
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 7 })
+      ;(orderMobileService.descuentoDeLaColaYaEntro as jest.Mock).mockResolvedValue(true)
+      const params = baseParams([
+        { id: 'i-d26', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1', reason: 'CORTESIA' } },
+      ])
+      params.authorizeIntent.mockImplementation(sinDescuentos)
+
+      const acks = await processIntents(params)
+
+      expect(acks[0]).toEqual({ id: 'i-d26', status: 'ACKED', result: { orderId: 'order-10', version: 7 } })
+      expect(orderMobileService.descuentoDeLaColaYaEntro).toHaveBeenCalledWith(VENUE, 'order-10', 'disc-1', { reason: 'CORTESIA' })
+      expect(orderMobileService.applyOrderDiscount).not.toHaveBeenCalled()
+      expect(prisma.order.findFirst).toHaveBeenCalledWith({ where: { id: 'order-10', venueId: VENUE }, select: { version: true } })
+      expect(prisma.posSyncIntent.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ status: 'ACKED' }) }),
+      )
+    })
+
+    it('el manual con su llave pregunta por ESA llave y firma (mismo armado que su reproducción)', async () => {
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2 })
+      ;(orderMobileService.descuentoDeLaColaYaEntro as jest.Mock).mockResolvedValue(true)
+      const manual = { type: 'FIXED_AMOUNT', value: 10, llave: '0b6f1c2e-6c1a-4f53-9b7e-2f2d6a8f5c11' }
+      const params = baseParams([{ id: 'i-d26-m', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', manual } }])
+      params.authorizeIntent.mockImplementation(sinDescuentos)
+
+      const acks = await processIntents(params)
+
+      expect(acks[0]).toMatchObject({ status: 'ACKED' })
+      expect(orderMobileService.descuentoDeLaColaYaEntro).toHaveBeenCalledWith(
+        VENUE,
+        'order-10',
+        { type: 'FIXED_AMOUNT', value: 10, name: '', llave: '0b6f1c2e-6c1a-4f53-9b7e-2f2d6a8f5c11' },
+        {},
+      )
+    })
+
+    it('sin constancia (no entró) → REJECTED PERMISSION_DENIED como hoy, con su bitácora', async () => {
+      ;(orderMobileService.descuentoDeLaColaYaEntro as jest.Mock).mockResolvedValue(false)
+      const params = baseParams([{ id: 'i-d26-no', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }])
+      params.authorizeIntent.mockImplementation(sinDescuentos)
+
+      const acks = await processIntents(params)
+
+      expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
+      expect(orderMobileService.applyOrderDiscount).not.toHaveBeenCalled()
+      expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'PERMISSION_DENIED', entityId: 'i-d26-no' }))
+    })
+
+    it('si la lectura falla, falla cerrado: REJECTED PERMISSION_DENIED', async () => {
+      ;(orderMobileService.descuentoDeLaColaYaEntro as jest.Mock).mockRejectedValue(new Error('base caída'))
+      const params = baseParams([{ id: 'i-d26-x', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }])
+      params.authorizeIntent.mockImplementation(sinDescuentos)
+
+      expect((await processIntents(params))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
+    })
+
+    it('otro tipo de intent sin permiso ni siquiera pregunta: REJECTED como hoy', async () => {
+      const params = baseParams([{ id: 'i-d26-c', type: 'COMP_ORDER', payload: { orderId: 'order-10', reason: 'x' } }])
+      params.authorizeIntent.mockReturnValue(false)
+
+      expect((await processIntents(params))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
+      expect(orderMobileService.descuentoDeLaColaYaEntro).not.toHaveBeenCalled()
+    })
+
+    it('con el permiso, el camino de siempre (no pregunta antes)', async () => {
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 5 })
+      await processIntents(baseParams([{ id: 'i-d26-ok', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }]))
+      expect(orderMobileService.descuentoDeLaColaYaEntro).not.toHaveBeenCalled()
+      expect(orderMobileService.applyOrderDiscount).toHaveBeenCalled()
+    })
   })
 
   it('🔴 hz:a3cf9914:D18 (publicación, apps viejas #2): un % que al reproducirse no rebaja nada (cuenta de puros combos) → ACKED, sin franja', async () => {
