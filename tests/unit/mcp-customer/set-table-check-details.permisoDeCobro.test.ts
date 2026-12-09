@@ -79,6 +79,22 @@ describe('hz:1b1ff063:D1 (Codex r4 #5): cambiar la clienta puede subir el total'
     expect(r).toMatchObject({ ok: true, checkTotal: 300 })
   })
 
+  it('Codex r9: si se quitó un descuento, el MCP dice cuántos pero nunca el nombre (puede traer el de la clienta)', async () => {
+    permisos.add('orders:update')
+    mockUpdateOrderDetails.mockResolvedValueOnce({
+      name: null,
+      notes: null,
+      covers: 2,
+      customerId: 'cust-K',
+      orderType: 'DINE_IN',
+      removedDiscounts: [{ name: 'Referral TIER_1 reward — Ana Pérez' }],
+    })
+    const crudo = (await call('set_table_check_details', { venueId: 'v1', number: '8', customerId: 'cust-K' })).content[0].text
+    expect(JSON.parse(crudo)).toMatchObject({ ok: true, removedDiscountsCount: 1 })
+    expect(crudo).not.toContain('Ana')
+    expect(JSON.stringify(mockAudit.mock.calls)).not.toContain('Ana')
+  })
+
   it('sólo el nombre o las notas: no lee el total', async () => {
     permisos.add('orders:update')
     const r = parse(await call('set_table_check_details', { venueId: 'v1', number: '8', notes: 'sin azúcar' }))
