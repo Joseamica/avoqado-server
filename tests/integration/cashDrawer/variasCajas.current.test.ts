@@ -1014,18 +1014,26 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
       return id
     }
     /** El puesto en este negocio guardado como lista exacta (lo que el dueño marcó en «Roles y permisos»). */
-    const puestoCon = (venueId: string, role: StaffRole, exactPermissions: string[]) =>
+    const puestoCon = (n: { venueId: string; staffId: string }, role: StaffRole, exactPermissions: string[]) =>
       prisma.venueRolePermission.create({
-        data: { venueId, role, permissions: [], deniedPermissions: [], exactPermissions, exactSince: new Date() },
+        data: {
+          venueId: n.venueId,
+          role,
+          permissions: [],
+          deniedPermissions: [],
+          exactPermissions,
+          exactSince: new Date(),
+          modifiedBy: n.staffId,
+        },
       })
 
     // v12.3 B7: el aviso sólo le llega a quien puede abrir su liga: «Llegó después» pide `shifts:read`; «Sin corte», además, `payments:read`.
     it('🔴 B7: quien firmó sin `shifts:read` no recibe «llegó después»; una ADMIN sin `payments:read` no recibe «sin corte»', async () => {
       const n = await negocio()
       const cajero = await persona(n.venueId, StaffRole.CASHIER)
-      await puestoCon(n.venueId, StaffRole.CASHIER, ['orders:read'])
+      await puestoCon(n, StaffRole.CASHIER, ['orders:read'])
       const admin = await persona(n.venueId, StaffRole.ADMIN)
-      await puestoCon(n.venueId, StaffRole.ADMIN, ['shifts:read'])
+      await puestoCon(n, StaffRole.ADMIN, ['shifts:read'])
       const s = await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
       await prisma.cashDrawerSession.update({ where: { id: s.id }, data: { closedByStaffId: cajero } })
 

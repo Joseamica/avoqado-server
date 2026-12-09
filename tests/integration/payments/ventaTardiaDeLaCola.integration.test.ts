@@ -502,8 +502,9 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(delCierre.map(p => p.id)).not.toContain(pago.id)
   })
 
-  // hz:de3ca3e4:D1 (v12.1 B4): un aviso viejo pendiente de antes del deploy se cierra sin enviar si su pago ya tiene el aviso nuevo.
-  it('B4: un AVISO_TURNO_CERRADO de antes del deploy, con el aviso nuevo ya enviado ⇒ el trabajador lo cierra sin mandar otro', async () => {
+  // hz:de3ca3e4:D1 (v12.3 B6): un emisor por pago y sin llamada cruzada entre emisores: el aviso viejo pendiente de antes del deploy se
+  // manda por su camino, sin consultar el aviso nuevo (sólo esas filas de antes del deploy pueden traer los dos).
+  it('B6: un AVISO_TURNO_CERRADO de antes del deploy, con el aviso nuevo ya enviado ⇒ el trabajador manda el suyo sin consultar el nuevo', async () => {
     const { n, a } = await aCerradaYBAbierta()
     const { paymentId } = await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
     expect(await avisos(n.venueId)).toEqual([{ paymentId }])
@@ -515,7 +516,7 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(await runClaimedPaymentEffect(reclamado)).toBe(true)
 
     expect(await prisma.paymentEffect.findUniqueOrThrow({ where: { id: efecto.id } })).toMatchObject({ status: 'DONE' })
-    expect(await prisma.notification.count({ where: { venueId: n.venueId, entityType: 'VentaSinRed' } })).toBe(0)
+    expect(await prisma.notification.count({ where: { venueId: n.venueId, entityType: 'VentaSinRed' } })).toBeGreaterThan(0)
   })
 
   it('cobro dividido: parte 1 con red en A, parte 2 tardía con A cerrado ⇒ la 1 en A, la 2 aparte', async () => {

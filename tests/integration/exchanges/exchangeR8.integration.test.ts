@@ -432,7 +432,9 @@ describe('Ronda 6 · regla 2: el efectivo de un Cambio nunca entra a un corte fi
     settlement: { ...body.settlement, cashDrawerSessionId },
   })
 
-  it('r5 #3: $500 → $580 con la caja abierta en $500; el envío se corta, el GERENTE cierra con $580 y el reintento llega después → los $80 no entran al corte firmado y caen en la caja que se abre después, hoy', async () => {
+  // hz:de3ca3e4:D1 (v12.3 B1, Codex v12 r2): el Cambio guarda en su transacción la gaveta que eligió el aparato. Si ya la firmaron, sus $80
+  // quedan debajo de ESE corte («llegó después»), nunca dentro ni en la caja que se abre después (antes caían en la de después).
+  it('r5 #3: $500 → $580 con la caja abierta en $500; el envío se corta, el GERENTE cierra con $580 y el reintento llega después → los $80 no entran al corte firmado: quedan debajo de él («llegó después»), nunca en la caja que se abre después', async () => {
     const s = await seed(580)
     await prisma.cashDrawerSession.update({ where: { id: s.drawer.id }, data: { startingAmount: 500 } })
     const input = s.input(body(s, 580))
@@ -443,14 +445,13 @@ describe('Ronda 6 · regla 2: el efectivo de un Cambio nunca entra a un corte fi
     const { exchange: e } = await enElPos(s, () => createExchange(input))
     const pago = e.paymentIds.at(-1)!
     expect(await corte(s.drawer.id)).toEqual({ contado: 580, diferencia: 80, esperado: 500, movimientos: [] })
-    expect((await prisma.exchange.findUniqueOrThrow({ where: { id: e.id } })).cashDrawerSessionId).toBeNull()
-
-    // Ese mismo día, la CAJERA abre otra vez la caja con $500: los $80 del Cambio caen ahí, con su nota.
-    const { cashDrawerSessionId: s2 } = await abrir(s, 500)
-    expect(await corte(s2)).toMatchObject({ contado: null, esperado: 580, movimientos: [['CASH_SALE', 80]] })
+    expect((await prisma.exchange.findUniqueOrThrow({ where: { id: e.id } })).cashDrawerSessionId).toBe(s.drawer.id)
     const movimiento = await prisma.cashDrawerEvent.findFirstOrThrow({ where: { venueId: s.venueId, localId: `srv-cash-sale:${pago}` } })
-    expect(movimiento).toMatchObject({ sessionId: s2 })
-    expect(movimiento.note).toMatch(/^Antes de abrir la caja · /)
+    expect(movimiento).toMatchObject({ sessionId: s.drawer.id, posteriorAlCierre: true })
+
+    // Ese mismo día, la CAJERA abre otra vez la caja con $500: los $80 del Cambio NO caen ahí.
+    const { cashDrawerSessionId: s2 } = await abrir(s, 500)
+    expect(await corte(s2)).toMatchObject({ contado: null, esperado: 500, movimientos: [] })
 
     // El conciliador no lo repite ni lo mueve al corte firmado.
     const job = reconciler(new Date(Date.now() + 10 * 60000))
