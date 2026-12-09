@@ -761,6 +761,11 @@ export async function updatePayment(venueId: string, paymentId: string, data: Up
       const dinero = camposQueCambian(vigente, data).filter(campo => CAMPOS_DE_DINERO.has(campo))
       if (dinero.length > 0) throw cobroYaHecho(paymentId, dinero)
     }
+    // Un importe o una propina negativos sólo existen en una devolución, y la base lo exige (CHECK
+    // `Payment_negativo_solo_en_devolucion`, hz:46220f3c:D1): se dice en llano aquí, antes de que la base lo rechace con un 500.
+    if (!yaHecho && vigente.type !== 'REFUND' && [data.amount, data.tipAmount].some(v => v !== undefined && v !== null && Number(v) < 0)) {
+      throw new BadRequestError('El importe y la propina de un pago no pueden ser negativos.', 'PAYMENT_NEGATIVE_AMOUNT')
+    }
 
     // This endpoint corrects bookkeeping fields; it is not a capture rail. Letting
     // a client promote PENDING/FAILED/PROCESSING to COMPLETED here would create

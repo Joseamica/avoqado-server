@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: da84a4f7d7a857ce4390d8402c2c1f62ce92a147
+sourceRef: f8ab99cfc47f9c94d2baebbe677669d5464e187b
 keywords:
   - crear cita
   - agendar cita
@@ -23,6 +23,10 @@ keywords:
   - no sabemos si se creó
   - ya se había mandado con otros datos
   - la cita salió dos veces
+  - puede que esta cita ya exista
+  - cita duplicada
+  - ya hay una cita
+  - crear otra
 ---
 
 ## Antes de empezar
@@ -42,6 +46,7 @@ keywords:
 - Si *Crear* no se prende, arriba dice qué falta, por ejemplo «Elige el cliente y el servicio para crear la cita».
 - Si sale «Horario lleno», *Sobre-agendar* la agenda de todos modos.
 - Si aparece «Este servicio no tiene profesionistas configurados…», asígnalos desde el panel antes de crear la cita.
+- Desde la versión 2.25.76, si esa persona (el mismo cliente, o el mismo teléfono aunque esté escrito con espacios) ya tiene una cita pendiente, confirmada o en curso a esa misma hora y con ese mismo servicio, sale «Puede que esta cita ya exista» con «Ya hay una cita de <nombre> el <día> a las <hora> (<folio>).» y no se crea otra. *Ver la cita* abre la que ya existe; si venías de *Promover* en la lista de espera, esa entrada se queda «Esperando»: si es la misma persona, toca *Quitar* en su fila. *Crear otra* la crea de todos modos (por ejemplo, para otra persona que usa la misma ficha).
 
 ## Sin internet
 

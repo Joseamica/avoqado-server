@@ -1,5 +1,6 @@
 import prisma from '@/utils/prismaClient'
-import { receivePurchaseOrder, updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
+import { receiveNoItems, receivePurchaseOrder, updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
+import { receiveStock } from '@/services/mobile/purchase-order.mobile.service'
 import { quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
 import { BatchStatus, PurchaseOrderItemStatus, PurchaseOrderStatus, RawMaterialMovementType } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -31,6 +32,7 @@ describe('Purchase order item status inventory flow', () => {
     }
 
     if (createdOrgIds.length > 0) {
+      await prisma.idempotencyRequest.deleteMany({ where: { organizationId: { in: createdOrgIds } } })
       await prisma.organization.deleteMany({ where: { id: { in: createdOrgIds } } })
     }
 
@@ -298,6 +300,32 @@ describe('Purchase order item status inventory flow', () => {
     })
   })
 
+  it('🔴 una corrección que deja todo «Pendiente» en 0 regresa la orden a «Enviada» y se puede volver a recibir (Codex r16 #7)', async () => {
+    const { venue, staff, purchaseOrder, item } = await seedPurchaseOrder()
+    await updatePurchaseOrderItemStatus(
+      venue.id,
+      purchaseOrder.id,
+      item.id,
+      { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 10 },
+      staff.id,
+    )
+    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: purchaseOrder.id } })).status).toBe(PurchaseOrderStatus.RECEIVED)
+
+    await updatePurchaseOrderItemStatus(
+      venue.id,
+      purchaseOrder.id,
+      item.id,
+      { receiveStatus: PurchaseOrderItemStatus.PENDING, quantityReceived: 0 },
+      staff.id,
+    )
+    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: purchaseOrder.id } })).status).toBe(PurchaseOrderStatus.SENT)
+
+    await receiveStock(purchaseOrder.id, venue.id, [{ itemId: item.id, receivedQuantity: 3, quantityReceivedBefore: 0 }], staff.id)
+    const despues = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: purchaseOrder.id }, include: { items: true } })
+    expect(despues.status).toBe(PurchaseOrderStatus.PARTIAL)
+    expect(despues.items[0].quantityReceived.toString()).toBe('3')
+  })
+
   it('blocks reversal below already-consumed batch quantity', async () => {
     const { venue, staff, rawMaterial, purchaseOrder, item } = await seedPurchaseOrder()
 
@@ -366,5 +394,266 @@ describe('Purchase order item status inventory flow', () => {
       orderBy: { createdAt: 'asc' },
     })
     expect(compras.map(m => m.quantity.toString())).toEqual(['5', '2'])
+  })
+
+  // hz:b269897f:D1 · El POST `/receive` (API y asistente) decide el estado por CANTIDADES, como `/receive-delivery`. No lee
+  // `Idempotency-Key` (Codex r5 #6/#7): sin «vi» cada POST es una entrega, como `develop`; con «vi», un reintento choca solo (409).
+  describe('POST /receive: estado por cantidades y lo que vio quien recibe (hz:b269897f:D1)', () => {
+    const recibirPorPost = (
+      seed: Awaited<ReturnType<typeof seedPurchaseOrder>>,
+      quantityReceived: number,
+      quantityReceivedBefore?: number,
+    ) =>
+      receivePurchaseOrder(
+        seed.venue.id,
+        seed.purchaseOrder.id,
+        {
+          receivedDate: new Date().toISOString(),
+          items: [{ purchaseOrderItemId: seed.item.id, quantityReceived, quantityReceivedBefore }],
+        },
+        seed.staff.id,
+      )
+    const estado = async (id: string) => (await prisma.purchaseOrder.findUniqueOrThrow({ where: { id } })).status
+    const saldo = async (id: string) => (await prisma.rawMaterial.findUniqueOrThrow({ where: { id } })).currentStock.toString()
+    const huella = async (venueId: string) => ({
+      lotes: await prisma.stockBatch.count({ where: { venueId } }),
+      movimientos: await prisma.rawMaterialMovement.count({ where: { venueId } }),
+    })
+    const otroRenglon = (seed: Awaited<ReturnType<typeof seedPurchaseOrder>>) =>
+      prisma.purchaseOrderItem.create({
+        data: {
+          purchaseOrderId: seed.purchaseOrder.id,
+          rawMaterialId: seed.rawMaterial.id,
+          quantityOrdered: new Decimal(4),
+          quantityReceived: new Decimal(0),
+          unit: 'KILOGRAM',
+          unitPrice: new Decimal(5),
+          total: new Decimal(20),
+        },
+      })
+
+    it('🔴 una entrega parcial en una orden de un renglón la deja «Parcial» y la siguiente entrega entra', async () => {
+      const seed = await seedPurchaseOrder()
+
+      await recibirPorPost(seed, 4)
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+
+      await recibirPorPost(seed, 6)
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.RECEIVED)
+      expect(await saldo(seed.rawMaterial.id)).toBe('10')
+    })
+
+    it('🔴 recibir 4 de 10 por el POST y marcar otro renglón «Dañado» deja la orden «Parcial», no «Recibida»', async () => {
+      const seed = await seedPurchaseOrder()
+      const danado = await otroRenglon(seed)
+
+      await recibirPorPost(seed, 4)
+      await updatePurchaseOrderItemStatus(
+        seed.venue.id,
+        seed.purchaseOrder.id,
+        danado.id,
+        { receiveStatus: PurchaseOrderItemStatus.DAMAGED, quantityReceived: 0 },
+        seed.staff.id,
+      )
+
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+    })
+
+    it('🔴 lo mismo desde «Recibir» del panel: 4 de 10 y otro renglón «Dañado» sigue «Parcial» y acepta lo que falta', async () => {
+      const seed = await seedPurchaseOrder()
+      const danado = await otroRenglon(seed)
+
+      await receiveStock(seed.purchaseOrder.id, seed.venue.id, [{ itemId: seed.item.id, receivedQuantity: 4 }], seed.staff.id, 'panel-1')
+      await updatePurchaseOrderItemStatus(
+        seed.venue.id,
+        seed.purchaseOrder.id,
+        danado.id,
+        { receiveStatus: PurchaseOrderItemStatus.DAMAGED, quantityReceived: 0 },
+        seed.staff.id,
+      )
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+
+      await receiveStock(seed.purchaseOrder.id, seed.venue.id, [{ itemId: seed.item.id, receivedQuantity: 6 }], seed.staff.id, 'panel-2')
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.RECEIVED)
+    })
+
+    // Codex r14 #3 y #4: un renglón que otra persona cerró como «Dañado» o «No se tramitará» (sin mercancía) no se reabre con una
+    // captura que lo vio en 0: la tablet proponía recibirlo y un «Dañado» que regresa el renglón a 0 dejaba pasar el «vi 0».
+    it.each([PurchaseOrderItemStatus.DAMAGED, PurchaseOrderItemStatus.NOT_PROCESSED])(
+      '💰 con «vi 0», un renglón %s sin mercancía contesta 409 «La orden cambió» y no escribe nada (tablet, panel y POST)',
+      async cierre => {
+        const seed = await seedPurchaseOrder()
+        const cerrado = await otroRenglon(seed)
+        await recibirPorPost(seed, 4)
+        await updatePurchaseOrderItemStatus(
+          seed.venue.id,
+          seed.purchaseOrder.id,
+          cerrado.id,
+          { receiveStatus: cierre, quantityReceived: 0 },
+          seed.staff.id,
+        )
+        const antes = await huella(seed.venue.id)
+
+        await expect(
+          receiveStock(
+            seed.purchaseOrder.id,
+            seed.venue.id,
+            [{ itemId: cerrado.id, receivedQuantity: 4, quantityReceivedBefore: 0 }],
+            seed.staff.id,
+            'panel-cerrado',
+          ),
+        ).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+        await expect(
+          receivePurchaseOrder(
+            seed.venue.id,
+            seed.purchaseOrder.id,
+            {
+              receivedDate: new Date().toISOString(),
+              items: [{ purchaseOrderItemId: cerrado.id, quantityReceived: 4, quantityReceivedBefore: 0 }],
+            },
+            seed.staff.id,
+          ),
+        ).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+
+        expect(await huella(seed.venue.id)).toEqual(antes)
+        expect((await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: cerrado.id } })).receiveStatus).toBe(cierre)
+        // Sin «vi» (una app vieja) se porta como develop.
+        expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+      },
+    )
+
+    it.each([PurchaseOrderItemStatus.DAMAGED, PurchaseOrderItemStatus.NOT_PROCESSED])(
+      '💰 sin «vi» (tablet publicada), un renglón %s sin mercancía se reabre y recibe como develop, y los demás entran (r16 #3, r17 #2)',
+      async cierre => {
+        const seed = await seedPurchaseOrder()
+        const cerrado = await otroRenglon(seed)
+        await recibirPorPost(seed, 4)
+        await updatePurchaseOrderItemStatus(
+          seed.venue.id,
+          seed.purchaseOrder.id,
+          cerrado.id,
+          { receiveStatus: cierre, quantityReceived: 0 },
+          seed.staff.id,
+        )
+
+        // La tablet publicada repite su envío en duda tal cual: con el 400 de r15 se quedaba en «Confirmar» para siempre (r16 #3), y
+        // saltar el renglón le decía «éxito» sin esa mercancía (r17 #2). Se porta como develop: entra todo lo que contó.
+        await receiveStock(
+          seed.purchaseOrder.id,
+          seed.venue.id,
+          [
+            { itemId: cerrado.id, receivedQuantity: 4 },
+            { itemId: seed.item.id, receivedQuantity: 1 },
+          ],
+          seed.staff.id,
+        )
+
+        const renglon = await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: cerrado.id } })
+        expect(renglon.receiveStatus).not.toBe(cierre)
+        expect(renglon.quantityReceived.toString()).toBe('4')
+        expect((await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: seed.item.id } })).quantityReceived.toString()).toBe('5')
+      },
+    )
+
+    it('💰 con «vi», reintentar la misma entrega contesta 409 «La orden cambió» y no escribe nada ni guarda constancia', async () => {
+      const seed = await seedPurchaseOrder()
+
+      await recibirPorPost(seed, 4, 0)
+      const antes = await huella(seed.venue.id)
+      await expect(recibirPorPost(seed, 4, 0)).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+
+      expect(await huella(seed.venue.id)).toEqual(antes)
+      expect(antes).toEqual({ lotes: 1, movimientos: 1 })
+      expect(await saldo(seed.rawMaterial.id)).toBe('4')
+      expect(await prisma.idempotencyRequest.count({ where: { organizationId: seed.venue.organizationId } })).toBe(0)
+    })
+
+    it('con «vi», el reintento de una entrega que cerró la orden también es 409 «La orden cambió» (no un 400 de estado)', async () => {
+      const seed = await seedPurchaseOrder()
+      await recibirPorPost(seed, 10, 0)
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.RECEIVED)
+
+      await expect(recibirPorPost(seed, 10, 0)).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+      expect(await saldo(seed.rawMaterial.id)).toBe('10')
+    })
+
+    it('sin «vi» cada POST es una entrega, como develop, también en una orden de un renglón (antes la segunda rebotaba por la orden cerrada)', async () => {
+      const seed = await seedPurchaseOrder()
+      await recibirPorPost(seed, 2)
+      await recibirPorPost(seed, 2)
+
+      expect(await saldo(seed.rawMaterial.id)).toBe('4')
+      expect(await huella(seed.venue.id)).toEqual({ lotes: 2, movimientos: 2 })
+      expect(await prisma.idempotencyRequest.count({ where: { organizationId: seed.venue.organizationId } })).toBe(0)
+    })
+
+    it('🔴 el mismo renglón dos veces en UN POST (2 + 3) entra completo y no choca consigo mismo (Codex r2 #2)', async () => {
+      const seed = await seedPurchaseOrder()
+      await receivePurchaseOrder(
+        seed.venue.id,
+        seed.purchaseOrder.id,
+        {
+          receivedDate: new Date().toISOString(),
+          items: [
+            { purchaseOrderItemId: seed.item.id, quantityReceived: 2 },
+            { purchaseOrderItemId: seed.item.id, quantityReceived: 3 },
+          ],
+        },
+        seed.staff.id,
+      )
+
+      expect(await saldo(seed.rawMaterial.id)).toBe('5')
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+    })
+
+    it('🔴 con «vi», el mismo renglón dos veces en UN POST es 400 y no escribe nada (Codex r5 #5)', async () => {
+      const seed = await seedPurchaseOrder()
+      const error = await receivePurchaseOrder(
+        seed.venue.id,
+        seed.purchaseOrder.id,
+        {
+          receivedDate: new Date().toISOString(),
+          items: [
+            { purchaseOrderItemId: seed.item.id, quantityReceived: 2, quantityReceivedBefore: 0 },
+            { purchaseOrderItemId: seed.item.id, quantityReceived: 3, quantityReceivedBefore: 0 },
+          ],
+        },
+        seed.staff.id,
+      ).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 400, message: 'Un renglón viene repetido en la recepción. Vuelve a abrir la orden.' })
+      expect(await huella(seed.venue.id)).toEqual({ lotes: 0, movimientos: 0 })
+      expect(await estado(seed.purchaseOrder.id)).toBe(seed.purchaseOrder.status)
+    })
+
+    it('🔴 la segunda entrega no pisa la fecha ni a quien recibió la primera (Codex r1 #7)', async () => {
+      const seed = await seedPurchaseOrder()
+      const entregar = (quantityReceived: number, receivedDate: string) =>
+        receivePurchaseOrder(
+          seed.venue.id,
+          seed.purchaseOrder.id,
+          { receivedDate, items: [{ purchaseOrderItemId: seed.item.id, quantityReceived }] },
+          seed.staff.id,
+        )
+      await entregar(4, '2026-12-01T15:00:00.000Z')
+      await entregar(6, '2026-12-02T15:00:00.000Z')
+
+      const orden = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: seed.purchaseOrder.id } })
+      expect(orden.status).toBe(PurchaseOrderStatus.RECEIVED)
+      expect(orden.receivedDate?.toISOString()).toBe('2026-12-01T15:00:00.000Z')
+      expect(orden.receivedBy).toBe(seed.staff.id)
+    })
+
+    it('🔴 «No recibido» deshace una entrega parcial del POST aunque la orden ya diga «Parcial» (Codex r1 #6)', async () => {
+      const seed = await seedPurchaseOrder()
+      const antes = await saldo(seed.rawMaterial.id)
+      await recibirPorPost(seed, 4)
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+
+      await receiveNoItems(seed.venue.id, seed.purchaseOrder.id, {}, seed.staff.id)
+
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.CANCELLED)
+      expect(await saldo(seed.rawMaterial.id)).toBe(antes)
+    })
   })
 })

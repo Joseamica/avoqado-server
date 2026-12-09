@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import { toPublicBookingPayload } from '@/services/public/publicBookingPayload'
 import { toPublicCancellationPolicy } from '@/services/public/publicCancellationPolicy'
+import { depositoParaLaClienta } from '@/services/payments/cobroDelDeposito'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { countAppointmentOccupancy, effectiveAppointmentPacing } from '../../services/dashboard/reservationAvailability.service'
@@ -154,14 +155,21 @@ export function prepagoDeLaCitaPorPersona(
   ids: string[],
   productos: Array<{ id: string; type?: string | null; price?: Prisma.Decimal | null; upfrontPolicy?: string | null }>,
   ajustes: { appointmentUpfrontDefault?: string | null; classUpfrontDefault?: string | null },
+  /** Los extras elegidos de cada servicio (por persona), por id del servicio. */
+  extrasPorServicio: Record<string, Prisma.Decimal> = {},
 ): Prisma.Decimal {
   const porId = new Map(productos.map(p => [p.id, p]))
   let total = new Prisma.Decimal(0)
+  const conPrepago = new Set<string>()
   for (const id of ids) {
     const p = porId.get(id)
     if (!p?.price || p.type === 'CLASS' || resolveUpfrontPolicy(p, ajustes) !== 'required') continue
     total = total.plus(p.price)
+    conPrepago.add(id)
   }
+  // hz:fa9494ad:D4 (opción A, 8-dic): «Pago obligatorio al reservar» cobra el total de ESE servicio, con sus extras (como Acuity: el
+  // pago completo es el costo total de la cita). Los extras van una vez por servicio: van ligados a él, no a cada vez que se repite.
+  for (const id of conPrepago) total = total.plus(extrasPorServicio[id] ?? 0)
   return total
 }
 
@@ -200,6 +208,8 @@ export function cobroDeLaCita(e: {
   limitesCentavos: { min: number; max: number }
   /** Página vieja (no manda los importes esperados): el prepago sale sólo de este servicio, como antes de D1. */
   prepagoSoloDe?: string
+  /** hz:fa9494ad:D4: los extras de cada servicio, para que el prepago de un servicio obligatorio los incluya. */
+  extrasPorServicio?: Record<string, Prisma.Decimal>
 }): CobroDeLaCita {
   const porId = new Map(e.servicios.map(p => [p.id, p]))
   let conocidos = new Prisma.Decimal(0)
@@ -227,9 +237,12 @@ export function cobroDeLaCita(e: {
 
   // Revisión de compatibilidad r3 #1: la página publicada enseña «A pagar hoy» con el PRIMER servicio; para ella el prepago sale
   // de ese servicio, como antes, y nunca abre Stripe por más de lo que enseñó. La página de D1 manda lo que vio y usa la suma.
-  const prepago = prepagoDeLaCitaPorPersona(e.prepagoSoloDe ? [e.prepagoSoloDe] : e.ids, e.servicios, e.ajustes.payments ?? {}).mul(
-    e.personas,
-  )
+  const prepago = prepagoDeLaCitaPorPersona(
+    e.prepagoSoloDe ? [e.prepagoSoloDe] : e.ids,
+    e.servicios,
+    e.ajustes.payments ?? {},
+    e.extrasPorServicio,
+  ).mul(e.personas)
   if (prepago.gt(0)) {
     if (!e.cobroEnLinea || !cabe(prepago)) return resultado('EN_EL_LOCAL', new Prisma.Decimal(0), sinDepositos)
     return resultado('EN_LINEA', prepago, {
@@ -311,11 +324,15 @@ async function calcularCobroDeLaCita(
     take: cita.ids.length,
   })
   if (servicios.length !== new Set(cita.ids).size) throw new BadRequestError('Uno o más servicios no están disponibles para reservar')
-  const extras = cita.modifierSelections?.length
-    ? (await resolveModifierSelections(prisma, cita.ids, cita.modifierSelections)).totalDelta
-    : new Prisma.Decimal(0)
+  const elegidos = cita.modifierSelections?.length ? await resolveModifierSelections(prisma, cita.ids, cita.modifierSelections) : null
+  const extras = elegidos?.totalDelta ?? new Prisma.Decimal(0)
+  // hz:fa9494ad:D4: lo de los extras, por servicio (un servicio obligatorio los cobra al reservar).
+  const extrasPorServicio: Record<string, Prisma.Decimal> = {}
+  for (const r of elegidos?.persistRows ?? [])
+    extrasPorServicio[r.productId] = (extrasPorServicio[r.productId] ?? new Prisma.Decimal(0)).plus(r.price.mul(r.quantity))
   const hayQueCobrar =
-    prepagoDeLaCitaPorPersona(cita.ids, servicios, settings.payments ?? {}).gt(0) ||
+    // hz:fa9494ad:D4 (Codex r1 #3): con sus extras, también un servicio obligatorio de $0 con un extra de pago busca su canal.
+    prepagoDeLaCitaPorPersona(cita.ids, servicios, settings.payments ?? {}, extrasPorServicio).gt(0) ||
     (settings.deposits?.enabled === true && settings.deposits.mode !== 'none')
   const merchant = hayQueCobrar ? await resolveActiveStripeMerchant(venueId) : null
   const cobro = cobroDeLaCita({
@@ -328,6 +345,7 @@ async function calcularCobroDeLaCita(
     cobroEnLinea: !!merchant,
     limitesCentavos: getStripeChargeBounds(),
     prepagoSoloDe: cita.prepagoSoloDe,
+    extrasPorServicio,
   })
   return { cobro, merchant, encontrados: servicios, extras }
 }
@@ -1934,7 +1952,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
     table: reservation.table ? { number: reservation.table.number } : null,
     specialRequests: reservation.specialRequests,
     depositAmount: reservation.depositAmount,
-    depositStatus: reservation.depositStatus,
+    depositStatus: depositoParaLaClienta(reservation),
     // hz:ea4f509b:D2 (campo nuevo, opcional): la devolución del depósito, para decir «Devolución en proceso» y no «Pago recibido».
     refundStatus: reservation.refundStatus ?? null,
     // hz:cf6cbc51:D1 (campo nuevo, opcional): lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar.
@@ -2332,7 +2350,7 @@ function respuestaDeYaCancelada(r: {
     confirmationCode: r.confirmationCode,
     status: r.status,
     cancelledAt: r.cancelledAt,
-    depositStatus: r.depositStatus,
+    depositStatus: depositoParaLaClienta(r),
     // hz:ea4f509b:D2 (campo nuevo, opcional): la devolución del depósito (PENDING = en proceso, SUCCEEDED, FAILED).
     refundStatus: r.refundStatus ?? null,
     creditsRefunded: 0,
@@ -2357,7 +2375,8 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
             confirmationCode: c.confirmationCode,
             status: 'CANCELLED',
             cancelledAt: c.status === 'ESPERANDO_PAGO' ? new Date() : c.updatedAt,
-            depositStatus: 'EXPIRED',
+            // hz:fa9494ad:D8: la clienta la canceló a medio pago: no hubo depósito (la página no dice «expiró»). Si ya había vencido, EXPIRED.
+            depositStatus: c.status === 'VENCIDA' ? 'EXPIRED' : null,
           }),
         )
       }
@@ -2491,7 +2510,8 @@ export function resolveClassCustomerBinding(input: { sessionCustomerId: string |
 // El canje de créditos de una reserva vive en un solo lugar (D679); se re-exporta con su nombre de siempre.
 export { requireSessionCustomerForCredits, redeemCreditsForReservation }
 
-async function createClassReservation(
+/** Exportada para las pruebas de integración (hz:fa9494ad:D1). */
+export async function createClassReservation(
   venueId: string,
   body: {
     classSessionId: string
@@ -2632,6 +2652,16 @@ async function createClassReservation(
             takenSpotIds: [...new Set(takenIds)],
           })
         }
+      }
+
+      // hz:fa9494ad:D1: un monto que Stripe no puede cobrar se rechaza ANTES de apartar el lugar, con el mismo mensaje de siempre, y
+      // DESPUÉS de los demás rechazos (clase llena, lugar tomado: Codex r1 #2), para que la página siga recargando el horario. Antes se
+      // revisaba después de guardar la reserva y cada intento dejaba un lugar tomado sin liga ni vencimiento.
+      if (requiresUpfrontCash) {
+        const centavos = toStripeAmount(new Prisma.Decimal(cashPrice * requestedPartySize))
+        const limites = getStripeChargeBounds()
+        if (centavos < limites.min) throw new BadRequestError('El monto es menor al minimo permitido por Stripe')
+        if (centavos > limites.max) throw new BadRequestError('El monto excede el maximo permitido por transaccion')
       }
 
       const confirmationCode = reservationService.generateConfirmationCode()

@@ -4,5 +4,5 @@
 -- Sin IF NOT EXISTS (Codex v12 r1 #14): si una creación concurrente se interrumpe, deja el índice INVÁLIDO con este nombre; con
 -- IF NOT EXISTS el reintento lo daría por bueno en silencio. Así el reintento falla a la vista. Receta: en la base,
 -- DROP INDEX CONCURRENTLY IF EXISTS "CashDrawerEvent_posteriorAlCierre_pendiente_idx"; luego
--- prisma migrate resolve --rolled-back 20261207210100_caja_movimiento_posterior_pendiente_idx_concurrently y otra vez deploy.
+-- prisma migrate resolve --rolled-back 20261209100600_caja_movimiento_posterior_pendiente_idx_concurrently y otra vez deploy.
 CREATE INDEX CONCURRENTLY "CashDrawerEvent_posteriorAlCierre_pendiente_idx" ON "CashDrawerEvent"("createdAt", "id") WHERE "posteriorAlCierre" = true AND "avisadoAt" IS NULL;

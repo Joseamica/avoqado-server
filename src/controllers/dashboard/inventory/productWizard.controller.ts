@@ -341,7 +341,7 @@ export async function getRecipeCostVariances(req: Request, res: Response, next: 
     const { minVariancePercentage, sort } = req.query
 
     const result = await recipeRecalculationService.getRecipeCostVariances(venueId, {
-      minVariancePercentage: minVariancePercentage ? Number(minVariancePercentage) : undefined,
+      minVariancePercentage: minVariancePercentage === undefined || minVariancePercentage === '' ? undefined : Number(minVariancePercentage),
       sort: sort as 'highest' | 'lowest' | 'alphabetical' | undefined,
     })
 

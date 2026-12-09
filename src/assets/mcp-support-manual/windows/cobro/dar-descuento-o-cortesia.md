@@ -11,6 +11,8 @@ sourceRepo: avoqado-android
 sourceRef: eca4af751d05384cfc74870ed374c50e0f454827
 deviceTested: 2026-11-18
 keywords:
+  - no sale el descuento
+  - descuento de cupón
   - descuento
   - descuento manual
   - descuento de la cuenta
@@ -25,6 +27,8 @@ keywords:
   - quitar en gris
   - el descuento dice agotado
   - has reached its usage limit
+  - compra mínima
+  - requiere una compra mínima
   - descuento en gris
   - no llega al mínimo
   - se aplicó sin llegar al mínimo
@@ -57,6 +61,7 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 
 ## Problemas frecuentes
 
+- Si un descuento no sale en la lista (ni en *Descuentos predefinidos* de *Cobrar*, ni en los *Descuentos* de un producto, ni en «Disponibles» de una cuenta de *Mesas*) y el negocio le hizo un código de cupón, es a propósito: un descuento con cupón sólo se da tecleando su código, en *Atajos* › *Cupones* de *Cobrar*. En una cuenta de *Mesas* todavía no hay dónde teclear el código, así que ahí no se puede dar. En una versión anterior del POS sí sale en la lista, pero en una cuenta de *Mesas* aparece «Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».» y no se pone. Si la cuenta tiene a una clienta con ese descuento asignado a su nombre, en esa versión sí se pone al tocarlo.
 - La venta lleva un solo descuento de toda la venta: elegir otro, o la cortesía de toda la venta, reemplaza al que tenía.
 - Si la venta trae renglones de vales, no se le pone descuento de toda la venta ni cortesía a esos renglones.
 - Un artículo de una promoción no se abre al tocarlo: no se le da cortesía suelta.
@@ -65,6 +70,7 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Si en una cuenta de *Mesas* un descuento dice «Fija: viene del cobro de vales» y su *Quitar* sale en gris, al tocarlo aparece «Esta rebaja quedó fija al cobrar los vales y no se quita desde la caja. Si hay que cambiarla, avisa a un encargado.»: esa rebaja no se quita desde la caja. En versiones anteriores a la 2.25.52, *Quitar* se ve activo y al tocarlo sale «Este descuento quedó fijo al cobrar los vales y no se quita desde la caja…».
 - Si al aplicar un descuento en una cuenta de *Mesas* aparece «Discount "…" has reached its usage limit», ese descuento ya usó todos sus usos (su tope): no se aplicó. Elige otro o deja la cuenta sin él. Cada cuenta de *Mesas* que lleva el descuento gasta un uso al aplicarlo; quitarlo de la cuenta, o anular la cuenta sin cobrar, regresa el uso (salvo la cortesía del catálogo, abajo).
 - En una cuenta de *Mesas*, un descuento de tipo cortesía sin monto máximo hace lo mismo que *Cortesía en la cuenta*: deja en $0.00 los productos que ya están en la cuenta, cada uno con «Cortesía · <nombre del descuento>», y no aparece en «Aplicados» ni tiene *Quitar*. Lo que agregues después se cobra. Pide el permiso de dar cortesías (o el PIN de un gerente), gasta un uso al aplicarla y ese uso no regresa aunque después anules productos o la cuenta. Si la cuenta ya tenía un descuento de toda la cuenta, ése sigue y cuenta para lo que agregues. Si sale «La cuenta no tiene artículos por dar de cortesía», no había productos que regalar. Un descuento de tipo cortesía con monto máximo es un descuento normal de hasta ese monto y sí queda en «Aplicados»; si sale «La cuenta ya no tiene nada por descontar», a los productos ya no les quedaba nada que descontar, o la cortesía tiene un monto máximo de $0 (pídele al dueño que lo corrija en el panel); no se aplicó ni se gastó el uso, y un cargo por servicio se sigue cobrando.
+- Si al aplicar un descuento en una cuenta de *Mesas* aparece «El descuento "…" requiere una compra mínima de $…; la cuenta va en $…», la cuenta todavía no llega al mínimo que el dueño le puso a ese descuento en el panel (*Compra mínima*): no se aplicó y no gastó un uso. El mínimo se mide con lo que queda por pagar: si la cuenta ya tiene otro descuento, cuenta lo que queda después de él (el aviso dice entonces «con los descuentos ya puestos, la cuenta va en $…»), aunque el *Subtotal* de la pantalla sí llegue. Agrega a la cuenta lo que falte o elige otro descuento. Lo que se hizo sin conexión no se rechaza por esto.
 - Si al aplicar un descuento en una cuenta de *Mesas* aparece «El descuento "…" no rebaja nada en esta cuenta, así que no se aplicó», no se aplicó y no gastó un uso. Puede ser porque lo que queda por cobrar son combos, paquetes, promociones o cortesías (un descuento de porcentaje de toda la cuenta no los rebaja), porque otro descuento ya cubre lo que quedaba, o porque en el catálogo ese descuento vale 0 o tiene un tope de $0 (el dueño lo revisa en el panel).
 - Si aparece «La cuenta ya no tiene nada por descontar», a los productos de la cuenta ya no les queda nada que descontar (por ejemplo, la cuenta todavía no tiene productos, sólo trae productos de $0, sus descuentos ya cubren todo, o es una cortesía con monto máximo de $0): no se aplicó ni gastó un uso. Un cargo por servicio no se descuenta: si la cuenta lo trae, se sigue cobrando.
 - En *Cobrar*, una venta con un descuento que ya no tiene usos se cobra igual: lo cobrado nunca se rechaza por el tope. Su uso cuenta aunque el descuento pase de su tope, y queda registrado para el dueño.

@@ -74,7 +74,7 @@ const MAX_DRAWERS = 5
  * de que la ventana termine, de la más vieja a la más nueva, con su conteo; (2) el directorio, UNA consulta por llave para las personas
  * de esas cajas, sólo con fila en esta sucursal (aunque esté inactiva) o en la organización de esta sucursal.
  * Sin el conteo de las abiertas (ronda 1): la base deja UNA abierta por caja (la principal: `CashDrawerSession_venueId_open_key`;
- * cada caja extra: `CashDrawerSession_cashRegisterId_open_key`, migración 20261204180000).
+ * cada caja extra: `CashDrawerSession_cashRegisterId_open_key`, migración 20261209100000).
  */
 export async function readCashDrawers(venueId: string, day: TimeWindow, take: number): Promise<{ total: number; rows: CashDrawerRow[] }> {
   const inDay = { gte: day.from, lte: day.to }

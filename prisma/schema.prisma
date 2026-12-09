@@ -3241,6 +3241,12 @@ model PurchaseOrderItem {
   // Receive status tracking
   receiveStatus PurchaseOrderItemStatus @default(PENDING)
 
+  /// La última entrega que subió «Recibido» y cuánto subió (unidades de la orden). La escribe SÓLO el trigger
+  /// `PurchaseOrderItem_ultima_recepcion` (migración 20261208120000); bajar «Recibido» la borra. La lee la recepción para preguntar
+  /// «¿Son otras?» ante la misma cantidad a los pocos minutos (hz:b269897f:D1).
+  lastReceiptAt       DateTime?
+  lastReceiptQuantity Decimal?  @db.Decimal(12, 3)
+
   // Pricing
   unitPrice Decimal @db.Decimal(14, 8)
   total     Decimal @db.Decimal(12, 2)

@@ -7,6 +7,7 @@
 import { NextFunction, Request, Response } from 'express'
 import * as poService from '../../services/mobile/purchase-order.mobile.service'
 import { BadRequestError } from '../../errors/AppError'
+import { loQueVioEsValido, MENSAJE_LO_QUE_VIO, numeroDeEnvioValido } from '../../services/shared/llaveDeLaRecepcion'
 import { motivoDeRenglonDeCompraInvalido } from '../../services/shared/renglonDeCompra'
 
 /**
@@ -184,24 +185,34 @@ export const receiveStock = async (req: Request, res: Response, next: NextFuncti
     // Map Android field name `purchaseOrderItemId` → service field `itemId`.
     // Prefer `purchaseOrderItemId` if both are provided (matches the mobile
     // contract); fall back to `itemId` for legacy clients.
+    // Lo que vio quien capturó (hz:b269897f:D1, dirección 1): opcional; `null` o ausente = como hoy, otro valor no se adivina.
+    if (items.some((item: any) => item?.quantityReceivedBefore != null && !loQueVioEsValido(item.quantityReceivedBefore))) {
+      return res.status(400).json({ success: false, message: MENSAJE_LO_QUE_VIO })
+    }
     // D41 · T0b (Codex t0b-r7 #3): «2,5» se volvía 0 y el renglón se saltaba con éxito. Mismo formato que al crear (founder «A»);
     // sin cantidad sigue siendo 0, como siempre.
     const mappedItems = items.map((item: any) => {
       const cantidad = typeof item.receivedQuantity === 'string' ? item.receivedQuantity.trim() : item.receivedQuantity
       const motivo = cantidad != null ? motivoDeRenglonDeCompraInvalido({ quantity: cantidad }) : null
       if (motivo) throw new BadRequestError(motivo)
-      return { itemId: item.purchaseOrderItemId || item.itemId, receivedQuantity: Number(cantidad) || 0 }
+      return {
+        itemId: item.purchaseOrderItemId || item.itemId,
+        receivedQuantity: Number(cantidad) || 0,
+        quantityReceivedBefore: item.quantityReceivedBefore ?? undefined,
+      }
     })
 
     // Número de envío de la tablet nueva (hz:a66e7173:D1, 2a): opcional; sin él, todo como hoy.
     const llave = req.get('Idempotency-Key')
-    if (llave !== undefined && (llave.length < 1 || llave.length > 128 || [...llave].some(c => c < ' ' || (c >= '\x7F' && c <= '\x9F')))) {
+    if (llave !== undefined && !numeroDeEnvioValido(llave)) {
       return res.status(400).json({ success: false, message: 'El número de envío no es válido' })
     }
 
     // La ruta del panel marca `res.locals.recepcionDelPanel` (hz:a66e7173:D14): ahí también se recibe sobre un borrador.
     const result = await poService.receiveStock(poId, venueId, mappedItems, staffId, llave, {
       permitirBorrador: res.locals.recepcionDelPanel === true,
+      // «Sí, llegaron otras» tras el 409 `RECEIVE_LOOKS_REPEATED` (hz:b269897f:D1): sólo `true` literal confirma, y sin él no va la llave.
+      ...(req.body?.confirmarRepetida === true ? { confirmarRepetida: true } : {}),
     })
 
     return res.json({ success: true, data: result })

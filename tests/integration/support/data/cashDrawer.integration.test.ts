@@ -433,7 +433,7 @@ type PlanNode = { 'Node Type': string; 'Relation Name'?: string; 'Index Name'?: 
 const NEW_INDEXES = ['CashDrawerSession_venueId_openedAt_idx', 'CashDrawerSession_venueId_closedAt_idx']
 /**
  * Los índices que el plan puede usar: los dos de C8 para las ramas con fecha y, para la rama «sigue abierta», uno de los dos que leen sólo
- * cajas ABIERTAS: el único parcial de la caja principal abierta (`CashDrawerSession_venueId_open_key`, migración 20261204180000) o
+ * cajas ABIERTAS: el único parcial de la caja principal abierta (`CashDrawerSession_venueId_open_key`, migración 20261209100000) o
  * `CashDrawerSession_status_idx` (las abiertas de todas las sucursales: como mucho una por caja, por los únicos; medido en la nube
  * en la ronda 1, el planificador lo eligió). No: `CashDrawerSession_venueId_idx`, que recorre toda la historia de cajas de la sucursal.
  */
@@ -453,7 +453,7 @@ describe('case 46: the indexes of the drawer', () => {
     const def = (r: { def: string }) => r.def.slice(r.def.indexOf('USING')).replace(/::"?CashDrawerStatus"?/g, '')
     expect(rows.map(r => [r.name, r.valid, r.ready, def(r)])).toEqual([
       ['CashDrawerSession_venueId_closedAt_idx', true, true, 'USING btree ("venueId", "closedAt")'],
-      // Varias cajas (migración 20261204180000): este único es ya sólo el de la caja PRINCIPAL; las cajas extra tienen el suyo aparte.
+      // Varias cajas (migración 20261209100000): este único es ya sólo el de la caja PRINCIPAL; las cajas extra tienen el suyo aparte.
       [
         'CashDrawerSession_venueId_open_key',
         true,

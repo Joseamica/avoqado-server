@@ -267,7 +267,10 @@ describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mis
     },
   )
 
-  it('🔴 Codex r7 #1: A $15, B $0.50 y C $0.99 regalada, 1 % de categoría ($0.16 desde D2); la cuenta NO está llena: quitar A retira el %, como develop ($0.50)', async () => {
+  // D5 (founder 8-dic «A»): aplicar ya deja el reparto que dejaría una ronda (pesos = precio de cada renglón): de los 16 centavos, 15 en A y
+  // 1 en B. Al quitar A el recorte es el de siempre (no está llena): le quita su parte y queda B con 1 % de $0.50 = $0.01 (mitad hacia
+  // arriba, D2). Antes el motor dejaba los 16 en A y quitar A lo retiraba; con una ronda antes de quitar A, develop ya daba $0.49.
+  it('🔴 Codex r7 #1 + D5: A $15, B $0.50 y C $0.99 regalada, 1 % de categoría ($0.16); la cuenta NO está llena: quitar A deja el 1 % de B ($0.01)', async () => {
     const orderId = await cuenta([
       ['Quince', 15],
       ['Medio', 0.5],
@@ -280,8 +283,8 @@ describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mis
 
     await removeOrderItem(venueId, orderId, (await renglonDe(orderId, productos.Quince)).id, await version(orderId))
 
-    expect((await montos(orderId)).map(([nombre]) => nombre)).not.toContain(uno.name)
-    expect(await cabecera(orderId)).toMatchObject({ total: '0.50', saldo: '0.50' })
+    expect(await montos(orderId)).toContainEqual([uno.name, '0.01'])
+    expect(await cabecera(orderId)).toMatchObject({ total: '0.49', saldo: '0.49' })
   })
 
   it('Codex r4 #2: $100.11, fijo $96, 5 % y servicio del 5 %; quitar el $96 da las mismas filas y la misma cabecera en la TPV y en el móvil', async () => {
