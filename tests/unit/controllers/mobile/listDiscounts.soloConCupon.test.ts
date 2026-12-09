@@ -54,4 +54,17 @@ describe('listDiscounts (POS): soloConCupon', () => {
       data: [expect.objectContaining({ id: 'libre', value: 10, soloConCupon: false })],
     })
   })
+
+  it('🔴 hz:9520ac8a:D4: no trae los premios de referidos (son de UNA clienta; a ella le llegan por su ficha)', async () => {
+    prismaMock.discount.findMany.mockResolvedValue([fila('libre')] as never)
+    prismaMock.couponCode.groupBy.mockResolvedValue([] as never)
+
+    await listDiscounts({ params: { venueId: 'venue-1' }, query: { active: 'true' } } as unknown as Request, respuesta())
+
+    expect(prismaMock.discount.findMany.mock.calls[0][0].where).toEqual({
+      venueId: 'venue-1',
+      active: true,
+      OR: [{ source: null }, { source: { not: 'REFERRAL_TIER' } }],
+    })
+  })
 })

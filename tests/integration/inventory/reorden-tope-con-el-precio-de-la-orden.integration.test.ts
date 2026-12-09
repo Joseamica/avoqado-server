@@ -2329,7 +2329,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       expect(options).toEqual({ idempotencyKey: key })
       expect(otherOptions).toEqual({ idempotencyKey: otherKey })
       expect(mail).toEqual(otherMail)
-      expect(mail).toMatchObject({ to: 'nuevo@example.invalid', text: expect.stringContaining('Total: $1740.00 MXN') })
+      expect(mail).toMatchObject({ to: 'nuevo@example.invalid', text: expect.stringContaining('Total: $1,740.00 MXN') })
       expect(mail.subject).toContain(orderBefore.orderNumber)
       expect(await prisma.purchaseOrder.findUniqueOrThrow({ where: { id, venueId: n.venueId } })).toEqual(orderBefore)
       expect(await prisma.purchaseOrderDispatch.findUniqueOrThrow({ where })).toEqual(original)

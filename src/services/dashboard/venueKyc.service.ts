@@ -12,6 +12,8 @@ import { notifySuperadminsNewKycSubmission } from '@/services/superadmin/kycRevi
 import { sendKycDocumentUploadedNotification } from '@/services/resend.service'
 import { BadRequestError, ForbiddenError } from '@/errors/AppError'
 import { esDuenoDeLaOrgEnSuSesion, SesionDelPanel } from '@/services/access/duenoDeEstaOrganizacion'
+import { esSuperadminDeLaSesion } from '@/services/access/rolVigente'
+import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 import { logAction } from './activity-log.service'
 import { auditarAccesoNegado } from './accesoNegado'
 
@@ -58,6 +60,15 @@ const DOCUMENT_KEY_TO_NAME: Record<string, string> = {
 }
 
 /**
+ * ¿Pasa como superadmin? Lo que dice la BASE hoy, no el rol del token (vive 24 h). Una excepción: el acceso de emergencia
+ * (login maestro por TOTP) no es una persona de la base, su usuario es el sintético `MASTER_ADMIN` y nunca tiene fila.
+ */
+async function esSuperadminDeKyc(userId: string, role?: string): Promise<boolean> {
+  if (userId === MASTER_ADMIN_PRINCIPAL_ID && role === 'SUPERADMIN') return true
+  return esSuperadminDeLaSesion({ userId, role })
+}
+
+/**
  * Upload a single KYC document (auto-save)
  *
  * This saves the document immediately without changing KYC status.
@@ -84,8 +95,9 @@ export async function uploadSingleKycDocument(
       throw new BadRequestError(`Invalid document key: ${documentKey}`)
     }
 
-    // SUPERADMIN can upload for any venue
-    const isSuperadmin = userRole === 'SUPERADMIN'
+    // SUPERADMIN can upload for any venue — but «superadmin» is what the DATABASE says today, not the role written in the
+    // token (it lives 24 h): someone whose superadmin was taken away, or who was deactivated, no longer passes (hz:0817eb11:D3).
+    const isSuperadmin = await esSuperadminDeKyc(userId, userRole)
 
     // Get venue with staff assignments (only needed for non-superadmin)
     const venue = await prisma.venue.findUnique({
@@ -98,6 +110,8 @@ export async function uploadSingleKycDocument(
                 staffId: userId,
                 role: { in: ['OWNER', 'ADMIN'] },
                 active: true,
+                // The person must still be active too: a deactivated one keeps their rows (hz:0817eb11:D3)
+                staff: { active: true },
               },
             },
       },
@@ -207,8 +221,8 @@ export async function uploadSingleKycDocument(
  */
 export async function submitKycForReview(venueId: string, userId: string, userRole?: string, sesion?: SesionDeKyc) {
   try {
-    // SUPERADMIN can submit for any venue
-    const isSuperadmin = userRole === 'SUPERADMIN'
+    // SUPERADMIN can submit for any venue (read from the database, not the token: hz:0817eb11:D3)
+    const isSuperadmin = await esSuperadminDeKyc(userId, userRole)
 
     // Get venue with staff assignments (only needed for non-superadmin)
     const venue = await prisma.venue.findUnique({
@@ -221,6 +235,8 @@ export async function submitKycForReview(venueId: string, userId: string, userRo
                 staffId: userId,
                 role: { in: ['OWNER', 'ADMIN'] },
                 active: true,
+                // The person must still be active too: a deactivated one keeps their rows (hz:0817eb11:D3)
+                staff: { active: true },
               },
             },
       },
@@ -317,6 +333,7 @@ export async function resubmitKycDocuments(venueId: string, userId: string, file
             staffId: userId,
             role: 'OWNER',
             active: true,
+            staff: { active: true }, // hz:0817eb11:D3: a deactivated person keeps their rows
           },
         },
       },

@@ -114,6 +114,11 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
         .filter(d => d && d.venueId === venueId)
         .map(d => ({ id: d.id, name: d.name, currentUses: d.currentUses, maxTotalUses: d.maxTotalUses }))
     }
+    // «Ya está aplicado» (`descuentoYaRebaja`): una fila de ese descuento con importe en la cuenta (aquí no hay vales V7).
+    if (sql.includes('AS rebaja')) {
+      const [orderId, discountId] = valores
+      return [{ rebaja: descuentos.some(d => d.orderId === orderId && d.discountId === discountId && Number(d.amount) > 0) }]
+    }
     if (!strings.join('?').includes('FOR UPDATE')) throw new Error('doble en memoria: $queryRaw no soportado')
     const [orderId, venueId] = valores
     const o = ordenes.get(orderId)
@@ -1190,6 +1195,89 @@ describe('hz:3f9045b4:D2: descuento con cupón en Mesas del POS', () => {
   it('regresión: uno sin cupón se aplica como siempre', async () => {
     const db = baseEnMemoria({ [SIN_TOPE]: descuento(SIN_TOPE) })
     const cuenta = await cuentaAbierta(db)
+
+    await applyOrderDiscount(VENUE, cuenta.id, SIN_TOPE, 'sesion-1')
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: SIN_TOPE })])
+  })
+})
+
+/**
+ * hz:9520ac8a:D4: el premio de referidos (origen REFERRAL_TIER; el «permanente» no tiene cupón) es de UNA clienta. En Mesas del POS
+ * (ANDROID/WINDOWS), ponerlo por su id en la cuenta de otra persona se rechaza en línea; a su dueña sí, y lo que la mesa ya dio sin red
+ * (la cola) entra igual: nunca va a cuarentena (la misma regla que el cupón de D2).
+ */
+describe('hz:9520ac8a:D4: premio de referidos en Mesas del POS', () => {
+  const premio = () => descuento(PROMO, { source: 'REFERRAL_TIER', name: 'Referral TIER_3 permanent discount — Ana Refiere' })
+  const deAna = (db: ReturnType<typeof baseEnMemoria>) =>
+    prismaMock.customerDiscount.findMany.mockImplementation(async ({ where }: any) =>
+      where.customerId === 'ana'
+        ? ([
+            {
+              discountId: PROMO,
+              customerId: 'ana',
+              maxUses: null,
+              usageCount: 0,
+              discount: { ...db.catalogo[PROMO], priority: 0, maxUsesPerCustomer: null, minPurchaseAmount: null },
+            },
+          ] as never)
+        : ([] as never),
+    )
+
+  it('🔴 en la cuenta de otra clienta se rechaza con qué hacer y no deja fila', async () => {
+    const db = baseEnMemoria({ [PROMO]: premio() })
+    deAna(db)
+    const cuenta = await cuentaAbierta(db)
+    db.ordenes.get(cuenta.id)!.customerId = 'beto'
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(/premio de referidos/)
+    expect(cuenta.filas()).toEqual([])
+  })
+
+  it('🔴 en una cuenta sin clienta también se rechaza', async () => {
+    const db = baseEnMemoria({ [PROMO]: premio() })
+    deAna(db)
+    const cuenta = await cuentaAbierta(db)
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(/premio de referidos/)
+    expect(cuenta.filas()).toEqual([])
+  })
+
+  it('en la cuenta de su dueña sí entra', async () => {
+    const db = baseEnMemoria({ [PROMO]: premio() })
+    deAna(db)
+    const cuenta = await cuentaAbierta(db)
+    db.ordenes.get(cuenta.id)!.customerId = 'ana'
+
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: PROMO })])
+  })
+
+  it('🔴 la cola sin red lo aplica igual (la mesa ya lo dio)', async () => {
+    const db = baseEnMemoria({ [PROMO]: premio() })
+    deAna(db)
+    const cuenta = await cuentaAbierta(db)
+    db.ordenes.get(cuenta.id)!.customerId = 'beto'
+
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true })
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: PROMO })])
+  })
+
+  it('🔴 Codex r1 #3: ya puesto (la cuenta era de Ana y otra caja cambió la clienta), el reenvío dice «ya está aplicado», no que elija a la clienta', async () => {
+    const db = baseEnMemoria({ [PROMO]: premio() })
+    deAna(db)
+    const cuenta = await cuentaAbierta(db)
+    db.ordenes.get(cuenta.id)!.customerId = 'ana'
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+    db.ordenes.get(cuenta.id)!.customerId = 'beto'
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow('Ese descuento ya está aplicado a la cuenta')
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: PROMO })])
+  })
+
+  it('regresión: una promoción del negocio sin origen se sigue dando en cualquier cuenta', async () => {
+    const db = baseEnMemoria({ [SIN_TOPE]: descuento(SIN_TOPE, { source: null }) })
+    const cuenta = await cuentaAbierta(db)
+    db.ordenes.get(cuenta.id)!.customerId = 'beto'
 
     await applyOrderDiscount(VENUE, cuenta.id, SIN_TOPE, 'sesion-1')
     expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: SIN_TOPE })])
