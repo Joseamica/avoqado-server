@@ -100,6 +100,9 @@ jest.mock('@/config/logger', () => ({
 beforeEach(() => {
   ;(prisma.posSyncIntent.updateMany as jest.Mock).mockResolvedValue({ count: 1 })
   ;(prisma.posSyncIntent.deleteMany as jest.Mock).mockResolvedValue({ count: 1 })
+  // D3 (Codex r9 #2): toda ronda pregunta primero si ya está guardada entera; por default, no (ninguna de sus llaves está).
+  ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([])
+  ;(prisma.orderPromotion.count as jest.Mock).mockResolvedValue(0)
 })
 
 const VENUE = 'venue-1'
@@ -360,6 +363,7 @@ describe('sync.mobile.service processIntents', () => {
       undefined,
       {
         desdeLaColaSinRed: true,
+        sincronizarCargosAutomaticos: true,
       },
     )
   })
@@ -526,7 +530,7 @@ describe('sync.mobile.service processIntents', () => {
       true,
       expect.any(Function),
       undefined,
-      { desdeLaColaSinRed: true },
+      { desdeLaColaSinRed: true, sincronizarCargosAutomaticos: true },
     )
     expect(acks[1]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-2', version: 8 } })
   })
@@ -856,7 +860,7 @@ describe('sync.mobile.service processIntents', () => {
       true,
       expect.any(Function),
       undefined,
-      { desdeLaColaSinRed: true },
+      { desdeLaColaSinRed: true, sincronizarCargosAutomaticos: true },
     )
   })
 
@@ -2214,7 +2218,7 @@ describe('ADD_ITEMS — la cortesía y las cantidades no se cuelan por el replay
       true,
       expect.any(Function),
       expect.any(Date),
-      { desdeLaColaSinRed: true },
+      { desdeLaColaSinRed: true, sincronizarCargosAutomaticos: true },
     )
   })
 

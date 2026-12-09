@@ -1676,10 +1676,11 @@ async function applyAddItems(
     externalId: rondaDeLaLlave(item.externalId) === ronda ? item.externalId : `sync:${ronda}:${items.indexOf(item)}`,
   }))
 
-  // Reenvío de una ronda con combos que YA está entera en la cuenta (la guardó la ruta con red, o un intento anterior que perdió su
-  // respuesta): se contesta sin escribir, como antes contestaba cada combo `created:false`. Sin esto, una cuenta que ya se cobró
-  // rechazaría una ronda que sí quedó guardada, y una reembolsada se reabriría (Codex r1 #2 de hz:5bda0b30:D3).
-  if (combos.length > 0 && (await rondaYaGuardada(orderId, conPromocion, itemsWithKey))) {
+  // Reenvío de una ronda que YA está entera en la cuenta (la guardó la ruta con red, o un intento anterior que perdió su respuesta): se
+  // contesta sin escribir, como antes contestaba cada combo `created:false`. Sin esto, una cuenta que ya se cobró rechazaría una ronda
+  // que sí quedó guardada, y una reembolsada se reabriría (Codex r1 #2 de hz:5bda0b30:D3). D3 (Codex r9 #2, hz:bfdfe409:D3): también
+  // sin combos; recalcular la réplica podía chocar con la puerta (un descuento re-derivado después) y marcar REJECTED lo ya guardado.
+  if (await rondaYaGuardada(orderId, conPromocion, itemsWithKey)) {
     // La cuenta se relee DESPUÉS de reconocer la ronda: la lectura de arriba pudo ser de antes de que se guardara (Codex r2 #2).
     const ahora = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true, total: true } })
     return {
@@ -1723,7 +1724,9 @@ async function applyAddItems(
     true,
     dejarHuella ? (tx, ronda) => dejarHuella(tx, ronda) : undefined,
     combos.length > 0 ? soldAt : undefined,
-    { desdeLaColaSinRed: true },
+    // D3 (Codex r9 #1): como la ronda con red del POS, sincroniza el cargo automático por comensales dentro de la ronda y la puerta
+    // compara UNA vez el total final contra el de antes (con la terminal cobrando, espera: RETRY).
+    { desdeLaColaSinRed: true, sincronizarCargosAutomaticos: true },
   )
   return {
     id: intent.id,

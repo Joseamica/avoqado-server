@@ -1,0 +1,216 @@
+/**
+ * D3 (hz:bfdfe409:D3, Codex r9): la ronda que llega por la cola sin red del POS (`ADD_ITEMS`).
+ * #1: el reenvío sincroniza el cargo automático por comensales igual que la ronda con red, con UNA comparación contra el total de antes.
+ * #2: la réplica de una ronda que YA está guardada entera se confirma sin recalcular ni pasar por la puerta.
+ * Postgres real, base aislada elegida por quien corre la suite.
+ */
+import { randomUUID } from 'crypto'
+import { Prisma } from '@prisma/client'
+import prisma from '@/utils/prismaClient'
+import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
+
+jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
+jest.mock('@/communication/sockets/managers/socketManager', () => {
+  const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
+  return { __esModule: true, default: sm, socketManager: sm }
+})
+jest.mock('@/communication/sockets/terminal-registry', () => ({
+  normalizeTerminalId: (id: string) => jest.requireActual('@/utils/terminalSerial').terminalIdentityKey(id),
+  terminalRegistry: { getTerminal: jest.fn(), getAllTerminalIds: jest.fn(() => []) },
+}))
+jest.mock('@/services/alerts/opsAlert.service', () => ({ sendOpsAlert: jest.fn() }))
+
+const fixture = `abonocola-${randomUUID()}`
+let venueId: string
+let staffId: string
+let chicleId: string
+let seq = 0
+const device = `${fixture}-aparato`
+const params = (intents: any[]) => ({ venueId, staffId, deviceId: device, intents, authorizeIntent: () => true })
+
+beforeAll(async () => {
+  const url = new URL(process.env.TEST_DATABASE_URL ?? '')
+  expect(['localhost', '127.0.0.1']).toContain(url.hostname)
+  const org = await prisma.organization.create({ data: { name: fixture, email: `${fixture}@example.test`, phone: '' } })
+  // TRIAL = negocio de prueba: sin candados de plan (mesas).
+  const venue = await prisma.venue.create({
+    data: { organizationId: org.id, name: fixture, slug: fixture, type: 'RESTAURANT', status: 'TRIAL' },
+  })
+  venueId = venue.id
+  await prisma.venueSettings.create({ data: { venueId, enableShifts: false, requirePinLogin: false } })
+  staffId = (await prisma.staff.create({ data: { email: `${fixture}@staff.test`, firstName: 'Cola', lastName: 'D3', active: true } })).id
+  await prisma.staffVenue.create({ data: { venueId, staffId, role: 'OWNER' } })
+  const cat = await prisma.menuCategory.create({ data: { venueId, name: 'Dulces', slug: `dulces-${fixture}` } })
+  chicleId = (await prisma.product.create({ data: { venueId, categoryId: cat.id, name: 'Chicle', sku: `${fixture}-C`, price: 2 } })).id
+})
+afterAll(async () => {
+  await prisma.serviceCharge.updateMany({ where: { venueId }, data: { active: false } })
+  await prisma.$disconnect()
+}) // Se conservan las filas únicas de esta corrida como evidencia.
+
+/** Una cuenta de mesa de $100 (2 × $50). */
+async function cuenta() {
+  const table = await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })
+  const orden = await prisma.order.create({
+    data: {
+      venueId,
+      tableId: table.id,
+      orderNumber: `${fixture}-${randomUUID().slice(0, 8)}`,
+      subtotal: new Prisma.Decimal(100),
+      taxAmount: new Prisma.Decimal(0),
+      total: new Prisma.Decimal(100),
+      remainingBalance: new Prisma.Decimal(100),
+    } as Prisma.OrderUncheckedCreateInput,
+  })
+  for (let i = 0; i < 2; i++)
+    await prisma.orderItem.create({
+      data: {
+        orderId: orden.id,
+        productName: `Platillo ${i + 1}`,
+        quantity: 1,
+        unitPrice: new Prisma.Decimal(50),
+        taxAmount: new Prisma.Decimal(0),
+        total: new Prisma.Decimal(50),
+      } as Prisma.OrderItemUncheckedCreateInput,
+    })
+  return orden
+}
+
+async function terminalCobrando(orderId: string) {
+  await prisma.terminalPaymentRequest.create({
+    data: {
+      requestId: randomUUID(),
+      venueId,
+      terminalId: `${fixture}-t-${randomUUID().slice(0, 8)}`,
+      orderId,
+      amountCents: 12000,
+      status: 'PENDING',
+      expiresAt: new Date(Date.now() + 60_000),
+      deliveryProvenance: { deliveries: [] },
+    },
+  })
+}
+
+async function abonar(orderId: string, monto: number) {
+  await prisma.payment.create({
+    data: {
+      venueId,
+      orderId,
+      amount: new Prisma.Decimal(monto),
+      method: 'CASH',
+      status: 'COMPLETED',
+      feePercentage: new Prisma.Decimal(0),
+      feeAmount: new Prisma.Decimal(0),
+      netAmount: new Prisma.Decimal(monto),
+    } as Prisma.PaymentUncheckedCreateInput,
+  })
+  await prisma.order.update({ where: { id: orderId }, data: { paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(monto) } })
+}
+
+async function foto(orderId: string) {
+  const o = await prisma.order.findUniqueOrThrow({
+    where: { id: orderId },
+    include: { items: { orderBy: { id: 'asc' } }, serviceCharges: true },
+  })
+  return {
+    total: Number(o.total),
+    version: o.version,
+    renglones: o.items.map(i => ({ id: i.id, cantidad: i.quantity, total: Number(i.total) })),
+    cargos: o.serviceCharges.map(c => ({ id: c.id, amount: Number(c.amount) })),
+  }
+}
+
+/** La ronda que la cola del POS reenvía: chicles de $2 con la llave de la ronda. */
+const ronda = (orderId: string, id: string, chicles: number, extra: any[] = []) => ({
+  id,
+  seq: ++seq,
+  type: 'ADD_ITEMS' as const,
+  payload: { orderId, items: [{ productId: chicleId, quantity: chicles, externalId: `sync:${id}:0` }, ...extra] },
+})
+
+describe('D3 (Codex r9 #1): el reenvío de una ronda por la cola sincroniza el cargo automático como la ronda con red', () => {
+  /** $100 + un cargo automático de $20 que ya no corresponde (3 comensales, mínimo 4) = $120, con la terminal cobrando $120. */
+  async function mesaConCargoViejo() {
+    const o = await cuenta()
+    const regla = await prisma.serviceCharge.create({
+      data: { venueId, name: 'Servicio 4+', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), autoApplyMinCovers: 4 },
+    })
+    const cargo = await prisma.orderServiceCharge.create({
+      data: {
+        orderId: o.id,
+        serviceChargeId: regla.id,
+        name: regla.name,
+        type: 'FIXED_AMOUNT',
+        value: new Prisma.Decimal(20),
+        amount: new Prisma.Decimal(20),
+        isAutomatic: true,
+      },
+    })
+    await prisma.order.update({
+      where: { id: o.id },
+      data: { covers: 3, serviceChargeAmount: new Prisma.Decimal(20), total: new Prisma.Decimal(120) },
+    })
+    await terminalCobrando(o.id)
+    return { o, regla, cargo }
+  }
+
+  it('una ronda que BAJARÍA la cuenta al irse el cargo viejo ($124 → $104) espera a la terminal (RETRY) y nada cambia', async () => {
+    const { o, regla, cargo } = await mesaConCargoViejo()
+    try {
+      const antes = await foto(o.id)
+      const [ack] = await processIntents(params([ronda(o.id, randomUUID(), 2)]))
+      expect(ack).toMatchObject({ status: 'RETRY', errorCode: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE' })
+      expect(await foto(o.id)).toEqual(antes)
+      expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(1)
+    } finally {
+      await prisma.serviceCharge.update({ where: { id: regla.id }, data: { active: false } })
+    }
+  })
+
+  it('una ronda que SUBE la cuenta aunque se vaya el cargo viejo ($120 → $130) entra y el cargo se va', async () => {
+    const { o, regla, cargo } = await mesaConCargoViejo()
+    try {
+      const [ack] = await processIntents(params([ronda(o.id, randomUUID(), 15)]))
+      expect(ack.status).toBe('ACKED')
+      expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(0)
+      expect((await foto(o.id)).total).toBe(130)
+    } finally {
+      await prisma.serviceCharge.update({ where: { id: regla.id }, data: { active: false } })
+    }
+  })
+})
+
+describe('D3 (Codex r9 #2): la réplica de una ronda ya guardada entera se confirma sin recalcular', () => {
+  /** La ronda la guardó la ruta con red (misma llave) y su respuesta se perdió; luego cambia la cuenta y llega un abono. */
+  async function rondaGuardadaYCuentaCambiada() {
+    const o = await cuenta()
+    const id = randomUUID()
+    await addItemsToOrder(venueId, o.id, [{ productId: chicleId, quantity: 5, externalId: `sync:${id}:0` }], o.version, true)
+    // Un 50 % guardado en $0 que un recálculo subiría a $55: la cuenta bajaría de $110 a $55, debajo de los $60 del abono.
+    await prisma.orderDiscount.create({
+      data: { orderId: o.id, type: 'PERCENTAGE', name: 'Cincuenta', value: new Prisma.Decimal(50), amount: new Prisma.Decimal(0) },
+    })
+    await abonar(o.id, 60)
+    return { o, id }
+  }
+
+  it('la réplica entera se confirma (ACKED) y la cuenta no cambia', async () => {
+    const { o, id } = await rondaGuardadaYCuentaCambiada()
+    const antes = await foto(o.id)
+    const [ack] = await processIntents(params([ronda(o.id, id, 5)]))
+    expect(ack.status).toBe('ACKED')
+    expect(await foto(o.id)).toEqual(antes)
+  })
+
+  it('regresión: una réplica que trae algo que NO está guardado sigue el camino normal (con la puerta)', async () => {
+    const { o, id } = await rondaGuardadaYCuentaCambiada()
+    const antes = await foto(o.id)
+    const [ack] = await processIntents(
+      params([ronda(o.id, id, 5, [{ productId: chicleId, quantity: 1, notes: 'aparte', externalId: `sync:${id}:1` }])]),
+    )
+    // El recálculo dejaría la cuenta debajo de lo cobrado: la puerta la rechaza y nada se escribe.
+    expect(ack).toMatchObject({ status: 'REJECTED', errorCode: 'CUENTA_CON_ABONO' })
+    expect(await foto(o.id)).toEqual(antes)
+  })
+})
