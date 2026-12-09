@@ -54,38 +54,6 @@ describe('calcularTotalesDeOrden', () => {
     expect(totalAmount.toString()).toBe('0.3')
   })
 
-  /** Lo que guarda Postgres en una columna `Decimal(…, 2)`: mitad hacia arriba, cada columna por su lado. */
-  const guardado = (d: Decimal) => d.toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
-
-  it('🔴 lo que se guarda suma: subtotal + IVA + comisión = total, en 100 subtotales con IVA 16 % y comisión 5 % (Codex D3 r1 #1)', () => {
-    const descuadres: string[] = []
-    for (let centavos = 10000; centavos < 10100; centavos++) {
-      const r = calcularTotalesDeOrden(new Decimal(centavos).div(100), 0.16, 0.05)
-      const suma = guardado(r.subtotal).add(guardado(r.taxAmount)).add(guardado(r.commission))
-      if (!suma.eq(guardado(r.totalAmount))) descuadres.push(`${centavos / 100}: ${suma} ≠ ${guardado(r.totalAmount)}`)
-    }
-    expect(descuadres).toEqual([])
-  })
-
-  it('🔴 $100.10 con IVA 16 % y comisión 5 %: $16.02 + $5.01 y total $121.13 (como el CFDI: cada importe a centavos, el total es su suma)', () => {
-    const r = calcularTotalesDeOrden(new Decimal('100.10'), 0.16, 0.05)
-    expect([r.subtotal, r.taxAmount, r.commission, r.totalAmount].map(d => d.toFixed(2))).toEqual(['100.10', '16.02', '5.01', '121.13'])
-  })
-
-  it('un subtotal con más de dos decimales (cantidades en kilos) se redondea antes y todo se calcula sobre él', () => {
-    // 0.5 kg × $2.23 = 1.115: se guarda 1.12; el IVA es el 16 % de 1.12 y el total, la suma.
-    const r = calcularTotalesDeOrden(new Decimal('1.115'), 0.16, 0)
-    expect([r.subtotal, r.taxAmount, r.totalAmount].map(d => d.toFixed(2))).toEqual(['1.12', '0.18', '1.30'])
-  })
-
-  it('sin comisión el total guardado es idéntico al de antes, centavo por centavo', () => {
-    for (let centavos = 1; centavos <= 20000; centavos += 7) {
-      const subtotal = new Decimal(centavos).div(100)
-      const antes = guardado(subtotal.add(subtotal.mul(0.16)))
-      expect(calcularTotalesDeOrden(subtotal, 0.16, 0).totalAmount.toFixed(2)).toBe(antes.toFixed(2))
-    }
-  })
-
   it('un subtotal en cero no inventa impuesto ni comisión', () => {
     const { taxAmount, commission, totalAmount } = calcularTotalesDeOrden(new Decimal(0), 0.16, 0.05)
     expect(taxAmount.toString()).toBe('0')

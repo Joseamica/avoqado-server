@@ -15,12 +15,7 @@ import {
   renglonCerradoSinMercancia,
 } from '../shared/llaveDeLaRecepcion'
 import { logAction, type LogActionParams } from '../dashboard/activity-log.service'
-import {
-  applyItemReceiveStatusInTx,
-  calcularTotalesDeOrden,
-  updatePurchaseOrderStatusBasedOnItems,
-  yaEntroMercanciaEnTx,
-} from '../dashboard/purchaseOrder.service'
+import { applyItemReceiveStatusInTx, updatePurchaseOrderStatusBasedOnItems, yaEntroMercanciaEnTx } from '../dashboard/purchaseOrder.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../shared/renglonDeCompra'
@@ -285,10 +280,9 @@ export async function createPurchaseOrder(params: CreatePOParams) {
     }
   })
 
-  // La fórmula única del panel (hz:7b93121d:D3): cada importe a centavos y el total es su suma.
   const taxRate = 0.16
-  const totales = calcularTotalesDeOrden(new Decimal(subtotal), taxRate, 0)
-  const total = totales.totalAmount.toNumber()
+  const taxAmount = subtotal * taxRate
+  const total = subtotal + taxAmount
 
   const po = await prisma.purchaseOrder.create({
     data: {
@@ -298,10 +292,10 @@ export async function createPurchaseOrder(params: CreatePOParams) {
       status: 'DRAFT',
       orderDate: new Date(),
       expectedDeliveryDate: expectedDate ? new Date(expectedDate) : null,
-      subtotal: totales.subtotal,
-      taxAmount: totales.taxAmount,
+      subtotal: new Decimal(subtotal.toFixed(2)),
+      taxAmount: new Decimal(taxAmount.toFixed(2)),
       taxRate: new Decimal(taxRate.toFixed(4)),
-      total: totales.totalAmount,
+      total: new Decimal(total.toFixed(2)),
       createdById: staffId,
       createdBy: staffId,
       notes: notes || null,

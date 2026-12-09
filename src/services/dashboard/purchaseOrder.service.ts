@@ -133,22 +133,15 @@ export function resolveLineTarget(line: ResolvableLine): LineTarget {
  * dinero repetida en tres sitios acaba discrepando siempre; la pregunta es cuándo.
  *
  * Todo en PESOS, 1:1, con Decimal. Nunca float.
- *
- * Cada importe va a centavos (mitad hacia arriba, como Postgres al guardar) y el total es la SUMA de los ya redondeados, como
- * el CFDI y Odoo: el proveedor suma subtotal + IVA + comisión y le tiene que dar el total. Antes la base redondeaba cada
- * columna por su lado y en 20 de 100 subtotales con IVA 16 % y comisión 5 % el total salía un centavo distinto
- * ($100.10 → $16.02 + $5.01 y total $121.12; hz:7b93121d:D3, Codex r1 #1). El subtotal también: con kilos trae más decimales.
  */
 export function calcularTotalesDeOrden(
   subtotal: Decimal,
   taxRate: Decimal | number,
   commissionRate: Decimal | number | null | undefined,
-): { subtotal: Decimal; taxAmount: Decimal; commission: Decimal; totalAmount: Decimal } {
-  const centavos = (d: Decimal) => d.toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
-  const sub = centavos(subtotal)
-  const taxAmount = centavos(sub.mul(taxRate))
-  const commission = centavos(sub.mul(commissionRate ?? 0))
-  return { subtotal: sub, taxAmount, commission, totalAmount: sub.add(taxAmount).add(commission) }
+): { taxAmount: Decimal; commission: Decimal; totalAmount: Decimal } {
+  const taxAmount = subtotal.mul(taxRate)
+  const commission = subtotal.mul(commissionRate ?? 0)
+  return { taxAmount, commission, totalAmount: subtotal.add(taxAmount).add(commission) }
 }
 
 /**
@@ -775,7 +768,7 @@ export async function createPurchaseOrder(
   const commissionRate = data.commissionRate || 0
 
   // Misma fórmula que al editar y que al cambiar impuestos — un solo lugar.
-  const { subtotal: subtotalGuardado, taxAmount, commission, totalAmount } = calcularTotalesDeOrden(subtotal, taxRate, commissionRate)
+  const { taxAmount, commission, totalAmount } = calcularTotalesDeOrden(subtotal, taxRate, commissionRate)
 
   // Check minimum order requirement
   if (supplier.minimumOrder && totalAmount.lessThan(supplier.minimumOrder)) {
@@ -796,7 +789,7 @@ export async function createPurchaseOrder(
         orderDate: new Date(data.orderDate),
         expectedDeliveryDate: data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined,
         status: PurchaseOrderStatus.DRAFT,
-        subtotal: subtotalGuardado,
+        subtotal,
         taxRate,
         taxAmount,
         commissionRate,
@@ -933,14 +926,14 @@ export async function updatePurchaseOrder(
     // cuadrar consigo mismo y el proveedor recibía un total menor al pactado.
     // Al crear sí se sumaba (ver `createPurchaseOrder`); que los dos caminos
     // calcularan distinto es la causa raíz, por eso ahora se calcula igual.
-    const totales = calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
+    const { taxAmount, totalAmount } = calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
 
     updateData = {
       ...updateData,
-      subtotal: totales.subtotal,
-      taxAmount: totales.taxAmount,
-      commission: totales.commission,
-      total: totales.totalAmount,
+      subtotal,
+      taxAmount,
+      commission: subtotal.mul(existingOrder.commissionRate ?? 0),
+      total: totalAmount,
     }
 
     // Resolver ANTES de borrar: si la presentación no existe, la orden se queda

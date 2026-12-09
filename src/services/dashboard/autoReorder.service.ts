@@ -6,7 +6,7 @@ import { getSupplierRecommendations } from './supplier.service'
 import { logAction } from './activity-log.service'
 import { venueHasFeatureAccess, getVenueBaseTier } from '../access/basePlan.service'
 import { hasCapabilityGrant } from '../access/capabilityGrants.service'
-import { calcularTotalesDeOrden, crearConNumeroDeOrden, sendPurchaseOrderEmailAsync } from './purchaseOrder.service'
+import { crearConNumeroDeOrden, sendPurchaseOrderEmailAsync } from './purchaseOrder.service'
 
 /**
  * Auto-Reorder Suggestion System
@@ -383,17 +383,10 @@ export async function createPurchaseOrdersFromSuggestions(
   for (const [supplierId, items] of supplierGroups.entries()) {
     // Compute IVA like the manual createPurchaseOrder flow (net subtotal + 16% IVA) so the
     // supplier PO email shows a coherent tax line (not "(16%) $0.00") and matches manual POs.
-    // La fórmula única (hz:7b93121d:D3): cada importe a centavos y el total es su suma.
+    const subtotal = items.reduce((sum, item) => sum.add(new Decimal(item.quantity).mul(item.pricePerUnit)), new Decimal(0))
     const taxRate = new Decimal('0.16')
-    const {
-      subtotal,
-      taxAmount,
-      totalAmount: total,
-    } = calcularTotalesDeOrden(
-      items.reduce((sum, item) => sum.add(new Decimal(item.quantity).mul(item.pricePerUnit)), new Decimal(0)),
-      taxRate,
-      0,
-    )
+    const taxAmount = subtotal.mul(taxRate)
+    const total = subtotal.add(taxAmount)
 
     const order = await crearConNumeroDeOrden(venueId, (tx, orderNumber) =>
       tx.purchaseOrder.create({
