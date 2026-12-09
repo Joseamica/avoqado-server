@@ -1680,7 +1680,10 @@ async function applyAddItems(
   // contesta sin escribir, como antes contestaba cada combo `created:false`. Sin esto, una cuenta que ya se cobró rechazaría una ronda
   // que sí quedó guardada, y una reembolsada se reabriría (Codex r1 #2 de hz:5bda0b30:D3). D3 (Codex r9 #2, hz:bfdfe409:D3): también
   // sin combos; recalcular la réplica podía chocar con la puerta (un descuento re-derivado después) y marcar REJECTED lo ya guardado.
-  if (await rondaYaGuardada(venueId, orderId, conPromocion, itemsWithKey)) {
+  // Con la mesa ya cobrada decide `aplicarRondaTardia` (abajo), que también reconoce la réplica y además le dice al aparato en qué
+  // cuenta quedó la ronda si otra caja la separó (`cuentaAparte`, Codex r12 #1).
+  const mesaYaCobrada = current.paymentStatus === 'PAID' && !!current.tableId
+  if (!mesaYaCobrada && (await rondaYaGuardada(venueId, orderId, conPromocion, itemsWithKey))) {
     // La cuenta se relee DESPUÉS de reconocer la ronda: la lectura de arriba pudo ser de antes de que se guardara (Codex r2 #2).
     const ahora = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true, total: true } })
     return {
@@ -1741,8 +1744,9 @@ async function applyAddItems(
  * de la MISMA normalización que escribe (`normalizeAddItems`: dos importes libres iguales quedan en un renglón con la llave del
  * primero, Codex r2 #1). Si falta cualquiera —una ronda vieja de varias transacciones que dejó el combo y no todos sus productos, o
  * una llave repetida de otra ronda (Codex r3 #1)— no está guardada: sigue a la transacción de la ronda, que completa lo que falta
- * sin duplicar (combos por instancia, productos por llave). Cada llave cuenta si está viva en CUALQUIER cuenta del negocio o si se
- * anuló después (lápida), pero sólo si al menos una sigue viva: lo separado o anulado tras guardarla no vuelve a recalcular (D3 r11).
+ * sin duplicar (combos por instancia, productos por llave). D3 (Codex r11 y r12): «guardada» = la réplica no traería NADA nuevo: cada
+ * combo existe en alguna cuenta del negocio y cada llave está viva en alguna o se anuló después (lápida). Lo separado o anulado tras
+ * guardarla ya no hace recalcular la cuenta (eso podía rechazar o hacer esperar una ronda ya resuelta).
  */
 async function rondaYaGuardada(venueId: string, orderId: string, conPromocion: any[], normales: any[]): Promise<boolean> {
   const instancias = conPromocion.map(it => it.promotionRef?.promotionInstanceId)
@@ -1751,7 +1755,14 @@ async function rondaYaGuardada(venueId: string, orderId: string, conPromocion: a
   const llaves = [...new Set(orderTpvService.normalizeAddItems(normales).map(it => it.externalId ?? ''))]
   if (llaves.some(llave => !llave)) return false
   const [combos, guardadas] = await Promise.all([
-    prisma.orderPromotion.count({ where: { orderId, instanceId: { in: unicas } } }),
+    // D3 (Codex r12 #2): también en cualquier cuenta del negocio (otra caja pudo separar el combo entero a otra cuenta).
+    unicas.length > 0
+      ? prisma.orderPromotion.findMany({
+          where: { instanceId: { in: unicas }, order: { venueId } },
+          select: { instanceId: true },
+          take: unicas.length * 4,
+        })
+      : Promise.resolve([]),
     llaves.length > 0
       ? prisma.orderItem.findMany({
           // D3 (Codex r10 #1 / r11 #1, hz:bfdfe409:D3): en CUALQUIER cuenta del negocio. Otra caja pudo separar o mover un renglón
@@ -1762,13 +1773,13 @@ async function rondaYaGuardada(venueId: string, orderId: string, conPromocion: a
         })
       : Promise.resolve([]),
   ])
-  if (combos !== unicas.length) return false
+  const combosGuardados = new Set(combos.map(c => c.instanceId))
+  if (!unicas.every(id => combosGuardados.has(id))) return false
   const presentes = new Set(guardadas.map(r => r.externalId))
   const faltan = llaves.filter(llave => !presentes.has(llave))
   if (faltan.length === 0) return true
-  // Ninguna viva = ronda nueva (o anulada entera: la lápida evita recrearla en la escritura): sin otra lectura.
-  if (presentes.size === 0) return false
-  // Las que no están vivas en ninguna cuenta se anularon después (la lápida va en la misma transacción que la anulación).
+  // Las que no están vivas en ninguna cuenta se anularon después (la lápida va en la misma transacción que la anulación). También
+  // si se anularon TODAS (Codex r12 #2): la réplica no traería nada nuevo y recalcular la cuenta podía rechazar lo ya resuelto.
   const anuladas = await orderTpvService.llavesAnuladasEnElNegocio(prisma, venueId, faltan)
   return faltan.every(llave => anuladas.has(llave))
 }

@@ -268,4 +268,17 @@ describe('D3 (Codex r10 #1 / r11 #1): la réplica se reconoce aunque después se
     expect(ack.status).toBe('ACKED')
     expect(await foto(o.id)).toEqual(antes)
   })
+
+  it('Codex r12 #2: el GERENTE anuló TODOS sus productos: la réplica se confirma (ACKED) y la cuenta no cambia', async () => {
+    const { o, id, replica } = await rondaDeDosGuardada()
+    const llaves = [`sync:${id}:0`, `sync:${id}:1`]
+    await prisma.orderItem.deleteMany({ where: { orderId: o.id, externalId: { in: llaves } } })
+    await prisma.orderAction.create({
+      data: { orderId: o.id, actionType: 'VOID', performedById: staffId, reason: 'prueba D3', metadata: { externalIds: llaves } },
+    })
+    const antes = await foto(o.id)
+    const [ack] = await processIntents(params([replica]))
+    expect(ack.status).toBe('ACKED')
+    expect(await foto(o.id)).toEqual(antes)
+  })
 })

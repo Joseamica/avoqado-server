@@ -41,7 +41,7 @@ jest.mock('@/utils/prismaClient', () => ({
     shift: { findFirst: jest.fn() },
     payment: { findUnique: jest.fn() },
     orderItem: { findMany: jest.fn() },
-    orderPromotion: { count: jest.fn() },
+    orderPromotion: { findMany: jest.fn() },
     kdsOrder: { findFirst: jest.fn() },
     // hz:6d7988af:D4: el cargo existe en el negocio antes de ir a su recibo (sin él, rechazo como en develop).
     serviceCharge: { findFirst: jest.fn(async () => ({ id: 'sc-1' })) },
@@ -103,7 +103,7 @@ beforeEach(() => {
   ;(prisma.posSyncIntent.deleteMany as jest.Mock).mockResolvedValue({ count: 1 })
   // D3 (Codex r9 #2): toda ronda pregunta primero si ya está guardada entera; por default, no (ninguna de sus llaves está).
   ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([])
-  ;(prisma.orderPromotion.count as jest.Mock).mockResolvedValue(0)
+  ;(prisma.orderPromotion.findMany as jest.Mock).mockResolvedValue([])
   // D3 (Codex r11 #1): lo que falta de una réplica se busca entre las lápidas; por default, ninguna.
   ;(orderTpvService.llavesAnuladasEnElNegocio as jest.Mock).mockResolvedValue(new Set())
 })
@@ -2330,7 +2330,7 @@ describe('ADD_ITEMS con promoción — clasificación tras el candado de la orde
     ;(featureAccess.hasFeatureAccess as jest.Mock).mockResolvedValue({ hasAccess: true })
     ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(false)
     ;(orderTpvService.addItemsToOrder as jest.Mock).mockReset().mockResolvedValue({ version: 4, total: 120 })
-    ;(prisma.orderPromotion.count as jest.Mock).mockReset().mockResolvedValue(0)
+    ;(prisma.orderPromotion.findMany as jest.Mock).mockReset().mockResolvedValue([])
     ;(prisma.orderItem.findMany as jest.Mock).mockReset().mockResolvedValue([])
   })
 
@@ -2444,7 +2444,7 @@ describe('ADD_ITEMS con promoción — clasificación tras el candado de la orde
       ;(prisma.order.findFirst as jest.Mock)
         .mockResolvedValueOnce({ version: 8, status: 'PENDING', total: 0 })
         .mockResolvedValueOnce({ version: 9, status: 'COMPLETED', total: 290 })
-      ;(prisma.orderPromotion.count as jest.Mock).mockResolvedValue(2)
+      ;(prisma.orderPromotion.findMany as jest.Mock).mockResolvedValue([{ instanceId: 'uuid-1' }, { instanceId: 'uuid-2' }])
       // Están TODAS las llaves de la ronda tal como quedan tras normalizar (Codex r3 #1).
       ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ externalId: 'sync:i-ya:0' }, { externalId: 'sync:i-ya:1' }])
 
@@ -2460,14 +2460,18 @@ describe('ADD_ITEMS con promoción — clasificación tras el candado de la orde
 
       expect(ack).toMatchObject({ id: 'i-ya', status: 'ACKED', result: { orderId: 'order-1', version: 9, total: 290 } })
       expect(orderTpvService.addItemsToOrder).not.toHaveBeenCalled()
-      expect(prisma.orderPromotion.count).toHaveBeenCalledWith({ where: { orderId: 'order-1', instanceId: { in: ['uuid-1', 'uuid-2'] } } })
+      expect(prisma.orderPromotion.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { instanceId: { in: ['uuid-1', 'uuid-2'] }, order: { venueId: VENUE } } }),
+      )
       expect(prisma.orderItem.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { externalId: { in: ['sync:i-ya:0', 'sync:i-ya:1'] }, order: { venueId: VENUE } } }),
       )
     })
 
     it('ronda guardada a MEDIAS (falta un combo o una de sus llaves): va completa a la transacción de la ronda', async () => {
-      ;(prisma.orderPromotion.count as jest.Mock).mockResolvedValueOnce(1).mockResolvedValueOnce(2)
+      ;(prisma.orderPromotion.findMany as jest.Mock)
+        .mockResolvedValueOnce([{ instanceId: 'uuid-1' }])
+        .mockResolvedValueOnce([{ instanceId: 'uuid-1' }, { instanceId: 'uuid-2' }])
       // Falta un combo; después falta UNA de las llaves (la otra ya estaba, Codex r3 #1): ninguna de las dos está guardada.
       ;(prisma.orderItem.findMany as jest.Mock)
         .mockResolvedValueOnce([{ externalId: 'sync:i-falta-combo:0' }, { externalId: 'sync:i-falta-combo:1' }])
@@ -2486,7 +2490,7 @@ describe('ADD_ITEMS con promoción — clasificación tras el candado de la orde
 
     it('D3 r11 #1: la llave que falta se ANULÓ después (lápida): la réplica se confirma sin escribir', async () => {
       ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 8, status: 'PENDING', total: 50 })
-      ;(prisma.orderPromotion.count as jest.Mock).mockResolvedValue(2)
+      ;(prisma.orderPromotion.findMany as jest.Mock).mockResolvedValue([{ instanceId: 'uuid-1' }, { instanceId: 'uuid-2' }])
       ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ externalId: 'sync:i-anulada:0' }])
       ;(orderTpvService.llavesAnuladasEnElNegocio as jest.Mock).mockResolvedValue(new Set(['sync:i-anulada:1']))
 
