@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
@@ -158,4 +159,24 @@ export async function getDeviceReceiptPayloadWithStatus(
 /** La de siempre: la PAX (`venue.tpv.service.ts`) y los llamadores viejos siguen recibiendo SÓLO el payload. */
 export async function getDeviceReceiptPayload(venueId: string): Promise<DeviceReceiptPayload> {
   return armarPayloadDelRecibo(venueId)
+}
+
+/**
+ * hz:41d22374:D2 · B (founder, 9-dic): la huella del ticket que viaja en el latido de 30 s de la terminal. La terminal la compara
+ * con la que ya bajó y, si cambió, vuelve a pedir el ticket: así el texto que el DUEÑO cambia en el panel se imprime en unos 30 s.
+ * Es del MISMO payload que baja la terminal; sin el ticket completo no hay huella y la terminal no pide nada (conserva lo suyo).
+ * Sólo una huella: el latido va sin sesión y no debe llevar los datos del negocio.
+ */
+export async function huellaDelTicket(venueId: string): Promise<string | null> {
+  return huellaDe(await armarPayloadDelRecibo(venueId))
+}
+
+/**
+ * La huella de un ticket ya armado (null si le falta un bloque). La misma cuenta en el latido y en el ticket que baja la
+ * terminal (`venue.tpv.service.ts`): así la terminal recuerda la huella de lo que de verdad guardó, no la que anunció el
+ * latido (Codex r5 #2: con «Restablecer» de por medio, eran distintas y la terminal se quedaba con la política quitada).
+ */
+export function huellaDe(payload: DeviceReceiptPayload): string | null {
+  if (!payload.receiptInfo || !payload.receiptLayout) return null
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0, 16)
 }

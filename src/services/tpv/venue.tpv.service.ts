@@ -2,7 +2,7 @@ import prisma from '../../utils/prismaClient'
 import { Venue, VenueSettings } from '@prisma/client'
 import { NotFoundError, UnauthorizedError } from '../../errors/AppError'
 import logger from '@/config/logger'
-import { getDeviceReceiptPayload, type DeviceReceiptPayload } from '../dashboard/receiptLayout/devicePayload.service'
+import { getDeviceReceiptPayload, huellaDe, type DeviceReceiptPayload } from '../dashboard/receiptLayout/devicePayload.service'
 // import { mentaApiService } from './menta.api.service' // 🚫 Disabled: Not using Menta integration
 
 /**
@@ -18,7 +18,7 @@ import { getDeviceReceiptPayload, type DeviceReceiptPayload } from '../dashboard
 export async function getVenueById(
   venueId: string,
   _orgId?: string,
-): Promise<Venue & { settings: VenueSettings | null } & DeviceReceiptPayload> {
+): Promise<Venue & { settings: VenueSettings | null } & DeviceReceiptPayload & { receiptVersion?: string }> {
   logger.info(`Getting venue by ID: ${venueId}`)
   const venue = await prisma.venue.findUnique({
     where: {
@@ -66,7 +66,9 @@ export async function getVenueById(
     return {} as DeviceReceiptPayload
   })
 
-  return { ...venue, ...receiptPayload }
+  // hz:41d22374:D2 · B (Codex r5 #2): la huella de ESTE ticket, la misma que anuncia el latido. La terminal recuerda ésta.
+  const receiptVersion = huellaDe(receiptPayload) ?? undefined
+  return { ...venue, ...receiptPayload, receiptVersion }
 }
 
 /**
