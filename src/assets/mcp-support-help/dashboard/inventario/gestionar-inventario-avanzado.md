@@ -30,6 +30,8 @@ keywords:
   - no le llegó el pedido al proveedor
   - el reorden automático no pidió un insumo
   - bajo la orden mínima del proveedor
+  - cómo pongo la orden mínima de un proveedor
+  - el total de la orden queda bajo la orden mínima
   - reenviar pedido
   - la orden de compra no sube el stock
   - el conteo no coincide
@@ -86,9 +88,14 @@ corresponde. Si el total supera el tope diario, el panel conserva la orden para 
 Si un insumo bajo no aparece en **Por enviar**, abre **Inventario > Re-orden automático** y revisa **Esto se re-ordenaría hoy**.
 Si debajo del insumo dice «Bajo la orden mínima de» y el nombre del proveedor, el pedido completo a ese proveedor todavía no llega
 a la **Orden Mínima** que tiene en **Inventario > Proveedores**. El aviso indica cuánto falta. El sistema no sube las cantidades:
-vuelve a revisar en cada corrida y prepara la orden cuando el pedido alcance ese mínimo. Si la necesitas antes, baja o quita la
-**Orden Mínima** del proveedor o haz una compra manual. Al tocar **Ejecutar ahora**, el aviso también dice cuántos insumos no se
-pidieron por esta razón.
+vuelve a revisar en cada corrida y prepara la orden cuando el pedido alcance ese mínimo. Al tocar **Ejecutar ahora**, el aviso
+también dice cuántos insumos no se pidieron por esta razón.
+
+Para poner, cambiar o quitar la orden mínima de un proveedor, abre **Inventario > Proveedores**, toca el lápiz del proveedor
+(**Editar Proveedor**), escribe la cantidad en **Orden Mínima (MXN, con IVA)** y toca **Guardar**. Déjala vacía para quitarla. Una
+compra manual a ese proveedor por menos de esa cantidad tampoco se puede crear: el panel avisa «El total de la orden queda bajo la
+Orden Mínima de este proveedor». Si necesitas el insumo antes de juntar el mínimo, agrega más producto a la compra o baja o quita la
+**Orden Mínima** del proveedor.
 
 El resultado del correo sólo cambia el aviso del correo. Para cancelar la compra, abre el pedido y toca **Cancelar pedido**.
 Si cancelas una automática confirmada, el diálogo dice «Si el proveedor ya recibió este pedido, avísale que lo cancelaste.» y
