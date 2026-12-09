@@ -55,6 +55,18 @@ describe('calcularTotalesPorRenglon', () => {
     ])
   })
 
+  it('mixta no exacta: $100 al 16 % + $200 exento dan $16.00 de IVA y tasa efectiva 0.0533 (16/300 = 0.05333, a 4 decimales)', () => {
+    const r = calcularTotalesPorRenglon(
+      [
+        { unitPrice: 100, quantityOrdered: 1, ivaCompra: 'IVA_16' },
+        { unitPrice: 200, quantityOrdered: 1, ivaCompra: 'IVA_0' },
+      ],
+      0,
+    )
+    expect([r.subtotal, r.taxAmount, r.totalAmount].map(dos)).toEqual(['300.00', '16.00', '316.00'])
+    expect(r.taxRate.toFixed(4)).toBe('0.0533')
+  })
+
   it('IVA_0 y EXENTO valen lo mismo: comparten fila y un solo redondeo', () => {
     const r = calcularTotalesPorRenglon(
       [
@@ -192,6 +204,20 @@ describe('ordenPorRenglon / desgloseDeLaOrden', () => {
 
   it('falso si el taxRate guardado difiere (0.0801 contra 0.0800), aunque el IVA coincida', () => {
     expect(ordenPorRenglon({ ...guardada, taxRate: new Decimal('0.0801') })).toBe(false)
+  })
+
+  it('con tasa efectiva no exacta (0.0533) acepta la guardada a 4 decimales y rechaza 0.0534', () => {
+    const mixta = {
+      subtotal: '300',
+      taxAmount: '16.00',
+      commissionRate: 0,
+      items: [
+        { unitPrice: 100, quantityOrdered: 1, ivaCompra: 'IVA_16' },
+        { unitPrice: 200, quantityOrdered: 1, ivaCompra: 'IVA_0' },
+      ],
+    }
+    expect(ordenPorRenglon({ ...mixta, taxRate: '0.0533' })).toBe(true)
+    expect(ordenPorRenglon({ ...mixta, taxRate: '0.0534' })).toBe(false)
   })
 
   it('en cabecera, el desglose es UNA fila con lo guardado', () => {

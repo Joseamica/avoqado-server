@@ -1,4 +1,5 @@
 import { Decimal } from '@prisma/client/runtime/library'
+import type { IvaTratamiento } from '@/services/fiscal/ivaTratamiento'
 
 /**
  * Los totales de una orden de compra, calculados en UN SOLO lugar.
@@ -92,9 +93,12 @@ export function purchaseOrderHeaderOverflow({ subtotal, taxAmount, commission, t
 // D8 · IVA de compra por renglón (hz:b269897f:D8, spec §5.1 y §5.2). Todo lo de arriba (D51) queda igual.
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Los tres tratamientos que existen en compras (la lista que ofrece ventas, `TRATAMIENTOS_OFRECIDOS_V1`). */
-export const IVAS_DE_COMPRA = ['IVA_16', 'IVA_0', 'EXENTO'] as const
-export type IvaCompra = (typeof IVAS_DE_COMPRA)[number]
+/**
+ * Los tres tratamientos de compras los fija la base con el CHECK `PurchaseOrderItem_ivaCompra_ofrecido` / `RawMaterial_ivaCompra_ofrecido`:
+ * compras no crece sola si ventas algún día ofrece IVA_8. Con el `Extract`, un renombre en el enum rompe la compilación.
+ */
+export type IvaCompra = Extract<IvaTratamiento, 'IVA_16' | 'IVA_0' | 'EXENTO'>
+export const IVAS_DE_COMPRA: readonly IvaCompra[] = ['IVA_16', 'IVA_0', 'EXENTO']
 
 const esIvaCompra = (valor: unknown): valor is IvaCompra => (IVAS_DE_COMPRA as readonly unknown[]).includes(valor)
 
