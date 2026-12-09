@@ -8,7 +8,7 @@ import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializab
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { assertPostingFence, PostingFence } from '../inventory/postingFence'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
-import { centavos, interruptorDeLotes, tomarDelLote } from '../inventory/importeDelLote'
+import { centavos, importeInicial, interruptorDeLotes, repartirEntrada, tomarDelLote } from '../inventory/importeDelLote'
 import logger from '../../config/logger'
 
 /** Un insumo que ya no está en el negocio (borrado, archivado o de otra sucursal). Se lee en el panel y en el POS. */
@@ -1058,9 +1058,13 @@ export async function getBatchesForRawMaterial(
  * como registro de cuánto se perdió.
  *
  * Ejecutado por el cron diario `batch-expiration.job.ts`.
+ *
+ * Lotes con importe prendidos (hz:77bc0e80:D41, E5): la merma lleva TODO el importe en venta del lote, releído bajo el candado del
+ * claim, y el lote conserva cantidad e importe como registro (fuera de la venta cuenta 0 en I1). Apagado, lo de hoy.
  */
 export async function markExpiredBatches(venueId?: string): Promise<number> {
   const now = new Date()
+  const { prendido } = interruptorDeLotes()
 
   // Entry read of the batch-expiration cron — retried on transient connection
   // errors per .claude/rules/cron-jobs.md.
@@ -1101,16 +1105,30 @@ export async function markExpiredBatches(venueId?: string): Promise<number> {
         if (claimed.count === 0) return false
 
         // Releer el remanente DENTRO de la tx: una deducción concurrente pudo
-        // consumir parte del lote después del findMany inicial.
-        const fresh = await tx.stockBatch.findUnique({
-          where: { id: batch.id },
-          select: { remainingQuantity: true },
-        })
+        // consumir parte del lote después del findMany inicial. Prendido, la misma relectura trae también el importe y el costo
+        // del lote (el costo de la lectura de entrada no tiene candado).
+        const fresh = prendido
+          ? await tx.stockBatch.findUnique({
+              where: { id: batch.id },
+              select: { remainingQuantity: true, remainingValue: true, costPerUnit: true },
+            })
+          : await tx.stockBatch.findUnique({
+              where: { id: batch.id },
+              select: { remainingQuantity: true },
+            })
         const remaining = fresh?.remainingQuantity ?? new Decimal(0)
         if (remaining.lessThanOrEqualTo(0)) return true
 
         const rawMaterial = await tx.rawMaterial.findUnique({ where: { id: batch.rawMaterialId } })
         if (!rawMaterial) return true
+
+        // Prendido: sale TODO el importe en venta. Un lote nulo (lo tocó el código apagado) toma su importe inicial y lo guarda,
+        // en la fila que el claim ya bloqueó: el lote conserva su importe como registro, no se pone en cero.
+        let importe: Decimal | null = null
+        if (prendido && fresh && 'remainingValue' in fresh) {
+          importe = fresh.remainingValue ?? importeInicial(fresh, [])
+          if (fresh.remainingValue === null) await tx.stockBatch.update({ where: { id: batch.id }, data: { remainingValue: importe } })
+        }
 
         // Decremento en la base, con el insumo ya bloqueado por el `update` (lote → insumo, como la venta): escribir el saldo
         // leído arriba sin candado borraba una venta del mismo insumo que entrara en medio (hz:a66e7173:D1).
@@ -1131,7 +1149,7 @@ export async function markExpiredBatches(venueId?: string): Promise<number> {
             unit: batch.unit,
             previousStock,
             newStock,
-            costImpact: batch.costPerUnit.mul(remaining).neg(),
+            costImpact: importe !== null ? importe.neg() : batch.costPerUnit.mul(remaining).neg(),
             reason: `Lote ${batch.batchNumber} caducado`,
             reference: batch.id,
           },
@@ -1173,6 +1191,7 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
   if (!trimmedReason) {
     throw new AppError('Escribe por qué se retiene el lote: es lo que un auditor va a leer.', 400)
   }
+  const { prendido } = interruptorDeLotes()
 
   const batch = await prisma.stockBatch.findFirst({
     where: {
@@ -1202,21 +1221,37 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
       if (previousStock === null) throw new AppError('No encontramos el insumo de ese lote.', 404)
       await bloquearLotesSinEsperar(tx, venueId, [batchId])
 
-      // Releer bajo candado: otra retención, una liberación o una venta pudieron moverlo después de la lectura de arriba.
-      const fresh = await tx.stockBatch.findUnique({
-        where: { id: batchId },
-        select: { remainingQuantity: true, status: true },
-      })
+      // Releer bajo candado: otra retención, una liberación o una venta pudieron moverlo después de la lectura de arriba. Prendido,
+      // la misma relectura trae el importe y el costo del lote (la lectura de arriba no tiene candado).
+      const fresh = prendido
+        ? await tx.stockBatch.findUnique({
+            where: { id: batchId },
+            select: { remainingQuantity: true, status: true, remainingValue: true, costPerUnit: true },
+          })
+        : await tx.stockBatch.findUnique({
+            where: { id: batchId },
+            select: { remainingQuantity: true, status: true },
+          })
       if (!fresh || fresh.status === BatchStatus.QUARANTINED) {
         throw new AppError('Ese lote ya está retenido.', 409)
       }
       const wasActive = fresh.status === BatchStatus.ACTIVE
       const remaining = fresh.remainingQuantity ?? new Decimal(0)
 
+      // Prendido (hz:77bc0e80:D41, E6): un lote en venta sale con TODO su importe y lo conserva como registro (retenido cuenta 0
+      // en I1). Si no lo tenía guardado, se guarda aquí mismo, para que liberarlo regrese ese importe.
+      let importe: Decimal | null = null
+      let guardarImporte: { remainingValue?: Decimal } = {}
+      if (prendido && 'remainingValue' in fresh && wasActive && remaining.greaterThan(0)) {
+        importe = fresh.remainingValue ?? importeInicial(fresh, [])
+        if (fresh.remainingValue === null) guardarImporte = { remainingValue: importe }
+      }
+
       const updated = await tx.stockBatch.update({
         where: { id: batchId },
         data: {
           status: BatchStatus.QUARANTINED,
+          ...guardarImporte,
         },
         include: {
           rawMaterial: true,
@@ -1246,7 +1281,7 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
           unit: batch.unit,
           previousStock,
           newStock,
-          costImpact: batch.costPerUnit.mul(remaining).neg(),
+          costImpact: importe !== null ? importe.neg() : batch.costPerUnit.mul(remaining).neg(),
           reason: `Lote retenido: ${trimmedReason}`,
           reference: batchId,
         },
@@ -1293,6 +1328,7 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
   if (!trimmedReason) {
     throw new AppError('Escribe por qué se libera el lote: es lo que un auditor va a leer.', 400)
   }
+  const { prendido } = interruptorDeLotes()
 
   const batch = await prisma.stockBatch.findFirst({ where: { id: batchId, venueId } })
 
@@ -1314,11 +1350,18 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
       // No se bloquea el lote con FOR UPDATE: chocaba con la llave foránea del movimiento de una reversa (40P01, Codex D14 r3 #1).
       const saldoBajoCandado = await leerSaldoConCandado(tx, venueId, batch.rawMaterialId)
       if (saldoBajoCandado === null) throw new AppError('No encontramos el insumo de ese lote.', 404)
-      // Re-read inside the tx: anything could have happened between the read above and here.
-      const fresh = await tx.stockBatch.findUnique({
-        where: { id: batchId },
-        select: { remainingQuantity: true, expirationDate: true, status: true },
-      })
+      // Re-read inside the tx: anything could have happened between the read above and here. Prendido, la misma relectura trae
+      // el importe guardado y el costo del lote: quien le suma a un lote retenido (traslado, cancelación) también toma antes el
+      // insumo, así que bajo este candado el importe es el de verdad.
+      const fresh = prendido
+        ? await tx.stockBatch.findUnique({
+            where: { id: batchId },
+            select: { remainingQuantity: true, expirationDate: true, status: true, remainingValue: true, costPerUnit: true },
+          })
+        : await tx.stockBatch.findUnique({
+            where: { id: batchId },
+            select: { remainingQuantity: true, expirationDate: true, status: true },
+          })
 
       if (!fresh || fresh.status !== BatchStatus.QUARANTINED) {
         throw new AppError('Ese lote ya no está retenido; alguien más lo movió.', 409)
@@ -1328,9 +1371,18 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
       const hasExpired = Boolean(fresh.expirationDate && fresh.expirationDate <= new Date())
       const newStatus = hasExpired ? BatchStatus.EXPIRED : remaining.lessThanOrEqualTo(0) ? BatchStatus.DEPLETED : BatchStatus.ACTIVE
 
+      // Prendido (hz:77bc0e80:D41, E7): lo que regresa a la venta entra con TODO el importe guardado (lo que sacó la retención
+      // más lo que le sumaron mientras estaba retenido). Un lote nulo toma su importe inicial y lo guarda en este mismo update.
+      let importe: Decimal | null = null
+      let guardarImporte: { remainingValue?: Decimal } = {}
+      if (prendido && 'remainingValue' in fresh && newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0)) {
+        importe = fresh.remainingValue ?? importeInicial(fresh, [])
+        if (fresh.remainingValue === null) guardarImporte = { remainingValue: importe }
+      }
+
       let updated = await tx.stockBatch.update({
         where: { id: batchId },
-        data: { status: newStatus },
+        data: { status: newStatus, ...guardarImporte },
         include: { rawMaterial: true },
       })
       let estadoResultante: BatchStatus = newStatus
@@ -1346,9 +1398,16 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
         const { pagado, quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, remaining)
         if (pagado.greaterThan(0)) {
           estadoResultante = agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE
+          // Prendido, R2: la parte de la deuda y lo que queda en el lote suman el importe exacto; el lote guarda su parte.
+          const importeDelLote = importe !== null ? { remainingValue: repartirEntrada(importe, remaining, pagado).valorDelLote } : {}
           updated = await tx.stockBatch.update({
             where: { id: batchId },
-            data: { remainingQuantity: quedaEnLote, status: estadoResultante, depletedAt: agotado ? new Date() : null },
+            data: {
+              remainingQuantity: quedaEnLote,
+              status: estadoResultante,
+              depletedAt: agotado ? new Date() : null,
+              ...importeDelLote,
+            },
             include: { rawMaterial: true },
           })
         }
@@ -1368,7 +1427,7 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
             unit: batch.unit,
             previousStock,
             newStock,
-            costImpact: batch.costPerUnit.mul(remaining),
+            costImpact: importe ?? batch.costPerUnit.mul(remaining),
             reason: `Lote liberado de cuarentena: ${trimmedReason}`,
             reference: batchId,
           },
