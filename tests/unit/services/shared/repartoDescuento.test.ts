@@ -4,6 +4,8 @@
  */
 import { Prisma } from '@prisma/client'
 import {
+  type FilaParaReparto,
+  type RenglonParaReparto,
   MOTIVO_SIN_REPARTO_IVA_MEZCLADO,
   aCentavos,
   aportacionCents,
