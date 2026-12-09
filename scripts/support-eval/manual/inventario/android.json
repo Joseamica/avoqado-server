@@ -485,7 +485,7 @@
       "nombre": "Cobrar {total}",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:457",
       "quienLaVe": "quien entra a Cobrar (canAccessPOS: WAITER, CASHIER, MANAGER, ADMIN, OWNER, SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56); con artículos en el carrito (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:675).",
-      "paginas": ["android/cobro/cobrar-en-efectivo", "android/cobro/cobrar-con-terminal"]
+      "paginas": ["android/cobro/cobrar-en-efectivo", "android/cobro/cobrar-con-terminal", "android/cobro/caja-cerrada-al-cobrar"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/cobrar-en-efectivo",
@@ -1897,7 +1897,7 @@
       "nombre": "Abrir caja",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:858",
       "quienLaVe": "«Caja» en Más sólo con rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328-329; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); monto inicial (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt:56-106); funciona sin red («Caja abierta sin conexión», app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1577).",
-      "paginas": ["android/caja/abrir-y-cerrar-caja"]
+      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/cobro/caja-cerrada-al-cobrar"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/registrar-ingreso-de-efectivo",
@@ -1929,7 +1929,7 @@
       "nombre": "Cerrar caja",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1083",
       "quienLaVe": "«Caja» en Más sólo con rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328-329; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); conteo real y nota (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt:94-173); el efectivo esperado sólo lo ve `cash-drawer:view-expected` (respaldo MANAGER+, app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt:78, 754-755), los demás cuentan a ciegas (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:934).",
-      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/caja/faltante-o-sobrante-del-corte"]
+      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/caja/faltante-o-sobrante-del-corte", "android/caja/llego-despues-del-corte"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/reintentar-movimiento-de-caja",
@@ -2257,7 +2257,7 @@
       "nombre": "Imprimir corte",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt:465",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), en el reporte del turno (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:133).",
-      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/caja/faltante-o-sobrante-del-corte"]
+      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/caja/faltante-o-sobrante-del-corte", "android/caja/llego-despues-del-corte"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/ver-corte-de-un-turno-cerrado",

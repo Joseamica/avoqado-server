@@ -1,0 +1,179 @@
+{
+  "pagina": "windows/cobro/caja-cerrada-al-cobrar",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "04025ff8e47276be7d5e455a30075f3bf047865a",
+  "version": "rama d1-ronda4 en 04025ff8e (árbol 2.25.76-escritorio, sin publicar; sale en 2.25.77 o después)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 29,
+      "cita": "label = \"Cobrar\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 488,
+      "cita": "text = primaryActionLabel ?: \"Cobrar ${cartState.totalDisplay}\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 3574,
+      "cita": "text = \"Ver carrito\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 29,
+      "cita": "fun tituloAbrir(nombre: String) = \"Abrir caja «$nombre»\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 366,
+      "cita": "* 🔴 LA PUERTA, antes de crear orden o pago (Task 16). La llama la pantalla justo antes de [startPaymentFlow] (su ÚNICO llamador"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 40,
+      "cita": "caja.ninguna -> DecisionDeCaja.Pasa"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
+      "linea": 40,
+      "cita": "etiquetaDelCampo: String = \"Monto inicial ($)\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
+      "linea": 132,
+      "cita": "text = if (revisando) \"Revisando…\" else \"Abrir caja\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 359,
+      "cita": "/** Sube cada vez que la cajera abre la caja desde la hoja: la pantalla vuelve a arrancar el cobro con el mismo carrito. */"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 381,
+      "cita": "/** Cerrar la hoja o el aviso sin abrir: el cobro no empieza (la pantalla sale y el carrito queda igual). */"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PuertaDeLaCajaUi.kt",
+      "linea": 12,
+      "cita": "* no empieza y el carrito se queda como estaba."
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3514
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "La puerta nunca espera a la red; los cobros que van por la cola (Cobrar, Vender tarjeta) siguen sin esperar a la apertura",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/HojaDeAbrirCaja.kt",
+      "linea": 31
+    },
+    {
+      "afirmacion": "En un «Cambio» el cobro va directo al SERVIDOR: sin confirmación de la apertura sale «La caja aún no llega al servidor» y no cobra",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/HojaDeAbrirCaja.kt",
+      "linea": 235
+    },
+    {
+      "afirmacion": "El «Cambio» usa la hoja con directoAlServidor",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangePaymentViewModel.kt",
+      "linea": 85
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Abrir la caja: sólo con canManageCashDrawer (puesto que opera el cajón; la misma regla que enseña «Caja» en Más)",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 42
+    },
+    {
+      "ruta": "Sin poder abrir: «Caja cerrada» con el texto del aviso",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 31
+    },
+    {
+      "ruta": "Título del aviso",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/HojaDeAbrirCaja.kt",
+      "linea": 57
+    },
+    {
+      "ruta": "Botón del aviso",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PuertaDeLaCajaUi.kt",
+      "linea": 35
+    },
+    {
+      "ruta": "Lo cobrado antes de abrir",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 80
+    },
+    {
+      "ruta": "Campo del fondo con lo cobrado antes",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 85
+    },
+    {
+      "ruta": "Error al abrir",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/HojaDeAbrirCaja.kt",
+      "linea": 179
+    },
+    {
+      "ruta": "Mesa: el turno cambió mientras se preparaba el pago; no se cobra",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 5843
+    },
+    {
+      "ruta": "Mesa: el intento conserva la caja del toque y nunca se registra en la nueva",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 3048
+    },
+    {
+      "ruta": "Vender tarjeta de regalo usa la misma puerta",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
+      "linea": 53
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "aparato": "POS de WINDOWS del laboratorio del Alien",
+    "version": "2.25.76-escritorio (73), compilado en el WSL del Alien de 172d8dc48 (rama d1-ronda4), contra un SERVIDOR local propio en el 3052 (rama d1-ronda4-servidor 952627dec) por un reenviador y Toxiproxy, base desechable",
+    "fotos": [
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-01-carrito.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-02-carrito-50.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-03-tras-cobrar.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-04-hoja-cerrada.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-05-hoja-fondo.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-06-tras-abrir.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-07-paso.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-08-metodo.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-09-tras-efectivo.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-11-mesero.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-12-mesero-cobrar.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-13-mesero-entendido.png"
+    ],
+    "filasCreadas": [
+      "Payment cmxghb7o0001sgto1q688hn12 (W-B): abrir con $500 desde la hoja y terminar el cobro; quedó en la caja nueva cmxghagas001lgto1chzpxaqf"
+    ],
+    "nota": "Se probó el 9-dic (W-B) en una sucursal de prueba de una base desechable, sólo efectivo, con la versión mínima de «varias cajas» en 73: el GERENTE cierra la hoja «Abrir caja «Caja principal»» con la X y no se crea ningún Payment; abre con $500 desde la hoja y el cobro termina una vez en la caja nueva; el MESERO ve «Caja cerrada» · «La caja «Caja principal» está cerrada. Pide a un gerente o a la cajera que la abra.» · «Entendido», sin cobro. El sha256 del paquete de WINDOWS no se anotó y el paquete se borró en la limpieza: la prueba no se puede atar a un binario, así que queda NO PROBADO EN APARATO hasta repetir una pasada corta guardando el sha256. NO PROBADO SIN RED (WINDOWS): no hay forma segura de quitar la red en el Alien; lo cubren W-C (servidor colgado), W-D (respuesta perdida) y W-G (reinicio con el servidor colgado). Tampoco se probaron en WINDOWS «Cambió el turno de caja», la tarjeta de regalo ni el *Cambio*."
+  },
+  "codex": {
+    "lote": 17,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

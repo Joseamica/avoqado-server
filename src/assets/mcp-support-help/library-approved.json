@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T21:44:11.932Z",
-  "approvedHash": "bf4785f6ac51649d72f61523c0dca7f535ad2b932ae2786fcf20a1c34a841e53",
+  "approvedAt": "2026-12-09T21:58:29.488Z",
+  "approvedHash": "ad70850e7be97319d99c495d574c1bebe04e7a99c7e42e7b47374ccaf87947b8",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -17,6 +17,12 @@
     },
     "android/caja/faltante-o-sobrante-del-corte": {
       "sha256": "970f8d14c82f68c1b7950a418430b5f2d54660e926f61b88bd3cd4eb04fd04fd",
+      "requiredPermissions": [
+        "payments:read"
+      ]
+    },
+    "android/caja/llego-despues-del-corte": {
+      "sha256": "ca8f70b6304f62867df7db0f6cfb3777f54ed7b86f40449181ad40871d18c21c",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -82,6 +88,12 @@
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
+      ]
+    },
+    "android/cobro/caja-cerrada-al-cobrar": {
+      "sha256": "a633c78767942a7067dcbb7f2bc8a6d4bd6234e9a66425361a9bbc43a91dd0fd",
+      "requiredPermissions": [
+        "payments:create"
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
@@ -433,6 +445,19 @@
         "shifts:update"
       ]
     },
+    "dashboard/caja/efectivo-sin-corte": {
+      "sha256": "2f91bfcac8305e9135ffbd2d5ad840c5e2fd66e2730cfe69bc46310d818c05c2",
+      "requiredPermissions": [
+        "shifts:read",
+        "payments:read"
+      ]
+    },
+    "dashboard/caja/llego-despues-de-cerrar": {
+      "sha256": "43cb5188ba9d52936d5ef75113b6055d949a2284fe4b8339f60c75e5c2801c21",
+      "requiredPermissions": [
+        "shifts:read"
+      ]
+    },
     "dashboard/caja/redondeo-de-efectivo": {
       "sha256": "d0b4908f32115358a7cc5d7f14f09c3baa21dde0b44ea8c6405a8221ec3a029c",
       "requiredPermissions": [
@@ -606,7 +631,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/configuracion/asignar-permisos-roles": {
-      "sha256": "9077d6d2a654787479f30037eb227ff65c23adc48de721a87b00c8e42e662230",
+      "sha256": "98799076d2cf55b994ba35268ec0c2541043897594ae74ae8754a4848719e739",
       "requiredPermissions": [
         "settings:manage"
       ]
@@ -685,7 +710,7 @@
       ]
     },
     "dashboard/equipo/gestionar-turnos": {
-      "sha256": "d299d91c61983a4ea9cee0db845af42a698aea8f856189fb0ffb96c73bdf6f2d",
+      "sha256": "fe7515cb914c0b9d245a06a10262fe848832985f1433e451adee20cfa485ae25",
       "requiredPermissions": [
         "shifts:read"
       ]
@@ -1113,6 +1138,12 @@
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
+      ]
+    },
+    "dashboard/terminales/elegir-caja-de-un-aparato": {
+      "sha256": "49c065590879ee8d0663c97366cd619e299a2cfad0b62c2a579a412565f40fd0",
+      "requiredPermissions": [
+        "tpv:read"
       ]
     },
     "dashboard/terminales/gestionar-terminales": {

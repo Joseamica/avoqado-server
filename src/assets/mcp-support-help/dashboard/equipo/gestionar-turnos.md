@@ -1,6 +1,6 @@
 ---
 title: Gestionar turnos
-description: Revisa aperturas, cierres y detalle de turnos del equipo.
+description: Revisa los turnos, los cortes de la caja física, lo que llegó después de cerrar y el efectivo que no entró a ninguna caja.
 product: dashboard
 category: equipo
 featureCode: AVOQADO_SHIFTS
@@ -10,45 +10,74 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-05-20
+lastVerified: 2026-12-09
 sourceRepo: avoqado-web-dashboard
+sourceRef: 484706674fe67844194a6f42a376bc132050e557
 relatedArticles:
   - gestionar-miembros
+  - elegir-caja-de-un-aparato
 keywords:
   - turnos del equipo
   - detalle de un turno
   - faltan turnos
   - un turno quedó abierto
   - los montos del turno no coinciden
+  - mi corte no cuadra
+  - me llegó una venta después de cerrar
+  - la tablet estaba sin internet
+  - no veo lo que llegó tarde
+  - me salió Cambió el turno de caja
+  - qué es Efectivo sin corte
+  - caja física
+  - llegó después de cerrar
+  - me llegó el aviso y ya no veo ese cobro
 ---
 
 ## Antes de empezar
 
-Turnos ayuda a revisar aperturas, cierres y actividad del equipo. Se usa para seguimiento operativo y puede estar relacionado con caja, comisiones o reportes internos según configuración del local. Antes de corregir un turno, confirma si el error viene de horario, usuario, cierre o ventas asociadas.
+**Turnos de caja** está en **Ventas** si tu negocio usa turnos y tu puesto puede ver turnos. Arriba están los turnos (las ventas de cada jornada) y abajo la **Caja física**: el cajón que abren y cierran tu punto de venta y tu terminal, con su fondo, sus ventas en efectivo, sus entradas, sus salidas y el conteo al cerrar.
 
-No todos los roles pueden ver o modificar turnos. Si un encargado necesita operar esta sección, revisa sus permisos de equipo y turnos.
+Un corte de caja, una vez firmado, **no cambia**. Si una tablet cobró en efectivo sin internet y ese cobro llega cuando la caja ya se cerró, se ve aparte, debajo del corte, en **Llegó después de cerrar**.
 
 ## Pasos
 
-1. Abre **Ventas > Turnos de caja**.
-2. Ajusta el periodo que quieres revisar.
-3. Busca por miembro del equipo o estado del turno.
-4. Abre el detalle para revisar apertura, cierre y actividad relacionada.
-5. Compara contra ventas o pagos si estás investigando diferencias de caja.
-6. Documenta cualquier corrección operativa para que el equipo tenga contexto.
+1. Abre **Ventas > Turnos de caja**. Cada turno dice si está **Abierto** o **Cerrado**, su **Apertura**, su **Cierre** y su total.
+2. Abre un turno para ver su detalle: pagos, métodos de pago, órdenes y productos.
+3. Baja a **Caja física**. **La caja de ahora** dice quién la abrió, en qué aparato, el fondo y cuánto debe haber.
+4. En **Historial de cajas** está cada corte con **Fondo inicial**, **Ventas en efectivo**, **Esperado**, **Contado** y **Resultado** (**Cuadró**, **Faltante**, **Sobrante** o **Sin conteo**).
+5. Debajo de un corte puede salir **Llegó después de cerrar**, y al final de la página está **Efectivo sin corte**.
+
+## Lo que llegó después de cerrar
+
+Cada renglón dice qué fue (**Venta en efectivo**, **Devolución en efectivo**, **Entrada** o **Retiro**), la hora, el aparato y el importe. Si hay más, toca **Ver más**. Abajo salen **Total que llegó después** y la línea «Con lo que llegó después: sobrante …» (o faltante), que dice cómo quedaría la caja sumando eso. El **Resultado** firmado se queda igual.
+
+En la tablet se ve lo mismo al abrir el corte en **Más > Caja > Historial**, en **Llegó después**, y también sale en el papel al tocar **Imprimir corte**.
+
+## Efectivo sin corte
+
+Son los cobros y devoluciones en efectivo de un día que no entraron a ninguna caja; por ejemplo, de un punto de venta que tiene la caja **Ninguna**. Elige el **Día** (de 4:00 a. m. a 4:00 a. m., en la hora de tu negocio) y verás cuántos hubo, su total y, por renglón, la hora, la venta, el importe, el aparato y quién cobró. Para verla necesitas también el permiso de ver pagos. En la tablet, ese efectivo sale en la fila **Sin caja** del **Cierre del día**.
+
+## Avisos en la campana
+
+- «Llegó un movimiento después de firmar el corte»: les llega al dueño, al administrador y a quien cerró esa caja. **Ver el corte** abre esta página con ese corte arriba, en **Corte del aviso**.
+- «Un cobro en efectivo no quedó en ningún corte»: les llega al dueño y al administrador, uno por cobro, si la sucursal ya usa caja. Dice «… no entró a ninguna caja. Revísalo en «Efectivo sin corte», en Turnos de caja. Si después se abre la caja ese mismo día, puede sumarse sola a esa apertura y ya no salir en esa lista.»; esa lista está al final de **Caja física**, y **Ver el efectivo sin corte** te lleva directo al día del cobro.
 
 ## Problemas frecuentes
 
-Si faltan turnos, revisa fecha, sucursal y filtros. Si un turno quedó abierto, valida quién lo operó antes de cerrarlo o corregirlo. Si los montos no coinciden, compara pedidos, pagos y comisiones. Si la sección no aparece, puede estar deshabilitada para el local.
+**Mi corte no cuadra.** Revisa si debajo salió **Llegó después de cerrar**: un cobro hecho sin internet pudo llegar tarde. La línea «Con lo que llegó después» dice cómo quedaría la caja con ese dinero.
 
-Cuando hagas una corrección, deja evidencia del motivo y del responsable para evitar diferencias al cierre administrativo.
+**No veo lo que llegó tarde en la tablet.** La tablet sólo lo trae en sus cortes más recientes (unos 20). En un corte firmado más viejo dice «Si a este corte le llegó algo después, se ve en el panel: Turnos › Caja física.»: se ve aquí, pasando de página en **Historial de cajas**.
 
-## Uso para cierre operativo
+**Me llegó el aviso de efectivo sin corte y ya no veo ese cobro en la lista.** Si en **Día** está el día del cobro, es que después se abrió la caja ese mismo día y el cobro se sumó solo a esa apertura: ya cuenta en esa caja, no se perdió. Al abrirla en la tablet, la hoja **Abrir caja** lo dice: «Hoy ya se cobraron $… en efectivo en esta caja antes de abrir… Se suman solos».
 
-Al cierre, revisa turnos abiertos, horarios de entrada y salida, ventas asociadas y cualquier diferencia reportada por el equipo. Si el local usa turnos para caja o comisiones, no ajustes datos sin confirmar primero con el responsable del turno.
+**A la cajera le salió «Cambió el turno de caja. Revisa la preparación.»** No se cobró nada: alguien cerró la caja mientras ella preparaba el pago de una mesa. Al volver a cobrar, se registra una sola vez, en la caja nueva.
 
-Para auditoría, guarda fecha, usuario, hora de apertura, hora de cierre y motivo de cualquier corrección. Esto facilita explicar diferencias cuando se revisan pagos, pedidos o comisiones días después.
+**Los cortes de antes de la actualización.** Si un corte se firmó antes de que existiera **Llegó después de cerrar** y en la primera semana tras la actualización llega tarde un cobro de ese corte, el desglose por método de pago que muestra la tablet puede cambiar. Su **Esperado**, **Contado** y **Resultado** no cambian.
+
+**Al abrir un aviso sale «Acceso denegado».** Tu puesto no puede ver turnos. Si no ves **Efectivo sin corte**, tu puesto no puede ver pagos. Pídeselo al dueño o al administrador en **Configuración > Roles y permisos**.
+
+**La sección no aparece en el menú.** **Turnos de caja** sólo sale si tu negocio usa turnos.
 
 ## Cuándo pedir ayuda
 
-Pide soporte si un turno no permite cerrarse, si un usuario no aparece en filtros o si los datos de turno no coinciden con actividad visible en ventas. Incluye usuario, fecha, sucursal y estado del turno.
+Pide soporte si un corte cambió después de firmarse, si un cobro en efectivo no aparece ni en su corte, ni en **Llegó después de cerrar**, ni en **Efectivo sin corte**, o si un aviso de la campana no abre el corte. Incluye la sucursal, la fecha, el aparato y una captura.

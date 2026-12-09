@@ -36,6 +36,12 @@ describe('mapa de dependencias del editor', () => {
     expect(loQueNecesita('payments:create')).toEqual([])
   })
 
+  // Codex vc-codigo-r1 #8: «Administrar cajas» se usa en la ficha del aparato del DASHBOARD, que abre con `tpv:read`.
+  it('«Administrar cajas» necesita «Ver aparatos»: sin él, la ficha donde se elige la caja no abre', () => {
+    expect(loQueNecesita('cash-registers:manage')).toEqual(['tpv:read'])
+    expect(losQueLoNecesitan('tpv:read')).toContain('cash-registers:manage')
+  })
+
   it('prender arrastra la cadena completa y apagar dice todo lo que deja de servir', () => {
     expect(loQueNecesita('payments:refund-to-cash')).toEqual(['payments:read', 'payments:refund'])
     expect(loQueNecesita('inventory-transfers:approve')).toEqual(['inventory-transfers:read', 'inventory:read'])

@@ -61,3 +61,13 @@ it('schema.prisma has the two @@index of C8 on CashDrawerSession, and no [venueI
   expect(indexes).toEqual(expect.arrayContaining(['venueId,openedAt', 'venueId,closedAt']))
   expect(indexes).not.toContain('venueId,status')
 })
+
+// hz:de3ca3e4:D1 (Codex v12 r1 #14): sola en su archivo y SIN IF NOT EXISTS: un reintento sobre un índice inválido que dejó una
+// creación concurrente interrumpida falla a la vista, en vez de darlo por bueno.
+it('the posterior-pending index migration is one CREATE INDEX CONCURRENTLY without IF NOT EXISTS', () => {
+  const found = folders.filter(name => name.endsWith('_caja_movimiento_posterior_pendiente_idx_concurrently'))
+  expect(found).toHaveLength(1)
+  expect(statements(fs.readFileSync(path.join(migrationsRoot, found[0], 'migration.sql'), 'utf8'))).toEqual([
+    'CREATE INDEX CONCURRENTLY "CashDrawerEvent_posteriorAlCierre_pendiente_idx" ON "CashDrawerEvent"("createdAt", "id") WHERE "posteriorAlCierre" = true AND "avisadoAt" IS NULL',
+  ])
+})

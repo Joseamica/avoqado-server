@@ -7880,7 +7880,7 @@
       "nombre": "Turnos de caja",
       "origen": "src/pages/Shift/Shifts.tsx:490",
       "quienLaVe": "Permiso shifts:read (src/routes/venueRoutes.tsx:237); por omisión VIEWER, WAITER, CASHIER, MANAGER, ADMIN y OWNER. En el menú sólo aparece si el negocio tiene prendido enableShifts (src/components/Sidebar/app-sidebar.tsx:498) y, en marca blanca, canWL('AVOQADO_SHIFTS') (src/components/Sidebar/app-sidebar.tsx:599).",
-      "paginas": ["dashboard/turnos/ver-turnos-de-caja"]
+      "paginas": ["dashboard/turnos/ver-turnos-de-caja", "dashboard/caja/llego-despues-de-cerrar", "dashboard/caja/efectivo-sin-corte"]
     },
     {
       "id": "accion:ruta:venue/shifts/editar-turno",

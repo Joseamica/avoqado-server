@@ -95,7 +95,7 @@ describe('cierre de caja con llave', () => {
     const primero = await cerrar({ sessionId: id, localId: k })
     mockLogAction.mockClear()
     const otra = await cerrar({ sessionId: id, localId: k, actualAmount: 999 })
-    expect(otra).toEqual({ sessionId: id, status: 'CLOSED', closedAt: primero.closedAt, reintento: true })
+    expect(otra).toEqual({ sessionId: id, cashRegisterId: null, status: 'CLOSED', closedAt: primero.closedAt, reintento: true })
     expect(await closes(id)).toHaveLength(1)
     expect(cierresEnBitacora()).toBe(0)
   })
@@ -106,7 +106,7 @@ describe('cierre de caja con llave', () => {
     mockLogAction.mockClear()
     const error = await cerrar({ sessionId: id, localId: llave(), actualAmount: 1 }).catch(e => e)
     expect(error).toMatchObject({ statusCode: 409, code: 'CAJA_YA_CERRADA' })
-    expect(error.details).toEqual({ corte: { sessionId: id, closedAt: primero.closedAt, cierreAutomatico: false } })
+    expect(error.details).toEqual({ cashRegisterId: null, corte: { sessionId: id, closedAt: primero.closedAt, cierreAutomatico: false } })
     expect(await closes(id)).toHaveLength(1)
     expect(cierresEnBitacora()).toBe(0)
   })
@@ -152,7 +152,7 @@ describe('cierre de caja con llave', () => {
     const reintento = v.filter(x => x.reintento === true)
     expect(normal).toHaveLength(1)
     expect(normal[0]).toMatchObject({ id, status: 'CLOSED', actualAmount: 480 })
-    expect(reintento).toEqual([{ sessionId: id, status: 'CLOSED', closedAt: normal[0].closedAt, reintento: true }])
+    expect(reintento).toEqual([{ sessionId: id, cashRegisterId: null, status: 'CLOSED', closedAt: normal[0].closedAt, reintento: true }])
     expect(await closes(id)).toHaveLength(1)
     expect(cierresEnBitacora()).toBe(1)
   })
@@ -173,15 +173,15 @@ describe('cierre de caja con llave', () => {
     const id = await abrir()
     await prisma.cashDrawerSession.update({ where: { id }, data: { shiftId: null } }) // gaveta sin liga, turno abierto
     let foto: unknown = null
-    const real = turnoDeCaja.turnoAbiertoDelNegocio
+    const real = turnoDeCaja.turnoAbiertoDeLaCaja
     // Justo cuando el POS busca el turno para ligar, el cierre automático le gana la caja.
-    jest.spyOn(turnoDeCaja, 'turnoAbiertoDelNegocio').mockImplementationOnce(async (db, v) => {
+    jest.spyOn(turnoDeCaja, 'turnoAbiertoDeLaCaja').mockImplementationOnce(async (db, v, caja) => {
       await prisma.cashDrawerSession.update({
         where: { id },
         data: { status: 'CLOSED', closedAt: new Date(), closedByStaffId: null, closedByName: AUTO_CLOSED_BY_NAME, actualAmount: null },
       })
       foto = await prisma.cashDrawerSession.findUnique({ where: { id } })
-      return real(db, v)
+      return real(db, v, caja)
     })
     await expect(cerrar({ sessionId: id, localId: llave() })).rejects.toMatchObject({ statusCode: 409, code: 'CAJA_YA_CERRADA' })
     expect(foto).not.toBeNull()
@@ -272,7 +272,7 @@ describe('reintento del mismo cierre, antes del permiso (D4)', () => {
     const primero = await cerrar({ sessionId: id, localId: k })
     mockLogAction.mockClear()
     const r = await reintentoDelMismoCierre(venueId, id, k)
-    expect(r).toEqual({ sessionId: id, status: 'CLOSED', closedAt: primero.closedAt, reintento: true })
+    expect(r).toEqual({ sessionId: id, cashRegisterId: null, status: 'CLOSED', closedAt: primero.closedAt, reintento: true })
     expect(r).toEqual(await cerrar({ sessionId: id, localId: k }))
     expect(await closes(id)).toHaveLength(1)
     expect(cierresEnBitacora()).toBe(0)

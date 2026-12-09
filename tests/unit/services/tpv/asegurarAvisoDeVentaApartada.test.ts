@@ -17,27 +17,42 @@ const PAGO = {
   terminalSerial: null,
 }
 
+const conCaja = (hay: boolean) => prismaMock.cashDrawerSession.findFirst.mockResolvedValue(hay ? ({ id: 'caja-A' } as any) : null)
+const pagoDe = (method: string) =>
+  prismaMock.payment.findFirst.mockResolvedValue({
+    orderId: 'order-1',
+    method,
+    fundsFlow: null,
+    tenderTypeId: null,
+    tenderCountsAsCash: null,
+  })
+
 beforeEach(() => {
   jest.clearAllMocks()
-  prismaMock.payment.findFirst.mockResolvedValue({ orderId: 'order-1' })
+  pagoDe('CASH')
+  conCaja(true)
   prismaMock.paymentEffect.createMany.mockResolvedValue({ count: 1 })
 })
 
-it('la escritura del efecto falla ⇒ LANZA (el reintento no responde éxito sin el efecto); al reintentar, se crea', async () => {
-  prismaMock.paymentEffect.createMany.mockRejectedValueOnce(Object.assign(new Error('conexión cerrada'), { code: 'P1017' }))
-  await expect(asegurarAvisoDeVentaApartada(PAGO)).rejects.toMatchObject({ code: 'P1017' })
+// hz:de3ca3e4:D1 (plan v12 §8 + v12.3 B5): un solo emisor por pago, decidido al crearlo. El efectivo de una sucursal que ya tuvo caja
+// lo avisan «llegó después» y «sin corte»; el aviso viejo no nace.
+it('🔴 B5: efectivo apartado en una sucursal CON caja ⇒ no crea `AVISO_TURNO_CERRADO`', async () => {
   await expect(asegurarAvisoDeVentaApartada(PAGO)).resolves.toBeUndefined()
-  expect(prismaMock.paymentEffect.createMany).toHaveBeenCalledTimes(2)
+  expect(prismaMock.paymentEffect.createMany).not.toHaveBeenCalled()
 })
 
-it('el aviso lleva el monto GUARDADO del pago ($100 ⇒ 10000 centavos), no el del reintento', async () => {
+it('🔴 B5: una TARJETA apartada con el turno cerrado en una sucursal CON caja ⇒ nace el aviso viejo (el nuevo no la cubre)', async () => {
+  pagoDe('CREDIT_CARD')
+  await asegurarAvisoDeVentaApartada({ ...PAGO, posRawData: { ventaDeTurnoCerrado: true } })
+  expect(prismaMock.paymentEffect.createMany).toHaveBeenCalledWith(
+    expect.objectContaining({ data: [expect.objectContaining({ kind: 'AVISO_TURNO_CERRADO', paymentId: 'pay-1' })] }),
+  )
+})
+
+it('B5: efectivo apartado en una sucursal que NUNCA tuvo caja ⇒ nace el aviso viejo', async () => {
+  conCaja(false)
   await asegurarAvisoDeVentaApartada(PAGO)
-  const [{ data }] = prismaMock.paymentEffect.createMany.mock.calls[0]
-  expect(data[0]).toMatchObject({
-    kind: 'AVISO_TURNO_CERRADO',
-    dedupeKey: 'aviso-turno-cerrado:pay-1',
-    payload: { externalId: 'llave-1', montoCents: 10000, orderId: 'order-1', terminalSerial: null },
-  })
+  expect(prismaMock.paymentEffect.createMany).toHaveBeenCalledTimes(1)
 })
 
 it('un pago que no está COMPLETED ⇒ ni efecto ni error (el cobro nuevo tampoco lo encola)', async () => {

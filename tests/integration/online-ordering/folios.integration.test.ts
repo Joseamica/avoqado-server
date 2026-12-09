@@ -634,14 +634,17 @@ describe('S9 v5 · la cocina «en duda, manda» en un folio sellado (K1–K10)',
     },
   )
 
-  it('K5 (2 → 1 → 2, r8 #1): dos en un renglón; vence; un abono; carrito con 1; carrito con 2; se cobra ⇒ se manda con 2', async () => {
+  it('K5 (2 → 1 → 2, r8 #1): dos en un renglón; vence; un abono; carrito con 1 (D3: se rechaza); carrito con 2; se cobra ⇒ se manda con 2', async () => {
     const { orderId } = await nuevoFolio({ vencido: true })
     await prisma.orderItem.updateMany({ where: { orderId }, data: { quantity: 2, total: 200 } })
     await prisma.order.update({ where: { id: orderId }, data: { subtotal: 200, total: 200, remainingBalance: 200 } })
     await renglonesViejos(orderId)
     await vencer(orderId)
     await colaSinRed(orderId, CINCUENTA)
-    await addItemsToOrder(f.venueId, orderId, [{ productId, quantity: 1 }], await version(orderId))
+    // D3 «como Square» (hz:bfdfe409:D3): con el abono, bajar de 2 a 1 ya no entra (primero se devuelve el pago); el renglón sigue en 2.
+    await expect(addItemsToOrder(f.venueId, orderId, [{ productId, quantity: 1 }], await version(orderId))).rejects.toMatchObject({
+      code: 'CUENTA_CON_ABONO',
+    })
     await addItemsToOrder(f.venueId, orderId, [{ productId, quantity: 2 }], await version(orderId))
 
     await efectivoDeLaTpv(orderId, 15_000)
