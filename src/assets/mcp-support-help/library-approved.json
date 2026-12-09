@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T17:13:03.894Z",
-  "approvedHash": "79718277b0a79097bc01e96ae71f68e3d4c2f6cfdea62f17472398f4570e9428",
+  "approvedAt": "2026-12-09T17:40:45.295Z",
+  "approvedHash": "b9f1ca6613f0f66b40c6f4f4706d529b852535b8c91e84a3d86f4d7a9ac3b480",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -509,7 +509,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "08592bc58997c9e227de40c261784f1d136b264a8ced475c2b04781205dfd261",
+      "sha256": "dd519433dcec66fdcf663a5b1ddd82d80740083bfdb848982b43a09507041419",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"

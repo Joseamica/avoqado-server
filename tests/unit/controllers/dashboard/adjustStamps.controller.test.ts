@@ -103,4 +103,20 @@ describe('getStampCardHandler', () => {
     await getStampCardHandler(req('st1'), r)
     expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ stampsEnabled: false }))
   })
+  // hz:ca384958:D3: el panel no ofrece «Aplicar» en un combo (el canje lo rechazaría): lo sabe por `onlyAtCheckout`.
+  it('marca onlyAtCheckout sólo en el premio combo y no manda sus partes', async () => {
+    p.loyaltyConfig.findUnique.mockResolvedValue({ active: true, stampsEnabled: true })
+    p.stampReward.findMany.mockResolvedValue([
+      { id: 'r1', rewardLabel: 'Café gratis', parts: [{ tipo: 'PRODUCTO', productId: 'p1' }] },
+      { id: 'r2', rewardLabel: 'Bebida + Flan', parts: [{ tipo: 'CATEGORIA', categoryId: 'c1' }, { tipo: 'PRODUCTO', productId: 'p2' }] },
+      { id: 'r3', rewardLabel: 'Premio de antes', parts: null },
+    ])
+    const r = res()
+    await getStampCardHandler(req('st1'), r)
+    expect(r.json.mock.calls[0][0].rewardsToClaim).toEqual([
+      { id: 'r1', rewardLabel: 'Café gratis', onlyAtCheckout: false },
+      { id: 'r2', rewardLabel: 'Bebida + Flan', onlyAtCheckout: true },
+      { id: 'r3', rewardLabel: 'Premio de antes', onlyAtCheckout: false },
+    ])
+  })
 })
