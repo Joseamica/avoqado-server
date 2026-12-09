@@ -8,6 +8,7 @@ import type { McpScope } from '../../../src/mcp/scope'
 const mockTableFindFirst = jest.fn()
 const mockAudit = jest.fn()
 const mockUpdateOrderDetails = jest.fn()
+const mockOrderFindFirst = jest.fn()
 const permisos = new Set<string>()
 const mockCustomerActor = { staffId: 's1', canAssignHistorical: false, canAttachAtReceipt: false }
 
@@ -25,6 +26,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     table: { findMany: jest.fn(), findFirst: (...a: unknown[]) => mockTableFindFirst(...(a as [])), update: jest.fn() },
     area: { findMany: jest.fn() },
+    order: { findFirst: (...a: unknown[]) => mockOrderFindFirst(...(a as [])) },
   },
 }))
 jest.mock('@/services/tpv/table.tpv.service', () => ({ moveOrderToTable: jest.fn(), assignOrderWaiter: jest.fn() }))
@@ -52,6 +54,23 @@ beforeEach(() => {
   mockAudit.mockClear()
   mockTableFindFirst.mockReset().mockResolvedValue({ id: 't8', currentOrderId: 'ord-8' })
   mockUpdateOrderDetails.mockReset().mockResolvedValue({ name: null, notes: null, covers: 2, customerId: 'cust-K', orderType: 'DINE_IN' })
+  mockOrderFindFirst.mockReset().mockResolvedValue({ total: '300.00' })
+})
+
+describe('hz:1b1ff063:D1 (Codex r4 #5): cambiar la clienta puede subir el total', () => {
+  it('con customerId, la respuesta trae el total de la cuenta después del cambio (leído en este negocio)', async () => {
+    permisos.add('orders:update')
+    const r = parse(await call('set_table_check_details', { venueId: 'v1', number: '8', customerId: 'cust-K' }))
+    expect(r).toMatchObject({ ok: true, checkTotal: 300 })
+    expect(mockOrderFindFirst).toHaveBeenCalledWith({ where: { id: 'ord-8', venueId: 'v1' }, select: { total: true } })
+  })
+
+  it('sólo el nombre o las notas: no lee el total', async () => {
+    permisos.add('orders:update')
+    const r = parse(await call('set_table_check_details', { venueId: 'v1', number: '8', notes: 'sin azúcar' }))
+    expect(r.checkTotal).toBeUndefined()
+    expect(mockOrderFindFirst).not.toHaveBeenCalled()
+  })
 })
 
 describe('set_table_check_details — transporta autoridad MCP de atribución', () => {

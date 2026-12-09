@@ -304,6 +304,30 @@ describe('🔴 hz:1b1ff063:D1: cambiar la clienta quita sólo los descuentos exc
     expect((await prisma.customer.findUniqueOrThrow({ where: { id: betoId } })).loyaltyPoints).toBe(4000)
   })
 
+  it('Codex r4 #2: si el dueño le quitó la asignación a Ana con la cuenta abierta, su cupón igual se va al cambiar a Beto', async () => {
+    const orden = await cuentaDeAnaConSusDescuentos()
+    await prisma.customerDiscount.deleteMany({ where: { discountId: asignadoConCuponId, customerId: ana.id } })
+    try {
+      await updateOrderDetails(venueId, orden.id, { customerId: betoId })
+      expect(await descuentosDe(orden.id)).toEqual([promoId])
+      expect(await totalDe(orden.id)).toBe(99)
+    } finally {
+      await prisma.customerDiscount.create({ data: { discountId: asignadoConCuponId, customerId: ana.id, active: true } })
+    }
+  })
+
+  it('control (Codex r4 #2): el cupón que también es de una acompañante se queda mientras ella siga en la cuenta', async () => {
+    const asignacion = await prisma.customerDiscount.create({ data: { discountId: asignadoConCuponId, customerId: betoId, active: true } })
+    try {
+      const orden = await cuentaDeAnaConSusDescuentos()
+      await prisma.orderCustomer.create({ data: { orderId: orden.id, customerId: betoId, isPrimary: false } })
+      await updateOrderDetails(venueId, orden.id, { customerId: '' })
+      expect(await descuentosDe(orden.id)).toEqual([asignadoConCuponId, promoId].sort())
+    } finally {
+      await prisma.customerDiscount.delete({ where: { id: asignacion.id } })
+    }
+  })
+
   it('control: el panel guarda la misma clienta (el formulario la reenvía) y no quita nada', async () => {
     const orden = await cuentaDeAnaConSusDescuentos()
     await updateOrder(venueId, orden.id, { customerId: ana.id, customerName: 'Ana R.' } as any, { staffId })

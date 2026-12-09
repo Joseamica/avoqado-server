@@ -4440,6 +4440,14 @@ async function descuentosDeOtraClientaPorQuitar(
   const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, paymentStatus: true } })
   if (!order || ['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status) || ['PAID', 'REFUNDED'].includes(order.paymentStatus))
     return []
+  // Quien se queda en la cuenta: la titular nueva y las acompañantes. Un exclusivo que no es de ninguna de ellas se va, aunque el
+  // dueño le haya quitado la asignación a la que sale con la cuenta abierta (Codex r4 #2); el de una acompañante se queda.
+  const acompanantes = await tx.orderCustomer.findMany({
+    where: { orderId, customerId: { not: clienteAnterior } },
+    select: { customerId: true },
+    take: TOPE_DE_FILAS_DE_OTRA_CLIENTA,
+  })
+  const quedan = [...new Set([...(clienteNuevo ? [clienteNuevo] : []), ...acompanantes.map(a => a.customerId)])]
   const [directas, sellos] = await Promise.all([
     tx.orderDiscount.findMany({
       where: {
@@ -4450,7 +4458,10 @@ async function descuentosDeOtraClientaPorQuitar(
             loyaltyTransactionId: null,
             isManual: false,
             discount: {
-              AND: [descuentoDeOtraClientaWhere(venueId, clienteNuevo), { customerDiscounts: { some: { customerId: clienteAnterior } } }],
+              AND: [
+                descuentoDeOtraClientaWhere(venueId, null),
+                ...(quedan.length ? [{ customerDiscounts: { none: { customerId: { in: quedan } } } }] : []),
+              ],
             },
           },
           { loyaltyTransaction: { is: { customerId: clienteAnterior } } },
@@ -4493,14 +4504,14 @@ export function registrarDescuentosQuitadosPorCambioDeClienta(
   void import('../dashboard/activity-log.service')
     .then(({ logAction }) => {
       for (const q of quitados)
-      void logAction({
-        action: 'ORDER_DISCOUNT_REMOVED',
-        entity: 'Order',
-        entityId: orderId,
-        staffId,
-        venueId,
-        data: { orderDiscountId: q.orderDiscountId, discountId: q.discountId, name: q.name, motivo: 'CAMBIO_DE_CLIENTA' },
-      })
+        void logAction({
+          action: 'ORDER_DISCOUNT_REMOVED',
+          entity: 'Order',
+          entityId: orderId,
+          staffId,
+          venueId,
+          data: { orderDiscountId: q.orderDiscountId, discountId: q.discountId, name: q.name, motivo: 'CAMBIO_DE_CLIENTA' },
+        })
     })
     .catch(error => logger.warn(`⚠️ [ORDER.MOBILE] No se pudo anotar lo que quitó el cambio de clienta de ${orderId}`, { error }))
 }
