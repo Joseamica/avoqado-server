@@ -1,4 +1,5 @@
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
+import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
@@ -6055,6 +6056,8 @@ export async function registrarAbonoEnTx(
     // rechazo en vivo y a repetírselo a la cola (hz:52819893:D6, nunca publicado): con la respuesta perdida, la cajera ya tenía el
     // efectivo y quedaba en el cajón fuera de Avoqado, con la mesa trabada en esa caja. Ni Toast ni Square rechazan dinero ya cobrado.
   }
+  // hz:e313e873:D1: ya resuelta la llave y antes de reabrir, que ya escribe la cuenta: este abono compara la versión y la sube él mismo.
+  await declararVersionPropia(tx, orderId)
   if (ctx.rechazoDelPersonal) throw ctx.rechazoDelPersonal
   // Pedidos en línea fase 2: un pedido pagado con tarjeta en línea no se cobra en caja (efectivo, registro manual, saldo, ni la cola
   // sin red: su 409 la deja REJECTED). Bajo el candado de la Order, antes de escribir nada. Pagar al recoger no cambia.

@@ -27,32 +27,12 @@
     "clase": "COMPARA_ANTES",
     "motivo": "Compara antes de escribir la cuenta: aparta la cuenta y compara la versión que vio la app antes de cualquier escritura del canje de puntos."
   },
-  "services/mobile/order.mobile.service.ts#registrarAbonoEnTx": {
-    "clase": "PENDIENTE_D3",
-    "motivo": "Lo edita D3 del abono (PR #895, sin unir): escribe la cuenta antes de su CAS. Su marca entra en la Tarea 6, cuando D3 se una; sin ella el disparador (Parte 3) no se publica. La reapertura ya escribe la cuenta antes del updateMany con version."
-  },
-  "services/tpv/order.tpv.service.ts#addItemsToOrder": {
-    "clase": "PENDIENTE_D3",
-    "motivo": "Lo edita D3 del abono (PR #895, sin unir): escribe la cuenta antes de su CAS. Su marca entra en la Tarea 6, cuando D3 se una; sin ella el disparador (Parte 3) no se publica."
-  },
   "services/tpv/order.tpv.service.ts#addSerializedItemToOrder": {
     "clase": "COMPARA_ANTES",
     "motivo": "Compara antes de escribir la cuenta: aparta la cuenta (bloquearCuentaParaEditar), compara y escribe UNA vez con version +1; contesta la versión guardada."
   },
-  "services/tpv/order.tpv.service.ts#applyDiscount": {
-    "clase": "PENDIENTE_D3",
-    "motivo": "Lo edita D3 del abono (PR #895, sin unir): escribe la cuenta antes de su CAS. Su marca entra en la Tarea 6, cuando D3 se una; sin ella el disparador (Parte 3) no se publica."
-  },
-  "services/tpv/order.tpv.service.ts#compItems": {
-    "clase": "PENDIENTE_D3",
-    "motivo": "Lo edita D3 del abono (PR #895, sin unir): escribe la cuenta antes de su CAS. Su marca entra en la Tarea 6, cuando D3 se una; sin ella el disparador (Parte 3) no se publica."
-  },
   "services/tpv/order.tpv.service.ts#removeOrderItem": {
     "clase": "COMPARA_ANTES",
     "motivo": "Compara antes de escribir la cuenta: aparta la cuenta (bloquearCuentaParaEditar), compara y escribe UNA vez con version +1; contesta la versión guardada."
-  },
-  "services/tpv/order.tpv.service.ts#voidItems": {
-    "clase": "PENDIENTE_D3",
-    "motivo": "Lo edita D3 del abono (PR #895, sin unir): escribe la cuenta antes de su CAS. Su marca entra en la Tarea 6, cuando D3 se una; sin ella el disparador (Parte 3) no se publica."
   }
 }

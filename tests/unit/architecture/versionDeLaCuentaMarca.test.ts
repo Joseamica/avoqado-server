@@ -22,7 +22,7 @@ import revisados from './versionDeLaCuentaMarca.reviewed.json'
 const SRC = path.join(__dirname, '../../../src')
 type Entrada = { clase: string; motivo: string }
 const inventario: Record<string, Entrada> = revisados
-const CLASES = new Set(['PENDIENTE_D3', 'COMPARA_ANTES'])
+const CLASES = new Set(['COMPARA_ANTES'])
 // `fresh` no: en vales v7 es la sesión de cobro. Un `fresh.version` de la cuenta en un `where` lo ve la forma 1.
 const RECEPTOR_CUENTA = /^(order|orden|cuenta|venta|currentOrder|existingOrder|lockedOrder)$/
 const ESCRITURA_PRISMA = new Set(['update', 'updateMany', 'upsert'])

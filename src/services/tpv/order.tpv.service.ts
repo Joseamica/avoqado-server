@@ -1,4 +1,5 @@
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
+import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { cobradoQueCubreEnTx } from '@/services/shared/saldoReabiertoAlReembolsar'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
@@ -2055,6 +2056,8 @@ export async function addItemsToOrder(
 
   const { updatedOrder, newOrderItems, marcarCocina } = await prisma.$transaction(
     async tx => {
+      // hz:e313e873:D1: esta operación compara la versión y la sube ella misma; el disparador de la cuenta no la toca aquí.
+      await declararVersionPropia(tx, orderId)
       if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) {
         throw new NotFoundError('Order not found')
       }
@@ -3415,6 +3418,8 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
 
   const { updatedOrder, compAmount, itemCount, newTotal, recorte } = await withDeadlockRetry(
     async tx => {
+      // hz:e313e873:D1: esta operación compara la versión y la sube ella misma; el disparador de la cuenta no la toca aquí.
+      await declararVersionPropia(tx, orderId)
       if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) {
         throw new NotFoundError('Order not found')
       }
@@ -3742,6 +3747,8 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
   // R65 b: `valesSoltados` nace DENTRO de cada intento y sale en el retorno.
   const { updatedOrder, isVoidingAllItems, voidAmount, itemsToVoid, newTotal, valesSoltados } = await withDeadlockRetry(
     async tx => {
+      // hz:e313e873:D1: esta operación compara la versión y la sube ella misma; el disparador de la cuenta no la toca aquí.
+      await declararVersionPropia(tx, orderId)
       let valesSoltados: ValesSoltados | null = null
       // El candado de comandas va PRIMERO (mismo orden que el armado: comandas → orden). Si esta anulación deja la cuenta
       // sin renglones, abajo retira sus comandas de la pantalla de cocina sin cruzarse con un armado en curso. D3 (hz:381780f0): con
@@ -4220,6 +4227,8 @@ export async function applyDiscount(
 
   const { updatedOrder, discountAmount, newTotal } = await prisma.$transaction(
     async tx => {
+      // hz:e313e873:D1: esta operación compara la versión y la sube ella misma; el disparador de la cuenta no la toca aquí.
+      await declararVersionPropia(tx, orderId)
       if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) {
         throw new NotFoundError('Order not found')
       }
