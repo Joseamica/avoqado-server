@@ -1,38 +1,47 @@
 {
   "jobs/ventas-cobrar-abandonadas.job.ts#anularVentaDeCobrarAbandonada": {
     "clase": "COMPARA_ANTES",
-    "motivo": "Compara antes de escribir la cuenta: un solo UPDATE \"Order\" con version en el WHERE: compara y escribe en la misma sentencia."
+    "motivo": "Compara antes de escribir la cuenta: un solo UPDATE \"Order\" con version en el WHERE: compara y escribe en la misma sentencia.",
+    "sitios": 1
   },
   "services/b4bit/b4bit.service.ts#settleOrderForConfirmedCryptoPayment": {
     "clase": "COMPARA_ANTES",
-    "motivo": "Compara antes de escribir la cuenta: su primera escritura de la cuenta es el CAS con version. Cobro con cripto en terminales: medio legacy (founder, 9-dic)."
+    "motivo": "Compara antes de escribir la cuenta: su primera escritura de la cuenta es el CAS con version. Cobro con cripto en terminales: medio legacy (founder, 9-dic).",
+    "sitios": 1
   },
   "services/dashboard/customer.dashboard.service.ts#settleCustomerBalance": {
     "clase": "COMPARA_ANTES",
-    "motivo": "Compara antes de escribir la cuenta: la liquidación masiva del panel; su primera escritura de cada cuenta es el CAS con version."
+    "motivo": "Compara antes de escribir la cuenta: la liquidación masiva del panel; su primera escritura de cada cuenta es el CAS con version.",
+    "sitios": 1
   },
   "services/dashboard/order.dashboard.service.ts#settleOrder": {
     "clase": "COMPARA_ANTES",
-    "motivo": "Compara antes de escribir la cuenta: la liquidación del panel aparta la cuenta y su primera escritura es el CAS con version y remainingBalance."
+    "motivo": "Compara antes de escribir la cuenta: la liquidación del panel aparta la cuenta y su primera escritura es el CAS con version y remainingBalance.",
+    "sitios": 1
   },
   "services/fiscal/confirmarContratoDePrecio.service.ts#confirmarContratoIvaIncluido": {
     "clase": "COMPARA_ANTES",
-    "motivo": "Compara antes de escribir la cuenta: aparta la cuenta y su única escritura es el CAS; sólo marca el contrato de precio, que el disparador no vigila."
+    "motivo": "Compara antes de escribir la cuenta: aparta la cuenta y su única escritura es el CAS; sólo marca el contrato de precio, que el disparador no vigila.",
+    "sitios": 1
   },
   "services/mobile/areaTicket.mobile.service.ts#addAreaTicketItems": {
     "clase": "COMPARA_ANTES",
-    "motivo": "Compara antes de escribir la cuenta: aparta la cuenta y su primera escritura es el propio CAS con version +1 (vale de área)."
+    "motivo": "Compara antes de escribir la cuenta: aparta la cuenta y su primera escritura es el propio CAS con version +1 (vale de área).",
+    "sitios": 1
   },
   "services/mobile/loyalty.mobile.service.ts#redeemPointsToOrderInTransaction": {
     "clase": "COMPARA_ANTES",
-    "motivo": "Compara antes de escribir la cuenta: aparta la cuenta y compara la versión que vio la app antes de cualquier escritura del canje de puntos."
+    "motivo": "Compara antes de escribir la cuenta: aparta la cuenta y compara la versión que vio la app antes de cualquier escritura del canje de puntos.",
+    "sitios": 1
   },
   "services/tpv/order.tpv.service.ts#addSerializedItemToOrder": {
     "clase": "COMPARA_ANTES",
-    "motivo": "Compara antes de escribir la cuenta: aparta la cuenta (bloquearCuentaParaEditar), compara y escribe UNA vez con version +1; contesta la versión guardada."
+    "motivo": "Compara antes de escribir la cuenta: aparta la cuenta (bloquearCuentaParaEditar), compara y escribe UNA vez con version +1; contesta la versión guardada.",
+    "sitios": 1
   },
   "services/tpv/order.tpv.service.ts#removeOrderItem": {
     "clase": "COMPARA_ANTES",
-    "motivo": "Compara antes de escribir la cuenta: aparta la cuenta (bloquearCuentaParaEditar), compara y escribe UNA vez con version +1; contesta la versión guardada."
+    "motivo": "Compara antes de escribir la cuenta: aparta la cuenta (bloquearCuentaParaEditar), compara y escribe UNA vez con version +1; contesta la versión guardada.",
+    "sitios": 1
   }
 }

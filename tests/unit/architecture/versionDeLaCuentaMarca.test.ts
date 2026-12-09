@@ -20,12 +20,15 @@ import ts from 'typescript'
 import revisados from './versionDeLaCuentaMarca.reviewed.json'
 
 const SRC = path.join(__dirname, '../../../src')
-type Entrada = { clase: string; motivo: string }
+type Entrada = { clase: string; motivo: string; sitios: number }
 const inventario: Record<string, Entrada> = revisados
 const CLASES = new Set(['COMPARA_ANTES'])
 // `fresh` no: en vales v7 es la sesión de cobro. Un `fresh.version` de la cuenta en un `where` lo ve la forma 1.
 const RECEPTOR_CUENTA = /^(order|orden|cuenta|venta|currentOrder|existingOrder|lockedOrder)$/
 const ESCRITURA_PRISMA = new Set(['update', 'updateMany', 'upsert'])
+// Ayudantes que reciben la transacción ANTES de la marca y sólo apartan o leen (verificado el 9-dic). Cualquier otro que reciba
+// el `tx` antes de la marca cuenta como posible escritura: la guardia no ve dentro de los ayudantes.
+const ANTES_DE_LA_MARCA = new Set(['lockAreaTicketCheckoutHierarchy', 'lockExistingOrderForPayment', 'salirSiLaLlaveYaTienePago'])
 const CONDICIONALES = new Set([
   ts.SyntaxKind.IfStatement,
   ts.SyntaxKind.ConditionalExpression,
@@ -70,6 +73,24 @@ function contieneVersion(n: ts.Node): boolean {
   ver(n)
   return hay
 }
+/** El objeto literal de un `where`, también si se armó antes en una constante de la misma función. */
+function objeto(e: ts.Expression | undefined): ts.ObjectLiteralExpression | undefined {
+  if (!e) return undefined
+  e = sinEnvoltura(e)
+  if (ts.isObjectLiteralExpression(e)) return e
+  if (!ts.isIdentifier(e)) return undefined
+  const nombre = e.text
+  let hallado: ts.ObjectLiteralExpression | undefined
+  const ver = (n: ts.Node) => {
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === nombre && n.initializer) {
+      const init = sinEnvoltura(n.initializer)
+      if (ts.isObjectLiteralExpression(init)) hallado = init
+    }
+    if (!hallado) ts.forEachChild(n, ver)
+  }
+  ver(ambito(e))
+  return hallado
+}
 /** La función que da nombre a la entrada: declarada en el módulo, variable del módulo o método de clase. */
 function funcionDeModulo(node: ts.Node): string {
   let nombre = '(módulo)'
@@ -97,9 +118,8 @@ function escriturasVigiladas(scope: ts.Node): Array<{ pos: number; tx: string; i
       const modelo = n.expression.expression
       if (ts.isPropertyAccessExpression(modelo) && modelo.name.text === 'order') {
         const arg = n.arguments[0]
-        const where = arg && ts.isObjectLiteralExpression(arg) ? propiedad(arg, 'where') : undefined
-        const id = where && ts.isObjectLiteralExpression(where) ? propiedad(where, 'id')?.getText() : undefined
-        out.push({ pos: n.getStart(), tx: raiz(modelo.expression), id })
+        const where = objeto(arg && ts.isObjectLiteralExpression(arg) ? propiedad(arg, 'where') : undefined)
+        out.push({ pos: n.getStart(), tx: raiz(modelo.expression), id: where ? propiedad(where, 'id')?.getText() : undefined })
       }
     }
     if ((ts.isTemplateExpression(n) || ts.isNoSubstitutionTemplateLiteral(n)) && /UPDATE\s+"Order"/.test(n.getText())) {
@@ -122,10 +142,9 @@ export function sitios(file: string, text: string): Sitio[] {
       const modelo = n.expression.expression
       const arg = n.arguments[0]
       if (ts.isPropertyAccessExpression(modelo) && modelo.name.text === 'order' && arg && ts.isObjectLiteralExpression(arg)) {
-        const where = propiedad(arg, 'where')
+        const where = objeto(propiedad(arg, 'where'))
         if (where && contieneVersion(where)) {
-          const id = ts.isObjectLiteralExpression(where) ? propiedad(where, 'id')?.getText() : undefined
-          out.push({ clave: clave(n), nodo: n, tx: raiz(modelo.expression), id })
+          out.push({ clave: clave(n), nodo: n, tx: raiz(modelo.expression), id: propiedad(where, 'id')?.getText() })
         }
       }
     }
@@ -136,7 +155,10 @@ export function sitios(file: string, text: string): Sitio[] {
       /WHERE[\s\S]*?\b(?:\w+\.)?"?version"?\s*(?:=|<>|!=)\s*\$\{/i.test(n.getText())
     ) {
       const tag = ts.isTaggedTemplateExpression(n.parent) ? n.parent.tag : undefined
-      out.push({ clave: clave(n), nodo: n, tx: tag ? raiz(tag) : undefined, ids: n.templateSpans.map(s => s.expression.getText()) })
+      // El id de la cuenta es el valor que sigue a «id =» (no cualquier valor del SQL: el del negocio no sirve).
+      const previo = (i: number) => (i === 0 ? n.head.text : n.templateSpans[i - 1].literal.text)
+      const id = n.templateSpans.find((_, i) => /\bid"?\s*=\s*$/i.test(previo(i)))?.expression.getText()
+      out.push({ clave: clave(n), nodo: n, tx: tag ? raiz(tag) : undefined, ids: [id ?? '(sin id en el SQL)'] })
     }
     // 3. TypeScript: order.version comparada contra un valor (no contra undefined/null).
     if (
@@ -163,6 +185,37 @@ export function sitios(file: string, text: string): Sitio[] {
   return out
 }
 
+/** Las llamadas del ámbito que reciben el tx como argumento y no están en la lista de ayudantes que sólo apartan o leen. */
+function llamadasConElTx(scope: ts.Node, tx: string): ts.CallExpression[] {
+  const out: ts.CallExpression[] = []
+  const ver = (n: ts.Node) => {
+    if (n !== scope && ts.isFunctionLike(n)) return
+    if (ts.isCallExpression(n) && n.arguments.some(a => a.getText() === tx)) {
+      const nombre = ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : n.expression.getText()
+      if (nombre !== 'declararVersionPropia' && !ANTES_DE_LA_MARCA.has(nombre)) out.push(n)
+    }
+    ts.forEachChild(n, ver)
+  }
+  ver(scope)
+  return out
+}
+
+/** Lo que falla del inventario: un sitio sin marca ni entrada, una entrada sin sitio o un número de sitios distinto. */
+export function revisarInventario(encontrados: Sitio[], inv: Record<string, Entrada>): string[] {
+  const sinMarca = new Map<string, number>()
+  for (const s of encontrados) if (marcaValida(s) !== null) sinMarca.set(s.clave, (sinMarca.get(s.clave) ?? 0) + 1)
+  const errores: string[] = []
+  for (const [clave, n] of sinMarca) {
+    if (!inv[clave]) errores.push(`${clave}: ${n} sitio(s) sin marca ni entrada`)
+    else if (inv[clave].sitios !== n) errores.push(`${clave}: la entrada dice ${inv[clave].sitios} sitio(s) y hay ${n}`)
+  }
+  for (const [clave, e] of Object.entries(inv)) {
+    if (!sinMarca.has(clave)) errores.push(`${clave}: entrada sin sitio (la lista sólo encoge)`)
+    if (!CLASES.has(e.clase) || (e.motivo?.trim().length ?? 0) < 30) errores.push(`${clave}: sin clase o sin motivo`)
+  }
+  return errores
+}
+
 /** La marca que cubre al sitio, o el motivo por el que ninguna lo cubre. */
 export function marcaValida(s: Sitio): string | null {
   const scope = ambito(s.nodo)
@@ -182,8 +235,10 @@ export function marcaValida(s: Sitio): string | null {
       if (ts.isBinaryExpression(p) && [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken].includes(p.operatorToken.kind))
         return 'marca dentro de una condición'
     }
-    if (m.getEnd() > primera) return 'marca después de la primera escritura vigilada'
     const [tx, id] = m.arguments.map(a => a.getText())
+    if (m.getEnd() > primera) return 'marca después de la primera escritura vigilada'
+    const ayudante = llamadasConElTx(scope, tx).find(c => c.getStart() < m.getStart())
+    if (ayudante) return `marca después de un ayudante que recibe el tx (${ayudante.expression.getText()})`
     if (s.tx && tx !== s.tx) return `marca con otro tx (${tx} ≠ ${s.tx})`
     const ids = s.ids ?? (s.id ? [s.id] : [])
     if (ids.length && !ids.includes(id)) return `marca con otro id (${id})`
@@ -195,17 +250,8 @@ export function marcaValida(s: Sitio): string | null {
 const todos = archivosTs(SRC).flatMap(f => sitios(path.relative(SRC, f), fs.readFileSync(f, 'utf8')))
 
 describe('hz:e313e873:D1 · la versión de la cuenta: marca o motivo', () => {
-  it('cada comparación de la versión declara la marca o está en la lista revisada', () => {
-    const faltan = [...new Set(todos.filter(s => marcaValida(s) !== null && !inventario[s.clave]).map(s => s.clave))]
-    expect(faltan).toEqual([])
-  })
-
-  it('la lista sólo encoge: cada entrada corresponde a un sitio sin marca, con clase y motivo', () => {
-    const vivos = new Set(todos.filter(s => marcaValida(s) !== null).map(s => s.clave))
-    const sobran = Object.keys(inventario).filter(k => !vivos.has(k))
-    expect(sobran).toEqual([])
-    const malas = Object.entries(inventario).filter(([, e]) => !CLASES.has(e.clase) || (e.motivo?.trim().length ?? 0) < 30)
-    expect(malas).toEqual([])
+  it('cada comparación de la versión declara la marca o está en la lista revisada, con su número de sitios', () => {
+    expect(revisarInventario(todos, inventario)).toEqual([])
   })
 
   describe('el revisor de la marca', () => {
@@ -233,6 +279,34 @@ describe('hz:e313e873:D1 · la versión de la cuenta: marca o motivo', () => {
       ['fuera del reintento', `await declararVersionPropia(tx, orderId); await reintentar(async () => { ${sitio} })`, 'sin marca'],
     ])('rechaza la marca %s', (_caso, cuerpo, motivo) => {
       expect(uno(cuerpo)).toContain(motivo)
+    })
+
+    it('rechaza la marca después de un ayudante que recibe el tx (puede escribir la cuenta)', () => {
+      expect(uno(`await recalcularIva(tx, orderId); await declararVersionPropia(tx, orderId); ${sitio}`)).toContain('ayudante')
+    })
+    it('acepta la marca después de un ayudante que sólo aparta la cuenta', () => {
+      expect(uno(`await lockExistingOrderForPayment(tx, { orderId }); await declararVersionPropia(tx, orderId); ${sitio}`)).toBeNull()
+    })
+    it('en SQL, la marca lleva el id de la cuenta, no otro valor del WHERE', () => {
+      const sql = (marca: string) =>
+        sitios(
+          'x.ts',
+          `export async function f(tx, c) { await declararVersionPropia(tx, ${marca}); await tx.$executeRaw\`UPDATE "Order" o SET x = 1 WHERE o."venueId" = \${c.venueId} AND o.id = \${c.id} AND o.version = \${c.version}\` }`,
+        )
+      expect(marcaValida(sql('c.venueId')[0])).toContain('otro id')
+      expect(marcaValida(sql('c.id')[0])).toBeNull()
+    })
+    it('ve el where armado antes en una constante', () => {
+      const texto = `export async function f(tx, id, v) { const where = { id, version: v }; await tx.order.updateMany({ where, data: {} }) }`
+      expect(sitios('x.ts', texto).map(s => s.clave)).toEqual(['x.ts#f'])
+    })
+    it('una comparación nueva en una función ya revisada no pasa en silencio', () => {
+      const dos = sitios(
+        'x.ts',
+        `export async function f(tx, id, v) { if (order.version !== v) throw 1; await tx.order.updateMany({ where: { id, version: v }, data: {} }) }`,
+      )
+      const entrada = { clase: 'COMPARA_ANTES', motivo: 'una entrada de prueba con un motivo suficientemente largo', sitios: 1 }
+      expect(revisarInventario(dos, { 'x.ts#f': entrada })).toEqual(['x.ts#f: la entrada dice 1 sitio(s) y hay 2'])
     })
 
     it('ve las tres formas de comparar', () => {
