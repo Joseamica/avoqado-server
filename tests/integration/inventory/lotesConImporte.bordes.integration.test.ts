@@ -190,7 +190,7 @@ describe('lotes con importe · los bordes (T10)', () => {
       await dispatchInterVenueTransfer(origenVenue, t.id, { idempotencyKey: randomUUID(), items: [{ itemId, quantity: q }] }, staffId)
       return { id: t.id, itemId, origen, destino }
     }
-    const recibir = (t: { id: string; itemId: string }, q: string) =>
+    const recibir = (t: { id: string; itemId: string }, q: Prisma.Decimal.Value) =>
       receiveInterVenueTransfer(venueId, t.id, { idempotencyKey: randomUUID(), items: [{ itemId: t.itemId, quantity: q }] }, staffId)
 
     it('t9: recibir 1.0004 kg — apagado guarda 1.000 kg como hoy; prendido responde 400 y no escribe nada', async () => {
@@ -207,6 +207,32 @@ describe('lotes con importe · los bordes (T10)', () => {
         const [linea] = await prisma.interVenueTransferReceiptLine.findMany({ where: { receipt: { transferId: t.id } }, take: 5 })
         expect(txt(linea.quantity)).toBe('1')
       }
+    })
+
+    // Arreglo r1: el panel llena «lo que falta» con números de JS: despachado 3 y recibido 2.9 ⇒ 3 − 2.9 = 0.10000000000000009.
+    it('recibir 3 − 2.9 como lo calcula el panel — apagado y prendido entra 0.100 y el dinero cuadra', async () => {
+      const t = await despachado('3')
+      await recibir(t, 2.9)
+      const falta = Number('3') - Number('2.9')
+      expect(falta).toBe(0.10000000000000009)
+      expect(await errorDe(recibir(t, falta))).toBeNull()
+      expect(await saldo(t.destino)).toBe('3')
+      const lineas = await prisma.interVenueTransferReceiptLine.findMany({
+        where: { receipt: { transferId: t.id } },
+        select: { quantity: true },
+        orderBy: { quantity: 'asc' },
+        take: 5,
+      })
+      expect(lineas.map(l => txt(l.quantity))).toEqual(['0.1', '2.9'])
+      // Lo que entró al destino es lo que salió del origen: 3 kg a $10 = $30.
+      const suma = async (rm: string, type: RawMaterialMovementType) =>
+        (await prisma.rawMaterialMovement.findMany({ where: { rawMaterialId: rm, type }, select: { costImpact: true }, take: 10 })).reduce(
+          (acc, m) => acc.add(m.costImpact ?? 0),
+          N(0),
+        )
+      const entro = await suma(t.destino, RawMaterialMovementType.TRANSFER_IN)
+      const salio = await suma(t.origen, RawMaterialMovementType.TRANSFER_OUT)
+      expect([entro.toFixed(2), salio.neg().toFixed(2)]).toEqual(['30.00', '30.00'])
     })
 
     it('la diferencia resuelta de 1.0004 — apagado se guarda con 3 decimales; prendido responde 400 y no escribe nada', async () => {
@@ -357,6 +383,26 @@ describe('lotes con importe · los bordes (T10)', () => {
       }
       expect(await saldo(rm)).toBe('3')
     })
+
+    if (prendido) {
+      // Arreglo r1 (Menor 2): el conteo no tiene esquema; lo que no es número sale 400 y no 500, y la línea no cambia.
+      it.each([
+        ['null', null],
+        ['texto', 'abc'],
+      ])('contar %s — prendido 400 «debe ser un número» sin escribir', async (_n, contado) => {
+        const rm = await insumo(venueId, '3', '10')
+        const conteo = await createStockCount(venueId, staffId, 'CYCLE', [], true, [rm])
+        const linea = conteo.items[0].id
+        const { revision } = await prisma.stockCount.findUniqueOrThrow({ where: { id: conteo.id }, select: { revision: true } })
+        const items: Array<{ id: string; counted: number }> = [{ id: linea, counted: contado as unknown as number }]
+        const e = await errorDe(updateStockCount(conteo.id, venueId, items, undefined, revision))
+        expect(e).toMatchObject({ statusCode: 400, message: expect.stringMatching(/La cantidad debe ser un número/) })
+        const despues = await prisma.stockCountItem.findUniqueOrThrow({ where: { id: linea } })
+        const r2 = (await prisma.stockCount.findUniqueOrThrow({ where: { id: conteo.id }, select: { revision: true } })).revision
+        expect([txt(despues.counted), despues.countedAt, r2]).toEqual(['0', null, revision])
+        expect(await saldo(rm)).toBe('3')
+      })
+    }
   })
 
   // ── la recepción de compra sin «vi» ──────────────────────────────────────

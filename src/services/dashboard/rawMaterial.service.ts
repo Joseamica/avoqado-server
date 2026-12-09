@@ -281,9 +281,9 @@ export async function createRawMaterial(
     // T10, prendido: la existencia inicial con más de 3 decimales, o que vale desde $999,999.995 (R12: a centavos ya es
     // $1,000,000.00), se rechaza antes de crear nada. Apagado, lo de hoy.
     rechazarSiExcedeLaPrecision(prendido, data.currentStock, data.name)
-    const valor = new Decimal(data.currentStock).mul(data.costPerUnit || 0).abs()
-    if (prendido && valor.greaterThanOrEqualTo(TOPE_DEL_IMPORTE_A_CENTAVOS)) {
-      throw new AppError(textoDelTopeDelImporte(data.currentStock, valor), 400)
+    if (prendido) {
+      const valor = new Decimal(data.currentStock).mul(data.costPerUnit || 0).abs()
+      if (valor.greaterThanOrEqualTo(TOPE_DEL_IMPORTE_A_CENTAVOS)) throw new AppError(textoDelTopeDelImporte(data.currentStock, valor), 400)
     }
   }
   const { rawMaterial, batch } = await prisma.$transaction(async tx => {

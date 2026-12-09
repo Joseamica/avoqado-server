@@ -2127,7 +2127,7 @@ export async function updatePurchaseOrderItemStatus(
   // intento que se confirmó.
   // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
   const { prendido: lotesConImporte } = interruptorDeLotes()
-  // T10, prendido: la cantidad recibida con más de 3 decimales se rechaza antes de bloquear nada (con «vi» ya se rechaza dentro).
+  // T10, prendido: la cantidad recibida con más de 3 decimales se rechaza antes de bloquear nada.
   if (data.quantityReceived != null) rechazarSiExcedeLaPrecision(lotesConImporte, data.quantityReceived)
   const { asientos, insumos, autoOrderChanged } = await withDeadlockRetry(
     async tx => {

@@ -8,6 +8,7 @@
  */
 import { Decimal } from '@prisma/client/runtime/library'
 import AppError from '../../errors/AppError'
+import { CANTIDAD_INVALIDA } from '../shared/renglonDeCompra'
 
 /** El mismo texto que ya usa `supplierInvoiceInventory` («excede la precisión del inventario»), con la cantidad que llegó. */
 export function textoDePrecision(cantidad: Decimal.Value, nombre?: string): string {
@@ -15,9 +16,32 @@ export function textoDePrecision(cantidad: Decimal.Value, nombre?: string): stri
   return `La cantidad${de} (${new Decimal(cantidad).toFixed()}) excede la precisión del inventario: lleva a lo más 3 decimales.`
 }
 
-/** Prendido y con más de 3 decimales: 400 antes de escribir nada. Apagado, nada. */
-export function rechazarSiExcedeLaPrecision(prendido: boolean, cantidad: Decimal.Value, nombre?: string): void {
-  if (prendido && new Decimal(cantidad).decimalPlaces() > 3) throw new AppError(textoDePrecision(cantidad, nombre), 400)
+/**
+ * La cantidad como Decimal para DECIDIR (nunca para guardar), o null si no es un número finito. Un `number` de JS se lee con sus 15
+ * dígitos significativos: el panel calcula `3 - 2.9` y manda 0.10000000000000009, que es 0.1. Es exacto mientras la cantidad quepa
+ * en 15 dígitos: toda la columna `Decimal(12,3)` (hasta 999,999,999.999) cabe, con hasta 6 decimales para ver los de más. Un texto o
+ * un Decimal se cuentan tal cual: ahí no hay ruido de flotante.
+ */
+function paraDecidir(cantidad: unknown): Decimal | null {
+  if (typeof cantidad === 'number') return Number.isFinite(cantidad) ? new Decimal(cantidad.toPrecision(15)) : null
+  if (typeof cantidad !== 'string' && !Decimal.isDecimal(cantidad)) return null
+  try {
+    const d = new Decimal(cantidad)
+    return d.isFinite() ? d : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Prendido: lo que no es un número finito, 400 «debe ser un número» (un DecimalError salía 500); más de 3 decimales, 400 antes de
+ * escribir nada. Apagado, nada: lo de hoy.
+ */
+export function rechazarSiExcedeLaPrecision(prendido: boolean, cantidad: unknown, nombre?: string): void {
+  if (!prendido) return
+  const d = paraDecidir(cantidad)
+  if (!d) throw new AppError(CANTIDAD_INVALIDA, 400)
+  if (d.decimalPlaces() > 3) throw new AppError(textoDePrecision(d, nombre), 400)
 }
 
 /**

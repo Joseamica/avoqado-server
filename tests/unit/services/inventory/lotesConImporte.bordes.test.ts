@@ -100,6 +100,45 @@ describe('la regla: más de 3 decimales, contados con Decimal', () => {
   it('apagado no rechaza nada (lo de hoy)', () => {
     expect(() => rechazarSiExcedeLaPrecision(false, '1.0004')).not.toThrow()
   })
+  // Arreglo r1 (Importante 1): el panel calcula la cantidad con números de JS (`3 - 2.9` = 0.10000000000000009). Un `number` se
+  // cuenta con sus 15 dígitos significativos; un texto o un Decimal, tal cual.
+  it.each([
+    ['0.1 + 0.2', 0.1 + 0.2],
+    ['3 - 2.9', 3 - 2.9],
+    ['123456789.123', 123456789.123],
+    ['1234567890123.456 (16 dígitos: a 15 queda en .46 y pasa)', 1234567890123.456],
+  ])('prendido, el número %s pasa', (_n, cantidad) => {
+    expect(() => rechazarSiExcedeLaPrecision(true, cantidad)).not.toThrow()
+  })
+  it.each([
+    ['1.0004', 1.0004],
+    ['0.0005', 0.0005],
+    ['1e-7', 1e-7],
+    ['999999999.9994', 999999999.9994],
+    ['el texto «0.10000000000000009»', '0.10000000000000009'],
+  ])('prendido, %s se sigue rechazando', (_n, cantidad) => {
+    expect(() => rechazarSiExcedeLaPrecision(true, cantidad)).toThrow(TEXTO)
+  })
+  // Arreglo r1 (Menor 2): lo que no es un número finito sale 400 y no un DecimalError (500).
+  it.each([
+    ['null', null],
+    ['undefined', undefined],
+    ['NaN', NaN],
+    ['Infinity', Infinity],
+    ['-Infinity', -Infinity],
+    ['«abc»', 'abc'],
+    ['«NaN» en texto', 'NaN'],
+  ])('prendido, %s responde 400 «debe ser un número»', (_n, cantidad) => {
+    expect(() => rechazarSiExcedeLaPrecision(true, cantidad)).toThrow(/La cantidad debe ser un número/)
+    try {
+      rechazarSiExcedeLaPrecision(true, cantidad)
+    } catch (e) {
+      expect(e).toMatchObject({ statusCode: 400 })
+    }
+  })
+  it.each([[null], [undefined], [NaN], ['abc']])('apagado, %s no se revisa aquí (lo de hoy)', cantidad => {
+    expect(() => rechazarSiExcedeLaPrecision(false, cantidad)).not.toThrow()
+  })
   it('el texto dice la cantidad y, si lo hay, el insumo', () => {
     expect(textoDePrecision('1.0004', 'Harina')).toBe(
       'La cantidad de "Harina" (1.0004) excede la precisión del inventario: lleva a lo más 3 decimales.',
@@ -231,6 +270,15 @@ describe('el conteo del POS (lo contado se guarda con 3 decimales)', () => {
     })
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
   })
+  it('prendido, contar algo que no es número (null) responde 400 sin abrir la transacción', async () => {
+    prender()
+    const items: Array<{ id: string; counted: number }> = [{ id: 'l1', counted: null as unknown as number }]
+    await expect(updateStockCount('conteo-1', VENUE, items)).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringMatching(/La cantidad debe ser un número/),
+    })
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
   it('prendido, contar 1.000 pasa', async () => {
     prender()
     await expect(updateStockCount('conteo-1', VENUE, [{ id: 'l1', counted: 1 }])).rejects.toThrow(SIGUE)
@@ -344,6 +392,21 @@ describe('el traslado: recepción (E12) y diferencia resuelta (E13)', () => {
   it('prendido, recibir 0.0001 responde 400', async () => {
     prender()
     await expect(recibir('0.0001')).rejects.toMatchObject({ statusCode: 400 })
+  })
+  // Arreglo r1: el caso exacto del revisor (el panel manda `3 - 2.9`).
+  it.each([
+    ['apagado', false],
+    ['prendido', true],
+  ])('%s, recibir 0.10000000000000009 (3 − 2.9 del panel) sigue a su transacción', async (_n, p) => {
+    if (p) prender()
+    await expect(recibir(0.10000000000000009)).rejects.toThrow(SIGUE)
+  })
+  it.each([
+    ['apagado', false],
+    ['prendido', true],
+  ])('%s, resolver una diferencia de 0.10000000000000009 sigue a su transacción', async (_n, p) => {
+    if (p) prender()
+    await expect(resolver(0.10000000000000009)).rejects.toThrow(SIGUE)
   })
   it('apagado, resolver una diferencia de 1.0004 sigue a su transacción como hoy', async () => {
     await expect(resolver('1.0004')).rejects.toThrow(SIGUE)
