@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T15:58:40.302Z",
-  "approvedHash": "ca4aa5ab815a650fd7c6781c1fe2a47c923b737c2a977d85ac10811c49a09e3e",
+  "approvedAt": "2026-12-09T15:59:24.220Z",
+  "approvedHash": "8c822cddf941fbd84889196a925e757adc8d2091aae47cf032a7d6734393027d",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -1117,7 +1117,9 @@
     },
     "dashboard/terminales/elegir-caja-de-un-aparato": {
       "sha256": "43c2f714eca4f3912ed2c9b44a8f5e512df3fbbc9d2839b77a9ac55f91862e29",
-      "requiredPermissions": []
+      "requiredPermissions": [
+        "tpv:read"
+      ]
     },
     "dashboard/terminales/gestionar-terminales": {
       "sha256": "198ca87b22d3f20c1434b84ab2495c5fb8d2ffa38371d42c61adadd6c5608c0c",
