@@ -69,6 +69,18 @@ export function errorVenceAntes(expiresAt: Date, timezone: string, audiencia: Au
   return new BadRequestError(mensajeVenceAntes(expiresAt, timezone, audiencia), CREDIT_UNLIMITED_AFTER_EXPIRY)
 }
 
+/** hz:cc60a312:D1: un paquete NORMAL tampoco paga una clase o cita que empieza cuando ya venció. */
+export const CREDIT_PACK_AFTER_EXPIRY = 'CREDIT_PACK_AFTER_EXPIRY'
+
+/** «Tu paquete vence el 3 de enero, antes de este horario.» (al personal: «Este paquete vence…»), en la zona del negocio. */
+export function errorPaqueteVenceAntes(expiresAt: Date, timezone: string, audiencia: Audiencia = 'CLIENTA'): BadRequestError {
+  const fecha = formatInTimeZone(expiresAt, timezone, "d 'de' MMMM", { locale: es })
+  return new BadRequestError(
+    `${audiencia === 'PERSONAL' ? 'Este' : 'Tu'} paquete vence el ${fecha}, antes de este horario.`,
+    CREDIT_PACK_AFTER_EXPIRY,
+  )
+}
+
 /**
  * La marca de un renglón (W1–W3): lo que pide la petición; si no trae la llave, la del MISMO renglón que ya existía; si es nuevo,
  * normal. Nunca mira el número: un 99,999 suelto no convierte, y un Ilimitado no deja de serlo porque llegue otra cantidad.
