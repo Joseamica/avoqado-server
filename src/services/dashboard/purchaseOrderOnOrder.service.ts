@@ -74,13 +74,16 @@ export async function pedidoEnOrdenesAbiertas(
     throw new BadRequestError(`Se pueden consultar hasta ${MAX_ARTICULOS_YA_PEDIDOS} artículos a la vez.`)
   }
 
-  // Una orden hecha en la tablet guarda el producto como un insumo con su mismo SKU (`purchase-order.mobile.service.ts`): esos
-  // renglones cuentan para el producto. Si quien pregunta también pide ese insumo, se quedan con el insumo (Codex r3 #4).
+  // Una orden hecha en la tablet guarda el producto como un insumo con su mismo SKU y su mismo nombre
+  // (`purchase-order.mobile.service.ts`): esos renglones cuentan para el producto. Se pide también el nombre para no atribuirle
+  // un insumo DISTINTO que sólo comparte el SKU. Si quien pregunta también pide ese insumo, se quedan con el insumo (Codex r3 #4).
   const sombras = productIds.length
     ? await db.$queryRaw<{ insumo: string; producto: string }[]>`
         SELECT rm.id AS insumo, p.id AS producto
         FROM "Product" p
-        JOIN "RawMaterial" rm ON rm."venueId" = p."venueId" AND rm.sku = p.sku AND rm."deletedAt" IS NULL
+        JOIN "RawMaterial" rm ON rm."venueId" = p."venueId" AND rm."deletedAt" IS NULL
+          AND rm.sku = COALESCE(NULLIF(p.sku, ''), 'PROD-' || right(p.id, 6))
+          AND lower(btrim(rm.name)) = lower(btrim(p.name))
         WHERE p."venueId" = ${venueId} AND p.id = ANY(${productIds}::text[]) AND rm.id <> ALL(${rawMaterialIds}::text[])`
     : []
   const insumosDeProducto = sombras.map(x => x.insumo)

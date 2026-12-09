@@ -187,11 +187,11 @@ describe('D54 · lo que ya está pedido en órdenes abiertas, por artículo', ()
     const sku = `D54-G-${s.sufijo}`.slice(0, 60)
     const cat = await prisma.menuCategory.create({ data: { venueId: s.venueId, name: 'Cat', slug: `d54-g-${s.sufijo}` } })
     const galleta = await prisma.product.create({ data: { venueId: s.venueId, categoryId: cat.id, name: 'Galleta', sku, price: '15.00' } })
-    const comoInsumo = (venueId: string) =>
+    const comoInsumo = (venueId: string, name = 'Galleta') =>
       prisma.rawMaterial.create({
         data: {
           venueId,
-          name: 'Galleta',
+          name,
           sku,
           category: 'OTHER',
           currentStock: new Decimal(0),
@@ -215,6 +215,15 @@ describe('D54 · lo que ya está pedido en órdenes abiertas, por artículo', ()
       [deLaTablet.id, 5],
       [delPanel.id, 2],
     ])
+
+    // Un insumo DISTINTO que sólo comparte el SKU con un producto no se le atribuye (riesgo de Codex r1 #3).
+    const ajena = await sucursal()
+    const cat2 = await prisma.menuCategory.create({ data: { venueId: ajena.venueId, name: 'Cat', slug: `d54-h-${ajena.sufijo}` } })
+    const refresco = await prisma.product.create({
+      data: { venueId: ajena.venueId, categoryId: cat2.id, name: 'Refresco', sku, price: '20.00' },
+    })
+    await orden(ajena, 'SENT', [{ rawMaterialId: (await comoInsumo(ajena.venueId, 'Harina')).id, pedido: 40, unit: 'PIECE' }])
+    expect(await pedidoEnOrdenesAbiertas(ajena.venueId, { productIds: [refresco.id] })).toEqual([])
 
     // Quien pregunta por el insumo mismo lo sigue viendo como insumo, y no se cuenta dos veces si pregunta por los dos.
     const [porInsumo] = await pedidoEnOrdenesAbiertas(s.venueId, { rawMaterialIds: [sombra.id] })
