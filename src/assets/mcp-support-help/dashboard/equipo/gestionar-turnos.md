@@ -59,7 +59,7 @@ Son los cobros y devoluciones en efectivo de un día que no entraron a ninguna c
 ## Avisos en la campana
 
 - «Llegó un movimiento después de firmar el corte»: les llega al dueño, al administrador y a quien cerró esa caja. **Ver el corte** abre esta página con ese corte arriba, en **Corte del aviso**.
-- «Un cobro en efectivo no quedó en ningún corte»: les llega al dueño y al administrador, uno por cobro, si la sucursal ya usa caja. Dice «Revísalo en «Efectivo sin corte» del Cierre del día.»; en el panel esa lista está al final de **Caja física**, y **Ver el efectivo sin corte** te lleva directo al día del cobro.
+- «Un cobro en efectivo no quedó en ningún corte»: les llega al dueño y al administrador, uno por cobro, si la sucursal ya usa caja. Dice «Revísalo en «Efectivo sin corte», en Turnos de caja.»; esa lista está al final de **Caja física**, y **Ver el efectivo sin corte** te lleva directo al día del cobro.
 
 ## Problemas frecuentes
 

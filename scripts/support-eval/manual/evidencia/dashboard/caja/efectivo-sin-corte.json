@@ -114,7 +114,7 @@
       "linea": 6
     },
     {
-      "ruta": "Texto del aviso: «Revísalo en «Efectivo sin corte» del Cierre del día.»",
+      "ruta": "Texto del aviso: «Revísalo en «Efectivo sin corte», en Turnos de caja.»",
       "archivo": "avoqado-server/src/services/shared/avisosDeCaja.ts",
       "linea": 328
     },

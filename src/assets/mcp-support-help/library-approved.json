@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T15:59:24.220Z",
-  "approvedHash": "8c822cddf941fbd84889196a925e757adc8d2091aae47cf032a7d6734393027d",
+  "approvedAt": "2026-12-09T16:29:26.074Z",
+  "approvedHash": "6dfa8e8f1f336caea71ae32c870d17af24daffeec18e4b934531d574e947902b",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -685,7 +685,7 @@
       ]
     },
     "dashboard/equipo/gestionar-turnos": {
-      "sha256": "2c8f034cc00825e761cbe8fc696ad3e6f4042d3e9d8e79bf942c120f6788a536",
+      "sha256": "50a553c106e9f6cb46a3a09f3f8173e0259b369209e29278d4ffe4f6460b7418",
       "requiredPermissions": [
         "shifts:read"
       ]

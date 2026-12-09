@@ -325,7 +325,7 @@ async function avisarUnoSinCorte(c: { id: string; venueId: string; orderId: stri
           venueId: c.venueId,
           type: NotificationType.ALERT,
           title: devolucion ? 'Una devolución en efectivo no quedó en ningún corte' : 'Un cobro en efectivo no quedó en ningún corte',
-          message: `${devolucion ? 'Una devolución' : 'Un cobro'} en efectivo${porElMonto(p.monto, conSuRedondeo)} del ${aLas(p.createdAt, venue.timezone || 'America/Mexico_City')} no entró a ninguna caja. Revísalo en «Efectivo sin corte» del Cierre del día.`,
+          message: `${devolucion ? 'Una devolución' : 'Un cobro'} en efectivo${porElMonto(p.monto, conSuRedondeo)} del ${aLas(p.createdAt, venue.timezone || 'America/Mexico_City')} no entró a ninguna caja. Revísalo en «Efectivo sin corte», en Turnos de caja.`,
           // El aviso es de la caja: la campana abre «Efectivo sin corte» del día de negocio del cobro (el mismo día en que lo lista).
           actionUrl: `/venues/${venue.slug}/shifts?fecha=${diaDeNegocioDe(new Date(p.hora), venue.timezone || 'America/Mexico_City')}`,
           actionLabel: 'Ver el efectivo sin corte',

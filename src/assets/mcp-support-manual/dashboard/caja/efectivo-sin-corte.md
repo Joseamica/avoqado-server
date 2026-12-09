@@ -36,7 +36,7 @@ keywords:
 
 ## Problemas frecuentes
 
-- El aviso dice «Revísalo en «Efectivo sin corte» del Cierre del día.»: en el panel esa lista está en *Ventas* › *Turnos de caja*, al final de *Caja física*. El botón *Ver el efectivo sin corte* te lleva directo.
+- El aviso dice «Revísalo en «Efectivo sin corte», en Turnos de caja.»: esa lista está en *Ventas* › *Turnos de caja*, al final de *Caja física*. El botón *Ver el efectivo sin corte* te lleva directo.
 - En la tablet, en *Más* › *Cierre del día*, ese efectivo se suma en la fila «Sin caja» de la tabla *Cajas*.
 - Los avisos les llegan al dueño y al administrador, uno por cobro, sólo si la sucursal ya ha usado caja alguna vez.
 - Si no ves *Efectivo sin corte*, tu puesto no tiene permiso para ver pagos; si al abrir el aviso sale «Acceso denegado», no tiene permiso para ver turnos. Pídeselo al dueño o al administrador.
