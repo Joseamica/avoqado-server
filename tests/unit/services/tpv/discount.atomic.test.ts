@@ -1389,8 +1389,9 @@ describe('D4 — un descuento con cupón sólo se da con su código', () => {
   const deCupon = { ...discount, id: 'discount', name: 'Cupón 80 % Postres', isAutomatic: false }
   // Sólo `discount` tiene cupón activo; `asignadoALaClienta` lo pone en la lista de `customer` (lo que lee `getCustomerDiscounts`).
   const conCupon = (db: any) =>
+    // Codex r2: sólo cuenta el cupón ACTIVO; si alguien quita ese filtro, estas pruebas truenan.
     db.couponCode.groupBy.mockImplementation(async ({ where }: any) =>
-      (where.discountId.in as string[]).filter(id => id === 'discount').map(discountId => ({ discountId })),
+      where.active === true ? (where.discountId.in as string[]).filter(id => id === 'discount').map(discountId => ({ discountId })) : [],
     )
   const asignadoALaClienta = (db: any, extra: Record<string, unknown> = {}) =>
     db.customerDiscount.findMany.mockImplementation(async ({ where }: any) =>
