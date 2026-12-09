@@ -84,3 +84,26 @@ export function textoDelDescuentoSinPermiso(nombreDelCliente: string | null | un
 
 /** El `code` de ese 403: la app lo distingue del 403 de permiso de siempre (`required`/`overridable`). */
 export const DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION = 'DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION'
+
+/**
+ * hz:1b1ff063:D1: lo que la caja sólo le da a su DUEÑA: un premio de referidos (`REFERRAL_TIER`, hz:3f9045b4:D1) o un descuento con
+ * cupón activo (sin el código, sólo a la clienta que lo tiene asignado, hz:3f9045b4:D2). Es de OTRA clienta si la de la cuenta no
+ * tiene una fila `CustomerDiscount` de él (activa o no: esa revisión fina la hace la caja al aplicarlo); sin clienta, siempre lo es.
+ * Lo demás (promociones, grupos, un asignado sin cupón) lo puede poner cualquier caja a cualquier cuenta y no entra aquí.
+ */
+export function descuentoDeOtraClientaWhere(venueId: string, clienteDeLaCuenta: string | null): Prisma.DiscountWhereInput {
+  return {
+    venueId,
+    OR: [{ source: 'REFERRAL_TIER' }, { couponCodes: { some: { active: true } } }],
+    ...(clienteDeLaCuenta ? { customerDiscounts: { none: { customerId: clienteDeLaCuenta } } } : {}),
+  }
+}
+
+/**
+ * El 400 de cambiar la clienta de una cuenta que ya recibió un pago y lleva un descuento o un canje que sólo era de la que sale. No
+ * promete «devuelve el pago»: devolverlo deja la cuenta `PARTIAL` y el cambio seguiría rechazado (Codex D1 r3 #1). La salida real es
+ * la del mercado: se cobra a su nombre y el saldo lo paga quien sea.
+ */
+export const CAMBIO_DE_CLIENTA_CON_ABONO = 'CAMBIO_DE_CLIENTA_CON_ABONO'
+export const TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO =
+  'Esta cuenta ya recibió un pago y lleva un descuento o un canje que sólo es de la clienta actual, así que no se puede cambiar de clienta. Cóbrala a su nombre: el saldo lo puede pagar cualquiera.'

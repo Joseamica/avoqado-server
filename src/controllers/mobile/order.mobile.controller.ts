@@ -1095,8 +1095,11 @@ export const updateOrderDetails = async (req: Request, res: Response, next: Next
     if (!parsed.success || parsed.data.action !== 'updateOrderDetails')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
     const manifest = parsed.data
+    // hz:1b1ff063:D1: lo que quitó el cambio de clienta, del intento que quedó (un reintento por traba lo vuelve a escribir).
+    let descuentosQuitados: Awaited<ReturnType<typeof orderMobileService.updateOrderDetailsInTransaction>>['descuentosQuitados'] = []
     const reply = await executeHttpOperation({ venueId, actorId, operation, manifest }, async tx => {
       const r = await orderMobileService.updateOrderDetailsInTransaction(tx, venueId, orderId, manifest.payload, opciones)
+      descuentosQuitados = r.descuentosQuitados
       return {
         response: { status: 200, body: { success: true, data: r.data } },
         affectedRefs: [
@@ -1106,7 +1109,10 @@ export const updateOrderDetails = async (req: Request, res: Response, next: Next
         ],
       }
     })
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) avisarQueCambioLaCuenta(venueId, orderId)
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
+      orderMobileService.registrarDescuentosQuitadosPorCambioDeClienta(venueId, orderId, descuentosQuitados, actorId)
+    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
