@@ -2232,9 +2232,13 @@ export async function addItemsToOrder(
       // D3 (Codex r13, hz:bfdfe409:D3): el reenvío de una ronda que no trae NADA nuevo (cada renglón ya está en esta cuenta, vive
       // en otra o se anuló, y ningún combo nuevo) no recalcula la cuenta. Se decide aquí, con la cuenta bloqueada: recalcular podía
       // re-derivar un descuento que cambió después y rechazar o hacer esperar una ronda que ya entró.
-      if (asNewRound && createdPromotionIds.length === 0 && normalizedItems.every(esReplica)) {
+      // Una cuenta CERRADA sin cobrar sí sigue el camino completo, que la reabre y deja rastro (Codex r15 #1).
+      if (asNewRound && !reabrePorRonda && createdPromotionIds.length === 0 && normalizedItems.every(esReplica)) {
         logger.info(`⏭️ [ADD ITEMS] Ronda sin nada nuevo en ${orderId}: se confirma sin recalcular la cuenta`)
         await dentroDeLaTx?.(tx, { orderId })
+        // Como en develop, la marca de cocina se vuelve a poner (sin tocar la versión): si el armado de abajo falla, el barrido la
+        // recoge aunque antes hubiera agotado sus intentos con la marca vieja (Codex r15 #2).
+        if (marcarCocina) await tx.order.update({ where: { id: orderId }, data: { kitchenPendingAt: new Date() } })
         const updatedOrder = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: CUENTA_DE_LA_RONDA })
         // Como en develop, el reenvío vuelve a intentar armar la comanda tras el commit (Codex r14 #3): si el servidor se reinició
         // entre guardar la ronda y armarla, la cocina no espera al barrido. Armar es idempotente y nunca tumba la ronda.
