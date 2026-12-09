@@ -43,6 +43,8 @@ keywords:
   - crear orden está apagado mientras guardo el proveedor
   - escríbelo sin comas
   - no se pudo guardar la configuración del re-orden automático
+  - no puedo cambiar el proveedor de una orden de compra
+  - no sé si se guardó el proveedor
 ---
 
 ## Antes de empezar
@@ -125,6 +127,12 @@ Al guardar un proveedor nuevo, la ventana se cierra y aparece su nombre en la or
 lista (puede tardar unos segundos en aparecer). Si no aparece, puede estar desactivado: revísalo en Proveedores.**, cierra la ventana y
 selecciónalo en la lista de proveedores de la orden. Si no está en esa lista, abre **Inventario > Proveedores** y revisa si su ficha
 está desactivada. Mientras la orden dice **Guardando la orden…**, espera a que termine para cambiar datos.
+Si ves **No pudimos confirmar si el proveedor se guardó. Búscalo en la lista antes de crearlo otra vez.**, cierra la ventana y
+búscalo en la lista de proveedores de la orden.
+
+Al **Editar** una orden, el proveedor sólo se muestra: no se cambia. Para pedirle lo mismo a otro, en **Inventario > Pedidos** abre
+los tres puntos de la orden, toca **Duplicar**, cambia ahí el proveedor y cancela la anterior. Si ves **Para guardar cambios necesitas
+el permiso de editar órdenes de compra. Pídeselo a tu administrador.**, **Guardar** queda apagado.
 
 Si ves **Sin conexión: la orden no se guardó. Vuelve a guardar cuando regrese el internet.**, el pedido no salió del panel: revisa tu
 internet y vuelve a tocar **Crear Orden** o **Guardar como Borrador**.
