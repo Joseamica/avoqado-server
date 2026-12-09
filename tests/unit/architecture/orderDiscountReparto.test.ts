@@ -159,7 +159,10 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, RECORTA, 'nuevoRepartoDirigido(', 'importesDeLasFilas(', SYNC],
   },
-  'src/services/tpv/discount.tpv.service.ts#applyCouponCode': { clase: 'ESCRIBE', marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', SYNC] },
+  'src/services/tpv/discount.tpv.service.ts#applyCouponCode': {
+    clase: 'ESCRIBE',
+    marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', 'importesDeLasFilas(', SYNC],
+  },
   // Tienda híbrida S10 (P2-4): el cupón de la clienta sobre su cuenta nueva (la cotización y el folio), montado como `applyCouponCode`.
   'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx': {
     clase: 'ESCRIBE',
@@ -268,6 +271,8 @@ const RECALCULADORES = [
   'src/services/mobile/areaTicket.mobile.service.ts#addAreaTicketItems',
   'src/services/mobile/comp-item.mobile.service.ts#recalculateOrderTotals',
   'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
+  // hz:9520ac8a:D2 (aviso de hz:feb65e93:D1): el cupón por código recalcula como el motor (D5): con combos guardaba lo que la ronda no.
+  'src/services/tpv/discount.tpv.service.ts#applyCouponCode',
   // B2c T4b (ruling de la revisión de T4): la cortesía de la terminal re-deriva los % sin lo regalado, como la del móvil.
   'src/services/tpv/order.tpv.service.ts#compItems',
   'src/services/tpv/order.tpv.service.ts#removeOrderItem',
@@ -298,8 +303,8 @@ const ORIGEN_DE_LA_CABECERA: Record<string, Origen> = {
     nota: 'P2: el descuento heredado de la terminal ya tiene fila',
   },
   'src/services/tpv/discount.tpv.service.ts#applyCouponCode': {
-    origen: 'FILAS',
-    nota: 'cabecera += la fila del cupón, que trae su reparto',
+    origen: 'RECALCULO',
+    nota: 'hz:9520ac8a:D2: cabecera = Σ filas con los % re-derivados (importesDeLasFilas), como el motor desde D5',
   },
   'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx': {
     origen: 'FILAS',

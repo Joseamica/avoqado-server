@@ -867,21 +867,23 @@ describe('B2 — el motor guarda a qué renglones aplicó (spec §4.1, D7)', () 
     await tpv.applyManualDiscount('venue', 'order', 'PERCENTAGE', 10, 'Ten', 'staff')
     expect(tx.orderItem.findMany.mock.invocationCallOrder[0]).toBeGreaterThan(tx.$queryRaw.mock.invocationCallOrder[0])
   })
-  it('cupón: fila de CUENTA con promociones, repartida después del candado; importe de hoy', async () => {
+  // hz:9520ac8a:D2 (aviso de hz:feb65e93:D1): el cupón recalcula con la regla de la ronda (D5): el % de cuenta NO cuenta el combo. Antes
+  // guardaba $10 (10 % de los $100 con el combo) y la siguiente ronda lo bajaba a $6: la cuenta subía.
+  it('cupón: fila de CUENTA sin promociones (como la ronda), repartida después del candado; importe de hoy', async () => {
     tx.orderItem.findMany.mockResolvedValue([
       { id: 'n', total: 60, discountAmount: 0, orderPromotionId: null, taxAmount: 0 },
       { id: 'p', total: 40, discountAmount: 10, orderPromotionId: 'op', taxAmount: 0 },
     ])
-    await tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')
+    const r = await tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({
-      amount: 10,
-      reparto: { alcance: 'CUENTA', conPromociones: true },
+      reparto: { alcance: 'CUENTA', conPromociones: false },
     })
     expect(tx.orderDiscount.update).toHaveBeenCalledWith({
       where: { id: 'od-nueva' },
-      data: { reparto: expect.objectContaining({ renglones: { n: 600, p: 400 } }) },
+      data: expect.objectContaining({ amount: 6, reparto: expect.objectContaining({ renglones: { n: 600 } }) }),
     })
-    expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ discountAmount: 10 }) }))
+    expect(r).toMatchObject({ success: true, amount: 6 })
+    expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ discountAmount: 6 }) }))
     // Bajo el candado y ANTES de la escritura de totales: un fallo en ésta revierte también el reparto.
     expect(tx.orderDiscount.update.mock.invocationCallOrder[0]).toBeLessThan(tx.order.update.mock.invocationCallOrder[0])
   })
@@ -891,19 +893,19 @@ describe('B2 — el motor guarda a qué renglones aplicó (spec §4.1, D7)', () 
     await tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({
       amount: 5,
-      reparto: { alcance: 'CUENTA', conPromociones: true, tope: 5 },
+      reparto: { alcance: 'CUENTA', conPromociones: false, tope: 5 },
     })
   })
   // Codex r1: un tope de $0 (no nulo) ES tope. Al aplicar ya topaba (Decimal(0) es verdadero); el reparto lo omitía y el
   // siguiente recálculo daba $15.
-  it('🔴 R6: un tope de $0 en el cupón de % topa al aplicar ($0) y viaja en el reparto para el recálculo', async () => {
+  // hz:9520ac8a:D2: un cupón que con la regla de la ronda no rebaja nada (aquí, tope de $0) se rechaza y se deshace todo (también el
+  // uso apartado), como el motor a mano (D18): antes quedaba una fila de $0.
+  it('🔴 R6: un tope de $0 en el cupón de % no rebaja nada: se rechaza, no queda en $0', async () => {
     const cupon = await tx.couponCode.findFirst()
     tx.couponCode.findFirst.mockResolvedValue({ ...cupon, discount: { ...discount, maxDiscountAmount: new Prisma.Decimal(0) } })
-    await tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')
-    expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({
-      amount: 0,
-      reparto: { alcance: 'CUENTA', conPromociones: true, tope: 0 },
-    })
+    await expect(tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')).rejects.toThrow('no rebaja nada')
+    expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ reparto: { alcance: 'CUENTA', tope: 0 } })
+    expect(tx.order.update).not.toHaveBeenCalled()
   })
   it('🔴 P3 antes/después: quitar desde la terminal un descuento de puntos y premio devuelve los dos en la misma transacción (hoy no)', async () => {
     tx.orderDiscount.findFirst.mockResolvedValue({
@@ -995,10 +997,11 @@ describe('B2 — el motor guarda a qué renglones aplicó (spec §4.1, D7)', () 
 
 describe('B2b T3 — manual y cupón suman lo que la sincronización devolvió a Order.taxAmount (D16)', () => {
   // «prev» ($10 marcado, restó 1.60 sobre A) se re-reparte 5/5 al entrar la fila nueva ⇒ 1.60 → 0.80, vuelven 0.80.
-  // manual: 200 − (10 + 10) + (14.4 + 0.8) = 195.20 · cupón (10 % de los 190 que quedan = 19): 200 − (10 + 19) + 15.2 = 186.20.
+  // manual: 200 − (10 + 10) + (14.4 + 0.8) = 195.20 · cupón (hz:9520ac8a:D2: con la regla de la ronda, 10 % de los $200 de la cuenta = 20,
+  // como el motor; antes 10 % de los 190 de la cabecera): 200 − (10 + 20) + 15.2 = 185.20.
   it.each([
     ['manual', () => tpv.applyManualDiscount('venue', 'order', 'FIXED_AMOUNT', 10, 'Diez', 'staff'), 195.2],
-    ['cupón', () => tpv.applyCouponCode('venue', 'order', 'TEN', 'staff'), 186.2],
+    ['cupón', () => tpv.applyCouponCode('venue', 'order', 'TEN', 'staff'), 185.2],
   ] as const)('🔴 %s calcula su total con el impuesto que la sincronización devolvió', async (_name, run, total) => {
     tx.order.findUnique.mockResolvedValue({
       ...order(),

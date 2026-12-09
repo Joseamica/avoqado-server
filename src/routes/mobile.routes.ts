@@ -131,7 +131,8 @@ import { finishKdsOrderSchema } from '../schemas/mobile/kdsFinish.mobile.schema'
 import { googleLoginSchema } from '../schemas/mobile/googleLogin.mobile.schema'
 import rateLimit from 'express-rate-limit'
 import { ipDelCliente } from '../utils/clientIp'
-import { recordFastPaymentParamsSchema, recordMobileFastPaymentBodySchema } from '../schemas/tpv.schema'
+import { applyCouponCodeSchema, recordFastPaymentParamsSchema, recordMobileFastPaymentBodySchema } from '../schemas/tpv.schema'
+import * as discountTpvController from '../controllers/tpv/discount.tpv.controller'
 import {
   gatewayHeartbeatSchema,
   impresoraObservadaSchema,
@@ -3665,6 +3666,28 @@ router.post(
   exigirPermisoDeDescuentoManual,
   checkTableOwnership('order'),
   orderMobileController.applyManualOrderDiscount,
+)
+
+/**
+ * POST /api/v1/mobile/venues/:venueId/orders/:orderId/discounts/coupon
+ * hz:9520ac8a:D2: «Cupón» en una cuenta de MESAS del POS. Desde hz:3f9045b4:D2 el descuento con cupón no sale en la lista y se da con su
+ * código. Es el MISMO servicio de la TPV (`applyCouponCode`: valida bajo el candado de la cuenta, rechaza con abono o con la terminal
+ * cobrando, uno por cuenta, aparta el uso) con los candados de Mesas y el permiso de canjear cupones del POS (`coupons:redeem`, el de
+ * «Validar cupón» de Cobrar). Sólo en línea: el POS no lo encola. Sin recibos HTTP: el segundo toque tras perder la respuesta recibe
+ * «ya está en la cuenta» y no lo pone dos veces.
+ */
+router.post(
+  '/venues/:venueId/orders/:orderId/discounts/coupon',
+  authenticateTokenMiddleware,
+  httpOperationGuard(false),
+  checkFeatureAccess('TABLE_SERVICE'),
+  validateRequest(applyCouponCodeSchema),
+  // Codex r1 #7: «Editar órdenes» como todo cambio de la cuenta de Mesas (también «Quitar», que lo pide): quien pone el cupón lo
+  // puede quitar. Y el de canjear cupones del POS.
+  checkPermission('orders:update'),
+  checkPermission('coupons:redeem'),
+  checkTableOwnership('order'),
+  discountTpvController.applyCouponCode,
 )
 
 /**
