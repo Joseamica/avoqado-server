@@ -1,7 +1,13 @@
 import { Request, Response, NextFunction } from 'express'
-import { PurchaseOrderStatus } from '@prisma/client'
+import { Prisma, PurchaseOrderStatus } from '@prisma/client'
+import prisma from '../../../utils/prismaClient'
 import * as purchaseOrderService from '../../../services/dashboard/purchaseOrder.service'
 import * as purchaseOrderWorkflow from '../../../services/dashboard/purchaseOrderWorkflow.service'
+import {
+  confirmAutoReorder,
+  getPurchaseOrderWithReview,
+  resendAutoReorderEmail,
+} from '../../../services/dashboard/autoReorderDispatch.service'
 import AppError from '../../../errors/AppError'
 
 /**
@@ -22,12 +28,38 @@ export async function getPurchaseOrders(req: Request, res: Response, next: NextF
       endDate: endDate ? new Date(endDate as string) : undefined,
     }
 
-    const purchaseOrders = await purchaseOrderService.getPurchaseOrders(venueId, filters)
+    res.json({ success: true, data: await purchaseOrderService.getPurchaseOrders(venueId, filters) })
+  } catch (error) {
+    next(error)
+  }
+}
 
-    res.json({
-      success: true,
-      data: purchaseOrders,
-    })
+export async function getPendingPurchaseOrders(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { venueId } = req.params
+    const countPending = (db: Prisma.TransactionClient) =>
+      db.purchaseOrder.count({ where: { venueId, ...purchaseOrderService.pendingPurchaseOrderWhere() } })
+    if (req.query.countOnly === 'true') {
+      res.json({ success: true, pendingCount: await countPending(prisma) })
+      return
+    }
+
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : undefined
+    const requestedPage = Number(req.query.page)
+    const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage < 100_000 ? requestedPage : 1
+    const take = 20
+    const [data, pendingCount, matchingCount] = await prisma.$transaction(
+      async tx => {
+        await tx.$executeRaw`SET TRANSACTION READ ONLY`
+        return Promise.all([
+          purchaseOrderService.getPurchaseOrders(venueId, { pending: { skip: (page - 1) * take, take, search } }, tx),
+          countPending(tx),
+          search ? tx.purchaseOrder.count({ where: { venueId, ...purchaseOrderService.pendingPurchaseOrderWhere(search) } }) : null,
+        ])
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    )
+    res.json({ success: true, data, pendingCount, pagination: { page, pageSize: take, total: matchingCount ?? pendingCount } })
   } catch (error) {
     next(error)
   }
@@ -40,16 +72,35 @@ export async function getPurchaseOrder(req: Request, res: Response, next: NextFu
   try {
     const { venueId, purchaseOrderId } = req.params
 
-    const purchaseOrder = await purchaseOrderService.getPurchaseOrder(venueId, purchaseOrderId)
+    const purchaseOrder = await getPurchaseOrderWithReview(venueId, purchaseOrderId)
 
     if (!purchaseOrder) {
       throw new AppError('Purchase order not found', 404)
     }
 
-    res.json({
-      success: true,
-      data: purchaseOrder,
-    })
+    res.json({ success: true, data: purchaseOrder })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function confirmAutoReorderSend(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (!req.authContext) throw new AppError('Inicia sesión para enviar la orden.', 401)
+    const { venueId, purchaseOrderId } = req.params
+    const data = await confirmAutoReorder(venueId, purchaseOrderId, req.authContext.userId, req.body.reviewKey)
+    res.status(202).json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function resendAutoReorder(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (!req.authContext) throw new AppError('Inicia sesión para reenviar el correo.', 401)
+    const { venueId, purchaseOrderId } = req.params
+    const data = await resendAutoReorderEmail(venueId, purchaseOrderId, req.authContext.userId, req.body.confirmationKey)
+    res.status(202).json({ success: true, data })
   } catch (error) {
     next(error)
   }
@@ -208,7 +259,13 @@ export async function cancelPurchaseOrder(req: Request, res: Response, next: Nex
     const { reason } = req.body
     const staffId = req.authContext?.userId
 
-    const purchaseOrder = await purchaseOrderService.cancelPurchaseOrder(venueId, purchaseOrderId, reason, staffId)
+    const purchaseOrder = await purchaseOrderService.cancelPurchaseOrder(
+      venueId,
+      purchaseOrderId,
+      reason,
+      staffId,
+      req.body.onlyPendingAutoReorder === true,
+    )
 
     res.json({
       success: true,

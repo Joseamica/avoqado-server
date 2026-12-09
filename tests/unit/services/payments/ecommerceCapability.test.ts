@@ -65,6 +65,7 @@ describe('ecommerceCapability', () => {
             active: true,
             chargesEnabled: true,
             provider: { code: 'STRIPE_CONNECT', active: true },
+            venue: { salesEnabled: true }, // hz:ddfcd1d0:D5: un almacén no cobra en línea
           },
           include: { provider: true },
           orderBy: { createdAt: 'desc' },

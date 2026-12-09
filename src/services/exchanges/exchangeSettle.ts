@@ -7,6 +7,7 @@ import { assertRefundableLines, assertPromotionLineFullQuantity, bloquearCobroPa
 import { createSalePostingInTx } from '../inventory/inventoryPosting.service'
 import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
 import { exchangeChargeEvidence } from './exchangeCharge'
+import { declararSinVentaNuevaEnTx } from '../shared/dineroYaRecibido'
 import { exchangeAccountingAt } from './exchangeAccountingAt'
 import { loadSaleForExchange, MAX_EXCHANGE_SALE_PAYMENTS } from './exchangeSale'
 import { allocateAcrossPayments, effectiveExchangeCapacity, lineBlockReason, saleBlockReason } from './exchangeRules'
@@ -77,6 +78,9 @@ export async function prepareCardSettlementInTx(
   const blocking = await terminalPaymentService.findChargeBlockingOrderCancel(venueId, exchange.newOrderId, tx)
   if (pending || blocking)
     return { unsettled: stored, evidence: { kind: 'UNRESOLVED', requestId: blocking?.requestId ?? null, positiveRequestId: null } }
+  // hz:ddfcd1d0:D5 (B del cobro): el banco ya cobró la diferencia. Si la sucursal apagó sus ventas después de empezar el cambio, el
+  // traslado del saldo a la cuenta nueva no es venta nueva: se declara esa cuenta para que la base no lo niegue.
+  await declararSinVentaNuevaEnTx(tx, venueId, exchange.newOrderId, 'dinero-capturado')
   const accountingAt = await exchangeAccountingAt(tx, venueId, [exchange.newOrderId, exchange.originalOrderId])
   const charge = await tx.payment.findFirstOrThrow({ where: { venueId, orderId: exchange.newOrderId, id: evidence.paymentIds[0] } })
   const expectedCents = exchange.differenceAmount.mul(100).toNumber()

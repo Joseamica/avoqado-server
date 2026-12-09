@@ -1,0 +1,169 @@
+{
+  "pagina": "android/cobro/sucursal-que-no-vende",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b",
+  "version": "2.25.74",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 29,
+      "cita": "label = \"Cobrar\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 73,
+      "cita": "label = \"Mesas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
+      "linea": 648,
+      "cita": "if (!sinVentas.isNullOrBlank()) return@composable SucursalSinVentas(sinVentas)"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
+      "linea": 655,
+      "cita": "if (!sinVentas.isNullOrBlank()) return@composable SucursalSinVentas(sinVentas)"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
+      "linea": 1489,
+      "cita": "marca.operationalRole == \"CEDIS\" -> \"Esta sucursal es un almacén: aquí no se vende.\""
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
+      "linea": 1490,
+      "cita": "else -> \"Esta sucursal tiene las ventas apagadas: aquí no se vende.\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
+      "linea": 1547,
+      "cita": "\"Para contar, registrar merma o recibir mercancía, entra a Inventario.\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 36,
+      "cita": "label = \"Inventario\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
+      "linea": 1549,
+      "cita": "\"Si aquí sí se debe vender, pídele al dueño que lo revise en el panel.\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
+      "linea": 533,
+      "cita": "secureStorage.anotarMarcas(tokens.marcasDeSucursal)"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "La marca de cada sucursal se guarda en el aparato (preferencias), así el aviso sale sin red",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
+      "linea": 907
+    },
+    {
+      "afirmacion": "Una marca sin el dato (servidor viejo) no borra la que ya se sabía",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
+      "linea": 912
+    },
+    {
+      "afirmacion": "Sin red tampoco se encola abrir mesa, ronda ni efectivo en una sucursal que no vende",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
+      "linea": 385
+    },
+    {
+      "afirmacion": "El guardado local del efectivo no guarda un cobro nuevo en una sucursal que no vende",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/CashPaymentRepository.kt",
+      "linea": 188
+    },
+    {
+      "afirmacion": "Cada toque que cobra vuelve a leer la marca (llega con la pantalla de cobro abierta)",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 5433
+    },
+    {
+      "afirmacion": "La merma sin red se guarda en el aparato y se sube sola",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
+      "linea": 47
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema: revisar qué sucursal está elegida en Más",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 507
+    },
+    {
+      "ruta": "Problema: nada pendiente por subir (no se encola venta)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
+      "linea": 385
+    },
+    {
+      "ruta": "Problema: ventana «Ventas apagadas» al cobrar (rechazo del servidor, no es permiso)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ForbiddenInterceptor.kt",
+      "linea": 50
+    },
+    {
+      "ruta": "Problema: el POS se pone al día con «Cambiar usuario»",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 1528
+    },
+    {
+      "ruta": "Problema: el POS se pone al día solo al renovar la sesión",
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
+      "linea": 533
+    },
+    {
+      "ruta": "Problema: venta sin internet rechazada por ventas apagadas, en «Operaciones por revisar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
+      "linea": 663
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Sunmi D3 del laboratorio del Alien (serial D40625BRJ0469)",
+    "version": "2.25.74-dev, copia de QA com.avoqado.pos.ftcedisb compilada del commit b48fbbaac, contra un SERVIDOR de prueba de la rama feat/cedis-fase-0 con su propia base",
+    "apkSha256": "494f4f9260f5a8fe7b22bc1f7e50d5f763dabbdf36ec8abcb5e1b08c8bdf0cbf",
+    "fecha": "2026-12-08",
+    "fotos": [
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/03-tras-login.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/11-cobrar-sin-red.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/14-merma-sin-red-guardada.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/21-conteo-confirmado.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/34-tras-relevo-cobrar.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/26-tienda.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/fa-d3-130-r1-ventana.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/fa-d3-136-r2-tras-pestana.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/fa-d3-138-r2-prendida-tras-pestana.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/fa-d3-149-r3-conred.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/fa-d3-153-r3-detalle-cajera.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/fa-d3-166-dueno-abrir-revision.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/fa-d3-167-tras-reintentar.png"
+    ],
+    "filasCreadas": [
+      "RawMaterialMovement cmxdvaa1z000jgtg8j9zgxwo0 — merma con red en el almacén de prueba",
+      "RawMaterialMovement cmxdveifa000pgtg8i1rvd2l6 — merma hecha sin red, subida sola",
+      "StockCount cmxdvh8hv000tgtg8oajyrzr5 — conteo cíclico con la red lenta",
+      "Order cmxdvmgjk001bgtg8dp2xngsc — $50.00 en efectivo en la tienda normal (sigue cobrando)",
+      "Order cmxfnapyo… y su Payment — $50.00 en efectivo cobrado sin red, rechazado con las ventas apagadas y recuperado por el dueño con «Reintentar» (8-dic, base de prueba)"
+    ],
+    "nota": "Almacén de prueba: Cobrar enseña «Esta sucursal es un almacén: aquí no se vende.» con red, sin red, con la red lenta (3 s ± 1 s) y con el servidor colgado; merma y conteo funcionan; 0 órdenes y 0 pagos en el almacén. Tienda normal: cobro en efectivo como siempre. Al apagarle las ventas a la tienda, tras «Cambiar usuario» con PIN sale «Esta sucursal tiene las ventas apagadas: aquí no se vende.»; al prenderlas, Cobrar regresa. Re-prueba del 8-dic (b48fbbaac): al cobrar con las ventas recién apagadas sale la ventana «Ventas apagadas» (sin PIN de gerente), 0 órdenes y 0 pagos; un efectivo sin red rechazado por eso queda en «Operaciones por revisar» con «La sucursal tenía las ventas apagadas y este cobro no se registró…», un solo POST con 403, y con las ventas prendidas el dueño lo sube con «Reintentar» (1 orden, 1 pago). La tablet aprende el interruptor al renovar la sesión (10 min) y Cobrar lo refleja al salir y volver a la pestaña."
+  },
+  "codex": {
+    "lote": 16,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -229,7 +229,12 @@ describe('🔴 R7-1: el pago manual rechaza una venta YA cobrada (PAID/REFUNDED)
   it('🔴 la decisión se toma BAJO el candado del cobro (ninguno nuevo) y antes de la primera escritura (el turno)', async () => {
     const { tx, lecturasDeLaVenta } = ventaYTransaccion({ paymentStatus: 'PAID' })
     await rechazoVentaCobrada(manualPaymentService.createManualPayment(VENUE, STAFF, pagoDe20(NUEVO)))
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(1) // el candado de siempre
+    // El candado de siempre y, ya con él, la revisión de ventas bajo su candado (hz:ddfcd1d0:D5, Codex r7 #2): ninguno más.
+    expect((tx.$queryRaw.mock.calls[0][0] as TemplateStringsArray).join('?')).toContain('"Order"')
+    expect(tx.$queryRaw.mock.calls.slice(1).map((c: any[]) => (c[0] as TemplateStringsArray).join('?'))).toEqual([
+      expect.stringContaining('transaction_isolation'),
+      expect.stringContaining('"VenueSalesSwitch"'),
+    ])
     expect(lecturasDeLaVenta).toHaveLength(1)
     // R8-3a: sólo el estado de cobro — el cliente y el primario los pedía la regla R5-1, ya quitada.
     // Rappi 2b (T7): la misma lectura bajo el candado también trae el carril de Rappi en efectivo.
