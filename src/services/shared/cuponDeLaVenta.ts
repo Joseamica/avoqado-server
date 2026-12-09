@@ -50,6 +50,9 @@ export interface CuponDeLaVenta {
  * tras los descuentos de renglón: la misma base que el monto, para que el mínimo y la rebaja midan lo mismo. Sin base (la venta trae
  * combos que todavía no se arman) el mínimo lo revisa quien la conozca, con `minimo`.
  */
+/** El texto de la caja para un cupón por producto o categoría (también lo dice «Validar cupón», antes de cobrar). */
+export const CUPON_DE_PRODUCTO_EN_CAJA = 'Este cupón sólo aplica a ciertos productos y todavía no se puede usar en caja.'
+
 export async function cuponDeLaVenta(
   db: Prisma.TransactionClient,
   venueId: string,
@@ -61,7 +64,7 @@ export async function cuponDeLaVenta(
   if (!v.valid || !v.coupon) throw new BadRequestError(textoDeRechazoDeCupon(v))
   // ponytail: un cupón por producto o categoría se rechaza en caja; repartirlo por renglón es otro trabajo (hoy 0 en producción).
   if (v.coupon.discount.scope !== 'ORDER') {
-    throw new BadRequestError('Este cupón sólo aplica a ciertos productos y todavía no se puede usar en caja.')
+    throw new BadRequestError(CUPON_DE_PRODUCTO_EN_CAJA)
   }
   const discount = await db.discount.findFirst({ where: { id: v.coupon.discount.id, venueId } })
   if (!discount) throw new BadRequestError(textoDeRechazoDeCupon({ errorCode: 'NOT_FOUND' }))
