@@ -20,6 +20,13 @@ jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
   publishPushNotification: jest.fn().mockResolvedValue(undefined),
 }))
 
+// hz:6ecaa6e1:D2: los avisos a la clienta se prueban en tests/unit/services/reservation/avisosDeClase.test.ts; aquí, sólo a quién se llaman.
+jest.mock('@/services/reservation/avisosDeClase', () => ({
+  __esModule: true,
+  avisarClaseMovida: jest.fn().mockResolvedValue(undefined),
+  avisarClaseCancelada: jest.fn().mockResolvedValue(undefined),
+}))
+
 jest.mock('@/services/dashboard/appointmentStaffAssignment.service', () => ({
   ...jest.requireActual('@/services/dashboard/appointmentStaffAssignment.service'),
   assertOrganizationStaffAvailability: jest.fn(),
@@ -42,6 +49,7 @@ import { cancelReservation } from '@/services/dashboard/reservation.dashboard.se
 import { assertOrganizationStaffAvailability, lockAppointmentVenue } from '@/services/dashboard/appointmentStaffAssignment.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import * as passCapacity from '@/services/aggregators/passCapacity.service'
+import { avisarClaseCancelada, avisarClaseMovida } from '@/services/reservation/avisosDeClase'
 
 // ---- Constants ----
 
@@ -873,6 +881,85 @@ describe('ClassSession Dashboard Service', () => {
       prismaMock.$queryRaw.mockResolvedValue([makeLockedSession()])
     })
 
+    // hz:6ecaa6e1:D2: mover la HORA de una clase que todavía no empieza le avisa a cada clienta que se movió con ella.
+    describe('aviso a la clienta (hz:6ecaa6e1:D2)', () => {
+      const futuro = (h: number) => new Date(Date.now() + h * 3_600_000)
+      const movidaMock = avisarClaseMovida as jest.MockedFunction<typeof avisarClaseMovida>
+      beforeEach(() => {
+        movidaMock.mockClear()
+        prismaMock.reservation.count.mockResolvedValue(0)
+      })
+
+      it('mover el inicio de una clase futura avisa a las reservas que se movieron, con la hora de antes y la nueva', async () => {
+        const antes = futuro(24)
+        const nueva = futuro(6)
+        prismaMock.$queryRaw.mockResolvedValue([makeLockedSession({ startsAt: antes, endsAt: new Date(antes.getTime() + 3_600_000) })])
+        prismaMock.classSession.update.mockResolvedValue(makeSession({ startsAt: nueva, endsAt: new Date(antes.getTime() + 3_600_000) }))
+        prismaMock.reservation.updateManyAndReturn.mockResolvedValue([{ id: 'res-a' }, { id: 'res-b' }] as any)
+
+        await updateClassSession(VENUE_ID, SESSION_ID, { startsAt: nueva.toISOString() } as any)
+
+        expect(prismaMock.reservation.updateManyAndReturn).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({ venueId: VENUE_ID, classSessionId: SESSION_ID }),
+            select: { id: true },
+          }),
+        )
+        // El aviso lleva la marca que esta edición puso en las reservas (Codex r1 #2).
+        const marca = prismaMock.reservation.updateManyAndReturn.mock.calls[0][0].data.classTimeChangedAt
+        expect(marca).toBeInstanceOf(Date)
+        expect(movidaMock).toHaveBeenCalledWith({ venueId: VENUE_ID, reservationIds: ['res-a', 'res-b'], antes, nueva, marca })
+      })
+
+      it('cambiar sólo el fin, la capacidad o corregir una clase que ya pasó no avisa', async () => {
+        const inicio = futuro(24)
+        prismaMock.$queryRaw.mockResolvedValue([makeLockedSession({ startsAt: inicio, endsAt: new Date(inicio.getTime() + 3_600_000) })])
+        prismaMock.classSession.update.mockResolvedValue(
+          makeSession({ startsAt: inicio, endsAt: new Date(inicio.getTime() + 2 * 3_600_000) }),
+        )
+        prismaMock.reservation.updateManyAndReturn.mockResolvedValue([{ id: 'res-a' }] as any)
+        await updateClassSession(VENUE_ID, SESSION_ID, { endsAt: new Date(inicio.getTime() + 2 * 3_600_000).toISOString() } as any)
+
+        // La clase de marzo ya pasó: corregir su hora no le avisa a nadie.
+        prismaMock.$queryRaw.mockResolvedValue([makeLockedSession()])
+        prismaMock.classSession.update.mockResolvedValue(makeSession({ startsAt: new Date('2026-03-01T10:30:00Z') }))
+        await updateClassSession(VENUE_ID, SESSION_ID, { startsAt: '2026-03-01T10:30:00Z' } as any)
+
+        expect(movidaMock).not.toHaveBeenCalled()
+        // Ninguna marca las reservas: cancelar después sigue con la política del negocio (Codex r1 #4). Pasar el inicio a una hora
+        // que ya pasó BORRA la marca de una edición anterior.
+        const datos = prismaMock.reservation.updateManyAndReturn.mock.calls.map(([args]: any[]) => args.data)
+        expect(datos[0]).not.toHaveProperty('classTimeChangedAt')
+        expect(datos[1].classTimeChangedAt).toBeNull()
+      })
+
+      // Decisión A del founder (8-dic): correr a más tarde una clase que ya empezó SÍ cuenta (Codex r4 #2 y #4).
+      it('correr a más tarde una clase que ya empezó la marca y avisa', async () => {
+        const empezo = futuro(-0.5)
+        prismaMock.$queryRaw.mockResolvedValue([makeLockedSession({ startsAt: empezo, endsAt: futuro(0.5) })])
+        prismaMock.classSession.update.mockResolvedValue(makeSession({ startsAt: futuro(1), endsAt: futuro(2) }))
+        prismaMock.reservation.updateManyAndReturn.mockResolvedValue([{ id: 'res-a' }] as any)
+
+        await updateClassSession(VENUE_ID, SESSION_ID, { startsAt: futuro(1).toISOString(), endsAt: futuro(2).toISOString() } as any)
+
+        const marca = prismaMock.reservation.updateManyAndReturn.mock.calls[0][0].data.classTimeChangedAt
+        expect(marca).toBeInstanceOf(Date)
+        expect(movidaMock).toHaveBeenCalledWith(expect.objectContaining({ reservationIds: ['res-a'], antes: empezo, marca }))
+      })
+
+      it('si el guardado falla no avisa', async () => {
+        const antes = futuro(24)
+        prismaMock.$queryRaw.mockResolvedValue([makeLockedSession({ startsAt: antes, endsAt: new Date(antes.getTime() + 3_600_000) })])
+        prismaMock.classSession.update.mockResolvedValue(
+          makeSession({ startsAt: futuro(6), endsAt: new Date(antes.getTime() + 3_600_000) }),
+        )
+        prismaMock.reservation.updateManyAndReturn.mockRejectedValueOnce(Object.assign(new Error('no_overlap'), { code: '23P01' }))
+
+        await expect(updateClassSession(VENUE_ID, SESSION_ID, { startsAt: futuro(6).toISOString() } as any)).rejects.toThrow(ConflictError)
+        expect(movidaMock).not.toHaveBeenCalled()
+      })
+    })
+
     it('should update session fields successfully', async () => {
       const updatedSession = makeSession({ capacity: 15 })
 
@@ -1278,6 +1365,8 @@ describe('ClassSession Dashboard Service', () => {
       )
       expect(logActionMock).not.toHaveBeenCalled()
       expect(result.status).toBe('CANCELLED')
+      // hz:6ecaa6e1:D2: después de guardar, el aviso a cada clienta cuya reserva se canceló con la clase.
+      expect(avisarClaseCancelada).toHaveBeenCalledWith({ venueId: VENUE_ID, reservationIds: ['res-a', 'res-b'] })
       // hz:ea4f509b:D2 (Codex r12 #5): cada reserva cancelada suma al «Historial» el mismo evento que la cancelación de una sola.
       const historial = prismaMock.$executeRaw.mock.calls.find(([t]: any[]) => (t as string[]).join('?').includes('"statusLog"'))
       expect(historial).toBeDefined()

@@ -970,10 +970,12 @@ export async function refundCreditsForReservation(
     }
     reasonPrefix?: string
     onlyIfReservationStatus?: ReservationStatus
+    /** Instante con que se mide el plazo (el de la decisión de cancelar); sin él, ahora. */
+    ahora?: Date
   },
   db?: Prisma.TransactionClient,
 ): Promise<{ creditsRefunded: number; policyApplied: string; skipped?: 'STATUS_CHANGED' }> {
-  const { venueId, reservationId, startsAt, policy, reasonPrefix, onlyIfReservationStatus } = args
+  const { venueId, reservationId, startsAt, policy, reasonPrefix, onlyIfReservationStatus, ahora } = args
 
   // Find the original REDEEM transaction(s) for this reservation.
   // We sum their negative quantities to know how many credits were spent on it.
@@ -989,7 +991,7 @@ export async function refundCreditsForReservation(
   if (totalSpent <= 0) return { creditsRefunded: 0, policyApplied: 'no-credits-used' }
 
   // Compute refund amount based on policy
-  const { percent: refundPercent, policyApplied, tardia } = porcentajeDeDevolucion(policy, startsAt, new Date())
+  const { percent: refundPercent, policyApplied, tardia } = porcentajeDeDevolucion(policy, startsAt, ahora ?? new Date())
   const esIlimitado = (t: (typeof redeems)[number]) => t.creditItemBalance?.unlimited === true
   // D687: el % tardío es de los paquetes normales; un Ilimitado regresa completo, así que su razón no lo enseña (decía «(0%)»).
   const politicaDelPase = tardia ? 'TIME_BASED:late' : policyApplied
