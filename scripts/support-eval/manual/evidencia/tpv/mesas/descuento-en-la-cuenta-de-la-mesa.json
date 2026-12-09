@@ -156,6 +156,11 @@
       "ruta": "Acciones rechazadas (pantalla de Mesas)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/QuarantineSheet.kt",
       "linea": 92
+    },
+    {
+      "ruta": "Descuento que no rebaja nada: no se aplica ni gasta un uso (hz:518a5782:D5)",
+      "archivo": "avoqado-server/src/services/dashboard/discountEngine.service.ts",
+      "linea": 1230
     }
   ],
   "aparato": {
