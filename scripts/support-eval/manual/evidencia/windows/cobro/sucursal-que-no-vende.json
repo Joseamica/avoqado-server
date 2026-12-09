@@ -1,7 +1,7 @@
 {
   "pagina": "windows/cobro/sucursal-que-no-vende",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "59e6db2837736e3c42dc536a79c62489b6653771",
+  "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b",
   "version": "2.25.74-escritorio",
   "pasos": [
     {
@@ -109,6 +109,26 @@
       "ruta": "Problema: nada pendiente por subir (no se encola venta)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
       "linea": 385
+    },
+    {
+      "ruta": "Problema: ventana «Ventas apagadas» al cobrar (rechazo del servidor, no es permiso)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ForbiddenInterceptor.kt",
+      "linea": 50
+    },
+    {
+      "ruta": "Problema: el POS se pone al día con «Cambiar usuario»",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 1528
+    },
+    {
+      "ruta": "Problema: el POS se pone al día solo al renovar la sesión",
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
+      "linea": 533
+    },
+    {
+      "ruta": "Problema: venta sin internet rechazada por ventas apagadas, en «Operaciones por revisar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
+      "linea": 663
     }
   ],
   "aparato": {
