@@ -1249,6 +1249,139 @@ describe('Discount Engine Service', () => {
       expect((await evaluateAutomaticDiscounts('order-123', 'd-vip')).map(d => [d.discountId, d.amount])).toEqual([['d-vip', 20]])
     })
 
+    // hz:b269897f:D16: la CAJERA de la TPV ya puso $100 de otro descuento a una cuenta de $500; uno de $50 con mínimo $500 se medía
+    // contra los $500 del subtotal y entraba, mientras Mesas del POS lo rechaza («la cuenta va en $400.00»). Base: lo que queda.
+    it('D16: el mínimo se mide contra lo que queda tras los descuentos ya puestos, como Mesas', async () => {
+      prismaMock.discount.findMany.mockResolvedValue([
+        createMockDbDiscount({
+          id: 'd-min',
+          type: 'FIXED_AMOUNT',
+          value: new Decimal(50),
+          isAutomatic: false,
+          minPurchaseAmount: new Decimal(500),
+        }),
+      ])
+      prismaMock.customerDiscount.findMany.mockResolvedValue([])
+      const orden = (subtotal: number, yaDescontado: number) => ({
+        id: 'order-123',
+        venueId: 'venue-123',
+        customerId: null,
+        subtotal: new Decimal(subtotal),
+        discountAmount: new Decimal(yaDescontado),
+        items: [
+          {
+            id: 'item-1',
+            productId: 'p1',
+            quantity: 1,
+            unitPrice: new Decimal(subtotal),
+            total: new Decimal(subtotal),
+            product: { id: 'p1', categoryId: 'c1', taxRate: new Decimal(0.16) },
+            modifiers: [],
+          },
+        ],
+        orderDiscounts:
+          yaDescontado > 0
+            ? [
+                {
+                  id: 'od-1',
+                  discountId: null,
+                  type: 'FIXED_AMOUNT',
+                  value: new Decimal(yaDescontado),
+                  amount: new Decimal(yaDescontado),
+                  isAutomatic: false,
+                },
+              ]
+            : [],
+      })
+
+      prismaMock.order.findUnique.mockResolvedValue(orden(500, 100)) // quedan $400
+      expect(await evaluateAutomaticDiscounts('order-123', 'd-min')).toEqual([])
+
+      prismaMock.order.findUnique.mockResolvedValue(orden(600, 100)) // quedan $500: justo llega
+      expect((await evaluateAutomaticDiscounts('order-123', 'd-min')).map(d => [d.discountId, d.amount])).toEqual([['d-min', 50]])
+
+      prismaMock.order.findUnique.mockResolvedValue(orden(500, 0)) // regresión: sin otro descuento, $500 llega
+      expect((await evaluateAutomaticDiscounts('order-123', 'd-min')).map(d => d.discountId)).toEqual(['d-min'])
+    })
+
+    // hz:b269897f:D16 (Codex r1 #1): la cabecera NO es la medida. Un 10 % de cuenta guardado en $10 sobre $500 (el motor suma sin
+    // re-derivar) deja la cabecera en $490, pero Mesas lo recalcula a $50 y mide $450: con mínimo $480 la TPV debe decir lo mismo.
+    it('D16: mide con el % re-derivado como Mesas, no con la cabecera', async () => {
+      prismaMock.discount.findMany.mockResolvedValue([
+        createMockDbDiscount({
+          id: 'd-480',
+          type: 'FIXED_AMOUNT',
+          value: new Decimal(20),
+          isAutomatic: false,
+          minPurchaseAmount: new Decimal(480),
+        }),
+      ])
+      prismaMock.customerDiscount.findMany.mockResolvedValue([])
+      const renglon = {
+        id: 'item-1',
+        productId: 'p1',
+        quantity: 1,
+        unitPrice: new Decimal(500),
+        total: new Decimal(500),
+        product: { id: 'p1', categoryId: 'c1', taxRate: new Decimal(0.16) },
+        modifiers: [],
+      }
+      const porcentaje = {
+        id: 'od-pct',
+        discountId: 'd-pct',
+        type: 'PERCENTAGE',
+        value: new Decimal(10),
+        amount: new Decimal(10),
+        isAutomatic: false,
+        reparto: { v: 1, alcance: 'CUENTA', conPromociones: false },
+      }
+      prismaMock.order.findUnique.mockResolvedValue({
+        id: 'order-123',
+        venueId: 'venue-123',
+        customerId: null,
+        subtotal: new Decimal(500),
+        discountAmount: new Decimal(10), // la cabecera dice $490
+        items: [renglon],
+        orderDiscounts: [porcentaje],
+      })
+      expect(await evaluateAutomaticDiscounts('order-123', 'd-480')).toEqual([])
+    })
+
+    it('D16 (Codex r2 #1): cuenta el descuento viejo que sólo vive en la cabecera, como Mesas', async () => {
+      const conMinimo = createMockDbDiscount({
+        id: 'd-500',
+        type: 'FIXED_AMOUNT',
+        value: new Decimal(50),
+        isAutomatic: false,
+        minPurchaseAmount: new Decimal(500),
+      })
+      prismaMock.discount.findMany.mockResolvedValue([conMinimo])
+      prismaMock.customerDiscount.findMany.mockResolvedValue([])
+      const renglon = {
+        id: 'item-1',
+        productId: 'p1',
+        quantity: 1,
+        unitPrice: new Decimal(500),
+        total: new Decimal(500),
+        product: { id: 'p1', categoryId: 'c1', taxRate: new Decimal(0.16) },
+        modifiers: [],
+      }
+      const cuenta = (cabecera: number) => ({
+        id: 'order-123',
+        venueId: 'venue-123',
+        customerId: null,
+        subtotal: new Decimal(500),
+        discountAmount: new Decimal(cabecera), // forma vieja: el descuento sin fila
+        items: [renglon],
+        orderDiscounts: [],
+      })
+      prismaMock.order.findUnique.mockResolvedValue(cuenta(100))
+      expect(await evaluateAutomaticDiscounts('order-123', 'd-500')).toEqual([])
+      // Control: sin el descuento viejo, sí entra.
+      prismaMock.order.findUnique.mockResolvedValue(cuenta(0))
+      expect((await evaluateAutomaticDiscounts('order-123', 'd-500')).map(d => d.discountId)).toEqual(['d-500'])
+    })
+
     /**
      * 🔴 Audit max 2026-08-13: el guard anti doble-descuento de
      * calculateDiscountAmount filtra por `orderPromotionId`, pero ESTE mapeo
@@ -2184,6 +2317,50 @@ describe('S10 · aplicarDescuentosDelMotorEnTx', () => {
     const r = await applyAutomaticDiscounts('o-1', undefined, 'v1')
     expect(r).toEqual({ applied: expect.any(Array), total: 10 })
     expect((logger.info as jest.Mock).mock.calls.filter(c => String(c[0]).includes('Discount applied'))).toHaveLength(2)
+  })
+
+  // hz:b269897f:D16: el lote mide el mínimo de cada uno contra lo que dejó el anterior, como si la CAJERA los pusiera uno por uno.
+  it('D16: el de mínimo $500 no entra si el anterior del lote dejó la cuenta de $500 en $450; con $600 sí', async () => {
+    const lote = async (subtotal: number) => {
+      // Lo que el lote escribe, releído bajo el candado antes de cada descuento: la cabecera y las filas que va creando.
+      let descontado = 0
+      const filas: any[] = []
+      const renglon = { ...pedido.items[0], unitPrice: new Decimal(subtotal), total: new Decimal(subtotal) }
+      prismaMock.order.findUnique.mockImplementation((async () => ({
+        ...pedido,
+        subtotal: new Decimal(subtotal),
+        total: new Decimal(subtotal - descontado),
+        discountAmount: new Decimal(descontado),
+        items: [renglon],
+        orderDiscounts: [...filas],
+      })) as never)
+      prismaMock.orderItem.findMany.mockResolvedValue([renglon] as never)
+      prismaMock.orderDiscount.create.mockImplementation((async (a: any) => {
+        const fila = { id: `od-${filas.length + 1}`, ...a.data }
+        filas.push(fila)
+        return fila
+      }) as never)
+      prismaMock.order.update.mockImplementation((async (a: any) => {
+        if (a.data?.discountAmount != null) descontado = Number(a.data.discountAmount)
+        return {}
+      }) as never)
+      prismaMock.discount.findMany.mockResolvedValue([
+        createMockDbDiscount({ id: 'a-primero', name: 'A', type: 'FIXED_AMOUNT', value: new Decimal(50), priority: 10, isStackable: true }),
+        createMockDbDiscount({
+          id: 'b-minimo',
+          name: 'B',
+          type: 'FIXED_AMOUNT',
+          value: new Decimal(50),
+          priority: 1,
+          isStackable: true,
+          minPurchaseAmount: new Decimal(500),
+        }),
+      ] as never)
+      return (await aplicarDescuentosDelMotorEnTx(prismaMock as never, { venueId: 'v1', orderId: 'o-1' })).applied.map(d => d.discountId)
+    }
+
+    expect(await lote(500)).toEqual(['a-primero'])
+    expect(await lote(600)).toEqual(['a-primero', 'b-minimo'])
   })
 
   it('applyAutomaticDiscounts sigue igual: candado de la cuenta, el mismo retorno y los mismos UPDATE ascendentes (sin SELECT nuevo)', async () => {

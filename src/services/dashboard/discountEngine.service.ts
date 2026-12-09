@@ -35,6 +35,8 @@ import {
   regaladoPorRenglon,
   type AlcanceDeDescuento,
   type Ambito,
+  type FilaParaReparto,
+  type RenglonParaReparto,
 } from '../shared/repartoDescuento'
 import {
   conservarDescuentoHistorico,
@@ -164,6 +166,8 @@ interface DiscountCalculationResult {
   tope?: number | null
   /** D16 (B2b): `applyBeforeTax` del catálogo — la fila participa en D16 aunque su reducción resulte 0. */
   reduceImpuesto?: boolean
+  /** hz:b269897f:D16: la «Compra mínima» del catálogo, sólo si la tiene; el lote la vuelve a medir antes de aplicar cada uno. */
+  compraMinima?: number
 }
 
 interface ApplyDiscountResult {
@@ -189,6 +193,26 @@ function agotado(
   const leido = ocupados.get(d.id)
   if (leido) return leido.tope !== null && leido.ocupados >= leido.tope
   return d.maxTotalUses !== null && d.currentUses >= d.maxTotalUses
+}
+
+/**
+ * hz:b269897f:D16: contra qué se mide la «Compra mínima» de un descuento en una cuenta abierta: lo que QUEDA después de los
+ * descuentos ya puestos, nunca abajo de $0, en pesos. Founder (6-dic): «la base se queda DESPUÉS de los otros descuentos», la misma
+ * que Mesas del POS (`applyOrderDiscountInTransaction`): Σ `total` de los renglones menos las filas con la regla de los recalculadores
+ * (`importesDeLasFilas`, cortesía incluida). No la cabecera: el motor la escribe sumando sin re-derivar un % y puede diferir (Codex
+ * r1 #1). `sinContar` deja fuera filas (el cupón que se vuelve a teclear no se mide contra sí mismo). Antes la TPV medía contra el
+ * subtotal y dejaba pasar uno que Mesas rechazaba. Codex r2 #1: también cuenta lo que la cabecera trae fuera de toda fila (cuenta
+ * vieja), que Mesas congela en su fila con `conservarDescuentoHistorico` antes de medir; aquí se suma sin escribir, con su misma cuenta.
+ */
+export function baseDeLaCompraMinima<F extends FilaParaReparto>(
+  order: { items: RenglonParaReparto[]; orderDiscounts: F[]; discountAmount?: unknown },
+  sinContar?: (fila: F) => boolean,
+): number {
+  const { montosRederivados } = importesDeLasFilas(order.items, order.orderDiscounts)
+  const renglones = order.items.reduce((s, r) => s + aCentavos(r.total), 0)
+  const puestos = order.orderDiscounts.reduce((s, f) => (sinContar?.(f) ? s : s + aCentavos(montosRederivados.get(f.id) ?? f.amount)), 0)
+  const historico = Math.max(0, aCentavos(order.discountAmount) - order.orderDiscounts.reduce((s, f) => s + aCentavos(f.amount), 0))
+  return Math.max(0, renglones - puestos - historico) / 100
 }
 
 /**
@@ -220,7 +244,9 @@ export async function getEligibleDiscounts(
       // Date validity
       AND: [{ OR: [{ validFrom: null }, { validFrom: { lte: now } }] }, { OR: [{ validUntil: null }, { validUntil: { gte: now } }] }],
     },
-    orderBy: [{ priority: 'desc' }, { stackPriority: 'desc' }],
+    // hz:b269897f:D16 (Codex r1 #3): con la compra mínima medida tras los anteriores, el orden decide; `id` desempata igual siempre
+    // (cotizar y confirmar un pedido en línea leen en el mismo orden).
+    orderBy: [{ priority: 'desc' }, { stackPriority: 'desc' }, { id: 'asc' }],
   })
 
   // hz:6d7988af:D9: el tope cuenta también los usos que un cupón de ese descuento ya apartó en una venta sin pagar, como el cupón y
@@ -365,6 +391,8 @@ export async function getCustomerDiscounts(
     include: {
       discount: true,
     },
+    // hz:b269897f:D16 (Codex r1 #3): orden fijo, para que dos con la misma prioridad salgan siempre igual.
+    orderBy: [{ discountId: 'asc' }, { id: 'asc' }],
   })
 
   // D3 (3): el tope por clienta es el de la asignación (el esquema lo llama override) o, si no trae, el del catálogo. `usageCount`
@@ -949,8 +977,9 @@ async function evaluateOrderDiscounts(
     od => od.isComp && od.compReason === MOTIVO_BENEFICIO_REGRESADO && !esFilaDeValeV7(od.reparto),
   )
 
-  // Get eligible automatic discounts
-  const eligibleDiscounts = await getEligibleDiscounts(order.venueId, order.customerId ?? undefined, context.subtotal, db)
+  // Get eligible automatic discounts. D16 (hz:b269897f): el mínimo contra lo que queda tras los descuentos ya puestos.
+  const baseDelMinimo = baseDeLaCompraMinima(order)
+  const eligibleDiscounts = await getEligibleDiscounts(order.venueId, order.customerId ?? undefined, baseDelMinimo, db)
   // A hand-picked catalog discount is eligible but not automatic — keep it too when
   // the caller named it (see `forceDiscountId` in this function's doc).
   const automaticDiscounts = eligibleDiscounts.filter(d => (d.isAutomatic && !conservaSuPrecio) || d.id === forceDiscountId)
@@ -958,7 +987,7 @@ async function evaluateOrderDiscounts(
   // Also get customer-specific discounts if customer is identified
   let customerDiscounts: DiscountCandidate['discount'][] = []
   if (order.customerId && !conservaSuPrecio) {
-    customerDiscounts = await getCustomerDiscounts(order.venueId, order.customerId, context.subtotal, db)
+    customerDiscounts = await getCustomerDiscounts(order.venueId, order.customerId, baseDelMinimo, db)
   }
 
   // Combine and deduplicate
@@ -989,7 +1018,7 @@ async function evaluateOrderDiscounts(
     const calculation = calculateDiscountAmount(discount, context)
 
     if (calculation.amount > 0) {
-      results.push(calculation)
+      results.push(discount.minPurchaseAmount != null ? { ...calculation, compraMinima: discount.minPurchaseAmount } : calculation)
 
       if (!discount.isStackable) {
         appliedNonStackable = true
@@ -1533,6 +1562,17 @@ export async function aplicarDescuentosDelMotorEnTx(
 
     const current = await tx.order.findUnique({ where: { id: orderId, venueId: order.venueId }, include: { orderDiscounts: true } })
     if (!current) throw new NotFoundError('Order not found')
+    // hz:b269897f:D16: cada uno con mínimo se mide contra lo que dejó el anterior del lote (la cuenta releída bajo el mismo candado),
+    // como si la CAJERA los pusiera uno por uno; si ya no llega, no se pone.
+    if (
+      discount.compraMinima != null &&
+      baseDeLaCompraMinima({
+        items: await renglonesParaReparto(tx, orderId),
+        orderDiscounts: current.orderDiscounts,
+        discountAmount: current.discountAmount,
+      }) < discount.compraMinima
+    )
+      continue
     const outcome = await applyEvaluatedDiscount(tx, current, discount, audits, o.appliedById, undefined, usedDiscountIds)
 
     if (outcome.success) {
