@@ -1792,6 +1792,16 @@ export async function cancelPurchaseOrder(
 ): Promise<PurchaseOrder> {
   // El estado se decide BAJO el candado de la orden, el mismo que toman las recepciones (hz:b269897f:D6). Antes se leía fuera y se
   // escribía por id: una recepción que terminaba en medio dejaba la orden «Cancelada» con su mercancía ya en el inventario.
+  const include = {
+    supplier: true,
+    items: {
+      include: {
+        rawMaterial: true,
+        product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+      },
+    },
+  }
+  let yaEstabaCancelada = false
   const updatedOrder = await prisma.$transaction(async tx => {
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
     const order = await tx.purchaseOrder.findFirst({
@@ -1813,24 +1823,22 @@ export async function cancelPurchaseOrder(
       // Es lo que lee COMPRAS en el panel si la recepción le ganó: en español y con qué hacer.
       throw new AppError('Esta orden ya se recibió completa y no se puede cancelar. Actualiza la página para ver su estado.', 400)
     }
+    // «Cancelar» repetido (respuesta perdida o dos personas): se devuelve igual, sin otra nota ni otra bitácora (hz:77bc0e80:D56).
+    if (order.status === PurchaseOrderStatus.CANCELLED) {
+      yaEstabaCancelada = true
+      return tx.purchaseOrder.findUniqueOrThrow({ where: { id: purchaseOrderId }, include })
+    }
 
     return tx.purchaseOrder.update({
       where: { id: purchaseOrderId },
       data: {
         status: PurchaseOrderStatus.CANCELLED,
-        notes: reason ? `${order.notes || ''}\nCancellation reason: ${reason}` : order.notes,
+        notes: reason ? `${order.notes || ''}\nMotivo de cancelación: ${reason}` : order.notes,
       },
-      include: {
-        supplier: true,
-        items: {
-          include: {
-            rawMaterial: true,
-            product: true, // renglón de mercancía de reventa: sin esto sale anónimo
-          },
-        },
-      },
+      include,
     })
   })
+  if (yaEstabaCancelada) return updatedOrder as any
 
   void logAction({
     staffId,
@@ -2959,7 +2967,7 @@ export async function receiveNoItems(
         where: { id: purchaseOrderId },
         data: {
           status: PurchaseOrderStatus.CANCELLED,
-          notes: data.reason ? `${purchaseOrder.notes || ''}\n\nCancellation reason: ${data.reason}`.trim() : purchaseOrder.notes,
+          notes: data.reason ? `${purchaseOrder.notes || ''}\n\nMotivo de cancelación: ${data.reason}`.trim() : purchaseOrder.notes,
         },
       })
       return asientos
