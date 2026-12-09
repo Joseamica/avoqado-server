@@ -295,7 +295,7 @@ describe('money-integrity-watchdog · lo que reporta', () => {
 
     const r = await new MoneyIntegrityWatchdogJob().runNow(NOW)
 
-    expect(r).toEqual({ expired: false, total: 672, mostrados: DETAIL_LIMIT_POR_CHECK, porTipo: { 'PROPINA NO CUADRA': 672 } })
+    expect(r).toEqual({ total: 672, mostrados: DETAIL_LIMIT_POR_CHECK, porTipo: { 'PROPINA NO CUADRA': 672 } })
     const resumen = error.mock.calls.find(([msg]) => String(msg).includes('problema(s) de dinero'))
     expect(resumen?.[0]).toContain('672 problema(s)')
     expect(resumen?.[1]).toMatchObject({ porTipo: { 'PROPINA NO CUADRA': 672 }, mostrados: DETAIL_LIMIT_POR_CHECK })
@@ -310,7 +310,7 @@ describe('money-integrity-watchdog · lo que reporta', () => {
 
     const r = await new MoneyIntegrityWatchdogJob().runNow(NOW)
 
-    expect(r).toEqual({ expired: false, total: 0, mostrados: 0, porTipo: {} })
+    expect(r).toEqual({ total: 0, mostrados: 0, porTipo: {} })
     expect(error).not.toHaveBeenCalled()
     expect(info.mock.calls.some(([msg]) => String(msg).includes('ya triado'))).toBe(true)
     expect(info.mock.calls.some(([msg]) => String(msg).includes('Todo cuadra'))).toBe(true)
@@ -321,24 +321,24 @@ describe('money-integrity-watchdog · lo que reporta', () => {
 
     const r = await new MoneyIntegrityWatchdogJob().runNow(NOW)
 
-    expect(r).toEqual({ expired: false, total: 0, mostrados: 0, porTipo: {} })
+    expect(r).toEqual({ total: 0, mostrados: 0, porTipo: {} })
     expect(error).not.toHaveBeenCalled()
   })
 
-  it('regresión: pasada la fecha de vigencia no consulta nada', async () => {
+  it('es permanente: después del 31-dic-2026 sigue revisando (hz:38974bf4:D1)', async () => {
     arm([], [])
 
-    const r = await new MoneyIntegrityWatchdogJob().runNow(new Date('2027-01-01T00:00:00Z'))
+    const r = await new MoneyIntegrityWatchdogJob().runNow(new Date('2027-01-01T12:00:00Z'))
 
-    expect(r).toEqual({ expired: true, total: 0, mostrados: 0, porTipo: {} })
-    expect(raw).not.toHaveBeenCalled()
+    expect(r).toEqual({ total: 0, mostrados: 0, porTipo: {} })
+    expect(raw).toHaveBeenCalled()
   })
 
   it('regresión: un fallo de la base se reporta y no tumba el cron', async () => {
     raw.mockReset()
     raw.mockRejectedValue(new Error('connection lost'))
 
-    await expect(new MoneyIntegrityWatchdogJob().runNow(NOW)).resolves.toEqual({ expired: false, total: 0, mostrados: 0, porTipo: {} })
+    await expect(new MoneyIntegrityWatchdogJob().runNow(NOW)).resolves.toEqual({ total: 0, mostrados: 0, porTipo: {} })
     expect(error.mock.calls.some(([msg]) => String(msg).includes('La revisión falló'))).toBe(true)
   })
 })
@@ -388,7 +388,7 @@ describe('money-integrity-watchdog · ventana de alerta de 24 h', () => {
 
     const r = await new MoneyIntegrityWatchdogJob().runNow(T)
 
-    expect(r).toEqual({ expired: false, total: 0, mostrados: 0, porTipo: {}, backlog: { total: 10, porTipo: { SOBREPAGO: 10 } } })
+    expect(r).toEqual({ total: 0, mostrados: 0, porTipo: {}, backlog: { total: 10, porTipo: { SOBREPAGO: 10 } } })
     expect(error).not.toHaveBeenCalled()
     const linea = info.mock.calls.find(([m]) => String(m).includes('días anteriores'))
     expect(linea?.[0]).toContain('10 problema(s)')
