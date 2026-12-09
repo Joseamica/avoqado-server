@@ -569,6 +569,24 @@ export function zonaValida(timezone: string | null | undefined): string {
 }
 
 /**
+ * El DÍA de una fecha de orden de compra (la de orden o la de entrega esperada), formateado en español, para lo que lee el
+ * proveedor (PDF y correo). Misma regla que el DASHBOARD (`fechasDeLaOrden.ts` › `diaDeLaOrden`): el panel nuevo guarda la
+ * medianoche del negocio, el SERVIDOR (reorden, POS) la hora real, y el panel viejo la medianoche UTC del día. Sin `timeZone`,
+ * producción (UTC) ponía el día siguiente a una orden de las 22:33 de México (hz:7b93121d:D3).
+ */
+export function fechaDeLaOrden(
+  valor: Date | string,
+  timezone: string | null | undefined,
+  opciones: Intl.DateTimeFormatOptions = {},
+): string {
+  const instante = new Date(valor)
+  // ponytail: medianoche UTC exacta = el panel viejo, que ya era un día de calendario. Una hora real del SERVIDOR en ese
+  // milisegundo exacto saldría un día después; para borrar esta regla, corregir esas filas en la base (igual que el DASHBOARD).
+  const diaDeCalendario = instante.getTime() % 86_400_000 === 0
+  return instante.toLocaleDateString('es-MX', { ...opciones, timeZone: diaDeCalendario ? 'UTC' : zonaValida(timezone) })
+}
+
+/**
  * Get timezone offset in hours for a given timezone
  *
  * @param timezone - IANA timezone

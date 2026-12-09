@@ -36,9 +36,11 @@ import {
   convierteEntreTemperaturas,
   motivoDeRenglonDeCompraInvalido,
   motivoDeUnidadDelRenglon,
+  motivoDeUnidadQueNoCuadra,
 } from '../shared/renglonDeCompra'
-import { sendPurchaseOrderEmail } from '../resend.service'
+import { conTasa, sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
+import { fechaDeLaOrden, zonaValida } from '../../utils/datetime'
 import logger from '@/config/logger'
 import PDFDocument from 'pdfkit'
 import * as fs from 'fs'
@@ -166,6 +168,8 @@ async function verificarRenglonesDelVenue(
     quantityOrdered?: number | Decimal
     presentationName?: string
   }>,
+  // hz:7b93121d:D2: sólo el asistente, donde la unidad la dijo una persona. Los demás caminos guardan la unidad que llega.
+  opciones: { rechazarUnidadIncompatible?: boolean } = {},
 ): Promise<void> {
   // D41 · T0b: el chatbot crea por aquí sin pasar por el esquema del panel.
   for (const item of items) {
@@ -207,7 +211,7 @@ async function verificarRenglonesDelVenue(
   if (rawMaterialIds.length > 0) {
     const encontrados = await prisma.rawMaterial.findMany({
       where: { id: { in: rawMaterialIds }, venueId, deletedAt: null },
-      select: { id: true, unit: true },
+      select: { id: true, name: true, unit: true },
     })
     const faltantes = rawMaterialIds.filter(id => !encontrados.some(e => e.id === id))
     if (faltantes.length > 0) {
@@ -216,8 +220,11 @@ async function verificarRenglonesDelVenue(
     // D41 · T0b: con presentación la unidad del renglón se vuelve la del insumo al guardar, así que no hay nada que comparar.
     for (const item of items) {
       if (!item.rawMaterialId || item.presentationName) continue
-      const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.rawMaterialId)?.unit)
+      const insumo = encontrados.find(e => e.id === item.rawMaterialId)
+      const motivo = motivoDeUnidadDelRenglon(item.unit, insumo?.unit)
       if (motivo) throw new AppError(motivo, 400)
+      const noCuadra = opciones.rechazarUnidadIncompatible && insumo ? motivoDeUnidadQueNoCuadra(item.unit, insumo, false) : null
+      if (noCuadra) throw new AppError(noCuadra, 400)
     }
   }
 
@@ -232,8 +239,11 @@ async function verificarRenglonesDelVenue(
     }
     for (const item of items) {
       if (!item.productId) continue
-      const motivo = motivoDeUnidadDelRenglon(item.unit, encontrados.find(e => e.id === item.productId)?.unit)
+      const producto = encontrados.find(e => e.id === item.productId)
+      const motivo = motivoDeUnidadDelRenglon(item.unit, producto?.unit)
       if (motivo) throw new AppError(motivo, 400)
+      const noCuadra = opciones.rechazarUnidadIncompatible && producto ? motivoDeUnidadQueNoCuadra(item.unit, producto, true) : null
+      if (noCuadra) throw new AppError(noCuadra, 400)
     }
 
     // Se valida AQUÍ, al ordenar, y no al recibir: descubrir que un producto no
@@ -417,6 +427,7 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
             city: true,
             state: true,
             zipCode: true,
+            timezone: true,
           },
         },
       },
@@ -482,6 +493,7 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       orderNumber: po.orderNumber,
       orderDate: po.orderDate.toISOString(),
       expectedDeliveryDate: po.expectedDeliveryDate?.toISOString() || null,
+      venueTimezone: po.venue?.timezone ?? null,
       venueName: po.venue?.name || 'N/A',
       venueAddress: shippingAddress,
       venueCity: shippingCity,
@@ -496,6 +508,8 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       subtotal: po.subtotal.toFixed(2),
       taxRate: po.taxRate.toNumber(),
       taxAmount: po.taxAmount.toFixed(2),
+      commission:
+        po.commission && po.commission.toNumber() > 0 ? { rate: po.commissionRate.toNumber(), amount: po.commission.toFixed(2) } : null,
       total: po.total.toFixed(2),
       notes: po.notes || null,
     })
@@ -715,7 +729,13 @@ async function resolvePresentationSnapshots(
   return snapshots
 }
 
-export async function createPurchaseOrder(venueId: string, data: CreatePurchaseOrderDto, staffId?: string): Promise<PurchaseOrder> {
+export async function createPurchaseOrder(
+  venueId: string,
+  data: CreatePurchaseOrderDto,
+  staffId?: string,
+  // hz:7b93121d:D2: el asistente pide rechazar una unidad que no cuadra con el artículo; el panel y la API guardan la que llega.
+  opciones: { rechazarUnidadIncompatible?: boolean } = {},
+): Promise<PurchaseOrder> {
   // Verify supplier exists and belongs to venue
   const supplier = await prisma.supplier.findFirst({
     where: {
@@ -737,7 +757,7 @@ export async function createPurchaseOrder(venueId: string, data: CreatePurchaseO
     throw new AppError(`El proveedor "${supplier.name}" está dado de baja. Reactívalo en Proveedores si quieres volver a comprarle.`, 400)
   }
 
-  await verificarRenglonesDelVenue(venueId, data.items)
+  await verificarRenglonesDelVenue(venueId, data.items, opciones)
 
   // Calculate totals
   const subtotal = data.items.reduce((sum, item) => {
@@ -1469,36 +1489,42 @@ export async function cancelPurchaseOrder(
   reason?: string,
   staffId?: string,
 ): Promise<PurchaseOrder> {
-  const order = await prisma.purchaseOrder.findFirst({
-    where: {
-      id: purchaseOrderId,
-      venueId,
-    },
-  })
+  // El estado se decide BAJO el candado de la orden, el mismo que toman las recepciones (hz:b269897f:D6). Antes se leía fuera y se
+  // escribía por id: una recepción que terminaba en medio dejaba la orden «Cancelada» con su mercancía ya en el inventario.
+  const updatedOrder = await prisma.$transaction(async tx => {
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
+    const order = await tx.purchaseOrder.findFirst({
+      where: {
+        id: purchaseOrderId,
+        venueId,
+      },
+    })
 
-  if (!order) {
-    throw new AppError(`Purchase order not found`, 404)
-  }
+    if (!order) {
+      throw new AppError(`Purchase order not found`, 404)
+    }
 
-  if (order.status === PurchaseOrderStatus.RECEIVED) {
-    throw new AppError(`Cannot cancel order with status ${order.status}`, 400)
-  }
+    if (order.status === PurchaseOrderStatus.RECEIVED) {
+      // Es lo que lee COMPRAS en el panel si la recepción le ganó: en español y con qué hacer.
+      throw new AppError('Esta orden ya se recibió completa y no se puede cancelar. Actualiza la página para ver su estado.', 400)
+    }
 
-  const updatedOrder = await prisma.purchaseOrder.update({
-    where: { id: purchaseOrderId },
-    data: {
-      status: PurchaseOrderStatus.CANCELLED,
-      notes: reason ? `${order.notes || ''}\nCancellation reason: ${reason}` : order.notes,
-    },
-    include: {
-      supplier: true,
-      items: {
-        include: {
-          rawMaterial: true,
-          product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+    return tx.purchaseOrder.update({
+      where: { id: purchaseOrderId },
+      data: {
+        status: PurchaseOrderStatus.CANCELLED,
+        notes: reason ? `${order.notes || ''}\nCancellation reason: ${reason}` : order.notes,
+      },
+      include: {
+        supplier: true,
+        items: {
+          include: {
+            rawMaterial: true,
+            product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+          },
         },
       },
-    },
+    })
   })
 
   void logAction({
@@ -1857,7 +1883,10 @@ async function applyProductItemReceiveStatusInTx(
   // Cancelling and returning are different documents on purpose (this is how Odoo models it
   // too): cancelling says "this never happened", returning says "it happened and we sent it
   // back". Refusing here is what keeps that distinction honest.
-  if (saldoAnterior.add(delta).lessThan(0)) {
+  //
+  // Sólo lo que RESTA se cuida (hz:b269897f:D5): con la existencia ya en negativo (se vendió sin haber recibido, que el POS
+  // permite), una ENTRADA la acerca a cero y antes se rechazaba con este mismo aviso de «revertir»: −5 + 2 = −3 < 0.
+  if (delta.lessThan(0) && saldoAnterior.add(delta).lessThan(0)) {
     throw new AppError(
       `No se puede revertir la recepción de "${producto.name}": ya se vendió parte de la mercancía. ` +
         `Quedan ${saldoAnterior.toString()} ${producto.unit} y esta operación descontaría ${delta.abs().toString()}. ` +
@@ -2781,9 +2810,11 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   // Order number and date
   doc.fontSize(10).font(fuente.normal)
   doc.text(`Orden #: ${purchaseOrder.orderNumber}`, { align: 'right' })
-  doc.text(`Fecha: ${new Date(purchaseOrder.orderDate).toLocaleDateString('es-MX')}`, { align: 'right' })
+  // El día del negocio, no el del servidor (UTC): hz:7b93121d:D3.
+  const zona = purchaseOrder.venue.timezone
+  doc.text(`Fecha: ${fechaDeLaOrden(purchaseOrder.orderDate, zona)}`, { align: 'right' })
   if (purchaseOrder.expectedDeliveryDate) {
-    doc.text(`Entrega esperada: ${new Date(purchaseOrder.expectedDeliveryDate).toLocaleDateString('es-MX')}`, { align: 'right' })
+    doc.text(`Entrega esperada: ${fechaDeLaOrden(purchaseOrder.expectedDeliveryDate, zona)}`, { align: 'right' })
   }
   doc.text(`Estado: ${purchaseOrder.status}`, { align: 'right' })
 
@@ -2894,14 +2925,14 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // Tax
   if (purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0) {
-    doc.text(`IVA (${purchaseOrder.taxRate.toNumber()}%):`, 380, yPosition)
+    doc.text(`${conTasa('IVA', purchaseOrder.taxRate.toNumber(), purchaseOrder.taxAmount.toNumber())}:`, 380, yPosition)
     doc.text(`$${purchaseOrder.taxAmount.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
     yPosition += 20
   }
 
   // Commission
   if (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0) {
-    doc.text(`Comisión (${purchaseOrder.commissionRate.toNumber()}%):`, 380, yPosition)
+    doc.text(`${conTasa('Comisión', purchaseOrder.commissionRate.toNumber(), purchaseOrder.commission.toNumber())}:`, 380, yPosition)
     doc.text(`$${purchaseOrder.commission.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
     yPosition += 20
   }
@@ -2929,7 +2960,7 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   if (doc.y > 712) doc.addPage()
   const footerY = 720
   doc.fontSize(8).font(fuente.normal).text('Generado por Avoqado', 50, footerY, { align: 'center', width: 500 })
-  doc.text(`Fecha de generación: ${new Date().toLocaleDateString('es-MX')}`, 50, footerY + 10, {
+  doc.text(`Fecha de generación: ${new Date().toLocaleDateString('es-MX', { timeZone: zonaValida(zona) })}`, 50, footerY + 10, {
     align: 'center',
     width: 500,
   })
