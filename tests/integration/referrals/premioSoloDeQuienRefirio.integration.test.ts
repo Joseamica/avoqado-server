@@ -16,6 +16,7 @@ import { applyAutomaticDiscounts } from '@/services/dashboard/discountEngine.ser
 import { getAvailableDiscounts, applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
 import { applyOrderDiscount } from '@/services/mobile/order.mobile.service'
 import { listDiscounts } from '@/controllers/mobile/discount.mobile.controller'
+import { scanWalletPass } from '@/services/wallet/scanWalletPass.service'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
@@ -96,6 +97,7 @@ afterAll(async () => {
   await prisma.orderItem.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.order.deleteMany({ where: { id: { in: ordenes } } })
   await prisma.referralRewardGrant.deleteMany({ where: { venueId } })
+  await prisma.walletPass.deleteMany({ where: { venueId } })
   await prisma.couponCode.deleteMany({ where: { discount: { venueId } } })
   await prisma.customerDiscount.deleteMany({ where: { discount: { venueId } } })
   await prisma.referralProgramConfig.deleteMany({ where: { venueId } })
@@ -167,6 +169,26 @@ describe('D4: la lista de descuentos del POS', () => {
     expect(ofrecidos).not.toContain(permanenteId)
     expect(ofrecidos).not.toContain(cuponId)
     expect(ofrecidos).toContain(promocionId)
+  })
+})
+
+describe('🔴 D4 · B: al escanear su tarjeta, la clienta llega con su ficha (como desde «Clientes»)', () => {
+  it('🔴 al escanear la tarjeta de Ana, viaja su descuento de la ficha (el permanente)', async () => {
+    const qrToken = `qr-${randomUUID()}`
+    await prisma.walletPass.create({
+      data: { customerId: ana.id, venueId, platform: 'GOOGLE', serialNumber: `sn-${randomUUID()}`, authToken: 'x', qrToken },
+    })
+    const r = await scanWalletPass(venueId, qrToken, { conFicha: true })
+    expect(r.found).toBe(true)
+    expect(r.ficha?.descuentoDelCliente).toMatchObject({ discountId: permanenteId, type: 'PERCENTAGE', value: 5 })
+  })
+
+  it('y al escanear la de Beto, ningún descuento', async () => {
+    const qrToken = `qr-${randomUUID()}`
+    await prisma.walletPass.create({
+      data: { customerId: betoId, venueId, platform: 'GOOGLE', serialNumber: `sn-${randomUUID()}`, authToken: 'x', qrToken },
+    })
+    expect((await scanWalletPass(venueId, qrToken, { conFicha: true })).ficha).toEqual({ descuentoDelCliente: null })
   })
 })
 
