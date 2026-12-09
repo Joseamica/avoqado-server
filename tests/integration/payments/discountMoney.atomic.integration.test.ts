@@ -527,7 +527,7 @@ describe('new serialized discount behavior', () => {
       await fiscal.done
       await writer
     }
-    if (name === 'predefined') expect((await writer!).error?.message).toBe('This discount cannot be applied to this order')
+    if (name === 'predefined') expect((await writer!).error?.message).toBe('Este descuento no aplica a esta cuenta')
     else expect((await writer!).value).toMatchObject({ applied: 0, totalSavings: 0 })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
@@ -865,7 +865,7 @@ describe('existing discount policies', () => {
     const o = await newOrder()
     expect(await tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId, true)).toMatchObject({
       success: false,
-      error: 'This discount requires manager approval',
+      error: 'Este descuento requiere aprobación: no se puede aplicar desde la terminal',
     })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
@@ -879,7 +879,7 @@ describe('existing discount policies', () => {
     expect(await tpv.applyAutomaticDiscounts(venueId, o.id, staffVenueId)).toMatchObject({ applied: 0, totalSavings: 0 })
     expect(await tpv.applyPredefinedDiscount(venueId, o.id, discountId, staffVenueId)).toMatchObject({
       success: false,
-      error: 'This discount requires manager approval',
+      error: 'Este descuento requiere aprobación: no se puede aplicar desde la terminal',
     })
   })
   // D2 (hz:f34960c5:D2): «requiere aprobación de gerente» ya no se cumple con cualquier id que mande la app. La cortesía que la
@@ -914,7 +914,7 @@ describe('existing discount policies', () => {
     const o = await newOrder()
     expect(await applyDiscountToOrder(o.id, discountId, staffVenueId, staffVenueId, venueId, true)).toMatchObject({
       success: false,
-      error: 'This discount requires manager approval',
+      error: 'Este descuento requiere aprobación: no se puede aplicar desde la terminal',
     })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
@@ -923,12 +923,12 @@ describe('existing discount policies', () => {
     await prisma.discount.update({ where: { id: discountId }, data: { active: false } })
     await expect(tpv.applyPredefinedDiscount(venueId, o.id, discountId, staffVenueId)).rejects.toMatchObject({
       statusCode: 404,
-      message: 'Discount not found or inactive',
+      message: 'Este descuento ya no está disponible',
     })
     await prisma.discount.update({ where: { id: discountId }, data: { active: true, minPurchaseAmount: 500 } })
     await expect(tpv.applyPredefinedDiscount(venueId, o.id, discountId, staffVenueId)).rejects.toMatchObject({
       statusCode: 400,
-      message: 'This discount cannot be applied to this order',
+      message: 'Este descuento no aplica a esta cuenta',
     })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
