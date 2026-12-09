@@ -1173,7 +1173,7 @@ export async function updatePurchaseOrder(
 
     let updateData: Prisma.PurchaseOrderUpdateInput = {
       status: data.status,
-      expectedDeliveryDate: data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined,
+      expectedDeliveryDate: data.expectedDeliveryDate && new Date(data.expectedDeliveryDate),
       notes: data.notes,
     }
 
