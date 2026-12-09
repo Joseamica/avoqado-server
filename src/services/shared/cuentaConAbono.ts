@@ -80,6 +80,15 @@ export function cabeceraConPago(o: { paymentStatus: string | null; paidAmount: M
   return o.paymentStatus === 'PAID' || (o.paymentStatus === 'PARTIAL' && new Prisma.Decimal(o.paidAmount ?? 0).greaterThan(0))
 }
 
+/**
+ * Lo cobrado que dice la CABECERA, sin propina (Codex r6 #4): sólo cuenta si `cabeceraConPago`. Es el respaldo de las cuentas viejas
+ * con el pago anotado sólo en el resumen (sin filas de cobro); se usa JUNTO con los cobros, nunca en su lugar.
+ */
+export function cobradoDeLaCabecera(o: { paymentStatus: string | null; paidAmount: Monto; tipAmount: Monto }): Prisma.Decimal {
+  if (!cabeceraConPago(o)) return new Prisma.Decimal(0)
+  return Prisma.Decimal.max(0, new Prisma.Decimal(o.paidAmount ?? 0).minus(new Prisma.Decimal(o.tipAmount ?? 0)))
+}
+
 export async function tieneAbonoEnTx(tx: Prisma.TransactionClient, venueId: string, order: { id: string }): Promise<boolean> {
   return (await abonoDeLaCuentaEnTx(tx, venueId, order)) !== null
 }
@@ -190,12 +199,7 @@ export async function alBajarElTotalEnTx(
   if (!nuevo.lessThan(new Prisma.Decimal(input.antesSinPropina).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP))) return
   const { abono, sinPropina } = await cobroDeLaCuentaEnTx(tx, input.venueId, { id: input.orderId })
   // Una cuenta vieja con el pago sólo en la cabecera (Codex r3 #5) cuenta con lo que dice la cabecera, sin la propina (Codex r6 #4).
-  const { cabecera } = input
-  const cobrado = abono
-    ? sinPropina
-    : cabeceraConPago(cabecera)
-      ? Prisma.Decimal.max(0, new Prisma.Decimal(cabecera.paidAmount ?? 0).minus(new Prisma.Decimal(cabecera.tipAmount ?? 0)))
-      : new Prisma.Decimal(0)
+  const cobrado = abono ? sinPropina : cobradoDeLaCabecera(input.cabecera)
   const queda = RECHAZA_QUEDAR_EN_LO_COBRADO ? nuevo.lessThanOrEqualTo(cobrado) : nuevo.lessThan(cobrado)
   if (cobrado.greaterThan(0) && queda) {
     throw new BadRequestError(abono === 'DEVUELTO_SIN_REABRIR' ? CUENTA_DEVUELTA_SIN_QUITAR : CUENTA_DEBAJO_DE_LO_COBRADO, CUENTA_CON_ABONO)
@@ -203,10 +207,19 @@ export async function alBajarElTotalEnTx(
   await rechazarSiHayCobroEnLaTerminal(tx, input, TOTAL_BAJARIA_CON_COBRO_EN_LA_TERMINAL)
 }
 
-export async function rechazarQuitarConAbonoEnTx(tx: Prisma.TransactionClient, input: { venueId: string; orderId: string }): Promise<void> {
+/**
+ * `cabecera` (Codex r7 #2 y #3): quien la pasa también rechaza la cuenta vieja con el pago sólo en el resumen, con el mismo criterio
+ * que la puerta y ANTES de preguntar por la terminal: un rechazo definitivo nunca sale como el 409 que deja la cola esperando.
+ */
+export async function rechazarQuitarConAbonoEnTx(
+  tx: Prisma.TransactionClient,
+  input: { venueId: string; orderId: string },
+  cabecera?: { paymentStatus: string | null; paidAmount: Monto; tipAmount: Monto },
+): Promise<void> {
   const abono = await abonoDeLaCuentaEnTx(tx, input.venueId, { id: input.orderId })
   if (abono) {
     throw new BadRequestError(abono === 'DEVUELTO_SIN_REABRIR' ? CUENTA_DEVUELTA_SIN_QUITAR : CUENTA_CON_ABONO_SIN_QUITAR, CUENTA_CON_ABONO)
   }
+  if (cabecera && cobradoDeLaCabecera(cabecera).greaterThan(0)) throw new BadRequestError(CUENTA_CON_ABONO_SIN_QUITAR, CUENTA_CON_ABONO)
   await rechazarSiHayCobroEnLaTerminal(tx, input, QUITAR_CON_COBRO_EN_LA_TERMINAL)
 }

@@ -317,6 +317,8 @@ export async function syncAutomaticServiceChargesInTransaction(
   venueId: string,
   orderId: string,
   capture?: AutomaticServiceChargeCapture,
+  /** «Fusionar» la pasa en false: revisa UNA vez el total final contra el de antes de juntar (Codex r7 #1). */
+  conPuerta = true,
 ) {
   await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId })
   async function capturedAmounts() {
@@ -401,7 +403,7 @@ export async function syncAutomaticServiceChargesInTransaction(
   // Complete cursor pages under the caller's Order lock; no capture reads without a sink.
   const before = capture ? await capturedAmounts() : new Map<string, Prisma.Decimal>()
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
-  const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, 0, { venueId })
+  const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, 0, conPuerta ? { venueId } : undefined)
   if (capture) {
     const after = await capturedAmounts()
     for (const [id, amount] of after) {

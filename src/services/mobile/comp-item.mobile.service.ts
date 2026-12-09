@@ -1,5 +1,11 @@
 import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
-import { alBajarElTotalEnTx, cabeceraConPago, rechazarQuitarConAbonoEnTx, totalSinPropinaDeLaCabecera } from '../shared/cuentaConAbono'
+import {
+  alBajarElTotalEnTx,
+  cabeceraConPago,
+  rechazarQuitarConAbonoEnTx,
+  tieneAbonoEnTx,
+  totalSinPropinaDeLaCabecera,
+} from '../shared/cuentaConAbono'
 /**
  * Mobile Comp-Item Service ("Dar de cortesía")
  *
@@ -173,12 +179,13 @@ export async function compWholeOrderInTransaction(
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cortesías')
   // D3 (Codex r1 #2, r2 #4): deciden los cobros registrados, no la cabecera (vales V7 la escriben en otra transacción; cuentas viejas
   // en PENDING con pagos; y un abono devuelto deja PARTIAL con pagado $0, que vuelve a dejar como en la TPV), y la terminal cobrando
-  // esta cuenta (POS → TPV), bajo el mismo candado de la cuenta. Antes que la cabecera («D»): con un abono, la cola y el POS dicen
-  // «primero devuelve el pago» y no «orden ya pagada».
-  await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
-  if (cabeceraConPago(order)) {
+  // esta cuenta (POS → TPV), bajo el mismo candado de la cuenta. Con cobros registrados, «primero devuelve el pago» («D»); la cuenta
+  // pagada sólo en el resumen (cuenta vieja, o PAID sin filas) sigue con «orden ya pagada», y las dos ANTES de preguntar por la
+  // terminal (Codex r7 #3): un rechazo definitivo nunca sale como el 409 que deja la cola esperando.
+  if (cabeceraConPago(order) && !(await tieneAbonoEnTx(tx, venueId, order))) {
     throw new BadRequestError('No se puede dar cortesía en una orden ya pagada')
   }
+  await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
 
   const items = await tx.orderItem.findMany({
     where: { orderId, isCortesia: false },

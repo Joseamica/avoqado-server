@@ -117,6 +117,7 @@ import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
 import {
   abonoDeLaCuentaEnTx,
   alBajarElTotalEnTx,
+  cobradoDeLaCabecera,
   rechazarQuitarConAbonoEnTx,
   totalSinPropinaDeLaCabecera,
   rechazarSiHayCobroEnLaTerminal,
@@ -2072,7 +2073,11 @@ export async function addItemsToOrder(
       }
 
       // D3 (Codex r2 #1): con un abono, el carrito completo no vuelve a cotizar un renglón que se reenvía igual (`totalDelRenglon`).
-      const conAbono = !asNewRound && order.items.length > 0 && (await abonoDeLaCuentaEnTx(tx, venueId, { id: order.id })) !== null
+      // Codex r7 #2: el abono, con el criterio de la puerta: filas de cobro o, en una cuenta vieja, el resumen sin propina.
+      const conAbono =
+        !asNewRound &&
+        order.items.length > 0 &&
+        ((await abonoDeLaCuentaEnTx(tx, venueId, { id: order.id })) !== null || cobradoDeLaCabecera(order).greaterThan(0))
       const reabrePorRonda = order.status === OrderStatus.COMPLETED
 
       // Etapa 3 del KDS: sólo una ronda de MESA manda su comanda a la pantalla (en mostrador nace al pagar). La marca viaja
@@ -2350,7 +2355,13 @@ export async function addItemsToOrder(
         // de hoy; recotizar todo con un precio que bajó dejaría la cuenta debajo de lo cobrado o rechazaría un alta válida. Lo que baja
         // la cantidad o el peso lo rechaza la guarda de abajo. Sin abono, como siempre (el cliente paga el precio de hoy).
         const totalDelRenglon = (
-          existente: { quantity: number; total: Prisma.Decimal; weightQuantity: Prisma.Decimal | null },
+          existente: {
+            quantity: number
+            total: Prisma.Decimal
+            weightQuantity: Prisma.Decimal | null
+            unitPrice: Prisma.Decimal
+            modifiers: { price: Prisma.Decimal; quantity: number }[]
+          },
           qty: number,
         ) => {
           const pesoAntes = new Prisma.Decimal(existente.weightQuantity ?? 0)
@@ -2358,11 +2369,14 @@ export async function addItemsToOrder(
           if (!conAbono || qty < existente.quantity || peso.lessThan(pesoAntes)) return lineTotalFor(qty)
           if (qty === existente.quantity && peso.equals(pesoAntes)) return existente.total
           if (weightedBase == null) return existente.total.plus(lineTotalFor(qty - existente.quantity))
-          // D3 «D» (Codex r5 #6, r6 #7): la pesada que sube queda en precio × peso de hoy, nunca debajo de lo que ya valía. Sumar «los
-          // gramos de más» (r4 #3) mezclaba el redondeo de otro camino y dejaba el renglón un centavo arriba o abajo de precio × peso,
-          // y la factura lo rechazaba.
-          // ponytail: con el precio rebajado, los gramos de más salen al precio viejo (nunca baja lo cobrado); muy raro.
-          return Prisma.Decimal.max(existente.total, lineTotalFor(qty))
+          // D3 (Codex r4 #3, r5 #6, r6 #7, r7 #4): con abono, la pesada que sube se cobra con el precio por kilo y los extras YA
+          // GUARDADOS en el renglón, nunca con el catálogo de hoy (la cuenta abierta conserva su precio, como Square): así cuadra siempre
+          // con la factura (precio × cantidad + extras del renglón) y nunca baja de lo que valía. Mismo redondeo que el de la petición.
+          const extrasGuardados = existente.modifiers.reduce(
+            (suma, m) => suma.plus(new Prisma.Decimal(m.price).mul(m.quantity ?? 1)),
+            new Prisma.Decimal(0),
+          )
+          return new Prisma.Decimal(importePorPesoDeLaPeticionCents(Number(existente.unitPrice), weightKg!) / 100).plus(extrasGuardados)
         }
 
         // ⭐ Idempotency: prefer externalId when provided
@@ -2735,7 +2749,7 @@ export async function addItemsToOrder(
           new Prisma.Decimal(ahora.total).lessThan(antes.total)
         )
       })
-      if (!asNewRound && bajaAlgo) await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId: order.id })
+      if (!asNewRound && bajaAlgo) await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId: order.id }, order)
       const newSubtotal = allItemsFromDb.reduce((sum, item) => sum + Number(item.total), 0)
 
       // 🔄 Recalculate percentage-based discounts when items are added

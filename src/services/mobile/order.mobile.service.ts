@@ -256,6 +256,7 @@ import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
   abonoDeLaCuentaEnTx,
+  alBajarElTotalEnTx,
   rechazarSiHayCobroEnLaTerminal,
   textoDeCuentaConAbono,
   totalSinPropinaDeLaCabecera,
@@ -4904,7 +4905,22 @@ export async function mergeOrdersInTransaction(
   const [target, source] = await Promise.all([
     tx.order.findFirst({
       where: { id: targetOrderId, venueId },
-      select: { id: true, orderNumber: true, status: true, paymentStatus: true, paidAmount: true, tableId: true, ...valesDeLaCuenta },
+      select: {
+        id: true,
+        orderNumber: true,
+        status: true,
+        paymentStatus: true,
+        paidAmount: true,
+        tipAmount: true,
+        tableId: true,
+        // D3 (Codex r7 #1): el total del destino ANTES de juntar, para la puerta.
+        subtotal: true,
+        discountAmount: true,
+        serviceChargeAmount: true,
+        contratoDePrecio: true,
+        taxAmount: true,
+        ...valesDeLaCuenta,
+      },
     }),
     tx.order.findFirst({
       where: { id: sourceOrderId, venueId },
@@ -5189,7 +5205,16 @@ export async function mergeOrdersInTransaction(
   const totals = await recalculateOrderTotals(target.id, 0, Number(freshTarget.paidAmount || 0), tx)
   const { syncAutomaticServiceChargesInTransaction } = await import('./service-charge.mobile.service')
   const chargeCapture: AutomaticServiceChargeCapture = { createdIds: [], deletedIds: [], recalculatedIds: [] }
-  const finalTotals = (await syncAutomaticServiceChargesInTransaction(tx, venueId, target.id, chargeCapture)) ?? totals
+  const finalTotals = (await syncAutomaticServiceChargesInTransaction(tx, venueId, target.id, chargeCapture, false)) ?? totals
+  // D3 «D» (Codex r7 #1): UNA comparación del total FINAL del destino contra el de antes de juntar (sin propina), no contra el
+  // intermedio: si baja con la terminal cobrándolo, espera; si sube (un cargo automático viejo que se va), entra.
+  await alBajarElTotalEnTx(tx, {
+    venueId,
+    orderId: target.id,
+    cabecera: target,
+    antesSinPropina: totalSinPropinaDeLaCabecera(target),
+    nuevoSinPropina: finalTotals.total,
+  })
   const currentTargetCharges = await targetChargeAmounts()
   for (const [id, amount] of currentTargetCharges) {
     const prior = priorTargetCharges.get(id)
