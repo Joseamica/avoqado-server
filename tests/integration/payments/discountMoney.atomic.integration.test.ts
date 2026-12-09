@@ -438,7 +438,7 @@ describe('new serialized discount behavior', () => {
       await fiscal.done
       await writer
     }
-    expect((await writer!).value).toMatchObject({ success: false, error: 'You have already used this coupon 1 time(s)' })
+    expect((await writer!).value).toMatchObject({ success: false, error: 'Este cliente ya usó este cupón 1 vez.' })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
   // Item-specific bases: ITEM reads the fresh targeted line (not the subtotal), BOGO the fresh quantity.
