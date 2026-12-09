@@ -1,0 +1,161 @@
+{
+  "pagina": "windows/cobro/caja-cerrada-al-cobrar",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "f960bda53b17049d1167be14e48a6418d93b9803",
+  "version": "2.25.77",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 29,
+      "cita": "label = \"Cobrar\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 488,
+      "cita": "text = primaryActionLabel ?: \"Cobrar ${cartState.totalDisplay}\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 3560,
+      "cita": "text = \"Ver carrito\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 29,
+      "cita": "fun tituloAbrir(nombre: String) = \"Abrir caja «$nombre»\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 366,
+      "cita": "* 🔴 LA PUERTA, antes de crear orden o pago (Task 16). La llama la pantalla justo antes de [startPaymentFlow] (su ÚNICO llamador"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 40,
+      "cita": "caja.ninguna -> DecisionDeCaja.Pasa"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
+      "linea": 40,
+      "cita": "etiquetaDelCampo: String = \"Monto inicial ($)\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
+      "linea": 132,
+      "cita": "text = if (revisando) \"Revisando…\" else \"Abrir caja\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 359,
+      "cita": "/** Sube cada vez que la cajera abre la caja desde la hoja: la pantalla vuelve a arrancar el cobro con el mismo carrito. */"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 381,
+      "cita": "/** Cerrar la hoja o el aviso sin abrir: el cobro no empieza (la pantalla sale y el carrito queda igual). */"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PuertaDeLaCajaUi.kt",
+      "linea": 12,
+      "cita": "* no empieza y el carrito se queda como estaba."
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3513
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "La puerta nunca espera a la red; los cobros que van por la cola (Cobrar, Vender tarjeta) siguen sin esperar a la apertura",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/HojaDeAbrirCaja.kt",
+      "linea": 31
+    },
+    {
+      "afirmacion": "En un «Cambio» el cobro va directo al SERVIDOR: sin confirmación de la apertura sale «La caja aún no llega al servidor» y no cobra",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/HojaDeAbrirCaja.kt",
+      "linea": 235
+    },
+    {
+      "afirmacion": "El «Cambio» usa la hoja con directoAlServidor",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangePaymentViewModel.kt",
+      "linea": 85
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Abrir la caja: sólo con canManageCashDrawer (puesto que opera el cajón; la misma regla que enseña «Caja» en Más)",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 42
+    },
+    {
+      "ruta": "Sin poder abrir: «Caja cerrada» con el texto del aviso",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 31
+    },
+    {
+      "ruta": "Título del aviso",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/HojaDeAbrirCaja.kt",
+      "linea": 57
+    },
+    {
+      "ruta": "Botón del aviso",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PuertaDeLaCajaUi.kt",
+      "linea": 35
+    },
+    {
+      "ruta": "Lo cobrado antes de abrir",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 80
+    },
+    {
+      "ruta": "Campo del fondo con lo cobrado antes",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 85
+    },
+    {
+      "ruta": "Error al abrir",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/HojaDeAbrirCaja.kt",
+      "linea": 179
+    },
+    {
+      "ruta": "Mesa: el turno cambió mientras se preparaba el pago; no se cobra",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 5824
+    },
+    {
+      "ruta": "Mesa: el intento conserva la caja del toque y nunca se registra en la nueva",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 3048
+    },
+    {
+      "ruta": "Vender tarjeta de regalo usa la misma puerta",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
+      "linea": 53
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 17,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

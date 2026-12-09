@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T15:34:18.840Z",
-  "approvedHash": "6187e11bcd3affbbc729e846eeee446f73e04066bfa6501cc3bec141a9ea9fe3",
+  "approvedAt": "2026-12-09T15:51:37.008Z",
+  "approvedHash": "c40c62a70f3e2b99822e696c401ec8a4256c4757f4f647829c74f0e2a39e1917",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -676,7 +676,7 @@
       ]
     },
     "dashboard/equipo/gestionar-turnos": {
-      "sha256": "d299d91c61983a4ea9cee0db845af42a698aea8f856189fb0ffb96c73bdf6f2d",
+      "sha256": "2c8f034cc00825e761cbe8fc696ad3e6f4042d3e9d8e79bf942c120f6788a536",
       "requiredPermissions": [
         "shifts:read"
       ]
@@ -1098,7 +1098,7 @@
       ]
     },
     "dashboard/terminales/elegir-caja-de-un-aparato": {
-      "sha256": "2a6e9038cd74024b893fcfd8c00bd80d8b07e6e3a86c823ed7c4fc8e01677838",
+      "sha256": "43c2f714eca4f3912ed2c9b44a8f5e512df3fbbc9d2839b77a9ac55f91862e29",
       "requiredPermissions": []
     },
     "dashboard/terminales/gestionar-terminales": {

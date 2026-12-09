@@ -9,9 +9,9 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-12-05
+lastVerified: 2026-12-09
 sourceRepo: avoqado-web-dashboard
-sourceRef: 47bb07bf49a382108c0e23efe424b8ecf0d4d062
+sourceRef: 130467f1f17c4d176fb3c6b7a774bec69c14ef93
 relatedArticles:
   - gestionar-terminales
   - asignar-permisos-roles
@@ -30,6 +30,8 @@ keywords:
   - necesitas el permiso administrar cajas
   - la terminal no deja elegir ninguna
   - no supimos si se guardó
+  - pide abrir caja al cobrar
+  - efectivo de un aparato sin caja
 ---
 
 ## Antes de empezar
@@ -37,7 +39,7 @@ keywords:
 Cada punto de venta (tablet o computadora) y cada terminal de cobro cobra su efectivo en una caja. De fábrica todos usan la **Caja principal**. En la ficha del aparato puedes cambiarlo:
 
 - **Caja principal**: el efectivo de ese aparato entra a la caja de siempre.
-- **Ninguna**: el punto de venta no pide abrir caja y no maneja efectivo. Su efectivo, si lo hubiera, sólo sale en **Cierre del día**. Sirve, por ejemplo, para una tablet que sólo toma pedidos o sólo cobra con tarjeta.
+- **Ninguna**: el punto de venta no pide abrir caja y no maneja efectivo. Si aun así cobra en efectivo, ese dinero no entra a ningún corte: en el panel lo ves en **Efectivo sin corte** (al final de **Ventas > Turnos de caja**) y en el punto de venta, en la fila **Sin caja** del **Cierre del día**. Sirve, por ejemplo, para una tablet que sólo toma pedidos o sólo cobra con tarjeta.
 
 Una **terminal de cobro** siempre cobra en una caja: no ofrece **Ninguna**. Las impresoras y las pantallas de cocina no tienen caja, así que en su ficha no aparece este renglón.
 
@@ -61,6 +63,8 @@ Lo que el aparato ya cobró antes del cambio no se mueve: se queda en la caja do
 **Sale «No supimos si se guardó: revisa la caja de este aparato.»** Se cortó la conexión o el servidor falló mientras guardaba. Recarga la ficha: el renglón dice cómo quedó de verdad. Si no cambió, vuelve a elegirla.
 
 **Sale «No se pudo cambiar la caja.» u otro aviso en rojo.** No se guardó y el selector regresa a la caja que tenía. Vuelve a intentarlo; si se repite, revisa que el aparato siga siendo de esta sucursal (recarga la página).
+
+**El punto de venta pide «Abrir caja «…»» al cobrar.** La caja de ese aparato está cerrada. Un cajero, gerente, administrador o dueño la abre ahí mismo con el fondo del cajón y la venta sigue sola; a otro puesto le sale «La caja «…» está cerrada. Pide a un gerente o a la cajera que la abra.» Si ese aparato no maneja efectivo, elige **Ninguna** y deja de pedirla.
 
 **En la terminal no aparece «Ninguna».** Es a propósito: una terminal de cobro siempre necesita una caja.
 

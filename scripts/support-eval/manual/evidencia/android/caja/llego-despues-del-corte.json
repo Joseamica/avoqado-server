@@ -1,0 +1,192 @@
+{
+  "pagina": "android/caja/llego-despues-del-corte",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "f960bda53b17049d1167be14e48a6418d93b9803",
+  "version": "2.25.77",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 741,
+      "cita": "label = \"Caja\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 74,
+      "cita": "HISTORY(\"Historial\"),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 180,
+      "cita": "text = if (isPartial) \"Corte parcial\" else \"Corte de caja\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 89,
+      "cita": "const val FRASE_CORTE_FIRMADO = \"Este corte ya no cambia, aunque después lleguen cobros hechos sin internet.\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 85,
+      "cita": "const val TITULO = \"Llegó después\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 141,
+      "cita": "\"CASH_SALE\" -> \"Venta en efectivo\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 142,
+      "cita": "\"PAY_IN\" -> \"Ingreso\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 143,
+      "cita": "\"PAY_OUT\" -> if (m.llave?.startsWith(\"srv-refund:\") == true) \"Devolución en efectivo\" else \"Retiro\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 574,
+      "cita": "text = ld.detalle(m, cierre),"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 92,
+      "cita": "const val VER_MAS = \"Ver más\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 593,
+      "cita": "Text(text = ld.VER_MAS, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 597,
+      "cita": "ReportRow(label = \"Total\", value = ld.importeConSigno(l.totalCents), isBold = true)"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 162,
+      "cita": "diferenciaCents > 0 -> \"Con lo que llegó después: sobrante ${formatMoneyFromCents(diferenciaCents)}\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 164,
+      "cita": "else -> \"Con lo que llegó después: sin diferencia\""
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 536,
+      "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir corte\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 235,
+      "cita": "p.printLine(LlegoDespues.TITULO.uppercase())"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 242,
+      "cita": "if (l.siguiente != null) p.printLine(\"Hay más: velos en la pantalla.\")"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3587
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin conexión el corte dice «Diferencia por confirmar» en vez de Sobrante o Faltante",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 60
+    },
+    {
+      "afirmacion": "«Ver más» pide la siguiente página al SERVIDOR (GET /history?sesionId=&llegoDespuesCursor=): necesita conexión",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 4445
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Antes: «Caja» en Más sólo con canManageCashDrawer (puesto que opera el cajón y aparato que no está en «Ninguna»)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 395
+    },
+    {
+      "ruta": "Límite (a): la tablet pide el historial sin pageSize",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 2234
+    },
+    {
+      "ruta": "Límite (a): el SERVIDOR da 20 cortes por página si no se pide otro tamaño",
+      "archivo": "avoqado-server/src/controllers/mobile/cash-drawer.mobile.controller.ts",
+      "linea": 351
+    },
+    {
+      "ruta": "Límite (b): un corte sin foto del desglose (de antes de D1) se lee con la consulta de siempre",
+      "archivo": "avoqado-server/src/services/shared/desgloseAlFirmar.ts",
+      "linea": 9
+    },
+    {
+      "ruta": "Límite (b): el conciliador del efectivo mira 7 días atrás",
+      "archivo": "avoqado-server/src/jobs/cash-drawer-reconciler.job.ts",
+      "linea": 44
+    },
+    {
+      "ruta": "Al cerrar: «Última actividad de X: HH:mm» de las otras cajas calladas",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 169
+    },
+    {
+      "ruta": "El SERVIDOR manda las otras cajas POS calladas más de 60 s y menos de 12 h",
+      "archivo": "avoqado-server/src/services/mobile/cash-drawer.mobile.service.ts",
+      "linea": 189
+    },
+    {
+      "ruta": "Cierre del día: «Sin caja» en la tabla «Cajas»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CierreDelDiaPorCaja.kt",
+      "linea": 36
+    },
+    {
+      "ruta": "Cierre del día: título de la tabla",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/EndOfDayScreen.kt",
+      "linea": 160
+    },
+    {
+      "ruta": "Cierre del día en Más",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 750
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 17,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

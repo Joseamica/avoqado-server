@@ -1,0 +1,152 @@
+{
+  "pagina": "dashboard/caja/efectivo-sin-corte",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "130467f1f17c4d176fb3c6b7a774bec69c14ef93",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 252,
+      "cita": "\"title\": \"Efectivo sin corte\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Shift/components/CashDrawerSection.tsx",
+      "linea": 242,
+      "cita": "<EfectivoSinCorte />"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 254,
+      "cita": "\"day\": \"Día\","
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-server/src/services/shared/efectivoSinCorte.ts",
+      "linea": 79,
+      "cita": "/** Día de negocio (YYYY-MM-DD, 4:00 a 4:00 en la zona de la sucursal). */"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 257,
+      "cita": "\"total_other\": \"{{count}} movimientos · {{amount}}\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 260,
+      "cita": "\"time\": \"Hora del cobro\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 258,
+      "cita": "\"viewSale\": \"Ver venta\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Shift/components/EfectivoSinCorte.tsx",
+      "linea": 145,
+      "cita": "<th className=\"px-4 py-2 font-medium\">{t('drawer.device')}</th>"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 264,
+      "cita": "\"by\": \"Cobró\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Shift/components/EfectivoSinCorte.tsx",
+      "linea": 177,
+      "cita": "{lista.isFetchingNextPage ? t('drawer.loading') : t('drawer.after.more')}"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/services/shared/avisosDeCaja.ts",
+      "linea": 327,
+      "cita": "title: devolucion ? 'Una devolución en efectivo no quedó en ningún corte' : 'Un cobro en efectivo no quedó en ningún corte',"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/services/shared/avisosDeCaja.ts",
+      "linea": 331,
+      "cita": "actionLabel: 'Ver el efectivo sin corte',"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/services/shared/avisosDeCaja.ts",
+      "linea": 330,
+      "cita": "actionUrl: `/venues/${venue.slug}/shifts?fecha=${diaDeNegocioDe(new Date(p.hora), venue.timezone || 'America/Mexico_City')}`,"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "shifts:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 240
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "src/pages/Shift/components/EfectivoSinCorte.tsx",
+      "linea": 56
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 9144
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Sin payments:read la sección no se pinta",
+      "archivo": "src/pages/Shift/components/EfectivoSinCorte.tsx",
+      "linea": 91
+    },
+    {
+      "ruta": "Destinatarios: OWNER y ADMIN, sólo si la sucursal alguna vez tuvo caja, uno por pago",
+      "archivo": "avoqado-server/src/services/shared/avisosDeCaja.ts",
+      "linea": 6
+    },
+    {
+      "ruta": "Texto del aviso: «Revísalo en «Efectivo sin corte» del Cierre del día.»",
+      "archivo": "avoqado-server/src/services/shared/avisosDeCaja.ts",
+      "linea": 328
+    },
+    {
+      "ruta": "Vacío",
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 255
+    },
+    {
+      "ruta": "Sin shifts:read la ruta dice «Acceso denegado»",
+      "archivo": "src/locales/es/common.json",
+      "linea": 675
+    },
+    {
+      "ruta": "En la tablet: fila «Sin caja» del Cierre del día",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CierreDelDiaPorCaja.kt",
+      "linea": 36
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 17,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
