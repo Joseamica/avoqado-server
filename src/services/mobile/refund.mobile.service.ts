@@ -5,6 +5,7 @@
  * Creates a refund Payment + VenueTransaction + optional cash drawer event.
  */
 
+import cuid from 'cuid'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError } from '../../errors/AppError'
 import { GiftCardError } from '../giftCards/giftCardErrors'
@@ -17,6 +18,7 @@ import {
 } from '../shared/paymentShiftClaim'
 import { esCantidadPositivaEnCentavos } from '../shared/devueltoDeUnCobro'
 import { tomarCandadoPrimerSobreEnTx } from '../storeCredit/primerSobreLock'
+import { declararSinVentaNuevaEnTx } from '../shared/dineroYaRecibido'
 import { Decimal } from '@prisma/client/runtime/library'
 
 // ============================================================================
@@ -102,9 +104,14 @@ export async function createRefund(params: CreateRefundParams) {
     })
     const shiftId = shiftClaim.shiftId
 
+    // hz:ddfcd1d0:D5 (B): una devolución siempre pasa, también en una sucursal con las ventas apagadas (la base sólo niega ventas nuevas).
+    const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+    await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'devolucion')
+
     // Step 1: Create a refund placeholder order
     const order = await tx.order.create({
       data: {
+        id: idDeLaVenta,
         venueId,
         // 🔴 La orden testigo cae en el MISMO turno que su `Payment` de abajo: se reusa el
         // `shiftId` ya RECLAMADO arriba, nunca una segunda consulta. Si el claim falló (el

@@ -134,7 +134,8 @@ describe('emailService.sendEmailWithResult', () => {
 
         const result = await freshEmailService.sendEmailWithResult(payload)
 
-        expect(result).toEqual({ ok: false, transient: true, errorCode: 'EMAIL_SERVICE_UNAVAILABLE' })
+        // `notSent`: nada salió del servidor (hz:77bc0e80:D42); quien reintenta sabe que no hay un correo en duda.
+        expect(result).toEqual({ ok: false, transient: true, errorCode: 'EMAIL_SERVICE_UNAVAILABLE', notSent: true })
       } finally {
         process.env.RESEND_API_KEY = previousKey
       }

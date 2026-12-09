@@ -407,7 +407,8 @@ export const CreateSupplierPricingSchema = z.object({
       pricePerUnit: costoQueSeGuarda('El precio por unidad debe ser mayor a cero'),
       unit: z.nativeEnum(Unit),
       minimumQuantity: z.number().positive().default(1),
-      bulkDiscount: z.number().min(0).max(1).optional(),
+      // Menor a 1: con 100 % la orden salía a $0 (D42, Codex r1 #9; en producción 0 tarifas con descuento, 7-dic).
+      bulkDiscount: z.number().min(0).lt(1, 'El descuento por volumen debe ser menor al 100 %').optional(),
       effectiveFrom: z.string().datetime(),
       effectiveTo: z.string().datetime().optional(),
     })
@@ -564,6 +565,10 @@ export const GetPurchaseOrdersQuerySchema = z.object({
     supplierId: z.string().cuid().optional(),
     startDate: z.string().datetime().optional(),
     endDate: z.string().datetime().optional(),
+    pendingOnly: z.enum(['true', 'false'], { message: 'El filtro Por enviar debe ser verdadero o falso' }).optional(),
+    pendingCountOnly: z.enum(['true', 'false'], { message: 'El indicador de sólo conteo debe ser verdadero o falso' }).optional(),
+    pendingPage: z.string().optional(),
+    search: z.string().optional(),
   }),
 })
 
