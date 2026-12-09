@@ -158,6 +158,48 @@ describe('POST /mobile/.../orders/:orderId/discounts/coupon · cupón en Mesas',
     expect((await prisma.couponCode.findUniqueOrThrow({ where: { id: cc.id } })).currentUses).toBe(1)
   })
 
+  it('🔴 con el dueño de la mesa prendido: otro MESERO no lo pone, el suyo sí, y la CAJERA cobra la mesa con UN canje', async () => {
+    const n = await negocio()
+    await prisma.venueSettings.update({ where: { venueId: n.venueId }, data: { enforceTableOwnership: true } })
+    const persona = async (rol: StaffRole, nombre: string) => {
+      const id = (
+        await prisma.staff.create({
+          data: { email: `${nombre}-${randomUUID()}@staff.test`, firstName: nombre, lastName: 'D2', active: true },
+        })
+      ).id
+      await prisma.staffVenue.create({ data: { venueId: n.venueId, staffId: id, role: rol } })
+      return { 'x-test-actor': id, 'x-test-role': rol, id }
+    }
+    const suyo = await persona(StaffRole.WAITER, 'mesero')
+    const otro = await persona(StaffRole.WAITER, 'otro')
+    const cajera = await persona(StaffRole.CASHIER, 'cajera')
+    const o = await cuenta(n, 100, { type: 'DINE_IN', servedById: suyo.id })
+    const d = await prisma.discount.create({
+      data: { venueId: n.venueId, name: 'Cumple 20', type: 'PERCENTAGE', value: 20, scope: 'ORDER', active: true, isStackable: true },
+    })
+    const codigo = `MES${randomUUID().slice(0, 6).toUpperCase()}`
+    const cc = await prisma.couponCode.create({ data: { discountId: d.id, code: codigo } })
+    const ponerComo = (quien: Record<string, string>) =>
+      request(app)
+        .post(`/api/v1/mobile/venues/${n.venueId}/orders/${o.id}/discounts/coupon`)
+        .set({ 'x-test-actor': quien['x-test-actor'], 'x-test-role': quien['x-test-role'] })
+        .send({ couponCode: codigo })
+
+    expect((await ponerComo(otro)).status).toBe(403)
+    expect(await prisma.orderDiscount.count({ where: { orderId: o.id } })).toBe(0)
+    const r = await ponerComo(suyo)
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ success: true, data: { amount: 20, newOrderTotal: 80 } })
+
+    const pago = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/orders/${o.id}/pay`)
+      .set({ 'x-test-actor': cajera.id, 'x-test-role': 'CASHIER' })
+      .send({ tip: 0, staffId: cajera.id, idempotencyKey: `cobro-${randomUUID()}`, amount: 8000 })
+    expect(pago.status).toBe(200)
+    expect(pago.body.payment).toMatchObject({ orderPaymentStatus: 'PAID' })
+    expect(await prisma.couponRedemption.count({ where: { couponCodeId: cc.id } })).toBe(1)
+  })
+
   it('regresión: sin «Canjear cupones» ni «Editar órdenes» de fábrica (cocina) la ruta contesta 403 y no escribe', async () => {
     const n = await negocio()
     const o = await cuenta(n, 100)
