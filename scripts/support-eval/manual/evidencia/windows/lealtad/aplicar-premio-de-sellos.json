@@ -1,7 +1,7 @@
 {
   "pagina": "windows/lealtad/aplicar-premio-de-sellos",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4",
+  "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959",
   "version": "2.25.74-escritorio (rama feat/sellos-combo, sin publicar; hz:ca384958:D3)",
   "pasos": [
     {
@@ -37,13 +37,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 1161,
+      "linea": 1172,
       "cita": "text = \"Premio: $etiqueta\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 426,
+      "linea": 437,
       "cita": "else -> \"Se calcula al cobrar\""
     },
     {
@@ -55,19 +55,19 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 1177,
+      "linea": 1188,
       "cita": "contentDescription = \"Quitar premio\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 1166,
+      "linea": 1177,
       "cita": "Text(text = faltante"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt",
-      "linea": 181,
+      "linea": 189,
       "cita": "return \"Agrega $lista para usar el premio\""
     }
   ],
@@ -89,7 +89,7 @@
     {
       "ruta": "No aplica a esta venta",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 424
+      "linea": 435
     },
     {
       "ruta": "Revisa el premio",
@@ -109,7 +109,7 @@
     {
       "ruta": "Si el renglón dice «Agrega … para usar el premio» (falta el producto del premio)",
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt",
-      "linea": 181
+      "linea": 189
     },
     {
       "ruta": "Si dice «Esta venta ya se está cobrando por partes: su premio no se puede cambiar.»",
@@ -124,17 +124,17 @@
     {
       "ruta": "Combo con tarjeta rechazada: «Reintentar»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 7854
+      "linea": 7908
     },
     {
       "ruta": "Combo con tarjeta rechazada: «Cancelar»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 8519
+      "linea": 8575
     },
     {
       "ruta": "Combo: con «Salir» el premio queda en la venta sin confirmar y regresa solo si no se cobró",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 8643
+      "linea": 8699
     }
   ],
   "aparato": {

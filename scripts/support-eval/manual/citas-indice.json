@@ -1182,7 +1182,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -1190,7 +1190,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/domain/EntradaDeTarjetas.kt": [
@@ -1228,7 +1228,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "android/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo",
@@ -1260,7 +1260,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo",
@@ -1850,25 +1850,25 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/data/PremioPorAplicar.kt": [
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt": [
@@ -1878,7 +1878,7 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/domain/SelloDeLaVenta.kt": [
@@ -2750,7 +2750,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
@@ -2770,11 +2770,11 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt": [
@@ -2910,7 +2910,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
@@ -2962,7 +2962,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -3024,7 +3024,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
@@ -3084,7 +3084,7 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -3092,7 +3092,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -3450,7 +3450,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -3458,11 +3458,11 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/domain/UpsellAcceptor.kt": [
@@ -3528,7 +3528,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -3572,7 +3572,7 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -3580,7 +3580,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/maquina-de-efectivo/cobrar-en-la-maquina-de-efectivo",
@@ -3606,7 +3606,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
@@ -3634,7 +3634,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
@@ -3702,7 +3702,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
@@ -3754,7 +3754,7 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -3762,7 +3762,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
@@ -3798,7 +3798,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -3822,7 +3822,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -3844,7 +3844,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -3852,7 +3852,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "c8fd294b264e1342d06aa275630224072a72c9f4"
+        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/MenuDelAparato.kt": [

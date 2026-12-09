@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.22.2
 sourceRepo: avoqado-android
-sourceRef: c8fd294b264e1342d06aa275630224072a72c9f4
+sourceRef: 7df5ea3daa28f5a8ff18c1fa72e2bd873becf959
 deviceTested: 2026-11-25
 keywords:
   - aplicar premio de sellos
@@ -46,7 +46,7 @@ Es en *Cobrar*, con la venta en el carrito. El cliente enseña la tarjeta digita
 - Si dice «Esta venta ya se está cobrando por partes: su premio no se puede cambiar.», el premio ya no se cambia en esa venta.
 - Si al escanear sale «Tarjeta no encontrada» («Esa tarjeta no es de un cliente de este negocio. Puedes elegir al cliente a mano desde el carrito.»), la tarjeta es de otro negocio o ya no sirve: toca *Entendido* y elige al cliente desde el carrito (*Agregar cliente*, o *Cambiar cliente* si ya hay uno). Si sale «No se pudo leer la tarjeta», vuelve a escanearla o elígelo desde el carrito. Ninguno de los dos ofrece crear un producto: no des de alta el código de una tarjeta como producto.
 - Si al cobrar sale «Revisa el premio», el premio no quedó como lo anunció el carrito: revisa el total antes de entregar.
-- Combo (app más nueva, un solo pago) y tarjeta rechazada: *Reintentar* con otra, o *Cancelar* y reescanear para efectivo; con *Salir* el premio regresa solo si no se cobró.
+- Combo (app más nueva, un solo pago: *Dividir cuenta* en gris) y tarjeta rechazada: *Reintentar* con otra, o *Cancelar* y reescanear para efectivo; con *Salir* el premio regresa solo si no se cobró.
 
 ## Sin internet
 
