@@ -6,6 +6,8 @@
  * para ese lote) y, si el movimiento es toda la entrada del lote, lleva ese mismo importe (I1). Las cinco formas de abajo son las de
  * los cinco sitios que siembran lotes.
  */
+import fs from 'fs'
+import path from 'path'
 import type { Prisma } from '@prisma/client'
 import { BatchStatus, RawMaterialMovementType, Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -47,6 +49,16 @@ const aMediasSinLigar = (inicial: number, restante: number, costo: number) => ({
   },
 })
 
+/** Lo que el omit global de `src/utils/prismaClient.ts` esconde de cada tabla, leído de su texto (no se importa: crearía el cliente). */
+const omitGlobalDe = (llave: string) => {
+  const texto = fs.readFileSync(path.join(__dirname, '../../../../src/utils/prismaClient.ts'), 'utf8')
+  const omit = /const serverOnlyOmit = (\{[\s\S]*?\n\}) as const/.exec(texto)?.[1] ?? ''
+  const bloque = new RegExp(`\\b${llave}:\\s*\\{([^}]*)\\}`).exec(omit)?.[1] ?? ''
+  return Object.fromEntries([...bloque.matchAll(/(\w+):\s*true/g)].map(m => [m[1], true]))
+}
+const OMIT_DEL_LOTE = omitGlobalDe('stockBatch')
+const OMIT_DEL_MOVIMIENTO = omitGlobalDe('rawMaterialMovement')
+
 const sinLigado = ({ ligado: _ligado, ...datos }: { ligado: boolean } & Record<string, unknown>) => datos
 
 describe('sembrarLote (T9b, E24)', () => {
@@ -59,9 +71,18 @@ describe('sembrarLote (T9b, E24)', () => {
 
       expect(batch).toEqual({ id: 'lote-1' })
       expect(lote).toHaveBeenCalledTimes(1)
-      expect(lote).toHaveBeenCalledWith({ data: f.lote })
-      expect(movimiento).toHaveBeenCalledWith({ data: { ...sinLigado(f.movimiento), batchId: 'lote-1' } })
-      expect(JSON.stringify([lote.mock.calls, movimiento.mock.calls])).not.toContain('remainingValue')
+      expect(lote).toHaveBeenCalledWith({ data: f.lote, omit: OMIT_DEL_LOTE })
+      expect(movimiento).toHaveBeenCalledWith({ data: { ...sinLigado(f.movimiento), batchId: 'lote-1' }, omit: OMIT_DEL_MOVIMIENTO })
+      expect(JSON.stringify([lote.mock.calls[0][0].data, movimiento.mock.calls[0][0].data])).not.toContain('remainingValue')
+    })
+
+    // Codex r1 #1 (A1): `prisma/seed.ts` abre su propio cliente, sin el omit global; apagado, el RETURNING de los dos create no
+    // puede traer las columnas nuevas. Las llaves son las MISMAS del omit global de `src/utils/prismaClient.ts`.
+    it('ninguno de los dos create pide las columnas nuevas, con cualquier cliente (las mismas llaves que el omit global)', async () => {
+      const { lote, movimiento, tx } = txFalsa()
+      await sembrarLote(tx, false, aMediasSinLigar(30, 10, 4))
+      expect(lote.mock.calls[0][0].omit).toEqual(OMIT_DEL_LOTE)
+      expect(movimiento.mock.calls[0][0].omit).toEqual(OMIT_DEL_MOVIMIENTO)
     })
 
     it('un lote consumido a medias con el movimiento ligado: tal cual', async () => {
@@ -70,8 +91,8 @@ describe('sembrarLote (T9b, E24)', () => {
 
       await sembrarLote(tx, false, f)
 
-      expect(lote).toHaveBeenCalledWith({ data: f.lote })
-      expect(movimiento).toHaveBeenCalledWith({ data: { ...sinLigado(f.movimiento), batchId: 'lote-1' } })
+      expect(lote).toHaveBeenCalledWith({ data: f.lote, omit: OMIT_DEL_LOTE })
+      expect(movimiento).toHaveBeenCalledWith({ data: { ...sinLigado(f.movimiento), batchId: 'lote-1' }, omit: OMIT_DEL_MOVIMIENTO })
     })
 
     it('el movimiento que no liga el lote sale SIN batchId, como hoy', async () => {
@@ -80,7 +101,7 @@ describe('sembrarLote (T9b, E24)', () => {
 
       await sembrarLote(tx, false, f)
 
-      expect(movimiento).toHaveBeenCalledWith({ data: sinLigado(f.movimiento) })
+      expect(movimiento).toHaveBeenCalledWith({ data: sinLigado(f.movimiento), omit: OMIT_DEL_MOVIMIENTO })
       expect(movimiento.mock.calls[0][0].data).not.toHaveProperty('batchId')
     })
   })

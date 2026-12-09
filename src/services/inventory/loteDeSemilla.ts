@@ -38,6 +38,14 @@ export type MovimientoDeSemilla = Omit<Prisma.RawMaterialMovementUncheckedCreate
   costImpact?: number | null
 }
 
+/**
+ * Apagado, ninguno de los dos `create` pide las columnas nuevas (Codex r1 #1): `prisma/seed.ts` abre su PROPIO cliente, sin el omit
+ * global de `src/utils/prismaClient.ts`, y el RETURNING las traería. Son las MISMAS llaves de ese omit (no se importa: crearía el
+ * cliente); `loteDeSemilla.test.ts` las compara contra su texto.
+ */
+const SIN_EL_IMPORTE_DEL_LOTE = { remainingValue: true } as const
+const SIN_EL_CREDITO_DEL_MOVIMIENTO = { cogsCredit: true, cogsCreditQuantity: true, cogsCreditAfterReversal: true } as const
+
 export async function sembrarLote(
   tx: Tx,
   prendido: boolean,
@@ -45,8 +53,11 @@ export async function sembrarLote(
 ) {
   const { ligado, ...datos } = movimiento
   if (!prendido) {
-    const batch = await tx.stockBatch.create({ data: lote })
-    await tx.rawMaterialMovement.create({ data: ligado ? { ...datos, batchId: batch.id } : datos })
+    const batch = await tx.stockBatch.create({ data: lote, omit: SIN_EL_IMPORTE_DEL_LOTE })
+    await tx.rawMaterialMovement.create({
+      data: ligado ? { ...datos, batchId: batch.id } : datos,
+      omit: SIN_EL_CREDITO_DEL_MOVIMIENTO,
+    })
     return batch
   }
 
