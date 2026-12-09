@@ -52,7 +52,8 @@ describe('casos dorados — el intérprete de referencia', () => {
       hash.update(file)
       hash.update(readFileSync(resolve(ROOT, 'golden', file)))
     }
-    expect(hash.digest('hex')).toBe('51e3733e88d7eb8185bb5b8e7e18b4a9d7feadfce5803549f3e50b7cc793d5d5')
+    // D3 (hz:41d22374:D3): cambia a propósito, por el renglón «Régimen:» debajo del RFC.
+    expect(hash.digest('hex')).toBe('dc1dfe81b5127c6d2385f734c3c0020cc1c1f775593531f70bcbd254ccf267cc')
   })
 
   it.each(PAPER_WIDTHS)('EXCHANGE golden renders signed groups and the difference at width %i', width => {

@@ -18,8 +18,19 @@ describe('resolveEmisor — merchant → principal → legacy', () => {
       legalName: B.legalName,
       rfc: B.rfc,
       lugarExpedicion: '06700',
+      regimenFiscal: null,
       source: 'merchant',
     })
+  })
+  it('hz:41d22374:D3 el régimen viaja con SU emisor (el que cobró), nunca el del principal', () => {
+    const conRegimen = venue({
+      fiscalEmisors: [
+        { ...A, regimenFiscal: '601 General de Ley Personas Morales' },
+        { ...B, regimenFiscal: '626 Régimen Simplificado de Confianza (RESICO)' },
+      ],
+    })
+    expect(resolveEmisor(conRegimen, 'maB')).toMatchObject({ rfc: B.rfc, regimenFiscal: '626 Régimen Simplificado de Confianza (RESICO)' })
+    expect(resolveEmisor(conRegimen, null)).toMatchObject({ rfc: A.rfc, regimenFiscal: '601 General de Ley Personas Morales' })
   })
   it('efectivo (sin cuenta) → el principal', () => {
     expect(resolveEmisor(venue({}), null)).toMatchObject({ rfc: A.rfc, source: 'principal' })
@@ -35,7 +46,13 @@ describe('resolveEmisor — merchant → principal → legacy', () => {
   })
   it('sin emisores → las columnas legacy de Venue, SIN lugar de expedición', () => {
     const v = venue({ fiscalEmisors: [], principalEmisorId: null, legacy: { legalName: 'VIEJO SA', rfc: 'VIE900101AAA' } })
-    expect(resolveEmisor(v, 'maA')).toEqual({ legalName: 'VIEJO SA', rfc: 'VIE900101AAA', lugarExpedicion: null, source: 'legacy' })
+    expect(resolveEmisor(v, 'maA')).toEqual({
+      legalName: 'VIEJO SA',
+      rfc: 'VIE900101AAA',
+      lugarExpedicion: null,
+      regimenFiscal: null, // hz:41d22374:D3: el RFC legacy no trae régimen: no se imprime
+      source: 'legacy',
+    })
   })
   it('sin emisores ni legacy → null: el bloque fiscal no imprime nada', () => {
     expect(resolveEmisor(venue({ fiscalEmisors: [], principalEmisorId: null }), null)).toBeNull()

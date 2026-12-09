@@ -47,6 +47,7 @@ const venue = {
       legalName: 'TESTARUDO CAFE S.A.P.I. DE C.V.',
       rfc: 'TCA2501231A6',
       lugarExpedicion: '06600',
+      regimenFiscal: '626',
       merchantConfigs: [{ merchantAccountId: 'maA' }, { merchantAccountId: null }],
     },
   ],
@@ -147,6 +148,10 @@ describe('buildReceiptInput', () => {
     const lines = interpret(CANONICAL_LAYOUT, input, 48)
     expect(lines.length).toBeGreaterThan(0)
     for (const l of lines) if (l.kind === 'text') expect(l.double ? l.text.length * 2 : l.text.length).toBeLessThanOrEqual(48)
+  })
+
+  it('D3 la vista previa y el MCP imprimen el régimen del emisor con su nombre', () => {
+    expect(buildVenueInfo(venue as never).fiscalEmisors[0].regimenFiscal).toBe('626 Régimen Simplificado de Confianza (RESICO)')
   })
 
   it('buildVenueInfo es el MISMO mapeo que usa buildReceiptInput (no se duplica)', () => {

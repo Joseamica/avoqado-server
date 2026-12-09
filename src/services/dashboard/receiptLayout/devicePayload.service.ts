@@ -1,13 +1,14 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
+import { regimenParaElTicket } from '@/services/fiscal/satCatalog'
 import { getReceiptLayout } from './receiptLayout.service'
 
 /**
  * Las columnas de CADA emisor que consume el recibo. 🔴 La firma fiscal del venue (`venueSignatures.ts`) hashea
  * EXACTAMENTE éstas: una prueba falla si el recibo empieza a leer una columna que la firma no cubre.
  */
-export const RECEIPT_EMISOR_COLUMNS = ['id', 'legalName', 'rfc', 'lugarExpedicion'] as const
+export const RECEIPT_EMISOR_COLUMNS = ['id', 'legalName', 'rfc', 'lugarExpedicion', 'regimenFiscal'] as const
 /** Las de cada asociación comercio-emisor que consume el recibo (spec §5.7.4). */
 export const RECEIPT_ASSOCIATION_COLUMNS = ['merchantAccountId'] as const
 
@@ -39,6 +40,7 @@ export const RECEIPT_VENUE_SELECT = {
       legalName: true,
       rfc: true,
       lugarExpedicion: true,
+      regimenFiscal: true,
       merchantConfigs: {
         // Estable también: la lista `merchantAccountIds` de cada emisor viaja al aparato.
         orderBy: [{ merchantAccountId: 'asc' }, { id: 'asc' }] as Prisma.MerchantFiscalConfigOrderByWithRelationInput[],
@@ -63,6 +65,7 @@ type VenueDelRecibo = {
     legalName: string
     rfc: string
     lugarExpedicion: string | null
+    regimenFiscal: string | null
     merchantConfigs: Array<{ merchantAccountId: string | null }>
   }>
 }
@@ -92,11 +95,14 @@ export function buildReceiptInfo(venue: VenueDelRecibo) {
     rfc: principal?.rfc ?? null,
     lugarExpedicion: principal?.lugarExpedicion ?? null,
     // — lo nuevo, aditivo —
+    // D3: el régimen del principal, para la TPV, que imprime el emisor principal.
+    regimenFiscal: regimenParaElTicket(principal?.regimenFiscal),
     fiscalEmisors: emisores.map(e => ({
       id: e.id ?? null,
       legalName: e.legalName,
       rfc: e.rfc,
       lugarExpedicion: e.lugarExpedicion ?? null,
+      regimenFiscal: regimenParaElTicket(e.regimenFiscal),
       merchantAccountIds: (e.merchantConfigs ?? []).map(m => m.merchantAccountId).filter((id): id is string => Boolean(id)),
     })),
     principalEmisorId: principal?.id ?? null,

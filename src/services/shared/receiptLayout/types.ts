@@ -82,6 +82,8 @@ export interface ReceiptFiscalEmisor {
   rfc: string
   lugarExpedicion: string | null
   merchantAccountIds: string[]
+  /** D3: «<clave> <nombre>» del c_RegimenFiscal, listo para imprimir. Opcional: un servidor viejo no lo manda. */
+  regimenFiscal?: string | null
 }
 
 /** Lo que del venue necesita el ticket: viaja en receiptInfo (spec § 5.6 y 7.3). */
