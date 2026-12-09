@@ -863,9 +863,10 @@ describe('existing discount policies', () => {
   it('D2: un cupón de un % que pide aprobación se rechaza y no escribe', async () => {
     await prisma.discount.update({ where: { id: discountId }, data: { requiresApproval: true } })
     const o = await newOrder()
+    // El camino del CUPÓN (applyCouponCode) conserva su texto en inglés: no es de D2-rechazo-en-español (hz:feb65e93:D2).
     expect(await tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId, true)).toMatchObject({
       success: false,
-      error: 'Este descuento requiere aprobación: no se puede aplicar desde la terminal',
+      error: 'This discount requires manager approval',
     })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
