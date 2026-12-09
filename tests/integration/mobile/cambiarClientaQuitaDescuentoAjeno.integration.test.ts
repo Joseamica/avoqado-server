@@ -332,13 +332,14 @@ describe('🔴 hz:1b1ff063:D1: cambiar la clienta quita sólo los descuentos exc
     expect(await descuentosDe(orden.id)).toEqual([grupo.id, promoId].sort())
   })
 
-  it('control (Codex r4 #2): el cupón que también es de una acompañante se queda mientras ella siga en la cuenta', async () => {
+  it('Codex r6 #1: como al ponerlo, sólo cuenta la titular: el cupón que también es de una acompañante se va con la que sale', async () => {
+    // La caja sólo lo da sin código a la TITULAR que lo tiene asignado; sin Ana, ya no tiene a quién darse (Beto es acompañante).
     const asignacion = await prisma.customerDiscount.create({ data: { discountId: asignadoConCuponId, customerId: betoId, active: true } })
     try {
       const orden = await cuentaDeAnaConSusDescuentos()
-      await prisma.orderCustomer.create({ data: { orderId: orden.id, customerId: betoId, isPrimary: false } })
+      await prisma.orderCustomer.create({ data: { orderId: orden.id, customerId: betoId, isPrimary: true } })
       await updateOrderDetails(venueId, orden.id, { customerId: '' })
-      expect(await descuentosDe(orden.id)).toEqual([asignadoConCuponId, promoId].sort())
+      expect(await descuentosDe(orden.id)).toEqual([promoId])
     } finally {
       await prisma.customerDiscount.delete({ where: { id: asignacion.id } })
     }

@@ -4440,16 +4440,10 @@ async function descuentosDeOtraClientaPorQuitar(
   const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, paymentStatus: true } })
   if (!order || ['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status) || ['PAID', 'REFUNDED'].includes(order.paymentStatus))
     return []
-  // Lo exclusivo que se va es lo ASIGNADO a la que sale y no a quien se queda: la titular nueva y las acompañantes. Las acompañantes son
-  // las ligas NO primarias: la primaria es de quien abrió la cuenta y cambiar la titular no la toca (Codex r5 #2). Una promoción con
-  // código que no está asignada a nadie (la de grupo de la tienda) no es de la clienta y se queda (Codex r5 #1); por eso, si el dueño le
-  // quita la asignación a la que sale con la cuenta abierta, ese descuento también se queda (r4 #2, en huecos extremadamente raros).
-  const acompanantes = await tx.orderCustomer.findMany({
-    where: { orderId, isPrimary: false, customerId: { not: clienteAnterior } },
-    select: { customerId: true },
-    take: TOPE_DE_FILAS_DE_OTRA_CLIENTA,
-  })
-  const quedan = [...new Set([...(clienteNuevo ? [clienteNuevo] : []), ...acompanantes.map(a => a.customerId)])]
+  // Lo exclusivo que se va es lo ASIGNADO a la que sale y no a la titular nueva: la misma regla con que la caja lo PONE (sólo mira a la
+  // titular de la cuenta, `applyOrderDiscountInTransaction`), así que las acompañantes no cuentan (Codex r5 #2 y r6 #1). Una promoción con
+  // código que no está asignada a nadie (la de grupo de la tienda) no es de la clienta y se queda (Codex r5 #1). Lo que queda fuera
+  // (asignación borrada con la cuenta abierta, promoción de grupo también asignada a la que sale) está en huecos extremadamente raros.
   const [directas, sellos] = await Promise.all([
     tx.orderDiscount.findMany({
       where: {
@@ -4460,11 +4454,7 @@ async function descuentosDeOtraClientaPorQuitar(
             loyaltyTransactionId: null,
             isManual: false,
             discount: {
-              AND: [
-                descuentoDeOtraClientaWhere(venueId, null),
-                { customerDiscounts: { some: { customerId: clienteAnterior } } },
-                ...(quedan.length ? [{ customerDiscounts: { none: { customerId: { in: quedan } } } }] : []),
-              ],
+              AND: [descuentoDeOtraClientaWhere(venueId, clienteNuevo), { customerDiscounts: { some: { customerId: clienteAnterior } } }],
             },
           },
           { loyaltyTransaction: { is: { customerId: clienteAnterior } } },
