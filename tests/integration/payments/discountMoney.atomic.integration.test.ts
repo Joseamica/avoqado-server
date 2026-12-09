@@ -324,7 +324,8 @@ describe('new serialized discount behavior', () => {
       }
       expect((await writer!).error).toBeUndefined()
       const after = await snapshot(o.id)
-      expect(after.discount).toBe(['manual', 'coupon'].includes(name) ? 65 : 70)
+      // hz:9520ac8a:D2: el cupón recalcula como el motor (D5), así que mide igual que el predefinido y el automático.
+      expect(after.discount).toBe(name === 'manual' ? 65 : 70)
       expect(after.version).toBe(o.version)
     },
   )
