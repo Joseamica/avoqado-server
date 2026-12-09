@@ -62,6 +62,8 @@ export interface OrganizationVenue {
   status: VenueStatus
   /** CEDIS = almacén: el DASHBOARD lo deja en la lista pero no lo cuenta como tienda (hz:ddfcd1d0:D5). */
   operationalRole: VenueOperationalRole
+  /** Ventas apagadas: el DASHBOARD no la cuenta como tienda activa (hz:f32fb920:D8). Campo aditivo. */
+  salesEnabled: boolean
   createdAt: Date
   metrics: {
     revenue: number
@@ -988,6 +990,7 @@ export async function getOrganizationVenues(orgId: string, filter?: DateRangeFil
       status: true,
       // CEDIS (Codex r3 #5): el almacén se queda en la lista para navegar a él; el DASHBOARD lo excluye de «Tiendas Activas» y del Top 5.
       operationalRole: true,
+      salesEnabled: true,
       createdAt: true,
     },
     orderBy: { name: 'asc' },
@@ -1040,6 +1043,7 @@ export async function getOrganizationVenues(orgId: string, filter?: DateRangeFil
       state: venue.state,
       status: venue.status,
       operationalRole: venue.operationalRole, // campo nuevo, aditivo (CEDIS, Codex r3 #5)
+      salesEnabled: venue.salesEnabled, // aditivo (hz:f32fb920:D8)
       createdAt: venue.createdAt,
       metrics: {
         revenue: currentRevenue,
