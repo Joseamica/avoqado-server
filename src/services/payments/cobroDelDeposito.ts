@@ -24,6 +24,20 @@ export const CATEGORIA_COBRO_EN_CANCELADA = 'DEPOSIT_PAID_ON_CANCELLED_RESERVATI
 export const MOTIVO_PLAZO_VENCIDO = 'Reservation deposit payment window expired'
 export const MOTIVO_SESION_VENCIDA = 'Stripe Checkout session expired'
 const MOTIVOS_DE_VENCIMIENTO_DEL_DEPOSITO = [MOTIVO_PLAZO_VENCIDO, MOTIVO_SESION_VENCIDA]
+/** La canceló el vencimiento del plazo (sus dos escritores). «SYSTEM» solo no basta: también cancela una clase que canceló el negocio. */
+const cancelaPorVencimiento = (r: { cancelledBy?: string | null; cancellationReason?: string | null }) =>
+  r.cancelledBy === 'SYSTEM' && MOTIVOS_DE_VENCIMIENTO_DEL_DEPOSITO.includes(r.cancellationReason ?? '')
+
+/**
+ * Lo que lee la página de la clienta (hz:fa9494ad:D15). Si alguien canceló antes de que pagara, el aviso de Stripe y el barrido dejan
+ * «EXPIRED» igual: ahí no hubo depósito (como D8), para que no diga que se le pasó el plazo. Sin autor guardado, se deja como está.
+ */
+export const depositoParaLaClienta = <T extends string | null>(r: {
+  status: string
+  depositStatus: T
+  cancelledBy?: string | null
+  cancellationReason?: string | null
+}): T | null => (r.status === 'CANCELLED' && r.depositStatus === 'EXPIRED' && r.cancelledBy && !cancelaPorVencimiento(r) ? null : r.depositStatus)
 
 export type DesenlaceDelCobro = 'CONFIRMADA' | 'COBRADA_EN_CANCELADA' | 'COBRADA' | 'SIN_CAMBIO'
 
@@ -58,11 +72,7 @@ export async function registrarCobroDelDeposito(
   // las vencidas de su clase: si la tenía, aquí se espera a que termine y se lee la clase ya cancelada (con la misma sentencia, la
   // lectura de antes de esperar la veía viva). Si este cobro aparta primero y la revive, la cancelación la vuelve a cancelar después
   // con su devolución. Sin candado de clase aquí: ése trajo un interbloqueo (0-r6) y dos regresiones (0-r7).
-  const vencida =
-    r.status === 'CANCELLED' &&
-    r.depositStatus === 'EXPIRED' &&
-    r.cancelledBy === 'SYSTEM' &&
-    MOTIVOS_DE_VENCIMIENTO_DEL_DEPOSITO.includes(r.cancellationReason ?? '')
+  const vencida = r.status === 'CANCELLED' && r.depositStatus === 'EXPIRED' && cancelaPorVencimiento(r)
   const vencidaPorElPlazo = vencida && !(r.classSessionId && (await claseCancelada(tx, r.classSessionId)))
   const confirmar = r.status === 'PENDING' || r.status === 'CONFIRMED' || vencidaPorElPlazo
   await tx.reservation.update({
