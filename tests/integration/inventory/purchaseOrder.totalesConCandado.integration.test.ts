@@ -423,8 +423,10 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
 
     const aviso = await http.post(path).send(otraLlave())
     expect(aviso).toMatchObject({ status: 409, body: { code: 'PURCHASE_ORDER_DUPLICATE', details: { id: segunda.body.data.id } } })
-    expect(aviso.body.details.matchingIds).toEqual([segunda.body.data.id, primera.body.data.id])
-    expect(await http.post(path).send({ ...otraLlave(), allowDuplicateOf: aviso.body.details.matchingIds })).toMatchObject({ status: 201 })
+    expect(aviso.body.details.alsoMatching).toEqual([{ id: primera.body.data.id, orderNumber: primera.body.data.orderNumber }])
+    expect(
+      await http.post(path).send({ ...otraLlave(), allowDuplicateOf: [aviso.body.details.id, aviso.body.details.alsoMatching[0].id] }),
+    ).toMatchObject({ status: 201 })
   })
 
   it.each(['DRAFT', 'PENDING_APPROVAL', 'REJECTED', 'APPROVED', 'SENT'] as const)(
@@ -587,7 +589,7 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
             id: created[0].value.id,
             orderNumber: created[0].value.orderNumber,
             createdAt: expect.any(Date),
-            matchingIds: [created[0].value.id],
+            alsoMatching: [],
           },
         }),
       }),

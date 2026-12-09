@@ -958,10 +958,11 @@ async function checkDuplicatePurchaseOrder(
   `
   const [existing] = matches
   if (existing) {
-    // One confirmation covers every identical order seen here (100 = what `allowDuplicateOf` accepts).
+    // The panel lists every one of these before offering «create another»: nothing is confirmed unseen (100 = what
+    // `allowDuplicateOf` accepts).
     throw new ConflictError(`La orden ${existing.orderNumber} tiene los mismos artículos de este proveedor.`, 'PURCHASE_ORDER_DUPLICATE', {
       ...existing,
-      matchingIds: matches.map(order => order.id),
+      alsoMatching: matches.slice(1).map(({ id, orderNumber }) => ({ id, orderNumber })),
     })
   }
 }
