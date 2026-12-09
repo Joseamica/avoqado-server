@@ -20,15 +20,40 @@ export async function esDuenoDeEstaOrganizacionOSuperadmin(
 ): Promise<boolean> {
   if (await esSuperadminDeLaSesion(sesion)) return true
   if (!sesion?.userId || !organizationId) return false
+  return tieneFilaDeDueno(sesion.userId, organizationId)
+}
 
+/**
+ * El DUEÑO de ESTA organización, en su propia sesión de negocio, aunque no tenga ficha en la sucursal (hz:34572469:D1):
+ * sin esto la dueña sin ficha recibía 403 en «Activar cobros», en el KYC y en las pantallas de organización, mientras
+ * `checkPermission` sí la dejaba entrar. Misma fila que arriba (y que el respaldo «dueño de la org» de `checkPermission`),
+ * sin superadmin (cada puerta lo resuelve a su modo) y sólo desde el DASHBOARD de la propia persona (`esSesionDelPanel`).
+ */
+export async function esDuenoDeLaOrgEnSuSesion(sesion: SesionDelPanel | undefined | null, organizationId: string): Promise<boolean> {
+  if (!sesion?.userId || !organizationId || !esSesionDelPanel(sesion)) return false
+  return tieneFilaDeDueno(sesion.userId, organizationId)
+}
+
+/** Lo que el respaldo necesita de la sesión: quién es y desde dónde entró. */
+export type SesionDelPanel = {
+  userId?: string
+  isImpersonating?: boolean
+  venueId?: string
+  origen?: string
+  terminalSerialNumber?: string
+}
+
+/**
+ * Sólo el DASHBOARD de la propia persona: ni «Ver como», ni la ayuda por WhatsApp, ni una sesión de aparato abierta por
+ * PIN (POS, firmada con `origen: 'POS'`; TPV, con `terminalSerialNumber`), que es de UNA sucursal (Codex r1, D1).
+ */
+function esSesionDelPanel(sesion: SesionDelPanel): boolean {
+  return !sesion.isImpersonating && sesion.venueId !== 'support-personal' && !sesion.origen && !sesion.terminalSerialNumber
+}
+
+async function tieneFilaDeDueno(staffId: string, organizationId: string): Promise<boolean> {
   const fila = await prisma.staffOrganization.findFirst({
-    where: {
-      staffId: sesion.userId,
-      organizationId,
-      isActive: true,
-      role: 'OWNER',
-      staff: { active: true },
-    },
+    where: { staffId, organizationId, isActive: true, role: 'OWNER', staff: { active: true } },
     select: { id: true },
   })
   return !!fila

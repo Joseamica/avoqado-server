@@ -21,6 +21,9 @@ jest.mock('@/utils/prismaClient', () => ({
     staffVenue: {
       findFirst: jest.fn(),
     },
+    staffOrganization: {
+      findFirst: jest.fn(),
+    },
   },
 }))
 
@@ -201,5 +204,64 @@ describe('checkOrganizationAccess Middleware (factory)', () => {
     await mw(mockReq as Request, mockRes as Response, mockNext)
     expect(statusMock).toHaveBeenCalledWith(403)
     expect(mockNext).not.toHaveBeenCalled()
+  })
+})
+
+// ──────────────────────────────────────────────────────────────────
+// hz:34572469:D1 — el DUEÑO de la organización sin ficha en sus sucursales
+// ──────────────────────────────────────────────────────────────────
+describe('🔴 dueño de la organización sin ficha (hz:34572469:D1)', () => {
+  let statusMock: jest.Mock
+  let mockRes: Partial<Response>
+  let mockNext: NextFunction
+  const req = (extra: Record<string, unknown> = {}) =>
+    ({
+      params: { orgId: 'org_123' },
+      authContext: { userId: 'user_123', venueId: 'venue_otra', orgId: 'org_123', role: 'MANAGER', ...extra },
+    }) as unknown as Request
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    statusMock = jest.fn(() => mockRes as Response)
+    mockRes = { status: statusMock, json: jest.fn() }
+    mockNext = jest.fn()
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(null)
+    ;(prisma.staffOrganization.findFirst as jest.Mock).mockResolvedValue(null)
+  })
+
+  it.each([
+    ['checkOwnerAccess', checkOwnerAccess],
+    ['checkOrganizationAccess(false)', checkOrganizationAccess(false)],
+    ['checkOrganizationAccess(true)', checkOrganizationAccess(true)],
+  ])('%s: con membresía OWNER activa de ESTA organización pasa', async (_n, mw) => {
+    ;(prisma.staffOrganization.findFirst as jest.Mock).mockResolvedValue({ id: 'so_1' })
+    await mw(req(), mockRes as Response, mockNext)
+    expect(mockNext).toHaveBeenCalledWith()
+    expect(statusMock).not.toHaveBeenCalled()
+    expect(prisma.staffOrganization.findFirst).toHaveBeenCalledWith({
+      where: { staffId: 'user_123', organizationId: 'org_123', isActive: true, role: 'OWNER', staff: { active: true } },
+      select: { id: true },
+    })
+  })
+
+  it.each([
+    ['checkOwnerAccess', checkOwnerAccess],
+    ['checkOrganizationAccess(true)', checkOrganizationAccess(true)],
+  ])('%s: sin ficha ni membresía de dueño sigue en 403', async (_n, mw) => {
+    await mw(req(), mockRes as Response, mockNext)
+    expect(statusMock).toHaveBeenCalledWith(403)
+    expect(mockNext).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['«Ver como»', { isImpersonating: true }],
+    ['la sesión de ayuda por WhatsApp', { venueId: 'support-personal' }],
+    ['una sesión del POS por PIN', { origen: 'POS' }],
+    ['una sesión de la TPV', { terminalSerialNumber: 'AVQD-123' }],
+  ])('desde %s el respaldo de dueño NO abre (ni consulta la membresía)', async (_n, extra) => {
+    ;(prisma.staffOrganization.findFirst as jest.Mock).mockResolvedValue({ id: 'so_1' })
+    await checkOwnerAccess(req(extra), mockRes as Response, mockNext)
+    expect(statusMock).toHaveBeenCalledWith(403)
+    expect(prisma.staffOrganization.findFirst).not.toHaveBeenCalled()
   })
 })
