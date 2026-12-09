@@ -45,7 +45,8 @@ const productosDelNegocio = (filas: ProductoFila[]) =>
       ? filas.filter(f => where.id.in.includes(f.id)).map(f => ({ active: true, deletedAt: null, soldByWeight: false, name: f.id, ...f }))
       : []) as never)
 const catalogoSano = () => {
-  prismaMock.menuCategory.count.mockImplementation((async ({ where }: any) => (where.deletedAt ? 0 : where.id.in.length)) as never)
+  prismaMock.menuCategory.count.mockImplementation((async ({ where }: any) =>
+    where.deletedAt || where.active === false ? 0 : where.id.in.length) as never)
 }
 const datosEscritos = () => (prismaMock.loyaltyConfig.update.mock.calls[0][0] as any).data
 
@@ -173,6 +174,12 @@ describe('combo en la configuración', () => {
       await expect(
         updateLoyaltyConfig('v1', { stampRewardParts: [PAN, { tipo: 'CATEGORIA', categoryId: 'c-borrada' }] as any }),
       ).rejects.toThrow('Esa categoría ya no existe')
+      // Codex r2 #2: una categoría pausada (inactiva) tampoco entra como parte nueva.
+      prismaMock.menuCategory.count.mockImplementation((async ({ where }: any) =>
+        where.active === false ? 1 : where.deletedAt ? 0 : where.id.in.length) as never)
+      await expect(
+        updateLoyaltyConfig('v1', { stampRewardParts: [PAN, { tipo: 'CATEGORIA', categoryId: 'c-pausada' }] as any }),
+      ).rejects.toThrow('Esa categoría está pausada')
       prismaMock.menuCategory.count.mockResolvedValue(0 as never)
       await expect(
         updateLoyaltyConfig('v1', { stampRewardParts: [PAN, { tipo: 'CATEGORIA', categoryId: 'c-ajena' }] as any }),

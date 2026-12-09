@@ -111,6 +111,24 @@ describe('limpieza · la vuelta propia del combo no cobrado', () => {
     expect((liberar.mock.calls[0] as any)[0].id).toBe('o-004')
   })
 
+  it('Codex r2 #1: si la consulta de candidatas gasta el minuto, la vuelta igual procesa la primera y el cursor avanza', async () => {
+    const consultas = enLaBase([1, 2, 3].map(candidata))
+    let reloj = 0
+    const base = prismaMock.$queryRaw.getMockImplementation()!
+    prismaMock.$queryRaw.mockImplementation((async (...a: unknown[]) => {
+      reloj += 61_000
+      return (base as any)(...a)
+    }) as any)
+    const liberar = jest.fn().mockResolvedValue('seQueda')
+    const job = new AbandonedOrdersCleanupJob({ lote: 10, liberarCombo: liberar, ahora: () => reloj })
+    await job.liberarCombosNoCobrados()
+    expect(liberar.mock.calls.map(c => c[0].id)).toEqual(['o-001'])
+    liberar.mockClear()
+    await job.liberarCombosNoCobrados()
+    expect(liberar.mock.calls.map(c => c[0].id)).toEqual(['o-002'])
+    expect(consultas).toHaveLength(2)
+  })
+
   it('una candidata que falla (su transacción se agotó): logger.warn, el cursor avanza y la de atrás se cancela', async () => {
     enLaBase([1, 2].map(candidata))
     const liberar = jest

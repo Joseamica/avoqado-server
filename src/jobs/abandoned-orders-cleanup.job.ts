@@ -191,7 +191,8 @@ export class AbandonedOrdersCleanupJob {
           context: 'abandoned-orders-cleanup.findStampCombos',
         })
         for (const c of pagina) {
-          if (this.ahora() - inicio >= PRESUPUESTO_DE_LA_VUELTA_MS) return r
+          // Codex r2 #1: la primera candidata de la vuelta siempre se procesa (aunque la consulta gastara el minuto): el cursor avanza.
+          if (r.revisadas > 0 && this.ahora() - inicio >= PRESUPUESTO_DE_LA_VUELTA_MS) return r
           r.revisadas += 1
           try {
             const d = await this.liberarCombo(c, umbral)

@@ -427,6 +427,10 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
       if ((await db.menuCategory.count({ where: { venueId, id: { in: categoriasNuevas }, deletedAt: { not: null } } })) > 0) {
         throw new BadRequestError('Esa categoría ya no existe: elige otra')
       }
+      // Codex r2 #2 (S1): una categoría pausada tampoco entra como parte NUEVA; las ya guardadas no se vuelven a juzgar.
+      if ((await db.menuCategory.count({ where: { venueId, id: { in: categoriasNuevas }, active: false } })) > 0) {
+        throw new BadRequestError('Esa categoría está pausada: elige otra')
+      }
     }
   }
 
