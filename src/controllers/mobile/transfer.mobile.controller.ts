@@ -69,7 +69,8 @@ export const createTransfer = async (req: Request, res: Response, next: NextFunc
       notes,
     })
 
-    return res.status(201).json({ success: true, data: result })
+    // Las apps del POS instaladas leen la transferencia en la raíz; `data` se queda (hz:8a5afd58:D1)
+    return res.status(201).json({ success: true, ...result, data: result })
   } catch (error) {
     next(error)
   }
