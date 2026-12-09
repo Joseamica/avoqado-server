@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: LOYALTY_PROGRAM
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 87f1204933250cc2ba48d9e42ad5568a5748448c
+sourceRef: 00d34218848b80d4bb0a3f4751a02c88b67fd761
 keywords:
   - tarjeta de sellos
   - cartilla de sellos
@@ -33,6 +33,8 @@ keywords:
   - regalar varias cosas juntas
   - actualiza estas cajas antes de guardar un combo
   - el combo no sale en la tienda en línea
+  - este premio se canjea en la caja al cobrar
+  - los combos todavía no están disponibles
 ---
 
 ## Antes de empezar
@@ -57,5 +59,5 @@ El programa de lealtad es para los negocios que lo tienen incluido en su plan. N
 - Con *1 de una categoría* se regala la pieza más cara de esa categoría que venga en la cuenta. Lo que se vende por peso no se elige como premio.
 - Si el premio ya no se vende o no existe, sale «Ese producto ya no se vende: elige otro para que el premio se pueda canjear.» (o «Esa categoría ya no existe: …»). Elige otro y guarda.
 - Con algo elegido en *¿Qué da sello?* o *¿Qué se regala?* puede salir «N cajas todavía no aplican esta regla» con cada caja y su versión: regalan lo más caro y pueden anunciar un sello que no suma. Actualiza Android y Windows a la 2.25.70 o más nueva (iPad o iPhone aún no). Si no sabe cuáles, sale un aviso general.
-- Si sale «No se pudo guardar», el texto de debajo trae la razón.
-- *Combo (varias partes)* regala de 2 a 5 partes juntas. Si sale «Actualiza estas cajas antes de guardar un combo:», actualízalas (iPad o iPhone aún no). Se canjea sólo en la caja al cobrar, no en línea.
+- Con «No se pudo guardar», la razón va debajo.
+- *Combo (varias partes)*: de 2 a 5 partes juntas. Si sale «Actualiza estas cajas antes de guardar un combo:», actualízalas (iPad o iPhone aún no). Se canjea sólo en la caja al cobrar; la tienda en línea todavía no ofrece combos.

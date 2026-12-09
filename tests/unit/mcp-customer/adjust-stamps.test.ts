@@ -273,33 +273,16 @@ describe('stamp_card_status (certificada): no filtra stampCardId', () => {
     expect('stampCardId' in out).toBe(false)
   })
 
-  it('S6: un premio combo por canjear trae sus partes con nombre; uno de una parte sale exactamente como antes', async () => {
+  it('S6: tool certificada, un premio combo sale igual que antes (sin partes); las partes van en la vista previa de redeem_stamp_reward', async () => {
     const prisma = jest.requireMock('@/utils/prismaClient').default
-    prisma.stampReward.findMany.mockResolvedValue([
-      {
-        id: 'rw-combo',
-        rewardLabel: 'Pan y café',
-        rewardType: 'FREE_PRODUCT',
-        expiresAt: null,
-        parts: [
-          { tipo: 'PRODUCTO', productId: 'p-pan', nombre: 'Pan' },
-          { tipo: 'CATEGORIA', categoryId: 'k-cafe', nombre: 'Cafés', productIds: ['p-cafe'] },
-        ],
-      },
-      {
-        id: 'rw-cafe',
-        rewardLabel: 'Café',
-        rewardType: 'FREE_PRODUCT',
-        expiresAt: null,
-        parts: [{ tipo: 'PRODUCTO', productId: 'p-cafe', nombre: 'Café' }],
-      },
-    ])
+    const premio = { id: 'rw-combo', rewardLabel: 'Pan y café', rewardType: 'FREE_PRODUCT', expiresAt: null }
+    prisma.stampReward.findMany.mockResolvedValue([premio])
 
     const out = parse(await handlers.get('stamp_card_status')!({ venueId: 'v1', customerId: 'c1' }, {}))
 
-    expect(out.rewardsToClaim).toEqual([
-      { id: 'rw-combo', rewardLabel: 'Pan y café', rewardType: 'FREE_PRODUCT', expiresAt: null, parts: ['Pan', 'Cafés'] },
-      { id: 'rw-cafe', rewardLabel: 'Café', rewardType: 'FREE_PRODUCT', expiresAt: null },
-    ])
+    expect(prisma.stampReward.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ select: { id: true, rewardLabel: true, rewardType: true, expiresAt: true } }),
+    )
+    expect(out.rewardsToClaim).toEqual([premio])
   })
 })

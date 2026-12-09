@@ -18,7 +18,7 @@ import {
 } from '@/services/dashboard/loyalty.dashboard.service'
 import { getCardDesign, saveCardDesign } from '@/services/wallet/cardDesign.service'
 import { adjustStamps, contarVersionDeCartilla, getStampCardStatus } from '@/services/wallet/stampLedger.service'
-import { leerPartes, leerPartesDeConfig, tieneVariasPartes, type ParteDeConfig } from '@/services/wallet/partesDelPremio'
+import { leerPartesDeConfig, type ParteDeConfig } from '@/services/wallet/partesDelPremio'
 import { redeemStampReward, vistaPreviaDelCanje } from '@/services/wallet/redeemStampReward.service'
 import { OFERTA_DE_CANJE_CAMBIO, previaDelCanjeEnCuenta, redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { planGateMessage } from '../planGate'
@@ -911,16 +911,12 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       const { stampCardId: _stampCardId, ...estado } = await getStampCardStatus(venueId, customerId)
       const pendientes = await prisma.stampReward.findMany({
         where: { venueId, customerId, status: 'PENDING' },
-        select: { id: true, rewardLabel: true, rewardType: true, expiresAt: true, parts: true },
+        select: { id: true, rewardLabel: true, rewardType: true, expiresAt: true },
         orderBy: { createdAt: 'asc' },
       })
-      // S6 (hz:ca384958:D3): un combo trae el nombre de cada parte; uno de una parte sale exactamente como antes (tool certificada).
-      const rewardsToClaim = pendientes.map(({ parts, ...premio }) => {
-        const nombres = tieneVariasPartes(parts) ? leerPartes(parts)?.map(p => p.nombre) : undefined
-        return nombres ? { ...premio, parts: nombres } : premio
-      })
 
-      return text({ ok: true, ...estado, rewardsToClaim })
+      // S6 (hz:ca384958:D3): tool certificada, su salida no cambia; las partes de un combo se ven en la vista previa de redeem_stamp_reward.
+      return text({ ok: true, ...estado, rewardsToClaim: pendientes })
     },
   )
 
