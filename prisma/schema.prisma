@@ -3553,7 +3553,7 @@ model RawMaterialMovement {
   // Cost impact
   costImpact Decimal? @db.Decimal(10, 4) // How this affected total cost
 
-  // Lo que acreditó un REGRESO (reversa de una venta cancelada) de una venta nueva, aunque sea $0, en pesos y centavos; NULL en todo
+  // Lo que acreditó un REGRESO (lo que un reembolso devuelve al inventario) de una venta nueva, aunque sea $0, en pesos y centavos; NULL en todo
   // movimiento de hoy. `cogsCreditQuantity` es la cantidad que ese regreso tomó del fondo (`min(q, lo que quedaba)`: el fondo resta
   // ésta y no la cantidad física) y `cogsCreditAfterReversal` dice si, al valuarse, su venta ya tenía la reversa aplicada. Las escriben
   // sólo los escritores prendidos; el `omit` global de Prisma las esconde de toda consulta de hoy (hz:77bc0e80:D41).

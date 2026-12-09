@@ -1,20 +1,6 @@
--- «Lotes con importe» (hz:77bc0e80:D41, F1, T2): SÓLO agrega, sin carga. Seis columnas todas NULL (sin DEFAULT: no reescriben
--- filas) y la tabla del interruptor con su fila «lotes». Con el interruptor apagado el servidor responde exactamente lo de hoy; el
--- importe de los lotes lo carga la tarea de encendido, no esta migración.
-
--- AlterTable
-ALTER TABLE "PurchaseOrderItem" ADD COLUMN     "valuedAtLineRate" BOOLEAN;
-
--- AlterTable
-ALTER TABLE "RawMaterialMovement" ADD COLUMN     "cogsCredit" DECIMAL(18,2),
-ADD COLUMN     "cogsCreditAfterReversal" BOOLEAN,
-ADD COLUMN     "cogsCreditQuantity" DECIMAL(12,3);
-
--- AlterTable
-ALTER TABLE "StockBatch" ADD COLUMN     "remainingValue" DECIMAL(18,2);
-
--- AlterTable
-ALTER TABLE "InterVenueTransferAllocation" ADD COLUMN     "valueDispatched" DECIMAL(18,2);
+-- «Lotes con importe» (hz:77bc0e80:D41, F1, T2), 1 de 5: la tabla del interruptor con su fila «lotes». SÓLO agrega, sin carga: el
+-- importe de los lotes lo carga la tarea de encendido, no estas migraciones. Con el interruptor apagado el servidor responde exactamente
+-- lo de hoy. Las columnas nuevas van en las cuatro migraciones siguientes, una tabla por archivo; esta no altera ninguna tabla.
 
 -- CreateTable
 CREATE TABLE "ValuationSwitch" (

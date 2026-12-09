@@ -7,14 +7,37 @@
  *  - las tres fechas del interruptor son `TIMESTAMPTZ(3)` (la carga las escribe con el reloj de la base, también desde `psql`: una
  *    columna sin zona dependería de la zona de la sesión);
  *  - el `omit` global de Prisma (`serverOnlyOmit`) esconde las seis columnas, para que ninguna consulta de hoy las devuelva.
+ *
+ * Y va en CINCO carpetas, una tabla por archivo (mismo porqué que `inventoryWasteMigrationLockSafety.test.ts`): Prisma manda cada
+ * `migration.sql` como un lote y Postgres lo envuelve en una transacción implícita, así que cada `ALTER TABLE … ADD COLUMN` toma
+ * ACCESS EXCLUSIVE y lo suelta hasta el COMMIT. Una venta toma `FOR UPDATE` sobre `StockBatch` y luego inserta en `RawMaterialMovement`:
+ * una migración que alterara las dos en un mismo lote se cruzaría con ella. Por eso cada archivo altera UNA tabla, y abre con
+ * `SET LOCAL lock_timeout = '5s'` para no formar a las ventas detrás de un lector largo. Y la lista blanca de abajo hace que cualquier
+ * otra sentencia (un `UPDATE`, `WITH … UPDATE`, `DO $$`, un índice, un `DROP`…) rompa la prueba.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 
 const ROOT = path.resolve(__dirname, '../../..')
-const MIGRATION = fs.readFileSync(path.join(ROOT, 'prisma/migrations/20261209180000_lotes_con_importe/migration.sql'), 'utf8')
+const MIGRACIONES = path.join(ROOT, 'prisma/migrations')
 const SCHEMA = fs.readFileSync(path.join(ROOT, 'prisma/schema.prisma'), 'utf8')
 const PRISMA_CLIENT = fs.readFileSync(path.join(ROOT, 'src/utils/prismaClient.ts'), 'utf8')
+
+/** Las cinco carpetas de esta fase, en el orden en que corren: la tabla nueva y luego una tabla existente por archivo. */
+const INTERRUPTOR = '20261209180000_lotes_con_importe'
+const TABLA_POR_CARPETA = {
+  '20261209180100_lotes_con_importe_renglon_de_compra': 'PurchaseOrderItem',
+  '20261209180200_lotes_con_importe_movimiento': 'RawMaterialMovement',
+  '20261209180300_lotes_con_importe_lote': 'StockBatch',
+  '20261209180400_lotes_con_importe_traslado': 'InterVenueTransferAllocation',
+} as const
+const CARPETAS = [INTERRUPTOR, ...Object.keys(TABLA_POR_CARPETA)]
+
+/** El SQL de una carpeta; vacío si no existe (la prueba «sólo estas cinco carpetas» es la que lo dice). */
+const leer = (carpeta: string) => {
+  const archivo = path.join(MIGRACIONES, carpeta, 'migration.sql')
+  return fs.existsSync(archivo) ? fs.readFileSync(archivo, 'utf8') : ''
+}
 
 /** Las sentencias ejecutables: sin comentarios de línea, partidas por `;`, con el espacio en blanco colapsado. */
 const statements = (sql: string) =>
@@ -24,7 +47,24 @@ const statements = (sql: string) =>
     .map(statement => statement.replace(/\s+/g, ' ').trim())
     .filter(Boolean)
 
-const SENTENCIAS = statements(MIGRATION)
+const POR_CARPETA: Record<string, string[]> = Object.fromEntries(CARPETAS.map(carpeta => [carpeta, statements(leer(carpeta))]))
+const SENTENCIAS = CARPETAS.flatMap(carpeta => POR_CARPETA[carpeta])
+
+const LOCK_TIMEOUT = `SET LOCAL lock_timeout = '5s'`
+const CREATE_INTERRUPTOR =
+  'CREATE TABLE "ValuationSwitch" ( "id" TEXT NOT NULL, "loadedAt" TIMESTAMPTZ(3), "boletoHasta" TIMESTAMPTZ(3), "rescateEn" TIMESTAMPTZ(3), ' +
+  'CONSTRAINT "ValuationSwitch_pkey" PRIMARY KEY ("id") )'
+const INSERT_INTERRUPTOR = `INSERT INTO "ValuationSwitch" ("id") VALUES ('lotes') ON CONFLICT DO NOTHING`
+const COLUMNA_SIMPLE = '"[^"]+" [A-Z]+(?:\\(\\d+,\\d+\\))?'
+/** Lo único que un `ALTER TABLE` de esta fase puede hacer: agregar columnas de un tipo, sin `NOT NULL` ni `DEFAULT`. */
+const ALTER_PERMITIDO = new RegExp(
+  `^ALTER TABLE "(?:${Object.values(TABLA_POR_CARPETA).join('|')})" ADD COLUMN ${COLUMNA_SIMPLE}(?:, ADD COLUMN ${COLUMNA_SIMPLE})*$`,
+)
+const tablasAlteradas = (sentencias: string[]) =>
+  sentencias.flatMap(sentencia => {
+    const alter = /^ALTER TABLE "([^"]+)"/.exec(sentencia)
+    return alter ? [alter[1]] : []
+  })
 
 /** Las seis columnas: tabla, columna, tipo SQL exacto (sin `NOT NULL` ni `DEFAULT`) y su línea en `schema.prisma`. */
 const COLUMNAS = [
@@ -52,7 +92,15 @@ function columnasAgregadas(): Record<string, string> {
 
 const modelo = (nombre: string) => new RegExp(`^model ${nombre} \\{([\\s\\S]*?)^\\}`, 'm').exec(SCHEMA)?.[1] ?? ''
 
-describe('migración de lotes con importe (T2): sólo agrega, sin carga', () => {
+describe('migración de lotes con importe (T2): sólo agrega, sin carga, una tabla por archivo', () => {
+  it('no hay más carpetas de esta fase que las cinco', () => {
+    const halladas = fs
+      .readdirSync(MIGRACIONES)
+      .filter(nombre => nombre.startsWith('2026120918') && nombre.includes('lotes_con_importe'))
+      .sort()
+    expect(halladas).toEqual(CARPETAS)
+  })
+
   it('(a) agrega exactamente las seis columnas, todas NULL y sin DEFAULT', () => {
     const agregadas = columnasAgregadas()
     expect(agregadas).toEqual(Object.fromEntries(COLUMNAS.map(([tabla, columna, tipo]) => [`${tabla}.${columna}`, tipo])))
@@ -64,11 +112,30 @@ describe('migración de lotes con importe (T2): sólo agrega, sin carga', () => 
 
   it('(b) no trae ningún UPDATE ni DELETE, y la única fila que inserta es la del interruptor «lotes» con sus fechas nulas', () => {
     expect(SENTENCIAS.filter(s => /^(UPDATE|DELETE)\b/i.test(s))).toEqual([])
-    expect(SENTENCIAS.filter(s => /^INSERT\b/i.test(s))).toEqual([
-      `INSERT INTO "ValuationSwitch" ("id") VALUES ('lotes') ON CONFLICT DO NOTHING`,
-    ])
+    expect(SENTENCIAS.filter(s => /^INSERT\b/i.test(s))).toEqual([INSERT_INTERRUPTOR])
     // la fila `deuda` no es de esta fase (llega en F4)
-    expect(MIGRATION).not.toMatch(/'deuda'/)
+    expect(CARPETAS.map(leer).join('\n')).not.toMatch(/'deuda'/)
+  })
+
+  it('lista blanca: toda sentencia ejecutable es el lock_timeout, un ADD COLUMN sin más, el CREATE TABLE del interruptor o su INSERT', () => {
+    expect(SENTENCIAS.length).toBeGreaterThan(0)
+    const fuera = SENTENCIAS.filter(
+      s => s !== LOCK_TIMEOUT && s !== CREATE_INTERRUPTOR && s !== INSERT_INTERRUPTOR && !ALTER_PERMITIDO.test(s),
+    )
+    expect(fuera).toEqual([])
+  })
+
+  it('una tabla por archivo: cada ALTER TABLE va solo en su carpeta, tras SET LOCAL lock_timeout; la del interruptor no altera nada', () => {
+    expect(Object.fromEntries(CARPETAS.map(carpeta => [carpeta, tablasAlteradas(POR_CARPETA[carpeta])]))).toEqual({
+      [INTERRUPTOR]: [],
+      ...Object.fromEntries(Object.entries(TABLA_POR_CARPETA).map(([carpeta, tabla]) => [carpeta, [tabla]])),
+    })
+    for (const carpeta of Object.keys(TABLA_POR_CARPETA)) {
+      expect(POR_CARPETA[carpeta][0]).toBe(LOCK_TIMEOUT)
+      expect(POR_CARPETA[carpeta].filter(s => s.startsWith('SET '))).toEqual([LOCK_TIMEOUT])
+    }
+    // la tabla nueva y su fila, solas: sin candados sobre el kardex y sin nada más
+    expect(POR_CARPETA[INTERRUPTOR]).toEqual([CREATE_INTERRUPTOR, INSERT_INTERRUPTOR])
   })
 
   it('(c) crea ValuationSwitch con las tres fechas TIMESTAMPTZ(3) nulas, sin createdAt ni updatedAt', () => {
