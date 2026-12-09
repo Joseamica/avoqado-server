@@ -181,6 +181,53 @@ describe('D54 · lo que ya está pedido en órdenes abiertas, por artículo', ()
     expect(losDos.map(a => a.rawMaterialId ?? a.productId).sort()).toEqual([cafe.id, refresco.id].sort())
   })
 
+  it('🔴 una orden hecha en la tablet (el producto guardado como insumo con su mismo SKU) cuenta para ese producto (Codex r3 #4)', async () => {
+    const s = await sucursal()
+    const otra = await sucursal()
+    const sku = `D54-G-${s.sufijo}`.slice(0, 60)
+    const cat = await prisma.menuCategory.create({ data: { venueId: s.venueId, name: 'Cat', slug: `d54-g-${s.sufijo}` } })
+    const galleta = await prisma.product.create({ data: { venueId: s.venueId, categoryId: cat.id, name: 'Galleta', sku, price: '15.00' } })
+    const comoInsumo = (venueId: string) =>
+      prisma.rawMaterial.create({
+        data: {
+          venueId,
+          name: 'Galleta',
+          sku,
+          category: 'OTHER',
+          currentStock: new Decimal(0),
+          unit: 'PIECE',
+          unitType: 'COUNT',
+          minimumStock: new Decimal(0),
+          reorderPoint: new Decimal(0),
+          costPerUnit: new Decimal(0),
+          avgCostPerUnit: new Decimal(0),
+        },
+      })
+    const sombra = await comoInsumo(s.venueId)
+    const deLaTablet = await orden(s, 'SENT', [{ rawMaterialId: sombra.id, pedido: 5, unit: 'PIECE' }], 10)
+    const delPanel = await orden(s, 'DRAFT', [{ productId: galleta.id, pedido: 2, unit: 'PIECE' }])
+    // El mismo SKU en OTRA sucursal no cuenta.
+    await orden(otra, 'SENT', [{ rawMaterialId: (await comoInsumo(otra.venueId)).id, pedido: 99, unit: 'PIECE' }])
+
+    const [porProducto] = await pedidoEnOrdenesAbiertas(s.venueId, { productIds: [galleta.id] })
+    expect(porProducto).toMatchObject({ rawMaterialId: null, productId: galleta.id, totalDeOrdenes: 2 })
+    expect(porProducto.ordenes.map(o => [o.id, o.pendiente])).toEqual([
+      [deLaTablet.id, 5],
+      [delPanel.id, 2],
+    ])
+
+    // Quien pregunta por el insumo mismo lo sigue viendo como insumo, y no se cuenta dos veces si pregunta por los dos.
+    const [porInsumo] = await pedidoEnOrdenesAbiertas(s.venueId, { rawMaterialIds: [sombra.id] })
+    expect(porInsumo).toMatchObject({ rawMaterialId: sombra.id, productId: null, totalDeOrdenes: 1 })
+    const losDos = await pedidoEnOrdenesAbiertas(s.venueId, { rawMaterialIds: [sombra.id], productIds: [galleta.id] })
+    expect(losDos.map(a => [a.rawMaterialId ?? a.productId, a.totalDeOrdenes]).sort()).toEqual(
+      [
+        [sombra.id, 1],
+        [galleta.id, 1],
+      ].sort(),
+    )
+  })
+
   it('🔴 con más órdenes que el tope enseña las más nuevas y dice cuántas son en total', async () => {
     const s = await sucursal()
     const cafe = await s.insumo('Cafe')

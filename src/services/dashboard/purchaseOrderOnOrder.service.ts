@@ -74,23 +74,39 @@ export async function pedidoEnOrdenesAbiertas(
     throw new BadRequestError(`Se pueden consultar hasta ${MAX_ARTICULOS_YA_PEDIDOS} artículos a la vez.`)
   }
 
+  // Una orden hecha en la tablet guarda el producto como un insumo con su mismo SKU (`purchase-order.mobile.service.ts`): esos
+  // renglones cuentan para el producto. Si quien pregunta también pide ese insumo, se quedan con el insumo (Codex r3 #4).
+  const sombras = productIds.length
+    ? await db.$queryRaw<{ insumo: string; producto: string }[]>`
+        SELECT rm.id AS insumo, p.id AS producto
+        FROM "Product" p
+        JOIN "RawMaterial" rm ON rm."venueId" = p."venueId" AND rm.sku = p.sku AND rm."deletedAt" IS NULL
+        WHERE p."venueId" = ${venueId} AND p.id = ANY(${productIds}::text[]) AND rm.id <> ALL(${rawMaterialIds}::text[])`
+    : []
+  const insumosDeProducto = sombras.map(x => x.insumo)
+  const productosDeInsumo = sombras.map(x => x.producto)
+
   // Una sola consulta. `lugar` numera las ÓRDENES de cada artículo: primero las ya enviadas y, dentro de cada grupo, de la más
   // nueva a la más vieja (una orden puede traer el mismo artículo en dos unidades: son dos filas con el mismo lugar); `total`
   // es el lugar más alto = cuántas órdenes son. `renglon` numera lo que se enseña de cada artículo (primero sus órdenes de
   // mejor lugar): el tope por artículo hace que el LIMIT del final nunca corte (artículos × renglones).
   const filas = await db.$queryRaw<Fila[]>`
     WITH pendientes AS (
-      SELECT i."rawMaterialId", i."productId", po.id, po."orderNumber", po.status, po."createdAt", i.unit, i."presentationName",
+      SELECT CASE WHEN s.producto IS NULL THEN i."rawMaterialId" END AS "rawMaterialId",
+             COALESCE(i."productId", s.producto) AS "productId",
+             po.id, po."orderNumber", po.status, po."createdAt", i.unit, i."presentationName",
              SUM(i."quantityOrdered" - i."quantityReceived") AS pendiente
       FROM "PurchaseOrderItem" i
       JOIN "PurchaseOrder" po ON po.id = i."purchaseOrderId"
+      LEFT JOIN unnest(${insumosDeProducto}::text[], ${productosDeInsumo}::text[]) AS s(insumo, producto)
+        ON s.insumo = i."rawMaterialId" AND i."productId" IS NULL
       WHERE po."venueId" = ${venueId}
         AND po.status = ANY(${OPEN_PO_STATUSES}::"PurchaseOrderStatus"[])
         AND i."receiveStatus" NOT IN ('DAMAGED', 'NOT_PROCESSED')
         AND i."quantityOrdered" > i."quantityReceived"
-        AND (i."rawMaterialId" = ANY(${rawMaterialIds}::text[]) OR i."productId" = ANY(${productIds}::text[]))
+        AND (i."rawMaterialId" = ANY(${[...rawMaterialIds, ...insumosDeProducto]}::text[]) OR i."productId" = ANY(${productIds}::text[]))
         ${filtro.excludeOrderId ? Prisma.sql`AND po.id <> ${filtro.excludeOrderId}` : Prisma.empty}
-      GROUP BY i."rawMaterialId", i."productId", po.id, po."orderNumber", po.status, po."createdAt", i.unit, i."presentationName"
+      GROUP BY 1, 2, po.id, po."orderNumber", po.status, po."createdAt", i.unit, i."presentationName"
     ), numeradas AS (
       SELECT *, DENSE_RANK() OVER (
         PARTITION BY "rawMaterialId", "productId"

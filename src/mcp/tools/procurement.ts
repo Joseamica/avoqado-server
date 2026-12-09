@@ -382,7 +382,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
     'What is ALREADY ordered and still pending to arrive for the items whose name or SKU matches a search, in a venue you can access: for each item (kitchen ingredient = INSUMO, or resale product = MERCANCIA_DE_REVENTA) the open purchase orders that still carry it — order number, the status the staff recorded on the order (draft, pending_approval, approved, sent, confirmed, shipped, partial) and the quantity still pending in the unit it was ordered in (`unidad` is the purchase presentation, e.g. "Caja", when it was bought that way; never summed across units). A status is only what was recorded: it is NOT proof that the supplier received the order or that anything shipped (a draft may already have been emailed, and "sent" can be set by hand) — report it as the order\'s status, never as "ya se envió" or "viene en camino". Shows up to 3 orders per item (those marked sent or later first, then newest) plus `totalDeOrdenes`. Cancelled, rejected and fully received orders do not count. Answers "¿ya pedí café? ¿qué tengo pedido de leche? ¿hay otra orden abierta con este insumo?" — check it before suggesting a new purchase. Pass venueId + search (name or SKU). PREMIUM (INVENTORY_TRACKING). For the full order (and what a presentation contains) use purchase_order_detail.',
     {
       venueId: z.string().describe('Venue to check (must be in your scope)'),
-      search: z.string().trim().min(2).max(80).describe('Item name or SKU, or part of either, e.g. "café" (case-insensitive)'),
+      search: z.string().trim().min(1).max(80).describe('Item name or SKU, or part of either, e.g. "café" (case-insensitive)'),
     },
     async ({ venueId, search }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
@@ -395,10 +395,18 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       const where = { venueId, deletedAt: null, OR: [{ name: texto }, { sku: texto }] }
       const select = { id: true, name: true, sku: true }
       const orderBy = [{ name: 'asc' as const }, { id: 'asc' as const }]
-      const [insumos, productos] = await Promise.all([
+      // El artículo cuyo SKU es EXACTAMENTE lo buscado va primero: 25 parecidos («CAF-01»…) no lo dejan fuera (Codex r3 #13).
+      const delSku = { venueId, deletedAt: null, sku: { equals: search, mode: 'insensitive' as const } }
+      const [parecidos, insumosDelSku, productosParecidos, productosDelSku] = await Promise.all([
         prisma.rawMaterial.findMany({ where, select, orderBy, take: ARTICULOS_POR_BUSQUEDA }),
+        prisma.rawMaterial.findMany({ where: delSku, select, orderBy, take: ARTICULOS_POR_BUSQUEDA }),
         prisma.product.findMany({ where: { ...where, trackInventory: true }, select, orderBy, take: ARTICULOS_POR_BUSQUEDA }),
+        prisma.product.findMany({ where: { ...delSku, trackInventory: true }, select, orderBy, take: ARTICULOS_POR_BUSQUEDA }),
       ])
+      const primeroElExacto = <T extends { id: string }>(exactos: T[], demas: T[]) =>
+        [...exactos, ...demas.filter(d => !exactos.some(e => e.id === d.id))].slice(0, ARTICULOS_POR_BUSQUEDA)
+      const insumos = primeroElExacto(insumosDelSku, parecidos)
+      const productos = primeroElExacto(productosDelSku, productosParecidos)
       if (insumos.length + productos.length === 0) {
         return text({ ok: true, search, yaPedidos: [], sinOrdenAbierta: [], nota: `No encontré artículos con «${search}» en este local.` })
       }
@@ -413,7 +421,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
         ...insumos.map(i => ({ ...i, tipo: 'INSUMO' as const, pedido: deInsumo.get(i.id) })),
         ...productos.map(p => ({ ...p, tipo: 'MERCANCIA_DE_REVENTA' as const, pedido: deProducto.get(p.id) })),
       ]
-      const alTope = insumos.length === ARTICULOS_POR_BUSQUEDA || productos.length === ARTICULOS_POR_BUSQUEDA
+      const alTope = parecidos.length === ARTICULOS_POR_BUSQUEDA || productosParecidos.length === ARTICULOS_POR_BUSQUEDA
       return text({
         ok: true,
         search,

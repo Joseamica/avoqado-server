@@ -4,6 +4,7 @@
  */
 import { registerProcurementTools } from '../../../src/mcp/tools/procurement'
 import type { McpScope } from '../../../src/mcp/scope'
+import { z } from 'zod'
 
 const mockInsumos = jest.fn()
 const mockProductos = jest.fn()
@@ -37,6 +38,7 @@ jest.mock('@/mcp/guard', () => ({
 
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
 const descripciones = new Map<string, string>()
+const entradas = new Map<string, z.ZodRawShape>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
 const llamar = async (args: Record<string, unknown>) => JSON.parse((await handlers.get('items_on_order')!(args, {})).content[0].text)
 
@@ -46,6 +48,7 @@ beforeAll(() => {
       tool: (...a: unknown[]) => {
         handlers.set(a[0] as string, a[a.length - 1] as never)
         descripciones.set(a[0] as string, a[1] as string)
+        entradas.set(a[0] as string, a[2] as z.ZodRawShape)
       },
     } as never,
     scope,
@@ -160,5 +163,31 @@ describe('items_on_order (lectura)', () => {
     mockInsumos.mockResolvedValueOnce(Array.from({ length: 25 }, (_, k) => ({ id: `rm${k}`, name: `Café ${k}`, sku: `S${k}` })))
     const out = await llamar({ venueId: 'v1', search: 'café' })
     expect(out.nota).toMatch(/más específico/)
+  })
+
+  it('🔴 el artículo cuyo SKU es EXACTAMENTE lo buscado siempre se revisa, aunque 25 parecidos vayan antes por nombre (Codex r3 #13)', async () => {
+    mockInsumos.mockImplementation(async (consulta: { where: { sku?: unknown } }) =>
+      consulta.where.sku
+        ? [{ id: 'exacto', name: 'Zumo de café', sku: 'CAF' }]
+        : Array.from({ length: 25 }, (_, k) => ({ id: `rm${k}`, name: `Café ${k}`, sku: `CAF-${k}` })),
+    )
+
+    const out = await llamar({ venueId: 'v1', search: 'caf' })
+
+    const exacta = mockInsumos.mock.calls.map(c => c[0]).find(c => c.where.sku)
+    expect(exacta.where).toMatchObject({ venueId: 'v1', deletedAt: null, sku: { equals: 'caf', mode: 'insensitive' } })
+    expect(exacta.take).toBeLessThanOrEqual(25)
+    const pedidos = mockYaPedido.mock.calls[0][1].rawMaterialIds
+    expect(pedidos[0]).toBe('exacto')
+    expect(pedidos).toHaveLength(25)
+    expect(new Set(pedidos).size).toBe(25)
+    expect(out.sinOrdenAbierta).toContain('Zumo de café')
+    expect(out.nota).toMatch(/más específico/)
+  })
+
+  it('acepta un SKU de un solo carácter', () => {
+    const entrada = z.object(entradas.get('items_on_order')!)
+    expect(entrada.safeParse({ venueId: 'v1', search: 'C' }).success).toBe(true)
+    expect(entrada.safeParse({ venueId: 'v1', search: ' ' }).success).toBe(false)
   })
 })
