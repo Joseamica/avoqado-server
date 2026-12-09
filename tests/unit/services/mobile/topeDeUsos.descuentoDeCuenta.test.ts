@@ -152,7 +152,8 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
   prismaMock.shift.findFirst.mockResolvedValue(null)
   prismaMock.discount.findFirst.mockImplementation(async ({ where }: any) => {
     const d = catalogo[where.id]
-    return d && d.venueId === where.venueId ? { ...d, value: new Prisma.Decimal(d.value) } : null
+    // hz:3f9045b4:D2: los cupones activos de ESE descuento (`cupones` del catálogo en memoria; ausente = ninguno).
+    return d && d.venueId === where.venueId ? { ...d, value: new Prisma.Decimal(d.value), _count: { couponCodes: d.cupones ?? 0 } } : null
   })
   // El contador: `updateMany` con su `where` (incluido `currentUses: { lt }`), como Postgres tras esperar el candado de la fila.
   prismaMock.discount.updateMany.mockImplementation(async ({ where, data }: any) => {
@@ -1142,5 +1143,55 @@ describe('Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo 
     const guardada = db.descuentos.find(d => d.discountId === PROMO)!
     expect(r.amount).toBe(Number(guardada.amount))
     expect(r.amount).toBeGreaterThan(0)
+  })
+})
+
+/**
+ * hz:3f9045b4:D2: en Mesas del POS (ANDROID/WINDOWS), un descuento con un cupón activo sólo se da con su código (la regla «a» del
+ * founder del 8-dic, la misma de la TPV en D4). En línea se rechaza por su id, salvo el asignado que la clienta de la cuenta puede usar
+ * hoy; lo que la mesa ya dio sin red (la cola) entra igual, nunca va a cuarentena.
+ */
+describe('hz:3f9045b4:D2: descuento con cupón en Mesas del POS', () => {
+  it('🔴 en línea, por su id, se rechaza con qué hacer y no deja fila', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { cupones: 1 }) })
+    const cuenta = await cuentaAbierta(db)
+
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(/pide el código al cliente/)
+    expect(cuenta.filas()).toEqual([])
+    expect(db.catalogo[PROMO].currentUses).toBe(0)
+  })
+
+  it('🔴 la cola sin red lo aplica igual (la mesa ya lo dio)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { cupones: 1 }) })
+    const cuenta = await cuentaAbierta(db)
+
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true })
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: PROMO })])
+  })
+
+  it('🔴 el asignado que la clienta de la cuenta puede usar hoy sí entra', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { cupones: 1 }) })
+    const cuenta = await cuentaAbierta(db)
+    db.ordenes.get(cuenta.id)!.customerId = 'cliente-1'
+    prismaMock.customerDiscount.findMany.mockResolvedValue([
+      {
+        discountId: PROMO,
+        customerId: 'cliente-1',
+        maxUses: null,
+        usageCount: 0,
+        discount: { ...db.catalogo[PROMO], priority: 0, maxUsesPerCustomer: null, minPurchaseAmount: null },
+      },
+    ] as never)
+
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: PROMO })])
+  })
+
+  it('regresión: uno sin cupón se aplica como siempre', async () => {
+    const db = baseEnMemoria({ [SIN_TOPE]: descuento(SIN_TOPE) })
+    const cuenta = await cuentaAbierta(db)
+
+    await applyOrderDiscount(VENUE, cuenta.id, SIN_TOPE, 'sesion-1')
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: SIN_TOPE })])
   })
 })
