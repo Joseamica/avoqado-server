@@ -1,0 +1,329 @@
+/**
+ * Bandeja de casos de dinero (hz:38974bf4:D2) contra Postgres de verdad:
+ *  - lo que el vigilante encontró se escribe como caso (o pone al día el caso abierto), sin duplicar ni reabrir;
+ *  - un caso vencido se marca y avisa UNA vez, aunque corran dos a la vez, y un caso cerrado nunca se marca.
+ * La consulta que decide QUÉ se escribe se prueba aparte, con tablas temporales (`money-watchdog-cases.integration.test.ts`).
+ */
+import { randomUUID } from 'crypto'
+import { Prisma } from '@prisma/client'
+import prisma from '@/utils/prismaClient'
+import logger from '@/config/logger'
+import { abrirCasosDelVigilante, escalarCasosVencidos, type CandidatoDelVigilante } from '@/jobs/money-watchdog-cases'
+import { buildWatchdogSql } from '@/jobs/money-integrity-watchdog.job'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { exigirBaseDesechable } from '../payments/webhookCheckpoint.fixture'
+
+const fixture = `detectores-${randomUUID()}`
+const venueId = fixture
+const TRES_DIAS = 3 * 24 * 3_600_000
+const error = logger.error as jest.Mock
+
+beforeAll(() => {
+  exigirBaseDesechable()
+})
+
+afterAll(async () => {
+  if (!venueId) return
+  await prisma.moneyAnomaly.deleteMany({ where: { venueId } })
+  await prisma.$disconnect()
+})
+
+beforeEach(() => error.mockClear())
+
+const candidato = (n: string, extra: Partial<CandidatoDelVigilante> = {}): CandidatoDelVigilante => ({
+  check: 'SOBREPAGO',
+  category: 'WATCHDOG_OVERPAYMENT',
+  venue: 'Sucursal de prueba',
+  venue_id: venueId,
+  order_id: `${fixture}-orden-${n}`,
+  order_number: 'ORD-9',
+  detalle: 'cobrado=150.00 cuenta=100.00 exceso=50.00 cobros=1',
+  monto: new Prisma.Decimal('50.00'),
+  ultimo_cobro: 'p1',
+  llave: `vigilante:${fixture}-orden-${n}:p1`,
+  caso_abierto: null,
+  ...extra,
+})
+
+const porLlave = (llave: string) =>
+  prisma.moneyAnomaly.findUnique({ where: { stripeEventId_category: { stripeEventId: llave, category: 'WATCHDOG_OVERPAYMENT' } } })
+
+async function casoGuardado(n: string, data: Partial<Prisma.MoneyAnomalyUncheckedCreateInput> = {}) {
+  return prisma.moneyAnomaly.create({
+    data: {
+      category: 'WATCHDOG_OVERPAYMENT',
+      stripeEventId: `vigilante:${fixture}-orden-${n}:p1`,
+      venueId,
+      amount: '50.00',
+      expectedState: { orderId: `${fixture}-orden-${n}` },
+      observedState: { detalle: 'viejo', ultimoCobro: 'p1' },
+      ...data,
+    },
+  })
+}
+
+describe('El vigilante escribe sus casos', () => {
+  it('opens a case with business, amount, owner, due date and the evidence', async () => {
+    const c = candidato('nuevo')
+    await expect(abrirCasosDelVigilante([c])).resolves.toEqual({ abiertos: 1, actualizados: 0 })
+
+    const fila = await porLlave(c.llave)
+    expect(fila).toMatchObject({
+      venueId,
+      owner: 'Avoqado',
+      resolvedAt: null,
+      expectedState: { orderId: c.order_id, orderNumber: 'ORD-9', venueName: 'Sucursal de prueba' },
+      observedState: { detalle: c.detalle, ultimoCobro: 'p1' },
+    })
+    expect(fila?.amount?.toFixed(2)).toBe('50.00')
+    expect(Math.abs(fila!.dueAt!.getTime() - (Date.now() + TRES_DIAS))).toBeLessThan(5 * 60_000)
+  })
+
+  it('an order without number keeps orderNumber out of the expected state', async () => {
+    const c = candidato('sin-numero', { order_number: null })
+    await abrirCasosDelVigilante([c])
+    expect((await porLlave(c.llave))?.expectedState).toEqual({ orderId: c.order_id, venueName: 'Sucursal de prueba' })
+  })
+
+  it('the same finding twice never duplicates', async () => {
+    const c = candidato('dos-veces')
+    await abrirCasosDelVigilante([c])
+    await expect(abrirCasosDelVigilante([c])).resolves.toEqual({ abiertos: 0, actualizados: 0 })
+    expect(await prisma.moneyAnomaly.count({ where: { stripeEventId: c.llave } })).toBe(1)
+  })
+
+  it('puts an open case up to date (amount, evidence and key) and never touches one closed meanwhile', async () => {
+    const abierto = await casoGuardado('al-dia')
+    const cerrado = await casoGuardado('cerrado', { resolvedAt: new Date(), resolution: 'Explicado', resolutionKind: 'EXPLICADO' })
+
+    const r = await abrirCasosDelVigilante([
+      candidato('al-dia', {
+        caso_abierto: abierto.id,
+        monto: new Prisma.Decimal('80.00'),
+        detalle: 'nuevo',
+        ultimo_cobro: 'p2',
+        llave: `vigilante:${fixture}-orden-al-dia:p2`,
+      }),
+      candidato('cerrado', { caso_abierto: cerrado.id, monto: new Prisma.Decimal('99.00'), ultimo_cobro: 'p9' }),
+    ])
+
+    expect(r).toEqual({ abiertos: 0, actualizados: 1 })
+    const ya = await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: abierto.id } })
+    expect(ya.amount?.toFixed(2)).toBe('80.00')
+    expect(ya.observedState).toEqual({ detalle: 'nuevo', ultimoCobro: 'p2' })
+    expect(ya.stripeEventId).toBe(`vigilante:${fixture}-orden-al-dia:p2`)
+    expect(ya.dueAt?.getTime()).toBe(abierto.dueAt?.getTime())
+    const igual = await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: cerrado.id } })
+    expect(igual).toEqual(cerrado)
+  })
+
+  it('keeps its key when the new evidence already belongs to another case (no unique violation)', async () => {
+    await casoGuardado('choque', { stripeEventId: `vigilante:${fixture}-orden-choque:p2`, resolvedAt: new Date() })
+    const abierto = await casoGuardado('choque')
+
+    await abrirCasosDelVigilante([
+      candidato('choque', {
+        caso_abierto: abierto.id,
+        monto: new Prisma.Decimal('70.00'),
+        ultimo_cobro: 'p2',
+        llave: `vigilante:${fixture}-orden-choque:p2`,
+      }),
+    ])
+
+    const ya = await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: abierto.id } })
+    expect(ya.stripeEventId).toBe(abierto.stripeEventId)
+    expect(ya.amount?.toFixed(2)).toBe('70.00')
+  })
+})
+
+/**
+ * El recorrido de la promesa sobre tablas reales: la consulta del vigilante (producción) → el escritor → la consulta otra vez.
+ * Sólo se escriben las filas de esta sucursal (la consulta lee toda la base desechable).
+ */
+describe('De punta a punta: un sobrepago real', () => {
+  const sucursal = `${fixture}-e2e`
+  let orderId = ''
+
+  const leer = async () =>
+    (await prisma.$queryRawUnsafe<CandidatoDelVigilante[]>(buildWatchdogSql().casos)).filter(c => c.venue_id === sucursal)
+
+  const cobrar = (monto: number, haceMin: number) =>
+    prisma.payment.create({
+      data: {
+        venueId: sucursal,
+        orderId,
+        amount: monto,
+        method: 'CASH',
+        status: 'COMPLETED',
+        type: 'REGULAR',
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: monto,
+        createdAt: new Date(Date.now() - haceMin * 60_000),
+      },
+    })
+
+  beforeAll(async () => {
+    await prisma.organization.create({ data: { id: sucursal, name: sucursal, email: `${sucursal}@example.test`, phone: '5500000000' } })
+    await prisma.venue.create({
+      data: {
+        id: sucursal,
+        organizationId: sucursal,
+        name: 'Sucursal e2e',
+        slug: sucursal,
+        timezone: 'America/Mexico_City',
+        currency: 'MXN',
+      },
+    })
+    const order = await prisma.order.create({
+      data: {
+        venueId: sucursal,
+        orderNumber: `E2E-${Date.now()}`,
+        type: 'TAKEOUT',
+        source: 'TPV',
+        status: 'COMPLETED',
+        paymentStatus: 'PAID',
+        subtotal: 100,
+        taxAmount: 0,
+        total: 100,
+        paidAmount: 150,
+      },
+    })
+    orderId = order.id
+    await cobrar(150, 120)
+  })
+
+  afterAll(async () => {
+    if (!sucursal) return
+    await prisma.moneyAnomaly.deleteMany({ where: { venueId: sucursal } })
+    await prisma.payment.deleteMany({ where: { venueId: sucursal } })
+    await prisma.order.deleteMany({ where: { venueId: sucursal } })
+    await prisma.venue.deleteMany({ where: { id: sucursal } })
+    await prisma.organization.deleteMany({ where: { id: sucursal } })
+  })
+
+  it('opens 1, a second run keeps 1, the explained evidence stays closed and a NEW payment opens another', async () => {
+    const primera = await leer()
+    expect(primera).toEqual([expect.objectContaining({ category: 'WATCHDOG_OVERPAYMENT', order_id: orderId, caso_abierto: null })])
+    await expect(abrirCasosDelVigilante(primera)).resolves.toEqual({ abiertos: 1, actualizados: 0 })
+    // Lo que se escribió es justo lo que la consulta compara: la segunda corrida no tiene nada que hacer.
+    expect(await leer()).toEqual([])
+
+    const [caso] = await prisma.moneyAnomaly.findMany({ where: { venueId: sucursal }, take: 2 })
+    expect(caso.amount?.toFixed(2)).toBe('50.00')
+    await prisma.moneyAnomaly.update({
+      where: { id: caso.id },
+      data: { resolvedAt: new Date(), resolution: 'Explicado', resolutionKind: 'EXPLICADO' },
+    })
+    expect(await leer()).toEqual([])
+
+    await cobrar(30, 60)
+    const segunda = await leer()
+    expect(segunda).toEqual([expect.objectContaining({ caso_abierto: null, monto: new Prisma.Decimal('80') })])
+    await abrirCasosDelVigilante(segunda)
+    const abiertos = await prisma.moneyAnomaly.findMany({ where: { venueId: sucursal, resolvedAt: null }, take: 2 })
+    expect(abiertos).toHaveLength(1)
+    expect(abiertos[0].amount?.toFixed(2)).toBe('80.00')
+  })
+})
+
+describe('abrirCasos', () => {
+  it('returns how many it inserted and skips existing keys', async () => {
+    const fila = {
+      category: 'PRUEBA_ABRIR_CASOS',
+      key: `${fixture}:abrir`,
+      venueId,
+      amount: '12.50',
+      expectedState: {},
+      observedState: {},
+    }
+    await expect(abrirCasos(prisma, [fila, { ...fila, key: `${fixture}:abrir-2` }])).resolves.toBe(2)
+    await expect(abrirCasos(prisma, [fila])).resolves.toBe(0)
+    await expect(abrirCasos(prisma, [])).resolves.toBe(0)
+  })
+
+  it('throws on a DB error (callers decide)', async () => {
+    await expect(
+      abrirCasos(prisma, [
+        {
+          category: 'PRUEBA_ABRIR_CASOS',
+          key: `${fixture}:overflow`,
+          venueId,
+          amount: '1000000000000',
+          expectedState: {},
+          observedState: {},
+        },
+      ]),
+    ).rejects.toThrow()
+  })
+})
+
+describe('Un caso vencido se marca y avisa una vez', () => {
+  const ANTIGUO = new Date('2000-01-01T00:00:00Z')
+
+  async function vencido(n: string, data: Partial<Prisma.MoneyAnomalyUncheckedCreateInput> = {}) {
+    return prisma.moneyAnomaly.create({
+      data: {
+        category: 'PRUEBA_VENCIDO',
+        stripeEventId: `${fixture}:vencido:${n}`,
+        venueId,
+        amount: '10.00',
+        expectedState: {},
+        observedState: {},
+        dueAt: ANTIGUO,
+        ...data,
+      },
+    })
+  }
+
+  /** Ids que salieron en las líneas 🚨 de vencidos (todas las de esta prueba), con repetición. */
+  const avisados = () =>
+    error.mock.calls
+      .filter(([m]) => m === '🚨 [Money watchdog] Casos de dinero vencidos')
+      .flatMap(([, meta]) => (meta.casos as Array<{ id: string }>).map(c => c.id))
+
+  it('no overdue → nothing: not yet due, already escalated or closed are never marked', async () => {
+    const aTiempo = await vencido('a-tiempo', { dueAt: new Date(Date.now() + TRES_DIAS) })
+    const yaAvisado = await vencido('ya-avisado', { escalatedAt: ANTIGUO })
+    const cerrado = await vencido('cerrado', { resolvedAt: new Date(), resolution: 'Explicado' })
+
+    await escalarCasosVencidos()
+
+    const ids = [aTiempo.id, yaAvisado.id, cerrado.id]
+    expect(avisados().filter(id => ids.includes(id))).toEqual([])
+    const filas = await prisma.moneyAnomaly.findMany({ where: { id: { in: ids } }, orderBy: { id: 'asc' }, take: 3 })
+    expect(filas.find(f => f.id === aTiempo.id)?.escalatedAt).toBeNull()
+    expect(filas.find(f => f.id === yaAvisado.id)?.escalatedAt?.getTime()).toBe(ANTIGUO.getTime())
+    expect(filas.find(f => f.id === cerrado.id)?.escalatedAt).toBeNull()
+  })
+
+  it('two overdue → both marked, one line (and the next run does not repeat them)', async () => {
+    const a = await vencido('uno')
+    const b = await vencido('dos')
+
+    await expect(escalarCasosVencidos()).resolves.toBeGreaterThanOrEqual(2)
+
+    const lineas = error.mock.calls.filter(([m]) => m === '🚨 [Money watchdog] Casos de dinero vencidos')
+    expect(lineas).toHaveLength(1)
+    const casos = lineas[0][1].casos as Array<Record<string, unknown>>
+    expect(casos.find(c => c.id === a.id)).toMatchObject({ category: 'PRUEBA_VENCIDO', venueId, amount: '10.00' })
+    expect(avisados()).toEqual(expect.arrayContaining([a.id, b.id]))
+    const marcados = await prisma.moneyAnomaly.findMany({ where: { id: { in: [a.id, b.id] } }, take: 2 })
+    for (const m of marcados) expect(m.escalatedAt).not.toBeNull()
+
+    error.mockClear()
+    await escalarCasosVencidos()
+    expect(avisados().filter(id => id === a.id || id === b.id)).toEqual([])
+  })
+
+  it('two concurrent runs never return the same id (union = all, intersection = ∅)', async () => {
+    const mios = await Promise.all(['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map(n => vencido(n)))
+    const ids = mios.map(m => m.id)
+
+    await Promise.all([escalarCasosVencidos(), escalarCasosVencidos()])
+
+    const vistos = avisados().filter(id => ids.includes(id))
+    expect([...vistos].sort()).toEqual([...ids].sort())
+    expect(new Set(vistos).size).toBe(vistos.length)
+  })
+})

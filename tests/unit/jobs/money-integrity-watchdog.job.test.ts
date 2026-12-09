@@ -33,9 +33,16 @@ import {
 } from '@/services/shared/pagadaPeroAbierta'
 import { ordenDescuentaInventarioSql } from '@/services/inventory/inventoryPosting.service'
 
-jest.mock('@/utils/prismaClient', () => ({
-  __esModule: true,
-  default: { $queryRawUnsafe: jest.fn() },
+// Las tres lecturas van en UNA transacción (hz:38974bf4:D2): el doble pasa la misma base como `tx`.
+jest.mock('@/utils/prismaClient', () => {
+  const db: Record<string, unknown> = { $queryRawUnsafe: jest.fn() }
+  db.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(db))
+  return { __esModule: true, default: db }
+})
+// Los casos de dinero tienen su propia prueba (money-watchdog-cases.test.ts); aquí sólo las alertas.
+jest.mock('@/jobs/money-watchdog-cases', () => ({
+  ...jest.requireActual('@/jobs/money-watchdog-cases'),
+  abrirCasosPorDetectores: jest.fn().mockResolvedValue({}),
 }))
 jest.mock('@/config/logger', () => ({
   __esModule: true,
@@ -50,7 +57,7 @@ const error = logger.error as jest.Mock
 const NOW = new Date('2026-09-02T18:17:00Z')
 const propina = (i: number) => ({ check: 'PROPINA NO CUADRA', venue: 'Doña Simona', order_id: `o${i}`, detalle: 'orden=95.10 cobros=0' })
 
-/** El job hace dos lecturas: primero los totales por tipo, después el detalle acotado. */
+/** El job lee primero los totales por tipo, después el detalle acotado (y al final los casos, que aquí no importan). */
 function arm(counts: Array<{ check: string; n: number }>, rows: unknown[]) {
   raw.mockReset()
   raw.mockResolvedValueOnce(counts).mockResolvedValueOnce(rows)

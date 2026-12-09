@@ -1,6 +1,7 @@
 // jobs/money-integrity-watchdog.job.ts
 
 import { CronJob } from 'cron'
+import { Prisma } from '@prisma/client'
 import prisma from '../utils/prismaClient'
 import logger from '../config/logger'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
@@ -14,6 +15,7 @@ import {
 } from '../services/shared/pagadaPeroAbierta'
 import { ordenDescuentaInventarioSql } from '../services/inventory/inventoryPosting.service'
 import { historicalStockMovementSql, LEGACY_INVENTORY_NOTICE } from './money-integrity-watchdog-legacy'
+import { abrirCasosPorDetectores, buildAbrirCasosSql, type CandidatoDelVigilante } from './money-watchdog-cases'
 
 /**
  * Vigilante de integridad del dinero — PERMANENTE.
@@ -183,18 +185,21 @@ export interface WatchdogRun {
 }
 
 /**
- * Las 7 invariantes de dinero como un CTE, y dos consultas encima: los totales por tipo (sin
- * tope) y el detalle (con tope). Exportado puro para poder probar su forma y correrlo a mano
- * contra producción en sólo lectura. Consultas probadas contra prod el 2026-08-03 y el 2026-09-02.
+ * Las 7 invariantes de dinero como un CTE, y tres consultas encima: los totales por tipo (sin
+ * tope), el detalle (con tope) y los casos de dinero que hay que abrir o poner al día (sin la
+ * ventana de 24 h; hz:38974bf4:D2). Cada rama trae también `venue_id` y `monto` (pesos) para el
+ * caso; los totales y el detalle no los leen. Exportado puro para poder probar su forma y correrlo
+ * a mano contra producción en sólo lectura. Consultas probadas contra prod el 2026-08-03 y el 2026-09-02.
  */
-export function buildWatchdogSql(now: Date = new Date()): { counts: string; details: string } {
+export function buildWatchdogSql(now: Date = new Date()): { counts: string; details: string; casos: string } {
   const corte = corteDeAlerta(now)
   const cte = `
     WITH v AS (
         -- 1. Cuentas en NEGATIVO (el bug de descuentos apilados, corregido en 268c5fc6).
         --    remainingBalance usa Math.max(0,…), así que una cuenta negativa APARENTA estar pagada.
         SELECT 'TOTAL NEGATIVO' AS "check", v.name AS venue, o.id AS order_id,
-               'total=' || o.total || ' subtotal=' || o.subtotal || ' descuento=' || o."discountAmount" AS detalle
+               'total=' || o.total || ' subtotal=' || o.subtotal || ' descuento=' || o."discountAmount" AS detalle,
+               v.id AS venue_id, ABS(o.total) AS monto
         FROM "Order" o JOIN "Venue" v ON v.id = o."venueId"
         WHERE o.total < 0 AND ${REAL_VENUES}
 
@@ -204,7 +209,8 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
         --    B2c F2: desde B2/B2c la cabecera es Σ filas SIN tope (una cortesía sobre un fijo deja 160 sobre 150, total 0 —
         --    el total sí se topa—). Sólo es daño la cabecera que sus FILAS no explican: sin filas, o Σ filas ≠ cabecera.
         SELECT 'DESCUENTO EXCEDE EL CONSUMO', v.name, o.id,
-               'descuento=' || o."discountAmount" || ' > subtotal=' || o.subtotal || ' filas=' || COALESCE(f.suma::text, 'ninguna')
+               'descuento=' || o."discountAmount" || ' > subtotal=' || o.subtotal || ' filas=' || COALESCE(f.suma::text, 'ninguna'),
+               v.id, o."discountAmount" - o.subtotal
         FROM "Order" o JOIN "Venue" v ON v.id = o."venueId"
         LEFT JOIN LATERAL (SELECT SUM(od.amount) AS suma FROM "OrderDiscount" od WHERE od."orderId" = o.id) f ON true
         WHERE o."discountAmount" > o.subtotal AND o.subtotal > 0 AND ${REAL_VENUES}
@@ -217,7 +223,8 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
         --    los 1,092 cobros borrados a propósito el 31-ago-2026). Una orden PAID sin cobro es la
         --    invariante 5; una CANCELLED con propina precalculada y sin cobro no es un problema.
         SELECT 'PROPINA NO CUADRA', v.name, o.id,
-               'orden=' || o."tipAmount" || ' cobros=' || pp.propina || ' pagos=' || pp.n
+               'orden=' || o."tipAmount" || ' cobros=' || pp.propina || ' pagos=' || pp.n,
+               v.id, ABS(o."tipAmount" - pp.propina)
         FROM "Order" o
         JOIN "Venue" v ON v.id = o."venueId"
         JOIN (
@@ -251,7 +258,8 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
         --    de Testarudo que pagaron exactamente su cuenta. La base vive en el helper, no aquí.
         SELECT 'SOBREPAGO', v.name, o.id,
                'cobrado=' || ROUND(pg.cobrado::numeric, 2) || ' cuenta=' || ROUND(pg.cuenta::numeric, 2) ||
-               ' exceso=' || ROUND((pg.cobrado - pg.cuenta)::numeric, 2) || ' cobros=' || pg.n
+               ' exceso=' || ROUND((pg.cobrado - pg.cuenta)::numeric, 2) || ' cobros=' || pg.n,
+               v.id, pg.cobrado - pg.cuenta
         FROM "Order" o
         JOIN "Venue" v ON v.id = o."venueId"
         JOIN LATERAL (
@@ -271,7 +279,8 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
         --    31-ago-2026 son deliberadas (decisión del founder, 2026-09-02) y no se restauran.
         --    paidAmount > 0 deja fuera las ventas de $0 (SIM de PlayTelecom), que son normales.
         SELECT 'ORDEN PAGADA SIN COBRO', v.name, o.id,
-               'pagado=' || o."paidAmount" || ' total=' || o.total || ' creada=' || o."createdAt"::date
+               'pagado=' || o."paidAmount" || ' total=' || o.total || ' creada=' || o."createdAt"::date,
+               v.id, o."paidAmount"
         FROM "Order" o JOIN "Venue" v ON v.id = o."venueId"
         WHERE o."paymentStatus" = 'PAID' AND o."paidAmount" > 0
           AND o."createdAt" >= '${HUERFANAS_DESDE}'
@@ -310,7 +319,8 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
         SELECT 'PAGADA PERO ABIERTA', v.name, o.id,
                'status=' || o.status || ' paymentStatus=' || o."paymentStatus" ||
                ' base=' || ${baseQueDebeCubrirseSql('o')} ||
-               ' pagado=' || ${pagadoQueCubreSql('o')}
+               ' pagado=' || ${pagadoQueCubreSql('o')},
+               v.id, ${pagadoQueCubreSql('o')}
         FROM "Order" o JOIN "Venue" v ON v.id = o."venueId"
         WHERE ${criterioPagadaPeroAbiertaSql('o')}
           AND o."updatedAt" < (NOW() AT TIME ZONE 'UTC') - INTERVAL '${VENTANA_DEL_BARRIDO_MIN} minutes'
@@ -360,7 +370,8 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
         SELECT CASE WHEN ${historicalStockMovementSql('o')}
                     THEN '${LEGACY_INVENTORY_NOTICE}' ELSE 'ORDEN SIN VALE DE INVENTARIO' END, v.name, o.id,
                'orden=' || o."orderNumber" || ' via=' || o.source || ' cerrada=' ||
-               COALESCE(o."completedAt"::date::text, 'sin fecha') || ' total=' || o.total
+               COALESCE(o."completedAt"::date::text, 'sin fecha') || ' total=' || o.total,
+               v.id, o.total
         FROM "Order" o JOIN "Venue" v ON v.id = o."venueId"
         WHERE o.status = 'COMPLETED'
           AND o."createdAt" >= '${VALES_DESDE}'
@@ -401,6 +412,7 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
     ) t
     WHERE rn <= ${DETAIL_LIMIT_POR_CHECK}
     ORDER BY "check", venue, order_id`,
+    casos: buildAbrirCasosSql(cte, Object.keys(TRIAGED_AWAITING_THIRD_PARTY)),
   }
 }
 
@@ -431,11 +443,29 @@ export class MoneyIntegrityWatchdogJob {
     await this.runNow()
   }
 
-  /** Una pasada completa. Nunca lanza: un fallo se reporta y el cron sigue vivo. */
+  /**
+   * Una pasada completa. Nunca lanza: un fallo se reporta y el cron sigue vivo.
+   * Primero las alertas de siempre; después, aparte, los casos de dinero (hz:38974bf4:D2): una falla
+   * al abrirlos nunca esconde una alerta ni cambia lo que devuelve la pasada.
+   */
   async runNow(now: Date = new Date()): Promise<WatchdogRun> {
+    const lectura: { casos?: CandidatoDelVigilante[] | Error } = {}
+    const resultado = await this.revisar(now, lectura)
+    try {
+      const porDetector = await abrirCasosPorDetectores(lectura.casos)
+      if (Object.values(porDetector).some(n => n > 0)) logger.info('💰 [Casos de dinero] abiertos', { porDetector })
+    } catch (err) {
+      logger.error('❌ [Casos de dinero] La apertura de casos falló', { error: err instanceof Error ? err.message : err })
+    }
+    return resultado
+  }
+
+  /** La revisión de las alertas. Deja en `lectura.casos` lo que leyó para los casos (o el error de esa consulta). */
+  private async revisar(now: Date, lectura: { casos?: CandidatoDelVigilante[] | Error }): Promise<WatchdogRun> {
     const quiet: WatchdogRun = { total: 0, mostrados: 0, porTipo: {} }
     try {
-      const { counts: todos, rows } = await this.check(now)
+      const { counts: todos, rows, casos } = await this.check(now)
+      lectura.casos = casos
 
       // Lo de días anteriores se cuenta aparte y deja de gritar. `reciente` ausente = reciente
       // (fail-open: en dinero la duda alerta). El aviso histórico de inventario no se ventanea.
@@ -514,21 +544,46 @@ export class MoneyIntegrityWatchdogJob {
     }
   }
 
-  /** Las 7 invariantes de dinero: totales sin tope + detalle acotado. */
-  private async check(now: Date): Promise<{ counts: Array<{ check: string; n: number; reciente?: boolean }>; rows: Violation[] }> {
+  /**
+   * Las 7 invariantes de dinero: totales sin tope + detalle acotado + los casos por abrir, en UNA
+   * transacción REPEATABLE READ: la alerta y los casos ven la misma foto de la base.
+   * Si la consulta de casos falla DESPUÉS de leer las alertas, las alertas siguen y el error va a
+   * `casos`: abrir casos nunca esconde una alerta.
+   */
+  private async check(now: Date): Promise<{
+    counts: Array<{ check: string; n: number; reciente?: boolean }>
+    rows: Violation[]
+    casos: CandidatoDelVigilante[] | Error
+  }> {
     const sql = buildWatchdogSql(now)
-    // Entry read con retry por la regla de cron-jobs.md (lecturas puras, seguras de reintentar).
-    return retry(
-      async () => {
-        const counts = await prisma.$queryRawUnsafe<Array<{ check: string; n: number; reciente?: boolean }>>(sql.counts)
-        const rows = await prisma.$queryRawUnsafe<Array<{ check: string; venue: string; order_id: string; detalle: string }>>(sql.details)
-        return {
-          counts: counts.map(c => ({ check: c.check, n: Number(c.n), reciente: c.reciente })),
-          rows: rows.map(r => ({ check: r.check, venue: r.venue, orderId: r.order_id, detalle: r.detalle })),
-        }
-      },
-      { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'money-watchdog.check' },
-    )
+    const leido: { alertas?: { counts: Array<{ check: string; n: number; reciente?: boolean }>; rows: Violation[] } } = {}
+    try {
+      // Entry read con retry por la regla de cron-jobs.md: la transacción entera es de sólo lectura y se repite desde el principio.
+      return await retry(
+        async () => {
+          leido.alertas = undefined
+          return prisma.$transaction(
+            async tx => {
+              const counts = await tx.$queryRawUnsafe<Array<{ check: string; n: number; reciente?: boolean }>>(sql.counts)
+              const rows = await tx.$queryRawUnsafe<Array<{ check: string; venue: string; order_id: string; detalle: string }>>(sql.details)
+              leido.alertas = {
+                counts: counts.map(c => ({ check: c.check, n: Number(c.n), reciente: c.reciente })),
+                rows: rows.map(r => ({ check: r.check, venue: r.venue, orderId: r.order_id, detalle: r.detalle })),
+              }
+              const casos = await tx.$queryRawUnsafe<CandidatoDelVigilante[]>(sql.casos)
+              return { ...leido.alertas, casos }
+            },
+            // `maxWait` como el `pool_timeout` de Prisma (10 s): con el default de una transacción (2 s), un pool ocupado
+            // tumbaría la lectura de las alertas, que antes esperaba su conexión como cualquier consulta.
+            { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000, maxWait: 10_000 },
+          )
+        },
+        { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'money-watchdog.check' },
+      )
+    } catch (err) {
+      if (!leido.alertas) throw err
+      return { ...leido.alertas, casos: err instanceof Error ? err : new Error(String(err)) }
+    }
   }
 }
 
