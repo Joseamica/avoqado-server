@@ -207,10 +207,16 @@ export async function redeemCreditsForReservation(
      */
     recanjeDeUnCambio?: boolean
     /**
-     * hz:cc60a312:D1 (Codex r3 #1): la cita en línea exige un saldo para CADA servicio de `expectedProductIds`. Pagar sólo uno
-     * apagaba el depósito de toda la cita y dejaba el resto por cobrar al llegar.
+     * hz:cc60a312:D1: el cambio de clase (D11) pasa lo que ya estaba pagado a otra clase que todavía no empieza: no se frena porque la
+     * clase nueva empiece después de que vence el paquete. Más amplio que `recanjeDeUnCambio`, que además exige la misma ficha porque
+     * deja usar un paquete YA vencido (Codex código r1 #5).
      */
-    cubrirCadaServicio?: boolean
+    esTraspaso?: boolean
+    /**
+     * hz:cc60a312:D1 (Codex r3 #1): los servicios de la cita en línea que se cobran; cada uno necesita su saldo. Pagar sólo uno
+     * apagaba el depósito de toda la cita y dejaba el resto por cobrar al llegar. Un servicio gratis no pide paquete.
+     */
+    serviciosPorCubrir?: string[]
   },
 ): Promise<{ creditsUsed: number; redeemed: boolean; balances: SaldoDespuesDelCanje[] }> {
   if (args.balanceIds.length === 0) {
@@ -298,8 +304,8 @@ export async function redeemCreditsForReservation(
     }
     validarCompra()
     // hz:cc60a312:D1 (founder, «2»): un paquete normal no paga una clase o cita que empieza cuando ya venció. Cuenta la hora vigente
-    // de la clase (el estudio pudo moverla); el cambio de clase de D11 no se frena (recanjeDeUnCambio).
-    if (!balance.unlimited && !args.recanjeDeUnCambio && purchase!.expiresAt && reserva) {
+    // de la clase (el estudio pudo moverla); el cambio de clase de D11 no se frena (esTraspaso).
+    if (!balance.unlimited && !args.esTraspaso && purchase!.expiresAt && reserva) {
       const clase = reserva.classSessionId
         ? await tx.classSession.findUnique({ where: { id: reserva.classSessionId }, select: { startsAt: true } })
         : null
@@ -372,7 +378,7 @@ export async function redeemCreditsForReservation(
     `[CREDIT REDEEM] ${totalCreditsUsed} credit(s) redeemed across ${args.balanceIds.length} balance(s) for reservation ${args.confirmationCode}`,
   )
 
-  if (args.cubrirCadaServicio && args.expectedProductIds?.some(id => !cubiertos.has(id)))
+  if (args.serviciosPorCubrir?.some(id => !cubiertos.has(id)))
     throw new BadRequestError('Tu paquete no cubre todos los servicios de esta cita.', 'CREDITS_DONT_COVER_ALL_SERVICES')
   return { creditsUsed: totalCreditsUsed, redeemed: true, balances: saldos }
 }

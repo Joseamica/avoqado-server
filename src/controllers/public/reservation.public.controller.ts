@@ -993,9 +993,9 @@ export async function createReservation(req: Request, res: Response, next: NextF
     // `authenticateCustomerOptional`, que ya rechazó tokens ajenos/inválidos/inactivos).
     // El body nunca confiere identidad: con sesión se liga al token; sin sesión y
     // con `requireAccount`, 401; sin sesión y sin `requireAccount`, invitado.
-    const wantsCredits =
-      (typeof req.body?.creditItemBalanceId === 'string' && req.body.creditItemBalanceId.length > 0) ||
-      (Array.isArray(req.body?.creditItemBalanceIds) && req.body.creditItemBalanceIds.length > 0)
+    // hz:cc60a312:D1 (Codex código r1 #1): la MISMA lista que se canjea. Con el campo suelto y la lista vacía, antes se apagaba el
+    // anticipo sin canjear nada.
+    const wantsCredits = saldosQueSeCanjean(req.body ?? {}).length > 0
     const identity = resolveBookingIdentity({
       customerAuth: (req as any).customerAuth,
       requireAccount: settings.publicBooking.requireAccount,
@@ -1058,13 +1058,15 @@ export async function createReservation(req: Request, res: Response, next: NextF
       productIds: req.body.productIds,
     })
     const incomingProductIds = normalizedProducts.productIdsWasProvided ? normalizedProducts.productIds : []
+    let serviciosQueSeCobran: string[] = []
     req.body.productId = normalizedProducts.leadProductId
     if (normalizedProducts.productIdsWasProvided) req.body.productIds = incomingProductIds
     if (incomingProductIds.length > 0) {
       const products = await prisma.product.findMany({
         where: { id: { in: incomingProductIds }, venueId: venue.id },
-        select: { id: true, type: true, duration: true, durationMinutes: true },
+        select: { id: true, type: true, duration: true, durationMinutes: true, price: true },
       })
+      serviciosQueSeCobran = products.filter(p => p.price.gt(0)).map(p => p.id)
       if (products.length !== incomingProductIds.length) {
         throw new BadRequestError('Uno o mas productos no pertenecen a este venue')
       }
@@ -1463,7 +1465,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
               customerPhone: req.body.guestPhone,
               expectedProductIds:
                 incomingProductIds.length > 0 ? incomingProductIds : req.body.productId ? [req.body.productId] : undefined,
-              cubrirCadaServicio: true,
+              serviciosPorCubrir: serviciosQueSeCobran,
             })
             creditRedeemed = result.redeemed
             creditsUsed = result.creditsUsed
