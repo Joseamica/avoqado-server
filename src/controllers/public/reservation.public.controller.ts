@@ -1463,6 +1463,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
               customerPhone: req.body.guestPhone,
               expectedProductIds:
                 incomingProductIds.length > 0 ? incomingProductIds : req.body.productId ? [req.body.productId] : undefined,
+              cubrirCadaServicio: true,
             })
             creditRedeemed = result.redeemed
             creditsUsed = result.creditsUsed

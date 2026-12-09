@@ -3099,8 +3099,6 @@ export async function rescheduleClassReservation(args: {
           contexto: 'CLASE',
           // Codex D11 r2 #2: y sólo con un canje de la misma ficha que la reserva (datos viejos los separaron).
           recanjeDeUnCambio: origenSinEmpezar && customerId === reservation.customerId,
-          // hz:cc60a312:D1: pasa lo que ya estaba pagado; la clase nueva puede empezar después de que vence el paquete.
-          esTraspaso: true,
         })
       }
 

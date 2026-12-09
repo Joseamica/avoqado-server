@@ -2,7 +2,7 @@ import { redeemCreditsForReservation } from '@/services/reservation/creditRedemp
 
 /**
  * hz:cc60a312:D1 (founder, «2»): con un paquete NORMAL no se reserva una clase o cita que empieza cuando el paquete ya venció
- * (antes sólo lo frenaba el Ilimitado). El cambio de clase de D11 (`esTraspaso`) no se frena: esa clase ya estaba pagada.
+ * (antes sólo lo frenaba el Ilimitado). El cambio de clase de D11 (`recanjeDeUnCambio`) no se frena: esa clase ya estaba pagada.
  */
 const VENCE = new Date('2027-01-03T06:00:00.000Z') // 3 de enero, 00:00 en la Ciudad de México
 
@@ -90,13 +90,35 @@ describe('redeemCreditsForReservation — paquete normal que vence antes de la c
     })
   })
 
-  it('el cambio de clase de D11 (esTraspaso) no se frena aunque la clase nueva sea después del vencimiento', async () => {
+  it('el cambio de clase de D11 (recanjeDeUnCambio) no se frena aunque la clase nueva sea después del vencimiento', async () => {
     const tx = txFalsa({ claseEmpieza: new Date('2027-01-04T15:00:00.000Z'), expiresAt: VENCE })
-    await expect(canjear(tx, { esTraspaso: true })).resolves.toMatchObject({ redeemed: true })
+    await expect(canjear(tx, { recanjeDeUnCambio: true })).resolves.toMatchObject({ redeemed: true })
   })
 
   it('el Ilimitado conserva su propio código (CREDIT_UNLIMITED_AFTER_EXPIRY)', async () => {
     const tx = txFalsa({ claseEmpieza: new Date('2027-01-04T15:00:00.000Z'), expiresAt: VENCE, unlimited: true })
     await expect(canjear(tx)).rejects.toMatchObject({ code: 'CREDIT_UNLIMITED_AFTER_EXPIRY' })
+  })
+})
+
+// hz:cc60a312:D1 (Codex r3 #1): una cita de varios servicios que se paga con paquete necesita un saldo para CADA servicio. Si no,
+// el canje apagaba el depósito de toda la cita y dejaba el resto por cobrar al llegar.
+describe('redeemCreditsForReservation — cita que no cubre todos sus servicios (hz:cc60a312:D1)', () => {
+  const cita = { claseEmpieza: new Date('2026-12-30T15:00:00.000Z'), expiresAt: VENCE, conClase: false }
+  it('con cubrirCadaServicio, un saldo para 1 de 2 servicios se rechaza sin descontar', async () => {
+    const tx = txFalsa(cita)
+    await expect(
+      canjear(tx, { contexto: 'CITA', expectedProductIds: ['prod-1', 'prod-2'], cubrirCadaServicio: true }),
+    ).rejects.toMatchObject({ statusCode: 400, code: 'CREDITS_DONT_COVER_ALL_SERVICES' })
+  })
+  it('con un saldo por servicio pasa', async () => {
+    const tx = txFalsa(cita)
+    await expect(canjear(tx, { contexto: 'CITA', expectedProductIds: ['prod-1'], cubrirCadaServicio: true })).resolves.toMatchObject({
+      redeemed: true,
+    })
+  })
+  it('regresión: sin la marca (otros llamadores) se comporta como hoy', async () => {
+    const tx = txFalsa(cita)
+    await expect(canjear(tx, { contexto: 'CITA', expectedProductIds: ['prod-1', 'prod-2'] })).resolves.toMatchObject({ redeemed: true })
   })
 })
