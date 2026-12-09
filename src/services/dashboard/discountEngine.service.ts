@@ -33,6 +33,7 @@ import {
   porcentajeEnCentavos,
   reduccionDeImpuestoCobrado,
   regaladoPorRenglon,
+  repartosDeLaOrden,
   type AlcanceDeDescuento,
   type Ambito,
 } from '../shared/repartoDescuento'
@@ -473,7 +474,7 @@ export async function getCustomerDiscounts(
 // ==========================================
 
 /** B2 (spec §4.1, D7): los alcances que se reparten sobre la cuenta; los demás van DIRIGIDOS a sus renglones. */
-const ALCANCE_DE_CUENTA = new Set<DiscountScope>(['ORDER', 'CUSTOMER_GROUP'])
+export const ALCANCE_DE_CUENTA: ReadonlySet<DiscountScope> = new Set<DiscountScope>(['ORDER', 'CUSTOMER_GROUP'])
 // D18: lo lee la cajera tal cual; ninguna app lo compara (grep del 9-nov en android, ios, tpv y dashboard).
 const CUENTA_PAGADA_SIN_DESCUENTOS = 'Esta cuenta ya está pagada y ya no admite descuentos. Si cobraste de más, reembolsa la diferencia.'
 
@@ -1169,10 +1170,67 @@ async function applyEvaluatedDiscount(
     }
   }
 
-  const appliedAmount = Math.min(discount.amount, remainingDiscountable)
+  const pedido = Math.min(discount.amount, remainingDiscountable)
+  // B2 (spec §4.1, D7): el motor guarda a qué renglones aplicó, con SU base; la sincronización pone los centavos sin pasar la capacidad de
+  // cada renglón. P1: un DIRIGIDO ya no se re-deriva sobre toda la cuenta; con ámbito, dentro de él.
+  const repartoNuevo = {
+    ...(discount.alcance === 'DIRIGIDO'
+      ? nuevoRepartoDirigido(pedido, discount.pesosPorRenglon ?? {}, {
+          espejo: false,
+          ambito: discount.ambito ?? null,
+          ambitoPorRenglon: discount.ambitoPorRenglon ?? null,
+          tope: discount.tope ?? null,
+        })
+      : nuevoRepartoDeCuenta({ conPromociones: false, base: discount.idsBase ?? null, tope: discount.tope ?? null })),
+    // Codex r2 N3: la fila PARTICIPA en D16 aunque su reducción resulte 0; así un re-reparto posterior la recalcula.
+    ...(discount.reduceImpuesto && order.contratoDePrecio === 'IVA_APARTE' ? { reduceImpuesto: true } : {}),
+  }
 
-  // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta.
+  // 🔴 D5 (hz:518a5782, founder 8-dic: «A»): aplicar recalcula TODA la cuenta con la regla única de los recalculadores
+  // (`importesDeLasFilas`), igual que quitar un descuento (B, 12-nov) y que el POS (`recalculateOrderTotals`). Antes el motor guardaba lo
+  // evaluado topado sólo contra la cuenta y repartía las filas viejas con sus centavos guardados: 80 % + 80 % sobre A guardaba $80 y
+  // repartía $20 (la cuenta $60 abajo hasta la ronda), y con varios % y un redondeo la ronda movía un centavo (Codex r5-r6 de D5). Ahora lo
+  // que se ve al aplicar es lo que deja la ronda. Si la fila nueva no rebaja nada: a mano se rechaza antes de escribir (sin fila ni uso),
+  // como el POS (D18, hz:a3cf9914); el lote automático la guarda en $0 para que un premio le haga lugar (la tienda la quita al final si
+  // sigue en $0, D7; Mesas la conserva).
+  // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta. Va ANTES de la
+  // cuenta en memoria (Codex r7 #2 de D5): esa fila entra al recálculo y puede dejar la nueva en $0. Si se rechaza, queda congelada (no
+  // cambia la cabecera), como al quitar.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
+  const renglones = await renglonesParaReparto(tx, orderId)
+  // Una cuenta sin renglones (anterior a B2, un cobro sin productos) no tiene de dónde re-derivar: guarda lo evaluado, como antes.
+  const recalcula = renglones.length > 0
+  const provisional = {
+    id: '~nueva',
+    type: discount.type,
+    value: discount.value,
+    amount: pedido,
+    appliedToItemIds: [] as string[],
+    reparto: repartoNuevo,
+    createdAt: new Date(),
+  }
+  // Lo que la fila nueva REPARTIRÍA tras el recálculo (no sólo su importe): un % de cuenta cuyos renglones ya están cubiertos guarda su
+  // importe pero no rebaja ningún producto (Codex r8 #2). Sólo para lo que se re-deriva (un %); el fijo es hz:2a215c44:D1.
+  let reparteEnMemoria: number | undefined
+  if (recalcula) {
+    const enMemoria = [...(await filasDeLaOrden(tx, orderId)), provisional]
+    const { montosRederivados: montos } = importesDeLasFilas(renglones, enMemoria)
+    if (montos.has(provisional.id)) {
+      const conMontos = enMemoria.map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f))
+      const final = repartosDeLaOrden(renglones, conMontos, { rederivadas: new Set(montos.keys()) }).get(provisional.id)
+      reparteEnMemoria = Object.values(final?.renglones ?? {}).reduce((suma, c) => suma + c, 0)
+    }
+  }
+  const enLote = deferredUses !== undefined // sólo el lote automático difiere sus contadores
+  if (reparteEnMemoria !== undefined && reparteEnMemoria <= 0 && !enLote) {
+    return {
+      success: false,
+      amount: 0,
+      newOrderTotal: Number(order.total),
+      error: `El descuento "${discount.name}" no rebaja nada en esta cuenta, así que no se aplicó`,
+    }
+  }
+
   // Create order discount record
   const orderDiscount = await tx.orderDiscount.create({
     data: {
@@ -1181,7 +1239,7 @@ async function applyEvaluatedDiscount(
       type: discount.type,
       name: discount.name,
       value: discount.value,
-      amount: appliedAmount,
+      amount: pedido, // un % lo re-deriva el recálculo de abajo, en esta misma transacción
       // D16: nace en 0 —la escribe la sincronización de abajo—; con la vista previa aquí, el tope de cabecera (impuesto +
       // Σ guardadas) se inflaba y el IVA se restaba dos veces.
       taxReduction: 0,
@@ -1189,29 +1247,23 @@ async function applyEvaluatedDiscount(
       isComp: discount.type === 'COMP',
       appliedById,
       authorizedById,
-      // B2 (spec §4.1, D7): el motor guarda a qué renglones aplicó, con SU base; la sincronización pone los centavos sin
-      // pasar la capacidad de cada renglón. P1: un DIRIGIDO ya no se re-deriva sobre toda la cuenta; con ámbito, dentro de él.
-      reparto: comoJson({
-        ...(discount.alcance === 'DIRIGIDO'
-          ? nuevoRepartoDirigido(appliedAmount, discount.pesosPorRenglon ?? {}, {
-              espejo: false,
-              ambito: discount.ambito ?? null,
-              ambitoPorRenglon: discount.ambitoPorRenglon ?? null,
-              tope: discount.tope ?? null,
-            })
-          : nuevoRepartoDeCuenta({ conPromociones: false, base: discount.idsBase ?? null, tope: discount.tope ?? null })),
-        // Codex r2 N3: la fila PARTICIPA en D16 aunque su reducción resulte 0; así un re-reparto posterior la recalcula.
-        ...(discount.reduceImpuesto && order.contratoDePrecio === 'IVA_APARTE' ? { reduceImpuesto: true } : {}),
-      }),
+      reparto: comoJson(repartoNuevo),
     },
   })
-  // Bajo el candado y antes de escribir los totales: si esa escritura falla, el reparto también se revierte.
-  const sincronizado = await sincronizarRepartos(tx, orderId)
+  // Bajo el candado y antes de escribir los totales: si esa escritura falla, el reparto también se revierte. La cabecera es Σ filas.
+  const filas = await filasDeLaOrden(tx, orderId)
+  const { montosRederivados, descuento } = recalcula
+    ? importesDeLasFilas(renglones, filas)
+    : { montosRederivados: new Map<string, number>(), descuento: alreadyDiscounted + pedido }
+  // ponytail: el lote automático recalcula la cuenta una vez por descuento (filas × descuentos escrituras); con decenas de automáticos
+  // acumulables en una cuenta, recalcular una sola vez al final del lote.
+  const sincronizado = await sincronizarRepartos(tx, orderId, { renglones, filas, montosRederivados })
+  const appliedAmount = montosRederivados.get(orderDiscount.id) ?? pedido
   // D16 (spec §4.8; Codex r1 #1, #2, r3 V3): la reducción de la fila nueva la calcula y la escribe SÓLO la sincronización —con
   // el reparto FINAL, sobre el importe ya recortado, en Decimal, con un redondeo y topada al impuesto que la orden trae—, igual
   // que la de las filas anteriores, para CUENTA y DIRIGIDO. Aquí sólo se suma lo que movió: calcularla también aquí la restaba
   // dos veces ($100 + $16 con $10 de descuento quedaba en IVA $12.80).
-  const newDiscountAmount = alreadyDiscounted + appliedAmount
+  const newDiscountAmount = descuento
   const newTaxAmount = new Prisma.Decimal(order.taxAmount).plus(sincronizado.impuestoDevuelto)
   // 🔴 MONEY: el total sale de `computeStoredOrderTotal` —la ÚNICA definición de la regla—
   // y no de una suma escrita aquí. Escrita aquí OMITÍA `serviceChargeAmount`, que el schema
@@ -1268,7 +1320,7 @@ async function applyEvaluatedDiscount(
     data: {
       discountId: discount.discountId,
       amount: appliedAmount,
-      ...(appliedAmount < discount.amount ? { requestedAmount: discount.amount, cappedTo: remainingDiscountable } : {}),
+      ...(appliedAmount < discount.amount ? { requestedAmount: discount.amount, cappedTo: appliedAmount } : {}),
       source: 'catalog',
     },
   })

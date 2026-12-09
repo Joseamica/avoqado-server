@@ -259,6 +259,8 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
   },
 }
 const RECALCULADORES = [
+  // D5 (hz:518a5782, founder 8-dic «A»): aplicar un descuento del motor recalcula toda la cuenta, como quitarlo y como el POS.
+  'src/services/dashboard/discountEngine.service.ts#applyEvaluatedDiscount',
   // W7 A1, rediseño B (founder, 12-nov): quitar un descuento en la TPV recalcula igual que el móvil.
   'src/services/dashboard/discountEngine.service.ts#removeDiscountFromOrder',
   // B2c T5 (P5): agregar al vale re-deriva los % de cuenta sobre la base nueva, como los otros caminos de agregar.
@@ -298,8 +300,8 @@ const ORIGEN_DE_LA_CABECERA: Record<string, Origen> = {
     nota: 'S10: cabecera += la fila del cupón de la tienda, que trae su reparto (como applyCouponCode)',
   },
   'src/services/dashboard/discountEngine.service.ts#applyEvaluatedDiscount': {
-    origen: 'FILAS',
-    nota: 'cabecera += la fila del motor, que trae su reparto',
+    origen: 'RECALCULO',
+    nota: 'D5 (founder 8-dic «A»): cabecera = Σ filas con los % re-derivados (importesDeLasFilas), como quitar y como el POS',
   },
   'src/services/dashboard/discountEngine.service.ts#applyManualDiscount': {
     origen: 'FILAS',
