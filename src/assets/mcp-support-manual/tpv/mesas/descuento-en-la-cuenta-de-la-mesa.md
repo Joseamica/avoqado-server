@@ -44,7 +44,8 @@ Es en el cobro de la cuenta de una mesa (después de tocar *Pagar*). Se eligen d
 - Si dice «No hay descuentos disponibles para esta cuenta.», no hay descuentos activos que apliquen: se crean en el panel.
 - Si un descuento dice «Requiere autorización de gerente», sale apagado: desde la terminal no se aplica, ni con un gerente.
 - Si al tocar un descuento sale «Este descuento no aplica a esta cuenta», la cuenta se queda como estaba: no hay productos a los que le toque (por ejemplo, un descuento de pizzas en una mesa sin pizza), no llega a la compra mínima, no es su día u horario, o ya se acabaron sus usos. Revisa sus condiciones en el panel.
-- Si sale «Este descuento ya no está disponible», lo apagaron o lo borraron en el panel: cierra la lista y vuelve a abrirla.
+- Si sale «Este descuento ya no está disponible», lo apagaron o lo borraron en el panel: al volver a tocar *+ Agregar descuento* ya no aparece.
+- Si al tocar − sale «Ese descuento ya no está en la cuenta», ya lo quitaron desde otro aparato: la terminal vuelve a leer la cuenta sola.
 - Si al tocar un descuento sale «El descuento "…" no rebaja nada en esta cuenta, así que no se aplicó», no se aplicó ni gastó un uso: otro descuento ya cubre lo que quedaba de esos productos (por ejemplo, el producto ya está gratis). La cuenta se queda como estaba.
 - Un cargo por servicio automático (el que se pone solo por los comensales) no trae el botón −: no se quita desde la terminal.
 - Si el descuento sale sólo como un total «Descuentos», sin botón −, o el botón sale apagado (por ejemplo, una rebaja fijada al cobrar vales), no se quita desde la terminal: avisa a un encargado.
