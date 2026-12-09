@@ -97,4 +97,29 @@ describe('build de producción sin revisión de tipos (scripts/build-sin-tipos.c
     // El deploy espera al job que lleva esos pasos.
     expect(ci).toMatch(/needs: \[test-and-build, unit-tests\]/)
   })
+
+  // hz:77bc0e80:D58 — el chequeo completo ya no cabe en un proceso y va en dos mitades. Juntas deben revisar lo mismo que tsconfig.json.
+  it('🔴 `npm run typecheck` corre las dos mitades y entre las dos no dejan ninguna carpeta sin revisar', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(raizRepo, 'package.json'), 'utf8'))
+    const base = ['node_modules', 'dist']
+    const fuera = ['a', 'b'].map(mitad => {
+      const archivo = `tsconfig.typecheck-${mitad}.json`
+      expect(pkg.scripts.typecheck).toContain(`tsc --noEmit -p ${archivo}`)
+      const cfg = JSON.parse(fs.readFileSync(path.join(raizRepo, archivo), 'utf8'))
+      // Hereda TODO de tsconfig.json (reglas e `include`): una mitad sólo puede QUITAR una carpeta, nunca redefinir qué entra.
+      expect(cfg.extends).toBe('./tsconfig.json')
+      expect(cfg.include).toBeUndefined()
+      expect(Object.keys(cfg.compilerOptions).sort()).toEqual(['incremental', 'tsBuildInfoFile'])
+      expect(cfg.exclude.slice(0, 2)).toEqual(base)
+      expect(cfg.exclude).toHaveLength(3)
+      return cfg.exclude[2] as string
+    })
+    // Cada mitad deja fuera UNA carpeta que existe, y no es la misma ni una dentro de la otra: lo que una salta, la otra lo revisa.
+    for (const carpeta of fuera) expect(fs.statSync(path.join(raizRepo, carpeta)).isDirectory()).toBe(true)
+    const [a, b] = fuera.map(c => c.replace(/\/+$/, '') + '/')
+    expect(a.startsWith(b) || b.startsWith(a)).toBe(false)
+    // Y el `exclude` de tsconfig.json sigue siendo el que las mitades repiten (si crece, hay que repetirlo en las dos).
+    const raiz = fs.readFileSync(path.join(raizRepo, 'tsconfig.json'), 'utf8')
+    expect(raiz).toMatch(/"exclude":\s*\[\s*"node_modules",\s*"dist"\s*\]/)
+  })
 })

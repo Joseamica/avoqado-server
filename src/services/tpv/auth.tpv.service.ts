@@ -10,6 +10,7 @@ import { TOTP, NobleCryptoPlugin, ScureBase32Plugin } from 'otplib'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 import { mensajeDeCorte, motivoDeSesionInvalidada } from '@/utils/passwordChangeGuard'
 import { esTokenDeLaApi } from '../../utils/tokenDeLaApi'
+import { ventasApagadasEn } from '../venueSalesGuard'
 
 const TPV_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 30 // 30 days
 
@@ -71,6 +72,7 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
           logo: true,
           status: true, // Include for frontend to know venue status
           organizationId: true,
+          salesEnabled: true,
         },
       },
     },
@@ -130,6 +132,10 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
   // 4. Terminal can't recover because it needs login to start HeartbeatWorker
   //
   // Instead: Allow login → App starts → HeartbeatWorker sends heartbeat → Status becomes ACTIVE
+
+  // hz:ddfcd1d0:D5 (Codex r12 #4): una terminal de cobro no entra a una sucursal con las ventas apagadas. Sin esto, una terminal
+  // activada o movida ahí después del apagado cobraba en Pago rápido y el SERVIDOR tenía que registrar ese dinero.
+  if (staffVenue.venue.salesEnabled === false) throw ventasApagadasEn(staffVenue.venue.name)
 
   // Generate JWT tokens for socket authentication and API access
   const correlationId = uuidv4()
@@ -512,6 +518,7 @@ export async function masterSignIn(venueId: string, totpCode: string, serialNumb
       logo: true,
       status: true,
       organizationId: true,
+      salesEnabled: true,
     },
   })
 
@@ -542,6 +549,8 @@ export async function masterSignIn(venueId: string, totpCode: string, serialNumb
   if (!terminal.activatedAt) {
     throw new UnauthorizedError('Terminal no activado')
   }
+  // hz:ddfcd1d0:D5 (Codex r12 #4): tampoco con la entrada de soporte.
+  if (venue.salesEnabled === false) throw ventasApagadasEn(venue.name)
 
   // Generate JWT tokens with SUPERADMIN role
   const correlationId = uuidv4()

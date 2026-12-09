@@ -111,7 +111,8 @@ jobs:
         run: npm run lint -- --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content
 
       - name: 🔍 TypeScript compilation check
-        # El chequeo completo rebasa 12 GB; el runner público tiene 16 GB. Mantener también tests/ y scripts/.
+        # El chequeo completo ya no cabe en un proceso (runner público de 16 GB): `npm run typecheck` lo corre en dos mitades
+        # seguidas (tsconfig.typecheck-a.json y -b.json) que juntas revisan lo mismo: src, prisma, tests/ y scripts/.
         # La memoria vive SÓLO en el script de npm (hz:87f4b879:D3): el 8-nov se subió aquí y no allá, y `npm run typecheck`
         # (avq-verify, pre-deploy-check.sh, fly-deploy.yml) se quedaba sin memoria.
         run: npm run typecheck

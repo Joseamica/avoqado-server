@@ -473,6 +473,10 @@ describe('settleCustomerBalance — un claim por cada Payment ganador', () => {
       if (sql.join('?').includes('"Order"')) {
         expect(sql.join('?')).toContain('ORDER BY "createdAt" DESC, id DESC FOR UPDATE')
         ops.push(`order-set:${(values[1] as string[]).join(',')}`)
+      } else if (/transaction_isolation|pg_advisory_xact_lock_shared|AS vende/.test(sql.join('?'))) {
+        // hz:ddfcd1d0:D5 (Codex r7 #2): la revisión de ventas bajo su candado, después de las órdenes y antes del turno.
+        ops.push('ventas')
+        if (sql.join('?').includes('transaction_isolation')) return [{ nivel: 'read committed' }]
       } else ops.push('venue')
       return []
     })
@@ -483,8 +487,8 @@ describe('settleCustomerBalance — un claim por cada Payment ganador', () => {
 
     await settleCustomerBalance(VENUE, 'customer-1', undefined, ACTOR)
 
-    expect(ops.slice(0, 3)).toEqual(['venue', 'order-set:order-a,order-b', 'shift'])
-    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2)
+    expect(ops.slice(0, 6)).toEqual(['venue', 'order-set:order-a,order-b', 'ventas', 'ventas', 'ventas', 'shift'])
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(5)
     expect(prismaMock.payment.create).toHaveBeenCalledTimes(2)
   })
 
