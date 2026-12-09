@@ -364,8 +364,6 @@ export async function createOneManualSale(
               feeAmount: zero,
               netAmount: amount,
               processorData: { manualSerializedSale: true },
-              // hz:de3ca3e4:D1: una venta histórica cargada a mano nunca pasó por un cajón: ni el corte ni el conciliador la cuentan.
-              sinCaja: true,
               // Backdate to the real sale day so payment-dated reports agree with the sale.
               createdAt: soldAt,
             },
