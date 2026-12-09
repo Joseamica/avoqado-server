@@ -33,6 +33,9 @@ beforeAll(() => {
   process.env.SUPPORT_WHATSAPP_PHONE_NUMBER_ID = receiverId
   process.env.WHATSAPP_SALES_PHONE_NUMBER_ID = 'sales-only'
 })
+afterEach(() => {
+  jest.useRealTimers()
+})
 beforeEach(async () => {
   await prisma.supportBudget.deleteMany({ where: { key: { startsWith: `CONTROL:${receiverId}:` } } })
   await prisma.supportAttempt.deleteMany({ where: { message: { conversation: { receiverId } } } })
@@ -182,6 +185,21 @@ it('support quotes from a different phone cannot borrow its personal context', a
 })
 
 it('caps responses at ten per minute, keeps ignored dedupe, and SALIR still closes the chat', async () => {
+  // The cap counts per clock minute: with the real clock, a run that crosses the minute lets an 11th reply in. Freeze only Date.
+  jest.useFakeTimers({
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  })
   await tryRouteSupport(input('limit-start', 'AYUDA'))
   await tryRouteSupport(input('limit-consent', 'CONTINUAR'))
   await tryRouteSupport(input('limit-app', '2'))
