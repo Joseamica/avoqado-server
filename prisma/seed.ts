@@ -56,6 +56,8 @@ import {
 import bcrypt from 'bcryptjs'
 import crypto from 'crypto'
 import { getUnitType } from '../src/services/dashboard/rawMaterial.service'
+import { TRANSACCION_DE_SEMILLA, leerMarcaConCandadoCompartido } from '../src/services/inventory/candadoDeLaCarga'
+import { sembrarLote } from '../src/services/inventory/loteDeSemilla'
 import { calculatePaymentSettlement } from '../src/services/payments/settlementCalculation.service'
 import { setupModules } from '../scripts/setup-modules'
 import { CODIGOS_DE_PILOTO } from '../src/services/access/basePlan.service'
@@ -3109,38 +3111,39 @@ async function main() {
             },
           })
 
-          // Create initial stock batch for each raw material
-          const batch = await prisma.stockBatch.create({
-            data: {
-              rawMaterialId: rawMaterial.id,
-              venueId: venue.id,
-              batchNumber: `BATCH-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-              initialQuantity: rmData.currentStock,
-              remainingQuantity: rmData.currentStock,
-              unit: rmData.unit,
-              costPerUnit: rmData.costPerUnit,
-              receivedDate: faker.date.recent({ days: 15 }),
-              expirationDate:
-                rmData.perishable && rmData.shelfLifeDays ? new Date(Date.now() + rmData.shelfLifeDays * 24 * 60 * 60 * 1000) : null,
-            },
-          })
-
-          // Create initial movement record
-          await prisma.rawMaterialMovement.create({
-            data: {
-              rawMaterialId: rawMaterial.id,
-              venueId: venue.id,
-              batchId: batch.id,
-              type: RawMaterialMovementType.PURCHASE,
-              quantity: rmData.currentStock,
-              unit: rmData.unit,
-              previousStock: 0,
-              newStock: rmData.currentStock,
-              costImpact: rmData.costPerUnit * rmData.currentStock,
-              reason: 'Stock inicial - Seed data',
-              reference: `SEED-${Date.now()}`,
-            },
-          })
+          // Create initial stock batch (and its initial movement) for each raw material.
+          // «Lotes con importe» (E24): la marca de la carga se lee en ESTA transacción, con el candado compartido de la carga; con ella
+          // el lote nace con su importe, sin ella se escribe exactamente lo de siempre (`sembrarLote`).
+          await prisma.$transaction(async tx => {
+            const prendido = (await leerMarcaConCandadoCompartido(tx)) !== null
+            await sembrarLote(tx, prendido, {
+              lote: {
+                rawMaterialId: rawMaterial.id,
+                venueId: venue.id,
+                batchNumber: `BATCH-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+                initialQuantity: rmData.currentStock,
+                remainingQuantity: rmData.currentStock,
+                unit: rmData.unit,
+                costPerUnit: rmData.costPerUnit,
+                receivedDate: faker.date.recent({ days: 15 }),
+                expirationDate:
+                  rmData.perishable && rmData.shelfLifeDays ? new Date(Date.now() + rmData.shelfLifeDays * 24 * 60 * 60 * 1000) : null,
+              },
+              movimiento: {
+                ligado: true,
+                rawMaterialId: rawMaterial.id,
+                venueId: venue.id,
+                type: RawMaterialMovementType.PURCHASE,
+                quantity: rmData.currentStock,
+                unit: rmData.unit,
+                previousStock: 0,
+                newStock: rmData.currentStock,
+                costImpact: rmData.costPerUnit * rmData.currentStock,
+                reason: 'Stock inicial - Seed data',
+                reference: `SEED-${Date.now()}`,
+              },
+            })
+          }, TRANSACCION_DE_SEMILLA)
 
           createdRawMaterials.push(rawMaterial)
         }

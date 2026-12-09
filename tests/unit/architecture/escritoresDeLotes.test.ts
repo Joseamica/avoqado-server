@@ -53,9 +53,10 @@ const ESCRITORES = new Set([
   'src/services/dashboard/venue.dashboard.service.ts',
   // limpieza de las demos
   'src/services/onboarding/demoCleanup.service.ts',
-  // semillas (E24)
-  'src/services/demo/negociosDemo.service.ts',
-  'src/services/onboarding/demoSeed.service.ts',
+  // semillas y demos (E24, T9b): TODAS escriben sus lotes por esta función, que decide con la marca de la base (apagado = lo de hoy).
+  // Las semillas ya no crean lotes por su cuenta: `negociosDemo` y `demoSeed` salieron de la lista; las otras dos se quedan sólo por
+  // su borrado (`stockBatch.deleteMany` al limpiar o reiniciar la siembra), que no escribe importe.
+  'src/services/inventory/loteDeSemilla.ts',
   'prisma/seed.ts',
   'scripts/seed-la-ribera-demo.ts',
   // reparaciones de datos a mano
