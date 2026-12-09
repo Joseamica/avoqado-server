@@ -3172,6 +3172,15 @@ export async function generateLabels(
 }
 
 /**
+ * Un monto pegado al borde derecho de su columna, SIN ancho fijo: con `width`, PDFKit parte la línea cuando el texto no cabe (aun con
+ * `lineBreak: false`) y el último dígito caía en el renglón de abajo. Así nunca se parte; un importe de diez cifras se recorre a la
+ * izquierda en vez de romperse (hz:7b93121d:D8, Codex r2 #2).
+ */
+function montoAlaDerecha(doc: InstanceType<typeof PDFDocument>, texto: string, bordeDerecho: number, y: number) {
+  doc.text(texto, bordeDerecho - doc.widthOfString(texto), y, { lineBreak: false })
+}
+
+/**
  * Generate PDF document for purchase order
  */
 export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId: string): Promise<Buffer> {
@@ -3293,8 +3302,8 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
       width: colWidths[1],
       align: 'right',
     })
-    doc.text(`$${conMiles(item.unitPrice.toFixed(2))}`, colX[2], yPosition, { width: colWidths[2], align: 'right' })
-    doc.text(`$${conMiles(itemTotal.toFixed(2))}`, colX[3], yPosition, { width: colWidths[3], align: 'right' })
+    montoAlaDerecha(doc, `$${conMiles(item.unitPrice.toFixed(2))}`, colX[2] + colWidths[2], yPosition)
+    montoAlaDerecha(doc, `$${conMiles(itemTotal.toFixed(2))}`, colX[3] + colWidths[3], yPosition)
 
     // El siguiente artículo empieza debajo de lo más alto de esta fila, no encima.
     yPosition += Math.max(20, alto + 8)
@@ -3322,27 +3331,27 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   // Subtotal
   doc.font(fuente.normal)
   doc.text('Subtotal:', 380, yPosition)
-  doc.text(`$${conMiles(purchaseOrder.subtotal.toFixed(2))}`, 460, yPosition, { width: 100, align: 'right', lineBreak: false })
+  montoAlaDerecha(doc, `$${conMiles(purchaseOrder.subtotal.toFixed(2))}`, 560, yPosition)
   yPosition += 20
 
   // Tax
   if (purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0) {
     doc.text(`${conTasa('IVA', purchaseOrder.taxRate.toNumber(), purchaseOrder.taxAmount.toNumber())}:`, 380, yPosition)
-    doc.text(`$${conMiles(purchaseOrder.taxAmount.toFixed(2))}`, 460, yPosition, { width: 100, align: 'right', lineBreak: false })
+    montoAlaDerecha(doc, `$${conMiles(purchaseOrder.taxAmount.toFixed(2))}`, 560, yPosition)
     yPosition += 20
   }
 
   // Commission
   if (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0) {
     doc.text(`${conTasa('Comisión', purchaseOrder.commissionRate.toNumber(), purchaseOrder.commission.toNumber())}:`, 380, yPosition)
-    doc.text(`$${conMiles(purchaseOrder.commission.toFixed(2))}`, 460, yPosition, { width: 100, align: 'right', lineBreak: false })
+    montoAlaDerecha(doc, `$${conMiles(purchaseOrder.commission.toFixed(2))}`, 560, yPosition)
     yPosition += 20
   }
 
   // Total
   doc.fontSize(12).font(fuente.negrita)
   doc.text('TOTAL:', 380, yPosition)
-  doc.text(`$${conMiles(purchaseOrder.total.toFixed(2))}`, 460, yPosition, { width: 100, align: 'right', lineBreak: false })
+  montoAlaDerecha(doc, `$${conMiles(purchaseOrder.total.toFixed(2))}`, 560, yPosition)
 
   // Notes
   if (purchaseOrder.notes) {

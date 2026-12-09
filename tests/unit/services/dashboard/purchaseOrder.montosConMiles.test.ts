@@ -87,8 +87,13 @@ describe('Correo del reorden automático al proveedor', () => {
       tax: '200000.00',
       total: '1450000.00',
     })
-    for (const monto of ['$12,500.00', '$1,250,000.00', '$200,000.00', '$1,450,000.00']) expect(`${html}${text ?? ''}`).toContain(monto)
+    // HTML y texto plano por separado: que el uno traiga comas no tapa al otro sin ellas.
+    for (const monto of ['$12,500.00', '$1,250,000.00', '$200,000.00', '$1,450,000.00']) {
+      expect(html).toContain(monto)
+      expect(text).toContain(monto)
+    }
     expect(html).not.toMatch(/\$\d{4,}\./)
+    expect(text).not.toMatch(/\$\d{4,}\./)
   })
 })
 
@@ -145,15 +150,15 @@ describe('Montos con coma de miles', () => {
     }
     prismaMock.purchaseOrder.findUnique.mockResolvedValue(grande)
     const original = PDFDocument.prototype.text
-    const anchos: { texto: string; ancho: number; columna: number; sinCorte: boolean }[] = []
+    const montos: { texto: string; derecha: number; ancho: boolean; sinCorte: boolean }[] = []
     const text = jest.spyOn(PDFDocument.prototype, 'text').mockImplementation(function (this: any, ...args: any[]) {
-      const [texto, , , opciones] = args
-      if (typeof texto === 'string' && texto.startsWith('$') && opciones?.width) {
-        anchos.push({
+      const [texto, x, , opciones] = args
+      if (typeof texto === 'string' && texto.startsWith('$')) {
+        montos.push({
           texto,
-          ancho: this.widthOfString(texto),
-          columna: opciones.width,
-          sinCorte: opciones.lineBreak === false,
+          derecha: Math.round(x + this.widthOfString(texto)),
+          ancho: opciones?.width !== undefined, // con ancho fijo PDFKit parte la línea aunque se pida lineBreak:false
+          sinCorte: opciones?.lineBreak === false,
         })
       }
       return (original as any).apply(this, args)
@@ -163,8 +168,10 @@ describe('Montos con coma de miles', () => {
     } finally {
       text.mockRestore()
     }
-    expect(anchos.filter(a => a.texto === '$12,499,999.99').length).toBeGreaterThanOrEqual(5)
-    // Que quepa en su columna, o que al menos no se parta (sin corte de línea) y quede dentro de la página (margen derecho en 562).
-    expect(anchos.filter(a => a.ancho > a.columna && !a.sinCorte)).toEqual([])
+    const grandes = montos.filter(m => m.texto === '$12,499,999.99')
+    expect(grandes).toHaveLength(6) // precio y importe del renglón, subtotal, IVA, comisión y total
+    expect(montos.filter(m => m.ancho || !m.sinCorte)).toEqual([]) // ninguno puede partirse en dos líneas
+    // y siguen pegados al borde derecho de su columna (precio 470, importe y totales 560)
+    expect(montos.filter(m => ![470, 560].includes(m.derecha))).toEqual([])
   })
 })
