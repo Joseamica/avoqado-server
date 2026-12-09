@@ -480,7 +480,8 @@ export function rankSupplierOffers(offers: SupplierOffer[], quantity: number, we
     const leadTimeScore = maxLeadTime === minLeadTime ? 100 : ((maxLeadTime - supplier.leadTimeDays) / (maxLeadTime - minLeadTime)) * 100
 
     // Reliability score: Higher is better (direct relationship)
-    const reliabilityScore = (supplier.reliabilityScore?.toNumber() || 0.5) * 100
+    // El 0 es un dato (hz:b269897f:D10): un proveedor calificado en 0 no se recomienda como si tuviera 0.5.
+    const reliabilityScore = (supplier.reliabilityScore?.toNumber() ?? 0.5) * 100
 
     // Calculate weighted total score
     const totalScore = priceScore * priceWeight + leadTimeScore * leadTimeWeight + reliabilityScore * reliabilityWeight
@@ -494,7 +495,7 @@ export function rankSupplierOffers(offers: SupplierOffer[], quantity: number, we
         phone: supplier.phone,
         rating: supplier.rating?.toNumber() || null,
         leadTimeDays: supplier.leadTimeDays,
-        reliabilityScore: supplier.reliabilityScore?.toNumber() || null,
+        reliabilityScore: supplier.reliabilityScore?.toNumber() ?? null,
         minimumOrder: supplier.minimumOrder?.toNumber() || null,
       },
       pricing: {
