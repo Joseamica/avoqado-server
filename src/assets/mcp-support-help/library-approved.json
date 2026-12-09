@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T14:49:52.545Z",
-  "approvedHash": "ad13bb07a65a4e8ed8ee86469b1e48ed390e2d8604338b343b8a57720e290ace",
+  "approvedAt": "2026-12-09T17:13:03.894Z",
+  "approvedHash": "79718277b0a79097bc01e96ae71f68e3d4c2f6cfdea62f17472398f4570e9428",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -155,6 +155,15 @@
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
     },
+    "android/inventario/recibir-mercancia": {
+      "sha256": "e4759fc1f609e7ffd10b7569b203e52c36e3f0649cbbd79150a561d15e149c47",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
     "android/inventario/registrar-merma": {
       "sha256": "cdcf99aa316fe54f0458fddb22496feb41e3a7271cbddfbdde12bc3635e61906",
       "requiredPermissions": [
@@ -189,7 +198,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/premio-dice-agrega-producto": {
-      "sha256": "1b90e703fedf2b8ecc25f35d698298aa804e38fa9671c55975514ca25e230ba4",
+      "sha256": "26e833fe9bde8fe0fb5921b2ea9c784ffa3a272899560851893bfc6fe42c93cb",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -500,7 +509,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "0cc26199ffa8aee12b8c74f205b083a1c2e987605c61c9a1c59f5dea0fe71795",
+      "sha256": "08592bc58997c9e227de40c261784f1d136b264a8ced475c2b04781205dfd261",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -776,6 +785,15 @@
       "sha256": "64e7dd3cadbff0d37b98947816d593101ff97ef37c856f9e5c2bfdb19c757dc9",
       "requiredPermissions": [
         "menu:read"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/inventario/recibir-mercancia": {
+      "sha256": "ce74c0f74203a8ac0e4280be21beef66fced8c044861c823336ecad9f144e3d6",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -1585,6 +1603,15 @@
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
     },
+    "windows/inventario/recibir-mercancia": {
+      "sha256": "422495af66575cfa7929a22553c0e81d8e792c4edbe7713636e9de66a9c09042",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
     "windows/inventario/registrar-merma": {
       "sha256": "215c105b904585a2d6fde1ff456005a4cf80b13047fa50db7f084befbcfab7ce",
       "requiredPermissions": [
@@ -1602,7 +1629,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "a570b05739ecc9ba59a7166a1cc64e8a7b27d05312554318a943dbfca650b39d",
+      "sha256": "e06c49a3071c7c5c694ad86fffe38e97e6ef1543a9f1562c18499708f0c3de21",
       "requiredPermissions": [
         "loyalty:read"
       ],
