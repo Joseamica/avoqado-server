@@ -16,6 +16,7 @@ import { venueMonthKey } from '@/utils/venueDateKeys'
 import { getVenueTimezone } from './commission/commission-utils'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { assertVenueSalesEnabledInTx } from '@/utils/ventasApagadas'
 import logger from '@/config/logger'
 import { CustomerApprovalStatus, OnlineOrderPaymentMode, OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
 import { logAction } from './activity-log.service'
@@ -999,6 +1000,9 @@ export async function settleCustomerBalance(
         if (vales) sesionesDeVales.set(orderId, vales.session)
       }
       await lockOrdersForUpdate(tx, { venueId, orderIds: targetOrderIds })
+      // hz:ddfcd1d0:D5 (Codex r7 #2): una sucursal con las ventas apagadas no cobra una cuenta, tampoco desde el panel (como el efectivo del POS,
+      // Codex r3 #1). Bajo el candado de las ventas, después del de la venta: o termina antes del apagado o ya lo lee.
+      await assertVenueSalesEnabledInTx(tx, venueId)
 
       for (const orderId of targetOrderIds) {
         // `pendingOrders` es únicamente el conjunto candidato. Monto, estado y

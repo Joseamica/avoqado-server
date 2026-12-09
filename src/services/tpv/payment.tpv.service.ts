@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks'
+import cuid from 'cuid'
 import { AlcanceDeHistorial, wherePagosVisibles } from '@/services/shared/alcanceDeHistorial'
 import { Payment, PaymentMethod, SplitType, OrderSource, PaymentSource, Prisma, type DigitalReceipt, type Order } from '@prisma/client'
 import logger from '../../config/logger'
@@ -442,6 +443,7 @@ import {
 // Sin ciclo: table.tpv.service NO importa este archivo (verificado 2026-08-03).
 import * as tableService from './table.tpv.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
+import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx, tarjetaConEvidenciaDelBanco } from '../shared/dineroYaRecibido'
 import { postCashSaleToDrawer } from '../shared/cashDrawerPosting'
 import {
   classifyCardInternationality,
@@ -687,6 +689,9 @@ async function crearEvidenciaDeSegundaCaptura(
   },
 ) {
   const { paymentData, arbitraje } = args
+  // hz:ddfcd1d0:D5 (B del cobro): la evidencia es de un cobro que el banco YA capturó (nunca COMPLETED): se guarda aunque la sucursal
+  // tenga las ventas apagadas. Sale de la transacción justo después: la declaración no alcanza a nada más.
+  await declararSinVentaNuevaEnTx(tx, args.venueId, args.orderId, 'dinero-capturado')
   return tx.payment.create({
     data: {
       venueId: args.venueId,
@@ -827,6 +832,9 @@ async function crearEvidenciaDeColisionDeReferencia(
   },
 ) {
   const { paymentData, colision } = args
+  // hz:ddfcd1d0:D5 (B del cobro): la evidencia es de un cobro que el banco YA capturó (nunca COMPLETED): se guarda aunque la sucursal
+  // tenga las ventas apagadas. Sale de la transacción justo después: la declaración no alcanza a nada más.
+  await declararSinVentaNuevaEnTx(tx, args.venueId, args.orderId, 'dinero-capturado')
   return tx.payment.create({
     data: {
       venueId: args.venueId,
@@ -4048,7 +4056,12 @@ export async function recordOrderPayment(
     }
   }
 
-  await assertVenueSalesEnabled(venueId)
+  // hz:ddfcd1d0:D5 (B): la tarjeta que el banco YA aprobó (con su evidencia, Codex r4 #1) en una terminal autenticada se registra
+  // aunque la sucursal tenga las ventas apagadas (el aprobado manda; la cuenta ya existe, la base no niega nada aquí). El aviso va
+  // al final, ya registrado el cobro (Codex r4 #4). Lo demás sigue con el candado.
+  // Codex r5 #3: el aviso se decide DESPUÉS del commit (`avisarDineroEnSucursalSinVentas` lee la sucursal ya registrado el cobro).
+  const dineroCapturadoEnLaCuenta = tarjetaConEvidenciaDelBanco(paymentData) && paymentData.authenticatedTerminalSerial != null
+  if (!dineroCapturadoEnLaCuenta) await assertVenueSalesEnabled(venueId)
 
   // Convert amounts from cents to decimal (Prisma expects Decimal)
   const totalAmount = paymentData.amount / 100
@@ -4386,6 +4399,9 @@ export async function recordOrderPayment(
           turnoCapturadoId: paymentData.isOfflineReplay === true ? (paymentData.shiftIdDeLaVenta ?? null) : null,
           clientCreatedAt: horaDelAparatoDelCobro,
         })
+        // hz:ddfcd1d0:D5 (B del cobro): la base niega un cobro nuevo en una sucursal con las ventas apagadas. La tarjeta que el banco
+        // YA cobró se registra igual (el aprobado manda): se declara ESTA cuenta, sólo en esta transacción.
+        if (dineroCapturadoEnLaCuenta) await declararSinVentaNuevaEnTx(tx, venueId, activeOrder.id, 'dinero-capturado')
 
         // Create the payment record
         const newPayment = await tx.payment.create({
@@ -5343,6 +5359,20 @@ export async function recordOrderPayment(
     }),
   )
 
+  if (dineroCapturadoEnLaCuenta) {
+    void avisarDineroEnSucursalSinVentas(
+      venueId,
+      {
+        via: 'cobro-de-cuenta',
+        paymentId: payment.id,
+        orderId,
+        amount: String(payment.amount),
+        terminalSerial: paymentData.authenticatedTerminalSerial ?? null,
+      },
+      false,
+    )
+  }
+
   const autofacturaAvailable = digitalReceipt ? await timing.time('autofactura', () => resolveAutofacturaAvailable(orderId)) : false
   timing.end(payment.id)
 
@@ -5866,7 +5896,12 @@ export async function recordFastPayment(
     throw new BadRequestError('El redondeo de efectivo no corresponde a este cobro. Vuelve a cobrar con la versión más reciente de la app.')
   }
 
-  await t.time('assertVenueSalesEnabled', () => assertVenueSalesEnabled(venueId))
+  // hz:ddfcd1d0:D5 (B): la tarjeta que el banco YA aprobó en una terminal autenticada no se rechaza por ventas apagadas (el aprobado
+  // manda): se registra, declarándolo a la base, y se avisa tras el commit. Lo que el sistema declara por sí mismo (efectivo, etc.) sí.
+  const dineroCapturadoPorElBanco = tarjetaConEvidenciaDelBanco(paymentData) && paymentData.authenticatedTerminalSerial != null
+  // Codex r5 #3: `undefined` = no se declaró dinero ya cobrado en el intento que quedó; si se declaró, se avisa tras el commit.
+  let sucursalSinVentas: boolean | undefined
+  if (!dineroCapturadoPorElBanco) await t.time('assertVenueSalesEnabled', () => assertVenueSalesEnabled(venueId))
 
   // Convert amounts from cents to decimal (Prisma expects Decimal)
   const totalAmount = paymentData.amount / 100
@@ -6065,9 +6100,13 @@ export async function recordFastPayment(
         // This ensures photos at "venues/X/verifications/2024-01-01/FAST-123456_1.jpg" match the order
         const orderNumber = paymentData.orderReference || `FAST-${Date.now()}`
 
+        const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+        if (dineroCapturadoPorElBanco) sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
+
         // Create fast order
         const order = await tx.order.create({
           data: {
+            id: idDeLaVenta,
             venueId,
             orderNumber,
             type: 'TAKEOUT', // Fast payments are typically quick sales (para llevar)
@@ -6441,6 +6480,19 @@ export async function recordFastPayment(
     payment = result.payment
     fastOrder = result.fastOrder
     cajaDeLaCola = result.cajaDeLaCola ?? null
+    if (sucursalSinVentas !== undefined) {
+      void avisarDineroEnSucursalSinVentas(
+        venueId,
+        {
+          via: 'pago-rapido',
+          paymentId: payment.id,
+          orderId: fastOrder.id,
+          amount: String(payment.amount),
+          terminalSerial: paymentData.authenticatedTerminalSerial ?? null,
+        },
+        sucursalSinVentas,
+      )
+    }
   } catch (error) {
     if (error instanceof RegistroYaExistentePorReferencia) return devolverExistentePorReferencia(error.registro)
     if (error instanceof ReintentoDelGanadorDeLaSolicitud) {

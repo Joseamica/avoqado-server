@@ -35,6 +35,7 @@ import {
   esProductoConVentas,
 } from './services/dashboard/product.dashboard.service'
 import { comoErrorDeUsuarioDemo } from './services/demo/candadoDemo'
+import { comoErrorDeVentasApagadas } from './utils/ventasApagadas'
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA, esChoqueDeEspecialista } from './services/reservation/choqueDeEspecialista'
 import mainApiRouter from './routes' // Esto importa el 'router' exportado por defecto de 'src/routes/index.ts'
 import { getCorsConfig, Environment } from './config/corsOptions'
@@ -517,6 +518,10 @@ export function globalErrorHandler(err: Error, req: ExpressRequest, res: Express
   // hz:f26b3afc:D5: la base rechaza que un usuario demo (contraseña pública) quede en un negocio real, venga del SUPERADMIN,
   // del panel o de cualquier camino que escriba membresías: 400 con su motivo, nunca un 500 anónimo.
   err = comoErrorDeUsuarioDemo(err)
+
+  // hz:ddfcd1d0:D5 (B): la base niega una venta nueva en una sucursal con las ventas apagadas. La extensión del cliente ya lo traduce
+  // en cada escritura de `Order`; aquí queda la red para un INSERT por SQL crudo: el mismo 403 VENUE_SALES_DISABLED.
+  err = comoErrorDeVentasApagadas(err) as Error
 
   // D9 (26-oct): la cuenta o la mesa cambiaron en el mismo instante (`lockTableOrderScope`); se resuelve reintentando. Por las
   // rutas sin protocolo de operación salía 500 anónimo. 503 y no 409: las apps ya tratan un 5xx/503 como «reintenta» o lo

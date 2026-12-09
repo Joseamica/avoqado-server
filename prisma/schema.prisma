@@ -773,6 +773,15 @@ model Venue {
   @@index([name, id]) // Stable platform venue selector pagination
 }
 
+/// hz:ddfcd1d0:D5 (B) · Copia de `Venue.salesEnabled` en su propia fila. La escribe SÓLO el disparador de la base al crear la
+/// sucursal o al cambiar de verdad su interruptor (migración `20261207200000_orden_solo_en_sucursal_que_vende`); nunca desde el código.
+/// El disparador de `Order` la lee con FOR SHARE en REPEATABLE READ/SERIALIZABLE: así sólo choca con prender o apagar las ventas,
+/// no con cualquier guardado de la sucursal. Sin relación a `Venue` a propósito (como `Exchange`): no agrega candados a esa fila.
+model VenueSalesSwitch {
+  venueId      String  @id
+  salesEnabled Boolean
+}
+
 enum VenueChatMode {
   RELAY
   WA_ME_FALLBACK
@@ -3180,6 +3189,7 @@ model PurchaseOrder {
   // Relations
   items    PurchaseOrderItem[]
   invoices PurchaseOrderInvoice[]
+  dispatch PurchaseOrderDispatch?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3189,6 +3199,34 @@ model PurchaseOrder {
   @@index([supplierId])
   @@index([status])
   @@index([orderDate])
+}
+
+enum PurchaseOrderEmailStatus {
+  SENDING
+  SENT
+  DELIVERED
+  FAILED
+  STOPPED
+}
+
+// The confirmation and its spend are immutable. Only the email request can be retried.
+model PurchaseOrderDispatch {
+  purchaseOrderId String                   @id
+  purchaseOrder   PurchaseOrder            @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  payload         Json
+  reviewKey       String
+  amount          Decimal                  @db.Decimal(12, 2)
+  confirmedAt     DateTime
+  requestedAt     DateTime
+  keyStartedAt    DateTime
+  revision        Int                      @default(0)
+  nextAttemptAt   DateTime
+  emailStatus     PurchaseOrderEmailStatus @default(SENDING)
+  failureReason   String?
+  uncertain       Boolean                  @default(false)
+  emailId         String?
+
+  @@index([emailStatus, nextAttemptAt])
 }
 
 // Individual items in a purchase order

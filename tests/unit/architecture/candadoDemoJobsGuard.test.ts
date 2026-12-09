@@ -21,6 +21,8 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
     'cada mensaje corre con conNegocio en support/worker.service; delivery.integration prueba rechazo demo incluso tras esperar el transporte y batch.test comprueba contextos independientes',
   'support-notices.job.ts':
     'avisa al equipo de Avoqado (SUPPORT_HANDOFF_EMAIL_TO), y cada aviso corre con conNegocio(row.venueId) en support/notices.service (la prueba de abajo lo exige)',
+  'purchase-order-dispatch.job.ts':
+    'el mensajero fija la sucursal antes del envío en autoReorderDispatch.service (cubierto por la prueba de abajo)',
   'giftCardDelivery.job.ts': 'cada entrega corre con conNegocio(e.venueId) en giftCardDelivery.service (la prueba de abajo lo exige)',
   'announcementEmail.job.ts':
     'cada correo de anuncio se manda con conNegocio(d.venueId) en announcementEmail.service y salta DEMO antes de reservar (la prueba de abajo lo exige)',
@@ -121,6 +123,11 @@ describe('candado demo: jobs que pueden mandar mensajes', () => {
   it('la lista de excepciones sólo tiene jobs que existen y que de verdad llegan a un mensaje', () => {
     for (const f of Object.keys(NUNCA_TOCAN_UN_DEMO)) expect(jobsConMensajes).toContain(f)
   })
+})
+
+it('el correo de compras usa el negocio del despacho incluso si lo despierta el job', () => {
+  const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/dashboard/autoReorderDispatch.service.ts'), 'utf8'))
+  expect(servicio).toMatch(/conNegocio\(venueId, \(\) =>\s*emailService\.sendEmailWithResult/)
 })
 
 it('las tarjetas de regalo se entregan con el negocio de cada tarjeta en el contexto (la venta está permitida en el demo)', () => {

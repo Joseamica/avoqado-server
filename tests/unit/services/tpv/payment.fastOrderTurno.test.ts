@@ -360,7 +360,7 @@ describe('recordFastPayment — la orden FAST cae en el turno de caja del NEGOCI
         data: expect.objectContaining({
           reason: 'NO_SHIFT',
           paymentId: 'pay-1',
-          orderId: 'fast-order-1',
+          orderId: datosDeLaOrden().id ?? 'fast-order-1', // hz:ddfcd1d0:D5: el id lo genera el servidor antes de crear la orden
           channel: 'recordFastPayment',
           amountPesos: '100.00',
           tipPesos: '0.00',

@@ -5,6 +5,7 @@ import {
   setAutoReorderConfig,
   getReorderSuggestions,
   runAutoReorderForVenue,
+  vistaPreviaDelPedido,
   venueHasDeliveryAddress,
   type AutoReorderConfig,
 } from '../../services/dashboard/autoReorder.service'
@@ -26,6 +27,7 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
     const config = await getAutoReorderConfig(venueId)
     const hasDeliveryAddress = await venueHasDeliveryAddress(venueId)
     const { suggestions, totalSuggestions, criticalCount } = await getReorderSuggestions(venueId)
+    const pedido = vistaPreviaDelPedido(suggestions)
     res.json({
       config,
       hasDeliveryAddress,
@@ -38,8 +40,9 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
           reorderPoint: s.rawMaterial.reorderPoint,
           urgency: s.suggestion.urgency,
           suggestedQuantity: s.suggestion.suggestedQuantity,
-          estimatedCost: s.suggestion.estimatedCost,
-          supplier: s.suggestion.recommendedSupplier?.name ?? null,
+          // D42 (Codex r2 #7 y r3): lo que la corrida no pediría (sin cantidad, tarifa en otra unidad o en $0) no se enseña como pedido.
+          // D46: tampoco lo de un proveedor cuyo pedido queda bajo su mínimo; ahí `belowSupplierMinimum` dice cuánto falta.
+          ...pedido(s),
         })),
       },
     })
@@ -73,7 +76,7 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
 export async function runNow(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId } = req.params
-    const result = await runAutoReorderForVenue(venueId)
+    const result = await runAutoReorderForVenue(venueId, undefined, undefined, 'manual')
     res.json({ result })
   } catch (error) {
     next(error)
