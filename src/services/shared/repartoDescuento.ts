@@ -528,9 +528,9 @@ export function importesDeLasFilas(
     if (marcada) marcadas.add(fila.id)
     montosRederivados.set(fila.id, porcentajeConTope(marcada ? baseRebajada : baseDeAntes, fila))
   }
-  // Codex r1 #2 y r2 #1/#2: un % nuevo guarda sólo lo que de verdad le cabe en SUS destinos al repartirse en su turno (lo dirigido
-  // primero, luego las de cuenta por fecha): dos 70 % con un combo guardaban $140 sobre $100 y agregar otro descuento SUBÍA lo que se
-  // debía; un cupón «con promociones» cabe también en el combo; una fila de antes ocupa su lugar. Sin filas nuevas, nada cambia.
+  // Codex r1 #2 y r2 #2: un % nuevo guarda sólo lo que de verdad le cabe en sus destinos al repartirse en su turno (lo dirigido
+  // primero, luego las de cuenta por fecha): dos 70 % guardaban $140 sobre $100 y agregar otro descuento SUBÍA lo que se debía; una
+  // fila de antes ocupa su lugar. Sin filas nuevas, nada cambia.
   if (marcadas.size > 0) {
     const conMontos = filas.map(f => (montosRederivados.has(f.id) ? { ...f, amount: montosRederivados.get(f.id)! } : f))
     const { finales } = calcular(renglones, conMontos, { rederivadas: new Set(montosRederivados.keys()) })
@@ -596,14 +596,13 @@ function calcular(
         const pesos = Object.fromEntries(renglones.filter(x => enSuAmbito(x, previo)).map(x => [x.id, aCentavos(x.total)] as const))
         dirigidas.push([fila, { ...previo, renglones: pesos }])
       } else {
-        // La regla del recálculo, conservando lo que el escritor declaró: su tope (R6) y su marca de D16 (B2b). Una fila nueva
-        // (hz:feb65e93:D1) conserva también sus destinos (con promociones, su base); la de antes se reparte como siempre.
-        const nueva = !!previo?.sobreLoRebajado
+        // La regla del recálculo (fuera la promoción, dentro el «Otro importe»: D5, founder 8-dic «A»), conservando lo que el
+        // escritor declaró: su tope (R6), su marca de D16 (B2b) y la de hz:feb65e93:D1. Sus destinos son los mismos renglones sobre los
+        // que `importesDeLasFilas` calcula su %: si conservara los del escritor, el importe saldría de una base y se repartiría en otra.
         const regla = nuevoRepartoDeCuenta({
-          conPromociones: nueva && previo!.conPromociones === true,
-          base: nueva ? (previo!.base ?? null) : null,
+          conPromociones: false,
           tope: previo?.tope ?? null,
-          sobreLoRebajado: nueva,
+          sobreLoRebajado: !!previo?.sobreLoRebajado,
         })
         deCuenta.push([fila, previo?.reduceImpuesto !== undefined ? { ...regla, reduceImpuesto: previo.reduceImpuesto } : regla])
       }

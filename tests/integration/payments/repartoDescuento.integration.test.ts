@@ -226,7 +226,7 @@ describe('recálculos', () => {
     expect(pct.reparto).toEqual({
       v: 1,
       alcance: 'CUENTA',
-      conPromociones: true,
+      conPromociones: false,
       espejo: false,
       renglones: { [cafe.id]: 1000, [pan.id]: 500 },
       sobreLoRebajado: true,
@@ -638,7 +638,7 @@ describe('cupón', () => {
     expect(fila.reparto).toEqual({
       v: 1,
       alcance: 'CUENTA',
-      conPromociones: true,
+      conPromociones: false,
       espejo: false,
       tope: 12,
       renglones: { [cafe.id]: 800, [pan.id]: 400 },

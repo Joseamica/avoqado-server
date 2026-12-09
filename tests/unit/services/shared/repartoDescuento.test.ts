@@ -413,20 +413,19 @@ describe('🔴 hz:feb65e93:D1 — un % de TODA la cuenta va sobre lo ya rebajado
     )
     return Object.values(renglonesDe(m, id) ?? {}).reduce((s, c) => s + c, 0)
   }
-  it('🔴 Codex r2 #1: 90 % de cuenta + cupón 50 % «con promociones» con un combo: el cupón cabe en el combo y sigue en $50, la cuenta en $60 (r2 lo dejaba en $10)', () => {
+  it('🔴 Codex r2 #1: 90 % de cuenta + cupón 50 % con un combo: con la regla de la ronda (D5) el cupón va fuera del combo y guarda los $10 que le caben; una rebaja fija de $10 BAJA la cuenta, nunca la sube', () => {
+    // Lo que el cupón guarda AL APLICARSE (sobre la cabecera, con el combo) lo corrige su escritor (hz:6d7988af:D2, PR del cupón en Mesas).
     const normal = rp('n', 100, 'pn', 'c1')
     const combo = rp('k', 100, 'pk', 'c1', { orderPromotionId: 'op' })
-    const cupon = pct('cupon', 50, 55, 2, nuevoRepartoDeCuenta({ conPromociones: true }))
-    const filas = [pct('s1', 90, 90, 1), cupon]
+    const filas = [pct('s1', 90, 90, 1), pct('cupon', 50, 55, 2, nuevoRepartoDeCuenta({ conPromociones: true }))]
     const res = importesDeLasFilas([normal, combo], filas)
-    expect([res.montosRederivados.get('s1'), res.montosRederivados.get('cupon'), res.descuento]).toEqual([90, 50, 140])
-    expect(colocado([normal, combo], filas, 'cupon')).toBe(5000)
-    // y una rebaja fija de $10 de la cuenta la BAJA a $50 (r2: la subía a $90)
+    expect([res.montosRederivados.get('s1'), res.montosRederivados.get('cupon'), res.descuento]).toEqual([90, 10, 100])
+    expect(colocado([normal, combo], filas, 'cupon')).toBe(1000) // y cuadra con su reparto
     const conFijo = importesDeLasFilas(
       [normal, combo],
-      [...filas, fila('fx', 10, nuevoRepartoDeCuenta({ conPromociones: false }), { createdAt: t(3) })],
+      [...filas, fila('fx', 10, nuevoRepartoDeCuenta({ conPromociones: true }), { createdAt: t(3) })],
     )
-    expect(conFijo.descuento).toBe(150)
+    expect(conFijo.descuento).toBe(110)
   })
   it('🔴 Codex r2 #2: un 70 % de ANTES ocupa su lugar: el 20 % nuevo guarda sólo lo que le cabe ($15, no $17) y el reparto cuadra con la cuenta', () => {
     const normal = rp('n', 100, 'pn', 'c1')
@@ -805,7 +804,7 @@ describe('repartosDeLaOrden — el cálculo canónico', () => {
     )
     expect(renglonesDe(m, 'cta')).toEqual({ cafe: 1000 })
   })
-  it('una fila de CUENTA re-derivada conserva su tope, su marca de D16 y, si es nueva (hz:feb65e93:D1, Codex r2 #1), sus destinos', () => {
+  it('una fila de CUENTA re-derivada conserva su tope, su marca de D16 y la de hz:feb65e93:D1, con los destinos de la ronda (D5)', () => {
     const conTope = { ...nuevoRepartoDeCuenta({ conPromociones: true, tope: 12 }), reduceImpuesto: true }
     const m = repartosDeLaOrden([r('a', 100)], [fila('cta', 10, conTope, { type: 'PERCENTAGE', value: 10 })], {
       rederivadas: new Set(['cta']),
@@ -813,7 +812,7 @@ describe('repartosDeLaOrden — el cálculo canónico', () => {
     expect(m.get('cta')).toEqual({
       v: 1,
       alcance: 'CUENTA',
-      conPromociones: true,
+      conPromociones: false,
       espejo: false,
       tope: 12,
       reduceImpuesto: true,
