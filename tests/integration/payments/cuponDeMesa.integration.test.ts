@@ -202,6 +202,54 @@ describe('POST /mobile/.../orders/:orderId/discounts/coupon · cupón en Mesas',
     expect(await prisma.couponRedemption.count({ where: { couponCodeId: cc.id } })).toBe(1)
   })
 
+  it('🔴 con un combo en la cuenta el cupón guarda lo que deja la ronda: un recálculo después NO sube la cuenta (aviso de hz:feb65e93:D1)', async () => {
+    const n = await negocio()
+    const o = await cuenta(n, 200, {
+      items: {
+        create: [
+          { productName: 'Platillo', quantity: 1, unitPrice: 100, total: 100, taxAmount: 0 },
+          { productName: 'Combo', quantity: 1, unitPrice: 100, total: 100, taxAmount: 0 },
+        ],
+      },
+    })
+    const combo = (await prisma.orderItem.findFirstOrThrow({ where: { orderId: o.id, productName: 'Combo' } })).id
+    const promo = await prisma.promotion.create({ data: { venueId: n.venueId, name: 'Combo', type: 'BUNDLE', pricingMode: 'FIXED_TOTAL' } })
+    const op = await prisma.orderPromotion.create({
+      data: {
+        orderId: o.id,
+        promotionId: promo.id,
+        instanceId: randomUUID(),
+        snapshotJson: { name: 'Combo' },
+        grossCents: 10000,
+        discountCents: 0,
+        netCents: 10000,
+      },
+    })
+    await prisma.orderItem.update({ where: { id: combo }, data: { orderPromotionId: op.id } })
+    const d = await prisma.discount.create({
+      data: { venueId: n.venueId, name: 'Mitad', type: 'PERCENTAGE', value: 50, scope: 'ORDER', active: true, isStackable: true },
+    })
+    const codigo = `COMBO${randomUUID().slice(0, 5).toUpperCase()}`
+    await prisma.couponCode.create({ data: { discountId: d.id, code: codigo } })
+
+    const r = await cupon(n, o.id, codigo)
+    expect(r.status).toBe(200)
+    const alAplicar = await prisma.order.findUniqueOrThrow({ where: { id: o.id } })
+    const totalAlAplicar = Number(alAplicar.total)
+    expect(r.body.data.newOrderTotal).toBe(totalAlAplicar)
+
+    // Cualquier recálculo (aquí, un descuento manual de $10 en la misma cuenta): la cuenta baja $10 y NUNCA sube.
+    const manual = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/orders/${o.id}/discounts/manual`)
+      .set(n.como)
+      .send({ type: 'FIXED_AMOUNT', value: 10, llave: randomUUID() })
+    expect(manual.status).toBe(200)
+    const despues = await prisma.order.findUniqueOrThrow({ where: { id: o.id } })
+    expect(Number(despues.total)).toBeCloseTo(totalAlAplicar - 10, 2)
+    const filaDelCupon = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId: o.id, discountId: d.id } })
+    expect(Number(filaDelCupon.amount)).toBeCloseTo(r.body.data.amount, 2)
+  })
+
   it('regresión: sin «Canjear cupones» ni «Editar órdenes» de fábrica (cocina) la ruta contesta 403 y no escribe', async () => {
     const n = await negocio()
     const o = await cuenta(n, 100)

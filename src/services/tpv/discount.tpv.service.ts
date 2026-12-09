@@ -10,7 +10,7 @@ import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
 
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
-import { ForbiddenError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ForbiddenError, NotFoundError } from '@/errors/AppError'
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { DiscountScope, DiscountType, Prisma } from '@prisma/client'
@@ -23,8 +23,15 @@ import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
-import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
-import { conservarDescuentoHistorico, sincronizarRepartos } from '../shared/repartoDescuentoTx'
+import {
+  aCentavos,
+  comoJson,
+  esFilaDeValeV7,
+  importesDeLasFilas,
+  nuevoRepartoDeCuenta,
+  porcentajeEnCentavos,
+} from '../shared/repartoDescuento'
+import { conservarDescuentoHistorico, filasDeLaOrden, renglonesParaReparto, sincronizarRepartos } from '../shared/repartoDescuentoTx'
 import { ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE } from '../shared/orderCancelGuard'
 import {
   CUENTA_CON_ABONO,
@@ -543,7 +550,21 @@ export async function applyCouponCode(
       })
       // Bajo el candado y ANTES de los totales: un fallo al escribirlos revierte también el reparto. B2b (D16): la
       // sincronización ya escribió en `Order.taxAmount` lo que devolvió al re-repartir las filas marcadas.
-      const sincronizado = await sincronizarRepartos(tx, orderId)
+      // hz:9520ac8a:D2 (aviso de hz:feb65e93:D1, condición de hz:6d7988af:D2): con la regla ÚNICA de los recalculadores (D5, founder
+      // 8-dic «A»), igual que el motor y el POS. Antes se guardaba el % sobre lo que quedaba de la CABECERA (que cuenta los combos) y la
+      // siguiente ronda lo re-derivaba sin la promoción: un 50 % sobre $100 + combo $100 guardaba $100 y luego la cuenta SUBÍA $50.
+      // Ahora lo que se ve al aplicar es lo que deja la ronda. Sin renglones (cuenta sin productos) se queda lo calculado arriba.
+      const renglones = await renglonesParaReparto(tx, orderId)
+      const recalcula = renglones.length > 0
+      const filas = recalcula ? await filasDeLaOrden(tx, orderId) : []
+      const { montosRederivados, descuento } = recalcula
+        ? importesDeLasFilas(renglones, filas)
+        : { montosRederivados: new Map<string, number>(), descuento: alreadyDiscounted + discountAmount }
+      const montoFinal = montosRederivados.get(orderDiscount.id) ?? discountAmount
+      // Si con la regla de la ronda no rebaja nada, se deshace TODO (también el uso apartado): se lanza, no se regresa.
+      if (montoFinal <= 0)
+        throw new BadRequestError(`El cupón "${couponCode.toUpperCase()}" no rebaja nada en esta cuenta, así que no se aplicó.`)
+      const sincronizado = await sincronizarRepartos(tx, orderId, recalcula ? { renglones, filas, montosRederivados } : undefined)
 
       // Update order totals. El recorte de arriba ya garantiza newDiscountAmount <= subtotal;
       // el clamp de la mercancía es cinturón-y-tirantes.
@@ -551,7 +572,7 @@ export async function applyCouponCode(
       // 🔴 MONEY: la suma vive en `computeStoredOrderTotal` (shared/orderBalance.ts), no aquí.
       // Escrita a mano OMITÍA `serviceChargeAmount` —ingreso gravable que SUMA al total y entra
       // al corte y al CFDI—, así que aplicar un cupón borraba el cargo del total guardado.
-      const newDiscountAmount = alreadyDiscounted + discountAmount
+      const newDiscountAmount = descuento
       // 🔴 MONEY: un cargo por servicio PORCENTUAL se mueve CON la base (subtotal − descuentos),
       // y `order.serviceChargeAmount` es el snapshot CONGELADO. Regla compartida en
       // `shared/serviceCharges.ts`; se persiste abajo porque `computeOrderBalance` —lo que de
@@ -589,7 +610,7 @@ export async function applyCouponCode(
         discountId: discount.id,
         couponId: coupon.id,
         discountName: discount.name,
-        amount: discountAmount,
+        amount: montoFinal,
         newOrderTotal: newTotal,
       }
     },
