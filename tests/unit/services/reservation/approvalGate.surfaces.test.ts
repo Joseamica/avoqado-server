@@ -15,6 +15,8 @@ jest.mock('@/services/public/customerBookingAccess.service', () => ({
   assertCustomerCanCreateReservation: jest.fn(async () => undefined),
   activateCustomerAccount: jest.fn(async () => ({ approvalStatus: 'APPROVED', requestsApproval: false, approvalVersion: 0 })),
 }))
+// El candado de ventas por sucursal (hz:ddfcd1d0:D5) no es el objeto de esta suite: se prueba en cedisSinVentas.guardias.test.ts.
+jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/utils/serializableRetry', () => ({
   __esModule: true,
   withSerializableRetry: jest.fn(),

@@ -7,6 +7,7 @@
  * @module services/dashboard/paymentLink
  */
 
+import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { createHash } from 'node:crypto'
@@ -38,6 +39,7 @@ import { OPCIONES_DE_TRANSACCION_DEL_INTENTO } from '@/services/tpv/candadoDeInt
 import { sendReceiptWhatsApp, sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
 import { paymentLinksDashboardUrl } from '@/services/dashboard/paymentLink.dashboardUrl'
 import {
@@ -2902,7 +2904,7 @@ export async function finalizePaymentLinkCheckout(args: {
   const categorias = isItemLink ? await categoriasDeLaLiga(venueId, sessionItems) : new Map<string, string | null>()
 
   // R65 b: lo que el cuerpo produce sale en su RETORNO; un intento abortado por 40P01 no deja nada a medias.
-  const { postingId, orderIdForReferral } = await withDeadlockRetry(
+  const { postingId, orderIdForReferral, sucursalSinVentas } = await withDeadlockRetry(
     async tx => {
       let orderIdForReferral: string | null = null
       let postingId: string | null = null
@@ -2948,8 +2950,13 @@ export async function finalizePaymentLinkCheckout(args: {
       // participó —y una liga pagada de madrugada caería en el turno que alguien dejó abierto—.
       // El dinero SÍ llega al turno correcto por otra vía: `Payment.shiftId` lo resuelve el camino
       // del cobro. Guardado por `tests/unit/services/dashboard/paymentLink.sinTurno.test.ts`.
+      // hz:ddfcd1d0:D5 (B): el procesador ya cobró; la venta se registra aunque la sucursal tenga las ventas apagadas (aviso tras el commit).
+      // Codex r5 #3: sale en el retorno (lo que el cuerpo produce, R65 b) y se avisa tras el commit.
+      const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+      const sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
       const order = await tx.order.create({
         data: {
+          id: idDeLaVenta,
           venueId,
           orderNumber: `PL-${Date.now()}`,
           type: isPaymentOrDonation ? 'MANUAL_ENTRY' : 'TAKEOUT',
@@ -3114,11 +3121,17 @@ export async function finalizePaymentLinkCheckout(args: {
         items: (order.items ?? []) as Array<{ giftCardId?: string | null }>,
       })
       orderIdForReferral = order.id
-      return { postingId, orderIdForReferral }
+      return { postingId, orderIdForReferral, sucursalSinVentas }
       // A5 r1: congelar la comisión le suma consultas a esta transacción; el mismo tope de 10 s que el cobro de la terminal.
     },
     { etiqueta: 'finalizePaymentLinkCheckout', ...OPCIONES_DE_TRANSACCION_DEL_INTENTO },
   )
+  if (sucursalSinVentas !== undefined)
+    void avisarDineroEnSucursalSinVentas(
+      venueId,
+      { via: 'liga-de-pago-stripe', orderId: orderIdForReferral, stripeSessionId: args.stripeSessionId },
+      sucursalSinVentas,
+    )
 
   // REFERRAL HOOK: trigger referral qualification if this paid order has a pending referral
   if (orderIdForReferral) {
@@ -3771,8 +3784,10 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
   // is frozen INSIDE the payment transaction (fase 3, A5).
   const attributedStaffIds = session.paymentLink!.attributions.map(a => a.staffId)
   const primaryStaffId = attributedStaffIds[0] ?? null
-  const { orderIdForReferral, postingId, loyaltyBase } = await withDeadlockRetry(
+  const { orderIdForReferral, postingId, loyaltyBase, sucursalSinVentas } = await withDeadlockRetry(
     async tx => {
+      // Codex r5 #3: `undefined` = el intento que quedó no declaró dinero ya cobrado; si lo declaró, se avisa tras el commit (sale en el retorno).
+      let sucursalSinVentas: boolean | undefined
       let orderIdForReferral: string | null = null
       let postingId: string | null = null
       let loyaltyBase: Prisma.Decimal | null = null
@@ -3841,8 +3856,12 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
         // participó —y una liga pagada de madrugada caería en el turno que alguien dejó abierto—.
         // El dinero SÍ llega al turno correcto por otra vía: `Payment.shiftId` lo resuelve el camino
         // del cobro. Guardado por `tests/unit/services/dashboard/paymentLink.sinTurno.test.ts`.
+        // hz:ddfcd1d0:D5 (B): el procesador ya cobró; la venta se registra aunque la sucursal tenga las ventas apagadas (aviso tras el commit).
+        const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+        sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
         const order = await tx.order.create({
           data: {
+            id: idDeLaVenta,
             venueId,
             orderNumber,
             type: isItemLink ? 'TAKEOUT' : 'MANUAL_ENTRY',
@@ -3975,11 +3994,17 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
         })
         orderIdForReferral = order.id
       }
-      return { orderIdForReferral, postingId, loyaltyBase }
+      return { orderIdForReferral, postingId, loyaltyBase, sucursalSinVentas }
       // A5 r1: el mismo tope de 10 s que el cobro de la terminal. Pasarse aquí deja la tarjeta YA cobrada sin registro (CHARGING).
     },
     { etiqueta: 'completeCharge', ...OPCIONES_DE_TRANSACCION_DEL_INTENTO },
   )
+  if (sucursalSinVentas !== undefined)
+    void avisarDineroEnSucursalSinVentas(
+      venueId,
+      { via: 'liga-de-pago-tarjeta', orderId: orderIdForReferral, shortCode, sessionId },
+      sucursalSinVentas,
+    )
 
   // REFERRAL HOOK: trigger referral qualification if this paid order has a pending referral
   if (orderIdForReferral) {
@@ -4839,7 +4864,7 @@ export async function finalizeMercadoPagoCheckout(args: {
   // Codex r3 #1: la categoría de cada producto, como la guardan los demás canales.
   const categorias = isItemLink ? await categoriasDeLaLiga(venueId, sessionItems) : new Map<string, string | null>()
   try {
-    const { postingId, orderIdForReferral } = await withDeadlockRetry(
+    const { postingId, orderIdForReferral, sucursalSinVentas } = await withDeadlockRetry(
       async tx => {
         let orderIdForReferral: string | null = null
         let postingId: string | null = null
@@ -4850,7 +4875,8 @@ export async function finalizeMercadoPagoCheckout(args: {
           where: { id: session.id, status: 'COMPLETED', paymentId: null },
           data: { updatedAt: new Date() },
         })
-        if (reclamo.count === 0) return { postingId, orderIdForReferral }
+        // Codex r5 #3: sin venta nueva no se declaró nada: no hay aviso.
+        if (reclamo.count === 0) return { postingId, orderIdForReferral, sucursalSinVentas: undefined }
 
         // 🔴 NO se estampa `shiftId`, y es DELIBERADO — no lo "arregles".
         //
@@ -4860,8 +4886,12 @@ export async function finalizeMercadoPagoCheckout(args: {
         // participó —y una liga pagada de madrugada caería en el turno que alguien dejó abierto—.
         // El dinero SÍ llega al turno correcto por otra vía: `Payment.shiftId` lo resuelve el camino
         // del cobro. Guardado por `tests/unit/services/dashboard/paymentLink.sinTurno.test.ts`.
+        // hz:ddfcd1d0:D5 (B): el procesador ya cobró; la venta se registra aunque la sucursal tenga las ventas apagadas (aviso tras el commit).
+        const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+        const sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
         const order = await tx.order.create({
           data: {
+            id: idDeLaVenta,
             venueId,
             orderNumber: `${isLink ? 'PL' : 'VC'}-${Date.now()}`,
             type: isItemLink ? 'TAKEOUT' : 'MANUAL_ENTRY',
@@ -4996,11 +5026,17 @@ export async function finalizeMercadoPagoCheckout(args: {
         }
 
         orderIdForReferral = order.id
-        return { postingId, orderIdForReferral }
+        return { postingId, orderIdForReferral, sucursalSinVentas }
         // La comisión se congela en esta transacción: el mismo tope de 10 s que las otras ligas y la terminal.
       },
       { etiqueta: 'finalizeMercadoPagoCheckout', ...OPCIONES_DE_TRANSACCION_DEL_INTENTO },
     )
+    if (sucursalSinVentas !== undefined)
+      void avisarDineroEnSucursalSinVentas(
+        venueId,
+        { via: 'liga-de-pago-mercado-pago', orderId: orderIdForReferral, mpPaymentId: String(args.mpPaymentId) },
+        sucursalSinVentas,
+      )
 
     // Aplicar el vale YA COMMITEADO el cobro. Nunca puede tumbar una venta
     // cobrada: si truena, el posting queda pendiente y el sweeper lo retoma.
