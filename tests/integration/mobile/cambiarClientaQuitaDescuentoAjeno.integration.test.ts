@@ -136,10 +136,14 @@ describe('🔴 hz:1b1ff063:D1: cambiar la clienta quita sólo los descuentos exc
     const orden = await cuentaDeAnaConSusDescuentos()
     ;(logAction as jest.Mock).mockClear()
 
-    await updateOrderDetails(venueId, orden.id, { customerId: betoId }, { customerAttribution: { staffId } })
+    const respuesta = await updateOrderDetails(venueId, orden.id, { customerId: betoId }, { customerAttribution: { staffId } })
 
     expect(await descuentosDe(orden.id)).toEqual([promoId])
     expect(await totalDe(orden.id)).toBe(99)
+    // hz:d8f737a3:D3: la respuesta dice qué se quitó, para que la caja lo avise (campo nuevo y opcional).
+    expect((respuesta as { removedDiscounts?: Array<{ name: string }> }).removedDiscounts?.map(d => d.name).sort()).toEqual(
+      ['Cliente frecuente', (await prisma.discount.findUniqueOrThrow({ where: { id: permanenteId } })).name].sort(),
+    )
     expect((await prisma.order.findUniqueOrThrow({ where: { id: orden.id } })).customerId).toBe(betoId)
     // La ronda nueva ya no se descuenta con el % de Ana: sólo el 1 % de la casa sobre $200.
     await prisma.orderItem.create({
@@ -167,7 +171,8 @@ describe('🔴 hz:1b1ff063:D1: cambiar la clienta quita sólo los descuentos exc
 
   it('control: de Ana a Ana (o editar sólo el nombre) no quita nada', async () => {
     const orden = await cuentaDeAnaConSusDescuentos()
-    await updateOrderDetails(venueId, orden.id, { customerId: ana.id, name: 'Mesa de Ana' })
+    const respuesta = await updateOrderDetails(venueId, orden.id, { customerId: ana.id, name: 'Mesa de Ana' })
+    expect(respuesta).not.toHaveProperty('removedDiscounts')
     await updateOrderDetails(venueId, orden.id, { notes: 'sin azúcar' })
     expect(await descuentosDe(orden.id)).toEqual([permanenteId, asignadoConCuponId, promoId].sort())
     expect(await totalDe(orden.id)).toBe(84)

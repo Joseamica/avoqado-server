@@ -3731,6 +3731,9 @@ export async function updateOrderDetailsInTransaction(
       covers: updated.covers,
       customerId: updated.customerId,
       orderType: updated.type,
+      // hz:d8f737a3:D3: qué se quitó por ser sólo de la anterior, para que la caja se lo diga al mesero. Campo nuevo y opcional: sólo
+      // va cuando se quitó algo (las apps viejas no lo leen y la respuesta de siempre no cambia).
+      ...(descuentosQuitados.length ? { removedDiscounts: descuentosQuitados.map(d => ({ name: d.name })) } : {}),
     },
     affectedServiceChargeIds: [...new Set([...charges.createdIds, ...charges.deletedIds, ...charges.recalculatedIds])],
   }
