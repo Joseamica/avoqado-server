@@ -859,6 +859,8 @@ async function descuentoQueYaEntro(
     await assertTableService(venueId)
     const orderId = await resolveOrderId(venueId, p, localRefMap)
     if (!orderId) return null
+    // Antes (Codex r3 #2: una mesa ya ajena no espera el candado ni frena la cola con RETRY) y después de la lectura.
+    await assertOwnership(venueId, staffId, orderId)
     const motivo = motivoDelDescuento(p.reason, p.reasonComment)
     if (!(await orderMobileService.descuentoDeLaColaYaEntro(venueId, orderId, descuento, motivo))) return null
     // Después de la lectura (que esperó el candado de la cuenta): una reasignación que la tenía tomada ya se ve (Codex r2 #3).

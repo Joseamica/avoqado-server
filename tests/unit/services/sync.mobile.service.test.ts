@@ -1268,6 +1268,20 @@ describe('sync.mobile.service processIntents', () => {
       params.authorizeIntent.mockImplementation(sinDescuentos)
 
       expect((await processIntents(params))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
+      // Codex r3 #2: ya ajena ANTES de leer → ni espera el candado.
+      expect(orderMobileService.descuentoDeLaColaYaEntro).not.toHaveBeenCalled()
+    })
+
+    it('Codex r2 #3: la mesa se reasigna MIENTRAS se lee con el candado → REJECTED', async () => {
+      ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(true)
+      ;(prisma.order.findFirst as jest.Mock)
+        .mockResolvedValueOnce({ servedById: STAFF, tableId: 't-1' })
+        .mockResolvedValue({ servedById: 'otro', tableId: 't-1' })
+      ;(orderMobileService.descuentoDeLaColaYaEntro as jest.Mock).mockResolvedValue(true)
+      const params = baseParams([{ id: 'i-d26-re', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }])
+      params.authorizeIntent.mockImplementation(sinDescuentos)
+
+      expect((await processIntents(params))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
       expect(orderMobileService.descuentoDeLaColaYaEntro).toHaveBeenCalled()
     })
 
