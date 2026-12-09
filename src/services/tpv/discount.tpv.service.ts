@@ -541,8 +541,9 @@ export async function applyCouponCode(
           // B2: % de lo que queda (con promociones) ⇒ fila de CUENTA. R6: el tope del catálogo viaja en el reparto para que el
           // siguiente recálculo lo respete (todo tope no nulo, incluido 0 — Codex r1 —, igual que el móvil y el motor).
           reparto: comoJson(
+            // hz:9520ac8a:D2: nace como la deja la ronda (D5: el % de cuenta no cuenta los combos); el recálculo de abajo la confirma.
             nuevoRepartoDeCuenta({
-              conPromociones: true,
+              conPromociones: false,
               tope: discount.type === 'PERCENTAGE' && discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null,
             }),
           ),
