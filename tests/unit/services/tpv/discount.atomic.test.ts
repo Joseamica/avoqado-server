@@ -131,11 +131,23 @@ beforeEach(() => {
   tx = db()
   globalDb.$transaction.mockImplementation(async (cb: any) => cb(tx))
   // B2: la fila recién creada es la que la sincronización de repartos lee después (tx y global siguen separados).
+  // D5 (founder 8-dic «A»): el motor recalcula toda la cuenta al aplicar, así que lee TODAS las filas creadas en el intento (también las
+  // que `conservarDescuentoHistorico` congela antes: espejos o el resto de cabecera sin reparto), no sólo la última. La nueva (con reparto
+  // propio) sigue siendo `od-nueva`.
   creada = null
-  tx.orderDiscount.create.mockImplementation(
-    async ({ data }: any) => (creada = { id: 'od-nueva', createdAt: new Date(0), appliedToItemIds: [], ...data }),
-  )
-  tx.orderDiscount.findMany.mockImplementation(async () => (creada ? [creada] : []))
+  const creadas: any[] = []
+  tx.orderDiscount.create.mockImplementation(async ({ data }: any) => {
+    const nueva = !!data.reparto && data.reparto.espejo !== true
+    const fila = {
+      id: nueva ? 'od-nueva' : `od-previa-${creadas.length}`,
+      createdAt: new Date(creadas.length),
+      appliedToItemIds: [],
+      ...data,
+    }
+    creadas.push(fila)
+    return (creada = fila)
+  })
+  tx.orderDiscount.findMany.mockImplementation(async () => [...creadas])
   // B2b T3: la sincronización lee contrato e impuesto de la orden con el tx (sólo si alguna fila participa en D16).
   tx.order.findUniqueOrThrow = jest.fn(async () => tx.order.findUnique())
 })
@@ -157,6 +169,124 @@ describe('descuento histórico de cabecera (Codex r1 P1)', () => {
     expect(creadas[0]).toMatchObject({ orderId: 'order', type: 'FIXED_AMOUNT', name: 'Descuento anterior', isManual: true })
     expect([Number(creadas[0].amount), creadas[0].reparto]).toEqual([20, undefined])
     expect(globalDb.orderDiscount.create).not.toHaveBeenCalled()
+  })
+})
+
+// Codex r7 #2 de D5: la fila del resto de cabecera entra al recálculo; si deja la nueva en $0, el rechazo a mano tiene que verlo ANTES de
+// escribir (antes la cuenta en memoria no la veía: la fila nacía en $0, respondía éxito y gastaba un uso).
+describe('🔴 D5 (founder «A») — el rechazo a mano cuenta el descuento histórico de cabecera', () => {
+  it('cuenta de $100 con $50 sólo en la cabecera y un 50 % en $25: el 10 % nuevo no rebaja nada ⇒ se rechaza sin fila ni uso', async () => {
+    tx.order.findUnique.mockResolvedValue({
+      ...order(),
+      subtotal: 100,
+      discountAmount: 75,
+      total: 25,
+      items: [
+        {
+          id: 'i1',
+          productId: 'p1',
+          product: { id: 'p1', categoryId: 'c1', taxRate: 0 },
+          quantity: 1,
+          unitPrice: 100,
+          total: 100,
+          taxAmount: 0,
+          orderPromotionId: null,
+          modifiers: [],
+        },
+      ],
+    })
+    tx.orderItem.findMany.mockResolvedValue([{ id: 'i1', total: 100, discountAmount: 0, orderPromotionId: null, taxAmount: 0 }])
+    const cupon = {
+      id: 'cupon',
+      type: 'PERCENTAGE',
+      value: 50,
+      amount: 25,
+      appliedToItemIds: [],
+      createdAt: new Date(0),
+      reparto: { v: 1, alcance: 'CUENTA', conPromociones: false, espejo: false, renglones: { i1: 2500 } },
+    }
+    const nuevas: any[] = []
+    tx.orderDiscount.create.mockImplementation(async ({ data }: any) => {
+      const fila = { id: `n${nuevas.length}`, createdAt: new Date(nuevas.length + 1), appliedToItemIds: [], ...data }
+      nuevas.push(fila)
+      return fila
+    })
+    tx.orderDiscount.findMany.mockImplementation(async () => [cupon, ...nuevas])
+
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'discount', 'staff')).toMatchObject({
+      success: false,
+      error: 'El descuento "Ten" no rebaja nada en esta cuenta, así que no se aplicó',
+    })
+    expect(nuevas.map(f => f.discountId ?? null)).toEqual([null]) // sólo la fila congelada de los $50 históricos
+    expect(tx.discount.update).not.toHaveBeenCalled() // ningún uso
+  })
+})
+
+// Codex r8 #2 de D5: un % de cuenta cuyos renglones ya están cubiertos guarda su importe pero no rebaja ningún producto (el combo de
+// promoción queda fuera): a mano se rechaza como «no rebaja nada», sin fila ni uso.
+describe('🔴 D5 (founder «A») — el rechazo a mano mira lo que la fila nueva reparte, no sólo su importe', () => {
+  it('combo $100 de promoción + artículo $100 al 100 %: un 10 % de cuenta no reparte nada ⇒ se rechaza sin fila ni uso', async () => {
+    const renglon = (id: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      productId: `p-${id}`,
+      product: { id: `p-${id}`, categoryId: 'c1', taxRate: 0 },
+      quantity: 1,
+      unitPrice: 100,
+      total: 100,
+      taxAmount: 0,
+      orderPromotionId: null,
+      modifiers: [],
+      ...extra,
+    })
+    tx.order.findUnique.mockResolvedValue({
+      ...order(),
+      subtotal: 200,
+      discountAmount: 100,
+      total: 100,
+      items: [renglon('art'), renglon('combo', { orderPromotionId: 'op' })],
+    })
+    tx.orderItem.findMany.mockResolvedValue([
+      { id: 'art', total: 100, discountAmount: 0, orderPromotionId: null, taxAmount: 0, productId: 'p-art', product: { categoryId: 'c1' } },
+      {
+        id: 'combo',
+        total: 100,
+        discountAmount: 0,
+        orderPromotionId: 'op',
+        taxAmount: 0,
+        productId: 'p-combo',
+        product: { categoryId: 'c1' },
+      },
+    ])
+    const cienArt = {
+      id: 'cien',
+      type: 'PERCENTAGE',
+      value: 100,
+      amount: 100,
+      appliedToItemIds: [],
+      createdAt: new Date(0),
+      reparto: {
+        v: 1,
+        alcance: 'DIRIGIDO',
+        conPromociones: null,
+        espejo: false,
+        ambito: { productos: ['p-art'], categorias: [] },
+        renglones: { art: 10000 },
+      },
+    }
+    const nuevas: any[] = []
+    tx.orderDiscount.create.mockImplementation(async ({ data }: any) => {
+      const fila = { id: `n${nuevas.length}`, createdAt: new Date(nuevas.length + 1), appliedToItemIds: [], ...data }
+      nuevas.push(fila)
+      return fila
+    })
+    tx.orderDiscount.findMany.mockImplementation(async () => [cienArt, ...nuevas])
+
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'discount', 'staff')).toMatchObject({
+      success: false,
+      error: 'El descuento "Ten" no rebaja nada en esta cuenta, así que no se aplicó',
+    })
+    expect(nuevas).toEqual([])
+    expect(tx.discount.update).not.toHaveBeenCalled()
   })
 })
 
@@ -403,7 +533,7 @@ describe('fresh discount mutations', () => {
 })
 
 describe('B2 — el motor guarda a qué renglones aplicó (spec §4.1, D7)', () => {
-  it('🔴 C1: con promoción en la cuenta, el descuento de cuenta del motor se reparte SÓLO sobre su base (no sobre «Otro importe»)', async () => {
+  it('🔴 C1 + D5: con promoción en la cuenta, el % de cuenta del motor queda como lo deja la ronda: fuera la promoción, dentro el «Otro importe»', async () => {
     tx.order.findUnique.mockResolvedValue({
       ...order(),
       subtotal: 290,
@@ -453,9 +583,14 @@ describe('B2 — el motor guarda a qué renglones aplicó (spec §4.1, D7)', () 
       amount: 10,
       reparto: { alcance: 'CUENTA', conPromociones: false, base: ['cafe'] },
     })
+    // D5 (founder 8-dic «A»): aplicar recalcula la cuenta con la regla de la ronda, que pone el % de cuenta sobre todo lo que no es
+    // promoción, también el «Otro importe» (sin producto). Antes el motor lo dejaba fuera al aplicar y la siguiente ronda lo metía ($10 → $20).
     expect(tx.orderDiscount.update).toHaveBeenCalledWith({
       where: { id: 'od-nueva' },
-      data: { reparto: { v: 1, alcance: 'CUENTA', conPromociones: false, base: ['cafe'], espejo: false, renglones: { cafe: 1000 } } },
+      data: {
+        amount: 20,
+        reparto: { v: 1, alcance: 'CUENTA', conPromociones: false, espejo: false, renglones: { cafe: 1000, otro: 1000 } },
+      },
     })
     expect(tx.orderDiscount.update.mock.invocationCallOrder[0]).toBeLessThan(tx.order.update.mock.invocationCallOrder[0])
     expect(globalDb.orderDiscount.update).not.toHaveBeenCalled()

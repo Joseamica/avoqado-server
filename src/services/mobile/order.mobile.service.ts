@@ -3985,6 +3985,27 @@ export async function applyOrderDiscountInTransaction(
     const suyos = order.customerId ? await getCustomerDiscounts(venueId, order.customerId, Number(order.subtotal), tx) : []
     if (!suyos.some(d => d.id === discountId)) throw new BadRequestError(DESCUENTO_SOLO_CON_CODIGO, 'DESCUENTO_SOLO_CON_CODIGO')
   }
+  // D16 (hz:a3cf9914:D16): la «Compra mínima» del catálogo vale en Mesas para todo tipo (cortesía incluida). Parada de Codex r4, rumbo A:
+  // se compara con la cuenta que el SERVIDOR acaba de guardar, no con una calculada aparte. La base es lo que queda de los productos
+  // sin ESTE descuento (su importe ya re-derivado): el combo a su precio, menos los descuentos ya puestos (de cuenta, dirigidos, el
+  // premio, el vale V7 y el resto histórico de la cabecera), nunca abajo de $0. Si no llega, la excepción deshace en esta misma
+  // transacción la fila, el uso y el recálculo. Así no la mueve una cabecera vieja (r3 #1), una cortesía que sólo está en la cabecera
+  // junto a un % viejo (r4 #1) ni un producto que cambia de categoría entre dos lecturas (r4 #2). Va después de «ya está aplicado» y
+  // del tope; los candados de la ruta piden el PIN antes. Lo que reproduce la cola sin red (o una respuesta perdida) ya lo dio la mesa:
+  // no se rechaza, como el tope de usos. El aviso dice en cuánto va la cuenta (QA en la D3: con otro descuento puesto, el «Subtotal» de
+  // la pantalla ya llega al mínimo y el mesero no sabría por qué).
+  // `yaPuestos` (centavos) = los descuentos guardados sin ESTE.
+  const rechazarSiNoLlegaAlMinimo = (subtotal: unknown, yaPuestos: number) => {
+    if (discount.minPurchaseAmount == null) return
+    const yaDescontado = Math.max(0, yaPuestos)
+    const baseDelMinimo = Math.max(0, aCentavos(subtotal) - yaDescontado)
+    if (baseDelMinimo >= aCentavos(discount.minPurchaseAmount)) return
+    const vaEn = `${yaDescontado > 0 ? 'con los descuentos ya puestos, ' : ''}la cuenta va en $${(baseDelMinimo / 100).toFixed(2)}`
+    throw new BadRequestError(
+      `El descuento "${discount.name}" requiere una compra mínima de $${Number(discount.minPurchaseAmount).toFixed(2)}; ${vaEn}`,
+      'DESCUENTO_COMPRA_MINIMA',
+    )
+  }
   // «Ya está»: lo que ya rebaja esta cuenta no se vuelve a escribir (D3). Sin límite de tiempo (corre en el camino que sí escribe).
   const rechazarSiYaAplicado = async (id: string) => {
     // D13-B (Codex de publicación r8 #1): la cortesía sin tope no deja fila; en la COLA su constancia es el «ya está» (el POST entró y se
@@ -4014,7 +4035,9 @@ export async function applyOrderDiscountInTransaction(
   }
   // D1 (Codex r5 #3, r6 #5): en la COLA, «ya está» se pregunta ANTES de validar el catálogo: un descuento que el dueño desactivó después
   // sigue rebajando la cuenta y su reenvío sale hecho, no «inactivo». En línea, el orden de siempre (más abajo).
-  if (opciones.enLaCola) await rechazarSiYaAplicado(discountId)
+  // D16 (Codex r2 #3): en línea, un descuento DE CUENTA ya puesto dice «ya está aplicado» antes que la vigencia y el tope: si esta mesa
+  // gastó el último uso, tocarlo otra vez decía «agotado». Uno de producto o categoría sigue con el alcance primero (D3, abajo).
+  if (opciones.enLaCola || discount.scope === 'ORDER') await rechazarSiYaAplicado(discountId)
   // D17 (hz:a3cf9914:D17): lo que la mesa dio sin red se mide a la hora del toque; vencer mientras subía ya no lo rechaza.
   // D17 + Codex r2 #2: de la cola entra si estaba vigente al TOCARLO o si lo está ahora (lo que hoy entra sigue entrando). Si no estaba
   // vigente al tocarlo (empezó después o ya había vencido), se mide todo a la hora de proceso, como siempre.
@@ -4046,7 +4069,6 @@ export async function applyOrderDiscountInTransaction(
   // de siempre: primero el alcance.
   const fueraDeAlcance = discount.scope !== 'ORDER'
   if (fueraDeAlcance && !opciones.enLaCola) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
-  if (!opciones.enLaCola) await rechazarSiYaAplicado(discountId)
   if (fueraDeAlcance) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
   // D1 (Codex r3 #3, r4 #3): el cerco de la terminal, DESPUÉS de reconocer lo que ya está (el «ya aplicado» de arriba sale hecho en la
   // cola aunque la terminal cobre esa cuenta).
@@ -4079,6 +4101,16 @@ export async function applyOrderDiscountInTransaction(
   if (discount.type === 'COMP' && discount.maxDiscountAmount == null) {
     if (!(await apartarUsoDeMesaEnTx(tx, { venueId, orderId, discountId, enLaCola: opciones.enLaCola, quien: staffId ?? null })))
       throw new NotFoundError('Descuento no encontrado')
+    // D16: la compra mínima también vale aquí. Se mide antes de regalar, con la regla del recálculo (lo que queda de los productos
+    // menos los descuentos ya puestos) pero SIN recalcular (Codex r6 #1: sincronizar los repartos aquí desligaba un % por categoría
+    // que la cortesía tenía que retirar, y la ronda siguiente salía rebajada). Conservar el resto de la cabecera es lo primero que
+    // hace la cortesía de todos modos (idempotente). Sin platillos por regalar no se mide: sigue el aviso de la cortesía (r6 #3).
+    if (!opciones.enLaCola && discount.minPurchaseAmount != null) {
+      await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
+      const { medirCuentaSinEscribir } = await import('../shared/repartoDescuentoTx')
+      const cuenta = await medirCuentaSinEscribir(tx, orderId)
+      if (cuenta.renglones.some(r => !r.isCortesia)) rechazarSiNoLlegaAlMinimo(cuenta.subtotal, aCentavos(cuenta.descuento))
+    }
     const { compWholeOrderInTransaction } = await import('./comp-item.mobile.service')
     const reason = discount.name.trim() || 'Cortesía'
     const r = await compWholeOrderInTransaction(tx, { venueId, orderId, reason, staffId, captureBenefits: true })
@@ -4186,6 +4218,9 @@ export async function applyOrderDiscountInTransaction(
       'DESCUENTO_SIN_IMPORTE',
     )
   }
+  // Va después de «ya está aplicado» y del tope; los candados de la ruta piden el PIN antes. El importe de esta fila ya re-derivado se
+  // descuenta de los descuentos guardados: lo que queda es la base sin ESTE descuento.
+  if (!opciones.enLaCola) rechazarSiNoLlegaAlMinimo(totals.subtotal, aCentavos(totals.discountAmount) - aCentavos(final))
   return { row: { ...row, amount: final }, totals }
 }
 

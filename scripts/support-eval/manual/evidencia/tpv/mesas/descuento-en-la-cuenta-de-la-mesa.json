@@ -1,19 +1,19 @@
 {
   "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "a48295a1fd9273c36459a29e6a5d59a6a5122791",
-  "version": "2.22.4",
+  "sourceRef": "f8d33b15dde30aa7cbe6c0728dd5f7e5cdf2127e",
+  "version": "2.23.0",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 355,
+      "linea": 372,
       "cita": "title = \"Cobrar · ${session.label}\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 428,
+      "linea": 446,
       "cita": "text = \"+ Agregar descuento\","
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 360,
+      "linea": 377,
       "cita": "\"Restante ${moneyDisplay(state.remaining)}\""
     },
     {
@@ -37,7 +37,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 813,
+      "linea": 814,
       "cita": "bloqueadaPor = it.missingPermission?.let { p -> textoDePermiso(p, \"Lo aplica alguien con otro permiso\") },"
     },
     {
@@ -49,19 +49,19 @@
     {
       "paso": 3,
       "archivo": "avoqado-server/src/controllers/tpv/discount.tpv.controller.ts",
-      "linea": 46,
+      "linea": 47,
       "cita": "(await conPlazo(tienePermisoEnVenue(req, 'orders:comp'), PLAZO_DEL_PERMISO_DE_CORTESIA_MS).catch(error => {"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 679,
+      "linea": 697,
       "cita": "contentDescription = \"Quitar $label\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 273,
+      "linea": 282,
       "cita": "onPayCash = { viewModel.payCash(chargeableAmount, restanteDeLaPantalla = restanteDelBoton) },"
     }
   ],
@@ -79,12 +79,12 @@
     {
       "permiso": "discounts:apply",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 5663
+      "linea": 5723
     },
     {
       "permiso": "discounts:apply",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 5882
+      "linea": 5942
     }
   ],
   "plan": [
@@ -98,7 +98,42 @@
     {
       "afirmacion": "Quitar descuento siempre online",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 137
+      "linea": 140
+    },
+    {
+      "afirmacion": "Lista sin cargar: «Sin conexión: la lista de descuentos necesita internet.»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
+      "linea": 1291
+    },
+    {
+      "afirmacion": "Descuento de toda la cuenta sin red: «Sin conexión — descuento guardado; se sincronizará solo»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
+      "linea": 1325
+    },
+    {
+      "afirmacion": "Descuento de producto o categoría sin red: aviso «Sin conexión: no pudimos confirmar el descuento…» hasta «Entendido»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
+      "linea": 1707
+    },
+    {
+      "afirmacion": "El aviso se queda abajo de la cuenta con su botón «Entendido»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
+      "linea": 979
+    },
+    {
+      "afirmacion": "La mesa no se cobra: «Falta confirmar el último cambio de esta cuenta…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
+      "linea": 1553
+    },
+    {
+      "afirmacion": "La mesa no se cobra: «Esta mesa tiene cambios sin sincronizar…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/SaldoDeMesaSinRed.kt",
+      "linea": 18
+    },
+    {
+      "afirmacion": "Motivo en «Acciones rechazadas»: «El descuento no estaba en la cuenta cuando la terminal intentó sincronizarlo…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/QuarantineViewModel.kt",
+      "linea": 222
     }
   ],
   "rutas": [
@@ -110,32 +145,40 @@
     {
       "ruta": "Autorización de gerente",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/AvailableDiscount.kt",
-      "linea": 26
+      "linea": 32
     },
     {
       "ruta": "Cortesía sin permiso de cortesías (en gris)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/DiscountPickerSheet.kt",
       "linea": 145
+    },
+    {
+      "ruta": "Acciones rechazadas (pantalla de Mesas)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/QuarantineSheet.kt",
+      "linea": 92
+    },
+    {
+      "ruta": "Descuento que no rebaja nada: no se aplica ni gasta un uso (hz:518a5782:D5)",
+      "archivo": "avoqado-server/src/services/dashboard/discountEngine.service.ts",
+      "linea": 1230
     }
   ],
   "aparato": {
     "estado": "PROBADO",
-    "aparato": "PAX del laboratorio del Alien (serial 2841548417), puede-cobrar en 0; sin cobro (sólo descuentos)",
-    "version": "2.22.4-sandbox (fix/d51-cortesia-en-gris a48295a1), copia de QA com.jaac.avoqado_tpv.sandbox.d51 compilada en la nube (assembleSandboxDebug), contra un SERVIDOR aislado (develop 2e17f1b2f + D51, base propia sembrada) en :3009",
-    "apkSha256": "68d3f44313673fbf50b47d764d79958f6d5281952c173c1a4ab093eec2ac5633",
-    "fecha": "2026-11-26",
+    "aparato": "PAX del laboratorio del Alien, sin cobro con tarjeta (sólo descuentos y efectivo frenado)",
+    "version": "2.23.0-sandbox del commit unido a main de la TPV (f8d33b15, PR #189), copia de QA com.jaac.avoqado_tpv.sandbox.d2es compilada con avq-verify (assembleSandboxDebug), contra el SERVIDOR local (develop) por un Toxiproxy en :3005",
+    "apkSha256": "6fa3a453dd37e4f9db8698269f585dd49fd97f622c6d25f7fc0f8846bdb9f123",
+    "fecha": "2026-12-08",
     "fotos": [
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d51/pax/03-mesero-pagar.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d51/pax/04-mesero-cortesia-en-gris.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d51/pax/06-mesero-aplica-el-10.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d51/pax/08-gerente-cortesia-activa.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d51/pax/09-gerente-cortesia-aplicada.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d51/pax/11-sin-red-lista-de-descuentos.png"
+      "docs/audit/2026-12-08-d2-tpv-descuento-con-ambito-sin-red/full-testing/screenshots/78-sin-red-aviso.png",
+      "docs/audit/2026-12-08-d2-tpv-descuento-con-ambito-sin-red/full-testing/screenshots/79-efectivo-frenado.png",
+      "docs/audit/2026-12-08-d2-tpv-descuento-con-ambito-sin-red/full-testing/screenshots/80-con-red-liberada.png",
+      "docs/audit/2026-12-08-d2-tpv-descuento-con-ambito-sin-red/full-testing/screenshots/83-acciones-rechazadas.png"
     ],
     "filasCreadas": [
-      "Base desechable avq_d51: Mesa M2, orden ORD-973 ($229.00): FULLTEST-D51 Diez −$22.90 (mesero) y FULLTEST-D51 Cortesia −$206.10 (gerente); sin cobro"
+      "av-db-25: mesas de prueba con el descuento FULLTEST-D2 Bebidas 20% (categoría) y uno de toda la cuenta; cuentas canceladas y descuento borrado al terminar; sin cobro con tarjeta"
     ],
-    "nota": "26-nov (D51): mesero (waiter@) › Mesas › M2 › Ver cuenta › Pagar · $229.00 › «+ Agregar descuento» › «Descuentos disponibles»: «FULLTEST-D51 Cortesia» apagada con candado y «Esta cortesía la da un gerente con su sesión»; tocarla no manda nada (0 POST discounts/apply en el log); «FULLTEST-D51 Diez» (−$22.90) se aplica (Restante $206.10). Gerente (manager@) › misma mesa: la cortesía sale activa (−$229.00) y se aplica (Total $0.00). Sin red (M5): la hoja dice «Sin conexión: la lista de descuentos necesita internet.». No se probó: la TPV vieja contra el SERVIDOR nuevo (ignora el campo; ver prueba de repositorio)."
+    "nota": "8-dic (D2), con el APK de f8d33b15: Mesas › mesa › Pagar › «+ Agregar descuento» › FULLTEST-D2 Bebidas 20% con el WiFi apagado y dos toques: la hoja se cierra, abajo sale «Sin conexión: no pudimos confirmar el descuento. Cuando la cuenta se sincronice, revisa el total…» hasta «Entendido», se encola uno solo y Efectivo queda frenado («Falta confirmar el último cambio…»). Con red, en ~13 s: el SERVIDOR lo rechaza, la mesa se libera ($30 sin descuento) y sale en «Acciones rechazadas» con «El descuento no estaba en la cuenta…». Los demás casos se midieron ese mismo día con el APK anterior del mismo arreglo (47e0679a, b7f6a5c2…, fotos 17–51 de la misma carpeta): SERVIDOR colgado (aviso a los ~29 s, mismo final), respuesta perdida (el SERVIDOR sí lo aplicó; el reenvío contesta «ya está», un solo descuento), red lenta (3 s ± 1 s: «Descuento aplicado» a los ~13 s, sin aviso falso) y descuento de toda la cuenta sin red («guardado», se aplica al volver). La evidencia anterior (26-nov, D51: cortesía en gris y gerente) sigue en docs/audit/2026-11-25-defectos-lealtad-referidos/d51/pax/."
   },
   "codex": {
     "lote": 4,
