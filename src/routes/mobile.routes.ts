@@ -61,6 +61,8 @@ import {
 } from '../schemas/mobile/cashMachine.schema'
 import { ponerLlaveDelRetiro } from '../lib/llaveDelRetiro'
 import * as purchaseOrderMobileController from '../controllers/mobile/purchase-order.mobile.controller'
+import { getYaPedido } from '../controllers/dashboard/inventory/purchaseOrder.controller'
+import { YaPedidoQuerySchema } from '../schemas/dashboard/inventory.schema'
 import * as transferMobileController from '../controllers/mobile/transfer.mobile.controller'
 import * as refundMobileController from '../controllers/mobile/refund.mobile.controller'
 import * as exchangeMobileController from '../controllers/mobile/exchange.mobile.controller'
@@ -4012,6 +4014,20 @@ router.post(
   authenticateTokenMiddleware,
   checkPermission('inventory:create'),
   purchaseOrderMobileController.createPurchaseOrder,
+)
+
+/**
+ * GET /api/v1/mobile/venues/:venueId/purchase-orders/on-order
+ * D54: por artículo, las órdenes abiertas que ya lo traen (aviso de «Nueva orden» en la tablet). Sólo lee.
+ * Query: { productIds?, rawMaterialIds?, excludeOrderId? } — ids separados por coma, hasta 100.
+ * 🔴 Estática: va ANTES de `/purchase-orders/:poId`, o «on-order» se lee como un id.
+ */
+router.get(
+  '/venues/:venueId/purchase-orders/on-order',
+  authenticateTokenMiddleware,
+  checkPermission('inventory:read'),
+  validateRequest(YaPedidoQuerySchema),
+  getYaPedido,
 )
 
 /**

@@ -10,6 +10,7 @@ import { createSupplier, getSuppliersPage } from '@/services/dashboard/supplier.
 import prisma from '@/utils/prismaClient'
 import { CreateSupplierSchema } from '@/schemas/dashboard/inventory.schema'
 import { getPurchaseOrders, getPurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
+import { pedidoEnOrdenesAbiertas } from '@/services/dashboard/purchaseOrderOnOrder.service'
 import { getPurchaseOrderWithReview, resendAutoReorderEmail, resendBlockMessages } from '@/services/dashboard/autoReorderDispatch.service'
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { invoiceLineIdentification } from '@/schemas/dashboard/supplierInvoiceInventory.schema'
@@ -370,6 +371,76 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
         confirmationKey: key,
         confirmationToken: issueConfirmation(scope, tool, { venueId, purchaseOrderId, confirmationKey: key }),
         preview: `${order.orderNumber} · ¿Reenviar el pedido a ${resend.supplierName}? Si ya lo recibió, le llegará otra vez.`,
+      })
+    },
+  )
+
+  // D54: «¿ya pedí café?». Por nombre, porque quien pregunta no conoce los ids; revisa hasta 25 insumos y 25 productos.
+  const ARTICULOS_POR_BUSQUEDA = 25
+  server.tool(
+    'items_on_order',
+    'What is ALREADY ordered and still pending to arrive for the items whose name matches a search, in a venue you can access: for each item (kitchen ingredient = INSUMO, or resale product = MERCANCIA_DE_REVENTA) the open purchase orders that still carry it — order number, status as recorded (draft/pending_approval/approved are not sent yet; sent/confirmed/shipped/partial were already sent — a status is what the staff recorded, not proof of delivery), and the quantity still pending in the unit it was ordered in (never summed across units). Shows up to 3 orders per item (already-sent first, then newest) plus `totalDeOrdenes`. Cancelled, rejected and fully received orders do not count. Answers "¿ya pedí café? ¿qué viene en camino de leche? ¿hay otra orden abierta con este insumo?" — check it before suggesting a new purchase. Pass venueId + search. PREMIUM (INVENTORY_TRACKING). For the full order use purchase_order_detail.',
+    {
+      venueId: z.string().describe('Venue to check (must be in your scope)'),
+      search: z.string().trim().min(2).max(80).describe('Item name or part of it, e.g. "café" (case-insensitive)'),
+    },
+    async ({ venueId, search }) => {
+      guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+      guard.requirePermission('inventory:read', venueId)
+      const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+
+      const where = { venueId, deletedAt: null, name: { contains: search, mode: 'insensitive' as const } }
+      const select = { id: true, name: true, sku: true }
+      const [insumos, productos] = await Promise.all([
+        prisma.rawMaterial.findMany({ where, select, orderBy: { name: 'asc' }, take: ARTICULOS_POR_BUSQUEDA }),
+        prisma.product.findMany({
+          where: { ...where, trackInventory: true },
+          select,
+          orderBy: { name: 'asc' },
+          take: ARTICULOS_POR_BUSQUEDA,
+        }),
+      ])
+      if (insumos.length + productos.length === 0) {
+        return text({ ok: true, search, yaPedidos: [], sinOrdenAbierta: [], nota: `No encontré artículos con «${search}» en este local.` })
+      }
+
+      const pedidos = await pedidoEnOrdenesAbiertas(venueId, {
+        rawMaterialIds: insumos.map(i => i.id),
+        productIds: productos.map(p => p.id),
+      })
+      const deInsumo = new Map(pedidos.filter(p => p.rawMaterialId).map(p => [p.rawMaterialId, p]))
+      const deProducto = new Map(pedidos.filter(p => p.productId).map(p => [p.productId, p]))
+      const articulos = [
+        ...insumos.map(i => ({ ...i, tipo: 'INSUMO' as const, pedido: deInsumo.get(i.id) })),
+        ...productos.map(p => ({ ...p, tipo: 'MERCANCIA_DE_REVENTA' as const, pedido: deProducto.get(p.id) })),
+      ]
+      const alTope = insumos.length === ARTICULOS_POR_BUSQUEDA || productos.length === ARTICULOS_POR_BUSQUEDA
+      return text({
+        ok: true,
+        search,
+        yaPedidos: articulos.flatMap(a =>
+          a.pedido
+            ? [
+                {
+                  articulo: a.name,
+                  sku: a.sku,
+                  tipo: a.tipo,
+                  totalDeOrdenes: a.pedido.totalDeOrdenes,
+                  ordenes: a.pedido.ordenes.map(o => ({
+                    purchaseOrderId: o.id,
+                    orderNumber: o.orderNumber,
+                    status: o.status.toLowerCase(),
+                    pendiente: o.pendiente,
+                    unidad: o.unit,
+                    presentacion: o.presentationName,
+                  })),
+                },
+              ]
+            : [],
+        ),
+        sinOrdenAbierta: articulos.filter(a => !a.pedido).map(a => a.name),
+        ...(alTope ? { nota: `Revisé los primeros ${ARTICULOS_POR_BUSQUEDA} artículos de cada tipo: usa un nombre más específico.` } : {}),
       })
     },
   )
