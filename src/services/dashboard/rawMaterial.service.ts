@@ -29,6 +29,7 @@ import {
 import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUpdateV1 } from './recipe-cost-graph-lock'
 import type { PostingFence } from '../inventory/postingFence'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { centavos, interruptorDeLotes } from '../inventory/importeDelLote'
 
 function calculateRawMaterialRecipeCostV1(
   input: Parameters<typeof calculateRecipeCostV1>[0],
@@ -265,6 +266,8 @@ export async function createRawMaterial(
   // OUTSIDE any transaction, then the movement in a third step — so a failure in
   // the batch/movement left the RM claiming currentStock with no batch to back it
   // (the same atomicity flaw that orphaned a batch in adjustStock, firma #27).
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor para el lote y su movimiento.
+  const { prendido } = interruptorDeLotes()
   const { rawMaterial, batch } = await prisma.$transaction(async tx => {
     const createdRm = await tx.rawMaterial.create({
       data: {
@@ -278,6 +281,8 @@ export async function createRawMaterial(
 
     let createdBatch: Awaited<ReturnType<typeof createStockBatch>> | null = null
     if (data.currentStock > 0) {
+      // E21 (definitivo): lo que vale la existencia inicial, a centavos. Apagado no se usa.
+      const importe = prendido ? centavos(new Decimal(data.currentStock).mul(data.costPerUnit || 0)) : undefined
       createdBatch = await createStockBatch(
         venueId,
         createdRm.id,
@@ -288,6 +293,7 @@ export async function createRawMaterial(
           receivedDate: new Date(),
           expirationDate:
             data.perishable && data.shelfLifeDays ? new Date(Date.now() + data.shelfLifeDays * 24 * 60 * 60 * 1000) : undefined,
+          ...(prendido ? { prendido, importe } : {}),
         },
         actor?.staffId,
         tx,
@@ -304,6 +310,8 @@ export async function createRawMaterial(
           unit,
           previousStock: 0,
           newStock: data.currentStock,
+          // Prendido, la entrada lleva su importe (I1); apagado, sin `costImpact`, como hoy.
+          ...(importe ? { costImpact: importe } : {}),
           reason: 'Initial stock',
           createdBy: actor?.staffId,
         },
@@ -762,6 +770,8 @@ export async function adjustStock(
     // Previously createStockBatch ran OUTSIDE this transaction, so any later
     // failure (this overflow, a timeout, etc.) left an orphan batch in FIFO.
     // Un cruce con una venta del mismo insumo (40P01) repite la transacción completa (hz:a66e7173:D1): sólo escribe en la base.
+    // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
+    const { prendido } = interruptorDeLotes()
     const { batch, updated } = await withDeadlockRetry(
       async tx => {
         // Un regreso se valúa con el insumo ya bloqueado: dos reembolsos del mismo renglón no acreditan dos veces (D33).
@@ -775,6 +785,11 @@ export async function adjustStock(
               articulo: { rawMaterialId },
             })
           : null
+        // E14 (definitivo): el ajuste que agrega vale lo que hoy dice su movimiento, a centavos.
+        // T8: E15/E16 (regreso de un reembolso) pasan el valor del regreso a centavos; T8 decide su crédito definitivo.
+        const importe = prendido
+          ? centavos(costoDelRegreso ? costoDelRegreso.valor : rawMaterial.costPerUnit.mul(data.quantity))
+          : undefined
         const created = await crearLoteEnTx(
           venueId,
           rawMaterialId,
@@ -787,6 +802,7 @@ export async function adjustStock(
               rawMaterial.perishable && rawMaterial.shelfLifeDays
                 ? new Date(Date.now() + rawMaterial.shelfLifeDays * 24 * 60 * 60 * 1000)
                 : undefined,
+            ...(prendido ? { prendido, importe } : {}),
           },
           tx,
         )
@@ -822,7 +838,8 @@ export async function adjustStock(
             unit: rawMaterial.unit,
             previousStock: previousStockAtomic,
             newStock: newStockAtomic,
-            costImpact: costoDelRegreso ? costoDelRegreso.valor : created.costPerUnit.mul(data.quantity),
+            // Prendido, la entrada lleva su importe (I1); apagado, el de hoy, sin redondear.
+            costImpact: importe ?? (costoDelRegreso ? costoDelRegreso.valor : created.costPerUnit.mul(data.quantity)),
             reason: data.reason || `Entrada manual (lote ${created.batchNumber})`,
             reference: data.reference,
             postingLineId: regreso?.postingLineId,

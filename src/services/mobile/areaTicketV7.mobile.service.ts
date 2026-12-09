@@ -45,7 +45,8 @@ import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { logAction } from '../dashboard/activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { createStockBatch, escribirFaltanteSinLote } from '../dashboard/fifoBatch.service'
-import { interruptorDeLotes, tomarDelLote } from '../inventory/importeDelLote'
+// Con alias: este archivo ya tiene su propio `centavos` (pesos → centavos enteros) para los descuentos de los vales.
+import { centavos as aCentavos, interruptorDeLotes, tomarDelLote } from '../inventory/importeDelLote'
 import { esInventarioDelExtra, type InventarioDelExtra } from '../inventory/inventarioDelExtra'
 import { convertUnit } from '../../utils/unitConversion'
 import { paraElAlmacen, porPorcion } from '../dashboard/recipe-cost-calculator'
@@ -3717,6 +3718,10 @@ async function releaseRawMaterialReservation(
   // Regresa al costo con que SALIÓ, no al vigente (hz:fadcb147:D39): si el insumo bajó de precio desde la emisión, el lote de
   // regreso al vigente dejaba el inventario valuado de menos (y de más si subió).
   const costoDelRegreso = await costoConQueSalioLaReserva(tx, venueId, reservation, material)
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor para el lote y su movimiento.
+  const { prendido } = interruptorDeLotes()
+  // T8: provisional, el regreso vale lo que hoy dice su movimiento (costo con que salió × cantidad), a centavos.
+  const importe = prendido ? aCentavos(costoDelRegreso.mul(reservation.quantityBaseUnits)) : undefined
   const batch = await createStockBatch(
     venueId,
     reservation.inventoryId,
@@ -3725,6 +3730,7 @@ async function releaseRawMaterialReservation(
       unit: material.unit,
       costPerUnit: costoDelRegreso.toNumber(),
       receivedDate: new Date(),
+      ...(prendido ? { prendido, importe } : {}),
     },
     staffId,
     tx,
@@ -3743,7 +3749,8 @@ async function releaseRawMaterialReservation(
       unit: material.unit,
       previousStock,
       newStock,
-      costImpact: batch.costPerUnit.mul(reservation.quantityBaseUnits),
+      // Prendido, la entrada lleva su importe (I1); apagado, el de hoy, sin redondear.
+      costImpact: importe ?? batch.costPerUnit.mul(reservation.quantityBaseUnits),
       reason: 'Reversa de vale por área externo cancelado',
       reference,
       createdBy: staffId,

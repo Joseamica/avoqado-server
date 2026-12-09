@@ -7,7 +7,7 @@ import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { assertPostingFence, PostingFence } from '../inventory/postingFence'
-import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import { centavos, importeInicial, interruptorDeLotes, repartirEntrada, tomarDelLote } from '../inventory/importeDelLote'
 import logger from '../../config/logger'
 
@@ -328,6 +328,31 @@ type DatosDeLote = {
   costPerUnit: number
   receivedDate: Date
   expirationDate?: Date
+  /**
+   * Lotes con importe (hz:77bc0e80:D41, R2): lo que vale TODO lo que entra, en centavos. Obligatorio con el interruptor prendido
+   * (quien llama lo lee una vez y sólo entonces lo pasa); apagado no se lee y el lote nace nulo, como hoy.
+   */
+  importe?: Decimal
+  /** El interruptor que leyó quien llama (UNA lectura por operación, como T3); sin él, se lee aquí. */
+  prendido?: boolean
+}
+
+/**
+ * Prendido: el importe de un lote que nace (R2) y el costo por unidad que MUESTRA. `pagado` es lo que `pagarDeudaAlEntrar` mandó a la
+ * deuda: se lleva su parte del importe (`valorPagado`) y el lote guarda el resto. El costo mostrado es `I ÷ Q` a los decimales de
+ * D1; si no cabe en la columna, el costo vigente del insumo: el importe manda y un regreso o una reversa nunca dan 400 por lo que
+ * sólo se muestra (Codex plan r1 #11). Ninguna salida de un lote con importe usa ese costo.
+ */
+function importeAlNacer(importe: Decimal | undefined, cantidad: Decimal, pagado: Decimal, costoVigente: Prisma.Decimal) {
+  // Error de quien llama, no del usuario: prendido, todo escritor que crea un lote sabe cuánto vale lo que entra.
+  if (importe === undefined) throw new Error('Lotes con importe: crear un lote prendido exige su importe')
+  if (!importe.isFinite() || importe.isNegative()) throw new Error(`Lotes con importe: importe inválido (${importe.toString()})`)
+  // El 400 de una cantidad 0 con importe va antes, en el borde (T6); aquí sólo se evita dividir entre cero.
+  if (cantidad.isZero() && importe.greaterThan(0)) throw new Error(`Lotes con importe: cantidad 0 con importe ${importe.toFixed(2)}`)
+  const { valorPagado, valorDelLote } = repartirEntrada(importe, cantidad, pagado)
+  const porUnidad = cantidad.isZero() ? null : importe.div(cantidad).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD, Decimal.ROUND_HALF_UP)
+  const costPerUnit = porUnidad === null || porUnidad.greaterThan(COSTO_POR_UNIDAD_MAXIMO) ? new Decimal(costoVigente) : porUnidad
+  return { valorPagado, remainingValue: valorDelLote, costPerUnit }
 }
 
 /**
@@ -405,7 +430,11 @@ export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data
   // D14: con el saldo en negativo (ventas que restaron sin lote), lo que entra paga primero esa deuda. El saldo se lee bajo
   // candado y ANTES de que quien llama lo suba (todos suben `currentStock` después de crear el lote); ver `pagarDeudaAlEntrar`.
   const saldoAntes = (await leerSaldoConCandado(client, venueId, rawMaterialId)) ?? rawMaterial.currentStock
-  const { quedaEnLote, agotado } = pagarDeudaAlEntrar(saldoAntes, normalizedQuantity)
+  const { pagado, quedaEnLote, agotado } = pagarDeudaAlEntrar(saldoAntes, normalizedQuantity)
+  // Lotes con importe (hz:77bc0e80:D41): el MISMO interruptor con que quien llama decidió su importe y su movimiento (lo pasa en
+  // `data.prendido`). Apagado, nada de esto: el `data` de abajo es el de hoy.
+  const prendido = data.prendido ?? interruptorDeLotes().prendido
+  const conImporte = prendido ? importeAlNacer(data.importe, new Decimal(normalizedQuantity), pagado, rawMaterial.costPerUnit) : null
 
   // Generate unique batch number
   const batchNumber = await generateBatchNumber(venueId, rawMaterialId, client)
@@ -420,7 +449,8 @@ export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data
       initialQuantity: normalizedQuantity,
       remainingQuantity: quedaEnLote,
       unit: rawMaterial.unit,
-      costPerUnit: normalizedCostPerUnit,
+      costPerUnit: conImporte ? conImporte.costPerUnit : normalizedCostPerUnit,
+      ...(conImporte ? { remainingValue: conImporte.remainingValue } : {}),
       receivedDate: data.receivedDate,
       expirationDate: data.expirationDate,
       // Si todo lo que entró se fue a pagar la deuda, el lote nace agotado (sigue siendo el registro de lo que entró).
@@ -449,7 +479,8 @@ export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data
     },
   })
 
-  return batch
+  // `valorPagado`: lo que la deuda se llevó del importe (lo compara F4 con el provisional; hoy nadie lo guarda). Sólo prendido.
+  return conImporte ? { ...batch, valorPagado: conImporte.valorPagado } : batch
 }
 
 /**

@@ -54,7 +54,7 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { utcTs } from '../../utils/sqlDates'
-import { interruptorDeLotes, tomarDelLote } from '../inventory/importeDelLote'
+import { centavos, interruptorDeLotes, tomarDelLote } from '../inventory/importeDelLote'
 import {
   calcularTotalesDeOrden,
   importeDelRenglon,
@@ -1548,6 +1548,8 @@ export async function receivePurchaseOrder(
   // renglón + saldo + kardex + metadata en la MISMA transacción.
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1): sólo escribe en la base; la
   // bitácora de los lotes va después del commit.
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
+  const { prendido: lotesConImporte } = interruptorDeLotes()
   const { batches: createdBatches, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       // 🔴 La orden se bloquea SIEMPRE (hz:a66e7173:D1): es el mismo candado con que entran el renglón, «Recibir todo», «No
@@ -1637,6 +1639,13 @@ export async function receivePurchaseOrder(
         // normalizes (quantity, unit, costPerUnit) to the raw material's storage
         // unit internally. Sin bitácora: el caller audita DESPUÉS del commit para no
         // dejar un STOCK_BATCH_CREATED fantasma si la tx se revierte o se repite.
+        const receivedInRmUnit = purchased.baseQuantity
+        // Función pura: va antes del lote para que el importe salga del mismo precio que el movimiento.
+        const costoDeCompra = costoDeCompraPorUnidadDelInsumo(orderItem, orderItemRawMaterial.unit)
+        // T6: provisional, lo que hoy dice el movimiento a centavos; T6 lo cambia por la tarifa del renglón.
+        const importe = lotesConImporte
+          ? centavos(costoDeCompra ? costoDeCompra.mul(receivedInRmUnit) : purchased.batch.costPerUnit.mul(purchased.batch.quantity))
+          : undefined
         const batch = await crearLoteEnTx(
           venueId,
           orderItemRawMaterial.id,
@@ -1647,11 +1656,10 @@ export async function receivePurchaseOrder(
             costPerUnit: purchased.batch.costPerUnit.toNumber(),
             receivedDate: new Date(data.receivedDate),
             expirationDate,
+            ...(lotesConImporte ? { prendido: lotesConImporte, importe } : {}),
           },
           tx,
         )
-
-        const receivedInRmUnit = purchased.baseQuantity
 
         // Update raw material stock — must add the RM-unit-converted quantity, not
         // the raw PO quantity, otherwise receiving "1 KG" of a GRAM raw material
@@ -1668,7 +1676,6 @@ export async function receivePurchaseOrder(
         // actualizaciones.
         // El costo del insumo se mueve con la compra (hz:a66e7173:D10), con el saldo de ANTES de subirlo y el precio de la orden
         // por unidad del insumo (no `batch.costPerUnit`, que ya va redondeado a los 8 decimales de la columna).
-        const costoDeCompra = costoDeCompraPorUnidadDelInsumo(orderItem, orderItemRawMaterial.unit)
         const costo = costoDeCompra
           ? await costoAlRecibirCompraEnTx(tx, venueId, orderItemRawMaterial.id, receivedInRmUnit, costoDeCompra)
           : {}
@@ -1702,7 +1709,8 @@ export async function receivePurchaseOrder(
             // El precio de la orden por unidad del insumo SIN redondear, como la corrección del renglón (`applyItemReceiveStatusInTx`):
             // con el del lote (ya a 8 decimales) 3,600,000 mg a $100 la bolsa de 360 g entraban por $1,000.008 y se corregían por
             // $1,000 (Codex D1 r1 #3). Sin precio convertible, el del lote (ya por unidad del insumo).
-            costImpact: (costoDeCompra ?? batch.costPerUnit).mul(receivedInRmUnit),
+            // Prendido, la entrada lleva su importe (I1); apagado, el de hoy, sin redondear.
+            costImpact: importe ?? (costoDeCompra ?? batch.costPerUnit).mul(receivedInRmUnit),
             reason: `Orden de compra ${order.orderNumber} recibida (lote ${batch.batchNumber})`,
             reference: order.id,
             createdBy: staffId,

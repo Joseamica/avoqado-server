@@ -21,6 +21,7 @@ import { BatchStatus, MovementType, Prisma, RawMaterialMovementType } from '@pri
 
 import { crearLoteEnTx, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
+import { centavos, interruptorDeLotes } from '@/services/inventory/importeDelLote'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 
@@ -69,6 +70,8 @@ export async function reverseSalePosting(params: {
   staffId?: string | null
 }): Promise<ReverseResult> {
   const { venueId, orderId, reason, staffId } = params
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
+  const { prendido } = interruptorDeLotes()
 
   try {
     // Repite la transacción COMPLETA si Postgres la elige como víctima de un bloqueo mutuo (40P01): todo lo suyo se deshizo.
@@ -303,15 +306,25 @@ export async function reverseSalePosting(params: {
             // Salió SIN lote (el faltante de la venta, D14) y la deuda ya la pagó una entrada posterior: lo que regresa
             // necesita un lote para seguir cuadrando, al costo vigente (igual que la reversa de un vale por área). Con el
             // saldo ya subido arriba, `crearLoteEnTx` no ve deuda y no vuelve a descontar. Lote NUEVO: no cruza candados.
+            // T8: provisional, lo que regresa al lote vale el costo vigente × lo que queda en él, a centavos (como el lote de hoy).
+            const importe = prendido ? centavos(mp.costPerUnit.mul(quedaEnLote)) : undefined
             const lote = await crearLoteEnTx(
               venueId,
               d.rawMaterialId,
-              { quantity: quedaEnLote.toNumber(), unit: d.unit, costPerUnit: mp.costPerUnit.toNumber(), receivedDate: new Date() },
+              {
+                quantity: quedaEnLote.toNumber(),
+                unit: d.unit,
+                costPerUnit: mp.costPerUnit.toNumber(),
+                receivedDate: new Date(),
+                ...(prendido ? { prendido, importe } : {}),
+              },
               tx,
             )
             batchId = lote.id
           }
 
+          // T8: este movimiento lleva TODO lo que regresa (`d.cantidad`), no sólo lo que fue al lote nuevo; su `costImpact` (hoy
+          // ninguno) lo decide T8 con el crédito del regreso.
           await tx.rawMaterialMovement.create({
             data: {
               rawMaterialId: d.rawMaterialId,
