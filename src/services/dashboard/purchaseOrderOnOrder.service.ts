@@ -18,6 +18,12 @@ import { OPEN_PO_STATUSES } from './autoReorder.service'
 export const MAX_ARTICULOS_YA_PEDIDOS = 100
 /** Folios que se enseñan por artículo (los más nuevos); `totalDeOrdenes` dice cuántas son en total. */
 export const FOLIOS_POR_ARTICULO = 3
+/**
+ * Renglones que se enseñan por artículo (una orden trae un renglón por unidad o presentación). El tope es POR ARTÍCULO: con uno
+ * global, un artículo con muchas presentaciones dejaba sin aviso a los últimos de la lista (Codex r2 #1). Una orden que no
+ * alcance renglón sigue contada en `totalDeOrdenes` («y N órdenes más»).
+ */
+export const RENGLONES_POR_ARTICULO = 12
 
 /** Van primero entre los folios que se enseñan: tres borradores nuevos no deben tapar una orden que ya se envió (Codex r1 #6). */
 const YA_ENVIADAS: PurchaseOrderStatus[] = [
@@ -70,7 +76,8 @@ export async function pedidoEnOrdenesAbiertas(
 
   // Una sola consulta. `lugar` numera las ÓRDENES de cada artículo: primero las ya enviadas y, dentro de cada grupo, de la más
   // nueva a la más vieja (una orden puede traer el mismo artículo en dos unidades: son dos filas con el mismo lugar); `total`
-  // es el lugar más alto = cuántas órdenes son.
+  // es el lugar más alto = cuántas órdenes son. `renglon` numera lo que se enseña de cada artículo (primero sus órdenes de
+  // mejor lugar): el tope por artículo hace que el LIMIT del final nunca corte (artículos × renglones).
   const filas = await db.$queryRaw<Fila[]>`
     WITH pendientes AS (
       SELECT i."rawMaterialId", i."productId", po.id, po."orderNumber", po.status, po."createdAt", i.unit, i."presentationName",
@@ -91,13 +98,15 @@ export async function pedidoEnOrdenesAbiertas(
       ) AS lugar
       FROM pendientes
     ), contadas AS (
-      SELECT *, MAX(lugar) OVER (PARTITION BY "rawMaterialId", "productId") AS total FROM numeradas
+      SELECT *, MAX(lugar) OVER (PARTITION BY "rawMaterialId", "productId") AS total,
+             ROW_NUMBER() OVER (PARTITION BY "rawMaterialId", "productId" ORDER BY lugar, unit, "presentationName") AS renglon
+      FROM numeradas
     )
     SELECT "rawMaterialId", "productId", id, "orderNumber", status, unit, "presentationName", pendiente, total
     FROM contadas
-    WHERE lugar <= ${FOLIOS_POR_ARTICULO}
+    WHERE lugar <= ${FOLIOS_POR_ARTICULO} AND renglon <= ${RENGLONES_POR_ARTICULO}
     ORDER BY "rawMaterialId", "productId", lugar, unit, "presentationName"
-    LIMIT ${MAX_ARTICULOS_YA_PEDIDOS * FOLIOS_POR_ARTICULO * 4}`
+    LIMIT ${MAX_ARTICULOS_YA_PEDIDOS * RENGLONES_POR_ARTICULO}`
 
   const porArticulo = new Map<string, ArticuloYaPedido>()
   for (const f of filas) {

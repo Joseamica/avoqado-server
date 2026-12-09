@@ -375,14 +375,14 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
     },
   )
 
-  // D54: «¿ya pedí café?». Por nombre, porque quien pregunta no conoce los ids; revisa hasta 25 insumos y 25 productos.
+  // D54: «¿ya pedí café?». Por nombre o SKU, porque quien pregunta no conoce los ids; revisa hasta 25 insumos y 25 productos.
   const ARTICULOS_POR_BUSQUEDA = 25
   server.tool(
     'items_on_order',
-    'What is ALREADY ordered and still pending to arrive for the items whose name matches a search, in a venue you can access: for each item (kitchen ingredient = INSUMO, or resale product = MERCANCIA_DE_REVENTA) the open purchase orders that still carry it — order number, status as recorded (draft/pending_approval/approved are not sent yet; sent/confirmed/shipped/partial were already sent — a status is what the staff recorded, not proof of delivery), and the quantity still pending in the unit it was ordered in (never summed across units). Shows up to 3 orders per item (already-sent first, then newest) plus `totalDeOrdenes`. Cancelled, rejected and fully received orders do not count. Answers "¿ya pedí café? ¿qué viene en camino de leche? ¿hay otra orden abierta con este insumo?" — check it before suggesting a new purchase. Pass venueId + search. PREMIUM (INVENTORY_TRACKING). For the full order use purchase_order_detail.',
+    'What is ALREADY ordered and still pending to arrive for the items whose name or SKU matches a search, in a venue you can access: for each item (kitchen ingredient = INSUMO, or resale product = MERCANCIA_DE_REVENTA) the open purchase orders that still carry it — order number, the status the staff recorded on the order (draft, pending_approval, approved, sent, confirmed, shipped, partial) and the quantity still pending in the unit it was ordered in (`unidad` is the purchase presentation, e.g. "Caja", when it was bought that way; never summed across units). A status is only what was recorded: it is NOT proof that the supplier received the order or that anything shipped (a draft may already have been emailed, and "sent" can be set by hand) — report it as the order\'s status, never as "ya se envió" or "viene en camino". Shows up to 3 orders per item (those marked sent or later first, then newest) plus `totalDeOrdenes`. Cancelled, rejected and fully received orders do not count. Answers "¿ya pedí café? ¿qué tengo pedido de leche? ¿hay otra orden abierta con este insumo?" — check it before suggesting a new purchase. Pass venueId + search (name or SKU). PREMIUM (INVENTORY_TRACKING). For the full order (and what a presentation contains) use purchase_order_detail.',
     {
       venueId: z.string().describe('Venue to check (must be in your scope)'),
-      search: z.string().trim().min(2).max(80).describe('Item name or part of it, e.g. "café" (case-insensitive)'),
+      search: z.string().trim().min(2).max(80).describe('Item name or SKU, or part of either, e.g. "café" (case-insensitive)'),
     },
     async ({ venueId, search }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
@@ -390,16 +390,14 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
-      const where = { venueId, deletedAt: null, name: { contains: search, mode: 'insensitive' as const } }
+      // Por nombre o por SKU: con muchos artículos del mismo nombre, el SKU es lo que deja llegar al que se busca (Codex r2 #6).
+      const texto = { contains: search, mode: 'insensitive' as const }
+      const where = { venueId, deletedAt: null, OR: [{ name: texto }, { sku: texto }] }
       const select = { id: true, name: true, sku: true }
+      const orderBy = [{ name: 'asc' as const }, { id: 'asc' as const }]
       const [insumos, productos] = await Promise.all([
-        prisma.rawMaterial.findMany({ where, select, orderBy: { name: 'asc' }, take: ARTICULOS_POR_BUSQUEDA }),
-        prisma.product.findMany({
-          where: { ...where, trackInventory: true },
-          select,
-          orderBy: { name: 'asc' },
-          take: ARTICULOS_POR_BUSQUEDA,
-        }),
+        prisma.rawMaterial.findMany({ where, select, orderBy, take: ARTICULOS_POR_BUSQUEDA }),
+        prisma.product.findMany({ where: { ...where, trackInventory: true }, select, orderBy, take: ARTICULOS_POR_BUSQUEDA }),
       ])
       if (insumos.length + productos.length === 0) {
         return text({ ok: true, search, yaPedidos: [], sinOrdenAbierta: [], nota: `No encontré artículos con «${search}» en este local.` })
@@ -432,15 +430,19 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
                     orderNumber: o.orderNumber,
                     status: o.status.toLowerCase(),
                     pendiente: o.pendiente,
-                    unidad: o.unit,
-                    presentacion: o.presentationName,
+                    // Comprado por presentación, la cantidad son cajas (no kilos): se dice la presentación, nunca la unidad base.
+                    unidad: o.presentationName || o.unit,
                   })),
                 },
               ]
             : [],
         ),
         sinOrdenAbierta: articulos.filter(a => !a.pedido).map(a => a.name),
-        ...(alTope ? { nota: `Revisé los primeros ${ARTICULOS_POR_BUSQUEDA} artículos de cada tipo: usa un nombre más específico.` } : {}),
+        ...(alTope
+          ? {
+              nota: `Revisé los primeros ${ARTICULOS_POR_BUSQUEDA} artículos de cada tipo: usa un nombre más específico o el SKU del artículo.`,
+            }
+          : {}),
       })
     },
   )

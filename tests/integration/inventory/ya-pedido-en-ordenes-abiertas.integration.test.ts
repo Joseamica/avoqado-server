@@ -1,7 +1,12 @@
 import prisma from '@/utils/prismaClient'
 import { Decimal } from '@prisma/client/runtime/library'
 import type { PurchaseOrderItemStatus, PurchaseOrderStatus, Unit } from '@prisma/client'
-import { FOLIOS_POR_ARTICULO, MAX_ARTICULOS_YA_PEDIDOS, pedidoEnOrdenesAbiertas } from '@/services/dashboard/purchaseOrderOnOrder.service'
+import {
+  FOLIOS_POR_ARTICULO,
+  MAX_ARTICULOS_YA_PEDIDOS,
+  RENGLONES_POR_ARTICULO,
+  pedidoEnOrdenesAbiertas,
+} from '@/services/dashboard/purchaseOrderOnOrder.service'
 
 // D54 (hz:77bc0e80:D54). Antes: nada decía que un insumo ya venía en otra orden abierta; el comprador armaba otra a mano y el
 // proveedor recibía dos pedidos. Aquí se prueba contra Postgres qué cuenta como «ya pedido» y qué no.
@@ -218,6 +223,58 @@ describe('D54 · lo que ya está pedido en órdenes abiertas, por artículo', ()
       ]),
     )
     expect(articulo.ordenes).toHaveLength(2)
+  })
+
+  it('🔴 con 100 artículos y muchas presentaciones por orden, NINGÚN artículo se queda sin aviso (Codex r2 #1)', async () => {
+    // Antes un tope global cortaba la respuesta a 1,200 renglones ordenados por artículo: con 100 × 3 órdenes × 5
+    // presentaciones (1,500), los últimos 20 artículos salían sin aviso. Ahora el tope es por artículo.
+    const s = await sucursal()
+    await prisma.rawMaterial.createMany({
+      data: Array.from({ length: MAX_ARTICULOS_YA_PEDIDOS }, (_, k) => ({
+        venueId: s.venueId,
+        name: `Insumo ${k} ${s.sufijo}`,
+        sku: `D54-M${k}-${s.sufijo}`.slice(0, 60),
+        category: 'OTHER' as const,
+        currentStock: new Decimal(0),
+        unit: 'KILOGRAM' as const,
+        unitType: 'WEIGHT' as const,
+        minimumStock: new Decimal(0),
+        reorderPoint: new Decimal(0),
+        costPerUnit: new Decimal(10),
+        avgCostPerUnit: new Decimal(10),
+      })),
+    })
+    const insumos = await prisma.rawMaterial.findMany({ where: { venueId: s.venueId }, select: { id: true }, take: 200 })
+    expect(insumos).toHaveLength(MAX_ARTICULOS_YA_PEDIDOS)
+    const presentaciones = ['Caja', 'Costal', 'Cubeta', 'Tarima', 'Bolsa']
+    for (const haceMinutos of [30, 20, 10]) {
+      const po = await orden(s, 'SENT', [], haceMinutos)
+      await prisma.purchaseOrderItem.createMany({
+        data: insumos.flatMap(i =>
+          presentaciones.map(presentationName => ({
+            purchaseOrderId: po.id,
+            rawMaterialId: i.id,
+            quantityOrdered: new Decimal(2),
+            quantityReceived: new Decimal(0),
+            unit: 'KILOGRAM' as const,
+            presentationName,
+            presentationFactor: new Decimal(12),
+            unitPrice: new Decimal(10),
+            total: new Decimal(0),
+          })),
+        ),
+      })
+    }
+
+    const articulos = await pedidoEnOrdenesAbiertas(s.venueId, { rawMaterialIds: insumos.map(i => i.id) })
+
+    expect(articulos).toHaveLength(MAX_ARTICULOS_YA_PEDIDOS)
+    for (const a of articulos) {
+      expect(a.totalDeOrdenes).toBe(3)
+      // Lo que no cabe se cuenta: el aviso dice «y N órdenes más» con `totalDeOrdenes` menos las que sí se enseñan.
+      expect(a.ordenes).toHaveLength(RENGLONES_POR_ARTICULO)
+      expect(new Set(a.ordenes.map(o => o.id)).size).toBe(3)
+    }
   })
 
   it('sin artículos no consulta; con más de los permitidos se rechaza en español', async () => {

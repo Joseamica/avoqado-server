@@ -36,11 +36,20 @@ jest.mock('@/mcp/guard', () => ({
 }))
 
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
+const descripciones = new Map<string, string>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
 const llamar = async (args: Record<string, unknown>) => JSON.parse((await handlers.get('items_on_order')!(args, {})).content[0].text)
 
 beforeAll(() => {
-  registerProcurementTools({ tool: (...a: unknown[]) => handlers.set(a[0] as string, a[a.length - 1] as never) } as never, scope)
+  registerProcurementTools(
+    {
+      tool: (...a: unknown[]) => {
+        handlers.set(a[0] as string, a[a.length - 1] as never)
+        descripciones.set(a[0] as string, a[1] as string)
+      },
+    } as never,
+    scope,
+  )
 })
 beforeEach(() => {
   jest.clearAllMocks()
@@ -90,7 +99,10 @@ describe('items_on_order (lectura)', () => {
     for (const mock of [mockInsumos, mockProductos]) {
       const consulta = mock.mock.calls[0][0]
       expect(consulta.where).toMatchObject({ venueId: 'v1', deletedAt: null })
-      expect(consulta.where.name).toEqual({ contains: 'café', mode: 'insensitive' })
+      // Por nombre o por SKU (Codex r2 #6), y en un orden que no cambia entre llamadas.
+      const texto = { contains: 'café', mode: 'insensitive' }
+      expect(consulta.where.OR).toEqual([{ name: texto }, { sku: texto }])
+      expect(consulta.orderBy).toEqual([{ name: 'asc' }, { id: 'asc' }])
       expect(consulta.take).toBeLessThanOrEqual(25)
     }
     expect(mockYaPedido).toHaveBeenCalledWith('v1', { rawMaterialIds: ['rm1', 'rm2'], productIds: ['p1'] })
@@ -107,7 +119,6 @@ describe('items_on_order (lectura)', () => {
             status: 'sent',
             pendiente: 30,
             unidad: 'KILOGRAM',
-            presentacion: null,
           },
         ],
       },
@@ -122,13 +133,20 @@ describe('items_on_order (lectura)', () => {
             orderNumber: 'OC-13',
             status: 'draft',
             pendiente: 2,
-            unidad: 'PIECE',
-            presentacion: 'Caja',
+            // 🔴 Codex r2 #5: son 2 CAJAS; decir «2» junto a la unidad base se leería como 2 piezas o 2 kg.
+            unidad: 'Caja',
           },
         ],
       },
     ])
     expect(out.sinOrdenAbierta).toEqual(['Café molido'])
+  })
+
+  it('🔴 la descripción no le dice a la IA que la orden «ya se envió»: el estado es sólo lo que se registró (Codex r2 #4)', () => {
+    const descripcion = descripciones.get('items_on_order') ?? ''
+    expect(descripcion).not.toMatch(/were already sent|are not sent yet|viene en camino de/i)
+    expect(descripcion).toMatch(/NOT proof/)
+    expect(descripcion).toMatch(/SKU/)
   })
 
   it('si ningún artículo se llama así, lo dice y no consulta órdenes', async () => {
