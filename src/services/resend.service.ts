@@ -42,6 +42,7 @@
 import { Resend } from 'resend'
 import logger from '../config/logger'
 import { isDeliverableRecipient } from '../utils/undeliverableEmail'
+import { conMiles } from '../utils/conMiles'
 import { fechaDeLaOrden } from '../utils/datetime'
 import { omitirPorDemo } from './demo/candadoDemo'
 
@@ -1667,15 +1668,15 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
         item => `
         <tr>
           <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000;">${item.quantity} ${escapeHtml(item.unit)} &middot; ${escapeHtml(item.name)}</td>
-          <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #666; text-align: right;">$${item.unitPrice}</td>
-          <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000; text-align: right; font-weight: 600;">$${item.total}</td>
+          <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #666; text-align: right;">$${conMiles(item.unitPrice)}</td>
+          <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000; text-align: right; font-weight: 600;">$${conMiles(item.total)}</td>
         </tr>`,
       )
       .join('')
 
     // El texto plano va en ASCII (EMAIL_STANDARDS, regla 5): sin acentos ni «·» propios; los datos van tal cual.
     const itemRowsText = data.items
-      .map(item => `${item.quantity} ${item.unit} - ${item.name} @ $${item.unitPrice} = $${item.total}`)
+      .map(item => `${item.quantity} ${item.unit} - ${item.name} @ $${conMiles(item.unitPrice)} = $${conMiles(item.total)}`)
       .join('\n')
 
     const impuesto = (nombre: string) => conTasa(nombre, data.taxRate, Number(data.taxAmount))
@@ -1730,10 +1731,10 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
 
     ${h2('Totales')}
     <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
-      ${totalRow('Subtotal', `$${data.subtotal}`)}
-      ${totalRow(impuesto('Impuesto estimado'), `$${data.taxAmount}`)}
-      ${data.commission ? totalRow(comision('Comisi&oacute;n', data.commission), `$${data.commission.amount}`) : ''}
-      ${totalRow('Total', `$${data.total}`, true)}
+      ${totalRow('Subtotal', `$${conMiles(data.subtotal)}`)}
+      ${totalRow(impuesto('Impuesto estimado'), `$${conMiles(data.taxAmount)}`)}
+      ${data.commission ? totalRow(comision('Comisi&oacute;n', data.commission), `$${conMiles(data.commission.amount)}`) : ''}
+      ${totalRow('Total', `$${conMiles(data.total)}`, true)}
     </table>
 ${
   data.notes
@@ -1779,9 +1780,9 @@ ${expectedDeliveryFormatted ? `Fecha esperada de entrega: ${expectedDeliveryForm
 PRODUCTOS ORDENADOS
 ${itemRowsText}
 
-Subtotal: $${data.subtotal}
-${impuesto('Impuesto estimado')}: $${data.taxAmount}
-${data.commission ? `${comision('Comision', data.commission)}: $${data.commission.amount}\n` : ''}TOTAL: $${data.total}
+Subtotal: $${conMiles(data.subtotal)}
+${impuesto('Impuesto estimado')}: $${conMiles(data.taxAmount)}
+${data.commission ? `${comision('Comision', data.commission)}: $${conMiles(data.commission.amount)}\n` : ''}TOTAL: $${conMiles(data.total)}
 ${data.notes ? `\nNOTAS\n${data.notes}\n` : ''}
 ---
 Comunicate con ${data.venueName} para obtener mas informacion sobre sus practicas de privacidad.
