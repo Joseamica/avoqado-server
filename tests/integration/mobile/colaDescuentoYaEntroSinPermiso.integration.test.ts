@@ -46,7 +46,7 @@ if (
   throw new Error('D26 exige la MISMA base desechable local en TEST_DATABASE_URL y DATABASE_URL; nunca av-db-25 ni una QA existente.')
 }
 
-type Persona = { staffId: string; venueId: string; role: 'WAITER' | 'MANAGER' }
+type Persona = { staffId: string; venueId: string; role: 'WAITER' | 'MANAGER' | 'CASHIER' }
 const suffix = cuid()
 let organizationId: string
 let venueId: string
