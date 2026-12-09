@@ -2374,7 +2374,8 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
             confirmationCode: c.confirmationCode,
             status: 'CANCELLED',
             cancelledAt: c.status === 'ESPERANDO_PAGO' ? new Date() : c.updatedAt,
-            depositStatus: 'EXPIRED',
+            // hz:fa9494ad:D8: la clienta la canceló a medio pago: no hubo depósito (la página no dice «expiró»). Si ya había vencido, EXPIRED.
+            depositStatus: c.status === 'VENCIDA' ? 'EXPIRED' : null,
           }),
         )
       }
