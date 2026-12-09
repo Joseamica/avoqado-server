@@ -330,7 +330,10 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
       statusCode: 400,
       message: expect.stringContaining('de esta sucursal'),
     })
-    expect(prismaMock.rawMaterial.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: RM, venueId: VENUE } }))
+    // D8: un insumo borrado tampoco cuenta (cae al 400 antes de escribir nada).
+    expect(prismaMock.rawMaterial.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: RM, venueId: VENUE, deletedAt: null } }),
+    )
     expect(prismaMock.product.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: RM, venueId: VENUE } }))
     expect(prismaMock.supplier.create).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()

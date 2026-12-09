@@ -195,7 +195,10 @@ export async function createPurchaseOrder(params: CreatePOParams) {
     items.map(async item => {
       // Un id que no es texto sería un filtro de Prisma (Codex t0b-r7 #4): no se busca y da el 400 de «sin destino».
       if (!item.rawMaterialId || typeof item.rawMaterialId !== 'string') return { item, insumo: null, producto: null }
-      const insumo = await prisma.rawMaterial.findFirst({ where: { id: item.rawMaterialId, venueId }, select: { id: true, unit: true } })
+      const insumo = await prisma.rawMaterial.findFirst({
+        where: { id: item.rawMaterialId, venueId, deletedAt: null }, // uno borrado cae al 400 de «sin destino», antes de escribir nada
+        select: { id: true, unit: true },
+      })
       if (insumo) return { item, insumo, producto: null }
       // It might be a Product ID — look up the product and its RawMaterial by SKU
       const producto = await prisma.product.findFirst({

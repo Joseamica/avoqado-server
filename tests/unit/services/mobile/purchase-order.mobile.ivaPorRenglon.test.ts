@@ -22,6 +22,15 @@ const renglon = (extra: Record<string, unknown> = {}) => ({
 })
 const crear = (items: unknown[]) =>
   createPurchaseOrder({ venueId: VENUE, staffId: 'staff-1', supplierName: 'Proveedor', items: items as never })
+const crearConExtras = () =>
+  createPurchaseOrder({
+    venueId: VENUE,
+    staffId: 'staff-1',
+    supplierName: 'Proveedor',
+    items: [renglon()],
+    taxRate: 0,
+    ivaCompra: 'EXENTO',
+  } as never)
 const dato = () => prismaMock.purchaseOrder.create.mock.calls[0][0].data as any
 const renglonesGuardados = () => (dato().items.create as any[]).map(i => i.ivaCompra)
 
@@ -92,5 +101,29 @@ describe('D8 · alta de la tablet por renglón', () => {
     await crear([renglon({ unitPrice: 0 })])
     expect(dato().taxAmount.toFixed(2)).toBe('0.00')
     expect(dato().taxRate.toFixed(4)).toBe('0.1600')
+  })
+
+  it('un insumo borrado (deletedAt) no se resuelve: 400 «sin destino» y no se crea proveedor, insumo ni orden', async () => {
+    prismaMock.supplier.findFirst.mockResolvedValue(null)
+    // Con el filtro `deletedAt: null` el insumo borrado no aparece; el id tampoco es un producto de la sucursal.
+    prismaMock.rawMaterial.findFirst.mockImplementation((async (args: any) =>
+      args.where.deletedAt === null ? null : { id: SOMBRA, unit: 'PIECE' }) as never)
+    prismaMock.product.findFirst.mockResolvedValue(null)
+    await expect(crear([renglon({ rawMaterialId: SOMBRA })])).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining('no corresponden a ningún insumo ni producto de esta sucursal'),
+    })
+    expect(prismaMock.supplier.create).not.toHaveBeenCalled()
+    expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
+  })
+
+  it('un ivaCompra o un taxRate que mande la tablet se ignora: el renglón toma el IVA de su insumo', async () => {
+    producto('IVA_0', { ivaCompra: 'IVA_16' })
+    await crear([renglon({ ivaCompra: 'EXENTO' })])
+    expect(renglonesGuardados()).toEqual(['IVA_16'])
+    await crearConExtras()
+    expect(renglonesGuardados()).toEqual(['IVA_16'])
+    expect(dato().taxAmount.toFixed(2)).toBe('16.00')
   })
 })
