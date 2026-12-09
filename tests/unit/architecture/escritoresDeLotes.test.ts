@@ -129,9 +129,9 @@ describe('escritores de los lotes de insumo y de su importe', () => {
     expect(malas).toEqual([])
   })
 
-  it('la lista nombra escritores que existen (salvo la carga, que llega con T11)', () => {
+  it('la lista nombra escritores que existen', () => {
     const existen = new Set(FUENTES.map(({ f }) => f))
-    const faltan = [...ESCRITORES].filter(f => f !== 'src/services/inventory/cargaDelEncendido.ts' && !existen.has(f))
+    const faltan = [...ESCRITORES].filter(f => !existen.has(f))
     expect(faltan).toEqual([])
   })
 
