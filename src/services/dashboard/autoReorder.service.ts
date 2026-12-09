@@ -1,12 +1,13 @@
 import prisma from '../../utils/prismaClient'
 import { Decimal } from '@prisma/client/runtime/library'
 import { Unit, RawMaterialCategory, Prisma, PurchaseOrderStatus } from '@prisma/client'
-import AppError, { ConflictError } from '../../errors/AppError'
+import AppError, { ConflictError, NotFoundError } from '../../errors/AppError'
 import { getReorderSupplierOffers, rankSupplierOffers } from './supplier.service'
 import { logAction } from './activity-log.service'
 import { venueHasFeatureAccess, getVenueBaseTier } from '../access/basePlan.service'
 import { hasCapabilityGrant } from '../access/capabilityGrants.service'
 import { crearConNumeroDeOrden, llaveDelFolio, numerarEnTx } from './purchaseOrder.service'
+import { calcularTotalesDeOrden, importeDelRenglon } from '../shared/purchaseOrderAmounts'
 import { venueStartOfDay } from '../../utils/datetime'
 import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
 import { utcTs } from '../../utils/sqlDates'
@@ -67,8 +68,8 @@ export function totalConIva(subtotal: Decimal): Decimal {
 
 /**
  * Qué renglones caben en el «Tope de gasto diario», los más urgentes primero (así vienen). Cada orden se cuenta como saldrá: agrupada
- * por proveedor y con su IVA redondeado al centavo una sola vez (Codex r1 #6: redondear por renglón dejaba fuera uno que sí cabía),
- * encima de lo que el reorden ya ordenó hoy.
+ * por proveedor, cada renglón al centavo como lo guarda la orden (D51) y su IVA redondeado al centavo una sola vez (Codex r1 #6:
+ * redondear el IVA por renglón dejaba fuera uno que sí cabía), encima de lo que el reorden ya ordenó hoy.
  */
 export function renglonesQueCabenEnElTope(candidatos: SugerenciaDeReorden[], tope: Decimal, yaGastado: Decimal) {
   const subtotalPorProveedor = new Map<string, Decimal>()
@@ -78,7 +79,7 @@ export function renglonesQueCabenEnElTope(candidatos: SugerenciaDeReorden[], top
   for (const s of candidatos) {
     const proveedor = s.suggestion.recommendedSupplier!
     const antes = subtotalPorProveedor.get(proveedor.id) ?? new Decimal(0)
-    const despues = antes.add(new Decimal(s.suggestion.suggestedQuantity).mul(proveedor.effectivePrice))
+    const despues = antes.add(importeDelRenglon({ unitPrice: proveedor.effectivePrice, quantityOrdered: s.suggestion.suggestedQuantity }))
     const conEste = gastado.sub(totalConIva(antes)).add(totalConIva(despues))
     if (conEste.greaterThan(tope)) {
       fuera++
@@ -89,6 +90,99 @@ export function renglonesQueCabenEnElTope(candidatos: SugerenciaDeReorden[], top
     caben.push(s.rawMaterial.id)
   }
   return { caben, fuera }
+}
+
+/**
+ * D46 (hz:77bc0e80:D46): los proveedores cuyo pedido, con ESTOS renglones, queda bajo su «orden mínima»: el total con IVA que la orden
+ * guardaría (el mismo que gasta el tope: una prueba los amarra al centavo; cada renglón al centavo, como lo guarda la orden desde
+ * D51), sobre el pedido completo y no insumo por insumo.
+ */
+export function proveedoresBajoElMinimo(renglones: SugerenciaDeReorden[]) {
+  const pedidos = new Map<string, { supplier: string; minimumOrder: number; subtotal: Decimal }>()
+  for (const s of renglones) {
+    const proveedor = s.suggestion.recommendedSupplier!
+    if (!proveedor.minimumOrder) continue
+    const pedido = pedidos.get(proveedor.id) ?? { supplier: proveedor.name, minimumOrder: proveedor.minimumOrder, subtotal: new Decimal(0) }
+    pedido.subtotal = pedido.subtotal.add(
+      importeDelRenglon({ unitPrice: proveedor.effectivePrice, quantityOrdered: s.suggestion.suggestedQuantity }),
+    )
+    pedidos.set(proveedor.id, pedido)
+  }
+  const cortos = new Map<string, { supplier: string; minimumOrder: number; orderTotal: number; missing: number }>()
+  for (const [id, { supplier, minimumOrder, subtotal }] of pedidos) {
+    const total = totalConIva(subtotal)
+    if (total.lessThan(minimumOrder)) {
+      cortos.set(id, { supplier, minimumOrder, orderTotal: total.toNumber(), missing: new Decimal(minimumOrder).sub(total).toNumber() })
+    }
+  }
+  return cortos
+}
+
+/**
+ * Lo que la corrida sí pide. Nunca devuelve un pedido bajo su mínimo ni arriba del tope (Codex r1 #1 y r2 #1, #2: repartir el tope
+ * renglón por renglón y después quitar a los cortos dejaba fuera pedidos que sí cabían):
+ * 1. El proveedor cuyo pedido COMPLETO no junta su mínimo no se pide hoy, haya tope o no, y no ocupa tope (`bajoElMinimo`).
+ * 2. Con tope, por urgencia: un proveedor SIN mínimo entra renglón por renglón, como antes de D46; uno CON mínimo entra con su pedido
+ *    completo, en el turno de su insumo más urgente, o no entra hoy. Lo que el tope deja fuera va en `fuera` y espera a otra corrida.
+ */
+export function renglonesQueSePiden(candidatos: SugerenciaDeReorden[], tope: Decimal | null, yaGastado: Decimal | null) {
+  const proveedorDe = (s: SugerenciaDeReorden) => s.suggestion.recommendedSupplier!.id
+  const cortos = proveedoresBajoElMinimo(candidatos)
+  const alcanzan = candidatos.filter(s => !cortos.has(proveedorDe(s)))
+  const bajoElMinimo = candidatos.length - alcanzan.length
+  if (!tope || !yaGastado) return { caben: alcanzan.map(s => s.rawMaterial.id), fuera: 0, bajoElMinimo }
+
+  // Una pasada con el gasto acumulado (Codex r3 #5: volver a sumar lo ya elegido en cada turno tardaba 0.5 s con 800 renglones).
+  // Mide igual que `renglonesQueCabenEnElTope`: cada orden agrupada por proveedor, con su IVA y su redondeo.
+  const pedidoCompleto = new Map<string, SugerenciaDeReorden[]>()
+  for (const s of alcanzan) {
+    if (!s.suggestion.recommendedSupplier!.minimumOrder) continue
+    pedidoCompleto.set(proveedorDe(s), [...(pedidoCompleto.get(proveedorDe(s)) ?? []), s])
+  }
+  const subtotalPorProveedor = new Map<string, Decimal>()
+  const yaDecididos = new Set<string>()
+  const caben: string[] = []
+  let gastado = yaGastado
+  for (const s of alcanzan) {
+    const proveedor = proveedorDe(s)
+    const bloque = pedidoCompleto.get(proveedor) ?? [s]
+    if (pedidoCompleto.has(proveedor) && yaDecididos.has(proveedor)) continue
+    yaDecididos.add(proveedor)
+    const antes = subtotalPorProveedor.get(proveedor) ?? new Decimal(0)
+    const despues = bloque.reduce(
+      (suma, o) =>
+        suma.add(
+          importeDelRenglon({
+            unitPrice: o.suggestion.recommendedSupplier!.effectivePrice,
+            quantityOrdered: o.suggestion.suggestedQuantity,
+          }),
+        ),
+      antes,
+    )
+    const conEste = gastado.sub(totalConIva(antes)).add(totalConIva(despues))
+    if (conEste.greaterThan(tope)) continue
+    subtotalPorProveedor.set(proveedor, despues)
+    gastado = conEste
+    caben.push(...bloque.map(o => o.rawMaterial.id))
+  }
+  return { caben, fuera: alcanzan.length - caben.length, bajoElMinimo }
+}
+
+/**
+ * Lo que las vistas previas del panel y del MCP enseñan de cada renglón: a quién se le pediría y cuánto costaría, o nada si la corrida no
+ * lo pediría. D46: si es porque el pedido a su proveedor queda bajo su mínimo, dice de quién es el mínimo y cuánto falta.
+ */
+export function vistaPreviaDelPedido(sugerencias: SugerenciaDeReorden[]) {
+  const cortos = proveedoresBajoElMinimo(sugerencias.filter(seOrdenariaSola))
+  return (s: SugerenciaDeReorden) => {
+    const corto = seOrdenariaSola(s) ? (cortos.get(s.suggestion.recommendedSupplier!.id) ?? null) : null
+    const sePide = seOrdenariaSola(s) && !corto
+    return {
+      estimatedCost: sePide ? s.suggestion.estimatedCost : null,
+      supplier: sePide ? s.suggestion.recommendedSupplier!.name : null,
+      belowSupplierMinimum: corto,
+    }
+  }
 }
 
 function sqlGastoAutomaticoDeHoy(venueId: string, desde: Date, mode: 'prepare' | 'confirm') {
@@ -161,6 +255,8 @@ export interface AutoReorderRunResult {
   skippedLowUrgency: number
   /** D42: la tarifa del proveedor está en otra unidad que el insumo, o en $0: la orden no se puede mandar sola. */
   skippedTarifaNoUsable: number
+  /** D46: el pedido a su proveedor queda bajo el «pedido mínimo» de ese proveedor: no se prepara y se vuelve a calcular en la siguiente. */
+  skippedBajoElMinimo: number
   /** Compatibilidad de la respuesta. Los insumos repuestos se excluyen al preparar la foto. */
   skippedYaRepuesto: number
 }
@@ -176,6 +272,7 @@ const ZERO_RESULT: AutoReorderRunResult = {
   skippedCap: 0,
   skippedLowUrgency: 0,
   skippedTarifaNoUsable: 0,
+  skippedBajoElMinimo: 0,
   skippedYaRepuesto: 0,
 }
 
@@ -353,6 +450,8 @@ export async function getReorderSuggestions(
               totalCost: bestSupplier.analysis.totalCost,
               estimatedDeliveryDate: new Date(asOf.getTime() + bestSupplier.supplier.leadTimeDays * 24 * 60 * 60 * 1000),
               meetsMinimumOrder: bestSupplier.analysis.meetsMinimumOrder,
+              // D46: el «pedido mínimo» del proveedor; el reorden lo mide contra su pedido completo (`proveedoresBajoElMinimo`).
+              minimumOrder: bestSupplier.supplier.minimumOrder,
             }
           : null,
         alternativeSuppliers: suppliers.slice(1, 4).map(s => ({
@@ -406,6 +505,21 @@ export async function getReorderSuggestions(
  * Create purchase orders from reorder suggestions
  * Automatically generates POs for materials with supplier recommendations
  */
+/**
+ * Totales de una orden del reorden con la MISMA cuenta que el alta manual (`calcularTotalesDeOrden`): cada renglón al centavo,
+ * el subtotal es su suma y el IVA del 16 % va al centavo, así que el correo al proveedor muestra un total que suma lo que se ve.
+ * Antes el reorden guardaba el subtotal sin redondear: $10.013 daba $11.62 contra $11.61 del alta manual (D51 r4 #8).
+ */
+export function totalesDelReorden(items: Array<{ quantity: Decimal | number | string; pricePerUnit: Decimal | number | string }>) {
+  const taxRate = IVA_DE_LA_ORDEN
+  const suma = items.reduce(
+    (s, item) => s.add(importeDelRenglon({ unitPrice: item.pricePerUnit, quantityOrdered: item.quantity })),
+    new Decimal(0),
+  )
+  const { subtotal, taxAmount, totalAmount } = calcularTotalesDeOrden(suma, taxRate, null)
+  return { subtotal, taxRate, taxAmount, total: totalAmount }
+}
+
 export async function createPurchaseOrdersFromSuggestions(
   venueId: string,
   rawMaterialIds: string[],
@@ -463,15 +577,9 @@ export async function createPurchaseOrdersFromSuggestions(
   // Create purchase orders (one per supplier)
   const createdOrders = []
   for (const [supplierId, items] of supplierGroups.entries()) {
-    // Compute IVA like the manual createPurchaseOrder flow (net subtotal + 16% IVA) so the
-    // supplier PO email shows a coherent tax line (not "(16%) $0.00") and matches manual POs.
-    // D42: el total es el MISMO que contó el tope, y el documento cuadra al centavo: subtotal + IVA = total (redondear cada
-    // columna por su lado podía dejar un centavo de diferencia en lo que lee el proveedor).
-    const subtotalExacto = items.reduce((sum, item) => sum.add(new Decimal(item.quantity).mul(item.pricePerUnit)), new Decimal(0))
-    const taxRate = IVA_DE_LA_ORDEN
-    const total = totalConIva(subtotalExacto)
-    const subtotal = subtotalExacto.toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
-    const taxAmount = total.sub(subtotal)
+    // Una sola cuenta para toda orden de compra (D51): cada renglón al centavo, el subtotal es su suma y el IVA va al centavo.
+    // Es el MISMO número que contó el tope (D42), y el documento cuadra: subtotal + IVA = total.
+    const { subtotal, taxRate, taxAmount, total } = totalesDelReorden(items)
 
     const crear = (tx: Prisma.TransactionClient, orderNumber: string) =>
       tx.purchaseOrder.create({
@@ -498,7 +606,7 @@ export async function createPurchaseOrdersFromSuggestions(
                 quantityOrdered: item.quantity,
                 unit: item.unit as Unit,
                 unitPrice: item.pricePerUnit,
-                total: new Decimal(item.quantity).mul(item.pricePerUnit),
+                total: importeDelRenglon({ unitPrice: item.pricePerUnit, quantityOrdered: item.quantity }),
                 quantityReceived: 0,
               })),
             },
@@ -700,12 +808,14 @@ export async function correrReordenDeLaSucursal(
               })
               candidatos.sort((a, b) => URGENCY_RANK[b.suggestion.urgency] - URGENCY_RANK[a.suggestion.urgency])
 
-              let finalIds = candidatos.map(s => s.rawMaterial.id)
-              if (vigente.dailyCapMxn !== null && gasto !== null) {
-                const { caben, fuera } = renglonesQueCabenEnElTope(candidatos, new Decimal(vigente.dailyCapMxn), gasto)
-                result.skippedCap = fuera
-                finalIds = caben
-              }
+              const { caben, fuera, bajoElMinimo } = renglonesQueSePiden(
+                candidatos,
+                vigente.dailyCapMxn === null ? null : new Decimal(vigente.dailyCapMxn),
+                gasto,
+              )
+              result.skippedCap = fuera
+              result.skippedBajoElMinimo = bajoElMinimo
+              const finalIds = caben
               const creadas = finalIds.length
                 ? await d.createPurchaseOrdersFromSuggestions(venueId, finalIds, {
                     autoApprove: false,
@@ -780,6 +890,7 @@ export async function correrReordenDeLaSucursal(
       skippedLowUrgency: result.skippedLowUrgency,
       skippedNoSupplier: result.skippedNoSupplier,
       skippedTarifaNoUsable: result.skippedTarifaNoUsable,
+      skippedBajoElMinimo: result.skippedBajoElMinimo,
       skippedYaRepuesto: result.skippedYaRepuesto,
     },
   })
@@ -814,36 +925,60 @@ export async function getAutoReorderConfig(venueId: string): Promise<AutoReorder
  * supplier with the venue as ship-to; without an address that PO would say "N/A", so enabling
  * auto-reorder requires an address.
  */
+function hasDeliveryAddress(address: string | null | undefined): boolean {
+  return !!address?.trim()
+}
+
 export async function venueHasDeliveryAddress(venueId: string): Promise<boolean> {
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { address: true } })
-  return !!venue?.address && venue.address.trim().length > 0
+  return hasDeliveryAddress(venue?.address)
 }
 
 /** Message shown when trying to enable auto-reorder without a venue delivery address. */
 export const AUTO_REORDER_NO_ADDRESS_MSG =
   'Para activar el re-orden automático, primero agrega la dirección de tu sucursal — es a dónde tus proveedores entregarán los pedidos.'
 
-/** Persist a new auto-reorder config (full overwrite of the JSON singleton). */
-export async function setAutoReorderConfig(venueId: string, config: AutoReorderConfig): Promise<AutoReorderConfig> {
-  // Block enabling without a delivery address — the supplier PO email needs a ship-to address.
-  if (config.enabled && !(await venueHasDeliveryAddress(venueId))) {
-    throw new AppError(AUTO_REORDER_NO_ADDRESS_MSG, 400)
-  }
+/** Apply only the submitted settings to the current configuration under the venue lock. */
+export async function setAutoReorderConfig(
+  venueId: string,
+  patch: Partial<AutoReorderConfig>,
+  actor?: { staffId: string; provenance?: Record<string, string> },
+): Promise<AutoReorderConfig> {
   // D42 (Codex r2 #2): con el candado del reorden. Si una corrida está creando órdenes, el guardado espera a que termine; así
   // «Configuración guardada» nunca llega antes de una orden que usó el tope viejo, y toda corrida que empieza después ya lee éste.
-  try {
-    await conCandadoDelReorden(venueId, tx =>
-      tx.venue.update({
-        where: { id: venueId },
-        data: { autoReorderConfig: config as unknown as Prisma.InputJsonValue },
-      }),
-    )
-  } catch (e) {
+  const { config, changes } = await conCandadoDelReorden(venueId, async tx => {
+    const [venue] = await tx.$queryRaw<{ autoReorderConfig: Prisma.JsonValue | null; address: string | null }[]>`
+      SELECT "autoReorderConfig", "address" FROM "Venue" WHERE "id" = ${venueId} FOR UPDATE
+    `
+    if (!venue) throw new NotFoundError('Sucursal no encontrada.')
+    const current = parseAutoReorderConfig(venue.autoReorderConfig)
+    const { enabled, dailyCapMxn, minUrgency } = patch
+    const changes = {
+      ...(enabled !== undefined && enabled !== current.enabled && { enabled }),
+      ...(dailyCapMxn !== undefined && dailyCapMxn !== current.dailyCapMxn && { dailyCapMxn }),
+      ...(minUrgency !== undefined && minUrgency !== current.minUrgency && { minUrgency }),
+    }
+    const config = { ...current, ...changes }
+    // Block enabling without a delivery address — the supplier PO email needs a ship-to address.
+    if (config.enabled && !hasDeliveryAddress(venue.address)) throw new AppError(AUTO_REORDER_NO_ADDRESS_MSG, 400)
+    if (Object.keys(changes).length) await tx.venue.update({ where: { id: venueId }, data: { autoReorderConfig: config } })
+    return { config, changes }
+  }).catch(e => {
     // P2028: la transacción no consiguió conexión o se le acabó el tiempo esperando a la corrida que está creando órdenes.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2028') {
       throw new AppError('El reorden automático está creando órdenes en este momento. Vuelve a guardar en unos segundos.', 409)
     }
     throw e
+  })
+  if (Object.keys(changes).length) {
+    await logAction({
+      staffId: actor?.staffId,
+      venueId,
+      action: 'AUTO_REORDER_CONFIG_UPDATED',
+      entity: 'Venue',
+      entityId: venueId,
+      data: { ...changes, ...actor?.provenance },
+    })
   }
   return config
 }

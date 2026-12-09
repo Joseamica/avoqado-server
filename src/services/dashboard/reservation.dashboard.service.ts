@@ -15,6 +15,7 @@ import emailService from '../email.service'
 import { devolucionPedida, devolverDepositoPedido } from '../payments/devolucionDelDeposito'
 import { checkExternalBusyBlock } from '../reservation/external-busy-block.service'
 import { resolveModifierSelections, type ResolvedModifierRow } from '@/services/reservation/resolveModifierSelections'
+import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import {
   buildSyncKey,
   collapseSupersededOps,
@@ -1232,7 +1233,10 @@ async function transitionReservation(
   /** Corre en la MISMA transacción que el cambio de estado: si falla, la reserva no cambia y se puede reintentar. */
   enLaMismaTransaccion?: (
     tx: Prisma.TransactionClient,
-    updated: Pick<Prisma.ReservationGetPayload<object>, 'id' | 'startsAt' | 'depositStatus' | 'depositProcessorRef' | 'refundStatus'>,
+    updated: Pick<
+      Prisma.ReservationGetPayload<object>,
+      'id' | 'startsAt' | 'depositStatus' | 'depositProcessorRef' | 'refundStatus' | 'classTimeChangedAt'
+    >,
   ) => Promise<void>,
   /** Cierre automático de faltas: la hora con la que el job calculó la tolerancia. */
   startsAtVisto?: Date,
@@ -1476,7 +1480,11 @@ export async function cancelReservation(
   reservationId: string,
   cancelledBy: string, // Staff ID, "CUSTOMER", or "SYSTEM"
   reason?: string,
+  // hz:6ecaa6e1:D2 (Codex r2 #1): el momento en que se admitió la cancelación (la liga lo manda); con él se decide si la clase movida
+  // por el estudio todavía no empezaba. Así una cancelación aceptada antes del inicio no pierde lo prometido si se escribe después.
+  opciones: { decididaEn?: Date } = {},
 ) {
+  const decididaEn = opciones.decididaEn ?? new Date()
   // La clase del paquete se devuelve en la MISMA transacción que la cancelación (D13, 2-nov-2026): si falla, la reserva sigue
   // viva y se puede reintentar. Antes iba después: un fallo la dejaba cancelada, sin su clase y sin forma de repetirlo.
   let refundResult: { creditsRefunded: number; policyApplied: string } = {
@@ -1498,15 +1506,20 @@ export async function cancelReservation(
       },
       async (tx, cancelada) => {
         const settings = await getReservationSettings(venueId, tx)
+        // hz:6ecaa6e1:D2: si el estudio movió la clase después de que ella reservó, cancelar no le cuesta (créditos y depósito).
+        const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, cancelada, decididaEn)
         refundResult = await creditPackService.refundCreditsForReservation(
           {
             venueId,
             reservationId: cancelada.id,
             startsAt: cancelada.startsAt,
+            // Codex r4 #1: el plazo se mide con el MISMO instante con que la liga admitió la cancelación, no con el reloj de la
+            // escritura: si no, una cancelación aceptada antes del corte se escribía después y perdía lo prometido.
+            ahora: decididaEn,
             policy: {
-              creditRefundMode: settings.cancellation.creditRefundMode,
-              creditFreeRefundHoursBefore: settings.cancellation.creditFreeRefundHoursBefore,
-              creditLateRefundPercent: settings.cancellation.creditLateRefundPercent,
+              creditRefundMode: politica.creditRefundMode,
+              creditFreeRefundHoursBefore: politica.creditFreeRefundHoursBefore,
+              creditLateRefundPercent: politica.creditLateRefundPercent,
             },
             reasonPrefix: cancelledBy === 'CUSTOMER' ? 'Customer cancellation' : 'Staff cancellation',
           },
@@ -1515,7 +1528,7 @@ export async function cancelReservation(
         // hz:ea4f509b:D2 (dirección A, 7-dic): lo del depósito ya pagado se decide AQUÍ, con la cancelación: se retiene o queda la
         // devolución pedida. La hace un solo dueño (`devolucionDelDeposito.ts`): el intento de abajo y, si no llega, el reintento.
         if (cancelada.depositStatus === 'PAID' && cancelada.depositProcessorRef && cancelada.refundStatus == null) {
-          const deposito = retieneElDeposito(settings.cancellation, cancelada.startsAt)
+          const deposito = retieneElDeposito(politica, cancelada.startsAt, decididaEn)
             ? { depositStatus: 'FORFEITED' as const }
             : devolucionPedida()
           await tx.reservation.update({ where: { id: cancelada.id }, data: deposito })
@@ -1568,8 +1581,12 @@ const LECTURA_DEL_DEPOSITO = {
 } as const
 
 /** Cancelar tarde con «retener el depósito» prendido: el negocio se queda con él (una clase entera cancelada nunca pasa por aquí). */
-function retieneElDeposito(cancelacion: { forfeitDeposit: boolean; minHoursBeforeStart: number | null }, startsAt: Date): boolean {
-  const horasQueFaltan = (startsAt.getTime() - Date.now()) / 3_600_000
+function retieneElDeposito(
+  cancelacion: { forfeitDeposit: boolean; minHoursBeforeStart: number | null },
+  startsAt: Date,
+  decididaEn: Date,
+): boolean {
+  const horasQueFaltan = (startsAt.getTime() - decididaEn.getTime()) / 3_600_000
   return cancelacion.forfeitDeposit && horasQueFaltan < (cancelacion.minHoursBeforeStart ?? 0)
 }
 

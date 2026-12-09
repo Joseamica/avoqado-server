@@ -1492,7 +1492,11 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         'staff-que-marco',
       )
 
-      expect(mockedPrisma.purchaseOrder.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.purchaseOrder.update).toHaveBeenCalledTimes(1)
+      expect(mockedPrisma.purchaseOrder.update).toHaveBeenCalledWith({
+        where: { id: PO_ID },
+        data: { status: 'PARTIAL', updatedAt: expect.any(Date) },
+      })
     })
   })
 
