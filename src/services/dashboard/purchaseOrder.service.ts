@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import {
   BatchStatus,
   PurchaseOrder,
@@ -9,7 +10,9 @@ import {
   Unit,
 } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import AppError from '../../errors/AppError'
+import { broadcastPurchaseOrder } from '../../communication/sockets'
+import AppError, { ConflictError } from '../../errors/AppError'
+import { normalizeLegacyActivityActor } from '../../lib/activityAuditActor'
 import {
   CreatePurchaseOrderDto,
   UpdatePurchaseOrderDto,
@@ -38,8 +41,9 @@ import {
   motivoDeUnidadDelRenglon,
   motivoDeUnidadQueNoCuadra,
 } from '../shared/renglonDeCompra'
-import { sendPurchaseOrderEmail } from '../resend.service'
+import { conTasa, sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
+import { fechaDeLaOrden, zonaValida } from '../../utils/datetime'
 import logger from '@/config/logger'
 import PDFDocument from 'pdfkit'
 import * as fs from 'fs'
@@ -48,6 +52,19 @@ import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/
 import { logAction, type LogActionParams } from './activity-log.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
+import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
+import { utcTs } from '../../utils/sqlDates'
+import {
+  calcularTotalesDeOrden,
+  importeDelRenglon,
+  importeDeTasa,
+  purchaseOrderAmountOverflow,
+  purchaseOrderHeaderOverflow,
+  subtotalDeRenglones,
+  tasaComoSeGuarda,
+} from '../shared/purchaseOrderAmounts'
+
+export { calcularTotalesDeOrden, importeDelRenglon } from '../shared/purchaseOrderAmounts'
 
 /**
  * Un renglón de orden de compra apunta a UN insumo de cocina O a UN producto de
@@ -124,23 +141,27 @@ export function resolveLineTarget(line: ResolvableLine): LineTarget {
 }
 
 /**
- * Los totales de una orden de compra, calculados en UN SOLO lugar.
+ * Bloquea la orden y la relee (D51, hz:77bc0e80:D51). Es el mismo candado con que entra toda recepción (orden → renglón).
+ * Todo lo que decide los totales —estado, tasas, renglones y lo ya recibido— se lee AQUÍ, con la orden bloqueada: leído
+ * antes, otra persona podía cambiar las tasas o los renglones en medio y el total se guardaba con lo viejo.
  *
- * Existía por triplicado —al crear, al editar y al cambiar impuestos— y los tres
- * divergieron: el de editar se saltaba la comisión, así que editar los renglones de
- * una orden con comisión le borraba ese dinero del total sin avisar. Una fórmula de
- * dinero repetida en tres sitios acaba discrepando siempre; la pregunta es cuándo.
- *
- * Todo en PESOS, 1:1, con Decimal. Nunca float.
+ * `version` es el `updatedAt` con que quien guarda abrió la orden (opcional: las pantallas viejas no lo mandan). Si la
+ * orden cambió desde entonces, se contesta 409 sin escribir nada: guardar encima pisaría un cambio que no vio.
  */
-export function calcularTotalesDeOrden(
-  subtotal: Decimal,
-  taxRate: Decimal | number,
-  commissionRate: Decimal | number | null | undefined,
-): { taxAmount: Decimal; commission: Decimal; totalAmount: Decimal } {
-  const taxAmount = subtotal.mul(taxRate)
-  const commission = subtotal.mul(commissionRate ?? 0)
-  return { taxAmount, commission, totalAmount: subtotal.add(taxAmount).add(commission) }
+async function bloquearOrden(tx: Prisma.TransactionClient, venueId: string, purchaseOrderId: string, version?: string) {
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
+  // Con el proveedor: «Eliminar» devuelve esta lectura y antes traía `supplier` (D51, Codex r2 #7).
+  const orden = await tx.purchaseOrder.findFirst({
+    where: { id: purchaseOrderId, venueId },
+    include: { items: { orderBy: { id: 'asc' } }, supplier: true },
+  })
+  if (!orden) {
+    throw new AppError(`Purchase order with ID ${purchaseOrderId} not found`, 404)
+  }
+  if (version !== undefined && new Date(version).getTime() !== orden.updatedAt.getTime()) {
+    throw new AppError('La orden cambió mientras la editabas; ábrela de nuevo.', 409, true, 'PURCHASE_ORDER_CHANGED')
+  }
+  return orden
 }
 
 /**
@@ -167,6 +188,7 @@ async function verificarRenglonesDelVenue(
     quantityOrdered?: number | Decimal
     presentationName?: string
   }>,
+  db: Prisma.TransactionClient = prisma,
   // hz:7b93121d:D2: sólo el asistente, donde la unidad la dijo una persona. Los demás caminos guardan la unidad que llega.
   opciones: { rechazarUnidadIncompatible?: boolean } = {},
 ): Promise<void> {
@@ -174,6 +196,16 @@ async function verificarRenglonesDelVenue(
   for (const item of items) {
     const motivo = motivoDeRenglonDeCompraInvalido(item)
     if (motivo) throw new AppError(motivo, 400)
+    if (item.quantityOrdered != null && item.unitPrice != null) {
+      const overflow = purchaseOrderAmountOverflow(
+        'importe del renglón',
+        importeDelRenglon({
+          quantityOrdered: item.quantityOrdered,
+          unitPrice: item.unitPrice,
+        }),
+      )
+      if (overflow) throw new AppError(overflow, 400)
+    }
   }
 
   const rawMaterialIds = [...new Set(items.map(i => i.rawMaterialId).filter((v): v is string => !!v))]
@@ -208,7 +240,7 @@ async function verificarRenglonesDelVenue(
   }
 
   if (rawMaterialIds.length > 0) {
-    const encontrados = await prisma.rawMaterial.findMany({
+    const encontrados = await db.rawMaterial.findMany({
       where: { id: { in: rawMaterialIds }, venueId, deletedAt: null },
       select: { id: true, name: true, unit: true },
     })
@@ -228,7 +260,7 @@ async function verificarRenglonesDelVenue(
   }
 
   if (productIds.length > 0) {
-    const encontrados = await prisma.product.findMany({
+    const encontrados = await db.product.findMany({
       where: { id: { in: productIds }, venueId, deletedAt: null },
       select: { id: true, name: true, trackInventory: true, unit: true },
     })
@@ -316,9 +348,9 @@ function purchasedQuantityInBaseUnit(
   }
 }
 
-async function getStaffSummary(staffId?: string | null) {
+async function getStaffSummary(staffId?: string | null, db: Prisma.TransactionClient = prisma) {
   if (!staffId) return null
-  const staff = await prisma.staff.findUnique({
+  const staff = await db.staff.findUnique({
     where: { id: staffId },
     select: {
       id: true,
@@ -360,13 +392,107 @@ export async function crearConNumeroDeOrden<T>(
   venueId: string,
   crear: (tx: Prisma.TransactionClient, orderNumber: string) => Promise<T>,
 ): Promise<T> {
-  return prisma.$transaction(
+  return prisma.$transaction(tx => numerarEnTx(tx, venueId, crear), { timeout: 15_000, maxWait: 5_000 })
+}
+
+/** Lo mismo dentro de una transacción que ya existe (el reorden automático crea todas sus órdenes bajo su candado, D42). */
+export async function numerarEnTx<T>(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  crear: (tx: Prisma.TransactionClient, orderNumber: string) => Promise<T>,
+): Promise<T> {
+  await apartarFolio(tx, venueId)
+  return crear(tx, await generateOrderNumber(tx, venueId))
+}
+
+/**
+ * El candado del folio de la sucursal, hasta el fin de la transacción. Toda alta de orden lo toma antes de leer o escribir nada; el
+ * reorden automático lo toma antes de revisar qué insumos ya tienen orden abierta, así una orden hecha a mano en ese momento ya se ve
+ * o espera a que la automática quede guardada (D42, Codex r4 #3). Volver a tomarlo en la misma transacción no espera.
+ */
+export const llaveDelFolio = (venueId: string) => Prisma.sql`hashtextextended(${`purchase-order-number:${venueId}`}, 0)`
+
+export async function apartarFolio(tx: Prisma.TransactionClient, venueId: string): Promise<void> {
+  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(${llaveDelFolio(venueId)})`)
+}
+
+type SaveResult<T> = { order: T; audit: LogActionParams[]; autoOrderChanged?: boolean }
+type SaveIdentity = { venueId: string; kind: 'create' | 'edit' | 'fees'; orderId?: string }
+
+async function savePurchaseOrder<T extends { id: string }>(
+  identity: SaveIdentity,
+  { operationId, ...payload }: { operationId?: string },
+  write: (tx: Prisma.TransactionClient) => Promise<SaveResult<T>>,
+  afterCommit?: (order: T) => void,
+): Promise<T> {
+  const { venueId } = identity
+  const result = await prisma.$transaction(
     async tx => {
-      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`purchase-order-number:${venueId}`}, 0))`)
-      return crear(tx, await generateOrderNumber(tx, venueId))
+      if (!operationId) return write(tx)
+
+      const key = { venueId, operationId: operationId.toLowerCase() }
+      const canonical = JSON.stringify({ ...identity, payload }, (_key, value) =>
+        value && typeof value === 'object' && !Array.isArray(value)
+          ? Object.fromEntries(
+              Object.keys(value)
+                .sort()
+                .map(key => [key, value[key]]),
+            )
+          : value,
+      )
+      const requestHash = createHash('sha256').update(canonical).digest('hex')
+      await tx.$executeRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`purchase-order-operation:${venueId}:${key.operationId}`}, 0))`,
+      )
+      const previous = await tx.purchaseOrderOperation.findUnique({ where: { venueId_operationId: key } })
+      if (previous) {
+        if (previous.requestHash !== requestHash) {
+          throw new AppError('Esta captura ya se guardó con otros datos. Ábrela de nuevo.', 409, true, 'PURCHASE_ORDER_OPERATION_CONFLICT')
+        }
+        const order = previous.result as T
+        const exists = await tx.purchaseOrder.findUnique({ where: { id: order.id, venueId }, select: { id: true } })
+        if (!exists) {
+          throw new AppError('La orden que guardaste se eliminó después. Revisa la lista.', 409, true, 'PURCHASE_ORDER_OPERATION_DELETED')
+        }
+        return { order, audit: [], replayed: true, autoOrderChanged: false }
+      }
+
+      const saved = await write(tx)
+      for (const entry of saved.audit) {
+        const actor = normalizeLegacyActivityActor(entry.staffId, entry.data)
+        await tx.activityLog.create({ data: { ...entry, ...actor, venueId } })
+      }
+      // ponytail: one response snapshot per successful save for the life of the venue. Review size before adding retention.
+      await tx.purchaseOrderOperation.create({
+        data: { ...key, requestHash, result: JSON.parse(JSON.stringify(saved.order)) },
+      })
+      return saved
     },
-    { timeout: 15_000, maxWait: 5_000 },
+    identity.kind === 'create' ? { timeout: 15_000, maxWait: 5_000 } : undefined,
   )
+
+  if (!('replayed' in result)) {
+    if (!operationId) result.audit.forEach(entry => void logAction(entry))
+    if (result.autoOrderChanged) broadcastPurchaseOrder(venueId, result.order.id)
+    afterCommit?.(result.order)
+  }
+  return result.order
+}
+
+/**
+ * El precio por unidad como sale en el correo al proveedor: con todos sus decimales (a lo más los 8 de la columna), y con 2 si no
+ * tiene más. Antes se recortaba a 2 y un precio con descuento de $10.0151 salía «$10.02»: quien recalcula con el unitario cobraba
+ * de más (D42, Codex r1 #5).
+ */
+export const precioUnitarioDelCorreo = (precio: Prisma.Decimal) => (precio.decimalPlaces() <= 2 ? precio.toFixed(2) : precio.toFixed())
+
+/**
+ * El importe del renglón en el correo: el que guarda la orden, al centavo. Con una sola cuenta de importes (D51: cada renglón al
+ * centavo y el subtotal es su suma), lo que lee el proveedor renglón por renglón suma el subtotal: dos de 30 × $9.9099 se leen
+ * $297.30 + $297.30 y el subtotal dice $594.60.
+ */
+export function totalDelRenglonEnElCorreo(item: { total: Prisma.Decimal }) {
+  return item.total.toFixed(2)
 }
 
 /**
@@ -375,7 +501,7 @@ export async function crearConNumeroDeOrden<T>(
  * unidad base del insumo: «2 L» en un renglón de 2 cajas hacía que el proveedor surtiera 2 litros (hz:7b93121d:D1).
  * Mismo criterio que `unidadDelRenglon` del DASHBOARD.
  */
-function unidadDelRenglon(item: { unit: Unit; presentationName?: string | null }): string {
+export function unidadDelRenglon(item: { unit: Unit; presentationName?: string | null }): string {
   return item.presentationName || getUnitAbbreviation(item.unit)
 }
 
@@ -426,6 +552,7 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
             city: true,
             state: true,
             zipCode: true,
+            timezone: true,
           },
         },
       },
@@ -433,6 +560,17 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
 
     if (!po) {
       logger.warn(`Purchase Order ${purchaseOrderId} not found for email sending`)
+      return false
+    }
+
+    // D42 (Codex r2 #1): una orden que alguien canceló o rechazó antes de que saliera su correo no se le manda al proveedor.
+    if (
+      po.venueId !== venueId ||
+      po.autoGenerated ||
+      po.status === PurchaseOrderStatus.CANCELLED ||
+      po.status === PurchaseOrderStatus.REJECTED
+    ) {
+      logger.info(`Purchase Order ${po.orderNumber} is ${po.status}: supplier email skipped`)
       return false
     }
 
@@ -476,8 +614,8 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       name: resolveLineTarget(item).name,
       quantity: item.quantityOrdered.toNumber(),
       unit: unidadDelRenglon(item),
-      unitPrice: item.unitPrice.toFixed(2),
-      total: item.total.toFixed(2),
+      unitPrice: precioUnitarioDelCorreo(item.unitPrice),
+      total: totalDelRenglonEnElCorreo(item),
     }))
 
     // A supplier email is free text typed by the venue, so it can be garbage.
@@ -491,6 +629,7 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       orderNumber: po.orderNumber,
       orderDate: po.orderDate.toISOString(),
       expectedDeliveryDate: po.expectedDeliveryDate?.toISOString() || null,
+      venueTimezone: po.venue?.timezone ?? null,
       venueName: po.venue?.name || 'N/A',
       venueAddress: shippingAddress,
       venueCity: shippingCity,
@@ -505,6 +644,8 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       subtotal: po.subtotal.toFixed(2),
       taxRate: po.taxRate.toNumber(),
       taxAmount: po.taxAmount.toFixed(2),
+      commission:
+        po.commission && po.commission.toNumber() > 0 ? { rate: po.commissionRate.toNumber(), amount: po.commission.toFixed(2) } : null,
       total: po.total.toFixed(2),
       notes: po.notes || null,
     })
@@ -537,6 +678,42 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
 /**
  * Get all purchase orders for a venue
  */
+export function pendingPurchaseOrderWhere(search?: string): Prisma.PurchaseOrderWhereInput {
+  return {
+    autoGenerated: true,
+    status: 'DRAFT',
+    ...(search && {
+      OR: [
+        { orderNumber: { contains: search, mode: 'insensitive' } },
+        { supplier: { name: { contains: search, mode: 'insensitive' } } },
+        { items: { some: { rawMaterial: { name: { contains: search, mode: 'insensitive' } } } } },
+      ],
+    }),
+  }
+}
+
+export const purchaseOrderEmailSelect = {
+  emailStatus: true,
+  failureReason: true,
+  revision: true,
+  uncertain: true,
+} satisfies Prisma.PurchaseOrderDispatchSelect
+
+export function purchaseOrderEmailView(
+  dispatch: Prisma.PurchaseOrderDispatchGetPayload<{ select: typeof purchaseOrderEmailSelect }>,
+  status: PurchaseOrderStatus,
+) {
+  const { emailStatus, failureReason, revision, uncertain } = dispatch
+  if (status === 'CANCELLED') return null
+  if (emailStatus === 'SENT' || emailStatus === 'DELIVERED') {
+    return { state: 'SENT' as const, ...(emailStatus === 'DELIVERED' && { delivered: true as const }) }
+  }
+  if (status !== 'SENT' || emailStatus === 'STOPPED') return null
+  if (emailStatus === 'SENDING') return { state: 'SENDING' as const, revision, canResend: true }
+  const reason = failureReason === 'RECIPIENT' ? 'RECIPIENT' : 'SERVICE'
+  return { state: 'FAILED' as const, revision, reason, uncertain }
+}
+
 export async function getPurchaseOrders(
   venueId: string,
   filters?: {
@@ -544,28 +721,38 @@ export async function getPurchaseOrders(
     supplierId?: string
     startDate?: Date
     endDate?: Date
+    pending?: { skip: number; take: number; search?: string }
   },
+  db: Prisma.TransactionClient = prisma,
 ): Promise<PurchaseOrder[]> {
   const where: Prisma.PurchaseOrderWhereInput = {
     venueId,
     ...(filters?.status && filters.status.length > 0 && { status: { in: filters.status } }),
     ...(filters?.supplierId && { supplierId: filters.supplierId }),
     ...(filters?.startDate && { orderDate: { gte: filters.startDate } }),
+    ...(filters?.pending && pendingPurchaseOrderWhere(filters.pending.search)),
     ...(filters?.endDate && { orderDate: { lte: filters.endDate } }),
   }
 
-  const purchaseOrders = await prisma.purchaseOrder.findMany({
+  const supplier = { select: { id: true, name: true, contactName: true, email: true, phone: true } } as const
+  // The unique tie-breaker keeps pages and exports stable when order dates are equal.
+  const orderBy = [{ orderDate: 'desc' }, { id: 'desc' }] satisfies Prisma.PurchaseOrderOrderByWithRelationInput[]
+  if (filters?.pending) {
+    return db.purchaseOrder.findMany({
+      where,
+      orderBy,
+      take: filters.pending.take,
+      skip: filters.pending.skip,
+      include: { supplier, _count: { select: { items: true } } },
+    })
+  }
+
+  const orders = await db.purchaseOrder.findMany({
     where,
+    orderBy,
     include: {
-      supplier: {
-        select: {
-          id: true,
-          name: true,
-          contactName: true,
-          email: true,
-          phone: true,
-        },
-      },
+      supplier,
+      dispatch: { select: purchaseOrderEmailSelect },
       items: {
         include: {
           rawMaterial: {
@@ -591,13 +778,11 @@ export async function getPurchaseOrders(
         },
       },
     },
-    // `id` is the tie-breaker, not decoration: `orderDate` repeats across orders placed the
-    // same day, and a non-unique sort hands back a different arrangement per call — which is
-    // how a paginated or exported listing loses rows without anyone noticing.
-    orderBy: [{ orderDate: 'desc' }, { id: 'desc' }],
   })
-
-  return purchaseOrders as any
+  return orders.map(({ dispatch, ...order }) => {
+    const email = dispatch && purchaseOrderEmailView(dispatch, order.status)
+    return email ? { ...order, autoReorderReview: email } : order
+  })
 }
 
 /**
@@ -633,8 +818,12 @@ export async function countPurchaseOrdersForExport(
 /**
  * Get a single purchase order by ID
  */
-export async function getPurchaseOrder(venueId: string, purchaseOrderId: string): Promise<PurchaseOrder | null> {
-  const purchaseOrder = await prisma.purchaseOrder.findFirst({
+export async function getPurchaseOrder(
+  venueId: string,
+  purchaseOrderId: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<PurchaseOrder | null> {
+  const purchaseOrder = await db.purchaseOrder.findFirst({
     where: {
       id: purchaseOrderId,
       venueId,
@@ -642,6 +831,7 @@ export async function getPurchaseOrder(venueId: string, purchaseOrderId: string)
     include: {
       supplier: true,
       items: {
+        orderBy: { id: 'asc' },
         include: {
           rawMaterial: true,
           product: true, // renglón de mercancía de reventa: sin esto sale anónimo
@@ -652,7 +842,7 @@ export async function getPurchaseOrder(venueId: string, purchaseOrderId: string)
 
   if (!purchaseOrder) return null
 
-  const createdBy = await getStaffSummary(purchaseOrder.createdBy)
+  const createdBy = await getStaffSummary(purchaseOrder.createdBy, db)
 
   return {
     ...purchaseOrder,
@@ -685,6 +875,7 @@ async function resolvePresentationSnapshots(
   // Las presentaciones de compra son exclusivas de insumos (el esquema Zod rechaza
   // una presentación en un renglón de producto), así que esos renglones se ignoran.
   items: Array<{ rawMaterialId?: string; presentationName?: string }>,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<Map<number, { name: string; factor: Decimal; baseUnit: Unit }>> {
   const snapshots = new Map<number, { name: string; factor: Decimal; baseUnit: Unit }>()
   const withPresentation = items
@@ -694,7 +885,7 @@ async function resolvePresentationSnapshots(
     )
   if (withPresentation.length === 0) return snapshots
 
-  const rows = await prisma.rawMaterialPresentation.findMany({
+  const rows = await db.rawMaterialPresentation.findMany({
     where: {
       venueId,
       rawMaterialId: { in: [...new Set(withPresentation.map(({ item }) => item.rawMaterialId))] },
@@ -724,130 +915,232 @@ async function resolvePresentationSnapshots(
   return snapshots
 }
 
+async function checkDuplicatePurchaseOrder(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  supplierId: string,
+  items: Prisma.PurchaseOrderItemCreateWithoutPurchaseOrderInput[],
+  allowDuplicateOf: string[] = [],
+) {
+  const lines = JSON.stringify(
+    items.map(item => ({
+      material: item.rawMaterial?.connect?.id,
+      product: item.product?.connect?.id,
+      quantity: item.quantityOrdered,
+      unit: item.unit,
+      price: item.unitPrice,
+      presentation: item.presentationName,
+    })),
+  )
+  const since = new Date(Date.now() - 30 * 60 * 1000)
+  // Compare the full multiset in Postgres using the same precision as the stored lines.
+  const [existing] = await tx.$queryRaw<Pick<PurchaseOrder, 'id' | 'orderNumber' | 'createdAt'>[]>`
+    WITH requested AS (
+      SELECT jsonb_agg(line ORDER BY line) AS lines
+      FROM jsonb_to_recordset(${lines}::jsonb) AS item (
+        material text, product text, quantity numeric(12,3), unit text, price numeric(14,8),
+        presentation text
+      )
+      CROSS JOIN LATERAL (SELECT jsonb_build_array(material, product, quantity, unit, price, presentation) AS line) row
+    )
+    SELECT po.id, po."orderNumber", po."createdAt"
+    FROM "PurchaseOrder" po CROSS JOIN requested
+    WHERE po."venueId" = ${venueId} AND po."supplierId" = ${supplierId}
+      AND po."createdInDashboard"
+      ${allowDuplicateOf.length ? Prisma.sql`AND po.id NOT IN (${Prisma.join(allowDuplicateOf)})` : Prisma.empty}
+      AND po."createdAt" >= ${utcTs(since)}
+      AND po.status IN ('CONFIRMED', 'SHIPPED', 'PARTIAL', 'RECEIVED')
+      AND requested.lines = (
+        SELECT jsonb_agg(line ORDER BY line)
+        FROM "PurchaseOrderItem" item
+        CROSS JOIN LATERAL (
+          SELECT jsonb_build_array(item."rawMaterialId", item."productId", item."quantityOrdered", item.unit,
+            item."unitPrice", item."presentationName") AS line
+        ) row
+        WHERE item."purchaseOrderId" = po.id
+      )
+    ORDER BY po."createdAt" DESC, po.id DESC
+    LIMIT 1
+  `
+  if (existing) {
+    throw new ConflictError(
+      `La orden ${existing.orderNumber} tiene los mismos artículos de este proveedor.`,
+      'PURCHASE_ORDER_DUPLICATE',
+      existing,
+    )
+  }
+}
+
 export async function createPurchaseOrder(
   venueId: string,
   data: CreatePurchaseOrderDto,
   staffId?: string,
+  origin: 'dashboard' | 'internal' = 'internal',
   // hz:7b93121d:D2: el asistente pide rechazar una unidad que no cuadra con el artículo; el panel y la API guardan la que llega.
   opciones: { rechazarUnidadIncompatible?: boolean } = {},
 ): Promise<PurchaseOrder> {
-  // Verify supplier exists and belongs to venue
-  const supplier = await prisma.supplier.findFirst({
-    where: {
-      id: data.supplierId,
-      venueId,
-    },
-  })
-
-  if (!supplier) {
-    throw new AppError(`Supplier with ID ${data.supplierId} not found`, 404)
+  if (data.expectedStaffId && data.expectedStaffId !== staffId) {
+    throw new ConflictError('Cambió la cuenta. Vuelve a entrar con la cuenta que inició la orden.', 'PURCHASE_ORDER_ACTOR_CHANGED')
   }
-
-  // Deactivating a supplier is the ONLY real way to stop buying from them: deleting one is
-  // impossible the moment it has an order (deleteSupplier refuses), so if this gate does not
-  // check `active`, the deactivation means nothing and we keep buying from someone who should
-  // no longer supply us. A different message from "not found": whoever keys the order in has
-  // to be able to tell a wrong id apart from a purchasing decision.
-  if (!supplier.active || supplier.deletedAt) {
-    throw new AppError(`El proveedor "${supplier.name}" está dado de baja. Reactívalo en Proveedores si quieres volver a comprarle.`, 400)
-  }
-
-  await verificarRenglonesDelVenue(venueId, data.items, opciones)
-
-  // Calculate totals
-  const subtotal = data.items.reduce((sum, item) => {
-    return sum.add(new Decimal(item.unitPrice).mul(item.quantityOrdered))
-  }, new Decimal(0))
-
-  const taxRate = data.taxRate ?? 0.16 // `??`: el 0 del IVA apagado es una tasa válida (hz:b269897f:D3)
-  const commissionRate = data.commissionRate || 0
-
-  // Misma fórmula que al editar y que al cambiar impuestos — un solo lugar.
-  const { taxAmount, commission, totalAmount } = calcularTotalesDeOrden(subtotal, taxRate, commissionRate)
-
-  // Check minimum order requirement
-  if (supplier.minimumOrder && totalAmount.lessThan(supplier.minimumOrder)) {
-    throw new AppError(`Order total ${totalAmount.toNumber()} is below supplier minimum order of ${supplier.minimumOrder.toNumber()}`, 400)
-  }
-
-  // Resolver ANTES de crear nada: una presentación inexistente debe abortar la
-  // orden completa, no dejarla a medias.
-  const presentationSnapshots = await resolvePresentationSnapshots(venueId, data.items)
-
-  // Create purchase order with items
-  const purchaseOrder = await crearConNumeroDeOrden(venueId, (tx, orderNumber) =>
-    tx.purchaseOrder.create({
-      data: {
+  const fromDashboard = origin === 'dashboard'
+  const prepare = async (db: Prisma.TransactionClient = prisma) => {
+    // Verify supplier exists and belongs to venue
+    const supplier = await db.supplier.findFirst({
+      where: {
+        id: data.supplierId,
         venueId,
-        supplierId: data.supplierId,
-        orderNumber,
-        orderDate: new Date(data.orderDate),
-        expectedDeliveryDate: data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined,
-        status: PurchaseOrderStatus.DRAFT,
-        subtotal,
-        taxRate,
-        taxAmount,
-        commissionRate,
-        commission,
-        total: totalAmount,
-        notes: data.notes,
-        createdBy: staffId,
-        // Shipping address fields
-        shippingAddressType: data.shippingAddressType || 'VENUE',
-        shippingAddress: data.shippingAddress,
-        shippingCity: data.shippingCity,
-        shippingState: data.shippingState,
-        shippingZipCode: data.shippingZipCode,
-        items: {
-          create: data.items.map((item, index) => {
-            const itemTotal = new Decimal(item.unitPrice).mul(item.quantityOrdered)
-            const presentation = presentationSnapshots.get(index)
-            return {
-              // Insumo de cocina O producto de reventa, nunca los dos: la exclusividad
-              // ya la garantizó el esquema Zod de entrada.
-              ...(item.rawMaterialId ? { rawMaterial: { connect: { id: item.rawMaterialId } } } : {}),
-              ...(item.productId ? { product: { connect: { id: item.productId } } } : {}),
-              quantityOrdered: item.quantityOrdered,
-              // Con presentación, la unidad del renglón es la BASE del insumo: el
-              // enum no puede decir "caja", eso lo dice `presentationName`.
-              unit: presentation ? presentation.baseUnit : (item.unit as Unit),
-              unitPrice: item.unitPrice,
-              total: itemTotal,
-              quantityReceived: 0,
-              presentationName: presentation?.name ?? null,
-              presentationFactor: presentation?.factor ?? null,
-            }
-          }),
-        },
       },
-      include: {
-        supplier: true,
-        items: {
-          include: {
-            rawMaterial: true,
-            product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+    })
+
+    if (!supplier) {
+      throw new AppError(`Supplier with ID ${data.supplierId} not found`, 404)
+    }
+
+    // Deactivating a supplier is the ONLY real way to stop buying from them: deleting one is
+    // impossible the moment it has an order (deleteSupplier refuses), so if this gate does not
+    // check `active`, the deactivation means nothing and we keep buying from someone who should
+    // no longer supply us. A different message from "not found": whoever keys the order in has
+    // to be able to tell a wrong id apart from a purchasing decision.
+    if (!supplier.active || supplier.deletedAt) {
+      throw new AppError(`El proveedor "${supplier.name}" está dado de baja. Reactívalo en Proveedores si quieres volver a comprarle.`, 400)
+    }
+
+    await verificarRenglonesDelVenue(venueId, data.items, db, opciones)
+
+    // Calculate totals (con cada renglón como se guarda: D51)
+    const subtotal = subtotalDeRenglones(data.items)
+
+    const taxRate = tasaComoSeGuarda(data.taxRate ?? 0.16) // `??`: el 0 del IVA apagado es una tasa válida (hz:b269897f:D3)
+    const commissionRate = tasaComoSeGuarda(data.commissionRate || 0)
+
+    // Misma fórmula que al editar y que al cambiar impuestos — un solo lugar.
+    const totales = calcularTotalesDeOrden(subtotal, taxRate, commissionRate)
+    const overflow = purchaseOrderHeaderOverflow(totales)
+    if (overflow) throw new AppError(overflow, 400)
+    const { subtotal: subtotalAlCentavo, taxAmount, commission, totalAmount } = totales
+
+    // Check minimum order requirement
+    if (supplier.minimumOrder && totalAmount.lessThan(supplier.minimumOrder)) {
+      throw new AppError(
+        `El total de la orden ($${totalAmount.toFixed(2)}) queda bajo la Orden Mínima de este proveedor ($${supplier.minimumOrder.toFixed(2)}). Agrega más producto o cambia su Orden Mínima en Inventario > Proveedores.`,
+        400,
+      )
+    }
+
+    // Resolver ANTES de crear nada: una presentación inexistente debe abortar la
+    // orden completa, no dejarla a medias.
+    const presentationSnapshots = await resolvePresentationSnapshots(venueId, data.items, db)
+
+    return { subtotalAlCentavo, taxRate, taxAmount, commissionRate, commission, totalAmount, presentationSnapshots }
+  }
+  const prepared = data.operationId ? undefined : await prepare()
+
+  return savePurchaseOrder(
+    { venueId, kind: 'create' },
+    data,
+    async tx => {
+      const { subtotalAlCentavo, taxRate, taxAmount, commissionRate, commission, totalAmount, presentationSnapshots } =
+        prepared ?? (await prepare(tx))
+      const items = data.items.map((item, index) => {
+        const presentation = presentationSnapshots.get(index)
+        return {
+          ...(item.rawMaterialId ? { rawMaterial: { connect: { id: item.rawMaterialId } } } : {}),
+          ...(item.productId ? { product: { connect: { id: item.productId } } } : {}),
+          quantityOrdered: item.quantityOrdered,
+          // A purchase presentation uses the base unit plus its frozen name and factor.
+          unit: presentation?.baseUnit ?? (item.unit as Unit),
+          unitPrice: item.unitPrice,
+          total: importeDelRenglon(item),
+          quantityReceived: 0,
+          presentationName: presentation?.name ?? null,
+          presentationFactor: presentation?.factor ?? null,
+        }
+      })
+      const expectedDeliveryDate = data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined
+      if (fromDashboard) {
+        // Los borradores del panel anterior también deben terminar de guardar antes de que otra alta busque iguales.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`purchase-order-confirm:${venueId}:${data.supplierId}`}, 0))`
+        if (data.status === PurchaseOrderStatus.CONFIRMED && data.operationId) {
+          await checkDuplicatePurchaseOrder(tx, venueId, data.supplierId, items, data.allowDuplicateOf)
+        }
+      }
+      await apartarFolio(tx, venueId)
+      const orderNumber = await generateOrderNumber(tx, venueId)
+      const order = await tx.purchaseOrder.create({
+        data: {
+          venueId,
+          supplierId: data.supplierId,
+          orderNumber,
+          orderDate: new Date(data.orderDate),
+          expectedDeliveryDate,
+          status: data.status ?? PurchaseOrderStatus.DRAFT,
+          subtotal: subtotalAlCentavo,
+          taxRate,
+          taxAmount,
+          commissionRate,
+          commission,
+          total: totalAmount,
+          notes: data.notes,
+          createdBy: staffId,
+          createdInDashboard: fromDashboard,
+          // Shipping address fields
+          shippingAddressType: data.shippingAddressType || 'VENUE',
+          shippingAddress: data.shippingAddress,
+          shippingCity: data.shippingCity,
+          shippingState: data.shippingState,
+          shippingZipCode: data.shippingZipCode,
+          items: { create: items },
+        },
+        include: {
+          supplier: true,
+          items: {
+            orderBy: { id: 'asc' },
+            include: {
+              rawMaterial: true,
+              product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+            },
           },
         },
-      },
-    }),
+      })
+      const audit: LogActionParams[] = [
+        {
+          staffId,
+          venueId,
+          action: 'PURCHASE_ORDER_CREATED',
+          entity: 'PurchaseOrder',
+          entityId: order.id,
+          data: { orderNumber, supplierId: order.supplierId },
+        },
+      ]
+      if (data.status === PurchaseOrderStatus.CONFIRMED) {
+        audit.push(purchaseOrderUpdatedAudit(venueId, order, PurchaseOrderStatus.DRAFT, false, staffId))
+      }
+      return { order, audit }
+    },
+    order => {
+      sendPurchaseOrderEmailAsync(venueId, order.id, staffId).catch(error => {
+        logger.error(`Failed to send Purchase Order email for PO ${order.orderNumber}:`, error)
+      })
+    },
   )
+}
 
-  // Send email notification to supplier and staff (non-blocking)
-  // This is async but we don't await it - email failures should not block PO creation
-  sendPurchaseOrderEmailAsync(venueId, purchaseOrder.id, staffId).catch(error => {
-    logger.error(`Failed to send Purchase Order email for PO ${purchaseOrder.orderNumber}:`, error)
-  })
-
-  logAction({
-    staffId,
-    venueId,
-    action: 'PURCHASE_ORDER_CREATED',
-    entity: 'PurchaseOrder',
-    entityId: purchaseOrder.id,
-    data: { orderNumber: purchaseOrder.orderNumber, supplierId: purchaseOrder.supplierId },
-  })
-
-  return purchaseOrder as any
+function purchaseLineKey(item: {
+  rawMaterialId?: string | null
+  productId?: string | null
+  quantityOrdered: number | Decimal
+  unit: string
+  unitPrice: number | Decimal
+  presentationName?: string | null
+}): string {
+  return JSON.stringify([
+    item.rawMaterialId ?? null,
+    item.productId ?? null,
+    new Decimal(item.quantityOrdered).toFixed(3, Decimal.ROUND_HALF_UP),
+    item.unit,
+    new Decimal(item.unitPrice).toFixed(8, Decimal.ROUND_HALF_UP),
+    item.presentationName ?? null,
+  ])
 }
 
 /**
@@ -859,114 +1152,133 @@ export async function updatePurchaseOrder(
   data: UpdatePurchaseOrderDto,
   staffId?: string,
 ): Promise<PurchaseOrder> {
-  const existingOrder = await prisma.purchaseOrder.findFirst({
-    where: {
-      id: purchaseOrderId,
-      venueId,
-    },
-    include: {
-      items: true,
-    },
-  })
+  return savePurchaseOrder({ venueId, kind: 'edit', orderId: purchaseOrderId }, data, async tx => {
+    // Reorder confirmation reads open lines under the same lock.
+    if (data.items || data.status) await apartarFolio(tx, venueId)
+    // 🔴 La orden se bloquea ANTES de leer lo que decide los totales y de borrar sus renglones (hz:a66e7173:D1 y D51): es
+    // el mismo candado con que entra toda recepción (orden → renglón). Al revés (renglones → orden) una recepción a la vez
+    // se trababa con esta edición (40P01). Y leídas sin candado, las tasas que otra persona cambiaba en medio se perdían.
+    const existingOrder = await bloquearOrden(tx, venueId, purchaseOrderId, data.version)
 
-  if (!existingOrder) {
-    throw new AppError(`Purchase order with ID ${purchaseOrderId} not found`, 404)
-  }
+    if (
+      existingOrder.autoGenerated &&
+      ((existingOrder.status === PurchaseOrderStatus.CANCELLED && !existingOrder.approvedAt) ||
+        existingOrder.status === PurchaseOrderStatus.DRAFT ||
+        data.status === PurchaseOrderStatus.DRAFT ||
+        data.status === PurchaseOrderStatus.PENDING_APPROVAL ||
+        data.status === PurchaseOrderStatus.APPROVED ||
+        data.status === PurchaseOrderStatus.REJECTED)
+    ) {
+      throw new AppError('Esta orden automática se gestiona desde su ficha. Si está cancelada, ejecuta el reorden para preparar otra.', 409)
+    }
 
-  // Prevent editing received orders (except for undoing receive: RECEIVED → SHIPPED)
-  if (existingOrder.status === PurchaseOrderStatus.RECEIVED) {
-    // Allow RECEIVED → SHIPPED transition (undo receive)
-    if (data.status !== PurchaseOrderStatus.SHIPPED) {
+    // Prevent editing received orders (except for undoing receive: RECEIVED → SHIPPED)
+    if (existingOrder.status === PurchaseOrderStatus.RECEIVED && data.status !== PurchaseOrderStatus.SHIPPED) {
       throw new AppError(`Cannot edit purchase order with status ${existingOrder.status}`, 400)
     }
-  }
 
-  let updateData: Prisma.PurchaseOrderUpdateInput = {
-    status: data.status,
-    expectedDeliveryDate: data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined,
-    notes: data.notes,
-  }
+    let updateData: Prisma.PurchaseOrderUpdateInput = {
+      status: data.status,
+      expectedDeliveryDate: data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined,
+      notes: data.notes,
+    }
 
-  let updatedPresentationSnapshots = new Map<number, { name: string; factor: Decimal; baseUnit: Unit }>()
-
-  // If items are being updated, recalculate totals
-  if (data.items) {
-    // 🔴 Reemplazar los renglones los BORRA y los recrea con ids nuevos, y eso corta
-    // en silencio la liga con lo que ya entró a la bodega: los `StockBatch` de los
-    // insumos y los `InventoryMovement` de la mercancía quedan con su
-    // `purchaseOrderItemId` en NULL, mientras `quantityReceived` vuelve a 0. La orden
-    // queda diciendo "no he recibido nada" con la mercancía ya en el almacén, así que
-    // volver a recibirla la cuenta DOS VECES. Editar cantidades y precios de lo que ya
-    // llegó tampoco tiene sentido de negocio: lo que llegó, llegó.
-    const conRecepciones = existingOrder.items.filter(i => new Decimal(i.quantityReceived).greaterThan(0))
-    if (conRecepciones.length > 0) {
-      throw new AppError(
-        `Esta orden ya tiene ${conRecepciones.length} renglón(es) con mercancía recibida y sus renglones no se pueden reemplazar. ` +
-          `Ajusta la cantidad recibida desde la recepción del renglón, o cancela la orden y crea una nueva.`,
-        400,
+    // El panel nuevo manda null para un renglón nuevo; el anterior omite el campo en todos.
+    const legacyEdit = data.items?.every(item => item.id === undefined)
+    const replaceItems =
+      data.items &&
+      (data.items.length !== existingOrder.items.length ||
+        data.items.some((item, index) => {
+          const saved = existingOrder.items[index]
+          const sameLine = legacyEdit || item.id === saved.id
+          return !sameLine || purchaseLineKey(item) !== purchaseLineKey(saved)
+        }))
+        ? data.items
+        : undefined
+    const savedById = new Map(existingOrder.items.map(item => [item.id, item]))
+    const presentationKey = (materialId: string | null | undefined, name: string | null | undefined) =>
+      JSON.stringify([materialId, name?.trim()])
+    const legacyPresentations =
+      legacyEdit && replaceItems
+        ? new Map(
+            existingOrder.items
+              .filter(item => item.rawMaterialId && item.presentationName && item.presentationFactor)
+              .map(item => [presentationKey(item.rawMaterialId, item.presentationName), item]),
+          )
+        : undefined
+    const retainedPresentations = replaceItems?.map(item => {
+      if (!item.id) return legacyPresentations?.get(presentationKey(item.rawMaterialId, item.presentationName))
+      const saved = savedById.get(item.id)
+      if (!saved) throw new AppError('El renglón está repetido o no pertenece a esta orden.', 400)
+      savedById.delete(item.id)
+      if (
+        saved.presentationFactor &&
+        saved.rawMaterialId === item.rawMaterialId &&
+        saved.presentationName === item.presentationName?.trim()
+      ) {
+        return saved
+      }
+    })
+    let updatedPresentationSnapshots: Awaited<ReturnType<typeof resolvePresentationSnapshots>> | undefined
+    if (replaceItems) {
+      await verificarRenglonesDelVenue(venueId, replaceItems, tx)
+      updatedPresentationSnapshots = await resolvePresentationSnapshots(
+        venueId,
+        replaceItems.map((item, index) => (retainedPresentations?.[index] ? {} : item)),
+        tx,
       )
-    }
 
-    // Misma verificación que al crear: sin esto, editar podía conectar el insumo o el
-    // producto de OTRO local.
-    await verificarRenglonesDelVenue(venueId, data.items)
-
-    const subtotal = data.items.reduce((sum, item) => {
-      return sum.add(new Decimal(item.unitPrice).mul(item.quantityOrdered))
-    }, new Decimal(0))
-
-    // 🔴 La COMISIÓN también entra en el total. Aquí se calculaba
-    // `subtotal + impuesto` a secas, así que editar los renglones de una orden con
-    // comisión le BORRABA la comisión del total en silencio: el documento dejaba de
-    // cuadrar consigo mismo y el proveedor recibía un total menor al pactado.
-    // Al crear sí se sumaba (ver `createPurchaseOrder`); que los dos caminos
-    // calcularan distinto es la causa raíz, por eso ahora se calcula igual.
-    const { taxAmount, totalAmount } = calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
-
-    updateData = {
-      ...updateData,
-      subtotal,
-      taxAmount,
-      commission: subtotal.mul(existingOrder.commissionRate ?? 0),
-      total: totalAmount,
-    }
-
-    // Resolver ANTES de borrar: si la presentación no existe, la orden se queda
-    // como estaba en vez de perder sus renglones.
-    updatedPresentationSnapshots = await resolvePresentationSnapshots(existingOrder.venueId, data.items)
-  }
-
-  // Borrar y recrear van en UNA transacción: sueltos, si la recreación falla (una FK
-  // inválida, un timeout), el `deleteMany` ya se confirmó y la orden se queda con CERO
-  // renglones y con sus totales intactos — una orden fantasma que cuadra a nada.
-  const purchaseOrder = await prisma.$transaction(async tx => {
-    if (data.items) {
-      // 🔴 La orden se bloquea ANTES de borrar sus renglones (hz:a66e7173:D1): es el mismo candado con que entra toda
-      // recepción (orden → renglón). Al revés (renglones → orden) una recepción a la vez se trababa con esta edición (40P01).
-      // Y lo recibido se revisa otra vez ya bloqueada: la revisión de arriba no tenía candado y una recepción podía entrar en medio.
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
-      const recibidosAhora = await tx.purchaseOrderItem.count({ where: { purchaseOrderId, quantityReceived: { gt: 0 } } })
-      if (recibidosAhora > 0) {
+      // 🔴 Reemplazar los renglones los BORRA y los recrea con ids nuevos, y eso corta
+      // en silencio la liga con lo que ya entró a la bodega: los `StockBatch` de los
+      // insumos y los `InventoryMovement` de la mercancía quedan con su
+      // `purchaseOrderItemId` en NULL, mientras `quantityReceived` vuelve a 0. La orden
+      // queda diciendo "no he recibido nada" con la mercancía ya en el almacén, así que
+      // volver a recibirla la cuenta DOS VECES. Editar cantidades y precios de lo que ya
+      // llegó tampoco tiene sentido de negocio: lo que llegó, llegó.
+      const conRecepciones = existingOrder.items.filter(i => new Decimal(i.quantityReceived).greaterThan(0))
+      if (conRecepciones.length > 0) {
         throw new AppError(
-          `Esta orden ya tiene ${recibidosAhora} renglón(es) con mercancía recibida y sus renglones no se pueden reemplazar. ` +
+          `Esta orden ya tiene ${conRecepciones.length} renglón(es) con mercancía recibida y sus renglones no se pueden reemplazar. ` +
             `Ajusta la cantidad recibida desde la recepción del renglón, o cancela la orden y crea una nueva.`,
           400,
         )
       }
+
+      const subtotal = subtotalDeRenglones(replaceItems)
+
+      // 🔴 La COMISIÓN también entra en el total. Aquí se calculaba
+      // `subtotal + impuesto` a secas, así que editar los renglones de una orden con
+      // comisión le BORRABA la comisión del total en silencio: el documento dejaba de
+      // cuadrar consigo mismo y el proveedor recibía un total menor al pactado.
+      // Al crear sí se sumaba (ver `createPurchaseOrder`); que los dos caminos
+      // calcularan distinto es la causa raíz, por eso ahora se calcula igual.
+      const totales = calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
+      const overflow = purchaseOrderHeaderOverflow(totales)
+      if (overflow) throw new AppError(overflow, 400)
+
+      updateData = {
+        ...updateData,
+        subtotal: totales.subtotal,
+        taxAmount: totales.taxAmount,
+        commission: totales.commission,
+        total: totales.totalAmount,
+      }
+
       await tx.purchaseOrderItem.deleteMany({ where: { purchaseOrderId } })
     }
 
-    return tx.purchaseOrder.update({
-      where: { id: purchaseOrderId },
-      data: data.items
+    const actualizada = await tx.purchaseOrder.update({
+      where: { id: purchaseOrderId, venueId, ...(existingOrder.autoGenerated && { status: existingOrder.status }) },
+      data: replaceItems
         ? {
             ...updateData,
             items: {
-              create: data.items.map((item, index) => {
-                const itemTotal = new Decimal(item.unitPrice).mul(item.quantityOrdered)
+              create: replaceItems.map((item, index) => {
+                const itemTotal = importeDelRenglon(item)
                 // El update BORRA y recrea los renglones: sin esto se perdería el
                 // snapshot y la orden se recibiría con la conversión apagada.
-                const presentation = updatedPresentationSnapshots.get(index)
+                const presentation = updatedPresentationSnapshots?.get(index)
+                const saved = retainedPresentations?.[index]
                 return {
                   // Insumo de cocina O producto de reventa, igual que al crear. Antes
                   // esto conectaba SIEMPRE `rawMaterial`, así que editar una orden de
@@ -974,12 +1286,12 @@ export async function updatePurchaseOrder(
                   ...(item.rawMaterialId ? { rawMaterial: { connect: { id: item.rawMaterialId } } } : {}),
                   ...(item.productId ? { product: { connect: { id: item.productId } } } : {}),
                   quantityOrdered: item.quantityOrdered,
-                  unit: presentation ? presentation.baseUnit : (item.unit as Unit),
+                  unit: saved?.unit ?? presentation?.baseUnit ?? (item.unit as Unit),
                   unitPrice: item.unitPrice,
                   total: itemTotal,
                   quantityReceived: 0,
-                  presentationName: presentation?.name ?? null,
-                  presentationFactor: presentation?.factor ?? null,
+                  presentationName: saved?.presentationName ?? presentation?.name ?? null,
+                  presentationFactor: saved?.presentationFactor ?? presentation?.factor ?? null,
                 }
               }),
             },
@@ -988,6 +1300,7 @@ export async function updatePurchaseOrder(
       include: {
         supplier: true,
         items: {
+          orderBy: { id: 'asc' },
           include: {
             rawMaterial: true,
             product: true, // renglón de mercancía de reventa: sin esto sale anónimo
@@ -995,57 +1308,50 @@ export async function updatePurchaseOrder(
         },
       },
     })
+    return {
+      order: actualizada,
+      audit: [purchaseOrderUpdatedAudit(venueId, actualizada, existingOrder.status, !!replaceItems, staffId)],
+      autoOrderChanged: actualizada.autoGenerated && actualizada.status !== existingOrder.status,
+    }
   })
+}
 
-  // El actor SÍ llega hasta aquí y no se estaba usando: la bitácora del dueño
-  // registraba que una orden de compra cambió, pero no quién la cambió. Sin eso la
-  // entrada no sirve para auditar — que es su único propósito.
-  // También se guarda el estado ANTERIOR: "pasó de PENDIENTE a AUTORIZADA" es la
-  // información que se audita; "quedó en AUTORIZADA" no dice quién movió qué.
-  logAction({
+function purchaseOrderUpdatedAudit(
+  venueId: string,
+  order: PurchaseOrder,
+  estadoAnterior: PurchaseOrderStatus,
+  renglonesReemplazados: boolean,
+  staffId?: string,
+): LogActionParams {
+  return {
     staffId,
     venueId,
     action: 'PURCHASE_ORDER_UPDATED',
     entity: 'PurchaseOrder',
-    entityId: purchaseOrder.id,
-    data: {
-      orderNumber: purchaseOrder.orderNumber,
-      estadoAnterior: existingOrder.status,
-      estadoNuevo: purchaseOrder.status,
-      renglonesReemplazados: !!data.items,
-    },
-  })
-
-  return purchaseOrder as any
+    entityId: order.id,
+    data: { orderNumber: order.orderNumber, estadoAnterior, estadoNuevo: order.status, renglonesReemplazados },
+  }
 }
 
 /**
  * Delete a purchase order (DRAFT only)
  */
 export async function deletePurchaseOrder(venueId: string, purchaseOrderId: string): Promise<PurchaseOrder> {
-  const existingOrder = await prisma.purchaseOrder.findFirst({
-    where: {
-      id: purchaseOrderId,
-      venueId,
-    },
-    include: {
-      supplier: true,
-      items: true,
-    },
+  // D51 (Codex r1 #4): la orden primero y después sus renglones, como editar y recibir. Al revés (renglones → orden), «Eliminar»
+  // y «Guardar» sobre el mismo borrador se esperaban uno al otro y Postgres abortaba uno (40P01). Y el estado se revisa ya con
+  // la orden bloqueada: leído antes, una orden que alguien acababa de enviar se borraba como borrador.
+  const existingOrder = await prisma.$transaction(async tx => {
+    const orden = await bloquearOrden(tx, venueId, purchaseOrderId)
+    if (orden.autoGenerated) {
+      throw new AppError('Las órdenes del reorden se cancelan desde su ficha en el panel.', 409)
+    }
+    if (orden.status !== PurchaseOrderStatus.DRAFT) {
+      throw new AppError('Only DRAFT purchase orders can be deleted', 400)
+    }
+    await tx.purchaseOrderItem.deleteMany({ where: { purchaseOrderId } })
+    await tx.purchaseOrder.delete({ where: { id: purchaseOrderId } })
+    return orden
   })
-
-  if (!existingOrder) {
-    throw new AppError(`Purchase order with ID ${purchaseOrderId} not found`, 404)
-  }
-
-  if (existingOrder.status !== PurchaseOrderStatus.DRAFT) {
-    throw new AppError('Only DRAFT purchase orders can be deleted', 400)
-  }
-
-  await prisma.$transaction([
-    prisma.purchaseOrderItem.deleteMany({ where: { purchaseOrderId } }),
-    prisma.purchaseOrder.delete({ where: { id: purchaseOrderId } }),
-  ])
 
   logAction({
     venueId,
@@ -1081,7 +1387,7 @@ export async function approvePurchaseOrder(venueId: string, purchaseOrderId: str
   }
 
   const updatedOrder = await prisma.purchaseOrder.update({
-    where: { id: purchaseOrderId },
+    where: { id: purchaseOrderId, venueId, status: order.status },
     data: {
       status: PurchaseOrderStatus.APPROVED,
       approvedBy: staffId,
@@ -1107,6 +1413,7 @@ export async function approvePurchaseOrder(venueId: string, purchaseOrderId: str
     data: { orderNumber: updatedOrder.orderNumber },
   })
 
+  if (updatedOrder.autoGenerated) broadcastPurchaseOrder(venueId, purchaseOrderId)
   return updatedOrder as any
 }
 
@@ -1240,7 +1547,7 @@ export async function receivePurchaseOrder(
   // renglón + saldo + kardex + metadata en la MISMA transacción.
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1): sólo escribe en la base; la
   // bitácora de los lotes va después del commit.
-  const createdBatches = await withDeadlockRetry(
+  const { batches: createdBatches, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       // 🔴 La orden se bloquea SIEMPRE (hz:a66e7173:D1): es el mismo candado con que entran el renglón, «Recibir todo», «No
       // recibido», la factura y el POS. Sin él, esta ruta validaba «no excede lo ordenado» con una lectura de ANTES de la
@@ -1424,12 +1731,14 @@ export async function receivePurchaseOrder(
 
       // El estado de la orden se calcula aquí, con la orden bloqueada desde el inicio (Codex r4 #2, hz:a66e7173:D1). Después del
       // commit, un «Dañado» o «No recibido» guardado en medio quedaba pisado por un estado calculado con una lectura vieja.
-      await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
-
-      return batches
+      const autoOrderChanged = await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
+      return { batches, autoOrderChanged }
     },
     { etiqueta: 'receivePurchaseOrder' },
   )
+
+  if (autoOrderChanged) broadcastPurchaseOrder(venueId, purchaseOrderId)
+
   // Las recetas de los insumos cuyo costo se movió, después del commit (hz:a66e7173:D10).
   recalcularRecetasDeInsumosSinEsperar(
     venueId,
@@ -1483,6 +1792,7 @@ export async function cancelPurchaseOrder(
   purchaseOrderId: string,
   reason?: string,
   staffId?: string,
+  onlyPendingAutoReorder = false,
 ): Promise<PurchaseOrder> {
   // El estado se decide BAJO el candado de la orden, el mismo que toman las recepciones (hz:b269897f:D6). Antes se leía fuera y se
   // escribía por id: una recepción que terminaba en medio dejaba la orden «Cancelada» con su mercancía ya en el inventario.
@@ -1499,6 +1809,10 @@ export async function cancelPurchaseOrder(
       throw new AppError(`Purchase order not found`, 404)
     }
 
+    // Bajo el candado el estado ya no cambia entre leerlo y escribirlo: «Por enviar» se comprueba aquí (hz:77bc0e80:D42).
+    if (onlyPendingAutoReorder && (!order.autoGenerated || order.status !== PurchaseOrderStatus.DRAFT)) {
+      throw new AppError('Esta orden ya no está «Por enviar». Revisa su estado actualizado antes de cancelarla.', 409)
+    }
     if (order.status === PurchaseOrderStatus.RECEIVED) {
       // Es lo que lee COMPRAS en el panel si la recepción le ganó: en español y con qué hacer.
       throw new AppError('Esta orden ya se recibió completa y no se puede cancelar. Actualiza la página para ver su estado.', 400)
@@ -1531,6 +1845,7 @@ export async function cancelPurchaseOrder(
     data: { orderNumber: updatedOrder.orderNumber, reason },
   })
 
+  if (updatedOrder.autoGenerated) broadcastPurchaseOrder(venueId, purchaseOrderId)
   return updatedOrder as any
 }
 
@@ -1590,54 +1905,96 @@ export async function updatePurchaseOrderFees(
   venueId: string,
   purchaseOrderId: string,
   data: UpdatePurchaseOrderFeesDto,
+  staffId?: string,
 ): Promise<PurchaseOrder> {
-  // Fetch current purchase order with items
-  const existingOrder = await prisma.purchaseOrder.findUnique({
-    where: { id: purchaseOrderId, venueId },
-    include: { items: true },
-  })
+  return savePurchaseOrder({ venueId, kind: 'fees', orderId: purchaseOrderId }, data, async tx => {
+    // D51: con la orden bloqueada (la misma que toman editar renglones y recibir), y leyendo sus renglones ahí. Sin
+    // candado, si otra persona cambiaba los renglones a la vez, el total quedaba calculado con el subtotal viejo.
+    const existingOrder = await bloquearOrden(tx, venueId, purchaseOrderId, data.version)
 
-  if (!existingOrder) {
-    throw new AppError('Purchase order not found', 404)
-  }
+    // Only allow updates on DRAFT or SENT orders
+    const allowedStatuses: PurchaseOrderStatus[] = [PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.SENT]
+    if (!allowedStatuses.includes(existingOrder.status)) {
+      throw new AppError('Cannot update fees on orders that are already confirmed or received', 400)
+    }
 
-  // Only allow updates on DRAFT or SENT orders
-  const allowedStatuses: PurchaseOrderStatus[] = [PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.SENT]
-  if (!allowedStatuses.includes(existingOrder.status)) {
-    throw new AppError('Cannot update fees on orders that are already confirmed or received', 400)
-  }
+    // Use existing rates if not provided in update
+    const newTaxRate = data.taxRate !== undefined ? tasaComoSeGuarda(data.taxRate) : existingOrder.taxRate
+    const newCommissionRate = data.commissionRate !== undefined ? tasaComoSeGuarda(data.commissionRate) : existingOrder.commissionRate
 
-  // Use existing rates if not provided in update
-  const newTaxRate = data.taxRate !== undefined ? new Decimal(data.taxRate) : existingOrder.taxRate
-  const newCommissionRate = data.commissionRate !== undefined ? new Decimal(data.commissionRate) : existingOrder.commissionRate
-
-  // Recalculate totals
-  const subtotal = existingOrder.subtotal
-  // Misma fórmula que al crear y al editar renglones — un solo lugar.
-  const { taxAmount, commission, totalAmount: total } = calcularTotalesDeOrden(subtotal, newTaxRate, newCommissionRate)
-
-  // Update purchase order
-  const updatedOrder = await prisma.purchaseOrder.update({
-    where: { id: purchaseOrderId },
-    data: {
-      taxRate: newTaxRate,
-      taxAmount,
-      commissionRate: newCommissionRate,
-      commission,
-      total,
-    },
-    include: {
-      supplier: true,
-      items: {
+    // 🔴 Guardar las MISMAS tasas no cambia nada (D51, Codex r1 #5): ni el total ni la versión. Recalcular aquí bajaba una
+    // compra preparada desde la factura del proveedor de $116 a $100 (su IVA viene del XML con la tasa en 0 %), y subir la
+    // versión de balde le daba un «cambió mientras la editabas» falso a quien tuviera la orden abierta.
+    if (newTaxRate.equals(existingOrder.taxRate) && newCommissionRate.equals(existingOrder.commissionRate)) {
+      const igual = await tx.purchaseOrder.findFirstOrThrow({
+        where: { id: purchaseOrderId, venueId },
         include: {
-          rawMaterial: true,
-          product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+          supplier: true,
+          items: {
+            include: {
+              rawMaterial: true,
+              product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+            },
+          },
+        },
+      })
+      return { order: igual, audit: [] }
+    }
+
+    // 🔴 «Editar tarifas» sólo recalcula lo que cambiaste (D51, Codex r3 #1 y #2; tercera ronda de la misma familia: se quitó la
+    // causa en vez de adivinar de dónde salió cada importe). El subtotal es de los renglones y aquí no se toca; el importe de una
+    // tasa que NO cambió se queda como está (el IVA del XML con la tasa en 0 %, un impuesto fijo de antes, el redondeo de una orden
+    // vieja); el de la tasa que cambió sale de esa tasa sobre el subtotal guardado, al centavo. El total es la suma de lo que se ve.
+    const subtotal = new Decimal(existingOrder.subtotal)
+    const taxAmount = newTaxRate.equals(existingOrder.taxRate) ? new Decimal(existingOrder.taxAmount) : importeDeTasa(subtotal, newTaxRate)
+    const commission = newCommissionRate.equals(existingOrder.commissionRate)
+      ? new Decimal(existingOrder.commission)
+      : importeDeTasa(subtotal, newCommissionRate)
+    const total = subtotal.add(taxAmount).add(commission)
+    const overflow = purchaseOrderHeaderOverflow({ subtotal, taxAmount, commission, totalAmount: total })
+    if (overflow) throw new AppError(overflow, 400)
+
+    const actualizada = await tx.purchaseOrder.update({
+      where: { id: purchaseOrderId },
+      data: {
+        taxRate: newTaxRate,
+        taxAmount,
+        commissionRate: newCommissionRate,
+        commission,
+        total,
+      },
+      include: {
+        supplier: true,
+        items: {
+          include: {
+            rawMaterial: true,
+            product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+          },
         },
       },
-    },
+    })
+    return {
+      order: actualizada,
+      audit: [
+        {
+          staffId,
+          venueId,
+          action: 'PURCHASE_ORDER_FEES_UPDATED',
+          entity: 'PurchaseOrder',
+          entityId: actualizada.id,
+          data: {
+            orderNumber: actualizada.orderNumber,
+            taxRateAnterior: new Decimal(existingOrder.taxRate).toString(),
+            taxRateNuevo: new Decimal(actualizada.taxRate).toString(),
+            commissionRateAnterior: new Decimal(existingOrder.commissionRate).toString(),
+            commissionRateNuevo: new Decimal(actualizada.commissionRate).toString(),
+            totalAnterior: new Decimal(existingOrder.total).toString(),
+            totalNuevo: new Decimal(actualizada.total).toString(),
+          },
+        },
+      ],
+    }
   })
-
-  return updatedOrder
 }
 
 /**
@@ -1695,10 +2052,12 @@ export async function updatePurchaseOrderItemStatus(
 ): Promise<void> {
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1); la bitácora, sólo la del
   // intento que se confirmó.
-  const { asientos, insumos } = await withDeadlockRetry(
+  const { asientos, insumos, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
       const insumos = new Set<string>()
+      // This edit can put a cancelled order back among the open orders checked by automatic reorder.
+      await apartarFolio(tx, venueId)
       // «¿Ya había entrado mercancía?» con la orden bloqueada y antes de escribir: el sello «Recibió» lo pone la primera entrega
       // con mercancía (hz:b269897f:D1, r4 #10). `applyItemReceiveStatusInTx` vuelve a tomar el mismo candado (no espera: es suyo).
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
@@ -1707,11 +2066,17 @@ export async function updatePurchaseOrderItemStatus(
       // El estado de la orden se recalcula DENTRO, con la orden todavía bloqueada (Codex r3 #3): calculado después del commit,
       // una «No recibido» que entraba en medio dejaba la orden «Recibida» con cero mercancía. El actor viaja para que la orden
       // quede sellada con quién recibió, sólo si este guardado metió mercancía (Codex r5 #9).
-      await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx, metio ? { yaHabiaMercancia } : undefined)
-      return { asientos, insumos }
+      const autoOrderChanged = await updatePurchaseOrderStatusBasedOnItems(
+        purchaseOrderId,
+        staffId,
+        tx,
+        metio ? { yaHabiaMercancia } : undefined,
+      )
+      return { asientos, insumos, autoOrderChanged }
     },
     { etiqueta: 'updatePurchaseOrderItemStatus' },
   )
+  if (autoOrderChanged) broadcastPurchaseOrder(venueId, purchaseOrderId)
   asientos.forEach(asiento => void logAction(asiento))
   recalcularRecetasDeInsumosSinEsperar(venueId, [...insumos])
 }
@@ -1968,7 +2333,15 @@ export async function applyItemReceiveStatusInTx(
         product: true,
         batches: true,
         purchaseOrder: {
-          select: { orderNumber: true, id: true, status: true, approvedBy: true, approvedAt: true, invoices: preparedInvoiceSelection },
+          select: {
+            orderNumber: true,
+            id: true,
+            status: true,
+            autoGenerated: true,
+            approvedBy: true,
+            approvedAt: true,
+            invoices: preparedInvoiceSelection,
+          },
         },
       },
     })
@@ -1988,6 +2361,14 @@ export async function applyItemReceiveStatusInTx(
   // cambió» antes de escribir nada. Sin el dato (la tablet, «Recibir todo», la factura), como siempre.
   if (data.quantityReceivedBefore != null && !item.quantityReceived.equals(new Decimal(data.quantityReceivedBefore))) {
     throw ordenCambio()
+  }
+
+  if (
+    item.purchaseOrder.autoGenerated &&
+    (item.purchaseOrder.status === PurchaseOrderStatus.DRAFT ||
+      (item.purchaseOrder.status === PurchaseOrderStatus.CANCELLED && !item.purchaseOrder.approvedAt))
+  ) {
+    throw new AppError('No se puede recibir una orden automática cancelada o pendiente de enviar.', 409)
   }
 
   if (item.purchaseOrder.invoices?.length) {
@@ -2430,6 +2811,9 @@ export async function receiveAllItems(
   if (!allowedReceiveStatuses.includes(purchaseOrder.status)) {
     throw new AppError('Can only receive orders that are SHIPPED, CONFIRMED, or CANCELLED', 400)
   }
+  if (purchaseOrder.autoGenerated && purchaseOrder.status === PurchaseOrderStatus.CANCELLED && !purchaseOrder.approvedAt) {
+    throw new AppError('No se puede recibir una orden automática cancelada antes de enviarla.', 409)
+  }
 
   const receivedDate = data.receivedDate ? new Date(data.receivedDate) : new Date()
 
@@ -2443,7 +2827,12 @@ export async function receiveAllItems(
       // calls both passing the pre-check above and double-creating batches. Only
       // the transaction that flips the status proceeds; the loser sees count 0.
       const claimed = await tx.purchaseOrder.updateMany({
-        where: { id: purchaseOrderId, venueId, status: { in: allowedReceiveStatuses } },
+        where: {
+          id: purchaseOrderId,
+          venueId,
+          status: { in: allowedReceiveStatuses },
+          OR: [{ autoGenerated: false }, { status: { not: PurchaseOrderStatus.CANCELLED } }, { approvedAt: { not: null } }],
+        },
         data: { status: PurchaseOrderStatus.RECEIVED },
       })
       if (claimed.count === 0) {
@@ -2487,6 +2876,7 @@ export async function receiveAllItems(
     },
     { etiqueta: 'receiveAllItems' },
   )
+  if (purchaseOrder.autoGenerated) broadcastPurchaseOrder(venueId, purchaseOrderId)
   asientos.forEach(asiento => void logAction(asiento))
   recalcularRecetasDeInsumosSinEsperar(venueId, [...insumos])
 
@@ -2580,6 +2970,7 @@ export async function receiveNoItems(
     },
     { etiqueta: 'receiveNoItems' },
   )
+  if (purchaseOrder.autoGenerated) broadcastPurchaseOrder(venueId, purchaseOrderId)
   asientos.forEach(asiento => void logAction(asiento))
 
   // Return updated purchase order
@@ -2628,13 +3019,14 @@ export async function updatePurchaseOrderStatusBasedOnItems(
   staffId?: string,
   client: Prisma.TransactionClient | typeof prisma = prisma,
   sello?: { yaHabiaMercancia: boolean },
-): Promise<void> {
+  subirVersionSiempre = true,
+): Promise<boolean> {
   const purchaseOrder = await client.purchaseOrder.findUnique({
     where: { id: purchaseOrderId },
     include: { items: true },
   })
 
-  if (!purchaseOrder) return
+  if (!purchaseOrder) return false
 
   // Antes contaba el ESTADO del renglón, y toda recepción parcial lo deja «Recibido»: un «Dañado» en otro renglón, o una entrega
   // parcial por el POST en una orden de un renglón, cerraba la orden con mercancía pendiente y «Recibir» ya no aceptaba lo que faltaba.
@@ -2667,13 +3059,16 @@ export async function updatePurchaseOrderStatusBasedOnItems(
       ? { receivedBy: staffId, receivedDate: (sello.yaHabiaMercancia ? purchaseOrder.receivedDate : null) ?? new Date() }
       : {}
 
-  // Update status if changed
-  if (newStatus !== purchaseOrder.status || Object.keys(selloDeRecepcion).length > 0) {
-    await client.purchaseOrder.update({
-      where: { id: purchaseOrderId },
-      data: { status: newStatus, ...selloDeRecepcion },
-    })
-  }
+  // Siempre, aunque el estado no cambie (D51, Codex r1 #3): todo escritor de un renglón pasa por aquí con la orden bloqueada, y
+  // subir la versión es lo que hace que una edición abierta antes reciba «La orden cambió mientras la editabas» en vez de
+  // recrear los renglones encima de lo que se acaba de guardar (una nota, un «Dañado»). El recálculo suelto no escribe
+  // renglones: sin cambio de estado ni sello, no sube la versión (D51, Codex r2 #1).
+  if (!subirVersionSiempre && newStatus === purchaseOrder.status && !('receivedBy' in selloDeRecepcion)) return false
+  await client.purchaseOrder.update({
+    where: { id: purchaseOrderId },
+    data: { status: newStatus, ...selloDeRecepcion, updatedAt: new Date() },
+  })
+  return purchaseOrder.autoGenerated && newStatus !== purchaseOrder.status
 }
 
 /**
@@ -2693,10 +3088,12 @@ export async function recalculatePurchaseOrderStatus(venueId: string, purchaseOr
 
   // Con la orden bloqueada, como todo escritor de sus renglones (Codex r4 #2, hz:a66e7173:D1): sin el candado, un renglón guardado
   // entre la lectura y la escritura quedaba con un estado calculado de antes.
-  await prisma.$transaction(async tx => {
+  const autoOrderChanged = await prisma.$transaction(async tx => {
+    await apartarFolio(tx, venueId)
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
-    await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
+    return updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx, undefined, false)
   })
+  if (autoOrderChanged) broadcastPurchaseOrder(venueId, purchaseOrderId)
 }
 
 /**
@@ -2805,11 +3202,13 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   // Order number and date
   doc.fontSize(10).font(fuente.normal)
   doc.text(`Orden #: ${purchaseOrder.orderNumber}`, { align: 'right' })
-  doc.text(`Fecha: ${new Date(purchaseOrder.orderDate).toLocaleDateString('es-MX')}`, { align: 'right' })
+  // El día del negocio, no el del servidor (UTC): hz:7b93121d:D3.
+  const zona = purchaseOrder.venue.timezone
+  doc.text(`Fecha: ${fechaDeLaOrden(purchaseOrder.orderDate, zona)}`, { align: 'right' })
   if (purchaseOrder.expectedDeliveryDate) {
-    doc.text(`Entrega esperada: ${new Date(purchaseOrder.expectedDeliveryDate).toLocaleDateString('es-MX')}`, { align: 'right' })
+    doc.text(`Entrega esperada: ${fechaDeLaOrden(purchaseOrder.expectedDeliveryDate, zona)}`, { align: 'right' })
   }
-  doc.text(`Estado: ${purchaseOrder.status}`, { align: 'right' })
+  doc.text(`Estado: ${etiquetaDelEstadoDeLaOrden(purchaseOrder.status)}`, { align: 'right' })
 
   doc.moveDown(1)
 
@@ -2918,14 +3317,14 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // Tax
   if (purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0) {
-    doc.text(`IVA (${purchaseOrder.taxRate.toNumber()}%):`, 380, yPosition)
+    doc.text(`${conTasa('IVA', purchaseOrder.taxRate.toNumber(), purchaseOrder.taxAmount.toNumber())}:`, 380, yPosition)
     doc.text(`$${purchaseOrder.taxAmount.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
     yPosition += 20
   }
 
   // Commission
   if (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0) {
-    doc.text(`Comisión (${purchaseOrder.commissionRate.toNumber()}%):`, 380, yPosition)
+    doc.text(`${conTasa('Comisión', purchaseOrder.commissionRate.toNumber(), purchaseOrder.commission.toNumber())}:`, 380, yPosition)
     doc.text(`$${purchaseOrder.commission.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
     yPosition += 20
   }
@@ -2953,7 +3352,7 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   if (doc.y > 712) doc.addPage()
   const footerY = 720
   doc.fontSize(8).font(fuente.normal).text('Generado por Avoqado', 50, footerY, { align: 'center', width: 500 })
-  doc.text(`Fecha de generación: ${new Date().toLocaleDateString('es-MX')}`, 50, footerY + 10, {
+  doc.text(`Fecha de generación: ${new Date().toLocaleDateString('es-MX', { timeZone: zonaValida(zona) })}`, 50, footerY + 10, {
     align: 'center',
     width: 500,
   })

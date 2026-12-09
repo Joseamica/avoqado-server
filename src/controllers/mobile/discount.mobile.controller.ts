@@ -11,6 +11,7 @@ import { Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
+import { conCuponActivo } from '../../services/dashboard/discountEngine.service'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from '../../services/dashboard/reglasDeDescuento'
 
 // ==========================================
@@ -56,9 +57,15 @@ export async function listDiscounts(req: Request, res: Response) {
       },
     })
 
+    // hz:3f9045b4:D2: `soloConCupon` = tiene un cupón activo: la caja del POS no lo ofrece en su lista; se da con su código (regla de D4).
+    const conCupon = await conCuponActivo(
+      prisma,
+      discounts.map(d => d.id),
+    )
     // Convert Decimal fields to numbers for JSON serialization
     const data = discounts.map(d => ({
       ...d,
+      soloConCupon: conCupon.has(d.id),
       value: Number(d.value),
       minPurchaseAmount: d.minPurchaseAmount ? Number(d.minPurchaseAmount) : null,
       maxDiscountAmount: d.maxDiscountAmount ? Number(d.maxDiscountAmount) : null,

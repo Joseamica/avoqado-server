@@ -104,12 +104,17 @@ function holdFiscal(orderId: string, after: (tx: Prisma.TransactionClient) => Pr
   return { entered: entered.promise, release: finish.release, done }
 }
 type Fixture = Awaited<ReturnType<typeof newOrder>>
+const prenderCupon = () => prisma.couponCode.update({ where: { id: couponId }, data: { active: true } })
+const conCupon = async (...args: Parameters<typeof tpv.applyCouponCode>) => {
+  await prenderCupon()
+  return tpv.applyCouponCode(...args)
+}
 const writers = [
   ['predefined', (o: Fixture, venue = venueId) => tpv.applyPredefinedDiscount(venue, o.id, discountId, staffVenueId)],
   ['manual', (o: Fixture, venue = venueId) => tpv.applyManualDiscount(venue, o.id, 'PERCENTAGE', 10, 'Manual', staffVenueId)],
   ['auto', (o: Fixture, venue = venueId) => tpv.applyAutomaticDiscounts(venue, o.id, staffVenueId)],
   ['remove', (o: Fixture, venue = venueId) => tpv.removeDiscount(venue, o.id, o.orderDiscounts[0].id, staffId)],
-  ['coupon', (o: Fixture, venue = venueId) => tpv.applyCouponCode(venue, o.id, couponCode, staffVenueId)],
+  ['coupon', (o: Fixture, venue = venueId) => conCupon(venue, o.id, couponCode, staffVenueId)],
 ] as const
 beforeAll(async () => {
   await prisma.organization.create({ data: { id: venueId, name: venueId, email: `${venueId}@test.example`, phone: '5500000000' } })
@@ -168,7 +173,8 @@ beforeEach(async () => {
   })
   await prisma.discount.update({ where: { id: secondDiscountId }, data: { active: false, value: 20, priority: 0, currentUses: 0 } })
   await prisma.customer.update({ where: { id: customerId }, data: { customerGroupId: null } })
-  await prisma.couponCode.update({ where: { id: couponId }, data: { active: true, minPurchaseAmount: null, maxUsesPerCustomer: null } })
+  // hz:2a215c44:D4: con un cupón activo el descuento ya no se pone por su id; el cupón se prende sólo donde se usa (`conCupon`).
+  await prisma.couponCode.update({ where: { id: couponId }, data: { active: false, minPurchaseAmount: null, maxUsesPerCustomer: null } })
 })
 afterEach(() => jest.restoreAllMocks())
 afterAll(async () => {
@@ -396,12 +402,17 @@ describe('new serialized discount behavior', () => {
   })
   it('coupon revalidates the minimum against the fresh subtotal', async () => {
     await prisma.couponCode.update({ where: { id: couponId }, data: { minPurchaseAmount: 80 } })
+    // hz:b269897f:D16: el mínimo se mide con los renglones (como Mesas), así que el cambio que llega mientras el cupón espera baja
+    // el renglón y la cabecera juntos, como lo haría otra cajera al cambiar el producto.
     const o = await newOrder(),
-      fiscal = holdFiscal(o.id, tx => tx.order.update({ where: { id: o.id }, data: { subtotal: 40 } }))
+      fiscal = holdFiscal(o.id, async tx => {
+        await tx.orderItem.updateMany({ where: { orderId: o.id }, data: { unitPrice: 40, total: 40 } })
+        await tx.order.update({ where: { id: o.id }, data: { subtotal: 40 } })
+      })
     let writer: ReturnType<typeof resultOf> | undefined
     try {
       await fiscal.entered
-      writer = resultOf(tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId))
+      writer = resultOf(conCupon(venueId, o.id, couponCode, staffVenueId))
       await waitingOnOrder()
     } finally {
       fiscal.release()
@@ -420,7 +431,7 @@ describe('new serialized discount behavior', () => {
     let writer: ReturnType<typeof resultOf> | undefined
     try {
       await fiscal.entered
-      writer = resultOf(tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId))
+      writer = resultOf(conCupon(venueId, o.id, couponCode, staffVenueId))
       await waitingOnOrder()
     } finally {
       fiscal.release()
@@ -539,8 +550,10 @@ describe('new serialized discount behavior', () => {
     ['coupon', 'Coupon code is inactive'],
     ['discount', 'Discount associated with this coupon is inactive'],
   ] as const)('coupon rereads a %s deactivated while it waited', async (which, error) => {
+    await prenderCupon()
     const o = await newOrder(),
       fiscal = holdFiscal(o.id, deactivate[which])
+    // Prendido ANTES de que el fiscal lo apague: `conCupon` esperaría su candado y lo volvería a prender.
     let writer: ReturnType<typeof resultOf> | undefined
     try {
       await fiscal.entered
@@ -692,7 +705,7 @@ describe('existing discount policies', () => {
   it('D14: un cupón de cortesía sin permiso de cortesía responde 403 y no escribe ni aparta nada', async () => {
     await prisma.discount.update({ where: { id: discountId }, data: { type: 'COMP', value: 100 } })
     const o = await newOrder()
-    await expect(tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId)).rejects.toMatchObject({
+    await expect(conCupon(venueId, o.id, couponCode, staffVenueId)).rejects.toMatchObject({
       statusCode: 403,
       message: 'No tienes permiso para dar cortesías',
     })
@@ -703,7 +716,7 @@ describe('existing discount policies', () => {
   it('D14: con permiso de cortesía el cupón COMP descuenta todo lo que queda', async () => {
     await prisma.discount.update({ where: { id: discountId }, data: { type: 'COMP', value: 100 } })
     const o = await newOrder()
-    expect(await tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId, true)).toMatchObject({ success: true, amount: 100 })
+    expect(await conCupon(venueId, o.id, couponCode, staffVenueId, true)).toMatchObject({ success: true, amount: 100 })
   })
   // D1 (hz:f34960c5:D1): las hermanas de D14 — descuento de catálogo COMP y cortesía manual — piden `orders:comp`.
   it('D1: un descuento de catálogo COMP sin permiso de cortesía responde 403 y no escribe', async () => {
@@ -776,6 +789,7 @@ describe('existing discount policies', () => {
       ['cupón', controller.applyCouponCode, () => ({ couponCode })],
       ['automático', controller.applyAutomaticDiscounts, () => ({})],
     ] as const)('%s: appliedById = la membresía de quien llama', async (_nombre, handler, body) => {
+      if (_nombre === 'cupón') await prenderCupon()
       const o = await newOrder()
       expect(await porLaRuta(handler, o.id, body())).toEqual([{ appliedById: staffVenueId }])
     })
@@ -863,7 +877,7 @@ describe('existing discount policies', () => {
   it('D2: un cupón de un % que pide aprobación se rechaza y no escribe', async () => {
     await prisma.discount.update({ where: { id: discountId }, data: { requiresApproval: true } })
     const o = await newOrder()
-    expect(await tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId, true)).toMatchObject({
+    expect(await conCupon(venueId, o.id, couponCode, staffVenueId, true)).toMatchObject({
       success: false,
       error: 'This discount requires manager approval',
     })
@@ -871,7 +885,7 @@ describe('existing discount policies', () => {
   })
   it('D14: un cupón de % sigue sin pedir permiso de cortesía', async () => {
     const o = await newOrder()
-    expect(await tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId)).toMatchObject({ success: true, amount: 10 })
+    expect(await conCupon(venueId, o.id, couponCode, staffVenueId)).toMatchObject({ success: true, amount: 10 })
   })
   it('automatic discounts needing approval remain skipped', async () => {
     await prisma.discount.update({ where: { id: discountId }, data: { requiresApproval: true } })
@@ -918,6 +932,17 @@ describe('existing discount policies', () => {
     })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
+  it('🔴 D4: con el cupón prendido el descuento no se pone por su id (pide el código) y no escribe; con el código sí', async () => {
+    await prenderCupon()
+    const o = await newOrder(),
+      antes = await snapshot(o.id)
+    expect(await tpv.applyPredefinedDiscount(venueId, o.id, discountId, staffVenueId)).toMatchObject({
+      success: false,
+      error: 'Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».',
+    })
+    expect(await snapshot(o.id)).toEqual(antes)
+    expect(await tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId)).toMatchObject({ success: true })
+  })
   it('predefined keeps its public errors: inactive rule 404, ineligible rule 400', async () => {
     const o = await newOrder()
     await prisma.discount.update({ where: { id: discountId }, data: { active: false } })
@@ -961,7 +986,7 @@ describe('existing discount policies', () => {
       statusCode: 400,
       message: texto,
     })
-    expect(await tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId)).toMatchObject({
+    expect(await conCupon(venueId, o.id, couponCode, staffVenueId)).toMatchObject({
       success: false,
       error: 'Esta cuenta ya tiene un pago: el cupón se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
     })

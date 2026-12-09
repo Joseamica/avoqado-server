@@ -26,6 +26,7 @@ import { calculateApplicationFeeWithVAT, toStripeAmount } from '@/services/payme
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import { UNLIMITED_LATE_CANCEL_MARK, renglonesVivos, vigenciaAlEntregar } from '@/services/credits/ilimitado'
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
+import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -192,6 +193,8 @@ export async function createCheckoutSession(
     source?: 'kiosk'
   },
 ) {
+  // hz:ddfcd1d0:D5: un almacén no vende paquetes en línea (ni por el QR del kiosco): se corta antes de ir a Stripe.
+  await assertVenueSalesEnabled(venueId)
   const sessionCustomerId = identity?.customerId ?? null
 
   // 🔴 Fase 1 — el gate va ANTES de Stripe, no después. Si el negocio no aprobó a esta
@@ -487,7 +490,7 @@ export async function getKioskPackCheckoutStatus(args: {
   })
   if (compra) return { status: 'PAID', purchase: reciboDeCompra(compra) }
 
-  const merchant = await resolveChargeableStripeMerchant(venueId)
+  const merchant = await resolveChargeableStripeMerchant(venueId, { paraLeerUnCobroYaHecho: true })
   const stripeAccount = (merchant?.providerCredentials as { connectAccountId?: string } | null)?.connectAccountId
   if (!stripeAccount) return { status: 'OPEN' }
 
@@ -533,7 +536,7 @@ export async function getKioskPurchaseForPhone(args: { venueSlug: string; sessio
   if (!venue) throw noEncontrada()
 
   // El origen (`source`) y la hora de creación viven en la sesión de Stripe: sin leerla no se afirma nada.
-  const merchant = await resolveChargeableStripeMerchant(venue.id)
+  const merchant = await resolveChargeableStripeMerchant(venue.id, { paraLeerUnCobroYaHecho: true })
   const stripeAccount = (merchant?.providerCredentials as { connectAccountId?: string } | null)?.connectAccountId
   if (!merchant || !stripeAccount) return { status: 'DESCONOCIDO' }
 
@@ -956,10 +959,12 @@ export async function refundCreditsForReservation(
     }
     reasonPrefix?: string
     onlyIfReservationStatus?: ReservationStatus
+    /** Instante con que se mide el plazo (el de la decisión de cancelar); sin él, ahora. */
+    ahora?: Date
   },
   db?: Prisma.TransactionClient,
 ): Promise<{ creditsRefunded: number; policyApplied: string; skipped?: 'STATUS_CHANGED' }> {
-  const { venueId, reservationId, startsAt, policy, reasonPrefix, onlyIfReservationStatus } = args
+  const { venueId, reservationId, startsAt, policy, reasonPrefix, onlyIfReservationStatus, ahora } = args
 
   // Find the original REDEEM transaction(s) for this reservation.
   // We sum their negative quantities to know how many credits were spent on it.
@@ -975,7 +980,7 @@ export async function refundCreditsForReservation(
   if (totalSpent <= 0) return { creditsRefunded: 0, policyApplied: 'no-credits-used' }
 
   // Compute refund amount based on policy
-  const { percent: refundPercent, policyApplied, tardia } = porcentajeDeDevolucion(policy, startsAt, new Date())
+  const { percent: refundPercent, policyApplied, tardia } = porcentajeDeDevolucion(policy, startsAt, ahora ?? new Date())
   const esIlimitado = (t: (typeof redeems)[number]) => t.creditItemBalance?.unlimited === true
   // D687: el % tardío es de los paquetes normales; un Ilimitado regresa completo, así que su razón no lo enseña (decía «(0%)»).
   const politicaDelPase = tardia ? 'TIME_BASED:late' : policyApplied
