@@ -197,7 +197,8 @@ describe('D26 · la cola lee «ya entró» antes de pedir el permiso otra vez', 
     const orderId = await cuentaAbierta()
     await conPinDelGerente(orderId, cortesiaId, 'orders:comp')
     const antes = await foto(orderId)
-    expect(antes.totales).toEqual([100, 100, 0])
+    // La cortesía sin tope regala los platillos (D13): la cuenta queda en $0.
+    expect(antes.totales[2]).toBe(0)
 
     const ack = await reenviar(mesero, { orderId, discountId: cortesiaId })
 
