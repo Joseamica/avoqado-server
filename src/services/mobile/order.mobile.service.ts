@@ -4488,9 +4488,11 @@ export function registrarDescuentosQuitadosPorCambioDeClienta(
   quitados: Array<{ orderDiscountId: string; discountId: string | null; name: string }>,
   staffId?: string,
 ): void {
-  if (quitados.length === 0) return
-  void import('../dashboard/activity-log.service').then(({ logAction }) => {
-    for (const q of quitados)
+  // Va después del commit y nadie lo espera: nunca debe tronar (un rechazo sin atrapar tumba el proceso).
+  if (!Array.isArray(quitados) || quitados.length === 0) return
+  void import('../dashboard/activity-log.service')
+    .then(({ logAction }) => {
+      for (const q of quitados)
       void logAction({
         action: 'ORDER_DISCOUNT_REMOVED',
         entity: 'Order',
@@ -4499,7 +4501,8 @@ export function registrarDescuentosQuitadosPorCambioDeClienta(
         venueId,
         data: { orderDiscountId: q.orderDiscountId, discountId: q.discountId, name: q.name, motivo: 'CAMBIO_DE_CLIENTA' },
       })
-  })
+    })
+    .catch(error => logger.warn(`⚠️ [ORDER.MOBILE] No se pudo anotar lo que quitó el cambio de clienta de ${orderId}`, { error }))
 }
 
 export async function removeOrderDiscount(venueId: string, orderId: string, orderDiscountId: string, staffId?: string) {

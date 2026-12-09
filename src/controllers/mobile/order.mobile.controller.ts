@@ -1110,10 +1110,10 @@ export const updateOrderDetails = async (req: Request, res: Response, next: Next
     })
     if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
       avisarQueCambioLaCuenta(venueId, orderId)
-      const descuentosQuitados = reply.audit as Awaited<
-        ReturnType<typeof orderMobileService.updateOrderDetailsInTransaction>
-      >['descuentosQuitados']
-      orderMobileService.registrarDescuentosQuitadosPorCambioDeClienta(venueId, orderId, descuentosQuitados ?? [], actorId)
+      const descuentosQuitados = Array.isArray(reply.audit)
+        ? (reply.audit as Awaited<ReturnType<typeof orderMobileService.updateOrderDetailsInTransaction>>['descuentosQuitados'])
+        : []
+      orderMobileService.registrarDescuentosQuitadosPorCambioDeClienta(venueId, orderId, descuentosQuitados, actorId)
     }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
