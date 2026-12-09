@@ -302,10 +302,8 @@ export async function confirmSupplierInvoiceInventory(
 ) {
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora de cada renglón
   // nace en cada intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor para toda la factura. Va a cada renglón sólo si está prendido:
-  // apagado la llamada es la de hoy y `applyItemReceiveStatusInTx` lo toma apagado.
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor para toda la factura, la misma para cada renglón.
   const { prendido: lotesConImporte } = interruptorDeLotes()
-  const conInterruptor: [] | [boolean] = lotesConImporte ? [true] : []
   const { createdSupplier, asientos, insumos, ...result } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
@@ -450,7 +448,7 @@ export async function confirmSupplierInvoiceInventory(
           staffId,
           asientos,
           insumos,
-          ...conInterruptor,
+          lotesConImporte,
         )
       }
       return {

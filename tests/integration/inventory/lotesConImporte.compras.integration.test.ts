@@ -9,7 +9,7 @@
  * todo» (`receiveAllItems`) y el móvil (`receiveStock`, también «Recibir artículo» del panel con `permitirBorrador`); y la factura XML,
  * que recibe por el mismo núcleo. Los renglones «de antes de F1b» se siembran directo en la base (ajuste 2).
  */
-import { BatchStatus, Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus, Unit, UnitType } from '@prisma/client'
+import { BatchStatus, Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus, RawMaterialMovementType, Unit, UnitType } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 
 import prisma from '@/utils/prismaClient'
@@ -22,7 +22,8 @@ import {
 } from '@/services/dashboard/purchaseOrder.service'
 import { confirmSupplierInvoiceInventory, previewSupplierInvoiceInventory } from '@/services/dashboard/supplierInvoiceInventory.service'
 import { approvePurchaseOrder } from '@/services/dashboard/purchaseOrderWorkflow.service'
-import { fijarInterruptorDeLotes, repartirEntrada } from '@/services/inventory/importeDelLote'
+import { centavos, fijarInterruptorDeLotes, repartirEntrada } from '@/services/inventory/importeDelLote'
+import { adjustStock } from '@/services/dashboard/rawMaterial.service'
 import { aTiempo, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
 
 jest.setTimeout(90_000)
@@ -196,6 +197,65 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     expect(pesos(await enVenta(e.renglon))).toBe(suma.toFixed(2))
     for (const l of await lotes(e.renglon)) expect(N(l.remainingValue ?? 0).isNegative()).toBe(false)
   }
+
+  /** I1 del insumo, con las salidas: lo que guardan todos sus lotes en venta = la suma de TODO su Historial (compras y salidas). */
+  async function cuadraI1DelInsumo(mpId: string) {
+    const todos = await prisma.stockBatch.findMany({
+      where: { rawMaterialId: mpId },
+      select: { status: true, remainingQuantity: true, remainingValue: true },
+      take: 50,
+    })
+    const movs = await prisma.rawMaterialMovement.findMany({ where: { rawMaterialId: mpId }, select: { costImpact: true }, take: 50 })
+    const guardado = todos
+      .filter(l => l.status === BatchStatus.ACTIVE || l.status === BatchStatus.DEPLETED)
+      .reduce((a, l) => a.add(l.remainingValue ?? 0), N(0))
+    expect(guardado.toFixed(2)).toBe(movs.reduce((a, m) => a.add(m.costImpact ?? 0), N(0)).toFixed(2))
+    for (const l of todos) {
+      expect(N(l.remainingQuantity).isNegative()).toBe(false)
+      expect(N(l.remainingValue ?? 0).isNegative()).toBe(false)
+    }
+  }
+
+  /** La carga del encendido (T11) sobre los lotes nacidos apagado: cada uno toma el importe con que entró, en centavos. */
+  async function cargaDelEncendido(renglon: string) {
+    for (const l of await lotes(renglon)) {
+      if (l.remainingValue !== null) continue
+      const entrada = await prisma.rawMaterialMovement.findFirstOrThrow({ where: { batchId: l.id }, select: { costImpact: true } })
+      await prisma.stockBatch.update({ where: { id: l.id }, data: { remainingValue: centavos(entrada.costImpact!) } })
+    }
+  }
+
+  /** Una salida REAL por el FIFO (T3): el ajuste que quita del inventario. */
+  const salida = (e: Escena, cantidad: number) =>
+    adjustStock(
+      e.venueId,
+      e.mpId,
+      { quantity: -cantidad, type: RawMaterialMovementType.ADJUSTMENT, reason: 'salida de prueba' } as any,
+      staffId,
+    )
+
+  /** Todo lo que «No recibido» o «Dañado» podría tocar, para comparar antes y después de un rechazo. */
+  const foto = async (e: Escena) => ({
+    saldo: await saldo(e.mpId),
+    lotes: (
+      await prisma.stockBatch.findMany({
+        where: { rawMaterialId: e.mpId },
+        select: { id: true, initialQuantity: true, remainingQuantity: true, remainingValue: true, status: true },
+        orderBy: { id: 'asc' },
+        take: 50,
+      })
+    ).map(l => [l.id, cant(l.initialQuantity), cant(l.remainingQuantity), pesos(l.remainingValue), l.status]),
+    movimientos: await prisma.rawMaterialMovement.count({ where: { rawMaterialId: e.mpId } }),
+    renglones: (
+      await prisma.purchaseOrderItem.findMany({
+        where: { purchaseOrderId: e.poId },
+        select: { id: true, quantityReceived: true, receiveStatus: true },
+        orderBy: { id: 'asc' },
+        take: 10,
+      })
+    ).map(r => [r.id, cant(r.quantityReceived), r.receiveStatus]),
+    orden: (await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: e.poId }, select: { status: true } })).status,
+  })
 
   // ── POST /receive (T6a) ───────────────────────────────────────────────────
 
@@ -393,6 +453,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     it('1 lb por $100 con 0.499 lb recibidas apagado y el resto prendido: regla de hoy, $49.90 + $50.10 = $100.00, sin marca', async () => {
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.POUND, pedido: '1', precio: '100', total: '100' }] })
       await post(e, 0.499)
+      await cargaDelEncendido(e.renglon)
       prender()
 
       await post(e, 0.501)
@@ -400,11 +461,13 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       expect((await historial(e)).map(m => pesos(m.costImpact))).toEqual(['49.90', '50.10'])
       expect(pesos((await lotes(e.renglon)).at(-1)!.remainingValue)).toBe('50.10')
       expect(await marca(e.renglon)).toBeNull()
+      await cuadraI1(e)
     })
 
     it('0.042 lb por $42: veinte entregas de 0.002 lb apagado y una más prendido; cada una se convierte sola, ningún Δ negativo', async () => {
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.POUND, pedido: '0.042', precio: '1000', total: '42' }] })
       for (let i = 0; i < 20; i++) await post(e, 0.002)
+      await cargaDelEncendido(e.renglon)
       prender()
 
       await post(e, 0.002)
@@ -417,6 +480,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       for (const m of await historial(e)) expect(N(m.costImpact!).isNegative()).toBe(false)
       expect(await saldo(e.mpId)).toBe('0.021')
       expect(await marca(e.renglon)).toBeNull()
+      await cuadraI1(e)
     })
 
     it.each([
@@ -485,6 +549,8 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       const [lote] = await lotes(e.renglon)
       expect(N(lote.costPerUnit).toFixed()).toBe('3490')
       expect(pesos(lote.remainingValue)).toBe('3.49')
+      // El costo vigente del insumo sigue al precio (D10): $1,000/lb ÷ 0.453592 kg/lb ≈ $2,204.62/kg.
+      expect(N((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: e.mpId } })).costPerUnit).toFixed(2)).toBe('2204.62')
     })
 
     it('una orden con $100 de IVA en pesos: el lote suma el total del renglón, sin el IVA', async () => {
@@ -510,75 +576,81 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       expect(await historial(e)).toHaveLength(0)
     })
 
-    it('factura XML: 3 kg con importe de $1,000 y descuento de $50, confirmada desde la factura: el lote vale $950.00', async () => {
-      prender()
-      // La factura crea su propia orden desde el CFDI.
-      const s = randomUUID().slice(0, 12)
-      const org = await prisma.organization.create({ data: { name: `XML ${s}`, email: `xml-${s}@avoqado.test`, phone: '5550000000' } })
-      orgIds.push(org.id)
-      const venue = await prisma.venue.create({ data: { organizationId: org.id, name: `XML ${s}`, slug: `xml-${s}` } })
-      venueIds.push(venue.id)
-      const supplier = await prisma.supplier.create({ data: { venueId: venue.id, name: 'Proveedor', taxId: 'AAA010101AAA' } })
-      const mp = await prisma.rawMaterial.create({
-        data: {
-          venueId: venue.id,
-          name: `Harina ${s}`,
-          sku: `HAR-${s}`,
-          unit: Unit.GRAM,
-          unitType: UnitType.WEIGHT,
-          currentStock: 0,
-          minimumStock: 0,
-          reorderPoint: 0,
-          costPerUnit: 0,
-          avgCostPerUnit: 0,
-        },
-      })
-      const invoice = await prisma.purchaseOrderInvoice.create({
-        data: {
-          venueId: venue.id,
-          supplierId: supplier.id,
-          uuid: randomUUID(),
-          emisorRfc: 'AAA010101AAA',
-          emisorNombre: 'Proveedor',
-          fechaEmision: new Date(),
-          currency: 'MXN',
-          cfdiType: 'I',
-          subtotalCents: 100000,
-          descuentoCents: 5000,
-          ivaCents: 15200,
-          totalCents: 110200,
-          matchStatus: 'NO_ORDER',
-          lines: {
-            create: {
-              rawMaterialId: mp.id,
-              cantidad: 3,
-              claveUnidad: 'KGM',
-              purchaseUnit: 'KILOGRAM',
-              supplierItemCode: `H-${s}`,
-              descripcion: mp.name,
-              valorUnitarioCents: 33333,
-              importeCents: 100000,
-              descuentoCents: 5000,
+    it.each([
+      ['importe de $1,000 y descuento de $50', 100000, 5000, 33333, 15200, '950.00'],
+      ['por $10.00 (la del móvil de 1 en 1 da $9.99)', 1000, 0, 333, 160, '10.00'],
+    ])(
+      'factura XML: 3 kg con %s, confirmada desde la factura: el lote vale el total del renglón',
+      async (_n, importe, descuento, unitario, iva, valor) => {
+        prender()
+        // La factura crea su propia orden desde el CFDI.
+        const s = randomUUID().slice(0, 12)
+        const org = await prisma.organization.create({ data: { name: `XML ${s}`, email: `xml-${s}@avoqado.test`, phone: '5550000000' } })
+        orgIds.push(org.id)
+        const venue = await prisma.venue.create({ data: { organizationId: org.id, name: `XML ${s}`, slug: `xml-${s}` } })
+        venueIds.push(venue.id)
+        const supplier = await prisma.supplier.create({ data: { venueId: venue.id, name: 'Proveedor', taxId: 'AAA010101AAA' } })
+        const mp = await prisma.rawMaterial.create({
+          data: {
+            venueId: venue.id,
+            name: `Harina ${s}`,
+            sku: `HAR-${s}`,
+            unit: Unit.GRAM,
+            unitType: UnitType.WEIGHT,
+            currentStock: 0,
+            minimumStock: 0,
+            reorderPoint: 0,
+            costPerUnit: 0,
+            avgCostPerUnit: 0,
+          },
+        })
+        const invoice = await prisma.purchaseOrderInvoice.create({
+          data: {
+            venueId: venue.id,
+            supplierId: supplier.id,
+            uuid: randomUUID(),
+            emisorRfc: 'AAA010101AAA',
+            emisorNombre: 'Proveedor',
+            fechaEmision: new Date(),
+            currency: 'MXN',
+            cfdiType: 'I',
+            subtotalCents: importe,
+            descuentoCents: descuento,
+            ivaCents: iva,
+            totalCents: importe - descuento + iva,
+            matchStatus: 'NO_ORDER',
+            lines: {
+              create: {
+                rawMaterialId: mp.id,
+                cantidad: 3,
+                claveUnidad: 'KGM',
+                purchaseUnit: 'KILOGRAM',
+                supplierItemCode: `H-${s}`,
+                descripcion: mp.name,
+                valorUnitarioCents: unitario,
+                importeCents: importe,
+                descuentoCents: descuento,
+              },
             },
           },
-        },
-      })
+        })
 
-      const vista = await previewSupplierInvoiceInventory(venue.id, invoice.id)
-      const orden = await confirmSupplierInvoiceInventory(venue.id, invoice.id, vista.confirmationToken, staffId)
-      await approvePurchaseOrder(venue.id, orden.purchaseOrderId, staffId)
-      const recepcion = await previewSupplierInvoiceInventory(venue.id, invoice.id)
-      await confirmSupplierInvoiceInventory(venue.id, invoice.id, recepcion.confirmationToken, staffId)
+        const vista = await previewSupplierInvoiceInventory(venue.id, invoice.id)
+        const orden = await confirmSupplierInvoiceInventory(venue.id, invoice.id, vista.confirmationToken, staffId)
+        await approvePurchaseOrder(venue.id, orden.purchaseOrderId, staffId)
+        const recepcion = await previewSupplierInvoiceInventory(venue.id, invoice.id)
+        await confirmSupplierInvoiceInventory(venue.id, invoice.id, recepcion.confirmationToken, staffId)
 
-      const [renglon] = await prisma.purchaseOrderItem.findMany({ where: { purchaseOrderId: orden.purchaseOrderId }, take: 2 })
-      expect(pesos(renglon.total)).toBe('950.00')
-      const [lote] = await lotes(renglon.id)
-      expect(cant(lote.initialQuantity)).toBe('3000.000')
-      expect(pesos(lote.remainingValue)).toBe('950.00')
-      expect(await marca(renglon.id)).toBe(true)
-      const [mov] = await prisma.rawMaterialMovement.findMany({ where: { rawMaterialId: mp.id }, take: 2 })
-      expect(pesos(mov.costImpact)).toBe('950.00')
-    })
+        const [renglon] = await prisma.purchaseOrderItem.findMany({ where: { purchaseOrderId: orden.purchaseOrderId }, take: 2 })
+        expect(pesos(renglon.total)).toBe(valor)
+        const [lote] = await lotes(renglon.id)
+        expect(cant(lote.initialQuantity)).toBe('3000.000')
+        expect(pesos(lote.remainingValue)).toBe(valor)
+        expect(await marca(renglon.id)).toBe(true)
+        const [mov] = await prisma.rawMaterialMovement.findMany({ where: { rawMaterialId: mp.id }, take: 2 })
+        expect(pesos(mov.costImpact)).toBe(valor)
+      },
+    )
   })
 
   // ── Entregas en partes y correcciones (límite declarado de I3) ──────────────
@@ -613,9 +685,18 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
 
       await post(e, 3)
       await post(e, 2)
+      const antes = (await lotes(e.renglon)).map(l => N(l.remainingValue!))
+      expect(antes.map(v => v.toFixed(2))).toEqual(['3.01', '2.00'])
       await corregir(e, 2)
       const baja = (await historial(e)).at(-1)!
       expect(pesos(baja.costImpact)).toBe('-3.00')
+      // R1 del más nuevo al más viejo: el de 2 se va entero ($2.00) y del de 3 sale 1 (3.01 × 1 ÷ 3 = $1.00).
+      const despues = await lotes(e.renglon)
+      expect(despues.map((l, i) => antes[i].sub(l.remainingValue!).toFixed(2))).toEqual(['1.00', '2.00'])
+      expect(despues.map(l => [cant(l.remainingQuantity), pesos(l.remainingValue)])).toEqual([
+        ['2.000', '2.01'],
+        ['0.000', '0.00'],
+      ])
       await corregir(e, 5)
 
       expect(pesos(await enVenta(e.renglon))).toBe('5.02')
@@ -669,6 +750,12 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       expect((await historial(e)).map(m => N(m.costImpact!).toFixed())).toEqual(['66.6666', '-33.3333', '66.6666'])
       for (const l of await lotes(e.renglon)) expect(l.remainingValue).toBeNull()
       expect(await marca(e.renglon)).toBeNull()
+
+      // Deshacer (bajar a 0): sale lo de hoy, −33.3333 × 3, y ningún lote guarda importe.
+      await corregir(e, 0)
+      expect(N((await historial(e)).at(-1)!.costImpact!).toFixed()).toBe('-99.9999')
+      expect(await saldo(e.mpId)).toBe('0.000')
+      for (const l of await lotes(e.renglon)) expect(l.remainingValue).toBeNull()
     })
 
     it('la corrección con deuda: el lote nuevo guarda lo que no se llevó la deuda (I1 con R2)', async () => {
@@ -837,6 +924,73 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       ])
       expect(await saldo(e.mpId)).toBe('5.000')
       await cuadraI1(e)
+    })
+
+    it('prendido, recibido completo y con una salida: «No recibido» y «Dañado» se niegan como hoy, sin tocar nada', async () => {
+      prender()
+      const e = await escena({
+        insumo: Unit.KILOGRAM,
+        renglones: [{ unidad: Unit.KILOGRAM, pedido: '3', precio: '33.3333', total: '100' }],
+      })
+      await receiveAllItems(e.venueId, e.poId, {}, staffId)
+      await salida(e, 1)
+      expect((await lotes(e.renglon)).map(l => [cant(l.remainingQuantity), pesos(l.remainingValue)])).toEqual([['2.000', '66.67']])
+      const antes = await foto(e)
+
+      const noRecibido = await errorDe(receiveNoItems(e.venueId, e.poId, {}, staffId))
+      const danado = await errorDe(corregir(e, 0, PurchaseOrderItemStatus.DAMAGED))
+
+      for (const error of [noRecibido, danado]) {
+        expect(error?.statusCode).toBe(400)
+        expect(error?.message).toMatch(/ya se consumieron/)
+      }
+      expect(await foto(e)).toEqual(antes)
+      await cuadraI1DelInsumo(e.mpId)
+    })
+
+    it('prendido, después de una venta del mismo insumo: bajar el renglón y «Dañado» sacan con R1 y I1 se mantiene', async () => {
+      prender()
+      const e = await escena({
+        insumo: Unit.KILOGRAM,
+        renglones: [
+          { unidad: Unit.KILOGRAM, pedido: '3', precio: '33.3333', total: '100' },
+          { unidad: Unit.KILOGRAM, pedido: '3', precio: '3.3333', total: '10' },
+        ],
+      })
+      // El segundo renglón también es del insumo principal: la venta y «Dañado» tocan el mismo FIFO.
+      await prisma.purchaseOrderItem.update({ where: { id: e.renglones[1] }, data: { rawMaterialId: e.mpId } })
+      await corregir(e, 3)
+      await updatePurchaseOrderItemStatus(
+        e.venueId,
+        e.poId,
+        e.renglones[1],
+        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 3 } as any,
+        staffId,
+      )
+      await salida(e, 1) // FIFO: sale del lote más viejo, el de $100 (100 × 1 ÷ 3 = $33.33)
+      expect((await lotes(e.renglon)).map(l => [cant(l.remainingQuantity), pesos(l.remainingValue)])).toEqual([['2.000', '66.67']])
+
+      // Bajar el renglón consumido de 3 a 2: R1 sobre lo que le queda, 66.67 × 1 ÷ 2 = 33.335 → $33.34.
+      await corregir(e, 2)
+      expect(pesos((await historial(e)).at(-1)!.costImpact)).toBe('-33.34')
+      expect((await lotes(e.renglon)).map(l => [cant(l.remainingQuantity), pesos(l.remainingValue)])).toEqual([['1.000', '33.33']])
+
+      // «Dañado» del segundo renglón, sin consumo propio: se va su lote entero ($10.00) con R1.
+      await updatePurchaseOrderItemStatus(
+        e.venueId,
+        e.poId,
+        e.renglones[1],
+        { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any,
+        staffId,
+      )
+      const danado = await prisma.rawMaterialMovement.findFirstOrThrow({
+        where: { rawMaterialId: e.mpId, type: RawMaterialMovementType.SPOILAGE },
+        select: { quantity: true, costImpact: true },
+      })
+      expect([cant(danado.quantity), pesos(danado.costImpact)]).toEqual(['-3.000', '-10.00'])
+      expect((await lotes(e.renglones[1])).map(l => [cant(l.remainingQuantity), pesos(l.remainingValue)])).toEqual([['0.000', '0.00']])
+      expect(await saldo(e.mpId)).toBe('1.000')
+      await cuadraI1DelInsumo(e.mpId) // $33.33 en el lote = 100 + 10 − 33.33 − 33.34 − 10
     })
 
     it('prendido, «Recibir» con total negativo: 400 sin tocar la existencia', async () => {

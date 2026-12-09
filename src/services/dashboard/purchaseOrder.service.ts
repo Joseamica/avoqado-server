@@ -2398,10 +2398,10 @@ export async function applyItemReceiveStatusInTx(
   staffId: string | undefined,
   alConfirmar: LogActionParams[],
   // Los insumos cuyo costo movió esta recepción: quien llama recalcula sus recetas DESPUÉS del commit (hz:a66e7173:D10).
-  insumosConCostoNuevo?: Set<string>,
+  insumosConCostoNuevo: Set<string> | undefined,
   // Lotes con importe (hz:77bc0e80:D41): el interruptor que leyó quien llama al EMPEZAR su operación (una lectura por operación,
-  // también con varios renglones). Sin pasarlo, apagado: lo de hoy.
-  prendido = false,
+  // también con varios renglones). Obligatorio: quien llama siempre lo pasa, también apagado (`false`).
+  prendido: boolean,
 ): Promise<boolean> {
   // Load item scoped to PO + venue, with raw material and batches
   const loadItem = () =>
