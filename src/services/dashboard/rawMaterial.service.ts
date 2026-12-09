@@ -424,9 +424,19 @@ export async function updateRawMaterial(
       recomputedRecipes = await recomputeRecipesUsingRawMaterial(tx, venueId, rawMaterialId, lockedRecipeIds)
     }
 
-    return { rawMaterial: updated, costChanging, oldCost: existing.costPerUnit, recomputedRecipes }
+    // D8: el IVA de compra sólo cuenta como cambio si el valor es otro; las órdenes ya guardadas no se tocan (cada renglón
+    // guarda el suyo).
+    const ivaCompraChanging = data.ivaCompra !== undefined && data.ivaCompra !== existing.ivaCompra
+    return {
+      rawMaterial: updated,
+      costChanging,
+      oldCost: existing.costPerUnit,
+      recomputedRecipes,
+      ivaCompraChanging,
+      oldIvaCompra: existing.ivaCompra,
+    }
   })
-  const { rawMaterial, costChanging, oldCost, recomputedRecipes } = mutation
+  const { rawMaterial, costChanging, oldCost, recomputedRecipes, ivaCompraChanging, oldIvaCompra } = mutation
 
   if (recomputedRecipes.length > 0) {
     // WHY: The operational activity log uses the global best-effort logger, so
@@ -458,6 +468,9 @@ export async function updateRawMaterial(
       costChanged: costChanging,
       oldCostPerUnit: costChanging ? oldCost.toNumber() : undefined,
       newCostPerUnit: costChanging ? rawMaterial.costPerUnit.toNumber() : undefined,
+      ivaCompraChanged: ivaCompraChanging,
+      oldIvaCompra: ivaCompraChanging ? oldIvaCompra : undefined,
+      newIvaCompra: ivaCompraChanging ? rawMaterial.ivaCompra : undefined,
     },
   })
 

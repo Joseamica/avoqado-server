@@ -109,6 +109,9 @@ export const CreateRawMaterialSchema = z.object({
       notifyOnLowStock: z.boolean().optional(),
       // «Lo hacemos aquí» (hz:ddfcd1d0:D4): aparece en «Registrar producción».
       producedInHouse: z.boolean().optional(),
+      // D8: el IVA con que se compra este insumo. Sin él, la columna pone IVA_16; uno fuera del vocabulario es 400 (nada se
+      // vuelve IVA_16 en silencio).
+      ivaCompra: z.enum(IVAS_DE_COMPRA as [IvaCompra, ...IvaCompra[]]).optional(),
     })
     // Costo $0 sólo para lo que se hace aquí: su costo ya va en la receta del producto que lo vende (la pieza horneada dentro de
     // la receta de la concha). Un insumo comprado sigue pidiendo su costo.
@@ -187,6 +190,7 @@ export const UpdateRawMaterialSchema = z.object({
       active: z.boolean().optional(),
       notifyOnLowStock: z.boolean().optional(),
       producedInHouse: z.boolean().optional(),
+      ivaCompra: z.enum(IVAS_DE_COMPRA as [IvaCompra, ...IvaCompra[]]).optional(), // D8, como en el alta
     })
     .refine(
       data => {
