@@ -8483,6 +8483,7 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
     const amountDueCents = await guardarPeticionDelComboEnTx(tx, venueId, orderId, input, input.metodoDePago ?? null, {
       codigo: error.code ?? null,
       motivo: error.message,
+      ...(rechazo.discount !== undefined ? { descuento: rechazo.discount } : {}),
     })
     return { comboRechazado: { ...rechazo, amountDueCents } }
   }
@@ -8508,6 +8509,8 @@ export interface PeticionDelCombo {
   resultado: 'CANJEADO' | 'RECHAZADO'
   codigo?: string | null
   motivo?: string
+  /** Codex r3 #3: el descuento recalculado del «El premio ahora descuenta $X» (pesos), para que el reintento lo devuelva igual. */
+  descuento?: number
 }
 
 /** S5: la petición de la caja tal como se guarda y se compara (PURA). */
@@ -8527,12 +8530,12 @@ async function guardarPeticionDelComboEnTx(
   orderId: string,
   input: CreateOrderInput,
   metodo: PeticionDelCombo['metodo'],
-  rechazo?: { codigo: string | null; motivo: string },
+  rechazo?: { codigo: string | null; motivo: string; descuento?: number },
 ): Promise<number> {
   const peticion: PeticionDelCombo = {
     ...peticionDeLaCaja(input),
     metodo,
-    ...(rechazo ? { resultado: 'RECHAZADO' as const, codigo: rechazo.codigo, motivo: rechazo.motivo } : { resultado: 'CANJEADO' as const }),
+    ...(rechazo ? { resultado: 'RECHAZADO' as const, ...rechazo } : { resultado: 'CANJEADO' as const }),
   }
   await tx.order.updateMany({ where: { id: orderId, venueId }, data: { stampRewardRequest: peticion as unknown as Prisma.InputJsonValue } })
   return Math.round(Number(await saldoDeLaCuentaNuevaEnTx(tx, venueId, orderId)) * 100)
@@ -8614,6 +8617,7 @@ export async function respuestaGuardadaDelCombo(
       applied: false,
       reason: guardada.motivo ?? 'El premio no quedó aplicado a esta venta.',
       ...(code ? { code } : {}),
+      ...(typeof guardada.descuento === 'number' ? { discount: guardada.descuento } : {}),
       amountDueCents: debe,
     }
   }

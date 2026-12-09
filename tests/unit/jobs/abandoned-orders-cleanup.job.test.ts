@@ -55,6 +55,7 @@ function enLaBase(todas: CandidataCombo[], consultas: string[] = []) {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  prismaMock.$transaction.mockImplementation((async (cb: any) => cb(prismaMock)) as any)
 })
 
 describe('limpieza · la vuelta propia del combo no cobrado', () => {
@@ -127,6 +128,38 @@ describe('limpieza · la vuelta propia del combo no cobrado', () => {
     await job.liberarCombosNoCobrados()
     expect(liberar.mock.calls.map(c => c[0].id)).toEqual(['o-002'])
     expect(consultas).toHaveLength(2)
+  })
+
+  it('Codex r3 #1: la consulta de candidatas va en su propia transacción con statement_timeout de 5 s', async () => {
+    enLaBase([candidata(1)])
+    const job = new AbandonedOrdersCleanupJob({ liberarCombo: jest.fn().mockResolvedValue('seQueda') })
+    await job.liberarCombosNoCobrados()
+    expect(prismaMock.$transaction).toHaveBeenCalled()
+    const orden = [
+      ...prismaMock.$executeRawUnsafe.mock.invocationCallOrder.map(n => ['timeout', n] as const),
+      ...prismaMock.$queryRaw.mock.invocationCallOrder.map(n => ['consulta', n] as const),
+    ].sort((a, b) => a[1] - b[1])
+    expect(prismaMock.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = '5s'`)
+    expect(orden[0][0]).toBe('timeout')
+  })
+
+  it('Codex r3 #1: con el minuto gastado no empieza otra página (ya procesó al menos una candidata)', async () => {
+    const consultas = enLaBase([1, 2, 3].map(candidata))
+    let reloj = 0
+    const base = prismaMock.$queryRaw.getMockImplementation()!
+    prismaMock.$queryRaw.mockImplementation((async (...a: unknown[]) => {
+      reloj += 61_000
+      return (base as any)(...a)
+    }) as any)
+    const liberar = jest.fn().mockResolvedValue('seQueda')
+    const job = new AbandonedOrdersCleanupJob({ lote: 1, liberarCombo: liberar, ahora: () => reloj })
+    await job.liberarCombosNoCobrados()
+    expect(liberar.mock.calls.map(c => c[0].id)).toEqual(['o-001'])
+    expect(consultas).toHaveLength(1)
+    // La siguiente vuelta sigue desde el cursor.
+    liberar.mockClear()
+    await job.liberarCombosNoCobrados()
+    expect(liberar.mock.calls.map(c => c[0].id)).toEqual(['o-002'])
   })
 
   it('una candidata que falla (su transacción se agotó): logger.warn, el cursor avanza y la de atrás se cancela', async () => {

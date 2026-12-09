@@ -195,6 +195,23 @@ describe('S5 · la petición guardada al crear la venta', () => {
     nadaSeQuema()
   })
 
+  it('Codex r3 #3: el rechazo por monto guarda el descuento nuevo y el reintento con la misma llave lo devuelve', async () => {
+    saldos(195)
+    canjearPremioMock.mockRejectedValue(
+      new BadRequestError('El premio ahora descuenta $100.00: revisa el cobro', 'STAMP_REWARD_AMOUNT_CHANGED', { discount: 100 }),
+    )
+    const creacion = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada(), VENTA)
+    expect((creacion as any).comboRechazado).toMatchObject({ discount: 100 })
+    expect(peticionEscrita()).toMatchObject({ resultado: 'RECHAZADO', descuento: 100 })
+    const guardada = leerPeticionGuardada(peticionEscrita())!
+    jest.clearAllMocks()
+    ventaGuardada = { ...CUENTA, subtotal: 195, status: 'PENDING', paymentStatus: 'PENDING' }
+    expect(await reintento(guardada, entrada())).toEqual((creacion as any).comboRechazado)
+    // Una fila guardada antes de este campo responde como antes, sin `discount`.
+    const { descuento: _sin, ...vieja } = guardada as any
+    expect(await reintento(vieja, entrada())).not.toHaveProperty('discount')
+  })
+
   it('con el total de D7, el combo canjeado también guarda su petición y lo que falta', async () => {
     saldos(195, 60, 60)
     const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', { rewardId: 'rw1', esperadoCents: 6000 }, entrada(), VENTA)

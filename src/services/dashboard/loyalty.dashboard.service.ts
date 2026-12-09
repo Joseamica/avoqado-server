@@ -403,13 +403,18 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
   // Las partes del combo pasan por las mismas guardas, sólo las NUEVAS respecto a lo guardado: reenviar un combo con un producto
   // archivado después no impide guardar ni apagar (lo ya guardado lo congela el premio al nacer).
   if (comboQueLlega) {
-    const yaGuardadas = new Set((comboGuardado ?? []).map(p => (p.tipo === 'PRODUCTO' ? `P:${p.productId}` : `C:${p.categoryId}`)))
-    const productosNuevos = [
-      ...new Set(comboQueLlega.flatMap(p => (p.tipo === 'PRODUCTO' && !yaGuardadas.has(`P:${p.productId}`) ? [p.productId] : []))),
-    ]
-    const categoriasNuevas = [
-      ...new Set(comboQueLlega.flatMap(p => (p.tipo === 'CATEGORIA' && !yaGuardadas.has(`C:${p.categoryId}`) ? [p.categoryId] : []))),
-    ]
+    // Codex r3 #2: se cuenta como multiconjunto: una parte está «ya guardada» sólo hasta las veces que estaba; cada repetición de más es
+    // NUEVA y pasa por las guardas (categoría pausada, producto archivado).
+    const clave = (p: ParteDeConfig) => (p.tipo === 'PRODUCTO' ? `P:${p.productId}` : `C:${p.categoryId}`)
+    const quedan = new Map<string, number>()
+    for (const p of comboGuardado ?? []) quedan.set(clave(p), (quedan.get(clave(p)) ?? 0) + 1)
+    const nuevas = comboQueLlega.filter(p => {
+      const n = quedan.get(clave(p)) ?? 0
+      if (n > 0) quedan.set(clave(p), n - 1)
+      return n === 0
+    })
+    const productosNuevos = [...new Set(nuevas.flatMap(p => (p.tipo === 'PRODUCTO' ? [p.productId] : [])))]
+    const categoriasNuevas = [...new Set(nuevas.flatMap(p => (p.tipo === 'CATEGORIA' ? [p.categoryId] : [])))]
     if (productosNuevos.length) {
       const filas = await db.product.findMany({
         where: { venueId, id: { in: productosNuevos } },

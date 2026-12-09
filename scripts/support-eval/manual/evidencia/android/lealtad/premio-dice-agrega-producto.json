@@ -17,6 +17,18 @@
       "cita": "return \"Agrega $lista para usar el premio\""
     },
     {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 3531,
+      "cita": "if (menu != null && (categoria == null || categoria !in menu)) return null"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 3454,
+      "cita": "text = \"Buscar\","
+    },
+    {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
       "linea": 437,

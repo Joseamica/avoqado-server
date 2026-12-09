@@ -194,6 +194,22 @@ describe('combo en la configuración', () => {
       expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
     })
 
+    it('Codex r3 #2: repetir una parte ya guardada cuenta como NUEVA cada vez que pasa de las que había (categoría pausada o producto archivado)', async () => {
+      prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampRewardParts: COMBO }))
+      prismaMock.$queryRaw.mockResolvedValue([cfg({ stampRewardParts: COMBO })] as never)
+      prismaMock.menuCategory.count.mockImplementation((async ({ where }: any) =>
+        where.active === false ? 1 : where.deletedAt ? 0 : where.id.in.length) as never)
+      await expect(updateLoyaltyConfig('v1', { stampRewardParts: [PAN, CAFES, CAFES] as any })).rejects.toThrow(
+        'Esa categoría está pausada',
+      )
+      productosDelNegocio([{ id: 'p-pan', deletedAt: new Date() }])
+      await expect(updateLoyaltyConfig('v1', { stampRewardParts: [PAN, PAN, CAFES] as any })).rejects.toThrow('Ese producto ya no se vende')
+      expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+      // Reenviar las mismas, aunque estén pausadas o archivadas, sigue guardando.
+      await updateLoyaltyConfig('v1', { stampRewardParts: [CAFES, PAN] as any })
+      expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
+    })
+
     it('valida el estado final bajo el candado', async () => {
       // Antes del candado no había combo; bajo el candado otro ya guardó este mismo (con el pan archivado): no es «nuevo».
       productosDelNegocio([{ id: 'p-pan', deletedAt: new Date() }])

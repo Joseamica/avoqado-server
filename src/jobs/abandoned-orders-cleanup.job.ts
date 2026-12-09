@@ -177,6 +177,8 @@ export class AbandonedOrdersCleanupJob {
       const inicio = this.ahora()
       const umbral = new Date(Date.now() - PLAZO_SIN_INTENTOS_MS)
       for (;;) {
+        // Codex r3 #1: con el minuto gastado no se empieza otra página (la primera candidata de la vuelta siempre se procesa).
+        if (r.revisadas > 0 && this.ahora() - inicio >= PRESUPUESTO_DE_LA_VUELTA_MS) return r
         const cursor = this.cursorDelCombo
         const sql = await consultaDelCombo(
           umbral,
@@ -184,12 +186,20 @@ export class AbandonedOrdersCleanupJob {
             ORDER BY o."createdAt" ASC, o.id ASC
             LIMIT ${this.lote}`,
         )
-        const pagina = await retry(() => prisma.$queryRaw<CandidataCombo[]>(sql), {
-          retries: 2,
-          initialDelay: 1500,
-          shouldRetry: shouldRetryDbConnectionError,
-          context: 'abandoned-orders-cleanup.findStampCombos',
-        })
+        // Codex r3 #1: la consulta también tiene tope (5 s, como cada cancelación): una lenta no se come la vuelta siguiente.
+        const pagina = await retry(
+          () =>
+            prisma.$transaction(async tx => {
+              await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '5s'`)
+              return tx.$queryRaw<CandidataCombo[]>(sql)
+            }),
+          {
+            retries: 2,
+            initialDelay: 1500,
+            shouldRetry: shouldRetryDbConnectionError,
+            context: 'abandoned-orders-cleanup.findStampCombos',
+          },
+        )
         for (const c of pagina) {
           // Codex r2 #1: la primera candidata de la vuelta siempre se procesa (aunque la consulta gastara el minuto): el cursor avanza.
           if (r.revisadas > 0 && this.ahora() - inicio >= PRESUPUESTO_DE_LA_VUELTA_MS) return r
