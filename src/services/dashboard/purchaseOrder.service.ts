@@ -56,6 +56,8 @@ import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { utcTs } from '../../utils/sqlDates'
 import {
   calcularTotalesDeOrden,
+  calcularTotalesPorRenglon,
+  type IvaCompra,
   importeDelRenglon,
   importeDeTasa,
   purchaseOrderAmountOverflow,
@@ -983,6 +985,13 @@ export async function createPurchaseOrder(
     throw new ConflictError('Cambió la cuenta. Vuelve a entrar con la cuenta que inició la orden.', 'PURCHASE_ORDER_ACTOR_CHANGED')
   }
   const fromDashboard = origin === 'dashboard'
+  // D8: todos con IVA de compra o ninguno. El servicio no confía en que el esquema del panel haya corrido (el asistente del chat
+  // y otras rutas internas no pasan por él): una mezcla se rechaza antes de escribir.
+  const conIva = data.items.filter(item => item.ivaCompra).length
+  if (conIva > 0 && conIva < data.items.length) {
+    throw new AppError('Todos los renglones deben traer su IVA de compra, o ninguno.', 400)
+  }
+  const porRenglon = conIva > 0
   const prepare = async (db: Prisma.TransactionClient = prisma) => {
     // Verify supplier exists and belongs to venue
     const supplier = await db.supplier.findFirst({
@@ -1007,14 +1016,20 @@ export async function createPurchaseOrder(
 
     await verificarRenglonesDelVenue(venueId, data.items, db, opciones)
 
-    // Calculate totals (con cada renglón como se guarda: D51)
-    const subtotal = subtotalDeRenglones(data.items)
-
-    const taxRate = tasaComoSeGuarda(data.taxRate ?? 0.16) // `??`: el 0 del IVA apagado es una tasa válida (hz:b269897f:D3)
     const commissionRate = tasaComoSeGuarda(data.commissionRate || 0)
 
-    // Misma fórmula que al editar y que al cambiar impuestos — un solo lugar.
-    const totales = calcularTotalesDeOrden(subtotal, taxRate, commissionRate)
+    // D8: el modo lo dice la petición. Todos los renglones con `ivaCompra` → por renglón (se ignora `data.taxRate`; la cabecera
+    // guarda la tasa derivada para los lectores viejos); ninguno → D51 tal cual, con la tasa de cabecera.
+    const tasaDeCabecera = tasaComoSeGuarda(data.taxRate ?? 0.16) // `??`: el 0 del IVA apagado es una tasa válida (hz:b269897f:D3)
+    const porLinea = porRenglon
+      ? calcularTotalesPorRenglon(
+          data.items.map(item => ({ ...item, ivaCompra: item.ivaCompra as IvaCompra })),
+          commissionRate,
+        )
+      : undefined
+    // Calculate totals (con cada renglón como se guarda: D51). Misma fórmula que al editar y que al cambiar impuestos.
+    const totales = porLinea ?? calcularTotalesDeOrden(subtotalDeRenglones(data.items), tasaDeCabecera, commissionRate)
+    const taxRate = porLinea?.taxRate ?? tasaDeCabecera
     const overflow = purchaseOrderHeaderOverflow(totales)
     if (overflow) throw new AppError(overflow, 400)
     const { subtotal: subtotalAlCentavo, taxAmount, commission, totalAmount } = totales
@@ -1054,6 +1069,8 @@ export async function createPurchaseOrder(
           quantityReceived: 0,
           presentationName: presentation?.name ?? null,
           presentationFactor: presentation?.factor ?? null,
+          // D8: sólo por renglón; en cabecera el campo no viaja (queda NULL) y la orden es idéntica a la de D51.
+          ...(porRenglon ? { ivaCompra: item.ivaCompra } : {}),
         }
       })
       const expectedDeliveryDate = data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined
