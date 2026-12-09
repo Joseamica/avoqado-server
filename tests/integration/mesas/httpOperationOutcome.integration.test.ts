@@ -4111,7 +4111,8 @@ describe('Task5 receipt coverage', () => {
       }
     }
     const { updateOrderDetailsInTransaction } = await import('@/services/mobile/order.mobile.service')
-    const r = await updateOrderDetailsInTransaction(tx, venueId, m.refs.orderId, m.payload)
+    // hz:1b1ff063:D1: el cambio de clienta puede devolver usos de `Discount` ⇒ pide un TxConReintento (lo da `executeHttpOperation`).
+    const r = await updateOrderDetailsInTransaction(tx as unknown as TxConReintento, venueId, m.refs.orderId, m.payload)
     return {
       response: { status: 200, body: { success: true, data: r.data } },
       affectedRefs: [
