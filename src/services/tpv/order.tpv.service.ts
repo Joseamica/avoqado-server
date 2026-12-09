@@ -2232,10 +2232,42 @@ export async function addItemsToOrder(
       // D3 (Codex r13, hz:bfdfe409:D3): el reenvío de una ronda que no trae NADA nuevo (cada renglón ya está en esta cuenta, vive
       // en otra o se anuló, y ningún combo nuevo) no recalcula la cuenta. Se decide aquí, con la cuenta bloqueada: recalcular podía
       // re-derivar un descuento que cambió después y rechazar o hacer esperar una ronda que ya entró.
-      // Una cuenta CERRADA sin cobrar sí sigue el camino completo, que la reabre y deja rastro (Codex r15 #1).
-      if (asNewRound && !reabrePorRonda && createdPromotionIds.length === 0 && normalizedItems.every(esReplica)) {
+      // La ronda con red del POS (r8 #2) revisa el cargo automático por comensales dentro de la ronda; la puerta compara UNA vez el
+      // total final contra el de antes. También la que no trae nada nuevo (Codex r16 #1), como en develop.
+      const sincronizarCargosConLaPuerta = async (siNoCambia: Prisma.Decimal | number) => {
+        if (!opciones?.sincronizarCargosAutomaticos) return
+        const { syncAutomaticServiceChargesInTransaction } = await import('../mobile/service-charge.mobile.service')
+        const sincronizado = await syncAutomaticServiceChargesInTransaction(tx, venueId, orderId, undefined, false)
+        await alBajarElTotalEnTx(tx, {
+          venueId,
+          orderId,
+          cabecera: order,
+          antesSinPropina: totalSinPropinaDeLaCabecera(order),
+          nuevoSinPropina: sincronizado?.total ?? siNoCambia,
+        })
+      }
+      if (asNewRound && createdPromotionIds.length === 0 && normalizedItems.every(esReplica)) {
         logger.info(`⏭️ [ADD ITEMS] Ronda sin nada nuevo en ${orderId}: se confirma sin recalcular la cuenta`)
+        // Una cuenta CERRADA sin cobrar se reabre y deja rastro como con una ronda nueva, pero sin recalcular: con un abono, el
+        // recálculo podía quedar debajo de lo cobrado y la puerta la dejaba fuera del plano (Codex r15 #1, r16 #3).
+        if (reabrePorRonda) {
+          const reabierta = await tx.order.updateMany({
+            where: { id: orderId, version: order.version },
+            data: { status: OrderStatus.PENDING, completedAt: null, version: { increment: 1 } },
+          })
+          if (reabierta.count === 0) throw conflictoDeVersion()
+          await tx.activityLog.create({
+            data: {
+              action: 'ORDER_REOPENED_BY_LATE_ROUND',
+              entity: 'Order',
+              entityId: orderId,
+              venueId,
+              data: { estadoAnterior: order.status, estadoNuevo: OrderStatus.PENDING, totalNuevo: Number(order.total) },
+            },
+          })
+        }
         await dentroDeLaTx?.(tx, { orderId })
+        await sincronizarCargosConLaPuerta(totalSinPropinaDeLaCabecera(order))
         // Como en develop, la marca de cocina se vuelve a poner (sin tocar la versión): si el armado de abajo falla, el barrido la
         // recoge aunque antes hubiera agotado sus intentos con la marca vieja (Codex r15 #2).
         if (marcarCocina) await tx.order.update({ where: { id: orderId }, data: { kitchenPendingAt: new Date() } })
@@ -2876,17 +2908,7 @@ export async function addItemsToOrder(
           },
         })
       await dentroDeLaTx?.(tx, { orderId })
-      if (opciones?.sincronizarCargosAutomaticos) {
-        const { syncAutomaticServiceChargesInTransaction } = await import('../mobile/service-charge.mobile.service')
-        const sincronizado = await syncAutomaticServiceChargesInTransaction(tx, venueId, orderId, undefined, false)
-        await alBajarElTotalEnTx(tx, {
-          venueId,
-          orderId,
-          cabecera: order,
-          antesSinPropina: totalSinPropinaDeLaCabecera(order),
-          nuevoSinPropina: sincronizado?.total ?? newTotal,
-        })
-      }
+      await sincronizarCargosConLaPuerta(newTotal)
       const updatedOrder = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: CUENTA_DE_LA_RONDA })
 
       logger.info(

@@ -222,6 +222,62 @@ describe('D3 (Codex r9 #2): la réplica de una ronda ya guardada entera se confi
   })
 })
 
+describe('D3 (Codex r16): la réplica sin nada nuevo', () => {
+  it('#3 · a una cuenta CERRADA sin cobrar y con abono: la reabre sin recalcular (no queda fuera del plano)', async () => {
+    const o = await cuenta()
+    const id = randomUUID()
+    await addItemsToOrder(venueId, o.id, [{ productId: chicleId, quantity: 5, externalId: `sync:${id}:0` }], o.version, true)
+    // Un 50 % en $0 que un recálculo subiría: la cuenta bajaría debajo de los $60 cobrados.
+    await prisma.orderDiscount.create({
+      data: { orderId: o.id, type: 'PERCENTAGE', name: 'Cincuenta', value: new Prisma.Decimal(50), amount: new Prisma.Decimal(0) },
+    })
+    await abonar(o.id, 60)
+    await prisma.order.update({ where: { id: o.id }, data: { status: 'COMPLETED', completedAt: new Date() } })
+    const antes = await foto(o.id)
+    const [ack] = await processIntents(params([ronda(o.id, id, 5)]))
+    expect(ack.status).toBe('ACKED')
+    const despues = await prisma.order.findUniqueOrThrow({ where: { id: o.id } })
+    expect(despues.status).toBe('PENDING')
+    expect(Number(despues.total)).toBe(antes.total)
+    expect(await prisma.activityLog.count({ where: { entityId: o.id, action: 'ORDER_REOPENED_BY_LATE_ROUND' } })).toBe(1)
+  })
+
+  it('#1 · la ronda CON RED reenviada con un cargo automático viejo: lo revisa como en develop (se va el cargo)', async () => {
+    const o = await cuenta()
+    const id = randomUUID()
+    const renglones = [{ productId: chicleId, quantity: 2, externalId: `sync:${id}:0` }]
+    await addItemsToOrder(venueId, o.id, renglones, o.version, true)
+    const regla = await prisma.serviceCharge.create({
+      data: { venueId, name: 'Servicio 4+ con red', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), autoApplyMinCovers: 4 },
+    })
+    try {
+      // Un cargo de $20 que ya no corresponde: el GERENTE bajó los comensales a 3 por la ruta de la TPV, que no lo revisa.
+      await prisma.orderServiceCharge.create({
+        data: {
+          orderId: o.id,
+          serviceChargeId: regla.id,
+          name: regla.name,
+          type: 'FIXED_AMOUNT',
+          value: new Prisma.Decimal(20),
+          amount: new Prisma.Decimal(20),
+          isAutomatic: true,
+        },
+      })
+      await prisma.order.update({
+        where: { id: o.id },
+        data: { covers: 3, serviceChargeAmount: new Prisma.Decimal(20), total: new Prisma.Decimal(124) },
+      })
+      const { version } = await foto(o.id)
+      await addItemsToOrder(venueId, o.id, renglones, version, true, undefined, undefined, { sincronizarCargosAutomaticos: true })
+      const despues = await foto(o.id)
+      expect(despues.cargos).toEqual([])
+      expect(despues.total).toBe(104)
+    } finally {
+      await prisma.serviceCharge.update({ where: { id: regla.id }, data: { active: false } })
+    }
+  })
+})
+
 describe('D3 (Codex r10 #1 / r11 #1): la réplica se reconoce aunque después separaran o anularan uno de sus productos', () => {
   /** Ronda de dos renglones guardada por la ruta con red; respuesta perdida; un 50 % en $0 y un abono de $60 (como r9 #2). */
   async function rondaDeDosGuardada() {
