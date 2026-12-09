@@ -101,8 +101,7 @@ describe('redeemCreditsForReservation — paquete normal que vence antes de la c
   })
 })
 
-// hz:cc60a312:D1 (Codex r3 #1): una cita de varios servicios que se paga con paquete necesita un saldo para CADA servicio. Si no,
-// el canje apagaba el depósito de toda la cita y dejaba el resto por cobrar al llegar.
+// Regresión D11: el recanje de un cambio sin traspaso no salta el corte por vencimiento.
 it('regresión D11: recanjeDeUnCambio solo (otra ficha sin esTraspaso) sí se frena con la clase después del vencimiento', async () => {
   const tx = txFalsa({ claseEmpieza: new Date('2027-01-04T15:00:00.000Z'), expiresAt: VENCE })
   await expect(canjear(tx, { recanjeDeUnCambio: true })).rejects.toMatchObject({ code: 'CREDIT_PACK_AFTER_EXPIRY' })

@@ -175,6 +175,8 @@ export const publicCheckoutSchema = z.object({
       phone: z.string().trim().optional(),
       successUrl: z.string().url('URL de éxito inválida'),
       cancelUrl: z.string().url('URL de cancelación inválida'),
+      // hz:cc60a312:D1: opcional; la clase para la que se compra, para cotejar su hora actual.
+      paraLaClase: z.string().min(1, 'Clase inválida').max(64, 'Clase inválida').optional(),
     }),
   ),
 })
