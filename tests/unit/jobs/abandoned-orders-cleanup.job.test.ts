@@ -136,8 +136,8 @@ describe('limpieza · la vuelta propia del combo no cobrado', () => {
     await job.liberarCombosNoCobrados()
     expect(prismaMock.$transaction).toHaveBeenCalled()
     const orden = [
-      ...prismaMock.$executeRawUnsafe.mock.invocationCallOrder.map(n => ['timeout', n] as const),
-      ...prismaMock.$queryRaw.mock.invocationCallOrder.map(n => ['consulta', n] as const),
+      ...prismaMock.$executeRawUnsafe.mock.invocationCallOrder.map((n: number) => ['timeout', n] as const),
+      ...prismaMock.$queryRaw.mock.invocationCallOrder.map((n: number) => ['consulta', n] as const),
     ].sort((a, b) => a[1] - b[1])
     expect(prismaMock.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = '5s'`)
     expect(orden[0][0]).toBe('timeout')
