@@ -56,6 +56,7 @@ import { getContext, runOutsideContext, runWithContext } from '../observability/
 import { sondaReportoActiva } from './tpv/sondaActiva'
 import socketManager from '../communication/sockets/managers/socketManager'
 import logger from '../config/logger'
+import { VENUE_SALES_DISABLED } from '@/utils/ventasApagadas'
 import AppError, {
   BadRequestError,
   ConflictError,
@@ -1335,6 +1336,8 @@ type MotivoDeRechazo =
   | 'REJECTED_ORDER_AMOUNT_OVER_BALANCE'
   /** hz:e9ce0be7:D53: el saldo de la cuenta ya no es el que vio la caja al armar este cobro (`expectedBalanceBeforeCents`). */
   | 'REJECTED_ORDER_BALANCE_CHANGED'
+  /** hz:ddfcd1d0:D5 (Codex r7 #3): la sucursal tiene las ventas apagadas (almacén): no se manda un cobro nuevo a la terminal. */
+  | 'REJECTED_VENUE_SALES_DISABLED'
 
 /**
  * hz:ce654971:D7 · margen para los redondeos de la caja al repartir una cuenta (dividir «por producto» reparte su total local y
@@ -1344,6 +1347,8 @@ const MARGEN_DE_REDONDEO_SOBRE_EL_SALDO_CENTS = 100
 /** 412 y no 400/409: las apps vivas (ANDROID ≥ 2.22, iOS ≥ 1.13) muestran tal cual el texto de cualquier 4xx fuera de esos. */
 const HTTP_COBRO_MAYOR_QUE_EL_SALDO = 412
 const COBRO_MAYOR_QUE_EL_SALDO = 'AMOUNT_EXCEEDS_REMAINING_BALANCE'
+/** hz:ddfcd1d0:D5: el mismo texto y código que el candado de ventas (`assertVenueSalesEnabled`). */
+const MENSAJE_VENTAS_APAGADAS = 'Esta sucursal no está habilitada para registrar ventas'
 /** hz:e9ce0be7:D53: mismo 412 que el «falta $X» (las apps vivas muestran el texto tal cual). */
 const LA_CUENTA_CAMBIO = 'ORDER_BALANCE_CHANGED'
 /**
@@ -1447,6 +1452,8 @@ function errorDeLapida(row: { failureCode?: string | null; resultJson: Prisma.Js
       )
     case 'REJECTED_TERMINAL_OTHER_VENUE':
       return new TerminalUnavailableError(mensaje('La terminal no pertenece a este establecimiento'), 403, 'TERMINAL_NOT_IN_VENUE', details)
+    case 'REJECTED_VENUE_SALES_DISABLED':
+      return new AppError(mensaje(MENSAJE_VENTAS_APAGADAS), 403, true, VENUE_SALES_DISABLED, details)
     case 'REJECTED_TERMINAL_BUSY':
     case 'REJECTED_ORDER_BUSY': {
       const guardado = detallesGuardados.blockingRequest as Partial<TerminalBusyBlockingRequest> | undefined
@@ -1924,6 +1931,13 @@ class TerminalPaymentService {
           'REJECTED_TERMINAL_OTHER_VENUE',
           new TerminalUnavailableError('La terminal no pertenece a este establecimiento', 403, 'TERMINAL_NOT_IN_VENUE', detalles),
         )
+      }
+      // hz:ddfcd1d0:D5 (Codex r7 #3): una sucursal con las ventas apagadas no admite un cobro NUEVO, con orden o sin ella (el de sin
+      // orden no pasa por el disparador de `Order`). Con lápida, como los demás rechazos: una copia tardía del mismo POST repite el
+      // 403 aunque luego se prendan las ventas. Lo que la terminal YA cobró se sigue registrando (`recordFastPayment`, B).
+      const sucursal = await tx.venue.findUnique({ where: { id: venueId }, select: { salesEnabled: true } })
+      if (sucursal?.salesEnabled === false) {
+        return rechazar('REJECTED_VENUE_SALES_DISABLED', new AppError(MENSAJE_VENTAS_APAGADAS, 403, true, VENUE_SALES_DISABLED, detalles))
       }
       const socketId = terminalEntry.socketId
       if (!socketId) {

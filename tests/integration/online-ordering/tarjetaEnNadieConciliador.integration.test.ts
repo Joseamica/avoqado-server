@@ -575,6 +575,35 @@ describe('D661 · 3C: el conciliador y sus caídas (integration, real DB)', () =
     }
   })
 
+  it('hz:ddfcd1d0:D5 (Codex b-plan #4): con las ventas apagadas, «Aceptar» no le pide a Stripe que cobre la tarjeta apartada', async () => {
+    const a = await apartado({ miEquipo: true })
+    await prisma.venue.update({ where: { id: venueId! }, data: { salesEnabled: false } })
+    try {
+      await expect(abrir(a, true)).rejects.toMatchObject({ statusCode: 403, code: 'VENUE_SALES_DISABLED' })
+      expect(capturasA(a.pi)).toHaveLength(0)
+      expect(await cargo(a.chargeId)).toMatchObject({ status: 'AUTHORIZED' })
+    } finally {
+      await prisma.venue.update({ where: { id: venueId! }, data: { salesEnabled: true } })
+    }
+  })
+
+  it('hz:ddfcd1d0:D5 (B del cobro): Stripe ya cobró y la sucursal apagó sus ventas antes de anotarlo → el reintento lo anota igual', async () => {
+    const a = await apartado({ miEquipo: true })
+    await muereDespuesDeQueStripeCobro(a, true)
+    await prisma.venue.update({ where: { id: venueId! }, data: { salesEnabled: false } })
+    try {
+      await pasada(a.chargeId)
+      expect(capturasA(a.pi)).toHaveLength(1)
+      await cobradoUnaVez(a)
+      // Codex r9 #4: queda el aviso del dinero en una sucursal con las ventas apagadas.
+      await hastaQue(async () =>
+        (logAction as jest.Mock).mock.calls.some(([p]) => p.action === 'CAPTURED_PAYMENT_IN_SALES_DISABLED_VENUE' && p.venueId === venueId),
+      )
+    } finally {
+      await prisma.venue.update({ where: { id: venueId! }, data: { salesEnabled: true } })
+    }
+  })
+
   // ── r5 #1: el reintento de un CAPTURING de «Nadie» ya vencido ───────────────────────────────────────────────────────────────
 
   it('reintento de un CAPTURING de «Nadie» ya vencido (acceptDeadlineAt + 5 min de gracia): bajo el candado concilia con Stripe; si ya cobró, lo anota (el pedido sigue: la cajera lo abrió a tiempo); si sigue apartado, libera y cierra sólo con el desenlace de Stripe', async () => {

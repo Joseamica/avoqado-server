@@ -2,6 +2,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import {
   getRevenueTrends,
   getOrganizationOverview,
+  getEnhancedOrganizationOverview,
   getVenueBenchmarks,
   getOrganizationVenues,
   getOrganizationTeam,
@@ -243,6 +244,26 @@ describe('Organization Service', () => {
       expect(v2.metrics.growth).toBe(0)
     })
 
+    it('CEDIS (Codex r3 #5, hz:ddfcd1d0:D5): la lista conserva el almacén para navegar y trae su rol para que «Visión Global» no lo cuente', async () => {
+      prismaMock.venue.findMany.mockResolvedValue([
+        { ...venueRow('v-1', 'Cafe Norte'), operationalRole: 'STORE' },
+        { ...venueRow('v-2', 'Almacen'), operationalRole: 'CEDIS' },
+      ])
+      prismaMock.payment.groupBy.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+      prismaMock.order.groupBy.mockResolvedValue([])
+      prismaMock.staffVenue.groupBy.mockResolvedValue([])
+
+      const result = await getOrganizationVenues(ORG_ID, DATE_FILTER)
+
+      expect(prismaMock.venue.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ select: expect.objectContaining({ operationalRole: true }) }),
+      )
+      expect(result.map(v => [v.id, v.operationalRole])).toEqual([
+        ['v-1', 'STORE'],
+        ['v-2', 'CEDIS'],
+      ])
+    })
+
     it('should calculate 50% growth for 100→150 revenue', async () => {
       prismaMock.venue.findMany.mockResolvedValue([venueRow('v-1', 'Test')])
 
@@ -424,5 +445,35 @@ describe('updateOrganization — sólo escalares de la lista blanca, y asiento c
     await updateOrganization(ORG_ID, { name: 'Avoqado Corp', phone: '555-0000' }, 'staff-dueno')
 
     expect(logAction).not.toHaveBeenCalled()
+  })
+})
+
+// hz:ddfcd1d0:D5 · CEDIS fase 0 (S2-S4): el almacén no compite en lo comercial. Se salta por su marca de almacén
+// (`operationalRole = CEDIS`), no por «ventas apagadas» (Codex r1 #1).
+describe('CEDIS fase 0: los reportes que comparan ventas no cuentan el almacén', () => {
+  const ALTO = new Error('alto: sólo se revisa la consulta de sucursales')
+
+  it.each([
+    ['getOrganizationOverview', () => getOrganizationOverview(ORG_ID, DATE_FILTER)],
+    ['getEnhancedOrganizationOverview', () => getEnhancedOrganizationOverview(ORG_ID, DATE_FILTER)],
+    ['getVenueBenchmarks', () => getVenueBenchmarks(ORG_ID, DATE_FILTER)],
+  ])('🔴 %s pide las sucursales sin los almacenes', async (_nombre, llamar) => {
+    prismaMock.organization.findUnique.mockResolvedValue(MOCK_ORG)
+    prismaMock.venue.findMany.mockRejectedValueOnce(ALTO)
+
+    await expect(llamar()).rejects.toBe(ALTO)
+
+    expect(prismaMock.venue.findMany.mock.calls[0][0]!.where).toEqual({
+      organizationId: ORG_ID,
+      operationalRole: { not: 'CEDIS' },
+    })
+  })
+
+  it('«Sucursales» (getOrganizationVenues) sigue trayendo el almacén: ahí el DUEÑO navega a él', async () => {
+    prismaMock.venue.findMany.mockRejectedValueOnce(ALTO)
+
+    await expect(getOrganizationVenues(ORG_ID, DATE_FILTER)).rejects.toBe(ALTO)
+
+    expect(prismaMock.venue.findMany.mock.calls[0][0]!.where).not.toHaveProperty('operationalRole')
   })
 })

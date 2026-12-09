@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T08:06:21.999Z",
-  "approvedHash": "8b11edf1c8ff6bc69109714e82fc3eac114dc4fbabda5d4754e747076a2f7bb6",
+  "approvedAt": "2026-12-09T09:40:47.150Z",
+  "approvedHash": "76dc72a7891566aebaccec9ad20f3e2c4e59dda64c0d20f42bb8beafb4ea73e3",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -125,6 +125,10 @@
       "requiredPermissions": [
         "payments:create"
       ]
+    },
+    "android/cobro/sucursal-que-no-vende": {
+      "sha256": "2017f04fdf3c9702c0fd6418646619fc6593765c5b4a473825b7d8adb4da3d72",
+      "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
       "sha256": "4239a5e0d616bd892a9b0f63fa95302b9c82b7c5c352bcd741991fba3959b243",
@@ -761,7 +765,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "17323692ab5100430c4b99207e3fe2dd3c072c320890cb08020b16945d982426",
+      "sha256": "5f874680804344ed1caa6546f98df7e42131f6f25281e32a3fdab8d9eba80531",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1420,7 +1424,7 @@
       ]
     },
     "tpv/sesion/entrar-y-cambiar-usuario": {
-      "sha256": "cad741cc19e9abaac9d5b415a82fc4c6af7bd348d38955969278907277ff110d",
+      "sha256": "8f61904b5569fdc5548cd98747137a6833ac7fec007aea60426420ad52ccb5cd",
       "requiredPermissions": []
     },
     "tpv/sesion/pin-incorrecto": {
@@ -1551,6 +1555,10 @@
       "requiredPermissions": [
         "payments:create"
       ]
+    },
+    "windows/cobro/sucursal-que-no-vende": {
+      "sha256": "4bcdd31d75eb0522b0a5a90561a9435533f1a5467abe5f17ddae6f4e4dace50b",
+      "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {
       "sha256": "d047d9efe1427b39ea40f0d115b417fdeaaa64c6565f845439c09b40a54daa12",

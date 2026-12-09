@@ -119,6 +119,8 @@ import {
 } from '../shared/repartoDescuentoTx'
 import { applyPromotionToOrder, type PromotionSelection } from '../promotions/promotion.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
+import { assertVenueSalesEnabledInTx } from '../../utils/ventasApagadas'
+import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '../shared/dineroYaRecibido'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
 import { esChoqueDelUnico, turnoAbiertoDelNegocio, type UnicoParcial } from '../shared/turnoDeCaja'
 import {
@@ -2077,6 +2079,8 @@ export async function prepararVentaDeMostrador(
    * precio que no se reconoce se rechaza aquí como en `develop` (v34, r35 #2): la caja regresa ese 409 al CARRITO con sus precios.
    */
   revisaElTotal = false,
+  /** hz:ddfcd1d0:D5 (Codex r6 #1): la venta ya tiene su dinero en la mano (la máquina de efectivo): no la frena la sucursal sin ventas. */
+  opciones: { dineroYaRecibido?: boolean } = {},
 ): Promise<PreparacionDeVenta> {
   // En línea, la hora de la venta es la llegada; de la cola, la captura del aparato (acotada a la llegada), y la llegada
   // también acota la ventana de cada línea (`ventanaDeLaLinea`: el reloj del aparato puede ir atrasado o adelantado).
@@ -2112,7 +2116,7 @@ export async function prepararVentaDeMostrador(
     if (input.canCompItems !== true || !input.performedBy) throw new ForbiddenError('No tienes permiso para dar cortesías')
   }
 
-  await assertVenueSalesEnabled(venueId)
+  if (!opciones.dineroYaRecibido) await assertVenueSalesEnabled(venueId)
 
   // D13 «C»: la venta de la cola con un vendedor dado de baja queda a nombre de la sesión (nota en `crearVentaDeMostradorEnTx`).
   // Una venta nueva en vivo, como hoy: 400.
@@ -2296,6 +2300,8 @@ export async function crearVentaDeMostradorEnTx(
   venueId: string,
   input: CreateOrderInput,
   prep: PreparacionDeVenta,
+  /** hz:ddfcd1d0:D5: el id que quien llama ya declaró con `declararSinVentaNuevaEnTx` (sin él, el de siempre). */
+  idDeLaVenta?: string,
 ): Promise<VentaDeMostradorEnTx> {
   const {
     precioMostrado,
@@ -2604,6 +2610,7 @@ export async function crearVentaDeMostradorEnTx(
 
   const createdOrder = await tx.order.create({
     data: {
+      ...(idDeLaVenta ? { id: idDeLaVenta } : {}),
       venueId,
       shiftId: turnoDeLaOrden?.id ?? null,
       // D30: sin `orderNumber` — el folio lo pone la base (`order_number_next()`); la respuesta lee el insertado.
@@ -5851,6 +5858,12 @@ export interface AbonoEnTxContexto {
    * cobro, no un 400 porque desactivaron al cajero entre los dos. `null` si el personal es válido (o el llamador ya rechazó fuera).
    */
   rechazoDelPersonal: BadRequestError | null
+  /**
+   * hz:ddfcd1d0:D5 (Codex r7 #5): este cobro no se admite en una sucursal con las ventas apagadas (efectivo de una cuenta propia, saldo).
+   * Se vuelve a revisar bajo el candado de las ventas: la revisión de afuera puede ser de antes del apagado. Sin él (dinero que ya
+   * recibió la máquina, el pedido de otro sistema), pasa como siempre.
+   */
+  exigeSucursalQueVende?: boolean
 }
 
 export interface AbonoEnTxEntrada {
@@ -6037,6 +6050,7 @@ export async function registrarAbonoEnTx(
   // Pedidos en línea fase 2: un pedido pagado con tarjeta en línea no se cobra en caja (efectivo, registro manual, saldo, ni la cola
   // sin red: su 409 la deja REJECTED). Bajo el candado de la Order, antes de escribir nada. Pagar al recoger no cambia.
   await assertNotCardOnlineOrderInTx(tx, { venueId, orderId })
+  if (ctx.exigeSucursalQueVende) await assertVenueSalesEnabledInTx(tx, venueId)
 
   // 🔴 R13-1 (Codex r17 #1): el medio se resuelve ANTES de la sesión de vales (sólo lee; ningún candado), para que ella sepa si
   // el dinero ya se capturó. También va antes del saldo: decide si un exceso es cambio (una tarjeta o transferencia externa ya
@@ -6793,6 +6807,8 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       // D13: la cuenta ya está guardada a nombre del vendedor que manda el aparato.
       servedById: true,
       createdById: true,
+      venue: { select: { salesEnabled: true } },
+      originSystem: true,
     },
   })
 
@@ -6935,6 +6951,12 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   // protege pagos COMPLETOS; un abono re-encolado crearía un segundo Payment). Mismo patrón que recordFastPayment. R8: va ANTES de
   // la guarda de $0 (un reintento no se juzga contra el saldo de hoy).
   if (existingByKey) return responderConElCobroDeLaLlave(existingByKey, 'consulta rápida')
+  // hz:ddfcd1d0:D5 (Codex r3 #1): un almacén o una sucursal con las ventas apagadas no cobra una cuenta, ni en vivo ni desde la cola.
+  // Después de la llave: el reintento de un cobro ya registrado responde como la primera vez.
+  // Codex r5 #5: el pedido que vendió OTRO sistema (Rappi con repartidor propio, POS externo) ya se vendió; su efectivo ya está en
+  // la mano y se registra (dinero ya recibido, igual que el aprobado del banco), con aviso tras el commit.
+  const efectivoDeUnPedidoExterno = order.originSystem !== 'AVOQADO'
+  if (order.venue?.salesEnabled === false && !efectivoDeUnPedidoExterno) await assertVenueSalesEnabled(venueId)
 
   // Redondeo de efectivo: el POS es el único que decide `r` (ya tomó ese efectivo, como `cashTendered`). Aquí sólo su forma: el redondeo
   // real del modo con que lo calculó el aparato sobre venta + propina (nunca el modo vigente ni el saldo), y sólo con efectivo de siempre.
@@ -7071,6 +7093,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
               marcarCocina,
               conSesionDeVales: !!order.areaTicketCheckoutSession,
               rechazoDelPersonal,
+              exigeSucursalQueVende: !efectivoDeUnPedidoExterno,
             },
             {
               amountCents: amount,
@@ -7174,6 +7197,13 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   // El tender lo resolvió el núcleo; el cajón, los sockets y la respuesta lo leen de este holder, como antes.
   tenderState.resolved = paymentResult.tenderResuelto
   const { newPayment: payment, isFullyPaid: orderFullyPaid, postingId, balance, aplicadoCents, cambioCents, loyaltyBase } = paymentResult
+  if (efectivoDeUnPedidoExterno) {
+    void avisarDineroEnSucursalSinVentas(
+      venueId,
+      { via: 'cobro-de-pedido-externo', paymentId: payment.id, orderId, amount: String(payment.amount) },
+      order.venue?.salesEnabled === false,
+    )
+  }
   // Los payloads de abajo (cajón, sockets, respuesta) llevan lo REGISTRADO, no lo solicitado: lo que el núcleo guardó en el pago (Rappi 2b, T5b: el
   // servidor reparte venta, propina y terceros; para cualquier otra orden son los mismos valores que antes).
   const amountDecimal = aplicadoCents / 100
@@ -7735,6 +7765,9 @@ export async function payGiftCardBalanceOnOrder(
     await liberarMesaSiQuedoSaldada(venueId, order.tableId, orderId)
     return { ...previo, replay: true }
   }
+  // hz:ddfcd1d0:D5 (Codex r6 #2): el saldo de una tarjeta de regalo no es dinero que ya cobró un procesador: una sucursal que no
+  // vende no lo cobra (el mismo 403 que el efectivo de una cuenta). Después de la salida por llave: un cobro ya guardado se devuelve.
+  await assertVenueSalesEnabled(venueId)
 
   // (3) La prueba se valida en lo que no cambia entre un envío y su reintento; lo que sí cambia se juzga bajo los candados.
   const prueba = await resolverPrueba(venueId, input.proof, { deviceId: input.deviceId ?? null })
@@ -7886,6 +7919,7 @@ export async function prepararAbonoConSaldoEnTx(
       conSesionDeVales: false,
       // El personal ya se validó arriba y su rechazo salió como siempre (el cobro con saldo no difiere ese 400).
       rechazoDelPersonal: null,
+      exigeSucursalQueVende: true,
     },
     entrada: {
       amountCents: pesosToCents(monto.toNumber()),
@@ -8941,13 +8975,17 @@ export async function venderLoQueCobroLaMaquina<T>(venueId: string, v: VentaQueC
   validarOrigenYTipoDeVenta(venta)
   const llegada = new Date()
   // Fuera de la transacción, lo que sólo lee (como `payGiftCardOnNewOrder`).
-  const prep = await prepararVentaDeMostrador(venueId, venta, llegada)
+  // hz:ddfcd1d0:D5 (Codex r6 #1): los billetes ya están en la máquina. Con las ventas apagadas se registran igual (nunca se rechaza
+  // dinero ya recibido) y el dueño lo ve en su bitácora; la caja ya no deja empezar un cobro así (`MaquinaDeEfectivo`).
+  const prep = await prepararVentaDeMostrador(venueId, venta, llegada, false, { dineroYaRecibido: true })
   const effectiveStaffId = await validateStaffVenue(v.procesadoPor, venueId)
   const reconciliationEnabled = await resolvePaymentShiftReconciliationEnabled(prisma, venueId)
 
   const hecho = await withDeadlockRetry(
     async tx => {
-      const creada = await crearVentaDeMostradorEnTx(tx, venueId, venta, prep)
+      const idDeLaVenta = cuid()
+      const sinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
+      const creada = await crearVentaDeMostradorEnTx(tx, venueId, venta, prep, idDeLaVenta)
       if ('existente' in creada) throw new CuentaDeLaMaquinaYaExiste()
       // 🔴 Fase 1a (decisión a del founder, Codex r1 #1 #9 #10): la máquina no cobra NINGÚN descuento. Si la cuenta nace con uno (de
       // renglón, de cuenta, cortesía, cupón, promoción o premio), no se aplica: se revierte y quien llama guarda el dinero como incidencia.
@@ -8993,7 +9031,7 @@ export async function venderLoQueCobroLaMaquina<T>(venueId: string, v: VentaQueC
         appliedCents: abono.aplicadoCents,
         shiftId: abono.newPayment.shiftId ?? null,
       })
-      return { creada, abono, cierre, marcarCocina }
+      return { creada, abono, cierre, marcarCocina, sinVentas }
     },
     { etiqueta: 'venderLoQueCobroLaMaquina', ...ORDER_LOCK_WAIT_BUDGET },
   )
@@ -9001,6 +9039,11 @@ export async function venderLoQueCobroLaMaquina<T>(venueId: string, v: VentaQueC
   // Después del commit, como la venta y el cobro de hoy. Nada de aquí puede desmentir lo cobrado.
   const { creada, abono, marcarCocina } = hecho
   const orderId = creada.order.id
+  void avisarDineroEnSucursalSinVentas(
+    venueId,
+    { via: 'maquina-de-efectivo', paymentId: abono.newPayment.id, orderId, amount: String(abono.newPayment.amount) },
+    hecho.sinVentas,
+  )
   // Sin «descuento sin aprobación» (D22): la venta de la máquina nunca nace con descuento (se revierte arriba).
   await terminarVentaDeMostrador(venueId, creada, prep)
   if (abono.isFullyPaid && abono.postingId) {
