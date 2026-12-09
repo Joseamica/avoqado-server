@@ -23,6 +23,7 @@ jest.mock('@/services/giftCards/cuentaDeTarjetas', () => ({
 import prisma from '@/utils/prismaClient'
 import * as tpv from '@/services/tpv/discount.tpv.service'
 import * as engine from '@/services/dashboard/discountEngine.service'
+import * as repartoTx from '@/services/shared/repartoDescuentoTx'
 import { logAction } from '@/services/dashboard/activity-log.service'
 
 const globalDb = prisma as any
@@ -460,6 +461,30 @@ describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el 
     const repartido = Object.values(reparto.renglones as Record<string, number>).reduce((s, c) => s + c, 0)
     expect(Math.round(Number(importe) * 100)).toBe(repartido)
     expect(res.amount * 100).toBeCloseTo(repartido, 6)
+  })
+
+  // Codex r6 #2: en el lote, si tras la sincronización el fijo nuevo no repartió nada (el redondeo de un % con tope le quitó el centavo que
+  // le cabía al medirlo), antes se quedaba su fila en $0 y gastaba su uso. Ahora se borra, sin uso ni bitácora, y la cabecera no lo cuenta.
+  // La sincronización se fuerza a repartirle $0 (el caso real necesita una cuenta escrita antes de D5).
+  it('Codex r6 #2: en el lote, un fijo que terminó repartiendo $0 se borra y no gasta su uso', async () => {
+    const nuevas = cuentaConAyC(deA(70), AyC, { ...fijoDeA, isAutomatic: true })
+    const real = repartoTx.sincronizarRepartos
+    const espia = jest.spyOn(repartoTx, 'sincronizarRepartos').mockImplementation(async (...args) => {
+      const r = await real(...args)
+      for (const [id, rep] of r.repartos) if (nuevas.some(f => f.id === id)) r.repartos.set(id, { ...rep, renglones: {} })
+      return r
+    })
+    try {
+      expect(await tpv.applyAutomaticDiscounts('venue', 'order', 'staff')).toMatchObject({ applied: 0, totalSavings: 0 })
+      const nueva = nuevas.find(f => f.discountId === 'fijo')!
+      expect(tx.orderDiscount.delete).toHaveBeenCalledWith({ where: { id: nueva.id } })
+      expect(tx.discount.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: { currentUses: { increment: 1 } } }))
+      const escrito = tx.order.update.mock.calls.at(-1)[0].data
+      expect(Number(escrito.discountAmount)).toBe(70)
+      expect(escrito.total).toBe(130)
+    } finally {
+      espia.mockRestore()
+    }
   })
 
   // Codex r3 #2: un 2×1 («compra B y lleva A al 50 %») guardado como «Monto fijo» no es un fijo de producto: sigue como hoy.
