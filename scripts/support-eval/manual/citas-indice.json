@@ -8477,6 +8477,12 @@
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       }
     ],
+    "avoqado-tpv:avoqado-server/src/services/dashboard/discountEngine.service.ts": [
+      {
+        "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
+        "sourceRef": "a48295a1fd9273c36459a29e6a5d59a6a5122791"
+      }
+    ],
     "avoqado-tpv:avoqado-server/src/services/dashboard/team.dashboard.service.ts": [
       {
         "pagina": "tpv/sesion/pin-incorrecto",

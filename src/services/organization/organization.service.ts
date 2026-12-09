@@ -1066,6 +1066,9 @@ export async function getOrganizationTeam(orgId: string): Promise<OrganizationTe
       employeeCode: true,
       createdAt: true,
       venues: {
+        // Sólo las sucursales de ESTA organización: alguien que además trabaja en otra organización no le enseña al dueño
+        // dónde ni con qué puesto (Codex r1, hz:34572469:D1).
+        where: { venue: { organizationId: orgId } },
         select: {
           venueId: true,
           role: true,
