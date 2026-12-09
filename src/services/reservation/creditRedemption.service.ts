@@ -212,11 +212,6 @@ export async function redeemCreditsForReservation(
      * deja usar un paquete YA vencido (Codex código r1 #5).
      */
     esTraspaso?: boolean
-    /**
-     * hz:cc60a312:D1 (Codex r3 #1): los servicios de la cita en línea que se cobran; cada uno necesita su saldo. Pagar sólo uno
-     * apagaba el depósito de toda la cita y dejaba el resto por cobrar al llegar. Un servicio gratis no pide paquete.
-     */
-    serviciosPorCubrir?: string[]
   },
 ): Promise<{ creditsUsed: number; redeemed: boolean; balances: SaldoDespuesDelCanje[] }> {
   if (args.balanceIds.length === 0) {
@@ -243,7 +238,6 @@ export async function redeemCreditsForReservation(
 
   let totalCreditsUsed = 0
   const saldos: SaldoDespuesDelCanje[] = []
-  const cubiertos = new Set<string>()
   for (const balanceId of args.balanceIds) {
     const balances = await tx.$queryRaw<
       { id: string; remainingQuantity: number; creditPackPurchaseId: string; productId: string; unlimited: boolean }[]
@@ -261,7 +255,6 @@ export async function redeemCreditsForReservation(
     if (args.expectedProductIds && !args.expectedProductIds.includes(balance.productId)) {
       throw new BadRequestError(textos.otroProducto)
     }
-    cubiertos.add(balance.productId)
 
     const purchase = await tx.creditPackPurchase.findUnique({
       where: { id: balance.creditPackPurchaseId },
@@ -378,7 +371,5 @@ export async function redeemCreditsForReservation(
     `[CREDIT REDEEM] ${totalCreditsUsed} credit(s) redeemed across ${args.balanceIds.length} balance(s) for reservation ${args.confirmationCode}`,
   )
 
-  if (args.serviciosPorCubrir?.some(id => !cubiertos.has(id)))
-    throw new BadRequestError('Tu paquete no cubre todos los servicios de esta cita.', 'CREDITS_DONT_COVER_ALL_SERVICES')
   return { creditsUsed: totalCreditsUsed, redeemed: true, balances: saldos }
 }

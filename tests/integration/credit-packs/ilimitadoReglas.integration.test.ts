@@ -74,8 +74,6 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
   let staffVenueId: string
   let lagree: string
   let masaje: string
-  let facial: string // hz:cc60a312:D1: segundo servicio de pago
-  let toalla: string // y uno gratis
   let pack: string
   const ana = { id: '', email: `ana-ili-${RUN}@test.com`, phone: `+52${String(RUN).slice(-10)}` }
   const carla = { id: '', email: `carla-ili-${RUN}@test.com` }
@@ -145,23 +143,6 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
         select: { id: true },
       })
     ).id
-    const servicio = async (nombre: string, precio: number) =>
-      (
-        await prisma.product.create({
-          data: {
-            venueId: venue!.id,
-            sku: `ILI-${nombre}-${RUN}`,
-            name: nombre,
-            type: 'APPOINTMENTS_SERVICE',
-            duration: 30,
-            categoryId: category.id,
-            price: new Prisma.Decimal(precio),
-          },
-          select: { id: true },
-        })
-      ).id
-    facial = await servicio('facial', 400)
-    toalla = await servicio('toalla', 0)
     const password = await bcrypt.hash(PASSWORD, 4)
     ana.id = (
       await prisma.customer.create({
@@ -524,32 +505,6 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(res.body.code).toBe('CREDIT_PACK_AFTER_EXPIRY')
       expect(await prisma.reservation.count({ where: { venueId: venue!.id } })).toBe(antes)
       expect(await saldo(balanceId)).toBe(5)
-    })
-
-    // Codex r3 #1 y código r1 #3: una cita de varios servicios pagada con paquete trae un saldo para cada servicio QUE SE COBRA.
-    const dosServicios = (horas: number, segundo: string, balanceIds: string[]) => {
-      const inicio = enPunto(horas)
-      return reservarCita(horas, {
-        productIds: [masaje, segundo],
-        endsAt: new Date(inicio.getTime() + 90 * 60 * 1000).toISOString(),
-        duration: 90,
-        creditItemBalanceIds: balanceIds,
-      })
-    }
-    it('cita de masaje + facial pagando sólo el masaje → CREDITS_DONT_COVER_ALL_SERVICES y nada se crea ni se descuenta', async () => {
-      const { balanceId } = await comprar({ unlimited: false, productId: masaje })
-      const antes = await prisma.reservation.count({ where: { venueId: venue!.id } })
-      const res = await dosServicios(7 * 24, facial, [balanceId])
-      expect(res.status).toBe(400)
-      expect(res.body.code).toBe('CREDITS_DONT_COVER_ALL_SERVICES')
-      expect(await prisma.reservation.count({ where: { venueId: venue!.id } })).toBe(antes)
-      expect(await saldo(balanceId)).toBe(5)
-    })
-    it('cita de masaje + toalla gratis pagando el masaje → pasa (lo gratis no pide paquete)', async () => {
-      const { balanceId } = await comprar({ unlimited: false, productId: masaje })
-      const res = await dosServicios(8 * 24, toalla, [balanceId])
-      expect(res.status).toBe(201)
-      expect(await saldo(balanceId)).toBe(4)
     })
   })
 

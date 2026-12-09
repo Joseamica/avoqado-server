@@ -107,25 +107,3 @@ it('regresión D11: recanjeDeUnCambio solo (otra ficha sin esTraspaso) sí se fr
   const tx = txFalsa({ claseEmpieza: new Date('2027-01-04T15:00:00.000Z'), expiresAt: VENCE })
   await expect(canjear(tx, { recanjeDeUnCambio: true })).rejects.toMatchObject({ code: 'CREDIT_PACK_AFTER_EXPIRY' })
 })
-
-describe('redeemCreditsForReservation — cita que no cubre todos sus servicios (hz:cc60a312:D1)', () => {
-  const cita = { claseEmpieza: new Date('2026-12-30T15:00:00.000Z'), expiresAt: VENCE, conClase: false }
-  it('un saldo para 1 de 2 servicios que se cobran se rechaza sin descontar', async () => {
-    const tx = txFalsa(cita)
-    await expect(
-      canjear(tx, { contexto: 'CITA', expectedProductIds: ['prod-1', 'prod-2'], serviciosPorCubrir: ['prod-1', 'prod-2'] }),
-    ).rejects.toMatchObject({ statusCode: 400, code: 'CREDITS_DONT_COVER_ALL_SERVICES' })
-  })
-  it('el servicio sin saldo es gratis (no está en serviciosPorCubrir): pasa', async () => {
-    const tx = txFalsa(cita)
-    await expect(
-      canjear(tx, { contexto: 'CITA', expectedProductIds: ['prod-1', 'prod-2'], serviciosPorCubrir: ['prod-1'] }),
-    ).resolves.toMatchObject({
-      redeemed: true,
-    })
-  })
-  it('regresión: sin la marca (otros llamadores) se comporta como hoy', async () => {
-    const tx = txFalsa(cita)
-    await expect(canjear(tx, { contexto: 'CITA', expectedProductIds: ['prod-1', 'prod-2'] })).resolves.toMatchObject({ redeemed: true })
-  })
-})

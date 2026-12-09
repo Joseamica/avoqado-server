@@ -1058,15 +1058,13 @@ export async function createReservation(req: Request, res: Response, next: NextF
       productIds: req.body.productIds,
     })
     const incomingProductIds = normalizedProducts.productIdsWasProvided ? normalizedProducts.productIds : []
-    let serviciosQueSeCobran: string[] = []
     req.body.productId = normalizedProducts.leadProductId
     if (normalizedProducts.productIdsWasProvided) req.body.productIds = incomingProductIds
     if (incomingProductIds.length > 0) {
       const products = await prisma.product.findMany({
         where: { id: { in: incomingProductIds }, venueId: venue.id },
-        select: { id: true, type: true, duration: true, durationMinutes: true, price: true },
+        select: { id: true, type: true, duration: true, durationMinutes: true },
       })
-      serviciosQueSeCobran = products.filter(p => p.price.gt(0)).map(p => p.id)
       if (products.length !== incomingProductIds.length) {
         throw new BadRequestError('Uno o mas productos no pertenecen a este venue')
       }
@@ -1465,7 +1463,6 @@ export async function createReservation(req: Request, res: Response, next: NextF
               customerPhone: req.body.guestPhone,
               expectedProductIds:
                 incomingProductIds.length > 0 ? incomingProductIds : req.body.productId ? [req.body.productId] : undefined,
-              serviciosPorCubrir: serviciosQueSeCobran,
             })
             creditRedeemed = result.redeemed
             creditsUsed = result.creditsUsed
