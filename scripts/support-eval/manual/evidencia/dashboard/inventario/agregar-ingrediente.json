@@ -1,37 +1,37 @@
 {
   "pagina": "dashboard/inventario/agregar-ingrediente",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a",
+  "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 422,
+      "linea": 426,
       "cita": "url: 'inventory/ingredients',"
     },
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1213,
+      "linea": 1190,
       "cita": "title: t('sidebar:routes.inventory'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 155,
+      "linea": 157,
       "cita": "\"inventory\": \"Inventario\","
     },
     {
       "paso": 1,
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 1022,
+      "linea": 1041,
       "cita": "{ path: 'ingredients', element: <RawMaterials /> }, // Ingredients = Raw Materials"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Inventory/RawMaterials.tsx",
-      "linea": 962,
+      "linea": 973,
       "cita": "{t('rawMaterials.add')}"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 462,
+      "linea": 553,
       "cita": "<FieldLabel htmlFor=\"name\" label={t('rawMaterials.fields.name')} required />"
     },
     {
@@ -55,25 +55,25 @@
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 474,
+      "linea": 565,
       "cita": "<FieldLabel htmlFor=\"sku\" label={t('rawMaterials.fields.sku')} required helpKey=\"rawMaterials.fieldHelp.sku\" />"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 485,
+      "linea": 576,
       "cita": "onClick={handleGenerateSku}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 201,
+      "linea": 204,
       "cita": "\"autoGenerateSkuTooltip\": \"Generar un SKU único automáticamente\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 509,
+      "linea": 600,
       "cita": "<FieldLabel htmlFor=\"category\" label={t('rawMaterials.fields.category')} required />"
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 523,
+      "linea": 614,
       "cita": "<FieldLabel htmlFor=\"unit\" label={t('rawMaterials.fields.unit')} required helpKey=\"rawMaterials.fieldHelp.unit\" />"
     },
     {
@@ -97,19 +97,19 @@
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 85,
+      "linea": 124,
       "cita": "category: 'OTHER',"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 87,
+      "linea": 126,
       "cita": "unit: 'KILOGRAM',"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 561,
+      "linea": 658,
       "cita": "label={t('rawMaterials.fields.currentStock')}"
     },
     {
@@ -121,7 +121,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 586,
+      "linea": 681,
       "cita": "label={t('rawMaterials.fields.minimumStock')}"
     },
     {
@@ -133,7 +133,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 609,
+      "linea": 702,
       "cita": "label={t('rawMaterials.fields.reorderPoint')}"
     },
     {
@@ -145,19 +145,19 @@
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 660,
+      "linea": 753,
       "cita": "<SectionHeader icon={DollarSign} title={t('rawMaterials.costCalculator.sectionTitle')} />"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 217,
+      "linea": 232,
       "cita": "\"sectionTitle\": \"Costo y Compra\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 745,
+      "linea": 839,
       "cita": "label={t('rawMaterials.fields.costPerUnit')}"
     },
     {
@@ -169,25 +169,67 @@
     {
       "paso": 5,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 449,
-      "cita": "{t('save')}"
+      "linea": 946,
+      "cita": "<FieldLabel htmlFor=\"ivaCompra\" label={t('rawMaterials.ivaCompra.label')} />"
     },
     {
       "paso": 5,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 223,
+      "cita": "\"label\": \"IVA de compra\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
+      "linea": 26,
+      "cita": "const IVA_COMPRA_DE_FABRICA: IvaCompra = 'IVA_16'"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
+      "linea": 948,
+      "cita": "options={ivaCompraOptions}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 226,
+      "cita": "\"IVA_16\": \"16 %\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 227,
+      "cita": "\"IVA_0\": \"Tasa 0 %\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 228,
+      "cita": "\"EXENTO\": \"Exento\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
+      "linea": 540,
+      "cita": "{t('save')}"
+    },
+    {
+      "paso": 6,
       "archivo": "src/locales/es/inventory.json",
       "linea": 11,
       "cita": "\"save\": \"Guardar\","
     },
     {
-      "paso": 5,
+      "paso": 6,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 298,
+      "linea": 364,
       "cita": "title: t('rawMaterials.messages.created'),"
     },
     {
-      "paso": 5,
+      "paso": 6,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 166,
+      "linea": 167,
       "cita": "\"created\": \"Ingrediente creada exitosamente\","
     }
   ],
@@ -195,29 +237,29 @@
     {
       "permiso": "inventory:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 990
+      "linea": 1009
     },
     {
       "permiso": "inventory:create",
       "archivo": "src/pages/Inventory/RawMaterials.tsx",
-      "linea": 956
+      "linea": 967
     },
     {
       "permiso": "inventory:create",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 248
+      "linea": 382
     }
   ],
   "plan": [
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "src/pages/Inventory/RawMaterials.tsx",
-      "linea": 914
+      "linea": 917
     },
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 118
+      "linea": 252
     }
   ],
   "sinInternet": [],
@@ -225,42 +267,42 @@
     {
       "ruta": "Problema: campos requeridos",
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 465
+      "linea": 556
     },
     {
       "ruta": "Problema: SKU requerido",
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 476
+      "linea": 567
     },
     {
       "ruta": "Problema: stock actual requerido al crear",
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 569
+      "linea": 666
     },
     {
       "ruta": "Problema: mínimo y reorden requeridos",
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 594
+      "linea": 689
     },
     {
       "ruta": "Problema: reorden requerido",
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 617
+      "linea": 710
     },
     {
       "ruta": "Problema: costo requerido",
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 785
+      "linea": 879
     },
     {
       "ruta": "Problema: texto Requerido",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1095
+      "linea": 1176
     },
     {
       "ruta": "Problema: perecedero pide vida útil",
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 850
+      "linea": 983
     },
     {
       "ruta": "Problema: textos de perecedero",
@@ -275,42 +317,107 @@
     {
       "ruta": "Problema: mínimo mayor que reorden",
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 380
+      "linea": 448
     },
     {
       "ruta": "Problema: texto mínimo y reorden",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1106
+      "linea": 1187
     },
     {
       "ruta": "Problema: SKU repetido",
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 310
+      "linea": 376
     },
     {
       "ruta": "Problema: texto SKU repetido",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 101
+      "linea": 102
     },
     {
-      "ruta": "T11-10: el panel reintenta una vez cualquier petición tras un error de red, sin llave",
-      "archivo": "src/api.ts",
+      "ruta": "Problema: costo en cero sin «Lo hacemos aquí»",
+      "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
+      "linea": 473
+    },
+    {
+      "ruta": "Problema: texto del costo en cero",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1188
+    },
+    {
+      "ruta": "Problema: casilla Lo hacemos aquí",
+      "archivo": "src/locales/es/inventory.json",
       "linea": 98
     },
     {
-      "ruta": "T11-10: el reintento",
+      "ruta": "T11-10: un alta sin llave de repetición no se reenvía sola; si se pierde la respuesta, el aviso de error puede salir aunque ya se guardó",
       "archivo": "src/api.ts",
-      "linea": 101
+      "linea": 168
+    },
+    {
+      "ruta": "T11-10: la regla de qué se repite solo",
+      "archivo": "src/api.ts",
+      "linea": 130
+    },
+    {
+      "ruta": "T11-10: el aviso de cualquier otro error",
+      "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
+      "linea": 379
     },
     {
       "ruta": "T11-10: el SKU repetido lo dice el servidor (puede ser el del primer intento)",
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 310
+      "linea": 376
     },
     {
       "ruta": "T11-10: el stock mínimo se revisa antes de mandar",
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 380
+      "linea": 448
+    },
+    {
+      "ruta": "IVA: el selector «IVA de compra» está en la sección Costo y Compra",
+      "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
+      "linea": 945
+    },
+    {
+      "ruta": "IVA: el texto de ayuda dice que lo usa la orden de compra",
+      "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
+      "linea": 953
+    },
+    {
+      "ruta": "IVA: texto de ayuda",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 224
+    },
+    {
+      "ruta": "IVA: al editar un ingrediente, el IVA de compra se guarda sólo si se cambió",
+      "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
+      "linea": 494
+    },
+    {
+      "ruta": "IVA: Editar en el menú de tres puntos del ingrediente",
+      "archivo": "src/pages/Inventory/RawMaterials.tsx",
+      "linea": 878
+    },
+    {
+      "ruta": "IVA: Editar pide permiso para editar inventario",
+      "archivo": "src/pages/Inventory/RawMaterials.tsx",
+      "linea": 868
+    },
+    {
+      "ruta": "IVA: la ventana de edición se llama Editar Ingrediente",
+      "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
+      "linea": 536
+    },
+    {
+      "ruta": "IVA: la orden de compra toma el IVA de cada renglón del IVA de compra del ingrediente",
+      "archivo": "src/pages/Inventory/PurchaseOrders/components/PurchaseOrderWizard.tsx",
+      "linea": 333
+    },
+    {
+      "ruta": "IVA: la orden guardada enseña el IVA que se guardó en cada renglón",
+      "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
+      "linea": 840
     }
   ],
   "aparato": {

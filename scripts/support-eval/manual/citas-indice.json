@@ -9112,11 +9112,11 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/inventory.routes.ts": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -9342,12 +9342,6 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productWizard.service.ts": [
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
-      }
-    ],
-    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/purchaseOrder.service.ts": [
-      {
-        "pagina": "dashboard/inventario/crear-orden-de-compra",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
@@ -9664,11 +9658,7 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
-      },
-      {
-        "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
@@ -9804,11 +9794,11 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -10266,7 +10256,7 @@
     "avoqado-web-dashboard:src/locales/es/inventory.json": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -10386,7 +10376,7 @@
     "avoqado-web-dashboard:src/locales/es/purchaseOrders.json": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
@@ -10550,7 +10540,7 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -10935,6 +10925,14 @@
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx": [
       {
+        "pagina": "dashboard/inventario/agregar-ingrediente",
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
+      },
+      {
+        "pagina": "dashboard/inventario/crear-orden-de-compra",
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
+      },
+      {
         "pagina": "dashboard/inventario/recibir-mercancia",
         "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
       }
@@ -10942,11 +10940,23 @@
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/PurchaseOrdersPage.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
         "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/CampoNumero.tsx": [
+      {
+        "pagina": "dashboard/inventario/crear-orden-de-compra",
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/EditPurchaseOrderFees.tsx": [
+      {
+        "pagina": "dashboard/inventario/crear-orden-de-compra",
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/POActions.tsx": [
@@ -10955,16 +10965,38 @@
         "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
       }
     ],
-    "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/PurchaseOrderWizard.tsx": [
+    "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/PurchaseOrderSave.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/PurchaseOrderWizard.tsx": [
+      {
+        "pagina": "dashboard/inventario/agregar-ingrediente",
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
+      },
+      {
+        "pagina": "dashboard/inventario/crear-orden-de-compra",
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/duplicarOrden.ts": [
+      {
+        "pagina": "dashboard/inventario/crear-orden-de-compra",
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/impuestoDeLaOrden.ts": [
+      {
+        "pagina": "dashboard/inventario/crear-orden-de-compra",
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/RawMaterials.tsx": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -11008,7 +11040,11 @@
     "avoqado-web-dashboard:src/pages/Inventory/components/RawMaterialDialog.tsx": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
+      },
+      {
+        "pagina": "dashboard/inventario/crear-orden-de-compra",
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/WasteLogDialog.tsx": [
@@ -11732,11 +11768,11 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -11897,6 +11933,12 @@
       {
         "pagina": "dashboard/equipo/editar-persona",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/services/purchaseOrder.service.ts": [
+      {
+        "pagina": "dashboard/inventario/crear-orden-de-compra",
+        "sourceRef": "68347528d8ae17c23d65d9466bde79571475b1e3"
       }
     ],
     "avoqado-web-dashboard:src/services/reports/salesSummary.service.ts": [

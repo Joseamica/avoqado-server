@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T19:04:38.077Z",
-  "approvedHash": "c64665fc5dd5b029b25e6b441a29453e4bbe21504c70288f9af6955f96ae2248",
+  "approvedAt": "2026-12-09T21:14:12.760Z",
+  "approvedHash": "c3bdffcd9acebc9d90ea4e932d7c4ea204b7ac755b837e19edd1c7566db6dfee",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -738,7 +738,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
-      "sha256": "0043cbac5882de19ad1e7ff159a0e708c19f61b0687f710d5b07ce9cb62503fe",
+      "sha256": "72d4a84a00550f3c357a5e2ab670a6bfef53a353ce7f3c04d22e92d4a051174f",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -747,7 +747,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/crear-orden-de-compra": {
-      "sha256": "d3fa9c90a7c66cb7d985892c0eb6f36af9e534956d2ac41909d244b13493128d",
+      "sha256": "67c171bb2833ca8ec34e6bff28048c530b8a81694e4179f34d56b4c6fbf21d6d",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -774,7 +774,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "3fa8ef8aea2fe002042206a50363cc0e944add15b98776b8c580a68eebf22616",
+      "sha256": "e0e13cb055bf586d8886f07a02723b797e90176a7270890e3124bedf5f3aa84b",
       "requiredPermissions": [
         "inventory:update"
       ],

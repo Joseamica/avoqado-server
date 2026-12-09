@@ -15,7 +15,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-11-26
+lastVerified: 2026-12-09
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-inventario
@@ -47,6 +47,14 @@ keywords:
   - crear orden está apagado mientras guardo el proveedor
   - escríbelo sin comas
   - no se pudo guardar la configuración del re-orden automático
+  - el IVA sale mal en la orden de compra
+  - el IVA de la orden de compra es de más
+  - ¿dónde pongo el IVA del insumo?
+  - la tortilla no lleva IVA
+  - insumo exento en la orden de compra
+  - Editar tarifas no deja cambiar el IVA
+  - no encuentro añadir impuesto en la orden
+  - IVA estimado y total estimado de la orden
 ---
 
 ## Antes de empezar
@@ -61,7 +69,7 @@ creados por el equipo, mientras que órdenes de compra y rentabilidad requieren 
 ## Pasos
 
 1. Abre **Inventario > Pedidos** para revisar pedidos a proveedores.
-2. Verifica proveedor, ingredientes, cantidades, costo, estado y fecha esperada.
+2. Verifica proveedor, ingredientes, cantidades, costo, IVA, estado y fecha esperada.
 3. Usa **Conteos de inventario** para auditar recuentos físicos y diferencias.
 4. Revisa **Transferencias** cuando existan movimientos entre ubicaciones o áreas.
 5. Consulta **Reabastecimientos pendientes** para identificar necesidades cuando la pantalla esté disponible.
@@ -73,7 +81,8 @@ creados por el equipo, mientras que órdenes de compra y rentabilidad requieren 
 1. Abre el correo del reorden y toca **Revisar y enviar**. También puedes abrir **Inventario > Pedidos > Por enviar** en el panel.
    Si **Por enviar** no carga, toca **Reintentar** en esa lista o abre el folio desde el aviso del reorden.
 2. Si el panel pide iniciar sesión, usa tu cuenta con permiso para gestionar el inventario de esa sucursal.
-3. Revisa el proveedor, su correo, la dirección de entrega, las cantidades y el **Total con IVA**. Toca **Enviar al proveedor** para confirmar.
+3. Revisa el proveedor, su correo, la dirección de entrega, las cantidades y el **Total con IVA**, que suma el IVA de cada insumo
+   (un insumo en **Tasa 0 %** o **Exento** no lleva IVA). Toca **Enviar al proveedor** para confirmar.
    Si el botón está apagado y ves «El reorden automático está apagado», actívalo en **Inventario > Re-orden automático**. Si el aviso
    dice que el reorden automático no está incluido en tu plan actual, revisa **Tu plan**. Si el panel avisa que no pudo actualizar
    la lista, toca **Reintentar** para revisar los datos vigentes antes de enviar.
@@ -127,8 +136,20 @@ Si una orden de compra no actualiza stock, revisa si fue recibida o sigue pendie
 movimientos posteriores. Si una transferencia no aparece, confirma sucursal y rango de fechas. Si rentabilidad muestra margen bajo, valida
 receta, costo de ingrediente y precio de venta antes de cambiar el producto.
 
-Si al guardar una orden de compra ves **Escríbelo sin comas y con punto decimal**, escribe cantidades, precios e impuestos sin comas de
-miles y con punto decimal (1500 o 1.5). Si ves **La orden cambió mientras la editabas; ábrela de nuevo.**, revisa la versión vigente que
+Cada insumo trae su propio **IVA de compra** (**16 %**, **Tasa 0 %** o **Exento**), que se cambia en **Inventario > Ingredientes**:
+toca los tres puntos del insumo, **Editar**, cambia **IVA de compra** y **Guardar**. Todos empiezan en **16 %**, así que si el IVA de una
+orden sale de más, revisa ahí los insumos que no llevan IVA (la tortilla, por ejemplo). Un artículo de reventa toma el IVA de venta de su
+producto. En **Crear Orden** la columna **IVA** de cada renglón lo muestra, y abajo salen **IVA estimado** y **Total estimado**: el IVA real
+es el de la factura del proveedor, y tú no eliges ningún impuesto (ya no hay **Añadir impuesto**). Al abrir una orden verás la columna
+**IVA** y, si tiene dos tasas, el desglose por tasa. Las órdenes ya guardadas conservan el IVA con que se crearon: para ponerles el nuevo,
+abre **Editar** (borrador o rechazada) o toca **Duplicar**. En una orden con IVA por renglón, **Editar tarifas** sólo cambia la comisión.
+Las órdenes creadas antes de este cambio llevan un solo IVA para toda la orden, se ven y se ajustan como antes, y en ellas **Editar tarifas**
+sí cambia el impuesto. Si marcas un artículo como dañado o no tramitado, el total ajustado le quita el IVA con la tasa de ese artículo.
+Si un renglón dice **IVA…**, espera a que cargue el catálogo; si dice **Este insumo ya no está activo: cámbialo o quítalo**, elige otro
+artículo o quita el renglón.
+
+Si al guardar una orden de compra ves **Escríbelo sin comas y con punto decimal**, escribe cantidades, precios y comisión (o el impuesto de una
+orden antigua) sin comas de miles y con punto decimal (1500 o 1.5). Si ves **La orden cambió mientras la editabas; ábrela de nuevo.**, revisa la versión vigente que
 aparece junto a lo que escribiste. Abre **Editar** o **Editar tarifas** de nuevo para aplicar tu cambio sobre esa versión. Si ves **Esta
 captura ya se guardó con otros datos. Ábrela de nuevo.**, abre la orden de nuevo antes de editarla.
 
