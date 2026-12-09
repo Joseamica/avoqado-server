@@ -132,7 +132,7 @@ describe.each([
   it('aplicar a mano desde la lista de la TPV un premio de Ana se rechaza', async () => {
     const orden = await nuevaOrden(cliente())
     await expect(applyPredefinedDiscount(venueId, orden.id, permanenteId, staffVenueId)).rejects.toThrow(
-      'This discount cannot be applied to this order',
+      'Este descuento no aplica a esta cuenta',
     )
     expect(await descuentosDe(orden.id)).toEqual([])
   })
@@ -156,7 +156,7 @@ describe('en la cuenta de Ana', () => {
 
   // Codex r4 #1: a la dueña su premio le compite con la MISMA prioridad que antes. Con el permanente sin acumular (como lo emite el
   // emisor), una promoción manual mejor y de más prioridad sigue entrando; si el premio subiera a la prioridad de asignación (+100),
-  // la desplazaría y la caja contestaría «This discount cannot be applied to this order».
+  // la desplazaría y la caja contestaría «Este descuento no aplica a esta cuenta».
   it('con su permanente sin acumular, la cajera le sigue pudiendo poner una promoción manual mejor', async () => {
     const promo20 = await prisma.discount.create({
       data: { venueId, name: 'Promo 20', type: 'PERCENTAGE', value: 20, scope: 'ORDER', active: true, isAutomatic: false, priority: 10 },
