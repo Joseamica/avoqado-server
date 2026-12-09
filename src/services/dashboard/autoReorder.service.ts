@@ -94,7 +94,8 @@ export function renglonesQueCabenEnElTope(candidatos: SugerenciaDeReorden[], top
 
 /**
  * D46 (hz:77bc0e80:D46): los proveedores cuyo pedido, con ESTOS renglones, queda bajo su «orden mínima»: el total con IVA que la orden
- * guardaría (el mismo que gasta el tope: una prueba los amarra al centavo), sobre el pedido completo y no insumo por insumo.
+ * guardaría (el mismo que gasta el tope: una prueba los amarra al centavo; cada renglón al centavo, como lo guarda la orden desde
+ * D51), sobre el pedido completo y no insumo por insumo.
  */
 export function proveedoresBajoElMinimo(renglones: SugerenciaDeReorden[]) {
   const pedidos = new Map<string, { supplier: string; minimumOrder: number; subtotal: Decimal }>()
@@ -102,7 +103,9 @@ export function proveedoresBajoElMinimo(renglones: SugerenciaDeReorden[]) {
     const proveedor = s.suggestion.recommendedSupplier!
     if (!proveedor.minimumOrder) continue
     const pedido = pedidos.get(proveedor.id) ?? { supplier: proveedor.name, minimumOrder: proveedor.minimumOrder, subtotal: new Decimal(0) }
-    pedido.subtotal = pedido.subtotal.add(new Decimal(s.suggestion.suggestedQuantity).mul(proveedor.effectivePrice))
+    pedido.subtotal = pedido.subtotal.add(
+      importeDelRenglon({ unitPrice: proveedor.effectivePrice, quantityOrdered: s.suggestion.suggestedQuantity }),
+    )
     pedidos.set(proveedor.id, pedido)
   }
   const cortos = new Map<string, { supplier: string; minimumOrder: number; orderTotal: number; missing: number }>()
@@ -147,7 +150,13 @@ export function renglonesQueSePiden(candidatos: SugerenciaDeReorden[], tope: Dec
     yaDecididos.add(proveedor)
     const antes = subtotalPorProveedor.get(proveedor) ?? new Decimal(0)
     const despues = bloque.reduce(
-      (suma, o) => suma.add(new Decimal(o.suggestion.suggestedQuantity).mul(o.suggestion.recommendedSupplier!.effectivePrice)),
+      (suma, o) =>
+        suma.add(
+          importeDelRenglon({
+            unitPrice: o.suggestion.recommendedSupplier!.effectivePrice,
+            quantityOrdered: o.suggestion.suggestedQuantity,
+          }),
+        ),
       antes,
     )
     const conEste = gastado.sub(totalConIva(antes)).add(totalConIva(despues))
