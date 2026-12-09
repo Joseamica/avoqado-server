@@ -56,6 +56,7 @@ import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRece
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { utcTs } from '../../utils/sqlDates'
 import { centavos, conTarifa, interruptorDeLotes, tomarDelLote, valorDeLaEntrega } from '../inventory/importeDelLote'
+import { rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import {
   calcularTotalesDeOrden,
   importeDelRenglon,
@@ -1580,6 +1581,10 @@ export async function receivePurchaseOrder(
   // bitácora de los lotes va después del commit.
   // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
   const { prendido: lotesConImporte } = interruptorDeLotes()
+  // T10, prendido: sin «vi» la cantidad con más de 3 decimales se rechaza antes de la transacción (con «vi» ya se rechazaba arriba).
+  if (!conVi)
+    for (const v of validatedItems)
+      rechazarSiExcedeLaPrecision(lotesConImporte, v.receivedItem.quantityReceived, v.orderItem.rawMaterial?.name)
   const { batches: createdBatches, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       // 🔴 La orden se bloquea SIEMPRE (hz:a66e7173:D1): es el mismo candado con que entran el renglón, «Recibir todo», «No
@@ -2122,6 +2127,8 @@ export async function updatePurchaseOrderItemStatus(
   // intento que se confirmó.
   // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
   const { prendido: lotesConImporte } = interruptorDeLotes()
+  // T10, prendido: la cantidad recibida con más de 3 decimales se rechaza antes de bloquear nada (con «vi» ya se rechaza dentro).
+  if (data.quantityReceived != null) rechazarSiExcedeLaPrecision(lotesConImporte, data.quantityReceived)
   const { asientos, insumos, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []

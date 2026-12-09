@@ -11,6 +11,7 @@ import { MovementType, Prisma, RawMaterialMovementType, StockCountStatus } from 
 import { checkAndCreateLowStockAlert } from '../dashboard/rawMaterial.service'
 import { crearLoteEnTx, deductStockFIFOInTx } from '../dashboard/fifoBatch.service'
 import { centavos, interruptorDeLotes } from '../inventory/importeDelLote'
+import { rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { logAction } from '../dashboard/activity-log.service'
 import { computeInventoryAvailability } from '../dashboard/product.dashboard.service'
@@ -533,6 +534,10 @@ export async function updateStockCount(
   if (negativo) {
     throw new BadRequestError('La cantidad contada no puede ser negativa')
   }
+  // T10 (hz:77bc0e80:D41), prendido: lo contado con más de 3 decimales se rechaza antes de escribir (su columna guarda 3 y el ajuste
+  // del conteo valdría una cantidad que no entró). Apagado, lo de hoy.
+  const { prendido } = interruptorDeLotes()
+  for (const item of items) rechazarSiExcedeLaPrecision(prendido, item.counted)
 
   return prisma.$transaction(async tx => {
     const locked = await lockStockCount(tx, countId, venueId)

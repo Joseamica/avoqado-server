@@ -792,6 +792,8 @@ export async function deductStockFIFO(
     fence?: PostingFence
     /** Sólo la venta (extras ADDITION): lo que los lotes no cubren se resta igual y el saldo queda en negativo (D14). */
     faltanteEnNegativo?: boolean
+    /** Lotes con importe: el interruptor que quien llama ya leyó para su operación (T10); sin él, se lee aquí como hoy. */
+    prendido?: boolean
   },
 ): Promise<any[]> {
   return await withSerializableRetry(

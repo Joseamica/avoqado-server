@@ -30,6 +30,7 @@ import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUp
 import type { PostingFence } from '../inventory/postingFence'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import { centavos, interruptorDeLotes } from '../inventory/importeDelLote'
+import { TOPE_DEL_IMPORTE_A_CENTAVOS, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { claseDeLaVenta, creditoDeVentaNueva, guardarCreditoDelRegreso, ventaDelReembolso } from '../inventory/regresoConImporte'
 
 function calculateRawMaterialRecipeCostV1(
@@ -234,6 +235,13 @@ export async function getRawMaterial(venueId: string, rawMaterialId: string): Pr
   return rawMaterial as any
 }
 
+/** El texto del tope del ajuste que agrega; el alta (R12) dice lo mismo. */
+function textoDelTopeDelImporte(cantidad: Decimal.Value, impacto: Decimal): string {
+  return `La cantidad ingresada (${cantidad}) genera un impacto de costo de ${impacto.toFixed(
+    2,
+  )} que excede el máximo permitido. Verifica la cantidad — es posible que tenga ceros de más.`
+}
+
 /**
  * Create a new raw material
  */
@@ -269,6 +277,15 @@ export async function createRawMaterial(
   // (the same atomicity flaw that orphaned a batch in adjustStock, firma #27).
   // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor para el lote y su movimiento.
   const { prendido } = interruptorDeLotes()
+  if (data.currentStock > 0) {
+    // T10, prendido: la existencia inicial con más de 3 decimales, o que vale desde $999,999.995 (R12: a centavos ya es
+    // $1,000,000.00), se rechaza antes de crear nada. Apagado, lo de hoy.
+    rechazarSiExcedeLaPrecision(prendido, data.currentStock, data.name)
+    const valor = new Decimal(data.currentStock).mul(data.costPerUnit || 0).abs()
+    if (prendido && valor.greaterThanOrEqualTo(TOPE_DEL_IMPORTE_A_CENTAVOS)) {
+      throw new AppError(textoDelTopeDelImporte(data.currentStock, valor), 400)
+    }
+  }
   const { rawMaterial, batch } = await prisma.$transaction(async tx => {
     const createdRm = await tx.rawMaterial.create({
       data: {
@@ -710,6 +727,9 @@ export async function adjustStock(
   if (movementType === RawMaterialMovementType.TRANSFER_OUT || movementType === RawMaterialMovementType.TRANSFER_IN) {
     throw new AppError('Los movimientos de traslado solo pueden generarse desde el flujo de traslados entre sucursales', 400)
   }
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos y de la
+  // salida FIFO (que la recibe en `prendido`).
+  const { prendido, loadedAt } = interruptorDeLotes()
   const rawMaterial = await prisma.rawMaterial.findFirst({
     where: { id: rawMaterialId, venueId },
   })
@@ -717,6 +737,8 @@ export async function adjustStock(
   if (!rawMaterial) {
     throw new AppError(INSUMO_NO_ENCONTRADO, 404)
   }
+  // T10, prendido: más de 3 decimales se rechaza antes de escribir (la existencia guarda 3 y redondearía en silencio).
+  rechazarSiExcedeLaPrecision(prendido, data.quantity, rawMaterial.name)
 
   const previousStock = rawMaterial.currentStock
   const newStock = previousStock.add(data.quantity)
@@ -742,6 +764,7 @@ export async function adjustStock(
       reason: data.reason,
       reference: data.reference,
       createdBy: staffId,
+      prendido,
     })
 
     // Fetch updated raw material
@@ -758,22 +781,16 @@ export async function adjustStock(
     // (Same unit here → createStockBatch does not re-normalize the cost, so this
     // projection matches the movement's costImpact exactly.)
     // Un regreso no entra al costo de hoy (D33): su tope lo pone la columna dentro de la transacción (Codex D33 código r1 #8).
+    // Prendido el importe nace a centavos: desde $999,999.995 ya es $1,000,000.00 y no cabe (T10, Codex plan r3 #8).
     const projectedCostImpact = rawMaterial.costPerUnit.mul(data.quantity).abs()
-    if (!regreso && projectedCostImpact.greaterThanOrEqualTo(1_000_000)) {
-      throw new AppError(
-        `La cantidad ingresada (${data.quantity}) genera un impacto de costo de ${projectedCostImpact.toFixed(
-          2,
-        )} que excede el máximo permitido. Verifica la cantidad — es posible que tenga ceros de más.`,
-        400,
-      )
+    if (!regreso && projectedCostImpact.greaterThanOrEqualTo(prendido ? TOPE_DEL_IMPORTE_A_CENTAVOS : 1_000_000)) {
+      throw new AppError(textoDelTopeDelImporte(data.quantity, projectedCostImpact), 400)
     }
 
     // Create the batch, update currentStock and record the movement atomically.
     // Previously createStockBatch ran OUTSIDE this transaction, so any later
     // failure (this overflow, a timeout, etc.) left an orphan batch in FIFO.
     // Un cruce con una venta del mismo insumo (40P01) repite la transacción completa (hz:a66e7173:D1): sólo escribe en la base.
-    // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
-    const { prendido, loadedAt } = interruptorDeLotes()
     const { batch, updated } = await withDeadlockRetry(
       async tx => {
         // E15/E16, prendido: el ajuste que agrega por un reembolso (con renglón, o sin él con la referencia del reembolso) es un

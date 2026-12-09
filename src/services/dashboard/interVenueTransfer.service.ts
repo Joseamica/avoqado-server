@@ -19,6 +19,7 @@ import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/
 import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costRecalculationTrigger.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
+import { rechazarSiExcedeLaPrecision } from '@/services/inventory/precisionDelInventario'
 import {
   centavos,
   importeInicial,
@@ -638,6 +639,8 @@ export async function receiveInterVenueTransfer(
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
   // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la recepción. Apagado, la consulta, el `data` y los números de hoy.
   const { prendido } = interruptorDeLotes()
+  // T10, prendido: lo recibido con más de 3 decimales se rechaza antes de bloquear nada (hoy entra redondeado: 1.0004 → 1.000).
+  for (const item of input.items) rechazarSiExcedeLaPrecision(prendido, item.quantity)
   // El cuerpo se puede repetir (40001, 55P03, 40P01): lo que se usa afuera sale de su RETORNO, nunca de una variable de afuera.
   // `null` = una repetición de la misma recepción; si no, los insumos del destino cuyo costo se movió.
   const insumosRecibidos = await withSerializableRetry(
@@ -940,6 +943,8 @@ export async function resolveInterVenueTransferVariance(
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
   // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la resolución.
   const { prendido } = interruptorDeLotes()
+  // T10, prendido: la diferencia con más de 3 decimales se rechaza antes de bloquear nada (su columna guarda 3 y redondearía).
+  for (const item of input.items) rechazarSiExcedeLaPrecision(prendido, item.quantity)
   let replayed = false
   await withSerializableRetry(async tx => {
     await lockTransfer(tx, transferId)

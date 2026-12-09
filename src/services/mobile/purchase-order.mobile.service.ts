@@ -27,6 +27,7 @@ import {
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { interruptorDeLotes } from '../inventory/importeDelLote'
+import { rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../shared/renglonDeCompra'
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
@@ -503,6 +504,11 @@ export async function receiveStock(
   const firma = llave ? firmaDeLaRecepcion(items) : ''
   // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por recepción, también a través de los reintentos.
   const { prendido: lotesConImporte } = interruptorDeLotes()
+  // T10, prendido: sin número de envío ni «vi», más de 3 decimales se rechaza antes de la transacción (con ellos ya se rechazaba).
+  if (!conPrecondicion)
+    for (const i of items.filter(enviado)) {
+      rechazarSiExcedeLaPrecision(lotesConImporte, i.receivedQuantity, po.items.find(r => r.id === i.itemId)?.rawMaterial?.name)
+    }
   const { asientos, insumos, yaRegistrada, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []

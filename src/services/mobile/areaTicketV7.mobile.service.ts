@@ -3564,7 +3564,7 @@ const COSTO_MAXIMO_DECIMAL_10_4 = new Prisma.Decimal('999999.9999')
  * Las salidas se buscan en una ventana de minutos alrededor de la primera: la misma transacción las escribió, y así la consulta
  * no recorre el historial entero del insumo (sólo hay índice por insumo y por fecha, no por `reference`).
  */
-async function costoConQueSalioLaReserva(
+export async function costoConQueSalioLaReserva(
   tx: Prisma.TransactionClient,
   venueId: string,
   reservation: { id: string; inventoryId: string; quantityBaseUnits: Prisma.Decimal; inventoryMovementId: string | null },
@@ -3641,6 +3641,15 @@ async function costoConQueSalioLaReserva(
   const costo = new Prisma.Decimal((prendido ? fila?.salio : fila?.costo) ?? 0).add(sinCosto)
   const porUnidad = costo.div(cantidad).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
   const importe = prendido ? aCentavos(costo) : undefined
+  // E20 (T10), prendido: si sólo el costo por unidad que se enseña no cabe (p. ej. 0.001 kg que se llevaron $1,500), manda el importe
+  // y sólo ese costo cae al vigente, como `importeAlNacer` al crear un lote. Antes todo el regreso caía al vigente y el lote nuevo
+  // valía `vigente × cantidad`, no lo que salió.
+  const porUnidadNoCabe =
+    porUnidad.greaterThan(COSTO_POR_UNIDAD_MAXIMO) ||
+    porUnidad.mul(reservation.quantityBaseUnits).toDecimalPlaces(4).greaterThan(COSTO_MAXIMO_DECIMAL_10_4)
+  if (importe !== undefined && porUnidadNoCabe && !importe.isNegative() && !importe.greaterThan(COSTO_MAXIMO_DECIMAL_10_4)) {
+    return { porUnidad: vigente, importe }
+  }
   if (
     porUnidad.isNegative() ||
     porUnidad.greaterThan(COSTO_POR_UNIDAD_MAXIMO) ||
