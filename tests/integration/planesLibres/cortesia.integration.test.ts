@@ -11,7 +11,7 @@ import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { runAutoReorderForVenue } from '@/services/dashboard/autoReorder.service'
 import { crearContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { corregirFin, darCortesia, extenderPrueba } from '@/services/planesLibres/cortesia.service'
-import { planQueManda } from '@/services/planesLibres/planQueManda'
+import { llaveDeCancelarElPlan, planQueManda } from '@/services/planesLibres/planQueManda'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
 let mockListos = true
@@ -139,6 +139,38 @@ describe('darCortesia', () => {
     expect(await prisma.contratoLocal.count({ where: { venueId } })).toBe(0)
     expect(await prisma.capabilityGrant.count({ where: { venueId } })).toBe(0)
     expect(await prisma.activityLog.count({ where: { venueId } })).toBe(0)
+  })
+
+  // R1 (Codex b1b r2 #1): «Terminar/Reactivar mi Pro» (setCancelIntent) retiene su candado mientras habla con Stripe. Con el
+  // candado tomado en OTRA conexión, la cortesía no espera ni escribe: 409; suelto, pasa.
+  it('con el candado de «Terminar/Reactivar mi Pro» tomado en otra conexión → 409 COBRO_EN_CURSO sin escribir; suelto, pasa', async () => {
+    const venueId = await negocio()
+    let tomado!: () => void
+    let soltar!: () => void
+    const yaTomado = new Promise<void>(r => (tomado = r))
+    const suelto = new Promise<void>(r => (soltar = r))
+    const retenedor = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${llaveDeCancelarElPlan(venueId)}, 0))::text`
+        tomado()
+        await suelto
+      },
+      { timeout: 30_000 },
+    )
+    await yaTomado
+    try {
+      await expect(darCortesia(venueId, ids.duena, { planId: 'PRO', hasta: new Date(Date.now() + DIA) })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'COBRO_EN_CURSO',
+      })
+      expect(await prisma.contratoLocal.count({ where: { venueId } })).toBe(0)
+      expect(await prisma.activityLog.count({ where: { venueId } })).toBe(0)
+    } finally {
+      soltar()
+      await retenedor
+    }
+    const c = await darCortesia(venueId, ids.duena, { planId: 'PRO', hasta: new Date(Date.now() + DIA) })
+    expect(await planQueManda(venueId, new Date())).toMatchObject({ fuente: 'LOCAL', tipo: 'CORTESIA', contratoId: c.id })
   })
 
   it('con el interruptor apagado → 409 PLANES_LIBRES_APAGADO y no escribe nada', async () => {

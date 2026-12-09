@@ -16,8 +16,7 @@ import Stripe from 'stripe'
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   __esModule: true,
   executeSeatReconciliation: jest.fn().mockResolvedValue(0),
-  restaurarLugares: jest.fn().mockResolvedValue(0),
-  REINTENTOS_DE_RESTAURAR: { retries: 2, initialDelay: 1 },
+  restaurarLugaresSinTumbar: jest.fn().mockResolvedValue(0),
 }))
 
 // Mock the Stripe service module to avoid SDK init at import time.
@@ -69,11 +68,11 @@ jest.mock('@/config/logger', () => ({
 
 import prisma from '@/utils/prismaClient'
 import { fulfillPlanCheckout } from '@/services/stripe.service'
-import { executeSeatReconciliation, restaurarLugares } from '@/services/dashboard/seatReconciliation.service'
+import { executeSeatReconciliation, restaurarLugaresSinTumbar } from '@/services/dashboard/seatReconciliation.service'
 import { handleSubscriptionUpdated, handleSubscriptionDeleted, handleStripeWebhookEvent } from '@/services/stripe.webhook.service'
 
 const execMock = executeSeatReconciliation as jest.Mock
-const reactivateMock = restaurarLugares as jest.Mock
+const reactivateMock = restaurarLugaresSinTumbar as jest.Mock
 const fulfillMock = fulfillPlanCheckout as jest.Mock
 
 function baseplanFeature(overrides: Record<string, unknown> = {}) {
@@ -244,35 +243,17 @@ describe('stripe webhook → seat REACTIVATION hook (re-upgrade to paid plan)', 
     expect(reactivateMock).not.toHaveBeenCalled() // add-ons don't trigger seat reactivation
   })
 
-  it('a reactivation failure never throws (webhook must not fail)', async () => {
+  // R2 (Codex b1b r2 #2): the webhook makes ONE inline attempt, as develop; the retries run detached and never throw (their own
+  // tests: seatReconciliation.service.test, «restaurarLugaresSinTumbar»).
+  it('🔴 the first attempt fails (null): the webhook answers true right away, without retrying inline', async () => {
     ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(baseplanFeature())
-    reactivateMock.mockRejectedValueOnce(new Error('boom'))
+    reactivateMock.mockResolvedValueOnce(null)
     ;(require('@/services/stripe.service').estadoDeLaSuscripcion as jest.Mock).mockResolvedValue('active')
 
     await expect(handleSubscriptionUpdated({ id: 'sub_7', status: 'active' } as Stripe.Subscription)).resolves.toBe(true)
+    expect(reactivateMock).toHaveBeenCalledTimes(1)
     expect(reactivateMock).toHaveBeenCalledWith('venue_1')
-  })
-
-  // C13 (Codex b1b r1 #13): the restore now waits for locks; one busy wait must not leave the team suspended after paying Pro.
-  it('🔴 two failed restores (lock wait) then success: retried, the seats come back, the webhook still answers true', async () => {
-    ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(baseplanFeature())
-    const espera = Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
-    reactivateMock.mockRejectedValueOnce(espera).mockRejectedValueOnce(espera).mockResolvedValueOnce(2)
-    ;(require('@/services/stripe.service').estadoDeLaSuscripcion as jest.Mock).mockResolvedValue('active')
-
-    await expect(handleSubscriptionUpdated({ id: 'sub_7b', status: 'active' } as Stripe.Subscription)).resolves.toBe(true)
-    expect(reactivateMock).toHaveBeenCalledTimes(3)
-    expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining('failed to reactivate'), expect.anything())
-  })
-
-  it('three failed restores: gives up with a 🚨 and the webhook still answers true (what it marks SUCCESS does not change)', async () => {
-    ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(baseplanFeature())
-    reactivateMock.mockRejectedValueOnce(new Error('a')).mockRejectedValueOnce(new Error('b')).mockRejectedValueOnce(new Error('c'))
-    ;(require('@/services/stripe.service').estadoDeLaSuscripcion as jest.Mock).mockResolvedValue('active')
-
-    await expect(handleSubscriptionUpdated({ id: 'sub_7c', status: 'active' } as Stripe.Subscription)).resolves.toBe(true)
-    expect(reactivateMock).toHaveBeenCalledTimes(3)
-    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('🚨'), expect.objectContaining({ venueId: 'venue_1' }))
+    expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining('reactivated seat-cap'), expect.anything())
   })
 
   it('runs restaurarLugares on fulfillPlanCheckout (base-plan checkout.session.completed)', async () => {

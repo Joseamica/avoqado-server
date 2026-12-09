@@ -10,16 +10,16 @@
  */
 import type { ContratoLocal, Prisma } from '@prisma/client'
 import { Prisma as P } from '@prisma/client'
-import logger from '@/config/logger'
 import { ConflictError } from '@/errors/AppError'
 import { ofertaVigente, type OfertaVigente } from '@/services/billing/planOffer'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { aV2, planDe, planDisponibleParaVender, type PlanDeLaVersion } from '@/services/billing/planOfferV2'
 import { terminarAltaCobrada } from '@/services/onboarding/terminarAltaCobrada'
 import { DEMO_VENUE_STATUSES } from '@/lib/venueStatus.constants'
+import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
+import { ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
 import prisma from '@/utils/prismaClient'
-import { retry } from '@/utils/retry'
-import { crearContratoLocal, REINTENTOS_DE_RESTAURAR, restaurarLugares } from './contratoLocal.service'
+import { crearContratoLocal, restaurarLugaresSinTumbar } from './contratoLocal.service'
 import { cobroEnCursoSiVencio, planQueManda, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadoDeObligaciones } from './planQueManda'
 
 export const MENSAJE_PLANES_LIBRES_APAGADO = 'Esta forma de empezar todavía no está disponible.'
@@ -61,6 +61,32 @@ function exigir(r: PuedeEmpezar): PlanDeLaVersion & { trialDays: number } {
   return r.plan
 }
 
+/**
+ * C1 + R3 (Codex b1b r2 #3): ¿lo que manda está PAGADO o lleva cobro programado? Un contrato híbrido, o un clásico con una fila de
+ * plan con su suscripción de Stripe (o un contrato híbrido viejo vivo). Una prueba o un regalo clásico del SUPERADMIN sin Stripe no:
+ * ahí la prueba local sí aplica, como antes de C1.
+ */
+export async function mandaUnPlanPagado(
+  venueId: string,
+  ahora: Date,
+  db: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<boolean> {
+  const manda = await planQueManda(venueId, ahora, db)
+  if (manda.fuente === 'HIBRIDO') return true
+  if (manda.fuente !== 'CLASICO') return false
+  const conStripe = await db.venueFeature.findFirst({
+    where: {
+      venueId,
+      ...ventanaDeAccesoWhere(ahora),
+      stripeSubscriptionId: { not: null },
+      feature: { code: { in: [...PAID_PLAN_TIER_CODES] } },
+    },
+    select: { id: true },
+  })
+  if (conStripe) return true
+  return !!(await db.hybridContract.findFirst({ where: { venueId, endedAt: null }, select: { id: true } }))
+}
+
 const pruebaDe = (db: Prisma.TransactionClient | typeof prisma, venueId: string) =>
   db.contratoLocal.findFirst({ where: { venueId, tipo: 'PRUEBA' } })
 
@@ -87,10 +113,9 @@ export async function escribirPruebaLocal(
   const vigente = await ofertaVigente(tx)
   const plan = exigir(puedeEmpezarPruebaLocal(vigente, i.planId, i.ligaToken))
   const startsAt = new Date()
-  // C1 (Codex b1b r1 #1): una prueba local nunca nace encima de un plan pagado que ya manda (Pro/Premium clásico o un contrato v2
-  // con su periodo pagado). Se lee con `tx`, bajo el candado de obligaciones que ya tomó quien llama.
-  const manda = await planQueManda(venueId, startsAt, tx)
-  if (manda.fuente === 'CLASICO' || manda.fuente === 'HIBRIDO') throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
+  // C1 (Codex b1b r1 #1): una prueba local nunca nace encima de un plan pagado que ya manda. Se lee con `tx`, bajo el candado de
+  // obligaciones que ya tomó quien llama.
+  if (await mandaUnPlanPagado(venueId, startsAt, tx)) throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
   const contrato = await crearContratoLocal(tx, {
     venueId,
     tipo: 'PRUEBA',
@@ -108,19 +133,9 @@ export async function escribirPruebaLocal(
 
 /**
  * `restaurarLugares` DESPUÉS del commit, de mejor esfuerzo: la prueba (y la conversión) ya quedaron guardadas, así que un fallo aquí
- * no puede volverse un 500 (el reintento de la demo contestaría «ya no es demo»). C13: tres intentos con una espera corta que crece
- * (`REINTENTOS_DE_RESTAURAR`); si los tres fallan, se grita y se sigue; el tope lo vuelve a poner el siguiente cambio de plan o de equipo.
+ * no puede volverse un 500. R2: un intento aquí y, si falla, reintentos en segundo plano (`seatReconciliation.service`).
  */
-export async function restaurarLugaresSinTumbar(venueId: string): Promise<void> {
-  try {
-    await retry(() => restaurarLugares(venueId), REINTENTOS_DE_RESTAURAR)
-  } catch (error) {
-    logger.error('🚨 [planes-libres] el plan local quedó guardado pero no se restauraron los lugares (3 intentos)', {
-      venueId,
-      error: error instanceof Error ? error.message : String(error),
-    })
-  }
-}
+export { restaurarLugaresSinTumbar }
 
 export const MENSAJE_CLAVE_EN_USO = 'No pudimos empezar tu prueba. Intenta de nuevo.'
 
@@ -151,9 +166,10 @@ export async function empezarPruebaLocal(
   if (!venue) throw new ConflictError('Primero registra tu negocio.', 'ONBOARDING_VENUE_MISSING')
   const previa = await pruebaDe(prisma, venue.id)
   if (previa) return { contrato: previa, yaExistia: true }
+  // R4 (Codex b1b r2 #4): el orden de los 409 es prueba previa → interruptor y regla del plan → demo → lo demás.
+  exigir(puedeEmpezarPruebaLocal(await ofertaVigente(), i.planId, i.ligaToken))
   // C3 (Codex b1b r1 #3): un negocio en demo se convierte desde su panel (que limpia lo de prueba); esta vía no lo convierte.
   if (DEMO_VENUE_STATUSES.includes(venue.status)) throw new ConflictError(MENSAJE_NEGOCIO_EN_DEMO, 'NEGOCIO_EN_DEMO')
-  exigir(puedeEmpezarPruebaLocal(await ofertaVigente(), i.planId, i.ligaToken))
 
   const escrita: { valor?: { contrato: ContratoLocal; yaExistia: boolean } } = {}
   let r: Awaited<ReturnType<typeof terminarAltaCobrada>>
@@ -167,6 +183,9 @@ export async function empezarPruebaLocal(
         await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
       },
       dentroDelCierre: async (tx, venueId) => {
+        // R6: el SUPERADMIN pudo pasarlo a demo después de la lectura de afuera; dentro se vuelve a leer y no se escribe nada.
+        const ahora = await tx.venue.findUnique({ where: { id: venueId }, select: { status: true } })
+        if (ahora && DEMO_VENUE_STATUSES.includes(ahora.status)) throw new ConflictError(MENSAJE_NEGOCIO_EN_DEMO, 'NEGOCIO_EN_DEMO')
         escrita.valor = await escribirPruebaLocal(tx, venueId, { ...i, staffId })
       },
     })

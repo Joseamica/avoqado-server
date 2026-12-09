@@ -63,7 +63,7 @@ import { handleSubscriptionUpdated } from '@/services/stripe.webhook.service'
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   __esModule: true,
   executeSeatReconciliation: jest.fn().mockResolvedValue(0),
-  restaurarLugares: jest.fn().mockResolvedValue(0),
+  restaurarLugaresSinTumbar: jest.fn().mockResolvedValue(0),
 }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,

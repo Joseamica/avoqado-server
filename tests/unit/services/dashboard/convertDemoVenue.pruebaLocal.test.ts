@@ -25,9 +25,8 @@ jest.mock('@/services/planesLibres/planQueManda', () => ({
 }))
 jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
   ...jest.requireActual('@/services/planesLibres/contratoLocal.service'),
-  restaurarLugares: jest.fn().mockResolvedValue(0),
+  restaurarLugaresSinTumbar: jest.fn().mockResolvedValue(0),
   ajustarEquipoEn: jest.fn().mockResolvedValue(0),
-  REINTENTOS_DE_RESTAURAR: { retries: 2, initialDelay: 1 },
 }))
 jest.mock('@/services/access/seatCap.service', () => ({
   ...jest.requireActual('@/services/access/seatCap.service'),
@@ -35,12 +34,11 @@ jest.mock('@/services/access/seatCap.service', () => ({
 }))
 
 import { VenueStatus } from '@prisma/client'
-import logger from '@/config/logger'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { convertDemoVenue } from '@/services/dashboard/venue.dashboard.service'
 import { escribirPruebaLocal, puedeEmpezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
 import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
-import { ajustarEquipoEn, restaurarLugares } from '@/services/planesLibres/contratoLocal.service'
+import { ajustarEquipoEn, restaurarLugaresSinTumbar } from '@/services/planesLibres/contratoLocal.service'
 import { topeDeUsuarios } from '@/services/access/seatCap.service'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { convertDemoVenueSchema } from '@/schemas/dashboard/venue.schema'
@@ -89,6 +87,8 @@ beforeEach(() => {
   ;(puedeEmpezarPruebaLocal as jest.Mock).mockReturnValue({ ok: true, plan: { id: 'BASICO_2' } })
   ;(tomarCandadosDelPlan as jest.Mock).mockImplementation(async () => (orden.push('candados'), true))
   ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'NINGUNO', planId: 'FREE' })
+  prismaMock.venueFeature.findFirst.mockReset().mockResolvedValue(null)
+  prismaMock.hybridContract.findFirst.mockReset().mockResolvedValue(null)
   ;(topeDeUsuarios as jest.Mock).mockResolvedValue(null)
   prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
   ;(escribirPruebaLocal as jest.Mock).mockImplementation(async () => (orden.push('prueba'), { contrato, yaExistia: false }))
@@ -108,24 +108,18 @@ describe('convertDemoVenue con planId (prueba local)', () => {
       data: expect.objectContaining({ status: VenueStatus.PENDING_ACTIVATION, kycStatus: 'PENDING_REVIEW' }),
     })
     expect(escribirPruebaLocal).toHaveBeenCalledWith(tx, VENUE_ID, { planId: 'BASICO_2', ligaToken: 'liga-1', staffId: STAFF_ID })
-    expect(restaurarLugares).toHaveBeenCalledWith(VENUE_ID)
+    expect(restaurarLugaresSinTumbar).toHaveBeenCalledWith(VENUE_ID)
     expect(prismaMock.venue.update).not.toHaveBeenCalled()
     expect(r).toMatchObject({ id: VENUE_ID, pruebaLocal: { id: contrato.id, planId: 'BASICO_2', yaExistia: false } })
   })
 
-  it('🔴 restaurar los lugares falla DESPUÉS del commit → la respuesta sigue siendo el éxito con la prueba, y se grita', async () => {
+  // R2: restaurar nunca lanza; si su primer intento falla devuelve null y sigue en segundo plano (seatReconciliation.service.test).
+  it('🔴 restaurar los lugares falla DESPUÉS del commit → la respuesta sigue siendo el éxito con la prueba (un solo llamado)', async () => {
     transaccion()
-    // C13: se rinde tras sus tres intentos.
-    ;(restaurarLugares as jest.Mock)
-      .mockRejectedValueOnce(new Error('seat-cap ocupado'))
-      .mockRejectedValueOnce(new Error('seat-cap ocupado'))
-      .mockRejectedValueOnce(new Error('seat-cap ocupado'))
+    ;(restaurarLugaresSinTumbar as jest.Mock).mockResolvedValueOnce(null)
     const r = await convertir({ planId: 'BASICO_2' })
     expect(r).toMatchObject({ id: VENUE_ID, pruebaLocal: { id: contrato.id, yaExistia: false } })
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('🚨'),
-      expect.objectContaining({ venueId: VENUE_ID, error: 'seat-cap ocupado' }),
-    )
+    expect(restaurarLugaresSinTumbar).toHaveBeenCalledTimes(1)
   })
 
   it('🔴 un plan que no pasa la regla → 409 con su código y la demo queda igual (ni limpieza ni transacción)', async () => {
@@ -156,11 +150,24 @@ describe('convertDemoVenue con planId (prueba local)', () => {
   })
 
   // C1: ya manda un plan pagado → 409 ANTES de limpiar (la demo queda como estaba).
-  it.each(['CLASICO', 'HIBRIDO'])('C1: ya manda un plan %s → 409 PLAN_YA_ACTIVO sin limpiar ni abrir la transacción', async fuente => {
-    ;(planQueManda as jest.Mock).mockResolvedValue({ fuente, planId: 'PRO' })
-    await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_YA_ACTIVO' })
-    expect(mockCleanDemoData).not.toHaveBeenCalled()
-    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  it.each(['CLASICO', 'HIBRIDO'])(
+    'C1: ya manda un plan %s pagado → 409 PLAN_YA_ACTIVO sin limpiar ni abrir la transacción',
+    async fuente => {
+      ;(planQueManda as jest.Mock).mockResolvedValue({ fuente, planId: 'PRO' })
+      prismaMock.venueFeature.findFirst.mockResolvedValue({ id: 'clvf' } as never)
+      await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_YA_ACTIVO' })
+      expect(mockCleanDemoData).not.toHaveBeenCalled()
+      expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    },
+  )
+
+  // R3 (Codex b1b r2 #3): un Pro de prueba o regalado por el SUPERADMIN, sin Stripe, no bloquea la conversión con prueba local.
+  it('R3: manda un CLASICO sin Stripe (prueba o regalo del SUPERADMIN) → limpia y convierte con la prueba', async () => {
+    transaccion()
+    ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'CLASICO', planId: 'PRO' })
+    const r = await convertir({ planId: 'BASICO_2' })
+    expect(orden).toEqual(['limpieza', 'candados', 'cas', 'prueba'])
+    expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: false } })
   })
 
   // C4 (Codex b1b r1 #4): una respuesta perdida que se reintenta contesta como la primera vez.
@@ -208,7 +215,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
       const r = await convertir({ planId: 'BASICO_2' })
       expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: true } })
       expect(escribirPruebaLocal).not.toHaveBeenCalled()
-      expect(restaurarLugares).not.toHaveBeenCalled()
+      expect(restaurarLugaresSinTumbar).not.toHaveBeenCalled()
     })
   })
 
@@ -223,7 +230,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     transaccion(0)
     await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'VENUE_ALREADY_CONVERTED' })
     expect(escribirPruebaLocal).not.toHaveBeenCalled()
-    expect(restaurarLugares).not.toHaveBeenCalled()
+    expect(restaurarLugaresSinTumbar).not.toHaveBeenCalled()
   })
 
   it('la limpieza ve que ya no es demo → 409 sin abrir la transacción', async () => {
@@ -232,11 +239,18 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
   })
 
+  // R5 (Codex b1b r2 #5): el CAS ya no hereda el tope de 15 s; si la transacción se agota esperando (P2028), 409, nunca 500.
+  it('R5b: la transacción de la conversión se agota esperando (P2028) → 409 COBRO_EN_CURSO, no 500', async () => {
+    prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error('Transaction already closed'), { code: 'P2028' }))
+    await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+    expect(restaurarLugaresSinTumbar).not.toHaveBeenCalled()
+  })
+
   it('si la prueba truena dentro de la transacción, el error sube y no se restaura nada', async () => {
     transaccion()
     ;(escribirPruebaLocal as jest.Mock).mockRejectedValue(new Error('cambió la oferta'))
     await expect(convertir({ planId: 'BASICO_2' })).rejects.toThrow('cambió la oferta')
-    expect(restaurarLugares).not.toHaveBeenCalled()
+    expect(restaurarLugaresSinTumbar).not.toHaveBeenCalled()
   })
 
   it('REGRESIÓN: sin planId, la conversión de siempre (sin regla de prueba ni transacción nueva)', async () => {

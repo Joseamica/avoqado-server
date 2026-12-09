@@ -3,7 +3,6 @@
  * `empezarPruebaLocal`, que cierra el alta con la prueba dentro de la misma transacción (`terminarAltaCobrada`, simulado aquí: tiene
  * su suite y su prueba contra Postgres). La oferta vigente, el escritor del contrato y el restaurador se simulan.
  */
-import logger from '@/config/logger'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 let mockListos = true
@@ -19,8 +18,7 @@ jest.mock('@/services/billing/planOffer', () => ({
 jest.mock('@/services/onboarding/terminarAltaCobrada', () => ({ terminarAltaCobrada: jest.fn() }))
 jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
   crearContratoLocal: jest.fn(),
-  restaurarLugares: jest.fn().mockResolvedValue(0),
-  REINTENTOS_DE_RESTAURAR: { retries: 2, initialDelay: 1 },
+  restaurarLugaresSinTumbar: jest.fn().mockResolvedValue(0),
 }))
 jest.mock('@/services/planesLibres/planQueManda', () => {
   const real = jest.requireActual('@/services/planesLibres/planQueManda')
@@ -36,7 +34,7 @@ import { Prisma } from '@prisma/client'
 import { ofertaVigente, type OfertaVigente } from '@/services/billing/planOffer'
 import { MENSAJE_PLAN_FUERA_DE_VENTA, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { terminarAltaCobrada } from '@/services/onboarding/terminarAltaCobrada'
-import { crearContratoLocal, restaurarLugares } from '@/services/planesLibres/contratoLocal.service'
+import { crearContratoLocal, restaurarLugaresSinTumbar } from '@/services/planesLibres/contratoLocal.service'
 import { planQueManda, tomarCandadoDeObligaciones } from '@/services/planesLibres/planQueManda'
 import { empezarPruebaLocal, escribirPruebaLocal, puedeEmpezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
 import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
@@ -145,16 +143,43 @@ describe('escribirPruebaLocal — dentro de la transacción de quien llama', () 
   })
 
   // C1 (Codex b1b r1 #1): una prueba local nunca nace encima de un plan pagado que ya manda.
-  it.each(['CLASICO', 'HIBRIDO'])('ya manda un plan %s → 409 PLAN_YA_ACTIVO y no escribe (lo lee con la transacción)', async fuente => {
+  it.each(['CLASICO', 'HIBRIDO'])(
+    'ya manda un plan %s pagado → 409 PLAN_YA_ACTIVO y no escribe (lo lee con la transacción)',
+    async fuente => {
+      ;(ofertaVigente as jest.Mock).mockResolvedValue(v2())
+      prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
+      ;(planQueManda as jest.Mock).mockResolvedValue({ fuente, planId: 'PRO' })
+      prismaMock.venueFeature.findFirst.mockResolvedValue({ id: 'cvf' } as never)
+      await expect(escribirPruebaLocal(tx, VENUE, { planId: 'BASICO_2', staffId: STAFF })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PLAN_YA_ACTIVO',
+      })
+      expect((planQueManda as jest.Mock).mock.calls[0][0]).toBe(VENUE)
+      expect((planQueManda as jest.Mock).mock.calls[0][2]).toBe(tx)
+      expect(crearContratoLocal).not.toHaveBeenCalled()
+    },
+  )
+
+  // R3 (Codex b1b r2 #3): un Pro clásico de prueba o regalado por el SUPERADMIN, sin suscripción de Stripe, no es un plan pagado.
+  it('manda un CLASICO sin Stripe (prueba o regalo) y sin contrato híbrido → escribe la prueba local', async () => {
     ;(ofertaVigente as jest.Mock).mockResolvedValue(v2())
     prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
-    ;(planQueManda as jest.Mock).mockResolvedValue({ fuente, planId: 'PRO' })
-    await expect(escribirPruebaLocal(tx, VENUE, { planId: 'BASICO_2', staffId: STAFF })).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'PLAN_YA_ACTIVO',
-    })
-    expect((planQueManda as jest.Mock).mock.calls[0][0]).toBe(VENUE)
-    expect((planQueManda as jest.Mock).mock.calls[0][2]).toBe(tx)
+    ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'CLASICO', planId: 'PRO' })
+    prismaMock.venueFeature.findFirst.mockResolvedValue(null)
+    prismaMock.hybridContract.findFirst.mockResolvedValue(null)
+    ;(crearContratoLocal as jest.Mock).mockImplementation(async (_tx, c) => ({ id: 'cnuevo', ...c }))
+    expect((await escribirPruebaLocal(tx, VENUE, { planId: 'BASICO_2', staffId: STAFF })).yaExistia).toBe(false)
+    const pagada = prismaMock.venueFeature.findFirst.mock.calls[0][0] as { where: Record<string, unknown> }
+    expect(pagada.where).toMatchObject({ venueId: VENUE, stripeSubscriptionId: { not: null } })
+  })
+
+  it('manda un CLASICO con un contrato híbrido vivo (cobro programado) → 409 PLAN_YA_ACTIVO', async () => {
+    ;(ofertaVigente as jest.Mock).mockResolvedValue(v2())
+    prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
+    ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'CLASICO', planId: 'PRO' })
+    prismaMock.venueFeature.findFirst.mockResolvedValue(null)
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ id: 'chib' } as never)
+    await expect(escribirPruebaLocal(tx, VENUE, { planId: 'BASICO_2', staffId: STAFF })).rejects.toMatchObject({ code: 'PLAN_YA_ACTIVO' })
     expect(crearContratoLocal).not.toHaveBeenCalled()
   })
 
@@ -206,7 +231,7 @@ describe('empezarPruebaLocal — el alta con la prueba (E1)', () => {
     expect(terminarAltaCobrada).toHaveBeenCalledWith(ORG, expect.objectContaining({ via: 'prueba-local', staffId: STAFF }))
     expect(tomarCandadoDeObligaciones).toHaveBeenCalledWith(prismaMock, VENUE, { esperar: true })
     expect(orden).toEqual(['obligaciones', 'organizacion FOR UPDATE', 'contrato', 'completedAt'])
-    expect(restaurarLugares).toHaveBeenCalledWith(VENUE)
+    expect(restaurarLugaresSinTumbar).toHaveBeenCalledWith(VENUE)
   })
 
   it('con el interruptor apagado → 409 PLANES_LIBRES_APAGADO sin abrir la transacción', async () => {
@@ -240,7 +265,7 @@ describe('empezarPruebaLocal — el alta con la prueba (E1)', () => {
     ;(terminarAltaCobrada as jest.Mock).mockResolvedValue({ estado: 'YA_TERMINADA', venue: { id: VENUE } })
     prismaMock.contratoLocal.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(ganadora)
     expect(await empezarPruebaLocal(ORG, STAFF, entrada)).toEqual({ contrato: ganadora, yaExistia: true })
-    expect(restaurarLugares).not.toHaveBeenCalled()
+    expect(restaurarLugaresSinTumbar).not.toHaveBeenCalled()
   })
 
   it('el índice único de «una prueba por negocio» rechaza la segunda: se contesta la que quedó, nunca un 500', async () => {
@@ -262,18 +287,12 @@ describe('empezarPruebaLocal — el alta con la prueba (E1)', () => {
     })
   })
 
-  it('🔴 restaurar los lugares falla DESPUÉS del commit → la respuesta sigue siendo el éxito con la prueba, y se grita', async () => {
+  // R2: restaurar nunca lanza; si su primer intento falla devuelve null y sigue en segundo plano (seatReconciliation.service.test).
+  it('🔴 restaurar los lugares falla DESPUÉS del commit → la respuesta sigue siendo el éxito con la prueba (un solo llamado)', async () => {
     cierreQueCorre()
-    // C13: se rinde tras sus tres intentos.
-    ;(restaurarLugares as jest.Mock)
-      .mockRejectedValueOnce(new Error('seat-cap ocupado'))
-      .mockRejectedValueOnce(new Error('seat-cap ocupado'))
-      .mockRejectedValueOnce(new Error('seat-cap ocupado'))
+    ;(restaurarLugaresSinTumbar as jest.Mock).mockResolvedValueOnce(null)
     expect(await empezarPruebaLocal(ORG, STAFF, entrada)).toEqual({ contrato, yaExistia: false })
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('🚨'),
-      expect.objectContaining({ venueId: VENUE, error: 'seat-cap ocupado' }),
-    )
+    expect(restaurarLugaresSinTumbar).toHaveBeenCalledTimes(1)
   })
 
   it('el alta ya terminó por otro camino (sin PRUEBA) → 409 ONBOARDING_ALREADY_COMPLETED', async () => {
@@ -299,7 +318,7 @@ describe('empezarPruebaLocal — el alta con la prueba (E1)', () => {
     })
     ;(crearContratoLocal as jest.Mock).mockRejectedValue(new Error('se cayó la base'))
     await expect(empezarPruebaLocal(ORG, STAFF, entrada)).rejects.toThrow('se cayó la base')
-    expect(restaurarLugares).not.toHaveBeenCalled()
+    expect(restaurarLugaresSinTumbar).not.toHaveBeenCalled()
   })
 
   // C3 (Codex b1b r1 #3): un negocio que sigue en demo se convierte desde su panel; la prueba no lo convierte a escondidas.
@@ -311,6 +330,23 @@ describe('empezarPruebaLocal — el alta con la prueba (E1)', () => {
       message: 'Tu negocio todavía está en modo demo. Conviértelo desde tu panel para empezar tu prueba.',
     })
     expect(terminarAltaCobrada).not.toHaveBeenCalled()
+  })
+
+  // R4 (Codex b1b r2 #4): con el interruptor apagado, una demo sin prueba previa recibe el 409 de siempre, no el de la demo.
+  it('demo sin prueba previa con el interruptor apagado → 409 PLANES_LIBRES_APAGADO (no NEGOCIO_EN_DEMO)', async () => {
+    mockListos = false
+    prismaMock.venue.findFirst.mockResolvedValue({ id: VENUE, status: 'TRIAL' } as never)
+    await expect(empezarPruebaLocal(ORG, STAFF, entrada)).rejects.toMatchObject({ statusCode: 409, code: 'PLANES_LIBRES_APAGADO' })
+    expect(terminarAltaCobrada).not.toHaveBeenCalled()
+  })
+
+  // R6 (Codex b1b r2 NO-BLOQUEA #3): el SUPERADMIN pasó el negocio a demo después de la lectura de afuera: el cierre lo vuelve a leer.
+  it('el negocio pasó a demo mientras esperaba: dentro del cierre → 409 NEGOCIO_EN_DEMO y no escribe la prueba', async () => {
+    cierreQueCorre()
+    prismaMock.venue.findUnique.mockResolvedValueOnce({ status: 'TRIAL' } as never)
+    await expect(empezarPruebaLocal(ORG, STAFF, entrada)).rejects.toMatchObject({ statusCode: 409, code: 'NEGOCIO_EN_DEMO' })
+    expect(prismaMock.venue.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: VENUE } }))
+    expect(crearContratoLocal).not.toHaveBeenCalled()
   })
 
   it.each(['PENDING_ACTIVATION', 'ONBOARDING'])('negocio en %s → sigue (regresión)', async status => {
@@ -350,13 +386,10 @@ describe('empezarPruebaLocal — el alta con la prueba (E1)', () => {
     })
   })
 
-  // C13: restaurar se reintenta antes de rendirse.
-  it('restaurar falla dos veces y luego sale: se reintenta y no grita', async () => {
-    cierreQueCorre()
-    ;(restaurarLugares as jest.Mock).mockRejectedValueOnce(new Error('a')).mockRejectedValueOnce(new Error('b'))
-    expect(await empezarPruebaLocal(ORG, STAFF, entrada)).toEqual({ contrato, yaExistia: false })
-    expect(restaurarLugares).toHaveBeenCalledTimes(3)
-    expect(logger.error).not.toHaveBeenCalled()
+  it('R5b: la transacción del cierre se agota esperando (P2028) → 409 COBRO_EN_CURSO', async () => {
+    const agotada = new Prisma.PrismaClientKnownRequestError('Transaction already closed', { code: 'P2028', clientVersion: 'x' })
+    ;(terminarAltaCobrada as jest.Mock).mockRejectedValue(agotada)
+    await expect(empezarPruebaLocal(ORG, STAFF, entrada)).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
   })
 
   it('sin negocio en la organización → 409 ONBOARDING_VENUE_MISSING', async () => {

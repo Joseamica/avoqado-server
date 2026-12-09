@@ -40,7 +40,9 @@ import { nombresDeLosPlanes, type NombresDeLosPlanes } from '../billing/nombresD
 import { exigirCompraNuevaPermitida } from '../billing/cotizacionDeLaOferta'
 import {
   contratosNuevosQueMandan,
+  finDeGraciaDe,
   hayObligacionLocal,
+  llaveDeCancelarElPlan,
   MENSAJE_PLAN_LOCAL_PARA_EL_DUENO,
   PLAN_LOCAL_VIGENTE,
   type PlanQueManda,
@@ -177,7 +179,7 @@ export interface PlanState {
   /** B4, sólo con un contrato nuevo que manda: `pagadoHasta` + 3 días de gracia, ISO. */
   finDeGracia?: string | null
   /** B4, sólo con un contrato nuevo que manda: el contrato LOCAL que gana (prueba, prepago, cortesía o prórroga); `null` con uno híbrido. */
-  planLocal?: { tipo: string; planId: string; planName: string; hasta: string } | null
+  planLocal?: { tipo: string; planId: string; planName: string; hasta: string; finDeGracia?: string } | null
 }
 
 /** Where "Tu plan" comes from: ONE obligation, with its own tier, price and dates (spec §4.2). */
@@ -513,7 +515,17 @@ async function delContratoNuevo(
     planName: p.planName,
     pagadoHasta: p.finDeCobertura?.toISOString() ?? null,
     finDeGracia: p.finDeGracia?.toISOString() ?? null,
-    planLocal: local && p.tipo ? { tipo: p.tipo, planId: p.planId, planName: p.planName, hasta: local.endsAt.toISOString() } : null,
+    planLocal:
+      local && p.tipo
+        ? {
+            tipo: p.tipo,
+            planId: p.planId,
+            planName: p.planName,
+            hasta: local.endsAt.toISOString(),
+            // R7: la de ESE contrato (la de `finDeGracia` de arriba es la de toda la cadena de cobertura).
+            finDeGracia: finDeGraciaDe(p.tipo, local.endsAt).toISOString(),
+          }
+        : null,
   }
 }
 
@@ -725,7 +737,7 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
   // Tolerant read: if Stripe is unreachable we proceed and treat it as "was not canceling" so the flow never blocks.
   const step = await prisma.$transaction(
     async tx => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`plan-cancel-intent:${venueId}`}, 0))::text`
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${llaveDeCancelarElPlan(venueId)}, 0))::text`
       // C14 (Codex b1b r1 #14): reactivar vuelve a renovar el plan clásico; encima de un plan local vigente (prueba, prepago o
       // cortesía) se niega con el mismo 409 de B4, ANTES de Stripe. Programar la baja (cancel) sigue pasando siempre.
       if (!cancel && (await hayObligacionLocal(venueId, new Date(), tx)))

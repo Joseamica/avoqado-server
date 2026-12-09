@@ -61,7 +61,8 @@ export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
                 planId: state.planLocal.planId,
                 planName: state.planLocal.planName,
                 hasta: state.planLocal.hasta,
-                finDeGracia: state.finDeGracia ?? null,
+                // R7: la gracia de ESTE contrato, no la de toda la cadena.
+                finDeGracia: state.planLocal.finDeGracia ?? null,
               },
             }
           : {}),

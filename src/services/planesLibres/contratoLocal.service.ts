@@ -18,6 +18,7 @@ export {
   errorDeSeleccion,
   REINTENTOS_DE_RESTAURAR,
   restaurarLugares,
+  restaurarLugaresSinTumbar,
 } from '@/services/dashboard/seatReconciliation.service'
 
 export type TipoDeContratoLocal = 'PRUEBA' | 'PREPAGO' | 'CORTESIA' | 'PRORROGA'

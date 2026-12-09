@@ -81,8 +81,15 @@ describe('get_venue_plan_status', () => {
       planId: 'BASICO_2',
       planName: 'Básico',
       pagadoHasta: '2027-01-07T00:00:00.000Z',
-      finDeGracia: '2027-01-10T00:00:00.000Z',
-      planLocal: { tipo: 'PRUEBA', planId: 'BASICO_2', planName: 'Básico', hasta: '2027-01-07T00:00:00.000Z' },
+      // R7: la de toda la cadena llega más lejos; el bloque trae la de su contrato.
+      finDeGracia: '2027-02-10T00:00:00.000Z',
+      planLocal: {
+        tipo: 'PRUEBA',
+        planId: 'BASICO_2',
+        planName: 'Básico',
+        hasta: '2027-01-07T00:00:00.000Z',
+        finDeGracia: '2027-01-10T00:00:00.000Z',
+      },
     })
     const r = parse(await call('v1'))
     expect(r.contratoLocal).toEqual({

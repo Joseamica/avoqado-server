@@ -184,10 +184,41 @@ describe('«Tu plan» (getPlanState + conElPlanDeLaV2)', () => {
       planName: 'Básico',
       pagadoHasta: DIC_31.toISOString(),
       finDeGracia: ENE_3.toISOString(),
-      planLocal: { tipo: 'PRUEBA', planId: 'BASICO_2', planName: 'Básico', hasta: DIC_31.toISOString() },
+      planLocal: {
+        tipo: 'PRUEBA',
+        planId: 'BASICO_2',
+        planName: 'Básico',
+        hasta: DIC_31.toISOString(),
+        finDeGracia: ENE_3.toISOString(),
+      },
     })
     // El controlador y el MCP pasan por conElPlanDeLaV2 con la v2 vigente: respeta el plan del contrato.
     expect(conElPlanDeLaV2(estado, { definition: definicionV2DePrueba() })).toMatchObject({ planId: 'BASICO_2', planName: 'Básico' })
+  })
+
+  // R7 (Codex b1b r2 #9): la gracia del bloque es la de ESE contrato, no la de toda la cadena (que sigue en finDeGracia).
+  it('la cadena llega más lejos que el contrato que manda: planLocal.finDeGracia es la del contrato; la de arriba, la de la cadena', async () => {
+    const FEB_10 = new Date('2027-02-10T06:00:00.000Z')
+    conGanador(
+      ganador({
+        tipo: 'CORTESIA',
+        planId: 'PRO',
+        planName: 'Pro',
+        finDeCobertura: new Date('2027-02-07T06:00:00.000Z'),
+        finDeGracia: FEB_10,
+      }),
+    )
+    prismaMock.contratoLocal.findUnique.mockResolvedValue({ endsAt: DIC_31 } as never)
+    const estado = await getPlanState(V, { skipPauseOffer: true })
+    expect(estado.finDeGracia).toBe(FEB_10.toISOString())
+    expect(estado.planLocal).toMatchObject({ tipo: 'CORTESIA', hasta: DIC_31.toISOString(), finDeGracia: ENE_3.toISOString() })
+  })
+
+  it('una PRORROGA no tiene gracia: planLocal.finDeGracia = su fin', async () => {
+    conGanador(ganador({ tipo: 'PRORROGA' }))
+    prismaMock.contratoLocal.findUnique.mockResolvedValue({ endsAt: DIC_31 } as never)
+    const estado = await getPlanState(V, { skipPauseOffer: true })
+    expect(estado.planLocal).toMatchObject({ tipo: 'PRORROGA', finDeGracia: DIC_31.toISOString() })
   })
 
   it('un contrato HÍBRIDO que manda → su plan, planLocal null', async () => {

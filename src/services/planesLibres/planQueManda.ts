@@ -25,6 +25,8 @@ import { esEsperaVencida } from '@/utils/esperaDeCandados'
 export const GRACIA_DIAS = 3
 const GRACIA_MS = GRACIA_DIAS * 86_400_000
 const masGracia = (d: Date) => new Date(d.getTime() + GRACIA_MS)
+/** R7: hasta cuándo da acceso UN contrato local por sí solo: su fin + la gracia (una PRORROGA no tiene gracia). */
+export const finDeGraciaDe = (tipo: string, endsAt: Date): Date => (tipo === 'PRORROGA' ? endsAt : masGracia(endsAt))
 
 type Db = Prisma.TransactionClient | PrismaClient
 type TierClasico = 'FREE' | 'PRO' | 'PREMIUM'
@@ -509,44 +511,85 @@ export const COBRO_EN_CURSO = 'COBRO_EN_CURSO'
 export const MENSAJE_COBRO_EN_CURSO = 'Hay un cobro en curso en este negocio. Intenta de nuevo en un minuto.'
 /**
  * F1: el `timeout` de las transacciones que esperan el candado de obligaciones. El `lock_timeout` (15 s, el de `grantTrialForVenue` y
- * `assignCompPlan`) vence ANTES, así que la espera sale como 409 y nunca como el P2028 de la transacción.
+ * `assignCompPlan`) vence ANTES; si varias esperas suman el plazo, el P2028 también sale 409 (R5b, {@link cobroEnCursoSiVencio}).
  */
 export const TIMEOUT_CON_ESPERA_DEL_CANDADO_MS = 30_000
 
-/** F1: convierte una espera vencida (55P03) en el 409 `COBRO_EN_CURSO`; cualquier otro error pasa tal cual. */
+/**
+ * F1: convierte una espera vencida (55P03) en el 409 `COBRO_EN_CURSO`; R5b: también un P2028 (el plazo de la transacción se agotó
+ * sumando esperas). Sólo lo usan las transacciones nuevas de planes libres (cortesía, alta y conversión con prueba); cualquier otro
+ * error pasa tal cual.
+ */
 export function cobroEnCursoSiVencio(e: unknown): unknown {
-  return esEsperaVencida(e) ? new AppError(MENSAJE_COBRO_EN_CURSO, 409, true, COBRO_EN_CURSO) : e
+  const plazoAgotado = !(e instanceof AppError) && (e as { code?: unknown } | null)?.code === 'P2028'
+  return plazoAgotado || esEsperaVencida(e) ? new AppError(MENSAJE_COBRO_EN_CURSO, 409, true, COBRO_EN_CURSO) : e
 }
 
 /**
- * `stripe-obligaciones:<venueId>`: sin esperar, `false` si otro lo tiene; esperando, la misma llave con `pg_advisory_xact_lock`.
- * F1: esperando, primero `SET LOCAL lock_timeout = '15s'` (vale para el resto de la transacción): `autorizarObligacionNueva` puede
- * retener el candado hasta 150 s mientras habla con Stripe, y vencer la espera es 409 `COBRO_EN_CURSO`. Sin esperar, como siempre.
+ * F1 + R5: `lock_timeout` = 15 s SÓLO mientras `tomar` toma sus candados (vencer es 409 `COBRO_EN_CURSO`); después vuelve el valor
+ * previo, para que lo que sigue en la transacción espere como antes (p. ej. el CAS de la conversión tras la limpieza de otra pestaña).
+ */
+async function conTopeDe15s(tx: Prisma.TransactionClient, tomar: () => Promise<unknown>): Promise<void> {
+  const [{ previo }] = await tx.$queryRaw<Array<{ previo: string }>>`SELECT current_setting('lock_timeout') AS previo`
+  await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
+  try {
+    await tomar()
+  } catch (e) {
+    throw cobroEnCursoSiVencio(e)
+  }
+  await tx.$queryRaw`SELECT set_config('lock_timeout', ${previo}, true)`
+}
+
+/**
+ * `stripe-obligaciones:<venueId>`: sin esperar, `false` si otro lo tiene; esperando, la misma llave con `pg_advisory_xact_lock` y un
+ * tope de 15 s ({@link conTopeDe15s}): `autorizarObligacionNueva` puede retener el candado hasta 150 s mientras habla con Stripe.
  */
 export async function tomarCandadoDeObligaciones(tx: Prisma.TransactionClient, venueId: string, o: { esperar: boolean }): Promise<boolean> {
   const llave = `stripe-obligaciones:${venueId}`
   if (o.esperar) {
-    await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
-    try {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${llave}))::text`
-    } catch (e) {
-      throw cobroEnCursoSiVencio(e)
-    }
+    await conTopeDe15s(tx, () => tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${llave}))::text`)
     return true
   }
   const [candado] = await tx.$queryRaw<{ tomado: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext(${llave})) AS tomado`
   return !!candado?.tomado
 }
 
+/** R1: la llave del candado de «Terminar/Reactivar mi Pro» (`setCancelIntent`), escrita en UN solo lugar. */
+export const llaveDeCancelarElPlan = (venueId: string) => `plan-cancel-intent:${venueId}`
+
+/**
+ * R1 (Codex b1b r2 #1): INTENTA (sin esperar) el candado de `setCancelIntent`, que comprueba que no haya plan local y luego habla con
+ * Stripe bajo ese candado. Quien crea cobertura local lo intenta DESPUÉS de los suyos: ocupado = «Reactivar» en curso. Nadie toma
+ * esta llave y luego `stripe-obligaciones` (sólo `setCancelIntent` la toma, y no toma otra), y un intento no espera: no hay ciclo.
+ */
+export async function intentarCandadoDeCancelarElPlan(tx: Prisma.TransactionClient, venueId: string): Promise<boolean> {
+  const [c] = await tx.$queryRaw<{ tomado: boolean }[]>`
+    SELECT pg_try_advisory_xact_lock(hashtextextended(${llaveDeCancelarElPlan(venueId)}, 0)) AS tomado`
+  return !!c?.tomado
+}
+
+/** Las invitaciones pendientes del negocio (FOR UPDATE) → `lockSeatCap`. */
+async function invitacionesYTope(tx: Prisma.TransactionClient, venueId: string): Promise<void> {
+  await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
+  await lockSeatCap(tx, [venueId])
+}
+
 /**
  * obligaciones → invitaciones pendientes del negocio (FOR UPDATE) → `lockSeatCap` (r4 #5): el orden de aceptar una invitación (su
  * fila → seat-cap) y del recorte de hoy (invitaciones → equipo). El alta NO lo usa (r5 #5): toma obligaciones → organización.
+ * Esperando, los tres bajo UN tope de 15 s que se devuelve al terminar (R5).
  */
 export async function tomarCandadosDelPlan(tx: Prisma.TransactionClient, venueId: string, o: { esperar: boolean }): Promise<boolean> {
+  if (o.esperar) {
+    await conTopeDe15s(tx, async () => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`}))::text`
+      await invitacionesYTope(tx, venueId)
+    })
+    return true
+  }
   if (!(await tomarCandadoDeObligaciones(tx, venueId, o))) return false
   try {
-    await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
-    await lockSeatCap(tx, [venueId])
+    await invitacionesYTope(tx, venueId)
   } catch (e) {
     throw cobroEnCursoSiVencio(e)
   }

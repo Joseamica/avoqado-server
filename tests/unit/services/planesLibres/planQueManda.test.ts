@@ -2,6 +2,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import logger from '@/config/logger'
 import {
   GRACIA_DIAS,
+  cobroEnCursoSiVencio,
   contratosNuevosQueMandan,
   finDeCobertura,
   hayObligacionLocal,
@@ -496,7 +497,9 @@ describe('candados del plan', () => {
       $executeRaw: jest.fn(() => Promise.resolve(0)),
       $queryRaw: jest.fn((s: string[], ..._valores: unknown[]) => {
         llamadas.push(sqlDe([s]))
-        return Promise.resolve(llamadas.at(-1)!.includes('pg_try_advisory_xact_lock') ? [{ tomado: t.libre }] : [])
+        const sql = llamadas.at(-1)!
+        if (sql.includes('current_setting')) return Promise.resolve([{ previo: '0' }])
+        return Promise.resolve(sql.includes('pg_try_advisory_xact_lock') ? [{ tomado: t.libre }] : [])
       }),
       libre: true,
     }
@@ -525,9 +528,10 @@ describe('candados del plan', () => {
   it('esperando, la misma llave con pg_advisory_xact_lock', async () => {
     const { t, llamadas } = tx()
     expect(await tomarCandadoDeObligaciones(t as never, v, { esperar: true })).toBe(true)
-    expect(llamadas[0]).toContain('pg_advisory_xact_lock(hashtext(')
-    expect(llamadas[0]).not.toContain('pg_try')
-    expect(t.$queryRaw.mock.calls[0][1]).toBe(`stripe-obligaciones:${v}`)
+    const i = llamadas.findIndex(l => l.includes('advisory'))
+    expect(llamadas[i]).toContain('pg_advisory_xact_lock(hashtext(')
+    expect(llamadas[i]).not.toContain('pg_try')
+    expect(t.$queryRaw.mock.calls[i][1]).toBe(`stripe-obligaciones:${v}`)
   })
 
   // F1 (revisión final del bloque B): la espera tiene tope propio (como grantTrialForVenue/assignCompPlan) y vencerla es un 409, nunca un 500.
@@ -538,22 +542,49 @@ describe('candados del plan', () => {
         orden.push(sqlDe([s]))
         return Promise.resolve(0)
       }),
-      $queryRaw: jest.fn((s: string[]) => {
+      $queryRaw: jest.fn((s: string[], ..._valores: unknown[]) => {
         const sql = sqlDe([s])
         orden.push(sql)
         if (fallaEn && sql.includes(fallaEn))
           return Promise.reject(Object.assign(new Error('lock timeout'), { code: 'P2010', meta: { code: '55P03' } }))
+        if (sql.includes('current_setting')) return Promise.resolve([{ previo: '7s' }])
         return Promise.resolve(sql.includes('pg_try_advisory_xact_lock') ? [{ tomado: true }] : [])
       }),
     }
     return { t, orden }
   }
 
-  it('esperando: SET LOCAL lock_timeout de 15 s ANTES del candado', async () => {
+  // R5 (Codex b1b r2 #5): el tope de 15 s es SÓLO para sus candados; al terminar se devuelve el valor previo, para que lo que sigue en la
+  // transacción (el CAS de la conversión, que puede esperar a la limpieza de otra pestaña) espere como antes de la ola.
+  it('esperando: lee el lock_timeout previo, pone 15 s, toma el candado y devuelve el previo', async () => {
     const { t, orden } = txConTope()
     await tomarCandadoDeObligaciones(t as never, v, { esperar: true })
-    expect(orden[0]).toBe("SET LOCAL lock_timeout = '15s'")
-    expect(orden[1]).toContain('pg_advisory_xact_lock(hashtext(')
+    expect(orden[0]).toContain("current_setting('lock_timeout')")
+    expect(orden[1]).toBe("SET LOCAL lock_timeout = '15s'")
+    expect(orden[2]).toContain('pg_advisory_xact_lock(hashtext(')
+    expect(orden[3]).toContain("set_config('lock_timeout', ?, true)")
+    expect(t.$queryRaw.mock.calls.at(-1)![1]).toBe('7s')
+  })
+
+  it('R5: los tres candados del plan esperando, con UN tope de 15 s que se devuelve DESPUÉS del tercero', async () => {
+    const { t, orden } = txConTope()
+    await tomarCandadosDelPlan(t as never, v, { esperar: true })
+    expect(orden[0]).toContain("current_setting('lock_timeout')")
+    expect(orden[1]).toBe("SET LOCAL lock_timeout = '15s'")
+    expect(orden.slice(2, 5).map(o => (o.includes('Invitation') ? 'inv' : o.includes('hashtext(k)') ? 'seat' : 'oblig'))).toEqual([
+      'oblig',
+      'inv',
+      'seat',
+    ])
+    expect(orden[5]).toContain("set_config('lock_timeout', ?, true)")
+    expect(orden).toHaveLength(6)
+  })
+
+  it('R5b: un P2028 (se agotó el plazo de la transacción esperando) también es 409 COBRO_EN_CURSO; un AppError pasa tal cual', () => {
+    const p2028 = Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
+    expect(cobroEnCursoSiVencio(p2028)).toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+    const otro = Object.assign(new Error('x'), { code: 'P2002' })
+    expect(cobroEnCursoSiVencio(otro)).toBe(otro)
   })
 
   it('esperando y la espera vence (55P03): 409 COBRO_EN_CURSO con su texto', async () => {

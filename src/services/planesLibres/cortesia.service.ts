@@ -12,14 +12,22 @@
  * esfuerzo (lo guardado nunca se vuelve un 500).
  */
 import type { ContratoLocal, Prisma } from '@prisma/client'
-import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import AppError, { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { topeDeUsuarios } from '@/services/access/seatCap.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { aV2, planDe } from '@/services/billing/planOfferV2'
 import prisma from '@/utils/prismaClient'
 import { ajustarEquipoEn, crearContratoLocal, moverFinDelContratoLocal } from './contratoLocal.service'
-import { planQueManda, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from './planQueManda'
+import {
+  COBRO_EN_CURSO,
+  cobroEnCursoSiVencio,
+  intentarCandadoDeCancelarElPlan,
+  MENSAJE_COBRO_EN_CURSO,
+  planQueManda,
+  TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
+  tomarCandadosDelPlan,
+} from './planQueManda'
 import { planesLibresAbiertos, restaurarLugaresSinTumbar } from './pruebaLocal.service'
 
 const DIA_MS = 86_400_000
@@ -44,8 +52,9 @@ async function cambiarElPlan(
     topeAntes: Tope,
   ) => Promise<{ contrato: ContratoLocal; auditar: (topeDespues: Tope) => Promise<void> }>,
 ): Promise<ContratoLocal> {
-  // F1: el lock_timeout de 15 s (lo pone `tomarCandadosDelPlan`) vence antes que este timeout: la espera sale 409, nunca P2028.
-  const r = await prisma.$transaction(
+  // F1: el lock_timeout de 15 s (lo pone `tomarCandadosDelPlan`) vence antes que este timeout; R5b: si las esperas suman el plazo
+  // (P2028), también 409 COBRO_EN_CURSO.
+  const transaccion = prisma.$transaction(
     async tx => {
       await tomarCandadosDelPlan(tx, venueId, { esperar: true })
       const ahora = new Date()
@@ -58,6 +67,9 @@ async function cambiarElPlan(
     },
     { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
   )
+  const r = await transaccion.catch(e => {
+    throw cobroEnCursoSiVencio(e)
+  })
   if (r.subio) await restaurarLugaresSinTumbar(venueId)
   return r.contrato
 }
@@ -71,6 +83,8 @@ export async function darCortesia(venueId: string, staffId: string, i: { planId:
   const apagada = () => new ConflictError(MENSAJE_CORTESIA_APAGADA, 'PLANES_LIBRES_APAGADO')
   if (!planesLibresAbiertos(await ofertaVigente())) throw apagada()
   return cambiarElPlan(venueId, async (tx, ahora, topeAntes) => {
+    // R1: después de los candados del plan, el de «Terminar/Reactivar mi Pro», sin esperar; ocupado → 409 y no se escribe nada.
+    if (!(await intentarCandadoDeCancelarElPlan(tx, venueId))) throw new AppError(MENSAJE_COBRO_EN_CURSO, 409, true, COBRO_EN_CURSO)
     const vigente = await ofertaVigente(tx)
     if (!planesLibresAbiertos(vigente)) throw apagada()
     const plan = planDe(aV2(vigente.definition), i.planId)

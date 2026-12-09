@@ -81,11 +81,12 @@ import {
 import { planDeLaOferta } from '../billing/planOfferV2'
 import {
   escribirPruebaLocal,
+  mandaUnPlanPagado,
   MENSAJE_PLAN_YA_ACTIVO,
   puedeEmpezarPruebaLocal,
   restaurarLugaresSinTumbar,
 } from '../planesLibres/pruebaLocal.service'
-import { planQueManda, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
+import { cobroEnCursoSiVencio, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
 import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
 import { topeDeUsuarios } from '../access/seatCap.service'
 import {
@@ -1139,9 +1140,8 @@ export async function convertDemoVenue(
   if (pruebaPedida) {
     const r = puedeEmpezarPruebaLocal(await ofertaVigente(), pruebaPedida.planId, pruebaPedida.ligaToken)
     if (!r.ok) throw new ConflictError(r.mensaje, r.codigo)
-    // C1: un plan pagado que ya manda también se rechaza ANTES de limpiar (dentro lo vuelve a revisar `escribirPruebaLocal`).
-    const manda = await planQueManda(venueId, new Date())
-    if (manda.fuente === 'CLASICO' || manda.fuente === 'HIBRIDO') throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
+    // C1 + R3: un plan PAGADO que ya manda también se rechaza ANTES de limpiar (dentro lo vuelve a revisar `escribirPruebaLocal`).
+    if (await mandaUnPlanPagado(venueId, new Date())) throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
   }
   const vigente = pruebaPedida ? null : await versionDeLaConversion(venueId)
   const compra = vigente ? await revisarPlanDeLaConversion(vigente, venueId, conversionData.plan) : null
@@ -1464,7 +1464,7 @@ async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInpu
   datos: D,
   pedida: { planId: string; ligaToken?: string },
 ) {
-  const resultado = await prisma.$transaction(
+  const transaccion = prisma.$transaction(
     async tx => {
       // C2 (Codex b1b r1 #2): como `cambiarElPlan`, los candados del plan (obligaciones → invitaciones FOR UPDATE → tope) ANTES del CAS.
       await tomarCandadosDelPlan(tx, venueId, { esperar: true })
@@ -1484,6 +1484,10 @@ async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInpu
     },
     { timeout: TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS },
   )
+  // R5b (Codex b1b r2 #5): la transacción se agotó esperando (P2028) o venció un candado → 409 COBRO_EN_CURSO, nunca 500.
+  const resultado = await transaccion.catch(e => {
+    throw cobroEnCursoSiVencio(e)
+  })
   if (resultado && !resultado.prueba.yaExistia) await restaurarLugaresSinTumbar(venueId)
   return resultado
 }

@@ -52,7 +52,7 @@ jest.mock('@/services/email.service', () => ({ __esModule: true, default: { send
 jest.mock('@/services/dashboard/notification.dashboard.service', () => ({ createNotification: jest.fn() }))
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   executeSeatReconciliation: jest.fn().mockResolvedValue(0),
-  restaurarLugares: jest.fn().mockResolvedValue(0),
+  restaurarLugaresSinTumbar: jest.fn().mockResolvedValue(0),
 }))
 
 import Stripe from 'stripe'
@@ -60,7 +60,7 @@ import prisma from '@/utils/prismaClient'
 import socketManager from '@/communication/sockets'
 import { entregarSuscripcionDePlan, estadoDeLaSuscripcion, suscripcionVendeElPlan, suscripcionVigente } from '@/services/stripe.service'
 import { handleInvoicePaymentSucceeded, handleSubscriptionUpdated } from '@/services/stripe.webhook.service'
-import { restaurarLugares } from '@/services/dashboard/seatReconciliation.service'
+import { restaurarLugaresSinTumbar } from '@/services/dashboard/seatReconciliation.service'
 
 const LEIDA = new Date('2026-09-22T10:00:00.000Z')
 const ITEMS = [{ priceId: 'price_pro', productId: 'prod_x', lookupKey: 'plan_pro_monthly' }]
@@ -136,7 +136,7 @@ describe('customer.subscription.updated sobre una fila de PLAN', () => {
       'subscription.activated',
       expect.objectContaining({ featureCode: 'PLAN_PRO' }),
     )
-    expect(restaurarLugares).toHaveBeenCalledWith('v1')
+    expect(restaurarLugaresSinTumbar).toHaveBeenCalledWith('v1')
   })
 
   it('🔴 Codex C11: sin fila ligada pero con un CONFLICTO pendiente (operaciones la corrigió en Stripe): decide la entrega', async () => {
