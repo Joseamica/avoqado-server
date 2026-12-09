@@ -23,12 +23,14 @@ import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryP
 import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
 import { avisarEfectivoConTarjetaEnDuda } from '../shared/avisoDeEfectivoConTarjetaEnDuda'
 import { postCashSaleToDrawer } from '../shared/cashDrawerPosting'
+import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import {
   ORDER_LOCK_WAIT_BUDGET,
   claimShiftForCapturedPayment,
   lockExistingOrderForPayment,
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
+  guardarLaCajaDelCobroEnTx,
 } from '../shared/paymentShiftClaim'
 import { countPriorCompletedPayments } from '../shared/priorCompletedPayments'
 import {
@@ -1232,6 +1234,18 @@ export async function settleOrder(
           tipPesos: shiftTip,
           reconciliationEnabled,
         })
+
+        // hz:de3ca3e4:D1 (v12.3 B1): la gaveta abierta de su caja se GUARDA en el pago aquí (ayudante común de los escritores de efectivo):
+        // si alguien firma antes de que se anote el movimiento, entra NORMAL a ese corte.
+        await guardarLaCajaDelCobroEnTx(tx, {
+          venueId,
+          paymentId: settlementPayment.id,
+          caja: { tipo: 'PRINCIPAL' },
+          llegada: settlementPayment.createdAt,
+          horaDelCobro: null,
+          efectivo: paymentCountsAsDrawerCash(settlementPayment),
+        })
+
         // 🔴 S9 v5 (B3): la nota del dinero que entra; «Liquidar» nunca reabre (la cancelada la rechaza arriba).
         await notarDineroEnFolioCerradoEnTx(tx, {
           venueId,
@@ -1294,6 +1308,8 @@ export async function settleOrder(
       await postCashSaleToDrawer({
         venueId,
         paymentId: settlementPaymentId,
+        // Varias cajas: la liquidación del panel es un pago nuevo sin aparato, de la principal (D-M15).
+        caja: { tipo: 'PRINCIPAL' },
         orderId,
         status: 'COMPLETED',
         type: 'REGULAR',

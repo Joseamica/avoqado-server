@@ -72,7 +72,8 @@ import {
   sincronizarRepartos,
 } from '../shared/repartoDescuentoTx'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
-import { turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
+import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
+import { cajaDeLaPeticion } from '../shared/cajaDelAparato'
 import {
   clienteYaLigadoALaVenta,
   esChoqueDeUnico,
@@ -560,7 +561,7 @@ export async function createOrder(venueId: string, input: CreateOrderInput): Pro
   // `Order.shiftId`, y sin esto un turno enseña el dinero correcto y «0 órdenes».
   // Opcional a propósito — un negocio que no abrió caja sigue vendiendo.
   const create = async (tx: Prisma.TransactionClient) => {
-    const currentShift = await turnoAbiertoDelNegocio(tx, venueId)
+    const currentShift = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
 
     // Create order
     return tx.order.create({
@@ -1630,7 +1631,7 @@ export async function createOrderWithItems(
         // D5 (Codex r1 #1): bajo el candado del cupón, contra los canjes y las ventas sin cobrar que ya lo traen.
         if (cupon) await apartarCupon(tx, venueId, cupon, input.customerId)
         // El turno de caja es del NEGOCIO, no de quien abre la orden (`../shared/turnoDeCaja.ts`).
-        const currentShift = await turnoAbiertoDelNegocio(tx, venueId)
+        const currentShift = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
 
         // New Cobrar V1 keeps total/subtotal gross-net semantics explicit:
         // OrderItem.total and Order.subtotal are gross, reductions live in discountAmount.
@@ -5338,7 +5339,7 @@ export async function sellSerializedItem(
     // 🔴 Venta de mostrador: la orden nace en el turno de caja abierto AHORA
     // (`../shared/turnoDeCaja.ts`), con el MISMO cliente de la transacción — pasar `prisma`
     // aquí se saldría de ella. Opcional: sin turno abierto la venta ocurre igual.
-    const currentShift = await turnoAbiertoDelNegocio(tx, venueId)
+    const currentShift = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
 
     // Create order (PENDING until payment)
     const order = await tx.order.create({

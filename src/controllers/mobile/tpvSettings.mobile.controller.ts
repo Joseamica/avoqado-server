@@ -43,6 +43,7 @@ import {
   POLL_TERMINAL_SELECT,
   capabilityReportRequested,
   collectPollFingerprints,
+  type CajaDelSondeo,
   type PollFingerprints,
 } from '../../services/customer-display/posPollFingerprints'
 import {
@@ -53,6 +54,7 @@ import {
 import { CUSTOMER_DISPLAY_DESIGN_CAPABILITY } from '../../services/customer-display/customerDisplayDesign.validation'
 import { requestDeviceUid } from '../../utils/requestDeviceUid'
 import { reportarDiagnosticoTrasElSondeo } from '../../services/mobile/deviceDiagnostics'
+import { type CajaDeAjustes, cajaParaAjustes, versionDelAparato } from '../../services/shared/cajaDelAparato'
 
 function requireRequestDeviceUid(req: Request): string {
   const deviceUid = requestDeviceUid(req)
@@ -136,6 +138,8 @@ export const getVenueTpvSettings = async (req: Request, res: Response, next: Nex
           canDeliverAreaTickets: true,
           defaultWorkspace: true,
           customerDisplayInverted: true,
+          cashRegisterId: true,
+          sinCaja: true,
         },
         // `id` desempata (R11): «la primera activa» del cuerpo es la MISMA fila que lee la huella aunque dos terminales
         // se llamen igual — el orden de LA regla de la Task 7, no una copia.
@@ -214,6 +218,21 @@ export const getVenueTpvSettings = async (req: Request, res: Response, next: Nex
           })
         : TODO
 
+    // Varias cajas (Task 9): la caja con la que el SERVIDOR trata a ESTE aparato y, si su app es vieja, la que dice su ficha (vc-r2
+    // #11). Aditivo y opcional: un fallo al leer el nombre sólo lo omite. Versión: la cabecera o, del binding, la guardada.
+    let cajaDelAparato: CajaDeAjustes | undefined
+    if (deviceTerminal) {
+      const guardada = huella.binding?.id === deviceTerminal.id ? huella.binding.systemInfo : null
+      cajaDelAparato = await cajaParaAjustes(prisma, venueId, deviceTerminal, versionDelAparato(guardada)).catch(error => {
+        logger.warn('Failed to resolve the device cash register for mobile venue settings — returning settings without it', {
+          venueId,
+          terminalId: deviceTerminal.id,
+          error,
+        })
+        return undefined
+      })
+    }
+
     // 3. If there is an active terminal, get its merged settings
     let settings: TpvSettings | null = null
     if (activeTerminal) {
@@ -236,6 +255,8 @@ export const getVenueTpvSettings = async (req: Request, res: Response, next: Nex
         canDeliverAreaTickets: _canDeliverAreaTickets,
         defaultWorkspace: _defaultWorkspace,
         customerDisplayInverted: _customerDisplayInverted,
+        cashRegisterId: _cashRegisterId,
+        sinCaja: _sinCaja,
         ...rest
       }) => rest,
     )
@@ -265,6 +286,7 @@ export const getVenueTpvSettings = async (req: Request, res: Response, next: Nex
               // Aditivos y opcionales: null = «todo» (las apps tratan [] igual que null).
               visibleCategoryIds: menuFilter.visibleCategoryIds,
               visibleMenuIds: menuFilter.visibleMenuIds,
+              ...(cajaDelAparato ? { caja: cajaDelAparato } : {}),
             }
           : null,
         ...(plan ? { plan } : {}),
@@ -364,12 +386,15 @@ export const getDisplayModeRequest = async (req: Request, res: Response, next: N
 
     // Cada huella se aísla por dentro; esto es el cinturón: un fallo inesperado nunca retrasa ni tumba la entrega.
     let fingerprints: PollFingerprints = {}
+    // Varias cajas: sólo una app nueva la recibe, y sólo con su huella (lo llena el orquestador).
+    const salidaDeLaCaja: { valor?: CajaDelSondeo } = {}
     try {
       fingerprints = await collectPollFingerprints({
         venueId,
         terminal,
         hasRequest: deliverable !== null,
         staffId: (req as any).authContext?.userId,
+        salidaDeLaCaja,
       })
     } catch (error) {
       logger.warn('[pantalla-del-cliente] las huellas del poll fallaron; se entrega el sobre sin ellas', {
@@ -393,6 +418,7 @@ export const getDisplayModeRequest = async (req: Request, res: Response, next: N
         fingerprints,
         capabilities: { customerDisplayDesign: CUSTOMER_DISPLAY_DESIGN_CAPABILITY },
         capabilityReport: { requested: capabilityReportRequested(terminal) },
+        ...(salidaDeLaCaja.valor && fingerprints.cajaDelAparato ? { cajaDelAparato: salidaDeLaCaja.valor } : {}),
       },
     })
     // Ya respondió: el reporte de dibujo del POS de Windows se guarda sin que el sondeo lo espere (hz:a5fa2439:D1).

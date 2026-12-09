@@ -15,11 +15,14 @@ import type { McpScope } from '../../../src/mcp/scope'
 const mockExpected = jest.fn()
 const mockHistory = jest.fn()
 const mockRequirePermission = jest.fn()
+const mockPorCaja = jest.fn()
+let veEsperado = true
 
 jest.mock('@/services/dashboard/cashCloseout.dashboard.service', () => ({
   getExpectedCashAmount: (...a: unknown[]) => mockExpected(...(a as [])),
   getCloseoutHistory: (...a: unknown[]) => mockHistory(...(a as [])),
 }))
+jest.mock('@/services/mobile/end-of-day.mobile.service', () => ({ porCajaDeHoy: (...a: unknown[]) => mockPorCaja(...(a as [])) }))
 jest.mock('@/mcp/guard', () => ({
   ScopeError: class ScopeError extends Error {},
   createGuard: () => ({
@@ -28,6 +31,7 @@ jest.mock('@/mcp/guard', () => ({
       return { venueId: { in: ['v1'] } }
     },
     requirePermission: (...a: unknown[]) => mockRequirePermission(...(a as [])),
+    tienePermiso: () => veEsperado,
   }),
 }))
 jest.mock('@/utils/prismaClient', () => ({ __esModule: true, default: { shift: { findMany: jest.fn() } } }))
@@ -42,6 +46,8 @@ beforeAll(() => {
 })
 beforeEach(() => {
   jest.clearAllMocks()
+  veEsperado = true
+  mockPorCaja.mockRejectedValue(new Error('sin corte por caja en esta prueba'))
   mockExpected.mockResolvedValue({
     expectedAmount: 1094.5,
     periodStart: new Date('2026-06-10T06:00:00Z'),
@@ -104,5 +110,58 @@ describe('cash_closeout — gates', () => {
   it('throws on an out-of-scope venue (venueFilter) before reading anything', async () => {
     await expect(call('cash_closeout', { venueId: 'other' })).rejects.toThrow()
     expect(mockExpected).not.toHaveBeenCalled()
+  })
+})
+
+describe('cash_closeout — varias cajas (aditivo, Task 11)', () => {
+  it('agrega el corte de hoy por caja y «Sin caja» en PESOS, con el conteo ciego de quien pregunta', async () => {
+    mockPorCaja.mockResolvedValue({
+      porCaja: [
+        {
+          cajaId: null,
+          nombre: 'Caja principal',
+          abierta: true,
+          debeHaberCents: 145050,
+          contadoCents: null,
+          diferenciaCents: null,
+          enCursoCents: 145050,
+        },
+        {
+          cajaId: 'cbarra',
+          nombre: 'Barra',
+          abierta: false,
+          debeHaberCents: 50000,
+          contadoCents: 49000,
+          diferenciaCents: -1000,
+          enCursoCents: null,
+        },
+      ],
+      sinCajaCents: 12550,
+    })
+    const out = parse(await call('cash_closeout', { venueId: 'v1' }))
+    expect(mockPorCaja).toHaveBeenCalledWith('v1', true)
+    expect(out.porCaja).toEqual([
+      { cajaId: null, nombre: 'Caja principal', abierta: true, debeHaber: 1450.5, contado: null, diferencia: null, enCurso: 1450.5 },
+      { cajaId: 'cbarra', nombre: 'Barra', abierta: false, debeHaber: 500, contado: 490, diferencia: -10, enCurso: null },
+    ])
+    expect(out.sinCaja).toBe(125.5)
+    // Lo que ya existía no cambia.
+    expect(out.currentDrawer.expectedCash).toBe(1094.5)
+  })
+
+  it('sin cash-drawer:view-expected pide el corte a ciegas', async () => {
+    veEsperado = false
+    mockPorCaja.mockResolvedValue({ porCaja: [] })
+    const out = parse(await call('cash_closeout', { venueId: 'v1' }))
+    expect(mockPorCaja).toHaveBeenCalledWith('v1', false)
+    expect(out.porCaja).toEqual([])
+    expect(out.sinCaja).toBeUndefined()
+  })
+
+  it('si el corte por caja falla, el corte sale como antes (sin los campos nuevos)', async () => {
+    const out = parse(await call('cash_closeout', { venueId: 'v1' }))
+    expect(out.porCaja).toBeUndefined()
+    expect(out.sinCaja).toBeUndefined()
+    expect(Object.keys(out).sort()).toEqual(['currentDrawer', 'recentCloseouts', 'totalCloseouts', 'venueId'])
   })
 })

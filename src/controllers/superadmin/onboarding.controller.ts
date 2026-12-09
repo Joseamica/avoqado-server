@@ -34,6 +34,7 @@ import { addDays } from 'date-fns'
 import { esCorreoDemo } from '@/services/demo/candadoDemo'
 import crypto from 'crypto'
 import { parseLinkedWizard } from '@/services/document-requests/wizardInput'
+import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 import {
   Selection,
   parseSelection,
@@ -488,6 +489,7 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
             model: payload.terminal.model || '',
             name: payload.terminal.name || `Terminal ${payload.terminal.serialNumber}`,
             type: 'TPV_ANDROID',
+            sinCaja: (await cajaPorDefectoDelNegocio(prisma, venueId, 'TPV_ANDROID')).sinCaja,
             status: 'ACTIVE',
             // If a merchant account was linked, attach it to the terminal
             ...(payload.pricing?.merchantAccountId ? { assignedMerchantIds: [payload.pricing.merchantAccountId] } : {}),

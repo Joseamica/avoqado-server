@@ -385,6 +385,10 @@ export async function getEligibleDiscounts(
 /** hz:2a215c44:D4: lo que lee la cajera al tocar un descuento que sólo se da con su código. */
 export const DESCUENTO_SOLO_CON_CODIGO = 'Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».'
 
+/** hz:9520ac8a:D4: lo que lee la cajera al poner en la cuenta de otra persona el premio de referidos de un cliente. */
+export const PREMIO_DE_OTRO_CLIENTE =
+  'Este descuento es el premio de referidos de un cliente: elige a ese cliente en la cuenta para aplicarlo.'
+
 /**
  * hz:2a215c44:D4 (founder, 8-dic: «a», como Toast): un descuento con algún cupón activo sólo se da tecleando su código; la caja no
  * lo ofrece ni lo pone a mano, salvo el que la clienta de la cuenta puede usar hoy como asignado (premio de referidos, descuento de

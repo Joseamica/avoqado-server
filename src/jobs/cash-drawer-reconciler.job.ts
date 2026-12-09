@@ -1,15 +1,19 @@
+import { Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import type { CronJob } from 'cron'
 import logger from '../config/logger'
 import { logAction } from '../services/dashboard/activity-log.service'
+import { barrerAvisosDeCaja } from '../services/shared/avisosDeCaja'
 import { scheduleJob } from '../observability/jobContext'
 import {
   postCashRefundToDrawer,
   postCashSaleToDrawer,
   cashRefundDrawerLocalId,
-  cashSaleDrawerLocalId,
+  type PagoParaElCajon,
+  SQL_REEMBOLSO_QUE_APARTA,
+  SQL_ES_EFECTIVO,
 } from '../services/shared/cashDrawerPosting'
-import { cajaDeLaVentaDe } from '../services/shared/paymentShiftClaim'
+import { cajaDelPago } from '../services/shared/cajaDelAparato'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../services/shared/tenderSemantics'
 import prisma from '../utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
@@ -23,22 +27,15 @@ import { EXCHANGE_REFUND_ROLE } from '../services/exchanges/exchangeMarks'
  *
  * `postCashSaleToDrawer` corre DESPUÉS del commit del cobro y falla abierto (nunca lanza).
  * Si el proceso muere entre el commit y el posting, o la escritura truena, el Payment existe
- * y el cajón no se entera — para siempre. Es el riesgo P0 #1 de la auditoría del 27-ago:
- * un faltante inventado que el cierre le cobra al cajero.
+ * y el cajón no se entera. Aquí se repone: el `Payment` YA es la fuente de verdad y el `localId` del
+ * evento es determinista (`srv-cash-sale:<paymentId>`), así que "reponer" es llamar al mismo helper,
+ * idempotente por índice único. Barrer dos veces no duplica.
  *
- * No hay tabla nueva ni outbox: el `Payment` YA es la fuente de verdad y el `localId` del
- * evento ya es determinista (`srv-cash-sale:<paymentId>`), así que "reponer" es llamar al
- * mismo helper, que es idempotente por índice único. Barrer dos veces no duplica.
- *
- * 🔴 LA REGLA QUE PROTEGE LOS CIERRES YA FIRMADOS: sólo se repone una venta que ocurrió DENTRO
- * de la ventana [openedAt, closedAt] de una sesión de caja del MISMO venue, y se anota en ESA
- * sesión (`targetSessionId`). Una venta hecha sin caja abierta NO se mete en la caja que se abra
- * después: eso movería dinero histórico a un cierre ajeno y cambiaría un `overShort` ya
- * calculado. Esas ventas se cuentan como `outsideDrawer` y se reportan — no se esconden.
- *
- * Compatibilidad con apps viejas: no depende de ellas. El servidor ya es dueño del CASH_SALE
- * (`syncEvents` descarta el del cliente), así que una app sin actualizar que siga empujando su
- * venta no produce doble conteo ni con el posting inline ni con este barrido.
+ * 🔴 hz:de3ca3e4:D1 (plan v12 §3): el conciliador NO decide la caja. Llama al mismo helper que el cobro en línea, que decide con la
+ * única función de destino (`destinoDelEfectivo`): con captura, esa gaveta; sin captura, la regla de hoy; cerrada, «llegó después» (sin
+ * recalcular el corte). Lo que no tiene destino queda en «Efectivo sin corte» y se vuelve a revisar en cada pasada: el lote rota por
+ * `posRawData.revisadoPorConciliadorAt` (NULLS FIRST), que se escribe en CADA intento (también el fallido), así un cobro que nunca
+ * tiene destino no tapa para siempre al que sí (la falla del 28-ago).
  */
 
 /** No pisar el posting inline, que corre segundos después del commit del cobro. */
@@ -53,10 +50,8 @@ export interface UnpostedCashPayment {
   id: string
   venueId: string
   orderId: string | null
-  /** El turno al que el cobro quedó atado al nacer: la liga EXACTA con su caja (`CashDrawerSession.shiftId`). */
+  /** El turno del cobro: entre varias gavetas que cubren su llegada, gana la LIGADA (`destinoDelEfectivo`). */
   shiftId?: string | null
-  /** S3: la caja que el POS capturó al cobrar sin red (marca `cajaDeLaVenta` de `Payment.posRawData`, la escribe el servidor). */
-  cajaDeLaVenta?: string | null
   status: string
   type: string | null
   method: string
@@ -71,72 +66,31 @@ export interface UnpostedCashPayment {
   cashRoundingAmount?: unknown
   processedById: string | null
   createdAt: Date
-  /** Cambio: la elección durable manda sobre cualquier ventana/turno inferido, incluso si fue «sin caja». */
+  /** Las marcas del cobro (captura: `cajaDeLaVenta`, `cajaDeLaVentaCerrada`, `ventaDeTurnoCerrado`, `cajaAlGuardar`). */
+  posRawData?: Prisma.JsonValue | null
+  /** Cambio: la gaveta que eligió el Cambio manda (captura); `null` = hecho sin gaveta abierta. */
   exchangeId?: string | null
   cashDrawerSessionId?: string | null
-}
-
-export interface SessionWindow {
-  id: string
-  venueId: string
-  openedAt: Date
-  closedAt: Date | null
-  /** Turno ligado a esta caja (null en cajas anteriores a la apertura unificada). */
-  shiftId?: string | null
+  /** Varias cajas (Task 5): la caja guardada en el pago. */
+  cashRegisterId?: string | null
+  sinCaja?: boolean | null
+  /** Task 7: la hora segura del aparato (Task 3). `null` = desconocida: nunca se adopta de antes de abrir. */
+  horaDelCobro?: Date | null
+  /** Task 7: la venta tiene un reembolso en efectivo sin hora (panel, MCP) o de un aparato «Ninguna»: no se adopta de antes de abrir. */
+  reembolsoQueAparta?: boolean
+  /** Reembolso: su venta (`processorData.originalPaymentId`). */
+  ventaId?: string | null
 }
 
 export interface ReconcilerResult {
   scanned: number
   reposted: number
   alreadyPosted: number
+  /** Sin destino: quedan en «Efectivo sin corte» (también el que varias gavetas cubren sin que ninguna sea la ligada). */
   outsideDrawer: number
   notDrawerCash: number
-  /** Más de una caja cubría el instante y ninguna es la LIGADA al cobro: no se adivina, se reporta. */
-  ambiguous: number
   errors: number
   skipped: number
-}
-
-/**
- * 🔴 A QUÉ CAJA se repone un cobro (revisión del 5-sep-2026). Antes se tomaba «la más nueva cuya
- * ventana cubre el instante» — con la hora REAL del aparato (N1) dos cajas del mismo venue pueden
- * traslaparse (cierre a mano a las 15:00, reapertura a las 15:05 con `openedAt` 14:00), y elegir
- * la más nueva movía dinero histórico a un cierre ajeno. El resolutor del dashboard
- * (`resolveShiftCashDrawer`) trata ese caso como AMBIGUO y no firma; aquí se hace lo mismo.
- *
- * Regla, en orden:
- *   1. si el cobro trae `shiftId` y alguna caja que cubre el instante está LIGADA a ese turno, ésa;
- *   2. si sólo hay una caja que cubre el instante, ésa — salvo que esté ligada a OTRO turno que el
- *      del cobro (entonces es contradicción, no coincidencia);
- *   3. si hay varias y ninguna es la ligada, AMBIGUO: no se repone y se cuenta;
- *   4. si no hay ninguna, FUERA DE CAJA (regla original).
- */
-export type DrawerChoice =
-  /** `fueraDeSuVentana`: la caja capturada, que cerró antes de que subiera la venta; sólo se anota si nadie la contó. */
-  { kind: 'SESSION'; id: string; fueraDeSuVentana?: true } | { kind: 'OUTSIDE' } | { kind: 'AMBIGUOUS'; candidates: string[] }
-
-export function elegirCajaParaReponer(p: Pick<UnpostedCashPayment, 'shiftId' | 'cajaDeLaVenta'>, windows: SessionWindow[]): DrawerChoice {
-  // 🔴 S3 (Codex r6 código #1): la caja que el POS capturó al cobrar manda sobre la hora. Si la cerró el sistema antes de que la venta
-  // subiera, su ventana ya no cubre el cobro y la única que lo cubre es la que se abrió después: ahí no va. Dentro de su ventana, como
-  // cualquier reposición; fuera, sólo si nadie la contó (el posting lo comprueba bajo el candado de la caja).
-  if (p.cajaDeLaVenta) {
-    return windows.some(w => w.id === p.cajaDeLaVenta)
-      ? { kind: 'SESSION', id: p.cajaDeLaVenta }
-      : { kind: 'SESSION', id: p.cajaDeLaVenta, fueraDeSuVentana: true }
-  }
-  if (windows.length === 0) return { kind: 'OUTSIDE' }
-  if (p.shiftId) {
-    const ligada = windows.find(w => w.shiftId === p.shiftId)
-    if (ligada) return { kind: 'SESSION', id: ligada.id }
-  }
-  if (windows.length === 1) {
-    const unica = windows[0]
-    // Una caja ligada a OTRO turno no es «la única candidata»: es la contradicción que la liga
-    // existe para detectar.
-    if (p.shiftId && unica.shiftId && unica.shiftId !== p.shiftId) return { kind: 'AMBIGUOUS', candidates: [unica.id] }
-    return { kind: 'SESSION', id: unica.id }
-  }
-  return { kind: 'AMBIGUOUS', candidates: windows.map(w => w.id) }
 }
 
 interface Dependencies {
@@ -145,102 +99,67 @@ interface Dependencies {
   retryEntry: typeof retry
   findUnpostedCashPayments: (since: Date, until: Date, limit: number) => Promise<UnpostedCashPayment[]>
   findUnpostedCashRefunds: (since: Date, until: Date, limit: number) => Promise<UnpostedCashPayment[]>
-  findSessionsCovering: (venueId: string, at: Date) => Promise<SessionWindow[]>
-  /** Rappi 2b: la sesión donde YA quedó la venta de este cobro (`srv-cash-sale:`), o null. */
-  findCashSaleSession: (venueId: string, paymentId: string) => Promise<string | null>
-  postSale: (p: UnpostedCashPayment, sessionId: string, fueraDeSuVentana?: boolean) => Promise<string>
-  postRefund: (p: UnpostedCashPayment, sessionId: string) => Promise<string>
+  /** Plan v12 §8: los avisos de caja («llegó después» y «sin corte»), después de reponer lo que se pudo. */
+  avisar: (since: Date, until: Date) => Promise<unknown>
+  postSale: (p: UnpostedCashPayment) => Promise<string>
+  postRefund: (p: UnpostedCashPayment) => Promise<string>
+  /** Plan v12 §4: la marca de rotación `posRawData.revisadoPorConciliadorAt`, en CADA intento (también el fallido). */
+  marcarRevisados: (ids: string[], at: Date) => Promise<void>
 }
 
+/** El orden del lote: primero lo nunca revisado, luego lo revisado hace más tiempo (rota). */
+const ORDEN_QUE_ROTA = Prisma.sql`ORDER BY (p."posRawData" ->> 'revisadoPorConciliadorAt') ASC NULLS FIRST, p."createdAt" ASC, p.id ASC`
+
 /**
- * Pagos COMPLETED (no reembolso) que NO tienen su evento `srv-cash-sale:<id>`. El filtro
- * semántico fino (`paymentCountsAsDrawerCash`) se aplica en memoria porque su precedencia
- * (fundsFlow → snapshot → legacy) no cabe en un `where`; el SQL sólo acota candidatos.
- */
-/**
- * Candidatos a reposición: ventas en efectivo SIN su movimiento de caja.
- *
- * 🔴 Las dos condiciones que acotan el trabajo se resuelven en SQL, no en JS. Antes el filtro
- * de "ya posteado" corría DESPUÉS del `take: 200`, y nada excluía los pagos que caen fuera de
- * toda sesión de caja — que no se pueden reponer nunca (meterlos en una caja posterior movería
- * dinero histórico a un cierre ajeno) y que, por ser los más antiguos, encabezan la fila de
- * forma permanente. Medido en producción el 28-ago: 467 candidatos en la ventana de 7 días,
- * 466 sin evento y CERO reparables. El presupuesto se gastaba entero en casos imposibles, y un
- * pago que sí hiciera falta reponer habría quedado detrás de esos 466 sin ser alcanzado jamás.
+ * Candidatos a reposición: ventas en efectivo SIN alguno de sus movimientos (la venta o, Rappi 2b, su entrada por cuenta del tercero).
+ * El filtro semántico fino (`paymentCountsAsDrawerCash`) se aplica en memoria; el SQL acota candidatos. Sin el filtro de «alguna gaveta
+ * lo cubre»: lo decide `destinoDelEfectivo`, y lo que no tiene destino rota al final del lote.
  */
 async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: number): Promise<UnpostedCashPayment[]> {
-  const candidatos = await prisma.$queryRaw<Array<{ id: string; exchangeId: string | null; cashDrawerSessionId: string | null }>>`
-    SELECT p.id, x.id AS "exchangeId", x."cashDrawerSessionId"
+  const candidatos = await prisma.$queryRaw<
+    Array<{ id: string; exchangeId: string | null; cashDrawerSessionId: string | null; reembolsoQueAparta: boolean }>
+  >`
+    SELECT p.id, x.id AS "exchangeId", x."cashDrawerSessionId",
+      -- Task 7: venta y devoluciones juntas (un reembolso sin hora o de un aparato «Ninguna» aparta la venta de la regla 2).
+      ${SQL_REEMBOLSO_QUE_APARTA} AS "reembolsoQueAparta"
     FROM "Payment" p
     LEFT JOIN "Exchange" x ON x."venueId" = p."venueId" AND x."newOrderId" = p."orderId"
       -- Sólo SUS abonos: un efectivo ya capturado puede llegar después a esa misma venta cerrada.
       AND ((x.result->'paymentIds') ? p.id)
     WHERE p.status = 'COMPLETED'
       AND p.type NOT IN ('REFUND', 'TEST')
+      -- Varias cajas: el cobro de un aparato «Ninguna» no entra a ningún cajón.
+      AND p."sinCaja" = false
+      -- 🔴 Un pago que nació en OTRO sistema (SoftRestaurant vía pos-sync) recibió su efectivo en la caja de ESE sistema.
       AND p."originSystem" = 'AVOQADO'
       AND p."createdAt" >= ${utcTs(since)}
       AND p."createdAt" <= ${utcTs(until)}
-      AND (
-        p."fundsFlow" = 'CASH_DRAWER'
-        OR (p."fundsFlow" IS NULL AND (p.method = 'CASH' OR p."tenderCountsAsCash" = true))
-      )
+      AND ${SQL_ES_EFECTIVO('p')}
       AND (
         (
           NOT EXISTS (
+            -- ve-posteriores: conciliador: anti-join por llave (lo que llegó después ya está anotado)
             SELECT 1 FROM "CashDrawerEvent" e
             WHERE e."venueId" = p."venueId" AND e."localId" = 'srv-cash-sale:' || p.id
           )
           -- Rappi 2b: un cobro que sólo cubrió la tarifa de Rappi no tiene venta que anotar (sin esto volvería en cada barrido).
           AND (p."thirdPartyCashAmount" IS NULL OR p.amount + p."tipAmount" > 0)
         )
-        -- Rappi 2b: la entrada de lo cobrado por cuenta de Rappi que se perdió (el proceso murió tras el commit).
         OR (
           COALESCE(p."thirdPartyCashAmount", 0) > 0
           AND NOT EXISTS (
+            -- ve-posteriores: conciliador: anti-join por llave (lo que llegó después ya está anotado)
             SELECT 1 FROM "CashDrawerEvent" t
             WHERE t."venueId" = p."venueId" AND t."localId" = 'srv-third-party:' || p.id
           )
         )
       )
-      -- 🔴 «Cobrar sin red» (D4): una venta tardía de un turno ya cerrado (marca de marcaDeVentaDeTurnoCerrado,
-      -- paymentShiftClaim.ts) ya la contó el cajón de SU turno. Se trata como fuera de cajón —aquí, igual que las que
-      -- ninguna caja cubre: fuera del lote— y nunca se adopta en la caja abierta que la ve llegar (faltante falso al cerrar).
-      AND p."posRawData" ->> 'ventaDeTurnoCerrado' IS NULL
-      -- S3: la venta de una caja cerrada SIN turno ligado (marca de marcaDeCajaDeLaVentaCerrada) tiene el mismo trato.
-      AND p."posRawData" ->> 'cajaDeLaVentaCerrada' IS NULL
-      AND (
-        EXISTS (
-          SELECT 1 FROM "CashDrawerSession" s
-          WHERE s."venueId" = p."venueId"
-            -- Cambio: la caja que eligió el cambio manda; si eligió «sin caja», ninguna.
-            AND ((x.id IS NOT NULL AND s.id = x."cashDrawerSessionId") OR (x.id IS NULL
-            AND p."createdAt" >= s."openedAt"
-            -- 🔴 Sin NOW(): las columnas son timestamp SIN zona con UTC dentro, y NOW() es timestamptz,
-            -- así que COALESCE(closedAt, NOW()) resolvía a timestamptz y Postgres reinterpretaba el
-            -- createdAt en la zona de la SESIÓN — en una sesión México, un pago de hace una hora
-            -- quedaba FUERA de la caja abierta (medido el 5-sep-2026). En prod (UTC) coincidía por
-            -- accidente. Misma forma que la consulta de reembolsos; el bind until ya acota por arriba.
-            AND (s."closedAt" IS NULL OR p."createdAt" <= s."closedAt")))
-        )
-        -- S3 (Codex r6 código #1): o la caja que el POS capturó al cobrar sin red (marca cajaDeLaVenta), aunque cerrara antes.
-        -- Un abono de un Cambio nunca: el Cambio pide red y su caja es la que eligió.
-        OR (x.id IS NULL AND EXISTS (
-          SELECT 1 FROM "CashDrawerSession" s
-          WHERE s."venueId" = p."venueId" AND s.id = p."posRawData" ->> 'cajaDeLaVenta'
-        ))
-      )
-    ORDER BY p."createdAt" ASC, p.id ASC
+    ${ORDEN_QUE_ROTA}
     LIMIT ${limit}
   `
   if (candidatos.length === 0) return []
-
-  const soloEstos = candidatos.map(c => c.id)
-  // 🔴 El filtro por `originSystem` vive también en el SQL de arriba: un pago que nació en
-  // OTRO sistema de punto de venta (SoftRestaurant vía `pos-sync`) recibió su efectivo en la
-  // caja de ESE sistema. Medido en producción: 6,634 en esa situación, hoy inertes porque su
-  // venue no abre cajón — el filtro cierra la puerta antes de que eso cambie.
   const rows = await prisma.payment.findMany({
-    where: { id: { in: soloEstos } },
+    where: { id: { in: candidatos.map(c => c.id) } },
     select: {
       id: true,
       venueId: true,
@@ -255,57 +174,44 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
       cashRoundingAmount: true,
       processedById: true,
       createdAt: true,
+      horaDelCobro: true,
       posRawData: true,
+      cashRegisterId: true,
+      sinCaja: true,
       ...TENDER_SEMANTICS_SELECT,
     },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: limit,
   })
-  // El anti-join ya se hizo en SQL: aquí no queda nada que filtrar, y se ahorra la consulta
-  // extra que antes traía los `localId` de las 200 filas para descartarlas en memoria.
-  const choices = new Map(candidatos.map(c => [c.id, c]))
-  return rows.map(({ posRawData, ...row }) => ({
-    ...row,
-    ...choices.get(row.id),
-    cajaDeLaVenta: cajaDeLaVentaDe(posRawData),
-  })) as UnpostedCashPayment[]
+  const extra = new Map(candidatos.map(c => [c.id, c]))
+  return rows.map(row => ({ ...row, ...extra.get(row.id) })) as UnpostedCashPayment[]
 }
 
 async function findUnpostedCashRefundsDb(since: Date, until: Date, limit: number): Promise<UnpostedCashPayment[]> {
   const refundLocalIdPrefix = cashRefundDrawerLocalId('')
-  // Resolve eligibility before LIMIT. Otherwise already-posted refunds (or refunds
-  // that can never belong to a drawer session) permanently spend the whole batch.
-  const candidates = await prisma.$queryRaw<Array<{ id: string; exchangeId: string | null; cashDrawerSessionId: string | null }>>`
-    SELECT p.id, x.id AS "exchangeId", x."cashDrawerSessionId"
+  const candidates = await prisma.$queryRaw<
+    Array<{ id: string; exchangeId: string | null; cashDrawerSessionId: string | null; ventaId: string | null }>
+  >`
+    SELECT p.id, x.id AS "exchangeId", x."cashDrawerSessionId", p."processorData" ->> 'originalPaymentId' AS "ventaId"
     FROM "Payment" p
     LEFT JOIN "Exchange" x ON x."venueId" = p."venueId"
       AND p."processorData"->'exchange'->>'role' = ${EXCHANGE_REFUND_ROLE.DIFFERENCE}
       AND x.id = p."processorData"->'exchange'->>'exchangeId'
     WHERE p.status = 'COMPLETED'
       AND p.type = 'REFUND'
+      AND p."sinCaja" = false
       AND p."originSystem" = 'AVOQADO'
       AND p."createdAt" >= ${utcTs(since)}
       AND p."createdAt" <= ${utcTs(until)}
-      AND (
-        p."fundsFlow" = 'CASH_DRAWER'
-        OR (p."fundsFlow" IS NULL AND (p.method = 'CASH' OR p."tenderCountsAsCash" = true))
-      )
+      AND ${SQL_ES_EFECTIVO('p')}
       AND NOT EXISTS (
+        -- ve-posteriores: conciliador: anti-join por llave (lo que llegó después ya está anotado)
         SELECT 1 FROM "CashDrawerEvent" e
         WHERE e."venueId" = p."venueId" AND e."localId" = ${refundLocalIdPrefix} || p.id
       )
-      AND EXISTS (
-        SELECT 1 FROM "CashDrawerSession" s
-        WHERE s."venueId" = p."venueId"
-          AND ((x.id IS NOT NULL AND s.id = x."cashDrawerSessionId") OR (x.id IS NULL
-          AND p."createdAt" >= s."openedAt"
-          AND (s."closedAt" IS NULL OR p."createdAt" <= s."closedAt")))
-      )
-    ORDER BY p."createdAt" ASC, p.id ASC
+    ${ORDEN_QUE_ROTA}
     LIMIT ${limit}
   `
   if (candidates.length === 0) return []
-
   const rows = await prisma.payment.findMany({
     where: { id: { in: candidates.map(candidate => candidate.id) } },
     select: {
@@ -319,41 +225,43 @@ async function findUnpostedCashRefundsDb(since: Date, until: Date, limit: number
       tipAmount: true,
       processedById: true,
       createdAt: true,
+      posRawData: true,
+      cashRegisterId: true,
+      sinCaja: true,
       ...TENDER_SEMANTICS_SELECT,
     },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: limit,
   })
-  // The anti-join and drawer-window filter already ran in SQL, so every hydrated
-  // row is actionable and none of the batch budget is discarded in memory.
-  const choices = new Map(candidates.map(c => [c.id, c]))
-  return rows.map(row => ({ ...row, ...choices.get(row.id) })) as UnpostedCashPayment[]
+  const extra = new Map(candidates.map(c => [c.id, c]))
+  return rows.map(row => ({ ...row, ...extra.get(row.id) })) as UnpostedCashPayment[]
 }
 
-/** Sesiones del venue cuya ventana [openedAt, closedAt ∨ ahora] cubre el instante. */
-async function findSessionsCoveringDb(venueId: string, at: Date): Promise<SessionWindow[]> {
-  return prisma.cashDrawerSession.findMany({
-    where: { venueId, openedAt: { lte: at }, OR: [{ closedAt: null }, { closedAt: { gte: at } }] },
-    select: { id: true, venueId: true, openedAt: true, closedAt: true, shiftId: true },
-    orderBy: { openedAt: 'desc' },
-  })
+/** Lo que `destinoDelEfectivo` necesita de un candidato (sin captura): la regla de hoy. */
+export function pagoParaElCajon(p: UnpostedCashPayment): PagoParaElCajon {
+  return {
+    venueId: p.venueId,
+    caja: cajaDelPago(p),
+    llegada: p.createdAt,
+    horaDelCobro: p.horaDelCobro ?? null,
+    shiftId: p.shiftId ?? null,
+    reembolsosEnEfectivo: p.reembolsoQueAparta ? [{ horaDelCobro: null }] : [],
+    porCuentaDeTercero: Number(p.thirdPartyCashAmount ?? 0) > 0,
+  }
 }
 
-// Se exporta para poder probar los posts REALES: los tests del barrido inyectan
-// dependencias, así que sin esto `postSale`/`postRefund` nunca se ejercitan.
+const delCambio = (p: UnpostedCashPayment) => (p.exchangeId ? { exchange: { sesionId: p.cashDrawerSessionId ?? null } } : {})
+
 export const defaults: Dependencies = {
+  avisar: (since, until) => barrerAvisosDeCaja(since, until),
   now: () => new Date(),
   retryEntry: retry,
   findUnpostedCashPayments: findUnpostedCashPaymentsDb,
   findUnpostedCashRefunds: findUnpostedCashRefundsDb,
-  findSessionsCovering: findSessionsCoveringDb,
-  findCashSaleSession: async (venueId, paymentId) =>
-    (await prisma.cashDrawerEvent.findFirst({ where: { venueId, localId: cashSaleDrawerLocalId(paymentId) }, select: { sessionId: true } }))
-      ?.sessionId ?? null,
-  postSale: (p, sessionId, fueraDeSuVentana) =>
+  postSale: p =>
     postCashSaleToDrawer({
       venueId: p.venueId,
       paymentId: p.id,
+      caja: cajaDelPago(p),
       orderId: p.orderId,
       status: p.status,
       type: p.type,
@@ -366,27 +274,42 @@ export const defaults: Dependencies = {
       tenderTypeId: p.tenderTypeId,
       tenderCountsAsCash: p.tenderCountsAsCash,
       staffId: p.processedById,
-      targetSessionId: sessionId,
-      // S3: la caja capturada fuera de su ventana sólo si sigue sin conteo; nunca recalcula un corte firmado.
-      ...(fueraDeSuVentana ? { exigirAbierta: true, admiteCerradaSinConteo: true } : {}),
+      posRawData: p.posRawData ?? null,
+      shiftId: p.shiftId ?? null,
+      horaDelCobro: p.horaDelCobro ?? null,
+      llegada: p.createdAt,
+      reembolsoQueAparta: p.reembolsoQueAparta === true,
+      ...delCambio(p),
     }),
-  postRefund: (p, sessionId) =>
+  postRefund: p =>
     postCashRefundToDrawer({
       venueId: p.venueId,
       refundPaymentId: p.id,
+      caja: cajaDelPago(p),
       orderId: p.orderId,
       reason: p.exchangeId ? 'Cambio de producto' : undefined,
-      // 🔴 Venta + propina: el cajón sólo ve billetes y el CASH_SALE original entró como la
-      // SUMA. Reponer sólo `amount` deja el esperado arriba por la propina, y como el repost
-      // es idempotente por `localId` ese faltante inventado ya no se puede corregir.
+      // 🔴 Venta + propina: el cajón sólo ve billetes y el CASH_SALE original entró como la SUMA.
       amount: new Decimal(String(p.amount ?? 0)).plus(new Decimal(String(p.tipAmount ?? 0))),
       method: p.method,
       fundsFlow: p.fundsFlow,
       tenderTypeId: p.tenderTypeId,
       tenderCountsAsCash: p.tenderCountsAsCash,
       staffId: p.processedById,
-      targetSessionId: sessionId,
+      posRawData: p.posRawData ?? null,
+      llegada: p.createdAt,
+      ventaId: p.ventaId ?? null,
+      // Codex v12 r1 #3: su turno desempata entre gavetas encimadas, como en develop.
+      shiftId: p.shiftId ?? null,
+      ...delCambio(p),
     }),
+  marcarRevisados: async (ids, at) => {
+    if (ids.length === 0) return
+    // SQL crudo a propósito: no toca `updatedAt` (las apps no deben ver el pago como cambiado por una marca interna).
+    await prisma.$executeRaw`
+      UPDATE "Payment"
+      SET "posRawData" = COALESCE("posRawData", '{}'::jsonb) || jsonb_build_object('revisadoPorConciliadorAt', ${at.toISOString()}::text)
+      WHERE id IN (${Prisma.join(ids)})`
+  },
 }
 
 export class CashDrawerReconcilerJob {
@@ -421,16 +344,7 @@ export class CashDrawerReconcilerJob {
   }
 
   async runNow(): Promise<ReconcilerResult> {
-    const empty: ReconcilerResult = {
-      scanned: 0,
-      reposted: 0,
-      alreadyPosted: 0,
-      outsideDrawer: 0,
-      notDrawerCash: 0,
-      ambiguous: 0,
-      errors: 0,
-      skipped: 0,
-    }
+    const empty: ReconcilerResult = { scanned: 0, reposted: 0, alreadyPosted: 0, outsideDrawer: 0, notDrawerCash: 0, errors: 0, skipped: 0 }
     if (this.running) return { ...empty, skipped: 1 }
     this.running = true
     try {
@@ -450,60 +364,21 @@ export class CashDrawerReconcilerJob {
 
       const result: ReconcilerResult = { ...empty, scanned: sales.length + refunds.length }
       const repostedByVenue = new Map<string, number>()
-      const sessionCache = new Map<string, SessionWindow[]>()
 
-      const resolveSession = async (p: UnpostedCashPayment): Promise<DrawerChoice> => {
-        if (p.exchangeId) return p.cashDrawerSessionId ? { kind: 'SESSION', id: p.cashDrawerSessionId } : { kind: 'OUTSIDE' }
-        // Rappi 2b: si la venta de este cobro ya quedó en una caja, su entrada de Rappi va a ESA (aunque ya se haya cerrado).
-        if (Number(p.thirdPartyCashAmount ?? 0) > 0) {
-          const deLaVenta = await this.d.findCashSaleSession(p.venueId, p.id)
-          if (deLaVenta) return { kind: 'SESSION', id: deLaVenta }
-        }
-        const key = `${p.venueId}:${p.createdAt.toISOString()}`
-        let windows = sessionCache.get(key)
-        if (!windows) {
-          windows = await this.d.findSessionsCovering(p.venueId, p.createdAt)
-          sessionCache.set(key, windows)
-        }
-        return elegirCajaParaReponer(p, windows)
-      }
-
-      const handle = async (
-        p: UnpostedCashPayment,
-        post: (p: UnpostedCashPayment, sid: string, fueraDeSuVentana?: boolean) => Promise<string>,
-      ) => {
+      const handle = async (p: UnpostedCashPayment, post: (p: UnpostedCashPayment) => Promise<string>) => {
         try {
           if (!paymentCountsAsDrawerCash(p)) {
             result.notDrawerCash += 1
             return
           }
-          const eleccion = await resolveSession(p)
-          if (eleccion.kind === 'OUTSIDE') {
-            result.outsideDrawer += 1
-            return
-          }
-          if (eleccion.kind === 'AMBIGUOUS') {
-            result.ambiguous += 1
-            logger.warn('[CASH-DRAWER] reconcile: más de una caja cubre el cobro y ninguna es la ligada; no se adivina', {
-              paymentId: p.id,
-              venueId: p.venueId,
-              shiftId: p.shiftId ?? null,
-              candidates: eleccion.candidates,
-            })
-            return
-          }
-          const sessionId = eleccion.id
-          const outcome = eleccion.fueraDeSuVentana ? await post(p, sessionId, true) : await post(p, sessionId)
+          const outcome = await post(p)
           if (outcome === 'POSTED') {
             result.reposted += 1
             repostedByVenue.set(p.venueId, (repostedByVenue.get(p.venueId) ?? 0) + 1)
-          } else if (outcome === 'ALREADY_POSTED') {
-            result.alreadyPosted += 1
-          } else if (outcome === 'NOT_DRAWER_CASH') {
-            result.notDrawerCash += 1
-          } else {
-            result.errors += 1
-          }
+          } else if (outcome === 'ALREADY_POSTED') result.alreadyPosted += 1
+          else if (outcome === 'NOT_DRAWER_CASH') result.notDrawerCash += 1
+          else if (outcome === 'NO_OPEN_DRAWER') result.outsideDrawer += 1
+          else result.errors += 1
         } catch (error) {
           result.errors += 1
           logger.error('[CASH-DRAWER] reconcile: falló reponer un movimiento', {
@@ -517,8 +392,20 @@ export class CashDrawerReconcilerJob {
       for (const p of sales) await handle(p, this.d.postSale)
       for (const p of refunds) await handle(p, this.d.postRefund)
 
+      // Plan v12 §4: cada intento rota al final del siguiente lote, también el fallido. Nunca tumba la pasada.
+      await this.d
+        .marcarRevisados(
+          [...sales, ...refunds].map(p => p.id),
+          now,
+        )
+        .catch(error => logger.error('[CASH-DRAWER] reconcile: no se pudo marcar el lote como revisado', { error }))
+
+      // Plan v12 §8: los avisos van después de reponer (lo que se repuso ya no es «sin corte»). Nunca tumban la pasada.
+      await this.d
+        .avisar(since, until)
+        .catch(error => logger.error('[CASH-DRAWER] reconcile: falló el barrido de avisos de caja', { error }))
+
       // Reponer algo ES una anomalía (el posting inline falló): va a la bitácora del venue.
-      // Un barrido vacío es el estado normal y no ensucia nada.
       for (const [venueId, count] of repostedByVenue) {
         void logAction({
           venueId,
@@ -529,11 +416,8 @@ export class CashDrawerReconcilerJob {
         })
       }
 
-      if (result.reposted || result.outsideDrawer || result.ambiguous || result.errors) {
-        logger.warn('💵 [CASH-DRAWER] reconcile', result)
-      } else {
-        logger.debug('💵 [CASH-DRAWER] reconcile: nada que reponer', result)
-      }
+      if (result.reposted || result.errors) logger.warn('💵 [CASH-DRAWER] reconcile', result)
+      else logger.debug('💵 [CASH-DRAWER] reconcile', result)
       return result
     } finally {
       this.running = false

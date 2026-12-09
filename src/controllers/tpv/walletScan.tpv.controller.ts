@@ -1,5 +1,9 @@
 import { Request, Response } from 'express'
 import { scanWalletPass } from '../../services/wallet/scanWalletPass.service'
+import { tienePermisoEnElVenue } from '../../middlewares/permissionFlag.middleware'
+import { conPlazo } from '../../utils/conPlazo'
+
+const PLAZO_DEL_PERMISO_MS = 1000
 
 /**
  * La terminal escaneó el QR de la tarjeta de un cliente.
@@ -18,7 +22,10 @@ export async function scanWalletPassHandler(req: Request, res: Response) {
 
   if (!qrToken) return res.status(400).json({ message: 'Falta el código escaneado.' })
 
-  const result = await scanWalletPass(venueId, qrToken)
+  // hz:9520ac8a:D4 · B: la ficha (su descuento) sólo para quien puede ver clientes, como en «Clientes». Codex B r4 #2: es una lectura
+  // secundaria: si falla o tarda, el escaneo sale igual (nombre, sellos y premios), sin ficha.
+  const conFicha = await conPlazo(tienePermisoEnElVenue(req, venueId, 'customers:read'), PLAZO_DEL_PERMISO_MS).catch(() => false)
+  const result = await scanWalletPass(venueId, qrToken, { conFicha })
 
   return res.status(200).json(result)
 }

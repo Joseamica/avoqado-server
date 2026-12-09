@@ -7,9 +7,11 @@ import type { Payment, ExchangeStatus } from '@prisma/client'
 import { TOPES_POR_ORDEN } from '../fiscal/librosDeOrdenes'
 import { computeOrderBalance } from '../shared/orderBalance'
 import { lockExistingOrderForPayment, MAX_ORDER_LOCK_SCOPE } from '../shared/paymentShiftClaim'
-import { turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
+import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
+import { cajaDelCobroDeLaPeticion, laPeticionDijoSuCaja } from '../shared/cajaDelCobro'
 import { decidirDestinoDelReembolso } from '../shared/destinoDelReembolso'
-import { cajaParaDevolverEnTx } from '../shared/cashDrawerPosting'
+import { cajaAbiertaBloqueadaEnTx, cajaParaDevolverEnTx, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
+import { cajaDelPago } from '../shared/cajaDelAparato'
 import { keptMarkdownDiscountRow } from '../shared/discount.service'
 import { sincronizarRepartos } from '../shared/repartoDescuentoTx'
 import { assertRefundableLines, assertPromotionLineFullQuantity, bloquearCobroParaReembolso } from '../dashboard/refund.dashboard.service'
@@ -79,7 +81,7 @@ export interface PreparedExchange {
     role: AllocationSlice['role']
     cents: number
     rootPaymentId: string
-    money: TenderSemanticsPayment & { method: string }
+    money: DineroConCaja & { method: string }
     sessionId: string | null
   }>
   newSalePayments: Array<{
@@ -96,6 +98,8 @@ export interface PreparedExchange {
     eligibility: { inventoryMethod: 'QUANTITY'; eligible: true }
   }>
 }
+/** El medio del pago y la caja guardada en él (varias cajas: el cajón al que va el movimiento). */
+type DineroConCaja = TenderSemanticsPayment & { cashRegisterId?: string | null; sinCaja?: boolean | null }
 export interface ExchangeTxOutcome {
   exchangeId: string
   resultRevision: number
@@ -103,8 +107,7 @@ export interface ExchangeTxOutcome {
   postCommit: {
     salePostingId: string | null
     returnPostingId: string | null
-    cashSale: { paymentId: string; sessionId: string | null; amountPesos: number; money: TenderSemanticsPayment } | null
-    cashPayouts: Array<{ refundPaymentId: string; sessionId: string | null; amountPesos: number; money: TenderSemanticsPayment }>
+    cashSale: { paymentId: string; sessionId: string | null; amountPesos: number; money: DineroConCaja } | null
     receiptPaymentId: string
     newOrderId: string
     originalOrderId: string
@@ -553,17 +556,32 @@ export async function prepareExchangeInTx(
         reason: 'NEEDS_REFUND_TO_CASH',
       },
     )
-  const drawer = sacaDeLaGaveta
-    ? { id: await cajaParaDevolverEnTx(tx, venueId) }
-    : payoutCash
-      ? await tx.cashDrawerSession.findFirst({ where: { venueId, status: 'OPEN' }, select: { id: true } })
-      : null
-  if (payoutCash && settlement.cashDrawerSessionId && drawer?.id !== settlement.cashDrawerSessionId)
-    throw new ExchangeError(
-      'EXCHANGE_SETTLEMENT_UNAVAILABLE',
-      'La caja del cambio ya no está abierta. Revisa la caja antes de continuar.',
-      422,
-    )
+  // Varias cajas (D-M15): el efectivo sale de la caja del aparato que hace el cambio; sin aparato (el panel), de la del cobro original.
+  // Ronda 7 (Codex vc-codigo-r6 #2, un solo dueño): la gaveta se aparta `FOR UPDATE`, el mismo candado que toma el cierre antes de firmar,
+  // y su salida (PAY_OUT) se escribe en ESTA transacción (`prepareExchangeCreditsInTx`). Un cierre en vuelo la saca del WHERE al
+  // re-evaluarlo después de esperar: o el Cambio entra antes de la firma (y el conteo lo ve) o no hay gaveta abierta y no se escribe nada.
+  const cajaQuePaga = payoutCash ? await cajaDelCobroDeLaPeticion(tx, venueId, { pagoOriginalId: body.originalPaymentId }) : null
+  const drawerId = !cajaQuePaga
+    ? null
+    : sacaDeLaGaveta
+      ? await cajaParaDevolverEnTx(tx, venueId, cajaQuePaga)
+      : await cajaAbiertaBloqueadaEnTx(tx, venueId, cajaQuePaga)
+  const drawer = drawerId ? { id: drawerId } : null
+  // Ronda 6 (founder, regla 2 «Cambio: nunca a un corte firmado»): sale de la caja que mandó el aparato si sigue abierta. Si ya cerró,
+  // sale de la abierta de esa caja (también una abierta después, hoy). Sin ninguna abierta, o si la que mandó sigue abierta, es de otro
+  // negocio o el SERVIDOR no la conoce, nada se escribe: el aparato abre la caja (o espera a que llegue su apertura) y repite.
+  if (payoutCash && settlement.cashDrawerSessionId && drawer?.id !== settlement.cashDrawerSessionId) {
+    const enviada = await tx.cashDrawerSession.findFirst({
+      where: { id: settlement.cashDrawerSessionId, venueId },
+      select: { status: true },
+    })
+    if (!drawer || enviada?.status !== 'CLOSED')
+      throw new ExchangeError(
+        'EXCHANGE_SETTLEMENT_UNAVAILABLE',
+        'La caja del cambio ya no está abierta. Revisa la caja antes de continuar.',
+        422,
+      )
+  }
   const newOrder = await createExchangeSaleInTx(tx, input, sale, takenLines, accountingAt)
   const lines = { returned, taken: takenLines }
   const returnLines = [...used].flatMap(([orderItemId]) => {
@@ -739,6 +757,29 @@ export async function prepareExchangeCreditsInTx(
     }
     // La fecha contable es única; el cuid desempata en el orden de las porciones, sin desplazarla.
     const row = await tx.payment.findUniqueOrThrow({ where: { id: refund.refundPaymentId, venueId } })
+    // Ronda 7 (Codex vc-codigo-r6 #2): el efectivo que sale va en la gaveta apartada arriba y en esta transacción, nunca después del
+    // commit (cuando un cierre ya pudo firmarla). Mismas condiciones que el antiguo enganche post-commit (`postCashRefundToDrawer`).
+    // Ronda 8 (Codex vc-codigo-r7 #1): sin gaveta abierta de esa caja, una app que dijo su caja recibe el 422 de siempre y el Cambio entero
+    // se deshace, mande o no el id de la gaveta: nunca «¡Cambio hecho!» con el retiro fuera del corte. Una app que no dice su caja, como
+    // antes (el Cambio pasa sin gaveta y su retiro queda «Sin caja»).
+    if (slice.role === 'PAYOUT' && paymentCountsAsDrawerCash(row) && cajaDelPago(row).tipo !== 'NINGUNA') {
+      if (drawerId)
+        await salidaDelReembolsoEnTx(tx, {
+          venueId,
+          sessionId: drawerId,
+          refundPaymentId: refund.refundPaymentId,
+          amount: pesos(slice.cents),
+          staffId: actorStaffId,
+          orderId: originalOrderId,
+          reason: 'Cambio de producto',
+        })
+      else if (laPeticionDijoSuCaja())
+        throw new ExchangeError(
+          'EXCHANGE_SETTLEMENT_UNAVAILABLE',
+          'La caja del cambio ya no está abierta. Revisa la caja antes de continuar.',
+          422,
+        )
+    }
     refundRows.push({
       id: refund.refundPaymentId,
       paymentId: slice.paymentId,
@@ -786,6 +827,9 @@ export async function prepareExchangeCreditsInTx(
         tipCents: 0,
         tender: settlement.method === 'TENDER' ? { ref: { id: settlement.tenderTypeId!, revision: settlement.tenderRevision! } } : null,
         canal: { turno: 'exchange', reapertura: 'exchange' },
+        // hz:de3ca3e4:D1 (v12.3 B1): el efectivo que entra va a la gaveta que eligió el aparato (normal, o «llegó después» si ya la
+        // firmaron), guardada en el pago dentro de esta transacción; nunca a otra abierta después.
+        cajaDelCambio: settlement.cashDrawerSessionId ?? null,
       },
     })
   if (calc.takenCents === 0)
@@ -863,7 +907,7 @@ async function createExchangeSaleInTx(
   ]
   // Las FK de artículos también toman KEY SHARE: toda la unión antes de insertar evita un orden por renglón.
   await tx.$queryRaw`SELECT id FROM "Product" WHERE "venueId" = ${venueId} AND id IN (${Prisma.join(productIds)}) ORDER BY id FOR KEY SHARE`
-  const shift = await turnoAbiertoDelNegocio(tx, venueId)
+  const shift = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDelCobroDeLaPeticion(tx, venueId))
   const order = await tx.order.create({
     data: {
       venueId,
@@ -1090,9 +1134,6 @@ export async function finishExchangeInTx(tx: TxConReintento, prepared: PreparedE
             money: settled.at(-1)!.newPayment,
           }
         : null,
-      cashPayouts: p.refundRows
-        .filter(r => r.role === 'PAYOUT')
-        .map(r => ({ refundPaymentId: r.id, sessionId: r.sessionId, amountPesos: r.cents / 100, money: r.money })),
       receiptPaymentId: p.existingCharge?.id ?? lastPayment.id,
       newOrderId: p.newOrder.id,
       originalOrderId: p.sale.order.id,

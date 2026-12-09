@@ -71,6 +71,7 @@ import { registerPackageComponentSalesTools } from './tools/packageComponentSale
 import { registerProductVariantTools } from './tools/productVariants'
 import { registerDeviceMenuTools } from './tools/deviceMenus'
 import { registerScreenLockTools } from './tools/screenLock'
+import { registerSetDeviceCashRegisterTools } from './tools/setDeviceCashRegister'
 import { registerTrendTools } from './tools/trends'
 import { registerOrganizationTools } from './tools/organizations'
 import { registerPaymentLinkTools } from './tools/paymentLinks'
@@ -192,6 +193,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerProductVariantTools(server, scope) // free mode only: not in the certified directory
   registerDeviceMenuTools(server, scope) // free mode only: not in the certified directory
   registerScreenLockTools(server, scope) // bloqueo de pantalla con PIN: sólo /mcp libre (no está en src/mcp/directory/catalog.ts)
+  registerSetDeviceCashRegisterTools(server, scope) // caja de un aparato (varias cajas): sólo /mcp libre
   registerTrendTools(server, scope)
   registerOrganizationTools(server, scope)
   registerPaymentLinkTools(server, scope)

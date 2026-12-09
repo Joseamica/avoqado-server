@@ -71,7 +71,7 @@ describe('getShiftIdentity · cuál caja del negocio está abierta, sin cifras',
     expect(m.orderItem.aggregate).not.toHaveBeenCalled()
     // La misma regla que GET /shift para elegir la abierta: sin fecha de cierre, la más reciente, de ESTA sucursal.
     const consulta = m.shift.findFirst.mock.calls[0][0]
-    expect(consulta.where).toEqual({ venueId: VENUE, endTime: null })
+    expect(consulta.where).toEqual({ venueId: VENUE, cashRegisterId: null, endTime: null })
     expect(consulta.orderBy).toEqual({ startTime: 'desc' })
     const campos = Object.keys(consulta.select).sort()
     expect(campos).toEqual(['cashDrawerSession', 'id', 'staffId', 'startTime', 'startingCash', 'status', 'venueId'])

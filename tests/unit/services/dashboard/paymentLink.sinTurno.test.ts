@@ -120,7 +120,7 @@ describe('completeCharge (liga de pago) — la orden NO se ata al turno abierto 
 
     for (const archivo of ['paymentLink.service.ts', 'venueCheckout.service.ts']) {
       const fuente = fs.readFileSync(path.join(raiz, archivo), 'utf8')
-      expect(fuente).not.toMatch(/turnoAbiertoDelNegocio/)
+      expect(fuente).not.toMatch(/turnoAbiertoDe(lNegocio|LaCaja)/)
       // Y el porqué sigue escrito junto al `create`, que es donde lo lee quien lo cambie.
       expect(fuente).toMatch(/NO se estampa `shiftId`, y es DELIBERADO/)
     }

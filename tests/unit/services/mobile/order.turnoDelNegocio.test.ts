@@ -35,7 +35,7 @@ jest.mock('@/services/shared/cuentaConAbono', () => ({
 }))
 
 const VENUE = 'venue-1'
-const TURNO = { venueId: VENUE, status: 'OPEN', endTime: null }
+const TURNO = { venueId: VENUE, cashRegisterId: null, status: 'OPEN', endTime: null }
 
 const PRODUCTO = {
   id: 'prod-1',

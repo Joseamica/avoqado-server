@@ -444,6 +444,7 @@ async function resetDatabase() {
     ['Tables', () => prisma.table.deleteMany()],
     ['Areas', () => prisma.area.deleteMany()],
     ['Terminals', () => prisma.terminal.deleteMany()],
+    ['CashRegisters', () => prisma.cashRegister.deleteMany()], // después de terminales, sesiones, turnos y pagos
     ['Invitations', () => prisma.invitation.deleteMany()],
     ['Invoices', () => prisma.invoice.deleteMany()],
     ['Menus', () => prisma.menu.deleteMany()],

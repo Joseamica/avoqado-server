@@ -26,6 +26,7 @@ import { OrderTableTopologyChanged } from '@/services/shared/tableOrderLock'
  * del venue ven el estado reconciliado sin código extra aquí).
  */
 
+import { cajaDelCobroDelPayload, marcarCobroDeLaPeticion } from '../shared/cajaDelCobro'
 import prisma from '../../utils/prismaClient'
 import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
@@ -573,6 +574,8 @@ export async function processIntents(params: {
   logger.info(`🔁 [POS SYNC] Replay de ${intents.length} intents | venue=${venueId} device=${deviceId} staff=${staffId}`)
 
   for (const intent of intents) {
+    // Varias cajas (vc-r1 #8): la caja del cobro sale del payload de ESTE intento, nunca del lote; todo lo de la cola es «de la cola».
+    marcarCobroDeLaPeticion({ cajaDelCobro: cajaDelCobroDelPayload(intent.payload?.cajaDelCobro, intent.id), deLaCola: true })
     const lane = intent.type === 'KDS_ITEM_PROGRESS' ? 'preparation' : 'financial'
     if (blockedLanes.has(lane)) continue
     if (intent.id.startsWith('http:v1:') || String(intent.type) === 'HTTP_OP_V1') {
