@@ -28,6 +28,10 @@ keywords:
   - la orden automática aparece por enviar
   - el proveedor no recibió la orden automática
   - no le llegó el pedido al proveedor
+  - el reorden automático no pidió un insumo
+  - bajo la orden mínima del proveedor
+  - cómo pongo la orden mínima de un proveedor
+  - el total de la orden queda bajo la orden mínima
   - reenviar pedido
   - la orden de compra no sube el stock
   - el conteo no coincide
@@ -100,6 +104,23 @@ insumos con un rechazo vigente.
 Si ves «No se pudo ejecutar el reorden» o «Hay una corrida o un guardado en curso», vuelve a tocar **Ejecutar ahora** en esa pantalla.
 Si el panel indica que existe otra orden abierta o que se repuso el insumo, revisa el inventario y cancela el borrador que ya no
 corresponde. Si el total supera el tope diario, el panel conserva la orden para que la revises.
+
+Si un insumo bajo no aparece en **Por enviar**, abre **Inventario > Re-orden automático** y revisa **Esto se re-ordenaría hoy**.
+Si debajo del insumo dice «Bajo la orden mínima de» y el nombre del proveedor, el pedido completo a ese proveedor todavía no llega
+a la **Orden Mínima** que tiene en **Inventario > Proveedores**. El aviso indica cuánto falta. El sistema no sube las cantidades:
+vuelve a revisar en cada corrida y prepara la orden cuando el pedido alcance ese mínimo. Al tocar **Ejecutar ahora**, el aviso
+también dice cuántos insumos no se pidieron por esta razón.
+
+Si el aviso de **Ejecutar ahora** dice que un artículo «quedó fuera por el tope diario», el pedido pasa del
+**Tope de gasto diario (MXN)** de esa pantalla. Cuando el proveedor tiene **Orden Mínima**, su pedido entra completo o no entra:
+el sistema no lo parte para ajustarlo al tope. Sube el tope y toca **Guardar**, o haz esa compra manual.
+
+Para poner, cambiar o quitar la orden mínima de un proveedor, abre **Inventario > Proveedores**, toca el lápiz del proveedor
+(**Editar Proveedor**), escribe la cantidad en **Orden Mínima (MXN, con IVA)** y toca **Guardar**. Déjala vacía para quitarla. Si no
+ves el lápiz, pídele a tu administrador el permiso para editar inventario. Al crear un proveedor nuevo el campo también aparece. Una
+compra manual a ese proveedor por menos de esa cantidad tampoco se puede crear: el panel avisa «El total de la orden queda bajo la
+Orden Mínima de este proveedor». Si necesitas el insumo antes de juntar el mínimo, agrega más producto a la compra o baja o quita la
+**Orden Mínima** del proveedor.
 
 El resultado del correo sólo cambia el aviso del correo. Para cancelar la compra, abre el pedido y toca **Cancelar pedido**.
 Si cancelas una automática confirmada, el diálogo dice «Si el proveedor ya recibió este pedido, avísale que lo cancelaste.» y

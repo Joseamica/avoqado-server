@@ -15790,6 +15790,9 @@ model Reservation {
   // Cancellation details
   cancelledBy        String? // Staff ID, "CUSTOMER", or "SYSTEM"
   cancellationReason String? @db.Text
+  /// hz:6ecaa6e1:D2: cuándo el ESTUDIO movió la hora de inicio de la clase de esta reserva (ya reservada). Mientras exista, cancelarla
+  /// o cambiarla no le cuesta a la clienta hasta que empiece la clase: devuelve sus créditos y su depósito.
+  classTimeChangedAt DateTime?
 
   // Notes
   specialRequests String?  @db.Text

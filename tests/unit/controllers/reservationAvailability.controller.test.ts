@@ -68,6 +68,8 @@ describe('reservation availability controller boundaries', () => {
     jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue(settings)
     // resetAllMocks borra el default del setup: sin conexiones de pases, el gancho de sincronización no escribe nada.
     prismaMock.aggregatorConnection.findMany.mockResolvedValue([])
+    // hz:6ecaa6e1:D2: «ya cancelada» contesta las clases devueltas que puede usar (como su liga); aquí, ninguna.
+    prismaMock.creditTransaction.aggregate.mockResolvedValue({ _sum: { quantity: null } } as any)
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'UTC' })
     prismaMock.venue.findFirst.mockResolvedValue({
       id: 'venue-1',
@@ -655,7 +657,7 @@ describe('reservation availability controller boundaries', () => {
       )
 
       expect(next).not.toHaveBeenCalled()
-      expect(cancel).toHaveBeenCalledWith('venue-1', 'reservation-1', 'CUSTOMER', undefined)
+      expect(cancel).toHaveBeenCalledWith('venue-1', 'reservation-1', 'CUSTOMER', undefined, { decididaEn: expect.any(Date) })
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-1', status: 'CANCELLED' }))
     })
 
@@ -676,7 +678,7 @@ describe('reservation availability controller boundaries', () => {
       const { res, next } = await cancelar({ ...viva, status: 'CANCELLED', cancelledAt, guestEmail: 'clienta@example.com' })
 
       expect(next).not.toHaveBeenCalled()
-      expect(cancel).toHaveBeenCalledWith('venue-1', 'reservation-1', 'CUSTOMER', undefined)
+      expect(cancel).toHaveBeenCalledWith('venue-1', 'reservation-1', 'CUSTOMER', undefined, { decididaEn: expect.any(Date) })
       expect(correo).not.toHaveBeenCalled()
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: 'RES-1', status: 'CANCELLED', cancelledAt }))
     })
@@ -2172,6 +2174,7 @@ describe('reservation availability controller boundaries', () => {
         cobroAceptado: { v: 1, total: '700.00', hoy: '400.00', enLaCita: '300.00', precioVariable: false },
       } as any)
       prismaMock.creditTransaction.findMany.mockResolvedValue([])
+      prismaMock.creditTransaction.aggregate.mockResolvedValue({ _sum: { quantity: null } } as any) // hz:6ecaa6e1:D2: sin devoluciones
       prismaMock.reservationModifier.findMany.mockResolvedValue([
         { id: 'm1', productId: 'corte', name: 'Lavado', quantity: 1, price: new Prisma.Decimal(50) },
       ] as any)

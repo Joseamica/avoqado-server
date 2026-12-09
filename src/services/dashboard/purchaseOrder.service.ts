@@ -52,6 +52,7 @@ import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/
 import { logAction, type LogActionParams } from './activity-log.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
+import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { utcTs } from '../../utils/sqlDates'
 import {
   calcularTotalesDeOrden,
@@ -1021,7 +1022,7 @@ export async function createPurchaseOrder(
     // Check minimum order requirement
     if (supplier.minimumOrder && totalAmount.lessThan(supplier.minimumOrder)) {
       throw new AppError(
-        `Order total ${totalAmount.toNumber()} is below supplier minimum order of ${supplier.minimumOrder.toNumber()}`,
+        `El total de la orden ($${totalAmount.toFixed(2)}) queda bajo la Orden Mínima de este proveedor ($${supplier.minimumOrder.toFixed(2)}). Agrega más producto o cambia su Orden Mínima en Inventario > Proveedores.`,
         400,
       )
     }
@@ -3207,7 +3208,7 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   if (purchaseOrder.expectedDeliveryDate) {
     doc.text(`Entrega esperada: ${fechaDeLaOrden(purchaseOrder.expectedDeliveryDate, zona)}`, { align: 'right' })
   }
-  doc.text(`Estado: ${purchaseOrder.status}`, { align: 'right' })
+  doc.text(`Estado: ${etiquetaDelEstadoDeLaOrden(purchaseOrder.status)}`, { align: 'right' })
 
   doc.moveDown(1)
 

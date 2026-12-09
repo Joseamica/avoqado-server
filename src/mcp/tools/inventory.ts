@@ -18,7 +18,7 @@ import {
   getReorderSuggestions,
   getAutoReorderConfig,
   setAutoReorderConfig,
-  seOrdenariaSola,
+  vistaPreviaDelPedido,
 } from '@/services/dashboard/autoReorder.service'
 import { getBatchesForRawMaterial, quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
 import { resumirConteo, retencionShopify } from '@/services/shared/stockCountSummary'
@@ -119,7 +119,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'reorder_suggestions',
-    'What to re-order right now in a venue you can access: raw materials at/below their reorder point, with the suggested quantity, the best supplier (by price/lead-time/rating), estimated cost and urgency. Also returns whether auto-reorder is enabled. Answers "¿qué pido y a quién?". Pass venueId. The server enforces plan access and returns a clear message if the venue is not entitled — do NOT pre-judge plan eligibility yourself.',
+    'What to re-order right now in a venue you can access: raw materials at/below their reorder point, with the suggested quantity, the best supplier (by price/lead-time/rating), estimated cost and urgency. When the whole order to a supplier would fall under the minimum order that supplier asks for, its lines come with no supplier or cost and a belowSupplierMinimum note (supplier, its minimum, the order total with tax and how much is missing, in pesos): auto-reorder will not prepare that order until it reaches the minimum. Also returns whether auto-reorder is enabled. Answers "¿qué pido y a quién?". Pass venueId. The server enforces plan access and returns a clear message if the venue is not entitled — do NOT pre-judge plan eligibility yourself.',
     {
       venueId: z.string().describe('Venue whose reorder suggestions to compute (must be in your scope)'),
     },
@@ -132,6 +132,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       }
       const config = await getAutoReorderConfig(venueId)
       const { suggestions, totalSuggestions, criticalCount } = await getReorderSuggestions(venueId)
+      const pedido = vistaPreviaDelPedido(suggestions)
       return text({
         venueId,
         autoReorderEnabled: config.enabled,
@@ -144,8 +145,8 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           urgency: s.suggestion.urgency,
           suggestedQuantity: s.suggestion.suggestedQuantity,
           // D42 (Codex r2 #7 y r3): lo que la corrida no pediría (sin cantidad, tarifa en otra unidad o en $0) no se enseña como pedido.
-          estimatedCost: seOrdenariaSola(s) ? s.suggestion.estimatedCost : null,
-          supplier: seOrdenariaSola(s) ? s.suggestion.recommendedSupplier!.name : null,
+          // D46: tampoco lo de un proveedor cuyo pedido queda bajo su mínimo; ahí `belowSupplierMinimum` dice cuánto falta.
+          ...pedido(s),
         })),
       })
     },
