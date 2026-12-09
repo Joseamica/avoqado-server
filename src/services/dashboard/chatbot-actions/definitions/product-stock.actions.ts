@@ -74,7 +74,7 @@ export const productStockActions: ActionDefinition[] = [
           type: type as any,
           reason: reason as string | undefined,
           reference: reference as string | undefined,
-          unitCost: unitCost ? Number(unitCost) : undefined,
+          unitCost: unitCost == null || unitCost === '' ? undefined : Number(unitCost),
         },
         context.userId,
       )

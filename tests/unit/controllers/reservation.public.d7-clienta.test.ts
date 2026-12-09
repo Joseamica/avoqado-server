@@ -307,7 +307,11 @@ describe('D7 · GET de la liga de la clienta con una cita por pagar', () => {
     expect(res.json.mock.calls[0][0]).toMatchObject({ status: 'CONFIRMED', depositStatus: 'PAID' })
   })
 
-  it.each(['VENCIDA', 'CANCELADA'])('GET de una cita por pagar %s → CANCELLED/EXPIRED con las mismas llaves', async status => {
+  // hz:fa9494ad:D8: la que la clienta canceló a medio pago no tuvo depósito (null: la página no dice «expiró»); la vencida, EXPIRED.
+  it.each([
+    ['VENCIDA', 'EXPIRED'],
+    ['CANCELADA', null],
+  ])('GET de una cita por pagar %s → CANCELLED con las mismas llaves y depósito %s', async (status, deposito) => {
     prismaMock.reservationCheckout.findFirst.mockResolvedValue(citaPorPagar({ status }))
 
     const { res, next, promesa } = llamar(publicController.getReservation)
@@ -316,7 +320,7 @@ describe('D7 · GET de la liga de la clienta con una cita por pagar', () => {
     expect(next).not.toHaveBeenCalled()
     expect(leerPagoDeLaCita).not.toHaveBeenCalled()
     const cuerpo = res.json.mock.calls[0][0]
-    expect(cuerpo).toMatchObject({ status: 'CANCELLED', depositStatus: 'EXPIRED', aPagarEnLaCita: null })
+    expect(cuerpo).toMatchObject({ status: 'CANCELLED', depositStatus: deposito, aPagarEnLaCita: null })
     expect(cuerpo).not.toHaveProperty('reschedule')
   })
 
@@ -367,7 +371,7 @@ describe('D7 · cancelar desde la liga a medio pago', () => {
     )
     const cuerpo = res.json.mock.calls[0][0]
     expect(Object.keys(cuerpo).sort()).toEqual(llavesDeHoy)
-    expect(cuerpo).toMatchObject({ confirmationCode: 'RES-ABC123', status: 'CANCELLED', depositStatus: 'EXPIRED', creditsRefunded: 0 })
+    expect(cuerpo).toMatchObject({ confirmationCode: 'RES-ABC123', status: 'CANCELLED', depositStatus: null, creditsRefunded: 0 })
     expect(cuerpo.cancelledAt).toBeInstanceOf(Date)
     // No había cita: ni se cancela una reserva ni sale correo.
     expect(leerPagoDeLaCita).not.toHaveBeenCalled()
@@ -486,7 +490,10 @@ describe('D7 · cancelar desde la liga a medio pago', () => {
     expect(avisarCitaConfirmada.mock.invocationCallOrder[0]).toBeLessThan(next.mock.invocationCallOrder[0])
   })
 
-  it.each(['VENCIDA', 'CANCELADA'])('cancelar repetido (%s) → «ya cancelada» de hoy, sin tocar Stripe', async status => {
+  it.each([
+    ['VENCIDA', 'EXPIRED'],
+    ['CANCELADA', null],
+  ])('cancelar repetido (%s) → «ya cancelada» de hoy con depósito %s, sin tocar Stripe', async (status, deposito) => {
     prismaMock.reservationCheckout.findFirst.mockResolvedValue(citaPorPagar({ status }))
 
     const { res, next, promesa } = llamar(publicController.cancelReservation)
@@ -501,7 +508,7 @@ describe('D7 · cancelar desde la liga a medio pago', () => {
       confirmationCode: 'RES-ABC123',
       status: 'CANCELLED',
       cancelledAt: citaPorPagar().updatedAt,
-      depositStatus: 'EXPIRED',
+      depositStatus: deposito,
       refundStatus: null,
       creditsRefunded: 0,
       refundPolicy: null,

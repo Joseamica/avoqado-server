@@ -198,6 +198,8 @@ export const purchaseOrderActions: ActionDefinition[] = [
           items: resolvedItems,
         } as any,
         context.userId,
+        // La unidad la dijo la persona: si no sirve para el insumo, 400 para que el asistente pregunte (hz:7b93121d:D2).
+        { rechazarUnidadIncompatible: true },
       )
     },
     previewTemplate: {

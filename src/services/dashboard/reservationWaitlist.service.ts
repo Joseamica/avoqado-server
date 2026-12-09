@@ -1,4 +1,5 @@
 import { WaitlistStatus } from '@prisma/client'
+import { laEntradaEsta } from '@/services/reservation/estadoDeCita'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
@@ -128,7 +129,7 @@ export async function removeFromWaitlist(venueId: string, entryId: string) {
   if (!entry) throw new NotFoundError('Entrada de lista de espera no encontrada')
 
   if (!['WAITING', 'NOTIFIED'].includes(entry.status)) {
-    throw new BadRequestError(`No se puede eliminar una entrada con estado ${entry.status}`)
+    throw new BadRequestError(`No se puede quitar de la lista de espera: ${laEntradaEsta(entry.status)}.`)
   }
 
   const removed = await prisma.reservationWaitlistEntry.update({
@@ -154,7 +155,7 @@ export async function promoteWaitlistEntry(venueId: string, entryId: string, res
   if (!entry) throw new NotFoundError('Entrada de lista de espera no encontrada')
 
   if (!['WAITING', 'NOTIFIED'].includes(entry.status)) {
-    throw new BadRequestError(`No se puede promover una entrada con estado ${entry.status}`)
+    throw new BadRequestError(`No se puede pasar a cita: ${laEntradaEsta(entry.status)}.`)
   }
 
   // Validate reservation belongs to the same venue (prevent cross-venue linking)

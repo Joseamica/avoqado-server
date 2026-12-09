@@ -11,6 +11,7 @@ import {
   cuentaLlena,
   enAmbito,
   estaRegalado,
+  ambitoDeLosRenglones,
   importesDeLasFilas,
   impuestoQueSeLlevan,
   leerReparto,
@@ -669,7 +670,7 @@ describe('repartosDeLaOrden — el cálculo canónico', () => {
       [fila('cat', 15, conAmbito, { type: 'PERCENTAGE', value: 10 })],
       { rederivadas: new Set(['cat']) },
     )
-    expect(m.get('cat')).toEqual({ ...conAmbito, renglones: { a: 1000, a2: 500 } })
+    expect(m.get('cat')).toEqual({ ...conAmbito, renglones: { a: 1000, a2: 500 }, ambitoPorRenglon: { a: true, a2: true, b: false } })
   })
   it('las espejo quedan intactas y no consumen capacidad (su importe ya salió de la aportación)', () => {
     const espejo = nuevoRepartoDirigido(20, { a: 20 }, { espejo: true })
@@ -989,5 +990,196 @@ describe('recorteDeFila — B2c (P4, P5): qué pasa con una fila cuando salen re
     it('control — sin contexto (otro llamador) el recorte es el de develop', () => {
       expect(recorteDeFila(pctDeAmbito(0, { a: 0, b: 0 }), [sale('a')])).toEqual({ accion: 'RETIRAR', quitaCents: 0 })
     })
+
+    // D5 (hz:518a5782): desde D1 (6-dic) un % de ámbito también se topa contra SU ámbito, no sólo contra la cuenta. La decisión (ii) dice
+    // «topado» sin pedir que toda la cuenta esté llena: basta con que no le quepa más en sus renglones (todos sin lugar).
+    describe('🔴 D5: con su ÁMBITO lleno (todos sus renglones sin lugar) aunque la cuenta no lo esté, también sobrevive', () => {
+      const cienA = { productos: ['pa'], categorias: [] }
+      // Lo que `recortarDescuentosDeRenglones` le pasa: la cuenta NO llena, y el lugar y lo regalado de cada renglón antes del cambio.
+      const conAmbito = (vivos: ReturnType<typeof rp>[], filas: ReturnType<typeof fila>[]) => ({
+        vivos,
+        cuentaLlena: false,
+        ambito: { capacidad: capacidadRestante(vivos, filas), fuera: regaladoPorRenglon(vivos, filas) },
+      })
+      const d5 = () => {
+        const vivosD5 = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c1'), rp('c', 100, 'pc', 'c9')]
+        const cien = fila('cien', 100, { ...dirigido({ a: 10000 }), ambito: cienA }, { type: 'PERCENTAGE', value: 100 })
+        // El 80 % de A y B ($160) guardó lo que le cupo: nada en A (el 100 % la llenó) y $100 en B.
+        const ochenta = fila('cat', 100, { ...dirigido({ a: 0, b: 10000 }), ambito }, { type: 'PERCENTAGE', value: 80, createdAt: t(1) })
+        return { vivosD5, filasD5: [cien, ochenta], ochenta }
+      }
+
+      it('anular B (Codex r2 #1 de D4): el 80 % se recorta a $0 y no se retira; el recálculo lo vuelve a derivar sobre A', () => {
+        const { vivosD5, filasD5, ochenta } = d5()
+        expect(cuentaLlena(vivosD5, filasD5)).toBe(false)
+        expect(recorteDeFila(ochenta, [sale('b')], conAmbito(vivosD5, filasD5))).toEqual({
+          accion: 'RECORTAR',
+          quitaCents: 10000,
+          amountCents: 0,
+          appliedToItemIds: [],
+          reparto: { ...dirigido({ a: 0 }), ambito },
+        })
+      })
+      // Codex r1 #1 y r2 #1 de D5: con sólo el ámbito lleno, «topado» se mide con la regla del recálculo (la pieza de un premio fuera).
+      // Un % que entró completo se retira como en develop; con la cuenta llena sigue lo de D1 (vuelve al devolver el premio).
+      it('premio en A, 100 % de A y B entró completo ($100 en B); sale B ⇒ se retira, como develop', () => {
+        const vivosP = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c1'), rp('c', 100, 'pc', 'c9')]
+        const premioA = fila('premio', 100, nuevoRepartoDirigido(100, { a: 100 }, { espejo: false, regalo: true }))
+        const cien = fila('cat', 100, { ...dirigido({ a: 0, b: 10000 }), ambito }, { type: 'PERCENTAGE', value: 100, createdAt: t(1) })
+        expect(recorteDeFila(cien, [sale('b')], conAmbito(vivosP, [premioA, cien]))).toEqual({ accion: 'RETIRAR', quitaCents: 10000 })
+      })
+      it('Codex r2 #1: A $50 con 100 %, dos B de $50 con una premiada, 50 % de A y B ($50 en B); sale B ⇒ se retira, como develop', () => {
+        const vivosP = [rp('a', 50, 'pa', 'c1'), rp('b', 100, 'pb', 'c1', { quantity: 2 }), rp('c', 100, 'pc', 'c9')]
+        const cienA2 = fila('cienA', 50, { ...dirigido({ a: 5000 }), ambito: cienA }, { type: 'PERCENTAGE', value: 100 })
+        const premioB = fila('premio', 50, nuevoRepartoDirigido(50, { b: 50 }, { espejo: false, regalo: true }), { createdAt: t(1) })
+        const cincuenta = fila('cat', 50, { ...dirigido({ a: 0, b: 5000 }), ambito }, { type: 'PERCENTAGE', value: 50, createdAt: t(2) })
+        const contexto = conAmbito(vivosP, [cienA2, premioB, cincuenta])
+        expect(recorteDeFila(cincuenta, [sale('b')], contexto)).toEqual({ accion: 'RETIRAR', quitaCents: 5000 })
+      })
+      it('control — Codex r7 #1 con la capacidad: A aún tiene lugar ($14.85), así que no está topado ⇒ se retira como develop', () => {
+        const vivosR7 = [
+          rp('a', 15, 'pa', 'c1'),
+          rp('b', 0.5, 'pb', 'c1'),
+          rp('c', 0.99, 'pc', 'c1', { isCortesia: true, discountAmount: 0.99 }),
+        ]
+        const uno = fila('cat', 0.15, { ...dirigido({ a: 15, b: 0 }), ambito }, { type: 'PERCENTAGE', value: 1 })
+        const filasR7 = [fila('esp', 0.99, dirigido({ c: 99 }, true)), uno]
+        const contexto = conAmbito(vivosR7, filasR7)
+        expect(recorteDeFila(uno, [sale('a')], contexto)).toEqual({ accion: 'RETIRAR', quitaCents: 15 })
+      })
+      it('control — Codex r5 #2 con la capacidad: tope del catálogo $1 sobre A $1,000 (con lugar) ⇒ se retira como develop', () => {
+        const conTope = fila('cat', 1, { ...dirigido({ a: 100, b: 0 }), ambito, tope: 1 }, { type: 'PERCENTAGE', value: 10 })
+        const vivosR5 = [rp('a', 1000, 'pa', 'c1'), rp('b', 1, 'pb', 'c1')]
+        const contexto = conAmbito(vivosR5, [conTope])
+        expect(recorteDeFila(conTope, [sale('a')], contexto)).toEqual({ accion: 'RETIRAR', quitaCents: 100 })
+      })
+      it('control — con la capacidad pero sin topar (su importe sin tope = el guardado) ⇒ el recorte de siempre', () => {
+        const vivosX = [rp('a', 45, 'pa', 'c1'), rp('b', 45, 'pb', 'c1')]
+        const pct = pctDeAmbito(9, { a: 450, b: 450 })
+        expect(recorteDeFila(pct, [sale('a')], conAmbito(vivosX, [pct]))).toEqual({
+          accion: 'RECORTAR',
+          quitaCents: 450,
+          amountCents: 450,
+          appliedToItemIds: [],
+          reparto: { ...dirigido({ b: 450 }), ambito },
+        })
+      })
+    })
+  })
+})
+
+/**
+ * D4 (hz:518a5782): un % dirigido ya aplicado conserva qué renglones abarcaba al aplicarlo, como Square (visto: la cuenta abierta
+ * conserva el descuento como estaba) y Stripe (lo aplicado es inmutable). Cambiar la categoría de un producto en el panel ya no
+ * mueve lo aplicado; un renglón NUEVO (una ronda) entra con la categoría de hoy, como siempre.
+ */
+describe('🔴 D4 (hz:518a5782) — el ámbito de un % dirigido se congela por renglón la primera vez que la fila lo ve', () => {
+  const pct = (id: string, value: number, reparto: unknown, amount: number, s = 0) =>
+    fila(id, amount, reparto, { type: 'PERCENTAGE', value, createdAt: t(s) })
+  const fijo = fila('fijo', 10, nuevoRepartoDeCuenta({ conPromociones: false }), { createdAt: t(1) })
+  // La cuenta de la ficha: dos productos de $100, uno en la categoría del 80 % (c1) y otro fuera (c9); total $200 − $80 − $10 = $110.
+  const antes = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c9')]
+  /** El 80 % como lo deja `applyDiscountToOrder`: escrito por el motor y sincronizado en la misma transacción (sin re-derivar). */
+  const aplicado = () => {
+    const cat = pct('cat', 80, deCategoria(80, { a: 100 }), 80)
+    return { ...cat, reparto: repartosDeLaOrden(antes, [cat, fijo]).get('cat') }
+  }
+  /** El DUEÑO mueve el producto `pb` a la categoría del 80 % en el panel. */
+  const movido = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c1')]
+
+  it('la sincronización al aplicarlo guarda qué renglón entraba y cuál no (sin producto no se anota)', () => {
+    const cat = pct('cat', 80, deCategoria(80, { a: 100 }), 80)
+    const final = repartosDeLaOrden([...antes, rp('x', 20, null, null)], [cat, fijo]).get('cat')
+    expect(final).toMatchObject({ renglones: { a: 8000 }, ambitoPorRenglon: { a: true, b: false } })
+    expect(final!.ambitoPorRenglon).not.toHaveProperty('x')
+  })
+
+  it('🔴 antes/después (la ficha): el GERENTE quita el fijo de $10 tras el cambio de categoría ⇒ el 80 % sigue en $80 (hoy $160 y la cuenta bajaba a $40)', () => {
+    const res = importesDeLasFilas(movido, [aplicado()])
+    expect(res.montosRederivados.get('cat')).toBe(80)
+    expect(res.descuento).toBe(80)
+  })
+
+  it('🔴 antes/después: una ronda (o el reenvío del carrito) tras el cambio tampoco lo infla: $80 (hoy $160)', () => {
+    const res = importesDeLasFilas([...movido, rp('c', 50, 'pc', 'c9')], [aplicado(), fijo])
+    expect(res.montosRederivados.get('cat')).toBe(80)
+  })
+
+  it('el re-reparto conserva la decisión: tras recalcular con el producto movido, el siguiente recálculo sigue en $80', () => {
+    const cat = aplicado()
+    const res = importesDeLasFilas(movido, [cat])
+    const reparto = repartosDeLaOrden(movido, [{ ...cat, amount: 80 }], { rederivadas: new Set(res.montosRederivados.keys()) }).get('cat')
+    expect(reparto).toMatchObject({ renglones: { a: 8000 }, ambitoPorRenglon: { a: true, b: false } })
+    expect(importesDeLasFilas(movido, [{ ...cat, amount: 80, reparto }]).montosRederivados.get('cat')).toBe(80)
+  })
+
+  it('control — venta sana: un renglón NUEVO de la categoría (una ronda) entra con la categoría de hoy: 80 % de $150 = $120, igual que hoy', () => {
+    const res = importesDeLasFilas([...antes, rp('n', 50, 'pn', 'c1')], [aplicado(), fijo])
+    expect(res.montosRederivados.get('cat')).toBe(120)
+  })
+
+  it('🔴 al revés: el producto que SALE de la categoría en el panel conserva su parte (el cliente no paga de más): $160 (hoy $80)', () => {
+    const cat = pct('cat', 80, deCategoria(160, { a: 100, b: 100 }), 160)
+    const ambos = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c1')]
+    const sincronizada = { ...cat, reparto: repartosDeLaOrden(ambos, [cat]).get('cat') }
+    const res = importesDeLasFilas([rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c9')], [sincronizada])
+    expect(res.montosRederivados.get('cat')).toBe(160)
+  })
+
+  it('una fila de antes de D4 (cuenta abierta al publicar) cobra como hoy hasta su siguiente pasada, que anota la categoría de ese momento', () => {
+    const vieja = pct('cat', 80, deCategoria(80, { a: 100 }), 80)
+    expect(importesDeLasFilas(movido, [vieja]).montosRederivados.get('cat')).toBe(160) // como hoy: aún no tiene nada anotado
+    const anotada = { ...vieja, reparto: repartosDeLaOrden(antes, [vieja]).get('cat') } // p. ej. otro descuento o una ronda
+    expect(importesDeLasFilas(movido, [anotada]).montosRederivados.get('cat')).toBe(80)
+  })
+
+  it('lo que no es categoría sigue vivo: un renglón que entró y hoy es línea de promoción sale de la base, como hoy', () => {
+    const res = importesDeLasFilas([rp('a', 100, 'pa', 'c1', { orderPromotionId: 'op' }), rp('b', 100, 'pb', 'c1')], [aplicado()])
+    expect(res.montosRederivados.get('cat')).toBe(0)
+  })
+
+  it('la cortesía de un renglón (recorte de B2c) no borra su decisión: al devolverla vuelve con su ámbito de entonces', () => {
+    const cat = aplicado()
+    const recorte = recorteDeFila(cat, [{ id: 'a', discountAmount: 100, isCortesia: true }])
+    expect(recorte).toMatchObject({ accion: 'RETIRAR' })
+    const conDos = pct('cat', 80, deCategoria(160, { a: 100, b: 100 }), 160)
+    const ambos = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c1')]
+    const sincronizada = { ...conDos, reparto: repartosDeLaOrden(ambos, [conDos]).get('cat') }
+    const recortada = recorteDeFila(sincronizada, [{ id: 'a', discountAmount: 100, isCortesia: true }])
+    expect(recortada).toMatchObject({ accion: 'RECORTAR', reparto: { renglones: { b: 8000 }, ambitoPorRenglon: { a: true, b: true } } })
+  })
+
+  it('🔴 Codex r1 #1: el mapa lo escribe quien aplica, con SU lectura; la sincronización no lo pisa aunque la categoría cambie entre las dos', () => {
+    const ambito = { productos: [], categorias: ['c1'] }
+    expect(
+      ambitoDeLosRenglones(
+        [{ id: 'a', productId: 'pa', categoryId: 'c1' }, { id: 'b', productId: 'pb', categoryId: 'c9' }, { id: 'x' }],
+        ambito,
+      ),
+    ).toEqual({
+      a: true,
+      b: false,
+    })
+    const escrita = nuevoRepartoDirigido(80, { a: 100 }, { espejo: false, ambito, ambitoPorRenglon: { a: true, b: false } })
+    expect(escrita.ambitoPorRenglon).toEqual({ a: true, b: false })
+    // El DUEÑO guardó el cambio de B entre la lectura del motor y la de la sincronización: B ya está en c1 para ésta.
+    const cat = pct('cat', 80, escrita, 80)
+    expect(repartosDeLaOrden(movido, [cat, fijo]).get('cat')!.ambitoPorRenglon).toEqual({ a: true, b: false })
+    // Y sin ámbito no se guarda mapa.
+    expect(nuevoRepartoDirigido(10, { a: 10 }, { espejo: false, ambitoPorRenglon: { a: true } })).not.toHaveProperty('ambitoPorRenglon')
+  })
+
+  it('leerReparto la conserva; una mal formada o sin ámbito se ignora sin invalidar el reparto (la factura lee sin ella); mismoReparto la distingue', () => {
+    const base = deCategoria(80, { a: 100 })
+    const con = { ...base, ambitoPorRenglon: { a: true, b: false } }
+    expect(leerReparto(con)).toEqual(con)
+    expect(leerReparto({ ...con, ambitoPorRenglon: { a: 'sí' } })).toEqual(base)
+    expect(leerReparto({ ...con, ambitoPorRenglon: ['a'] })).toEqual(base)
+    expect(leerReparto({ ...con, ambitoPorRenglon: null })).toEqual(base)
+    const sinAmbito = nuevoRepartoDirigido(10, { a: 10 }, { espejo: false })
+    expect(leerReparto({ ...sinAmbito, ambitoPorRenglon: { a: true } })).toEqual(sinAmbito)
+    expect(mismoReparto(leerReparto(con), leerReparto({ ...con, ambitoPorRenglon: { b: false, a: true } }))).toBe(true)
+    expect(mismoReparto(leerReparto(con), leerReparto({ ...con, ambitoPorRenglon: { a: true, b: true } }))).toBe(false)
+    expect(mismoReparto(leerReparto(con), leerReparto(base))).toBe(false)
   })
 })

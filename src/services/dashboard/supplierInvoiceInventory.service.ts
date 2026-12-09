@@ -6,12 +6,13 @@ import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { applyItemReceiveStatusInTx } from './purchaseOrder.service'
+import { costosDeLaEntrada } from './fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from './costRecalculationTrigger.service'
 import { invoicePurchaseUnit } from './invoicePurchaseUnit'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { createSupplierInTx } from './supplier.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 
 const MAX_LINES = 200
 const receiveStatuses: PurchaseOrderStatus[] = [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.CONFIRMED, PurchaseOrderStatus.SHIPPED]
@@ -22,7 +23,12 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     include: {
       supplier: true,
       purchaseOrder: { include: { items: { take: MAX_LINES + 1 } } },
-      lines: { take: MAX_LINES + 1, orderBy: { id: 'asc' }, include: { rawMaterial: true, product: true } },
+      // El saldo del producto de reventa para la cuenta del saldo al entrar (Codex r5 #8).
+      lines: {
+        take: MAX_LINES + 1,
+        orderBy: { id: 'asc' },
+        include: { rawMaterial: true, product: { include: { inventory: { select: { currentStock: true } } } } },
+      },
     },
   })
   if (!invoice) throw new NotFoundError('Factura no encontrada en este negocio.')
@@ -95,6 +101,10 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
   let sumAmount = 0,
     sumDiscount = 0,
     sumIeps = 0
+  // El saldo de cada insumo o producto de reventa con lo que ya sumaron los conceptos anteriores de esta factura (r4 #8, r5 #8): dos
+  // conceptos del mismo artículo caben cada uno y juntos pueden desbordar la columna del saldo. La llave lleva el tipo: un insumo y un
+  // producto son tablas distintas.
+  const saldoAlEntrar = new Map<string, Decimal>()
   const lines = invoice.lines.map(line => {
     const target = line.rawMaterial ?? line.product
     if (!target || !!line.rawMaterialId === !!line.productId)
@@ -138,7 +148,12 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
         `Confirma la unidad o presentación de "${line.descripcion}". La unidad SAT ${line.claveUnidad ?? 'sin unidad'} no equivale a ${baseUnit}.`,
       )
     }
-    const baseQuantity = factor ? quantity.mul(factor) : convertUnit(quantity, unit, baseUnit)
+    // El XML timbrado del proveedor no se puede corregir (hz:b269897f:D1): la conversión de unidad (125.5 g → 0.1255 kg) se redondea
+    // a los 3 decimales del inventario (la mitad hacia arriba, como la columna) y el renglón vale exacto el importe del CFDI
+    // (`costAmount`), nunca la cantidad redondeada por el precio: 1,000.4 g a $1 el gramo quedan 1.000 kg por $1,000.40. Con
+    // presentación no: lo recibido se vuelve a dividir entre el factor y contaría otras cajas (Codex r1 #3).
+    const convertida = factor ? quantity.mul(factor) : convertUnit(quantity, unit, baseUnit)
+    const baseQuantity = convertida.isFinite() && !factor ? convertida.toDecimalPlaces(3) : convertida
     if (!baseQuantity.isFinite() || baseQuantity.lte(0) || baseQuantity.decimalPlaces() > 3 || baseQuantity.gt('999999999.999'))
       throw new BadRequestError(
         `La cantidad convertida de "${target.name}" excede la precisión del inventario. Usa una unidad base adecuada.`,
@@ -150,6 +165,41 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     const baseUnitCost = unitPrice.mul(quantity).div(baseQuantity).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
     if (unitPrice.gt('999999.9999') || baseUnitCost.gt('999999.9999') || (costAmount.gt(0) && baseUnitCost.eq(0)))
       throw new BadRequestError(`El costo de "${target.name}" excede la precisión del inventario. Revisa su unidad base.`)
+    // Los costos que escribirá la recepción al confirmar, con la MISMA cuenta del escritor (`costosDeLaEntrada`, hz:b269897f:D1,
+    // r3 #6 y #7) y redondeados como sus columnas: el del lote y el de compra a 8 decimales, el del movimiento a 4. Lo que pasa aquí
+    // no truena al confirmar (0.5 g a $600 serían $1,200,000 el kilo; 1,000,000.4 g a $1 el gramo, un movimiento de $1,000,000.40).
+    if (line.rawMaterial) {
+      const entra = costosDeLaEntrada(
+        { unit, unitPrice, presentationFactor: factor },
+        baseUnit,
+        factor ? baseQuantity.div(factor) : quantity,
+        baseQuantity,
+      )
+      if (
+        [entra.costoDelLote, entra.costoDeCompra ?? 0].some(c =>
+          new Decimal(c).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).gt(COSTO_POR_UNIDAD_MAXIMO),
+        ) ||
+        entra.costImpact.toDecimalPlaces(4).gt('999999.9999')
+      )
+        throw new BadRequestError(`El costo de "${target.name}" excede la precisión del inventario. Revisa su unidad base.`)
+    }
+    // El saldo al entrar, con la cuenta de cada escritor: el insumo suma la cantidad en su unidad base y el producto de reventa la
+    // suma tal cual a su `Inventory` (su unidad del XML es la del producto, sin presentación; sin fila, la rechaza el escritor).
+    // Sólo al RECIBIR (Codex r6 #8): preparar la compra no mete mercancía, y se puede preparar hoy y recibir cuando quepa.
+    const recibe = !!invoice.purchaseOrder
+    // El escritor de reventa sólo recibe a un producto con su fila de inventario y sin receta (`applyProductItemReceiveStatusInTx`,
+    // hz:7dc9092c:D13): la revisión de RECIBIR usa el mismo filtro y el mismo texto, o lo que pasa «Revisar» truena al confirmar
+    // (Codex r6 #7).
+    if (recibe && line.product && (!line.product.inventory || line.product.inventoryMethod === 'RECIPE'))
+      throw new BadRequestError(`El producto "${line.product.name}" no tiene inventario inicializado en esta sucursal.`)
+    const llaveDelSaldo = line.rawMaterial ? `insumo:${line.rawMaterial.id}` : `producto:${line.product!.id}`
+    const saldoDeHoy = line.rawMaterial ? line.rawMaterial.currentStock : (line.product!.inventory?.currentStock ?? 0)
+    const saldo = (saldoAlEntrar.get(llaveDelSaldo) ?? new Decimal(saldoDeHoy)).add(baseQuantity)
+    saldoAlEntrar.set(llaveDelSaldo, saldo)
+    if (recibe && saldo.gt('999999999.999'))
+      throw new BadRequestError(
+        `La cantidad convertida de "${target.name}" excede la precisión del inventario. Usa una unidad base adecuada.`,
+      )
     if (
       invoice.purchaseOrder &&
       (!orderItem ||

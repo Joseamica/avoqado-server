@@ -1004,13 +1004,14 @@ async function setupPricingStructure(tx: any, venueId: string, venueData: Enhanc
       fixedFeePerTransaction: 0.65,
       monthlyServiceFee: 1999.0,
     },
+    // `??` y no `||`: una tarifa en 0 (renta $0 para un socio, sin cuota fija) es un dato, no «sin dato» (hz:b269897f:D9).
     CUSTOM: {
-      debitRate: venueData.debitRate || 0.02,
-      creditRate: venueData.creditRate || 0.03,
-      amexRate: venueData.amexRate || 0.04,
-      internationalRate: venueData.internationalRate || 0.045,
-      fixedFeePerTransaction: venueData.fixedFeePerTransaction || 0.75,
-      monthlyServiceFee: venueData.monthlyServiceFee || 799.0,
+      debitRate: venueData.debitRate ?? 0.02,
+      creditRate: venueData.creditRate ?? 0.03,
+      amexRate: venueData.amexRate ?? 0.04,
+      internationalRate: venueData.internationalRate ?? 0.045,
+      fixedFeePerTransaction: venueData.fixedFeePerTransaction ?? 0.75,
+      monthlyServiceFee: venueData.monthlyServiceFee ?? 799.0,
     },
   }
 
