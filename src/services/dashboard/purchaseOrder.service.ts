@@ -1022,7 +1022,7 @@ export async function createPurchaseOrder(
     // Check minimum order requirement
     if (supplier.minimumOrder && totalAmount.lessThan(supplier.minimumOrder)) {
       throw new AppError(
-        `Order total ${totalAmount.toNumber()} is below supplier minimum order of ${supplier.minimumOrder.toNumber()}`,
+        `El total de la orden ($${totalAmount.toFixed(2)}) queda bajo la Orden Mínima de este proveedor ($${supplier.minimumOrder.toFixed(2)}). Agrega más producto o cambia su Orden Mínima en Inventario > Proveedores.`,
         400,
       )
     }

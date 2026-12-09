@@ -16,6 +16,7 @@ import { wasteHistoryFields } from './productInventory.service'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { sendLowStockAlertNotification } from './notification.service'
 import { logAction } from './activity-log.service'
+import { tarifaVigente } from './supplier.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO, esUnidadDeTemperatura } from '../shared/renglonDeCompra'
 import {
@@ -214,9 +215,8 @@ export async function getRawMaterial(venueId: string, rawMaterialId: string): Pr
         take: 20,
       },
       supplierPricing: {
-        where: {
-          active: true,
-        },
+        // D46: sólo la tarifa vigente. Con una programada también activa, el editor enseñaba al proveedor dos veces (Codex r1 #4).
+        where: tarifaVigente(new Date()),
         include: {
           supplier: true,
         },
