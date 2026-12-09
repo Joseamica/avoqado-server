@@ -869,16 +869,11 @@ export const addItemsToOrder = async (req: Request, res: Response, next: NextFun
     // Mesas mandan RONDAS (deltas): cada Enviar crea sus propias filas (modelo Square). Cada renglón con la llave de su ronda
     // (`sync:<ronda>:<n>`, decisión 1 de D7): las apps ya la mandan, la misma que su reenvío por la cola; otra forma se reemplaza.
     const conLlave = llavesDeLaRonda(items, llaveDeRondaEnLinea(items))
-    const updatedOrder = await orderTpvService.addItemsToOrder(venueId, orderId, conLlave, version, true)
-
-    // Cobros automáticos por comensales: al crecer el subtotal la regla puede
-    // empezar a aplicar (el recompute del TPV ya refresca los % existentes).
-    try {
-      const { syncAutomaticServiceCharges } = await import('../../services/mobile/service-charge.mobile.service')
-      await syncAutomaticServiceCharges(venueId, orderId)
-    } catch {
-      // no-fatal: el cargo se aplicará en el siguiente recálculo
-    }
+    // Cobros automáticos por comensales: al crecer el subtotal la regla puede empezar a aplicar. Se sincronizan DENTRO de la ronda
+    // (D3, Codex r8 #2): si el total final baja con la terminal cobrando, el rechazo llega a quien llamó, no se traga.
+    const updatedOrder = await orderTpvService.addItemsToOrder(venueId, orderId, conLlave, version, true, undefined, undefined, {
+      sincronizarCargosAutomaticos: true,
+    })
 
     return res.status(200).json({
       success: true,

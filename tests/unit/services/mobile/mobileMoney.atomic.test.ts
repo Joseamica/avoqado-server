@@ -7,6 +7,20 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 
 // Pedidos en línea fase 2 (T8): las guardas de pedidos con tarjeta leen `onlineOrder`, que los `tx` a mano de esta suite no traen.
 // Esta suite prueba otra cosa; las guardas se prueban en `online-ordering/card/guards.test.ts` y `cardGuards.integration.test.ts`.
+// D3 (hz:bfdfe409:D3): la guarda de abono y de cobro en la terminal la prueban las de integración (`quitarConAbono`); aquí, sin cobros.
+jest.mock('@/services/shared/cuentaConAbono', () => ({
+  ...jest.requireActual('@/services/shared/cuentaConAbono'),
+  rechazarQuitarConAbonoEnTx: jest.fn(),
+  rechazarSiTieneAbonoEnTx: jest.fn(),
+  rechazarSiHayCobroEnLaTerminal: jest.fn(),
+  // D3 «D»: la puerta de lo que baja el total (lee cobros y la terminal).
+  alBajarElTotalEnTx: jest.fn(),
+  // D3 (Codex r4 #1): separar y fusionar leen los cobros registrados; aquí no hay ninguno.
+  abonoDeLaCuentaEnTx: jest.fn(),
+  // D3 (Codex r3 #2): el cargo automático pregunta por cobros y por la terminal; aquí no hay ninguno.
+  tieneAbonoEnTx: jest.fn(),
+  cobroDeTerminalEnCurso: jest.fn(),
+}))
 jest.mock('@/services/online-ordering/card/guards', () => ({
   ...jest.requireActual('@/services/online-ordering/card/guards'),
   findCardOnlineOrderInTx: jest.fn(async () => null),
