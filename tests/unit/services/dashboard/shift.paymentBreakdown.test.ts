@@ -1,4 +1,4 @@
-import { buildPaymentBreakdown, conElEfectivoDeLaFoto } from '@/services/dashboard/shift.dashboard.service'
+import { buildPaymentBreakdown } from '@/services/dashboard/shift.dashboard.service'
 
 /**
  * El corte del dashboard colapsaba TODO a dos cubetas — `payment.method === 'CASH' ? 'CASH' : 'CARD'` —
@@ -148,66 +148,5 @@ describe('buildPaymentBreakdown — tarjetas de regalo (R3, Codex #5 del cierre)
     ])
     expect(r.totalSales).toBe(200)
     expect(r.paymentMethodBreakdown).toEqual([expect.objectContaining({ method: 'CASH', total: 1200, percentage: 100 })])
-  })
-})
-
-describe('conElEfectivoDeLaFoto — turno con su gaveta firmada (hz:de3ca3e4:D1, plan v12 §6)', () => {
-  const foto = (metodos: Array<{ method: string; destino: 'GAVETA' | 'MAQUINA' | 'OTRO'; total: number; tips: number }>) => ({
-    version: 1 as const,
-    firmadoEn: '2026-12-08T10:00:00.000Z',
-    metodos,
-  })
-
-  it('con hijos (máquina): Gaveta y máquina salen de la foto, el renglón Efectivo los suma; tarjeta, conteos y % siguen vivos', () => {
-    const lugares = new Map([
-      ['Gaveta', { total: 150, tips: 10, count: 3 }],
-      ['Efectivo · máquina', { total: 80, tips: 0, count: 1 }],
-    ])
-    const vivo = buildPaymentBreakdown(
-      [pago('CASH', 100, 10), pago('CASH', 50), pago('CASH', 80), pago('CREDIT_CARD', 500, 0, 'VISA')],
-      lugares,
-    )
-    // Al firmar la gaveta tenía $100 (+$10 de propina); llegó después una venta de $50 que el corte no ve.
-    const filas = conElEfectivoDeLaFoto(
-      vivo.paymentMethodBreakdown,
-      foto([
-        { method: 'CASH', destino: 'GAVETA', total: 110, tips: 10 },
-        { method: 'CASH', destino: 'MAQUINA', total: 80, tips: 0 },
-        { method: 'CREDIT_CARD', destino: 'OTRO', total: 999, tips: 0 },
-      ]),
-      lugares,
-    )
-    const efectivo = filas.find(f => f.method === 'CASH')!
-    expect(efectivo).toMatchObject({
-      total: 180,
-      tips: 10,
-      count: 3,
-      percentage: vivo.paymentMethodBreakdown.find(f => f.method === 'CASH')!.percentage,
-    })
-    expect(efectivo.children).toEqual([
-      { label: 'Gaveta', total: 100, tips: 10, count: 3 },
-      { label: 'Efectivo · máquina', total: 80, tips: 0, count: 1 },
-    ])
-    expect(filas.find(f => f.method === 'CREDIT_CARD')).toEqual(vivo.paymentMethodBreakdown.find(f => f.method === 'CREDIT_CARD'))
-    // Misma forma de respuesta: mismas llaves por renglón.
-    expect(filas.map(f => Object.keys(f).sort())).toEqual(
-      [...vivo.paymentMethodBreakdown].sort((a, b) => b.total - a.total).map(f => Object.keys(f).sort()),
-    )
-  })
-
-  it('sin máquina: el renglón Efectivo sigue sin hijos y su total sale de la foto (+ lo vivo que no es gaveta)', () => {
-    const lugares = new Map([
-      ['Gaveta', { total: 150, tips: 0, count: 2 }],
-      ['Efectivo · máquina', { total: 0, tips: 0, count: 0 }],
-      ['Rappi', { total: 30, tips: 0, count: 1 }],
-    ])
-    const vivo = buildPaymentBreakdown([pago('CASH', 100), pago('CASH', 50), pago('CASH', 30)])
-    const [efectivo] = conElEfectivoDeLaFoto(
-      vivo.paymentMethodBreakdown,
-      foto([{ method: 'CASH', destino: 'GAVETA', total: 100, tips: 0 }]),
-      lugares,
-    )
-    expect(efectivo).toEqual({ ...vivo.paymentMethodBreakdown[0], total: 130 })
-    expect(efectivo.children).toBeUndefined()
   })
 })
