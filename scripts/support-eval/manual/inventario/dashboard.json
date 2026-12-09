@@ -4885,7 +4885,7 @@
       "nombre": "Recibir / Recibir todo",
       "origen": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx:534",
       "quienLaVe": "Todos los que abren la orden: sin candado propio (src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx:305). Incluye marcar dañado o no procesado (src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx:744-755).",
-      "paginas": []
+      "paginas": ["dashboard/inventario/recibir-mercancia"]
     },
     {
       "id": "ruta:venue/inventory/raw-materials",

@@ -1242,7 +1242,7 @@
       "nombre": "Recibir mercancía",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt:227",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), con la orden ya enviada (app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt:166); confirma con «Confirmar recepcion» (:164).",
-      "paginas": []
+      "paginas": ["windows/inventario/recibir-mercancia"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/crear-transferencia",
