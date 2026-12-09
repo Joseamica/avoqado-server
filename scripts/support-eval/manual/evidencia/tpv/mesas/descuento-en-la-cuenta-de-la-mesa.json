@@ -116,6 +116,11 @@
       "ruta": "Cortesía sin permiso de cortesías (en gris)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/DiscountPickerSheet.kt",
       "linea": 145
+    },
+    {
+      "ruta": "Descuento que no rebaja nada: no se aplica ni gasta un uso (hz:518a5782:D5)",
+      "archivo": "avoqado-server/src/services/dashboard/discountEngine.service.ts",
+      "linea": 1230
     }
   ],
   "aparato": {
