@@ -6,7 +6,7 @@
  * Correr (base desechable, nunca av-db-25): por avq-verify, en la nube, con el comando de integración del CI.
  */
 import { randomUUID } from 'crypto'
-import { OrgRole, Prisma, StaffRole, type PaymentMethod } from '@prisma/client'
+import { Prisma, StaffRole, type PaymentMethod } from '@prisma/client'
 
 const mockDifusion = { broadcastNewNotification: jest.fn() }
 const mockSocket = { conDifusion: false }
@@ -1013,69 +1013,18 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
       await prisma.staffVenue.create({ data: { venueId, staffId: id, role } })
       return id
     }
-    /** El puesto en este negocio guardado como lista exacta (lo que el dueño marcó en «Roles y permisos»). */
-    const puestoCon = (n: { venueId: string; staffId: string }, role: StaffRole, exactPermissions: string[]) =>
-      prisma.venueRolePermission.create({
-        data: {
-          venueId: n.venueId,
-          role,
-          permissions: [],
-          deniedPermissions: [],
-          exactPermissions,
-          exactSince: new Date(),
-          modifiedBy: n.staffId,
-        },
-      })
-
-    // v12.3 B7: el aviso sólo le llega a quien puede abrir su liga: «Llegó después» pide `shifts:read`; «Sin corte», además, `payments:read`.
-    it('🔴 B7: quien firmó sin `shifts:read` no recibe «llegó después»; una ADMIN sin `payments:read` no recibe «sin corte»', async () => {
+    // Codex v12 r4: los destinatarios son los del aviso de venta sin red que ya existe (OWNER y ADMIN activos), sin filtro por permiso.
+    it('🔴 «sin corte» les llega a OWNER y ADMIN activos; a una cajera no', async () => {
       const n = await negocio()
-      const cajero = await persona(n.venueId, StaffRole.CASHIER)
-      await puestoCon(n, StaffRole.CASHIER, ['orders:read'])
       const admin = await persona(n.venueId, StaffRole.ADMIN)
-      await puestoCon(n, StaffRole.ADMIN, ['shifts:read'])
-      const s = await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
-      await prisma.cashDrawerSession.update({ where: { id: s.id }, data: { closedByStaffId: cajero } })
-
-      const p = await n.cobro(80, hace(30), null)
-      await avisarEfectivoSinCorte(p.createdAt, p.createdAt)
-      expect(await buzon(n.venueId, p.id)).toEqual([{ recipientId: n.staffId }])
-      // Su constancia (sin aviso) saca el pago del barrido: el siguiente no lo vuelve a intentar.
-      expect(await avisarEfectivoSinCorte(p.createdAt, p.createdAt)).toBe(0)
-
-      const tarde = await n.cobro(30, hace(29), null)
-      const e = await prisma.cashDrawerEvent.create({
-        data: {
-          sessionId: s.id,
-          venueId: n.venueId,
-          type: 'CASH_SALE',
-          amount: tarde.amount,
-          staffId: n.staffId,
-          staffName: 'Caja',
-          localId: cashSaleDrawerLocalId(tarde.id),
-          posteriorAlCierre: true,
-        },
-      })
-      await drenar()
-      expect((await buzon(n.venueId, e.id)).map(b => b.recipientId).sort()).toEqual([n.staffId, admin].sort())
-    })
-
-    // Codex v12 r3 B7: el permiso se resuelve EXACTAMENTE como la ruta: la dueña de la organización es OWNER aunque su ficha local
-    // diga ADMIN y al puesto ADMIN le hayan quitado `payments:read` (puede abrir la liga, así que recibe el aviso).
-    it('🔴 B7: la dueña de la organización con ficha local ADMIN sin `payments:read` SÍ recibe «sin corte»', async () => {
-      const n = await negocio()
-      const { organizationId } = await prisma.venue.findUniqueOrThrow({ where: { id: n.venueId }, select: { organizationId: true } })
-      const duena = await persona(n.venueId, StaffRole.ADMIN)
-      await prisma.staffOrganization.create({ data: { staffId: duena, organizationId, role: OrgRole.OWNER, isActive: true } })
-      const otraAdmin = await persona(n.venueId, StaffRole.ADMIN)
-      await puestoCon(n, StaffRole.ADMIN, ['shifts:read'])
+      const cajera = await persona(n.venueId, StaffRole.CASHIER)
       await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
 
       const p = await n.cobro(80, hace(30), null)
       await avisarEfectivoSinCorte(p.createdAt, p.createdAt)
       const recibieron = (await buzon(n.venueId, p.id)).map(b => b.recipientId)
-      expect(recibieron.sort()).toEqual([n.staffId, duena].sort())
-      expect(recibieron).not.toContain(otraAdmin)
+      expect(recibieron.sort()).toEqual([n.staffId, admin].sort())
+      expect(recibieron).not.toContain(cajera)
     })
 
     // Codex v12 r1 #10 (v12.3 #11): más de una tanda (200) de destinatarios: todos reciben el aviso, ninguno dos veces.

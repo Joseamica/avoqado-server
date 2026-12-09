@@ -16,6 +16,8 @@ import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { bulkManualSales, createOneManualSale, llaveDeLaSim } from '@/services/dashboard/manualSale.service'
 import type { ManualSaleRowInput } from '@/schemas/dashboard/manualSale.schema'
+import { getTenderBreakdown } from '@/services/mobile/cash-drawer.mobile.service'
+import { CashDrawerReconcilerJob } from '@/jobs/cash-drawer-reconciler.job'
 
 jest.setTimeout(120000)
 
@@ -81,6 +83,8 @@ afterEach(() => jest.restoreAllMocks())
 afterAll(async () => {
   // Si el arranque falló antes de crear el negocio, un `venueId` vacío borraría filas ajenas (Prisma ignora el filtro undefined).
   if (!venueId || !orgId) return
+  await prisma.cashDrawerEvent.deleteMany({ where: { venueId } })
+  await prisma.cashDrawerSession.deleteMany({ where: { venueId } })
   await prisma.activityLog.deleteMany({ where: { venueId } })
   await prisma.saleVerification.deleteMany({ where: { venueId } })
   await prisma.payment.deleteMany({ where: { venueId } })
@@ -211,5 +215,40 @@ describe('Subir ventas fuera de TPV — dos peticiones iguales a la vez (D5)', (
       venueId,
       saleStatus: 'COMPLETED',
     })
+  })
+})
+
+// hz:de3ca3e4:D1 (Codex v12 r4): la venta histórica en efectivo nunca pasó por un cajón, aunque su fecha caiga dentro de un corte.
+describe('Subir ventas fuera de TPV — efectivo con fecha dentro de un corte viejo', () => {
+  it('no entra a «Métodos de pago» de ese corte ni el conciliador le escribe movimiento', async () => {
+    const serial = await nuevaSim()
+    const ayer = new Date(Date.now() - 36 * 3600_000).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })
+    const corte = await prisma.cashDrawerSession.create({
+      data: {
+        venueId,
+        openedByStaffId: vendedorId,
+        openedByName: 'Caja',
+        openedAt: new Date(Date.now() - 4 * 24 * 3600_000),
+        startingAmount: 0,
+        status: 'CLOSED',
+        closedAt: new Date(Date.now() - 60_000),
+        actualAmount: 0,
+        overShort: 0,
+      },
+    })
+
+    const r = await createOneManualSale(orgId, vendedorId, { ...filaDe(serial), saleDate: ayer }, OPCIONES)
+    expect(r.ok).toBe(true)
+    const [cobro] = (await ventasDe(serial)).cobros
+    expect(cobro).toMatchObject({ method: 'CASH', sinCaja: true })
+    expect(cobro.createdAt.getTime()).toBeGreaterThan(corte.openedAt.getTime())
+
+    await new CashDrawerReconcilerJob({
+      cron: { start: jest.fn(), stop: jest.fn() },
+      now: () => new Date(Date.now() + 4 * 60_000),
+    }).runNow()
+    expect(await prisma.cashDrawerEvent.count({ where: { venueId, localId: { contains: cobro.id } } })).toBe(0)
+    const { tenderBreakdown } = await getTenderBreakdown(venueId, corte.openedAt, new Date(), corte.id)
+    expect(tenderBreakdown).toEqual([])
   })
 })

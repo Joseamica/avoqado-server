@@ -267,11 +267,6 @@ async function resolverRolEnLaBase(userId: string, targetVenueId: string): Promi
  * en la sucursal con su lista propia o los permisos del negocio (incluidos los negados). Sin suplantación: un servicio no la ve.
  */
 export async function staffHasPermissionInVenue(p: { staffId: string; venueId: string; permission: string }): Promise<boolean> {
-  return staffHasPermissionsInVenue({ staffId: p.staffId, venueId: p.venueId, todos: [p.permission] })
-}
-
-/** Lo mismo que `staffHasPermissionInVenue` para VARIOS permisos (todos), resolviendo el rol de la persona una sola vez. */
-export async function staffHasPermissionsInVenue(p: { staffId: string; venueId: string; todos: string[] }): Promise<boolean> {
   const superAdmin = await prisma.staffVenue.findFirst({
     where: { staffId: p.staffId, role: StaffRole.SUPERADMIN, active: true, staff: { active: true } },
     select: { id: true },
@@ -279,9 +274,7 @@ export async function staffHasPermissionsInVenue(p: { staffId: string; venueId: 
   if (superAdmin) return true
   const { role, permissionSet } = await resolveUserRoleForVenue({ userId: p.staffId, targetVenueId: p.venueId })
   if (!role) return false
-  for (const permission of p.todos)
-    if (!(await evaluateRolePermission({ venueId: p.venueId, role, permissionSet, permission }))) return false
-  return true
+  return evaluateRolePermission({ venueId: p.venueId, role, permissionSet, permission: p.permission })
 }
 
 /**

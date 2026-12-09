@@ -1,5 +1,5 @@
 // src/services/mobile/avisoDeVentaSinRed.ts
-import { NotificationChannel, NotificationPriority, NotificationType, StaffRole } from '@prisma/client'
+import { NotificationChannel, NotificationPriority, NotificationType, Prisma, StaffRole } from '@prisma/client'
 import type { NextFunction, Request, Response } from 'express'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
@@ -251,12 +251,7 @@ async function avisarContandoFallas(venueId: string, aviso: AvisoVentaSinRed, da
   const texto = TEXTOS[aviso](data, venue.timezone || 'America/Mexico_City')
   let cursor: string | undefined
   for (;;) {
-    const tanda = await prisma.staffVenue.findMany({
-      where: { venueId, active: true, role: { in: [StaffRole.OWNER, StaffRole.ADMIN] }, ...(cursor ? { id: { gt: cursor } } : {}) },
-      select: { id: true, staffId: true },
-      orderBy: { id: 'asc' },
-      take: TANDA,
-    })
+    const tanda = await paginaDeAvisados(prisma, venueId, cursor)
     if (tanda.length === 0) return fallas
     const ids = [...new Set(tanda.map(t => t.staffId))]
     const ya = await prisma.notification.groupBy({
@@ -295,6 +290,31 @@ async function avisarContandoFallas(venueId: string, aviso: AvisoVentaSinRed, da
     if (tanda.length < TANDA) return fallas
     cursor = tanda[tanda.length - 1].id
   }
+}
+
+const DUENOS = [StaffRole.OWNER, StaffRole.ADMIN]
+
+/**
+ * Quién recibe un aviso de la caja (éste y los de «Efectivo sin corte» y «Llegó después», hz:de3ca3e4:D1): OWNER y ADMIN activos del
+ * negocio, más `extra` si sigue activo en él. Una página (`TANDA`) a la vez, desde `cursor`.
+ */
+export function paginaDeAvisados(
+  db: Pick<Prisma.TransactionClient, 'staffVenue'>,
+  venueId: string,
+  cursor?: string,
+  extra?: string | null,
+): Promise<Array<{ id: string; staffId: string }>> {
+  return db.staffVenue.findMany({
+    where: {
+      venueId,
+      active: true,
+      ...(extra ? { OR: [{ role: { in: DUENOS } }, { staffId: extra }] } : { role: { in: DUENOS } }),
+      ...(cursor ? { id: { gt: cursor } } : {}),
+    },
+    select: { id: true, staffId: true },
+    orderBy: { id: 'asc' },
+    take: TANDA,
+  })
 }
 
 /**
