@@ -24,8 +24,11 @@ jest.mock('@/services/planesLibres/planQueManda', () => {
   const real = jest.requireActual('@/services/planesLibres/planQueManda')
   return {
     tomarCandadoDeObligaciones: jest.fn().mockResolvedValue(true),
+    intentarCandadoDeCancelarElPlan: jest.fn().mockResolvedValue(true),
     planQueManda: jest.fn(),
     cobroEnCursoSiVencio: real.cobroEnCursoSiVencio,
+    COBRO_EN_CURSO: real.COBRO_EN_CURSO,
+    MENSAJE_COBRO_EN_CURSO: real.MENSAJE_COBRO_EN_CURSO,
     TIMEOUT_CON_ESPERA_DEL_CANDADO_MS: real.TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
   }
 })
@@ -35,7 +38,7 @@ import { ofertaVigente, type OfertaVigente } from '@/services/billing/planOffer'
 import { MENSAJE_PLAN_FUERA_DE_VENTA, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { terminarAltaCobrada } from '@/services/onboarding/terminarAltaCobrada'
 import { crearContratoLocal, restaurarLugaresSinTumbar } from '@/services/planesLibres/contratoLocal.service'
-import { planQueManda, tomarCandadoDeObligaciones } from '@/services/planesLibres/planQueManda'
+import { intentarCandadoDeCancelarElPlan, planQueManda, tomarCandadoDeObligaciones } from '@/services/planesLibres/planQueManda'
 import { empezarPruebaLocal, escribirPruebaLocal, puedeEmpezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
 import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
 
@@ -67,6 +70,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockListos = true
   ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'NINGUNO', planId: 'FREE' })
+  ;(intentarCandadoDeCancelarElPlan as jest.Mock).mockResolvedValue(true)
 })
 
 describe('puedeEmpezarPruebaLocal — la misma regla para el alta y la demo', () => {
@@ -140,6 +144,24 @@ describe('escribirPruebaLocal — dentro de la transacción de quien llama', () 
     prismaMock.contratoLocal.findFirst.mockResolvedValue(vieja)
     expect(await escribirPruebaLocal(tx, VENUE, { planId: 'BASICO_2', staffId: STAFF })).toEqual({ contrato: vieja, yaExistia: true })
     expect(crearContratoLocal).not.toHaveBeenCalled()
+    expect(intentarCandadoDeCancelarElPlan).not.toHaveBeenCalled() // no escribe: no compite con «Reactivar»
+  })
+
+  // Ola 3 F1 (Codex b1b r3 #1): la prueba es cobertura local nueva, como la cortesía. «Reactivar» comprueba que no haya plan local
+  // bajo su candado y habla con Stripe; aquí se INTENTA ese candado (sin esperar) antes de escribir: ocupado → 409, nada escrito.
+  it('🔴 con «Reactivar» en curso (su candado ocupado) → 409 COBRO_EN_CURSO y no escribe; libre, lo intenta con la tx', async () => {
+    ;(ofertaVigente as jest.Mock).mockResolvedValue(v2())
+    prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
+    ;(intentarCandadoDeCancelarElPlan as jest.Mock).mockResolvedValueOnce(false)
+    await expect(escribirPruebaLocal(tx, VENUE, { planId: 'BASICO_2', staffId: STAFF })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'COBRO_EN_CURSO',
+      message: 'Hay un cobro en curso en este negocio. Intenta de nuevo en un minuto.',
+    })
+    expect(crearContratoLocal).not.toHaveBeenCalled()
+    ;(crearContratoLocal as jest.Mock).mockImplementation(async (_tx, c) => ({ id: 'cnuevo', ...c }))
+    expect((await escribirPruebaLocal(tx, VENUE, { planId: 'BASICO_2', staffId: STAFF })).yaExistia).toBe(false)
+    expect(intentarCandadoDeCancelarElPlan).toHaveBeenLastCalledWith(tx, VENUE)
   })
 
   // C1 (Codex b1b r1 #1): una prueba local nunca nace encima de un plan pagado que ya manda.

@@ -267,6 +267,11 @@ export async function scheduleDowngradeToFree(
  * @returns the number of seats deactivated.
  */
 export async function executeSeatReconciliation(venueId: string, options: { keepStaffVenueIds?: string[] } = {}): Promise<number> {
+  // Ola 3 (Codex b1b r3 #3): like develop, the cap is read first WITHOUT locks. Unlimited (exempt, another paid plan) → nothing to
+  // trim and the pending selection stays, without opening the transaction: an accept holding its invitation can't make the end of a
+  // plan wait or fail. A number goes in and is re-read under the locks below (still unlimited there → leaves, B3 / r5 #4).
+  // ponytail: an unlimited plan that ends at this very instant is missed here, same as develop; its own change trims the team.
+  if ((await topeDeUsuarios(venueId, new Date())) === null) return 0
   // All or nothing, audit row included: separate writes used to leave people deactivated with no audit row, and the
   // retry then had nothing left to record. A failure propagates, so the webhook event stays FAILED and the cron replays it.
   const outcome = await prisma.$transaction(async tx => {
@@ -399,7 +404,8 @@ async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: numbe
 }
 
 /**
- * Planes libres B3 (r4 #4, r5 #4): THE restorer. In its own transaction: pending invitations FOR UPDATE → `lockSeatCap` →
+ * Planes libres B3 (r4 #4, r5 #4): THE restorer. Unlimited read without locks → develop's single statement (ola 3). A number → in
+ * its own transaction: pending invitations FOR UPDATE → `lockSeatCap` →
  * re-reads the cap with `topeDeUsuarios` (never receives it: the one its caller saved may be stale if another plan change
  * landed in between). Unlimited → everyone the cap turned off comes back; a number → up to it, counting active seats plus
  * outstanding invitations. Without new contracts it answers as before (paid Pro → all; old Básico → up to
@@ -411,10 +417,17 @@ export async function restaurarLugares(
   venueId: string,
   o: { motivo?: 'BASIC_PLAN'; paciente?: boolean; enLinea?: boolean } = {},
 ): Promise<number> {
+  // Ola 3 (Codex b1b r3 #2): primero el tope SIN candados. Ilimitado (Pro pagado, exento, cortesía sin tope) → lo de develop: UNA
+  // sentencia, sin transacción, sin `lock_timeout` ni candados, así una aceptación de invitación en curso no retiene ni tumba al
+  // webhook de Stripe. Con tope (Básico, contrato nuevo), el camino con candados de abajo, que lo vuelve a leer bajo ellos.
+  // ponytail: un cambio contrario guardado en ese mismo instante (bajar a un tope) puede quedar con gente de más, igual que en
+  // develop, hasta el siguiente recorte; releer también bajo candados aquí si alguna vez pasa.
+  if ((await topeDeUsuarios(venueId, new Date())) === null)
+    return terminarRestaurar(venueId, await reactivarEn(prisma, venueId, null), null, o.motivo)
   const restaurar = async (tx: Prisma.TransactionClient) => {
     // R2: un reintento en segundo plano espera los candados hasta 20 s. Ola 2b: el primer intento EN LÍNEA (el que corre dentro
-    // del webhook de Stripe o de quien cambió el plan) se rinde a los 4 s: no retiene a quien llama detrás de una aceptación de
-    // invitación; lo sigue el reintento suelto.
+    // del webhook de Stripe o de quien cambió el plan) se rinde a los ~4 s por candado: no retiene a quien llama detrás de una
+    // aceptación de invitación; lo sigue el reintento suelto.
     if (o.paciente) await tx.$executeRaw`SET LOCAL lock_timeout = '20s'`
     else if (o.enLinea) await tx.$executeRaw`SET LOCAL lock_timeout = '4s'`
     await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
@@ -425,7 +438,11 @@ export async function restaurarLugares(
   const { cap, restored } = o.paciente
     ? await prisma.$transaction(restaurar, { timeout: 30_000, maxWait: 10_000 })
     : await prisma.$transaction(restaurar)
-  await auditSeatsRestored(venueId, restored, cap, o.motivo)
+  return terminarRestaurar(venueId, restored, cap, o.motivo)
+}
+
+async function terminarRestaurar(venueId: string, restored: string[], cap: number | null, motivo?: 'BASIC_PLAN'): Promise<number> {
+  await auditSeatsRestored(venueId, restored, cap, motivo)
   if (restored.length > 0) logger.info('🪑 Seat-cap-deactivated seats restored', { venueId, cap, reactivated: restored.length })
   return restored.length
 }
@@ -444,7 +461,7 @@ const ESPERAS_DE_RESTAURAR_MS = [5_000, 10_000, 20_000, 30_000]
 /**
  * R2 (Codex b1b r2 #2): restaurar los lugares DESPUÉS de un cambio de plan ya guardado (webhook de Stripe, prueba, conversión,
  * cortesía) sin tumbar ni demorar a quien llama. El primer intento corre aquí, una vez, con los plazos de Prisma por defecto y
- * `lock_timeout` de 4 s (ola 2b: develop hacía un solo `updateMany` sin candados; éste los toma y no debe retener al webhook); si falla se devuelve `null` y siguen hasta 4 intentos SUELTOS, pacientes, a los 5, 10, 20 y 30 s, con una
+ * `lock_timeout` de ~4 s por candado (ola 2b; con tope finito: ilimitado es la sentencia de develop, sin candados, ola 3); si falla se devuelve `null` y siguen hasta 4 intentos SUELTOS, pacientes, a los 5, 10, 20 y 30 s, con una
  * copia del contexto de esta operación (regla 8 de `contexto-de-ejecucion.md`). Al rendirse: 🚨 y una fila `SEAT_CAP_RESTORE_FAILED`.
  * Nunca lanza.
  * ponytail: los reintentos viven en memoria; un reinicio del proceso los pierde (queda la persona apagada hasta el siguiente

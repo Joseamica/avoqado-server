@@ -4,8 +4,8 @@
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
-import { topeDeUsuarios } from '@/services/access/seatCap.service'
-import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
+import { lockSeatCap, topeDeUsuarios } from '@/services/access/seatCap.service'
+import { executeSeatReconciliation, restaurarLugaresSinTumbar } from '@/services/dashboard/seatReconciliation.service'
 import { acceptInvitation } from '@/services/invitation.service'
 import { tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import {
@@ -28,7 +28,7 @@ const DIA = 86_400_000
 const OFERTA = 900_000 + (Date.now() % 90_000) // una versión propia, con un número que nadie más usa
 let n = 0
 const unico = (p: string) => `${p}-b3${stamp}-${++n}`
-const ids = { orgs: [] as string[], venues: [] as string[], staff: [] as string[], oferta: '' }
+const ids = { orgs: [] as string[], venues: [] as string[], staff: [] as string[], oferta: '', features: [] as string[] }
 
 beforeAll(async () => {
   const v = await prisma.planOfferVersion.create({
@@ -45,18 +45,22 @@ afterAll(async () => {
   await prisma.staffOrganization.deleteMany({ where: { organizationId: { in: ids.orgs } } })
   await prisma.capabilityGrant.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.contratoLocal.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.venueFeature.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.venue.deleteMany({ where: { id: { in: ids.venues } } })
   await prisma.organization.deleteMany({ where: { id: { in: ids.orgs } } })
   const nuevos = await prisma.staff.findMany({ where: { email: { contains: `b3${stamp}` } }, select: { id: true }, take: 50 })
   await prisma.staff.deleteMany({ where: { id: { in: [...ids.staff, ...nuevos.map(s => s.id)] } } })
   await prisma.planOfferVersion.delete({ where: { id: ids.oferta } })
+  if (ids.features.length) await prisma.feature.deleteMany({ where: { id: { in: ids.features } } })
   await prisma.$disconnect()
 })
 
-async function negocio() {
+async function negocio(o: { seatCapExempt?: boolean } = {}) {
   const id = unico('neg')
   const org = await prisma.organization.create({ data: { name: `Org ${id}`, email: `${id}@example.test`, phone: '5550000000' } })
-  const venue = await prisma.venue.create({ data: { organizationId: org.id, name: `Negocio ${id}`, slug: id } })
+  const venue = await prisma.venue.create({
+    data: { organizationId: org.id, name: `Negocio ${id}`, slug: id, seatCapExempt: o.seatCapExempt ?? false },
+  })
   ids.orgs.push(org.id)
   ids.venues.push(venue.id)
   return { venueId: venue.id, orgId: org.id }
@@ -95,6 +99,50 @@ function compuerta() {
   return { abierta, abrir }
 }
 const espera = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+const invitacion = (venueId: string, orgId: string, invitedById: string) =>
+  prisma.invitation.create({
+    data: {
+      email: `${unico('inv')}@test.mx`,
+      role: StaffRole.WAITER,
+      organizationId: orgId,
+      venueId,
+      invitedById,
+      expiresAt: new Date(Date.now() + DIA),
+    },
+  })
+
+/** Ola 3: lo que retiene una aceptación de invitación en curso (su invitación FOR UPDATE y el candado del tope), en OTRA conexión. */
+async function retenerComoAceptacion(venueId: string, invitacionId: string) {
+  const tomado = compuerta()
+  const suelto = compuerta()
+  const retenedor = prisma.$transaction(
+    async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "id" = ${invitacionId} FOR UPDATE`
+      await lockSeatCap(tx, [venueId])
+      tomado.abrir()
+      await suelto.abierta
+    },
+    { timeout: 20_000 },
+  )
+  await tomado.abierta
+  return async () => {
+    suelto.abrir()
+    await retenedor
+  }
+}
+
+/** Un Pro clásico pagado (fila PLAN_PRO viva): sin límite de usuarios. */
+async function conPro(venueId: string) {
+  let pro = await prisma.feature.findUnique({ where: { code: 'PLAN_PRO' } })
+  if (!pro) {
+    pro = await prisma.feature.create({ data: { code: 'PLAN_PRO', name: 'PLAN_PRO', category: 'OPERATIONS', monthlyPrice: 999 } })
+    ids.features.push(pro.id)
+  }
+  await prisma.venueFeature.create({
+    data: { venueId, featureId: pro.id, active: true, monthlyPrice: 0, startDate: new Date(Date.now() - DIA) },
+  })
+}
 
 describe('las concesiones del contrato local abren y cierran la función', () => {
   it('true con una concesión viva (aún en gracia) y false un minuto después de la gracia', async () => {
@@ -192,6 +240,43 @@ describe('carreras reales (dos conexiones)', () => {
 
     await expect(cortesia).resolves.toBeUndefined()
     await expect(recorte).resolves.toBe(0)
+    expect(await activos(venueId)).toBe(4)
+  }, 30_000)
+
+  // Ola 3 (Codex b1b r3 #2, regresión): con un plan ilimitado, restaurar vuelve a ser la sentencia de develop, sin candados.
+  it('🔴 pagar Pro (ilimitado) regresa al instante a quien el tope apagó aunque una aceptación retenga su invitación y el tope', async () => {
+    const { venueId, orgId } = await negocio()
+    const [duena] = await equipo(venueId, [StaffRole.OWNER])
+    const s = await prisma.staff.create({ data: { email: `${unico('apagada')}@test.mx`, firstName: 'A', lastName: 'X' } })
+    ids.staff.push(s.id)
+    const apagada = await prisma.staffVenue.create({
+      data: { staffId: s.id, venueId, role: StaffRole.WAITER, active: false, deactivatedBySeatCap: true, endDate: new Date() },
+    })
+    await conPro(venueId)
+    expect(await topeDeUsuarios(venueId, new Date())).toBeNull()
+    const soltar = await retenerComoAceptacion(venueId, (await invitacion(venueId, orgId, duena.staffId)).id)
+    try {
+      const t0 = Date.now()
+      expect(await restaurarLugaresSinTumbar(venueId)).toBe(1)
+      expect(Date.now() - t0).toBeLessThan(2_000) // sin esperar candados (con ellos: ~4 s y null)
+      expect(await prisma.staffVenue.findUnique({ where: { id: apagada.id } })).toMatchObject({ active: true, deactivatedBySeatCap: false })
+    } finally {
+      await soltar()
+    }
+  }, 30_000)
+
+  // Ola 3 (Codex b1b r3 #3): un negocio exento no tiene nada que recortar: sale antes de la transacción, como develop.
+  it('🔴 el recorte de un negocio exento devuelve 0 al instante aunque una aceptación retenga su invitación', async () => {
+    const { venueId, orgId } = await negocio({ seatCapExempt: true })
+    const [duena] = await equipo(venueId, [StaffRole.OWNER, StaffRole.WAITER, StaffRole.WAITER, StaffRole.CASHIER])
+    const soltar = await retenerComoAceptacion(venueId, (await invitacion(venueId, orgId, duena.staffId)).id)
+    try {
+      const t0 = Date.now()
+      await expect(executeSeatReconciliation(venueId)).resolves.toBe(0)
+      expect(Date.now() - t0).toBeLessThan(2_000)
+    } finally {
+      await soltar()
+    }
     expect(await activos(venueId)).toBe(4)
   }, 30_000)
 })

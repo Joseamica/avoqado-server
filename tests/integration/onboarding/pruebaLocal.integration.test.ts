@@ -36,6 +36,7 @@ import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import * as contratoLocalService from '@/services/planesLibres/contratoLocal.service'
 import { empezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
+import { llaveDeCancelarElPlan } from '@/services/planesLibres/planQueManda'
 import { acceptInvitation } from '@/services/invitation.service'
 import { inviteTeamMember } from '@/services/dashboard/team.dashboard.service'
 import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
@@ -191,6 +192,28 @@ function detenerLaPrueba() {
   return { llego: llego.abierta, soltar: suelta.abrir }
 }
 
+/** Ola 3: retiene `plan-cancel-intent` en OTRA conexión (como «Terminar/Reactivar mi Pro» hablando con Stripe) mientras corre `fn`. */
+async function conCandadoDeCancelarRetenido(venueId: string, fn: () => Promise<void>) {
+  const tomado = compuerta()
+  const suelto = compuerta()
+  const retenedor = prisma.$transaction(
+    async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${llaveDeCancelarElPlan(venueId)}, 0))::text`
+      tomado.abrir()
+      await suelto.abierta
+    },
+    { timeout: 30_000 },
+  )
+  await tomado.abierta
+  try {
+    await fn()
+  } finally {
+    suelto.abrir()
+    await retenedor
+  }
+}
+const auditoriasDeLaPrueba = (venueId: string) => prisma.activityLog.count({ where: { venueId, action: 'PLAN_LOCAL_CREADO' } })
+
 /** Las dos primeras sentencias de la aceptación híbrida (`autorizarObligacionNueva`, tipo HYBRID), con su compra pendiente. */
 function aceptacionHibrida(a: Negocio, retener?: Promise<void>) {
   return prisma.$transaction(
@@ -263,6 +286,16 @@ describe('E1 · el alta con la prueba local', () => {
     await expect(empezar(a)).rejects.toThrow('falla inyectada')
     expect(await estadoDelAlta(a)).toEqual(altaAbierta)
     expect(await pruebas(a.venueId)).toHaveLength(0)
+  })
+
+  it('🔴 ola 3: con «Reactivar mi Pro» en curso → 409 COBRO_EN_CURSO y el alta sigue abierta, sin PRUEBA; soltado, se cierra', async () => {
+    const a = await sembrar()
+    await conCandadoDeCancelarRetenido(a.venueId, async () => {
+      await expect(empezar(a)).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+    })
+    expect(await estadoDelAlta(a)).toEqual(altaAbierta)
+    expect(await pruebas(a.venueId)).toHaveLength(0)
+    await expect(empezar(a)).resolves.toMatchObject({ yaExistia: false })
   })
 
   it('interruptor apagado → 409 PLANES_LIBRES_APAGADO y nada cambia', async () => {
@@ -482,6 +515,27 @@ describe('E3 · convertir la demo con la prueba (ruta HTTP real)', () => {
     expect(r.status).toBe(500)
     expect(await estado(a.venueId)).toBe('TRIAL')
     expect(await pruebas(a.venueId)).toHaveLength(0)
+  })
+
+  // Ola 3 (Codex b1b r3 #1): la prueba es cobertura local nueva; con «Reactivar mi Pro» en curso (su candado retenido en otra
+  // conexión) se intenta sin esperar → 409 y la transacción entera se deshace. Soltado, la misma conversión pasa.
+  it('🔴 con «Reactivar mi Pro» en curso: 409 COBRO_EN_CURSO, la demo sigue en prueba, sin contrato ni auditoría; soltado, pasa', async () => {
+    const a = await sembrar('TRIAL')
+    await conCandadoDeCancelarRetenido(a.venueId, async () => {
+      const r = await convertir(a, { planId: 'BASICO_2' })
+      expect(r.status).toBe(409)
+      expect(r.body).toMatchObject({ code: 'COBRO_EN_CURSO' })
+    })
+    expect(await estado(a.venueId)).toBe('TRIAL')
+    expect(await pruebas(a.venueId)).toHaveLength(0)
+    expect(await auditoriasDeLaPrueba(a.venueId)).toBe(0)
+    expect(await prisma.capabilityGrant.count({ where: { venueId: a.venueId } })).toBe(0)
+
+    const r = await convertir(a, { planId: 'BASICO_2' })
+    expect(r.status).toBe(200)
+    expect(r.body.data).toMatchObject({ status: 'PENDING_ACTIVATION', pruebaLocal: { planId: 'BASICO_2', yaExistia: false } })
+    expect(await pruebas(a.venueId)).toHaveLength(1)
+    expect(await auditoriasDeLaPrueba(a.venueId)).toBe(1)
   })
 
   it('REGRESIÓN: sin planId, convierte como hoy (con la versión del editor, su plan Gratis) y no escribe ninguna PRUEBA', async () => {

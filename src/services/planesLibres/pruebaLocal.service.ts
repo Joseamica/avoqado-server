@@ -5,12 +5,13 @@
  * (`escribirPruebaLocal`). La prueba se usa UNA vez por negocio (R2; índice único `ContratoLocal_una_prueba_por_negocio`): una segunda
  * llamada, con otra llave u otro navegador, contesta la que ya existe, aunque ya haya terminado, sin mover su plazo.
  *
- * Candados (R6/R12): obligaciones del negocio (esperando) → `Organization FOR UPDATE` (sólo el alta) → escritura. Nada más se toma
+ * Candados (R6/R12): obligaciones del negocio (esperando) → `Organization FOR UPDATE` (sólo el alta) → el de «Reactivar mi Pro»
+ * (sólo se INTENTA, ola 3) → escritura. Nada más se toma
  * dentro de la transacción del cierre: el tope de usuarios lo restaura `restaurarLugares` DESPUÉS del commit, en la suya.
  */
 import type { ContratoLocal, Prisma } from '@prisma/client'
 import { Prisma as P } from '@prisma/client'
-import { ConflictError } from '@/errors/AppError'
+import AppError, { ConflictError } from '@/errors/AppError'
 import { ofertaVigente, type OfertaVigente } from '@/services/billing/planOffer'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { aV2, planDe, planDisponibleParaVender, type PlanDeLaVersion } from '@/services/billing/planOfferV2'
@@ -20,7 +21,15 @@ import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
 import prisma from '@/utils/prismaClient'
 import { crearContratoLocal, restaurarLugaresSinTumbar } from './contratoLocal.service'
-import { cobroEnCursoSiVencio, planQueManda, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadoDeObligaciones } from './planQueManda'
+import {
+  COBRO_EN_CURSO,
+  cobroEnCursoSiVencio,
+  intentarCandadoDeCancelarElPlan,
+  MENSAJE_COBRO_EN_CURSO,
+  planQueManda,
+  TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
+  tomarCandadoDeObligaciones,
+} from './planQueManda'
 
 export const MENSAJE_PLANES_LIBRES_APAGADO = 'Esta forma de empezar todavía no está disponible.'
 export const MENSAJE_PLAN_SIN_PRUEBA_LOCAL = 'Este plan no tiene prueba gratis sin tarjeta. Elige otro plan o agrega tu tarjeta.'
@@ -116,6 +125,9 @@ export async function escribirPruebaLocal(
   // C1 (Codex b1b r1 #1): una prueba local nunca nace encima de un plan pagado que ya manda. Se lee con `tx`, bajo el candado de
   // obligaciones que ya tomó quien llama.
   if (await mandaUnPlanPagado(venueId, startsAt, tx)) throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
+  // Ola 3 (Codex b1b r3 #1): la prueba es cobertura local nueva, como la cortesía. Con «Terminar/Reactivar mi Pro» en curso (su
+  // candado, sin esperar: no forma ciclo) → 409 y la transacción de quien llama se deshace entera (la demo sigue en prueba).
+  if (!(await intentarCandadoDeCancelarElPlan(tx, venueId))) throw new AppError(MENSAJE_COBRO_EN_CURSO, 409, true, COBRO_EN_CURSO)
   const contrato = await crearContratoLocal(tx, {
     venueId,
     tipo: 'PRUEBA',

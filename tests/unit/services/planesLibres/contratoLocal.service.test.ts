@@ -228,15 +228,25 @@ describe('restaurarLugares: relee el tope bajo los candados', () => {
     expect(activos()).toEqual(['b', 'c', 'duena'])
   })
 
-  it('el orden: invitaciones pendientes FOR UPDATE → lockSeatCap → leer el tope, todo en su transacción', async () => {
-    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(null)
+  it('con tope: invitaciones pendientes FOR UPDATE → lockSeatCap → releer el tope, todo en su transacción', async () => {
+    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(3)
     await restaurarLugares(V)
     const sql = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => (c[0] as unknown as string[]).join('?'))
     expect(sql[0]).toContain('"Invitation"')
     expect(sql[0]).toContain('FOR UPDATE')
     expect(sql[1]).toContain('pg_advisory_xact_lock')
-    expect(prismaMock.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan((topeDeUsuarios as jest.Mock).mock.invocationCallOrder[0])
-    expect((topeDeUsuarios as jest.Mock).mock.calls[0][2]).toBe(prismaMock) // con la transacción, no con la conexión global
+    // Ola 3 F2: la primera lectura es sin candados (decide el camino); la que manda es la de después de los candados, con la tx.
+    const tope = topeDeUsuarios as jest.Mock
+    expect(prismaMock.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(tope.mock.invocationCallOrder[1])
+    expect(tope.mock.calls[1][2]).toBe(prismaMock) // con la transacción, no con la conexión global
+  })
+
+  it('ola 3 F2: ilimitado leído sin candados → la sentencia de develop, sin transacción ni candados', async () => {
+    equipo = [seat('duena', StaffRole.OWNER, null), apagado('a', '2026-12-01')]
+    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(null)
+    expect(await restaurarLugares(V)).toBe(1)
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
   })
 })
 

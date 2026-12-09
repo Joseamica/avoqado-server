@@ -84,6 +84,17 @@ function planStateResult(overrides: Record<string, unknown> = {}) {
   }
 }
 
+/** Ola 3 F2: the LOCKED restore runs only with a finite cap (a Básico, a new contract); unlimited is develop's single statement. */
+function topeFinito() {
+  ;(getVenueSeatCap as jest.Mock).mockResolvedValue(5)
+  prismaMock.staffVenue.count.mockResolvedValue(1)
+  prismaMock.invitation.count.mockResolvedValue(0)
+  prismaMock.staffVenue.findMany.mockResolvedValue([{ id: 'a' }])
+  prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }])
+}
+const topeReal = () =>
+  (getVenueSeatCap as jest.Mock).mockImplementation(jest.requireActual('@/services/access/seatCap.service').getVenueSeatCap)
+
 describe('seatReconciliation.service', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -400,6 +411,21 @@ describe('seatReconciliation.service', () => {
       expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
       expect(prismaMock.invitation.updateMany).not.toHaveBeenCalled()
       expect(prismaMock.venue.update).not.toHaveBeenCalled()
+      // Ola 3 F3 (Codex b1b r3 #3): like develop, an unlimited venue (exempt, another paid plan) leaves BEFORE the transaction:
+      // no invitation FOR UPDATE nor seat-cap lock, so an accept holding its invitation can never fail the end of Pro.
+      expect(prismaMock.$transaction).not.toHaveBeenCalled()
+      expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    })
+
+    // B3 / r5 #4 stays: a number read without locks goes in; an unlimited plan that landed while it waited is re-read under them.
+    it('🔴 a cap outside but unlimited under the locks (a courtesy landed while it waited) → touches nobody, keeps the selection', async () => {
+      capMock.mockResolvedValueOnce(2).mockResolvedValueOnce(null)
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith(['o']))
+
+      expect(await executeSeatReconciliation('venue_1')).toBe(0)
+      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+      expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+      expect(prismaMock.venue.update).not.toHaveBeenCalled()
     })
 
     it('idempotent: nothing pending and the team fits → no writes at all', async () => {
@@ -567,16 +593,55 @@ describe('seatReconciliation.service', () => {
       prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([])
       expect(await restaurarLugares('venue_1')).toBe(0)
     })
+
+    // Ola 3 F2 (Codex b1b r3 #2, REGRESSION): paid Pro is develop's single statement again. No transaction, no lock_timeout, no
+    // invitation FOR UPDATE nor seat-cap lock: an accept holding its invitation can't make the Stripe webhook wait or fail.
+    it('🔴 unlimited: ONE statement, no transaction, no SET LOCAL, no FOR UPDATE; audited like today', async () => {
+      ;(getVenueSeatCap as jest.Mock).mockResolvedValueOnce(null)
+      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }, { id: 'b' }])
+
+      expect(await restaurarLugares('venue_1', { enLinea: true })).toBe(2)
+      expect(prismaMock.$transaction).not.toHaveBeenCalled()
+      expect(prismaMock.$executeRaw).not.toHaveBeenCalled()
+      expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+      expect(prismaMock.staffVenue.updateManyAndReturn).toHaveBeenCalledTimes(1)
+      expect(logAction).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'SEAT_CAP_RESTORED', venueId: 'venue_1', data: { restored: ['a', 'b'], cap: null } }),
+      )
+    })
+
+    // Menor m3 (ola 2b re-review): the lock_timeout is only for the inline attempt and the detached retries.
+    it('a finite cap called directly: the locked path with Prisma defaults and no SET LOCAL', async () => {
+      topeFinito()
+      try {
+        expect(await restaurarLugares('venue_1')).toBe(1)
+        expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+        expect(prismaMock.$transaction.mock.calls[0]).toHaveLength(1)
+        expect(prismaMock.$executeRaw).not.toHaveBeenCalled()
+        expect((prismaMock.$queryRaw.mock.calls[0][0] as string[]).join('?')).toContain('FOR UPDATE')
+      } finally {
+        topeReal()
+      }
+    })
+
+    it('🔴 a cap outside but unlimited under the locks → everyone the cap turned off comes back', async () => {
+      ;(getVenueSeatCap as jest.Mock).mockResolvedValueOnce(3).mockResolvedValueOnce(null)
+      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }, { id: 'b' }])
+      expect(await restaurarLugares('venue_1')).toBe(2)
+      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+      expect(prismaMock.staffVenue.updateManyAndReturn.mock.calls[0][0].where).toEqual({ venueId: 'venue_1', deactivatedBySeatCap: true })
+    })
   })
 
   // ── C13 (Codex b1b r1 #13): paying Pro must not leave the team suspended over one lock wait ─────────
   describe('restaurarLugares with REINTENTOS_DE_RESTAURAR (how the webhook and the hybrid delivery call it)', () => {
     const { retry } = jest.requireActual('@/utils/retry')
     const espera = Object.assign(new Error('lock timeout'), { code: 'P2028' })
+    // Ola 3 F2: the retries are for the LOCKED restore, i.e. a finite cap (the hybrid Básico, a new contract).
+    beforeEach(() => topeFinito())
+    afterEach(topeReal)
 
     it('🔴 a transient failure is retried: 2 failures then success → the count (3 attempts)', async () => {
-      ;(getVenueSeatCap as jest.Mock).mockResolvedValueOnce(null)
-      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }])
       const real = prismaMock.$transaction.getMockImplementation()!
       prismaMock.$transaction.mockRejectedValueOnce(espera).mockRejectedValueOnce(espera)
       expect(await retry(() => restaurarLugares('venue_1'), REINTENTOS_DE_RESTAURAR)).toBe(1)
@@ -605,8 +670,8 @@ describe('seatReconciliation.service', () => {
       jest.useFakeTimers()
       real = prismaMock.$transaction.getMockImplementation()!
       tope = (getVenueSeatCap as jest.Mock).getMockImplementation()!
-      ;(getVenueSeatCap as jest.Mock).mockResolvedValue(null)
-      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }])
+      // Ola 3 F2: the inline attempt with locks and the detached retries are the FINITE-cap path; unlimited has its own test.
+      topeFinito()
     })
     afterEach(() => {
       jest.clearAllTimers()
@@ -624,6 +689,16 @@ describe('seatReconciliation.service', () => {
       expect(prismaMock.$transaction.mock.calls[0]).toHaveLength(1) // no options: Prisma's defaults
       expect(prismaMock.$executeRaw).toHaveBeenCalledTimes(1)
       expect((prismaMock.$executeRaw.mock.calls[0][0] as string[]).join('?')).toBe("SET LOCAL lock_timeout = '4s'")
+      expect(jest.getTimerCount()).toBe(0)
+    })
+
+    it('🔴 ola 3 F2: paid Pro (unlimited) → one statement inline, no transaction nor lock_timeout, nothing scheduled', async () => {
+      ;(getVenueSeatCap as jest.Mock).mockResolvedValue(null)
+      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }, { id: 'b' }])
+      expect(await restaurarLugaresSinTumbar('venue_1')).toBe(2)
+      expect(prismaMock.$transaction).not.toHaveBeenCalled()
+      expect(prismaMock.$executeRaw).not.toHaveBeenCalled()
+      expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
       expect(jest.getTimerCount()).toBe(0)
     })
 
@@ -654,7 +729,7 @@ describe('seatReconciliation.service', () => {
       prismaMock.$queryRaw.mockRejectedValueOnce(Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' }))
       await expect(restaurarLugaresSinTumbar('venue_1')).resolves.toBeNull()
       await jest.advanceTimersByTimeAsync(5_000)
-      const sets = prismaMock.$executeRaw.mock.calls.map(c => (c[0] as string[]).join('?'))
+      const sets = prismaMock.$executeRaw.mock.calls.map((c: unknown[]) => (c[0] as string[]).join('?'))
       expect(sets).toEqual(["SET LOCAL lock_timeout = '4s'", "SET LOCAL lock_timeout = '20s'"])
       expect(prismaMock.staffVenue.updateManyAndReturn).toHaveBeenCalledTimes(1)
     })
