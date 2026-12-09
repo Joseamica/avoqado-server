@@ -286,8 +286,15 @@ describe('R8 — el % ya no se calcula sobre lo regalado (founder, 2-oct)', () =
     expect(res.montosRederivados.get('cat')).toBe(10)
   })
   it('🔴 hz:feb65e93:D1 antes/después: un artículo con descuento PARCIAL entra a la base con lo que le queda (10 % de $90 + $50 = $14; hoy $15)', () => {
-    const res = importesDeLasFilas([rp('a', 100, 'pa', 'c1', { discountAmount: 10 }), rp('b', 50, 'pb', 'c1')], [pct('cta', 10, null, 15)])
+    const res = importesDeLasFilas(
+      [rp('a', 100, 'pa', 'c1', { discountAmount: 10 }), rp('b', 50, 'pb', 'c1')],
+      [pct('cta', 10, nuevoRepartoDeCuenta({ conPromociones: false }), 15)],
+    )
     expect(res.montosRederivados.get('cta')).toBe(14)
+  })
+  it('control — una fila de cuenta de ANTES (sin reparto) conserva su base: el descuento parcial no sale, $15', () => {
+    const res = importesDeLasFilas([rp('a', 100, 'pa', 'c1', { discountAmount: 10 }), rp('b', 50, 'pb', 'c1')], [pct('cta', 10, null, 15)])
+    expect(res.montosRederivados.get('cta')).toBe(15)
   })
 })
 
@@ -357,6 +364,52 @@ describe('🔴 hz:feb65e93:D1 — un % de TODA la cuenta va sobre lo ya rebajado
     const conTope = pct('cta', 50, 20, 2, nuevoRepartoDeCuenta({ conPromociones: false, tope: 20 }))
     const res = importesDeLasFilas([pizza, cafe], [ochentaDeLaPizza(151.2, 1), conTope])
     expect(res.montosRederivados.get('cta')).toBe(20)
+  })
+
+  // Codex r1 #1: una cuenta abierta al publicar trae filas de cuenta calculadas con la base de antes. Si el siguiente recálculo las
+  // pasara a la base nueva, agregarle OTRO descuento subiría lo que debe ($50 → $60). La fila de antes conserva su base.
+  const deAntes = { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: {} }
+  const a = rp('a', 100, 'pa', 'c1')
+  const b = rp('b', 100, 'pb', 'c1')
+  const mitadDeA = (s: number) =>
+    pct('art', 50, 50, s, nuevoRepartoDirigido(50, { a: 50 }, { espejo: false, ambito: { productos: ['pa'], categorias: [] } }))
+  it('🔴 Codex r1 #1: la fila de cuenta de ANTES de publicar (sin la marca) conserva su base: 50 % de $200 = $100, la cuenta sigue en $50', () => {
+    const res = importesDeLasFilas([a, b], [mitadDeA(1), pct('viejo', 50, 100, 2, deAntes)])
+    expect(res.montosRederivados.get('viejo')).toBe(100)
+    expect(res.descuento).toBe(150)
+  })
+  it('🔴 Codex r1 #1: y agregarle un 10 % nuevo la BAJA: el nuevo va sobre lo rebajado ($15) y lo de antes no se mueve ⇒ debe $35, no $60', () => {
+    const res = importesDeLasFilas([a, b], [mitadDeA(1), pct('viejo', 50, 100, 2, deAntes), pct('nuevo', 10, 15, 3)])
+    expect(res.montosRederivados.get('viejo')).toBe(100)
+    expect(res.montosRederivados.get('nuevo')).toBe(15)
+    expect(res.descuento).toBe(165)
+  })
+  it('🔴 Codex r1 #2: dos 70 % de cuenta con un combo nunca guardan más que su base ($70 + $30) y un 50 % al producto no sube lo que se debe', () => {
+    const normal = rp('n', 100, 'pn', 'c1')
+    const combo = rp('k', 100, 'pk', 'c1', { orderPromotionId: 'op' })
+    const antes = importesDeLasFilas([normal, combo], [pct('s1', 70, 70, 1), pct('s2', 70, 70, 2)])
+    expect([antes.montosRederivados.get('s1'), antes.montosRederivados.get('s2'), antes.descuento]).toEqual([70, 30, 100])
+    const mitadDeN = pct(
+      'art',
+      50,
+      50,
+      3,
+      nuevoRepartoDirigido(50, { n: 50 }, { espejo: false, ambito: { productos: ['pn'], categorias: [] } }),
+    )
+    const despues = importesDeLasFilas([normal, combo], [pct('s1', 70, 70, 1), pct('s2', 70, 30, 2), mitadDeN])
+    expect([despues.montosRederivados.get('s1'), despues.montosRederivados.get('s2'), despues.descuento]).toEqual([35, 15, 100])
+  })
+  it('🔴 la marca viaja: la fila nueva nace marcada, el recálculo la conserva y a la de antes no se la pone', () => {
+    expect(nuevoRepartoDeCuenta({ conPromociones: true }).sobreLoRebajado).toBe(true)
+    expect(nuevoRepartoDeCuenta({ conPromociones: true, sobreLoRebajado: false }).sobreLoRebajado).toBeUndefined()
+    expect(leerReparto(nuevoRepartoDeCuenta({ conPromociones: true }))?.sobreLoRebajado).toBe(true)
+    expect(leerReparto(deAntes)?.sobreLoRebajado).toBeUndefined()
+    expect(leerReparto({ ...deAntes, sobreLoRebajado: 'si' })).toBeNull()
+    expect(mismoReparto(leerReparto(deAntes), leerReparto({ ...deAntes, sobreLoRebajado: true }))).toBe(false)
+    const filas = [mitadDeA(1), pct('viejo', 50, 100, 2, deAntes), pct('nuevo', 10, 15, 3)]
+    const m = repartosDeLaOrden([a, b], filas, { rederivadas: new Set(['art', 'viejo', 'nuevo']) })
+    expect(m.get('viejo')?.sobreLoRebajado).toBeUndefined()
+    expect(m.get('nuevo')?.sobreLoRebajado).toBe(true)
   })
 })
 
@@ -723,6 +776,7 @@ describe('repartosDeLaOrden — el cálculo canónico', () => {
       espejo: false,
       tope: 12,
       reduceImpuesto: true,
+      sobreLoRebajado: true,
       renglones: { a: 1000 },
     })
   })

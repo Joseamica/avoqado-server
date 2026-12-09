@@ -53,6 +53,12 @@ export type RepartoDescuento = {
    * cortesía (R8), eso no entra a la base de un %. Ausente = no (un descuento parcial, un % de categoría o un 2×1 siguen en la base).
    */
   regalo?: boolean
+  /**
+   * 🔴 hz:feb65e93:D1: sólo CUENTA. La fila nació con la regla de «sobre lo ya rebajado» (`importesDeLasFilas`). Ausente = fila de
+   * antes: su % se sigue re-derivando sobre la base de entonces (sin lo regalado), así una cuenta abierta al publicar no cambia lo que
+   * ya enseñó ni sube al agregarle otro descuento (Codex r1 #1; «la cuenta abierta conserva el viejo», Square visto el 6-dic).
+   */
+  sobreLoRebajado?: boolean
 }
 
 /** El ámbito de un % dirigido del motor: sus productos o categorías. */
@@ -151,8 +157,16 @@ const porId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 const aObjeto = (ids: string[], partes: number[]) =>
   Object.fromEntries(ids.map((id, i) => [id, partes[i]] as const).filter(([, c]) => c > 0))
 
-/** Una fila de CUENTA recién creada: su regla; los centavos los pone `repartosDeLaOrden` al sincronizar. */
-export function nuevoRepartoDeCuenta(o: { conPromociones: boolean; base?: string[] | null; tope?: number | null }): RepartoDescuento {
+/**
+ * Una fila de CUENTA recién creada: su regla; los centavos los pone `repartosDeLaOrden` al sincronizar. Nace «sobre lo rebajado»
+ * (hz:feb65e93:D1); sólo el recálculo de una fila de antes pasa `sobreLoRebajado: false` para conservarla como era.
+ */
+export function nuevoRepartoDeCuenta(o: {
+  conPromociones: boolean
+  base?: string[] | null
+  tope?: number | null
+  sobreLoRebajado?: boolean
+}): RepartoDescuento {
   const base = o.base && o.base.length > 0 ? [...new Set(o.base)].sort(porId) : null
   return {
     v: REPARTO_VERSION,
@@ -162,6 +176,7 @@ export function nuevoRepartoDeCuenta(o: { conPromociones: boolean; base?: string
     espejo: false,
     renglones: {},
     ...(o.tope != null ? { tope: o.tope } : {}),
+    ...(o.sobreLoRebajado !== false ? { sobreLoRebajado: true } : {}),
   }
 }
 
@@ -237,6 +252,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
   if (r.reduceImpuesto !== undefined && typeof r.reduceImpuesto !== 'boolean') return null
   if (r.deValeV7 !== undefined && typeof r.deValeV7 !== 'boolean') return null
   if (r.regalo !== undefined && typeof r.regalo !== 'boolean') return null
+  if (r.sobreLoRebajado !== undefined && typeof r.sobreLoRebajado !== 'boolean') return null
   // D4: el mapa sólo afina el recálculo; uno mal formado (o sin ámbito) se ignora y la fila sigue con la categoría de hoy. No invalida el
   // reparto: la factura lee una proyección sin él (`REPARTO_FISCAL`) y debe decidir lo mismo.
   const porRenglon = r.ambitoPorRenglon
@@ -265,6 +281,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(typeof r.reduceImpuesto === 'boolean' ? { reduceImpuesto: r.reduceImpuesto } : {}),
     ...(typeof r.deValeV7 === 'boolean' ? { deValeV7: r.deValeV7 } : {}),
     ...(typeof r.regalo === 'boolean' ? { regalo: r.regalo } : {}),
+    ...(r.alcance === 'CUENTA' && r.sobreLoRebajado === true ? { sobreLoRebajado: true } : {}),
     ...(mapaValido ? { ambitoPorRenglon: { ...(porRenglon as Record<string, boolean>) } } : {}),
   }
 }
@@ -284,6 +301,7 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     a.reduceImpuesto === b.reduceImpuesto &&
     !!a.deValeV7 === !!b.deValeV7 &&
     !!a.regalo === !!b.regalo &&
+    !!a.sobreLoRebajado === !!b.sobreLoRebajado &&
     !a.ambito === !b.ambito &&
     igualLista(ordenada(a.ambito?.productos), ordenada(b.ambito?.productos)) &&
     igualLista(ordenada(a.ambito?.categorias), ordenada(b.ambito?.categorias)) &&
@@ -447,12 +465,12 @@ function porcentajeConTope(baseCents: number, fila: FilaParaReparto): number {
 /**
  * Lo DIRIGIDO servido antes que cualquier fila de cuenta (`calcular`): los % con ámbito re-derivados (P1) y topados a lo que les cabe
  * en su ámbito (D1, Codex r3 #1: fijo $95 + premio $100 en dos cafés de $100 dejan $5 y el 10 % no puede guardar $10, el CFDI rechaza
- * un reparto incompleto), y lo que le queda a cada renglón después de su descuento propio y de TODO lo dirigido.
+ * un reparto incompleto), lo que le queda a cada renglón después de su descuento propio y de TODO lo dirigido, y lo regalado (R8).
  */
 function servirLoDirigido(
   renglones: RenglonParaReparto[],
   filas: FilaParaReparto[],
-): { montos: Map<string, number>; capacidad: Map<string, number> } {
+): { montos: Map<string, number>; capacidad: Map<string, number>; fuera: Map<string, number> } {
   const fuera = regaladoPorRenglon(renglones, filas)
   const montos = new Map<string, number>()
   for (const fila of filas) {
@@ -467,7 +485,7 @@ function servirLoDirigido(
     const cabe = Object.values(finales.get(id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
     if (cabe < aCentavos(monto)) montos.set(id, cabe / 100)
   }
-  return { montos, capacidad }
+  return { montos, capacidad, fuera }
 }
 
 /**
@@ -497,12 +515,25 @@ export function importesDeLasFilas(
   renglones: RenglonParaReparto[],
   filas: FilaParaReparto[],
 ): { montosRederivados: Map<string, number>; descuento: number } {
-  const { montos: montosRederivados, capacidad } = servirLoDirigido(renglones, filas)
+  const { montos: montosRederivados, capacidad, fuera } = servirLoDirigido(renglones, filas)
   // hz:feb65e93:D1: un % de cuenta, sobre lo que lo dirigido les deja a los renglones sin promoción (80 % de la pizza de $189 + café
   // $30 ⇒ el 50 % de la cuenta va sobre $67.80; antes sobre $219, que el tope de abajo recortaba a lo que quedaba y la cuenta salía en $0).
-  const baseDeCuenta = renglones.filter(x => !x.orderPromotionId).reduce((s, x) => s + (capacidad.get(x.id) ?? 0), 0)
-  for (const fila of filas)
-    if (seRecalculaComoPorcentajeDeCuenta(fila)) montosRederivados.set(fila.id, porcentajeConTope(baseDeCuenta, fila))
+  // Una fila de antes (sin la marca) conserva su base: los renglones sin promoción, sin lo regalado (R8).
+  const sinPromocion = renglones.filter(x => !x.orderPromotionId)
+  const baseRebajada = sinPromocion.reduce((s, x) => s + (capacidad.get(x.id) ?? 0), 0)
+  const baseDeAntes = sinPromocion.reduce((s, x) => s + aCentavos(x.total) - (fuera.get(x.id) ?? 0), 0)
+  // Codex r1 #2: los % de cuenta re-derivados sólo caben en esos renglones; juntos nunca guardan más que su base (dos 70 % con un
+  // combo guardaban $140 sobre $100 y agregar otro descuento SUBÍA lo que se debía). El más nuevo cede, como en el tope de abajo.
+  let cabe = baseRebajada
+  for (const fila of filas.filter(seRecalculaComoPorcentajeDeCuenta).sort(cronologico)) {
+    if (!leerReparto(fila.reparto)?.sobreLoRebajado) {
+      montosRederivados.set(fila.id, porcentajeConTope(baseDeAntes, fila))
+      continue
+    }
+    const cents = Math.min(aCentavos(porcentajeConTope(baseRebajada, fila)), Math.max(0, cabe))
+    cabe -= cents
+    montosRederivados.set(fila.id, cents / 100)
+  }
   let descuento = filas.reduce((s, f) => s + Number(montosRederivados.get(f.id) ?? f.amount), 0)
   let exceso =
     filas.reduce((s, f) => s + aCentavos(montosRederivados.get(f.id) ?? f.amount), 0) -
@@ -561,7 +592,11 @@ function calcular(
         dirigidas.push([fila, { ...previo, renglones: pesos }])
       } else {
         // La regla del recálculo, conservando lo que el escritor declaró: su tope (R6) y su marca de D16 (B2b).
-        const regla = nuevoRepartoDeCuenta({ conPromociones: false, tope: previo?.tope ?? null })
+        const regla = nuevoRepartoDeCuenta({
+          conPromociones: false,
+          tope: previo?.tope ?? null,
+          sobreLoRebajado: !!previo?.sobreLoRebajado,
+        })
         deCuenta.push([fila, previo?.reduceImpuesto !== undefined ? { ...regla, reduceImpuesto: previo.reduceImpuesto } : regla])
       }
       continue

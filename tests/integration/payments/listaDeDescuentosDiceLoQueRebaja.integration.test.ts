@@ -8,6 +8,7 @@ import { createOrderWithItems as crearEnTerminal } from '@/services/tpv/order.tp
 import { getAvailableDiscounts } from '@/services/tpv/discount.tpv.service'
 import { applyDiscountToOrder } from '@/services/dashboard/discountEngine.service'
 import { applyOrderDiscount } from '@/services/mobile/order.mobile.service'
+import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/communication/sockets', () => ({
@@ -142,6 +143,29 @@ describe('🔴 D3: la lista «Descuentos» dice lo que va a rebajar', () => {
         total: 60,
       })
       expect(Number(orden.orderDiscounts.find(f => f.discountId === ids['Cuenta 50'])!.amount)).toBe(60)
+    }
+  })
+
+  // Codex r1 #1 (hz:feb65e93:D1): una cuenta abierta al publicar trae su % de cuenta calculado con la base de antes (fila sin la marca).
+  // Si el siguiente recálculo la pasara a la base nueva, agregarle OTRO descuento subiría lo que se debe ($50 → $60).
+  it('🔴 Codex r1 #1: la fila de cuenta de ANTES conserva su base y un 10 % nuevo la BAJA $15 (no la sube a $60)', async () => {
+    const mitadA = (await descuento('50 A', { type: 'PERCENTAGE', value: 50, scope: 'ITEM', targetItemIds: [aId] })).id
+    const diez = (await descuento('Cuenta 10', { type: 'PERCENTAGE', value: 10, scope: 'ORDER' })).id
+    try {
+      const orderId = await cuenta([])
+      await aplicar(orderId, mitadA)
+      await aplicar(orderId, ids['Cuenta 50'])
+      // Así la dejó el servidor de antes: sin la marca. El recálculo la lleva a su base de entonces: 50 % de $200 = $100.
+      await prisma.$executeRaw`UPDATE "OrderDiscount" SET reparto = reparto - 'sobreLoRebajado' WHERE "orderId" = ${orderId} AND "discountId" = ${ids['Cuenta 50']}`
+      await prisma.$transaction(tx => recalculateOrderTotals(orderId, 0, 0, tx))
+      expect(await descontado(orderId)).toBe(150)
+      expect((await getAvailableDiscounts(venueId, orderId)).find(d => d.id === diez)?.estimatedSavings).toBe(15)
+      await aplicar(orderId, diez)
+      expect(await descontado(orderId)).toBe(165)
+      const viejo = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId, discountId: ids['Cuenta 50'] } })
+      expect(Number(viejo.amount)).toBe(100)
+    } finally {
+      await prisma.discount.updateMany({ where: { id: { in: [mitadA, diez] } }, data: { active: false } })
     }
   })
 

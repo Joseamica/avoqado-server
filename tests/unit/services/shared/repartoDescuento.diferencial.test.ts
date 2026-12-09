@@ -6,7 +6,8 @@
  *   renglón con valor se recorta en vez de retirarse.
  * - `importesDeLasFilas`: sin exceso (Σ filas re-derivadas ≤ Σ renglones) da lo mismo que develop, centavo a centavo, salvo un %
  *   dirigido que no cabe en SU ámbito (D1, Codex r3 #1): ése guarda sólo lo que de verdad se le reparte; y un % de CUENTA, que desde
- *   hz:feb65e93:D1 va sobre lo que les queda a los renglones sin promoción después de su descuento propio y de todo lo dirigido.
+ *   hz:feb65e93:D1 va sobre lo que les queda a los renglones sin promoción después de su descuento propio y de todo lo dirigido (sólo
+ *   las filas con la marca `sobreLoRebajado`: las de antes siguen centavo a centavo como develop).
  *
  * Las dos funciones de develop están copiadas TAL CUAL como oráculo (sólo cambian sus nombres); las piezas que usan no cambiaron.
  */
@@ -214,6 +215,7 @@ function cuentaAlAzar(azar: () => number) {
           conPromociones: azar() < 0.5,
           base: azar() < 0.3 ? destinos : null,
           tope: azar() < 0.2 ? pesos(3000) : null,
+          sobreLoRebajado: azar() < 0.7, // hz:feb65e93:D1: también filas de antes, que deben seguir igual que develop
         }),
         createdAt,
       }
@@ -374,19 +376,28 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
       const baseDeCuenta = renglones
         .filter(x => !x.orderPromotionId)
         .reduce((s, x) => s + aportacionCents(x) - dirigidas.reduce((d, f) => d + (finalesNuevos.get(f.id)?.renglones[x.id] ?? 0), 0), 0)
+      // Codex r1 #2: los marcados, por (createdAt, id), juntos nunca más que esa base.
+      const esperadoDeCuenta = new Map<string, number>()
+      let cabe = baseDeCuenta
+      for (const f of filas
+        .filter(f => seRecalculaComoPorcentajeDeCuenta(f) && leerReparto(f.reparto)?.sobreLoRebajado)
+        .sort((x, y) => x.createdAt!.getTime() - y.createdAt!.getTime() || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))) {
+        const tope = leerReparto(f.reparto)?.tope ?? null
+        const pct = new Prisma.Decimal(Math.max(0, baseDeCuenta))
+          .mul(String(f.value))
+          .div(100)
+          .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+          .toNumber()
+        const cents = Math.min(tope === null ? pct : Math.min(pct, aCentavos(tope)), Math.max(0, cabe))
+        cabe -= cents
+        esperadoDeCuenta.set(f.id, cents)
+      }
       let quitado = 0
       for (const [id, monto] of exacto.montosRederivados) {
         const ahora = nuevo.montosRederivados.get(id)!
         const fila = filas.find(f => f.id === id)!
-        if (seRecalculaComoPorcentajeDeCuenta(fila)) {
-          const tope = leerReparto(fila.reparto)?.tope ?? null
-          const pct = new Prisma.Decimal(baseDeCuenta)
-            .mul(String(fila.value))
-            .div(100)
-            .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
-            .toNumber()
-          const esperado = tope === null ? pct : Math.min(pct, aCentavos(tope))
-          expect({ caso: i, fila: id, monto: aCentavos(ahora) }).toEqual({ caso: i, fila: id, monto: esperado })
+        if (esperadoDeCuenta.has(id)) {
+          expect({ caso: i, fila: id, monto: aCentavos(ahora) }).toEqual({ caso: i, fila: id, monto: esperadoDeCuenta.get(id) })
           expect(aCentavos(ahora)).toBeLessThanOrEqual(aCentavos(monto)) // nunca rebaja más que develop
           if (aCentavos(ahora) < aCentavos(monto)) deCuenta++
           quitado += aCentavos(monto) - aCentavos(ahora)
