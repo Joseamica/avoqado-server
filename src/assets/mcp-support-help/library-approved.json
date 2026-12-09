@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T05:01:25.898Z",
-  "approvedHash": "0103ba287905edb5e704f6adce13b4cb2f52d06dc94718e70f46f8ddff15bd8a",
+  "approvedAt": "2026-12-09T06:56:13.184Z",
+  "approvedHash": "fdd2c47b054aad9893b5a391ae9fd4195dae69d41a975b0fe960b8829b970ebf",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -78,7 +78,7 @@
       ]
     },
     "android/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "fcb2ddf76d3aaf9f448f2e515669f860375f98e7ba0bcd3a237bac2870b1f1fd",
+      "sha256": "170682b713a008ec90d17096000413820e4cd3fc05f293dbff762c8e679b5bcd",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "e7d3c61b35bf6934c6529202513a474c3b3591d812de0d273b6c031aec1fd45c",
+      "sha256": "39fbc12b330a5eac160386dab61ebe68c3547b033e39178b135240f2d9118c39",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1508,7 +1508,7 @@
       ]
     },
     "windows/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "718a5e2098e31b8f9c4c5627369edac2fff987a964949684ecc10bd790196487",
+      "sha256": "6d47ae61a234c37f9fd681be4ddd5a53df0011358d7dff32783e7b2b36e7fffa",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -1539,7 +1539,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "34764f2c52c9cabebcaeb8f399593861b6a521ecdf307933f05eba2156a60fe7",
+      "sha256": "fc4141d40598200a9eec88201f2af3ea38257d64d3a6050fda6b89fde3f27100",
       "requiredPermissions": [
         "discounts:apply"
       ]

@@ -49,6 +49,7 @@ import { validateStaffVenue } from '../../utils/staff-venue.util'
 import { anotarVendedorDeBajaEnTx, validarVendedor, type VendedorDeBaja } from '../shared/vendedorDadoDeBaja'
 import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { generateAndStoreReceipt } from '../dashboard/receipt.dashboard.service'
+import { DESCUENTO_SOLO_CON_CODIGO, getCustomerDiscounts } from '../dashboard/discountEngine.service'
 import {
   resolveTenderForCharge,
   computeTenderCommission,
@@ -3842,7 +3843,7 @@ export async function applyOrderDiscountInTransaction(
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
-    select: { id: true, paymentStatus: true, discountAmount: true, paidAmount: true, subtotal: true, originSystem: true },
+    select: { id: true, paymentStatus: true, discountAmount: true, paidAmount: true, subtotal: true, originSystem: true, customerId: true },
   })
   if (!order) throw new NotFoundError('Order not found')
   // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
@@ -3980,8 +3981,17 @@ export async function applyOrderDiscountInTransaction(
   // D13 (Codex código-b r3 #1): la fila del catálogo se toma ANTES de leerla: tipo, valor y tope (que eligen entre regalar la cuenta o
   // descontar hasta un monto) salen de la misma versión aunque el DUEÑO la guarde en ese instante.
   await tomarDescuentoEnTx(tx, venueId, discountId)
-  const discount = await tx.discount.findFirst({ where: { id: discountId, venueId } })
+  const discount = await tx.discount.findFirst({
+    where: { id: discountId, venueId },
+    include: { _count: { select: { couponCodes: { where: { active: true } } } } },
+  })
   if (!discount) throw new NotFoundError('Descuento no encontrado')
+  // hz:3f9045b4:D2: el que tiene cupón activo sólo se da con su código (la regla de la TPV, D4: `conCuponActivo`), salvo el asignado que
+  // la clienta de la cuenta puede usar hoy. La cola sin red lo aplica igual: la mesa ya lo dio y un rechazo la mandaría a cuarentena.
+  if (!opciones.enLaCola && (discount._count?.couponCodes ?? 0) > 0) {
+    const suyos = order.customerId ? await getCustomerDiscounts(venueId, order.customerId, Number(order.subtotal), tx) : []
+    if (!suyos.some(d => d.id === discountId)) throw new BadRequestError(DESCUENTO_SOLO_CON_CODIGO, 'DESCUENTO_SOLO_CON_CODIGO')
+  }
   // D16 (hz:a3cf9914:D16): la «Compra mínima» del catálogo vale en Mesas para todo tipo (cortesía incluida). Parada de Codex r4, rumbo A:
   // se compara con la cuenta que el SERVIDOR acaba de guardar, no con una calculada aparte. La base es lo que queda de los productos
   // sin ESTE descuento (su importe ya re-derivado): el combo a su precio, menos los descuentos ya puestos (de cuenta, dirigidos, el
