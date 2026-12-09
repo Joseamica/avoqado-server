@@ -292,13 +292,18 @@ describe('new CLOSE operation contract', () => {
       expect(operations.get(A).requestJson.closedAtLocal).toBe(new Date(closedAtLocal).toISOString())
     },
   )
-  it('drawer failure after CLOSED remains durable PENDING and exact status notices later repair', async () => {
+  // Codex vc-r3-final #9 y #10: la gaveta se cierra en la MISMA transacción que firma el turno y guarda la respuesta de la llave.
+  it('a drawer failure stores no APPLIED result: the whole close is undone and the claim released for a retry', async () => {
     ;(cerrarTurnoDeCaja as jest.Mock).mockRejectedValueOnce(new Error('drawer unavailable'))
+    await expect(close()).rejects.toThrow('drawer unavailable')
+    expect(operations.get(A)?.state).not.toBe('APPLIED')
+  })
+  it('the drawer is closed inside the transaction, before the key stores the very response it returns', async () => {
     const r = await close()
-    expect(r).toMatchObject({ operation: { state: 'APPLIED', pairStatus: 'PENDING' } })
-    expect(r.reconciliation).not.toHaveProperty('cashDrawer')
-    drawer.status = 'CLOSED'
-    expect(await get()).toMatchObject({ operation: { pairStatus: 'COMPLETE' } })
+    expect((cerrarTurnoDeCaja as jest.Mock).mock.calls[0][0].tx).toBe(m)
+    expect(r.reconciliation).toEqual(operations.get(A).resultJson.reconciliation)
+    expect(r.shift.cashDifference?.toString()).toBe(new Prisma.Decimal(operations.get(A).resultJson.shift.cashDifference).toString())
+    expect(r).toMatchObject({ operation: { state: 'APPLIED', pairStatus: 'COMPLETE' } })
   })
   it('a failed pair-status read after commit cannot turn the signed close into an HTTP failure', async () => {
     m.cashDrawerSession.findFirst.mockImplementation(async () => {

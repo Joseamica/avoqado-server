@@ -64,6 +64,10 @@ const sesion = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks()
+  // hz:de3ca3e4:D1 (plan v11 C): el historial lee «Llegó después» de las cerradas; aquí no llegó nada después.
+  ;(prismaMock as any).cashDrawerEvent.findMany.mockResolvedValue([])
+  ;(prismaMock as any).cashDrawerEvent.groupBy.mockResolvedValue([])
+  ;(prismaMock as any).$queryRaw.mockResolvedValue([])
 })
 
 describe('getDrawerStatus — la caja de ahora', () => {
@@ -290,5 +294,25 @@ describe('cashRounding — el ajuste de redondeo de la sesión', () => {
     }
     const r: any = await getDrawerSessions(VENUE, { page: 1, pageSize: 20 }, false)
     expect(r.sessions.map((s: any) => s.cashRounding)).toEqual([-0.34, 0])
+  })
+})
+
+describe('varias cajas (aditivo, Task 11): cada gaveta dice su caja', () => {
+  it('cajaId y cajaNombre (null = «Caja principal»), también a ciegas, y la lectura trae el nombre de la caja', async () => {
+    const findMany = jest
+      .fn()
+      .mockResolvedValue([
+        sesion({ id: 's-barra', cashRegisterId: 'cbarra', cashRegister: { name: 'Barra' } }),
+        sesion({ id: 's-principal' }),
+      ])
+    ;(prismaMock as any).cashDrawerSession = { findMany, count: jest.fn().mockResolvedValue(2) }
+
+    const r: any = await getDrawerSessions(VENUE, { page: 1, pageSize: 20 }, false)
+    expect(r.sessions.map((s: any) => [s.cajaId, s.cajaNombre])).toEqual([
+      ['cbarra', 'Barra'],
+      [null, 'Caja principal'],
+    ])
+    expect(r.sessions[0].expectedAmount).toBeUndefined() // el conteo ciego sigue igual
+    expect(findMany.mock.calls[0][0].include).toMatchObject({ cashRegister: { select: { name: true } } })
   })
 })

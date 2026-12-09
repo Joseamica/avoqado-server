@@ -200,8 +200,9 @@ const recordPaymentBodyFields = z.object({
   // dejarla fuera de turno (visible), nunca rechazarla. El `shiftId` que la terminal ya manda sigue sin declararse.
   shiftIdDeLaVenta: z.string().max(64, { message: 'El turno de la venta es demasiado largo.' }).nullish(),
   // S3 «Efectivo sin red en el turno correcto»: la caja que el POS (ANDROID/iOS) tenía abierta al cobrar; la manda su cola al
-  // reproducir una venta rápida por `/mobile/…/fast`. El servicio la convierte en el turno de la venta (liga 1:1 caja↔turno) y sólo
-  // la usa con `isOfflineReplay === true`. Misma forma que `shiftIdDeLaVenta`; sin declararla, `validateRequest` la borraría.
+  // reproducir una venta rápida por `/mobile/…/fast`, y desde vc-r7 #2 también el primer envío en línea. El servicio la convierte en el
+  // turno de la venta (liga 1:1 caja↔turno) y su efectivo va a ESA caja, o aparte si ya la firmaron. Misma forma que
+  // `shiftIdDeLaVenta`; sin declararla, `validateRequest` la borraría.
   // Este esquema también valida `/tpv/orders/:o` (`recordOrderPayment`), donde se IGNORA a propósito: la TPV no tiene caja y
   // manda `shiftIdDeLaVenta`. Sólo la lee `recordFastPayment` (la venta rápida del POS por `/mobile/…/fast`).
   cashDrawerSessionId: z.string().max(64, { message: 'La caja de la venta es demasiado larga.' }).nullish(),

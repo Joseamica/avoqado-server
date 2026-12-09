@@ -5,6 +5,7 @@
  * Base path: /api/v1/mobile
  */
 
+import { cajaDelCobroDelCuerpo } from '../services/shared/cajaDelCobro'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import prisma from '../utils/prismaClient'
 import { getMobile as getServiceCourses } from '../controllers/dashboard/serviceCourse.controller'
@@ -1103,6 +1104,10 @@ router.post(
   authenticateTokenMiddleware,
   avisarSiLaVentaDeLaColaFalla,
   checkPermission('payments:create'),
+  // Varias cajas: DESPUÉS del aviso (un 400 por `cajaDelCobro` de una venta de la cola también avisa al gerente) y del permiso (el
+  // aviso exige el permiso justo detrás), y ANTES de validar
+  // el cuerpo: esta ruta no tiene `validateRequest`, pero si se le pone uno reemplazaría el cuerpo y borraría `cajaDelCobro`.
+  cajaDelCobroDelCuerpo,
   checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES, { dineroCapturado: true }),
   orderMobileController.payCash,
 )
@@ -2133,6 +2138,7 @@ router.get(
 router.post(
   '/venues/:venueId/fast',
   authenticateTokenMiddleware,
+  cajaDelCobroDelCuerpo,
   checkPermission('payments:create'),
   validateRequest(recordFastPaymentParamsSchema),
   // Redondeo de efectivo: esquema propio (el de la TPV con `cashRoundingCents`/`cashRoundingMode` dentro de `body`).
@@ -3468,6 +3474,9 @@ router.get(
 /**
  * GET /api/v1/mobile/venues/:venueId/cash-drawer/current
  * Get current open cash drawer session with events.
+ * `aparatosSinConectar?: Array<{ nombre: string; ultimaVez: string (ISO) }>` (aditivo, plan v12 §9): las otras cajas POS de la sucursal
+ * calladas hace más de 60 s y menos de 12 h (sin la que pide ni las retiradas; ≤ 50, la más reciente primero). Sin el campo si su
+ * lectura falla.
  */
 router.get(
   '/venues/:venueId/cash-drawer/current',
@@ -3486,7 +3495,9 @@ router.get(
  * Abre el TURNO DE CAJA DEL NEGOCIO desde la tablet: un solo gesto que deja abiertos y ligados el
  * cajón físico (`CashDrawerSession`) y el turno (`Shift`).
  * Body: { startingAmount: number (pesos), deviceName?: string, staffName?: string,
- *         localId?: string, openedAt?: string ISO-8601 | number epoch ms }
+ *         localId?: string, openedAt?: string ISO-8601 | number epoch ms, cajaId?: string }
+ *
+ * `cajaId` (varias cajas, aditivo): la caja que se abre. Ausente = la principal, aunque el aparato ya esté en otra.
  *
  * `localId` y `openedAt` son ADITIVOS (Task 8b N1, 5-sep-2026): la llave idempotente de la apertura
  * reproducida desde la cola offline (la misma llave ⇒ la MISMA caja, 200 en vez de 201) y la hora REAL
@@ -3568,7 +3579,9 @@ router.post(
 /**
  * GET /api/v1/mobile/venues/:venueId/cash-drawer/history
  * List closed cash drawer sessions (paginated).
- * Query: { page?: number, pageSize?: number }
+ * Query: { page?: number, pageSize?: number, sesionId?: string, llegoDespuesCursor?: string }
+ * B9 (aditivo): cada sesión trae su primera página de `llegoDespues` (≤ 200) y `llegoDespuesSiguiente` (cursor o null); con
+ * `sesionId` + `llegoDespuesCursor` sale sólo esa sesión con su página siguiente. Cursor sin `sesionId` o ilegible → 400.
  */
 router.get(
   '/venues/:venueId/cash-drawer/history',
@@ -3880,6 +3893,18 @@ router.get(
   // No bloquea: sólo marca si puede ver el esperado; sin el permiso, el redondeo de efectivo no viaja (conteo ciego).
   marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
   cashDrawerMobileController.getEndOfDay,
+)
+
+/**
+ * GET /api/v1/mobile/venues/:venueId/cash-without-drawer?fecha=&cursor=&limite=
+ * «Efectivo sin corte» (hz:de3ca3e4:D1, plan v12 §4): el efectivo del día que no entró a ninguna caja, renglón por renglón, con su
+ * total exacto. Mismo permiso que el Cierre del día, donde vive su total («Sin caja»).
+ */
+router.get(
+  '/venues/:venueId/cash-without-drawer',
+  authenticateTokenMiddleware,
+  checkPermission('payments:read'),
+  cashDrawerMobileController.getEfectivoSinCorte,
 )
 
 /**

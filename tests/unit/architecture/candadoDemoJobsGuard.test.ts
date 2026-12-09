@@ -32,6 +32,8 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'blumon-webhook-reconciliation.job.ts':
     'avisos de Blumon TPV: el demo no tiene terminal ni cuenta de cobro (capa 1), y el aviso del motor (avisoDelMotor) exige la cuenta que la sucursal le entrega a su terminal; sólo avisa por socket y push, nunca por correo',
   'campaign-sender.job.ts': 'sólo manda lo que se publicó (bloqueado en el demo, capa 1) o encoló cumpleaños (sólo negocios ACTIVE)',
+  'cash-drawer-reconciler.job.ts':
+    'los avisos de caja se entregan con conNegocio(fila.venueId) en avisosDeCaja.entregar (la prueba de abajo lo exige)',
   'cfdiGlobal.job.ts': 'el correo de la factura pasa por cfdiEmail.enviar, que revisa el negocio de la factura (capa 2)',
   'cfdiReconcile.job.ts': 'el correo de la factura pasa por cfdiEmail.enviar, que revisa el negocio de la factura (capa 2)',
   'crm-daily-digest.job.ts':
@@ -141,4 +143,9 @@ it('los correos de anuncios se mandan con el negocio de cada fila en el contexto
 it('los avisos de soporte salen con el negocio de origen de cada aviso en el contexto', () => {
   const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/support/notices.service.ts'), 'utf8'))
   expect(servicio).toMatch(/conNegocio\(row\.venueId \?\? null, \(\) => sendOne\(row,/)
+})
+
+it('los avisos de caja (conciliador de caja) se entregan con el negocio de cada aviso en el contexto', () => {
+  const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/shared/avisosDeCaja.ts'), 'utf8'))
+  expect(servicio).toMatch(/conNegocio\(fila\.venueId, \(\) => entregarNotificacion\(/)
 })

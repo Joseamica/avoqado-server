@@ -83,6 +83,8 @@ import { getVenueTpvSettings, getDisplayModeRequest, updateDisplayMode } from '@
 import { DisplayModeRequestError } from '@/services/display-mode-request.service'
 import mobileRoutes from '@/routes/mobile.routes'
 import { POLL_TERMINAL_SELECT } from '@/services/customer-display/posPollFingerprints'
+import { VERSION_MINIMA_VARIAS_CAJAS } from '@/services/shared/cajaDelAparato'
+import { runWithContext } from '@/observability/executionContext'
 
 const venueId = 'venue-123'
 const mockedGetTpvSettings = getTpvSettings as jest.MockedFunction<typeof getTpvSettings>
@@ -225,6 +227,8 @@ describe('getVenueTpvSettings (mobile) — plan-tier info', () => {
       configurableSettings: [],
       visibleCategoryIds: null,
       visibleMenuIds: null,
+      // Varias cajas (Task 9): aditivo; sin ficha de caja, la principal de siempre.
+      caja: { id: null, nombre: 'Caja principal', ninguna: false, efectiva: true },
     })
     expect(res.__json.data.terminals[0]).not.toHaveProperty('deviceUid')
     expect(res.__json.data.terminals[0]).not.toHaveProperty('defaultWorkspace')
@@ -279,7 +283,55 @@ describe('getVenueTpvSettings (mobile) — plan-tier info', () => {
       configurableSettings: [],
       visibleCategoryIds: null,
       visibleMenuIds: null,
+      // Varias cajas (Task 9): aditivo; sin ficha de caja, la principal de siempre.
+      caja: { id: null, nombre: 'Caja principal', ninguna: false, efectiva: true },
     })
+  })
+
+  it('varias cajas (vc-r2 #11): una WINDOWS con versionCode 55 y ficha «Barra» recibe la principal con efectiva:false y fichaNombre', async () => {
+    const restaurar = VERSION_MINIMA_VARIAS_CAJAS.POS_DESKTOP
+    VERSION_MINIMA_VARIAS_CAJAS.POS_DESKTOP = 60
+    try {
+      prismaMock.venueFeature.findMany.mockResolvedValue([])
+      prismaMock.venue.findUnique.mockResolvedValue({ seatCapExempt: false, status: 'ACTIVE' })
+      prismaMock.cashRegister.findFirst.mockResolvedValue({ name: 'Barra' })
+      prismaMock.terminal.findMany.mockResolvedValue([
+        {
+          id: 'terminal-pc',
+          name: 'PC Barra',
+          type: 'POS_DESKTOP',
+          status: 'ACTIVE',
+          deviceUid: 'device-pc',
+          defaultWorkspace: 'STANDARD_POS',
+          canIssueAreaTickets: false,
+          canCheckoutAreaTickets: true,
+          canDeliverAreaTickets: false,
+          fulfillmentAreaId: null,
+          config: {},
+          configOverrides: {},
+          cashRegisterId: 'barra',
+          sinCaja: false,
+        },
+      ] as any)
+
+      const res = makeRes()
+      await runWithContext({ correlationId: 'c', source: 'http', entrypoint: 'GET x', cliente: { versionCode: 55 } } as any, () =>
+        getVenueTpvSettings(makeReq('device-pc'), res, jest.fn() as NextFunction),
+      )
+
+      expect(res.__json.data.deviceTerminal.caja).toEqual({
+        id: null,
+        nombre: 'Caja principal',
+        ninguna: false,
+        efectiva: false,
+        fichaNombre: 'Barra',
+      })
+      // La ficha de caja no se filtra a la lista de terminales.
+      expect(res.__json.data.terminals[0]).not.toHaveProperty('cashRegisterId')
+      expect(res.__json.data.terminals[0]).not.toHaveProperty('sinCaja')
+    } finally {
+      VERSION_MINIMA_VARIAS_CAJAS.POS_DESKTOP = restaurar
+    }
   })
 
   it('keeps the legacy first-active behavior when the client sends no device id', async () => {
