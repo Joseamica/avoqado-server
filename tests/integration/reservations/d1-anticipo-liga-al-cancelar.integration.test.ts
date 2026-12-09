@@ -36,6 +36,7 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
   let venueId: string | undefined
   let merchantId: string
   let categoriaId: string
+  let staffId: string
 
   const mkReservation = (extra: Partial<Prisma.ReservationUncheckedCreateInput>) =>
     prisma.reservation.create({
@@ -98,6 +99,12 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
     })
     venueId = venue.id
     await prisma.reservationSettings.create({ data: { venueId: venue.id } })
+    // Quien cancela tiene que existir: la bitácora de la cancelación lo liga a su ficha.
+    staffId = (
+      await prisma.staff.create({
+        data: { email: `itest-d1-staff-${RUN}@example.test`, firstName: 'Recepción', lastName: 'D1', active: true },
+      })
+    ).id
     categoriaId = (
       await prisma.menuCategory.create({ data: { venueId: venue.id, name: `D1-${RUN}`, slug: `d1-${RUN}`, availableDays: [] } })
     ).id
@@ -140,12 +147,13 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
       await step(() => prisma.venue.deleteMany({ where: { id: venueId } }))
     }
     if (orgId) await step(() => prisma.organization.deleteMany({ where: { id: orgId } }))
+    if (staffId) await step(() => prisma.staff.deleteMany({ where: { id: staffId } }))
   })
 
   it('cancelar una reserva con el anticipo por pagar vence su liga de Stripe', async () => {
     const r = await mkReservation({})
 
-    await cancelReservation(venueId!, r.id, 'staff-d1', 'Cambio de planes')
+    await cancelReservation(venueId!, r.id, staffId, 'Cambio de planes')
 
     await hasta(() => provider.expireAuthorizationCheckout.mock.calls.length === 1)
     const [comercio, sesion] = provider.expireAuthorizationCheckout.mock.calls[0]
@@ -159,16 +167,18 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
     const r = await mkReservation({})
 
     const inicio = Date.now()
-    const cancelada = await cancelReservation(venueId!, r.id, 'staff-d1')
+    const cancelada = await cancelReservation(venueId!, r.id, staffId)
 
     expect(cancelada.status).toBe('CANCELLED')
     expect(Date.now() - inicio).toBeLessThan(5_000)
+    // La orden a Stripe sale en segundo plano: se espera aquí para que no caiga en la prueba siguiente.
+    await hasta(() => provider.expireAuthorizationCheckout.mock.calls.length === 1)
   })
 
   it('regresión: un anticipo ya pagado no vence ninguna liga (va por la devolución de siempre)', async () => {
     const r = await mkReservation({ depositStatus: 'PAID', depositProcessorRef: 'pi_d1', status: 'CONFIRMED' })
 
-    await cancelReservation(venueId!, r.id, 'staff-d1')
+    await cancelReservation(venueId!, r.id, staffId)
     await new Promise(res => setTimeout(res, 200))
 
     expect(provider.expireAuthorizationCheckout).not.toHaveBeenCalled()
@@ -177,7 +187,7 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
   it('regresión: sin anticipo no se llama a Stripe', async () => {
     const r = await mkReservation({ depositStatus: null, depositAmount: null, checkoutSessionId: null, status: 'CONFIRMED' })
 
-    await cancelReservation(venueId!, r.id, 'staff-d1')
+    await cancelReservation(venueId!, r.id, staffId)
     await new Promise(res => setTimeout(res, 200))
 
     expect(provider.expireAuthorizationCheckout).not.toHaveBeenCalled()
@@ -194,7 +204,7 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
       status: 'CONFIRMED',
     })
 
-    await cancelClassSession(venueId!, clase.id, 'staff-d1')
+    await cancelClassSession(venueId!, clase.id, staffId)
 
     await hasta(() => provider.expireAuthorizationCheckout.mock.calls.length === 1)
     await new Promise(res => setTimeout(res, 200))
@@ -211,7 +221,7 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
     const porPagar = await mkReservation({ classSessionId: clase.id })
     await mkReservation({ classSessionId: clase.id, status: 'CONFIRMED', depositStatus: 'PAID', depositProcessorRef: 'pi_d1_lenta' })
 
-    const cancelando = cancelClassSession(venueId!, clase.id, 'staff-d1')
+    const cancelando = cancelClassSession(venueId!, clase.id, staffId)
 
     // La liga se vence mientras la devolución sigue esperando a Stripe.
     await hasta(() => provider.expireAuthorizationCheckout.mock.calls.length === 1)
