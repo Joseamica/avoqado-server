@@ -70,12 +70,16 @@ export function tomarDelLote(
 /**
  * R2 · una entrada de importe `I` y cantidad `Q` que paga `pagado` de deuda (`pagarDeudaAlEntrar`): la parte de la deuda y lo que
  * queda en el lote suman `I` exacto. El movimiento de entrada sigue llevando `+I`.
+ *
+ * I2 (Codex r1 #4): lo que queda en el lote es lo que se GUARDA, con 3 decimales (`Decimal(12,3)`). Si a 3 decimales es 0, toda la
+ * entrada pagó deuda: 0.0283495 kg con −0.028 kg de saldo dejaba un lote de 0.000 kg con $1.23 que ninguna salida podía llevarse.
  */
 export function repartirEntrada(
   importe: Decimal.Value,
   cantidad: Decimal.Value,
   pagado: Decimal.Value,
 ): { valorPagado: Decimal; valorDelLote: Decimal } {
+  if (d(cantidad).sub(pagado).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).isZero()) return { valorPagado: d(importe), valorDelLote: d(0) }
   const valorPagado = proporcion(importe, cantidad, pagado)
   return { valorPagado, valorDelLote: d(importe).sub(valorPagado) }
 }

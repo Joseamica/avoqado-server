@@ -124,6 +124,17 @@ describe('repartirEntrada · R2', () => {
     expect(mitad.valorPagado.toFixed(2)).toBe('50.01') // 50.005 → mitad hacia arriba
     expect(mitad.valorPagado.add(mitad.valorDelLote).toFixed(2)).toBe('100.01')
   })
+
+  it('Codex r1 #4 (I2): lo que queda en el lote se guarda con 3 decimales; si es 0.000, todo el importe pagó deuda', () => {
+    // 1 oz (0.0283495 kg) a $100 con el saldo en −0.028 kg: quedan 0.0003495 kg, que la columna guarda como 0.000.
+    const r = repartirEntrada('100.00', '0.0283495', '0.028')
+    expect(r.valorPagado.toFixed(2)).toBe('100.00')
+    expect(r.valorDelLote.toFixed(2)).toBe('0.00')
+    // Lo que se guarda con algo (0.0005 → 0.001) sigue con la proporción de siempre.
+    const algo = repartirEntrada('100.00', '0.0285', '0.028')
+    expect(algo.valorDelLote.toFixed(2)).toBe('1.75')
+    expect(algo.valorPagado.add(algo.valorDelLote).toFixed(2)).toBe('100.00')
+  })
 })
 
 describe('valorAcumulado · R3 de los traslados', () => {

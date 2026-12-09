@@ -13,6 +13,7 @@ import { BatchStatus, Prisma, RawMaterialCategory, RawMaterialMovementType, Unit
 
 import prisma from '@/utils/prismaClient'
 import { adjustStock, createRawMaterial } from '@/services/dashboard/rawMaterial.service'
+import { createStockBatch } from '@/services/dashboard/fifoBatch.service'
 import { registrarProduccion } from '@/services/inventory/produccion.service'
 import { fijarInterruptorDeLotes, repartirEntrada } from '@/services/inventory/importeDelLote'
 
@@ -232,6 +233,41 @@ describe('lotes con importe · entradas (T5)', () => {
       expect(txt(lote.remainingValue)).toBe('24')
       expect(txt(mov.costImpact)).toBe('30')
       cuadraI1(N(mov.costImpact!), '10', '2', lote.remainingValue)
+    })
+  })
+
+  // ── R2 / I2: lo que queda en el lote, a 3 decimales, es 0 (Codex r1 #4) ──────────────────────────────────────────────
+
+  describe('entrada que deja 0.000 en el lote (I2): saldo −0.028 kg, entra 1 oz (0.0283495 kg) a $100', () => {
+    // Por donde pasan TODOS los que crean lote (`crearLoteEnTx`); lo llama así una compra en onzas de un renglón sin tarifa.
+    const entra = (rm: string, prendido: boolean) =>
+      createStockBatch(
+        venueId,
+        rm,
+        { quantity: 1, unit: Unit.OUNCE, costPerUnit: 100, receivedDate: new Date(), prendido, ...(prendido ? { importe: N(100) } : {}) },
+        staffId,
+        prisma,
+        { skipAudit: true },
+      )
+
+    it('apagado: el lote nace con 0.000 kg y sin importe, como hoy', async () => {
+      const rm = await insumo({ saldo: '-0.028', costo: '3527.39' })
+      await entra(rm, false)
+      const lote = await loteNuevo(rm)
+      expect(txt(lote.remainingQuantity)).toBe('0')
+      expect(lote.remainingValue).toBeNull()
+    })
+
+    it('prendido: la deuda se lleva los $100.00 y el lote nace con 0.000 kg y $0.00 (antes $1.23 atrapados)', async () => {
+      const rm = await insumo({ saldo: '-0.028', costo: '3527.39' })
+      const creado = await entra(rm, true)
+      const lote = await loteNuevo(rm)
+      expect(txt(lote.remainingQuantity)).toBe('0')
+      expect(txt(lote.remainingValue)).toBe('0')
+      expect(N(creado.valorPagado).toFixed(2)).toBe('100.00')
+      // El costo que MUESTRA es el de la entrada entera ($100 ÷ 0.0283495 kg); no divide entre lo que queda.
+      expect(txt(lote.costPerUnit)).toBe(N(100).div('0.0283495').toDecimalPlaces(8, Prisma.Decimal.ROUND_HALF_UP).toFixed())
+      cuadraI1(N(100), '0.0283495', '0.028', lote.remainingValue)
     })
   })
 })
