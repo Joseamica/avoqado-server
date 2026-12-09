@@ -1928,6 +1928,20 @@ export async function createOrderWithItems(
  * @param expectedVersion Expected version number for optimistic locking
  * @returns Updated order with new items
  */
+/** Lo que devuelve una ronda (`addItemsToOrder`): la cuenta con sus renglones, cobros, mesa y personal. */
+const CUENTA_DE_LA_RONDA = {
+  items: {
+    include: {
+      product: { select: { id: true, name: true, price: true } },
+      modifiers: { include: { modifier: true } },
+    },
+  },
+  payments: { include: { allocations: true } },
+  table: { select: { id: true, number: true, isTabSlot: true } },
+  createdBy: { select: { id: true, firstName: true, lastName: true } },
+  servedBy: { select: { id: true, firstName: true, lastName: true } },
+} satisfies Prisma.OrderInclude
+
 export async function addItemsToOrder(
   venueId: string,
   orderId: string,
@@ -2214,6 +2228,16 @@ export async function addItemsToOrder(
       }
       const esReplica = (item: NormalizedAddOrderItemInput) =>
         llavesGuardadas.has(normalizeExternalId(item.externalId)) || noSeEscribeAqui(item)
+
+      // D3 (Codex r13, hz:bfdfe409:D3): el reenvío de una ronda que no trae NADA nuevo (cada renglón ya está en esta cuenta, vive
+      // en otra o se anuló, y ningún combo nuevo) no recalcula la cuenta. Se decide aquí, con la cuenta bloqueada: recalcular podía
+      // re-derivar un descuento que cambió después y rechazar o hacer esperar una ronda que ya entró.
+      if (asNewRound && createdPromotionIds.length === 0 && normalizedItems.every(esReplica)) {
+        logger.info(`⏭️ [ADD ITEMS] Ronda sin nada nuevo en ${orderId}: se confirma sin recalcular la cuenta`)
+        await dentroDeLaTx?.(tx, { orderId })
+        const updatedOrder = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: CUENTA_DE_LA_RONDA })
+        return { updatedOrder, newOrderItems: [], marcarCocina: false }
+      }
 
       if (asNewRound) {
         for (const product of products) {
@@ -2737,8 +2761,11 @@ export async function addItemsToOrder(
       })
       // D3 «como Square» (hz:bfdfe409:D3): el carrito completo que baja o quita un renglón que ya estaba, con un abono o con la terminal
       // cobrando, se rechaza y la transacción se deshace; primero se devuelve el pago. Agregar o reenviar lo mismo pasa igual.
+      // Sólo el carrito completo de la TPV lo usa; un mapa por id, no una búsqueda por renglón con la cuenta bloqueada (Codex r13 #4).
+      const ahoraPorId = asNewRound ? null : new Map(allItemsFromDb.map(item => [item.id, item]))
       const bajaAlgo = order.items.some(antes => {
-        const ahora = allItemsFromDb.find(item => item.id === antes.id)
+        if (!ahoraPorId) return false
+        const ahora = ahoraPorId.get(antes.id)
         // Por cantidad o peso (un reenvío igual conserva su importe: `totalDelRenglon`) y, de respaldo, por importe.
         return (
           !ahora ||
@@ -2854,53 +2881,7 @@ export async function addItemsToOrder(
           nuevoSinPropina: sincronizado?.total ?? newTotal,
         })
       }
-      const updatedOrder = await tx.order.findUniqueOrThrow({
-        where: { id: orderId },
-        include: {
-          items: {
-            include: {
-              product: {
-                select: {
-                  id: true,
-                  name: true,
-                  price: true,
-                },
-              },
-              modifiers: {
-                include: {
-                  modifier: true,
-                },
-              },
-            },
-          },
-          payments: {
-            include: {
-              allocations: true,
-            },
-          },
-          table: {
-            select: {
-              id: true,
-              number: true,
-              isTabSlot: true,
-            },
-          },
-          createdBy: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-            },
-          },
-          servedBy: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-            },
-          },
-        },
-      })
+      const updatedOrder = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: CUENTA_DE_LA_RONDA })
 
       logger.info(
         `✅ [ORDER SERVICE] Added ${newOrderItems.length} items to order ${order.orderNumber}. New total: $${newTotal} (version: ${order.version} → ${updatedOrder.version})`,

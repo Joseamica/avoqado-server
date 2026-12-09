@@ -275,7 +275,8 @@ describe('regresión: la ronda que sí se guarda', () => {
       ['sync:rep:0', 2, 100],
       ['sync:rep:1', 1, 30],
     ])
-    expect(await leer(o.id)).toMatchObject({ version: v + 2, subtotal: 130, total: 130 })
+    // D3 (Codex r13, hz:bfdfe409:D3): la réplica no trae nada nuevo, así que no toca la cuenta (ni su versión).
+    expect(await leer(o.id)).toMatchObject({ version: v + 1, subtotal: 130, total: 130 })
   })
 
   it('🔴 réplica de una ronda con CORTESÍA: el platillo regalado sigue en $0 (auditoría Codex 3.6)', async () => {
