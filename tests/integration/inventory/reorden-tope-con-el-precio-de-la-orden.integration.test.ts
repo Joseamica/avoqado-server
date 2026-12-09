@@ -2539,14 +2539,15 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     expect(venue.autoReorderConfig).toMatchObject({ enabled: false, dailyCapMxn: 50 })
   })
 
-  it('shows the exact line extensions and rejects sending a cancelled purchase', async () => {
+  it('shows each line to the cent, adding up to the subtotal, and rejects sending a cancelled purchase', async () => {
     const n = await negocioConDescuentoPorVolumen({ precio: '9.909833', descuento: '0', insumos: 2 })
     await correr(n.venueId, { enabled: true, dailyCapMxn: null, minUrgency: 'LOW' }, reordenPremium)
     const staffId = await crearGerente(n.venueId)
     const { id, reviewKey, review } = await ficha(n.venueId)
-    expect(review.items.map(i => i.total)).toEqual(['297.29499', '297.29499'])
-    const sum = review.items.reduce((total, i) => total.add(i.total), new Decimal(0))
-    expect(sum.toDecimalPlaces(2).toFixed(2)).toBe(review.subtotal)
+    // Una sola cuenta (D51): cada renglón al centavo y el subtotal es su suma. Sumando lo exacto daba $594.59 con renglones de $297.29.
+    expect(review.items.map(i => i.total)).toEqual(['297.29', '297.29'])
+    expect(review.subtotal).toBe('594.58')
+    expect(review.total).toBe('689.71')
     await prisma.purchaseOrder.update({ where: { id }, data: { status: 'CANCELLED' } })
     await expect(confirmAutoReorder(n.venueId, id, staffId, reviewKey)).rejects.toThrow('ya no está pendiente')
     await expect(updatePurchaseOrder(n.venueId, id, { status: 'APPROVED' })).rejects.toMatchObject({ statusCode: 409 })
