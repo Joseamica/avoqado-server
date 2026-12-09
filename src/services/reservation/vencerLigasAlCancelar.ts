@@ -15,14 +15,13 @@ export interface ReservaConLiga {
 }
 
 export function vencerLigasAlCancelar(reservas: ReservaConLiga[]): void {
-  for (const r of reservas) {
-    if (r.depositStatus !== 'PENDING' || !r.checkoutSessionId || !r.ecommerceMerchantId) continue
-    const fila = { id: r.id, venueId: r.venueId, ecommerceMerchantId: r.ecommerceMerchantId }
-    const sesion = r.checkoutSessionId
-    void import('@/services/reservation/citaPorPagar.service')
-      .then(m => m.vencerLaLiga(fila, sesion))
-      .catch(err =>
-        logger.warn('[RESERVA CANCELADA] No se pudo pedir el vencimiento de la liga', { venueId: r.venueId, err: err?.message }),
-      )
-  }
+  const porVencer = reservas.filter(r => r.depositStatus === 'PENDING' && r.checkoutSessionId && r.ecommerceMerchantId)
+  if (porVencer.length === 0) return
+  // Una por una (Codex r2 de D1): una clase con muchas reservas por pagar no ocupa la base de golpe mientras corren sus devoluciones.
+  void (async () => {
+    const { vencerLaLiga } = await import('@/services/reservation/citaPorPagar.service')
+    for (const r of porVencer) {
+      await vencerLaLiga({ id: r.id, venueId: r.venueId, ecommerceMerchantId: r.ecommerceMerchantId! }, r.checkoutSessionId!)
+    }
+  })().catch(err => logger.warn('[RESERVA CANCELADA] No se pudo pedir el vencimiento de la liga', { err: err?.message }))
 }
