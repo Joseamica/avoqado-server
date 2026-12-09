@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import { vencerLigasAlCancelar, type ReservaConLiga } from '@/services/reservation/vencerLigasAlCancelar'
 import prisma from '../../utils/prismaClient'
 import { fromZonedTime } from 'date-fns-tz'
 import { DateTime } from 'luxon'
@@ -688,7 +689,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
   if (session.status === 'CANCELLED') return yaCancelada()
 
   const { refundCreditsForReservation } = await import('./creditPack.public.service')
-  const { cancelled, pushRowIds, conDeposito } = await prisma.$transaction(
+  const { cancelled, pushRowIds, conDeposito, porPagar } = await prisma.$transaction(
     async tx => {
       // Reclamar la transición (spec fase 3 §7.2): sólo UNA solicitud pasa la clase a CANCELLED y su instante es el que queda.
       // Otra que llegó a la vez espera el candado de la fila, ya no cumple la condición y contesta la clase cancelada sin tocar nada.
@@ -702,6 +703,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
           cancelled: await tx.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE }),
           pushRowIds: [] as string[],
           conDeposito: [] as { id: string; depositStatus: string | null }[],
+          porPagar: [] as ReservaConLiga[],
         }
       }
 
@@ -728,7 +730,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
           cancelledBy: 'SYSTEM',
           cancellationReason: motivo,
         },
-        select: { id: true, depositStatus: true },
+        select: { id: true, venueId: true, depositStatus: true, checkoutSessionId: true, ecommerceMerchantId: true },
       })
       // hz:ea4f509b:D2 (Codex r12 #5): el «Historial» de cada asistente suma el mismo evento que la cancelación de una sola
       // ({ status, at, by, reason }), en una sola sentencia y dentro de esta transacción. Codex r13 #5: `at` es la hora de escribirlo
@@ -810,12 +812,21 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         data: { cancelledAt: now.toISOString(), creditsRefunded },
       })
 
-      return { cancelled, pushRowIds, conDeposito: canceladas.filter(r => r.depositStatus === 'PAID') }
+      return {
+        cancelled,
+        pushRowIds,
+        conDeposito: canceladas.filter(r => r.depositStatus === 'PAID'),
+        porPagar: canceladas.filter(r => r.depositStatus === 'PENDING'),
+      }
     },
     // hz:ea4f509b:D2 (Codex r14 #3): un solo intento, y con la espera por conexión cabe en 32 s, menos que los 35 s que espera el panel:
     // nunca se guarda después de que RECEPCIÓN ya releyó la clase.
     { timeout: 30_000, maxWait: 2_000 },
   )
+
+  // hz:fa9494ad:D1: el anticipo que seguía por pagar ya no se puede pagar: su liga se vence (sin esperar a Stripe), ANTES de esperar
+  // las devoluciones de abajo (Codex r1 #1).
+  vencerLigasAlCancelar(porPagar)
 
   // El depósito pasa por Stripe y no cabe en la transacción: la clase YA se canceló, un fallo aquí no puede contestar que no.
   for (const reserva of conDeposito) {
