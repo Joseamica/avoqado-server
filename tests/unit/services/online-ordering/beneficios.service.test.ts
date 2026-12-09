@@ -1384,4 +1384,47 @@ describe('S4 · la tienda y los premios combo', () => {
 
     expect(q.oferta?.premio).toMatchObject({ id: 'rw-cafe', etiqueta: 'Café' })
   })
+
+  /** S6: el premio elegido ahora se lee con sus partes (para quitar combos); eso nunca sale en el JSON de la tienda. */
+  const elegidoDeUnaParte = () => {
+    prismaMock.stampReward.findMany.mockResolvedValue([] as any)
+    prismaMock.stampReward.findFirst.mockImplementation((async (a: any) =>
+      a?.where?.status
+        ? { id: 'rw-cafe', rewardLabel: 'Café', rewardType: 'FREE_PRODUCT', parts: [COMBO[1]] }
+        : { orderDiscountId: 'od-premio' }) as any)
+    ;(canjearPremioEnTx as jest.Mock).mockResolvedValue({ discountAmount: 20, renglonPremiadoId: 'oi-1', reward: { id: 'rw-cafe' } })
+  }
+
+  it('S6 · el JSON público (toPublicQuote) no gana campos: ni partes ni nada nuevo en la oferta ni en lo aplicado', async () => {
+    elegidoDeUnaParte()
+
+    const pub = toPublicQuote(await cotizarConBeneficios('v1', ITEMS, { customerId: 'c1', eleccion: { premioId: 'rw-cafe' } }))
+
+    expect(JSON.stringify(pub)).not.toMatch(/"parts"|"partes"|"nombre":"Pan"/)
+    for (const k of Object.keys(pub)) {
+      expect([
+        'ok',
+        'lines',
+        'subtotal',
+        'total',
+        'minOrderAmount',
+        'issues',
+        'beneficios',
+        'aplicados',
+        'oferta',
+        'descartados',
+      ]).toContain(k)
+    }
+    expect(Object.keys(pub.oferta?.premio ?? {}).sort()).toEqual(['etiqueta', 'id', 'lineIndex'])
+    for (const a of pub.aplicados ?? []) for (const k of Object.keys(a)) expect(['tipo', 'nombre', 'monto', 'lineIndex']).toContain(k)
+  })
+
+  it('S6 · un premio de una parte sigue mandando lineIndex (regresión)', async () => {
+    elegidoDeUnaParte()
+
+    const pub = toPublicQuote(await cotizarConBeneficios('v1', ITEMS, { customerId: 'c1', eleccion: { premioId: 'rw-cafe' } }))
+
+    expect(pub.aplicados?.find(a => a.tipo === 'PREMIO')).toMatchObject({ lineIndex: 0 })
+    expect(pub.oferta?.premio).toEqual({ id: 'rw-cafe', etiqueta: 'Café', lineIndex: 0 })
+  })
 })

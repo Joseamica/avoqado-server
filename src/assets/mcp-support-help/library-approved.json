@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T17:48:15.705Z",
-  "approvedHash": "f99a055a38b725cae46632961948f86bf4262cb08c43c15dc7bd552fb51f6ebb",
+  "approvedAt": "2026-12-08T23:49:55.717Z",
+  "approvedHash": "6428cd4be013cfe31b1c23fa0f0c89fb55f627a2937ac8d229d02360d13263de",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -168,7 +168,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "3872f968a87c90bd66cc0207385e8e1e6cc4a59985d700d7ac8be3debf193099",
+      "sha256": "de34aac9f0b483d376c58d45a7b398e400f57ca4fbb383883a43b77ff7162e63",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -185,7 +185,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/premio-dice-agrega-producto": {
-      "sha256": "785fb5a74cff79a421f335cd093e7d72701f745ce3443641a095608328ffd317",
+      "sha256": "10b1932a32a578d81c1c617fdaccc33c592e939add4d69e7899d74f785b78170",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -496,7 +496,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "3158428caa55ee8a43bf3f24ef3d56714f0b8d2fb3056ccb78c5502098d1c8eb",
+      "sha256": "5512c9a7cddfa6737b5aeaea8c226290096700ee230e5f96bf5069edc8528b99",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -1594,7 +1594,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "04687af7b31b945345e18de0ca979f59e37ddd3561d50aa9f1c29367ac902602",
+      "sha256": "f082fc13265b3f7995cf8ad84ee3b8216be4cdc1d88264ba6cf7743eedf30c0d",
       "requiredPermissions": [
         "loyalty:read"
       ],

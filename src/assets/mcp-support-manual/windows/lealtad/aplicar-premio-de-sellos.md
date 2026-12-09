@@ -23,6 +23,7 @@ keywords:
   - producto no encontrado al escanear la tarjeta del cliente
   - tarjeta no encontrada
   - escanear tarjeta del cliente sin internet
+  - premio combo
 ---
 
 ## Antes de empezar
@@ -44,6 +45,7 @@ Es en *Cobrar*, con la venta en el carrito. El cliente enseña la tarjeta digita
 - Si dice «Esta venta ya se está cobrando por partes: su premio no se puede cambiar.», el premio ya no se cambia en esa venta.
 - Si al escanear sale «Tarjeta no encontrada» («Esa tarjeta no es de un cliente de este negocio. Puedes elegir al cliente a mano desde el carrito.»), la tarjeta es de otro negocio o ya no sirve: toca *Entendido* y elige al cliente desde el carrito (*Agregar cliente*, o *Cambiar cliente* si ya hay uno). Si sale «No se pudo leer la tarjeta», vuelve a escanearla o elígelo desde el carrito. Ninguno de los dos ofrece crear un producto: no des de alta el código de una tarjeta como producto.
 - Si al cobrar sale «Revisa el premio», el premio no quedó como lo anunció el carrito: revisa el total antes de entregar.
+- Premio combo (varias partes): ver «El premio de sellos pide un producto o cambia de monto en el POS Windows».
 
 ## Sin internet
 

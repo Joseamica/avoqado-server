@@ -240,8 +240,16 @@ describe('S4 · panel, MCP y tienda', () => {
     expect(r.discountAmount).toBe(135)
   })
 
-  it('la vista previa del MCP no ofrece un combo', async () => {
+  it('la vista previa del MCP no ofrece un combo, pero enseña sus partes con nombre (S6)', async () => {
     prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, orderNumber: 'A-1', originSystem: 'AVOQADO', status: 'PENDING' } as any)
+    const r = await vistaPreviaDelCanje('v1', 'o1', 'rw1')
+    expect(r).toEqual({ ok: false, error: 'Este premio se canjea en la caja al cobrar', partes: ['Pan', 'Café'] })
+    noQuemo()
+  })
+
+  it('S6: un combo ilegible tampoco se ofrece, y sin partes (falla cerrado)', async () => {
+    prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, orderNumber: 'A-1', originSystem: 'AVOQADO', status: 'PENDING' } as any)
+    prismaMock.stampReward.findFirst.mockResolvedValue(premio([PAN, { tipo: 'RARO' }]) as any)
     const r = await vistaPreviaDelCanje('v1', 'o1', 'rw1')
     expect(r).toEqual({ ok: false, error: 'Este premio se canjea en la caja al cobrar' })
   })

@@ -25,6 +25,12 @@ keywords:
   - revisa el premio
   - no se aplicó el premio
   - premio de sellos con saldo de tarjeta de regalo
+  - premio combo
+  - usar sin
+  - el premio combo se usa al cobrar
+  - el premio combo se cobra en un solo pago
+  - tarjeta rechazada con premio combo
+  - actualiza la app para canjear este premio
 ---
 
 ## Antes de empezar
@@ -47,3 +53,7 @@ Es en *Cobrar*, con un premio de sellos ya aplicado (ver «Aplicar el premio de 
 - Si sale «El premio ahora descuenta $X. No se aplicó a esta venta.», el sistema calculó otro monto y el premio no se gastó: con tarjeta se cobra el precio completo; en efectivo la caja vuelve a *Cómo paga* con el total real («El total es $T: faltan $F.»).
 - Si el aviso de la tarjeta dice «…pero esta caja no lo puede leer. Avisa a soporte.», ese premio no se puede aplicar desde esta caja: toca *Listo* y cobra sin él; no se gasta.
 - En versiones anteriores a la 2.25.70 la caja nunca dice «Agrega …» y un premio de producto descuenta el artículo más caro de la venta, aunque no sea el que el negocio eligió («me regaló otra cosa»); lo mismo pasa con un «producto gratis» que el negocio no ligó a un producto. Si el negocio quiere que sólo regale su producto, hay que actualizar la app.
+- Premio combo (varias partes juntas): si falta una, sale «Agrega … para usar el premio» y no se gasta. Toca *Agregar …* si es un producto. Si el cliente no la quiere, *Usar sin …* regala sólo lo que está y gasta el premio; para compensar, cortesía con PIN de gerente.
+- El combo se usa al cobrar y en un solo pago: con *Pagar después* o *Usar puntos* sale «El premio combo se usa al cobrar: cóbralo ahora o guárdalo para otra visita»; con *Dividir* o pago mixto, «El premio combo se cobra en un solo pago».
+- Con combo y la tarjeta rechazada o sin respuesta, *Reintentar* con otra tarjeta cobra la misma venta con el premio. Para cobrar en efectivo, *Cancelar*: el premio vuelve a la tarjeta del cliente; escanéala otra vez. Si nadie la cobra, el sistema la cancela sola en unos minutos y el premio vuelve. *Salir* deja el carrito sin el premio.
+- Si sale «Actualiza la app para canjear este premio», esta caja no canjea combos: el premio no se gastó.

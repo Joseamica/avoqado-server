@@ -18,7 +18,7 @@ import {
 } from '@/services/dashboard/loyalty.dashboard.service'
 import { getCardDesign, saveCardDesign } from '@/services/wallet/cardDesign.service'
 import { adjustStamps, contarVersionDeCartilla, getStampCardStatus } from '@/services/wallet/stampLedger.service'
-import { leerPartesDeConfig, type ParteDeConfig } from '@/services/wallet/partesDelPremio'
+import { leerPartes, leerPartesDeConfig, tieneVariasPartes, type ParteDeConfig } from '@/services/wallet/partesDelPremio'
 import { redeemStampReward, vistaPreviaDelCanje } from '@/services/wallet/redeemStampReward.service'
 import { OFERTA_DE_CANJE_CAMBIO, previaDelCanjeEnCuenta, redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { planGateMessage } from '../planGate'
@@ -911,17 +911,22 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       const { stampCardId: _stampCardId, ...estado } = await getStampCardStatus(venueId, customerId)
       const pendientes = await prisma.stampReward.findMany({
         where: { venueId, customerId, status: 'PENDING' },
-        select: { id: true, rewardLabel: true, rewardType: true, expiresAt: true },
+        select: { id: true, rewardLabel: true, rewardType: true, expiresAt: true, parts: true },
         orderBy: { createdAt: 'asc' },
       })
+      // S6 (hz:ca384958:D3): un combo trae el nombre de cada parte; uno de una parte sale exactamente como antes (tool certificada).
+      const rewardsToClaim = pendientes.map(({ parts, ...premio }) => {
+        const nombres = tieneVariasPartes(parts) ? leerPartes(parts)?.map(p => p.nombre) : undefined
+        return nombres ? { ...premio, parts: nombres } : premio
+      })
 
-      return text({ ok: true, ...estado, rewardsToClaim: pendientes })
+      return text({ ok: true, ...estado, rewardsToClaim })
     },
   )
 
   server.tool(
     'redeem_stamp_reward',
-    "Apply a customer's earned stamp-card reward to an OPEN bill, as a discount. This LOWERS what the customer pays, so by DEFAULT it only PREVIEWS what would happen: for a free-product reward it says WHICH item of the bill receives it and how much it takes off; call again with confirm:true to actually apply it. It refuses on a bill that is already paid or partly paid, on a reward that was already claimed or has expired, and on a bill with nothing left to discount. A percentage or fixed-amount reward applies to the whole bill. A free-product reward goes to the product (or the item of the category) the venue chose for it; if the bill does not have that item nothing is applied and it says what to add. Older rewards with no chosen item go to the item that gives the customer the most. Requires loyalty:redeem.",
+    "Apply a customer's earned stamp-card reward to an OPEN bill, as a discount. This LOWERS what the customer pays, so by DEFAULT it only PREVIEWS what would happen: for a free-product reward it says WHICH item of the bill receives it and how much it takes off; call again with confirm:true to actually apply it. It refuses on a bill that is already paid or partly paid, on a reward that was already claimed or has expired, and on a bill with nothing left to discount. A percentage or fixed-amount reward applies to the whole bill. A free-product reward goes to the product (or the item of the category) the venue chose for it; if the bill does not have that item nothing is applied and it says what to add. Older rewards with no chosen item go to the item that gives the customer the most. A combo reward (several items given together) is only redeemed at the register when the sale is charged: its preview lists the parts and offers nothing to confirm. Requires loyalty:redeem.",
     {
       venueId: z.string().describe('Venue where the bill is open (must be in your scope)'),
       orderId: z.string().describe('The open bill to apply the reward to'),
@@ -963,7 +968,8 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         // D1 (dirección A, Codex r2 #8): el canje mismo, deshecho al final: la baja es la del recálculo real (con un % de cuenta, el
         // premio de $70 baja la cuenta $63 porque el % se recalcula sin la pieza regalada). Eso es lo que se enseña y se ata.
         const vista = await vistaPreviaDelCanje(venueId, orderId, rewardId)
-        if (!vista.ok) return text({ ok: false, error: vista.error })
+        // S6: un combo no se ofrece; se enseñan sus partes (sin nada que confirmar).
+        if (!vista.ok) return text({ ok: false, error: vista.error, ...(vista.partes ? { parts: vista.partes } : {}) })
         const { reward: premio, baja: discountAmount } = vista
         const pesos = (n: number) => `$${n.toFixed(2)}`
         let lands: { item: string; discount: number } | { wholeBill: true; type: string; value: number | null; discount: number }

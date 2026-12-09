@@ -600,7 +600,8 @@ export async function vistaPreviaDelCanjeEnTx(
       reward: StampReward
       order: { orderNumber: string; total: Prisma.Decimal; paymentStatus: string }
     }
-  | { ok: false; error: string }
+  /** S6: con un combo, `partes` trae el nombre de cada parte, para enseñarlas sin ofrecer confirmar. */
+  | { ok: false; error: string; partes?: string[] }
 > {
   try {
     // Ronda 2 de Codex r1: la misma guarda que el canje, en el mismo orden: un pedido en línea con la tarjeta apartada tiene un total fijo.
@@ -628,8 +629,11 @@ export async function vistaPreviaDelCanjeEnTx(
     await rechazarPremioConAbonoOCobro(db, venueId, orderId)
     const reward = await db.stampReward.findFirst({ where: { id: rewardId, venueId, customerId } })
     revisarPremio(reward)
-    // S4: el MCP no canjea un combo; la vista previa tampoco lo ofrece.
-    revisarOrigenDelCanje(reward, tieneVariasPartes(reward.parts), { origen: { tipo: 'MCP' } })
+    // S4: el MCP no canjea un combo; la vista previa tampoco lo ofrece. S6: pero sí enseña sus partes (un combo ilegible, sin ellas).
+    if (tieneVariasPartes(reward.parts)) {
+      const partes = leerPartes(reward.parts)?.map(p => p.nombre)
+      return { ok: false, error: MENSAJE_SOLO_EN_LA_CAJA, ...(partes ? { partes } : {}) }
+    }
     const { descuento, base } = await calcularDescuento(db, venueId, order, reward, 'PARTES')
     const { discountAmount, renglonPremiadoId } = montoDelCanje(descuento, base)
     return {
@@ -664,7 +668,10 @@ export async function vistaPreviaDelCanje(
   venueId: string,
   orderId: string,
   rewardId: string,
-): Promise<(Extract<Awaited<ReturnType<typeof vistaPreviaDelCanjeEnTx>>, { ok: true }> & { baja: number }) | { ok: false; error: string }> {
+): Promise<
+  | (Extract<Awaited<ReturnType<typeof vistaPreviaDelCanjeEnTx>>, { ok: true }> & { baja: number })
+  | { ok: false; error: string; partes?: string[] }
+> {
   const vista = await vistaPreviaDelCanjeEnTx(prisma, venueId, orderId, rewardId)
   if (!vista.ok) return vista
   try {
