@@ -4,6 +4,7 @@ import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { turnoAbiertoDelNegocio } from '@/services/shared/turnoDeCaja'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
+import { reservaTraeAnticipoPorAplicar } from './reservationPrepaymentPredicates'
 import { resolveReservationPrepaymentTenderInTx } from './reservationPrepaymentTender'
 
 /** Statuses that do NOT count as "the reservation already has an order". Mirrors the partial unique index. */
@@ -34,7 +35,7 @@ function anticipoAplicable(
   reserva: { depositAmount: Prisma.Decimal | null; depositStatus: string | null; refundStatus: string | null },
   total: Prisma.Decimal,
 ): Prisma.Decimal | null {
-  if (reserva.depositStatus !== 'PAID' || reserva.refundStatus !== null || !reserva.depositAmount) return null
+  if (!reservaTraeAnticipoPorAplicar(reserva) || !reserva.depositAmount) return null
   const aplicado = Prisma.Decimal.min(reserva.depositAmount, total)
   return aplicado.greaterThan(0) ? aplicado : null
 }

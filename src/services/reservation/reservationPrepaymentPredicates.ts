@@ -13,5 +13,21 @@ export function isReservationPrepaymentTenderKind(systemKind: string | null | un
 export const MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA =
   'Este pago se hizo en línea al reservar: se devuelve desde la reservación (deshaz la llegada y cancélala), no desde la caja.'
 
+/**
+ * ¿La reserva trae un anticipo en línea que su cuenta debe traer aplicado? PAGADO, con importe y sin devolución pedida, hecha o
+ * fallida. Una sola regla para quien abre la cuenta (la llegada) y para quien no debe abrirla por otro lado (la venta del POS).
+ */
+export function reservaTraeAnticipoPorAplicar(reserva: {
+  depositStatus: string | null
+  depositAmount: { toString(): string } | number | null
+  refundStatus: string | null
+}): boolean {
+  return reserva.depositStatus === 'PAID' && reserva.refundStatus === null && Number(reserva.depositAmount ?? 0) > 0
+}
+
+export const MENSAJE_LA_RESERVA_TRAE_ANTICIPO =
+  'Esta reservación ya trae un anticipo pagado en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.'
+export const RESERVATION_PREPAYMENT_NEEDS_CHECK_IN = 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN'
+
 export const RESERVATION_PREPAYMENT_REFUND_VIA_RESERVATION = 'RESERVATION_PREPAYMENT_REFUND_VIA_RESERVATION'
 export const RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED = 'RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED'

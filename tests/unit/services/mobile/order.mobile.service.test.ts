@@ -179,6 +179,51 @@ describe('order.mobile.service', () => {
     )
   })
 
+  // hz:fa9494ad:D14: la cuenta de una reserva con anticipo pagado en línea la abre SÓLO su llegada (ahí entra «Pagado en línea»).
+  // Si esta entrada la creara antes, «Llegó» devolvería esa cuenta con el total completo: el cobro doble.
+  it('🔴 rechaza ligar la venta a una reserva con anticipo pagado en línea, sin crear la cuenta', async () => {
+    mockBaseOrderCreate()
+    prismaMock.reservation.findFirst.mockResolvedValue({
+      id: 'res-1',
+      depositStatus: 'PAID',
+      depositAmount: new Decimal(80),
+      refundStatus: null,
+    })
+
+    await expect(
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
+        staffId: 'staff-1',
+        items: [{ productId: 'prod-class', quantity: 1 }],
+        source: 'AVOQADO_ANDROID',
+        reservationId: 'res-1',
+      }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN' })
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['devuelto', { depositStatus: 'REFUNDED', depositAmount: new Decimal(80), refundStatus: 'SUCCEEDED' }],
+    ['con la devolución pedida', { depositStatus: 'PAID', depositAmount: new Decimal(80), refundStatus: 'PENDING' }],
+    ['sin pagar', { depositStatus: 'PENDING', depositAmount: new Decimal(80), refundStatus: null }],
+    ['sin anticipo', { depositStatus: null, depositAmount: null, refundStatus: null }],
+  ])('un anticipo %s no estorba: la venta se liga como siempre', async (_caso, deposito) => {
+    mockBaseOrderCreate()
+    prismaMock.reservation.findFirst.mockResolvedValue({ id: 'res-1', ...deposito })
+
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
+      staffId: 'staff-1',
+      items: [{ productId: 'prod-class', quantity: 1 }],
+      source: 'AVOQADO_ANDROID',
+      reservationId: 'res-1',
+    })
+
+    expect(prismaMock.order.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ reservationId: 'res-1' }) }),
+    )
+  })
+
   it('drops a reservationId that does not belong to the venue (no FK break, sale still created)', async () => {
     mockBaseOrderCreate()
     prismaMock.reservation.findFirst.mockResolvedValue(null) // foreign / unknown

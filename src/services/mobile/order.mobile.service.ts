@@ -1,3 +1,8 @@
+import {
+  MENSAJE_LA_RESERVA_TRAE_ANTICIPO,
+  RESERVATION_PREPAYMENT_NEEDS_CHECK_IN,
+  reservaTraeAnticipoPorAplicar,
+} from '@/services/reservation/reservationPrepaymentPredicates'
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
@@ -2150,8 +2155,12 @@ export async function prepararVentaDeMostrador(
   if (input.reservationId) {
     const reservation = await prisma.reservation.findFirst({
       where: { id: input.reservationId, venueId },
-      select: { id: true },
+      select: { id: true, depositStatus: true, depositAmount: true, refundStatus: true },
     })
+    // hz:fa9494ad:D14: la cuenta de una reserva con anticipo pagado en línea la abre sólo su llegada, que lo aplica. Creada aquí,
+    // «Llegó» la devolvería con el total completo.
+    if (reservation && reservaTraeAnticipoPorAplicar(reservation))
+      throw new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
     if (reservation) {
       linkedReservationId = reservation.id
     } else {
