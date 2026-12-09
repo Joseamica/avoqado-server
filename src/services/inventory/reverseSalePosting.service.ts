@@ -19,9 +19,11 @@
  */
 import { BatchStatus, MovementType, Prisma, RawMaterialMovementType } from '@prisma/client'
 
-import { crearLoteEnTx, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
+import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costRecalculationTrigger.service'
+import { costoPromedioAlEntrar, crearLoteEnTx, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
-import { centavos, interruptorDeLotes } from '@/services/inventory/importeDelLote'
+import { centavos, importeInicial, interruptorDeLotes, repartirEntrada } from '@/services/inventory/importeDelLote'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 
@@ -57,6 +59,44 @@ export const VENTA_CANCELADA = 'ORDER_CANCELLED'
 /** Estados de un vale SALE que todavía puede descontar algo (los que el reclamo y el barrido vuelven a tomar). */
 const VALE_SIN_TERMINAR = ['PENDING', 'APPLYING', 'PARTIAL_FAILED']
 
+/**
+ * Un lote bloqueado por la reversa. Prendido, el mismo candado trae también lo que hace falta para sumarle su importe; apagado esas
+ * tres no se leen (el SQL es el de hoy).
+ */
+type LoteBloqueado = {
+  id: string
+  status: BatchStatus
+  expirationDate: Date | null
+  batchNumber: string
+  remainingQuantity?: Prisma.Decimal
+  costPerUnit?: Prisma.Decimal
+  remainingValue?: Prisma.Decimal | null
+}
+
+/** El importe guardado de un lote bloqueado; uno nulo (nació apagado) toma su importe inicial, como R1. Sólo prendido. */
+function importeGuardado(lote: LoteBloqueado | undefined): Prisma.Decimal {
+  // Todo lote del que salió la venta se bloqueó arriba (mismo venue): sin él no hay de dónde partir, y no se inventa.
+  if (!lote) throw new Error('Lotes con importe: el lote al que regresa la venta cancelada no se bloqueó')
+  if (lote.remainingValue != null) return new Prisma.Decimal(lote.remainingValue)
+  return importeInicial({ remainingQuantity: lote.remainingQuantity ?? 0, costPerUnit: lote.costPerUnit ?? 0 }, [])
+}
+
+/** Lo que hace falta, por insumo, para promediar su costo después de que le regresa lo vendido (sólo prendido). */
+type PromedioDelInsumo = {
+  saldoAntes: Prisma.Decimal
+  costoAntes: Prisma.Decimal
+  producedInHouse: boolean
+  saldoDespues: Prisma.Decimal
+  /** Lo que regresó con costo y no pagó deuda, a su importe. */
+  valorQueQueda: Prisma.Decimal
+  /** Lo que regresó SIN costo (salió a $0 o con costo desconocido) y quedó en un lote: no entra al saldo del promedio. */
+  sinCostoQueQueda: Prisma.Decimal
+  /** Importe y cantidad de lo que regresó con costo: su costo por unidad es el de «lo que llega». */
+  importe: Prisma.Decimal
+  cantidad: Prisma.Decimal
+  entroConPrecio: boolean
+}
+
 export interface ReverseResult {
   outcome: ReverseOutcome
   /** Cuántos movimientos de devolución se escribieron. */
@@ -75,8 +115,9 @@ export async function reverseSalePosting(params: {
 
   try {
     // Repite la transacción COMPLETA si Postgres la elige como víctima de un bloqueo mutuo (40P01): todo lo suyo se deshizo.
-    return await withDeadlockRetry(
-      async tx => {
+    // Prendido, el cuerpo devuelve también los insumos cuyo costo cambió: sus recetas se recalculan DESPUÉS de confirmar.
+    const { insumosConCostoNuevo = [], ...resultado } = await withDeadlockRetry(
+      async (tx): Promise<ReverseResult & { insumosConCostoNuevo?: string[] }> => {
         // 🔴 1. El candado del vale SALE, PRIMERO y dentro de la transacción (hz:a66e7173:D1). Cada descuento de la venta
         // bloquea esta misma fila con su cerca (`assertPostingFence`) mientras escribe: aquí se espera a que termine el que
         // esté en curso, y lo que se lee después ya trae todo lo que descontó. Antes se leía FUERA de la transacción: con la
@@ -183,9 +224,16 @@ export async function reverseSalePosting(params: {
         // Agrupado por lote: la venta pudo tomar del MISMO lote en varias líneas (producto y
         // modificador con el mismo ingrediente), y actualizarlo dos veces por separado deja
         // `previousStock`/`newStock` incoherentes en el kardex.
+        // `salio` es lo que esas salidas se llevaron (Σ −costImpact; una sin costo guardado cuenta $0): prendido, eso regresa.
         const porLote = new Map<
           string,
-          { batchId: string | null; rawMaterialId: string; unit: (typeof deducciones.materia)[number]['unit']; cantidad: Prisma.Decimal }
+          {
+            batchId: string | null
+            rawMaterialId: string
+            unit: (typeof deducciones.materia)[number]['unit']
+            cantidad: Prisma.Decimal
+            salio: Prisma.Decimal
+          }
         >()
         for (const m of deducciones.materia) {
           const clave = `${m.rawMaterialId}::${m.batchId ?? 'sin-lote'}`
@@ -195,6 +243,7 @@ export async function reverseSalePosting(params: {
             rawMaterialId: m.rawMaterialId,
             unit: m.unit,
             cantidad: (previo?.cantidad ?? new Prisma.Decimal(0)).add(m.quantity.abs()),
+            salio: (previo?.salio ?? new Prisma.Decimal(0)).sub(m.costImpact ?? 0),
           })
         }
 
@@ -209,14 +258,14 @@ export async function reverseSalePosting(params: {
             : a.rawMaterialId.localeCompare(b.rawMaterialId),
         )
         const lotes = devoluciones.filter(d => d.batchId)
-        const estadoDelLote = new Map<string, { status: BatchStatus; expirationDate: Date | null; batchNumber: string }>()
+        const estadoDelLote = new Map<string, LoteBloqueado>()
         const fueraDeLaVenta = new Map<string, { batchNumber: string; estado: 'retenido' | 'caducado' }>()
         if (lotes.length > 0) {
           // Se toman en el orden en que los toman la venta y la salida de traslados (fecha de recepción, luego id).
-          const bloqueados = await tx.$queryRaw<
-            Array<{ id: string; status: BatchStatus; expirationDate: Date | null; batchNumber: string }>
-          >`
-            SELECT id, status, "expirationDate", "batchNumber" FROM "StockBatch"
+          // Prendido, el mismo candado trae lo que hace falta para sumarle su importe (apagado, `Prisma.empty`: el SQL de hoy).
+          const importeDelLote = prendido ? Prisma.sql`, "remainingQuantity", "costPerUnit", "remainingValue"` : Prisma.empty
+          const bloqueados = await tx.$queryRaw<LoteBloqueado[]>`
+            SELECT id, status, "expirationDate", "batchNumber"${importeDelLote} FROM "StockBatch"
             WHERE id IN (${Prisma.join(lotes.map(d => d.batchId!))}) AND "venueId" = ${venueId}
             ORDER BY "receivedDate" ASC, id ASC
             FOR UPDATE
@@ -240,6 +289,9 @@ export async function reverseSalePosting(params: {
             data: {
               remainingQuantity: { increment: d.cantidad },
               ...(caducaAhora ? { status: BatchStatus.EXPIRED, depletedAt: null } : {}),
+              // Prendido (spec §5): lo que llega a un lote retenido o caducado suma TODO a su importe guardado (no paga deuda: no
+              // entra al disponible) y su movimiento sigue en cantidad 0 e importe 0. Liberarlo regresa todo el importe.
+              ...(prendido ? { remainingValue: importeGuardado(lote).add(centavos(d.salio)) } : {}),
             },
           })
           fueraDeLaVenta.set(d.batchId!, {
@@ -248,6 +300,8 @@ export async function reverseSalePosting(params: {
           })
         }
 
+        const promedios = new Map<string, PromedioDelInsumo>()
+        const insumosConCostoNuevo: string[] = []
         for (const d of devoluciones) {
           const fuera = d.batchId ? fueraDeLaVenta.get(d.batchId) : undefined
           if (fuera) {
@@ -287,8 +341,12 @@ export async function reverseSalePosting(params: {
           // D14: una venta por receta pudo dejar el insumo en negativo (lo que restó SIN lote). Lo que regresa es una entrada
           // más y paga primero esa deuda: si el saldo ANTES de regresar era negativo, sólo lo que sobra vuelve a un lote.
           // Sin esto el saldo y los lotes dejan de cuadrar (p. ej. el lote volvía a 2 con el saldo en −1).
-          const { quedaEnLote } = pagarDeudaAlEntrar(mp.currentStock.sub(d.cantidad), d.cantidad)
+          const { pagado, quedaEnLote } = pagarDeudaAlEntrar(mp.currentStock.sub(d.cantidad), d.cantidad)
           let batchId = d.batchId
+          // Prendido (spec §5): regresa lo que se llevaron esas salidas (I); R2 lo reparte con lo que pagó deuda con el saldo de
+          // ANTES, y sólo `valorDelLote` va a un lote. El movimiento lleva I entero (I1: lo demás es lo que pagó deuda).
+          const importe = centavos(d.salio)
+          const { valorDelLote } = repartirEntrada(importe, d.cantidad, pagado)
 
           if (d.batchId && quedaEnLote.greaterThan(0)) {
             // Al lote EXACTO del que salió (ya bloqueado arriba). Y si estaba agotado vuelve a ACTIVE con su
@@ -300,14 +358,14 @@ export async function reverseSalePosting(params: {
                 remainingQuantity: { increment: quedaEnLote },
                 status: BatchStatus.ACTIVE,
                 depletedAt: null,
+                ...(prendido ? { remainingValue: importeGuardado(estadoDelLote.get(d.batchId)).add(valorDelLote) } : {}),
               },
             })
           } else if (!d.batchId && quedaEnLote.greaterThan(0)) {
             // Salió SIN lote (el faltante de la venta, D14) y la deuda ya la pagó una entrada posterior: lo que regresa
             // necesita un lote para seguir cuadrando, al costo vigente (igual que la reversa de un vale por área). Con el
             // saldo ya subido arriba, `crearLoteEnTx` no ve deuda y no vuelve a descontar. Lote NUEVO: no cruza candados.
-            // T8: provisional, lo que regresa al lote vale el costo vigente × lo que queda en él, a centavos (como el lote de hoy).
-            const importe = prendido ? centavos(mp.costPerUnit.mul(quedaEnLote)) : undefined
+            // Prendido, nace con lo que le toca de lo que salió (`valorDelLote`), no con el costo vigente.
             const lote = await crearLoteEnTx(
               venueId,
               d.rawMaterialId,
@@ -317,15 +375,39 @@ export async function reverseSalePosting(params: {
                 costPerUnit: mp.costPerUnit.toNumber(),
                 receivedDate: new Date(),
                 prendido,
-                importe,
+                importe: prendido ? valorDelLote : undefined,
               },
               tx,
             )
             batchId = lote.id
           }
 
-          // T8: este movimiento lleva TODO lo que regresa (`d.cantidad`), no sólo lo que fue al lote nuevo; su `costImpact` (hoy
-          // ninguno) lo decide T8 con el crédito del regreso.
+          if (prendido) {
+            const previo = promedios.get(d.rawMaterialId)
+            const p: PromedioDelInsumo = previo ?? {
+              saldoAntes: mp.currentStock.sub(d.cantidad),
+              costoAntes: mp.costPerUnit,
+              producedInHouse: mp.producedInHouse,
+              saldoDespues: mp.currentStock,
+              valorQueQueda: new Prisma.Decimal(0),
+              sinCostoQueQueda: new Prisma.Decimal(0),
+              importe: new Prisma.Decimal(0),
+              cantidad: new Prisma.Decimal(0),
+              entroConPrecio: false,
+            }
+            p.saldoDespues = mp.currentStock
+            if (importe.greaterThan(0)) {
+              p.valorQueQueda = p.valorQueQueda.add(valorDelLote)
+              p.importe = p.importe.add(importe)
+              p.cantidad = p.cantidad.add(d.cantidad)
+              if (quedaEnLote.greaterThan(0)) p.entroConPrecio = true
+            } else {
+              p.sinCostoQueQueda = p.sinCostoQueQueda.add(quedaEnLote)
+            }
+            promedios.set(d.rawMaterialId, p)
+          }
+
+          // Este movimiento lleva TODO lo que regresa (`d.cantidad`), no sólo lo que fue a un lote; prendido, con su importe I.
           await tx.rawMaterialMovement.create({
             data: {
               rawMaterialId: d.rawMaterialId,
@@ -339,9 +421,28 @@ export async function reverseSalePosting(params: {
               reason: `Devolución por venta cancelada: ${reason}`,
               reference: orderId,
               createdBy: staffId ?? null,
+              ...(prendido ? { costImpact: importe } : {}),
             },
           })
           escritos++
+        }
+
+        // Prendido: el costo del insumo promedia lo que había con lo que regresó, con la MISMA regla que una compra o un traslado
+        // (hz:a66e7173:D10). El insumo ya está bloqueado por esta transacción (su `update` de arriba): no es un candado nuevo. Sólo
+        // se escribe si cambia: una cancelación al mismo costo no recalcula recetas.
+        for (const [rawMaterialId, p] of promedios) {
+          const costoDeLoQueLlega = p.cantidad.greaterThan(0) ? p.importe.div(p.cantidad) : p.costoAntes
+          const costo = costoPromedioAlEntrar(
+            p.saldoAntes,
+            p.costoAntes,
+            p.valorQueQueda,
+            p.saldoDespues.sub(p.sinCostoQueQueda),
+            costoDeLoQueLlega,
+          ).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
+          const conCosto = (costo.greaterThan(0) || p.entroConPrecio) && !p.producedInHouse
+          if (!conCosto || costo.equals(p.costoAntes)) continue
+          await tx.rawMaterial.update({ where: { id: rawMaterialId }, data: { costPerUnit: costo, avgCostPerUnit: costo } })
+          insumosConCostoNuevo.push(rawMaterialId)
         }
 
         await tx.inventoryPostingLine.create({
@@ -355,7 +456,7 @@ export async function reverseSalePosting(params: {
           },
         })
 
-        return { outcome: 'REVERSED' as const, movements: escritos }
+        return { outcome: 'REVERSED' as const, movements: escritos, insumosConCostoNuevo }
       },
       // 15 s: el primer paso ESPERA el candado del vale, que un descuento en curso tiene mientras escribe. Con los 5 s por omisión
       // la devolución vencía esperando, se deshacía entera y quien cancela se tragaba el error: la venta cancelada quedaba
@@ -364,6 +465,8 @@ export async function reverseSalePosting(params: {
       // cierra es la marca «inventario devuelto» que completa el barrido (familia 2b de D1), no un plazo mayor.
       { etiqueta: 'reverseSalePosting', timeout: 15_000 },
     )
+    if (insumosConCostoNuevo.length > 0) recalcularRecetasDeInsumosSinEsperar(venueId, insumosConCostoNuevo)
+    return resultado
   } catch (error) {
     // P2002 = el UNIQUE del posting de arriba: alguien ya revirtió esta orden. La
     // transacción entera se deshizo, así que NADA se devolvió dos veces. Sólo si esa reversa EXISTE: otro UNIQUE de la

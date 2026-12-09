@@ -1300,6 +1300,8 @@ export async function cancelAreaTicket(venueId: string, ticketId: string, input:
 
   const settings = await getSettingsRecord(venueId)
   const wastes = settings?.recordWasteOnCancel === true
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por cancelación; baja a cada reserva que regresa.
+  const { prendido } = interruptorDeLotes()
 
   const cancelled = await prisma.$transaction(async tx => {
     // Mismo patrón que cancelAreaTicketCheckout: lock pesimista + relectura
@@ -1338,7 +1340,7 @@ export async function cancelAreaTicket(venueId: string, ticketId: string, input:
         if (reservation.inventoryKind === AreaTicketInventoryTarget.QUANTITY_INVENTORY) {
           await releaseQuantityReservation(tx, venueId, reservation, ticketId, wastes, staffId ?? undefined)
         } else {
-          await releaseRawMaterialReservation(tx, venueId, reservation, ticketId, wastes, staffId ?? undefined)
+          await releaseRawMaterialReservation(tx, venueId, reservation, ticketId, wastes, prendido, staffId ?? undefined)
         }
       } else {
         // ACTIVE: la ruta AVOQADO reserva sin pagar todavía. Nunca tocó
@@ -3554,6 +3556,11 @@ const COSTO_MAXIMO_DECIMAL_10_4 = new Prisma.Decimal('999999.9999')
  * - el promedio es negativo, o él o el promedio por la cantidad que regresa no cabe en su columna: el lote de regreso no
  *   podría volver a salir de una vez (su USAGE no cabría) y la cancelación misma tronaría al guardar su ajuste.
  * Caer al vigente es exactamente lo que se hacía antes de D39.
+ *
+ * Prendido (lotes con importe, hz:77bc0e80:D41, T8a): el regreso vale lo que se llevaron sus salidas, Σ `−costImpact` a centavos
+ * (`importe`; una salida sin costo guardado entra al vigente). Con R1 una salida de lote se lleva su parte del importe en centavos,
+ * no `cantidad × costo del lote`, así que esa comparación (±0.0001) ya no aplica: sólo se revisan cantidades y unidades. Si lo
+ * guardado no es de fiar, `centavos(vigente × cantidad)`. Apagado, `importe` no existe y la consulta es la de hoy.
  * Las salidas se buscan en una ventana de minutos alrededor de la primera: la misma transacción las escribió, y así la consulta
  * no recorre el historial entero del insumo (sólo hay índice por insumo y por fecha, no por `reference`).
  */
@@ -3562,14 +3569,28 @@ async function costoConQueSalioLaReserva(
   venueId: string,
   reservation: { id: string; inventoryId: string; quantityBaseUnits: Prisma.Decimal; inventoryMovementId: string | null },
   material: { unit: string; costPerUnit: Prisma.Decimal },
-): Promise<Prisma.Decimal> {
+  prendido: boolean,
+): Promise<{ porUnidad: Prisma.Decimal; importe: Prisma.Decimal | undefined }> {
   const vigente = new Prisma.Decimal(material.costPerUnit)
-  if (!reservation.inventoryMovementId) return vigente
+  // Prendido, lo que regresa al costo vigente vale `centavos(vigente × cantidad)`; apagado, no hay importe.
+  const alVigente = () => ({
+    porUnidad: vigente,
+    importe: prendido ? aCentavos(vigente.mul(reservation.quantityBaseUnits)) : undefined,
+  })
+  if (!reservation.inventoryMovementId) return alVigente()
+  // Prendido: suma lo que se llevaron (`salio`) y no compara el costImpact contra el costo del lote. Apagado: `Prisma.empty`, el SQL
+  // de hoy.
+  const loQueSalio = prendido ? Prisma.sql`SUM(-m."costImpact") FILTER (WHERE m."costImpact" IS NOT NULL) AS salio,` : Prisma.empty
+  const cuadraConElLote = prendido
+    ? Prisma.empty
+    : Prisma.sql`OR (m."costImpact" IS NOT NULL AND ABS(m."costImpact" - m.quantity * b."costPerUnit") > 0.0001)`
   const [fila] = await tx.$queryRaw<
     Array<{
       cantidad: Prisma.Decimal | null
       cantidadConCosto: Prisma.Decimal | null
       costo: Prisma.Decimal | null
+      /** Sólo prendido. */
+      salio?: Prisma.Decimal | null
       noCuadran: bigint | number | null
     }>
   >`
@@ -3584,10 +3605,11 @@ async function costoConQueSalioLaReserva(
            SUM(-m.quantity) FILTER (WHERE m."costImpact" IS NOT NULL) AS "cantidadConCosto",
            SUM(CASE WHEN b.id IS NOT NULL THEN -m.quantity * b."costPerUnit" ELSE -m."costImpact" END)
              FILTER (WHERE m."costImpact" IS NOT NULL) AS costo,
+           ${loQueSalio}
            COUNT(*) FILTER (
              WHERE m.unit::text <> ${material.unit}
                 OR b.unit::text <> ${material.unit}
-                OR (m."costImpact" IS NOT NULL AND ABS(m."costImpact" - m.quantity * b."costPerUnit") > 0.0001)
+                ${cuadraConElLote}
            ) AS "noCuadran"
       FROM "RawMaterialMovement" m
       LEFT JOIN "StockBatch" b ON b.id = m."batchId"
@@ -3601,7 +3623,7 @@ async function costoConQueSalioLaReserva(
   `
   const cantidad = new Prisma.Decimal(fila?.cantidad ?? 0)
   const cantidadConCosto = new Prisma.Decimal(fila?.cantidadConCosto ?? 0)
-  if (cantidadConCosto.lessThanOrEqualTo(0)) return vigente
+  if (cantidadConCosto.lessThanOrEqualTo(0)) return alVigente()
   const deFiar =
     cantidad.toDecimalPlaces(3).equals(new Prisma.Decimal(reservation.quantityBaseUnits).toDecimalPlaces(3)) &&
     Number(fila?.noCuadran ?? 0) === 0
@@ -3613,18 +3635,22 @@ async function costoConQueSalioLaReserva(
       cantidadReserva: new Prisma.Decimal(reservation.quantityBaseUnits).toString(),
       salidasQueNoCuadran: Number(fila?.noCuadran ?? 0),
     })
-    return vigente
+    return alVigente()
   }
-  const costo = new Prisma.Decimal(fila?.costo ?? 0).add(cantidad.sub(cantidadConCosto).mul(vigente))
+  const sinCosto = cantidad.sub(cantidadConCosto).mul(vigente)
+  const costo = new Prisma.Decimal((prendido ? fila?.salio : fila?.costo) ?? 0).add(sinCosto)
   const porUnidad = costo.div(cantidad).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
+  const importe = prendido ? aCentavos(costo) : undefined
   if (
     porUnidad.isNegative() ||
     porUnidad.greaterThan(COSTO_POR_UNIDAD_MAXIMO) ||
-    porUnidad.mul(reservation.quantityBaseUnits).toDecimalPlaces(4).greaterThan(COSTO_MAXIMO_DECIMAL_10_4)
+    porUnidad.mul(reservation.quantityBaseUnits).toDecimalPlaces(4).greaterThan(COSTO_MAXIMO_DECIMAL_10_4) ||
+    // Prendido el movimiento lleva el importe: también debe caber en su columna.
+    (importe !== undefined && importe.greaterThan(COSTO_MAXIMO_DECIMAL_10_4))
   ) {
-    return vigente
+    return alVigente()
   }
-  return porUnidad
+  return { porUnidad, importe }
 }
 
 /**
@@ -3679,6 +3705,8 @@ async function releaseRawMaterialReservation(
   reservation: { id: string; inventoryId: string; quantityBaseUnits: Prisma.Decimal; inventoryMovementId: string | null },
   ticketId: string,
   wastes: boolean,
+  // Lotes con importe (hz:77bc0e80:D41): la lectura de `cancelAreaTicket`, una por cancelación.
+  prendido: boolean,
   staffId?: string,
 ) {
   const reference = `area-ticket-cancel:${ticketId}`
@@ -3717,11 +3745,9 @@ async function releaseRawMaterialReservation(
 
   // Regresa al costo con que SALIÓ, no al vigente (hz:fadcb147:D39): si el insumo bajó de precio desde la emisión, el lote de
   // regreso al vigente dejaba el inventario valuado de menos (y de más si subió).
-  const costoDelRegreso = await costoConQueSalioLaReserva(tx, venueId, reservation, material)
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor para el lote y su movimiento.
-  const { prendido } = interruptorDeLotes()
-  // T8: provisional, el regreso vale lo que hoy dice su movimiento (costo con que salió × cantidad), a centavos.
-  const importe = prendido ? aCentavos(costoDelRegreso.mul(reservation.quantityBaseUnits)) : undefined
+  // Prendido, `importe` es lo que se llevaron sus salidas (spec §5, D39): el lote nuevo lo reparte con la deuda (R2) y el movimiento
+  // lo lleva entero (I1).
+  const { porUnidad: costoDelRegreso, importe } = await costoConQueSalioLaReserva(tx, venueId, reservation, material, prendido)
   const batch = await createStockBatch(
     venueId,
     reservation.inventoryId,
