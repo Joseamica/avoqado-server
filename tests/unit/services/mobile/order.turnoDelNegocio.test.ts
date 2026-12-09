@@ -28,7 +28,7 @@ import { createOrderWithItems, splitOrderItems, splitOrderBySeat } from '@/servi
 import { prismaMock } from '../../../__helpers__/setup'
 
 const VENUE = 'venue-1'
-const TURNO = { venueId: VENUE, status: 'OPEN', endTime: null }
+const TURNO = { venueId: VENUE, cashRegisterId: null, status: 'OPEN', endTime: null }
 
 const PRODUCTO = {
   id: 'prod-1',

@@ -41,7 +41,22 @@ describe('getEndOfDaySummary · vales sin cobrar', () => {
     const r: any = await getEndOfDaySummary('venue-1')
 
     expect(r).not.toHaveProperty('unpaidAreaTickets')
-    expect(Object.keys(r).sort()).toEqual(['clockedInStaff', 'from', 'openChecks', 'openDrawers', 'readyToClose', 'sales', 'to'])
+    // Varias cajas (Task 8) suma campos ADITIVOS; los de siempre siguen todos.
+    expect(Object.keys(r).sort()).toEqual(
+      [
+        'clockedInStaff',
+        'from',
+        'openChecks',
+        'openDrawers',
+        'readyToClose',
+        'sales',
+        'to',
+        'listoParaCerrar',
+        'porCaja',
+        'porCajaTotal',
+        'sinCajaCents',
+      ].sort(),
+    )
     expect(prismaMock.areaTicket.findMany).not.toHaveBeenCalled()
   })
 

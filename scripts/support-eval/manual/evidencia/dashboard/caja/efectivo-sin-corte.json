@@ -1,0 +1,183 @@
+{
+  "pagina": "dashboard/caja/efectivo-sin-corte",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "484706674fe67844194a6f42a376bc132050e557",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 252,
+      "cita": "\"title\": \"Efectivo sin corte\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Shift/components/CashDrawerSection.tsx",
+      "linea": 242,
+      "cita": "<EfectivoSinCorte />"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 254,
+      "cita": "\"day\": \"Día\","
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-server/src/services/shared/efectivoSinCorte.ts",
+      "linea": 79,
+      "cita": "/** Día de negocio (YYYY-MM-DD, 4:00 a 4:00 en la zona de la sucursal). */"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 257,
+      "cita": "\"total_other\": \"{{count}} movimientos · {{amount}}\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 260,
+      "cita": "\"time\": \"Hora del cobro\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 258,
+      "cita": "\"viewSale\": \"Ver venta\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Shift/components/EfectivoSinCorte.tsx",
+      "linea": 145,
+      "cita": "<th className=\"px-4 py-2 font-medium\">{t('drawer.device')}</th>"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 264,
+      "cita": "\"by\": \"Cobró\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Shift/components/EfectivoSinCorte.tsx",
+      "linea": 177,
+      "cita": "{lista.isFetchingNextPage ? t('drawer.loading') : t('drawer.after.more')}"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/services/shared/avisosDeCaja.ts",
+      "linea": 327,
+      "cita": "title: devolucion ? 'Una devolución en efectivo no quedó en ningún corte' : 'Un cobro en efectivo no quedó en ningún corte',"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/services/shared/avisosDeCaja.ts",
+      "linea": 331,
+      "cita": "actionLabel: 'Ver el efectivo sin corte',"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/services/shared/avisosDeCaja.ts",
+      "linea": 330,
+      "cita": "actionUrl: `/venues/${venue.slug}/shifts?fecha=${diaDeNegocioDe(new Date(p.hora), venue.timezone || 'America/Mexico_City')}`,"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "shifts:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 240
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "src/pages/Shift/components/EfectivoSinCorte.tsx",
+      "linea": 56
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 9144
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Sin payments:read la sección no se pinta",
+      "archivo": "src/pages/Shift/components/EfectivoSinCorte.tsx",
+      "linea": 91
+    },
+    {
+      "ruta": "Destinatarios: OWNER y ADMIN, sólo si la sucursal alguna vez tuvo caja, uno por pago",
+      "archivo": "avoqado-server/src/services/shared/avisosDeCaja.ts",
+      "linea": 6
+    },
+    {
+      "ruta": "Texto del aviso: «… no entró a ninguna caja. Revísalo en «Efectivo sin corte», en Turnos de caja. Si después se abre la caja ese mismo día, puede sumarse sola a esa apertura y ya no salir en esa lista.»",
+      "archivo": "avoqado-server/src/services/shared/avisosDeCaja.ts",
+      "linea": 328
+    },
+    {
+      "ruta": "Vacío",
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 255
+    },
+    {
+      "ruta": "Sin shifts:read la ruta dice «Acceso denegado»",
+      "archivo": "src/locales/es/common.json",
+      "linea": 675
+    },
+    {
+      "ruta": "En la tablet: el Cierre del día trae el total de lo que no entró a ninguna caja (fila «Sin caja»)",
+      "archivo": "avoqado-server/src/services/mobile/end-of-day.mobile.service.ts",
+      "linea": 145
+    },
+    {
+      "ruta": "Al abrir la caja ese mismo día, lo cobrado antes de abrir se anota en esa caja con la nota «Antes de abrir la caja · HH:mm» y deja de salir en la lista",
+      "archivo": "avoqado-server/src/services/shared/cashDrawerPosting.ts",
+      "linea": 1188
+    },
+    {
+      "ruta": "La hoja «Abrir caja» de la tablet recibe del SERVIDOR lo cobrado antes de abrir («Hoy ya se cobraron $… … Se suman solos»)",
+      "archivo": "avoqado-server/src/services/mobile/cash-drawer.mobile.service.ts",
+      "linea": 182
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR local propio en el 3052 (rama d1-ronda4-servidor: 3c9489bac en la vuelta 1, 952627dec en la vuelta 2) y DASHBOARD en un vite propio en el 5901 (rama d1-caja-c: ef1dc286 en la vuelta 1, 74ae0af8 en la vuelta 2; el sourceRef 48470667 es 74ae0af8 más develop, que no toca Turnos ni Dispositivos), base desechable",
+    "fecha": "2026-12-09",
+    "fotos": [
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/D-10-campana-sin-corte.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/D-11-a-campana-abierta.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/D-11-b-al-abrir-el-aviso.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/H-30-sincorte-a-pagina1.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/H-30-sincorte-b-ver-mas.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/H-30-sincorte-c-dia-2026-12-03.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/H-30-sincorte-c-dia-2026-12-05.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/H-53-375-sin-corte.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/H-60-sin-permiso-kitchen.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/H-61-viewer-sin-payments-read.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-5-0-sin-corte-antes-del-aviso.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-5-1-a-campana.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-5-1-b-al-abrir-la-liga.png"
+    ],
+    "filasCreadas": [
+      "Payment cmxgigbd900e9gto1iijak4b2 (vuelta 2): $100 en efectivo sin caja abierta; 2 Notification («Un cobro en efectivo no quedó en ningún corte», dueño y administrador) con liga ?fecha=2026-12-09",
+      "Vuelta 1: 2 cobros en efectivo de aparatos con la caja «Ninguna» (Payment.sinCaja=true), los que lista «Efectivo sin corte» ese día"
+    ],
+    "nota": "Navegador propio (Playwright, perfil aparte), sucursal de prueba. Vuelta 2: texto real del aviso «Un cobro en efectivo por $100.00 del 9 dic, 01:18 p.m. no entró a ninguna caja. Revísalo en «Efectivo sin corte», en Turnos de caja. Si después se abre la caja ese mismo día, puede sumarse sola a esa apertura y ya no salir en esa lista.»; *Ver el efectivo sin corte* lleva a ?fecha=2026-12-09 en 1.2 s con el cobro arriba. Vuelta 1: la lista con hora, aparato y quién cobró; *Ver más* con la página forzada a 1 trae la 2.ª página (525 ms); otro día cambia la URL; un día vacío dice «No hay efectivo sin corte en este día.»; sin payments:read la sección no se pinta (API 403); COCINA ve «Acceso denegado». El caso de la pregunta nueva se midió en la vuelta 1 (WARN D-2): $50 cobrados sin caja a las 11:00, aviso a las 11:04, la caja se abrió a las 11:14 y el $50 entró a esa caja («Antes de abrir la caja · 11:00»); la lista ya no lo enseña. WARN que sigue (H-1): a 375 px no se ven Importe, Aparato ni Cobró sin deslizar la tabla. NO PROBADO: la fila «Sin caja» del Cierre del día en la tablet."
+  },
+  "codex": {
+    "lote": 17,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

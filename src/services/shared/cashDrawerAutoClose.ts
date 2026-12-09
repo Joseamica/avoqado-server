@@ -65,6 +65,9 @@ import logger from '../../config/logger'
 import { DEFAULT_TIMEZONE, formatInVenueTimezone, isValidTimezone } from '../../utils/datetime'
 import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 import defaultPrisma from '../../utils/prismaClient'
+import { olvidarCajasAbiertas } from './cajasAbiertasEnMemoria'
+import { subirVersionDeCajas } from './versionDeCajas'
+import { eventosDelCorte } from './eventosDelCorte'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 
 // ============================================================================
@@ -215,7 +218,7 @@ export async function autoCloseStaleDrawerSessions(options: AutoCloseOptions = {
           deviceName: true,
           venue: { select: { name: true, timezone: true } },
           // El último movimiento es lo que dice si la caja SIGUE en uso.
-          events: { select: { createdAt: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+          events: eventosDelCorte({ select: { createdAt: true }, orderBy: { createdAt: 'desc' }, take: 1 }),
         },
         orderBy: [{ openedAt: 'asc' }, { id: 'asc' }],
         take: maxSessions,
@@ -286,18 +289,24 @@ export async function autoCloseStaleDrawerSessions(options: AutoCloseOptions = {
       //
       // 🔴 `actualAmount` y `overShort` NO aparecen en `data` a propósito: se quedan
       // en NULL. Escribir 0 sería inventar que alguien contó y había cero.
-      const result = await prisma.cashDrawerSession.updateMany({
-        where: { id: session.id, status: 'OPEN' },
-        data: {
-          status: 'CLOSED',
-          closedAt: now,
-          closedByStaffId: null,
-          closedByName: AUTO_CLOSED_BY_NAME,
-          closingNote: note,
-        },
+      // hz:de3ca3e4:D1 (salida A, S1): si la cerró, el número de las cajas sube en la MISMA transacción, como última escritura.
+      const result = await prisma.$transaction(async tx => {
+        const cerrada = await tx.cashDrawerSession.updateMany({
+          where: { id: session.id, status: 'OPEN' },
+          data: {
+            status: 'CLOSED',
+            closedAt: now,
+            closedByStaffId: null,
+            closedByName: AUTO_CLOSED_BY_NAME,
+            closingNote: note,
+          },
+        })
+        if (cerrada.count === 1) await subirVersionDeCajas(tx, session.venueId)
+        return cerrada
       })
 
       if (result.count === 1) {
+        olvidarCajasAbiertas(session.venueId) // el siguiente sondeo de la sucursal ya la ve cerrada
         summary.closed += 1
         summary.closedSessions.push(report)
         logger.warn('💵 [CASH-DRAWER] Caja cerrada automáticamente: nadie la cerró', {

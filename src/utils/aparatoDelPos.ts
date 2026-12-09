@@ -50,7 +50,24 @@ const anotarUpsert = ({ args, query }: Upsert) => {
 }
 
 /**
- * La única pieza que escribe `createdByDeviceUid`. Va ANTES de `extensionCancellableTransactions` en `prismaClient.ts`: esa
+ * Varias cajas (hz:de3ca3e4:D1): pone en el create de un pago la caja y la hora que `prepararCajaDelCobro` (`cajaDelCobro.ts`) dejó
+ * resueltas en el contexto, UNA vez y sólo si el pago es de la misma sucursal. Un valor explícito gana. Sin nada preparado, el pago
+ * queda como hoy (principal, sin hora).
+ * ponytail: acoplado por contexto al siguiente `payment.create`; si un escritor prepara y no crea, lo preparado lo limpia el
+ * siguiente `marcarCobroDeLaPeticion` (cada petición o intento) o lo toma el siguiente create de la sucursal en esa petición.
+ */
+export function conCobroPreparado<T>(data: T): T {
+  const ctx = getContext()
+  const p = ctx?.cobroPreparado
+  if (!p || !data || typeof data !== 'object' || (data as Datos).venueId !== p.venueId) return data
+  ctx.cobroPreparado = undefined
+  return { cashRegisterId: p.cashRegisterId, sinCaja: p.sinCaja, horaDelCobro: p.horaDelCobro, ...(data as Datos) } as T
+}
+
+const anotarPago = ({ args, query }: Escritura) => anotar({ args: { ...args, data: conCobroPreparado(args.data) }, query })
+
+/**
+ * La única pieza que escribe `createdByDeviceUid` (y, en el pago, la caja del cobro). Va ANTES de `extensionCancellableTransactions` en `prismaClient.ts`: esa
  * extensión abre las transacciones con su cliente padre, y así el `tx` de `$transaction(async tx => …)` (el abono de Mesas) también
  * la ve. Las escrituras anidadas (`order.create({ data: { payments: { create } } })`) no pasan por aquí: hoy no hay.
  *
@@ -61,6 +78,6 @@ export const extensionAparatoDelPos = {
   name: 'aparatoDelPos',
   query: {
     order: { create: anotar, createMany: anotar, createManyAndReturn: anotar, upsert: anotarUpsert },
-    payment: { create: anotar, createMany: anotar, createManyAndReturn: anotar, upsert: anotarUpsert },
+    payment: { create: anotarPago, createMany: anotar, createManyAndReturn: anotar, upsert: anotarUpsert },
   },
 } as const
