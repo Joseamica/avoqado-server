@@ -26,6 +26,7 @@ import {
   comoJson,
   esFilaDeValeV7,
   estaRegalado,
+  fueraDeLaBaseDeCuenta,
   ambitoDeLosRenglones,
   importesDeLasFilas,
   nuevoRepartoDeCuenta,
@@ -72,6 +73,11 @@ interface OrderContext {
   taxAmount?: number
   /** R8: lo ya regalado dentro de `subtotal`; sólo la base de un % lo descuenta. Ausente = 0 (contextos armados a mano). */
   subtotalRegalado?: number
+  /**
+   * hz:feb65e93:D1: lo que la base de un % de CUENTA deja fuera de `subtotal` (descuento propio de cada renglón, lo regalado y todo lo
+   * dirigido; `fueraDeLaBaseDeCuenta`). Ausente = `subtotalRegalado` (contextos armados a mano).
+   */
+  subtotalFueraDeCuenta?: number
 }
 
 interface OrderItemContext {
@@ -89,6 +95,8 @@ interface OrderItemContext {
   regalado?: boolean
   /** D1 (hz:6d7988af): lo ya regalado del renglón en pesos (R8 entero, o la pieza de un premio de sellos). Ausente = según `regalado`. */
   regaladoPesos?: number
+  /** hz:feb65e93:D1: lo que la base de un % de cuenta deja fuera de este renglón, en pesos. Ausente = lo regalado. */
+  fueraDeCuentaPesos?: number
   modifiers: Array<{
     id: string
     modifierGroupId: string
@@ -563,6 +571,7 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
       subtotal: elegibles.reduce((sum, i) => sum + i.total, 0),
       // R8: lo regalado que queda en esa base sin promociones.
       subtotalRegalado: elegibles.reduce((sum, i) => sum + pesosRegalados(i), 0),
+      subtotalFueraDeCuenta: elegibles.reduce((sum, i) => sum + (i.fueraDeCuentaPesos ?? pesosRegalados(i)), 0),
     }
   }
 
@@ -657,16 +666,18 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
 }
 
 /**
- * R8 (founder, 2-oct; acotado por Codex r3 V6): la base de un % de cuenta, o por artículo o categoría, sin lo ya regalado.
- * SÓLO eso: la elegibilidad, el mínimo de compra, el fijo, la cortesía, los extras y el 2×1 siguen con la base de hoy —
- * cambiarlos sería otra decisión comercial (residual R10).
+ * R8 (founder, 2-oct; acotado por Codex r3 V6): la base de un % por artículo o categoría, sin lo ya regalado. Un % de CUENTA, desde
+ * hz:feb65e93:D1 (founder: D6 27-oct, 6-dic), sobre lo ya rebajado de cada renglón: sin su descuento propio ni lo dirigido, la misma
+ * regla que el recálculo (`importesDeLasFilas`). SÓLO la base del %: la elegibilidad, el mínimo de compra, el fijo, la cortesía, los
+ * extras y el 2×1 siguen con la base de hoy.
  */
 function baseDelPorcentaje(
   discount: DiscountCandidate['discount'],
   context: OrderContext,
   base: { amount: number; itemIds: string[] },
 ): number {
-  if (discount.scope === 'ORDER' || discount.scope === 'CUSTOMER_GROUP') return Math.max(0, base.amount - (context.subtotalRegalado ?? 0))
+  if (discount.scope === 'ORDER' || discount.scope === 'CUSTOMER_GROUP')
+    return Math.max(0, base.amount - (context.subtotalFueraDeCuenta ?? context.subtotalRegalado ?? 0))
   if (discount.scope === 'ITEM' || discount.scope === 'CATEGORY') {
     const regalado = context.items.filter(i => base.itemIds.includes(i.id)).reduce((s, i) => s + pesosRegalados(i), 0)
     return Math.max(0, base.amount - regalado)
@@ -955,12 +966,15 @@ function contextoDeLaCuenta(order: EvaluationOrder): OrderContext {
   // D1 (hz:6d7988af): la pieza que regaló un premio de sellos también está regalada (su fila no marca el renglón), con la MISMA regla
   // que el recálculo (`regaladoPorRenglon`): el premio va antes que los %.
   const regalado = regaladoPorRenglon(order.items, order.orderDiscounts)
+  // hz:feb65e93:D1: y la base de un % de cuenta, sobre lo ya rebajado de cada renglón (la regla del recálculo).
+  const fueraDeCuenta = fueraDeLaBaseDeCuenta(order.items, order.orderDiscounts)
   return {
     orderId: order.id,
     venueId: order.venueId,
     customerId: order.customerId ?? undefined,
     subtotal: Number(order.subtotal),
     subtotalRegalado: order.items.reduce((s, item) => s + (regalado.get(item.id) ?? 0), 0) / 100,
+    subtotalFueraDeCuenta: order.items.reduce((s, item) => s + (fueraDeCuenta.get(item.id) ?? 0), 0) / 100,
     // D16 (spec §4.8): el contrato y el impuesto de la cabecera y de cada renglón (el `include` ya los trae).
     contratoDePrecio: order.contratoDePrecio ?? null,
     taxAmount: Number(order.taxAmount ?? 0),
@@ -979,6 +993,7 @@ function contextoDeLaCuenta(order: EvaluationOrder): OrderContext {
         taxAmount: Number(item.taxAmount ?? 0),
         regalado: estaRegalado(item),
         regaladoPesos: (regalado.get(item.id) ?? 0) / 100,
+        fueraDeCuentaPesos: (fueraDeCuenta.get(item.id) ?? 0) / 100,
         modifiers: item.modifiers
           .filter(m => m.modifier) // Skip modifiers that were deleted
           .map(m => ({

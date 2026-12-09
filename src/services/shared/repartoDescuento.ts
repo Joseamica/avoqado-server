@@ -425,31 +425,67 @@ const esRegalo = (f: FilaParaReparto): boolean => leerReparto(f.reparto)?.regalo
 const aPesosRedondeados = (x: number) => Math.round(x * 100) / 100
 
 /**
- * Lo que la regla de los recalculadores le da a una fila SIN el tope de la cuenta: un % de cuenta, sobre los renglones sin promoción;
- * un % dirigido con ámbito, sobre los de su ámbito (P1); en los dos sin lo ya regalado (R8) y con el tope del catálogo (R6). `null` =
- * la fila no se re-deriva (conserva su importe).
+ * Lo que la regla de los recalculadores le da a un % dirigido con ámbito SIN el tope de la cuenta: sobre los renglones de su ámbito
+ * (P1), sin lo ya regalado (R8, la pieza del premio) y con el tope del catálogo (R6). `null` = la fila no se re-deriva así (un % de
+ * cuenta va sobre lo que deja lo dirigido: `importesDeLasFilas`).
  */
 function importeSinTope(renglones: RenglonParaReparto[], fila: FilaParaReparto, fuera: ReadonlyMap<string, number>): number | null {
-  // R8 (founder, 2-oct): la base de un % —de cuenta o dentro de su ámbito— deja fuera lo ya regalado; D1: también la pieza de un premio.
+  if (!seRecalculaDentroDeSuAmbito(fila)) return null
   // D2: en centavos enteros, como el escritor de la fila (antes en pesos flotantes: $21.35 al 10 % se re-derivaba a $2.13).
-  const suma = (lista: RenglonParaReparto[]) => lista.reduce((s, x) => s + aCentavos(x.total) - (fuera.get(x.id) ?? 0), 0)
-  let base: number | null = null
-  if (seRecalculaComoPorcentajeDeCuenta(fila)) base = suma(renglones.filter(x => !x.orderPromotionId))
-  else if (seRecalculaDentroDeSuAmbito(fila)) {
-    const reparto = leerReparto(fila.reparto)!
-    base = suma(renglones.filter(x => enSuAmbito(x, reparto)))
-  }
-  if (base === null) return null
-  // R6 (founder, 2-oct): el tope del catálogo vale también al recalcular, sea de cuenta o dirigido.
+  const reparto = leerReparto(fila.reparto)!
+  const base = renglones.filter(x => enSuAmbito(x, reparto)).reduce((s, x) => s + aCentavos(x.total) - (fuera.get(x.id) ?? 0), 0)
+  return porcentajeConTope(base, fila)
+}
+
+/** R6 (founder, 2-oct): el tope del catálogo vale también al recalcular, sea de cuenta o dirigido. */
+function porcentajeConTope(baseCents: number, fila: FilaParaReparto): number {
   const tope = leerReparto(fila.reparto)?.tope ?? null
-  const calculado = porcentajeEnCentavos(base, fila.value) / 100
+  const calculado = porcentajeEnCentavos(baseCents, fila.value) / 100
   return tope === null ? calculado : Math.min(calculado, tope)
 }
 
 /**
- * La regla ÚNICA de los recalculadores (los tres de hoy y, desde B2c, `voidItems`, `compItems` y el vale): un % de cuenta se
- * re-deriva sobre los renglones sin promoción; un % dirigido con ámbito, sobre los renglones de su ámbito (P1); en los dos,
- * sin lo ya regalado (R8). Lo demás conserva su importe. Devuelve los importes re-derivados y la suma de todas las filas.
+ * Lo DIRIGIDO servido antes que cualquier fila de cuenta (`calcular`): los % con ámbito re-derivados (P1) y topados a lo que les cabe
+ * en su ámbito (D1, Codex r3 #1: fijo $95 + premio $100 en dos cafés de $100 dejan $5 y el 10 % no puede guardar $10, el CFDI rechaza
+ * un reparto incompleto), y lo que le queda a cada renglón después de su descuento propio y de TODO lo dirigido.
+ */
+function servirLoDirigido(
+  renglones: RenglonParaReparto[],
+  filas: FilaParaReparto[],
+): { montos: Map<string, number>; capacidad: Map<string, number> } {
+  const fuera = regaladoPorRenglon(renglones, filas)
+  const montos = new Map<string, number>()
+  for (const fila of filas) {
+    const monto = importeSinTope(renglones, fila, fuera)
+    if (monto !== null) montos.set(fila.id, monto)
+  }
+  const dirigidas = filas
+    .filter(f => leerReparto(f.reparto)?.alcance === 'DIRIGIDO')
+    .map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f))
+  const { finales, capacidad } = calcular(renglones, dirigidas, { rederivadas: new Set(montos.keys()) })
+  for (const [id, monto] of montos) {
+    const cabe = Object.values(finales.get(id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
+    if (cabe < aCentavos(monto)) montos.set(id, cabe / 100)
+  }
+  return { montos, capacidad }
+}
+
+/**
+ * 🔴 hz:feb65e93:D1 (founder: D6 27-oct, «sobre el precio ya rebajado», como Square y Toast; repetido el 6-dic): lo que la base de un %
+ * de TODA la cuenta deja fuera de cada renglón: su descuento propio (y la cortesía o lo regalado, R8) y todo lo DIRIGIDO que se le sirve
+ * antes (el % de artículo o de categoría, el premio de sellos, el 2×1, un fijo de producto). Lo que no es dirigido (otro % o un fijo de
+ * cuenta) no cambia la base. El motor (`baseDelPorcentaje`) usa la misma regla que el recálculo.
+ */
+export function fueraDeLaBaseDeCuenta(renglones: RenglonParaReparto[], filas: FilaParaReparto[]): Map<string, number> {
+  const { capacidad } = servirLoDirigido(renglones, filas)
+  return new Map(renglones.map(x => [x.id, Math.max(0, aCentavos(x.total) - (capacidad.get(x.id) ?? 0))] as const))
+}
+
+/**
+ * La regla ÚNICA de los recalculadores (los tres de hoy y, desde B2c, `voidItems`, `compItems` y el vale): un % dirigido con ámbito
+ * se re-deriva sobre los renglones de su ámbito sin lo ya regalado (P1, R8); un % de cuenta, sobre lo que les queda a los renglones
+ * sin promoción después de su descuento propio y de todo lo dirigido (hz:feb65e93:D1, `fueraDeLaBaseDeCuenta`). Lo demás conserva su
+ * importe. Devuelve los importes re-derivados y la suma de todas las filas.
  *
  * 🔴 W7 A1 (folio W2UJM): cada escritor topa su fila contra lo que queda AL CREARLA, pero un % re-derivado aquí crece sobre la cuenta
  * completa (cupón $14.40 → $15.90 tras un premio de $129) y Σ filas pasaba de la cuenta ($159.90 sobre $159). Si Σ pasa de Σ `total`
@@ -461,36 +497,13 @@ export function importesDeLasFilas(
   renglones: RenglonParaReparto[],
   filas: FilaParaReparto[],
 ): { montosRederivados: Map<string, number>; descuento: number } {
-  const montosRederivados = new Map<string, number>()
-  const fuera = regaladoPorRenglon(renglones, filas)
-  let descuento = 0
-  for (const fila of filas) {
-    const monto = importeSinTope(renglones, fila, fuera)
-    if (monto === null) {
-      descuento += Number(fila.amount)
-      continue
-    }
-    montosRederivados.set(fila.id, monto)
-    descuento += monto
-  }
-  // D1 (Codex r3 #1): un % dirigido re-derivado nunca guarda más de lo que cabe en SU ámbito después de lo que se sirve antes (el
-  // premio, un fijo dirigido): fijo $95 + premio $100 en dos cafés de $100 dejan $5, y el 10 % no puede guardar $10 (el CFDI rechaza
-  // un reparto incompleto). Las dirigidas se sirven antes que las de cuenta, así que esto no depende de las filas de cuenta.
-  const dirigidas = filas.filter(f => montosRederivados.has(f.id) && seRecalculaDentroDeSuAmbito(f))
-  if (dirigidas.length > 0) {
-    const { finales } = calcular(
-      renglones,
-      filas.map(f => (montosRederivados.has(f.id) ? { ...f, amount: montosRederivados.get(f.id)! } : f)),
-      { rederivadas: new Set(montosRederivados.keys()) },
-    )
-    for (const fila of dirigidas) {
-      const cabe = Object.values(finales.get(fila.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
-      const cents = aCentavos(montosRederivados.get(fila.id))
-      if (cabe >= cents) continue
-      montosRederivados.set(fila.id, cabe / 100)
-      descuento -= (cents - cabe) / 100
-    }
-  }
+  const { montos: montosRederivados, capacidad } = servirLoDirigido(renglones, filas)
+  // hz:feb65e93:D1: un % de cuenta, sobre lo que lo dirigido les deja a los renglones sin promoción (80 % de la pizza de $189 + café
+  // $30 ⇒ el 50 % de la cuenta va sobre $67.80; antes sobre $219, que el tope de abajo recortaba a lo que quedaba y la cuenta salía en $0).
+  const baseDeCuenta = renglones.filter(x => !x.orderPromotionId).reduce((s, x) => s + (capacidad.get(x.id) ?? 0), 0)
+  for (const fila of filas)
+    if (seRecalculaComoPorcentajeDeCuenta(fila)) montosRederivados.set(fila.id, porcentajeConTope(baseDeCuenta, fila))
+  let descuento = filas.reduce((s, f) => s + Number(montosRederivados.get(f.id) ?? f.amount), 0)
   let exceso =
     filas.reduce((s, f) => s + aCentavos(montosRederivados.get(f.id) ?? f.amount), 0) -
     renglones.reduce((s, x) => s + aCentavos(x.total), 0)

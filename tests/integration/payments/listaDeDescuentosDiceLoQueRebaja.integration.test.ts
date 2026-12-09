@@ -7,6 +7,7 @@ import prisma from '@/utils/prismaClient'
 import { createOrderWithItems as crearEnTerminal } from '@/services/tpv/order.tpv.service'
 import { getAvailableDiscounts } from '@/services/tpv/discount.tpv.service'
 import { applyDiscountToOrder } from '@/services/dashboard/discountEngine.service'
+import { applyOrderDiscount } from '@/services/mobile/order.mobile.service'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/communication/sockets', () => ({
@@ -117,6 +118,31 @@ describe('🔴 D3: la lista «Descuentos» dice lo que va a rebajar', () => {
   ])('%s: lo que dice es lo que baja', async (_caso, previos) => {
     const { dice, baja } = await listaYRealidad(previos)
     expect(dice).toEqual(baja)
+  })
+
+  // 🔴 hz:feb65e93:D1 (founder: D6 27-oct, 6-dic): el % de TODA la cuenta va sobre lo ya rebajado. Antes, 80 % de A + 50 % de la cuenta
+  // pedía $100 sobre los $200 y el tope de la cuenta lo dejaba en lo que quedaba: la cuenta salía en $0 y C, gratis.
+  it('🔴 hz:feb65e93:D1: 80 % de A y 50 % de la cuenta ⇒ el 50 % va sobre $20 + $100 (−$60) y la cuenta cobra $60, en los dos órdenes', async () => {
+    const primeroA = await cuenta(['80 A primero'])
+    expect((await getAvailableDiscounts(venueId, primeroA)).find(d => d.name === 'Cuenta 50')?.estimatedSavings).toBe(60)
+    await aplicar(primeroA, ids['Cuenta 50'])
+    const primeroLaCuenta = await cuenta(['Cuenta 50'])
+    await aplicar(primeroLaCuenta, ids['80 A'])
+    // El POS (ANDROID/WINDOWS) en una mesa: el mismo 50 % del catálogo por su ruta, sobre la cuenta con el 80 % de A.
+    const delPos = await cuenta(['80 A primero'])
+    await applyOrderDiscount(venueId, delPos, ids['Cuenta 50'], staffId)
+    for (const orderId of [primeroA, primeroLaCuenta, delPos]) {
+      const orden = await prisma.order.findUniqueOrThrow({
+        where: { id: orderId },
+        select: { discountAmount: true, total: true, orderDiscounts: { select: { discountId: true, amount: true } } },
+      })
+      expect({ orderId, descuento: Number(orden.discountAmount), total: Number(orden.total) }).toEqual({
+        orderId,
+        descuento: 140,
+        total: 60,
+      })
+      expect(Number(orden.orderDiscounts.find(f => f.discountId === ids['Cuenta 50'])!.amount)).toBe(60)
+    }
   })
 
   // Codex r2: aplicar evalúa primero los automáticos de más prioridad, y uno «no acumulable» que llega después no entra.
