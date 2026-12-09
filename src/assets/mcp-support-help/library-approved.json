@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T00:23:34.223Z",
-  "approvedHash": "2a4626763ba44779b8cb1ea3a66db16d6347e0b94b50797e9ada6972a735d742",
+  "approvedAt": "2026-12-09T00:40:18.392Z",
+  "approvedHash": "aa36a448537bfa188b652882b5b6ae443dd45052f3c73abb63ed539b72fa2f41",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -761,7 +761,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "aca9584a545db36b451839f8b1326160883bd51f862709dde242ca1a2dfd1673",
+      "sha256": "bc7b312cf8abba73b394f13608d6bbdcf4376afab1d32d619eb135c2fa4bb6cc",
       "requiredPermissions": [
         "inventory:update"
       ],

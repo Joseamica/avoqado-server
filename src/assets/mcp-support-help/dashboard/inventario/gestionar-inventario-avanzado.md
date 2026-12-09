@@ -86,8 +86,8 @@ creados por el equipo, mientras que órdenes de compra y rentabilidad requieren 
    Si ves «No pudimos confirmar si el reenvío salió.», toca **Reintentar** en esa misma ventana. Si ese intento ya salió,
    el proveedor no recibirá otro correo por el reintento. Cerrar la ventana y confirmar de nuevo cuenta como otro reenvío.
    Si ves «Esta orden no tiene un resumen de compra que se pueda reenviar», verifica el folio con el proveedor.
-   Si después de un reintento la ventana sólo ofrece **Cerrar** (el reintento venció, cambió el correo del proveedor o la compra ya
-   no se puede reenviar), pregúntale al proveedor si le llegó antes de confirmar otro reenvío.
+   Si después de un reintento la ventana sólo ofrece **Cerrar** (el reintento venció, cambió el correo del proveedor, la compra ya
+   no se puede reenviar o ya no tienes permiso), pregúntale al proveedor si le llegó antes de confirmar otro reenvío.
 
 Si el panel indica que cambió el nombre o el punto de reorden de un insumo, el proveedor todavía no recibe el correo. Toca
 **Cancelar pedido**, abre **Inventario > Re-orden automático** y toca **Ejecutar ahora** para preparar una orden con los datos vigentes.
@@ -122,15 +122,20 @@ Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado. 
 Para dar de alta a un proveedor desde **Crear Orden**, busca su nombre y toca **Crear «nombre»**. Se abre la ventana **Detalles del Nuevo
 Proveedor** sobre la orden. Toca **Guardar Proveedor**. Mientras ves **Guardando proveedor…**, los campos y la orden quedan bloqueados.
 Al guardar un proveedor nuevo, la ventana se cierra y aparece su nombre en la orden. Si ves **Ese proveedor ya existe. Búscalo en la
-lista (puede tardar unos segundos en aparecer). Si no está, está desactivado: actívalo en Proveedores.**, cierra la ventana y
-selecciónalo en la lista de proveedores de la orden. Si no está en esa lista, abre **Inventario > Proveedores** para activar su ficha
-si aparece ahí. Mientras la orden dice **Guardando la orden…**, espera a que termine para cambiar datos.
+lista (puede tardar unos segundos en aparecer). Si no aparece, puede estar desactivado: revísalo en Proveedores.**, cierra la ventana y
+selecciónalo en la lista de proveedores de la orden. Si no está en esa lista, abre **Inventario > Proveedores** y revisa si su ficha
+está desactivada. Mientras la orden dice **Guardando la orden…**, espera a que termine para cambiar datos.
 
 Si ves **Sin conexión: la orden no se guardó. Vuelve a guardar cuando regrese el internet.**, el pedido no salió del panel: revisa tu
 internet y vuelve a tocar **Crear Orden** o **Guardar como Borrador**.
 
 En las unidades, **Caja de 24** equivale a 24 piezas y **Caja** a una. Para cambiar el estado de una compra, recibirla o guardar el
-reorden automático necesitas permiso para editar el inventario; sin él esos botones no aparecen o están apagados.
+reorden automático necesitas permiso para editar el inventario; sin él esos botones no aparecen o están apagados. **Editar tarifas**
+también pide ese permiso, y dar de alta un proveedor desde la orden pide permiso para crear en el inventario.
+
+En **Inventario > Re-orden automático**, el **Tope de gasto diario** debe ser mayor a 0; déjalo vacío si no quieres tope. Si al tocar
+**Guardar** en esa pantalla ves «No pudimos confirmar el guardado. Si «Guardar» sigue activo, vuelve a tocarlo.», haz eso: si el botón
+quedó apagado, el cambio ya está guardado.
 
 Si ves **No pudimos confirmar el guardado** y la captura sigue abierta, toca **Reintentar**. El panel repite el mismo envío aunque el
 proveedor ya no aparezca en la lista. Si cerraste la captura, busca el folio en **Inventario > Pedidos** de la misma sucursal antes de
@@ -138,9 +143,9 @@ volver a capturar la compra.
 
 Al tocar **Crear Orden**, puedes ver **Hace … min se creó OC-… con los mismos artículos de este proveedor. ¿Es la misma compra?**. El panel
 encontró una orden de esa sucursal en los últimos 30 minutos con el mismo proveedor y los mismos artículos, cantidades, unidades,
-presentaciones y precios. Toca **Ver orden** para revisar el folio en otra pestaña. Vuelve a la pestaña de la captura y, si es otra compra,
-toca **Sí, crear otra**: vale para todas las órdenes iguales que había al salir el aviso, y sólo vuelve a preguntar si después se creó
-otra igual. Al editar la captura, el aviso anterior desaparece. **Guardar como Borrador** se puede usar sin ese aviso.
+presentaciones y precios. Toca **Ver orden** para revisar el folio en otra pestaña. Si hay más de una igual, el aviso las enlista debajo
+de **También tienen los mismos artículos:** y cada folio se abre al tocarlo. Vuelve a la pestaña de la captura y, si es otra compra,
+toca **Sí, crear otra**: vale para las órdenes que enseña el aviso, y sólo vuelve a preguntar si después se creó otra igual. Al editar la captura, el aviso anterior desaparece. **Guardar como Borrador** se puede usar sin ese aviso.
 
 Si compraste en kilos un insumo que almacenas en gramos, **Editar** y **Duplicar** muestran kilos en la cantidad. Al cambiar el artículo, la
 cantidad usa la unidad del artículo nuevo. Si la orden ya tenía dos cajas de 12, **Editar** conserva 12 por caja al corregir cantidad o
