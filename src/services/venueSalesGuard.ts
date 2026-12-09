@@ -42,7 +42,8 @@ type ActividadDeLaSucursal = Record<string, boolean>
 /**
  * 409 si la sucursal tuvo cualquier actividad (una lectura EXISTS por tabla, en una sola consulta), o nada si está sin estrenar. Cuenta todo
  * sistema y todo estado: una venta cancelada, una terminal de cobro retirada o un depósito de reserva ya devuelto también son haber vendido.
- * De `Terminal` sólo cuentan las de COBRO (`TPV_*`): la tablet del POS, una impresora o una pantalla de cocina no venden por sí solas y el
+ * De `Terminal` sólo cuentan las de COBRO (`TPV_*`, o cualquiera con un comercio asignado: Codex r15, una terminal de cobro reclasificada
+ * a impresora conserva su comercio y su sesión). La tablet del POS, una impresora o una pantalla de cocina no venden por sí solas y el
  * almacén las necesita para contar su inventario (se dan de alta solas al entrar al POS, muchas veces antes de marcarlo almacén).
  */
 export async function exigirSucursalSinEstrenar(client: Pick<Prisma.TransactionClient, '$queryRaw'>, venueId: string): Promise<void> {
@@ -53,7 +54,10 @@ export async function exigirSucursalSinEstrenar(client: Pick<Prisma.TransactionC
       EXISTS (SELECT 1 FROM "Shift" WHERE "venueId" = ${venueId}) AS "Shift",
       EXISTS (SELECT 1 FROM "CashDrawerSession" WHERE "venueId" = ${venueId}) AS "CashDrawerSession",
       EXISTS (SELECT 1 FROM "CreditPackPurchase" WHERE "venueId" = ${venueId}) AS "CreditPackPurchase",
-      EXISTS (SELECT 1 FROM "Terminal" WHERE "venueId" = ${venueId} AND type IN ('TPV_ANDROID', 'TPV_IOS')) AS "Terminal",
+      EXISTS (
+        SELECT 1 FROM "Terminal"
+        WHERE "venueId" = ${venueId} AND (type IN ('TPV_ANDROID', 'TPV_IOS') OR cardinality("assignedMerchantIds") > 0)
+      ) AS "Terminal",
       EXISTS (SELECT 1 FROM "GiftCard" WHERE "venueId" = ${venueId}) AS "GiftCard",
       EXISTS (SELECT 1 FROM "PaymentLink" WHERE "venueId" = ${venueId}) AS "PaymentLink",
       EXISTS (

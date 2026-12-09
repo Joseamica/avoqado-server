@@ -351,6 +351,19 @@ describe('Apagar las ventas sólo en una sucursal sin estrenar', () => {
     },
   )
 
+  it('Codex r15: una terminal de cobro reclasificada a impresora conserva su comercio y sigue contando', async () => {
+    await prisma.terminal.create({
+      data: {
+        venueId: f.venueId,
+        name: 'Era de cobro',
+        serialNumber: `REC-${unico()}`,
+        type: 'PRINTER_RECEIPT',
+        assignedMerchantIds: ['comercio'],
+      },
+    })
+    await yaVendio(apagar(), 'Terminal')
+  })
+
   it('una reserva sin depósito no cuenta como venta', async () => {
     await reserva()
     await apagar()
