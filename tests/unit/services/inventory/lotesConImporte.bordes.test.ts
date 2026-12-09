@@ -5,13 +5,15 @@
  * $999,999.995: a centavos ese importe ya es $1,000,000.00 y no cabe en `costImpact`.
  *
  * Cómo se distinguen las dos mitades sin armar la transacción entera: la transacción de cada camino (o su reintento) está
- * sustituida por una que falla con «SIGUE»; llegar a ella es lo de hoy, y el 400 de T10 sale sin tocarla.
+ * sustituida por una que falla con «SIGUE»; llegar a ella es lo de hoy, y el 400 de T10 sale sin tocarla. Excepción, el traslado
+ * (Codex r1 #8): su 400 sale DENTRO de la transacción, después de buscar la constancia con la misma llave y antes de escribir nada.
  *
  * E20 (cancelar un vale por área): prendido, si el costo por unidad que se enseñaría no cabe, manda el importe y sólo el costo que
  * se enseña cae al vigente.
  *
  * Contra Postgres real: `tests/integration/inventory/lotesConImporte.bordes.integration.test.ts`.
  */
+import { createHash } from 'crypto'
 import { Decimal } from '@prisma/client/runtime/library'
 import { InterVenueTransferVarianceReason, Prisma, RawMaterialMovementType, Unit } from '@prisma/client'
 
@@ -380,10 +382,48 @@ describe('el traslado: recepción (E12) y diferencia resuelta (E13)', () => {
     await expect(recibir('1.0004')).rejects.toThrow(SIGUE)
     expect(lecturas).toHaveBeenCalledTimes(1)
   })
-  it('t9 · prendido, recibir 1.0004 kg responde 400 sin abrir la transacción', async () => {
+  /**
+   * Codex r1 #8 (A5): prendido, el rechazo por precisión corre DENTRO de la transacción, después de buscar la constancia con la
+   * misma llave y antes de escribir nada. La transacción corre con un `tx` falso cuya constancia es `prior`.
+   */
+  const conConstancia = (prior: { requestHash: string } | null) => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 't-1' }]),
+      interVenueTransferReceipt: { findUnique: jest.fn().mockResolvedValue(prior), create: jest.fn() },
+      interVenueTransferVarianceResolution: { findUnique: jest.fn().mockResolvedValue(prior), create: jest.fn() },
+      interVenueTransfer: { findFirst: jest.fn().mockRejectedValue(new Error(SIGUE)) },
+    }
+    let devolvio: unknown = 'sin correr'
+    ;(withSerializableRetry as jest.Mock).mockImplementation(async (fn: (t: typeof tx) => Promise<unknown>) => {
+      devolvio = await fn(tx)
+      throw new Error('FIN: la transacción terminó')
+    })
+    return { tx, devolvio: () => devolvio }
+  }
+  const huella = (items: unknown[]) =>
+    createHash('sha256')
+      .update(JSON.stringify({ items, notes: null }))
+      .digest('hex')
+
+  it('t9 · prendido, recibir 1.0004 kg responde 400 dentro de la transacción, sin escribir nada', async () => {
     prender()
+    const { tx } = conConstancia(null)
     await expect(recibir('1.0004')).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(TEXTO) })
-    expect(withSerializableRetry).not.toHaveBeenCalled()
+    expect(tx.interVenueTransferReceipt.findUnique).toHaveBeenCalledTimes(1)
+    expect(tx.interVenueTransferReceipt.create).not.toHaveBeenCalled()
+    expect(tx.interVenueTransfer.findFirst).not.toHaveBeenCalled()
+  })
+  it('prendido, repetir la recepción de 1.0004 que ya tiene su constancia (misma llave y cuerpo): la repetición, no 400', async () => {
+    prender()
+    const { tx, devolvio } = conConstancia({ requestHash: huella([{ itemId: 'i-1', quantity: '1.0004' }]) })
+    await expect(recibir('1.0004')).rejects.toThrow('FIN')
+    expect(devolvio()).toBeNull()
+    expect(tx.interVenueTransferReceipt.create).not.toHaveBeenCalled()
+  })
+  it('prendido, la misma llave con otro cuerpo: el 409 de siempre, antes que la precisión', async () => {
+    prender()
+    conConstancia({ requestHash: 'otra' })
+    await expect(recibir('1.0004')).rejects.toMatchObject({ statusCode: 409 })
   })
   it.each([['1.000'], ['0.001'], ['1.0000']])('prendido, recibir %s pasa', async q => {
     prender()
@@ -391,6 +431,7 @@ describe('el traslado: recepción (E12) y diferencia resuelta (E13)', () => {
   })
   it('prendido, recibir 0.0001 responde 400', async () => {
     prender()
+    conConstancia(null)
     await expect(recibir('0.0001')).rejects.toMatchObject({ statusCode: 400 })
   })
   // Arreglo r1: el caso exacto del revisor (el panel manda `3 - 2.9`).
@@ -412,10 +453,21 @@ describe('el traslado: recepción (E12) y diferencia resuelta (E13)', () => {
     await expect(resolver('1.0004')).rejects.toThrow(SIGUE)
     expect(lecturas).toHaveBeenCalledTimes(1)
   })
-  it('prendido, resolver una diferencia de 1.0004 responde 400 sin abrir la transacción', async () => {
+  it('prendido, resolver una diferencia de 1.0004 responde 400 dentro de la transacción, sin escribir nada', async () => {
     prender()
+    const { tx } = conConstancia(null)
     await expect(resolver('1.0004')).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(TEXTO) })
-    expect(withSerializableRetry).not.toHaveBeenCalled()
+    expect(tx.interVenueTransferVarianceResolution.findUnique).toHaveBeenCalledTimes(1)
+    expect(tx.interVenueTransferVarianceResolution.create).not.toHaveBeenCalled()
+    expect(tx.interVenueTransfer.findFirst).not.toHaveBeenCalled()
+  })
+  it('prendido, repetir la diferencia de 1.0004 que ya tiene su constancia: la repetición, no 400', async () => {
+    prender()
+    const items = [{ itemId: 'i-1', quantity: '1.0004', reason: InterVenueTransferVarianceReason.LOST_IN_TRANSIT }]
+    const { tx } = conConstancia({ requestHash: huella(items) })
+    await expect(resolver('1.0004')).rejects.toThrow('FIN')
+    expect(tx.interVenueTransferVarianceResolution.create).not.toHaveBeenCalled()
+    expect(tx.interVenueTransfer.findFirst).not.toHaveBeenCalled()
   })
 })
 
@@ -483,7 +535,9 @@ describe('E20 · cancelar un vale por área cuyo costo por unidad no cabe', () =
   })
   it('prendido: suma lo que salió y no compara contra el costo del lote', async () => {
     const sql = await textoDeLaConsulta(true)
-    expect(sql).toContain('AS costo,\n           SUM(-m."costImpact") FILTER (WHERE m."costImpact" IS NOT NULL) AS salio,\n           COUNT(*)')
+    expect(sql).toContain(
+      'AS costo,\n           SUM(-m."costImpact") FILTER (WHERE m."costImpact" IS NOT NULL) AS salio,\n           COUNT(*)',
+    )
     expect(sql).not.toContain('ABS(m."costImpact"')
   })
 })

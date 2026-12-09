@@ -262,6 +262,68 @@ describe('lotes con importe · los bordes (T10)', () => {
     })
   })
 
+  // ── Codex r1 #8 (A5): la repetición de lo que se registró apagado no rebota por precisión ──────────────────────────────────
+
+  describe('el traslado · repetir con la misma llave algo registrado apagado, ya prendido', () => {
+    async function despachado(q: string) {
+      const origen = await insumo(origenVenue, q, '10')
+      await lote(origenVenue, origen, q, '10')
+      const destino = await insumo(venueId, '0', '10')
+      const t = await createInterVenueTransfer(
+        origenVenue,
+        {
+          mode: InterVenueTransferMode.PUSH,
+          sourceVenueId: origenVenue,
+          destinationVenueId: venueId,
+          items: [{ sourceRawMaterialId: origen, destinationRawMaterialId: destino, quantity: q }],
+        },
+        staffId,
+      )
+      const itemId = t.items[0].id
+      await dispatchInterVenueTransfer(origenVenue, t.id, { idempotencyKey: randomUUID(), items: [{ itemId, quantity: q }] }, staffId)
+      return { id: t.id, itemId, origen, destino }
+    }
+
+    it('la recepción de 1.0004 kg que entró apagado (1.000): prendido, la repetición contesta lo de la primera vez, no 400', async () => {
+      const t = await despachado('2')
+      const cuerpo = { idempotencyKey: randomUUID(), items: [{ itemId: t.itemId, quantity: '1.0004' }] }
+      expect(await errorDe(receiveInterVenueTransfer(venueId, t.id, cuerpo, staffId))).toBeNull()
+      fijarInterruptorDeLotes(new Date())
+      const antes = await foto([t.origen, t.destino])
+      expect(await errorDe(receiveInterVenueTransfer(venueId, t.id, cuerpo, staffId))).toBeNull()
+      expect(await foto([t.origen, t.destino])).toEqual(antes)
+      expect(await prisma.interVenueTransferReceipt.count({ where: { transferId: t.id } })).toBe(1)
+      // Con la misma llave y otro cuerpo, el 409 de siempre.
+      const otro = { ...cuerpo, items: [{ itemId: t.itemId, quantity: '0.5' }] }
+      expect(await errorDe(receiveInterVenueTransfer(venueId, t.id, otro, staffId))).toMatchObject({ statusCode: 409 })
+    })
+
+    it('la diferencia de 1.0004 que entró apagado: prendido, la repetición contesta lo de la primera vez, no 400', async () => {
+      const t = await despachado('3')
+      await receiveInterVenueTransfer(
+        venueId,
+        t.id,
+        { idempotencyKey: randomUUID(), items: [{ itemId: t.itemId, quantity: '1' }] },
+        staffId,
+      )
+      const cuerpo = {
+        idempotencyKey: randomUUID(),
+        items: [{ itemId: t.itemId, quantity: '1.0004', reason: InterVenueTransferVarianceReason.LOST_IN_TRANSIT }],
+      }
+      expect(await errorDe(resolveInterVenueTransferVariance(venueId, t.id, cuerpo, staffId))).toBeNull()
+      fijarInterruptorDeLotes(new Date())
+      expect(await errorDe(resolveInterVenueTransferVariance(venueId, t.id, cuerpo, staffId))).toBeNull()
+      expect(await prisma.interVenueTransferVarianceLine.count({ where: { itemId: t.itemId } })).toBe(1)
+      // Una diferencia NUEVA de 1.0004 prendida sigue con su 400, sin escribir.
+      const nueva = { ...cuerpo, idempotencyKey: randomUUID() }
+      expect(await errorDe(resolveInterVenueTransferVariance(venueId, t.id, nueva, staffId))).toMatchObject({
+        statusCode: 400,
+        message: expect.stringMatching(PRECISION),
+      })
+      expect(await prisma.interVenueTransferVarianceLine.count({ where: { itemId: t.itemId } })).toBe(1)
+    })
+  })
+
   // ── el ajuste y su tope ──────────────────────────────────────────────────
 
   describe.each(twins)('el ajuste · %s', (_n, prendido) => {
