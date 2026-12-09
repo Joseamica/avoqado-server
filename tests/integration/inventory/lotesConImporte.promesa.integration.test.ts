@@ -9,6 +9,7 @@
  *
  * Acto 1 · apagado, como hoy
  *   1. Se compran 3 kg a $10 (lote A) y 3 kg a $3.3333 = $10.00 (lote B) por la recepción real; nacen sin importe.
+ *      Y 0.5 kg a $2.0099 de otro insumo (lote D), que no se vuelve a tocar.
  *   2. Una venta toma 1 kg de A (FIFO): el movimiento vale 1 × 10 = $10.0000 sin redondear y A no guarda importe.
  *
  * Acto 2 · la red de seguridad, a la mitad (SQL literal de la tarea y del rescate, como en `lotesConImporte.carga`)
@@ -16,7 +17,7 @@
  *   4. Un rescate, y la tarea atrasada vuelve después: ya no deja boleto; el arranque no carga y queda apagado.
  *   5. Rescate y carga a la vez, rescate primero: la carga lo espera (visto en `pg_locks`), no tiene boleto y arranca apagada.
  *   6. Carga y rescate a la vez, carga primero (encendido completo): el rescate la espera; carga y arranca prendida. Cada lote viejo
- *      queda con `importeInicial` (A $10.00, B $10.00) y un arranque posterior con la variable borrada sigue prendido.
+ *      queda con su importe inicial (A $10.00, B $10.00; y D $1.01 y no $1.00, que separa las dos ramas de la carga) y un arranque posterior con la variable borrada sigue prendido.
  *
  * Acto 3 · prendido, la promesa (después de CADA paso, I1 al centavo en cada lote del origen, del destino y de las cajas)
  *   7. 1 lb a $100 por la recepción real: lote C de 0.454 kg por $100.00.
@@ -54,7 +55,7 @@ import {
 } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
-import { adjustStock } from '@/services/dashboard/rawMaterial.service'
+import { restockOrderItems } from '@/services/dashboard/inventoryRestock.service'
 import { receivePurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
 import {
   createInterVenueTransfer,
@@ -69,7 +70,7 @@ import {
   type InterruptorConocido,
   type ModoAlArrancar,
 } from '@/services/inventory/cargaDelEncendido'
-import { fijarInterruptorDeLotes, importeInicial, interruptorDeLotes } from '@/services/inventory/importeDelLote'
+import { fijarInterruptorDeLotes, interruptorDeLotes } from '@/services/inventory/importeDelLote'
 import { applyCustomerReturnPosting, applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 import { anotarRegresoEnTx } from '@/services/inventory/reponerLoQueFalta'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
@@ -115,13 +116,13 @@ type Lote = { id: string; q: string; rv: string | null; status: BatchStatus }
 describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
   const inicioDeLaPrueba = new Date(Date.now() - 60 * 60 * 1000)
   let orgId: string, origen: string, destino: string, staffId: string, categoryId: string, supplierId: string
-  let rmKg: string, rmDestino: string, rmCajas: string, platillo: string
+  let rmKg: string, rmDestino: string, rmCajas: string, rmD: string, platillo: string
   let n = 0
   const tag = () => `${Date.now()}-${++n}`
   let foto: Array<{ id: string; rv: string | null }> = []
 
   // Lotes viejos y lo que les dio la carga (I1), y los movimientos que existían antes de la carga (no cuentan para I1).
-  const lote: Record<'A' | 'B' | 'C', string> = { A: '', B: '', C: '' }
+  const lote: Record<'A' | 'B' | 'C' | 'D', string> = { A: '', B: '', C: '', D: '' }
   const inicialDe = new Map<string, Prisma.Decimal>()
   let antesDeLaCarga = new Set<string>()
   // Las ventas del acto 3 (la segunda se cancela; la tercera se reembolsa).
@@ -212,6 +213,8 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     rmKg = await insumo(origen, Unit.KILOGRAM, UnitType.WEIGHT)
     rmDestino = await insumo(destino, Unit.KILOGRAM, UnitType.WEIGHT)
     rmCajas = await insumo(origen, Unit.PIECE, UnitType.COUNT)
+    // Un insumo que sólo se compra con el interruptor apagado y no se vuelve a tocar: su lote viejo (D) separa las dos ramas de la carga.
+    rmD = await insumo(origen, Unit.KILOGRAM, UnitType.WEIGHT)
     categoryId = (await prisma.menuCategory.create({ data: { venueId: origen, name: 'Cat', slug: `cprom-${tag()}` } })).id
     platillo = (
       await prisma.product.create({
@@ -388,7 +391,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
   /** I1 al centavo en TODOS los lotes del origen, del destino y de las cajas, y ningún lote sin importe ni en negativo. */
   async function cuadraI1() {
     const lotes = await prisma.stockBatch.findMany({
-      where: { rawMaterialId: { in: [rmKg, rmDestino, rmCajas] } },
+      where: { rawMaterialId: { in: [rmKg, rmDestino, rmCajas, rmD] } },
       select: { id: true, remainingQuantity: true, remainingValue: true },
       take: 50,
     })
@@ -406,7 +409,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
 
   // ══ Acto 1 · apagado, como hoy ══════════════════════════════════════════════
 
-  it('1 · apagado: se compran 3 kg a $10 y 3 kg a $3.3333 por la recepción real; los lotes nacen sin importe', async () => {
+  it('1 · apagado: se compran 3 kg a $10, 3 kg a $3.3333 y 0.5 kg a $2.0099 por la recepción real; los lotes nacen sin importe', async () => {
     const ocA = await ordenDeCompra(rmKg, Unit.KILOGRAM, '3', '10', '30')
     const ocB = await ordenDeCompra(rmKg, Unit.KILOGRAM, '3', '3.3333', '10')
     await recibirCompra(ocA, 3, new Date(Date.now() - 10 * DIA))
@@ -427,6 +430,17 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
       [lote.A]: '30.0000',
       [lote.B]: '9.9999',
     })
+
+    // Lote D: 0.5 kg a $2.0099 de otro insumo. Hoy el movimiento vale 0.5 × 2.0099 = 1.00495, que la columna (escala 4) guarda como
+    // 1.0050; el lote guarda 0.5 kg a $2.0099. Así las dos ramas de la carga dan números distintos (paso 6).
+    const ocD = await ordenDeCompra(rmD, Unit.KILOGRAM, '0.5', '2.0099', '1.00')
+    await recibirCompra(ocD, 0.5, new Date(Date.now() - 8 * DIA))
+    lote.D = await loteDelRenglon(ocD.renglon)
+    expect(await qv(lote.D)).toEqual(['0.500', null])
+    const entradaD = await prisma.rawMaterialMovement.findMany({ where: { batchId: lote.D }, select: { costImpact: true }, take: 2 })
+    expect(entradaD.map(m => N(m.costImpact!).toFixed(4))).toEqual(['1.0050'])
+    const d = await prisma.stockBatch.findUniqueOrThrow({ where: { id: lote.D }, select: { costPerUnit: true } })
+    expect(N(d.costPerUnit).toFixed(8)).toBe('2.00990000')
   })
 
   it('2 · apagado: una venta toma 1 kg del lote más viejo (A) por 1 × 10 = $10.0000, sin redondear y sin importe', async () => {
@@ -501,27 +515,19 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
   })
 
   it('6 · carga y rescate a la vez, la carga primero: el rescate espera, la carga termina y arranca prendida; un reinicio sin la variable sigue prendido', async () => {
-    // Lo que había antes de la carga: los movimientos de A y B y su importe inicial con la regla de la carga (`importeInicial`).
+    // Los movimientos de antes de la carga no cuentan para I1 (el importe inicial ya los resume).
     const antes = await prisma.rawMaterialMovement.findMany({
-      where: { rawMaterialId: rmKg },
-      select: { id: true, batchId: true, quantity: true, costImpact: true },
+      where: { rawMaterialId: { in: [rmKg, rmD] } },
+      select: { id: true },
       take: 20,
     })
     antesDeLaCarga = new Set(antes.map(m => m.id))
-    const esperado = new Map<string, string>()
-    for (const id of [lote.A, lote.B]) {
-      const l = await prisma.stockBatch.findUniqueOrThrow({ where: { id }, select: { remainingQuantity: true, costPerUnit: true } })
-      esperado.set(
-        id,
-        importeInicial(
-          l,
-          antes.filter(m => m.batchId === id),
-        ).toFixed(2),
-      )
-    }
-    // A: 1 kg y tres movimientos (la compra y dos ventas) → centavos(1 × 10) = $10.00.
-    // B: un solo movimiento, la compra de 3 kg = lo que le queda → centavos(9.9999) = $10.00.
-    expect([esperado.get(lote.A), esperado.get(lote.B)]).toEqual(['10.00', '10.00'])
+    // Importe inicial (regla de la carga, a mano):
+    //  A: 1 kg de 3 recibidos, tres movimientos → rama «cantidad × costo»: centavos(1 × 10) = $10.00.
+    //  B: un solo movimiento de 3 kg = lo que le queda → rama «su entrada»: centavos(9.9999) = $10.00 (la otra rama daría lo mismo).
+    //  D: un solo movimiento de 0.5 kg = lo que le queda → rama «su entrada»: centavos(1.0050) = $1.01. La otra rama daría
+    //     centavos(0.5 × 2.0099 = 1.00495) = $1.00: aquí las dos ramas se separan.
+    const esperado = { [lote.A]: '10.00', [lote.B]: '10.00', [lote.D]: '1.01' }
 
     await ponerBoleto()
     const enElGancho = compuerta()
@@ -549,10 +555,10 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     expect(fila.loadedAt).toEqual(modos[0].loadedAt)
     expect(fila.rescateEn!.getTime()).toBeGreaterThanOrEqual(fila.loadedAt!.getTime())
     expect(interruptorDeLotes()).toEqual({ prendido: true, loadedAt: modos[0].loadedAt })
-    expect(await qv(lote.A)).toEqual(['1.000', esperado.get(lote.A)])
-    expect(await qv(lote.B)).toEqual(['3.000', esperado.get(lote.B)])
-    inicialDe.set(lote.A, N(esperado.get(lote.A)!))
-    inicialDe.set(lote.B, N(esperado.get(lote.B)!))
+    expect(await qv(lote.A)).toEqual(['1.000', esperado[lote.A]])
+    expect(await qv(lote.B)).toEqual(['3.000', esperado[lote.B]])
+    expect(await qv(lote.D)).toEqual(['0.500', esperado[lote.D]])
+    for (const [id, inicial] of Object.entries(esperado)) inicialDe.set(id, N(inicial))
 
     // Un proceso nuevo, con la variable borrada: no recalcula y arranca prendido.
     fijarInterruptorDeLotes(null)
@@ -562,7 +568,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     ])
     expect(cargar).not.toHaveBeenCalled()
     expect(interruptorDeLotes()).toEqual({ prendido: true, loadedAt: modos[0].loadedAt })
-    expect(await cuadraI1()).toBe(2)
+    expect(await cuadraI1()).toBe(3)
   })
 
   // ══ Acto 3 · prendido, la promesa ═══════════════════════════════════════════
@@ -574,10 +580,10 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     lote.C = await loteDelRenglon(oc.renglon)
     // R3: recibida completa, el total exacto: centavos(100 × 0.454 ÷ 0.454) = $100.00 (no 0.454 × 220.46 = $100.09).
     expect(await qv(lote.C)).toEqual(['0.454', '100.00'])
-    const [entrada] = await prisma.rawMaterialMovement.findMany({ where: { batchId: lote.C }, select: { costImpact: true }, take: 2 })
-    expect(pesos(entrada.costImpact)).toBe('100.00')
+    const entradasC = await prisma.rawMaterialMovement.findMany({ where: { batchId: lote.C }, select: { costImpact: true }, take: 2 })
+    expect(entradasC.map(m => pesos(m.costImpact))).toEqual(['100.00'])
     expect(await saldo(rmKg)).toBe('4.454')
-    expect(await cuadraI1()).toBe(3)
+    expect(await cuadraI1()).toBe(4)
   })
 
   it('8 · tres ventas: A entero $10.00; B 1 de 3 kg → $3.33; B 1 de 2 kg → $3.34', async () => {
@@ -585,13 +591,13 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     ventas.push(await vender())
     expect(await salidasDe(ventas[0].orderId, 2)).toEqual([[lote.A, '-10.00']])
     expect(await qv(lote.A)).toEqual(['0.000', '0.00'])
-    expect(await cuadraI1()).toBe(3)
+    expect(await cuadraI1()).toBe(4)
 
     // R1, venta 2: B 1 de 3 kg → centavos(10.00 × 1 ÷ 3 = 3.3333…) = $3.33; B queda 2 kg, $6.67.
     ventas.push(await vender())
     expect(await salidasDe(ventas[1].orderId, 2)).toEqual([[lote.B, '-3.33']])
     expect(await qv(lote.B)).toEqual(['2.000', '6.67'])
-    expect(await cuadraI1()).toBe(3)
+    expect(await cuadraI1()).toBe(4)
 
     // R1, venta 3: B 1 de 2 kg → centavos(6.67 × 1 ÷ 2 = 3.335) = $3.34 (la mitad hacia arriba); B queda 1 kg, $3.33.
     ventas.push(await vender())
@@ -599,7 +605,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     expect(await qv(lote.B)).toEqual(['1.000', '3.33'])
     expect(await qv(lote.C)).toEqual(['0.454', '100.00'])
     expect(await saldo(rmKg)).toBe('1.454')
-    expect(await cuadraI1()).toBe(3)
+    expect(await cuadraI1()).toBe(4)
   })
 
   it('9 · se cancela la segunda venta: a B regresa lo que salió de él, 1 kg y $3.33', async () => {
@@ -614,7 +620,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     })
     expect(devolucion.map(m => [m.batchId, pesos(m.costImpact)])).toEqual([[lote.B, '3.33']])
     expect(await saldo(rmKg)).toBe('2.454')
-    expect(await cuadraI1()).toBe(3)
+    expect(await cuadraI1()).toBe(4)
   })
 
   it('10 · una merma de 1.8 kg sale de B: centavos(6.66 × 1.8 ÷ 2 = 5.994) = $5.99', async () => {
@@ -630,16 +636,16 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     })
     // B queda 0.2 kg, $6.66 − $5.99 = $0.67.
     expect(await qv(lote.B)).toEqual(['0.200', '0.67'])
-    const [merma] = await prisma.rawMaterialMovement.findMany({
+    const mermas = await prisma.rawMaterialMovement.findMany({
       where: { rawMaterialId: rmKg, type: RawMaterialMovementType.SPOILAGE },
       select: { batchId: true, costImpact: true },
       take: 5,
     })
-    expect([merma.batchId, pesos(merma.costImpact)]).toEqual([lote.B, '-5.99'])
+    expect(mermas.map(m => [m.batchId, pesos(m.costImpact)])).toEqual([[lote.B, '-5.99']])
     const reporte = await prisma.inventoryWasteReport.findFirstOrThrow({ where: { venueId: origen }, select: { costImpact: true } })
     expect(pesos(reporte.costImpact)).toBe('5.99')
     expect(await saldo(rmKg)).toBe('0.654')
-    expect(await cuadraI1()).toBe(3)
+    expect(await cuadraI1()).toBe(4)
   })
 
   it('11a · traslado de la mitad de lo que queda (0.327 kg): sale B entero $0.67 y 0.127 kg de C por $27.97', async () => {
@@ -675,7 +681,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     // C queda 0.327 kg, $100.00 − $27.97 = $72.03.
     expect(await qv(lote.C)).toEqual(['0.327', '72.03'])
     expect(await saldo(rmKg)).toBe('0.327')
-    expect(await cuadraI1()).toBe(3)
+    expect(await cuadraI1()).toBe(4)
   })
 
   it('11b · se recibe la primera parte, 0.15 kg: V(0.15) de la asignación de B = centavos(0.67 × 0.15 ÷ 0.2 = 0.5025) = $0.50', async () => {
@@ -685,10 +691,9 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
       { idempotencyKey: randomUUID(), items: [{ itemId: traslado.itemId, quantity: '0.15' }] },
       staffId,
     )
-    const [d1] = await lotesDe(rmDestino)
-    expect([d1.q, d1.rv]).toEqual(['0.150', '0.50'])
+    expect((await lotesDe(rmDestino)).map(l => [l.q, l.rv])).toEqual([['0.150', '0.50']])
     expect(await saldo(rmDestino)).toBe('0.150')
-    expect(await cuadraI1()).toBe(4)
+    expect(await cuadraI1()).toBe(5)
   })
 
   it('11c · se recibe el resto, 0.177 kg: $0.67 − $0.50 = $0.17 del tramo de B y V(0.127) = $27.97 de C; llegan los $28.64', async () => {
@@ -704,7 +709,8 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 5,
     })
-    expect(entradas.map(m => pesos(m.costImpact))).toEqual(['0.50', '0.17', '27.97'])
+    // 0.17 y 27.97 nacen en la misma transacción: su orden lo decide el id, así que se comparan ordenadas.
+    expect(entradas.map(m => pesos(m.costImpact)).sort()).toEqual(['0.17', '0.50', '27.97'])
     // El lote de la asignación de B junta sus dos tramos: 0.2 kg, $0.67; el de C: 0.127 kg, $27.97.
     expect((await lotesDe(rmDestino)).map(l => [l.q, l.rv])).toEqual([
       ['0.200', '0.67'],
@@ -713,7 +719,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     // I4: lo que llegó suma lo que salió del origen, $0.67 + $27.97 = $28.64.
     expect(entradas.reduce((s, m) => s.add(m.costImpact!), N(0)).toFixed(2)).toBe('28.64')
     expect(await saldo(rmDestino)).toBe('0.327')
-    expect(await cuadraI1()).toBe(5)
+    expect(await cuadraI1()).toBe(6)
   })
 
   it('12 · 3 cajas por $1,234.57 recibidas de una vez: un lote de 3 por $1,234.57', async () => {
@@ -721,7 +727,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     await recibirCompra(oc, 3)
     // R3: recibida completa, el total exacto: centavos(1,234.57 × 3 ÷ 3) = $1,234.57.
     expect(await qv(await loteDelRenglon(oc.renglon))).toEqual(['3.000', '1234.57'])
-    expect(await cuadraI1()).toBe(6)
+    expect(await cuadraI1()).toBe(7)
   })
 
   it('13 · otra orden igual recibida de 1 en 1: 3 × centavos(1,234.57 × 1 ÷ 3 = 411.5233…) = 3 × $411.52 = $1,234.56', async () => {
@@ -745,13 +751,15 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     expect(entradas.map(m => N(m.costImpact!).toFixed(4))).toEqual(['1234.5700', '411.5200', '411.5200', '411.5200'])
     expect(lotes.reduce((s, l) => s.add(l.remainingValue ?? 0), N(0)).toFixed(2)).toBe('1234.56')
     expect(await saldo(rmCajas)).toBe('6.000')
-    expect(await cuadraI1()).toBe(9)
+    expect(await cuadraI1()).toBe(10)
   })
 
   it('14 · reembolso con regreso al inventario de la tercera venta: el crédito al costo de ventas es lo que salió de ella, $3.34', async () => {
     const venta = ventas[2]
     const periodo = { from: inicioDeLaPrueba, to: new Date(Date.now() + 60 * 60 * 1000) }
     const costoAntes = await computePeriodCogsCents(origen, periodo.from, periodo.to)
+    // El cobro del reembolso se inserta directo: el servicio de reembolso pide más escena (cobro original, comercio, permisos) de la
+    // que vale la pena sembrar aquí; lo que se prueba empieza en el vale y la reposición, que sí son los del panel.
     const reembolso = await prisma.payment.create({
       data: {
         venueId: origen,
@@ -777,35 +785,40 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
         noReponer: [],
       }),
     )
-    if (regreso.postingId) await applyCustomerReturnPosting(regreso.postingId)
-    const linea = await prisma.inventoryPostingLine.findFirstOrThrow({
-      where: { postingId: regreso.postingId!, orderItemId: venta.itemId },
-      select: { id: true },
-    })
-    await adjustStock(
-      origen,
-      rmKg,
-      { quantity: 1, type: RawMaterialMovementType.ADJUSTMENT, reason: 'Reembolso', reference: reembolso.id },
-      undefined,
-      { postingLineId: linea.id, orderId: venta.orderId, orderItemId: venta.itemId },
-    )
+    // Lo mismo que hace el reembolso del panel (`refund.dashboard.service.ts`): aplica el vale y repone por `restockOrderItems`, que
+    // busca la línea del vale y arma el regreso (`inventoryRestock.service.ts`).
+    expect(regreso.postingId).toEqual(expect.any(String))
+    expect(regreso.recetas).toEqual([{ orderItemId: venta.itemId, quantity: 1 }])
+    await applyCustomerReturnPosting(regreso.postingId!, staffId)
+    await restockOrderItems({ venueId: origen, orderId: venta.orderId, items: regreso.recetas, refundPaymentId: reembolso.id, staffId })
 
     // E15, venta nueva: su fondo en este insumo es lo que salió de ella, 1 kg por $3.34; regresa 1 kg → $3.34.
-    const [fila] = await prisma.rawMaterialMovement.findMany({
+    const filas = await prisma.rawMaterialMovement.findMany({
       where: { rawMaterialId: rmKg, reference: reembolso.id },
-      select: { batchId: true, costImpact: true, cogsCredit: true },
+      select: { batchId: true, costImpact: true, cogsCredit: true, postingLineId: true },
       take: 2,
     })
+    expect(filas).toHaveLength(1)
+    const [fila] = filas
+    // `restockItem` encontró la línea del renglón en el vale y ligó a ella el regreso (en una venta nueva el importe sale del fondo
+    // de la venta, por la referencia del reembolso; la línea es lo que ata el regreso a SU vale).
+    const lineas = await prisma.inventoryPostingLine.findMany({
+      where: { postingId: regreso.postingId!, orderItemId: venta.itemId },
+      select: { id: true },
+      take: 2,
+    })
+    expect(lineas).toHaveLength(1)
+    expect(fila.postingLineId).toBe(lineas[0].id)
     expect([pesos(fila.costImpact), pesos(fila.cogsCredit)]).toEqual(['3.34', '3.34'])
     expect(await qv(fila.batchId!)).toEqual(['1.000', '3.34'])
     // El costo de ventas baja exactamente lo que salió de esa venta: 334 centavos.
     expect((await computePeriodCogsCents(origen, periodo.from, periodo.to)) - costoAntes).toBe(-334)
     expect(await saldo(rmKg)).toBe('1.327')
-    expect(await cuadraI1()).toBe(10)
+    expect(await cuadraI1()).toBe(11)
   })
 
-  it('15 · al final: I1 al centavo en los 10 lotes, y lo que guarda cada insumo', async () => {
-    expect(await cuadraI1()).toBe(10)
+  it('15 · al final: I1 al centavo en los 11 lotes, y lo que guarda cada insumo', async () => {
+    expect(await cuadraI1()).toBe(11)
     const guardado = async (rm: string) =>
       (await lotesDe(rm))
         .filter(l => l.status === BatchStatus.ACTIVE || l.status === BatchStatus.DEPLETED)
@@ -816,5 +829,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     // Destino: $0.67 + $27.97 = $28.64. Cajas: $1,234.57 + $1,234.56 = $2,469.13.
     expect(await guardado(rmDestino)).toBe('28.64')
     expect(await guardado(rmCajas)).toBe('2469.13')
+    // El lote D, intacto desde la carga: $1.01.
+    expect(await guardado(rmD)).toBe('1.01')
   })
 })
