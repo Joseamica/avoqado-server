@@ -337,7 +337,8 @@ export async function createRawMaterial(
     staffId: actor?.staffId,
     entity: 'RawMaterial',
     entityId: rawMaterial.id,
-    data: { name: rawMaterial.name, ...(actor?.source ? { source: actor.source } : {}) },
+    // El IVA de compra con que nació (D8): sin él, la bitácora no dice de dónde salió el IVA de sus compras.
+    data: { name: rawMaterial.name, ivaCompra: rawMaterial.ivaCompra, ...(actor?.source ? { source: actor.source } : {}) },
   })
 
   return rawMaterial
@@ -386,9 +387,10 @@ export async function updateRawMaterial(
         candidates.map(recipe => recipe.id),
         rawMaterialId,
       )
-    } else if (data.producedInHouse !== undefined) {
+    } else if (data.producedInHouse !== undefined || data.ivaCompra !== undefined) {
       // Codex código r1 #7 (hz:ddfcd1d0:D4): quitar «Lo hacemos aquí» decide con el costo guardado; sin el candado de la fila, un
       // $0 que otra edición escribía al mismo tiempo pasaba con la casilla ya apagada. Con él, las dos se ordenan en la misma fila.
+      // D8 (S3): el IVA de compra también: la versión que pide el MCP y el «antes» de la bitácora se leen con la fila tomada.
       await tx.$queryRaw`SELECT id FROM "RawMaterial" WHERE id = ${rawMaterialId} AND "venueId" = ${venueId} FOR UPDATE`
     }
 

@@ -12,10 +12,13 @@ import type { McpScope } from '@/mcp/scope'
 import { registerPurchaseIvaTools } from '@/mcp/tools/purchaseIva'
 
 const NOMBRE = 'set_raw_material_purchase_iva'
+const LECTURA = 'raw_material_purchase_iva'
 const mockFind = jest.fn()
 const mockUpdate = jest.fn()
 const mockPermiso = jest.fn()
 const mockGate = jest.fn()
+const mockAudit = jest.fn()
+const mockVenueFilter = jest.fn()
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -30,10 +33,14 @@ jest.mock('@/mcp/planGate', () => ({
 }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
-    venueFilter: (v?: string) => ({ venueId: { in: [v ?? 'v1'] } }),
+    venueFilter: (v?: string) => {
+      mockVenueFilter(v)
+      return { venueId: { in: [v ?? 'v1'] } }
+    },
     requirePermission: (...a: unknown[]) => mockPermiso(...a),
   }),
 }))
+jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...a) }))
 
 const handlers: Record<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>> = {}
 const scope = {
@@ -44,6 +51,7 @@ const scope = {
   scopes: ['mcp:read', 'mcp:write'],
 } as unknown as McpScope
 const call = (a: Record<string, unknown>) => handlers[NOMBRE](a, {})
+const leer = (a: Record<string, unknown>) => handlers[LECTURA](a, {})
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
 const UPDATED = '2026-12-08T10:00:00.000Z'
 const harina = { id: 'rm1', name: 'Harina', unit: 'KILOGRAM', ivaCompra: 'IVA_16', updatedAt: new Date(UPDATED) }
@@ -89,7 +97,11 @@ describe(NOMBRE, () => {
     })
     expect(out.message).toContain('16 %')
     expect(out.message).toContain('Tasa 0 %')
-    expect(out.message).toMatch(/órdenes ya guardadas/)
+    // S4 (c): el aviso dice lo que de verdad pasa con lo ya guardado y con lo que se vuelve a abrir
+    expect(out.message).toContain(
+      'Las órdenes ya guardadas conservan su IVA y sus importes. Un borrador o una orden rechazada con IVA por renglón que se vuelva a abrir con «Editar» toma el IVA nuevo, y el panel lo enseña antes de guardar.',
+    )
+    expect(out.message).not.toMatch(/Sólo afecta las órdenes de compra nuevas/)
     expect(mockPermiso).toHaveBeenCalledWith('inventory:update', 'v1')
     expect(mockUpdate).not.toHaveBeenCalled()
   })
@@ -103,6 +115,29 @@ describe(NOMBRE, () => {
       anterior: { ivaCompra: 'IVA_16', texto: '16 %' },
       nuevo: { ivaCompra: 'EXENTO', texto: 'Exento' },
     })
+  })
+
+  it('S2 (c): al confirmar deja el rastro del MCP con el antes y el después; la vista previa no', async () => {
+    await call({ venueId: 'v1', rawMaterialId: 'rm1', ivaCompra: 'EXENTO' })
+    expect(mockAudit).not.toHaveBeenCalled()
+    mockUpdate.mockResolvedValue({ ...harina, ivaCompra: 'EXENTO' })
+    await call({ venueId: 'v1', rawMaterialId: 'rm1', ivaCompra: 'EXENTO', confirm: true, expectedUpdatedAt: UPDATED })
+    expect(mockAudit).toHaveBeenCalledTimes(1)
+    expect(mockAudit).toHaveBeenCalledWith(scope, {
+      action: 'RAW_MATERIAL_UPDATED',
+      entity: 'RawMaterial',
+      entityId: 'rm1',
+      venueId: 'v1',
+      data: { name: 'Harina', ivaCompraChanged: true, oldIvaCompra: 'IVA_16', newIvaCompra: 'EXENTO' },
+    })
+  })
+
+  it('S2 (c): si la escritura falla no deja rastro del MCP', async () => {
+    mockUpdate.mockRejectedValueOnce(new Error('El insumo cambió. Solicita una nueva vista previa antes de editarlo.'))
+    await expect(
+      call({ venueId: 'v1', rawMaterialId: 'rm1', ivaCompra: 'EXENTO', confirm: true, expectedUpdatedAt: UPDATED }),
+    ).rejects.toThrow(/cambió/)
+    expect(mockAudit).not.toHaveBeenCalled()
   })
 
   it('confirmar sin expectedUpdatedAt pide otra vista previa y no escribe', async () => {
@@ -138,7 +173,77 @@ describe(NOMBRE, () => {
   })
 })
 
+describe(LECTURA, () => {
+  it('lee el IVA de compra de hoy en español, con su sucursal, permiso de lectura y sin escribir', async () => {
+    const out = parse(await leer({ venueId: 'v1', rawMaterialId: 'rm1' }))
+    expect(out).toEqual({
+      ok: true,
+      venueId: 'v1',
+      rawMaterialId: 'rm1',
+      ingredient: 'Harina',
+      ivaCompra: 'IVA_16',
+      ivaCompraTexto: '16 %',
+      message: '"Harina" se compra con IVA 16 %.',
+    })
+    expect(mockVenueFilter).toHaveBeenCalledWith('v1')
+    expect(mockPermiso).toHaveBeenCalledWith('inventory:read', 'v1')
+    expect(mockPermiso).not.toHaveBeenCalledWith('inventory:update', 'v1')
+    expect(mockUpdate).not.toHaveBeenCalled()
+    expect(mockAudit).not.toHaveBeenCalled()
+    // sólo un insumo activo de ESTA sucursal
+    expect(mockFind.mock.calls[0][0].where).toMatchObject({ id: 'rm1', venueId: 'v1', active: true, deletedAt: null })
+  })
+
+  it('devuelve lo mismo que la consulta sin ivaCompra de la tool de cambio', async () => {
+    const deLectura = parse(await leer({ venueId: 'v1', rawMaterialId: 'rm1' }))
+    const deCambio = parse(await call({ venueId: 'v1', rawMaterialId: 'rm1' }))
+    expect(deLectura).toEqual(deCambio)
+  })
+
+  it('sin plan de inventario: planRequired y no lee', async () => {
+    mockGate.mockResolvedValue('Requiere PREMIUM')
+    const out = parse(await leer({ venueId: 'v1', rawMaterialId: 'rm1' }))
+    expect(out).toMatchObject({ ok: false, planRequired: true })
+    expect(mockFind).not.toHaveBeenCalled()
+  })
+
+  it('un insumo que no es de la sucursal: error claro', async () => {
+    mockFind.mockResolvedValue(null)
+    const out = parse(await leer({ venueId: 'v1', rawMaterialId: 'otro' }))
+    expect(out).toMatchObject({ ok: false, needsInput: true })
+  })
+})
+
+describe('textos de las tools', () => {
+  const descripciones: Record<string, string> = {}
+  beforeAll(() => {
+    registerPurchaseIvaTools({ tool: (...a: unknown[]) => (descripciones[a[0] as string] = a[1] as string) } as unknown as McpServer, scope)
+  })
+
+  it('la de cambio manda a la de lectura para sólo leer y dice qué pide cambiar', () => {
+    const d = descripciones[NOMBRE]
+    expect(d).toContain(LECTURA)
+    expect(d).not.toMatch(/Reading requires inventory:read/)
+    expect(d).toMatch(/inventory:update/)
+    expect(d).toMatch(/mcp:write/)
+    // lo mismo que la vista previa: lo guardado se conserva; un borrador o rechazada reabierta con «Editar» toma el nuevo
+    expect(d).toMatch(/draft or rejected/i)
+    expect(d).not.toMatch(/Changing it never touches purchase orders already saved/)
+  })
+
+  it('la de lectura dice que es de sólo lectura y pide inventory:read', () => {
+    expect(descripciones[LECTURA]).toMatch(/read-only/i)
+    expect(descripciones[LECTURA]).toMatch(/inventory:read/)
+  })
+})
+
 describe('catálogo', () => {
+  it('la lectura es read, existe en el MCP libre y NO está en el certificado', async () => {
+    expect(TOOL_EFFECTS[LECTURA]).toBe('read')
+    expect(DIRECTORY_TOOLS.has(LECTURA)).toBe(false)
+    expect(DIRECTORY_TOOLS.has('list_raw_materials')).toBe(true)
+  })
+
   it('es write, existe en el MCP libre y NO está en el certificado', async () => {
     expect(TOOL_EFFECTS[NOMBRE]).toBe('write')
     expect(DIRECTORY_TOOLS.has(NOMBRE)).toBe(false)
@@ -149,7 +254,9 @@ describe('catálogo', () => {
     const [a, b] = InMemoryTransport.createLinkedPair()
     await Promise.all([server.connect(a), client.connect(b)])
     try {
-      expect((await client.listTools()).tools.map(t => t.name)).toContain(NOMBRE)
+      const nombres = (await client.listTools()).tools.map(t => t.name)
+      expect(nombres).toContain(NOMBRE)
+      expect(nombres).toContain(LECTURA)
     } finally {
       await client.close()
       await server.close()

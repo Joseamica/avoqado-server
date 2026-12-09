@@ -28,6 +28,11 @@ import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
 import { loQueVioEsValido, MENSAJE_LO_QUE_VIO } from '../../services/shared/llaveDeLaRecepcion'
 import { ClassLayoutConfigSchema, ProductBodyBase } from './menu.schema'
 
+// D8 (S5): el IVA de compra de un insumo o de un renglón, con el mensaje en español que el panel enseña tal cual.
+const ivaCompraSchema = z.enum(IVAS_DE_COMPRA as [IvaCompra, ...IvaCompra[]], {
+  errorMap: () => ({ message: 'El IVA de compra debe ser 16 %, Tasa 0 % o Exento.' }),
+})
+
 // Some legacy products and raw materials in production use non-cuid-v1 IDs
 // (e.g. "rb44l0fgk30kp0soskrlys5c", "prod_ad_blanq_003", UUIDs). Strict z.cuid()
 // rejects them with 400 before the controller can 404. Use cuidLikeId() for
@@ -111,7 +116,7 @@ export const CreateRawMaterialSchema = z.object({
       producedInHouse: z.boolean().optional(),
       // D8: el IVA con que se compra este insumo. Sin él, la columna pone IVA_16; uno fuera del vocabulario es 400 (nada se
       // vuelve IVA_16 en silencio).
-      ivaCompra: z.enum(IVAS_DE_COMPRA as [IvaCompra, ...IvaCompra[]]).optional(),
+      ivaCompra: ivaCompraSchema.optional(),
     })
     // Costo $0 sólo para lo que se hace aquí: su costo ya va en la receta del producto que lo vende (la pieza horneada dentro de
     // la receta de la concha). Un insumo comprado sigue pidiendo su costo.
@@ -190,7 +195,7 @@ export const UpdateRawMaterialSchema = z.object({
       active: z.boolean().optional(),
       notifyOnLowStock: z.boolean().optional(),
       producedInHouse: z.boolean().optional(),
-      ivaCompra: z.enum(IVAS_DE_COMPRA as [IvaCompra, ...IvaCompra[]]).optional(), // D8, como en el alta
+      ivaCompra: ivaCompraSchema.optional(), // D8, como en el alta
     })
     .refine(
       data => {
@@ -502,7 +507,7 @@ const renglonOrdenDeCompra = z
     presentationName: z.string().trim().min(1).max(40).optional(),
     // D8: el IVA de compra del renglón. Opcional (una pestaña anterior no lo manda) y nunca `null`: ni 8 ni 'IVA_8'.
     // Todos los renglones lo traen o ninguno; eso lo valida la orden (`ivaPorRenglonTodosONinguno`).
-    ivaCompra: z.enum(IVAS_DE_COMPRA as [IvaCompra, ...IvaCompra[]]).optional(),
+    ivaCompra: ivaCompraSchema.optional(),
   })
   .superRefine((item, ctx) => {
     const overflow = purchaseOrderAmountOverflow('importe del renglón', importeDelRenglon(item))

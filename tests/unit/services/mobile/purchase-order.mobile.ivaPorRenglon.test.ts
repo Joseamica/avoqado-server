@@ -4,6 +4,7 @@
  */
 import { prismaMock } from '../../../__helpers__/setup'
 import { createPurchaseOrder } from '@/services/mobile/purchase-order.mobile.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/communication/sockets', () => ({ broadcastPurchaseOrder: jest.fn() }))
@@ -86,6 +87,27 @@ describe('D8 · alta de la tablet por renglón', () => {
     expect(dato().taxAmount.toFixed(2)).toBe('16.00')
     expect(dato().total.toFixed(2)).toBe('116.00')
     expect(dato().taxRate.toFixed(4)).toBe('0.1600')
+  })
+
+  it('S2: la sombra nueva deja RAW_MATERIAL_CREATED con quién, el IVA con que nació y su origen', async () => {
+    producto('IVA_0')
+    prismaMock.rawMaterial.create.mockResolvedValue({ id: SOMBRA, ivaCompra: 'IVA_0' } as never)
+    await crear([renglon()])
+    const ev = (logAction as jest.Mock).mock.calls.map(c => c[0]).find(e => e.action === 'RAW_MATERIAL_CREATED')
+    expect(ev).toMatchObject({
+      venueId: VENUE,
+      staffId: 'staff-1',
+      entity: 'RawMaterial',
+      entityId: SOMBRA,
+      data: { name: 'Refresco', ivaCompra: 'IVA_0', source: 'mobile-purchase-order' },
+    })
+  })
+
+  it('S2: una sombra que ya existía (se reusa) no deja RAW_MATERIAL_CREATED', async () => {
+    producto('IVA_0', { ivaCompra: 'IVA_16' })
+    await crear([renglon()])
+    const acciones = (logAction as jest.Mock).mock.calls.map(c => c[0].action)
+    expect(acciones).not.toContain('RAW_MATERIAL_CREATED')
   })
 
   it('sombra nueva de un producto EXENTO: nace EXENTO', async () => {

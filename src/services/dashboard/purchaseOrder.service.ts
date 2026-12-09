@@ -3253,6 +3253,27 @@ function etiquetaDelIvaDelRenglon(ivaCompra: string | null): string {
 }
 
 /**
+ * S1 (hz:b269897f:D8, diseño §102): el desglose por tasa del PDF, con 2 o más tasas, en las mismas palabras que el detalle del
+ * panel. La fila de tasa 0 junta «Tasa 0 %» y «Exento» (comparten tasa): su nombre sale de los renglones de ese grupo.
+ */
+function lineasDelDesglosePorTasa(order: Parameters<typeof desgloseDeLaOrden>[0]): string[] {
+  const filas = desgloseDeLaOrden(order)
+  if (filas.length < 2) return []
+  const deTasaCero = order.items.map(item => item.ivaCompra).filter(iva => iva !== 'IVA_16')
+  const etiquetaTasaCero =
+    deTasaCero.includes('IVA_0') && deTasaCero.includes('EXENTO')
+      ? 'Tasa 0 % y exento'
+      : deTasaCero.includes('EXENTO')
+        ? 'Exento'
+        : 'Tasa 0 %'
+  return filas.map(fila =>
+    fila.tasa.gt(0)
+      ? `IVA ${fila.tasa.mul(100).toDecimalPlaces(2).toString()} % sobre $${conMiles(fila.base.toFixed(2))}: $${conMiles(fila.importe.toFixed(2))}`
+      : `${etiquetaTasaCero} sobre $${conMiles(fila.base.toFixed(2))}`,
+  )
+}
+
+/**
  * Un monto pegado al borde derecho de su columna, SIN ancho fijo: con `width`, PDFKit parte la línea cuando el texto no cabe (aun con
  * `lineBreak: false`) y el último dígito caía en el renglón de abajo. Así nunca se parte; un importe de diez cifras se recorre a la
  * izquierda en vez de romperse (hz:7b93121d:D8, Codex r2 #2).
@@ -3404,11 +3425,11 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // El bloque de totales (raya, subtotal, IVA, comisión y TOTAL) va completo en una página y arriba del pie fijo
   // (y=720): se mide ANTES de pintarlo. Si no, «TOTAL:» y su importe podían caer en páginas distintas (Codex D1 r2).
-  const renglonesDeTotales =
-    2 +
-    (purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0 ? 1 : 0) +
-    (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0 ? 1 : 0)
-  if (yPosition + 20 + 15 + renglonesDeTotales * 20 > 712) {
+  const conIva = !!purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0
+  // Las líneas por tasa (sólo por renglón y con 2 o más tasas) van debajo del IVA, 14 pt cada una, en la misma página.
+  const lineasPorTasa = porRenglon && conIva ? lineasDelDesglosePorTasa(purchaseOrder) : []
+  const renglonesDeTotales = 2 + (conIva ? 1 : 0) + (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0 ? 1 : 0)
+  if (yPosition + 20 + 15 + renglonesDeTotales * 20 + lineasPorTasa.length * 14 > 712) {
     doc.addPage()
     yPosition = 50
   }
@@ -3428,12 +3449,22 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   yPosition += 20
 
   // Tax
-  if (purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0) {
+  if (conIva) {
     // Por renglón no hay una tasa única: «IVA estimado», sin porcentaje (el de cada renglón va en su columna).
     const etiquetaIva = porRenglon ? 'IVA estimado' : conTasa('IVA', purchaseOrder.taxRate.toNumber(), purchaseOrder.taxAmount.toNumber())
     doc.text(`${etiquetaIva}:`, 380, yPosition)
     montoAlaDerecha(doc, `$${conMiles(purchaseOrder.taxAmount.toFixed(2))}`, 560, yPosition)
     yPosition += 20
+    // De 300 a 560, pegadas a la derecha: un importe de millones cabe en una sola línea.
+    if (lineasPorTasa.length > 0) {
+      doc.fontSize(8)
+      for (const linea of lineasPorTasa) {
+        doc.text(linea, 300, yPosition - 6, { width: 260, align: 'right' })
+        yPosition += 14
+      }
+      doc.fontSize(10)
+      yPosition += 6
+    }
   }
 
   // Commission

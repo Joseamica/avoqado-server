@@ -61,7 +61,8 @@ export async function createRawMaterial(req: Request, res: Response, next: NextF
     const { venueId } = req.params
     const data = req.body
 
-    const rawMaterial = await rawMaterialService.createRawMaterial(venueId, data)
+    // La bitácora del alta lleva quién la hizo (hz:b269897f:D8, S2).
+    const rawMaterial = await rawMaterialService.createRawMaterial(venueId, data, { staffId: req.authContext?.userId })
 
     res.status(201).json({
       success: true,

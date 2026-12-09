@@ -95,6 +95,16 @@ describe('esquema · ivaCompra del insumo', () => {
       expect(edicion({ ivaCompra: valor }).success).toBe(false)
     },
   )
+
+  it('S5: «IVA_8» en el alta y en la edición dice el mensaje en español, en ivaCompra', () => {
+    const MENSAJE = 'El IVA de compra debe ser 16 %, Tasa 0 % o Exento.'
+    for (const r of [alta({ ivaCompra: 'IVA_8' }), edicion({ ivaCompra: 'IVA_8' })]) {
+      expect(r.success).toBe(false)
+      expect(!r.success && r.error.issues).toContainEqual(
+        expect.objectContaining({ message: MENSAJE, path: expect.arrayContaining(['ivaCompra']) }),
+      )
+    }
+  })
 })
 
 describe('createRawMaterial · ivaCompra', () => {
@@ -108,6 +118,20 @@ describe('createRawMaterial · ivaCompra', () => {
     await createRawMaterial(VENUE, { ...altaBase, perishable: false } as any)
     expect(db.rawMaterial.create.mock.calls[0][0].data).not.toHaveProperty('ivaCompra')
   })
+
+  it('S2: la bitácora del alta lleva quién la hizo y el IVA de compra con que nació', async () => {
+    db.rawMaterial.create.mockImplementation(async ({ data }: any) => ({ id: 'rm-nuevo', ...data, ivaCompra: data.ivaCompra ?? 'IVA_16' }))
+    await createRawMaterial(VENUE, { ...altaBase, perishable: false, ivaCompra: 'EXENTO' } as any, { staffId: 'staff-1' })
+    const ev = (logAction as jest.Mock).mock.calls.map(c => c[0]).find(e => e.action === 'RAW_MATERIAL_CREATED')
+    expect(ev).toMatchObject({ staffId: 'staff-1', entityId: 'rm-nuevo', data: { name: 'Harina', ivaCompra: 'EXENTO' } })
+  })
+
+  it('S2: sin IVA en el alta, la bitácora dice el de la columna (IVA_16)', async () => {
+    db.rawMaterial.create.mockImplementation(async ({ data }: any) => ({ id: 'rm-nuevo', ...data, ivaCompra: data.ivaCompra ?? 'IVA_16' }))
+    await createRawMaterial(VENUE, { ...altaBase, perishable: false } as any)
+    const ev = (logAction as jest.Mock).mock.calls.map(c => c[0]).find(e => e.action === 'RAW_MATERIAL_CREATED')
+    expect(ev.data.ivaCompra).toBe('IVA_16')
+  })
 })
 
 describe('updateRawMaterial · ivaCompra', () => {
@@ -118,6 +142,21 @@ describe('updateRawMaterial · ivaCompra', () => {
     expect(rm.ivaCompra).toBe('EXENTO')
     const ev = (logAction as jest.Mock).mock.calls.map(c => c[0]).find(e => e.action === 'RAW_MATERIAL_UPDATED')
     expect(ev.data).toMatchObject({ ivaCompraChanged: true, oldIvaCompra: 'IVA_16', newIvaCompra: 'EXENTO' })
+  })
+
+  it('S3: cambiar sólo el IVA toma el candado de la fila ANTES de leer el insumo', async () => {
+    db.rawMaterial.findFirst.mockResolvedValue(guardado())
+    await updateRawMaterial(VENUE, 'rm-1', { ivaCompra: 'IVA_0' } as any, 'staff-1')
+    const candado = db.$queryRaw.mock
+    expect(candado.calls).toHaveLength(1)
+    expect((candado.calls[0][0] as string[]).join('?')).toMatch(/FOR UPDATE/)
+    expect(candado.invocationCallOrder[0]).toBeLessThan(db.rawMaterial.findFirst.mock.invocationCallOrder[0])
+  })
+
+  it('S3: renombrar sin tocar costo, casilla ni IVA sigue sin tomar el candado', async () => {
+    db.rawMaterial.findFirst.mockResolvedValue(guardado())
+    await updateRawMaterial(VENUE, 'rm-1', { name: 'Harina fina' } as any, 'staff-1')
+    expect(db.$queryRaw).not.toHaveBeenCalled()
   })
 
   it('mandar el mismo IVA no lo marca como cambio en la bitácora', async () => {

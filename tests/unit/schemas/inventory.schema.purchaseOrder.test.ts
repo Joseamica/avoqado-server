@@ -115,6 +115,21 @@ describe('D8: IVA de compra por renglón en el alta y la edición', () => {
     }
   })
 
+  // S5: el middleware enseña el mensaje de zod tal cual: en español, nunca el «Invalid enum value» de fábrica.
+  it.each([
+    ['alta', (items: unknown[]) => CreatePurchaseOrderSchema.safeParse({ params, body: { ...create, items } })],
+    ['edición', (items: unknown[]) => UpdatePurchaseOrderSchema.safeParse({ params, body: { items } })],
+  ] as const)('%s: un renglón con ivaCompra "IVA_8" dice el mensaje en español, en su renglón', (_nombre, parse) => {
+    const result = parse([conIva('IVA_8')])
+    expect(issues(result as any)).toContainEqual(
+      expect.objectContaining({
+        message: 'El IVA de compra debe ser 16 %, Tasa 0 % o Exento.',
+        path: expect.arrayContaining(['items', 0, 'ivaCompra']),
+      }),
+    )
+    expect(issues(result as any).some(i => /Invalid enum value|Expected/.test(i.message))).toBe(false)
+  })
+
   it('el desborde del alta por renglón usa la cuenta por renglón y no el taxRate de cabecera', () => {
     const grande = (ivaCompra?: string) => ({ ...item, quantityOrdered: 62_500, unitPrice: 10_000, ...(ivaCompra ? { ivaCompra } : {}) })
     // Por renglón: 625 millones al 16 % = impuesto de 100 millones, no cabe (aunque el taxRate de cabecera diga 0).

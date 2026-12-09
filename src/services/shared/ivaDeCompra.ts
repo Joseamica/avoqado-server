@@ -48,6 +48,7 @@ export async function ivaDeCompraDe(
     const filas = await db.rawMaterial.findMany({
       where: { id: { in: insumoIds }, venueId, deletedAt: null },
       select: { id: true, ivaCompra: true },
+      take: insumoIds.length, // un id, una fila: acotado por los renglones de la orden
     })
     for (const f of filas) delInsumo.set(f.id, f.ivaCompra as IvaCompra)
     const faltantes = insumoIds.filter(id => !delInsumo.has(id))
@@ -59,6 +60,7 @@ export async function ivaDeCompraDe(
     const filas = await db.product.findMany({
       where: { id: { in: productoIds }, venueId, deletedAt: null },
       select: { id: true, ivaTratamiento: true },
+      take: productoIds.length,
     })
     for (const f of filas) delProducto.set(f.id, ivaDeCompraDelProducto(f.ivaTratamiento))
     const faltantes = productoIds.filter(id => !delProducto.has(id))

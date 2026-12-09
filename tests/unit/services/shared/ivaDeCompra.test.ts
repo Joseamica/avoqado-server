@@ -36,13 +36,16 @@ describe('ivaDeCompraDe', () => {
     expect(r).toEqual(['IVA_0', 'EXENTO', 'IVA_16'])
     expect(rawMaterial.findMany).toHaveBeenCalledTimes(1)
     expect(product.findMany).toHaveBeenCalledTimes(1)
+    // S6: con tope igual al número de ids únicos (un id, una fila), para el guardia de `findMany` sin tope.
     expect(rawMaterial.findMany.mock.calls[0][0]).toEqual({
       where: { id: { in: ['i1'] }, venueId: 'v1', deletedAt: null },
       select: { id: true, ivaCompra: true },
+      take: 1,
     })
     expect(product.findMany.mock.calls[0][0]).toEqual({
       where: { id: { in: ['p1', 'p2'] }, venueId: 'v1', deletedAt: null },
       select: { id: true, ivaTratamiento: true },
+      take: 2,
     })
   })
 
@@ -57,6 +60,7 @@ describe('ivaDeCompraDe', () => {
     const r = await ivaDeCompraDe(db, 'v1', [{ rawMaterialId: 'b' }, { rawMaterialId: 'a' }, { rawMaterialId: 'b' }])
     expect(r).toEqual(['EXENTO', 'IVA_16', 'EXENTO'])
     expect(rawMaterial.findMany.mock.calls[0][0].where.id.in).toEqual(['b', 'a'])
+    expect(rawMaterial.findMany.mock.calls[0][0].take).toBe(2) // S6: los ids únicos, no los renglones
   })
 
   it('sin insumos no consulta insumos; sin productos no consulta productos; sin renglones, ninguna', async () => {

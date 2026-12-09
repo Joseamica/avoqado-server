@@ -254,8 +254,8 @@ export async function createPurchaseOrder(params: CreatePOParams) {
       // Se vuelve a buscar justo antes de crearlo: otra orden del mismo producto pudo crearlo mientras tanto (Codex t0b-r7 #1).
       const rm = await crearOReusar(
         () => prisma.rawMaterial.findFirst({ where: { venueId, sku: producto!.sku, deletedAt: null }, select: { id: true } }),
-        () =>
-          prisma.rawMaterial.create({
+        async () => {
+          const creado = await prisma.rawMaterial.create({
             data: {
               venueId,
               name: producto!.name,
@@ -272,8 +272,19 @@ export async function createPurchaseOrder(params: CreatePOParams) {
               // D8: la sombra nace con el IVA de venta de su producto, traducido. Una que ya existía conserva el suyo.
               ivaCompra: ivaDeCompraDelProducto(producto!.ivaTratamiento),
             },
-            select: { id: true },
-          }),
+            select: { id: true, ivaCompra: true },
+          })
+          // Sólo cuando se creó aquí (no al reusar la de otra orden): la bitácora del dueño ve el alta y con qué IVA nació (D8, S2).
+          void logAction({
+            venueId,
+            staffId,
+            action: 'RAW_MATERIAL_CREATED',
+            entity: 'RawMaterial',
+            entityId: creado.id,
+            data: { name: producto!.name, ivaCompra: creado.ivaCompra, source: 'mobile-purchase-order' },
+          })
+          return creado
+        },
       )
       return { ...item, rawMaterialId: rm.id }
     }),

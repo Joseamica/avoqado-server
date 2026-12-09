@@ -238,7 +238,50 @@ describe('D8 · PDF de la orden de compra', () => {
     expect(t.filter(x => x === '16 %')).toHaveLength(1)
     expect(t).toContain('IVA estimado:')
     expect(t).toContain('$16.00')
-    expect(t.filter(x => /IVA \(|0\.16%/.test(x))).toEqual([])
+    // Ninguna etiqueta de IVA con un porcentaje entre paréntesis: ni «IVA (0.16%)» ni «IVA estimado (16%)» (minor de T8).
+    expect(t.filter(x => /IVA[^:]*\(|0\.16%/.test(x))).toEqual([])
+  })
+
+  // S1 (hz:b269897f:D8, diseño §102): con 2 o más tasas, el PDF enseña el mismo desglose que el detalle, con sus mismas etiquetas.
+  it('🔴 mixta 16 % + tasa 0 %: una línea por tasa bajo «IVA estimado», igual que el detalle', async () => {
+    const t = await textos(ordenMixta())
+    expect(t).toContain('IVA 16 % sobre $100.00: $16.00')
+    expect(t).toContain('Tasa 0 % sobre $100.00')
+  })
+
+  it('mixta 16 % + exento: la fila de tasa 0 dice «Exento sobre …»', async () => {
+    const t = await textos(ordenMixta({ items: [renglon('a', 'EXENTO'), renglon('b', 'IVA_16')] }))
+    expect(t).toContain('IVA 16 % sobre $100.00: $16.00')
+    expect(t).toContain('Exento sobre $100.00')
+    expect(t.filter(x => x.startsWith('Tasa 0 %'))).toEqual([])
+  })
+
+  it('mixta 16 % + tasa 0 % + exento: la fila de tasa 0 dice «Tasa 0 % y exento sobre …» (como el detalle)', async () => {
+    const t = await textos(
+      ordenMixta({
+        items: [renglon('a', 'IVA_0'), renglon('b', 'EXENTO'), renglon('c', 'IVA_16')],
+        subtotal: new Decimal('300'),
+        taxRate: new Decimal('0.0533'),
+        total: new Decimal('316'),
+      }),
+    )
+    expect(t).toContain('IVA 16 % sobre $100.00: $16.00')
+    expect(t).toContain('Tasa 0 % y exento sobre $200.00')
+  })
+
+  it('una sola tasa (por renglón, todo 16 %) o cabecera: sin desglose por tasa, como ahora', async () => {
+    const unaTasa = await textos(
+      ordenMixta({
+        items: [renglon('a', 'IVA_16'), renglon('b', 'IVA_16')],
+        taxRate: new Decimal('0.16'),
+        taxAmount: new Decimal('32'),
+        total: new Decimal('232'),
+      }),
+    )
+    expect(unaTasa).toContain('IVA estimado:')
+    expect(unaTasa.filter(x => x.includes(' sobre $'))).toEqual([])
+    const cabecera = await textos(ordenCabecera())
+    expect(cabecera.filter(x => x.includes(' sobre $'))).toEqual([])
   })
 
   it('la celda sale del ivaCompra de CADA renglón: Exento dice «Exento» (no «Tasa 0 %»)', async () => {
