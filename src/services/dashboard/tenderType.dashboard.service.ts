@@ -33,6 +33,10 @@ import { parseDbDateRange } from '../../utils/datetime'
 import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
+import {
+  RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED,
+  isReservationPrepaymentTenderKind,
+} from '../reservation/reservationPrepaymentPredicates'
 
 /** SAT c_FormaPago codes accepted for a tender type. '99 Por definir' is excluded on purpose. */
 const VALID_SAT_FORMA_PAGO = new Set([
@@ -310,6 +314,13 @@ export async function updateTenderType(
       'STORE_CREDIT_TENDER_NOT_ALLOWED',
     )
   }
+  // hz:fa9494ad:D14: «Pagado en línea» (el anticipo de una reserva aplicado a su cuenta), con su propio texto.
+  if (isReservationPrepaymentTenderKind(existing.systemKind)) {
+    throw new BadRequestError(
+      'El tipo de pago «Pagado en línea» lo administra Avoqado: no se puede editar ni apagar. Sólo lo usa la cuenta de una reservación que ya se pagó en línea.',
+      RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED,
+    )
+  }
   // R4: un tender que administra Avoqado (systemKind) no se edita, no se apaga y no se muestra en el POS por decisión
   // del negocio: ni dinero, ni presentación, ni `active`.
   if (existing.systemKind != null) {
@@ -455,6 +466,13 @@ export async function resolveTenderForCharge(
     throw new BadRequestError(
       'El saldo a favor no es un tipo de pago: el cliente lo gasta con «Pagar con saldo» y el código que le llega a su teléfono.',
       'STORE_CREDIT_TENDER_NOT_ALLOWED',
+    )
+  }
+  // hz:fa9494ad:D14: «Pagado en línea» sólo lo aplica el sistema al abrir la cuenta de la llegada de una reserva ya pagada.
+  if (isReservationPrepaymentTenderKind(tender.systemKind)) {
+    throw new BadRequestError(
+      '«Pagado en línea» no es un tipo de pago que se escoja: el sistema lo pone solo cuando la clienta ya pagó al reservar.',
+      RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED,
     )
   }
   // R4 / Review Focus 2: el saldo de una tarjeta de regalo sólo se cobra por «Pagar con saldo» (prueba de posesión,

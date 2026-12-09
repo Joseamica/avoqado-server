@@ -458,6 +458,21 @@ describe('writeRefundInTx con aSaldoAFavor', () => {
     expect(prismaMock.shift.updateMany).not.toHaveBeenCalled()
   })
 
+  // hz:fa9494ad:D14: el anticipo de una reserva pagado en línea no lo devuelve el escritor de la caja por NINGÚN medio, tampoco
+  // «por el mismo medio» (cerraría una devolución que nunca le llegó a la tarjeta de la clienta).
+  it.each([
+    ['por el mismo medio', { aSaldoAFavor: undefined }, 400, 'NO_ADMITIDO_EN_ESTA_ENTRADA'],
+    ['en efectivo', { aSaldoAFavor: undefined, devolverCon: 'CASH' as const }, 400, 'NO_ADMITIDO_EN_ESTA_ENTRADA'],
+    ['por transferencia', { aSaldoAFavor: undefined, devolverCon: 'BANK_TRANSFER' as const }, 400, 'NO_ADMITIDO_EN_ESTA_ENTRADA'],
+    ['a saldo a favor', {}, 422, 'STORE_CREDIT_NOT_ALLOWED'],
+  ])('🔴 lo pagado en línea al reservar no se devuelve %s', async (_n, extra, statusCode, code) => {
+    const enLinea = bloqueado({ method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', tenderSystemKind: 'RESERVATION_PREPAYMENT' })
+    await expect(writeRefundInTx(tx as unknown as TxConReintento, entrada(extra, enLinea))).rejects.toMatchObject({ statusCode, code })
+    expect(prepararSobreDeSaldoAFavorEnTx).not.toHaveBeenCalled()
+    expect(prismaMock.payment.create).not.toHaveBeenCalled()
+    expect(prismaMock.shift.updateMany).not.toHaveBeenCalled()
+  })
+
   it('lo pagado con saldo de regalo sólo regresa a su saldo', async () => {
     const conSaldo = bloqueado({ method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', tenderSystemKind: 'GIFT_CARD' })
     await expect(writeRefundInTx(tx as unknown as TxConReintento, entrada({}, conSaldo))).rejects.toMatchObject({

@@ -69,6 +69,7 @@ import { EXCHANGE_REFUND_ROLE, type ExchangeRefundRole } from '../exchanges/exch
 import { anotarRegresoDeArticulosEnTx, type Regreso } from '../inventory/reponerLoQueFalta'
 import { applyCustomerReturnPosting } from '../inventory/inventoryPosting.service'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
+import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { chainRefundSemanticsInTx } from '../exchanges/exchangeTx'
 import { prepararSobreDeSaldoAFavorEnTx, type AbonoDeSaldoAFavor, type SobrePreparado } from '../giftCards/giftCardLedger'
 import { tomarCandadoPrimerSobreSiHaceFaltaEnTx } from '../storeCredit/primerSobreLock'
@@ -849,6 +850,8 @@ export async function writeRefundInTx(
         : 'ORDINARIO',
     medio: input.aSaldoAFavor ? 'STORE_CREDIT' : input.devolverCon,
     esCreditoDeCambio: isExchangeCreditTenderKind(original.tenderSystemKind),
+    // hz:fa9494ad:D14: el anticipo pagado en línea no lo devuelve la caja por ningún medio, tampoco «por el mismo medio».
+    esPagadoEnLinea: isReservationPrepaymentTenderKind(original.tenderSystemKind),
   })
   if (!destino.admitido) throw errorDeNoAdmitido(destino)
   if (devolverCon && !sePuedeEscogerComoDevolver(original)) {
@@ -1352,6 +1355,7 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
                 : 'ORDINARIO',
           medio: input.aSaldoAFavor ? 'STORE_CREDIT' : input.refundMethod,
           esCreditoDeCambio,
+          esPagadoEnLinea: isReservationPrepaymentTenderKind(cobro.original.tenderSystemKind),
         })
         if (!decision.admitido) throw errorDeNoAdmitido(decision)
         if (chain?.kind === 'BLOCKED') throw chain.error

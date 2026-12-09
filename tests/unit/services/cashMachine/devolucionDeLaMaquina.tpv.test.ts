@@ -155,7 +155,14 @@ describe('devolución de una venta de la máquina por la TPV', () => {
       statusCode: 403,
       code: 'REFUND_NEEDS_REFUND_TO_CASH',
     })
-    expect(espia).toHaveBeenCalledWith({ entrada: 'TPV', origen: 'MAQUINA', medio: undefined, esCreditoDeCambio: false, esSaldo: false })
+    expect(espia).toHaveBeenCalledWith({
+      entrada: 'TPV',
+      origen: 'MAQUINA',
+      medio: undefined,
+      esCreditoDeCambio: false,
+      esSaldo: false,
+      esPagadoEnLinea: false,
+    })
     expect((prismaMock as any).payment.create).not.toHaveBeenCalled()
     espia.mockRestore()
   })
@@ -287,6 +294,17 @@ describe('🔴 H7 (Codex servidor r5): lo pagado con saldo en la TPV — la matr
     await expect(refundService.recordRefund(VENUE, cuerpo(16000) as any, 'staff-1', undefined, 'payments:refund')).rejects.toMatchObject({
       statusCode: 400,
       code: 'GIFT_CARD_REFUND_TO_BALANCE_ONLY',
+    })
+    expect(transacciones).toBe(0)
+  })
+
+  // hz:fa9494ad:D14: el anticipo de una reserva pagado en línea tampoco se devuelve en la terminal.
+  it('🔴 pagado en línea al reservar: la terminal no lo devuelve; dice que es desde la reservación', async () => {
+    armar({ ...saldo, tenderLabel: 'Pagado en línea', tenderType: { systemKind: 'RESERVATION_PREPAYMENT' } })
+    await expect(refundService.recordRefund(VENUE, cuerpo(16000) as any, 'staff-1', undefined, 'payments:refund')).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'NO_ADMITIDO_EN_ESTA_ENTRADA',
+      message: expect.stringMatching(/reservación/),
     })
     expect(transacciones).toBe(0)
   })
