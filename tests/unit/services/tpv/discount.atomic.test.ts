@@ -103,6 +103,8 @@ function db() {
     venue: { findUnique: jest.fn(async () => ({ timezone: 'America/Mexico_City' })) },
     orderServiceCharge: { findMany: jest.fn(async () => []), update: jest.fn() },
     couponCode: {
+      // hz:2a215c44:D4: qué descuentos tienen un cupón activo (por default, ninguno).
+      groupBy: jest.fn(async () => [] as Array<{ discountId: string }>),
       findFirst: jest.fn(async () => ({
         id: 'coupon',
         code: 'TEN',
@@ -1709,5 +1711,82 @@ describe('D2 — el % de la TPV en centavos: 10 % de una cuenta de $21.35 = $2.1
   it('🔴 la lista de descuentos disponibles estima $2.14', async () => {
     const r = await tpv.getAvailableDiscounts('venue', 'order')
     expect(r.find(d => d.id === 'discount')?.estimatedSavings).toBe(2.14)
+  })
+})
+
+// hz:2a215c44:D4 (founder, 8-dic: «a», como Toast): un descuento con un cupón activo sólo se da con su código. No sale en la lista de
+// la TPV ni se pone a mano por su id; el que está asignado a la clienta de la cuenta (premio de referidos, su ficha) sí.
+describe('D4 — un descuento con cupón sólo se da con su código', () => {
+  const sinCupon = { ...discount, id: 'libre', name: 'Libre' }
+  const deCupon = { ...discount, id: 'discount', name: 'Cupón 80 % Postres', isAutomatic: false }
+  // Sólo `discount` tiene cupón activo; `asignadoALaClienta` lo pone en la lista de `customer` (lo que lee `getCustomerDiscounts`).
+  const conCupon = (db: any) =>
+    // Codex r2: sólo cuenta el cupón ACTIVO; si alguien quita ese filtro, estas pruebas truenan.
+    db.couponCode.groupBy.mockImplementation(async ({ where }: any) =>
+      where.active === true ? (where.discountId.in as string[]).filter(id => id === 'discount').map(discountId => ({ discountId })) : [],
+    )
+  const asignadoALaClienta = (db: any, extra: Record<string, unknown> = {}) =>
+    db.customerDiscount.findMany.mockImplementation(async ({ where }: any) =>
+      where.customerId === 'customer'
+        ? [{ id: 'cd', discountId: 'discount', discount: deCupon, maxUses: null, usageCount: 0, validUntil: null, active: true, ...extra }]
+        : [],
+    )
+  it('🔴 la lista de la TPV no ofrece el descuento que tiene cupón; el de catálogo sigue', async () => {
+    globalDb.discount.findMany.mockResolvedValue([sinCupon, deCupon])
+    conCupon(globalDb)
+    const r = await tpv.getAvailableDiscounts('venue', 'order')
+    expect(r.map(d => d.id)).toEqual(['libre'])
+  })
+  it('🔴 aplicarlo a mano por su id se rechaza con qué hacer, sin escribir nada', async () => {
+    tx.discount.findMany.mockResolvedValue([deCupon])
+    tx.discount.findFirst.mockResolvedValue(deCupon)
+    conCupon(tx)
+    const r = await tpv.applyPredefinedDiscount('venue', 'order', 'discount', 'staff')
+    expect(r).toMatchObject({ success: false, error: 'Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».' })
+    expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+  })
+  it('el descuento asignado a la clienta de la cuenta sí sale en la lista aunque tenga cupón (premio de referidos)', async () => {
+    globalDb.discount.findMany.mockResolvedValue([sinCupon, deCupon])
+    conCupon(globalDb)
+    asignadoALaClienta(globalDb)
+    const r = await tpv.getAvailableDiscounts('venue', 'order')
+    expect(r.map(d => d.id).sort()).toEqual(['discount', 'libre'])
+  })
+  it('y se puede poner a mano en la cuenta de esa clienta', async () => {
+    tx.discount.findMany.mockResolvedValue([deCupon])
+    tx.discount.findFirst.mockResolvedValue(deCupon)
+    conCupon(tx)
+    asignadoALaClienta(tx)
+    const r = await tpv.applyPredefinedDiscount('venue', 'order', 'discount', 'staff')
+    expect(r.error).toBeUndefined()
+    expect(tx.orderDiscount.create).toHaveBeenCalled()
+  })
+  it('en la cuenta de OTRA clienta sigue rechazado', async () => {
+    tx.order.findUnique.mockResolvedValue({ ...order(), customerId: 'otra' })
+    tx.discount.findMany.mockResolvedValue([deCupon])
+    tx.discount.findFirst.mockResolvedValue(deCupon)
+    conCupon(tx)
+    asignadoALaClienta(tx)
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'discount', 'staff')).toMatchObject({ success: false })
+    expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+  })
+  it('🔴 Codex r1 #3: una asignación agotada no abre la excepción (se rechaza como cualquier otra cuenta)', async () => {
+    tx.discount.findMany.mockResolvedValue([deCupon])
+    tx.discount.findFirst.mockResolvedValue(deCupon)
+    conCupon(tx)
+    asignadoALaClienta(tx, { maxUses: 1, usageCount: 1 })
+    const r = await tpv.applyPredefinedDiscount('venue', 'order', 'discount', 'staff')
+    expect(r).toMatchObject({ success: false })
+    expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+  })
+  it('regresión: el cupón con su código sigue aplicando ese mismo descuento', async () => {
+    conCupon(tx)
+    const r = await tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')
+    expect(r.success).toBe(true)
+  })
+  it('regresión: un automático con cupón se sigue poniendo solo', async () => {
+    conCupon(tx)
+    const r = await tpv.applyAutomaticDiscounts('venue', 'order', 'staff')
+    expect(r.applied).toBe(1)
   })
 })

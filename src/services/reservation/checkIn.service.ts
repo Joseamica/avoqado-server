@@ -410,16 +410,19 @@ async function abrirOrden(cmd: CheckInCommand, result: CheckInResult): Promise<C
   // abre otra: si la del primer toque se canceló, reabrirla sería cobrarle a la persona algo que el negocio ya anuló.
   // hz:ea4f509b:D6 (B): igual para RECEPCIÓN (otra tablet, otro toque): si ya hubo cuenta, no se reabre. Sólo se intenta
   // otra vez la que nunca nació (su primer intento falló).
+  // hz:a3cf9914:D27: primero «¿ya hubo cuenta?» y DESPUÉS «¿cuál sigue viva?». Leídas al revés, la cuenta del ganador podía
+  // guardarse entre las dos lecturas y el perdedor contestaba «ya hubo cuenta» con orderId null.
   if (result.outcome === 'ALREADY_CHECKED_IN') {
-    const alive = await prisma.order.findFirst({
-      where: { reservationId: cmd.reservationId, venueId: cmd.venueId, status: { notIn: ['CANCELLED', 'DELETED'] } },
-      select: { id: true },
-    })
     const yaHuboCuenta =
       cmd.source === 'KIOSK' ||
-      alive != null ||
       (await prisma.order.findFirst({ where: { reservationId: cmd.reservationId, venueId: cmd.venueId }, select: { id: true } })) != null
-    if (yaHuboCuenta) return { ...result.reservation, services: result.services, orderId: alive?.id ?? null, orderCreated: false, outcome }
+    if (yaHuboCuenta) {
+      const alive = await prisma.order.findFirst({
+        where: { reservationId: cmd.reservationId, venueId: cmd.venueId, status: { notIn: ['CANCELLED', 'DELETED'] } },
+        select: { id: true },
+      })
+      return { ...result.reservation, services: result.services, orderId: alive?.id ?? null, orderCreated: false, outcome }
+    }
   }
 
   let orderId: string | null = null
@@ -433,6 +436,7 @@ async function abrirOrden(cmd: CheckInCommand, result: CheckInResult): Promise<C
           reservationId: cmd.reservationId,
           venueId: cmd.venueId,
           createdByStaffId: cmd.actor.type === 'HUMAN' ? cmd.actor.staffId : null,
+          noReabrirAnulada: result.outcome === 'ALREADY_CHECKED_IN',
         }),
       { timeoutMs: ORDER_LOCK_WAIT_BUDGET.timeout, maxWaitMs: ORDER_LOCK_WAIT_BUDGET.maxWait },
     )

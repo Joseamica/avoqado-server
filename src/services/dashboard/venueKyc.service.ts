@@ -11,8 +11,12 @@ import { uploadFileToStorage, buildStoragePath } from '@/services/storage.servic
 import { notifySuperadminsNewKycSubmission } from '@/services/superadmin/kycReview.service'
 import { sendKycDocumentUploadedNotification } from '@/services/resend.service'
 import { BadRequestError, ForbiddenError } from '@/errors/AppError'
+import { esDuenoDeLaOrgEnSuSesion, SesionDelPanel } from '@/services/access/duenoDeEstaOrganizacion'
 import { logAction } from './activity-log.service'
 import { auditarAccesoNegado } from './accesoNegado'
+
+/** Lo que la puerta necesita de la sesión para el respaldo «dueño de la organización» (hz:34572469:D1). */
+type SesionDeKyc = SesionDelPanel
 
 interface UploadedFile {
   buffer: Buffer
@@ -65,7 +69,14 @@ const DOCUMENT_KEY_TO_NAME: Record<string, string> = {
  * @param file - Uploaded file from multer
  * @param userRole - User's system role (SUPERADMIN bypasses venue staff check)
  */
-export async function uploadSingleKycDocument(venueId: string, userId: string, documentKey: string, file: UploadedFile, userRole?: string) {
+export async function uploadSingleKycDocument(
+  venueId: string,
+  userId: string,
+  documentKey: string,
+  file: UploadedFile,
+  userRole?: string,
+  sesion?: SesionDeKyc,
+) {
   try {
     // Validate document key
     const prismaField = DOCUMENT_KEY_TO_PRISMA[documentKey]
@@ -97,7 +108,11 @@ export async function uploadSingleKycDocument(venueId: string, userId: string, d
     }
 
     // Verify user has permission (superadmin or venue owner/admin)
-    if (!isSuperadmin && (!venue.staff || venue.staff.length === 0)) {
+    if (
+      !isSuperadmin &&
+      (!venue.staff || venue.staff.length === 0) &&
+      !(await esDuenoDeLaOrgEnSuSesion({ ...sesion, userId }, venue.organizationId))
+    ) {
       auditarAccesoNegado({ staffId: userId, venueId, entity: 'kyc', reason: 'UPLOAD_NOT_OWNER_OR_ADMIN' })
       throw new ForbiddenError('Solo el dueño o un administrador de este negocio puede subir sus documentos')
     }
@@ -190,7 +205,7 @@ export async function uploadSingleKycDocument(venueId: string, userId: string, d
  * @param venueId - Venue ID
  * @param userId - User ID (must be venue owner)
  */
-export async function submitKycForReview(venueId: string, userId: string, userRole?: string) {
+export async function submitKycForReview(venueId: string, userId: string, userRole?: string, sesion?: SesionDeKyc) {
   try {
     // SUPERADMIN can submit for any venue
     const isSuperadmin = userRole === 'SUPERADMIN'
@@ -216,7 +231,11 @@ export async function submitKycForReview(venueId: string, userId: string, userRo
     }
 
     // Verify user has permission (superadmin or venue owner/admin)
-    if (!isSuperadmin && (!venue.staff || venue.staff.length === 0)) {
+    if (
+      !isSuperadmin &&
+      (!venue.staff || venue.staff.length === 0) &&
+      !(await esDuenoDeLaOrgEnSuSesion({ ...sesion, userId }, venue.organizationId))
+    ) {
       auditarAccesoNegado({ staffId: userId, venueId, entity: 'kyc', reason: 'SUBMIT_NOT_OWNER_OR_ADMIN' })
       throw new ForbiddenError('Solo el dueño o un administrador de este negocio puede enviar sus documentos a revisión')
     }
@@ -287,7 +306,7 @@ export async function submitKycForReview(venueId: string, userId: string, userRo
  * @param userId - User ID (must be venue owner)
  * @param files - Uploaded files from multer
  */
-export async function resubmitKycDocuments(venueId: string, userId: string, files: Record<string, UploadedFile[]>) {
+export async function resubmitKycDocuments(venueId: string, userId: string, files: Record<string, UploadedFile[]>, sesion?: SesionDeKyc) {
   try {
     // Get venue with staff assignments
     const venue = await prisma.venue.findUnique({
@@ -308,7 +327,7 @@ export async function resubmitKycDocuments(venueId: string, userId: string, file
     }
 
     // Verify user is venue owner
-    if (venue.staff.length === 0) {
+    if (venue.staff.length === 0 && !(await esDuenoDeLaOrgEnSuSesion({ ...sesion, userId }, venue.organizationId))) {
       auditarAccesoNegado({ staffId: userId, venueId, entity: 'kyc', reason: 'RESUBMIT_NOT_OWNER' })
       throw new ForbiddenError('Solo el dueño de este negocio puede volver a enviar sus documentos')
     }
