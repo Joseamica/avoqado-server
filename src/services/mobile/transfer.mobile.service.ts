@@ -222,7 +222,8 @@ function formatTransfer(transfer: any) {
     toLocationName: transfer.toLocationName,
     status: transfer.status,
     notes: transfer.notes,
-    items,
+    // Las apps exigen un `id` por renglón para pintar la lista; no se guarda (hz:8a5afd58:D1)
+    items: items.map((item, i) => ({ ...item, id: `${transfer.id}-${i}` })),
     createdById: transfer.createdById,
     createdByName: transfer.createdByName,
     createdAt: transfer.createdAt.toISOString(),
