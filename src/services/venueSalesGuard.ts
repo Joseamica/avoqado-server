@@ -31,7 +31,7 @@ export const ventasApagadasEn = (nombre: string) =>
 
 /**
  * hz:ddfcd1d0:D5 (rumbo A, 8-dic): «Ventas habilitadas» sólo se apaga (a mano o al volverla almacén) en una sucursal SIN ESTRENAR, que
- * nunca tuvo actividad. Así no queda nada (una cuenta, un cobro sin red en cola, una caja, un paquete, una liga, una terminal) que después
+ * nunca tuvo actividad. Así no queda nada (una cuenta, un cobro sin red en cola, una caja, un paquete, una liga, una terminal de cobro) que después
  * llegue a una sucursal que ya no vende. Convertir una tienda que ya vendió lo hace soporte. Prender no pide nada.
  */
 export const VENUE_ALREADY_SOLD = 'VENUE_ALREADY_SOLD'
@@ -41,7 +41,9 @@ type ActividadDeLaSucursal = Record<string, boolean>
 
 /**
  * 409 si la sucursal tuvo cualquier actividad (una lectura EXISTS por tabla, en una sola consulta), o nada si está sin estrenar. Cuenta todo
- * sistema y todo estado: una venta cancelada, una impresora retirada o un depósito de reserva ya devuelto también son haber vendido.
+ * sistema y todo estado: una venta cancelada, una terminal de cobro retirada o un depósito de reserva ya devuelto también son haber vendido.
+ * De `Terminal` sólo cuentan las de COBRO (`TPV_*`): la tablet del POS, una impresora o una pantalla de cocina no venden por sí solas y el
+ * almacén las necesita para contar su inventario (se dan de alta solas al entrar al POS, muchas veces antes de marcarlo almacén).
  */
 export async function exigirSucursalSinEstrenar(client: Pick<Prisma.TransactionClient, '$queryRaw'>, venueId: string): Promise<void> {
   const filas = await client.$queryRaw<ActividadDeLaSucursal[]>`
@@ -51,7 +53,7 @@ export async function exigirSucursalSinEstrenar(client: Pick<Prisma.TransactionC
       EXISTS (SELECT 1 FROM "Shift" WHERE "venueId" = ${venueId}) AS "Shift",
       EXISTS (SELECT 1 FROM "CashDrawerSession" WHERE "venueId" = ${venueId}) AS "CashDrawerSession",
       EXISTS (SELECT 1 FROM "CreditPackPurchase" WHERE "venueId" = ${venueId}) AS "CreditPackPurchase",
-      EXISTS (SELECT 1 FROM "Terminal" WHERE "venueId" = ${venueId}) AS "Terminal",
+      EXISTS (SELECT 1 FROM "Terminal" WHERE "venueId" = ${venueId} AND type IN ('TPV_ANDROID', 'TPV_IOS')) AS "Terminal",
       EXISTS (SELECT 1 FROM "GiftCard" WHERE "venueId" = ${venueId}) AS "GiftCard",
       EXISTS (SELECT 1 FROM "PaymentLink" WHERE "venueId" = ${venueId}) AS "PaymentLink",
       EXISTS (

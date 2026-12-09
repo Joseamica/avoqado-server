@@ -34,7 +34,7 @@ Esto pasa cuando el dueño marcó la sucursal como almacén, o le apagó las ven
 
 - Si trabajas en varias sucursales, revisa en *Más* cuál está elegida: una tienda normal cobra como siempre.
 - Ninguna venta se guarda en el aparato en esa sucursal, ni en efectivo: no hay nada pendiente por subir.
-- Si el dueño quiere apagar las ventas o volverla almacén y el panel no lo deja («Esta sucursal ya ha vendido»), es porque sólo se puede en una sucursal que nunca ha tenido ventas, cobros, caja ni aparatos. Para convertir en almacén una sucursal que ya vendió, escribe a soporte de Avoqado.
+- Si el dueño quiere apagar las ventas o volverla almacén y el panel no lo deja («Esta sucursal ya ha vendido»), es porque sólo se puede en una sucursal que nunca ha tenido ventas, cobros, caja ni terminal de cobro (la tablet del POS y las impresoras no cuentan). Para convertir en almacén una sucursal que ya vendió, escribe a soporte de Avoqado.
 
 ## Sin internet
 

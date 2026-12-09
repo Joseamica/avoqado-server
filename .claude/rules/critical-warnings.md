@@ -190,7 +190,7 @@ salidas: otro sistema, devolución y el dinero ya recibido que la transacción d
 🔴 **Apagar sólo pasa en una sucursal SIN ESTRENAR (rumbo A, 8-dic).** `updateVenue` apaga (a mano o al volverla almacén) por
 `apagarVentasSoloSinEstrenar` (`src/services/venueSalesGuard.ts`): fila de la sucursal tomada y, en la misma transacción, una lectura
 `EXISTS` por cada tabla que cuenta como «ya vendió» (órdenes, cobros, caja, turnos, paquetes, tarjetas de regalo, ligas, pagos en
-línea, depósitos de reserva, vales, delivery conectado, cualquier aparato). Si una tabla nueva guarda una venta o un cobro de la
+línea, depósitos de reserva, vales, delivery conectado, terminales de cobro `TPV_*`; la tablet del POS, impresoras y KDS no cuentan). Si una tabla nueva guarda una venta o un cobro de la
 sucursal sin pasar por `Order`/`Payment`, agrégala a `exigirSucursalSinEstrenar` y a su prueba
 (`tests/integration/payments/apagarSoloSucursalSinEstrenar.integration.test.ts`).
 

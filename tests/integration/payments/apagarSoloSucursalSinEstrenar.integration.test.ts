@@ -186,10 +186,10 @@ const actividades: Array<[string, () => Promise<unknown>]> = [
   ],
   [
     'Terminal',
-    // Codex r13 #1: una PAX reclasificada a impresora, y además retirada, también cuenta.
+    // Una terminal de COBRO cuenta aunque ya esté retirada.
     () =>
       prisma.terminal.create({
-        data: { venueId: f.venueId, name: 'Impresora', serialNumber: `IMP-${unico()}`, type: 'PRINTER_RECEIPT', status: 'RETIRED' },
+        data: { venueId: f.venueId, name: 'Terminal de cobro', serialNumber: `TPV-${unico()}`, type: 'TPV_ANDROID', status: 'RETIRED' },
       }),
   ],
   [
@@ -340,6 +340,16 @@ describe('Apagar las ventas sólo en una sucursal sin estrenar', () => {
     await sembrar()
     await yaVendio(apagar(), tabla)
   })
+
+  // El almacén entra al POS para contar su inventario: su tablet se da de alta sola, muchas veces antes de marcarlo almacén.
+  it.each(['POS_ANDROID', 'POS_IOS', 'POS_DESKTOP', 'PRINTER_RECEIPT', 'PRINTER_KITCHEN', 'KDS'] as const)(
+    'un aparato que no cobra con tarjeta (%s) no cuenta como venta',
+    async type => {
+      await prisma.terminal.create({ data: { venueId: f.venueId, name: 'Aparato', serialNumber: `AP-${unico()}`, type } })
+      await apagar()
+      expect((await sucursal()).salesEnabled).toBe(false)
+    },
+  )
 
   it('una reserva sin depósito no cuenta como venta', async () => {
     await reserva()
