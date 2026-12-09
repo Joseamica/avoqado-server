@@ -11,6 +11,12 @@ interface CreateOrderFromReservationInput {
   reservationId: string
   venueId: string
   createdByStaffId?: string | null
+  /**
+   * hz:ea4f509b:D6 (B) + hz:a3cf9914:D27: una llegada que ya estaba registrada no reabre una cuenta que el negocio anuló. Se decide
+   * AQUÍ, en la misma transacción serializable que crea la cuenta: decidido afuera, una cuenta guardada y anulada entre esa lectura
+   * y esta transacción dejaba abrir otra.
+   */
+  noReabrirAnulada?: boolean
 }
 
 interface CreateOrderResult {
@@ -52,6 +58,7 @@ export async function createOrderFromReservation(
     select: { id: true },
   })
   if (existing) return { orderId: existing.id, created: false }
+  if (input.noReabrirAnulada && (await tx.order.findFirst({ where: { reservationId, venueId }, select: { id: true } }))) return null
 
   await assertVenueSalesEnabled(venueId, tx)
 
