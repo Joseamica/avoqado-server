@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T16:21:24.452Z",
-  "approvedHash": "3671f9cf5c07da2bd0871a79dc086bfae046a42fd739ebc6b6d1741193caf55a",
+  "approvedAt": "2026-12-09T17:31:59.474Z",
+  "approvedHash": "34b81281cfd04bc152f361566a5c82b835ec7d50567e4af4997da0a7868694bc",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -78,7 +78,7 @@
       ]
     },
     "android/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "47bbe98e25eae85081fa9949e58314edd683f63c71e5bb9158cbd7fc6d53e722",
+      "sha256": "43b466481be4ef383004b8a6288158087ff6beb99ca9ad25313a640d07f39051",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -1526,7 +1526,7 @@
       ]
     },
     "windows/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "3cc54cde2544531bdb975f3523ec0dc9c86c9536cf1a9d9bcc0930ed79d53db3",
+      "sha256": "71c4094e08aae1bd6886eab51b91a97c032834b497d8c349146c164572306867",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"

@@ -31,6 +31,8 @@ keywords:
 
 Es en *Cobrar*, con productos en el carrito. Los cupones y los descuentos se crean en el panel o en *Más* › *Artículos*; las promociones de combo y 2×1 se crean sólo en el panel, en *Menú* (en tiendas, *Catálogo*) › *Combos y paquetes*, y vienen en el plan Pro. Validar un cupón pide el permiso de canjear cupones y aplicar una promoción, el de aplicar descuentos (de fábrica los dos, del mesero para arriba).
 
+En una cuenta de *Mesas* el cupón se pone en *Acciones* › *Descuentos* › *Cupón*: escribe el código y toca *Aplicar cupón*. Mientras se revisa dice «Validando cupón…»; ya puesto sale en «Aplicados» y se quita con *Quitar*.
+
 ## Pasos
 
 1. Para un cupón, en la pestaña *Atajos* toca *Cupones*.
@@ -38,7 +40,6 @@ Es en *Cobrar*, con productos en el carrito. Los cupones y los descuentos se cre
 3. Si es válido, sale el nombre del cupón y su valor (y el «Ahorro estimado» cuando se puede calcular). Toca *Aplicar cupón* y cobra como siempre.
 4. Para una promoción, abre la pestaña *Promociones* (o el panel de promociones a un lado) y toca la promoción.
 5. Elige una opción de cada grupo y toca *Agregar al carrito · …*: la promoción entra al carrito con su precio.
-6. En una cuenta de *Mesas*: en *Acciones* toca *Descuentos*, luego *Cupón*, escribe el código y toca *Aplicar cupón*. Mientras se revisa dice «Validando cupón…»; ya puesto sale en «Aplicados» con su descuento y se puede quitar con *Quitar*.
 
 ## Problemas frecuentes
 
