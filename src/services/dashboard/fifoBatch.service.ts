@@ -1145,12 +1145,16 @@ export async function markExpiredBatches(venueId?: string): Promise<number> {
 
         // Releer el remanente DENTRO de la tx: una deducción concurrente pudo
         // consumir parte del lote después del findMany inicial. Prendido, la misma relectura trae también el importe y el costo
-        // del lote (el costo de la lectura de entrada no tiene candado).
-        const fresh = prendido
+        // del lote (el costo de la lectura de entrada no tiene candado). `conImporte` guarda su tipo completo: en un ternario con la
+        // lectura de hoy, TypeScript lo reduce al de la lectura de hoy (subtipo) y pierde las dos columnas.
+        const conImporte = prendido
           ? await tx.stockBatch.findUnique({
               where: { id: batch.id },
               select: { remainingQuantity: true, remainingValue: true, costPerUnit: true },
             })
+          : null
+        const fresh = prendido
+          ? conImporte
           : await tx.stockBatch.findUnique({
               where: { id: batch.id },
               select: { remainingQuantity: true },
@@ -1164,9 +1168,10 @@ export async function markExpiredBatches(venueId?: string): Promise<number> {
         // Prendido: sale TODO el importe en venta. Un lote nulo (lo tocó el código apagado) toma su importe inicial y lo guarda,
         // en la fila que el claim ya bloqueó: el lote conserva su importe como registro, no se pone en cero.
         let importe: Decimal | null = null
-        if (prendido && fresh && 'remainingValue' in fresh) {
-          importe = fresh.remainingValue ?? importeInicial(fresh, [])
-          if (fresh.remainingValue === null) await tx.stockBatch.update({ where: { id: batch.id }, data: { remainingValue: importe } })
+        if (conImporte) {
+          const valor = conImporte.remainingValue ?? importeInicial(conImporte, [])
+          importe = valor
+          if (conImporte.remainingValue === null) await tx.stockBatch.update({ where: { id: batch.id }, data: { remainingValue: valor } })
         }
 
         // Decremento en la base, con el insumo ya bloqueado por el `update` (lote → insumo, como la venta): escribir el saldo
@@ -1261,12 +1266,16 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
       await bloquearLotesSinEsperar(tx, venueId, [batchId])
 
       // Releer bajo candado: otra retención, una liberación o una venta pudieron moverlo después de la lectura de arriba. Prendido,
-      // la misma relectura trae el importe y el costo del lote (la lectura de arriba no tiene candado).
-      const fresh = prendido
+      // la misma relectura trae el importe y el costo del lote (la lectura de arriba no tiene candado). `conImporte` guarda su tipo
+      // completo (en un ternario con la lectura de hoy, TypeScript lo reduce al de la lectura de hoy).
+      const conImporte = prendido
         ? await tx.stockBatch.findUnique({
             where: { id: batchId },
             select: { remainingQuantity: true, status: true, remainingValue: true, costPerUnit: true },
           })
+        : null
+      const fresh = prendido
+        ? conImporte
         : await tx.stockBatch.findUnique({
             where: { id: batchId },
             select: { remainingQuantity: true, status: true },
@@ -1281,9 +1290,10 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
       // en I1). Si no lo tenía guardado, se guarda aquí mismo, para que liberarlo regrese ese importe.
       let importe: Decimal | null = null
       let guardarImporte: { remainingValue?: Decimal } = {}
-      if (prendido && 'remainingValue' in fresh && wasActive && remaining.greaterThan(0)) {
-        importe = fresh.remainingValue ?? importeInicial(fresh, [])
-        if (fresh.remainingValue === null) guardarImporte = { remainingValue: importe }
+      if (conImporte && wasActive && remaining.greaterThan(0)) {
+        const valor = conImporte.remainingValue ?? importeInicial(conImporte, [])
+        importe = valor
+        if (conImporte.remainingValue === null) guardarImporte = { remainingValue: valor }
       }
 
       const updated = await tx.stockBatch.update({
@@ -1397,12 +1407,16 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
       // la MISMA transacción, en cualquier orden (hoy lote → insumo). Si ya tomó el lote, nuestro `update` lo espera, él espera
       // nuestro insumo, Postgres corta a uno (40P01) y `withDeadlockRetry` repite completo al que perdió: si somos nosotros, se
       // relee; si es él, se deshace y lo leído es lo de verdad. Un escritor que sume a un lote retenido SIN tomar el insumo
-      // rompería esto: nuestro `update` esperaría a que confirme y la entrada llevaría el importe viejo.
-      const fresh = prendido
+      // rompería esto: nuestro `update` esperaría a que confirme y la entrada llevaría el importe viejo. `conImporte` guarda su tipo
+      // completo (en un ternario con la lectura de hoy, TypeScript lo reduce al de la lectura de hoy).
+      const conImporte = prendido
         ? await tx.stockBatch.findUnique({
             where: { id: batchId },
             select: { remainingQuantity: true, expirationDate: true, status: true, remainingValue: true, costPerUnit: true },
           })
+        : null
+      const fresh = prendido
+        ? conImporte
         : await tx.stockBatch.findUnique({
             where: { id: batchId },
             select: { remainingQuantity: true, expirationDate: true, status: true },
@@ -1420,9 +1434,10 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
       // más lo que le sumaron mientras estaba retenido). Un lote nulo toma su importe inicial y lo guarda en este mismo update.
       let importe: Decimal | null = null
       let guardarImporte: { remainingValue?: Decimal } = {}
-      if (prendido && 'remainingValue' in fresh && newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0)) {
-        importe = fresh.remainingValue ?? importeInicial(fresh, [])
-        if (fresh.remainingValue === null) guardarImporte = { remainingValue: importe }
+      if (conImporte && newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0)) {
+        const valor = conImporte.remainingValue ?? importeInicial(conImporte, [])
+        importe = valor
+        if (conImporte.remainingValue === null) guardarImporte = { remainingValue: valor }
       }
 
       let updated = await tx.stockBatch.update({
