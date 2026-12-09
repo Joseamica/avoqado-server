@@ -557,6 +557,8 @@ const WRITERS: Record<string, Writer> = {
       'src/services/mobile/service-charge.mobile.service.ts#syncAutomaticServiceCharges',
       'src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction',
       'src/services/mobile/order.mobile.service.ts#updateOrderDetailsInTransaction',
+      // D3 (Codex r8 #2, hz:bfdfe409:D3): la ronda del POS sincroniza el cargo automático dentro de su transacción, ya con el candado.
+      'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
     ],
     proof: T1('syncAutomaticServiceCharges'),
   },

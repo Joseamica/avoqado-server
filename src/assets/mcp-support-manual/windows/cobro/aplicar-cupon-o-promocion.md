@@ -23,11 +23,15 @@ keywords:
   - combo
   - paquete
   - 2x1
+  - cupón en la mesa
+  - cupón en mesas
 ---
 
 ## Antes de empezar
 
 Es en *Cobrar*, con productos en el carrito. Los cupones y los descuentos se crean en el panel o en *Más* › *Artículos*; las promociones de combo y 2×1 se crean sólo en el panel, en *Menú* (en tiendas, *Catálogo*) › *Combos y paquetes*, y vienen en el plan Pro. Validar un cupón pide el permiso de canjear cupones y aplicar una promoción, el de aplicar descuentos (de fábrica los dos, del mesero para arriba).
+
+En una cuenta de *Mesas* el cupón se pone en *Acciones* › *Descuentos* › *Cupón*: escribe el código y toca *Aplicar cupón*. Mientras se revisa dice «Validando cupón…»; ya puesto sale en «Aplicados» y se quita con *Quitar*.
 
 ## Pasos
 
@@ -39,8 +43,12 @@ Es en *Cobrar*, con productos en el carrito. Los cupones y los descuentos se cre
 
 ## Problemas frecuentes
 
-- Si el descuento del cupón ya no sale en la lista de descuentos, es a propósito: un descuento que tiene un código de cupón sólo se da con su código, aquí en *Cupones*. En una cuenta de *Mesas* todavía no hay dónde teclearlo.
+- Si el descuento del cupón ya no sale en la lista de descuentos, es a propósito: un descuento que tiene un código de cupón sólo se da con su código, aquí en *Cupones*. En una cuenta de *Mesas* se teclea en *Acciones* › *Descuentos* › *Cupón* (en una versión anterior del POS ese botón no está).
 - Si el código no es válido, debajo sale por qué; revisa que esté bien escrito y vigente. Si dice que no tienes permiso, tu usuario no puede canjear cupones.
+- En *Mesas*, si dice «Este cupón ya está en la cuenta.», ya entró (por ejemplo, se tocó dos veces): revísalo en «Aplicados».
+- En *Mesas*, si dice «Esta cuenta se está cobrando: aplica el cupón antes de cobrar.», primero pon el cupón y después cobra.
+- En *Mesas*, si dice «Esta cuenta tiene cambios guardados en el aparato que todavía no suben…», espera a que suban (con internet tarda segundos) y vuelve a intentarlo. Si habla de «un cobro en efectivo por revisar», lo resuelve un gerente en *Operaciones por revisar*.
+- En *Mesas*, si la cuenta ya tiene un abono, el cupón no se pone: el cupón va antes de cobrar.
 - Si dice «Aún no hay promociones. Créalas desde el dashboard.», el negocio no tiene combos ni paquetes activos.
 - Si dice «Pídele a tu administrador el permiso para aplicar promociones.», tu usuario no tiene ese permiso.
 - Si dice «Esta función es parte del plan Pro…», el plan del negocio no incluye promociones.

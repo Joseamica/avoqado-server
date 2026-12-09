@@ -59,7 +59,8 @@ import { assertVenueSalesEnabled } from '../venueSalesGuard'
 // La aritmética canónica del saldo: UNA sola definición de "cuánto se lleva
 // pagado y cuánto falta" para los cuatro caminos de cobro.
 import { claseDeEstado, computeOrderBalance, esVentaCerrada, estadoDeCobroAlRecibirDinero } from '../shared/orderBalance'
-import { turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
+import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
+import { cajaDeLaPeticion } from '../shared/cajaDelAparato'
 import { assertOrderCancellableUnderLock, avisarOrdenCancelada, devolverCanjesDeVentaAnuladaEnTx } from '../shared/orderCancelGuard'
 import { buildItemDiscountRow, calculateDiscountCents } from '../shared/discount.service'
 import { comoJson, nuevoRepartoDirigido } from '../shared/repartoDescuento'
@@ -2155,7 +2156,7 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
 
           // 🔴 Cobro de vales en la caja: la orden nace en el turno abierto ahora
           // (`../shared/turnoDeCaja.ts`), con el cliente de la transacción. Opcional.
-          const currentShift = await turnoAbiertoDelNegocio(tx, venueId)
+          const currentShift = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
 
           const order = await tx.order.create({
             data: {

@@ -94,7 +94,6 @@ const INVENTARIO: Record<string, number> = {
   'src/jobs/attendance-late-alert.job.ts': 3,
   'src/jobs/auto-clockout.job.ts': 4,
   'src/jobs/blumon-webhook-reconciliation.job.ts': 1,
-  'src/jobs/cash-drawer-reconciler.job.ts': 1,
   'src/jobs/delivery-webhook-reconciliation.job.ts': 1,
   'src/jobs/gcal-health-check.job.ts': 1,
   'src/jobs/gcal-horizon-refresh.job.ts': 1,
@@ -358,7 +357,9 @@ const INVENTARIO: Record<string, number> = {
   'src/services/mobile/cash-drawer.mobile.service.ts': 1,
   'src/services/mobile/comp-item.mobile.service.ts': 4,
   'src/services/mobile/creditPack.mobile.service.ts': 1,
-  'src/services/mobile/end-of-day.mobile.service.ts': 4,
+  // 4 → 3 (2026-12-05, varias cajas Task 8): las sesiones del día llevan `take` (`sesionesDelDia`, aparte para que la ventana del
+  // guardia no tape a las vecinas); quedan pagos, cuentas abiertas y checadas, como antes.
+  'src/services/mobile/end-of-day.mobile.service.ts': 3,
   'src/services/mobile/inventory.mobile.service.ts': 8,
   'src/services/mobile/measurement-unit.mobile.service.ts': 1,
   'src/services/mobile/menu.mobile.service.ts': 1,

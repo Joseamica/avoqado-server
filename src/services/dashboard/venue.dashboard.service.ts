@@ -726,6 +726,30 @@ export async function deleteVenue(orgId: string, venueId: string, options?: { sk
       })
       logger.info(`  ✓ Deleted ${deletedTerminals.count} Terminals`)
 
+      // La caja, en el orden de liveDemoCleanup: eventos → sesiones → turnos. Sesión y turno apuntan al venue con RESTRICT
+      // (una sucursal de prueba con un turno no se podía borrar) y a su caja extra también (hz:de3ca3e4:D1).
+      const deletedCashDrawerEvents = await tx.cashDrawerEvent.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashDrawerEvents.count} CashDrawerEvents`)
+
+      const deletedCashDrawerSessions = await tx.cashDrawerSession.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashDrawerSessions.count} CashDrawerSessions`)
+
+      const deletedShifts = await tx.shift.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedShifts.count} Shifts`)
+
+      // Varias cajas (hz:de3ca3e4:D1): la caja extra apunta al venue con RESTRICT; se va después de las terminales, sesiones,
+      // turnos y pagos que la referencian, y antes del venue.
+      const deletedCashRegisters = await tx.cashRegister.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashRegisters.count} CashRegisters`)
+
       // 15. Delete Reviews (not linked to payments, which cascade delete automatically)
       const deletedReviews = await tx.review.deleteMany({
         where: { venueId },

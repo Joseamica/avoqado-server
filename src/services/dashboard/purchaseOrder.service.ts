@@ -44,7 +44,8 @@ import {
 } from '../shared/renglonDeCompra'
 import { conTasa, sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
-import { fechaDeLaOrden, zonaValida } from '../../utils/datetime'
+import { conMiles } from '../../utils/conMiles'
+import { fechaDeLaOrden, relojDelNegocio, zonaValida } from '../../utils/datetime'
 import logger from '@/config/logger'
 import PDFDocument from 'pdfkit'
 import * as fs from 'fs'
@@ -404,9 +405,12 @@ async function getStaffSummary(staffId?: string | null, db: Prisma.TransactionCl
 }
 
 /** Siguiente consecutivo del negocio en el día: PO<fecha>-NNN. Se compara como número: como texto, `-999` queda después de `-1000`. */
-async function generateOrderNumber(tx: Prisma.TransactionClient, venueId: string): Promise<string> {
-  const today = new Date()
-  const datePrefix = `PO${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`
+async function generateOrderNumber(tx: Prisma.TransactionClient, venueId: string, instante: Date = new Date()): Promise<string> {
+  // El día del folio es el del NEGOCIO, no el del servidor (producción corre en UTC: una orden de las 19:00 de México salía con el día
+  // siguiente). La zona se lee aquí, dentro de la misma transacción y bajo el candado del folio (hz:7b93121d:D8).
+  const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+  const { anio, mes, dia } = relojDelNegocio(instante, zonaValida(venue?.timezone))
+  const datePrefix = `PO${anio}${mes}${dia}`
 
   const [fila] = await tx.$queryRaw<{ ultimo: number | null }[]>(
     Prisma.sql`SELECT max(split_part("orderNumber", '-', 2)::int) AS ultimo FROM "PurchaseOrder"
@@ -423,18 +427,24 @@ async function generateOrderNumber(tx: Prisma.TransactionClient, venueId: string
 export async function crearConNumeroDeOrden<T>(
   venueId: string,
   crear: (tx: Prisma.TransactionClient, orderNumber: string) => Promise<T>,
+  instante?: Date,
 ): Promise<T> {
-  return prisma.$transaction(tx => numerarEnTx(tx, venueId, crear), { timeout: 15_000, maxWait: 5_000 })
+  return prisma.$transaction(tx => numerarEnTx(tx, venueId, crear, instante), { timeout: 15_000, maxWait: 5_000 })
 }
 
-/** Lo mismo dentro de una transacción que ya existe (el reorden automático crea todas sus órdenes bajo su candado, D42). */
+/**
+ * Lo mismo dentro de una transacción que ya existe (el reorden automático crea todas sus órdenes bajo su candado, D42).
+ * `instante` es la hora con la que se fecha la orden: el folio toma su día de ESA hora, para que la orden y su folio nunca digan días
+ * distintos aunque la preparación cruce la medianoche (hz:7b93121d:D8, Codex r1 #3). Sin él, es ahora.
+ */
 export async function numerarEnTx<T>(
   tx: Prisma.TransactionClient,
   venueId: string,
   crear: (tx: Prisma.TransactionClient, orderNumber: string) => Promise<T>,
+  instante?: Date,
 ): Promise<T> {
   await apartarFolio(tx, venueId)
-  return crear(tx, await generateOrderNumber(tx, venueId))
+  return crear(tx, await generateOrderNumber(tx, venueId, instante))
 }
 
 /**
@@ -3299,6 +3309,15 @@ export async function generateLabels(
 }
 
 /**
+ * Un monto pegado al borde derecho de su columna, SIN ancho fijo: con `width`, PDFKit parte la línea cuando el texto no cabe (aun con
+ * `lineBreak: false`) y el último dígito caía en el renglón de abajo. Así nunca se parte; un importe de diez cifras se recorre a la
+ * izquierda en vez de romperse (hz:7b93121d:D8, Codex r2 #2).
+ */
+function montoAlaDerecha(doc: InstanceType<typeof PDFDocument>, texto: string, bordeDerecho: number, y: number) {
+  doc.text(texto, bordeDerecho - doc.widthOfString(texto), y, { lineBreak: false })
+}
+
+/**
  * Generate PDF document for purchase order
  */
 export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId: string): Promise<Buffer> {
@@ -3420,8 +3439,8 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
       width: colWidths[1],
       align: 'right',
     })
-    doc.text(`$${item.unitPrice.toFixed(2)}`, colX[2], yPosition, { width: colWidths[2], align: 'right' })
-    doc.text(`$${itemTotal.toFixed(2)}`, colX[3], yPosition, { width: colWidths[3], align: 'right' })
+    montoAlaDerecha(doc, `$${conMiles(item.unitPrice.toFixed(2))}`, colX[2] + colWidths[2], yPosition)
+    montoAlaDerecha(doc, `$${conMiles(itemTotal.toFixed(2))}`, colX[3] + colWidths[3], yPosition)
 
     // El siguiente artículo empieza debajo de lo más alto de esta fila, no encima.
     yPosition += Math.max(20, alto + 8)
@@ -3449,27 +3468,27 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   // Subtotal
   doc.font(fuente.normal)
   doc.text('Subtotal:', 380, yPosition)
-  doc.text(`$${purchaseOrder.subtotal.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
+  montoAlaDerecha(doc, `$${conMiles(purchaseOrder.subtotal.toFixed(2))}`, 560, yPosition)
   yPosition += 20
 
   // Tax
   if (purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0) {
     doc.text(`${conTasa('IVA', purchaseOrder.taxRate.toNumber(), purchaseOrder.taxAmount.toNumber())}:`, 380, yPosition)
-    doc.text(`$${purchaseOrder.taxAmount.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
+    montoAlaDerecha(doc, `$${conMiles(purchaseOrder.taxAmount.toFixed(2))}`, 560, yPosition)
     yPosition += 20
   }
 
   // Commission
   if (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0) {
     doc.text(`${conTasa('Comisión', purchaseOrder.commissionRate.toNumber(), purchaseOrder.commission.toNumber())}:`, 380, yPosition)
-    doc.text(`$${purchaseOrder.commission.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
+    montoAlaDerecha(doc, `$${conMiles(purchaseOrder.commission.toFixed(2))}`, 560, yPosition)
     yPosition += 20
   }
 
   // Total
   doc.fontSize(12).font(fuente.negrita)
   doc.text('TOTAL:', 380, yPosition)
-  doc.text(`$${purchaseOrder.total.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
+  montoAlaDerecha(doc, `$${conMiles(purchaseOrder.total.toFixed(2))}`, 560, yPosition)
 
   // Notes
   if (purchaseOrder.notes) {

@@ -5,6 +5,8 @@
  * real de referidos, por las puertas de caja: el lote automático (`aplicarDescuentosDelMotorEnTx`, también el de la tienda en línea), la
  * lista de la TPV y aplicar a mano desde esa lista. Promesa:
  * `docs/audit/2026-12-08-d1-referido-permanente/promesa.md` (workspace).
+ * hz:9520ac8a:D4 (9-dic): también el POS (ANDROID/WINDOWS): su lista de descuentos ya no los trae y Mesas rechaza ponerlos por su id
+ * en la cuenta de otra persona (la cola sin red sí entra). Promesa: `docs/audit/2026-12-09-d4-premio-de-otra-clienta/promesa.md`.
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
@@ -12,6 +14,9 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { emitTierRewards } from '@/services/referrals/referralQualification.service'
 import { applyAutomaticDiscounts } from '@/services/dashboard/discountEngine.service'
 import { getAvailableDiscounts, applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
+import { applyOrderDiscount } from '@/services/mobile/order.mobile.service'
+import { listDiscounts } from '@/controllers/mobile/discount.mobile.controller'
+import { scanWalletPass } from '@/services/wallet/scanWalletPass.service'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
@@ -21,7 +26,7 @@ if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/avoqado_[a-z
 }
 
 const venueId = `premio-referido-${randomUUID()}`
-let staffVenueId: string, productId: string
+let staffVenueId: string, staffId: string, productId: string
 let ana: { id: string; firstName: string; lastName: string | null }
 let betoId: string
 let permanenteId: string, cuponId: string, promocionId: string
@@ -45,7 +50,7 @@ beforeAll(async () => {
   await prisma.venue.create({
     data: { id: venueId, organizationId: venueId, name: venueId, slug: venueId, timezone: 'America/Mexico_City' },
   })
-  const staffId = (await prisma.staff.create({ data: { email: `${venueId}@staff.test`, firstName: 'Caja', lastName: 'Referidos' } })).id
+  staffId = (await prisma.staff.create({ data: { email: `${venueId}@staff.test`, firstName: 'Caja', lastName: 'Referidos' } })).id
   staffVenueId = (await prisma.staffVenue.create({ data: { venueId, staffId, role: 'MANAGER' } })).id
   const categoria = await prisma.menuCategory.create({ data: { venueId, name: 'Café', slug: `cafe-${venueId}` } })
   productId = (await prisma.product.create({ data: { venueId, categoryId: categoria.id, name: 'Café', sku: 'REF-CAFE', price: 100 } })).id
@@ -92,6 +97,7 @@ afterAll(async () => {
   await prisma.orderItem.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.order.deleteMany({ where: { id: { in: ordenes } } })
   await prisma.referralRewardGrant.deleteMany({ where: { venueId } })
+  await prisma.walletPass.deleteMany({ where: { venueId } })
   await prisma.couponCode.deleteMany({ where: { discount: { venueId } } })
   await prisma.customerDiscount.deleteMany({ where: { discount: { venueId } } })
   await prisma.referralProgramConfig.deleteMany({ where: { venueId } })
@@ -105,6 +111,13 @@ afterAll(async () => {
   await prisma.venue.deleteMany({ where: { id: venueId } })
   await prisma.organization.deleteMany({ where: { id: venueId } })
 })
+
+/** Lo que contesta `GET /mobile/venues/:venueId/discounts?active=true` (la lista del POS), sin HTTP. */
+const listaDelPos = async (): Promise<string[]> => {
+  const res: any = { status: jest.fn(() => res), json: jest.fn(() => res) }
+  await listDiscounts({ params: { venueId }, query: { active: 'true' } } as any, res)
+  return res.json.mock.calls[0][0].data.map((d: { id: string }) => d.id)
+}
 
 const descuentosDe = async (orderId: string) =>
   (await prisma.orderDiscount.findMany({ where: { orderId }, select: { discountId: true } })).map(d => d.discountId)
@@ -129,6 +142,18 @@ describe.each([
     expect(ofrecidos).toContain(promocionId)
   })
 
+  it('🔴 D4: Mesas del POS rechaza por su id el permanente de Ana y no deja fila', async () => {
+    const orden = await nuevaOrden(cliente())
+    await expect(applyOrderDiscount(venueId, orden.id, permanenteId, staffId)).rejects.toThrow(/premio de referidos/)
+    expect(await descuentosDe(orden.id)).toEqual([])
+  })
+
+  it('🔴 D4: lo que la mesa ya dio sin red (la cola) entra igual: nunca va a cuarentena', async () => {
+    const orden = await nuevaOrden(cliente())
+    await applyOrderDiscount(venueId, orden.id, permanenteId, staffId, false, undefined, {}, { enLaCola: true })
+    expect(await descuentosDe(orden.id)).toEqual([permanenteId])
+  })
+
   it('aplicar a mano desde la lista de la TPV un premio de Ana se rechaza', async () => {
     const orden = await nuevaOrden(cliente())
     await expect(applyPredefinedDiscount(venueId, orden.id, permanenteId, staffVenueId)).rejects.toThrow(
@@ -138,12 +163,55 @@ describe.each([
   })
 })
 
+describe('D4: la lista de descuentos del POS', () => {
+  it('🔴 no trae los premios de Ana (le llegan por su ficha), y la promoción del negocio sí', async () => {
+    const ofrecidos = await listaDelPos()
+    expect(ofrecidos).not.toContain(permanenteId)
+    expect(ofrecidos).not.toContain(cuponId)
+    expect(ofrecidos).toContain(promocionId)
+  })
+})
+
+describe('🔴 D4 · B: al escanear su tarjeta, la clienta llega con su ficha (como desde «Clientes»)', () => {
+  it('🔴 al escanear la tarjeta de Ana, viaja su descuento de la ficha (el permanente)', async () => {
+    const qrToken = `qr-${randomUUID()}`
+    await prisma.walletPass.create({
+      data: { customerId: ana.id, venueId, platform: 'GOOGLE', serialNumber: `sn-${randomUUID()}`, authToken: 'x', qrToken },
+    })
+    const r = await scanWalletPass(venueId, qrToken, { conFicha: true })
+    expect(r.found).toBe(true)
+    expect(r.ficha?.descuentoDelCliente).toMatchObject({ discountId: permanenteId, type: 'PERCENTAGE', value: 5 })
+  })
+
+  it('y al escanear la de Beto, ningún descuento', async () => {
+    const qrToken = `qr-${randomUUID()}`
+    await prisma.walletPass.create({
+      data: { customerId: betoId, venueId, platform: 'GOOGLE', serialNumber: `sn-${randomUUID()}`, authToken: 'x', qrToken },
+    })
+    expect((await scanWalletPass(venueId, qrToken, { conFicha: true })).ficha).toEqual({ descuentoDelCliente: null })
+  })
+})
+
 // La lista va antes que el lote: el lote también le pone el cupón de un solo uso (su asignación se pone sola) y ya no se ofrecería.
 describe('en la cuenta de Ana', () => {
   it('la lista de la TPV le ofrece sus premios', async () => {
     const orden = await nuevaOrden(ana.id)
     const ofrecidos = (await getAvailableDiscounts(venueId, orden.id)).map(d => d.id)
     expect(ofrecidos).toEqual(expect.arrayContaining([permanenteId, cuponId]))
+  })
+
+  it('D4: Mesas del POS sí le pone su permanente por su id', async () => {
+    const orden = await nuevaOrden(ana.id)
+    await applyOrderDiscount(venueId, orden.id, permanenteId, staffId)
+    expect(await descuentosDe(orden.id)).toEqual([permanenteId])
+  })
+
+  it('🔴 D4 Codex r1 #3: ya puesto y luego la cuenta pasa a Beto, el reenvío dice «ya está aplicado» (no que elija a la clienta)', async () => {
+    const orden = await nuevaOrden(ana.id)
+    await applyOrderDiscount(venueId, orden.id, permanenteId, staffId)
+    await prisma.order.update({ where: { id: orden.id }, data: { customerId: betoId } })
+    await expect(applyOrderDiscount(venueId, orden.id, permanenteId, staffId)).rejects.toThrow('Ese descuento ya está aplicado a la cuenta')
+    expect(await descuentosDe(orden.id)).toEqual([permanenteId])
   })
 
   it('el lote automático le pone su permanente y la promoción', async () => {
