@@ -10,7 +10,7 @@
 import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError, UnauthorizedError } from '@/errors/AppError'
-import { type Audiencia, LUGAR_DEL_PASE, errorIlimitado, errorVenceAntes } from '@/services/credits/ilimitado'
+import { type Audiencia, LUGAR_DEL_PASE, errorIlimitado, errorPaqueteVenceAntes, errorVenceAntes } from '@/services/credits/ilimitado'
 
 type Lector = Pick<Prisma.TransactionClient, 'creditItemBalance' | 'customer'>
 
@@ -206,6 +206,12 @@ export async function redeemCreditsForReservation(
      * periodo) y una compra reembolsada o de otra clienta se rechaza igual.
      */
     recanjeDeUnCambio?: boolean
+    /**
+     * hz:cc60a312:D1: el cambio de clase (D11) pasa lo que ya estaba pagado a otra clase que todavía no empieza: no se frena porque la
+     * clase nueva empiece después de que vence el paquete. Más amplio que `recanjeDeUnCambio`, que además exige la misma ficha porque
+     * deja usar un paquete YA vencido (Codex código r1 #5).
+     */
+    esTraspaso?: boolean
   },
 ): Promise<{ creditsUsed: number; redeemed: boolean; balances: SaldoDespuesDelCanje[] }> {
   if (args.balanceIds.length === 0) {
@@ -290,6 +296,15 @@ export async function redeemCreditsForReservation(
       throw new BadRequestError(textos.noAlcanza(balance.remainingQuantity, args.creditsPerBalance))
     }
     validarCompra()
+    // hz:cc60a312:D1 (founder, «2»): un paquete normal no paga una clase o cita que empieza cuando ya venció. Cuenta la hora vigente
+    // de la clase (el estudio pudo moverla); el cambio de clase de D11 no se frena (esTraspaso).
+    if (!balance.unlimited && !args.esTraspaso && purchase!.expiresAt && reserva) {
+      const clase = reserva.classSessionId
+        ? await tx.classSession.findUnique({ where: { id: reserva.classSessionId }, select: { startsAt: true } })
+        : null
+      if ((clase?.startsAt ?? reserva.startsAt) >= purchase!.expiresAt)
+        throw errorPaqueteVenceAntes(purchase!.expiresAt, await zonaDelNegocio(tx, args.venueId))
+    }
 
     await tx.creditItemBalance.update({
       where: { id: balanceId },
