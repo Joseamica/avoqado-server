@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/caja/llego-despues-de-cerrar",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "130467f1f17c4d176fb3c6b7a774bec69c14ef93",
+  "sourceRef": "484706674fe67844194a6f42a376bc132050e557",
   "version": "main",
   "pasos": [
     {
@@ -55,7 +55,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Shift/components/LlegoDespues.tsx",
-      "linea": 84,
+      "linea": 85,
       "cita": "{paginas.isFetchingNextPage ? t('drawer.loading') : t('drawer.after.more')}"
     },
     {
@@ -138,6 +138,11 @@
       "ruta": "Límite (b): el conciliador del efectivo mira 7 días atrás",
       "archivo": "avoqado-server/src/jobs/cash-drawer-reconciler.job.ts",
       "linea": 44
+    },
+    {
+      "ruta": "La tablet trae los ~20 cortes más recientes: el SERVIDOR da 20 por página; uno más viejo se ve en el panel",
+      "archivo": "avoqado-server/src/controllers/mobile/cash-drawer.mobile.controller.ts",
+      "linea": 351
     }
   ],
   "aparato": {
@@ -146,9 +151,32 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR local propio en el 3052 (rama d1-ronda4-servidor: 3c9489bac en la vuelta 1, 952627dec en la vuelta 2) y DASHBOARD en un vite propio en el 5901 (rama d1-caja-c: ef1dc286 en la vuelta 1, 74ae0af8 en la vuelta 2; el sourceRef 48470667 es 74ae0af8 más develop, que no toca Turnos ni Dispositivos), base desechable",
+    "fecha": "2026-12-09",
+    "fotos": [
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/H-00-linea-base-caja-fisica.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/B-10-dash-manager-a-campana.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/B-10-dash-manager-b-al-abrir.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/B-11-dash-sesion.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/H-02-sesion-manager.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/H-40-lento-a-cargando.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/H-40-lento-b-cargado.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/H-50-375-sesion.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/H-60-sin-permiso-kitchen.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-4b-1280-a-corte-del-aviso.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-4b-1280-b-bloque.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-4b-1280-c-tabla-deslizada.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-4b-375-a-corte-del-aviso.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-4b-375-b-bloque.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-4b-375-c-tabla-deslizada.png"
+    ],
+    "filasCreadas": [
+      "CashDrawerSession cmxge23sd001hgttkh6nvbvx5: fondo $500, contado $700, diferencia $0; Payment cmxge8wnf002ngttk9sr3mgf9 de $200 llegado después del cierre",
+      "3 Notification «Llegó un movimiento después de firmar el corte» (dueño, administrador y el gerente que firmó) con liga ?sesion=cmxge23sd001hgttkh6nvbvx5"
+    ],
+    "nota": "Navegador propio (Playwright, perfil aparte), sucursal de prueba. Bajo el corte cerrado sale «Llegó después de cerrar» con «Total que llegó después» y «Con lo que llegó después: faltante $200.00»; el gerente abre la campana y ve «Corte del aviso» en 857 ms (1131 ms a 375 px); COCINA ve «Acceso denegado»; con 3 s por respuesta sale «Cargando…» y nada vacío. A 375 px los textos del bloque se cortaban en la vuelta 1; en la vuelta 2 (74ae0af8) se leen completos hasta «Con lo que llegó después: faltante $200.00». NO PROBADO: *Ver más* dentro de este bloque (se probó en «Efectivo sin corte») y el error «No se pudo cargar el corte del aviso.»."
   },
   "codex": {
     "lote": 17,

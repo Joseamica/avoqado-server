@@ -11,7 +11,7 @@ roles:
   - MANAGER
 lastVerified: 2026-12-09
 sourceRepo: avoqado-web-dashboard
-sourceRef: 130467f1f17c4d176fb3c6b7a774bec69c14ef93
+sourceRef: 484706674fe67844194a6f42a376bc132050e557
 relatedArticles:
   - gestionar-terminales
   - asignar-permisos-roles
@@ -50,7 +50,7 @@ Necesitas el permiso **Administrar cajas**, que de fábrica tienen el gerente, e
 1. Abre **Dispositivos** y entra al aparato.
 2. En **Qué hace este aparato**, busca el renglón **Caja de este aparato**.
 3. Elige **Caja principal** o **Ninguna**. Se guarda al elegir: mientras guarda, el selector dice **Guardando…**.
-4. Al terminar verás **Cambia desde el siguiente cobro (si el aparato está sin internet, al conectarse). Lo que ya cobró se queda en su caja.**
+4. Al terminar verás **Cambia desde el siguiente cobro (si el aparato está sin internet, al conectarse). Lo que ya cobró se queda en su caja.** Si la app del aparato necesita actualizarse, en su lugar sale sólo **Actualiza la app de … para pasarla a …** (abajo).
 
 Lo que el aparato ya cobró antes del cambio no se mueve: se queda en la caja donde se cobró y sale en su corte.
 
@@ -64,7 +64,7 @@ Lo que el aparato ya cobró antes del cambio no se mueve: se queda en la caja do
 
 **Sale «No se pudo cambiar la caja.» u otro aviso en rojo.** No se guardó y el selector regresa a la caja que tenía. Vuelve a intentarlo; si se repite, revisa que el aparato siga siendo de esta sucursal (recarga la página).
 
-**El punto de venta pide «Abrir caja «…»» al cobrar.** La caja de ese aparato está cerrada. Un cajero, gerente, administrador o dueño la abre ahí mismo con el fondo del cajón y la venta sigue sola; a otro puesto le sale «La caja «…» está cerrada. Pide a un gerente o a la cajera que la abra.» Si ese aparato no maneja efectivo, elige **Ninguna** y deja de pedirla.
+**El punto de venta pide «Abrir caja «…»» al cobrar.** Con la app actualizada, el punto de venta pide la caja si la de ese aparato está cerrada. Un cajero, gerente, administrador o dueño la abre ahí mismo con el fondo del cajón y la venta sigue sola; a otro puesto le sale «La caja «…» está cerrada. Pide a un gerente o a la cajera que la abra.» Si ese aparato no maneja efectivo, elige **Ninguna** y deja de pedirla.
 
 **En la terminal no aparece «Ninguna».** Es a propósito: una terminal de cobro siempre necesita una caja.
 

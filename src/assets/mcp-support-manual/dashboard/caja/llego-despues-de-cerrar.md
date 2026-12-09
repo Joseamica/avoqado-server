@@ -8,7 +8,8 @@ requiredPermissions:
   - shifts:read
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 130467f1f17c4d176fb3c6b7a774bec69c14ef93
+sourceRef: 484706674fe67844194a6f42a376bc132050e557
+browserTested: 2026-12-09
 keywords:
   - mi corte no cuadra
   - me llegó una venta después de cerrar
@@ -38,5 +39,5 @@ keywords:
 - Si el corte no cuadra y luego llegó efectivo cobrado sin internet, el *Resultado* firmado no se corrige solo: revisa la línea «Con lo que llegó después: …», que dice cómo quedaría con ese dinero.
 - El aviso de la campana les llega al dueño, al administrador y a quien cerró esa caja. Si al abrirlo sale «Acceso denegado», tu puesto no tiene permiso para ver turnos: pídeselo al dueño o al administrador.
 - Si sale «No se pudo cargar el corte del aviso.», toca *Reintentar*.
-- En la tablet, *Llegó después* sólo sale en los cortes más recientes (unos 20). Los más viejos se ven aquí, pasando de página en *Historial de cajas*.
+- En la tablet, *Llegó después* sólo sale en los cortes más recientes (unos 20). En un corte firmado más viejo, la tablet dice «Si a este corte le llegó algo después, se ve en el panel: Turnos › Caja física.»: se ve aquí, pasando de página en *Historial de cajas*.
 - Los cortes de antes de la actualización: si un corte se firmó antes de que existiera *Llegó después de cerrar* y en la primera semana tras la actualización llega tarde un cobro de ese corte, su *Desglose por método de pago* en la tablet puede cambiar. Su *Esperado*, *Contado* y *Resultado* no cambian.

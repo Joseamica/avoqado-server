@@ -12,7 +12,7 @@ roles:
   - MANAGER
 lastVerified: 2026-12-09
 sourceRepo: avoqado-web-dashboard
-sourceRef: 130467f1f17c4d176fb3c6b7a774bec69c14ef93
+sourceRef: 484706674fe67844194a6f42a376bc132050e557
 relatedArticles:
   - gestionar-miembros
   - elegir-caja-de-un-aparato
@@ -30,6 +30,7 @@ keywords:
   - qué es Efectivo sin corte
   - caja física
   - llegó después de cerrar
+  - me llegó el aviso y ya no veo ese cobro
 ---
 
 ## Antes de empezar
@@ -59,13 +60,15 @@ Son los cobros y devoluciones en efectivo de un día que no entraron a ninguna c
 ## Avisos en la campana
 
 - «Llegó un movimiento después de firmar el corte»: les llega al dueño, al administrador y a quien cerró esa caja. **Ver el corte** abre esta página con ese corte arriba, en **Corte del aviso**.
-- «Un cobro en efectivo no quedó en ningún corte»: les llega al dueño y al administrador, uno por cobro, si la sucursal ya usa caja. Dice «Revísalo en «Efectivo sin corte», en Turnos de caja.»; esa lista está al final de **Caja física**, y **Ver el efectivo sin corte** te lleva directo al día del cobro.
+- «Un cobro en efectivo no quedó en ningún corte»: les llega al dueño y al administrador, uno por cobro, si la sucursal ya usa caja. Dice «… no entró a ninguna caja. Revísalo en «Efectivo sin corte», en Turnos de caja. Si después se abre la caja ese mismo día, puede sumarse sola a esa apertura y ya no salir en esa lista.»; esa lista está al final de **Caja física**, y **Ver el efectivo sin corte** te lleva directo al día del cobro.
 
 ## Problemas frecuentes
 
 **Mi corte no cuadra.** Revisa si debajo salió **Llegó después de cerrar**: un cobro hecho sin internet pudo llegar tarde. La línea «Con lo que llegó después» dice cómo quedaría la caja con ese dinero.
 
-**No veo lo que llegó tarde en la tablet.** La tablet sólo lo trae en sus cortes más recientes (unos 20). Los más viejos se ven aquí, pasando de página en **Historial de cajas**.
+**No veo lo que llegó tarde en la tablet.** La tablet sólo lo trae en sus cortes más recientes (unos 20). En un corte firmado más viejo dice «Si a este corte le llegó algo después, se ve en el panel: Turnos › Caja física.»: se ve aquí, pasando de página en **Historial de cajas**.
+
+**Me llegó el aviso de efectivo sin corte y ya no veo ese cobro en la lista.** Si en **Día** está el día del cobro, es que después se abrió la caja ese mismo día y el cobro se sumó solo a esa apertura: ya cuenta en esa caja, no se perdió. Al abrirla en la tablet, la hoja **Abrir caja** lo dice: «Hoy ya se cobraron $… en efectivo en esta caja antes de abrir… Se suman solos».
 
 **A la cajera le salió «Cambió el turno de caja. Revisa la preparación.»** No se cobró nada: alguien cerró la caja mientras ella preparaba el pago de una mesa. Al volver a cobrar, se registra una sola vez, en la caja nueva.
 

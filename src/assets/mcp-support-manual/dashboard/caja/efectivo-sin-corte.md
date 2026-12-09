@@ -9,7 +9,8 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 130467f1f17c4d176fb3c6b7a774bec69c14ef93
+sourceRef: 484706674fe67844194a6f42a376bc132050e557
+browserTested: 2026-12-09
 keywords:
   - qué es Efectivo sin corte
   - efectivo sin corte
@@ -19,6 +20,8 @@ keywords:
   - caja ninguna
   - ver el efectivo sin corte
   - mi corte no cuadra
+  - me llegó el aviso y ya no veo ese cobro
+  - el cobro ya no sale en la lista
 ---
 
 ## Antes de empezar
@@ -36,7 +39,8 @@ keywords:
 
 ## Problemas frecuentes
 
-- El aviso dice «Revísalo en «Efectivo sin corte», en Turnos de caja.»: esa lista está en *Ventas* › *Turnos de caja*, al final de *Caja física*. El botón *Ver el efectivo sin corte* te lleva directo.
+- El aviso dice «… no entró a ninguna caja. Revísalo en «Efectivo sin corte», en Turnos de caja. Si después se abre la caja ese mismo día, puede sumarse sola a esa apertura y ya no salir en esa lista.»: esa lista está en *Ventas* › *Turnos de caja*, al final de *Caja física*. El botón *Ver el efectivo sin corte* te lleva directo.
+- Si te llegó el aviso y ya no ves ese cobro en la lista (con el *Día* del cobro), es que después se abrió la caja ese mismo día y el cobro se sumó solo a esa apertura: ya cuenta en esa caja, no se perdió. Al abrirla en la tablet, la hoja *Abrir caja* lo dice: «Hoy ya se cobraron $… en efectivo en esta caja antes de abrir… Se suman solos».
 - En la tablet, en *Más* › *Cierre del día*, ese efectivo se suma en la fila «Sin caja» de la tabla *Cajas*.
 - Los avisos les llegan al dueño y al administrador, uno por cobro, sólo si la sucursal ya ha usado caja alguna vez.
 - Si no ves *Efectivo sin corte*, tu puesto no tiene permiso para ver pagos; si al abrir el aviso sale «Acceso denegado», no tiene permiso para ver turnos. Pídeselo al dueño o al administrador.

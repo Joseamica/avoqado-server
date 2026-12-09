@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.77
 sourceRepo: avoqado-android
-sourceRef: f960bda53b17049d1167be14e48a6418d93b9803
+sourceRef: 04025ff8e47276be7d5e455a30075f3bf047865a
 keywords:
   - me pide abrir caja al cobrar
   - abrir caja
@@ -23,7 +23,7 @@ keywords:
 
 ## Antes de empezar
 
-Cada aparato cobra su efectivo en la caja que tiene en el panel. Si esa caja está cerrada, el POS la pide antes de cobrar; si el aparato tiene la caja «Ninguna», cobra sin pedirla. Abrirla es para cajero, gerente, administrador y dueño. Pasa igual al vender una tarjeta de regalo y en un *Cambio*.
+Con la app actualizada, cada aparato cobra su efectivo en la caja que tiene en el panel. Si esa caja está cerrada, el POS la pide antes de cobrar; si el aparato tiene la caja «Ninguna», cobra sin pedirla. Abrirla es para cajero, gerente, administrador y dueño. Pasa igual al vender una tarjeta de regalo y en un *Cambio*.
 
 ## Pasos
 

@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.77
 sourceRepo: avoqado-android
-sourceRef: f960bda53b17049d1167be14e48a6418d93b9803
+sourceRef: 04025ff8e47276be7d5e455a30075f3bf047865a
 keywords:
   - mi corte no cuadra
   - me llegó una venta después de cerrar
@@ -19,6 +19,8 @@ keywords:
   - el corte cambió
   - cobro sin internet después del corte
   - última actividad
+  - me dice que lo vea en el panel
+  - corte viejo
 ---
 
 ## Antes de empezar
@@ -38,7 +40,7 @@ keywords:
 
 - Si el corte no cuadra y luego llegó efectivo cobrado sin internet, el *Sobrante* o *Faltante* firmado no se corrige solo: revisa la línea «Con lo que llegó después: …», que dice cómo quedaría con ese dinero.
 - Al cerrar la caja, si otro punto de venta de la sucursal lleva más de un minuto sin conectarse, la hoja dice «Última actividad de …» con el nombre de ese aparato y la hora: lo que ese aparato cobró sin internet puede llegar después del corte.
-- El POS trae *Llegó después* sólo de los cortes más recientes del *Historial* (unos 20). Para uno más viejo, revísalo en el panel, en *Ventas* › *Turnos de caja*, sección *Caja física*.
+- El POS trae *Llegó después* sólo de los cortes más recientes del *Historial* (unos 20). En un corte firmado más viejo, debajo de la frase del corte sale «Si a este corte le llegó algo después, se ve en el panel: Turnos › Caja física.»: lo que le llegue tarde ya no baja al POS. Ábrelo en el panel, en *Ventas* › *Turnos de caja*, sección *Caja física*. En los cortes abiertos, parciales o recientes esa línea no sale.
 - Los cortes de antes de la actualización: si un corte se firmó antes de que llegara *Llegó después* y en la primera semana tras la actualización llega tarde un cobro de ese corte, su *Desglose por método de pago* puede cambiar. El *Efectivo esperado*, el *Conteo real* y la diferencia firmados no cambian.
 - El efectivo que no entró a ninguna caja (por ejemplo, de un aparato con la caja «Ninguna») no sale en ningún corte: en *Más* › *Cierre del día*, la tabla *Cajas* lo suma en la fila «Sin caja».
 

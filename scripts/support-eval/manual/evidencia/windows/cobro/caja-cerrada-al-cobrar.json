@@ -1,8 +1,8 @@
 {
   "pagina": "windows/cobro/caja-cerrada-al-cobrar",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "f960bda53b17049d1167be14e48a6418d93b9803",
-  "version": "2.25.77",
+  "sourceRef": "04025ff8e47276be7d5e455a30075f3bf047865a",
+  "version": "rama d1-ronda4 en 04025ff8e (árbol 2.25.76-escritorio, sin publicar; sale en 2.25.77 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3560,
+      "linea": 3574,
       "cita": "text = \"Ver carrito\","
     },
     {
@@ -75,7 +75,7 @@
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3513
+      "linea": 3514
     }
   ],
   "plan": [],
@@ -135,7 +135,7 @@
     {
       "ruta": "Mesa: el turno cambió mientras se preparaba el pago; no se cobra",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 5824
+      "linea": 5843
     },
     {
       "ruta": "Mesa: el intento conserva la caja del toque y nunca se registra en la nueva",
@@ -150,8 +150,26 @@
   ],
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "aparato": "POS de WINDOWS del laboratorio del Alien",
+    "version": "2.25.76-escritorio (73), compilado en el WSL del Alien de 172d8dc48 (rama d1-ronda4), contra un SERVIDOR local propio en el 3052 (rama d1-ronda4-servidor 952627dec) por un reenviador y Toxiproxy, base desechable",
+    "fotos": [
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-01-carrito.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-02-carrito-50.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-03-tras-cobrar.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-04-hoja-cerrada.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-05-hoja-fondo.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-06-tras-abrir.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-07-paso.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-08-metodo.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-09-tras-efectivo.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-11-mesero.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-12-mesero-cobrar.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-13-mesero-entendido.png"
+    ],
+    "filasCreadas": [
+      "Payment cmxghb7o0001sgto1q688hn12 (W-B): abrir con $500 desde la hoja y terminar el cobro; quedó en la caja nueva cmxghagas001lgto1chzpxaqf"
+    ],
+    "nota": "Se probó el 9-dic (W-B) en una sucursal de prueba de una base desechable, sólo efectivo, con la versión mínima de «varias cajas» en 73: el GERENTE cierra la hoja «Abrir caja «Caja principal»» con la X y no se crea ningún Payment; abre con $500 desde la hoja y el cobro termina una vez en la caja nueva; el MESERO ve «Caja cerrada» · «La caja «Caja principal» está cerrada. Pide a un gerente o a la cajera que la abra.» · «Entendido», sin cobro. El sha256 del paquete de WINDOWS no se anotó y el paquete se borró en la limpieza: la prueba no se puede atar a un binario, así que queda NO PROBADO EN APARATO hasta repetir una pasada corta guardando el sha256. NO PROBADO SIN RED (WINDOWS): no hay forma segura de quitar la red en el Alien; lo cubren W-C (servidor colgado), W-D (respuesta perdida) y W-G (reinicio con el servidor colgado). Tampoco se probaron en WINDOWS «Cambió el turno de caja», la tarjeta de regalo ni el *Cambio*."
   },
   "codex": {
     "lote": 17,
