@@ -9,6 +9,7 @@ import type { CustomerAttributionActor } from '../shared/customerAttributionPoli
 
 import { enqueuePaymentCommissionInTx } from '@/services/tpv/paymentEffects.service'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { assertVenueSalesEnabledInTx } from '../../utils/ventasApagadas'
 import { PaginatedOrdersResponse } from '../../schemas/dashboard/order.schema'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
@@ -1128,6 +1129,9 @@ export async function settleOrder(
         const vales = await lockAreaTicketCheckoutHierarchy(tx, { venueId, orderId })
         sesionDeValesCerrada = false
         await lockExistingOrderForPayment(tx, { venueId, orderId })
+        // hz:ddfcd1d0:D5 (Codex r7 #2): una sucursal con las ventas apagadas no cobra una cuenta, tampoco desde el panel (como el efectivo del POS,
+        // Codex r3 #1). Bajo el candado de las ventas, después del de la venta: o termina antes del apagado o ya lo lee.
+        await assertVenueSalesEnabledInTx(tx, venueId)
         const fresh = await tx.order.findFirst({
           where: { id: orderId, venueId },
           select: {

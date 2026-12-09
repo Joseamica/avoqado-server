@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express'
 import { MovementType } from '@prisma/client'
+import { z } from 'zod'
 import { validateRequest } from '../../middlewares/validation'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { checkFeatureAccess, requestIsSuperAdmin } from '../../middlewares/checkFeatureAccess.middleware'
@@ -1010,6 +1011,7 @@ router.get(
 // la validación de cuid lo rechazaba y este endpoint era INALCANZABLE — devolvía 400
 // para todo el mundo. Cualquier ruta ESTÁTICA de este grupo tiene que quedar arriba.
 router.get('/purchase-orders/stats', checkPermission('inventory:read'), purchaseOrderController.getPurchaseOrderStats)
+router.get('/purchase-orders/pending', checkPermission('inventory:read'), purchaseOrderController.getPendingPurchaseOrders)
 
 /**
  * @openapi
@@ -1049,6 +1051,7 @@ router.post(
   '/purchase-orders',
   checkPermission('inventory:create'),
   validateRequest(CreatePurchaseOrderSchema),
+  (req, res, next) => (req.body.status === 'CONFIRMED' ? checkPermission('inventory:update')(req, res, next) : next()),
   purchaseOrderController.createPurchaseOrder,
 )
 
@@ -1087,6 +1090,40 @@ router.delete(
  *     tags: [Inventory - Purchase Orders]
  *     summary: Approve a purchase order
  */
+router.post(
+  '/purchase-orders/:purchaseOrderId/confirm-auto-reorder',
+  checkPermission('inventory:update'),
+  validateRequest(
+    z.object({
+      params: z.object({
+        venueId: z.string().cuid('Sucursal inválida'),
+        purchaseOrderId: z.string().cuid('Orden de compra inválida'),
+      }),
+      body: z.object({ reviewKey: z.string().regex(/^[a-f0-9]{64}$/, 'Vuelve a abrir la orden para revisar su resumen') }),
+    }),
+  ),
+  purchaseOrderController.confirmAutoReorderSend,
+)
+
+router.post(
+  '/purchase-orders/:purchaseOrderId/resend-auto-reorder-email',
+  checkPermission('inventory:update'),
+  validateRequest(
+    z.object({
+      params: z.object({
+        venueId: z.string().cuid('Sucursal inválida'),
+        purchaseOrderId: z.string().cuid('Orden de compra inválida'),
+      }),
+      body: z.object({
+        confirmationKey: z
+          .string()
+          .regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i, 'La confirmación del reenvío no es válida'),
+      }),
+    }),
+  ),
+  purchaseOrderController.resendAutoReorder,
+)
+
 router.post('/purchase-orders/:purchaseOrderId/approve', checkPermission('inventory:update'), purchaseOrderController.approvePurchaseOrder)
 
 /**
@@ -1151,6 +1188,12 @@ router.post('/purchase-orders/:purchaseOrderId/cancel', checkPermission('invento
  *     summary: Update purchase order fees (tax and/or commission rates)
  */
 router.put(
+  '/purchase-orders/:purchaseOrderId/fees',
+  checkPermission('inventory:update'),
+  validateRequest(UpdatePurchaseOrderFeesSchema),
+  purchaseOrderController.updatePurchaseOrderFees,
+)
+router.patch(
   '/purchase-orders/:purchaseOrderId/fees',
   checkPermission('inventory:update'),
   validateRequest(UpdatePurchaseOrderFeesSchema),

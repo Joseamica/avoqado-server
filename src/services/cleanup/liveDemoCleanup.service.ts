@@ -422,6 +422,7 @@ export async function deleteVenueDataTx(tx: TxConReintento, venueId: string): Pr
   await borrar(tx.inventoryMovement.deleteMany({ where: { wasteReport: { venueId } } }))
   await borrar(tx.inventoryWasteReport.deleteMany({ where: { venueId } }))
   // Órdenes de compra (cascada → PurchaseOrderItem) ANTES que los insumos: el renglón referencia el insumo con RESTRICT.
+  await borrar(tx.purchaseOrderDispatch.deleteMany({ where: { purchaseOrder: { venueId } } }))
   await borrar(tx.purchaseOrder.deleteMany({ where: { venueId } }))
   await borrar(tx.rawMaterial.deleteMany({ where: { venueId } }))
   await borrar(tx.inventory.deleteMany({ where: { venueId } }))

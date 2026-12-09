@@ -1,0 +1,56 @@
+---
+title: Recibir la mercancía de una orden de compra en el POS Android
+description: Registra en el POS Android lo que llegó de una orden de compra y qué hacer si sale «¿Son otras?», «Alguien más cambió esta orden» o «No supimos si se guardó».
+product: android
+category: inventario
+task: recibir-mercancia
+requiredPermissions:
+  - inventory:read
+  - inventory:update
+featureCode: INVENTORY_TRACKING
+gateKind: FEATURE
+sourceRepo: avoqado-android
+sourceRef: 6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd
+versionMin: 2.25.76
+keywords:
+  - recibir mercancía
+  - recibir orden de compra
+  - confirmar recepción
+  - me llegó el pedido
+  - ya llegó la mercancía
+  - me sale ¿Son otras?
+  - la orden cambió
+  - alguien más cambió esta orden
+  - no supimos si se guardó
+  - no se registró la entrega
+  - recibí dos veces
+  - se sumó dos veces
+  - stock recibido
+  - no me deja recibir
+---
+
+## Antes de empezar
+
+*Inventario* sale para gerente, administrador y dueño. *Órdenes de compra* depende del plan: sin él sale con candado. Para guardar lo recibido hace falta el permiso de editar el inventario.
+
+## Pasos
+
+1. En *Inventario*, abre *Órdenes de compra* y toca la orden que llegó.
+2. Toca *Recibir mercancía*; sólo sale si la orden ya fue enviada.
+3. En la hoja *Recibir mercancia*, cada artículo trae en *Recibir* lo que falta (*Por recibir*). Cambia el número por lo que de verdad llegó; pon 0 en lo que no llegó.
+4. Toca *Confirmar recepcion*.
+5. Si sale «¡Stock recibido!», ya quedó; la orden muestra lo recibido y cada artículo suma a *Ya recibidos*.
+
+## Problemas frecuentes
+
+- Si sale la ventana «¿Son otras?» con «Hace N min ya se registraron…», no se guardó nada: ese artículo ya tuvo esa misma cantidad hace menos de 10 minutos. Si son las mismas, toca *Volver* y pon ese renglón en 0; si llegaron otras, toca *Sí, llegaron otras*.
+- Si sale «No se registró la entrega» con «¿Son otras?», la hoja ya estaba cerrada y no se guardó nada: si son otras, abre *Recibir mercancía* y captúralas de nuevo.
+- Si sale «Alguien más cambió esta orden mientras capturabas: se borró tu captura», no entró nada. Revisa cómo quedó la orden y captura sólo lo que llegó y todavía no aparece.
+- Si sale «No supimos si se guardó la recepción», se perdió la respuesta y la tablet no la repite sola. Revisa *Ya recibidos* y, si no aparece lo que capturaste, vuelve a capturarlo: no se suma dos veces.
+- Si sale «La orden debe estar enviada antes de recibir mercancía», la orden todavía no se envía al proveedor.
+- Si sale «No se pudo completar», lee el motivo: sin permiso para editar el inventario el servidor rechaza la recepción.
+- Si ya recibiste de más, no captures otra vez: pide que lo revise una persona del equipo de Avoqado.
+
+## Sin internet
+
+- Recibir mercancía necesita internet y no queda en cola: sin conexión sale «No supimos si se guardó la recepción». Con «No se pudo cargar cómo quedó», cuando vuelva la conexión desliza la lista hacia abajo para actualizarla y abre la orden antes de capturar otra vez.
