@@ -128,17 +128,34 @@ export function renglonesQueSePiden(candidatos: SugerenciaDeReorden[], tope: Dec
   const bajoElMinimo = candidatos.length - alcanzan.length
   if (!tope || !yaGastado) return { caben: alcanzan.map(s => s.rawMaterial.id), fuera: 0, bajoElMinimo }
 
-  // ponytail: cada intento vuelve a sumar lo ya elegido (O(n²), con n = insumos bajos de una sucursal); llevar el acumulado si crece.
-  let elegidos: SugerenciaDeReorden[] = []
-  const yaDecididos = new Set<string>()
+  // Una pasada con el gasto acumulado (Codex r3 #5: volver a sumar lo ya elegido en cada turno tardaba 0.5 s con 800 renglones).
+  // Mide igual que `renglonesQueCabenEnElTope`: cada orden agrupada por proveedor, con su IVA y su redondeo.
+  const pedidoCompleto = new Map<string, SugerenciaDeReorden[]>()
   for (const s of alcanzan) {
-    const completo = !!s.suggestion.recommendedSupplier!.minimumOrder
-    if (completo && yaDecididos.has(proveedorDe(s))) continue
-    yaDecididos.add(proveedorDe(s))
-    const intento = [...elegidos, ...(completo ? alcanzan.filter(o => proveedorDe(o) === proveedorDe(s)) : [s])]
-    if (renglonesQueCabenEnElTope(intento, tope, yaGastado).fuera === 0) elegidos = intento
+    if (!s.suggestion.recommendedSupplier!.minimumOrder) continue
+    pedidoCompleto.set(proveedorDe(s), [...(pedidoCompleto.get(proveedorDe(s)) ?? []), s])
   }
-  return { caben: elegidos.map(s => s.rawMaterial.id), fuera: alcanzan.length - elegidos.length, bajoElMinimo }
+  const subtotalPorProveedor = new Map<string, Decimal>()
+  const yaDecididos = new Set<string>()
+  const caben: string[] = []
+  let gastado = yaGastado
+  for (const s of alcanzan) {
+    const proveedor = proveedorDe(s)
+    const bloque = pedidoCompleto.get(proveedor) ?? [s]
+    if (pedidoCompleto.has(proveedor) && yaDecididos.has(proveedor)) continue
+    yaDecididos.add(proveedor)
+    const antes = subtotalPorProveedor.get(proveedor) ?? new Decimal(0)
+    const despues = bloque.reduce(
+      (suma, o) => suma.add(new Decimal(o.suggestion.suggestedQuantity).mul(o.suggestion.recommendedSupplier!.effectivePrice)),
+      antes,
+    )
+    const conEste = gastado.sub(totalConIva(antes)).add(totalConIva(despues))
+    if (conEste.greaterThan(tope)) continue
+    subtotalPorProveedor.set(proveedor, despues)
+    gastado = conEste
+    caben.push(...bloque.map(o => o.rawMaterial.id))
+  }
+  return { caben, fuera: alcanzan.length - caben.length, bajoElMinimo }
 }
 
 /**

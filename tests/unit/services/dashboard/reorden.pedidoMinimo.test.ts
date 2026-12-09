@@ -99,6 +99,23 @@ describe('renglonesQueSePiden', () => {
   })
 })
 
+/** El reparto como era hasta Codex r3 (cada turno vuelve a medir todo lo elegido): el patrón contra el que se compara la pasada única. */
+function repartoTurnoPorTurno(candidatos: Renglon[], tope: number) {
+  const proveedorDe = (s: Renglon) => s.suggestion.recommendedSupplier!.id
+  const cortos = proveedoresBajoElMinimo(candidatos)
+  const alcanzan = candidatos.filter(s => !cortos.has(proveedorDe(s)))
+  let elegidos: Renglon[] = []
+  const yaDecididos = new Set<string>()
+  for (const s of alcanzan) {
+    const completo = !!s.suggestion.recommendedSupplier!.minimumOrder
+    if (completo && yaDecididos.has(proveedorDe(s))) continue
+    yaDecididos.add(proveedorDe(s))
+    const intento = [...elegidos, ...(completo ? alcanzan.filter(o => proveedorDe(o) === proveedorDe(s)) : [s])]
+    if (renglonesQueCabenEnElTope(intento, new Decimal(tope), new Decimal(0)).fuera === 0) elegidos = intento
+  }
+  return { caben: elegidos.map(s => s.rawMaterial.id), fuera: alcanzan.length - elegidos.length }
+}
+
 describe('renglonesQueSePiden · tope y mínimo juntos (Codex r1 #1 y r2 #1, #2)', () => {
   const conTope = (renglones: Renglon[], tope: number) => renglonesQueSePiden(renglones, new Decimal(tope), new Decimal(0))
 
@@ -167,7 +184,9 @@ describe('renglonesQueSePiden · tope y mínimo juntos (Codex r1 #1 y r2 #1, #2)
         return renglon(`r${i}`, `P${p}`, 1 + azar(6), 5 + azar(15), minimos[p])
       })
       const tope = 60 + azar(200)
-      const { caben } = conTope(renglones, tope)
+      const { caben, fuera } = conTope(renglones, tope)
+      // Codex r3 #5: la pasada única elige lo mismo que el reparto anterior, que volvía a medir todo en cada turno.
+      expect({ caben, fuera }).toEqual(repartoTurnoPorTurno(renglones, tope))
       const pedidos = renglones.filter(r => caben.includes(r.rawMaterial.id))
       expect(proveedoresBajoElMinimo(pedidos).size).toBe(0)
       expect(renglonesQueCabenEnElTope(pedidos, new Decimal(tope), new Decimal(0)).fuera).toBe(0)

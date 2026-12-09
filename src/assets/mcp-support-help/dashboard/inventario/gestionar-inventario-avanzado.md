@@ -91,6 +91,10 @@ a la **Orden Mínima** que tiene en **Inventario > Proveedores**. El aviso indic
 vuelve a revisar en cada corrida y prepara la orden cuando el pedido alcance ese mínimo. Al tocar **Ejecutar ahora**, el aviso
 también dice cuántos insumos no se pidieron por esta razón.
 
+Si el aviso de **Ejecutar ahora** dice que un insumo no se pidió porque «no cabe en el tope de gasto diario», el pedido pasa del
+**Tope de gasto diario (MXN)** de esa pantalla. Cuando el proveedor tiene **Orden Mínima**, su pedido entra completo o no entra:
+el sistema no lo parte para ajustarlo al tope. Sube el tope y toca **Guardar**, o haz esa compra manual.
+
 Para poner, cambiar o quitar la orden mínima de un proveedor, abre **Inventario > Proveedores**, toca el lápiz del proveedor
 (**Editar Proveedor**), escribe la cantidad en **Orden Mínima (MXN, con IVA)** y toca **Guardar**. Déjala vacía para quitarla. Si no
 ves el lápiz, pídele a tu administrador el permiso para editar inventario. Al crear un proveedor nuevo el campo también aparece. Una
