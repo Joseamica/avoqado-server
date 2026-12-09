@@ -305,6 +305,11 @@ export async function applyManualDiscount(
 // APPLY COUPON CODE
 // ==========================================
 
+/** hz:9520ac8a:D2: el mismo cupón otra vez (también el segundo toque tras perder la respuesta). */
+export const CUPON_YA_EN_LA_CUENTA = 'Este cupón ya está en la cuenta.'
+/** hz:9520ac8a:D2 (antes en inglés): un cupón cuyo descuento pide aprobación todavía no tiene aprobador en caja. */
+export const CUPON_CON_APROBACION = 'Este cupón pide la aprobación de un gerente y todavía no se puede usar en caja.'
+
 /**
  * Validate and apply a coupon code to an order
  * Used when customer provides a coupon code at checkout
@@ -349,6 +354,28 @@ export async function applyCouponCode(
       rechazarSiEsImportada(order)
       await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cupones')
 
+      // hz:9520ac8a:D2 (Codex r1 #9): «ya está aplicado» va ANTES de todo rechazo (pagada, abono, terminal cobrando): el segundo toque
+      // tras perder la respuesta dice que el cupón ya entró aunque mientras tanto alguien abonara o empezara a cobrar. No escribe nada.
+      // Codex r2 #4 (D16): «ya está aplicado» se decide antes que la compra mínima: si entre la respuesta perdida y el segundo toque
+      // otra cajera bajó la cuenta, el aviso sigue siendo el de hoy y no el del mínimo. Sólo mira los cupones de ESTA cuenta.
+      const cuponesPuestos = order.orderDiscounts.flatMap(od => (od.couponCodeId ? [od.couponCodeId] : []))
+      const yaPuesto =
+        cuponesPuestos.length > 0
+          ? await tx.couponCode.findFirst({
+              where: { id: { in: cuponesPuestos }, code: couponCode.toUpperCase() },
+              select: { id: true },
+            })
+          : null
+      if (yaPuesto) {
+        return {
+          success: false,
+          discountName: order.orderDiscounts.find(od => od.couponCodeId === yaPuesto.id)?.name ?? '',
+          amount: 0,
+          newOrderTotal: Number(order.total),
+          error: CUPON_YA_EN_LA_CUENTA,
+        }
+      }
+
       if (order.paymentStatus === 'PAID') {
         return {
           success: false,
@@ -382,26 +409,6 @@ export async function applyCouponCode(
         }
       }
 
-      // Codex r2 #4 (D16): «ya está aplicado» se decide antes que la compra mínima: si entre la respuesta perdida y el segundo toque
-      // otra cajera bajó la cuenta, el aviso sigue siendo el de hoy y no el del mínimo. Sólo mira los cupones de ESTA cuenta.
-      const cuponesPuestos = order.orderDiscounts.flatMap(od => (od.couponCodeId ? [od.couponCodeId] : []))
-      const yaPuesto =
-        cuponesPuestos.length > 0
-          ? await tx.couponCode.findFirst({
-              where: { id: { in: cuponesPuestos }, code: couponCode.toUpperCase() },
-              select: { id: true },
-            })
-          : null
-      if (yaPuesto) {
-        return {
-          success: false,
-          discountName: order.orderDiscounts.find(od => od.couponCodeId === yaPuesto.id)?.name ?? '',
-          amount: 0,
-          newOrderTotal: Number(order.total),
-          error: 'This coupon has already been applied to this order',
-        }
-      }
-
       // Validate coupon. hz:b269897f:D16: su compra mínima contra lo que queda tras los descuentos ya puestos (la del catálogo igual).
       // Sin las filas de cupón (Codex r1 #4): una cuenta con cupón se rechaza abajo de todos modos («ya está aplicado» / «ya tiene un
       // cupón»), y así el que se vuelve a teclear tras perder la respuesta no se mide contra sí mismo y conserva su aviso de hoy.
@@ -419,7 +426,8 @@ export async function applyCouponCode(
           discountName: '',
           amount: 0,
           newOrderTotal: Number(order.total),
-          error: validation.error || 'Invalid coupon',
+          // hz:9520ac8a:D2: el texto de la cajera, no el inglés del validador (lo pinta la TPV y ahora Mesas del POS).
+          error: textoDeRechazoDeCupon(validation),
         }
       }
 
@@ -441,7 +449,7 @@ export async function applyCouponCode(
           discountName: discount.name,
           amount: 0,
           newOrderTotal: Number(order.total),
-          error: 'This coupon has already been applied to this order',
+          error: CUPON_YA_EN_LA_CUENTA,
         }
       }
       // D5 (Codex r3 #3): una orden lleva UN cupón: el canje es uno por orden (`CouponRedemption.orderId` único) y el segundo nunca contaría.
@@ -464,7 +472,7 @@ export async function applyCouponCode(
           discountName: discount.name,
           amount: 0,
           newOrderTotal: Number(order.total),
-          error: 'This discount requires manager approval',
+          error: CUPON_CON_APROBACION,
         }
       }
       // D5 (Codex r3 #1): el mismo apartado que la venta nueva, bajo el mismo candado del descuento (lanza el 400 del límite).

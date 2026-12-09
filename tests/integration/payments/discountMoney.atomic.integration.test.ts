@@ -419,7 +419,7 @@ describe('new serialized discount behavior', () => {
       await fiscal.done
       await writer
     }
-    expect((await writer!).value).toMatchObject({ success: false, error: 'Minimum purchase of 80 required' })
+    expect((await writer!).value).toMatchObject({ success: false, error: 'Este cupón pide una compra mínima de $80.00.' })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
   it('coupon revalidates the changed customer and their paid redemption', async () => {
@@ -547,8 +547,8 @@ describe('new serialized discount behavior', () => {
     discount: (tx: Prisma.TransactionClient) => tx.discount.update({ where: { id: discountId }, data: { active: false } }),
   }
   it.each([
-    ['coupon', 'Coupon code is inactive'],
-    ['discount', 'Discount associated with this coupon is inactive'],
+    ['coupon', 'Este cupón está inactivo.'],
+    ['discount', 'Este cupón está inactivo.'],
   ] as const)('coupon rereads a %s deactivated while it waited', async (which, error) => {
     await prenderCupon()
     const o = await newOrder(),
@@ -879,7 +879,7 @@ describe('existing discount policies', () => {
     const o = await newOrder()
     expect(await conCupon(venueId, o.id, couponCode, staffVenueId, true)).toMatchObject({
       success: false,
-      error: 'This discount requires manager approval',
+      error: 'Este cupón pide la aprobación de un gerente y todavía no se puede usar en caja.',
     })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
