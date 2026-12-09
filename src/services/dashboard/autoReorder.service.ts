@@ -621,7 +621,9 @@ export async function createPurchaseOrdersFromSuggestions(
           },
         },
       })
-    const order = options?.tx ? await numerarEnTx(options.tx, venueId, crear) : await crearConNumeroDeOrden(venueId, crear)
+    const order = options?.tx
+      ? await numerarEnTx(options.tx, venueId, crear, options.orderDate)
+      : await crearConNumeroDeOrden(venueId, crear, options?.orderDate)
 
     createdOrders.push(order)
   }

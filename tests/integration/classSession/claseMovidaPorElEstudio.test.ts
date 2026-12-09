@@ -361,6 +361,31 @@ describe('hz:6ecaa6e1:D2 · el estudio mueve la clase: cancelar no le cuesta a l
     expect(resCancelar.json.mock.calls[0][0]).toMatchObject({ status: 'CANCELLED', creditsRefunded: 0 })
   })
 
+  // hz:cc60a312:D1: con el paquete ya vencido, la liga dice cuántas clases perdería si cancela (el WIDGET le ofrece cambiar de horario).
+  it('🔴 la liga dice las clases que se perderían por un paquete vencido; reembolsado o vigente no cuenta', async () => {
+    const { cancelSecret, reservationId } = await movida()
+    const compra = await prisma.creditTransaction.findFirstOrThrow({
+      where: { reservationId, type: 'REDEEM' },
+      select: { creditPackPurchaseId: true },
+    })
+    const leer = async () => {
+      const res: any = { json: jest.fn() }
+      await getReservation({ params: { venueSlug: slug, cancelSecret } } as any, res, jest.fn())
+      return res.json.mock.calls[0][0].cancellation
+    }
+
+    expect((await leer()).creditsLostToExpiry).toBeUndefined()
+
+    await prisma.creditPackPurchase.update({
+      where: { id: compra.creditPackPurchaseId },
+      data: { expiresAt: new Date(Date.now() - 60_000) },
+    })
+    expect(await leer()).toMatchObject({ creditsUsed: 1, creditsRefundable: 0, creditsLostToExpiry: 1 })
+
+    await prisma.creditPackPurchase.update({ where: { id: compra.creditPackPurchaseId }, data: { status: 'REFUNDED' } })
+    expect((await leer()).creditsLostToExpiry).toBeUndefined()
+  })
+
   // Codex r7 #2: la confirmación cuenta lo devuelto igual que la liga de la cancelada (aquí sí se puede usar).
   it('🔴 la confirmación de cancelar dice la clase devuelta a un paquete vigente', async () => {
     const { cancelSecret } = await movida()

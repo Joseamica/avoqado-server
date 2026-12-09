@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T16:29:26.074Z",
-  "approvedHash": "6dfa8e8f1f336caea71ae32c870d17af24daffeec18e4b934531d574e947902b",
+  "approvedAt": "2026-12-09T19:40:36.464Z",
+  "approvedHash": "b46c4a71d6fd989faa3356fff254f550ca79fe65186a7c1a7e369f1708ef2ffb",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -78,7 +78,7 @@
       ]
     },
     "android/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "170682b713a008ec90d17096000413820e4cd3fc05f293dbff762c8e679b5bcd",
+      "sha256": "43b466481be4ef383004b8a6288158087ff6beb99ca9ad25313a640d07f39051",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "39fbc12b330a5eac160386dab61ebe68c3547b033e39178b135240f2d9118c39",
+      "sha256": "fbb2c769505dccfdd50555644bf10ac951032ff6c976215cdba40a3724e13c87",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1054,7 +1054,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "26c5d4810919f955e606a5b1fa096d09dc5aab42483fde956838a1ca72996c3a",
+      "sha256": "9f8e0ede14f699ed67458393dff41b14240369461dc5ca6466c7f9a4857592f6",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1532,7 +1532,7 @@
       ]
     },
     "windows/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "6d47ae61a234c37f9fd681be4ddd5a53df0011358d7dff32783e7b2b36e7fffa",
+      "sha256": "71c4094e08aae1bd6886eab51b91a97c032834b497d8c349146c164572306867",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -1563,7 +1563,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "fc4141d40598200a9eec88201f2af3ea38257d64d3a6050fda6b89fde3f27100",
+      "sha256": "e12bbb22c6ee48e887c4c3b7bb94a8585c9b2642ab8bd4b4b64f4e3f5be90424",
       "requiredPermissions": [
         "discounts:apply"
       ]
