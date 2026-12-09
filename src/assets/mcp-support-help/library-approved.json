@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T23:55:33.889Z",
-  "approvedHash": "cef7884809b6fa0601200d736afe4459dcc50d70489fcb3407fd9ac4ecb301dd",
+  "approvedAt": "2026-12-09T00:42:04.013Z",
+  "approvedHash": "8534a116ea0acf0a320cfabb48ffe45c84ee4ddb355e1e5c29b40ba33ec60558",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "a832229b0309e61c8e359dd65c696304938dac29d78a978940168fe5db823602",
+      "sha256": "e7d3c61b35bf6934c6529202513a474c3b3591d812de0d273b6c031aec1fd45c",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -127,7 +127,7 @@
       ]
     },
     "android/cobro/sucursal-que-no-vende": {
-      "sha256": "1f0f55e047018adf394fc71f349cb51475709dbbd58477a55caf0c81de9ad251",
+      "sha256": "2f333e5ea3b7a74ab5f1030200df2c099d22db6fde848e7ff2b7e0a1a223e851",
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
@@ -1539,7 +1539,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "71387520123a56773f324f3d71c68ba53edf7ee249131383a012587087eebd2a",
+      "sha256": "34764f2c52c9cabebcaeb8f399593861b6a521ecdf307933f05eba2156a60fe7",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1557,7 +1557,7 @@
       ]
     },
     "windows/cobro/sucursal-que-no-vende": {
-      "sha256": "c80c26c51f57fa0916a88f6d732ece84cfdbd998c86fd3137ca3fb3ae91fccc1",
+      "sha256": "0347a8de65213fc2ec972edaf2aea7f59d1f155df10a403d7d07d328e1401636",
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {

@@ -11,6 +11,7 @@ import {
   comoJson,
   cuentaLlena,
   impuestoQueSeLlevan,
+  importesDeLasFilas,
   leerReparto,
   mismoReparto,
   nuevoRepartoDirigido,
@@ -98,6 +99,17 @@ export function renglonesParaReparto(tx: Prisma.TransactionClient, orderId: stri
 /** Las filas de descuento de UNA orden, bajo el candado de quien llama. */
 export function filasDeLaOrden(tx: Prisma.TransactionClient, orderId: string) {
   return tx.orderDiscount.findMany({ where: { orderId } })
+}
+
+/**
+ * D16 (Codex r6 #1): lo que el recálculo (`recalculateOrderTotals`) mediría de la cuenta —subtotal de los renglones y descuento con
+ * la regla de `importesDeLasFilas`—, SIN escribir ni sincronizar repartos. La compra mínima de la cortesía sin tope se mide con esto
+ * antes de regalar: recalcular ahí desligaba un % por categoría que la cortesía todavía tenía que retirar.
+ */
+export async function medirCuentaSinEscribir(tx: Prisma.TransactionClient, orderId: string) {
+  const renglones = await renglonesParaReparto(tx, orderId)
+  const { descuento } = importesDeLasFilas(renglones, await filasDeLaOrden(tx, orderId))
+  return { renglones, subtotal: renglones.reduce((s, r) => s + Number(r.total), 0), descuento }
 }
 
 /**
