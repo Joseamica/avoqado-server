@@ -304,16 +304,32 @@ describe('🔴 hz:1b1ff063:D1: cambiar la clienta quita sólo los descuentos exc
     expect((await prisma.customer.findUniqueOrThrow({ where: { id: betoId } })).loyaltyPoints).toBe(4000)
   })
 
-  it('Codex r4 #2: si el dueño le quitó la asignación a Ana con la cuenta abierta, su cupón igual se va al cambiar a Beto', async () => {
-    const orden = await cuentaDeAnaConSusDescuentos()
-    await prisma.customerDiscount.deleteMany({ where: { discountId: asignadoConCuponId, customerId: ana.id } })
+  it('Codex r5 #2: la titular de antes que quedó como liga primaria NO cuenta como acompañante', async () => {
+    // Beto tiene la cuenta; Ana fue la titular al abrirla y su liga primaria quedó (cambiar la titular no la toca).
+    const deBeto = await prisma.customerDiscount.create({ data: { discountId: asignadoConCuponId, customerId: betoId, active: true } })
     try {
-      await updateOrderDetails(venueId, orden.id, { customerId: betoId })
-      expect(await descuentosDe(orden.id)).toEqual([promoId])
-      expect(await totalDe(orden.id)).toBe(99)
+      const orden = await nuevaCuenta(betoId)
+      await prisma.orderCustomer.create({ data: { orderId: orden.id, customerId: ana.id, isPrimary: true } })
+      await applyOrderDiscount(venueId, orden.id, asignadoConCuponId, staffId)
+      await updateOrderDetails(venueId, orden.id, { customerId: '' })
+      expect(await descuentosDe(orden.id)).toEqual([])
     } finally {
-      await prisma.customerDiscount.create({ data: { discountId: asignadoConCuponId, customerId: ana.id, active: true } })
+      await prisma.customerDiscount.delete({ where: { id: deBeto.id } })
     }
+  })
+
+  it('control (Codex r5 #1): una promoción con código que no está asignada a nadie (la de grupo de la tienda) se queda', async () => {
+    const grupo = await prisma.discount.create({
+      data: { venueId, name: 'Promo del grupo', type: 'PERCENTAGE', value: 2, scope: 'ORDER', active: true, isStackable: true },
+    })
+    await prisma.couponCode.create({ data: { discountId: grupo.id, code: `GRUPO${Date.now()}`, active: true } })
+    const orden = await cuentaDeAnaConSusDescuentos()
+    // La tienda la pone sola por el grupo, sin teclear el código.
+    await prisma.orderDiscount.create({
+      data: { orderId: orden.id, discountId: grupo.id, type: 'PERCENTAGE', name: 'Promo del grupo', value: 2, amount: 2, isManual: false },
+    })
+    await updateOrderDetails(venueId, orden.id, { customerId: betoId })
+    expect(await descuentosDe(orden.id)).toEqual([grupo.id, promoId].sort())
   })
 
   it('control (Codex r4 #2): el cupón que también es de una acompañante se queda mientras ella siga en la cuenta', async () => {

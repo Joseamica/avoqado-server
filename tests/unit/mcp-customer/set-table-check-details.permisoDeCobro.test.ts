@@ -65,6 +65,20 @@ describe('hz:1b1ff063:D1 (Codex r4 #5): cambiar la clienta puede subir el total'
     expect(mockOrderFindFirst).toHaveBeenCalledWith({ where: { id: 'ord-8', venueId: 'v1' }, select: { total: true } })
   })
 
+  it('Codex r5 #3: si la lectura del total falla, el cambio ya guardado se responde como éxito (sin el total)', async () => {
+    permisos.add('orders:update')
+    mockOrderFindFirst.mockRejectedValueOnce(new Error('se cayó la lectura'))
+    const r = parse(await call('set_table_check_details', { venueId: 'v1', number: '8', customerId: 'cust-K' }))
+    expect(r.ok).toBe(true)
+    expect(r.checkTotal).toBeUndefined()
+  })
+
+  it('Codex r5 #4: los comensales pueden poner o quitar el cargo por persona, así que también traen el total', async () => {
+    permisos.add('orders:update')
+    const r = parse(await call('set_table_check_details', { venueId: 'v1', number: '8', covers: 8 }))
+    expect(r).toMatchObject({ ok: true, checkTotal: 300 })
+  })
+
   it('sólo el nombre o las notas: no lee el total', async () => {
     permisos.add('orders:update')
     const r = parse(await call('set_table_check_details', { venueId: 'v1', number: '8', notes: 'sin azúcar' }))

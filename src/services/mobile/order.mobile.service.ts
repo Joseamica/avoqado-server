@@ -4440,10 +4440,12 @@ async function descuentosDeOtraClientaPorQuitar(
   const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, paymentStatus: true } })
   if (!order || ['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status) || ['PAID', 'REFUNDED'].includes(order.paymentStatus))
     return []
-  // Quien se queda en la cuenta: la titular nueva y las acompañantes. Un exclusivo que no es de ninguna de ellas se va, aunque el
-  // dueño le haya quitado la asignación a la que sale con la cuenta abierta (Codex r4 #2); el de una acompañante se queda.
+  // Lo exclusivo que se va es lo ASIGNADO a la que sale y no a quien se queda: la titular nueva y las acompañantes. Las acompañantes son
+  // las ligas NO primarias: la primaria es de quien abrió la cuenta y cambiar la titular no la toca (Codex r5 #2). Una promoción con
+  // código que no está asignada a nadie (la de grupo de la tienda) no es de la clienta y se queda (Codex r5 #1); por eso, si el dueño le
+  // quita la asignación a la que sale con la cuenta abierta, ese descuento también se queda (r4 #2, en huecos extremadamente raros).
   const acompanantes = await tx.orderCustomer.findMany({
-    where: { orderId, customerId: { not: clienteAnterior } },
+    where: { orderId, isPrimary: false, customerId: { not: clienteAnterior } },
     select: { customerId: true },
     take: TOPE_DE_FILAS_DE_OTRA_CLIENTA,
   })
@@ -4460,6 +4462,7 @@ async function descuentosDeOtraClientaPorQuitar(
             discount: {
               AND: [
                 descuentoDeOtraClientaWhere(venueId, null),
+                { customerDiscounts: { some: { customerId: clienteAnterior } } },
                 ...(quedan.length ? [{ customerDiscounts: { none: { customerId: { in: quedan } } } }] : []),
               ],
             },
