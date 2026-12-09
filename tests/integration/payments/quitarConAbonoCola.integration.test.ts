@@ -221,3 +221,51 @@ describe('D3 (Codex r9 #2): la réplica de una ronda ya guardada entera se confi
     expect(await foto(o.id)).toEqual(antes)
   })
 })
+
+describe('D3 (Codex r10 #1 / r11 #1): la réplica se reconoce aunque después separaran o anularan uno de sus productos', () => {
+  /** Ronda de dos renglones guardada por la ruta con red; respuesta perdida; un 50 % en $0 y un abono de $60 (como r9 #2). */
+  async function rondaDeDosGuardada() {
+    const o = await cuenta()
+    const id = randomUUID()
+    await addItemsToOrder(
+      venueId,
+      o.id,
+      [
+        { productId: chicleId, quantity: 5, externalId: `sync:${id}:0` },
+        { productId: chicleId, quantity: 1, notes: 'aparte', externalId: `sync:${id}:1` },
+      ],
+      o.version,
+      true,
+    )
+    await prisma.orderDiscount.create({
+      data: { orderId: o.id, type: 'PERCENTAGE', name: 'Cincuenta', value: new Prisma.Decimal(50), amount: new Prisma.Decimal(0) },
+    })
+    await abonar(o.id, 60)
+    const replica = ronda(o.id, id, 5, [{ productId: chicleId, quantity: 1, notes: 'aparte', externalId: `sync:${id}:1` }])
+    return { o, id, replica }
+  }
+
+  it('otra caja SEPARÓ uno de sus productos a otra cuenta: la réplica se confirma (ACKED) y ninguna cuenta cambia', async () => {
+    const { o, id, replica } = await rondaDeDosGuardada()
+    const otra = await cuenta()
+    await prisma.orderItem.updateMany({ where: { orderId: o.id, externalId: `sync:${id}:1` }, data: { orderId: otra.id } })
+    const [antes, antesOtra] = [await foto(o.id), await foto(otra.id)]
+    const [ack] = await processIntents(params([replica]))
+    expect(ack.status).toBe('ACKED')
+    expect(await foto(o.id)).toEqual(antes)
+    expect(await foto(otra.id)).toEqual(antesOtra)
+  })
+
+  it('el GERENTE ANULÓ uno de sus productos: la réplica se confirma (ACKED), no lo revive y la cuenta no cambia', async () => {
+    const { o, id, replica } = await rondaDeDosGuardada()
+    const llave = `sync:${id}:1`
+    await prisma.orderItem.deleteMany({ where: { orderId: o.id, externalId: llave } })
+    await prisma.orderAction.create({
+      data: { orderId: o.id, actionType: 'VOID', performedById: staffId, reason: 'prueba D3', metadata: { externalIds: [llave] } },
+    })
+    const antes = await foto(o.id)
+    const [ack] = await processIntents(params([replica]))
+    expect(ack.status).toBe('ACKED')
+    expect(await foto(o.id)).toEqual(antes)
+  })
+})

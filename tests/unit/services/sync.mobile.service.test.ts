@@ -58,6 +58,7 @@ jest.mock('@/services/tpv/table.tpv.service', () => ({
 // La normalización es la REAL: el reconocimiento de una ronda ya guardada usa la misma que escribe (hz:5bda0b30:D3, Codex r3 #1).
 jest.mock('@/services/tpv/order.tpv.service', () => ({
   addItemsToOrder: jest.fn(),
+  llavesAnuladasEnElNegocio: jest.fn(),
   normalizeAddItems: (...args: unknown[]) => jest.requireActual('@/services/tpv/order.tpv.service').normalizeAddItems(...args),
 }))
 jest.mock('@/services/mobile/order.mobile.service', () => ({
@@ -103,6 +104,8 @@ beforeEach(() => {
   // D3 (Codex r9 #2): toda ronda pregunta primero si ya está guardada entera; por default, no (ninguna de sus llaves está).
   ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([])
   ;(prisma.orderPromotion.count as jest.Mock).mockResolvedValue(0)
+  // D3 (Codex r11 #1): lo que falta de una réplica se busca entre las lápidas; por default, ninguna.
+  ;(orderTpvService.llavesAnuladasEnElNegocio as jest.Mock).mockResolvedValue(new Set())
 })
 
 const VENUE = 'venue-1'
@@ -2459,7 +2462,7 @@ describe('ADD_ITEMS con promoción — clasificación tras el candado de la orde
       expect(orderTpvService.addItemsToOrder).not.toHaveBeenCalled()
       expect(prisma.orderPromotion.count).toHaveBeenCalledWith({ where: { orderId: 'order-1', instanceId: { in: ['uuid-1', 'uuid-2'] } } })
       expect(prisma.orderItem.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { orderId: 'order-1', externalId: { in: ['sync:i-ya:0', 'sync:i-ya:1'] } } }),
+        expect.objectContaining({ where: { externalId: { in: ['sync:i-ya:0', 'sync:i-ya:1'] }, order: { venueId: VENUE } } }),
       )
     })
 
@@ -2479,6 +2482,27 @@ describe('ADD_ITEMS con promoción — clasificación tras el candado de la orde
       await processIntents(baseParams([ronda('i-falta-producto')]))
 
       expect(llamadas()).toHaveLength(2)
+    })
+
+    it('D3 r11 #1: la llave que falta se ANULÓ después (lápida): la réplica se confirma sin escribir', async () => {
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 8, status: 'PENDING', total: 50 })
+      ;(prisma.orderPromotion.count as jest.Mock).mockResolvedValue(2)
+      ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ externalId: 'sync:i-anulada:0' }])
+      ;(orderTpvService.llavesAnuladasEnElNegocio as jest.Mock).mockResolvedValue(new Set(['sync:i-anulada:1']))
+
+      const [ack] = await processIntents(
+        baseParams([
+          {
+            id: 'i-anulada',
+            type: 'ADD_ITEMS',
+            payload: { orderId: 'order-1', items: [promo, otro, { productId: 'p-1', quantity: 2 }, { productId: 'p-2', quantity: 1 }] },
+          },
+        ]),
+      )
+
+      expect(ack).toMatchObject({ id: 'i-anulada', status: 'ACKED' })
+      expect(orderTpvService.addItemsToOrder).not.toHaveBeenCalled()
+      expect(orderTpvService.llavesAnuladasEnElNegocio).toHaveBeenCalledWith(prisma, VENUE, ['sync:i-anulada:1'])
     })
 
     it('la ronda con combos nace RETOMABLE y su huella va DENTRO de la transacción de la ronda', async () => {
