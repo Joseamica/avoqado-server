@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import { toPublicBookingPayload } from '@/services/public/publicBookingPayload'
 import { toPublicCancellationPolicy } from '@/services/public/publicCancellationPolicy'
+import { depositoParaLaClienta } from '@/services/payments/cobroDelDeposito'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { countAppointmentOccupancy, effectiveAppointmentPacing } from '../../services/dashboard/reservationAvailability.service'
@@ -1951,7 +1952,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
     table: reservation.table ? { number: reservation.table.number } : null,
     specialRequests: reservation.specialRequests,
     depositAmount: reservation.depositAmount,
-    depositStatus: reservation.depositStatus,
+    depositStatus: depositoParaLaClienta(reservation),
     // hz:ea4f509b:D2 (campo nuevo, opcional): la devolución del depósito, para decir «Devolución en proceso» y no «Pago recibido».
     refundStatus: reservation.refundStatus ?? null,
     // hz:cf6cbc51:D1 (campo nuevo, opcional): lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar.
@@ -2349,7 +2350,7 @@ function respuestaDeYaCancelada(r: {
     confirmationCode: r.confirmationCode,
     status: r.status,
     cancelledAt: r.cancelledAt,
-    depositStatus: r.depositStatus,
+    depositStatus: depositoParaLaClienta(r),
     // hz:ea4f509b:D2 (campo nuevo, opcional): la devolución del depósito (PENDING = en proceso, SUCCEEDED, FAILED).
     refundStatus: r.refundStatus ?? null,
     creditsRefunded: 0,
@@ -2509,7 +2510,8 @@ export function resolveClassCustomerBinding(input: { sessionCustomerId: string |
 // El canje de créditos de una reserva vive en un solo lugar (D679); se re-exporta con su nombre de siempre.
 export { requireSessionCustomerForCredits, redeemCreditsForReservation }
 
-async function createClassReservation(
+/** Exportada para las pruebas de integración (hz:fa9494ad:D1). */
+export async function createClassReservation(
   venueId: string,
   body: {
     classSessionId: string
@@ -2650,6 +2652,16 @@ async function createClassReservation(
             takenSpotIds: [...new Set(takenIds)],
           })
         }
+      }
+
+      // hz:fa9494ad:D1: un monto que Stripe no puede cobrar se rechaza ANTES de apartar el lugar, con el mismo mensaje de siempre, y
+      // DESPUÉS de los demás rechazos (clase llena, lugar tomado: Codex r1 #2), para que la página siga recargando el horario. Antes se
+      // revisaba después de guardar la reserva y cada intento dejaba un lugar tomado sin liga ni vencimiento.
+      if (requiresUpfrontCash) {
+        const centavos = toStripeAmount(new Prisma.Decimal(cashPrice * requestedPartySize))
+        const limites = getStripeChargeBounds()
+        if (centavos < limites.min) throw new BadRequestError('El monto es menor al minimo permitido por Stripe')
+        if (centavos > limites.max) throw new BadRequestError('El monto excede el maximo permitido por transaccion')
       }
 
       const confirmationCode = reservationService.generateConfirmationCode()

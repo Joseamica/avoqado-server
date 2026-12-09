@@ -2665,3 +2665,103 @@ describe('D5: quien aplica es la sesión (llaves foráneas reales)', () => {
     })
   })
 })
+
+describe('D16: la compra mínima de Mesas se mide con la cuenta guardada (parada de Codex r4, rumbo A)', () => {
+  const conMinimo = (minimo: number) =>
+    prisma.discount.create({
+      data: {
+        venueId,
+        name: `Mín ${minimo} ${randomUUID()}`,
+        type: 'FIXED_AMOUNT',
+        value: 1,
+        scope: 'ORDER',
+        minPurchaseAmount: minimo,
+        maxTotalUses: 5,
+      },
+    })
+  const usos = async (id: string) => (await prisma.discount.findUniqueOrThrow({ where: { id }, select: { currentUses: true } })).currentUses
+
+  it('🔴 bajo el mínimo: 400 y la transacción deshace la fila, el uso y el recálculo', async () => {
+    const orderId = await cuentaDeCafe()
+    const d = await conMinimo(500)
+    const antes = { cuenta: await cabecera(orderId), version: await version(orderId) }
+
+    await expect(applyOrderDiscount(venueId, orderId, d.id, staffId)).rejects.toMatchObject({
+      code: 'DESCUENTO_COMPRA_MINIMA',
+      message: `El descuento "${d.name}" requiere una compra mínima de $500.00; la cuenta va en $100.00`,
+    })
+    expect(await filas(orderId)).toEqual([])
+    expect(await usos(d.id)).toBe(0)
+    expect(await cabecera(orderId)).toEqual(antes.cuenta)
+    expect(await version(orderId)).toBe(antes.version)
+  })
+
+  it('🔴 Codex r4 #1: cortesía vieja sólo en la cabecera + un % viejo: cuenta lo que queda guardado ($20 + $15), no el mayor de los dos', async () => {
+    const orderId = await cuentaDeCafe() // café $100
+    const diez = await prisma.discount.create({
+      data: { venueId, name: `10 % ${randomUUID()}`, type: 'PERCENTAGE', value: 10, scope: 'ORDER' },
+    })
+    await applyOrderDiscount(venueId, orderId, diez.id, staffId) // −$10 en su fila
+    // Un escritor que no recalcula (como el alta por API de un artículo con número de serie): suma un pan de $50 sin re-derivar el 10 %,
+    // y la cabecera trae $20 de una cortesía vieja que no tiene fila.
+    await prisma.orderItem.create({
+      data: { orderId, productId: panId, quantity: 1, unitPrice: 50, total: 50, taxAmount: 0, discountAmount: 0 },
+    })
+    await prisma.order.update({ where: { id: orderId }, data: { subtotal: 150, discountAmount: 30, total: 120, remainingBalance: 120 } })
+    const d = await conMinimo(118)
+
+    // Al guardar quedan $20 conservados + el 10 % re-derivado en $15: por pagar $115. La cabecera y «el mayor de los dos» decían $120.
+    await expect(applyOrderDiscount(venueId, orderId, d.id, staffId)).rejects.toMatchObject({
+      code: 'DESCUENTO_COMPRA_MINIMA',
+      message: expect.stringContaining('con los descuentos ya puestos, la cuenta va en $115.00'),
+    })
+    expect(await usos(d.id)).toBe(0)
+    // Ni la fila nueva ni el «Descuento anterior»: todo se deshizo con la transacción.
+    expect((await filas(orderId)).map(f => f.name)).toEqual([diez.name])
+  })
+
+  // D13-B (develop): la cortesía del catálogo SIN tope regala la cuenta por otro camino (sin fila). El mínimo también vale ahí.
+  const cortesiaConMinimo = (minimo: number) =>
+    prisma.discount.create({
+      data: {
+        venueId,
+        name: `Cortesía mín ${minimo} ${randomUUID()}`,
+        type: 'COMP',
+        value: 100,
+        scope: 'ORDER',
+        minPurchaseAmount: minimo,
+        maxTotalUses: 5,
+      },
+    })
+
+  it('🔴 cortesía sin tope bajo el mínimo: 400, no regala nada ni gasta el uso', async () => {
+    const orderId = await cuentaDeCafe() // café $100
+    const d = await cortesiaConMinimo(500)
+    const antes = { cuenta: await cabecera(orderId), version: await version(orderId) }
+
+    await expect(applyOrderDiscount(venueId, orderId, d.id, staffId, true)).rejects.toMatchObject({
+      code: 'DESCUENTO_COMPRA_MINIMA',
+      message: `El descuento "${d.name}" requiere una compra mínima de $500.00; la cuenta va en $100.00`,
+    })
+    expect(await usos(d.id)).toBe(0)
+    expect(await prisma.orderItem.count({ where: { orderId, isCortesia: true } })).toBe(0)
+    expect(await cabecera(orderId)).toEqual(antes.cuenta)
+    expect(await version(orderId)).toBe(antes.version)
+  })
+
+  it('control: cortesía sin tope que llega al mínimo regala la cuenta y gasta un uso', async () => {
+    const orderId = await cuentaDeCafe()
+    const d = await cortesiaConMinimo(100)
+    await applyOrderDiscount(venueId, orderId, d.id, staffId, true)
+    expect(await prisma.orderItem.count({ where: { orderId, isCortesia: false } })).toBe(0)
+    expect(await usos(d.id)).toBe(1)
+  })
+
+  it('control: justo en el mínimo se aplica y gasta un uso', async () => {
+    const orderId = await cuentaDeCafe()
+    const d = await conMinimo(100)
+    await applyOrderDiscount(venueId, orderId, d.id, staffId)
+    expect(await cabecera(orderId)).toEqual({ subtotal: 100, descuento: 1, total: 99, saldo: 99 })
+    expect(await usos(d.id)).toBe(1)
+  })
+})
