@@ -653,7 +653,7 @@ export async function receiveInterVenueTransfer(
       }
       // T10, prendido: lo recibido con más de 3 decimales se rechaza antes de escribir nada (hoy entra redondeado: 1.0004 → 1.000).
       // Después de buscar la constancia (Codex r1 #8): la repetición de una recepción registrada apagado contesta lo de siempre.
-      for (const item of input.items) rechazarSiExcedeLaPrecision(prendido, item.quantity)
+      for (const receivedItem of input.items) rechazarSiExcedeLaPrecision(prendido, receivedItem.quantity)
 
       const transfer = await tx.interVenueTransfer.findFirst({
         where: { id: transferId, destinationVenueId },
@@ -957,7 +957,7 @@ export async function resolveInterVenueTransferVariance(
     }
     // T10, prendido: la diferencia con más de 3 decimales se rechaza antes de escribir nada (su columna guarda 3 y redondearía).
     // Después de buscar la constancia (Codex r1 #8): la repetición de una resolución registrada apagado contesta lo de siempre.
-    for (const item of input.items) rechazarSiExcedeLaPrecision(prendido, item.quantity)
+    for (const varianceItem of input.items) rechazarSiExcedeLaPrecision(prendido, varianceItem.quantity)
     const transfer = await tx.interVenueTransfer.findFirst({
       where: { id: transferId, destinationVenueId },
       include: {

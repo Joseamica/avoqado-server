@@ -1604,6 +1604,9 @@ export async function receivePurchaseOrder(
   const excedeLoOrdenado = (renglon: (typeof data.items)[number], insumo: { name: string }) =>
     new AppError(`Cannot receive ${renglon.quantityReceived} of ${insumo.name}. Total would exceed ordered quantity.`, 400)
 
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
+  const { prendido: lotesConImporte } = interruptorDeLotes()
+
   // Validate EVERY line first (pure reads) so nothing is written when any
   // renglón is invalid — the tx below assumes the whole batch is applicable.
   const validatedItems: Array<{
@@ -1613,7 +1616,7 @@ export async function receivePurchaseOrder(
     expirationDate: Date | undefined
   }> = []
 
-  for (const receivedItem of data.items) {
+  for (let receivedItem of data.items) {
     const orderItem = order.items.find(item => item.id === receivedItem.purchaseOrderItemId)
 
     if (!orderItem) {
@@ -1633,6 +1636,12 @@ export async function receivePurchaseOrder(
       throw new AppError(`El renglón ${orderItem.id} no apunta a ningún insumo ni producto.`, 400)
     }
     const orderItemRawMaterial = orderItem.rawMaterial
+    // T10, prendido: sin «vi» la cantidad con más de 3 decimales se rechaza antes de la transacción (con «vi» ya se rechazaba arriba).
+    // Prendido, lo validado es lo que se compara con lo ordenado, se calcula y se guarda: 3 decimales (Codex r1 #5, r2 #1).
+    if (!conVi) {
+      rechazarSiExcedeLaPrecision(lotesConImporte, receivedItem.quantityReceived, orderItemRawMaterial.name)
+      receivedItem = { ...receivedItem, quantityReceived: cantidadDelInventario(lotesConImporte, receivedItem.quantityReceived) }
+    }
 
     const totalReceived = orderItem.quantityReceived.add(receivedItem.quantityReceived)
 
@@ -1657,15 +1666,6 @@ export async function receivePurchaseOrder(
   // renglón + saldo + kardex + metadata en la MISMA transacción.
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1): sólo escribe en la base; la
   // bitácora de los lotes va después del commit.
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
-  const { prendido: lotesConImporte } = interruptorDeLotes()
-  // T10, prendido: sin «vi» la cantidad con más de 3 decimales se rechaza antes de la transacción (con «vi» ya se rechazaba arriba).
-  // Prendido, después de validar se calcula y se guarda con 3 decimales (Codex r1 #5).
-  if (!conVi)
-    for (const v of validatedItems) {
-      rechazarSiExcedeLaPrecision(lotesConImporte, v.receivedItem.quantityReceived, v.orderItem.rawMaterial?.name)
-      v.receivedItem = { ...v.receivedItem, quantityReceived: cantidadDelInventario(lotesConImporte, v.receivedItem.quantityReceived) }
-    }
   const { batches: createdBatches, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       // 🔴 La orden se bloquea SIEMPRE (hz:a66e7173:D1): es el mismo candado con que entran el renglón, «Recibir todo», «No
@@ -2497,6 +2497,10 @@ export async function applyItemReceiveStatusInTx(
   // también con varios renglones). Obligatorio: quien llama siempre lo pasa, también apagado (`false`).
   prendido: boolean,
 ): Promise<boolean> {
+  // Prendido, lo que se compara, se convierte y se guarda es la cantidad que se validó, con 3 decimales en la unidad tecleada
+  // (Codex r2 #1): 1.4999999999999996 g pasa como 1.500 y convertida sin redondear guardaba 0.001 kg (1.5 exacto, 0.002).
+  // Lo usan el renglón del panel, la tablet, «Recibir todo» y la factura. Apagado, el número que llegó: lo de hoy.
+  if (data.quantityReceived != null) data = { ...data, quantityReceived: cantidadDelInventario(prendido, data.quantityReceived) }
   // Load item scoped to PO + venue, with raw material and batches
   const loadItem = () =>
     tx.purchaseOrderItem.findFirst({

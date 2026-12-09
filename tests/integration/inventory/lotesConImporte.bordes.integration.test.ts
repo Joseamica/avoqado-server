@@ -653,5 +653,55 @@ describe('lotes con importe · los bordes (T10)', () => {
         expect(await recibido(o.itemId)).toBe('1.1')
       },
     )
+
+    // ── Codex r2 #1 (B1): lo que se valida es lo que se convierte ──────────
+    // 1.4999999999999996 y 15.000000000000002 pasan la validación como 1.500 y 15.000 (15 dígitos), pero son otro número: la
+    // conversión g → kg del primero cae justo en medio (0.0014999… → 0.001 contra 0.0015 → 0.002) y el segundo pasa lo ordenado.
+    const RUIDO_DE_1_5 = 1.4999999999999996
+    const RUIDO_DE_15 = 15.000000000000002
+
+    /** 15 g por $150 de un insumo que se guarda en kg. */
+    async function ordenEnGramos() {
+      const o = await orden('10000')
+      await prisma.purchaseOrderItem.update({
+        where: { id: o.itemId },
+        data: { unit: Unit.GRAM, quantityOrdered: N(15), unitPrice: N(10), total: N(150) },
+      })
+      return o
+    }
+    /** Lo que deja una recepción: su error, el lote nuevo con su importe y movimientos, lo recibido del renglón y el saldo. */
+    async function recibirYVer(recibir: Camino, q: number) {
+      const o = await ordenEnGramos()
+      const e = await errorDe(recibir(o, q, q))
+      const lote = (await prisma.stockBatch.count({ where: { rawMaterialId: o.rm } })) ? await importeDelLote(o.rm) : null
+      return { error: e?.statusCode ?? null, lote, recibido: await recibido(o.itemId), saldo: await saldo(o.rm) }
+    }
+
+    it.each(caminos)('%s, Codex r2 #1: 1.4999999999999996 g de un insumo en kg — prendido igual que 1.5 g exacto', async (_c, recibir) => {
+      const exacto = await recibirYVer(recibir, 1.5)
+      const conRuido = await recibirYVer(recibir, RUIDO_DE_1_5)
+      if (prendido) {
+        expect(exacto).toMatchObject({ error: null, lote: { cantidad: '0.002', valor: '20' }, recibido: '1.5', saldo: '0.002' })
+        expect(conRuido).toEqual(exacto)
+      } else {
+        // Apagado, lo de hoy: el número que llegó es el que se convierte.
+        expect(conRuido).toMatchObject({ error: null, recibido: '1.5', saldo: '0.001', lote: { cantidad: '0.001', valor: null } })
+      }
+    })
+
+    it.each(caminos)(
+      '%s, Codex r2 #1: todo lo ordenado con ruido (15.000000000000002 g) — prendido igual que 15 g exacto',
+      async (_c, recibir) => {
+        const exacto = await recibirYVer(recibir, 15)
+        const conRuido = await recibirYVer(recibir, RUIDO_DE_15)
+        if (prendido) {
+          expect(exacto).toMatchObject({ error: null, lote: { cantidad: '0.015', valor: '150' }, recibido: '15', saldo: '0.015' })
+          expect(conRuido).toEqual(exacto)
+        } else {
+          // Apagado, lo de hoy: el número que llegó pasa lo ordenado y se rechaza.
+          expect(conRuido).toMatchObject({ error: 400, lote: null, recibido: '0', saldo: '0' })
+        }
+      },
+    )
   })
 })

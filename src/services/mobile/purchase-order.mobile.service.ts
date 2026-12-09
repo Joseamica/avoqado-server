@@ -26,7 +26,7 @@ import {
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { interruptorDeLotes } from '../inventory/importeDelLote'
-import { rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
+import { cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { calcularTotalesPorRenglon } from '../shared/purchaseOrderAmounts'
 import { ivaDeCompraDe, ivaDeCompraDelProducto } from '../shared/ivaDeCompra'
 import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../shared/renglonDeCompra'
@@ -530,10 +530,13 @@ export async function receiveStock(
   // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por recepción, también a través de los reintentos.
   const { prendido: lotesConImporte } = interruptorDeLotes()
   // T10, prendido: sin número de envío ni «vi», más de 3 decimales se rechaza antes de la transacción (con ellos ya se rechazaba).
-  if (!conPrecondicion)
+  if (!conPrecondicion) {
     for (const i of items.filter(enviado)) {
       rechazarSiExcedeLaPrecision(lotesConImporte, i.receivedQuantity, po.items.find(r => r.id === i.itemId)?.rawMaterial?.name)
     }
+    // Prendido, lo validado es lo que se suma, se compara con lo ordenado y se recibe: 3 decimales (Codex r2 #1). Apagado, lo de hoy.
+    items = items.map(i => (enviado(i) ? { ...i, receivedQuantity: cantidadDelInventario(lotesConImporte, i.receivedQuantity) } : i))
+  }
   const { asientos, insumos, yaRegistrada, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
