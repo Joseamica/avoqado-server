@@ -11,6 +11,8 @@ sourceRepo: avoqado-android
 sourceRef: eca4af751d05384cfc74870ed374c50e0f454827
 deviceTested: 2026-11-18
 keywords:
+  - no sale el descuento
+  - descuento de cupón
   - descuento
   - descuento manual
   - descuento de la cuenta
@@ -59,6 +61,7 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 
 ## Problemas frecuentes
 
+- Si un descuento no sale en la lista (ni en *Descuentos predefinidos* de *Cobrar*, ni en los *Descuentos* de un producto, ni en «Disponibles» de una cuenta de *Mesas*) y el negocio le hizo un código de cupón, es a propósito: un descuento con cupón sólo se da tecleando su código, en *Atajos* › *Cupones* de *Cobrar*. En una cuenta de *Mesas* todavía no hay dónde teclear el código, así que ahí no se puede dar. En una versión anterior del POS sí sale en la lista, pero en una cuenta de *Mesas* aparece «Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».» y no se pone. Si la cuenta tiene a una clienta con ese descuento asignado a su nombre, en esa versión sí se pone al tocarlo.
 - La venta lleva un solo descuento de toda la venta: elegir otro, o la cortesía de toda la venta, reemplaza al que tenía.
 - Si la venta trae renglones de vales, no se le pone descuento de toda la venta ni cortesía a esos renglones.
 - Un artículo de una promoción no se abre al tocarlo: no se le da cortesía suelta.
