@@ -321,6 +321,43 @@ describe('lotes con importe · cancelaciones (T8a)', () => {
       if (prendido) expect(await pagoDeDeuda(nuevo.id, '0')).toBe('10.00')
     })
 
+    // El lote nuevo vale lo que SALIÓ, no el vigente × cantidad: se vende a $10/kg y el costo sube a $20 antes de cancelar.
+    it('sin lote, con el costo ya en $20 y el saldo en 0: el lote nuevo vale los $10 con que salió, no $20', async () => {
+      const rm = await insumo('0', '10')
+      const orden = await vender(await platillo(rm, '1')) // saldo −1, salió sin lote a $10 (prendido)
+      await prisma.rawMaterial.update({ where: { id: rm }, data: { costPerUnit: N(20), avgCostPerUnit: N(20) } })
+      await entrar1kg(rm) // paga la deuda: saldo 0
+
+      await cancelarVenta(orden)
+
+      const nuevo = await loteDeLaDevolucion(orden)
+      expect([txt(nuevo.remainingQuantity), nuevo.status, txt(nuevo.remainingValue)]).toEqual([
+        '1',
+        BatchStatus.ACTIVE,
+        prendido ? '10' : null,
+      ])
+      expect((await devolucion(orden)).map(m => [txt(m.quantity), txt(m.costImpact)])).toEqual([['1', prendido ? '10' : null]])
+      if (prendido) expect(await pagoDeDeuda(nuevo.id, '0')).toBe('0.00')
+    })
+
+    it('sin lote, con el costo ya en $20 y el saldo en −1: $10 pagan deuda y al lote van $10 (su parte de R2), no $20', async () => {
+      const rm = await insumo('0', '10')
+      const orden = await vender(await platillo(rm, '2')) // saldo −2, salió sin lote: $20
+      await prisma.rawMaterial.update({ where: { id: rm }, data: { costPerUnit: N(20), avgCostPerUnit: N(20) } })
+      await entrar1kg(rm) // saldo −1
+
+      await cancelarVenta(orden)
+
+      const nuevo = await loteDeLaDevolucion(orden)
+      expect([txt(nuevo.remainingQuantity), nuevo.status, txt(nuevo.remainingValue)]).toEqual([
+        '1',
+        BatchStatus.ACTIVE,
+        prendido ? '10' : null,
+      ])
+      expect((await devolucion(orden)).map(m => [txt(m.quantity), txt(m.costImpact)])).toEqual([['2', prendido ? '20' : null]])
+      if (prendido) expect(await pagoDeDeuda(nuevo.id, '0')).toBe('10.00')
+    })
+
     it('con el saldo en −2: todo paga deuda, no nace lote y el movimiento lleva los $20 sin lote', async () => {
       const rm = await insumo('0', '10')
       const orden = await vender(await platillo(rm, '2')) // saldo −2
@@ -398,6 +435,58 @@ describe('lotes con importe · cancelaciones (T8a)', () => {
       expect([txt(liberacion.quantity), txt(liberacion.costImpact)]).toEqual(['3', prendido ? '10' : '9.9999'])
       expect((await insumoDe(rm)).saldo).toBe('3')
       if (prendido) expect(await pagoDeDeuda(a, '10.00')).toBe('0.00')
+    })
+  })
+
+  describe('E19 cancelar una venta · prendido', () => {
+    beforeEach(() => fijarInterruptorDeLotes(new Date()))
+
+    it('la venta salió de DOS lotes a costos distintos: cada uno recupera lo suyo ($10 a A y $20 a B)', async () => {
+      const rm = await insumo('4', '17.5')
+      const a = await lote(rm, '1', '10', '10.00', true, 120)
+      const b = await lote(rm, '3', '20', '60.00', true, 60)
+      const orden = await vender(await platillo(rm, '2')) // 1 kg de A ($10) y 1 kg de B ($20)
+
+      await cancelarVenta(orden)
+
+      expect((await lotesDe(rm)).map(l => [l.id, txt(l.remainingQuantity), l.status, txt(l.remainingValue)])).toEqual([
+        [a, '1', BatchStatus.ACTIVE, '10'],
+        [b, '3', BatchStatus.ACTIVE, '60'],
+      ])
+      const regresos = (await devolucion(orden)).map(m => [m.batchId, txt(m.quantity), txt(m.costImpact)])
+      expect(regresos).toHaveLength(2)
+      expect(regresos).toEqual(
+        expect.arrayContaining([
+          [a, '1', '10'],
+          [b, '1', '20'],
+        ]),
+      )
+      expect(await pagoDeDeuda(a, '10.00')).toBe('0.00')
+      expect(await pagoDeDeuda(b, '60.00')).toBe('0.00')
+    })
+
+    it('R21: una salida SIN costo guardado (fila vieja) regresa a 1 kg × $5 del costo vigente, no a $0 ni al costo del lote', async () => {
+      // Lote y venta de antes de prender (el lote sin importe); la salida se deja sin costo, como una fila vieja.
+      fijarInterruptorDeLotes(null)
+      const rm = await insumo('3', '4')
+      const a = await lote(rm, '3', '4', '12.00', false)
+      const orden = await vender(await platillo(rm, '1'))
+      const salidas = await prisma.rawMaterialMovement.updateMany({
+        where: { venueId, batchId: a, quantity: { lt: 0 } },
+        data: { costImpact: null },
+      })
+      expect(salidas.count).toBe(1)
+      await prisma.rawMaterial.update({ where: { id: rm }, data: { costPerUnit: N(5), avgCostPerUnit: N(5) } })
+      fijarInterruptorDeLotes(new Date())
+
+      await cancelarVenta(orden)
+
+      // El lote parte de su importe inicial (2 kg × $4 = $8) y suma los $5 que regresan.
+      const [l] = await lotesDe(rm)
+      expect([txt(l.remainingQuantity), l.status, txt(l.remainingValue)]).toEqual(['3', BatchStatus.ACTIVE, '13'])
+      expect((await devolucion(orden)).map(m => [txt(m.quantity), txt(m.costImpact), m.batchId])).toEqual([['1', '5', a]])
+      // I1 desde que el lote tomó importe (al cancelar, $8): la salida vieja no guardó costo y cuenta $0 → 8 + 0 + 5 − 13 = 0.
+      expect(await pagoDeDeuda(a, '8.00')).toBe('0.00')
     })
   })
 

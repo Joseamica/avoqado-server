@@ -1,7 +1,8 @@
 /**
  * «Lotes con importe», F1 (hz:77bc0e80:D41), E19: cancelar una venta regresa lo que salió.
  *
- * Prendido (T8a), lo que regresa vale `I` = Σ de lo que esas salidas tomaron (su `costImpact`, a centavos); se reparte con R2
+ * Prendido (T8a), lo que regresa vale `I` = Σ de lo que esas salidas tomaron (su `costImpact`; una salida sin él, `cantidad ×
+ * costo vigente` del insumo, como E20; a centavos); se reparte con R2
  * usando lo que pagó deuda con el saldo de ANTES de regresar: sólo `valorDelLote` va al lote (el de origen o uno nuevo) y el
  * movimiento lleva `+I`. A un lote retenido le suma `I` entero (sin deuda) y su movimiento sigue en 0 sin importe. Promedia el
  * costo del insumo como una entrada y recalcula sus recetas al terminar.
@@ -52,8 +53,9 @@ afterEach(() => fijarInterruptorDeLotes(null))
 
 describe('sin lote (lo que salió en negativo, D14), ya sin deuda', () => {
   beforeEach(() => {
-    // Restó 3 piezas SIN lote, valuadas en $1.01; el saldo pasa de 2 a 5 y las 3 van a un lote nuevo.
-    venta([{ quantity: D(-3), rawMaterialId: 'rm-1', batchId: null, unit: 'PIECE', costImpact: D('-1.01') }])
+    // Restó 3 piezas SIN lote, valuadas en $1.50 (el vigente × cantidad daría $1.01); el saldo pasa de 2 a 5 y las 3 van a un
+    // lote nuevo.
+    venta([{ quantity: D(-3), rawMaterialId: 'rm-1', batchId: null, unit: 'PIECE', costImpact: D('-1.50') }])
     prismaMock.rawMaterial.update.mockResolvedValue({
       currentStock: D(5),
       costPerUnit: D('0.335'),
@@ -72,26 +74,26 @@ describe('sin lote (lo que salió en negativo, D14), ya sin deuda', () => {
     expect(recalcularRecetasDeInsumosSinEsperar).not.toHaveBeenCalled()
   })
 
-  it('prendido: el lote nuevo vale lo que salió ($1.01, no el vigente × cantidad) y el movimiento lleva +$1.01', async () => {
+  it('prendido: el lote nuevo vale lo que salió ($1.50, no el vigente × cantidad = $1.01) y el movimiento lleva +$1.50', async () => {
     fijarInterruptorDeLotes(new Date())
 
     await cancelar()
 
     expect(datosDelLote().prendido).toBe(true)
-    expect(D(datosDelLote().importe).toString()).toBe('1.01')
-    expect(D(movimiento().costImpact as Prisma.Decimal).toString()).toBe('1.01')
+    expect(D(datosDelLote().importe).toString()).toBe('1.5')
+    expect(D(movimiento().costImpact as Prisma.Decimal).toString()).toBe('1.5')
   })
 
-  it('prendido: el costo del insumo promedia lo que había (2 a $0.335) con lo que regresa ($1.01) y recalcula sus recetas', async () => {
+  it('prendido: el costo del insumo promedia lo que había (2 a $0.335) con lo que regresa ($1.50) y recalcula sus recetas', async () => {
     fijarInterruptorDeLotes(new Date())
 
     await cancelar()
 
-    // (2 × 0.335 + 1.01) ÷ 5 = 0.336
+    // (2 × 0.335 + 1.50) ÷ 5 = 0.434
     const costo = prismaMock.rawMaterial.update.mock.calls[1][0]
     expect(costo.where).toEqual({ id: 'rm-1' })
-    expect(D(costo.data.costPerUnit as Prisma.Decimal).toString()).toBe('0.336')
-    expect(D(costo.data.avgCostPerUnit as Prisma.Decimal).toString()).toBe('0.336')
+    expect(D(costo.data.costPerUnit as Prisma.Decimal).toString()).toBe('0.434')
+    expect(D(costo.data.avgCostPerUnit as Prisma.Decimal).toString()).toBe('0.434')
     expect(recalcularRecetasDeInsumosSinEsperar).toHaveBeenCalledWith('v1', ['rm-1'])
   })
 })
@@ -201,13 +203,16 @@ describe('al lote de origen', () => {
     fijarInterruptorDeLotes(new Date())
     prismaMock.$queryRaw
       .mockResolvedValueOnce([lote(BatchStatus.QUARANTINED, '4.00')] as never)
-      .mockResolvedValueOnce([{ currentStock: D(0) }] as never)
+      .mockResolvedValueOnce([{ currentStock: D(0), costPerUnit: D(5) }] as never)
 
     await cancelar()
 
-    const datos = prismaMock.stockBatch.update.mock.calls[0][0].data
-    expect(datos.remainingQuantity).toEqual({ increment: D(2) })
-    expect(D(datos.remainingValue as Prisma.Decimal).toString()).toBe('14')
+    // La cantidad, con el lote; el importe, después, con el insumo ya bloqueado (su candado trae el costo vigente).
+    expect(prismaMock.stockBatch.update.mock.calls[0][0].data).toEqual({ remainingQuantity: { increment: D(2) } })
+    expect(sqlDe(2)).toContain('costPerUnit')
+    const valor = prismaMock.stockBatch.update.mock.calls[1][0]
+    expect(valor.where).toEqual({ id: 'lote-a' })
+    expect(D(valor.data.remainingValue as Prisma.Decimal).toString()).toBe('14')
     expect(D(movimiento().quantity as Prisma.Decimal).toString()).toBe('0')
     expect(movimiento()).not.toHaveProperty('costImpact')
     expect(prismaMock.rawMaterial.update).not.toHaveBeenCalled()
@@ -220,6 +225,73 @@ describe('al lote de origen', () => {
 
     await cancelar()
 
+    expect(sqlDe(2)).not.toContain('costPerUnit')
+    expect(prismaMock.stockBatch.update).toHaveBeenCalledTimes(1)
     expect(prismaMock.stockBatch.update.mock.calls[0][0].data).toEqual({ remainingQuantity: { increment: D(2) } })
+  })
+
+  it('prendido, lote RETENIDO con una salida sin costo guardado: ésa vale 0.5 kg × $6 vigente ($7.50 + $3 = $10.50)', async () => {
+    venta([
+      { quantity: D('-1.5'), rawMaterialId: 'rm-1', batchId: 'lote-a', unit: 'KILOGRAM', costImpact: D('-7.50') },
+      { quantity: D('-0.5'), rawMaterialId: 'rm-1', batchId: 'lote-a', unit: 'KILOGRAM', costImpact: null },
+    ])
+    fijarInterruptorDeLotes(new Date())
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([lote(BatchStatus.QUARANTINED, '4.00')] as never)
+      .mockResolvedValueOnce([{ currentStock: D(0), costPerUnit: D(6) }] as never)
+
+    await cancelar()
+
+    expect(D(prismaMock.stockBatch.update.mock.calls[1][0].data.remainingValue as Prisma.Decimal).toString()).toBe('14.5')
+  })
+
+  it('prendido, lote nacido apagado que el candado trajo sin su cantidad: truena, no inventa $0', async () => {
+    fijarInterruptorDeLotes(new Date())
+    const sinCantidad: Partial<ReturnType<typeof lote>> = lote(BatchStatus.ACTIVE, null)
+    delete sinCantidad.remainingQuantity
+    prismaMock.$queryRaw.mockResolvedValueOnce([sinCantidad] as never)
+    prismaMock.rawMaterial.update.mockResolvedValue({ currentStock: D(5), costPerUnit: D(5), producedInHouse: false } as never)
+
+    await expect(cancelar()).rejects.toThrow('se leyó sin su cantidad o su costo')
+    expect(prismaMock.stockBatch.update).not.toHaveBeenCalled()
+  })
+})
+
+describe('R21: salidas sin costo guardado valen cantidad × costo vigente (como E20)', () => {
+  beforeEach(() => {
+    prismaMock.rawMaterial.update.mockResolvedValue({ currentStock: D(5), costPerUnit: D('0.335'), producedInHouse: false } as never)
+  })
+
+  it('prendido, mezcla en el mismo grupo: $1.50 guardados + 2 × $0.335 = $2.17 al lote nuevo y al movimiento', async () => {
+    venta([
+      { quantity: D(-3), rawMaterialId: 'rm-1', batchId: null, unit: 'PIECE', costImpact: D('-1.50') },
+      { quantity: D(-2), rawMaterialId: 'rm-1', batchId: null, unit: 'PIECE', costImpact: null },
+    ])
+    fijarInterruptorDeLotes(new Date())
+
+    await cancelar()
+
+    expect(datosDelLote().quantity).toBe(5)
+    expect(D(datosDelLote().importe).toString()).toBe('2.17')
+    expect(D(movimiento().costImpact as Prisma.Decimal).toString()).toBe('2.17')
+  })
+
+  it('prendido, todas sin costo: 3 × $0.335 = $1.005 → $1.01', async () => {
+    venta([{ quantity: D(-3), rawMaterialId: 'rm-1', batchId: null, unit: 'PIECE', costImpact: null }])
+    fijarInterruptorDeLotes(new Date())
+
+    await cancelar()
+
+    expect(D(datosDelLote().importe).toString()).toBe('1.01')
+    expect(D(movimiento().costImpact as Prisma.Decimal).toString()).toBe('1.01')
+  })
+
+  it('apagado, todas sin costo: como hoy, sin importe', async () => {
+    venta([{ quantity: D(-3), rawMaterialId: 'rm-1', batchId: null, unit: 'PIECE', costImpact: null }])
+
+    await cancelar()
+
+    expect(datosDelLote().importe).toBeUndefined()
+    expect(movimiento()).not.toHaveProperty('costImpact')
   })
 })

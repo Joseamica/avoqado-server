@@ -170,10 +170,13 @@ it('el interruptor se lee UNA vez por cancelación, también con varias reservas
     })) as any,
   )
   const lecturas = jest.spyOn(importeDelLote, 'interruptorDeLotes')
+  // En `finally`: si una aserción falla, el espía no se queda puesto para las pruebas que siguen.
+  try {
+    await cancelar()
 
-  await cancelar()
-
-  expect(lecturas).toHaveBeenCalledTimes(1)
-  expect((createStockBatch as jest.Mock).mock.calls.map(c => c[2].prendido)).toEqual([true, true])
-  lecturas.mockRestore()
+    expect(lecturas).toHaveBeenCalledTimes(1)
+    expect((createStockBatch as jest.Mock).mock.calls.map(c => c[2].prendido)).toEqual([true, true])
+  } finally {
+    lecturas.mockRestore()
+  }
 })
