@@ -220,8 +220,22 @@ export async function getEligibleDiscounts(
     where: {
       venueId,
       active: true,
-      // Date validity
-      AND: [{ OR: [{ validFrom: null }, { validFrom: { lte: now } }] }, { OR: [{ validUntil: null }, { validUntil: { gte: now } }] }],
+      AND: [
+        // Date validity
+        { OR: [{ validFrom: null }, { validFrom: { lte: now } }] },
+        { OR: [{ validUntil: null }, { validUntil: { gte: now } }] },
+        // hz:3f9045b4:D1: un premio de referidos es de UNA clienta: aquí sólo entra si la clienta de la cuenta tiene su asignación
+        // activa; se le ponía solo a cualquier cuenta (el permanente nace automático) y la lista de la TPV lo ofrecía a todas. A su
+        // dueña le sigue entrando por aquí, con la misma prioridad de antes (Codex r4: excluirlo del todo lo dejaba sólo con la
+        // prioridad de asignación, +100, y desplazaba otras promociones). El `OR` conserva lo sin origen (un `not` deja fuera el null).
+        {
+          OR: [
+            { source: null },
+            { source: { not: 'REFERRAL_TIER' } },
+            ...(customerId ? [{ customerDiscounts: { some: { customerId, active: true } } }] : []),
+          ],
+        },
+      ],
     },
     orderBy: [{ priority: 'desc' }, { stackPriority: 'desc' }],
   })
