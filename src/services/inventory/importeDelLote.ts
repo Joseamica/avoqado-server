@@ -44,8 +44,8 @@ export function importeInicial(
 /**
  * R1 · una salida de `q` de un lote. `costo` es positivo: quien llama le pone el signo al movimiento.
  *
- * Prendido: se lleva `RV × q ÷ RQ` en centavos, o todo `RV` si `q` vacía el lote. Un lote nulo (anterior a la carga) toma antes su
- * importe de `RQ × costPerUnit` y desde ahí sólo se mueve; quien escribe guarda el `remainingValue` devuelto.
+ * Prendido: se lleva `RV × q ÷ RQ` en centavos, o todo `RV` si `q` vacía el lote. Un lote nulo toma antes su importe inicial
+ * (`importeInicial` sin movimientos) y desde ahí sólo se mueve; quien escribe guarda el `remainingValue` devuelto.
  * Apagado: la regla de hoy, `q × costPerUnit` sin redondear a centavos, y `remainingValue: null` = «no escribas la columna», aunque
  * el lote ya traiga importe de un encendido anterior.
  */
@@ -60,7 +60,9 @@ export function tomarDelLote(
   // R1 nunca se lleva más de lo que tiene el lote: una salida negativa o mayor que el lote es un error de quien llama (el FIFO ya
   // toma el mínimo), y dejarla pasar inventaría dinero.
   if (d(q).isNegative() || restante.isNegative()) throw new Error(`Salida de ${d(q).toFixed()} de un lote con ${rq.toFixed()}`)
-  const rv = lote.remainingValue === null ? centavos(rq.mul(lote.costPerUnit)) : d(lote.remainingValue)
+  // Un lote nulo con el interruptor prendido sólo nace de un proceso aparte tras la carga, y aquí no se tiene su entrada: toma la
+  // misma regla de la carga sin movimientos (una sola definición del importe inicial).
+  const rv = lote.remainingValue === null ? importeInicial(lote, []) : d(lote.remainingValue)
   const costo = proporcion(rv, rq, q)
   return { costo, remainingQuantity: restante, remainingValue: rv.sub(costo) }
 }

@@ -5,8 +5,10 @@
  * `src/services/inventory/importeDelLote.ts` y respeta el interruptor (apagado = exactamente lo de hoy). Un escritor nuevo que se
  * las salte deja un lote con cantidad e importe que ya no se corresponden, en silencio. Por eso esta prueba falla si aparece, fuera
  * de la lista de abajo:
- *  - un `stockBatch.create|createMany|update|updateMany|upsert|delete|deleteMany(…)` (también sus variantes `…AndReturn`);
- *  - una escritura de `remainingValue`, `valueDispatched`, `cogsCredit`, `cogsCreditQuantity` o `cogsCreditAfterReversal`;
+ *  - un `stockBatch.create|createMany|update|updateMany|upsert|delete|deleteMany(…)` (también sus variantes `…AndReturn`), o la
+ *    misma escritura ANIDADA en otro modelo por una de sus relaciones con el lote (`batches: { create: … }`);
+ *  - una escritura de `remainingValue`, `valueDispatched`, `cogsCredit`, `cogsCreditQuantity`, `cogsCreditAfterReversal` o
+ *    `valuedAtLineRate`;
  *  - SQL crudo que escriba `"StockBatch"` (`INSERT INTO`, `UPDATE`, `DELETE FROM`).
  * Si agregas un escritor, conéctalo a las reglas y agrégalo aquí con su porqué.
  */
@@ -59,12 +61,45 @@ const ESCRITORES = new Set([
   'scripts/recover-cost-per-unit.ts',
 ])
 
-const COLUMNAS = ['remainingValue', 'valueDispatched', 'cogsCredit', 'cogsCreditQuantity', 'cogsCreditAfterReversal']
+const COLUMNAS = ['remainingValue', 'valueDispatched', 'cogsCredit', 'cogsCreditQuantity', 'cogsCreditAfterReversal', 'valuedAtLineRate']
+
+/** Las llaves bajo las que `columna: true|false` es leer: un `select`/`omit` y la forma del `omit` global por modelo (T2). */
+const LLAVES_DE_LECTURA = new Set([
+  'select',
+  'omit',
+  'stockBatch',
+  'interVenueTransferAllocation',
+  'rawMaterialMovement',
+  'purchaseOrderItem',
+])
+
+/** La llave cuyo objeto abre la `{` que encierra la posición `i` (`select` en `select: { … }`), o null. */
+function llaveQueEncierra(t: string, i: number): string | null {
+  let nivel = 0
+  for (let j = i - 1; j >= 0; j--) {
+    if (t[j] === '}') nivel++
+    else if (t[j] === '{') {
+      if (nivel === 0) return /(\w+)\s*:\s*$/.exec(t.slice(Math.max(0, j - 80), j))?.[1] ?? null
+      nivel--
+    }
+  }
+  return null
+}
+
+/** La mención de la columna `c` en `t[i]` es una lectura: `objeto.c` sin asignarla, o `c: true|false` dentro de un select u omit. */
+function esLectura(t: string, i: number, c: string): boolean {
+  const despues = t.slice(i + c.length, i + c.length + 40)
+  // `+=`, `-=`, `??=`… también asignan; `==`/`===` no
+  if (t[i - 1] === '.') return !/^\s*(\?\?|\|\||&&|[+\-*/%])?=(?!=)/.test(despues)
+  if (/^\s*:\s*(true|false)\b/.test(despues)) return LLAVES_DE_LECTURA.has(llaveQueEncierra(t, i) ?? '')
+  return false
+}
 
 /**
- * Lo que en `texto` escribe un lote o su importe. Leer está permitido: `select`/`omit` con `true`/`false` (el `omit` global de T2) y
- * `objeto.columna` sin asignarla. Cualquier otra mención de una columna nueva (una llave de `data`, su forma corta, SQL) cuenta como
- * escritura: así un escritor nuevo se detiene aquí aunque sea una lectura rara, y se decide a mano.
+ * Lo que en `texto` escribe un lote o su importe. Leer está permitido: `columna: true|false` dentro de un `select`/`omit` (y el `omit`
+ * global de T2) y `objeto.columna` sin asignarla. Cualquier otra mención de una columna nueva (una llave de `data`, aunque valga
+ * `true`, su forma corta, SQL) cuenta como escritura: así un escritor nuevo se detiene aquí aunque sea una lectura rara, y se decide a
+ * mano.
  */
 function escriturasDeLotes(texto: string): string[] {
   const limpio = sinComentarios(texto)
@@ -73,16 +108,16 @@ function escriturasDeLotes(texto: string): string[] {
       /\bstockBatch\.(create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert|delete|deleteMany)\(/g,
     ),
   ].map(m => m[0])
+  // Las relaciones con `StockBatch` (RawMaterial.stockBatches, batches de dos modelos, batch, sourceBatch y destinationBatch): una
+  // escritura anidada crea o cambia lotes sin pasar por `stockBatch.<op>(`. `connect`, `select` e `include` no escriben el lote.
+  const anidadas = [
+    ...limpio.matchAll(
+      /\b(stockBatches|batches|batch|sourceBatch|destinationBatch)\s*:\s*\{\s*(create|createMany|connectOrCreate|update|updateMany|upsert|delete|deleteMany)\s*:/g,
+    ),
+  ].map(m => `${m[1]}: { ${m[2]}`)
   const sql = [...limpio.matchAll(/\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"StockBatch"/gi)].map(m => m[0])
-  const columnas = COLUMNAS.flatMap(c =>
-    [
-      ...limpio
-        .replace(new RegExp(`\\.${c}\\b(?!\\s*=[^=])`, 'g'), '')
-        .replace(new RegExp(`\\b${c}\\s*:\\s*(true|false)\\b`, 'g'), '')
-        .matchAll(new RegExp(`\\b${c}\\b`, 'g')),
-    ].map(() => c),
-  )
-  return [...prisma, ...sql, ...new Set(columnas)]
+  const columnas = COLUMNAS.filter(c => [...limpio.matchAll(new RegExp(`\\b${c}\\b`, 'g'))].some(m => !esLectura(limpio, m.index!, c)))
+  return [...prisma, ...anidadas, ...sql, ...columnas]
 }
 
 describe('escritores de los lotes de insumo y de su importe', () => {
@@ -107,7 +142,19 @@ describe('escritores de los lotes de insumo y de su importe', () => {
     expect(escriturasDeLotes('data: { cogsCredit: a, cogsCreditQuantity: q, cogsCreditAfterReversal: true }')).toEqual([
       'cogsCredit',
       'cogsCreditQuantity',
+      'cogsCreditAfterReversal',
     ])
+    expect(escriturasDeLotes('data: { cogsCreditAfterReversal: true }')).toEqual(['cogsCreditAfterReversal'])
+    expect(escriturasDeLotes('tx.purchaseOrderItem.update({ data: { valuedAtLineRate: true } })')).toEqual(['valuedAtLineRate'])
+    expect(escriturasDeLotes('lote.remainingValue += x')).toEqual(['remainingValue'])
+    expect(escriturasDeLotes('lote.remainingValue -= x')).toEqual(['remainingValue'])
+    expect(escriturasDeLotes('lote.remainingValue ??= x')).toEqual(['remainingValue'])
+    // escrituras anidadas por las relaciones con el lote (también partidas en dos líneas)
+    expect(escriturasDeLotes('tx.rawMaterial.update({ data: { batches: { create: { quantity } } } })')).toEqual(['batches: { create'])
+    expect(escriturasDeLotes('data: { stockBatches: {\n  updateMany: { where, data } } }')).toEqual(['stockBatches: { updateMany'])
+    expect(
+      escriturasDeLotes('data: { batch: { upsert: x }, sourceBatch: { delete: true }, destinationBatch: { connectOrCreate: y } }'),
+    ).toEqual(['batch: { upsert', 'sourceBatch: { delete', 'destinationBatch: { connectOrCreate'])
     expect(escriturasDeLotes('SET "cogsCreditAfterReversal" = true')).toEqual(['cogsCreditAfterReversal'])
     expect(escriturasDeLotes('lote.remainingValue = nuevo')).toEqual(['remainingValue'])
     // lecturas y comentarios: no cuentan
@@ -115,5 +162,12 @@ describe('escritores de los lotes de insumo y de su importe', () => {
     expect(escriturasDeLotes('omit: { remainingValue: true }, select: { valueDispatched: false }')).toEqual([])
     expect(escriturasDeLotes('const v = lote.remainingValue ?? 0; if (a.cogsCredit === b) {}')).toEqual([])
     expect(escriturasDeLotes('SELECT * FROM "StockBatch" sb JOIN x ON true; tx.stockBatch.findMany({})')).toEqual([])
+    expect(escriturasDeLotes('if (lote.remainingValue == null || a.valuedAtLineRate === true) {}')).toEqual([])
+    expect(
+      escriturasDeLotes('const omitir = { stockBatch: { remainingValue: true }, purchaseOrderItem: { valuedAtLineRate: true } }'),
+    ).toEqual([])
+    expect(escriturasDeLotes('select: { id: true, valuedAtLineRate: true, item: { select: { cogsCredit: true } } }')).toEqual([])
+    expect(escriturasDeLotes('data: { batch: { connect: { id } } }, include: { batch: { select: { batchNumber: true } } }')).toEqual([])
+    expect(escriturasDeLotes("where: { batch: { operation: 'X' } }, orderBy: [{ batch: { updatedAt: 'desc' } }]")).toEqual([])
   })
 })

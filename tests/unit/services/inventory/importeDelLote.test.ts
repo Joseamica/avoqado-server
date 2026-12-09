@@ -71,7 +71,7 @@ describe('tomarDelLote · R1 (prendido)', () => {
     expect(r.remainingQuantity.toFixed()).toBe('3')
   })
 
-  it('un lote nulo guarda primero su importe inicial (centavos de RQ × costo) y después sale con R1', () => {
+  it('un lote nulo guarda primero su importe inicial (importeInicial sin movimientos: centavos de RQ × costo) y después sale con R1', () => {
     // RQ × costo = 3 × 3.3335 = 10.0005 → importe $10.00; sale 1 de 3: centavos(10 × 1 ÷ 3) = 3.33
     const r = tomarDelLote({ remainingQuantity: 3, costPerUnit: '3.3335', remainingValue: null }, 1, true)
     expect(r.costo.toFixed(2)).toBe('3.33')
