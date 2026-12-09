@@ -13,6 +13,7 @@ import { Prisma } from '@prisma/client'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { scanWalletPass } from '../../../../src/services/wallet/scanWalletPass.service'
 import { prismaMock } from '../../../__helpers__/setup'
+import * as fichas from '../../../../src/services/shared/descuentoDelCliente.service'
 
 jest.mock('@/services/access/basePlan.service', () => ({ __esModule: true, venueHasFeatureAccess: jest.fn() }))
 const conPlan = venueHasFeatureAccess as jest.MockedFunction<typeof venueHasFeatureAccess>
@@ -475,6 +476,51 @@ describe('H8 · el escaneo dice cuántos premios por cobrar hay en total', () =>
 
     expect(r.pendingRewardsTotal).toBe(2)
     expect(prismaMock.stampReward.count).toHaveBeenCalledTimes(1)
+  })
+
+  // hz:9520ac8a:D4 · B: al escanear la tarjeta, la caja liga a la clienta con su descuento, igual que al elegirla en «Clientes».
+  describe('🔴 D4 · B: el escaneo trae el descuento de la ficha', () => {
+    afterEach(() => jest.restoreAllMocks())
+    const QUINCE = { discountId: 'premio-ana', name: 'Premio 15 %', type: 'PERCENTAGE' as const, value: 15, maxDiscountAmount: null }
+
+    it('con descuento asignado: viaja el mismo de la ficha (misma regla: descuentosDeLosClientes)', async () => {
+      const lee = jest.spyOn(fichas, 'descuentosDeLosClientes').mockResolvedValue(new Map([['c1', QUINCE]]))
+
+      const r = await scanWalletPass('v1', 'tok-qr', { conFicha: true, aceptaCombos: true })
+
+      expect(lee).toHaveBeenCalledWith('v1', ['c1'])
+      expect(r.ficha).toEqual({ descuentoDelCliente: QUINCE })
+      // El cliente sigue siendo sólo su nombre (privacidad).
+      expect(r.customer).toEqual({ id: 'c1', firstName: 'Ana', lastName: 'Ruiz' })
+    })
+
+    it('sin descuento asignado: la ficha dice null (la caja sabe que ya no tiene)', async () => {
+      jest.spyOn(fichas, 'descuentosDeLosClientes').mockResolvedValue(new Map())
+
+      const r = await scanWalletPass('v1', 'tok-qr', { conFicha: true, aceptaCombos: true })
+
+      expect(r.ficha).toEqual({ descuentoDelCliente: null })
+    })
+
+    it('🔴 sin «ver clientes» (conFicha falso, el de siempre) no se lee ni viaja la ficha', async () => {
+      const lee = jest.spyOn(fichas, 'descuentosDeLosClientes').mockResolvedValue(new Map([['c1', QUINCE]]))
+
+      const r = await scanWalletPass('v1', 'tok-qr', { aceptaCombos: true })
+
+      expect(lee).not.toHaveBeenCalled()
+      expect('ficha' in r).toBe(false)
+      expect(r.found).toBe(true)
+    })
+
+    it('si leerlo falla, el escaneo identifica a la clienta igual y el campo no viaja (la caja conserva lo que sabía)', async () => {
+      jest.spyOn(fichas, 'descuentosDeLosClientes').mockRejectedValue(new Error('base caída'))
+
+      const r = await scanWalletPass('v1', 'tok-qr', { conFicha: true, aceptaCombos: true })
+
+      expect(r.found).toBe(true)
+      expect(r.customer).toEqual({ id: 'c1', firstName: 'Ana', lastName: 'Ruiz' })
+      expect('ficha' in r).toBe(false)
+    })
   })
 })
 

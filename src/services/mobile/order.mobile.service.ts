@@ -49,7 +49,7 @@ import { validateStaffVenue } from '../../utils/staff-venue.util'
 import { anotarVendedorDeBajaEnTx, validarVendedor, type VendedorDeBaja } from '../shared/vendedorDadoDeBaja'
 import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { generateAndStoreReceipt } from '../dashboard/receipt.dashboard.service'
-import { DESCUENTO_SOLO_CON_CODIGO, getCustomerDiscounts } from '../dashboard/discountEngine.service'
+import { DESCUENTO_SOLO_CON_CODIGO, PREMIO_DE_OTRO_CLIENTE, getCustomerDiscounts } from '../dashboard/discountEngine.service'
 import {
   resolveTenderForCharge,
   computeTenderCommission,
@@ -4049,12 +4049,6 @@ export async function applyOrderDiscountInTransaction(
     include: { _count: { select: { couponCodes: { where: { active: true } } } } },
   })
   if (!discount) throw new NotFoundError('Descuento no encontrado')
-  // hz:3f9045b4:D2: el que tiene cupón activo sólo se da con su código (la regla de la TPV, D4: `conCuponActivo`), salvo el asignado que
-  // la clienta de la cuenta puede usar hoy. La cola sin red lo aplica igual: la mesa ya lo dio y un rechazo la mandaría a cuarentena.
-  if (!opciones.enLaCola && (discount._count?.couponCodes ?? 0) > 0) {
-    const suyos = order.customerId ? await getCustomerDiscounts(venueId, order.customerId, Number(order.subtotal), tx) : []
-    if (!suyos.some(d => d.id === discountId)) throw new BadRequestError(DESCUENTO_SOLO_CON_CODIGO, 'DESCUENTO_SOLO_CON_CODIGO')
-  }
   // D16 (hz:a3cf9914:D16): la «Compra mínima» del catálogo vale en Mesas para todo tipo (cortesía incluida). Parada de Codex r4, rumbo A:
   // se compara con la cuenta que el SERVIDOR acaba de guardar, no con una calculada aparte. La base es lo que queda de los productos
   // sin ESTE descuento (su importe ya re-derivado): el combo a su precio, menos los descuentos ya puestos (de cuenta, dirigidos, el
@@ -4108,6 +4102,20 @@ export async function applyOrderDiscountInTransaction(
   // D16 (Codex r2 #3): en línea, un descuento DE CUENTA ya puesto dice «ya está aplicado» antes que la vigencia y el tope: si esta mesa
   // gastó el último uso, tocarlo otra vez decía «agotado». Uno de producto o categoría sigue con el alcance primero (D3, abajo).
   if (opciones.enLaCola || discount.scope === 'ORDER') await rechazarSiYaAplicado(discountId)
+  // hz:3f9045b4:D2: el que tiene cupón activo sólo se da con su código (la regla de la TPV, D4: `conCuponActivo`), salvo el asignado que
+  // la clienta de la cuenta puede usar hoy. hz:9520ac8a:D4: el premio de referidos (el permanente no tiene cupón) es de UNA clienta, con
+  // la misma excepción (la lista del POS ya no lo trae). La cola sin red lo aplica igual: la mesa ya lo dio y un rechazo la mandaría a
+  // cuarentena. Va después de «ya está aplicado» (Codex D4 r1 #3): el reenvío de uno ya puesto en una cuenta que luego cambió de
+  // clienta dice eso, no que elija a otra.
+  const premioDeReferidos = discount.source === 'REFERRAL_TIER'
+  if (!opciones.enLaCola && (premioDeReferidos || (discount._count?.couponCodes ?? 0) > 0)) {
+    const suyos = order.customerId ? await getCustomerDiscounts(venueId, order.customerId, Number(order.subtotal), tx) : []
+    if (!suyos.some(d => d.id === discountId)) {
+      throw premioDeReferidos
+        ? new BadRequestError(PREMIO_DE_OTRO_CLIENTE, 'PREMIO_DE_OTRO_CLIENTE')
+        : new BadRequestError(DESCUENTO_SOLO_CON_CODIGO, 'DESCUENTO_SOLO_CON_CODIGO')
+    }
+  }
   // D17 (hz:a3cf9914:D17): lo que la mesa dio sin red se mide a la hora del toque; vencer mientras subía ya no lo rechaza.
   // D17 + Codex r2 #2: de la cola entra si estaba vigente al TOCARLO o si lo está ahora (lo que hoy entra sigue entrando). Si no estaba
   // vigente al tocarlo (empezó después o ya había vencido), se mide todo a la hora de proceso, como siempre.

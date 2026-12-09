@@ -155,6 +155,7 @@
           "legalName": "AMAENA BELLEZA S.A. DE C.V.",
           "rfc": "ABE180505AB1",
           "lugarExpedicion": "06600",
+          "regimenFiscal": "601 General de Ley Personas Morales",
           "merchantAccountIds": [
             "maA"
           ]
@@ -164,6 +165,7 @@
           "legalName": "MARÍA LÓPEZ GARCÍA",
           "rfc": "LOGM850101AB2",
           "lugarExpedicion": "06700",
+          "regimenFiscal": "626 Régimen Simplificado de Confianza (RESICO)",
           "merchantAccountIds": [
             "maB"
           ]
@@ -204,6 +206,13 @@
     {
       "kind": "text",
       "text": "RFC: ABE180505AB1",
+      "align": "center",
+      "bold": false,
+      "double": false
+    },
+    {
+      "kind": "text",
+      "text": "Régimen: 601 General de Ley Personas Morales",
       "align": "center",
       "bold": false,
       "double": false
