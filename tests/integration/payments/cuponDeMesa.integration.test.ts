@@ -173,7 +173,9 @@ describe('POST /mobile/.../orders/:orderId/discounts/coupon · cupón en Mesas',
     const suyo = await persona(StaffRole.WAITER, 'mesero')
     const otro = await persona(StaffRole.WAITER, 'otro')
     const cajera = await persona(StaffRole.CASHIER, 'cajera')
-    const o = await cuenta(n, 100, { type: 'DINE_IN', servedById: suyo.id })
+    // Codex r6 #3: con mesa; sin ella la regla del dueño no aplica (venta de mostrador).
+    const mesa = await prisma.table.create({ data: { venueId: n.venueId, number: '6', capacity: 4, qrCode: `qr-${randomUUID()}` } })
+    const o = await cuenta(n, 100, { type: 'DINE_IN', servedById: suyo.id, tableId: mesa.id })
     const d = await prisma.discount.create({
       data: { venueId: n.venueId, name: 'Cumple 20', type: 'PERCENTAGE', value: 20, scope: 'ORDER', active: true, isStackable: true },
     })
