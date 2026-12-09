@@ -232,6 +232,14 @@ async function main() {
   const venueArg = args.find(a => a.startsWith('--venue-id='))
   const venueId = venueArg ? venueArg.split('=')[1] : DEFAULT_VENUE_ID
 
+  // «Lotes con importe» (hz:77bc0e80:D41, T9): este script crea y cambia lotes (cantidad, unidad y costo) sin que el importe del
+  // lote (`remainingValue`) se mueva con él. Se detiene ANTES de abrir conexión; `--dry-run` sigue igual. Reescríbelo con las
+  // reglas de `importeDelLote.ts` antes de usarlo.
+  if (!dryRun) {
+    console.error('❌ --execute detenido: este script escribe lotes sin su importe; reescríbelo antes de usarlo (hz:77bc0e80:D41).')
+    process.exit(1)
+  }
+
   console.log(`\n=== Inventory Recovery (${dryRun ? 'DRY-RUN' : 'EXECUTE'}) — venue ${venueId} ===\n`)
 
   // PHASE 1: discovery
