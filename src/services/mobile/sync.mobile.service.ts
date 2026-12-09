@@ -729,7 +729,7 @@ export async function processIntents(params: {
       const requiredPermissions = permisosParaReproducir(intent, authorizeIntent)
       const missingPermission = requiredPermissions.find(permission => !authorizeIntent(intent, permission))
       // hz:a3cf9914:D26: un descuento que YA entró (con el PIN del gerente; se perdió la respuesta) sale hecho, sin pedir otra vez el permiso.
-      const yaEntro = missingPermission ? await descuentoQueYaEntro(venueId, intent, localRefMap) : null
+      const yaEntro = missingPermission ? await descuentoQueYaEntro(venueId, staffId, intent, localRefMap, authorizeIntent) : null
       if (yaEntro) {
         ack = yaEntro
       } else if (missingPermission) {
@@ -829,19 +829,23 @@ export async function processIntents(params: {
 /**
  * 🔴 hz:a3cf9914:D26: el `APPLY_DISCOUNT` que YA entró responde ACKED aunque quien lo encoló no tenga el permiso. El MESERO lo dio con
  * el PIN del GERENTE, la respuesta se perdió y la cola lo reenvía sin PIN (ya se gastó): rechazarlo por permiso trababa «Pagar». No
- * escribe nada. Si no entró (o no se puede saber), `null` y el permiso se revisa como siempre: ningún candado se afloja. La cuenta se
- * busca en ESTE negocio y el descuento se arma igual que en su reproducción (`applyOrderMutation`).
+ * escribe nada. Si no entró (o no se puede saber), `null` y el permiso se revisa como siempre: ningún candado se afloja. Una espera
+ * transitoria (candado ocupado) es RETRY, como en el camino con permiso.
+ * Las mismas guardas que su reproducción (Codex r1 #1): quien ya no trabaja en la sucursal (sin `orders:create` ni `orders:update`,
+ * p. ej. dado de baja) no recibe nada; servicio de mesas y propiedad de la mesa igual que `applyOrderMutation`; la cuenta se busca en
+ * ESTE negocio y el descuento se arma igual.
  */
 async function descuentoQueYaEntro(
   venueId: string,
+  staffId: string,
   intent: SyncIntentInput,
   localRefMap: Map<string, string>,
+  authorizeIntent: (intent: SyncIntentInput, requiredPermission: string) => boolean,
 ): Promise<SyncIntentAck | null> {
   if (intent.type !== 'APPLY_DISCOUNT') return null
+  if (!authorizeIntent(intent, 'orders:create') && !authorizeIntent(intent, 'orders:update')) return null
   try {
     const p = intent.payload
-    const orderId = await resolveOrderId(venueId, p, localRefMap)
-    if (!orderId) return null
     let descuento: string | DescuentoManualDeMesa
     if (p.manual !== undefined) {
       const manual = descuentoManualDeMesaSchema.safeParse(p.manual)
@@ -849,11 +853,19 @@ async function descuentoQueYaEntro(
       descuento = { type: manual.data.type, value: manual.data.value, name: manual.data.name ?? '', llave: manual.data.llave }
     } else if (typeof p.discountId === 'string' && p.discountId) descuento = p.discountId
     else return null
+    await assertTableService(venueId)
+    const orderId = await resolveOrderId(venueId, p, localRefMap)
+    if (!orderId) return null
+    await assertOwnership(venueId, staffId, orderId)
     const motivo = motivoDelDescuento(p.reason, p.reasonComment)
     if (!(await orderMobileService.descuentoDeLaColaYaEntro(venueId, orderId, descuento, motivo))) return null
     const current = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true } })
     return { id: intent.id, status: 'ACKED', result: { orderId, version: current?.version ?? undefined } }
-  } catch (error) {
+  } catch (error: any) {
+    if (esErrorTransitorio(error)) {
+      const errorCode = error?.errorCode ?? error?.code ?? 'TRANSIENT'
+      return { id: intent.id, status: 'RETRY', errorCode, message: 'La cuenta está ocupada. Reintenta en unos segundos.' }
+    }
     logger.warn(`⚠️ [POS SYNC] D26: no se pudo saber si ${intent.id} ya entró; se revisa el permiso como siempre`, error)
     return null
   }

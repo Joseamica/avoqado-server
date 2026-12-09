@@ -67,6 +67,8 @@ export async function envioYaHechoEnTx(
   orderId: string,
   llave: string,
   firma: string,
+  /** D26 (Codex r1 #3): la cola sin permiso sólo pregunta; una constancia vencida no se borra (contesta «no» y nada cambia). */
+  soloLeer = false,
 ): Promise<EnvioYaHecho | null> {
   const organizationId = await organizacionDelNegocio(tx, venueId)
   if (!organizationId) return null
@@ -82,6 +84,7 @@ export async function envioYaHechoEnTx(
   })
   if (!previa) return null
   if (previa.expiresAt.getTime() <= Date.now()) {
+    if (soloLeer) return null
     await tx.idempotencyRequest.delete({ where: { id: previa.id } })
     return null
   }

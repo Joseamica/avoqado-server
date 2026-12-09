@@ -1462,6 +1462,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/exchanges/exchange.service.ts#cancelExchange': 1,
   'src/services/mobile/order.mobile.service.ts#updateOrderDetails': 1,
   'src/services/mobile/order.mobile.service.ts#applyOrderDiscount': 1,
+  // hz:a3cf9914:D26: la cola lee «ya entró» con el candado de la cuenta antes de rechazar por permiso (sólo lee).
+  'src/services/mobile/order.mobile.service.ts#descuentoDeLaColaYaEntro': 1,
   'src/services/mobile/order.mobile.service.ts#removeOrderDiscount': 1,
   'src/services/mobile/order.mobile.service.ts#splitOrderItems': 1,
   'src/services/mobile/order.mobile.service.ts#splitOrderBySeat': 1,
@@ -1657,7 +1659,7 @@ function orderLockHelpers(code: Map<string, string>, calls: Call[]): Set<string>
   const helpers = new Set(['lockExistingOrderForPayment', 'bloquearVentaParaLiga'])
   if (hasOrderedOrderClaim(code.get('src/services/shared/tableOrderLock.ts#lockOrdersForUpdate') ?? '')) helpers.add('lockOrdersForUpdate')
   if (hasOrderedOrderClaim(code.get('src/services/shared/tableOrderLock.ts#lockTableOrderScope') ?? '')) helpers.add('lockTableOrderScope')
-  for (let grew = true; grew;) {
+  for (let grew = true; grew; ) {
     grew = false
     for (const [key, body] of code) {
       const name = key.split('#')[1]

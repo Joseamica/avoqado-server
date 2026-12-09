@@ -14,11 +14,12 @@ import type { ErrorRequestHandler } from 'express'
 import request from 'supertest'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { applyOrderDiscount, createOrder } from '@/controllers/mobile/order.mobile.controller'
+import { applyManualOrderDiscount, applyOrderDiscount, createOrder } from '@/controllers/mobile/order.mobile.controller'
 import { syncIntents } from '@/controllers/mobile/sync.mobile.controller'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import { checkAprobacionDelDescuento, checkCortesiaEnDescuento, checkDescuentoDeMesa } from '@/middlewares/cortesiaPidePermiso.middleware'
-import * as orderMobileService from '@/services/mobile/order.mobile.service'
+import { validateRequest } from '@/middlewares/validation'
+import { manualOrderDiscountSchema } from '@/schemas/mobile/manualOrderDiscount.mobile.schema'
 
 jest.mock('@/communication/sockets', () => ({
   __esModule: true,
@@ -129,6 +130,13 @@ function api(p: Persona) {
     checkDescuentoDeMesa,
     applyOrderDiscount,
   )
+  app.post(
+    '/mobile/venues/:venueId/orders/:orderId/discounts/manual',
+    sesion(p),
+    validateRequest(manualOrderDiscountSchema),
+    checkPermission('discounts:apply'),
+    applyManualOrderDiscount,
+  )
   app.post('/mobile/venues/:venueId/sync/intents', sesion(p), syncIntents)
   const errors: ErrorRequestHandler = (error, _req, res, _next) => {
     res.status(error.statusCode ?? 500).json({ message: error.message })
@@ -221,7 +229,11 @@ describe('D26 · la cola lee «ya entró» antes de pedir el permiso otra vez', 
   it('🔴 manual con su llave aplicado con el PIN → el reenvío con la MISMA llave sale ACKED; con otro monto, rechazado', async () => {
     const orderId = await cuentaAbierta()
     const llave = randomUUID()
-    await orderMobileService.applyOrderDiscount(venueId, orderId, { type: 'FIXED_AMOUNT', value: 10, name: '', llave }, gerente.staffId)
+    const enLinea = await request(api(mesero))
+      .post(`/mobile/venues/${venueId}/orders/${orderId}/discounts/manual`)
+      .set('x-permission-override', await token('discounts:apply'))
+      .send({ type: 'FIXED_AMOUNT', value: 10, llave })
+    expect(enLinea.status).toBe(200)
     const antes = await foto(orderId)
     expect(antes.totales).toEqual([100, 10, 90])
 
@@ -275,5 +287,49 @@ describe('D26 · la cola lee «ya entró» antes de pedir el permiso otra vez', 
       errorCode: 'PERMISSION_DENIED',
     })
     expect(await foto(orderId)).toEqual(antes)
+  })
+  it('Codex r1 #2: la cortesía ya dada pero con una ronda NUEVA cobrada → REJECTED (el reenvío pudo ser otro toque que no entró)', async () => {
+    const orderId = await cuentaAbierta()
+    await conPinDelGerente(orderId, cortesiaId, 'orders:comp')
+    // Otra caja agrega una ronda después de la cortesía (sigue cobrada).
+    const producto = await prisma.product.findUniqueOrThrow({ where: { id: productId } })
+    await prisma.orderItem.create({
+      data: { orderId, productId, productName: producto.name, quantity: 1, unitPrice: 100, total: 100, taxAmount: 0 },
+    })
+    await prisma.order.update({ where: { id: orderId }, data: { subtotal: { increment: 100 }, total: { increment: 100 } } })
+    const antes = await foto(orderId)
+    expect(await reenviar(mesero, { orderId, discountId: cortesiaId })).toMatchObject({
+      status: 'REJECTED',
+      errorCode: 'PERMISSION_DENIED',
+    })
+    expect(await foto(orderId)).toEqual(antes)
+  })
+
+  it('Codex r1 #3: la constancia VENCIDA del manual no se borra al preguntar sin permiso', async () => {
+    const orderId = await cuentaAbierta()
+    const llave = randomUUID()
+    const enLinea = await request(api(mesero))
+      .post(`/mobile/venues/${venueId}/orders/${orderId}/discounts/manual`)
+      .set('x-permission-override', await token('discounts:apply'))
+      .send({ type: 'FIXED_AMOUNT', value: 10, llave })
+    expect(enLinea.status).toBe(200)
+    const where = { actorStaffId: 'pos-mesas', idempotencyKey: llave }
+    await prisma.idempotencyRequest.updateMany({ where, data: { expiresAt: new Date(Date.now() - 1000) } })
+    expect(await reenviar(mesero, { orderId, manual: { type: 'FIXED_AMOUNT', value: 10, llave } })).toMatchObject({
+      status: 'REJECTED',
+      errorCode: 'PERMISSION_DENIED',
+    })
+    expect(await prisma.idempotencyRequest.count({ where })).toBe(1)
+  })
+
+  it('Codex r1 #1: quien ya no trabaja en la sucursal no recibe ACKED aunque el descuento haya entrado', async () => {
+    const otro = await persona(venueId, 'WAITER', ['orders:create', 'orders:update'])
+    const orderId = await cuentaAbierta()
+    await conPinDelGerente(orderId, diezPesosId, 'discounts:apply')
+    await prisma.staffVenue.updateMany({ where: { staffId: otro.p.staffId, venueId }, data: { active: false } })
+    expect(await reenviar(otro.p, { orderId, discountId: diezPesosId })).toMatchObject({
+      status: 'REJECTED',
+      errorCode: 'PERMISSION_DENIED',
+    })
   })
 })

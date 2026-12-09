@@ -1248,6 +1248,35 @@ describe('sync.mobile.service processIntents', () => {
       expect((await processIntents(params))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
     })
 
+    it('Codex r1 #1: quien ya no trabaja en la sucursal (ningún permiso) ni siquiera pregunta: REJECTED', async () => {
+      const params = baseParams([{ id: 'i-d26-baja', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }])
+      params.authorizeIntent.mockReturnValue(false)
+
+      expect((await processIntents(params))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
+      expect(orderMobileService.descuentoDeLaColaYaEntro).not.toHaveBeenCalled()
+    })
+
+    it('Codex r1 #1: mesa de otro mesero (propiedad de mesa) → REJECTED sin preguntar', async () => {
+      ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(true)
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ servedById: 'otro', createdById: 'otro', tableId: 't-1' })
+      const params = baseParams([{ id: 'i-d26-ajena', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }])
+      params.authorizeIntent.mockImplementation(sinDescuentos)
+
+      expect((await processIntents(params))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
+      expect(orderMobileService.descuentoDeLaColaYaEntro).not.toHaveBeenCalled()
+    })
+
+    it('Codex r1 #4: la cuenta ocupada (error transitorio) es RETRY, nunca un rechazo definitivo', async () => {
+      ;(orderMobileService.descuentoDeLaColaYaEntro as jest.Mock).mockRejectedValue(
+        Object.assign(new Error('Transaction already closed'), { code: 'P2028' }),
+      )
+      const params = baseParams([{ id: 'i-d26-t', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }])
+      params.authorizeIntent.mockImplementation(sinDescuentos)
+
+      expect((await processIntents(params))[0]).toMatchObject({ status: 'RETRY' })
+      expect(logAction).not.toHaveBeenCalled()
+    })
+
     it('otro tipo de intent sin permiso ni siquiera pregunta: REJECTED como hoy', async () => {
       const params = baseParams([{ id: 'i-d26-c', type: 'COMP_ORDER', payload: { orderId: 'order-10', reason: 'x' } }])
       params.authorizeIntent.mockReturnValue(false)

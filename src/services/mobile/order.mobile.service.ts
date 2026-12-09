@@ -3791,10 +3791,13 @@ function manualNormalizado(manual: DescuentoManualDeMesa, motivo: MotivoDeDescue
 /**
  * 🔴 hz:a3cf9914:D26: ¿el `APPLY_DISCOUNT` de la cola YA entró en esta cuenta? Lo pregunta la cola ANTES de rechazarlo por permiso: si el
  * MESERO sin «Aplicar descuentos» lo dio con el PIN del GERENTE y se perdió la respuesta, su reenvío no trae el PIN (ya se gastó) y el
- * rechazo trababa «Pagar». Sólo LEE, con el candado de la cuenta (lo que un POST en vuelo confirme ya se ve), y reconoce lo mismo que
- * el «ya está» de la cola en `applyOrderDiscountInTransaction`: la constancia de la cortesía sin tope (D13-B; en una cuenta cancelada,
- * sólo ésta), la fila positiva de ESE descuento (D3) o, para el manual, la constancia de ESA llave con la MISMA firma (7133e3). Si no
- * entró, o algo falla, `false`: la cola rechaza por permiso como siempre (falla cerrado).
+ * rechazo trababa «Pagar». Sólo LEE (nada se escribe ni se borra), con el candado de la cuenta y el presupuesto de siempre (lo que un
+ * POST en vuelo confirme ya se ve), y reconoce:
+ * - la fila positiva de ESE descuento (D3; un descuento del catálogo no entra dos veces en una cuenta);
+ * - para el manual, la constancia de ESA llave con la MISMA firma (7133e3);
+ * - la constancia de la cortesía sin tope (D13-B) sólo si la cuenta ya no tiene nada por regalar (Codex r1 #2: una ronda que llegó después
+ *   y sigue cobrada dice que este toque pudo ser OTRO que nunca entró; ahí se rechaza como antes). En una cuenta cancelada, sólo ésta.
+ * Si no entró, `false`: la cola rechaza por permiso como siempre. Un error transitorio (candado ocupado, choque) se lanza: es «reintentar».
  */
 export async function descuentoDeLaColaYaEntro(
   venueId: string,
@@ -3802,21 +3805,31 @@ export async function descuentoDeLaColaYaEntro(
   descuento: string | DescuentoManualDeMesa,
   motivo: MotivoDeDescuento = {},
 ): Promise<boolean> {
-  try {
-    return await prisma.$transaction(async tx => {
+  return withDeadlockRetry(
+    async tx => {
       try {
         if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) return false
       } catch (error) {
-        const cancelada = (error as { code?: string })?.code === 'ORDER_CANCELLED_NO_EDIT'
-        return cancelada && typeof descuento === 'string' && (await cortesiaYaDadaEnTx(tx, venueId, orderId, descuento))
+        if ((error as { code?: string })?.code !== 'ORDER_CANCELLED_NO_EDIT') throw error
+        return typeof descuento === 'string' && (await cortesiaYaDadaEnTx(tx, venueId, orderId, descuento))
       }
-      if (typeof descuento !== 'string')
-        return (await envioYaHechoEnTx(tx, venueId, orderId, descuento.llave, manualNormalizado(descuento, motivo).firma)) != null
-      return (await cortesiaYaDadaEnTx(tx, venueId, orderId, descuento)) || (await descuentoYaRebaja(tx, orderId, descuento))
-    })
-  } catch {
-    return false
-  }
+      if (typeof descuento !== 'string') {
+        const { firma } = manualNormalizado(descuento, motivo)
+        try {
+          return (await envioYaHechoEnTx(tx, venueId, orderId, descuento.llave, firma, true)) != null
+        } catch (error) {
+          // La misma llave con otra firma es OTRO envío: no entró (se rechaza por permiso, no con el 409).
+          if ((error as { code?: string })?.code === 'DISCOUNT_KEY_REUSED') return false
+          throw error
+        }
+      }
+      if (await descuentoYaRebaja(tx, orderId, descuento)) return true
+      if (!(await cortesiaYaDadaEnTx(tx, venueId, orderId, descuento))) return false
+      const cuenta = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { subtotal: true, discountAmount: true } })
+      return !!cuenta && aCentavos(cuenta.subtotal) - aCentavos(cuenta.discountAmount) <= 0
+    },
+    { etiqueta: 'descuentoDeLaColaYaEntro', ...ORDER_LOCK_WAIT_BUDGET },
+  )
 }
 
 /**
