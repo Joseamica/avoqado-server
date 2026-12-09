@@ -3098,6 +3098,14 @@
       "origen": "app/src/main/java/com/avoqado/pos/tables/domain/ColoresPorTiempo.kt:19",
       "quienLaVe": "Quien abre Mesas con servicio de mesas (TABLE_SERVICE, app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:167); lo ajusta en el panel quien tiene `tables:configure`.",
       "paginas": ["windows/mesas/colores-de-mesa-por-tiempo"]
+    },
+    {
+      "id": "extra:sucursal-sin-ventas",
+      "tipo": "pantalla",
+      "nombre": "Esta sucursal es un almacén: aquí no se vende.",
+      "origen": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:1522",
+      "quienLaVe": "Quien abre Cobrar o Mesas en una sucursal marcada como almacén (CEDIS) o con las ventas apagadas en el panel, también sin red (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:646-655; texto en app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt:1487-1490). Las líneas son del commit 59e6db2837736e3c42dc536a79c62489b6653771 de ANDROID (hz:ddfcd1d0:D5), posterior a la ref de este inventario. El extractor no la ve: es un aviso dentro de una pestaña.",
+      "paginas": ["windows/cobro/sucursal-que-no-vende"]
     }
   ]
 }

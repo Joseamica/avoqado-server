@@ -23,6 +23,7 @@ jest.mock('@/services/giftCards/cuentaDeTarjetas', () => ({
 import prisma from '@/utils/prismaClient'
 import * as tpv from '@/services/tpv/discount.tpv.service'
 import * as engine from '@/services/dashboard/discountEngine.service'
+import * as repartoTx from '@/services/shared/repartoDescuentoTx'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
 
@@ -288,6 +289,227 @@ describe('🔴 D5 (founder «A») — el rechazo a mano mira lo que la fila nuev
     })
     expect(nuevas).toEqual([])
     expect(tx.discount.update).not.toHaveBeenCalled()
+  })
+})
+
+// hz:2a215c44:D1: un fijo de producto (no se re-deriva) guardaba lo evaluado aunque su producto ya estuviera rebajado: la cuenta se veía
+// más baja y la factura veía un reparto incompleto. Ahora guarda lo que el reparto le pone; si es $0, a mano se rechaza sin fila ni uso.
+describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el reparto le pone', () => {
+  type Renglon = [id: string, productId: string, categoryId: string, total: number]
+  const renglon = ([id, productId, categoryId, total]: Renglon) => ({
+    id,
+    productId,
+    product: { id: productId, categoryId, taxRate: 0 },
+    quantity: 1,
+    unitPrice: total,
+    total,
+    taxAmount: 0,
+    orderPromotionId: null,
+    modifiers: [],
+  })
+  const previaDe = (pct: number, ambito: { productos: string[]; categorias: string[] }, renglones: Record<string, number>) => ({
+    id: 'previa',
+    discountId: 'previa',
+    type: 'PERCENTAGE',
+    value: pct,
+    amount: Object.values(renglones).reduce((s, c) => s + c, 0) / 100,
+    taxReduction: 0,
+    appliedToItemIds: [],
+    createdAt: new Date(0),
+    reparto: { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: false, renglones, ambito },
+  })
+  const deA = (pct: number) => previaDe(pct, { productos: ['pa'], categorias: [] }, { a: pct * 100 })
+  const fijoDeA = { ...discount, id: 'fijo', name: 'Fijo A', type: 'FIXED_AMOUNT', value: 50, scope: 'ITEM', targetItemIds: ['pa'] }
+  const AyC: Renglon[] = [
+    ['a', 'pa', 'c1', 100],
+    ['c', 'pc', 'c2', 100],
+  ]
+  function cuentaConAyC(previa: ReturnType<typeof previaDe>, items: Renglon[] = AyC, nuevo: Record<string, unknown> = fijoDeA) {
+    const subtotal = items.reduce((s, [, , , total]) => s + total, 0)
+    tx.order.findUnique.mockResolvedValue({
+      ...order(),
+      subtotal,
+      discountAmount: previa.amount,
+      taxAmount: 0,
+      total: subtotal - previa.amount,
+      orderDiscounts: [previa],
+      items: items.map(renglon),
+    })
+    tx.orderItem.findMany.mockResolvedValue(
+      items.map(([id, productId, categoryId, total]) => ({
+        id,
+        total,
+        discountAmount: 0,
+        orderPromotionId: null,
+        taxAmount: 0,
+        productId,
+        product: { categoryId },
+      })),
+    )
+    tx.discount.findFirst.mockResolvedValue(nuevo)
+    tx.discount.findMany.mockResolvedValue([nuevo])
+    const nuevas: any[] = []
+    tx.orderDiscount.create.mockImplementation(async ({ data }: any) => {
+      const fila = { id: `n${nuevas.length}`, createdAt: new Date(nuevas.length + 1), appliedToItemIds: [], ...data }
+      nuevas.push(fila)
+      return fila
+    })
+    tx.orderDiscount.findMany.mockImplementation(async () => [previa, ...nuevas])
+    return nuevas
+  }
+
+  it('la ficha: A y C de $100 con 100 % a A, y $50 fijo a A ⇒ se rechaza sin fila ni uso (antes guardaba $50 y repartía $0)', async () => {
+    const nuevas = cuentaConAyC(deA(100))
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({
+      success: false,
+      error: 'El descuento "Fijo A" no rebaja nada en esta cuenta, así que no se aplicó',
+    })
+    expect(nuevas).toEqual([])
+    expect(tx.discount.update).not.toHaveBeenCalled()
+  })
+
+  it('cabe una parte: con 70 % a A, el fijo de $50 guarda los $30 que le caben y la cuenta queda en $100', async () => {
+    const nuevas = cuentaConAyC(deA(70))
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({ success: true, amount: 30 })
+    expect(nuevas.map(f => [f.discountId, Number(f.amount)])).toEqual([['fijo', 30]])
+    expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ discountAmount: 100 }) }))
+  })
+
+  it('control — con lugar (10 % a A), el fijo guarda sus $50 como hoy', async () => {
+    const nuevas = cuentaConAyC(deA(10))
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({ success: true, amount: 50 })
+    expect(nuevas.map(f => [f.discountId, Number(f.amount)])).toEqual([['fijo', 50]])
+  })
+
+  // Codex r3 #1: el 100 % de X guardado sobre B; el DUEÑO mueve A a X con la mesa abierta. Con el fijo de $80 en la cuenta provisional, el
+  // tope de exceso recortaba el 100 % y le dejaba $15 en A; guardados esos $15, el exceso desaparece, el 100 % vuelve a tomar A y el fijo
+  // repartía $0. Lo que le cabe se mide sin él: no cabe nada ⇒ se rechaza.
+  it('Codex r3 #1: con el tope de exceso de por medio, lo que cabe se mide sin el fijo: aquí no cabe nada ⇒ se rechaza sin fila', async () => {
+    const nuevas = cuentaConAyC(
+      previaDe(100, { productos: [], categorias: ['c1'] }, { b: 10000 }),
+      [
+        ['a', 'pa', 'c1', 100],
+        ['b', 'pb', 'c1', 100],
+        ['c', 'pc', 'c2', 30],
+        ['d', 'pd', 'c2', 20],
+      ],
+      { ...fijoDeA, value: 80 },
+    )
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({
+      success: false,
+      error: 'El descuento "Fijo A" no rebaja nada en esta cuenta, así que no se aplicó',
+    })
+    expect(nuevas).toEqual([])
+  })
+
+  // Codex r4 #1: con montos grandes, repetir con lo que cupo baja muy despacio (diez vueltas dejaban $357.94 guardados y $344.50
+  // repartidos). Lo que le cabe se mide con las demás filas como quedan SIN el fijo: guardar eso siempre cabe.
+  it('Codex r4 #1: A de $1,000 movida a la categoría de un 100 % con la mesa abierta, $500 fijo a A ⇒ se rechaza (no $357.94)', async () => {
+    const nuevas = cuentaConAyC(
+      previaDe(100, { productos: [], categorias: ['c1'] }, { b: 1000 }),
+      [
+        ['a', 'pa', 'c1', 1000],
+        ['b', 'pb', 'c1', 10],
+        ['c', 'pc', 'c2', 10],
+      ],
+      { ...fijoDeA, value: 500 },
+    )
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({ success: false })
+    expect(nuevas).toEqual([])
+  })
+
+  // Codex r5 #1: medido sin él, al fijo de C le cabían $5.00; al guardarlo, el tope de exceso bajaba un centavo el 60 % de X, que por
+  // redondeo le ponía $5.01 a C y dejaba $4.99 al fijo. El fijo se queda con lo que de verdad repartió y la cabecera baja lo mismo.
+  it('Codex r5 #1: un centavo de redondeo tras el tope de exceso ⇒ el fijo guarda exactamente lo que reparte', async () => {
+    const items: Renglon[] = [
+      ['a', 'pa', 'c1', 50],
+      ['b', 'pb', 'c1', 30],
+      ['c', 'pc', 'c1', 10],
+    ]
+    const cuenta444 = {
+      id: 'cuenta',
+      discountId: 'cuenta',
+      type: 'PERCENTAGE',
+      value: 44.4,
+      amount: 39.96,
+      taxReduction: 0,
+      appliedToItemIds: [],
+      createdAt: new Date(-2),
+      reparto: { v: 1, alcance: 'CUENTA', conPromociones: false, espejo: false, renglones: {} },
+    }
+    const sesentaX = {
+      ...previaDe(60, { productos: [], categorias: ['c1'] }, { b: 1800 }),
+      id: 'sesenta',
+      discountId: 'sesenta',
+      createdAt: new Date(-1), // antes que la fila nueva (que nace en 1)
+    }
+    ;(sesentaX.reparto as Record<string, unknown>).tope = 45.05
+    const nuevas = cuentaConAyC(sesentaX, items, { ...fijoDeA, value: 6, targetItemIds: ['pc'] })
+    tx.order.findUnique.mockResolvedValue({
+      ...(await tx.order.findUnique()),
+      discountAmount: 57.96,
+      total: 32.04,
+      orderDiscounts: [cuenta444, sesentaX],
+    })
+    tx.orderDiscount.findMany.mockImplementation(async () => [cuenta444, sesentaX, ...nuevas])
+
+    const res = await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')
+    expect(res.success).toBe(true)
+    const nueva = nuevas.find(f => f.discountId === 'fijo')!
+    const cambios = tx.orderDiscount.update.mock.calls.map((c: any) => c[0]).filter((c: any) => c.where.id === nueva.id)
+    const importe = [nueva.amount, ...cambios.map((c: any) => c.data.amount)].filter(x => x !== undefined).pop()
+    const reparto = [nueva.reparto, ...cambios.map((c: any) => c.data.reparto)].filter(x => x !== undefined).pop()
+    const repartido = Object.values(reparto.renglones as Record<string, number>).reduce((s, c) => s + c, 0)
+    expect(Math.round(Number(importe) * 100)).toBe(repartido)
+    expect(res.amount * 100).toBeCloseTo(repartido, 6)
+  })
+
+  // Codex r6 #2: en el lote, si tras la sincronización el fijo nuevo no repartió nada (el redondeo de un % con tope le quitó el centavo que
+  // le cabía al medirlo), antes se quedaba su fila en $0 y gastaba su uso. Ahora se borra, sin uso ni bitácora, y la cabecera no lo cuenta.
+  // La sincronización se fuerza a repartirle $0 (el caso real necesita una cuenta escrita antes de D5).
+  it('Codex r6 #2: en el lote, un fijo que terminó repartiendo $0 se borra y no gasta su uso', async () => {
+    const nuevas = cuentaConAyC(deA(70), AyC, { ...fijoDeA, isAutomatic: true })
+    const real = repartoTx.sincronizarRepartos
+    const espia = jest.spyOn(repartoTx, 'sincronizarRepartos').mockImplementation(async (...args) => {
+      const r = await real(...args)
+      for (const [id, rep] of r.repartos) if (nuevas.some(f => f.id === id)) r.repartos.set(id, { ...rep, renglones: {} })
+      return r
+    })
+    try {
+      expect(await tpv.applyAutomaticDiscounts('venue', 'order', 'staff')).toMatchObject({ applied: 0, totalSavings: 0 })
+      const nueva = nuevas.find(f => f.discountId === 'fijo')!
+      expect(tx.orderDiscount.delete).toHaveBeenCalledWith({ where: { id: nueva.id } })
+      expect(tx.discount.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: { currentUses: { increment: 1 } } }))
+      const escrito = tx.order.update.mock.calls.at(-1)[0].data
+      expect(Number(escrito.discountAmount)).toBe(70)
+      expect(escrito.total).toBe(130)
+    } finally {
+      espia.mockRestore()
+    }
+  })
+
+  // Codex r3 #2: un 2×1 («compra B y lleva A al 50 %») guardado como «Monto fijo» no es un fijo de producto: sigue como hoy.
+  it('control — Codex r3 #2: un 2×1 de «Monto fijo» sobre A ya regalada se guarda como hoy ($50)', async () => {
+    const nuevas = cuentaConAyC(
+      deA(100),
+      [
+        ['a', 'pa', 'c1', 100],
+        ['b', 'pb', 'c1', 100],
+      ],
+      {
+        ...fijoDeA,
+        name: 'Promo',
+        scope: 'QUANTITY',
+        targetItemIds: [],
+        buyQuantity: 1,
+        getQuantity: 1,
+        getDiscountPercent: 50,
+        buyItemIds: ['pb'],
+        getItemIds: ['pa'],
+      },
+    )
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({ success: true, amount: 50 })
+    expect(nuevas.map(f => [f.discountId, Number(f.amount)])).toEqual([['fijo', 50]])
   })
 })
 

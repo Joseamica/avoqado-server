@@ -19,6 +19,7 @@
  * @module services/dashboard/venueCheckout
  */
 
+import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
 import { Prisma } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
@@ -35,6 +36,7 @@ import {
   finalizeMercadoPagoCheckout,
 } from '@/services/dashboard/paymentLink.service'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 
 // Same Stripe charge bounds as the payment-link flow (MXN cents). Defaults:
 // $10 min, $50,000 max per transaction.
@@ -537,6 +539,8 @@ export async function finalizeVenueCheckout(args: {
   const tipoDeStripe = args.stripePaymentMethodType ?? chargeDetails.tipo
   const { method, tenderSatFormaPago } = metodoDeStripe(tipoDeStripe)
 
+  // Codex r5 #3: `undefined` = no se declaró dinero ya cobrado en el intento que quedó; si se declaró, se avisa tras el commit.
+  let sucursalSinVentas: boolean | undefined
   await prisma.$transaction(async tx => {
     await tx.checkoutSession.update({
       where: { id: session.id },
@@ -555,8 +559,12 @@ export async function finalizeVenueCheckout(args: {
     // Es un checkout en línea (`source: 'WEB'`): paga el cliente desde su navegador y esto corre
     // en el webhook de Stripe, sin cajero ni cajón de por medio. Meterlo en el turno abierto de
     // ese instante le cargaría a un cajero una venta que nunca tocó.
+    // hz:ddfcd1d0:D5 (B): el procesador ya cobró; la venta se registra aunque la sucursal tenga las ventas apagadas (aviso tras el commit).
+    const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+    sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
     const order = await tx.order.create({
       data: {
+        id: idDeLaVenta,
         venueId,
         orderNumber: `VC-${Date.now()}`,
         type: 'MANUAL_ENTRY',
@@ -602,6 +610,9 @@ export async function finalizeVenueCheckout(args: {
       },
     })
   })
+
+  if (sucursalSinVentas !== undefined)
+    void avisarDineroEnSucursalSinVentas(venueId, { via: 'checkout-stripe', stripeSessionId: args.stripeSessionId }, sucursalSinVentas)
 
   logger.info('Stripe venue checkout finalized', {
     stripeSessionId: args.stripeSessionId,
