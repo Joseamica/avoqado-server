@@ -162,7 +162,8 @@ describe('toda orden nueva decide explícitamente si cae en el turno de caja', (
         String.raw`(?:\s*\/\/[^\n]*\n)*\s*const cajaDeLaVenta = await cajaDelCobroDeLaPeticion\(tx, venueId, \{\s*sesionCapturadaId: ventaDeLaCola\.cajaId \?\? null,\s*turnoCapturadoId: ventaDeLaCola\.expectedShiftId,\s*\}\)\n`,
         String.raw`\s*const turnoVivo = await turnoAbiertoDeLaCaja\(tx, venueId, cajaDeLaVenta\)\n`,
         String.raw`\s*const turnoDeLaOrden = await turnoDeLaOrdenQueNace\(tx, venueId, ventaDeLaCola, turnoVivo\)\n`,
-        String.raw`\s*const createdOrder = await tx\.order\.create\(\{\s*data: \{\s*venueId,\s*shiftId: turnoDeLaOrden\?\.id \?\? null,`,
+        // hz:ddfcd1d0:D5: el id que ya declaró quien llama (`declararSinVentaNuevaEnTx`) puede ir antes del venueId.
+        String.raw`\s*const createdOrder = await tx\.order\.create\(\{\s*data: \{\s*(?:\.\.\.\(idDeLaVenta \? \{ id: idDeLaVenta \} : \{\}\),\s*)?venueId,\s*shiftId: turnoDeLaOrden\?\.id \?\? null,`,
       ].join(''),
     ),
     // Máquina de efectivo (R4-7 #8, Codex r1 #11): el turno de la PC sólo pasa si la hora del comprobante cae entre su inicio y su fin; si
