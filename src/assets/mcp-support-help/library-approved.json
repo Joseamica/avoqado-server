@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T16:19:47.175Z",
-  "approvedHash": "4226add0eee0f60ad965a880f3f6d3bff3644f71a2c4097c0854f92ecf7621d8",
+  "approvedAt": "2026-12-09T16:21:24.452Z",
+  "approvedHash": "3671f9cf5c07da2bd0871a79dc086bfae046a42fd739ebc6b6d1741193caf55a",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -151,6 +151,15 @@
         "inventory:create",
         "inventory:update",
         "inventory:adjust"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "android/inventario/recibir-mercancia": {
+      "sha256": "e4759fc1f609e7ffd10b7569b203e52c36e3f0649cbbd79150a561d15e149c47",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -765,7 +774,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "0a48e2d9096c973490db09fadd7c06a2f15b672c91bd5142ec732e5de77aaef0",
+      "sha256": "3fa8ef8aea2fe002042206a50363cc0e944add15b98776b8c580a68eebf22616",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -776,6 +785,15 @@
       "sha256": "64e7dd3cadbff0d37b98947816d593101ff97ef37c856f9e5c2bfdb19c757dc9",
       "requiredPermissions": [
         "menu:read"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/inventario/recibir-mercancia": {
+      "sha256": "ce74c0f74203a8ac0e4280be21beef66fced8c044861c823336ecad9f144e3d6",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -1036,7 +1054,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "bb8bd3acb54f620e73233f07552e18372b3b9bc79db2952a47573682a5c36d01",
+      "sha256": "26c5d4810919f955e606a5b1fa096d09dc5aab42483fde956838a1ca72996c3a",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1581,6 +1599,15 @@
         "inventory:create",
         "inventory:update",
         "inventory:adjust"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "windows/inventario/recibir-mercancia": {
+      "sha256": "422495af66575cfa7929a22553c0e81d8e792c4edbe7713636e9de66a9c09042",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"

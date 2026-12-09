@@ -4656,11 +4656,13 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       reason?: string | null
       /** Who triggered the cancellation — used to soften the copy. */
       cancelledBy?: 'CUSTOMER' | 'STAFF' | 'SYSTEM'
+      /** «Reservar nuevo horario»; por defecto, la página de citas. Una clase cancelada manda la del estudio (hz:6ecaa6e1:D2). */
+      bookAgainUrl?: string
     },
   ): Promise<boolean> {
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const bookingHost = process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'
-    const bookAgainUrl = `${bookingHost}/${data.venueSlug}/appointments`
+    const bookAgainUrl = data.bookAgainUrl ?? `${bookingHost}/${data.venueSlug}/appointments`
     const subject = `Reservación cancelada: ${data.venueName} – ${data.confirmationCode}`
 
     const intro =

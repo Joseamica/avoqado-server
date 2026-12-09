@@ -212,7 +212,7 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
 
   // Codex t0b-r6 #2 (REGRESIÓN de r5): «1.00049999999999999» kg se guardaba en develop como 1.000 (la base guarda 3 decimales);
   // leerlo con JavaScript lo volvía 1.0005 → 1.001.
-  it('regresión: una cantidad en texto con más decimales de los que guarda la base llega a Prisma tal cual, como en develop', async () => {
+  it('regresión: una cantidad en texto con más decimales de los que guarda la base queda como la guarda la base (3 decimales), igual que en develop', async () => {
     const next = jest.fn()
     const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn() }
     await createPurchaseOrderMovilHttp(
@@ -229,7 +229,8 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
     )
     expect(next).not.toHaveBeenCalled()
     const renglon = prismaMock.purchaseOrder.create.mock.calls[0][0].data.items.create[0]
-    expect(renglon.quantityOrdered.toString()).toBe('1.00049999999999999')
+    // D51 (Codex r3 #2): el alta calcula con la cantidad como la guarda su columna; la base guardaba 1.000 también en develop.
+    expect(new Decimal(renglon.quantityOrdered).toFixed(3)).toBe('1.000')
   })
 
   it('regresión: la cantidad 0 del móvil sigue entrando como antes', async () => {
