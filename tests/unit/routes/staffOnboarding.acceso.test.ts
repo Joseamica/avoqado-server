@@ -7,6 +7,8 @@ import { requireVenueAccess } from '@/routes/dashboard/staffOnboarding.routes'
 
 type Ficha = { venueId: string; role: string; active: boolean }
 let fichas: Ficha[]
+let personaActiva: boolean
+let estadoDeLaSucursal: string
 
 async function pasa(sesion: Record<string, unknown> = {}) {
   const res: any = { status: jest.fn(() => res), json: jest.fn(() => res) }
@@ -20,19 +22,23 @@ const membresia = (role: string) => prismaMock.staffOrganization.findUnique.mock
 beforeEach(() => {
   jest.clearAllMocks()
   fichas = []
-  const buscar = (where: any) =>
-    fichas.find(
+  personaActiva = true
+  estadoDeLaSucursal = 'ACTIVE'
+  const buscar = (where: any) => {
+    const ficha = fichas.find(
       f =>
         (!where.venueId || f.venueId === where.venueId) &&
         (!where.role || f.role === where.role) &&
         (where.active === undefined || f.active === where.active),
-    ) ?? null
+    )
+    return ficha ? { id: 'sv', ...ficha, staff: { active: personaActiva } } : null
+  }
   prismaMock.staffVenue.findFirst.mockImplementation((async ({ where }: any) => buscar(where)) as any)
   prismaMock.staffVenue.findUnique.mockImplementation((async ({ where }: any) => buscar(where.staffId_venueId)) as any)
-  prismaMock.staff.findUnique.mockResolvedValue({ active: true } as any)
+  prismaMock.staff.findUnique.mockImplementation((async () => ({ active: personaActiva })) as any)
   prismaMock.staffOrganization.findUnique.mockResolvedValue(null as any)
-  prismaMock.staffOrganization.findFirst.mockResolvedValue(null as any)
-  prismaMock.venue.findUnique.mockResolvedValue({ organizationId: 'org' } as any)
+  prismaMock.venue.findFirst.mockImplementation((async ({ where }: any) =>
+    where.status && !where.status.in.includes(estadoDeLaSucursal) ? null : { organizationId: 'org' }) as any)
 })
 
 it('🔴 el dueño de la organización sin ficha en la sucursal pasa', async () => {
@@ -62,12 +68,23 @@ it('con la ficha apagada NO pasa', async () => {
 })
 
 it('la persona dada de baja NO pasa, aunque sea dueña', async () => {
-  prismaMock.staff.findUnique.mockResolvedValue({ active: false } as any)
+  personaActiva = false
   membresia('OWNER')
   expect(await pasa()).toBe(false)
 })
 
-it('🔴 «Ver como»: sigue exigiendo la ficha de esa persona en ESTA sucursal, aunque sea dueña', async () => {
+it('el dueño sin ficha NO entra a una sucursal suspendida (como al cambiar de sucursal)', async () => {
+  estadoDeLaSucursal = 'SUSPENDED'
+  membresia('OWNER')
+  expect(await pasa()).toBe(false)
+})
+
+it('un superadmin cuya sesión es de otro rol sigue sin entrar donde no tiene ficha', async () => {
+  fichas = [{ venueId: 'otra', role: 'SUPERADMIN', active: true }]
+  expect(await pasa({ role: 'VIEWER' })).toBe(false)
+})
+
+it('«Ver como»: sigue exigiendo la ficha de esa persona en ESTA sucursal, aunque sea dueña', async () => {
   membresia('OWNER')
   expect(await pasa({ isImpersonating: true, realUserId: 'soporte' })).toBe(false)
   fichas = [{ venueId: 'v', role: 'OWNER', active: true }]
