@@ -370,6 +370,20 @@ describe('Organization Service', () => {
       )
     })
 
+    it('🔴 sólo trae las sucursales de ESTA organización (no las de otra donde la persona también trabaja)', async () => {
+      prismaMock.staff.findMany.mockResolvedValue([MEMBER])
+
+      await getOrganizationTeam(ORG_ID)
+
+      expect(prismaMock.staff.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            venues: expect.objectContaining({ where: { venue: { organizationId: ORG_ID } } }),
+          }),
+        }),
+      )
+    })
+
     it('maps members with their venues', async () => {
       prismaMock.staff.findMany.mockResolvedValue([MEMBER])
 

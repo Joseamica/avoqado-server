@@ -38,8 +38,9 @@ import {
   motivoDeUnidadDelRenglon,
   motivoDeUnidadQueNoCuadra,
 } from '../shared/renglonDeCompra'
-import { sendPurchaseOrderEmail } from '../resend.service'
+import { conTasa, sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
+import { fechaDeLaOrden, zonaValida } from '../../utils/datetime'
 import logger from '@/config/logger'
 import PDFDocument from 'pdfkit'
 import * as fs from 'fs'
@@ -426,6 +427,7 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
             city: true,
             state: true,
             zipCode: true,
+            timezone: true,
           },
         },
       },
@@ -491,6 +493,7 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       orderNumber: po.orderNumber,
       orderDate: po.orderDate.toISOString(),
       expectedDeliveryDate: po.expectedDeliveryDate?.toISOString() || null,
+      venueTimezone: po.venue?.timezone ?? null,
       venueName: po.venue?.name || 'N/A',
       venueAddress: shippingAddress,
       venueCity: shippingCity,
@@ -505,6 +508,8 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       subtotal: po.subtotal.toFixed(2),
       taxRate: po.taxRate.toNumber(),
       taxAmount: po.taxAmount.toFixed(2),
+      commission:
+        po.commission && po.commission.toNumber() > 0 ? { rate: po.commissionRate.toNumber(), amount: po.commission.toFixed(2) } : null,
       total: po.total.toFixed(2),
       notes: po.notes || null,
     })
@@ -2805,9 +2810,11 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   // Order number and date
   doc.fontSize(10).font(fuente.normal)
   doc.text(`Orden #: ${purchaseOrder.orderNumber}`, { align: 'right' })
-  doc.text(`Fecha: ${new Date(purchaseOrder.orderDate).toLocaleDateString('es-MX')}`, { align: 'right' })
+  // El día del negocio, no el del servidor (UTC): hz:7b93121d:D3.
+  const zona = purchaseOrder.venue.timezone
+  doc.text(`Fecha: ${fechaDeLaOrden(purchaseOrder.orderDate, zona)}`, { align: 'right' })
   if (purchaseOrder.expectedDeliveryDate) {
-    doc.text(`Entrega esperada: ${new Date(purchaseOrder.expectedDeliveryDate).toLocaleDateString('es-MX')}`, { align: 'right' })
+    doc.text(`Entrega esperada: ${fechaDeLaOrden(purchaseOrder.expectedDeliveryDate, zona)}`, { align: 'right' })
   }
   doc.text(`Estado: ${purchaseOrder.status}`, { align: 'right' })
 
@@ -2918,14 +2925,14 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // Tax
   if (purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0) {
-    doc.text(`IVA (${purchaseOrder.taxRate.toNumber()}%):`, 380, yPosition)
+    doc.text(`${conTasa('IVA', purchaseOrder.taxRate.toNumber(), purchaseOrder.taxAmount.toNumber())}:`, 380, yPosition)
     doc.text(`$${purchaseOrder.taxAmount.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
     yPosition += 20
   }
 
   // Commission
   if (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0) {
-    doc.text(`Comisión (${purchaseOrder.commissionRate.toNumber()}%):`, 380, yPosition)
+    doc.text(`${conTasa('Comisión', purchaseOrder.commissionRate.toNumber(), purchaseOrder.commission.toNumber())}:`, 380, yPosition)
     doc.text(`$${purchaseOrder.commission.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
     yPosition += 20
   }
@@ -2953,7 +2960,7 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   if (doc.y > 712) doc.addPage()
   const footerY = 720
   doc.fontSize(8).font(fuente.normal).text('Generado por Avoqado', 50, footerY, { align: 'center', width: 500 })
-  doc.text(`Fecha de generación: ${new Date().toLocaleDateString('es-MX')}`, 50, footerY + 10, {
+  doc.text(`Fecha de generación: ${new Date().toLocaleDateString('es-MX', { timeZone: zonaValida(zona) })}`, 50, footerY + 10, {
     align: 'center',
     width: 500,
   })

@@ -2509,7 +2509,8 @@ export function resolveClassCustomerBinding(input: { sessionCustomerId: string |
 // El canje de créditos de una reserva vive en un solo lugar (D679); se re-exporta con su nombre de siempre.
 export { requireSessionCustomerForCredits, redeemCreditsForReservation }
 
-async function createClassReservation(
+/** Exportada para las pruebas de integración (hz:fa9494ad:D1). */
+export async function createClassReservation(
   venueId: string,
   body: {
     classSessionId: string
@@ -2650,6 +2651,16 @@ async function createClassReservation(
             takenSpotIds: [...new Set(takenIds)],
           })
         }
+      }
+
+      // hz:fa9494ad:D1: un monto que Stripe no puede cobrar se rechaza ANTES de apartar el lugar, con el mismo mensaje de siempre, y
+      // DESPUÉS de los demás rechazos (clase llena, lugar tomado: Codex r1 #2), para que la página siga recargando el horario. Antes se
+      // revisaba después de guardar la reserva y cada intento dejaba un lugar tomado sin liga ni vencimiento.
+      if (requiresUpfrontCash) {
+        const centavos = toStripeAmount(new Prisma.Decimal(cashPrice * requestedPartySize))
+        const limites = getStripeChargeBounds()
+        if (centavos < limites.min) throw new BadRequestError('El monto es menor al minimo permitido por Stripe')
+        if (centavos > limites.max) throw new BadRequestError('El monto excede el maximo permitido por transaccion')
       }
 
       const confirmationCode = reservationService.generateConfirmationCode()
