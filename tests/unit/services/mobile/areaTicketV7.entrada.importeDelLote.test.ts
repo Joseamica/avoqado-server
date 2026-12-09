@@ -66,8 +66,8 @@ afterEach(() => fijarInterruptorDeLotes(null))
 it('apagado: el lote no recibe nada nuevo y el movimiento lleva el costImpact de hoy (0.335 × 3, sin redondear)', async () => {
   await cancelar()
 
-  expect(datosDelLote()).not.toHaveProperty('importe')
-  expect(datosDelLote()).not.toHaveProperty('prendido')
+  expect(datosDelLote().prendido).toBe(false) // la lectura de quien llama baja siempre, también apagado
+  expect(datosDelLote().importe).toBeUndefined()
   expect(D(movimiento().costImpact).toString()).toBe('1.005')
 })
 

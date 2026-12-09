@@ -42,8 +42,8 @@ afterEach(() => fijarInterruptorDeLotes(null))
 it('apagado: el lote nuevo no recibe nada nuevo y el movimiento sigue sin costImpact', async () => {
   await cancelar()
 
-  expect(datosDelLote()).not.toHaveProperty('importe')
-  expect(datosDelLote()).not.toHaveProperty('prendido')
+  expect(datosDelLote().prendido).toBe(false) // la lectura de quien llama baja siempre, también apagado
+  expect(datosDelLote().importe).toBeUndefined()
   expect(movimiento()).not.toHaveProperty('costImpact')
   expect(movimiento().batchId).toBe('lote-nuevo')
 })

@@ -274,7 +274,8 @@ export async function registrarProduccion(
               receivedDate: new Date(),
               expirationDate:
                 insumo.perishable && insumo.shelfLifeDays ? new Date(Date.now() + insumo.shelfLifeDays * 24 * 60 * 60 * 1000) : undefined,
-              ...(prendido ? { prendido, importe } : {}),
+              prendido,
+              importe,
             },
             tx,
           )

@@ -316,7 +316,8 @@ export async function reverseSalePosting(params: {
                 unit: d.unit,
                 costPerUnit: mp.costPerUnit.toNumber(),
                 receivedDate: new Date(),
-                ...(prendido ? { prendido, importe } : {}),
+                prendido,
+                importe,
               },
               tx,
             )

@@ -1656,7 +1656,8 @@ export async function receivePurchaseOrder(
             costPerUnit: purchased.batch.costPerUnit.toNumber(),
             receivedDate: new Date(data.receivedDate),
             expirationDate,
-            ...(lotesConImporte ? { prendido: lotesConImporte, importe } : {}),
+            prendido: lotesConImporte,
+            importe,
           },
           tx,
         )

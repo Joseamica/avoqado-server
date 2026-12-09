@@ -69,8 +69,8 @@ describe('E14 ajuste que agrega', () => {
   it('apagado: el lote no recibe nada nuevo y el movimiento lleva el costImpact de hoy, sin redondear', async () => {
     await adjustStock(VENUE, RM, ajuste, 'staff-1')
 
-    expect(datosDelLote()).not.toHaveProperty('importe')
-    expect(datosDelLote()).not.toHaveProperty('prendido')
+    expect(datosDelLote().prendido).toBe(false) // la lectura de quien llama baja siempre, también apagado
+    expect(datosDelLote().importe).toBeUndefined()
     expect(new Decimal(movimiento().costImpact).toString()).toBe('0.99999')
   })
 
@@ -96,7 +96,8 @@ describe('E15/E16 regreso de un reembolso (provisional, T8)', () => {
   it('apagado: el costo del lote y el movimiento son los del regreso, como hoy', async () => {
     await adjustStock(VENUE, RM, ajuste, 'staff-1', regreso)
 
-    expect(datosDelLote()).not.toHaveProperty('importe')
+    expect(datosDelLote().prendido).toBe(false)
+    expect(datosDelLote().importe).toBeUndefined()
     expect(datosDelLote().costPerUnit).toBeCloseTo(3.33496667, 8)
     expect(new Decimal(movimiento().costImpact).toString()).toBe('10.0049')
   })
@@ -133,8 +134,8 @@ describe('E21 alta con existencia', () => {
   it('apagado: el lote no recibe nada nuevo y el movimiento sigue sin costImpact', async () => {
     await createRawMaterial(VENUE, alta as any)
 
-    expect(loteDelAlta()).not.toHaveProperty('importe')
-    expect(loteDelAlta()).not.toHaveProperty('prendido')
+    expect(loteDelAlta().prendido).toBe(false) // la lectura de quien llama baja siempre, también apagado
+    expect(loteDelAlta().importe).toBeUndefined()
     expect(movimiento()).not.toHaveProperty('costImpact')
   })
 

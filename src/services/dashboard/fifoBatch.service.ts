@@ -333,9 +333,16 @@ type DatosDeLote = {
    * (quien llama lo lee una vez y sólo entonces lo pasa); apagado no se lee y el lote nace nulo, como hoy.
    */
   importe?: Decimal
-  /** El interruptor que leyó quien llama (UNA lectura por operación, como T3); sin él, se lee aquí. */
-  prendido?: boolean
+  /**
+   * El interruptor que leyó quien llama al EMPEZAR la operación (UNA lectura, como T3), también `false`. Obligatorio: si
+   * `crearLoteEnTx` volviera a leerlo, una operación que empezó apagada y ve el interruptor recién prendido pediría un importe
+   * que nunca calculó y se desharía entera.
+   */
+  prendido: boolean
 }
+
+/** `createStockBatch` puede ser donde EMPIEZA la operación (sin `prendido`): ahí se lee el interruptor una vez. */
+type DatosDeEntrada = Omit<DatosDeLote, 'prendido'> & { prendido?: boolean }
 
 /**
  * Prendido: el importe de un lote que nace (R2) y el costo por unidad que MUESTRA. `pagado` es lo que `pagarDeudaAlEntrar` mandó a la
@@ -361,7 +368,7 @@ function importeAlNacer(importe: Decimal | undefined, cantidad: Decimal, pagado:
 export async function createStockBatch(
   venueId: string,
   rawMaterialId: string,
-  data: DatosDeLote,
+  data: DatosDeEntrada,
   staffId?: string,
   // Optional transaction client so callers can create the batch atomically with
   // the currentStock update + movement (see rawMaterial.service adjustStock).
@@ -373,7 +380,8 @@ export async function createStockBatch(
   // the caller logs it after commit instead.
   opts?: { skipAudit?: boolean },
 ): Promise<any> {
-  const batch = await crearLoteEnTx(venueId, rawMaterialId, data, client)
+  // Quien ya leyó el interruptor lo pasa; si no (una carga o una prueba que empieza aquí), ésta es la única lectura.
+  const batch = await crearLoteEnTx(venueId, rawMaterialId, { ...data, prendido: data.prendido ?? interruptorDeLotes().prendido }, client)
 
   if (!opts?.skipAudit) {
     void logAction({
@@ -431,9 +439,9 @@ export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data
   // candado y ANTES de que quien llama lo suba (todos suben `currentStock` después de crear el lote); ver `pagarDeudaAlEntrar`.
   const saldoAntes = (await leerSaldoConCandado(client, venueId, rawMaterialId)) ?? rawMaterial.currentStock
   const { pagado, quedaEnLote, agotado } = pagarDeudaAlEntrar(saldoAntes, normalizedQuantity)
-  // Lotes con importe (hz:77bc0e80:D41): el MISMO interruptor con que quien llama decidió su importe y su movimiento (lo pasa en
-  // `data.prendido`). Apagado, nada de esto: el `data` de abajo es el de hoy.
-  const prendido = data.prendido ?? interruptorDeLotes().prendido
+  // Lotes con importe (hz:77bc0e80:D41): el MISMO interruptor con que quien llama decidió su importe y su movimiento; aquí no
+  // se vuelve a leer. Apagado, nada de esto: el `data` de abajo es el de hoy.
+  const { prendido } = data
   const conImporte = prendido ? importeAlNacer(data.importe, new Decimal(normalizedQuantity), pagado, rawMaterial.costPerUnit) : null
 
   // Generate unique batch number

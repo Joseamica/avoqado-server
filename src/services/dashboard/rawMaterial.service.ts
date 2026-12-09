@@ -293,7 +293,8 @@ export async function createRawMaterial(
           receivedDate: new Date(),
           expirationDate:
             data.perishable && data.shelfLifeDays ? new Date(Date.now() + data.shelfLifeDays * 24 * 60 * 60 * 1000) : undefined,
-          ...(prendido ? { prendido, importe } : {}),
+          prendido,
+          importe,
         },
         actor?.staffId,
         tx,
@@ -802,7 +803,8 @@ export async function adjustStock(
               rawMaterial.perishable && rawMaterial.shelfLifeDays
                 ? new Date(Date.now() + rawMaterial.shelfLifeDays * 24 * 60 * 60 * 1000)
                 : undefined,
-            ...(prendido ? { prendido, importe } : {}),
+            prendido,
+            importe,
           },
           tx,
         )

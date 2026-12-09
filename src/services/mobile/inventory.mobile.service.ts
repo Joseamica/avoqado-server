@@ -990,7 +990,8 @@ export async function confirmStockCount(
                   receivedDate: new Date(),
                   expirationDate:
                     fresh.perishable && fresh.shelfLifeDays ? new Date(Date.now() + fresh.shelfLifeDays * 24 * 60 * 60 * 1000) : undefined,
-                  ...(lotesConImporte ? { prendido: lotesConImporte, importe } : {}),
+                  prendido: lotesConImporte,
+                  importe,
                 },
                 tx,
               )
