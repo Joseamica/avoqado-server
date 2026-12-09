@@ -24,7 +24,7 @@ import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
 import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
-import { conservarDescuentoHistorico, sincronizarRepartos } from '../shared/repartoDescuentoTx'
+import { conservarDescuentoHistorico, renglonesParaReparto, sincronizarRepartos } from '../shared/repartoDescuentoTx'
 import { ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE } from '../shared/orderCancelGuard'
 import {
   CUENTA_CON_ABONO,
@@ -137,6 +137,7 @@ export async function getAvailableDiscounts(venueId: string, orderId: string, cu
     .filter(Boolean)
   const availableDiscounts = uniqueDiscounts.filter(d => !appliedDiscountIds.includes(d.id))
 
+  const renglones = await renglonesParaReparto(prisma, orderId)
   const result: AvailableDiscount[] = availableDiscounts.map(discount => {
     return {
       id: discount.id,
@@ -147,7 +148,7 @@ export async function getAvailableDiscounts(venueId: string, orderId: string, cu
       description: null, // Could fetch from database if needed
       isAutomatic: discount.isAutomatic,
       requiresApproval: discount.requiresApproval,
-      estimatedSavings: discountEngine.loQueRebajaria(order, discount), // D3: lo que de verdad va a bajar la cuenta
+      estimatedSavings: discountEngine.loQueRebajaria(order, renglones, discount), // D3: lo que va a bajar la cuenta
     }
   })
 

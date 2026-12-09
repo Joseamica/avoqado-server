@@ -35,7 +35,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  const ordenes = (await prisma.order.findMany({ where: { venueId }, select: { id: true }, take: 50 })).map(o => o.id)
+  const ordenes = (await prisma.order.findMany({ where: { venueId }, select: { id: true }, take: 200 })).map(o => o.id)
   await prisma.orderDiscount.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.orderAction.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.orderItem.deleteMany({ where: { orderId: { in: ordenes } } })
@@ -54,15 +54,31 @@ const descuento = (name: string, data: Record<string, unknown>) =>
   prisma.discount.create({ data: { venueId, name, isStackable: true, ...data } as any })
 
 describe('🔴 D3: la lista «Descuentos» dice lo que va a rebajar', () => {
-  it('sobre su producto y sobre lo que a ese producto le queda; lo que dice es lo que se aplica', async () => {
+  const ids: Record<string, string> = {}
+
+  beforeAll(async () => {
     const deA = { scope: 'ITEM', targetItemIds: [aId] }
-    const primero = await descuento('80 A primero', { type: 'PERCENTAGE', value: 80, ...deA })
-    const ochenta = await descuento('80 A', { type: 'PERCENTAGE', value: 80, ...deA })
-    await descuento('100 A', { type: 'PERCENTAGE', value: 100, ...deA })
-    await descuento('Fijo 50 A', { type: 'FIXED_AMOUNT', value: 50, ...deA })
-    await descuento('Ausente', { type: 'PERCENTAGE', value: 50, scope: 'ITEM', targetItemIds: [ausenteId] })
-    await descuento('Cuenta 90', { type: 'PERCENTAGE', value: 90, scope: 'ORDER' })
-    const { id: orderId } = await crearEnTerminal(venueId, {
+    const crear: [string, Record<string, unknown>][] = [
+      ['80 A primero', { type: 'PERCENTAGE', value: 80, ...deA }],
+      ['80 A', { type: 'PERCENTAGE', value: 80, ...deA }],
+      ['100 A', { type: 'PERCENTAGE', value: 100, ...deA }],
+      ['Fijo 50 A', { type: 'FIXED_AMOUNT', value: 50, ...deA }],
+      ['Cortesía A', { type: 'COMP', value: 100, ...deA }],
+      ['Otra cortesía A', { type: 'COMP', value: 100, ...deA }],
+      ['Ausente', { type: 'PERCENTAGE', value: 50, scope: 'ITEM', targetItemIds: [ausenteId] }],
+      ['Cuenta 90', { type: 'PERCENTAGE', value: 90, scope: 'ORDER' }],
+      ['Cuenta 50', { type: 'PERCENTAGE', value: 50, scope: 'ORDER' }],
+    ]
+    for (const [name, data] of crear) ids[name] = (await descuento(name, data)).id
+  })
+
+  const aplicar = (orderId: string, discountId: string) => applyDiscountToOrder(orderId, discountId, staffVenueId, undefined, venueId, true)
+  const descontado = async (orderId: string) =>
+    Number((await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { discountAmount: true } })).discountAmount)
+
+  /** Una cuenta con A $100 y C $100, con esos descuentos ya puestos. */
+  const cuenta = async (previos: string[]) => {
+    const { id } = await crearEnTerminal(venueId, {
       items: [aId, cId].map(productId => ({ productId, quantity: 1, unitPrice: 100 })),
       staffId,
       taxAmount: 0,
@@ -70,16 +86,36 @@ describe('🔴 D3: la lista «Descuentos» dice lo que va a rebajar', () => {
       total: 200,
       tip: 0,
     } as any)
-    const lista = async () => Object.fromEntries((await getAvailableDiscounts(venueId, orderId)).map(d => [d.name, d.estimatedSavings]))
+    for (const nombre of previos) await aplicar(id, ids[nombre])
+    return id
+  }
 
-    // Cuenta limpia: de un producto de $100, no de los $200 de la cuenta; el de un producto que no está, nada.
-    expect(await lista()).toEqual({ '80 A primero': 80, '80 A': 80, '100 A': 100, 'Fijo 50 A': 50, Ausente: 0, 'Cuenta 90': 180 })
+  /** Lo que dice la lista y, descuento por descuento en una cuenta igual, lo que de verdad baja al tocarlo. */
+  const listaYRealidad = async (previos: string[]) => {
+    const dice: Record<string, number> = {}
+    const baja: Record<string, number> = {}
+    for (const d of await getAvailableDiscounts(venueId, await cuenta(previos))) {
+      const orderId = await cuenta(previos)
+      const antes = await descontado(orderId)
+      await aplicar(orderId, d.id).catch(() => null) // el que no se puede aplicar no baja nada
+      dice[d.name] = d.estimatedSavings!
+      baja[d.name] = Math.round(((await descontado(orderId)) - antes) * 100) / 100
+    }
+    return { dice, baja }
+  }
 
-    await applyDiscountToOrder(orderId, primero.id, staffVenueId, undefined, venueId)
-    // A A le quedan $20 y a la cuenta $120.
-    expect(await lista()).toEqual({ '80 A': 20, '100 A': 20, 'Fijo 50 A': 20, Ausente: 0, 'Cuenta 90': 120 })
+  it('cuenta limpia: sobre su producto, no sobre toda la cuenta', async () => {
+    const { dice, baja } = await listaYRealidad([])
+    expect(dice).toMatchObject({ '80 A': 80, '100 A': 100, 'Fijo 50 A': 50, 'Cortesía A': 100, Ausente: 0, 'Cuenta 90': 180 })
+    expect(dice).toEqual(baja)
+  })
 
-    expect(await applyDiscountToOrder(orderId, ochenta.id, staffVenueId, undefined, venueId)).toMatchObject({ success: true, amount: 20 })
-    expect(await lista()).toEqual({ '100 A': 0, 'Fijo 50 A': 0, Ausente: 0, 'Cuenta 90': 100 })
+  it.each([
+    ['con 80 % de ese producto ya puesto', ['80 A primero']],
+    ['con un % de toda la cuenta ya puesto', ['Cuenta 50']],
+    ['con el producto ya en cortesía', ['Cortesía A']],
+  ])('%s: lo que dice es lo que baja', async (_caso, previos) => {
+    const { dice, baja } = await listaYRealidad(previos)
+    expect(dice).toEqual(baja)
   })
 })
