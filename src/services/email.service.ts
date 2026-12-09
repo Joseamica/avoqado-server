@@ -2,6 +2,7 @@ import { Resend } from 'resend'
 import logger from '../config/logger'
 import { correoParcial, isDeliverableRecipient } from '../utils/undeliverableEmail'
 import { omitirPorDemo } from './demo/candadoDemo'
+import { conMiles } from '../utils/conMiles'
 import { zonaValida } from '../utils/datetime'
 import { descargarAppHtml, descargarAppTexto } from './emailDescargarApp'
 import { escapeHtml } from '../controllers/public/publicHtml'
@@ -3670,15 +3671,15 @@ Servicios Tecnologicos Avo S.A. de C.V.
     total: string
   }) {
     const subject = `Orden de compra ${data.orderNumber}`
-    const lines = data.items.map(i => `${i.name} · ${i.quantity} ${i.unit} · $${i.unitPrice} por unidad · $${i.total}`)
+    const lines = data.items.map(i => `${i.name} · ${i.quantity} ${i.unit} · $${conMiles(i.unitPrice)} por unidad · $${conMiles(i.total)}`)
     const details = [
       `De: ${data.venueName}`,
       `Para: ${data.supplierName}`,
       `Entregar en: ${data.shippingAddress}`,
       ...lines,
-      `Subtotal: $${data.subtotal} MXN`,
-      `IVA: $${data.tax} MXN`,
-      `Total: $${data.total} MXN`,
+      `Subtotal: $${conMiles(data.subtotal)} MXN`,
+      `IVA: $${conMiles(data.tax)} MXN`,
+      `Total: $${conMiles(data.total)} MXN`,
     ]
     const logo = 'https://avoqado.io/isotipo.svg'
     const legal = 'Servicios Tecnologicos Avo S.A. de C.V.'
