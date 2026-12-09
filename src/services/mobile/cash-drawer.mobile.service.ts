@@ -1329,11 +1329,24 @@ async function alcanceDelDesglose(
       m.localId?.startsWith(prefijoReembolso) ? m.localId.slice(prefijoReembolso.length) || null : paymentIdDeLaVentaDelServidor(m.localId),
     )
     .filter((id): id is string => !!id)
+  // v12.3 B3: el cobro cuyo movimiento quedó «llegó después» en esta sesión no sale arriba por la ventana: ya sale abajo, una sola vez.
+  // ve-posteriores: búsqueda de los movimientos posteriores de esta sesión, para excluir su pago de la ventana
+  const posteriores = await prisma.cashDrawerEvent.findMany({
+    where: { sessionId: sesion.id, venueId, posteriorAlCierre: true },
+    select: { localId: true },
+    take: MAX_ADOPTADOS_POR_SESION,
+  })
+  const pagosPosteriores = posteriores
+    .map(m =>
+      m.localId?.startsWith(prefijoReembolso) ? m.localId.slice(prefijoReembolso.length) || null : paymentIdDeLaVentaDelServidor(m.localId),
+    )
+    .filter((id): id is string => !!id)
   const hasta = sesion.closedAt ?? new Date()
   const enSuVentana: Prisma.PaymentWhereInput = {
     cashRegisterId: sesion.cashRegisterId,
     sinCaja: false,
     createdAt: { gte: sesion.openedAt, lte: hasta },
+    ...(pagosPosteriores.length ? { id: { notIn: pagosPosteriores } } : {}),
     // Un cobro sin red hecho ANTES de abrir que esta sesión no adoptó no es suyo (aunque llegara con ella abierta), como en el conciliador.
     OR: [{ horaDelCobro: null }, { horaDelCobro: { gte: sesion.openedAt } }],
   }

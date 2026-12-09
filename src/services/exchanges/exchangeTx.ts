@@ -827,6 +827,9 @@ export async function prepareExchangeCreditsInTx(
         tipCents: 0,
         tender: settlement.method === 'TENDER' ? { ref: { id: settlement.tenderTypeId!, revision: settlement.tenderRevision! } } : null,
         canal: { turno: 'exchange', reapertura: 'exchange' },
+        // hz:de3ca3e4:D1 (v12.3 B1): el efectivo que entra va a la gaveta que eligió el aparato (normal, o «llegó después» si ya la
+        // firmaron), guardada en el pago dentro de esta transacción; nunca a otra abierta después.
+        cajaDelCambio: settlement.cashDrawerSessionId ?? null,
       },
     })
   if (calc.takenCents === 0)

@@ -16,11 +16,13 @@ import { applySalePosting, createSalePostingInTx } from '@/services/inventory/in
 import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
 import { postCashSaleToDrawer } from '@/services/shared/cashDrawerPosting'
 import { cajaDelPago } from '@/services/shared/cajaDelAparato'
+import { paymentCountsAsDrawerCash } from '@/services/shared/tenderSemantics'
 import {
   claimShiftForCapturedPayment,
   lockExistingOrderForPayment,
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
+  guardarLaCajaDelCobroEnTx,
 } from '@/services/shared/paymentShiftClaim'
 import { countPriorCompletedPayments } from '@/services/shared/priorCompletedPayments'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '@/services/shared/rappiEfectivoGuard'
@@ -476,6 +478,17 @@ export async function createManualPayment(
         amountPesos: cobrado,
         tipPesos: tipAmount,
         reconciliationEnabled,
+      })
+
+      // hz:de3ca3e4:D1 (v12.3 B1): la gaveta abierta de su caja se GUARDA en el pago aquí (ayudante común de los escritores de efectivo):
+      // si alguien firma antes de que se anote el movimiento, entra NORMAL a ese corte.
+      await guardarLaCajaDelCobroEnTx(tx, {
+        venueId,
+        paymentId: payment.id,
+        caja: cajaDelPago(payment),
+        llegada: payment.createdAt,
+        horaDelCobro: payment.horaDelCobro ?? null,
+        efectivo: paymentCountsAsDrawerCash(payment),
       })
 
       // Mirror the TPV recordFastPayment side effects so financial reports stay

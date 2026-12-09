@@ -45,13 +45,26 @@ const OMITTED_OUTPUT: Record<string, readonly string[]> = {
 }
 
 /**
+ * hz:de3ca3e4:D1 (v12.3 B11): lo que «Caja que no falla» agregó a cada sesión (lo que llegó después de firmar, sus totales y su cursor, la
+ * foto de «Métodos de pago» al firmar y el id de cada movimiento) nace sólo en el MCP libre.
+ */
+const LLAVES_DE_D1 = [
+  'llegoDespues',
+  'llegoDespuesSiguiente',
+  'totalLlegoDespues',
+  'diferenciaConLoQueLlego',
+  'desgloseAlFirmar',
+  'eventoId',
+] as const
+
+/**
  * Igual que `OMITTED_OUTPUT`, pero a CUALQUIER profundidad (la llave nueva vive dentro de cada sesión, no en el primer nivel). Sólo para
  * llaves que nacieron después de la revisión de ESA herramienta.
  */
 const OMITTED_OUTPUT_DEEP: Record<string, ReadonlySet<string>> = {
   // Varias cajas (Task 11): la caja de cada gaveta nace sólo en el MCP libre.
-  get_cash_drawer_status: new Set(['cajaId', 'cajaNombre']),
-  list_cash_drawer_sessions: new Set(['cajaId', 'cajaNombre']),
+  get_cash_drawer_status: new Set(['cajaId', 'cajaNombre', ...LLAVES_DE_D1]),
+  list_cash_drawer_sessions: new Set(['cajaId', 'cajaNombre', ...LLAVES_DE_D1]),
 }
 
 const UPSELL = / ?El dueño puede subir de plan en el dashboard \(Configuración → Plan\)\./g

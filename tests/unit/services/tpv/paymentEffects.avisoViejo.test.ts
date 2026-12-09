@@ -6,9 +6,11 @@
 import { Prisma } from '@prisma/client'
 import { enqueuePaymentEffect } from '@/services/tpv/paymentEffects.service'
 
-function txFalso(sesionDeCaja: { id: string } | null) {
+function txFalso(sesionDeCaja: { id: string } | null, method = 'CASH') {
   const doble = {
-    payment: { findFirst: jest.fn().mockResolvedValue({ orderId: 'o' }) },
+    payment: {
+      findFirst: jest.fn().mockResolvedValue({ orderId: 'o', method, fundsFlow: null, tenderTypeId: null, tenderCountsAsCash: null }),
+    },
     cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(sesionDeCaja) },
     paymentEffect: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
   }
@@ -25,10 +27,17 @@ describe('enqueuePaymentEffect · aviso viejo de venta apartada (A1)', () => {
     expect(doble.paymentEffect.createMany).toHaveBeenCalledWith({ data: [{ ...aviso, version: 1 }], skipDuplicates: true })
   })
 
-  it('sucursal con alguna sesión de caja → no nace (sólo el aviso nuevo)', async () => {
+  it('sucursal con alguna sesión de caja → el EFECTIVO no nace (sólo el aviso nuevo)', async () => {
     const { doble, tx } = txFalso({ id: 's' })
     await enqueuePaymentEffect(tx, aviso)
     expect(doble.paymentEffect.createMany).not.toHaveBeenCalled()
+  })
+
+  // v12.3 B5: el aviso nuevo es sólo del efectivo; una tarjeta apartada con el turno cerrado conserva su aviso viejo aunque haya caja.
+  it('🔴 B5: sucursal con caja y un cobro con TARJETA apartado → nace el aviso viejo', async () => {
+    const { doble, tx } = txFalso({ id: 's' }, 'CREDIT_CARD')
+    await enqueuePaymentEffect(tx, aviso)
+    expect(doble.paymentEffect.createMany).toHaveBeenCalledWith({ data: [{ ...aviso, version: 1 }], skipDuplicates: true })
   })
 
   it('otros efectos no consultan cajas', async () => {

@@ -165,7 +165,7 @@ export async function listarEfectivoSinCorte(
     LEFT JOIN LATERAL (
       SELECT * FROM comp WHERE TRUE ${despuesDelCursor} ORDER BY comp.hora DESC, comp.llave DESC LIMIT ${limite + 1}
     ) f ON TRUE
-    LEFT JOIN "Terminal" tt ON tt.id = f."terminalId"
+    LEFT JOIN "Terminal" tt ON tt.id = f."terminalId" AND tt."venueId" = f."venueId"
     LEFT JOIN "Terminal" tu ON tu."venueId" = f."venueId" AND tu."deviceUid" = f."createdByDeviceUid"
     LEFT JOIN "Staff" s ON s.id = f."processedById"
     LEFT JOIN "Order" o ON o.id = f."orderId"

@@ -378,6 +378,7 @@ import {
   lockExistingOrderForPayment,
   marcaDeCajaDeLaVenta,
   marcaDeCajaDeLaVentaCerrada,
+  guardarLaCajaDelCobroEnTx,
   marcaDeVentaDeTurnoCerrado,
   recordCapturedPaymentOrderReconciliation,
   recordPendingPaymentShiftReconciliation,
@@ -4101,6 +4102,8 @@ export async function recordOrderPayment(
   // the second request. We catch that below and return the winning payment, making
   // the concurrent retry behave exactly like an idempotent success.
   let payment: Awaited<ReturnType<typeof prisma.payment.create>>
+  /** hz:de3ca3e4:D1 (v12.3 B1): la gaveta que el cobro en efectivo guardó en su transacción (el último intento que confirmó). */
+  let cajaGuardadaDelCobro: string | null = null
   let lockedAreaCheckout: { sessionId: string; attemptId: string } | null = null
   let areaTicketCheckoutState: string | null = null
   let committedStandaloneSettlement: CommittedStandaloneSettlement | undefined
@@ -4507,6 +4510,22 @@ export async function recordOrderPayment(
           })
         }
 
+        // hz:de3ca3e4:D1 (v12.3 B1): la gaveta abierta de su caja se GUARDA en el pago aquí (ayudante común de los escritores de efectivo):
+        // si alguien firma antes de que se anote el movimiento, entra NORMAL a ese corte. La venta de un turno cerrado ya trae su captura.
+        cajaGuardadaDelCobro =
+          shiftClaim?.saleShiftId || newPayment.status !== 'COMPLETED'
+            ? null
+            : ((
+                await guardarLaCajaDelCobroEnTx(tx, {
+                  venueId,
+                  paymentId: newPayment.id,
+                  caja: cajaDelPago(newPayment),
+                  llegada: newPayment.createdAt,
+                  horaDelCobro: newPayment.horaDelCobro ?? null,
+                  efectivo: paymentCountsAsDrawerCash(newPayment),
+                })
+              )?.id ?? null)
+
         // Create VenueTransaction for financial tracking and settlement
         //
         // 🔴 `PENDING` significa "Avoqado todavía le debe este dinero al negocio". Estaba
@@ -4904,7 +4923,8 @@ export async function recordOrderPayment(
       staffId: payment.processedById,
       orderId: activeOrder.id,
       // hz:de3ca3e4:D1 (plan v12 §3): las marcas del pago son su captura (turno cerrado → su gaveta ligada, B3); sin ellas, la regla de
-      // hoy por la llegada, y la hora del aparato sólo aparta (antes de abrir).
+      // hoy por la llegada, y la hora del aparato sólo aparta (antes de abrir). v12.3 B1: la gaveta guardada en su transacción.
+      ...(cajaGuardadaDelCobro ? { targetSessionId: cajaGuardadaDelCobro } : {}),
       posRawData: payment.posRawData,
       shiftId: payment.shiftId,
       horaDelCobro: payment.horaDelCobro,
@@ -6277,6 +6297,20 @@ export async function recordFastPayment(
           })
         }
 
+        // hz:de3ca3e4:D1 (v12.3 B1): sin captura (la app no mandó su caja), la gaveta abierta de su caja se GUARDA en el pago aquí, con el
+        // ayudante común de los escritores de efectivo: si alguien firma antes de que se anote el movimiento, entra NORMAL a ese corte.
+        const cajaGuardada =
+          shiftClaim?.saleShiftId || shiftClaim?.saleDrawerId || ventaDeLaCola.cajaId || newPayment.status !== 'COMPLETED'
+            ? null
+            : await guardarLaCajaDelCobroEnTx(tx, {
+                venueId,
+                paymentId: newPayment.id,
+                caja: cajaDelPago(newPayment),
+                llegada: newPayment.createdAt,
+                horaDelCobro: newPayment.horaDelCobro ?? null,
+                efectivo: paymentCountsAsDrawerCash(newPayment),
+              })
+
         // Create VenueTransaction for financial tracking and settlement
         //
         // 🔴 `PENDING` significa "Avoqado todavía le debe este dinero al negocio". Estaba
@@ -6400,7 +6434,7 @@ export async function recordFastPayment(
           // sumaba al esperado de la caja nueva. Codex r6 código #3: también cuando el claim no tomó turno (`SHIFT_NOT_OPEN`, `NO_SHIFT`):
           // el billete sigue en esa caja. Sólo la venta apartada no va a ninguna. Un cobro en línea, como hoy (la ventana de milisegundos
           // que ya existía para todo cobro en línea está en `docs/audit/deuda-encontrada.md`).
-          cajaDeLaCola: shiftClaim?.saleShiftId || shiftClaim?.saleDrawerId ? null : (ventaDeLaCola.cajaId ?? null),
+          cajaDeLaCola: shiftClaim?.saleShiftId || shiftClaim?.saleDrawerId ? null : (ventaDeLaCola.cajaId ?? cajaGuardada?.id ?? null),
         }
       }, OPCIONES_DE_TRANSACCION_DEL_INTENTO),
     )

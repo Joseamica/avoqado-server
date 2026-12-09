@@ -215,7 +215,7 @@ export async function llegoDespuesDe(
     LEFT JOIN "Payment" pay ON pay."venueId" = ${venueId}
       AND pay.id = substring(f."localId" from '^srv-(?:cash-sale|refund|third-party):(.+)$')
     LEFT JOIN "Terminal" tu ON tu."venueId" = ${venueId} AND tu."deviceUid" = COALESCE(f."createdByDeviceUid", pay."createdByDeviceUid")
-    LEFT JOIN "Terminal" tt ON tt.id = pay."terminalId"
+    LEFT JOIN "Terminal" tt ON tt.id = pay."terminalId" AND tt."venueId" = ${venueId}
     ORDER BY t."sessionId", f."createdAt", f.id
   `
   const porSesion = new Map<string, { total: Decimal; lista: FilaTardia[] }>()

@@ -17,17 +17,42 @@ const PAGO = {
   terminalSerial: null,
 }
 
+const conCaja = (hay: boolean) => prismaMock.cashDrawerSession.findFirst.mockResolvedValue(hay ? ({ id: 'caja-A' } as any) : null)
+const pagoDe = (method: string) =>
+  prismaMock.payment.findFirst.mockResolvedValue({
+    orderId: 'order-1',
+    method,
+    fundsFlow: null,
+    tenderTypeId: null,
+    tenderCountsAsCash: null,
+  })
+
 beforeEach(() => {
   jest.clearAllMocks()
-  prismaMock.payment.findFirst.mockResolvedValue({ orderId: 'order-1' })
+  pagoDe('CASH')
+  conCaja(true)
   prismaMock.paymentEffect.createMany.mockResolvedValue({ count: 1 })
 })
 
-// hz:de3ca3e4:D1 (plan v12 §8): el aviso viejo ya no nace; un pago apartado avisa por «llegó después» o «sin corte» (avisosDeCaja).
-it('🔴 v12 §8: un pago apartado ya no crea `AVISO_TURNO_CERRADO` (ni abre transacción)', async () => {
+// hz:de3ca3e4:D1 (plan v12 §8 + v12.3 B5): un solo emisor por pago, decidido al crearlo. El efectivo de una sucursal que ya tuvo caja
+// lo avisan «llegó después» y «sin corte»; el aviso viejo no nace.
+it('🔴 B5: efectivo apartado en una sucursal CON caja ⇒ no crea `AVISO_TURNO_CERRADO`', async () => {
   await expect(asegurarAvisoDeVentaApartada(PAGO)).resolves.toBeUndefined()
   expect(prismaMock.paymentEffect.createMany).not.toHaveBeenCalled()
-  expect(prismaMock.$transaction).not.toHaveBeenCalled()
+})
+
+it('🔴 B5: una TARJETA apartada con el turno cerrado en una sucursal CON caja ⇒ nace el aviso viejo (el nuevo no la cubre)', async () => {
+  pagoDe('CREDIT_CARD')
+  await asegurarAvisoDeVentaApartada({ ...PAGO, posRawData: { ventaDeTurnoCerrado: true } })
+  expect(prismaMock.paymentEffect.createMany).toHaveBeenCalledWith(
+    expect.objectContaining({ data: [expect.objectContaining({ kind: 'AVISO_TURNO_CERRADO', paymentId: 'pay-1' })] }),
+  )
+})
+
+it('B5: efectivo apartado en una sucursal que NUNCA tuvo caja ⇒ nace el aviso viejo', async () => {
+  conCaja(false)
+  await asegurarAvisoDeVentaApartada(PAGO)
+  expect(prismaMock.paymentEffect.createMany).toHaveBeenCalledTimes(1)
 })
 
 it('un pago que no está COMPLETED ⇒ ni efecto ni error (el cobro nuevo tampoco lo encola)', async () => {

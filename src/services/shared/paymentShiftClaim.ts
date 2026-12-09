@@ -5,6 +5,7 @@ import logger from '../../config/logger'
 import { ConflictError } from '../../errors/AppError'
 import { WHERE_RENGLON_DE_TARJETA } from '../giftCards/giftCardMarks'
 import { cajaDelCobroDeLaPeticion, cajaDelPagoGuardado } from './cajaDelCobro'
+import { type Caja, sesionAbiertaWhere } from './cajaDelAparato'
 import { ACCION_APERTURA_LIGADA, ENTIDAD_APERTURA_LIGADA, turnoVivoWhere } from './turnoDeCaja'
 
 // `payGiftCardBalanceOnOrder` (tarjetas de regalo, A8): el cobro con saldo comparte el núcleo de `payCashOrder` pero su
@@ -156,6 +157,49 @@ export function cajaDeLaVentaDe(posRawData: Prisma.JsonValue | undefined): strin
   if (typeof posRawData !== 'object' || posRawData === null || Array.isArray(posRawData)) return null
   const caja = posRawData[MARCA_CAJA_DE_LA_VENTA]
   return typeof caja === 'string' && caja.length > 0 ? caja : null
+}
+
+/**
+ * hz:de3ca3e4:D1 (v12.3 B1): EL ayudante de todo escritor de un cobro en efectivo SIN captura (`/pay`, `/fast`, el abono de «Cambio», la
+ * TPV, el panel). Dentro de la transacción del pago le guarda su gaveta (marca `cajaDeLaVenta`): la que eligió el aparato (`pedida`, el
+ * Cambio), si es de este negocio aunque ya esté cerrada; si no, la abierta de su caja que ya cubría su llegada (nunca una abierta
+ * después, ni si el aparato dice que cobró antes de que abriera). Así, si alguien firma antes de que se anote el movimiento, el barrido de
+ * la firma lo encuentra y entra NORMAL a ese corte. Devuelve la gaveta que guardó, o `null` (nada que guardar: la regla de hoy).
+ * La guardia `cajaDelCobroEnTx.guard` exige que cada escritor de un `Payment` en efectivo pase por aquí.
+ */
+export async function guardarLaCajaDelCobroEnTx(
+  tx: Pick<Prisma.TransactionClient, 'cashDrawerSession' | 'cashDrawerEvent' | 'activityLog' | '$executeRaw'>,
+  p: {
+    venueId: string
+    paymentId: string
+    caja: Caja
+    llegada: Date
+    horaDelCobro: Date | null
+    /** `paymentCountsAsDrawerCash` del pago: lo que no es efectivo de gaveta no guarda nada. */
+    efectivo: boolean
+    pedida?: string | null
+  },
+): Promise<{ id: string; openedAt: Date } | null> {
+  if (!p.efectivo) return null
+  const select = { id: true, openedAt: true } as const
+  let gaveta: { id: string; openedAt: Date } | null = null
+  if (p.pedida) {
+    gaveta = await tx.cashDrawerSession.findFirst({ where: { id: p.pedida, venueId: p.venueId }, select })
+    const deLaLlave = gaveta ? null : await gavetaDeLaLlave(tx, p.venueId, p.pedida)
+    if (deLaLlave) gaveta = await tx.cashDrawerSession.findFirst({ where: { id: deLaLlave, venueId: p.venueId }, select })
+  }
+  if (!gaveta) {
+    gaveta = await tx.cashDrawerSession.findFirst({
+      where: { ...sesionAbiertaWhere(p.venueId, p.caja), openedAt: { lte: p.llegada } },
+      select,
+    })
+    if (gaveta && p.horaDelCobro && p.horaDelCobro < gaveta.openedAt) return null
+  }
+  if (!gaveta) return null
+  await tx.$executeRaw`
+    UPDATE "Payment" SET "posRawData" = COALESCE("posRawData", '{}'::jsonb) || ${JSON.stringify(marcaDeCajaDeLaVenta(gaveta.id))}::jsonb
+    WHERE id = ${p.paymentId} AND "venueId" = ${p.venueId} AND ("posRawData" IS NULL OR jsonb_typeof("posRawData") = 'object')`
+  return gaveta
 }
 
 /** hz:de3ca3e4:D1 (#3): junta marcas de `posRawData`; sin ninguna, `undefined` (el pago sin marcas, como siempre). */

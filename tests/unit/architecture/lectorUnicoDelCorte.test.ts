@@ -70,13 +70,14 @@ const LISTA_BLANCA: Record<string, number> = {
   // «Efectivo sin corte» (y el «Sin caja» del Cierre del día, que usa el mismo filtro): el anti-join sí ve lo posterior
   'src/services/shared/efectivoSinCorte.ts': 1,
   // Avisos de caja (v12 §8, B4): el barrido y su relectura bajo candado leen SÓLO los posteriores pendientes; y si ya avisaron
-  'src/services/shared/avisosDeCaja.ts': 3,
+  'src/services/shared/avisosDeCaja.ts': 2,
   // «Métodos de pago» al firmar (v12 §6, B8): lee el evento para saber qué pagos son de la gaveta, sólo los del corte
   'src/services/shared/desgloseAlFirmar.ts': 1,
   // Cierre del día (v12 §7): el corte y, aparte, lo que llegó después de cada sesión; y lo de hoy en cortes de otro día
   'src/services/mobile/end-of-day.mobile.service.ts': 2,
-  // ecos por llave, duplicados y acuse de /sync («Métodos de pago» sin foto ya usa el filtro del corte: Codex v12 r1 #6)
-  'src/services/mobile/cash-drawer.mobile.service.ts': 8,
+  // ecos por llave, duplicados y acuse de /sync («Métodos de pago» sin foto ya usa el filtro del corte: Codex v12 r1 #6; y v12.3 B3
+  // lee sus posteriores para sacar su pago de la ventana)
+  'src/services/mobile/cash-drawer.mobile.service.ts': 9,
 }
 
 const FUENTES = archivos('src')

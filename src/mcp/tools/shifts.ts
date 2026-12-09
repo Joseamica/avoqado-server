@@ -207,7 +207,7 @@ export function registerShiftTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'list_cash_without_drawer',
-    'Cash collected (or refunded) on one business day of a venue you can access that did NOT land in any cash drawer ("efectivo sin corte"): devices set to no drawer, cash taken with no drawer open, a terminal shift with no drawer linked. Each row: whether it is a sale or a refund, the signed amount in pesos (refunds negative), the time it was charged (device time when it sent one) and when it reached the server, the order, the device and who charged it. `total` and `count` are the exact totals for the whole day even when the list is paged. Answers "¿qué efectivo no entró a ninguna caja hoy?", "¿por qué no cuadra el cierre del día?". Pass venueId; `date` (YYYY-MM-DD, 4:00 to 4:00 in the venue time zone) defaults to today; page with `cursor` from `next`. Read-only.',
+    'Cash collected (or refunded) on one business day of a venue you can access that did NOT land in any cash drawer ("efectivo sin corte"): devices set to no drawer, cash taken with no drawer open, a terminal shift with no drawer linked. Each row: whether it is a sale or a refund, the signed amount in pesos (refunds negative), the time it was charged (device time when it sent one) and when it reached the server, the order, the device, who charged it, its component key (`llave`) and whether it is cash held for a third party such as a delivery app (`porCuentaDeTercero`). `total` and `count` are the exact totals for the whole day even when the list is paged. Answers "¿qué efectivo no entró a ninguna caja hoy?", "¿por qué no cuadra el cierre del día?". Pass venueId; `date` (YYYY-MM-DD, 4:00 to 4:00 in the venue time zone) defaults to today; page with `cursor` from `next`. Read-only.',
     {
       venueId: z.string().describe('Venue to read (must be in your scope)'),
       date: z
@@ -225,6 +225,8 @@ export function registerShiftTools(server: McpServer, scope: McpScope) {
       return text({
         venueId,
         date: r.fecha,
+        // hz:de3ca3e4:D1 (v12.3, aditivo): el día de negocio aplicado, con el mismo nombre que la lista del POS y del DASHBOARD.
+        fecha: r.fecha,
         from: r.desde,
         to: r.hasta,
         total: r.totalCents / 100,
@@ -238,6 +240,9 @@ export function registerShiftTools(server: McpServer, scope: McpScope) {
           orderId: f.orderId,
           device: f.aparato,
           chargedBy: f.cobradoPor,
+          // v12.3 B12: la llave del componente (venta, devolución o la parte de un tercero) y si es efectivo por cuenta de un tercero.
+          llave: f.llave,
+          porCuentaDeTercero: f.porCuentaDeTercero ?? false,
         })),
         next: r.siguiente,
       })

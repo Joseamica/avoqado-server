@@ -161,6 +161,7 @@ import {
   ORDER_LOCK_WAIT_BUDGET,
   claimShiftForCapturedPayment,
   marcaDeCajaDeLaVenta,
+  guardarLaCajaDelCobroEnTx,
   marcasDeLaVenta,
   marcasDeVentaApartada,
   turnoDeLaOrdenQueNace,
@@ -254,7 +255,7 @@ import {
 } from './precioQueVioElCliente'
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
-import { cajaDelPago, sesionAbiertaWhere } from '../shared/cajaDelAparato'
+import { cajaDelPago } from '../shared/cajaDelAparato'
 import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
@@ -5793,6 +5794,11 @@ export interface AbonoEnTxEntrada {
   shiftIdDeLaVenta?: string
   /** S3: `CashPaymentInput.cashDrawerSessionId`. */
   cashDrawerSessionId?: string
+  /**
+   * hz:de3ca3e4:D1 (v12.3 B1): el abono `COLLECT` de un «Cambio»: la gaveta que eligió el aparato (`settlement.cashDrawerSessionId`). Va
+   * a ESA gaveta (normal si sigue abierta; «llegó después» si ya la firmaron), nunca a otra abierta después. No toca el turno de la venta.
+   */
+  cajaDelCambio?: string | null
   /** S3: el serial de la terminal del TOKEN (para el texto del aviso de venta apartada); el POS no lo tiene. */
   terminalSerial?: string | null
   /** S6: la terminal del token, ya resuelta en este negocio. Con ella el pago lleva su `terminalId` y la fuente `TPV`. */
@@ -6610,31 +6616,29 @@ export async function registrarAbonoEnTx(
   // cerrados (D4/S3) y la de la cola con su caja ya traen su captura en las marcas del pago.
   // Varias cajas (Task 5): la abierta de la caja DEL COBRO (la que `prepararCajaDelCobro` le puso al pago); «Ninguna», ninguna.
   const cajaAlCobrar =
-    shiftClaim.saleShiftId || shiftClaim.saleDrawerId || (!ventaDeLaCola.cajaId && cajaDelCobroPreparada.tipo === 'NINGUNA')
+    shiftClaim.saleShiftId || shiftClaim.saleDrawerId
       ? null
-      : await tx.cashDrawerSession.findFirst({
-          where: ventaDeLaCola.cajaId
-            ? {
-                id: ventaDeLaCola.cajaId,
-                venueId,
-                OR: [{ status: 'OPEN' }, { status: 'CLOSED', actualAmount: null, closedByStaffId: null }],
-              }
-            : { ...sesionAbiertaWhere(venueId, cajaDelCobroPreparada), openedAt: { lte: newPayment.createdAt } },
-          select: { id: true, openedAt: true },
-        })
-  // Codex v12 r1 #1: esa caja se GUARDA en el pago (la marca `cajaDeLaVenta`, como la de la cola), en esta misma transacción. Así, si
-  // alguien firma antes de que se anote el movimiento, el barrido de la firma lo encuentra y entra NORMAL a ese corte. Mismas condiciones
-  // que la captura de después del commit: no la venta de la cola (ya trae su marca) ni lo cobrado, según el aparato, antes de que abriera.
-  if (
-    countsAsDrawerCash &&
-    cajaAlCobrar &&
-    !ventaDeLaCola.cajaId &&
-    !(newPayment.horaDelCobro && newPayment.horaDelCobro < cajaAlCobrar.openedAt)
-  ) {
-    await tx.$executeRaw`
-      UPDATE "Payment" SET "posRawData" = COALESCE("posRawData", '{}'::jsonb) || ${JSON.stringify(marcaDeCajaDeLaVenta(cajaAlCobrar.id))}::jsonb
-      WHERE id = ${newPayment.id} AND ("posRawData" IS NULL OR jsonb_typeof("posRawData") = 'object')`
-  }
+      : ventaDeLaCola.cajaId
+        ? await tx.cashDrawerSession.findFirst({
+            where: {
+              id: ventaDeLaCola.cajaId,
+              venueId,
+              OR: [{ status: 'OPEN' }, { status: 'CLOSED', actualAmount: null, closedByStaffId: null }],
+            },
+            select: { id: true, openedAt: true },
+          })
+        : // Codex v12 r1 #1 / v12.3 B1: esa caja se GUARDA en el pago (la marca `cajaDeLaVenta`), en esta misma transacción, por el ayudante
+          // común de todos los escritores de efectivo. Así, si alguien firma antes de que se anote el movimiento, el barrido de la firma lo
+          // encuentra y entra NORMAL a ese corte. Lo cobrado, según el aparato, antes de que abriera no se guarda (lo decide la regla de hoy).
+          await guardarLaCajaDelCobroEnTx(tx, {
+            venueId,
+            paymentId: newPayment.id,
+            caja: cajaDelCobroPreparada,
+            llegada: newPayment.createdAt,
+            horaDelCobro: newPayment.horaDelCobro ?? null,
+            efectivo: countsAsDrawerCash,
+            pedida: entrada.cajaDelCambio ?? null,
+          })
   await input.dentroDeLaTx?.(tx, { orderId, paymentId: newPayment.id })
 
   return {

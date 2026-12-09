@@ -1010,7 +1010,9 @@ export async function destinoDelEfectivo(db: DbDestino, c: ComponenteDelEfectivo
       where: { ...sesionAbiertaWhere(c.venueId, c.caja), openedAt: { lte: c.llegada } },
       select: { id: true, openedAt: true, shiftId: true },
     })
-    if (abierta && (!hora || hora >= abierta.openedAt) && (!c.shiftId || !abierta.shiftId || abierta.shiftId === c.shiftId))
+    // v12.3 B2: con turno, el atajo sólo vale para la abierta LIGADA a él. Una abierta sin liga no gana a la gaveta (quizá ya cerrada)
+    // ligada a su turno que también cubre su llegada: eso lo decide la regla de hoy (`decidir`: entre varias, la ligada).
+    if (abierta && (!hora || hora >= abierta.openedAt) && (!c.shiftId || abierta.shiftId === c.shiftId))
       return { sesionId: abierta.id, posterior: false, antesDeAbrir: false }
   }
   if (!sesion) {

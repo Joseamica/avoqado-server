@@ -14,6 +14,8 @@ jest.mock('@/mcp/guard', () => ({
   }),
 }))
 jest.mock('@/utils/prismaClient', () => ({ __esModule: true, default: {} }))
+const mockListar = jest.fn()
+jest.mock('@/services/shared/efectivoSinCorte', () => ({ listarEfectivoSinCorte: (...a: unknown[]) => mockListar(...a) }))
 jest.mock('@/services/dashboard/cashDrawer.dashboard.service', () => ({
   getDrawerStatus: jest.fn(),
   getDrawerSessions: (...a: unknown[]) => mockGetDrawerSessions(...a),
@@ -39,4 +41,34 @@ it('pasa sesionId y llegoDespuesCursor al servicio; sin ellos, la llamada de sie
   )
   await h({ venueId: 'v1' }, {})
   expect(mockGetDrawerSessions).toHaveBeenLastCalledWith('v1', { page: 1, pageSize: 20 }, true)
+})
+
+// v12.3 B12 + #10: «Efectivo sin corte» en el MCP dice, por renglón, su llave y si es por cuenta de un tercero; y el día aplicado (`fecha`).
+it('list_cash_without_drawer: cada renglón trae llave y porCuentaDeTercero, y la respuesta el día aplicado', async () => {
+  mockListar.mockResolvedValue({
+    fecha: '2026-12-08',
+    desde: 'a',
+    hasta: 'b',
+    totalCents: 12000,
+    cuenta: 2,
+    renglones: [
+      { paymentId: 'p1', tipo: 'VENTA', montoCents: 10000, llave: 'srv-cash-sale:p1', aparato: null, cobradoPor: null },
+      {
+        paymentId: 'p1',
+        tipo: 'VENTA',
+        montoCents: 2000,
+        llave: 'srv-third-party:p1',
+        porCuentaDeTercero: true,
+        aparato: null,
+        cobradoPor: null,
+      },
+    ],
+    siguiente: null,
+  })
+  const r = JSON.parse((await handlers.get('list_cash_without_drawer')!({ venueId: 'v1' }, {})).content[0].text)
+  expect(r).toMatchObject({ date: '2026-12-08', fecha: '2026-12-08', total: 120, count: 2 })
+  expect(r.rows.map((f: any) => [f.llave, f.porCuentaDeTercero])).toEqual([
+    ['srv-cash-sale:p1', false],
+    ['srv-third-party:p1', true],
+  ])
 })

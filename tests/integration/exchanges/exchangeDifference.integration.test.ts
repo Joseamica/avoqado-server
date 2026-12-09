@@ -455,6 +455,27 @@ describe('exchange difference without a terminal (RF2)', () => {
     expect((await eventsOf(s)).map(e => [e.type, e.sessionId, e.posteriorAlCierre])).toEqual([['CASH_SALE', s.drawer.id, true]])
   })
 
+  // hz:de3ca3e4:D1 (v12.3 B1): la CAJERA hace el Cambio con la caja A en su aparato; el GERENTE firma A y abre B antes de que el SERVIDOR
+  // lo procese. El efectivo que entra va a A como «llegó después» (su corte firmado no se mueve), nunca a B; la gaveta queda guardada en
+  // el pago dentro de la transacción del Cambio.
+  it('COLLECT cash with drawer A signed and B open before processing goes to A as posterior, never to B', async () => {
+    const s = await seed()
+    await prisma.cashDrawerSession.update({
+      where: { id: s.drawer.id },
+      data: { status: 'CLOSED', closedAt: new Date(), actualAmount: new Prisma.Decimal(0), closedByStaffId: s.staffId },
+    })
+    const b = await prisma.cashDrawerSession.create({
+      data: { venueId: s.venueId, openedByStaffId: s.staffId, openedByName: 'Otra', startingAmount: 0 },
+    })
+    const { exchange: e } = await createExchange(s.input(await difference(s, 600)))
+    await jest.mocked(postCashSaleToDrawer).mock.results[0].value
+    const cobro = (await paymentsOf(s, e.newOrderId)).find(p => p.method === 'CASH')!
+    expect(cobro.posRawData).toMatchObject({ cajaDeLaVenta: s.drawer.id })
+    expect((await prisma.exchange.findUniqueOrThrow({ where: { id: e.id } })).cashDrawerSessionId).toBe(s.drawer.id)
+    expect((await eventsOf(s)).map(x => [x.type, x.sessionId, x.posteriorAlCierre])).toEqual([['CASH_SALE', s.drawer.id, true]])
+    expect(await prisma.cashDrawerEvent.count({ where: { sessionId: b.id } })).toBe(0)
+  })
+
   it('rejects a foreign or closed drawer supplied for cash PAYOUT with no writes', async () => {
     const s = await seed()
     const other = await seed()

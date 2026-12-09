@@ -1187,4 +1187,37 @@ describe('v12 r1 #1 — cobro en línea confirmado antes de firmar', () => {
     expect(eventos).toEqual([{ sessionId: a.cajaId, posteriorAlCierre: false }])
     expect(await overShortDe(a.cajaId)).toBe(0)
   })
+
+  // v12.3 B1: la venta rápida de una app que NO manda su caja también guarda en el pago la gaveta abierta, dentro de su transacción.
+  it('🔴 /fast en línea SIN caja con A abierta; A se firma antes de anotar el movimiento ⇒ su venta entra normal a A y A cuadra', async () => {
+    const n = await negocio()
+    const a = await abrirCaja(n, 1000)
+    mockMovimiento.antes = () => cerrarCaja(n, a.cajaId, 1080)
+    const r = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/fast`)
+      .set(n.como)
+      .send({
+        venueId: n.venueId,
+        amount: 8000,
+        tip: 0,
+        status: 'COMPLETED',
+        method: 'CASH',
+        source: 'APP',
+        splitType: 'FULLPAYMENT',
+        staffId: n.staffId,
+        paidProductsId: [],
+        currency: 'MXN',
+        idempotencyKey: `rapida-${randomUUID()}`,
+      })
+    expect(r.status).toBeLessThan(300)
+    const pago = await prisma.payment.findFirstOrThrow({ where: { venueId: n.venueId }, orderBy: { createdAt: 'desc' } })
+
+    expect(pago.posRawData).toMatchObject({ cajaDeLaVenta: a.cajaId })
+    const eventos = await prisma.cashDrawerEvent.findMany({
+      where: { venueId: n.venueId, localId: `srv-cash-sale:${pago.id}` },
+      select: { sessionId: true, posteriorAlCierre: true },
+    })
+    expect(eventos).toEqual([{ sessionId: a.cajaId, posteriorAlCierre: false }])
+    expect(await overShortDe(a.cajaId)).toBe(0)
+  })
 })

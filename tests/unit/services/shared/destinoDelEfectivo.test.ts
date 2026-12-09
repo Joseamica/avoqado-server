@@ -335,6 +335,15 @@ describe('Codex v12 r1 #3: la devolución sin captura desempata por su turno (co
     expect(w.eventos.find(e => e.localId === 'srv-refund:r1')).toMatchObject({ sessionId: 'C', posteriorAlCierre: true })
   })
 
+  // v12.3 B2: A cerrada y ligada al turno de la devolución, y B abierta SIN liga cubren la misma hora: va a A (su turno), no a B por el
+  // atajo de «la abierta».
+  it('A cerrada ligada a su turno y B abierta sin liga cubren su llegada → A «llegó después», nunca B', async () => {
+    const B_SIN_LIGA: S = { ...B_ABIERTA, openedAt: mx('12:30'), shiftId: null }
+    const w = mundo([C, B_SIN_LIGA], [{ id: 'r3', createdAt: mx('13:00'), posRawData: { cajaAlGuardar: 'NINGUNA' }, processorData: {} }])
+    await devolucion('r3', 'tC')
+    expect(w.eventos.find(e => e.localId === 'srv-refund:r3')).toMatchObject({ sessionId: 'C', posteriorAlCierre: true })
+  })
+
   it('una sola gaveta la cubre, pero ligada a OTRO turno → no se acepta («sin corte»)', async () => {
     const w = mundo([C], [{ id: 'r2', createdAt: mx('13:00'), posRawData: { cajaAlGuardar: 'NINGUNA' }, processorData: {} }])
     await devolucion('r2', 'tOtro')
