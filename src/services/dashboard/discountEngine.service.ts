@@ -333,6 +333,21 @@ export async function getEligibleDiscounts(
   return eligibleDiscounts
 }
 
+/** hz:2a215c44:D4: lo que lee la cajera al tocar un descuento que sólo se da con su código. */
+export const DESCUENTO_SOLO_CON_CODIGO = 'Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».'
+
+/**
+ * hz:2a215c44:D4 (founder, 8-dic: «a», como Toast): un descuento con algún cupón activo sólo se da tecleando su código; la caja no
+ * lo ofrece ni lo pone a mano, salvo el que la clienta de la cuenta puede usar hoy como asignado (premio de referidos, descuento de
+ * su ficha: lo que devuelve `getCustomerDiscounts`, con vigencia y usos; Codex r1 #3). Devuelve, de `ids`, los que tienen cupón
+ * activo. Una consulta, a lo más un grupo por id.
+ */
+export async function conCuponActivo(db: Prisma.TransactionClient, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set()
+  const grupos = await db.couponCode.groupBy({ by: ['discountId'], where: { discountId: { in: ids }, active: true } })
+  return new Set(grupos.map(g => g.discountId))
+}
+
 /**
  * Get customer-assigned discounts
  *
@@ -1166,6 +1181,13 @@ export async function applyDiscountToOrder(
             select: { id: true },
           })
           if (!catalog) throw new NotFoundError('Este descuento ya no está disponible')
+          // D4: con cupón activo, sólo si es el asignado que esta clienta puede usar hoy (la misma regla que su lista).
+          if ((await conCuponActivo(tx, [discountId])).size > 0) {
+            const suyos = order.customerId ? await getCustomerDiscounts(order.venueId, order.customerId, Number(order.subtotal), tx) : []
+            if (!suyos.some(d => d.id === discountId)) {
+              return { success: false, amount: 0, newOrderTotal: Number(order.total), error: DESCUENTO_SOLO_CON_CODIGO }
+            }
+          }
         } else if (order.orderDiscounts.some(od => od.discountId === discountId && !esFilaDeValeV7(od.reparto))) {
           return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'Este descuento ya está en la cuenta' }
         }

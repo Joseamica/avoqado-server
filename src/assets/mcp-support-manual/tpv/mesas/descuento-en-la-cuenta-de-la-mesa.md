@@ -28,6 +28,8 @@ keywords:
   - el descuento no se aplicó
   - no aplica a esta cuenta
   - el descuento ya no está disponible
+  - el cupón no sale en la lista
+  - este descuento es de un cupón
 ---
 
 ## Antes de empezar
@@ -45,6 +47,8 @@ Es en el cobro de la cuenta de una mesa (después de tocar *Pagar*). Se eligen d
 ## Problemas frecuentes
 
 - Si dice «No hay descuentos disponibles para esta cuenta.», no hay descuentos activos que apliquen: se crean en el panel.
+- Un descuento que tiene un cupón activo no sale en la lista: se da sólo con su código, en *Cobrar › Cupón*. Si el cliente de la cuenta lo tiene asignado en su ficha y todavía le toca, sí sale y se toca como cualquiera.
+- Si al tocar un descuento sale «Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».», ese descuento no se puso: es de un cupón y la lista estaba vieja (por ejemplo, le quitaron el cliente a la cuenta). En la cuenta de una mesa todavía no se teclea un cupón: cóbrala sin él.
 - Si un descuento dice «Requiere autorización de gerente», sale apagado: desde la terminal no se aplica, ni con un gerente.
 - Si al tocar un descuento sale «Este descuento no aplica a esta cuenta», la cuenta se queda como estaba: no hay productos a los que le toque (por ejemplo, un descuento de pizzas en una mesa sin pizza), no llega a la compra mínima, no es su día u horario, o ya se acabaron sus usos. Revisa sus condiciones en el panel.
 - Si sale «Este descuento ya no está disponible», lo apagaron o lo borraron en el panel: al volver a tocar *+ Agregar descuento* ya no aparece.

@@ -135,7 +135,13 @@ export async function getAvailableDiscounts(venueId: string, orderId: string, cu
     .filter(od => !esFilaDeValeV7(od.reparto))
     .map(od => od.discountId)
     .filter(Boolean)
-  const availableDiscounts = uniqueDiscounts.filter(d => !appliedDiscountIds.includes(d.id))
+  // hz:2a215c44:D4: el que tiene cupón sólo se da con su código, salvo el asignado que la clienta puede usar hoy (su lista, arriba).
+  const conCupon = await discountEngine.conCuponActivo(
+    prisma,
+    uniqueDiscounts.map(d => d.id),
+  )
+  const suyos = new Set(customerDiscounts.map(d => d.id))
+  const availableDiscounts = uniqueDiscounts.filter(d => !appliedDiscountIds.includes(d.id) && (!conCupon.has(d.id) || suyos.has(d.id)))
 
   const cuantoBaja = discountEngine.cotizarLaLista(order, eligibleDiscounts, order.customerId ? customerDiscounts : [])
 
