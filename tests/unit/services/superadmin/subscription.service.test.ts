@@ -368,6 +368,8 @@ describe('audited venue plan mutations', () => {
         create: jest.fn().mockResolvedValue({ id: 'vf1' }),
       },
       activityLog: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
+      // C10: desactivar pregunta, con la misma transacción, si hay un contrato local vivo (aquí no).
+      contratoLocal: { findFirst: jest.fn().mockResolvedValue(null) },
     }
   }
 

@@ -266,8 +266,6 @@ export async function scheduleDowngradeToFree(
  * @returns the number of seats deactivated.
  */
 export async function executeSeatReconciliation(venueId: string, options: { keepStaffVenueIds?: string[] } = {}): Promise<number> {
-  const now = new Date()
-
   // All or nothing, audit row included: separate writes used to leave people deactivated with no audit row, and the
   // retry then had nothing left to record. A failure propagates, so the webhook event stays FAILED and the cron replays it.
   const outcome = await prisma.$transaction(async tx => {
@@ -278,6 +276,9 @@ export async function executeSeatReconciliation(venueId: string, options: { keep
     // Then the seat-cap lock, and only then the cap (planes libres B3, r5 #4): a plan change that commits while this waits
     // (an unlimited courtesy, say) is read here, never a cap read before it.
     await lockSeatCap(tx, [venueId])
+    // C12 (Codex b1b r1 #12): the clock is read AFTER the locks (like restaurarLugares): a courtesy saved while this waited
+    // starts after a clock read before the wait and would be left out by `startsAt <= now`.
+    const now = new Date()
     // Still unlimited (another paid plan covers it, or grandfathered): nothing to enforce. The pending selection is left
     // alone: a late webhook of an OLDER subscription must not wipe the owner's choice for a later downgrade.
     const cap = await topeDeUsuarios(venueId, now, tx)
@@ -416,6 +417,14 @@ export async function restaurarLugares(venueId: string, o: { motivo?: 'BASIC_PLA
   if (restored.length > 0) logger.info('🪑 Seat-cap-deactivated seats restored', { venueId, cap, reactivated: restored.length })
   return restored.length
 }
+
+/**
+ * C13 (Codex b1b r1 #13): how the callers that bring people back after a payment retry {@link restaurarLugares} (with `retry` of
+ * `@/utils/retry`). It now waits for the invitations and the seat-cap lock (before planes libres it updated the rows directly), so
+ * one busy wait could time out and leave people suspended after paying. Three attempts, ~200 ms then ~400 ms apart; after the third
+ * the error propagates and the CALLER decides (the webhook logs it and keeps its SUCCESS, the hybrid delivery lets its sweep retry).
+ */
+export const REINTENTOS_DE_RESTAURAR = { retries: 2, initialDelay: 200, context: 'restaurarLugares' } as const
 
 /**
  * Inside a transaction that already holds the invitations and `lockSeatCap`: brings back ONLY people the seat cap turned

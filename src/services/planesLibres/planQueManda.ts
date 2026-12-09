@@ -20,6 +20,7 @@ import { aV2, baseTierDelPlan, planDe, planDeLaOferta, type PlanOfferDefinitionV
 import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
 import { lockSeatCap } from '@/services/access/seatCap.service'
+import { esEsperaVencida } from '@/utils/esperaDeCandados'
 
 export const GRACIA_DIAS = 3
 const GRACIA_MS = GRACIA_DIAS * 86_400_000
@@ -96,8 +97,21 @@ async function leerLote(venueIds: string[], ahora: Date, db: Db, conClasico: boo
   if (!ids.length) return porNegocio
   const desde = new Date(ahora.getTime() - GRACIA_MS)
   const n = ids.length
-  // ponytail: tope de 50 locales, 20 híbridos y 100 periodos vivos por negocio del lote (hoy a lo más 2-3); si alguno lo pasa, paginar.
-  const locales = (
+  // ponytail (C11): los `take` son del LOTE entero, no por negocio: 50 × n locales, 20 × n híbridos, 100 × n periodos y 2 × n filas
+  // clásicas en total. Un negocio con muchos puede comerse el cupo de otro del mismo lote; hoy cada uno trae a lo más 2-3. Si una
+  // lectura llena su tope (F2: se grita con 🚨, nunca en silencio), paginar por negocio.
+  const tope = <T>(tabla: string, filas: T[], take: number): T[] => {
+    if (filas.length >= take)
+      logger.error('🚨 planQueManda: una lectura del lote llenó su tope; puede faltar algún contrato (paginar)', {
+        tabla,
+        filas: filas.length,
+        take,
+        negociosEnElLote: n,
+      })
+    return filas
+  }
+  const locales = tope(
+    'ContratoLocal',
     await db.contratoLocal.findMany({
       where: { venueId: { in: ids }, endedAt: null, endsAt: { gt: desde } },
       select: {
@@ -114,11 +128,13 @@ async function leerLote(venueIds: string[], ahora: Date, db: Db, conClasico: boo
       },
       orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
       take: 50 * n,
-    })
+    }),
+    50 * n,
   ).filter(c => !c.endedAt)
 
   const concesionViva = { revokedAt: null, startsAt: { lte: ahora }, endsAt: { gt: ahora } }
-  const contratos = (
+  const contratos = tope(
+    'HybridContract',
     await db.hybridContract.findMany({
       where: {
         venueId: { in: ids },
@@ -140,7 +156,8 @@ async function leerLote(venueIds: string[], ahora: Date, db: Db, conClasico: boo
       // Los más nuevos sobreviven al tope.
       orderBy: { id: 'desc' },
       take: 20 * n,
-    })
+    }),
+    20 * n,
   ).filter(c => !c.endedAt) as Array<{
     id: string
     venueId: string
@@ -155,7 +172,8 @@ async function leerLote(venueIds: string[], ahora: Date, db: Db, conClasico: boo
 
   const v2 = contratos.filter(c => c.planId !== null)
   const periodos = v2.length
-    ? (
+    ? tope(
+        'HybridPaymentPeriod',
         await db.hybridPaymentPeriod.findMany({
           where: {
             venueId: { in: [...new Set(v2.map(c => c.venueId))] },
@@ -166,7 +184,8 @@ async function leerLote(venueIds: string[], ahora: Date, db: Db, conClasico: boo
           select: { venueId: true, stripeSubscriptionId: true, startsAt: true, endsAt: true, composition: true, revertidoAt: true },
           orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
           take: 100 * n,
-        })
+        }),
+        100 * n,
       ).filter(p => !p.revertidoAt)
     : []
   const nombra = (composition: unknown, contractId: string) =>
@@ -189,11 +208,15 @@ async function leerLote(venueIds: string[], ahora: Date, db: Db, conClasico: boo
     const tiers = new Map<string, string[]>()
     const agrega = (venueId: string, tier: string | null) => tier && tiers.set(venueId, [...(tiers.get(venueId) ?? []), tier])
     for (const c of contratos) if (c.planId === null && c.grants?.length) agrega(c.venueId, c.planTier)
-    const filas = await db.venueFeature.findMany({
-      where: { venueId: { in: ids }, ...ventanaDeAccesoWhere(ahora), feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
-      select: { venueId: true, feature: { select: { code: true } } },
-      take: 2 * n,
-    })
+    const filas = tope(
+      'VenueFeature',
+      await db.venueFeature.findMany({
+        where: { venueId: { in: ids }, ...ventanaDeAccesoWhere(ahora), feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
+        select: { venueId: true, feature: { select: { code: true } } },
+        take: 2 * n,
+      }),
+      2 * n,
+    )
     for (const f of filas) agrega(f.venueId, f.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO')
     for (const [venueId, t] of tiers) {
       const l = porNegocio.get(venueId)
@@ -464,6 +487,8 @@ export async function hayObligacionLocal(venueId: string, ahora: Date, db: Db = 
 
 /** E10 (B4): el código del 409 cuando un camino clásico quiere vender o dar un plan encima de una obligación local. */
 export const PLAN_LOCAL_VIGENTE = 'PLAN_LOCAL_VIGENTE'
+/** E10 (B4): el mismo 409, con el texto para el dueño (Checkout, cambio clásico y, C14, reactivar la renovación clásica). */
+export const MENSAJE_PLAN_LOCAL_PARA_EL_DUENO = 'Este negocio ya tiene un plan vigente. Para cambiarlo, espera a que termine o escríbenos.'
 export const MENSAJE_PLAN_LOCAL_EN_EL_SUPERADMIN =
   'Este negocio tiene un plan nuevo vigente. Termínalo o espera a que venza antes de activar un plan clásico.'
 
@@ -479,11 +504,34 @@ export async function exigirSinObligacionLocal(tx: Prisma.TransactionClient, ven
 // Candados
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** `stripe-obligaciones:<venueId>`: sin esperar, `false` si otro lo tiene; esperando, la misma llave con `pg_advisory_xact_lock`. */
+/** F1: el 409 de una espera de candado vencida en los caminos de planes libres (nunca un 500 ni una conexión colgada). */
+export const COBRO_EN_CURSO = 'COBRO_EN_CURSO'
+export const MENSAJE_COBRO_EN_CURSO = 'Hay un cobro en curso en este negocio. Intenta de nuevo en un minuto.'
+/**
+ * F1: el `timeout` de las transacciones que esperan el candado de obligaciones. El `lock_timeout` (15 s, el de `grantTrialForVenue` y
+ * `assignCompPlan`) vence ANTES, así que la espera sale como 409 y nunca como el P2028 de la transacción.
+ */
+export const TIMEOUT_CON_ESPERA_DEL_CANDADO_MS = 30_000
+
+/** F1: convierte una espera vencida (55P03) en el 409 `COBRO_EN_CURSO`; cualquier otro error pasa tal cual. */
+export function cobroEnCursoSiVencio(e: unknown): unknown {
+  return esEsperaVencida(e) ? new AppError(MENSAJE_COBRO_EN_CURSO, 409, true, COBRO_EN_CURSO) : e
+}
+
+/**
+ * `stripe-obligaciones:<venueId>`: sin esperar, `false` si otro lo tiene; esperando, la misma llave con `pg_advisory_xact_lock`.
+ * F1: esperando, primero `SET LOCAL lock_timeout = '15s'` (vale para el resto de la transacción): `autorizarObligacionNueva` puede
+ * retener el candado hasta 150 s mientras habla con Stripe, y vencer la espera es 409 `COBRO_EN_CURSO`. Sin esperar, como siempre.
+ */
 export async function tomarCandadoDeObligaciones(tx: Prisma.TransactionClient, venueId: string, o: { esperar: boolean }): Promise<boolean> {
   const llave = `stripe-obligaciones:${venueId}`
   if (o.esperar) {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${llave}))::text`
+    await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
+    try {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${llave}))::text`
+    } catch (e) {
+      throw cobroEnCursoSiVencio(e)
+    }
     return true
   }
   const [candado] = await tx.$queryRaw<{ tomado: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext(${llave})) AS tomado`
@@ -496,7 +544,11 @@ export async function tomarCandadoDeObligaciones(tx: Prisma.TransactionClient, v
  */
 export async function tomarCandadosDelPlan(tx: Prisma.TransactionClient, venueId: string, o: { esperar: boolean }): Promise<boolean> {
   if (!(await tomarCandadoDeObligaciones(tx, venueId, o))) return false
-  await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
-  await lockSeatCap(tx, [venueId])
+  try {
+    await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
+    await lockSeatCap(tx, [venueId])
+  } catch (e) {
+    throw cobroEnCursoSiVencio(e)
+  }
   return true
 }

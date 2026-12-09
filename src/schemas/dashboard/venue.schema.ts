@@ -177,16 +177,23 @@ export const convertDemoVenueSchema = z.object({
         .optional(),
       ligaToken: z.string().min(1, { message: 'La liga no es válida.' }).max(64, { message: 'La liga no es válida.' }).optional(),
     })
-    // Acta Constitutiva is required for PERSONA_MORAL
-    .refine(
-      data => {
-        if (data.entityType === EntityType.PERSONA_MORAL) {
-          return !!data.actaDocumentUrl
-        }
-        return true
-      },
-      { message: 'Acta Constitutiva es requerida para Persona Moral', path: ['actaDocumentUrl'] },
-    ),
+    // Una sola capa de refinamiento: `venueAdministration.schema.ts` lee los campos con `.innerType().shape`.
+    .superRefine((data, ctx) => {
+      // Acta Constitutiva is required for PERSONA_MORAL
+      if (data.entityType === EntityType.PERSONA_MORAL && !data.actaDocumentUrl)
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Acta Constitutiva es requerida para Persona Moral',
+          path: ['actaDocumentUrl'],
+        })
+      // C5 (Codex b1b r1 #5): la prueba gratis sin tarjeta y la tarjeta son dos formas de empezar; nunca las dos.
+      if (data.planId !== undefined && data.paymentMethodId !== undefined)
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Elige una sola forma de empezar: prueba gratis o tarjeta.',
+          path: ['paymentMethodId'],
+        })
+    }),
   // TODO: Re-enable when CSF extraction is implemented
   // RFC, legalName, and fiscalRegime will be extracted from Constancia de Situación Fiscal
   // .refine(

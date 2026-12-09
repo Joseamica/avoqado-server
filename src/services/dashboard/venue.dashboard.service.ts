@@ -79,8 +79,15 @@ import {
   type PlanPagado,
 } from '../billing/planOffer'
 import { planDeLaOferta } from '../billing/planOfferV2'
-import { escribirPruebaLocal, puedeEmpezarPruebaLocal, restaurarLugaresSinTumbar } from '../planesLibres/pruebaLocal.service'
-import { tomarCandadoDeObligaciones } from '../planesLibres/planQueManda'
+import {
+  escribirPruebaLocal,
+  MENSAJE_PLAN_YA_ACTIVO,
+  puedeEmpezarPruebaLocal,
+  restaurarLugaresSinTumbar,
+} from '../planesLibres/pruebaLocal.service'
+import { planQueManda, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
+import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
+import { topeDeUsuarios } from '../access/seatCap.service'
 import {
   PLAN_ACCEPTANCE_TTL_MS,
   aceptacionSinUsar,
@@ -1113,9 +1120,14 @@ export async function convertDemoVenue(
     throw new NotFoundError(`Venue with ID ${venueId} not found in organization`)
   }
 
+  const pruebaPedida = conversionData.planId !== undefined ? { planId: conversionData.planId, ligaToken: conversionData.ligaToken } : null
+
   // Verify that the venue is actually in demo mode (TRIAL status)
   // Uses status as single source of truth instead of deprecated isOnboardingDemo boolean
   if (!isTrialVenue(existingVenue.status)) {
+    // C4 (Codex b1b r1 #4): con planId, una respuesta perdida que se reintenta contesta como la primera vez si ya tiene su PRUEBA.
+    const yaHecha = pruebaPedida ? await conversionYaHechaConLaPrueba(venueId) : null
+    if (yaHecha) return yaHecha
     logger.error('Attempted to convert non-demo venue', { venueId, status: existingVenue.status })
     throw new BadRequestError('This venue is not in demo mode')
   }
@@ -1124,10 +1136,12 @@ export async function convertDemoVenue(
   // no toca nada. Sin ella, `plan` no se lee y todo sigue como hoy.
   // Planes libres B5 (E3): con `planId`, la prueba local se revisa también ANTES de limpiar (un 409 deja la demo como estaba) y
   // reemplaza al plan del editor; se vuelve a revisar dentro de la transacción de la conversión.
-  const pruebaPedida = conversionData.planId !== undefined ? { planId: conversionData.planId, ligaToken: conversionData.ligaToken } : null
   if (pruebaPedida) {
     const r = puedeEmpezarPruebaLocal(await ofertaVigente(), pruebaPedida.planId, pruebaPedida.ligaToken)
     if (!r.ok) throw new ConflictError(r.mensaje, r.codigo)
+    // C1: un plan pagado que ya manda también se rechaza ANTES de limpiar (dentro lo vuelve a revisar `escribirPruebaLocal`).
+    const manda = await planQueManda(venueId, new Date())
+    if (manda.fuente === 'CLASICO' || manda.fuente === 'HIBRIDO') throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
   }
   const vigente = pruebaPedida ? null : await versionDeLaConversion(venueId)
   const compra = vigente ? await revisarPlanDeLaConversion(vigente, venueId, conversionData.plan) : null
@@ -1158,14 +1172,20 @@ export async function convertDemoVenue(
     // The demo data will just remain but venue will be marked as real
   }
   // Sin versión del editor la conversión sigue como hoy (la limpieza ya no borró nada); con ella, la otra pestaña ganó.
-  if ((compra || pruebaPedida) && yaNoEraDemo) throw negocioYaConvertido()
+  if ((compra || pruebaPedida) && yaNoEraDemo) {
+    // C4: si la otra pestaña la convirtió con su PRUEBA, se contesta como la primera vez.
+    const yaHecha = pruebaPedida ? await conversionYaHechaConLaPrueba(venueId) : null
+    if (yaHecha) return yaHecha
+    throw negocioYaConvertido()
+  }
 
   // 🎯 STRIPE INTEGRATION: Create customer and attach payment method
   let stripeCustomerId: string | undefined
   let stripePaymentMethodId: string | undefined
 
   // Only process Stripe if payment method is provided
-  if (conversionData.paymentMethodId) {
+  // C5 (Codex b1b r1 #5): con la prueba local no hay paso de Stripe (el esquema ya rechaza planId con paymentMethodId).
+  if (conversionData.paymentMethodId && !pruebaPedida) {
     logger.info('🔄 Processing Stripe customer and payment method', { venueId, orgId })
 
     try {
@@ -1249,11 +1269,19 @@ export async function convertDemoVenue(
   }
   // Sin versión del editor, el `update` de hoy (sin CAS ni aceptación). Con ella, el CAS y la aceptación en una transacción.
   let pruebaLocal: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean } | undefined
-  const { updatedVenue, aceptacion } = pruebaPedida
-    ? await convertirConLaPrueba(venueId, staffId, datosDeLaConversion, pruebaPedida).then(c => {
-        pruebaLocal = c.prueba
-        return { updatedVenue: c.updatedVenue, aceptacion: null }
-      })
+  let conLaPrueba: Awaited<ReturnType<typeof convertirConLaPrueba>> = null
+  if (pruebaPedida) {
+    conLaPrueba = await convertirConLaPrueba(venueId, staffId, datosDeLaConversion, pruebaPedida)
+    // C4: el CAS perdió (otra pestaña la convirtió): con su PRUEBA se contesta como la primera vez; sin ella, el 409 de siempre.
+    if (!conLaPrueba) {
+      const yaHecha = await conversionYaHechaConLaPrueba(venueId)
+      if (yaHecha) return yaHecha
+      throw negocioYaConvertido()
+    }
+    pruebaLocal = conLaPrueba.prueba
+  }
+  const { updatedVenue, aceptacion } = conLaPrueba
+    ? { updatedVenue: conLaPrueba.updatedVenue, aceptacion: null }
     : compra
       ? await convertirConElCas(venueId, staffId, datosDeLaConversion, compra)
       : {
@@ -1438,10 +1466,16 @@ async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInpu
 ) {
   const resultado = await prisma.$transaction(
     async tx => {
-      await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
+      // C2 (Codex b1b r1 #2): como `cambiarElPlan`, los candados del plan (obligaciones → invitaciones FOR UPDATE → tope) ANTES del CAS.
+      await tomarCandadosDelPlan(tx, venueId, { esperar: true })
       const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datos })
-      if (cas.count !== 1) throw negocioYaConvertido()
+      // C4: el CAS perdió; nada se escribió (sólo candados). Quien llama decide con la PRUEBA que haya dejado la otra pestaña.
+      if (cas.count !== 1) return null
       const { contrato, yaExistia } = await escribirPruebaLocal(tx, venueId, { ...pedida, staffId })
+      // C2: la demo era sin límite; si el plan de la prueba trae tope, el equipo se ajusta aquí, con el tope leído con `tx` (regla
+      // de Shopify: el dueño se queda; quien no cabe se apaga con `deactivatedBySeatCap`). Inofensivo si el equipo cabe.
+      const tope = await topeDeUsuarios(venueId, new Date(), tx)
+      if (tope !== null) await ajustarEquipoEn(tx, venueId, { cap: tope })
       const updatedVenue = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
       return {
         updatedVenue,
@@ -1450,8 +1484,23 @@ async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInpu
     },
     { timeout: TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS },
   )
-  if (!resultado.prueba.yaExistia) await restaurarLugaresSinTumbar(venueId)
+  if (resultado && !resultado.prueba.yaExistia) await restaurarLugaresSinTumbar(venueId)
   return resultado
+}
+
+/**
+ * C4 (Codex b1b r1 #4): la conversión con la prueba ya se hizo (respuesta perdida, otra pestaña). Si el negocio tiene su PRUEBA, la
+ * respuesta es la de la primera vez con `yaExistia: true`; sin ella, `null` y quien llama sigue con su error de hoy.
+ */
+async function conversionYaHechaConLaPrueba(venueId: string) {
+  const prueba = await prisma.contratoLocal.findFirst({ where: { venueId, tipo: 'PRUEBA' } })
+  if (!prueba) return null
+  const venue = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
+  return {
+    ...venue,
+    canalesEnLineaSinTarifa: [] as CanalSinTarifaEnLaRespuesta[],
+    pruebaLocal: { id: prueba.id, planId: prueba.planId, startsAt: prueba.startsAt, endsAt: prueba.endsAt, yaExistia: true },
+  }
 }
 
 /**

@@ -334,8 +334,16 @@ describe('terminarAltaCobrada — prueba local (planes libres B5)', () => {
 
       expect(r).toEqual(expect.objectContaining({ estado: 'TERMINADA' }))
       expect(orden).toEqual([`antes:${VENUE.id}:true`, 'organizacion', 'progreso', `dentro:${VENUE.id}:true`, 'org-terminada'])
+      // C1 (Codex b1b r1 #1): sus PROPIOS estados; un ACTIVE sólo sin suscripción (el alta que se cerró en Gratis).
       expect(tx.onboardingProgress.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ planActivationStatus: { in: ['NONE', 'DECLINED', 'ACTIVE'] } }) }),
+        expect.objectContaining({
+          where: expect.objectContaining({
+            OR: [
+              { planActivationStatus: { in: ['NONE', 'DECLINED'] } },
+              { planActivationStatus: 'ACTIVE', planStripeSubscriptionId: null },
+            ],
+          }),
+        }),
       )
       // Como el cobro: sin la condición de KYC del regalo, y con los datos del asistente aplicados.
       expect(tx.venue.updateMany).toHaveBeenCalledWith({ where: { id: VENUE.id, status: 'ONBOARDING' }, data: { status: 'ACTIVE' } })
@@ -372,6 +380,50 @@ describe('terminarAltaCobrada — prueba local (planes libres B5)', () => {
     conAlta({ planActivationStatus: 'IN_PROGRESS' })
     expect(await terminarAltaCobrada(ORG, { via: 'prueba-local' })).toEqual({ estado: 'NADA', motivo: 'PLAN_NO_CONFIRMADO' })
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+
+  // C1 (Codex b1b r1 #1): DUEÑA paga con tarjeta → ACTIVE con su suscripción → «Empezar prueba» desde otra pestaña: no se cierra con prueba.
+  it('🔴 con el plan del alta ya COBRADO (ACTIVE con suscripción) no cierra ni abre la transacción: PLAN_YA_PAGADO', async () => {
+    conAlta({ planActivationStatus: 'ACTIVE', planStripeSubscriptionId: 'sub_123' })
+    const dentroDelCierre = jest.fn()
+    expect(await terminarAltaCobrada(ORG, { via: 'prueba-local', dentroDelCierre })).toEqual({ estado: 'NADA', motivo: 'PLAN_YA_PAGADO' })
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    expect(dentroDelCierre).not.toHaveBeenCalled()
+  })
+
+  it('el ACTIVE sin suscripción (alta cerrada en Gratis cuyo cierre quedó a medias) sí cierra con la prueba', async () => {
+    conAlta({ planActivationStatus: 'ACTIVE', planStripeSubscriptionId: null })
+    const r = await terminarAltaCobrada(ORG, { via: 'prueba-local', dentroDelCierre: jest.fn() })
+    expect(r).toEqual(expect.objectContaining({ estado: 'TERMINADA' }))
+  })
+
+  it('🔴 el cobro gana la carrera (el CAS no toca la fila y ahora está cobrada): PLAN_YA_PAGADO, no «en curso»', async () => {
+    conAlta({ planActivationStatus: 'NONE' })
+    tx.onboardingProgress.updateMany.mockImplementation(async () => {
+      conAlta({ planActivationStatus: 'ACTIVE', planStripeSubscriptionId: 'sub_123' })
+      return { count: 0 }
+    })
+    expect(await terminarAltaCobrada(ORG, { via: 'prueba-local', dentroDelCierre: jest.fn() })).toEqual({
+      estado: 'NADA',
+      motivo: 'PLAN_YA_PAGADO',
+    })
+  })
+
+  it('REGRESIÓN: el regalo del SUPERADMIN sigue aceptando un alta ya cobrada (ACTIVE)', async () => {
+    conAlta({ planActivationStatus: 'ACTIVE', planStripeSubscriptionId: 'sub_123' })
+    const r = await terminarAltaCobrada(ORG, { via: 'plan-regalado', venueId: VENUE.id })
+    expect(r).toEqual(expect.objectContaining({ estado: 'TERMINADA' }))
+  })
+
+  // F1: la transacción que espera el candado de obligaciones lleva su `timeout` propio; la del cobro, la forma de siempre.
+  it('con timeoutMs, la transacción lo lleva; sin él, se abre como siempre (un solo argumento)', async () => {
+    conAlta({ planActivationStatus: 'NONE' })
+    await terminarAltaCobrada(ORG, { via: 'prueba-local', timeoutMs: 30_000 })
+    expect(prismaMock.$transaction).toHaveBeenLastCalledWith(expect.any(Function), { timeout: 30_000 })
+    prismaMock.$transaction.mockClear()
+    conAlta()
+    await terminarAltaCobrada(ORG, { via: 'cobro' })
+    expect(prismaMock.$transaction.mock.calls[0]).toHaveLength(1)
   })
 
   it('REGRESIÓN: sin ganchos, el cobro cierra igual que siempre', async () => {

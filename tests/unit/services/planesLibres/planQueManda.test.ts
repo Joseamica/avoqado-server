@@ -455,6 +455,26 @@ describe('contratosNuevosQueMandan · por lote (I-2)', () => {
   })
 })
 
+// F2 + C11 (Codex b1b r1 #11): los topes son del lote; si una lectura llena el suyo, se grita, nunca se corta en silencio.
+describe('leerLote · tope lleno', () => {
+  it('50 locales para 1 negocio (llena 50 × 1) → 🚨 con la tabla y el tamaño del lote', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue(
+      Array.from({ length: 50 }, (_, i) => prueba({ id: `clocal${i}`, startsAt: DIC_1, endsAt: DIC_31 })) as never,
+    )
+    await planQueManda(v, ahora)
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('🚨'),
+      expect.objectContaining({ tabla: 'ContratoLocal', take: 50, negociosEnElLote: 1 }),
+    )
+  })
+
+  it('debajo del tope no grita', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
+    await planQueManda(v, ahora)
+    expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining('llenó su tope'), expect.anything())
+  })
+})
+
 describe('hayObligacionLocal', () => {
   it('un prepago futuro y uno en su gracia cuentan; una PRORROGA y uno con endedAt, no', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ tipo: 'PREPAGO', startsAt: ENE_1, endsAt: MAR_31 })])
@@ -472,7 +492,8 @@ describe('hayObligacionLocal', () => {
 describe('candados del plan', () => {
   const tx = () => {
     const llamadas: string[] = []
-    const t: { $queryRaw: jest.Mock; libre: boolean } = {
+    const t: { $queryRaw: jest.Mock; $executeRaw: jest.Mock; libre: boolean } = {
+      $executeRaw: jest.fn(() => Promise.resolve(0)),
       $queryRaw: jest.fn((s: string[], ..._valores: unknown[]) => {
         llamadas.push(sqlDe([s]))
         return Promise.resolve(llamadas.at(-1)!.includes('pg_try_advisory_xact_lock') ? [{ tomado: t.libre }] : [])
@@ -507,5 +528,52 @@ describe('candados del plan', () => {
     expect(llamadas[0]).toContain('pg_advisory_xact_lock(hashtext(')
     expect(llamadas[0]).not.toContain('pg_try')
     expect(t.$queryRaw.mock.calls[0][1]).toBe(`stripe-obligaciones:${v}`)
+  })
+
+  // F1 (revisión final del bloque B): la espera tiene tope propio (como grantTrialForVenue/assignCompPlan) y vencerla es un 409, nunca un 500.
+  const txConTope = (fallaEn?: string) => {
+    const orden: string[] = []
+    const t = {
+      $executeRaw: jest.fn((s: string[]) => {
+        orden.push(sqlDe([s]))
+        return Promise.resolve(0)
+      }),
+      $queryRaw: jest.fn((s: string[]) => {
+        const sql = sqlDe([s])
+        orden.push(sql)
+        if (fallaEn && sql.includes(fallaEn))
+          return Promise.reject(Object.assign(new Error('lock timeout'), { code: 'P2010', meta: { code: '55P03' } }))
+        return Promise.resolve(sql.includes('pg_try_advisory_xact_lock') ? [{ tomado: true }] : [])
+      }),
+    }
+    return { t, orden }
+  }
+
+  it('esperando: SET LOCAL lock_timeout de 15 s ANTES del candado', async () => {
+    const { t, orden } = txConTope()
+    await tomarCandadoDeObligaciones(t as never, v, { esperar: true })
+    expect(orden[0]).toBe("SET LOCAL lock_timeout = '15s'")
+    expect(orden[1]).toContain('pg_advisory_xact_lock(hashtext(')
+  })
+
+  it('esperando y la espera vence (55P03): 409 COBRO_EN_CURSO con su texto', async () => {
+    const { t } = txConTope('pg_advisory_xact_lock(hashtext(?))')
+    await expect(tomarCandadoDeObligaciones(t as never, v, { esperar: true })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'COBRO_EN_CURSO',
+      message: 'Hay un cobro en curso en este negocio. Intenta de nuevo en un minuto.',
+    })
+  })
+
+  it('esperando, la espera de las invitaciones vence: también 409 COBRO_EN_CURSO', async () => {
+    const { t } = txConTope('"Invitation"')
+    await expect(tomarCandadosDelPlan(t as never, v, { esperar: true })).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+  })
+
+  it('sin esperar: ni SET LOCAL ni nada nuevo (la forma de hoy)', async () => {
+    const { t, orden } = txConTope()
+    await tomarCandadoDeObligaciones(t as never, v, { esperar: false })
+    expect(t.$executeRaw).not.toHaveBeenCalled()
+    expect(orden).toHaveLength(1)
   })
 })

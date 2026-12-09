@@ -2,7 +2,12 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { topeDeUsuarios } from '@/services/access/seatCap.service'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
-import { clearPendingReconciliation, executeSeatReconciliation, restaurarLugares } from '@/services/dashboard/seatReconciliation.service'
+import {
+  clearPendingReconciliation,
+  executeSeatReconciliation,
+  REINTENTOS_DE_RESTAURAR,
+  restaurarLugares,
+} from '@/services/dashboard/seatReconciliation.service'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { hybridHash } from './hybridProvider'
 import { activeBasicSeatCaps, BASIC_PLAN_DEFINITION_WHERE, isBasicPlanDefinition } from './basicPlanAccess'
@@ -39,7 +44,8 @@ export async function settleSeatsAfterHybridDelivery(
         select: { id: true },
       }))
     outcome = {
-      reactivated: await restaurarLugares(venueId),
+      // C13: the restore waits for locks; retried before the delivery gives up (the last error still propagates: no SEATS row).
+      reactivated: await retry(() => restaurarLugares(venueId), REINTENTOS_DE_RESTAURAR),
       pendingCleared: replacedClassicPlan ? await clearPendingReconciliation(venueId) : false,
     }
   } else if (quote.replaces.length) {
@@ -127,7 +133,8 @@ export async function restoreBasicSeats(venueId: string): Promise<number> {
   // review #4): a late Pro webhook must not apply it over the Básico's cap.
   await clearPendingReconciliation(venueId)
   await executeSeatReconciliation(venueId)
-  return restaurarLugares(venueId, { motivo: 'BASIC_PLAN' })
+  // C13: retried like the other post-payment restores; the last error still propagates (the sweep retries).
+  return retry(() => restaurarLugares(venueId, { motivo: 'BASIC_PLAN' }), REINTENTOS_DE_RESTAURAR)
 }
 
 const LAPSE_WINDOW_MS = 7 * 24 * 3600 * 1000

@@ -19,7 +19,7 @@ import { ofertaVigente } from '@/services/billing/planOffer'
 import { aV2, planDe } from '@/services/billing/planOfferV2'
 import prisma from '@/utils/prismaClient'
 import { ajustarEquipoEn, crearContratoLocal, moverFinDelContratoLocal } from './contratoLocal.service'
-import { planQueManda, tomarCandadosDelPlan } from './planQueManda'
+import { planQueManda, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from './planQueManda'
 import { planesLibresAbiertos, restaurarLugaresSinTumbar } from './pruebaLocal.service'
 
 const DIA_MS = 86_400_000
@@ -44,16 +44,20 @@ async function cambiarElPlan(
     topeAntes: Tope,
   ) => Promise<{ contrato: ContratoLocal; auditar: (topeDespues: Tope) => Promise<void> }>,
 ): Promise<ContratoLocal> {
-  const r = await prisma.$transaction(async tx => {
-    await tomarCandadosDelPlan(tx, venueId, { esperar: true })
-    const ahora = new Date()
-    const topeAntes = await topeDeUsuarios(venueId, ahora, tx)
-    const { contrato, auditar } = await escribir(tx, ahora, topeAntes)
-    const topeDespues = await topeDeUsuarios(venueId, new Date(), tx)
-    await auditar(topeDespues)
-    if (baja(topeAntes, topeDespues)) await ajustarEquipoEn(tx, venueId, { cap: topeDespues })
-    return { contrato, subio: sube(topeAntes, topeDespues) }
-  })
+  // F1: el lock_timeout de 15 s (lo pone `tomarCandadosDelPlan`) vence antes que este timeout: la espera sale 409, nunca P2028.
+  const r = await prisma.$transaction(
+    async tx => {
+      await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+      const ahora = new Date()
+      const topeAntes = await topeDeUsuarios(venueId, ahora, tx)
+      const { contrato, auditar } = await escribir(tx, ahora, topeAntes)
+      const topeDespues = await topeDeUsuarios(venueId, new Date(), tx)
+      await auditar(topeDespues)
+      if (baja(topeAntes, topeDespues)) await ajustarEquipoEn(tx, venueId, { cap: topeDespues })
+      return { contrato, subio: sube(topeAntes, topeDespues) }
+    },
+    { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
+  )
   if (r.subio) await restaurarLugaresSinTumbar(venueId)
   return r.contrato
 }
@@ -62,9 +66,13 @@ async function cambiarElPlan(
 export async function darCortesia(venueId: string, staffId: string, i: { planId: string; hasta: Date }): Promise<ContratoLocal> {
   if (!(i.hasta.getTime() > Date.now()))
     throw new BadRequestError('La fecha de fin de la cortesía debe ser en el futuro.', 'FECHA_INVALIDA')
+  // C7 (Codex b1b r1 #7): con el interruptor apagado o sin v2, el 409 sale ANTES de abrir la transacción y de tomar candados; adentro
+  // se vuelve a revisar con `tx` (la oferta pudo cambiar mientras esperaba).
+  const apagada = () => new ConflictError(MENSAJE_CORTESIA_APAGADA, 'PLANES_LIBRES_APAGADO')
+  if (!planesLibresAbiertos(await ofertaVigente())) throw apagada()
   return cambiarElPlan(venueId, async (tx, ahora, topeAntes) => {
     const vigente = await ofertaVigente(tx)
-    if (!planesLibresAbiertos(vigente)) throw new ConflictError(MENSAJE_CORTESIA_APAGADA, 'PLANES_LIBRES_APAGADO')
+    if (!planesLibresAbiertos(vigente)) throw apagada()
     const plan = planDe(aV2(vigente.definition), i.planId)
     if (!plan) throw new NotFoundError('Ese plan no está en la oferta vigente. Elige otro.', 'PLAN_NO_ENCONTRADO')
     if (plan.id === 'FREE') throw new BadRequestError('La cortesía es de un plan de pago. Elige otro plan.', 'PLAN_GRATIS')
@@ -108,7 +116,7 @@ export async function darCortesia(venueId: string, staffId: string, i: { planId:
 export async function extenderPrueba(venueId: string, staffId: string, i: { dias: number }): Promise<ContratoLocal> {
   if (!(Number.isInteger(i.dias) && i.dias >= 1 && i.dias <= 365))
     throw new BadRequestError('Los días a extender deben ser un número entero de 1 a 365.', 'DIAS_INVALIDOS')
-  return cambiarElPlan(venueId, async tx => {
+  return cambiarElPlan(venueId, async (tx, _ahora, topeAntes) => {
     const prueba = await tx.contratoLocal.findFirst({ where: { venueId, tipo: 'PRUEBA' } })
     if (!prueba) throw new NotFoundError('Este negocio no tiene una prueba que extender.', 'SIN_PRUEBA')
     if (prueba.endedAt) throw new ConflictError('Esta prueba ya terminó. No se puede extender.', 'CONTRATO_TERMINADO')
@@ -123,7 +131,7 @@ export async function extenderPrueba(venueId: string, staffId: string, i: { dias
         entityId: prueba.id,
         data: {
           dias: i.dias,
-          antes: { endsAt: prueba.endsAt.toISOString(), revision: prueba.revision },
+          antes: { endsAt: prueba.endsAt.toISOString(), revision: prueba.revision, tope: topeAntes },
           despues: { endsAt: contrato.endsAt.toISOString(), revision: contrato.revision, tope: topeDespues },
         },
       })
@@ -164,6 +172,8 @@ export async function corregirFin(
             endsAt: contrato.endsAt.toISOString(),
             revision: contrato.revision,
             terminado: !!contrato.endedAt,
+            // M1: si la corrección lo terminó (en o antes de su inicio), el fin guardado es el inicio: queda también lo que se pidió.
+            ...(contrato.endedAt ? { pedido: i.hasta.toISOString() } : {}),
             tope: topeDespues,
           },
         },

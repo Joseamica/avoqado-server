@@ -39,7 +39,8 @@ import socketManager from '../communication/sockets'
 import { tokenBudgetService } from './dashboard/token-budget.service'
 import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { fulfillPurchase as fulfillCreditPackPurchase } from './dashboard/creditPack.public.service'
-import { executeSeatReconciliation, restaurarLugares } from './dashboard/seatReconciliation.service'
+import { executeSeatReconciliation, REINTENTOS_DE_RESTAURAR, restaurarLugares } from './dashboard/seatReconciliation.service'
+import { retry } from '@/utils/retry'
 
 // A purchase in one of these will never deliver (nor settle the team). REQUIRES_REVIEW is not one: the sweep keeps retrying
 // it, so it can still deliver and settle with the checkout choice.
@@ -100,7 +101,8 @@ async function runSeatReconciliation(venueId: string, subscriptionId: string): P
 async function runSeatReactivationSafely(venueId: string): Promise<void> {
   try {
     // EL restaurador (planes libres B3): relee el tope bajo los candados; con un Pro pagado, regresan todos (como antes).
-    const reactivated = await restaurarLugares(venueId)
+    // C13: ahora espera candados; tres intentos antes de rendirse (una espera ocupada no deja al equipo suspendido tras pagar).
+    const reactivated = await retry(() => restaurarLugares(venueId), REINTENTOS_DE_RESTAURAR)
     if (reactivated > 0) {
       logger.info('🪑 Webhook: reactivated seat-cap-deactivated seats on re-upgrade to paid plan', {
         venueId,
@@ -108,7 +110,7 @@ async function runSeatReactivationSafely(venueId: string): Promise<void> {
       })
     }
   } catch (error) {
-    logger.error('🪑 Webhook: failed to reactivate seat-cap-deactivated seats (non-fatal)', {
+    logger.error('🚨 🪑 Webhook: failed to reactivate seat-cap-deactivated seats after 3 attempts (non-fatal; re-run by hand)', {
       venueId,
       error: error instanceof Error ? error.message : 'Unknown error',
     })

@@ -20,7 +20,7 @@ import { ofertaRota } from '@/services/billing/planOffer'
 import { avisarConflictoCreado, registrarConflictoDeObligacion } from './conflictosDeObligacion.service'
 import { inventarioDeObligaciones, type InventarioDeObligaciones } from './inventarioDeObligaciones'
 import { evaluarCompatibilidad, type CodigoDeIncompatibilidad, type Intencion } from './obligacionesDeCobro'
-import { hayObligacionLocal, PLAN_LOCAL_VIGENTE } from '@/services/planesLibres/planQueManda'
+import { hayObligacionLocal, MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, PLAN_LOCAL_VIGENTE } from '@/services/planesLibres/planQueManda'
 
 const STRIPE = STRIPE_DENTRO_DEL_CANDADO
 
@@ -124,12 +124,7 @@ export async function autorizarObligacionNueva<T>(
       // una intención nueva tiene que decidirlo aquí.
       else if (await hayObligacionLocal(venueId, new Date(), tx))
         return {
-          rechazo: new AppError(
-            'Este negocio ya tiene un plan vigente. Para cambiarlo, espera a que termine o escríbenos.',
-            409,
-            true,
-            PLAN_LOCAL_VIGENTE,
-          ),
+          rechazo: new AppError(MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, 409, true, PLAN_LOCAL_VIGENTE),
           auditar: [],
         }
 

@@ -88,6 +88,7 @@ function conCandadosDePostgres() {
 
 beforeEach(() => {
   cancelando = false
+  prismaMock.contratoLocal.findMany.mockReset().mockResolvedValue([] as never)
   prismaMock.venueFeature.findMany.mockResolvedValue([filaPro] as never)
   prismaMock.venue.findUnique.mockResolvedValue({
     id: 'v1',
@@ -159,6 +160,30 @@ describe('«Terminar mi Pro» / «Cancelar plan» son idempotentes', () => {
     await reactivatePlan('v1')
     expect(mockStripe.setSubscriptionCancelAtPeriodEnd).toHaveBeenLastCalledWith('sub_123', false)
     expect((logAction as jest.Mock).mock.calls.map(([e]) => e.action)).toEqual(['PLAN_CANCEL_SCHEDULED', 'PLAN_REACTIVATED'])
+  })
+
+  // C14 (Codex b1b r1 #14): reactivar la renovación clásica encima de una obligación local volvería a cobrar dos planes.
+  describe('C14: con un plan local vigente (prueba, prepago o cortesía)', () => {
+    const obligacion = { tipo: 'PRUEBA', endsAt: new Date(Date.now() + 20 * DAY), endedAt: null }
+
+    it('reactivar → 409 PLAN_LOCAL_VIGENTE, sin tocar Stripe ni dejar ActivityLog', async () => {
+      cancelando = true
+      prismaMock.contratoLocal.findMany.mockResolvedValue([obligacion] as never)
+      await expect(reactivatePlan('v1')).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PLAN_LOCAL_VIGENTE',
+        message: 'Este negocio ya tiene un plan vigente. Para cambiarlo, espera a que termine o escríbenos.',
+      })
+      expect(mockStripe.setSubscriptionCancelAtPeriodEnd).not.toHaveBeenCalled()
+      expect(mockStripe.retrievePlanSubscription).not.toHaveBeenCalled()
+      expect(logAction).not.toHaveBeenCalled()
+    })
+
+    it('cancelar (programar la baja) sigue pasando siempre', async () => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([obligacion] as never)
+      await cancelPlan('v1', {})
+      expect(mockStripe.setSubscriptionCancelAtPeriodEnd).toHaveBeenCalledWith('sub_123', true)
+    })
   })
 
   it('regresión: si Stripe no contesta la lectura previa, la cancelación sigue (como antes)', async () => {

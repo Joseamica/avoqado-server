@@ -11,7 +11,8 @@ import { exigirSinObligacionViva } from '@/services/stripe.service'
 import { PAID_PLAN_TIER_CODES, derivePlanState } from '@/services/access/basePlan.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
-import { exigirSinObligacionLocal } from '@/services/planesLibres/planQueManda'
+import { exigirSinObligacionLocal, GRACIA_DIAS } from '@/services/planesLibres/planQueManda'
+import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -328,6 +329,14 @@ export async function deactivateVenuePlan(venueId: string, actorId: string): Pro
   await exigirSinObligacionViva(vinculo, 'desactivar el plan')
   return runAuditedPlanMutation(venueId, actorId, 'SUPERADMIN_PLAN_DEACTIVATED', async (tx, feature) => {
     await escribirPlanSiVinculoIgual(tx, venueId, feature.id, vinculo, { active: false, endDate: new Date() })
+    // C10 (Codex b1b r1 #10): con un plan local vivo, `Venue.planTier` (lo que leen las apps viejas) sale del plan que manda ahora.
+    // Antes de planes libres nada lo refrescaba en este camino (la lista del SUPERADMIN lo deriva de la fila); sin contrato local, igual.
+    const ahora = new Date()
+    const local = await tx.contratoLocal.findFirst({
+      where: { venueId, endedAt: null, startsAt: { lte: ahora }, endsAt: { gt: new Date(ahora.getTime() - GRACIA_DIAS * 86_400_000) } },
+      select: { id: true },
+    })
+    if (local) await sincronizarTierDelNegocio(tx, venueId, ahora)
     return { auditData: {} }
   })
 }

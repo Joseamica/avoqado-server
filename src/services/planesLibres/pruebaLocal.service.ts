@@ -16,12 +16,17 @@ import { ofertaVigente, type OfertaVigente } from '@/services/billing/planOffer'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { aV2, planDe, planDisponibleParaVender, type PlanDeLaVersion } from '@/services/billing/planOfferV2'
 import { terminarAltaCobrada } from '@/services/onboarding/terminarAltaCobrada'
+import { DEMO_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import prisma from '@/utils/prismaClient'
-import { crearContratoLocal, restaurarLugares } from './contratoLocal.service'
-import { tomarCandadoDeObligaciones } from './planQueManda'
+import { retry } from '@/utils/retry'
+import { crearContratoLocal, REINTENTOS_DE_RESTAURAR, restaurarLugares } from './contratoLocal.service'
+import { cobroEnCursoSiVencio, planQueManda, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadoDeObligaciones } from './planQueManda'
 
 export const MENSAJE_PLANES_LIBRES_APAGADO = 'Esta forma de empezar todavía no está disponible.'
 export const MENSAJE_PLAN_SIN_PRUEBA_LOCAL = 'Este plan no tiene prueba gratis sin tarjeta. Elige otro plan o agrega tu tarjeta.'
+export const MENSAJE_PLAN_YA_ACTIVO = 'Este negocio ya tiene un plan pagado. La prueba gratis no aplica.'
+export const MENSAJE_NEGOCIO_EN_DEMO = 'Tu negocio todavía está en modo demo. Conviértelo desde tu panel para empezar tu prueba.'
+export const MENSAJE_ALTA_YA_PAGADA = 'Tu plan ya está pagado. Termina tu registro para empezar a usarlo.'
 
 export type PuedeEmpezar =
   | { ok: true; plan: PlanDeLaVersion & { trialDays: number } }
@@ -82,6 +87,10 @@ export async function escribirPruebaLocal(
   const vigente = await ofertaVigente(tx)
   const plan = exigir(puedeEmpezarPruebaLocal(vigente, i.planId, i.ligaToken))
   const startsAt = new Date()
+  // C1 (Codex b1b r1 #1): una prueba local nunca nace encima de un plan pagado que ya manda (Pro/Premium clásico o un contrato v2
+  // con su periodo pagado). Se lee con `tx`, bajo el candado de obligaciones que ya tomó quien llama.
+  const manda = await planQueManda(venueId, startsAt, tx)
+  if (manda.fuente === 'CLASICO' || manda.fuente === 'HIBRIDO') throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
   const contrato = await crearContratoLocal(tx, {
     venueId,
     tipo: 'PRUEBA',
@@ -99,14 +108,14 @@ export async function escribirPruebaLocal(
 
 /**
  * `restaurarLugares` DESPUÉS del commit, de mejor esfuerzo: la prueba (y la conversión) ya quedaron guardadas, así que un fallo aquí
- * no puede volverse un 500 (el reintento de la demo contestaría «ya no es demo»). Se grita y se sigue; el tope lo vuelve a poner el
- * siguiente cambio de plan o de equipo.
+ * no puede volverse un 500 (el reintento de la demo contestaría «ya no es demo»). C13: tres intentos con una espera corta que crece
+ * (`REINTENTOS_DE_RESTAURAR`); si los tres fallan, se grita y se sigue; el tope lo vuelve a poner el siguiente cambio de plan o de equipo.
  */
 export async function restaurarLugaresSinTumbar(venueId: string): Promise<void> {
   try {
-    await restaurarLugares(venueId)
+    await retry(() => restaurarLugares(venueId), REINTENTOS_DE_RESTAURAR)
   } catch (error) {
-    logger.error('🚨 [planes-libres] el plan local quedó guardado pero no se restauraron los lugares', {
+    logger.error('🚨 [planes-libres] el plan local quedó guardado pero no se restauraron los lugares (3 intentos)', {
       venueId,
       error: error instanceof Error ? error.message : String(error),
     })
@@ -134,10 +143,16 @@ export async function empezarPruebaLocal(
   staffId: string,
   i: { planId: string; clientKey: string; ligaToken?: string },
 ): Promise<{ contrato: ContratoLocal; yaExistia: boolean }> {
-  const venue = await prisma.venue.findFirst({ where: { organizationId }, select: { id: true }, orderBy: { createdAt: 'asc' } })
+  const venue = await prisma.venue.findFirst({
+    where: { organizationId },
+    select: { id: true, status: true },
+    orderBy: { createdAt: 'asc' },
+  })
   if (!venue) throw new ConflictError('Primero registra tu negocio.', 'ONBOARDING_VENUE_MISSING')
   const previa = await pruebaDe(prisma, venue.id)
   if (previa) return { contrato: previa, yaExistia: true }
+  // C3 (Codex b1b r1 #3): un negocio en demo se convierte desde su panel (que limpia lo de prueba); esta vía no lo convierte.
+  if (DEMO_VENUE_STATUSES.includes(venue.status)) throw new ConflictError(MENSAJE_NEGOCIO_EN_DEMO, 'NEGOCIO_EN_DEMO')
   exigir(puedeEmpezarPruebaLocal(await ofertaVigente(), i.planId, i.ligaToken))
 
   const escrita: { valor?: { contrato: ContratoLocal; yaExistia: boolean } } = {}
@@ -146,6 +161,8 @@ export async function empezarPruebaLocal(
     r = await terminarAltaCobrada(organizationId, {
       via: 'prueba-local',
       staffId,
+      // F1: el lock_timeout de 15 s vence antes que este timeout: la espera sale 409, nunca P2028.
+      timeoutMs: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
       antesDelCierre: async (tx, venueId) => {
         await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
       },
@@ -154,7 +171,8 @@ export async function empezarPruebaLocal(
       },
     })
   } catch (e) {
-    if (!esChoqueUnico(e)) throw e
+    // F1: una espera vencida (el candado de obligaciones o el de la organización) es 409 COBRO_EN_CURSO, nunca 500.
+    if (!esChoqueUnico(e)) throw cobroEnCursoSiVencio(e)
     // Una PRUEBA del negocio (la otra llamada, o esta misma llave): la suya. Si no hay, la llave la usa otro contrato: 409.
     const ganadora = await pruebaDe(prisma, venue.id)
     if (!ganadora) throw new ConflictError(MENSAJE_CLAVE_EN_USO, 'CLAVE_EN_USO')
@@ -172,6 +190,8 @@ export async function empezarPruebaLocal(
     throw new ConflictError('Este registro ya terminó', 'ONBOARDING_ALREADY_COMPLETED')
   }
   switch (r.motivo) {
+    case 'PLAN_YA_PAGADO':
+      throw new ConflictError(MENSAJE_ALTA_YA_PAGADA, 'ONBOARDING_YA_PAGADA')
     case 'SIN_TERMINOS':
       throw new ConflictError('Acepta los términos y el aviso de privacidad para continuar', 'TERMS_NOT_ACCEPTED')
     case 'SIN_NEGOCIO':

@@ -17,6 +17,7 @@ jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   __esModule: true,
   executeSeatReconciliation: jest.fn().mockResolvedValue(0),
   restaurarLugares: jest.fn().mockResolvedValue(0),
+  REINTENTOS_DE_RESTAURAR: { retries: 2, initialDelay: 1 },
 }))
 
 // Mock the Stripe service module to avoid SDK init at import time.
@@ -219,6 +220,7 @@ describe('the origin of a hybrid replacement: its delivery settles the team, not
 })
 
 describe('stripe webhook → seat REACTIVATION hook (re-upgrade to paid plan)', () => {
+  const logger = jest.requireMock('@/config/logger').default as { error: jest.Mock; warn: jest.Mock; info: jest.Mock }
   it('runs restaurarLugares (re-reads the cap) on a base-plan Free→paid transition (status=active)', async () => {
     ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(baseplanFeature())
     ;(require('@/services/stripe.service').estadoDeLaSuscripcion as jest.Mock).mockResolvedValue('active')
@@ -249,6 +251,28 @@ describe('stripe webhook → seat REACTIVATION hook (re-upgrade to paid plan)', 
 
     await expect(handleSubscriptionUpdated({ id: 'sub_7', status: 'active' } as Stripe.Subscription)).resolves.toBe(true)
     expect(reactivateMock).toHaveBeenCalledWith('venue_1')
+  })
+
+  // C13 (Codex b1b r1 #13): the restore now waits for locks; one busy wait must not leave the team suspended after paying Pro.
+  it('🔴 two failed restores (lock wait) then success: retried, the seats come back, the webhook still answers true', async () => {
+    ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(baseplanFeature())
+    const espera = Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
+    reactivateMock.mockRejectedValueOnce(espera).mockRejectedValueOnce(espera).mockResolvedValueOnce(2)
+    ;(require('@/services/stripe.service').estadoDeLaSuscripcion as jest.Mock).mockResolvedValue('active')
+
+    await expect(handleSubscriptionUpdated({ id: 'sub_7b', status: 'active' } as Stripe.Subscription)).resolves.toBe(true)
+    expect(reactivateMock).toHaveBeenCalledTimes(3)
+    expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining('failed to reactivate'), expect.anything())
+  })
+
+  it('three failed restores: gives up with a 🚨 and the webhook still answers true (what it marks SUCCESS does not change)', async () => {
+    ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(baseplanFeature())
+    reactivateMock.mockRejectedValueOnce(new Error('a')).mockRejectedValueOnce(new Error('b')).mockRejectedValueOnce(new Error('c'))
+    ;(require('@/services/stripe.service').estadoDeLaSuscripcion as jest.Mock).mockResolvedValue('active')
+
+    await expect(handleSubscriptionUpdated({ id: 'sub_7c', status: 'active' } as Stripe.Subscription)).resolves.toBe(true)
+    expect(reactivateMock).toHaveBeenCalledTimes(3)
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('🚨'), expect.objectContaining({ venueId: 'venue_1' }))
   })
 
   it('runs restaurarLugares on fulfillPlanCheckout (base-plan checkout.session.completed)', async () => {

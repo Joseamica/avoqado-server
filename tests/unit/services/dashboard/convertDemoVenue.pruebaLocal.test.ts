@@ -20,10 +20,18 @@ jest.mock('@/services/planesLibres/pruebaLocal.service', () => ({
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   tomarCandadoDeObligaciones: jest.fn(),
+  tomarCandadosDelPlan: jest.fn(),
+  planQueManda: jest.fn(),
 }))
 jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
   ...jest.requireActual('@/services/planesLibres/contratoLocal.service'),
   restaurarLugares: jest.fn().mockResolvedValue(0),
+  ajustarEquipoEn: jest.fn().mockResolvedValue(0),
+  REINTENTOS_DE_RESTAURAR: { retries: 2, initialDelay: 1 },
+}))
+jest.mock('@/services/access/seatCap.service', () => ({
+  ...jest.requireActual('@/services/access/seatCap.service'),
+  topeDeUsuarios: jest.fn(),
 }))
 
 import { VenueStatus } from '@prisma/client'
@@ -31,8 +39,9 @@ import logger from '@/config/logger'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { convertDemoVenue } from '@/services/dashboard/venue.dashboard.service'
 import { escribirPruebaLocal, puedeEmpezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
-import { tomarCandadoDeObligaciones } from '@/services/planesLibres/planQueManda'
-import { restaurarLugares } from '@/services/planesLibres/contratoLocal.service'
+import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
+import { ajustarEquipoEn, restaurarLugares } from '@/services/planesLibres/contratoLocal.service'
+import { topeDeUsuarios } from '@/services/access/seatCap.service'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { convertDemoVenueSchema } from '@/schemas/dashboard/venue.schema'
 
@@ -78,18 +87,22 @@ beforeEach(() => {
   mockCleanDemoData.mockReset().mockImplementation(async () => (orden.push('limpieza'), { canalesEnLineaSinTarifa: [] }))
   ;(ofertaVigente as jest.Mock).mockResolvedValue({ number: 7, versionId: 'cv7', respaldo: false, definition: { schemaVersion: 2 } })
   ;(puedeEmpezarPruebaLocal as jest.Mock).mockReturnValue({ ok: true, plan: { id: 'BASICO_2' } })
-  ;(tomarCandadoDeObligaciones as jest.Mock).mockImplementation(async () => (orden.push('obligaciones'), true))
+  ;(tomarCandadosDelPlan as jest.Mock).mockImplementation(async () => (orden.push('candados'), true))
+  ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'NINGUNO', planId: 'FREE' })
+  ;(topeDeUsuarios as jest.Mock).mockResolvedValue(null)
+  prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
   ;(escribirPruebaLocal as jest.Mock).mockImplementation(async () => (orden.push('prueba'), { contrato, yaExistia: false }))
 })
 
 describe('convertDemoVenue con planId (prueba local)', () => {
-  it('limpia y luego, en UNA transacción: obligaciones → CAS → prueba; restaura los lugares y devuelve la prueba', async () => {
+  // C2 (Codex b1b r1 #2): los candados del plan (obligaciones → invitaciones → tope), como cambiarElPlan, ANTES del CAS.
+  it('limpia y luego, en UNA transacción: candados del plan → CAS → prueba; restaura los lugares y devuelve la prueba', async () => {
     const tx = transaccion()
     const r = await convertir({ planId: 'BASICO_2', ligaToken: 'liga-1' })
 
     expect(puedeEmpezarPruebaLocal).toHaveBeenCalledWith(expect.objectContaining({ number: 7 }), 'BASICO_2', 'liga-1')
-    expect(orden).toEqual(['limpieza', 'obligaciones', 'cas', 'prueba'])
-    expect(tomarCandadoDeObligaciones).toHaveBeenCalledWith(tx, VENUE_ID, { esperar: true })
+    expect(orden).toEqual(['limpieza', 'candados', 'cas', 'prueba'])
+    expect(tomarCandadosDelPlan).toHaveBeenCalledWith(tx, VENUE_ID, { esperar: true })
     expect(tx.venue.updateMany).toHaveBeenCalledWith({
       where: { id: VENUE_ID, status: VenueStatus.TRIAL },
       data: expect.objectContaining({ status: VenueStatus.PENDING_ACTIVATION, kycStatus: 'PENDING_REVIEW' }),
@@ -102,7 +115,11 @@ describe('convertDemoVenue con planId (prueba local)', () => {
 
   it('🔴 restaurar los lugares falla DESPUÉS del commit → la respuesta sigue siendo el éxito con la prueba, y se grita', async () => {
     transaccion()
-    ;(restaurarLugares as jest.Mock).mockRejectedValueOnce(new Error('seat-cap ocupado'))
+    // C13: se rinde tras sus tres intentos.
+    ;(restaurarLugares as jest.Mock)
+      .mockRejectedValueOnce(new Error('seat-cap ocupado'))
+      .mockRejectedValueOnce(new Error('seat-cap ocupado'))
+      .mockRejectedValueOnce(new Error('seat-cap ocupado'))
     const r = await convertir({ planId: 'BASICO_2' })
     expect(r).toMatchObject({ id: VENUE_ID, pruebaLocal: { id: contrato.id, yaExistia: false } })
     expect(logger.error).toHaveBeenCalledWith(
@@ -120,6 +137,86 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     expect(mockCleanDemoData).not.toHaveBeenCalled()
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
     expect(prismaMock.venue.update).not.toHaveBeenCalled()
+  })
+
+  it('C2: el plan de la prueba trae tope (la demo era sin límite) → recorta DENTRO de la transacción con el tope nuevo, leído con tx', async () => {
+    const tx = transaccion()
+    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(3)
+    ;(ajustarEquipoEn as jest.Mock).mockImplementation(async () => (orden.push('recorta'), 0))
+    await convertir({ planId: 'BASICO_2' })
+    expect(topeDeUsuarios).toHaveBeenCalledWith(VENUE_ID, expect.any(Date), tx)
+    expect(ajustarEquipoEn).toHaveBeenCalledWith(tx, VENUE_ID, { cap: 3 })
+    expect(orden).toEqual(['limpieza', 'candados', 'cas', 'prueba', 'recorta'])
+  })
+
+  it('C2: el plan de la prueba es sin límite → no recorta', async () => {
+    transaccion()
+    await convertir({ planId: 'BASICO_2' })
+    expect(ajustarEquipoEn).not.toHaveBeenCalled()
+  })
+
+  // C1: ya manda un plan pagado → 409 ANTES de limpiar (la demo queda como estaba).
+  it.each(['CLASICO', 'HIBRIDO'])('C1: ya manda un plan %s → 409 PLAN_YA_ACTIVO sin limpiar ni abrir la transacción', async fuente => {
+    ;(planQueManda as jest.Mock).mockResolvedValue({ fuente, planId: 'PRO' })
+    await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_YA_ACTIVO' })
+    expect(mockCleanDemoData).not.toHaveBeenCalled()
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+
+  // C4 (Codex b1b r1 #4): una respuesta perdida que se reintenta contesta como la primera vez.
+  describe('C4: repetir con planId cuando ya no es demo', () => {
+    const prueba = { ...contrato, tipo: 'PRUEBA', venueId: VENUE_ID }
+    beforeEach(() => {
+      prismaMock.venue.findUniqueOrThrow.mockResolvedValue(convertido as never)
+    })
+
+    it('ya no es demo y TIENE su PRUEBA → éxito con yaExistia, sin limpiar ni transacción', async () => {
+      prismaMock.venue.findFirst.mockResolvedValue({ id: VENUE_ID, status: VenueStatus.PENDING_ACTIVATION } as never)
+      prismaMock.contratoLocal.findFirst.mockResolvedValue(prueba as never)
+      const r = await convertir({ planId: 'BASICO_2' })
+      expect(r).toMatchObject({
+        id: VENUE_ID,
+        canalesEnLineaSinTarifa: [],
+        pruebaLocal: { id: contrato.id, planId: 'BASICO_2', yaExistia: true },
+      })
+      expect(mockCleanDemoData).not.toHaveBeenCalled()
+      expect(prismaMock.$transaction).not.toHaveBeenCalled()
+      expect(prismaMock.contratoLocal.findFirst.mock.calls[0][0]).toMatchObject({ where: { venueId: VENUE_ID, tipo: 'PRUEBA' } })
+    })
+
+    it('ya no es demo y SIN PRUEBA → el 400 de hoy', async () => {
+      prismaMock.venue.findFirst.mockResolvedValue({ id: VENUE_ID, status: VenueStatus.PENDING_ACTIVATION } as never)
+      await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 400 })
+    })
+
+    it('REGRESIÓN: sin planId, ya no es demo → el 400 de hoy aunque tenga PRUEBA', async () => {
+      prismaMock.venue.findFirst.mockResolvedValue({ id: VENUE_ID, status: VenueStatus.PENDING_ACTIVATION } as never)
+      prismaMock.contratoLocal.findFirst.mockResolvedValue(prueba as never)
+      await expect(convertir()).rejects.toMatchObject({ statusCode: 400 })
+    })
+
+    it('la limpieza ve que ya no es demo y la otra pestaña dejó su PRUEBA → éxito con yaExistia', async () => {
+      mockCleanDemoData.mockResolvedValue({ skippedReason: 'NOT_DEMO', canalesEnLineaSinTarifa: [] })
+      prismaMock.contratoLocal.findFirst.mockResolvedValue(prueba as never)
+      const r = await convertir({ planId: 'BASICO_2' })
+      expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: true } })
+    })
+
+    it('el CAS pierde y la otra pestaña dejó su PRUEBA → éxito con yaExistia (no escribe ni restaura)', async () => {
+      transaccion(0)
+      prismaMock.contratoLocal.findFirst.mockResolvedValue(prueba as never)
+      const r = await convertir({ planId: 'BASICO_2' })
+      expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: true } })
+      expect(escribirPruebaLocal).not.toHaveBeenCalled()
+      expect(restaurarLugares).not.toHaveBeenCalled()
+    })
+  })
+
+  // C5 (Codex b1b r1 #5): pedir la prueba nunca corre el paso de Stripe.
+  it('C5: con planId, el servicio no toca Stripe aunque llegue paymentMethodId (el esquema ya lo rechaza)', async () => {
+    transaccion()
+    await convertir({ planId: 'BASICO_2', paymentMethodId: 'pm_test_1' })
+    expect(prismaMock.organization.findUnique).not.toHaveBeenCalled()
   })
 
   it('otra pestaña la convirtió (el CAS no mueve nada) → 409 VENUE_ALREADY_CONVERTED y no escribe la prueba', async () => {
@@ -153,6 +250,13 @@ describe('convertDemoVenue con planId (prueba local)', () => {
 
 describe('convertDemoVenueSchema — planId y ligaToken llegan al servicio', () => {
   const cuerpo = (extra: Record<string, unknown>) => convertDemoVenueSchema.safeParse({ body: { ...documentos, ...extra } })
+
+  it('C5: planId con paymentMethodId → 400 en español', () => {
+    const r = cuerpo({ planId: 'BASICO_2', paymentMethodId: 'pm_test_1' })
+    expect(r.success).toBe(false)
+    expect(!r.success && r.error.issues.map(i => i.message)).toContain('Elige una sola forma de empezar: prueba gratis o tarjeta.')
+    expect(cuerpo({ paymentMethodId: 'pm_test_1' }).success).toBe(true)
+  })
 
   it('los conserva cuando son válidos (validateRequest quita lo que el esquema no declara)', () => {
     const r = cuerpo({ planId: 'BASICO_2', ligaToken: 'x'.repeat(64) })

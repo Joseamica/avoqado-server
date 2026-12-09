@@ -13,7 +13,12 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { aPlanTierDeVenue, tierParaAppsViejas } from '@/services/billing/planOfferV2'
 import { GRACIA_DIAS, planQueManda } from './planQueManda'
 
-export { ajustarEquipoEn, errorDeSeleccion, restaurarLugares } from '@/services/dashboard/seatReconciliation.service'
+export {
+  ajustarEquipoEn,
+  errorDeSeleccion,
+  REINTENTOS_DE_RESTAURAR,
+  restaurarLugares,
+} from '@/services/dashboard/seatReconciliation.service'
 
 export type TipoDeContratoLocal = 'PRUEBA' | 'PREPAGO' | 'CORTESIA' | 'PRORROGA'
 

@@ -19,6 +19,11 @@ jest.mock('@/services/dashboard/planState.service', () => ({
   getPlanState: jest.fn().mockResolvedValue({ hasPlan: true }),
 }))
 jest.mock('stripe')
+jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
+  ...jest.requireActual('@/services/planesLibres/contratoLocal.service'),
+  sincronizarTierDelNegocio: jest.fn().mockResolvedValue(undefined),
+}))
+import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 
 import {
   activateVenuePlan,
@@ -88,6 +93,26 @@ describe('lo que quita cobertura sigue pasando (r5 #6)', () => {
     expect(prismaMock.venueFeature.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ active: false }) }),
     )
+  })
+
+  // C10 (Codex b1b r1 #10): con un plan local vivo, apagar el Pro clásico vuelve a calcular el tier que leen las apps viejas.
+  it('deactivateVenuePlan con un contrato local vivo sincroniza el tier dentro de la misma transacción', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([obligacion('CORTESIA')] as never)
+    prismaMock.contratoLocal.findFirst.mockResolvedValue({ id: 'cloc1' } as never)
+    await deactivateVenuePlan('cven1', 'sa-1')
+    expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, 'cven1', expect.any(Date))
+    const filtro = prismaMock.contratoLocal.findFirst.mock.calls.at(-1)![0] as any
+    expect(filtro.where).toMatchObject({ venueId: 'cven1', endedAt: null })
+    expect(prismaMock.venueFeature.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      (sincronizarTierDelNegocio as jest.Mock).mock.invocationCallOrder[0],
+    )
+  })
+
+  it('REGRESIÓN: deactivateVenuePlan sin contrato local vivo no toca el tier (como antes)', async () => {
+    prismaMock.contratoLocal.findFirst.mockResolvedValue(null as never)
+    ;(sincronizarTierDelNegocio as jest.Mock).mockClear()
+    await deactivateVenuePlan('cven1', 'sa-1')
+    expect(sincronizarTierDelNegocio).not.toHaveBeenCalled()
   })
 
   it('«Asignar plan comp» Gratis (quita el clásico) no pregunta por contratos locales', async () => {

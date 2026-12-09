@@ -11,7 +11,7 @@ import { modalidadDePrueba } from '@/services/billing/modalidadDePrueba'
 import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { derivePlanState, PAID_PLAN_TIER_CODES, IVA_RATE, type PlanStateValue } from '@/services/access/basePlan.service'
 import { getVenueBaseTier } from '@/services/access/basePlan.service'
 import { daAcceso } from '@/services/access/ventanaDeAcceso'
@@ -38,7 +38,13 @@ import { activeGrantWhere } from '@/services/access/capabilityGrants.service'
 import { numeroDeLaVigente } from '../billing/planOffer'
 import { nombresDeLosPlanes, type NombresDeLosPlanes } from '../billing/nombresDeLosPlanes'
 import { exigirCompraNuevaPermitida } from '../billing/cotizacionDeLaOferta'
-import { contratosNuevosQueMandan, type PlanQueManda } from '@/services/planesLibres/planQueManda'
+import {
+  contratosNuevosQueMandan,
+  hayObligacionLocal,
+  MENSAJE_PLAN_LOCAL_PARA_EL_DUENO,
+  PLAN_LOCAL_VIGENTE,
+  type PlanQueManda,
+} from '@/services/planesLibres/planQueManda'
 
 /** Win-back coupon offered in the cancellation confirmation email (see scripts/seed-retention-coupon.ts). */
 const CANCELLATION_WINBACK_COUPON = 'WINBACK_30_1M'
@@ -720,6 +726,10 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
   const step = await prisma.$transaction(
     async tx => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`plan-cancel-intent:${venueId}`}, 0))::text`
+      // C14 (Codex b1b r1 #14): reactivar vuelve a renovar el plan clásico; encima de un plan local vigente (prueba, prepago o
+      // cortesía) se niega con el mismo 409 de B4, ANTES de Stripe. Programar la baja (cancel) sigue pasando siempre.
+      if (!cancel && (await hayObligacionLocal(venueId, new Date(), tx)))
+        throw new AppError(MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, 409, true, PLAN_LOCAL_VIGENTE)
       let wasCanceling = false
       let currentPeriodEnd: Date | null = null
       try {
