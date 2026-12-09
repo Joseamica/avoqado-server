@@ -22,29 +22,31 @@ describe('Pulido de Compras (D56)', () => {
     return { venueId: venue.id, staffId: staff.id, sufijo }
   }
 
+  const alta = (venueId: string, name: string) => createSupplier(venueId, { name, country: 'MX', leadTimeDays: 3 })
+
   // #13: «%» y «_» son letras del nombre, no comodines.
   it.each([
     ['Café 100 Distribuciones', 'Café 100%'],
     ['Lácteos Norte', 'Lácteos_Norte'],
   ])('con «%s» dado de alta, «%s» es otro proveedor', async (existente, nuevo) => {
     const { venueId } = await negocio()
-    await createSupplier(venueId, { name: existente })
+    await alta(venueId, existente)
 
-    await expect(createSupplier(venueId, { name: nuevo })).resolves.toMatchObject({ name: nuevo })
+    await expect(alta(venueId, nuevo)).resolves.toMatchObject({ name: nuevo })
   })
 
   // Sin acentos: la base local es «C» y no cambia la mayúscula de «é».
   it.each(['Cafe 100%', 'A_B', 'Barra\\Fria'])('«%s» sigue repetido aunque cambien las mayúsculas', async name => {
     const { venueId } = await negocio()
-    await createSupplier(venueId, { name })
+    await alta(venueId, name)
 
-    await expect(createSupplier(venueId, { name: name.toUpperCase() })).rejects.toMatchObject({ code: 'SUPPLIER_NAME_ALREADY_EXISTS' })
+    await expect(alta(venueId, name.toUpperCase())).rejects.toMatchObject({ code: 'SUPPLIER_NAME_ALREADY_EXISTS' })
   })
 
   // #6: borrar la nota o la fecha prevista en el panel sí las borra.
   async function ordenConNotaYFecha() {
     const n = await negocio()
-    const supplier = await createSupplier(n.venueId, { name: `Proveedor ${n.sufijo}` })
+    const supplier = await alta(n.venueId, `Proveedor ${n.sufijo}`)
     const rawMaterial = await prisma.rawMaterial.create({
       data: {
         venueId: n.venueId,
