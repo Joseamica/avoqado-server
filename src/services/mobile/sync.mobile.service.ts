@@ -1724,9 +1724,10 @@ async function applyAddItems(
     true,
     dejarHuella ? (tx, ronda) => dejarHuella(tx, ronda) : undefined,
     combos.length > 0 ? soldAt : undefined,
-    // D3 (Codex r9 #1): como la ronda con red del POS, sincroniza el cargo automático por comensales dentro de la ronda y la puerta
-    // compara UNA vez el total final contra el de antes (con la terminal cobrando, espera: RETRY).
-    { desdeLaColaSinRed: true, sincronizarCargosAutomaticos: true },
+    // D3 (Codex r10, hz:bfdfe409:D3): la cola NO sincroniza el cargo automático por comensales. La tablet, sin red, cobra sólo
+    // productos; agregarlo al reproducir dejaba «Por pagar» en una mesa ya cobrada (como Square: lo cobrado sin red manda). El
+    // cargo viejo que esto conserva en una ronda durante un cobro queda como en develop (deuda conocida del cargo automático).
+    { desdeLaColaSinRed: true },
   )
   return {
     id: intent.id,

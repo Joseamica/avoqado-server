@@ -1,6 +1,6 @@
 /**
  * D3 (hz:bfdfe409:D3, Codex r9): la ronda que llega por la cola sin red del POS (`ADD_ITEMS`).
- * #1: el reenvío sincroniza el cargo automático por comensales igual que la ronda con red, con UNA comparación contra el total de antes.
+ * #1 (cambiado en r10): el reenvío NO sincroniza el cargo automático por comensales; respeta lo que la tablet cobró sin red.
  * #2: la réplica de una ronda que YA está guardada entera se confirma sin recalcular ni pasar por la puerta.
  * Postgres real, base aislada elegida por quien corre la suite.
  */
@@ -129,7 +129,24 @@ const ronda = (orderId: string, id: string, chicles: number, extra: any[] = []) 
   payload: { orderId, items: [{ productId: chicleId, quantity: chicles, externalId: `sync:${id}:0` }, ...extra] },
 })
 
-describe('D3 (Codex r9 #1): el reenvío de una ronda por la cola sincroniza el cargo automático como la ronda con red', () => {
+describe('D3 (Codex r10): la ronda de la cola NO sincroniza el cargo automático (respeta lo que la tablet cobró sin red)', () => {
+  it('mesa de 4 abierta sin red: la ronda de la cola no le agrega el cargo por comensales (los $100 cobrados la saldan)', async () => {
+    const o = await cuenta()
+    const regla = await prisma.serviceCharge.create({
+      data: { venueId, name: 'Servicio 4+ sin red', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), autoApplyMinCovers: 4 },
+    })
+    try {
+      await prisma.order.update({ where: { id: o.id }, data: { covers: 4 } })
+      const [ack] = await processIntents(params([ronda(o.id, randomUUID(), 2)]))
+      expect(ack.status).toBe('ACKED')
+      const despues = await foto(o.id)
+      expect(despues.cargos).toEqual([])
+      expect(despues.total).toBe(104)
+    } finally {
+      await prisma.serviceCharge.update({ where: { id: regla.id }, data: { active: false } })
+    }
+  })
+
   /** $100 + un cargo automático de $20 que ya no corresponde (3 comensales, mínimo 4) = $120, con la terminal cobrando $120. */
   async function mesaConCargoViejo() {
     const o = await cuenta()
@@ -155,26 +172,16 @@ describe('D3 (Codex r9 #1): el reenvío de una ronda por la cola sincroniza el c
     return { o, regla, cargo }
   }
 
-  it('una ronda que BAJARÍA la cuenta al irse el cargo viejo ($124 → $104) espera a la terminal (RETRY) y nada cambia', async () => {
+  // Deuda conocida, igual que en develop (docs/audit/deuda-encontrada.md del workspace, D3 r9 #1): con un cargo viejo y la
+  // terminal cobrando, la ronda de la cola sube la cuenta y conserva el cargo. Si algún día la cola lo
+  // sincroniza, esta prueba debe cambiar a propósito (y la tablet sin red tendría que contar el cargo, Codex r10 #2).
+  it('con un cargo viejo y la terminal cobrando, la ronda de la cola entra ($124) y el cargo viejo se queda', async () => {
     const { o, regla, cargo } = await mesaConCargoViejo()
     try {
-      const antes = await foto(o.id)
       const [ack] = await processIntents(params([ronda(o.id, randomUUID(), 2)]))
-      expect(ack).toMatchObject({ status: 'RETRY', errorCode: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE' })
-      expect(await foto(o.id)).toEqual(antes)
-      expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(1)
-    } finally {
-      await prisma.serviceCharge.update({ where: { id: regla.id }, data: { active: false } })
-    }
-  })
-
-  it('una ronda que SUBE la cuenta aunque se vaya el cargo viejo ($120 → $130) entra y el cargo se va', async () => {
-    const { o, regla, cargo } = await mesaConCargoViejo()
-    try {
-      const [ack] = await processIntents(params([ronda(o.id, randomUUID(), 15)]))
       expect(ack.status).toBe('ACKED')
-      expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(0)
-      expect((await foto(o.id)).total).toBe(130)
+      expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(1)
+      expect((await foto(o.id)).total).toBe(124)
     } finally {
       await prisma.serviceCharge.update({ where: { id: regla.id }, data: { active: false } })
     }
