@@ -42,7 +42,7 @@ El inventario es para los negocios que tienen incluida la función de inventario
 
 ## Cómo se calcula el IVA
 
-Cada ingrediente trae su propio *IVA de compra* (*16 %*, *Tasa 0 %* o *Exento*), que se cambia en su ficha: *Inventario* › *Ingredientes* › *Editar*. Un artículo de reventa toma el IVA de venta de su producto. La orden suma el IVA renglón por renglón, por eso ya no hay «Añadir impuesto». Es una estimación: el IVA real es el de la factura del proveedor.
+Cada ingrediente trae su propio *IVA de compra* (*16 %*, *Tasa 0 %* o *Exento*), que se cambia en su ficha: *Inventario* › *Ingredientes* › *Editar*. Un artículo de reventa toma el IVA de venta de su producto; si su producto es de 8 % o tiene el IVA bloqueado, se compra al *16 %*, y si es «No objeto», como *Exento*. La orden suma el IVA renglón por renglón, por eso ya no hay «Añadir impuesto». Es una estimación: el IVA real es el de la factura del proveedor.
 
 Al abrir la orden verás la columna *IVA* de cada renglón y, si hay dos tasas, el desglose por tasa («IVA 16 % sobre $100.00: $16.00» y «Tasa 0 % sobre $100.00»).
 
