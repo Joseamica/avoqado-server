@@ -94,6 +94,9 @@ export class AbandonedOrdersCleanupJob {
   private comboJob: CronJob | null = null
   private readonly liberarCombo: (c: CandidataCombo, umbral: Date) => Promise<DesenlaceDelCombo>
   private readonly ahora: () => number
+  private readonly plazoDeLaVuelta: number
+  /** Qué vuelta manda: una vuelta que venció por plazo y despierta tarde ve que ya no es la suya y se detiene. */
+  private vueltaDelComboActual = 0
   /** Dónde sigue la vuelta del combo; al llegar al final vuelve al principio. */
   private cursorDelCombo: { createdAt: Date; id: string } | null = null
   private comboEnCurso = false
@@ -105,11 +108,14 @@ export class AbandonedOrdersCleanupJob {
       liberarCombo?: (c: CandidataCombo, umbral: Date) => Promise<DesenlaceDelCombo>
       /** Para pruebas: el reloj del presupuesto de la vuelta (ms). */
       ahora?: () => number
+      /** Para pruebas: el plazo total de una vuelta (ms). */
+      plazoDeLaVueltaMs?: number
     } = {},
   ) {
     this.lote = opts.lote ?? LOTE
     this.liberarCombo = opts.liberarCombo ?? liberarComboNoCobrado
     this.ahora = opts.ahora ?? Date.now
+    this.plazoDeLaVuelta = opts.plazoDeLaVueltaMs ?? PLAZO_DE_LA_VUELTA_MS
     this.job = scheduleJob(
       'abandoned-orders-cleanup',
       this.CRON_PATTERN,
@@ -173,62 +179,93 @@ export class AbandonedOrdersCleanupJob {
     const r: ResultadoDelCombo = { revisadas: 0, canceladas: 0, seQuedan: 0, fallaron: 0 }
     if (this.comboEnCurso) return r
     this.comboEnCurso = true
+    // Codex r4 #1: la vuelta entera tiene plazo (menor a los 5 min del cron). Si CUALQUIER espera de adentro no termina (un aviso
+    // después de cancelar, una conexión que no llega), la vuelta regresa, suelta la bandera y la siguiente sigue: una venta atorada
+    // no frena la devolución de los premios de las demás. Lo que quedó esperando corre bajo el candado y la versión de su venta.
+    let plazo: NodeJS.Timeout | undefined
     try {
-      const inicio = this.ahora()
-      const umbral = new Date(Date.now() - PLAZO_SIN_INTENTOS_MS)
-      for (;;) {
-        // Codex r3 #1: con el minuto gastado no se empieza otra página (la primera candidata de la vuelta siempre se procesa).
-        if (r.revisadas > 0 && this.ahora() - inicio >= PRESUPUESTO_DE_LA_VUELTA_MS) return r
-        const cursor = this.cursorDelCombo
-        const sql = await consultaDelCombo(
-          umbral,
-          Prisma.sql`${cursor ? Prisma.sql`AND (o."createdAt", o.id) > (${utcTs(cursor.createdAt)}, ${cursor.id})` : Prisma.empty}
-            ORDER BY o."createdAt" ASC, o.id ASC
-            LIMIT ${this.lote}`,
-        )
-        // Codex r3 #1: la consulta también tiene tope (5 s, como cada cancelación): una lenta no se come la vuelta siguiente.
-        const pagina = await retry(
-          () =>
-            prisma.$transaction(async tx => {
-              await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '5s'`)
-              return tx.$queryRaw<CandidataCombo[]>(sql)
-            }),
-          {
-            retries: 2,
-            initialDelay: 1500,
-            shouldRetry: shouldRetryDbConnectionError,
-            context: 'abandoned-orders-cleanup.findStampCombos',
-          },
-        )
-        for (const c of pagina) {
-          // Codex r2 #1: la primera candidata de la vuelta siempre se procesa (aunque la consulta gastara el minuto): el cursor avanza.
-          if (r.revisadas > 0 && this.ahora() - inicio >= PRESUPUESTO_DE_LA_VUELTA_MS) return r
-          r.revisadas += 1
-          try {
-            const d = await this.liberarCombo(c, umbral)
-            if (d === 'cancelada') r.canceladas += 1
-            else r.seQuedan += 1
-          } catch (error) {
-            r.fallaron += 1
-            conNegocio(c.venueId, () =>
-              logger.warn(`⚠️ [CLEANUP] Could not release stamp combo sale ${c.orderNumber}`, {
-                error: error instanceof Error ? error.message : String(error),
-              }),
-            )
-          }
-          this.cursorDelCombo = { createdAt: c.createdAt, id: c.id }
-        }
-        if (pagina.length < this.lote) {
-          this.cursorDelCombo = null
-          return r
-        }
-      }
+      const vencio = await Promise.race([
+        this.recorrerCombos(r, ++this.vueltaDelComboActual).then(() => false),
+        new Promise<boolean>(resolve => {
+          plazo = setTimeout(() => resolve(true), this.plazoDeLaVuelta)
+          plazo.unref?.()
+        }),
+      ])
+      // La vuelta vencida deja de mandar: si su espera termina después, no sigue junto a la vuelta nueva.
+      if (vencio) this.vueltaDelComboActual += 1
+      if (vencio) logger.warn('⚠️ [CLEANUP] Stamp combo release round hit its deadline; the next round continues', { ...r })
+      return r
     } catch (error) {
       logger.error('❌ [CLEANUP] Error during stamp combo release round:', error)
       return r
     } finally {
+      if (plazo) clearTimeout(plazo)
       this.comboEnCurso = false
       if (r.revisadas > 0) logger.info('🎁 [CLEANUP] Stamp combo release round', r)
+    }
+  }
+
+  /** El recorrido de una vuelta; anota en `r` conforme avanza (la vuelta puede regresar por plazo antes de que termine). */
+  private async recorrerCombos(r: ResultadoDelCombo, vuelta: number): Promise<void> {
+    const sigoYo = () => vuelta === this.vueltaDelComboActual
+    const inicio = this.ahora()
+    const umbral = new Date(Date.now() - PLAZO_SIN_INTENTOS_MS)
+    for (;;) {
+      // Codex r3 #1: con el minuto gastado no se empieza otra página (la primera candidata de la vuelta siempre se procesa).
+      if (r.revisadas > 0 && this.ahora() - inicio >= PRESUPUESTO_DE_LA_VUELTA_MS) return
+      if (!sigoYo()) return
+      const cursor = this.cursorDelCombo
+      const sql = await consultaDelCombo(
+        umbral,
+        Prisma.sql`${cursor ? Prisma.sql`AND (o."createdAt", o.id) > (${utcTs(cursor.createdAt)}, ${cursor.id})` : Prisma.empty}
+          ORDER BY o."createdAt" ASC, o.id ASC
+          LIMIT ${this.lote}`,
+      )
+      // Codex r3 #1 y r4 #1: la consulta también tiene tope. 30 s y no 5: con 5, una base lenta la vencía en cada vuelta y el
+      // cursor no avanzaba nunca; 30 s caben en el plazo de la vuelta y no dejan una conexión esperando para siempre.
+      const pagina = await retry(
+        () =>
+          prisma.$transaction(
+            async tx => {
+              await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '30s'`)
+              return tx.$queryRaw<CandidataCombo[]>(sql)
+            },
+            // El tope de Prisma (5 s por defecto) no debe ganarle al de la consulta.
+            { timeout: 31_000, maxWait: 5_000 },
+          ),
+        {
+          retries: 2,
+          initialDelay: 1500,
+          shouldRetry: shouldRetryDbConnectionError,
+          context: 'abandoned-orders-cleanup.findStampCombos',
+        },
+      )
+      for (const c of pagina) {
+        // Codex r2 #1: la primera candidata de la vuelta siempre se procesa (aunque la consulta gastara el minuto): el cursor avanza.
+        if (!sigoYo()) return
+        if (r.revisadas > 0 && this.ahora() - inicio >= PRESUPUESTO_DE_LA_VUELTA_MS) return
+        r.revisadas += 1
+        // Codex r4 #1: el cursor avanza ANTES de esperar a la candidata: si su espera no termina, la siguiente vuelta sigue con
+        // las de después en vez de volver a ella.
+        this.cursorDelCombo = { createdAt: c.createdAt, id: c.id }
+        try {
+          const d = await this.liberarCombo(c, umbral)
+          if (d === 'cancelada') r.canceladas += 1
+          else r.seQuedan += 1
+        } catch (error) {
+          r.fallaron += 1
+          conNegocio(c.venueId, () =>
+            logger.warn(`⚠️ [CLEANUP] Could not release stamp combo sale ${c.orderNumber}`, {
+              error: error instanceof Error ? error.message : String(error),
+            }),
+          )
+        }
+      }
+      if (!sigoYo()) return
+      if (pagina.length < this.lote) {
+        this.cursorDelCombo = null
+        return
+      }
     }
   }
 
@@ -355,6 +392,8 @@ export class AbandonedOrdersCleanupJob {
 export const PLAZO_SIN_INTENTOS_MS = 10 * 60_000
 /** Tope de cada vuelta: lo que no alcance, lo sigue la siguiente desde el cursor. */
 const PRESUPUESTO_DE_LA_VUELTA_MS = 60_000
+/** Plazo total de una vuelta, pase lo que pase adentro: menor a los 5 min del cron, para que la siguiente nunca se salte. */
+const PLAZO_DE_LA_VUELTA_MS = 4 * 60_000
 /**
  * Sólo ventas de los últimos 7 días: una venta con combo es candidata minutos después de nacer, y así la consulta recorre un rango de
  * `Order_createdAt_idx` (luego `OrderDiscount_orderId_idx` y `StampReward_orderDiscountId_key`) en vez de todos los premios canjeados.

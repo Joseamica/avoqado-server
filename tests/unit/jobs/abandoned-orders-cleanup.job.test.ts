@@ -130,7 +130,7 @@ describe('limpieza · la vuelta propia del combo no cobrado', () => {
     expect(consultas).toHaveLength(2)
   })
 
-  it('Codex r3 #1: la consulta de candidatas va en su propia transacción con statement_timeout de 5 s', async () => {
+  it('Codex r3 #1 y r4 #1: la consulta de candidatas va en su propia transacción con statement_timeout de 30 s', async () => {
     enLaBase([candidata(1)])
     const job = new AbandonedOrdersCleanupJob({ liberarCombo: jest.fn().mockResolvedValue('seQueda') })
     await job.liberarCombosNoCobrados()
@@ -139,8 +139,31 @@ describe('limpieza · la vuelta propia del combo no cobrado', () => {
       ...prismaMock.$executeRawUnsafe.mock.invocationCallOrder.map((n: number) => ['timeout', n] as const),
       ...prismaMock.$queryRaw.mock.invocationCallOrder.map((n: number) => ['consulta', n] as const),
     ].sort((a, b) => a[1] - b[1])
-    expect(prismaMock.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = '5s'`)
+    expect(prismaMock.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = '30s'`)
     expect(orden[0][0]).toBe('timeout')
+  })
+
+  it('Codex r4 #1: una candidata que nunca termina no cuelga la vuelta ni frena a las de después', async () => {
+    enLaBase([1, 2, 3].map(candidata))
+    let despertar: (v: 'cancelada') => void = () => {}
+    const liberar = jest.fn((c: CandidataCombo) =>
+      c.id === 'o-001' ? new Promise<'cancelada'>(resolve => (despertar = resolve)) : Promise.resolve('cancelada' as const),
+    )
+    const job = new AbandonedOrdersCleanupJob({ liberarCombo: liberar, plazoDeLaVueltaMs: 20 })
+    // La primera vuelta se queda en la o-001 (su espera nunca termina): al vencer el plazo regresa en vez de colgarse.
+    const r1 = await job.liberarCombosNoCobrados()
+    expect(r1).toMatchObject({ revisadas: 1, canceladas: 0 })
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Stamp combo release round hit its deadline'), expect.anything())
+    // La siguiente vuelta NO se salta (la bandera se soltó) y sigue con las de después de la atorada: el cursor avanzó antes de esperar.
+    liberar.mockClear()
+    const r2 = await job.liberarCombosNoCobrados()
+    expect(liberar.mock.calls.map(c => c[0].id)).toEqual(['o-002', 'o-003'])
+    expect(r2).toMatchObject({ revisadas: 2, canceladas: 2 })
+    // Si la espera de la vuelta vieja termina tarde, esa vuelta ya no manda: no sigue con otras candidatas ni mueve el cursor.
+    liberar.mockClear()
+    despertar('cancelada')
+    await new Promise(resolve => setImmediate(resolve))
+    expect(liberar).not.toHaveBeenCalled()
   })
 
   it('Codex r3 #1: con el minuto gastado no empieza otra página (ya procesó al menos una candidata)', async () => {
