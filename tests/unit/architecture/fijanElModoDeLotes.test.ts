@@ -129,6 +129,14 @@ function sentenciasDe(archivo: string, funcion: string): { fuente: ts.SourceFile
 }
 
 describe('cada script fija el modo antes de su primera operación de inventario (T11b)', () => {
+  // Que el texto aparezca en algún lado no basta (podría estar en otra función o después de tocar inventario): cada archivo que la
+  // guardia de arriba detecta tiene su lugar revisado en ORDEN (por el árbol del código), o es una excepción con su porqué.
+  it('🔴 todo archivo que importa directo un lector está en ORDEN o en EXCEPCIONES (T11b r1)', () => {
+    const enOrden = new Set(ORDEN.map(o => o.archivo))
+    const sinRevisar = CANDIDATOS.filter(f => lectoresQueImporta(f).length > 0 && !enOrden.has(f) && !(f in EXCEPCIONES))
+    expect(sinRevisar).toEqual([])
+  })
+
   it.each(ORDEN)('$archivo: en $funcion, antes de «$primera»', ({ archivo, funcion, cliente, primera }) => {
     const { fuente, sentencias } = sentenciasDe(archivo, funcion)
     const textos = sentencias.map(s => s.getText(fuente).replace(/\s+/g, ' '))

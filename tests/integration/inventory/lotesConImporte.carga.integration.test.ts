@@ -11,7 +11,7 @@
  * La carga toca TODOS los lotes de la base: cada prueba fotografía su importe antes y lo regresa después, y deja la fila `lotes` sin
  * fechas, sin fila `deuda` y el interruptor en memoria apagado, también si falla.
  */
-import { BatchStatus, Prisma, RawMaterialMovementType, Unit } from '@prisma/client'
+import { BatchStatus, Prisma, PrismaClient, RawMaterialMovementType, Unit } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
 import { computePeriodCogsCents } from '@/services/fiscal/cogs.service'
@@ -803,5 +803,55 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
       if (variableAntes === undefined) delete process.env.IMPORTE_DE_LOTES
       else process.env.IMPORTE_DE_LOTES = variableAntes
     }
+  })
+
+  // ── T11b r1: una base anterior a F1, SIN la tabla del interruptor (Ruling R34) ─────────────────────────
+  //
+  // Cómo se arma, sin romperle la base a los demás archivos: NO se renombra ni se borra la tabla de `public`. Se abre un SEGUNDO cliente
+  // de Prisma a la MISMA base con `?schema=<esquema vacío>`, que pone ese esquema como único `search_path` de sus conexiones:
+  // `"ValuationSwitch"` no existe ahí (42P01 real de Postgres) y las funciones del candado y del reloj siguen en `pg_catalog`. Si la
+  // prueba muere a la mitad, sólo queda un esquema vacío de nombre fijo, que la siguiente corrida borra al empezar; la tabla de `public`
+  // nunca se tocó.
+  it('T11b r1 (R34): sin la tabla, fijarModoDesdeLaBase no lanza y deja la memoria apagada; encenderAlArrancar SÍ lanza', async () => {
+    const ESQUEMA = 't11b_base_anterior_a_f1'
+    const url = new URL(process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL ?? '')
+    url.searchParams.set('schema', ESQUEMA)
+    url.searchParams.set('connection_limit', '2')
+    const filaAntes = await filaLotes()
+    await prisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${ESQUEMA}" CASCADE`)
+    await prisma.$executeRawUnsafe(`CREATE SCHEMA "${ESQUEMA}"`)
+    const viejo = new PrismaClient({ datasources: { db: { url: url.toString() } } })
+    try {
+      // La misma base que la del resto del archivo, y de verdad sin la tabla a la vista.
+      const [{ base, ruta }] = await viejo.$queryRaw<Array<{ base: string; ruta: string }>>`
+        SELECT current_database() AS base, current_setting('search_path') AS ruta`
+      const [{ base: laDeSiempre }] = await prisma.$queryRaw<Array<{ base: string }>>`SELECT current_database() AS base`
+      expect(base).toBe(laDeSiempre)
+      expect(ruta).toContain(ESQUEMA)
+      const [{ existe }] = await viejo.$queryRaw<Array<{ existe: string | null }>>`SELECT to_regclass('"ValuationSwitch"')::text AS existe`
+      expect(existe).toBeNull()
+
+      fijarInterruptorDeLotes(new Date()) // lo que hubiera en memoria: debe quedar apagado
+      logger.info.mockClear()
+      logger.error.mockClear()
+      const modos = await fijarModoDesdeLaBase(viejo)
+      expect(modos).toEqual([{ id: 'lotes', modo: 'apagado', motivo: 'base-anterior-a-f1', loadedAt: null }])
+      expect(interruptorDeLotes()).toEqual({ prendido: false, loadedAt: null })
+      expect(logger.info).toHaveBeenCalledTimes(1)
+      expect(logger.info.mock.calls[0][0]).toMatch(/es anterior a F1; se trabaja como hoy/)
+      expect(logger.error).not.toHaveBeenCalled()
+
+      // El arranque del servidor no cambia: sin la tabla, no arranca (con el error tal como llega de Prisma).
+      fijarInterruptorDeLotes(null)
+      const error = await encenderAlArrancar(viejo, { variables: PIDE }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(Prisma.PrismaClientKnownRequestError)
+      expect(error).toMatchObject({ code: 'P2010', meta: { code: '42P01' } })
+      expect(interruptorDeLotes()).toEqual({ prendido: false, loadedAt: null })
+    } finally {
+      await viejo.$disconnect()
+      await prisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${ESQUEMA}" CASCADE`)
+    }
+    // La tabla de verdad y su fila `lotes` siguen como estaban.
+    expect(await filaLotes()).toEqual(filaAntes)
   })
 })

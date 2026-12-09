@@ -6,6 +6,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { Prisma } from '@prisma/client'
 import ts from 'typescript'
 
 import logger from '@/config/logger'
@@ -146,7 +147,7 @@ describe('el arranque del servidor (T11)', () => {
  * T11b: la transacción de la carga contra un Postgres de mentira. Contesta por el texto de cada sentencia: el candado, las filas de
  * `ValuationSwitch`, el reloj y el UPDATE que confirma. Guarda cada sentencia para poder decir qué se escribió.
  */
-function baseDeMentira(filas: Array<{ id: string; loadedAt: Date | null; boletoHasta: Date | null }>) {
+function baseDeMentira(filas: Array<{ id: string; loadedAt: Date | null; boletoHasta: Date | null }>, alLeer?: Error) {
   const escrituras: string[] = []
   const tx = {
     $queryRaw: jest.fn(async (partes: TemplateStringsArray) => {
@@ -156,7 +157,10 @@ function baseDeMentira(filas: Array<{ id: string; loadedAt: Date | null; boletoH
         escrituras.push(sql)
         return [{ loadedAt: AHORA }]
       }
-      if (sql.includes('FROM "ValuationSwitch"')) return filas
+      if (sql.includes('FROM "ValuationSwitch"')) {
+        if (alLeer) throw alLeer
+        return filas
+      }
       if (sql.includes('clock_timestamp() AS ahora')) return [{ ahora: AHORA }]
       throw new Error(`sentencia inesperada: ${sql}`)
     }),
@@ -222,6 +226,7 @@ describe('fijarModoDesdeLaBase: un proceso que no es el servidor fija la memoria
 
 describe('encenderAlArrancar: los menores de la revisión (T11b)', () => {
   beforeEach(() => fijarInterruptorDeLotes(null))
+  afterAll(() => fijarInterruptorDeLotes(null)) // el último caso la deja prendida (menor 6, T11b r1)
 
   it('m1: la transacción de la carga pide READ COMMITTED explícito (no el nivel por omisión de la base)', async () => {
     expect(TRANSACCION_DE_LA_CARGA).toEqual({ timeout: 60_000, maxWait: 10_000, isolationLevel: 'ReadCommitted' })
@@ -258,5 +263,87 @@ describe('encenderAlArrancar: los menores de la revisión (T11b)', () => {
     expect(base.escrituras).toHaveLength(2)
     expect(modos).toEqual([{ id: 'lotes', modo: 'prendido', motivo: 'cargo', loadedAt: AHORA }])
     expect(interruptorDeLotes()).toEqual({ prendido: true, loadedAt: AHORA })
+  })
+})
+
+/**
+ * Cómo llega por Prisma (6.19.3) una tabla que no existe, leída con `$queryRaw` dentro de la transacción interactiva: MEDIDO contra
+ * Postgres real (T11b r1), no supuesto. `P2010` («Raw query failed») con el código de Postgres en `meta.code`.
+ */
+const errorDePrisma = (code: string, metaCode: string, mensaje: string) =>
+  new Prisma.PrismaClientKnownRequestError(
+    `\nInvalid \`prisma.$queryRaw()\` invocation:\n\n\nRaw query failed. Code: \`${metaCode}\`. Message: \`${mensaje}\``,
+    { code, clientVersion: '6.19.3', meta: { code: metaCode, message: mensaje } },
+  )
+const SIN_LA_TABLA = () => errorDePrisma('P2010', '42P01', 'relation "ValuationSwitch" does not exist')
+
+describe('una base anterior a F1, sin la tabla del interruptor (T11b r1, R34)', () => {
+  beforeEach(() => {
+    fijarInterruptorDeLotes(new Date('2029-01-01T00:00:00.000Z')) // lo que hubiera en memoria: debe quedar apagado
+    ;(logger.info as jest.Mock).mockClear()
+    ;(logger.error as jest.Mock).mockClear()
+  })
+  afterAll(() => fijarInterruptorDeLotes(null))
+
+  it('fijarModoDesdeLaBase: no lanza, deja la memoria apagada y lo dice en UNA línea informativa (ningún error)', async () => {
+    const base = baseDeMentira([], SIN_LA_TABLA())
+    const modos = await fijarModoDesdeLaBase(base.prisma)
+    expect(modos).toEqual([{ id: 'lotes', modo: 'apagado', motivo: 'base-anterior-a-f1', loadedAt: null }])
+    expect(interruptorDeLotes()).toEqual({ prendido: false, loadedAt: null })
+    expect(base.escrituras).toEqual([])
+    expect(logger.info).toHaveBeenCalledTimes(1)
+    expect((logger.info as jest.Mock).mock.calls[0][0]).toMatch(/no tiene el interruptor de lotes: es anterior a F1; se trabaja como hoy/)
+    expect(logger.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['otra tabla que no existe (42P01 de otra relación)', errorDePrisma('P2010', '42P01', 'relation "OtraTabla" does not exist')],
+    ['sin permiso (42501)', errorDePrisma('P2010', '42501', 'permission denied for table ValuationSwitch')],
+    ['se acabó el tiempo (57014)', errorDePrisma('P2010', '57014', 'canceling statement due to statement timeout')],
+    ['otro código de Prisma con 42P01 en meta', errorDePrisma('P2021', '42P01', 'relation "ValuationSwitch" does not exist')],
+    ['un error que no es de Prisma con el mismo texto', new Error('relation "ValuationSwitch" does not exist')],
+  ])('fijarModoDesdeLaBase con %s: LANZA', async (_caso, error) => {
+    await expect(fijarModoDesdeLaBase(baseDeMentira([], error).prisma)).rejects.toBe(error)
+  })
+
+  it('fijarModoDesdeLaBase sin conexión (falla al abrir la transacción): LANZA', async () => {
+    const falla = new Error('no se pudo conectar')
+    const prisma = { $transaction: jest.fn().mockRejectedValue(falla) } as never as Parameters<typeof encenderAlArrancar>[0]
+    await expect(fijarModoDesdeLaBase(prisma)).rejects.toBe(falla)
+  })
+
+  it('🔴 encenderAlArrancar (el arranque del servidor) con la tabla faltante: SIGUE lanzando, y no toca la memoria', async () => {
+    const error = SIN_LA_TABLA()
+    await expect(encenderAlArrancar(baseDeMentira([], error).prisma, { variables: {} })).rejects.toBe(error)
+    expect(interruptorDeLotes()).toEqual({ prendido: true, loadedAt: new Date('2029-01-01T00:00:00.000Z') })
+    expect(logger.info).not.toHaveBeenCalled()
+  })
+})
+
+describe('el log cuando falla (T11b r1, menor 1)', () => {
+  beforeEach(() => {
+    fijarInterruptorDeLotes(null)
+    ;(logger.error as jest.Mock).mockClear()
+  })
+  afterAll(() => fijarInterruptorDeLotes(null))
+
+  it('un script (fijarModoDesdeLaBase) que falla registra un mensaje neutral, sin hablar de arrancar ni de cargar', async () => {
+    const falla = new Error('la base no contesta')
+    const prisma = { $transaction: jest.fn().mockRejectedValue(falla) } as never as Parameters<typeof encenderAlArrancar>[0]
+    await expect(fijarModoDesdeLaBase(prisma)).rejects.toBe(falla)
+    expect(logger.error).toHaveBeenCalledTimes(1)
+    const [mensaje, datos] = (logger.error as jest.Mock).mock.calls[0]
+    expect(mensaje).toBe('Lotes con importe: no se pudo fijar el modo de lotes')
+    expect(datos).toEqual({ error: falla })
+  })
+
+  it.each([
+    ['fijarModoDesdeLaBase', (p: Parameters<typeof encenderAlArrancar>[0]) => fijarModoDesdeLaBase(p)],
+    ['encenderAlArrancar', (p: Parameters<typeof encenderAlArrancar>[0]) => encenderAlArrancar(p, { variables: {} })],
+  ])('%s con una fila que no conoce, ya cargada: el 🚨 sale UNA sola vez', async (_quien, llamar) => {
+    const base = baseDeMentira([fila('lotes'), fila('deuda', { loadedAt: antes(1) })])
+    await expect(llamar(base.prisma)).rejects.toThrow(/no conoce «deuda»/)
+    expect(logger.error).toHaveBeenCalledTimes(1)
+    expect((logger.error as jest.Mock).mock.calls[0][0]).toMatch(/^🚨 Lotes con importe: este binario no conoce «deuda»/)
   })
 })

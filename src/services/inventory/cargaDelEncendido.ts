@@ -107,11 +107,25 @@ export function decidirModo(e: {
   }
 }
 
-export type Motivo = MotivoDeLaDecision | 'cargo' | 'boleto-vencio-a-media-carga'
+export type Motivo = MotivoDeLaDecision | 'cargo' | 'boleto-vencio-a-media-carga' | 'base-anterior-a-f1'
 export type ModoAlArrancar = { id: string; modo: 'prendido' | 'apagado'; motivo: Motivo; loadedAt: Date | null }
 
 /** El boleto venció entre la decisión y la confirmación: se deshace la carga y se arranca apagado (no es un error de arranque). */
 class BoletoVencioAMediaCarga extends Error {}
+
+/** La base trae una fila cargada que este binario no conoce. Ya salió su 🚨 en el log: quien la atrapa no la vuelve a registrar. */
+class NoConoceUnInterruptorCargado extends Error {}
+
+/**
+ * La base no tiene la tabla del interruptor: es anterior a F1 (Ruling R34). Así llega por Prisma 6 un `$queryRaw` dentro de la
+ * transacción (medido contra Postgres, T11b r1): `P2010` con el código de Postgres `42P01` en `meta.code`, y el nombre de la tabla en
+ * el mensaje (en el idioma que sea, el nombre va). Cualquier otro error NO es esto.
+ */
+function esBaseSinElInterruptor(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2010') return false
+  const meta = error.meta as { code?: unknown; message?: unknown } | undefined
+  return meta?.code === '42P01' && typeof meta.message === 'string' && meta.message.includes('ValuationSwitch')
+}
 
 /**
  * Esperar el candado cuenta contra el reloj de la transacción; la carga tiene 60 s explícitos (no los 5 s por omisión de Prisma). READ
@@ -134,6 +148,7 @@ const POR_QUE: Record<Motivo, string> = {
   'sin-boleto': 'no cargó: sin boleto',
   'boleto-vencido': 'no cargó: el boleto ya venció',
   'boleto-vencio-a-media-carga': 'no cargó: el boleto venció mientras cargaba (se deshizo)',
+  'base-anterior-a-f1': 'la base no tiene el interruptor: es anterior a F1',
 }
 
 /**
@@ -143,14 +158,26 @@ const POR_QUE: Record<Motivo, string> = {
  * el binario (las pruebas pasan otro). `antesDeConfirmar`: SÓLO PRUEBAS — corre dentro de la transacción después de cargar y antes de
  * confirmar, para aparcarla o hacerla fallar a media carga.
  */
-export async function encenderAlArrancar(
-  prisma: Pick<PrismaClient, '$transaction'>,
-  o: {
-    variables: Readonly<Record<string, string | undefined>>
-    interruptores?: readonly InterruptorConocido[]
-    antesDeConfirmar?: (tx: Tx) => Promise<void>
-  },
-): Promise<ModoAlArrancar[]> {
+export async function encenderAlArrancar(prisma: Pick<PrismaClient, '$transaction'>, o: OpcionesDelEncendido): Promise<ModoAlArrancar[]> {
+  try {
+    return await decidirCargarYFijar(prisma, o)
+  } catch (error) {
+    // El arranque reintenta sin decir por qué; aquí queda el porqué de CADA intento (salvo la fila desconocida, que ya dijo el suyo).
+    if (!(error instanceof NoConoceUnInterruptorCargado)) {
+      logger.error('Lotes con importe: la carga del encendido falló (no arranca; el siguiente intento la repite)', { error })
+    }
+    throw error
+  }
+}
+
+type OpcionesDelEncendido = {
+  variables: Readonly<Record<string, string | undefined>>
+  interruptores?: readonly InterruptorConocido[]
+  antesDeConfirmar?: (tx: Tx) => Promise<void>
+}
+
+/** El cuerpo común del arranque y de `fijarModoDesdeLaBase`: decide, carga si toca y fija la memoria. Lanza sin registrar (cada quien dice lo suyo). */
+async function decidirCargarYFijar(prisma: Pick<PrismaClient, '$transaction'>, o: OpcionesDelEncendido): Promise<ModoAlArrancar[]> {
   const interruptores = o.interruptores ?? INTERRUPTORES_DEL_BINARIO
   const conocidos = interruptores.map(i => ({ id: i.id, pideLaCarga: o.variables[i.variable] === i.pide }))
 
@@ -168,7 +195,7 @@ export async function encenderAlArrancar(
           `Lotes con importe: este binario no conoce ${decision.desconocidas.map(id => `«${id}»`).join(', ')}, ya cargada en la base ` +
           `(conoce: ${interruptores.map(i => i.id).join(', ')}). No arranca: hay que publicar una versión que la conozca.`
         logger.error(`🚨 ${mensaje}`)
-        throw new Error(mensaje)
+        throw new NoConoceUnInterruptorCargado(mensaje)
       }
 
       modos = decision.interruptores.map(
@@ -194,11 +221,7 @@ export async function encenderAlArrancar(
       }
     }, TRANSACCION_DE_LA_CARGA)
   } catch (error) {
-    if (!(error instanceof BoletoVencioAMediaCarga)) {
-      // El arranque reintenta sin decir por qué; aquí queda el porqué de CADA intento.
-      logger.error('Lotes con importe: la carga del encendido falló (no arranca; el siguiente intento la repite)', { error })
-      throw error
-    }
+    if (!(error instanceof BoletoVencioAMediaCarga)) throw error
     // Postgres deshizo la carga entera: lo ya cargado antes sigue prendido (su marca no cambió); lo que iba a cargar, apagado como hoy.
     modos = modos.map(
       (m): ModoAlArrancar => (m.motivo === 'cargo' ? { ...m, modo: 'apagado', motivo: 'boleto-vencio-a-media-carga', loadedAt: null } : m),
@@ -222,7 +245,23 @@ export async function encenderAlArrancar(
  * la memoria, con la misma regla del arranque, ANTES de tocar inventario. NUNCA carga: no lee ninguna variable, así que ni con
  * `IMPORTE_DE_LOTES=prendido` en el entorno y un boleto vigente un script puede disparar la carga. Con una fila que el binario no
  * conoce y ya cargada, lanza: el script falla antes de tocar nada.
+ *
+ * Una base SIN la tabla del interruptor es anterior a F1 (Ruling R34): ahí nada está cargado, así que se trabaja como hoy (apagado) y
+ * el script sigue. Se decide FUERA de la transacción, ya cerrada (un error de SQL la aborta). Cualquier otro error lanza. El arranque
+ * del servidor (`encenderAlArrancar`) NO hace esto: sin la tabla no arranca.
  */
-export function fijarModoDesdeLaBase(prisma: Pick<PrismaClient, '$transaction'>): Promise<ModoAlArrancar[]> {
-  return encenderAlArrancar(prisma, { variables: {} })
+export async function fijarModoDesdeLaBase(prisma: Pick<PrismaClient, '$transaction'>): Promise<ModoAlArrancar[]> {
+  try {
+    return await decidirCargarYFijar(prisma, { variables: {} })
+  } catch (error) {
+    if (esBaseSinElInterruptor(error)) {
+      for (const i of INTERRUPTORES_DEL_BINARIO) i.fijar(null)
+      logger.info('Lotes con importe: la base no tiene el interruptor de lotes: es anterior a F1; se trabaja como hoy (apagado)')
+      return INTERRUPTORES_DEL_BINARIO.map(
+        (i): ModoAlArrancar => ({ id: i.id, modo: 'apagado', motivo: 'base-anterior-a-f1', loadedAt: null }),
+      )
+    }
+    if (!(error instanceof NoConoceUnInterruptorCargado)) logger.error('Lotes con importe: no se pudo fijar el modo de lotes', { error })
+    throw error
+  }
 }
