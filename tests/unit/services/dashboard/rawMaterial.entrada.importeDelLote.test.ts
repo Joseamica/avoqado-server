@@ -1,7 +1,8 @@
 /**
  * «Lotes con importe», F1, T5 (hz:77bc0e80:D41): los lotes que nacen en `rawMaterial.service` reciben su importe prendido.
  *  - E14 ajuste que agrega: `centavos(costo vigente × cantidad)`; su movimiento lleva ese importe.
- *  - E15/E16 regreso de un reembolso (provisional, T8): `centavos(valor del regreso)`; su movimiento lleva ese importe.
+ *  - E15 regreso de un reembolso de una venta DE ANTES de la carga (T8b): el movimiento queda como hoy (4 decimales) y sólo el lote
+ *    va a centavos, sin las columnas del regreso. La venta NUEVA: rawMaterial.adjustStock.regreso.test.ts.
  *  - E21 alta con existencia: `centavos(existencia × costo)`; su movimiento, que hoy no lleva `costImpact`, lleva ese importe.
  * Apagado no pasa nada nuevo: los datos del lote y el movimiento son los de hoy.
  */
@@ -30,6 +31,8 @@ jest.mock('@/utils/prismaClient', () => ({
     rawMaterialMovement: { create: jest.fn() },
     lowStockAlert: { findFirst: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(), // la clase de la venta del regreso (T8b): la lee dentro de la transacción
+    $executeRaw: jest.fn(),
   },
 }))
 jest.mock('@/services/dashboard/notification.service', () => ({ sendLowStockAlertNotification: jest.fn() }))
@@ -85,13 +88,17 @@ describe('E14 ajuste que agrega', () => {
   })
 })
 
-describe('E15/E16 regreso de un reembolso (provisional, T8)', () => {
+// La venta NUEVA (lote = crédito = costImpact en centavos, con sus columnas) está fijada en
+// rawMaterial.adjustStock.regreso.test.ts («D33 de una venta nueva»).
+describe('E15 regreso de un reembolso de una venta de antes de la carga (T8b)', () => {
   const regreso = { postingLineId: 'pl-1', orderId: 'o-1', orderItemId: 'oi-1' }
   const ajuste = { quantity: 3, type: RawMaterialMovementType.ADJUSTMENT } as any
 
-  beforeEach(() =>
-    (valorDelRegreso as jest.Mock).mockResolvedValue({ valor: new Decimal('10.0049'), porUnidad: new Decimal('3.33496667') }),
-  )
+  beforeEach(() => {
+    ;(valorDelRegreso as jest.Mock).mockResolvedValue({ valor: new Decimal('10.0049'), porUnidad: new Decimal('3.33496667') })
+    // Sin regresos guardados y con una salida de antes de la carga: la clase es DE_ANTES.
+    ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([{ regresosNuevos: null, salidaDeAntes: true }])
+  })
 
   it('apagado: el costo del lote y el movimiento son los del regreso, como hoy', async () => {
     await adjustStock(VENUE, RM, ajuste, 'staff-1', regreso)
@@ -102,13 +109,15 @@ describe('E15/E16 regreso de un reembolso (provisional, T8)', () => {
     expect(new Decimal(movimiento().costImpact).toString()).toBe('10.0049')
   })
 
-  it('prendido: importe = centavos(valor del regreso) = $10.00, y el movimiento lleva ese importe', async () => {
+  it('prendido: el lote nace con centavos(valor) = $10.00; el movimiento queda como hoy ($10.0049) y sin las columnas del regreso', async () => {
     fijarInterruptorDeLotes(new Date())
 
     await adjustStock(VENUE, RM, ajuste, 'staff-1', regreso)
 
     expect(new Decimal(datosDelLote().importe).toString()).toBe('10')
-    expect(new Decimal(movimiento().costImpact).toString()).toBe('10')
+    expect(new Decimal(movimiento().costImpact).toString()).toBe('10.0049')
+    for (const columna of ['cogsCredit', 'cogsCreditQuantity', 'cogsCreditAfterReversal']) expect(movimiento()).not.toHaveProperty(columna)
+    expect(prisma.$executeRaw).not.toHaveBeenCalled() // no guarda crédito
   })
 })
 
