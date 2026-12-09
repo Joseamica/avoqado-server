@@ -1332,6 +1332,11 @@ describe('tarjetas de regalo: los automáticos no tocan una cuenta con renglones
 describe('D5: la ruta vieja de cupón aparta como la venta nueva (Codex r3 #1 y #3)', () => {
   it('una cuenta que ya trae otro cupón no acepta un segundo: el canje es uno por orden', async () => {
     tx.order.findUnique.mockResolvedValue({ ...order(), orderDiscounts: [{ id: 'od-a', couponCodeId: 'otro' }] })
+    // hz:b269897f:D16: como la base, «¿TEN ya está entre los cupones de la cuenta?» no lo encuentra (la cuenta trae `otro`).
+    const cupon = await tx.couponCode.findFirst()
+    tx.couponCode.findFirst.mockImplementation(async (a?: { where?: { id?: { in?: string[] } } }) =>
+      a?.where?.id?.in && !a.where.id.in.includes(cupon.id) ? null : cupon,
+    )
     expect(await tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')).toMatchObject({
       success: false,
       error: 'Esta cuenta ya tiene un cupón. Quítalo antes de aplicar otro.',
