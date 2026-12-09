@@ -458,7 +458,7 @@ describe('D14 · receta en negativo: venta → negativo → entrada → cuadre',
     expect(await cuadre(rm)).toEqual({ saldo: 3, sumaLotes: 3, cuadra: true })
   })
 
-  it('dos liberaciones del mismo lote a la vez: una gana, la otra contesta 409 y no suma dos veces', async () => {
+  it('dos liberaciones del mismo lote a la vez: una gana, la otra se rechaza y no suma dos veces', async () => {
     const rm = await insumo({ stock: 5, lotes: [5] })
     const [lote] = await lotesDe(rm)
     await quarantineBatch(venueId, lote.id, 'Revisión de calidad')
@@ -469,7 +469,10 @@ describe('D14 · receta en negativo: venta → negativo → entrada → cuadre',
     ])
 
     expect(resultados.filter(r => r.status === 'fulfilled')).toHaveLength(1)
-    expect((resultados.find(r => r.status === 'rejected') as PromiseRejectedResult).reason).toMatchObject({ statusCode: 409 })
+    // Si se cruzan, la segunda espera el candado y contesta 409; si arranca cuando la primera ya terminó, la revisión de
+    // antes del candado contesta 400 («no está retenido»). Depende de cómo agende Postgres las dos: las dos respuestas dicen
+    // «no se liberó dos veces», que es lo que importa (D50, hz:77bc0e80:D50: falló 1 de 12,940 en el CI del PR #894).
+    expect([400, 409]).toContain((resultados.find(r => r.status === 'rejected') as PromiseRejectedResult).reason.statusCode)
     expect(await cuadre(rm)).toEqual({ saldo: 5, sumaLotes: 5, cuadra: true })
   })
 

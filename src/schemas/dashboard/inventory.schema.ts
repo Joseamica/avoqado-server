@@ -15,6 +15,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { WASTE_REASON_CODES } from '../../services/shared/wasteReasons'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../../services/inventory/decimalesDelCosto'
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
+import { loQueVioEsValido, MENSAJE_LO_QUE_VIO } from '../../services/shared/llaveDeLaRecepcion'
 import { ClassLayoutConfigSchema, ProductBodyBase } from './menu.schema'
 
 // Some legacy products and raw materials in production use non-cuid-v1 IDs
@@ -532,6 +533,13 @@ export const UpdatePurchaseOrderSchema = z.object({
   }),
 })
 
+// Lo que vio quien capturó: el «Ya recibidos» del renglón (hz:b269897f:D1, dirección 1). Opcional; `null` = sin dato, como hoy.
+const loQueVioSchema = z
+  .number({ invalid_type_error: MENSAJE_LO_QUE_VIO })
+  .nullable()
+  .optional()
+  .refine(v => v == null || loQueVioEsValido(v), MENSAJE_LO_QUE_VIO)
+
 export const ReceivePurchaseOrderSchema = z.object({
   params: z.object({
     venueId: z.string().cuid(),
@@ -543,6 +551,7 @@ export const ReceivePurchaseOrderSchema = z.object({
       z.object({
         purchaseOrderItemId: z.string().cuid(),
         quantityReceived: z.number().positive(),
+        quantityReceivedBefore: loQueVioSchema,
       }),
     ),
   }),
@@ -620,6 +629,7 @@ export const UpdatePurchaseOrderItemStatusSchema = z.object({
   body: z.object({
     receiveStatus: z.nativeEnum(PurchaseOrderItemStatus),
     quantityReceived: z.number().min(0).optional(), // For RECEIVED status
+    quantityReceivedBefore: loQueVioSchema,
     notes: z.string().optional(),
     // Fecha en que se recibió la mercancía (opcional). Si no viene, se usa la fecha actual.
     // Sólo aplica cuando la transición resulta en stock entrante (→ RECEIVED).

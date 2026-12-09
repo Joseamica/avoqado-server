@@ -9,6 +9,7 @@ import { NextFunction, Request, Response } from 'express'
 import { z } from 'zod'
 import { BadRequestError } from '../../errors/AppError'
 import { motivosDeZod } from '../../utils/zodEnEspanol'
+import type { SesionDelPanel } from '../../services/access/duenoDeEstaOrganizacion'
 import {
   assertPaymentActivationAccess,
   getPaymentActivation,
@@ -69,16 +70,16 @@ export const paymentActivationProfileSchema = z.object({
     .optional(),
 })
 
-function actor(req: Request): { userId: string; role?: string } {
-  const ctx = (req as unknown as { authContext?: { userId?: string; role?: string } }).authContext
+function actor(req: Request): { userId: string; role?: string; sesion: SesionDelPanel } {
+  const ctx = (req as unknown as { authContext?: { userId?: string; role?: string } & SesionDelPanel }).authContext
   if (!ctx?.userId) throw new BadRequestError('Necesitas iniciar sesión')
-  return { userId: ctx.userId, role: ctx.role }
+  return { userId: ctx.userId, role: ctx.role, sesion: ctx }
 }
 
 export async function getActivation(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { userId, role } = actor(req)
-    await assertPaymentActivationAccess(req.params.venueId, userId, role)
+    const { userId, role, sesion } = actor(req)
+    await assertPaymentActivationAccess(req.params.venueId, userId, role, sesion)
     res.json({ success: true, data: await getPaymentActivation(req.params.venueId) })
   } catch (error) {
     next(error)
@@ -87,8 +88,8 @@ export async function getActivation(req: Request, res: Response, next: NextFunct
 
 export async function updateProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { userId, role } = actor(req)
-    const { organizationId } = await assertPaymentActivationAccess(req.params.venueId, userId, role)
+    const { userId, role, sesion } = actor(req)
+    const { organizationId } = await assertPaymentActivationAccess(req.params.venueId, userId, role, sesion)
     const parsed = paymentActivationProfileSchema.safeParse(req.body)
     if (!parsed.success) {
       throw new BadRequestError(motivosDeZod(parsed.error.issues), 'INVALID_PAYMENT_ACTIVATION')

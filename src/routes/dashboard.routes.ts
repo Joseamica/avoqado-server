@@ -10189,6 +10189,17 @@ router.get(
  *               version:
  *                 type: string
  *                 description: La `version` del GET (`updatedAt` de la fila o `fabrica`). Si el puesto cambió desde entonces, 409 EDITOR_DESACTUALIZADO.
+ *               apariencia:
+ *                 type: object
+ *                 description: D12 (rumbo C). La Apariencia del puesto en el MISMO guardado y la misma transacción; sólo los campos que el dueño tocó. Pide `role-config:update` y va con `versionApariencia`.
+ *                 properties:
+ *                   displayName: { type: string, maxLength: 50 }
+ *                   description: { type: string, maxLength: 200, description: 'vacía = sin descripción' }
+ *                   color: { type: string, nullable: true, description: '#RRGGBB, o null para quitarlo' }
+ *                   showAsSeller: { type: boolean }
+ *               versionApariencia:
+ *                 type: string
+ *                 description: 'La `versionApariencia` del GET (`updatedAt` de su fila o `fabrica`). Si cambió, 409 EDITOR_DESACTUALIZADO y no se escribe nada. También sin `apariencia` (sólo casillas): un cambio ajeno del nombre da 409.'
  *     responses:
  *       200:
  *         description: Permissions updated successfully
@@ -10224,6 +10235,12 @@ router.put(
  *         required: true
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: versionApariencia
+ *         required: false
+ *         schema:
+ *           type: string
+ *         description: D12 (opcional). La `versionApariencia` que leyó el editor; si otra persona cambió la Apariencia, 409 EDITOR_DESACTUALIZADO.
  *     responses:
  *       200:
  *         description: Reverted to default permissions

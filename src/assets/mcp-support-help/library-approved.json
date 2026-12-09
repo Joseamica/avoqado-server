@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T13:37:04.632Z",
-  "approvedHash": "f8ae3b12e8a230603cf7740c9dfbce8b196f9e83da49ac4072f2f834cd7218af",
+  "approvedAt": "2026-12-09T03:27:50.870Z",
+  "approvedHash": "8630ea0a51450a4f82339c04fa19569017a6557a20f039ee8242f9574eb7b8d7",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "a832229b0309e61c8e359dd65c696304938dac29d78a978940168fe5db823602",
+      "sha256": "e7d3c61b35bf6934c6529202513a474c3b3591d812de0d273b6c031aec1fd45c",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -333,7 +333,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "833cb924e0e21f05e9c0f0824ac8df45b905aa59f4116b0e8a492306828c9edf",
+      "sha256": "222ee555fc281cf0138451257ddf94b1e04eaa179ce2717fb48e05bf04bc17d4",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -342,7 +342,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "c1496022b6f63e1221b83f61981722c4d457e566abbe9a81d844cbe9df1192f0",
+      "sha256": "aba1649cf1a258232ec39feb11d4a3a9e7148c96b0a65391a44521623c6af791",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -350,7 +350,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "641c870ef224366baeadd3adad807d68214217bd1f5cc3ab3c58c23f596caef6",
+      "sha256": "4e8aba9ca8f11828ef555888fd3ff15f76cd9db77dafbc8af1081029405cd56d",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -593,7 +593,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/configuracion/asignar-permisos-roles": {
-      "sha256": "dacc0a04235ae89a958430d3949abda0a47e070983b65874191506c350b90bca",
+      "sha256": "9077d6d2a654787479f30037eb227ff65c23adc48de721a87b00c8e42e662230",
       "requiredPermissions": [
         "settings:manage"
       ]
@@ -1040,7 +1040,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "6ca6e0cc1f5d92bdd72c9ff4d192a7e8dfb862e3b063592eed3ddac5f1b7903e",
+      "sha256": "487cdcaf8e70e61c0932b18e34045ab08d656c9d39f58336348eff2378794950",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1343,7 +1343,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "0ecd72e823bb4f349855e2d91fe93b396e839db97f18b88a496aa2c637ed2b20",
+      "sha256": "9725e4c0f7e3195ab3994fda9c3ea45f29fd51c19af47892f3a00f136af7ef5b",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -1535,7 +1535,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "71387520123a56773f324f3d71c68ba53edf7ee249131383a012587087eebd2a",
+      "sha256": "34764f2c52c9cabebcaeb8f399593861b6a521ecdf307933f05eba2156a60fe7",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1749,7 +1749,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "6ac58e6eef78366d8d5740cf50fdaab359027722309bd7815b7dc561ec752378",
+      "sha256": "5c9d0d68d8d5969017c8a1891d815e395d15260df2759a1817004db59d84933b",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1757,7 +1757,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "27a29676c92489b5ed7cc399dafadb1fe3b990292060123fbfab724513fc888a",
+      "sha256": "c5d61d3661015707b9ee12e1c6ccc313a9f0cce16fb4135f6c087ec3239590a5",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1765,7 +1765,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "dc0882c10c36108d422ea8d88d49a1b917ab29863ee58c22c1d26e81b4e69510",
+      "sha256": "d7d2017d3a8c03df6451fd9c72725b14b89d0146406cf7ad29c4ae9999e48178",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",

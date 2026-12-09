@@ -12,6 +12,7 @@
  * idempotencia en la base, el rastro y el pendiente con «Marcar resuelto». No abre cuenta (decisión 2 del plan).
  * `VALID_TRANSITIONS` no cambia: NO_SHOW → CHECKED_IN sólo existe aquí.
  */
+import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import { Prisma, PrismaClient, ReservationCheckInMethod } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
@@ -178,7 +179,10 @@ async function hasPaidOrder(client: Client, venueId: string, reservationId: stri
 }
 
 function notApplicable(status: string) {
-  return new ConflictError(`La reservacion esta en estado ${status}: «Sí llegó» solo corrige un «No asistió»`, NO_SHOW_UNDO_NOT_APPLICABLE)
+  return new ConflictError(
+    `«Sí llegó» sólo corrige una cita marcada como «No se presentó»: ${laCitaEsta(status)}.`,
+    NO_SHOW_UNDO_NOT_APPLICABLE,
+  )
 }
 async function assertNotPassBooking(client: Client, reservationId: string) {
   if (await client.aggregatorBooking.findUnique({ where: { reservationId }, select: { id: true } })) {

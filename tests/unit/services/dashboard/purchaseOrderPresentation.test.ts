@@ -57,9 +57,8 @@ describe('receivePurchaseOrder — presentación en el servicio real', () => {
       quantityReceived: new Decimal(0),
       quantityOrdered: new Decimal(1_000_000),
     } as any)
-    prismaMock.purchaseOrderItem.findMany.mockResolvedValue([
-      { id: 'poi-presentacion', receiveStatus: 'RECEIVED', quantityOrdered: new Decimal(50), quantityReceived: new Decimal(50) },
-    ])
+    // Los renglones se releen con la orden bloqueada antes de escribir (hz:b269897f:D1): siguen como la lectura de antes.
+    prismaMock.purchaseOrderItem.findMany.mockResolvedValue([{ id: 'poi-presentacion', quantityReceived: new Decimal(0) }] as any)
     prismaMock.rawMaterialMovement.create.mockResolvedValue({})
   })
 

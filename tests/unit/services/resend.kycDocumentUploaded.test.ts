@@ -150,6 +150,8 @@ describe('sendKycDocumentUploadedNotification', () => {
       expect(html.match(/https:\/\/avoqado\.io\/isotipo\.svg/g)?.length).toBeGreaterThanOrEqual(2)
       expect(html).toContain('background-color: #000000')
       expect(html).toContain('Servicios Tecnologicos Avo S.A. de C.V.')
+      // La página que existe es /privacy: /privacidad da 404 (hz:7b93121d:D3).
+      expect(html).toContain('href="https://avoqado.io/privacy"')
       expect(text.trim().length).toBeGreaterThan(0)
     })
 

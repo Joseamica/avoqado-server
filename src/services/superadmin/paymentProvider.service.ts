@@ -323,7 +323,8 @@ export async function getPaymentProviderBlockers(id: string): Promise<ProviderBl
         providerMerchantId: true,
         venue: { select: { name: true } },
         _count: {
-          select: { checkoutSessions: true, paymentLinks: true, payments: true },
+          // hz:fa9494ad:D3: también los cobros de pedidos en línea, que frenan el borrado del canal del SUPERADMIN.
+          select: { checkoutSessions: true, paymentLinks: true, payments: true, onlineOrderCharges: true },
         },
       },
     }),
@@ -359,6 +360,7 @@ export async function getPaymentProviderBlockers(id: string): Promise<ProviderBl
       if (h.payments > 0) parts.push(`${h.payments} pago(s)`)
       if (h.checkoutSessions > 0) parts.push(`${h.checkoutSessions} sesión(es)`)
       if (h.paymentLinks > 0) parts.push(`${h.paymentLinks} link(s)`)
+      if (h.onlineOrderCharges > 0) parts.push(`${h.onlineOrderCharges} cobro(s) de pedidos en línea`)
       const reservas = reservasPorCanal.get(e.id) ?? 0
       if (reservas > 0) parts.push(`${reservas} reservación(es)`)
       const enCurso = pagosEnCurso.get(e.id) ?? 0

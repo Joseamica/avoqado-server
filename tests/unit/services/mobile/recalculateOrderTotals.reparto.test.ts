@@ -85,7 +85,11 @@ it('🔴 P1 antes/después: un 10 % de categoría no crece por un artículo de O
   const motor = { id: 'motor', type: 'PERCENTAGE', value: 10, amount: 5, appliedToItemIds: [], reparto: deCategoria(5, { a: 5 }) }
   const tx = txDoble([renglon('a', 50), renglon('b', 100, 0, null, 'c9')], [motor])
   await recalculateOrderTotals('order-1', 0, 0, tx)
-  expect(tx.orderDiscount.update).toHaveBeenCalledWith({ where: { id: 'motor' }, data: { amount: 5 } })
+  // D4 (hz:518a5782): su primera pasada anota qué renglón entraba a su ámbito (el de otra categoría, no).
+  expect(tx.orderDiscount.update).toHaveBeenCalledWith({
+    where: { id: 'motor' },
+    data: { amount: 5, reparto: { ...deCategoria(5, { a: 5 }), ambitoPorRenglon: { a: true, b: false } } },
+  })
   expect(tx.order.update.mock.calls[0][0].data).toMatchObject({ subtotal: 150, discountAmount: 5, total: 145 })
 })
 
@@ -95,7 +99,7 @@ it('control — venta sana (Codex r2 N1): subir la cantidad del artículo de la 
   await recalculateOrderTotals('order-1', 0, 0, tx)
   expect(tx.orderDiscount.update).toHaveBeenCalledWith({
     where: { id: 'motor' },
-    data: { amount: 20, reparto: { ...deCategoria(10, { a: 10 }), renglones: { a: 2000 } } },
+    data: { amount: 20, reparto: { ...deCategoria(10, { a: 10 }), renglones: { a: 2000 }, ambitoPorRenglon: { a: true } } },
   })
   expect(tx.order.update.mock.calls[0][0].data).toMatchObject({ subtotal: 200, discountAmount: 20, total: 180 })
 })

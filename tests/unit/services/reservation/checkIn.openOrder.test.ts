@@ -82,6 +82,7 @@ describe('checkInReservationAndOpenOrder', () => {
       reservationId: 'res-1',
       venueId: 'v1',
       createdByStaffId: 'staff-1',
+      noReabrirAnulada: false,
     })
   })
 
@@ -149,6 +150,22 @@ describe('checkInReservationAndOpenOrder', () => {
     expect('orderError' in r).toBe(false)
   })
 
+  it('D6 · Codex A3 #4: si lo que corre DESPUÉS de guardar la llegada truena, la respuesta sigue siendo «applied» (la llave la guarda)', async () => {
+    prismaMock.aggregatorBooking.findUnique.mockRejectedValueOnce(new Error('se cayó la conexión a la base'))
+
+    const r = await checkInReservationAndOpenOrder(cmd)
+
+    expect(r).toMatchObject({
+      id: 'res-1',
+      status: 'CHECKED_IN',
+      outcome: 'applied',
+      orderId: null,
+      orderCreated: false,
+      orderError: 'ORDER_CREATION_FAILED',
+    })
+    expect(createOrderFromReservation).not.toHaveBeenCalled()
+  })
+
   // 0.e — la cola del kiosco reenvía el toque: un reenvío nunca reabre una venta.
   it('KIOSK ya registrada: devuelve la orden viva y NO crea otra, aunque la anterior se haya cancelado', async () => {
     armReservation('CHECKED_IN')
@@ -180,14 +197,41 @@ describe('checkInReservationAndOpenOrder', () => {
     expect(createOrderFromReservation).not.toHaveBeenCalled()
   })
 
-  it('COUNTER ya registrada sigue como hoy (sí intenta abrir orden)', async () => {
+  it('COUNTER ya registrada que nunca tuvo cuenta (su primer intento falló) ⇒ sí intenta abrirla', async () => {
     armReservation('CHECKED_IN')
+    prismaMock.order.findFirst.mockResolvedValue(null)
     ;(createOrderFromReservation as jest.Mock).mockResolvedValue({ orderId: 'ord-1', created: true })
 
     const r = await checkInReservationAndOpenOrder(cmd)
 
     expect(createOrderFromReservation).toHaveBeenCalledTimes(1)
+    // hz:a3cf9914:D27: «no reabrir la anulada» se decide dentro de la transacción que crea la cuenta.
+    expect(createOrderFromReservation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ noReabrirAnulada: true }))
     expect(r).toMatchObject({ orderId: 'ord-1', orderCreated: true })
+  })
+
+  // hz:ea4f509b:D6 (dirección B): el POS imprime la comanda sólo con `applied`; con `already` enseña «Ya estaba así».
+  it('D6 · llegada nueva ⇒ outcome «applied»; ya registrada ⇒ «already»', async () => {
+    ;(createOrderFromReservation as jest.Mock).mockResolvedValue({ orderId: 'ord-1', created: true })
+    expect(await checkInReservationAndOpenOrder(cmd)).toMatchObject({ outcome: 'applied' })
+
+    armReservation('CHECKED_IN')
+    prismaMock.order.findFirst.mockResolvedValue({ id: 'ord-1' } as any)
+    expect(await checkInReservationAndOpenOrder(cmd)).toMatchObject({ outcome: 'already', orderId: 'ord-1', orderCreated: false })
+  })
+
+  it('D6 · COUNTER ya registrada cuya orden se canceló ⇒ NO abre otra (como el kiosco), outcome «already»', async () => {
+    armReservation('CHECKED_IN')
+    // Sin orden viva, pero sí hubo una (cancelada). Por lo que se pregunta, no por el orden de las lecturas (hz:a3cf9914:D27).
+    prismaMock.order.findFirst.mockImplementation(((args: any) =>
+      Promise.resolve(args?.where?.status ? null : { id: 'ord-cancelada' })) as any)
+    ;(createOrderFromReservation as jest.Mock).mockResolvedValue({ orderId: 'ord-nueva', created: true })
+
+    const r = await checkInReservationAndOpenOrder(cmd)
+
+    expect(createOrderFromReservation).not.toHaveBeenCalled()
+    expect(r).toMatchObject({ outcome: 'already', orderId: null, orderCreated: false })
+    expect('orderError' in r).toBe(false)
   })
 
   it('si el check-in puro truena (409), NO se intenta la orden', async () => {

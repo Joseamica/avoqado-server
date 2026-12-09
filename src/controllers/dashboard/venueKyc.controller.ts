@@ -28,7 +28,7 @@ export async function uploadSingleKycDocument(req: Request, res: Response) {
       })
     }
 
-    const result = await venueKycService.uploadSingleKycDocument(venueId, userId, documentKey, file, userRole)
+    const result = await venueKycService.uploadSingleKycDocument(venueId, userId, documentKey, file, userRole, authContext)
 
     res.status(200).json({
       success: true,
@@ -57,7 +57,7 @@ export async function submitKycForReview(req: Request, res: Response) {
     const userId = authContext.userId
     const userRole = authContext.role // SUPERADMIN, OWNER, ADMIN, etc.
 
-    await venueKycService.submitKycForReview(venueId, userId, userRole)
+    await venueKycService.submitKycForReview(venueId, userId, userRole, authContext)
 
     res.status(200).json({
       success: true,
@@ -91,7 +91,7 @@ export async function resubmitKycDocuments(req: Request, res: Response) {
       })
     }
 
-    await venueKycService.resubmitKycDocuments(venueId, userId, files)
+    await venueKycService.resubmitKycDocuments(venueId, userId, files, authContext)
 
     res.status(200).json({
       success: true,

@@ -542,6 +542,11 @@
       "ruta": "Problema al cobrar con saldo de tarjeta (D21): la caja enseña ese mismo texto del SERVIDOR",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/data/CobroConSaldoCoordinator.kt",
       "linea": 260
+    },
+    {
+      "ruta": "Problema compra mínima (D16): en Mesas, «El descuento \"…\" requiere una compra mínima de $…; la cuenta va en $…» (texto del SERVIDOR, contra lo que queda por pagar con los descuentos ya puestos); la cola sin red no se rechaza",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 3931
     }
   ],
   "aparato": {

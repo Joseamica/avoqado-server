@@ -11,7 +11,13 @@ process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 import '../../__helpers__/integration-setup'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { checkInReservation, checkInReservationAndOpenOrder, type CheckInActor } from '@/services/reservation/checkIn.service'
+import {
+  abrirOrdenTrasLlegada,
+  checkInReservation,
+  checkInReservationAndOpenOrder,
+  type CheckInActor,
+} from '@/services/reservation/checkIn.service'
+import { createOrderFromReservation } from '@/services/reservation/createOrderFromReservation'
 
 const RUN = Date.now()
 
@@ -124,7 +130,79 @@ describe('Fase 0.C — check-in (integration, real DB)', () => {
     expect(await prisma.order.count({ where: { reservationId: r.id, status: { notIn: ['CANCELLED', 'DELETED'] } } })).toBe(1)
   })
 
-  it('test 10: orden CANCELLED previa ⇒ el check-in crea un REEMPLAZO (el índice parcial lo permite; la cancelada no bloquea)', async () => {
+  it('test 9b (hz:a3cf9914:D27): la cuenta del ganador se guarda justo después de la primera lectura del perdedor ⇒ el perdedor igual recibe esa cuenta', async () => {
+    // La carrera de la prueba 9, sin depender del reloj: el ganador ya registró la llegada y su cuenta nace exactamente
+    // entre las lecturas de cuentas del perdedor. Antes el perdedor contestaba «ya hubo cuenta» con orderId null.
+    const r = await mkReservation('CONFIRMED')
+    const cmd = { reservationId: r.id, venueId: venueId!, actor, source: 'POS_ANDROID' as const, now: new Date() }
+    expect((await prisma.$transaction(tx => checkInReservation(tx, cmd))).outcome).toBe('CHECKED_IN')
+    const perdedor = await prisma.$transaction(tx => checkInReservation(tx, cmd))
+    expect(perdedor.outcome).toBe('ALREADY_CHECKED_IN')
+
+    let ganadora: string | undefined
+    const leer = prisma.order.findFirst.bind(prisma.order)
+    const espia = jest.spyOn(prisma.order, 'findFirst').mockImplementation((async (args: unknown) => {
+      const fila = await leer(args as never)
+      if (!ganadora) {
+        const creada = await prisma.$transaction(tx =>
+          createOrderFromReservation(tx, { reservationId: r.id, venueId: venueId!, createdByStaffId: staffId! }),
+        )
+        ganadora = creada!.orderId
+      }
+      return fila
+    }) as never)
+    let b: Awaited<ReturnType<typeof abrirOrdenTrasLlegada>>
+    try {
+      b = await abrirOrdenTrasLlegada(cmd, perdedor)
+    } finally {
+      espia.mockRestore()
+    }
+
+    expect(ganadora).toBeTruthy()
+    expect(b.orderId).toBe(ganadora)
+    expect(b.orderCreated).toBe(false)
+    expect(b.orderError).toBeUndefined()
+    expect(b.outcome).toBe('already')
+    expect(await prisma.order.count({ where: { reservationId: r.id, status: { notIn: ['CANCELLED', 'DELETED'] } } })).toBe(1)
+  })
+
+  it('test 9c (hz:a3cf9914:D27, Codex r1): la cuenta del ganador se guarda Y se anula justo después de la primera lectura del perdedor ⇒ el perdedor NO abre otra (D6 · B)', async () => {
+    const r = await mkReservation('CONFIRMED')
+    const cmd = { reservationId: r.id, venueId: venueId!, actor, source: 'POS_ANDROID' as const, now: new Date() }
+    expect((await prisma.$transaction(tx => checkInReservation(tx, cmd))).outcome).toBe('CHECKED_IN')
+    const perdedor = await prisma.$transaction(tx => checkInReservation(tx, cmd))
+    expect(perdedor.outcome).toBe('ALREADY_CHECKED_IN')
+
+    let anulada: string | undefined
+    const leer = prisma.order.findFirst.bind(prisma.order)
+    const espia = jest.spyOn(prisma.order, 'findFirst').mockImplementation((async (args: unknown) => {
+      const fila = await leer(args as never)
+      if (!anulada) {
+        const creada = await prisma.$transaction(tx =>
+          createOrderFromReservation(tx, { reservationId: r.id, venueId: venueId!, createdByStaffId: staffId! }),
+        )
+        anulada = creada!.orderId
+        await prisma.order.update({ where: { id: anulada }, data: { status: 'CANCELLED' } })
+      }
+      return fila
+    }) as never)
+    let b: Awaited<ReturnType<typeof abrirOrdenTrasLlegada>>
+    try {
+      b = await abrirOrdenTrasLlegada(cmd, perdedor)
+    } finally {
+      espia.mockRestore()
+    }
+
+    expect(anulada).toBeTruthy()
+    expect(b.orderId).toBeNull()
+    expect(b.orderCreated).toBe(false)
+    expect(b.orderError).toBeUndefined()
+    expect(b.outcome).toBe('already')
+    expect(await prisma.order.count({ where: { reservationId: r.id } })).toBe(1)
+    expect(await prisma.order.count({ where: { reservationId: r.id, status: { notIn: ['CANCELLED', 'DELETED'] } } })).toBe(0)
+  })
+
+  it('test 10: orden CANCELLED previa ⇒ la segunda llegada NO reabre la cuenta (hz:ea4f509b:D6: reabrirla cobraría lo que el negocio anuló)', async () => {
     const r = await mkReservation('CONFIRMED')
     const first = await checkInReservationAndOpenOrder({
       reservationId: r.id,
@@ -136,7 +214,8 @@ describe('Fase 0.C — check-in (integration, real DB)', () => {
     expect(first.orderCreated).toBe(true)
     await prisma.order.update({ where: { id: first.orderId! }, data: { status: 'CANCELLED' } })
 
-    // Re-check-in: idempotente en estado (ALREADY), pero la orden viva ya no existe ⇒ reemplazo.
+    // Re-check-in: idempotente en estado (ALREADY). La cuenta ya existió y el negocio la canceló: no se abre otra (D6 · B);
+    // si de verdad hay que cobrar, se cobra desde «Cobrar».
     const second = await checkInReservationAndOpenOrder({
       reservationId: r.id,
       venueId: venueId!,
@@ -145,10 +224,11 @@ describe('Fase 0.C — check-in (integration, real DB)', () => {
       now: new Date(),
     })
     expect(second.status).toBe('CHECKED_IN')
-    expect(second.orderCreated).toBe(true)
-    expect(second.orderId).not.toBe(first.orderId)
-    expect(await prisma.order.count({ where: { reservationId: r.id } })).toBe(2)
-    expect(await prisma.order.count({ where: { reservationId: r.id, status: { notIn: ['CANCELLED', 'DELETED'] } } })).toBe(1)
+    expect(second.outcome).toBe('already')
+    expect(second.orderCreated).toBe(false)
+    expect(second.orderId).toBeNull()
+    expect(await prisma.order.count({ where: { reservationId: r.id } })).toBe(1)
+    expect(await prisma.order.count({ where: { reservationId: r.id, status: { notIn: ['CANCELLED', 'DELETED'] } } })).toBe(0)
     // y sin segundo ActivityLog de check-in (idempotente)
     expect(await prisma.activityLog.count({ where: { entityId: r.id, action: 'RESERVATION_CHECKED_IN' } })).toBe(1)
   })

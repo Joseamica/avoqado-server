@@ -192,6 +192,7 @@ export function leerVentaDeMostrador(
     stampRewardAware,
     stampRewardPartsAware,
     stampRewardExpectedDiscount,
+    stampRewardExpectedTotal,
     isOfflineReplay,
     createdAtLocal,
     paymentMethod,
@@ -388,6 +389,9 @@ export function leerVentaDeMostrador(
         typeof stampRewardExpectedDiscount === 'number' && Number.isFinite(stampRewardExpectedDiscount)
           ? stampRewardExpectedDiscount
           : null,
+      // D7 B (hz:ca384958:D7): el total que vio el cliente (centavos, sin propina). Con premio, el SERVIDOR revisa antes de crear.
+      stampRewardExpectedTotal:
+        Number.isInteger(stampRewardExpectedTotal) && stampRewardExpectedTotal >= 0 ? (stampRewardExpectedTotal as number) : null,
       // Tarjeta de sellos fase 1: la caja nueva estima el premio con su PARTE; sin la marca, el canje calcula como hoy. Sólo el `true`.
       stampRewardPartsAware: stampRewardPartsAware === true,
       // «Se cobra el precio que vio el cliente»: la cola sin red («la venta ya ocurrió») nunca recibe el 409 de precio

@@ -95,6 +95,31 @@ export function costoDeCompraPorUnidadDelInsumo(
 }
 
 /**
+ * Los tres costos que escribe una entrada de compra (hz:b269897f:D1, r3 #6 y #7): el del lote (`StockBatch.costPerUnit`), el del
+ * movimiento (`costImpact`) y el de compra por unidad del insumo (`costoDeCompra`, que mueve el costo del insumo). Una sola cuenta
+ * para el escritor (`applyItemReceiveStatusInTx`) y para «Revisar» de la factura XML: lo que pasa la revisión no truena al confirmar.
+ * `entraEnUnidadDeCompra` y `entraEnUnidadDelInsumo` son lo que entra ahora, en cada unidad (el delta del escritor).
+ */
+export function costosDeLaEntrada(
+  renglon: { unit: Unit; unitPrice: Prisma.Decimal; presentationFactor: Prisma.Decimal | null },
+  unidadDelInsumo: Unit,
+  entraEnUnidadDeCompra: Prisma.Decimal,
+  entraEnUnidadDelInsumo: Prisma.Decimal,
+): { costoDelLote: Decimal; costImpact: Decimal; costoDeCompra: Decimal | null } {
+  // Precio por unidad de compra → por unidad del insumo. Con presentación el precio es POR CAJA y `unit` ya es la del insumo, así
+  // que la comparación de unidades sola no basta: una caja de $360 quedaría a $360 el kilo en vez de $30.
+  const costoDelLote =
+    renglon.presentationFactor || renglon.unit !== unidadDelInsumo
+      ? new Decimal(renglon.unitPrice).mul(entraEnUnidadDeCompra).div(entraEnUnidadDelInsumo)
+      : new Decimal(renglon.unitPrice)
+  return {
+    costoDelLote,
+    costImpact: costoDelLote.mul(entraEnUnidadDelInsumo),
+    costoDeCompra: costoDeCompraPorUnidadDelInsumo(renglon, unidadDelInsumo),
+  }
+}
+
+/**
  * Lo que una compra recibida le hace al costo del insumo (hz:a66e7173:D10), para que quien la recibe lo escriba en el MISMO
  * `update` que sube el saldo. Se llama ANTES de subir el saldo y con el insumo bloqueado (lo relee aquí `FOR UPDATE`).
  *  - El costo nuevo es `costoPromedioAlEntrar` sobre el costo VIGENTE (`costPerUnit`, el que leen recetas, valuación y

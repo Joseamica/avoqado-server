@@ -306,6 +306,8 @@ export const createReservationBodySchema = z
     windowSemantics: z.literal('base', { invalid_type_error: 'windowSemantics debe ser base' }).optional(),
     assignedStaffId: z.string().optional(),
     allowOverCapacity: z.boolean({ invalid_type_error: 'allowOverCapacity debe ser true o false' }).optional(),
+    checkDuplicates: z.boolean({ invalid_type_error: 'checkDuplicates debe ser true o false' }).optional(),
+    allowDuplicate: z.boolean({ invalid_type_error: 'allowDuplicate debe ser true o false' }).optional(),
     specialRequests: z.string().max(2000).optional(),
     internalNotes: z.string().max(2000).optional(),
     tags: z.array(z.string().max(50)).max(20).optional(),

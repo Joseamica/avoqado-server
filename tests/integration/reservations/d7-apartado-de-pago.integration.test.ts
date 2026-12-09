@@ -205,7 +205,7 @@ describe('D7 · el apartado de una cita por pagar en el choque final de profesio
 
     await expect(altaDeRecepcion(a(3, 10))).rejects.toMatchObject({
       statusCode: 409,
-      message: 'Este horario ya esta reservado para este miembro del equipo',
+      message: 'Este horario ya está reservado para este miembro del equipo. Elige otro horario.',
     })
 
     const existente = await citaExistente(a(3, 7))
@@ -302,7 +302,7 @@ describe('D7 · el apartado de una cita por pagar en el choque final de profesio
     // Aquí, una cita a las 10:00: el servicio termina a las 11:00 y la preparación llega a las 11:30.
     await expect(altaDeRecepcion(a(11, 10))).rejects.toMatchObject({
       statusCode: 409,
-      message: 'Este horario ya esta reservado para este miembro del equipo',
+      message: 'Este horario ya está reservado para este miembro del equipo. Elige otro horario.',
     })
 
     const existente = await citaExistente(a(11, 7))

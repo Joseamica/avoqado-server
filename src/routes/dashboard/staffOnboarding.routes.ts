@@ -14,17 +14,27 @@ import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken
 import * as staffOnboardingService from '../../services/dashboard/staffOnboarding.service'
 import prisma from '../../utils/prismaClient'
 import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
+import { esDuenoDeLaOrganizacion } from '../../services/staffOrganization.service'
+import { OPERATIONAL_VENUE_STATUSES } from '../../lib/venueStatus.constants'
 
 const router = Router({ mergeParams: true })
+
+async function esDuenoQueOpera(staffId: string, venueId: string): Promise<boolean> {
+  const [staff, venue] = await Promise.all([
+    prisma.staff.findUnique({ where: { id: staffId }, select: { active: true } }),
+    prisma.venue.findFirst({ where: { id: venueId, status: { in: OPERATIONAL_VENUE_STATUSES } }, select: { organizationId: true } }),
+  ])
+  return !!staff?.active && !!venue && esDuenoDeLaOrganizacion(staffId, venue.organizationId)
+}
 
 /**
  * Middleware: verifies the authenticated staff has access to the target venue.
  * SUPERADMIN bypasses the check.
  */
-async function requireVenueAccess(req: Request, res: Response, next: NextFunction) {
+export async function requireVenueAccess(req: Request, res: Response, next: NextFunction) {
   try {
     const authContext = (req as any).authContext
-    const { userId, role } = authContext ?? {}
+    const { userId, role, isImpersonating } = authContext ?? {}
     const { venueId } = req.params
 
     if (!userId) {
@@ -41,9 +51,13 @@ async function requireVenueAccess(req: Request, res: Response, next: NextFunctio
       where: { staffId_venueId: { staffId: userId, venueId } },
       select: { id: true, active: true, staff: { select: { active: true } } },
     })
-
     // La asignación y la persona deben SEGUIR activas.
-    if (!assignment?.active || !assignment.staff?.active) {
+    if (assignment?.active && assignment.staff?.active) return next()
+
+    // El DUEÑO de la organización entra aunque no tenga ficha aquí: con 403 su «No mostrar de nuevo» nunca se
+    // guardaba. Sólo en su propia sesión de negocio (ni «Ver como» ni la de ayuda por WhatsApp, que no abre ningún
+    // negocio) y en una sucursal que opera, como al cambiar de sucursal.
+    if (isImpersonating || authContext.venueId === 'support-personal' || !(await esDuenoQueOpera(userId, venueId))) {
       return res.status(403).json({ success: false, error: 'forbidden', message: 'Sin acceso a este venue' })
     }
 

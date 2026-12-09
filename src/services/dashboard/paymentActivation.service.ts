@@ -16,6 +16,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/App
 import { getBankNameFromCLABE, validateCLABE } from '../../utils/clabeValidator'
 import { logAction } from './activity-log.service'
 import { esSuperadminDeLaSesion } from '../access/rolVigente'
+import { esDuenoDeLaOrgEnSuSesion, SesionDelPanel } from '../access/duenoDeEstaOrganizacion'
 import { auditarAccesoNegado } from './accesoNegado'
 import { fusionarV2SetupData } from '../onboarding/onboardingProgress.service'
 
@@ -44,10 +45,15 @@ export interface PaymentActivationProfileInput {
 }
 
 /**
- * OWNER o ADMIN activo de ESE local, o SUPERADMIN. La misma regla que `venueKyc.service.ts`:
+ * OWNER o ADMIN activo de ESE local, el dueño de su organización, o SUPERADMIN. La misma regla que `venueKyc.service.ts`:
  * no se estrena un nombre de permiso, así que no hay nada que espejear en el dashboard.
  */
-export async function assertPaymentActivationAccess(venueId: string, staffId: string, role?: string): Promise<{ organizationId: string }> {
+export async function assertPaymentActivationAccess(
+  venueId: string,
+  staffId: string,
+  role?: string,
+  sesion?: SesionDelPanel,
+): Promise<{ organizationId: string }> {
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { id: true, organizationId: true } })
   if (!venue) throw new NotFoundError('No encontramos este negocio')
   // SUPERADMIN sólo si LO ES en la base (Codex ronda 3).
@@ -57,7 +63,8 @@ export async function assertPaymentActivationAccess(venueId: string, staffId: st
     where: { venueId, staffId, active: true, staff: { active: true }, role: { in: ['OWNER', 'ADMIN'] } },
     select: { id: true },
   })
-  if (!asignacion) {
+  // El dueño de la organización sin ficha en esta sucursal también (hz:34572469:D1).
+  if (!asignacion && !(await esDuenoDeLaOrgEnSuSesion({ ...sesion, userId: staffId }, venue.organizationId))) {
     auditarAccesoNegado({
       staffId,
       venueId,
@@ -176,9 +183,9 @@ export async function getPaymentActivation(venueId: string) {
       // mide con esto, no con el RFC — que ya no se teclea en ninguna pantalla.
       contactPresent: Boolean(
         typeof identidad.legalFirstName === 'string' &&
-          identidad.legalFirstName.trim() &&
-          typeof identidad.personalPhone === 'string' &&
-          identidad.personalPhone.trim(),
+        identidad.legalFirstName.trim() &&
+        typeof identidad.personalPhone === 'string' &&
+        identidad.personalPhone.trim(),
       ),
       venueAddressPresent: direccionDelLocal,
       // 🔴 Los valores, no sólo el sí/no: sin esto la pantalla no puede volver a pintar lo que el

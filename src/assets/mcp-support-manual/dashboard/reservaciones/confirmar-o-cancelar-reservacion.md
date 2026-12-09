@@ -26,6 +26,8 @@ keywords:
   - ya reservó por la página y no veo su cita
   - el horario sale ocupado pero no hay cita
   - pago obligatorio al reservar
+  - cobró los extras por adelantado
+  - cuánto se cobra al reservar
   - cita pendiente esperando pago
 ---
 
@@ -49,3 +51,4 @@ Reservaciones es para los negocios que tienen incluida esa función. Para confir
 - Si sale otro error, la ventana sigue abierta con su mensaje. Si no se resuelve, pide que lo revise una persona del equipo de Avoqado.
 - Si el depósito ya estaba pagado y se devuelve, en la reservación, en *Depósito*, sale *Devolución*: «En proceso: se termina sola» quiere decir que la devolución ya se pidió y se termina sola; no hace falta hacer nada. Si dice «No se pudo devolver», debajo sale el motivo: pide que lo revise una persona del equipo de Avoqado. Si al dueño le llega el aviso «La devolución del depósito de … está tardando», Avoqado la sigue intentando sola y la reservación dirá «Reembolsado» en cuanto quede: no la devuelvas por otro lado; si en un par de días sigue igual, pide que lo revise una persona del equipo de Avoqado. Si las reglas de *Cancelación* lo retienen, en *Estado* sale «Retenido».
 - Si el servicio tiene *Pago obligatorio al reservar*, la cita de la página pública NO aparece en *Reservaciones* hasta que la clienta termina de pagar: mientras paga, el horario sale ocupado (35 minutos si no configuraste otra ventana). Al llegar el pago, la cita aparece sola *Confirmada* y con el depósito pagado; si lo deja a medias, no se agenda nada y el horario se libera solo. Si pagó y el horario ya no estaba, la cita sale *Cancelada* y su depósito se le devuelve solo.
+- Con *Pago obligatorio al reservar*, la clienta paga en línea el precio del servicio más los extras que eligió para ese servicio (por ejemplo, masaje $800 + aromaterapia $80 = $880), y en la cita ya no debe nada de eso. Es lo mismo que le dice la página antes de pagar. Lo de un servicio con *Pagar en el local* se paga en el negocio.

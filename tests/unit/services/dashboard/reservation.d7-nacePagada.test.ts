@@ -478,7 +478,11 @@ describe('D7 · createReservation: la cita nace pagada', () => {
 
     await expect(
       createReservation(NEGOCIO, solicitud({ channel: 'DASHBOARD', assignedStaffId: 'prof-1' }), { writeOrigin: 'DASHBOARD' }, 'recepcion'),
-    ).rejects.toMatchObject({ statusCode: 409, message: 'Este horario ya esta reservado para este miembro del equipo' })
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'Este horario ya está reservado para este miembro del equipo. Elige otro horario.',
+      code: 'STAFF_TIME_CONFLICT',
+    })
     expect(prismaMock.reservation.create).not.toHaveBeenCalled()
   })
 

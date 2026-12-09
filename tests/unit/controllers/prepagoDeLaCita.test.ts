@@ -51,7 +51,8 @@ describe('cobroDeLaCita', () => {
   const sinDeposito = { enabled: false, mode: 'none', fixedAmount: null, percentageOfTotal: null, requiredForPartySizeGte: null }
   const payments = { appointmentUpfrontDefault: 'at_venue', classUpfrontDefault: 'required' }
   const limitesCentavos = { min: 1000, max: 5_000_000 }
-  const servicio = (id: string, precio: number | null, upfrontPolicy = 'at_venue') => ({
+  // Por omisión «hereda» (con el negocio en «en el local»): así el depósito general aplica, como antes de D5.
+  const servicio = (id: string, precio: number | null, upfrontPolicy = 'inherit') => ({
     id,
     type: 'APPOINTMENTS_SERVICE',
     price: precio === null ? null : D(precio),
@@ -104,6 +105,59 @@ describe('cobroDeLaCita', () => {
     expect(num(c)).toEqual({ hoy: 0, enLaCita: 725, total: 725, forma: 'EN_EL_LOCAL' })
   })
 
+  // hz:fa9494ad:D4 (opción A, 8-dic): con «Pago obligatorio al reservar», el cobro en línea es el total de ESE servicio con sus
+  // extras (como Acuity: el pago completo es el costo total de la cita). Antes la página decía «hoy $880» y Stripe cobraba $800.
+  it('D4 · masaje $800 obligatorio + aromaterapia $80 → hoy $880 y en la cita $0', () => {
+    const c = cotizar({ servicios: [servicio('masaje', 800, 'required')], extras: D(80), extrasPorServicio: { masaje: D(80) } })
+    expect(num(c)).toEqual({ hoy: 880, enLaCita: 0, total: 880, forma: 'EN_LINEA' })
+    expect(c.depositos).toEqual(expect.objectContaining({ mode: 'prepaid', fixedAmount: 880 }))
+  })
+
+  it('D4 · sólo los extras del servicio obligatorio: tratamiento $400 (+$75) obligatorio y corte $250 (+$30) en el local → hoy $475', () => {
+    const c = cotizar({
+      servicios: [servicio('corte', 250, 'at_venue'), servicio('trat', 400, 'required')],
+      extras: D(105),
+      extrasPorServicio: { trat: D(75), corte: D(30) },
+    })
+    expect(num(c)).toEqual({ hoy: 475, enLaCita: 280, total: 755, forma: 'EN_LINEA' })
+  })
+
+  it('D4 · 2 personas: tratamiento $400 obligatorio + extra $75 → hoy $950 (todo por persona)', () => {
+    const c = cotizar({ servicios: [servicio('trat', 400, 'required')], personas: 2, extras: D(75), extrasPorServicio: { trat: D(75) } })
+    expect(num(c)).toEqual({ hoy: 950, enLaCita: 0, total: 950, forma: 'EN_LINEA' })
+  })
+
+  it('D4 · página vieja (prepago sólo del primero): masaje $800 obligatorio + aromaterapia $80 → hoy $880, lo que ya enseña', () => {
+    const c = cotizar({
+      servicios: [servicio('masaje', 800, 'required')],
+      extras: D(80),
+      extrasPorServicio: { masaje: D(80) },
+      prepagoSoloDe: 'masaje',
+    })
+    expect(num(c)).toEqual({ hoy: 880, enLaCita: 0, total: 880, forma: 'EN_LINEA' })
+  })
+
+  it('D4 · el mismo servicio dos veces no cobra sus extras dos veces', () => {
+    expect(
+      prepagoDeLaCitaPorPersona(['masaje', 'masaje'], [servicio('masaje', 800, 'required')], payments, { masaje: D(80) }).toNumber(),
+    ).toBe(1680)
+  })
+
+  it('D4 · regresión: sin extras, el obligatorio sigue cobrando su precio; sin anticipo ni extras, nada hoy', () => {
+    expect(num(cotizar({ servicios: [servicio('masaje', 800, 'required')] }))).toEqual({
+      hoy: 800,
+      enLaCita: 0,
+      total: 800,
+      forma: 'EN_LINEA',
+    })
+    expect(num(cotizar({ servicios: [servicio('consulta', 500, 'at_venue')] }))).toEqual({
+      hoy: 0,
+      enLaCita: 500,
+      total: 500,
+      forma: 'SIN_COBRO',
+    })
+  })
+
   it('r2 #7 · dos obligatorios de $30,000 (más del máximo por cobro) → se reserva y se paga en el local, no se rechaza', () => {
     const c = cotizar({ servicios: [servicio('a', 30_000, 'required'), servicio('b', 30_000, 'required')] })
     expect(num(c)).toEqual({ hoy: 0, enLaCita: 60_000, total: 60_000, forma: 'EN_EL_LOCAL' })
@@ -135,6 +189,36 @@ describe('cobroDeLaCita', () => {
 
   it('sin reglas de cobro ni depósito → nada hoy, todo en la cita', () => {
     expect(num(cotizar({ servicios: [servicio('a', 250)] }))).toEqual({ hoy: 0, enLaCita: 250, total: 250, forma: 'SIN_COBRO' })
+  })
+
+  // hz:fa9494ad:D5: manda lo que el negocio eligió para ese servicio. «Pagar en el local» explícito no cobra el depósito general
+  // (antes la página decía «hoy $0» y Stripe pedía $200); el depósito general sólo aplica al servicio que «hereda» (como Square:
+  // el depósito es para todos los servicios o sólo los elegidos).
+  it('D5 · servicio con «Pagar en el local» y depósito general de $200 → hoy $0, todo en la cita', () => {
+    const c = cotizar({
+      servicios: [servicio('a', 800, 'at_venue')],
+      ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 200 } },
+    })
+    expect(num(c)).toEqual({ hoy: 0, enLaCita: 800, total: 800, forma: 'SIN_COBRO' })
+    expect(c.depositos).toEqual(expect.objectContaining({ enabled: false }))
+  })
+
+  it.each([
+    ['en el local primero', ['local', 'hereda']],
+    ['el que hereda primero', ['hereda', 'local']],
+  ])('D5 · Codex r1 #2: con uno «en el local» y otro que hereda, el depósito general se cobra en cualquier orden (%s)', (_c, orden) => {
+    const porId = { local: servicio('local', 500, 'at_venue'), hereda: servicio('hereda', 300, 'inherit') }
+    const servicios = orden.map(id => porId[id as keyof typeof porId])
+    const c = cotizar({ servicios, ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 200 } } })
+    expect(c.hoy.toNumber()).toBe(200)
+  })
+
+  it('D5 · el servicio que hereda sigue pagando el depósito general', () => {
+    const c = cotizar({
+      servicios: [servicio('a', 800, 'inherit')],
+      ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 200 } },
+    })
+    expect(num(c)).toEqual({ hoy: 200, enLaCita: 600, total: 800, forma: 'EN_LINEA' })
   })
 
   it('depósito general del 50 % → sobre el primer servicio con sus extras, igual que lo guarda el alta', () => {

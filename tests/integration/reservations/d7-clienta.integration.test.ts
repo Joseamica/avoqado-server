@@ -314,7 +314,8 @@ describe('D7 · la liga de la clienta con una cita por pagar, con Postgres real'
     const { next, cuerpo } = await llamar(publicController.cancelReservation, { params: { cancelSecret: fila.cancelSecret } })
 
     expect(next).not.toHaveBeenCalled()
-    expect(cuerpo).toMatchObject({ confirmationCode: fila.confirmationCode, status: 'CANCELLED', depositStatus: 'EXPIRED' })
+    // hz:fa9494ad:D8: la clienta canceló a medio pago: no hubo depósito (la página ya no dice «expiró»).
+    expect(cuerpo).toMatchObject({ confirmationCode: fila.confirmationCode, status: 'CANCELLED', depositStatus: null })
     expect(provider.expireAuthorizationCheckout).toHaveBeenCalledWith(expect.objectContaining({ id: comercioId }), fila.checkoutSessionId)
     expect(await prisma.reservationCheckout.findUniqueOrThrow({ where: { id: fila.id } })).toMatchObject({
       status: 'CANCELADA',
@@ -325,7 +326,7 @@ describe('D7 · la liga de la clienta con una cita por pagar, con Postgres real'
 
     // Repetir: «Cancelada» con lo que ya quedó, sin volver a Stripe.
     const otra = await llamar(publicController.cancelReservation, { params: { cancelSecret: fila.cancelSecret } })
-    expect(otra.cuerpo).toMatchObject({ status: 'CANCELLED', depositStatus: 'EXPIRED' })
+    expect(otra.cuerpo).toMatchObject({ status: 'CANCELLED', depositStatus: null })
     expect(provider.expireAuthorizationCheckout).toHaveBeenCalledTimes(1)
   })
 

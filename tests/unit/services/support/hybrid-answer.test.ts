@@ -2543,8 +2543,8 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
 
   it('every line of the guide, a step or a condition, with or without a button: the same signal, the whole guide', () => {
     const n = numberedGuide(reservations.body).lines.length
-    // 21 desde hz:ea4f509b:D2 (r16): «Cancelando…», la duda sin internet (13–15), otro error (16–17) y la devolución que tarda (20); 24 desde hz:ea4f509b:D7: la cita con pago obligatorio nace al pagar (22–24).
-    expect(n).toBe(24)
+    // 21 desde hz:ea4f509b:D2 (r16): «Cancelando…», la duda sin internet (13–15), otro error (16–17) y la devolución que tarda (20); 24 desde hz:ea4f509b:D7: la cita con pago obligatorio nace al pagar (22–24); 27 desde hz:fa9494ad:D4: cuánto cobra el pago obligatorio (25–27).
+    expect(n).toBe(27)
     for (let line = 1; line <= n; line++) literal(cancel, [missingAt(reservations, line)])
   })
 })
