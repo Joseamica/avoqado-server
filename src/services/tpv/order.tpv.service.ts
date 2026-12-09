@@ -2236,7 +2236,9 @@ export async function addItemsToOrder(
         logger.info(`⏭️ [ADD ITEMS] Ronda sin nada nuevo en ${orderId}: se confirma sin recalcular la cuenta`)
         await dentroDeLaTx?.(tx, { orderId })
         const updatedOrder = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: CUENTA_DE_LA_RONDA })
-        return { updatedOrder, newOrderItems: [], marcarCocina: false }
+        // Como en develop, el reenvío vuelve a intentar armar la comanda tras el commit (Codex r14 #3): si el servidor se reinició
+        // entre guardar la ronda y armarla, la cocina no espera al barrido. Armar es idempotente y nunca tumba la ronda.
+        return { updatedOrder, newOrderItems: [], marcarCocina }
       }
 
       if (asNewRound) {
