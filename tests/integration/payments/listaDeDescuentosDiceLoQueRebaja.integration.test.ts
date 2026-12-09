@@ -118,4 +118,19 @@ describe('🔴 D3: la lista «Descuentos» dice lo que va a rebajar', () => {
     const { dice, baja } = await listaYRealidad(previos)
     expect(dice).toEqual(baja)
   })
+
+  // Codex r2: aplicar evalúa primero los automáticos de más prioridad, y uno «no acumulable» que llega después no entra.
+  it('el que no se junta con un automático pendiente dice $0 y no se aplica', async () => {
+    const orderId = await cuenta([]) // la cuenta nace antes que el automático: todavía no lo trae puesto
+    const auto = await descuento('Auto', { type: 'PERCENTAGE', value: 10, scope: 'ORDER', isAutomatic: true, priority: 10 })
+    const solo = await descuento('Solo 50', { type: 'PERCENTAGE', value: 50, scope: 'ORDER', isStackable: false })
+    try {
+      const lista = await getAvailableDiscounts(venueId, orderId)
+      expect(lista.find(d => d.id === solo.id)?.estimatedSavings).toBe(0)
+      await expect(aplicar(orderId, solo.id)).rejects.toThrow()
+      expect(await descontado(orderId)).toBe(0)
+    } finally {
+      await prisma.discount.updateMany({ where: { id: { in: [auto.id, solo.id] } }, data: { active: false } })
+    }
+  })
 })

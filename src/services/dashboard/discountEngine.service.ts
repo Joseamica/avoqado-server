@@ -986,28 +986,43 @@ function cuentaConLaFilaNueva(
   return { pedido, repartoNuevo, descuento, noRebajaNada }
 }
 
+// 🔴 S9 (P2-5; Codex r1 P1, ruling del controlador): la cuenta de un folio anulado y revivido conserva el precio que vio la clienta.
+// Su beneficio ya regresó y quedó como cortesía SIN `discountId`, así que «ya aplicado» (abajo) no lo reconoce: un automático o el
+// de la clienta lo volvería a dar (dos rebajas de $85 sobre $219). Ahí sólo entra lo que el personal elige a mano (`forceDiscountId`).
+// Tarjeta na24531d (Codex r7 #1): una fila marcada de un cobro de vales (sólo reporte) nunca es esa cortesía de folio, aunque su
+// descuento del catálogo se llame igual.
+function conservaElPrecioQueVio(order: EvaluationOrder): boolean {
+  return order.orderDiscounts.some(od => od.isComp && od.compReason === MOTIVO_BENEFICIO_REGRESADO && !esFilaDeValeV7(od.reparto))
+}
+
 /**
- * D3 (hz:2a215c44): cuánto baja la cuenta HOY si se toca ese descuento de la lista, con la misma cuenta que hace aplicar. Antes se
- * calculaba sobre toda la cuenta. Es el renglón de descuento: no incluye el IVA aparte ni el cargo por servicio que bajan con él.
- * ponytail: recalcula la cuenta una vez por descuento de la lista (100 × 100 renglones ≈ 60 ms); lo que una cuenta anterior a B2
- * trae sólo en la cabecera entra como una fila fija.
+ * D3 (hz:2a215c44): cuánto baja la cuenta HOY si se toca cada descuento de la lista, con las mismas reglas y la misma cuenta que
+ * aplicar. Antes se calculaba sobre toda la cuenta. Es el renglón de descuento: no incluye el IVA aparte ni el cargo por servicio.
+ * ponytail: recalcula la cuenta una vez por descuento, sin ceder el hilo (100 descuentos × 100 renglones ≈ 0.4 s); lo que una
+ * cuenta anterior a B2 trae sólo en la cabecera entra como una fila fija.
  */
-export function loQueRebajaria(
+export function cotizarLaLista(
   order: EvaluationOrder,
-  renglones: Parameters<typeof importesDeLasFilas>[0],
-  discount: DiscountCandidate['discount'],
-): number {
+  eligibleDiscounts: DiscountCandidate['discount'][],
+  customerDiscounts: DiscountCandidate['discount'][],
+): (discountId: string) => number {
+  const context = contextoDeLaCuenta(order)
+  const conserva = conservaElPrecioQueVio(order)
   const antes = aCentavos(order.discountAmount)
-  const calculo = calculateDiscountAmount(discount, contextoDeLaCuenta(order))
-  if (calculo.amount <= 0 || antes >= aCentavos(order.subtotal)) return 0
   const sinFila = antes - order.orderDiscounts.reduce((suma, f) => suma + aCentavos(f.amount), 0)
   const filas: Parameters<typeof importesDeLasFilas>[1] = [...order.orderDiscounts]
   if (sinFila > 0) {
     const fija = { type: 'FIXED_AMOUNT', value: sinFila / 100, amount: sinFila / 100, appliedToItemIds: [], reparto: null }
     filas.push({ ...fija, id: '~historico', createdAt: order.createdAt })
   }
-  const { descuento, noRebajaNada } = cuentaConLaFilaNueva(order, calculo, renglones, filas)
-  return noRebajaNada ? 0 : Math.max(0, aCentavos(descuento) - antes) / 100
+  const delCliente = conserva ? [] : customerDiscounts
+
+  return discountId => {
+    const calculo = descuentosQueEntran(context, eligibleDiscounts, delCliente, conserva, discountId).find(d => d.discountId === discountId)
+    if (!calculo || antes >= aCentavos(order.subtotal)) return 0
+    const { descuento, noRebajaNada } = cuentaConLaFilaNueva(order, calculo, order.items, filas)
+    return noRebajaNada ? 0 : Math.max(0, aCentavos(descuento) - antes) / 100
+  }
 }
 
 /** The evaluator proper, over an Order already loaded through `db` (under the writer's lock when it writes). */
@@ -1018,26 +1033,31 @@ async function evaluateOrderDiscounts(
 ): Promise<DiscountCalculationResult[]> {
   const context = contextoDeLaCuenta(order)
 
-  // 🔴 S9 (P2-5; Codex r1 P1, ruling del controlador): la cuenta de un folio anulado y revivido conserva el precio que vio la clienta.
-  // Su beneficio ya regresó y quedó como cortesía SIN `discountId`, así que «ya aplicado» (abajo) no lo reconoce: un automático o el
-  // de la clienta lo volvería a dar (dos rebajas de $85 sobre $219). Ahí sólo entra lo que el personal elige a mano (`forceDiscountId`).
-  // Tarjeta na24531d (Codex r7 #1): una fila marcada de un cobro de vales (sólo reporte) nunca es esa cortesía de folio, aunque su
-  // descuento del catálogo se llame igual.
-  const conservaSuPrecio = order.orderDiscounts.some(
-    od => od.isComp && od.compReason === MOTIVO_BENEFICIO_REGRESADO && !esFilaDeValeV7(od.reparto),
-  )
+  const conservaSuPrecio = conservaElPrecioQueVio(order)
 
   // Get eligible automatic discounts
   const eligibleDiscounts = await getEligibleDiscounts(order.venueId, order.customerId ?? undefined, context.subtotal, db)
-  // A hand-picked catalog discount is eligible but not automatic — keep it too when
-  // the caller named it (see `forceDiscountId` in this function's doc).
-  const automaticDiscounts = eligibleDiscounts.filter(d => (d.isAutomatic && !conservaSuPrecio) || d.id === forceDiscountId)
 
   // Also get customer-specific discounts if customer is identified
   let customerDiscounts: DiscountCandidate['discount'][] = []
   if (order.customerId && !conservaSuPrecio) {
     customerDiscounts = await getCustomerDiscounts(order.venueId, order.customerId, context.subtotal, db)
   }
+
+  return descuentosQueEntran(context, eligibleDiscounts, customerDiscounts, conservaSuPrecio, forceDiscountId)
+}
+
+/** Cuáles entran en la cuenta y cuánto vale cada uno (prioridad y acumulación): la usan el evaluador y la lista de la terminal (D3). */
+function descuentosQueEntran(
+  context: OrderContext,
+  eligibleDiscounts: DiscountCandidate['discount'][],
+  customerDiscounts: DiscountCandidate['discount'][],
+  conservaSuPrecio: boolean,
+  forceDiscountId: string | undefined,
+): DiscountCalculationResult[] {
+  // A hand-picked catalog discount is eligible but not automatic — keep it too when
+  // the caller named it (see `forceDiscountId` in this function's doc).
+  const automaticDiscounts = eligibleDiscounts.filter(d => (d.isAutomatic && !conservaSuPrecio) || d.id === forceDiscountId)
 
   // Combine and deduplicate
   const allDiscounts = [...automaticDiscounts, ...customerDiscounts]
