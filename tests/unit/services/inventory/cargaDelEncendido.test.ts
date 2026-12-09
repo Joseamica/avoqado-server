@@ -8,7 +8,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 
-import { decidirModo, INTERRUPTORES_QUE_CONOCE } from '@/services/inventory/cargaDelEncendido'
+import logger from '@/config/logger'
+import {
+  decidirModo,
+  encenderAlArrancar,
+  fijarModoDesdeLaBase,
+  INTERRUPTORES_QUE_CONOCE,
+  TRANSACCION_DE_LA_CARGA,
+} from '@/services/inventory/cargaDelEncendido'
+import { fijarInterruptorDeLotes, interruptorDeLotes } from '@/services/inventory/importeDelLote'
 
 const AHORA = new Date('2030-01-01T10:00:00.000Z')
 const antes = (ms: number) => new Date(AHORA.getTime() - ms)
@@ -131,5 +139,124 @@ describe('el arranque del servidor (T11)', () => {
     expect(primera?.getText(fuente).replace(/\s+/g, ' ')).toBe('await encenderAlArrancar(prisma, { variables: process.env })')
     // Y nada más del arranque la llama: una sola carga por intento de arranque.
     expect(fuente.getFullText().match(/encenderAlArrancar\(/g)).toHaveLength(1)
+  })
+})
+
+/**
+ * T11b: la transacción de la carga contra un Postgres de mentira. Contesta por el texto de cada sentencia: el candado, las filas de
+ * `ValuationSwitch`, el reloj y el UPDATE que confirma. Guarda cada sentencia para poder decir qué se escribió.
+ */
+function baseDeMentira(filas: Array<{ id: string; loadedAt: Date | null; boletoHasta: Date | null }>) {
+  const escrituras: string[] = []
+  const tx = {
+    $queryRaw: jest.fn(async (partes: TemplateStringsArray) => {
+      const sql = partes.join('?')
+      if (sql.includes('pg_advisory_xact_lock')) return [{ candado: '' }]
+      if (sql.includes('UPDATE "ValuationSwitch"')) {
+        escrituras.push(sql)
+        return [{ loadedAt: AHORA }]
+      }
+      if (sql.includes('FROM "ValuationSwitch"')) return filas
+      if (sql.includes('clock_timestamp() AS ahora')) return [{ ahora: AHORA }]
+      throw new Error(`sentencia inesperada: ${sql}`)
+    }),
+    $executeRaw: jest.fn(async (partes: TemplateStringsArray) => {
+      escrituras.push(partes.join('?'))
+      return 0
+    }),
+  }
+  const prisma = { $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>, _o?: unknown) => fn(tx)) }
+  return { prisma: prisma as never as Parameters<typeof encenderAlArrancar>[0], transaccion: prisma.$transaction, escrituras }
+}
+
+describe('fijarModoDesdeLaBase: un proceso que no es el servidor fija la memoria y NUNCA carga (T11b, R32)', () => {
+  const variableAntes = process.env.IMPORTE_DE_LOTES
+  beforeEach(() => {
+    fijarInterruptorDeLotes(null)
+    process.env.IMPORTE_DE_LOTES = 'prendido'
+  })
+  afterAll(() => {
+    if (variableAntes === undefined) delete process.env.IMPORTE_DE_LOTES
+    else process.env.IMPORTE_DE_LOTES = variableAntes
+    fijarInterruptorDeLotes(null)
+  })
+
+  it('🔴 con la variable «prendido» en el entorno y un boleto vigente: no carga ni escribe nada, y queda apagado', async () => {
+    const base = baseDeMentira([fila('lotes', { boletoHasta: despues(60_000) })])
+    const modos = await fijarModoDesdeLaBase(base.prisma)
+    expect(base.escrituras).toEqual([])
+    expect(modos).toEqual([{ id: 'lotes', modo: 'apagado', motivo: 'sin-variable', loadedAt: null }])
+    expect(interruptorDeLotes()).toEqual({ prendido: false, loadedAt: null })
+  })
+
+  it('con loadedAt: la memoria queda prendida con esa fecha (y no escribe nada)', async () => {
+    const cargada = antes(3_600_000)
+    const base = baseDeMentira([fila('lotes', { loadedAt: cargada })])
+    await fijarModoDesdeLaBase(base.prisma)
+    expect(base.escrituras).toEqual([])
+    expect(interruptorDeLotes()).toEqual({ prendido: true, loadedAt: cargada })
+  })
+
+  it('sin loadedAt (o sin la fila): la memoria queda apagada', async () => {
+    fijarInterruptorDeLotes(antes(1))
+    await fijarModoDesdeLaBase(baseDeMentira([fila('lotes')]).prisma)
+    expect(interruptorDeLotes()).toEqual({ prendido: false, loadedAt: null })
+    fijarInterruptorDeLotes(antes(1))
+    await fijarModoDesdeLaBase(baseDeMentira([]).prisma)
+    expect(interruptorDeLotes()).toEqual({ prendido: false, loadedAt: null })
+  })
+
+  it('una fila que no conoce, con loadedAt: lanza antes de tocar la memoria', async () => {
+    const base = baseDeMentira([fila('lotes', { loadedAt: antes(1) }), fila('deuda', { loadedAt: antes(1) })])
+    await expect(fijarModoDesdeLaBase(base.prisma)).rejects.toThrow(/no conoce «deuda»/)
+    expect(base.escrituras).toEqual([])
+    expect(interruptorDeLotes()).toEqual({ prendido: false, loadedAt: null })
+  })
+
+  it('lee con el candado EXCLUSIVO de la carga, en la misma transacción de 60 s y READ COMMITTED que el arranque', async () => {
+    const base = baseDeMentira([fila('lotes')])
+    await fijarModoDesdeLaBase(base.prisma)
+    expect(base.transaccion).toHaveBeenCalledWith(expect.any(Function), TRANSACCION_DE_LA_CARGA)
+  })
+})
+
+describe('encenderAlArrancar: los menores de la revisión (T11b)', () => {
+  beforeEach(() => fijarInterruptorDeLotes(null))
+
+  it('m1: la transacción de la carga pide READ COMMITTED explícito (no el nivel por omisión de la base)', async () => {
+    expect(TRANSACCION_DE_LA_CARGA).toEqual({ timeout: 60_000, maxWait: 10_000, isolationLevel: 'ReadCommitted' })
+    const base = baseDeMentira([fila('lotes')])
+    await encenderAlArrancar(base.prisma, { variables: {} })
+    expect(base.transaccion.mock.calls[0][1]).toMatchObject({ isolationLevel: 'ReadCommitted' })
+  })
+
+  it('m2: si la carga falla, el error queda en el log ANTES de relanzarlo (los primeros intentos del arranque no lo dicen)', async () => {
+    const falla = new Error('la base no contesta')
+    const prisma = { $transaction: jest.fn().mockRejectedValue(falla) } as never as Parameters<typeof encenderAlArrancar>[0]
+    ;(logger.error as jest.Mock).mockClear()
+    await expect(encenderAlArrancar(prisma, { variables: { IMPORTE_DE_LOTES: 'prendido' } })).rejects.toBe(falla)
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('la carga del encendido falló'),
+      expect.objectContaining({ error: falla }),
+    )
+  })
+
+  // m3: el valor exacto. Sólo «prendido», tal cual, pide la carga.
+  it.each(['Prendido', 'PRENDIDO', 'true', '1', ' prendido', 'prendido ', ''])(
+    'm3: IMPORTE_DE_LOTES=%j con un boleto vigente no pide la carga',
+    async valor => {
+      const base = baseDeMentira([fila('lotes', { boletoHasta: despues(60_000) })])
+      const modos = await encenderAlArrancar(base.prisma, { variables: { IMPORTE_DE_LOTES: valor } })
+      expect(base.escrituras).toEqual([])
+      expect(modos).toEqual([{ id: 'lotes', modo: 'apagado', motivo: 'sin-variable', loadedAt: null }])
+    },
+  )
+
+  it('m3 (control): con «prendido» exacto y el mismo boleto, sí carga y confirma', async () => {
+    const base = baseDeMentira([fila('lotes', { boletoHasta: despues(60_000) })])
+    const modos = await encenderAlArrancar(base.prisma, { variables: { IMPORTE_DE_LOTES: 'prendido' } })
+    expect(base.escrituras).toHaveLength(2)
+    expect(modos).toEqual([{ id: 'lotes', modo: 'prendido', motivo: 'cargo', loadedAt: AHORA }])
+    expect(interruptorDeLotes()).toEqual({ prendido: true, loadedAt: AHORA })
   })
 })

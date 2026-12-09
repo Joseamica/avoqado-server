@@ -17,7 +17,7 @@
  *
  * Sin efectos al importarse: nada corre hasta que el arranque llama a `encenderAlArrancar`.
  */
-import type { Prisma, PrismaClient } from '@prisma/client'
+import { Prisma, type PrismaClient } from '@prisma/client'
 
 import logger from '@/config/logger'
 import { tomarCandadoExclusivoDeLaCarga } from './candadoDeLaCarga'
@@ -113,12 +113,22 @@ export type ModoAlArrancar = { id: string; modo: 'prendido' | 'apagado'; motivo:
 /** El boleto venció entre la decisión y la confirmación: se deshace la carga y se arranca apagado (no es un error de arranque). */
 class BoletoVencioAMediaCarga extends Error {}
 
-/** Esperar el candado cuenta contra el reloj de la transacción; la carga tiene 60 s explícitos (no los 5 s por omisión de Prisma). */
-export const TRANSACCION_DE_LA_CARGA = { timeout: 60_000, maxWait: 10_000 } as const
+/**
+ * Esperar el candado cuenta contra el reloj de la transacción; la carga tiene 60 s explícitos (no los 5 s por omisión de Prisma). READ
+ * COMMITTED explícito: en REPEATABLE READ la foto se tomaría en la primera sentencia (la que espera el candado) y `boletoHasta` y
+ * `loadedAt` saldrían viejos.
+ */
+export const TRANSACCION_DE_LA_CARGA = {
+  timeout: 60_000,
+  maxWait: 10_000,
+  isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+} as const
 
 const POR_QUE: Record<Motivo, string> = {
   'ya-cargado': 'ya estaba cargado',
   cargo: 'cargó ahora',
+  // Inalcanzable: una decisión «cargar» se registra como `cargo` (o `boleto-vencio-a-media-carga`); la llave existe sólo porque
+  // `Motivo` incluye los motivos de `decidirModo`.
   'boleto-vigente': 'cargó ahora',
   'sin-variable': 'no cargó: sin la variable que la pide',
   'sin-boleto': 'no cargó: sin boleto',
@@ -184,7 +194,11 @@ export async function encenderAlArrancar(
       }
     }, TRANSACCION_DE_LA_CARGA)
   } catch (error) {
-    if (!(error instanceof BoletoVencioAMediaCarga)) throw error
+    if (!(error instanceof BoletoVencioAMediaCarga)) {
+      // El arranque reintenta sin decir por qué; aquí queda el porqué de CADA intento.
+      logger.error('Lotes con importe: la carga del encendido falló (no arranca; el siguiente intento la repite)', { error })
+      throw error
+    }
     // Postgres deshizo la carga entera: lo ya cargado antes sigue prendido (su marca no cambió); lo que iba a cargar, apagado como hoy.
     modos = modos.map(
       (m): ModoAlArrancar => (m.motivo === 'cargo' ? { ...m, modo: 'apagado', motivo: 'boleto-vencio-a-media-carga', loadedAt: null } : m),
@@ -201,4 +215,14 @@ export async function encenderAlArrancar(
     })
   }
   return modos
+}
+
+/**
+ * Para un proceso que NO es el servidor (un script, el sandbox, el MCP de desarrollo; Ruling R32): lee las filas con el candado y fija
+ * la memoria, con la misma regla del arranque, ANTES de tocar inventario. NUNCA carga: no lee ninguna variable, así que ni con
+ * `IMPORTE_DE_LOTES=prendido` en el entorno y un boleto vigente un script puede disparar la carga. Con una fila que el binario no
+ * conoce y ya cargada, lanza: el script falla antes de tocar nada.
+ */
+export function fijarModoDesdeLaBase(prisma: Pick<PrismaClient, '$transaction'>): Promise<ModoAlArrancar[]> {
+  return encenderAlArrancar(prisma, { variables: {} })
 }

@@ -18,6 +18,7 @@ import { computePeriodCogsCents } from '@/services/fiscal/cogs.service'
 import { LLAVE_DE_LA_CARGA, tomarCandadoExclusivoDeLaCarga } from '@/services/inventory/candadoDeLaCarga'
 import {
   encenderAlArrancar,
+  fijarModoDesdeLaBase,
   INTERRUPTORES_DEL_BINARIO,
   type InterruptorConocido,
   type ModoAlArrancar,
@@ -757,6 +758,50 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
       const ids = lotes.map((l: { id: string }) => l.id)
       await prisma.rawMaterialMovement.deleteMany({ where: { batchId: { in: ids } } })
       await prisma.stockBatch.deleteMany({ where: { id: { in: ids } } })
+    }
+  })
+
+  // ── T11b: un proceso que no es el servidor (R32) ─────────────────────────
+
+  /** Todos los lotes con su importe, y la fila `lotes`: lo que un script NO debe cambiar al fijar su modo. */
+  const todo = async () => ({
+    lotes: await prisma.$queryRaw<Array<{ id: string; rv: string | null }>>`
+      SELECT id, "remainingValue"::text AS rv FROM "StockBatch" ORDER BY id`,
+    fila: await filaLotes(),
+  })
+
+  it('T11b: con la base ya cargada y la memoria apagada (un proceso nuevo), fijar el modo la deja prendida y no cambia ningún lote ni la fila', async () => {
+    const id = await lote({ rq: '2', cpu: '10', rv: '13.37' }) // un importe que la carga NO le pondría (le pondría 20.00)
+    await prisma.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = clock_timestamp() WHERE id = 'lotes'`
+    fijarInterruptorDeLotes(null)
+    const antes = await todo()
+
+    const modos = await fijarModoDesdeLaBase(prisma)
+
+    expect(modos).toEqual([{ id: 'lotes', modo: 'prendido', motivo: 'ya-cargado', loadedAt: antes.fila.loadedAt }])
+    expect(interruptorDeLotes()).toEqual({ prendido: true, loadedAt: antes.fila.loadedAt })
+    expect(await todo()).toEqual(antes)
+    expect(await importe(id)).toBe('13.37')
+  })
+
+  it('T11b: 🔴 con un boleto vigente y IMPORTE_DE_LOTES=prendido en el entorno del proceso, fijar el modo tampoco carga', async () => {
+    const variableAntes = process.env.IMPORTE_DE_LOTES
+    process.env.IMPORTE_DE_LOTES = 'prendido'
+    try {
+      const id = await lote({ rq: '2', cpu: '10' }) // sin importe: la carga le pondría 20.00
+      await ponerBoleto()
+      const antes = await todo()
+      expect(antes.fila.boletoHasta).not.toBeNull()
+
+      const modos = await fijarModoDesdeLaBase(prisma)
+
+      expect(modos).toEqual([{ id: 'lotes', modo: 'apagado', motivo: 'sin-variable', loadedAt: null }])
+      expect(interruptorDeLotes()).toEqual({ prendido: false, loadedAt: null })
+      expect(await todo()).toEqual(antes) // ni lotes, ni loadedAt, ni el boleto (que sigue para el servidor)
+      expect(await importe(id)).toBeNull()
+    } finally {
+      if (variableAntes === undefined) delete process.env.IMPORTE_DE_LOTES
+      else process.env.IMPORTE_DE_LOTES = variableAntes
     }
   })
 })
