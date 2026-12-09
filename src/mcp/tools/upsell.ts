@@ -285,6 +285,6 @@ function explicarMotivoDescuento(motivo: LinkedDiscountRejectReason, d: { type: 
     case 'EXPIRED':
       return 'Ya venció'
     case 'COUPON_ONLY':
-      return 'Tiene un cupón activo: se da sólo tecleando su código en la caja'
+      return 'Tiene un cupón activo: ya no lo pone la sugerencia. En la caja se da sólo con su código, y si el cupón es por producto todavía no se puede usar ahí'
   }
 }
