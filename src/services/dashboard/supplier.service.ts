@@ -262,6 +262,7 @@ export async function createSupplierPricing(
     effectiveFrom: string
     effectiveTo?: string
   },
+  actor?: { staffId?: string; source?: string },
 ): Promise<SupplierPricing> {
   // Verify supplier exists and belongs to venue
   const supplier = await prisma.supplier.findFirst({
@@ -287,7 +288,7 @@ export async function createSupplierPricing(
     throw new AppError(`Raw material not found`, 404)
   }
 
-  return prisma.$transaction(async tx => {
+  const pricing = await prisma.$transaction(async tx => {
     const desde = new Date(data.effectiveFrom)
     const ahora = new Date()
     const deEsteInsumo = { supplierId, rawMaterialId: data.rawMaterialId, active: true }
@@ -324,6 +325,25 @@ export async function createSupplierPricing(
       },
     })
   })
+
+  // Un precio de compra nuevo (o programado) cambia lo que el reorden va a pedir: queda quién lo puso y desde cuándo vale.
+  logAction({
+    venueId,
+    action: 'SUPPLIER_PRICING_CREATED',
+    staffId: actor?.staffId,
+    entity: 'SupplierPricing',
+    entityId: pricing.id,
+    data: {
+      supplierId,
+      rawMaterialId: data.rawMaterialId,
+      pricePerUnit: data.pricePerUnit,
+      unit: data.unit,
+      effectiveFrom: data.effectiveFrom,
+      ...(actor?.source ? { source: actor.source } : {}),
+    },
+  })
+
+  return pricing
 }
 
 /**

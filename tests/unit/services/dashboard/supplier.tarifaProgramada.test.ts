@@ -12,7 +12,10 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
   },
 }))
 
+jest.mock('../../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+
 import prisma from '../../../../src/utils/prismaClient'
+import { logAction } from '../../../../src/services/dashboard/activity-log.service'
 import { createSupplierPricing, getSupplierRecommendations, getSuppliers } from '../../../../src/services/dashboard/supplier.service'
 
 const AHORA = new Date('2026-12-08T18:00:00.000Z')
@@ -61,6 +64,15 @@ describe('createSupplierPricing', () => {
       },
     ])
     expect(tx.supplierPricing.create.mock.calls[0][0].data.effectiveFrom).toEqual(new Date(MANANA))
+    // Queda en la bitácora quién programó el precio y desde cuándo vale.
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        venueId: 'venue_1',
+        action: 'SUPPLIER_PRICING_CREATED',
+        entityId: 'nueva',
+        data: expect.objectContaining({ rawMaterialId: 'rm_1', pricePerUnit: 25, effectiveFrom: MANANA }),
+      }),
+    )
   })
 
   it('una tarifa «desde ahora» (lo que manda el panel) o con fecha pasada reemplaza a la anterior al momento, como antes', async () => {

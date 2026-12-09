@@ -116,7 +116,7 @@ export async function createSupplierPricing(req: Request, res: Response, next: N
     const { venueId, supplierId } = req.params
     const data = req.body
 
-    const pricing = await supplierService.createSupplierPricing(venueId, supplierId, data)
+    const pricing = await supplierService.createSupplierPricing(venueId, supplierId, data, { staffId: (req as any).authContext?.userId })
 
     res.status(201).json({
       success: true,
