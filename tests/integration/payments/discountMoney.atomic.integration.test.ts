@@ -396,8 +396,13 @@ describe('new serialized discount behavior', () => {
   })
   it('coupon revalidates the minimum against the fresh subtotal', async () => {
     await prisma.couponCode.update({ where: { id: couponId }, data: { minPurchaseAmount: 80 } })
+    // hz:b269897f:D16: el mínimo se mide con los renglones (como Mesas), así que el cambio que llega mientras el cupón espera baja
+    // el renglón y la cabecera juntos, como lo haría otra cajera al cambiar el producto.
     const o = await newOrder(),
-      fiscal = holdFiscal(o.id, tx => tx.order.update({ where: { id: o.id }, data: { subtotal: 40 } }))
+      fiscal = holdFiscal(o.id, async tx => {
+        await tx.orderItem.updateMany({ where: { orderId: o.id }, data: { unitPrice: 40, total: 40 } })
+        await tx.order.update({ where: { id: o.id }, data: { subtotal: 40 } })
+      })
     let writer: ReturnType<typeof resultOf> | undefined
     try {
       await fiscal.entered
