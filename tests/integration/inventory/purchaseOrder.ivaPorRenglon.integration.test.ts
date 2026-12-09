@@ -4,6 +4,10 @@ import { createPurchaseOrder, updatePurchaseOrder, updatePurchaseOrderFees } fro
 import { ivaDeCompraDelProducto } from '@/services/shared/ivaDeCompra'
 import type { CreatePurchaseOrderDto } from '@/schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
+import type { Server } from 'http'
+import jwt from 'jsonwebtoken'
+import request from 'supertest'
+import app from '@/app'
 import { encenderIvaPorProducto } from '../../__helpers__/iva-por-producto'
 
 // La bitácora real (el arnés la apaga) y sin correos de verdad.
@@ -66,6 +70,7 @@ describe('D8 · alta de una orden de compra por renglón', () => {
       },
     })
     return {
+      organizationId: org.id,
       venueId: venue.id,
       supplierId: supplier.id,
       tortillaId: tortilla.id,
@@ -98,6 +103,10 @@ describe('D8 · alta de una orden de compra por renglón', () => {
     [o.subtotal, o.taxAmount, o.total].map(v => new Decimal(v as Decimal.Value).toFixed(2))
 
   afterEach(async () => {
+    if (staffIds.length > 0) {
+      await prisma.staffVenue.deleteMany({ where: { staffId: { in: staffIds } } })
+      await prisma.staffOrganization.deleteMany({ where: { staffId: { in: staffIds } } })
+    }
     if (venueIds.length > 0) {
       await prisma.purchaseOrderOperation.deleteMany({ where: { venueId: { in: venueIds } } })
       await prisma.purchaseOrderItem.deleteMany({ where: { purchaseOrder: { venueId: { in: venueIds } } } })
@@ -511,6 +520,96 @@ describe('D8 · alta de una orden de compra por renglón', () => {
       }
       expect(bitacora).not.toBeNull()
       expect(bitacora!.data).toMatchObject({ taxRateAnterior: '0.08', taxRateNuevo: '0.16' })
+    })
+  })
+
+  // ---------------------------------------------------------------------------------------------------------------------
+  // Tarea 9 · la tablet (spec §5.1 y §5.2): el POST móvil real; la tablet no manda IVA, lo pone el insumo de cada renglón
+  // ---------------------------------------------------------------------------------------------------------------------
+  describe('la tablet (POST móvil)', () => {
+    let server: Server
+    beforeAll(async () => {
+      server = app.listen(0, '127.0.0.1')
+      await new Promise<void>(listo => server.once('listening', () => listo()))
+    })
+    afterAll(async () => {
+      await new Promise<void>(listo => server.close(() => listo()))
+    })
+
+    // Un encargado con sesión de ESTE negocio (la ruta pide el permiso `inventory:create`).
+    async function conSesion(n: Negocio) {
+      await prisma.staffOrganization.create({
+        data: { staffId: n.staffId, organizationId: n.organizationId, role: 'OWNER', isPrimary: true, isActive: true },
+      })
+      await prisma.staffVenue.create({ data: { staffId: n.staffId, venueId: n.venueId, role: 'OWNER', active: true } })
+      return jwt.sign(
+        { sub: n.staffId, orgId: n.organizationId, venueId: n.venueId, role: 'OWNER' },
+        process.env.ACCESS_TOKEN_SECRET as string,
+        {
+          expiresIn: '15m',
+        },
+      )
+    }
+    const crearPorLaTablet = (n: Negocio, token: string, items: unknown[]) =>
+      request(server)
+        .post(`/api/v1/mobile/venues/${n.venueId}/purchase-orders`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ supplierName: 'Proveedor de la tablet', items })
+
+    it('mixta (tortilla IVA_0 y queso IVA_16, 10 kg a $10 cada uno): $200 + $16 = $216, tasa 0.0800 y cada renglón con su ivaCompra', async () => {
+      const n = await negocio()
+      const res = await crearPorLaTablet(n, await conSesion(n), [
+        { rawMaterialId: n.tortillaId, quantity: 10, unitPrice: 1000, unit: 'KILOGRAM' }, // centavos
+        { rawMaterialId: n.quesoId, quantity: 10, unitPrice: 1000, unit: 'KILOGRAM' },
+      ])
+      expect([res.status, res.body?.message]).toEqual([201, undefined])
+
+      const orden = await leer(res.body.data.id as string)
+      expect(importes(orden)).toEqual(['200.00', '16.00', '216.00'])
+      expect(orden.taxRate.toFixed(4)).toBe('0.0800')
+      expect(orden.items.map(i => [i.rawMaterialId, i.ivaCompra, new Decimal(i.total).toFixed(2)]).sort()).toEqual(
+        [
+          [n.tortillaId, 'IVA_0', '100.00'],
+          [n.quesoId, 'IVA_16', '100.00'],
+        ].sort(),
+      )
+      // La respuesta a la tablet conserva su forma (centavos).
+      expect([res.body.data.subtotal, res.body.data.taxAmount, res.body.data.total]).toEqual([20000, 1600, 21600])
+    })
+
+    it('un producto IVA_0 sin insumo: la sombra nace IVA_0 y la orden no cobra IVA; el insumo ya existente no cambia', async () => {
+      const n = await negocio()
+      const categoria = await prisma.menuCategory.findFirstOrThrow({ where: { venueId: n.venueId } })
+      const sufijo = randomUUID()
+      const agua = await prisma.product.create({
+        data: {
+          venueId: n.venueId,
+          categoryId: categoria.id,
+          name: `Agua ${sufijo}`,
+          sku: `D8-AGUA-${sufijo}`.slice(0, 60),
+          price: '20.00',
+          trackInventory: true,
+          unit: 'PIECE',
+          ivaTratamiento: 'IVA_0',
+        },
+      })
+      const token = await conSesion(n)
+      const res = await crearPorLaTablet(n, token, [{ productId: agua.id, quantity: 4, unitPrice: 2500 }])
+      expect([res.status, res.body?.message]).toEqual([201, undefined])
+
+      const sombra = await prisma.rawMaterial.findFirstOrThrow({ where: { venueId: n.venueId, sku: agua.sku! } })
+      expect(sombra.ivaCompra).toBe('IVA_0')
+      const orden = await leer(res.body.data.id as string)
+      expect(importes(orden)).toEqual(['100.00', '0.00', '100.00'])
+      expect(orden.items.map(i => i.ivaCompra)).toEqual(['IVA_0'])
+
+      // Si el dueño cambia la sombra a IVA_16, la siguiente orden de la tablet cobra su IVA (manda el insumo, no el producto).
+      await prisma.rawMaterial.update({ where: { id: sombra.id }, data: { ivaCompra: 'IVA_16' } })
+      const otra = await leer(
+        (await crearPorLaTablet(n, token, [{ productId: agua.id, quantity: 4, unitPrice: 2500 }])).body.data.id as string,
+      )
+      expect(importes(otra)).toEqual(['100.00', '16.00', '116.00'])
+      expect(otra.items.map(i => i.ivaCompra)).toEqual(['IVA_16'])
     })
   })
 })
