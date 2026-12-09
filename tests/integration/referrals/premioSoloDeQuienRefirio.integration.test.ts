@@ -153,4 +153,27 @@ describe('en la cuenta de Ana', () => {
     expect(puestos).toContain(permanenteId)
     expect(puestos).toContain(promocionId)
   })
+
+  // Codex r4 #1: a la dueña su premio le compite con la MISMA prioridad que antes. Con el permanente sin acumular (como lo emite el
+  // emisor), una promoción manual mejor y de más prioridad sigue entrando; si el premio subiera a la prioridad de asignación (+100),
+  // la desplazaría y la caja contestaría «This discount cannot be applied to this order».
+  it('con su permanente sin acumular, la cajera le sigue pudiendo poner una promoción manual mejor', async () => {
+    const promo20 = await prisma.discount.create({
+      data: { venueId, name: 'Promo 20', type: 'PERCENTAGE', value: 20, scope: 'ORDER', active: true, isAutomatic: false, priority: 10 },
+    })
+    await prisma.discount.update({ where: { id: permanenteId }, data: { isStackable: false } })
+    await prisma.discount.update({ where: { id: cuponId }, data: { active: false } }) // sólo compiten el permanente y la promo
+    try {
+      const orden = await nuevaOrden(ana.id)
+      const r = await applyPredefinedDiscount(venueId, orden.id, promo20.id, staffVenueId)
+      expect(r.amount).toBe(20)
+      const puestos = await descuentosDe(orden.id)
+      expect(puestos).toContain(promo20.id)
+      expect(puestos).not.toContain(permanenteId)
+    } finally {
+      await prisma.discount.update({ where: { id: permanenteId }, data: { isStackable: true } })
+      await prisma.discount.update({ where: { id: cuponId }, data: { active: true } })
+      await prisma.discount.update({ where: { id: promo20.id }, data: { active: false } })
+    }
+  })
 })

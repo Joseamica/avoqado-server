@@ -156,8 +156,9 @@ async function mintPercentCoupon(
  * Mint a PERMANENT_DISCOUNT: an `isAutomatic` Discount with NO
  * `validUntil` / usage caps, applied by the discount engine on every
  * future order OF THIS CUSTOMER (spec §5, §8), through her `CustomerDiscount`
- * (`getCustomerDiscounts`): `getEligibleDiscounts` skips `REFERRAL_TIER`, so it
- * never reaches anyone else's order (hz:3f9045b4:D1). No CouponCode — nothing
+ * (`getCustomerDiscounts`): `getEligibleDiscounts` only keeps a `REFERRAL_TIER`
+ * discount when the order's customer holds its active assignment, so it never
+ * reaches anyone else's order (hz:3f9045b4:D1). No CouponCode — nothing
  * to redeem, it just always applies.
  */
 async function mintPermanentDiscount(tx: TxConReintento, input: EmitTierRewardsInput, tierReward: ReferralTierReward): Promise<Discount> {
