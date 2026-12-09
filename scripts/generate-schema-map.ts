@@ -293,6 +293,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   InterVenueTransferVarianceResolution: 'Inventory & Stock',
   InterVenueTransferVarianceLine: 'Inventory & Stock',
   StockBatch: 'Inventory & Stock',
+  ValuationSwitch: 'Inventory & Stock',
   StockCount: 'Inventory & Stock',
   StockCountItem: 'Inventory & Stock',
   StockAlertConfig: 'Inventory & Stock',
