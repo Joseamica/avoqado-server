@@ -713,7 +713,12 @@ export function cuentaLlena(renglones: Array<{ total: unknown }>, filas: Array<{
 export function recorteDeFila(
   fila: FilaParaRecorte,
   renglones: RenglonQueCambia[],
-  contexto?: { vivos: RenglonParaReparto[]; cuentaLlena: boolean },
+  contexto?: {
+    vivos: RenglonParaReparto[]
+    cuentaLlena: boolean
+    /** D5: el lugar que le queda a cada renglón y lo que la base de un % deja fuera (`regaladoPorRenglon` con las filas), antes del cambio. */
+    ambito?: { capacidad: ReadonlyMap<string, number>; fuera: ReadonlyMap<string, number> }
+  },
 ): Recorte {
   const salen = new Map(renglones.map(r => [r.id, r] as const))
   const monto = aCentavos(fila.amount)
@@ -741,8 +746,15 @@ export function recorteDeFila(
     // importe sin tope, con los renglones de antes del cambio, es mayor que el guardado: no cupo, al crearlo o al recalcular) sobrevive
     // mientras le quede un renglón que valga algo: se recorta a $0 y el recálculo que siempre sigue lo vuelve a derivar. Antes,
     // `quita ≥ monto` lo borraba y al liberar lugar ya no volvía. Fuera de una cuenta llena, el recorte es exactamente el de siempre.
-    if (quita >= monto && contexto?.cuentaLlena && seRecalculaDentroDeSuAmbito(fila)) {
-      const sinTope = importeSinTope(contexto.vivos, fila, regaladoPorRenglon(contexto.vivos, []))
+    // D5 (hz:518a5782): desde D1 (6-dic) un % también se topa contra SU ámbito, así que «llena» vale también para su ámbito: todos sus
+    // renglones sin lugar (medido antes del cambio). Así anular B no borra un 80 % de A y B que sigue valiendo para A. Con la cuenta
+    // llena, lo de siempre (la pieza de un premio cuenta en la base: el % vuelve si el premio regresa, D1). Con sólo el ámbito lleno,
+    // «topado» se mide con la regla del recálculo, la pieza del premio fuera (Codex r2 #1): un % que entró completo se retira, como hoy.
+    const amb = contexto?.ambito
+    const ambitoLleno = !!amb && destinos.filter(id => amb.capacidad.has(id)).every(id => amb.capacidad.get(id)! <= 0)
+    if (quita >= monto && (contexto?.cuentaLlena || ambitoLleno) && seRecalculaDentroDeSuAmbito(fila)) {
+      const fuera = contexto.cuentaLlena ? regaladoPorRenglon(contexto.vivos, []) : amb!.fuera
+      const sinTope = importeSinTope(contexto.vivos, fila, fuera)
       const porId = new Map(contexto.vivos.map(r => [r.id, r] as const))
       const quedaConValor = quedan.some(id => {
         const r = porId.get(id)
