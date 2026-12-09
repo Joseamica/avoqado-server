@@ -141,8 +141,9 @@ toca los tres puntos del insumo, **Editar**, cambia **IVA de compra** y **Guarda
 orden sale de más, revisa ahí los insumos que no llevan IVA (la tortilla, por ejemplo). Un artículo de reventa toma el IVA de venta de su
 producto. En **Crear Orden** la columna **IVA** de cada renglón lo muestra, y abajo salen **IVA estimado** y **Total estimado**: el IVA real
 es el de la factura del proveedor, y tú no eliges ningún impuesto (ya no hay **Añadir impuesto**). Al abrir una orden verás la columna
-**IVA** y, si tiene dos tasas, el desglose por tasa. Las órdenes ya guardadas conservan el IVA con que se crearon: para ponerles el nuevo,
-abre **Editar** (borrador o rechazada) o toca **Duplicar**. En una orden con IVA por renglón, **Editar tarifas** sólo cambia la comisión.
+**IVA** y, si tiene dos tasas, el desglose por tasa. Las órdenes ya guardadas conservan el IVA con que se crearon. **Editar** (borrador o rechazada)
+pone el IVA nuevo sólo si la orden ya es de IVA por renglón; una orden creada antes de este cambio sigue con su único IVA, y para ponerle
+el nuevo toca **Duplicar**. En una orden con IVA por renglón, **Editar tarifas** sólo cambia la comisión.
 Las órdenes creadas antes de este cambio llevan un solo IVA para toda la orden, se ven y se ajustan como antes, y en ellas **Editar tarifas**
 sí cambia el impuesto. Si marcas un artículo como dañado o no tramitado, el total ajustado le quita el IVA con la tasa de ese artículo.
 Si un renglón dice **IVA…**, espera a que cargue el catálogo; si dice **Este insumo ya no está activo: cámbialo o quítalo**, elige otro

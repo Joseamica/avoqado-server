@@ -418,6 +418,16 @@
       "ruta": "IVA: la orden guardada enseña el IVA que se guardó en cada renglón",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
       "linea": 840
+    },
+    {
+      "ruta": "IVA: Editar sólo trabaja por renglón si la orden ya lo era; una orden antigua sigue en cabecera",
+      "archivo": "src/pages/Inventory/PurchaseOrders/components/PurchaseOrderWizard.tsx",
+      "linea": 173
+    },
+    {
+      "ruta": "IVA: el IVA vigente del artículo se carga sólo al editar una orden por renglón o al Duplicar",
+      "archivo": "src/pages/Inventory/PurchaseOrders/components/PurchaseOrderWizard.tsx",
+      "linea": 237
     }
   ],
   "aparato": {
