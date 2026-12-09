@@ -8,7 +8,6 @@ import { terminalRegistry } from '../../communication/sockets/terminal-registry'
 import { heartbeatSchema } from '../../schemas/tpv.schema'
 import { buildAudienceConditions } from '../../services/appUpdate/audienceTargeting'
 import { AppEnvironment, UpdateMode } from '@prisma/client'
-import { huellaDelTicket } from '../../services/customer-display/venueSignatures'
 
 /**
  * Calculate config version for a terminal's merchant configuration
@@ -284,16 +283,6 @@ export async function processHeartbeat(req: Request<{}, {}, HeartbeatData>, res:
     // This catches missed Socket.IO events (Layer 1) when terminal was offline
     const configVersion = await getMerchantConfigVersion(heartbeatData.terminalId)
 
-    // hz:41d22374:D2 · B: la huella del ticket del negocio de la terminal. Si cambió, la terminal lo vuelve a bajar (~30 s).
-    // UNA consulta indexada, como la de `configVersion` de arriba (Codex r8 #1 y #3: sin memoria compartida ni tope). Si falla,
-    // el latido sale sin huella y la terminal conserva lo que tiene; nunca tumba el latido.
-    const receiptVersion = updateTerminal
-      ? await huellaDelTicket(updateTerminal.venueId).catch(error => {
-          logger.warn('No se pudo leer la huella del ticket para el latido', { venueId: updateTerminal?.venueId, error })
-          return null
-        })
-      : null
-
     // 🚨 Backend Enforcement: Check for forced updates that cannot be bypassed
     // This is included in EVERY heartbeat response. Terminal must show ForceUpdateDialog
     // until the update is installed. User cannot dismiss or ignore this.
@@ -327,8 +316,6 @@ export async function processHeartbeat(req: Request<{}, {}, HeartbeatData>, res:
       // 🚨 Backend Enforcement: Force update that cannot be bypassed
       // Terminal MUST install this update. Included in every heartbeat until installed.
       forceUpdate: forceUpdate || undefined,
-      // hz:41d22374:D2 · B: opcional; las versiones viejas de la TPV lo ignoran.
-      receiptVersion: receiptVersion || undefined,
     })
   } catch (error) {
     logger.error(`Failed to process unauthenticated heartbeat:`, error)

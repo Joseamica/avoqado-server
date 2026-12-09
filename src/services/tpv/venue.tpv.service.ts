@@ -3,7 +3,6 @@ import { Venue, VenueSettings } from '@prisma/client'
 import { NotFoundError, UnauthorizedError } from '../../errors/AppError'
 import logger from '@/config/logger'
 import { getDeviceReceiptPayload, type DeviceReceiptPayload } from '../dashboard/receiptLayout/devicePayload.service'
-import { huellaDelTicket } from '../customer-display/venueSignatures'
 // import { mentaApiService } from './menta.api.service' // 🚫 Disabled: Not using Menta integration
 
 /**
@@ -19,14 +18,8 @@ import { huellaDelTicket } from '../customer-display/venueSignatures'
 export async function getVenueById(
   venueId: string,
   _orgId?: string,
-): Promise<Venue & { settings: VenueSettings | null } & DeviceReceiptPayload & { receiptVersion?: string }> {
+): Promise<Venue & { settings: VenueSettings | null } & DeviceReceiptPayload> {
   logger.info(`Getting venue by ID: ${venueId}`)
-  // hz:41d22374:D2 · B (Codex r8 #2): la huella se lee ANTES que el ticket. Si el DUEÑO cambia algo en medio, la terminal guarda
-  // lo nuevo con la huella vieja y el siguiente latido se lo vuelve a bajar; al revés guardaría lo viejo como si fuera lo nuevo.
-  const huella = await huellaDelTicket(venueId).catch(error => {
-    logger.warn('No se pudo leer la huella del ticket; la terminal lo volverá a pedir', { venueId, error })
-    return null
-  })
   const venue = await prisma.venue.findUnique({
     where: {
       id: venueId,
@@ -73,9 +66,7 @@ export async function getVenueById(
     return {} as DeviceReceiptPayload
   })
 
-  // hz:41d22374:D2 · B (Codex r5 #2): la huella que anuncia el latido, sólo con el ticket completo. La terminal recuerda ésta.
-  const receiptVersion = receiptPayload.receiptInfo && receiptPayload.receiptLayout && huella ? huella : undefined
-  return { ...venue, ...receiptPayload, receiptVersion }
+  return { ...venue, ...receiptPayload }
 }
 
 /**

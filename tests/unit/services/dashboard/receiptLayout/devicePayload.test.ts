@@ -7,13 +7,7 @@ import {
   RECEIPT_VENUE_SELECT,
 } from '@/services/dashboard/receiptLayout/devicePayload.service'
 import { CANONICAL_LAYOUT } from '@/services/shared/receiptLayout'
-import { getVenueById } from '@/services/tpv/venue.tpv.service'
 import prisma from '@/utils/prismaClient'
-import { huellaDelTicket } from '@/services/customer-display/venueSignatures'
-
-// La huella del ticket es una consulta cruda (su contenido se prueba contra Postgres en venueSignatures.integration).
-jest.mock('@/services/customer-display/venueSignatures', () => ({ huellaDelTicket: jest.fn() }))
-const huella = huellaDelTicket as jest.Mock
 
 const mock = prisma as unknown as { venue: { findUnique: jest.Mock }; receiptLayout: { findUnique: jest.Mock } }
 
@@ -163,42 +157,5 @@ describe('getDeviceReceiptPayloadWithStatus — el estado explícito (spec §5.7
     const r = await getDeviceReceiptPayload('v1')
     expect(r).not.toHaveProperty('status')
     expect(r.receiptInfo?.principalEmisorId).toBe(EMISOR_A.id)
-  })
-})
-
-// hz:41d22374:D2 · B (founder, 9-dic): la terminal recibe en su latido de 30 s la huella de lo que imprime; si cambió, baja el
-// ticket. La descarga trae la MISMA huella, leída ANTES que el ticket, y sólo con el ticket completo.
-describe('getVenueById — la huella que guarda la terminal', () => {
-  beforeEach(() => {
-    jest.clearAllMocks()
-    mock.venue.findUnique.mockResolvedValue({ ...venue(), id: 'v1', settings: null })
-    mock.receiptLayout.findUnique.mockResolvedValue(null)
-    huella.mockResolvedValue('abcdef0123456789')
-  })
-
-  it('Codex r5 #2: el ticket que baja la terminal trae la MISMA huella que anuncia el latido', async () => {
-    expect((await getVenueById('v1')).receiptVersion).toBe('abcdef0123456789')
-    expect(huella).toHaveBeenCalledWith('v1')
-  })
-
-  it('P1 Codex r8 #2: la huella se lee ANTES que el ticket (un cambio en medio se vuelve a bajar, nunca se da por bajado)', async () => {
-    await getVenueById('v1')
-    const primeraLecturaDelTicket = Math.min(
-      ...mock.venue.findUnique.mock.invocationCallOrder,
-      ...mock.receiptLayout.findUnique.mock.invocationCallOrder,
-    )
-    expect(huella.mock.invocationCallOrder[0]).toBeLessThan(primeraLecturaDelTicket)
-  })
-
-  it('P1 un ticket sin diseño baja sin huella (la terminal no lo da por bajado)', async () => {
-    mock.receiptLayout.findUnique.mockRejectedValue(new Error('base caída'))
-    expect((await getVenueById('v1')).receiptVersion).toBeUndefined()
-  })
-
-  it('P1 si la huella no se puede leer, el ticket baja igual y sin huella', async () => {
-    huella.mockRejectedValue(new Error('base caída'))
-    const v = await getVenueById('v1')
-    expect(v.receiptInfo).toBeDefined()
-    expect(v.receiptVersion).toBeUndefined()
   })
 })

@@ -3,7 +3,7 @@ import cuid from 'cuid'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { getDeviceReceiptPayload } from '@/services/dashboard/receiptLayout/devicePayload.service'
-import { huellaDelTicket, ORDEN_DE_EMISORES, readVenueSignatures, venueSignaturesSql } from '@/services/customer-display/venueSignatures'
+import { ORDEN_DE_EMISORES, readVenueSignatures, venueSignaturesSql } from '@/services/customer-display/venueSignatures'
 import { retener } from './barrera'
 
 /**
@@ -208,57 +208,5 @@ describe('readVenueSignatures', () => {
 
     await prisma.merchantAccount.delete({ where: { id: m1 } }) // ON DELETE CASCADE borra la configuración
     expect((await firma()).asociaciones).not.toBe(reasignada.asociaciones)
-  })
-})
-
-/**
- * hz:41d22374:D2 · B (Codex r8): la huella del ticket que viaja en el latido de la TPV. Cambia con lo que IMPRIME el ticket
- * (encabezado del venue, diseño, emisores) y con nada más: otro cambio del venue no hace que sus terminales bajen el ticket.
- */
-describe('huellaDelTicket', () => {
-  const huella = async () => (await huellaDelTicket(venueId))!
-
-  it('un venue que no existe da null; sin cambios, dos lecturas dan lo mismo (16 hex)', async () => {
-    expect(await huellaDelTicket(cuid())).toBeNull()
-    const a = await huella()
-    expect(a).toMatch(/^[0-9a-f]{16}$/)
-    expect(await huella()).toBe(a)
-  })
-
-  it('el DUEÑO cambia el texto del pie (nueva revisión del diseño) o lo restablece: cambia', async () => {
-    const sinDiseno = await huella()
-    await prisma.receiptLayout.create({ data: { venueId, blocks: [] } })
-    const conDiseno = await huella()
-    expect(conDiseno).not.toBe(sinDiseno)
-    await prisma.receiptLayout.update({ where: { venueId }, data: { revision: 2 } })
-    expect(await huella()).not.toBe(conDiseno)
-    await prisma.receiptLayout.delete({ where: { venueId } })
-    expect(await huella()).toBe(sinDiseno)
-  })
-
-  it('D3: cambiar el régimen del emisor, o su RFC, cambia la huella', async () => {
-    const { id } = await emisor('RFC000000001')
-    const antes = await huella()
-    await prisma.fiscalEmisor.update({ where: { id }, data: { regimenFiscal: '612' } })
-    const conRegimen = await huella()
-    expect(conRegimen).not.toBe(antes)
-    await prisma.fiscalEmisor.update({ where: { id }, data: { rfc: 'RFC000000002' } })
-    expect(await huella()).not.toBe(conRegimen)
-  })
-
-  it('el nombre o el RFC de respaldo del venue (lo que imprime el encabezado) cambian la huella', async () => {
-    const antes = await huella()
-    await prisma.venue.update({ where: { id: venueId }, data: { rfc: 'XAXX010101000' } })
-    const conRfc = await huella()
-    expect(conRfc).not.toBe(antes)
-    await prisma.venue.update({ where: { id: venueId }, data: { name: `Otro nombre ${suffix}` } })
-    expect(await huella()).not.toBe(conRfc)
-  })
-
-  it('un cambio del venue que el ticket no imprime (zona horaria) NO cambia la huella: las terminales no bajan nada', async () => {
-    const antes = await huella()
-    await prisma.venue.update({ where: { id: venueId }, data: { timezone: 'America/Tijuana' } })
-    expect(await huella()).toBe(antes)
-    await prisma.venue.update({ where: { id: venueId }, data: { timezone: 'America/Mexico_City' } })
   })
 })

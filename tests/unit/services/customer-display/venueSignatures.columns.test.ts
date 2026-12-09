@@ -5,7 +5,7 @@ import {
   RECEIPT_EMISOR_COLUMNS,
   RECEIPT_VENUE_SELECT,
 } from '@/services/dashboard/receiptLayout/devicePayload.service'
-import { receiptSignatureSql, venueSignaturesSql } from '@/services/customer-display/venueSignatures'
+import { venueSignaturesSql } from '@/services/customer-display/venueSignatures'
 
 describe('la firma del venue cubre TODO lo que consume el recibo', () => {
   const sql = venueSignaturesSql('venue-1').sql
@@ -44,31 +44,5 @@ describe('la firma del venue cubre TODO lo que consume el recibo', () => {
   it('el venue va como parámetro, nunca pegado al texto', () => {
     expect(sql).not.toContain('venue-1')
     expect(venueSignaturesSql('venue-1').values).toContain('venue-1')
-  })
-})
-
-// hz:41d22374:D2 · B (Codex r8): la huella del ticket de la TPV cubre por CONTENIDO todo lo que imprime el encabezado.
-describe('la huella del ticket cubre TODO lo que imprime el encabezado', () => {
-  const sql = receiptSignatureSql('venue-1').sql
-
-  it('cada columna del Venue que lee el recibo entra por su contenido (no por updatedAt)', () => {
-    const { fiscalEmisors: _emisores, ...delVenue } = RECEIPT_VENUE_SELECT
-    for (const c of Object.keys(delVenue)) expect(sql).toContain(`v."${c}"`)
-    expect(sql).not.toContain('updatedAt')
-  })
-
-  it('y las mismas tres partes que la firma del venue: diseño, emisores y asociaciones', () => {
-    const firmaDelVenue = venueSignaturesSql('venue-1').sql
-    for (const tabla of ['"ReceiptLayout"', '"FiscalEmisor"', '"MerchantFiscalConfig"']) expect(sql).toContain(tabla)
-    const sinEspacios = (t: string) => t.replace(/\s+/g, ' ')
-    const emisores = sinEspacios(firmaDelVenue).match(
-      /\(SELECT md5\(coalesce\(string_agg\(json_build_array\(e\.[^]*?FROM "FiscalEmisor" e WHERE e\."venueId" = v\.id\)/,
-    )![0]
-    expect(sinEspacios(sql)).toContain(emisores)
-  })
-
-  it('el venue va como parámetro, nunca pegado al texto', () => {
-    expect(sql).not.toContain('venue-1')
-    expect(receiptSignatureSql('venue-1').values).toContain('venue-1')
   })
 })
