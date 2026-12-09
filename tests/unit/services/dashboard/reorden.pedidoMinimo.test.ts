@@ -86,6 +86,54 @@ describe('renglonesQueSePiden', () => {
   })
 })
 
+describe('renglonesQueSePiden · tope y mínimo juntos (Codex r1 #1)', () => {
+  const conTope = (renglones: Renglon[], tope: number) => renglonesQueSePiden(renglones, new Decimal(tope), new Decimal(0))
+
+  it('🔴 quien ni con su pedido completo junta su mínimo sale ANTES de repartir el tope: no tumba a quien sí cabe completo', () => {
+    // Tope $100. A $23.20 (pide $25) y C $81.20 (pide $90) nunca alcanzan; B junta $69.60 (pide $60) y cabe entero.
+    const r = conTope(
+      [renglon('a', 'A', 2, 10, 25), renglon('c', 'C', 7, 10, 90), renglon('b1', 'B', 1, 10, 60), renglon('b2', 'B', 5, 10, 60)],
+      100,
+    )
+    expect(r).toEqual({ caben: ['b1', 'b2'], fuera: 0, bajoElMinimo: 2 })
+  })
+
+  it('🔴 quien solo, con lo que el tope le deja, no junta su mínimo, tampoco le quita lugar a otro', () => {
+    // Tope $100. X pide $100 y su pedido completo ($127.60) no cabe: con lo que cabe ($69.60) no alcanza. Y ($69.60, pide $50) sí.
+    const r = conTope(
+      [renglon('x1', 'X', 6, 10, 100), renglon('y1', 'Y', 3, 10, 50), renglon('x2', 'X', 5, 10, 100), renglon('y2', 'Y', 3, 10, 50)],
+      100,
+    )
+    expect(r).toEqual({ caben: ['y1', 'y2'], fuera: 0, bajoElMinimo: 2 })
+  })
+
+  it('si dos proveedores caben solos pero no juntos, entra el más urgente (el primero) y el otro espera a la siguiente corrida', () => {
+    // Tope $100. P y Q piden $60 y cada uno junta $92.80: no caben los dos.
+    const r = conTope(
+      [renglon('p1', 'P', 4, 10, 60), renglon('q1', 'Q', 4, 10, 60), renglon('p2', 'P', 4, 10, 60), renglon('q2', 'Q', 4, 10, 60)],
+      100,
+    )
+    expect(r).toEqual({ caben: ['p1', 'p2'], fuera: 0, bajoElMinimo: 2 })
+  })
+
+  it('nunca devuelve un pedido bajo su mínimo ni arriba del tope, con cualquier mezcla', () => {
+    for (let semilla = 1; semilla <= 300; semilla++) {
+      let n = semilla
+      const azar = (max: number) => ((n = (n * 1103515245 + 12345) % 2147483648), n % max)
+      const minimos = [null, 30 + azar(80), 20 + azar(120)]
+      const renglones = Array.from({ length: 3 + azar(6) }, (_, i) => {
+        const p = azar(3)
+        return renglon(`r${i}`, `P${p}`, 1 + azar(6), 5 + azar(15), minimos[p])
+      })
+      const tope = 60 + azar(200)
+      const { caben } = conTope(renglones, tope)
+      const pedidos = renglones.filter(r => caben.includes(r.rawMaterial.id))
+      expect(proveedoresBajoElMinimo(pedidos).size).toBe(0)
+      expect(renglonesQueSePiden(pedidos, new Decimal(tope), new Decimal(0)).fuera).toBe(0)
+    }
+  })
+})
+
 describe('vistaPreviaDelPedido (panel «Esto se re-ordenaría hoy» y MCP)', () => {
   it('🔴 lo de un proveedor corto no se enseña como pedido y dice de quién es el mínimo y cuánto falta; lo demás, igual que antes', () => {
     const todos = [renglon('a', 'X', 10, 10, 500), renglon('b', 'Y', 10, 10)]

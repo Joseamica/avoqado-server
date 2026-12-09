@@ -289,6 +289,8 @@ export async function createSupplierPricing(
   }
 
   const pricing = await prisma.$transaction(async tx => {
+    // Un guardado a la vez por insumo y proveedor: dos a la vez no se veían y dejaban dos tarifas vigentes (Codex r1 #5).
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`tarifa:${supplierId}:${data.rawMaterialId}`}, 0))`
     const desde = new Date(data.effectiveFrom)
     const ahora = new Date()
     const deEsteInsumo = { supplierId, rawMaterialId: data.rawMaterialId, active: true }
@@ -399,7 +401,7 @@ export function precioPorEstaCantidad(
 }
 
 /** D46: la tarifa que vale en `asOf`: activa, ya empezó y no ha terminado. Dos activas del mismo insumo no se pisan: valen por fecha. */
-const tarifaVigente = (asOf: Date) =>
+export const tarifaVigente = (asOf: Date) =>
   ({
     active: true,
     effectiveFrom: { lte: asOf },
@@ -420,7 +422,7 @@ export async function getSupplierRecommendations(
   rawMaterialId: string,
   quantity: number = 1,
   weights?: SupplierWeights,
-  asOf: Date = new Date(),
+  asOf?: Date,
   db: Prisma.TransactionClient = prisma,
 ) {
   // Verify raw material exists
@@ -439,7 +441,8 @@ export async function getSupplierRecommendations(
   const currentPricing = {
     rawMaterialId,
     pricePerUnit: { gte: 0 },
-    ...tarifaVigente(asOf),
+    // Sin fecha, «ahora» es el momento de leer: con la hora de llegada, un precio guardado «desde ahora» en medio dejaba la lista vacía.
+    ...tarifaVigente(asOf ?? new Date()),
   } satisfies Prisma.SupplierPricingWhereInput
 
   // Get all active suppliers with pricing for this material

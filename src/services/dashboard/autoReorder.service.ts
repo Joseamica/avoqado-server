@@ -115,19 +115,31 @@ export function proveedoresBajoElMinimo(renglones: SugerenciaDeReorden[]) {
 }
 
 /**
- * Lo que la corrida sí pide: lo que cabe en el tope (si lo hay) y junta el mínimo de su proveedor. Si con lo que cabe un proveedor
- * queda corto, no se le pide nada y se vuelve a repartir el tope sin él: lo que no se va a pedir no le quita el lugar a otro insumo.
- * `fuera` cuenta lo que dejó el tope; `bajoElMinimo`, los insumos de los proveedores que quedaron cortos.
+ * Lo que la corrida sí pide: lo que cabe en el tope (si lo hay) y junta el mínimo de su proveedor. Nunca devuelve un pedido bajo su
+ * mínimo ni arriba del tope. En dos pasos (Codex r1 #1: quitar de golpe a todos los cortos tiraba a uno que sí cabía completo):
+ * 1. Quien SOLO no junta su mínimo (con su pedido completo o, si hay tope, con lo que el tope le deja) no se pide hoy y no le quita
+ *    lugar a nadie.
+ * 2. Se reparte el tope por urgencia entre los demás. Si alguno queda corto es porque no caben todos: sale el menos urgente de los
+ *    cortos (el que aparece al último) y se reparte de nuevo. El que sale espera a la siguiente corrida.
+ * `fuera` cuenta lo que dejó el tope; `bajoElMinimo`, los insumos de los proveedores que no juntaron su mínimo.
  */
 export function renglonesQueSePiden(candidatos: SugerenciaDeReorden[], tope: Decimal | null, yaGastado: Decimal | null) {
-  let quedan = candidatos
-  for (;;) {
+  const proveedorDe = (s: SugerenciaDeReorden) => s.suggestion.recommendedSupplier!.id
+  const reparte = (renglones: SugerenciaDeReorden[]) => {
     const { caben, fuera } =
-      tope && yaGastado ? renglonesQueCabenEnElTope(quedan, tope, yaGastado) : { caben: quedan.map(s => s.rawMaterial.id), fuera: 0 }
+      tope && yaGastado ? renglonesQueCabenEnElTope(renglones, tope, yaGastado) : { caben: renglones.map(s => s.rawMaterial.id), fuera: 0 }
     const dentro = new Set(caben)
-    const cortos = proveedoresBajoElMinimo(quedan.filter(s => dentro.has(s.rawMaterial.id)))
+    return { caben, fuera, cortos: proveedoresBajoElMinimo(renglones.filter(s => dentro.has(s.rawMaterial.id))) }
+  }
+
+  const proveedores = [...new Set(candidatos.map(proveedorDe))]
+  const nuncaHoy = new Set(proveedores.filter(id => reparte(candidatos.filter(s => proveedorDe(s) === id)).cortos.size))
+  let quedan = candidatos.filter(s => !nuncaHoy.has(proveedorDe(s)))
+  for (;;) {
+    const { caben, fuera, cortos } = reparte(quedan)
     if (!cortos.size) return { caben, fuera, bajoElMinimo: candidatos.length - quedan.length }
-    quedan = quedan.filter(s => !cortos.has(s.suggestion.recommendedSupplier!.id))
+    const sale = proveedores.filter(id => cortos.has(id)).pop()
+    quedan = quedan.filter(s => proveedorDe(s) !== sale)
   }
 }
 

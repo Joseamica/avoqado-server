@@ -2,7 +2,7 @@
  * D46 (hz:77bc0e80:D46): guardar una tarifa que empieza después no apaga la de hoy, y lo que el panel lee del proveedor es la
  * tarifa vigente (activa, ya empezó y no ha terminado).
  */
-const tx = { supplierPricing: { updateMany: jest.fn(), create: jest.fn() } }
+const tx = { $executeRaw: jest.fn(), supplierPricing: { updateMany: jest.fn(), create: jest.fn() } }
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
@@ -17,6 +17,7 @@ jest.mock('../../../../src/services/dashboard/activity-log.service', () => ({ lo
 import prisma from '../../../../src/utils/prismaClient'
 import { logAction } from '../../../../src/services/dashboard/activity-log.service'
 import { createSupplierPricing, getSupplierRecommendations, getSuppliers } from '../../../../src/services/dashboard/supplier.service'
+import { getRawMaterial } from '../../../../src/services/dashboard/rawMaterial.service'
 
 const AHORA = new Date('2026-12-08T18:00:00.000Z')
 const MANANA = '2026-12-09T18:00:00.000Z'
@@ -75,6 +76,14 @@ describe('createSupplierPricing', () => {
     )
   })
 
+  it('🔴 dos guardados a la vez del mismo insumo y proveedor van en fila: toma su candado antes de tocar las tarifas (Codex r1 #5)', async () => {
+    await guardar(MANANA)
+
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1)
+    expect(tx.$executeRaw.mock.calls[0].slice(1)).toEqual(['tarifa:sup_1:rm_1'])
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.supplierPricing.updateMany.mock.invocationCallOrder[0])
+  })
+
   it('una tarifa «desde ahora» (lo que manda el panel) o con fecha pasada reemplaza a la anterior al momento, como antes', async () => {
     for (const desde of [AHORA.toISOString(), '2026-12-01T06:00:00.000Z']) {
       tx.supplierPricing.updateMany.mockClear()
@@ -95,9 +104,27 @@ describe('lo que el panel lee del proveedor', () => {
     expect(include.pricing.where).toMatchObject(vigenteAhora)
   })
 
+  it('🔴 la hora de «vigente» se toma al leer las tarifas, no al llegar la petición: un precio guardado en medio no deja la lista vacía (Codex r1 #6)', async () => {
+    const despues = new Date(AHORA.getTime() + 50)
+    mock(prisma.rawMaterial.findFirst).mockImplementation(async () => {
+      jest.setSystemTime(despues) // mientras se comprobaba el insumo, alguien guardó un precio «desde ahora»
+      return { id: 'rm_1' }
+    })
+
+    await getSupplierRecommendations('venue_1', 'rm_1', 5)
+
+    expect(mock(prisma.supplier.findMany).mock.calls[0][0].include.pricing.where.effectiveFrom).toEqual({ lte: despues })
+  })
+
   it('la lista de proveedores enseña sólo sus tarifas vigentes (la ficha de uno conserva todo el historial)', async () => {
     await getSuppliers('venue_1')
 
     expect(mock(prisma.supplier.findMany).mock.calls[0][0].include.pricing.where).toEqual(vigenteAhora)
+  })
+
+  it('🔴 la ficha del insumo enseña a cada proveedor una vez: sólo su tarifa vigente, no también la programada (Codex r1 #4)', async () => {
+    await getRawMaterial('venue_1', 'rm_1')
+
+    expect(mock(prisma.rawMaterial.findFirst).mock.calls[0][0].include.supplierPricing.where).toEqual(vigenteAhora)
   })
 })
