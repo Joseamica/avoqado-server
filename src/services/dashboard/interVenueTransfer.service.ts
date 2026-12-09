@@ -19,14 +19,21 @@ import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/
 import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costRecalculationTrigger.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
-import { interruptorDeLotes, tomarDelLote } from '@/services/inventory/importeDelLote'
+import {
+  centavos,
+  importeInicial,
+  interruptorDeLotes,
+  repartirEntrada,
+  tomarDelLote,
+  valorAcumulado,
+} from '@/services/inventory/importeDelLote'
 import {
   allocateDispatchFIFO,
-  allocateReceiptFIFO,
   assertTransferQuantities,
   assertTransferTransition,
   calculateVarianceCostFIFO,
   deriveTransferCompletionStatus,
+  tramosFIFO,
 } from './interVenueTransfer.domain'
 
 const TRANSFER_DETAIL_INCLUDE = Prisma.validator<Prisma.InterVenueTransferInclude>()({
@@ -86,6 +93,48 @@ export interface ResolveInterVenueTransferVarianceInput {
     reason: InterVenueTransferVarianceReason
     notes?: string
   }>
+}
+
+/**
+ * R3 de traslados (hz:77bc0e80:D41): lo que vale el tramo `[desde, desde + q)` de una asignación y la tarifa con que entra al
+ * promedio del destino. `prendido` se lee UNA vez por operación y llega aquí sin default.
+ *  - apagado ⇒ `null`: quien llama sigue con la regla de hoy (`q × costPerUnit`, sin redondear).
+ *  - prendido con `valueDispatched` ⇒ `V(desde + q) − V(desde)` en centavos; la tarifa es `valueDispatched ÷ quantityDispatched`
+ *    sin redondear (no el tramo en centavos: 1 kg de un envío de 3 kg por $0.01 vale $0.00 pero no es gratis).
+ *  - prendido sin `valueDispatched` (despachada apagado) ⇒ la regla de hoy, en centavos para el lote, y su costo como tarifa.
+ */
+function tramoDeLaAsignacion(
+  asignacion: { quantityDispatched: Decimal.Value; costPerUnit: Decimal.Value; valueDispatched?: Decimal.Value | null },
+  desde: Decimal,
+  q: Decimal,
+  prendido: boolean,
+): { valor: Decimal; tarifa: Decimal } | null {
+  if (!prendido) return null
+  const { valueDispatched: total, quantityDispatched: n } = asignacion
+  if (total == null) return { valor: centavos(q.mul(asignacion.costPerUnit)), tarifa: new Decimal(asignacion.costPerUnit) }
+  return {
+    valor: valorAcumulado(total, n, desde.add(q)).sub(valorAcumulado(total, n, desde)),
+    tarifa: new Decimal(total).div(n),
+  }
+}
+
+/** Un lote destino ya bloqueado. Las tres últimas columnas sólo vienen prendido. */
+type LoteDestinoBloqueado = {
+  id: string
+  status: BatchStatus
+  expirationDate: Date | null
+  batchNumber: string
+  remainingQuantity?: Prisma.Decimal
+  costPerUnit?: Prisma.Decimal
+  remainingValue?: Prisma.Decimal | null
+}
+
+/** El importe de un lote destino bloqueado; uno nulo (nació apagado) toma su importe inicial, como R1. */
+function importeDelLoteDestino(lote: LoteDestinoBloqueado | undefined): Decimal {
+  // Todo lote destino que ya existe se bloqueó arriba (mismo venue): sin él no hay de dónde partir, y no se inventa.
+  if (!lote) throw new AppError('El lote destino del traslado no pertenece a esta sucursal', 409)
+  if (lote.remainingValue != null) return new Decimal(lote.remainingValue)
+  return importeInicial({ remainingQuantity: lote.remainingQuantity ?? 0, costPerUnit: lote.costPerUnit ?? 0 }, [])
 }
 
 type LockedBatch = {
@@ -490,7 +539,7 @@ export async function dispatchInterVenueTransfer(
           const previousStock = stock
           stock = stock.sub(allocation.quantity)
           // Prendido, R1 sobre el lote de origen (bloqueado arriba). Va aquí y no en el dominio: sólo el servicio escribe el importe.
-          // Apagado no se calcula nada y todo queda como hoy. Lo que recibe el destino y `valueDispatched` son de T7.
+          // Apagado no se calcula nada y todo queda como hoy.
           const lote = prendido ? batches.find(b => b.id === allocation.batchId) : undefined
           const salida = lote
             ? tomarDelLote(
@@ -518,6 +567,8 @@ export async function dispatchInterVenueTransfer(
               sourceReceivedDate: allocation.receivedDate,
               expirationDate: allocation.expirationDate,
               allocationOrder: index,
+              // R3: lo que se llevó del lote de origen (el mismo número que su movimiento). Apagado no se escribe.
+              ...(salida ? { valueDispatched: salida.costo } : {}),
             },
           })
           await tx.rawMaterialMovement.create({
@@ -585,6 +636,8 @@ export async function receiveInterVenueTransfer(
 ) {
   await assertTransferContextFeatureAccess(destinationVenueId, transferId, 'destination')
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
+  // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la recepción. Apagado, la consulta, el `data` y los números de hoy.
+  const { prendido } = interruptorDeLotes()
   // El cuerpo se puede repetir (40001, 55P03, 40P01): lo que se usa afuera sale de su RETORNO, nunca de una variable de afuera.
   // `null` = una repetición de la misma recepción; si no, los insumos del destino cuyo costo se movió.
   const insumosRecibidos = await withSerializableRetry(
@@ -603,7 +656,8 @@ export async function receiveInterVenueTransfer(
         include: {
           items: {
             include: {
-              allocations: { orderBy: { allocationOrder: 'asc' } },
+              // Prendido pide lo que salió de cada asignación (el `omit` global lo esconde).
+              allocations: { orderBy: { allocationOrder: 'asc' }, ...(prendido ? { omit: { valueDispatched: false } } : {}) },
               varianceLines: { select: { quantity: true, reason: true } },
             },
           },
@@ -620,7 +674,7 @@ export async function receiveInterVenueTransfer(
       // Sólo los de los renglones que llegan en esta recepción: bloquear los de otros insumos los retendría sin necesidad.
       const recibidos = new Set(input.items.map(receivedItem => receivedItem.itemId))
       // hz:a66e7173:D2: el estado de cada lote destino, leído con el lote ya bloqueado.
-      const estadoDelLoteDestino = new Map<string, { status: BatchStatus; expirationDate: Date | null; batchNumber: string }>()
+      const estadoDelLoteDestino = new Map<string, LoteDestinoBloqueado>()
       const lotesDestino = [
         ...new Set(
           transfer.items
@@ -630,8 +684,10 @@ export async function receiveInterVenueTransfer(
       ].filter((id): id is string => Boolean(id))
       if (lotesDestino.length > 0) {
         // En el mismo orden que los toman la salida y la venta (fecha de recepción, luego id).
-        const bloqueados = await tx.$queryRaw<Array<{ id: string; status: BatchStatus; expirationDate: Date | null; batchNumber: string }>>`
-        SELECT id, status, "expirationDate", "batchNumber" FROM "StockBatch"
+        // Prendido, el mismo candado trae lo que hace falta para sumarle su tramo (apagado, `Prisma.empty`: letra por letra como hoy).
+        const importeDelLote = prendido ? Prisma.sql`, "remainingQuantity", "costPerUnit", "remainingValue"` : Prisma.empty
+        const bloqueados = await tx.$queryRaw<LoteDestinoBloqueado[]>`
+        SELECT id, status, "expirationDate", "batchNumber"${importeDelLote} FROM "StockBatch"
         WHERE id IN (${Prisma.join(lotesDestino)}) AND "venueId" = ${destinationVenueId}
         ORDER BY "receivedDate" ASC, id ASC
         FOR UPDATE
@@ -662,7 +718,8 @@ export async function receiveInterVenueTransfer(
         const resolvedInTransit = item.varianceLines
           .filter(line => line.reason !== InterVenueTransferVarianceReason.NOT_DISPATCHED)
           .reduce((sum, line) => sum.add(line.quantity), new Decimal(0))
-        const receiptLines = allocateReceiptFIFO(item.allocations, quantity, resolvedInTransit)
+        // Las mismas líneas de siempre; `desde` sólo lo usa el tramo de R3.
+        const receiptLines = tramosFIFO(item.allocations, quantity, resolvedInTransit)
         const destinationRawMaterial = await lockRawMaterial(tx, item.destinationRawMaterialId, destinationVenueId)
         const previousMaterialStock = new Decimal(destinationRawMaterial.currentStock)
         let stock = previousMaterialStock
@@ -671,12 +728,22 @@ export async function receiveInterVenueTransfer(
         // Lo que queda disponible de lotes a $0 (regalo del proveedor): suma existencia pero no entra al promedio, como la compra a $0.
         let sinCostoQueQueda = new Decimal(0)
         let latestCostPerUnit = new Decimal(destinationRawMaterial.costPerUnit)
+        // Prendido: entró al promedio cantidad con precio (su tarifa > 0) aunque el promedio a 8 decimales dé 0.
+        let entroConPrecio = false
 
         for (const receiptLine of receiptLines) {
           const allocation = item.allocations.find(candidate => candidate.id === receiptLine.allocationId)!
           const previousStock = stock
-          const loteConCosto = new Decimal(allocation.costPerUnit).greaterThan(0)
-          if (loteConCosto) latestCostPerUnit = allocation.costPerUnit
+          const entrada = tramoDeLaAsignacion(
+            allocation as typeof allocation & { valueDispatched?: Decimal | null },
+            receiptLine.desde,
+            receiptLine.quantity,
+            prendido,
+          )
+          // Apagado, el costo de la asignación (hoy); prendido, su tarifa.
+          const tarifa = entrada ? entrada.tarifa : new Decimal(allocation.costPerUnit)
+          const loteConCosto = tarifa.greaterThan(0)
+          if (loteConCosto) latestCostPerUnit = tarifa
           let destinationBatchId = allocation.destinationBatchId
           // Lote destino RETENIDO o CADUCADO (hz:a66e7173:D2): lo recibido se queda con él, fuera de la venta.
           let fueraDeLaVenta: { batchNumber: string; estado: 'retenido' | 'caducado' } | null = null
@@ -695,6 +762,8 @@ export async function receiveInterVenueTransfer(
                 initialQuantity: { increment: receiptLine.quantity },
                 remainingQuantity: { increment: receiptLine.quantity },
                 ...(destino === 'CADUCA_AHORA' ? { status: BatchStatus.EXPIRED, depletedAt: null } : {}),
+                // Prendido: el tramo entero, sin deuda (fuera de la venta no paga la de un saldo negativo); al liberarlo regresa todo.
+                ...(entrada ? { remainingValue: importeDelLoteDestino(lote).add(entrada.valor) } : {}),
               },
             })
             fueraDeLaVenta = {
@@ -705,9 +774,12 @@ export async function receiveInterVenueTransfer(
             stock = stock.add(receiptLine.quantity)
             // D14: con el destino en negativo (ventas que restaron sin lote), lo recibido paga primero esa deuda. `previousStock`
             // es el saldo bajo el candado de `lockRawMaterial`, antes de esta línea; el saldo se sube al final como siempre.
-            const { quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, receiptLine.quantity)
-            valorQueQueda = valorQueQueda.add(quedaEnLote.mul(allocation.costPerUnit))
+            const { pagado, quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, receiptLine.quantity)
+            valorQueQueda = valorQueQueda.add(quedaEnLote.mul(tarifa))
             if (!loteConCosto) sinCostoQueQueda = sinCostoQueQueda.add(quedaEnLote)
+            else if (entrada && quedaEnLote.greaterThan(0)) entroConPrecio = true
+            // R2: lo que pagó la deuda ya salió en una venta; al lote, sólo el resto (el movimiento lleva el tramo entero).
+            const valorDelLote = entrada ? repartirEntrada(entrada.valor, receiptLine.quantity, pagado).valorDelLote : null
             if (destinationBatchId) {
               await tx.stockBatch.update({
                 where: { id: destinationBatchId },
@@ -716,6 +788,7 @@ export async function receiveInterVenueTransfer(
                   remainingQuantity: { increment: quedaEnLote },
                   // Si todo se fue a la deuda, el lote se queda como estaba (agotado sigue agotado).
                   ...(agotado ? {} : { status: BatchStatus.ACTIVE, depletedAt: null }),
+                  ...(valorDelLote ? { remainingValue: importeDelLoteDestino(lote).add(valorDelLote) } : {}),
                 },
               })
             } else {
@@ -732,6 +805,7 @@ export async function receiveInterVenueTransfer(
                   expirationDate: allocation.expirationDate,
                   status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
                   depletedAt: agotado ? new Date() : undefined,
+                  ...(valorDelLote ? { remainingValue: valorDelLote } : {}),
                 },
               })
               destinationBatchId = batch.id
@@ -776,7 +850,7 @@ export async function receiveInterVenueTransfer(
                 unit: item.unit,
                 previousStock,
                 newStock: stock,
-                costImpact: receiptLine.quantity.mul(allocation.costPerUnit),
+                costImpact: entrada ? entrada.valor : receiptLine.quantity.mul(allocation.costPerUnit),
                 reason: `Recepción de traslado ${transfer.number}`,
                 reference: transfer.id,
                 createdBy: staffId,
@@ -798,7 +872,9 @@ export async function receiveInterVenueTransfer(
         ).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
         // Un costo que en la columna (8 decimales, hz:ca369b5a:D1) es 0 no se guarda: sólo sube la existencia. Tampoco en un insumo
         // «Lo hacemos aquí» (hz:ddfcd1d0:D4): el traslado conserva su costo en su lote y no cambia el de las siguientes horneadas.
-        const conCosto = costo.greaterThan(0) && !destinationRawMaterial.producedInHouse
+        // Prendido, si entró cantidad con precio y el promedio da 0 a 8 decimales, se guarda 0: lo más cercano, no el costo de antes
+        // (3,000,000 mg por $0.01). Si todo lo que entró es gratis, como hoy: se queda el de antes.
+        const conCosto = (costo.greaterThan(0) || entroConPrecio) && !destinationRawMaterial.producedInHouse
         await tx.rawMaterial.update({
           where: { id: item.destinationRawMaterialId },
           data: conCosto ? { currentStock: stock, costPerUnit: costo, avgCostPerUnit: costo } : { currentStock: stock },
@@ -862,6 +938,8 @@ export async function resolveInterVenueTransferVariance(
 ) {
   await assertTransferContextFeatureAccess(destinationVenueId, transferId, 'destination')
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
+  // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la resolución.
+  const { prendido } = interruptorDeLotes()
   let replayed = false
   await withSerializableRetry(async tx => {
     await lockTransfer(tx, transferId)
@@ -878,7 +956,7 @@ export async function resolveInterVenueTransferVariance(
       include: {
         items: {
           include: {
-            allocations: { orderBy: { allocationOrder: 'asc' } },
+            allocations: { orderBy: { allocationOrder: 'asc' }, ...(prendido ? { omit: { valueDispatched: false } } : {}) },
             varianceLines: { select: { quantity: true, reason: true } },
           },
         },
@@ -929,6 +1007,17 @@ export async function resolveInterVenueTransferVariance(
         }
       } else {
         varianceCost = calculateVarianceCostFIFO(item.allocations, quantity, priorInTransit)
+        // Prendido, R3: lo que se perdió vale sus tramos (los mismos que tomaría una recepción después de la diferencia ya resuelta).
+        // Una asignación sin `valueDispatched` conserva el costo de hoy, sin redondear.
+        if (prendido) {
+          varianceCost = tramosFIFO(item.allocations, quantity, priorInTransit).reduce((suma, linea) => {
+            const asignacion = item.allocations.find(a => a.id === linea.allocationId)! as (typeof item.allocations)[number] & {
+              valueDispatched?: Decimal | null
+            }
+            const tramo = asignacion.valueDispatched == null ? null : tramoDeLaAsignacion(asignacion, linea.desde, linea.quantity, true)
+            return suma.add(tramo ? tramo.valor : linea.quantity.mul(asignacion.costPerUnit))
+          }, new Decimal(0))
+        }
       }
 
       await tx.interVenueTransferVarianceLine.create({
