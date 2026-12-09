@@ -28,6 +28,8 @@ keywords:
   - la orden automática aparece por enviar
   - el proveedor no recibió la orden automática
   - no le llegó el pedido al proveedor
+  - el reorden automático no pidió un insumo
+  - bajo la orden mínima del proveedor
   - reenviar pedido
   - la orden de compra no sube el stock
   - el conteo no coincide
@@ -80,6 +82,13 @@ insumos con un rechazo vigente.
 Si ves «No se pudo ejecutar el reorden» o «Hay una corrida o un guardado en curso», vuelve a tocar **Ejecutar ahora** en esa pantalla.
 Si el panel indica que existe otra orden abierta o que se repuso el insumo, revisa el inventario y cancela el borrador que ya no
 corresponde. Si el total supera el tope diario, el panel conserva la orden para que la revises.
+
+Si un insumo bajo no aparece en **Por enviar**, abre **Inventario > Re-orden automático** y revisa **Esto se re-ordenaría hoy**.
+Si debajo del insumo dice «Bajo la orden mínima de» y el nombre del proveedor, el pedido completo a ese proveedor todavía no llega
+a la **Orden Mínima** que tiene en **Inventario > Proveedores**. El aviso indica cuánto falta. El sistema no sube las cantidades:
+vuelve a revisar en cada corrida y prepara la orden cuando el pedido alcance ese mínimo. Si la necesitas antes, baja o quita la
+**Orden Mínima** del proveedor o haz una compra manual. Al tocar **Ejecutar ahora**, el aviso también dice cuántos insumos no se
+pidieron por esta razón.
 
 El resultado del correo sólo cambia el aviso del correo. Para cancelar la compra, abre el pedido y toca **Cancelar pedido**.
 Si cancelas una automática confirmada, el diálogo dice «Si el proveedor ya recibió este pedido, avísale que lo cancelaste.» y
