@@ -33,6 +33,8 @@ let chicleId: string
 
 const CON_ABONO = 'Esta cuenta ya tiene un pago: para quitar o regalar productos, primero devuelve el pago.'
 const CARGOS_CON_ABONO = 'Esta cuenta ya tiene un pago: para poner o quitar cargos por servicio, primero devuelve el pago.'
+const CARGOS_DEVUELTO =
+  'El pago de esta cuenta ya se devolvió, pero sigue aplicado a sus productos: ya no se le pueden poner ni quitar cargos por servicio. Cobra lo que falta tal como está.'
 const DEVUELTO =
   'El pago de esta cuenta ya se devolvió, pero sigue aplicado a sus productos: ya no se le pueden quitar ni regalar productos. Cobra lo que falta tal como está.'
 // D3 «D»: la puerta común de todo lo que baja el total.
@@ -379,6 +381,39 @@ describe('D3 (Codex r1 #2): la cortesía del POS, el MCP y la cola leen los cobr
       message: 'No se puede modificar una orden ya pagada',
     })
     expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(1)
+  })
+
+  // Codex r1 #1: devolver el dinero de una venta cerrada no la reabre, así que «primero devuelve el pago» mandaría a devolver para nada.
+  it('una cuenta pagada completa sigue diciendo «orden ya pagada» en la cortesía y en el cargo (hz:518a5782:D11)', async () => {
+    const o = await cuenta()
+    const cargo = await prisma.orderServiceCharge.create({
+      data: { orderId: o.id, name: 'Servicio', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), amount: new Prisma.Decimal(20) },
+    })
+    await abonar(o.id, 100)
+    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PAID' } })
+    await expect(compOrderItem({ venueId, orderId: o.id, itemId: o.itemIds[0], reason: 'prueba', staffId })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'No se puede dar cortesía en una orden ya pagada',
+    })
+    await expect(removeServiceCharge(venueId, o.id, cargo.id, staffId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'No se puede modificar una orden ya pagada',
+    })
+  })
+
+  // Codex r1 #2: devolución que no reabre (por artículos): el texto habla del cargo, no de descuentos.
+  it('con el pago devuelto que sigue aplicado, el rechazo del cargo habla de cargos (hz:518a5782:D11)', async () => {
+    const o = await cuenta()
+    const cargo = await prisma.orderServiceCharge.create({
+      data: { orderId: o.id, name: 'Servicio', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), amount: new Prisma.Decimal(20) },
+    })
+    await abonar(o.id)
+    await devolver(o.id, 30, false)
+    await expect(removeServiceCharge(venueId, o.id, cargo.id, staffId)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'CUENTA_CON_ABONO',
+      message: CARGOS_DEVUELTO,
+    })
   })
 
   describe('el cargo automático al bajar «Comensales» (Codex r2 #2, r3 #2)', () => {
