@@ -90,37 +90,58 @@ describe('casos del vigilante · la consulta', () => {
   })
 })
 
+/**
+ * El doble de la base contesta por CONSULTA (no por orden de llegada): así cada prueba dice qué devuelve cada lectura sin
+ * depender de cuántas consultas haga el paso de casos (candado, relectura de abiertos, vencidos).
+ */
+const SQL = buildWatchdogSql(NOW)
+function responder(r: { counts?: unknown; details?: unknown; casos?: unknown; abiertos?: unknown; vencidos?: unknown; candado?: boolean }) {
+  const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
+  db.$queryRawUnsafe.mockImplementation((sql: string) => {
+    if (sql.includes('pg_try_advisory_xact_lock')) return Promise.resolve([{ ok: r.candado ?? true }])
+    if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
+    if (sql === SQL.casos) return valor(r.casos)
+    if (sql === SQL.counts) return valor(r.counts)
+    if (sql === SQL.details) return valor(r.details)
+    if (sql.includes('= ANY($2::text[])')) return valor(r.abiertos)
+    return Promise.reject(new Error(`consulta inesperada: ${sql.slice(0, 60)}`))
+  })
+}
+const consultas = () => db.$queryRawUnsafe.mock.calls.map(([sql]) => String(sql))
+const escalo = () => consultas().some(sql => sql.includes('FOR UPDATE OF m SKIP LOCKED'))
+
 describe('abrirCasosPorDetectores', () => {
   it('one detector failing does not stop the rest (the overdue escalation still runs)', async () => {
+    responder({})
     db.moneyAnomaly.createMany.mockRejectedValue(new Error('base caída'))
-    db.$queryRawUnsafe.mockResolvedValue([])
 
     const r = await casos.abrirCasosPorDetectores([candidato('a')])
 
     expect(r).toEqual({})
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] vigilante', expect.objectContaining({ error: 'base caída' }))
-    // El escalado de vencidos sí corrió.
-    expect(db.$queryRawUnsafe).toHaveBeenCalledWith(expect.stringContaining('FOR UPDATE OF m SKIP LOCKED'))
+    // Cada detector va en su punto de guardado: el que falla se deshace solo y el escalado sí corre.
+    expect(db.$executeRawUnsafe).toHaveBeenCalledWith(expect.stringContaining('ROLLBACK TO SAVEPOINT'))
+    expect(escalo()).toBe(true)
   })
 
   it('a failed read of the watchdog cases is reported and the escalation still runs', async () => {
-    db.$queryRawUnsafe.mockResolvedValue([])
+    responder({})
     await casos.abrirCasosPorDetectores(new Error('lectura rota'))
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] vigilante', expect.objectContaining({ error: 'lectura rota' }))
-    expect(db.$queryRawUnsafe).toHaveBeenCalledWith(expect.stringContaining('FOR UPDATE OF m SKIP LOCKED'))
+    expect(escalo()).toBe(true)
   })
 
   it('a failing escalation is reported and does not erase what was opened', async () => {
+    responder({ vencidos: new Error('candado') })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
-    db.$queryRawUnsafe.mockRejectedValue(new Error('candado'))
     await expect(casos.abrirCasosPorDetectores([candidato('a')])).resolves.toEqual({ vigilante: 1 })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] vencidos', expect.objectContaining({ error: 'candado' }))
   })
 
   it('splits new findings (insert) from open cases (update) and sends the evidence', async () => {
+    responder({})
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
     db.$executeRawUnsafe.mockResolvedValue(1)
-    db.$queryRawUnsafe.mockResolvedValue([])
 
     await casos.abrirCasosPorDetectores([candidato('nuevo'), candidato('viejo', { caso_abierto: 'm1', ultimo_cobro: 'p2' })])
 
@@ -137,58 +158,103 @@ describe('abrirCasosPorDetectores', () => {
       ],
       skipDuplicates: true,
     })
-    const [sql, json] = db.$executeRawUnsafe.mock.calls[0]
+    const [sql, json] = db.$executeRawUnsafe.mock.calls.find(([s]) => String(s).includes('jsonb_to_recordset'))!
     expect(sql).toContain('"resolvedAt" IS NULL')
     expect(JSON.parse(json)).toEqual([
       { id: 'm1', monto: '50.00', detalle: 'exceso=50.00', ultimo_cobro: 'p2', llave: 'vigilante:orden-viejo:p1' },
     ])
   })
+
+  it('a new finding whose order got an open case meanwhile (another run) is not inserted again', async () => {
+    responder({ abiertos: [{ category: 'WATCHDOG_OVERPAYMENT', order_id: 'orden-nuevo' }] })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    await casos.abrirCasosPorDetectores([candidato('nuevo'), candidato('otro')])
+
+    expect(db.moneyAnomaly.createMany.mock.calls[0][0].data.map((d: { stripeEventId: string }) => d.stripeEventId)).toEqual([
+      'vigilante:orden-otro:p1',
+    ])
+  })
+
+  it('🔴 another run holds the lock → no case opened, no escalation, one info line', async () => {
+    responder({ candado: false })
+
+    await expect(casos.abrirCasosPorDetectores([candidato('a')])).resolves.toEqual({})
+
+    expect(db.moneyAnomaly.createMany).not.toHaveBeenCalled()
+    expect(db.$executeRawUnsafe).not.toHaveBeenCalled()
+    expect(escalo()).toBe(false)
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('otra corrida'))
+    expect(consultas()[0]).toContain(`pg_try_advisory_xact_lock(${casos.CANDADO_DE_LOS_CASOS})`)
+  })
 })
 
 describe('el vigilante con sus casos', () => {
   const sobrepago = { check: 'SOBREPAGO', venue: 'Sucursal', order_id: 'o1', detalle: 'cobrado=150 cuenta=100' }
-
-  /** counts, details, la consulta de casos y (dentro del escalado) la de vencidos. */
-  function arm(casosDelVigilante: unknown) {
-    db.$queryRawUnsafe.mockResolvedValueOnce([{ check: 'SOBREPAGO', n: 1, reciente: true }]).mockResolvedValueOnce([sobrepago])
-    if (casosDelVigilante instanceof Error) db.$queryRawUnsafe.mockRejectedValueOnce(casosDelVigilante)
-    else db.$queryRawUnsafe.mockResolvedValueOnce(casosDelVigilante)
-    db.$queryRawUnsafe.mockResolvedValueOnce([])
-  }
-
+  const alertas = { counts: [{ check: 'SOBREPAGO', n: 1, reciente: true }], details: [sobrepago] }
   const esperado = { total: 1, mostrados: 1, porTipo: { SOBREPAGO: 1 } }
 
+  function alertasLogueadas() {
+    expect(error).toHaveBeenCalledWith('🚨 [Money watchdog] SOBREPAGO', expect.objectContaining({ orderId: 'o1' }))
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('1 problema(s) de dinero'), expect.anything())
+  }
+
   it('reads counts, details and the cases in ONE RepeatableRead transaction', async () => {
-    arm([])
+    responder({ ...alertas })
     await new MoneyIntegrityWatchdogJob().runNow(NOW)
     expect(db.$transaction.mock.calls[0][1]).toEqual({ isolationLevel: 'RepeatableRead', timeout: 120_000, maxWait: 10_000 })
-    expect(db.$queryRawUnsafe.mock.calls[2][0]).toBe(buildWatchdogSql(NOW).casos)
+    expect(consultas().slice(0, 3)).toEqual([SQL.counts, SQL.details, SQL.casos])
   })
 
   it('cases step failing does not hide alerts (same WatchdogRun, 🚨 lines still logged)', async () => {
-    arm(new Error('la consulta de casos falló'))
+    responder({ ...alertas, casos: new Error('la consulta de casos falló') })
 
     const r = await new MoneyIntegrityWatchdogJob().runNow(NOW)
 
     expect(r).toEqual(esperado)
-    expect(error).toHaveBeenCalledWith('🚨 [Money watchdog] SOBREPAGO', expect.objectContaining({ orderId: 'o1' }))
-    expect(error).toHaveBeenCalledWith(expect.stringContaining('1 problema(s) de dinero'), expect.anything())
+    alertasLogueadas()
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] vigilante', expect.objectContaining({ error: 'la consulta de casos falló' }))
   })
 
+  it('🔴 the shared transaction rejects (timeout, serialization, pool) → alerts read as before, same WatchdogRun', async () => {
+    responder({ ...alertas })
+    db.$transaction.mockImplementationOnce(() => Promise.reject(new Error('Transaction already closed: timeout')))
+
+    const r = await new MoneyIntegrityWatchdogJob().runNow(NOW)
+
+    expect(r).toEqual(esperado)
+    alertasLogueadas()
+    // Las lecturas de las alertas corrieron fuera de la transacción, como antes del cambio.
+    expect(consultas().slice(0, 2)).toEqual([SQL.counts, SQL.details])
+    expect(error).toHaveBeenCalledWith(
+      '❌ [Casos de dinero] vigilante',
+      expect.objectContaining({ error: expect.stringContaining('timeout') }),
+    )
+  })
+
   it('the whole cases step blowing up does not change the run either', async () => {
-    arm([])
+    responder({ ...alertas })
     jest.spyOn(casos, 'abrirCasosPorDetectores').mockRejectedValue(new Error('inesperado'))
 
     const r = await new MoneyIntegrityWatchdogJob().runNow(NOW)
 
     expect(r).toEqual(esperado)
-    expect(error).toHaveBeenCalledWith('🚨 [Money watchdog] SOBREPAGO', expect.anything())
+    alertasLogueadas()
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] La apertura de casos falló', expect.objectContaining({ error: 'inesperado' }))
   })
 
+  it('another run holding the lock leaves the alerts untouched', async () => {
+    responder({ ...alertas, casos: [candidato('o1')], candado: false })
+
+    const r = await new MoneyIntegrityWatchdogJob().runNow(NOW)
+
+    expect(r).toEqual(esperado)
+    alertasLogueadas()
+    expect(db.moneyAnomaly.createMany).not.toHaveBeenCalled()
+  })
+
   it('one info line when a case opened', async () => {
-    arm([candidato('o1')])
+    responder({ ...alertas, casos: [candidato('o1')] })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
 
     await new MoneyIntegrityWatchdogJob().runNow(NOW)
@@ -197,17 +263,17 @@ describe('el vigilante con sus casos', () => {
   })
 
   it('no info line when nothing opened', async () => {
-    arm([])
+    responder({ ...alertas })
     await new MoneyIntegrityWatchdogJob().runNow(NOW)
     expect(info.mock.calls.some(([m]) => String(m).includes('[Casos de dinero]'))).toBe(false)
   })
 
   it('a failed watchdog read still runs the overdue escalation', async () => {
-    db.$queryRawUnsafe.mockRejectedValueOnce(new Error('connection lost')).mockResolvedValueOnce([])
+    responder({ counts: new Error('connection lost') })
 
     await expect(new MoneyIntegrityWatchdogJob().runNow(NOW)).resolves.toEqual({ total: 0, mostrados: 0, porTipo: {} })
 
     expect(error).toHaveBeenCalledWith('❌ [Money watchdog] La revisión falló', expect.anything())
-    expect(db.$queryRawUnsafe).toHaveBeenLastCalledWith(expect.stringContaining('FOR UPDATE OF m SKIP LOCKED'))
+    expect(escalo()).toBe(true)
   })
 })

@@ -14,7 +14,8 @@ import { abrirCasos } from '../services/moneyCases/abrirCasos'
  *   orden ya explicada abre otro.
  * - Lo viejo también entra (sin la ventana de 24 h de la alarma): justo lo que nadie cierra.
  *
- * La consulta corre en la MISMA transacción (y foto de la base) que las alertas; las escrituras van después, fuera de ella.
+ * La consulta corre en la MISMA transacción (y foto de la base) que las alertas; las escrituras van después, en otra
+ * transacción que toma el candado de los casos: dos corridas a la vez nunca escriben casos al mismo tiempo.
  */
 
 /** Regla del vigilante → categoría del caso. El `CASE` del SQL sale de aquí: una regla sin categoría no abre caso. */
@@ -33,6 +34,12 @@ export const CASOS_POR_CORRIDA = 1000
 
 /** Vencidos que se avisan por corrida; el resto, en la siguiente (cada 6 h). */
 export const VENCIDOS_POR_CORRIDA = 30
+
+/**
+ * Candado consultivo (`pg_try_advisory_xact_lock`) del paso de casos: abrir, poner al día y escalar. Fijo y mayor que 2³¹
+ * (0x38974bf4d2, por hz:38974bf4:D2) para no chocar con las llaves que salen de `hashtext`, que son de 32 bits.
+ */
+export const CANDADO_DE_LOS_CASOS = 243_056_506_066
 
 /** Una fila de la consulta de casos. `caso_abierto` = el caso que se pone al día; nulo = caso nuevo. */
 export interface CandidatoDelVigilante {
@@ -66,7 +73,9 @@ export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: stri
     c AS (
       SELECT w."check", ${categoria} AS category, w.venue, w.venue_id, w.order_id, w.detalle,
              ROUND(w.monto::numeric, 2) AS monto, o."orderNumber" AS order_number,
-             COALESCE((SELECT p.id FROM "Payment" p WHERE p."orderId" = w.order_id
+             -- El último COBRO: completado y que no sea una devolución. Un intento rechazado o pendiente no es evidencia nueva.
+             COALESCE((SELECT p.id FROM "Payment" p
+                       WHERE p."orderId" = w.order_id AND p.status = 'COMPLETED' AND p.type IS DISTINCT FROM 'REFUND'
                        ORDER BY p."createdAt" DESC, p.id DESC LIMIT 1), 'sin-cobro') AS ultimo_cobro
       FROM w LEFT JOIN "Order" o ON o.id = w.order_id
       WHERE w."check" IN (${reglas.map(([check]) => literal(check)).join(', ')}) ${sinTriadas}
@@ -110,17 +119,23 @@ const PONER_AL_DIA_SQL = `
   FROM jsonb_to_recordset($1::jsonb) AS x(id text, monto numeric, detalle text, ultimo_cobro text, llave text)
   WHERE m.id = x.id AND m."resolvedAt" IS NULL`
 
+type Db = Pick<Prisma.TransactionClient, '$executeRawUnsafe' | '$queryRawUnsafe' | 'moneyAnomaly'>
+
 /**
  * Escribe lo que encontró el vigilante. Lanza si la base falla (lo atrapa `abrirCasosPorDetectores`).
- * ponytail: dos corridas a la vez con un cobro nuevo entre sus fotos pueden dejar dos casos abiertos de la misma orden y regla
- * (hoy corre una instancia, cada 6 h); si algún día corren varias, un `pg_advisory_xact_lock` alrededor de lectura y escritura.
+ * Antes de insertar vuelve a mirar, con la base de ahora, si la orden ya tiene un caso abierto de la regla: la consulta vio una
+ * foto anterior y otra corrida pudo abrirlo entretanto. Ése se salta; la siguiente corrida lo pone al día. Con el candado de
+ * los casos tomado, nadie más escribe estas categorías mientras tanto.
  */
-export async function abrirCasosDelVigilante(candidatos: CandidatoDelVigilante[]): Promise<{ abiertos: number; actualizados: number }> {
+export async function abrirCasosDelVigilante(
+  candidatos: CandidatoDelVigilante[],
+  db: Db = prisma,
+): Promise<{ abiertos: number; actualizados: number }> {
   const alDia = candidatos.filter(c => c.caso_abierto)
   const actualizados =
     alDia.length === 0
       ? 0
-      : await prisma.$executeRawUnsafe(
+      : await db.$executeRawUnsafe(
           PONER_AL_DIA_SQL,
           JSON.stringify(
             alDia.map(c => ({
@@ -134,18 +149,28 @@ export async function abrirCasosDelVigilante(candidatos: CandidatoDelVigilante[]
         )
   if (actualizados > 0) logger.info(`💰 [Casos de dinero] ${actualizados} caso(s) abierto(s) del vigilante puesto(s) al día`)
 
+  let nuevos = candidatos.filter(c => !c.caso_abierto)
+  if (nuevos.length > 0) {
+    const yaAbiertos = await db.$queryRawUnsafe<Array<{ category: string; order_id: string }>>(
+      `SELECT category, "expectedState"->>'orderId' AS order_id FROM "MoneyAnomaly"
+       WHERE "resolvedAt" IS NULL AND category = ANY($1::text[]) AND "expectedState"->>'orderId' = ANY($2::text[])`,
+      [...new Set(nuevos.map(c => c.category))],
+      [...new Set(nuevos.map(c => c.order_id))],
+    )
+    const abierto = new Set(yaAbiertos.map(a => `${a.category}|${a.order_id}`))
+    nuevos = nuevos.filter(c => !abierto.has(`${c.category}|${c.order_id}`))
+  }
+
   const abiertos = await abrirCasos(
-    prisma,
-    candidatos
-      .filter(c => !c.caso_abierto)
-      .map(c => ({
-        category: c.category,
-        key: c.llave,
-        venueId: c.venue_id,
-        amount: c.monto,
-        expectedState: { orderId: c.order_id, ...(c.order_number ? { orderNumber: c.order_number } : {}), venueName: c.venue },
-        observedState: { detalle: c.detalle, ultimoCobro: c.ultimo_cobro },
-      })),
+    db,
+    nuevos.map(c => ({
+      category: c.category,
+      key: c.llave,
+      venueId: c.venue_id,
+      amount: c.monto,
+      expectedState: { orderId: c.order_id, ...(c.order_number ? { orderNumber: c.order_number } : {}), venueName: c.venue },
+      observedState: { detalle: c.detalle, ultimoCobro: c.ultimo_cobro },
+    })),
   )
   return { abiertos, actualizados }
 }
@@ -155,53 +180,76 @@ export async function abrirCasosDelVigilante(candidatos: CandidatoDelVigilante[]
  * grita la línea 🚨 y se marcan, todo en una transacción. Dos corridas a la vez nunca toman el mismo caso, y uno que se cierra
  * mientras tanto queda fuera (el candado de quien lo cierra, o la relectura de READ COMMITTED). Si el proceso muere antes de
  * confirmar, la siguiente corrida vuelve a avisar: en dinero la duda alerta.
+ * Sin `tx` abre su propia transacción; con `tx` corre dentro de la del paso de casos.
  */
-export async function escalarCasosVencidos(): Promise<number> {
-  return prisma.$transaction(async tx => {
-    const casos = await tx.$queryRawUnsafe<
-      Array<{ id: string; category: string; venueId: string | null; venueName: string | null; amount: Prisma.Decimal | null; dueAt: Date }>
-    >(
-      `SELECT m.id, m.category, m."venueId", v.name AS "venueName", m.amount, m."dueAt"
-       FROM "MoneyAnomaly" m LEFT JOIN "Venue" v ON v.id = m."venueId"
-       WHERE m."resolvedAt" IS NULL AND m."escalatedAt" IS NULL AND m."dueAt" < (now() AT TIME ZONE 'utc')
-       ORDER BY m."dueAt", m.id
-       LIMIT ${VENCIDOS_POR_CORRIDA}
-       FOR UPDATE OF m SKIP LOCKED`,
-    )
-    if (casos.length === 0) return 0
-    // BetterStack alerta sobre '🚨 [Money watchdog]'.
-    logger.error('🚨 [Money watchdog] Casos de dinero vencidos', {
-      casos: casos.map(c => ({ ...c, amount: c.amount === null ? null : c.amount.toFixed(2) })),
-    })
-    await tx.$executeRawUnsafe(
-      `UPDATE "MoneyAnomaly" SET "escalatedAt" = (now() AT TIME ZONE 'utc') WHERE id = ANY($1::text[])`,
-      casos.map(c => c.id),
-    )
-    return casos.length
+export async function escalarCasosVencidos(tx?: Prisma.TransactionClient): Promise<number> {
+  if (!tx) return prisma.$transaction(t => escalarCasosVencidos(t))
+  const casos = await tx.$queryRawUnsafe<
+    Array<{ id: string; category: string; venueId: string | null; venueName: string | null; amount: Prisma.Decimal | null; dueAt: Date }>
+  >(
+    `SELECT m.id, m.category, m."venueId", v.name AS "venueName", m.amount, m."dueAt"
+     FROM "MoneyAnomaly" m LEFT JOIN "Venue" v ON v.id = m."venueId"
+     WHERE m."resolvedAt" IS NULL AND m."escalatedAt" IS NULL AND m."dueAt" < (now() AT TIME ZONE 'utc')
+     ORDER BY m."dueAt", m.id
+     LIMIT ${VENCIDOS_POR_CORRIDA}
+     FOR UPDATE OF m SKIP LOCKED`,
+  )
+  if (casos.length === 0) return 0
+  // BetterStack alerta sobre '🚨 [Money watchdog]'.
+  logger.error('🚨 [Money watchdog] Casos de dinero vencidos', {
+    casos: casos.map(c => ({ ...c, amount: c.amount === null ? null : c.amount.toFixed(2) })),
   })
+  await tx.$executeRawUnsafe(
+    `UPDATE "MoneyAnomaly" SET "escalatedAt" = (now() AT TIME ZONE 'utc') WHERE id = ANY($1::text[])`,
+    casos.map(c => c.id),
+  )
+  return casos.length
 }
 
 const mensaje = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 /**
- * Los detectores de la corrida de 6 h, cada uno aislado: uno que falla se reporta (`❌ [Casos de dinero] <detector>`) y no frena
- * a los demás. Recibe lo que ya leyó el vigilante (o su error; `undefined` si la revisión entera falló y ya se reportó).
- * Devuelve cuántos casos abrió cada detector.
+ * Un detector dentro de la transacción del paso de casos, en su propio punto de guardado: si falla, se deshace sólo lo suyo,
+ * se reporta (`❌ [Casos de dinero] <detector>`) y los demás siguen.
+ */
+async function aislado(tx: Prisma.TransactionClient, detector: string, paso: () => Promise<void>): Promise<void> {
+  await tx.$executeRawUnsafe('SAVEPOINT caso_de_dinero')
+  try {
+    await paso()
+    await tx.$executeRawUnsafe('RELEASE SAVEPOINT caso_de_dinero')
+  } catch (err) {
+    await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT caso_de_dinero')
+    logger.error(`❌ [Casos de dinero] ${detector}`, { error: mensaje(err) })
+  }
+}
+
+/**
+ * Los detectores de la corrida de 6 h y el escalado de vencidos, en UNA transacción con el candado de los casos. Si otra
+ * corrida lo tiene, ésta no abre ni escala nada (lo está haciendo la otra) y lo dice en una línea; las alertas no dependen de
+ * esto. Cada detector va aislado: uno que falla no frena a los demás.
+ * Recibe lo que ya leyó el vigilante (o su error; `undefined` si la revisión entera falló y ya se reportó). Devuelve cuántos
+ * casos abrió cada detector.
  */
 export async function abrirCasosPorDetectores(vigilante: CandidatoDelVigilante[] | Error | undefined): Promise<Record<string, number>> {
-  const porDetector: Record<string, number> = {}
   if (vigilante instanceof Error) logger.error('❌ [Casos de dinero] vigilante', { error: vigilante.message })
-  else if (vigilante) {
-    try {
-      porDetector.vigilante = (await abrirCasosDelVigilante(vigilante)).abiertos
-    } catch (err) {
-      logger.error('❌ [Casos de dinero] vigilante', { error: mensaje(err) })
-    }
-  }
-  try {
-    await escalarCasosVencidos()
-  } catch (err) {
-    logger.error('❌ [Casos de dinero] vencidos', { error: mensaje(err) })
-  }
-  return porDetector
+  return prisma.$transaction(
+    async tx => {
+      const porDetector: Record<string, number> = {}
+      const [candado] = await tx.$queryRawUnsafe<Array<{ ok: boolean }>>(`SELECT pg_try_advisory_xact_lock(${CANDADO_DE_LOS_CASOS}) AS ok`)
+      if (!candado?.ok) {
+        logger.info('💰 [Casos de dinero] otra corrida los está abriendo; ésta no abre ni escala casos')
+        return porDetector
+      }
+      if (Array.isArray(vigilante)) {
+        await aislado(tx, 'vigilante', async () => {
+          porDetector.vigilante = (await abrirCasosDelVigilante(vigilante, tx)).abiertos
+        })
+      }
+      await aislado(tx, 'vencidos', async () => {
+        await escalarCasosVencidos(tx)
+      })
+      return porDetector
+    },
+    { timeout: 60_000, maxWait: 10_000 },
+  )
 }

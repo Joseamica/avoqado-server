@@ -8,8 +8,15 @@ import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
-import { abrirCasosDelVigilante, escalarCasosVencidos, type CandidatoDelVigilante } from '@/jobs/money-watchdog-cases'
-import { buildWatchdogSql } from '@/jobs/money-integrity-watchdog.job'
+import { Client } from 'pg'
+import {
+  abrirCasosDelVigilante,
+  abrirCasosPorDetectores,
+  escalarCasosVencidos,
+  CANDADO_DE_LOS_CASOS,
+  type CandidatoDelVigilante,
+} from '@/jobs/money-watchdog-cases'
+import { buildWatchdogSql, MoneyIntegrityWatchdogJob } from '@/jobs/money-integrity-watchdog.job'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { exigirBaseDesechable } from '../payments/webhookCheckpoint.fixture'
 
@@ -17,6 +24,7 @@ const fixture = `detectores-${randomUUID()}`
 const venueId = fixture
 const TRES_DIAS = 3 * 24 * 3_600_000
 const error = logger.error as jest.Mock
+const info = logger.info as jest.Mock
 
 beforeAll(() => {
   exigirBaseDesechable()
@@ -134,6 +142,18 @@ describe('El vigilante escribe sus casos', () => {
     expect(ya.stripeEventId).toBe(abierto.stripeEventId)
     expect(ya.amount?.toFixed(2)).toBe('70.00')
   })
+
+  it('a new finding whose order already has an open case (opened by another run meanwhile) is not inserted', async () => {
+    await casoGuardado('otra-corrida')
+    await expect(
+      abrirCasosDelVigilante([candidato('otra-corrida', { ultimo_cobro: 'p9', llave: `vigilante:${fixture}-orden-otra-corrida:p9` })]),
+    ).resolves.toEqual({ abiertos: 0, actualizados: 0 })
+    expect(
+      await prisma.moneyAnomaly.count({
+        where: { venueId, expectedState: { path: ['orderId'], equals: `${fixture}-orden-otra-corrida` } },
+      }),
+    ).toBe(1)
+  })
 })
 
 /**
@@ -224,6 +244,37 @@ describe('De punta a punta: un sobrepago real', () => {
     const abiertos = await prisma.moneyAnomaly.findMany({ where: { venueId: sucursal, resolvedAt: null }, take: 2 })
     expect(abiertos).toHaveLength(1)
     expect(abiertos[0].amount?.toFixed(2)).toBe('80.00')
+  })
+
+  it('🔴 another run holds the lock → no case inserted, alerts still emitted; once free, the same finding opens', async () => {
+    // Se explica el caso abierto y entra un cobro NUEVO: toca abrir otro.
+    await prisma.moneyAnomaly.updateMany({
+      where: { venueId: sucursal, resolvedAt: null },
+      data: { resolvedAt: new Date(), resolution: 'Explicado', resolutionKind: 'EXPLICADO' },
+    })
+    await cobrar(20, 30)
+    expect(await leer()).toHaveLength(1)
+
+    const otraCorrida = new Client({ connectionString: process.env.TEST_DATABASE_URL, connectionTimeoutMillis: 5000 })
+    await otraCorrida.connect()
+    try {
+      await otraCorrida.query('BEGIN')
+      await otraCorrida.query(`SELECT pg_advisory_xact_lock(${CANDADO_DE_LOS_CASOS})`)
+      error.mockClear()
+      info.mockClear()
+
+      await new MoneyIntegrityWatchdogJob().runNow()
+
+      expect(error).toHaveBeenCalledWith('🚨 [Money watchdog] SOBREPAGO', expect.objectContaining({ orderId }))
+      expect(info).toHaveBeenCalledWith(expect.stringContaining('otra corrida'))
+      expect(await prisma.moneyAnomaly.count({ where: { venueId: sucursal, resolvedAt: null } })).toBe(0)
+    } finally {
+      await otraCorrida.query('ROLLBACK')
+      await otraCorrida.end()
+    }
+
+    await expect(abrirCasosPorDetectores(await leer())).resolves.toEqual({ vigilante: 1 })
+    expect(await prisma.moneyAnomaly.count({ where: { venueId: sucursal, resolvedAt: null } })).toBe(1)
   })
 })
 

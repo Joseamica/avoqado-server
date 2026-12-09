@@ -160,6 +160,46 @@ describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zon
     ])
   })
 
+  it.each([
+    ['declined', 'FAILED', 'REGULAR'],
+    ['pending', 'PENDING', 'REGULAR'],
+    ['type NULL but declined', 'FAILED', null],
+  ])('a %s attempt after the case was explained does not open a new case (latest COMPLETED payment only)', async (_, status, type) => {
+    await cuenta()
+    await cobro('p1', 150)
+    await caso({ id: 'm1', llave: 'vigilante:order:p1', monto: 50, cobro: 'p1', cerrado: true })
+    await client.query(`INSERT INTO pg_temp."Payment" VALUES ('p2', 'order', 'venue', 30, 0, $1, $2, 'AVOQADO', '2026-12-09 13:00:00')`, [
+      status,
+      type,
+    ])
+    expect(await casos()).toEqual([])
+  })
+
+  it('a completed payment with type NULL counts as a payment (NULL-safe on type)', async () => {
+    await cuenta()
+    await cobro('p1', 150)
+    await caso({ id: 'm1', llave: 'vigilante:order:p1', monto: 50, cobro: 'p1', cerrado: true })
+    await client.query(
+      `INSERT INTO pg_temp."Payment" VALUES ('p2', 'order', 'venue', 30, 0, 'COMPLETED', NULL, 'AVOQADO', '2026-12-09 13:00:00')`,
+    )
+    expect(await casos()).toEqual([expect.objectContaining({ llave: 'vigilante:order:p2', caso_abierto: null })])
+  })
+
+  it('an order with only declined attempts is «sin-cobro»', async () => {
+    // Cerrada con mercancía que descuenta y sin vale (ORDEN SIN VALE DE INVENTARIO), con un solo intento rechazado.
+    await client.query(
+      `INSERT INTO pg_temp."Order" VALUES
+        ('sinvale', 'venue', 'S', 'TPV', 'AVOQADO', 'COMPLETED', 'PAID', 90, 0, 0, 0, 0, 90, 90, $1, $1, $1)`,
+      [HOY],
+    )
+    await client.query(`INSERT INTO pg_temp."Product" VALUES ('product', 'venue', true, 'QUANTITY')`)
+    await client.query(`INSERT INTO pg_temp."OrderItem" VALUES ('item', 'sinvale', 'product')`)
+    await client.query(`INSERT INTO pg_temp."Payment" VALUES ('px', 'sinvale', 'venue', 90, 0, 'FAILED', 'REGULAR', 'AVOQADO', $1)`, [HOY])
+    expect(await casos()).toEqual([
+      expect.objectContaining({ order_id: 'sinvale', ultimo_cobro: 'sin-cobro', llave: 'vigilante:sinvale:sin-cobro' }),
+    ])
+  })
+
   it('an open case gets the new evidence (same case, new amount and key), it is not duplicated', async () => {
     await cuenta()
     await cobro('p1', 150)

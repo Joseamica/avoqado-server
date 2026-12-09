@@ -547,8 +547,9 @@ export class MoneyIntegrityWatchdogJob {
   /**
    * Las 7 invariantes de dinero: totales sin tope + detalle acotado + los casos por abrir, en UNA
    * transacción REPEATABLE READ: la alerta y los casos ven la misma foto de la base.
-   * Si la consulta de casos falla DESPUÉS de leer las alertas, las alertas siguen y el error va a
-   * `casos`: abrir casos nunca esconde una alerta.
+   * 🔴 Las alertas nunca dependen de los casos: si esa transacción falla por lo que sea (tiempo,
+   * serialización, espera del pool, la consulta de casos), las alertas se leen como siempre —fuera
+   * de toda transacción y con su reintento— y el error va a `casos`.
    */
   private async check(now: Date): Promise<{
     counts: Array<{ check: string; n: number; reciente?: boolean }>
@@ -556,34 +557,37 @@ export class MoneyIntegrityWatchdogJob {
     casos: CandidatoDelVigilante[] | Error
   }> {
     const sql = buildWatchdogSql(now)
-    const leido: { alertas?: { counts: Array<{ check: string; n: number; reciente?: boolean }>; rows: Violation[] } } = {}
     try {
-      // Entry read con retry por la regla de cron-jobs.md: la transacción entera es de sólo lectura y se repite desde el principio.
-      return await retry(
-        async () => {
-          leido.alertas = undefined
-          return prisma.$transaction(
-            async tx => {
-              const counts = await tx.$queryRawUnsafe<Array<{ check: string; n: number; reciente?: boolean }>>(sql.counts)
-              const rows = await tx.$queryRawUnsafe<Array<{ check: string; venue: string; order_id: string; detalle: string }>>(sql.details)
-              leido.alertas = {
-                counts: counts.map(c => ({ check: c.check, n: Number(c.n), reciente: c.reciente })),
-                rows: rows.map(r => ({ check: r.check, venue: r.venue, orderId: r.order_id, detalle: r.detalle })),
-              }
-              const casos = await tx.$queryRawUnsafe<CandidatoDelVigilante[]>(sql.casos)
-              return { ...leido.alertas, casos }
-            },
-            // `maxWait` como el `pool_timeout` de Prisma (10 s): con el default de una transacción (2 s), un pool ocupado
-            // tumbaría la lectura de las alertas, que antes esperaba su conexión como cualquier consulta.
-            { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000, maxWait: 10_000 },
-          )
+      return await prisma.$transaction(
+        async tx => {
+          const counts = await tx.$queryRawUnsafe<FilaDeConteo[]>(sql.counts)
+          const rows = await tx.$queryRawUnsafe<FilaDeDetalle[]>(sql.details)
+          const casos = await tx.$queryRawUnsafe<CandidatoDelVigilante[]>(sql.casos)
+          return { ...alertasDe(counts, rows), casos }
         },
-        { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'money-watchdog.check' },
+        // `maxWait` como el `pool_timeout` de Prisma (10 s): con el default de una transacción (2 s) un pool ocupado
+        // mandaría la corrida al camino de respaldo y los casos esperarían a la siguiente.
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000, maxWait: 10_000 },
       )
     } catch (err) {
-      if (!leido.alertas) throw err
-      return { ...leido.alertas, casos: err instanceof Error ? err : new Error(String(err)) }
+      // Entry read con retry por la regla de cron-jobs.md (lecturas puras, seguras de reintentar): lo de siempre.
+      const alertas = await retry(
+        async () =>
+          alertasDe(await prisma.$queryRawUnsafe<FilaDeConteo[]>(sql.counts), await prisma.$queryRawUnsafe<FilaDeDetalle[]>(sql.details)),
+        { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'money-watchdog.check' },
+      )
+      return { ...alertas, casos: err instanceof Error ? err : new Error(String(err)) }
     }
+  }
+}
+
+type FilaDeConteo = { check: string; n: number; reciente?: boolean }
+type FilaDeDetalle = { check: string; venue: string; order_id: string; detalle: string }
+
+function alertasDe(counts: FilaDeConteo[], rows: FilaDeDetalle[]): { counts: FilaDeConteo[]; rows: Violation[] } {
+  return {
+    counts: counts.map(c => ({ check: c.check, n: Number(c.n), reciente: c.reciente })),
+    rows: rows.map(r => ({ check: r.check, venue: r.venue, orderId: r.order_id, detalle: r.detalle })),
   }
 }
 
