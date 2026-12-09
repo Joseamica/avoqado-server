@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-08T20:31:35.771Z",
-  "approvedHash": "bbf46720ffc6561d4d0db608a48349648d35e63c411c76017f926a6e2c2a304e",
+  "approvedAt": "2026-12-09T00:51:12.898Z",
+  "approvedHash": "0cc573dcc59ae04f5b6a8e974120d305b1d969eb9a7a2ca8990d9aa646da1caf",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "a832229b0309e61c8e359dd65c696304938dac29d78a978940168fe5db823602",
+      "sha256": "e7d3c61b35bf6934c6529202513a474c3b3591d812de0d273b6c031aec1fd45c",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -350,7 +350,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "9168d4bfb8596875eb457845e9c5044fdd7e34edd019d6ac29cf27704c052956",
+      "sha256": "4e8aba9ca8f11828ef555888fd3ff15f76cd9db77dafbc8af1081029405cd56d",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -1343,7 +1343,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "0ecd72e823bb4f349855e2d91fe93b396e839db97f18b88a496aa2c637ed2b20",
+      "sha256": "0f8b0acb6c2a32e3ca6e882869ffb85c48cf335dfebd8eff59e90af6e4602e02",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -1535,7 +1535,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "71387520123a56773f324f3d71c68ba53edf7ee249131383a012587087eebd2a",
+      "sha256": "34764f2c52c9cabebcaeb8f399593861b6a521ecdf307933f05eba2156a60fe7",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1765,7 +1765,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "f7e123d7484fec9b0eef89739e1ad85fc940fcdbea49890b1dcc184f9ae3454d",
+      "sha256": "d7d2017d3a8c03df6451fd9c72725b14b89d0146406cf7ad29c4ae9999e48178",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",

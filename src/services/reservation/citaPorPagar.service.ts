@@ -348,7 +348,7 @@ export type CitaPorPagarDeLaLiga = NonNullable<Awaited<ReturnType<typeof buscarC
  * La respuesta del GET de la liga mientras la cita no nace: las MISMAS llaves y tipos que la de una reserva (la página publicada no
  * cambia), con lo que la clienta aceptó y quedó congelado (servicios, horario, profesionista, extras y anticipo). Esperando el pago:
  * PENDING/PENDING, `cancellation.allowed` siempre (abandonar una liga sin pagar no depende de la política de cancelación) y SIN
- * `reschedule` (la página sólo esconde «Cambiar horario» si falta). Vencida o cancelada: CANCELLED/EXPIRED.
+ * `reschedule` (la página sólo esconde «Cambiar horario» si falta). Vencida: CANCELLED/EXPIRED; cancelada: CANCELLED sin depósito.
  */
 export async function fichaPendiente(
   c: ReservationCheckout,
@@ -393,7 +393,8 @@ export async function fichaPendiente(
     table: null,
     specialRequests: data.specialRequests ?? null,
     depositAmount: c.depositAmount,
-    depositStatus: espera ? 'PENDING' : 'EXPIRED',
+    // hz:fa9494ad:D8: cancelada a medio pago = no hubo depósito (la página no dice «expiró»); vencida = EXPIRED.
+    depositStatus: espera ? 'PENDING' : c.status === 'CANCELADA' ? null : 'EXPIRED',
     refundStatus: null,
     aPagarEnLaCita: enLaCitaAceptado(contexto.cobroAceptado, status),
     cancellation: {
