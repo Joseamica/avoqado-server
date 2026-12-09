@@ -81,9 +81,7 @@ export async function getSuppliers(venueId: string, filters?: SupplierFilters): 
     where,
     include: {
       pricing: {
-        where: {
-          active: true,
-        },
+        where: tarifaVigente(new Date()),
         include: {
           rawMaterial: {
             select: {
@@ -179,7 +177,12 @@ export async function createSupplierInTx(tx: Prisma.TransactionClient, venueId: 
 /**
  * Update an existing supplier
  */
-export async function updateSupplier(venueId: string, supplierId: string, data: UpdateSupplierDto): Promise<Supplier> {
+export async function updateSupplier(
+  venueId: string,
+  supplierId: string,
+  data: UpdateSupplierDto,
+  actor?: { staffId?: string },
+): Promise<Supplier> {
   const existing = await prisma.supplier.findFirst({
     // `deletedAt: null` is NOT cosmetic: without it a deleted supplier — one that no longer
     // shows up in any listing — can still be edited by id and handed back `active: true`.
@@ -196,12 +199,17 @@ export async function updateSupplier(venueId: string, supplierId: string, data: 
     data,
   })
 
+  // La orden mínima decide qué compras se pueden crear y qué prepara el reorden: su cambio queda con autor y con el antes y el
+  // después, en pesos (0 y vacío son «sin mínimo»).
+  const antes = existing.minimumOrder?.toNumber() || null
+  const ahora = supplier.minimumOrder?.toNumber() || null
   logAction({
     venueId,
     action: 'SUPPLIER_UPDATED',
+    staffId: actor?.staffId,
     entity: 'Supplier',
     entityId: supplier.id,
-    data: { name: supplier.name },
+    data: { name: supplier.name, ...(antes !== ahora ? { minimumOrder: { antes, ahora } } : {}) },
   })
 
   return supplier
@@ -264,6 +272,7 @@ export async function createSupplierPricing(
     effectiveFrom: string
     effectiveTo?: string
   },
+  actor?: { staffId?: string; source?: string },
 ): Promise<SupplierPricing> {
   // Verify supplier exists and belongs to venue
   const supplier = await prisma.supplier.findFirst({
@@ -289,19 +298,27 @@ export async function createSupplierPricing(
     throw new AppError(`Raw material not found`, 404)
   }
 
-  return prisma.$transaction(async tx => {
-    // Deactivate existing pricing for the same raw material from this supplier
-    await tx.supplierPricing.updateMany({
-      where: {
-        supplierId,
-        rawMaterialId: data.rawMaterialId,
-        active: true,
-      },
-      data: {
-        active: false,
-        effectiveTo: new Date().toISOString(),
-      },
-    })
+  const pricing = await prisma.$transaction(async tx => {
+    // Un guardado a la vez por insumo y proveedor: dos a la vez no se veían y dejaban dos tarifas vigentes (Codex r1 #5).
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`tarifa:${supplierId}:${data.rawMaterialId}`}, 0))`
+    const desde = new Date(data.effectiveFrom)
+    const ahora = new Date()
+    const deEsteInsumo = { supplierId, rawMaterialId: data.rawMaterialId, active: true }
+    if (desde > ahora) {
+      // D46 (hz:77bc0e80:D46): una tarifa programada no apaga la de hoy (el insumo se quedaba sin precio hasta esa fecha). Reemplaza a
+      // lo programado para esa fecha o después, y la que vale hoy termina cuando empieza la nueva.
+      await tx.supplierPricing.updateMany({
+        where: { ...deEsteInsumo, effectiveFrom: { gte: desde } },
+        data: { active: false, effectiveTo: ahora },
+      })
+      await tx.supplierPricing.updateMany({
+        where: { ...deEsteInsumo, effectiveFrom: { lt: desde }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: desde } }] },
+        data: { effectiveTo: desde },
+      })
+    } else {
+      // Deactivate existing pricing for the same raw material from this supplier
+      await tx.supplierPricing.updateMany({ where: deEsteInsumo, data: { active: false, effectiveTo: ahora } })
+    }
 
     return tx.supplierPricing.create({
       data: {
@@ -320,6 +337,25 @@ export async function createSupplierPricing(
       },
     })
   })
+
+  // Un precio de compra nuevo (o programado) cambia lo que el reorden va a pedir: queda quién lo puso y desde cuándo vale.
+  logAction({
+    venueId,
+    action: 'SUPPLIER_PRICING_CREATED',
+    staffId: actor?.staffId,
+    entity: 'SupplierPricing',
+    entityId: pricing.id,
+    data: {
+      supplierId,
+      rawMaterialId: data.rawMaterialId,
+      pricePerUnit: data.pricePerUnit,
+      unit: data.unit,
+      effectiveFrom: data.effectiveFrom,
+      ...(actor?.source ? { source: actor.source } : {}),
+    },
+  })
+
+  return pricing
 }
 
 /**
@@ -374,6 +410,14 @@ export function precioPorEstaCantidad(
   ).toNumber()
 }
 
+/** D46: la tarifa que vale en `asOf`: activa, ya empezó y no ha terminado. Dos activas del mismo insumo no se pisan: valen por fecha. */
+export const tarifaVigente = (asOf: Date) =>
+  ({
+    active: true,
+    effectiveFrom: { lte: asOf },
+    OR: [{ effectiveTo: null }, { effectiveTo: { gt: asOf } }],
+  }) satisfies Prisma.SupplierPricingWhereInput
+
 type RatedSupplier = Pick<
   Supplier,
   'id' | 'name' | 'contactName' | 'email' | 'phone' | 'rating' | 'leadTimeDays' | 'reliabilityScore' | 'minimumOrder'
@@ -403,11 +447,12 @@ export async function getSupplierRecommendations(
     throw new AppError(`Raw material not found`, 404)
   }
 
+  // D46: siempre la tarifa vigente (antes, sin fecha, el panel podía recomendar con una que aún no empezaba).
   const currentPricing = {
     rawMaterialId,
-    active: true,
     pricePerUnit: { gte: 0 },
-    ...(asOf && { effectiveFrom: { lte: asOf }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: asOf } }] }),
+    // Sin fecha, «ahora» es el momento de leer: con la hora de llegada, un precio guardado «desde ahora» en medio dejaba la lista vacía.
+    ...tarifaVigente(asOf ?? new Date()),
   } satisfies Prisma.SupplierPricingWhereInput
 
   // Get all active suppliers with pricing for this material
@@ -423,7 +468,8 @@ export async function getSupplierRecommendations(
     include: {
       pricing: {
         where: currentPricing,
-        ...(asOf && { orderBy: [{ effectiveFrom: 'desc' as const }, { id: 'desc' as const }], take: 1 }),
+        orderBy: [{ effectiveFrom: 'desc' }, { id: 'desc' }],
+        take: 1,
       },
     },
   })
