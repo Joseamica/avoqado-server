@@ -242,7 +242,9 @@ describe('D3 (Codex r16): la réplica sin nada nuevo', () => {
     expect(await prisma.activityLog.count({ where: { entityId: o.id, action: 'ORDER_REOPENED_BY_LATE_ROUND' } })).toBe(1)
   })
 
-  it('#1 · la ronda CON RED reenviada con un cargo automático viejo: lo revisa como en develop (se va el cargo)', async () => {
+  // Codex r17: revisar el cargo en la réplica chocaba con la terminal cobrando y podía borrar un descuento del resumen. Como la cola
+  // (dirección A), la réplica con red NO revisa el cargo: el viejo se queda (deuda conocida de la ruta de comensales de la TPV).
+  it('#1 · la ronda CON RED reenviada con un cargo automático viejo: no lo toca (igual que la cola)', async () => {
     const o = await cuenta()
     const id = randomUUID()
     const renglones = [{ productId: chicleId, quantity: 2, externalId: `sync:${id}:0` }]
@@ -270,8 +272,9 @@ describe('D3 (Codex r16): la réplica sin nada nuevo', () => {
       const { version } = await foto(o.id)
       await addItemsToOrder(venueId, o.id, renglones, version, true, undefined, undefined, { sincronizarCargosAutomaticos: true })
       const despues = await foto(o.id)
-      expect(despues.cargos).toEqual([])
-      expect(despues.total).toBe(104)
+      expect(despues.cargos).toHaveLength(1)
+      expect(despues.total).toBe(124)
+      expect(despues.version).toBe(version)
     } finally {
       await prisma.serviceCharge.update({ where: { id: regla.id }, data: { active: false } })
     }

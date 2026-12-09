@@ -2233,7 +2233,9 @@ export async function addItemsToOrder(
       // en otra o se anuló, y ningún combo nuevo) no recalcula la cuenta. Se decide aquí, con la cuenta bloqueada: recalcular podía
       // re-derivar un descuento que cambió después y rechazar o hacer esperar una ronda que ya entró.
       // La ronda con red del POS (r8 #2) revisa el cargo automático por comensales dentro de la ronda; la puerta compara UNA vez el
-      // total final contra el de antes. También la que no trae nada nuevo (Codex r16 #1), como en develop.
+      // total final contra el de antes. La que no trae nada nuevo NO lo revisa, igual que la cola (dirección A de r10; Codex r17: con la
+      // terminal cobrando chocaba, y podía borrar un descuento guardado sólo en el resumen). El cargo viejo que deja la ruta de
+      // comensales de la TPV es deuda conocida.
       const sincronizarCargosConLaPuerta = async (siNoCambia: Prisma.Decimal | number) => {
         if (!opciones?.sincronizarCargosAutomaticos) return
         const { syncAutomaticServiceChargesInTransaction } = await import('../mobile/service-charge.mobile.service')
@@ -2267,7 +2269,6 @@ export async function addItemsToOrder(
           })
         }
         await dentroDeLaTx?.(tx, { orderId })
-        await sincronizarCargosConLaPuerta(totalSinPropinaDeLaCabecera(order))
         // Como en develop, la marca de cocina se vuelve a poner (sin tocar la versión): si el armado de abajo falla, el barrido la
         // recoge aunque antes hubiera agotado sus intentos con la marca vieja (Codex r15 #2).
         if (marcarCocina) await tx.order.update({ where: { id: orderId }, data: { kitchenPendingAt: new Date() } })
