@@ -143,7 +143,8 @@ también pide ese permiso, y dar de alta un proveedor desde la orden pide permis
 
 En **Inventario > Re-orden automático**, el **Tope de gasto diario** debe ser mayor a 0; déjalo vacío si no quieres tope. Si al tocar
 **Guardar** en esa pantalla ves «No pudimos confirmar el guardado. Revisa la configuración y, si falta tu cambio, vuelve a hacerlo.»,
-recarga la página cuando tengas conexión: lo que muestra es lo que quedó guardado. Si falta tu cambio, hazlo otra vez y toca **Guardar**.
+la pantalla vuelve a leer sola y lo que muestra es lo que quedó guardado. Si dice «No pudimos cargar esta información», toca **Reintentar**
+cuando tengas conexión. Si falta tu cambio, hazlo otra vez y toca **Guardar**.
 
 Si ves **No pudimos confirmar el guardado** y la captura sigue abierta, toca **Reintentar**. El panel repite el mismo envío aunque el
 proveedor ya no aparezca en la lista. Si cerraste la captura, busca el folio en **Inventario > Pedidos** de la misma sucursal antes de

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T02:21:36.819Z",
-  "approvedHash": "39b6b09b830a5ac0e30742963b98ca48869b106fb2de74ac44723fc449321be6",
+  "approvedAt": "2026-12-09T03:31:33.279Z",
+  "approvedHash": "c10d3191460da4388d1859a30426559ee4e8624814c02b9100eec28c22184931",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -761,7 +761,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "0f745044ec890d3671cb456a08214df9035bd101961b8f16944415ff44d2e28e",
+      "sha256": "a736486eeaf2368b4aa869c14e6697e865e9868f3c14433a61d0ae9641a8ff68",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1343,7 +1343,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "0ecd72e823bb4f349855e2d91fe93b396e839db97f18b88a496aa2c637ed2b20",
+      "sha256": "d468ceda411dc7243ab57b8a01b9bae55c9b1a0644d4ce0aaa4ff94684d41f25",
       "requiredPermissions": [
         "discounts:apply"
       ],
