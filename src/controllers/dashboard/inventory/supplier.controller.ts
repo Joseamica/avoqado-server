@@ -57,7 +57,7 @@ export async function createSupplier(req: Request, res: Response, next: NextFunc
     const { venueId } = req.params
     const data = req.body
 
-    const supplier = await supplierService.createSupplier(venueId, data)
+    const supplier = await supplierService.createSupplier(venueId, data, { staffId: (req as any).authContext?.userId })
 
     res.status(201).json({
       success: true,
@@ -77,7 +77,7 @@ export async function updateSupplier(req: Request, res: Response, next: NextFunc
     const { venueId, supplierId } = req.params
     const data = req.body
 
-    const supplier = await supplierService.updateSupplier(venueId, supplierId, data)
+    const supplier = await supplierService.updateSupplier(venueId, supplierId, data, { staffId: (req as any).authContext?.userId })
 
     res.json({
       success: true,

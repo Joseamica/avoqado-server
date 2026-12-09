@@ -92,7 +92,8 @@ vuelve a revisar en cada corrida y prepara la orden cuando el pedido alcance ese
 también dice cuántos insumos no se pidieron por esta razón.
 
 Para poner, cambiar o quitar la orden mínima de un proveedor, abre **Inventario > Proveedores**, toca el lápiz del proveedor
-(**Editar Proveedor**), escribe la cantidad en **Orden Mínima (MXN, con IVA)** y toca **Guardar**. Déjala vacía para quitarla. Una
+(**Editar Proveedor**), escribe la cantidad en **Orden Mínima (MXN, con IVA)** y toca **Guardar**. Déjala vacía para quitarla. Si no
+ves el lápiz, pídele a tu administrador el permiso para editar inventario. Al crear un proveedor nuevo el campo también aparece. Una
 compra manual a ese proveedor por menos de esa cantidad tampoco se puede crear: el panel avisa «El total de la orden queda bajo la
 Orden Mínima de este proveedor». Si necesitas el insumo antes de juntar el mínimo, agrega más producto a la compra o baja o quita la
 **Orden Mínima** del proveedor.

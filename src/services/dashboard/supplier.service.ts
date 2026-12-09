@@ -177,7 +177,12 @@ export async function createSupplierInTx(tx: Prisma.TransactionClient, venueId: 
 /**
  * Update an existing supplier
  */
-export async function updateSupplier(venueId: string, supplierId: string, data: UpdateSupplierDto): Promise<Supplier> {
+export async function updateSupplier(
+  venueId: string,
+  supplierId: string,
+  data: UpdateSupplierDto,
+  actor?: { staffId?: string },
+): Promise<Supplier> {
   const existing = await prisma.supplier.findFirst({
     // `deletedAt: null` is NOT cosmetic: without it a deleted supplier — one that no longer
     // shows up in any listing — can still be edited by id and handed back `active: true`.
@@ -194,12 +199,17 @@ export async function updateSupplier(venueId: string, supplierId: string, data: 
     data,
   })
 
+  // La orden mínima decide qué compras se pueden crear y qué prepara el reorden: su cambio queda con autor y con el antes y el
+  // después, en pesos (0 y vacío son «sin mínimo»).
+  const antes = existing.minimumOrder?.toNumber() || null
+  const ahora = supplier.minimumOrder?.toNumber() || null
   logAction({
     venueId,
     action: 'SUPPLIER_UPDATED',
+    staffId: actor?.staffId,
     entity: 'Supplier',
     entityId: supplier.id,
-    data: { name: supplier.name },
+    data: { name: supplier.name, ...(antes !== ahora ? { minimumOrder: { antes, ahora } } : {}) },
   })
 
   return supplier
