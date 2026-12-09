@@ -58,6 +58,7 @@ import { autoClockOutJob } from './jobs/auto-clockout.job'
 import { attendanceLateAlertJob } from './jobs/attendance-late-alert.job'
 import { monthlyOverageBillingJob } from './jobs/monthly-overage-billing.job'
 import { nightlySalesSummaryJob } from './jobs/nightly-sales-summary.job'
+import { purchaseOrderDispatchJob } from './jobs/purchase-order-dispatch.job'
 import { nightlyLowStockJob } from './jobs/nightly-low-stock.job'
 import { nightlyUpsellRulesJob } from './jobs/nightly-upsell-rules.job'
 import { mcpConversationAuditJob } from './jobs/mcp-conversation-audit.job'
@@ -315,6 +316,7 @@ const gracefulShutdown = async (signal: string) => {
       // Stop nightly low stock digest job
       logger.info('Stopping nightly low stock digest job...')
       nightlyLowStockJob.stop()
+      purchaseOrderDispatchJob.stop()
 
       logger.info('Stopping nightly upsell rules job...')
       nightlyUpsellRulesJob.stop()
@@ -789,6 +791,7 @@ const startApplication = async (retries = 3) => {
       if (NODE_ENV === 'production') {
         nightlySalesSummaryJob.start()
         nightlyLowStockJob.start()
+        purchaseOrderDispatchJob.start()
         logger.info('📧 Nightly email jobs started (production)')
       } else {
         logger.info('⏭️  Nightly email jobs disabled (non-production environment)')
