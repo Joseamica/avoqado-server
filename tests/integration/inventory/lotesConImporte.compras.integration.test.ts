@@ -390,6 +390,35 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       await cuadraI1(e)
     })
 
+    it('1 lb por $100 con 0.499 lb recibidas apagado y el resto prendido: regla de hoy, $49.90 + $50.10 = $100.00, sin marca', async () => {
+      const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.POUND, pedido: '1', precio: '100', total: '100' }] })
+      await post(e, 0.499)
+      prender()
+
+      await post(e, 0.501)
+
+      expect((await historial(e)).map(m => pesos(m.costImpact))).toEqual(['49.90', '50.10'])
+      expect(pesos((await lotes(e.renglon)).at(-1)!.remainingValue)).toBe('50.10')
+      expect(await marca(e.renglon)).toBeNull()
+    })
+
+    it('0.042 lb por $42: veinte entregas de 0.002 lb apagado y una más prendido; cada una se convierte sola, ningún Δ negativo', async () => {
+      const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.POUND, pedido: '0.042', precio: '1000', total: '42' }] })
+      for (let i = 0; i < 20; i++) await post(e, 0.002)
+      prender()
+
+      await post(e, 0.002)
+
+      const todos = await lotes(e.renglon)
+      expect(todos).toHaveLength(21)
+      const ultimo = todos.at(-1)!
+      expect(cant(ultimo.initialQuantity)).toBe('0.001')
+      expect(pesos(ultimo.remainingValue)).toBe('2.00')
+      for (const m of await historial(e)) expect(N(m.costImpact!).isNegative()).toBe(false)
+      expect(await saldo(e.mpId)).toBe('0.021')
+      expect(await marca(e.renglon)).toBeNull()
+    })
+
     it.each([
       ['apagado', false],
       ['prendido', true],
@@ -721,11 +750,12 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       expect(await marca(e.renglon)).toBeNull()
     })
 
-    it('un renglón con un lote de antes de F1b: la corrección hacia arriba prendida vale lo de hoy en centavos, sin marcar', async () => {
+    it('un lote de antes de F1b que ya tuvo una salida: la corrección hacia arriba prendida vale sólo su entrega, sin marcar', async () => {
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.KILOGRAM, pedido: '3', precio: '3.3333', total: '10' }] })
       await post(e, 1)
       const [viejo] = await lotes(e.renglon)
-      await prisma.stockBatch.update({ where: { id: viejo.id }, data: { remainingValue: N('3.33') } })
+      // La salida de 0.5 kg y la carga del encendido (T11): le queda cantidad × costo, 0.5 × 3.3333 = $1.67.
+      await prisma.stockBatch.update({ where: { id: viejo.id }, data: { remainingQuantity: N('0.5'), remainingValue: N('1.67') } })
       prender()
 
       await corregir(e, 3)
